@@ -1,0 +1,46 @@
+#########################################################################################
+# XXX_VERILOG_RTL_FILES: These are files that are required for synthesis and simulation
+# XXX_VERILOG_SIM_FILES: These are files that are required for simulation only
+# XXX_VERILOG_SYN_FILES: These are files that are required for synthesis only
+#########################################################################################
+#----------------------------------------------------------------------------------------
+# Locate our damn selves.
+#----------------------------------------------------------------------------------------
+export CURRENT_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+export MAKEFILE_DIRECTORY:= $(dir $(CURRENT_MAKEFILE))
+export COUNTLEADING_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
+export COUNTLEADING_HDL_DIRECTORY := $(abspath $(COUNTLEADING_DIRECTORY)/hdl)
+export COUNTLEADING_HVL_DIRECTORY := $(abspath $(COUNTLEADING_DIRECTORY)/hvl)
+export COUNTLEADING_INC_DIRECTORY := $(abspath $(COUNTLEADING_DIRECTORY)/inc)
+
+COUNTLEADING_TOPS := \
+    CountLeadingOnes \
+    CountLeadingZeros
+
+#----------------------------------------------------------------------------------------
+# Include submodules
+
+#----------------------------------------------------------------------------------------
+# Specific C-Model (DPI) Includes
+ALL_C_INCLUDE += $(COUNTLEADING_HVL_DIRECTORY)/CModel
+#----------------------------------------------------------------------------------------
+# Specify all C-Model (DPI) files
+ALL_C_FILES += \
+    $(COUNTLEADING_HVL_DIRECTORY)/CModel/CountLeading.c
+#----------------------------------------------------------------------------------------
+# Specify Verilog Include Directories
+ALL_VERILOG_INCLUDE += \
+    $(COUNTLEADING_INC_DIRECTORY)
+#----------------------------------------------------------------------------------------
+# Specify Verilog RTL Files
+#----------------------------------------------------------------------------------------
+ALL_VERILOG_HDL_FILES += \
+    $(COUNTLEADING_HDL_DIRECTORY)/CountLeadingOnes.sv \
+    $(COUNTLEADING_HDL_DIRECTORY)/CountLeadingZeros.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog Simulation Files
+#----------------------------------------------------------------------------------------
+ALL_VERILOG_HVL_FILES += \
+	$(COUNTLEADING_HVL_DIRECTORY)/CountLeadingOnes_tb.sv \
+	$(COUNTLEADING_HVL_DIRECTORY)/CountLeadingZeros_tb.sv
+#----------------------------------------------------------------------------------------

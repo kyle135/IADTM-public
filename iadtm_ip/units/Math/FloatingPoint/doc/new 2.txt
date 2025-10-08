@@ -1,0 +1,439 @@
+
+
+a. Number Systems
+
+b. Combinational Logic
+
+c. Sequential Logic
+    DFF
+
+d. Combinational & Sequential Logic
+    Toggle, Edge Detect
+    Counters
+    Memories
+    Synchronous FIFO
+    State Machines
+e. Combinational, Sequential Synchronous & Sequential Asynchronous Logic
+    Synchronization of signals between clock domains
+        2-stage (slow->fast)
+        Hand-Shake (fast->slow)
+        ...
+    Synchronization of data between clock domains
+        Grey Code
+        Asynchronous FIFO
+
+
+a.	Verilog Syntax & HDL Design Structures
+    Combinational Logic
+    Synchronous Logic
+
+f.	How to Micro-Architect a Digital Design
+
+2.	Front-End Verification (5 weeks)
+a.	General Verification Strategies
+b.	Code Coverage
+c.	Negative Testing
+d.	Object Oriented Verification
+e.	Constrained Randomization Testing
+f.	Assertions
+3.	Back-End Design (6 weeks)
+a.	Synthesis
+b.	Static Timing Analysis
+c.	Pin-Mapping
+d.	Place & Route
+e.	Libraries
+4.	Back-End Verification (1 Weeks)
+a.	Gate-Level Simulation
+b.	Formal Verification
+c.	Hand-Off
+
+
+
+1. FIFO Cascade – New failures, yet to be debugged Correct
+2. BRAMSA_WIDE – New failures, yet to be debugged Correct
+3. 1 LRAM_SDP – Random failure, Kyle will look at it Correct
+
+
+
+module memory_simple
+#(  //--------------------------------------------//---------------------------
+    // Parameters                                 // Desscription(s)
+    //--------------------------------------------//---------------------------
+    // Memory Structure                           //---------------------------
+    parameter DWIDTH            = 'd8,            // The width, in bits, of the data being stored in the memory locations.
+    parameter DCOUNT            = 'd32,           // The number of elements in the RAM (must be a power of two).
+    parameter AWIDTH            = $clog2(DCOUNT), // The width, in bits, of the address for specifying the memory location to read or write
+    // Reset Configuration                        //----------------------------
+    parameter RESET_MEMORY      = 1'b1,           // If we want the memory to be reset with know values set to 1.
+    parameter RESET_SYNCHRONOUS = 1'b1,           // Set to 1 if a synchronous reset of the memory is
+    parameter RESET_VALUE       = 1'b1            // If we are filling the contents of the memory during reset, what value do we want to be used.
+)  (//--------------------------------------------//-----------------------------
+    // Port                                       // Desscription(s)
+    //--------------------------------------------//-----------------------------
+    input  wire              clk,                 // Core Clock
+    input  wire              rstn,                // Active-Low Reset
+    input  wire              wren,                // Write Enable
+    input  wire              rden,                // Read Enable
+    input  wire [AWIDTH-1:0] addr,                // Address
+    input  wire [DWIDTH-1:0] wdata,               // Write Data
+    output wire [DWIDTH-1:0] rdata                // Read Data
+);
+    //-------------------------------------------------------------------------
+    // Register/Wire Declarations
+    //-------------------------------------------------------------------------
+    reg [DWIDTH-1:0] memory [DCOUNT];
+
+    //-------------------------------------------------------------------------
+    // Generate memories
+    //-------------------------------------------------------------------------
+    genvar i;
+    generate
+        //---------------------------------------------------------------------
+        // Synchronous Logic
+        //---------------------------------------------------------------------
+        if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS == 1'b1) begin : SYNCHRONOUS_RESET
+            always @(posedge clk)
+                if (~rstn) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                else if (wren) memory[addr] <= wdata;
+        end : SYNCHRONOUS_RESET
+        else if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS != 1'b1) begin : ASYNCHRONOUS_RESET
+            always @(posedge clk, negedge rstn)
+                if (~rstn) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                else if (wren) memory[addr] <= wdata;
+        end : ASYNCHRONOUS_RESET
+        else begin : NO_RESET
+            always @(posedge clk)
+                if (wren) memory[addr] <= wdata;
+        end : NO_RESET
+    endgenerate
+
+    //-------------------------------------------------------------------------
+    // Combinational Logic
+    //-------------------------------------------------------------------------
+    assign rdata = rden ? memory[addr] : {DWIDTH{RESET_VALUE}};
+
+endmodule
+
+module memory_simple_dual_port
+#(  //--------------------------------------------//---------------------------
+    // Parameters                                 // Desscription(s)
+    //--------------------------------------------//---------------------------
+    // Memory Structure                           //---------------------------
+    parameter DWIDTH            = 'd8,            // The width, in bits, of the data being stored in the memory locations.
+    parameter DCOUNT            = 'd32,           // The number of elements in the RAM (must be a power of two).
+    parameter AWIDTH            = $clog2(DCOUNT), // The width, in bits, of the address for specifying the memory location to read or write
+    // Reset Configuration                        //----------------------------
+    parameter RESET_MEMORY      = 1'b1,           // If we want the memory to be reset with know values set to 1.
+    parameter RESET_SYNCHRONOUS = 1'b1,           // Set to 1 if a synchronous reset of the memory is
+    parameter RESET_VALUE       = 1'b1            // If we are filling the contents of the memory during reset, what value do we want to be used.
+)  (//--------------------------------------------//---------------------------
+    // Port A (Write)                             // Description(s)
+    //--------------------------------------------//---------------------------
+    input  wire              clka,                // Write Core Clock
+    input  wire              rstna,               // Active-Low Reset
+    input  wire              wrena,               // Write Enable
+    input  wire [AWIDTH-1:0] addra,               // Write Address
+    input  wire [DWIDTH-1:0] wdata,               // Write Data
+    //--------------------------------------------//----------------------------
+    // Port B (Read)                              // Description(s)
+    //--------------------------------------------//----------------------------
+    input  wire              clkb,                // Read Core Clock
+    input  wire              rstnb,               // Active-Low Reset
+    input  wire              rdenb,               // Read Enable
+    input  wire [AWIDTH-1:0] addrb,               // Read Address
+    output wire [DWIDTH-1:0] rdatb                // Read Data
+);
+    //-------------------------------------------------------------------------
+    // Register/Wire Declarations
+    //-------------------------------------------------------------------------
+    reg [DWIDTH-1:0] memory [DCOUNT];
+
+    //-------------------------------------------------------------------------
+    // Generate memories
+    //-------------------------------------------------------------------------
+    genvar i;
+    generate
+        //---------------------------------------------------------------------
+        // Synchronous Logic
+        //---------------------------------------------------------------------
+        if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS == 1'b1) begin : SYNCHRONOUS_RESET
+            always @(posedge clka)
+                if (~rstna) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                else if (wrena) memory[addra] <= wdata;
+        end : SYNCHRONOUS_RESET
+        else if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS != 1'b1) begin : ASYNCHRONOUS_RESET
+            always @(posedge clka, negedge rstna)
+                if (~rstna) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                else if (wrena) memory[addra] <= wdata;
+        end : ASYNCHRONOUS_RESET
+        else begin : NO_RESET
+            always @(posedge clka)
+                if (wrena) memory[addra] <= wdata;
+        end : NO_RESET
+    endgenerate
+
+    //-------------------------------------------------------------------------
+    // Combinational Logic
+    //-------------------------------------------------------------------------
+    assign rdatb = rdenb ? memory[addrb] : {DWIDTH{RESET_VALUE}};
+
+endmodule
+
+module memory_true_dual_port
+#(  //--------------------------------------------//---------------------------
+    // Parameters                                 // Desscription(s)
+    //--------------------------------------------//---------------------------
+    // Memory Structure                           //---------------------------
+    parameter DWIDTH            = 'd8,            // The width, in bits, of the data being stored in the memory locations.
+    parameter DCOUNT            = 'd32,           // The number of elements in the RAM (must be a power of two).
+    parameter AWIDTH            = $clog2(DCOUNT), // The width, in bits, of the address for specifying the memory location to read or write
+    // Reset Configuration                        //----------------------------
+    parameter RESET_MEMORY      = 1'b1,           // If we want the memory to be reset with know values set to 1.
+    parameter RESET_SYNCHRONOUS = 1'b1,           // Set to 1 if a synchronous reset of the memory is
+    parameter RESET_VALUE       = 1'b1            // If we are filling the contents of the memory during reset, what value do we want to be used.
+)  (//--------------------------------------------//---------------------------
+    // Port A                                     // Description(s)
+    //--------------------------------------------//---------------------------
+    input  wire              clka,                // Write Core Clock
+    input  wire              rstna,               // Active-Low Reset
+    input  wire              wrena,               // Write Enable
+    input  wire              rdena,               // Read Enable
+    input  wire [AWIDTH-1:0] addra,               // Write Address
+    input  wire [DWIDTH-1:0] wdata,               // Write Data
+    output wire [DWIDTH-1:0] rdata,               // Read Data
+    //--------------------------------------------//----------------------------
+    // Port B (Read)                              // Description(s)
+    //--------------------------------------------//----------------------------
+    input  wire              clkb,                // Read Core Clock
+    input  wire              rstnb,               // Active-Low Reset
+    input  wire              wrenb,               // Write Enable
+    input  wire              rdenb,               // Read Enable
+    input  wire [AWIDTH-1:0] addrb,               // Address
+    input  wire [DWIDTH-1:0] wdatb,               // Write Data
+    output wire [DWIDTH-1:0] rdatb                // Read Data
+);
+    //-------------------------------------------------------------------------
+    // Register/Wire Declarations
+    //-------------------------------------------------------------------------
+    reg [DWIDTH-1:0] memory [DCOUNT];
+
+    genvar i;
+    generate
+        //---------------------------------------------------------------------
+        // Synchronous Logic
+        //---------------------------------------------------------------------
+        if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS == 1'b1) begin : SYNCHRONOUS_RESET
+            always @(posedge clka)
+                if (~rstna) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                else if (wrena) memory[addra] <= wdata;
+
+            always @(posedge clkb)
+                if (~rstnb) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                else if (wrenb) memory[addrb] <= wdatb;
+        end : SYNCHRONOUS_RESET
+        else if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS != 1'b1) begin : ASYNCHRONOUS_RESET
+            always @(posedge clka, negedge rstna)
+                if (~rstna) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                else if (wrena) memory[addra] <= wdata;
+
+            always @(posedge clkb, negedge rstnb)
+                if (~rstnb) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                else if (wrenb) memory[addrb] <= wdatb;
+        end : ASYNCHRONOUS_RESET
+        else begin : NO_RESET
+            always @(posedge clka)
+                if (wrena) memory[addra] <= wdata;
+
+            always @(posedge clkb)
+                if (wrenb) memory[addrb] <= wdatb;
+        end : NO_RESET
+    endgenerate
+
+    //-------------------------------------------------------------------------
+    // Combinational Logic
+    //-------------------------------------------------------------------------
+    assign rdata = rdena ? memory[addra] : {DWIDTH{RESET_VALUE}};
+    assign rdatb = rdenb ? memory[addrb] : {DWIDTH{RESET_VALUE}};
+
+endmodule
+
+
+http://www.jhauser.us/arithmetic/SoftFloat.html
+
+package floating_point_pkg;
+    import "DPI-C" function void init();
+    import "DPI-C" function
+
+
+    // 128-bit Quadruple
+    typedef struct {
+        logic         sign,
+        logic [ 16:0] exponent,
+        logic [109:0] mantissa
+    } fp128_s;
+
+    // 64-bit Double
+    typedef struct {
+        logic         sign,
+        logic [ 12:0] exponent,
+        logic [ 49:0] mantissa
+    } fp64_s;
+
+    // 32-bit Single
+    typedef struct {
+        logic         sign,
+        logic [  7:0] exponent,
+        logic [ 23:0] mantissa
+    } fp32_s;
+
+    // 16-bit Half
+    typedef struct {
+        logic        sign,
+        logic [ 4:0] exponent,
+        logic [ 9:0] mantissa
+    } fp16_s;
+
+
+    typedef struct {
+        logic        sign,
+        logic [ 7:0] exponent,
+        logic [ 6:0] mantissa
+    } bf16_s;
+
+
+    float2real
+
+
+    real2float
+ 
+
+    function fp64_s multiply_fp128;
+
+
+    endfunction : multiply_fp128; 
+
+    function fp64_s multiply_fp64;
+
+    endfunction : multiply_fp64;
+
+    function fp32_s multiply_fp32;
+        input fp32_s a;
+        input fp32_s b;
+        begin
+
+        end
+    endfunction : subst_fp32;
+
+    function fp16_s subtract_fp16;
+        input fp16_s a;
+        input fp16_s b;
+        begin
+
+        end
+    endfunction : subtract_fp16;
+
+    function fp16_s add_fp16;
+        input fp16_s a;
+        input fp16_s b;
+        begin
+
+        end
+    endfunction : add_fp16;
+
+    function fp16_s divide_fp16;
+        input fp16_s a;
+        input fp16_s b;
+        begin
+
+        end
+    endfunction : divide_fp16;
+
+    function fp16_s multiply_fp16
+        input fp16_s a;
+        input fp16_s b;
+        begin
+
+        end
+    endfunction : multiply_fp16;
+
+endpackage : floating_point
+
+
+
+
+
+
+
+//----------------------------------------------
+// C++ file
+//----------------------------------------------
+#include stdio.h
+#include iostream
+#include svdpi.h
+
+using namespace std;
+
+extern "C" void sv_method();
+extern "C" void c_method() {
+
+  printf("  [C-Prog]   Hello World...!\n");
+  sv_method();
+}
+
+
+
+
+
+
+Number Representations
+
+
+
+Digits
+A digit a is a single number that can take on a fixed set of values. We define the set of possible values as the digit's \emph{radix} ($r$). For example, we are all familar with the base-10 number system, or $r= 10$. In this number system our digit $a$ can have any one of the following values $1, 2, 3, ..., 9.
+
+Signed Digits
+Let's take a single digit $a$ of radix $r$. If we want 
+
+
+Numbers
+Let's take a single digi $a$ number of digits where each digit has a radix $r$. The largest positive value for a single digit can be represented as $+(r^{n-1}-1)$ and the largest negative value as $-(r^{n-1}-1)$. For example, if we assume $r=10$ the largest digit on either side of the
+
+Sign Magnitude
+Let's take a series of digits and construct a larger number.
+Let's take a single digi $a$ number of digits where each digit has a radix $r$.
+
+We use the most significant digit, or the digit that represents the greatest magnitude in terms of value, to represent whether the number has a positive or negative value.
+
+
+\begin{empheq}[box={\mymath[colback=red!30,drop lifted shadow, sharp corners]}]{equation*}
+   \text{Given}\ A\ =\ (\ a_{n-1}a_{n-2} \dots a_{1}a_{0}\ )\ \text{where}\ a_{n-1}=
+   \begin{cases}
+     a_{n-1}=0, &\text{if $A \geq 0$ (postive) }\\
+     a_{n-1}=1, &\text{if $A <    0$ (negative)}
+   \end{cases}
+\end{empheq}
+
+ .... $-9$ and $+9$.
+
+
+   For future references along this section we shall assume all numbers to be
+   of binary (base 2) radix unless otherwise specified.
+
+
+
+   \subsubsection{One's Complement}
+
+
+
+   \subsubsection{Two's Complement}
+
+
+
+   \subsubsection{Signed Math Operations}
+
+
+   We have a basic understanding of the mechanisms for converting between
+   signed and unsigned numbers.
+
+\end{document}

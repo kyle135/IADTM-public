@@ -1,0 +1,6 @@
+xsim.dir/
+*.log
+*.pb
+.*.timestamp
+*.so
+

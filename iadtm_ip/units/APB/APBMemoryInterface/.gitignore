@@ -1,0 +1,11 @@
+xsim.dir/
+*_work/
+*.log
+transcript
+.*.timestamp
+*.so
+*.pb
+*.jou
+*.wdb
+*.fst
+*.vcd

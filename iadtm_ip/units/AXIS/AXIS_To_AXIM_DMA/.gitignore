@@ -1,0 +1,8 @@
+xsim.dir/
+*.pb
+*.log
+*.jou
+*.str
+*.timestamp
+*.vcd
+*.fst

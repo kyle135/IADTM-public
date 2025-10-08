@@ -1,0 +1,44 @@
+#########################################################################################
+# XXX_VERILOG_RTL_FILES: These are files that are required for synthesis and simulation
+# XXX_VERILOG_SIM_FILES: These are files that are required for simulation only
+# XXX_VERILOG_SYN_FILES: These are files that are required for synthesis only
+#########################################################################################
+#----------------------------------------------------------------------------------------
+# Locate our damn selves.
+#----------------------------------------------------------------------------------------
+CURRENT_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY:= $(dir $(CURRENT_MAKEFILE))
+SHIFTROTATE_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
+SHIFTROTATE_HDL_DIRECTORY := $(abspath $(SHIFTROTATE_DIRECTORY)/hdl)
+SHIFTROTATE_HVL_DIRECTORY := $(abspath $(SHIFTROTATE_DIRECTORY)/hvl)
+SHIFTROTATE_INC_DIRECTORY := $(abspath $(SHIFTROTATE_DIRECTORY)/inc)
+
+SHIFTROTATE_MODELS := \
+    Behavioral \
+    DataFlow \
+    Structural
+
+SHIFTROTATE_TOPS := \
+    ShiftRotate
+
+#----------------------------------------------------------------------------------------
+# Specify Verilog Include Directories
+ALL_VERILOG_INCLUDE += \
+    $(SHIFTROTATE_INC_DIRECTORY)
+#----------------------------------------------------------------------------------------
+# Specific C-Model (DPI) Includes
+ALL_C_INCLUDE += $(SHIFTROTATE_HVL_DIRECTORY)/CModel
+#----------------------------------------------------------------------------------------
+# Specify all C-Model (DPI) files
+ALL_C_FILES += \
+    $(SHIFTROTATE_HVL_DIRECTORY)/CModel/ShiftRotate.c
+#----------------------------------------------------------------------------------------
+# Specify Verilog RTL Files
+#----------------------------------------------------------------------------------------
+ALL_VERILOG_HDL_FILES += \
+    $(SHIFTROTATE_HDL_DIRECTORY)/ShiftRotate.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog Simulation Files
+#----------------------------------------------------------------------------------------
+ALL_VERILOG_HVL_FILES += \
+	$(SHIFTROTATE_HVL_DIRECTORY)/ShiftRotate_tb.sv

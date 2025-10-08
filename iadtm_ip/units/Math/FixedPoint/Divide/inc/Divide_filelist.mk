@@ -1,0 +1,48 @@
+#########################################################################################
+# XXX_VERILOG_RTL_FILES: These are files that are required for synthesis and simulation
+# XXX_VERILOG_SIM_FILES: These are files that are required for simulation only
+# XXX_VERILOG_SYN_FILES: These are files that are required for synthesis only
+#########################################################################################
+#----------------------------------------------------------------------------------------
+# Locate our damn selves.
+#----------------------------------------------------------------------------------------
+CURRENT_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY:= $(dir $(CURRENT_MAKEFILE))
+DIVIDE_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
+DIVIDE_HDL_DIRECTORY := $(abspath $(DIVIDE_DIRECTORY)/hdl)
+DIVIDE_HVL_DIRECTORY := $(abspath $(DIVIDE_DIRECTORY)/hvl)
+DIVIDE_INC_DIRECTORY := $(abspath $(DIVIDE_DIRECTORY)/inc)
+
+DIVIDE_MODELS := \
+    Behavioral \
+    DataFlow \
+    Structural
+
+DIVIDE_TOPS := \
+    Divide
+
+#----------------------------------------------------------------------------------------
+# Include submodules
+
+#----------------------------------------------------------------------------------------
+# Specific C-Model (DPI) Includes
+ALL_C_INCLUDE += $(DIVIDE_HVL_DIRECTORY)/CModel
+#----------------------------------------------------------------------------------------
+# Specify all C-Model (DPI) files
+ALL_C_FILES += \
+    $(DIVIDE_HVL_DIRECTORY)/CModel/Divide.c
+#----------------------------------------------------------------------------------------
+# Specify Verilog Include Directories
+ALL_VERILOG_INCLUDE += \
+    $(DIVIDE_INC_DIRECTORY)
+#----------------------------------------------------------------------------------------
+# Specify Verilog RTL Files
+#----------------------------------------------------------------------------------------
+ALL_VERILOG_HDL_FILES     += \
+    $(DIVIDE_HDL_DIRECTORY)/Divide.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog Simulation Files
+#----------------------------------------------------------------------------------------
+ALL_VERILOG_HVL_FILES      += \
+	$(DIVIDE_HVL_DIRECTORY)/Divide_tb.sv
+#----------------------------------------------------------------------------------------

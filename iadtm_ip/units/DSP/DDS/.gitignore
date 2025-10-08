@@ -1,0 +1,6 @@
+*_work/
+*.asdb
+*.cfg
+*.vcd
+*.vcd.fst
+hdl/*.swp

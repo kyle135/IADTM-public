@@ -1,0 +1,26 @@
+
+
+
+
+reg uart_rbr_t {
+    name = "Receiver Buffer Register (read only)"
+    field  {
+        name = "DATA";
+        desc = "Received data.";
+        sw = r;
+    } DATA[8];
+    field {
+        name = "RESERVED";
+        desc = "Reserved"; 
+        sw   = r;
+    } Reserved[24]; 
+};
+
+
+
+addrmap uart_top {
+    default accesswidth = 32;
+
+    uart_rbr_t reg_rbr_00h;
+    
+};

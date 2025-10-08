@@ -1,0 +1,9 @@
+work/
+xsim.dir/
+*.jou
+*.pb
+*.log
+*.wdb
+*.vcd
+*.vcd.fst
+*.swp

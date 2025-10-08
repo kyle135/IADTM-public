@@ -1,0 +1,7 @@
+xim.dir/
+.*.timestamp
+*.wdb
+*.vcd
+*.vcd.fst
+*.jou
+*.log

@@ -1,0 +1,18 @@
+# system info AlteraPLL on 2025.08.15.07:43:02
+system_info:
+name,value
+DEVICE,EP4CGX75CF23C8
+DEVICE_FAMILY,Cyclone IV GX
+GENERATION_ID,1755268982
+#
+#
+# Files generated for AlteraPLL on 2025.08.15.07:43:02
+files:
+filepath,kind,attributes,module,is_top
+simulation/AlteraPLL.v,VERILOG,,AlteraPLL,true
+simulation/submodules/AlteraPLL_altclkctrl_0.v,VERILOG,,AlteraPLL_altclkctrl_0,false
+#
+# Map from instance-path to kind of module
+instances:
+instancePath,module
+AlteraPLL.altclkctrl_0,AlteraPLL_altclkctrl_0
