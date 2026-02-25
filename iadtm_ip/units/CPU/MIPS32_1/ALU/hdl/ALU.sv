@@ -109,47 +109,72 @@ module ALU
     //-----------------------------------------------------------------------------------
 
     always @(posedge clk) begin : GPR_C_BLOCK
-        case(block_GPR_c_val)
-            6'b100000: {ex_c_val, ex_c_dat} = {1'b1, MulDiv_GPR_c_dat};
-            6'b010000: {ex_c_val, ex_c_dat} = {1'b1, AddSub_GPR_c_dat};
-            6'b001000: {ex_c_val, ex_c_dat} = {1'b1, Logical_GPR_c_dat};
-            6'b000100: {ex_c_val, ex_c_dat} = {1'b1, Shift_GPR_c_dat};
-            6'b000010: {ex_c_val, ex_c_dat} = {1'b1, Count_GPR_c_dat};
-            6'b000001: {ex_c_val, ex_c_dat} = {1'b1, Compare_GPR_c_dat};
-            6'b000000: {ex_c_val, ex_c_dat} = {1'b0, rd_c_dat};
-            default:   {ex_c_val, ex_c_dat} = {1'b0, {D{1'bx}}};
-        endcase
+        if (!rstn) begin
+            ex_c_adr <= {O{1'b0}};
+            ex_c_val <= 1'b0;
+            ex_c_dat <= {D{1'b0}};
+        end
+        else begin
+            case(block_GPR_c_val)
+                6'b100000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, MulDiv_GPR_c_dat,  rd_c_adr};
+                6'b010000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, AddSub_GPR_c_dat,  rd_c_adr};
+                6'b001000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, Logical_GPR_c_dat, rd_c_adr};
+                6'b000100: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, Shift_GPR_c_dat,   rd_c_adr};
+                6'b000010: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, Count_GPR_c_dat,   rd_c_adr};
+                6'b000001: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, Compare_GPR_c_dat, rd_c_adr};
+                6'b000000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b0, rd_c_dat,          {O{1'b0}}};
+                default:   {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b0, {D{1'bx}},         {O{1'b0}}};
+            endcase
+        end
     end : GPR_C_BLOCK
 
     always @(posedge clk) begin : GPR_H_BLOCK
-        case(block_GPR_h_val)
-            6'b100000: {ex_h_val, ex_h_dat} = {1'b1, MulDiv_GPR_h_dat};
-            6'b010000: {ex_h_val, ex_h_dat} = {1'b1, AddSub_GPR_h_dat};
-            6'b001000: {ex_h_val, ex_h_dat} = {1'b1, Logical_GPR_h_dat};
-            6'b000100: {ex_h_val, ex_h_dat} = {1'b1, Shift_GPR_h_dat};
-            6'b000010: {ex_h_val, ex_h_dat} = {1'b1, Count_GPR_h_dat};
-            6'b000001: {ex_h_val, ex_h_dat} = {1'b1, Compare_GPR_h_dat};
-            6'b000000: {ex_h_val, ex_h_dat} = {1'b0, rd_h_dat};
-            default:   {ex_h_val, ex_h_dat} = {1'b0, {D{1'bx}}};
-        endcase
+        if (!rstn) begin
+            ex_h_val <= 1'b0;
+            ex_h_dat <= {D{1'b0}};
+        end
+        else begin
+            case(block_GPR_h_val)
+                6'b100000: {ex_h_val, ex_h_dat} <= {1'b1, MulDiv_GPR_h_dat};
+                6'b010000: {ex_h_val, ex_h_dat} <= {1'b1, AddSub_GPR_h_dat};
+                6'b001000: {ex_h_val, ex_h_dat} <= {1'b1, Logical_GPR_h_dat};
+                6'b000100: {ex_h_val, ex_h_dat} <= {1'b1, Shift_GPR_h_dat};
+                6'b000010: {ex_h_val, ex_h_dat} <= {1'b1, Count_GPR_h_dat};
+                6'b000001: {ex_h_val, ex_h_dat} <= {1'b1, Compare_GPR_h_dat};
+                6'b000000: {ex_h_val, ex_h_dat} <= {1'b0, rd_h_dat};
+                default:   {ex_h_val, ex_h_dat} <= {1'b0, {D{1'bx}}};
+            endcase
+        end
     end : GPR_H_BLOCK
 
     always @(posedge clk) begin : GPR_L_BLOCK
-        case(block_GPR_l_val)
-            6'b100000: {ex_l_val, ex_l_dat} = {1'b1, MulDiv_GPR_l_dat};
-            6'b010000: {ex_l_val, ex_l_dat} = {1'b1, AddSub_GPR_l_dat};
-            6'b001000: {ex_l_val, ex_l_dat} = {1'b1, Logical_GPR_l_dat};
-            6'b000100: {ex_l_val, ex_l_dat} = {1'b1, Shift_GPR_l_dat};
-            6'b000010: {ex_l_val, ex_l_dat} = {1'b1, Count_GPR_l_dat};
-            6'b000001: {ex_l_val, ex_l_dat} = {1'b1, Compare_GPR_l_dat};
-            6'b000000: {ex_l_val, ex_l_dat} = {1'b0, rd_l_dat};
-            default:   {ex_l_val, ex_l_dat} = {1'b0, {D{1'bx}}};
-        endcase
+        if (!rstn) begin
+            ex_l_val <= 1'b0;
+            ex_l_dat <= {D{1'b0}};
+        end
+        else begin
+            case(block_GPR_l_val)
+                6'b100000: {ex_l_val, ex_l_dat} <= {1'b1, MulDiv_GPR_l_dat};
+                6'b010000: {ex_l_val, ex_l_dat} <= {1'b1, AddSub_GPR_l_dat};
+                6'b001000: {ex_l_val, ex_l_dat} <= {1'b1, Logical_GPR_l_dat};
+                6'b000100: {ex_l_val, ex_l_dat} <= {1'b1, Shift_GPR_l_dat};
+                6'b000010: {ex_l_val, ex_l_dat} <= {1'b1, Count_GPR_l_dat};
+                6'b000001: {ex_l_val, ex_l_dat} <= {1'b1, Compare_GPR_l_dat};
+                6'b000000: {ex_l_val, ex_l_dat} <= {1'b0, rd_l_dat};
+                default:   {ex_l_val, ex_l_dat} <= {1'b0, {D{1'bx}}};
+            endcase
+        end
     end : GPR_L_BLOCK
 
-    always @(posedge clk)  begin
-        ex_o_val <= AddSub_GPR_o_val | MulDiv_GPR_o_val | Logical_GPR_o_val | Shift_GPR_o_val | Count_GPR_o_val | Compare_GPR_o_val;
-        ex_z_val <= AddSub_GPR_z_val | MulDiv_GPR_z_val | Logical_GPR_z_val | Shift_GPR_z_val | Count_GPR_z_val | Compare_GPR_z_val;
+    always @(posedge clk) begin
+        if (!rstn) begin
+            ex_o_val <= 1'b0;
+            ex_z_val <= 1'b0;
+        end
+        else begin
+            ex_o_val <= AddSub_GPR_o_val | MulDiv_GPR_o_val | Logical_GPR_o_val | Shift_GPR_o_val | Count_GPR_o_val | Compare_GPR_o_val;
+            ex_z_val <= AddSub_GPR_z_val | MulDiv_GPR_z_val | Logical_GPR_z_val | Shift_GPR_z_val | Count_GPR_z_val | Compare_GPR_z_val;
+        end
     end
 
 

@@ -50,4 +50,3 @@ xilinx_all: .xilinx.simulate.timestamp
 
 # Synthesize
 synthesize_design: clean_global
-

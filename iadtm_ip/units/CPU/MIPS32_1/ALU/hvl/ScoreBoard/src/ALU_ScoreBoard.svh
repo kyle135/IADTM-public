@@ -16,8 +16,8 @@ class  ALU_ScoreBoard extends uvm_scoreboard;
     typedef  ALU_ScoreBoard this_type_t;
     `uvm_component_utils(ALU_ScoreBoard)
 
-    parameter integer N = 32;
-    parameter integer O = $clog2(N);
+    parameter integer D = 32;
+    parameter integer O = $clog2(D);
     //---------------------------------------------------------------------------------------------
     // Class Attributes
     //---------------------------------------------------------------------------------------------
@@ -91,22 +91,22 @@ class  ALU_ScoreBoard extends uvm_scoreboard;
    	endfunction : write_driver
 
     virtual function void write_monitor(input ALU_SequenceItem output_item);
-        ALU_SequenceItem input_item;  //
+        ALU_SequenceItem input_item;
         begin
             input_item = seq_item_queue.pop_back( );
-            // We are going to create a single sequence item that represents the inputs and the 
-            // outputs of the ALU. This will be used to compare against the C-Model.
-            // Create a complete expected transaction.
+            // Copy instruction context from the predicted item to the actual output item
+            // so that convert2string() can decode the instruction name.
             output_item.Instruction    = input_item.Instruction;
             output_item.ProgramCounter = input_item.ProgramCounter;
 
-            // Compare the two actual and expected transactions.
+            // Compare the predicted (input_item from Predictor) vs actual (output_item from Monitor).
+            // The do_compare in ALU_SequenceItem compares only ex_* output fields.
             if (output_item.compare(input_item)) begin
-                // Never call using do_compare()
+                `uvm_info("ALU_ScoreBoard", "PASS", UVM_HIGH)
             end else begin
-                `uvm_info("input_item", input_item.convert2string(), UVM_LOW)
-                `uvm_info("output_item", output_item.convert2string(), UVM_LOW)
-                $fatal();
+                `uvm_error("ALU_ScoreBoard", "MISMATCH detected!")
+                `uvm_info("expected", input_item.convert2string(), UVM_LOW)
+                `uvm_info("actual",   output_item.convert2string(), UVM_LOW)
             end
         end
     endfunction : write_monitor

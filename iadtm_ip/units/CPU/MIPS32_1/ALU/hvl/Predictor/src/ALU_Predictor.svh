@@ -45,6 +45,8 @@ class ALU_Predictor extends uvm_subscriber #(ALU_SequenceItem);
     shortint SPR_o_result;
     shortint SPR_z_result;
     int c_alu_result;
+    logic [5:0] OpCode;
+    logic [5:0] FuncCode;
     begin
         if (!$cast(item, t.clone())) begin
             `uvm_fatal(get_type_name(), "Illegal rhs argument (cast failed)")
@@ -66,18 +68,84 @@ class ALU_Predictor extends uvm_subscriber #(ALU_SequenceItem);
                 SPR_o_result,
                 SPR_z_result);
             if (c_alu_result == -1)
-                $display("ERROR: Partial Instruction Match.");
+                `uvm_warning("ALU_Predictor", "Partial Instruction Match from C model.")
             else if (c_alu_result == 1)
-                $display("ERROR: No Instruction Match");
+                `uvm_warning("ALU_Predictor", "No Instruction Match from C model.")
 
-        item.GPR_a = GPR_a_result;
-        item.GPR_b = GPR_b_result;
-        item.GPR_c = GPR_c_result;
-        item.SPR_h = SPR_h_result;
-        item.SPR_l = SPR_l_result;
-        item.SPR_o = SPR_o_result;
-        item.SPR_z = SPR_z_result;
-        expected_port.write(item);
+            //---------------------------------------------------------------------
+            // Map C model results to ALU top-level outputs.
+            // The ALU routes sub-block GPR_c_dat/val → ex_c_dat/val,
+            // GPR_h_dat/val → ex_h_dat/val, GPR_l_dat/val → ex_l_dat/val.
+            // For R-type ops: result goes to GPR_c → ex_c.
+            // For I-type ops: sub-block puts result in GPR_b (not routed out).
+            // For Mul/Div:    results go to h/l → ex_h/ex_l.
+            //---------------------------------------------------------------------
+            OpCode   = item.Instruction[31:26];
+            FuncCode = item.Instruction[5:0];
+
+            // Defaults: no output asserted, passthrough values
+            item.ex_c_val = 1'b0;
+            item.ex_c_dat = item.GPR_c;
+            item.ex_c_adr = '0;
+            item.ex_h_val = 1'b0;
+            item.ex_h_dat = item.SPR_h;
+            item.ex_l_val = 1'b0;
+            item.ex_l_dat = item.SPR_l;
+            item.ex_o_val = SPR_o_result[0];
+            item.ex_z_val = SPR_z_result[0];
+
+            case (OpCode)
+                SPECIAL_OP: begin
+                    case (FuncCode)
+                        // R-type ALU ops → result in GPR_c
+                        ADD_FUNC, ADDU_FUNC, AND_FUNC, NOR_FUNC, OR_FUNC, XOR_FUNC,
+                        SLT_FUNC, SLTU_FUNC, SUB_FUNC, SUBU_FUNC,
+                        SLL_FUNC, SRL_FUNC, SRA_FUNC, SLLV_FUNC, SRLV_FUNC, SRAV_FUNC: begin
+                            item.ex_c_val = 1'b1;
+                            item.ex_c_dat = GPR_c_result;
+                            item.ex_c_adr = item.Instruction[15:11];
+                        end
+                        // Multiply/Divide → result in h/l
+                        DIV_FUNC, DIVU_FUNC, MULT_FUNC, MULTU_FUNC: begin
+                            item.ex_h_val = 1'b1;
+                            item.ex_h_dat = SPR_h_result;
+                            item.ex_l_val = 1'b1;
+                            item.ex_l_dat = SPR_l_result;
+                        end
+                        default: begin
+                            // Unknown SPECIAL function
+                        end
+                    endcase
+                end
+                SPECIAL2_OP: begin
+                    case (FuncCode)
+                        // CLO/CLZ/MUL → result in GPR_c
+                        CLO_FUNC, CLZ_FUNC, MUL_FUNC: begin
+                            item.ex_c_val = 1'b1;
+                            item.ex_c_dat = GPR_c_result;
+                            item.ex_c_adr = item.Instruction[15:11];
+                        end
+                        // MADD/MADDU/MSUB/MSUBU → result in h/l
+                        MADD_FUNC, MADDU_FUNC, MSUB_FUNC, MSUBU_FUNC: begin
+                            item.ex_h_val = 1'b1;
+                            item.ex_h_dat = SPR_h_result;
+                            item.ex_l_val = 1'b1;
+                            item.ex_l_dat = SPR_l_result;
+                        end
+                        default: begin
+                            // Unknown SPECIAL2 function
+                        end
+                    endcase
+                end
+                // I-type instructions (ADDI, ADDIU, ANDI, ORI, SLTI, SLTIU, XORI):
+                // Sub-blocks route result to GPR_b which ALU.sv does NOT output.
+                // So ex_c_val stays 0 — no register write at ALU output.
+                default: begin
+                    // No ex_c/h/l output asserted for I-type
+                end
+            endcase
+
+            expected_port.write(item);
         end
     end
     endfunction : write

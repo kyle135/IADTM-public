@@ -60,14 +60,10 @@ module ALU_Logical
     wire [ 15:0] Imm16;
     reg  [D-1:0] AND_a, AND_b;
     wire [D-1:0] AND_c;
-    reg  [D-1:0] NAND_a, NAND_b;
-    wire [D-1:0] NAND_c;
     reg  [D-1:0] NOR_a, NOR_b;
     wire [D-1:0] NOR_c;
     reg  [D-1:0] OR_a, OR_b;
     wire [D-1:0] OR_c;
-    reg  [D-1:0] XNOR_a, XNOR_b;
-    wire [D-1:0] XNOR_c;
     reg  [D-1:0] XOR_a, XOR_b;
     wire [D-1:0] XOR_c;
 
@@ -140,9 +136,9 @@ module ALU_Logical
                 //      |6|      |5|     |5|     |5|     |5|      |6|
                 // [Name]         NOR
                 // [Assembly]     NOR c, a, b
-                // [Operation]    GPR[c] ← GPR[a] AND GPR[b]
+                // [Operation]    GPR[c] ← GPR[a] NOR GPR[b]
                 // [Description]  The contents of GPR[a] are combined with the
-                // contents of GPR[b] in a bitwise logical AND operation. The
+                // contents of GPR[b] in a bitwise logical NOR operation. The
                 // result is placed into GPR[c]
                 NOR_a  = GPR_a;
                 NOR_b  = GPR_b;

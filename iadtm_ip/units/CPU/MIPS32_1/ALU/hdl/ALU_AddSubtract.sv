@@ -128,9 +128,11 @@ module ALU_AddSubtract
                     b = {{16{Instruction[15]}}, Instruction[15:0]};         // Operand B Sign Extension of immediate value
                     subtract = 1'b0;                                        // Addition
                     signed_unsigned = 1'b1;                                 // Signed Addition
-                    {GPR_a_val, GPR_a_dat} = {1'b1, GPR_a};                 // No change
+                    {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};                 // No change
                     {GPR_b_val, GPR_b_dat} = co ? {1'b0, GPR_b} : {1'b1, c};// Update
                     {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};                 // No change
+                    {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};                 // No change
+                    {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};                 // No change
                     {GPR_o_val, GPR_z_val} = {co, c == 32'd0};              // Overflow and Zero flags
                 end : ADD_IMMEDIATE_SIGNED_INSTRUCTION
                 {ADDIU_OP, 5'b?????, 5'b?????, 16'b????????????????}: begin : ADD_IMMEDIATE_UNSIGNED_INSTRUCTION
@@ -150,9 +152,11 @@ module ALU_AddSubtract
                     b = {{16{Instruction[15]}}, Instruction[15:0]};         // Operand B Sign Extension of immediate value
                     subtract = 1'b0;                                        // Addition
                     signed_unsigned = 1'b0;                                 // Signed Addition
-                    {GPR_a_val, GPR_a_dat} = {1'b1, GPR_a};                 // No change
+                    {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};                 // No change
                     {GPR_b_val, GPR_b_dat} = {1'b1, c};                     // Update
                     {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};                 // No change
+                    {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};                 // No change
+                    {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};                 // No change
                     {GPR_o_val, GPR_z_val} = {1'b0, c == 32'd0};            // Overflow and Zero flags
                 end : ADD_IMMEDIATE_UNSIGNED_INSTRUCTION
                 {ADDU_OP,  5'b?????, 5'b?????, 5'b?????, 5'b?????, ADDU_FUNC}: begin : ADD_UNSIGNED_INSTRUCTION

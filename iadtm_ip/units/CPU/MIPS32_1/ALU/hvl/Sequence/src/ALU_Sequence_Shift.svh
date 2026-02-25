@@ -1,71 +1,101 @@
-       //--------------------------------------------------------------------------------
-        //    31         26 25       21 20       16 15       11 10       6  5           0
-        //   .-------------.-----------.-----------.-----------.-----------.-------------.
-        // R | 0 0 0 0 0 0 | 0 0 0 0 0 | b b b b b | c c c c c | s s s s s | 1 0 1 0 1 0 |
-        //   '-------------'-----------'-----------'-----------'-----------'-------------'
-        //         |6|          |5|         |5|         |5|         |5|          |6|
-        // [Name]        Shift Left Logical
-        // [Assembly]    
-        // [Operation]
-        // [Description] The contents of the low-order 32-bit word of GPR[b] are shifted
-        // left, inserting zeros into the emptied bits; the word ALUOut is placed in 
-        // GPR[c]. The bit shift count is specified by s.
-        // The sign-bit (bit 31) in the emptied bits; the word ALUOut is placed in GPR[c]. The 
-        // bit shift count is specified by shift amount (s).                                                
-
-        // SLLV     Shift Logical Left Logical Variable
-
-
-        // SRA      Shift Right Arithmetic
         //--------------------------------------------------------------------------------
-        //    31         26 25       21 20       16 15       11 10       6  5           0
-        //   .-------------.-----------.-----------.-----------.-----------.-------------.
-        // R | 0 0 0 0 0 0 | 0 0 0 0 0 | b b b b b | c c c c c | s s s s s | 0 0 0 0 1 1 | SRA
-        //   '-------------'-----------'-----------'-----------'-----------'-------------'
-        //         |6|          |5|         |5|         |5|         |5|          |6|
+        //    31    26 25   21 20   16 15   11 10    6 5      0
+        //   .--------.-------.-------.-------.-------.--------.
+        // R | 000000 | 00000 | bbbbb | ccccc | sssss | 000000 | SLL
+        //   '--------'-------'-------'-------'-------'--------'
+        //      |6|      |5|     |5|     |5|     |5|      |6|
+        // [Name]        Shift Word Left Logical
+        // [Assembly]    SLL c, b, s
+        // [Operation]   GPR[c] = GPR[b] << s
+        // [Description] The contents of GPR[b] are shifted left by s bits,
+        // inserting zeros into the emptied bits. The result is placed in GPR[c].
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd0;  GPR_b == 32'h0000_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1;  GPR_b == 32'h0000_0001;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd16; GPR_b == 32'h0000_FFFF;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd31; GPR_b == 32'h0000_0001;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd31; GPR_b == 32'hFFFF_FFFF;})
+        repeat(T) `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLL_FUNC;})
+        //--------------------------------------------------------------------------------
+        //    31    26 25   21 20   16 15   11 10    6 5      0
+        //   .--------.-------.-------.-------.-------.--------.
+        // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 000100 | SLLV
+        //   '--------'-------'-------'-------'-------'--------'
+        //      |6|      |5|     |5|     |5|     |5|      |6|
+        // [Name]        Shift Word Left Logical Variable
+        // [Assembly]    SLLV c, b, a
+        // [Operation]   GPR[c] = GPR[b] << GPR[a][4:0]
+        // [Description] The contents of GPR[b] are shifted left by the number
+        // specified in the low-order 5 bits of GPR[a]. The result is placed in GPR[c].
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLLV_FUNC; GPR_a == 32'h0000_0000; GPR_b == 32'hFFFF_FFFF;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLLV_FUNC; GPR_a == 32'h0000_0001; GPR_b == 32'h0000_0001;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLLV_FUNC; GPR_a == 32'h0000_0010; GPR_b == 32'h0000_FFFF;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLLV_FUNC; GPR_a == 32'h0000_001F; GPR_b == 32'h0000_0001;})
+        repeat(T) `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SLLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SLLV_FUNC;})
+        //--------------------------------------------------------------------------------
+        //    31    26 25   21 20   16 15   11 10    6 5      0
+        //   .--------.-------.-------.-------.-------.--------.
+        // R | 000000 | 00000 | bbbbb | ccccc | sssss | 000011 | SRA
+        //   '--------'-------'-------'-------'-------'--------'
+        //      |6|      |5|     |5|     |5|     |5|      |6|
         // [Name]        Shift Word Right Arithmetic
-        // [Assembly]    SRA c, a, s
-        // [Operation]   GPR[c] = GPR[b] >> s
-        // [Description] The contents of general register GPR[b] are shifted 
-        // right by s bits, sign-extending the high order bit. The 32-bit result 
-        // is placed in GPR[c].
-        
-        
-        //-------------------------------------------------------------------------------------
-        //    31         26 25       21 20       16 15       11 10       6  5           0
-        //   .-------------.-----------.-----------.-----------.-----------.-------------.
-        // R | 0 0 0 0 0 0 | a a a a a | b b b b b | c c c c c | 0 0 0 0 0 | 0 0 0 1 1 1 | SRAV
-        //   '-------------'-----------'-----------'-----------'-----------'-------------'
-        //         |6|          |5|         |5|         |5|         |5|          |6|
+        // [Assembly]    SRA c, b, s
+        // [Operation]   GPR[c] = GPR[b] >>> s (sign-extending)
+        // [Description] The contents of GPR[b] are shifted right by s bits,
+        // sign-extending the high-order bit. The result is placed in GPR[c].
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRA_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRA_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd0;  GPR_b == 32'h8000_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRA_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRA_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1;  GPR_b == 32'h8000_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRA_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRA_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd16; GPR_b == 32'hFFFF_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRA_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRA_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd31; GPR_b == 32'h8000_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRA_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRA_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd4;  GPR_b == 32'h7FFF_FFFF;})
+        repeat(T) `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRA_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRA_FUNC;})
+        //--------------------------------------------------------------------------------
+        //    31    26 25   21 20   16 15   11 10    6 5      0
+        //   .--------.-------.-------.-------.-------.--------.
+        // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 000111 | SRAV
+        //   '--------'-------'-------'-------'-------'--------'
+        //      |6|      |5|     |5|     |5|     |5|      |6|
         // [Name]        Shift Word Right Arithmetic Variable
-        // [Assembly]    SRAV c, a, b
-        // [Operation]   GPR[c] = GPR[b] >> GPR[a]
-        // [Description] The contents of the low-order 32-bit word of GPR[b] are shifted right,
-        // duplicating the sign-bit (bit 31) in the emptied bits; the word result is placed in
-        // GPR[c]. The bit-shift amount is specified by the low-order 5 bits of GPR[a].
-
+        // [Assembly]    SRAV c, b, a
+        // [Operation]   GPR[c] = GPR[b] >>> GPR[a][4:0] (sign-extending)
+        // [Description] The contents of GPR[b] are shifted right by the number
+        // specified in the low-order 5 bits of GPR[a], sign-extending the high-
+        // order bit. The result is placed in GPR[c].
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRAV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRAV_FUNC; GPR_a == 32'h0000_0000; GPR_b == 32'h8000_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRAV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRAV_FUNC; GPR_a == 32'h0000_0001; GPR_b == 32'h8000_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRAV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRAV_FUNC; GPR_a == 32'h0000_001F; GPR_b == 32'hFFFF_FFFF;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRAV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRAV_FUNC; GPR_a == 32'h0000_0010; GPR_b == 32'h7FFF_FFFF;})
+        repeat(T) `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRAV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRAV_FUNC;})
         //--------------------------------------------------------------------------------
-        //    31         26 25       21 20       16 15       11 10       6  5           0
-        //   .-------------.-----------.-----------.-----------.-----------.-------------.
-        // R | 0 0 0 0 0 0 | 0 0 0 0 0 | b b b b b | c c c c c | s s s s s | 0 0 0 0 1 0 | SRL
-        //   '-------------'-----------'-----------'-----------'-----------'-------------'
-        //         |6|          |5|         |5|         |5|         |5|          |6|
-        // [Name]           Shift Word Right Logical
-        // [Assembly]       SRL c, b, s
-        // [Description]    rd <- rt >> sa (arithmetic)
-        // The contents of the low-order 32-bit word of GPR rt are shifted right,
-        // inserting zeros into the emptied bits; the word ALUOut is placed in GPR
-        // rd. The bit shift count is specified by sa.
-
-
-        //--------------------------------------------------------------------------------
-        //    31         26 25       21 20       16 15       11 10       6  5           0
-        //   .-------------.-----------.-----------.-----------.-----------.-------------.
-        // R | 0 0 0 0 0 0 | a a a a a | b b b b b | c c c c c | 0 0 0 0 0 | 0 0 0 1 1 0 | SRLV
-        //   '-------------'-----------'-----------'-----------'-----------'-------------'
-        //         |6|          |5|         |5|         |5|         |5|          |6|
+        //    31    26 25   21 20   16 15   11 10    6 5      0
+        //   .--------.-------.-------.-------.-------.--------.
+        // R | 000000 | 00000 | bbbbb | ccccc | sssss | 000010 | SRL
+        //   '--------'-------'-------'-------'-------'--------'
+        //      |6|      |5|     |5|     |5|     |5|      |6|
         // [Name]        Shift Word Right Logical
+        // [Assembly]    SRL c, b, s
+        // [Operation]   GPR[c] = GPR[b] >> s (zero-extending)
+        // [Description] The contents of GPR[b] are shifted right by s bits,
+        // inserting zeros into the emptied bits. The result is placed in GPR[c].
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd0;  GPR_b == 32'hFFFF_FFFF;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd1;  GPR_b == 32'h8000_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd16; GPR_b == 32'hFFFF_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd31; GPR_b == 32'h8000_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC; Instruction.r_instruction.instruction_fields.ShiftAmount == 5'd4;  GPR_b == 32'h0000_00FF;})
+        repeat(T) `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRL_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRL_FUNC;})
+        //--------------------------------------------------------------------------------
+        //    31    26 25   21 20   16 15   11 10    6 5      0
+        //   .--------.-------.-------.-------.-------.--------.
+        // R | 000000 | aaaaa | bbbbb | ccccc | 00000 | 000110 | SRLV
+        //   '--------'-------'-------'-------'-------'--------'
+        //      |6|      |5|     |5|     |5|     |5|      |6|
+        // [Name]        Shift Word Right Logical Variable
         // [Assembly]    SRLV c, b, a
-        // [Operations]  GPR[c] = 
-        // [Description] The contents of general register GPR[b] are shifted 
-        // right by GPR[a] bits, sign-extending the high order bit. The 32-bit result is placed in general
+        // [Operation]   GPR[c] = GPR[b] >> GPR[a][4:0] (zero-extending)
+        // [Description] The contents of GPR[b] are shifted right by the number
+        // specified in the low-order 5 bits of GPR[a], inserting zeros. The
+        // result is placed in GPR[c].
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; GPR_a == 32'h0000_0000; GPR_b == 32'hFFFF_FFFF;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; GPR_a == 32'h0000_0001; GPR_b == 32'h8000_0000;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; GPR_a == 32'h0000_001F; GPR_b == 32'hFFFF_FFFF;})
+        `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC; GPR_a == 32'h0000_0010; GPR_b == 32'h0000_FFFF;})
+        repeat(T) `uvm_do_with(item, {Instruction.r_instruction.instruction_fields.OpCode == SRLV_OP; Instruction.r_instruction.instruction_fields.FuncCode == SRLV_FUNC;})
