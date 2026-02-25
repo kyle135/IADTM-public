@@ -6,8 +6,11 @@
 // IP Name:     FixedPointArithmetic
 // Unit Name:   Add
 // Algorithm:   HalfAdd
-// Modeling:    Behavioral, Dataflow, Structural
-// Description: 
+// Modeling:    Dataflow (gate-level)
+// Description: 1-bit half adder. Computes sum (XOR) and carry (AND) of two
+//              single-bit inputs using AND/OR/NOT decomposition for sum:
+//                c  = ~a & b | a & ~b    (equivalent to a ^ b)
+//                co = a & b
 
 //       Half Add
 // .---.---.---.----.

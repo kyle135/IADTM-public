@@ -6,8 +6,19 @@
 // IP Name:     FixedPointArithmetic
 // Unit Name:   Add
 // Algorithm:   CarrySaveAdd
-// Modeling:    Behavioral, Dataflow, Structural
-// Description: 
+// Modeling:    Structural
+// Description: D-bit ripple-carry adder built from ReducedFullAdd cells.
+//              Functionally identical to RippleCarryAdd, but uses only AND,
+//              OR, and NOT gates (via ReducedFullAdd) instead of XOR-based
+//              FullAdd/HalfAdd cells. This makes it suitable for gate-
+//              libraries or technologies where XOR is expensive.
+//
+//              With only two operand inputs, there is no multi-operand
+//              carry-save reduction to perform; instead this module serves
+//              as a structural showcase of the ReducedFullAdd primitive
+//              chained into a full-width adder.
+//
+//              Complexity: O(D) gate delay (ripple).
 //-----------------------------------------------------------------------------
 `default_nettype none
 module CarrySaveAdd
@@ -31,6 +42,8 @@ module CarrySaveAdd
     //-------------------------------------------------------------------------
     // Local Nets
     //-------------------------------------------------------------------------
+    wire [D:0] carry;
+    assign carry[0] = ci;
 
     //-------------------------------------------------------------------------
     // Combinational Logic
@@ -43,7 +56,20 @@ module CarrySaveAdd
     //-------------------------------------------------------------------------
     // Module Instantiation
     //-------------------------------------------------------------------------
+    genvar i;
+    generate
+        for (i = 0; i < D; i = i + 1) begin : RFA_CHAIN
+            ReducedFullAdd u_rfa (
+                .a  ( a[i]       ),
+                .b  ( b[i]       ),
+                .ci ( carry[i]   ),
+                .c  ( c[i]       ),
+                .co ( carry[i+1] )
+            );
+        end : RFA_CHAIN
+    endgenerate
 
+    assign co = carry[D];
 
 endmodule : CarrySaveAdd
 `default_nettype wire

@@ -4,10 +4,21 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   AddS
+// Unit Name:   Add
 // Algorithm:   RippleCarryAdd
-// Model:       Behavioral, Dataflow, Structural
-// Description:
+// Modeling:    Structural
+// Description: D-bit ripple-carry adder built from a chain of FullAdd cells.
+//              Each bit's carry-out feeds the next bit's carry-in, forming
+//              the simplest (but slowest, O(D)) adder topology.
+//
+//              The `signed_unsigned` input selects how `co` is interpreted:
+//                0 → unsigned overflow (raw carry-out from MSB)
+//                1 → signed overflow   (two's complement overflow detection)
+//
+// Bugs Fixed (2026-02-25):
+//   1. Signed overflow used hardcoded 32'h80000000 — broke for D≠32.
+//      Now uses parameterized MSB mask.
+//
 //-----------------------------------------------------------------------------
 `default_nettype none
 module RippleCarryAdd
@@ -40,7 +51,7 @@ module RippleCarryAdd
     //-------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-------------------------------------------------------------------------
-    assign signed_overflow = (((a ^ b) & 32'h80000000) == 0) && (((a ^ c) & 32'h80000000) != 0);
+    assign signed_overflow = (a[D-1] == b[D-1]) && (a[D-1] != c[D-1]);
     assign unsigned_overflow = cox;
     assign co = signed_unsigned ? signed_overflow : unsigned_overflow;
     //-------------------------------------------------------------------------
