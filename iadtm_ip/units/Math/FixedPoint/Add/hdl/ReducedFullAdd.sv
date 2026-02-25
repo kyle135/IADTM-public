@@ -6,8 +6,22 @@
 // IP Name:     FixedPointArithmetic
 // Unit Name:   Add
 // Algorithm:   ReducedFullAdd
-// Modeling:    Behavioral, Dataflow, Structural
-// Description: 
+// Modeling:    Dataflow (AND/OR/NOT only — no XOR gate)
+// Description: 1-bit full adder implemented using only AND, OR, and NOT gates.
+//              Functionally identical to FullAdd / HalfAdd, but avoids XOR
+//              primitives. Useful as a building block for carry-save arrays
+//              where XOR gates are expensive or unavailable.
+//
+//              Equations:
+//                cg  = a & b                       (carry generate)
+//                cp  = a | b                       (carry propagate)
+//                pre = ~cg & cp                     (= a XOR b, via AND/OR/NOT)
+//                c   = ~(pre & ci) & (pre | ci)     (= pre XOR ci = a^b^ci)
+//                co  = cg | (pre & ci)              (= (a&b) | ((a^b)&ci))
+//
+// Bugs Fixed (2026-02-25):
+//   1. co output was never assigned — always X.
+//
 //-----------------------------------------------------------------------------
 `default_nettype none
 module ReducedFullAdd
@@ -47,6 +61,7 @@ module ReducedFullAdd
     always@* pre_or_ci      = pre | ci;
     always@* not_pre_and_ci = ~pre_and_ci;
     always@* c               = not_pre_and_ci & pre_or_ci;
+    always@* co              = cg | pre_and_ci;
 
     //-------------------------------------------------------------------------
     // Synchronous Logic

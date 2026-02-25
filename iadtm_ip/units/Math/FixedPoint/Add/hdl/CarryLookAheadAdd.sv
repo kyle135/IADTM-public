@@ -6,8 +6,16 @@
 // IP Name:     FixedPointArithmetic
 // Unit Name:   Add
 // Algorithm:   CarryLookAheadAdd
-// Modeling:    Behavioral, DataFlow, Structural
-// Description: 
+// Modeling:    Dataflow (gate-level, AND/OR/NOT only)
+// Description: D-bit carry-look-ahead adder. Uses OR-based propagate (p=a|b)
+//              and generates the sum using the NAND-OR XOR identity:
+//                 sum = ~(A & B) & (A | B)    which computes A ^ B
+//              The CLA carry chain computes each carry as:
+//                 cx[i] = g[i-1] | (p[i-1] & cx[i-1])
+//              where g=a&b (generate) and p=a|b (propagate).
+//
+//              This is functionally equivalent to RippleCarryAdd but with the
+//              carry chain expressed in CLA form for synthesis optimization.
 //
 //-----------------------------------------------------------------------------
 `default_nettype none
@@ -51,7 +59,7 @@ module CarryLookAheadAdd
     logic [D-1:0] gn_and_p;
     logic [D-1:0] cx;
     logic [D-1:0] cx_and_gn_and_p;
-    logic [D-1:0] cx_xor_gn_and_p;
+    logic [D-1:0] cx_or_gn_and_p;
 
     //-------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -102,8 +110,8 @@ module CarryLookAheadAdd
         //                      '-----'     
         //                          
         assign cx_and_gn_and_p[i] = cx[i] & gn_and_p[i];
-        assign cx_xor_gn_and_p[i] = cx[i] | gn_and_p[i];
-        assign c[i]               = ~cx_and_gn_and_p[i] & cx_xor_gn_and_p[i];
+        assign cx_or_gn_and_p[i]  = cx[i] | gn_and_p[i];
+        assign c[i]               = ~cx_and_gn_and_p[i] & cx_or_gn_and_p[i];
     end : DATAFLOW_GENERATION
     endgenerate
 

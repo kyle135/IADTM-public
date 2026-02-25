@@ -5,9 +5,29 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
 // Unit Name:   Add
-// Top:         FullAdd
-// Model:       Behavioral
-// Description:
+// Top:         Add (wrapper)
+// Modeling:    Structural (generate-based topology selection)
+// Description: Top-level adder wrapper. The TOP string parameter selects
+//              which adder micro-architecture is instantiated:
+//
+//                TOP Value                 | Module
+//                --------------------------+--------------------------
+//                "RippleCarryAdd"           | RippleCarryAdd
+//                "CarryLookAheadAdd"        | CarryLookAheadAdd
+//                "BlockCarryLookAheadAdd"   | BlockCarryLookAheadAdd
+//                "CarrySkipAdd"             | CarrySkipAdd
+//                "CarrySaveAdd"             | CarrySaveAdd
+//                "CarrySelectAdd"           | CarrySelectAdd
+//
+//              Note: The `signed_unsigned` input is only meaningful for
+//              RippleCarryAdd, which uses it to select between unsigned
+//              carry-out and signed (two's complement) overflow for `co`.
+//              All other topologies output raw (unsigned) carry-out.
+//
+//              Also available but not selectable via Add:
+//                CarryLookAheadGenerator  — XOR-based flat CLA
+//                ReducedFullAdd           — AND/OR/NOT-only 1-bit adder
+//
 //-----------------------------------------------------------------------------
 `default_nettype none
 module Add

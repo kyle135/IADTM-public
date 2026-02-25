@@ -6,8 +6,11 @@
 // IP Name:     FixedPointArithmetic
 // Unit Name:   Add
 // Algorithm:   FullAdd
-// Modeling:    Behavioral, Dataflow, Structural
-// Description: 
+// Modeling:    Structural (two HalfAdd instances)
+// Description: 1-bit full adder built from two HalfAdd cells.
+//                HalfAdd1: a_b = a ^ b,  co_1 = a & b
+//                HalfAdd2: c   = a_b ^ ci, co_2 = (a^b) & ci
+//                co = co_1 | co_2 = (a&b) | ((a^b)&ci)
 //
 
 //       Full Add
