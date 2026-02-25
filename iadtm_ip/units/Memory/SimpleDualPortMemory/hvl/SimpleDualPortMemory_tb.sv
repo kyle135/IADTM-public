@@ -1,170 +1,367 @@
-//---------------------------------------------------------------------------------------
-// Copyright:
+//-------------------------------------------------------------------------------------------------
+// Copyright (c) 2025 It's All Digital to Me
 // Company Name:    It's All Digital To Me
 // Engineer Name:   Kyle D. Gilsdorf (Kyle.Gilsdorf@iadtm.com)
-// 
-//---------------------------------------------------------------------------------------
+//
+// Module:          SimpleDualPortMemory_tb
+// Description:     Complete testbench for SimpleDualPortMemory — simple dual-port RAM with
+//                  independent write-clock and read-clock domains. One port is write-only,
+//                  the other is read-only.
+//
+// Test Plan:
+//   Test 1 — Sequential write / sequential read-back
+//   Test 2 — Random write / full read-back sweep
+//   Test 3 — Overwrite: write, read, overwrite, verify new value
+//   Test 4 — Read-enable gating: rena=0 holds previous output
+//   Test 5 — Concurrent write and read to different addresses
+//   Test 6 — Random stress test: many random writes then full verification
+//
+//-------------------------------------------------------------------------------------------------
 module SimpleDualPortMemory_tb;
 
-
-
-    //-----------------------------------------------------------------------------------
+    //-------------------------------------------------------------------------------------
     // Local parameters
-    //-----------------------------------------------------------------------------------
-    localparam int T = 500;
+    //-------------------------------------------------------------------------------------
+    localparam int D         = 32;              // Data width
+    localparam int N         = 256;             // Memory depth (smaller for faster sim)
+    localparam int A         = $clog2(N);       // Address width
+    localparam int RAND_OPS  = 500;             // Number of random operations in stress test
 
-    localparam int D = 32;
-    localparam int N = 1024;
-    localparam int A = $clog2(N);
-
-    //-----------------------------------------------------------------------------------
+    //-------------------------------------------------------------------------------------
     // Type definitions
-    //-----------------------------------------------------------------------------------
+    //-------------------------------------------------------------------------------------
     typedef int     unsigned uint32_t;
     typedef longint unsigned uint64_t;
 
-    //-----------------------------------------------------------------------------------
-    // Local nets
-    //-----------------------------------------------------------------------------------
-    // Write interface                          //---------------------------------------
-    bit          wclk;                          //
-    bit          wrstn;                         //
-    bit  [A-1:0] wadr;                          //
-    bit          wena;                          //
-    bit  [D-1:0] wdat;                          //
-    // Read interface                           //---------------------------------------
-    bit          rclk;                          // Memory read clock
-    bit          rrstn;                         // Memory read reset (active-low)
-    bit  [A-1:0] radr;                          // Memory read address
-    bit          rena;                          // Memory read enable
-    wire [D-1:0] rdat;                          // Memory read data
-    // Test bench                               //---------------------------------------
-    event        write_done;                    // Synchronization event for write and read
-    bit  [D-1:0] memory[uint32_t];              // Hash table for memory
-    bit  [D-1:0] memory_data;
+    //-------------------------------------------------------------------------------------
+    // Local nets — DUT connections
+    //-------------------------------------------------------------------------------------
+    // Write interface                          //------------------------------------------
+    bit          wclk;                          // Write clock
+    bit  [A-1:0] wadr;                          // Write address
+    bit          wena;                          // Write enable
+    bit  [D-1:0] wdat;                          // Write data
+    // Read interface                           //------------------------------------------
+    bit          rclk;                          // Read clock
+    bit  [A-1:0] radr;                          // Read address
+    bit          rena;                          // Read enable
+    wire [D-1:0] rdat;                          // Read data (registered)
 
-    //-----------------------------------------------------------------------------------
-    // Continuous assignments and combintational logic
-    //-----------------------------------------------------------------------------------
+    //-------------------------------------------------------------------------------------
+    // Testbench state
+    //-------------------------------------------------------------------------------------
+    bit  [D-1:0] ref_mem [0:N-1];              // Reference memory model
+    int          pass_count;                    // Passed checks
+    int          fail_count;                    // Failed checks
+    int          test_number;                   // Current test ID
 
-    //-----------------------------------------------------------------------------------
-    // Sequential logic
-    //-----------------------------------------------------------------------------------
-
-    //-----------------------------------------------------------------------------------
-    // Module instances
-    //-----------------------------------------------------------------------------------
+    //-------------------------------------------------------------------------------------
+    // Module instance
+    //-------------------------------------------------------------------------------------
     SimpleDualPortMemory
-    #(  //-------------------------------------//----------------------------------------
+    #(  //-------------------------------------//------------------------------------------
         // Parameters                          // Descriptions
-        //-------------------------------------//----------------------------------------
-        .D          ( D                     ), // Data bus width in bits.
-        .N          ( N                     ), // Number of ram entries.
-        .A          ( A                     )) // Address bus width in bits.
-    u_SimpleDualPortMemory                     //----------------------------------------
-    (   //-------------------------------------//----------------------------------------
-        // Memory write interface              // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------    
-        .wclk       ( wclk                  ), // [I][1] Write core clock
-        .wadr       ( wadr                  ), // [I][A] Write address
-        .wena       ( wena                  ), // [I][1] Write enable
-        .wdat       ( wdat                  ), // [I][D] Write data
-        //-------------------------------------//----------------------------------------
-        // Memory read interface               // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .rclk       ( rclk                  ), // [I][1] Read code clock
-        .radr       ( radr                  ), // [I][A] Read address  
-        .rena       ( 1'b1                  ), // [I][1] Read enable
-        .rdat       ( rdat                  ));// [O][D] Read data
+        //-------------------------------------//------------------------------------------
+        .D          ( D                     ), // Data bus width in bits
+        .N          ( N                     ), // Number of RAM entries
+        .A          ( A                     )  // Address bus width in bits
+    )                                          //------------------------------------------
+    u_SimpleDualPortMemory                     //------------------------------------------
+    (   //-------------------------------------//------------------------------------------
+        // Write Interface                     // Direction, size and descriptions
+        //-------------------------------------//------------------------------------------
+        .wclk       ( wclk                  ), // [I][1]   Write clock
+        .wadr       ( wadr                  ), // [I][A]   Write address
+        .wena       ( wena                  ), // [I][1]   Write enable
+        .wdat       ( wdat                  ), // [I][D]   Write data
+        //-------------------------------------//------------------------------------------
+        // Read Interface                      // Direction, size and descriptions
+        //-------------------------------------//------------------------------------------
+        .rclk       ( rclk                  ), // [I][1]   Read clock
+        .radr       ( radr                  ), // [I][A]   Read address
+        .rena       ( rena                  ), // [I][1]   Read enable
+        .rdat       ( rdat                  )  // [O][D]   Read data
+    );
 
-    //-----------------------------------------------------------------------------------
-    // Stimulus
-    //-----------------------------------------------------------------------------------
-    initial forever  #5ns wclk = ~wclk;
-    initial forever #10ns rclk = ~rclk;
+    //-------------------------------------------------------------------------------------
+    // Clock generation — different periods to exercise dual-clock
+    //-------------------------------------------------------------------------------------
+    initial forever #5ns  wclk = ~wclk;        // 100 MHz (10 ns period)
+    initial forever #7ns  rclk = ~rclk;        //  ~71 MHz (14 ns period)
 
+    //-------------------------------------------------------------------------------------
+    // Timeout watchdog
+    //-------------------------------------------------------------------------------------
     initial begin : TIMEOUT
-        #1ms;
-        $display("[TEST][ERROR] Test timed out at %t", $realtime());
+        #5ms;
+        $display("[TEST][ERROR] Simulation timed out at %t", $realtime());
         $finish();
     end : TIMEOUT
-    
+
+    //-------------------------------------------------------------------------------------
+    // Helper tasks
+    //-------------------------------------------------------------------------------------
+
+    // Initialize all signals to idle
+    task automatic idle_all();
+        wadr = {A{1'b0}};
+        wena = 1'b0;
+        wdat = {D{1'b0}};
+        radr = {A{1'b0}};
+        rena = 1'b0;
+    endtask
+
+    // Clear the reference memory
+    task automatic clear_ref_mem();
+        for (int i = 0; i < N; i++)
+            ref_mem[i] = {D{1'b0}};
+    endtask
+
+    // Write via write port and update reference
+    task automatic mem_write(input bit [A-1:0] addr, input bit [D-1:0] data);
+        @(posedge wclk);
+        wadr = addr;
+        wdat = data;
+        wena = 1'b1;
+        @(posedge wclk);
+        wena = 1'b0;
+        ref_mem[addr] = data;
+    endtask
+
+    // Read via read port (registered — result valid after the posedge)
+    task automatic mem_read(input bit [A-1:0] addr);
+        @(posedge rclk);
+        radr = addr;
+        rena = 1'b1;
+        @(posedge rclk);
+        rena = 1'b0;
+    endtask
+
+    // Check helper — compare actual vs expected, report pass/fail
+    task automatic check(
+        input string      context_msg,
+        input bit [A-1:0] addr,
+        input bit [D-1:0] actual,
+        input bit [D-1:0] expected
+    );
+        if (actual === expected) begin
+            pass_count++;
+            $display("[TEST %0d][PASS] addr=0x%04x: got=0x%08x exp=0x%08x %s at %t",
+                     test_number, addr, actual, expected, context_msg, $realtime());
+        end
+        else begin
+            fail_count++;
+            $display("[TEST %0d][FAIL] addr=0x%04x: got=0x%08x exp=0x%08x %s at %t",
+                     test_number, addr, actual, expected, context_msg, $realtime());
+        end
+    endtask
+
+    //-------------------------------------------------------------------------------------
+    // Main stimulus
+    //-------------------------------------------------------------------------------------
     initial begin
-        // Change how time is displayed
+        // Setup
         $timeformat(-9, 3, " ns");
-        // Dump VCD for waveform viewing
         $dumpfile("SimpleDualPortMemory.vcd");
         $dumpvars(0, SimpleDualPortMemory_tb);
         $dumpon;
-        fork
-            begin : WRITE_INTERFACE
-                // Initialze signals
-                wrstn = 1'b0;
-                wadr  = {A{1'b0}};
-                wena  = 1'b0;
-                wdat  = {D{1'b0}};
-                // Reset the write interface
-                repeat(20) @(posedge wclk);
-                wrstn = 1'b1;
-                @(posedge wclk);
-                // Wait for the read interface to come out of reset.
-                while (rrstn !== 1'b1) @(posedge rclk);
-                @(posedge wclk);
-                $display("[TEST][INFO] Write interface out of reset");
-                
-                // Dumb test... write 30 random locations
-                repeat (T) begin 
-                    wadr         = A'($random());
-                    wdat         = D'($random());
-                    wena         = 1'b1;
-                    memory[wadr] = wdat;
-                    @(posedge wclk);
-                    wena             = 1'b0;
-                    @(posedge wclk);
-                end
-                ->write_done;
 
-            end : WRITE_INTERFACE
-            begin : READ_INTERFACE
-                // Initialze signals
-                rrstn = 1'b0;
-                radr  = {A{1'b0}};
-                rena  = 1'b0;
-                // Reset the write interface
-                repeat(20) @(posedge rclk);
-                rrstn = 1'b1;
-                @(posedge rclk);
-                // Wait for the write interface to come out of reset.
-                while (wrstn !== 1'b1) @(posedge wclk);
-                @(posedge rclk);
-                $display("[TEST][INFO] Read interface out of reset");
+        pass_count = 0;
+        fail_count = 0;
+        idle_all();
+        clear_ref_mem();
 
-                @write_done;
-                // Go through all elements in the RAM
-                for (uint32_t i = 0; i < N; i = i + 1) begin 
-                    radr  = i;
-                    @(posedge rclk);
-                    if (memory.exists(radr)) begin
-                        memory_data = memory[radr];
-                        if (memory_data !== rdat) begin
-                            $display("[TEST][ERROR] Memory read %08x does not match the memory written %08x at %t", rdat, memory[radr], $realtime());
-                            $finish();
-                        end
-                        else begin
-                            $display("[TEST][INFO] Memory read %08x matches the memory written %08x at %t", rdat, memory[radr], $realtime());
-                        end
+        // Wait for memory initialization to settle
+        repeat (5) @(posedge wclk);
+
+        //=================================================================================
+        // TEST 1 — Sequential write / sequential read-back
+        //=================================================================================
+        test_number = 1;
+        $display("\n[TEST 1] Sequential write / sequential read-back");
+        begin
+            bit [A-1:0] a;
+            bit [D-1:0] d;
+            // Write 32 sequential addresses
+            for (int i = 0; i < 32; i++) begin
+                a = A'(i);
+                d = D'(i * 32'hDEAD_0001);
+                mem_write(a, d);
+            end
+            // Allow write to propagate across clock domains
+            repeat (4) @(posedge rclk);
+            // Read back all 32
+            for (int i = 0; i < 32; i++) begin
+                a = A'(i);
+                mem_read(a);
+                check("(seq wr/rd)", a, rdat, ref_mem[a]);
+            end
+        end
+
+        //=================================================================================
+        // TEST 2 — Random write / full read-back sweep
+        //=================================================================================
+        test_number = 2;
+        $display("\n[TEST 2] Random write / full read-back sweep");
+        begin
+            bit [A-1:0] a;
+            bit [D-1:0] d;
+            for (int i = 0; i < 64; i++) begin
+                a = A'($random());
+                d = D'($random());
+                mem_write(a, d);
+            end
+            repeat (4) @(posedge rclk);
+            // Read all N locations
+            for (int i = 0; i < N; i++) begin
+                a = A'(i);
+                mem_read(a);
+                check("(rand wr)", a, rdat, ref_mem[a]);
+            end
+        end
+
+        //=================================================================================
+        // TEST 3 — Overwrite: write, read, overwrite, verify new value
+        //=================================================================================
+        test_number = 3;
+        $display("\n[TEST 3] Overwrite test");
+        begin
+            bit [A-1:0] a;
+            bit [D-1:0] d1, d2;
+            for (int i = 0; i < 16; i++) begin
+                a  = A'(i + 128);
+                d1 = D'($random());
+                d2 = D'($random());
+                // Write first value
+                mem_write(a, d1);
+                repeat (2) @(posedge rclk);
+                mem_read(a);
+                check("(first write)", a, rdat, d1);
+                // Overwrite with second value
+                mem_write(a, d2);
+                repeat (2) @(posedge rclk);
+                mem_read(a);
+                check("(overwrite)", a, rdat, d2);
+            end
+        end
+
+        //=================================================================================
+        // TEST 4 — Read-enable gating: rena=0 holds previous output
+        //=================================================================================
+        test_number = 4;
+        $display("\n[TEST 4] Read-enable gating");
+        begin
+            bit [A-1:0] a1, a2;
+            bit [D-1:0] d1, d2, held;
+            // Write two known values
+            a1 = A'(200);
+            d1 = 32'hCAFE_BABE;
+            a2 = A'(201);
+            d2 = 32'hDEAD_BEEF;
+            mem_write(a1, d1);
+            mem_write(a2, d2);
+            repeat (2) @(posedge rclk);
+            // Read first address — lock in a value
+            mem_read(a1);
+            held = rdat;
+            check("(initial read)", a1, rdat, d1);
+            // Now present a different address with rena=0 — output should hold
+            @(posedge rclk);
+            radr = a2;
+            rena = 1'b0;      // Disabled!
+            @(posedge rclk);
+            check("(rena=0, hold)", a2, rdat, held);
+            // Now read with rena=1 — should get the new address
+            mem_read(a2);
+            check("(rena=1, new)", a2, rdat, d2);
+        end
+
+        //=================================================================================
+        // TEST 5 — Concurrent write and read to different addresses
+        //=================================================================================
+        test_number = 5;
+        $display("\n[TEST 5] Concurrent write and read to different addresses");
+        begin
+            bit [A-1:0] wa, ra;
+            bit [D-1:0] wd;
+            // Pre-write a known pattern
+            for (int i = 0; i < 16; i++) begin
+                wa = A'(i + 64);
+                wd = D'(32'hA000_0000 + i);
+                mem_write(wa, wd);
+            end
+            repeat (4) @(posedge rclk);
+            // Concurrently write new addresses while reading old ones
+            for (int i = 0; i < 16; i++) begin
+                wa = A'(i + 80);   // New write target
+                ra = A'(i + 64);   // Old read target
+                wd = D'($random());
+                fork
+                    begin
+                        @(posedge wclk);
+                        wadr = wa;
+                        wdat = wd;
+                        wena = 1'b1;
+                        @(posedge wclk);
+                        wena = 1'b0;
                     end
-                    else
-                    @(posedge rclk);
-                end
+                    begin
+                        mem_read(ra);
+                    end
+                join
+                ref_mem[wa] = wd;
+                check("(concurrent rd)", ra, rdat, ref_mem[ra]);
+            end
+            // Verify the new writes
+            repeat (4) @(posedge rclk);
+            for (int i = 0; i < 16; i++) begin
+                ra = A'(i + 80);
+                mem_read(ra);
+                check("(concurrent wr verify)", ra, rdat, ref_mem[ra]);
+            end
+        end
 
-            end : READ_INTERFACE
-        join
+        //=================================================================================
+        // TEST 6 — Random stress test
+        //=================================================================================
+        test_number = 6;
+        $display("\n[TEST 6] Random stress test (%0d operations)", RAND_OPS);
+        begin
+            bit [A-1:0] a;
+            bit [D-1:0] d;
+            // Clear reference
+            clear_ref_mem();
+            // Random writes
+            for (int i = 0; i < RAND_OPS; i++) begin
+                a = A'($random());
+                d = D'($random());
+                mem_write(a, d);
+            end
+            // Allow writes to propagate
+            repeat (4) @(posedge rclk);
+            // Read back every location and verify
+            $display("[TEST 6] Verifying all %0d memory locations...", N);
+            for (int i = 0; i < N; i++) begin
+                a = A'(i);
+                mem_read(a);
+                check("(stress)", a, rdat, ref_mem[a]);
+            end
+        end
 
-        #1us;
-        $display("[TEST][PASS] Test passed at %t", $realtime());
+        //=================================================================================
+        // Final report
+        //=================================================================================
+        repeat (10) @(posedge wclk);
+        $display("\n========================================================================");
+        $display("  RESULTS: %0d passed, %0d failed", pass_count, fail_count);
+        $display("========================================================================");
+        if (fail_count == 0) begin
+            $display("[TEST][PASS] All tests passed at %t", $realtime());
+        end
+        else begin
+            $display("[TEST][FAIL] %0d checks failed at %t", fail_count, $realtime());
+        end
         $finish();
     end
-
 
 endmodule : SimpleDualPortMemory_tb
