@@ -1,30 +1,41 @@
-//---------------------------------------------------------------------------------------
-//  File:        Compare.sv
-//  Module:      Compare
-//  Description: Parameterized N-bit comparator. Compares two N-bit input vectors and
-//               outputs greater-than, equal, and less-than flags.
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     FixedPointArithmetic
+// Unit Name:   Compare
+// Modeling:    Dataflow
+// Description: Parameterised D-bit comparator. Compares two D-bit input
+//              vectors and outputs three mutually-exclusive flags:
+//                gt — 1 when a > b
+//                eq — 1 when a == b
+//                lt — 1 when a < b
 //
-//  Parameters:  N                - Input width in bits (default: 32)
-//               S                - Output width in bits (log2(N))
-//  Inputs:      a [N-1:0]        - First input vector
-//               b [N-1:0]        - Second input vector
-//  Outputs:     gt               - 1 if a > b
-//               eq               - 1 if a == b
-//               lt               - 1 if a < b
+//              The `signed_unsigned` input selects interpretation:
+//                0 → unsigned comparison
+//                1 → signed (two's-complement) comparison
 //
-//  Copyright (c) 2025 It's All Digital to Me
-//  Company:     It's All Digital to Me
-//  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  Date:        2025-08-08
-//---------------------------------------------------------------------------------------
+// Parameters:
+//   D — Input width in bits (default 32).
+//
+// Ports:
+//   a [D-1:0]        — First  input operand
+//   b [D-1:0]        — Second input operand
+//   signed_unsigned   — 0 = unsigned, 1 = signed comparison
+//   gt                — Greater-than flag
+//   eq                — Equal flag
+//   lt                — Less-than flag
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
 
 `default_nettype none
 module Compare
 #(  //----------------------------------//-------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-------------------------------------
-    parameter int D = 32,               // Input width in bits
-    parameter int S = $clog2(D)         // Output width in bits
+    parameter int D = 32                // Input width in bits
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//-------------------------------------

@@ -29,12 +29,15 @@ ALL_C_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
-    $(COMPARE_INC_DIRECTORY)
+    $(COMPARE_INC_DIRECTORY) \
+    $(COMPARE_DIRECTORY)
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
-ALL_VERILOG_HDL_FILES     += \
+ALL_VERILOG_HDL_FILES += \
     $(COMPARE_HDL_DIRECTORY)/Compare.sv
 #----------------------------------------------------------------------------------------
-# Specify Verilog Simulation Files
-ALL_VERILOG_HVL_FILES      += \
-	$(COMPARE_HVL_DIRECTORY)/Compare_tb.sv
+# Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
+ALL_VERILOG_HVL_FILES += \
+    $(COMPARE_HVL_DIRECTORY)/Interface/src/CompareInterface.sv \
+    $(COMPARE_HVL_DIRECTORY)/CompareHDL_pkg.sv \
+    $(COMPARE_HVL_DIRECTORY)/Compare_tb.sv

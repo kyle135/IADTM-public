@@ -1,119 +1,54 @@
-
-
-
-module Divide_tb();
+`ifndef __DIVIDE_TB__SV
+    `define __DIVIDE_TB__SV
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Description: UVM top-level testbench for the Divide IP.
+//              Instantiates a single parameterized Divide DUT connected to
+//              a DivideInterface. The UVM environment drives signed and
+//              unsigned division stimulus and verifies the quotient
+//              via the scoreboard.
+//-----------------------------------------------------------------------------
+module Divide_tb;
     import uvm_pkg::*;
-    `include "uvm_macros.svh"
+    import DivideHDL_pkg::*;
 
-    //------------------------------------------------------------------------------------
+    //-------------------------------------------------------------------------
     // Local Parameters
-    //------------------------------------------------------------------------------------
-    localparam int D = 32;                  // Data path width in bits
-    localparam int R = 2 * D;               // Result width in bits
-    localparam int S = $clog2(D);           // Shift amount width in bits
-    localparam int T = 1000;                // Number of test cases
+    //-------------------------------------------------------------------------
+    parameter int D = 32;
 
-    //------------------------------------------------------------------------------------
-    // Type Definitions
-    //------------------------------------------------------------------------------------
-    typedef byte unsigned       uint8_t;
-    typedef byte signed         int8_t;
-    typedef shortint unsigned   uint16_t;
-    typedef shortint signed     int16_t;
-    typedef int unsigned        uint32_t;
-    typedef int signed          int32_t;
-    typedef longint unsigned    uint64_t;
-    typedef longint signed      int64_t;
+    //-------------------------------------------------------------------------
+    // Interface
+    //-------------------------------------------------------------------------
+    DivideInterface intf();
 
-    //------------------------------------------------------------------------------------
-    // DPI
-    //-----------------------------------------------------------------------------------
-    // - A context function is aware of the Verilog scope in which it is imported
-    // In our case we don't need to maintain state so pure will be the best approach.
-    import "DPI-C" pure function int64_t SignedDivide_32(
-        input int32_t a,
-        input int32_t b);
-    import "DPI-C" pure function uint64_t UnsignedDivide_32(
-        input uint32_t a,
-        input uint32_t b);
+    //-------------------------------------------------------------------------
+    // DUT Instantiation
+    //-------------------------------------------------------------------------
+    Divide #(.D(D)) u_dut (
+        .a               ( intf.a               ),
+        .b               ( intf.b               ),
+        .signed_unsigned ( intf.signed_unsigned ),
+        .c               ( intf.c              )
+    );
 
-
-    //------------------------------------------------------------------------------------
-    // Local Nets
-    //------------------------------------------------------------------------------------
-    // Test bench stimulus                  //--------------------------------------------
-    reg          clk = 1'b1;                // Clock signal
-    reg  [D-1:0] a = {D{1'b0}};             // Initial value for operand A
-    reg  [D-1:0] b = {D{1'b0}};             // Initial value for operand B
-    reg          signed_unsigned = 1'b0;    // Initial value for signed/unsigned
-    // Test bench checks                    //-------------------------------------------
-    int          error_count = 0;           // Error count
-    reg  [R-1:0] c_exp;                     // Expected result
-    wire [R-1:0] c_act;                     // Result output, width is N for shift/rotate 
-
-    //-----------------------------------------------------------------------------------
-    // Continuous Assignments and Combinational Logic
-    //-----------------------------------------------------------------------------------
-
-    //-----------------------------------------------------------------------------------
-    // Sequential Logic
-    //-----------------------------------------------------------------------------------
-
-    //-----------------------------------------------------------------------------------
-    // Module Instantiation
-    //-----------------------------------------------------------------------------------
-    Divide
-    #(  //-------------------------------------//----------------------------------------
-        // Parameter(s)                        // Description(s)
-        //-------------------------------------//----------------------------------------
-        .D              ( D                 ), // Data path width in bits.
-        .TOP            ( "RTL"             )) // Modeling Technique
-    u_Divide                                 //----------------------------------------
-    (   //-------------------------------------//----------------------------------------
-        // Inputs                              // Direction, size & descriptions
-        //-------------------------------------//----------------------------------------
-        .a              ( a                 ), // [I][N] Operand A
-        .b              ( b                 ), // [I][N] Operand B
-        .signed_unsigned( signed_unsigned   ), // [I][1] Signed/Unsigned
-        //-------------------------------------//----------------------------------------
-        // Outputs                             // Direction, size & descriptions
-        //-------------------------------------//----------------------------------------
-        .c              ( c_act             ));// [O][R] Result output
-
-    //-----------------------------------------------------------------------------------
-    // Testbench Logic
-    //-----------------------------------------------------------------------------------
-    initial forever clk = #5ns ~clk;  
-
+    //-------------------------------------------------------------------------
+    // UVM Test Entry Point
+    //-------------------------------------------------------------------------
     initial begin
+        // VCD waveform dump
         $dumpfile("Divide.vcd");
         $dumpvars(0, Divide_tb);
-        $dumpon;        
-        // Reset Values
-        clk = 1;                // Clock signal
-        a = {D{1'b0}};          // Initial value for operand A
-        b = {D{1'b0}};          // Initial value for operand B
-        signed_unsigned = 1'b0; // Default to unsigned multiplication
-        //
-        repeat(T) begin
-        // Test cases
-            a = $random();
-            b = $random();
-            signed_unsigned = $random() % 2;
-            c_exp = signed_unsigned ? SignedDivide_32(a, b) : UnsignedDivide_32(a, b);
-            @(posedge clk);
-            if (c_act !== c_exp) begin
-                $display("Error: a = 0x%08x, b = 0x%08x, expected = 0x%016x, got = 0x%016x", a, b, c_exp, c_act);
-                error_count++;
-            end else begin
-                $display("Success: a = 0x%08x, b = 0x%08x, result = 0x%016x", a, b, c_act);
-            end
-        end
-        #50ns;
+        $dumpon;
 
-        if (error_count > 0)
-            $display("Test completed with %d errors (out of %d).", error_count, T);
-        $finish; // End simulation after some time
+        // Register interface in config_db for UVM components
+        uvm_config_db#(virtual DivideInterface)::set(uvm_root::get(), "*", "intf", intf);
+
+        run_test("DivideTest");
     end
 
 endmodule : Divide_tb
+`endif // __DIVIDE_TB__SV

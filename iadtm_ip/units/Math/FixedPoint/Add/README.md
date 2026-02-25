@@ -92,30 +92,120 @@ Standalone (not selectable via Add wrapper):
 | 7 | `CarryLookAheadGenerator` | Critical | Was empty stub — outputs X. Now implemented. |
 | 8 | `BlockCarryLookAheadAdd`  | Critical | Module referenced in `Add.sv` but file did not exist. Created. |
 
+## UVM Verification Environment
+
+The testbench instantiates **all 7 adder architectures in parallel**, sharing
+a single stimulus interface. Every vector exercises every architecture
+simultaneously, and the scoreboard checks each independently.
+
+### Architecture Diagram
+
+```mermaid
+graph TB
+    subgraph UVM Test
+        TEST["AddTest"] --> ENV["AddEnvironment"]
+        ENV --> AGT["AddAgent"]
+        ENV --> SCB["AddScoreboard"]
+        AGT --> SQR["AddSequencer"]
+        AGT --> DRV["AddDriver"]
+        AGT --> MTR["AddMonitor"]
+        SQR --> DRV
+        DRV -- "AnalysisIn" --> SCB
+        MTR -- "AnalysisOut" --> SCB
+    end
+    DRV --> INTF["AddInterface"]
+    MTR --> INTF
+    INTF --> DUT0["RippleCarryAdd"]
+    INTF --> DUT1["CarryLookAheadAdd"]
+    INTF --> DUT2["BlockCarryLookAheadAdd"]
+    INTF --> DUT3["CarrySkipAdd"]
+    INTF --> DUT4["CarrySaveAdd"]
+    INTF --> DUT5["CarrySelectAdd"]
+    INTF --> DUT6["CarryLookAheadGenerator"]
+```
+
+### DUTs Under Test
+
+| Index | Architecture              | Module                    |
+|-------|---------------------------|---------------------------|
+| 0     | Ripple Carry              | `RippleCarryAdd`          |
+| 1     | Carry Look-Ahead (AND/OR) | `CarryLookAheadAdd`       |
+| 2     | Block Carry Look-Ahead    | `BlockCarryLookAheadAdd`  |
+| 3     | Carry Skip                | `CarrySkipAdd`            |
+| 4     | Carry Save                | `CarrySaveAdd`            |
+| 5     | Carry Select              | `CarrySelectAdd`          |
+| 6     | Carry Look-Ahead (XOR)    | `CarryLookAheadGenerator` |
+
+### Sequences
+
+| Sequence              | Type     | Count | Description                                                        |
+|-----------------------|----------|-------|--------------------------------------------------------------------|
+| `AddDirectedSequence` | Directed | 20    | Hand-crafted boundary/corner vectors: zeros, all-ones, MSB, alternating bits, signed overflow |
+| `AddRandomSequence`   | Random   | 1000  | Fully constrained-random `a`, `b`, `ci` (configurable via `cfg.num_tests`) |
+
+### Scoreboard Checks
+
+1. **Correctness** — Computes expected 33-bit unsigned sum (`{1'b0, a} + {1'b0, b} + ci`),
+   compares `c[31:0]` and `co` against each architecture's outputs independently.
+2. **Per-architecture tracking** — Maintains separate pass/fail counters for all 7 adders.
+   A final report in `report_phase` prints a pass/fail summary per architecture.
+3. **Functional coverage** — Cross-coverage of operand boundary bins (`0`, `max`, `MSB`, `max_pos`)
+   × carry-in for statistical completeness.
+
+### UVM Component Files
+
+| File                                   | Class               | Description                                    |
+|----------------------------------------|---------------------|------------------------------------------------|
+| `hvl/Interface/src/AddInterface.sv`    | `AddInterface`      | Shared interface: stimulus + 7 DUT output pairs |
+| `hvl/Config/src/AddConfig.svh`         | `AddConfig`         | DUT name, width, test count, capture event     |
+| `hvl/SequenceItems/src/AddSequenceItem.svh` | `AddSequenceItem` | `a`, `b`, `ci` stimulus + `c[7]`, `co[7]` results |
+| `hvl/Sequence/src/AddSequence.svh`     | `AddDirectedSequence`, `AddRandomSequence` | Directed + random stimulus |
+| `hvl/Sequencer/src/AddSequencer.svh`   | `AddSequencer`      | Standard sequencer typedef                     |
+| `hvl/Driver/src/AddDriver.svh`         | `AddDriver`         | Drives stimulus, triggers capture event        |
+| `hvl/Monitor/src/AddMonitor.svh`       | `AddMonitor`        | Captures all 7 DUT outputs after propagation   |
+| `hvl/Agent/src/AddAgent.svh`           | `AddAgent`          | Encapsulates sequencer / driver / monitor      |
+| `hvl/ScoreBoard/src/AddScoreBoard.svh` | `AddScoreboard`     | Per-architecture checking + coverage           |
+| `hvl/Environment/src/AddEnvironment.svh` | `AddEnvironment`  | Wires agent ↔ scoreboard                       |
+| `hvl/Test/src/AddTest.svh`             | `AddTest`           | Runs directed then random sequences            |
+| `hvl/AddHDL_pkg.sv`                    | `AddHDL_pkg`        | Package with dependency-ordered includes       |
+| `hvl/Add_tb.sv`                        | `Add_tb`            | Top-level: 7 DUT instances + UVM entry point   |
+
 ## File Listing
 
 ```
 Add/
 ├── hdl/
-│   ├── Add.sv                       ← Top-level wrapper (TOP parameter)
-│   ├── BlockCarryLookAheadAdd.sv    ← Two-level blocked CLA
-│   ├── CarryLookAheadAdd.sv         ← Flat CLA (AND/OR/NOT gates)
-│   ├── CarryLookAheadGenerator.sv   ← Flat CLA (XOR-based)
-│   ├── CarrySaveAdd.sv              ← Ripple using ReducedFullAdd
-│   ├── CarrySelectAdd.sv            ← Dual-adder blocks + mux
-│   ├── CarrySkipAdd.sv              ← Blocked ripple + skip bypass
-│   ├── FullAdd.sv                   ← 1-bit full adder (2× HalfAdd)
-│   ├── HalfAdd.sv                   ← 1-bit half adder (gates)
-│   ├── ReducedFullAdd.sv            ← 1-bit full adder (AND/OR/NOT only)
-│   └── RippleCarryAdd.sv            ← Ripple carry (FullAdd chain)
+│   ├── Add.sv                             ← Top-level wrapper (TOP parameter)
+│   ├── BlockCarryLookAheadAdd.sv          ← Two-level blocked CLA
+│   ├── CarryLookAheadAdd.sv               ← Flat CLA (AND/OR/NOT gates)
+│   ├── CarryLookAheadGenerator.sv         ← Flat CLA (XOR-based)
+│   ├── CarrySaveAdd.sv                    ← Ripple using ReducedFullAdd
+│   ├── CarrySelectAdd.sv                  ← Dual-adder blocks + mux
+│   ├── CarrySkipAdd.sv                    ← Blocked ripple + skip bypass
+│   ├── FullAdd.sv                         ← 1-bit full adder (2× HalfAdd)
+│   ├── HalfAdd.sv                         ← 1-bit half adder (gates)
+│   ├── ReducedFullAdd.sv                  ← 1-bit full adder (AND/OR/NOT only)
+│   └── RippleCarryAdd.sv                  ← Ripple carry (FullAdd chain)
 ├── hvl/
-│   └── Add_tb.sv                    ← UVM / DPI-C testbench
-├── hvl.uvm/
-│   └── AddHDL_pkg.sv                ← UVM verification environment
+│   ├── Interface/src/AddInterface.sv      ← Shared stimulus + output interface
+│   ├── Config/src/AddConfig.svh           ← UVM configuration object
+│   ├── SequenceItems/src/AddSequenceItem.svh ← Sequence item
+│   ├── Sequence/src/AddSequence.svh       ← Directed + random sequences
+│   ├── Sequencer/src/AddSequencer.svh     ← Sequencer typedef
+│   ├── Driver/src/AddDriver.svh           ← UVM driver
+│   ├── Monitor/src/AddMonitor.svh         ← UVM monitor (all 7 DUT outputs)
+│   ├── Agent/src/AddAgent.svh             ← UVM agent
+│   ├── ScoreBoard/src/AddScoreBoard.svh   ← Per-architecture scoreboard
+│   ├── Environment/src/AddEnvironment.svh ← UVM environment
+│   ├── Test/src/AddTest.svh               ← UVM test
+│   ├── CModel/                            ← DPI-C reference model
+│   ├── AddHDL_pkg.sv                      ← UVM package (compile 2nd)
+│   └── Add_tb.sv                          ← UVM testbench top (compile 3rd)
 ├── doc/
 ├── inc/
+│   └── Add_filelist.mk                   ← Build file list
 ├── Makefile
-└── README.md                        ← This file
+└── README.md                              ← This file
 ```
 
 ## Adder Architecture Diagrams
