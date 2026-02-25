@@ -1,50 +1,13 @@
-//---------------------------------------------------------------------------------------
-//  File:        CountLeadingOnes_tb.sv
-//  Module:      CountLeadingOnes_tb
-//  Description: Testbench for CountLeadingOnes module. Generates randomized test cases
-//               for N-bit input, compares DUT output to DPI-C reference model, and
-//               reports mismatches. Dumps VCD for waveform analysis.
-//
-//  Parameters:  N                - Data path width in bits (default: 32)
-//               T                - Number of test cases
-//  Inputs:      a [N-1:0]        - Input value to count leading ones
-//  Outputs:     c_act [N-1:0]    - Count of leading ones from DUT
-//
-//  DPI-C Reference Functions:
-//               CountLeadingOnes_32, CountLeadingZeros_32
-//
-//  Copyright (c) 2025 It's All Digital to Me
-//  Company:     It's All Digital to Me
-//  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  Date:        2025-08-08
-//---------------------------------------------------------------------------------------
-// CountLeadingZeroes_tb.sv
-// Testbench for Divide module (parameterized N-bit signed/unsigned division)
-// - Randomized test cases for signed and unsigned division
-// - Uses DPI-C imported C functions for reference results
-// - Compares DUT output to reference and reports mismatches
-//-------------------------------------------------------------------------------
-// Parameters:
-//   N: Data path width in bits
-//   R: Result width in bits (2*N)
-//   S: Shift amount width in bits (log2(N))
-//   T: Number of test cases
-//-------------------------------------------------------------------------------
-// Inputs:
-//   a              : Operand A (N bits)
-//   b              : Operand B (N bits)
-//   signed_unsigned: 1 = signed, 0 = unsigned division
-//-------------------------------------------------------------------------------
-// Outputs:
-//   c_act          : Result from DUT (R bits)
-//-------------------------------------------------------------------------------
-// DPI-C Reference Functions:
-//   SignedDivide_32, UnsignedDivide_32
-//-------------------------------------------------------------------------------
-// Reports number of mismatches and ends simulation
-//-------------------------------------------------------------------------------
-// Copyright (c) 2025
-//-------------------------------------------------------------------------------
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Description: Testbench for CountLeadingOnes module.
+//              Generates randomised test inputs, calls the DPI-C reference
+//              function CountLeadingOnes_32(), and compares the DUT output.
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
 
 module CountLeadingOnes_tb();
     import uvm_pkg::*;
