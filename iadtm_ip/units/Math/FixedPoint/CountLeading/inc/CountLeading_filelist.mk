@@ -14,8 +14,7 @@ export COUNTLEADING_HVL_DIRECTORY := $(abspath $(COUNTLEADING_DIRECTORY)/hvl)
 export COUNTLEADING_INC_DIRECTORY := $(abspath $(COUNTLEADING_DIRECTORY)/inc)
 
 COUNTLEADING_TOPS := \
-    CountLeadingOnes \
-    CountLeadingZeros
+    CountLeading
 
 #----------------------------------------------------------------------------------------
 # Include submodules
@@ -30,7 +29,8 @@ ALL_C_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
-    $(COUNTLEADING_INC_DIRECTORY)
+    $(COUNTLEADING_INC_DIRECTORY) \
+    $(COUNTLEADING_DIRECTORY)
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
@@ -41,6 +41,7 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
-	$(COUNTLEADING_HVL_DIRECTORY)/CountLeadingOnes_tb.sv \
-	$(COUNTLEADING_HVL_DIRECTORY)/CountLeadingZeros_tb.sv
+    $(COUNTLEADING_HVL_DIRECTORY)/Interface/src/CountLeadingInterface.sv \
+    $(COUNTLEADING_HVL_DIRECTORY)/CountLeadingHDL_pkg.sv \
+    $(COUNTLEADING_HVL_DIRECTORY)/CountLeadingZeros_tb.sv
 #----------------------------------------------------------------------------------------

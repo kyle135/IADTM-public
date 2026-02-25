@@ -34,15 +34,18 @@ ALL_C_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
-    $(DIVIDE_INC_DIRECTORY)
+    $(DIVIDE_INC_DIRECTORY) \
+    $(DIVIDE_DIRECTORY)
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HDL_FILES     += \
     $(DIVIDE_HDL_DIRECTORY)/Divide.sv
 #----------------------------------------------------------------------------------------
-# Specify Verilog Simulation Files
+# Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES      += \
-	$(DIVIDE_HVL_DIRECTORY)/Divide_tb.sv
+    $(DIVIDE_HVL_DIRECTORY)/Interface/src/DivideInterface.sv \
+    $(DIVIDE_HVL_DIRECTORY)/DivideHDL_pkg.sv \
+    $(DIVIDE_HVL_DIRECTORY)/Divide_tb.sv
 #----------------------------------------------------------------------------------------

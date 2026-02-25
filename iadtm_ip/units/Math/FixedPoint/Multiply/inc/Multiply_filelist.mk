@@ -25,10 +25,15 @@ ALL_C_INCLUDE += $(MULTIPLY_HVL_DIRECTORY)/CModel
 ALL_C_FILES += $(MULTIPLY_HVL_DIRECTORY)/CModel/Multiply.c
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
-ALL_VERILOG_INCLUDE += $(MULTIPLY_INC_DIRECTORY)
+ALL_VERILOG_INCLUDE += \
+    $(MULTIPLY_INC_DIRECTORY) \
+    $(MULTIPLY_DIRECTORY)
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 ALL_VERILOG_HDL_FILES += $(MULTIPLY_HDL_DIRECTORY)/Multiply.sv
 #----------------------------------------------------------------------------------------
-# Specify Verilog Simulation Files
-ALL_VERILOG_HVL_FILES += $(MULTIPLY_HVL_DIRECTORY)/Multiply_tb.sv
+# Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
+ALL_VERILOG_HVL_FILES += \
+    $(MULTIPLY_HVL_DIRECTORY)/Interface/src/MultiplyInterface.sv \
+    $(MULTIPLY_HVL_DIRECTORY)/MultiplyHDL_pkg.sv \
+    $(MULTIPLY_HVL_DIRECTORY)/Multiply_tb.sv

@@ -1,5 +1,37 @@
-
-
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     FixedPointArithmetic
+// Unit Name:   ShiftRotate
+// Modeling:    Dataflow
+// Description: Parameterised D-bit barrel shifter / rotator. Supports three
+//              operation types (logical, arithmetic, circular) in both
+//              directions (left, right).
+//
+//              shift_type  | Operation
+//              ------------+-----------
+//              2'b00       | Logical
+//              2'b01       | Arithmetic
+//              2'b10       | Circular (rotate)
+//
+//              shift_direction: 0 = left, 1 = right
+//
+// Parameters:
+//   D   — Input width in bits (default 32).
+//   S   — Shift amount width ($clog2(D)).
+//   TOP — Modeling technique selector (default "RTL").
+//
+// Ports:
+//   a [D-1:0]          — Input operand
+//   shift_direction     — 0 = left, 1 = right
+//   shift_amount [S-1:0]— Number of bit positions to shift/rotate
+//   shift_type [1:0]    — Operation type select
+//   c [D-1:0]           — Result output
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
 `default_nettype none
 module ShiftRotate
 #(  //----------------------------------//-----------------------------------------------
