@@ -31,9 +31,24 @@ ALL_VERILOG_INCLUDE += $(REGISTERS_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
-	$(REGISTERS_DIRECTORY)/../hdl/MIPS32_1_hdl_pkg.sv \
-	$(REGISTERS_HDL_DIRECTORY)/ProgramCounter.sv \
 	$(REGISTERS_HDL_DIRECTORY)/Registers.sv
 #----------------------------------------------------------------------------------------
+# Specify Verilog HVL Include Directories
+ALL_VERILOG_INCLUDE += \
+	$(REGISTERS_HVL_DIRECTORY)/Config/src \
+	$(REGISTERS_HVL_DIRECTORY)/SequenceItems/src \
+	$(REGISTERS_HVL_DIRECTORY)/Sequencer/src \
+	$(REGISTERS_HVL_DIRECTORY)/Driver/src \
+	$(REGISTERS_HVL_DIRECTORY)/Monitor/src \
+	$(REGISTERS_HVL_DIRECTORY)/Predictor/src \
+	$(REGISTERS_HVL_DIRECTORY)/ScoreBoard/src \
+	$(REGISTERS_HVL_DIRECTORY)/Agent/src \
+	$(REGISTERS_HVL_DIRECTORY)/Environment/src \
+	$(REGISTERS_HVL_DIRECTORY)/Sequence/src \
+	$(REGISTERS_HVL_DIRECTORY)/Test/src
+#----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
-ALL_VERILOG_HVL_FILES +=
+ALL_VERILOG_HVL_FILES += \
+	$(REGISTERS_HVL_DIRECTORY)/Interface/src/Registers_Interface.sv \
+	$(REGISTERS_HVL_DIRECTORY)/Registers_hvl_pkg.sv \
+	$(REGISTERS_HVL_DIRECTORY)/Registers_tb.sv

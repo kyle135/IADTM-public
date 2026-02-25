@@ -5,9 +5,8 @@
 // Company:         It's All Digital To Me
 // Engineer:        Kyle D. Gilsdorf
 // Module Name:     Registers
-// Description:     Generaal Purpose Registers for MIPS 32-bit CPU (HDL)
+// Description:     General Purpose Registers for MIPS 32-bit CPU (HDL)
 //---------------------------------------------------------------------------------------
-import MIPS32_1_hdl_pkg::*;
 `default_nettype none
 module Registers
 #(  //---------------------------------------//------------------------------------------
@@ -54,7 +53,7 @@ module Registers
     output reg  [O-1:0] rd_b_adr,            // GPR B Address
     output reg  [O-1:0] rd_c_adr,            // GPR Write Address
     output reg  [I-1:0] rd_Immediate,        // Immediate value
-    output wire [A-1:0] rd_ProgramCounter,   // Program Counter
+    output reg  [A-1:0] rd_ProgramCounter,   // Program Counter
     output reg          rd_Zero,             // Instruction is zero
     output reg          rd_Jump,             // Jump instruction
     output reg  [T-1:0] rd_Target,           // Target address for jumps
@@ -96,13 +95,14 @@ module Registers
     // Synchronous Logic
     //-----------------------------------------------------------------------------------    
     always@(posedge clk)
-        if (~rstn) begin
+        if (~rstn || rd_Flush) begin
             rd_Instruction <= {D{1'b0}};
             rd_InstructionValid <= 1'b0;
             rd_a_adr <= {O{1'b0}};
             rd_b_adr <= {O{1'b0}};
             rd_c_adr <= {O{1'b0}}; 
             rd_Immediate <= {I{1'b0}};
+            rd_ProgramCounter <= {A{1'b0}};
             rd_Zero <= 1'b0;
             rd_Jump <= 1'b0;
             rd_Target <= {T{1'b0}};
@@ -115,6 +115,7 @@ module Registers
             rd_b_adr <= id_b_adr;
             rd_c_adr <= id_c_adr; 
             rd_Immediate <= id_Immediate;
+            rd_ProgramCounter <= id_ProgramCounter;
             rd_Zero <= id_Zero;
             rd_Jump <= id_Jump;
             rd_Target <= id_Target;
@@ -126,11 +127,15 @@ module Registers
             rd_a_dat <= {D{1'b0}};
             rd_b_dat <= {D{1'b0}};
             rd_c_dat <= {D{1'b0}};
+            rd_h_dat <= {D{1'b0}};
+            rd_l_dat <= {D{1'b0}};
         end
         else if (~rd_Stall) begin
             rd_a_dat <= registers[id_a_adr];
             rd_b_dat <= registers[id_b_adr];
             rd_c_dat <= registers[id_c_adr];
+            rd_h_dat <= h;
+            rd_l_dat <= l;
         end
     end : READ_BLOCK
    
@@ -138,11 +143,11 @@ module Registers
         if (~rstn) begin
             for (int i = 0; i < R; i = i + 1)
                 registers[i] <= {D{1'b0}};
-            rd_h_dat <= {D{1'b0}};
-            rd_l_dat <= {D{1'b0}};
+            h <= {D{1'b0}};
+            l <= {D{1'b0}};
         end
         else begin
-            if (wb_c_val & ~rd_Stall & (wb_c_adr != {D{1'b0}})) begin
+            if (wb_c_val & ~rd_Stall & (wb_c_adr != {O{1'b0}})) begin
                 if (wb_c_sel[0]) registers[wb_c_adr][ 7: 0] <= wb_c_dat[ 7: 0];
                 if (wb_c_sel[1]) registers[wb_c_adr][15: 8] <= wb_c_dat[15: 8];
                 if (wb_c_sel[2]) registers[wb_c_adr][23:16] <= wb_c_dat[23:16];
@@ -153,32 +158,6 @@ module Registers
         end
     end : WRITE_BLOCK
 
-
-    //-----------------------------------------------------------------------------------
-    // Module Instances
-    //-----------------------------------------------------------------------------------
-    ProgramCounter
-    #(  //------------------------------------//-----------------------------------------
-        // Parameters                         // Descriptions
-        //------------------------------------//-----------------------------------------
-        .A             ( A                 )) // Bit-Width CPU Instruction Address Bus
-    u_ProgramCounter                          //-----------------------------------------
-    (   //------------------------------------//-----------------------------------------
-        // Global Signals                     // Direction, Size & Descriptions 
-        //------------------------------------//-----------------------------------------
-        .clk           ( clk               ), // [I][1] Core Clock
-        .rstn          ( rstn              ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
-        //------------------------------------//-----------------------------------------
-        // Control Signals                    // Direction, Size & Descriptions
-        //------------------------------------//-----------------------------------------
-        .Instruction   ( rd_Instruction    ), // [I][D] Instruction
-        .Zero          ( rd_Zero           ), // [I][1] Zero Flag
-        .Jump          ( rd_Jump           ), // [I][1] Jump Flag
-        .Branch        ( rd_Branch         ), // [I][1] Branch Flag
-        //------------------------------------//-----------------------------------------
-        // Outputs                            // Direction, Size & Descriptions
-        //------------------------------------//-----------------------------------------
-        .ProgramCounter( rd_ProgramCounter ));// [O][A] Program Counter
 
 endmodule : Registers
 `default_nettype wire
