@@ -35,4 +35,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(INSTRUCTIONDECODER_HDL_DIRECTORY)/InstructionDecoder.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
-ALL_VERILOG_HVL_FILES +=
+ALL_VERILOG_HVL_FILES += \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Interface/src/InstructionDecoder_Interface.sv \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/InstructionDecoder_hvl_pkg.sv \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/InstructionDecoder_tb.sv

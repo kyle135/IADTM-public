@@ -56,100 +56,143 @@ module InstructionDecoder
     // output Func_t       id_Func               // Function code    
 );
 
-    import MIPS32_1_hdl_pkg::*;
-
     //---------------------------------------------------------------------------------------------
     // Local Signals
     //---------------------------------------------------------------------------------------------
-    Op_t if_Op;
+    Op_t   if_Op;
     Func_t if_Func;
-
 
     //---------------------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //---------------------------------------------------------------------------------------------
-    // assign if_Op   = Op_t'(if_Instruction[`OP_LOC]);
-    // assign if_Func = Func_t'(if_Instruction[`FUNC_LOC]);
+    assign if_Op    = Op_t'(if_Instruction[`OP_LOC]);
+    assign if_Func  = Func_t'(if_Instruction[`FUNC_LOC]);
     assign if_Flush = rd_Flush;
     assign if_Stall = rd_Stall;
 
-    // .--------.----------------------------------.------.--------.-----------.----------.----------.---------.----------.------.---------.---------.-------------.-------.-------.
-    // | Inst.  | Structure                        | Jump | Branch | Immediate | Unsigned | RegWrite | MemRead | MemWrite | IorD | IRWrite | PCWrite | PCWriteCond | Op    | Funct |
-    // :--------+----------------------------------+------+--------+-----------+----------+----------+---------+----------+------+---------+---------+-------------+-------+-------:
-    // | ADD    | 000000aaaaabbbbbccccc00000100000 |  0   |   0    |     0     |    0     |    1     |   0     |    0     |      | None    | PC_Write |             | Add   | Add   |
-    // | ADDI   | 001000aaaaabbbbbiiiiiiiiiiiiiiii |  0   |   0    |     1     |    0     |          |         |          |      | None    | PC_Write |             | Add   | N/A   |
-    // | ADDIU  | 001001aaaaabbbbbiiiiiiiiiiiiiiii |  0   |   0    |     1     |    1     |          |         |          |      | None    |    0     |             | Add   | N/A   |    
-    // | ADDU   | 000000aaaaabbbbbccccc00000100001 |  0   |   0    |     0     |    1     |          |         |          |      |    0    |    0     |             | Add   | Add   |
-    // | AND    | 000000aaaaabbbbbccccc00000100100 |  0   |   0    |     0     |    0     |          |    0    |    0     |      |
-    // | ANDI   | 001100aaaaabbbbbIIIIIIIIIIIIIIII |  0   |   0    |     1     |    0     |    0     |         |          |      |
-    // | BEQ    | 000100aaaaabbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | BGEZ   | 000001aaaaa00001OOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | BGEZAL |                                  |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | BGTZ   | 000111aaaaa00000OOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | BLEZ   | 000110aaaaa00000OOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | BLTZ   | 000001aaaaa00000OOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | BLTZAL |                                  |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | BNE    | 000101aaaaabbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | BREAK  | 000000cccccccccccccccccccc001101 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | CLZ    | 011100aaaaabbbbbccccc00000100000 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | CLO    | 011100aaaaabbbbbccccc00000100001 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | DIV    | 000000aaaaabbbbb0000000000011010 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | DIVU   | 000000aaaaabbbbb0000000000011011 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |        
-    // | LB     | 100000bbbbbbbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | LBU    | 100100bbbbbbbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | LH     | 100001bbbbbbbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | LHU    | 100101bbbbbbbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | LL     | 110000          IIIIIIIIIIIIIIII |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | LUI    | 00111100000bbbbbIIIIIIIIIIIIIIII |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | LW     | 101000bbbbbbbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | LWR    | 100110aaaaabbbbboooooooooooooooo |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | LWL    | 100010aaaaabbbbboooooooooooooooo |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MADD   | 011100aaaaabbbbb0000000000000000 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MADDU  | 011100aaaaabbbbb0000000000000001 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MFHI   | 0000000000000000ccccc00000010000 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MTLO   | 000000aaaaa000000000000000010001 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |        
-    // | MFLO   | 0000000000000000ccccc00000010010 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MOVF   |                                  |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MOVZ   | 000000aaaaabbbbbccccc00000001010 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MOVT   |                                  |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | MOVN   | 000000aaaaabbbbbccccc00000001011 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MSUB   | 011100aaaaabbbbb0000000000000100 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MSUBU  | 011100aaaaabbbbb0000000000000101 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MTHI   | 000000aaaaa000000000000000010011 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MUL    | 011100aaaaabbbbbccccc00000000010 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MULT   | 000000aaaaabbbbb0000000000011000 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | MULTU  | 000000aaaaabbbbb0000000000011001 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | NOP    | 00000000000000000000000000000000 |  0   |   0    |     0     |   0      |    0     |   0     |   0      |  0   |    0    |    0    |             |       |          |
-    // | NOR    | 000000aaaaabbbbbccccc00000100111 |  0   |   0    |     0     |    0     |          |         |          |      |
-    // | OR     | 000000aaaaabbbbbccccc00000100101 |  0   |   0    |     0     |    0     |          |         |          |      |
-    // | ORI    | 001101aaaaabbbbbIIIIIIIIIIIIIIII |  0   |   0    |     1     |    0     |    0     |         |          |      |
-    // | SB     | 101000bbbbbbbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SEB    | 01111100000bbbbbccccc10000100000 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SEH    | 01111100000bbbbbccccc11000100000 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | SH     | 101001bbbbbbbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SLL    | 00000000000bbbbbcccccaaaaa000000 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SLLV   | 000000aaaaabbbbbccccc00000000100 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SLT    | 000000aaaaabbbbbccccc00000101010 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SLTI   | 001010aaaaabbbbbIIIIIIIIIIIIIIII |  0   |   0    |     1     |    0     |    1     |    0    |    0     |   0  |    0    |    0    |             |       |          |
-    // | SLTIU  | 001011aaaaabbbbbIIIIIIIIIIIIIIII |  0   |   0    |     1     |    0     |    1     |    0    |    0     |   0  |    0    |    0    |             |       |          |    
-    // | SLTU   | 000000aaaaabbbbbccccc00000101011 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SRL    | 00000000000bbbbbcccccaaaaa000010 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SRA    | 00000000000bbbbbcccccaaaaa000011 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SRLV   | 000000aaaaabbbbbccccc00000000110 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | SRAV   | 000000aaaaabbbbbccccc00000000111 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | SW     | 101011bbbbbbbbbbOOOOOOOOOOOOOOOO |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SWL    | 101010          IIIIIIIIIIIIIIII |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SWR    | 101110          IIIIIIIIIIIIIIII |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          | 
-    // | SUB    | 000000aaaaabbbbbccccc00000100010 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | SUBU   | 000000aaaaabbbbbccccc00000100011 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | J      | 000010AAAAAAAAAAAAAAAAAAAAAAAAAA |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | JAL    | 000011AAAAAAAAAAAAAAAAAAAAAAAAAA |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | JALR   | 000000aaaaa00000ccccchhhhh001001 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |
-    // | JR     | 000000aaaaa0000000000hhhhh001000 |  0   |   0    |     0     |          |          |         |          |      |    0    |    0    |             |       |          |    
-    // | XOR    | 000000aaaaabbbbbccccc00000100110 |  0   |   0    |     0     |    0     |          |         |          |      |        
-    // | XORI   | 001110aaaaabbbbbIIIIIIIIIIIIIIII |  0   |   0    |     1     |    0     |    0     |         |          |      |    
-
-
+    //---------------------------------------------------------------------------------------------
+    // MIPS32 Instruction Encoding Reference
+    //---------------------------------------------------------------------------------------------
+    // Field Key:  a = rs [25:21] -> id_a_adr       h = shamt [10:6]
+    //             b = rt [20:16] -> id_b_adr       i = immediate [15:0] -> id_Immediate
+    //             c = rd [15:11] -> id_c_adr       o = offset [15:0] -> id_Immediate
+    //             T = target [25:0] -> id_Target    x = code/don't-care bits
+    //
+    // This decoder extracts: id_a_adr, id_b_adr, id_c_adr, id_Immediate, id_Target, id_Zero
+    // This decoder computes: id_Jump (J/JAL/JR/JALR), id_Branch (BEQ/BNE/BLEZ/BGTZ/REGIMM/likely)
+    //
+    // R-Type: op(6) | rs(5) | rt(5) | rd(5)  | shamt(5) | funct(6) = 32 bits
+    // I-Type: op(6) | rs(5) | rt(5) | immediate(16)                = 32 bits
+    // J-Type: op(6) | target(26)                                    = 32 bits
+    //
+    // .----------.---.-----------------------------------.------.--------.
+    // | Inst.    | T |  Encoding (32 bits)               | Jump | Branch |
+    // :----------+---+-----------------------------------+------+--------:
+    // | Arithmetic Instructions                                          |
+    // :----------+---+-----------------------------------+------+--------:
+    // | ADD      | R | 000000aaaaabbbbbccccc00000100000  |  0   |   0    |
+    // | ADDI     | I | 001000aaaaabbbbbiiiiiiiiiiiiiiii   |  0   |   0    |
+    // | ADDIU    | I | 001001aaaaabbbbbiiiiiiiiiiiiiiii   |  0   |   0    |
+    // | ADDU     | R | 000000aaaaabbbbbccccc00000100001  |  0   |   0    |
+    // | CLO      | R | 011100aaaaabbbbbccccc00000100001  |  0   |   0    |
+    // | CLZ      | R | 011100aaaaabbbbbccccc00000100000  |  0   |   0    |
+    // | DIV      | R | 000000aaaaabbbbb0000000000011010  |  0   |   0    |
+    // | DIVU     | R | 000000aaaaabbbbb0000000000011011  |  0   |   0    |
+    // | MADD     | R | 011100aaaaabbbbb0000000000000000  |  0   |   0    |
+    // | MADDU    | R | 011100aaaaabbbbb0000000000000001  |  0   |   0    |
+    // | MSUB     | R | 011100aaaaabbbbb0000000000000100  |  0   |   0    |
+    // | MSUBU    | R | 011100aaaaabbbbb0000000000000101  |  0   |   0    |
+    // | MUL      | R | 011100aaaaabbbbbccccc00000000010  |  0   |   0    |
+    // | MULT     | R | 000000aaaaabbbbb0000000000011000  |  0   |   0    |
+    // | MULTU    | R | 000000aaaaabbbbb0000000000011001  |  0   |   0    |
+    // | SLT      | R | 000000aaaaabbbbbccccc00000101010  |  0   |   0    |
+    // | SLTI     | I | 001010aaaaabbbbbiiiiiiiiiiiiiiii   |  0   |   0    |
+    // | SLTIU    | I | 001011aaaaabbbbbiiiiiiiiiiiiiiii   |  0   |   0    |
+    // | SLTU     | R | 000000aaaaabbbbbccccc00000101011  |  0   |   0    |
+    // | SUB      | R | 000000aaaaabbbbbccccc00000100010  |  0   |   0    |
+    // | SUBU     | R | 000000aaaaabbbbbccccc00000100011  |  0   |   0    |
+    // :----------+---+-----------------------------------+------+--------:
+    // | Branch Instructions                                              |
+    // :----------+---+-----------------------------------+------+--------:
+    // | BEQ      | I | 000100aaaaabbbbboooooooooooooooo   |  0   |   1    |
+    // | BEQL     | I | 010100aaaaabbbbboooooooooooooooo   |  0   |   1    |
+    // | BGEZ     | I | 000001aaaaa00001oooooooooooooooo   |  0   |   1    |
+    // | BGEZAL   | I | 000001aaaaa10001oooooooooooooooo   |  0   |   1    |
+    // | BGTZ     | I | 000111aaaaa00000oooooooooooooooo   |  0   |   1    |
+    // | BGTZL    | I | 010111aaaaa00000oooooooooooooooo   |  0   |   1    |
+    // | BLEZ     | I | 000110aaaaa00000oooooooooooooooo   |  0   |   1    |
+    // | BLEZL    | I | 010110aaaaa00000oooooooooooooooo   |  0   |   1    |
+    // | BLTZ     | I | 000001aaaaa00000oooooooooooooooo   |  0   |   1    |
+    // | BLTZAL   | I | 000001aaaaa10000oooooooooooooooo   |  0   |   1    |
+    // | BNE      | I | 000101aaaaabbbbboooooooooooooooo   |  0   |   1    |
+    // | BNEL     | I | 010101aaaaabbbbboooooooooooooooo   |  0   |   1    |
+    // :----------+---+-----------------------------------+------+--------:
+    // | Jump Instructions                                                |
+    // :----------+---+-----------------------------------+------+--------:
+    // | J        | J | 000010TTTTTTTTTTTTTTTTTTTTTTTTTT   |  1   |   0    |
+    // | JAL      | J | 000011TTTTTTTTTTTTTTTTTTTTTTTTTT   |  1   |   0    |
+    // | JALR     | R | 000000aaaaa00000ccccc00000001001  |  1   |   0    |
+    // | JR       | R | 000000aaaaa000000000000000001000  |  1   |   0    |
+    // :----------+---+-----------------------------------+------+--------:
+    // | Load/Store Instructions                                          |
+    // :----------+---+-----------------------------------+------+--------:
+    // | LB       | I | 100000aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | LBU      | I | 100100aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | LH       | I | 100001aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | LHU      | I | 100101aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | LL       | I | 110000aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | LUI      | I | 00111100000bbbbbiiiiiiiiiiiiiiii   |  0   |   0    |
+    // | LW       | I | 100011aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | LWL      | I | 100010aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | LWR      | I | 100110aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | SB       | I | 101000aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | SC       | I | 111000aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | SH       | I | 101001aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | SW       | I | 101011aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | SWL      | I | 101010aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // | SWR      | I | 101110aaaaabbbbboooooooooooooooo   |  0   |   0    |
+    // :----------+---+-----------------------------------+------+--------:
+    // | Logical Instructions                                             |
+    // :----------+---+-----------------------------------+------+--------:
+    // | AND      | R | 000000aaaaabbbbbccccc00000100100  |  0   |   0    |
+    // | ANDI     | I | 001100aaaaabbbbbiiiiiiiiiiiiiiii   |  0   |   0    |
+    // | NOR      | R | 000000aaaaabbbbbccccc00000100111  |  0   |   0    |
+    // | OR       | R | 000000aaaaabbbbbccccc00000100101  |  0   |   0    |
+    // | ORI      | I | 001101aaaaabbbbbiiiiiiiiiiiiiiii   |  0   |   0    |
+    // | XOR      | R | 000000aaaaabbbbbccccc00000100110  |  0   |   0    |
+    // | XORI     | I | 001110aaaaabbbbbiiiiiiiiiiiiiiii   |  0   |   0    |
+    // :----------+---+-----------------------------------+------+--------:
+    // | Shift Instructions                                               |
+    // :----------+---+-----------------------------------+------+--------:
+    // | SLL      | R | 00000000000bbbbbccccchhhhh000000  |  0   |   0    |
+    // | SLLV     | R | 000000aaaaabbbbbccccc00000000100  |  0   |   0    |
+    // | SRA      | R | 00000000000bbbbbccccchhhhh000011  |  0   |   0    |
+    // | SRAV     | R | 000000aaaaabbbbbccccc00000000111  |  0   |   0    |
+    // | SRL      | R | 00000000000bbbbbccccchhhhh000010  |  0   |   0    |
+    // | SRLV     | R | 000000aaaaabbbbbccccc00000000110  |  0   |   0    |
+    // :----------+---+-----------------------------------+------+--------:
+    // | Move Instructions                                                |
+    // :----------+---+-----------------------------------+------+--------:
+    // | MFHI     | R | 0000000000000000ccccc00000010000  |  0   |   0    |
+    // | MFLO     | R | 0000000000000000ccccc00000010010  |  0   |   0    |
+    // | MOVF     | R | 000000aaaaabbb00ccccc00000000001  |  0   |   0    |
+    // | MOVN     | R | 000000aaaaabbbbbccccc00000001011  |  0   |   0    |
+    // | MOVT     | R | 000000aaaaabbb01ccccc00000000001  |  0   |   0    |
+    // | MOVZ     | R | 000000aaaaabbbbbccccc00000001010  |  0   |   0    |
+    // | MTHI     | R | 000000aaaaa000000000000000010001  |  0   |   0    |
+    // | MTLO     | R | 000000aaaaa000000000000000010011  |  0   |   0    |
+    // :----------+---+-----------------------------------+------+--------:
+    // | Sign-Extend Instructions                                         |
+    // :----------+---+-----------------------------------+------+--------:
+    // | SEB      | R | 01111100000bbbbbccccc10000100000  |  0   |   0    |
+    // | SEH      | R | 01111100000bbbbbccccc11000100000  |  0   |   0    |
+    // :----------+---+-----------------------------------+------+--------:
+    // | Trap/Special Instructions                                        |
+    // :----------+---+-----------------------------------+------+--------:
+    // | BREAK    | R | 000000xxxxxxxxxxxxxxxxxxxx001101  |  0   |   0    |
+    // | NOP      | R | 00000000000000000000000000000000  |  0   |   0    |
+    // | SYSCALL  | R | 000000xxxxxxxxxxxxxxxxxxxx001100  |  0   |   0    |
+    // '----------'---'-----------------------------------'------'--------'
     //---------------------------------------------------------------------------------------------
     // Seqeuntial Logic
     //---------------------------------------------------------------------------------------------
@@ -165,26 +208,22 @@ module InstructionDecoder
             id_ProgramCounter <= '0;
             id_Zero <= 1'b1;
             id_Jump <= 1'b0;
-            id_Target <= 26'b0;
-            id_Branch <= 1'b0;            
-            // id_Op   <= SPECIAL;
-            // id_Func <= NONE;
+            id_Target <= {T{1'b0}};
+            id_Branch <= 1'b0;
         end else begin
             if (rd_Flush) begin
                 // Flush the pipeline register.
-                id_Instruction <= '0;
+                id_Instruction      <= {D{1'b0}};
                 id_InstructionValid <= 1'b0;
-                id_Immediate <= {I{1'b0}};
-                id_a_adr <= {O{1'b0}};
-                id_b_adr <= {O{1'b0}};
-                id_c_adr <= {O{1'b0}};                                
-                id_ProgramCounter   <= '0;                
-                id_Zero <= 1'b1;
-                id_Jump <= 1'b0;
-                id_Target <= 26'b0;
-                id_Branch <= 1'b0;
-                // id_Op   <= SPECIAL;
-                // id_Func <= NONE;
+                id_Immediate        <= {I{1'b0}};
+                id_a_adr            <= {O{1'b0}};
+                id_b_adr            <= {O{1'b0}};
+                id_c_adr            <= {O{1'b0}};
+                id_ProgramCounter   <= {A{1'b0}};
+                id_Zero             <= 1'b1;
+                id_Jump             <= 1'b0;
+                id_Target           <= {T{1'b0}};
+                id_Branch           <= 1'b0;
             end else if (!rd_Stall) begin
                 // Normal operation, transfer inputs to outputs.
                 id_Instruction <= if_Instruction;
@@ -200,12 +239,15 @@ module InstructionDecoder
                            ((if_Op == SPECIAL) && (if_Func == JR)) ||
                            ((if_Op == SPECIAL) && (if_Func == JALR)) ? 1'b1 : 1'b0;
                 id_Target <= if_Instruction[`TARGET_LOC];
-                id_Branch <= (if_Op == BEQ)  ||
-                             (if_Op == BNE)  ||
-                             (if_Op == BLEZ) ||
-                             (if_Op == BGTZ) ? 1'b1 : 1'b0;
-                // id_Op   <= if_Op;
-                // id_Func <= if_Func;
+                id_Branch <= (if_Op == BEQ)   ||
+                             (if_Op == BNE)   ||
+                             (if_Op == BLEZ)  ||
+                             (if_Op == BGTZ)  ||
+                             (if_Op == REGIMM)||  // BGEZ, BLTZ, BGEZAL, BLTZAL
+                             (if_Op == BEQL)  ||
+                             (if_Op == BNEL)  ||
+                             (if_Op == BLEZL) ||
+                             (if_Op == BGTZL) ? 1'b1 : 1'b0;
             end
         end
     end
