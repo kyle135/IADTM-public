@@ -1,13 +1,36 @@
-
-
-
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     FixedPointArithmetic
+// Unit Name:   FixedPointMultiply
+// Modeling:    Structural
+// Description: Integration wrapper for the Multiply IP. Performs D-bit
+//              signed or unsigned integer multiplication, producing an
+//              R-bit full-width product.
+//
+// Parameters:
+//   D   — Operand width in bits (default 32).
+//   R   — Result width in bits (default 2*D).
+//   TOP — Modeling technique selector (default "RTL").
+//
+// Ports:
+//   a [D-1:0]        — Multiplicand
+//   b [D-1:0]        — Multiplier
+//   signed_unsigned   — 0 = unsigned, 1 = signed multiplication
+//   c [R-1:0]        — Full-width product
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
 `default_nettype none
 module FixedPointMultiply
 #(  //------------------------------------------//---------------------------------------
     // Parameter(s)                             // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter int D = 32,                       // Data path width in bits
-    parameter int R = 2 * D                     // Result width in bits
+    parameter int    D   = 32,                  // Data path width in bits
+    parameter int    R   = 2 * D,               // Result width in bits
+    parameter string TOP = "RTL"                // Modeling technique selector
 )  (//------------------------------------------//---------------------------------------
     // Input(s)                                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -41,7 +64,7 @@ module FixedPointMultiply
         //-------------------------------------//----------------------------------------
         .D              ( D                 ), // Data path width in bits
         .R              ( R                 ), // Result width in bits
-        .TOP            ( "RTL"             )) // Modeling Technique
+        .TOP            ( TOP               )) // Modeling Technique
     u_Multiply                                 //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Inputs                              // Direction, size & description

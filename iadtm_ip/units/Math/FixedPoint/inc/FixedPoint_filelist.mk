@@ -30,6 +30,7 @@ ALL_C_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(FIXEDPOINT_INCLUDE)
+ALL_VERILOG_INCLUDE += $(FIXEDPOINT_DIRECTORY)
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 ALL_VERILOG_HDL_FILES += \
@@ -42,4 +43,35 @@ ALL_VERILOG_HDL_FILES += \
 	$(FIXEDPOINT_HDL_DIRECTORY)/FixedPointShiftRotate.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
+#
+# FixedPointAddSubtract — full UVM testbench (custom interface + scoreboard)
+#   FIXEDPOINT_ADDSUBTRACT_TOPS := FixedPointAddSubtract_tb
+#   ALL_VERILOG_HVL_FILES += \
+#       $(FIXEDPOINT_HVL_DIRECTORY)/Interface/src/FixedPointAddSubtractInterface.sv \
+#       $(FIXEDPOINT_HVL_DIRECTORY)/FixedPointAddSubtractHDL_pkg.sv \
+#       $(FIXEDPOINT_HVL_DIRECTORY)/FixedPointAddSubtract_tb.sv
+#
+# FixedPointCountLeading — full UVM testbench (dual-DUT CLZ + CLO)
+#   FIXEDPOINT_COUNTLEADING_TOPS := FixedPointCountLeading_tb
+#   ALL_VERILOG_HVL_FILES += \
+#       $(FIXEDPOINT_HVL_DIRECTORY)/Interface/src/FixedPointCountLeadingInterface.sv \
+#       $(FIXEDPOINT_HVL_DIRECTORY)/FixedPointCountLeadingHDL_pkg.sv \
+#       $(FIXEDPOINT_HVL_DIRECTORY)/FixedPointCountLeading_tb.sv
+#
+# FixedPointCompare — pass-through wrapper TB (reuses CompareHDL_pkg)
+#   FIXEDPOINT_COMPARE_TOPS := FixedPointCompare_tb
+#   ALL_VERILOG_HVL_FILES += $(FIXEDPOINT_HVL_DIRECTORY)/FixedPointCompare_tb.sv
+#
+# FixedPointDivide — pass-through wrapper TB (reuses DivideHDL_pkg)
+#   FIXEDPOINT_DIVIDE_TOPS := FixedPointDivide_tb
+#   ALL_VERILOG_HVL_FILES += $(FIXEDPOINT_HVL_DIRECTORY)/FixedPointDivide_tb.sv
+#
+# FixedPointMultiply — pass-through wrapper TB (reuses MultiplyHDL_pkg)
+#   FIXEDPOINT_MULTIPLY_TOPS := FixedPointMultiply_tb
+#   ALL_VERILOG_HVL_FILES += $(FIXEDPOINT_HVL_DIRECTORY)/FixedPointMultiply_tb.sv
+#
+# FixedPointShiftRotate — pass-through wrapper TB (reuses ShiftRotateHDL_pkg)
+#   FIXEDPOINT_SHIFTROTATE_TOPS := FixedPointShiftRotate_tb
+#   ALL_VERILOG_HVL_FILES += $(FIXEDPOINT_HVL_DIRECTORY)/FixedPointShiftRotate_tb.sv
+#
 ALL_VERILOG_HVL_FILES +=

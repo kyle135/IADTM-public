@@ -1,12 +1,41 @@
-
-
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     FixedPointArithmetic
+// Unit Name:   FixedPointAddSubtract
+// Modeling:    Structural
+// Description: Integration wrapper for the Add IP with add/subtract mode
+//              select. In subtract mode, operand B is one's complemented and
+//              a carry-in of 1 is forced to form the two's complement.
+//
+//              Mode behaviour:
+//                subtract=0 : c = a + b + ci           (addition)
+//                subtract=1 : c = a + ~b + ~ci = a-b-ci (subtraction)
+//
+// Parameters:
+//   D   — Operand width in bits (default 32).
+//   TOP — Adder architecture selector (default "RippleCarryAdd").
+//
+// Ports:
+//   subtract         — 0 = add, 1 = subtract
+//   a [D-1:0]        — Operand A
+//   b [D-1:0]        — Operand B
+//   ci               — Carry (add) / borrow (subtract) input
+//   signed_unsigned   — 0 = unsigned, 1 = signed
+//   c [D-1:0]        — Result
+//   co               — Carry / overflow output
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
 `default_nettype none
 module FixedPointAddSubtract
 #(  //------------------------------------------//----------------------------------------
-    // Paramter(s)                              //
+    // Parameter(s)                             // Descriptions
     //------------------------------------------//----------------------------------------
-    parameter int    D = 32,
-    parameter string TOP = "RippleCarryAdd"  // Top-level module name                                     //
+    parameter int    D   = 32,                  // Datapath width in bits
+    parameter string TOP = "RippleCarryAdd"     // Adder architecture selector
 )  (//----------------------------------//-----------------------------------------------
     // Controls                         // Direction, Size & Descriptions
     //----------------------------------//-----------------------------------------------
@@ -46,15 +75,15 @@ module FixedPointAddSubtract
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
-        .D              ( 32                ), // Datapath width in bits
-        .TOP            ( "RippleCarryAdd"  )) // Top-level module name
+        .D              ( D                 ), // Datapath width in bits
+        .TOP            ( TOP               )) // Top-level module name
     u_Add                                      //----------------------------------------
         (//------------------------------------//----------------------------------------
         // Inputs                              // Direction, Size & Descriptions
         //-------------------------------------//----------------------------------------
         .a              ( a                 ), // [I][N] Operand A
         .b              ( b_add_sub         ), // [I][N] Operand B
-        .ci             ( subtract          ), // [I][1] Carry in
+        .ci             ( subtract ^ ci     ), // [I][1] Carry in (XOR: add→ci, sub→~ci)
         .signed_unsigned ( signed_unsigned), // [I][1] Signed/Unsigned
         //-------------------------------------//----------------------------------------
         // Outputs                             // Direction, Size & Descriptions
