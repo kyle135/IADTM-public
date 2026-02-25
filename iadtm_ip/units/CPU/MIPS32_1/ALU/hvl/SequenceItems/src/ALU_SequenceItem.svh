@@ -16,13 +16,13 @@ class  ALU_SequenceItem extends uvm_sequence_item;
     //---------------------------------------------------------------------------------------------
     // Class Parameters
     //---------------------------------------------------------------------------------------------
-    parameter integer N = 32;
+    parameter integer D = 32;
 
     //---------------------------------------------------------------------------------------------
     // Class Attributes
     //---------------------------------------------------------------------------------------------
     typedef union packed {                  // Register (R-Type) CPU Instruction Format
-        logic [N-1:0] Instruction;          // 32-bit instruction word
+        logic [D-1:0] Instruction;          // 32-bit instruction word
         struct packed {                     //
             logic [5:0] OpCode;             // 6-bit primary operation code
             logic [4:0] RegisterAddress_A;  // 5-bit specifier for the source register
@@ -37,7 +37,7 @@ class  ALU_SequenceItem extends uvm_sequence_item;
     } instruction_r_t;                      //
 
     typedef union packed {                  // Immediate (I-Type) CPU Instruction Format
-        logic [N-1:0] Instruction;          // 32-bit instruction word
+        logic [D-1:0] Instruction;          // 32-bit instruction word
         struct packed {                     //
             logic [ 5:0] OpCode;            // 6-bit primary operation code
             logic [ 4:0] RegisterAddress_A; // 5-bit specifier for the source register
@@ -52,7 +52,7 @@ class  ALU_SequenceItem extends uvm_sequence_item;
     } instruction_i_t;                      //
 
     typedef union packed {                  // Jump (J-Type) CPU Instruction Format
-        logic [N-1:0] Instruction;          // 32-bit instruction word
+        logic [D-1:0] Instruction;          // 32-bit instruction word
         struct packed {                     //
             logic [ 5:0] OpCode;            // 6-bit primary operation code
             logic [25:0] TargetAddress;     // 26-bit index shifted left two bits to supply the low
@@ -67,14 +67,24 @@ class  ALU_SequenceItem extends uvm_sequence_item;
     } instruction_t;                        //
 
     rand instruction_t Instruction;         // Encoded ALU Operation Commands from ALU Decoder
-    rand logic [N-1:0] ProgramCounter;      // Program Counter
-    rand logic [N-1:0] GPR_a;               // General Purpose Register A
-    rand logic [N-1:0] GPR_b;               // General Purpose Register B
-    rand logic [N-1:0] GPR_c;               // General Purpose Register C
-    rand logic [N-1:0] SPR_h;               // Special Purpose Register High
-    rand logic [N-1:0] SPR_l;               // Special Purpose Register Low
-    rand logic         SPR_o;               // OverFlow
-    rand logic         SPR_z;               // Zero
+    rand logic [D-1:0] ProgramCounter;      // Program Counter
+    rand logic [D-1:0] GPR_a;               // General Purpose Register A
+    rand logic [D-1:0] GPR_b;               // General Purpose Register B
+    rand logic [D-1:0] GPR_c;               // General Purpose Register C
+    rand logic [D-1:0] SPR_h;               // Special Purpose Register High
+    rand logic [D-1:0] SPR_l;               // Special Purpose Register Low
+    //---------------------------------------------------------------------------------------------
+    // Output Fields (captured from DUT)
+    //---------------------------------------------------------------------------------------------
+    logic [$clog2(32)-1:0] ex_c_adr;        // GPR c write back address
+    logic [D-1:0]          ex_c_dat;        // GPR c write back data
+    logic                  ex_c_val;        // GPR c write back enable
+    logic [D-1:0]          ex_h_dat;        // SPR h write back data
+    logic                  ex_h_val;        // SPR h write back enable
+    logic [D-1:0]          ex_l_dat;        // SPR l write back data
+    logic                  ex_l_val;        // SPR l write back enable
+    logic                  ex_o_val;        // Overflow flag
+    logic                  ex_z_val;        // Zero flag
 
     `uvm_object_utils_begin(ALU_SequenceItem)
         `uvm_field_int(Instruction,     UVM_ALL_ON)
@@ -84,8 +94,15 @@ class  ALU_SequenceItem extends uvm_sequence_item;
         `uvm_field_int(GPR_c,           UVM_ALL_ON)
         `uvm_field_int(SPR_h,           UVM_ALL_ON)
         `uvm_field_int(SPR_l,           UVM_ALL_ON)
-        `uvm_field_int(SPR_o,           UVM_ALL_ON)
-        `uvm_field_int(SPR_z,           UVM_ALL_ON)
+        `uvm_field_int(ex_c_adr,        UVM_ALL_ON)
+        `uvm_field_int(ex_c_dat,        UVM_ALL_ON)
+        `uvm_field_int(ex_c_val,        UVM_ALL_ON)
+        `uvm_field_int(ex_h_dat,        UVM_ALL_ON)
+        `uvm_field_int(ex_h_val,        UVM_ALL_ON)
+        `uvm_field_int(ex_l_dat,        UVM_ALL_ON)
+        `uvm_field_int(ex_l_val,        UVM_ALL_ON)
+        `uvm_field_int(ex_o_val,        UVM_ALL_ON)
+        `uvm_field_int(ex_z_val,        UVM_ALL_ON)
     `uvm_object_utils_end
 
     //---------------------------------------------------------------------------------------------
@@ -122,8 +139,15 @@ class  ALU_SequenceItem extends uvm_sequence_item;
         this.GPR_c          = item.GPR_c;
         this.SPR_h          = item.SPR_h;
         this.SPR_l          = item.SPR_l;
-        this.SPR_o          = item.SPR_o;
-        this.SPR_z          = item.SPR_z;
+        this.ex_c_adr       = item.ex_c_adr;
+        this.ex_c_dat       = item.ex_c_dat;
+        this.ex_c_val       = item.ex_c_val;
+        this.ex_h_dat       = item.ex_h_dat;
+        this.ex_h_val       = item.ex_h_val;
+        this.ex_l_dat       = item.ex_l_dat;
+        this.ex_l_val       = item.ex_l_val;
+        this.ex_o_val       = item.ex_o_val;
+        this.ex_z_val       = item.ex_z_val;
     end
     endfunction : do_copy
     
@@ -143,13 +167,15 @@ class  ALU_SequenceItem extends uvm_sequence_item;
             return FAILURE;
         end
         else begin
-            do_compare &= comparer.compare_field_int("GPR_a", this.GPR_a, item.GPR_a, 33);
-            do_compare &= comparer.compare_field_int("GPR_b", this.GPR_b, item.GPR_b, 32);
-            do_compare &= comparer.compare_field_int("GPR_c", this.GPR_c, item.GPR_c, 32);            
-            do_compare &= comparer.compare_field_int("SPR_h", this.SPR_h, item.SPR_h, 32);            
-            do_compare &= comparer.compare_field_int("SPR_l", this.SPR_l, item.SPR_l, 32);
-            do_compare &= comparer.compare_field_int("SPR_o", this.SPR_o, item.SPR_o,  1);
-            do_compare &= comparer.compare_field_int("SPR_z", this.SPR_z, item.SPR_z,  1);                                    
+            do_compare &= comparer.compare_field_int("ex_c_adr", this.ex_c_adr, item.ex_c_adr, $clog2(32));
+            do_compare &= comparer.compare_field_int("ex_c_dat", this.ex_c_dat, item.ex_c_dat, 32);
+            do_compare &= comparer.compare_field_int("ex_c_val", this.ex_c_val, item.ex_c_val,  1);
+            do_compare &= comparer.compare_field_int("ex_h_dat", this.ex_h_dat, item.ex_h_dat, 32);
+            do_compare &= comparer.compare_field_int("ex_h_val", this.ex_h_val, item.ex_h_val,  1);
+            do_compare &= comparer.compare_field_int("ex_l_dat", this.ex_l_dat, item.ex_l_dat, 32);
+            do_compare &= comparer.compare_field_int("ex_l_val", this.ex_l_val, item.ex_l_val,  1);
+            do_compare &= comparer.compare_field_int("ex_o_val", this.ex_o_val, item.ex_o_val,  1);
+            do_compare &= comparer.compare_field_int("ex_z_val", this.ex_z_val, item.ex_z_val,  1);
         end
     end
     endfunction : do_compare
@@ -202,9 +228,15 @@ class  ALU_SequenceItem extends uvm_sequence_item;
         returnString = {returnString, $sformatf("| SPR_l    | %08Xh ", this.SPR_l)};
         returnString = {returnString, $sformatf("| %08Xh |\n", this.SPR_l)};
         returnString = {returnString, $sformatf(":----------'-------.---'-----------:\n")};
+        returnString = {returnString, $sformatf("|    Output    |  Value  | Valid  |\n")};
+        returnString = {returnString, $sformatf(":--------------+---------+--------:\n")};
+        returnString = {returnString, $sformatf("| ex_c[%02d]     | %08Xh |   %01b    |\n", this.ex_c_adr, this.ex_c_dat, this.ex_c_val)};
+        returnString = {returnString, $sformatf("| ex_h         | %08Xh |   %01b    |\n", this.ex_h_dat, this.ex_h_val)};
+        returnString = {returnString, $sformatf("| ex_l         | %08Xh |   %01b    |\n", this.ex_l_dat, this.ex_l_val)};
+        returnString = {returnString, $sformatf(":--------------'---------'--------:\n")};
         returnString = {returnString, $sformatf("|     OverFlow     |      Zero     |\n")};
         returnString = {returnString, $sformatf(":------------------+---------------:\n")};
-        returnString = {returnString, $sformatf("|         %01b        |      %01b        |\n", this.SPR_o, this.SPR_z)};
+        returnString = {returnString, $sformatf("|         %01b        |      %01b        |\n", this.ex_o_val, this.ex_z_val)};
         returnString = {returnString, $sformatf("'------------------'---------------'\n")};
         return returnString;
     end
@@ -220,8 +252,15 @@ class  ALU_SequenceItem extends uvm_sequence_item;
         packer.pack_field_int(GPR_c,          32);
         packer.pack_field_int(SPR_h,          32);
         packer.pack_field_int(SPR_l,          32);
-        packer.pack_field_int(SPR_o,      1);
-        packer.pack_field_int(SPR_z,      1);
+        packer.pack_field_int(ex_c_adr,   $clog2(32));
+        packer.pack_field_int(ex_c_dat,   32);
+        packer.pack_field_int(ex_c_val,   1);
+        packer.pack_field_int(ex_h_dat,   32);
+        packer.pack_field_int(ex_h_val,   1);
+        packer.pack_field_int(ex_l_dat,   32);
+        packer.pack_field_int(ex_l_val,   1);
+        packer.pack_field_int(ex_o_val,   1);
+        packer.pack_field_int(ex_z_val,   1);
     end
     endfunction : do_pack
     
@@ -234,8 +273,15 @@ class  ALU_SequenceItem extends uvm_sequence_item;
         GPR_c          = packer.unpack_field_int(32);
         SPR_h          = packer.unpack_field_int(32);
         SPR_l          = packer.unpack_field_int(32);
-        SPR_o          = packer.unpack_field_int(1);
-        SPR_z          = packer.unpack_field_int(1);
+        ex_c_adr       = packer.unpack_field_int($clog2(32));
+        ex_c_dat       = packer.unpack_field_int(32);
+        ex_c_val       = packer.unpack_field_int(1);
+        ex_h_dat       = packer.unpack_field_int(32);
+        ex_h_val       = packer.unpack_field_int(1);
+        ex_l_dat       = packer.unpack_field_int(32);
+        ex_l_val       = packer.unpack_field_int(1);
+        ex_o_val       = packer.unpack_field_int(1);
+        ex_z_val       = packer.unpack_field_int(1);
     end
     endfunction : do_unpack
 
@@ -250,8 +296,15 @@ class  ALU_SequenceItem extends uvm_sequence_item;
         `uvm_record_int("GPR_c",          GPR_c,       32, UVM_NORADIX)
         `uvm_record_int("SPR_h",          SPR_h,       32, UVM_NORADIX)
         `uvm_record_int("SPR_l",          SPR_l,       32, UVM_NORADIX)
-        `uvm_record_int("SPR_o",          SPR_o,       1,  UVM_NORADIX)
-        `uvm_record_int("SPR_z",          SPR_z,       1,  UVM_NORADIX)
+        `uvm_record_int("ex_c_adr",       ex_c_adr,    $clog2(32), UVM_NORADIX)
+        `uvm_record_int("ex_c_dat",       ex_c_dat,    32, UVM_NORADIX)
+        `uvm_record_int("ex_c_val",       ex_c_val,     1, UVM_NORADIX)
+        `uvm_record_int("ex_h_dat",       ex_h_dat,    32, UVM_NORADIX)
+        `uvm_record_int("ex_h_val",       ex_h_val,     1, UVM_NORADIX)
+        `uvm_record_int("ex_l_dat",       ex_l_dat,    32, UVM_NORADIX)
+        `uvm_record_int("ex_l_val",       ex_l_val,     1, UVM_NORADIX)
+        `uvm_record_int("ex_o_val",       ex_o_val,     1, UVM_NORADIX)
+        `uvm_record_int("ex_z_val",       ex_z_val,     1, UVM_NORADIX)
     endfunction : do_record
 
     // sprint() calls do_print() and returns the string.

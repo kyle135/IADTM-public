@@ -101,8 +101,12 @@ module ALU_Count
                     // and GPR[c] fields of the instruction contain different 
                     // values.
                     CLO_a = GPR_a;
-                    {GPR_b_val, GPR_b_dat} = 1'(&GPR_a == 1'b1) ? {1'b1, 32'd32} : {1'b1, 32'(CLO_c)};
-                    {GPR_c_val, GPR_c_dat} = 1'(&GPR_a == 1'b1) ? {1'b1, 32'd32} : {1'b1, 32'(CLO_c)};
+                    CLZ_a = {D{1'b0}};
+                    {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};
+                    {GPR_b_val, GPR_b_dat} = (&GPR_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLO_c)};
+                    {GPR_c_val, GPR_c_dat} = (&GPR_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLO_c)};
+                    {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};
+                    {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};
                     {GPR_o_val, GPR_z_val} = {1'b0, 1'(~&GPR_a) & (CLO_c == 0)};
                 end : COUNT_LEADING_ONES_INSTRUCTION
                 {CLZ_OP,   5'b?????, 5'b?????, 5'b?????, 5'b?????, CLZ_FUNC}: begin : COUNT_LEADING_ZEROS_INSTRUCTION
@@ -119,10 +123,11 @@ module ALU_Count
                     // leading zeros is counted and the result is written to 
                     // GPR[c]. If no bits were set in GPR[a], the result 
                     // written to GPR[b] is 32.
+                    CLO_a = {D{1'b0}};
                     CLZ_a = GPR_a;
                     {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};
-                    {GPR_b_val, GPR_b_dat} = &GPR_a ? {1'b1, 32'd32} : {1'b0, GPR_b};
-                    {GPR_c_val, GPR_c_dat} = &GPR_a ? {1'b0,  GPR_c} : {1'b1, CLZ_c};
+                    {GPR_b_val, GPR_b_dat} = (~|GPR_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLZ_c)};
+                    {GPR_c_val, GPR_c_dat} = (~|GPR_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLZ_c)};
                     {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};
                     {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};
                     {GPR_o_val, GPR_z_val} = {1'b0, 1'b0 };

@@ -53,6 +53,7 @@ module ALU_MultiplyDivide
     wire [2*D-1:0] DIV_c;
     reg  [  D-1:0] MUL_a, MUL_b;
     wire [2*D-1:0] MUL_c;
+    reg            signed_unsigned;
 
     //---------------------------------------------------------------------------------------------
     // Combintational Logic
@@ -65,6 +66,7 @@ module ALU_MultiplyDivide
         DIV_b = {D{1'b0}};
         MUL_a = {D{1'b0}};
         MUL_b = {D{1'b0}};
+        signed_unsigned = 1'b0;
         {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};
         {GPR_b_val, GPR_b_dat} = {1'b0, GPR_b};
         {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};
@@ -89,8 +91,9 @@ module ALU_MultiplyDivide
                 // No arithmetic exception occurs under any circumstances.
                 DIV_a = GPR_a;
                 DIV_b = GPR_b;
-                {GPR_h_val, GPR_h_dat} = {1'b1, DIV_c[31: 0]};
-                {GPR_l_val, GPR_l_dat} = {1'b1, DIV_c[63:32]};
+                signed_unsigned = 1'b1;                                     // Signed division
+                {GPR_h_val, GPR_h_dat} = {1'b1, DIV_c[2*D-1:D]};           // Hi = remainder
+                {GPR_l_val, GPR_l_dat} = {1'b1, DIV_c[  D-1:0]};           // Lo = quotient
                 {GPR_o_val, GPR_z_val} = {1'b0, 1'b0};
             end : DIV_INSTRUCTION
             {DIVU_OP,  5'b?????, 5'b?????, 5'b00000, 5'b00000, DIVU_FUNC}: begin : DIVU_INSTRUCTION
@@ -110,8 +113,9 @@ module ALU_MultiplyDivide
                 // architecture.
                 DIV_a = GPR_a;
                 DIV_b = GPR_b;
-                {GPR_h_val, GPR_h_dat} = GPR_a[31] | GPR_b[31] ?  {1'b1, 32'd0} : {1'b1, DIV_c[31: 0]}; // Remainder
-                {GPR_l_val, GPR_l_dat} = {1'b1, DIV_c[63:32]}; // Dividend
+                signed_unsigned = 1'b0;                                     // Unsigned division
+                {GPR_h_val, GPR_h_dat} = {1'b1, DIV_c[2*D-1:D]};           // Hi = remainder
+                {GPR_l_val, GPR_l_dat} = {1'b1, DIV_c[  D-1:0]};           // Lo = quotient
                 {GPR_o_val, GPR_z_val} = {1'b0, 1'b0};
             end : DIVU_INSTRUCTION
             {MADD_OP,  5'b?????, 5'b?????, 5'b?????, 5'b00000, MADD_FUNC}: begin : MADD_INSTRUCTION
@@ -210,13 +214,14 @@ module ALU_MultiplyDivide
                 // [Assembly]    MUL		c, a, b
                 // [Operation]   GPR[c] = GPR[a] * GPR[b]
                 // [Description]
-                MUL_a = {D{1'b0}};
-                MUL_b = {D{1'b0}};
+                MUL_a = GPR_a;
+                MUL_b = GPR_b;
+                signed_unsigned = 1'b1;                                     // Signed multiply
                 {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};
                 {GPR_b_val, GPR_b_dat} = {1'b0, GPR_b};
-                {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};
-                {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};
-                {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};
+                {GPR_c_val, GPR_c_dat} = {1'b1, MUL_c[D-1:0]};             // Low word to GPR[c]
+                {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};                     // MUL does not modify Hi
+                {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};                     // MUL does not modify Lo
                 {GPR_o_val, GPR_z_val} = {1'b0, 1'b0 };
             end : MUL_INSTRUCTION
             {MULT_OP,  5'b?????, 5'b?????, 5'b?????, 5'b00000, MULT_FUNC}: begin : MULT_INSTRUCTION
@@ -228,13 +233,14 @@ module ALU_MultiplyDivide
                 //     |6|   |5|   |5|   |5|   |5|   |6|
                 // [Assembly]   MULT a, b
                 // [Operation]  (Hi,Lo) = GPR[a] * GPR[b]
-                MUL_a = {D{1'b0}};
-                MUL_b = {D{1'b0}};
+                MUL_a = GPR_a;
+                MUL_b = GPR_b;
+                signed_unsigned = 1'b1;                                     // Signed multiply
                 {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};
                 {GPR_b_val, GPR_b_dat} = {1'b0, GPR_b};
                 {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};
-                {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};
-                {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};
+                {GPR_h_val, GPR_h_dat} = {1'b1, MUL_c[2*D-1:D]};           // Hi = upper word
+                {GPR_l_val, GPR_l_dat} = {1'b1, MUL_c[  D-1:0]};           // Lo = lower word
                 {GPR_o_val, GPR_z_val} = {1'b0, 1'b0 };
             end : MULT_INSTRUCTION
             {MULTU_OP, 5'b?????, 5'b?????, 5'b?????, 5'b00000, MULTU_FUNC}: begin : MULTU_INSTRUCTION
@@ -249,13 +255,14 @@ module ALU_MultiplyDivide
                 // [Description] Multiply registers GRP[a] and GPR[b]. Leave the low-
                 // order word of the product in register lo and the high-order word in
                 // register hi.
-                MUL_a = {D{1'b0}};
-                MUL_b = {D{1'b0}};
+                MUL_a = GPR_a;
+                MUL_b = GPR_b;
+                signed_unsigned = 1'b0;                                     // Unsigned multiply
                 {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};
                 {GPR_b_val, GPR_b_dat} = {1'b0, GPR_b};
                 {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};
-                {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};
-                {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};
+                {GPR_h_val, GPR_h_dat} = {1'b1, MUL_c[2*D-1:D]};           // Hi = upper word
+                {GPR_l_val, GPR_l_dat} = {1'b1, MUL_c[  D-1:0]};           // Lo = lower word
                 {GPR_o_val, GPR_z_val} = {1'b0, 1'b0 };
             end : MULTU_INSTRUCTION
             default: begin
@@ -287,7 +294,7 @@ module ALU_MultiplyDivide
         //-------------------------------//--------------------------------------------------------
         .a          ( MUL_a           ), // [I][N] Operand A for a * b operation.
         .b          ( MUL_b           ), // [I][N] Operand A for a * b operation.
-        .signed_unsigned( 1'b0         ), // [I][1] Signed indicator
+        .signed_unsigned( signed_unsigned ), // [I][1] Signed indicator
         //-------------------------------//--------------------------------------------------------
         // Arithmetic Outputs            // Direction, Size & Description(s)
         //-------------------------------//--------------------------------------------------------
@@ -305,7 +312,7 @@ module ALU_MultiplyDivide
         //-------------------------------//--------------------------------------------------------
         .a          ( DIV_a           ), // [I][N] Operand A for c = a / b operation.
         .b          ( DIV_b           ), // [I][N] Operand B for c = a / b operation.
-        .signed_unsigned( 1'b0         ), // [I][1] Signed indicator
+        .signed_unsigned( signed_unsigned ), // [I][1] Signed indicator
         //-------------------------------//-------------------------------------------------------
         // Arithmetic Outputs            // Direction, Size & Description(s)
         //-------------------------------//-------------------------------------------------------

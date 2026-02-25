@@ -82,7 +82,7 @@ module ALU_Compare
                 //      |6|      |5|     |5|     |5|     |5|     |6|
                 // [Name]        Set On Less Than
                 // [Assembly]    SLT c, a, b
-                // [Operation]   GPR[c] = count_leading_ones(GPR[a])
+                // [Operation]   GPR[c] = (GPR[a] < GPR[b]) ? 1 : 0
                 // [Description]
                 // Compare the contents of GPR rs and GPR rt as signed integers
                 // and record the Boolean result of the comparison in GPR rd.
@@ -93,9 +93,12 @@ module ALU_Compare
                 a = GPR_a;                              // Assign GPR a to a
                 b = GPR_b;                              // Assign GPR b to b
                 signed_unsigned = 1'b1;                 // Set signed flag
+                {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a}; // No change
+                {GPR_b_val, GPR_b_dat} = {1'b0, GPR_b}; // No change
                 {GPR_c_val, GPR_c_dat} = {1'b1, 31'd0, lt};
-                {GPR_o_val, GPR_z_val} = {1'b0, 1'(GPR_c_dat == 1'b0)};
-                $display("[RTL] SLT: GPR[%0d] = %0d", GPR_c, GPR_c_dat);
+                {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h}; // No change
+                {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l}; // No change
+                {GPR_o_val, GPR_z_val} = {1'b0, 1'(GPR_c_dat == {D{1'b0}})};
             end : SET_ON_LESS_THAN_INSTRUCTION
             // SLTI     Set on Less Than Immediate
             {SLTI_OP,   5'b?????, 5'b?????, 16'b????_????_????_????}: begin : SET_ON_LESS_THAN_IMMEDIATE_INSTRUCTION
@@ -116,10 +119,12 @@ module ALU_Compare
                 a = GPR_a;                                  // Assign GPR a to a
                 b = signed_extended_immediate;              // Assign immediate value to b
                 signed_unsigned = 1'b1;                     // Set signed flag
+                {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};     // No change
                 {GPR_b_val, GPR_b_dat} = {1'b1, 31'd0, lt}; // Results from comparison
-                {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};
+                {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};     // No change
+                {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};     // No change
+                {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};     // No change
                 {GPR_o_val, GPR_z_val} = {1'b0, 1'(GPR_b_dat == 32'd0)};
-                $display("[RTL] SLTI: GPR[%0d] = %0d", GPR_b, GPR_b_dat);
             end : SET_ON_LESS_THAN_IMMEDIATE_INSTRUCTION
             {SLTIU_OP,   5'b?????, 5'b?????, 16'b????_????_????_????}: begin : SET_ON_LESS_THAN_IMMEDIATE_UNSIGNED_INSTRUCTION
                 //-----------------------------------------------------------------------------
@@ -145,12 +150,14 @@ module ALU_Compare
                 a = GPR_a;                                  // Assign GPR a to a
                 b = signed_extended_immediate;              // Assign immediate value to b
                 signed_unsigned = 1'b0;                     // Set signed flag
-                {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};     // Do nothing
+                {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};     // No change
                 {GPR_b_val, GPR_b_dat} = {1'b1, 31'd0, lt}; // Results from comparison
-                {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};
+                {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};     // No change
+                {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h};     // No change
+                {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l};     // No change
                 {GPR_o_val, GPR_z_val} = {1'b0, 1'(GPR_b_dat == 32'd0)};
             end : SET_ON_LESS_THAN_IMMEDIATE_UNSIGNED_INSTRUCTION
-            {SLTU_OP,   5'b?????, 5'b?????, 5'b?????, 5'b?????, SLT_FUNC}: begin : SET_ON_LESS_THAN_UNSIGNED_INSTRUCTION
+            {SLTU_OP,   5'b?????, 5'b?????, 5'b?????, 5'b?????, SLTU_FUNC}: begin : SET_ON_LESS_THAN_UNSIGNED_INSTRUCTION
                 //-------------------------------------------------------------
                 //    31    26 25   21 20   16 15    11 10    6 5           0
                 //   .--------.-------.-------.--------.-------.--------.
@@ -169,9 +176,13 @@ module ALU_Compare
                 // Overflow exception
                 a = GPR_a;                              // Assign GPR a to a
                 b = GPR_b;                              // Assign GPR b to b
-                signed_unsigned = 1'b0;                 // Set signed flag
+                signed_unsigned = 1'b0;                 // Set unsigned flag
+                {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a}; // No change
+                {GPR_b_val, GPR_b_dat} = {1'b0, GPR_b}; // No change
                 {GPR_c_val, GPR_c_dat} = {1'b1, 31'd0, lt};
-                {GPR_o_val, GPR_z_val} = {1'b0, 1'(GPR_c_dat == 0)};
+                {GPR_h_val, GPR_h_dat} = {1'b0, GPR_h}; // No change
+                {GPR_l_val, GPR_l_dat} = {1'b0, GPR_l}; // No change
+                {GPR_o_val, GPR_z_val} = {1'b0, 1'(GPR_c_dat == {D{1'b0}})};
             end : SET_ON_LESS_THAN_UNSIGNED_INSTRUCTION
             default: begin
                 a = {D{1'b0}};

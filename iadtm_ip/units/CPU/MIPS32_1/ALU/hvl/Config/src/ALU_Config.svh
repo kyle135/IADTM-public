@@ -14,7 +14,7 @@ class ALU_Config extends uvm_object;
     // Class Parametrs
     //---------------------------------------------------------------------------------------------   
     parameter string  DUT = "ALU";      // Name of DUT
-    parameter integer N   = 32;         // Data path bit width   
+    parameter integer D   = 32;         // Data path bit width   
 
     //---------------------------------------------------------------------------------------------
     // Class Attributes

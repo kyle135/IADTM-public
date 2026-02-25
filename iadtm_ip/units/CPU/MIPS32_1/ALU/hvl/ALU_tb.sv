@@ -9,33 +9,29 @@ module ALU_tb
 #(  //-------------------------------------------------------------------------
     // Parameter(s)
     //-------------------------------------------------------------------------
-    parameter integer N     = 32,
-    parameter integer O     = $clog2(N)
+    parameter integer D = 32,               // Data path width in bits
+    parameter integer A = 32,               // Address width in bits
+    parameter integer I = 16,               // Immediate field width in bits
+    parameter integer T = 26,               // Target field width in bits
+    parameter integer R = 32,               // Number of GPR Registers
+    parameter integer O = $clog2(R)         // GPR Address width in bits
 );
     import uvm_pkg::*;
     import MIPS32_1_hdl_pkg::*;
     import ALU_hvl_pkg::*;
 
-    //------------------------------------------------------------------------------------
-    // Type Definitions
-    //------------------------------------------------------------------------------------
-
-    //-------------------------------------------------------------------------
-    // Local Parameters
-    //-------------------------------------------------------------------------
-    localparam MAX_DELAY=150;
-    localparam T = 32;              // Number of random test cases
-
     //-------------------------------------------------------------------------
     // Local TestBench Signals
     //-------------------------------------------------------------------------
     bit clk  = 1'b1;
-    // reg         ADD;
-    reg [N-1:0] a_exp;
-    reg [N-1:0] b_exp;
-    reg [N-1:0] c_exp;
-    reg         o_exp;
-    reg         z_exp;
+
+    //-----------------------------------------------------------------------------------
+    // UVM Test Bench Components
+    //-----------------------------------------------------------------------------------
+    ALU_Config    alu_cfg;                  // The ALU Configuration Object.
+    ALU_Interface #(                        // Interface to connect DUT to UVM test
+        .D(D), .A(A), .I(I), .T(T), .R(R), .O(O)
+    ) alu_intf(clk);
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation
@@ -44,44 +40,52 @@ module ALU_tb
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Description(s)
         //-----------------------------------------//------------------------------------
-        .N              ( N           )) // Data path bit-width
+        .D              ( D                ),      // Data path width in bits
+        .A              ( A                ),      // Address width in bits
+        .I              ( I                ),      // Immediate field width in bits
+        .T              ( T                ),      // Target field width in bits
+        .R              ( R                ),      // Number of GPR Registers
+        .O              ( O                ))      // GPR Address width in bits
     u_ALU                                          //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Direction, Size & Description(s) 
         //-----------------------------------------//------------------------------------
-        .clk            ( alu_intf.clk), // [I][1] Core Clock
-        .rstn           ( alu_intf.rstn), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        .clk                ( alu_intf.clk             ), // [I][1]   Core Clock
+        .rstn               ( alu_intf.rstn            ), // [I][1]   Active-Low Reset
         //-----------------------------------------//------------------------------------
-        // Register data                           // Direction, Size & Description(s) 
+        // Instruction Decode                      // Direction, Size & Description(s)
         //-----------------------------------------//------------------------------------
-        .Instruction   ( alu_intf.Instruction), // [I][N] Instruction
-        .ProgramCounter( alu_intf.ProgramCounter), // [I][N] Program Counter
-        .GPR_a         ( alu_intf.GPR_a), // [I][N] GPR a register read data.
-        .GPR_b         ( alu_intf.GPR_b), // [I][N] GPR b register read data.
-        .GPR_c         ( alu_intf.GPR_c), // [I][N] GPR c register read data.
-        .SPR_h         ( alu_intf.SPR_h), // [I][N] SPR h register read data.
-        .SPR_l         ( alu_intf.SPR_l), // [I][N] SPR l register read data.
-        //-----------------------------------------//---------------------------------------
-        //                                         // Direction, Size & Description(s) 
-        //-----------------------------------------//---------------------------------------
-        .GPR_a_dat     ( alu_intf.GPR_a_dat), // [O][N] GPR a register write back data.
-        .GPR_a_val     ( alu_intf.GPR_a_val), // [O][1] GPR a register write back enable.
-        .GPR_b_dat     ( alu_intf.GPR_b_dat), // [O][N] GPR b register write back data.
-        .GPR_b_val     ( alu_intf.GPR_b_val), // [O][1] GPR b register write back enable.
-        .GPR_c_dat     ( alu_intf.GPR_c_dat), // [O][N] GPR c register write back data.
-        .GPR_c_val     ( alu_intf.GPR_c_val), // [O][1] GPR c register write back enable.
-        .SPR_h_dat     ( alu_intf.SPR_h_dat), // [O][N] SPR h register write back data.
-        .SPR_h_val     ( alu_intf.SPR_h_val), // [O][1] SPR h register write back enable.
-        .SPR_l_dat     ( alu_intf.SPR_l_dat), // [O][N] SPR l register write back data
-        .SPR_l_val     ( alu_intf.SPR_l_val), // [O][1] SPR l register write back enable
-        .SPR_o_val     ( alu_intf.SPR_o_val), // [O][1] SPR OverFlow flag 
-        .SPR_z_val     ( alu_intf.SPR_z_val));// [O][1] SPR Zero flag
-
-    //-----------------------------------------------------------------------------------
-    // UVM Test Bench Components
-    //-----------------------------------------------------------------------------------
-    ALU_Config    alu_cfg;                  // The ALU Confgiuration Object.
-    ALU_Interface alu_intf(clk);            // Interface to connect DUT to UVM test
+        .rd_Instruction     ( alu_intf.rd_Instruction     ), // [I][D]   Instruction
+        .rd_InstructionValid( alu_intf.rd_InstructionValid ), // [I][1]   Instruction Valid
+        .rd_a_adr           ( alu_intf.rd_a_adr           ), // [I][O]   GPR A Address
+        .rd_b_adr           ( alu_intf.rd_b_adr           ), // [I][O]   GPR B Address
+        .rd_c_adr           ( alu_intf.rd_c_adr           ), // [I][O]   GPR Write Address
+        .rd_Immediate       ( alu_intf.rd_Immediate       ), // [I][I]   Immediate value
+        .rd_ProgramCounter  ( alu_intf.rd_ProgramCounter  ), // [I][A]   Program Counter
+        .rd_Zero            ( alu_intf.rd_Zero            ), // [I][1]   Instruction is zero
+        .rd_Jump            ( alu_intf.rd_Jump            ), // [I][1]   Jump instruction
+        .rd_Target          ( alu_intf.rd_Target          ), // [I][T]   Target address
+        .rd_Branch          ( alu_intf.rd_Branch          ), // [I][1]   Branch instruction
+        //-----------------------------------------//------------------------------------
+        // Register Data                           // Direction, Size & Description(s)
+        //-----------------------------------------//------------------------------------
+        .rd_a_dat           ( alu_intf.rd_a_dat           ), // [I][D]   GPR a read data
+        .rd_b_dat           ( alu_intf.rd_b_dat           ), // [I][D]   GPR b read data
+        .rd_c_dat           ( alu_intf.rd_c_dat           ), // [I][D]   GPR c read data
+        .rd_h_dat           ( alu_intf.rd_h_dat           ), // [I][D]   SPR h read data
+        .rd_l_dat           ( alu_intf.rd_l_dat           ), // [I][D]   SPR l read data
+        //-----------------------------------------//------------------------------------
+        // ALU Outputs                             // Direction, Size & Description(s) 
+        //-----------------------------------------//------------------------------------
+        .ex_c_adr           ( alu_intf.ex_c_adr           ), // [O][O]   GPR c write address
+        .ex_c_dat           ( alu_intf.ex_c_dat           ), // [O][D]   GPR c write data
+        .ex_c_val           ( alu_intf.ex_c_val           ), // [O][1]   GPR c write enable
+        .ex_h_dat           ( alu_intf.ex_h_dat           ), // [O][D]   SPR h write data
+        .ex_h_val           ( alu_intf.ex_h_val           ), // [O][1]   SPR h write enable
+        .ex_l_dat           ( alu_intf.ex_l_dat           ), // [O][D]   SPR l write data
+        .ex_l_val           ( alu_intf.ex_l_val           ), // [O][1]   SPR l write enable
+        .ex_o_val           ( alu_intf.ex_o_val           ), // [O][1]   Overflow flag
+        .ex_z_val           ( alu_intf.ex_z_val           ));// [O][1]   Zero flag
 
     //-----------------------------------------------------------------------------------
     // UVM Test Start
@@ -97,7 +101,7 @@ module ALU_tb
     initial begin
         // VCD Dumping                      //-------------------------------------------
         $dumpfile("ALU.vcd");               // VCD file name
-        $dumpvars(0, ALU_tb);               // Dump all variables in Add_tb
+        $dumpvars(0, ALU_tb);               // Dump all variables in ALU_tb
         $dumpon;                            // Turn on dumping
         // Initial Signals                  //-------------------------------------------
         clk = 1'b1;                         // Initialize clock
@@ -108,31 +112,8 @@ module ALU_tb
         // Start the test                   //-------------------------------------------
         run_test("ALU_Test");               // Start the ALU test
 
-        // // ADD Tests
-        // `include "ADD_tests.svh"
-
         #100ns;
         $finish();
     end
-    // assign ADD   = (alu_intf.Instruction[`OP_LOC] == SPECIAL_OP)  & (alu_intf.Instruction[`FUNC_LOC] == ADD_FUNC);
-    // assign ADDI  = (alu_intf.Instruction[`OP_LOC] == ADDI_OP);
-    // assign ADDIU = (alu_intf.Instruction[`OP_LOC] == ADDIU_OP);
-    // assign ADDU  = (alu_intf.Instruction[`OP_LOC] == SPECIAL_OP)  & (alu_intf.Instruction[`FUNC_LOC] == ADDU_FUNC);
-    // assign AND   = (alu_intf.Instruction[`OP_LOC] == SPECIAL_OP)  & (alu_intf.Instruction[`FUNC_LOC] == AND_FUNC);
-    // assign ANDI  = (alu_intf.Instruction[`OP_LOC] == ANDI_OP);
-    
-    // assign CLO   = (alu_intf.Instruction[`OP_LOC] == SPECIAL2_OP) & (alu_intf.Instruction[`FUNC_LOC] == CLO_FUNC);
-    // assign CLZ   = (alu_intf.Instruction[`OP_LOC] == SPECIAL2_OP) & (alu_intf.Instruction[`FUNC_LOC] == CLZ_FUNC);
-    // assign NOR   = (alu_intf.Instruction[`OP_LOC] == SPECIAL_OP)  & (alu_intf.Instruction[`FUNC_LOC] == NOR_FUNC);
-    // assign OR    = (alu_intf.Instruction[`OP_LOC] == SPECIAL_OP)  & (alu_intf.Instruction[`FUNC_LOC] == OR_FUNC);
-    // assign ORI   = (alu_intf.Instruction[`OP_LOC] == ORI_OP);
-    // assign SLT   = (alu_intf.Instruction[`OP_LOC] == SLT_OP)      & (alu_intf.Instruction[`FUNC_LOC] == SLT_FUNC);
-    // assign SLTI  = (alu_intf.Instruction[`OP_LOC] == SLTI_OP);
-    // assign SLTIU = (alu_intf.Instruction[`OP_LOC] == SLTIU_OP);
-    // assign SLTU  = (alu_intf.Instruction[`OP_LOC] == SLTU_OP)     & (alu_intf.Instruction[`FUNC_LOC] == SLTU_FUNC);
-    // assign SUB   = (alu_intf.Instruction[`OP_LOC] == SPECIAL_OP)  & (alu_intf.Instruction[`FUNC_LOC] == SUB_FUNC);
-    // assign SUBU  = (alu_intf.Instruction[`OP_LOC] == SPECIAL_OP)  & (alu_intf.Instruction[`FUNC_LOC] == SUBU_FUNC);
-    // assign XOR   = (alu_intf.Instruction[`OP_LOC] == SPECIAL_OP)  & (alu_intf.Instruction[`FUNC_LOC] == XOR_FUNC);
-    // assign XORI  = (alu_intf.Instruction[`OP_LOC] == XORI_OP);
 
 endmodule : ALU_tb
