@@ -1,6 +1,28 @@
-
-
-
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     FixedPointArithmetic
+// Unit Name:   FixedPointDivide
+// Modeling:    Structural
+// Description: Integration wrapper for the Divide IP. Performs D-bit
+//              signed or unsigned integer division, producing an R-bit
+//              quotient.
+//
+// Parameters:
+//   D   — Operand width in bits (default 32).
+//   R   — Result width in bits (default 2*D).
+//   TOP — Modeling technique selector (default "RTL").
+//
+// Ports:
+//   a [D-1:0]        — Dividend
+//   b [D-1:0]        — Divisor
+//   signed_unsigned   — 0 = unsigned, 1 = signed division
+//   c [R-1:0]        — Quotient
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
 `default_nettype none
 module FixedPointDivide
 #(  //---------------------------------------//------------------------------------------
@@ -32,7 +54,7 @@ module FixedPointDivide
         //-----------------------------------//------------------------------------------
         .D              ( D               ), // Data Path width in bits.
         .R              ( R               ), // Result width for division
-        .TOP            ( "RTL"           )) // Modeling Technique
+        .TOP            ( TOP             )) // Modeling Technique
     u_Divide                                 //------------------------------------------
     (   //-----------------------------------//------------------------------------------
         // Inputs                            // Direction, Size & Descriptions

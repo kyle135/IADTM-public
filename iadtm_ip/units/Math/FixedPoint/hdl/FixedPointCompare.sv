@@ -1,5 +1,28 @@
-
-
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     FixedPointArithmetic
+// Unit Name:   FixedPointCompare
+// Modeling:    Structural
+// Description: Integration wrapper for the Compare IP. Provides signed and
+//              unsigned D-bit comparison producing greater-than, equal, and
+//              less-than flags.
+//
+// Parameters:
+//   D — Input width in bits (default 32).
+//
+// Ports:
+//   a [D-1:0]        — First operand
+//   b [D-1:0]        — Second operand
+//   signed_unsigned   — 0 = unsigned, 1 = signed comparison
+//   gt               — Greater-than flag
+//   eq               — Equal flag
+//   lt               — Less-than flag
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
 `default_nettype none
 module FixedPointCompare
 #(  //----------------------------------//-------------------------------------
@@ -25,7 +48,7 @@ module FixedPointCompare
     //-----------------------------------------------------------------------------------
 
     //-----------------------------------------------------------------------------------
-    // Type defintions
+    // Type definitions
     //-----------------------------------------------------------------------------------
 
     //-----------------------------------------------------------------------------------

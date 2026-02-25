@@ -1,7 +1,35 @@
-
-
-
-
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     FixedPointArithmetic
+// Unit Name:   FixedPointShiftRotate
+// Modeling:    Structural
+// Description: Integration wrapper for the ShiftRotate IP. Provides D-bit
+//              logical, arithmetic, and circular (rotate) shifts in both left
+//              and right directions.
+//
+//              shift_type  | Operation
+//              ------------+-----------
+//              2'b00       | Logical
+//              2'b01       | Arithmetic
+//              2'b10       | Circular (rotate)
+//
+// Parameters:
+//   D   — Input width in bits (default 32).
+//   S   — Shift amount width ($clog2(D)).
+//   TOP — Modeling technique selector (default "RTL").
+//
+// Ports:
+//   a [D-1:0]          — Input operand
+//   shift_direction     — 0 = left, 1 = right
+//   shift_amount [S-1:0]— Shift positions
+//   shift_type [1:0]    — Operation type
+//   c [D-1:0]           — Result
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
 `default_nettype none
 module FixedPointShiftRotate
 #(  //----------------------------------//-------------------------------------
@@ -48,7 +76,7 @@ module FixedPointShiftRotate
         //----------------------------------//-------------------------------------------
         .D              ( D              ), // Data path width in bits.
         .S              ( S              ), // Shift amount width in bits
-        .TOP            ( "RTL"          )) // Top-level module type (RTL or HVL)
+        .TOP            ( TOP            )) // Top-level module type (RTL or HVL)
     u_ShiftRotate                           //-------------------------------------------
     (   //----------------------------------//-------------------------------------------
         // Inputs                           // Direction, Size & Description(s)
