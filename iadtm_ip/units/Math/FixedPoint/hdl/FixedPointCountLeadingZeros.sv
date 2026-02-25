@@ -1,6 +1,24 @@
-
-
-
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     FixedPointArithmetic
+// Unit Name:   FixedPointCountLeadingZeros
+// Modeling:    Structural
+// Description: Integration wrapper for the CountLeadingZeros IP. Counts the
+//              number of consecutive 0-bits from the MSB of the D-bit input.
+//
+// Parameters:
+//   D — Input width in bits (default 32).
+//   C — Result width in bits (auto-derived: $clog2(D)).
+//
+// Ports:
+//   a [D-1:0] — Input vector
+//   c [C-1:0] — Count of leading zeros
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
 `default_nettype none
 module FixedPointCountLeadingZeros
 #(  //------------------------------------------//---------------------------------------
@@ -47,7 +65,7 @@ module FixedPointCountLeadingZeros
         //----------------------------------//-------------------------------------------
         // Outputs                          // Direction, Size & Descriptions
         //----------------------------------//-------------------------------------------
-        .c          ( c                  ));// [O][R] Result of Count Leading Ones
+        .c          ( c                  ));// [O][R] Result of Count Leading Zeros
 
 endmodule : FixedPointCountLeadingZeros
 `default_nettype wire
