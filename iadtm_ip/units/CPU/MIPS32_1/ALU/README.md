@@ -19,25 +19,36 @@ The ALU implements the integer execution pipeline for a MIPS32 Release 1 process
 
 ## Architecture
 
-```
-                         rd_Instruction
-                              |
-            .-----------------+-----------------.
-            |                ALU                 |
-            |                                    |
-            |  .-----------.  .-----------.      |
-            |  | AddSubtract| |  Logical   |     |
-            |  '-----------'  '-----------'      |
-            |  .-----------.  .-----------.      |
-            |  |   Shift   |  |  Compare  |      |
-            |  '-----------'  '-----------'      |
-            |  .-----------.  .-----------.      |
-            |  | MulDivide |  |   Count   |      |
-            |  '-----------'  '-----------'      |
-            |                                    |
-            |         One-hot result mux         |
-            '------------|------|----------------'
-                     ex_c_dat  ex_h_dat/ex_l_dat
+```mermaid
+flowchart TB
+    subgraph Inputs
+        INSTR["rd_Instruction[D-1:0]"]
+        REGS["rd_a_dat / rd_b_dat / rd_c_dat\nrd_h_dat / rd_l_dat"]
+    end
+
+    subgraph ALU["ALU"]
+        direction TB
+        subgraph SubBlocks["Sub-Blocks (parallel decode)"]
+            ADDSUB[ALU_AddSubtract\nADD ADDI ADDIU ADDU SUB SUBU]
+            LOGIC[ALU_Logical\nAND ANDI NOR OR ORI XOR XORI]
+            SHIFT[ALU_Shift\nSLL SLLV SRA SRAV SRL SRLV]
+            CMP[ALU_Compare\nSLT SLTI SLTIU SLTU]
+            CNT[ALU_Count\nCLO CLZ]
+            MULDIV[ALU_MultiplyDivide\nMUL MULT MULTU MADD MADDU\nMSUB MSUBU DIV DIVU]
+        end
+        MUX[One-hot result mux]
+    end
+
+    subgraph Outputs
+        EX_C["ex_c_adr / ex_c_dat / ex_c_val"]
+        EX_HL["ex_h_dat / ex_h_val\nex_l_dat / ex_l_val"]
+        FLAGS["ex_o_val / ex_z_val"]
+    end
+
+    INSTR --> SubBlocks
+    REGS --> SubBlocks
+    ADDSUB & LOGIC & SHIFT & CMP & CNT & MULDIV --> MUX
+    MUX --> EX_C & EX_HL & FLAGS
 ```
 
 Each sub-block independently decodes the instruction and asserts its result valid signal when the instruction belongs to it. The top-level mux selects the active sub-block's result, registers it on the rising clock edge, and drives the output ports.
@@ -94,62 +105,69 @@ Each sub-block independently decodes the instruction and asserts its result vali
 
 ## Directory Structure
 
-```
-ALU/
-├── Makefile                  # Build & simulation recipes
-├── README.md                 # This file
-├── hdl/                      # RTL source
-│   ├── ALU.sv                # Top-level module
-│   ├── ALU_AddSubtract.sv    # ADD/ADDI/ADDIU/ADDU/SUB/SUBU
-│   ├── ALU_Compare.sv        # SLT/SLTI/SLTIU/SLTU
-│   ├── ALU_Count.sv          # CLO/CLZ
-│   ├── ALU_Logical.sv        # AND/ANDI/NOR/OR/ORI/XOR/XORI
-│   ├── ALU_MultiplyDivide.sv # MUL/MULT/MULTU/MADD/MADDU/MSUB/MSUBU/DIV/DIVU
-│   ├── ALU_Shift.sv          # SLL/SLLV/SRA/SRAV/SRL/SRLV
-│   ├── ALU_hdl_pkg.sv        # HDL package (reserved)
-│   └── ALU_Unsorted.sv       # WIP / unsorted operations
-├── hvl/                      # UVM verification
-│   ├── ALU_hvl_pkg.sv        # HVL package (DPI-C import, includes)
-│   ├── ALU_tb.sv             # Testbench top module
-│   ├── Agent/src/            # ALU_Agent.svh
-│   ├── CModel/src/           # ALUCModel.c (DPI-C golden model)
-│   ├── Config/src/           # ALU_Config.svh
-│   ├── Driver/src/           # ALU_Driver.svh
-│   ├── Environment/src/      # ALU_Environment.svh
-│   ├── Interface/src/        # ALU_Interface.sv
-│   ├── Monitor/src/          # ALU_Monitor.svh
-│   ├── Predictor/src/        # ALU_Predictor.svh
-│   ├── ScoreBoard/src/       # ALU_ScoreBoard.svh
-│   ├── Sequence/src/         # ALU_Sequence.svh + per-category sequences
-│   ├── SequenceItems/src/    # ALU_SequenceItem.svh
-│   ├── Sequencer/src/        # ALU_Sequencer.svh
-│   └── Test/src/             # ALU_Test.svh
-├── inc/                      # File lists for build
-└── syn/                      # Synthesis scripts
+```mermaid
+flowchart TD
+    ROOT[ALU/] --> MK[Makefile]
+    ROOT --> RM[README.md]
+    ROOT --> HDL[hdl/]
+    ROOT --> HVL[hvl/]
+    ROOT --> INC[inc/]
+    ROOT --> SYN[syn/]
+
+    HDL --> ALU_SV[ALU.sv — Top-level]
+    HDL --> AS[ALU_AddSubtract.sv]
+    HDL --> CP[ALU_Compare.sv]
+    HDL --> CT[ALU_Count.sv]
+    HDL --> LG[ALU_Logical.sv]
+    HDL --> MD[ALU_MultiplyDivide.sv]
+    HDL --> SH[ALU_Shift.sv]
+    HDL --> HP[ALU_hdl_pkg.sv]
+    HDL --> US[ALU_Unsorted.sv]
+
+    HVL --> PKG[ALU_hvl_pkg.sv]
+    HVL --> TB[ALU_tb.sv]
+    HVL --> AGT[Agent/src/ — ALU_Agent.svh]
+    HVL --> CM[CModel/src/ — ALUCModel.c]
+    HVL --> CFG[Config/src/ — ALU_Config.svh]
+    HVL --> DRV[Driver/src/ — ALU_Driver.svh]
+    HVL --> ENV[Environment/src/ — ALU_Environment.svh]
+    HVL --> INTF[Interface/src/ — ALU_Interface.sv]
+    HVL --> MON[Monitor/src/ — ALU_Monitor.svh]
+    HVL --> PRE[Predictor/src/ — ALU_Predictor.svh]
+    HVL --> SBD[ScoreBoard/src/ — ALU_ScoreBoard.svh]
+    HVL --> SEQ[Sequence/src/ — ALU_Sequence*.svh]
+    HVL --> SI[SequenceItems/src/ — ALU_SequenceItem.svh]
+    HVL --> SQR[Sequencer/src/ — ALU_Sequencer.svh]
+    HVL --> TST[Test/src/ — ALU_Test.svh]
+
+    INC --> FL[ALU_filelist.mk]
 ```
 
 ## UVM Testbench Architecture
 
-```
- ┌──────────────────────────────────────────────────────┐
- │                    ALU_Test                           │
- │  ┌────────────────────────────────────────────────┐  │
- │  │               ALU_Environment                  │  │
- │  │  ┌──────────────────────────────┐              │  │
- │  │  │          ALU_Agent           │              │  │
- │  │  │  ┌──────────┐ ┌───────────┐ │              │  │
- │  │  │  │ Sequencer│ │  Driver   │ │              │  │
- │  │  │  └──────────┘ └───────────┘ │              │  │
- │  │  │  ┌───────────┐              │              │  │
- │  │  │  │  Monitor  │──┐           │              │  │
- │  │  │  └───────────┘  │           │              │  │
- │  │  └─────────────────│───────────┘              │  │
- │  │                    │                           │  │
- │  │                    ├──► Predictor ──► ScoreBoard│  │
- │  │                    │                  (compare) │  │
- │  │                    └──────────────► ScoreBoard  │  │
- │  └────────────────────────────────────────────────┘  │
- └──────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph Test["ALU_Test"]
+        subgraph Env["ALU_Environment"]
+            subgraph Agent["ALU_Agent"]
+                SEQ[Sequencer]
+                DRV[Driver]
+                MON[Monitor]
+            end
+            PRE["Predictor\n(DPI-C: c_alu() golden model)"]
+            SBD[ScoreBoard]
+        end
+    end
+
+    SEQ -->|seq_item| DRV
+    DRV -->|drive_inputs| INTF((ALU_Interface))
+    INTF -->|capture| MON
+    MON -->|drv_ap\ncaptured inputs| PRE
+    MON -->|mon_ap\nactual outputs| SBD
+    PRE -->|expected_port\npredicted outputs| SBD
+    SBD -->|do_compare| RESULT{PASS / FAIL}
+
+    INTF <-->|signals| DUT[ALU DUT]
 ```
 
 - **Sequences** generate constrained-random and directed MIPS instructions, split into per-category files (AddSubtract, Logic, Shift, Compare, Count, MultiplyDivide).
