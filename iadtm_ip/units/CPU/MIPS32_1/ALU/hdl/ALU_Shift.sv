@@ -76,7 +76,7 @@ module ALU_Shift
             a = {D{1'b0}};
             shift_direction = 1'b0;
             shift_amount = 5'd0;
-            shift_type = 3'd0;
+            shift_type = 2'd0;
             {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};
             {GPR_b_val, GPR_b_dat} = {1'b0, GPR_b};
             {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c};
@@ -118,8 +118,11 @@ module ALU_Shift
                 // GPR[b] are shifted left, inserting zeros into the emptied 
                 // bits; the result word is placed in GPR[c]. The bit-shift 
                 // amount is specified by the low-order 5 bits of GPR[a].
-                a = {D{1'b0}};
-
+                a = GPR_b;
+                shift_direction = SHIFT_LEFT;
+                shift_amount = GPR_a[4:0];
+                shift_type = SHIFT_LOGICAL;
+                {GPR_c_val, GPR_c_dat} = {1'b1, c};
             end : SHIFT_LEFT_LOGICAL_VARIABLE_INSTRUCTION
             {SRA_OP,   5'b00000, 5'b?????, 5'b?????, 5'b?????, SRA_FUNC}: begin : SHIFT_RIGHT_ARITHMETIC_INSTRUCTION
                 //--------------------------------------------------------------------------------
@@ -135,6 +138,9 @@ module ALU_Shift
                 // right by s bits, sign-extending the high order bit. The 32-bit result 
                 // is placed in GPR[c].
                 a = GPR_b;
+                shift_direction = SHIFT_RIGHT;
+                shift_amount = Instruction[`SHAMT_LOC];
+                shift_type = SHIFT_ARITHMETIC;
                 {GPR_c_val, GPR_c_dat} = {1'b1, c };
             end : SHIFT_RIGHT_ARITHMETIC_INSTRUCTION
             {SRAV_OP,  5'b?????, 5'b?????, 5'b?????, 5'b00000, SRAV_FUNC}: begin : SHIFT_RIGHT_ARITHMETIC_VARIABLE_INSTRUCTION
@@ -150,7 +156,11 @@ module ALU_Shift
                 // [Description] The contents of the low-order 32-bit word of GPR[b] are shifted right,
                 // duplicating the sign-bit (bit 31) in the emptied bits; the word result is placed in
                 // GPR[c]. The bit-shift amount is specified by the low-order 5 bits of GPR[a].
-                a = 0;
+                a = GPR_b;
+                shift_direction = SHIFT_RIGHT;
+                shift_amount = GPR_a[4:0];
+                shift_type = SHIFT_ARITHMETIC;
+                {GPR_c_val, GPR_c_dat} = {1'b1, c};
             end : SHIFT_RIGHT_ARITHMETIC_VARIABLE_INSTRUCTION
             {SRL_OP,   5'b?????, 5'b?????, 5'b?????, 5'b?????, SRL_FUNC}: begin : SHIFT_RIGHT_LOGICAL_INSTRUCTION
                 //--------------------------------------------------------------------------------
@@ -166,6 +176,10 @@ module ALU_Shift
                 // inserting zeros into the emptied bits; the word ALUOut is placed in GPR
                 // rd. The bit shift count is specified by sa.
                 a = GPR_b;
+                shift_direction = SHIFT_RIGHT;
+                shift_amount = Instruction[`SHAMT_LOC];
+                shift_type = SHIFT_LOGICAL;
+                {GPR_c_val, GPR_c_dat} = {1'b1, c};
             end : SHIFT_RIGHT_LOGICAL_INSTRUCTION
             {SRLV_OP,  5'b?????, 5'b?????, 5'b?????, 5'b00000, SRLV_FUNC}: begin : SHIFT_RIGHT_LOGICAL_VARIABLE_INSTRUCTION
                 //-------------------------------------------------------------
@@ -181,17 +195,17 @@ module ALU_Shift
                 // GPR[b] are shifted right, inserting zeros into the emptied 
                 // bits; the word result is placed in GPR[c]. The bit-shift 
                 // amount is specified by the low-order 5 bits of GPR[a].
-                a = GPR_a;
-                shift_direction = 1'b0;
+                a = GPR_b;
+                shift_direction = SHIFT_RIGHT;
                 shift_amount = GPR_a[4:0];
-                shift_type = 3'd0;
+                shift_type = SHIFT_LOGICAL;
                 {GPR_c_val, GPR_c_dat} = {1'b1, c };
             end : SHIFT_RIGHT_LOGICAL_VARIABLE_INSTRUCTION        
             default: begin
                 a = {D{1'b0}};
                 shift_direction = 1'b0;
                 shift_amount = 5'd0;
-                shift_type = 3'd0;
+                shift_type = 2'd0;
                 {GPR_a_val, GPR_a_dat} = {1'b0, GPR_a};
                 {GPR_b_val, GPR_b_dat} = {1'b0, GPR_b};
                 {GPR_c_val, GPR_c_dat} = {1'b0, GPR_c };

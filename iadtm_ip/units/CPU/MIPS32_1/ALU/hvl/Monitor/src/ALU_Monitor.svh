@@ -84,14 +84,16 @@ class  ALU_Monitor extends uvm_monitor;
             @(posedge alu_intf.clk);
             #1ns;
             alu_intf.capture_outputs(
-                .o_GPR_a(item.GPR_a),
-                .o_GPR_b(item.GPR_b),
-                .o_GPR_c(item.GPR_c),
-                .o_SPR_h(item.SPR_h),
-                .o_SPR_l(item.SPR_l),
-                .o_SPR_o(item.SPR_o),
-                .o_SPR_z(item.SPR_z),
-                .o_valid(valid     ));
+                .o_c_adr(item.ex_c_adr),
+                .o_c_dat(item.ex_c_dat),
+                .o_c_val(item.ex_c_val),
+                .o_h_dat(item.ex_h_dat),
+                .o_h_val(item.ex_h_val),
+                .o_l_dat(item.ex_l_dat),
+                .o_l_val(item.ex_l_val),
+                .o_o_val(item.ex_o_val),
+                .o_z_val(item.ex_z_val),
+                .o_valid(valid        ));
             if (valid === 1'b1) begin
                 mon_ap.write(item);
             end

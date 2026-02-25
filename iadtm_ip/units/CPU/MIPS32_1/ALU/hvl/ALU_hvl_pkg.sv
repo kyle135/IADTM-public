@@ -38,7 +38,7 @@ package ALU_hvl_pkg;
         inout int32_t SPR_z_result
     );   
     parameter string  DUT = "ALU";  // Name of DUT
-    parameter integer N   = 32;     // Data path bit width   
+    parameter integer D   = 32;     // Data path bit width   
 
     import ALU_hdl_pkg::*;
 

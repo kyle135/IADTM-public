@@ -66,16 +66,10 @@ class  ALU_Sequence extends uvm_sequence#(ALU_SequenceItem);
 
         `include "ALU_Sequence_AddSubtract.svh"
         `include "ALU_Sequence_Logic.svh"
-        // [To-Do] I need to fix the algorithm. It should start at 
-        // the MSB and if the MSB isn't 0 for CLZ or 1 for CLO_O
-        // we return 0. I think I minderstood the algorithm.
-        // `include "ALU_Sequence_Count.svh"
-        //
+        `include "ALU_Sequence_Count.svh"
         `include "ALU_Sequence_Compare.svh"
-        
-        
-        // `include "ALU_Sequence_MultiplyDivide.svh"
-        // `include "ALU_Sequence_Shift.svh"
+        `include "ALU_Sequence_MultiplyDivide.svh"
+        `include "ALU_Sequence_Shift.svh"
         
 
     end
