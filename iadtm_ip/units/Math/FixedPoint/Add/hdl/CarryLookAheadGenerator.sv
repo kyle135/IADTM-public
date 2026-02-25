@@ -7,7 +7,20 @@
 // Unit Name:   Add
 // Algorithm:   CarryLookAheadGenerator
 // Model:       DataFlow
-// Description: 
+// Description: D-bit carry-look-ahead adder using XOR-based propagate
+//              equations. This is a behaviorally equivalent alternative to
+//              CarryLookAheadAdd, but written with explicit XOR operators
+//              instead of the AND/OR/NOT decomposition used there.
+//
+//              Each carry is computed as:
+//                carry[i+1] = g[i] | (p[i] & carry[i])
+//              where g = a & b (generate) and p = a ^ b (propagate).
+//
+//              The sum is:
+//                c[i] = p[i] ^ carry[i]
+//
+//              Synthesis tools may expand the carry equations into true
+//              look-ahead logic depending on optimization settings.
 //-----------------------------------------------------------------------------
 `default_nettype none
 module CarryLookAheadGenerator
@@ -31,17 +44,32 @@ module CarryLookAheadGenerator
     //-------------------------------------------------------------------------
     // Local Nets
     //-------------------------------------------------------------------------
+    wire [D-1:0] g;             // Bit-level generate:  g[i] = a[i] & b[i]
+    wire [D-1:0] p;             // Bit-level propagate: p[i] = a[i] ^ b[i]
+    wire [D:0]   carry;         // Carry chain: carry[0]=ci, carry[D]=co
 
     //-------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-------------------------------------------------------------------------
+    assign g = a & b;
+    assign p = a ^ b;
+    assign carry[0] = ci;
+
+    //-------------------------------------------------------------------------
+    // Module Instantiation  (generate-based CLA chain)
+    //-------------------------------------------------------------------------
+    genvar i;
+    generate
+        for (i = 0; i < D; i = i + 1) begin : CLA
+            assign carry[i+1] = g[i] | (p[i] & carry[i]);
+            assign c[i]       = p[i] ^ carry[i];
+        end : CLA
+    endgenerate
+
+    assign co = carry[D];
 
     //-------------------------------------------------------------------------
     // Synchronous Logic
-    //-------------------------------------------------------------------------
-
-    //-------------------------------------------------------------------------
-    // Module Instantiation
     //-------------------------------------------------------------------------
 
 endmodule : CarryLookAheadGenerator
