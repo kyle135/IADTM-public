@@ -1,89 +1,225 @@
-//-----------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+// Copyright:
+// Company:     It's All Digital To Me Corp
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //
+// Module:      ECCMemory
+// Description: Dual-clock, dual-port memory with SECDED (Single Error Correction, Double Error
+//              Detection) ECC using a parameterized Hamming code.
 //
-//-----------------------------------------------------------------------------
+//              The module stores N-bit data words protected by P Hamming parity bits plus one
+//              overall parity bit for SECDED, giving a total codeword width of C = N + P + 1.
+//              P is the smallest integer satisfying 2^P >= N + P + 1.
+//
+//              Write Path:  wdata[N-1:0] ──> Encoder ──> mem[wadr] (C bits stored)
+//              Read  Path:  mem[radr] ──> Decoder ──> rdata[N-1:0] + {sec, ded}
+//
+// Hamming Code Position Layout (1-indexed):
+//              Position 0          : Overall parity (SECDED)
+//              Position 2^i        : Hamming parity bit i  (i = 0..P-1)
+//              All other positions : Data bits (placed sequentially)
+//
+// Syndrome Interpretation:
+//              syndrome == 0, overall == 0  : No error
+//              syndrome != 0, overall == 1  : Single-bit error — corrected (sec = 1)
+//              syndrome == 0, overall == 1  : Overall-parity-only error (sec = 1)
+//              syndrome != 0, overall == 0  : Double-bit error — uncorrectable (ded = 1)
+//
+// Block Diagram:
+//
+//       wdata[N-1:0]                                                rdata[N-1:0]
+//            |                                                           ^
+//            v                                                           |
+//      .-----------.       .---------------------.       .-----------.   |
+//      |  ENCODER  |------>|  mem[0:D-1] (C-bit) |------>|  DECODER  |---+---> sec
+//      '-----------'       '---------------------'       '-----------'   '---> ded
+//            ^                   ^           ^                  ^
+//            |                   |           |                  |
+//          wclk                wclk        rclk               rclk
+//
+// Bugs Fixed (2026-02-25):
+//   1. Module name mismatch: declared ECCMemory_NxD but endmodule said ECCMemory.
+//   2. Body was uncompilable pseudocode / design notes — not synthesizable RTL.
+//   3. No actual memory array instantiated.
+//   4. Hardcoded for N=8 — not parameterized.
+//   5. rdata output declared as wire but never driven.
+//   6. No ECC status outputs (sec/ded) existed.
+//   7. bram_wdata unreferenced; check_word/data/codeword/syndrome undeclared.
+//
+//-------------------------------------------------------------------------------------------------
 `default_nettype none
-module ECCMemory_NxD
-#(  //------------------------------//-----------------------------------------
-    //                              // Description(s)
-    //------------------------------//-----------------------------------------
-    parameter int N = 32,           // Width of RAM in bits
-    parameter int D = 1024,         // Number of RAM elements
-    parameter int A = $clog2(D)     // Address width in bits
-)  (//------------------------------//-----------------------------------------
-    // Write Interface              // Description(s)
-    //------------------------------//-----------------------------------------
-    input  wire         wclk,       // Write Clock
-    input  wire         wrst,       // Write Reset (Active-High)
-    input  wire [A-1:0] wadr,       // Write Address
-    input  wire         wena,       // Write Enable
-    input  wire [N-1:0] wdata,      // Write Data
-    //------------------------------//-----------------------------------------
-    // Read Interface               // Description(s)
-    //------------------------------//-----------------------------------------
-    input  wire         rclk,       // Read Clock
-    input  wire         rrst,       // Read Reset (Active-High)
-    input  wire [A-1:0] radr,       // Read Address
-    input  wire         rena,       // Read Enable
-    output wire [N-1:0] rdata,      // Read Data
-    //------------------------------//-----------------------------------------
-    // Configuration Interface      //
-    //------------------------------//-----------------------------------------
-
-
+module ECCMemory
+#(  //----------------------------------//----------------------------------------------
+    // Parameters                       // Descriptions
+    //----------------------------------//----------------------------------------------
+    parameter int N = 8,                // Data width in bits
+    parameter int D = 1024,             // Memory depth (number of words)
+    parameter int A = $clog2(D)         // Address width in bits (derived)
+)  (//----------------------------------//----------------------------------------------
+    // Write Interface                  // Descriptions
+    //----------------------------------//----------------------------------------------
+    input  wire         wclk,           // Write clock
+    input  wire         wrst,           // Write reset (active-high, gates writes)
+    input  wire [A-1:0] wadr,           // Write address
+    input  wire         wena,           // Write enable
+    input  wire [N-1:0] wdata,          // Write data (unprotected)
+    //----------------------------------//----------------------------------------------
+    // Read Interface                   // Descriptions
+    //----------------------------------//----------------------------------------------
+    input  wire         rclk,           // Read clock
+    input  wire         rrst,           // Read reset (active-high, clears read reg)
+    input  wire [A-1:0] radr,           // Read address
+    input  wire         rena,           // Read enable
+    output reg  [N-1:0] rdata,          // Read data (corrected)
+    //----------------------------------//----------------------------------------------
+    // ECC Status (read clock domain)   // Descriptions
+    //----------------------------------//----------------------------------------------
+    output reg          sec,            // Single Error Corrected
+    output reg          ded             // Double Error Detected (uncorrectable)
 );
 
-assign check_word[0] = data[0] ^ data[2] ^ data[3] ^ data[4] ^ data[7];
-assign check_word[1] = data[0] ^ data[1] ^ data[3] ^ data[4] ^ data[5];
-assign check_word[2] = data[0] ^ data[1] ^ data[2] ^ data[5] ^ data[6];
-assign check_word[3] = data[1] ^ data[2] ^ data[3] ^ data[6] ^ data[7];
-And the codeword formed by concatenating the check bits and data:
+    //=================================================================================
+    // Compile-time Hamming parameter computation
+    //=================================================================================
+    // Returns the minimum number of Hamming parity bits P such that 2^P >= dw + P + 1.
+    function automatic int calc_parity_bits(int dw);
+        for (int p = 1; /* forever */; p = p + 1)
+            if ((1 << p) >= dw + p + 1) return p;
+    endfunction
 
-assign codeword = {check[3:0], data[7:0]};
-Decoding of a codeword, splits it into the checkword and data bits, recomputes the check bits and calculates the syndrome:
+    localparam int P  = calc_parity_bits(N);    // Hamming parity bits
+    localparam int C  = N + P + 1;              // Total codeword width
+    localparam int CW = (1 << P);               // Padded width (guarantees safe syndrome indexing)
 
-assign {old_check_word, old_data} = codeword;
-assign new_check_word[0] = ...;
-assign new_check_word[1] = ...;
-assign new_check_word[2] = ...;
-assign new_check_word[3] = ...;
-assign syndrome = new_check_word ^ old_check_word;
-When single bit errors occur, the syndrome will have the bit pattern corresponding to a particular data bit, so a correction can be applied by creating a mask to flip the bit in that position:
+    //=================================================================================
+    // Memory array — stores ECC-protected codewords
+    //=================================================================================
+    reg [C-1:0] mem [0:D-1];
 
-unique case(syndrome)
-  4'b1110: correction = 1<<0;
-  4'b0111: correction = 1<<1;
-  4'b1011: correction = 1<<2;
-  4'b1101: correction = 1<<3;
-  4'b1100: correction = 1<<4;
-  4'b0110: correction = 1<<5;
-  4'b0011: correction = 1<<6;
-  4'b1001: correction = 1<<7;
-  default: correction = 0;
-endcase
-And using it to generate the corrected data:
+    //=================================================================================
+    // ENCODER — map N-bit data to C-bit codeword
+    //=================================================================================
+    //  Step 1: Place data bits at non-power-of-2 positions (1-indexed).
+    //  Step 2: Compute Hamming parity bits at power-of-2 positions.
+    //  Step 3: Compute overall parity (position 0) for SECDED.
+    //=================================================================================
+    reg [C-1:0] enc_cw;
 
-assign corrected_data = data ^ correction;
-The value of the syndrome can be further inspected to signal what action has been taken. If the syndrome is:
+    always @* begin : encoder
+        integer didx_enc;
+        integer pos_enc;
+        integer i_enc;
 
-Equal to zero, no error occurred.
-Has one bit set, then this is a flip of a check bit and can be ignored.
-Has a value matching a pattern (three bits set or two bits in the adjacent positions), a correctable error occurred.
-Has a value not matching a pattern (two bits set in the other non-adjacent positions: 4'b1010, 4'b0101), or four bits set, a multi-bit uncorrectable error occurred.
-The above SECDED check-bit encoding can be implemented in a similar way, but since it uses only three-bit patterns, mapping syndromes to correction masks can be done with three-input AND gates:
+        enc_cw = {C{1'b0}};
 
-unique case(syndrome)
-  syndrome[0] && syndrome[1] && syndrome[2]: correction = 1<<0;
-  syndrome[0] && syndrome[1] && syndrome[3]: correction = 1<<1;
-  syndrome[0] && syndrome[2] && syndrome[3]: correction = 1<<2;
-  syndrome[1] && syndrome[2] && syndrome[3]: correction = 1<<3;
-  syndrome[0] && syndrome[1] && syndrome[4]: correction = 1<<4;
-  syndrome[0] && syndrome[2] && syndrome[4]: correction = 1<<5;
-  syndrome[1] && syndrome[2] && syndrome[4]: correction = 1<<6;
-  syndrome[0] && syndrome[3] && syndrome[4]: correction = 1<<7;
-  default:                                   correction = 0;
-endcase
-And any syndro
+        // Step 1 — place data bits
+        didx_enc = 0;
+        for (pos_enc = 1; pos_enc < C; pos_enc = pos_enc + 1) begin
+            if ((pos_enc & (pos_enc - 1)) != 0) begin          // not a power of 2
+                enc_cw[pos_enc] = wdata[didx_enc];
+                didx_enc        = didx_enc + 1;
+            end
+        end
+
+        // Step 2 — compute Hamming parity bits
+        for (i_enc = 0; i_enc < P; i_enc = i_enc + 1) begin
+            for (pos_enc = 1; pos_enc < C; pos_enc = pos_enc + 1) begin
+                if (((pos_enc >> i_enc) & 1) && (pos_enc != (1 << i_enc)))
+                    enc_cw[1 << i_enc] = enc_cw[1 << i_enc] ^ enc_cw[pos_enc];
+            end
+        end
+
+        // Step 3 — overall parity (SECDED)
+        enc_cw[0] = ^enc_cw;
+    end
+
+    //=================================================================================
+    // WRITE PORT — store encoded codeword (gated by wrst)
+    //=================================================================================
+    always @(posedge wclk) begin
+        if (!wrst && wena)
+            mem[wadr] <= enc_cw;
+    end
+
+    //=================================================================================
+    // READ PORT — register the raw codeword
+    //=================================================================================
+    reg [C-1:0] read_cw;
+
+    always @(posedge rclk) begin
+        if (rrst)
+            read_cw <= {C{1'b0}};
+        else if (rena)
+            read_cw <= mem[radr];
+    end
+
+    //=================================================================================
+    // DECODER — syndrome computation, correction, and data extraction
+    //=================================================================================
+    //  Step 1: Compute P-bit syndrome (XOR check over each parity group).
+    //  Step 2: Compute overall parity of the entire codeword.
+    //  Step 3: Classify error:
+    //            syndrome==0 && overall==0 → no error
+    //            syndrome!=0 && overall==1 → single-bit error → correct
+    //            syndrome==0 && overall==1 → overall-parity-only error
+    //            syndrome!=0 && overall==0 → double-bit error (uncorrectable)
+    //  Step 4: Extract corrected data bits from non-power-of-2 positions.
+    //=================================================================================
+    reg  [P-1:0]  syndrome;
+    reg           overall_parity;
+    reg  [CW-1:0] corrected_cw;      // zero-padded to CW so syndrome index is always valid
+
+    always @* begin : decoder
+        integer i_dec;
+        integer pos_dec;
+        integer didx_dec;
+
+        // Step 1 — syndrome
+        for (i_dec = 0; i_dec < P; i_dec = i_dec + 1) begin
+            syndrome[i_dec] = 1'b0;
+            for (pos_dec = 1; pos_dec < C; pos_dec = pos_dec + 1) begin
+                if ((pos_dec >> i_dec) & 1)
+                    syndrome[i_dec] = syndrome[i_dec] ^ read_cw[pos_dec];
+            end
+        end
+
+        // Step 2 — overall parity
+        overall_parity = ^read_cw;
+
+        // Step 3 — error classification and correction
+        corrected_cw = {{(CW - C){1'b0}}, read_cw};
+        sec = 1'b0;
+        ded = 1'b0;
+
+        if (syndrome != {P{1'b0}} && overall_parity == 1'b1) begin
+            // Single-bit error at position 'syndrome' — correct it
+            corrected_cw[syndrome] = ~corrected_cw[syndrome];
+            sec = 1'b1;
+        end
+        else if (syndrome != {P{1'b0}} && overall_parity == 1'b0) begin
+            // Double-bit error — uncorrectable
+            ded = 1'b1;
+        end
+        else if (syndrome == {P{1'b0}} && overall_parity == 1'b1) begin
+            // Only the overall parity bit is flipped — no data impact
+            sec = 1'b1;
+        end
+        // else: syndrome==0 && overall==0 → no error
+
+        // Step 4 — extract data bits
+        rdata    = {N{1'b0}};
+        didx_dec = 0;
+        for (pos_dec = 1; pos_dec < C; pos_dec = pos_dec + 1) begin
+            if ((pos_dec & (pos_dec - 1)) != 0) begin           // not a power of 2
+                rdata[didx_dec] = corrected_cw[pos_dec];
+                didx_dec        = didx_dec + 1;
+            end
+        end
+    end
+
+    //=================================================================================
+    // Module instances
+    //=================================================================================
 
 
 endmodule : ECCMemory
