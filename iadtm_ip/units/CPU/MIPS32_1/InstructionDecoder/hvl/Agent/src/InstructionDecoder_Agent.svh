@@ -28,14 +28,20 @@ class InstructionDecoder_Agent extends uvm_agent;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        idec_sqr = new("idec_sqr", this);
-        idec_drv = InstructionDecoder_Driver::type_id::create("idec_drv", this);
+        // Monitor is always created (active or passive).
         idec_mon = InstructionDecoder_Monitor::type_id::create("idec_mon", this);
+        // Driver and sequencer only created when agent is ACTIVE.
+        if (get_is_active() == UVM_ACTIVE) begin
+            idec_sqr = new("idec_sqr", this);
+            idec_drv = InstructionDecoder_Driver::type_id::create("idec_drv", this);
+        end
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
         super.connect_phase(phase);
-        idec_drv.seq_item_port.connect(idec_sqr.seq_item_export);
+        if (get_is_active() == UVM_ACTIVE) begin
+            idec_drv.seq_item_port.connect(idec_sqr.seq_item_export);
+        end
     endfunction : connect_phase
 
 endclass : InstructionDecoder_Agent

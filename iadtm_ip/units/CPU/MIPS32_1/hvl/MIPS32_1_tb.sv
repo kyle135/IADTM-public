@@ -1,251 +1,315 @@
-//---------------------------------------------------------------------------------------
-// Licensing:       It's All Digital To Me © 2018 by Kyle D. Gilsdorf is 
-//                  licensed under Creative Commons Attribution 4.0 International 
-//
-// Company:         It's All Digital To Me
-// Engineer:        Kyle D. Gilsdorf
-//---------------------------------------------------------------------------------------
+//-----------------------------------------------------------------------------
+// Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Module Name:  MIPS32_1_tb
+// Description:  UVM Testbench for MIPS32_1 top-level CPU verification.
+//               Instantiates the DUT and connects:
+//                 - MIPS32_1_Interface (active — AHB bus stimulus & monitoring)
+//                 - ALU_Interface (passive — observe ALU internals)
+//                 - ProgramCounter_Interface (passive — observe PC internals)
+//                 - InstructionDecoder_Interface (passive — observe ID internals)
+//                 - Registers_Interface (passive — observe register file internals)
+//               All sub-module interfaces are connected via continuous assignments
+//               to the DUT's internal signals using hierarchical references.
+//-----------------------------------------------------------------------------
+`timescale 1ns/1ns
 module MIPS32_1_tb;
 
     import uvm_pkg::*;
+    `include "uvm_macros.svh"
+    import MIPS32_1_hdl_pkg::*;
     import MIPS32_1_hvl_pkg::*;
 
-    //-----------------------------------------------------------------------------------
-    // Local Parameters
-    //-----------------------------------------------------------------------------------
-    localparam int  A = 32;         // Bit-Width of Address bus
-    localparam int  D = 32;         // Bit-Width of Data busses
-    localparam int  I = 16;         // Bit-Width of Immediate field
-    localparam int  R = 32;         // General Purpose Register Count (removable param)
-    localparam int  O = $clog2(R);  // Register Address bus width in bits.
-    localparam int  N = 4096;       // Memory Size in words
+    //-------------------------------------------------------------------------
+    // Parameters
+    //-------------------------------------------------------------------------
+    localparam int A = 32;
+    localparam int D = 32;
+    localparam int I = 16;
+    localparam int T = 26;
+    localparam int R = 32;
+    localparam int O = $clog2(R);
 
-    //-----------------------------------------------------------------------------------
-    // Local Nets
-    //-----------------------------------------------------------------------------------
-    // Global Signals               //---------------------------------------------------
-    bit          clk;               // Core Clock
-    bit          rstn;              // Asynchronous Reset, Synchronous Set (Active-Low)
-    // AHB Interface                //---------------------------------------------------
-    wire         i_HSEL;            // Select
-    wire         i_HWRITE;          // Write Enable
-    wire [  1:0] i_HTRANS;          // Transfer Type
-    wire [  2:0] i_HSIZE;           // Burst Size
-    wire [  3:0] i_HPROT;           // Protection
-    wire [A-1:0] i_HADDR;           // Address
-    wire [D-1:0] i_HWDATA;          // Write Data
-    wire [D-1:0] i_HRDATA;          // Read Data
-    wire         i_HREADY;          // Ready
-    wire         d_HSEL;            // Select
-    wire         d_HWRITE;          // Write Enable
-    wire [  1:0] d_HTRANS;          // Transfer Type
-    wire [  2:0] d_HSIZE;           // Burst Size
-    wire [  3:0] d_HPROT;           // Protection
-    wire [A-1:0] d_HADDR;           // Address
-    wire [D-1:0] d_HWDATA;          // Write Data
-    wire [D-1:0] d_HRDATA;          // Read Data
-    wire         d_HREADY;          // Ready
-    // Memory Interface             //---------------------------------------------------
-    wire         i_mem_wena;        // Memory Write Enable
-    wire [A-1:0] i_mem_addr;        // Memory Address
-    wire [D-1:0] i_mem_wdat;        // Memory Write Data
-    wire         i_mem_rena;        // Memory Read Enable
-    wire [D-1:0] i_mem_rdat;        // Memory Read Data
-    wire         d_mem_wena;        // Memory Write Enable
-    wire [A-1:0] d_mem_addr;        // Memory Address
-    wire [D-1:0] d_mem_wdat;        // Memory Write Data
-    wire         d_mem_rena;        // Memory Read Enable
-    wire [D-1:0] d_mem_rdat;        // Memory Read Data
-
-    //-----------------------------------------------------------------------------------
-    // Continuous Assignments and Combinational Logic
-    //-----------------------------------------------------------------------------------
-
-    //-----------------------------------------------------------------------------------
-    // Sequential Logic
-    //-----------------------------------------------------------------------------------
-
-	//-----------------------------------------------------------------------------------
-    // Module Instantiation
-    //-----------------------------------------------------------------------------------
-    MIPS32_1
-    #(  //---------------------------------//--------------------------------------------
-        // Parameter(s)                    // Description(s)
-        //---------------------------------//--------------------------------------------
-        .A             ( A               ), // Address Bus Bit-Width of CPU
-        .D             ( D               ), // Data Bus Bit-Width of CPU
-        .I             ( I               ), // Immediate field Bit-Width of CPU
-        .R             ( R               ), // Number of General Purpose Registers
-        .O             ( O               )) // Address Bus Bit-Width of GPR
-    MIPS32_1                                //-------------------------------------------
-    (   //----------------------------------//-------------------------------------------
-        // Global Signals                   // Direction, Size & Description(s)
-        //----------------------------------//-------------------------------------------
-        .clk           ( clk             ), // [I][1] Core Clock
-        .rstn          ( rstn            ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
-        //----------------------------------//-------------------------------------------
-        // AHB Instruction Interface        // Direction, Size & Description(s)
-        //----------------------------------//-------------------------------------------
-        .i_HSEL        ( i_HSEL          ), // [O][1] Select
-        .i_HWRITE      ( i_HWRITE        ), // [O][1] Write Enable
-        .i_HTRANS      ( i_HTRANS        ), // [O][2] Transfer Type
-        .i_HSIZE       ( i_HSIZE         ), // [O][3] Burst Size
-        .i_HPROT       ( i_HPROT         ), // [O][4] Protection
-        .i_HADDR       ( i_HADDR         ), // [O][A] Address
-        .i_HWDATA      ( i_HWDATA        ), // [O][D] Write Data
-        .i_HRDATA      ( i_HRDATA        ), // [I][D] Read Data
-        .i_HREADY      ( i_HREADY        ), // [I][1] Ready
-        //----------------------------------//-------------------------------------------
-        // AHB Instruction Interface        // Direction, Size & Description(s)
-        //----------------------------------//-------------------------------------------
-        .d_HSEL        ( i_HSEL          ), // [O][1] Select
-        .d_HWRITE      ( i_HWRITE        ), // [O][1] Write Enable
-        .d_HTRANS      ( i_HTRANS        ), // [O][2] Transfer Type
-        .d_HSIZE       ( i_HSIZE         ), // [O][3] Burst Size
-        .d_HPROT       ( i_HPROT         ), // [O][4] Protection
-        .d_HADDR       ( i_HADDR         ), // [O][A] Address
-        .d_HWDATA      ( i_HWDATA        ), // [O][D] Write Data
-        .d_HRDATA      ( i_HRDATA        ), // [I][D] Read Data
-        .d_HREADY      ( i_HREADY        ));// [I][1] Ready
-  
-    APBMemoryInterface
-    #(  //----------------------------------//-------------------------------------------
-        // Parameter(s)                     // Description(s)
-        //----------------------------------//-------------------------------------------
-        .N             ( N               ), // Width of Data bus in bits.
-        .D             ( D               ), // Depth of memory
-        .B             ( 4               ), // Number of byte lanes.
-        .O             ( 4               ), // Width of Slave Select bus in bits.
-        .I             ( 1               )) // ID of Slave for select line.
-    u_DataMeory                                    //-------------------------------------------
-    (   //----------------------------------//-------------------------------------------
-        // Global Signals                   // Direction, Size & Description(s)
-        //----------------------------------//-------------------------------------------
-        .pclk          ( clk             ), // [I][1] Clock
-        .presetn       ( rstn            ), // [I][1] Reset (Active LOW)
-        //----------------------------------//-------------------------------------------
-        // Interface Signals                // Direction, Size & Description(s)
-        //----------------------------------//-------------------------------------------
-        .paddr         ( d_HADDR         ), // [I][A] Address
-        .pprot         ( d_HPROT         ), // [I][3] Protection type
-        .pselx         ( d_HSEL          ), // [I][O] Select
-        .penable       ( d_HTRANS        ), // [I][1] Enable
-        .pwrite        ( d_HWRITE        ), // [I][1] Direction
-        .pwdata        ( d_HWDATA        ), // [I][N] Write data
-        // .pstrb         ( d_HSIZE         ), // [I][B] Write strobes
-        .pready        ( d_HREADY        ), // [O][1] Ready
-        .prdata        ( d_HRDATA        ), // [O][N] Read Data
-        .pslverr       ( d_HSLVERR       ), // [O][1] Transfer failure
-        //----------------------------------//-------------------------------------------
-        // Memory Interface Signals         // Direction, Size & Description(s)
-        //----------------------------------//-------------------------------------------
-        .mem_wena      ( d_mem_wena      ), // [O][1] Memory Write Enable
-        .mem_addr      ( d_mem_addr      ), // [O][A] Memory Address
-        .mem_wdat      ( d_mem_wdat      ), // [O][N] Memory Write Data
-        .mem_rena      ( d_mem_rena      ), // [O][1] Memory Read Enable
-        .mem_rdat      ( d_mem_rdat      ));// [I][N] Memory Read Data               
-
-    APBMemoryInterface
-    #(  //----------------------------------//-------------------------------------------
-        // Parameter(s)                     // Description(s)
-        //----------------------------------//-------------------------------------------
-        .N             ( N               ), // Width of Data bus in bits.
-        .D             ( D               ), // Depth of memory
-        .B             ( 4               ), // Number of byte lanes.
-        .O             ( 4               ), // Width of Slave Select bus in bits.
-        .I             ( 1               )) // ID of Slave for select line.
-    u_InstructionMemory                     //-------------------------------------------
-    (   //----------------------------------//-------------------------------------------
-        // Global Signals                   // Direction, Size & Description(s)
-        //----------------------------------//-------------------------------------------
-        .pclk          ( clk             ), // [I][1] Clock
-        .presetn       ( rstn            ), // [I][1] Reset (Active LOW)
-        //----------------------------------//-------------------------------------------
-        // Interface Signals                // Direction, Size & Description(s)
-        //----------------------------------//-------------------------------------------
-        .paddr         ( i_HADDR         ), // [I][A] Address
-        .pprot         ( i_HPROT         ), // [I][3] Protection type
-        .pselx         ( i_HSEL          ), // [I][O] Select
-        .penable       ( i_HTRANS        ), // [I][1] Enable
-        .pwrite        ( i_HWRITE        ), // [I][1] Direction
-        .pwdata        ( i_HWDATA        ), // [I][N] Write data
-        .pstrb         ( 4'b1111         ), // [I][B] Write strobes
-        .pready        ( i_HREADY        ), // [O][1] Ready
-        .prdata        ( i_HRDATA        ), // [O][N] Read Data
-        .pslverr       ( i_HSLVERR       ), // [O][1] Transfer failure
-        //----------------------------------//-------------------------------------------
-        // Memory Interface Signals         // Direction, Size & Description(s)
-        //----------------------------------//-------------------------------------------
-        .mem_wena      ( i_mem_wena      ), // [O][1] Memory Write Enable
-        .mem_addr      ( i_mem_addr      ), // [O][A] Memory Address
-        .mem_wdat      ( i_mem_wdat      ), // [O][N] Memory Write Data
-        .mem_rena      ( i_mem_rena      ), // [O][1] Memory Read Enable
-        .mem_rdat      ( i_mem_rdat      ));// [I][N] Memory Read Data               
-
-    BRAM_TDP_MACRO 
-    #(  //----------------------------------//-------------------------------------------
-        // Parameter(s)                     // Description(s)
-        //----------------------------------//-------------------------------------------
-        .BRAM_SIZE     ( "36Kb"          ), // Target BRAM: "18Kb" or "36Kb"
-        .DEVICE        ( "7SERIES"       ), // Target Device: "7SERIES" or "ULTRASCALE"
-        .WRITE_MODE_A  ( "WRITE_FIRST"   ), // Port A Write Mode: "WRITE_FIRST", "READ_FIRST", or "NO_CHANGE"
-        .WRITE_MODE_B  ( "WRITE_FIRST"   ), // Port B Write Mode: "WRITE_FIRST", "READ_FIRST", or "NO_CHANGE"
-        .INIT_FILE     ( "sw/program.hex"), // Optional RAM Initialization File
-        .SRVAL_A       ( 36'h000000000   ), // Set/Reset Value for Port A
-        .SRVAL_B       ( 36'h000000000   ), // Set/Reset Value for Port B
-        .READ_WIDTH_A  ( 32              ), // Valid values are 1-36 (19-36 only valid when BRAM_SIZE="36Kb")
-        .READ_WIDTH_B  ( 32              ), // Valid values are 1-36 (19-36 only valid when BRAM_SIZE="36Kb")
-        .WRITE_WIDTH_A ( 32              ), // Valid values are 1-36 (19-36 only valid when BRAM_SIZE="36Kb")
-        .WRITE_WIDTH_B ( 32              )) // Valid values are 1-36 (19-36 only valid when BRAM_SIZE="36Kb")        
-    u_BRAM_TDP_MACRO                        //-------------------------------------------- 
-    (   //----------------------------------//--------------------------------------------
-        // Memory Port A (Instruction)      // Direction, Size & Description(s)
-        //----------------------------------//--------------------------------------------
-        .CLKA          ( clk             ), // [I][1] Clock
-        .RSTA          (~rstn            ), // [I][1] Reset (Active HIGH)
-        .ADDRA         ( i_mem_addr[12:2]), // [I][A] Address
-        .REGCEA        ( 1'b0            ), // [I][1] Output Register Enable
-        .ENA           ( 1'b1            ), // [I][1] Enable
-        .WEA           ( {4{i_mem_wena}} ), // [I][1] Write Enable
-        .DIA           ( i_mem_wdat      ), // [I][N] Data Input
-        .DOA           ( i_mem_rdat      ), // [O][D] Data Output
-        //----------------------------------//--------------------------------------------
-        // Memory Port B (Data)             // Direction, Size & Description(s)
-        //----------------------------------//--------------------------------------------
-        .CLKB          ( clk             ), // [I][1] Clock
-        .RSTB          (~rstn            ), // [I][1] Reset (Active HIGH)
-        .ADDRB         ( d_mem_addr[12:2]), // [I][A] Address
-        .REGCEB        ( 1'b0            ), // [I][1] Output Register Enable
-        .ENB           ( 1'b1            ), // [I][1] Enable
-        .WEB           ( {4{d_mem_wena}} ), // [I][1] Write Enable
-        .DIB           ( d_mem_wdat      ), // [I][N] Data Input        
-        .DOB           ( d_mem_rdat      ));// [O][D] Data Output
-
-    //-----------------------------------------------------------------------------------
-    // Testbench Stimulus
-    //-----------------------------------------------------------------------------------
+    //-------------------------------------------------------------------------
+    // Clock Generation
+    //-------------------------------------------------------------------------
+    bit clk;
     initial forever #5 clk = ~clk;
 
+    //=========================================================================
+    // Interface Instantiations
+    //=========================================================================
+
+    //-------------------------------------------------------------------------
+    // Top-level MIPS32_1 Interface (ACTIVE — drives AHB slave responses)
+    //-------------------------------------------------------------------------
+    MIPS32_1_Interface #(
+        .D ( D ),
+        .A ( A )
+    ) mips_intf (
+        .clk ( clk )
+    );
+
+    //-------------------------------------------------------------------------
+    // ALU Passive Interface (observes ALU input/output signals)
+    //-------------------------------------------------------------------------
+    ALU_Interface #(
+        .D ( D ),
+        .A ( A ),
+        .I ( I ),
+        .T ( T ),
+        .R ( R ),
+        .O ( O )
+    ) alu_intf (
+        .clk ( clk )
+    );
+
+    //-------------------------------------------------------------------------
+    // ProgramCounter Passive Interface (observes PC signals)
+    //-------------------------------------------------------------------------
+    ProgramCounter_Interface #(
+        .A ( A )
+    ) pc_intf (
+        .clk ( clk )
+    );
+
+    //-------------------------------------------------------------------------
+    // InstructionDecoder Passive Interface (observes ID pipeline signals)
+    //-------------------------------------------------------------------------
+    InstructionDecoder_Interface #(
+        .D ( D ),
+        .A ( A ),
+        .I ( I ),
+        .T ( T ),
+        .R ( R ),
+        .O ( O )
+    ) idec_intf (
+        .clk ( clk )
+    );
+
+    //-------------------------------------------------------------------------
+    // Registers Passive Interface (observes register file signals)
+    //-------------------------------------------------------------------------
+    Registers_Interface #(
+        .D ( D ),
+        .A ( A ),
+        .I ( I ),
+        .T ( T ),
+        .R ( R ),
+        .O ( O )
+    ) reg_intf (
+        .clk ( clk )
+    );
+
+    //=========================================================================
+    // DUT Instantiation
+    //=========================================================================
+    MIPS32_1
+    #(  .A ( A ),
+        .D ( D ),
+        .I ( I ),
+        .R ( R ),
+        .O ( O )
+    ) u_DUT (
+        //---------------------------------------------------------------------
+        // Global Signals
+        //---------------------------------------------------------------------
+        .clk                ( clk                   ),
+        .rstn               ( mips_intf.rstn        ),
+        //---------------------------------------------------------------------
+        // AHB-Lite Instruction Interface
+        //---------------------------------------------------------------------
+        .i_HSEL             ( mips_intf.i_HSEL      ),
+        .i_HWRITE           ( mips_intf.i_HWRITE    ),
+        .i_HTRANS           ( mips_intf.i_HTRANS    ),
+        .i_HSIZE            ( mips_intf.i_HSIZE     ),
+        .i_HPROT            ( mips_intf.i_HPROT     ),
+        .i_HADDR            ( mips_intf.i_HADDR     ),
+        .i_HWDATA           ( mips_intf.i_HWDATA    ),
+        .i_HRDATA           ( mips_intf.i_HRDATA    ),
+        .i_HREADY           ( mips_intf.i_HREADY    ),
+        //---------------------------------------------------------------------
+        // AHB-Lite Data Memory Interface
+        //---------------------------------------------------------------------
+        .d_HSEL             ( mips_intf.d_HSEL      ),
+        .d_HWRITE           ( mips_intf.d_HWRITE    ),
+        .d_HTRANS           ( mips_intf.d_HTRANS    ),
+        .d_HSIZE            ( mips_intf.d_HSIZE     ),
+        .d_HPROT            ( mips_intf.d_HPROT     ),
+        .d_HADDR            ( mips_intf.d_HADDR     ),
+        .d_HWDATA           ( mips_intf.d_HWDATA    ),
+        .d_HRDATA           ( mips_intf.d_HRDATA    ),
+        .d_HREADY           ( mips_intf.d_HREADY    )
+    );
+
+    //=========================================================================
+    // Passive Interface Connections — ALU
+    // Connects ALU_Interface signals to DUT internal ALU signals via
+    // hierarchical references. Only the Monitor reads these (passive mode).
+    //=========================================================================
+    assign alu_intf.rstn                = mips_intf.rstn;
+    // ALU Inputs (from RD stage → ALU)
+    assign alu_intf.rd_Instruction      = u_DUT.rd_Instruction;
+    assign alu_intf.rd_InstructionValid = u_DUT.rd_InstructionValid;
+    assign alu_intf.rd_a_adr            = u_DUT.rd_a_adr;
+    assign alu_intf.rd_b_adr            = u_DUT.rd_b_adr;
+    assign alu_intf.rd_c_adr            = u_DUT.rd_c_adr;
+    assign alu_intf.rd_Immediate        = u_DUT.rd_Immediate;
+    assign alu_intf.rd_ProgramCounter   = u_DUT.rd_ProgramCounter;
+    assign alu_intf.rd_Zero             = u_DUT.rd_Zero;
+    assign alu_intf.rd_Jump             = u_DUT.rd_Jump;
+    assign alu_intf.rd_Target           = u_DUT.rd_Target;
+    assign alu_intf.rd_Branch           = u_DUT.rd_Branch;
+    assign alu_intf.rd_a_dat            = u_DUT.rd_a_dat;
+    assign alu_intf.rd_b_dat            = u_DUT.rd_b_dat;
+    assign alu_intf.rd_c_dat            = u_DUT.rd_c_dat;
+    assign alu_intf.rd_h_dat            = u_DUT.rd_h_dat;
+    assign alu_intf.rd_l_dat            = u_DUT.rd_l_dat;
+    // ALU Outputs (EX stage results)
+    assign alu_intf.ex_c_adr            = u_DUT.ex_c_adr;
+    assign alu_intf.ex_c_dat            = u_DUT.ex_c_dat;
+    assign alu_intf.ex_c_val            = u_DUT.ex_c_val;
+    assign alu_intf.ex_h_dat            = u_DUT.ex_h_dat;
+    assign alu_intf.ex_h_val            = u_DUT.ex_h_val;
+    assign alu_intf.ex_l_dat            = u_DUT.ex_l_dat;
+    assign alu_intf.ex_l_val            = u_DUT.ex_l_val;
+    assign alu_intf.ex_o_val            = u_DUT.ex_o_val;
+    assign alu_intf.ex_z_val            = u_DUT.ex_z_val;
+
+    //=========================================================================
+    // Passive Interface Connections — ProgramCounter
+    // Connects ProgramCounter_Interface signals to DUT internal PC signals.
+    //=========================================================================
+    assign pc_intf.rstn                 = mips_intf.rstn;
+    // PC Inputs (control signals from RD stage)
+    assign pc_intf.Instruction          = u_DUT.rd_Instruction;
+    assign pc_intf.Zero                 = 1'b0;  // Matches DUT stub (TODO: branch comparator)
+    assign pc_intf.Jump                 = u_DUT.rd_Jump;
+    assign pc_intf.Branch               = u_DUT.rd_Branch;
+    // PC Output
+    assign pc_intf.ProgramCounter       = u_DUT.if_ProgramCounter;
+
+    //=========================================================================
+    // Passive Interface Connections — InstructionDecoder
+    // Connects InstructionDecoder_Interface to DUT internal ID pipeline signals.
+    //=========================================================================
+    assign idec_intf.rstn               = mips_intf.rstn;
+    // Pipeline Control
+    assign idec_intf.if_Stall           = u_DUT.if_Stall;
+    assign idec_intf.if_Flush           = u_DUT.if_Flush;
+    assign idec_intf.rd_Stall           = u_DUT.rd_Stall;
+    assign idec_intf.rd_Flush           = u_DUT.rd_Flush;
+    // IF Stage Inputs
+    assign idec_intf.if_Instruction     = u_DUT.if_Instruction;
+    assign idec_intf.if_InstructionValid= u_DUT.if_InstructionValid;
+    assign idec_intf.if_ProgramCounter  = u_DUT.if_ProgramCounter;
+    // ID Stage Decoded Outputs
+    assign idec_intf.id_Instruction     = u_DUT.id_Instruction;
+    assign idec_intf.id_InstructionValid= u_DUT.id_InstructionValid;
+    assign idec_intf.id_a_adr           = u_DUT.id_a_adr;
+    assign idec_intf.id_b_adr           = u_DUT.id_b_adr;
+    assign idec_intf.id_c_adr           = u_DUT.id_c_adr;
+    assign idec_intf.id_Immediate       = u_DUT.id_Immediate;
+    assign idec_intf.id_ProgramCounter  = u_DUT.id_ProgramCounter;
+    assign idec_intf.id_Zero            = u_DUT.id_Zero;
+    assign idec_intf.id_Jump            = u_DUT.id_Jump;
+    assign idec_intf.id_Target          = u_DUT.id_Target;
+    assign idec_intf.id_Branch          = u_DUT.id_Branch;
+
+    //=========================================================================
+    // Passive Interface Connections — Registers
+    // Connects Registers_Interface to DUT internal register file signals.
+    //=========================================================================
+    assign reg_intf.rstn                = mips_intf.rstn;
+    // Pipeline Control (Registers outputs: id_Stall/id_Flush → DUT: rd_Stall/rd_Flush)
+    assign reg_intf.id_Stall            = u_DUT.rd_Stall;
+    assign reg_intf.id_Flush            = u_DUT.rd_Flush;
+    // Pipeline Control (Registers inputs: rd_Stall/rd_Flush ← DUT: ex_Stall/ex_Flush)
+    assign reg_intf.rd_Stall            = u_DUT.ex_Stall;
+    assign reg_intf.rd_Flush            = u_DUT.ex_Flush;
+    // Decoded Instruction Inputs (from InstructionDecoder → Registers)
+    assign reg_intf.id_Instruction      = u_DUT.id_Instruction;
+    assign reg_intf.id_InstructionValid = u_DUT.id_InstructionValid;
+    assign reg_intf.id_a_adr            = u_DUT.id_a_adr;
+    assign reg_intf.id_b_adr            = u_DUT.id_b_adr;
+    assign reg_intf.id_c_adr            = u_DUT.id_c_adr;
+    assign reg_intf.id_Immediate        = u_DUT.id_Immediate;
+    assign reg_intf.id_ProgramCounter   = u_DUT.id_ProgramCounter;
+    assign reg_intf.id_Zero             = u_DUT.id_Zero;
+    assign reg_intf.id_Jump             = u_DUT.id_Jump;
+    assign reg_intf.id_Target           = u_DUT.id_Target;
+    assign reg_intf.id_Branch           = u_DUT.id_Branch;
+    // Pipeline Register Outputs (Registers → RD stage)
+    assign reg_intf.rd_Instruction      = u_DUT.rd_Instruction;
+    assign reg_intf.rd_InstructionValid = u_DUT.rd_InstructionValid;
+    assign reg_intf.rd_a_adr            = u_DUT.rd_a_adr;
+    assign reg_intf.rd_b_adr            = u_DUT.rd_b_adr;
+    assign reg_intf.rd_c_adr            = u_DUT.rd_c_adr;
+    assign reg_intf.rd_Immediate        = u_DUT.rd_Immediate;
+    assign reg_intf.rd_ProgramCounter   = u_DUT.rd_ProgramCounter;
+    assign reg_intf.rd_Zero             = u_DUT.rd_Zero;
+    assign reg_intf.rd_Jump             = u_DUT.rd_Jump;
+    assign reg_intf.rd_Target           = u_DUT.rd_Target;
+    assign reg_intf.rd_Branch           = u_DUT.rd_Branch;
+    // Register Read Data Outputs
+    assign reg_intf.rd_a_dat            = u_DUT.rd_a_dat;
+    assign reg_intf.rd_b_dat            = u_DUT.rd_b_dat;
+    assign reg_intf.rd_c_dat            = u_DUT.rd_c_dat;
+    assign reg_intf.rd_h_dat            = u_DUT.rd_h_dat;
+    assign reg_intf.rd_l_dat            = u_DUT.rd_l_dat;
+    // Write-Back Inputs (EX/WB stage → Registers)
+    assign reg_intf.wb_c_adr            = u_DUT.wb_c_adr;
+    assign reg_intf.wb_c_dat            = u_DUT.wb_c_dat;
+    assign reg_intf.wb_c_val            = u_DUT.wb_c_val;
+    assign reg_intf.wb_c_sel            = u_DUT.wb_c_sel;
+    assign reg_intf.wb_h_dat            = u_DUT.wb_h_dat;
+    assign reg_intf.wb_h_val            = u_DUT.wb_h_val;
+    assign reg_intf.wb_l_dat            = u_DUT.wb_l_dat;
+    assign reg_intf.wb_l_val            = u_DUT.wb_l_val;
+
+    //=========================================================================
+    // Reset Generation
+    //=========================================================================
     initial begin
-        rstn = 1'b0;
+        mips_intf.rstn = 1'b0;
         repeat(20) @(posedge clk);
-        rstn = 1'b1;
+        mips_intf.rstn = 1'b1;
     end
 
-    initial begin : STIMULUS
-        // VCD Dumping                      //---------------------------------
-        $dumpfile("MIPS32_1.vcd");          // VCD file name
-        $dumpvars(0, MIPS32_1_tb);          // Dump all variables in MIPS32_1_tb
-        $dumpon;                            // Turn on dumping
-        // Initial Signals                  //---------------------------------
-        clk = 1'b1;                         // Clock Signal
-        rstn = 1'b0;                        // Reset Signal
+    //=========================================================================
+    // UVM Configuration and Test Launch
+    //=========================================================================
+    initial begin : UVM_LAUNCH
+        //---------------------------------------------------------------------
+        // Waveform Dump
+        //---------------------------------------------------------------------
+        $dumpfile("MIPS32_1.vcd");
+        $dumpvars(0, MIPS32_1_tb);
+        $dumpon;
 
+        //---------------------------------------------------------------------
+        // Set Virtual Interfaces in config_db
+        //---------------------------------------------------------------------
+        // Top-level active interface
+        uvm_config_db#(virtual MIPS32_1_Interface)::set(
+            null, "*", "mips_intf", mips_intf);
+        // Passive sub-module interfaces
+        uvm_config_db#(virtual ALU_Interface)::set(
+            null, "*", "alu_intf", alu_intf);
+        uvm_config_db#(virtual ProgramCounter_Interface)::set(
+            null, "*", "pc_intf", pc_intf);
+        uvm_config_db#(virtual InstructionDecoder_Interface)::set(
+            null, "*", "id_intf", idec_intf);
+        uvm_config_db#(virtual Registers_Interface)::set(
+            null, "*", "reg_intf", reg_intf);
 
-        repeat(1000) @(posedge clk);
-        $finish;
-    end : STIMULUS
-
+        //---------------------------------------------------------------------
+        // Launch UVM Test
+        //---------------------------------------------------------------------
+        run_test("MIPS32_1_Test");
+    end : UVM_LAUNCH
 
 endmodule : MIPS32_1_tb
 
