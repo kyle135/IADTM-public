@@ -24,11 +24,11 @@ module FIFO_To_AXIS
     input  wire [AXD-1:0] fifo_rdata,           // FIFO Read data
     input  wire           fifo_empty,           // FIFO No more read data.
     //------------------------------------------//---------------------------------------
-    // BRAM Interface                           // Descriptions
+    // AXI-Stream Interface                     // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           axis_tready,          // Target is ready for AXI-Stream data. 
     output wire           axis_tvalid,          // The AXI-Stream data is valid.
-    output reg  [AXD-1:0] axis_tdata            // the AXI-Stream data.
+    output wire [AXD-1:0] axis_tdata            // the AXI-Stream data.
 );
     //-----------------------------------------------------------------------------------
     // Local Parameters
@@ -48,7 +48,7 @@ module FIFO_To_AXIS
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
     assign fifo_rena  = ~fifo_empty & fifo_ready;
-    assign axis_tvalid = ~fifo_empty & axis_tvalid_c;
+    assign axis_tvalid = axis_tvalid_c;
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------

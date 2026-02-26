@@ -188,6 +188,7 @@ module MIPS32_1_tb;
     assign pc_intf.Zero                 = 1'b0;  // Matches DUT stub (TODO: branch comparator)
     assign pc_intf.Jump                 = u_DUT.rd_Jump;
     assign pc_intf.Branch               = u_DUT.rd_Branch;
+    assign pc_intf.JumpTarget           = u_DUT.rd_a_dat;  // GPR[rs] for JR/JALR
     // PC Output
     assign pc_intf.ProgramCounter       = u_DUT.if_ProgramCounter;
 

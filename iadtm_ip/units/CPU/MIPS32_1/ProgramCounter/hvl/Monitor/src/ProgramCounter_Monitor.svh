@@ -58,7 +58,8 @@ class ProgramCounter_Monitor extends uvm_monitor;
                 .o_Instruction(item.Instruction),
                 .o_Zero(item.Zero),
                 .o_Jump(item.Jump),
-                .o_Branch(item.Branch)
+                .o_Branch(item.Branch),
+                .o_JumpTarget(item.JumpTarget)
             );
             drv_ap.write(item);
             @(posedge pc_intf.clk);

@@ -50,6 +50,7 @@ module ProgramCounter_tb
         .Zero           ( pc_intf.Zero             ), // [I][1]
         .Jump           ( pc_intf.Jump             ), // [I][1]
         .Branch         ( pc_intf.Branch           ), // [I][1]
+        .JumpTarget     ( pc_intf.JumpTarget       ), // [I][A]
         //-----------------------------------------//----------------------------
         // Outputs                                 //
         //-----------------------------------------//----------------------------

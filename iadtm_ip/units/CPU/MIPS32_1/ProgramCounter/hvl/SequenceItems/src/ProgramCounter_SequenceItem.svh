@@ -24,6 +24,7 @@ class ProgramCounter_SequenceItem extends uvm_sequence_item;
     rand logic         Zero;
     rand logic         Jump;
     rand logic         Branch;
+    rand logic [A-1:0] JumpTarget;
 
     //---------------------------------------------------------------------------------------------
     // Output Fields (captured from DUT)
@@ -35,6 +36,7 @@ class ProgramCounter_SequenceItem extends uvm_sequence_item;
         `uvm_field_int(Zero,        UVM_ALL_ON)
         `uvm_field_int(Jump,        UVM_ALL_ON)
         `uvm_field_int(Branch,      UVM_ALL_ON)
+        `uvm_field_int(JumpTarget,  UVM_ALL_ON)
         `uvm_field_int(pc_out,      UVM_ALL_ON)
     `uvm_object_utils_end
 
@@ -45,6 +47,7 @@ class ProgramCounter_SequenceItem extends uvm_sequence_item;
         soft Jump   == 1'b0;
         soft Branch == 1'b0;
         soft Zero   == 1'b0;
+        soft JumpTarget == '0;
     }
 
     //---------------------------------------------------------------------------------------------
@@ -67,6 +70,7 @@ class ProgramCounter_SequenceItem extends uvm_sequence_item;
         this.Zero        = item.Zero;
         this.Jump        = item.Jump;
         this.Branch      = item.Branch;
+        this.JumpTarget  = item.JumpTarget;
         this.pc_out      = item.pc_out;
     end
     endfunction : do_copy
@@ -99,6 +103,7 @@ class ProgramCounter_SequenceItem extends uvm_sequence_item;
         returnString = {returnString, $sformatf("| Zero              | %01b                            |\n", this.Zero)};
         returnString = {returnString, $sformatf("| Jump              | %01b                            |\n", this.Jump)};
         returnString = {returnString, $sformatf("| Branch            | %01b                            |\n", this.Branch)};
+        returnString = {returnString, $sformatf("| JumpTarget        | %08Xh                     |\n", this.JumpTarget)};
         returnString = {returnString, $sformatf(":--------------------------------------------------:\n")};
         returnString = {returnString, $sformatf("|           Output            |       Value         |\n")};
         returnString = {returnString, $sformatf(":-----------------------------+---------------------:\n")};
@@ -115,6 +120,7 @@ class ProgramCounter_SequenceItem extends uvm_sequence_item;
         packer.pack_field_int(Zero,        1);
         packer.pack_field_int(Jump,        1);
         packer.pack_field_int(Branch,      1);
+        packer.pack_field_int(JumpTarget,  A);
         packer.pack_field_int(pc_out,      A);
     end
     endfunction : do_pack
@@ -125,6 +131,7 @@ class ProgramCounter_SequenceItem extends uvm_sequence_item;
         Zero        = packer.unpack_field_int(1);
         Jump        = packer.unpack_field_int(1);
         Branch      = packer.unpack_field_int(1);
+        JumpTarget  = packer.unpack_field_int(A);
         pc_out      = packer.unpack_field_int(A);
     end
     endfunction : do_unpack
@@ -135,6 +142,7 @@ class ProgramCounter_SequenceItem extends uvm_sequence_item;
         `uvm_record_int("Zero",        Zero,        1, UVM_NORADIX)
         `uvm_record_int("Jump",        Jump,        1, UVM_NORADIX)
         `uvm_record_int("Branch",      Branch,      1, UVM_NORADIX)
+        `uvm_record_int("JumpTarget",  JumpTarget,  A, UVM_NORADIX)
         `uvm_record_int("pc_out",      pc_out,      A, UVM_NORADIX)
     endfunction : do_record
 

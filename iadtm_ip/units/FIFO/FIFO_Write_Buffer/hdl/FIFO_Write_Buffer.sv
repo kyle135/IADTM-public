@@ -27,7 +27,7 @@ module FIFO_Write_Buffer
     //------------------------------------------//---------------------------------------
     input  wire           in_fifo_wena,         // Input FIFO write enable
     input  wire [AXD-1:0] in_fifo_wdata,        // Input FIFO write data
-    output reg            in_fifo_full,         // Output FIFO full signal (buffered)
+    output wire           in_fifo_full,         // Output FIFO full signal (buffered)
     //------------------------------------------//---------------------------------------
     // Output FIFO Write Interface              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -45,7 +45,6 @@ module FIFO_Write_Buffer
     // Type definitions
     //-----------------------------------------------------------------------------------
     typedef struct packed {
-        logic           wena;                   // Write enable
         logic [AXD-1:0] wdata;                  // Write data
     } fifo_write_t;
 
@@ -75,9 +74,7 @@ module FIFO_Write_Buffer
     assign buffer_read_en = !buffer_empty && !out_fifo_full;
     
     // Backpressure: signal full when buffer is full
-    always @(*) begin
-        in_fifo_full = buffer_full || out_fifo_full;
-    end
+    assign in_fifo_full = buffer_full || out_fifo_full;
 
     //-----------------------------------------------------------------------------------
     // Buffer management logic
@@ -95,33 +92,18 @@ module FIFO_Write_Buffer
                 end
                 2'b01: begin
                     // Read only
-                    if (!buffer_empty) begin
-                        read_ptr <= (read_ptr + 1) % BUFFER_DEPTH;
-                        count <= count - 1;
-                    end
+                    read_ptr <= (read_ptr == BUFFER_DEPTH - 1) ? {BUFFER_BITS{1'b0}} : read_ptr + 1;
+                    count <= count - 1;
                 end
                 2'b10: begin
                     // Write only
-                    if (!buffer_full) begin
-                        write_ptr <= (write_ptr + 1) % BUFFER_DEPTH;
-                        count <= count + 1;
-                    end
+                    write_ptr <= (write_ptr == BUFFER_DEPTH - 1) ? {BUFFER_BITS{1'b0}} : write_ptr + 1;
+                    count <= count + 1;
                 end
                 2'b11: begin
-                    // Simultaneous read and write
-                    if (!buffer_empty && !buffer_full) begin
-                        write_ptr <= (write_ptr + 1) % BUFFER_DEPTH;
-                        read_ptr  <= (read_ptr + 1) % BUFFER_DEPTH;
-                        // count remains the same
-                    end else if (!buffer_full) begin
-                        // Only write (buffer was empty)
-                        write_ptr <= (write_ptr + 1) % BUFFER_DEPTH;
-                        count <= count + 1;
-                    end else if (!buffer_empty) begin
-                        // Only read (buffer was full)
-                        read_ptr <= (read_ptr + 1) % BUFFER_DEPTH;
-                        count <= count - 1;
-                    end
+                    // Simultaneous read and write — count stays the same
+                    write_ptr <= (write_ptr == BUFFER_DEPTH - 1) ? {BUFFER_BITS{1'b0}} : write_ptr + 1;
+                    read_ptr  <= (read_ptr  == BUFFER_DEPTH - 1) ? {BUFFER_BITS{1'b0}} : read_ptr  + 1;
                 end
             endcase
         end
@@ -132,7 +114,6 @@ module FIFO_Write_Buffer
     //-----------------------------------------------------------------------------------
     always @(posedge clk) begin
         if (buffer_write_en) begin
-            buffer_stages[write_ptr].wena  <= in_fifo_wena;
             buffer_stages[write_ptr].wdata <= in_fifo_wdata;
         end
     end
@@ -145,11 +126,11 @@ module FIFO_Write_Buffer
             out_fifo_wena  <= 1'b0;
             out_fifo_wdata <= {AXD{1'b0}};
         end else if (buffer_read_en) begin
-            out_fifo_wena  <= buffer_stages[read_ptr].wena;
+            out_fifo_wena  <= 1'b1;
             out_fifo_wdata <= buffer_stages[read_ptr].wdata;
         end else if (!buffer_empty) begin
             // Keep output valid when buffer has data but downstream is not ready
-            out_fifo_wena  <= buffer_stages[read_ptr].wena;
+            out_fifo_wena  <= 1'b1;
             out_fifo_wdata <= buffer_stages[read_ptr].wdata;
         end else begin
             // Clear output when buffer is empty

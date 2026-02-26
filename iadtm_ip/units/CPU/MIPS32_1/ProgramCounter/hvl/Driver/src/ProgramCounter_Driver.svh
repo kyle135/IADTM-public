@@ -50,7 +50,8 @@ class ProgramCounter_Driver extends uvm_driver #(ProgramCounter_SequenceItem);
                 item.Instruction,
                 item.Zero,
                 item.Jump,
-                item.Branch
+                item.Branch,
+                item.JumpTarget
             );
             seq_item_port.item_done();
             drv_ap.write(item);
