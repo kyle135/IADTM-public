@@ -25,33 +25,31 @@ module MIPS32_1
     input  wire         clk,           // Core Clock
     input  wire         rstn,          // Asynchronous Reset, Synchronous Set (Active-Low)
     // --------------------------------//------------------------------------------------
-    // APB Instruction Interface       // Descriptions(s)
+    // AHB-Lite Instruction Interface  // Descriptions(s)
     // --------------------------------//------------------------------------------------
-    output wire         i_HSEL,        // APB Select
-    output wire         i_HWRITE,      // APB Write Enable
-    output wire [  1:0] i_HTRANS,      // APB Transfer Type
-    output wire [  2:0] i_HSIZE,       // APB Burst Size
-    output wire [  3:0] i_HPROT,       // APB Protection
-    output wire [A-1:0] i_HADDR,       // APB Address
-    output wire [D-1:0] i_HWDATA,      // APB Write Data
-    input  wire [D-1:0] i_HRDATA,      // APB Read Data
-    input  wire         i_HREADY,      // APB Ready
+    output wire         i_HSEL,        // AHB Select
+    output wire         i_HWRITE,      // AHB Write Enable
+    output wire [  1:0] i_HTRANS,      // AHB Transfer Type
+    output wire [  2:0] i_HSIZE,       // AHB Burst Size
+    output wire [  3:0] i_HPROT,       // AHB Protection
+    output wire [A-1:0] i_HADDR,       // AHB Address
+    output wire [D-1:0] i_HWDATA,      // AHB Write Data
+    input  wire [D-1:0] i_HRDATA,      // AHB Read Data
+    input  wire         i_HREADY,      // AHB Ready
     //---------------------------------//------------------------------------------------
-    // APB Memory Interface            // Description(s)
+    // AHB-Lite Data Memory Interface  // Description(s)
     //---------------------------------//------------------------------------------------
-    output wire         d_HSEL,        // APB Select
-    output wire         d_HWRITE,      // APB Write Enable
-    output wire [  1:0] d_HTRANS,      // APB Transfer Type
-    output wire [  2:0] d_HSIZE,       // APB Burst Size
-    output wire [  3:0] d_HPROT,       // APB Protection
-    output wire [A-1:0] d_HADDR,       // APB Address
-    output wire [D-1:0] d_HWDATA,      // APB Write Data
-    input  wire [D-1:0] d_HRDATA,      // APB Read Data
-    input  wire         d_HREADY       // APB Ready
+    output wire         d_HSEL,        // AHB Select
+    output wire         d_HWRITE,      // AHB Write Enable
+    output wire [  1:0] d_HTRANS,      // AHB Transfer Type
+    output wire [  2:0] d_HSIZE,       // AHB Burst Size
+    output wire [  3:0] d_HPROT,       // AHB Protection
+    output wire [A-1:0] d_HADDR,       // AHB Address
+    output wire [D-1:0] d_HWDATA,      // AHB Write Data
+    input  wire [D-1:0] d_HRDATA,      // AHB Read Data
+    input  wire         d_HREADY       // AHB Ready
 );
 
-    import MIPS32_1_hdl_pkg::*;
-    
     //-----------------------------------------------------------------------------------
     // Local net declarations
     //-----------------------------------------------------------------------------------
@@ -60,16 +58,12 @@ module MIPS32_1
     wire          if_Flush;            // Instruction Fetch Pipeline Flush
     wire          rd_Stall;            // Register Data Phase Stall
     wire          rd_Flush;            // Register Data Phase Flush
-    wire          ex_Stall;            // ID/RD Pipeline Stall
-    wire          ex_Flush;            // ID/RD Pipeline Flush
+    wire          ex_Stall;            // EX Stage Stall (driven by hazard/memory logic)
+    wire          ex_Flush;            // EX Stage Flush (driven by hazard/branch logic)
     // Instruction Memory              //------------------------------------------------
     wire          if_InstructionValid; // Instruction Valid
     wire [D-1:0]  if_Instruction;      // Instruction
     // Program Counter                 //------------------------------------------------
-    wire          Zero;                // Zero Flag
-    wire          Jump;                // Jump Flag
-    wire          Branch;              // Branch Flag
-    wire [ A-1:0] ProgramCounter;      // Program Counter    
     wire [ A-1:0] if_ProgramCounter;   // Program Counter
     // Instruction Decoder             //------------------------------------------------
     wire [D-1:0] id_Instruction;       // Instruction
@@ -83,8 +77,6 @@ module MIPS32_1
     wire         id_Jump;              // Jump Flag
     wire [T-1:0] id_Target;            // Target address for jumps
     wire         id_Branch;            // Branch Flag      
-    Op_t         id_Op;                // Operation code
-    Func_t       id_Func;              // Function
     //---------------------------------//------------------------------------------------
     // Current                         // Description(s)
     //---------------------------------//------------------------------------------------
@@ -99,21 +91,13 @@ module MIPS32_1
     wire         rd_Jump;              // Jump Flag
     wire [T-1:0] rd_Target;            // Target address for jumps
     wire         rd_Branch;            // Branch Flag      
-    Op_t         rd_Op;                // Operation code
-    Func_t       rd_Func;              // Function
     wire [D-1:0] rd_a_dat;             // First ALU operand
     wire [D-1:0] rd_b_dat;             // Second ALU Operand
     wire [D-1:0] rd_c_dat;             // Third ALU Operand
     wire [D-1:0] rd_h_dat;             // Register Hi
     wire [D-1:0] rd_l_dat;             // Register Lo
     // Execute Stage                   //------------------------------------------------
-    wire [O-1:0] ex_a_adr;             // GPR a register write back address.
-    wire [D-1:0] ex_a_dat;             // GPR a register write back data.
-    wire         ex_a_val;             // GPR a register write back enable.
-    wire [O-1:0] ex_b_adr;             // GPR a register write back address.
-    wire [D-1:0] ex_b_dat;             // GPR b register write back data.
-    wire         ex_b_val;             // GPR b register write back enable.
-    wire [O-1:0] ex_c_adr;             // GPR b register write back address.
+    wire [O-1:0] ex_c_adr;             // GPR c register write back address.
     wire [D-1:0] ex_c_dat;             // GPR c register write back data.
     wire         ex_c_val;             // GPR c register write back enable.
     wire [D-1:0] ex_h_dat;             // GPR h register write back data.
@@ -140,12 +124,28 @@ module MIPS32_1
     wire         wb_l_val;             // Special Purpose Register Lo Valid
 
     //-----------------------------------------------------------------------------------
-    // Continuous Assignments and Combintational Logic
+    // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    
-    //-----------------------------------------------------------------------------------
-    // Synchronous Logic
-    //-----------------------------------------------------------------------------------
+    // TODO: Memory interface — currently stubbed; requires ALU load/store support
+    assign MemoryAddress   = {A{1'b0}};
+    assign MemoryWriteData = {D{1'b0}};
+    assign MemoryRead      = 1'b0;
+    assign MemoryWrite     = 1'b0;
+
+    // TODO: WriteBack bypass — ALU results feed directly to register file until
+    //       a proper WriteBack stage (with MemToReg mux) is implemented.
+    assign wb_c_adr = ex_c_adr;
+    assign wb_c_dat = ex_c_dat;
+    assign wb_c_val = ex_c_val;
+    assign wb_c_sel = 4'hF;
+    assign wb_h_dat = ex_h_dat;
+    assign wb_h_val = ex_h_val;
+    assign wb_l_dat = ex_l_dat;
+    assign wb_l_val = ex_l_val;
+
+    // TODO: EX stage stall/flush — currently stubbed; implement hazard detection
+    assign ex_Stall = 1'b0;
+    assign ex_Flush = 1'b0;
 
     //-----------------------------------------------------------------------------------
     // Module Instances
@@ -186,12 +186,39 @@ module MIPS32_1
         .InstructionValid   ( if_InstructionValid), // [O][1] Instruction Valid
         .Instruction        ( if_Instruction     ));// [O][D] Instruction
 
+    ProgramCounter
+    #(  //------------------------------------------//-----------------------------------
+        // Parameters                               // Description(s)
+        //------------------------------------------//-----------------------------------
+        .A                  ( A                  )) // Address width in bits
+    u_ProgramCounter                                //-----------------------------------
+    (   //------------------------------------------//-----------------------------------
+        // Global Signals                           // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .clk                ( clk                ), // [I][1] Core Clock
+        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
+        //------------------------------------------//-----------------------------------
+        // Control Signals                          // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .Instruction        ( rd_Instruction     ), // [I][A] RD-stage instruction (branch offset / jump target)
+        .Zero               ( 1'b0              ), // [I][1] TODO: add branch comparator (rs==rt result)
+        .Jump               ( rd_Jump            ), // [I][1] Jump Instruction Flag
+        .Branch             ( rd_Branch          ), // [I][1] Branch Instruction Flag
+        //------------------------------------------//-----------------------------------
+        // Outputs                                  // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .ProgramCounter     ( if_ProgramCounter  ));// [O][A] Program Counter
+
     InstructionDecoder
     #(  //------------------------------------------//-----------------------------------
         // Parameters                               // Description(s)
         //------------------------------------------//-----------------------------------
         .D                  ( D                  ), // Data path width in bits
-        .A                  ( A                  )) // Address path width in bits
+        .A                  ( A                  ), // Address width in bits
+        .I                  ( I                  ), // Immediate field width in bits
+        .T                  ( T                  ), // Target field width in bits
+        .R                  ( R                  ), // Number of GPR registers
+        .O                  ( O                  )) // GPR address width in bits
     u_InstructionDecoder                            //-----------------------------------
     (   //------------------------------------------//-----------------------------------
         // Global Signals                           // Direction, Size & Description(s) 
@@ -231,8 +258,11 @@ module MIPS32_1
         // Parameters                               // Description(s)
         //------------------------------------------//-----------------------------------
         .D                  ( D                  ), // Data path width in bits
-        .R                  ( R                  ), // Number of Registers
-        .O                  ( O                  )) // Address, in bits, for the regsters.
+        .A                  ( A                  ), // Address width in bits
+        .I                  ( I                  ), // Immediate field width in bits
+        .T                  ( T                  ), // Target field width in bits
+        .R                  ( R                  ), // Number of GPR registers
+        .O                  ( O                  )) // GPR address width in bits
     u_Registers                                     //-----------------------------------
     (   //------------------------------------------//-----------------------------------
         // Global Signals                           // Direction, Size & Description(s)
@@ -242,10 +272,10 @@ module MIPS32_1
         //------------------------------------------//-----------------------------------
         // Pipeline Control                         // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
-        .id_Stall           ( rd_Stall           ), // [O][1] Stall the IF/ID Pipeline Register
-        .id_Flush           ( rd_Flush           ), // [O][1] Flush the IF/ID Pipeline Register
-        .rd_Stall           ( 1'b0               ), // [I][1] Stall the ID/RD Pipeline Register
-        .rd_Flush           ( 1'b0               ), // [I][1] Flush the ID/RD Pipeline Register  
+        .id_Stall           ( rd_Stall           ), // [O][1] Stall output to upstream (ID stage)
+        .id_Flush           ( rd_Flush           ), // [O][1] Flush output to upstream (ID stage)
+        .rd_Stall           ( ex_Stall           ), // [I][1] Stall from downstream (EX stage)
+        .rd_Flush           ( ex_Flush           ), // [I][1] Flush from downstream (EX stage)
         //------------------------------------------//-----------------------------------
         // Decoded Instruction Inputs               // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
@@ -263,14 +293,14 @@ module MIPS32_1
         //------------------------------------------//-----------------------------------
         // Decoded Instruction Outputs              // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
-        .rd_Instruction     ( rd_Instruction     ), // [I][D] Instruction
-        .rd_InstructionValid( rd_InstructionValid), // [I][1] Instruction Valid
-        .rd_Immediate       ( rd_Immediate       ), // [I][I] Immediate Value
-        .rd_ProgramCounter  ( rd_ProgramCounter  ), // [I][A] Program Counter
-        .rd_Zero            ( rd_Zero            ), // [I][1] Zero Flag
-        .rd_Jump            ( rd_Jump            ), // [I][1] Jump Flag
-        .rd_Target          ( rd_Target          ), // [I][T] Target address for jumps
-        .rd_Branch          ( rd_Branch          ), // [I][1] Branch Flag                
+        .rd_Instruction     ( rd_Instruction     ), // [O][D] Instruction
+        .rd_InstructionValid( rd_InstructionValid), // [O][1] Instruction Valid
+        .rd_Immediate       ( rd_Immediate       ), // [O][I] Immediate Value
+        .rd_ProgramCounter  ( rd_ProgramCounter  ), // [O][A] Program Counter
+        .rd_Zero            ( rd_Zero            ), // [O][1] Zero Flag
+        .rd_Jump            ( rd_Jump            ), // [O][1] Jump Flag
+        .rd_Target          ( rd_Target          ), // [O][T] Target address for jumps
+        .rd_Branch          ( rd_Branch          ), // [O][1] Branch Flag                
         //------------------------------------------//------------------------------------------
         // Registers for Execute Stage              // Direction, Size & Description(s)
         //------------------------------------------//------------------------------------------
@@ -297,10 +327,13 @@ module MIPS32_1
     ALU
     #(  //------------------------------------------//-----------------------------------
         // Parameters                               // Description(s)
-        //------ -----------------------------------//-----------------------------------
-        .A                  ( 32                 ), // Bit-Width of Address Bus
-        .D                  ( 32                 ), // Bit-Width of Data Bus.  
-        .R                  ( 32                 )) // GPR Register Count
+        //------------------------------------------//-----------------------------------
+        .D                  ( D                  ), // Data path width in bits
+        .A                  ( A                  ), // Address width in bits
+        .I                  ( I                  ), // Immediate field width in bits
+        .T                  ( T                  ), // Target field width in bits
+        .R                  ( R                  ), // Number of GPR registers
+        .O                  ( O                  )) // GPR address width in bits
     u_ALU                                           //-----------------------------------
     (   //------------------------------------------//-----------------------------------
         // Global Signals                           // Direction, Size & Description(s) 
@@ -346,8 +379,10 @@ module MIPS32_1
     #(  //------------------------------------------//-----------------------------------
         // Parameter(s)                             // Description(s)
         //------------------------------------------//-----------------------------------
-        .A                  ( 32                 ), // Bit-Width of Address bus
-        .D                  ( 32                 )) // Bit-Width of Data busses
+        .A                  ( A                  ), // Address width in bits
+        .D                  ( D                  ), // Data path width in bits
+        .R                  ( R                  ), // Number of GPR registers
+        .O                  ( O                  )) // GPR address width in bits
     u_DataMemory                                    //-----------------------------------
     (   //------------------------------------------//-----------------------------------
         // Global Signals                           // Direction, Size & Description(s)
@@ -376,37 +411,10 @@ module MIPS32_1
         .HRDATA             ( d_HRDATA           ), // [I][D] Read Data
         .HREADY             ( d_HREADY           ));// [I][1] Ready
 
-    // WriteBack
-    // #(  //-------------------------------------//----------------------------------------
-    //     // Parameters                          // Description(s)
-    //     //-------------------------------------//----------------------------------------
-    //     .D               ( D                )) // Data path width in bits
-    // u_WriteBack                                //----------------------------------------
-    // (   //-------------------------------------//----------------------------------------
-    //     // Global Signals                      // Direction, Size & Description(s)
-    //     //-------------------------------------//----------------------------------------
-    //     .clk             ( clk              ), // [I][1] Core Clock
-    //     .rstn            ( rstn             ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
-    //     //-------------------------------------//----------------------------------------
-    //     // Pipeline Control                    // Direction, Size & Description(s)
-    //     //-------------------------------------//----------------------------------------
-    //     .Stall           ( 1'b0             ), // [I][1] Stall Control
-    //     //-------------------------------------//----------------------------------------
-    //     // Inputs                              // Direction, Size & Description(s)
-    //     //-------------------------------------//----------------------------------------
-    //     .MemToReg       ( MemToReg         ), // [I][2] Write GPR with ALU or Memory Interface.
-    //     .MemoryReadData ( MemoryReadData   ), // [I][D] Memory Read Data
-    //     .ALUResult      ( ALUResult        ), // [I][D] ALU Result
-    //     //-------------------------------------//----------------------------------------
-    //     // Outputs                             // Direction, Size & Description(s)
-    //     //-------------------------------------//----------------------------------------
-    //     .wb_c_adr   ( wb_c_adr    ), // [O][5] General Purpose Register C Address
-    //     .wb_c_dat   ( wb_c_dat    ), // [O][N] General Purpose Register C Data
-    //     .wb_c_val   ( wb_c_val    ), // [O][1] General Purpose Register C Valid
-    //     .wb_h_dat   ( wb_h_dat    ), // [O][N] General Purpose Register Hi Data
-    //     .wb_h_val   ( wb_h_val    ), // [O][1] General Purpose Register Hi Valid
-    //     .wb_l_dat   ( wb_l_dat    ), // [O][N] General Purpose Register Lo Data
-    //     .wb_l_val   ( wb_l_val    ));// [O][1] General Purpose Register Lo Valid
+    // TODO: Instantiate WriteBack stage here.
+    //       WriteBack selects between ALU result (ex_c_dat) and memory read data
+    //       (MemoryReadData) based on instruction type, then drives wb_* signals.
+    //       Currently bypassed via direct assign in combinational logic section above.
 
 endmodule : MIPS32_1
 `default_nettype wire

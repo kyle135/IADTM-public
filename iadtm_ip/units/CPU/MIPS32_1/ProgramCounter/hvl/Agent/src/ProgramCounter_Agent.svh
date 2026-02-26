@@ -28,14 +28,20 @@ class ProgramCounter_Agent extends uvm_agent;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        pc_sqr = new("pc_sqr", this);
-        pc_drv = ProgramCounter_Driver::type_id::create("pc_drv", this);
+        // Monitor is always created (active or passive).
         pc_mon = ProgramCounter_Monitor::type_id::create("pc_mon", this);
+        // Driver and sequencer only created when agent is ACTIVE.
+        if (get_is_active() == UVM_ACTIVE) begin
+            pc_sqr = new("pc_sqr", this);
+            pc_drv = ProgramCounter_Driver::type_id::create("pc_drv", this);
+        end
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
         super.connect_phase(phase);
-        pc_drv.seq_item_port.connect(pc_sqr.seq_item_export);
+        if (get_is_active() == UVM_ACTIVE) begin
+            pc_drv.seq_item_port.connect(pc_sqr.seq_item_export);
+        end
     endfunction : connect_phase
 
 endclass : ProgramCounter_Agent

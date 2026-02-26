@@ -231,7 +231,12 @@ module InstructionDecoder
                 id_Immediate <= if_Instruction[`IMMEDIATE_LOC];
                 id_a_adr <= if_Instruction[`A_LOC];
                 id_b_adr <= if_Instruction[`B_LOC];
-                id_c_adr <= if_Instruction[`C_LOC];
+                // RegDst mux: R-type writes to rd [15:11]; I-type writes to rt [20:16]; JAL writes to $ra
+                case (if_Op)
+                    SPECIAL, SPECIAL2: id_c_adr <= if_Instruction[`C_LOC];  // rd field
+                    JAL:               id_c_adr <= 5'd31;                   // $ra
+                    default:           id_c_adr <= if_Instruction[`B_LOC];  // rt field (I-type)
+                endcase
                 id_ProgramCounter   <= if_ProgramCounter;
                 id_Zero <= if_Instruction == 32'b0 ? 1'b1 : 1'b0;
                 id_Jump <= (if_Op == J) ||

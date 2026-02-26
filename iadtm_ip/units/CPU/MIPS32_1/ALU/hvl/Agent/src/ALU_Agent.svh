@@ -29,18 +29,21 @@ class  ALU_Agent extends uvm_agent;
  
     function void build_phase ( uvm_phase phase );
         super.build_phase ( phase );
-        // The driver and, sequencer and monitor are created during the build phase.
-        // Create the driver with new() and not the factory. This is because we are not making 
-        // any change to the Sequencer.
-        alu_sqr =  new("alu_sqr", this); 
-        alu_drv =  ALU_Driver::type_id::create("alu_drv", this);
+        // Monitor is always created (active or passive).
         alu_mon =  ALU_Monitor::type_id::create("alu_mon", this);
+        // Driver and sequencer only created when agent is ACTIVE.
+        if (get_is_active() == UVM_ACTIVE) begin
+            alu_sqr =  new("alu_sqr", this); 
+            alu_drv =  ALU_Driver::type_id::create("alu_drv", this);
+        end
     endfunction : build_phase
  
     function void connect_phase(uvm_phase phase);
        super.connect_phase(phase);
        // The driver port and sequencer export are connected during the connect phase.
-       alu_drv.seq_item_port.connect(alu_sqr.seq_item_export);
+       if (get_is_active() == UVM_ACTIVE) begin
+           alu_drv.seq_item_port.connect(alu_sqr.seq_item_export);
+       end
     endfunction : connect_phase
 
  endclass :  ALU_Agent

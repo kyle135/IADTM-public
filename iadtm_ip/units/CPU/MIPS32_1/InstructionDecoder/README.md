@@ -29,7 +29,7 @@ block-beta
         id_InstructionValid["id_InstructionValid"]
         id_a_adr["id_a_adr[O-1:0] (rs)"]
         id_b_adr["id_b_adr[O-1:0] (rt)"]
-        id_c_adr["id_c_adr[O-1:0] (rd)"]
+        id_c_adr["id_c_adr[O-1:0] (RegDst)"]
         id_Immediate["id_Immediate[I-1:0]"]
         id_ProgramCounter["id_ProgramCounter[A-1:0]"]
         id_Zero["id_Zero"]
@@ -90,7 +90,7 @@ block-beta
 | `id_InstructionValid`| Output    | 1     | Latched instruction valid flag       |
 | `id_a_adr`           | Output    | O     | RS field `[25:21]` — source reg A    |
 | `id_b_adr`           | Output    | O     | RT field `[20:16]` — source reg B    |
-| `id_c_adr`           | Output    | O     | RD field `[15:11]` — dest reg        |
+| `id_c_adr`           | Output    | O     | Write-back register (RegDst mux)     |
 | `id_Immediate`       | Output    | I     | Immediate field `[15:0]`             |
 | `id_ProgramCounter`  | Output    | A     | Latched program counter              |
 | `id_Zero`            | Output    | 1     | `1` if instruction word is all zeros |
@@ -154,10 +154,14 @@ flowchart LR
         OP["OpCode [31:26]"]
         RS["rs [25:21] → id_a_adr"]
         RT["rt [20:16] → id_b_adr"]
-        RD["rd [15:11] → id_c_adr"]
+        RD["RegDst mux → id_c_adr"]
         IMM["imm [15:0] → id_Immediate"]
         TGT["target [25:0] → id_Target"]
         FUNC["funct [5:0]"]
+    end
+
+    subgraph RegDstMux["RegDst Mux → id_c_adr"]
+        RD_MUX["SPECIAL/SPECIAL2 → rd[15:11]\nJAL → $ra (R31)\nI-type → rt[20:16]"]
     end
 
     subgraph JumpDecode["Jump Decode → id_Jump"]
@@ -173,6 +177,7 @@ flowchart LR
     end
 
     INSTR --> OP & RS & RT & RD & IMM & TGT & FUNC
+    OP --> RD_MUX
     OP --> J_DEC
     FUNC --> J_DEC
     OP --> B_DEC
@@ -198,6 +203,8 @@ flowchart LR
 | 9 | **COMMENT** | BGEZAL/BLTZAL/MOVF/MOVT/BEQL/BNEL/BLEZL/BGTZL missing from table; LL/SWL/SWR had incomplete encodings | Added all missing encodings |
 | 10 | **COMMENT** | SLL/SRL/SRA used `aaaaa` for shamt field [10:6] (misleading since `a` = rs [25:21]) | Changed to `hhhhh` for shamt |
 | 11 | **COMMENT** | Removed unused control signal columns (Immediate, Unsigned, RegWrite, MemRead, MemWrite, IorD, IRWrite, PCWrite, PCWriteCond, Op, Funct) — not computed by this module | Simplified table to Jump/Branch only |
+| 12 | **CRITICAL** | `id_c_adr` always extracted bits `[15:11]` (rd) for all instruction types. For I-type instructions (ADDI, ANDI, loads, etc.) the write destination is `rt [20:16]`; for JAL it should be `$ra (R31)` | Added RegDst mux: R-type→rd, I-type→rt, JAL→$ra |
+| 13 | **BUG** | `JR_FUNC` parameter in `MIPS32_1_hdl_pkg.sv` was `6'h00` (wrong); MIPS JR function code is `6'h08`. Decoder uses enum (correct), but parameter was misleading | Fixed `JR_FUNC` to `6'h08` |
 
 ## UVM Verification Environment
 

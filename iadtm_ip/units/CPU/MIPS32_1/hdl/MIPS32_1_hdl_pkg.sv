@@ -163,7 +163,7 @@ package MIPS32_1_hdl_pkg;
     parameter J_OP      = 6'h02;      /* Jump                                         */                                 // | J | j                     |
     parameter JAL_OP    = 6'h03;      /* Jump and Link                                */                                 // | J | jal                   |
     parameter JALR_OP   = SPECIAL_OP; /* Jump and Link register                       */ parameter JALR_FUNC    = 6'h09; // |   |                       |
-    parameter JR_OP     = SPECIAL_OP; /* Jump Register                                */ parameter JR_FUNC      = 6'h00; // | R | jr                    |
+    parameter JR_OP     = SPECIAL_OP; /* Jump Register                                */ parameter JR_FUNC      = 6'h08; // | R | jr                    |
     //--------------------------------------------------------------------------------*/---------------------------------//-+---+-----------------------:
     // CPU Instruction Control Instruction Op Codes                                   */ Functions                       // | T |    Assembly Code      |
     //--------------------------------------------------------------------------------*/---------------------------------//-+---+-----------------------:
