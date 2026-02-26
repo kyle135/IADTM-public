@@ -153,11 +153,8 @@ module WaveMux
     reg  [        7:0] wave_count_c[J_S-1:0];     // AXI-Stream Waveform Count Current
     reg  [        7:0] current_wave_count_r;      // AXI-Stream Current Waveform Count Register
     reg  [    J_S-1:0] wave_next;                 // AXI-Stream Next Waveform
-    reg                axis_fc_s_sop_r;           // AXI-Stream Start of Packet Register
     reg                arm_r1, arm_r2;            // Synchronized ARM signal
     wire               arm_w;                     // AXI-Stream ARM Signal (Active-High)
-    reg  [        1:0] s_next_r[3];               // AXI-Stream Next State Register
-    reg  [        1:0] s_curr_r[3];               // AXI-Stream Current State Register
 
     //---------------------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -304,9 +301,8 @@ module WaveMux
     genvar c;
     generate for(c = 0; c < J_S; c = c + 1) begin
         always @(posedge axis_fc_clk) begin
-            // 04/09/2025 @ 10:23AM
-            // if ((current_wave_count_r + wave_count_r[c]) >= G_WpC) begin
-            if ((current_wave_count_r + wave_count_r[c]) > G_WpC) begin
+            // 04/09/2025 @ 10:23AM — reverted: >= is correct for chip boundary at G_WpC waves
+            if ((current_wave_count_r + wave_count_r[c]) >= G_WpC) begin
                 wave_next[c] <= 1'b1;
             end
             else begin
@@ -359,6 +355,7 @@ module WaveMux
                     PSIN_NCOS: axis_psin_pcos_data[(J_Np*(m+1))-1:J_Np*m] <= psin_ncos_r[3][m];
                     NSIN_PCOS: axis_psin_pcos_data[(J_Np*(m+1))-1:J_Np*m] <= nsin_pcos_r[3][m];
                     NSIN_NCOS: axis_psin_pcos_data[(J_Np*(m+1))-1:J_Np*m] <= nsin_ncos_r[3][m];
+                    default:   axis_psin_pcos_data[(J_Np*(m+1))-1:J_Np*m] <= psin_pcos_r[3][m];
                 endcase
             end
             else begin
@@ -377,6 +374,7 @@ module WaveMux
                     PSIN_NCOS: axis_psin_ncos_data[(J_Np*(n+1))-1:J_Np*n] <= psin_ncos_r[3][n];
                     NSIN_PCOS: axis_psin_ncos_data[(J_Np*(n+1))-1:J_Np*n] <= nsin_pcos_r[3][n];
                     NSIN_NCOS: axis_psin_ncos_data[(J_Np*(n+1))-1:J_Np*n] <= nsin_ncos_r[3][n];
+                    default:   axis_psin_ncos_data[(J_Np*(n+1))-1:J_Np*n] <= psin_ncos_r[3][n];
                 endcase
             end
             else begin
@@ -395,6 +393,7 @@ module WaveMux
                     PSIN_NCOS: axis_nsin_ncos_data[(J_Np*(o+1))-1:J_Np*o] <= psin_ncos_r[3][o];
                     NSIN_PCOS: axis_nsin_ncos_data[(J_Np*(o+1))-1:J_Np*o] <= nsin_pcos_r[3][o];
                     NSIN_NCOS: axis_nsin_ncos_data[(J_Np*(o+1))-1:J_Np*o] <= nsin_ncos_r[3][o];
+                    default:   axis_nsin_ncos_data[(J_Np*(o+1))-1:J_Np*o] <= nsin_ncos_r[3][o];
                 endcase
             end
             else begin
@@ -413,6 +412,7 @@ module WaveMux
                     PSIN_NCOS:  axis_nsin_pcos_data[(J_Np*(p+1))-1:J_Np*p] <= psin_ncos_r[3][p];
                     NSIN_PCOS:  axis_nsin_pcos_data[(J_Np*(p+1))-1:J_Np*p] <= nsin_pcos_r[3][p];
                     NSIN_NCOS:  axis_nsin_pcos_data[(J_Np*(p+1))-1:J_Np*p] <= nsin_ncos_r[3][p];
+                    default:    axis_nsin_pcos_data[(J_Np*(p+1))-1:J_Np*p] <= nsin_pcos_r[3][p];
                 endcase
                 end
                 else begin
@@ -429,6 +429,7 @@ module WaveMux
                 case (axis_fc_s_next)
                     PSIN: axis_psin_data[(J_Np*(q+1))-1:J_Np*q] <= psin_r[3][q];
                     NSIN: axis_psin_data[(J_Np*(q+1))-1:J_Np*q] <= nsin_r[3][q];
+                    default: axis_psin_data[(J_Np*(q+1))-1:J_Np*q] <= psin_r[3][q];
                 endcase
                 end
                 else begin
@@ -445,6 +446,7 @@ module WaveMux
                 case (axis_fc_s_next)
                     PSIN: axis_nsin_data[(J_Np*(r+1))-1:J_Np*r] <= psin_r[3][r];
                     NSIN: axis_nsin_data[(J_Np*(r+1))-1:J_Np*r] <= nsin_r[3][r];
+                    default: axis_nsin_data[(J_Np*(r+1))-1:J_Np*r] <= nsin_r[3][r];
                 endcase
                 end
                 else begin
@@ -461,6 +463,7 @@ module WaveMux
                 case (axis_fc_s_next)
                     PCOS: axis_pcos_data[(J_Np*(s+1))-1:J_Np*s] <= pcos_r[3][s];
                     NCOS: axis_pcos_data[(J_Np*(s+1))-1:J_Np*s] <= ncos_r[3][s];
+                    default: axis_pcos_data[(J_Np*(s+1))-1:J_Np*s] <= pcos_r[3][s];
                 endcase
                 end
                 else begin
@@ -477,6 +480,7 @@ module WaveMux
                 case (axis_fc_s_next)
                     PCOS: axis_ncos_data[(J_Np*(t+1))-1:J_Np*t] <= pcos_r[3][t];
                     NCOS: axis_ncos_data[(J_Np*(t+1))-1:J_Np*t] <= ncos_r[3][t];
+                    default: axis_ncos_data[(J_Np*(t+1))-1:J_Np*t] <= ncos_r[3][t];
                 endcase
                 end
                 else begin
