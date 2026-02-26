@@ -107,12 +107,16 @@ module MIPS32_1
     wire         ex_o_val;             // GPR OverFlow flag
     wire         ex_z_val;             // GPR Zero flag
     // Memory Stage                    //------------------------------------------------
+    wire [  5:0] MemoryOpCode;         // Instruction opcode for memory unit
     wire [A-1:0] MemoryAddress;        // Memory Address
-    wire [D-1:0] MemoryWriteData;      // Memory Write Data
+    wire [D-1:0] MemoryWriteData;      // Memory Write Data (GPR[rt])
+    wire [D-1:0] MemoryRegData;        // Current register value for LWL/LWR merge
     wire         MemoryRead;           // Memory Read Enable
     wire         MemoryWrite;          // Memory Write Enable
     wire [D-1:0] MemoryReadData;       // Memory Read Data
     wire         MemoryStall;          // Memory Stall Signal
+    wire         MemoryAlignFault;     // Alignment exception
+    wire         MemorySCFail;         // Store-Conditional failure
     // Write Back Stage                //------------------------------------------------
     wire [O-1:0] wb_c_adr;             // Next GPR C Register Address
     wire [D-1:0] wb_c_dat;             // Next GPR C Register Data
@@ -126,11 +130,15 @@ module MIPS32_1
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    // TODO: Memory interface — currently stubbed; requires ALU load/store support
-    assign MemoryAddress   = {A{1'b0}};
-    assign MemoryWriteData = {D{1'b0}};
-    assign MemoryRead      = 1'b0;
-    assign MemoryWrite     = 1'b0;
+    // TODO: Memory interface — currently stubbed; requires ALU load/store support.
+    //       Once the ALU emits ex_MemoryAddress (base+offset), ex_MemoryWriteData
+    //       (GPR[rt]), and ex_MemoryRead/Write, connect them here.
+    assign MemoryOpCode    = 6'b0;             // Needs: rd_Instruction[`OP_LOC] piped through EX
+    assign MemoryAddress   = {A{1'b0}};        // Needs: ALU output (base + sign_ext(offset))
+    assign MemoryWriteData = {D{1'b0}};        // Needs: GPR[rt] piped through EX
+    assign MemoryRegData   = {D{1'b0}};        // Needs: GPR[rt] for LWL/LWR merge
+    assign MemoryRead      = 1'b0;             // Needs: decoded from opcode in EX stage
+    assign MemoryWrite     = 1'b0;             // Needs: decoded from opcode in EX stage
 
     // TODO: WriteBack bypass — ALU results feed directly to register file until
     //       a proper WriteBack stage (with MemToReg mux) is implemented.
@@ -169,17 +177,17 @@ module MIPS32_1
         .Flush              ( if_Flush           ), // [I][1] Flush the IF/ID Pipeline Register
         .ProgramCounter     ( if_ProgramCounter  ), // [I][A] Instruction Address
         //------------------------------------------//-----------------------------------
-        // APB Instruction Interface                // Direction, Size & Description(s)
+        // AHB-Lite Instruction Interface           // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
-        .HSEL               ( i_HSEL             ), // [O][1] APB Select
-        .HWRITE             ( i_HWRITE           ), // [O][1] APB Write Enable
-        .HTRANS             ( i_HTRANS           ), // [O][2] APB Transfer Type
-        .HSIZE              ( i_HSIZE            ), // [O][3] APB Burst Size
-        .HPROT              ( i_HPROT            ), // [O][4] APB Protection
-        .HADDR              ( i_HADDR            ), // [O][A] APB Address
-        .HWDATA             ( i_HWDATA           ), // [O][D] APB Write Data
-        .HRDATA             ( i_HRDATA           ), // [I][D] APB Read Data
-        .HREADY             ( i_HREADY           ), // [I][1] APB Ready
+        .HSEL               ( i_HSEL             ), // [O][1] AHB Select
+        .HWRITE             ( i_HWRITE           ), // [O][1] AHB Write Enable
+        .HTRANS             ( i_HTRANS           ), // [O][2] AHB Transfer Type
+        .HSIZE              ( i_HSIZE            ), // [O][3] AHB Burst Size
+        .HPROT              ( i_HPROT            ), // [O][4] AHB Protection
+        .HADDR              ( i_HADDR            ), // [O][A] AHB Address
+        .HWDATA             ( i_HWDATA           ), // [O][D] AHB Write Data
+        .HRDATA             ( i_HRDATA           ), // [I][D] AHB Read Data
+        .HREADY             ( i_HREADY           ), // [I][1] AHB Ready
         //------------------------------------------//-----------------------------------
         // Outputs                                  // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
@@ -381,9 +389,7 @@ module MIPS32_1
         // Parameter(s)                             // Description(s)
         //------------------------------------------//-----------------------------------
         .A                  ( A                  ), // Address width in bits
-        .D                  ( D                  ), // Data path width in bits
-        .R                  ( R                  ), // Number of GPR registers
-        .O                  ( O                  )) // GPR address width in bits
+        .D                  ( D                  )) // Data path width in bits
     u_DataMemory                                    //-----------------------------------
     (   //------------------------------------------//-----------------------------------
         // Global Signals                           // Direction, Size & Description(s)
@@ -391,16 +397,20 @@ module MIPS32_1
         .clk                ( clk                ), // [I][1] Core Clock
         .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
         //------------------------------------------//-----------------------------------
-        // ALU Interface                            // Direction, Size & Description(s)
+        // CPU Pipeline Interface                   // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
+        .MemoryOpCode       ( MemoryOpCode       ), // [I][6] Instruction opcode
         .MemoryAddress      ( MemoryAddress      ), // [I][A] Memory Address
-        .MemoryWriteData    ( MemoryWriteData    ), // [I][D] Memory Write Data
+        .MemoryWriteData    ( MemoryWriteData    ), // [I][D] Store data (GPR[rt])
+        .MemoryRegData      ( MemoryRegData      ), // [I][D] Current register for LWL/LWR
         .MemoryRead         ( MemoryRead         ), // [I][1] Memory Read Enable
         .MemoryWrite        ( MemoryWrite        ), // [I][1] Memory Write Enable
-        .MemoryReadData     ( MemoryReadData     ), // [O][D] Memory Read Data
-        .MemoryStall        ( MemoryStall        ), // [O][1] Memory Stall Signal
+        .MemoryReadData     ( MemoryReadData     ), // [O][D] Loaded data (extended/merged)
+        .MemoryStall        ( MemoryStall        ), // [O][1] Pipeline Stall
+        .MemoryAlignFault   ( MemoryAlignFault   ), // [O][1] Alignment Exception
+        .MemorySCFail       ( MemorySCFail       ), // [O][1] Store-Conditional Failure
         // -----------------------------------------//-----------------------------------
-        // AHB Memory Interface                     // Direction, Size & Description(s)
+        // AHB-Lite Memory Interface                // Direction, Size & Description(s)
         // -----------------------------------------//-----------------------------------
         .HSEL               ( d_HSEL             ), // [O][1] Select
         .HWRITE             ( d_HWRITE           ), // [O][1] Write Enable
