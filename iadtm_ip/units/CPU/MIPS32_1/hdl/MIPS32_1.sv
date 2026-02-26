@@ -204,6 +204,7 @@ module MIPS32_1
         .Zero               ( 1'b0              ), // [I][1] TODO: add branch comparator (rs==rt result)
         .Jump               ( rd_Jump            ), // [I][1] Jump Instruction Flag
         .Branch             ( rd_Branch          ), // [I][1] Branch Instruction Flag
+        .JumpTarget         ( rd_a_dat           ), // [I][A] Register-based jump target (JR/JALR: GPR[rs])
         //------------------------------------------//-----------------------------------
         // Outputs                                  // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------

@@ -73,7 +73,10 @@ class ProgramCounter_Predictor extends uvm_subscriber #(ProgramCounter_SequenceI
             if (item.Branch && item.Zero)
                 nextPC = BranchAddress;
             else if (item.Jump && ((item.Instruction[31:26] == J_OP) || (item.Instruction[31:26] == JAL_OP)))
-                nextPC = {expected_pc[A-1:A-4], item.Instruction[25:0], 2'b00};
+                // MIPS32 spec: JumpAddr = {PC+4[31:28], target[25:0], 2'b00}
+                nextPC = {IncrementedPC[A-1:A-4], item.Instruction[25:0], 2'b00};
+            else if (item.Jump) // JR / JALR — register-based jump
+                nextPC = item.JumpTarget;
             else
                 nextPC = IncrementedPC;
 

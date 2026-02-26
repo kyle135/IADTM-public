@@ -1,0 +1,95 @@
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2025 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Description: Top-level UVM testbench for the FIFO_To_BRAM module.
+//              Instantiates the DUT, interface, clock/reset generation,
+//              and launches the UVM test infrastructure.
+//-----------------------------------------------------------------------------
+`timescale 1ns/1ps
+
+`include "uvm_macros.svh"
+import uvm_pkg::*;
+
+`include "Interface/src/FIFOToBRAMInterface.sv"
+`include "FIFOToBRAMHDL_pkg.sv"
+
+import FIFOToBRAMHDL_pkg::*;
+
+module FIFO_To_BRAM_uvm_tb;
+
+    //-------------------------------------------------------------------------
+    // Parameters (must match DUT defaults / config)
+    //-------------------------------------------------------------------------
+    localparam int A = 32;
+    localparam int D = 32;
+    localparam int N = 64;
+    localparam int B = D / 8;
+
+    //-------------------------------------------------------------------------
+    // Clock Generation
+    //-------------------------------------------------------------------------
+    localparam CLK_PERIOD = 10; // 100 MHz
+
+    reg clk;
+    initial clk = 1'b0;
+    always #(CLK_PERIOD / 2) clk = ~clk;
+
+    //-------------------------------------------------------------------------
+    // Interface Instance
+    //-------------------------------------------------------------------------
+    FIFOToBRAMInterface intf();
+    assign intf.clk = clk;
+
+    //-------------------------------------------------------------------------
+    // Reset Generation
+    //-------------------------------------------------------------------------
+    initial begin
+        intf.rstn = 1'b0;
+        intf.reset_fifo_inputs();
+        intf.reset_control_inputs();
+        repeat (20) @(posedge clk);
+        intf.rstn = 1'b1;
+    end
+
+    //-------------------------------------------------------------------------
+    // DUT Instantiation
+    //-------------------------------------------------------------------------
+    FIFO_To_BRAM #(
+        .A ( A ),
+        .D ( D ),
+        .N ( N ),
+        .B ( B )
+    ) u_dut (
+        .clk        ( intf.clk        ),
+        .rstn       ( intf.rstn       ),
+        .arm        ( intf.arm        ),
+        .done       ( intf.done       ),
+        .fifo_rena  ( intf.fifo_rena  ),
+        .fifo_rdata ( intf.fifo_rdata ),
+        .fifo_empty ( intf.fifo_empty ),
+        .bram_addr  ( intf.bram_addr  ),
+        .bram_wdata ( intf.bram_wdata ),
+        .bram_rdata ( intf.bram_rdata ),
+        .bram_ena   ( intf.bram_ena   ),
+        .bram_wena  ( intf.bram_wena  )
+    );
+
+    //-------------------------------------------------------------------------
+    // UVM Launch
+    //-------------------------------------------------------------------------
+    initial begin
+        uvm_config_db#(virtual FIFOToBRAMInterface)::set(null, "*", "intf", intf);
+        run_test("FIFOToBRAMTest");
+    end
+
+    //-------------------------------------------------------------------------
+    // Waveform Dump (optional)
+    //-------------------------------------------------------------------------
+    initial begin
+        $dumpfile("FIFO_To_BRAM.vcd");
+        $dumpvars(0, FIFO_To_BRAM_uvm_tb);
+    end
+
+endmodule : FIFO_To_BRAM_uvm_tb

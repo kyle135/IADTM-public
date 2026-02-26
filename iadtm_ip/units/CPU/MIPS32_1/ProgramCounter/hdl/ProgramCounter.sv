@@ -27,6 +27,7 @@ module ProgramCounter
     input  wire         Zero,               // [I][1] ALU Zero Flag (branch condition)
     input  wire         Jump,               // [I][1] Jump Instruction Flag
     input  wire         Branch,             // [I][1] Branch Instruction Flag
+    input  wire [A-1:0] JumpTarget,         // [I][A] Register-based jump target (JR/JALR)
     //--------------------------------------//-------------------------------------------
     // Outputs                              // Direction, Size & Description(s)
     //--------------------------------------//-------------------------------------------
@@ -62,7 +63,10 @@ module ProgramCounter
         if (Branch && Zero)
             nextPC = BranchAddress;
         else if (Jump && ((Instruction[31:26] == J_OP) || (Instruction[31:26] == JAL_OP)))
-            nextPC = {ProgramCounter[A-1:A-4], Instruction[25:0], 2'b00};
+            // MIPS32 spec: JumpAddr = {PC+4[31:28], target[25:0], 2'b00}
+            nextPC = {IncrementedPC[A-1:A-4], Instruction[25:0], 2'b00};
+        else if (Jump) // JR / JALR — register-based jump
+            nextPC = JumpTarget;
         else
             nextPC = IncrementedPC;
     end

@@ -74,6 +74,7 @@ class ProgramCounter_ScoreBoard extends uvm_scoreboard;
             output_item.Zero        = input_item.Zero;
             output_item.Jump        = input_item.Jump;
             output_item.Branch      = input_item.Branch;
+            output_item.JumpTarget  = input_item.JumpTarget;
 
             // Compare predicted vs actual using do_compare
             if (output_item.compare(input_item)) begin

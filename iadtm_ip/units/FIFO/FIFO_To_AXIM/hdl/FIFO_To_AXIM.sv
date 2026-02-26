@@ -11,6 +11,7 @@
 //               burst management.
 //  Date:        2025-07-15
 //---------------------------------------------------------------------------------------
+`default_nettype none
 module FIFO_To_AXIM
 #(  //----------------------------------------//-----------------------------------------
     // Parameters                             // Descriptions
@@ -46,8 +47,8 @@ module FIFO_To_AXIM
     input  wire [   31:0] m_axim_write_addr,  // DMA Base address for write operations
     input  wire           m_axim_write_start, // DMA Start write operation signal
     input  wire [AXL-1:0] m_axim_write_length,// DMA Length of write burst in beats
-    output reg            m_axim_write_busy,  // DMA Write operation in progress signal
-    output reg            m_axim_write_done,  // DMA Write operation completion signal
+    output wire           m_axim_write_busy,  // DMA Write operation in progress signal
+    output wire           m_axim_write_done,  // DMA Write operation completion signal
     // AXI Write Address Channel              //-----------------------------------------
     output reg  [AXA-1:0] m_axim_awaddr,      // AXI Memory Mapped Write address
     output reg  [AXL-1:0] m_axim_awlen,       // AXI Memory Mapped Write burst length
@@ -88,6 +89,8 @@ module FIFO_To_AXIM
     localparam [AXT-1:0] AXI_BURST_TYPE_INCR = 2'b01;   // Incrementing burst type
     localparam [AXT-1:0] AXI_BURST_TYPE_WRAP = 2'b10;   // Wrapping burst type
     localparam [AXT-1:0] AXI_BURST_TYPE_RSVD = 2'b11;   // Reserved burst type
+    // Computed Burst Size from Data Width            //-------------------------------
+    localparam [AXS-1:0] AXI_BURST_SIZE = AXS'($clog2(AXD/8)); // Derived from data width
 
     //-----------------------------------------------------------------------------------
     // Type definitions
@@ -176,7 +179,7 @@ module FIFO_To_AXIM
                 m_axim_awaddr <= m_axim_write_addr;     // Initialize write address
                 m_axim_awlen <= m_axim_write_length;    // 255 beats in burst
                 m_axim_awburst <= AXI_BURST_TYPE_INCR;  // INCR burst
-                m_axim_awsize <= AXI_SIZE_8BYTE;        // Burst size in bytes
+                m_axim_awsize <= AXI_BURST_SIZE;        // Burst size derived from data width
                 // Write Data Channel                   //-------------------------------
                 m_axim_wvalid <= 1'b0;                  // Write data not valid
                 m_axim_wdata <= {AXD{1'b0}};            // Initialize write data to zero
@@ -188,7 +191,7 @@ module FIFO_To_AXIM
                 wr_burst_cnt <= m_axim_write_length + 1;// Set burst count to write length
                 // State Machine                        //-------------------------------
                 if (m_axim_write_start & ~m_axim_write_busy & m_axim_awready) begin
-                    m_axim_awvalid = 1'b1;              // Set write address valid
+                    m_axim_awvalid <= 1'b1;             // Set write address valid
                     // State Machine                    //-------------------------------
                     state <= AXI_WRITE_DATA;            // Transition to AXI_WRITE_DATA state
                 end                                     //
@@ -201,7 +204,7 @@ module FIFO_To_AXIM
                 m_axim_awaddr <= m_axim_write_addr;     // Initialize write address
                 m_axim_awlen <= m_axim_write_length;    // Configure write burst length
                 m_axim_awburst <= AXI_BURST_TYPE_INCR;  // INCR burst
-                m_axim_awsize <= AXI_SIZE_8BYTE;        // Burst size in bytes
+                m_axim_awsize <= AXI_BURST_SIZE;        // Burst size derived from data width
                 m_axim_awvalid <= 1'b0;                 // Set write address valid
                 // AXI Write Data Channel               //-------------------------------
                 m_axim_wstrb <= {AXB{1'b1}};            //
@@ -235,7 +238,7 @@ module FIFO_To_AXIM
                 m_axim_awaddr <= m_axim_write_addr;     // Initialize write address
                 m_axim_awlen <= m_axim_write_length;    // 255 beats in burst
                 m_axim_awburst <= AXI_BURST_TYPE_INCR;  // INCR burst
-                m_axim_awsize <= AXI_SIZE_8BYTE;        // Burst size in bytes
+                m_axim_awsize <= AXI_BURST_SIZE;        // Burst size derived from data width
                 m_axim_awvalid <= 1'b0;                 // Set write address to invalid
                 // Write Data Channel                   //-------------------------------
                 m_axim_wvalid <= 1'b0;                  // Write data not valid
@@ -244,7 +247,6 @@ module FIFO_To_AXIM
                 m_axim_wlast <= 1'b0;                   // Write data last not valid
                 // Write Response Channel               //-------------------------------
                 m_axim_bready <= 1'b1;                  // Write response ready
-                m_axim_wdata <= fifo_rdata;             // Write data from FIFO
                 if (m_axim_bvalid) begin                // Check if write response is valid
                     state <= AXI_WRITE_IDLE;            // Transition to AXI_WRITE_IDLE state
                 end                                     //
@@ -272,4 +274,5 @@ module FIFO_To_AXIM
         endcase
     end
 
-endmodule
+endmodule : FIFO_To_AXIM
+`default_nettype wire
