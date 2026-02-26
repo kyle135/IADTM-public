@@ -54,10 +54,10 @@ module NonCommensurateSampleMapper
     parameter uint32_t J_TP     = 0,                      // Tags + Padding
     parameter uint32_t J_Np     = J_N+J_TP,               // Sample Width + padding
     parameter uint32_t J_L      = 8,                      // Number of JESD Lanes
+    parameter uint64_t J_FCbps = J_Np*J_S,                // Bits Per Frame/Serdes Clock
     parameter real     J_EPBC   = J_FCbps*J_E8B10B,       // 8B10B Encoded Bits Per Frame Clock
     parameter real     J_FC     = 375000000,              // JESD Frame Clock
     parameter real     J_SPS   = J_FC*J_S,                // Samples Per Second
-    parameter uint64_t J_FCbps = J_Np*J_S,                // Bits Per Frame/Serdes Clock
     // GPS Facts                                          //---------------------------------------
     parameter uint64_t G_CR    = 10230000,                // Chip Rate
     parameter uint32_t G_PW    = 12,                      // P-Code LFSR Width
@@ -72,7 +72,7 @@ module NonCommensurateSampleMapper
     parameter uint32_t A_FSA   = (2**J_N)-1,              // Full Scale Amplitude
     parameter uint32_t A_M     = 48,                      // Code phase Granularity
     parameter uint32_t A_PAW   = A_M,                     // Phase Accumulator width in bits
-    parameter uint32_t A_PAS   = 2**A_PAW,                // Maximum Phase Accumulator value
+    parameter uint64_t A_PAS   = 2**A_PAW,                // Maximum Phase Accumulator value
     parameter uint32_t A_LAW   = 12,                      // Phase LUT index width in bits
     parameter uint32_t A_LAS   = 2**A_LAW,                // Maximum LUT value
     parameter real     A_Fbb   = G_Wps,                   // Base Band Sample Rate
@@ -84,9 +84,9 @@ module NonCommensurateSampleMapper
     parameter uint32_t A_SCY   =  6,                      // First Y Samples for the beginning part of the next chip
     // Waveforms                                          //---------------------------------------
     parameter string psin_fname = "inc/psin.vh",          // + SIN File Name
-    parameter string nsin_fname = "inc/psin.vh",          // - SIN File Name
-    parameter string pcos_fname = "inc/psin.vh",          // + COS File Name
-    parameter string ncos_fname = "inc/psin.vh",          // - COS File Name
+    parameter string nsin_fname = "inc/nsin.vh",          // - SIN File Name
+    parameter string pcos_fname = "inc/pcos.vh",          // + COS File Name
+    parameter string ncos_fname = "inc/ncos.vh",          // - COS File Name
     parameter string psin_pcos_fname = "inc/psin_pcos.vh",// + SIN + COS File Name
     parameter string psin_ncos_fname = "inc/psin_ncos.vh",// + SIN - COS File Name
     parameter string nsin_pcos_fname = "inc/nsin_pcos.vh",// - SIN + COS File Name

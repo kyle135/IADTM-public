@@ -43,7 +43,7 @@ package NonCommensurateSampleMapperHDL_pkg;
     localparam uint32_t A_A       = 32'd32767; // Amplitude
     localparam uint32_t A_FSA     = 32'd65535; // Full Scale Amplitude
     localparam uint32_t A_PAW     = 32'd48; // Phase Accumulator width in bits
-    localparam uint32_t A_PAS     = 64'd281474976710656; //
+    localparam uint64_t A_PAS     = 64'd281474976710656; //
     localparam uint32_t A_LAW     = 32'd12; // Phase LUT index width in bits
     localparam uint32_t A_LAS     = 32'd4096; //
     localparam uint64_t A_Fbb     = 64'd1575420000; // Base Band Sample Rate

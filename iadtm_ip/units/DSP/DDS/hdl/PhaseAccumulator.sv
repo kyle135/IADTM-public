@@ -66,7 +66,7 @@ module PhaseAccumulator
     parameter int unsigned     J_S     = 32'd16,            //
     // Digital Facts                                        //-------------------------------------
     parameter int unsigned     A_PAW   = 32'd48,            // Phase Accumulator width in bits
-    parameter int unsigned     A_PAS   = 64'd2**A_PAW,      // 
+    parameter longint unsigned A_PAS   = 64'd2**A_PAW,      // Phase Accumulator max value (2^48)
     parameter int unsigned     A_LAW   = 32'd12,            // Phase LUT index width in bits
     parameter int unsigned     A_LAS   = 32'd2**A_LAW,      //
     parameter longint unsigned A_PGpWS = 64'd73906884634916 //
@@ -98,6 +98,11 @@ module PhaseAccumulator
     //---------------------------------------------------------------------------------------------
     // Synchronous Logic
     //---------------------------------------------------------------------------------------------
+    // NOTE: All J_S parallel phase accumulators compute their next value based on the LAST
+    // accumulator (phase_accumulator[J_S-1]) from the previous clock cycle, plus their individual
+    // stride ((i+1) * A_PGpWS). This ensures all J_S phases advance in lockstep, maintaining
+    // correct inter-sample phase relationships across clock boundaries. The last accumulator
+    // effectively carries the running total, and each sample's phase is an offset from it.
     genvar i;
     generate for (i = 0; i < J_S; i = i + 1) begin : PHASE_ACUMMULATOR_GENERATION
         always_ff @(posedge axis_fc_clk, posedge axis_fc_rst) begin
