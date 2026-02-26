@@ -25,6 +25,7 @@ interface ProgramCounter_Interface
     logic         Zero;                 // ALU Zero Flag
     logic         Jump;                 // Jump Instruction Flag
     logic         Branch;               // Branch Instruction Flag
+    logic [A-1:0] JumpTarget;           // Register-based jump target (JR/JALR)
     // Outputs                          //-------------------------------------
     logic [A-1:0] ProgramCounter;       // Program Counter Value
 
@@ -36,11 +37,13 @@ interface ProgramCounter_Interface
     input logic         i_Zero;
     input logic         i_Jump;
     input logic         i_Branch;
+    input logic [A-1:0] i_JumpTarget;
     begin
         Instruction = i_Instruction;
         Zero        = i_Zero;
         Jump        = i_Jump;
         Branch      = i_Branch;
+        JumpTarget  = i_JumpTarget;
     end
     endtask : drive_inputs
 
@@ -49,12 +52,14 @@ interface ProgramCounter_Interface
     output logic         o_Zero;
     output logic         o_Jump;
     output logic         o_Branch;
+    output logic [A-1:0] o_JumpTarget;
     begin
         #1ns;
         o_Instruction = Instruction;
         o_Zero        = Zero;
         o_Jump        = Jump;
         o_Branch      = Branch;
+        o_JumpTarget  = JumpTarget;
     end
     endtask : capture_inputs
 

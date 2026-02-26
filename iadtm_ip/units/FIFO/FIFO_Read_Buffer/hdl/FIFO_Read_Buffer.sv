@@ -25,7 +25,7 @@ module FIFO_Read_Buffer
     //------------------------------------------//---------------------------------------
     // Input FIFO Read Interface                // Descriptions
     //------------------------------------------//---------------------------------------
-    output reg            in_fifo_rena,         // Output FIFO read enable (to upstream FIFO)
+    output wire           in_fifo_rena,         // Output FIFO read enable (to upstream FIFO)
     input  wire [AXD-1:0] in_fifo_rdata,        // Input FIFO read data (from upstream FIFO)
     input  wire           in_fifo_empty,        // Input FIFO empty signal (from upstream FIFO)
     //------------------------------------------//---------------------------------------
@@ -33,7 +33,7 @@ module FIFO_Read_Buffer
     //------------------------------------------//---------------------------------------
     input  wire           out_fifo_rena,        // Input FIFO read enable (from downstream)
     output reg  [AXD-1:0] out_fifo_rdata,       // Output FIFO read data (buffered)
-    output reg            out_fifo_empty        // Output FIFO empty signal (buffered)
+    output wire           out_fifo_empty        // Output FIFO empty signal (buffered)
 );
 
     //-----------------------------------------------------------------------------------
@@ -46,7 +46,6 @@ module FIFO_Read_Buffer
     //-----------------------------------------------------------------------------------
     typedef struct packed {
         logic [AXD-1:0] rdata;                  // Read data
-        logic           valid;                  // Data valid flag
     } fifo_read_t;
 
     //-----------------------------------------------------------------------------------
@@ -77,14 +76,10 @@ module FIFO_Read_Buffer
     assign buffer_read_en = out_fifo_rena && !buffer_empty;
     
     // Output empty when buffer is empty
-    always @(*) begin
-        out_fifo_empty = buffer_empty;
-    end
+    assign out_fifo_empty = buffer_empty;
 
     // Generate read enable to upstream FIFO
-    always @(*) begin
-        in_fifo_rena = upstream_read_en;
-    end
+    assign in_fifo_rena = upstream_read_en;
 
     //-----------------------------------------------------------------------------------
     // Buffer management logic
@@ -101,34 +96,20 @@ module FIFO_Read_Buffer
                     // No operation
                 end
                 2'b01: begin
-                    // Read only
-                    if (!buffer_empty) begin
-                        read_ptr <= (read_ptr + 1) % BUFFER_DEPTH;
-                        count <= count - 1;
-                    end
+                    // Read only — buffer_read_en already gates on !buffer_empty
+                    read_ptr <= (read_ptr == BUFFER_DEPTH - 1) ? {BUFFER_BITS{1'b0}} : read_ptr + 1;
+                    count    <= count - 1;
                 end
                 2'b10: begin
-                    // Write only
-                    if (!buffer_full) begin
-                        write_ptr <= (write_ptr + 1) % BUFFER_DEPTH;
-                        count <= count + 1;
-                    end
+                    // Write only — buffer_write_en already gates on !buffer_full
+                    write_ptr <= (write_ptr == BUFFER_DEPTH - 1) ? {BUFFER_BITS{1'b0}} : write_ptr + 1;
+                    count     <= count + 1;
                 end
                 2'b11: begin
-                    // Simultaneous read and write
-                    if (!buffer_empty && !buffer_full) begin
-                        write_ptr <= (write_ptr + 1) % BUFFER_DEPTH;
-                        read_ptr  <= (read_ptr + 1) % BUFFER_DEPTH;
-                        // count remains the same
-                    end else if (!buffer_full) begin
-                        // Only write (buffer was empty)
-                        write_ptr <= (write_ptr + 1) % BUFFER_DEPTH;
-                        count <= count + 1;
-                    end else if (!buffer_empty) begin
-                        // Only read (buffer was full)
-                        read_ptr <= (read_ptr + 1) % BUFFER_DEPTH;
-                        count <= count - 1;
-                    end
+                    // Simultaneous read and write — both enables already gated
+                    write_ptr <= (write_ptr == BUFFER_DEPTH - 1) ? {BUFFER_BITS{1'b0}} : write_ptr + 1;
+                    read_ptr  <= (read_ptr  == BUFFER_DEPTH - 1) ? {BUFFER_BITS{1'b0}} : read_ptr  + 1;
+                    // count remains the same
                 end
             endcase
         end
@@ -140,7 +121,6 @@ module FIFO_Read_Buffer
     always @(posedge clk) begin
         if (buffer_write_en) begin
             buffer_stages[write_ptr].rdata <= in_fifo_rdata;
-            buffer_stages[write_ptr].valid <= 1'b1;
         end
     end
 

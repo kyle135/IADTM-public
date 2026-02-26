@@ -182,7 +182,7 @@ module AsynchronousFIFO
         // Parameters                       // Descriptions
         //----------------------------------//-------------------------------------------
         .P              ( P              )) // Pointer bus width in bits
-    GrayCodeDecode_wclk_wptr                //-------------------------------------------
+    GrayCodeDecode_wclk_rptr                //-------------------------------------------
     (   //----------------------------------//-------------------------------------------
         // Inputs                           // Direction, Size & Descriptions
         //----------------------------------//-------------------------------------------
@@ -207,14 +207,14 @@ module AsynchronousFIFO
         .wclk           ( wclk           ), // [I][1] Write clock
         .wadr           ( dwptr[A-1:0]   ), // [I][A] Write address bus
         .wena           ( wena           ), // [I][1] Write enable
-        .wdat           ( wdat           ), // [I][N] Write data bus
+        .wdat           ( wdat           ), // [I][D] Write data bus
         //----------------------------------//-------------------------------------------
         //  Read Interface                  // Direction, Size & Descriptions
         //----------------------------------//-------------------------------------------
         .rclk           ( rclk           ), // [I][1] Read clock
         .radr           ( drptr[A-1:0]   ), // [I][A] Read address bus
         .rena           ( rena           ), // [I][1] Read enable
-        .rdat           ( rdat           ));// [O][N] Read data bus
+        .rdat           ( rdat           ));// [O][D] Read data bus
 
 endmodule : AsynchronousFIFO
 `default_nettype wire
