@@ -33,4 +33,6 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
 	$(APB_DIRECTORY)/hvl/APB_hvl_pkg.sv \
 	$(APB_DIRECTORY)/hvl/Interface/src/APBInterface.sv \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Interface/src/APBMemoryInterface_Interface.sv \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/APBMemoryInterface_hvl_pkg.sv \
 	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/APBMemoryInterface_tb.sv

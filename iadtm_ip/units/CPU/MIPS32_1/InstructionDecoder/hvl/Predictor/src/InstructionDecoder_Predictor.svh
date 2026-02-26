@@ -60,7 +60,12 @@ class InstructionDecoder_Predictor extends uvm_subscriber #(InstructionDecoder_S
                 item.id_InstructionValid = item.InstructionValid;
                 item.id_a_adr            = item.Instruction[25:21];
                 item.id_b_adr            = item.Instruction[20:16];
-                item.id_c_adr            = item.Instruction[15:11];
+                // RegDst mux: R-type writes to rd [15:11]; I-type writes to rt [20:16]; JAL writes to $ra
+                case (op)
+                    SPECIAL, SPECIAL2: item.id_c_adr = item.Instruction[15:11]; // rd field
+                    JAL:               item.id_c_adr = 5'd31;                   // $ra
+                    default:           item.id_c_adr = item.Instruction[20:16]; // rt field (I-type)
+                endcase
                 item.id_Immediate        = item.Instruction[15:0];
                 item.id_ProgramCounter   = item.ProgramCounter;
                 item.id_Zero             = (item.Instruction == 32'b0) ? 1'b1 : 1'b0;

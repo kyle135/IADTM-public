@@ -37,7 +37,7 @@ module AXIM_To_AXIS_DMA
     input  wire           m_axim_clk,        // AXI Memory Mapped Clock
     input  wire           m_axim_rstn,       // AXI Memory Mapped reset, active low
     // Control (AXI-MM domain)               //------------------------------------------
-    input  wire [   31:0] m_axim_read_addr,  // AXI Read address
+    input  wire [AXA-1:0] m_axim_read_addr,  // AXI Read address
     input  wire [AXL-1:0] m_axim_read_length,// AXI Read length
     input  wire           m_axim_read_start, // AXI Read start signal
     output reg            m_axim_read_busy,  // AXI Read busy signal
@@ -177,7 +177,7 @@ module AXIM_To_AXIS_DMA
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
-        .AXD            ( 64                ), // Data bus width in bits
+        .AXD            ( AXD               ), // Data bus width in bits
         .BUFFER_DEPTH   ( 2                 )) // Buffer depth (1 = single stage, 2 = double stage, etc.)
     u_FIFO_Write_Buffer                        //----------------------------------------
     (   //-------------------------------------//----------------------------------------
@@ -230,7 +230,7 @@ module AXIM_To_AXIS_DMA
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
-        .AXD            ( 64                ), // Data bus width in bits
+        .AXD            ( AXD               ), // Data bus width in bits
         .BUFFER_DEPTH   (  2                )) // Buffer depth (1 = single stage, 2 = double stage, etc.)
     u_FIFO_Read_Buffer                         //----------------------------------------
     (   //-------------------------------------//----------------------------------------

@@ -28,14 +28,20 @@ class Registers_Agent extends uvm_agent;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        reg_sqr = new("reg_sqr", this);
-        reg_drv = Registers_Driver::type_id::create("reg_drv", this);
+        // Monitor is always created (active or passive).
         reg_mon = Registers_Monitor::type_id::create("reg_mon", this);
+        // Driver and sequencer only created when agent is ACTIVE.
+        if (get_is_active() == UVM_ACTIVE) begin
+            reg_sqr = new("reg_sqr", this);
+            reg_drv = Registers_Driver::type_id::create("reg_drv", this);
+        end
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
         super.connect_phase(phase);
-        reg_drv.seq_item_port.connect(reg_sqr.seq_item_export);
+        if (get_is_active() == UVM_ACTIVE) begin
+            reg_drv.seq_item_port.connect(reg_sqr.seq_item_export);
+        end
     endfunction : connect_phase
 
 endclass : Registers_Agent
