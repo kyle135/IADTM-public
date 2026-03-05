@@ -11,14 +11,15 @@ THIS_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IADTM_VIP_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
-UNIT_NAMEIP_NAME := Math
- 
+IP_NAME := Math
+UNIT_NAME := FloatingPoint
+TOP_NAME := FloatingPoint
 
 
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/FloatingPointArithmetic_filelist.mk
 
-TOPS := $(FIXEDPOINTARITHMETIC_TOPS)
+TOPS := $(FLOATINGPOINTARITHMETIC_TOPS)
 
 #------------------------------------------------------------------------------
 # Local Clean

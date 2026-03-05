@@ -16,13 +16,14 @@ HOST_TYPE               := $(shell arch)
 #------------------------------------------------------------------------------
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IP_DIRECTORY            := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
+IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME                 := BasicCombinationalLogic
 UNIT_NAME               := Logical
-WORK_DIRECTORY          := $(IP_DIRECTORY)/$(IP_NAME)/units/$(UNIT_NAME)
+TOP_NAME                := Logical
+WORK_DIRECTORY          := $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)
 
-include $(IP_DIRECTORY)/inc/Tools.mk
-include $(WORK_DIRECTORY)/inc/$(UNIT_NAME)_filelist.mk
+include $(IADTM_IP_DIRECTORY)/inc/tools.mk
+include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
 
 VERILOG_HDL_FILES       := $(LOGICAL_VERILOG_HDL_FILES)
 VERILOG_HVL_FILES       := $(LOGICAL_VERILOG_HVL_FILES)

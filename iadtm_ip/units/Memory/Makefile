@@ -12,7 +12,10 @@ IADTM_IP_DIRECTORY        := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../..)
 IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
 export unit_name        := Memory
-export top_name         := SimpleDualPortMemory
+export top_name         := Memory
+IP_NAME                 := Memory
+UNIT_NAME               := Memory
+TOP_NAME                := Memory
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(unit_name)/inc/$(unit_name)_filelist.mk)
@@ -20,6 +23,7 @@ include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(unit_name)/inc/$(unit_name)_fil
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------
+TOPS                    := $(top_name)
 VERILOG_INCLUDE         := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES       := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES       := $(sort $(ALL_VERILOG_HVL_FILES))
@@ -43,8 +47,8 @@ clean:
 	-rm -rf xsim.dir
 
 # Simulate
-iverilog_all: iverilog_command_line_simulation
-xilinx_all: xilinx_command_line_simulation
+iverilog_all: .iverilog.simulate.timestamp
+xilinx_all: .xilinx.simulate.timestamp
 
 # Synthesize
 synthesize_design: clean_global
