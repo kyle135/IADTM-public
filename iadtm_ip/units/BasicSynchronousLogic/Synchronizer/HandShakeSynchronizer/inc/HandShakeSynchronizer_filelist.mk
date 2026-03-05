@@ -2,11 +2,10 @@
 # Globalism
 CURRENT_MAKEFILE             := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY           := $(dir $(CURRENT_MAKEFILE))
-IADTM_IP_DIRECTORY           := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-HANDSHAKESYNCHRONIZER_HDL_DIRECTORY   := $(abspath $(IADTM_IP_DIRECTORY)/units/Synchronizer/HandShakeSynchronizer/hdl)
-HANDSHAKESYNCHRONIZER_HDL_INCLUDE     := $(abspath $(IADTM_IP_DIRECTORY)/units/Synchronizer/HandShakeSynchronizer/inc)
+HANDSHAKESYNCHRONIZER_HDL_DIRECTORY   := $(abspath $(MAKEFILE_DIRECTORY)/../hdl)
+HANDSHAKESYNCHRONIZER_HDL_INCLUDE     := $(abspath $(MAKEFILE_DIRECTORY))
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_INCLUDE   += $(HANDSHAKESYNCHRONIZER_HDL_INCLUDE)

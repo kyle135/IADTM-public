@@ -353,7 +353,7 @@ DDS/
 ├── hvl/
 │   └── DDS_tb.sv                              # SystemVerilog testbench
 ├── inc/
-│   ├── DDSFilelist.mk                         # Makefile filelist fragment
+│   ├── DDS_filelist.mk                         # Makefile filelist fragment
 │   ├── psin.vh                                # +sin LUT (4096 x 16-bit hex)
 │   ├── nsin.vh                                # -sin LUT
 │   ├── pcos.vh                                # +cos LUT

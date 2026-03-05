@@ -1,15 +1,16 @@
 #----------------------------------------------------------------------------------------
 # Time-Stamp Generation
 #----------------------------------------------------------------------------------------
-HOUR			:= $(shell date +'%H.%M.%S' | cut -c 1,2)
-MINUTE			:= $(shell date +'%H.%M.%S' | cut -c 4,5)
-SECOND			:= $(shell date +'%H.%M.%S' | cut -c 7,8)
-CLOCK_TIME		:= $(HOUR).$(MINUTE).$(SECOND)
-DAY				:= $(shell date +'%m.%d.%Y' | cut -c 4,5)
-MONTH			:= $(shell date +'%m.%d.%Y' | cut -c 1,2)
-YEAR			:= $(shell date +'%m.%d.%Y' | cut -c 7,8,9,10)
-CALENDAR_DATE	:= $(YEAR).$(MONTH).$(DAY)
-TIME_STAMP		:= $(CALENDAR_DATE)_$(CLOCK_TIME)
+_DATE_STR       := $(shell date +'%H.%M.%S_%m.%d.%Y')
+HOUR            := $(word 1,$(subst ., ,$(_DATE_STR)))
+MINUTE          := $(word 2,$(subst ., ,$(word 1,$(subst _, ,$(_DATE_STR)))))
+SECOND          := $(word 3,$(subst ., ,$(word 1,$(subst _, ,$(_DATE_STR)))))
+CLOCK_TIME      := $(HOUR).$(MINUTE).$(SECOND)
+MONTH           := $(word 1,$(subst ., ,$(word 2,$(subst _, ,$(_DATE_STR)))))
+DAY             := $(word 2,$(subst ., ,$(word 2,$(subst _, ,$(_DATE_STR)))))
+YEAR            := $(word 3,$(subst ., ,$(word 2,$(subst _, ,$(_DATE_STR)))))
+CALENDAR_DATE   := $(YEAR).$(MONTH).$(DAY)
+TIME_STAMP      := $(CALENDAR_DATE)_$(CLOCK_TIME)
 
 #----------------------------------------------------------------------------------------
 # Macros
@@ -19,22 +20,22 @@ uniq = $(eval _uniq := $1)$(strip $(foreach _,$(_uniq),$(if $(filter $_,$(_uniq)
 #----------------------------------------------------------------------------------------
 # Xilinx Tools
 #----------------------------------------------------------------------------------------
-export XILINX_VERSION := 2024.2
-export XILINX_HOME := /NAS/tools/Xilinx
+export XILINX_VERSION     := 2024.2
+export XILINX_HOME        := /NAS/tools/Xilinx
 export XILINX_VIVADO_HOME := $(XILINX_HOME)/Vivado/$(XILINX_VERSION)
 export XILINX_VIVADO_BIN  := $(XILINX_VIVADO_HOME)/bin
-export PATH := $(PATH):$(XILINX_VIVADO_BIN)
+export PATH               := $(PATH):$(XILINX_VIVADO_BIN)
 
 export XVLOG := $(XILINX_VIVADO_BIN)/xvlog
 export XELAB := $(XILINX_VIVADO_BIN)/xelab
-export XSIM := $(XILINX_VIVADO_BIN)/xsim
+export XSIM  := $(XILINX_VIVADO_BIN)/xsim
 
 #----------------------------------------------------------------------------------------
 # Questa Tools
 #----------------------------------------------------------------------------------------
-export QUESTA_HOME := /NAS/tools/QuestaSim
+export QUESTA_HOME     := /NAS/tools/QuestaSim
 export QUESTA_HOME_BIN := $(QUESTA_HOME)/linux_x86_64
-export PATH := $(PATH):$(QUESTA_HOME_BIN)
+export PATH            := $(PATH):$(QUESTA_HOME_BIN)
 
 export VLIB := $(abspath $(QUESTA_HOME_BIN)/vlib)
 export VMAP := $(abspath $(QUESTA_HOME_BIN)/vmap)
@@ -42,25 +43,56 @@ export VLOG := $(abspath $(QUESTA_HOME_BIN)/vlog)
 export VSIM := $(abspath $(QUESTA_HOME_BIN)/vsim)
 
 #----------------------------------------------------------------------------------------
+# Icarus Verilog Tools
+#----------------------------------------------------------------------------------------
+export IVERILOG := $(shell which iverilog 2>/dev/null)
+export VVP      := $(shell which vvp     2>/dev/null)
+
+#----------------------------------------------------------------------------------------
+# Verilator Tools
+#----------------------------------------------------------------------------------------
+export VERILATOR := $(shell which verilator 2>/dev/null)
+
+#----------------------------------------------------------------------------------------
 # Source Files
+# Consumers append to these via +=.  ALL_VERILOG_* are the canonical names
+# used by every simulator flow below.
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HDL_INCLUDE +=
-ALL_C_FILES +=
-ALL_VERILOG_HDL_FILES +=
-ALL_VERILOG_HVL_FILES +=
+ALL_C_FILES             +=
+ALL_VERILOG_HDL_FILES   +=
+ALL_VERILOG_HVL_FILES   +=
+
+# Derive convenience aliases so older Makefiles that set VERILOG_INCLUDE,
+# VERILOG_HDL_FILES, or VERILOG_HVL_FILES still feed into every flow.
+VERILOG_INCLUDE   ?= $(ALL_VERILOG_HDL_INCLUDE)
+VERILOG_HDL_FILES ?= $(ALL_VERILOG_HDL_FILES)
+VERILOG_HVL_FILES ?= $(ALL_VERILOG_HVL_FILES)
+C_INCLUDE         ?=
+C_FILES           ?= $(ALL_C_FILES)
+
+#----------------------------------------------------------------------------------------
+# .PHONY declarations
+#----------------------------------------------------------------------------------------
+.PHONY: clean clean_global display_tools display_directories display_files \
+        display_design_information open_waveforms \
+        iverilog_compile_for_simulation iverilog_command_line_simulation
 
 #----------------------------------------------------------------------------------------
 # Recipes
 #----------------------------------------------------------------------------------------
 clean_global : clean
-	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* *.log *.timestamp
+	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* *.log *.timestamp
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
+	@rm -rf obj_dir*
 
 display_tools : clean_global
-	@echo "[iVerilog]            $(shell which iverilog)"
-	@echo "[GTKWave]             $(shell which gtkwave)"  
-	@echo "[Vivado]              $(shell which vivado)"
-	@echo "[QuestaSim]           $(shell which vsim.exe)"
+	@echo "[iVerilog]            $(IVERILOG)"
+	@echo "[VVP]                 $(VVP)"
+	@echo "[Verilator]           $(VERILATOR)"
+	@echo "[GTKWave]             $(shell which gtkwave  2>/dev/null)"
+	@echo "[Vivado]              $(shell which vivado   2>/dev/null)"
+	@echo "[QuestaSim]           $(shell which vsim     2>/dev/null)"
 
 display_directories: display_tools
 	@echo "[IADTM_IP_DIRECTORY]  $(IADTM_IP_DIRECTORY)"
@@ -81,7 +113,6 @@ display_design_information: display_files
 # Xilinx Vivado Simulator (https://www.xilinx.com/products/design-tools/vivado.html)
 #----------------------------------------------------------------------------------------
 .xilinx.comp_sv.timestamp: display_design_information
-	touch .xilinx.comp_sv.timestamp
 	$(XVLOG) \
 		-uvm_version 1.2 \
 		-log xvlog_$(TOP_NAME)_tb.log \
@@ -105,6 +136,7 @@ display_design_information: display_files
 		$(VERILOG_HDL_FILES) \
 		$(VERILOG_HVL_FILES) \
 		| tee $(TOP_NAME)_xvlog.log;
+	touch $@
 
 ## https://docs.amd.com/r/en-US/ug900-vivado-logic-simulation/xsc-Compiler
 .xilinx.comp_c.timestamp: .xilinx.comp_sv.timestamp
@@ -118,10 +150,9 @@ display_design_information: display_files
 			$(C_FILES); \
 		mv ./xsim.dir/$(UNIT_NAME)/xsc/dpi.so dpi.so; \
 	fi
-	touch .xilinx.comp_c.timestamp
+	touch $@
 
 .xilinx.elab.timestamp: .xilinx.comp_c.timestamp
-	touch .xilinx.elab.timestamp
 	$(foreach top, $(TOPS), \
 		$(XELAB) \
 			-sv_lib dpi.so \
@@ -140,87 +171,182 @@ display_design_information: display_files
 			-top $(top)_tb glbl \
 			| tee $(top)_xelab.log; \
 	)
-
+	touch $@
 
 .xilinx.simulate.timestamp: .xilinx.elab.timestamp
-	touch .xilinx.simulate.timestamp
 	$(foreach top, $(TOPS), \
 		$(XSIM) \
 			-R \
 			$(top)_tb_snapshot \
 			| tee $(top)_xsim.log; \
 	)
-
+	touch $@
 
 .xilinx.gui_simulate.timestamp: .xilinx.elab.timestamp
-	touch .xilinx.simulate.timestamp
 	$(foreach top, $(TOPS), \
 		$(XSIM) \
 			--gui \
 			$(top)_tb_snapshot \
-			| tee $(top)_vsim.log; \
+			| tee $(top)_xsim_gui.log; \
 	)
-
+	touch $@
 
 #----------------------------------------------------------------------------------------
 # Questa Simulator (https://www.questasim.com/)
-#  > $(IP_NAME)_$(unit_name)_vlib.log
 #----------------------------------------------------------------------------------------
 .questa.create_libraries.timestamp: display_design_information
-	touch .questa.create_libraries.timestamp
 	touch modelsim.ini
 	$(VLIB) \
 		$(IP_NAME)_$(UNIT_NAME)_work
+	touch $@
 
 .questa.map_libraries.timestamp: .questa.create_libraries.timestamp
-	touch .questa.map_libraries.timestamp
 	$(VMAP) work $(IP_NAME)_$(UNIT_NAME)_work
+	touch $@
 
 .questa.comp_sv.timestamp: .questa.map_libraries.timestamp
-	touch .questa.comp_sv.timestamp
 	$(VLOG) \
 		-sv \
 		-64 \
 		-suppress 12110 \
-		$(addprefix +incdir+,$(ALL_VERILOG_INCLUDE)) \
+		$(addprefix +incdir+,$(VERILOG_INCLUDE)) \
 		+define+YEAR=$(YEAR) \
 		+define+MONTH=$(MONTH) \
 		+define+DAY=$(DAY) \
 		+define+HOUR=$(HOUR) \
 		+define+MINUTE=$(MINUTE) \
 		+define+SECOND=$(SECOND) \
-		$(ALL_VERILOG_HDL_FILES) \
-		$(ALL_VERILOG_HVL_FILES)
+		$(VERILOG_HDL_FILES) \
+		$(VERILOG_HVL_FILES)
+	touch $@
 
 .questa.simulate.timestamp: .questa.comp_sv.timestamp
-	touch .questa.simulate.timestamp
 	$(foreach top, $(TOPS), \
 		$(VSIM) \
-			-work $(IP_NAME)_$(unit_name)_work \
+			-work $(IP_NAME)_$(UNIT_NAME)_work \
 			-gN=$(WIDTH) \
 			-c \
-			-title "$(IP_NAME)_$(top_name)" \
+			-title "$(IP_NAME)_$(top)" \
 			-do "run -all;" \
 			-voptargs=+acc \
 			-t ns \
-			$(top_name)_tb \
-			| tee $(IP_NAME)_$(top_name)_vsim.log; \
+			$(top)_tb \
+			| tee $(IP_NAME)_$(top)_vsim.log; \
 	)
+	touch $@
+
+.questa.gui_simulate.timestamp: .questa.comp_sv.timestamp
+	$(foreach top, $(TOPS), \
+		$(VSIM) \
+			-work $(IP_NAME)_$(UNIT_NAME)_work \
+			-gN=$(WIDTH) \
+			-title "$(IP_NAME)_$(top)" \
+			-do "log -r /*; run -all;" \
+			-voptargs=+acc \
+			-t ns \
+			$(top)_tb \
+			| tee $(IP_NAME)_$(top)_vsim_gui.log; \
+	)
+	touch $@
 
 #----------------------------------------------------------------------------------------
 # iVerilog simulator (https://iverilog.icarus.com/)
 #----------------------------------------------------------------------------------------
-iverilog_compile_for_simulation: display_design_information
-	iverilog \
-		-g2005-sv \
-		$(VERILOG_INCLUDE) \
-		-s $(top_name)_tb \
-		-o $(top_name)_tb \
-		$(VERILOG_HVL_FILES) \
-		$(VERILOG_HDL_FILES)
+.iverilog.compile.timestamp: display_design_information
+	$(foreach top, $(TOPS), \
+		$(IVERILOG) \
+			-g2012 \
+			-Wall \
+			$(addprefix -I,$(VERILOG_INCLUDE)) \
+			-DYEAR=$(YEAR) \
+			-DMONTH=$(MONTH) \
+			-DDAY=$(DAY) \
+			-DHOUR=$(HOUR) \
+			-DMINUTE=$(MINUTE) \
+			-DSECOND=$(SECOND) \
+			-s $(top)_tb \
+			-o $(top)_tb.vvp \
+			$(VERILOG_HDL_FILES) \
+			$(VERILOG_HVL_FILES) \
+			| tee $(top)_iverilog.log; \
+	)
+	touch $@
 
-iverilog_command_line_simulation : iverilog_compile_for_simulation
-	$(shell ./$(top_name)_tb)
+.iverilog.simulate.timestamp: .iverilog.compile.timestamp
+	$(foreach top, $(TOPS), \
+		$(VVP) \
+			-n \
+			$(top)_tb.vvp \
+			| tee $(top)_vvp.log; \
+	)
+	touch $@
+
+.iverilog.lint.timestamp: display_design_information
+	$(foreach top, $(TOPS), \
+		$(IVERILOG) \
+			-g2012 \
+			-Wall \
+			-t null \
+			$(addprefix -I,$(VERILOG_INCLUDE)) \
+			-s $(top)_tb \
+			$(VERILOG_HDL_FILES) \
+			$(VERILOG_HVL_FILES) \
+			| tee $(top)_iverilog_lint.log; \
+	)
+	touch $@
+
+# Legacy aliases
+iverilog_compile_for_simulation: .iverilog.compile.timestamp
+iverilog_command_line_simulation: .iverilog.simulate.timestamp
+
+#----------------------------------------------------------------------------------------
+# Verilator (https://www.veripool.org/verilator/)
+#----------------------------------------------------------------------------------------
+.verilator.lint.timestamp: display_design_information
+	$(foreach top, $(TOPS), \
+		$(VERILATOR) \
+			--lint-only \
+			--Wall \
+			-sv \
+			--timing \
+			$(addprefix -I,$(VERILOG_INCLUDE)) \
+			--top-module $(top) \
+			$(VERILOG_HDL_FILES) \
+			2>&1 | tee $(top)_verilator_lint.log; \
+	)
+	touch $@
+
+.verilator.compile.timestamp: display_design_information
+	$(foreach top, $(TOPS), \
+		$(VERILATOR) \
+			--binary \
+			--Wall \
+			-sv \
+			--timing \
+			--trace \
+			-j $(shell nproc 2>/dev/null || echo 4) \
+			$(addprefix -I,$(VERILOG_INCLUDE)) \
+			-DYEAR=$(YEAR) \
+			-DMONTH=$(MONTH) \
+			-DDAY=$(DAY) \
+			-DHOUR=$(HOUR) \
+			-DMINUTE=$(MINUTE) \
+			-DSECOND=$(SECOND) \
+			--top-module $(top)_tb \
+			--Mdir obj_dir_$(top) \
+			-o V$(top)_tb \
+			$(VERILOG_HDL_FILES) \
+			$(VERILOG_HVL_FILES) \
+			2>&1 | tee $(top)_verilator_compile.log; \
+	)
+	touch $@
+
+.verilator.simulate.timestamp: .verilator.compile.timestamp
+	$(foreach top, $(TOPS), \
+		./obj_dir_$(top)/V$(top)_tb \
+			| tee $(top)_verilator_sim.log; \
+	)
+	touch $@
 
 #----------------------------------------------------------------------------------------
 # GTKWave waveform viewer (https://gtkwave.sourceforge.io/)

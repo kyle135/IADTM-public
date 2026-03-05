@@ -19,7 +19,7 @@ GLS_ENABLE                     := 0
 ENABLE_C_MODEL                 := 0
 # Bring in all of our dependencies
 include $(IP_DIRECTORY)/inc/Tools.mk
-include $(IP_DIRECTORY)/units/$(unit_name)/inc/$(unit_name)Filelist.mk
+include $(IP_DIRECTORY)/units/$(unit_name)/inc/$(unit_name)_filelist.mk
 
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
