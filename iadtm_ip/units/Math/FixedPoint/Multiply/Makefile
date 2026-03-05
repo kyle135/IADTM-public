@@ -42,3 +42,5 @@ clean:
 
 questa_all: .questa.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
+
+.PHONY: clean questa_all xilinx_all

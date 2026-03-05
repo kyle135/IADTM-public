@@ -47,4 +47,4 @@ xilinx_all: .xilinx.simulate.timestamp
 
 # Synthesize
 synthesize_design: clean_global
-
+.PHONY: clean questa_all xilinx_all synthesize_design

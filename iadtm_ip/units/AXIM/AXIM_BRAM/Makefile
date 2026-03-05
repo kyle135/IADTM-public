@@ -34,7 +34,7 @@ VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
 #----------------------------------------------------------------------------------------
 # Clean
 clean:
-	-rm -f $(fpga_name)_$(top_name)_tb
+	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
 	-rm -f *.vcd.fst
 	-rm -f *.jou
@@ -47,3 +47,5 @@ clean:
 # Simulate
 iverilog_all: iverilog_command_line_simulation
 xilinx_all: .xilinx.simulate.timestamp
+
+.PHONY: clean iverilog_all xilinx_all

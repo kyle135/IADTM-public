@@ -20,15 +20,13 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 #----------------------------------------------------------------------------------------
 # Design variables
-unit_name        := BasicCombinationalLogic
-top_name         := BitWise
 IP_NAME          := BasicCombinationalLogic
 UNIT_NAME        := BitWise
 TOP_NAME         := BitWise
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(unit_name)/$(top_name)/inc/$(top_name)_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 TOPS               := $(TOP_NAME)
@@ -46,7 +44,7 @@ VERILOG_HVL_FILES  := $(sort $(ALL_VERILOG_HVL_FILES))
 #----------------------------------------------------------------------------------------
 # Clean
 clean:
-	-rm -f $(fpga_name)_$(top_name)_tb
+	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
 	-rm -f *.vcd.fst
 	-rm -f *.jou
@@ -60,3 +58,5 @@ clean:
 # Simulate
 iverilog_all: iverilog_command_line_simulation
 xilinx_all: .xilinx.simulate.timestamp
+
+.PHONY: clean iverilog_all xilinx_all
