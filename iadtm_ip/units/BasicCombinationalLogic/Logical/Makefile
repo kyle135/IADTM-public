@@ -22,7 +22,7 @@ UNIT_NAME               := Logical
 WORK_DIRECTORY          := $(IP_DIRECTORY)/$(IP_NAME)/units/$(UNIT_NAME)
 
 include $(IP_DIRECTORY)/inc/Tools.mk
-include $(WORK_DIRECTORY)/inc/$(UNIT_NAME)Filelist.mk
+include $(WORK_DIRECTORY)/inc/$(UNIT_NAME)_filelist.mk
 
 VERILOG_HDL_FILES       := $(LOGICAL_VERILOG_HDL_FILES)
 VERILOG_HVL_FILES       := $(LOGICAL_VERILOG_HVL_FILES)

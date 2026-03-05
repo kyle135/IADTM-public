@@ -28,7 +28,7 @@ IP_NAME                 := BasicSynchronousLogic
 WORK_DIRECTORY          := $(IP_DIRECTORY)/$(IP_NAME)
 
 include $(IP_DIRECTORY)/inc/Tools.mk
-include $(WORK_DIRECTORY)/inc/$(IP_NAME)Filelist.mk
+include $(WORK_DIRECTORY)/inc/$(IP_NAME)_filelist.mk
 
 VERILOG_HDL_FILES       := $(BASICSYNCHRONOUSLOGIC_VERILOG_HDL_FILES)
 VERILOG_HVL_FILES       := $(BASICSYNCHRONOUSLOGIC_VERILOG_HVL_FILES)

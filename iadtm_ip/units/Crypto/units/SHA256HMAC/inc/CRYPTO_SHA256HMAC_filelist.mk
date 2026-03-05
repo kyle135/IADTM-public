@@ -10,7 +10,7 @@ CRYPTO_SHA256HMAC_HDL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/Crypto/
 CRYPTO_SHA256HMAC_HDL_INCLUDE := $(abspath $(IADTM_IP_DIRECTORY)/units/Crypto/units/SHA256HMAC/inc)
 #----------------------------------------------------------------------------------------
 #
-include $(IADTM_IP_DIRECTORY)/units/Crypto/units/common/inc/CRYPTO_COMMONFilelist.mk
+include $(IADTM_IP_DIRECTORY)/units/Crypto/units/common/inc/CRYPTO_COMMON_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_HDL_INCLUDE += -incdir $(CRYPTO_SHA256HMAC_HDL_INCLUDE)
