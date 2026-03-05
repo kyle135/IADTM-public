@@ -2,11 +2,10 @@
 # Globalism
 CURRENT_MAKEFILE             := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY           := $(dir $(CURRENT_MAKEFILE))
-IADTM_IP_DIRECTORY           := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-TWOSTAGESYNCHRONIZER_HDL_DIRECTORY   := $(abspath $(IADTM_IP_DIRECTORY)/units/Synchronizer/TwoStageSynchronizer/hdl)
-TWOSTAGESYNCHRONIZER_HDL_INCLUDE     := $(abspath $(IADTM_IP_DIRECTORY)/units/Synchronizer/TwoStageSynchronizer/inc)
+TWOSTAGESYNCHRONIZER_HDL_DIRECTORY   := $(abspath $(MAKEFILE_DIRECTORY)/../hdl)
+TWOSTAGESYNCHRONIZER_HDL_INCLUDE     := $(abspath $(MAKEFILE_DIRECTORY))
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_INCLUDE   += $(TWOSTAGESYNCHRONIZER_HDL_INCLUDE)

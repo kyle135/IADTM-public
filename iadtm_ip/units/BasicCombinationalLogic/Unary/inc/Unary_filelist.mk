@@ -14,7 +14,7 @@ export UNARY_HVL_DIRECTORY          := $(abspath $(UNARY_INC_MAKEFILE_DIRECTORY)
 export UNARY_MODELING               := \
     DataFlow \
     Structural \
-    Behvioral
+    Behavioral
 
 export UNARY_TOPS                   := \
     UnaryAND \

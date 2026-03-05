@@ -12,7 +12,7 @@ export LOGICAL_HDL_DIRECTORY          := $(abspath $(LOGICAL_INC_MAKEFILE_DIRECT
 export LOGICAL_HVL_DIRECTORY          := $(abspath $(LOGICAL_INC_MAKEFILE_DIRECTORY)/../hvl)
 
 export LOGICAL_MODELING               := \
-    Behvioral \
+    Behavioral \
     DataFlow \
     Structural
 

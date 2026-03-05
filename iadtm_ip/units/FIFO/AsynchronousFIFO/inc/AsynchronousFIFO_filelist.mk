@@ -9,9 +9,9 @@ ASYNCHRONOUSFIFO_HDL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/Asy
 ASYNCHRONOUSFIFO_HVL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/hvl)
 ASYNCHRONOUSFIFO_HDL_INCLUDE   := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/inc)
 
-include $(IADTM_IP_DIRECTORY)/units/Code/GrayCode/inc/GrayCode_filelist.mk
-include $(IADTM_IP_DIRECTORY)/units/Synchronizer/TwoStageSynchronizer/inc/TwoStageSynchronizer_filelist.mk
-include $(IADTM_IP_DIRECTORY)/units/Counter/inc/Counter_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/BasicCombinationalLogic/Code/GrayCode/inc/GrayCode_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/BasicSynchronousLogic/Synchronizer/TwoStageSynchronizer/inc/TwoStageSynchronizer_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/BasicSynchronousLogic/Counter/inc/Counter_filelist.mk
 include $(IADTM_IP_DIRECTORY)/units/Memory/SimpleDualPortMemory/inc/SimpleDualPortMemory_filelist.mk
 
 #----------------------------------------------------------------------------------------

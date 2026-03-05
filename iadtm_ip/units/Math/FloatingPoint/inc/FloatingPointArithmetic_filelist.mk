@@ -27,7 +27,8 @@ FLOATINGPOINTARITHMETIC_HVL_DIRECTORY := $(abspath $(FLOATINGPOINTARITHMETIC_INC
 FLOATINGPOINTARITHMETIC_INCLUDE := $(abspath $(FLOATINGPOINTARITHMETIC_INC_MAKEFILE_DIRECTORY)/inc)
 #----------------------------------------------------------------------------------------
 # Inclusionism
-include $(FLOATINGPOINTARITHMETIC_DIRECTORY)/units/Add/inc/AddFilelist.mk
+# TODO: Add/inc/Add_filelist.mk does not exist yet
+# include $(FLOATINGPOINTARITHMETIC_DIRECTORY)/units/Add/inc/Add_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_INCLUDE += $(FLOATINGPOINTARITHMETIC_INCLUDE)

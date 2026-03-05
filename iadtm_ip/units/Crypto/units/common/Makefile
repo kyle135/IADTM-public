@@ -32,8 +32,8 @@ GLS_ENABLE              := 0
 ENABLE_C_MODEL          := 0
 # Bring in all of our dependencies
 include $(XONA_IP_DIRECTORY)/inc/Tools.mk
-include $(XONA_IP_DIRECTORY)/units/$(unit_name)/units/$(top_name)/inc/$(UNIT_NAME)_$(TOP_NAME)Filelist.mk
-include $(XONA_VIP_DIRECTORY)/units/$(unit_name)/units/$(top_name)/inc/$(UNIT_NAME)_$(TOP_NAME)Filelist.mk
+include $(XONA_IP_DIRECTORY)/units/$(unit_name)/units/$(top_name)/inc/$(UNIT_NAME)_$(TOP_NAME)_filelist.mk
+include $(XONA_VIP_DIRECTORY)/units/$(unit_name)/units/$(top_name)/inc/$(UNIT_NAME)_$(TOP_NAME)_filelist.mk
 # [TO-DO] Once the Makefile system is bullet proof we can remove this.
 export unit_name       := Crypto
 export top_name        := common
