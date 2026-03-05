@@ -12,13 +12,14 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 #------------------------------------------------------------------------------
 # Design variables
-UNIT_NAME := APB
+IP_NAME := APB
+UNIT_NAME := APBMemoryInterface
 TOP_NAME := APBMemoryInterface
 
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(UNIT_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 #------------------------------------------------------------------------------
 # HDL/HVL ingredients
 C_INCLUDE := $(call uniq, $(ALL_C_INCLUDE))

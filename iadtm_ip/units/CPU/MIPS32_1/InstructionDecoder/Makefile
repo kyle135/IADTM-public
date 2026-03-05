@@ -16,12 +16,13 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Design variables
-UNIT_NAME := CPU/MIPS32_1
+IP_NAME := CPU
+UNIT_NAME := MIPS32_1
 TOP_NAME := InstructionDecoder
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(UNIT_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 TOPS := $(sort $(INSTRUCTIONDECODER_TOPS))
