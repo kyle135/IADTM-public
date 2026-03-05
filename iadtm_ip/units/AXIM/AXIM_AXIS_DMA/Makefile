@@ -11,8 +11,6 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY        := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
-export unit_name        := AXIM
-export top_name         := AXIM_To_AXIS_DMA
 IP_NAME                 := AXIM
 UNIT_NAME               := AXIM_AXIS_DMA
 TOP_NAME                := AXIM_To_AXIS_DMA
@@ -24,7 +22,7 @@ include $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/AXIM_AXIS_DMA/inc/AXIM_To_AXI
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------
-TOPS                    := $(top_name)
+TOPS                    := $(TOP_NAME)
 VERILOG_INCLUDE         := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES       := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES       := $(sort $(ALL_VERILOG_HVL_FILES))
@@ -37,7 +35,7 @@ VERILOG_HVL_FILES       := $(sort $(ALL_VERILOG_HVL_FILES))
 #----------------------------------------------------------------------------------------
 # Clean
 clean:
-	-rm -f $(fpga_name)_$(top_name)_tb
+	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
 	-rm -f *.vcd.fst
 	-rm -f *.jou
@@ -53,3 +51,4 @@ xilinx_all: .xilinx.simulate.timestamp
 
 # Synthesize
 synthesize_design: clean_global
+.PHONY: clean iverilog_all xilinx_all synthesize_design

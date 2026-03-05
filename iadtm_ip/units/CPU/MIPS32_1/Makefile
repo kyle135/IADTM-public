@@ -35,7 +35,7 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 clean:
 	-rm -f .*.timestamp
 	-rm -rf work
-	-rm -f $(top_name)_tb
+	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
 	-rm -f *.vcd.fst
 	-rm -f *.jou
