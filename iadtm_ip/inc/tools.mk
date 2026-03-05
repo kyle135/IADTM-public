@@ -83,6 +83,7 @@ C_FILES           ?= $(ALL_C_FILES)
 .PHONY: clean clean_global display_tools display_directories display_files \
         display_design_information open_waveforms \
         iverilog_compile_for_simulation iverilog_command_line_simulation \
+        iverilog_all questa_all xilinx_all synthesize_design \
         yosys_synth yosys_show
 
 #----------------------------------------------------------------------------------------

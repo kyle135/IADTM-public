@@ -1,41 +1,37 @@
 #------------------------------------------------------------------------------
 # Define System Variables
 #------------------------------------------------------------------------------
-export SHELL                   := /bin/bash
-export WHOAMI                  := $(shell whoami)
-export HOST_TYPE               := $(shell arch)
+SHELL                          := /bin/bash
+WHOAMI                         := $(shell whoami)
+HOST_TYPE                      := $(shell arch)
 #------------------------------------------------------------------------------
 # Find our top-level paths
 #------------------------------------------------------------------------------
-export THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
-export THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-export IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
+THIS_MAKEFILE                  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+THIS_MAKEFILE_DIRECTORY        := $(dir $(THIS_MAKEFILE))
+IADTM_IP_DIRECTORY             := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME                        := DSP
 UNIT_NAME                      := DDS
 TOP_NAME                       := DDS
-TOPS                           := $(top_name)
-export WORK_DIRECTORY          := $(IADTM_IP_DIRECTORY)/units/DSP/DDS
-# What is it we are testing/building?
-export unit_name               := DDS
-export top_name                := DDS
+TOPS                           := $(TOP_NAME)
 # Global directives
 GLS_ENABLE                     := 0
 ENABLE_C_MODEL                 := 0
 # Bring in all of our dependencies
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-include $(IADTM_IP_DIRECTORY)/units/DSP/$(unit_name)/inc/$(unit_name)_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/DSP/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
 
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------
-export VERILOG_HDL_INCLUDE     := $(call uniq,$(ALL_VERILOG_HDL_INCLUDE))
-export VERILOG_HVL_INCLUDE     := $(call uniq,$(ALL_VERILOG_HVL_INCLUDE))
+VERILOG_HDL_INCLUDE            := $(call uniq,$(ALL_VERILOG_HDL_INCLUDE))
+VERILOG_HVL_INCLUDE            := $(call uniq,$(ALL_VERILOG_HVL_INCLUDE))
 
-export VERILOG_HDL_FILES       := $(call uniq,$(ALL_VERILOG_HDL_FILES))
-export VERILOG_HVL_FILES       := $(call uniq,$(ALL_VERILOG_HVL_FILES))
+VERILOG_HDL_FILES              := $(call uniq,$(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES              := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 
-export VHDL_HDL_FILES          := $(call uniq,$(ALL_VDHL_HDL_FILES))
-export VHDL_HVL_FILES          := $(call uniq,$(ALL_VHDL_HVL_FILES))
+VHDL_HDL_FILES                 := $(call uniq,$(ALL_VDHL_HDL_FILES))
+VHDL_HVL_FILES                 := $(call uniq,$(ALL_VHDL_HVL_FILES))
 
 #----------------------------------------------------------------------------------------
 # Test Parameters
@@ -58,3 +54,5 @@ generate:
 validate_tones:
 	-rm -rf *.png
 	python3 ./doc/ValidateWaves.py
+
+.PHONY: clean xilinx_all generate validate_tones

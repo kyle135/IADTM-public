@@ -36,7 +36,7 @@ TOPS := $(TOP_NAME)
 clean:
 	-rm -f .*.timestamp
 	-rm -rf work
-	-rm -f $(top_name)_tb
+	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
 	-rm -f *.vcd.fst
 	-rm -f *.jou
@@ -56,3 +56,4 @@ xilinx_all: .xilinx.simulate.timestamp
 
 # Synthesize
 synthesize_design: clean_global
+.PHONY: clean xilinx_all synthesize_design

@@ -35,3 +35,5 @@ questa_all: .questa.simulate.timestamp
 synthesize_design: clean
 	yosys -q -c syn/ALU.tcl > FIXEDPOINTARITHMETIC_syn.log
 
+.PHONY: clean xilinx_all questa_all synthesize_design
+
