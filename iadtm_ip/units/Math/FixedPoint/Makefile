@@ -24,6 +24,7 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 
 IP_NAME   := Math
 UNIT_NAME := FixedPoint
+TOP_NAME  := FixedPoint
 
 #------------------------------------------------------------------------------
 # Include necessary files
@@ -137,7 +138,7 @@ clean_all: clean yosys_clean
 #------------------------------------------------------------------------------
 # Simulation targets
 #------------------------------------------------------------------------------
-questa_all: questa.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 
 .PHONY: clean yosys_clean clean_all yosys_all questa_all xilinx_all \
