@@ -21,6 +21,8 @@ module MIPS32_1_tb;
     `include "uvm_macros.svh"
     import MIPS32_1_hdl_pkg::*;
     import MIPS32_1_hvl_pkg::*;
+    import DataMemoryHDL_pkg::*;
+    import InstructionMemoryHDL_pkg::*;
 
     //-------------------------------------------------------------------------
     // Parameters
@@ -103,6 +105,26 @@ module MIPS32_1_tb;
         .clk ( clk )
     );
 
+    //-------------------------------------------------------------------------
+    // DataMemory Interface (ACTIVE — drives AHB slave responses)
+    //-------------------------------------------------------------------------
+    DataMemoryInterface #( .A ( A ), .D ( D ) ) datamem_intf ( .clk ( clk ) );
+
+    //-------------------------------------------------------------------------
+    // InstructionMemory Interface (ACTIVE — drives AHB slave responses)
+    //-------------------------------------------------------------------------
+    InstructionMemoryInterface
+    #(  //------------------------------------//-----------------------------------------
+        // Parameters                        //
+        //------------------------------------//-----------------------------------------
+        .A          ( A ), 
+        .D          ( D ))
+    instrmem_intf
+    (   //------------------------------------//-----------------------------------------
+        // Global Signals                     //  
+        //------------------------------------//-----------------------------------------
+        .clk    ( clk ));    
+
     //=========================================================================
     // DUT Instantiation
     //=========================================================================
@@ -121,33 +143,29 @@ module MIPS32_1_tb;
         //---------------------------------------------------------------------
         // AHB-Lite Instruction Interface
         //---------------------------------------------------------------------
-        .i_HSEL             ( mips_intf.i_HSEL      ),
-        .i_HWRITE           ( mips_intf.i_HWRITE    ),
-        .i_HTRANS           ( mips_intf.i_HTRANS    ),
-        .i_HSIZE            ( mips_intf.i_HSIZE     ),
-        .i_HPROT            ( mips_intf.i_HPROT     ),
-        .i_HADDR            ( mips_intf.i_HADDR     ),
-        .i_HWDATA           ( mips_intf.i_HWDATA    ),
-        .i_HRDATA           ( mips_intf.i_HRDATA    ),
-        .i_HREADY           ( mips_intf.i_HREADY    ),
+        .i_HSEL             ( instrmem_intf.HSEL    ),
+        .i_HWRITE           ( instrmem_intf.HWRITE  ),
+        .i_HTRANS           ( instrmem_intf.HTRANS  ),
+        .i_HSIZE            ( instrmem_intf.HSIZE   ),
+        .i_HPROT            ( instrmem_intf.HPROT   ),
+        .i_HADDR            ( instrmem_intf.HADDR   ),
+        .i_HWDATA           ( instrmem_intf.HWDATA  ),
+        .i_HRDATA           ( instrmem_intf.HRDATA  ),
+        .i_HREADY           ( instrmem_intf.HREADY  ),
         //---------------------------------------------------------------------
         // AHB-Lite Data Memory Interface
         //---------------------------------------------------------------------
-        .d_HSEL             ( mips_intf.d_HSEL      ),
-        .d_HWRITE           ( mips_intf.d_HWRITE    ),
-        .d_HTRANS           ( mips_intf.d_HTRANS    ),
-        .d_HSIZE            ( mips_intf.d_HSIZE     ),
-        .d_HPROT            ( mips_intf.d_HPROT     ),
-        .d_HADDR            ( mips_intf.d_HADDR     ),
-        .d_HWDATA           ( mips_intf.d_HWDATA    ),
-        .d_HRDATA           ( mips_intf.d_HRDATA    ),
-        .d_HREADY           ( mips_intf.d_HREADY    )
+        .d_HSEL             ( datamem_intf.HSEL     ),
+        .d_HWRITE           ( datamem_intf.HWRITE   ),
+        .d_HTRANS           ( datamem_intf.HTRANS   ),
+        .d_HSIZE            ( datamem_intf.HSIZE    ),
+        .d_HPROT            ( datamem_intf.HPROT    ),
+        .d_HADDR            ( datamem_intf.HADDR    ),
+        .d_HWDATA           ( datamem_intf.HWDATA   ),
+        .d_HRDATA           ( datamem_intf.HRDATA   ),
+        .d_HREADY           ( datamem_intf.HREADY   )
     );
 
-    //=========================================================================
-    // Passive Interface Connections — ALU
-    // Connects ALU_Interface signals to DUT internal ALU signals via
-    // hierarchical references. Only the Monitor reads these (passive mode).
     //=========================================================================
     assign alu_intf.rstn                = mips_intf.rstn;
     // ALU Inputs (from RD stage → ALU)
@@ -166,15 +184,6 @@ module MIPS32_1_tb;
     assign alu_intf.rd_b_dat            = u_DUT.rd_b_dat;
     assign alu_intf.rd_c_dat            = u_DUT.rd_c_dat;
     assign alu_intf.rd_h_dat            = u_DUT.rd_h_dat;
-    assign alu_intf.rd_l_dat            = u_DUT.rd_l_dat;
-    // ALU Outputs (EX stage results)
-    assign alu_intf.ex_c_adr            = u_DUT.ex_c_adr;
-    assign alu_intf.ex_c_dat            = u_DUT.ex_c_dat;
-    assign alu_intf.ex_c_val            = u_DUT.ex_c_val;
-    assign alu_intf.ex_h_dat            = u_DUT.ex_h_dat;
-    assign alu_intf.ex_h_val            = u_DUT.ex_h_val;
-    assign alu_intf.ex_l_dat            = u_DUT.ex_l_dat;
-    assign alu_intf.ex_l_val            = u_DUT.ex_l_val;
     assign alu_intf.ex_o_val            = u_DUT.ex_o_val;
     assign alu_intf.ex_z_val            = u_DUT.ex_z_val;
 
@@ -187,15 +196,6 @@ module MIPS32_1_tb;
     assign pc_intf.Instruction          = u_DUT.rd_Instruction;
     assign pc_intf.Zero                 = 1'b0;  // Matches DUT stub (TODO: branch comparator)
     assign pc_intf.Jump                 = u_DUT.rd_Jump;
-    assign pc_intf.Branch               = u_DUT.rd_Branch;
-    assign pc_intf.JumpTarget           = u_DUT.rd_a_dat;  // GPR[rs] for JR/JALR
-    // PC Output
-    assign pc_intf.ProgramCounter       = u_DUT.if_ProgramCounter;
-
-    //=========================================================================
-    // Passive Interface Connections — InstructionDecoder
-    // Connects InstructionDecoder_Interface to DUT internal ID pipeline signals.
-    //=========================================================================
     assign idec_intf.rstn               = mips_intf.rstn;
     // Pipeline Control
     assign idec_intf.if_Stall           = u_DUT.if_Stall;
@@ -305,6 +305,11 @@ module MIPS32_1_tb;
             null, "*", "id_intf", idec_intf);
         uvm_config_db#(virtual Registers_Interface)::set(
             null, "*", "reg_intf", reg_intf);
+            // DataMemory and InstructionMemory interfaces for UVM agents
+            uvm_config_db#(virtual DataMemoryInterface)::set(
+                null, "*", "datamem_intf", datamem_intf);
+            uvm_config_db#(virtual InstructionMemoryInterface)::set(
+                null, "*", "instrmem_intf", instrmem_intf);
 
         //---------------------------------------------------------------------
         // Launch UVM Test
