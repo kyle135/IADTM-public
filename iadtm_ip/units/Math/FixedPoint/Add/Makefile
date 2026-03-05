@@ -41,5 +41,5 @@ clean:
 	-rm -rf xsim.dir
 
 
-questa_all: questa.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp

@@ -13,6 +13,9 @@ IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
 export unit_name        := AXIS
 export top_name         := AXIS_To_FIFO
+IP_NAME                 := AXIS
+UNIT_NAME               := AXIS_To_FIFO
+TOP_NAME                := AXIS_To_FIFO
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(unit_name)/$(top_name)/inc/$(top_name)_filelist.mk)
@@ -20,6 +23,7 @@ include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(unit_name)/$(top_name)/inc/$(to
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------
+TOPS                    := $(top_name)
 VERILOG_INCLUDE         := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES       := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES       := $(sort $(ALL_VERILOG_HVL_FILES))
@@ -43,8 +47,8 @@ clean:
 	-rm -rf xsim.dir
 
 # Simulate
-# iverilog_all: iverilog_command_line_simulation
-xilinx_all: .simulate.timestamp
+# iverilog_all: .iverilog.simulate.timestamp
+xilinx_all: .xilinx.simulate.timestamp
 
 # # Synthesize
 # synthesize_design: clean_global

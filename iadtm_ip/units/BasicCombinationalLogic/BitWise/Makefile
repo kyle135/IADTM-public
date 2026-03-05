@@ -22,6 +22,9 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 # Design variables
 unit_name        := BasicCombinationalLogic
 top_name         := BitWise
+IP_NAME          := BasicCombinationalLogic
+UNIT_NAME        := BitWise
+TOP_NAME         := BitWise
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

@@ -41,5 +41,5 @@ clean:
 	-rm -f *.so
 
 
-questa_all: questa.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
