@@ -12,7 +12,7 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 
 IP_NAME := Math
-UNIT_NAME := FixedPointArithmetic
+UNIT_NAME := FixedPoint
 TOP_NAME := Divide
 
 #------------------------------------------------------------------------------
@@ -40,5 +40,5 @@ clean:
 	-rm -rf xsim.dir
 
 
-questa_all: questa.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp

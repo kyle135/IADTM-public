@@ -8,18 +8,22 @@ HOST_TYPE               := $(shell arch)
 # Find our top-level paths
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IADTM_IP_DIRECTORY            := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
+IADTM_IP_DIRECTORY            := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IADTM_VIP_DIRECTORY           := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
-export unit_name        := Synchronizer
+export unit_name        := TwoStageSynchronizer
 export top_name         := TwoStageSynchronizer
+IP_NAME                 := BasicSynchronousLogic
+UNIT_NAME               := TwoStageSynchronizer
+TOP_NAME                := TwoStageSynchronizer
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(unit_name)/$(top_name)/inc/$(top_name)_filelist.mk)
-include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(unit_name)/$(top_name)/inc/$(top_name)_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/BasicSynchronousLogic/Synchronizer/$(top_name)/inc/$(top_name)_filelist.mk)
+-include $(abspath $(IADTM_VIP_DIRECTORY)/units/BasicSynchronousLogic/Synchronizer/$(top_name)/inc/$(top_name)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------
+TOPS                    := $(top_name)
 VERILOG_INCLUDE         := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES       := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES       := $(sort $(ALL_VERILOG_HVL_FILES))
@@ -43,9 +47,8 @@ clean:
 	-rm -rf xsim.dir
 
 # Simulate
-# Simulate
-iverilog_all: iverilog_command_line_simulation
-xilinx_all: .simulate.timestamp
+iverilog_all: .iverilog.simulate.timestamp
+xilinx_all: .xilinx.simulate.timestamp
 
 # Synthesize
 synthesize_design: clean_global

@@ -54,6 +54,12 @@ export VVP      := $(shell which vvp     2>/dev/null)
 export VERILATOR := $(shell which verilator 2>/dev/null)
 
 #----------------------------------------------------------------------------------------
+# Yosys Synthesis Tools (https://yosyshq.net/yosys/)
+#----------------------------------------------------------------------------------------
+export YOSYS := $(shell which yosys 2>/dev/null)
+export YOSYS_SMT := $(shell which yosys-smtbmc 2>/dev/null)
+
+#----------------------------------------------------------------------------------------
 # Source Files
 # Consumers append to these via +=.  ALL_VERILOG_* are the canonical names
 # used by every simulator flow below.
@@ -76,13 +82,14 @@ C_FILES           ?= $(ALL_C_FILES)
 #----------------------------------------------------------------------------------------
 .PHONY: clean clean_global display_tools display_directories display_files \
         display_design_information open_waveforms \
-        iverilog_compile_for_simulation iverilog_command_line_simulation
+        iverilog_compile_for_simulation iverilog_command_line_simulation \
+        yosys_synth yosys_show
 
 #----------------------------------------------------------------------------------------
 # Recipes
 #----------------------------------------------------------------------------------------
 clean_global : clean
-	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* *.log *.timestamp
+	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .yosys* *.log *.timestamp
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
 	@rm -rf obj_dir*
 
@@ -90,6 +97,7 @@ display_tools : clean_global
 	@echo "[iVerilog]            $(IVERILOG)"
 	@echo "[VVP]                 $(VVP)"
 	@echo "[Verilator]           $(VERILATOR)"
+	@echo "[Yosys]               $(YOSYS)"
 	@echo "[GTKWave]             $(shell which gtkwave  2>/dev/null)"
 	@echo "[Vivado]              $(shell which vivado   2>/dev/null)"
 	@echo "[QuestaSim]           $(shell which vsim     2>/dev/null)"
@@ -347,6 +355,43 @@ iverilog_command_line_simulation: .iverilog.simulate.timestamp
 			| tee $(top)_verilator_sim.log; \
 	)
 	touch $@
+
+#----------------------------------------------------------------------------------------
+# Yosys Synthesis (https://yosyshq.net/yosys/)
+#----------------------------------------------------------------------------------------
+# YOSYS_SYNTH_OPTS: Override to target a specific FPGA family.
+#   e.g.  YOSYS_SYNTH_OPTS := -p "synth_ice40 -top $(1) -json $(1).json"
+#         YOSYS_SYNTH_OPTS := -p "synth_xilinx -top $(1) -json $(1).json"
+#         YOSYS_SYNTH_OPTS := -p "synth_ecp5 -top $(1) -json $(1).json"
+# Default uses generic "synth" (technology-independent).
+YOSYS_SYNTH_CMD ?= synth
+
+.yosys.synth.timestamp: display_design_information
+	$(foreach top, $(TOPS), \
+		$(YOSYS) \
+			-q \
+			$(addprefix -D,YEAR=$(YEAR) MONTH=$(MONTH) DAY=$(DAY) HOUR=$(HOUR) MINUTE=$(MINUTE) SECOND=$(SECOND)) \
+			-p "read_verilog -sv $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)" \
+			-p "$(YOSYS_SYNTH_CMD) -top $(top)" \
+			-p "stat" \
+			-p "write_json $(top).json" \
+			-p "write_verilog $(top)_netlist.v" \
+			-l $(top)_yosys_synth.log; \
+	)
+	touch $@
+
+.yosys.show.timestamp: .yosys.synth.timestamp
+	$(foreach top, $(TOPS), \
+		$(YOSYS) \
+			-p "read_verilog $(top)_netlist.v" \
+			-p "show -prefix $(top)_schematic -format svg $(top)" \
+			-l $(top)_yosys_show.log; \
+	)
+	touch $@
+
+# Convenience aliases
+yosys_synth: .yosys.synth.timestamp
+yosys_show:  .yosys.show.timestamp
 
 #----------------------------------------------------------------------------------------
 # GTKWave waveform viewer (https://gtkwave.sourceforge.io/)

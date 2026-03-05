@@ -8,18 +8,22 @@ HOST_TYPE               := $(shell arch)
 # Find our top-level paths
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../..)
+IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IADTM_VIP_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
 export unit_name        := GrayCode
 export top_name         := GrayCode
+IP_NAME                 := BasicCombinationalLogic
+UNIT_NAME               := GrayCode
+TOP_NAME                := GrayCode
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(unit_name)/inc/$(top_name)_filelist.mk)
-include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(unit_name)/inc/$(top_name)_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/BasicCombinationalLogic/Code/$(top_name)/inc/$(top_name)_filelist.mk)
+-include $(abspath $(IADTM_VIP_DIRECTORY)/units/BasicCombinationalLogic/Code/$(top_name)/inc/$(top_name)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------
+TOPS                    := $(top_name)
 VERILOG_INCLUDE         := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES       := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES       := $(sort $(ALL_VERILOG_HVL_FILES))
@@ -43,8 +47,8 @@ clean:
 	-rm -rf xsim.dir
 
 # Simulate
-iverilog_all: iverilog_command_line_simulation
-xilinx_all: xilinx_command_line_simulation
+iverilog_all: .iverilog.simulate.timestamp
+xilinx_all: .xilinx.simulate.timestamp
 
 # Synthesize
 synthesize_design: clean_global

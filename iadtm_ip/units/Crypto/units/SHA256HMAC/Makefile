@@ -15,19 +15,21 @@ HOST_TYPE				:= $(shell arch)
 #----------------------------------------------------------------------------------------
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IP_DIRECTORY            := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
+IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 # What is it we are testing/building?
 export unit_name        := Crypto
 export UNIT_NAME        := CRYPTO
 export top_name         := SHA256HMAC
 export TOP_NAME         := SHA256HMAC
-WORK_DIRECTORY          := $(IP_DIRECTORY)/units/$(unit_name)/units/$(top_name)
+IP_NAME                 := Crypto
+TOPS                    := $(top_name)
+WORK_DIRECTORY          := $(IADTM_IP_DIRECTORY)/units/$(unit_name)/units/$(top_name)
 # Global directives
 GLS_ENABLE              := 0
 ENABLE_C_MODEL          := 0
 # Bring in all of our dependencies
-include $(IP_DIRECTORY)/inc/Tools.mk
-include $(IP_DIRECTORY)/units/$(unit_name)/units/$(top_name)/inc/$(UNIT_NAME)_$(TOP_NAME)_filelist.mk
+include $(IADTM_IP_DIRECTORY)/inc/tools.mk
+include $(IADTM_IP_DIRECTORY)/units/$(unit_name)/units/$(top_name)/inc/$(UNIT_NAME)_$(TOP_NAME)_filelist.mk
 
 #--------------------------------------------------------------------------------------------------
 # HDL/HVL ingredients
@@ -55,7 +57,5 @@ VHDL_HVL_FILES          := $(call uniq,$(ALL_VHDL_HVL_FILES))
 #----------------------------------------------------------------------------------------
 clean: clean_global
 
-aldec_all: aldec_command_line_simulation
-
-xilinx_all: xilinx_command_line_simulation
+xilinx_all: .xilinx.simulate.timestamp
 
