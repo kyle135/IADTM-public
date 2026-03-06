@@ -39,9 +39,9 @@ module I4004_IoBuffCtrl (
 
 	assign outputToPins_o = ~addressWrite | instructionRead | memoryRead;
 
-	assign dataToPins_o = a1_i ? programCounter_i[11:08] :
+	assign dataToPins_o = a1_i ? programCounter_i[03:00] :
 	a2_i ? programCounter_i[07:04] :
-	a3_i ? programCounter_i[03:00] : 
+	a3_i ? programCounter_i[11:08] : 
 	x2_i ? dataFromCPU_i           :
 	x3_i ? dataFromCPU_i           :
 	4'd0;

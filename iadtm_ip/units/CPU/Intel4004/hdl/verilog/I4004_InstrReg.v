@@ -16,15 +16,15 @@
 //
 //////////////////////////////////////////////////////////////////////////////////
 module I4004_InstrReg (
-	// Inputs from the Timing and I/O board
-	input  wire         PH1,  // Clock phase-1
-	input  wire         PH2,  // Clock phase-2
+	// Clock and reset
+	input  wire         clk_i,     // Clock
+	input  wire         reset_b_i, // Active-low reset
+	// Timing signals
 	input  wire         M1,   // OPR to CPU
 	input  wire         M2,   // OPA to CPU and ROM's and RAM's if IO
 	input  wire         X1,   // OPA out
 	input  wire         X2,   // Data /address to RAM's and ROM's if IO or SRC ; Data to CPU is IOR
 	input  wire         X3,   // Address to RAM's if SRC
-	input  wire         RST_B,// reset signal
 	//inputs for instruction reads into the registers
 	input wire [3:0]    DataFromPins,
 	//registers to latch instructions
@@ -35,8 +35,8 @@ module I4004_InstrReg (
 
 
 	/********************First nibble -capture**************************/
-	always @(posedge PH2, negedge RST_B)
-		if      (~RST_B) begin
+	always @(posedge clk_i, negedge reset_b_i)
+		if      (~reset_b_i) begin
 			opr   <= 4'b0;
 			opr_d <= 4'b0;
 		end
@@ -46,8 +46,8 @@ module I4004_InstrReg (
 		end
 
 	/*********************Second nibble -capture*************************/
-	always @(posedge PH2, negedge RST_B)
-		if      (~RST_B) begin
+	always @(posedge clk_i, negedge reset_b_i)
+		if      (~reset_b_i) begin
 			opa   <= 4'b0;
 			opa_d <= 4'b0;
 		end
