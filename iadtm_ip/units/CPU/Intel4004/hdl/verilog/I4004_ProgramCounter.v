@@ -22,7 +22,7 @@ module I4004_programCounter (
 	input wire BBL, // Branch back (down 1 level in stack) and load data DDDD to accumulator.
 	input wire JCN, // Jump to ROM address if condition C1, C2, C3, C4 is
 	// true, otherwise go to the next instruction in sequence.
-
+	input wire [3:0] CN, // JCN condition code
 	// Status and Flags
 	input wire JNT,
 	input wire JT,
@@ -33,8 +33,8 @@ module I4004_programCounter (
 
 	reg [11:0] nextProgramCounter;
 
-	always@(posedge clk, negedge reset_b)
-		if (~reset_b) programCounter <= 'd0;
+	always@(posedge clk_i, negedge reset_b_i)
+		if (~reset_b_i) programCounter <= 'd0;
 		else          programCounter <= nextProgramCounter;
 
 	always@*	

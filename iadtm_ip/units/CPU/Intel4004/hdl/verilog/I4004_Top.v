@@ -111,7 +111,7 @@ RESET +------------------+-----------------------+
 // Additional Comments:
 //
 //////////////////////////////////////////////////////////////////////////////////
-module IC_4004(
+module I4004_Top(
 input  wire       clk_i,    // Clock Phase 2
 input  wire       reset_b_i,  // RESET input. A logic "1" level at this input
 // clears all flags and status registers and forces
@@ -134,6 +134,8 @@ inout  wire [3:0] D);     // BIDIRECTIONAL DATA BUS: All address and data
 wire A1,A2,A3;
 wire M1,M2;
 wire X1,X2,X3;
+wire SYNC_B;
+assign SYNC = ~SYNC_B;
 //instruction decoded wires
 wire add,sub,ld,xch,clb,clc,cma,ral,rar,cmc,iac,dac,fin,stc,ldm,carry,nop,jcn;
 wire fim,src,jin,jun,jms,inc,isz,bbl,wrm,wmp,wrr,wr0,wr1,wr2,wr3,sbm,rdm,rdr;
@@ -144,6 +146,11 @@ wire [11:00] ProgramCounter;
 wire [03:00] index_reg;
 wire [03:00] acc_imm;
 wire         double_cycle;
+// stack wires
+wire         stack_push;
+wire         stack_pop;
+wire [11:00] stack_data_to_stack;
+wire [11:00] stack_data_from_stack;
 // IR wires
 wire [03:00] opa;
 wire [03:00] opr;
@@ -209,11 +216,20 @@ I4004_IoBuff D0 (
 .dataFromPins_o      (DataFromPins),   // [03:00]
 .dataToAndFromPins_t (D));             // [03:00]
 
-I4004_programCounter PC (
+// I4004_programCounter PC (
+// NOTE: Program counter management is handled by I4004_CtrlAddrReg.
+// The I4004_programCounter module is an alternative/standalone implementation
+// not currently used in this integration.
+// );
 
-
-
-   );
+/******************** Stack (4-level x 12-bit LIFO) ***************************/
+I4004_StackMultiplexer STK (
+.clk_i        (clk_i),
+.reset_b_i    (reset_b_i),
+.push_i       (stack_push),
+.pop_i        (stack_pop),
+.d_in_i       (stack_data_to_stack),
+.d_out_o      (stack_data_from_stack));
 
 /************** Control for address and index register ***********************/
 I4004_CtrlAddrReg CAR (
@@ -243,45 +259,56 @@ I4004_CtrlAddrReg CAR (
 .isz          (isz),
 .jin          (jin),
 .inc          (inc),
+.bbl          (bbl),
+.xch          (xch),
+.src          (src),
+.fin          (fin),
+.ld           (ld),
+.add_instr    (add),
+.sub_instr    (sub),
+.stack_addr_i (stack_data_from_stack),
+.stack_push_o (stack_push),
+.stack_pop_o  (stack_pop),
+.stack_data_o (stack_data_to_stack),
 .ProgramCounter (ProgramCounter),
 .index_reg    (index_reg),
 .acc_imm      (acc_imm),
 .double_cycle (double_cycle));
 
 /********************* Adder and accumulator control **************************/
-I4001_Accum AAC (
+I4004_Accum AAC (
 .clk_i        (clk_i),
 .reset_b_i    (reset_b_i),
 .x2_i         (X2),
-.index_reg    (index_reg),
-.acc_imm      (acc_imm),
-.add          (add),
-.sub          (sub),
-.ld           (ld),
-.xch          (xch),
-.clb          (clb),
-.clc          (clc),
-.cma          (cma),
-.ral          (ral),
-.rar          (rar),
-.cmc          (cmc),
-.iac          (iac),
-.dac          (dac),
-.stc          (stc),
-.ldm          (ldm),
-.acc          (acc),
-.tcc          (tcc),
-.tcs          (tcs),
-.daa          (daa),
-.kbp          (kbp),
-.carry        (carry));
+.index_reg_i  (index_reg),
+.acc_imm_i    (acc_imm),
+.add_i        (add),
+.sub_i        (sub),
+.ld_i         (ld),
+.xch_i        (xch),
+.clb_i        (clb),
+.clc_i        (clc),
+.cma_i        (cma),
+.ral_i        (ral),
+.rar_i        (rar),
+.cmc_i        (cmc),
+.iac_i        (iac),
+.dac_i        (dac),
+.stc_i        (stc),
+.ldm_i        (ldm),
+.nop_i        (nop),
+.tcc_i        (tcc),
+.tcs_i        (tcs),
+.daa_i        (daa),
+.kbp_i        (kbp),
+.dcl_i        (dcl),
+.acc_o        (acc),
+.carry_o      (carry));
 
 /******************* Instruction decoder instantiation ************************/
 I4004_InstrDec ID (
 .opa          (opa),
 .opr          (opr),
-.opa_d        (opa_d),  //
-.opr_d        (opr_d),  // 1st word: OPA and OPR; 2nd word: OPA2, OPR2
 .nop          (nop),
 .jcn          (jcn),
 .fim          (fim),
@@ -304,28 +331,28 @@ I4004_InstrDec ID (
 .wr0          (wr0),
 .wr1          (wr1),
 .wr2          (wr2),
-.wr3_o          (wr3),
-.sbm_o          (sbm),
-.rdm_o          (rdm),
-.rdr_o          (rdr),
-.adm_o          (adm),
-.rd0_o          (rd0),
-.rd1_o        (rd1),
-.rd2(rd2),
-.rd3(rd3),
-.clb(clb),
-.clc(clc),
-.iac(iac),
-.cmc(cmc),
-.cma(cma),
-.ral(ral),
-.rar(rar),
-.tcc(tcc),
-.dac(dac),
-.tcs(tcs),
-.stc(stc),
-.daa(daa),
-.kbp(kbp),
-.dcl(dcl));
+.wr3          (wr3),
+.sbm          (sbm),
+.rdm          (rdm),
+.rdr          (rdr),
+.adm          (adm),
+.rd0          (rd0),
+.rd1          (rd1),
+.rd2          (rd2),
+.rd3          (rd3),
+.clb          (clb),
+.clc          (clc),
+.iac          (iac),
+.cmc          (cmc),
+.cma          (cma),
+.ral          (ral),
+.rar          (rar),
+.tcc          (tcc),
+.dac          (dac),
+.tcs          (tcs),
+.stc          (stc),
+.daa          (daa),
+.kbp          (kbp),
+.dcl          (dcl));
 /******************************************************************************/
 endmodule
