@@ -18,34 +18,35 @@
 // Additional Comments: 
 //
 //////////////////////////////////////////////////////////////////////////////////
-module StackMultiplexer
-  (// Globals
-   input  wire         PH1,
-	input  wire         PH2,
-	input  wire         RESET,
-	//
-   input  wire         POP,
-	input  wire         PUSH,
-   output wire [03:00] D_OUT,
-	input  wire [03:00] D_IN);
+module I4004_StackMultiplexer (
+	// Clock and reset
+	input  wire        clk_i,
+	input  wire        reset_b_i, // Active-low reset
+	// Stack control
+	input  wire        push_i,
+	input  wire        pop_i,
+	// Data
+	input  wire [11:0] d_in_i,    // 12-bit return address to push
+	output wire [11:0] d_out_o    // 12-bit return address from stack top
+);
 
-	reg [03:00] Stack [3:0];
-	reg [01:00] StackPtr;
-	
-	always@(posedge PH2, posedge RESET)
-		if      (RESET) StackPtr <= 2'd0;
-		else if (PUSH)  StackPtr <= StackPtr + 1;
-		else if (POP)   StackPtr <= StackPtr - 1;
-	
-	always@(posedge PH2, posedge RESET)
-		if (RESET) begin
-			Stack[0] <= 4'd0;
-			Stack[1] <= 4'd0;
-			Stack[2] <= 4'd0;
-			Stack[3] <= 4'd0;
+	reg [11:0] Stack [3:0]; // 4-entry x 12-bit stack
+	reg [1:0]  StackPtr;
+
+	always @(posedge clk_i or negedge reset_b_i)
+		if      (~reset_b_i) StackPtr <= 2'd0;
+		else if (push_i)     StackPtr <= StackPtr + 2'd1;
+		else if (pop_i)      StackPtr <= StackPtr - 2'd1;
+
+	always @(posedge clk_i or negedge reset_b_i)
+		if (~reset_b_i) begin
+			Stack[0] <= 12'd0;
+			Stack[1] <= 12'd0;
+			Stack[2] <= 12'd0;
+			Stack[3] <= 12'd0;
 		end
-		else if (PUSH) Stack[StackPtr] <= D_IN;
+		else if (push_i) Stack[StackPtr] <= d_in_i;
 
-	assign D_OUT = Stack[StackPtr];
+	assign d_out_o = Stack[StackPtr];
 
 endmodule

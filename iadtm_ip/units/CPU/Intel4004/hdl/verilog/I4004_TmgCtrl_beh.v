@@ -18,11 +18,10 @@
 // Additional Comments: 
 //
 //////////////////////////////////////////////////////////////////////////////////
-module I4004_TmgCtrl_beh (
+module I4004_TmgCtrl (
 	// Inputs to the timing block
-	input  wire       PH1,     // Clock
-	input  wire       PH2,     // Clock
-	input  wire       RST_B,   // reset signal
+	input  wire       clk_i,     // Clock
+	input  wire       reset_b_i, // Active-low reset
 	//outputs from the timing block
 	output  reg       SYNC_B,  //
 	output  reg			A1,		// Lower 4bit address to ROM
@@ -46,8 +45,8 @@ module I4004_TmgCtrl_beh (
 	reg  [02:00] timing_state, next_timing_state;
 	
 	/*****************next state logic********************/
-	always@(posedge PH2, negedge RST_B)			// Address is sent to ROM from CPU
-		if (~RST_B)
+	always@(posedge clk_i, negedge reset_b_i)			// Address is sent to ROM from CPU
+		if (~reset_b_i)
 			timing_state <= SA1;	
 		else
 			timing_state <= next_timing_state;
