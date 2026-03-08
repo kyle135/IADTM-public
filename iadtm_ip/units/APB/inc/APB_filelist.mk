@@ -16,20 +16,28 @@ export APB_INC_CURRENT_MAKEFILE	  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE
 export APB_INC_MAKEFILE_DIRECTORY := $(dir $(APB_INC_CURRENT_MAKEFILE))
 export APB_INC_HDL_DIRECTORY      := $(abspath $(APB_INC_MAKEFILE_DIRECTORY)/../hdl)
 export APB_INC_HVL_DIRECTORY      := $(abspath $(APB_INC_MAKEFILE_DIRECTORY)/../hvl)
+export APB_DIRECTORY              := $(abspath $(APB_INC_MAKEFILE_DIRECTORY)/..)
 
+include $(abspath $(APB_DIRECTORY)/APBMemoryInterface/inc/APBMemoryInterface_filelist.mk)
 
 export APB_TOPS                   := \
-	APB
+	APBMemoryInterface
+
+#----------------------------------------------------------------------------------------
+# Specify Verilog Include Directories
+#----------------------------------------------------------------------------------------
+ALL_VERILOG_INCLUDE += \
+	$(APB_DIRECTORY)
 
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
-export APB_VERILOG_HDL_FILES     :=
+ALL_VERILOG_HDL_FILES += \
+	$(APB_INC_HDL_DIRECTORY)/APB_hdl_pkg.sv
 
 
 
-export APB_VERILOG_HVL_FILES     := \
-	$(APB_INC_HVL_DIRECTORY)/Interface/src/APBInterface.sv
+
 	
 

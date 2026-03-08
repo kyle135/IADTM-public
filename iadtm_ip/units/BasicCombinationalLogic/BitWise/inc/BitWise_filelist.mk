@@ -8,19 +8,26 @@
 #----------------------------------------------------------------------------------------
 export BITWISE_INC_CURRENT_MAKEFILE	  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 export BITWISE_INC_MAKEFILE_DIRECTORY := $(dir $(BITWISE_INC_CURRENT_MAKEFILE))
+export BITWISE_DIRECTORY              := $(abspath $(BITWISE_INC_MAKEFILE_DIRECTORY)/..)
 export BITWISE_HDL_DIRECTORY          := $(abspath $(BITWISE_INC_MAKEFILE_DIRECTORY)/../hdl)
 export BITWISE_HVL_DIRECTORY          := $(abspath $(BITWISE_INC_MAKEFILE_DIRECTORY)/../hvl)
 
 export BITWISE_TOPS                   := \
-	BitWiseAND \
-	BitWiseNAND \
-	BitWiseNOR \
-	BitWiseNOT \
-	BitWiseShiftLeft \
-	BitWiseShiftRight \
-	BitWiseOR \
-	BitWiseXNOR \
-	BitWiseXOR
+	BitWise
+
+ALL_VERILOG_INCLUDE += \
+	$(BITWISE_DIRECTORY) \
+	$(BITWISE_HVL_DIRECTORY)/SequenceItems/src \
+	$(BITWISE_HVL_DIRECTORY)/Config/src \
+	$(BITWISE_HVL_DIRECTORY)/Sequence/src \
+	$(BITWISE_HVL_DIRECTORY)/Sequencer/src \
+	$(BITWISE_HVL_DIRECTORY)/Monitor/src \
+	$(BITWISE_HVL_DIRECTORY)/Driver/src \
+	$(BITWISE_HVL_DIRECTORY)/Predictor/src \
+	$(BITWISE_HVL_DIRECTORY)/Agent/src \
+	$(BITWISE_HVL_DIRECTORY)/ScoreBoard/src \
+	$(BITWISE_HVL_DIRECTORY)/Environment/src \
+	$(BITWISE_HVL_DIRECTORY)/Test/src
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
@@ -66,8 +73,7 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
-ALL_VERILOG_HVL_FILES +=
-
-# 	$(BITWISE_HVL_DIRECTORY)/Interface/src/BitWiseInterface.sv \
-# 	$(BITWISE_HVL_DIRECTORY)/BitWise_HVL_pkg.sv \
-# 	$(BITWISE_HVL_DIRECTORY)/BitWise_tb.sv
+ALL_VERILOG_HVL_FILES += \
+	$(BITWISE_HVL_DIRECTORY)/Interface/src/BitWiseInterface.sv \
+	$(BITWISE_HVL_DIRECTORY)/BitWise_HVL_pkg.sv \
+	$(BITWISE_HVL_DIRECTORY)/BitWise_tb.sv

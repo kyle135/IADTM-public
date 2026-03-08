@@ -8,6 +8,7 @@
 #----------------------------------------------------------------------------------------
 export LOGICAL_INC_CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 export LOGICAL_INC_MAKEFILE_DIRECTORY := $(dir $(LOGICAL_INC_CURRENT_MAKEFILE))
+export LOGICAL_DIRECTORY              := $(abspath $(LOGICAL_INC_MAKEFILE_DIRECTORY)/..)
 export LOGICAL_HDL_DIRECTORY          := $(abspath $(LOGICAL_INC_MAKEFILE_DIRECTORY)/../hdl)
 export LOGICAL_HVL_DIRECTORY          := $(abspath $(LOGICAL_INC_MAKEFILE_DIRECTORY)/../hvl)
 
@@ -17,15 +18,21 @@ export LOGICAL_MODELING               := \
     Structural
 
 export LOGICAL_TOPS                   := \
-	LogicalAND \
-	LogicalEQ \
-	LogicalGT \
-	LogicalGTEQ \
-	LogicalLT \
-	LogicalLTEQ \
-    LogicalNEQ \
-    LogicalNOT \
-    LogicalOR
+    Logical
+
+ALL_VERILOG_INCLUDE += \
+    $(LOGICAL_DIRECTORY) \
+    $(LOGICAL_HVL_DIRECTORY)/SequenceItems/src \
+    $(LOGICAL_HVL_DIRECTORY)/Config/src \
+    $(LOGICAL_HVL_DIRECTORY)/Sequence/src \
+    $(LOGICAL_HVL_DIRECTORY)/Sequencer/src \
+    $(LOGICAL_HVL_DIRECTORY)/Monitor/src \
+    $(LOGICAL_HVL_DIRECTORY)/Driver/src \
+    $(LOGICAL_HVL_DIRECTORY)/Predictor/src \
+    $(LOGICAL_HVL_DIRECTORY)/Agent/src \
+    $(LOGICAL_HVL_DIRECTORY)/ScoreBoard/src \
+    $(LOGICAL_HVL_DIRECTORY)/Environment/src \
+    $(LOGICAL_HVL_DIRECTORY)/Test/src
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
@@ -70,8 +77,7 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
-export ALL_VERILOG_HVL_FILES +=
-	
-#    $(LOGICAL_HVL_DIRECTORY)/Interface/src/LogicalInterface.sv \
-#	$(LOGICAL_HVL_DIRECTORY)/LogicalHVL_pkg.sv \
-#	$(LOGICAL_HVL_DIRECTORY)/Logical_tb.sv
+ALL_VERILOG_HVL_FILES += \
+    $(LOGICAL_HVL_DIRECTORY)/Interface/src/LogicalInterface.sv \
+    $(LOGICAL_HVL_DIRECTORY)/LogicalHVL_pkg.sv \
+    $(LOGICAL_HVL_DIRECTORY)/Logical_tb.sv

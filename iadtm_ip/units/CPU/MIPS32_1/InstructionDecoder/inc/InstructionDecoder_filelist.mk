@@ -28,6 +28,19 @@ ALL_C_FILES +=
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(INSTRUCTIONDECODER_INCLUDE)
+ALL_VERILOG_INCLUDE += \
+	$(INSTRUCTIONDECODER_DIRECTORY) \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/SequenceItems/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Config/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Sequence/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Sequencer/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Monitor/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Driver/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Predictor/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Agent/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/ScoreBoard/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Environment/src \
+	$(INSTRUCTIONDECODER_HVL_DIRECTORY)/Test/src
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \

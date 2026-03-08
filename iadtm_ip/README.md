@@ -33,6 +33,24 @@ make list-units
 
 Shared tool paths and simulator configuration are defined in `inc/tools.mk`.
 
+## Run All UVM-Capable Units
+
+Use the helper script to discover and run units that include UVM testbench sources:
+
+```bash
+./run_uvm_units.sh --list-only
+./run_uvm_units.sh
+```
+
+Useful options:
+
+- `--target <name>`: force a single target for every unit (for example `verilator_uvm_smoke_stable`)
+- `--jobs <N>`: run up to N units in parallel (auto-splits Verilator build cores across jobs)
+- `--total-cores <N>`: override detected host core count used for auto-splitting
+- `--stop-on-error`: stop at the first failing unit
+- `--limit <N>`: run only the first N discovered units
+- `--log-dir <path>`: write logs to a custom directory
+
 ## IP Units
 
 ### Bus Protocols

@@ -24,8 +24,9 @@ TOP_NAME                := APB
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk
 
-VERILOG_HDL_FILES       := $(APB_VERILOG_HDL_FILES)
-VERILOG_HVL_FILES       := $(APB_VERILOG_HVL_FILES)
+VERILOG_INCLUDE         := $(call uniq, $(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES       := $(call uniq, $(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES       := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 MODELS                  := $(APB_MODELS)
 TOPS                    := $(APB_TOPS)
 WIDTH                   := 32
