@@ -33,4 +33,4 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
 	$(APB_DIRECTORY)/hvl/APB_hvl_pkg.sv \
 	$(APB_DIRECTORY)/hvl/Interface/src/APBInterface.sv \
-	$(APBMEMORY_HVL_DIRECTORY)/APBMemory_tb.sv
+	$(APBMEMORY_HVL_DIRECTORY)/APBSlaveMemory_tb.sv

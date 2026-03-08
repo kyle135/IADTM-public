@@ -144,7 +144,7 @@ module APBMemoryInterface_tb
         clk = 1'b1;
         // Create UVM Components
         apb_cfg = new("apb_cfg");
-        uvm_config_db#(virtual APBMemoryInterface_Interface)::set(uvm_root::get(), "*", "apb_intf", apb_intf);
+        uvm_config_db#(apb_vif_t)::set(uvm_root::get(), "*", "apb_intf", apb_intf);
         uvm_config_db#(APBMemoryInterface_Config)::set(uvm_root::get(), "*", "apb_cfg", apb_cfg);
         // Start the test
         run_test("APBMemoryInterface_Test");

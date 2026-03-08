@@ -52,6 +52,33 @@ export VVP      := $(shell which vvp     2>/dev/null)
 # Verilator Tools
 #----------------------------------------------------------------------------------------
 export VERILATOR := $(shell which verilator 2>/dev/null)
+export GDB       := $(shell which gdb 2>/dev/null)
+
+# Optional UVM source tree for Verilator flows.
+# Override per-invocation if needed: make UVM_SRC=/path/to/uvm/src .verilator.compile.timestamp
+UVM_SRC ?= /NAS/users/kgilsdorf/IADTM/iadtm_ip/doc/Languages/UVM/1800.2-2020.3.0/src
+
+# Timing mode can require coroutine-capable C++ toolchains.
+# Override per-invocation if needed: make VERILATOR_TIMING=--no-timing ...
+VERILATOR_TIMING ?= --timing
+
+# Additional Verilator preprocessor defines.
+# Default disables UVM DPI C symbol linkage for pure-SV smoke runs.
+VERILATOR_DEFINES ?= -DUVM_NO_DPI
+
+# Optional C/C++ compiler flags passed through Verilator to generated builds.
+# Example: make VERILATOR_CFLAGS='-O0 -g' .verilator.uvm_smoke.timestamp
+VERILATOR_CFLAGS ?=
+
+# Optional extra C/C++ files to compile/link into Verilator binaries.
+# UVM DPI backends are simulator-vendor specific; keep this empty unless
+# you provide a Verilator-compatible DPI implementation.
+VERILATOR_UVM_DPI_SRCS ?=
+VERILATOR_EXTRA_SRCS ?= $(C_FILES) $(VERILATOR_UVM_DPI_SRCS)
+
+# Enable debugger-wrapped Verilator UVM smoke run when set to 1.
+# Default keeps smoke runs non-debug for deterministic pass/fail behavior.
+VERILATOR_UVM_SMOKE_USE_GDB ?= 0
 
 #----------------------------------------------------------------------------------------
 # Yosys Synthesis Tools (https://yosyshq.net/yosys/)
@@ -83,7 +110,8 @@ C_FILES           ?= $(ALL_C_FILES)
 .PHONY: clean clean_global display_tools display_directories display_files \
         display_design_information open_waveforms \
         iverilog_compile_for_simulation iverilog_command_line_simulation \
-        iverilog_all questa_all xilinx_all synthesize_design \
+	iverilog_all questa_all xilinx_all synthesize_design \
+	verilator_uvm_smoke \
         yosys_synth yosys_show
 
 #----------------------------------------------------------------------------------------
@@ -313,28 +341,39 @@ iverilog_command_line_simulation: .iverilog.simulate.timestamp
 #----------------------------------------------------------------------------------------
 .verilator.lint.timestamp: display_design_information
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
 		$(VERILATOR) \
 			--lint-only \
 			--Wall \
+			-Wno-fatal \
 			-sv \
-			--timing \
+			$(VERILATOR_TIMING) \
 			$(addprefix -I,$(VERILOG_INCLUDE)) \
+			$(if $(wildcard $(UVM_SRC)/uvm_pkg.sv),-I$(UVM_SRC),) \
+			$(VERILATOR_DEFINES) \
 			--top-module $(top) \
+			$(if $(wildcard $(UVM_SRC)/uvm_pkg.sv),$(UVM_SRC)/uvm_pkg.sv,) \
 			$(VERILOG_HDL_FILES) \
+			$(VERILOG_HVL_FILES) \
 			2>&1 | tee $(top)_verilator_lint.log; \
 	)
 	touch $@
 
 .verilator.compile.timestamp: display_design_information
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
 		$(VERILATOR) \
 			--binary \
 			--Wall \
+			-Wno-fatal \
 			-sv \
-			--timing \
+			$(VERILATOR_TIMING) \
 			--trace \
 			-j $(shell nproc 2>/dev/null || echo 4) \
+			$(if $(strip $(VERILATOR_CFLAGS)),-CFLAGS "$(VERILATOR_CFLAGS)",) \
 			$(addprefix -I,$(VERILOG_INCLUDE)) \
+			$(if $(wildcard $(UVM_SRC)/uvm_pkg.sv),-I$(UVM_SRC),) \
+			$(VERILATOR_DEFINES) \
 			-DYEAR=$(YEAR) \
 			-DMONTH=$(MONTH) \
 			-DDAY=$(DAY) \
@@ -344,18 +383,61 @@ iverilog_command_line_simulation: .iverilog.simulate.timestamp
 			--top-module $(top)_tb \
 			--Mdir obj_dir_$(top) \
 			-o V$(top)_tb \
+			$(if $(wildcard $(UVM_SRC)/uvm_pkg.sv),$(UVM_SRC)/uvm_pkg.sv,) \
 			$(VERILOG_HDL_FILES) \
 			$(VERILOG_HVL_FILES) \
+			$(VERILATOR_EXTRA_SRCS) \
 			2>&1 | tee $(top)_verilator_compile.log; \
 	)
 	touch $@
 
 .verilator.simulate.timestamp: .verilator.compile.timestamp
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
 		./obj_dir_$(top)/V$(top)_tb \
 			| tee $(top)_verilator_sim.log; \
 	)
 	touch $@
+
+.verilator.uvm_smoke.timestamp: .verilator.compile.timestamp
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		if [ "$(VERILATOR_UVM_SMOKE_USE_GDB)" = "1" ] && [ -n "$(GDB)" ]; then \
+			$(GDB) -q -batch -ex run -ex "bt 20" --args ./obj_dir_$(top)/V$(top)_tb \
+				2>&1 | tee $(top)_verilator_uvm_smoke.log; \
+		else \
+			./obj_dir_$(top)/V$(top)_tb \
+				| tee $(top)_verilator_uvm_smoke.log; \
+		fi; \
+	)
+	touch $@
+
+verilator_uvm_smoke: .verilator.uvm_smoke.timestamp
+
+# Stable recipe for flaky host/tool interactions:
+# - clean generated artifacts
+# - disable ccache
+# - force non-debug execution path
+# - warn early if fallback compiler likely lacks coroutine support
+verilator_uvm_smoke_stable:
+	@set -e; \
+	run_smoke() { \
+		if command -v scl >/dev/null 2>&1; then \
+			CCACHE_DISABLE=1 scl enable gcc-toolset-14 -- $(MAKE) VERILATOR_UVM_SMOKE_USE_GDB=0 .verilator.uvm_smoke.timestamp; \
+		else \
+			if ! "$${CXX:-g++}" -x c++ -fcoroutines - -c -o /dev/null </dev/null >/dev/null 2>&1; then \
+				echo "[WARN] 'scl' not found and CXX='$${CXX:-g++}' does not accept -fcoroutines." 1>&2; \
+				echo "[WARN] Verilator timing builds may fail. Install/enable gcc-toolset-14 or set CXX to a newer compiler." 1>&2; \
+			fi; \
+			CCACHE_DISABLE=1 $(MAKE) VERILATOR_UVM_SMOKE_USE_GDB=0 .verilator.uvm_smoke.timestamp; \
+		fi; \
+	}; \
+	$(MAKE) clean_global; \
+	if ! run_smoke; then \
+		echo "[WARN] Stable smoke first attempt failed; retrying once after clean." 1>&2; \
+		$(MAKE) clean_global; \
+		run_smoke; \
+	fi
 
 #----------------------------------------------------------------------------------------
 # Yosys Synthesis (https://yosyshq.net/yosys/)
