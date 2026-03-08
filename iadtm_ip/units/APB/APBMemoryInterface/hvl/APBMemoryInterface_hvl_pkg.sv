@@ -31,6 +31,9 @@ package APBMemoryInterface_hvl_pkg;
     parameter integer B   = 4;      // D / 8
     parameter integer O   = 1;
 
+    // Keep a single strongly-typed virtual interface alias across TB + UVM classes.
+    typedef virtual APBMemoryInterface_Interface #(D, A, B, O) apb_vif_t;
+
     const logic FAILURE = 1'b0;
     const logic SUCCESS = 1'b1;
 

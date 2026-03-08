@@ -9,3 +9,4 @@ transcript
 *.wdb
 *.fst
 *.vcd
+obj_dir_APBMemoryInterface/
