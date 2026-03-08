@@ -74,7 +74,9 @@ module APBSlaveMemory_tb;
     initial begin
         logic [D-1:0] rdata;
         logic slave_error;
+        bit test_done;
         int i;
+        test_done = 1'b0;
         u_APB_intf.initialize_outputs();    // Initialize outputs
         // VCD Dumping                      //-------------------------------------------
         $dumpfile("APBSlaveMemory.vcd");    // VCD file name
@@ -112,19 +114,22 @@ module APBSlaveMemory_tb;
                     assert(rdata == i) else $fatal(1, "Multi-address failed at %0d: %h", i, rdata);
                 end
 
-                // 5. Reset test
-                @(negedge presetn);
-                @(posedge presetn);
+                // 5. Reset test: explicitly pulse reset, then verify memory clears.
+                presetn = 1'b0;
+                repeat (2) @(posedge pclk);
+                presetn = 1'b1;
+                @(posedge pclk);
                 u_APB_intf.read(32'h10, 1'b1, rdata, slave_error);
                 assert(rdata == 0) else $fatal(1, "Reset did not clear memory: %h", rdata);
 
                 // 6. Error response (if PSLVERR is supported)
                 // (Optional: Add out-of-bounds or protocol violation to check PSLVERR)
                 $display("All tests completed successfully.");
+                test_done = 1'b1;
             end
             begin : TIMEOUT
                 #1us;
-                $fatal(0, "Testbench timed out.");
+                if (!test_done) $fatal(0, "Testbench timed out.");
             end : TIMEOUT
         join
         $display("All APBSlaveMemory tests PASSED");

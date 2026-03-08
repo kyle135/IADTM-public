@@ -27,7 +27,7 @@ VERILOG_INCLUDE := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 
-TOPS := $(TOP_NAME)
+TOPS := APBSlaveMemory
 
 #------------------------------------------------------------------------------
 # Recipes

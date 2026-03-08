@@ -9,3 +9,7 @@ transcript
 *.wdb
 *.fst
 *.vcd
+obj_dir_*/
+obj_dir/
+core
+core.*

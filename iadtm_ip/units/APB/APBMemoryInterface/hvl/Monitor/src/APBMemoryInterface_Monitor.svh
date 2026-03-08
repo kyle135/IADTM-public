@@ -20,7 +20,7 @@ class APBMemoryInterface_Monitor extends uvm_monitor;
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual APBMemoryInterface_Interface                    apb_intf;
+    apb_vif_t                                               apb_intf;
     APBMemoryInterface_Config                               apb_cfg;
     uvm_analysis_port #(APBMemoryInterface_SequenceItem)    drv_ap;
     uvm_analysis_port #(APBMemoryInterface_SequenceItem)    mon_ap;
@@ -37,7 +37,7 @@ class APBMemoryInterface_Monitor extends uvm_monitor;
     function void build_phase(uvm_phase phase);
     begin
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual APBMemoryInterface_Interface)::get(this, "", "apb_intf", apb_intf))
+        if (!uvm_config_db#(apb_vif_t)::get(this, "", "apb_intf", apb_intf))
             `uvm_fatal("APBMemoryInterface_Monitor", {"Virtual interface must be set for ", get_full_name(), ".apb_intf"});
         if (!uvm_config_db#(APBMemoryInterface_Config)::get(this, "", "apb_cfg", apb_cfg))
             `uvm_fatal("APBMemoryInterface_Monitor", {"Configuration object must be set for ", get_full_name(), ".apb_cfg"});

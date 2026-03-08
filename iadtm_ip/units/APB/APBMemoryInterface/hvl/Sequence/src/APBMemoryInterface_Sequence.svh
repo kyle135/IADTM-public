@@ -33,9 +33,9 @@ class APBMemoryInterface_Sequence extends uvm_sequence #(APBMemoryInterface_Sequ
         super.body();
         item = APBMemoryInterface_SequenceItem::type_id::create("item");
 
-        `include "APBMemoryInterface_Sequence_WriteRead.svh"
-        `include "APBMemoryInterface_Sequence_ByteStrobe.svh"
-        `include "APBMemoryInterface_Sequence_Random.svh"
+        `include "hvl/Sequence/src/APBMemoryInterface_Sequence_WriteRead.svh"
+        `include "hvl/Sequence/src/APBMemoryInterface_Sequence_ByteStrobe.svh"
+        `include "hvl/Sequence/src/APBMemoryInterface_Sequence_Random.svh"
     end
     endtask : body
 

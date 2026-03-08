@@ -66,20 +66,20 @@ interface APBInterface
     input  logic value;
     input  time  timeout_value;
     output logic timeout;
+    logic timeout_hit;
     begin
-        timeout = 1'b0;
-        fork
+        timeout_hit = 1'b0;
+        fork : wait_or_timeout
             begin
-                fork
-                    begin
-                        #timeout_value;
-                        timeout = '1;
-                    end
-                join_none
-                wait(signal === value || timeout);
-                disable fork;
+                #timeout_value;
+                timeout_hit = 1'b1;
             end
-        join
+            begin
+                wait(signal === value);
+            end
+        join_any
+        disable wait_or_timeout;
+        timeout = timeout_hit;
     end
     endtask : wait_for_timeout
 
