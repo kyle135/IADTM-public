@@ -1,4 +1,5 @@
 obj_dir/
+obj_dir_*/
 *.vcd
 *.fst
 *.log

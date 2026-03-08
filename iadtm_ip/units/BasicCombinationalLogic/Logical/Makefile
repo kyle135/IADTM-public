@@ -23,8 +23,9 @@ TOP_NAME                := Logical
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
 
-VERILOG_HDL_FILES       := $(LOGICAL_VERILOG_HDL_FILES)
-VERILOG_HVL_FILES       := $(LOGICAL_VERILOG_HVL_FILES)
+VERILOG_INCLUDE         := $(call uniq, $(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES       := $(call uniq, $(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES       := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 MODELING                := $(LOGICAL_MODELING)
 TOPS                    := $(LOGICAL_TOPS)
 WIDTH                   := 32
