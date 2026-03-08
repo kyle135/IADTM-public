@@ -8,6 +8,7 @@
 #----------------------------------------------------------------------------------------
 export UNARY_INC_CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 export UNARY_INC_MAKEFILE_DIRECTORY := $(dir $(UNARY_INC_CURRENT_MAKEFILE))
+export UNARY_DIRECTORY              := $(abspath $(UNARY_INC_MAKEFILE_DIRECTORY)/..)
 export UNARY_HDL_DIRECTORY          := $(abspath $(UNARY_INC_MAKEFILE_DIRECTORY)/../hdl)
 export UNARY_HVL_DIRECTORY          := $(abspath $(UNARY_INC_MAKEFILE_DIRECTORY)/../hvl)
 
@@ -17,13 +18,21 @@ export UNARY_MODELING               := \
     Behavioral
 
 export UNARY_TOPS                   := \
-    UnaryAND \
-    UnaryNAND \
-    UnaryNOR \
-    UnaryNXOR \
-    UnaryOR \
-    UnaryXNOR \
-    UnaryXOR
+    Unary
+
+ALL_VERILOG_INCLUDE += \
+    $(UNARY_DIRECTORY) \
+    $(UNARY_HVL_DIRECTORY)/SequenceItems/src \
+    $(UNARY_HVL_DIRECTORY)/Config/src \
+    $(UNARY_HVL_DIRECTORY)/Sequence/src \
+    $(UNARY_HVL_DIRECTORY)/Sequencer/src \
+    $(UNARY_HVL_DIRECTORY)/Monitor/src \
+    $(UNARY_HVL_DIRECTORY)/Driver/src \
+    $(UNARY_HVL_DIRECTORY)/Predictor/src \
+    $(UNARY_HVL_DIRECTORY)/Agent/src \
+    $(UNARY_HVL_DIRECTORY)/ScoreBoard/src \
+    $(UNARY_HVL_DIRECTORY)/Environment/src \
+    $(UNARY_HVL_DIRECTORY)/Test/src
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files

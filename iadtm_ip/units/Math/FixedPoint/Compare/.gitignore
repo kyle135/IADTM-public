@@ -1,4 +1,6 @@
-xim.dir/
+obj_dir/
+obj_dir_*/
+xsim.dir/
 .*.timestamp
 *.wdb
 *.vcd

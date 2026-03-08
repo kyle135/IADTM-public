@@ -10,6 +10,7 @@ CURRENT_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
 ALU_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../../..)
+ALU_IADTM_IP_DIRECTORY := $(IADTM_IP_DIRECTORY)
 #------------------------------------------------------------------------------
 ALU_TOPS := ALU
 #----------------------------------------------------------------------------------------
@@ -30,12 +31,24 @@ ALL_C_FILES += $(ALU_HVL_DIRECTORY)/CModel/ALUCModel.c
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
+	$(ALU_IADTM_IP_DIRECTORY)/units/CPU/MIPS32_1/hdl \
 	$(ALU_INCLUDE) \
+	$(ALU_HVL_DIRECTORY)/SequenceItems/src \
+	$(ALU_HVL_DIRECTORY)/Config/src \
+	$(ALU_HVL_DIRECTORY)/Sequence/src \
+	$(ALU_HVL_DIRECTORY)/Sequencer/src \
+	$(ALU_HVL_DIRECTORY)/Monitor/src \
+	$(ALU_HVL_DIRECTORY)/Driver/src \
+	$(ALU_HVL_DIRECTORY)/Predictor/src \
+	$(ALU_HVL_DIRECTORY)/Agent/src \
+	$(ALU_HVL_DIRECTORY)/ScoreBoard/src \
+	$(ALU_HVL_DIRECTORY)/Environment/src \
+	$(ALU_HVL_DIRECTORY)/Test/src \
 	$(ALU_DIRECTORY)
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
-	$(IADTM_IP_DIRECTORY)/units/CPU/MIPS32_1/hdl/MIPS32_1_hdl_pkg.sv \
+	$(ALU_IADTM_IP_DIRECTORY)/units/CPU/MIPS32_1/hdl/MIPS32_1_hdl_pkg.sv \
 	$(ALU_HDL_DIRECTORY)/ALU_hdl_pkg.sv \
 	$(ALU_HDL_DIRECTORY)/ALU_AddSubtract.sv \
 	$(ALU_HDL_DIRECTORY)/ALU_Compare.sv \

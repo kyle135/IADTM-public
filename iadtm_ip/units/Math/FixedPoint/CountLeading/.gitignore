@@ -1,4 +1,5 @@
-xim.dir/
+obj_dir*/
+xsim.dir/
 *.wdb
 *.vcd
 *.vcd.fst

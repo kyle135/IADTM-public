@@ -70,6 +70,11 @@ VERILATOR_DEFINES ?= -DUVM_NO_DPI
 # Example: make VERILATOR_CFLAGS='-O0 -g' .verilator.uvm_smoke.timestamp
 VERILATOR_CFLAGS ?=
 
+# Number of compile jobs used by Verilator-generated builds.
+# Default uses all local cores; batch runners may override this to avoid
+# nested over-parallelization when running multiple units concurrently.
+VERILATOR_BUILD_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
+
 # Optional extra C/C++ files to compile/link into Verilator binaries.
 # UVM DPI backends are simulator-vendor specific; keep this empty unless
 # you provide a Verilator-compatible DPI implementation.
@@ -369,7 +374,7 @@ iverilog_command_line_simulation: .iverilog.simulate.timestamp
 			-sv \
 			$(VERILATOR_TIMING) \
 			--trace \
-			-j $(shell nproc 2>/dev/null || echo 4) \
+			-j $(VERILATOR_BUILD_JOBS) \
 			$(if $(strip $(VERILATOR_CFLAGS)),-CFLAGS "$(VERILATOR_CFLAGS)",) \
 			$(addprefix -I,$(VERILOG_INCLUDE)) \
 			$(if $(wildcard $(UVM_SRC)/uvm_pkg.sv),-I$(UVM_SRC),) \
