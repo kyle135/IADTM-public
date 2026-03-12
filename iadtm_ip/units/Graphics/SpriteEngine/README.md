@@ -1,0 +1,818 @@
+﻿# Sprite Engine
+
+Real-time sprite rendering and scaling engine for FPGA, targeting VGA display output over a Wishbone bus.
+
+> Items marked **`[PLACEHOLDER]`** require verification or completion.
+
+> Items marked **`⚠️`** flag known issues in the original documentation or source.
+
+---
+
+## Table of Contents
+
+1. [Overview](#overview)
+
+2. [System Architecture](#system-architecture)
+
+3. [Memory Map](#memory-map)
+
+4. [Sprite Engine Detail](#sprite-engine-detail)
+
+5. [Rendering Pipeline](#rendering-pipeline)
+
+6. [Scaling](#scaling)
+
+7. [Buffer Swapping \& Frame Synchronization](#buffer-swapping--frame-synchronization)
+
+8. [Wishbone Bus](#wishbone-bus)
+
+9. [System Controller](#system-controller)
+
+10. [Memory Controller](#memory-controller)
+
+11. [FPGA Synthesis](#fpga-synthesis)
+
+12. [Known Issues \& Inconsistencies](#known-issues--inconsistencies)
+
+13. [Missing Features](#missing-features)
+
+14. [Project Setup](#project-setup)
+
+---
+
+## Overview
+
+The Sprite Engine is a small embedded system designed for real-time video and image manipulation. It supports scaling, rendering, and displaying sprites (images) on a VGA display.
+
+### Data Flow
+
+```
+User (Serial Terminal)
+        │  RS232 commands
+        ↓
+System Controller ───────────────────────────────────┐
+        │  Wishbone Bus transactions                  │
+        ↓                                             │
+Wishbone Arbitration Logic                           │
+   ┌────┴────┬──────────────┬──────────────┐         │
+   ↓         ↓              ↓              ↓         │
+VGA Ctrl   CPU (IRQ)   Sprite Engine   SRAM Ctrl ←──┘
+   │                       │  (renders)      │
+   │                       └────────────────→│
+   │ (display)                               │
+   └─────────────────────────────────────────┘
+                    SRAM (frame buffers)
+```
+
+1. The end user sends 8-byte RS232 commands to the System Controller.
+
+2. The System Controller translates these into Wishbone bus transactions.
+
+3. Sprites are loaded via UART into the Sprite Buffer (SRAM).
+
+4. The Sprite Engine is programmed with sprite location, scale, and rendering parameters.
+
+5. Writing `1` to `SE_CTRL.START` triggers the Rendering Engine.
+
+6. The Rendering Engine fetches, scales, and writes sprites into the render buffer.
+
+7. On completion, an interrupt fires and the CPU swaps the display/render buffers.
+
+8. The VGA Controller streams the display buffer to the screen continuously.
+
+---
+
+## System Architecture
+
+```mermaid
+
+graph TD
+
+    subgraph BUS0["SRAM Bus 0"]
+
+        SC0[SRAM Controller BUS 0]
+
+    end
+
+    subgraph BUS1["SRAM Bus 1"]
+
+        SC1[SRAM Controller BUS 1]
+
+    end
+
+    VGASW[VGA / Wishbone BUS Switch]
+
+    ARB[Wishbone Arbitration Logic]
+
+    VGA[VGA Controller]
+
+    CPU[CPU Interrupt Handler]
+
+    SE[Sprite Engine]
+
+    SC2[SRAM Controller Sprite Buffer]
+
+    RS232[RS232 / UART]
+
+    SYSCON[System Controller]
+
+    SC0 <--> VGASW
+
+    SC1 <--> VGASW
+
+    VGASW <--> VGA
+
+    VGA <--> ARB
+
+    CPU <--> ARB
+
+    SE <--> ARB
+
+    ARB <--> SC2
+
+    RS232 <--> SYSCON
+
+    SYSCON <--> ARB
+
+```
+
+### Components
+
+| Component | Description |
+|-----------|-------------|
+| VGA Controller | Drives display at 640×480, 320×240, or 80×90 |
+| CPU (Interrupt Handler) | Handles SE and VGA interrupts; manages buffer swapping |
+| System Controller | Accepts RS232 commands; masters them onto Wishbone |
+| Memory Controller | Synchronous interface to Toshiba SRAM |
+| Sprite Engine | Fetches, scales, and writes sprite pixels |
+| Wishbone Arbiter | Round-robin bus access with `BUS_IN_USE_THRESHOLD` |
+
+---
+
+## Memory Map
+
+### System Memory Map
+
+| Name                  | Start Address | End Address  | Size  |
+|-----------------------|---------------|--------------|-------|
+| Render/Display Buffer | 0x0000_0000   | 0x001F_FFFF  | 2 MB  |
+| VGA Controller        | 0x0100_0000   | 0x010F_FFFF  | 1 MB  |
+| Sprite Engine         | 0x0200_0000   | 0x020F_FFFF  | 1 MB  |
+| Sprite Buffer         | 0x0300_0000   | 0x031F_FFFF  | 2 MB  |
+
+> **[PLACEHOLDER]** Confirm whether the Render/Display Buffer region (2 MB) is split
+
+> into two equal halves for double-buffering, and document the exact Buffer A / Buffer B
+
+> base addresses used when writing `VGA_VBARa` and `VGA_VBARb`.
+
+### Sprite Engine Registers
+
+| Register   | Address      | Width   | Access | Description                          |
+|------------|--------------|---------|--------|--------------------------------------|
+| SE_CTRL    | 0x0200_0000H | 32 bits | R/W    | Sprite Engine Control                |
+| SE_SP_INDX | 0x0200_0004H | 32 bits | R/W    | Sprite Engine Index                  |
+| SE_TF_0    | 0x0200_0008H | 32 bits | R/W    | Sprite Table Field 0 — Size          |
+| SE_TF_1    | 0x0200_000CH | 32 bits | R/W    | Sprite Table Field 1 — Flags \& Scale |
+| SE_TF_2    | 0x0200_0010H | 32 bits | R/W    | Sprite Table Field 2 — Source Addr   |
+| SE_TF_3    | 0x0200_0014H | 32 bits | R/W    | Sprite Table Field 3 — Dest Addr     |
+| SE_FRM     | 0x0200_0018H | 32 bits | R/W    | Frame Location (render buffer base)  |
+| SE_FRM_SZ  | 0x0200_001CH | 32 bits | R/W    | Frame Size                           |
+| SE_FRM_CLR | 0x0200_0020H | 32 bits | R/W    | Background Frame Color               |
+
+> **Note:** The original documentation contained a copy-paste error in the SE_TF_1 table
+
+> header (showed `SE_SP_INDX` instead of `SE_TF_1`) and listed SE_FRM at `0x0200_0014H`
+
+> (conflicting with SE_TF_3). Both are corrected in the tables above.
+
+#### SE_CTRL Fields
+
+| Field       | Bits | Access | Description                                                        |
+|-------------|------|--------|--------------------------------------------------------------------|
+| Reserved    | 31:2 | N/A    | Reserved — no defined functionality                                |
+| SE_INT_STAT | 1    | R/W    | Interrupt status — set when current frame render completes         |
+| START       | 0    | WO     | Write `1` to start rendering; auto-resets to `0` one clock later  |
+
+#### SE_SP_INDX Fields
+
+| Field    | Bits | Access | Description                            |
+|----------|------|--------|----------------------------------------|
+| Reserved | 31:4 | N/A    | Reserved                               |
+| SP_INDEX | 3:0  | R/W    | Index into the 16-element Sprite Block |
+
+> **[PLACEHOLDER]** Document hardware behavior when SP_INDEX wraps from 15 to 0, and
+
+> whether out-of-range values (written via the upper bits) are clamped or ignored.
+
+#### SE_TF_0 Fields — Sprite Size
+
+| Field    | Bits  | Access | Description                          |
+|----------|-------|--------|--------------------------------------|
+| V_SIZE   | 31:24 | R/W    | Vertical size of the sprite          |
+| H_SIZE   | 23:16 | R/W    | Horizontal size of the sprite        |
+| ALPHA    | 15:8  | R/W    | Alpha value *(not yet supported)*    |
+| ANGLE    | 7:0   | R/W    | Rotation angle *(not yet supported)* |
+
+> **Note:** The original documentation listed a Reserved field at bits `31:4` in SE_TF_0, which
+
+> conflicted with V_SIZE at `31:24`. The Reserved field has been removed from the table
+
+> above; bits `31:24` belong to V_SIZE and bits `23:16` to H_SIZE with no overlap.
+
+> With each field 8 bits wide, the maximum sprite dimension is **255 pixels**.
+
+> **[PLACEHOLDER]** Confirm the 255-pixel maximum dimension against the RTL and
+
+> document any hardware clamping behavior.
+
+#### SE_TF_1 Fields — Sprite Flags \& Scale
+
+| Field        | Bit   | Access | Description                                 |
+|--------------|-------|--------|---------------------------------------------|
+| Reserved     | 31:21 | N/A    | Reserved                                    |
+| SPRITE_VALID | 20    | R/W    | `1` = sprite active; `0` = skip this slot   |
+| FLIP_VERTI   | 19    | R/W    | Flip vertically *(not yet supported)*       |
+| FLIP_HORIZ   | 18    | R/W    | Flip horizontally *(not yet supported)*     |
+| X_SCALE_DIR  | 17    | R/W    | `1` = horizontal up-scale, `0` = down-scale |
+| X_SCALE      | 16:9  | R/W    | Horizontal scale factor (valid: 1—8)        |
+| Y_SCALE_DIR  | 8     | R/W    | `1` = vertical up-scale, `0` = down-scale   |
+| Y_SCALE      | 7:0   | R/W    | Vertical scale factor (valid: 1—8)          |
+
+> **[PLACEHOLDER]** X_SCALE is 8 bits wide but only values 1—8 are meaningful.
+
+> Document whether values 0 and 9—255 are clamped, treated as invalid, or cause
+
+> undefined hardware behavior.
+
+#### SE_TF_2 / SE_TF_3
+
+| Register | Field     | Bits | Access | Description                       |
+|----------|-----------|------|--------|-----------------------------------|
+| SE_TF_2  | FRAME_SRC | 31:0 | R/W    | Source sprite memory address      |
+| SE_TF_3  | FRAME_DST | 31:0 | R/W    | Destination render buffer address |
+
+#### SE_FRM_SZ Fields
+
+| Field        | Bits  | Access | Description                           |
+|--------------|-------|--------|---------------------------------------|
+| FRAME_SIZE_X | 31:16 | R/W    | Horizontal size of the render buffer  |
+| FRAME_SIZE_Y | 15:0  | R/W    | Vertical size of the render buffer    |
+
+#### SE_FRM_CLR Fields — Background Color
+
+| Field        | Bits  | Access | Description          |
+|--------------|-------|--------|----------------------|
+| Reserved     | 31:24 | N/A    | Reserved             |
+| BACKGROUND_R | 23:16 | R/W    | Background red hue   |
+| BACKGROUND_G | 15:8  | R/W    | Background green hue |
+| BACKGROUND_B | 7:0   | R/W    | Background blue hue  |
+
+---
+
+## Sprite Engine Detail
+
+### Sprite Block
+
+An array of **16 sprite elements**, each described by 4 register fields (SE_TF_0 through SE_TF_3). Sprites are selected and programmed by writing the index to `SE_SP_INDX` then writing to the SE_TF_x registers.
+
+```
+Sprite Block (16 entries)
+┌────┬──────────────┬──────────────┬──────────────┬──────────────┐
+│ #  │ TF_0         │ TF_1         │ TF_2         │ TF_3         │
+│    │ (size/alpha) │ (flags/scale)│ (src addr)   │ (dst addr)   │
+├────┼──────────────┼──────────────┼──────────────┼──────────────┤
+│  0 │              │              │              │              │
+│  1 │              │              │              │              │
+│ .. │    ...       │    ...       │    ...       │    ...       │
+│ 15 │              │              │              │              │
+└────┴──────────────┴──────────────┴──────────────┴──────────────┘
+```
+
+### Sprite Format
+
+Sprites use **24-bit color depth** stored interleaved per pixel in **BGR byte order**
+
+(matching standard BMP file format). No color palette is used.
+
+```
+Memory layout for a row of 4 pixels:
+Offset: 0    1    2    3    4    5    6    7    8    9    10   11
+Data:  [B1] [G1] [R1] [B2] [G2] [R2] [B3] [G3] [R3] [B4] [G4] [R4]
+        └── pixel 1 ──┘ └── pixel 2 ──┘ └── pixel 3 ──┘ └── pixel 4 ──┘
+```
+
+> **Note:** The original documentation illustrated the pixel layout as R, G, B.
+
+> This was incorrect — both the BMP file format and the C-model source code use
+
+> **Blue-first (BGR)** byte order. The memory layout above reflects the correct order.
+
+> **Note (C-model bug — fixed):** The original C-model `write_bmp_header()` used
+
+> `54 + (3 × W × H)` for file size, ignoring BMP 4-byte row padding. All row
+
+> read/write functions now compute `row_stride = (W × 3 + 3) \& \~3` and emit/skip
+
+> the correct number of padding bytes.
+
+---
+
+## Rendering Pipeline
+
+```mermaid
+
+flowchart LR
+
+    MEM[(Sprite Buffer\\nSRAM)]
+
+    FETCH[Sprite\\nFetcher]
+
+    HU[Horizontal\\nUp Scaler]
+
+    VU[Vertical\\nUp Scaler]
+
+    HD[Horizontal\\nDown Scaler]
+
+    VD[Vertical\\nDown Scaler]
+
+    WB[Pixel\\nWrite-Back]
+
+    OUT[(Render Buffer\\nSRAM)]
+
+    MEM -->|fetch| FETCH
+
+    FETCH -->|stall/data| HU
+
+    HU -->|stall/data| VU
+
+    VU -->|stall/data| HD
+
+    HD -->|stall/data| VD
+
+    VD -->|stall/data| WB
+
+    WB -->|write| OUT
+
+```
+
+Each pipeline stage shares the same stall/data interface, allowing stages to be independently bypassed when not needed. The Sprite Fetcher also handles horizontal and vertical flipping (when implemented) before data enters the scale stages.
+
+> **Design constraint:** Up Scaler stages appear *before* Down Scaler stages in the
+
+> pipeline. As a result, each sprite must use either up-scaling **or** down-scaling
+
+> per axis — not both in the same render pass. `X_SCALE_DIR` and `Y_SCALE_DIR` may
+
+> be set to different directions (e.g., X up + Y down) and the pipeline will handle
+
+> them independently since the H and V stages are separate.
+
+>
+
+> **[PLACEHOLDER]** Confirm the mixed X-up + Y-down case against the RTL and add a
+
+> test case to the validation plan.
+
+---
+
+## CPU State Machine
+
+The CPU (Interrupt Handler) is a simple FSM managing two interrupt scenarios:
+
+```mermaid
+
+stateDiagram-v2
+
+    [*] --> IDLE
+
+    IDLE --> CLR_LINE_FIFO : VGA Line-FIFO underrun IRQ
+
+    CLR_LINE_FIFO --> CLR_LINE_FIFO_DONE
+
+    CLR_LINE_FIFO_DONE --> IDLE
+
+    IDLE --> WAIT_FOR_VGA_DONE : Sprite Engine render complete IRQ
+
+    WAIT_FOR_VGA_DONE --> SWITCH_BUFFERS : VGA done fetching current frame
+
+    SWITCH_BUFFERS --> CLR_SE_INT
+
+    CLR_SE_INT --> CLR_SE_INT_DONE
+
+    CLR_SE_INT_DONE --> RESTART_SE
+
+    RESTART_SE --> IDLE
+
+```
+
+**Scenario 1 — Line FIFO Underrun (fatal):** The VGA Controller failed to fill its
+
+line FIFO fast enough. This state exists only to measure minimum bus bandwidth and
+
+does not occur in normal operation.
+
+**Scenario 2 — Frame Sync:** Triggered when the Sprite Engine completes a frame.
+
+The CPU waits for VGA to finish reading the current buffer, then atomically swaps
+
+the display and render buffer pointers before restarting the Sprite Engine.
+
+---
+
+## Scaling
+
+### FIR Filter Formula
+
+All four scale stages share the same 3-tap FIR interpolation formula:
+
+```
+Interpolated Pixel = (i[n-1] × C1  +  i[n] × C2  +  i[n+1] × C3)
+                     ─────────────────────────────────────────────
+                                    C1 + C2 + C3
+Where:
+  i        = current row (vertical) or current line (horizontal)
+  n        = index of the center TAP pixel
+  C1, C2   = coefficients for the outer and center samples
+  GAIN     = C1 + C2 + C3
+```
+
+> ⚠️ **FIR coefficients C1, C2, C3 are unknown:** In the original C-model source files,
+
+> C1, C2, and C3 were defined as placeholder values (`.x.x`) due to illegible OCR from
+
+> the scanned document. The current `bmp_scaler.c` substitutes `C1=C2=C3=1` (unweighted
+
+> average), which **does not match the hardware FIR filter**. The hardware was designed
+
+> to give the center tap (C2) the most weight.
+
+>
+
+> **[PLACEHOLDER]** Replace with actual hardware coefficient values:
+
+> ```c
+
+> #define C1  ( /* TODO */ )   // Weight for preceding sample
+
+> #define C2  ( /* TODO */ )   // Weight for center sample (highest)
+
+> #define C3  ( /* TODO */ )   // Weight for following sample
+
+> ```
+
+> Common choices: `{1,2,1}` (gain=4) or `{1,4,1}` (gain=6).
+
+### Down Scaling (1/2× to 1/8×)
+
+Each output pixel is computed from a 3-tap window centered on the selected input pixel.
+
+Intermediate pixels are dropped between output samples.
+
+```
+Input:   p0   p1   p2   p3   p4   p5   p6   p7   p8
+              ↓              ↓              ↓
+1/2×:        out0           out1           out2
+         FIR(p0,p1,p2)  FIR(p2,p3,p4)  FIR(p4,p5,p6)
+              ↓                    ↓
+1/3×:        out0                 out1
+         FIR(p0,p1,p2)       FIR(p3,p4,p5)
+```
+
+**Vertical down-scaling** follows the same pattern across rows. The first output row
+
+is produced after receiving input row 1. Subsequent output rows are produced every
+
+`scale_factor` input rows:
+
+| Input Row | 1/2× | 1/3× | 1/4× | 1/5× |
+|-----------|------|------|------|------|
+| 0         | seed | seed | seed | seed |
+| 1         | **0**| **0**| **0**| **0**|
+| 2         | —    | —    | —    | —    |
+| 3         | **1**| **1**| —    | —    |
+| 4         | —    | —    | **1**| —    |
+| 5         | **2**| —    | —    | **1**|
+| 6         | —    | **2**| —    | —    |
+
+### Up Scaling (1× to 8×)
+
+A state machine generates up to 7 interpolated pixels between each triplet of input
+
+pixels (x=prev, y=center, z=next). The `scale_chart[scale_factor-1][state]` table
+
+drives which combination is emitted at each step:
+
+```
+Input:    ──── x ──────────────────── y ──────────────────── z ────
+                        ↓                   ↓
+                  (window advances)   (window advances)
+2× output:   FIR(x,y,z)    y
+3× output:   FIR(x,y,z)    y    FIR(y,z,next)
+4× output:   y    FIR(x,y,z)    FIR(y,z,next)    z
+```
+
+> **[PLACEHOLDER]** Add a worked numerical example showing a 3-pixel input up-scaled
+
+> to 2× and 4× with actual pixel values, for use in validating the C-model against
+
+> expected hardware output.
+
+---
+
+## Buffer Swapping \& Frame Synchronization
+
+```mermaid
+
+sequenceDiagram
+
+    participant SE as Sprite Engine
+
+    participant CPU as CPU IRQ Handler
+
+    participant VGA as VGA Controller
+
+    participant SRAM as SRAM
+
+    SE->>SRAM: Render frame N into Buffer A
+
+    SE->>CPU: IRQ: render complete
+
+    CPU->>VGA: Poll: done reading Buffer B?
+
+    VGA-->>CPU: Yes, frame N-1 display complete
+
+    CPU->>VGA: Write VGA_VBARa → Buffer A (display)
+
+    CPU->>SE: Write SE_FRM → Buffer B (render)
+
+    CPU->>SE: Write SE_CTRL.START = 1
+
+    SE->>SRAM: Render frame N+1 into Buffer B
+
+    VGA->>SRAM: Read and display Buffer A (frame N)
+
+```
+
+> **[PLACEHOLDER]** Document the exact Wishbone register writes used for the buffer
+
+> swap (specific VGA_VBARa / VGA_VBARb values), and the VGA status register bit the
+
+> CPU polls to confirm the current frame readout is complete.
+
+---
+
+## Wishbone Bus
+
+All components comply with the **WISHBONE B3 Shared Bus Interconnection** standard.
+
+```
+  Master                        Slave
+┌──────────┐                  ┌──────────┐
+│ ADDR_O ──┤──────────────────├→ ADDR_I │
+│ DAT_O  ──┤──────────────────├→ DAT_I  │
+│ WE_O   ──┤──────────────────├→ WE_I   │
+│ STB_O  ──┤──────────────────├→ STB_I  │
+│ CYC_O  ──┤──────────────────├→ CYC_I  │
+│ ACK_I  ←─┤──────────────────├── ACK_O │
+│ DAT_I  ←─┤──────────────────├── DAT_O │
+└──────────┘                  └──────────┘
+                ↕
+           Arbiter routes
+           all M→S signals
+```
+
+### Key Signals
+
+| Signal   | Width | Description                              |
+|----------|-------|------------------------------------------|
+| CLK_I    | 1     | System clock                             |
+| RST_I    | 1     | Synchronous reset                        |
+| DAT_I/O  | 64    | 64-bit data bus                          |
+| ADDR_O   | 32    | Output address from master               |
+| STB_O/I  | 1     | Strobe — valid address and data present  |
+| ACK_O/I  | 1     | Acknowledge — data latched or ready      |
+| WE_O     | 1     | `1` = write, `0` = read                  |
+| SEL_O    | 4     | Byte-lane select (32-bit lane)           |
+| CYC_O/I  | 1     | Bus cycle in progress                    |
+| LOCK_O   | 1     | Cycle cannot be interrupted              |
+| ERR_I    | 1     | Error signal (unused — always 0)         |
+| RTY_I    | 1     | Retry signal (unused — always 0)         |
+
+> **[PLACEHOLDER]** Document the actual value of `BUS_IN_USE_THRESHOLD` used in
+
+> synthesis, and provide a bandwidth analysis confirming the VGA Controller always
+
+> receives sufficient bus time to avoid line FIFO underruns at each supported
+
+> resolution and clock speed.
+
+---
+
+## System Controller
+
+Accepts 8-byte serial packets over RS232 and drives them as Wishbone write transactions:
+
+```
+Byte:   0       1       2       3       4       5       6       7
+     [A 31:24][A 23:16][A 15:8][A 7:0][D 31:24][D 23:16][D 15:8][D 7:0]
+      └───────────── Address ───────────┘└──────────── Data ─────────────┘
+```
+
+The RS232 core (NS16550A-compatible) operates in **FIFO-only mode** at a fixed baud rate requiring no software configuration after reset.
+
+> **[PLACEHOLDER]** Document the fixed post-reset baud rate and the divisor register
+
+> value used. Formula: `baud = F_clk / (16 × divisor)`.
+
+---
+
+## Memory Controller
+
+Synchronous state-machine interface to Toshiba **TC55VBM416AFTN55** SRAM.
+
+Timing figures are shown for both the 50 MHz design target and the \~27 MHz achieved clock:
+
+| Operation | Bus Width | Clocks | Time @ 50 MHz (target) | Time @ 27 MHz (actual) |
+|-----------|-----------|--------|------------------------|------------------------|
+| Write     | 16 bits   | 12     | 240 ns                 | \~444 ns                |
+| Read      | 16 bits   | 10     | 220 ns                 | \~370 ns                |
+
+> **[PLACEHOLDER]** Verify that the SRAM chip's rated access time is met at the \~370—444 ns
+
+> actual durations and document the result.
+
+---
+
+## FPGA Synthesis
+
+**Target:** Xilinx Spartan-3 `xc3s1000-5fg320`  
+
+**Tool:** Xilinx ISE 8.1i  
+
+**Simulation:** ModelSim SE 6.1 (Linux)
+
+### Device Utilization
+
+| Metric                       | Used    | Available | Utilization |
+|------------------------------|---------|-----------|-------------|
+| Slice Flip Flops             | 2,099   | 15,360    | 13%         |
+| 4-input LUTs                 | 7,153   | 15,360    | 46%         |
+| Occupied Slices              | 6,709   | 7,680     | **87%**     |
+| Bonded IOBs                  | 153     | 221       | 69%         |
+| Block RAMs                   | 7       | 24        | 29%         |
+| Total equivalent gate count  | 897,223 | —         | —           |
+
+### Timing
+
+| Constraint              | Requested | Achieved  | Slack     | Status  |
+|-------------------------|-----------|-----------|-----------|---------|
+| Core clock (TS_clk)     | 20.0 ns   | 36.4 ns   | −16.4 ns  | ❌ FAIL |
+| SRAM_2 IO[6] offset     | 20.0 ns   | 21.4 ns   | −1.4 ns   | ❌ FAIL |
+| SRAM_3 IO[12] offset    | 20.0 ns   | 20.3 ns   | −0.3 ns   | ❌ FAIL |
+| Unconstrained max clock | —         | \~27 MHz   | —         | —      |
+
+> **[PLACEHOLDER]** Document each of the 3 failing critical paths by name, their
+
+> location in the RTL, and the proposed resolution (false-path annotation,
+
+> multi-cycle path constraint, or RTL restructuring).
+
+---
+
+## Known Issues \& Inconsistencies
+
+All issues are also flagged inline above with ⚠️. This table provides a consolidated reference.
+
+### Documentation Errors (corrected in this README)
+
+| # | Location | Original Error | Fix Applied |
+|---|----------|---------------|-------------|
+| 1 | SE_TF_1 register table | Header showed `SE_SP_INDX` instead of `SE_TF_1` | Corrected in register table |
+| 2 | SE_FRM register address | Listed as `0x0200_0014H`, conflicting with SE_TF_3 | Corrected to `0x0200_0018H` |
+| 3 | SE_TF_0 Reserved field | `Reserved` at bits `31:4` overlapped `V_SIZE` at `31:24` | Removed overlapping Reserved row |
+| 4 | Sprite Format pixel order | Documented as RGB | Corrected to BGR throughout |
+| 10 | Memory Controller, timing | Timing figures only stated at unachieved 50 MHz target | Added actual \~27 MHz timing column |
+
+### Open Issues Requiring Author Action
+
+| # | File(s) / Area | Issue |
+|---|----------------|-------|
+| 5 | All C-models | FIR coefficients C1/C2/C3 are OCR placeholders; `bmp_scaler.c` uses `1,1,1` — does not match hardware weighted filter |
+| 6 | All C-models, `write_bmp_header()` | File size = `54 + 3×W×H` ignored BMP 4-byte row padding; corrupted output when `(W×3) mod 4 ≠ 0` | **Fixed** — all row read/write functions now use `row_stride = (W×3 + 3) \& \~3` |
+| 7 | All C-models | `dummy_byte` initial value garbled by OCR; functionally overwritten on first read but should be confirmed |
+| 8 | Rendering Pipeline | Mixed X-up + Y-down per sprite needs RTL verification; added as design constraint note |
+| 9 | Missing C-Model | `horizontal_down_scaler.c` was never written; RTL exists but the algorithm has no C-model verification |
+
+---
+
+## Missing Features
+
+Features defined in the register map or discussed in the document but **not yet implemented**:
+
+| Feature | Register Field | Notes |
+|---------|---------------|-------|
+| Horizontal flip | SE_TF_1.FLIP_HORIZ [18] | Register defined; RTL handles in Sprite Fetcher but marked unsupported |
+| Vertical flip | SE_TF_1.FLIP_VERTI [19] | Register defined; RTL handles in Sprite Fetcher but marked unsupported |
+| Alpha transparency | SE_TF_0.ALPHA [15:8] | Register defined; blending engine architecture designed but not built |
+| Sprite rotation | SE_TF_0.ANGLE [7:0] | Register defined; CORDIC algorithm designed but not built |
+| Horizontal Down Scaler C-Model | — | RTL exists; no C-model or algorithm documentation provided |
+| Screen Render Engine | VGA_VBARa/b | Double-buffer infrastructure exists; Z-ordered sprite compositing not implemented |
+
+> **[PLACEHOLDER]** For each unimplemented feature, assign an implementation priority
+
+> (P1 / P2 / P3), an estimated gate cost impact, and a target milestone.
+
+---
+
+## Project Setup
+
+All project files assume the base path `C:\\sprite_engine`.
+
+> **[PLACEHOLDER]** If porting to Linux or macOS, document updated path conventions
+
+> and provide a Makefile or CMake configuration.
+
+### Directory Structure
+
+```
+C:\sprite_engine\
+├── RTL\
+│   ├── RTL.ise                  ← Xilinx ISE synthesis project
+│   ├── sprite_engine.mpf        ← ModelSim simulation project
+│   ├── fpga_top.v               ← Top-level
+│   ├── CPU\cpu_top.v
+│   ├── SRAM\sram.v
+│   ├── RAMS\                    ← Line buffer RAMs
+│   ├── SYSCON\                  ← UART / System Controller
+│   ├── VGA\                     ← VGA Controller
+│   └── SE\                      ← Sprite Engine pipeline RTL
+└── sprites\                     ← Input BMP files (24bpp uncompressed)
+```
+
+### Simulation
+
+```bash
+
+# ModelSim SE 6.1 (Linux)
+
+vsim -do "do RTL/sprite_engine.mpf"
+
+```
+
+Compatible with: ModelSim SE 6.1, Veratakwin, VCS.
+
+### Synthesis
+
+Open `C:\\sprite_engine\\RTL\\RTL.ise` in **Xilinx ISE 8.1i**.  
+
+Target: `xc3s1000-5fg320` (Spartan-3).
+
+### C-Models
+
+```bash
+
+gcc -Wall -Wextra -o bmp_scaler bmp_scaler.c
+
+# Usage:
+
+./bmp_scaler <input.bmp> <h_scale> <v_scale>
+
+# Scale arguments:
+
+#   Positive (2—8)  : up-scale by that factor
+
+#   Negative (-2..-8): down-scale by that factor
+
+#   1 or -1         : passthrough (copy only)
+
+# Examples:
+
+./bmp_scaler sprite.bmp  2  2    # 2× up both axes
+
+./bmp_scaler sprite.bmp -2 -2   # 2× down both axes
+
+./bmp_scaler sprite.bmp  3 -2   # 3× H up, 2× V down
+
+```
+
+> ⚠️ **Reminder:** `bmp_scaler.c` uses `C1=C2=C3=1` (unweighted average). Update the
+
+> FIR coefficients to match the hardware before using it as a verification reference.
+
+### Supported VGA Resolutions
+
+| Resolution | Notes                                  |
+|------------|----------------------------------------|
+| 640×480    | Standard VGA                           |
+| 320×240    | Quarter VGA                            |
+| 80×90      | Minimal test mode                      |
+
+> **[PLACEHOLDER]** Document the pixel clock frequency and horizontal/vertical timing
+
+> parameters (front porch, sync pulse width, back porch) for each resolution.
+
+> Confirm whether these are loaded from `VGA_HTIM` / `VGA_VTIM` registers at runtime
+
+> or hard-coded in the RTL.
+
