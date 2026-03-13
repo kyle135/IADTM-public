@@ -22,6 +22,14 @@ SHIFTROTATE_TOPS := \
     ShiftRotate_tb
 
 #----------------------------------------------------------------------------------------
+# Specific C-Model (DPI) Includes
+ALL_C_INCLUDE += $(SHIFTROTATE_HVL_DIRECTORY)/CModel
+#----------------------------------------------------------------------------------------
+# Specify all C-Model (DPI) files
+ALL_C_FILES += \
+    $(SHIFTROTATE_HVL_DIRECTORY)/CModel/ShiftRotate.c
+#----------------------------------------------------------------------------------------
+#----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
     $(SHIFTROTATE_DIRECTORY) \

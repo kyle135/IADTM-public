@@ -35,10 +35,21 @@ include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_fil
 #------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #------------------------------------------------------------------------------
-C_FILES           := $(sort $(ALL_C_FILES))
+C_FILES           := $(FIXEDPOINT_HVL_DIRECTORY)/CModel/FixedPoint.c
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
+
+# Simulation tops consumed by generic tools.mk recipes (which append _tb)
+# Keep names here as design roots without _tb suffix.
+TOPS := $(sort \
+	$(ADD_TOPS) \
+	$(COMPARE_TOPS) \
+	$(COUNTLEADING_TOPS) \
+	$(DIVIDE_TOPS) \
+	$(MULTIPLY_TOPS) \
+	$(patsubst %_tb,%,$(SHIFTROTATE_TOPS)) \
+)
 
 #==============================================================================
 # Yosys Generic Synthesis

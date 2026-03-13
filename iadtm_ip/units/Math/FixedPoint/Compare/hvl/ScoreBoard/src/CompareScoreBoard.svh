@@ -29,24 +29,30 @@ class CompareScoreBoard extends uvm_scoreboard;
     int unsigned pass_count;
     int unsigned fail_count;
 
+    // Coverage sampling variables (populated before calling .sample())
+    logic        cov_signed_unsigned;
+    logic [2:0]  cov_result;
+    logic [31:0] cov_a;
+    logic [31:0] cov_b;
+
     // Functional Coverage
     covergroup compare_coverage;
-        cp_signed_unsigned: coverpoint in_queue[0].signed_unsigned {
+        cp_signed_unsigned: coverpoint cov_signed_unsigned {
             bins unsigned_mode = {1'b0};
             bins signed_mode   = {1'b1};
         }
-        cp_result: coverpoint {in_queue[0].gt, in_queue[0].eq, in_queue[0].lt} {
+        cp_result: coverpoint cov_result {
             bins greater_than = {3'b100};
             bins equal_to     = {3'b010};
             bins less_than    = {3'b001};
         }
-        cp_a_boundary: coverpoint in_queue[0].a {
+        cp_a_boundary: coverpoint cov_a {
             bins zero      = {32'h0000_0000};
             bins max_val   = {32'hFFFF_FFFF};
             bins mid_val   = {32'h8000_0000};
             bins others    = default;
         }
-        cp_b_boundary: coverpoint in_queue[0].b {
+        cp_b_boundary: coverpoint cov_b {
             bins zero      = {32'h0000_0000};
             bins max_val   = {32'hFFFF_FFFF};
             bins mid_val   = {32'h8000_0000};
@@ -113,7 +119,11 @@ class CompareScoreBoard extends uvm_scoreboard;
             in_item.eq = out_item.eq;
             in_item.lt = out_item.lt;
 
-            // Sample coverage
+            // Populate coverage variables then sample
+            cov_signed_unsigned = in_item.signed_unsigned;
+            cov_result          = {in_item.gt, in_item.eq, in_item.lt};
+            cov_a               = in_item.a;
+            cov_b               = in_item.b;
             compare_coverage.sample();
 
             // Check mutual exclusivity: exactly one flag must be set
