@@ -191,23 +191,25 @@ display_design_information: display_files
 
 ## https://docs.amd.com/r/en-US/ug900-vivado-logic-simulation/xsc-Compiler
 .xilinx.comp_c.timestamp: .xilinx.comp_sv.timestamp
-	@if [ -z "$(ALL_C_FILES)" ]; then \
-		echo "[INFO] No C files to compile (ALL_C_FILES is empty). Skipping C compilation."; \
-		touch dpi.so; \
-	else \
+	@if echo "$(ALL_C_FILES)" | grep -q '[^[:space:]]'; then \
+		echo "-sv_lib dpi.so" > .sv_lib_dpi.flag; \
 		xsc \
-			-work $(UNIT_NAME) \
-			$(addprefix --gcc_compile_options -I,$(C_INCLUDE)) \
-			$(C_FILES); \
+		-work $(UNIT_NAME) \
+		$(addprefix --gcc_compile_options -I,$(C_INCLUDE)) \
+		$(C_FILES); \
 		mv ./xsim.dir/$(UNIT_NAME)/xsc/dpi.so dpi.so; \
+	else \
+		echo "[INFO] No C files to compile (ALL_C_FILES is empty or whitespace). Skipping C compilation."; \
+		echo "" > .sv_lib_dpi.flag; \
 	fi
 	touch $@
 
 .xilinx.elab.timestamp: .xilinx.comp_c.timestamp
 	$(foreach top, $(TOPS), \
 		set -o pipefail; \
+		SV_LIB_DPI=$$(cat .sv_lib_dpi.flag); \
 		$(XELAB) \
-			-sv_lib dpi.so \
+			$$SV_LIB_DPI \
 			-uvm_version 1.2 \
 			-mt 4 \
 			-timescale "1ns/1ps" \
