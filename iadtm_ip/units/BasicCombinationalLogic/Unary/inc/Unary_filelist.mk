@@ -71,7 +71,7 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
-export UNARY_VERILOG_HVL_FILES      := \
+ALL_VERILOG_HVL_FILES += \
 	$(UNARY_HVL_DIRECTORY)/Interface/src/UnaryInterface.sv \
 	$(UNARY_HVL_DIRECTORY)/UnaryHVL_pkg.sv \
 	$(UNARY_HVL_DIRECTORY)/Unary_tb.sv

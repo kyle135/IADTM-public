@@ -11,7 +11,7 @@ MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../../..)
 INSTRUCTIONDECODER_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 
-INSTRUCTIONDECODER_TOPS := INSTRUCTIONDECODER
+INSTRUCTIONDECODER_TOPS := InstructionDecoder
 #----------------------------------------------------------------------------------------
 # Localism
 INSTRUCTIONDECODER_HDL_DIRECTORY := $(abspath $(INSTRUCTIONDECODER_DIRECTORY)/hdl)
