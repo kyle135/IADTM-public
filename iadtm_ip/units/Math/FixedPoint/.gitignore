@@ -7,4 +7,4 @@ xsim.dir/
 *.vcd
 *.jou
 dpi.so
-xsim.covd/
+xsim.covdb

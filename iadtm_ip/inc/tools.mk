@@ -182,7 +182,7 @@ display_design_information: display_files
 		-L unimacro_ver \
 		-L secureip \
 		-L xpm \
-		$(addprefix -i ,$(VERILOG_INCLUDE)) \
+		$(addprefix +incdir+,$(filter $(wildcard %),$(VERILOG_INCLUDE))) \
 		$(XILINX_VIVADO_HOME)/ids_lite/ISE/verilog/src/glbl.v \
 		$(VERILOG_HDL_FILES) \
 		$(VERILOG_HVL_FILES) \
