@@ -36,15 +36,21 @@ ALL_VERILOG_INCLUDE += \
 	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Environment/src \
 	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Test/src
 #----------------------------------------------------------------------------------------
-# Specify Verilog HDL Files
-ALL_VERILOG_HDL_FILES += \
-	$(APB_DIRECTORY)/hdl/APB_hdl_pkg.sv \
-	$(APBMEMORYINTERFACE_HDL_DIRECTORY)/APBMemoryInterface.sv
-#----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(APB_DIRECTORY)/hvl/APB_hvl_pkg.sv \
 	$(APB_DIRECTORY)/hvl/Interface/src/APBInterface.sv \
 	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Interface/src/APBMemoryInterface_Interface.sv \
 	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/APBMemoryInterface_hvl_pkg.sv \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/APBMemoryInterface_tb.sv
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/APBMemoryInterface_tb.sv \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/SequenceItems/src/APBMemoryInterface_SequenceItem.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Config/src/APBMemoryInterface_Config.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Sequence/src/APBMemoryInterface_Sequence.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Sequencer/src/APBMemoryInterface_Sequencer.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Monitor/src/APBMemoryInterface_Monitor.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Driver/src/APBMemoryInterface_Driver.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Predictor/src/APBMemoryInterface_Predictor.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Agent/src/APBMemoryInterface_Agent.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/ScoreBoard/src/APBMemoryInterface_ScoreBoard.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Environment/src/APBMemoryInterface_Environment.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Test/src/APBMemoryInterface_Test.svh
