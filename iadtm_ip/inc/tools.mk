@@ -20,7 +20,7 @@ uniq = $(eval _uniq := $1)$(strip $(foreach _,$(_uniq),$(if $(filter $_,$(_uniq)
 #----------------------------------------------------------------------------------------
 # Xilinx Tools
 #----------------------------------------------------------------------------------------
-export XILINX_VERSION     := 2024.2
+export XILINX_VERSION     := 2023.2
 export XILINX_HOME        := /NAS/tools/Xilinx
 export XILINX_VIVADO_HOME := $(XILINX_HOME)/Vivado/$(XILINX_VERSION)
 export XILINX_VIVADO_BIN  := $(XILINX_VIVADO_HOME)/bin
@@ -57,6 +57,13 @@ export GDB       := $(shell which gdb 2>/dev/null)
 # Optional UVM source tree for Verilator flows.
 # Override per-invocation if needed: make UVM_SRC=/path/to/uvm/src .verilator.compile.timestamp
 UVM_SRC ?= /NAS/users/kgilsdorf/IADTM/iadtm_ip/doc/Languages/UVM/1800.2-2020.3.0/src
+
+# Toggle explicit UVM package compilation in Verilator flows.
+# Set to 0 to skip auto-adding uvm_pkg.sv and its include directory.
+# Example: make VERILATOR_USE_UVM=0 .verilator.compile.timestamp
+VERILATOR_USE_UVM ?= 1
+VERILATOR_UVM_INC := $(if $(and $(filter 1,$(VERILATOR_USE_UVM)),$(wildcard $(UVM_SRC)/uvm_pkg.sv)),-I$(UVM_SRC),)
+VERILATOR_UVM_PKG := $(if $(and $(filter 1,$(VERILATOR_USE_UVM)),$(wildcard $(UVM_SRC)/uvm_pkg.sv)),$(UVM_SRC)/uvm_pkg.sv,)
 
 # Timing mode can require coroutine-capable C++ toolchains.
 # Override per-invocation if needed: make VERILATOR_TIMING=--no-timing ...
@@ -97,6 +104,7 @@ export YOSYS_SMT := $(shell which yosys-smtbmc 2>/dev/null)
 # used by every simulator flow below.
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HDL_INCLUDE +=
+ALL_C_INCLUDE           +=
 ALL_C_FILES             +=
 ALL_VERILOG_HDL_FILES   +=
 ALL_VERILOG_HVL_FILES   +=
@@ -106,7 +114,7 @@ ALL_VERILOG_HVL_FILES   +=
 VERILOG_INCLUDE   ?= $(ALL_VERILOG_HDL_INCLUDE)
 VERILOG_HDL_FILES ?= $(ALL_VERILOG_HDL_FILES)
 VERILOG_HVL_FILES ?= $(ALL_VERILOG_HVL_FILES)
-C_INCLUDE         ?=
+C_INCLUDE         ?= $(ALL_C_INCLUDE)
 C_FILES           ?= $(ALL_C_FILES)
 
 #----------------------------------------------------------------------------------------
@@ -155,6 +163,7 @@ display_design_information: display_files
 # Xilinx Vivado Simulator (https://www.xilinx.com/products/design-tools/vivado.html)
 #----------------------------------------------------------------------------------------
 .xilinx.comp_sv.timestamp: display_design_information
+	set -o pipefail; \
 	$(XVLOG) \
 		-uvm_version 1.2 \
 		-log xvlog_$(TOP_NAME)_tb.log \
@@ -173,7 +182,7 @@ display_design_information: display_files
 		-L unimacro_ver \
 		-L secureip \
 		-L xpm \
-		$(addprefix -i ,$(VERILOG_INCLUDE)) \
+		$(addprefix +incdir+,$(filter $(wildcard %),$(VERILOG_INCLUDE))) \
 		$(XILINX_VIVADO_HOME)/ids_lite/ISE/verilog/src/glbl.v \
 		$(VERILOG_HDL_FILES) \
 		$(VERILOG_HVL_FILES) \
@@ -182,22 +191,25 @@ display_design_information: display_files
 
 ## https://docs.amd.com/r/en-US/ug900-vivado-logic-simulation/xsc-Compiler
 .xilinx.comp_c.timestamp: .xilinx.comp_sv.timestamp
-	@if [ -z "$(ALL_C_FILES)" ]; then \
-		echo "[INFO] No C files to compile (ALL_C_FILES is empty). Skipping C compilation."; \
-		touch dpi.so; \
-	else \
+	@if echo "$(ALL_C_FILES)" | grep -q '[^[:space:]]'; then \
+		echo "-sv_lib dpi.so" > .sv_lib_dpi.flag; \
 		xsc \
-			-work $(UNIT_NAME) \
-			$(addprefix --gcc_compile_options -I,$(C_INCLUDE)) \
-			$(C_FILES); \
+		-work $(UNIT_NAME) \
+		$(addprefix --gcc_compile_options -I,$(C_INCLUDE)) \
+		$(C_FILES); \
 		mv ./xsim.dir/$(UNIT_NAME)/xsc/dpi.so dpi.so; \
+	else \
+		echo "[INFO] No C files to compile (ALL_C_FILES is empty or whitespace). Skipping C compilation."; \
+		echo "" > .sv_lib_dpi.flag; \
 	fi
 	touch $@
 
 .xilinx.elab.timestamp: .xilinx.comp_c.timestamp
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		SV_LIB_DPI=$$(cat .sv_lib_dpi.flag); \
 		$(XELAB) \
-			-sv_lib dpi.so \
+			$$SV_LIB_DPI \
 			-uvm_version 1.2 \
 			-mt 4 \
 			-timescale "1ns/1ps" \
@@ -217,6 +229,7 @@ display_design_information: display_files
 
 .xilinx.simulate.timestamp: .xilinx.elab.timestamp
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
 		$(XSIM) \
 			-R \
 			$(top)_tb_snapshot \
@@ -226,6 +239,7 @@ display_design_information: display_files
 
 .xilinx.gui_simulate.timestamp: .xilinx.elab.timestamp
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
 		$(XSIM) \
 			--gui \
 			$(top)_tb_snapshot \
@@ -354,10 +368,10 @@ iverilog_command_line_simulation: .iverilog.simulate.timestamp
 			-sv \
 			$(VERILATOR_TIMING) \
 			$(addprefix -I,$(VERILOG_INCLUDE)) \
-			$(if $(wildcard $(UVM_SRC)/uvm_pkg.sv),-I$(UVM_SRC),) \
+			$(VERILATOR_UVM_INC) \
 			$(VERILATOR_DEFINES) \
 			--top-module $(top) \
-			$(if $(wildcard $(UVM_SRC)/uvm_pkg.sv),$(UVM_SRC)/uvm_pkg.sv,) \
+			$(VERILATOR_UVM_PKG) \
 			$(VERILOG_HDL_FILES) \
 			$(VERILOG_HVL_FILES) \
 			2>&1 | tee $(top)_verilator_lint.log; \
@@ -377,7 +391,7 @@ iverilog_command_line_simulation: .iverilog.simulate.timestamp
 			-j $(VERILATOR_BUILD_JOBS) \
 			$(if $(strip $(VERILATOR_CFLAGS)),-CFLAGS "$(VERILATOR_CFLAGS)",) \
 			$(addprefix -I,$(VERILOG_INCLUDE)) \
-			$(if $(wildcard $(UVM_SRC)/uvm_pkg.sv),-I$(UVM_SRC),) \
+			$(VERILATOR_UVM_INC) \
 			$(VERILATOR_DEFINES) \
 			-DYEAR=$(YEAR) \
 			-DMONTH=$(MONTH) \
@@ -388,7 +402,7 @@ iverilog_command_line_simulation: .iverilog.simulate.timestamp
 			--top-module $(top)_tb \
 			--Mdir obj_dir_$(top) \
 			-o V$(top)_tb \
-			$(if $(wildcard $(UVM_SRC)/uvm_pkg.sv),$(UVM_SRC)/uvm_pkg.sv,) \
+			$(VERILATOR_UVM_PKG) \
 			$(VERILOG_HDL_FILES) \
 			$(VERILOG_HVL_FILES) \
 			$(VERILATOR_EXTRA_SRCS) \
@@ -426,21 +440,34 @@ verilator_uvm_smoke: .verilator.uvm_smoke.timestamp
 # - warn early if fallback compiler likely lacks coroutine support
 verilator_uvm_smoke_stable:
 	@set -e; \
-	run_smoke() { \
+	run_compile() { \
 		if command -v scl >/dev/null 2>&1; then \
-			CCACHE_DISABLE=1 scl enable gcc-toolset-14 -- $(MAKE) VERILATOR_UVM_SMOKE_USE_GDB=0 .verilator.uvm_smoke.timestamp; \
+			CCACHE_DISABLE=1 scl enable gcc-toolset-14 -- $(MAKE) .verilator.compile.timestamp; \
 		else \
 			if ! "$${CXX:-g++}" -x c++ -fcoroutines - -c -o /dev/null </dev/null >/dev/null 2>&1; then \
 				echo "[WARN] 'scl' not found and CXX='$${CXX:-g++}' does not accept -fcoroutines." 1>&2; \
 				echo "[WARN] Verilator timing builds may fail. Install/enable gcc-toolset-14 or set CXX to a newer compiler." 1>&2; \
 			fi; \
-			CCACHE_DISABLE=1 $(MAKE) VERILATOR_UVM_SMOKE_USE_GDB=0 .verilator.uvm_smoke.timestamp; \
+			CCACHE_DISABLE=1 $(MAKE) .verilator.compile.timestamp; \
 		fi; \
 	}; \
-	$(MAKE) clean_global; \
-	if ! run_smoke; then \
+	run_smoke() { \
+		for top in $(TOPS); do \
+			set -o pipefail; \
+			if [ "$(VERILATOR_UVM_SMOKE_USE_GDB)" = "1" ] && [ -n "$(GDB)" ]; then \
+				$(GDB) -q -batch -ex run -ex "bt 20" --args ./obj_dir_$$top/V$$top\_tb \
+					2>&1 | tee $$top\_verilator_uvm_smoke.log; \
+			else \
+				./obj_dir_$$top/V$$top\_tb \
+					| tee $$top\_verilator_uvm_smoke.log; \
+			fi; \
+		done; \
+		touch .verilator.uvm_smoke.timestamp; \
+	}; \
+	if ! run_compile || ! run_smoke; then \
 		echo "[WARN] Stable smoke first attempt failed; retrying once after clean." 1>&2; \
 		$(MAKE) clean_global; \
+		run_compile; \
 		run_smoke; \
 	fi
 
