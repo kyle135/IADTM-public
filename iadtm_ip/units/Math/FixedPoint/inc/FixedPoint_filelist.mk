@@ -24,6 +24,9 @@ FIXEDPOINT_HDL_DIRECTORY := $(abspath $(FIXEDPOINT_DIRECTORY)/hdl)
 FIXEDPOINT_HVL_DIRECTORY := $(abspath $(FIXEDPOINT_DIRECTORY)/hvl)
 FIXEDPOINT_INCLUDE       := $(abspath $(FIXEDPOINT_DIRECTORY)/inc)
 #----------------------------------------------------------------------------------------
+# Specific C-Model (DPI) Includes
+ALL_C_INCLUDE += $(FIXEDPOINT_HVL_DIRECTORY)/CModel
+#----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
     $(FIXEDPOINT_HVL_DIRECTORY)/CModel/FixedPoint.c
