@@ -51,6 +51,8 @@ clean:
 	-rm -f transcript
 	-rm -f modelsim.ini
 	-rm -f *.wlf
+	@# Clean submodules
+	-$(MAKE) -C APBMemoryInterface clean
 
 # Simulate
 questa_all: .questa.simulate.timestamp
