@@ -2,3 +2,9 @@ xsim.dir/
 *.log
 *.pb
 *.timestamp
+*.swp
+*.wdb
+*.vcd
+*.jou
+dpi.so
+xsim.covdb
