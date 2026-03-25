@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Automatic Variables in Concurrent Threads — It's All Digital To Me</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Montserrat:wght@300;400;600;700&display=swap');
+:root{--bg:#f4efe7;--surface:#ffffff;--s2:#ebe5da;--s3:#ddd5c8;--bdr:#c4b8a6;--txt:#332a20;--dim:#6e6354;--mute:#978a7a;--blue:#3d6b7f;--grn:#4a7a52;--org:#9e4a3a;--purp:#6b5278;--yel:#8c7234;--fbg:#f0ebe2;--black:#0a0a0a}
+*{margin:0;padding:0;box-sizing:border-box}html{scroll-behavior:smooth}
+body{font-family:'EB Garamond','Times New Roman',Georgia,serif;background:var(--bg);color:var(--txt);line-height:1.85;font-size:13pt}
+.progress{position:fixed;top:0;left:0;height:2px;background:linear-gradient(90deg,#888,#ccc,#888);z-index:9999;width:0%;transition:width .1s}
+.site-header{background:var(--black);text-align:center;padding:50px 24px 45px}
+.site-header .logo-mark{width:60px;height:auto;margin:0 auto 18px;display:block;opacity:.85}
+.site-header h1{font-family:'Cormorant Garamond',serif;font-size:clamp(1.4rem,3.5vw,2.2rem);font-weight:300;color:#e8e2d8;letter-spacing:.25em;text-transform:uppercase}
+.site-header .tagline{font-family:'Montserrat',sans-serif;font-size:9px;letter-spacing:.3em;text-transform:uppercase;color:#7a7264;margin-top:8px}
+.page-title{text-align:center;padding:50px 24px 40px;border-bottom:1px solid var(--bdr)}
+.page-title h2{font-family:'Cormorant Garamond',serif;font-size:clamp(1.8rem,4vw,2.8rem);font-weight:400;color:var(--txt)}
+.page-title .subtitle{font-size:13pt;color:var(--dim);margin-top:8px;font-style:italic}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}.chip{padding:4px 14px;border-radius:20px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--bdr);color:var(--mute);font-family:'Courier New',monospace;background:var(--surface)}
+.toc-btn{position:fixed;top:16px;left:16px;z-index:1001;width:40px;height:40px;border-radius:8px;background:var(--surface);border:1px solid var(--bdr);box-shadow:0 2px 8px rgba(0,0,0,.06);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;color:var(--dim)}.toc-btn:hover{background:var(--txt);color:#fff}.toc-btn svg{width:16px;height:16px;fill:currentColor}
+.toc-nav{position:fixed;top:0;left:-310px;width:290px;height:100vh;background:var(--surface);border-right:1px solid var(--bdr);z-index:1000;transition:left .3s;overflow-y:auto;padding:60px 16px 40px;box-shadow:4px 0 16px rgba(0,0,0,.06)}.toc-nav.open{left:0}
+.toc-nav .nl{font-size:9px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.12em;margin:16px 0 6px 8px;font-family:'Courier New',monospace}
+.toc-nav a{display:block;color:var(--dim);text-decoration:none;padding:4px 10px;border-radius:5px;font-size:12px;transition:all .15s;font-family:'Times New Roman',serif}.toc-nav a:hover{color:var(--txt);background:var(--s2)}.toc-nav a.l1{font-weight:700;color:var(--txt);margin-top:2px}.toc-nav a.l2{padding-left:18px;font-size:11px;color:var(--mute)}
+.container{max-width:820px;margin:0 auto;padding:0 24px 80px}
+.section{margin-top:50px}.section-head{display:flex;align-items:baseline;gap:10px;margin-bottom:20px;border-bottom:double 3px #a89a85;padding-bottom:8px}
+.section-num{font-family:'Cormorant Garamond',serif;font-size:1.6rem;font-weight:700;color:#9e4a3a}
+.section-head h2{font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:600;font-variant:small-caps;color:#332a20;letter-spacing:.04em}
+h3{font-family:'Cormorant Garamond',serif;font-size:1.15rem;font-weight:600;margin:30px 0 8px;color:#332a20;font-style:italic}
+h4{font-size:1rem;font-weight:700;margin:22px 0 8px}p{margin-bottom:14px;text-align:justify;hyphens:auto}strong{color:var(--txt);font-weight:700}
+ul,ol{margin:8px 0 14px 24px}li{margin-bottom:5px}
+.fig{margin:24px 0;border:1px solid #c4b8a6;border-radius:4px;background:#f0ebe2;overflow:hidden}
+.fig-inner{padding:14px;text-align:center}.fig-inner svg{max-width:100%;height:auto}
+figcaption{padding:8px 14px;font-size:10pt;color:#6e6354;border-top:1px solid #c4b8a6;background:#ebe5da;font-style:italic;line-height:1.5}
+.fig-num{font-weight:700;font-style:normal;color:#332a20}
+.code{background:#faf7f2;border:1px solid #c4b8a6;border-left:3px solid var(--yel);padding:12px 18px;margin:12px 0;border-radius:0 6px 6px 0;font-family:'Courier New',monospace;font-size:10pt;color:var(--yel);overflow-x:auto;white-space:pre;line-height:1.7}
+.callout{background:var(--surface);border:1px solid var(--bdr);border-radius:8px;padding:14px 18px;margin:16px 0;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.03)}.callout::before{content:attr(data-label);position:absolute;top:-9px;left:12px;background:var(--txt);color:var(--bg);font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;padding:2px 9px;border-radius:3px;font-family:'Courier New',monospace}
+.callout.warn{border-color:var(--org)}.callout.warn::before{background:var(--org)}.callout.ok{border-color:var(--grn)}.callout.ok::before{background:var(--grn)}.callout.info{border-color:var(--purp)}.callout.info::before{background:var(--purp)}
+.styled-table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13pt}.styled-table th{background:var(--s2);color:var(--txt);text-align:left;padding:9px 14px;font-weight:700;border-bottom:2px solid var(--txt);font-size:11pt;font-variant:small-caps;letter-spacing:.04em}.styled-table td{padding:8px 14px;border-bottom:1px solid var(--bdr)}.styled-table tr:hover td{background:var(--s2)}
+.tag{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:700;font-family:'Courier New',monospace;background:var(--s2);border:1px solid var(--bdr);color:var(--txt)}
+.definition{margin:16px 0;padding:14px 18px 14px 22px;border-left:3px solid #9e4a3a;background:#faf7f2;border-radius:0 4px 4px 0}
+.definition .def-label{font-family:'Cormorant Garamond',serif;font-weight:700;font-variant:small-caps;font-size:11pt;color:#9e4a3a;margin-bottom:4px}
+hr.ornament{border:none;text-align:center;margin:30px 0}hr.ornament::after{content:'§';color:#a89a85;font-size:14pt;font-family:'EB Garamond',serif}
+.section > p:first-of-type::first-letter{font-family:'Cormorant Garamond',serif;float:left;font-size:3.2em;line-height:.78;font-weight:600;padding:0 8px 0 0;color:var(--txt)}
+.site-footer{padding:40px 24px 50px;text-align:center;background:var(--bg);border-top:double 3px #a89a85}
+.footer-cols{display:flex;justify-content:center;gap:80px;flex-wrap:wrap;margin-bottom:20px}
+.footer-col h4{font-family:'Montserrat',sans-serif;font-weight:700;font-style:italic;font-size:13px;color:var(--txt);margin-bottom:4px}
+.footer-col p{font-size:12px;color:var(--dim);margin:0}
+.footer-copy{font-size:10px;color:var(--mute);letter-spacing:.05em}
+</style>
+</head>
+<body>
+<div class="progress" id="progressBar"></div>
+<button class="toc-btn" onclick="document.querySelector('.toc-nav').classList.toggle('open')"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></button>
+<nav class="toc-nav">
+  <div class="nl">The Problem</div>
+  <a href="#s1" class="l1">I. Shared Task Variables</a>
+  <a href="#div-task" class="l2">The Divider Task</a>
+  <a href="#multi-spawn" class="l2">Multi-Instance Spawning</a>
+  <div class="nl">The Corruption</div>
+  <a href="#s2" class="l1">II. Static Variable Corruption</a>
+  <a href="#clock1" class="l2">Clock 1: One Thread</a>
+  <a href="#clock2" class="l2">Clock 2: Two Threads</a>
+  <a href="#clock3" class="l2">Clock 3: Three Threads</a>
+  <div class="nl">The Solution</div>
+  <a href="#s3" class="l1">III. The Automatic Keyword</a>
+  <a href="#per-var" class="l2">Per-Variable Automatic</a>
+  <a href="#per-task" class="l2">Per-Task Automatic</a>
+  <div class="nl">Result</div>
+  <a href="#s4" class="l1">IV. Corrected Architecture</a>
+</nav>
+
+<header class="site-header">
+  <svg class="logo-mark" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><polygon points="50,8 92,78 8,78" fill="none" stroke="#d0c8bc" stroke-width="1.2"/><polygon points="50,22 78,72 22,72" fill="none" stroke="#b0a898" stroke-width=".8" transform="rotate(15,50,55)"/><polygon points="50,30 70,68 30,68" fill="none" stroke="#908878" stroke-width=".6" transform="rotate(-10,50,55)"/><circle cx="50" cy="52" r="12" fill="none" stroke="#c0b8ac" stroke-width=".6"/></svg>
+  <h1>It&#x2019;s All Digital To Me</h1>
+  <p class="tagline">Trying to make sense of digital design.</p>
+</header>
+
+<div class="page-title">
+  <h2>Automatic Variables in Concurrent Threads</h2>
+  <p class="subtitle">Why static storage corrupts multi-threaded tasks &mdash; and how <code style="font-family:'Courier New';font-size:inherit">automatic</code> fixes it</p>
+  <div class="chips">
+    <span class="chip">Threads</span><span class="chip">fork / join_none</span><span class="chip">static</span><span class="chip">automatic</span><span class="chip">Variable Lifetime</span>
+  </div>
+</div>
+
+<main class="container">
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 1: THE PROBLEM -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s1"><div class="section-head"><div class="section-num">1</div><h2>Shared Task Variables</h2></div>
+
+<p>One of the most common&mdash;and most subtle&mdash;bugs in SystemVerilog verification arises when multiple concurrent threads invoke the same task. By default, all variables inside a task are <strong>static</strong>: they exist as a single shared instance for the entire simulation. When multiple threads call into the same task simultaneously, they read and write the same storage, silently corrupting each other's state.</p>
+
+<h3 id="div-task">The Division Verification Task</h3>
+<p>Consider a task that implements the classical long-division algorithm, intended to verify a hardware divider:</p>
+
+<div class="code">task compute_div_task(
+    input integer  a,
+    input integer  b,
+    output integer q,
+    output integer r);
+    begin
+        q = 0;
+        r = 0;
+        // for i = n-1...0 do where n is number of bits
+        for (int i = 31; i >= 0; i--) begin
+            @(posedge clk);         // Clock 1
+            r = r << 1;             // R := R << 1
+            @(posedge clk);         // Clock 2
+            r = r + a[i];           // R(0) := A(i)
+            if (r >= b) begin       // if R >= B then
+                @(posedge clk);     // Clock 3
+                r = r - b;          // R = R - B
+                q[i] = 1;           // Q(i) := 1
+            end
+        end
+    end
+endtask : compute_div_task</div>
+
+<h3 id="multi-spawn">Spawning Multiple Instances</h3>
+<p>To verify multiple hardware divider instances concurrently, we spawn a thread for each DUT using <span class="tag">fork...join_none</span>:</p>
+
+<div class="code">initial begin
+    for (int j = 0; j < NUM_DIV; j = j + 1) begin
+        fork
+            begin
+                @(posedge clk) go[j] = 1;
+                a[j] = $random();
+                b[j] = $random();
+                compute_div(a[j], b[j], q[j], r[j]);
+                while (~done[j]) @(posedge clk);
+            end
+        join_none;
+    end
+end</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 650 170" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="650" height="170" fill="url(#g)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="20" fill="#8c7234" font-size="11" font-weight="700">MULTI-DIVIDER TEST ARCHITECTURE</text>
+<!-- task box (shared) -->
+<rect x="20" y="45" width="110" height="90" rx="5" fill="#fff8f0" stroke="#9e4a3a" stroke-width="1.5"/>
+<text x="75" y="65" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">compute_div</text>
+<text x="75" y="80" fill="#9e4a3a" font-size="9" font-weight="600" text-anchor="middle">(STATIC)</text>
+<text x="35" y="98" fill="#6e6354" font-size="9">a, b, q, r</text>
+<text x="35" y="112" fill="#9e4a3a" font-size="8" font-weight="700">⚠ SHARED!</text>
+<!-- DUT instances -->
+<rect x="200" y="35" width="100" height="28" rx="4" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="250" y="53" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">i_dut[0]</text>
+<rect x="200" y="70" width="100" height="28" rx="4" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="250" y="88" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">i_dut[1]</text>
+<text x="250" y="114" fill="#c4b8a6" font-size="16" text-anchor="middle">⋮</text>
+<rect x="200" y="123" width="100" height="28" rx="4" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="250" y="141" fill="#3d6b7f" font-size="9" font-weight="700" text-anchor="middle">i_dut[N-1]</text>
+<!-- connections -->
+<line x1="130" y1="70" x2="200" y2="49" stroke="#9e4a3a" stroke-width="1"/>
+<line x1="130" y1="85" x2="200" y2="84" stroke="#9e4a3a" stroke-width="1"/>
+<line x1="130" y1="110" x2="200" y2="137" stroke="#9e4a3a" stroke-width="1"/>
+<!-- problem annotation -->
+<rect x="360" y="35" width="270" height="115" rx="6" fill="#ffffff" stroke="#9e4a3a" stroke-width="1.2"/>
+<text x="375" y="55" fill="#9e4a3a" font-size="12" font-weight="700">⚠ The Problem</text>
+<text x="375" y="75" fill="#6e6354" font-size="10" font-weight="600">Each thread calls compute_div, but</text>
+<text x="375" y="92" fill="#6e6354" font-size="10" font-weight="600">all invocations share the same a, b,</text>
+<text x="375" y="109" fill="#6e6354" font-size="10" font-weight="600">q, r variables. Thread 2 overwrites</text>
+<text x="375" y="126" fill="#6e6354" font-size="10" font-weight="600">Thread 1's data. Results are wrong.</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 1.</span> All threads share one static copy of the task&rsquo;s local variables &mdash; a recipe for corruption</figcaption></figure>
+
+<div class="callout warn" data-label="Key Question">
+What happens when multiple processes are in the same task at the same time? Each instance of the function call does <em>not</em> get its own variables. They are really just at different places in the same task, all reading and writing the same storage.
+</div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 2: STATIC VARIABLE CORRUPTION -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s2"><div class="section-head"><div class="section-num">2</div><h2>Static Variable Corruption &mdash; Step by Step</h2></div>
+
+<p>To understand exactly how corruption occurs, let us trace the shared variables through three clock cycles as threads are spawned one per cycle. The single static copy of <code style="font-family:'Courier New'">a</code>, <code style="font-family:'Courier New'">b</code>, <code style="font-family:'Courier New'">q</code>, <code style="font-family:'Courier New'">r</code> is shown after each cycle.</p>
+
+<h3 id="clock1">Clock 1 &mdash; One Active Thread</h3>
+<p>Thread 1 is spawned with <code style="font-family:'Courier New'">compute_div(7, 3)</code>. It initializes <code style="font-family:'Courier New'">q=0, r=0</code>, sets <code style="font-family:'Courier New'">a=7, b=3</code>, then executes the first iteration:</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 580 110" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g2" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="580" height="110" fill="url(#g2)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="20" fill="#8c7234" font-size="11" font-weight="700">CLOCK 1 — Thread 1 executes alone</text>
+<!-- variable box -->
+<rect x="20" y="35" width="180" height="60" rx="5" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="30" y="55" fill="#3d6b7f" font-size="10" font-weight="700">Shared Variables:</text>
+<text x="30" y="72" fill="#4a7a52" font-size="11" font-weight="600">a=7  b=3  q=0  r=0</text>
+<text x="30" y="88" fill="#6e6354" font-size="9">Set by Thread 1</text>
+<!-- thread action -->
+<rect x="240" y="35" width="320" height="60" rx="5" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/>
+<text x="250" y="55" fill="#4a7a52" font-size="10" font-weight="700">Thread 1 — compute_div(7, 3)</text>
+<text x="250" y="72" fill="#8c7234" font-size="10" font-weight="600">@(posedge clk);  // Clock 1</text>
+<text x="250" y="88" fill="#8c7234" font-size="10" font-weight="600">r = r &lt;&lt; 1;      // r stays 0</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 2.</span> After Clock 1: only Thread 1 is running. Variables are correct.</figcaption></figure>
+
+<h3 id="clock2">Clock 2 &mdash; Two Active Threads</h3>
+<p>Thread 2 is spawned with <code style="font-family:'Courier New'">compute_div(4, 2)</code>. It <strong>overwrites</strong> the shared <code style="font-family:'Courier New'">a</code> and <code style="font-family:'Courier New'">b</code> with its own values. Now Thread 1&rsquo;s <code style="font-family:'Courier New'">a</code> and <code style="font-family:'Courier New'">b</code> are corrupted:</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 580 130" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g3" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="580" height="130" fill="url(#g3)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="20" fill="#8c7234" font-size="11" font-weight="700">CLOCK 2 — Two threads, one variable set</text>
+<rect x="20" y="35" width="180" height="60" rx="5" fill="#fff8f0" stroke="#9e4a3a" stroke-width="1.2"/>
+<text x="30" y="55" fill="#9e4a3a" font-size="10" font-weight="700">Shared Variables:</text>
+<text x="30" y="72" fill="#9e4a3a" font-size="11" font-weight="600">a=4  b=2  q=0  r=2</text>
+<text x="30" y="88" fill="#9e4a3a" font-size="9">⚠ Overwritten by Thread 2!</text>
+<!-- Thread 1 -->
+<rect x="240" y="30" width="320" height="28" rx="4" fill="#f5efe2" stroke="#4a7a52" stroke-width="1"/>
+<text x="250" y="48" fill="#4a7a52" font-size="10" font-weight="600">Thread 1: r = r + a[i]  → uses a=4 (WRONG!)</text>
+<!-- Thread 2 -->
+<rect x="240" y="66" width="320" height="28" rx="4" fill="#f5efe2" stroke="#6b5278" stroke-width="1"/>
+<text x="250" y="84" fill="#6b5278" font-size="10" font-weight="600">Thread 2: q=0, r=0, r = r &lt;&lt; 1</text>
+<!-- annotation -->
+<text x="30" y="118" fill="#9e4a3a" font-size="10" font-weight="600">Thread 1 now sees a=4, b=2 — not 7, 3!</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 3.</span> After Clock 2: Thread 2 has overwritten shared variables. Thread 1 now computes with wrong inputs.</figcaption></figure>
+
+<h3 id="clock3">Clock 3 &mdash; Three Active Threads</h3>
+<p>Thread 3 spawns with <code style="font-family:'Courier New'">compute_div(6, 3)</code> and overwrites <em>again</em>. All three threads now operate on the same corrupted state:</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 580 150" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g4" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="580" height="150" fill="url(#g4)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="20" fill="#8c7234" font-size="11" font-weight="700">CLOCK 3 — Total corruption</text>
+<rect x="20" y="35" width="180" height="60" rx="5" fill="#fff8f0" stroke="#9e4a3a" stroke-width="1.5"/>
+<text x="30" y="55" fill="#9e4a3a" font-size="10" font-weight="700">Shared Variables:</text>
+<text x="30" y="72" fill="#9e4a3a" font-size="11" font-weight="600">a=6  b=3  q=0  r=4</text>
+<text x="30" y="88" fill="#9e4a3a" font-size="9">⚠ Overwritten by Thread 3!</text>
+<rect x="240" y="30" width="320" height="25" rx="4" fill="#f5efe2" stroke="#4a7a52" stroke-width="1"/>
+<text x="250" y="47" fill="#4a7a52" font-size="9" font-weight="600">Thread 1: if (r >= b)  → sees r=4, b=3 (WRONG)</text>
+<rect x="240" y="60" width="320" height="25" rx="4" fill="#f5efe2" stroke="#6b5278" stroke-width="1"/>
+<text x="250" y="77" fill="#6b5278" font-size="9" font-weight="600">Thread 2: r = r + a[i] → sees a=6 (WRONG)</text>
+<rect x="240" y="90" width="320" height="25" rx="4" fill="#f5efe2" stroke="#9e4a3a" stroke-width="1"/>
+<text x="250" y="107" fill="#9e4a3a" font-size="9" font-weight="600">Thread 3: r = r &lt;&lt; 1   → clobbers r for all</text>
+<text x="30" y="140" fill="#9e4a3a" font-size="10" font-weight="700">Every thread reads garbage. Every result is wrong.</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 4.</span> After Clock 3: three threads share one set of variables. All computations are meaningless.</figcaption></figure>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 3: THE AUTOMATIC KEYWORD -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s3"><div class="section-head"><div class="section-num">3</div><h2>The <code style="font-family:'Courier New';font-size:inherit">automatic</code> Keyword</h2></div>
+
+<p>SystemVerilog provides the <span class="tag">automatic</span> qualifier to give each invocation of a task or function its own private copy of all local variables. Data declared in an automatic task has the lifetime of the call and a local scope&mdash;roughly equivalent to a C automatic variable.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Lifetime Qualifier</div>
+The <code style="font-family:'Courier New'">lifetime</code> of a task or function can be <span class="tag">static</span> (default) or <span class="tag">automatic</span>. Static variables persist for the entire simulation and are shared across all calls. Automatic variables are allocated on each call and deallocated on return.
+</div>
+
+<h3 id="per-var">Per-Variable Automatic</h3>
+<p>You can declare individual variables as <span class="tag">automatic</span> inside a <code style="font-family:'Courier New'">fork</code> block to create local copies for each iteration of a loop:</p>
+
+<div class="code">initial
+    for (int j = 1; j <= 3; ++j)
+        fork
+            automatic int k = j;   // local copy for each j
+            #k $write("%0d", k);
+            begin
+                automatic int m = j; // independent copy
+                ...
+            end
+        join_none</div>
+
+<div class="callout info" data-label="Subtlety">
+Without <code style="font-family:'Courier New'">automatic</code>, all iterations of the loop would share a single <code style="font-family:'Courier New'">k</code>, and by the time the threads execute, the loop variable <code style="font-family:'Courier New'">j</code> has already reached its final value. This is the classic "loop variable capture" bug.
+</div>
+
+<hr class="ornament">
+
+<h3 id="per-task">Per-Task Automatic</h3>
+<p>For tasks called from multiple concurrent threads, the cleaner approach is to declare the entire task as <span class="tag">automatic</span>. This gives every invocation its own private copy of <em>all</em> formal arguments and local variables:</p>
+
+<div class="code">task <strong style="color:var(--grn)">automatic</strong> compute_div_task(
+    input integer  a,
+    input integer  b,
+    output integer q,
+    output integer r);
+    begin
+        q = 0;
+        r = 0;
+        for (int i = 31; i >= 0; i--) begin
+            @(posedge clk);
+            r = r << 1;
+            @(posedge clk);
+            r = r + a[i];
+            if (r >= b) begin
+                @(posedge clk);
+                r = r - b;
+                q[i] = 1;
+            end
+        end
+    end
+endtask : compute_div_task</div>
+
+<table class="styled-table">
+<tr><th>Syntax</th><th>Scope</th><th>Effect</th></tr>
+<tr><td><code style="font-family:'Courier New'">task_declaration ::= task [lifetime]</code></td><td>Entire task</td><td>All locals become automatic</td></tr>
+<tr><td><code style="font-family:'Courier New'">lifetime ::= static | automatic</code></td><td>&mdash;</td><td>Default is <span class="tag">static</span></td></tr>
+<tr><td><code style="font-family:'Courier New'">automatic int k = j;</code></td><td>Single variable</td><td>Only <code style="font-family:'Courier New'">k</code> gets a private copy</td></tr>
+</table>
+
+<div class="callout" data-label="From the SVLRM">
+SystemVerilog extends Verilog's capability by allowing specific formal arguments and local variables to be declared as <span class="tag">automatic</span> within a static task, or by declaring specific arguments as <span class="tag">static</span> within an automatic task. This provides fine-grained control over storage lifetime.
+</div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 4: CORRECTED ARCHITECTURE -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s4"><div class="section-head"><div class="section-num">4</div><h2>Corrected Architecture</h2></div>
+
+<p>With the <span class="tag">automatic</span> qualifier, each thread now gets its own independent copy of the task&rsquo;s variables. The corrected architecture looks the same structurally, but each spawned thread operates in complete isolation:</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 700 200" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g5" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="700" height="200" fill="url(#g5)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="20" fill="#8c7234" font-size="11" font-weight="700">CORRECTED: AUTOMATIC TASK — EACH THREAD GETS PRIVATE VARIABLES</text>
+<!-- task instances (separate) -->
+<rect x="20" y="40" width="100" height="60" rx="5" fill="#f0fff2" stroke="#4a7a52" stroke-width="1.2"/>
+<text x="70" y="58" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">compute_div</text>
+<text x="70" y="72" fill="#4a7a52" font-size="8" font-weight="600" text-anchor="middle">a=7 b=3</text>
+<text x="70" y="84" fill="#4a7a52" font-size="8" font-weight="600" text-anchor="middle">q=_ r=_</text>
+
+<rect x="20" y="110" width="100" height="60" rx="5" fill="#f0fff2" stroke="#4a7a52" stroke-width="1.2"/>
+<text x="70" y="128" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">compute_div</text>
+<text x="70" y="142" fill="#4a7a52" font-size="8" font-weight="600" text-anchor="middle">a=4 b=2</text>
+<text x="70" y="154" fill="#4a7a52" font-size="8" font-weight="600" text-anchor="middle">q=_ r=_</text>
+
+<!-- more instances indication -->
+<text x="70" y="185" fill="#c4b8a6" font-size="14" text-anchor="middle">⋮</text>
+
+<!-- DUT instances -->
+<rect x="200" y="45" width="100" height="28" rx="4" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="250" y="63" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">i_dut[0]</text>
+<rect x="200" y="115" width="100" height="28" rx="4" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="250" y="133" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">i_dut[1]</text>
+<text x="250" y="170" fill="#c4b8a6" font-size="14" text-anchor="middle">⋮</text>
+<!-- connections -->
+<line x1="120" y1="65" x2="200" y2="59" stroke="#4a7a52" stroke-width="1.2"/>
+<line x1="120" y1="135" x2="200" y2="129" stroke="#4a7a52" stroke-width="1.2"/>
+
+<!-- result annotation -->
+<rect x="370" y="40" width="310" height="130" rx="6" fill="#ffffff" stroke="#4a7a52" stroke-width="1.5"/>
+<text x="385" y="62" fill="#4a7a52" font-size="12" font-weight="700">✓ Corrected Behavior</text>
+<text x="385" y="82" fill="#6e6354" font-size="10" font-weight="600">Each thread gets its own stack frame:</text>
+<text x="385" y="100" fill="#6e6354" font-size="10" font-weight="600">• Thread 1 has private a=7, b=3, q, r</text>
+<text x="385" y="116" fill="#6e6354" font-size="10" font-weight="600">• Thread 2 has private a=4, b=2, q, r</text>
+<text x="385" y="132" fill="#6e6354" font-size="10" font-weight="600">• No cross-thread interference</text>
+<text x="385" y="155" fill="#4a7a52" font-size="11" font-weight="700">All results are correct.</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 5.</span> With <code style="font-family:'Courier New'">automatic</code>, each thread gets private variable storage. No corruption.</figcaption></figure>
+
+<div class="callout ok" data-label="Best Practice">
+Always declare verification tasks and functions as <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">automatic</code> when they will be called from concurrent threads. Alternatively, place them inside a <span class="tag">program</span> block, which defaults to automatic storage for all tasks and functions.
+</div>
+
+<table class="styled-table">
+<tr><th>Approach</th><th>When to Use</th></tr>
+<tr><td><span class="tag">task automatic</span></td><td>Always&mdash;for any task called from concurrent threads</td></tr>
+<tr><td><span class="tag">automatic int k = j;</span></td><td>For individual loop-variable captures in fork blocks</td></tr>
+<tr><td><span class="tag">program</span> block</td><td>Entire testbench&mdash;all tasks/functions default to automatic</td></tr>
+</table>
+
+</div>
+
+</main>
+
+<footer class="site-footer">
+  <div class="footer-cols">
+    <div class="footer-col"><h4>Source</h4><p>Advanced Hardware Design &amp; Verification</p></div>
+    <div class="footer-col"><h4>Author</h4><p>Kyle Gilsdorf</p></div>
+    <div class="footer-col"><h4>Contact</h4><p>Kyle.Gilsdorf@asu.edu</p></div>
+  </div>
+  <p class="footer-copy">&copy; It&#x2019;s All Digital To Me</p>
+</footer>
+
+<script>
+window.addEventListener('scroll',()=>{const s=document.documentElement,p=(s.scrollTop/(s.scrollHeight-s.clientHeight))*100;document.getElementById('progressBar').style.width=p+'%'});
+document.addEventListener('click',e=>{if(!e.target.closest('.toc-nav')&&!e.target.closest('.toc-btn'))document.querySelector('.toc-nav').classList.remove('open')});
+</script>
+</body>
+</html>
