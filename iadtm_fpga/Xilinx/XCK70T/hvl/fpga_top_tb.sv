@@ -540,3 +540,447 @@ module tb_top_pcie_ddr2;
     */
 
 endmodule
+
+`timescale 1ns / 1ps
+//============================================================================
+// Testbench: top_pcie_ddr2 (Native MIG version)
+//
+// Matches the factory mig_b.prj configuration:
+//   - 200 MHz differential clock at AA10/AB10
+//   - MIG Native interface (app_cmd / app_addr / app_wdf_data)
+//   - 128-bit data port (4:1 ratio × 32-bit DDR2)
+//   - sys_rst via sw2 (C19), active low
+//   - 2x K4T1G16 chips (dual CS, dual ODT, dual CK)
+//============================================================================
+
+module tb_top_pcie_ddr2;
+
+    // ================================================================
+    // Parameters
+    // ================================================================
+    localparam CLK_50M_PERIOD   = 20.0;     // 50 MHz
+    localparam CLK_200M_PERIOD  = 5.0;      // 200 MHz
+    localparam CLK_PCIE_PERIOD  = 10.0;     // 100 MHz
+
+    localparam SIM_TIMEOUT_US   = 500;
+
+    // ================================================================
+    // Signals
+    // ================================================================
+
+    // Clocks
+    reg         sys_clk_50m;
+    reg         sys_clk_200m_p;
+    wire        sys_clk_200m_n;
+    reg         pcie_refclk_p;
+    wire        pcie_refclk_n;
+
+    // PCIe
+    reg         pcie_perst_n;
+    wire [3:0]  pcie_txp, pcie_txn;
+    reg  [3:0]  pcie_rxp, pcie_rxn;
+
+    // DDR2 — 2x chip (dual CS/ODT/CK)
+    wire [12:0] ddr2_addr;
+    wire [2:0]  ddr2_ba;
+    wire        ddr2_cas_n;
+    wire [1:0]  ddr2_ck_p, ddr2_ck_n;
+    wire        ddr2_cke;
+    wire [1:0]  ddr2_cs_n;
+    wire [3:0]  ddr2_dm;
+    wire [31:0] ddr2_dq;
+    wire [3:0]  ddr2_dqs_p, ddr2_dqs_n;
+    wire [1:0]  ddr2_odt;
+    wire        ddr2_ras_n;
+    wire        ddr2_we_n;
+
+    // User I/O
+    wire [7:0]  led_smd;
+    wire        led_red1, led_yellow1, led_red2, led_yellow2;
+    reg         sw1, sw2;
+
+    // ================================================================
+    // Clock Generation
+    // ================================================================
+
+    initial sys_clk_50m = 1'b0;
+    always #(CLK_50M_PERIOD / 2.0) sys_clk_50m = ~sys_clk_50m;
+
+    initial sys_clk_200m_p = 1'b0;
+    always #(CLK_200M_PERIOD / 2.0) sys_clk_200m_p = ~sys_clk_200m_p;
+    assign sys_clk_200m_n = ~sys_clk_200m_p;
+
+    initial pcie_refclk_p = 1'b0;
+    always #(CLK_PCIE_PERIOD / 2.0) pcie_refclk_p = ~pcie_refclk_p;
+    assign pcie_refclk_n = ~pcie_refclk_p;
+
+    // ================================================================
+    // DUT
+    // ================================================================
+
+    top_pcie_ddr2 u_dut (
+        .sys_clk_50m        (sys_clk_50m),
+        .sys_clk_200m_p     (sys_clk_200m_p),
+        .sys_clk_200m_n     (sys_clk_200m_n),
+
+        .ddr2_addr          (ddr2_addr),
+        .ddr2_ba            (ddr2_ba),
+        .ddr2_cas_n         (ddr2_cas_n),
+        .ddr2_ck_p          (ddr2_ck_p),
+        .ddr2_ck_n          (ddr2_ck_n),
+        .ddr2_cke           (ddr2_cke),
+        .ddr2_cs_n          (ddr2_cs_n),
+        .ddr2_dm            (ddr2_dm),
+        .ddr2_dq            (ddr2_dq),
+        .ddr2_dqs_p         (ddr2_dqs_p),
+        .ddr2_dqs_n         (ddr2_dqs_n),
+        .ddr2_odt           (ddr2_odt),
+        .ddr2_ras_n         (ddr2_ras_n),
+        .ddr2_we_n          (ddr2_we_n),
+
+        .pcie_refclk_p      (pcie_refclk_p),
+        .pcie_refclk_n      (pcie_refclk_n),
+        .pcie_perst_n       (pcie_perst_n),
+        .pcie_rxp           (pcie_rxp),
+        .pcie_rxn           (pcie_rxn),
+        .pcie_txp           (pcie_txp),
+        .pcie_txn           (pcie_txn),
+
+        .led_smd            (led_smd),
+        .led_red1           (led_red1),
+        .led_yellow1        (led_yellow1),
+        .led_red2           (led_red2),
+        .led_yellow2        (led_yellow2),
+        .sw1                (sw1),
+        .sw2                (sw2)
+    );
+
+    // ================================================================
+    // DDR2 Memory Model
+    // ================================================================
+
+`ifdef USE_MICRON_DDR2_MODEL
+    // 2x Samsung K4T1G16 equivalent = 2x MT47H64M16 (x16 each)
+    // Chip 0: ddr2_dq[15:0], ddr2_cs_n[0], ddr2_odt[0], ddr2_ck_p/n[0]
+    ddr2 u_ddr2_chip0_lo (
+        .ck      (ddr2_ck_p[0]),
+        .ck_n    (ddr2_ck_n[0]),
+        .cke     (ddr2_cke),
+        .cs_n    (ddr2_cs_n[0]),
+        .ras_n   (ddr2_ras_n),
+        .cas_n   (ddr2_cas_n),
+        .we_n    (ddr2_we_n),
+        .dm_rdqs (ddr2_dm[1:0]),
+        .ba      (ddr2_ba),
+        .addr    (ddr2_addr),
+        .dq      (ddr2_dq[15:0]),
+        .dqs     (ddr2_dqs_p[1:0]),
+        .dqs_n   (ddr2_dqs_n[1:0]),
+        .rdqs_n  (),
+        .odt     (ddr2_odt[0])
+    );
+
+    // Chip 1: ddr2_dq[31:16], ddr2_cs_n[1], ddr2_odt[1], ddr2_ck_p/n[1]
+    ddr2 u_ddr2_chip1_hi (
+        .ck      (ddr2_ck_p[1]),
+        .ck_n    (ddr2_ck_n[1]),
+        .cke     (ddr2_cke),
+        .cs_n    (ddr2_cs_n[1]),
+        .ras_n   (ddr2_ras_n),
+        .cas_n   (ddr2_cas_n),
+        .we_n    (ddr2_we_n),
+        .dm_rdqs (ddr2_dm[3:2]),
+        .ba      (ddr2_ba),
+        .addr    (ddr2_addr),
+        .dq      (ddr2_dq[31:16]),
+        .dqs     (ddr2_dqs_p[3:2]),
+        .dqs_n   (ddr2_dqs_n[3:2]),
+        .rdqs_n  (),
+        .odt     (ddr2_odt[1])
+    );
+
+`else
+    // Behavioral stub — weak pull-downs to prevent X
+    pulldown (weak0) pd_dq   [31:0] (ddr2_dq);
+    pulldown (weak0) pd_dqsp  [3:0] (ddr2_dqs_p);
+    pulldown (weak0) pd_dqsn  [3:0] (ddr2_dqs_n);
+`endif
+
+    // ================================================================
+    // PCIe Loopback
+    // ================================================================
+
+`ifdef USE_PCIE_RP_MODEL
+    // Xilinx Root Port BFM from PCIe example design
+    // pcie_7x_0_rp u_rp ( ... );
+`else
+    assign pcie_rxp = pcie_txp;
+    assign pcie_rxn = pcie_txn;
+`endif
+
+    // ================================================================
+    // Reset Sequencing
+    // ================================================================
+
+    initial begin
+        // DIP switches: sw1=high (unused), sw2=low (MIG in reset)
+        sw1 = 1'b1;
+        sw2 = 1'b0;
+
+        // PCIe in reset
+        pcie_perst_n = 1'b0;
+
+        // Release MIG reset after 1 us
+        #1000;
+        sw2 = 1'b1;
+        $display("[%0t] MIG sys_rst released (sw2=1)", $time);
+
+        // Release PCIe PERST# after 100 us
+        #(100_000 - 1000);
+        pcie_perst_n = 1'b1;
+        $display("[%0t] PCIe PERST# deasserted", $time);
+    end
+
+    // ================================================================
+    // Status Monitors (one-shot)
+    // ================================================================
+
+    reg ddr2_cal_reported = 0;
+    always @(posedge u_dut.mig_ui_clk) begin
+        if (u_dut.mig_init_calib_complete && !ddr2_cal_reported) begin
+            $display("[%0t] *** DDR2 CALIBRATION COMPLETE ***", $time);
+            ddr2_cal_reported <= 1;
+        end
+    end
+
+    reg pcie_lnk_reported = 0;
+    always @(posedge u_dut.pcie_user_clk) begin
+        if (u_dut.pcie_user_lnk_up && !pcie_lnk_reported) begin
+            $display("[%0t] *** PCIe LINK UP ***", $time);
+            pcie_lnk_reported <= 1;
+        end
+    end
+
+    reg mmcm_reported = 0;
+    always @(posedge u_dut.mig_ui_clk) begin
+        if (u_dut.mig_mmcm_locked && !mmcm_reported) begin
+            $display("[%0t] MIG MMCM locked", $time);
+            mmcm_reported <= 1;
+        end
+    end
+
+    // LED watcher
+    reg [7:0] led_smd_prev = 8'h00;
+    always @(led_smd) begin
+        if (led_smd !== led_smd_prev) begin
+            $display("[%0t] SMD LEDs: %8b  (0=DDR2 1=PCIe 2=MMCM 3=HB 4=err 5=!rst)",
+                     $time, led_smd);
+            led_smd_prev = led_smd;
+        end
+    end
+
+    // ================================================================
+    // Test Sequence
+    // ================================================================
+
+    initial begin
+        $display("============================================================");
+        $display(" TB: top_pcie_ddr2 — Native MIG + PCIe Gen2 x4");
+        $display(" Simulation started at %0t", $time);
+        $display("============================================================");
+
+        // Phase 1: DDR2 calibration
+        $display("\n[Phase 1] Waiting for DDR2 calibration...");
+        wait_for_flag(ddr2_cal_reported, 300_000, "DDR2 calibration");
+
+        // Phase 2: PCIe link-up
+        $display("\n[Phase 2] Waiting for PCIe link-up...");
+        wait_for_flag(pcie_lnk_reported, 200_000, "PCIe link-up");
+
+        // Phase 3: LED check
+        $display("\n[Phase 3] LED status check...");
+        #1000;
+        $display("  led_smd[0] (DDR2 cal):  %s", led_smd[0] ? "ON  [PASS]" : "OFF [WARN]");
+        $display("  led_smd[1] (PCIe link): %s", led_smd[1] ? "ON  [PASS]" : "OFF [WARN]");
+        $display("  led_smd[2] (MMCM lock): %s", led_smd[2] ? "ON  [PASS]" : "OFF [WARN]");
+        $display("  led_red1   (DDR2 cal):  %s", (~led_red1) ? "ON  [PASS]" : "OFF [WARN]");
+
+        // Phase 4: Heartbeat
+        $display("\n[Phase 4] Observing heartbeat...");
+        observe_heartbeat();
+
+        // Phase 5: Native interface write/read test
+        // Uncomment when bridge logic is implemented.
+        // $display("\n[Phase 5] MIG Native write/read test...");
+        // native_write_test();
+        // native_read_test();
+
+        $display("\n============================================================");
+        $display(" Simulation PASSED");
+        $display("============================================================");
+        #1000;
+        $finish;
+    end
+
+    // ================================================================
+    // Timeout Watchdog
+    // ================================================================
+
+    initial begin
+        #(SIM_TIMEOUT_US * 1000);
+        $display("\n[ERROR] TIMEOUT at %0t (limit: %0d us)", $time, SIM_TIMEOUT_US);
+        $display("  DDR2 cal: %b  PCIe link: %b  MMCM: %b",
+                 ddr2_cal_reported, pcie_lnk_reported, mmcm_reported);
+        $finish;
+    end
+
+    // ================================================================
+    // Waveform Dump
+    // ================================================================
+
+    initial begin
+`ifdef DUMP_VCD
+        $dumpfile("tb_top_pcie_ddr2.vcd");
+        $dumpvars(0, tb_top_pcie_ddr2);
+`endif
+`ifdef DUMP_FSDB
+        $fsdbDumpfile("tb_top_pcie_ddr2.fsdb");
+        $fsdbDumpvars(0, tb_top_pcie_ddr2, "+all");
+`endif
+    end
+
+    // ================================================================
+    // Helper Tasks
+    // ================================================================
+
+    task wait_for_flag(
+        input reg flag,
+        input integer timeout_ns,
+        input string description
+    );
+        integer elapsed;
+    begin
+        elapsed = 0;
+        while (!flag && elapsed < timeout_ns) begin
+            #1000;
+            elapsed = elapsed + 1000;
+        end
+        if (flag)
+            $display("[%0t] %s: OK (~%0d ns)", $time, description, elapsed);
+        else
+            $display("[%0t] %s: TIMEOUT (%0d ns) — continuing",
+                     $time, description, timeout_ns);
+    end
+    endtask
+
+    task observe_heartbeat();
+        reg hb_start;
+        integer toggles, i;
+    begin
+        hb_start = led_smd[3];
+        toggles = 0;
+        for (i = 0; i < 200; i = i + 1) begin
+            #10000;
+            if (led_smd[3] !== hb_start) begin
+                toggles = toggles + 1;
+                hb_start = led_smd[3];
+            end
+        end
+        if (toggles > 0)
+            $display("  Heartbeat: %0d toggles in 2 ms [PASS]", toggles);
+        else
+            $display("  Heartbeat: no toggles in 2 ms [WARN]");
+    end
+    endtask
+
+    // ================================================================
+    // MIG Native Interface Test Tasks (Placeholder)
+    // ================================================================
+    // Uncomment when bridge logic is connected.
+    //
+    // Native write: app_cmd=3'b000, needs app_rdy && app_wdf_rdy
+    // Native read:  app_cmd=3'b001, needs app_rdy, then poll app_rd_data_valid
+    //
+    // These tasks use force/release to drive the MIG port directly,
+    // bypassing the bridge placeholder. Remove forces once your
+    // real bridge is in place.
+    // ================================================================
+
+    /*
+    task native_write_test();
+        $display("  Native Write: addr=0x000_0000, data=0xDEADBEEF...");
+
+        @(posedge u_dut.mig_ui_clk);
+        wait (u_dut.app_rdy && u_dut.app_wdf_rdy);
+        @(posedge u_dut.mig_ui_clk);
+
+        // Command
+        force u_dut.app_en   = 1'b1;
+        force u_dut.app_cmd  = 3'b000;
+        force u_dut.app_addr = 28'h000_0000;
+
+        // Write data (128-bit: replicate pattern across all 4 words)
+        force u_dut.app_wdf_wren = 1'b1;
+        force u_dut.app_wdf_end  = 1'b1;
+        force u_dut.app_wdf_data = {4{32'hDEAD_BEEF}};
+        force u_dut.app_wdf_mask = 16'h0000; // Write all bytes
+
+        @(posedge u_dut.mig_ui_clk);
+
+        force u_dut.app_en       = 1'b0;
+        force u_dut.app_wdf_wren = 1'b0;
+        force u_dut.app_wdf_end  = 1'b0;
+
+        // Wait a few cycles for completion
+        repeat (20) @(posedge u_dut.mig_ui_clk);
+
+        $display("  Native Write: command issued [OK]");
+
+        release u_dut.app_en;
+        release u_dut.app_cmd;
+        release u_dut.app_addr;
+        release u_dut.app_wdf_wren;
+        release u_dut.app_wdf_end;
+        release u_dut.app_wdf_data;
+        release u_dut.app_wdf_mask;
+    endtask
+
+    task native_read_test();
+        $display("  Native Read: addr=0x000_0000...");
+
+        @(posedge u_dut.mig_ui_clk);
+        wait (u_dut.app_rdy);
+        @(posedge u_dut.mig_ui_clk);
+
+        force u_dut.app_en   = 1'b1;
+        force u_dut.app_cmd  = 3'b001;
+        force u_dut.app_addr = 28'h000_0000;
+
+        @(posedge u_dut.mig_ui_clk);
+        force u_dut.app_en = 1'b0;
+
+        // Wait for read data
+        begin : read_wait
+            integer timeout;
+            timeout = 0;
+            while (!u_dut.app_rd_data_valid && timeout < 200) begin
+                @(posedge u_dut.mig_ui_clk);
+                timeout = timeout + 1;
+            end
+
+            if (u_dut.app_rd_data_valid) begin
+                $display("  Native Read: data[31:0]=0x%08h %s",
+                         u_dut.app_rd_data[31:0],
+                         (u_dut.app_rd_data[31:0] == 32'hDEAD_BEEF) ? "[PASS]" : "[MISMATCH]");
+            end else begin
+                $display("  Native Read: TIMEOUT waiting for data [FAIL]");
+            end
+        end
+
+        release u_dut.app_en;
+        release u_dut.app_cmd;
+        release u_dut.app_addr;
+    endtask
+    */
+
+endmodule

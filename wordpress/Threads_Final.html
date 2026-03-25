@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Threads &amp; Inter-Process Communication — It's All Digital To Me</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Montserrat:wght@300;400;600;700&display=swap');
+:root{--bg:#f4efe7;--surface:#ffffff;--s2:#ebe5da;--s3:#ddd5c8;--bdr:#c4b8a6;--txt:#332a20;--dim:#6e6354;--mute:#978a7a;--blue:#3d6b7f;--grn:#4a7a52;--org:#9e4a3a;--purp:#6b5278;--yel:#8c7234;--fbg:#f0ebe2;--black:#0a0a0a}
+*{margin:0;padding:0;box-sizing:border-box}html{scroll-behavior:smooth}
+body{font-family:'EB Garamond','Times New Roman',Georgia,serif;background:var(--bg);color:var(--txt);line-height:1.85;font-size:13pt}
+.progress{position:fixed;top:0;left:0;height:2px;background:linear-gradient(90deg,#888,#ccc,#888);z-index:9999;width:0%;transition:width .1s}
+.site-header{background:var(--black);text-align:center;padding:50px 24px 45px}
+.site-header .logo-mark{width:60px;height:auto;margin:0 auto 18px;display:block;opacity:.85}
+.site-header h1{font-family:'Cormorant Garamond',serif;font-size:clamp(1.4rem,3.5vw,2.2rem);font-weight:300;color:#e8e2d8;letter-spacing:.25em;text-transform:uppercase}
+.site-header .tagline{font-family:'Montserrat',sans-serif;font-size:9px;letter-spacing:.3em;text-transform:uppercase;color:#7a7264;margin-top:8px}
+.page-title{text-align:center;padding:50px 24px 40px;border-bottom:1px solid var(--bdr)}
+.page-title h2{font-family:'Cormorant Garamond',serif;font-size:clamp(1.8rem,4vw,2.8rem);font-weight:400;color:var(--txt)}
+.page-title .subtitle{font-size:13pt;color:var(--dim);margin-top:8px;font-style:italic}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}.chip{padding:4px 14px;border-radius:20px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--bdr);color:var(--mute);font-family:'Courier New',monospace;background:var(--surface)}
+.toc-btn{position:fixed;top:16px;left:16px;z-index:1001;width:40px;height:40px;border-radius:8px;background:var(--surface);border:1px solid var(--bdr);box-shadow:0 2px 8px rgba(0,0,0,.06);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;color:var(--dim)}.toc-btn:hover{background:var(--txt);color:#fff}.toc-btn svg{width:16px;height:16px;fill:currentColor}
+.toc-nav{position:fixed;top:0;left:-310px;width:290px;height:100vh;background:var(--surface);border-right:1px solid var(--bdr);z-index:1000;transition:left .3s;overflow-y:auto;padding:60px 16px 40px;box-shadow:4px 0 16px rgba(0,0,0,.06)}.toc-nav.open{left:0}
+.toc-nav .nl{font-size:9px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.12em;margin:16px 0 6px 8px;font-family:'Courier New',monospace}
+.toc-nav a{display:block;color:var(--dim);text-decoration:none;padding:4px 10px;border-radius:5px;font-size:12px;transition:all .15s;font-family:'Times New Roman',serif}.toc-nav a:hover{color:var(--txt);background:var(--s2)}.toc-nav a.l1{font-weight:700;color:var(--txt);margin-top:2px}.toc-nav a.l2{padding-left:18px;font-size:11px;color:var(--mute)}
+.container{max-width:820px;margin:0 auto;padding:0 24px 80px}
+.section{margin-top:50px}.section-head{display:flex;align-items:baseline;gap:10px;margin-bottom:20px;border-bottom:double 3px #a89a85;padding-bottom:8px}
+.section-num{font-family:'Cormorant Garamond',serif;font-size:1.6rem;font-weight:700;color:#9e4a3a}
+.section-head h2{font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:600;font-variant:small-caps;color:#332a20;letter-spacing:.04em}
+h3{font-family:'Cormorant Garamond',serif;font-size:1.15rem;font-weight:600;margin:30px 0 8px;color:#332a20;font-style:italic}
+h4{font-size:1rem;font-weight:700;margin:22px 0 8px}p{margin-bottom:14px;text-align:justify;hyphens:auto}strong{color:var(--txt);font-weight:700}
+ul,ol{margin:8px 0 14px 24px}li{margin-bottom:5px}
+.fig{margin:24px 0;border:1px solid #c4b8a6;border-radius:4px;background:#f0ebe2;overflow:hidden}
+.fig-inner{padding:14px;text-align:center}.fig-inner svg{max-width:100%;height:auto}
+figcaption{padding:8px 14px;font-size:10pt;color:#6e6354;border-top:1px solid #c4b8a6;background:#ebe5da;font-style:italic;line-height:1.5}
+.fig-num{font-weight:700;font-style:normal;color:#332a20}
+.code{background:#faf7f2;border:1px solid #c4b8a6;border-left:3px solid var(--yel);padding:12px 18px;margin:12px 0;border-radius:0 6px 6px 0;font-family:'Courier New',monospace;font-size:10pt;color:var(--yel);overflow-x:auto;white-space:pre;line-height:1.7}
+.callout{background:var(--surface);border:1px solid var(--bdr);border-radius:8px;padding:14px 18px;margin:16px 0;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.03)}.callout::before{content:attr(data-label);position:absolute;top:-9px;left:12px;background:var(--txt);color:var(--bg);font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;padding:2px 9px;border-radius:3px;font-family:'Courier New',monospace}
+.callout.warn{border-color:var(--org)}.callout.warn::before{background:var(--org)}.callout.ok{border-color:var(--grn)}.callout.ok::before{background:var(--grn)}.callout.info{border-color:var(--purp)}.callout.info::before{background:var(--purp)}
+.styled-table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13pt}.styled-table th{background:var(--s2);color:var(--txt);text-align:left;padding:9px 14px;font-weight:700;border-bottom:2px solid var(--txt);font-size:11pt;font-variant:small-caps;letter-spacing:.04em}.styled-table td{padding:8px 14px;border-bottom:1px solid var(--bdr)}.styled-table tr:hover td{background:var(--s2)}
+.tag{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:700;font-family:'Courier New',monospace;background:var(--s2);border:1px solid var(--bdr);color:var(--txt)}
+.definition{margin:16px 0;padding:14px 18px 14px 22px;border-left:3px solid #9e4a3a;background:#faf7f2;border-radius:0 4px 4px 0}
+.definition .def-label{font-family:'Cormorant Garamond',serif;font-weight:700;font-variant:small-caps;font-size:11pt;color:#9e4a3a;margin-bottom:4px}
+hr.ornament{border:none;text-align:center;margin:30px 0}hr.ornament::after{content:'§';color:#a89a85;font-size:14pt;font-family:'EB Garamond',serif}
+.section > p:first-of-type::first-letter{font-family:'Cormorant Garamond',serif;float:left;font-size:3.2em;line-height:.78;font-weight:600;padding:0 8px 0 0;color:var(--txt)}
+.site-footer{padding:40px 24px 50px;text-align:center;background:var(--bg);border-top:double 3px #a89a85}
+.footer-cols{display:flex;justify-content:center;gap:80px;flex-wrap:wrap;margin-bottom:20px}
+.footer-col h4{font-family:'Montserrat',sans-serif;font-weight:700;font-style:italic;font-size:13px;color:var(--txt);margin-bottom:4px}
+.footer-col p{font-size:12px;color:var(--dim);margin:0}
+.footer-copy{font-size:10px;color:var(--mute);letter-spacing:.05em}
+</style>
+</head>
+<body>
+<div class="progress" id="progressBar"></div>
+<button class="toc-btn" onclick="document.querySelector('.toc-nav').classList.toggle('open')"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></button>
+<nav class="toc-nav">
+  <div class="nl">Concurrency</div>
+  <a href="#s1" class="l1">I. Threads</a>
+  <a href="#join-all" class="l2">fork / join</a>
+  <a href="#join-any" class="l2">fork / join_any</a>
+  <a href="#join-none" class="l2">fork / join_none</a>
+  <div class="nl">Tasks &amp; Functions</div>
+  <a href="#s2" class="l1">II. Spawning Tasks</a>
+  <a href="#auto-vars" class="l2">Automatic Variables</a>
+  <div class="nl">Synchronization</div>
+  <a href="#s3" class="l1">III. Semaphores</a>
+  <a href="#s4" class="l1">IV. Events</a>
+  <a href="#s5" class="l1">V. Mailboxes</a>
+  <div class="nl">Integration</div>
+  <a href="#s6" class="l1">VI. IPC Test-Bench</a>
+</nav>
+
+<header class="site-header">
+  <svg class="logo-mark" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><polygon points="50,8 92,78 8,78" fill="none" stroke="#d0c8bc" stroke-width="1.2"/><polygon points="50,22 78,72 22,72" fill="none" stroke="#b0a898" stroke-width=".8" transform="rotate(15,50,55)"/><polygon points="50,30 70,68 30,68" fill="none" stroke="#908878" stroke-width=".6" transform="rotate(-10,50,55)"/><circle cx="50" cy="52" r="12" fill="none" stroke="#c0b8ac" stroke-width=".6"/></svg>
+  <h1>It&#x2019;s All Digital To Me</h1>
+  <p class="tagline">Trying to make sense of digital design.</p>
+</header>
+
+<div class="page-title">
+  <h2>Threads &amp; Inter-Process Communication</h2>
+  <p class="subtitle">Concurrent verification &mdash; from fork/join to mailboxes</p>
+  <div class="chips">
+    <span class="chip">Threads</span><span class="chip">fork / join</span><span class="chip">Semaphores</span><span class="chip">Events</span><span class="chip">Mailboxes</span><span class="chip">IPC</span>
+  </div>
+</div>
+
+<main class="container">
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 1: THREADS -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s1"><div class="section-head"><div class="section-num">1</div><h2>Threads</h2></div>
+
+<p>SystemVerilog introduces the <strong>fork</strong> statement for spawning concurrent threads of execution within a testbench. Unlike Verilog's limited concurrency model, SystemVerilog provides three distinct join semantics that control how a parent process waits (or doesn't wait) for its spawned child threads. Understanding these mechanisms is essential for writing concurrent verification environments.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Thread</div>
+A thread is an independent flow of execution within a simulation. Multiple threads can run concurrently, each with its own program counter and local state, sharing access to variables in their enclosing scope.</div>
+
+<table class="styled-table">
+<tr><th>Join Type</th><th>Behavior</th></tr>
+<tr><td><span class="tag">join</span></td><td>The parent process blocks until <strong>all</strong> processes spawned by the fork complete.</td></tr>
+<tr><td><span class="tag">join_any</span></td><td>The parent process blocks until <strong>any one</strong> of the spawned processes completes.</td></tr>
+<tr><td><span class="tag">join_none</span></td><td>The parent process continues immediately. Spawned processes do not start executing until the parent hits a blocking statement.</td></tr>
+</table>
+
+<hr class="ornament">
+
+<h3 id="join-all">fork / join [all]</h3>
+<p>The default <span class="tag">fork...join</span> blocks the parent until every child thread has finished. This is the most conservative form&mdash;the parent is guaranteed that all spawned work is complete before proceeding.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 620 220" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="620" height="220" fill="url(#g)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<!-- timeline -->
+<text x="20" y="25" fill="#8c7234" font-size="12" font-weight="700">fork / join [all]</text>
+<text x="20" y="60" fill="#3d6b7f" font-size="10" font-weight="700">Parent</text>
+<line x1="70" y1="57" x2="170" y2="57" stroke="#3d6b7f" stroke-width="2.5"/>
+<circle cx="170" cy="57" r="4" fill="#3d6b7f"/>
+<!-- fork point -->
+<line x1="170" y1="57" x2="170" y2="100" stroke="#3d6b7f" stroke-width="1" stroke-dasharray="4,3"/>
+<line x1="170" y1="57" x2="170" y2="140" stroke="#3d6b7f" stroke-width="1" stroke-dasharray="4,3"/>
+<!-- thread A -->
+<text x="20" y="105" fill="#4a7a52" font-size="10" font-weight="700">Thread A</text>
+<line x1="170" y1="100" x2="290" y2="100" stroke="#4a7a52" stroke-width="2.5"/>
+<circle cx="290" cy="100" r="3" fill="#4a7a52"/>
+<text x="220" y="95" fill="#4a7a52" font-size="9" font-weight="600">#5 a=0</text>
+<!-- thread B -->
+<text x="20" y="145" fill="#9e4a3a" font-size="10" font-weight="700">Thread B</text>
+<line x1="170" y1="140" x2="410" y2="140" stroke="#9e4a3a" stroke-width="2.5"/>
+<circle cx="410" cy="140" r="3" fill="#9e4a3a"/>
+<text x="270" y="135" fill="#9e4a3a" font-size="9" font-weight="600">#10 b=0</text>
+<!-- join point -->
+<line x1="290" y1="100" x2="410" y2="100" stroke="#4a7a52" stroke-width="1" stroke-dasharray="3,3" opacity=".4"/>
+<line x1="410" y1="100" x2="410" y2="140" stroke="#3d6b7f" stroke-width="1" stroke-dasharray="4,3"/>
+<circle cx="410" cy="57" r="4" fill="#3d6b7f"/>
+<line x1="410" y1="57" x2="410" y2="140" stroke="#3d6b7f" stroke-width="1" stroke-dasharray="4,3"/>
+<!-- parent resumes -->
+<line x1="410" y1="57" x2="550" y2="57" stroke="#3d6b7f" stroke-width="2.5"/>
+<text x="430" y="52" fill="#3d6b7f" font-size="9" font-weight="600">clk = 1</text>
+<!-- time axis -->
+<line x1="70" y1="180" x2="550" y2="180" stroke="#c4b8a6" stroke-width="1"/>
+<line x1="70" y1="176" x2="70" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="68" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=0</text>
+<line x1="170" y1="176" x2="170" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="170" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=5</text>
+<line x1="290" y1="176" x2="290" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="290" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=10</text>
+<line x1="410" y1="176" x2="410" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="410" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=15</text>
+<!-- annotation -->
+<rect x="440" y="90" width="160" height="55" rx="5" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1.2"/>
+<text x="520" y="108" fill="#8c7234" font-size="10" font-weight="700" text-anchor="middle">Waits for ALL</text>
+<text x="520" y="124" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">clk becomes 1</text>
+<text x="520" y="137" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">at t = 15</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 1.</span> fork/join blocks until both Thread A and Thread B complete; parent resumes at t=15</figcaption></figure>
+
+<div class="code">initial begin
+    clk = 0;
+    #5
+    fork
+        #5  a = 0;   // completes at t = 10
+        #10 b = 0;   // completes at t = 15
+    join              // parent waits for BOTH
+    clk = 1;          // executes at t = 15
+end</div>
+
+<hr class="ornament">
+
+<h3 id="join-any">fork / join_any</h3>
+<p>With <span class="tag">join_any</span>, the parent resumes as soon as the <em>first</em> child thread finishes. The remaining threads continue executing in the background. This is useful for implementing timeout patterns or racing multiple stimulus generators.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 620 220" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g2" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="620" height="220" fill="url(#g2)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="25" fill="#8c7234" font-size="12" font-weight="700">fork / join_any</text>
+<text x="20" y="60" fill="#3d6b7f" font-size="10" font-weight="700">Parent</text>
+<line x1="70" y1="57" x2="170" y2="57" stroke="#3d6b7f" stroke-width="2.5"/>
+<circle cx="170" cy="57" r="4" fill="#3d6b7f"/>
+<line x1="170" y1="57" x2="170" y2="100" stroke="#3d6b7f" stroke-width="1" stroke-dasharray="4,3"/>
+<line x1="170" y1="57" x2="170" y2="140" stroke="#3d6b7f" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="20" y="105" fill="#4a7a52" font-size="10" font-weight="700">Thread A</text>
+<line x1="170" y1="100" x2="290" y2="100" stroke="#4a7a52" stroke-width="2.5"/>
+<circle cx="290" cy="100" r="3" fill="#4a7a52"/>
+<text x="220" y="95" fill="#4a7a52" font-size="9" font-weight="600">#5 a=0</text>
+<text x="20" y="145" fill="#9e4a3a" font-size="10" font-weight="700">Thread B</text>
+<line x1="170" y1="140" x2="410" y2="140" stroke="#9e4a3a" stroke-width="2.5"/>
+<circle cx="410" cy="140" r="3" fill="#9e4a3a"/>
+<text x="270" y="135" fill="#9e4a3a" font-size="9" font-weight="600">#10 b=0 (still running)</text>
+<!-- join at first finish -->
+<line x1="290" y1="100" x2="290" y2="57" stroke="#3d6b7f" stroke-width="1" stroke-dasharray="4,3"/>
+<circle cx="290" cy="57" r="4" fill="#3d6b7f"/>
+<line x1="290" y1="57" x2="550" y2="57" stroke="#3d6b7f" stroke-width="2.5"/>
+<text x="310" y="52" fill="#3d6b7f" font-size="9" font-weight="600">clk = 1</text>
+<line x1="70" y1="180" x2="550" y2="180" stroke="#c4b8a6" stroke-width="1"/>
+<line x1="70" y1="176" x2="70" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="68" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=0</text>
+<line x1="170" y1="176" x2="170" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="170" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=5</text>
+<line x1="290" y1="176" x2="290" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="290" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=10</text>
+<line x1="410" y1="176" x2="410" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="410" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=15</text>
+<rect x="440" y="90" width="160" height="55" rx="5" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1.2"/>
+<text x="520" y="108" fill="#8c7234" font-size="10" font-weight="700" text-anchor="middle">Waits for ANY</text>
+<text x="520" y="124" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">clk becomes 1</text>
+<text x="520" y="137" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">at t = 10</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 2.</span> fork/join_any resumes parent when the first child (Thread A) completes at t=10</figcaption></figure>
+
+<div class="code">initial begin
+    clk = 0;
+    #5
+    fork
+        #5  a = 0;   // completes at t = 10 ← first!
+        #10 b = 0;   // completes at t = 15 (still running)
+    join_any          // parent unblocks at t = 10
+    clk = 1;          // executes at t = 10
+end</div>
+
+<hr class="ornament">
+
+<h3 id="join-none">fork / join_none</h3>
+<p>The most aggressive form: <span class="tag">join_none</span> does not block the parent at all. The spawned threads are scheduled but do not begin executing until the parent reaches a blocking statement (such as a delay or an event wait). This enables a "fire-and-forget" pattern commonly used when spawning independent monitors or drivers.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 620 220" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g3" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="620" height="220" fill="url(#g3)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="25" fill="#8c7234" font-size="12" font-weight="700">fork / join_none</text>
+<text x="20" y="60" fill="#3d6b7f" font-size="10" font-weight="700">Parent</text>
+<line x1="70" y1="57" x2="170" y2="57" stroke="#3d6b7f" stroke-width="2.5"/>
+<circle cx="170" cy="57" r="4" fill="#3d6b7f"/>
+<!-- parent continues immediately -->
+<line x1="170" y1="57" x2="550" y2="57" stroke="#3d6b7f" stroke-width="2.5"/>
+<text x="190" y="52" fill="#3d6b7f" font-size="9" font-weight="600">clk = 1 (immediately!)</text>
+<!-- threads spawn but start later -->
+<line x1="170" y1="57" x2="170" y2="100" stroke="#6b5278" stroke-width="1" stroke-dasharray="4,3"/>
+<line x1="170" y1="57" x2="170" y2="140" stroke="#6b5278" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="20" y="105" fill="#4a7a52" font-size="10" font-weight="700">Thread A</text>
+<rect x="170" y="93" width="120" height="14" rx="2" fill="#4a7a52" opacity=".08" stroke="#4a7a52" stroke-width=".8"/>
+<line x1="170" y1="100" x2="290" y2="100" stroke="#4a7a52" stroke-width="2.5"/>
+<circle cx="290" cy="100" r="3" fill="#4a7a52"/>
+<text x="195" y="88" fill="#6b5278" font-size="8" font-weight="600">starts after parent blocks</text>
+<text x="20" y="145" fill="#9e4a3a" font-size="10" font-weight="700">Thread B</text>
+<line x1="170" y1="140" x2="410" y2="140" stroke="#9e4a3a" stroke-width="2.5"/>
+<circle cx="410" cy="140" r="3" fill="#9e4a3a"/>
+<line x1="70" y1="180" x2="550" y2="180" stroke="#c4b8a6" stroke-width="1"/>
+<line x1="70" y1="176" x2="70" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="68" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=0</text>
+<line x1="170" y1="176" x2="170" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="170" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=5</text>
+<line x1="290" y1="176" x2="290" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="290" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=10</text>
+<line x1="410" y1="176" x2="410" y2="184" stroke="#c4b8a6" stroke-width="1"/>
+<text x="410" y="198" fill="#8c7234" font-size="9" font-weight="600" text-anchor="middle">t=15</text>
+<rect x="440" y="90" width="160" height="55" rx="5" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1.2"/>
+<text x="520" y="108" fill="#8c7234" font-size="10" font-weight="700" text-anchor="middle">No Wait</text>
+<text x="520" y="124" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">clk becomes 1</text>
+<text x="520" y="137" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">at t = 5</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 3.</span> fork/join_none: parent continues immediately at t=5; child threads start when parent blocks</figcaption></figure>
+
+<div class="code">initial begin
+    clk = 0;
+    #5
+    fork
+        #5  a = 0;   // scheduled, starts later
+        #10 b = 0;   // scheduled, starts later
+    join_none         // parent does NOT wait
+    clk = 1;          // executes at t = 5
+end</div>
+
+<div class="callout warn" data-label="Critical Distinction">
+With <span class="tag">join_none</span>, spawned threads do not begin execution until the parent reaches a blocking statement. If the parent terminates without blocking, the spawned threads may never run. Always ensure the parent eventually blocks (e.g., with a delay or <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">wait fork</code>) if the spawned threads must complete.
+</div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 2: SPAWNING TASKS -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s2"><div class="section-head"><div class="section-num">2</div><h2>Spawning Functions &amp; Tasks</h2></div>
+
+<p>Threads become truly powerful when combined with tasks. A common verification pattern is to spawn multiple instances of a task inside a <span class="tag">fork...join_none</span> loop, each driving a separate DUT instance. However, this introduces a subtle but critical problem: <strong>variable sharing</strong>.</p>
+
+<h3>The Division Verification Task</h3>
+<p>Consider a task that verifies a hardware divider. Each invocation drives inputs, waits for clock edges, and checks outputs:</p>
+
+<div class="code">task compute_div_task(
+    input integer  a,
+    input integer  b,
+    output integer q,
+    output integer r);
+    begin
+        q = 0;
+        r = 0;
+        for (int i = 31; i >= 0; i--) begin
+            @(posedge clk);         // Clock 1
+            r = r << 1;             // R := R << 1
+            @(posedge clk);         // Clock 2
+            r = r + a[i];           // R(0) := A(i)
+            if (r >= b) begin       // if R >= B then
+                @(posedge clk);     // Clock 3
+                r = r - b;          // R = R - B
+                q[i] = 1;           // Q(i) := 1
+            end
+        end
+    end
+endtask : compute_div_task</div>
+
+<h3>Spawning Multiple Instances</h3>
+<p>To verify multiple dividers concurrently, we can spawn threads inside a loop:</p>
+
+<div class="code">initial begin
+    for (int j = 0; j < NUM_DIV; j = j + 1) begin
+        fork
+            begin
+                @(posedge clk) go[j] = 1;
+                a[j] = $random();
+                b[j] = $random();
+                compute_div(a[j], b[j], q[j], r[j]);
+                while (~done[j]) @(posedge clk);
+            end
+        join_none;
+    end
+end</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 650 180" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g4" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="650" height="180" fill="url(#g4)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="20" fill="#8c7234" font-size="11" font-weight="700">MULTI-DIVIDER VERIFICATION ARCHITECTURE</text>
+<!-- task box -->
+<rect x="20" y="55" width="90" height="100" rx="5" fill="#ffffff" stroke="#6b5278" stroke-width="1.2"/>
+<text x="65" y="75" fill="#6b5278" font-size="10" font-weight="700" text-anchor="middle">compute_div</text>
+<text x="30" y="92" fill="#4a7a52" font-size="9" font-weight="600">a →</text>
+<text x="30" y="105" fill="#4a7a52" font-size="9" font-weight="600">b →</text>
+<text x="75" y="92" fill="#9e4a3a" font-size="9" font-weight="600">→ q</text>
+<text x="75" y="105" fill="#9e4a3a" font-size="9" font-weight="600">→ r</text>
+<!-- DUT instances -->
+<rect x="180" y="35" width="100" height="30" rx="4" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="230" y="54" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">i_dut[0]</text>
+<rect x="180" y="75" width="100" height="30" rx="4" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="230" y="94" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">i_dut[1]</text>
+<text x="230" y="125" fill="#c4b8a6" font-size="14" text-anchor="middle">⋮</text>
+<rect x="180" y="135" width="100" height="30" rx="4" fill="#ffffff" stroke="#9e4a3a" stroke-width="1.2"/>
+<text x="230" y="154" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">i_dut[N-1]</text>
+<!-- connections -->
+<line x1="110" y1="80" x2="180" y2="50" stroke="#4a7a52" stroke-width="1"/>
+<line x1="110" y1="95" x2="180" y2="90" stroke="#4a7a52" stroke-width="1"/>
+<line x1="110" y1="120" x2="180" y2="150" stroke="#4a7a52" stroke-width="1"/>
+<!-- annotation -->
+<rect x="340" y="40" width="290" height="100" rx="6" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1.2"/>
+<text x="350" y="60" fill="#9e4a3a" font-size="11" font-weight="700">⚠ Problem:</text>
+<text x="350" y="78" fill="#6e6354" font-size="10" font-weight="600">When multiple processes share the same</text>
+<text x="350" y="93" fill="#6e6354" font-size="10" font-weight="600">task, local variables are shared across</text>
+<text x="350" y="108" fill="#6e6354" font-size="10" font-weight="600">all threads unless declared automatic.</text>
+<text x="350" y="128" fill="#4a7a52" font-size="10" font-weight="700">Solution: use automatic variables</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 4.</span> Multiple threads driving separate DUT instances via a shared task &mdash; requires automatic storage</figcaption></figure>
+
+<hr class="ornament">
+
+<h3 id="auto-vars">Automatic Variables</h3>
+<p>By default, SystemVerilog tasks use <strong>static</strong> storage: all invocations share the same variable instances. When multiple threads call the same task concurrently, they corrupt each other's local state. The solution is to declare the task (or its variables) as <span class="tag">automatic</span>:</p>
+
+<div class="code">task automatic compute_div_task(
+    input integer a, input integer b,
+    output integer q, output integer r);
+    // Each thread now gets its own copy of all locals
+    ...
+endtask</div>
+
+<div class="callout ok" data-label="Best Practice">
+Always declare verification tasks and functions as <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">automatic</code> when they may be called from concurrent threads. Alternatively, place them inside a <span class="tag">program</span> block, which defaults to automatic storage.
+</div>
+
+<div class="definition"><div class="def-label">Definition &mdash; Automatic vs. Static</div>
+<strong>Static</strong> variables persist for the entire simulation and are shared across all calls. <strong>Automatic</strong> variables are allocated on each call and deallocated on return, giving each thread its own private copy.
+</div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 3: SEMAPHORES -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s3"><div class="section-head"><div class="section-num">3</div><h2>Semaphores</h2></div>
+
+<p>Semaphores provide a mechanism for controlling access to shared resources across threads. A semaphore maintains an internal count of available "keys." Threads must acquire a key before proceeding and release it when done, ensuring mutual exclusion or bounded concurrency.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Semaphore</div>
+A built-in SystemVerilog class that implements a counting semaphore. It supports <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">get()</code> (blocking acquire), <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">put()</code> (release), and <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">try_get()</code> (non-blocking acquire).</div>
+
+<div class="code">semaphore sem = new(1);   // binary semaphore (mutex)
+
+task automatic access_bus(int id);
+    sem.get(1);               // block until key available
+    $display("[%0t] Thread %0d acquired bus", $time, id);
+    #10;                      // use the bus
+    sem.put(1);               // release the key
+    $display("[%0t] Thread %0d released bus", $time, id);
+endtask
+
+initial begin
+    fork
+        access_bus(0);
+        access_bus(1);
+        access_bus(2);
+    join
+end</div>
+
+<table class="styled-table">
+<tr><th>Method</th><th>Blocking?</th><th>Description</th></tr>
+<tr><td><span class="tag">new(N)</span></td><td>&mdash;</td><td>Creates a semaphore with <em>N</em> keys initially available</td></tr>
+<tr><td><span class="tag">get(N)</span></td><td>Yes</td><td>Acquires <em>N</em> keys; blocks if fewer than <em>N</em> are available</td></tr>
+<tr><td><span class="tag">put(N)</span></td><td>No</td><td>Returns <em>N</em> keys to the semaphore</td></tr>
+<tr><td><span class="tag">try_get(N)</span></td><td>No</td><td>Attempts to acquire <em>N</em> keys; returns 1 on success, 0 on failure</td></tr>
+</table>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 4: EVENTS -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s4"><div class="section-head"><div class="section-num">4</div><h2>Events</h2></div>
+
+<p>Events are lightweight synchronization primitives. One thread triggers an event; other threads wait on it. Unlike semaphores, events carry no data and have no internal count&mdash;they simply signal that "something happened."</p>
+
+<div class="code">event done_e;
+
+// Producer thread
+initial begin
+    #100;
+    -> done_e;   // trigger the event
+end
+
+// Consumer thread
+initial begin
+    @(done_e);   // wait for the event
+    $display("[%0t] Event received!", $time);
+end</div>
+
+<div class="callout info" data-label="Triggered Property">
+SystemVerilog also provides <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">wait(done_e.triggered)</code> which avoids a race condition where the trigger and wait happen in the same time step. The <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">@</code> operator requires the event to fire <em>after</em> the wait begins; <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">.triggered</code> catches same-timestep triggers.
+</div>
+
+<table class="styled-table">
+<tr><th>Syntax</th><th>Description</th></tr>
+<tr><td><span class="tag">event e</span></td><td>Declare an event variable</td></tr>
+<tr><td><span class="tag">-> e</span></td><td>Trigger the event (non-blocking)</td></tr>
+<tr><td><span class="tag">@(e)</span></td><td>Block until the event is triggered</td></tr>
+<tr><td><span class="tag">wait(e.triggered)</span></td><td>Persistent wait &mdash; catches same-timestep triggers</td></tr>
+</table>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 5: MAILBOXES -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s5"><div class="section-head"><div class="section-num">5</div><h2>Mailboxes</h2></div>
+
+<p>Mailboxes combine synchronization with data transfer. They act as thread-safe FIFO queues: a producer thread places data into the mailbox, and a consumer thread retrieves it. Mailboxes can be bounded (with a fixed capacity) or unbounded.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Mailbox</div>
+A built-in parameterizable FIFO channel for passing typed data between threads. Supports blocking <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">put()</code>/<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">get()</code> and non-blocking <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">try_put()</code>/<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:3px">try_get()</code> operations.</div>
+
+<div class="code">typedef struct {
+    int addr;
+    int data;
+} transaction_t;
+
+mailbox #(transaction_t) mbx = new(8);  // bounded, depth 8
+
+// Generator (producer)
+task automatic gen_transactions(int count);
+    for (int i = 0; i < count; i++) begin
+        transaction_t t;
+        t.addr = $urandom();
+        t.data = $urandom();
+        mbx.put(t);  // blocks if mailbox is full
+    end
+endtask
+
+// Driver (consumer)
+task automatic drive_bus();
+    transaction_t t;
+    forever begin
+        mbx.get(t);  // blocks until data available
+        // drive t.addr, t.data onto the bus
+        @(posedge clk);
+    end
+endtask</div>
+
+<table class="styled-table">
+<tr><th>Method</th><th>Blocking?</th><th>Description</th></tr>
+<tr><td><span class="tag">new(N)</span></td><td>&mdash;</td><td>Create a mailbox with capacity <em>N</em> (0 = unbounded)</td></tr>
+<tr><td><span class="tag">put(item)</span></td><td>Yes</td><td>Place item in mailbox; blocks if full (bounded)</td></tr>
+<tr><td><span class="tag">get(item)</span></td><td>Yes</td><td>Retrieve item; blocks if empty</td></tr>
+<tr><td><span class="tag">try_put(item)</span></td><td>No</td><td>Non-blocking put; returns 1 on success</td></tr>
+<tr><td><span class="tag">try_get(item)</span></td><td>No</td><td>Non-blocking get; returns 1 on success</td></tr>
+<tr><td><span class="tag">peek(item)</span></td><td>Yes</td><td>Copy next item without removing it</td></tr>
+<tr><td><span class="tag">num()</span></td><td>No</td><td>Returns the number of items currently in the mailbox</td></tr>
+</table>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 6: IPC TEST-BENCH -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s6"><div class="section-head"><div class="section-num">6</div><h2>Building an IPC Test-Bench</h2></div>
+
+<p>All of the IPC mechanisms&mdash;threads, semaphores, events, and mailboxes&mdash;come together in a layered verification environment. The typical architecture separates concerns into generator, driver, monitor, and scoreboard components, all connected via mailboxes and synchronized with events and semaphores.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 700 240" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g5" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="700" height="240" fill="url(#g5)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="20" fill="#8c7234" font-size="12" font-weight="700">LAYERED IPC TEST-BENCH ARCHITECTURE</text>
+<!-- Generator -->
+<rect x="30" y="40" width="120" height="50" rx="6" fill="#ffffff" stroke="#4a7a52" stroke-width="1.5"/>
+<text x="90" y="60" fill="#4a7a52" font-size="11" font-weight="700" text-anchor="middle">Generator</text>
+<text x="90" y="76" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">randomize txns</text>
+<!-- mailbox arrow -->
+<line x1="150" y1="65" x2="210" y2="65" stroke="#8c7234" stroke-width="1.5" marker-end="url(#arr)"/>
+<rect x="165" y="50" width="30" height="12" rx="2" fill="#f5efe2" stroke="#8c7234" stroke-width=".8"/>
+<text x="180" y="59" fill="#8c7234" font-size="7" font-weight="700" text-anchor="middle">mbx</text>
+<!-- Driver -->
+<rect x="210" y="40" width="120" height="50" rx="6" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="270" y="60" fill="#3d6b7f" font-size="11" font-weight="700" text-anchor="middle">Driver</text>
+<text x="270" y="76" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">drive signals</text>
+<!-- DUT -->
+<rect x="380" y="40" width="120" height="50" rx="6" fill="#ffffff" stroke="#9e4a3a" stroke-width="1.5"/>
+<text x="440" y="60" fill="#9e4a3a" font-size="12" font-weight="700" text-anchor="middle">DUT</text>
+<text x="440" y="76" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">design under test</text>
+<line x1="330" y1="65" x2="380" y2="65" stroke="#3d6b7f" stroke-width="1.5"/>
+<!-- Monitor -->
+<rect x="380" y="120" width="120" height="50" rx="6" fill="#ffffff" stroke="#6b5278" stroke-width="1.5"/>
+<text x="440" y="140" fill="#6b5278" font-size="11" font-weight="700" text-anchor="middle">Monitor</text>
+<text x="440" y="156" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">observe outputs</text>
+<line x1="440" y1="90" x2="440" y2="120" stroke="#6b5278" stroke-width="1.5"/>
+<!-- Scoreboard -->
+<rect x="210" y="120" width="120" height="50" rx="6" fill="#ffffff" stroke="#8c7234" stroke-width="1.5"/>
+<text x="270" y="140" fill="#8c7234" font-size="11" font-weight="700" text-anchor="middle">Scoreboard</text>
+<text x="270" y="156" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">check results</text>
+<!-- mailbox from monitor to scoreboard -->
+<line x1="380" y1="145" x2="330" y2="145" stroke="#8c7234" stroke-width="1.5"/>
+<rect x="340" y="137" width="30" height="12" rx="2" fill="#f5efe2" stroke="#8c7234" stroke-width=".8"/>
+<text x="355" y="146" fill="#8c7234" font-size="7" font-weight="700" text-anchor="middle">mbx</text>
+<!-- mailbox from gen to scoreboard (expected) -->
+<line x1="90" y1="90" x2="90" y2="145" stroke="#8c7234" stroke-width="1" stroke-dasharray="4,3"/>
+<line x1="90" y1="145" x2="210" y2="145" stroke="#8c7234" stroke-width="1.5"/>
+<rect x="130" y="137" width="30" height="12" rx="2" fill="#f5efe2" stroke="#8c7234" stroke-width=".8"/>
+<text x="145" y="146" fill="#8c7234" font-size="7" font-weight="700" text-anchor="middle">mbx</text>
+<!-- Legend -->
+<rect x="530" y="40" width="150" height="130" rx="6" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/>
+<text x="540" y="58" fill="#8c7234" font-size="10" font-weight="700">IPC Mechanisms:</text>
+<rect x="540" y="68" width="12" height="12" rx="2" fill="#f5efe2" stroke="#8c7234" stroke-width="1"/>
+<text x="558" y="78" fill="#6e6354" font-size="9" font-weight="600">Mailbox (data)</text>
+<line x1="540" y1="95" x2="555" y2="95" stroke="#4a7a52" stroke-width="2"/>
+<text x="558" y="99" fill="#6e6354" font-size="9" font-weight="600">fork/join (threads)</text>
+<text x="540" y="118" fill="#6e6354" font-size="9" font-weight="600">event (sync)</text>
+<text x="540" y="138" fill="#6e6354" font-size="9" font-weight="600">semaphore (mutex)</text>
+<text x="540" y="158" fill="#6e6354" font-size="9" font-weight="600">automatic (storage)</text>
+<!-- IPC annotations -->
+<text x="30" y="200" fill="#3d6b7f" font-size="10" font-weight="600">All components run as concurrent threads (fork/join_none)</text>
+<text x="30" y="218" fill="#3d6b7f" font-size="10" font-weight="600">Mailboxes carry transaction objects between layers</text>
+<text x="30" y="236" fill="#3d6b7f" font-size="10" font-weight="600">Events signal test completion; semaphores guard shared bus access</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 5.</span> Layered test-bench architecture using mailboxes, threads, events, and semaphores</figcaption></figure>
+
+<div class="callout" data-label="Key Takeaway">
+The IPC primitives form the backbone of any SystemVerilog verification environment. Threads provide concurrency; mailboxes carry data between components; events synchronize phases; and semaphores arbitrate shared resources. Master these four mechanisms and you can build arbitrarily complex test-benches.
+</div>
+
+</div>
+
+</main>
+
+<footer class="site-footer">
+  <div class="footer-cols">
+    <div class="footer-col"><h4>Source</h4><p>Advanced Hardware Design &amp; Verification</p></div>
+    <div class="footer-col"><h4>Author</h4><p>Kyle Gilsdorf</p></div>
+    <div class="footer-col"><h4>Contact</h4><p>Kyle.Gilsdorf@asu.edu</p></div>
+  </div>
+  <p class="footer-copy">&copy; It&#x2019;s All Digital To Me</p>
+</footer>
+
+<script>
+window.addEventListener('scroll',()=>{const s=document.documentElement,p=(s.scrollTop/(s.scrollHeight-s.clientHeight))*100;document.getElementById('progressBar').style.width=p+'%'});
+document.addEventListener('click',e=>{if(!e.target.closest('.toc-nav')&&!e.target.closest('.toc-btn'))document.querySelector('.toc-nav').classList.remove('open')});
+</script>
+</body>
+</html>

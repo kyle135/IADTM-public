@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Assertions, Clocking Blocks &amp; Interfaces — It's All Digital To Me</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Montserrat:wght@300;400;600;700&display=swap');
+:root{--bg:#f4efe7;--surface:#ffffff;--s2:#ebe5da;--s3:#ddd5c8;--bdr:#c4b8a6;--txt:#332a20;--dim:#6e6354;--mute:#978a7a;--blue:#3d6b7f;--grn:#4a7a52;--org:#9e4a3a;--purp:#6b5278;--yel:#8c7234;--fbg:#f0ebe2;--black:#0a0a0a}
+*{margin:0;padding:0;box-sizing:border-box}html{scroll-behavior:smooth}
+body{font-family:'EB Garamond','Times New Roman',Georgia,serif;background:var(--bg);color:var(--txt);line-height:1.85;font-size:13pt}
+.progress{position:fixed;top:0;left:0;height:2px;background:linear-gradient(90deg,#888,#ccc,#888);z-index:9999;width:0%;transition:width .1s}
+.site-header{background:var(--black);text-align:center;padding:50px 24px 45px}
+.site-header .logo-mark{width:60px;height:auto;margin:0 auto 18px;display:block;opacity:.85}
+.site-header h1{font-family:'Cormorant Garamond',serif;font-size:clamp(1.4rem,3.5vw,2.2rem);font-weight:300;color:#e8e2d8;letter-spacing:.25em;text-transform:uppercase}
+.site-header .tagline{font-family:'Montserrat',sans-serif;font-size:9px;letter-spacing:.3em;text-transform:uppercase;color:#7a7264;margin-top:8px}
+.page-title{text-align:center;padding:50px 24px 40px;border-bottom:1px solid var(--bdr)}
+.page-title h2{font-family:'Cormorant Garamond',serif;font-size:clamp(1.8rem,4vw,2.8rem);font-weight:400;color:var(--txt)}
+.page-title .subtitle{font-size:13pt;color:var(--dim);margin-top:8px;font-style:italic}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}.chip{padding:4px 14px;border-radius:20px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--bdr);color:var(--mute);font-family:'Courier New',monospace;background:var(--surface)}
+.toc-btn{position:fixed;top:16px;left:16px;z-index:1001;width:40px;height:40px;border-radius:8px;background:var(--surface);border:1px solid var(--bdr);box-shadow:0 2px 8px rgba(0,0,0,.06);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;color:var(--dim)}.toc-btn:hover{background:var(--txt);color:#fff}.toc-btn svg{width:16px;height:16px;fill:currentColor}
+.toc-nav{position:fixed;top:0;left:-310px;width:290px;height:100vh;background:var(--surface);border-right:1px solid var(--bdr);z-index:1000;transition:left .3s;overflow-y:auto;padding:60px 16px 40px;box-shadow:4px 0 16px rgba(0,0,0,.06)}.toc-nav.open{left:0}
+.toc-nav .nl{font-size:9px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.12em;margin:16px 0 6px 8px;font-family:'Courier New',monospace}
+.toc-nav a{display:block;color:var(--dim);text-decoration:none;padding:4px 10px;border-radius:5px;font-size:12px;transition:all .15s;font-family:'Times New Roman',serif}.toc-nav a:hover{color:var(--txt);background:var(--s2)}.toc-nav a.l1{font-weight:700;color:var(--txt);margin-top:2px}.toc-nav a.l2{padding-left:18px;font-size:11px;color:var(--mute)}
+.container{max-width:820px;margin:0 auto;padding:0 24px 80px}
+.section{margin-top:50px}.section-head{display:flex;align-items:baseline;gap:10px;margin-bottom:20px;border-bottom:double 3px #a89a85;padding-bottom:8px}
+.section-num{font-family:'Cormorant Garamond',serif;font-size:1.6rem;font-weight:700;color:#9e4a3a}
+.section-head h2{font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:600;font-variant:small-caps;color:#332a20;letter-spacing:.04em}
+h3{font-family:'Cormorant Garamond',serif;font-size:1.15rem;font-weight:600;margin:30px 0 8px;color:#332a20;font-style:italic}
+h4{font-size:1rem;font-weight:700;margin:22px 0 8px}p{margin-bottom:14px;text-align:justify;hyphens:auto}strong{color:var(--txt);font-weight:700}
+ul,ol{margin:8px 0 14px 24px}li{margin-bottom:5px}
+.fig{margin:24px 0;border:1px solid #c4b8a6;border-radius:4px;background:#f0ebe2;overflow:hidden}
+.fig-inner{padding:14px;text-align:center}.fig-inner svg{max-width:100%;height:auto}
+figcaption{padding:8px 14px;font-size:10pt;color:#6e6354;border-top:1px solid #c4b8a6;background:#ebe5da;font-style:italic;line-height:1.5}
+.fig-num{font-weight:700;font-style:normal;color:#332a20}
+.code{background:#faf7f2;border:1px solid #c4b8a6;border-left:3px solid var(--yel);padding:12px 18px;margin:12px 0;border-radius:0 6px 6px 0;font-family:'Courier New',monospace;font-size:10pt;color:var(--yel);overflow-x:auto;white-space:pre;line-height:1.7}
+.callout{background:var(--surface);border:1px solid var(--bdr);border-radius:8px;padding:14px 18px;margin:16px 0;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.03)}.callout::before{content:attr(data-label);position:absolute;top:-9px;left:12px;background:var(--txt);color:var(--bg);font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;padding:2px 9px;border-radius:3px;font-family:'Courier New',monospace}
+.callout.warn{border-color:var(--org)}.callout.warn::before{background:var(--org)}.callout.ok{border-color:var(--grn)}.callout.ok::before{background:var(--grn)}.callout.info{border-color:var(--purp)}.callout.info::before{background:var(--purp)}
+.styled-table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13pt}.styled-table th{background:var(--s2);color:var(--txt);text-align:left;padding:9px 14px;font-weight:700;border-bottom:2px solid var(--txt);font-size:11pt;font-variant:small-caps;letter-spacing:.04em}.styled-table td{padding:8px 14px;border-bottom:1px solid var(--bdr)}.styled-table tr:hover td{background:var(--s2)}
+.tag{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:700;font-family:'Courier New',monospace;background:var(--s2);border:1px solid var(--bdr);color:var(--txt)}
+.definition{margin:16px 0;padding:14px 18px 14px 22px;border-left:3px solid #9e4a3a;background:#faf7f2;border-radius:0 4px 4px 0}
+.definition .def-label{font-family:'Cormorant Garamond',serif;font-weight:700;font-variant:small-caps;font-size:11pt;color:#9e4a3a;margin-bottom:4px}
+hr.ornament{border:none;text-align:center;margin:30px 0}hr.ornament::after{content:'§';color:#a89a85;font-size:14pt;font-family:'EB Garamond',serif}
+.section > p:first-of-type::first-letter{font-family:'Cormorant Garamond',serif;float:left;font-size:3.2em;line-height:.78;font-weight:600;padding:0 8px 0 0;color:var(--txt)}
+.site-footer{padding:40px 24px 50px;text-align:center;background:var(--bg);border-top:double 3px #a89a85}
+.footer-cols{display:flex;justify-content:center;gap:80px;flex-wrap:wrap;margin-bottom:20px}
+.footer-col h4{font-family:'Montserrat',sans-serif;font-weight:700;font-style:italic;font-size:13px;color:var(--txt);margin-bottom:4px}
+.footer-col p{font-size:12px;color:var(--dim);margin:0}
+.footer-copy{font-size:10px;color:var(--mute);letter-spacing:.05em}
+</style>
+</head>
+<body>
+<div class="progress" id="progressBar"></div>
+<button class="toc-btn" onclick="document.querySelector('.toc-nav').classList.toggle('open')"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></button>
+<nav class="toc-nav">
+  <div class="nl">Assertions</div>
+  <a href="#s1" class="l1">I. What is an Assertion?</a>
+  <a href="#immediate" class="l2">Immediate Assertions</a>
+  <a href="#actions" class="l2">Actions &amp; Messages</a>
+  <div class="nl">Concurrent</div>
+  <a href="#s2" class="l1">II. Concurrent Assertions</a>
+  <a href="#boolean" class="l2">Boolean Expressions</a>
+  <a href="#sequences" class="l2">Sequences</a>
+  <a href="#implication" class="l2">Implication Operators</a>
+  <div class="nl">Properties</div>
+  <a href="#s3" class="l1">III. Properties &amp; Directives</a>
+  <a href="#severity" class="l2">Severity Levels</a>
+  <a href="#sysfunc" class="l2">System Functions</a>
+  <a href="#synthesis" class="l2">Synthesis</a>
+  <div class="nl">Interfaces</div>
+  <a href="#s4" class="l1">IV. Interfaces &amp; Modports</a>
+  <a href="#modport" class="l2">Modport</a>
+  <div class="nl">Clocking</div>
+  <a href="#s5" class="l1">V. Clocking Blocks</a>
+  <a href="#skew" class="l2">Input/Output Skew</a>
+  <a href="#cycles" class="l2">Cycle Delay (##)</a>
+  <div class="nl">Flow Control</div>
+  <a href="#s6" class="l1">VI. Program &amp; Final Blocks</a>
+</nav>
+
+<header class="site-header">
+  <svg class="logo-mark" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><polygon points="50,8 92,78 8,78" fill="none" stroke="#d0c8bc" stroke-width="1.2"/><polygon points="50,22 78,72 22,72" fill="none" stroke="#b0a898" stroke-width=".8" transform="rotate(15,50,55)"/><polygon points="50,30 70,68 30,68" fill="none" stroke="#908878" stroke-width=".6" transform="rotate(-10,50,55)"/><circle cx="50" cy="52" r="12" fill="none" stroke="#c0b8ac" stroke-width=".6"/></svg>
+  <h1>It&#x2019;s All Digital To Me</h1>
+  <p class="tagline">Trying to make sense of digital design.</p>
+</header>
+
+<div class="page-title">
+  <h2>Assertions, Clocking Blocks &amp; Interfaces</h2>
+  <p class="subtitle">Connecting the testbench and the design &mdash; from white-box verification to cycle-accurate stimulus</p>
+  <div class="chips">
+    <span class="chip">Assertions</span><span class="chip">Immediate</span><span class="chip">Concurrent</span><span class="chip">Sequences</span><span class="chip">Properties</span><span class="chip">Interfaces</span><span class="chip">Clocking Blocks</span>
+  </div>
+</div>
+
+<main class="container">
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 1: ASSERTIONS OVERVIEW -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s1"><div class="section-head"><div class="section-num">1</div><h2>What is an Assertion?</h2></div>
+
+<p>An assertion is a statement that a certain property must be true. Assertion checking is a form of <strong>white-box verification</strong>&mdash;it requires knowledge of the internal structures of the design. The main purpose of assertion checkers is to improve <strong>observability</strong>: rather than relying on waveform viewers to spot signal relationships, assertions continuously and automatically check those relationships for the entire duration of every simulation.</p>
+
+<p>You should avoid using waveform viewing to check a response&mdash;it should be reserved for debugging. Instead, specify signal relationships using assertions. They provide a specification of the intended functionality, and should your design be picked up by another designer, your original intent will be communicated along with your original code.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Assertion</div>
+A declarative statement embedded in RTL or a testbench that a specified property must hold. Violations are flagged automatically during simulation, improving bug detection without manual waveform inspection.</div>
+
+<table class="styled-table">
+<tr><th>Type</th><th>Timing</th><th>Description</th></tr>
+<tr><td><span class="tag">Immediate</span></td><td>Zero-time</td><td>Tests a condition at the current simulation time, like an <code style="font-family:'Courier New'">if</code> statement</td></tr>
+<tr><td><span class="tag">Concurrent</span></td><td>Multi-cycle</td><td>Tests a sequence of events spread over multiple clock cycles, evaluated at clock edges</td></tr>
+</table>
+
+<div class="callout info" data-label="Synthesis Note">
+Synthesis tools are smart enough to recognize assertions and ignore them. No special pragmas are needed&mdash;assertions are inherently verification-only constructs.
+</div>
+
+<hr class="ornament">
+
+<h3 id="immediate">Immediate Assertions</h3>
+<p>An immediate assertion tests an expression at the moment the statement is executed. It can be used in place of an <code style="font-family:'Courier New'">if</code> statement, clearly indicating that the code is for verification rather than design.</p>
+
+<div class="code">[name :] assert (expression) [pass_statement] [else fail_statement]</div>
+
+<p>Compare the traditional <code style="font-family:'Courier New'">if</code>-based check with an assertion-based check:</p>
+
+<table class="styled-table">
+<tr><th>Using if</th><th>Using assert</th></tr>
+<tr>
+<td><div class="code" style="margin:0;border:none;background:transparent;padding:4px 0">bus.cb.request &lt;= 1;
+repeat (2) @bus.cb;
+if (bus.cb.grant != 1'b1)
+    $display("Error, grant != 1");</div></td>
+<td><div class="code" style="margin:0;border:none;background:transparent;padding:4px 0">bus.cb.request &lt;= 1;
+repeat (2) @bus.cb;
+a1: assert (bus.cb.grant == 1'b1)
+    else $error("grant != 1");</div></td>
+</tr>
+</table>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 500 100" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="500" height="100" fill="url(#g)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="30" fill="#3d6b7f" font-size="10" font-weight="700">CLK</text>
+<polyline points="60,32 60,20 110,20 110,32 160,32 160,20 210,20 210,32 260,32 260,20 310,20 310,32 360,32" fill="none" stroke="#3d6b7f" stroke-width="2"/>
+<text x="20" y="60" fill="#4a7a52" font-size="10" font-weight="700">REQUEST</text>
+<polyline points="60,62 100,62 105,50 360,50" fill="none" stroke="#4a7a52" stroke-width="2"/>
+<text x="20" y="88" fill="#9e4a3a" font-size="10" font-weight="700">GRANT</text>
+<polyline points="60,90 195,90 200,78 360,78" fill="none" stroke="#9e4a3a" stroke-width="2"/>
+<text x="215" y="75" fill="#8c7234" font-size="9" font-weight="700">assert here</text>
+<line x1="210" y1="18" x2="210" y2="95" stroke="#8c7234" stroke-width=".8" stroke-dasharray="4,3"/>
+</svg>
+</div><figcaption><span class="fig-num">Figure 1.</span> Timing diagram: REQUEST asserted, GRANT checked two cycles later via assertion</figcaption></figure>
+
+<hr class="ornament">
+
+<h3 id="actions">Actions &amp; Messages</h3>
+<p>An immediate assertion can have a pass action and a fail action. These are optional and typically used to communicate error conditions:</p>
+
+<div class="code">a1 : assert (bus.cb.grant == 1'b1)
+    $display("The bus has responded with a grant");   // pass
+else
+    $display("The bus has failed to respond");         // fail</div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 2: CONCURRENT ASSERTIONS -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s2"><div class="section-head"><div class="section-num">2</div><h2>Concurrent Assertions</h2></div>
+
+<p>Concurrent assertions describe behavior that spans over time. They are specified using the clock tick as a basis for determining cycles&mdash;expressions in concurrent assertions are always tied to a clock value. The keyword <span class="tag">property</span> distinguishes a concurrent assertion from an immediate assertion.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 580 130" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g2" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="580" height="130" fill="url(#g2)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="18" fill="#8c7234" font-size="11" font-weight="700">CONCURRENT ASSERTION INGREDIENTS</text>
+<!-- hierarchy boxes -->
+<rect x="20" y="30" width="110" height="35" rx="4" fill="#ffffff" stroke="#9e4a3a" stroke-width="1.2"/>
+<text x="75" y="52" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">Directives</text>
+<text x="75" y="72" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">assert, cover, assume</text>
+<line x1="130" y1="47" x2="155" y2="47" stroke="#c4b8a6" stroke-width="1"/>
+<text x="142" y="42" fill="#6e6354" font-size="8" font-weight="600">uses</text>
+<rect x="155" y="30" width="110" height="35" rx="4" fill="#ffffff" stroke="#6b5278" stroke-width="1.2"/>
+<text x="210" y="52" fill="#6b5278" font-size="10" font-weight="700" text-anchor="middle">Properties</text>
+<text x="210" y="72" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">named or unnamed</text>
+<line x1="265" y1="47" x2="290" y2="47" stroke="#c4b8a6" stroke-width="1"/>
+<text x="277" y="42" fill="#6e6354" font-size="8" font-weight="600">uses</text>
+<rect x="290" y="30" width="130" height="35" rx="4" fill="#ffffff" stroke="#4a7a52" stroke-width="1.2"/>
+<text x="355" y="52" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">Sequences (SRE)</text>
+<text x="355" y="72" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">named or unnamed</text>
+<line x1="420" y1="47" x2="445" y2="47" stroke="#c4b8a6" stroke-width="1"/>
+<text x="432" y="42" fill="#6e6354" font-size="8" font-weight="600">uses</text>
+<rect x="445" y="30" width="115" height="35" rx="4" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="502" y="52" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">Boolean Exprs</text>
+<text x="502" y="72" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">true / false</text>
+<!-- example -->
+<rect x="20" y="90" width="540" height="30" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/>
+<text x="30" y="110" fill="#8c7234" font-size="10" font-weight="600">assert property (@(posedge clk) req |-> gnt ##1 (done &amp;&amp; !err));</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 2.</span> Assertion hierarchy: directives use properties, which use sequences, which use boolean expressions</figcaption></figure>
+
+<div class="code">interface arb_if(input bit clk);
+    logic [1:0] grant, request;
+    logic       rst;
+
+    property request_2state;
+        @(posedge clk) disable iff (rst)
+        $isunknown(request) == 0;
+    endproperty
+
+    assert_request_2state : assert property (request_2state)
+        else $display("error: unknown value of signal");
+endinterface</div>
+
+<hr class="ornament">
+
+<h3 id="boolean">Boolean Expressions</h3>
+<p>Boolean expressions in concurrent assertions evaluate to either <strong>TRUE</strong> (1) or <strong>FALSE</strong> (0, X, or Z). There are two contexts where they appear: the <span class="tag">disable iff</span> clause (using if-and-only-if semantics), and the sequences that make up a property.</p>
+
+<p>Variable types that <em>cannot</em> be used in boolean expressions include: <code style="font-family:'Courier New'">shortreal</code>, <code style="font-family:'Courier New'">real</code>, <code style="font-family:'Courier New'">realtime</code>, <code style="font-family:'Courier New'">string</code>, <code style="font-family:'Courier New'">event</code>, <code style="font-family:'Courier New'">chandle</code>, <code style="font-family:'Courier New'">class</code>, and dynamic/associative arrays.</p>
+
+<hr class="ornament">
+
+<h3 id="sequences">Sequences &amp; Delay Operators</h3>
+<p>A sequence is a series of boolean expressions ordered in time. The <span class="tag">##</span> operator represents a <strong>cycle delay</strong> between expressions:</p>
+
+<table class="styled-table">
+<tr><th>Syntax</th><th>Meaning</th></tr>
+<tr><td><span class="tag">##N</span></td><td>Fixed delay of <em>N</em> clock cycles</td></tr>
+<tr><td><span class="tag">##[min:max]</span></td><td>Range of clock cycles (time window)</td></tr>
+<tr><td><span class="tag">req ##2 gnt</span></td><td><code>req</code> true now, <code>gnt</code> true 2 cycles later</td></tr>
+<tr><td><span class="tag">req ##[4:32] gnt</span></td><td><code>req</code> true now, <code>gnt</code> true within 4&ndash;32 cycles</td></tr>
+</table>
+
+<h4>Linear Sequences</h4>
+<p>A linear sequence is a finite list of expressions in order of increasing time:</p>
+
+<div class="code">sequence s_req_gnt;
+    req ##1 gnt ##1 ~req;
+endsequence</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 420 100" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g3" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="420" height="100" fill="url(#g3)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="28" fill="#3d6b7f" font-size="10" font-weight="700">CLK</text>
+<polyline points="60,30 60,18 110,18 110,30 160,30 160,18 210,18 210,30 260,30 260,18 310,18 310,30 360,30" fill="none" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="20" y="55" fill="#4a7a52" font-size="10" font-weight="700">REQ</text>
+<polyline points="60,57 95,57 100,45 155,45 160,57 360,57" fill="none" stroke="#4a7a52" stroke-width="2"/>
+<text x="20" y="82" fill="#9e4a3a" font-size="10" font-weight="700">GNT</text>
+<polyline points="60,84 145,84 150,72 205,72 210,84 360,84" fill="none" stroke="#9e4a3a" stroke-width="2"/>
+<text x="125" y="42" fill="#8c7234" font-size="8" font-weight="700">1st</text>
+<text x="175" y="69" fill="#8c7234" font-size="8" font-weight="700">2nd (##1)</text>
+<text x="225" y="42" fill="#8c7234" font-size="8" font-weight="700">3rd (##1)</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 3.</span> Linear sequence: req ##1 gnt ##1 ~req over three consecutive clock edges</figcaption></figure>
+
+<h4>Sequences within Sequences</h4>
+<p>Sequences can be embedded in other sequences to create more complex rules:</p>
+
+<div class="code">sequence s;
+    a ##1 b ##1 c;
+endsequence
+
+sequence rule;
+    @(posedge sysclk)
+    trans ##1 start_trans ##1 s ##1 end_trans;
+endsequence
+
+// Equivalent to:
+// trans ##1 start_trans ##1 a ##1 b ##1 c ##1 end_trans</div>
+
+<hr class="ornament">
+
+<h3 id="implication">Implication Operators</h3>
+<p>Implication operators are the key mechanism for conditional sequence checking. They come in two forms:</p>
+
+<table class="styled-table">
+<tr><th>Operator</th><th>Name</th><th>Behavior</th></tr>
+<tr><td><span class="tag">|-> </span></td><td>Overlapped</td><td>If the antecedent is true, sequence evaluation starts <strong>immediately</strong> (same cycle)</td></tr>
+<tr><td><span class="tag">|=></span></td><td>Non-overlapped</td><td>If the antecedent is true, sequence evaluation starts at the <strong>next clock</strong></td></tr>
+</table>
+
+<p>In both cases, if the antecedent (left side) is false, the assertion is considered to have <em>vacuously succeeded</em>&mdash;it acts as if it passed.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 620 160" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g4" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="620" height="160" fill="url(#g4)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<!-- Overlapped -->
+<text x="20" y="18" fill="#4a7a52" font-size="11" font-weight="700">OVERLAPPED  |-> </text>
+<text x="20" y="40" fill="#3d6b7f" font-size="9" font-weight="700">clk</text>
+<polyline points="55,42 55,32 95,32 95,42 135,42 135,32 175,32 175,42 215,42 215,32 255,32 255,42 290,42" fill="none" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="20" y="62" fill="#4a7a52" font-size="9" font-weight="700">mem_en</text>
+<polyline points="55,64 85,64 90,52 130,52 135,64 290,64" fill="none" stroke="#4a7a52" stroke-width="1.5"/>
+<text x="20" y="82" fill="#9e4a3a" font-size="9" font-weight="700">req</text>
+<polyline points="55,84 85,84 90,72 215,72 220,84 290,84" fill="none" stroke="#9e4a3a" stroke-width="1.5"/>
+<text x="20" y="102" fill="#6b5278" font-size="9" font-weight="700">ack</text>
+<polyline points="55,104 175,104 180,92 255,92 260,104 290,104" fill="none" stroke="#6b5278" stroke-width="1.5"/>
+<line x1="95" y1="30" x2="95" y2="110" stroke="#8c7234" stroke-width=".6" stroke-dasharray="3,3"/>
+<text x="82" y="120" fill="#8c7234" font-size="8" font-weight="700">start</text>
+<!-- Non-overlapped -->
+<text x="330" y="18" fill="#9e4a3a" font-size="11" font-weight="700">NON-OVERLAPPED  |=></text>
+<text x="330" y="40" fill="#3d6b7f" font-size="9" font-weight="700">clk</text>
+<polyline points="370,42 370,32 410,32 410,42 450,42 450,32 490,32 490,42 530,42 530,32 570,32 570,42 610,42" fill="none" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="330" y="62" fill="#4a7a52" font-size="9" font-weight="700">mem_en</text>
+<polyline points="370,64 400,64 405,52 445,52 450,64 610,64" fill="none" stroke="#4a7a52" stroke-width="1.5"/>
+<text x="330" y="82" fill="#9e4a3a" font-size="9" font-weight="700">req</text>
+<polyline points="370,84 440,84 445,72 530,72 535,84 610,84" fill="none" stroke="#9e4a3a" stroke-width="1.5"/>
+<text x="330" y="102" fill="#6b5278" font-size="9" font-weight="700">ack</text>
+<polyline points="370,104 490,104 495,92 570,92 575,104 610,104" fill="none" stroke="#6b5278" stroke-width="1.5"/>
+<line x1="410" y1="30" x2="410" y2="110" stroke="#8c7234" stroke-width=".6" stroke-dasharray="3,3"/>
+<line x1="450" y1="30" x2="450" y2="110" stroke="#8c7234" stroke-width=".6" stroke-dasharray="3,3"/>
+<text x="417" y="120" fill="#8c7234" font-size="8" font-weight="700">next clk</text>
+<!-- code annotations -->
+<text x="20" y="145" fill="#6e6354" font-size="9" font-weight="600">mem_en |-> (req ##2 ack)</text>
+<text x="330" y="145" fill="#6e6354" font-size="9" font-weight="600">mem_en |=> (req ##2 ack)</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 4.</span> Overlapped (|-> ) starts same cycle; non-overlapped (|=>) starts next cycle</figcaption></figure>
+
+<h3>Value Change Functions</h3>
+<table class="styled-table">
+<tr><th>Function</th><th>Returns</th></tr>
+<tr><td><span class="tag">$sampled(expr)</span></td><td>Sampled value at last clock edge</td></tr>
+<tr><td><span class="tag">$rose(expr)</span></td><td>True if LSB changed to 1</td></tr>
+<tr><td><span class="tag">$fell(expr)</span></td><td>True if LSB changed to 0</td></tr>
+<tr><td><span class="tag">$stable(expr)</span></td><td>True if value did not change</td></tr>
+<tr><td><span class="tag">$past(expr, N)</span></td><td>Value from <em>N</em> ticks ago</td></tr>
+</table>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 3: PROPERTIES & DIRECTIVES -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s3"><div class="section-head"><div class="section-num">3</div><h2>Properties, Directives &amp; System Functions</h2></div>
+
+<p>A property defines a behavior of the design. A property can be used for verification as an assumption, a checker, or a coverage specification. A property declaration by itself does not produce any result&mdash;an <span class="tag">assert</span>, <span class="tag">assume</span>, or <span class="tag">cover</span> statement must be used to activate it.</p>
+
+<div class="code">property my_prop(q, d);
+    @(posedge clk)
+    (q == $past(d));
+endproperty : my_prop
+
+assert property (my_prop(d, q));  // Actual assertion</div>
+
+<p>Properties can be declared in a module, interface, program, clocking block, package, or compilation-unit scope.</p>
+
+<h4>disable iff</h4>
+<p>The <span class="tag">disable iff</span> clause preempts assertion evaluation during reset or other conditions where checking is not meaningful:</p>
+
+<div class="code">always @(posedge clk or negedge reset_n)
+    sm_check_for_one_hot:
+        assert disable iff (reset_n) ($onehot(state))
+            else $fatal(0,
+                "Fatal Error: More than one bit asserted: 0x%08x",
+                state);</div>
+
+<hr class="ornament">
+
+<h3 id="severity">Severity Levels</h3>
+<p>SystemVerilog defines four severity reporting system tasks for assertion failures:</p>
+
+<table class="styled-table">
+<tr><th>Task</th><th>Severity</th><th>Terminates?</th></tr>
+<tr><td><span class="tag">$fatal</span></td><td>Fatal</td><td>Yes &mdash; terminates simulation with error code</td></tr>
+<tr><td><span class="tag">$error</span></td><td>Error</td><td>No &mdash; reports and continues (default)</td></tr>
+<tr><td><span class="tag">$warning</span></td><td>Warning</td><td>No &mdash; suppressible runtime warning</td></tr>
+<tr><td><span class="tag">$info</span></td><td>Info</td><td>No &mdash; general information, no action</td></tr>
+</table>
+
+<hr class="ornament">
+
+<h3 id="sysfunc">System Functions for Assertions</h3>
+<p>Assertions commonly check specific characteristics of a design, such as one-hot encoding. These system functions facilitate such checks:</p>
+
+<table class="styled-table">
+<tr><th>Function</th><th>Description</th></tr>
+<tr><td><span class="tag">$onehot(expr)</span></td><td>Returns true if exactly one bit is 1</td></tr>
+<tr><td><span class="tag">$onehot0(expr)</span></td><td>Returns true if at most one bit is 1</td></tr>
+<tr><td><span class="tag">$isunknown(expr)</span></td><td>Returns true if any bit is X or Z</td></tr>
+<tr><td><span class="tag">$countones(expr)</span></td><td>Counts the number of 1s (X/Z not counted)</td></tr>
+</table>
+
+<hr class="ornament">
+
+<h3 id="synthesis">Assertions &amp; Synthesis</h3>
+<p>Assertions have a significant advantage over inline checkers: they do not need compiler pragmas to be excluded from synthesis. Compare the two approaches:</p>
+
+<table class="styled-table">
+<tr><th>Inline Checker (needs pragmas)</th><th>Assertion (no pragmas needed)</th></tr>
+<tr>
+<td><div class="code" style="margin:0;border:none;background:transparent;padding:4px 0">// synthesis translate_off
+if (xyz) begin
+    @(posedge clk);
+    if (xyz) $error("Should've been de-asserted");
+end
+// synthesis translate_on</div></td>
+<td><div class="code" style="margin:0;border:none;background:transparent;padding:4px 0">property deassert_test;
+    @(posedge clk)
+    xyz |=> ~xyz;
+endproperty : deassert_test
+
+assert property (deassert_test);</div></td>
+</tr>
+</table>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 4: INTERFACES -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s4"><div class="section-head"><div class="section-num">4</div><h2>Interfaces &amp; Modports</h2></div>
+
+<p>With the increasing complexity of designs, traditional Verilog port-by-port connectivity becomes unwieldy and error-prone. SystemVerilog introduces <strong>interfaces</strong>&mdash;a new hierarchical structure that encapsulates interconnect and communication, separates communication from functionality, and eliminates wiring errors.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Interface</div>
+A named bundle of signals (variables and/or nets) that encapsulates the communication between modules. A simple interface is to signals what a <code style="font-family:'Courier New'">struct</code> is to variables&mdash;a bundle.</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 580 140" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g6" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="580" height="140" fill="url(#g6)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="18" fill="#8c7234" font-size="11" font-weight="700">TRADITIONAL VERILOG vs SYSTEMVERILOG INTERFACE</text>
+<!-- Traditional -->
+<rect x="20" y="35" width="240" height="90" rx="6" fill="#fff8f0" stroke="#9e4a3a" stroke-width="1"/>
+<text x="140" y="52" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">Traditional (Verilog)</text>
+<rect x="35" y="60" width="60" height="25" rx="3" fill="#fff" stroke="#3d6b7f" stroke-width="1"/>
+<text x="65" y="76" fill="#3d6b7f" font-size="8" font-weight="700" text-anchor="middle">Master</text>
+<rect x="185" y="60" width="60" height="25" rx="3" fill="#fff" stroke="#9e4a3a" stroke-width="1"/>
+<text x="215" y="76" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="middle">Slave</text>
+<line x1="95" y1="68" x2="185" y2="68" stroke="#4a7a52" stroke-width=".8"/><text x="140" y="66" fill="#4a7a52" font-size="7" text-anchor="middle">adr</text>
+<line x1="95" y1="73" x2="185" y2="73" stroke="#4a7a52" stroke-width=".8"/><text x="140" y="71" fill="#4a7a52" font-size="7" text-anchor="middle">dat</text>
+<line x1="95" y1="78" x2="185" y2="78" stroke="#4a7a52" stroke-width=".8"/><text x="140" y="76" fill="#4a7a52" font-size="7" text-anchor="middle">we</text>
+<line x1="95" y1="83" x2="185" y2="83" stroke="#4a7a52" stroke-width=".8"/>
+<text x="60" y="105" fill="#9e4a3a" font-size="9" font-weight="600">Many wires, error-prone</text>
+<!-- Interface -->
+<rect x="290" y="35" width="270" height="90" rx="6" fill="#f0fff2" stroke="#4a7a52" stroke-width="1"/>
+<text x="425" y="52" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">SystemVerilog Interface</text>
+<rect x="305" y="60" width="60" height="25" rx="3" fill="#fff" stroke="#3d6b7f" stroke-width="1"/>
+<text x="335" y="76" fill="#3d6b7f" font-size="8" font-weight="700" text-anchor="middle">Master</text>
+<rect x="485" y="60" width="60" height="25" rx="3" fill="#fff" stroke="#9e4a3a" stroke-width="1"/>
+<text x="515" y="76" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="middle">Slave</text>
+<rect x="385" y="55" width="80" height="35" rx="5" fill="#e0f0e2" stroke="#4a7a52" stroke-width="1.2"/>
+<text x="425" y="76" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">WB_BUS</text>
+<line x1="365" y1="72" x2="385" y2="72" stroke="#4a7a52" stroke-width="1.5"/>
+<line x1="465" y1="72" x2="485" y2="72" stroke="#4a7a52" stroke-width="1.5"/>
+<text x="370" y="105" fill="#4a7a52" font-size="9" font-weight="600">Single bundle, clean &amp; safe</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 5.</span> Traditional wire-by-wire connectivity vs. a single interface bundle</figcaption></figure>
+
+<div class="code">interface wb_bus;
+    logic [31:0] adr, rdat, wdat;
+    logic we, sel, stb, ack, cyc;
+endinterface
+
+module wb_master(interface wb_bus, input Clock);
+    // access wb_bus.adr, wb_bus.wdat, etc.
+endmodule
+
+module top(input Clock);
+    wb_bus bus();
+    wb_slave  i_slave  (bus, Clock);
+    wb_master i_master (bus, Clock);
+endmodule</div>
+
+<hr class="ornament">
+
+<h3 id="modport">Modport</h3>
+<p>Interfaces alone don't specify port directions. The <span class="tag">modport</span> construct defines directional views (e.g., master vs. slave) of the same interface:</p>
+
+<div class="code">interface wb_bus;
+    logic [31:0] ADR, WDAT, RDAT;
+    logic        WE, SEL, STB, ACK, CYC;
+
+    modport master_port(
+        output ADR, WDAT, WE, SEL, STB, CYC,
+        input  RDAT, ACK);
+
+    modport slave_port(
+        input  ADR, WDAT, WE, SEL, STB, CYC,
+        output RDAT, ACK);
+endinterface : wb_bus</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 500 130" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g7" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="500" height="130" fill="url(#g7)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="250" y="18" fill="#8c7234" font-size="11" font-weight="700" text-anchor="middle">MODPORT: DIRECTIONAL VIEWS</text>
+<rect x="30" y="35" width="130" height="70" rx="6" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="95" y="55" fill="#3d6b7f" font-size="11" font-weight="700" text-anchor="middle">Wishbone</text>
+<text x="95" y="70" fill="#3d6b7f" font-size="11" font-weight="700" text-anchor="middle">Master</text>
+<text x="95" y="90" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">.master_port</text>
+<rect x="340" y="35" width="130" height="70" rx="6" fill="#ffffff" stroke="#9e4a3a" stroke-width="1.5"/>
+<text x="405" y="55" fill="#9e4a3a" font-size="11" font-weight="700" text-anchor="middle">Wishbone</text>
+<text x="405" y="70" fill="#9e4a3a" font-size="11" font-weight="700" text-anchor="middle">Slave</text>
+<text x="405" y="90" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">.slave_port</text>
+<!-- bus in middle -->
+<rect x="190" y="45" width="120" height="50" rx="8" fill="#e0f0e2" stroke="#4a7a52" stroke-width="1.5"/>
+<text x="250" y="72" fill="#4a7a52" font-size="12" font-weight="700" text-anchor="middle">WB_BUS</text>
+<text x="250" y="86" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">interface</text>
+<line x1="160" y1="60" x2="190" y2="60" stroke="#4a7a52" stroke-width="1.2"/>
+<text x="175" y="55" fill="#4a7a52" font-size="7" font-weight="600" text-anchor="middle">→ out</text>
+<line x1="160" y1="80" x2="190" y2="80" stroke="#9e4a3a" stroke-width="1.2"/>
+<text x="175" y="75" fill="#9e4a3a" font-size="7" font-weight="600" text-anchor="middle">← in</text>
+<line x1="310" y1="60" x2="340" y2="60" stroke="#9e4a3a" stroke-width="1.2"/>
+<text x="325" y="55" fill="#9e4a3a" font-size="7" font-weight="600" text-anchor="middle">→ out</text>
+<line x1="310" y1="80" x2="340" y2="80" stroke="#4a7a52" stroke-width="1.2"/>
+<text x="325" y="75" fill="#4a7a52" font-size="7" font-weight="600" text-anchor="middle">← in</text>
+<text x="250" y="120" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Each side sees the same signals with opposite directions</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 6.</span> Modport provides directional views: master outputs become slave inputs and vice versa</figcaption></figure>
+
+<div class="code">// Module using modport
+module memMod(simple_bus.slave a);
+    logic avail;
+    always @(posedge a.clk)
+        a.gnt &lt;= a.req &amp; avail;
+endmodule
+
+module cpuMod(simple_bus.master b);
+    ...
+endmodule
+
+module top;
+    logic clk = 0;
+    simple_bus sb_intf(clk);
+    memMod mem(.a(sb_intf));
+    cpuMod cpu(.b(sb_intf));
+endmodule</div>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 5: CLOCKING BLOCKS -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s5"><div class="section-head"><div class="section-num">5</div><h2>Clocking Blocks</h2></div>
+
+<p>Clocking blocks address a fundamental problem in Verilog testbenches: <strong>race conditions</strong> between stimulus and sampling. When sampling synchronous signals at the active clock edge, the intent is to sample their value <em>before</em> the update. Without explicit timing, the simulator may read stale or updated values non-deterministically.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Clocking Block</div>
+A set of signals synchronized on a particular clock, with explicit input skew (sample time before the edge) and output skew (drive time after the edge). Clocking blocks separate timing from structural and procedural elements of a testbench.</div>
+
+<h3 id="skew">Input &amp; Output Skew</h3>
+
+<div class="code">clocking CB @(posedge clk);
+    default input  #1ns     // sample 1ns BEFORE posedge
+            output #2ns;    // drive 2ns AFTER posedge
+
+    input  empty, full;
+    output data;
+endclocking</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 580 150" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g8" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="580" height="150" fill="url(#g8)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="20" y="18" fill="#8c7234" font-size="11" font-weight="700">CLOCKING BLOCK SKEW</text>
+<!-- clock waveform -->
+<text x="20" y="50" fill="#3d6b7f" font-size="10" font-weight="700">clock</text>
+<polyline points="70,52 70,38 160,38 160,52 250,52 250,38 340,38 340,52 430,52 430,38 520,38 520,52" fill="none" stroke="#3d6b7f" stroke-width="2"/>
+<!-- input skew -->
+<text x="20" y="80" fill="#4a7a52" font-size="10" font-weight="700">input</text>
+<line x1="70" y1="77" x2="520" y2="77" stroke="#4a7a52" stroke-width="1.5"/>
+<!-- markers for input sampling -->
+<rect x="145" y="68" width="15" height="18" rx="2" fill="#4a7a52" opacity=".2" stroke="#4a7a52" stroke-width=".8"/>
+<rect x="235" y="68" width="15" height="18" rx="2" fill="#4a7a52" opacity=".2" stroke="#4a7a52" stroke-width=".8"/>
+<rect x="325" y="68" width="15" height="18" rx="2" fill="#4a7a52" opacity=".2" stroke="#4a7a52" stroke-width=".8"/>
+<text x="152" y="62" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle">sample</text>
+<!-- output skew -->
+<text x="20" y="112" fill="#9e4a3a" font-size="10" font-weight="700">output</text>
+<line x1="70" y1="109" x2="520" y2="109" stroke="#9e4a3a" stroke-width="1.5"/>
+<rect x="175" y="100" width="15" height="18" rx="2" fill="#9e4a3a" opacity=".2" stroke="#9e4a3a" stroke-width=".8"/>
+<rect x="265" y="100" width="15" height="18" rx="2" fill="#9e4a3a" opacity=".2" stroke="#9e4a3a" stroke-width=".8"/>
+<rect x="355" y="100" width="15" height="18" rx="2" fill="#9e4a3a" opacity=".2" stroke="#9e4a3a" stroke-width=".8"/>
+<text x="182" y="94" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="middle">drive</text>
+<!-- annotations -->
+<line x1="155" y1="38" x2="155" y2="68" stroke="#8c7234" stroke-width=".6" stroke-dasharray="3,2"/>
+<line x1="160" y1="38" x2="160" y2="55" stroke="#3d6b7f" stroke-width="1"/>
+<text x="148" y="35" fill="#8c7234" font-size="8" font-weight="600">-1ns</text>
+<line x1="180" y1="52" x2="180" y2="100" stroke="#8c7234" stroke-width=".6" stroke-dasharray="3,2"/>
+<text x="175" y="96" fill="#8c7234" font-size="8" font-weight="600">+2ns</text>
+<!-- legend -->
+<rect x="430" y="65" width="140" height="55" rx="5" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/>
+<text x="440" y="82" fill="#4a7a52" font-size="9" font-weight="700">Input:  sample BEFORE ↑</text>
+<text x="440" y="98" fill="#9e4a3a" font-size="9" font-weight="700">Output: drive AFTER ↑</text>
+<text x="440" y="112" fill="#6e6354" font-size="8" font-weight="600">Eliminates race conditions</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 7.</span> Input signals sampled before the clock edge; outputs driven after&mdash;no race conditions</figcaption></figure>
+
+<p>The simulation scheduler in SystemVerilog evaluates assertions in the <strong>Observed</strong> region and executes testbench code in the <strong>Reactive</strong> region, ensuring that design code (Active region) has completed before the testbench samples signals.</p>
+
+<hr class="ornament">
+
+<h3 id="cycles">Cycle Delay (##)</h3>
+<p>The <span class="tag">##</span> operator defines delay in terms of clock cycles within a clocking block context:</p>
+
+<div class="code">clocking cbTest @(posedge clk);
+    default input  #1step output #4;
+    output negedge Reset;
+    output         Enable, Load, UpDn, Data;
+    input          Q;
+endclocking
+
+initial begin
+    Reset  = 1;
+    Enable = 0;
+    Load   = 0;
+    UpDn   = 0;
+    ##1 cbTest.Reset  &lt;= 0;  // 1 clock cycle later
+    ##5 cbTest.Enable &lt;= 1;  // 5 clock cycles later
+end</div>
+
+<div class="callout" data-label="1step">
+The <span class="tag">#1step</span> input skew tells the simulator to sample at the smallest time increment before the clock edge, as determined by the timescale precision. If no skew is specified, the default input skew is <code style="font-family:'Courier New'">#1step</code> and the default output skew is 0.
+</div>
+
+<h3>Complete Clocking Block Example</h3>
+<p>Putting it all together with a counter testbench:</p>
+
+<div class="code">module Test_Counter_w_clocking;
+    timeunit 1ns;
+    reg Clock = 0, Reset, Enable, Load, UpDn;
+    reg  [07:00] Data;
+    wire [07:00] Q;
+
+    always begin
+        #5 Clock = 1;
+        #5 Clock = 0;
+    end
+
+    program test_counter;
+        clocking cb_counter @(posedge Clock);
+            default input  #1step
+                    output #4;
+            output negedge Reset;
+            output         Enable, Load, UpDn, Data;
+            input          Q;
+        endclocking
+
+        initial begin
+            Enable = 0; Load = 0; UpDn = 1; Reset = 1;
+            ##1 cb_counter.Reset  &lt;= 0;  // negedge!
+            ##1 cb_counter.Enable &lt;= 1;  // 4ns after posedge
+            ##2 cb_counter.UpDn   &lt;= 0;
+            ##4 cb_counter.UpDn   &lt;= 1;
+        end
+    endprogram
+endmodule</div>
+
+<h3>Clocking Block Summary</h3>
+<table class="styled-table">
+<tr><th>Feature</th><th>Description</th></tr>
+<tr><td><span class="tag">@(posedge clk)</span></td><td>Clock specification&mdash;each block has exactly one clock</td></tr>
+<tr><td><span class="tag">default input #Tns</span></td><td>Sample inputs <em>T</em> ns before the clock edge</td></tr>
+<tr><td><span class="tag">default output #Tns</span></td><td>Drive outputs <em>T</em> ns after the clock edge</td></tr>
+<tr><td><span class="tag">##N</span></td><td>Cycle delay&mdash;wait <em>N</em> clock cycles</td></tr>
+<tr><td><span class="tag">output negedge</span></td><td>Override: drive this signal on the negative edge</td></tr>
+<tr><td><span class="tag">input #1step</span></td><td>Override: sample at smallest time increment before edge</td></tr>
+</table>
+
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<!-- SECTION 6: PROGRAM & FINAL BLOCKS -->
+<!-- ═══════════════════════════════════════════════════════════════════ -->
+<div class="section" id="s6"><div class="section-head"><div class="section-num">6</div><h2>Program &amp; Final Blocks</h2></div>
+
+<p>SystemVerilog introduces two additional procedural constructs beyond Verilog's <span class="tag">initial</span> and <span class="tag">always</span> blocks.</p>
+
+<h3>Program Blocks</h3>
+<p>A <span class="tag">program</span> identifies verification code and differs from a module in several important ways: only <span class="tag">initial</span> blocks are allowed (no <code style="font-family:'Courier New'">always</code>), and program code executes in the <strong>Reactive</strong> region of the simulation scheduler, after design code in the Active region.</p>
+
+<div class="code">program mac_tb(host_tx, host_rx, mii_rx, mii_tx);
+    Host_gen host_gen;
+    Host_mon host_mon;
+
+    initial begin
+        host_gen = new(...);
+        host_mon = new();
+    end
+endprogram</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 360 200" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="g9" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".4"/></pattern></defs>
+<rect width="360" height="200" fill="url(#g9)" rx="6" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="180" y="18" fill="#8c7234" font-size="11" font-weight="700" text-anchor="middle">EVENT SCHEDULE ORDER</text>
+<rect x="60" y="28" width="240" height="26" rx="4" fill="#ffffff" stroke="#3d6b7f" stroke-width="1.2"/>
+<text x="180" y="45" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">Active Events (design code)</text>
+<line x1="180" y1="54" x2="180" y2="62" stroke="#c4b8a6" stroke-width="1"/>
+<rect x="60" y="62" width="240" height="22" rx="4" fill="#ffffff" stroke="#c4b8a6" stroke-width="1"/>
+<text x="180" y="77" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Inactive Events</text>
+<line x1="180" y1="84" x2="180" y2="90" stroke="#c4b8a6" stroke-width="1"/>
+<rect x="60" y="90" width="240" height="22" rx="4" fill="#ffffff" stroke="#c4b8a6" stroke-width="1"/>
+<text x="180" y="105" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Non-Blocking Events</text>
+<line x1="180" y1="112" x2="180" y2="118" stroke="#c4b8a6" stroke-width="1"/>
+<rect x="60" y="118" width="240" height="22" rx="4" fill="#ffffff" stroke="#6b5278" stroke-width="1.2"/>
+<text x="180" y="133" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">Observed (assertions evaluated here)</text>
+<line x1="180" y1="140" x2="180" y2="146" stroke="#c4b8a6" stroke-width="1"/>
+<rect x="60" y="146" width="240" height="26" rx="4" fill="#ffffff" stroke="#9e4a3a" stroke-width="1.2"/>
+<text x="180" y="163" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">Reactive (program code)</text>
+<line x1="180" y1="172" x2="180" y2="178" stroke="#c4b8a6" stroke-width="1"/>
+<rect x="60" y="178" width="240" height="18" rx="4" fill="#ffffff" stroke="#c4b8a6" stroke-width="1"/>
+<text x="180" y="191" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Postponed</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 8.</span> SystemVerilog simulation scheduler: program blocks execute in the Reactive region</figcaption></figure>
+
+<hr class="ornament">
+
+<h3>Final Blocks</h3>
+<p>A <span class="tag">final</span> block executes at the end of simulation, after all spawned processes terminate and pending PLI callbacks are canceled. It is commonly used for test result reporting:</p>
+
+<div class="code">final begin
+    if ((ERROR_CNT == 0) &amp;&amp; (VECT_CNT != 0)) begin
+        $write("\nTEST PASSED - %0d vectors", VECT_CNT);
+        $write(" - %0d passed\n\n", PASS_CNT);
+    end else begin
+        $write("\nTEST FAILED - %0d vectors", VECT_CNT);
+        $write(" - %0d passed - %0d failed\n\n", PASS_CNT, ERROR_CNT);
+    end
+end</div>
+
+<div class="callout warn" data-label="Restriction">
+Final blocks <strong>cannot contain delays</strong> (<code style="font-family:'Courier New'">#</code>, <code style="font-family:'Courier New'">@</code>, or <code style="font-family:'Courier New'">wait</code> statements). They execute in zero simulation time at the very end of the run.
+</div>
+
+</div>
+
+</main>
+
+<footer class="site-footer">
+  <div class="footer-cols">
+    <div class="footer-col"><h4>Source</h4><p>Advanced Hardware Design &amp; Verification</p></div>
+    <div class="footer-col"><h4>Author</h4><p>Kyle Gilsdorf</p></div>
+    <div class="footer-col"><h4>Contact</h4><p>Kyle.Gilsdorf@asu.edu</p></div>
+  </div>
+  <p class="footer-copy">&copy; It&#x2019;s All Digital To Me</p>
+</footer>
+
+<script>
+window.addEventListener('scroll',()=>{const s=document.documentElement,p=(s.scrollTop/(s.scrollHeight-s.clientHeight))*100;document.getElementById('progressBar').style.width=p+'%'});
+document.addEventListener('click',e=>{if(!e.target.closest('.toc-nav')&&!e.target.closest('.toc-btn'))document.querySelector('.toc-nav').classList.remove('open')});
+</script>
+</body>
+</html>
