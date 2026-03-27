@@ -1,0 +1,7 @@
+# Ignore all build and simulation outputs
+*.log
+*.vcd
+*.out
+*.sim
+*.dmp
+*.bak
