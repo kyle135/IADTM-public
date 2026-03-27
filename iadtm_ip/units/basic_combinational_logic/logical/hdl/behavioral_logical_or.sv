@@ -1,0 +1,19 @@
+//-----------------------------------------------------------------------------
+// Company: It's All Digital To Me
+// Engineer: (Reconstructed by Copilot)
+// Design Name: behavioral_logical_or (by n-bits)
+// Module Name: behavioral_logical_or
+// Project Name: basic_combinational_logic
+// Description: n-bit OR operation using behavioral modeling
+//-----------------------------------------------------------------------------
+`default_nettype none
+module behavioral_logical_or
+#(  parameter integer n = 8 )
+(
+    input  wire [n-1:0] a,
+    input  wire [n-1:0] b,
+    output reg  [n-1:0] c
+);
+    always_comb c = a | b;
+endmodule : behavioral_logical_or
+`default_nettype wire
