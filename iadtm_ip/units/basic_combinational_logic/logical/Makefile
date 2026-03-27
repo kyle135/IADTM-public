@@ -1,10 +1,10 @@
 #------------------------------------------------------------------------------
 # Licensing:     It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
-#                licensed under Creative Commons Attribution 4.0 International
+#                under Creative Commons Attribution 4.0 International
 # Company:       It's All Digital To Me
 # Engineer:      Kyle D. Gilsdorf
 # Module Name:   Logical Makefile
-# Description:   Makefile for simulation, synthesizing etc...
+# Description:   Makefile for simulation, synthesis, and verification of logical operators
 #------------------------------------------------------------------------------
 # Define System Variables
 #------------------------------------------------------------------------------
@@ -33,7 +33,7 @@ WIDTH                   := 32
 #------------------------------------------------------------------------------
 # Recipes
 #------------------------------------------------------------------------------
-# Clean
+# Clean build artifacts and simulation outputs
 clean:
 	-rm -f .*.timestamp
 	-rm -rf work
@@ -48,11 +48,11 @@ clean:
 	-rm -f transcript
 	-rm -f modelsim.ini
 
-# Simulate
+# Simulate with Questa or Xilinx tools
 questa_all: .questa.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 
-# Synthesize
+# Synthesize design (requires clean build)
 synthesize_design: clean_global
 .PHONY: clean questa_all xilinx_all synthesize_design
 
