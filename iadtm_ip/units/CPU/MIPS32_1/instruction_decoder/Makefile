@@ -3,7 +3,7 @@
 #               under Creative Commons Attribution 4.0 International.
 # Company:      It's All Digital To Me
 # Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-# Description:  Makefile for InstructionDecoder UVM verification
+# Description:  Makefile for instruction_decoder UVM verification
 #------------------------------------------------------------------------------
 # Define System Variables
 SHELL := /bin/bash
@@ -18,14 +18,14 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 # Design variables
 IP_NAME := CPU
 UNIT_NAME := MIPS32_1
-TOP_NAME := InstructionDecoder
+TOP_NAME := instruction_decoder
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
-TOPS := $(sort $(INSTRUCTIONDECODER_TOPS))
+TOPS := $(sort $(INSTRUCTION_DECODER_TOPS))
 C_INCLUDE := $(call uniq, $(ALL_C_INCLUDE))
 C_FILES := $(call uniq, $(ALL_C_FILES))
 VERILOG_INCLUDE := $(call uniq, $(ALL_VERILOG_INCLUDE))
