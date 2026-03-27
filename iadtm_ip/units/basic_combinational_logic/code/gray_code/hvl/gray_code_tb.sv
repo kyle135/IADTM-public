@@ -1,4 +1,4 @@
-module GrayCode_tb;
+module gray_code_tb;
 
     //-----------------------------------------------------------------------------------
     // Local parameters
@@ -27,12 +27,12 @@ module GrayCode_tb;
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    GrayCodeEncode
+    gray_code_encode
     #(  //------------------------------------------//-----------------------------------
         // Parameters                               // Descriptions
         //------------------------------------------//-----------------------------------
         .P          ( P                          )) // Pointer bus width in bits
-    u_GrayCodeEncode
+    u_gray_code_encode
     (   //------------------------------------------//-----------------------------------
         // Inputs                                   // Direction, Size and Descriptions
         //------------------------------------------//-----------------------------------
@@ -42,12 +42,12 @@ module GrayCode_tb;
         //------------------------------------------//-----------------------------------
         .gptr       ( gptr_mid                   ));// [O][P] Gray coded pointer
 
-    GrayCodeDecode
+    gray_code_decode
     #(  //------------------------------------------//-----------------------------------
         // Parameters                               // Descriptions
         //------------------------------------------//-----------------------------------
         .P          ( P                          )) // Pointer bus width in bits
-    u_GrayCodeDecode                                //
+    u_gray_code_decode                                //
     (   //------------------------------------------//-----------------------------------
         // Inputs                                   // Direction, Size and Descriptions
         //------------------------------------------//-----------------------------------
@@ -61,8 +61,8 @@ module GrayCode_tb;
     // Stimulus
     //-----------------------------------------------------------------------------------
     initial begin
-        $dumpfile("GrayCode.vcd");
-        $dumpvars(0, GrayCode_tb);
+        $dumpfile("gray_code.vcd");
+        $dumpvars(0, gray_code_tb);
         $dumpon;        
         for (int i = 0; i < 4096; i = i + 1) begin
             dptr_in = i;
@@ -76,10 +76,4 @@ module GrayCode_tb;
         $display("[TEST] Test passed");
     end
 
-endmodule : GrayCode_tb
-            end
-        end
-        $display("[TEST] Test passed");
-    end
-
-endmodule : GrayCode_tb
+endmodule : gray_code_tb
