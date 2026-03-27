@@ -2,13 +2,13 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdor@asu.edu)
-//  File:        Counter.sv
-//  Module:      Counter
+//  File:        counter.sv
+//  Module:      counter
 //  Description: Parameterizable synchronous counter. Counts down on each clock cycle
 //               when 'inc' is asserted. Supports asynchronous active-low reset.
 //  Date:        2025-07-24
 //---------------------------------------------------------------------------------------
-module Counter
+module counter
 #(  //----------------------------------//-----------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -32,5 +32,5 @@ module Counter
         if      (~rstn) cnt <= {C{1'b0}};
         else if (inc  ) cnt <= C'(cnt - 1);
 
-endmodule : Counter
+endmodule : counter
 `default_nettype none
