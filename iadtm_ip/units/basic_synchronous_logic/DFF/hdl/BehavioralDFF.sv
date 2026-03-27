@@ -1,7 +1,7 @@
 
 
 
-module BehaviorallDFF
+module behavioral_dff
 #(  //=========================================================================
     // Parameters
     //=========================================================================
@@ -77,4 +77,4 @@ module BehaviorallDFF
         end
     endgenerate
     
-endmodule : BehviorallDFF
+endmodule : behavioral_dff
