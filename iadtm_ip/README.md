@@ -1,140 +1,163 @@
-# IADTM IP Library
 
-Reusable RTL (SystemVerilog/Verilog) IP cores for ASIC and FPGA targets. Where IP is specific to an FPGA or ASIC target, the design exists in the corresponding `iadtm_fpga` or `iadtm_asic` folder.
+# iadtm_ip_library
 
-## Directory Structure
+
+reusable rtl (system_verilog/verilog) ip cores for asic and fpga targets. where ip is specific to an fpga or asic target, the design exists in the corresponding `iadtm_fpga` or `iadtm_asic` folder.
+
+
+## directory_structure
 
 ```
 iadtm_ip/
-├── doc/            # Documentation, language specs, IP-XACT references
-├── inc/            # Shared build infrastructure (tools.mk, verilog headers)
-├── units/          # IP core library (18 categories)
-├── Makefile        # Top-level help and unit discovery
-└── README.md
+├── doc/            # documentation, language specs, ip_xact references
+├── inc/            # shared build infrastructure (tools.mk, verilog headers)
+├── units/          # ip core library (18 categories)
+├── makefile        # top_level help and unit discovery
+└── readme.md
 ```
 
-## Build System
 
-Each IP unit has its own `Makefile`. From any unit directory, the following targets are available:
+## build_system
 
-| Target              | Description                |
+
+each ip unit has its own `makefile`. from any unit directory, the following targets are available:
+
+| target              | description                |
 |---------------------|----------------------------|
-| `clean`             | Remove build artifacts     |
-| `xilinx_all`        | Xilinx Vivado simulation   |
-| `questa_all`        | QuestaSim simulation       |
-| `iverilog_all`      | Icarus Verilog simulation  |
-| `synthesize_design` | Yosys synthesis            |
+| `clean`             | remove build artifacts     |
+| `xilinx_all`        | xilinx vivado simulation   |
+| `questa_all`        | questasim simulation       |
+| `iverilog_all`      | icarus verilog simulation  |
+| `synthesize_design` | yosys synthesis            |
 
-To discover all units with Makefiles:
+
+to discover all units with makefiles:
+
 
 ```bash
-make list-units
+make list_units
 ```
 
-Shared tool paths and simulator configuration are defined in `inc/tools.mk`.
 
-## Run All UVM-Capable Units
+shared tool paths and simulator configuration are defined in `inc/tools.mk`.
 
-Use the helper script to discover and run units that include UVM testbench sources:
+
+## run_all_uvm_capable_units
+
+
+use the helper script to discover and run units that include uvm testbench sources:
 
 ```bash
 ./run_uvm_units.sh --list-only
 ./run_uvm_units.sh
 ```
 
-Useful options:
+
+useful options:
 
 - `--target <name>`: force a single target for every unit (for example `verilator_uvm_smoke_stable`)
-- `--jobs <N>`: run up to N units in parallel (auto-splits Verilator build cores across jobs)
-- `--total-cores <N>`: override detected host core count used for auto-splitting
-- `--stop-on-error`: stop at the first failing unit
-- `--limit <N>`: run only the first N discovered units
-- `--log-dir <path>`: write logs to a custom directory
+- `--jobs <n>`: run up to n units in parallel (auto_splits verilator build cores across jobs)
+- `--total_cores <n>`: override detected host core count used for auto_splitting
+- `--stop_on_error`: stop at the first failing unit
+- `--limit <n>`: run only the first n discovered units
+- `--log_dir <path>`: write logs to a custom directory
 
-## IP Units
 
-### Bus Protocols
+## ip_units
 
-| Unit | Description | Sub-modules |
+
+### bus_protocols
+
+| unit | description | sub_modules |
 |------|-------------|-------------|
-| **APB** | AMBA Advanced Peripheral Bus | APBMemory, APBMemoryInterface |
-| **Avalon** | Intel/Altera Avalon bus interfaces | AvalonMemoryMapped, AvalonMemoryMappedTrafficGenerator, AvalonStream |
-| **AXIM** | AXI4 Memory-Mapped peripherals | AXIM\_AXIS\_DMA, AXIM\_BRAM, AXIM\_FIFO, AXIM\_GPIO, AXIM\_I2C, AXIM\_Master\_BFM, AXIM\_SPI, AXIM\_SRAM, AXIM\_UART |
-| **AXIS** | AXI4-Stream interfaces | AXIS\_Buffer, AXIS\_To\_AXIM\_DMA, AXIS\_To\_FIFO |
-| **Wishbone** | Wishbone bus architecture | WishboneArbiter, WishboneGenericMaster |
+| **apb** | amba advanced peripheral bus | apb_memory, apb_memory_interface |
+| **avalon** | intel/altera avalon bus interfaces | avalon_memory_mapped, avalon_memory_mapped_traffic_generator, avalon_stream |
+| **axim** | axi4 memory_mapped peripherals | axim_axis_dma, axim_bram, axim_fifo, axim_gpio, axim_i2c, axim_master_bfm, axim_spi, axim_sram, axim_uart |
+| **axis** | axi4_stream interfaces | axis_buffer, axis_to_axim_dma, axis_to_fifo |
+| **wishbone** | wishbone bus architecture | wishbone_arbiter, wishbone_generic_master |
 
-### Logic Primitives
 
-| Unit | Description | Sub-modules |
+### logic_primitives
+
+| unit | description | sub_modules |
 |------|-------------|-------------|
-| **BasicCombinationalLogic** | Combinational logic building blocks | BitWise (GrayCode), Code, Logical, Unary |
-| **BasicSynchronousLogic** | Sequential logic building blocks | Counter, Counters, DFF, EdgeDetect, ShiftRegister, Synchronizer, ToggleDFF |
+| **basic_combinational_logic** | combinational logic building blocks | bitwise (gray_code), code, logical, unary |
+| **basic_synchronous_logic** | sequential logic building blocks | counter, counters, dff, edge_detect, shift_register, synchronizer, toggle_dff |
 
-### Processors
 
-| Unit | Description | Sub-modules |
+### processors
+
+| unit | description | sub_modules |
 |------|-------------|-------------|
-| **CPU** | Processor cores | Intel4004, MCS4, MIPS32\_1 (4-stage pipeline with ALU, CoProcessors, DataMemory, InstructionDecoder, InstructionMemory, ProgramCounter, Registers) |
+| **cpu** | processor cores | intel_4004, mcs4, mips32_1 (4_stage pipeline with alu, co_processors, data_memory, instruction_decoder, instruction_memory, program_counter, registers) |
 
-### Memory
 
-| Unit | Description | Sub-modules |
+### memory
+
+| unit | description | sub_modules |
 |------|-------------|-------------|
-| **Memory** | Memory primitives | SimpleMemory, SimpleDualPortMemory, TrueDualPortMemory, BRAM\_To\_FIFO, CacheController, ECCMemory |
-| **FIFO** | FIFO buffers | SynchronousFIFO, AsynchronousFIFO, FIFO\_Read\_Buffer, FIFO\_Write\_Buffer, FIFO\_To\_AXIM, FIFO\_To\_AXIS, FIFO\_To\_BRAM |
+| **memory** | memory primitives | simple_memory, simple_dual_port_memory, true_dual_port_memory, bram_to_fifo, cache_controller, ecc_memory |
+| **fifo** | fifo buffers | synchronous_fifo, asynchronous_fifo, fifo_read_buffer, fifo_write_buffer, fifo_to_axim, fifo_to_axis, fifo_to_bram |
 
-### Math & DSP
 
-| Unit | Description | Sub-modules |
+### math_and_dsp
+
+| unit | description | sub_modules |
 |------|-------------|-------------|
-| **Math** | Arithmetic units | Cordic, FixedPoint, FloatingPoint |
-| **DSP** | Digital signal processing | DDS (Direct Digital Synthesizer) |
+| **math** | arithmetic units | cordic, fixed_point, floating_point |
+| **dsp** | digital signal processing | dds (direct digital synthesizer) |
 
-### Cryptography
 
-| Unit | Description | Sub-modules |
+### cryptography
+
+| unit | description | sub_modules |
 |------|-------------|-------------|
-| **Crypto** | Cryptographic engines | CRC, ECCMathEngine, SHA256HMAC, common |
+| **crypto** | cryptographic engines | crc, ecc_math_engine, sha256_hmac, common |
 
-### Display & Graphics
 
-| Unit | Description | Sub-modules |
+### display_and_graphics
+
+| unit | description | sub_modules |
 |------|-------------|-------------|
-| **Display** | Display interfaces | DisplayPort, HDMI, SevenSegment, VGA |
-| **Graphics** | Graphics processing | SpriteEngine |
+| **display** | display interfaces | display_port, hdmi, seven_segment, vga |
+| **graphics** | graphics processing | sprite_engine |
 
-### Networking
 
-| Unit | Description | Sub-modules |
+### networking
+
+| unit | description | sub_modules |
 |------|-------------|-------------|
-| **Ethernet** | Ethernet MAC/PHY | *(verification phase)* |
+| **ethernet** | ethernet mac/phy | *(verification phase)* |
 
-### System
 
-| Unit | Description | Sub-modules |
+### system
+
+| unit | description | sub_modules |
 |------|-------------|-------------|
-| **SystemControllerUnit** | System-level control | ClockGenerator, PerformanceCounter |
+| **system_controller_unit** | system_level control | clock_generator, performance_counter |
 
-## Unit Directory Convention
+
+## unit_directory_convention
 
 Each IP unit typically follows this layout:
 
 ```
-units/<Category>/<Unit>/
-├── hdl/        # RTL source (SystemVerilog / Verilog)
-├── hvl/        # Verification testbenches
-├── inc/        # Unit-specific include files and parameters
-├── doc/        # Unit documentation
-├── sw/         # Associated software (if applicable)
-├── syn/        # Synthesis scripts
-├── Makefile    # Build and simulation targets
-└── README.md   # Unit description and usage
+units/<category>/<unit>/
+├── hdl/        # rtl source (system_verilog / verilog)
+├── hvl/        # verification testbenches
+├── inc/        # unit_specific include files and parameters
+├── doc/        # unit documentation
+├── sw/         # associated software (if applicable)
+├── syn/        # synthesis scripts
+├── makefile    # build and simulation targets
+└── readme.md   # unit description and usage
 ```
 
-## Documentation
 
-- **`doc/Languages/`** — Language specifications (IEEE 1364 Verilog, IEEE 1800 SystemVerilog, UVM 1800.2, SystemRDL 2.0)
-- **`doc/IPXact/`** — IP-XACT 2022 user guide
-- **`doc/artifacts/`** — Architecture diagrams (StaticTimingAnalysis, SuperSwitch)
-- **`inc/verilog_headers/`** — Shared SystemVerilog headers (`my_report_server.svh`)
+## documentation
+
+- **`doc/languages/`** — language specifications (ieee 1364 verilog, ieee 1800 system_verilog, uvm 1800.2, system_rdl 2.0)
+- **`doc/ip_xact/`** — ip_xact 2022 user guide
+- **`doc/artifacts/`** — architecture diagrams (static_timing_analysis, super_switch)
+- **`inc/verilog_headers/`** — shared system_verilog headers (`my_report_server.svh`)
 
