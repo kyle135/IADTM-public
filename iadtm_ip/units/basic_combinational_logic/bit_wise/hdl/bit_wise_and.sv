@@ -1,98 +1,98 @@
-//-----------------------------------------------------------------------------
+//----------------------------------------------------------------------------- 
 // Licensing:    It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is
 //               licensed under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf
 // Create Date:  11/26/2020, 1:19:27 PM 
-// Project Name: BasicCombinationalLogic
-// Unit Name:    BitWise
-// Design Name:  Bit-Wise AND
-// Module Name:  BitWiseAND
+// project_name: basic_combinational_logic
+// unit_name:    bit_wise
+// design_name:  bit_wise_and
+// module_name:  bit_wise_and
 // Dependencies: 
-// - StructuralBitWiseAND
-// - BehavioralBitWiseAND
-// - DataFlowBitWiseAND
+// - structural_bit_wise_and
+// - behavioral_bit_wise_and
+// - data_flow_bit_wise_and
 //-----------------------------------------------------------------------------
 `default_nettype none
-module BitWiseAND #(
+module bit_wise_and #(
     //--------------------------------------//---------------------------------
     // Parameter(s)                         // Description(s)
     //--------------------------------------//---------------------------------
-    parameter integer N     = 32,           // N of data in bits.
-    parameter string  MODEL = "Structural"  // "Structural", "Behavioral", or "DataFlow"
+    parameter integer n     = 32,           // n of data in bits.
+    parameter string  model = "structural"  // "structural", "behavioral", or "data_flow"
 )  (//--------------------------------------//---------------------------------
     // Data Input(s)                        // Description(s)
     //--------------------------------------//---------------------------------
-    input  wire [N-1:0] a,                  // Operand A
-    input  wire [N-1:0] b,                  // Operand B
+    input  wire [n-1:0] a,                  // Operand A
+    input  wire [n-1:0] b,                  // Operand B
     //--------------------------------------//---------------------------------
     // Output(s)                            // Description(s)
     //--------------------------------------//---------------------------------
-    output wire [N-1:0] c                   // Result C
+    output wire [n-1:0] c                   // Result C
 );
 
     //-------------------------------------------------------------------------
     // Module Instances
     //-------------------------------------------------------------------------
     generate
-        if (MODEL == "Structural") begin
-            StructuralBitWiseAND
+        if (model == "structural") begin
+            structural_bit_wise_and
             #(  //--------------------------//---------------------------------
                 // Parameter(s)             // Description(s)
                 //--------------------------//---------------------------------
-                .N ( N                    ) // The width in bits of the operands and result.
+                .n ( n                    ) // The width in bits of the operands and result.
             )                               //
-            u_StructuralBitWiseAND          //
+            u_structural_bit_wise_and          //
             (   //--------------------------//---------------------------------
                 // Input(s)                 // Direction, Size & Description(s)
                 //--------------------------//---------------------------------
-                .a ( a                   ), // [I][N] Operand A
-                .b ( b                   ), // [I][N] Operand B
+                .a ( a                   ), // [I][n] Operand A
+                .b ( b                   ), // [I][n] Operand B
                 //--------------------------//---------------------------------
                 // Output(s)                // Direction, Size & Description(s)
                 //--------------------------//---------------------------------
-                .c  ( c                  )  // [O][N] Result C
+                .c  ( c                  )  // [O][n] Result C
             );
         end
-        else if (MODEL == "Behavioral") begin
-            BehavioralBitWiseAND
+        else if (model == "behavioral") begin
+            behavioral_bit_wise_and
             #(  //---------------------------//--------------------------------
                 // Parameter(s)              // Description(s)
                 //---------------------------//--------------------------------
-                .N ( N                    )  // The width in bits of the operands and result.
-            )                                //
-            u_BehavioralBitWiseAND           //
+                .n ( n                    )  // The width in bits of the operands and result.
+            )                               //
+            u_behavioral_bit_wise_and         //
             (   //---------------------------//--------------------------------
-                // Input(s)                  // Direction, Size & Description(s)
+                // Input(s)                 // Direction, Size & Description(s)
                 //---------------------------//--------------------------------
-                .a ( a                    ), // [I][N] Operand A
-                .b ( b                    ), // [I][N] Operand B
+                .a ( a                   ), // [I][n] Operand A
+                .b ( b                   ), // [I][n] Operand B
                 //---------------------------//--------------------------------
-                // Output(s)                 // Direction, Size & Description(s)
+                // Output(s)                // Direction, Size & Description(s)
                 //---------------------------//--------------------------------
-                .c ( c                    )  // [O][N] Result C
+                .c  ( c                  )  // [O][n] Result C
             );
         end
-        else if (MODEL == "DataFlow") begin
-            DataFlowBitWiseAND
-            #(  //--------------------------//---------------------------------
-                // Parameter(s)             // Description(s)
-                //--------------------------//---------------------------------
-                .N ( N                   )  // The width in bits of the operands and result.
+        else if (model == "data_flow") begin
+            data_flow_bit_wise_and
+            #(  //---------------------------//--------------------------------
+                // Parameter(s)              // Description(s)
+                //---------------------------//--------------------------------
+                .n ( n                    )  // The width in bits of the operands and result.
             )                               //
-            u_DataFlowBitWiseAND            //
-            (   //--------------------------//--------------------------------
+            u_data_flow_bit_wise_and         //
+            (   //---------------------------//--------------------------------
                 // Input(s)                 // Direction, Size & Description(s)
-                //--------------------------//--------------------------------
-                .a  ( a                  ), // [I][N] Operand A
-                .b  ( b                  ), // [I][N] Operand B
-                //--------------------------//--------------------------------
+                //---------------------------//--------------------------------
+                .a ( a                   ), // [I][n] Operand A
+                .b ( b                   ), // [I][n] Operand B
+                //---------------------------//--------------------------------
                 // Output(s)                // Direction, Size & Description(s)
-                //--------------------------//--------------------------------
-                .c   ( c                 )  // [O][N] Result C
+                //---------------------------//--------------------------------
+                .c  ( c                  )  // [O][n] Result C
             );
         end
     endgenerate
 
-endmodule : BitWiseAND
+endmodule : bit_wise_and
 `default_nettype wire
