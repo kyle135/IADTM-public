@@ -1,0 +1,55 @@
+#------------------------------------------------------------------------------
+# Licensing:     It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
+#                under Creative Commons Attribution 4.0 International
+# Company:       It's All Digital To Me
+# Engineer:      Kyle D. Gilsdorf
+# Module Name:   Bitwise Makefile
+# Description:   Makefile for simulation, synthesis, and verification of bitwise operators
+#------------------------------------------------------------------------------
+# Define System Variables
+#------------------------------------------------------------------------------
+SHELL                   := /bin/bash
+WHOAMI                  := $(shell whoami)
+HOST_TYPE               := $(shell arch)
+#------------------------------------------------------------------------------
+# Find our top-level paths
+#------------------------------------------------------------------------------
+THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
+IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
+IP_NAME                 := BasicCombinationalLogic
+UNIT_NAME               := bit_wise
+TOP_NAME                := bit_wise
+include $(IADTM_IP_DIRECTORY)/inc/tools.mk
+include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/bit_wise_filelist.mk
+
+VERILOG_INCLUDE         := $(call uniq, $(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES       := $(call uniq, $(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES       := $(call uniq, $(ALL_VERILOG_HVL_FILES))
+WIDTH                   := 32
+
+#------------------------------------------------------------------------------
+# Recipes
+#------------------------------------------------------------------------------
+# Clean build artifacts and simulation outputs
+clean:
+	-rm -f .*.timestamp
+	-rm -rf work
+	-rm -f *.vcd
+	-rm -f *.vcd.fst
+	-rm -f *.jou
+	-rm -f *.log
+	-rm -f *.pb
+	-rm -f *.wdb
+	-rm -rf xsim.dir
+	-rm -f *.so
+	-rm -f transcript
+	-rm -f modelsim.ini
+
+# Simulate with Questa or Xilinx tools
+questa_all: .questa.simulate.timestamp
+xilinx_all: .xilinx.simulate.timestamp
+
+# Synthesize design (requires clean build)
+synthesize_design: clean_global
+.PHONY: clean questa_all xilinx_all synthesize_design
