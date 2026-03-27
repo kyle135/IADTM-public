@@ -1,7 +1,7 @@
-`ifndef __BITWISESEQUENCER__SVH
-    `define __BITWISESEQUENCER__SVH
+`ifndef __BIT_WISE_SEQUENCER_SVH__
+    `define __BIT_WISE_SEQUENCER_SVH__
 //---------------------------------------------------------------------------------------
 // Sequencer
 //---------------------------------------------------------------------------------------
-typedef uvm_sequencer #(BitWiseSequenceItem) BitWiseSequencer;
-`endif // __BITWISESEQUENCER__SVH
+typedef uvm_sequencer #(bit_wise_sequence_item) bit_wise_sequencer;
+`endif // __BIT_WISE_SEQUENCER_SVH__
