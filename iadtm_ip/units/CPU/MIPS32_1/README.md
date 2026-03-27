@@ -33,7 +33,7 @@ graph LR
     end
 
     subgraph ID["ID — Instruction Decode"]
-        IDEC["InstructionDecoder"]
+        IDEC["instruction_decoder"]
     end
 
     subgraph RD["RD — Register Read"]
@@ -89,7 +89,7 @@ graph TD
 
     MIPS32_1 --> IM["InstructionMemory<br/>AHB-Lite → Instruction"]
     MIPS32_1 --> PC["ProgramCounter<br/>Sequential / Branch / Jump"]
-    MIPS32_1 --> IDEC["InstructionDecoder<br/>Opcode → Control signals"]
+    MIPS32_1 --> IDEC["instruction_decoder<br/>Opcode → Control signals"]
     MIPS32_1 --> REG["Registers<br/>32 GPR + Hi/Lo"]
     MIPS32_1 --> ALU_TOP["ALU<br/>(Structural Top)"]
     MIPS32_1 --> DM["DataMemory<br/>AHB-Lite ↔ Data"]
@@ -120,7 +120,7 @@ Computes the next program counter based on three sources:
 - **Reset Vector:** `0x1FC00000`
 - **Reset:** Asynchronous active-low
 
-### InstructionDecoder
+### instruction_decoder
 
 Decodes the 32-bit instruction word into control signals for downstream pipeline stages.
 
@@ -258,7 +258,7 @@ graph TD
         MIPS_IF["MIPS32_1_Interface<br/>(ACTIVE — AHB slave)"]
         ALU_IF["ALU_Interface<br/>(PASSIVE)"]
         PC_IF["ProgramCounter_Interface<br/>(PASSIVE)"]
-        IDEC_IF["InstructionDecoder_Interface<br/>(PASSIVE)"]
+        IDEC_IF["instruction_decoder_interface<br/>(PASSIVE)"]
         REG_IF["Registers_Interface<br/>(PASSIVE)"]
     end
 
@@ -269,7 +269,7 @@ graph TD
             SBD["MIPS32_1_ScoreBoard"]
             ALU_AGT["ALU_Agent (PASSIVE)"]
             PC_AGT["ProgramCounter_Agent (PASSIVE)"]
-            IDEC_AGT["InstructionDecoder_Agent (PASSIVE)"]
+            IDEC_AGT["instruction_decoder_agent (PASSIVE)"]
             REG_AGT["Registers_Agent (PASSIVE)"]
         end
     end
@@ -294,7 +294,7 @@ Each sub-module also has its own standalone UVM testbench:
 | Sub-Module | Testbench | Test Sequences |
 |------------|-----------|----------------|
 | ProgramCounter | `ProgramCounter_tb.sv` | Sequential, Branch, Jump, Random |
-| InstructionDecoder | `InstructionDecoder_tb.sv` | R-Type, I-Type, J-Type, Branch, Pipeline |
+| instruction_decoder | `instruction_decoder_tb.sv` | R-Type, I-Type, J-Type, Branch, Pipeline |
 | Registers | `Registers_tb.sv` | GPR Write/Read, Hi/Lo, ByteSelect, StallFlush, Pipeline, RegisterZero, Random |
 | ALU | `ALU_tb.sv` | AddSubtract, MultiplyDivide, Shift, Logic, Count, Compare |
 
@@ -330,10 +330,10 @@ MIPS32_1/
 │   ├── hdl/ProgramCounter.sv
 │   ├── hvl/                           # Full UVM testbench
 │   └── inc/ProgramCounter_filelist.mk
-├── InstructionDecoder/
-│   ├── hdl/InstructionDecoder.sv
+├── instruction_decoder/
+│   ├── hdl/instruction_decoder.sv
 │   ├── hvl/                           # Full UVM testbench
-│   └── inc/InstructionDecoder_filelist.mk
+│   └── inc/instruction_decoder_filelist.mk
 ├── Registers/
 │   ├── hdl/Registers.sv
 │   ├── hvl/                           # Full UVM testbench (includes RAL)
