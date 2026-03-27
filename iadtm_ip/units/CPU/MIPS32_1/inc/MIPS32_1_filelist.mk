@@ -26,7 +26,7 @@ include $(IADTM_IP_DIRECTORY)/units/APB/APBMemoryInterface/inc/APBMemoryInterfac
 include $(MIPS32_1_DIRECTORY)/ALU/inc/ALU_filelist.mk
 include $(MIPS32_1_DIRECTORY)/ProgramCounter/inc/ProgramCounter_filelist.mk
 include $(MIPS32_1_DIRECTORY)/Registers/inc/Registers_filelist.mk
-include $(MIPS32_1_DIRECTORY)/InstructionDecoder/inc/InstructionDecoder_filelist.mk
+include $(MIPS32_1_DIRECTORY)/instruction_decoder/inc/instruction_decoder_filelist.mk
 include $(MIPS32_1_DIRECTORY)/DataMemory/inc/DataMemory_filelist.mk
 include $(MIPS32_1_DIRECTORY)/InstructionMemory/inc/InstructionMemory_filelist.mk
 #----------------------------------------------------------------------------------------
