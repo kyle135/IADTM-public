@@ -4,20 +4,21 @@ set -euo pipefail
 # Run UVM-capable unit testbenches across iadtm_ip/units.
 # Discovery rule: any unit that contains HVL sources importing uvm_pkg or uvm macros.
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$SCRIPT_DIR"
-UNITS_DIR="$ROOT_DIR/units"
 
-LIST_ONLY=0
-CONTINUE_ON_ERROR=1
-LIMIT=""
-LOG_ROOT="$ROOT_DIR/.uvm-run-logs"
-JOBS=1
-TOTAL_CORES=""
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root_dir="$script_dir"
+units_dir="$root_dir/units"
+
+list_only=0
+continue_on_error=1
+limit=""
+log_root="$root_dir/.uvm-run-logs"
+jobs=1
+total_cores=""
 
 # Preferred targets in order unless overridden.
-TARGET_SEQUENCE=("verilator_uvm_smoke_stable" "verilator_uvm_smoke" "questa_all" "xilinx_all")
-FORCED_TARGET=""
+target_sequence=("verilator_uvm_smoke_stable" "verilator_uvm_smoke" "questa_all" "xilinx_all")
+forced_target=""
 
 usage() {
     cat <<'EOF'
@@ -45,50 +46,50 @@ EOF
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --list-only)
-            LIST_ONLY=1
+            list_only=1
             ;;
         --target)
             shift
-            FORCED_TARGET="${1:-}"
-            if [[ -z "$FORCED_TARGET" ]]; then
+            forced_target="${1:-}"
+            if [[ -z "$forced_target" ]]; then
                 echo "ERROR: --target requires a value" >&2
                 exit 2
             fi
             ;;
         --limit)
             shift
-            LIMIT="${1:-}"
-            if [[ ! "$LIMIT" =~ ^[0-9]+$ ]] || [[ "$LIMIT" -eq 0 ]]; then
+            limit="${1:-}"
+            if [[ ! "$limit" =~ ^[0-9]+$ ]] || [[ "$limit" -eq 0 ]]; then
                 echo "ERROR: --limit must be a positive integer" >&2
                 exit 2
             fi
             ;;
         -j|--jobs)
             shift
-            JOBS="${1:-}"
-            if [[ ! "$JOBS" =~ ^[0-9]+$ ]] || [[ "$JOBS" -eq 0 ]]; then
+            jobs="${1:-}"
+            if [[ ! "$jobs" =~ ^[0-9]+$ ]] || [[ "$jobs" -eq 0 ]]; then
                 echo "ERROR: --jobs must be a positive integer" >&2
                 exit 2
             fi
             ;;
         --total-cores)
             shift
-            TOTAL_CORES="${1:-}"
-            if [[ ! "$TOTAL_CORES" =~ ^[0-9]+$ ]] || [[ "$TOTAL_CORES" -eq 0 ]]; then
+            total_cores="${1:-}"
+            if [[ ! "$total_cores" =~ ^[0-9]+$ ]] || [[ "$total_cores" -eq 0 ]]; then
                 echo "ERROR: --total-cores must be a positive integer" >&2
                 exit 2
             fi
             ;;
         --stop-on-error)
-            CONTINUE_ON_ERROR=0
+            continue_on_error=0
             ;;
         --continue-on-error)
-            CONTINUE_ON_ERROR=1
+            continue_on_error=1
             ;;
         --log-dir)
             shift
-            LOG_ROOT="${1:-}"
-            if [[ -z "$LOG_ROOT" ]]; then
+            log_root="${1:-}"
+            if [[ -z "$log_root" ]]; then
                 echo "ERROR: --log-dir requires a value" >&2
                 exit 2
             fi
