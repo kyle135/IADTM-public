@@ -6,7 +6,7 @@
 // Description:  HVL Package for InstructionDecoder UVM Testbench.
 //               No DPI-C needed — predictor is pure SystemVerilog.
 //-----------------------------------------------------------------------------
-package InstructionDecoder_hvl_pkg;
+package instruction_decoder_hvl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
@@ -24,7 +24,7 @@ package InstructionDecoder_hvl_pkg;
     //-------------------------------------------------------------------------
     import MIPS32_1_hdl_pkg::*;
 
-    parameter string  DUT = "InstructionDecoder";
+    parameter string  DUT = "instruction_decoder";
     parameter integer D   = 32;
 
     const logic FAILURE = 1'b0;
@@ -33,16 +33,16 @@ package InstructionDecoder_hvl_pkg;
     //-------------------------------------------------------------------------
     // Include UVM components in dependency order
     //-------------------------------------------------------------------------
-    `include "hvl/SequenceItems/src/InstructionDecoder_SequenceItem.svh"
-    `include "hvl/Config/src/InstructionDecoder_Config.svh"
-    `include "hvl/Sequence/src/InstructionDecoder_Sequence.svh"
-    `include "hvl/Sequencer/src/InstructionDecoder_Sequencer.svh"
-    `include "hvl/Monitor/src/InstructionDecoder_Monitor.svh"
-    `include "hvl/Driver/src/InstructionDecoder_Driver.svh"
-    `include "hvl/Predictor/src/InstructionDecoder_Predictor.svh"
-    `include "hvl/Agent/src/InstructionDecoder_Agent.svh"
-    `include "hvl/ScoreBoard/src/InstructionDecoder_ScoreBoard.svh"
-    `include "hvl/Environment/src/InstructionDecoder_Environment.svh"
-    `include "hvl/Test/src/InstructionDecoder_Test.svh"
+    `include "hvl/sequenceitems/src/instruction_decoder_sequence_item.svh"
+    `include "hvl/config/src/instruction_decoder_config.svh"
+    `include "hvl/sequence/src/instruction_decoder_sequence.svh"
+    `include "hvl/sequencer/src/instruction_decoder_sequencer.svh"
+    `include "hvl/monitor/src/instruction_decoder_monitor.svh"
+    `include "hvl/driver/src/instruction_decoder_driver.svh"
+    `include "hvl/predictor/src/instruction_decoder_predictor.svh"
+    `include "hvl/agent/src/instruction_decoder_agent.svh"
+    `include "hvl/scoreboard/src/instruction_decoder_scoreboard.svh"
+    `include "hvl/environment/src/instruction_decoder_environment.svh"
+    `include "hvl/test/src/instruction_decoder_test.svh"
 
-endpackage : InstructionDecoder_hvl_pkg
+endpackage : instruction_decoder_hvl_pkg
