@@ -4,7 +4,7 @@
 // Create Date: 11/25/2020, 3:23:29 PM
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module StructuralCounter
+module structural_counter
 #(  //------------------------------------------------------------------------------------
     //
     //------------------------------------------------------------------------------------
@@ -17,5 +17,5 @@ module StructuralCounter
 
 );
 
-endmodule : StructuralCounter
+endmodule : structural_counter
 `default_nettype wire

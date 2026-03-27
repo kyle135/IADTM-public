@@ -1,5 +1,5 @@
 `default_nettype none
-module TwoStageSynchronizer
+module two_stage_synchronizer
 #(  //----------------------------------//-----------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -33,5 +33,5 @@ module TwoStageSynchronizer
         din_r1 <= din_r2;
     end
 
-endmodule : TwoStageSynchronizer
+endmodule : two_stage_synchronizer
 `default_nettype wire

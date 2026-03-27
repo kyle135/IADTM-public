@@ -2,15 +2,15 @@
 // Copyright (c) 2025 It's All Digital To Me (IADTM)
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// File:        HandShakeSynchronizer.sv
-// Module:      HandShakeSynchronizer
+// File:        hand_shake_synchronizer.sv
+// Module:      hand_shake_synchronizer
 // Description: Multi-bit handshake synchronizer for safe data and request transfer
 //              between asynchronous clock domains. Captures request and data on the
 //              source clock, synchronizes to the destination clock, and provides
 //              acknowledge and data output with metastability protection.
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module HandShakeSynchronizer
+module hand_shake_synchronizer
 (   //----------------------------------//-----------------------------------------------
     // Inputs for Handshake Interface   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -115,5 +115,5 @@ module HandShakeSynchronizer
     // Module instantiation
     //------------------------------------------------------------------------------------
 
-endmodule : HandShakeSynchronizer
+endmodule : hand_shake_synchronizer
 `default_nettype wire

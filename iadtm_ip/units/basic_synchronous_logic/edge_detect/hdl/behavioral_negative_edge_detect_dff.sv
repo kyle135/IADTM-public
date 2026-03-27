@@ -2,20 +2,19 @@
 // Company       : It's All Digital To Me
 // Engineer      : Kyle D. Gilsdorf
 // Create Date   : 09/21/2013
-// Design Name   : Positive Edge Detect (Behavioural)
-// Module Name   : behaviouralPositiveEdgeDetect
+// Design Name   : Negative Edge Detect (Behavioural)
+// Module Name   : behavioural_negative_edge_detect
 // Project Name  : Basic Flip Flops
 // Target Devices: Target Agnostic
 // Tool versions : Tool Agnostic
-// Description   : The following module creates a single clock-wide pulse to
-//                 indicate a rising edge has been detected.
-// Dependencies  : None
+// Description   : The following module generates a single clock-wide pulse to 
+//                 indicated a falling edge has been detected.
 // Dependencies  : Hope. Magic. Love...
 // Revision      :
 //-----------------------------------------------------------------------------
 `default_nettype none
-module behaviouralPositiveEdgeDetect (
-    //---------------------------------//--------------------------------------
+module behv_negative_edge_detect 
+(   //---------------------------------//--------------------------------------
     // Global Signal(s)                // Description(s)
     //---------------------------------//--------------------------------------
     input  wire clock,                 // Core Clock
@@ -28,17 +27,13 @@ module behaviouralPositiveEdgeDetect (
     // Output(s)                       // Description(s)
     //---------------------------------//--------------------------------------
     output wire pulse                  // Result
- );
-    //--------------------------------------------------------------------------
-    // Register, Wires, etc...
-    //--------------------------------------------------------------------------
-    reg q;
-
+);
     //-------------------------------------------------------------------------
     // Synchronous Logic
-    //------------------------------------------------------------------------- 
+    //-------------------------------------------------------------------------
+    reg q;
     // Singal D-Flip-Flop from which to generate comparison from.
-    always_ff @( posedge clock, posedge reset ) begin: FLIP_FLOP_BLOCK
+    always_ff @( posedge clock, posedge reset ) begin : FLIP_FLOP_BLOCK
         if ( reset ) begin : RESET_BLOCK
             q <= 1'b0;
         end : RESET_BLOCK
@@ -46,11 +41,11 @@ module behaviouralPositiveEdgeDetect (
             q <= signal;
         end
     end : FLIP_FLOP_BLOCK
- 
+    
     //-------------------------------------------------------------------------
     // Combinational Logic
     //-------------------------------------------------------------------------
-    assign pulse = signal & ~q;
+    assign pulse = ~signal & q;
 
-endmodule : behaviouralPositiveEdgeDetect
+endmodule : behavioural_negative_edge_detect
 `default_nettype wire
