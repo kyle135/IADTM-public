@@ -2,8 +2,8 @@
 // Company       : It's All Digital To Me
 // Engineer      : Kyle D. Gilsdorf
 // Create Date   : 09/21/2013
-// Design Name   : Toggle Flip-Flop (Structural)
-// Module Name   : behaviouralToggleFlipFlop
+// Design Name   : Toggle Flip-Flop (Behavioural)
+// Module Name   : behavioural_toggle_flip_flop
 // Project Name  : Basic Flip Flops
 // Target Devices: Target Agnostic
 // Tool versions : Tool Agnostic
@@ -12,7 +12,7 @@
 // Revision      :
 //-----------------------------------------------------------------------------
 `default_nettype none
-module structuralToggleFlipFlop (
+module behavioural_toggle_flip_flop (
     //---------------------------------//--------------------------------------
     // Global Signal(s)                // Description(s)
     //---------------------------------//--------------------------------------
@@ -28,5 +28,17 @@ module structuralToggleFlipFlop (
     output reg  dataOut                // Result
 );
 
-endmodule : structuralToggleFlipFlop
+    //-------------------------------------------------------------------------
+    // Synchronous Logic
+    //-------------------------------------------------------------------------
+    always_ff @( posedge clock, posedge reset ) begin : TOGGLE_FLIP_FLOP_BLOCK
+        if ( reset ) begin : RESET_BLOCK
+            dataOut <= 1'b0;
+        end : RESET_BLOCK
+        else if ( toggle ) begin : TOGGLE_BLOCK
+            dataOut <= ~dataOut;
+        end : TOGGLE_BLOCK
+    end : : TOGGLE_FLIP_FLOP_BLOCK
+
+endmodule : behavioural_toggle_flip_flop
 `default_nettype wire

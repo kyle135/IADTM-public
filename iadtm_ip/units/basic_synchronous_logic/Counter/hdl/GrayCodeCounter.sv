@@ -2,7 +2,7 @@
 //
 //-----------------------------------------------------------------------------
 `default_nettype none
-module GrayCodeCounter 
+module gray_code_counter 
 #(
     parameter WIDTH = 5
 )
@@ -38,5 +38,5 @@ module GrayCodeCounter
         if (!reset_b) 	gray <= 'h0;
         else			gray <= gray_next;	
 
-endmodule : GrayCodeCounter
+endmodule : gray_code_counter
 `default_nettype wire
