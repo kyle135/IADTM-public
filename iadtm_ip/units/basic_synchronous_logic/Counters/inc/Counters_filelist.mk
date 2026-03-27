@@ -4,8 +4,8 @@
 #                  Creative Commons Attribution 4.0 International.
 # Company:         It's All Digital To Me
 # Engineer:        Kyle D. Gilsdorf
-# Design Name:     BasicSynchronousLogic
-# Unit Name:       Counters
+# Design Name:     basic_synchronous_logic
+# Unit Name:       counters
 #
 # Description:     
 # XXX_VERILOG_HDL_FILES: These are files that are required for synthesis and simulation
@@ -14,18 +14,18 @@
 #----------------------------------------------------------------------------------------
 # Locate our damn selves.
 #----------------------------------------------------------------------------------------
-export COUNTERS_INC_CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
-export COUNTERS_INC_MAKEFILE_DIRECTORY := $(dir $(COUNTERS_INC_CURRENT_MAKEFILE))
-export COUNTERS_HDL_DIRECTORY          := $(abspath $(COUNTERS_INC_MAKEFILE_DIRECTORY)/../hdl)
-export COUNTERS_HVL_DIRECTORY          := $(abspath $(COUNTERS_INC_MAKEFILE_DIRECTORY)/../hvl)
+export counters_inc_current_makefile   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+export counters_inc_makefile_directory := $(dir $(counters_inc_current_makefile))
+export counters_hdl_directory          := $(abspath $(counters_inc_makefile_directory)/../hdl)
+export counters_hvl_directory          := $(abspath $(counters_inc_makefile_directory)/../hvl)
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
-export COUNTERS_VERILOG_HDL_FILES     := \
-	$(COUNTERS_HDL_DIRECTORY)/BinaryBehavioralCounter.sv \
-	$(COUNTERS_HDL_DIRECTORY)/BinaryStructuralCounter.sv \
-	$(COUNTERS_HDL_DIRECTORY)/BinaryCounter.sv \
-	$(COUNTERS_HDL_DIRECTORY)/GrayCodeCounter.sv
+export counters_verilog_hdl_files     := \
+	$(counters_hdl_directory)/binary_behavioral_counter.sv \
+	$(counters_hdl_directory)/binary_structural_counter.sv \
+	$(counters_hdl_directory)/binary_counter.sv \
+	$(counters_hdl_directory)/gray_code_counter.sv
 
-export COUNTERS_VERILOG_HVL_FILES     :=
+export counters_verilog_hvl_files     :=
