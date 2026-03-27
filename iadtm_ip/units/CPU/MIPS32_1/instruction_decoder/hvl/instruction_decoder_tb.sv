@@ -3,10 +3,10 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description:  Testbench top for InstructionDecoder UVM verification.
+// Description:  Testbench top for instruction_decoder UVM verification.
 //-----------------------------------------------------------------------------
 `timescale 1ns / 1ps
-module InstructionDecoder_tb
+module instruction_decoder_tb
 #(  //-------------------------------------------------------------------------
     // Parameter(s)
     //-------------------------------------------------------------------------
@@ -21,7 +21,7 @@ module InstructionDecoder_tb
 );
     import uvm_pkg::*;
     import MIPS32_1_hdl_pkg::*;
-    import InstructionDecoder_hvl_pkg::*;
+    import instruction_decoder_hvl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local TestBench Signals
@@ -31,15 +31,15 @@ module InstructionDecoder_tb
     //-------------------------------------------------------------------------
     // UVM Test Bench Components
     //-------------------------------------------------------------------------
-    InstructionDecoder_Config    idec_cfg;
-    InstructionDecoder_Interface #(
+    instruction_decoder_config    idec_cfg;
+    instruction_decoder_interface #(
         .D(D), .A(A), .I(I), .T(T), .R(R), .O(O)
     ) idec_intf(clk);
 
     //-------------------------------------------------------------------------
     // Module Instantiation
     //-------------------------------------------------------------------------
-    InstructionDecoder
+    instruction_decoder
     #(  //-----------------------------------------//----------------------------
         // Parameters                              // Description(s)
         //-----------------------------------------//----------------------------
@@ -51,7 +51,7 @@ module InstructionDecoder_tb
         .O              ( O                ),      // GPR Address width
         .Op             ( Op               ),      // OpCode width
         .Fu             ( Fu               ))      // Function code width
-    u_InstructionDecoder                           //----------------------------
+    u_instruction_decoder                           //----------------------------
     (   //-----------------------------------------//----------------------------
         // Global Signals                          // Direction, Size
         //-----------------------------------------//----------------------------
@@ -103,20 +103,20 @@ module InstructionDecoder_tb
     //-------------------------------------------------------------------------
     initial begin
         // VCD Dumping
-        $dumpfile("InstructionDecoder.vcd");
-        $dumpvars(0, InstructionDecoder_tb);
+        $dumpfile("instruction_decoder.vcd");
+        $dumpvars(0, instruction_decoder_tb);
         $dumpon;
         // Initial Signals
         clk = 1'b1;
         // Create UVM Components
         idec_cfg = new("idec_cfg");
-        uvm_config_db#(virtual InstructionDecoder_Interface)::set(uvm_root::get(), "*", "idec_intf", idec_intf);
-        uvm_config_db#(InstructionDecoder_Config)::set(uvm_root::get(), "*", "idec_cfg", idec_cfg);
+        uvm_config_db#(virtual instruction_decoder_interface)::set(uvm_root::get(), "*", "idec_intf", idec_intf);
+        uvm_config_db#(instruction_decoder_config)::set(uvm_root::get(), "*", "idec_cfg", idec_cfg);
         // Start the test
-        run_test("InstructionDecoder_Test");
+        run_test("instruction_decoder_test");
 
         #100ns;
         $finish();
     end
 
-endmodule : InstructionDecoder_tb
+endmodule : instruction_decoder_tb
