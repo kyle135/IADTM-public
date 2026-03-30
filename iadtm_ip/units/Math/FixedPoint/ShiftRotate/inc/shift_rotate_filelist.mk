@@ -19,7 +19,7 @@ SHIFTROTATE_MODELS := \
     Structural
 
 SHIFTROTATE_TOPS := \
-    ShiftRotate_tb
+    shift_rotate_tb
 
 #----------------------------------------------------------------------------------------
 # Specific C-Model (DPI) Includes
@@ -27,7 +27,7 @@ ALL_C_INCLUDE += $(SHIFTROTATE_HVL_DIRECTORY)/CModel
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
-    $(SHIFTROTATE_HVL_DIRECTORY)/CModel/ShiftRotate.c
+    $(SHIFTROTATE_HVL_DIRECTORY)/CModel/shift_rotate.c
 #----------------------------------------------------------------------------------------
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
@@ -38,11 +38,11 @@ ALL_VERILOG_INCLUDE += \
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HDL_FILES += \
-    $(SHIFTROTATE_HDL_DIRECTORY)/ShiftRotate.sv
+    $(SHIFTROTATE_HDL_DIRECTORY)/shift_rotate.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
-	$(SHIFTROTATE_HVL_DIRECTORY)/Interface/src/ShiftRotateInterface.sv \
-	$(SHIFTROTATE_HVL_DIRECTORY)/ShiftRotateHDL_pkg.sv \
-	$(SHIFTROTATE_HVL_DIRECTORY)/ShiftRotate_tb.sv
+	$(SHIFTROTATE_HVL_DIRECTORY)/Interface/src/shift_rotate_interface.sv \
+	$(SHIFTROTATE_HVL_DIRECTORY)/shift_rotate_hdl_pkg.sv \
+	$(SHIFTROTATE_HVL_DIRECTORY)/shift_rotate_tb.sv
