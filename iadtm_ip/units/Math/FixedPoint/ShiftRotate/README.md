@@ -1,8 +1,8 @@
-# ShiftRotate — Barrel Shifter / Rotator IP
+# shift_rotate — Barrel Shifter / Rotator IP
 
 ## Overview
 
-The **ShiftRotate** module is a parameterized, purely combinational D-bit
+The **shift_rotate** module is a parameterized, purely combinational D-bit
 barrel shifter and rotator. It supports three operation types — **logical**,
 **arithmetic**, and **circular** (rotate) — in both left and right directions.
 
@@ -10,7 +10,7 @@ barrel shifter and rotator. It supports three operation types — **logical**,
 
 ```mermaid
 graph LR
-    A["a [D-1:0]"] --> SR["ShiftRotate<br/>D-bit Barrel Shifter"]
+    A["a [D-1:0]"] --> SR["shift_rotate<br/>D-bit Barrel Shifter"]
     DIR["shift_direction"] --> SR
     AMT["shift_amount [S-1:0]"] --> SR
     TYP["shift_type [1:0]"] --> SR
@@ -71,39 +71,39 @@ and constrained-random sequences.
 ```mermaid
 graph TB
     subgraph UVM Environment
-        TEST["ShiftRotateTest"] --> ENV["ShiftRotateEnvironment"]
-        ENV --> AGT["ShiftRotateAgent"]
-        ENV --> SBD["ShiftRotateScoreBoard"]
-        AGT --> SQR["ShiftRotateSequencer"]
-        AGT --> DRV["ShiftRotateDriver"]
-        AGT --> MTR["ShiftRotateMonitor"]
+        TEST["shift_rotate_test"] --> ENV["shift_rotate_environment"]
+        ENV --> AGT["shift_rotate_agent"]
+        ENV --> SBD["shift_rotate_score_board"]
+        AGT --> SQR["shift_rotate_sequencer"]
+        AGT --> DRV["shift_rotate_driver"]
+        AGT --> MTR["shift_rotate_monitor"]
         SQR --> SEQ_D["ShiftRotateDirectedSequence"]
         SQR --> SEQ_R["ShiftRotateRandomSequence"]
         DRV -- "in_ap" --> SBD
         MTR -- "out_ap" --> SBD
     end
-    DRV -- "drive_inputs()" --> IF["ShiftRotateInterface"]
+    DRV -- "drive_inputs()" --> IF["shift_rotate_interface"]
     MTR -- "sample" --> IF
-    IF --> DUT["ShiftRotate DUT"]
+    IF --> DUT["shift_rotate DUT"]
 ```
 
 ### UVM Component Files
 
 | File | Class | Description |
 |------|-------|-------------|
-| `hvl/Interface/src/ShiftRotateInterface.sv` | `ShiftRotateInterface` | Bundles all DUT signals; `drive_inputs()` task |
-| `hvl/Config/src/ShiftRotateConfig.svh` | `ShiftRotateConfig` | D=32, S=5, num_tests=1000, `uvm_event capture` |
-| `hvl/SequenceItems/src/ShiftRotateSequenceItem.svh` | `ShiftRotateSequenceItem` | `rand a, direction, amount, type`; constraint excludes `2'b11` |
-| `hvl/Sequence/src/ShiftRotateSequence.svh` | `ShiftRotateDirectedSequence` | 29 vectors covering all 6 type×direction combos + boundary amounts |
+| `hvl/Interface/src/shift_rotate_interface.sv` | `shift_rotate_interface` | Bundles all DUT signals; `drive_inputs()` task |
+| `hvl/Config/src/shift_rotate_config.svh` | `shift_rotate_config` | D=32, S=5, num_tests=1000, `uvm_event capture` |
+| `hvl/SequenceItems/src/shift_rotate_sequence_item.svh` | `shift_rotate_sequence_item` | `rand a, direction, amount, type`; constraint excludes `2'b11` |
+| `hvl/Sequence/src/shift_rotate_sequence.svh` | `ShiftRotateDirectedSequence` | 29 vectors covering all 6 type×direction combos + boundary amounts |
 | | `ShiftRotateRandomSequence` | Configurable count random stimulus |
-| `hvl/Sequencer/src/ShiftRotateSequencer.svh` | `ShiftRotateSequencer` | typedef of `uvm_sequencer` |
-| `hvl/Driver/src/ShiftRotateDriver.svh` | `ShiftRotateDriver` | Drives 4-signal interface, triggers capture |
-| `hvl/Monitor/src/ShiftRotateMonitor.svh` | `ShiftRotateMonitor` | Waits capture, samples all signals |
-| `hvl/Agent/src/ShiftRotateAgent.svh` | `ShiftRotateAgent` | Encapsulates sequencer/driver/monitor |
-| `hvl/ScoreBoard/src/ShiftRotateScoreBoard.svh` | `ShiftRotateScoreBoard` | Reference model for all 6 modes, cross coverage |
-| `hvl/Environment/src/ShiftRotateEnvironment.svh` | `ShiftRotateEnvironment` | Wires agent ↔ scoreboard |
-| `hvl/Test/src/ShiftRotateTest.svh` | `ShiftRotateTest` | Runs directed then random sequences |
-| `hvl/ShiftRotateHDL_pkg.sv` | `ShiftRotateHDL_pkg` | Package with dependency-ordered includes |
+| `hvl/Sequencer/src/shift_rotate_sequencer.svh` | `shift_rotate_sequencer` | typedef of `uvm_sequencer` |
+| `hvl/Driver/src/shift_rotate_driver.svh` | `shift_rotate_driver` | Drives 4-signal interface, triggers capture |
+| `hvl/Monitor/src/shift_rotate_monitor.svh` | `shift_rotate_monitor` | Waits capture, samples all signals |
+| `hvl/Agent/src/shift_rotate_agent.svh` | `shift_rotate_agent` | Encapsulates sequencer/driver/monitor |
+| `hvl/ScoreBoard/src/shift_rotate_score_board.svh` | `shift_rotate_score_board` | Reference model for all 6 modes, cross coverage |
+| `hvl/Environment/src/shift_rotate_environment.svh` | `shift_rotate_environment` | Wires agent ↔ scoreboard |
+| `hvl/Test/src/shift_rotate_test.svh` | `shift_rotate_test` | Runs directed then random sequences |
+| `hvl/shift_rotate_hdl_pkg.sv` | `shift_rotate_hdl_pkg` | Package with dependency-ordered includes |
 
 ### Scoreboard Reference Model
 
@@ -136,26 +136,26 @@ The original DPI-C testbench remains in `hvl/CModel/` for reference.
 ## Directory Structure
 
 ```
-ShiftRotate/
+shift_rotate/
 ├── hdl/
-│   └── ShiftRotate.sv                              ← RTL source
+│   └── shift_rotate.sv                              ← RTL source
 ├── hvl/
-│   ├── ShiftRotate_tb.sv                           ← UVM testbench top
-│   ├── ShiftRotateHDL_pkg.sv                       ← UVM package
-│   ├── Interface/src/ShiftRotateInterface.sv       ← Interface
-│   ├── Config/src/ShiftRotateConfig.svh            ← Config object
-│   ├── SequenceItems/src/ShiftRotateSequenceItem.svh ← Sequence item
-│   ├── Sequence/src/ShiftRotateSequence.svh        ← Directed + random sequences
-│   ├── Sequencer/src/ShiftRotateSequencer.svh      ← Sequencer typedef
-│   ├── Driver/src/ShiftRotateDriver.svh            ← UVM driver
-│   ├── Monitor/src/ShiftRotateMonitor.svh          ← UVM monitor
-│   ├── Agent/src/ShiftRotateAgent.svh              ← UVM agent
-│   ├── ScoreBoard/src/ShiftRotateScoreBoard.svh    ← Scoreboard + coverage
-│   ├── Environment/src/ShiftRotateEnvironment.svh  ← UVM environment
-│   ├── Test/src/ShiftRotateTest.svh                ← UVM test
+│   ├── shift_rotate_tb.sv                           ← UVM testbench top
+│   ├── shift_rotate_hdl_pkg.sv                       ← UVM package
+│   ├── Interface/src/shift_rotate_interface.sv       ← Interface
+│   ├── Config/src/shift_rotate_config.svh            ← Config object
+│   ├── SequenceItems/src/shift_rotate_sequence_item.svh ← Sequence item
+│   ├── Sequence/src/shift_rotate_sequence.svh        ← Directed + random sequences
+│   ├── Sequencer/src/shift_rotate_sequencer.svh      ← Sequencer typedef
+│   ├── Driver/src/shift_rotate_driver.svh            ← UVM driver
+│   ├── Monitor/src/shift_rotate_monitor.svh          ← UVM monitor
+│   ├── Agent/src/shift_rotate_agent.svh              ← UVM agent
+│   ├── ScoreBoard/src/shift_rotate_score_board.svh    ← Scoreboard + coverage
+│   ├── Environment/src/shift_rotate_environment.svh  ← UVM environment
+│   ├── Test/src/shift_rotate_test.svh                ← UVM test
 │   └── CModel/                                     ← Legacy DPI-C reference
 ├── inc/
-│   └── ShiftRotate_filelist.mk                     ← Build file list
+│   └── shift_rotate_filelist.mk                     ← Build file list
 ├── doc/
 ├── Makefile
 └── README.md                                        ← This file
@@ -165,15 +165,15 @@ ShiftRotate/
 
 | # | File               | Issue                                                       | Fix Applied                     |
 |---|--------------------|-------------------------------------------------------------|---------------------------------|
-| 1 | ShiftRotate.sv     | Missing file header / module documentation                  | Added comprehensive header      |
-| 2 | ShiftRotate_tb.sv  | Parameter `.N(N)` used but module defines `D` — **compile error** | Changed to `.D(N)`         |
-| 3 | ShiftRotate_tb.sv  | `shift_amount` range limited to 0–4 (should be 0–31)       | Changed to `$urandom_range(N-1, 0)` |
+| 1 | shift_rotate.sv     | Missing file header / module documentation                  | Added comprehensive header      |
+| 2 | shift_rotate_tb.sv  | Parameter `.N(N)` used but module defines `D` — **compile error** | Changed to `.D(N)`         |
+| 3 | shift_rotate_tb.sv  | `shift_amount` range limited to 0–4 (should be 0–31)       | Changed to `$urandom_range(N-1, 0)` |
 
 ## Build
 
 ```bash
-# From the ShiftRotate directory:
-make simulate TOP=ShiftRotate
+# From the shift_rotate directory:
+make simulate TOP=shift_rotate
 ```
 
 ## License

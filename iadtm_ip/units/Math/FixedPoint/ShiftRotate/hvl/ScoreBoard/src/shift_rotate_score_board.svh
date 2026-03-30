@@ -1,8 +1,8 @@
 `ifndef __SHIFTROTATESCOREBOARD__SVH
     `define __SHIFTROTATESCOREBOARD__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : ShiftRotateScoreBoard                                         ║
-// ║ Description : UVM scoreboard for the ShiftRotate testbench. Receives        ║
+// ║ Module Name : shift_rotate_score_board                                         ║
+// ║ Description : UVM scoreboard for the shift_rotate testbench. Receives        ║
 // ║               stimulus from the driver (via AnalysisIn) and DUT results     ║
 // ║               from the monitor (via AnalysisOut). For each transaction it:  ║
 // ║                 1. Computes the expected shift/rotate result.                ║
@@ -19,17 +19,17 @@
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_out)
 
-class ShiftRotateScoreBoard extends uvm_scoreboard;
-    typedef ShiftRotateScoreBoard this_type_t;
-    `uvm_component_utils(ShiftRotateScoreBoard)
+class shift_rotate_score_board extends uvm_scoreboard;
+    typedef shift_rotate_score_board this_type_t;
+    `uvm_component_utils(shift_rotate_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    uvm_analysis_imp_out #(ShiftRotateSequenceItem, ShiftRotateScoreBoard) AnalysisOut;
-    uvm_analysis_imp     #(ShiftRotateSequenceItem, ShiftRotateScoreBoard) AnalysisIn;
-    ShiftRotateSequenceItem seq_item_queue[$];
-    ShiftRotateConfig       cfg;
+    uvm_analysis_imp_out #(shift_rotate_sequence_item, shift_rotate_score_board) AnalysisOut;
+    uvm_analysis_imp     #(shift_rotate_sequence_item, shift_rotate_score_board) AnalysisIn;
+    shift_rotate_sequence_item seq_item_queue[$];
+    shift_rotate_config       cfg;
 
     int unsigned pass_count;
     int unsigned fail_count;
@@ -77,25 +77,25 @@ class ShiftRotateScoreBoard extends uvm_scoreboard;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(ShiftRotateConfig)::get(this, "", "ShiftRotateConfig", cfg))
-            `uvm_fatal("ShiftRotateScoreBoard", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(shift_rotate_config)::get(this, "", "shift_rotate_config", cfg))
+            `uvm_fatal("shift_rotate_score_board", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     //-------------------------------------------------------------------------
     // Analysis Port Callbacks
     //-------------------------------------------------------------------------
     // Called by the driver's analysis port — queue the stimulus item.
-    virtual function void write(input ShiftRotateSequenceItem input_item);
+    virtual function void write(input shift_rotate_sequence_item input_item);
         seq_item_queue.push_front(input_item);
     endfunction : write
 
     // Called by the monitor's analysis port — compare DUT output.
-    virtual function void write_out(input ShiftRotateSequenceItem output_item);
-        ShiftRotateSequenceItem in_item;
+    virtual function void write_out(input shift_rotate_sequence_item output_item);
+        shift_rotate_sequence_item in_item;
         bit [31:0] c_exp;
 
         if (seq_item_queue.size() == 0) begin
-            `uvm_error("ShiftRotateScoreBoard", "Monitor fired but no stimulus queued")
+            `uvm_error("shift_rotate_score_board", "Monitor fired but no stimulus queued")
             return;
         end
 
@@ -131,7 +131,7 @@ class ShiftRotateScoreBoard extends uvm_scoreboard;
             default: c_exp = 'x;
         endcase
 
-        // ── Compare ─────────────────────────────────────────────
+        // ── compare ─────────────────────────────────────────────
         if (output_item.c !== c_exp) begin
             fail_count++;
             `uvm_error("SCOREBOARD", $sformatf(
@@ -161,5 +161,5 @@ class ShiftRotateScoreBoard extends uvm_scoreboard;
             total_tests, result, pass_count, fail_count), UVM_LOW)
     endfunction : report_phase
 
-endclass : ShiftRotateScoreBoard
+endclass : shift_rotate_score_board
 `endif // __SHIFTROTATESCOREBOARD__SVH
