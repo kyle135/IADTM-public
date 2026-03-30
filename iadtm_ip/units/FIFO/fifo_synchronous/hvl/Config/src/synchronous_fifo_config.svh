@@ -8,9 +8,9 @@
 // Description: Configuration object shared across the SynchronousFIFO UVM
 //              environment.
 //-----------------------------------------------------------------------------
-class SynchronousFIFOConfig extends uvm_object;
-    typedef SynchronousFIFOConfig this_type_t;
-    `uvm_object_utils(SynchronousFIFOConfig)
+class synchronous_fifo_config extends uvm_object;
+    typedef synchronous_fifo_config this_type_t;
+    `uvm_object_utils(synchronous_fifo_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
@@ -24,9 +24,9 @@ class SynchronousFIFOConfig extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "SynchronousFIFOConfig");
+    function new(string name = "synchronous_fifo_config");
         super.new(name);
     endfunction : new
 
-endclass : SynchronousFIFOConfig
+endclass : synchronous_fifo_config
 `endif // __SYNCHRONOUSFIFOCONFIG__SVH

@@ -9,15 +9,15 @@
 //              testbench. Receives write sequence items from the sequencer,
 //              waits for the FIFO to not be full, then drives wena/wdat.
 //-----------------------------------------------------------------------------
-class SynchronousFIFOWriteDriver extends uvm_driver #(SynchronousFIFOWriteSequenceItem);
-    typedef SynchronousFIFOWriteDriver this_type_t;
-    `uvm_component_utils(SynchronousFIFOWriteDriver)
+class synchronous_fifo_write_driver extends uvm_driver #(synchronous_fifo_write_sequence_item);
+    typedef synchronous_fifo_write_driver this_type_t;
+    `uvm_component_utils(synchronous_fifo_write_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual SynchronousFIFOInterface                intf;
-    SynchronousFIFOConfig                           cfg;
+    virtual synchronous_fifo_interface                intf;
+    synchronous_fifo_config                           cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,10 +28,10 @@ class SynchronousFIFOWriteDriver extends uvm_driver #(SynchronousFIFOWriteSequen
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual SynchronousFIFOInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("SynchronousFIFOWriteDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(SynchronousFIFOConfig)::get(this, "", "SynchronousFIFOConfig", cfg))
-            `uvm_fatal("SynchronousFIFOWriteDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual synchronous_fifo_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("synchronous_fifo_write_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(synchronous_fifo_config)::get(this, "", "synchronous_fifo_config", cfg))
+            `uvm_fatal("synchronous_fifo_write_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -39,7 +39,7 @@ class SynchronousFIFOWriteDriver extends uvm_driver #(SynchronousFIFOWriteSequen
     endtask : run_phase
 
     virtual task drive();
-        SynchronousFIFOWriteSequenceItem item;
+        synchronous_fifo_write_sequence_item item;
         intf.reset_write_inputs();
 
         // Wait for reset deassertion
@@ -63,10 +63,10 @@ class SynchronousFIFOWriteDriver extends uvm_driver #(SynchronousFIFOWriteSequen
             // Deassert write enable
             intf.drive_write(1'b0, {cfg.AXD{1'b0}});
 
-            `uvm_info("SynchronousFIFOWriteDriver", $sformatf("Wrote: wdat=0x%08h", item.wdat), UVM_HIGH)
+            `uvm_info("synchronous_fifo_write_driver", $sformatf("Wrote: wdat=0x%08h", item.wdat), UVM_HIGH)
             seq_item_port.item_done();
         end
     endtask : drive
 
-endclass : SynchronousFIFOWriteDriver
+endclass : synchronous_fifo_write_driver
 `endif // __SYNCHRONOUSFIFOWRITEDRIVER__SVH
