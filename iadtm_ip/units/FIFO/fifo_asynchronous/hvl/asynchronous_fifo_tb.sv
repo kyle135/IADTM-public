@@ -6,13 +6,13 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM top-level testbench for the AsynchronousFIFO IP.
-//              Instantiates the DUT connected to an AsynchronousFIFOInterface,
+//              Instantiates the DUT connected to an asynchronous_fifo_interface,
 //              generates independent write and read clocks, applies reset,
 //              and launches the UVM test.
 //-----------------------------------------------------------------------------
-module AsynchronousFIFO_tb;
+module asynchronous_fifo_tb;
     import uvm_pkg::*;
-    import AsynchronousFIFOHDL_pkg::*;
+    import asynchronous_fifohdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -23,7 +23,7 @@ module AsynchronousFIFO_tb;
     //-------------------------------------------------------------------------
     // Interface
     //-------------------------------------------------------------------------
-    AsynchronousFIFOInterface intf();
+    asynchronous_fifo_interface intf();
 
     //-------------------------------------------------------------------------
     // Clock Generation
@@ -71,15 +71,15 @@ module AsynchronousFIFO_tb;
     initial begin
         // VCD waveform dump
         $dumpfile("AsynchronousFIFO.vcd");
-        $dumpvars(0, AsynchronousFIFO_tb);
+        $dumpvars(0, asynchronous_fifo_tb);
         $dumpon;
 
         // Register interface in config_db for UVM components
-        uvm_config_db#(virtual AsynchronousFIFOInterface)::set(
+        uvm_config_db#(virtual asynchronous_fifo_interface)::set(
             uvm_root::get(), "*", "intf", intf);
 
-        run_test("AsynchronousFIFOTest");
+        run_test("asynchronous_fifo_test");
     end
 
-endmodule : AsynchronousFIFO_tb
+endmodule : asynchronous_fifo_tb
 `endif // __ASYNCHRONOUSFIFO_TB__SV

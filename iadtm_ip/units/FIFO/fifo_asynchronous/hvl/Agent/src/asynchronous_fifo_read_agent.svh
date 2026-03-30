@@ -8,16 +8,16 @@
 // Description: UVM agent for the read side. Encapsulates the read
 //              sequencer, driver, and monitor.
 //-----------------------------------------------------------------------------
-class AsynchronousFIFOReadAgent extends uvm_agent;
-    typedef AsynchronousFIFOReadAgent this_type_t;
-    `uvm_component_utils(AsynchronousFIFOReadAgent)
+class asynchronous_fifo_read_agent extends uvm_agent;
+    typedef asynchronous_fifo_read_agent this_type_t;
+    `uvm_component_utils(asynchronous_fifo_read_agent)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
     AsynchronousFIFOReadSequencer sqr;
-    AsynchronousFIFOReadDriver   drv;
-    AsynchronousFIFOReadMonitor  mtr;
+    asynchronous_fifo_read_driver   drv;
+    asynchronous_fifo_read_monitor  mtr;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,8 +29,8 @@ class AsynchronousFIFOReadAgent extends uvm_agent;
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
         sqr = AsynchronousFIFOReadSequencer::type_id::create("sqr", this);
-        drv = AsynchronousFIFOReadDriver::type_id::create("drv", this);
-        mtr = AsynchronousFIFOReadMonitor::type_id::create("mtr", this);
+        drv = asynchronous_fifo_read_driver::type_id::create("drv", this);
+        mtr = asynchronous_fifo_read_monitor::type_id::create("mtr", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -38,5 +38,5 @@ class AsynchronousFIFOReadAgent extends uvm_agent;
         drv.seq_item_port.connect(sqr.seq_item_export);
     endfunction : connect_phase
 
-endclass : AsynchronousFIFOReadAgent
+endclass : asynchronous_fifo_read_agent
 `endif // __ASYNCHRONOUSFIFOREADAGENT__SVH

@@ -8,16 +8,16 @@
 // Description: UVM environment that instantiates and wires the write agent,
 //              read agent, and scoreboard for the AsynchronousFIFO.
 //-----------------------------------------------------------------------------
-class AsynchronousFIFOEnvironment extends uvm_env;
-    typedef AsynchronousFIFOEnvironment this_type_t;
-    `uvm_component_utils(AsynchronousFIFOEnvironment)
+class asynchronous_fifo_environment extends uvm_env;
+    typedef asynchronous_fifo_environment this_type_t;
+    `uvm_component_utils(asynchronous_fifo_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    AsynchronousFIFOWriteAgent  wr_agt;
-    AsynchronousFIFOReadAgent   rd_agt;
-    AsynchronousFIFOScoreBoard  scb;
+    asynchronous_fifo_write_agent  wr_agt;
+    asynchronous_fifo_read_agent   rd_agt;
+    asynchronous_fifo_score_board  scb;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,9 +28,9 @@ class AsynchronousFIFOEnvironment extends uvm_env;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        wr_agt = AsynchronousFIFOWriteAgent::type_id::create("wr_agt", this);
-        rd_agt = AsynchronousFIFOReadAgent::type_id::create("rd_agt", this);
-        scb    = AsynchronousFIFOScoreBoard::type_id::create("scb", this);
+        wr_agt = asynchronous_fifo_write_agent::type_id::create("wr_agt", this);
+        rd_agt = asynchronous_fifo_read_agent::type_id::create("rd_agt", this);
+        scb    = asynchronous_fifo_score_board::type_id::create("scb", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -39,5 +39,5 @@ class AsynchronousFIFOEnvironment extends uvm_env;
         rd_agt.mtr.rd_ap.connect(scb.rd_imp);
     endfunction : connect_phase
 
-endclass : AsynchronousFIFOEnvironment
+endclass : asynchronous_fifo_environment
 `endif // __ASYNCHRONOUSFIFOENVIRONMENT__SVH

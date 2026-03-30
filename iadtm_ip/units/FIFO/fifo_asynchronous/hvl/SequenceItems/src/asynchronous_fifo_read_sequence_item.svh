@@ -10,8 +10,8 @@
 //              data (rdat) is captured by the monitor and published to the
 //              scoreboard.
 //-----------------------------------------------------------------------------
-class AsynchronousFIFOReadSequenceItem extends uvm_sequence_item;
-    typedef AsynchronousFIFOReadSequenceItem this_type_t;
+class asynchronous_fifo_read_sequence_item extends uvm_sequence_item;
+    typedef asynchronous_fifo_read_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // DUT Results (filled by monitor)
@@ -19,7 +19,7 @@ class AsynchronousFIFOReadSequenceItem extends uvm_sequence_item;
     bit [31:0] rdat;
     bit        empty;
 
-    `uvm_object_utils_begin(AsynchronousFIFOReadSequenceItem)
+    `uvm_object_utils_begin(asynchronous_fifo_read_sequence_item)
         `uvm_field_int(rdat,  UVM_ALL_ON)
         `uvm_field_int(empty, UVM_ALL_ON)
     `uvm_object_utils_end
@@ -27,9 +27,9 @@ class AsynchronousFIFOReadSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "AsynchronousFIFOReadSequenceItem");
+    function new(string name = "asynchronous_fifo_read_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : AsynchronousFIFOReadSequenceItem
+endclass : asynchronous_fifo_read_sequence_item
 `endif // __ASYNCHRONOUSFIFOREADSEQUENCEITEM__SVH

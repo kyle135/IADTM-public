@@ -11,16 +11,16 @@
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_wr)
 `uvm_analysis_imp_decl(_rd)
-class AsynchronousFIFOScoreBoard extends uvm_scoreboard;
-    typedef AsynchronousFIFOScoreBoard this_type_t;
-    `uvm_component_utils(AsynchronousFIFOScoreBoard)
+class asynchronous_fifo_score_board extends uvm_scoreboard;
+    typedef asynchronous_fifo_score_board this_type_t;
+    `uvm_component_utils(asynchronous_fifo_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    AsynchronousFIFOConfig cfg;
-    uvm_analysis_imp_wr #(AsynchronousFIFOWriteSequenceItem, AsynchronousFIFOScoreBoard) wr_imp;
-    uvm_analysis_imp_rd #(AsynchronousFIFOReadSequenceItem,  AsynchronousFIFOScoreBoard) rd_imp;
+    asynchronous_fifo_config cfg;
+    uvm_analysis_imp_wr #(asynchronous_fifo_write_sequence_item, asynchronous_fifo_score_board) wr_imp;
+    uvm_analysis_imp_rd #(asynchronous_fifo_read_sequence_item,  asynchronous_fifo_score_board) rd_imp;
 
     // Reference model queue
     bit [31:0] ref_queue[$];
@@ -72,8 +72,8 @@ class AsynchronousFIFOScoreBoard extends uvm_scoreboard;
         super.build_phase(phase);
         wr_imp = new("wr_imp", this);
         rd_imp = new("rd_imp", this);
-        if (!uvm_config_db#(AsynchronousFIFOConfig)::get(this, "", "AsynchronousFIFOConfig", cfg))
-            `uvm_fatal(get_name(), "Failed to get AsynchronousFIFOConfig from config_db")
+        if (!uvm_config_db#(asynchronous_fifo_config)::get(this, "", "asynchronous_fifo_config", cfg))
+            `uvm_fatal(get_name(), "Failed to get asynchronous_fifo_config from config_db")
         pass_count    = 0;
         fail_count    = 0;
         write_count   = 0;
@@ -82,7 +82,7 @@ class AsynchronousFIFOScoreBoard extends uvm_scoreboard;
     endfunction : build_phase
 
     // Receive write data from write monitor
-    function void write_wr(AsynchronousFIFOWriteSequenceItem item);
+    function void write_wr(asynchronous_fifo_write_sequence_item item);
         write_count++;
         ref_queue.push_back(item.wdat);
 
@@ -101,7 +101,7 @@ class AsynchronousFIFOScoreBoard extends uvm_scoreboard;
     endfunction : write_wr
 
     // Receive read data from read monitor
-    function void write_rd(AsynchronousFIFOReadSequenceItem item);
+    function void write_rd(asynchronous_fifo_read_sequence_item item);
         bit [31:0] expected;
         read_count++;
 
@@ -154,5 +154,5 @@ class AsynchronousFIFOScoreBoard extends uvm_scoreboard;
             `uvm_info(get_name(), "TEST PASSED", UVM_LOW)
     endfunction : report_phase
 
-endclass : AsynchronousFIFOScoreBoard
+endclass : asynchronous_fifo_score_board
 `endif // __ASYNCHRONOUSFIFOSCOREBOARD__SVH
