@@ -3,8 +3,8 @@
 // Company Name:    It's All Digital To Me
 // Engineer Name:   Kyle D. Gilsdorf (Kyle.Gilsdorf@iadtm.com)
 //
-// Module:          ECCMemory_tb
-// Description:     Complete testbench for ECCMemory — dual-clock memory with SECDED ECC.
+// Module:          ecc_memory_tb
+// Description:     Complete testbench for ecc_memory — dual-clock memory with SECDED ecc.
 //                  Verifies encoder, decoder, single-error correction, and double-error
 //                  detection by injecting bit flips directly into the internal memory array.
 //
@@ -19,7 +19,7 @@
 //   Test 8 — Random stress test with no errors
 //
 //-------------------------------------------------------------------------------------------------
-module ECCMemory_tb;
+module ecc_memory_tb;
 
     //-------------------------------------------------------------------------------------
     // Local parameters
@@ -61,7 +61,7 @@ module ECCMemory_tb;
     bit  [A-1:0] radr;                          // Read address
     bit          rena;                          // Read enable
     wire [N-1:0] rdata;                         // Read data (corrected)
-    // ECC status                               //------------------------------------------
+    // ecc status                               //------------------------------------------
     wire         sec;                           // Single Error Corrected
     wire         ded;                           // Double Error Detected
 
@@ -76,7 +76,7 @@ module ECCMemory_tb;
     //-------------------------------------------------------------------------------------
     // Module instance
     //-------------------------------------------------------------------------------------
-    ECCMemory
+    ecc_memory
     #(  //-------------------------------------//------------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//------------------------------------------
@@ -102,7 +102,7 @@ module ECCMemory_tb;
         .rena       ( rena                  ), // [I][1]   Read enable
         .rdata      ( rdata                 ), // [O][N]   Read data (corrected)
         //-------------------------------------//------------------------------------------
-        // ECC Status                          // Direction, size and descriptions
+        // ecc Status                          // Direction, size and descriptions
         //-------------------------------------//------------------------------------------
         .sec        ( sec                   ), // [O][1]   Single Error Corrected
         .ded        ( ded                   )  // [O][1]   Double Error Detected
@@ -197,7 +197,7 @@ module ECCMemory_tb;
         end
     endtask
 
-    // Check ECC status flags
+    // Check ecc status flags
     task automatic check_ecc(
         input string context_msg,
         input bit    actual_sec,
@@ -225,8 +225,8 @@ module ECCMemory_tb;
     initial begin
         // Setup
         $timeformat(-9, 3, " ns");
-        $dumpfile("ECCMemory.vcd");
-        $dumpvars(0, ECCMemory_tb);
+        $dumpfile("ecc_memory.vcd");
+        $dumpvars(0, ecc_memory_tb);
         $dumpon;
 
         pass_count = 0;
@@ -464,4 +464,4 @@ module ECCMemory_tb;
         $finish();
     end
 
-endmodule : ECCMemory_tb
+endmodule : ecc_memory_tb
