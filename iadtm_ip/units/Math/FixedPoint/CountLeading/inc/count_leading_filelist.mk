@@ -14,7 +14,7 @@ export COUNTLEADING_HVL_DIRECTORY := $(abspath $(COUNTLEADING_DIRECTORY)/hvl)
 export COUNTLEADING_INC_DIRECTORY := $(abspath $(COUNTLEADING_DIRECTORY)/inc)
 
 COUNTLEADING_TOPS := \
-    CountLeading
+    count_leading
 
 #----------------------------------------------------------------------------------------
 # Include submodules
@@ -25,7 +25,7 @@ ALL_C_INCLUDE += $(COUNTLEADING_HVL_DIRECTORY)/CModel
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
-    $(COUNTLEADING_HVL_DIRECTORY)/CModel/CountLeading.c
+    $(COUNTLEADING_HVL_DIRECTORY)/CModel/count_leading.c
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
@@ -35,13 +35,13 @@ ALL_VERILOG_INCLUDE += \
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HDL_FILES += \
-    $(COUNTLEADING_HDL_DIRECTORY)/CountLeadingOnes.sv \
-    $(COUNTLEADING_HDL_DIRECTORY)/CountLeadingZeros.sv
+    $(COUNTLEADING_HDL_DIRECTORY)/count_leading_ones.sv \
+    $(COUNTLEADING_HDL_DIRECTORY)/count_leading_zeros.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
-    $(COUNTLEADING_HVL_DIRECTORY)/Interface/src/CountLeadingInterface.sv \
-    $(COUNTLEADING_HVL_DIRECTORY)/CountLeadingHDL_pkg.sv \
-    $(COUNTLEADING_HVL_DIRECTORY)/CountLeadingZeros_tb.sv
+    $(COUNTLEADING_HVL_DIRECTORY)/Interface/src/count_leading_interface.sv \
+    $(COUNTLEADING_HVL_DIRECTORY)/count_leading_hdl_pkg.sv \
+    $(COUNTLEADING_HVL_DIRECTORY)/count_leading_zeros_tb.sv
 #----------------------------------------------------------------------------------------

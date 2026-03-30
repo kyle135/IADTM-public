@@ -5,7 +5,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Two test sequences for the CountLeading verification
+// Description: Two test sequences for the count_leading verification
 //              environment.
 //
 //              CountLeadingDirectedSequence — hand-picked boundary /
@@ -18,7 +18,7 @@
 //---------------------------------------------------------------------------
 // Directed Sequence — boundary / corner-case stimulus
 //---------------------------------------------------------------------------
-class CountLeadingDirectedSequence extends uvm_sequence #(CountLeadingSequenceItem);
+class CountLeadingDirectedSequence extends uvm_sequence #(count_leading_sequence_item);
     typedef CountLeadingDirectedSequence this_type_t;
     `uvm_object_utils(CountLeadingDirectedSequence)
 
@@ -28,8 +28,8 @@ class CountLeadingDirectedSequence extends uvm_sequence #(CountLeadingSequenceIt
 
     // Helper: create, constrain, and send one item
     task send(bit [31:0] _a);
-        CountLeadingSequenceItem item;
-        item = CountLeadingSequenceItem::type_id::create("item");
+        count_leading_sequence_item item;
+        item = count_leading_sequence_item::type_id::create("item");
         start_item(item);
         item.a = _a;
         finish_item(item);
@@ -70,7 +70,7 @@ endclass : CountLeadingDirectedSequence
 //---------------------------------------------------------------------------
 // Random Sequence — configurable random stimulus
 //---------------------------------------------------------------------------
-class CountLeadingRandomSequence extends uvm_sequence #(CountLeadingSequenceItem);
+class CountLeadingRandomSequence extends uvm_sequence #(count_leading_sequence_item);
     typedef CountLeadingRandomSequence this_type_t;
     `uvm_object_utils(CountLeadingRandomSequence)
 
@@ -81,9 +81,9 @@ class CountLeadingRandomSequence extends uvm_sequence #(CountLeadingSequenceItem
     endfunction : new
 
     virtual task body();
-        CountLeadingSequenceItem item;
+        count_leading_sequence_item item;
         repeat (num_tests) begin
-            item = CountLeadingSequenceItem::type_id::create("item");
+            item = count_leading_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("CountLeadingRandomSequence", "Randomisation failed")

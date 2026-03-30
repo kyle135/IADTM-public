@@ -5,22 +5,22 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM driver for the CountLeading testbench. Receives
+// Description: UVM driver for the count_leading testbench. Receives
 //              CountLeadingSequenceItems from the sequencer, drives a onto
 //              the shared interface (which feeds both CLZ and CLO instances),
 //              triggers the capture event for the monitor, and publishes the
 //              stimulus item to the scoreboard via in_ap.
 //-----------------------------------------------------------------------------
-class CountLeadingDriver extends uvm_driver #(CountLeadingSequenceItem);
-    typedef CountLeadingDriver this_type_t;
-    `uvm_component_utils(CountLeadingDriver)
+class count_leading_driver extends uvm_driver #(count_leading_sequence_item);
+    typedef count_leading_driver this_type_t;
+    `uvm_component_utils(count_leading_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual CountLeadingInterface                 intf;
-    CountLeadingConfig                            cfg;
-    uvm_analysis_port #(CountLeadingSequenceItem) in_ap;
+    virtual count_leading_interface                 intf;
+    count_leading_config                            cfg;
+    uvm_analysis_port #(count_leading_sequence_item) in_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -32,10 +32,10 @@ class CountLeadingDriver extends uvm_driver #(CountLeadingSequenceItem);
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual CountLeadingInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("CountLeadingDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(CountLeadingConfig)::get(this, "", "CountLeadingConfig", cfg))
-            `uvm_fatal("CountLeadingDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual count_leading_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("count_leading_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(count_leading_config)::get(this, "", "count_leading_config", cfg))
+            `uvm_fatal("count_leading_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -43,14 +43,14 @@ class CountLeadingDriver extends uvm_driver #(CountLeadingSequenceItem);
     endtask : run_phase
 
     virtual task drive();
-        CountLeadingSequenceItem item;
+        count_leading_sequence_item item;
         // Initialise interface to known state
         intf.drive_inputs('d0);
 
         forever begin
             seq_item_port.get_next_item(item);
 
-            `uvm_info("CountLeadingDriver", item.sprint(), UVM_HIGH)
+            `uvm_info("count_leading_driver", item.sprint(), UVM_HIGH)
 
             // Drive stimulus
             intf.drive_inputs(item.a);
@@ -63,5 +63,5 @@ class CountLeadingDriver extends uvm_driver #(CountLeadingSequenceItem);
         end
     endtask : drive
 
-endclass : CountLeadingDriver
+endclass : count_leading_driver
 `endif // __COUNTLEADINGDRIVER__SVH

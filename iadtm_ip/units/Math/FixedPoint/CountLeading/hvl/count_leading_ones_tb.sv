@@ -3,13 +3,13 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Testbench for CountLeadingOnes module.
+// Description: Testbench for count_leading_ones module.
 //              Generates randomised test inputs, calls the DPI-C reference
 //              function CountLeadingOnes_32(), and compares the DUT output.
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 
-module CountLeadingOnes_tb();
+module count_leading_ones_tb();
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
@@ -65,7 +65,7 @@ module CountLeadingOnes_tb();
     //-----------------------------------------------------------------------------------
     // Module Instantiation
     //-----------------------------------------------------------------------------------
-    CountLeadingOnes
+    count_leading_ones
     #(  //------------------------------//-----------------------------------------------
         // Parameter(s)                 // Descriptions
         //------------------------------//-----------------------------------------------
@@ -87,8 +87,8 @@ module CountLeadingOnes_tb();
 
     initial begin
         // Dump internal values to VCD      //-------------------------------------------
-        $dumpfile("CountLeadingOnes.vcd");  // Specify the VCD file name
-        $dumpvars(0, CountLeadingOnes_tb);  // Collect all signals from CountLeadingOnes_tb down
+        $dumpfile("count_leading_ones.vcd");  // Specify the VCD file name
+        $dumpvars(0, count_leading_ones_tb);  // Collect all signals from count_leading_ones_tb down
         $dumpon;                            // Turn on dumping
         // Reset Values                     //-------------------------------------------
         clk = 1;                            // Clock signal
@@ -115,4 +115,4 @@ module CountLeadingOnes_tb();
         $finish; // End simulation after some time
     end
 
-endmodule : CountLeadingOnes_tb
+endmodule : count_leading_ones_tb
