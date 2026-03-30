@@ -17,7 +17,7 @@ ADD_MODELS := \
     Structural
 
 ADD_TOPS := \
-    Add
+    add
 
 #----------------------------------------------------------------------------------------
 # Localism
@@ -32,7 +32,7 @@ ADD_INC_DIRECTORY := $(abspath $(ADD_DIRECTORY)/inc)
 ALL_C_INCLUDE += $(ADD_HVL_DIRECTORY)/CModel
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
-ALL_C_FILES += $(ADD_HVL_DIRECTORY)/CModel/Add.c
+ALL_C_FILES += $(ADD_HVL_DIRECTORY)/CModel/add.c
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(ADD_INC_DIRECTORY)
@@ -40,21 +40,21 @@ ALL_VERILOG_INCLUDE += $(ADD_DIRECTORY)
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
-    $(ADD_HDL_DIRECTORY)/BlockCarryLookAheadAdd.sv \
-    $(ADD_HDL_DIRECTORY)/CarryLookAheadAdd.sv \
-    $(ADD_HDL_DIRECTORY)/CarryLookAheadGenerator.sv \
-    $(ADD_HDL_DIRECTORY)/CarrySaveAdd.sv \
-    $(ADD_HDL_DIRECTORY)/CarrySelectAdd.sv \
-    $(ADD_HDL_DIRECTORY)/CarrySkipAdd.sv \
-    $(ADD_HDL_DIRECTORY)/FullAdd.sv \
-    $(ADD_HDL_DIRECTORY)/HalfAdd.sv \
-    $(ADD_HDL_DIRECTORY)/ReducedFullAdd.sv \
-    $(ADD_HDL_DIRECTORY)/RippleCarryAdd.sv \
-    $(ADD_HDL_DIRECTORY)/Add.sv
+    $(ADD_HDL_DIRECTORY)/block_carry_look_ahead_add.sv \
+    $(ADD_HDL_DIRECTORY)/carry_look_ahead_add.sv \
+    $(ADD_HDL_DIRECTORY)/carry_look_ahead_generator.sv \
+    $(ADD_HDL_DIRECTORY)/carry_save_add.sv \
+    $(ADD_HDL_DIRECTORY)/carry_select_add.sv \
+    $(ADD_HDL_DIRECTORY)/carry_skip_add.sv \
+    $(ADD_HDL_DIRECTORY)/full_add.sv \
+    $(ADD_HDL_DIRECTORY)/half_add.sv \
+    $(ADD_HDL_DIRECTORY)/reduced_full_add.sv \
+    $(ADD_HDL_DIRECTORY)/ripple_carry_add.sv \
+    $(ADD_HDL_DIRECTORY)/add.sv
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (compile order matters: interface → package → testbench)
 ALL_VERILOG_HVL_FILES += \
-    $(ADD_HVL_DIRECTORY)/Interface/src/AddInterface.sv \
-    $(ADD_HVL_DIRECTORY)/AddHDL_pkg.sv \
-    $(ADD_HVL_DIRECTORY)/Add_tb.sv
+    $(ADD_HVL_DIRECTORY)/Interface/src/add_interface.sv \
+    $(ADD_HVL_DIRECTORY)/add_hdl_pkg.sv \
+    $(ADD_HVL_DIRECTORY)/add_tb.sv

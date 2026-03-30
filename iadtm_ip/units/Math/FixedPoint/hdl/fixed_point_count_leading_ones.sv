@@ -4,9 +4,9 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   FixedPointCountLeadingOnes
+// Unit Name:   fixed_point_count_leading_ones
 // Modeling:    Structural
-// Description: Integration wrapper for the CountLeadingOnes IP. Counts the
+// Description: Integration wrapper for the count_leading_ones IP. Counts the
 //              number of consecutive 1-bits from the MSB of the D-bit input.
 //
 // Parameters:
@@ -20,7 +20,7 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype none
-module FixedPointCountLeadingOnes
+module fixed_point_count_leading_ones
 #(  //------------------------------------------//---------------------------------------
     // Parameter(s)                             // Descriptions
     //------------------------------------------//---------------------------------------
@@ -52,7 +52,7 @@ module FixedPointCountLeadingOnes
     // Module Instances
     //-----------------------------------------------------------------------------------
 
-    CountLeadingOnes                        //-------------------------------------------
+    count_leading_ones                        //-------------------------------------------
     #(  //----------------------------------//-------------------------------------------
         // Parameter(s)                     // Descriptions
         //----------------------------------//-------------------------------------------
@@ -67,5 +67,5 @@ module FixedPointCountLeadingOnes
         //----------------------------------//-------------------------------------------
         .c          ( c                  ));// [O][R] Result of Count Leading Ones
 
-endmodule : FixedPointCountLeadingOnes
+endmodule : fixed_point_count_leading_ones
 `default_nettype wire

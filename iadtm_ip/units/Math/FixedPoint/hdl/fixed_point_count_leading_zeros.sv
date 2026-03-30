@@ -4,9 +4,9 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   FixedPointCountLeadingZeros
+// Unit Name:   fixed_point_count_leading_zeros
 // Modeling:    Structural
-// Description: Integration wrapper for the CountLeadingZeros IP. Counts the
+// Description: Integration wrapper for the count_leading_zeros IP. Counts the
 //              number of consecutive 0-bits from the MSB of the D-bit input.
 //
 // Parameters:
@@ -20,7 +20,7 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype none
-module FixedPointCountLeadingZeros
+module fixed_point_count_leading_zeros
 #(  //------------------------------------------//---------------------------------------
     // Parameter(s)                             // Descriptions
     //------------------------------------------//---------------------------------------
@@ -52,7 +52,7 @@ module FixedPointCountLeadingZeros
     // Module Instances
     //-----------------------------------------------------------------------------------
 
-    CountLeadingZeros                       //-------------------------------------------
+    count_leading_zeros                       //-------------------------------------------
     #(  //----------------------------------//-------------------------------------------
         // Parameter(s)                     // Descriptions
         //----------------------------------//-------------------------------------------
@@ -67,5 +67,5 @@ module FixedPointCountLeadingZeros
         //----------------------------------//-------------------------------------------
         .c          ( c                  ));// [O][R] Result of Count Leading Zeros
 
-endmodule : FixedPointCountLeadingZeros
+endmodule : fixed_point_count_leading_zeros
 `default_nettype wire

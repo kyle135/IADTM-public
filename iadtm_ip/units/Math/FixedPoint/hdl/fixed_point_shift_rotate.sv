@@ -4,9 +4,9 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   FixedPointShiftRotate
+// Unit Name:   fixed_point_shift_rotate
 // Modeling:    Structural
-// Description: Integration wrapper for the ShiftRotate IP. Provides D-bit
+// Description: Integration wrapper for the shift_rotate IP. Provides D-bit
 //              logical, arithmetic, and circular (rotate) shifts in both left
 //              and right directions.
 //
@@ -31,7 +31,7 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype none
-module FixedPointShiftRotate
+module fixed_point_shift_rotate
 #(  //----------------------------------//-------------------------------------
     // Parameter(s)                     // Descriptions
     //----------------------------------//-------------------------------------
@@ -70,7 +70,7 @@ module FixedPointShiftRotate
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    ShiftRotate
+    shift_rotate
     #(  //----------------------------------//-------------------------------------------
         // Parameter(s)                     // Description(s)
         //----------------------------------//-------------------------------------------
@@ -90,5 +90,5 @@ module FixedPointShiftRotate
         //----------------------------------//-------------------------------------------
         .c               ( c             ));// [O][N] Result output
 
-endmodule : FixedPointShiftRotate
+endmodule : fixed_point_shift_rotate
 `default_nettype wire
