@@ -20,7 +20,7 @@
 //---------------------------------------------------------------------------
 // Directed Write Sequence
 //---------------------------------------------------------------------------
-class AsynchronousFIFODirectedWriteSequence extends uvm_sequence #(AsynchronousFIFOWriteSequenceItem);
+class AsynchronousFIFODirectedWriteSequence extends uvm_sequence #(asynchronous_fifo_write_sequence_item);
     typedef AsynchronousFIFODirectedWriteSequence this_type_t;
     `uvm_object_utils(AsynchronousFIFODirectedWriteSequence)
 
@@ -31,8 +31,8 @@ class AsynchronousFIFODirectedWriteSequence extends uvm_sequence #(AsynchronousF
     endfunction : new
 
     task send(bit [31:0] _wdat);
-        AsynchronousFIFOWriteSequenceItem item;
-        item = AsynchronousFIFOWriteSequenceItem::type_id::create("item");
+        asynchronous_fifo_write_sequence_item item;
+        item = asynchronous_fifo_write_sequence_item::type_id::create("item");
         start_item(item);
         item.wdat = _wdat;
         finish_item(item);
@@ -62,7 +62,7 @@ endclass : AsynchronousFIFODirectedWriteSequence
 //---------------------------------------------------------------------------
 // Random Write Sequence
 //---------------------------------------------------------------------------
-class AsynchronousFIFORandomWriteSequence extends uvm_sequence #(AsynchronousFIFOWriteSequenceItem);
+class AsynchronousFIFORandomWriteSequence extends uvm_sequence #(asynchronous_fifo_write_sequence_item);
     typedef AsynchronousFIFORandomWriteSequence this_type_t;
     `uvm_object_utils(AsynchronousFIFORandomWriteSequence)
 
@@ -73,9 +73,9 @@ class AsynchronousFIFORandomWriteSequence extends uvm_sequence #(AsynchronousFIF
     endfunction : new
 
     virtual task body();
-        AsynchronousFIFOWriteSequenceItem item;
+        asynchronous_fifo_write_sequence_item item;
         repeat (num_writes) begin
-            item = AsynchronousFIFOWriteSequenceItem::type_id::create("item");
+            item = asynchronous_fifo_write_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("AsynchronousFIFORandomWriteSequence", "Randomisation failed")
@@ -89,7 +89,7 @@ endclass : AsynchronousFIFORandomWriteSequence
 //---------------------------------------------------------------------------
 // Read Sequence
 //---------------------------------------------------------------------------
-class AsynchronousFIFOReadSequence extends uvm_sequence #(AsynchronousFIFOReadSequenceItem);
+class AsynchronousFIFOReadSequence extends uvm_sequence #(asynchronous_fifo_read_sequence_item);
     typedef AsynchronousFIFOReadSequence this_type_t;
     `uvm_object_utils(AsynchronousFIFOReadSequence)
 
@@ -100,9 +100,9 @@ class AsynchronousFIFOReadSequence extends uvm_sequence #(AsynchronousFIFOReadSe
     endfunction : new
 
     virtual task body();
-        AsynchronousFIFOReadSequenceItem item;
+        asynchronous_fifo_read_sequence_item item;
         repeat (num_reads) begin
-            item = AsynchronousFIFOReadSequenceItem::type_id::create("item");
+            item = asynchronous_fifo_read_sequence_item::type_id::create("item");
             start_item(item);
             finish_item(item);
         end

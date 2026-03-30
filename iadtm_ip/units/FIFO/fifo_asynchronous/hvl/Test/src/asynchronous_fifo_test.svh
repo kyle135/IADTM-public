@@ -11,15 +11,15 @@
 //              2. Random concurrent writes and reads (stress test)
 //              3. Final drain to verify all data was consumed
 //-----------------------------------------------------------------------------
-class AsynchronousFIFOTest extends uvm_test;
-    typedef AsynchronousFIFOTest this_type_t;
-    `uvm_component_utils(AsynchronousFIFOTest)
+class asynchronous_fifo_test extends uvm_test;
+    typedef asynchronous_fifo_test this_type_t;
+    `uvm_component_utils(asynchronous_fifo_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    AsynchronousFIFOConfig      cfg;
-    AsynchronousFIFOEnvironment env;
+    asynchronous_fifo_config      cfg;
+    asynchronous_fifo_environment env;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -32,7 +32,7 @@ class AsynchronousFIFOTest extends uvm_test;
         super.build_phase(phase);
 
         // Create and configure
-        cfg = AsynchronousFIFOConfig::type_id::create("cfg");
+        cfg = asynchronous_fifo_config::type_id::create("cfg");
         cfg.DUT             = "AsynchronousFIFO";
         cfg.D               = 32;
         cfg.N               = 16;
@@ -42,10 +42,10 @@ class AsynchronousFIFOTest extends uvm_test;
         cfg.num_read_tests  = 200;
 
         // Publish configuration
-        uvm_config_db#(AsynchronousFIFOConfig)::set(this, "*", "AsynchronousFIFOConfig", cfg);
+        uvm_config_db#(asynchronous_fifo_config)::set(this, "*", "asynchronous_fifo_config", cfg);
 
         // Create environment
-        env = AsynchronousFIFOEnvironment::type_id::create("env", this);
+        env = asynchronous_fifo_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -100,5 +100,5 @@ class AsynchronousFIFOTest extends uvm_test;
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : AsynchronousFIFOTest
+endclass : asynchronous_fifo_test
 `endif // __ASYNCHRONOUSFIFOTEST__SVH

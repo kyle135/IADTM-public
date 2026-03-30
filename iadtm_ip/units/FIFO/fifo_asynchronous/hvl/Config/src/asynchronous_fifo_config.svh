@@ -8,9 +8,9 @@
 // Description: Configuration object shared across the AsynchronousFIFO UVM
 //              environment.
 //-----------------------------------------------------------------------------
-class AsynchronousFIFOConfig extends uvm_object;
-    typedef AsynchronousFIFOConfig this_type_t;
-    `uvm_object_utils(AsynchronousFIFOConfig)
+class asynchronous_fifo_config extends uvm_object;
+    typedef asynchronous_fifo_config this_type_t;
+    `uvm_object_utils(asynchronous_fifo_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
@@ -26,9 +26,9 @@ class AsynchronousFIFOConfig extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "AsynchronousFIFOConfig");
+    function new(string name = "asynchronous_fifo_config");
         super.new(name);
     endfunction : new
 
-endclass : AsynchronousFIFOConfig
+endclass : asynchronous_fifo_config
 `endif // __ASYNCHRONOUSFIFOCONFIG__SVH

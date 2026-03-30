@@ -10,15 +10,15 @@
 //              the FIFO to not be empty, then asserts rena on the read
 //              clock domain.
 //-----------------------------------------------------------------------------
-class AsynchronousFIFOReadDriver extends uvm_driver #(AsynchronousFIFOReadSequenceItem);
-    typedef AsynchronousFIFOReadDriver this_type_t;
-    `uvm_component_utils(AsynchronousFIFOReadDriver)
+class asynchronous_fifo_read_driver extends uvm_driver #(asynchronous_fifo_read_sequence_item);
+    typedef asynchronous_fifo_read_driver this_type_t;
+    `uvm_component_utils(asynchronous_fifo_read_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual AsynchronousFIFOInterface               intf;
-    AsynchronousFIFOConfig                          cfg;
+    virtual asynchronous_fifo_interface               intf;
+    asynchronous_fifo_config                          cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,10 +29,10 @@ class AsynchronousFIFOReadDriver extends uvm_driver #(AsynchronousFIFOReadSequen
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual AsynchronousFIFOInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("AsynchronousFIFOReadDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(AsynchronousFIFOConfig)::get(this, "", "AsynchronousFIFOConfig", cfg))
-            `uvm_fatal("AsynchronousFIFOReadDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual asynchronous_fifo_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("asynchronous_fifo_read_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(asynchronous_fifo_config)::get(this, "", "asynchronous_fifo_config", cfg))
+            `uvm_fatal("asynchronous_fifo_read_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -40,7 +40,7 @@ class AsynchronousFIFOReadDriver extends uvm_driver #(AsynchronousFIFOReadSequen
     endtask : run_phase
 
     virtual task drive();
-        AsynchronousFIFOReadSequenceItem item;
+        asynchronous_fifo_read_sequence_item item;
         intf.reset_read_inputs();
 
         // Wait for reset deassertion
@@ -64,10 +64,10 @@ class AsynchronousFIFOReadDriver extends uvm_driver #(AsynchronousFIFOReadSequen
             // Deassert read enable
             intf.drive_read(1'b0);
 
-            `uvm_info("AsynchronousFIFOReadDriver", "Read requested", UVM_HIGH)
+            `uvm_info("asynchronous_fifo_read_driver", "Read requested", UVM_HIGH)
             seq_item_port.item_done();
         end
     endtask : drive
 
-endclass : AsynchronousFIFOReadDriver
+endclass : asynchronous_fifo_read_driver
 `endif // __ASYNCHRONOUSFIFOREADDRIVER__SVH

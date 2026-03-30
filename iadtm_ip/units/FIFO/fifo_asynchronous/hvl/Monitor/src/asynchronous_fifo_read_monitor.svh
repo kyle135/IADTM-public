@@ -9,33 +9,33 @@
 //              Detects when rena is asserted (and FIFO not empty) at posedge
 //              rclk, then captures the registered rdat on the NEXT posedge
 //              rclk (accounting for the 1-cycle read latency of the
-//              SimpleDualPortMemory's registered output).
+//              simple_dual_port_memory's registered output).
 //-----------------------------------------------------------------------------
-class AsynchronousFIFOReadMonitor extends uvm_monitor;
-    typedef AsynchronousFIFOReadMonitor this_type_t;
-    `uvm_component_utils(AsynchronousFIFOReadMonitor)
+class asynchronous_fifo_read_monitor extends uvm_monitor;
+    typedef asynchronous_fifo_read_monitor this_type_t;
+    `uvm_component_utils(asynchronous_fifo_read_monitor)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual AsynchronousFIFOInterface                          intf;
-    AsynchronousFIFOConfig                                     cfg;
-    uvm_analysis_port #(AsynchronousFIFOReadSequenceItem)      rd_ap;
+    virtual asynchronous_fifo_interface                          intf;
+    asynchronous_fifo_config                                     cfg;
+    uvm_analysis_port #(asynchronous_fifo_read_sequence_item)      rd_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "AsynchronousFIFOReadMonitor", uvm_component parent);
+    function new(string name = "asynchronous_fifo_read_monitor", uvm_component parent);
         super.new(name, parent);
         rd_ap = new("rd_ap", this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(AsynchronousFIFOConfig)::get(this, "", "AsynchronousFIFOConfig", cfg))
-            `uvm_fatal("AsynchronousFIFOReadMonitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
-        if (!uvm_config_db#(virtual AsynchronousFIFOInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("AsynchronousFIFOReadMonitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(asynchronous_fifo_config)::get(this, "", "asynchronous_fifo_config", cfg))
+            `uvm_fatal("asynchronous_fifo_read_monitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual asynchronous_fifo_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("asynchronous_fifo_read_monitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -43,7 +43,7 @@ class AsynchronousFIFOReadMonitor extends uvm_monitor;
     endtask : run_phase
 
     virtual task monitor();
-        AsynchronousFIFOReadSequenceItem item;
+        asynchronous_fifo_read_sequence_item item;
         bit read_pending;
 
         // Wait for reset deassertion
@@ -53,14 +53,14 @@ class AsynchronousFIFOReadMonitor extends uvm_monitor;
 
         forever begin
             @(posedge intf.rclk);
-            #1; // Allow NBA from SimpleDualPortMemory to settle
+            #1; // Allow NBA from simple_dual_port_memory to settle
 
             // If a read was initiated last cycle, rdat is now valid
             if (read_pending) begin
-                item = AsynchronousFIFOReadSequenceItem::type_id::create("item");
+                item = asynchronous_fifo_read_sequence_item::type_id::create("item");
                 item.rdat  = intf.rdat;
                 item.empty = intf.empty;
-                `uvm_info("AsynchronousFIFOReadMonitor",
+                `uvm_info("asynchronous_fifo_read_monitor",
                     $sformatf("Read captured: rdat=0x%08h", item.rdat), UVM_HIGH)
                 rd_ap.write(item);
                 read_pending = 1'b0;
@@ -73,5 +73,5 @@ class AsynchronousFIFOReadMonitor extends uvm_monitor;
         end
     endtask : monitor
 
-endclass : AsynchronousFIFOReadMonitor
+endclass : asynchronous_fifo_read_monitor
 `endif // __ASYNCHRONOUSFIFOREADMONITOR__SVH

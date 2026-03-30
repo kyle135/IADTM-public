@@ -7,7 +7,7 @@
 //              write-domain and read-domain signals including clocks and
 //              resets. Provides convenience tasks for driving stimulus.
 //-----------------------------------------------------------------------------
-interface AsynchronousFIFOInterface;
+interface asynchronous_fifo_interface;
 
     parameter int D = 32;
 
@@ -59,4 +59,4 @@ interface AsynchronousFIFOInterface;
         rena = 1'b0;
     endtask : reset_read_inputs
 
-endinterface : AsynchronousFIFOInterface
+endinterface : asynchronous_fifo_interface
