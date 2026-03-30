@@ -7,12 +7,12 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM top-level testbench for the SynchronousFIFO IP.
 //              Instantiates the SynchronousFIFO DUT connected through a
-//              SynchronousFIFOInterface. Generates clock/reset and launches
+//              synchronous_fifo_interface. Generates clock/reset and launches
 //              the UVM test. Single clock domain.
 //-----------------------------------------------------------------------------
-module SynchronousFIFO_uvm_tb;
+module synchronous_fifo_uvm_tb;
     import uvm_pkg::*;
-    import SynchronousFIFOHDL_pkg::*;
+    import synchronous_fifohdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -23,7 +23,7 @@ module SynchronousFIFO_uvm_tb;
     //-------------------------------------------------------------------------
     // Interface
     //-------------------------------------------------------------------------
-    SynchronousFIFOInterface intf();
+    synchronous_fifo_interface intf();
 
     //-------------------------------------------------------------------------
     // Clock Generation (single domain)
@@ -63,15 +63,15 @@ module SynchronousFIFO_uvm_tb;
     initial begin
         // VCD waveform dump
         $dumpfile("SynchronousFIFO.vcd");
-        $dumpvars(0, SynchronousFIFO_uvm_tb);
+        $dumpvars(0, synchronous_fifo_uvm_tb);
         $dumpon;
 
         // Register interface in config_db for UVM components
-        uvm_config_db#(virtual SynchronousFIFOInterface)::set(
+        uvm_config_db#(virtual synchronous_fifo_interface)::set(
             uvm_root::get(), "*", "intf", intf);
 
-        run_test("SynchronousFIFOTest");
+        run_test("synchronous_fifo_test");
     end
 
-endmodule : SynchronousFIFO_uvm_tb
+endmodule : synchronous_fifo_uvm_tb
 `endif // __SYNCHRONOUSFIFO_UVM_TB__SV

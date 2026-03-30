@@ -8,8 +8,8 @@
 // Description: Write-side sequence item carrying stimulus data (wdat) and
 //              DUT status (full) for the SynchronousFIFO testbench.
 //-----------------------------------------------------------------------------
-class SynchronousFIFOWriteSequenceItem extends uvm_sequence_item;
-    typedef SynchronousFIFOWriteSequenceItem this_type_t;
+class synchronous_fifo_write_sequence_item extends uvm_sequence_item;
+    typedef synchronous_fifo_write_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // Stimulus (randomised by sequence, driven by driver)
@@ -21,7 +21,7 @@ class SynchronousFIFOWriteSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     bit             full;
 
-    `uvm_object_utils_begin(SynchronousFIFOWriteSequenceItem)
+    `uvm_object_utils_begin(synchronous_fifo_write_sequence_item)
         `uvm_field_int(wdat, UVM_ALL_ON)
         `uvm_field_int(full, UVM_ALL_ON)
     `uvm_object_utils_end
@@ -29,9 +29,9 @@ class SynchronousFIFOWriteSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "SynchronousFIFOWriteSequenceItem");
+    function new(string name = "synchronous_fifo_write_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : SynchronousFIFOWriteSequenceItem
+endclass : synchronous_fifo_write_sequence_item
 `endif // __SYNCHRONOUSFIFOWRITESEQUENCEITEM__SVH

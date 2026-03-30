@@ -23,7 +23,7 @@
 //---------------------------------------------------------------------------
 // Directed Write Sequence
 //---------------------------------------------------------------------------
-class SynchronousFIFODirectedWriteSequence extends uvm_sequence #(SynchronousFIFOWriteSequenceItem);
+class SynchronousFIFODirectedWriteSequence extends uvm_sequence #(synchronous_fifo_write_sequence_item);
     typedef SynchronousFIFODirectedWriteSequence this_type_t;
     `uvm_object_utils(SynchronousFIFODirectedWriteSequence)
 
@@ -34,8 +34,8 @@ class SynchronousFIFODirectedWriteSequence extends uvm_sequence #(SynchronousFIF
     endfunction : new
 
     task send(bit [31:0] _wdat);
-        SynchronousFIFOWriteSequenceItem item;
-        item = SynchronousFIFOWriteSequenceItem::type_id::create("item");
+        synchronous_fifo_write_sequence_item item;
+        item = synchronous_fifo_write_sequence_item::type_id::create("item");
         start_item(item);
         item.wdat = _wdat;
         finish_item(item);
@@ -65,7 +65,7 @@ endclass : SynchronousFIFODirectedWriteSequence
 //---------------------------------------------------------------------------
 // Random Write Sequence
 //---------------------------------------------------------------------------
-class SynchronousFIFORandomWriteSequence extends uvm_sequence #(SynchronousFIFOWriteSequenceItem);
+class SynchronousFIFORandomWriteSequence extends uvm_sequence #(synchronous_fifo_write_sequence_item);
     typedef SynchronousFIFORandomWriteSequence this_type_t;
     `uvm_object_utils(SynchronousFIFORandomWriteSequence)
 
@@ -76,9 +76,9 @@ class SynchronousFIFORandomWriteSequence extends uvm_sequence #(SynchronousFIFOW
     endfunction : new
 
     virtual task body();
-        SynchronousFIFOWriteSequenceItem item;
+        synchronous_fifo_write_sequence_item item;
         repeat (num_writes) begin
-            item = SynchronousFIFOWriteSequenceItem::type_id::create("item");
+            item = synchronous_fifo_write_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("SynchronousFIFORandomWriteSequence", "Randomisation failed")
@@ -92,7 +92,7 @@ endclass : SynchronousFIFORandomWriteSequence
 //---------------------------------------------------------------------------
 // Read Sequence (always-ready)
 //---------------------------------------------------------------------------
-class SynchronousFIFOReadSequence extends uvm_sequence #(SynchronousFIFOReadSequenceItem);
+class SynchronousFIFOReadSequence extends uvm_sequence #(synchronous_fifo_read_sequence_item);
     typedef SynchronousFIFOReadSequence this_type_t;
     `uvm_object_utils(SynchronousFIFOReadSequence)
 
@@ -103,9 +103,9 @@ class SynchronousFIFOReadSequence extends uvm_sequence #(SynchronousFIFOReadSequ
     endfunction : new
 
     virtual task body();
-        SynchronousFIFOReadSequenceItem item;
+        synchronous_fifo_read_sequence_item item;
         repeat (num_reads) begin
-            item = SynchronousFIFOReadSequenceItem::type_id::create("item");
+            item = synchronous_fifo_read_sequence_item::type_id::create("item");
             start_item(item);
             item.rena       = 1'b1;
             item.rena_delay = 0;
@@ -119,7 +119,7 @@ endclass : SynchronousFIFOReadSequence
 //---------------------------------------------------------------------------
 // Backpressure Read Sequence (randomised rena toggling)
 //---------------------------------------------------------------------------
-class SynchronousFIFOBackpressureReadSequence extends uvm_sequence #(SynchronousFIFOReadSequenceItem);
+class SynchronousFIFOBackpressureReadSequence extends uvm_sequence #(synchronous_fifo_read_sequence_item);
     typedef SynchronousFIFOBackpressureReadSequence this_type_t;
     `uvm_object_utils(SynchronousFIFOBackpressureReadSequence)
 
@@ -130,9 +130,9 @@ class SynchronousFIFOBackpressureReadSequence extends uvm_sequence #(Synchronous
     endfunction : new
 
     virtual task body();
-        SynchronousFIFOReadSequenceItem item;
+        synchronous_fifo_read_sequence_item item;
         repeat (num_reads) begin
-            item = SynchronousFIFOReadSequenceItem::type_id::create("item");
+            item = synchronous_fifo_read_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("SynchronousFIFOBackpressureReadSequence", "Randomisation failed")
