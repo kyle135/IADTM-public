@@ -4,10 +4,10 @@
 //
 // Company:         It's All Digital To Me
 // Engineer:        Kyle D. Gilsdorf
-// Module Name:     APBInterface
+// Module Name:     apb_interface
 // Description:
 //---------------------------------------------------------------------------------------
-interface APBInterface
+interface apb_interface
 #(  //------------------------------//-------------------------------------------------------------
     // Parameter(s)                 // Description(s)
     //------------------------------//-------------------------------------------------------------
@@ -23,7 +23,7 @@ interface APBInterface
     //                              // normally connected directly to the system bus reset signal.
 );                                  // 
 
-    import APB_hdl_pkg::*;
+    import apb_hdl_pkg::*;
 
     //------------------------------//-------------------------------------------------------------
     // Interface Signals            // Description(s)
@@ -188,4 +188,4 @@ interface APBInterface
     end
     endtask : initialize_outputs
 
-endinterface : APBInterface
+endinterface : apb_interface

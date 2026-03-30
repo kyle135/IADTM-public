@@ -1,7 +1,7 @@
 //-------------------------------------------------------------------------------------------------
 // Company:         It's All Digital To Me
 // Engineer:        Kyle D. Gilsdorf
-// Module Name:     APBAgent
+// Module Name:     apb_agent
 // Description:     UVM Agent
 //-------------------------------------------------------------------------------------------------
 `ifndef __APBAGENT__SVH
@@ -9,21 +9,21 @@
 //-----------------------------------------------------------------------------
 // Agent
 //-----------------------------------------------------------------------------
-class  APBAgent extends uvm_agent;
-    typedef  APBAgent this_type_t;
-    `uvm_component_utils(APBAgent)
+class  apb_agent extends uvm_agent;
+    typedef  apb_agent this_type_t;
+    `uvm_component_utils(apb_agent)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    APBSequencer apb_sqr;
-    APBDriver    apb_drv;
-    APBMonitor   apb_mon;
+    apb_sequencer apb_sqr;
+    apb_driver    apb_drv;
+    apb_monitor   apb_mon;
  
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "APBAgent", uvm_component parent);
+    function new(string name = "apb_agent", uvm_component parent);
        super.new(name, parent);
     endfunction : new
  
@@ -33,8 +33,8 @@ class  APBAgent extends uvm_agent;
         // Create the driver with new() and not the factory. This is because we are not making 
         // any change to the Sequencer.
         apb_sqr =  new("apb_sqr", this); 
-        apb_drv =  APBDriver::type_id::create("apb_drv", this);
-        apb_mon =  APBMonitor::type_id::create("apb_mon", this);
+        apb_drv =  apb_driver::type_id::create("apb_drv", this);
+        apb_mon =  apb_monitor::type_id::create("apb_mon", this);
     endfunction : build_phase
  
     function void connect_phase(uvm_phase phase);
@@ -43,5 +43,5 @@ class  APBAgent extends uvm_agent;
        apb_drv.seq_item_port.connect(apb_sqr.seq_item_export);
     endfunction : connect_phase
 
- endclass :  APBAgent
+ endclass :  apb_agent
  `endif // __APBAGENT__SVH
