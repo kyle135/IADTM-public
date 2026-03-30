@@ -1,6 +1,6 @@
 //---------------------------------------------------------------------------------------
-//  File:        AXIM_BRAM.sv
-//  Module:      AXIM_BRAM
+//  File:        axim_bram.sv
+//  Module:      axim_bram
 //  Description: AXI Memory-Mapped to BRAM interface with AXI4-Lite protocol support.
 //               Handles AXI write/read address, data, and response channels for BRAM.
 //
@@ -30,7 +30,7 @@
 // State machines for AXI read/write channel handling
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module AXIM_BRAM
+module axim_bram
 #(  //--------------------------------------//-------------------------------------------
     // Parmeters                            // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -385,7 +385,7 @@ module AXIM_BRAM
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    SimpleDualPortMemory
+    simple_dual_port_memory
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
