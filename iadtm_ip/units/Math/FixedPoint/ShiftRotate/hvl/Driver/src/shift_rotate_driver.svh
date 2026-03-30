@@ -1,8 +1,8 @@
 `ifndef __SHIFTROTATEDRIVER__SVH
     `define __SHIFTROTATEDRIVER__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : ShiftRotateDriver                                             ║
-// ║ Description : UVM driver for the ShiftRotate testbench. Receives            ║
+// ║ Module Name : shift_rotate_driver                                             ║
+// ║ Description : UVM driver for the shift_rotate testbench. Receives            ║
 // ║               ShiftRotateSequenceItems from the sequencer, drives           ║
 // ║               a/shift_direction/shift_amount/shift_type onto the shared     ║
 // ║               interface, triggers the capture event for the monitor, and    ║
@@ -15,16 +15,16 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class ShiftRotateDriver extends uvm_driver #(ShiftRotateSequenceItem);
-    typedef ShiftRotateDriver this_type_t;
-    `uvm_component_utils(ShiftRotateDriver)
+class shift_rotate_driver extends uvm_driver #(shift_rotate_sequence_item);
+    typedef shift_rotate_driver this_type_t;
+    `uvm_component_utils(shift_rotate_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual ShiftRotateInterface                 intf;
-    ShiftRotateConfig                            cfg;
-    uvm_analysis_port #(ShiftRotateSequenceItem) in_ap;
+    virtual shift_rotate_interface                 intf;
+    shift_rotate_config                            cfg;
+    uvm_analysis_port #(shift_rotate_sequence_item) in_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -36,10 +36,10 @@ class ShiftRotateDriver extends uvm_driver #(ShiftRotateSequenceItem);
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual ShiftRotateInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("ShiftRotateDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(ShiftRotateConfig)::get(this, "", "ShiftRotateConfig", cfg))
-            `uvm_fatal("ShiftRotateDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual shift_rotate_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("shift_rotate_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(shift_rotate_config)::get(this, "", "shift_rotate_config", cfg))
+            `uvm_fatal("shift_rotate_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -47,14 +47,14 @@ class ShiftRotateDriver extends uvm_driver #(ShiftRotateSequenceItem);
     endtask : run_phase
 
     virtual task drive();
-        ShiftRotateSequenceItem item;
+        shift_rotate_sequence_item item;
         // Initialise interface to known state
         intf.drive_inputs('d0, 1'b0, 'd0, 2'b00);
 
         forever begin
             seq_item_port.get_next_item(item);
 
-            `uvm_info("ShiftRotateDriver", item.sprint(), UVM_HIGH)
+            `uvm_info("shift_rotate_driver", item.sprint(), UVM_HIGH)
 
             // Drive stimulus
             intf.drive_inputs(item.a, item.shift_direction, item.shift_amount, item.shift_type);
@@ -67,5 +67,5 @@ class ShiftRotateDriver extends uvm_driver #(ShiftRotateSequenceItem);
         end
     endtask : drive
 
-endclass : ShiftRotateDriver
+endclass : shift_rotate_driver
 `endif // __SHIFTROTATEDRIVER__SVH

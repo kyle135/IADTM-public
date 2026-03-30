@@ -1,8 +1,8 @@
 `ifndef __SHIFTROTATETEST__SVH
     `define __SHIFTROTATETEST__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : ShiftRotateTest                                               ║
-// ║ Description : UVM test for the ShiftRotate verification environment.        ║
+// ║ Module Name : shift_rotate_test                                               ║
+// ║ Description : UVM test for the shift_rotate verification environment.        ║
 // ║               Creates the configuration, publishes it, then runs two        ║
 // ║               sequences back-to-back:                                       ║
 // ║                 1. ShiftRotateDirectedSequence — boundary vectors.          ║
@@ -15,20 +15,20 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class ShiftRotateTest extends uvm_test;
-    typedef ShiftRotateTest this_type_t;
-    `uvm_component_utils(ShiftRotateTest)
+class shift_rotate_test extends uvm_test;
+    typedef shift_rotate_test this_type_t;
+    `uvm_component_utils(shift_rotate_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    ShiftRotateEnvironment env;
-    ShiftRotateConfig      cfg;
+    shift_rotate_environment env;
+    shift_rotate_config      cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "ShiftRotateTest", uvm_component parent);
+    function new(string name = "shift_rotate_test", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
@@ -36,15 +36,15 @@ class ShiftRotateTest extends uvm_test;
         super.build_phase(phase);
 
         // Create and publish configuration
-        cfg = ShiftRotateConfig::type_id::create("cfg");
-        cfg.DUT       = "ShiftRotate";
+        cfg = shift_rotate_config::type_id::create("cfg");
+        cfg.DUT       = "shift_rotate";
         cfg.D         = 32;
         cfg.S         = 5;
         cfg.num_tests = 1000;
 
-        uvm_config_db#(ShiftRotateConfig)::set(this, "*", "ShiftRotateConfig", cfg);
+        uvm_config_db#(shift_rotate_config)::set(this, "*", "shift_rotate_config", cfg);
 
-        env = ShiftRotateEnvironment::type_id::create("env", this);
+        env = shift_rotate_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -54,12 +54,12 @@ class ShiftRotateTest extends uvm_test;
         phase.raise_objection(this);
 
         // ── Phase 1: Directed boundary / corner-case vectors ────
-        `uvm_info("ShiftRotateTest", "Starting directed sequence (boundary tests)", UVM_LOW)
+        `uvm_info("shift_rotate_test", "Starting directed sequence (boundary tests)", UVM_LOW)
         dseq = ShiftRotateDirectedSequence::type_id::create("dseq");
         dseq.start(env.agt.sqr);
 
         // ── Phase 2: Random vectors ─────────────────────────────
-        `uvm_info("ShiftRotateTest", $sformatf("Starting random sequence (%0d vectors)", cfg.num_tests), UVM_LOW)
+        `uvm_info("shift_rotate_test", $sformatf("Starting random sequence (%0d vectors)", cfg.num_tests), UVM_LOW)
         rseq = ShiftRotateRandomSequence::type_id::create("rseq");
         rseq.num_tests = cfg.num_tests;
         rseq.start(env.agt.sqr);
@@ -68,5 +68,5 @@ class ShiftRotateTest extends uvm_test;
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : ShiftRotateTest
+endclass : shift_rotate_test
 `endif // __SHIFTROTATETEST__SVH

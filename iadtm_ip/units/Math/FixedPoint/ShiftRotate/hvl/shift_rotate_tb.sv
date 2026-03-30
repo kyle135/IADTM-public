@@ -1,20 +1,20 @@
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : ShiftRotate_tb                                                ║
-// ║ Description : UVM test-bench top for ShiftRotate module.                    ║
+// ║ Module Name : shift_rotate_tb                                                ║
+// ║ Description : UVM test-bench top for shift_rotate module.                    ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 `timescale 1ns/1ps
 `include "uvm_macros.svh"
-module ShiftRotate_tb;
+module shift_rotate_tb;
     import uvm_pkg::*;
-    import ShiftRotateHDL_pkg::*;
+    import shift_rotate_hdl_pkg::*;
 
     parameter int D = 32;
     parameter int S = $clog2(D);
 
-    ShiftRotateInterface #(.D(D), .S(S)) intf ();
+    shift_rotate_interface #(.D(D), .S(S)) intf ();
 
-    ShiftRotate #(
+    shift_rotate #(
         .D   (D),
         .S   (S),
         .TOP ("RTL")
@@ -28,11 +28,11 @@ module ShiftRotate_tb;
 
     initial begin
         $dumpfile("testbench.vcd");
-        $dumpvars(0, ShiftRotate_tb);
+        $dumpvars(0, shift_rotate_tb);
     end
 
     initial begin
-        uvm_config_db #(virtual ShiftRotateInterface)::set(null, "*", "intf", intf);
-        run_test("ShiftRotateTest");
+        uvm_config_db #(virtual shift_rotate_interface)::set(null, "*", "intf", intf);
+        run_test("shift_rotate_test");
     end
 endmodule

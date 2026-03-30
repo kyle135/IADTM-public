@@ -1,10 +1,9 @@
-`ifndef __SHIFTROTATECONFIG__SVH
-    `define __SHIFTROTATECONFIG__SVH
+`ifndef __SHIFTROTATEAGENT__SVH
+    `define __SHIFTROTATEAGENT__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : ShiftRotateConfig                                             ║
-// ║ Description : Configuration object shared across the UVM environment.       ║
-// ║               Contains DUT metadata and the capture event used to           ║
-// ║               synchronise the combinational driver → monitor handshake.     ║
+// ║ Module Name : shift_rotate_agent                                              ║
+// ║ Description : UVM agent that encapsulates the sequencer, driver, and        ║
+// ║               monitor for the shift_rotate verification environment.         ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 //-----------------------------------------------------------------------------
@@ -13,26 +12,35 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class ShiftRotateConfig extends uvm_object;
-    typedef ShiftRotateConfig this_type_t;
-    `uvm_object_utils(ShiftRotateConfig)
+class shift_rotate_agent extends uvm_agent;
+    typedef shift_rotate_agent this_type_t;
+    `uvm_component_utils(shift_rotate_agent)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    string    DUT       = "ShiftRotate";
-    integer   D         = 32;
-    integer   S         = 5;
-    integer   num_tests = 1000;
-    uvm_event capture;
+    shift_rotate_sequencer sqr;
+    shift_rotate_driver    drv;
+    shift_rotate_monitor   mtr;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "ShiftRotateConfig");
-        super.new(name);
-        capture = new("capture");
+    function new(string name, uvm_component parent);
+        super.new(name, parent);
     endfunction : new
 
-endclass : ShiftRotateConfig
-`endif // __SHIFTROTATECONFIG__SVH
+    function void build_phase(uvm_phase phase);
+        super.build_phase(phase);
+        sqr = shift_rotate_sequencer::type_id::create("sqr", this);
+        drv = shift_rotate_driver::type_id::create("drv", this);
+        mtr = shift_rotate_monitor::type_id::create("mtr", this);
+    endfunction : build_phase
+
+    function void connect_phase(uvm_phase phase);
+        super.connect_phase(phase);
+        drv.seq_item_port.connect(sqr.seq_item_export);
+    endfunction : connect_phase
+
+endclass : shift_rotate_agent
+`endif // __SHIFTROTATEAGENT__SVH

@@ -1,8 +1,8 @@
 `ifndef __SHIFTROTATEMONITOR__SVH
     `define __SHIFTROTATEMONITOR__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : ShiftRotateMonitor                                            ║
-// ║ Description : UVM monitor for the ShiftRotate testbench. Waits for the      ║
+// ║ Module Name : shift_rotate_monitor                                            ║
+// ║ Description : UVM monitor for the shift_rotate testbench. Waits for the      ║
 // ║               capture event from the driver, allows 1 time-unit for         ║
 // ║               combinational propagation, then samples outputs from the DUT  ║
 // ║               via the shared interface and publishes a ShiftRotateSeq­Item  ║
@@ -15,31 +15,31 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class ShiftRotateMonitor extends uvm_monitor;
-    typedef ShiftRotateMonitor this_type_t;
-    `uvm_component_utils(ShiftRotateMonitor)
+class shift_rotate_monitor extends uvm_monitor;
+    typedef shift_rotate_monitor this_type_t;
+    `uvm_component_utils(shift_rotate_monitor)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual ShiftRotateInterface                 intf;
-    ShiftRotateConfig                            cfg;
-    uvm_analysis_port #(ShiftRotateSequenceItem) out_ap;
+    virtual shift_rotate_interface                 intf;
+    shift_rotate_config                            cfg;
+    uvm_analysis_port #(shift_rotate_sequence_item) out_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "ShiftRotateMonitor", uvm_component parent);
+    function new(string name = "shift_rotate_monitor", uvm_component parent);
         super.new(name, parent);
         out_ap = new("out_ap", this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(ShiftRotateConfig)::get(this, "", "ShiftRotateConfig", cfg))
-            `uvm_fatal("ShiftRotateMonitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
-        if (!uvm_config_db#(virtual ShiftRotateInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("ShiftRotateMonitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(shift_rotate_config)::get(this, "", "shift_rotate_config", cfg))
+            `uvm_fatal("shift_rotate_monitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual shift_rotate_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("shift_rotate_monitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -47,11 +47,11 @@ class ShiftRotateMonitor extends uvm_monitor;
     endtask : run_phase
 
     virtual task monitor();
-        ShiftRotateSequenceItem item;
+        shift_rotate_sequence_item item;
 
         forever begin
             cfg.capture.wait_trigger();
-            item = ShiftRotateSequenceItem::type_id::create("item");
+            item = shift_rotate_sequence_item::type_id::create("item");
 
             // Wait 1 time-unit for combinational logic to settle
             #1;
@@ -65,10 +65,10 @@ class ShiftRotateMonitor extends uvm_monitor;
             // Capture DUT output
             item.c = intf.c;
 
-            `uvm_info("ShiftRotateMonitor", item.sprint(), UVM_HIGH)
+            `uvm_info("shift_rotate_monitor", item.sprint(), UVM_HIGH)
             out_ap.write(item);
         end
     endtask : monitor
 
-endclass : ShiftRotateMonitor
+endclass : shift_rotate_monitor
 `endif // __SHIFTROTATEMONITOR__SVH

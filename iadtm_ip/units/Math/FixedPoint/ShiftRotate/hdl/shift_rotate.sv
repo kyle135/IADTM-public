@@ -4,7 +4,7 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   ShiftRotate
+// Unit Name:   shift_rotate
 // Modeling:    Dataflow
 // Description: Parameterised D-bit barrel shifter / rotator. Supports three
 //              operation types (logical, arithmetic, circular) in both
@@ -33,7 +33,7 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype none
-module ShiftRotate
+module shift_rotate
 #(  //----------------------------------//-----------------------------------------------
     // Parameter(s)                     // Description(s)
     //----------------------------------//-----------------------------------------------
@@ -101,5 +101,5 @@ module ShiftRotate
         endcase
     end
 
-endmodule : ShiftRotate
+endmodule : shift_rotate
 `default_nettype wire
