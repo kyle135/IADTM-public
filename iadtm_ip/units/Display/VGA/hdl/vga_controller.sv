@@ -1,7 +1,7 @@
 
 
 `default_nettype none
-module VGAController
+module vga_controller
 #(  //----------------------------------//-------------------------------------
     // Parameter(s)                     // Description(s)
     //----------------------------------//-------------------------------------
@@ -21,9 +21,9 @@ module VGAController
     output wire [9:0] oCoord_X,
     output wire [9:0] oCoord_Y,
     //----------------------------------//-------------------------------------
-    // External VGA Interface           // Description(s)
+    // External vga Interface           // Description(s)
     //----------------------------------//-------------------------------------
-    //	VGA Side
+    //	vga Side
     output wire [9:0] oVGA_R,
     output wire [9:0] oVGA_G,
     output wire [9:0] oVGA_B,
@@ -37,4 +37,4 @@ module VGAController
 
 
 
-endmodule : VGAController
+endmodule : vga_controller
