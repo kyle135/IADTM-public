@@ -20,13 +20,13 @@ AXIM_UART_MODELS := \
     DataFlow \
     Structural
 
-AXIM_UART_TOPS := AXIM_UART
+AXIM_UART_TOPS := axim_uart
 
-include $(IADTM_DIRECTORY)/units/AXIM/AXIM_Master_BFM/inc/AXIM_Master_BFM_filelist.mk
+include $(IADTM_DIRECTORY)/units/AXIM/axim_master_bfm/inc/axim_master_bfm_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
-    $(AXIM_UART_HVL_DIRECTORY)/CModel/UART.c
+    $(AXIM_UART_HVL_DIRECTORY)/CModel/uart.c
 ALL_C_INCLUDE += \
     $(AXIM_UART_HVL_DIRECTORY)/CModel
 #----------------------------------------------------------------------------------------
@@ -36,13 +36,13 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 ALL_VERILOG_HDL_FILES     += \
-	$(AXIM_UART_HDL_DIRECTORY)/AXIM_UART_ParallelToSerial.sv \
-	$(AXIM_UART_HDL_DIRECTORY)/AXIM_UART_SerialToParallel.sv \
-	$(AXIM_UART_HDL_DIRECTORY)/AXIM_UART_TimingGenerator.sv \
-	$(AXIM_UART_HDL_DIRECTORY)/AXIM_UART_Transmitter.sv \
-	$(AXIM_UART_HDL_DIRECTORY)/AXIM_UART_Receiver.sv \
-    $(AXIM_UART_HDL_DIRECTORY)/AXIM_UART.sv
+	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_parallel_to_serial.sv \
+	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_serial_to_parallel.sv \
+	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_timing_generator.sv \
+	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_transmitter.sv \
+	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_receiver.sv \
+    $(AXIM_UART_HDL_DIRECTORY)/axim_uart.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
 ALL_VERILOG_HVL_FILES      += \
-	$(AXIM_UART_HVL_DIRECTORY)/AXIM_UART_tb.sv
+	$(AXIM_UART_HVL_DIRECTORY)/axim_uart_tb.sv

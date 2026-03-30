@@ -1,6 +1,6 @@
 
 `default_nettype none
-module AXIM_UART_Receiver
+module axim_uart_receiver
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -21,7 +21,7 @@ module AXIM_UART_Receiver
     input  wire        capture,              // Capture signal
     input  wire        rx_clk,                // Receive clock signal
     //--------------------------------------//-------------------------------------------
-    // External UART Signals                // Descriptions
+    // External uart Signals                // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire RTS,                        // Request to Send
     output reg  CTS,                        // Clear to Send
@@ -36,7 +36,7 @@ module AXIM_UART_Receiver
     //-----------------------------------------------------------------------------------
     // Type definitions
     //-----------------------------------------------------------------------------------
-    // The state machine for the UART receiver requires a start state for the start-bit 
+    // The state machine for the uart receiver requires a start state for the start-bit 
     // and a data state for receiving the data along with a stop state for terminating
     // the transfer.
     //                                P
@@ -91,10 +91,10 @@ module AXIM_UART_Receiver
                     state_c = START;
                 end
             end
-            // The UART data transmission line is normally held at a high voltage level 
+            // The uart data transmission line is normally held at a high voltage level 
             // when it’s not transmitting data. To start the transfer of data, the 
-            // transmitting UART pulls the transmission line from high to low for one (1)
-            // clock cycle. When the receiving UART detects the high to low voltage 
+            // transmitting uart pulls the transmission line from high to low for one (1)
+            // clock cycle. When the receiving uart detects the high to low voltage 
             // transition, it begins reading the bits in the data frame at the frequency 
             // of the baud rate.                
             START: begin
@@ -119,13 +119,13 @@ module AXIM_UART_Receiver
                 end
             end
             // Parity describes the evenness or oddness of a number. The parity bit is 
-            // a way for the receiving UART to tell if any data has changed during 
+            // a way for the receiving uart to tell if any data has changed during 
             // transmission. Bits can be changed by electromagnetic radiation, mismatched
             // baud rates, or long-distance data transfers.
             PARITY: begin
 
             end
-            // To signal the end of the data packet, the sending UART drives the data 
+            // To signal the end of the data packet, the sending uart drives the data 
             // transmission line from a low voltage to a high voltage for one (1) to two
             // (2) bit(s) duration.
             STOP: begin
@@ -168,7 +168,7 @@ module AXIM_UART_Receiver
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------    
-    AXIM_UART_SerialToParallel
+    axim_uart_serial_to_parallel
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
@@ -194,6 +194,6 @@ module AXIM_UART_Receiver
 
 
 
-endmodule : AXIM_UART_Receiver
+endmodule : axim_uart_receiver
 `default_nettype wire
 
