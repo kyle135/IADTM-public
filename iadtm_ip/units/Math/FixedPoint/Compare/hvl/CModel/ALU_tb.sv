@@ -5,7 +5,7 @@
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
 `timescale 1ns / 1ps
-module ALU_tb
+module alu_tb
 #(  //-------------------------------------------------------------------------
     // Parameter(s)
     //-------------------------------------------------------------------------
@@ -13,8 +13,8 @@ module ALU_tb
     parameter integer O     = $clog2(N)
 );
     import uvm_pkg::*;
-    import MIPS32_1_hdl_pkg::*;
-    import ALU_hvl_pkg::*;
+    import mips32_1_hdl_pkg::*;
+    import alu_hvl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -59,7 +59,7 @@ module ALU_tb
         alu_intf.GPR_c = 32'h0;
         instr = make_rtype(funct, rs, rt, rd, 5'd0);
         alu_intf.Instruction = instr;
-        alu_intf.ProgramCounter += 4;
+        alu_intf.program_counter += 4;
 
         // Compute expected
         sa = a_val; sb = b_val;
@@ -128,7 +128,7 @@ module ALU_tb
         alu_intf.GPR_c = 32'h0;
         instr = make_rtype(funct, 5'd0, 5'd2, 5'd3, shamt); // rs=0 per spec for shifts
         alu_intf.Instruction = instr;
-        alu_intf.ProgramCounter += 4;
+        alu_intf.program_counter += 4;
 
         case (funct)
             6'h00: exp = src << shamt;                       // SLL
@@ -151,7 +151,7 @@ module ALU_tb
         end
     endtask
 
-    // Multiply / Divide
+    // multiply / divide
     task automatic do_mult_div(input logic [5:0] funct);
         logic [31:0] a_val, b_val;
         logic signed [31:0] sa, sb;
@@ -170,7 +170,7 @@ module ALU_tb
         alu_intf.GPR_c = 32'h0;
         instr = make_rtype(funct, 5'd1, 5'd2, 5'd0, 5'd0);
         alu_intf.Instruction = instr;
-        alu_intf.ProgramCounter += 4;
+        alu_intf.program_counter += 4;
 
         sa = a_val; sb = b_val;
         sprod = sa * sb;
@@ -216,15 +216,15 @@ module ALU_tb
     //---------------------------------------------------------------------------------------------
     // UVM Test Bench Components
     //---------------------------------------------------------------------------------------------
-    //    ALUConfig    alu_cfg;               // The ALU Confgiuration Object.
+    //    ALUConfig    alu_cfg;               // The alu Confgiuration Object.
     ALUInterface alu_intf(clk);         // Interface to connect DUT to UVM test
 
     //---------------------------------------------------------------------------------------------
-    // UVM Test Start / Random ALU Instruction Tests
+    // UVM Test Start / Random alu Instruction Tests
     //---------------------------------------------------------------------------------------------
     initial begin
-        $dumpfile("ALU.vcd");
-        $dumpvars(0, ALU_tb);
+        $dumpfile("alu.vcd");
+        $dumpvars(0, alu_tb);
         $dumpon;
 
         alu_intf.rstn = 1'b0;
@@ -248,17 +248,17 @@ module ALU_tb
             repeat (iterations) do_shift(shift_list[i]);
         end
 
-        // Multiply / Divide
+        // multiply / divide
         foreach (mult_div_list[i]) begin
             repeat (iterations) do_mult_div(mult_div_list[i]);
         end
 
-        $display("ALU randomized test complete. Errors=%0d", error_count);
+        $display("alu randomized test complete. Errors=%0d", error_count);
         if (error_count==0) $display("PASS");
         else $display("FAIL");
         #20;
         $finish;
     end
 
-endmodule : ALU_tb
+endmodule : alu_tb
 
