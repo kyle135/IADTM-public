@@ -3,35 +3,36 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM testbench top for the FixedPointMultiply integration
-//              wrapper. Reuses the Multiply sub-module UVM infrastructure
-//              (MultiplyHDL_pkg) to verify that the wrapper correctly
-//              passes parameters and ports to the inner Multiply module.
+// Description: UVM testbench top for the fixed_point_shift_rotate integration
+//              wrapper. Reuses the shift_rotate sub-module UVM infrastructure
+//              (shift_rotate_hdl_pkg) to verify that the wrapper correctly
+//              passes parameters and ports to the inner shift_rotate module.
 //-----------------------------------------------------------------------------
 `timescale 1ns/1ps
 `include "uvm_macros.svh"
-module FixedPointMultiply_tb;
+module fixed_point_shift_rotate_tb;
     import uvm_pkg::*;
-    import MultiplyHDL_pkg::*;
+    import shift_rotate_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
     //-------------------------------------------------------------------------
     parameter int D = 32;
-    parameter int R = 2*D;
+    parameter int S = $clog2(D);
 
     //-------------------------------------------------------------------------
-    // Interface — reuse Multiply's interface (identical port set)
+    // Interface — reuse shift_rotate's interface (identical port set)
     //-------------------------------------------------------------------------
-    MultiplyInterface intf();
+    shift_rotate_interface intf();
 
     //-------------------------------------------------------------------------
-    // DUT — FixedPointMultiply wrapper (not the raw Multiply module)
+    // DUT — fixed_point_shift_rotate wrapper (not the raw shift_rotate module)
     //-------------------------------------------------------------------------
-    FixedPointMultiply #(.D(D), .R(R), .TOP("RTL")) u_dut (
+    fixed_point_shift_rotate #(.D(D), .S(S), .TOP("RTL")) u_dut (
         .a               ( intf.a               ),
-        .b               ( intf.b               ),
-        .signed_unsigned ( intf.signed_unsigned ),
+        .shift_direction ( intf.shift_direction ),
+        .shift_amount    ( intf.shift_amount    ),
+        .shift_type      ( intf.shift_type      ),
         .c               ( intf.c               )
     );
 
@@ -40,12 +41,12 @@ module FixedPointMultiply_tb;
     //-------------------------------------------------------------------------
     initial begin
         $dumpfile("testbench.vcd");
-        $dumpvars(0, FixedPointMultiply_tb);
+        $dumpvars(0, fixed_point_shift_rotate_tb);
     end
 
     initial begin
-        uvm_config_db#(virtual MultiplyInterface)::set(null, "*", "intf", intf);
-        run_test("MultiplyTest");
+        uvm_config_db#(virtual shift_rotate_interface)::set(null, "*", "intf", intf);
+        run_test("shift_rotate_test");
     end
 
-endmodule : FixedPointMultiply_tb
+endmodule : fixed_point_shift_rotate_tb
