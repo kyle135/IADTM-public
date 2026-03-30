@@ -1,10 +1,10 @@
 //---------------------------------------------------------------------------------------
-// File        : APBSlaveMemory.sv
+// File        : apb_slave_memory.sv
 // Author      : Kyle D. Gilsdorf
 // Company     : It's All Digital To Me
 // License     : Creative Commons Attribution 4.0 International (c) 2018
 // Description :
-//   - APBSlaveMemory is a parameterizable memory module for the AMBA APB bus.
+//   - apb_slave_memory is a parameterizable memory module for the AMBA APB bus.
 //   - Supports configurable data width, depth, address width, and byte lanes.
 //   - Implements APB protocol state machine for read/write/idle/error handling.
 //   - Supports byte-wise write strobes and read-modify-write for partial writes.
@@ -22,7 +22,7 @@
 //   MEMINIT_FILE - Optional memory initialization file for SimpleMemory
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module APBSlaveMemory
+module apb_slave_memory
 #(  //----------------------------------//-----------------------------------------------
     // Parameter(s)                     // Description(s)
     //----------------------------------//-----------------------------------------------
@@ -53,7 +53,7 @@ module APBSlaveMemory
     output reg          pslverr         // Transfer failure
 );
 
-    import APB_hdl_pkg::*;
+    import apb_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Parameters and typedefs
@@ -169,5 +169,5 @@ module APBSlaveMemory
         .rena         ( prden       ), // [I][1] Read Enable
         .rdat         ( prdata      ));// [O][D] Read Data
 
-endmodule : APBSlaveMemory
+endmodule : apb_slave_memory
 `default_nettype wire
