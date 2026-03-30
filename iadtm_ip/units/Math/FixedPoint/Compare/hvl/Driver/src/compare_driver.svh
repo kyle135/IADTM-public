@@ -5,21 +5,21 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM driver for the Compare testbench. Receives sequence items,
+// Description: UVM driver for the compare testbench. Receives sequence items,
 //              drives a/b/signed_unsigned onto the interface, triggers the
 //              capture event for the monitor, and publishes stimulus to the
 //              scoreboard via in_ap.
 //-----------------------------------------------------------------------------
-class CompareDriver extends uvm_driver #(CompareSequenceItem);
-    typedef CompareDriver this_type_t;
-    `uvm_component_utils(CompareDriver)
+class compare_driver extends uvm_driver #(compare_sequence_item);
+    typedef compare_driver this_type_t;
+    `uvm_component_utils(compare_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual CompareInterface                    intf;
-    CompareConfig                               cfg;
-    uvm_analysis_port #(CompareSequenceItem)    in_ap;
+    virtual compare_interface                    intf;
+    compare_config                               cfg;
+    uvm_analysis_port #(compare_sequence_item)    in_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -31,10 +31,10 @@ class CompareDriver extends uvm_driver #(CompareSequenceItem);
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual CompareInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("CompareDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(CompareConfig)::get(this, "", "CompareConfig", cfg))
-            `uvm_fatal("CompareDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual compare_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("compare_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(compare_config)::get(this, "", "compare_config", cfg))
+            `uvm_fatal("compare_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -42,12 +42,12 @@ class CompareDriver extends uvm_driver #(CompareSequenceItem);
     endtask : run_phase
 
     virtual task drive();
-        CompareSequenceItem item;
+        compare_sequence_item item;
         intf.drive_inputs('d0, 'd0, 1'b0);
 
         forever begin
             seq_item_port.get_next_item(item);
-            `uvm_info("CompareDriver", item.sprint(), UVM_HIGH)
+            `uvm_info("compare_driver", item.sprint(), UVM_HIGH)
 
             intf.drive_inputs(item.a, item.b, item.signed_unsigned);
 
@@ -58,5 +58,5 @@ class CompareDriver extends uvm_driver #(CompareSequenceItem);
         end
     endtask : drive
 
-endclass : CompareDriver
+endclass : compare_driver
 `endif // __COMPAREDRIVER__SVH

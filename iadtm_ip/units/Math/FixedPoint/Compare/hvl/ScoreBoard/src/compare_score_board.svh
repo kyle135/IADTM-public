@@ -5,25 +5,25 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM scoreboard for the Compare module. Computes expected
+// Description: UVM scoreboard for the compare module. Computes expected
 //              gt, eq, lt results for both signed and unsigned modes.
 //              Checks mutual exclusivity of output flags.
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_out)
-class CompareScoreBoard extends uvm_scoreboard;
-    typedef CompareScoreBoard this_type_t;
-    `uvm_component_utils(CompareScoreBoard)
+class compare_score_board extends uvm_scoreboard;
+    typedef compare_score_board this_type_t;
+    `uvm_component_utils(compare_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    CompareConfig                      cfg;
-    uvm_analysis_imp #(CompareSequenceItem, CompareScoreBoard) in_imp;
-    uvm_analysis_imp_out #(CompareSequenceItem, CompareScoreBoard) out_imp;
+    compare_config                      cfg;
+    uvm_analysis_imp #(compare_sequence_item, compare_score_board) in_imp;
+    uvm_analysis_imp_out #(compare_sequence_item, compare_score_board) out_imp;
 
     // Storage
-    CompareSequenceItem in_queue[$];
-    CompareSequenceItem out_queue[$];
+    compare_sequence_item in_queue[$];
+    compare_sequence_item out_queue[$];
 
     // Counters
     int unsigned pass_count;
@@ -73,28 +73,28 @@ class CompareScoreBoard extends uvm_scoreboard;
         super.build_phase(phase);
         in_imp  = new("in_imp",  this);
         out_imp = new("out_imp", this);
-        if (!uvm_config_db#(CompareConfig)::get(this, "", "CompareConfig", cfg))
-            `uvm_fatal(get_name(), "Failed to get CompareConfig from config_db")
+        if (!uvm_config_db#(compare_config)::get(this, "", "compare_config", cfg))
+            `uvm_fatal(get_name(), "Failed to get compare_config from config_db")
         pass_count = 0;
         fail_count = 0;
     endfunction : build_phase
 
     // Receive stimulus from driver
-    function void write(CompareSequenceItem item);
+    function void write(compare_sequence_item item);
         in_queue.push_back(item);
         check_results();
     endfunction : write
 
     // Receive outputs from monitor
-    function void write_out(CompareSequenceItem item);
+    function void write_out(compare_sequence_item item);
         out_queue.push_back(item);
         check_results();
     endfunction : write_out
 
-    // Compare when both queues have data
+    // compare when both queues have data
     function void check_results();
-        CompareSequenceItem in_item;
-        CompareSequenceItem out_item;
+        compare_sequence_item in_item;
+        compare_sequence_item out_item;
         bit gt_exp, eq_exp, lt_exp;
 
         while (in_queue.size() > 0 && out_queue.size() > 0) begin
@@ -167,5 +167,5 @@ class CompareScoreBoard extends uvm_scoreboard;
             `uvm_info(get_name(), "TEST PASSED", UVM_LOW)
     endfunction : report_phase
 
-endclass : CompareScoreBoard
+endclass : compare_score_board
 `endif // __COMPARESCOREBOARD__SVH
