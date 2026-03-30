@@ -1,6 +1,6 @@
 # FIFO\_To\_AXIS
 
-A parameterizable bridge that reads data from a standard FIFO interface and outputs it on an AXI-Stream (AXIS) interface with proper `tvalid`/`tready` handshaking. Uses an internal `AXIS_Buffer` for single-word pipeline buffering, ensuring zero-bubble throughput when the downstream slave is always ready.
+A parameterizable bridge that reads data from a standard FIFO interface and outputs it on an AXI-Stream (AXIS) interface with proper `tvalid`/`tready` handshaking. Uses an internal `axis_buffer` for single-word pipeline buffering, ensuring zero-bubble throughput when the downstream slave is always ready.
 
 ## Parameters
 
@@ -23,13 +23,13 @@ A parameterizable bridge that reads data from a standard FIFO interface and outp
 
 ## Architecture
 
-The module is a thin adapter layer: it generates `fifo_rena` from FIFO status and buffer readiness, then delegates all AXI-Stream valid/ready handshaking to the `AXIS_Buffer` sub-module.
+The module is a thin adapter layer: it generates `fifo_rena` from FIFO status and buffer readiness, then delegates all AXI-Stream valid/ready handshaking to the `axis_buffer` sub-module.
 
 ```mermaid
 flowchart LR
-    subgraph FIFO_To_AXIS
+    subgraph fifo_to_axis
         rena_logic["fifo_rena =\n~fifo_empty &\nfifo_ready"]
-        BUF["AXIS_Buffer"]
+        BUF["axis_buffer"]
     end
 
     FIFO["Upstream\nFIFO"] -- "fifo_rdata[AXD-1:0]" --> BUF
@@ -44,7 +44,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    A[FIFO\nfifo_rdata] -->|~fifo_empty| B[AXIS_Buffer\naxis_in]
+    A[FIFO\nfifo_rdata] -->|~fifo_empty| B[axis_buffer\naxis_in]
     B -->|axis_in_ready\nfifo_ready| C{fifo_rena\nlogic}
     C -->|fifo_rena| A
     B -->|axis_out_valid\naxis_tvalid| D[AXI-Stream\nOutput]
@@ -54,7 +54,7 @@ flowchart LR
 
 ### AXIS\_Buffer State Machine
 
-The `AXIS_Buffer` sub-module implements a 2-state FSM for single-word pipeline buffering:
+The `axis_buffer` sub-module implements a 2-state FSM for single-word pipeline buffering:
 
 ```mermaid
 stateDiagram-v2
@@ -73,8 +73,8 @@ stateDiagram-v2
 ```mermaid
 sequenceDiagram
     participant FIFO as Upstream FIFO
-    participant Bridge as FIFO_To_AXIS
-    participant Buffer as AXIS_Buffer
+    participant Bridge as fifo_to_axis
+    participant Buffer as axis_buffer
     participant Slave as AXIS Slave
 
     Note over FIFO: fifo_empty deasserts
@@ -95,7 +95,7 @@ sequenceDiagram
 
 ```mermaid
 graph TD
-    A[FIFO_To_AXIS] --> B[AXIS_Buffer]
+    A[fifo_to_axis] --> B[axis_buffer]
     B --> B1["2-state FSM\n(IDLE / STORE)"]
     B --> B2["Single-word\ndata register"]
 ```
@@ -108,7 +108,7 @@ The read enable is generated combinationally:
 fifo_rena = ~fifo_empty & fifo_ready
 ```
 
-Where `fifo_ready` is the `axis_in_ready` output of the `AXIS_Buffer`:
+Where `fifo_ready` is the `axis_in_ready` output of the `axis_buffer`:
 
 ```
 axis_in_ready = ~axis_store_valid | (axis_out_ready & axis_store_valid)
@@ -124,16 +124,16 @@ This ensures the FIFO is only read when:
 
 ```mermaid
 graph TD
-    TB["FIFO_To_AXIS_uvm_tb"]
-    TB --> INTF["FIFO_To_AXISInterface"]
+    TB["fifo_to_axis_uvm_tb"]
+    TB --> INTF["fifo_to_axis_interface"]
     TB --> FIFO_INST["AsynchronousFIFO\n(stimulus FIFO)"]
-    TB --> DUT["FIFO_To_AXIS\n(DUT)"]
-    TB --> UVM["run_test\n(FIFO_To_AXISTest)"]
+    TB --> DUT["fifo_to_axis\n(DUT)"]
+    TB --> UVM["run_test\n(fifo_to_axis_test)"]
 
-    UVM --> ENV["FIFO_To_AXISEnvironment"]
-    ENV --> WR_AGT["FIFO_To_AXISWriteAgent"]
-    ENV --> RD_AGT["FIFO_To_AXISReadAgent"]
-    ENV --> SCB["FIFO_To_AXISScoreBoard"]
+    UVM --> ENV["fifo_to_axis_environment"]
+    ENV --> WR_AGT["fifo_to_axis_write_agent"]
+    ENV --> RD_AGT["fifo_to_axis_read_agent"]
+    ENV --> SCB["fifo_to_axis_score_board"]
 
     WR_AGT --> WR_SQR["WriteSequencer"]
     WR_AGT --> WR_DRV["WriteDriver\n(wena/wdat)"]
@@ -151,35 +151,35 @@ graph TD
 
 ```
 hvl/
-├── FIFO_To_AXIS_tb.sv                          (Original basic testbench)
-├── FIFO_To_AXIS_uvm_tb.sv                      (UVM TB top module)
-├── FIFO_To_AXISHDL_pkg.sv                       (Package — dependency-ordered includes)
+├── fifo_to_axis_tb.sv                          (Original basic testbench)
+├── fifo_to_axis_uvm_tb.sv                      (UVM TB top module)
+├── fifo_to_axishdl_pkg.sv                       (Package — dependency-ordered includes)
 ├── Interface/src/
-│   └── FIFO_To_AXISInterface.sv                 (SV interface — compiled separately)
+│   └── fifo_to_axis_interface.sv                 (SV interface — compiled separately)
 ├── Config/src/
-│   └── FIFO_To_AXISConfig.svh
+│   └── fifo_to_axis_config.svh
 ├── SequenceItems/src/
-│   ├── FIFO_To_AXISWriteSequenceItem.svh
-│   └── FIFO_To_AXISReadSequenceItem.svh
+│   ├── fifo_to_axis_write_sequence_item.svh
+│   └── fifo_to_axis_read_sequence_item.svh
 ├── Sequence/src/
-│   └── FIFO_To_AXISSequence.svh
+│   └── fifo_to_axis_sequence.svh
 ├── Sequencer/src/
-│   └── FIFO_To_AXISSequencer.svh
+│   └── fifo_to_axis_sequencer.svh
 ├── Driver/src/
-│   ├── FIFO_To_AXISWriteDriver.svh              (Drives wena/wdat into FIFO)
-│   └── FIFO_To_AXISReadDriver.svh               (Drives axis_tready backpressure)
+│   ├── fifo_to_axis_write_driver.svh              (Drives wena/wdat into FIFO)
+│   └── fifo_to_axis_read_driver.svh               (Drives axis_tready backpressure)
 ├── Monitor/src/
-│   ├── FIFO_To_AXISWriteMonitor.svh             (Captures FIFO writes)
-│   └── FIFO_To_AXISReadMonitor.svh              (Captures AXIS handshakes)
+│   ├── fifo_to_axis_write_monitor.svh             (Captures FIFO writes)
+│   └── fifo_to_axis_read_monitor.svh              (Captures AXIS handshakes)
 ├── Agent/src/
-│   ├── FIFO_To_AXISWriteAgent.svh
-│   └── FIFO_To_AXISReadAgent.svh
+│   ├── fifo_to_axis_write_agent.svh
+│   └── fifo_to_axis_read_agent.svh
 ├── ScoreBoard/src/
-│   └── FIFO_To_AXISScoreBoard.svh
+│   └── fifo_to_axis_score_board.svh
 ├── Environment/src/
-│   └── FIFO_To_AXISEnvironment.svh
+│   └── fifo_to_axis_environment.svh
 └── Test/src/
-    └── FIFO_To_AXISTest.svh
+    └── fifo_to_axis_test.svh
 ```
 
 ### Test Phases
@@ -210,7 +210,7 @@ The scoreboard maintains an internal SystemVerilog queue as a golden reference m
 
 ## Design Notes
 
-1. **AXIS\_Buffer Decoupling**: The `axis_tvalid` output is driven entirely by the `AXIS_Buffer`. It does **not** depend on the current FIFO `empty` state. Once data enters the buffer, it remains valid until consumed by a downstream handshake — even if the FIFO becomes empty in the meantime.
+1. **AXIS\_Buffer Decoupling**: The `axis_tvalid` output is driven entirely by the `axis_buffer`. It does **not** depend on the current FIFO `empty` state. Once data enters the buffer, it remains valid until consumed by a downstream handshake — even if the FIFO becomes empty in the meantime.
 
 2. **FIFO Interface Assumption**: The module assumes a **First-Word-Fall-Through (FWFT)** FIFO interface where `fifo_rdata` is valid whenever `fifo_empty = 0`, and asserting `fifo_rena` consumes the current word and advances the read pointer. If using a registered-output FIFO, an additional pipeline stage or read-ahead logic may be required.
 

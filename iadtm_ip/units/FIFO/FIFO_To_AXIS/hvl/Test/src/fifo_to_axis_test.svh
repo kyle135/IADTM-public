@@ -5,22 +5,22 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM test for the FIFO_To_AXIS bridge. Runs directed and random
+// Description: UVM test for the fifo_to_axis bridge. Runs directed and random
 //              sequences against the DUT in four phases:
 //              1. Directed writes followed by always-ready reads
 //              2. Concurrent random writes and always-ready reads (throughput)
 //              3. Concurrent random writes with backpressure reads (stress)
 //              4. Final drain to verify all data was consumed
 //-----------------------------------------------------------------------------
-class FIFO_To_AXISTest extends uvm_test;
-    typedef FIFO_To_AXISTest this_type_t;
-    `uvm_component_utils(FIFO_To_AXISTest)
+class fifo_to_axis_test extends uvm_test;
+    typedef fifo_to_axis_test this_type_t;
+    `uvm_component_utils(fifo_to_axis_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    FIFO_To_AXISConfig      cfg;
-    FIFO_To_AXISEnvironment env;
+    fifo_to_axis_config      cfg;
+    fifo_to_axis_environment env;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -33,18 +33,18 @@ class FIFO_To_AXISTest extends uvm_test;
         super.build_phase(phase);
 
         // Create and configure
-        cfg = FIFO_To_AXISConfig::type_id::create("cfg");
-        cfg.DUT             = "FIFO_To_AXIS";
+        cfg = fifo_to_axis_config::type_id::create("cfg");
+        cfg.DUT             = "fifo_to_axis";
         cfg.AXD             = 32;
         cfg.FIFO_DEPTH      = 16;
         cfg.num_write_tests = 200;
         cfg.num_read_tests  = 200;
 
         // Publish configuration
-        uvm_config_db#(FIFO_To_AXISConfig)::set(this, "*", "FIFO_To_AXISConfig", cfg);
+        uvm_config_db#(fifo_to_axis_config)::set(this, "*", "fifo_to_axis_config", cfg);
 
         // Create environment
-        env = FIFO_To_AXISEnvironment::type_id::create("env", this);
+        env = fifo_to_axis_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -54,7 +54,7 @@ class FIFO_To_AXISTest extends uvm_test;
         FIFO_To_AXISBackpressureReadSequence   bp_rd_seq;
 
         phase.raise_objection(this);
-        `uvm_info(get_name(), "Starting FIFO_To_AXIS Test", UVM_LOW)
+        `uvm_info(get_name(), "Starting fifo_to_axis Test", UVM_LOW)
 
         // Wait for resets to deassert and synchronizers to settle
         #200;
@@ -117,9 +117,9 @@ class FIFO_To_AXISTest extends uvm_test;
         // Final drain time
         #2000;
 
-        `uvm_info(get_name(), "FIFO_To_AXIS Test Complete", UVM_LOW)
+        `uvm_info(get_name(), "fifo_to_axis Test Complete", UVM_LOW)
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : FIFO_To_AXISTest
+endclass : fifo_to_axis_test
 `endif // __FIFO_TO_AXISTEST__SVH

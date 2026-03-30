@@ -5,7 +5,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Write and Read sequences for the FIFO_To_AXIS testbench.
+// Description: Write and Read sequences for the fifo_to_axis testbench.
 //
 //              FIFO_To_AXISDirectedWriteSequence — boundary / corner-case
 //              write vectors.
@@ -23,7 +23,7 @@
 //---------------------------------------------------------------------------
 // Directed Write Sequence
 //---------------------------------------------------------------------------
-class FIFO_To_AXISDirectedWriteSequence extends uvm_sequence #(FIFO_To_AXISWriteSequenceItem);
+class FIFO_To_AXISDirectedWriteSequence extends uvm_sequence #(fifo_to_axis_write_sequence_item);
     typedef FIFO_To_AXISDirectedWriteSequence this_type_t;
     `uvm_object_utils(FIFO_To_AXISDirectedWriteSequence)
 
@@ -34,8 +34,8 @@ class FIFO_To_AXISDirectedWriteSequence extends uvm_sequence #(FIFO_To_AXISWrite
     endfunction : new
 
     task send(bit [31:0] _wdat);
-        FIFO_To_AXISWriteSequenceItem item;
-        item = FIFO_To_AXISWriteSequenceItem::type_id::create("item");
+        fifo_to_axis_write_sequence_item item;
+        item = fifo_to_axis_write_sequence_item::type_id::create("item");
         start_item(item);
         item.wdat = _wdat;
         finish_item(item);
@@ -65,7 +65,7 @@ endclass : FIFO_To_AXISDirectedWriteSequence
 //---------------------------------------------------------------------------
 // Random Write Sequence
 //---------------------------------------------------------------------------
-class FIFO_To_AXISRandomWriteSequence extends uvm_sequence #(FIFO_To_AXISWriteSequenceItem);
+class FIFO_To_AXISRandomWriteSequence extends uvm_sequence #(fifo_to_axis_write_sequence_item);
     typedef FIFO_To_AXISRandomWriteSequence this_type_t;
     `uvm_object_utils(FIFO_To_AXISRandomWriteSequence)
 
@@ -76,9 +76,9 @@ class FIFO_To_AXISRandomWriteSequence extends uvm_sequence #(FIFO_To_AXISWriteSe
     endfunction : new
 
     virtual task body();
-        FIFO_To_AXISWriteSequenceItem item;
+        fifo_to_axis_write_sequence_item item;
         repeat (num_writes) begin
-            item = FIFO_To_AXISWriteSequenceItem::type_id::create("item");
+            item = fifo_to_axis_write_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("FIFO_To_AXISRandomWriteSequence", "Randomisation failed")
@@ -92,7 +92,7 @@ endclass : FIFO_To_AXISRandomWriteSequence
 //---------------------------------------------------------------------------
 // Read Sequence (always-ready AXI-Stream slave)
 //---------------------------------------------------------------------------
-class FIFO_To_AXISReadSequence extends uvm_sequence #(FIFO_To_AXISReadSequenceItem);
+class FIFO_To_AXISReadSequence extends uvm_sequence #(fifo_to_axis_read_sequence_item);
     typedef FIFO_To_AXISReadSequence this_type_t;
     `uvm_object_utils(FIFO_To_AXISReadSequence)
 
@@ -103,9 +103,9 @@ class FIFO_To_AXISReadSequence extends uvm_sequence #(FIFO_To_AXISReadSequenceIt
     endfunction : new
 
     virtual task body();
-        FIFO_To_AXISReadSequenceItem item;
+        fifo_to_axis_read_sequence_item item;
         repeat (num_reads) begin
-            item = FIFO_To_AXISReadSequenceItem::type_id::create("item");
+            item = fifo_to_axis_read_sequence_item::type_id::create("item");
             start_item(item);
             item.tready       = 1'b1;
             item.tready_delay = 0;
@@ -119,7 +119,7 @@ endclass : FIFO_To_AXISReadSequence
 //---------------------------------------------------------------------------
 // Backpressure Read Sequence (randomised tready toggling)
 //---------------------------------------------------------------------------
-class FIFO_To_AXISBackpressureReadSequence extends uvm_sequence #(FIFO_To_AXISReadSequenceItem);
+class FIFO_To_AXISBackpressureReadSequence extends uvm_sequence #(fifo_to_axis_read_sequence_item);
     typedef FIFO_To_AXISBackpressureReadSequence this_type_t;
     `uvm_object_utils(FIFO_To_AXISBackpressureReadSequence)
 
@@ -130,9 +130,9 @@ class FIFO_To_AXISBackpressureReadSequence extends uvm_sequence #(FIFO_To_AXISRe
     endfunction : new
 
     virtual task body();
-        FIFO_To_AXISReadSequenceItem item;
+        fifo_to_axis_read_sequence_item item;
         repeat (num_reads) begin
-            item = FIFO_To_AXISReadSequenceItem::type_id::create("item");
+            item = fifo_to_axis_read_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("FIFO_To_AXISBackpressureReadSequence", "Randomisation failed")
