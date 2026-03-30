@@ -5,7 +5,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Two test sequences for the Multiply verification environment.
+// Description: Two test sequences for the multiply verification environment.
 //
 //              MultiplyDirectedSequence — hand-picked boundary/corner-case
 //              vectors covering unsigned and signed multiplication edge cases.
@@ -17,7 +17,7 @@
 //---------------------------------------------------------------------------
 // Directed Sequence
 //---------------------------------------------------------------------------
-class MultiplyDirectedSequence extends uvm_sequence #(MultiplySequenceItem);
+class MultiplyDirectedSequence extends uvm_sequence #(multiply_sequence_item);
     typedef MultiplyDirectedSequence this_type_t;
     `uvm_object_utils(MultiplyDirectedSequence)
 
@@ -26,8 +26,8 @@ class MultiplyDirectedSequence extends uvm_sequence #(MultiplySequenceItem);
     endfunction : new
 
     task send(bit [31:0] _a, bit [31:0] _b, bit _su);
-        MultiplySequenceItem item;
-        item = MultiplySequenceItem::type_id::create("item");
+        multiply_sequence_item item;
+        item = multiply_sequence_item::type_id::create("item");
         start_item(item);
         item.a               = _a;
         item.b               = _b;
@@ -71,7 +71,7 @@ endclass : MultiplyDirectedSequence
 //---------------------------------------------------------------------------
 // Random Sequence
 //---------------------------------------------------------------------------
-class MultiplyRandomSequence extends uvm_sequence #(MultiplySequenceItem);
+class MultiplyRandomSequence extends uvm_sequence #(multiply_sequence_item);
     typedef MultiplyRandomSequence this_type_t;
     `uvm_object_utils(MultiplyRandomSequence)
 
@@ -82,9 +82,9 @@ class MultiplyRandomSequence extends uvm_sequence #(MultiplySequenceItem);
     endfunction : new
 
     virtual task body();
-        MultiplySequenceItem item;
+        multiply_sequence_item item;
         repeat (num_tests) begin
-            item = MultiplySequenceItem::type_id::create("item");
+            item = multiply_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("MultiplyRandomSequence", "Randomisation failed")

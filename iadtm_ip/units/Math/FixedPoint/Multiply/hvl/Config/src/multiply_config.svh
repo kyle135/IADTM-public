@@ -5,16 +5,16 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Configuration object shared across the Multiply UVM environment.
+// Description: Configuration object shared across the multiply UVM environment.
 //-----------------------------------------------------------------------------
-class MultiplyConfig extends uvm_object;
-    typedef MultiplyConfig this_type_t;
-    `uvm_object_utils(MultiplyConfig)
+class multiply_config extends uvm_object;
+    typedef multiply_config this_type_t;
+    `uvm_object_utils(multiply_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    string    DUT       = "Multiply";
+    string    DUT       = "multiply";
     integer   D         = 32;
     integer   R         = 64;
     integer   num_tests = 1000;
@@ -23,10 +23,10 @@ class MultiplyConfig extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "MultiplyConfig");
+    function new(string name = "multiply_config");
         super.new(name);
         capture = new("capture");
     endfunction : new
 
-endclass : MultiplyConfig
+endclass : multiply_config
 `endif // __MULTIPLYCONFIG__SVH
