@@ -5,7 +5,7 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  AXIM_To_AXIS_DMA_Environment
+// Module Name:  axim_to_axis_dma_environment
 // Description:  UVM Environment — connects Agent, Predictor, and ScoreBoard.
 //
 //  .---------.       .-----------.       .------------.
@@ -17,38 +17,38 @@
 //  DMA start commands flow: Monitor.drv_ap → Predictor → ScoreBoard.AnalysisIn
 //  AXIS data beats flow:   Monitor.mon_ap → ScoreBoard.AnalysisOut
 //-----------------------------------------------------------------------------
-class AXIM_To_AXIS_DMA_Environment extends uvm_env;
-    typedef AXIM_To_AXIS_DMA_Environment this_type_t;
-    `uvm_component_utils(AXIM_To_AXIS_DMA_Environment)
+class axim_to_axis_dma_environment extends uvm_env;
+    typedef axim_to_axis_dma_environment this_type_t;
+    `uvm_component_utils(axim_to_axis_dma_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    AXIM_To_AXIS_DMA_Agent       dma_agt;
-    AXIM_To_AXIS_DMA_ScoreBoard  dma_sbd;
-    AXIM_To_AXIS_DMA_Config      dma_cfg;
-    AXIM_To_AXIS_DMA_Predictor   dma_pre;
+    axim_to_axis_dma_agent       dma_agt;
+    axim_to_axis_dma_score_board  dma_sbd;
+    axim_to_axis_dma_config      dma_cfg;
+    axim_to_axis_dma_predictor   dma_pre;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "AXIM_To_AXIS_DMA_Environment", uvm_component parent);
+    function new(string name = "axim_to_axis_dma_environment", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
     begin
         super.build_phase(phase);
-        dma_agt = AXIM_To_AXIS_DMA_Agent::type_id::create("dma_agt", this);
-        dma_sbd = AXIM_To_AXIS_DMA_ScoreBoard::type_id::create("dma_sbd", this);
-        dma_pre = AXIM_To_AXIS_DMA_Predictor::type_id::create("dma_pre", this);
+        dma_agt = axim_to_axis_dma_agent::type_id::create("dma_agt", this);
+        dma_sbd = axim_to_axis_dma_score_board::type_id::create("dma_sbd", this);
+        dma_pre = axim_to_axis_dma_predictor::type_id::create("dma_pre", this);
 
-        uvm_config_db#(AXIM_To_AXIS_DMA_Agent)::set(this, "", "dma_agt", dma_agt);
-        uvm_config_db#(AXIM_To_AXIS_DMA_ScoreBoard)::set(this, "", "dma_sbd", dma_sbd);
-        uvm_config_db#(AXIM_To_AXIS_DMA_Predictor)::set(this, "", "dma_pre", dma_pre);
+        uvm_config_db#(axim_to_axis_dma_agent)::set(this, "", "dma_agt", dma_agt);
+        uvm_config_db#(axim_to_axis_dma_score_board)::set(this, "", "dma_sbd", dma_sbd);
+        uvm_config_db#(axim_to_axis_dma_predictor)::set(this, "", "dma_pre", dma_pre);
 
-        if (!uvm_config_db#(AXIM_To_AXIS_DMA_Config)::get(this, "", "dma_cfg", dma_cfg))
-            `uvm_fatal("AXIM_To_AXIS_DMA_Environment", {"Configuration object must be set for ", get_full_name(), ".dma_cfg"});
+        if (!uvm_config_db#(axim_to_axis_dma_config)::get(this, "", "dma_cfg", dma_cfg))
+            `uvm_fatal("axim_to_axis_dma_environment", {"Configuration object must be set for ", get_full_name(), ".dma_cfg"});
     end
     endfunction : build_phase
 
@@ -64,5 +64,5 @@ class AXIM_To_AXIS_DMA_Environment extends uvm_env;
     end
     endfunction : connect_phase
 
-endclass : AXIM_To_AXIS_DMA_Environment
+endclass : axim_to_axis_dma_environment
 `endif // __AXIM_TO_AXIS_DMA_ENVIRONMENT__SVH

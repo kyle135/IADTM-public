@@ -14,9 +14,9 @@
 //─── Test 1: Fully random DMA transfers ──────────────────────────────────
 `uvm_info("SEQUENCE", "=== Random: 10 fully randomized DMA transfers ===", UVM_LOW)
 for (int t = 0; t < 10; t++) begin
-    AXIM_To_AXIS_DMA_SequenceItem item;
-    item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create($sformatf("random_%0d", t));
-    item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+    axim_to_axis_dma_sequence_item item;
+    item = axim_to_axis_dma_sequence_item::type_id::create($sformatf("random_%0d", t));
+    item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
     start_item(item);
     assert(item.randomize() with {
         addr inside {[32'h0000_0000 : 32'h0000_FFFF]};
@@ -29,9 +29,9 @@ end
 //─── Test 2: Random with single-beat transfers ───────────────────────────
 `uvm_info("SEQUENCE", "=== Random: 5 single-beat transfers at random addresses ===", UVM_LOW)
 for (int t = 0; t < 5; t++) begin
-    AXIM_To_AXIS_DMA_SequenceItem item;
-    item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create($sformatf("single_%0d", t));
-    item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+    axim_to_axis_dma_sequence_item item;
+    item = axim_to_axis_dma_sequence_item::type_id::create($sformatf("single_%0d", t));
+    item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
     start_item(item);
     assert(item.randomize() with {
         addr inside {[32'h0000_0000 : 32'h0000_FFFF]};
@@ -44,9 +44,9 @@ end
 //─── Test 3: Random with maximum burst length ────────────────────────────
 `uvm_info("SEQUENCE", "=== Random: 3 max-length (256 beat) transfers ===", UVM_LOW)
 for (int t = 0; t < 3; t++) begin
-    AXIM_To_AXIS_DMA_SequenceItem item;
-    item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create($sformatf("maxburst_%0d", t));
-    item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+    axim_to_axis_dma_sequence_item item;
+    item = axim_to_axis_dma_sequence_item::type_id::create($sformatf("maxburst_%0d", t));
+    item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
     start_item(item);
     assert(item.randomize() with {
         addr inside {[32'h0000_0000 : 32'h0000_7FFF]};

@@ -16,9 +16,9 @@
 //─── Test 1: Sequential small bursts at different addresses ──────────────
 `uvm_info("SEQUENCE", "=== BackToBack: 4 sequential 8-beat bursts ===", UVM_LOW)
 for (int t = 0; t < 4; t++) begin
-    AXIM_To_AXIS_DMA_SequenceItem item;
-    item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create($sformatf("seq_item_%0d", t));
-    item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+    axim_to_axis_dma_sequence_item item;
+    item = axim_to_axis_dma_sequence_item::type_id::create($sformatf("seq_item_%0d", t));
+    item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
     start_item(item);
     assert(item.randomize() with {
         addr   == 32'(t * 64);      // Each burst 8 beats × 8 bytes = 64 byte offset
@@ -31,9 +31,9 @@ end
 //─── Test 2: Same address with different data (overwrite) ────────────────
 `uvm_info("SEQUENCE", "=== BackToBack: Overwrite at addr=0x0000 ===", UVM_LOW)
 for (int t = 0; t < 3; t++) begin
-    AXIM_To_AXIS_DMA_SequenceItem item;
-    item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create($sformatf("overwrite_%0d", t));
-    item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+    axim_to_axis_dma_sequence_item item;
+    item = axim_to_axis_dma_sequence_item::type_id::create($sformatf("overwrite_%0d", t));
+    item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
     start_item(item);
     assert(item.randomize() with {
         addr   == 32'h0000_0000;
@@ -48,9 +48,9 @@ end
 begin
     int lengths[] = '{0, 1, 3, 7, 15};   // 1, 2, 4, 8, 16 beats
     for (int t = 0; t < 5; t++) begin
-        AXIM_To_AXIS_DMA_SequenceItem item;
-        item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create($sformatf("varlen_%0d", t));
-        item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+        axim_to_axis_dma_sequence_item item;
+        item = axim_to_axis_dma_sequence_item::type_id::create($sformatf("varlen_%0d", t));
+        item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
         start_item(item);
         assert(item.randomize() with {
             addr   == 32'h0000_1000;

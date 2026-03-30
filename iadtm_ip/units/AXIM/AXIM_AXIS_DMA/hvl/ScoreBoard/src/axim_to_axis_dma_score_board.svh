@@ -5,25 +5,25 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  AXIM_To_AXIS_DMA_ScoreBoard
-// Description:  UVM ScoreBoard for AXIM_To_AXIS_DMA testbench.
+// Module Name:  axim_to_axis_dma_score_board
+// Description:  UVM ScoreBoard for axim_to_axis_dma testbench.
 //               Receives predicted AXIS beats from Predictor via AnalysisIn
 //               and actual AXIS beats from Monitor via AnalysisOut.
 //               Compares data values in FIFO order.
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_monitor)
 `uvm_analysis_imp_decl(_driver)
-class AXIM_To_AXIS_DMA_ScoreBoard extends uvm_scoreboard;
-    typedef AXIM_To_AXIS_DMA_ScoreBoard this_type_t;
-    `uvm_component_utils(AXIM_To_AXIS_DMA_ScoreBoard)
+class axim_to_axis_dma_score_board extends uvm_scoreboard;
+    typedef axim_to_axis_dma_score_board this_type_t;
+    `uvm_component_utils(axim_to_axis_dma_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    uvm_analysis_imp_monitor #(AXIM_To_AXIS_DMA_SequenceItem, AXIM_To_AXIS_DMA_ScoreBoard) AnalysisOut;
-    uvm_analysis_imp_driver  #(AXIM_To_AXIS_DMA_SequenceItem, AXIM_To_AXIS_DMA_ScoreBoard) AnalysisIn;
-    AXIM_To_AXIS_DMA_SequenceItem seq_item_queue[$];
-    AXIM_To_AXIS_DMA_Config       dma_cfg;
+    uvm_analysis_imp_monitor #(axim_to_axis_dma_sequence_item, axim_to_axis_dma_score_board) AnalysisOut;
+    uvm_analysis_imp_driver  #(axim_to_axis_dma_sequence_item, axim_to_axis_dma_score_board) AnalysisIn;
+    axim_to_axis_dma_sequence_item seq_item_queue[$];
+    axim_to_axis_dma_config       dma_cfg;
 
     //-------------------------------------------------------------------------
     // Statistics
@@ -35,7 +35,7 @@ class AXIM_To_AXIS_DMA_ScoreBoard extends uvm_scoreboard;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "AXIM_To_AXIS_DMA_ScoreBoard", uvm_component parent);
+    function new(string name = "axim_to_axis_dma_score_board", uvm_component parent);
         super.new(name, parent);
         pass_count  = 0;
         fail_count  = 0;
@@ -47,8 +47,8 @@ class AXIM_To_AXIS_DMA_ScoreBoard extends uvm_scoreboard;
         AnalysisOut = new("AnalysisOut", this);
         AnalysisIn  = new("AnalysisIn",  this);
 
-        if (!uvm_config_db#(AXIM_To_AXIS_DMA_Config)::get(this, "", "dma_cfg", dma_cfg))
-            `uvm_fatal("AXIM_To_AXIS_DMA_ScoreBoard", {"Configuration object must be set for ", get_full_name(), ".dma_cfg"});
+        if (!uvm_config_db#(axim_to_axis_dma_config)::get(this, "", "dma_cfg", dma_cfg))
+            `uvm_fatal("axim_to_axis_dma_score_board", {"Configuration object must be set for ", get_full_name(), ".dma_cfg"});
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -62,7 +62,7 @@ class AXIM_To_AXIS_DMA_ScoreBoard extends uvm_scoreboard;
     //
     // Pushes expected AXIS beat items to the front of the queue.
     //-------------------------------------------------------------------------
-    virtual function void write_driver(input AXIM_To_AXIS_DMA_SequenceItem input_item);
+    virtual function void write_driver(input axim_to_axis_dma_sequence_item input_item);
         seq_item_queue.push_front(input_item);
     endfunction : write_driver
 
@@ -71,13 +71,13 @@ class AXIM_To_AXIS_DMA_ScoreBoard extends uvm_scoreboard;
     //
     // Pops the oldest expected beat and compares data against actual.
     //-------------------------------------------------------------------------
-    virtual function void write_monitor(input AXIM_To_AXIS_DMA_SequenceItem output_item);
-        AXIM_To_AXIS_DMA_SequenceItem expected_item;
+    virtual function void write_monitor(input axim_to_axis_dma_sequence_item output_item);
+        axim_to_axis_dma_sequence_item expected_item;
     begin
         total_beats++;
 
         if (seq_item_queue.size() == 0) begin
-            `uvm_error("AXIM_To_AXIS_DMA_ScoreBoard",
+            `uvm_error("axim_to_axis_dma_score_board",
                 $sformatf("Beat[%0d]: No predicted item in queue! actual_data=0x%016X",
                     output_item.beat_index, output_item.data))
             fail_count++;
@@ -87,12 +87,12 @@ class AXIM_To_AXIS_DMA_ScoreBoard extends uvm_scoreboard;
         expected_item = seq_item_queue.pop_back();
 
         if (output_item.data !== expected_item.data) begin
-            `uvm_error("AXIM_To_AXIS_DMA_ScoreBoard",
+            `uvm_error("axim_to_axis_dma_score_board",
                 $sformatf("Beat[%0d]: MISMATCH — expected=0x%016X, actual=0x%016X",
                     output_item.beat_index, expected_item.data, output_item.data))
             fail_count++;
         end else begin
-            `uvm_info("AXIM_To_AXIS_DMA_ScoreBoard",
+            `uvm_info("axim_to_axis_dma_score_board",
                 $sformatf("Beat[%0d]: PASS (data=0x%016X)",
                     output_item.beat_index, output_item.data), UVM_HIGH)
             pass_count++;
@@ -105,7 +105,7 @@ class AXIM_To_AXIS_DMA_ScoreBoard extends uvm_scoreboard;
     //-------------------------------------------------------------------------
     virtual function void check_phase(uvm_phase phase);
         if (seq_item_queue.size() != 0) begin
-            `uvm_error("AXIM_To_AXIS_DMA_ScoreBoard",
+            `uvm_error("axim_to_axis_dma_score_board",
                 $sformatf("%0d expected beats remaining in queue — DUT produced fewer beats than predicted!",
                     seq_item_queue.size()))
             fail_count += seq_item_queue.size();
@@ -118,7 +118,7 @@ class AXIM_To_AXIS_DMA_ScoreBoard extends uvm_scoreboard;
     virtual function void report_phase(uvm_phase phase);
         `uvm_info(get_type_name(), $sformatf(
             "\n.----------------------------------------------.\n" ,
-              "| AXIM_To_AXIS_DMA ScoreBoard Summary          |\n" ,
+              "| axim_to_axis_dma ScoreBoard Summary          |\n" ,
               ":----------------------------------------------:\n" ,
               "| Total Beats: %5d                           |\n"  ,  total_beats,
               "| Pass       : %5d                           |\n"  ,  pass_count,
@@ -127,5 +127,5 @@ class AXIM_To_AXIS_DMA_ScoreBoard extends uvm_scoreboard;
             UVM_LOW)
     endfunction : report_phase
 
-endclass : AXIM_To_AXIS_DMA_ScoreBoard
+endclass : axim_to_axis_dma_score_board
 `endif // __AXIM_TO_AXIS_DMA_SCOREBOARD__SVH
