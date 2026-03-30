@@ -1,4 +1,4 @@
-module Top_tb;
+module top_tb;
 
 
 
@@ -14,7 +14,7 @@ module Top_tb;
 
 
 
-    Top dut (
+    top dut (
         //----------------------------------//--------------------------------------+----------------------------------
         // Globals                          // Description(s)                        | FPGA Pin
         //----------------------------------//--------------------------------------+----------------------------------
@@ -76,5 +76,5 @@ module Top_tb;
 
 
 
-endmodule : Top_tb
+endmodule : top_tb
 `default_nettype wire
