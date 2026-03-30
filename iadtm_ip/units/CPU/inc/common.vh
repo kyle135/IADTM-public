@@ -10,12 +10,12 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////////
 //
-// o Registers $at (1), $k0 (26), and $k1 (27) are reserved for the assembler and operating system
+// o registers $at (1), $k0 (26), and $k1 (27) are reserved for the assembler and operating system
 //   and should not be used by user programs or compilers.
-// o Registers $a0-$a3 (4-7) are used to pass the first four arguments to routines (renaming
-//   arguments are passed on the stack). Registers $v0 and $v1 (2, 3) are used to return values from
+// o registers $a0-$a3 (4-7) are used to pass the first four arguments to routines (renaming
+//   arguments are passed on the stack). registers $v0 and $v1 (2, 3) are used to return values from
 //   functions.
-// o Registers  $t0-$t9 (8-15, 24, 25) are caller-saved registers that are used to hold temporary
+// o registers  $t0-$t9 (8-15, 24, 25) are caller-saved registers that are used to hold temporary
 //   quantities that need not be preserved across calls.
 // o
 //
@@ -90,7 +90,7 @@ parameter   R00 = 5'd0, // |     $zero     |    0   | constant 0                
    // |Opcode(6)|                 Target                   |
    // | [31-26] |                 [25-00]                  |
    // '---------'------------------------------------------'
-   parameter ADD_OP     = 6'h00, /* ( 0) Add (with overflow)                        */ ADD_FUNC     = 6'h20, /* (32) */
+   parameter ADD_OP     = 6'h00, /* ( 0) add (with overflow)                        */ ADD_FUNC     = 6'h20, /* (32) */
              ADDI_OP    = 6'h08, /* ( 8) ADD Immediate                              */
              ADDIU_OP   = 6'h09, /* ( 9) ADD Immediate Unsigned                     */
              ADDU_OP    = 6'h00, /* ( 0) Addition (without overflow)                */ ADDU_FUNC    = 6'h21, /* (33) */
@@ -118,8 +118,8 @@ parameter   R00 = 5'd0, // |     $zero     |    0   | constant 0                
              CTC1_OP    = 6'h11, /* (16) Move Control to Coprocessor 1              */
              CTC2_OP    = 6'h12, /* (16) Move Control to Coprocessor 2              */
              CTC3_OP    = 6'h13, /* (16) Move Control to Coprocessor 3              */
-             DIV_OP     = 6'h00, /* ( 0) Divide (with overflow)                     */ DIV_FUNC     = 6'h1A, /* (26) */
-             DIVU_OP    = 6'h00, /* ( 0) Divide (without overflow)                  */ DIVU_FUNC    = 6'h1B, /* (27) */             
+             DIV_OP     = 6'h00, /* ( 0) divide (with overflow)                     */ DIV_FUNC     = 6'h1A, /* (26) */
+             DIVU_OP    = 6'h00, /* ( 0) divide (without overflow)                  */ DIVU_FUNC    = 6'h1B, /* (27) */             
              J_OP       = 6'h02, /* ( 2) Jump                                       */
              LB_OP      = 6'h20, // (32) Load Byte
              LH_OP      = 6'h21, // (33) Load Halfword
@@ -130,20 +130,20 @@ parameter   R00 = 5'd0, // |     $zero     |    0   | constant 0                
              LHU_OP     = 6'h25, // (37) Load unsigned halfword
              LUI_OP     = 6'h0F, /* (15) Load Upper Immediate                       */
              LWR_OP     = 6'h26, /* (38) Load Word Right                            */
-             MADD_OP    = 6'h1C, /* (28) Multiply Add                               */ MADD_FUNC    = 6'h0,  // ( 0) Multiply Add
-             MADDU_OP   = 6'h1C, /* (28) Unsigned Multiply Add                      */ MADDU_FUNC   = 6'h1,  // ( 1) Unsigned Multiply Add
-             MUL_OP     = 6'h1C, /* (28) Multiply (without overflow)                */ MUL_FUNC     = 6'h02, // ( 2) Multiply (without overflow)
+             MADD_OP    = 6'h1C, /* (28) multiply add                               */ MADD_FUNC    = 6'h0,  // ( 0) multiply add
+             MADDU_OP   = 6'h1C, /* (28) Unsigned multiply add                      */ MADDU_FUNC   = 6'h1,  // ( 1) Unsigned multiply add
+             MUL_OP     = 6'h1C, /* (28) multiply (without overflow)                */ MUL_FUNC     = 6'h02, // ( 2) multiply (without overflow)
 
              
-             MSUB_OP    = 6'h1C, /* (28) Multiply Subtract                          */ MSUB_FUNC    = 6'h05, // ( 5) Unsigned Multiply Subtract
+             MSUB_OP    = 6'h1C, /* (28) multiply Subtract                          */ MSUB_FUNC    = 6'h05, // ( 5) Unsigned multiply Subtract
              MTC0_OP    = 6'h10, /* (16) Move to Coprocessor 0             p. A-48  */ MTC0_FUNC    = 6'h04, // ( 4) Move To Coprocessor 0
              MTC1_OP    = 6'h11, /* (17) Move to Coprocessor 1             p. A-48  */ MTC1_FUNC    = 6'h04, // ( 4) Move To Coprocessor 1
              MTC2_OP    = 6'h12, /* (18) Move to Coprocessor 2             p. A-48  */ MTC2_FUNC    = 6'h04, // ( 4) Move To Coprocessor 2
 				 MTC3_OP    = 6'h13, /* (19) Move to Coprocessor 3             p. A-48  */ MTC3_FUNC    = 6'h04, // ( 4) Move To Coprocessor 3
              MTHI_OP    = 6'h00, /* ( 0) Move To HI                        p. A-49  */ 
              MTLO_OP    = 6'h00, /* ( 0) Move To LO                        p. A-50  */ MTLO_FUNC    = 6'h13, /* (19) */
-             MULT_OP    = 6'h00, /* ( 0) Multiply Word                              */ MULT_FUNC    = 6'h18, /* (24) */
-             MULTU_OP   = 6'h00, /* ( 0) Multiply Unsigned Word                     */ MULTU_FUNC   = 6'h19, /* (25) */
+             MULT_OP    = 6'h00, /* ( 0) multiply Word                              */ MULT_FUNC    = 6'h18, /* (24) */
+             MULTU_OP   = 6'h00, /* ( 0) multiply Unsigned Word                     */ MULTU_FUNC   = 6'h19, /* (25) */
              NOR_OP     = 6'h00, /* ( 0) NOR                                        */ NOR_FUNC     = 6'h27, /* (39) */
              OR_OP      = 6'h00, /* ( 0) OR                                         */ OR_FUNC      = 6'h25, /* (37) */
              ORI_OP     = 6'h0D, /* (13) OR immediate                               */
