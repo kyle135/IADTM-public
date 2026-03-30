@@ -6,7 +6,7 @@
 // QWORD(N) 64-bit A 64-bit Quadruple WORD transfer at address ‘N’.
 
 `default_nettype none
-module WishboneGenericMaster
+module wishbone_generic_master
 #(  //----------------------------------------//-------------------------------
     // Parameter(s)                           // Description(s)
     //----------------------------------------//-------------------------------
@@ -40,5 +40,5 @@ module WishboneGenericMaster
 
 
 
-endmodule : WishboneGenericMaster
+endmodule : wishbone_generic_master
 `default_nettype wire
