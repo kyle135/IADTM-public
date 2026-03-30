@@ -22,11 +22,11 @@ module common_tb;
     //-------------------------------------------------------------------------
     // Module Instance(s)
     //-------------------------------------------------------------------------
-    ROR #(N) u_ROR (.x ( ror_x ), .y ( ror_y ),               .ror ( ror_act )); // Rotate Right
-    SHL #(N) u_SHL (.x ( shl_x ), .y ( shl_y ),               .shl ( shl_act )); // Shift Left
-    SHR #(N) u_SHR (.x ( shr_x ), .y ( shr_y ),               .shr ( shr_act )); // Shift Right
-    Maj #(N) u_Maj (.x ( maj_x ), .y ( maj_y ), .z ( maj_z ), .maj ( maj_act )); // Majority
-    Ch  #(N) u_Ch  (.x ( ch_x  ), .y ( ch_y  ), .z ( ch_z  ), .ch  ( ch_act  )); // Choose
+    ror #(N) u_ROR (.x ( ror_x ), .y ( ror_y ),               .ror ( ror_act )); // Rotate Right
+    shl #(N) u_SHL (.x ( shl_x ), .y ( shl_y ),               .shl ( shl_act )); // Shift Left
+    shr #(N) u_SHR (.x ( shr_x ), .y ( shr_y ),               .shr ( shr_act )); // Shift Right
+    maj #(N) u_Maj (.x ( maj_x ), .y ( maj_y ), .z ( maj_z ), .maj ( maj_act )); // Majority
+    ch  #(N) u_Ch  (.x ( ch_x  ), .y ( ch_y  ), .z ( ch_z  ), .ch  ( ch_act  )); // Choose
 
     //-------------------------------------------------------------------------
     // Stimulus
@@ -56,14 +56,14 @@ module common_tb;
             ror_gld = N'(ror_x >> Ns'(ror_y)) | N'(ror_x >> Ns'(N - ror_y));
             shl_gld = N'(shl_x << Ns'(shl_y));
             shr_gld = N'(shr_x >> Ns'(shr_y));
-            // Compare Actual vs. Golden
+            // compare Actual vs. Golden
             
             if (ror_act !== ror_gld)
-                $error("[ERROR][ROR] 0x%08x >> %2d = 0x%08x (0x%08x)", ror_x, ror_y, ror_act, ror_gld);
+                $error("[ERROR][ror] 0x%08x >> %2d = 0x%08x (0x%08x)", ror_x, ror_y, ror_act, ror_gld);
             if (shl_act !== shl_gld)
-                $error("[ERROR][SHL] 0x%08x << %2d = 0x%08x (0x%08x)", shl_x, shl_y, shl_act, shl_gld);
+                $error("[ERROR][shl] 0x%08x << %2d = 0x%08x (0x%08x)", shl_x, shl_y, shl_act, shl_gld);
             if (shr_act !== shr_gld)
-                $error("[ERROR][SHR] 0x%08x >> %2d = 0x%08x (0x%08x)", shr_x, shr_y, shr_act, shr_gld);
+                $error("[ERROR][shr] 0x%08x >> %2d = 0x%08x (0x%08x)", shr_x, shr_y, shr_act, shr_gld);
             #1ns;
         end
         //---------------------------------------------------------------------
@@ -80,7 +80,7 @@ module common_tb;
                 else
                     maj_gld[i] = 1'b0;
             end
-            $display("[Maj] Maj(0x%08x, 0x%08x, 0x%08x) = 0x%08x (0x%08x)", maj_x, maj_y, maj_z, maj_act, maj_gld);
+            $display("[maj] maj(0x%08x, 0x%08x, 0x%08x) = 0x%08x (0x%08x)", maj_x, maj_y, maj_z, maj_act, maj_gld);
         end
 
         //---------------------------------------------------------------------
