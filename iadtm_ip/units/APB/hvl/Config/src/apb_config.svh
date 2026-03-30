@@ -5,12 +5,12 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf
-// Module Name: APBConfig
+// Module Name: apb_config
 // Description: Configuration Object for APB Test
 //-----------------------------------------------------------------------------
-class APBConfig extends uvm_object;
-   typedef APBConfig this_type_t;
-    `uvm_object_utils(APBConfig);
+class apb_config extends uvm_object;
+   typedef apb_config this_type_t;
+    `uvm_object_utils(apb_config);
 
     //-------------------------------------------------------------------------
     // Class Parametrs
@@ -26,9 +26,9 @@ class APBConfig extends uvm_object;
     // Class Methods
     //-------------------------------------------------------------------------
     //  Constructor: new
-    function new(string name = "APBConfig");
+    function new(string name = "apb_config");
         super.new(name);
     endfunction : new
  
- endclass : APBConfig
+ endclass : apb_config
 `endif // __APBCONFIG__SVH

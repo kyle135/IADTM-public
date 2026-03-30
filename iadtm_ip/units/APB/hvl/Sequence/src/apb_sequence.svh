@@ -8,9 +8,9 @@
 //----------------------------------------------------------------------------
 
 //----------------------------------------------------------------------------
-class  APBSequence extends uvm_sequence#(APBSequenceItem);
-    typedef  APBSequence this_type_t;
-    `uvm_object_utils(APBSequence)
+class  apb_sequence extends uvm_sequence#(apb_sequence_item);
+    typedef  apb_sequence this_type_t;
+    `uvm_object_utils(apb_sequence)
 
     //-------------------------------------------------------------------------
     //  Class Attributes
@@ -20,7 +20,7 @@ class  APBSequence extends uvm_sequence#(APBSequenceItem);
     //  Class Methods
     //-------------------------------------------------------------------------
     //  Constructor: new
-    function new(string name = "APBSequence");
+    function new(string name = "apb_sequence");
        super.new(name);
     endfunction: new
 
@@ -57,11 +57,11 @@ class  APBSequence extends uvm_sequence#(APBSequenceItem);
     // This is the user-defined task where the main sequence code resides.
     task body();
     // Local Variables for task.
-    APBSequenceItem item;
+    apb_sequence_item item;
     begin
         super.body();
         
-        item =  APBSequenceItem::type_id::create("item"); // Construct the sequence item.
+        item =  apb_sequence_item::type_id::create("item"); // Construct the sequence item.
 
     end
     endtask: body
@@ -83,5 +83,5 @@ class  APBSequence extends uvm_sequence#(APBSequenceItem);
     // execution of <post_body>.
     // extern virtual task post_start();
 
- endclass :  APBSequence
+ endclass :  apb_sequence
 `endif // __APBSEQUENCE__SVH
