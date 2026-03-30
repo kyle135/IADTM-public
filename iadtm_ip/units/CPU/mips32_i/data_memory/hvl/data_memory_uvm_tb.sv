@@ -1,0 +1,94 @@
+`ifndef __DATAMEMORY_UVM_TB__SV
+    `define __DATAMEMORY_UVM_TB__SV
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Description: UVM top-level testbench for the data_memory IP.
+//              Instantiates the data_memory DUT connected through a
+//              data_memory_interface. Generates clock/reset and launches
+//              the UVM test.
+//-----------------------------------------------------------------------------
+module data_memory_uvm_tb;
+    import uvm_pkg::*;
+    import mips32_1_hdl_pkg::*;
+    import data_memory_hdl_pkg::*;
+
+    //-------------------------------------------------------------------------
+    // Local Parameters
+    //-------------------------------------------------------------------------
+    parameter int A = 32;
+    parameter int D = 32;
+
+    //-------------------------------------------------------------------------
+    // Interface
+    //-------------------------------------------------------------------------
+    data_memory_interface intf();
+
+    //-------------------------------------------------------------------------
+    // Clock Generation
+    //-------------------------------------------------------------------------
+    initial intf.clk = 1'b0;
+    always #5 intf.clk = ~intf.clk;      // 100 MHz (10 ns period)
+
+    //-------------------------------------------------------------------------
+    // Reset Generation
+    //-------------------------------------------------------------------------
+    initial begin
+        intf.rstn = 1'b0;
+        repeat (10) @(posedge intf.clk);
+        intf.rstn = 1'b1;
+    end
+
+    //-------------------------------------------------------------------------
+    // DUT Instantiation
+    //-------------------------------------------------------------------------
+    data_memory #(
+        .A ( A ),
+        .D ( D )
+    ) u_dut (
+        // Global Signals
+        .clk              ( intf.clk              ),
+        .rstn             ( intf.rstn             ),
+        // CPU Pipeline Interface
+        .memory_op_code     ( intf.memory_op_code     ),
+        .memory_address    ( intf.memory_address    ),
+        .memory_write_data  ( intf.memory_write_data  ),
+        .memory_reg_data    ( intf.memory_reg_data    ),
+        .memory_read       ( intf.memory_read       ),
+        .memory_write      ( intf.memory_write      ),
+        .memory_read_data   ( intf.memory_read_data   ),
+        .memory_stall      ( intf.memory_stall      ),
+        .memory_align_fault ( intf.memory_align_fault ),
+        .memory_sc_fail     ( intf.memory_sc_fail     ),
+        // AHB-Lite Memory Interface
+        .HSEL             ( intf.HSEL             ),
+        .HWRITE           ( intf.HWRITE           ),
+        .HTRANS           ( intf.HTRANS           ),
+        .HSIZE            ( intf.HSIZE            ),
+        .HPROT            ( intf.HPROT            ),
+        .HADDR            ( intf.HADDR            ),
+        .HWDATA           ( intf.HWDATA           ),
+        .HRDATA           ( intf.HRDATA           ),
+        .HREADY           ( intf.HREADY           )
+    );
+
+    //-------------------------------------------------------------------------
+    // UVM Test Entry Point
+    //-------------------------------------------------------------------------
+    initial begin
+        // VCD waveform dump
+        $dumpfile("data_memory.vcd");
+        $dumpvars(0, data_memory_uvm_tb);
+        $dumpon;
+
+        // Register interface in config_db for UVM components
+        uvm_config_db#(virtual data_memory_interface)::set(
+            uvm_root::get(), "*", "intf", intf);
+
+        run_test("data_memory_test");
+    end
+
+endmodule : data_memory_uvm_tb
+`endif // __DATAMEMORY_UVM_TB__SV
