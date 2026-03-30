@@ -1,4 +1,4 @@
-module AsynchronousFIFO_tb;
+module asynchronous_fifo_tb;
 
     //-----------------------------------------------------------------------------------
     // Local parameters
@@ -62,7 +62,7 @@ module AsynchronousFIFO_tb;
   
     initial begin
         $dumpfile("AsynchronousFIFO.vcd");
-        $dumpvars(0, AsynchronousFIFO_tb);
+        $dumpvars(0, asynchronous_fifo_tb);
         $dumpon;
         // Initialize Signals
         wclk        = 1'b0; 
@@ -117,4 +117,4 @@ module AsynchronousFIFO_tb;
         $finish();
     end
 
-endmodule : AsynchronousFIFO_tb
+endmodule : asynchronous_fifo_tb
