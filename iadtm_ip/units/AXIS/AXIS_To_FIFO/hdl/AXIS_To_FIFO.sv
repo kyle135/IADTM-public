@@ -2,14 +2,14 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdor@asu.edu)
-//  File:        AXIS_To_FIFO.sv
-//  Module:      AXIS_To_FIFO
+//  File:        axis_to_fifo.sv
+//  Module:      axis_to_fifo
 //  Description: AXI-Stream to FIFO interface. Handles AXI-Stream input and drives FIFO
 //               output signals.
 //  Date:        2025-07-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module AXIS_To_FIFO
+module axis_to_fifo
 #(  //---------------------------------------//------------------------------------------
     // Parameters                            // Descriptions 
     //---------------------------------------//------------------------------------------
@@ -60,8 +60,8 @@ module AXIS_To_FIFO
     //-----------------------------------------------------------------------------------
     // Module instantiation
     //-----------------------------------------------------------------------------------
-    // AXIS_Buffer 
-    AXIS_Buffer 
+    // axis_buffer 
+    axis_buffer 
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
@@ -85,5 +85,5 @@ module AXIS_To_FIFO
         .axis_out_valid ( axis_out_valid        ), // [O][1] AXI Stream valid
         .axis_out_data  ( axis_out_data         ));// [O][D] AXI Stream data
 
-endmodule : AXIS_To_FIFO
+endmodule : axis_to_fifo
 `default_nettype wire
