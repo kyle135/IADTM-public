@@ -15,8 +15,8 @@ ALL_VERILOG_INCLUDE += $(MEMORY_INCLUDE)
 #----------------------------------------------------------------------------------------
 # 
 include $(abspath $(MEMORY_DIRECTORY)/SimpleMemory/inc/SimpleMemory_filelist.mk)
-include $(abspath $(MEMORY_DIRECTORY)/SimpleDualPortMemory/inc/SimpleDualPortMemory_filelist.mk)
-include $(abspath $(MEMORY_DIRECTORY)/TrueDualPortMemory/inc/TrueDualPortMemory_filelist.mk)
+include $(abspath $(MEMORY_DIRECTORY)/simple_dual_port_memory/inc/simple_dual_port_memory_filelist.mk)
+include $(abspath $(MEMORY_DIRECTORY)/TrueDualPortMemory/inc/true_dual_port_memory_filelist.mk)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 ALL_VERILOG_HDL_FILES += 

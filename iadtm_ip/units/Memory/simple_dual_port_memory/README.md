@@ -1,4 +1,4 @@
-# SimpleDualPortMemory
+# simple_dual_port_memory
 
 Simple Dual-Port RAM with independent read and write clock domains. One port is write-only (`wclk` domain) and the other is read-only (`rclk` domain). The memory array is inferred as Block RAM (BRAM) on Xilinx / Intel FPGAs.
 

@@ -3,7 +3,7 @@
 // Company Name:    It's All Digital To Me
 // Engineer Name:   Kyle D. Gilsdorf (Kyle.Gilsdorf@iadtm.com)
 //
-// Module:          TrueDualPortMemory_tb
+// Module:          true_dual_port_memory_tb
 // Description:     Complete testbench for TrueDualPortMemory.
 //
 // Test Plan:
@@ -18,7 +18,7 @@
 //   Test 9 — Random stress test: random interleaved operations on both ports
 //
 //-------------------------------------------------------------------------------------------------
-module TrueDualPortMemory_tb;
+module true_dual_port_memory_tb;
 
     //-------------------------------------------------------------------------------------
     // Local parameters
@@ -200,7 +200,7 @@ module TrueDualPortMemory_tb;
         // Setup
         $timeformat(-9, 3, " ns");
         $dumpfile("TrueDualPortMemory.vcd");
-        $dumpvars(0, TrueDualPortMemory_tb);
+        $dumpvars(0, true_dual_port_memory_tb);
         $dumpon;
 
         pass_count = 0;
@@ -517,4 +517,4 @@ module TrueDualPortMemory_tb;
         $finish();
     end
 
-endmodule : TrueDualPortMemory_tb
+endmodule : true_dual_port_memory_tb
