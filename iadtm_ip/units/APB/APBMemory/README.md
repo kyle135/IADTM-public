@@ -1,10 +1,10 @@
-# APBSlaveMemory
+# apb_slave_memory
 
 A parameterizable AMBA APB slave memory module with full UVM verification environment.
 
 ## Overview
 
-`APBSlaveMemory` wraps a `SimpleMemory` instance behind an AMBA APB slave interface, providing:
+`apb_slave_memory` wraps a `SimpleMemory` instance behind an AMBA APB slave interface, providing:
 
 - **Zero-wait-state** APB slave operation (`PREADY` always asserted)
 - **Configurable** data width, memory depth, address width, and byte lanes
@@ -17,25 +17,25 @@ A parameterizable AMBA APB slave memory module with full UVM verification enviro
 block-beta
     columns 3
 
-    pclk["pclk"] --> APBSlaveMemory
-    presetn["presetn"] --> APBSlaveMemory
+    pclk["pclk"] --> apb_slave_memory
+    presetn["presetn"] --> apb_slave_memory
 
-    block:APBSlaveMemory:3
+    block:apb_slave_memory:3
         columns 2
         A["APB Slave\nDecode Logic"]
         B["Byte-Strobe\nMux"]
         C["SimpleMemory\n(N x D-bit)"]
     end
 
-    paddr["paddr[A-1:0]"]   --> APBSlaveMemory
-    pselx["pselx[O-1:0]"]   --> APBSlaveMemory
-    penable["penable"]       --> APBSlaveMemory
-    pwrite["pwrite"]         --> APBSlaveMemory
-    pwdata["pwdata[D-1:0]"]  --> APBSlaveMemory
-    pstrb["pstrb[B-1:0]"]   --> APBSlaveMemory
-    APBSlaveMemory --> pready["pready"]
-    APBSlaveMemory --> prdata["prdata[D-1:0]"]
-    APBSlaveMemory --> pslverr["pslverr"]
+    paddr["paddr[A-1:0]"]   --> apb_slave_memory
+    pselx["pselx[O-1:0]"]   --> apb_slave_memory
+    penable["penable"]       --> apb_slave_memory
+    pwrite["pwrite"]         --> apb_slave_memory
+    pwdata["pwdata[D-1:0]"]  --> apb_slave_memory
+    pstrb["pstrb[B-1:0]"]   --> apb_slave_memory
+    apb_slave_memory --> pready["pready"]
+    apb_slave_memory --> prdata["prdata[D-1:0]"]
+    apb_slave_memory --> pslverr["pslverr"]
 ```
 
 ## Parameters
@@ -72,7 +72,7 @@ block-beta
 ```mermaid
 sequenceDiagram
     participant M as APB Master
-    participant S as APBSlaveMemory
+    participant S as apb_slave_memory
 
     note over M,S: Write Transaction (zero wait states)
     M->>S: Setup: PSEL=I, PADDR, PWRITE=1, PWDATA, PSTRB, PENABLE=0
@@ -132,8 +132,8 @@ graph TB
 
     Sequence["APBSlaveMemory_Sequence"] --> Sequencer
     Sequencer --> Driver
-    Driver -->|APBInterface| DUT["APBSlaveMemory DUT"]
-    DUT -->|APBInterface| Monitor
+    Driver -->|apb_interface| DUT["apb_slave_memory DUT"]
+    DUT -->|apb_interface| Monitor
 
     Monitor -->|drv_ap\nstimulus| Predictor
     Predictor -->|expected_port\npredicted| ScoreBoard
@@ -153,8 +153,8 @@ flowchart LR
         SQR --> DRV[Driver]
     end
 
-    DRV -->|APB write/read| IF[APBInterface]
-    IF --> DUT[APBSlaveMemory]
+    DRV -->|APB write/read| IF[apb_interface]
+    IF --> DUT[apb_slave_memory]
     DUT --> IF
 
     subgraph Checking
@@ -176,7 +176,7 @@ flowchart LR
 | `Config`              | DUT parameters (D, N, A, B, O)                                    |
 | `Sequence`            | 3-phase test: sequential W/R, byte-strobe, random                 |
 | `Sequencer`           | Standard `uvm_sequencer` typedef                                  |
-| `Driver`              | Drives APBInterface `write()`/`read()` tasks from sequence items  |
+| `Driver`              | Drives apb_interface `write()`/`read()` tasks from sequence items  |
 | `Monitor`             | Observes APB access phase completions, writes to `drv_ap`/`mon_ap`|
 | `Predictor`           | Reference memory model with byte-strobe support                   |
 | `ScoreBoard`          | Compares predicted vs actual read data, reports pass/fail stats    |
@@ -204,11 +204,11 @@ flowchart TD
 ```
 APBMemory/
 ├── hdl/
-│   └── APBSlaveMemory.sv              # DUT
+│   └── apb_slave_memory.sv              # DUT
 ├── hvl/
 │   ├── APBSlaveMemory_hvl_pkg.sv      # UVM package
-│   ├── APBSlaveMemory_tb.sv           # UVM testbench
-│   ├── APBSlaveMemory_hvl_top.sv      # (legacy) HVL top
+│   ├── apb_slave_memory_tb.sv           # UVM testbench
+│   ├── apb_slave_memory_hvl_top.sv      # (legacy) HVL top
 │   ├── Agent/src/
 │   │   └── APBSlaveMemory_Agent.svh
 │   ├── Config/src/
@@ -232,9 +232,9 @@ APBMemory/
 │   ├── Test/src/
 │   │   └── APBSlaveMemory_Test.svh
 │   └── CModel/
-│       └── APBSlaveMemoryCModel.c     # (placeholder)
+│       └── apb_slave_memory_c_model.c     # (placeholder)
 ├── inc/
-│   └── APBMemory_filelist.mk
+│   └── apb_memory_filelist.mk
 ├── Makefile
 └── README.md
 ```
@@ -242,6 +242,6 @@ APBMemory/
 ## Dependencies
 
 - **SimpleMemory** (`units/Memory/SimpleMemory`) -- Internal storage
-- **APB_hdl_pkg** (`units/APB/hdl`) -- APB type definitions
-- **APBInterface** (`units/APB/hvl/Interface`) -- APB bus interface (UVM)
+- **apb_hdl_pkg** (`units/APB/hdl`) -- APB type definitions
+- **apb_interface** (`units/APB/hvl/Interface`) -- APB bus interface (UVM)
 - **UVM 1.2+** -- Verification methodology library
