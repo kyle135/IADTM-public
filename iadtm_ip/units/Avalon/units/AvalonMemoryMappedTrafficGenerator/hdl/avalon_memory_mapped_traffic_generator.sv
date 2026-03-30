@@ -1,5 +1,5 @@
 `default_nettype none
-module AvalonMemoryMappedTrafficGenerator
+module avalon_memory_mapped_traffic_generator
 #(
     //---------------------------------------------------------------//-------------------------------------
     // Parameter(s)                                                  // Description(s)
@@ -332,6 +332,6 @@ module AvalonMemoryMappedTrafficGenerator
    );
     //
 
-endmodule : AvalonMemoryMappedTrafficGenerator
+endmodule : avalon_memory_mapped_traffic_generator
 
 `default_nettype wire

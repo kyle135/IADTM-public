@@ -1,6 +1,6 @@
 
 
-interface AvalonStreamInterface ( clk, rst );
+interface avalon_stream_interface ( clk, rst );
 	import uvm_pkg::*;
 	`include "uvm_macros.svh"
 	import transactions_pkg::*;
