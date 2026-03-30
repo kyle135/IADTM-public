@@ -1,8 +1,8 @@
-# NonCommensurateSampleMapper (DDS)
+# non_commensurate_sample_mapper (dds)
 
 ## Overview
 
-The **NonCommensurateSampleMapper** is a Direct Digital Synthesis (DDS) engine that generates GPS L1 C/A and P-code carrier waveforms at a non-commensurate sample rate for transmission over a JESD204B SerDes interface. It accepts baseband I/Q symbol streams (spread-spectrum chip data), maps them to the appropriate waveform (sine, cosine, or their combinations), and produces 16 time-interleaved 16-bit samples per 375 MHz frame clock — yielding an effective output rate of **6 GS/s**.
+The **non_commensurate_sample_mapper** is a Direct Digital Synthesis (dds) engine that generates GPS L1 C/A and P-code carrier waveforms at a non-commensurate sample rate for transmission over a JESD204B SerDes interface. It accepts baseband I/Q symbol streams (spread-spectrum chip data), maps them to the appropriate waveform (sine, cosine, or their combinations), and produces 16 time-interleaved 16-bit samples per 375 MHz frame clock — yielding an effective output rate of **6 GS/s**.
 
 The design solves the fundamental challenge of generating a 1.575420 GHz GPS L1 carrier at a sample rate that is **not an integer multiple** of the carrier frequency (~3.81 samples/wave), requiring a 48-bit phase accumulator for sub-LSB accuracy across billions of samples.
 
@@ -23,7 +23,7 @@ block-beta
 
   block:SI:1
     columns 1
-    SI_TITLE["SymbolInterface"]
+    SI_TITLE["symbol_interface"]
     SI_MAP["I/Q → 3-bit\nWaveform Code"]
     SI_FIFO["Async FIFO\n128-deep CDC"]
     SI_BUF["axis_register\nSkid Buffer"]
@@ -31,16 +31,16 @@ block-beta
 
   block:PA:1
     columns 1
-    PA_TITLE["PhaseAccumulator"]
+    PA_TITLE["phase_accumulator"]
     PA_ACC["16 × 48-bit\nAccumulators"]
     PA_IDX["12-bit LUT\nIndex Extract"]
   end
 
   block:WM:1
     columns 1
-    WM_TITLE["WaveMux"]
+    WM_TITLE["wave_mux"]
     WM_ROM["8 × 4096\nWaveform ROMs"]
-    WM_WAVE["Wave Counter\nChip Detect"]
+    WM_WAVE["Wave counter\nChip Detect"]
     WM_MUX["Waveform\nMux"]
   end
 
@@ -67,18 +67,18 @@ block-beta
 
 | Module | File | Description |
 |---|---|---|
-| `NonCommensurateSampleMapper` | [hdl/DDS.sv](hdl/DDS.sv) | Top-level: instantiates and wires the three sub-modules |
-| `SymbolInterface` | [hdl/SymbolInterface.sv](hdl/SymbolInterface.sv) | Cross-clock-domain symbol interface; maps I/Q chips to 3-bit waveform codes via async FIFO and AXI-Stream skid buffer |
-| `PhaseAccumulator` | [hdl/PhaseAccumulator.sv](hdl/PhaseAccumulator.sv) | 16 parallel 48-bit phase accumulators producing 12-bit LUT indices each clock |
-| `WaveMux` | [hdl/WaveMux.sv](hdl/WaveMux.sv) | 8-waveform ROM LUT lookup, wave-counting chip-transition detection, and final JESD sample muxing |
-| `NonCommensurateSampleMapperHDL_pkg` | [hdl/DDSHDL_pkg.sv](hdl/DDSHDL_pkg.sv) | Auto-generated package with computed JESD/GPS/DSP constants |
+| `non_commensurate_sample_mapper` | [hdl/dds.sv](hdl/dds.sv) | Top-level: instantiates and wires the three sub-modules |
+| `symbol_interface` | [hdl/symbol_interface.sv](hdl/symbol_interface.sv) | Cross-clock-domain symbol interface; maps I/Q chips to 3-bit waveform codes via async FIFO and AXI-Stream skid buffer |
+| `phase_accumulator` | [hdl/phase_accumulator.sv](hdl/phase_accumulator.sv) | 16 parallel 48-bit phase accumulators producing 12-bit LUT indices each clock |
+| `wave_mux` | [hdl/wave_mux.sv](hdl/wave_mux.sv) | 8-waveform ROM LUT lookup, wave-counting chip-transition detection, and final JESD sample muxing |
+| `NonCommensurateSampleMapperHDL_pkg` | [hdl/ddshdl_pkg.sv](hdl/ddshdl_pkg.sv) | Auto-generated package with computed JESD/GPS/DSP constants |
 
 ### External Dependencies
 
 | Module | Source | Usage |
 |---|---|---|
-| `AsynchronousFIFO` | Workspace IP (`units/FIFO/AsynchronousFIFO`) | Symbol clock-to-frame-clock domain crossing in `SymbolInterface` |
-| `axis_register` | Third-party IP (Alex Forencich verilog-axis) | AXI-Stream skid-buffer pipeline registers in `SymbolInterface` and `WaveMux` |
+| `AsynchronousFIFO` | Workspace IP (`units/FIFO/AsynchronousFIFO`) | Symbol clock-to-frame-clock domain crossing in `symbol_interface` |
+| `axis_register` | Third-party IP (Alex Forencich verilog-axis) | AXI-Stream skid-buffer pipeline registers in `symbol_interface` and `wave_mux` |
 
 ## Signal Description
 
@@ -221,7 +221,7 @@ $$\text{LUT\_index}_i = \phi_i[47:36]$$
 
 ### Wave Counting & Chip Transitions
 
-The `WaveMux` detects wave completions by monitoring the MSB of consecutive LUT indices — when it transitions from 1 to 0, one full wave has elapsed. A running wave counter tracks how many waves have been emitted in the current chip. When the count reaches `G_WpC` (154), the module asserts `wave_next`, signaling a chip transition. At that boundary, the waveform mux switches from the current symbol's LUT to the next symbol's LUT for the affected samples within the 16-sample frame.
+The `wave_mux` detects wave completions by monitoring the MSB of consecutive LUT indices — when it transitions from 1 to 0, one full wave has elapsed. A running wave counter tracks how many waves have been emitted in the current chip. When the count reaches `G_WpC` (154), the module asserts `wave_next`, signaling a chip transition. At that boundary, the waveform mux switches from the current symbol's LUT to the next symbol's LUT for the affected samples within the 16-sample frame.
 
 ### Waveform LUT ROMs
 
@@ -240,7 +240,7 @@ Eight pre-computed waveform ROMs (4,096 entries x 16 bits each) are loaded at el
 
 ### Clock Domain Crossing
 
-Symbol data arrives at the 200 MHz symbol clock and must be consumed at the 375 MHz frame clock. The `SymbolInterface` uses a 128-deep `AsynchronousFIFO` (gray-code pointers) to safely cross clock domains, followed by an `axis_register` skid buffer to decouple combinational timing from the downstream pipeline.
+Symbol data arrives at the 200 MHz symbol clock and must be consumed at the 375 MHz frame clock. The `symbol_interface` uses a 128-deep `AsynchronousFIFO` (gray-code pointers) to safely cross clock domains, followed by an `axis_register` skid buffer to decouple combinational timing from the downstream pipeline.
 
 ```mermaid
 flowchart LR
@@ -262,7 +262,7 @@ flowchart LR
         direction TB
         RD_FIFO["FIFO Read\nFSM"] --> CURR_NEXT["curr_symbol\nnext_symbol\nRegisters"]
         CURR_NEXT --> SKID["axis_register\nSkid Buffer"]
-        SKID --> OUT["axis_fc_s_curr\naxis_fc_s_next\nto WaveMux"]
+        SKID --> OUT["axis_fc_s_curr\naxis_fc_s_next\nto wave_mux"]
     end
 
     WR_FIFO --> ASYNC_FIFO
@@ -271,7 +271,7 @@ flowchart LR
 
 ## Pipeline Stages
 
-The `WaveMux` implements a multi-stage synchronous pipeline at the frame clock:
+The `wave_mux` implements a multi-stage synchronous pipeline at the frame clock:
 
 | Stage | Operation |
 |---|---|
@@ -339,21 +339,21 @@ stateDiagram-v2
 ## Directory Structure
 
 ```
-DDS/
+dds/
 ├── doc/
-│   ├── NonCommensurateSampleRAMGenerator.py   # Generates DDSHDL_pkg.sv and 8 LUT .vh files
-│   ├── ValidateWaves.py                       # Post-simulation waveform validation
-│   └── CheckLUT.py                            # LUT integrity checker
+│   ├── non_commensurate_sample_ram_generator.py   # Generates ddshdl_pkg.sv and 8 LUT .vh files
+│   ├── validate_waves.py                       # Post-simulation waveform validation
+│   └── check_lut.py                            # LUT integrity checker
 ├── hdl/
-│   ├── DDS.sv                                 # Top-level module
-│   ├── DDSHDL_pkg.sv                          # Auto-generated constants package
-│   ├── PhaseAccumulator.sv                    # 16-parallel 48-bit phase accumulators
-│   ├── SymbolInterface.sv                     # CDC + symbol-to-waveform-code mapping
-│   └── WaveMux.sv                             # LUT ROM, wave counting, JESD muxing
+│   ├── dds.sv                                 # Top-level module
+│   ├── ddshdl_pkg.sv                          # Auto-generated constants package
+│   ├── phase_accumulator.sv                    # 16-parallel 48-bit phase accumulators
+│   ├── symbol_interface.sv                     # CDC + symbol-to-waveform-code mapping
+│   └── wave_mux.sv                             # LUT ROM, wave counting, JESD muxing
 ├── hvl/
-│   └── DDS_tb.sv                              # SystemVerilog testbench
+│   └── dds_tb.sv                              # SystemVerilog testbench
 ├── inc/
-│   ├── DDS_filelist.mk                         # Makefile filelist fragment
+│   ├── dds_filelist.mk                         # Makefile filelist fragment
 │   ├── psin.vh                                # +sin LUT (4096 x 16-bit hex)
 │   ├── nsin.vh                                # -sin LUT
 │   ├── pcos.vh                                # +cos LUT
@@ -363,7 +363,7 @@ DDS/
 │   ├── nsin_pcos.vh                           # -sin+cos LUT
 │   └── nsin_ncos.vh                           # -sin-cos LUT
 ├── syn/
-│   └── NonCommensurateSampleMapper.prj         # Synthesis project file
+│   └── non_commensurate_sample_mapper.prj         # Synthesis project file
 ├── Makefile                                   # Build and simulation orchestration
 └── README.md                                  # This file
 ```
@@ -380,11 +380,11 @@ DDS/
 
 ```bash
 cd doc/
-python3 NonCommensurateSampleRAMGenerator.py
+python3 non_commensurate_sample_ram_generator.py
 ```
 
 This regenerates:
-- `hdl/DDSHDL_pkg.sv` — all computed `localparam` constants
+- `hdl/ddshdl_pkg.sv` — all computed `localparam` constants
 - `inc/*.vh` — all eight 4096-entry waveform lookup tables
 
 ### Run Simulation

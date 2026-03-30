@@ -126,7 +126,7 @@ module NonCommensurateSampleMapper_tb;
     //---------------------------------------------------------------------------------------------
     // Module Instances
     //---------------------------------------------------------------------------------------------
-    NonCommensurateSampleMapper
+    non_commensurate_sample_mapper
     #(  //---------------------------------------//------------------------------------------------
         // Parameters                            // Descriptions
         //---------------------------------------//------------------------------------------------
@@ -559,7 +559,7 @@ module NonCommensurateSampleMapper_tb;
     initial begin
         // Dump waveforms
         $display("[info] Dumping waveforms enabled.");
-        $dumpfile("NonCommensurateSampleMapper.vcd");
+        $dumpfile("non_commensurate_sample_mapper.vcd");
         $dumpvars(0, NonCommensurateSampleMapper_tb);
     end
 
