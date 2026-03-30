@@ -37,7 +37,7 @@ import mips32_1_hdl_pkg::*;
     //-------------------------------------//--------------------------------------------
     // CPU Pipeline Interface              // Description(s)
     //-------------------------------------//--------------------------------------------
-    input  wire [  5:0] memory_op_code,      // Instruction opcode (LB_OP, SB_OP, LW_OP, etc.)
+    input  wire [  5:0] memory_op_code,      // instruction opcode (LB_OP, SB_OP, LW_OP, etc.)
     input  wire [A-1:0] memory_address,     // Memory Address (base + offset from alu)
     input  wire [D-1:0] memory_write_data,   // Store data from register file (GPR[rt])
     input  wire [D-1:0] memory_reg_data,     // Current register value for LWL/LWR merge
