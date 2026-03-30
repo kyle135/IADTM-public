@@ -12,15 +12,15 @@
 //              3. Concurrent random writes with backpressure reads (stress)
 //              4. Final drain to verify all data was consumed
 //-----------------------------------------------------------------------------
-class SynchronousFIFOTest extends uvm_test;
-    typedef SynchronousFIFOTest this_type_t;
-    `uvm_component_utils(SynchronousFIFOTest)
+class synchronous_fifo_test extends uvm_test;
+    typedef synchronous_fifo_test this_type_t;
+    `uvm_component_utils(synchronous_fifo_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    SynchronousFIFOConfig      cfg;
-    SynchronousFIFOEnvironment env;
+    synchronous_fifo_config      cfg;
+    synchronous_fifo_environment env;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -33,7 +33,7 @@ class SynchronousFIFOTest extends uvm_test;
         super.build_phase(phase);
 
         // Create and configure
-        cfg = SynchronousFIFOConfig::type_id::create("cfg");
+        cfg = synchronous_fifo_config::type_id::create("cfg");
         cfg.DUT             = "SynchronousFIFO";
         cfg.AXD             = 32;
         cfg.FIFO_DEPTH      = 16;
@@ -41,10 +41,10 @@ class SynchronousFIFOTest extends uvm_test;
         cfg.num_read_tests  = 200;
 
         // Publish configuration
-        uvm_config_db#(SynchronousFIFOConfig)::set(this, "*", "SynchronousFIFOConfig", cfg);
+        uvm_config_db#(synchronous_fifo_config)::set(this, "*", "synchronous_fifo_config", cfg);
 
         // Create environment
-        env = SynchronousFIFOEnvironment::type_id::create("env", this);
+        env = synchronous_fifo_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -121,5 +121,5 @@ class SynchronousFIFOTest extends uvm_test;
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : SynchronousFIFOTest
+endclass : synchronous_fifo_test
 `endif // __SYNCHRONOUSFIFOTEST__SVH

@@ -10,31 +10,31 @@
 //              not full), publishes write data to the scoreboard via analysis
 //              port.
 //-----------------------------------------------------------------------------
-class SynchronousFIFOWriteMonitor extends uvm_monitor;
-    typedef SynchronousFIFOWriteMonitor this_type_t;
-    `uvm_component_utils(SynchronousFIFOWriteMonitor)
+class synchronous_fifo_write_monitor extends uvm_monitor;
+    typedef synchronous_fifo_write_monitor this_type_t;
+    `uvm_component_utils(synchronous_fifo_write_monitor)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual SynchronousFIFOInterface                            intf;
-    SynchronousFIFOConfig                                       cfg;
-    uvm_analysis_port #(SynchronousFIFOWriteSequenceItem)       wr_ap;
+    virtual synchronous_fifo_interface                            intf;
+    synchronous_fifo_config                                       cfg;
+    uvm_analysis_port #(synchronous_fifo_write_sequence_item)       wr_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "SynchronousFIFOWriteMonitor", uvm_component parent);
+    function new(string name = "synchronous_fifo_write_monitor", uvm_component parent);
         super.new(name, parent);
         wr_ap = new("wr_ap", this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(SynchronousFIFOConfig)::get(this, "", "SynchronousFIFOConfig", cfg))
-            `uvm_fatal("SynchronousFIFOWriteMonitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
-        if (!uvm_config_db#(virtual SynchronousFIFOInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("SynchronousFIFOWriteMonitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(synchronous_fifo_config)::get(this, "", "synchronous_fifo_config", cfg))
+            `uvm_fatal("synchronous_fifo_write_monitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual synchronous_fifo_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("synchronous_fifo_write_monitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -42,7 +42,7 @@ class SynchronousFIFOWriteMonitor extends uvm_monitor;
     endtask : run_phase
 
     virtual task monitor();
-        SynchronousFIFOWriteSequenceItem item;
+        synchronous_fifo_write_sequence_item item;
 
         // Wait for reset deassertion
         @(posedge intf.rstn);
@@ -51,15 +51,15 @@ class SynchronousFIFOWriteMonitor extends uvm_monitor;
             @(posedge intf.clk);
             // Sample at posedge — wena and wdat were set up before this edge
             if (intf.rstn && intf.wena && !intf.full) begin
-                item = SynchronousFIFOWriteSequenceItem::type_id::create("item");
+                item = synchronous_fifo_write_sequence_item::type_id::create("item");
                 item.wdat = intf.wdat;
                 item.full = intf.full;
-                `uvm_info("SynchronousFIFOWriteMonitor",
+                `uvm_info("synchronous_fifo_write_monitor",
                     $sformatf("Write captured: wdat=0x%08h", item.wdat), UVM_HIGH)
                 wr_ap.write(item);
             end
         end
     endtask : monitor
 
-endclass : SynchronousFIFOWriteMonitor
+endclass : synchronous_fifo_write_monitor
 `endif // __SYNCHRONOUSFIFOWRITEMONITOR__SVH

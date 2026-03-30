@@ -8,16 +8,16 @@
 // Description: UVM environment that instantiates and wires the write agent,
 //              read agent, and scoreboard for the SynchronousFIFO DUT.
 //-----------------------------------------------------------------------------
-class SynchronousFIFOEnvironment extends uvm_env;
-    typedef SynchronousFIFOEnvironment this_type_t;
-    `uvm_component_utils(SynchronousFIFOEnvironment)
+class synchronous_fifo_environment extends uvm_env;
+    typedef synchronous_fifo_environment this_type_t;
+    `uvm_component_utils(synchronous_fifo_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    SynchronousFIFOWriteAgent  wr_agt;
-    SynchronousFIFOReadAgent   rd_agt;
-    SynchronousFIFOScoreBoard  scb;
+    synchronous_fifo_write_agent  wr_agt;
+    synchronous_fifo_read_agent   rd_agt;
+    synchronous_fifo_score_board  scb;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,9 +28,9 @@ class SynchronousFIFOEnvironment extends uvm_env;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        wr_agt = SynchronousFIFOWriteAgent::type_id::create("wr_agt", this);
-        rd_agt = SynchronousFIFOReadAgent::type_id::create("rd_agt", this);
-        scb    = SynchronousFIFOScoreBoard::type_id::create("scb", this);
+        wr_agt = synchronous_fifo_write_agent::type_id::create("wr_agt", this);
+        rd_agt = synchronous_fifo_read_agent::type_id::create("rd_agt", this);
+        scb    = synchronous_fifo_score_board::type_id::create("scb", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -39,5 +39,5 @@ class SynchronousFIFOEnvironment extends uvm_env;
         rd_agt.mtr.rd_ap.connect(scb.rd_imp);
     endfunction : connect_phase
 
-endclass : SynchronousFIFOEnvironment
+endclass : synchronous_fifo_environment
 `endif // __SYNCHRONOUSFIFOENVIRONMENT__SVH

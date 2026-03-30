@@ -1,6 +1,6 @@
 # SynchronousFIFO
 
-A parameterizable single-clock-domain FIFO (First In, First Out) memory buffer. Uses Cummings-style pointer comparison with an extra MSB bit for full/empty detection. Internally composed of two `Counter` modules (write pointer, read pointer) and a `SimpleDualPortMemory` for data storage.
+A parameterizable single-clock-domain FIFO (First In, First Out) memory buffer. Uses Cummings-style pointer comparison with an extra MSB bit for full/empty detection. Internally composed of two `counter` modules (write pointer, read pointer) and a `simple_dual_port_memory` for data storage.
 
 ## Parameters
 
@@ -25,14 +25,14 @@ A parameterizable single-clock-domain FIFO (First In, First Out) memory buffer. 
 
 ## Architecture
 
-The FIFO is built from three sub-modules sharing a single clock domain. Two counters track write and read positions using `P = A + 1` bit pointers (extra MSB for wrap-around detection). A `SimpleDualPortMemory` stores the data.
+The FIFO is built from three sub-modules sharing a single clock domain. Two counters track write and read positions using `P = A + 1` bit pointers (extra MSB for wrap-around detection). A `simple_dual_port_memory` stores the data.
 
 ```mermaid
 flowchart LR
     subgraph SynchronousFIFO
-        WCNT["Counter\nu_Counter_dwptr\n(write pointer)"]
-        RCNT["Counter\nu_Counter_rwptr\n(read pointer)"]
-        MEM["SimpleDualPortMemory\nu_SimpleDualPortMemory"]
+        WCNT["counter\nu_Counter_dwptr\n(write pointer)"]
+        RCNT["counter\nu_Counter_rwptr\n(read pointer)"]
+        MEM["simple_dual_port_memory\nu_SimpleDualPortMemory"]
         LOGIC["Full / Empty\nComparison Logic"]
     end
 
@@ -79,7 +79,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    A["Producer\nfifo_wdata"] -->|"fifo_wena\n& ~fifo_full"| B["SimpleDualPortMemory\nmem[wptr]"]
+    A["Producer\nfifo_wdata"] -->|"fifo_wena\n& ~fifo_full"| B["simple_dual_port_memory\nmem[wptr]"]
     B -->|"fifo_rena\n& ~fifo_empty"| C["Registered\nfifo_rdata"]
     C --> D["Consumer"]
 ```
@@ -116,23 +116,23 @@ sequenceDiagram
 
 ```mermaid
 graph TD
-    A[SynchronousFIFO] --> B["Counter\n(u_Counter_dwptr)\nWrite Pointer"]
-    A --> C["Counter\n(u_Counter_rwptr)\nRead Pointer"]
-    A --> D["SimpleDualPortMemory\n(u_SimpleDualPortMemory)\nData Storage"]
+    A[SynchronousFIFO] --> B["counter\n(u_Counter_dwptr)\nWrite Pointer"]
+    A --> C["counter\n(u_Counter_rwptr)\nRead Pointer"]
+    A --> D["simple_dual_port_memory\n(u_SimpleDualPortMemory)\nData Storage"]
 ```
 
-### Counter Module
+### counter Module
 
-The `Counter` module is a simple registered counter (width `C` bits). On each clock edge where `inc` is asserted, the counter advances. The counter resets to zero on active-low `rstn`.
+The `counter` module is a simple registered counter (width `C` bits). On each clock edge where `inc` is asserted, the counter advances. The counter resets to zero on active-low `rstn`.
 
 | Port   | Direction | Width      | Description |
 |--------|-----------|------------|-------------|
 | `clk`  | input     | 1          | Clock |
 | `rstn` | input     | 1          | Active-low reset |
 | `inc`  | input     | 1          | Advance counter |
-| `cnt`  | output    | `[C-1:0]`  | Counter value |
+| `cnt`  | output    | `[C-1:0]`  | counter value |
 
-### SimpleDualPortMemory Module
+### simple_dual_port_memory Module
 
 Independent write and read ports with registered read output (1-cycle latency).
 
@@ -150,7 +150,7 @@ Independent write and read ports with registered read output (1-cycle latency).
 ## Design Notes
 
 1. **Power-of-2 depth required:** `N` must be a power of 2 for the Cummings pointer-comparison technique to work correctly
-2. **Read latency:** Read data appears one clock cycle after `fifo_rena` is asserted (registered output from `SimpleDualPortMemory`)
+2. **Read latency:** Read data appears one clock cycle after `fifo_rena` is asserted (registered output from `simple_dual_port_memory`)
 3. **No overflow/underflow protection:** The caller is responsible for checking `fifo_full` before writing and `fifo_empty` before reading
 4. **Single clock domain:** Both read and write ports share the same `clk`; for dual-clock designs, use `AsynchronousFIFO`
 
@@ -160,15 +160,15 @@ Independent write and read ports with registered read output (1-cycle latency).
 
 ```mermaid
 graph TD
-    TB["SynchronousFIFO_uvm_tb"]
-    TB --> INTF["SynchronousFIFOInterface"]
+    TB["synchronous_fifo_uvm_tb"]
+    TB --> INTF["synchronous_fifo_interface"]
     TB --> DUT["SynchronousFIFO\n(DUT)"]
-    TB --> UVM["run_test\n(SynchronousFIFOTest)"]
+    TB --> UVM["run_test\n(synchronous_fifo_test)"]
 
-    UVM --> ENV["SynchronousFIFOEnvironment"]
-    ENV --> WR_AGT["SynchronousFIFOWriteAgent"]
-    ENV --> RD_AGT["SynchronousFIFOReadAgent"]
-    ENV --> SCB["SynchronousFIFOScoreBoard"]
+    UVM --> ENV["synchronous_fifo_environment"]
+    ENV --> WR_AGT["synchronous_fifo_write_agent"]
+    ENV --> RD_AGT["synchronous_fifo_read_agent"]
+    ENV --> SCB["synchronous_fifo_score_board"]
 
     WR_AGT --> WR_SQR["WriteSequencer"]
     WR_AGT --> WR_DRV["WriteDriver\n(wena/wdat)"]
@@ -186,34 +186,34 @@ graph TD
 
 ```
 hvl/
-├── SynchronousFIFO_uvm_tb.sv                     (UVM TB top module)
-├── SynchronousFIFOHDL_pkg.sv                      (Package — dependency-ordered includes)
+├── synchronous_fifo_uvm_tb.sv                     (UVM TB top module)
+├── synchronous_fifohdl_pkg.sv                      (Package — dependency-ordered includes)
 ├── Interface/src/
-│   └── SynchronousFIFOInterface.sv                (SV interface — compiled separately)
+│   └── synchronous_fifo_interface.sv                (SV interface — compiled separately)
 ├── Config/src/
-│   └── SynchronousFIFOConfig.svh
+│   └── synchronous_fifo_config.svh
 ├── SequenceItems/src/
-│   ├── SynchronousFIFOWriteSequenceItem.svh
-│   └── SynchronousFIFOReadSequenceItem.svh
+│   ├── synchronous_fifo_write_sequence_item.svh
+│   └── synchronous_fifo_read_sequence_item.svh
 ├── Sequence/src/
-│   └── SynchronousFIFOSequence.svh
+│   └── synchronous_fifo_sequence.svh
 ├── Sequencer/src/
-│   └── SynchronousFIFOSequencer.svh
+│   └── synchronous_fifo_sequencer.svh
 ├── Driver/src/
-│   ├── SynchronousFIFOWriteDriver.svh             (Drives wena/wdat)
-│   └── SynchronousFIFOReadDriver.svh              (Drives rena backpressure)
+│   ├── synchronous_fifo_write_driver.svh             (Drives wena/wdat)
+│   └── synchronous_fifo_read_driver.svh              (Drives rena backpressure)
 ├── Monitor/src/
-│   ├── SynchronousFIFOWriteMonitor.svh            (Captures FIFO writes)
-│   └── SynchronousFIFOReadMonitor.svh             (Captures FIFO reads w/ 1-cycle latency)
+│   ├── synchronous_fifo_write_monitor.svh            (Captures FIFO writes)
+│   └── synchronous_fifo_read_monitor.svh             (Captures FIFO reads w/ 1-cycle latency)
 ├── Agent/src/
-│   ├── SynchronousFIFOWriteAgent.svh
-│   └── SynchronousFIFOReadAgent.svh
+│   ├── synchronous_fifo_write_agent.svh
+│   └── synchronous_fifo_read_agent.svh
 ├── ScoreBoard/src/
-│   └── SynchronousFIFOScoreBoard.svh
+│   └── synchronous_fifo_score_board.svh
 ├── Environment/src/
-│   └── SynchronousFIFOEnvironment.svh
+│   └── synchronous_fifo_environment.svh
 └── Test/src/
-    └── SynchronousFIFOTest.svh
+    └── synchronous_fifo_test.svh
 ```
 
 ### Test Phases
