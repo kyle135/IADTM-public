@@ -1,0 +1,139 @@
+[*]
+[*] GTKWave Analyzer v3.3.104 (w)1999-2020 BSI
+[*] Thu Aug 28 17:32:26 2025
+[*]
+[dumpfile] "/NAS/users/kgilsdorf/IADTM/iadtm_ip/units/CPU/MIPS32_1/ALU/ALU.vcd"
+[dumpfile_mtime] "Thu Aug 28 17:13:52 2025"
+[dumpfile_size] 871614
+[optimize_vcd]
+[savefile] "/NAS/users/kgilsdorf/IADTM/iadtm_ip/units/CPU/MIPS32_1/ALU/doc/debug.gtkw"
+[timestart] 0
+[size] 2188 1113
+[pos] -1 -1
+*-18.425678 1885000 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+[treeopen] ALU_tb.
+[treeopen] ALU_tb.u_ALU.
+[sst_width] 214
+[signals_width] 502
+[sst_expanded] 1
+[sst_vpaned_height] 331
+@200
+-ALU ADD
+@28
+[color] 5
+ALU_tb.ADD
+[color] 5
+ALU_tb.ADDI
+[color] 5
+ALU_tb.ADDIU
+[color] 5
+ALU_tb.ADDU
+@200
+-ALU Subtract
+@28
+[color] 5
+ALU_tb.SUB
+[color] 5
+ALU_tb.SUBU
+@200
+-ALU Logical
+@28
+[color] 5
+ALU_tb.AND
+[color] 5
+ALU_tb.ANDI
+[color] 5
+ALU_tb.NOR
+[color] 5
+ALU_tb.OR
+[color] 5
+ALU_tb.ORI
+[color] 5
+ALU_tb.XOR
+[color] 5
+ALU_tb.XORI
+@200
+-ALU Count
+@28
+ALU_tb.CLO
+ALU_tb.CLZ
+@200
+-ALU Compare
+@29
+ALU_tb.SLT
+ALU_tb.SLTI
+ALU_tb.SLTIU
+ALU_tb.SLTU
+@200
+-ALU MultiplyDivide
+-ALU Shift
+@28
+ALU_tb.clk
+@22
+ALU_tb.u_ALU.Instruction[31:0]
+ALU_tb.alu_intf.program_counter[31:0]
+@200
+-R_INSTRUCTIONS
+@c02022
+^1 /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/CPU/MIPS32_1/doc/wave/OP_CODE
+#{OP_CODE} (0)ALU_tb.alu_intf.Instruction[31:0] (1)ALU_tb.alu_intf.Instruction[31:0] (2)ALU_tb.alu_intf.Instruction[31:0] (3)ALU_tb.alu_intf.Instruction[31:0] (4)ALU_tb.alu_intf.Instruction[31:0] (5)ALU_tb.alu_intf.Instruction[31:0]
+@28
+(0)ALU_tb.alu_intf.Instruction[31:0]
+(1)ALU_tb.alu_intf.Instruction[31:0]
+(2)ALU_tb.alu_intf.Instruction[31:0]
+(3)ALU_tb.alu_intf.Instruction[31:0]
+(4)ALU_tb.alu_intf.Instruction[31:0]
+(5)ALU_tb.alu_intf.Instruction[31:0]
+@1401200
+-group_end
+@c02022
+^2 /NAS/users/kgilsdorf/IADTM/iadtm_ip/units/CPU/MIPS32_1/doc/wave/FUNC
+#{FUNC} (26)ALU_tb.alu_intf.Instruction[31:0] (27)ALU_tb.alu_intf.Instruction[31:0] (28)ALU_tb.alu_intf.Instruction[31:0] (29)ALU_tb.alu_intf.Instruction[31:0] (30)ALU_tb.alu_intf.Instruction[31:0] (31)ALU_tb.alu_intf.Instruction[31:0]
+@28
+(26)ALU_tb.alu_intf.Instruction[31:0]
+(27)ALU_tb.alu_intf.Instruction[31:0]
+(28)ALU_tb.alu_intf.Instruction[31:0]
+(29)ALU_tb.alu_intf.Instruction[31:0]
+(30)ALU_tb.alu_intf.Instruction[31:0]
+(31)ALU_tb.alu_intf.Instruction[31:0]
+@1401200
+-group_end
+@c00022
+#{R1} (6)ALU_tb.alu_intf.Instruction[31:0] (7)ALU_tb.alu_intf.Instruction[31:0] (8)ALU_tb.alu_intf.Instruction[31:0] (9)ALU_tb.alu_intf.Instruction[31:0] (10)ALU_tb.alu_intf.Instruction[31:0]
+@28
+(6)ALU_tb.alu_intf.Instruction[31:0]
+(7)ALU_tb.alu_intf.Instruction[31:0]
+(8)ALU_tb.alu_intf.Instruction[31:0]
+(9)ALU_tb.alu_intf.Instruction[31:0]
+(10)ALU_tb.alu_intf.Instruction[31:0]
+@1401200
+-group_end
+@c00022
+#{R2} (11)ALU_tb.alu_intf.Instruction[31:0] (12)ALU_tb.alu_intf.Instruction[31:0] (13)ALU_tb.alu_intf.Instruction[31:0] (14)ALU_tb.alu_intf.Instruction[31:0] (15)ALU_tb.alu_intf.Instruction[31:0]
+@28
+(11)ALU_tb.alu_intf.Instruction[31:0]
+(12)ALU_tb.alu_intf.Instruction[31:0]
+(13)ALU_tb.alu_intf.Instruction[31:0]
+(14)ALU_tb.alu_intf.Instruction[31:0]
+(15)ALU_tb.alu_intf.Instruction[31:0]
+@1401200
+-group_end
+@22
+ALU_tb.alu_intf.GPR_a_dat[31:0]
+ALU_tb.alu_intf.GPR_b_dat[31:0]
+ALU_tb.alu_intf.GPR_c_dat[31:0]
+@c00022
+#{RD} (16)ALU_tb.alu_intf.Instruction[31:0] (17)ALU_tb.alu_intf.Instruction[31:0] (18)ALU_tb.alu_intf.Instruction[31:0] (19)ALU_tb.alu_intf.Instruction[31:0] (20)ALU_tb.alu_intf.Instruction[31:0]
+@28
+(16)ALU_tb.alu_intf.Instruction[31:0]
+(17)ALU_tb.alu_intf.Instruction[31:0]
+(18)ALU_tb.alu_intf.Instruction[31:0]
+(19)ALU_tb.alu_intf.Instruction[31:0]
+(20)ALU_tb.alu_intf.Instruction[31:0]
+@1401200
+-group_end
+@28
+ALU_tb.alu_intf.clk
+ALU_tb.alu_intf.rstn
+[pattern_trace] 1
+[pattern_trace] 0
