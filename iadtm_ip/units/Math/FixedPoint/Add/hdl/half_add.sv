@@ -4,64 +4,64 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   Add
-// Algorithm:   ReducedFullAdd
-// Modeling:    Dataflow (AND/OR/NOT only — no XOR gate)
-// Description: 1-bit full adder implemented using only AND, OR, and NOT gates.
-//              Functionally identical to FullAdd / HalfAdd, but avoids XOR
-//              primitives. Useful as a building block for carry-save arrays
-//              where XOR gates are expensive or unavailable.
-//
-//              Equations:
-//                cg  = a & b                       (carry generate)
-//                cp  = a | b                       (carry propagate)
-//                pre = ~cg & cp                     (= a XOR b, via AND/OR/NOT)
-//                c   = ~(pre & ci) & (pre | ci)     (= pre XOR ci = a^b^ci)
-//                co  = cg | (pre & ci)              (= (a&b) | ((a^b)&ci))
-//
-// Bugs Fixed (2026-02-25):
-//   1. co output was never assigned — always X.
-//
+// Unit Name:   add
+// Algorithm:   half_add
+// Modeling:    Dataflow (gate-level)
+// Description: 1-bit half adder. Computes sum (XOR) and carry (AND) of two
+//              single-bit inputs using AND/OR/NOT decomposition for sum:
+//                c  = ~a & b | a & ~b    (equivalent to a ^ b)
+//                co = a & b
+
+//       Half add
+// .---.---.---.----.
+// | A | B | C | Co |
+// :---+---+---+----:
+// | 0 | 0 | 0 | 0  |
+// | 0 | 1 | 1 | 0  |
+// | 1 | 0 | 1 | 0  |
+// | 1 | 1 | 0 | 1  |
+// '---'---'---'----'
+// Truth Table for Half add
+// .----.----.----.   C = ¬A·B + A·¬B   .-----.----.----.  Co   A·B
+// |  C | ~B |  B |   C = A ^ B         | Co  | ~B |  B |
+// :----+----+----:                     :-----+----+----:
+// | ~A |  0 |  1 |                     | ~A  |  0 |  0 |
+// |  A |  1 |  0 |                     |  A  |  0 |  1 |
+// '----'----'----'                     '-----'----'----'
+// 
+// 
 //-----------------------------------------------------------------------------
 `default_nettype none
-module ReducedFullAdd
+module half_add
 (   //--------------------------------------//---------------------------------
     // Inputs                               // Descriptions
     //--------------------------------------//---------------------------------
     input  wire a,                          // Operand A
     input  wire b,                          // Operand B
-    input  wire ci,                         // Carry in
     //--------------------------------------//---------------------------------
     // Outputs                              // Descriptions
     //--------------------------------------//---------------------------------
-    output reg  c,                          // Result C
-    output reg  co                          // Carry out
+    output wire c,                          // Result C
+    output wire co                          // Carry out
 );
     
     //-------------------------------------------------------------------------
     // Local Nets
     //-------------------------------------------------------------------------
-    logic cg;
-    logic cp;
-    logic not_cg;
-    logic pre;
-    logic pre_and_ci;
-    logic pre_or_ci;
-    logic not_pre_and_ci;
+    wire not_b;
+    wire not_a;
+    wire not_a_and_b;
+    wire a_and_not_b;
 
     //-------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-------------------------------------------------------------------------
-    always@* cg              = a & b;
-    always@* cp              = a | b;
-    always@* not_cg          = ~cg;
-    always@* pre             = not_cg & cp;
-
-    always@* pre_and_ci     = pre & ci;
-    always@* pre_or_ci      = pre | ci;
-    always@* not_pre_and_ci = ~pre_and_ci;
-    always@* c               = not_pre_and_ci & pre_or_ci;
-    always@* co              = cg | pre_and_ci;
+    assign not_a       = ~a;
+    assign not_b       = ~b;
+    assign not_a_and_b = not_a & b;
+    assign a_and_not_b = a & not_b;
+    assign c           = not_a_and_b | a_and_not_b;
+    assign co          = a & b;
 
     //-------------------------------------------------------------------------
     // Synchronous Logic
@@ -71,6 +71,5 @@ module ReducedFullAdd
     // Module Instantiation
     //-------------------------------------------------------------------------
 
-
-endmodule : ReducedFullAdd
+endmodule : half_add
 `default_nettype wire

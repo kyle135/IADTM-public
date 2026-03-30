@@ -10,8 +10,8 @@
 //              Stimulus fields are randomisable; result fields are filled
 //              by the monitor after combinational propagation.
 //-----------------------------------------------------------------------------
-class AddSequenceItem extends uvm_sequence_item;
-    typedef AddSequenceItem this_type_t;
+class add_sequence_item extends uvm_sequence_item;
+    typedef add_sequence_item this_type_t;
 
     localparam int NUM_ADDERS = 7;
 
@@ -24,15 +24,15 @@ class AddSequenceItem extends uvm_sequence_item;
 
     //-------------------------------------------------------------------------
     // DUT Results (filled by monitor)
-    //   [0] RippleCarryAdd          [1] CarryLookAheadAdd
-    //   [2] BlockCarryLookAheadAdd  [3] CarrySkipAdd
-    //   [4] CarrySaveAdd            [5] CarrySelectAdd
-    //   [6] CarryLookAheadGenerator
+    //   [0] ripple_carry_add          [1] carry_look_ahead_add
+    //   [2] block_carry_look_ahead_add  [3] carry_skip_add
+    //   [4] carry_save_add            [5] carry_select_add
+    //   [6] carry_look_ahead_generator
     //-------------------------------------------------------------------------
     bit [31:0] c  [NUM_ADDERS];
     bit        co [NUM_ADDERS];
 
-    `uvm_object_utils_begin(AddSequenceItem)
+    `uvm_object_utils_begin(add_sequence_item)
         `uvm_field_int(a,  UVM_ALL_ON)
         `uvm_field_int(b,  UVM_ALL_ON)
         `uvm_field_int(ci, UVM_ALL_ON)
@@ -41,9 +41,9 @@ class AddSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "AddSequenceItem");
+    function new(string name = "add_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : AddSequenceItem
+endclass : add_sequence_item
 `endif // __ADDSEQUENCEITEM__SVH

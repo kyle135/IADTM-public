@@ -4,8 +4,8 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   Add
-// Algorithm:   BlockCarryLookAheadAdd
+// Unit Name:   add
+// Algorithm:   block_carry_look_ahead_add
 // Modeling:    Structural / Dataflow
 // Description: D-bit blocked (two-level) carry-look-ahead adder.
 //
@@ -20,15 +20,15 @@
 //              Area:     D generate/propagate cells + block CLA logic.
 //              Default:  B = 4.
 //
-//              This module is referenced by the Add.sv wrapper when
-//              TOP = "BlockCarryLookAheadAdd".
+//              This module is referenced by the add.sv wrapper when
+//              TOP = "block_carry_look_ahead_add".
 //
-//              Unlike RippleCarryAdd, this module does not provide
+//              Unlike ripple_carry_add, this module does not provide
 //              signed_unsigned overflow detection — `co` is always the
 //              raw (unsigned) carry-out from the MSB position.
 //-----------------------------------------------------------------------------
 `default_nettype none
-module BlockCarryLookAheadAdd
+module block_carry_look_ahead_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//---------------------------------
@@ -122,5 +122,5 @@ module BlockCarryLookAheadAdd
 
     assign co = block_carry[NUM_BLOCKS];
 
-endmodule : BlockCarryLookAheadAdd
+endmodule : block_carry_look_ahead_add
 `default_nettype wire
