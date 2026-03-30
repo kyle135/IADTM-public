@@ -5,7 +5,7 @@ a. Number Systems
 b. Combinational Logic
 
 c. Sequential Logic
-    DFF
+    dff
 
 d. Combinational & Sequential Logic
     Toggle, Edge Detect

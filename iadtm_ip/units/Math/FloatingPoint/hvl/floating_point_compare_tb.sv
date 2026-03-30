@@ -3,8 +3,8 @@
 
 
 
-module FloatingPointCompare_tb;
-    import FloatingPoint_hvl_pkg::*;
+module floating_point_compare_tb;
+    import floating_point_hvl_pkg::*;
 
 
     //-----------------------------------------------------------------------------------
@@ -43,7 +43,7 @@ module FloatingPointCompare_tb;
         $display("Operand B: %b", b);
         $display("Result C: %b", c);
 
-        // Add more test cases as needed
+        // add more test cases as needed
         #10; // Wait for some time to observe the results
         $finish; // End the simulation
     end
@@ -51,7 +51,7 @@ module FloatingPointCompare_tb;
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    FloatingPointCompare
+    floating_point_compare
     #(  //---------------------//--------------------------------------------------------
         // Parameters          // Description(s)
         //---------------------//--------------------------------------------------------
@@ -77,5 +77,5 @@ module FloatingPointCompare_tb;
     );
 
 
-endmodule : FloatingPointAddSubtract_tb;
+endmodule : floating_point_add_subtract_tb;
 

@@ -16,10 +16,10 @@ FLOATINGPOINTARITHMETIC_DIRECTORY := $(abspath $(FLOATINGPOINTARITHMETIC_INC_MAK
 #------------------------------------------------------------------------------
 # Top Level Module Names
 FLOATINGPOINTARITHMETIC_TOPS := \
-	FloatingPointAddSubtract \
-	FloatingPointCompare \
-	FloatingPointDivide \
-	FloatingPointMultiply
+	floating_point_add_subtract \
+	floating_point_compare \
+	floating_point_divide \
+	floating_point_multiply
 #----------------------------------------------------------------------------------------
 # Localism
 FLOATINGPOINTARITHMETIC_HDL_DIRECTORY := $(abspath $(FLOATINGPOINTARITHMETIC_INC_MAKEFILE_DIRECTORY)/hdl)
@@ -27,22 +27,22 @@ FLOATINGPOINTARITHMETIC_HVL_DIRECTORY := $(abspath $(FLOATINGPOINTARITHMETIC_INC
 FLOATINGPOINTARITHMETIC_INCLUDE := $(abspath $(FLOATINGPOINTARITHMETIC_INC_MAKEFILE_DIRECTORY)/inc)
 #----------------------------------------------------------------------------------------
 # Inclusionism
-# TODO: Add/inc/Add_filelist.mk does not exist yet
-# include $(FLOATINGPOINTARITHMETIC_DIRECTORY)/units/Add/inc/Add_filelist.mk
+# TODO: add/inc/add_filelist.mk does not exist yet
+# include $(FLOATINGPOINTARITHMETIC_DIRECTORY)/units/add/inc/add_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_INCLUDE += $(FLOATINGPOINTARITHMETIC_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
-	$(FLOATINGPOINTARITHMETIC_HDL_DIRECTORY)/FloatingPointAddSubtract.sv \
-	$(FLOATINGPOINTARITHMETIC_HDL_DIRECTORY)/FloatingPointCompare.sv \
-	$(FLOATINGPOINTARITHMETIC_HDL_DIRECTORY)/FloatingPointDivide.sv \
-	$(FLOATINGPOINTARITHMETIC_HDL_DIRECTORY)/FloatingPointMultiply.sv
+	$(FLOATINGPOINTARITHMETIC_HDL_DIRECTORY)/floating_point_add_subtract.sv \
+	$(FLOATINGPOINTARITHMETIC_HDL_DIRECTORY)/floating_point_compare.sv \
+	$(FLOATINGPOINTARITHMETIC_HDL_DIRECTORY)/floating_point_divide.sv \
+	$(FLOATINGPOINTARITHMETIC_HDL_DIRECTORY)/floating_point_multiply.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
-	$(FLOATINGPOINTARITHMETIC_HVL_DIRECTORY)/FloatingPointAddSubtract_tb.sv \
-	$(FLOATINGPOINTARITHMETIC_HVL_DIRECTORY)/FloatingPointCompare_tb.sv \
-	$(FLOATINGPOINTARITHMETIC_HVL_DIRECTORY)/FloatingPointDivide_tb.sv \
-	$(FLOATINGPOINTARITHMETIC_HVL_DIRECTORY)/FloatingPointMultiply_tb.sv
+	$(FLOATINGPOINTARITHMETIC_HVL_DIRECTORY)/floating_point_add_subtract_tb.sv \
+	$(FLOATINGPOINTARITHMETIC_HVL_DIRECTORY)/floating_point_compare_tb.sv \
+	$(FLOATINGPOINTARITHMETIC_HVL_DIRECTORY)/floating_point_divide_tb.sv \
+	$(FLOATINGPOINTARITHMETIC_HVL_DIRECTORY)/floating_point_multiply_tb.sv
