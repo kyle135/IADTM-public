@@ -1,6 +1,6 @@
 
 `default_nettype none
-module AXIM_UART_Transmitter
+module axim_uart_transmitter
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -21,11 +21,11 @@ module AXIM_UART_Transmitter
     input  wire         transmit,           // Enable Serial Transmission
     input  wire [D-1:0] parallel_in,        // Parallel input data
     input  wire         parallel_in_valid,  // Parallel input data valid
-    input  wire         tx_clk,             // UART Transmit clock signal
+    input  wire         tx_clk,             // uart Transmit clock signal
     //--------------------------------------//-------------------------------------------
-    // External UART Signals                // Descriptions
+    // External uart Signals                // Descriptions
     //--------------------------------------//-------------------------------------------
-    output reg          TxD                 // UART Serial Transmit Data
+    output reg          TxD                 // uart Serial Transmit Data
 );
 
     //-----------------------------------------------------------------------------------
@@ -35,7 +35,7 @@ module AXIM_UART_Transmitter
     //-----------------------------------------------------------------------------------
     // Type definitions
     //-----------------------------------------------------------------------------------
-    // The state machine for the UART Transmitter requires a start state for the start-bit 
+    // The state machine for the uart Transmitter requires a start state for the start-bit 
     // and a data state for receiving the data along with a stop state for terminating
     // the transfer.
     //                                P
@@ -163,7 +163,7 @@ module AXIM_UART_Transmitter
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------    
-    AXIM_UART_ParallelToSerial
+    axim_uart_parallel_to_serial
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
@@ -189,5 +189,5 @@ module AXIM_UART_Transmitter
 
 
 
-endmodule : AXIM_UART_Transmitter
+endmodule : axim_uart_transmitter
 `default_nettype wire

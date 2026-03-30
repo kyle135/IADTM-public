@@ -1,7 +1,7 @@
 
-module AXIM_UART_tb();
+module axim_uart_tb();
 
-    `include "AXIM_UART_Registers.vh"
+    `include "axim_uart_registers.vh"
 
     //-----------------------------------------------------------------------------------
     // Local Parameters
@@ -38,7 +38,7 @@ module AXIM_UART_tb();
     //----------------------------------------------------------------------------------
     // Module Instances
     //----------------------------------------------------------------------------------
-    AXIM_UART
+    axim_uart
     #(  //----------------------------------//------------------------------------------
         // Parameters                       // Descriptions
         //----------------------------------//------------------------------------------
@@ -101,7 +101,7 @@ module AXIM_UART_tb();
         .s_axim_rvalid  ( axi_if.axi_rvalid   ), // Read data is valid
         .s_axim_rready  ( axi_if.axi_rready   ), // Ready for read data
         //----------------------------------//-------------------------------------------
-        // UART Signals                     // Direction, Size & Descriptions
+        // uart Signals                     // Direction, Size & Descriptions
         //----------------------------------//-------------------------------------------
         .TxD            ( TxD            ), // [O][1] Transmit data
         .RxD            ( RxD            ), // [I][1] Receive data
@@ -134,8 +134,8 @@ module AXIM_UART_tb();
     end
     
     initial begin
-        $dumpfile("AXIM_UART.vcd");
-        $dumpvars(0, AXIM_UART_tb);
+        $dumpfile("axim_uart.vcd");
+        $dumpvars(0, axim_uart_tb);
         $dumpon;
 
             fork
@@ -162,4 +162,4 @@ module AXIM_UART_tb();
     end
         
 
-endmodule : AXIM_UART_tb
+endmodule : axim_uart_tb
