@@ -5,7 +5,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Two test sequences for the Divide verification environment.
+// Description: Two test sequences for the divide verification environment.
 //
 //              DivideDirectedSequence — hand-picked boundary/corner-case
 //              vectors covering unsigned and signed division edge cases.
@@ -18,7 +18,7 @@
 //---------------------------------------------------------------------------
 // Directed Sequence
 //---------------------------------------------------------------------------
-class DivideDirectedSequence extends uvm_sequence #(DivideSequenceItem);
+class DivideDirectedSequence extends uvm_sequence #(divide_sequence_item);
     typedef DivideDirectedSequence this_type_t;
     `uvm_object_utils(DivideDirectedSequence)
 
@@ -27,8 +27,8 @@ class DivideDirectedSequence extends uvm_sequence #(DivideSequenceItem);
     endfunction : new
 
     task send(bit [31:0] _a, bit [31:0] _b, bit _su);
-        DivideSequenceItem item;
-        item = DivideSequenceItem::type_id::create("item");
+        divide_sequence_item item;
+        item = divide_sequence_item::type_id::create("item");
         start_item(item);
         item.a               = _a;
         item.b               = _b;
@@ -77,7 +77,7 @@ endclass : DivideDirectedSequence
 //---------------------------------------------------------------------------
 // Random Sequence
 //---------------------------------------------------------------------------
-class DivideRandomSequence extends uvm_sequence #(DivideSequenceItem);
+class DivideRandomSequence extends uvm_sequence #(divide_sequence_item);
     typedef DivideRandomSequence this_type_t;
     `uvm_object_utils(DivideRandomSequence)
 
@@ -88,9 +88,9 @@ class DivideRandomSequence extends uvm_sequence #(DivideSequenceItem);
     endfunction : new
 
     virtual task body();
-        DivideSequenceItem item;
+        divide_sequence_item item;
         repeat (num_tests) begin
-            item = DivideSequenceItem::type_id::create("item");
+            item = divide_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("DivideRandomSequence", "Randomisation failed")

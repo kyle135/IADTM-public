@@ -5,25 +5,25 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM scoreboard for the Divide module. Computes expected
+// Description: UVM scoreboard for the divide module. Computes expected
 //              quotient for both signed and unsigned modes and compares
 //              against DUT output.
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_out)
-class DivideScoreBoard extends uvm_scoreboard;
-    typedef DivideScoreBoard this_type_t;
-    `uvm_component_utils(DivideScoreBoard)
+class divide_score_board extends uvm_scoreboard;
+    typedef divide_score_board this_type_t;
+    `uvm_component_utils(divide_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    DivideConfig                      cfg;
-    uvm_analysis_imp #(DivideSequenceItem, DivideScoreBoard) in_imp;
-    uvm_analysis_imp_out #(DivideSequenceItem, DivideScoreBoard) out_imp;
+    divide_config                      cfg;
+    uvm_analysis_imp #(divide_sequence_item, divide_score_board) in_imp;
+    uvm_analysis_imp_out #(divide_sequence_item, divide_score_board) out_imp;
 
     // Storage
-    DivideSequenceItem in_queue[$];
-    DivideSequenceItem out_queue[$];
+    divide_sequence_item in_queue[$];
+    divide_sequence_item out_queue[$];
 
     // Counters
     int unsigned pass_count;
@@ -74,28 +74,28 @@ class DivideScoreBoard extends uvm_scoreboard;
         super.build_phase(phase);
         in_imp  = new("in_imp",  this);
         out_imp = new("out_imp", this);
-        if (!uvm_config_db#(DivideConfig)::get(this, "", "DivideConfig", cfg))
-            `uvm_fatal(get_name(), "Failed to get DivideConfig from config_db")
+        if (!uvm_config_db#(divide_config)::get(this, "", "divide_config", cfg))
+            `uvm_fatal(get_name(), "Failed to get divide_config from config_db")
         pass_count = 0;
         fail_count = 0;
     endfunction : build_phase
 
     // Receive stimulus from driver
-    function void write(DivideSequenceItem item);
+    function void write(divide_sequence_item item);
         in_queue.push_back(item);
         check_results();
     endfunction : write
 
     // Receive outputs from monitor
-    function void write_out(DivideSequenceItem item);
+    function void write_out(divide_sequence_item item);
         out_queue.push_back(item);
         check_results();
     endfunction : write_out
 
-    // Compare when both queues have data
+    // compare when both queues have data
     function void check_results();
-        DivideSequenceItem in_item;
-        DivideSequenceItem out_item;
+        divide_sequence_item in_item;
+        divide_sequence_item out_item;
         bit [63:0] c_exp;
 
         while (in_queue.size() > 0 && out_queue.size() > 0) begin
@@ -112,9 +112,9 @@ class DivideScoreBoard extends uvm_scoreboard;
                     c_exp = {32'b0, in_item.a} / {32'b0, in_item.b};
                 end
             end else begin
-                // Divide-by-zero guard — should not occur with constraints
+                // divide-by-zero guard — should not occur with constraints
                 `uvm_warning(get_name(), $sformatf(
-                    "Divide-by-zero detected: a=0x%08h b=0x%08h — skipping check",
+                    "divide-by-zero detected: a=0x%08h b=0x%08h — skipping check",
                     in_item.a, in_item.b))
                 continue;
             end
@@ -157,5 +157,5 @@ class DivideScoreBoard extends uvm_scoreboard;
             `uvm_info(get_name(), "TEST PASSED", UVM_LOW)
     endfunction : report_phase
 
-endclass : DivideScoreBoard
+endclass : divide_score_board
 `endif // __DIVIDESCOREBOARD__SVH
