@@ -9,7 +9,7 @@ The transfer is initiated by holding `arm` high and runs autonomously until all 
                                  Direction of data                     \
                 ------------------------------------------------------- \
                 ------------------------------------------------------- /
-               XILINX BRAM                      BRAM_To_FIFO          /       FIFO
+               XILINX BRAM                      bram_to_fifo          /       FIFO
        .------------------------.        .------------------------.        .---------
        | bram_addr    bram_addr |<-------| bram_addr   fifo_wena  |------->| wena
        | bram_rdata  bram_rdata |------->| bram_rdata  fifo_wdat  |------->| wdat
@@ -97,7 +97,7 @@ stateDiagram-v2
 ```mermaid
 sequenceDiagram
     participant ARM as arm
-    participant FSM as BRAM_To_FIFO
+    participant FSM as bram_to_fifo
     participant BRAM as BRAM
     participant FIFO as FIFO
 
@@ -131,7 +131,7 @@ Total transfer takes **N + 2 clock cycles** (1 PREFETCH + N STREAM/LAST_WRITE + 
 
 ```mermaid
 sequenceDiagram
-    participant FSM as BRAM_To_FIFO
+    participant FSM as bram_to_fifo
     participant BRAM as BRAM
     participant FIFO as FIFO
 
