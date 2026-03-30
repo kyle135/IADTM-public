@@ -3,16 +3,16 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  APBMemoryInterface_Sequence
-// Description:  UVM Sequence for APBMemoryInterface verification.
+// Module Name:  apb_memory_interface_sequence
+// Description:  UVM Sequence for apb_memory_interface verification.
 //               Includes sub-sequences for different test scenarios:
 //               WriteRead, ByteStrobe, and Random.
 //-----------------------------------------------------------------------------
 `ifndef __APBMEMORYINTERFACE_SEQUENCE__SVH
     `define __APBMEMORYINTERFACE_SEQUENCE__SVH
-class APBMemoryInterface_Sequence extends uvm_sequence #(APBMemoryInterface_SequenceItem);
-    typedef APBMemoryInterface_Sequence this_type_t;
-    `uvm_object_utils(APBMemoryInterface_Sequence)
+class apb_memory_interface_sequence extends uvm_sequence #(apb_memory_interface_sequence_item);
+    typedef apb_memory_interface_sequence this_type_t;
+    `uvm_object_utils(apb_memory_interface_sequence)
 
     //-------------------------------------------------------------------------
     // Class Attributes
@@ -23,21 +23,21 @@ class APBMemoryInterface_Sequence extends uvm_sequence #(APBMemoryInterface_Sequ
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "APBMemoryInterface_Sequence");
+    function new(string name = "apb_memory_interface_sequence");
         super.new(name);
     endfunction : new
 
     task body();
-    APBMemoryInterface_SequenceItem item;
+    apb_memory_interface_sequence_item item;
     begin
         super.body();
-        item = APBMemoryInterface_SequenceItem::type_id::create("item");
+        item = apb_memory_interface_sequence_item::type_id::create("item");
 
-        `include "hvl/Sequence/src/APBMemoryInterface_Sequence_WriteRead.svh"
-        `include "hvl/Sequence/src/APBMemoryInterface_Sequence_ByteStrobe.svh"
-        `include "hvl/Sequence/src/APBMemoryInterface_Sequence_Random.svh"
+        `include "hvl/Sequence/src/apb_memory_interface_sequence_write_read.svh"
+        `include "hvl/Sequence/src/apb_memory_interface_sequence_byte_strobe.svh"
+        `include "hvl/Sequence/src/apb_memory_interface_sequence_random.svh"
     end
     endtask : body
 
-endclass : APBMemoryInterface_Sequence
+endclass : apb_memory_interface_sequence
 `endif // __APBMEMORYINTERFACE_SEQUENCE__SVH

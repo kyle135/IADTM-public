@@ -3,8 +3,8 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  APBMemoryInterface_Predictor
-// Description:  Pure SystemVerilog golden model for APBMemoryInterface.
+// Module Name:  apb_memory_interface_predictor
+// Description:  Pure SystemVerilog golden model for apb_memory_interface.
 //               Maintains an internal memory model that mirrors SimpleMemory.
 //               For writes: applies byte-strobe masking to update internal mem.
 //               For reads: returns expected data from internal memory model.
@@ -12,10 +12,10 @@
 //-----------------------------------------------------------------------------
 `ifndef __APBMEMORYINTERFACE_PREDICTOR__SVH
     `define __APBMEMORYINTERFACE_PREDICTOR__SVH
-class APBMemoryInterface_Predictor extends uvm_subscriber #(APBMemoryInterface_SequenceItem);
-    typedef APBMemoryInterface_Predictor this_type_t;
-    `uvm_component_utils(APBMemoryInterface_Predictor);
-    uvm_analysis_port #(APBMemoryInterface_SequenceItem) expected_port;
+class apb_memory_interface_predictor extends uvm_subscriber #(apb_memory_interface_sequence_item);
+    typedef apb_memory_interface_predictor this_type_t;
+    `uvm_component_utils(apb_memory_interface_predictor);
+    uvm_analysis_port #(apb_memory_interface_sequence_item) expected_port;
 
     //-------------------------------------------------------------------------
     // Class Parameters
@@ -33,7 +33,7 @@ class APBMemoryInterface_Predictor extends uvm_subscriber #(APBMemoryInterface_S
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "APBMemoryInterface_Predictor", uvm_component parent = null);
+    function new(string name = "apb_memory_interface_predictor", uvm_component parent = null);
         super.new(name, parent);
         // Initialize memory model to all zeros (matches SimpleMemory reset)
         foreach (mem[i]) mem[i] = {D{1'b0}};
@@ -58,8 +58,8 @@ class APBMemoryInterface_Predictor extends uvm_subscriber #(APBMemoryInterface_S
     //   Expected rdata is the stored value.
     //   Expected slverr is 0 (no error).
     //-------------------------------------------------------------------------
-    virtual function void write(APBMemoryInterface_SequenceItem t);
-    APBMemoryInterface_SequenceItem item;
+    virtual function void write(apb_memory_interface_sequence_item t);
+    apb_memory_interface_sequence_item item;
     begin
         if (!$cast(item, t.clone())) begin
             `uvm_fatal(get_type_name(), "Illegal rhs argument (cast failed)")
@@ -84,5 +84,5 @@ class APBMemoryInterface_Predictor extends uvm_subscriber #(APBMemoryInterface_S
     end
     endfunction : write
 
-endclass : APBMemoryInterface_Predictor
+endclass : apb_memory_interface_predictor
 `endif // __APBMEMORYINTERFACE_PREDICTOR__SVH
