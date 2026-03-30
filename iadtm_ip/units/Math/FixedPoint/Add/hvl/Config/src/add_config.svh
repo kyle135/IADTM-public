@@ -9,14 +9,14 @@
 //              Contains DUT metadata and the capture event used to
 //              synchronise the combinational driver → monitor handshake.
 //-----------------------------------------------------------------------------
-class AddConfig extends uvm_object;
-    typedef AddConfig this_type_t;
-    `uvm_object_utils(AddConfig)
+class add_config extends uvm_object;
+    typedef add_config this_type_t;
+    `uvm_object_utils(add_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    string    DUT       = "Add";
+    string    DUT       = "add";
     integer   D         = 32;
     integer   num_tests = 1000;
     uvm_event capture;
@@ -24,10 +24,10 @@ class AddConfig extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "AddConfig");
+    function new(string name = "add_config");
         super.new(name);
         capture = new("capture");
     endfunction : new
 
-endclass : AddConfig
+endclass : add_config
 `endif // __ADDCONFIG__SVH

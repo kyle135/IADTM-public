@@ -1,39 +1,39 @@
 # Fixed-Point Adder IP
 
-> **Unit:** `Math / FixedPoint / Add`
+> **Unit:** `Math / fixed_point / add`
 > **License:** Creative Commons Attribution 4.0 International
 > **Author:** Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 
 ## Overview
 
 Parameterised D-bit binary adder with selectable micro-architecture.
-The top-level wrapper **`Add.sv`** uses a `TOP` string parameter to choose
+The top-level wrapper **`add.sv`** uses a `TOP` string parameter to choose
 which implementation is elaborated at compile time.
 
 ## Module Hierarchy
 
 ```
-Add  (TOP parameter selects one of the following)
-├── RippleCarryAdd           ← chain of FullAdd cells, O(D) delay
-│   └── FullAdd              ← two HalfAdd instances
-│       └── HalfAdd          ← AND / OR / NOT gate-level XOR + AND
-├── CarryLookAheadAdd        ← flat CLA, AND/OR/NOT decomposition
-├── BlockCarryLookAheadAdd   ← two-level CLA (intra-block + inter-block)
-├── CarrySkipAdd             ← blocked ripple + bypass mux, O(√D)
-│   └── FullAdd
-├── CarrySaveAdd             ← ripple chain of ReducedFullAdd cells
-│   └── ReducedFullAdd       ← AND/OR/NOT-only 1-bit full adder
-└── CarrySelectAdd           ← dual-adder blocks + carry-select mux
-    └── FullAdd
+add  (TOP parameter selects one of the following)
+├── ripple_carry_add           ← chain of full_add cells, O(D) delay
+│   └── full_add              ← two half_add instances
+│       └── half_add          ← AND / OR / NOT gate-level XOR + AND
+├── carry_look_ahead_add        ← flat CLA, AND/OR/NOT decomposition
+├── block_carry_look_ahead_add   ← two-level CLA (intra-block + inter-block)
+├── carry_skip_add             ← blocked ripple + bypass mux, O(√D)
+│   └── full_add
+├── carry_save_add             ← ripple chain of reduced_full_add cells
+│   └── reduced_full_add       ← AND/OR/NOT-only 1-bit full adder
+└── carry_select_add           ← dual-adder blocks + carry-select mux
+    └── full_add
 
-Standalone (not selectable via Add wrapper):
-├── CarryLookAheadGenerator  ← XOR-based flat CLA (alternative to CarryLookAheadAdd)
-├── ReducedFullAdd           ← AND/OR/NOT 1-bit full adder (used by CarrySaveAdd)
-├── FullAdd                  ← XOR-based 1-bit full adder (used by RCA, Skip, Select)
-└── HalfAdd                  ← 1-bit half adder
+Standalone (not selectable via add wrapper):
+├── carry_look_ahead_generator  ← XOR-based flat CLA (alternative to carry_look_ahead_add)
+├── reduced_full_add           ← AND/OR/NOT 1-bit full adder (used by carry_save_add)
+├── full_add                  ← XOR-based 1-bit full adder (used by RCA, Skip, Select)
+└── half_add                  ← 1-bit half adder
 ```
 
-## Port Interface (Add wrapper)
+## Port Interface (add wrapper)
 
 | Port             | Dir | Width | Description                     |
 |------------------|-----|-------|---------------------------------|
@@ -44,7 +44,7 @@ Standalone (not selectable via Add wrapper):
 | `c`              | O   | D     | Sum result                      |
 | `co`             | O   | 1     | Carry-out / overflow ¹          |
 
-> ¹ `signed_unsigned` is only used by `RippleCarryAdd`. All other
+> ¹ `signed_unsigned` is only used by `ripple_carry_add`. All other
 > topologies always output raw (unsigned) carry-out on `co`.
 
 ## Parameters
@@ -52,28 +52,28 @@ Standalone (not selectable via Add wrapper):
 | Parameter | Type    | Default              | Description                          |
 |-----------|---------|----------------------|--------------------------------------|
 | `D`       | integer | 32                   | Datapath width in bits               |
-| `TOP`     | string  | `"RippleCarryAdd"`   | Selects adder micro-architecture     |
+| `TOP`     | string  | `"ripple_carry_add"`   | Selects adder micro-architecture     |
 | `B`       | integer | 4  ²                  | Block size (Skip / Select / BlockCLA)|
 
-> ² `B` is exposed on `CarrySkipAdd`, `CarrySelectAdd`, and
-> `BlockCarryLookAheadAdd`, but **not** on the `Add` wrapper (it uses the
+> ² `B` is exposed on `carry_skip_add`, `carry_select_add`, and
+> `block_carry_look_ahead_add`, but **not** on the `add` wrapper (it uses the
 > sub-module default of 4).
 
 ## Implementation Summary
 
 | File                       | Style       | Delay   | Area       | Status |
 |----------------------------|-------------|---------|------------|--------|
-| `HalfAdd.sv`               | Gate-level  | O(1)    | 5 gates    | ✅ OK  |
-| `FullAdd.sv`               | Structural  | O(1)    | 9 gates    | ✅ OK  |
-| `ReducedFullAdd.sv`        | Gate-level  | O(1)    | 8 gates    | ✅ Fixed |
-| `RippleCarryAdd.sv`        | Structural  | O(D)    | 9D gates   | ✅ Fixed |
-| `CarryLookAheadAdd.sv`     | Dataflow    | O(D) ³  | ~8D gates  | ✅ Fixed |
-| `CarryLookAheadGenerator.sv`| Dataflow   | O(D) ³  | ~5D gates  | ✅ Impl |
-| `BlockCarryLookAheadAdd.sv`| Structural  | O(B+D/B)| ~6D gates  | ✅ New  |
-| `CarrySkipAdd.sv`          | Structural  | O(√D)   | ~10D gates | ✅ Impl |
-| `CarrySaveAdd.sv`          | Structural  | O(D)    | 8D gates   | ✅ Impl |
-| `CarrySelectAdd.sv`        | Structural  | O(D/B+B)| ~18D gates | ✅ Impl |
-| `Add.sv`                   | Wrapper     | —       | —          | ✅ Fixed |
+| `half_add.sv`               | Gate-level  | O(1)    | 5 gates    | ✅ OK  |
+| `full_add.sv`               | Structural  | O(1)    | 9 gates    | ✅ OK  |
+| `reduced_full_add.sv`        | Gate-level  | O(1)    | 8 gates    | ✅ Fixed |
+| `ripple_carry_add.sv`        | Structural  | O(D)    | 9D gates   | ✅ Fixed |
+| `carry_look_ahead_add.sv`     | Dataflow    | O(D) ³  | ~8D gates  | ✅ Fixed |
+| `carry_look_ahead_generator.sv`| Dataflow   | O(D) ³  | ~5D gates  | ✅ Impl |
+| `block_carry_look_ahead_add.sv`| Structural  | O(B+D/B)| ~6D gates  | ✅ New  |
+| `carry_skip_add.sv`          | Structural  | O(√D)   | ~10D gates | ✅ Impl |
+| `carry_save_add.sv`          | Structural  | O(D)    | 8D gates   | ✅ Impl |
+| `carry_select_add.sv`        | Structural  | O(D/B+B)| ~18D gates | ✅ Impl |
+| `add.sv`                   | Wrapper     | —       | —          | ✅ Fixed |
 
 > ³ The RTL expresses CLA as `carry[i+1] = g[i] | (p[i] & carry[i])` —
 > a cascaded chain. Synthesis tools may expand this into true O(log D)
@@ -83,14 +83,14 @@ Standalone (not selectable via Add wrapper):
 
 | # | Module              | Severity | Description                                      |
 |---|---------------------|----------|--------------------------------------------------|
-| 1 | `ReducedFullAdd`    | Critical | `co` output was never assigned — always X.        |
-| 2 | `RippleCarryAdd`    | Critical | Signed overflow used `32'h80000000` — broke for D≠32. Now uses `a[D-1]`/`c[D-1]` comparison. |
-| 3 | `CarryLookAheadAdd` | Cosmetic | Variable `cx_xor_gn_and_p` renamed to `cx_or_gn_and_p` (it performs OR, not XOR). |
-| 4 | `CarrySaveAdd`      | Critical | Was empty stub — outputs X. Now implemented.      |
-| 5 | `CarrySkipAdd`      | Critical | Was empty stub — outputs X. Now implemented.      |
-| 6 | `CarrySelectAdd`    | Critical | Was empty stub — outputs X. Now implemented.      |
-| 7 | `CarryLookAheadGenerator` | Critical | Was empty stub — outputs X. Now implemented. |
-| 8 | `BlockCarryLookAheadAdd`  | Critical | Module referenced in `Add.sv` but file did not exist. Created. |
+| 1 | `reduced_full_add`    | Critical | `co` output was never assigned — always X.        |
+| 2 | `ripple_carry_add`    | Critical | Signed overflow used `32'h80000000` — broke for D≠32. Now uses `a[D-1]`/`c[D-1]` comparison. |
+| 3 | `carry_look_ahead_add` | Cosmetic | Variable `cx_xor_gn_and_p` renamed to `cx_or_gn_and_p` (it performs OR, not XOR). |
+| 4 | `carry_save_add`      | Critical | Was empty stub — outputs X. Now implemented.      |
+| 5 | `carry_skip_add`      | Critical | Was empty stub — outputs X. Now implemented.      |
+| 6 | `carry_select_add`    | Critical | Was empty stub — outputs X. Now implemented.      |
+| 7 | `carry_look_ahead_generator` | Critical | Was empty stub — outputs X. Now implemented. |
+| 8 | `block_carry_look_ahead_add`  | Critical | Module referenced in `add.sv` but file did not exist. Created. |
 
 ## UVM Verification Environment
 
@@ -103,38 +103,38 @@ simultaneously, and the scoreboard checks each independently.
 ```mermaid
 graph TB
     subgraph UVM Test
-        TEST["AddTest"] --> ENV["AddEnvironment"]
-        ENV --> AGT["AddAgent"]
+        TEST["add_test"] --> ENV["add_environment"]
+        ENV --> AGT["add_agent"]
         ENV --> SCB["AddScoreboard"]
-        AGT --> SQR["AddSequencer"]
-        AGT --> DRV["AddDriver"]
-        AGT --> MTR["AddMonitor"]
+        AGT --> SQR["add_sequencer"]
+        AGT --> DRV["add_driver"]
+        AGT --> MTR["add_monitor"]
         SQR --> DRV
         DRV -- "AnalysisIn" --> SCB
         MTR -- "AnalysisOut" --> SCB
     end
-    DRV --> INTF["AddInterface"]
+    DRV --> INTF["add_interface"]
     MTR --> INTF
-    INTF --> DUT0["RippleCarryAdd"]
-    INTF --> DUT1["CarryLookAheadAdd"]
-    INTF --> DUT2["BlockCarryLookAheadAdd"]
-    INTF --> DUT3["CarrySkipAdd"]
-    INTF --> DUT4["CarrySaveAdd"]
-    INTF --> DUT5["CarrySelectAdd"]
-    INTF --> DUT6["CarryLookAheadGenerator"]
+    INTF --> DUT0["ripple_carry_add"]
+    INTF --> DUT1["carry_look_ahead_add"]
+    INTF --> DUT2["block_carry_look_ahead_add"]
+    INTF --> DUT3["carry_skip_add"]
+    INTF --> DUT4["carry_save_add"]
+    INTF --> DUT5["carry_select_add"]
+    INTF --> DUT6["carry_look_ahead_generator"]
 ```
 
 ### DUTs Under Test
 
 | Index | Architecture              | Module                    |
 |-------|---------------------------|---------------------------|
-| 0     | Ripple Carry              | `RippleCarryAdd`          |
-| 1     | Carry Look-Ahead (AND/OR) | `CarryLookAheadAdd`       |
-| 2     | Block Carry Look-Ahead    | `BlockCarryLookAheadAdd`  |
-| 3     | Carry Skip                | `CarrySkipAdd`            |
-| 4     | Carry Save                | `CarrySaveAdd`            |
-| 5     | Carry Select              | `CarrySelectAdd`          |
-| 6     | Carry Look-Ahead (XOR)    | `CarryLookAheadGenerator` |
+| 0     | Ripple Carry              | `ripple_carry_add`          |
+| 1     | Carry Look-Ahead (AND/OR) | `carry_look_ahead_add`       |
+| 2     | Block Carry Look-Ahead    | `block_carry_look_ahead_add`  |
+| 3     | Carry Skip                | `carry_skip_add`            |
+| 4     | Carry Save                | `carry_save_add`            |
+| 5     | Carry Select              | `carry_select_add`          |
+| 6     | Carry Look-Ahead (XOR)    | `carry_look_ahead_generator` |
 
 ### Sequences
 
@@ -156,54 +156,54 @@ graph TB
 
 | File                                   | Class               | Description                                    |
 |----------------------------------------|---------------------|------------------------------------------------|
-| `hvl/Interface/src/AddInterface.sv`    | `AddInterface`      | Shared interface: stimulus + 7 DUT output pairs |
-| `hvl/Config/src/AddConfig.svh`         | `AddConfig`         | DUT name, width, test count, capture event     |
-| `hvl/SequenceItems/src/AddSequenceItem.svh` | `AddSequenceItem` | `a`, `b`, `ci` stimulus + `c[7]`, `co[7]` results |
-| `hvl/Sequence/src/AddSequence.svh`     | `AddDirectedSequence`, `AddRandomSequence` | Directed + random stimulus |
-| `hvl/Sequencer/src/AddSequencer.svh`   | `AddSequencer`      | Standard sequencer typedef                     |
-| `hvl/Driver/src/AddDriver.svh`         | `AddDriver`         | Drives stimulus, triggers capture event        |
-| `hvl/Monitor/src/AddMonitor.svh`       | `AddMonitor`        | Captures all 7 DUT outputs after propagation   |
-| `hvl/Agent/src/AddAgent.svh`           | `AddAgent`          | Encapsulates sequencer / driver / monitor      |
-| `hvl/ScoreBoard/src/AddScoreBoard.svh` | `AddScoreboard`     | Per-architecture checking + coverage           |
-| `hvl/Environment/src/AddEnvironment.svh` | `AddEnvironment`  | Wires agent ↔ scoreboard                       |
-| `hvl/Test/src/AddTest.svh`             | `AddTest`           | Runs directed then random sequences            |
-| `hvl/AddHDL_pkg.sv`                    | `AddHDL_pkg`        | Package with dependency-ordered includes       |
-| `hvl/Add_tb.sv`                        | `Add_tb`            | Top-level: 7 DUT instances + UVM entry point   |
+| `hvl/Interface/src/add_interface.sv`    | `add_interface`      | Shared interface: stimulus + 7 DUT output pairs |
+| `hvl/Config/src/add_config.svh`         | `add_config`         | DUT name, width, test count, capture event     |
+| `hvl/SequenceItems/src/add_sequence_item.svh` | `add_sequence_item` | `a`, `b`, `ci` stimulus + `c[7]`, `co[7]` results |
+| `hvl/Sequence/src/add_sequence.svh`     | `AddDirectedSequence`, `AddRandomSequence` | Directed + random stimulus |
+| `hvl/Sequencer/src/add_sequencer.svh`   | `add_sequencer`      | Standard sequencer typedef                     |
+| `hvl/Driver/src/add_driver.svh`         | `add_driver`         | Drives stimulus, triggers capture event        |
+| `hvl/Monitor/src/add_monitor.svh`       | `add_monitor`        | Captures all 7 DUT outputs after propagation   |
+| `hvl/Agent/src/add_agent.svh`           | `add_agent`          | Encapsulates sequencer / driver / monitor      |
+| `hvl/ScoreBoard/src/add_score_board.svh` | `AddScoreboard`     | Per-architecture checking + coverage           |
+| `hvl/Environment/src/add_environment.svh` | `add_environment`  | Wires agent ↔ scoreboard                       |
+| `hvl/Test/src/add_test.svh`             | `add_test`           | Runs directed then random sequences            |
+| `hvl/add_hdl_pkg.sv`                    | `add_hdl_pkg`        | Package with dependency-ordered includes       |
+| `hvl/add_tb.sv`                        | `add_tb`            | Top-level: 7 DUT instances + UVM entry point   |
 
 ## File Listing
 
 ```
-Add/
+add/
 ├── hdl/
-│   ├── Add.sv                             ← Top-level wrapper (TOP parameter)
-│   ├── BlockCarryLookAheadAdd.sv          ← Two-level blocked CLA
-│   ├── CarryLookAheadAdd.sv               ← Flat CLA (AND/OR/NOT gates)
-│   ├── CarryLookAheadGenerator.sv         ← Flat CLA (XOR-based)
-│   ├── CarrySaveAdd.sv                    ← Ripple using ReducedFullAdd
-│   ├── CarrySelectAdd.sv                  ← Dual-adder blocks + mux
-│   ├── CarrySkipAdd.sv                    ← Blocked ripple + skip bypass
-│   ├── FullAdd.sv                         ← 1-bit full adder (2× HalfAdd)
-│   ├── HalfAdd.sv                         ← 1-bit half adder (gates)
-│   ├── ReducedFullAdd.sv                  ← 1-bit full adder (AND/OR/NOT only)
-│   └── RippleCarryAdd.sv                  ← Ripple carry (FullAdd chain)
+│   ├── add.sv                             ← Top-level wrapper (TOP parameter)
+│   ├── block_carry_look_ahead_add.sv          ← Two-level blocked CLA
+│   ├── carry_look_ahead_add.sv               ← Flat CLA (AND/OR/NOT gates)
+│   ├── carry_look_ahead_generator.sv         ← Flat CLA (XOR-based)
+│   ├── carry_save_add.sv                    ← Ripple using reduced_full_add
+│   ├── carry_select_add.sv                  ← Dual-adder blocks + mux
+│   ├── carry_skip_add.sv                    ← Blocked ripple + skip bypass
+│   ├── full_add.sv                         ← 1-bit full adder (2× half_add)
+│   ├── half_add.sv                         ← 1-bit half adder (gates)
+│   ├── reduced_full_add.sv                  ← 1-bit full adder (AND/OR/NOT only)
+│   └── ripple_carry_add.sv                  ← Ripple carry (full_add chain)
 ├── hvl/
-│   ├── Interface/src/AddInterface.sv      ← Shared stimulus + output interface
-│   ├── Config/src/AddConfig.svh           ← UVM configuration object
-│   ├── SequenceItems/src/AddSequenceItem.svh ← Sequence item
-│   ├── Sequence/src/AddSequence.svh       ← Directed + random sequences
-│   ├── Sequencer/src/AddSequencer.svh     ← Sequencer typedef
-│   ├── Driver/src/AddDriver.svh           ← UVM driver
-│   ├── Monitor/src/AddMonitor.svh         ← UVM monitor (all 7 DUT outputs)
-│   ├── Agent/src/AddAgent.svh             ← UVM agent
-│   ├── ScoreBoard/src/AddScoreBoard.svh   ← Per-architecture scoreboard
-│   ├── Environment/src/AddEnvironment.svh ← UVM environment
-│   ├── Test/src/AddTest.svh               ← UVM test
+│   ├── Interface/src/add_interface.sv      ← Shared stimulus + output interface
+│   ├── Config/src/add_config.svh           ← UVM configuration object
+│   ├── SequenceItems/src/add_sequence_item.svh ← Sequence item
+│   ├── Sequence/src/add_sequence.svh       ← Directed + random sequences
+│   ├── Sequencer/src/add_sequencer.svh     ← Sequencer typedef
+│   ├── Driver/src/add_driver.svh           ← UVM driver
+│   ├── Monitor/src/add_monitor.svh         ← UVM monitor (all 7 DUT outputs)
+│   ├── Agent/src/add_agent.svh             ← UVM agent
+│   ├── ScoreBoard/src/add_score_board.svh   ← Per-architecture scoreboard
+│   ├── Environment/src/add_environment.svh ← UVM environment
+│   ├── Test/src/add_test.svh               ← UVM test
 │   ├── CModel/                            ← DPI-C reference model
-│   ├── AddHDL_pkg.sv                      ← UVM package (compile 2nd)
-│   └── Add_tb.sv                          ← UVM testbench top (compile 3rd)
+│   ├── add_hdl_pkg.sv                      ← UVM package (compile 2nd)
+│   └── add_tb.sv                          ← UVM testbench top (compile 3rd)
 ├── doc/
 ├── inc/
-│   └── Add_filelist.mk                   ← Build file list
+│   └── add_filelist.mk                   ← Build file list
 ├── Makefile
 └── README.md                              ← This file
 ```
@@ -217,7 +217,7 @@ Add/
    │    │       │    │       │    │               │      │
    ▼    ▼       ▼    ▼       ▼    ▼               ▼      ▼
  ┌────────┐   ┌────────┐   ┌────────┐         ┌────────┐
- │FullAdd │──▶│FullAdd │──▶│FullAdd │──▶ ··· ──▶│FullAdd │──▶ co
+ │full_add │──▶│full_add │──▶│full_add │──▶ ··· ──▶│full_add │──▶ co
  └───┬────┘   └───┬────┘   └───┬────┘         └───┬────┘
 ci──▶│            │            │                   │
      ▼            ▼            ▼                   ▼
