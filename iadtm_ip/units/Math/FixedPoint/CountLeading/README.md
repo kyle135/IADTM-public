@@ -1,8 +1,8 @@
-# CountLeading — Leading Zeros / Ones Counter IP
+# count_leading — Leading Zeros / Ones counter IP
 
 ## Overview
 
-The **CountLeading** unit provides two parameterized D-bit combinational
+The **count_leading** unit provides two parameterized D-bit combinational
 modules that count leading zeros or leading ones using a hierarchical
 encode-and-assemble tree. Useful for normalisation in floating-point units,
 priority encoders, and DSP pipelines.
@@ -11,10 +11,10 @@ priority encoders, and DSP pipelines.
 
 ```mermaid
 graph LR
-    A["a [D-1:0]"] --> CLZ["CountLeadingZeros"]
+    A["a [D-1:0]"] --> CLZ["count_leading_zeros"]
     CLZ --> CZ["c [S-1:0]<br/>zero count"]
 
-    A2["a [D-1:0]"] --> CLO["CountLeadingOnes"]
+    A2["a [D-1:0]"] --> CLO["count_leading_ones"]
     CLO --> CO["c [S-1:0]<br/>ones count"]
 ```
 
@@ -22,8 +22,8 @@ graph LR
 
 | Module              | Description                        |
 |---------------------|------------------------------------|
-| `CountLeadingZeros` | Counts leading 0-bits from MSB     |
-| `CountLeadingOnes`  | Counts leading 1-bits from MSB     |
+| `count_leading_zeros` | Counts leading 0-bits from MSB     |
+| `count_leading_ones`  | Counts leading 1-bits from MSB     |
 
 ## Parameters
 
@@ -62,27 +62,27 @@ the lower half count; otherwise use the upper half count.
 
 ### UVM Testbench Architecture
 
-The UVM testbench verifies **both** CountLeadingZeros and CountLeadingOnes
+The UVM testbench verifies **both** count_leading_zeros and count_leading_ones
 simultaneously with shared stimulus, similar to a multi-DUT approach.
 
 ```mermaid
 graph TB
     subgraph UVM Environment
-        TEST["CountLeadingTest"] --> ENV["CountLeadingEnvironment"]
-        ENV --> AGT["CountLeadingAgent"]
-        ENV --> SBD["CountLeadingScoreBoard"]
-        AGT --> SQR["CountLeadingSequencer"]
-        AGT --> DRV["CountLeadingDriver"]
-        AGT --> MTR["CountLeadingMonitor"]
+        TEST["count_leading_test"] --> ENV["count_leading_environment"]
+        ENV --> AGT["count_leading_agent"]
+        ENV --> SBD["count_leading_score_board"]
+        AGT --> SQR["count_leading_sequencer"]
+        AGT --> DRV["count_leading_driver"]
+        AGT --> MTR["count_leading_monitor"]
         SQR --> SEQ_D["CountLeadingDirectedSequence"]
         SQR --> SEQ_R["CountLeadingRandomSequence"]
         DRV -- "in_ap" --> SBD
         MTR -- "out_ap" --> SBD
     end
-    DRV -- "drive_inputs()" --> IF["CountLeadingInterface"]
+    DRV -- "drive_inputs()" --> IF["count_leading_interface"]
     MTR -- "sample c_clz, c_clo" --> IF
-    IF --> CLZ["CountLeadingZeros DUT"]
-    IF --> CLO["CountLeadingOnes DUT"]
+    IF --> CLZ["count_leading_zeros DUT"]
+    IF --> CLO["count_leading_ones DUT"]
 ```
 
 ### Dual-DUT Topology
@@ -90,28 +90,28 @@ graph TB
 The unified testbench top instantiates both modules sharing the same input:
 
 ```systemverilog
-CountLeadingInterface intf ();
-CountLeadingZeros #(.D(D)) u_clz (.a(intf.a), .c(intf.c_clz));
-CountLeadingOnes  #(.D(D)) u_clo (.a(intf.a), .c(intf.c_clo));
+count_leading_interface intf ();
+count_leading_zeros #(.D(D)) u_clz (.a(intf.a), .c(intf.c_clz));
+count_leading_ones  #(.D(D)) u_clo (.a(intf.a), .c(intf.c_clo));
 ```
 
 ### UVM Component Files
 
 | File | Class | Description |
 |------|-------|-------------|
-| `hvl/Interface/src/CountLeadingInterface.sv` | `CountLeadingInterface` | Shared `a` input, `c_clz`/`c_clo` outputs |
-| `hvl/Config/src/CountLeadingConfig.svh` | `CountLeadingConfig` | D=32, S=5, num_tests=1000, `uvm_event capture` |
-| `hvl/SequenceItems/src/CountLeadingSequenceItem.svh` | `CountLeadingSequenceItem` | `rand a`; results `c_clz`, `c_clo` |
-| `hvl/Sequence/src/CountLeadingSequence.svh` | `CountLeadingDirectedSequence` | 15 boundary vectors (all-zeros, all-ones, single-bit, alternating) |
+| `hvl/Interface/src/count_leading_interface.sv` | `count_leading_interface` | Shared `a` input, `c_clz`/`c_clo` outputs |
+| `hvl/Config/src/count_leading_config.svh` | `count_leading_config` | D=32, S=5, num_tests=1000, `uvm_event capture` |
+| `hvl/SequenceItems/src/count_leading_sequence_item.svh` | `count_leading_sequence_item` | `rand a`; results `c_clz`, `c_clo` |
+| `hvl/Sequence/src/count_leading_sequence.svh` | `CountLeadingDirectedSequence` | 15 boundary vectors (all-zeros, all-ones, single-bit, alternating) |
 | | `CountLeadingRandomSequence` | Configurable count random stimulus |
-| `hvl/Sequencer/src/CountLeadingSequencer.svh` | `CountLeadingSequencer` | typedef of `uvm_sequencer` |
-| `hvl/Driver/src/CountLeadingDriver.svh` | `CountLeadingDriver` | Drives `a` via interface |
-| `hvl/Monitor/src/CountLeadingMonitor.svh` | `CountLeadingMonitor` | Samples `c_clz` and `c_clo` |
-| `hvl/Agent/src/CountLeadingAgent.svh` | `CountLeadingAgent` | Encapsulates sequencer/driver/monitor |
-| `hvl/ScoreBoard/src/CountLeadingScoreBoard.svh` | `CountLeadingScoreBoard` | MSB-to-LSB loop reference model, per-module pass/fail |
-| `hvl/Environment/src/CountLeadingEnvironment.svh` | `CountLeadingEnvironment` | Wires agent ↔ scoreboard |
-| `hvl/Test/src/CountLeadingTest.svh` | `CountLeadingTest` | Runs directed then random sequences |
-| `hvl/CountLeadingHDL_pkg.sv` | `CountLeadingHDL_pkg` | Package with dependency-ordered includes |
+| `hvl/Sequencer/src/count_leading_sequencer.svh` | `count_leading_sequencer` | typedef of `uvm_sequencer` |
+| `hvl/Driver/src/count_leading_driver.svh` | `count_leading_driver` | Drives `a` via interface |
+| `hvl/Monitor/src/count_leading_monitor.svh` | `count_leading_monitor` | Samples `c_clz` and `c_clo` |
+| `hvl/Agent/src/count_leading_agent.svh` | `count_leading_agent` | Encapsulates sequencer/driver/monitor |
+| `hvl/ScoreBoard/src/count_leading_score_board.svh` | `count_leading_score_board` | MSB-to-LSB loop reference model, per-module pass/fail |
+| `hvl/Environment/src/count_leading_environment.svh` | `count_leading_environment` | Wires agent ↔ scoreboard |
+| `hvl/Test/src/count_leading_test.svh` | `count_leading_test` | Runs directed then random sequences |
+| `hvl/count_leading_hdl_pkg.sv` | `count_leading_hdl_pkg` | Package with dependency-ordered includes |
 
 ### Scoreboard Checks
 
@@ -143,28 +143,28 @@ The original per-module DPI-C testbenches remain in `hvl/CModel/` for reference.
 ## Directory Structure
 
 ```
-CountLeading/
+count_leading/
 ├── hdl/
-│   ├── CountLeadingZeros.sv                          ← Leading zero counter
-│   └── CountLeadingOnes.sv                           ← Leading ones counter
+│   ├── count_leading_zeros.sv                          ← Leading zero counter
+│   └── count_leading_ones.sv                           ← Leading ones counter
 ├── hvl/
-│   ├── CountLeadingZeros_tb.sv                       ← Unified UVM testbench top
-│   ├── CountLeadingOnes_tb.sv                        ← Legacy DPI-C testbench
-│   ├── CountLeadingHDL_pkg.sv                        ← UVM package
-│   ├── Interface/src/CountLeadingInterface.sv        ← Shared interface
-│   ├── Config/src/CountLeadingConfig.svh             ← Config object
-│   ├── SequenceItems/src/CountLeadingSequenceItem.svh ← Sequence item
-│   ├── Sequence/src/CountLeadingSequence.svh         ← Directed + random sequences
-│   ├── Sequencer/src/CountLeadingSequencer.svh       ← Sequencer typedef
-│   ├── Driver/src/CountLeadingDriver.svh             ← UVM driver
-│   ├── Monitor/src/CountLeadingMonitor.svh           ← UVM monitor
-│   ├── Agent/src/CountLeadingAgent.svh               ← UVM agent
-│   ├── ScoreBoard/src/CountLeadingScoreBoard.svh     ← Scoreboard + coverage
-│   ├── Environment/src/CountLeadingEnvironment.svh   ← UVM environment
-│   ├── Test/src/CountLeadingTest.svh                 ← UVM test
+│   ├── count_leading_zeros_tb.sv                       ← Unified UVM testbench top
+│   ├── count_leading_ones_tb.sv                        ← Legacy DPI-C testbench
+│   ├── count_leading_hdl_pkg.sv                        ← UVM package
+│   ├── Interface/src/count_leading_interface.sv        ← Shared interface
+│   ├── Config/src/count_leading_config.svh             ← Config object
+│   ├── SequenceItems/src/count_leading_sequence_item.svh ← Sequence item
+│   ├── Sequence/src/count_leading_sequence.svh         ← Directed + random sequences
+│   ├── Sequencer/src/count_leading_sequencer.svh       ← Sequencer typedef
+│   ├── Driver/src/count_leading_driver.svh             ← UVM driver
+│   ├── Monitor/src/count_leading_monitor.svh           ← UVM monitor
+│   ├── Agent/src/count_leading_agent.svh               ← UVM agent
+│   ├── ScoreBoard/src/count_leading_score_board.svh     ← Scoreboard + coverage
+│   ├── Environment/src/count_leading_environment.svh   ← UVM environment
+│   ├── Test/src/count_leading_test.svh                 ← UVM test
 │   └── CModel/                                       ← Legacy DPI-C reference
 ├── inc/
-│   └── CountLeading_filelist.mk                      ← Build file list
+│   └── count_leading_filelist.mk                      ← Build file list
 ├── doc/
 ├── Makefile
 └── README.md                                          ← This file
@@ -174,15 +174,15 @@ CountLeading/
 
 | # | File                     | Issue                                            | Fix Applied                        |
 |---|--------------------------|--------------------------------------------------|------------------------------------|
-| 1 | CountLeadingZeros_tb.sv  | Header said "Testbench for Divide module" (copy-paste) | Replaced with correct header  |
-| 2 | CountLeadingOnes_tb.sv   | Duplicate wrong header from Divide module         | Replaced with correct single header |
+| 1 | count_leading_zeros_tb.sv  | Header said "Testbench for divide module" (copy-paste) | Replaced with correct header  |
+| 2 | count_leading_ones_tb.sv   | Duplicate wrong header from divide module         | Replaced with correct single header |
 
 ## Build
 
 ```bash
-# From the CountLeading directory:
-make simulate TOP=CountLeadingZeros
-make simulate TOP=CountLeadingOnes
+# From the count_leading directory:
+make simulate TOP=count_leading_zeros
+make simulate TOP=count_leading_ones
 ```
 
 ## License

@@ -5,19 +5,19 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM top-level testbench for the CountLeading IP.
-//              Instantiates both CountLeadingZeros and CountLeadingOnes in
+// Description: UVM top-level testbench for the count_leading IP.
+//              Instantiates both count_leading_zeros and count_leading_ones in
 //              parallel, sharing the same stimulus interface. A single UVM
 //              environment drives stimulus, captures all outputs, and checks
 //              correctness via the scoreboard.
 //
 //              Modules under test:
-//                [0] CountLeadingZeros
-//                [1] CountLeadingOnes
+//                [0] count_leading_zeros
+//                [1] count_leading_ones
 //-----------------------------------------------------------------------------
 module CountLeading_tb;
     import uvm_pkg::*;
-    import CountLeadingHDL_pkg::*;
+    import count_leading_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -28,25 +28,25 @@ module CountLeading_tb;
     //-------------------------------------------------------------------------
     // Interface
     //-------------------------------------------------------------------------
-    CountLeadingInterface intf();
+    count_leading_interface intf();
 
     //-------------------------------------------------------------------------
     // Configuration
     //-------------------------------------------------------------------------
-    CountLeadingConfig cfg;
+    count_leading_config cfg;
 
     //-------------------------------------------------------------------------
     // DUT Instantiations — both share the same stimulus via intf
     //-------------------------------------------------------------------------
 
-    // [0] CountLeadingZeros
-    CountLeadingZeros #(.D(D)) u_clz (
+    // [0] count_leading_zeros
+    count_leading_zeros #(.D(D)) u_clz (
         .a ( intf.a     ),
         .c ( intf.c_clz )
     );
 
-    // [1] CountLeadingOnes
-    CountLeadingOnes #(.D(D)) u_clo (
+    // [1] count_leading_ones
+    count_leading_ones #(.D(D)) u_clo (
         .a ( intf.a     ),
         .c ( intf.c_clo )
     );
@@ -56,21 +56,21 @@ module CountLeading_tb;
     //-------------------------------------------------------------------------
     initial begin
         // VCD waveform dump
-        $dumpfile("CountLeading.vcd");
+        $dumpfile("count_leading.vcd");
         $dumpvars(0, CountLeading_tb);
         $dumpon;
 
         // Build configuration and register in config_db
         cfg = new("cfg");
-        cfg.DUT       = "CountLeading";
+        cfg.DUT       = "count_leading";
         cfg.D         = D;
         cfg.S         = S;
         cfg.num_tests = 1000;
 
-        uvm_config_db#(virtual CountLeadingInterface)::set(uvm_root::get(), "*", "intf", intf);
-        uvm_config_db#(CountLeadingConfig)::set(uvm_root::get(), "*", "CountLeadingConfig", cfg);
+        uvm_config_db#(virtual count_leading_interface)::set(uvm_root::get(), "*", "intf", intf);
+        uvm_config_db#(count_leading_config)::set(uvm_root::get(), "*", "count_leading_config", cfg);
 
-        run_test("CountLeadingTest");
+        run_test("count_leading_test");
     end
 
 endmodule : CountLeading_tb

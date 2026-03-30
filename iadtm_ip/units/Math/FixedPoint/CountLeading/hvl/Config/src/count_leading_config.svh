@@ -9,14 +9,14 @@
 //              Contains DUT metadata and the capture event used to
 //              synchronise the combinational driver -> monitor handshake.
 //-----------------------------------------------------------------------------
-class CountLeadingConfig extends uvm_object;
-    typedef CountLeadingConfig this_type_t;
-    `uvm_object_utils(CountLeadingConfig)
+class count_leading_config extends uvm_object;
+    typedef count_leading_config this_type_t;
+    `uvm_object_utils(count_leading_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    string    DUT       = "CountLeading";
+    string    DUT       = "count_leading";
     integer   D         = 32;
     integer   S         = 5;
     integer   num_tests = 1000;
@@ -25,10 +25,10 @@ class CountLeadingConfig extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "CountLeadingConfig");
+    function new(string name = "count_leading_config");
         super.new(name);
         capture = new("capture");
     endfunction : new
 
-endclass : CountLeadingConfig
+endclass : count_leading_config
 `endif // __COUNTLEADINGCONFIG__SVH

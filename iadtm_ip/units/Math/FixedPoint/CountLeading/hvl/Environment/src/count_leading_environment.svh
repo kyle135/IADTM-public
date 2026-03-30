@@ -10,30 +10,30 @@
 //              - Driver.in_ap   -> Scoreboard.AnalysisIn   (stimulus)
 //              - Monitor.out_ap -> Scoreboard.AnalysisOut  (DUT results)
 //-----------------------------------------------------------------------------
-class CountLeadingEnvironment extends uvm_env;
-    typedef CountLeadingEnvironment this_type_t;
-    `uvm_component_utils(CountLeadingEnvironment)
+class count_leading_environment extends uvm_env;
+    typedef count_leading_environment this_type_t;
+    `uvm_component_utils(count_leading_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    CountLeadingAgent      agt;
+    count_leading_agent      agt;
     CountLeadingScoreboard sbd;
-    CountLeadingConfig     cfg;
+    count_leading_config     cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "CountLeadingEnvironment", uvm_component parent);
+    function new(string name = "count_leading_environment", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        agt = CountLeadingAgent::type_id::create("agt", this);
+        agt = count_leading_agent::type_id::create("agt", this);
         sbd = CountLeadingScoreboard::type_id::create("sbd", this);
-        if (!uvm_config_db#(CountLeadingConfig)::get(this, "", "CountLeadingConfig", cfg))
-            `uvm_fatal("CountLeadingEnvironment", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(count_leading_config)::get(this, "", "count_leading_config", cfg))
+            `uvm_fatal("count_leading_environment", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -44,5 +44,5 @@ class CountLeadingEnvironment extends uvm_env;
         agt.drv.in_ap.connect(sbd.AnalysisIn);
     endfunction : connect_phase
 
-endclass : CountLeadingEnvironment
+endclass : count_leading_environment
 `endif // __COUNTLEADINGENVIRONMENT__SVH

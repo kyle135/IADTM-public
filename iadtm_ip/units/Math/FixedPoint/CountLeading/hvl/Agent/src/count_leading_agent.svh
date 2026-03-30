@@ -6,18 +6,18 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM agent that encapsulates the sequencer, driver, and
-//              monitor for the CountLeading verification environment.
+//              monitor for the count_leading verification environment.
 //-----------------------------------------------------------------------------
-class CountLeadingAgent extends uvm_agent;
-    typedef CountLeadingAgent this_type_t;
-    `uvm_component_utils(CountLeadingAgent)
+class count_leading_agent extends uvm_agent;
+    typedef count_leading_agent this_type_t;
+    `uvm_component_utils(count_leading_agent)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    CountLeadingSequencer sqr;
-    CountLeadingDriver    drv;
-    CountLeadingMonitor   mtr;
+    count_leading_sequencer sqr;
+    count_leading_driver    drv;
+    count_leading_monitor   mtr;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,9 +28,9 @@ class CountLeadingAgent extends uvm_agent;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        sqr = CountLeadingSequencer::type_id::create("sqr", this);
-        drv = CountLeadingDriver::type_id::create("drv", this);
-        mtr = CountLeadingMonitor::type_id::create("mtr", this);
+        sqr = count_leading_sequencer::type_id::create("sqr", this);
+        drv = count_leading_driver::type_id::create("drv", this);
+        mtr = count_leading_monitor::type_id::create("mtr", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -38,5 +38,5 @@ class CountLeadingAgent extends uvm_agent;
         drv.seq_item_port.connect(sqr.seq_item_export);
     endfunction : connect_phase
 
-endclass : CountLeadingAgent
+endclass : count_leading_agent
 `endif // __COUNTLEADINGAGENT__SVH

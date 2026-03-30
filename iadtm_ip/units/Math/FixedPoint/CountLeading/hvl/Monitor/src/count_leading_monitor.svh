@@ -5,37 +5,37 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM monitor for the CountLeading testbench. Waits for the
+// Description: UVM monitor for the count_leading testbench. Waits for the
 //              capture event from the driver, allows 1 time-unit for
 //              combinational propagation, then samples outputs from both
 //              DUT instances via the shared interface and publishes a
-//              CountLeadingSequenceItem to the scoreboard.
+//              count_leading_sequence_item to the scoreboard.
 //-----------------------------------------------------------------------------
-class CountLeadingMonitor extends uvm_monitor;
-    typedef CountLeadingMonitor this_type_t;
-    `uvm_component_utils(CountLeadingMonitor)
+class count_leading_monitor extends uvm_monitor;
+    typedef count_leading_monitor this_type_t;
+    `uvm_component_utils(count_leading_monitor)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual CountLeadingInterface                 intf;
-    CountLeadingConfig                            cfg;
-    uvm_analysis_port #(CountLeadingSequenceItem) out_ap;
+    virtual count_leading_interface                 intf;
+    count_leading_config                            cfg;
+    uvm_analysis_port #(count_leading_sequence_item) out_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "CountLeadingMonitor", uvm_component parent);
+    function new(string name = "count_leading_monitor", uvm_component parent);
         super.new(name, parent);
         out_ap = new("out_ap", this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(CountLeadingConfig)::get(this, "", "CountLeadingConfig", cfg))
-            `uvm_fatal("CountLeadingMonitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
-        if (!uvm_config_db#(virtual CountLeadingInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("CountLeadingMonitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(count_leading_config)::get(this, "", "count_leading_config", cfg))
+            `uvm_fatal("count_leading_monitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual count_leading_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("count_leading_monitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -43,11 +43,11 @@ class CountLeadingMonitor extends uvm_monitor;
     endtask : run_phase
 
     virtual task monitor();
-        CountLeadingSequenceItem item;
+        count_leading_sequence_item item;
 
         forever begin
             cfg.capture.wait_trigger();
-            item = CountLeadingSequenceItem::type_id::create("item");
+            item = count_leading_sequence_item::type_id::create("item");
 
             // Wait 1 time-unit for combinational logic to settle
             #1;
@@ -56,13 +56,13 @@ class CountLeadingMonitor extends uvm_monitor;
             item.a = intf.a;
 
             // Capture outputs from both modules
-            item.c_clz = intf.c_clz;   // CountLeadingZeros
-            item.c_clo = intf.c_clo;   // CountLeadingOnes
+            item.c_clz = intf.c_clz;   // count_leading_zeros
+            item.c_clo = intf.c_clo;   // count_leading_ones
 
-            `uvm_info("CountLeadingMonitor", item.sprint(), UVM_HIGH)
+            `uvm_info("count_leading_monitor", item.sprint(), UVM_HIGH)
             out_ap.write(item);
         end
     endtask : monitor
 
-endclass : CountLeadingMonitor
+endclass : count_leading_monitor
 `endif // __COUNTLEADINGMONITOR__SVH
