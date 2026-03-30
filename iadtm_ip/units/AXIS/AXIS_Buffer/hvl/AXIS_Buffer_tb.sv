@@ -1,4 +1,4 @@
-module AXIS_Buffer_tb;
+module axis_buffer_tb;
 
     //-----------------------------------------------------------------------------------
     // Local Parameters
@@ -28,7 +28,7 @@ module AXIS_Buffer_tb;
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    AXIS_Buffer
+    axis_buffer
     #(  //--------------------------------------//---------------------------------------
         // Parameters                           // Descriptions
         //--------------------------------------//---------------------------------------
@@ -85,8 +85,8 @@ module AXIS_Buffer_tb;
         // Change how time is displayed
         $timeformat(-9, 3, " ns");
         // Dump VCD for waveform viewing
-        $dumpfile("AXIS_Buffer.vcd");
-        $dumpvars(0, AXIS_Buffer_tb);
+        $dumpfile("axis_buffer.vcd");
+        $dumpvars(0, axis_buffer_tb);
         $dumpon;
         // Initialize signals
         axis_in_data       <= {D{1'b0}};
@@ -128,4 +128,4 @@ module AXIS_Buffer_tb;
         $finish();
     end
 
-endmodule : AXIS_Buffer_tb
+endmodule : axis_buffer_tb
