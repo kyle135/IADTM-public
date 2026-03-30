@@ -10,7 +10,11 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 |---------|-------------|
 | **Sub-word Access** | Full support for LB, LBU, LH, LHU, SB, SH with correct HSIZE encoding |
 | **Byte-lane Steering** | Positions store data on correct byte lanes based on `memory_address[1:0]` |
+<<<<<<< Updated upstream
 | **Sign/Zero Extension** | LB sign-extends, LBU zero-extends, LH sign-extends, LHU zero-extends |
+=======
+| **Sign/zero Extension** | LB sign-extends, LBU zero-extends, LH sign-extends, LHU zero-extends |
+>>>>>>> Stashed changes
 | **Unaligned Access** | LWL/LWR/SWL/SWR with register merge for partial-word transfers |
 | **Atomic Operations** | LL/SC with linked-address register for lock-free synchronization |
 | **Alignment Detection** | Faults on LH/SH with odd address, LW/SW with non-word-aligned address |
@@ -33,7 +37,11 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 |------|-----------|-------|-------------|
 | `clk` | Input | 1 | Core clock |
 | `rstn` | Input | 1 | Asynchronous reset, active-low |
+<<<<<<< Updated upstream
 | `memory_op_code` | Input | 6 | Instruction opcode (from `mips32_1_hdl_pkg`) |
+=======
+| `memory_op_code` | Input | 6 | instruction opcode (from `mips32_1_hdl_pkg`) |
+>>>>>>> Stashed changes
 | `memory_address` | Input | A | Effective address (base + offset from alu) |
 | `memory_write_data` | Input | D | Store data from register file (GPR[rt]) |
 | `memory_reg_data` | Input | D | Current register value for LWL/LWR merge |
@@ -249,11 +257,11 @@ graph LR
     LWR_EXT --> RD
 ```
 
-## Supported MIPS Instructions
+## Supported MIPS instructions
 
-### Load Instructions
+### Load instructions
 
-| Instruction | Opcode | HSIZE | Behavior |
+| instruction | Opcode | HSIZE | Behavior |
 |-------------|--------|-------|----------|
 | `LB` | `6'h20` | Byte | Load byte, sign-extend to 32-bit |
 | `LBU` | `6'h24` | Byte | Load byte, zero-extend to 32-bit |
@@ -264,9 +272,9 @@ graph LR
 | `LWL` | `6'h22` | Word | Load word left — merge upper bytes |
 | `LWR` | `6'h26` | Word | Load word right — merge lower bytes |
 
-### Store Instructions
+### Store instructions
 
-| Instruction | Opcode | HSIZE | Behavior |
+| instruction | Opcode | HSIZE | Behavior |
 |-------------|--------|-------|----------|
 | `SB` | `6'h28` | Byte | Store byte to addressed lane |
 | `SH` | `6'h29` | Half | Store halfword (must be 2-aligned) |
@@ -451,7 +459,11 @@ The scoreboard collects functional coverage across:
 
 The module imports `mips32_1_hdl_pkg` for load/store opcode constants (`LB_OP`, `SW_OP`, etc.). The top-level `mips32_1.sv` must provide:
 
+<<<<<<< Updated upstream
 - `memory_op_code` — the instruction opcode (`Instruction[31:26]`) piped through the EX stage
+=======
+- `memory_op_code` — the instruction opcode (`instruction[31:26]`) piped through the EX stage
+>>>>>>> Stashed changes
 - `memory_address` — effective address from alu (base register + sign-extended offset)
 - `memory_write_data` — GPR[rt] value piped through the EX stage
 - `memory_reg_data` — current GPR[rt] value needed for LWL/LWR register merge
