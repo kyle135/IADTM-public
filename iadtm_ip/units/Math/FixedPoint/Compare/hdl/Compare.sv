@@ -4,7 +4,7 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   Compare
+// Unit Name:   compare
 // Modeling:    Dataflow
 // Description: Parameterised D-bit comparator. Compares two D-bit input
 //              vectors and outputs three mutually-exclusive flags:
@@ -31,7 +31,7 @@
 //-----------------------------------------------------------------------------
 
 `default_nettype none
-module Compare
+module compare
 #(  //----------------------------------//-------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-------------------------------------
@@ -73,5 +73,5 @@ module Compare
     // Module Instantiation
     //-------------------------------------------------------------------------
 
-endmodule : Compare
+endmodule : compare
 `default_nettype wire

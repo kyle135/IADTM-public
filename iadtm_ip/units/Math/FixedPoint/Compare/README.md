@@ -1,14 +1,14 @@
-# Compare — Fixed-Point Comparator IP
+# compare — Fixed-Point Comparator IP
 
 ## Overview
 
-The **Compare** module is a parameterized, purely combinational D-bit comparator that supports both **unsigned** and **signed** (two's-complement) comparison modes. It produces three mutually-exclusive output flags: `gt` (greater-than), `eq` (equal), and `lt` (less-than).
+The **compare** module is a parameterized, purely combinational D-bit comparator that supports both **unsigned** and **signed** (two's-complement) comparison modes. It produces three mutually-exclusive output flags: `gt` (greater-than), `eq` (equal), and `lt` (less-than).
 
 ## Block Diagram
 
 ```mermaid
 graph LR
-    A["a [D-1:0]"] --> CMP["Compare<br/>D-bit Comparator"]
+    A["a [D-1:0]"] --> CMP["compare<br/>D-bit Comparator"]
     B["b [D-1:0]"] --> CMP
     SU["signed_unsigned"] --> CMP
     CMP --> GT["gt"]
@@ -49,19 +49,19 @@ The testbench follows the standard IADTM UVM architecture:
 ```mermaid
 graph TB
     subgraph UVM Test
-        TEST["CompareTest"] --> ENV["CompareEnvironment"]
-        ENV --> AGT["CompareAgent"]
-        ENV --> SCB["CompareScoreBoard"]
-        AGT --> SQR["CompareSequencer"]
-        AGT --> DRV["CompareDriver"]
-        AGT --> MTR["CompareMonitor"]
+        TEST["compare_test"] --> ENV["compare_environment"]
+        ENV --> AGT["compare_agent"]
+        ENV --> SCB["compare_score_board"]
+        AGT --> SQR["compare_sequencer"]
+        AGT --> DRV["compare_driver"]
+        AGT --> MTR["compare_monitor"]
         SQR --> DRV
         DRV -- "in_ap" --> SCB
         MTR -- "out_ap" --> SCB
     end
-    DRV --> INTF["CompareInterface"]
+    DRV --> INTF["compare_interface"]
     MTR --> INTF
-    INTF --> DUT["Compare DUT"]
+    INTF --> DUT["compare DUT"]
 ```
 
 ### Sequences
@@ -80,29 +80,29 @@ graph TB
 ## Directory Structure
 
 ```
-Compare/
+compare/
 ├── hdl/
-│   └── Compare.sv                     # RTL source
+│   └── compare.sv                     # RTL source
 ├── hvl/
-│   ├── Agent/src/CompareAgent.svh
-│   ├── Config/src/CompareConfig.svh
+│   ├── Agent/src/compare_agent.svh
+│   ├── Config/src/compare_config.svh
 │   ├── CModel/
-│   │   ├── Compare.c                  # DPI-C model (stub)
-│   │   ├── Compare.h                  # C reference model
+│   │   ├── compare.c                  # DPI-C model (stub)
+│   │   ├── compare.h                  # C reference model
 │   │   └── compare_u32.h             # Inline C reference model
-│   ├── Driver/src/CompareDriver.svh
-│   ├── Environment/src/CompareEnvironment.svh
-│   ├── Interface/src/CompareInterface.sv
-│   ├── Monitor/src/CompareMonitor.svh
-│   ├── ScoreBoard/src/CompareScoreBoard.svh
-│   ├── Sequence/src/CompareSequence.svh
-│   ├── SequenceItems/src/CompareSequenceItem.svh
-│   ├── Sequencer/src/CompareSequencer.svh
-│   ├── Test/src/CompareTest.svh
-│   ├── CompareHDL_pkg.sv              # UVM package (compile 2nd)
-│   └── Compare_tb.sv                  # UVM testbench top (compile 3rd)
+│   ├── Driver/src/compare_driver.svh
+│   ├── Environment/src/compare_environment.svh
+│   ├── Interface/src/compare_interface.sv
+│   ├── Monitor/src/compare_monitor.svh
+│   ├── ScoreBoard/src/compare_score_board.svh
+│   ├── Sequence/src/compare_sequence.svh
+│   ├── SequenceItems/src/compare_sequence_item.svh
+│   ├── Sequencer/src/compare_sequencer.svh
+│   ├── Test/src/compare_test.svh
+│   ├── compare_hdl_pkg.sv              # UVM package (compile 2nd)
+│   └── compare_tb.sv                  # UVM testbench top (compile 3rd)
 ├── inc/
-│   └── Compare_filelist.mk           # Build file list
+│   └── compare_filelist.mk           # Build file list
 ├── Makefile
 └── README.md                          # This file
 ```
@@ -110,18 +110,18 @@ Compare/
 ## Build
 
 ```bash
-# From the Compare directory:
-make simulate TOP=Compare
+# From the compare directory:
+make simulate TOP=compare
 ```
 
 ## Bugs Found & Fixed
 
 | # | File        | Issue                               | Fix Applied                          |
 |---|-------------|-------------------------------------|--------------------------------------|
-| 1 | Compare.sv  | Unused `S = $clog2(D)` parameter    | Removed unused parameter             |
-| 2 | Compare.sv  | Missing header documentation        | Added comprehensive module header     |
-| 3 | Compare_tb.sv | Imported wrong DPI functions (`SignedDivide_32`/`UnsignedDivide_32`) | Replaced with UVM testbench |
-| 4 | Compare_tb.sv | Never tested signed comparison mode | UVM sequences cover both modes       |
+| 1 | compare.sv  | Unused `S = $clog2(D)` parameter    | Removed unused parameter             |
+| 2 | compare.sv  | Missing header documentation        | Added comprehensive module header     |
+| 3 | compare_tb.sv | Imported wrong DPI functions (`SignedDivide_32`/`UnsignedDivide_32`) | Replaced with UVM testbench |
+| 4 | compare_tb.sv | Never tested signed comparison mode | UVM sequences cover both modes       |
 
 ## License
 

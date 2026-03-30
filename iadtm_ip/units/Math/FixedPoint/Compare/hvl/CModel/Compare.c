@@ -1,5 +1,5 @@
 #include "svdpi.h"
 #include "stdio.h"
-#include "Compare.h"
+#include "compare.h"
 
 
