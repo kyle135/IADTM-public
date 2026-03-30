@@ -3,10 +3,10 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Shared interface for the Divide DUT. Carries stimulus
+// Description: Shared interface for the divide DUT. Carries stimulus
 //              inputs (a, b, signed_unsigned) and DUT output (c).
 //-----------------------------------------------------------------------------
-interface DivideInterface;
+interface divide_interface;
 
     parameter int D = 32;
     parameter int R = 2*D;
@@ -36,4 +36,4 @@ interface DivideInterface;
         signed_unsigned = _su;
     endtask : drive_inputs
 
-endinterface : DivideInterface
+endinterface : divide_interface

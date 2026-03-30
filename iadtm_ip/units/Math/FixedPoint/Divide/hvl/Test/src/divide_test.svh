@@ -6,17 +6,17 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM test that runs directed and random sequences against
-//              the Divide DUT.
+//              the divide DUT.
 //-----------------------------------------------------------------------------
-class DivideTest extends uvm_test;
-    typedef DivideTest this_type_t;
-    `uvm_component_utils(DivideTest)
+class divide_test extends uvm_test;
+    typedef divide_test this_type_t;
+    `uvm_component_utils(divide_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    DivideConfig      cfg;
-    DivideEnvironment env;
+    divide_config      cfg;
+    divide_environment env;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,17 +29,17 @@ class DivideTest extends uvm_test;
         super.build_phase(phase);
 
         // Create and configure
-        cfg = DivideConfig::type_id::create("cfg");
-        cfg.DUT       = "Divide";
+        cfg = divide_config::type_id::create("cfg");
+        cfg.DUT       = "divide";
         cfg.D         = 32;
         cfg.R         = 64;
         cfg.num_tests = 1000;
 
         // Publish configuration
-        uvm_config_db#(DivideConfig)::set(this, "*", "DivideConfig", cfg);
+        uvm_config_db#(divide_config)::set(this, "*", "divide_config", cfg);
 
         // Create environment
-        env = DivideEnvironment::type_id::create("env", this);
+        env = divide_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -47,7 +47,7 @@ class DivideTest extends uvm_test;
         DivideRandomSequence   random_seq;
 
         phase.raise_objection(this);
-        `uvm_info(get_name(), "Starting Divide Test", UVM_LOW)
+        `uvm_info(get_name(), "Starting divide Test", UVM_LOW)
 
         // Phase 1: Directed tests
         `uvm_info(get_name(), "Running Directed Sequence...", UVM_LOW)
@@ -60,9 +60,9 @@ class DivideTest extends uvm_test;
         random_seq.num_tests = cfg.num_tests;
         random_seq.start(env.agt.sqr);
 
-        `uvm_info(get_name(), "Divide Test Complete", UVM_LOW)
+        `uvm_info(get_name(), "divide Test Complete", UVM_LOW)
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : DivideTest
+endclass : divide_test
 `endif // __DIVIDETEST__SVH
