@@ -171,9 +171,9 @@ Example with `aclk = bclk`, N=1024, D=32:
 5. **Read enable** — When `arena`/`brena` is deasserted, the respective read output holds its previous value. This maps to the `REGCE` pin on Xilinx BRAM.
 6. **Simulation initialization** — Memory is zero-initialized in simulation only (guarded by `synthesis translate_off` / `synthesis translate_on`).
 
-## vs. SimpleDualPortMemory
+## vs. simple_dual_port_memory
 
-| Feature                  | SimpleDualPortMemory     | TrueDualPortMemory          |
+| Feature                  | simple_dual_port_memory     | TrueDualPortMemory          |
 |--------------------------|--------------------------|-----------------------------|
 | Port A capabilities      | Write only               | Read + Write                |
 | Port B capabilities      | Read only                | Read + Write                |

@@ -3,8 +3,8 @@
 // Company Name:    It's All Digital To Me
 // Engineer Name:   Kyle D. Gilsdorf (Kyle.Gilsdorf@iadtm.com)
 //
-// Module:          SimpleDualPortMemory_tb
-// Description:     Complete testbench for SimpleDualPortMemory — simple dual-port RAM with
+// Module:          simple_dual_port_memory_tb
+// Description:     Complete testbench for simple_dual_port_memory — simple dual-port RAM with
 //                  independent write-clock and read-clock domains. One port is write-only,
 //                  the other is read-only.
 //
@@ -17,7 +17,7 @@
 //   Test 6 — Random stress test: many random writes then full verification
 //
 //-------------------------------------------------------------------------------------------------
-module SimpleDualPortMemory_tb;
+module simple_dual_port_memory_tb;
 
     //-------------------------------------------------------------------------------------
     // Local parameters
@@ -58,7 +58,7 @@ module SimpleDualPortMemory_tb;
     //-------------------------------------------------------------------------------------
     // Module instance
     //-------------------------------------------------------------------------------------
-    SimpleDualPortMemory
+    simple_dual_port_memory
     #(  //-------------------------------------//------------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//------------------------------------------
@@ -162,8 +162,8 @@ module SimpleDualPortMemory_tb;
     initial begin
         // Setup
         $timeformat(-9, 3, " ns");
-        $dumpfile("SimpleDualPortMemory.vcd");
-        $dumpvars(0, SimpleDualPortMemory_tb);
+        $dumpfile("simple_dual_port_memory.vcd");
+        $dumpvars(0, simple_dual_port_memory_tb);
         $dumpon;
 
         pass_count = 0;
@@ -364,4 +364,4 @@ module SimpleDualPortMemory_tb;
         $finish();
     end
 
-endmodule : SimpleDualPortMemory_tb
+endmodule : simple_dual_port_memory_tb
