@@ -3,9 +3,9 @@
 //-----------------------------------------------------------------------------
 // Configuration Object
 //-----------------------------------------------------------------------------
-class LogicalConfig extends uvm_object;
-    typedef LogicalConfig this_type_t;
-    `uvm_object_utils(LogicalConfig);
+class logical_config extends uvm_object;
+    typedef logical_config this_type_t;
+    `uvm_object_utils(logical_config);
 
     //-------------------------------------------------------------------------
     // Class Attributes
@@ -22,10 +22,10 @@ class LogicalConfig extends uvm_object;
     // Class Methods
     //-------------------------------------------------------------------------
     //  Constructor: new
-    function new (string name = "LogicalConfig" );
+    function new (string name = "logical_config" );
         super.new(name);
         capture = new("capture");
     endfunction : new
 
-endclass : LogicalConfig
+endclass : logical_config
 `endif // __LOGICALCONFIG__SVH

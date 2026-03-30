@@ -13,7 +13,7 @@
 //---------------------------------------------------------------------------------
 
 //---------------------------------------------------------------------------------
-module Logical_tb 
+module logical_tb 
 #(  //-------------------------------------------------------------------------
     // Parameter(s)
     //-------------------------------------------------------------------------
@@ -22,7 +22,7 @@ module Logical_tb
     parameter integer N     = 32
 );
     import uvm_pkg::*;
-    import LogicalHVL_pkg::*;
+    import logical_hvl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local TestBench Signals
@@ -53,8 +53,8 @@ module Logical_tb
     //-------------------------------------------------------------------------
     // UVM Test Bench Components
     //-------------------------------------------------------------------------    
-    LogicalConfig    cfg;    //
-    LogicalInterface intf(); // Interface to connect DUT to UVM test
+    logical_config    cfg;    //
+    logical_interface intf(); // Interface to connect DUT to UVM test
 
     //-------------------------------------------------------------------------
     // UVM Test Start
@@ -65,10 +65,10 @@ module Logical_tb
         cfg.DUT = DUT;
         cfg.N = N;
 
-        uvm_config_db#(virtual LogicalInterface)::set(uvm_root::get ( ), "*", "intf", intf );
-        uvm_config_db#(LogicalConfig)::set(uvm_root::get( ), "*", "cfg", cfg );
+        uvm_config_db#(virtual logical_interface)::set(uvm_root::get ( ), "*", "intf", intf );
+        uvm_config_db#(logical_config)::set(uvm_root::get( ), "*", "cfg", cfg );
         
-        run_test ( "LogicalTest" );
+        run_test ( "logical_test" );
     end
 
     //-------------------------------------------------------------------------
@@ -85,5 +85,5 @@ module Logical_tb
                     (DUT == "LogicalOR")   ? LogicalOR_c   : // = a || b
                     1'b0;
 
-endmodule : Logical_tb
+endmodule : logical_tb
 `endif //  __LOGICAL_TB__SV
