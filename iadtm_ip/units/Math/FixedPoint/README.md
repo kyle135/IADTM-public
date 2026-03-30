@@ -1,36 +1,36 @@
-# FixedPoint — Fixed-Point Arithmetic IP Library
+# fixed_point — Fixed-Point Arithmetic IP Library
 
 ## Overview
 
-The **FixedPoint** library is a collection of parameterized, purely
+The **fixed_point** library is a collection of parameterized, purely
 combinational fixed-point arithmetic modules. Each operation is implemented
-as a standalone sub-module (Add, Compare, CountLeading, Divide, Multiply,
-ShiftRotate) and exposed through a thin **integration wrapper** at the
-FixedPoint level (`FixedPoint*.sv`). The wrappers provide a consistent
+as a standalone sub-module (add, compare, count_leading, divide, multiply,
+shift_rotate) and exposed through a thin **integration wrapper** at the
+fixed_point level (`fixed_point*.sv`). The wrappers provide a consistent
 namespace and parameter interface for SoC integration.
 
 ## Block Diagram
 
 ```mermaid
 graph TB
-    subgraph FixedPoint Integration Wrappers
-        FPAS["FixedPointAddSubtract"]
-        FPC["FixedPointCompare"]
-        FPCLO["FixedPointCountLeadingOnes"]
-        FPCLZ["FixedPointCountLeadingZeros"]
-        FPD["FixedPointDivide"]
-        FPM["FixedPointMultiply"]
-        FPSR["FixedPointShiftRotate"]
+    subgraph fixed_point Integration Wrappers
+        FPAS["fixed_point_add_subtract"]
+        FPC["fixed_point_compare"]
+        FPCLO["fixed_point_count_leading_ones"]
+        FPCLZ["fixed_point_count_leading_zeros"]
+        FPD["fixed_point_divide"]
+        FPM["fixed_point_multiply"]
+        FPSR["fixed_point_shift_rotate"]
     end
 
     subgraph Sub-Module IPs
-        ADD["Add&#10;(7 architectures)"]
-        CMP["Compare"]
-        CLO["CountLeadingOnes"]
-        CLZ["CountLeadingZeros"]
-        DIV["Divide"]
-        MUL["Multiply"]
-        SR["ShiftRotate"]
+        ADD["add&#10;(7 architectures)"]
+        CMP["compare"]
+        CLO["count_leading_ones"]
+        CLZ["count_leading_zeros"]
+        DIV["divide"]
+        MUL["multiply"]
+        SR["shift_rotate"]
     end
 
     FPAS --> ADD
@@ -46,15 +46,15 @@ graph TB
 
 | Wrapper | Inner Module | Added Logic | Parameters |
 |---------|-------------|-------------|------------|
-| `FixedPointAddSubtract` | `Add` | b-inversion + ci XOR for subtract mode | `D`, `TOP` |
-| `FixedPointCompare` | `Compare` | Pass-through | `D` |
-| `FixedPointCountLeadingOnes` | `CountLeadingOnes` | Pass-through | `D`, `C` |
-| `FixedPointCountLeadingZeros` | `CountLeadingZeros` | Pass-through | `D`, `C` |
-| `FixedPointDivide` | `Divide` | Pass-through | `D`, `R`, `TOP` |
-| `FixedPointMultiply` | `Multiply` | Pass-through | `D`, `R`, `TOP` |
-| `FixedPointShiftRotate` | `ShiftRotate` | Pass-through | `D`, `S`, `TOP` |
+| `fixed_point_add_subtract` | `add` | b-inversion + ci XOR for subtract mode | `D`, `TOP` |
+| `fixed_point_compare` | `compare` | Pass-through | `D` |
+| `fixed_point_count_leading_ones` | `count_leading_ones` | Pass-through | `D`, `C` |
+| `fixed_point_count_leading_zeros` | `count_leading_zeros` | Pass-through | `D`, `C` |
+| `fixed_point_divide` | `divide` | Pass-through | `D`, `R`, `TOP` |
+| `fixed_point_multiply` | `multiply` | Pass-through | `D`, `R`, `TOP` |
+| `fixed_point_shift_rotate` | `shift_rotate` | Pass-through | `D`, `S`, `TOP` |
 
-## FixedPointAddSubtract
+## fixed_point_add_subtract
 
 The only wrapper with added logic. Implements combined add/subtract using
 two's complement:
@@ -66,8 +66,8 @@ ci_to_Add = subtract ^ ci
 
 | Mode | Computation |
 |------|------------|
-| Add (`subtract=0`, `ci=0`) | `a + b` |
-| Add with carry (`subtract=0`, `ci=1`) | `a + b + 1` |
+| add (`subtract=0`, `ci=0`) | `a + b` |
+| add with carry (`subtract=0`, `ci=1`) | `a + b + 1` |
 | Subtract (`subtract=1`, `ci=0`) | `a + ~b + 1 = a − b` |
 | Subtract with borrow (`subtract=1`, `ci=1`) | `a + ~b + 0 = a − b − 1` |
 
@@ -83,7 +83,7 @@ ci_to_Add = subtract ^ ci
 | `c` | Out | `D` | Result |
 | `co` | Out | 1 | Carry / overflow output |
 
-## FixedPointCompare
+## fixed_point_compare
 
 ### Ports
 
@@ -96,7 +96,7 @@ ci_to_Add = subtract ^ ci
 | `eq` | Out | 1 | Equal flag |
 | `lt` | Out | 1 | Less-than flag |
 
-## FixedPointCountLeadingZeros / FixedPointCountLeadingOnes
+## fixed_point_count_leading_zeros / fixed_point_count_leading_ones
 
 ### Ports
 
@@ -105,7 +105,7 @@ ci_to_Add = subtract ^ ci
 | `a` | In | `D` | Input vector |
 | `c` | Out | `C` | Count of leading zeros (CLZ) or ones (CLO) |
 
-## FixedPointDivide
+## fixed_point_divide
 
 ### Ports
 
@@ -116,7 +116,7 @@ ci_to_Add = subtract ^ ci
 | `signed_unsigned` | In | 1 | 0 = unsigned, 1 = signed division |
 | `c` | Out | `R` | Quotient |
 
-## FixedPointMultiply
+## fixed_point_multiply
 
 ### Ports
 
@@ -127,7 +127,7 @@ ci_to_Add = subtract ^ ci
 | `signed_unsigned` | In | 1 | 0 = unsigned, 1 = signed multiplication |
 | `c` | Out | `R` | Full-width product |
 
-## FixedPointShiftRotate
+## fixed_point_shift_rotate
 
 ### Ports
 
@@ -143,36 +143,36 @@ ci_to_Add = subtract ^ ci
 
 | Sub-Module | Description | UVM TB | README |
 |------------|-------------|--------|--------|
-| **Add** | 7 adder architectures (RippleCarry, CarryLookAhead, BlockCLA, CarrySkip, CarrySave, CarrySelect, CLAGenerator) | Yes | Yes |
-| **Compare** | Signed/unsigned comparator producing gt/eq/lt | Yes | Yes |
-| **CountLeading** | Hierarchical leading-zero and leading-one counters | Yes (dual-DUT) | Yes |
-| **Divide** | Signed/unsigned integer divider | Yes | Yes |
-| **Multiply** | Signed/unsigned integer multiplier | Yes | Yes |
-| **ShiftRotate** | Barrel shifter with logical/arithmetic/circular modes | Yes | Yes |
+| **add** | 7 adder architectures (RippleCarry, CarryLookAhead, BlockCLA, CarrySkip, CarrySave, CarrySelect, CLAGenerator) | Yes | Yes |
+| **compare** | Signed/unsigned comparator producing gt/eq/lt | Yes | Yes |
+| **count_leading** | Hierarchical leading-zero and leading-one counters | Yes (dual-DUT) | Yes |
+| **divide** | Signed/unsigned integer divider | Yes | Yes |
+| **multiply** | Signed/unsigned integer multiplier | Yes | Yes |
+| **shift_rotate** | Barrel shifter with logical/arithmetic/circular modes | Yes | Yes |
 
 ## Verification Environment
 
 ### Wrapper-Level UVM Testbenches
 
-Each integration wrapper has its own UVM testbench at the FixedPoint level:
+Each integration wrapper has its own UVM testbench at the fixed_point level:
 
 | Testbench | Approach | TB Top File |
 |-----------|----------|-------------|
-| **FixedPointAddSubtract** | Full custom UVM (unique subtract/ci logic) | `hvl/FixedPointAddSubtract_tb.sv` |
-| **FixedPointCountLeading** | Full custom UVM (dual-DUT CLZ + CLO) | `hvl/FixedPointCountLeading_tb.sv` |
-| **FixedPointCompare** | Reuses `CompareHDL_pkg` | `hvl/FixedPointCompare_tb.sv` |
-| **FixedPointDivide** | Reuses `DivideHDL_pkg` | `hvl/FixedPointDivide_tb.sv` |
-| **FixedPointMultiply** | Reuses `MultiplyHDL_pkg` | `hvl/FixedPointMultiply_tb.sv` |
-| **FixedPointShiftRotate** | Reuses `ShiftRotateHDL_pkg` | `hvl/FixedPointShiftRotate_tb.sv` |
+| **fixed_point_add_subtract** | Full custom UVM (unique subtract/ci logic) | `hvl/fixed_point_add_subtract_tb.sv` |
+| **FixedPointCountLeading** | Full custom UVM (dual-DUT CLZ + CLO) | `hvl/fixed_point_count_leading_tb.sv` |
+| **fixed_point_compare** | Reuses `compare_hdl_pkg` | `hvl/fixed_point_compare_tb.sv` |
+| **fixed_point_divide** | Reuses `divide_hdl_pkg` | `hvl/fixed_point_divide_tb.sv` |
+| **fixed_point_multiply** | Reuses `multiply_hdl_pkg` | `hvl/fixed_point_multiply_tb.sv` |
+| **fixed_point_shift_rotate** | Reuses `shift_rotate_hdl_pkg` | `hvl/fixed_point_shift_rotate_tb.sv` |
 
-### FixedPointAddSubtract UVM Architecture
+### fixed_point_add_subtract UVM Architecture
 
 ```mermaid
 graph TB
     subgraph UVM Environment
-        TEST["FixedPointAddSubtractTest"] --> ENV["FixedPointAddSubtractEnvironment"]
-        ENV --> AGT["FixedPointAddSubtractAgent"]
-        ENV --> SBD["FixedPointAddSubtractScoreBoard"]
+        TEST["fixed_point_add_subtract_test"] --> ENV["fixed_point_add_subtract_environment"]
+        ENV --> AGT["fixed_point_add_subtract_agent"]
+        ENV --> SBD["fixed_point_add_subtract_score_board"]
         AGT --> SQR["Sequencer"]
         AGT --> DRV["Driver"]
         AGT --> MTR["Monitor"]
@@ -181,33 +181,33 @@ graph TB
         DRV -- "in_ap" --> SBD
         MTR -- "out_ap" --> SBD
     end
-    DRV --> IF["FixedPointAddSubtractInterface"]
+    DRV --> IF["fixed_point_add_subtract_interface"]
     MTR --> IF
-    IF --> DUT["FixedPointAddSubtract&#10;→ Add"]
+    IF --> DUT["fixed_point_add_subtract&#10;→ add"]
 ```
 
-### FixedPointAddSubtract UVM Component Files
+### fixed_point_add_subtract UVM Component Files
 
 | File | Class | Description |
 |------|-------|-------------|
-| `hvl/Interface/src/FixedPointAddSubtractInterface.sv` | Interface | Bundles subtract, a, b, ci, signed_unsigned, c, co |
-| `hvl/Config/src/FixedPointAddSubtractConfig.svh` | Config | D=32, num_tests=1000, capture event |
-| `hvl/SequenceItems/src/FixedPointAddSubtractSequenceItem.svh` | SequenceItem | rand subtract/a/b/ci/su + result c/co |
-| `hvl/Sequence/src/FixedPointAddSubtractSequence.svh` | Directed + Random | 20 directed vectors covering add/subtract/carry/borrow |
-| `hvl/Driver/src/FixedPointAddSubtractDriver.svh` | Driver | Drives interface, triggers capture |
-| `hvl/Monitor/src/FixedPointAddSubtractMonitor.svh` | Monitor | Waits capture, samples c/co |
-| `hvl/Agent/src/FixedPointAddSubtractAgent.svh` | Agent | Standard agent |
-| `hvl/ScoreBoard/src/FixedPointAddSubtractScoreBoard.svh` | ScoreBoard | 33-bit reference model, cross coverage |
-| `hvl/Environment/src/FixedPointAddSubtractEnvironment.svh` | Environment | Wires agent to scoreboard |
-| `hvl/Test/src/FixedPointAddSubtractTest.svh` | Test | Runs directed then random |
-| `hvl/FixedPointAddSubtractHDL_pkg.sv` | Package | Dependency-ordered includes |
+| `hvl/Interface/src/fixed_point_add_subtract_interface.sv` | Interface | Bundles subtract, a, b, ci, signed_unsigned, c, co |
+| `hvl/Config/src/fixed_point_add_subtract_config.svh` | Config | D=32, num_tests=1000, capture event |
+| `hvl/SequenceItems/src/fixed_point_add_subtract_sequence_item.svh` | SequenceItem | rand subtract/a/b/ci/su + result c/co |
+| `hvl/Sequence/src/fixed_point_add_subtract_sequence.svh` | Directed + Random | 20 directed vectors covering add/subtract/carry/borrow |
+| `hvl/Driver/src/fixed_point_add_subtract_driver.svh` | Driver | Drives interface, triggers capture |
+| `hvl/Monitor/src/fixed_point_add_subtract_monitor.svh` | Monitor | Waits capture, samples c/co |
+| `hvl/Agent/src/fixed_point_add_subtract_agent.svh` | Agent | Standard agent |
+| `hvl/ScoreBoard/src/fixed_point_add_subtract_score_board.svh` | ScoreBoard | 33-bit reference model, cross coverage |
+| `hvl/Environment/src/fixed_point_add_subtract_environment.svh` | Environment | Wires agent to scoreboard |
+| `hvl/Test/src/fixed_point_add_subtract_test.svh` | Test | Runs directed then random |
+| `hvl/fixed_point_add_subtract_hdl_pkg.sv` | Package | Dependency-ordered includes |
 
 ### FixedPointCountLeading UVM Architecture
 
 ```mermaid
 graph TB
     subgraph UVM Environment
-        TEST2["FixedPointCountLeadingTest"] --> ENV2["FixedPointCountLeadingEnvironment"]
+        TEST2["fixed_point_count_leading_test"] --> ENV2["fixed_point_count_leading_environment"]
         ENV2 --> AGT2["Agent"]
         ENV2 --> SBD2["ScoreBoard"]
         AGT2 --> DRV2["Driver"]
@@ -215,16 +215,16 @@ graph TB
         DRV2 -- "in_ap" --> SBD2
         MTR2 -- "out_ap" --> SBD2
     end
-    DRV2 --> IF2["FixedPointCountLeadingInterface"]
+    DRV2 --> IF2["fixed_point_count_leading_interface"]
     MTR2 --> IF2
-    IF2 --> CLZ2["FixedPointCountLeadingZeros"]
-    IF2 --> CLO2["FixedPointCountLeadingOnes"]
+    IF2 --> CLZ2["fixed_point_count_leading_zeros"]
+    IF2 --> CLO2["fixed_point_count_leading_ones"]
 ```
 
 ### Pass-Through Wrapper Testbenches
 
-The four pass-through wrappers (Compare, Divide, Multiply, ShiftRotate)
-instantiate the FixedPoint* wrapper as the DUT but reuse the sub-module's
+The four pass-through wrappers (compare, divide, multiply, shift_rotate)
+instantiate the fixed_point* wrapper as the DUT but reuse the sub-module's
 existing UVM infrastructure (interface, sequences, scoreboard, test).
 This verifies that the wrapper correctly passes parameters and connects
 all ports to the inner module.
@@ -232,28 +232,28 @@ all ports to the inner module.
 ## Directory Structure
 
 ```
-FixedPoint/
+fixed_point/
 ├── hdl/
-│   ├── FixedPointAddSubtract.sv              ← Add/subtract wrapper (with logic)
-│   ├── FixedPointCompare.sv                  ← Compare wrapper
-│   ├── FixedPointCountLeadingOnes.sv         ← CLO wrapper
-│   ├── FixedPointCountLeadingZeros.sv        ← CLZ wrapper
-│   ├── FixedPointDivide.sv                   ← Divide wrapper
-│   ├── FixedPointMultiply.sv                 ← Multiply wrapper
-│   └── FixedPointShiftRotate.sv              ← ShiftRotate wrapper
+│   ├── fixed_point_add_subtract.sv              ← add/subtract wrapper (with logic)
+│   ├── fixed_point_compare.sv                  ← compare wrapper
+│   ├── fixed_point_count_leading_ones.sv         ← CLO wrapper
+│   ├── fixed_point_count_leading_zeros.sv        ← CLZ wrapper
+│   ├── fixed_point_divide.sv                   ← divide wrapper
+│   ├── fixed_point_multiply.sv                 ← multiply wrapper
+│   └── fixed_point_shift_rotate.sv              ← shift_rotate wrapper
 ├── hvl/
-│   ├── FixedPointAddSubtract_tb.sv           ← UVM TB top (full custom)
-│   ├── FixedPointAddSubtractHDL_pkg.sv       ← UVM package
-│   ├── FixedPointCountLeading_tb.sv          ← UVM TB top (dual-DUT)
-│   ├── FixedPointCountLeadingHDL_pkg.sv      ← UVM package
-│   ├── FixedPointCompare_tb.sv               ← UVM TB top (reuses CompareHDL_pkg)
-│   ├── FixedPointDivide_tb.sv                ← UVM TB top (reuses DivideHDL_pkg)
-│   ├── FixedPointMultiply_tb.sv              ← UVM TB top (reuses MultiplyHDL_pkg)
-│   ├── FixedPointShiftRotate_tb.sv           ← UVM TB top (reuses ShiftRotateHDL_pkg)
-│   ├── FixedPoint_HVL_pkg.sv                 ← DPI-C function imports
+│   ├── fixed_point_add_subtract_tb.sv           ← UVM TB top (full custom)
+│   ├── fixed_point_add_subtract_hdl_pkg.sv       ← UVM package
+│   ├── fixed_point_count_leading_tb.sv          ← UVM TB top (dual-DUT)
+│   ├── fixed_point_count_leading_hdl_pkg.sv      ← UVM package
+│   ├── fixed_point_compare_tb.sv               ← UVM TB top (reuses compare_hdl_pkg)
+│   ├── fixed_point_divide_tb.sv                ← UVM TB top (reuses divide_hdl_pkg)
+│   ├── fixed_point_multiply_tb.sv              ← UVM TB top (reuses multiply_hdl_pkg)
+│   ├── fixed_point_shift_rotate_tb.sv           ← UVM TB top (reuses shift_rotate_hdl_pkg)
+│   ├── fixed_point_hvl_pkg.sv                 ← DPI-C function imports
 │   ├── Interface/src/                        ← Custom interfaces
-│   │   ├── FixedPointAddSubtractInterface.sv
-│   │   └── FixedPointCountLeadingInterface.sv
+│   │   ├── fixed_point_add_subtract_interface.sv
+│   │   └── fixed_point_count_leading_interface.sv
 │   ├── Config/src/                           ← Config objects
 │   ├── SequenceItems/src/                    ← Sequence items
 │   ├── Sequence/src/                         ← Directed + random sequences
@@ -265,15 +265,15 @@ FixedPoint/
 │   ├── Environment/src/                      ← UVM environments
 │   ├── Test/src/                             ← UVM tests
 │   └── CModel/
-│       └── FixedPoint.c                      ← DPI-C reference implementations
+│       └── fixed_point.c                      ← DPI-C reference implementations
 ├── inc/
-│   └── FixedPoint_filelist.mk                ← Build file list
-├── Add/                                      ← Adder sub-module IP
-├── Compare/                                  ← Comparator sub-module IP
-├── CountLeading/                             ← Leading counter sub-module IP
-├── Divide/                                   ← Divider sub-module IP
-├── Multiply/                                 ← Multiplier sub-module IP
-├── ShiftRotate/                              ← Barrel shifter sub-module IP
+│   └── fixed_point_filelist.mk                ← Build file list
+├── add/                                      ← Adder sub-module IP
+├── compare/                                  ← Comparator sub-module IP
+├── count_leading/                             ← Leading counter sub-module IP
+├── divide/                                   ← Divider sub-module IP
+├── multiply/                                 ← Multiplier sub-module IP
+├── shift_rotate/                              ← Barrel shifter sub-module IP
 ├── doc/
 ├── Makefile
 └── README.md                                 ← This file
@@ -283,35 +283,35 @@ FixedPoint/
 
 | # | File | Issue | Fix Applied |
 |---|------|-------|-------------|
-| 1 | `FixedPointAddSubtract.sv` | `.D(32)` hardcoded — wrapper's `D` parameter ignored | Changed to `.D(D)` |
-| 2 | `FixedPointAddSubtract.sv` | `.TOP("RippleCarryAdd")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` |
-| 3 | `FixedPointAddSubtract.sv` | `.ci(subtract)` — wrapper's `ci` port unused; external carry ignored | Changed to `.ci(subtract ^ ci)` for proper carry/borrow chaining |
-| 4 | `FixedPointAddSubtract.sv` | Typo: "Paramter" in comment | Corrected to "Parameter" |
-| 5 | `FixedPointAddSubtract.sv` | Missing file header documentation | Added comprehensive header |
-| 6 | `FixedPointCompare.sv` | Typo: "defintions" in comment | Corrected to "definitions" |
-| 7 | `FixedPointCompare.sv` | Missing file header documentation | Added comprehensive header |
-| 8 | `FixedPointCountLeadingOnes.sv` | Output comment said "Count of Leading Zeros" (copy-paste) | Corrected to "Count of Leading Ones" |
-| 9 | `FixedPointCountLeadingOnes.sv` | Missing file header documentation | Added comprehensive header |
-| 10 | `FixedPointCountLeadingZeros.sv` | Instance output comment said "Count Leading Ones" | Corrected to "Count Leading Zeros" |
-| 11 | `FixedPointCountLeadingZeros.sv` | Missing file header documentation | Added comprehensive header |
-| 12 | `FixedPointDivide.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` |
-| 13 | `FixedPointDivide.sv` | Missing file header documentation | Added comprehensive header |
-| 14 | `FixedPointMultiply.sv` | No `TOP` parameter exposed (inconsistent with Divide/ShiftRotate) | Added `TOP` parameter with passthrough |
-| 15 | `FixedPointMultiply.sv` | `.TOP("RTL")` hardcoded on inner instantiation | Changed to `.TOP(TOP)` |
-| 16 | `FixedPointMultiply.sv` | Missing file header documentation | Added comprehensive header |
-| 17 | `FixedPointShiftRotate.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` |
-| 18 | `FixedPointShiftRotate.sv` | Missing file header documentation | Added comprehensive header |
+| 1 | `fixed_point_add_subtract.sv` | `.D(32)` hardcoded — wrapper's `D` parameter ignored | Changed to `.D(D)` |
+| 2 | `fixed_point_add_subtract.sv` | `.TOP("ripple_carry_add")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` |
+| 3 | `fixed_point_add_subtract.sv` | `.ci(subtract)` — wrapper's `ci` port unused; external carry ignored | Changed to `.ci(subtract ^ ci)` for proper carry/borrow chaining |
+| 4 | `fixed_point_add_subtract.sv` | Typo: "Paramter" in comment | Corrected to "Parameter" |
+| 5 | `fixed_point_add_subtract.sv` | Missing file header documentation | Added comprehensive header |
+| 6 | `fixed_point_compare.sv` | Typo: "defintions" in comment | Corrected to "definitions" |
+| 7 | `fixed_point_compare.sv` | Missing file header documentation | Added comprehensive header |
+| 8 | `fixed_point_count_leading_ones.sv` | Output comment said "Count of Leading Zeros" (copy-paste) | Corrected to "Count of Leading Ones" |
+| 9 | `fixed_point_count_leading_ones.sv` | Missing file header documentation | Added comprehensive header |
+| 10 | `fixed_point_count_leading_zeros.sv` | Instance output comment said "Count Leading Ones" | Corrected to "Count Leading Zeros" |
+| 11 | `fixed_point_count_leading_zeros.sv` | Missing file header documentation | Added comprehensive header |
+| 12 | `fixed_point_divide.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` |
+| 13 | `fixed_point_divide.sv` | Missing file header documentation | Added comprehensive header |
+| 14 | `fixed_point_multiply.sv` | No `TOP` parameter exposed (inconsistent with divide/shift_rotate) | Added `TOP` parameter with passthrough |
+| 15 | `fixed_point_multiply.sv` | `.TOP("RTL")` hardcoded on inner instantiation | Changed to `.TOP(TOP)` |
+| 16 | `fixed_point_multiply.sv` | Missing file header documentation | Added comprehensive header |
+| 17 | `fixed_point_shift_rotate.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` |
+| 18 | `fixed_point_shift_rotate.sv` | Missing file header documentation | Added comprehensive header |
 
 ## Build
 
 ```bash
-# From the FixedPoint directory:
-make simulate TOP=FixedPointAddSubtract
-make simulate TOP=FixedPointCompare
+# From the fixed_point directory:
+make simulate TOP=fixed_point_add_subtract
+make simulate TOP=fixed_point_compare
 make simulate TOP=FixedPointCountLeading
-make simulate TOP=FixedPointDivide
-make simulate TOP=FixedPointMultiply
-make simulate TOP=FixedPointShiftRotate
+make simulate TOP=fixed_point_divide
+make simulate TOP=fixed_point_multiply
+make simulate TOP=fixed_point_shift_rotate
 ```
 
 ## License
