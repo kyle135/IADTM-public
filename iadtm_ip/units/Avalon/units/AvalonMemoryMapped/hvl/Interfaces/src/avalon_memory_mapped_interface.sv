@@ -1,6 +1,6 @@
 
 
-interface AvalonMemoryMappedInterface ( clk, rst );
+interface avalon_memory_mapped_interface ( clk, rst );
 	import uvm_pkg::*;
 	`include "uvm_macros.svh"
 	import transactions_pkg::*;
@@ -147,4 +147,4 @@ interface AvalonMemoryMappedInterface ( clk, rst );
     end                                                 //-------------------------------
     endtask : write_mem_burst                           //-------------------------------
 
-endinterface : AvalonMemoryMappedInterface
+endinterface : avalon_memory_mapped_interface
