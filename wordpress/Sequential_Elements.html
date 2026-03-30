@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sequential Elements — It's All Digital To Me</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+<style>
+
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Montserrat:wght@300;400;600;700&display=swap');
+:root{--bg:#f4efe7;--surface:#faf7f2;--s2:#ebe5da;--s3:#ddd5c8;--bdr:#c4b8a6;--bdr-dark:#a89a85;--black:#1a1610;--txt:#332a20;--dim:#6e6354;--mute:#978a7a;--blue:#3d6b7f;--grn:#4a7a52;--org:#9e4a3a;--purp:#6b5278;--yel:#8c7234;--fbg:#f0ebe2}
+*{margin:0;padding:0;box-sizing:border-box}html{scroll-behavior:smooth}
+body{font-family:'EB Garamond','Times New Roman',Georgia,serif;background:var(--bg);color:var(--txt);line-height:1.9;font-size:13pt}
+.progress{position:fixed;top:0;left:0;height:2px;background:linear-gradient(90deg,#888,#ccc,#888);z-index:9999;width:0%;transition:width .1s}
+.site-header{background:var(--black);text-align:center;padding:50px 24px 45px}
+.site-header .logo-mark{width:60px;height:auto;margin:0 auto 18px;display:block;opacity:.85}
+.site-header h1{font-family:'Cormorant Garamond',serif;font-size:clamp(1.4rem,3.5vw,2.2rem);font-weight:300;color:#e8e2d8;letter-spacing:.25em;text-transform:uppercase}
+.site-header .tagline{font-family:'Montserrat',sans-serif;font-size:9px;letter-spacing:.3em;text-transform:uppercase;color:#7a7264;margin-top:8px}
+.page-title{text-align:center;padding:50px 24px 40px;border-bottom:1px solid var(--bdr)}
+.page-title h2{font-family:'Cormorant Garamond',serif;font-size:clamp(1.8rem,4vw,2.8rem);font-weight:400;color:var(--txt)}
+.page-title .subtitle{font-size:13pt;color:var(--dim);margin-top:8px;font-style:italic}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}.chip{padding:4px 14px;border-radius:20px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--bdr);color:var(--mute);font-family:'Courier New',monospace;background:var(--surface)}
+.toc-btn{position:fixed;top:16px;left:16px;z-index:1001;width:40px;height:40px;border-radius:8px;background:var(--surface);border:1px solid var(--bdr);box-shadow:0 2px 8px rgba(0,0,0,.06);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;color:var(--dim)}.toc-btn:hover{background:var(--txt);color:#fff}.toc-btn svg{width:16px;height:16px;fill:currentColor}
+.toc-nav{position:fixed;top:0;left:-310px;width:290px;height:100vh;background:var(--surface);border-right:1px solid var(--bdr);z-index:1000;transition:left .3s;overflow-y:auto;padding:60px 16px 40px;box-shadow:4px 0 16px rgba(0,0,0,.06)}.toc-nav.open{left:0}
+.toc-nav .nl{font-size:9px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.12em;margin:16px 0 6px 8px;font-family:'Courier New',monospace}
+.toc-nav a{display:block;color:var(--dim);text-decoration:none;padding:4px 10px;border-radius:5px;font-size:12px;transition:all .15s;font-family:'Times New Roman',serif}.toc-nav a:hover{color:var(--txt);background:var(--s2)}.toc-nav a.l1{font-weight:700;color:var(--txt);margin-top:2px}.toc-nav a.l2{padding-left:18px;font-size:11px;color:var(--mute)}
+.container{max-width:820px;margin:0 auto;padding:0 24px 80px}
+.section{margin-top:50px}
+.section-head{display:flex;align-items:baseline;gap:10px;margin-bottom:20px;border-bottom:double 3px var(--bdr-dark);padding-bottom:8px}
+.section-num{font-family:'Cormorant Garamond',serif;font-size:1.6rem;font-weight:700;color:var(--org)}
+.section-head h2{font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:600;font-variant:small-caps;color:var(--txt);letter-spacing:.04em}
+h3{font-family:'Cormorant Garamond',serif;font-size:1.15rem;font-weight:600;margin:30px 0 8px;color:var(--txt);font-style:italic}
+h4{font-family:'EB Garamond',serif;font-size:1rem;font-weight:600;margin:22px 0 8px;font-style:italic;color:var(--dim)}
+p{margin-bottom:14px;text-align:justify;hyphens:auto}
+strong{color:var(--txt);font-weight:700}
+ul,ol{margin:8px 0 14px 24px}li{margin-bottom:5px}
+.section > p:first-of-type::first-letter{font-family:'Cormorant Garamond',serif;float:left;font-size:3.2em;line-height:.78;font-weight:600;padding:0 8px 0 0;color:var(--txt)}
+.definition{margin:16px 0;padding:14px 18px 14px 22px;border-left:3px solid var(--org);background:var(--surface);border-radius:0 4px 4px 0}
+.definition .def-label{font-family:'Cormorant Garamond',serif;font-weight:700;font-variant:small-caps;font-size:11pt;color:var(--org);margin-bottom:4px}
+hr.ornament{border:none;text-align:center;margin:30px 0}hr.ornament::after{content:'§';color:var(--bdr-dark);font-size:14pt;font-family:'EB Garamond',serif}
+.fig{margin:24px 0;border:1px solid var(--bdr);border-radius:4px;background:var(--fbg);overflow:hidden}
+.fig-inner{padding:14px;text-align:center}
+.fig-inner svg{max-width:100%;height:auto}
+.fig-inner img{max-width:100%;height:auto;border-radius:2px}
+figcaption{padding:8px 14px;font-size:10pt;color:var(--dim);border-top:1px solid var(--bdr);background:var(--s2);font-style:italic;line-height:1.5}
+.fig-num{font-weight:700;font-style:normal;color:var(--txt)}
+.eq{display:flex;align-items:center;justify-content:space-between;background:var(--surface);border-top:1px solid var(--s3);border-bottom:1px solid var(--s3);padding:10px 20px;margin:14px 0;overflow-x:auto}
+.eq-body{flex:1;text-align:center}.eq-body .katex{font-size:1.05em}
+.eq-num{font-size:10pt;color:var(--mute);flex-shrink:0;margin-left:12px}
+pre{margin:12px 0;border-left:3px solid var(--yel);border-radius:0 4px 4px 0}pre code{display:block}
+.callout{background:var(--surface);border:1px solid var(--bdr);border-radius:8px;padding:14px 18px;margin:16px 0;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.03)}.callout::before{content:attr(data-label);position:absolute;top:-9px;left:12px;background:var(--txt);color:var(--bg);font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;padding:2px 9px;border-radius:3px;font-family:'Courier New',monospace}
+.callout.warn{border-color:var(--org)}.callout.warn::before{background:var(--org)}
+.callout.ok{border-color:var(--grn)}.callout.ok::before{background:var(--grn)}
+.callout.info{border-color:var(--purp)}.callout.info::before{background:var(--purp)}
+.styled-table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13pt}.styled-table th{background:var(--s2);color:var(--txt);text-align:left;padding:9px 14px;font-weight:700;border-bottom:2px solid var(--bdr-dark);font-size:11pt;font-variant:small-caps;letter-spacing:.04em}.styled-table td{padding:8px 14px;border-bottom:1px solid var(--bdr)}.styled-table tr:hover td{background:var(--s2)}
+.tag{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:700;font-family:'Courier New',monospace;background:var(--s2);border:1px solid var(--bdr);color:var(--txt)}
+.divider{height:1px;background:var(--bdr);margin:32px 0}
+.placeholder{margin:22px 0;border:2px dashed var(--purp);border-radius:10px;padding:24px;background:#f5f0f8;position:relative}
+.placeholder .ph-icon{position:absolute;top:-12px;left:16px;background:var(--purp);color:#fff;font-size:12px;padding:2px 10px;border-radius:4px;font-family:'Courier New',monospace}
+.placeholder .ph-title{font-family:'Cormorant Garamond',serif;font-size:1.1rem;font-weight:600;color:var(--purp);margin-bottom:6px;font-style:italic}
+.placeholder .ph-notes{font-size:11pt;color:var(--dim);line-height:1.7}
+.site-footer{padding:40px 24px 50px;text-align:center;background:var(--bg);border-top:double 3px var(--bdr-dark)}
+.footer-cols{display:flex;justify-content:center;gap:80px;flex-wrap:wrap;margin-bottom:20px}
+.footer-col h4{font-family:'Montserrat',sans-serif;font-weight:700;font-style:italic;font-size:13px;color:var(--txt);margin-bottom:4px}
+.footer-col p{font-size:12px;color:var(--dim);margin:0}
+.footer-copy{font-size:10px;color:var(--mute);letter-spacing:.05em}
+
+</style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/base16/default-dark.min.css">
+<style>
+.hljs{background:#2a2218;color:#d4cbb8;border-radius:0 4px 4px 0;padding:12px 18px;overflow-x:auto;font-family:'Courier New',Courier,monospace;font-size:9.5pt;line-height:1.7}
+.hljs-keyword,.hljs-selector-tag{color:#d4a574;font-weight:700}
+.hljs-type,.hljs-built_in{color:#7eb8c9}
+.hljs-comment{color:#7a9a6b;font-style:italic}
+.hljs-string{color:#c9a86c}
+.hljs-number,.hljs-literal{color:#c08050}
+.hljs-title,.hljs-title\.function{color:#c9b89a;font-weight:700}
+.hljs-variable,.hljs-template-variable{color:#d4cbb8}
+.hljs-attr,.hljs-attribute{color:#b8a68c}
+.hljs-meta,.hljs-meta .hljs-keyword{color:#b88bb4}
+.hljs-symbol,.hljs-bullet{color:#c08050}
+.hljs-regexp{color:#c9a86c}
+.hljs-selector-class,.hljs-selector-id{color:#7eb8c9}
+.hljs-emphasis{font-style:italic}
+.hljs-strong{font-weight:700}
+.hljs-addition{color:#7a9a6b}
+.hljs-deletion{color:#c08050}
+.hljs-section{color:#d4a574;font-weight:700}
+.hljs-name,.hljs-tag{color:#d4a574}
+.hljs-operator{color:#a09888}
+.hljs-punctuation{color:#8a7e6e}
+.hljs-params{color:#d4cbb8}
+.hljs-property{color:#b8a68c}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/verilog.min.js"></script>
+<script>hljs.highlightAll();</script>
+</head>
+<body>
+<div class="progress" id="progressBar"></div>
+<button class="toc-btn" onclick="document.querySelector('.toc-nav').classList.toggle('open')"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></button>
+<nav class="toc-nav">
+  <div class="nl">Fundamentals</div>
+  <a href="#s1" class="l1">I. Blocking Assignments</a>
+  <a href="#s2" class="l1">II. Non-Blocking Assignments</a>
+  <a href="#s3" class="l1">III. Inferring Flip-Flops</a>
+  <div class="nl">Timing &amp; Resets</div>
+  <a href="#s4" class="l1">IV. Synchronous Logic Timing</a>
+  <a href="#s5" class="l1">V. Latches vs. Registers</a>
+  <a href="#s6" class="l1">VI. Sync vs. Async Resets</a>
+  <div class="nl">Design Patterns</div>
+  <a href="#s7" class="l1">VII. Register Files</a>
+  <a href="#s8" class="l1">VIII. Parameters</a>
+  <a href="#s9" class="l1">IX. Shift Registers</a>
+  <a href="#s10" class="l1">X. Edge Detectors &amp; Toggles</a>
+  <a href="#s11" class="l1">XI. Summary</a>
+</nav>
+<div class="page-title">
+  <h2>Sequential Elements</h2>
+  <p class="subtitle">Registers, flip-flops, latches, and memory &mdash; the building blocks of sequential logic in Verilog</p>
+  <div class="chips"><span class="chip">Verilog</span><span class="chip">Sequential Logic</span><span class="chip">Flip-Flops</span><span class="chip">Registers</span><span class="chip">Blocking</span><span class="chip">Non-Blocking</span><span class="chip">Memory</span></div>
+</div>
+<main class="container">
+
+<!-- ═══════════════ SECTION I ═══════════════ -->
+<div class="section" id="s1"><div class="section-head"><div class="section-num">I</div><h2>Blocking Assignments</h2></div>
+
+<p>Blocking assignments use the <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">=</code> operator, which blocks other assignments until the current assignment has completed. A blocking procedural assignment statement is executed before the statements that follow it in a sequential block.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Blocking Assignment</div>
+The <code style="font-family:'Courier New'">=</code> operator blocks execution of subsequent statements in a <code style="font-family:'Courier New'">begin...end</code> block until the current assignment completes. If timing delays (<code style="font-family:'Courier New'">#&lt;time&gt;</code>) are present, this guarantee does not hold in parallel blocks.</div>
+
+<pre><code class="language-verilog">`timescale 1 ns / 1 ns
+
+module example_2;
+
+initial begin
+      #0  x = 1'b0;
+          y = 1'b0;
+      #30 x = 1'b1;
+   end
+
+always@ (x, y) z = x ^ y;</code></pre>
+
+<div class="callout" data-label="Key Point">In a sequential <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">begin...end</code> block, blocking assignments execute in program order. In the example above, <code style="font-family:'Courier New'">x</code> is assigned <strong>before</strong> <code style="font-family:'Courier New'">y</code> at time 0, and then <code style="font-family:'Courier New'">x</code> transitions to <code style="font-family:'Courier New'">1'b1</code> at time 30.</div>
+</div>
+
+<!-- ═══════════════ SECTION II ═══════════════ -->
+<div class="section" id="s2"><div class="section-head"><div class="section-num">II</div><h2>Non-Blocking Assignments</h2></div>
+
+<p>Non-blocking assignments use the <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">&lt;=</code> operator and are essential for modeling sequential logic. They prevent simulation race conditions by scheduling updates to occur after all right-hand-side expressions in the current time step have been evaluated.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Non-Blocking Assignment</div>
+The <code style="font-family:'Courier New'">&lt;=</code> operator evaluates the right-hand side immediately but postpones the assignment to the left-hand side until all evaluations in the current time step are complete. Execution flow is not blocked.</div>
+
+<h3>Blocking vs. Non-Blocking Comparison</h3>
+
+<p>The distinction between these two assignment types produces fundamentally different hardware. Compare the two modules below:</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 320" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs>
+<pattern id="g1" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern>
+<marker id="a1" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0,0 8,3 0,6" fill="#332a20"/></marker>
+</defs>
+<rect width="720" height="320" fill="url(#g1)" rx="4" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="360" y="18" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">BLOCKING vs. NON-BLOCKING: SYNTHESIZED HARDWARE</text>
+
+<!-- BLOCKING (left) -->
+<rect x="15" y="30" width="340" height="275" rx="6" fill="#9e4a3a06" stroke="#9e4a3a" stroke-width="1"/>
+<text x="185" y="50" fill="#9e4a3a" font-size="11" font-weight="700" text-anchor="middle">Blocking (=) &#x2014; Single Register</text>
+
+<!-- Single DFF -->
+<rect x="120" y="130" width="80" height="60" rx="4" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="135" y="155" fill="#3d6b7f" font-size="11" font-weight="700">D</text>
+<text x="180" y="155" fill="#3d6b7f" font-size="11" font-weight="700">Q</text>
+<polyline points="148,186 160,176 172,186" fill="none" stroke="#3d6b7f" stroke-width="1"/>
+
+<!-- d input -->
+<text x="55" y="158" fill="#332a20" font-size="10" font-weight="700">d</text>
+<line x1="70" y1="155" x2="120" y2="155" stroke="#4a7a52" stroke-width="1.8" marker-end="url(#a1)"/>
+
+<!-- q output -->
+<line x1="200" y1="155" x2="280" y2="155" stroke="#4a7a52" stroke-width="1.8" marker-end="url(#a1)"/>
+<text x="290" y="158" fill="#332a20" font-size="10" font-weight="700">q</text>
+
+<!-- clk label -->
+<text x="100" y="200" fill="#3d6b7f" font-size="9" font-weight="600">clk</text>
+<line x1="125" y1="197" x2="148" y2="197" stroke="#3d6b7f" stroke-width="1" marker-end="url(#a1)"/>
+
+<!-- Code annotation -->
+<text x="80" y="240" fill="#8c7234" font-size="9" font-weight="600">tmp = d;</text>
+<text x="80" y="255" fill="#8c7234" font-size="9" font-weight="600">q = tmp; // same as q = d</text>
+<text x="80" y="280" fill="#6e6354" font-size="8">Sequential execution &#x2192; single wire</text>
+
+<!-- NON-BLOCKING (right) -->
+<rect x="365" y="30" width="340" height="275" rx="6" fill="#4a7a5206" stroke="#4a7a52" stroke-width="1"/>
+<text x="535" y="50" fill="#4a7a52" font-size="11" font-weight="700" text-anchor="middle">Non-Blocking (&lt;=) &#x2014; Two Registers</text>
+
+<!-- First DFF -->
+<rect x="430" y="110" width="60" height="50" rx="4" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="440" y="132" fill="#3d6b7f" font-size="10" font-weight="700">D</text>
+<text x="475" y="132" fill="#3d6b7f" font-size="10" font-weight="700">Q</text>
+<polyline points="450,156 460,148 470,156" fill="none" stroke="#3d6b7f" stroke-width="1"/>
+
+<!-- Second DFF -->
+<rect x="570" y="110" width="60" height="50" rx="4" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="580" y="132" fill="#3d6b7f" font-size="10" font-weight="700">D</text>
+<text x="615" y="132" fill="#3d6b7f" font-size="10" font-weight="700">Q</text>
+<polyline points="590,156 600,148 610,156" fill="none" stroke="#3d6b7f" stroke-width="1"/>
+
+<!-- d input -->
+<text x="395" y="135" fill="#332a20" font-size="10" font-weight="700">d</text>
+<line x1="410" y1="132" x2="430" y2="132" stroke="#4a7a52" stroke-width="1.8" marker-end="url(#a1)"/>
+
+<!-- tmp wire -->
+<line x1="490" y1="132" x2="570" y2="132" stroke="#4a7a52" stroke-width="1.8" marker-end="url(#a1)"/>
+<text x="520" y="122" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">tmp</text>
+
+<!-- q output -->
+<line x1="630" y1="132" x2="680" y2="132" stroke="#4a7a52" stroke-width="1.8" marker-end="url(#a1)"/>
+<text x="688" y="135" fill="#332a20" font-size="10" font-weight="700">q</text>
+
+<!-- clk -->
+<text x="440" y="180" fill="#3d6b7f" font-size="9" font-weight="600">clk</text>
+<line x1="470" y1="177" x2="490" y2="177" stroke="#3d6b7f" stroke-width="1"/>
+<line x1="490" y1="177" x2="490" y2="200" stroke="#3d6b7f" stroke-width="1"/>
+<line x1="490" y1="200" x2="590" y2="200" stroke="#3d6b7f" stroke-width="1"/>
+<line x1="590" y1="200" x2="590" y2="177" stroke="#3d6b7f" stroke-width="1"/>
+
+<!-- Code annotation -->
+<text x="430" y="240" fill="#8c7234" font-size="9" font-weight="600">tmp &lt;= d;</text>
+<text x="430" y="255" fill="#8c7234" font-size="9" font-weight="600">q   &lt;= tmp;</text>
+<text x="430" y="280" fill="#6e6354" font-size="8">Concurrent evaluation &#x2192; two-stage pipeline</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 1.</span> Blocking assignment (left) produces a single register because <code>tmp</code> is immediately overwritten. Non-blocking assignment (right) produces two cascaded flip-flops forming a two-stage shift register.</figcaption></figure>
+
+<pre><code class="language-verilog">// Blocking: synthesizes as single register
+module block (q, d, clk);
+   input  d, clk;
+   output q;
+   reg    q, tmp;
+   always @(posedge clk) begin
+      tmp = d;
+      q   = tmp;
+   end
+endmodule</code></pre>
+
+<pre><code class="language-verilog">// Non-Blocking: synthesizes as two cascaded flip-flops
+module (q, d, clk);
+   input  d, clk;
+   output q;
+   reg    q, tmp;
+   always @(posedge clk) begin
+      tmp <= d;
+      q   <= tmp;
+   end
+endmodule</code></pre>
+
+<div class="callout warn" data-label="Critical Rule">Non-blocking assignments prevent simulation clock-data races. Non-blocking and blocking assignments describe <strong>different hardware</strong>. Always use <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">&lt;=</code> for sequential logic and <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">=</code> for combinational logic. Never mix them in the same always block.</div>
+</div>
+
+<!-- ═══════════════ SECTION III ═══════════════ -->
+<div class="section" id="s3"><div class="section-head"><div class="section-num">III</div><h2>Inferring Flip-Flops</h2></div>
+
+<p>To infer a D flip-flop in Verilog, use an edge-triggered clock and reset in the always block sensitivity list. The reset condition should be checked first (as an <code style="font-family:'Courier New'">if</code> statement), and the clock-domain logic follows in the <code style="font-family:'Courier New'">else</code> branch.</p>
+
+<pre><code class="language-verilog">always@( posedge clk or negedge reset_b )
+   if ( ~reset_b ) q <= 1'b0;
+   else if ( cen ) q <= d;</code></pre>
+
+<div class="callout ok" data-label="Design Pattern">By checking the reset condition first, we prioritize the level of the reset over the clock input. An explicit <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">else</code> clause is <strong>not required</strong>&mdash;if neither reset nor clock-enable is active, the flip-flop simply retains its current value.</div>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">DFF with Clock Enable: Circuit Diagram and Truth Table</div><div class="ph-notes">The lecture slide (slide 4) includes two items currently missing: (1) A <strong>circuit diagram</strong> showing the flip-flop with clock enable: a 2:1 mux selects between the current Q output (feedback path) and the D input, controlled by <code>cen</code>. The mux output feeds the DFF&rsquo;s D pin. <code>reset_b</code> connects to the async clear pin (shown as a bubble). <code>clk</code> drives the clock input. This diagram makes concrete how <code>else if (cen) q &lt;= d</code> synthesizes. (2) A <strong>truth table</strong> showing the behavior for all input combinations across four scenarios: (a) <code>reset_b=0</code> &rArr; <code>q*=0</code> regardless of clk/cen/d. (b) <code>reset_b=1, clk&#x2191;, cen=0</code> &rArr; <code>q*=q</code> (hold). (c) <code>reset_b=1, clk&#x2191;, cen=1</code> &rArr; <code>q*=d</code> (load). (d) <code>reset_b=1, no clk edge</code> &rArr; <code>q*=q</code> (hold). The slide actually shows four mini-tables side by side. This is how students verify their mental model of the always block maps to hardware behavior.</div></div>
+</div>
+
+<!-- ═══════════════ SECTION IV ═══════════════ -->
+<div class="section" id="s4"><div class="section-head"><div class="section-num">IV</div><h2>Synchronous Logic Timing</h2></div>
+
+<p>In a synchronous design, all data moves between flip-flops on clock edges. The critical path determines the maximum operating frequency. Understanding the timing relationship between clock-to-Q delay, combinational propagation delay, and setup time is essential for meeting timing closure.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 380" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs>
+<pattern id="g2" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern>
+<marker id="a2" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0,0 8,3 0,6" fill="#332a20"/></marker>
+<marker id="a2y" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0,0 8,3 0,6" fill="#8c7234"/></marker>
+</defs>
+<rect width="720" height="380" fill="url(#g2)" rx="4" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="360" y="20" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">SYNCHRONOUS LOGIC TIMING PATH</text>
+
+<!-- Launch FF -->
+<rect x="60" y="80" width="70" height="55" rx="4" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="73" y="103" fill="#3d6b7f" font-size="11" font-weight="700">D</text>
+<text x="112" y="103" fill="#3d6b7f" font-size="11" font-weight="700">Q</text>
+<polyline points="83,131 95,123 107,131" fill="none" stroke="#3d6b7f" stroke-width="1"/>
+<text x="95" y="72" fill="#332a20" font-size="9" font-weight="700" text-anchor="middle">FF1</text>
+
+<!-- Input from outside -->
+<text x="10" y="50" fill="#6e6354" font-size="8" font-weight="600">Input from</text>
+<text x="10" y="60" fill="#6e6354" font-size="8" font-weight="600">outside chip</text>
+<line x1="30" y1="65" x2="30" y2="105" stroke="#6e6354" stroke-width="1" stroke-dasharray="4,2" marker-end="url(#a2)"/>
+
+<!-- Combinational logic cloud -->
+<ellipse cx="340" cy="107" rx="100" ry="35" fill="#faf7f2" stroke="#4a7a52" stroke-width="1.5" stroke-dasharray="4,2"/>
+<text x="340" y="103" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">Combinational</text>
+<text x="340" y="117" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">Logic</text>
+
+<!-- Arrow from FF1 to comb -->
+<line x1="130" y1="107" x2="238" y2="107" stroke="#4a7a52" stroke-width="1.8" marker-end="url(#a2)"/>
+
+<!-- Arrow from comb to FF2 -->
+<line x1="442" y1="107" x2="530" y2="107" stroke="#4a7a52" stroke-width="1.8" marker-end="url(#a2)"/>
+
+<!-- Capture FF -->
+<rect x="535" y="80" width="70" height="55" rx="4" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="548" y="103" fill="#3d6b7f" font-size="11" font-weight="700">D</text>
+<text x="587" y="103" fill="#3d6b7f" font-size="11" font-weight="700">Q</text>
+<polyline points="558,131 570,123 582,131" fill="none" stroke="#3d6b7f" stroke-width="1"/>
+<text x="570" y="72" fill="#332a20" font-size="9" font-weight="700" text-anchor="middle">FF2</text>
+
+<!-- Output -->
+<line x1="605" y1="107" x2="680" y2="107" stroke="#9e4a3a" stroke-width="1.8" marker-end="url(#a2)"/>
+<text x="688" y="110" fill="#332a20" font-size="9" font-weight="700">out</text>
+
+<!-- Clock line -->
+<line x1="95" y1="160" x2="95" y2="135" stroke="#3d6b7f" stroke-width="1.5"/>
+<line x1="95" y1="160" x2="570" y2="160" stroke="#3d6b7f" stroke-width="1.5"/>
+<line x1="570" y1="160" x2="570" y2="135" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="330" y="175" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">CLK</text>
+
+<!-- Start/End Points labels -->
+<rect x="60" y="190" width="120" height="50" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/>
+<text x="120" y="208" fill="#332a20" font-size="10" font-weight="700" text-anchor="middle">Start Points</text>
+<text x="120" y="224" fill="#6e6354" font-size="9" text-anchor="middle">Input Ports, Clock Pins</text>
+
+<rect x="500" y="190" width="130" height="50" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/>
+<text x="565" y="208" fill="#332a20" font-size="10" font-weight="700" text-anchor="middle">End Points</text>
+<text x="565" y="224" fill="#6e6354" font-size="9" text-anchor="middle">Output Ports, D Pins</text>
+
+<!-- Timing annotations -->
+<line x1="95" y1="280" x2="95" y2="310" stroke="#8c7234" stroke-width="1" stroke-dasharray="3,2"/>
+<line x1="240" y1="280" x2="240" y2="310" stroke="#8c7234" stroke-width="1" stroke-dasharray="3,2"/>
+<line x1="440" y1="280" x2="440" y2="310" stroke="#8c7234" stroke-width="1" stroke-dasharray="3,2"/>
+<line x1="535" y1="280" x2="535" y2="310" stroke="#8c7234" stroke-width="1" stroke-dasharray="3,2"/>
+<line x1="570" y1="280" x2="570" y2="310" stroke="#8c7234" stroke-width="1" stroke-dasharray="3,2"/>
+
+<!-- T_clk_to_Q brace -->
+<line x1="95" y1="295" x2="240" y2="295" stroke="#8c7234" stroke-width="2" marker-end="url(#a2y)"/>
+<text x="168" y="290" fill="#8c7234" font-size="9" font-weight="700" text-anchor="middle" font-style="italic">T&#x1D58;</&#x1D58;k_to_Q</text>
+
+<!-- T_combinational -->
+<line x1="240" y1="295" x2="440" y2="295" stroke="#8c7234" stroke-width="2" marker-end="url(#a2y)"/>
+<text x="340" y="290" fill="#8c7234" font-size="9" font-weight="700" text-anchor="middle" font-style="italic">T_comb</text>
+
+<!-- T_setup -->
+<line x1="440" y1="295" x2="535" y2="295" stroke="#8c7234" stroke-width="2" marker-end="url(#a2y)"/>
+<text x="487" y="290" fill="#8c7234" font-size="9" font-weight="700" text-anchor="middle" font-style="italic">T_setup</text>
+
+<!-- T_hold -->
+<line x1="535" y1="295" x2="570" y2="295" stroke="#8c7234" stroke-width="2" marker-end="url(#a2y)"/>
+<text x="552" y="290" fill="#8c7234" font-size="9" font-weight="700" text-anchor="middle" font-style="italic">T_hold</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 2.</span> Synchronous logic timing path. Data launches from FF1, propagates through combinational logic, and must arrive at FF2 with sufficient setup time before the next clock edge.</figcaption></figure>
+
+<div class="eq"><span class="eq-body">$$T_{clk} = T_{clk\_to\_Q} + T_{combinational} + T_{setup}$$</span><span class="eq-num">(1)</span></div>
+
+<div class="eq"><span class="eq-body">$$f_m = \frac{1}{T_{clock}}$$</span><span class="eq-num">(2)</span></div>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Detailed Timing Path with Gate-Level Symbols</div><div class="ph-notes">The current timing diagram is a simplified block diagram. The original lecture slide (slide 5) shows a much richer picture: (1) <strong>Three flip-flops</strong> on the left side representing a register bank, with data flowing from outside the chip (dashed annotation) into the first FF. (2) The combinational logic cloud contains <strong>actual gate symbols</strong>: a mux (trapezoid), AND gates, OR gates, XOR gate with a bubble (XNOR). This shows students what &ldquo;combinational logic&rdquo; looks like structurally, not just as an abstract cloud. (3) The capturing FF on the right has an explicit <strong>red arrow</strong> showing the output leaving the chip. (4) The timing annotations below show $T_{clk\_to\_Q}$, $T_{combinational}$, $T_{setup}$, and $T_{hold}$ as bracket annotations with dimension lines. Recreate with proper gate symbols inside the combinational region. Also missing: discussion of what happens when the timing constraint is <strong>violated</strong>&mdash;metastability, setup/hold failure waveforms.</div></div>
+</div>
+
+<!-- ═══════════════ SECTION V ═══════════════ -->
+<div class="section" id="s5"><div class="section-head"><div class="section-num">V</div><h2>Latches vs. Registers</h2></div>
+
+<p>Latches and registers are both storage elements, but they behave very differently. A latch is level-sensitive (transparent when the enable is active), while a register is edge-triggered (captures data only on a clock edge). In most synchronous designs, <strong>latches are unintentional</strong> and indicate a coding error.</p>
+
+<h3>Positive Latch (Unintentional)</h3>
+
+<pre><code class="language-verilog">module (clk, reset_b, d, q)
+   input clk, reset_b, d;
+   output reg q;
+
+   always@(clk or reset_b)         // No "posedge" or "negedge" keywords!
+      if (~reset_b) q = 1'b0;
+      else if (~clk) q = d;
+endmodule</code></pre>
+
+<h3>Register (Intentional)</h3>
+
+<pre><code class="language-verilog">module (clk, reset_b, d, q)
+   input clk, reset_b, d;
+   output reg q;
+
+   always@(posedge clk or negedge reset_b)
+      if (~reset_b) q <= 1'b0;
+      else          q <= d;
+endmodule</code></pre>
+
+<div class="callout warn" data-label="Watch Out">The absence of <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">posedge</code> or <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">negedge</code> keywords in the sensitivity list is the telltale sign of a latch. Latches also use blocking assignments (<code style="font-family:'Courier New'">=</code>) while registers use non-blocking (<code style="font-family:'Courier New'">&lt;=</code>).</div>
+</div>
+
+<!-- ═══════════════ SECTION VI ═══════════════ -->
+<div class="section" id="s6"><div class="section-head"><div class="section-num">VI</div><h2>Synchronous vs. Asynchronous Resets</h2></div>
+
+<p>Flip-flops can be reset either synchronously (reset is sampled on the clock edge) or asynchronously (reset takes effect immediately regardless of the clock). Each approach has tradeoffs that affect timing, area, and testability.</p>
+
+<h3>Synchronous Reset</h3>
+
+<pre><code class="language-verilog">module sff (clk, reset_b, cen, d, q);
+   input clk, reset_b, cen, d;
+   output reg q;
+   always@(posedge clk)
+      if    (~reset_b) q <= 1'b0;
+      else if (cen)    q <= d;
+endmodule</code></pre>
+
+<h3>Asynchronous Reset</h3>
+
+<pre><code class="language-verilog">module sff (clk, reset_b, cen, d, q);
+   input      clk, reset_b, cen, d;
+   output reg q;
+
+   always@(posedge clk or negedge reset_b)
+      if      (~reset_b) q <= 1'b0;
+      else if (cen)      q <= d;
+endmodule</code></pre>
+
+<div class="callout" data-label="Key Difference">With synchronous resets, <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">reset_b</code> is <strong>not</strong> in the sensitivity list. The reset condition is only evaluated when the clock has an event (rising edge). With asynchronous resets, <code style="font-family:'Courier New'">negedge reset_b</code> appears in the sensitivity list, so reset takes effect immediately.</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 200" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs>
+<pattern id="g3" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern>
+<marker id="a3" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0,0 8,3 0,6" fill="#332a20"/></marker>
+</defs>
+<rect width="720" height="200" fill="url(#g3)" rx="4" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="180" y="20" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">SYNCHRONOUS RESET</text>
+<text x="540" y="20" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">ASYNCHRONOUS RESET</text>
+<line x1="360" y1="5" x2="360" y2="195" stroke="#c4b8a6" stroke-width="1" stroke-dasharray="4,2"/>
+
+<!-- Sync: mux + DFF -->
+<text x="30" y="60" fill="#332a20" font-size="9" font-weight="700">d</text>
+<line x1="45" y1="57" x2="95" y2="70" stroke="#4a7a52" stroke-width="1.5" marker-end="url(#a3)"/>
+<text x="30" y="100" fill="#332a20" font-size="9" font-weight="700">0</text>
+<line x1="42" y1="97" x2="95" y2="88" stroke="#9e4a3a" stroke-width="1.5" marker-end="url(#a3)"/>
+
+<!-- Mux box -->
+<rect x="100" y="55" width="40" height="50" rx="2" fill="#faf7f2" stroke="#332a20" stroke-width="1"/>
+<text x="108" y="68" fill="#6e6354" font-size="7">1</text>
+<text x="108" y="100" fill="#6e6354" font-size="7">0</text>
+
+<!-- cen/reset mux select lines -->
+<text x="60" y="130" fill="#6e6354" font-size="8" font-weight="600">cen</text>
+<text x="60" y="145" fill="#9e4a3a" font-size="8" font-weight="600">reset_b</text>
+
+<!-- DFF -->
+<rect x="200" y="55" width="70" height="50" rx="4" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="212" y="77" fill="#3d6b7f" font-size="10" font-weight="700">D</text>
+<text x="253" y="77" fill="#3d6b7f" font-size="10" font-weight="700">Q</text>
+<polyline points="224,101 235,93 246,101" fill="none" stroke="#3d6b7f" stroke-width="1"/>
+<line x1="140" y1="80" x2="200" y2="80" stroke="#332a20" stroke-width="1.5" marker-end="url(#a3)"/>
+<line x1="270" y1="80" x2="330" y2="80" stroke="#332a20" stroke-width="1.5" marker-end="url(#a3)"/>
+<text x="335" y="83" fill="#332a20" font-size="9" font-weight="700">q</text>
+<text x="205" y="120" fill="#3d6b7f" font-size="8" font-weight="600">clk</text>
+
+<!-- Async: DFF with async reset pin -->
+<text x="400" y="60" fill="#332a20" font-size="9" font-weight="700">d</text>
+<line x1="415" y1="57" x2="465" y2="70" stroke="#4a7a52" stroke-width="1.5" marker-end="url(#a3)"/>
+<text x="400" y="100" fill="#332a20" font-size="9" font-weight="700">0</text>
+<line x1="412" y1="97" x2="465" y2="88" stroke="#9e4a3a" stroke-width="1.5" marker-end="url(#a3)"/>
+
+<rect x="470" y="55" width="40" height="50" rx="2" fill="#faf7f2" stroke="#332a20" stroke-width="1"/>
+<text x="478" y="68" fill="#6e6354" font-size="7">1</text>
+<text x="478" y="100" fill="#6e6354" font-size="7">0</text>
+
+<rect x="560" y="55" width="70" height="50" rx="4" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="572" y="77" fill="#3d6b7f" font-size="10" font-weight="700">D</text>
+<text x="613" y="77" fill="#3d6b7f" font-size="10" font-weight="700">Q</text>
+<polyline points="584,101 595,93 606,101" fill="none" stroke="#3d6b7f" stroke-width="1"/>
+
+<!-- Async reset arrow going directly to DFF -->
+<text x="560" y="130" fill="#9e4a3a" font-size="8" font-weight="600">reset_b</text>
+<line x1="595" y1="133" x2="595" y2="108" stroke="#9e4a3a" stroke-width="1.5" stroke-dasharray="3,2"/>
+<text x="605" y="118" fill="#9e4a3a" font-size="7">QB</text>
+
+<line x1="510" y1="80" x2="560" y2="80" stroke="#332a20" stroke-width="1.5" marker-end="url(#a3)"/>
+<line x1="630" y1="80" x2="690" y2="80" stroke="#332a20" stroke-width="1.5" marker-end="url(#a3)"/>
+<text x="695" y="83" fill="#332a20" font-size="9" font-weight="700">q</text>
+<text x="565" y="120" fill="#3d6b7f" font-size="8" font-weight="600">clk</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 3.</span> Synchronous reset (left): reset feeds into the mux before the D input; evaluated only on clock edges. Asynchronous reset (right): reset connects directly to the flip-flop&rsquo;s clear pin, taking effect immediately.</figcaption></figure>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Diagram Accuracy: Async Reset Circuit Topology</div><div class="ph-notes">The Figure 3 async reset diagram currently shows a mux-based topology similar to the synchronous side. This is <strong>inaccurate</strong>. The original lecture slide (slide 7) shows two distinct topologies: (1) <strong>Synchronous</strong>: a mux selects between <code>0</code> and <code>d</code> based on <code>cen</code>, with <code>reset_b</code> gating through additional logic before the mux; the DFF has only a clock input. (2) <strong>Asynchronous</strong>: <code>reset_b</code> connects <strong>directly to the DFF&rsquo;s async clear pin</strong> (labeled <code>QB</code>), completely bypassing the data path. The mux still selects between <code>0</code> (from mux input 0) and <code>d</code> (from mux input 1) based on <code>cen</code>, but the key difference is that the reset has a <strong>dedicated hardware pin</strong> on the flip-flop. The diagram also highlights <code>negedge reset_b</code> in the sensitivity list with a red dashed box to emphasize this is the defining syntactic difference. Fix the right-side diagram to show the direct clear pin connection.</div></div>
+
+<table class="styled-table">
+<tr><th>Property</th><th>Synchronous</th><th>Asynchronous</th></tr>
+<tr><td>Advantages</td><td>Better for DFT; less likely to glitch</td><td>No extra delay in data path; immediately active</td></tr>
+<tr><td>Disadvantages</td><td>Reset becomes part of data path calculation; not always available in FPGAs</td><td>Requires global asynchronous reset trees</td></tr>
+</table>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Expanded Synchronous vs. Asynchronous Reset Trade-offs</div><div class="ph-notes">The lecture slide (slide 8) provides a more detailed goods/bads comparison than what is currently shown. The current table compresses too much. Missing details from the slide: <strong>Synchronous goods</strong>: (1) Better for Design For Test (DFT). (2) Less likely to experience glitches. <strong>Synchronous bads</strong>: (1) Reset becomes part of data path calculation, adding to the critical path. (2) Synchronous resets are not commonly available in FPGAs; they have to be synthesized along with the logic (extra area). <strong>Asynchronous goods</strong>: (1) Does not infer extra delay in the data path. (2) Requires a global asynchronous reset tree (this is listed as both good and bad&mdash;it&rsquo;s infrastructure that FPGA/ASIC flows already provide). (3) Immediately active reset (doesn&rsquo;t wait for a clock edge). <strong>Asynchronous bads</strong>: (1) Requires global asynchronous reset trees (routing overhead). Present these as a proper four-quadrant comparison, not a compressed two-row table.</div></div>
+
+<div class="callout ok" data-label="Course Guidance">For the remainder of this course, we will use <strong>asynchronous resets</strong> exclusively.</div>
+</div>
+
+<!-- ═══════════════ SECTION VII ═══════════════ -->
+<div class="section" id="s7"><div class="section-head"><div class="section-num">VII</div><h2>Register Files &amp; Verilog Memory</h2></div>
+
+<p>A register file is an array of registers. The term originates from CPU architecture. A register file has a depth (number of elements) and a width (bit-width of each element). This is <strong>not</strong> the same as a RAM&mdash;register files are built from flip-flops and provide single-cycle read/write access.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Register File</div>
+An array of registers with address-based read and write ports. <strong>Depth</strong>: how many elements the register file contains. <strong>Width</strong>: how many bits wide each element is. Declared in Verilog as <code style="font-family:'Courier New'">reg [WIDTH-1:0] mem [DEPTH-1:0];</code></div>
+
+<pre><code class="language-verilog">module mem8x4 (
+   clk, reset_b, addr, wdata, wen,// inputs
+   rdata);                        // outputs
+   input         clk, reset_b;
+   input  [01:0] addr;
+   input  [07:0] wdata;
+   input         wen;
+   output [07:0] rdata;
+
+   reg  [07:0] mem [03:0];
+   integer     i;
+   wire [07:0] rdata;
+
+   assign rdata = mem[addr];
+
+   always@(posedge clk or negedge reset_b)
+      if (~reset_b)
+         for (i = 0; i < 4; i = i + 1)
+            mem[i] <= 8'd0;
+      else begin
+         if (wen) mem[addr] <= wdata;
+      end
+endmodule</code></pre>
+
+<hr class="ornament">
+
+<h3>Parameterized Memory</h3>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Register File Architecture Diagram (4&times;8)</div><div class="ph-notes">The lecture (slide 12) includes a detailed logic-level diagram of the <code>mem8x4</code> register file showing all 32 individual D flip-flops arranged in a 4-row &times; 8-column grid. Each row represents one memory address (0&ndash;3). Each flip-flop has D, Q, LD (load enable), and RESET_B pins. The diagram shows: (1) <strong>WDATA</strong> bus fanning out horizontally to all D inputs in a row. (2) <strong>WADDR</strong> decoded to drive the LD (load enable) of only the selected row. (3) <strong>WEN</strong> ANDed with the address decode to gate writes. (4) <strong>RDATA</strong> output selected from Q outputs via RADDR mux. (5) <strong>CLK</strong> and <strong>RESET_B</strong> connected to every flip-flop. This diagram is the most complex figure in the lecture and is essential for students to understand how <code>reg [07:0] mem [03:0]</code> maps to actual hardware. Color-code by function: address decode in terracotta, data path in sage, clock/reset in slate teal.</div></div>
+
+<hr class="ornament">
+
+<p>Using Verilog parameters, we can create a reusable memory module with configurable width and depth:</p>
+
+<pre><code class="language-verilog">module memDxW #(parameter DWIDTH = 32,
+                         AWIDTH = 4,
+                         DEPTH = 16)
+               (CLK, RESET_B, ADDR, WDATA, WEN, // Inputs
+                RDATA);                         // Outputs
+   input                 CLK, RESET_B;
+   input  [AWIDTH - 1:0] ADDR;
+   input  [DWIDTH - 1:0] WDATA;
+   input                 WEN;
+   output [DWIDTH - 1:0] RDATA;
+
+   reg [DWIDTH - 1:0] mem [DEPTH - 1:0];
+   integer i;
+   wire [DWIDTH - 1:0] RDATA;
+
+   assign RDATA = mem[ADDR];
+
+   always@(posedge CLK or negedge RESET_B)
+      if (~RESET_B) for(i = 0; i < DEPTH-1; i = i+1)
+                       mem[i] <= {DWIDTH{1'b0}};
+      else if (WEN) mem[ADDR] <= WDATA;
+
+endmodule</code></pre>
+</div>
+
+<!-- ═══════════════ SECTION VIII ═══════════════ -->
+<div class="section" id="s8"><div class="section-head"><div class="section-num">VIII</div><h2>Parameters</h2></div>
+
+<p>Verilog parameters are constants&mdash;they do not belong to either the variable or the net group. Parameters are typically used to specify delays and widths, making designs configurable and reusable. It is illegal to redeclare a name already declared by a net, parameter, or variable declaration.</p>
+
+<pre><code class="language-verilog">parameter msb = 7;                          // defines msb as constant value 7
+parameter e = 25, f = 9;                    // defines two constant numbers
+parameter r = 5.7;                          // declares r as a real parameter
+parameter byte_size = 8, byte_mask = byte_size - 1;
+parameter average_delay = (r + f) / 2;
+parameter signed [3:0] mux_selector = 0;
+parameter real r1 = 3.5e17;
+parameter p1 = 13'h7e;
+parameter [31:0] dec_const = 1'b1;          // value converted to 32-bits
+parameter newconst = 3'h4;                  // implied range of [2:0]
+parameter newconst = 4;                     // implied range of at least [31:0]</code></pre>
+
+<div class="callout" data-label="Remember">Parameters are <strong>not</strong> variables; they are constants. Their values are set at elaboration time and cannot be changed during simulation. Default parameters in a module header are overridden when the module is instantiated.</div>
+</div>
+
+<!-- ═══════════════ SECTION IX ═══════════════ -->
+<div class="section" id="s9"><div class="section-head"><div class="section-num">IX</div><h2>Shift Registers</h2></div>
+
+<p>Shift registers are fundamental sequential building blocks. The universal shift register below supports four operations&mdash;no-op, shift-left, shift-right, and parallel load&mdash;controlled by a two-bit <code style="font-family:'Courier New'">ctrl</code> input.</p>
+
+<pre><code class="language-verilog">module univ_shift_reg
+ #(parameter N=8)
+  (input wire clk, reset,
+   input wire [1:0] ctrl,
+   input wire [N-1:0] d,
+   output wire [N-1:0] q);
+
+   // signal declaration
+   reg [N-1:0] r_reg, r_next;
+
+   // register
+   always@(posedge clk, posedge reset)
+      if (reset) r_reg <= 0;
+      else       r_reg <= r_next;
+
+   // next-state logic
+   always@*
+      case (ctrl)
+         2'b00   : r_next = r_reg;                // no-op
+         2'b01   : r_next = {r_reg[N-2:0], d[0]}; // shift-left
+         2'b10   : r_next = {d[N-1], r_reg[N-1:1]};// shift-right
+         default : r_next = d;                     // load
+      endcase
+
+   // output logic
+   assign q = r_reg;
+endmodule</code></pre>
+
+<table class="styled-table">
+<tr><th>ctrl</th><th>Operation</th><th>Description</th></tr>
+<tr><td><code style="font-family:'Courier New'">2'b00</code></td><td>No-op</td><td>Register retains its value</td></tr>
+<tr><td><code style="font-family:'Courier New'">2'b01</code></td><td>Shift Left</td><td>Shift contents left, <code style="font-family:'Courier New'">d[0]</code> enters at LSB</td></tr>
+<tr><td><code style="font-family:'Courier New'">2'b10</code></td><td>Shift Right</td><td>Shift contents right, <code style="font-family:'Courier New'">d[N-1]</code> enters at MSB</td></tr>
+<tr><td><code style="font-family:'Courier New'">2'b11</code></td><td>Parallel Load</td><td>All bits loaded from <code style="font-family:'Courier New'">d</code></td></tr>
+</table>
+</div>
+
+<!-- ═══════════════ SECTION X ═══════════════ -->
+<div class="section" id="s10"><div class="section-head"><div class="section-num">X</div><h2>Edge Detectors &amp; Toggle Flip-Flops</h2></div>
+
+<p>Edge detectors and toggle flip-flops are common sequential building blocks. A rising-edge detector produces a single-cycle pulse when an input signal transitions from low to high. A toggle flip-flop inverts its output each time it is enabled.</p>
+
+<h3>Rising-Edge Detector</h3>
+
+<p>The circuit stores the previous value of the signal in a register and ANDs the current value with the complement of the stored value:</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 500 180" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs>
+<pattern id="g4" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern>
+<marker id="a4" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0,0 8,3 0,6" fill="#332a20"/></marker>
+</defs>
+<rect width="500" height="180" fill="url(#g4)" rx="4" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="250" y="18" fill="#332a20" font-size="11" font-weight="700" text-anchor="middle">RISING-EDGE DETECTOR (PED)</text>
+
+<!-- SIG input -->
+<text x="15" y="72" fill="#332a20" font-size="10" font-weight="700">SIG</text>
+<line x1="48" y1="69" x2="100" y2="69" stroke="#4a7a52" stroke-width="1.8"/>
+
+<!-- Branch to DFF and AND -->
+<circle cx="100" cy="69" r="2.5" fill="#332a20"/>
+<line x1="100" y1="69" x2="150" y2="69" stroke="#4a7a52" stroke-width="1.8" marker-end="url(#a4)"/>
+
+<!-- DFF -->
+<rect x="155" y="45" width="60" height="50" rx="4" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="167" y="66" fill="#3d6b7f" font-size="10" font-weight="700">D</text>
+<text x="200" y="66" fill="#3d6b7f" font-size="10" font-weight="700">Q</text>
+<polyline points="174,91 185,83 196,91" fill="none" stroke="#3d6b7f" stroke-width="1"/>
+
+<!-- CLK -->
+<text x="130" y="115" fill="#3d6b7f" font-size="9" font-weight="600">CLK</text>
+<line x1="165" y1="112" x2="174" y2="112" stroke="#3d6b7f" stroke-width="1" marker-end="url(#a4)"/>
+
+<!-- RESET_B -->
+<text x="155" y="110" fill="#6e6354" font-size="7">RST</text>
+<circle cx="185" cy="97" r="4" fill="none" stroke="#332a20" stroke-width="1"/>
+
+<!-- Q output goes to bubble (inverter) then AND -->
+<line x1="215" y1="69" x2="260" y2="69" stroke="#332a20" stroke-width="1.5"/>
+<!-- Inverter bubble -->
+<circle cx="270" cy="69" r="6" fill="none" stroke="#332a20" stroke-width="1.2"/>
+<text x="260" y="55" fill="#6b5278" font-size="8" font-weight="700">~Q</text>
+
+<!-- AND gate shape -->
+<path d="M310,50 L310,90 Q340,90 340,70 Q340,50 310,50 Z" fill="#faf7f2" stroke="#332a20" stroke-width="1.5"/>
+
+<!-- Inputs to AND -->
+<line x1="100" y1="69" x2="100" y2="30" stroke="#4a7a52" stroke-width="1.2"/>
+<line x1="100" y1="30" x2="290" y2="30" stroke="#4a7a52" stroke-width="1.2"/>
+<line x1="290" y1="30" x2="290" y2="60" stroke="#4a7a52" stroke-width="1.2"/>
+<line x1="290" y1="60" x2="310" y2="60" stroke="#4a7a52" stroke-width="1.5" marker-end="url(#a4)"/>
+
+<line x1="278" y1="69" x2="280" y2="69" stroke="#332a20" stroke-width="1.2"/>
+<line x1="280" y1="69" x2="280" y2="80" stroke="#332a20" stroke-width="1.2"/>
+<line x1="280" y1="80" x2="310" y2="80" stroke="#332a20" stroke-width="1.5" marker-end="url(#a4)"/>
+
+<!-- Output -->
+<line x1="340" y1="70" x2="430" y2="70" stroke="#9e4a3a" stroke-width="1.8" marker-end="url(#a4)"/>
+<text x="440" y="73" fill="#332a20" font-size="10" font-weight="700">SIG_PULSE</text>
+
+<!-- Equation annotation -->
+<text x="250" y="155" fill="#8c7234" font-size="10" font-weight="700" text-anchor="middle">SIG_PULSE = ~Q &amp; SIG</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 4.</span> Rising-edge detector circuit. The flip-flop stores the previous cycle&rsquo;s value of SIG. The AND gate with the inverted Q produces a one-cycle pulse on the rising edge.</figcaption></figure>
+
+<pre><code class="language-verilog">module ped (
+   input  wire SIG, CLK, RESET_B,
+   output reg  SIG_PULSE);
+   reg Q;
+
+   // Synchronous Logic
+   always @(posedge CLK, negedge RESET_B)
+     if (~RESET_B) Q <= 1'b0;
+     else          Q <= SIG;
+
+   // Combinational Logic
+   always @(SIG, Q) SIG_PULSE = ~Q & SIG;
+
+endmodule</code></pre>
+
+<hr class="ornament">
+
+<h3>Toggle Flip-Flop</h3>
+
+<p>A toggle flip-flop inverts its output whenever the <code style="font-family:'Courier New'">TOGGLE</code> input is high at the active clock edge:</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 420 160" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs>
+<pattern id="g5" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern>
+<marker id="a5" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0,0 8,3 0,6" fill="#332a20"/></marker>
+</defs>
+<rect width="420" height="160" fill="url(#g5)" rx="4" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="210" y="18" fill="#332a20" font-size="11" font-weight="700" text-anchor="middle">TOGGLE FLIP-FLOP (TFF)</text>
+
+<!-- Mux -->
+<rect x="100" y="45" width="40" height="50" rx="2" fill="#faf7f2" stroke="#332a20" stroke-width="1"/>
+<text x="108" y="60" fill="#6e6354" font-size="8">1</text>
+<text x="108" y="88" fill="#6e6354" font-size="8">0</text>
+
+<!-- TOGGLE select -->
+<text x="104" y="115" fill="#332a20" font-size="8" font-weight="600">TOGGLE</text>
+<line x1="120" y1="106" x2="120" y2="97" stroke="#332a20" stroke-width="1" marker-end="url(#a5)"/>
+
+<!-- DFF -->
+<rect x="200" y="45" width="70" height="50" rx="4" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/>
+<text x="213" y="68" fill="#3d6b7f" font-size="10" font-weight="700">D</text>
+<text x="253" y="68" fill="#3d6b7f" font-size="10" font-weight="700">Q</text>
+<polyline points="225,91 235,83 245,91" fill="none" stroke="#3d6b7f" stroke-width="1"/>
+<text x="200" y="110" fill="#3d6b7f" font-size="8" font-weight="600">CLK</text>
+<text x="220" y="110" fill="#6e6354" font-size="7">RST</text>
+
+<line x1="140" y1="70" x2="200" y2="70" stroke="#332a20" stroke-width="1.5" marker-end="url(#a5)"/>
+
+<!-- Q output -->
+<line x1="270" y1="70" x2="320" y2="70" stroke="#4a7a52" stroke-width="1.8"/>
+<circle cx="320" cy="70" r="2.5" fill="#332a20"/>
+<line x1="320" y1="70" x2="390" y2="70" stroke="#4a7a52" stroke-width="1.8" marker-end="url(#a5)"/>
+<text x="395" y="73" fill="#332a20" font-size="10" font-weight="700">Q</text>
+
+<!-- Feedback: Q inverted back to mux input 1 -->
+<line x1="320" y1="70" x2="320" y2="35" stroke="#9e4a3a" stroke-width="1.2"/>
+<line x1="320" y1="35" x2="70" y2="35" stroke="#9e4a3a" stroke-width="1.2"/>
+<line x1="70" y1="35" x2="70" y2="57" stroke="#9e4a3a" stroke-width="1.2"/>
+<line x1="70" y1="57" x2="100" y2="57" stroke="#9e4a3a" stroke-width="1.5" marker-end="url(#a5)"/>
+<text x="60" y="55" fill="#9e4a3a" font-size="8" font-weight="700">~Q</text>
+</svg>
+</div><figcaption><span class="fig-num">Figure 5.</span> Toggle flip-flop. When TOGGLE is high, the inverted output feeds back to the D input, causing the output to invert on each clock cycle.</figcaption></figure>
+
+<pre><code class="language-verilog">module tff (
+   input wire TOGGLE, CLK, RESET_B,
+   output reg SIG_OUT);
+
+   // Synchronous Logic
+   always @(posedge CLK, negedge RESET_B)
+      if (~RESET_B)    SIG_OUT <= 1'b0;
+      else if (TOGGLE) SIG_OUT <= ~SIG_OUT;
+
+endmodule</code></pre>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Simulation Waveforms for Edge Detector and Toggle FF</div><div class="ph-notes">The lecture slides include actual simulation waveform screenshots for both circuits. For the <strong>rising-edge detector</strong>: show CLK, RESET_B, SIG, Q (delayed SIG), and SIG_PULSE (single-cycle pulse) with time axis 0&ndash;72ps. Key observation: SIG_PULSE goes high for exactly one clock cycle when SIG transitions 0&#x2192;1. For the <strong>toggle flip-flop</strong>: show CLK, RESET_B, TOGGLE, and SIG_OUT with time axis 0&ndash;88ps. Key observation: SIG_OUT inverts on each rising clock edge where TOGGLE=1, and holds its value when TOGGLE=0. These waveforms are critical for students to verify their understanding of the circuit behavior matches the code. Recreate as SVG waveform diagrams in the earth-toned palette (clock in slate teal, data in sage, output in terracotta).</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Testbench Code for Edge Detector and Toggle FF</div><div class="ph-notes">The lecture includes complete testbench modules for both circuits. For the <strong>PED testbench</strong>: instantiates <code>ped</code>, generates a clock with <code>forever #10 CLK = ~CLK;</code>, asserts reset low then high, drives SIG high after one posedge, then drives SIG low after two posedges. For the <strong>TFF testbench</strong>: instantiates <code>tff</code>, generates a clock, sequences TOGGLE on/off/on/off across successive clock edges. These testbenches teach students <code>initial</code> block sequencing, <code>forever</code> for clock generation, <code>@(posedge clk)</code> event control, and <code>repeat</code> usage. They also serve as templates for students&#x2019; own testbenches.</div></div>
+</div>
+
+<!-- ═══════════════ MISSING SECTIONS ═══════════════ -->
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">SystemVerilog: always_ff and always_latch</div><div class="ph-notes">The SystemVerilog pptx covers <code>always_ff</code> and <code>always_latch</code> but these are entirely absent from this page. Cover: (1) <code>always_latch</code> &mdash; behaves like <code>always_comb</code> but expresses latch design intent to simulation, synthesis, and formal tools; include the D latch example with <code>if (clk) q &lt;= d;</code>. (2) <code>always_ff</code> &mdash; models synthesizable sequential logic; should contain only one event control and no blocking elements; tools can warn if it doesn&rsquo;t represent sequential logic. Include the 8-bit shift register example: <code>always_ff @(posedge clk) q &lt;= {q[6:0], a};</code>. Explain how these constructs provide stronger design-intent checking compared to the plain Verilog <code>always</code> block.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Knowledge Check: wire vs. reg Misuse</div><div class="ph-notes">The lecture includes a debugging exercise (slides 9&ndash;10) that is pedagogically valuable and currently missing. Present the buggy code: <code>reg CS, RD, WR; assign #2 CS &lt;= ADDR[10] &amp; ...;</code> with <code>assign</code> statements inside an <code>always</code> block. Ask: &ldquo;What is wrong? Is it synthesizable?&rdquo; Then show the corrected version: <code>wire CS; reg RD, WR;</code> with <code>assign</code> for combinational (wire) and <code>&lt;=</code> inside always for sequential (reg). The key lesson: <code>assign</code> drives wires (nets), procedural assignments drive regs (variables); mixing them is illegal. The speaker notes add: procedural continuous assignments using <code>assign</code>/<code>deassign</code> keywords exist but are not supported in synthesis.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Cross-References to Other Pages</div><div class="ph-notes">This page should link to related content elsewhere on the site: (1) <strong>Combinational Logic page</strong> &mdash; sensitivity lists, latch inference pitfalls, <code>always @*</code> construct (this page covers the sequential side; the combinational page covers the combinational side). (2) <strong>State Machines page</strong> &mdash; FSMs use the flip-flop and reset patterns taught here; the three-always-block style directly builds on blocking vs. non-blocking distinctions. (3) <strong>Behavioral Modeling page</strong> &mdash; the <code>always</code> block, blocking assignment semantics, and sensitivity list rules are prerequisites. Add a &ldquo;Related Topics&rdquo; callout or linked chips at the bottom of the page.</div></div>
+
+<!-- ═══════════════ SECTION XI ═══════════════ -->
+<div class="section" id="s11"><div class="section-head"><div class="section-num">XI</div><h2>Summary</h2></div>
+
+<table class="styled-table">
+<tr><th>Concept</th><th>Key Point</th></tr>
+<tr><td>Blocking (<code style="font-family:'Courier New'">=</code>)</td><td>Executes sequentially; use for <strong>combinational</strong> logic in <code style="font-family:'Courier New'">always @*</code></td></tr>
+<tr><td>Non-blocking (<code style="font-family:'Courier New'">&lt;=</code>)</td><td>Concurrent evaluation; use for <strong>sequential</strong> logic in <code style="font-family:'Courier New'">always @(posedge clk)</code></td></tr>
+<tr><td>Flip-flop inference</td><td>Edge-triggered sensitivity list + non-blocking assignments</td></tr>
+<tr><td>Latch inference</td><td>Level-sensitive sensitivity list (missing <code style="font-family:'Courier New'">posedge</code>/<code style="font-family:'Courier New'">negedge</code>)&mdash;<strong>usually a bug</strong></td></tr>
+<tr><td>Synchronous reset</td><td>Reset sampled on clock edge; not in sensitivity list</td></tr>
+<tr><td>Asynchronous reset</td><td><code style="font-family:'Courier New'">negedge reset_b</code> in sensitivity list; immediately active</td></tr>
+<tr><td>Register file</td><td><code style="font-family:'Courier New'">reg [W-1:0] mem [D-1:0];</code> &mdash; array of flip-flop banks</td></tr>
+<tr><td>Parameters</td><td>Constants for configurable, reusable designs</td></tr>
+</table>
+
+<div class="callout" data-label="Key Takeaways">
+&#x2022; Use <strong>non-blocking assignments</strong> (<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">&lt;=</code>) for all sequential logic to prevent race conditions<br>
+&#x2022; Always check the <strong>reset condition first</strong> in your always block<br>
+&#x2022; Use <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">posedge</code>/<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">negedge</code> for registers; omitting them creates <strong>latches</strong><br>
+&#x2022; Parameterize your designs for reusability<br>
+&#x2022; Prefer asynchronous resets for this course
+</div>
+</main>
+
+<footer class="site-footer">
+<div class="footer-cols">
+  <div class="footer-col"><h4>Location</h4><p>Arizona State University<br>Tempe, AZ 85281</p></div>
+  <div class="footer-col"><h4>Office Hours</h4><p>By appointment</p></div>
+  <div class="footer-col"><h4>Contact</h4><p>Kyle.Gilsdorf@ASU.EDU</p></div>
+</div>
+<p class="footer-copy">&copy; Kyle Gilsdorf &mdash; It&rsquo;s All Digital To Me</p>
+</footer>
+
+<script>
+window.addEventListener('scroll',()=>{const s=document.documentElement,p=(s.scrollTop||document.body.scrollTop)/((s.scrollHeight||document.body.scrollHeight)-s.clientHeight)*100;document.getElementById('progressBar').style.width=p+'%'});
+</script>
+</body>
+</html>
