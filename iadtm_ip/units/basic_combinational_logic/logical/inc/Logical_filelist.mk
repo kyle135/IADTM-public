@@ -78,6 +78,6 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
-    $(LOGICAL_HVL_DIRECTORY)/Interface/src/LogicalInterface.sv \
-    $(LOGICAL_HVL_DIRECTORY)/LogicalHVL_pkg.sv \
-    $(LOGICAL_HVL_DIRECTORY)/Logical_tb.sv
+    $(LOGICAL_HVL_DIRECTORY)/Interface/src/logical_interface.sv \
+    $(LOGICAL_HVL_DIRECTORY)/logical_hvl_pkg.sv \
+    $(LOGICAL_HVL_DIRECTORY)/logical_tb.sv
