@@ -3,14 +3,14 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  AXIM_To_AXIS_DMA_Interface
-// Description:  UVM Interface for AXIM_To_AXIS_DMA verification.
+// Module Name:  axim_to_axis_dma_interface
+// Description:  UVM Interface for axim_to_axis_dma verification.
 //               Wraps all DMA control, AXI Read channel, and AXI-Stream
 //               signals. Provides drive/capture tasks and a memory backdoor
 //               array for the AXI read slave model.
 //-----------------------------------------------------------------------------
 `timescale 1ns/1ns
-interface AXIM_To_AXIS_DMA_Interface
+interface axim_to_axis_dma_interface
 #(  //----------------------------------//-----------------------------------------
     // Parameters                       // Description(s)
     //----------------------------------//-----------------------------------------
@@ -134,4 +134,4 @@ interface AXIM_To_AXIS_DMA_Interface
     end
     endfunction : read_memory
 
-endinterface : AXIM_To_AXIS_DMA_Interface
+endinterface : axim_to_axis_dma_interface
