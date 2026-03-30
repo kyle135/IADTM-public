@@ -1,7 +1,7 @@
 
 
 
-package FloatingPoint_hdl_pkg;
+package floating_point_hdl_pkg;
 
 
     // Floating Point Data Types
@@ -24,4 +24,4 @@ package FloatingPoint_hdl_pkg;
     } fp128_s;
 
 
-endpackage : FloatingPoint_hdl_pkg;
+endpackage : floating_point_hdl_pkg;
