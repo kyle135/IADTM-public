@@ -8,16 +8,16 @@
 // Description: UVM agent for the write side. Encapsulates the write
 //              sequencer, driver, and monitor.
 //-----------------------------------------------------------------------------
-class AsynchronousFIFOWriteAgent extends uvm_agent;
-    typedef AsynchronousFIFOWriteAgent this_type_t;
-    `uvm_component_utils(AsynchronousFIFOWriteAgent)
+class asynchronous_fifo_write_agent extends uvm_agent;
+    typedef asynchronous_fifo_write_agent this_type_t;
+    `uvm_component_utils(asynchronous_fifo_write_agent)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
     AsynchronousFIFOWriteSequencer sqr;
-    AsynchronousFIFOWriteDriver   drv;
-    AsynchronousFIFOWriteMonitor  mtr;
+    asynchronous_fifo_write_driver   drv;
+    asynchronous_fifo_write_monitor  mtr;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,8 +29,8 @@ class AsynchronousFIFOWriteAgent extends uvm_agent;
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
         sqr = AsynchronousFIFOWriteSequencer::type_id::create("sqr", this);
-        drv = AsynchronousFIFOWriteDriver::type_id::create("drv", this);
-        mtr = AsynchronousFIFOWriteMonitor::type_id::create("mtr", this);
+        drv = asynchronous_fifo_write_driver::type_id::create("drv", this);
+        mtr = asynchronous_fifo_write_monitor::type_id::create("mtr", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -38,5 +38,5 @@ class AsynchronousFIFOWriteAgent extends uvm_agent;
         drv.seq_item_port.connect(sqr.seq_item_export);
     endfunction : connect_phase
 
-endclass : AsynchronousFIFOWriteAgent
+endclass : asynchronous_fifo_write_agent
 `endif // __ASYNCHRONOUSFIFOWRITEAGENT__SVH
