@@ -1,7 +1,7 @@
 
 
 `default_nettype none
-module DisplayPort
+module display_port
 #(  //------------------------------------------//-----------------------------
     // Parameter                                // Descriptions
     //------------------------------------------//-----------------------------
@@ -13,7 +13,7 @@ module DisplayPort
     input  wire clk,                            // Clock
     input  wire rstn,                           // Reset (active low)
     //------------------------------------------//-----------------------------
-    // DisplayPort Interface                    // Descriptions
+    // display_port Interface                    // Descriptions
     //------------------------------------------//-----------------------------
     output wire link_lane_0_p,                  // Link Lane 0 Positive
     output wire link_lane_0_n,                  // Link Lane 0 Negative
@@ -40,5 +40,5 @@ module DisplayPort
     //-----------------------------------------------------------------------------------
 
 
-endmodule : DisplayPort
+endmodule : display_port
 `default_nettype wire
