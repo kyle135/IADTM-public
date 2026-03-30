@@ -1,25 +1,24 @@
 
 
-
 `default_nettype none
-module FloatingPointMultiply
+module floating_point_add_subtract
 #(  //------------------------------//---------------------------------------------------
     // Parameters                   // Descriptions
     //------------------------------//---------------------------------------------------
     parameter int M = 12,           // Mantissa bus width in bits
     parameter int E = 7,            // Exponenent bus width in bits
     parameter int S = 1,            // Sign bus width in bits
-    parameter int N = M + E + S,    // Floating Point bus width in bits
-    parameter int R = 2 * M         // Extended Mantissa bus width in bits
+    parameter int N = M + E + S     // Floating Point bus width in bits
 )  (//------------------------------//---------------------------------------------------
     // Inputs                       // Descriptions
     //------------------------------//---------------------------------------------------
-    input  wire [N-1:0] a,          // Operand A
-    input  wire [N-1:0] b,          // Operand B
+    input wire [N-1:0]  a,          // Operand A
+    input wire [N-1:0]  b,          // Operand B
+    input wire          add_sub,    // Control signal to enable add or subtract
     //------------------------------//---------------------------------------------------
     // Outputs                      // Descriptions
     //------------------------------//---------------------------------------------------
-    output wire [R-1:0] c           // Result C
+    output wire [N-1:0]  sum        // Sum output
 );
 
     //-----------------------------------------------------------------------------------
@@ -39,7 +38,6 @@ module FloatingPointMultiply
     //-----------------------------------------------------------------------------------
     // Local Nets
     //-----------------------------------------------------------------------------------
-    wire [R-1:0] c_ext;                 // Extended Result C
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -52,21 +50,25 @@ module FloatingPointMultiply
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    FixedPointMultiply
-    #(  //---------------------//--------------------------------------------------------
-        // Parameters          // Description(s)
-        //---------------------//--------------------------------------------------------
-        .N  ( M             )) // [O][R] Floating Point Mantissa bus width in bits
-    u_FixedPointMultiply       //--------------------------------------------------------
-    (   //---------------------//--------------------------------------------------------
-        // Inputs              // Direction, size and descriptions
-        //---------------------//--------------------------------------------------------
-        .a  ( a[M_LSB:M_MSB]), // [I][M] Operand A
-        .b  ( b[M_LSB:M_MSB]), // [I][M] Operand B
-        //---------------------//--------------------------------------------------------
-        // Outputs             // Direction, size and descriptions
-        //---------------------//--------------------------------------------------------
-        .c  ( c_ext         ));// [O][R] Result C
+    fixed_point_add_subtract
+    #(  //---------------------------------//--------------------------------------------
+        // Parameters                      // Descriptions
+        //---------------------------------//--------------------------------------------
+        .N          ( M                 ), // Datapath width in bits.
+        .MODEL      ( "Structural"      ), // Modeling Technique
+        .TOP        ( "ripple_carry_add"  )) // TOP to be used.
+    u_FixedPointAddSubtract                //--------------------------------------------
+    (   //---------------------------------//--------------------------------------------
+        // Inputs                          // Direction, size & descriptions
+        //---------------------------------//--------------------------------------------
+        .add_sub    ( add_sub           ), // [I][1] Control signal to enable subtract
+        .a          ( a[E_MSB:E_LSB]    ), // [I][M] Operand A
+        .b          ( b[E_MSB:E_LSB]    ), // [I][M] Operand B
+        //---------------------------------//--------------------------------------------
+        // Outputs                         // Direction, size & descriptions
+        //---------------------------------//--------------------------------------------
+        .c          ( c[E_MSB:E_LSB]    ), // [O][M] Result C
+        .co         ( co                ));// [O][1] Carry Out
 
-endmodule : FloatingPointMultiply
+endmodule : floating_point_add_subtract
 `default_nettype wire

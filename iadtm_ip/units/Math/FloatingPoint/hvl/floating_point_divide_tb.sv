@@ -3,8 +3,8 @@
 
 
 
-module FloatingPointDivide_tb;
-    import FloatingPoint_hvl_pkg::*;
+module floating_point_divide_tb;
+    import floating_point_hvl_pkg::*;
 
 
     //-----------------------------------------------------------------------------------
@@ -43,7 +43,7 @@ module FloatingPointDivide_tb;
         $display("Operand B: %b", b);
         $display("Result C: %b", c);
 
-        // Add more test cases as needed
+        // add more test cases as needed
         #10; // Wait for some time to observe the results
         $finish; // End the simulation
     end
@@ -51,7 +51,7 @@ module FloatingPointDivide_tb;
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    FloatingPointDivide
+    floating_point_divide
     #(  //---------------------//--------------------------------------------------------
         // Parameters          // Description(s)
         //---------------------//--------------------------------------------------------
@@ -70,5 +70,5 @@ module FloatingPointDivide_tb;
         //---------------------//--------------------------------------------------------
         .c      ( c         ));// [O][N] Result C
 
-endmodule : FloatingPointMultiply_tb;
+endmodule : floating_point_multiply_tb;
 

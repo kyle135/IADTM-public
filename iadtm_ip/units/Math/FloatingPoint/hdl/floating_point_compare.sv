@@ -1,7 +1,7 @@
 
 
 `default_nettype none
-module FloatingPointAddSubtract
+module floating_point_compare
 #(  //------------------------------//---------------------------------------------------
     // Parameters                   // Descriptions
     //------------------------------//---------------------------------------------------
@@ -14,11 +14,15 @@ module FloatingPointAddSubtract
     //------------------------------//---------------------------------------------------
     input wire [N-1:0]  a,          // Operand A
     input wire [N-1:0]  b,          // Operand B
-    input wire          add_sub,    // Control signal to enable add or subtract
     //------------------------------//---------------------------------------------------
-    // Outputs                      // Descriptions
+    // Outputs                      // Descriptiobns
     //------------------------------//---------------------------------------------------
-    output wire [N-1:0]  sum        // Sum output
+    output wire         lt,         // A is less than B
+    output wire         lte,        // A is less than or equal to B
+    output wire         gt,         // A is greater than B
+    output wire         gte,        // A is greater than or equal to B
+    output wire         eq,         // A is equal to B
+    output wire         neq         // A is not equal to B
 );
 
     //-----------------------------------------------------------------------------------
@@ -38,6 +42,8 @@ module FloatingPointAddSubtract
     //-----------------------------------------------------------------------------------
     // Local Nets
     //-----------------------------------------------------------------------------------
+    wire lt_m, lteq_m, eq_m, gt_m, gteq_m, neq_m;
+    wire lt_e, lteq_e, eq_e, gt_e, gteq_e, neq_e;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -50,25 +56,28 @@ module FloatingPointAddSubtract
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    FixedPointAddSubtract
-    #(  //---------------------------------//--------------------------------------------
-        // Parameters                      // Descriptions
-        //---------------------------------//--------------------------------------------
-        .N          ( M                 ), // Datapath width in bits.
-        .MODEL      ( "Structural"      ), // Modeling Technique
-        .TOP        ( "RippleCarryAdd"  )) // TOP to be used.
-    u_FixedPointAddSubtract                //--------------------------------------------
-    (   //---------------------------------//--------------------------------------------
-        // Inputs                          // Direction, size & descriptions
-        //---------------------------------//--------------------------------------------
-        .add_sub    ( add_sub           ), // [I][1] Control signal to enable subtract
-        .a          ( a[E_MSB:E_LSB]    ), // [I][M] Operand A
-        .b          ( b[E_MSB:E_LSB]    ), // [I][M] Operand B
-        //---------------------------------//--------------------------------------------
-        // Outputs                         // Direction, size & descriptions
-        //---------------------------------//--------------------------------------------
-        .c          ( c[E_MSB:E_LSB]    ), // [O][M] Result C
-        .co         ( co                ));// [O][1] Carry Out
+    fixed_point_compare
+    #(  //-------------------------//----------------------------------------------------
+        // Parameter(s)            // Description(s)
+        //-------------------------//----------------------------------------------------
+        .MODEL  ( "Structural"  ), // "Structural", "Behavioral", or "DataFlow" modeling.
+        .N      ( M             )) // Width of operands in bits.
+    u_FixedPointCompare            //----------------------------------------------------
+    (   //-------------------------//----------------------------------------------------
+        // To be compared          //  Direction, size & descriptions
+        //-------------------------//----------------------------------------------------
+        .a       ( a            ), // [I][M] Operand A
+        .b       ( b            ), // [I][M] Operand B
+        .signed  ( 1'b0         ), // [I][1] Signed comparison
+        //-------------------------//----------------------------------------------------
+        // Results of Comparison   // Direction, size & descriptions
+        //-------------------------//----------------------------------------------------
+        .lt     ( lt_m          ), // [O][1] a is less than b
+        .lteq   ( lteq_m        ), // [O][1] a is less than or equal to b
+        .eq     ( eq_m          ), // [O][1] a is equal to b
+        .gt     ( gt_m          ), // [O][1] a is greater than b
+        .gteq   ( gteq_m        ), // [O][1] a is greater than or equal to b
+        .neq    ( neq_m         ));// [O][1] a is not equal to b
 
-endmodule : FloatingPointAddSubtract
+endmodule : floating_point_compare
 `default_nettype wire

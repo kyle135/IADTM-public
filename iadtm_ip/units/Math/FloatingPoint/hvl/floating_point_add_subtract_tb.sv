@@ -3,8 +3,8 @@
 
 
 
-module FloatingPointMultiply_tb;
-    import FloatingPoint_hvl_pkg::*;
+module floating_point_add_subtract_tb;
+    import floating_point_hvl_pkg::*;
 
 
     //-----------------------------------------------------------------------------------
@@ -43,7 +43,7 @@ module FloatingPointMultiply_tb;
         $display("Operand B: %b", b);
         $display("Result C: %b", c);
 
-        // Add more test cases as needed
+        // add more test cases as needed
         #10; // Wait for some time to observe the results
         $finish; // End the simulation
     end
@@ -51,7 +51,7 @@ module FloatingPointMultiply_tb;
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    FloatingPointMultiply
+    floating_point_add_subtract
     #(  //---------------------//--------------------------------------------------------
         // Parameters          // Description(s)
         //---------------------//--------------------------------------------------------
@@ -59,16 +59,19 @@ module FloatingPointMultiply_tb;
         .E      ( E         ), // [I][R] Floating Point Exponent bus width in bits
         .S      ( S         ), // [I][R] Floating Point Sign bus width in bits
         .N      ( N         )) // [I][R] Floating Point bus width in bits
-    u_FloatingPointMultiply    //--------------------------------------------------------
+    u_FloatingPointAddSubtract //--------------------------------------------------------
     (   //---------------------//--------------------------------------------------------
         // Inputs              // Direction, size and descriptions
         //---------------------//--------------------------------------------------------
+        .add_sub( 1'b0      ), // [I][1] Control signal to enable subtract
         .a      ( a         ), // [I][N] Operand A
         .b      ( b         ), // [I][N] Operand B
         //---------------------//--------------------------------------------------------
         // Outputs             // Direction, size and descriptions
         //---------------------//--------------------------------------------------------
-        .c      ( c         ));// [O][N] Result C
+        .c      ( c         ), // [O][N] Result C
+        .co     (           ));// [O][1] Carry Out
 
-endmodule : FloatingPointMultiply_tb;
+
+endmodule : floating_point_add_subtract_tb;
 

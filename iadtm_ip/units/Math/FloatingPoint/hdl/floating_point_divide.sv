@@ -1,28 +1,25 @@
 
 
+
 `default_nettype none
-module FloatingPointCompare
+module floating_point_divide
 #(  //------------------------------//---------------------------------------------------
     // Parameters                   // Descriptions
     //------------------------------//---------------------------------------------------
     parameter int M = 12,           // Mantissa bus width in bits
     parameter int E = 7,            // Exponenent bus width in bits
     parameter int S = 1,            // Sign bus width in bits
-    parameter int N = M + E + S     // Floating Point bus width in bits
+    parameter int N = M + E + S,    // Floating Point bus width in bits
+    parameter int R = 2 * M         // Extended Mantissa bus width in bits
 )  (//------------------------------//---------------------------------------------------
     // Inputs                       // Descriptions
     //------------------------------//---------------------------------------------------
-    input wire [N-1:0]  a,          // Operand A
-    input wire [N-1:0]  b,          // Operand B
+    input  wire [N-1:0] a,          // Operand A
+    input  wire [N-1:0] b,          // Operand B
     //------------------------------//---------------------------------------------------
-    // Outputs                      // Descriptiobns
+    // Outputs                      // Descriptions
     //------------------------------//---------------------------------------------------
-    output wire         lt,         // A is less than B
-    output wire         lte,        // A is less than or equal to B
-    output wire         gt,         // A is greater than B
-    output wire         gte,        // A is greater than or equal to B
-    output wire         eq,         // A is equal to B
-    output wire         neq         // A is not equal to B
+    output wire [R-1:0] c           // Result C
 );
 
     //-----------------------------------------------------------------------------------
@@ -42,8 +39,7 @@ module FloatingPointCompare
     //-----------------------------------------------------------------------------------
     // Local Nets
     //-----------------------------------------------------------------------------------
-    wire lt_m, lteq_m, eq_m, gt_m, gteq_m, neq_m;
-    wire lt_e, lteq_e, eq_e, gt_e, gteq_e, neq_e;
+    wire [R-1:0] c_ext;                // Extended Result C
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -56,28 +52,21 @@ module FloatingPointCompare
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    FixedPointCompare
-    #(  //-------------------------//----------------------------------------------------
-        // Parameter(s)            // Description(s)
-        //-------------------------//----------------------------------------------------
-        .MODEL  ( "Structural"  ), // "Structural", "Behavioral", or "DataFlow" modeling.
-        .N      ( M             )) // Width of operands in bits.
-    u_FixedPointCompare            //----------------------------------------------------
-    (   //-------------------------//----------------------------------------------------
-        // To be compared          //  Direction, size & descriptions
-        //-------------------------//----------------------------------------------------
-        .a       ( a            ), // [I][M] Operand A
-        .b       ( b            ), // [I][M] Operand B
-        .signed  ( 1'b0         ), // [I][1] Signed comparison
-        //-------------------------//----------------------------------------------------
-        // Results of Comparison   // Direction, size & descriptions
-        //-------------------------//----------------------------------------------------
-        .lt     ( lt_m          ), // [O][1] a is less than b
-        .lteq   ( lteq_m        ), // [O][1] a is less than or equal to b
-        .eq     ( eq_m          ), // [O][1] a is equal to b
-        .gt     ( gt_m          ), // [O][1] a is greater than b
-        .gteq   ( gteq_m        ), // [O][1] a is greater than or equal to b
-        .neq    ( neq_m         ));// [O][1] a is not equal to b
+    fixed_point_divide
+    #(  //---------------------//--------------------------------------------------------
+        // Parameters          // Description(s)
+        //---------------------//--------------------------------------------------------
+        .N  ( M             )) // [O][R] Floating Point Mantissa bus width in bits
+    u_FixedPointDivide         //--------------------------------------------------------
+    (   //---------------------//--------------------------------------------------------
+        // Inputs              // Direction, size and descriptions
+        //---------------------//--------------------------------------------------------
+        .a  ( a[M_LSB:M_MSB]), // [I][M] Operand A
+        .b  ( b[M_LSB:M_MSB]), // [I][M] Operand B
+        //---------------------//--------------------------------------------------------
+        // Outputs             // Direction, size and descriptions
+        //---------------------//--------------------------------------------------------
+        .c  ( c_ext         ));// [O][R] Result C
 
-endmodule : FloatingPointCompare
+endmodule : floating_point_divide
 `default_nettype wire
