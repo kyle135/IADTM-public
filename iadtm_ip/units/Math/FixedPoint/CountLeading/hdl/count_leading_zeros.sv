@@ -1,13 +1,12 @@
 //---------------------------------------------------------------------------------------
-//  File:        CountLeadingOnes.sv
-//  Module:      CountLeadingOnes
-//  Description: Parameterized leading one counter for N-bit input using hierarchical
-//               encoding and summing. Outputs the number of leading ones in input 'a'.
-//               Useful in DSP and real-time scheduling applications.
+//  File:        count_leading_zeros.sv
+//  Module:      fixed_point_count_leading_zeros
+//  Description: Parameterized leading zero counter for N-bit input using hierarchical
+//               encoding and summing. Outputs the number of leading zeros in input 'a'.
 //
 //  Parameters:  N                - Input width in bits (default: 32)
 //  Inputs:      a [N-1:0]        - Input vector
-//  Outputs:     c [$clog2(N)-1:0]- Number of leading ones
+//  Outputs:     c [$clog2(N)-1:0]- Number of leading zeros
 //
 //  Copyright (c) 2025 It's All Digital to Me
 //  Company:     It's All Digital to Me
@@ -15,22 +14,21 @@
 //  Date:        2025-08-08
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module CountLeadingOnes                 //
+module count_leading_zeros
 #(  //----------------------------------//-------------------------------------
     // Parameter(s)                     // Descriptions
     //----------------------------------//-------------------------------------
     parameter int D = 32,               // Integer Width in bits.
-    parameter int S = $clog2(D)         //
+    parameter int S = $clog2(D)         // Output Width in bits.
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//-------------------------------------
-    input  wire [D-1:0] a,              //
+    input  wire [D-1:0] a,              // Input vector
     //----------------------------------//-------------------------------------
     // Outputs                          // Descriptions
     //----------------------------------//-------------------------------------
-    output wire [S-1:0] c
+    output wire [S-1:0] c               // Number of leading zeros
 );
-
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
@@ -98,13 +96,13 @@ module CountLeadingOnes                 //
     genvar i;
     generate
         // Encode bits 2 by 2:
-        // 11 => 10 : 2 leading ones
-        // 10 => 01 : 1 leading ones
-        // 00 => 00 : 0 leading ones        
+        // 00 => 10 : 2 leading zeros
+        // 01 => 01 : 1 leading zeros
+        // 00 => 00 : 0 leading zeros
         for (i = 0; i < D; i = i + 2) begin : ENCODED_BIT_PAIRS_BLOCK
             always@* case(a[i+1:i])
-                2'b11:   encoded_bit_pairs[i/2] = 2'd2;
-                2'b10:   encoded_bit_pairs[i/2] = 2'd1;
+                2'b00:   encoded_bit_pairs[i/2] = 2'd2;
+                2'b01:   encoded_bit_pairs[i/2] = 2'd1;
                 default: encoded_bit_pairs[i/2] = 2'd0;
             endcase
         end : ENCODED_BIT_PAIRS_BLOCK
@@ -142,6 +140,5 @@ module CountLeadingOnes                 //
             $finish;
         end
     end
-
-endmodule : CountLeadingOnes
+endmodule : count_leading_zeros
 `default_nettype wire

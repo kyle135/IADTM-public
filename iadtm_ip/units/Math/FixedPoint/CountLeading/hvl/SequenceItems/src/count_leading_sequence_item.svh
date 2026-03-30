@@ -6,12 +6,12 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: Sequence item that carries both stimulus (a) and results
-//              from CountLeadingZeros (c_clz) and CountLeadingOnes (c_clo).
+//              from count_leading_zeros (c_clz) and count_leading_ones (c_clo).
 //              Stimulus fields are randomisable; result fields are filled
 //              by the monitor after combinational propagation.
 //-----------------------------------------------------------------------------
-class CountLeadingSequenceItem extends uvm_sequence_item;
-    typedef CountLeadingSequenceItem this_type_t;
+class count_leading_sequence_item extends uvm_sequence_item;
+    typedef count_leading_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // Stimulus (randomised by sequence, driven by driver)
@@ -21,10 +21,10 @@ class CountLeadingSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // DUT Results (filled by monitor)
     //-------------------------------------------------------------------------
-    bit [4:0] c_clz;    // CountLeadingZeros result
-    bit [4:0] c_clo;    // CountLeadingOnes  result
+    bit [4:0] c_clz;    // count_leading_zeros result
+    bit [4:0] c_clo;    // count_leading_ones  result
 
-    `uvm_object_utils_begin(CountLeadingSequenceItem)
+    `uvm_object_utils_begin(count_leading_sequence_item)
         `uvm_field_int(a,     UVM_ALL_ON)
         `uvm_field_int(c_clz, UVM_ALL_ON)
         `uvm_field_int(c_clo, UVM_ALL_ON)
@@ -33,9 +33,9 @@ class CountLeadingSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "CountLeadingSequenceItem");
+    function new(string name = "count_leading_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : CountLeadingSequenceItem
+endclass : count_leading_sequence_item
 `endif // __COUNTLEADINGSEQUENCEITEM__SVH
