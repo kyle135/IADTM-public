@@ -1,6 +1,6 @@
 import axi_vip_pkg::*;  // Import AXI VIP package
 
-module AXIM_BRAM_tb();
+module axim_bram_tb();
     `define AXI_IF u_axi_vip_master.inst.IF
     //-----------------------------------------------------------------------------------
     // Local parameters
@@ -80,7 +80,7 @@ module AXIM_BRAM_tb();
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    AXIM_BRAM
+    axim_bram
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
@@ -210,8 +210,8 @@ module AXIM_BRAM_tb();
     end
     
     initial begin
-        $dumpfile("AXIM_BRAM.vcd");
-        $dumpvars(0, AXIM_BRAM_tb);
+        $dumpfile("axim_bram.vcd");
+        $dumpvars(0, axim_bram_tb);
         $dumpon;
         // Initialize AXI Master agent
         agent = new("axi_mst_agent", u_axi_vip_master.inst.IF);
@@ -288,5 +288,5 @@ module AXIM_BRAM_tb();
         $finish; // End simulation after tests complete
     end
         
-endmodule : AXIM_BRAM_tb
+endmodule : axim_bram_tb
 
