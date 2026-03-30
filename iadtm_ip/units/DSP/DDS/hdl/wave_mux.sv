@@ -47,7 +47,7 @@
 // (All of the above holds for C/A too, except with a factor of 10.)
 //-------------------------------------------------------------------------------------------------
 `default_nettype none
-module WaveMux
+module wave_mux
 #(  //--------------------------------------------//-----------------------------------------------
     // Parameters                                 // Descriptions
     //--------------------------------------------//-----------------------------------------------
@@ -560,5 +560,5 @@ module WaveMux
         .m_axis_tvalid ( axis_fc_valid        ), // [O][1] AXI-Stream Valid
         .m_axis_tready ( axis_fc_ready        ));// [I][1] AXI-Stream Ready
 
-endmodule : WaveMux
+endmodule : wave_mux
 `default_nettype wire
