@@ -4,9 +4,9 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   FixedPointCompare
+// Unit Name:   fixed_point_compare
 // Modeling:    Structural
-// Description: Integration wrapper for the Compare IP. Provides signed and
+// Description: Integration wrapper for the compare IP. Provides signed and
 //              unsigned D-bit comparison producing greater-than, equal, and
 //              less-than flags.
 //
@@ -24,7 +24,7 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype none
-module FixedPointCompare
+module fixed_point_compare
 #(  //----------------------------------//-------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-------------------------------------
@@ -62,7 +62,7 @@ module FixedPointCompare
     //-----------------------------------------------------------------------------------
     // Module Instantiation
     //-----------------------------------------------------------------------------------
-    Compare
+    compare
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
@@ -81,5 +81,5 @@ module FixedPointCompare
         .eq             ( eq                ), // [O][1] Equal
         .lt             ( lt                ));// [O][1] Less than
 
-endmodule : FixedPointCompare
+endmodule : fixed_point_compare
 `default_nettype wire

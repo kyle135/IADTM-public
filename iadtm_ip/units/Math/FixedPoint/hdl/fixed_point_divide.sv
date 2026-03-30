@@ -4,9 +4,9 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   FixedPointDivide
+// Unit Name:   fixed_point_divide
 // Modeling:    Structural
-// Description: Integration wrapper for the Divide IP. Performs D-bit
+// Description: Integration wrapper for the divide IP. Performs D-bit
 //              signed or unsigned integer division, producing an R-bit
 //              quotient.
 //
@@ -24,7 +24,7 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype none
-module FixedPointDivide
+module fixed_point_divide
 #(  //---------------------------------------//------------------------------------------
     // Parameter(s)                          // Descriptions
     //---------------------------------------//------------------------------------------
@@ -48,7 +48,7 @@ module FixedPointDivide
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    Divide
+    divide
     #(  //-----------------------------------//------------------------------------------
         // Parameter(s)                      // Description(s)
         //-----------------------------------//------------------------------------------
@@ -68,5 +68,5 @@ module FixedPointDivide
         .c              ( c               ));// [O][R] Result of division
 
 
-endmodule : FixedPointDivide
+endmodule : fixed_point_divide
 `default_nettype wire
