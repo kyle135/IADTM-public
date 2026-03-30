@@ -1,15 +1,15 @@
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeading_tb                                     ║
+// ║ Module Name : fixed_point_count_leading_tb                                     ║
 // ║ Description : UVM top-level testbench for the FixedPointCountLeading IP.    ║
-// ║               Instantiates both FixedPointCountLeadingZeros and             ║
-// ║               FixedPointCountLeadingOnes in parallel, sharing the same      ║
+// ║               Instantiates both fixed_point_count_leading_zeros and             ║
+// ║               fixed_point_count_leading_ones in parallel, sharing the same      ║
 // ║               stimulus interface. A single UVM environment drives           ║
 // ║               stimulus, captures all outputs, and checks correctness via    ║
 // ║               the scoreboard.                                               ║
 // ║                                                                             ║
 // ║               Modules under test:                                           ║
-// ║                 [0] FixedPointCountLeadingZeros                              ║
-// ║                 [1] FixedPointCountLeadingOnes                               ║
+// ║                 [0] fixed_point_count_leading_zeros                              ║
+// ║                 [1] fixed_point_count_leading_ones                               ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 //-----------------------------------------------------------------------------
@@ -20,9 +20,9 @@
 //-----------------------------------------------------------------------------
 `timescale 1ns/1ps
 `include "uvm_macros.svh"
-module FixedPointCountLeading_tb;
+module fixed_point_count_leading_tb;
     import uvm_pkg::*;
-    import FixedPointCountLeadingHDL_pkg::*;
+    import fixed_point_count_leading_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -33,20 +33,20 @@ module FixedPointCountLeading_tb;
     //-------------------------------------------------------------------------
     // Interface
     //-------------------------------------------------------------------------
-    FixedPointCountLeadingInterface intf();
+    fixed_point_count_leading_interface intf();
 
     //-------------------------------------------------------------------------
     // DUT Instantiations — both share the same stimulus via intf
     //-------------------------------------------------------------------------
 
-    // [0] FixedPointCountLeadingZeros
-    FixedPointCountLeadingZeros #(.D(D)) u_clz (
+    // [0] fixed_point_count_leading_zeros
+    fixed_point_count_leading_zeros #(.D(D)) u_clz (
         .a ( intf.a     ),
         .c ( intf.c_clz )
     );
 
-    // [1] FixedPointCountLeadingOnes
-    FixedPointCountLeadingOnes #(.D(D)) u_clo (
+    // [1] fixed_point_count_leading_ones
+    fixed_point_count_leading_ones #(.D(D)) u_clo (
         .a ( intf.a     ),
         .c ( intf.c_clo )
     );
@@ -56,15 +56,15 @@ module FixedPointCountLeading_tb;
     //-------------------------------------------------------------------------
     initial begin
         $dumpfile("testbench.vcd");
-        $dumpvars(0, FixedPointCountLeading_tb);
+        $dumpvars(0, fixed_point_count_leading_tb);
     end
 
     //-------------------------------------------------------------------------
     // UVM Test Entry Point
     //-------------------------------------------------------------------------
     initial begin
-        uvm_config_db#(virtual FixedPointCountLeadingInterface)::set(null, "*", "intf", intf);
-        run_test("FixedPointCountLeadingTest");
+        uvm_config_db#(virtual fixed_point_count_leading_interface)::set(null, "*", "intf", intf);
+        run_test("fixed_point_count_leading_test");
     end
 
-endmodule : FixedPointCountLeading_tb
+endmodule : fixed_point_count_leading_tb
