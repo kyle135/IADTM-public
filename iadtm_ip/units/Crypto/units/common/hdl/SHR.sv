@@ -1,7 +1,7 @@
 
 
 `default_nettype none
-module SHR
+module shr
 #(  //----------------------------------------//-------------------------------
     // Parameter(s)                           // Description(s)
     //----------------------------------------//-------------------------------
@@ -35,5 +35,5 @@ module SHR
     // Module Instances
     //-------------------------------------------------------------------------
 
-endmodule : SHR
+endmodule : shr
 `default_nettype wire
