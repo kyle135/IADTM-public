@@ -3,7 +3,7 @@
 // Company:     It's All Digital To Me Corp
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //
-// Module:      BRAM_To_FIFO
+// Module:      bram_to_fifo
 // Description: Reads all N entries from a synchronous BRAM (1-cycle read latency) and writes
 //              them sequentially into a FIFO. The transfer is initiated by asserting `arm` and
 //              runs until all N words have been written. The `arm` signal must be held high for
@@ -29,7 +29,7 @@
 //                                   Direction of data                     \
 //                  ------------------------------------------------------- \
 //                  ------------------------------------------------------- /
-//                 XILINX BRAM                      BRAM_To_FIFO          /       FIFO
+//                 XILINX BRAM                      bram_to_fifo          /       FIFO
 //         .------------------------.        .------------------------.        .---------
 //         | bram_addr    bram_addr |<-------| bram_addr   fifo_wena  |------->| wena
 //         | bram_rdata  bram_rdata |------->| bram_rdata  fifo_wdat  |------->| wdat
@@ -57,7 +57,7 @@
 //
 //-------------------------------------------------------------------------------------------------
 `default_nettype none
-module BRAM_To_FIFO
+module bram_to_fifo
 #(  //-----------------------------------------//-------------------------------------------
     // Parameters                              // Descriptions
     //-----------------------------------------//-------------------------------------------
@@ -221,5 +221,5 @@ module BRAM_To_FIFO
     //-------------------------------------------------------------------------------------
 
 
-endmodule : BRAM_To_FIFO
+endmodule : bram_to_fifo
 `default_nettype wire

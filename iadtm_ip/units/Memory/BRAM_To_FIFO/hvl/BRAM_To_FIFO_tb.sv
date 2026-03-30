@@ -3,8 +3,8 @@
 // Company Name:    It's All Digital To Me
 // Engineer Name:   Kyle D. Gilsdorf (Kyle.Gilsdorf@iadtm.com)
 //
-// Module:          BRAM_To_FIFO_tb
-// Description:     Complete testbench for BRAM_To_FIFO — reads N entries from a synchronous
+// Module:          bram_to_fifo_tb
+// Description:     Complete testbench for bram_to_fifo — reads N entries from a synchronous
 //                  BRAM (1-cycle read latency) and writes them sequentially into a FIFO.
 //
 //                  The testbench provides:
@@ -20,7 +20,7 @@
 //   Test 6 — Backpressure on every other word (worst-case stalling)
 //
 //-------------------------------------------------------------------------------------------------
-module BRAM_To_FIFO_tb;
+module bram_to_fifo_tb;
 
     //-------------------------------------------------------------------------------------
     // Local parameters
@@ -68,7 +68,7 @@ module BRAM_To_FIFO_tb;
     //-------------------------------------------------------------------------------------
     // Module instance
     //-------------------------------------------------------------------------------------
-    BRAM_To_FIFO
+    bram_to_fifo
     #(  //-------------------------------------//------------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//------------------------------------------
@@ -241,8 +241,8 @@ module BRAM_To_FIFO_tb;
     initial begin
         // Setup
         $timeformat(-9, 3, " ns");
-        $dumpfile("BRAM_To_FIFO.vcd");
-        $dumpvars(0, BRAM_To_FIFO_tb);
+        $dumpfile("bram_to_fifo.vcd");
+        $dumpvars(0, bram_to_fifo_tb);
         $dumpon;
 
         pass_count = 0;
@@ -471,4 +471,4 @@ module BRAM_To_FIFO_tb;
         $finish();
     end
 
-endmodule : BRAM_To_FIFO_tb
+endmodule : bram_to_fifo_tb
