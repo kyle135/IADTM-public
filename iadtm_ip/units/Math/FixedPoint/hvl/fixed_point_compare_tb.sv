@@ -3,36 +3,37 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM testbench top for the FixedPointDivide integration
-//              wrapper. Reuses the Divide sub-module UVM infrastructure
-//              (DivideHDL_pkg) to verify that the wrapper correctly
-//              passes parameters and ports to the inner Divide module.
+// Description: UVM testbench top for the fixed_point_compare integration
+//              wrapper. Reuses the compare sub-module UVM infrastructure
+//              (compare_hdl_pkg) to verify that the wrapper correctly
+//              passes parameters and ports to the inner compare module.
 //-----------------------------------------------------------------------------
 `timescale 1ns/1ps
 `include "uvm_macros.svh"
-module FixedPointDivide_tb;
+module fixed_point_compare_tb;
     import uvm_pkg::*;
-    import DivideHDL_pkg::*;
+    import compare_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
     //-------------------------------------------------------------------------
     parameter int D = 32;
-    parameter int R = 2*D;
 
     //-------------------------------------------------------------------------
-    // Interface — reuse Divide's interface (identical port set)
+    // Interface — reuse compare's interface (identical port set)
     //-------------------------------------------------------------------------
-    DivideInterface intf();
+    compare_interface intf();
 
     //-------------------------------------------------------------------------
-    // DUT — FixedPointDivide wrapper (not the raw Divide module)
+    // DUT — fixed_point_compare wrapper (not the raw compare module)
     //-------------------------------------------------------------------------
-    FixedPointDivide #(.D(D), .R(R), .TOP("RTL")) u_dut (
+    fixed_point_compare #(.D(D)) u_dut (
         .a               ( intf.a               ),
         .b               ( intf.b               ),
         .signed_unsigned ( intf.signed_unsigned ),
-        .c               ( intf.c               )
+        .gt              ( intf.gt              ),
+        .eq              ( intf.eq              ),
+        .lt              ( intf.lt              )
     );
 
     //-------------------------------------------------------------------------
@@ -40,12 +41,12 @@ module FixedPointDivide_tb;
     //-------------------------------------------------------------------------
     initial begin
         $dumpfile("testbench.vcd");
-        $dumpvars(0, FixedPointDivide_tb);
+        $dumpvars(0, fixed_point_compare_tb);
     end
 
     initial begin
-        uvm_config_db#(virtual DivideInterface)::set(null, "*", "intf", intf);
-        run_test("DivideTest");
+        uvm_config_db#(virtual compare_interface)::set(null, "*", "intf", intf);
+        run_test("compare_test");
     end
 
-endmodule : FixedPointDivide_tb
+endmodule : fixed_point_compare_tb

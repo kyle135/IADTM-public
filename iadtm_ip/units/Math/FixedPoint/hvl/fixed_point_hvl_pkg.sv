@@ -1,4 +1,4 @@
-package FixedPoint_HVL_pkg;
+package fixed_point_hvl_pkg;
 
 
     //------------------------------------------------------------------------------------
@@ -38,4 +38,4 @@ package FixedPoint_HVL_pkg;
         input uint8_t shift_amount);
 
 
-endpackage : FixedPoint_HVL_pkg
+endpackage : fixed_point_hvl_pkg

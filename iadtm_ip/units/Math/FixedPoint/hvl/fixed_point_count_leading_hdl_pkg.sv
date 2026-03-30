@@ -1,8 +1,8 @@
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointAddSubtractHDL_pkg                                  ║
+// ║ Module Name : fixed_point_count_leading_hdl_pkg                                 ║
 // ║ Description : UVM verification-environment package for the                  ║
-// ║               FixedPointAddSubtract IP. Includes all UVM class files in     ║
-// ║               dependency order. The FixedPointAddSubtractInterface          ║
+// ║               FixedPointCountLeading IP. Includes all UVM class files in    ║
+// ║               dependency order. The fixed_point_count_leading_interface         ║
 // ║               (SystemVerilog interface) is compiled as a separate source    ║
 // ║               file — it cannot live inside a package.                       ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
@@ -13,19 +13,19 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-package FixedPointAddSubtractHDL_pkg;
+package fixed_point_count_leading_hdl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
-    `include "hvl/Config/src/FixedPointAddSubtractConfig.svh"
-    `include "hvl/SequenceItems/src/FixedPointAddSubtractSequenceItem.svh"
-    `include "hvl/Sequence/src/FixedPointAddSubtractSequence.svh"
-    `include "hvl/Sequencer/src/FixedPointAddSubtractSequencer.svh"
-    `include "hvl/Monitor/src/FixedPointAddSubtractMonitor.svh"
-    `include "hvl/Driver/src/FixedPointAddSubtractDriver.svh"
-    `include "hvl/Agent/src/FixedPointAddSubtractAgent.svh"
-    `include "hvl/ScoreBoard/src/FixedPointAddSubtractScoreBoard.svh"
-    `include "hvl/Environment/src/FixedPointAddSubtractEnvironment.svh"
-    `include "hvl/Test/src/FixedPointAddSubtractTest.svh"
+    `include "hvl/Config/src/fixed_point_count_leading_config.svh"
+    `include "hvl/SequenceItems/src/fixed_point_count_leading_sequence_item.svh"
+    `include "hvl/Sequence/src/fixed_point_count_leading_sequence.svh"
+    `include "hvl/Sequencer/src/fixed_point_count_leading_sequencer.svh"
+    `include "hvl/Monitor/src/fixed_point_count_leading_monitor.svh"
+    `include "hvl/Driver/src/fixed_point_count_leading_driver.svh"
+    `include "hvl/Agent/src/fixed_point_count_leading_agent.svh"
+    `include "hvl/ScoreBoard/src/fixed_point_count_leading_score_board.svh"
+    `include "hvl/Environment/src/fixed_point_count_leading_environment.svh"
+    `include "hvl/Test/src/fixed_point_count_leading_test.svh"
 
-endpackage : FixedPointAddSubtractHDL_pkg
+endpackage : fixed_point_count_leading_hdl_pkg
