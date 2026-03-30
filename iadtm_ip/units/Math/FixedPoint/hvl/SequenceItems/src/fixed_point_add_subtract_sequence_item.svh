@@ -1,12 +1,9 @@
-`ifndef __FIXEDPOINTCOUNTLEADINGSEQUENCEITEM__SVH
-    `define __FIXEDPOINTCOUNTLEADINGSEQUENCEITEM__SVH
+`ifndef __FIXEDPOINTADDSUBTRACTSEQUENCEITEM__SVH
+    `define __FIXEDPOINTADDSUBTRACTSEQUENCEITEM__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeadingSequenceItem                            ║
-// ║ Description : Sequence item that carries both stimulus (a) and results      ║
-// ║               from FixedPointCountLeadingZeros (c_clz) and                  ║
-// ║               FixedPointCountLeadingOnes (c_clo). Stimulus fields are       ║
-// ║               randomisable; result fields are filled by the monitor after   ║
-// ║               combinational propagation.                                    ║
+// ║ Module Name : fixed_point_add_subtract_sequence_item                             ║
+// ║ Description : Sequence item carrying both stimulus (subtract, a, b, ci,     ║
+// ║               signed_unsigned) and the DUT result (c, co).                  ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 //-----------------------------------------------------------------------------
@@ -15,32 +12,40 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointCountLeadingSequenceItem extends uvm_sequence_item;
-    typedef FixedPointCountLeadingSequenceItem this_type_t;
+class fixed_point_add_subtract_sequence_item extends uvm_sequence_item;
+    typedef fixed_point_add_subtract_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // Stimulus (randomised by sequence, driven by driver)
     //-------------------------------------------------------------------------
-    rand bit [31:0] a;
+    rand bit         subtract;
+    rand bit [31:0]  a;
+    rand bit [31:0]  b;
+    rand bit         ci;
+    rand bit         signed_unsigned;
 
     //-------------------------------------------------------------------------
-    // DUT Results (filled by monitor)
+    // DUT Result (filled by monitor)
     //-------------------------------------------------------------------------
-    bit [4:0] c_clz;    // FixedPointCountLeadingZeros result
-    bit [4:0] c_clo;    // FixedPointCountLeadingOnes  result
+    bit [31:0] c;
+    bit        co;
 
-    `uvm_object_utils_begin(FixedPointCountLeadingSequenceItem)
-        `uvm_field_int(a,     UVM_ALL_ON)
-        `uvm_field_int(c_clz, UVM_ALL_ON)
-        `uvm_field_int(c_clo, UVM_ALL_ON)
+    `uvm_object_utils_begin(fixed_point_add_subtract_sequence_item)
+        `uvm_field_int(subtract,        UVM_ALL_ON)
+        `uvm_field_int(a,               UVM_ALL_ON)
+        `uvm_field_int(b,               UVM_ALL_ON)
+        `uvm_field_int(ci,              UVM_ALL_ON)
+        `uvm_field_int(signed_unsigned, UVM_ALL_ON)
+        `uvm_field_int(c,               UVM_ALL_ON)
+        `uvm_field_int(co,              UVM_ALL_ON)
     `uvm_object_utils_end
 
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "FixedPointCountLeadingSequenceItem");
+    function new(string name = "fixed_point_add_subtract_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : FixedPointCountLeadingSequenceItem
-`endif // __FIXEDPOINTCOUNTLEADINGSEQUENCEITEM__SVH
+endclass : fixed_point_add_subtract_sequence_item
+`endif // __FIXEDPOINTADDSUBTRACTSEQUENCEITEM__SVH

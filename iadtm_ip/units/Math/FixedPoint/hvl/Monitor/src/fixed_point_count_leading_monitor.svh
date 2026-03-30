@@ -1,12 +1,12 @@
 `ifndef __FIXEDPOINTCOUNTLEADINGMONITOR__SVH
     `define __FIXEDPOINTCOUNTLEADINGMONITOR__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeadingMonitor                                 ║
+// ║ Module Name : fixed_point_count_leading_monitor                                 ║
 // ║ Description : UVM monitor for the FixedPointCountLeading testbench. Waits   ║
 // ║               for the capture event from the driver, allows 1 time-unit     ║
 // ║               for combinational propagation, then samples outputs from      ║
 // ║               both DUT wrapper instances via the shared interface and       ║
-// ║               publishes a FixedPointCountLeadingSequenceItem to the         ║
+// ║               publishes a fixed_point_count_leading_sequence_item to the         ║
 // ║               scoreboard.                                                   ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -16,31 +16,31 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointCountLeadingMonitor extends uvm_monitor;
-    typedef FixedPointCountLeadingMonitor this_type_t;
-    `uvm_component_utils(FixedPointCountLeadingMonitor)
+class fixed_point_count_leading_monitor extends uvm_monitor;
+    typedef fixed_point_count_leading_monitor this_type_t;
+    `uvm_component_utils(fixed_point_count_leading_monitor)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual FixedPointCountLeadingInterface                 intf;
-    FixedPointCountLeadingConfig                            cfg;
-    uvm_analysis_port #(FixedPointCountLeadingSequenceItem) out_ap;
+    virtual fixed_point_count_leading_interface                 intf;
+    fixed_point_count_leading_config                            cfg;
+    uvm_analysis_port #(fixed_point_count_leading_sequence_item) out_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FixedPointCountLeadingMonitor", uvm_component parent);
+    function new(string name = "fixed_point_count_leading_monitor", uvm_component parent);
         super.new(name, parent);
         out_ap = new("out_ap", this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(FixedPointCountLeadingConfig)::get(this, "", "FixedPointCountLeadingConfig", cfg))
-            `uvm_fatal("FixedPointCountLeadingMonitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
-        if (!uvm_config_db#(virtual FixedPointCountLeadingInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("FixedPointCountLeadingMonitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fixed_point_count_leading_config)::get(this, "", "fixed_point_count_leading_config", cfg))
+            `uvm_fatal("fixed_point_count_leading_monitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fixed_point_count_leading_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fixed_point_count_leading_monitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -48,11 +48,11 @@ class FixedPointCountLeadingMonitor extends uvm_monitor;
     endtask : run_phase
 
     virtual task monitor();
-        FixedPointCountLeadingSequenceItem item;
+        fixed_point_count_leading_sequence_item item;
 
         forever begin
             cfg.capture.wait_trigger();
-            item = FixedPointCountLeadingSequenceItem::type_id::create("item");
+            item = fixed_point_count_leading_sequence_item::type_id::create("item");
 
             // Wait 1 time-unit for combinational logic to settle
             #1;
@@ -61,13 +61,13 @@ class FixedPointCountLeadingMonitor extends uvm_monitor;
             item.a = intf.a;
 
             // Capture outputs from both wrapper modules
-            item.c_clz = intf.c_clz;   // FixedPointCountLeadingZeros
-            item.c_clo = intf.c_clo;   // FixedPointCountLeadingOnes
+            item.c_clz = intf.c_clz;   // fixed_point_count_leading_zeros
+            item.c_clo = intf.c_clo;   // fixed_point_count_leading_ones
 
-            `uvm_info("FixedPointCountLeadingMonitor", item.sprint(), UVM_HIGH)
+            `uvm_info("fixed_point_count_leading_monitor", item.sprint(), UVM_HIGH)
             out_ap.write(item);
         end
     endtask : monitor
 
-endclass : FixedPointCountLeadingMonitor
+endclass : fixed_point_count_leading_monitor
 `endif // __FIXEDPOINTCOUNTLEADINGMONITOR__SVH
