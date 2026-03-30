@@ -8,8 +8,8 @@
 // Description: Sequence item carrying stimulus (a, b, signed_unsigned) and
 //              DUT results (gt, eq, lt).
 //-----------------------------------------------------------------------------
-class CompareSequenceItem extends uvm_sequence_item;
-    typedef CompareSequenceItem this_type_t;
+class compare_sequence_item extends uvm_sequence_item;
+    typedef compare_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // Stimulus (randomised by sequence, driven by driver)
@@ -25,7 +25,7 @@ class CompareSequenceItem extends uvm_sequence_item;
     bit eq;
     bit lt;
 
-    `uvm_object_utils_begin(CompareSequenceItem)
+    `uvm_object_utils_begin(compare_sequence_item)
         `uvm_field_int(a,               UVM_ALL_ON)
         `uvm_field_int(b,               UVM_ALL_ON)
         `uvm_field_int(signed_unsigned, UVM_ALL_ON)
@@ -34,9 +34,9 @@ class CompareSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "CompareSequenceItem");
+    function new(string name = "compare_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : CompareSequenceItem
+endclass : compare_sequence_item
 `endif // __COMPARESEQUENCEITEM__SVH

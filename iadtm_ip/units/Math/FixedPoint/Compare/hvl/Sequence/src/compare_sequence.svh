@@ -5,7 +5,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Two test sequences for the Compare verification environment.
+// Description: Two test sequences for the compare verification environment.
 //
 //              CompareDirectedSequence — hand-picked boundary/corner-case
 //              vectors covering unsigned and signed comparison edge cases.
@@ -17,7 +17,7 @@
 //---------------------------------------------------------------------------
 // Directed Sequence
 //---------------------------------------------------------------------------
-class CompareDirectedSequence extends uvm_sequence #(CompareSequenceItem);
+class CompareDirectedSequence extends uvm_sequence #(compare_sequence_item);
     typedef CompareDirectedSequence this_type_t;
     `uvm_object_utils(CompareDirectedSequence)
 
@@ -26,8 +26,8 @@ class CompareDirectedSequence extends uvm_sequence #(CompareSequenceItem);
     endfunction : new
 
     task send(bit [31:0] _a, bit [31:0] _b, bit _su);
-        CompareSequenceItem item;
-        item = CompareSequenceItem::type_id::create("item");
+        compare_sequence_item item;
+        item = compare_sequence_item::type_id::create("item");
         start_item(item);
         item.a               = _a;
         item.b               = _b;
@@ -71,7 +71,7 @@ endclass : CompareDirectedSequence
 //---------------------------------------------------------------------------
 // Random Sequence
 //---------------------------------------------------------------------------
-class CompareRandomSequence extends uvm_sequence #(CompareSequenceItem);
+class CompareRandomSequence extends uvm_sequence #(compare_sequence_item);
     typedef CompareRandomSequence this_type_t;
     `uvm_object_utils(CompareRandomSequence)
 
@@ -82,9 +82,9 @@ class CompareRandomSequence extends uvm_sequence #(CompareSequenceItem);
     endfunction : new
 
     virtual task body();
-        CompareSequenceItem item;
+        compare_sequence_item item;
         repeat (num_tests) begin
-            item = CompareSequenceItem::type_id::create("item");
+            item = compare_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("CompareRandomSequence", "Randomisation failed")

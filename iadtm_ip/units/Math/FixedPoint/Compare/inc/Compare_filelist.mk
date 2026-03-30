@@ -19,11 +19,11 @@ COMPARE_MODELS := \
     Structural
 
 COMPARE_TOPS := \
-    Compare
+    compare
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
-    $(COMPARE_HVL_DIRECTORY)/CModel/Compare.c
+    $(COMPARE_HVL_DIRECTORY)/CModel/compare.c
 ALL_C_INCLUDE += \
     $(COMPARE_HVL_DIRECTORY)/CModel
 #----------------------------------------------------------------------------------------
@@ -34,10 +34,10 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 ALL_VERILOG_HDL_FILES += \
-    $(COMPARE_HDL_DIRECTORY)/Compare.sv
+    $(COMPARE_HDL_DIRECTORY)/compare.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
 ALL_VERILOG_HVL_FILES += \
-    $(COMPARE_HVL_DIRECTORY)/Interface/src/CompareInterface.sv \
-    $(COMPARE_HVL_DIRECTORY)/CompareHDL_pkg.sv \
-    $(COMPARE_HVL_DIRECTORY)/Compare_tb.sv
+    $(COMPARE_HVL_DIRECTORY)/Interface/src/compare_interface.sv \
+    $(COMPARE_HVL_DIRECTORY)/compare_hdl_pkg.sv \
+    $(COMPARE_HVL_DIRECTORY)/compare_tb.sv

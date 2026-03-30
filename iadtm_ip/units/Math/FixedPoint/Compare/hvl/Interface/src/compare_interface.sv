@@ -3,10 +3,10 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Shared interface for the Compare DUT. Carries stimulus
+// Description: Shared interface for the compare DUT. Carries stimulus
 //              inputs (a, b, signed_unsigned) and DUT outputs (gt, eq, lt).
 //-----------------------------------------------------------------------------
-interface CompareInterface;
+interface compare_interface;
 
     parameter int D = 32;
 
@@ -37,4 +37,4 @@ interface CompareInterface;
         signed_unsigned = _su;
     endtask : drive_inputs
 
-endinterface : CompareInterface
+endinterface : compare_interface

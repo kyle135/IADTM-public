@@ -5,15 +5,15 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM top-level testbench for the Compare IP.
-//              Instantiates a single parameterized Compare DUT connected to
-//              a CompareInterface. The UVM environment drives signed and
+// Description: UVM top-level testbench for the compare IP.
+//              Instantiates a single parameterized compare DUT connected to
+//              a compare_interface. The UVM environment drives signed and
 //              unsigned comparison stimulus and verifies gt, eq, lt outputs
 //              via the scoreboard.
 //-----------------------------------------------------------------------------
-module Compare_tb;
+module compare_tb;
     import uvm_pkg::*;
-    import CompareHDL_pkg::*;
+    import compare_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -23,12 +23,12 @@ module Compare_tb;
     //-------------------------------------------------------------------------
     // Interface
     //-------------------------------------------------------------------------
-    CompareInterface intf();
+    compare_interface intf();
 
     //-------------------------------------------------------------------------
     // DUT Instantiation
     //-------------------------------------------------------------------------
-    Compare #(.D(D)) u_dut (
+    compare #(.D(D)) u_dut (
         .a               ( intf.a               ),
         .b               ( intf.b               ),
         .signed_unsigned ( intf.signed_unsigned ),
@@ -42,15 +42,15 @@ module Compare_tb;
     //-------------------------------------------------------------------------
     initial begin
         // VCD waveform dump
-        $dumpfile("Compare.vcd");
-        $dumpvars(0, Compare_tb);
+        $dumpfile("compare.vcd");
+        $dumpvars(0, compare_tb);
         $dumpon;
 
         // Register interface in config_db for UVM components
-        uvm_config_db#(virtual CompareInterface)::set(uvm_root::get(), "*", "intf", intf);
+        uvm_config_db#(virtual compare_interface)::set(uvm_root::get(), "*", "intf", intf);
 
-        run_test("CompareTest");
+        run_test("compare_test");
     end
 
-endmodule : Compare_tb
+endmodule : compare_tb
 `endif // __COMPARE_TB__SV
