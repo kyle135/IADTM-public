@@ -1,7 +1,7 @@
 
 
 `default_nettype none
-module SHL
+module shl
 #(  //----------------------------------------//-------------------------------
     // Parameter(s)                           // Description(s)
     //----------------------------------------//-------------------------------
@@ -35,5 +35,5 @@ module SHL
     // Module Instances
     //-------------------------------------------------------------------------
 
-endmodule : SHL
+endmodule : shl
 `default_nettype wire

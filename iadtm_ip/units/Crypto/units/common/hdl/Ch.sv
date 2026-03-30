@@ -2,14 +2,14 @@
 // Company:      XONA Space Systems
 // Engineer:     Kyle D. Gilsdorf
 // Project Name: Crypto
-// Module Name:  Ch (Choose)
+// Module Name:  ch (Choose)
 // Description:  
 //
 // Dependencies:
 //
 //-----------------------------------------------------------------------------
 `default_nettype none
-module Ch
+module ch
 #(  //------------------------------//-----------------------------------------
     // Parameter(s)                 // Description(s)
     //------------------------------//-----------------------------------------
@@ -43,5 +43,5 @@ module Ch
     // Module Instances
     //-------------------------------------------------------------------------
 
-endmodule : Ch
+endmodule : ch
 `default_nettype wire

@@ -36,9 +36,9 @@ module Sigma1
     //-------------------------------------------------------------------------
     // Module Instances
     //-------------------------------------------------------------------------
-    ROR #(N) u_ROR_6 (x,  2, z_6 );
-    ROR #(N) u_ROR_11(x, 11, z_11);
-    ROR #(N) u_ROR_25(x, 25, z_25);
+    ror #(N) u_ROR_6 (x,  2, z_6 );
+    ror #(N) u_ROR_11(x, 11, z_11);
+    ror #(N) u_ROR_25(x, 25, z_25);
 
 endmodule : Sigma1
 `default_nettype wire

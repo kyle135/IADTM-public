@@ -1,4 +1,4 @@
-interface SRAMInterface
+interface sram_interface
 #(
     parameter ADDR_WIDTH = 19,
     paeameter DATA_WIDTH = 16,
@@ -15,4 +15,4 @@ interface SRAMInterface
 
 
 
-endinterface : SRAMInterface
+endinterface : sram_interface
