@@ -3,11 +3,11 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name: APB_hdl_pkg
+// Module Name: apb_hdl_pkg
 // Description: 
 // Contains all type defintions, parameters, tasks, for APB logic.    
 //-----------------------------------------------------------------------------
-package APB_hdl_pkg;
+package apb_hdl_pkg;
     //-------------------------------------------------------------------------
     // Local Parameter(s)
     //-------------------------------------------------------------------------
@@ -65,4 +65,4 @@ package APB_hdl_pkg;
         } apb_protection_s;             //
     } apb_protection_t;
 
-endpackage : APB_hdl_pkg
+endpackage : apb_hdl_pkg

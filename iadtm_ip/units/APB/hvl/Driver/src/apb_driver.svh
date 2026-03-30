@@ -5,26 +5,26 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf
-// Module Name: APBDriver
+// Module Name: apb_driver
 // Description: UVM Driver
 // · Receives transactions from the Sequencer.
 // · Sends transactions to the interface.
 //-----------------------------------------------------------------------------
-class  APBDriver extends uvm_driver #( APBSequenceItem);
-    typedef  APBDriver this_type_t;
-    `uvm_component_utils( APBDriver)
+class  apb_driver extends uvm_driver #( apb_sequence_item);
+    typedef  apb_driver this_type_t;
+    `uvm_component_utils( apb_driver)
  
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------    
-    virtual  APBInterface                apb_intf;
-    APBConfig                            apb_cfg; 
-    uvm_analysis_port #(APBSequenceItem) drv_ap;
+    virtual  apb_interface                apb_intf;
+    apb_config                            apb_cfg; 
+    uvm_analysis_port #(apb_sequence_item) drv_ap;
  
     //-------------------------------------------------------------------------
     // Class Methods
     //------------------------------------------------------------------------- 
-    function new(string name = "APBDriver", uvm_component parent);
+    function new(string name = "apb_driver", uvm_component parent);
        super.new(name, parent);
  
        drv_ap = new("drv_ap", this);
@@ -33,10 +33,10 @@ class  APBDriver extends uvm_driver #( APBSequenceItem);
     function void build_phase(uvm_phase phase);
        super.build_phase(phase);
 
-        if (!uvm_config_db#(virtual APBInterface)::get(this, "", "apb_intf", apb_intf))
-            `uvm_fatal("APBDriver", {"Virtual interface must be set for ", get_full_name ( ), "apb_intf"})
-        if (!uvm_config_db#(APBConfig)::get(this, "", "apb_cfg", apb_cfg))
-            `uvm_fatal("APBDriver", {"Configuration Object be set for ", get_full_name ( ), "apb_cfg"})
+        if (!uvm_config_db#(virtual apb_interface)::get(this, "", "apb_intf", apb_intf))
+            `uvm_fatal("apb_driver", {"Virtual interface must be set for ", get_full_name ( ), "apb_intf"})
+        if (!uvm_config_db#(apb_config)::get(this, "", "apb_cfg", apb_cfg))
+            `uvm_fatal("apb_driver", {"Configuration Object be set for ", get_full_name ( ), "apb_cfg"})
     endfunction : build_phase
 
 
@@ -57,7 +57,7 @@ class  APBDriver extends uvm_driver #( APBSequenceItem);
  
     virtual task drive( );
         // Local Task Variables
-        APBSequenceItem item; // Declare a sequence_item handle.
+        apb_sequence_item item; // Declare a sequence_item handle.
  
         forever begin
             // Requence a new transaction.
@@ -65,7 +65,7 @@ class  APBDriver extends uvm_driver #( APBSequenceItem);
             // Send transaction to DUT.
             // apb_intf.drive_inputs (     //
             //     item.Instruction,       //
-            //     item.ProgramCounter,    //
+            //     item.program_counter,    //
             //     item.GPR_a,             //
             //     item.GPR_b,             //
             //     item.GPR_c,             //
@@ -79,5 +79,5 @@ class  APBDriver extends uvm_driver #( APBSequenceItem);
             @(posedge apb_intf.clk);
         end
     endtask : drive
- endclass :  APBDriver
+ endclass :  apb_driver
  `endif // __APBDRIVER__SVH

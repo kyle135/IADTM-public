@@ -18,10 +18,10 @@ export APB_INC_HDL_DIRECTORY      := $(abspath $(APB_INC_MAKEFILE_DIRECTORY)/../
 export APB_INC_HVL_DIRECTORY      := $(abspath $(APB_INC_MAKEFILE_DIRECTORY)/../hvl)
 export APB_DIRECTORY              := $(abspath $(APB_INC_MAKEFILE_DIRECTORY)/..)
 
-include $(abspath $(APB_DIRECTORY)/APBMemoryInterface/inc/APBMemoryInterface_filelist.mk)
+include $(abspath $(APB_DIRECTORY)/apb_memory_interface/inc/apb_memory_interface_filelist.mk)
 
 export APB_TOPS                   := \
-	APBMemoryInterface
+	apb_memory_interface
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
@@ -34,7 +34,7 @@ ALL_VERILOG_INCLUDE += \
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HDL_FILES += \
-	$(APB_INC_HDL_DIRECTORY)/APB_hdl_pkg.sv
+	$(APB_INC_HDL_DIRECTORY)/apb_hdl_pkg.sv
 
 
 
