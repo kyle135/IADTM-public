@@ -1,23 +1,22 @@
-`ifndef __MULTIPLYAGENT__SVH
-    `define __MULTIPLYAGENT__SVH
+`ifndef __MULTIPLYENVIRONMENT__SVH
+    `define __MULTIPLYENVIRONMENT__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM agent that encapsulates the sequencer, driver, and
-//              monitor for the Multiply verification environment.
+// Description: UVM environment that instantiates and wires the multiply
+//              agent and scoreboard.
 //-----------------------------------------------------------------------------
-class MultiplyAgent extends uvm_agent;
-    typedef MultiplyAgent this_type_t;
-    `uvm_component_utils(MultiplyAgent)
+class multiply_environment extends uvm_env;
+    typedef multiply_environment this_type_t;
+    `uvm_component_utils(multiply_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    MultiplySequencer sqr;
-    MultiplyDriver    drv;
-    MultiplyMonitor   mtr;
+    multiply_agent      agt;
+    multiply_score_board scb;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,15 +27,15 @@ class MultiplyAgent extends uvm_agent;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        sqr = MultiplySequencer::type_id::create("sqr", this);
-        drv = MultiplyDriver::type_id::create("drv", this);
-        mtr = MultiplyMonitor::type_id::create("mtr", this);
+        agt = multiply_agent::type_id::create("agt", this);
+        scb = multiply_score_board::type_id::create("scb", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
         super.connect_phase(phase);
-        drv.seq_item_port.connect(sqr.seq_item_export);
+        agt.drv.in_ap.connect(scb.in_imp);
+        agt.mtr.out_ap.connect(scb.out_imp);
     endfunction : connect_phase
 
-endclass : MultiplyAgent
-`endif // __MULTIPLYAGENT__SVH
+endclass : multiply_environment
+`endif // __MULTIPLYENVIRONMENT__SVH

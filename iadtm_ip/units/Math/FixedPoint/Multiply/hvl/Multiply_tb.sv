@@ -5,15 +5,15 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM top-level testbench for the Multiply IP.
-//              Instantiates a single parameterized Multiply DUT connected to
-//              a MultiplyInterface. The UVM environment drives signed and
+// Description: UVM top-level testbench for the multiply IP.
+//              Instantiates a single parameterized multiply DUT connected to
+//              a multiply_interface. The UVM environment drives signed and
 //              unsigned multiplication stimulus and verifies the product
 //              via the scoreboard.
 //-----------------------------------------------------------------------------
-module Multiply_tb;
+module multiply_tb;
     import uvm_pkg::*;
-    import MultiplyHDL_pkg::*;
+    import multiply_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -23,12 +23,12 @@ module Multiply_tb;
     //-------------------------------------------------------------------------
     // Interface
     //-------------------------------------------------------------------------
-    MultiplyInterface intf();
+    multiply_interface intf();
 
     //-------------------------------------------------------------------------
     // DUT Instantiation
     //-------------------------------------------------------------------------
-    Multiply #(.D(D)) u_dut (
+    multiply #(.D(D)) u_dut (
         .a               ( intf.a               ),
         .b               ( intf.b               ),
         .signed_unsigned ( intf.signed_unsigned ),
@@ -40,15 +40,15 @@ module Multiply_tb;
     //-------------------------------------------------------------------------
     initial begin
         // VCD waveform dump
-        $dumpfile("Multiply.vcd");
-        $dumpvars(0, Multiply_tb);
+        $dumpfile("multiply.vcd");
+        $dumpvars(0, multiply_tb);
         $dumpon;
 
         // Register interface in config_db for UVM components
-        uvm_config_db#(virtual MultiplyInterface)::set(uvm_root::get(), "*", "intf", intf);
+        uvm_config_db#(virtual multiply_interface)::set(uvm_root::get(), "*", "intf", intf);
 
-        run_test("MultiplyTest");
+        run_test("multiply_test");
     end
 
-endmodule : Multiply_tb
+endmodule : multiply_tb
 `endif // __MULTIPLY_TB__SV

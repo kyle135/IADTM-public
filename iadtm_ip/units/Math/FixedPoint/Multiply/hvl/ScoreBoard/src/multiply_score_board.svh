@@ -5,25 +5,25 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM scoreboard for the Multiply module. Computes expected
+// Description: UVM scoreboard for the multiply module. Computes expected
 //              product for both signed and unsigned modes and compares
 //              against DUT output.
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_out)
-class MultiplyScoreBoard extends uvm_scoreboard;
-    typedef MultiplyScoreBoard this_type_t;
-    `uvm_component_utils(MultiplyScoreBoard)
+class multiply_score_board extends uvm_scoreboard;
+    typedef multiply_score_board this_type_t;
+    `uvm_component_utils(multiply_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    MultiplyConfig                      cfg;
-    uvm_analysis_imp #(MultiplySequenceItem, MultiplyScoreBoard) in_imp;
-    uvm_analysis_imp_out #(MultiplySequenceItem, MultiplyScoreBoard) out_imp;
+    multiply_config                      cfg;
+    uvm_analysis_imp #(multiply_sequence_item, multiply_score_board) in_imp;
+    uvm_analysis_imp_out #(multiply_sequence_item, multiply_score_board) out_imp;
 
     // Storage
-    MultiplySequenceItem in_queue[$];
-    MultiplySequenceItem out_queue[$];
+    multiply_sequence_item in_queue[$];
+    multiply_sequence_item out_queue[$];
 
     // Counters
     int unsigned pass_count;
@@ -72,28 +72,28 @@ class MultiplyScoreBoard extends uvm_scoreboard;
         super.build_phase(phase);
         in_imp  = new("in_imp",  this);
         out_imp = new("out_imp", this);
-        if (!uvm_config_db#(MultiplyConfig)::get(this, "", "MultiplyConfig", cfg))
-            `uvm_fatal(get_name(), "Failed to get MultiplyConfig from config_db")
+        if (!uvm_config_db#(multiply_config)::get(this, "", "multiply_config", cfg))
+            `uvm_fatal(get_name(), "Failed to get multiply_config from config_db")
         pass_count = 0;
         fail_count = 0;
     endfunction : build_phase
 
     // Receive stimulus from driver
-    function void write(MultiplySequenceItem item);
+    function void write(multiply_sequence_item item);
         in_queue.push_back(item);
         check_results();
     endfunction : write
 
     // Receive outputs from monitor
-    function void write_out(MultiplySequenceItem item);
+    function void write_out(multiply_sequence_item item);
         out_queue.push_back(item);
         check_results();
     endfunction : write_out
 
-    // Compare when both queues have data
+    // compare when both queues have data
     function void check_results();
-        MultiplySequenceItem in_item;
-        MultiplySequenceItem out_item;
+        multiply_sequence_item in_item;
+        multiply_sequence_item out_item;
         bit [63:0] c_exp;
 
         while (in_queue.size() > 0 && out_queue.size() > 0) begin
@@ -147,5 +147,5 @@ class MultiplyScoreBoard extends uvm_scoreboard;
             `uvm_info(get_name(), "TEST PASSED", UVM_LOW)
     endfunction : report_phase
 
-endclass : MultiplyScoreBoard
+endclass : multiply_score_board
 `endif // __MULTIPLYSCOREBOARD__SVH

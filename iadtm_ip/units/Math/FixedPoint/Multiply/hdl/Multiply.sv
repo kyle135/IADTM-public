@@ -1,5 +1,5 @@
 //-----------------------------------------------------------------------------
-// Multiply.sv
+// multiply.sv
 // Parameterized multiplier module supporting signed and unsigned operations.
 // - N: Data path width in bits
 // - R: Result width in bits (default 2*N)
@@ -12,7 +12,7 @@
 //-----------------------------------------------------------------------------
 
 `default_nettype none
-module Multiply
+module multiply
 #(  //-----------------------------//------------------------------------------
     // Parameter(s)                // Description(s)
     //-----------------------------//------------------------------------------
@@ -62,6 +62,6 @@ module Multiply
     // Module Instances
     //-------------------------------------------------------------------------
 
-endmodule : Multiply
+endmodule : multiply
 `default_nettype wire
 
