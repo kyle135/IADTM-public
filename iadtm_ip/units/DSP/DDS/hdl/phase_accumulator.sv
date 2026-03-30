@@ -58,7 +58,7 @@
 //              Distance is A_PpS in time --->|<>|
 // Note: This waveform is not completely accurate. Some artistic license was taken.
 `default_nettype none
-module PhaseAccumulator
+module phase_accumulator
 #(  //------------------------------------------------------//-------------------------------------
     // Parameters                                           // Descriptions
     //------------------------------------------------------//-------------------------------------
@@ -116,5 +116,5 @@ module PhaseAccumulator
     end : PHASE_ACUMMULATOR_GENERATION
     endgenerate
 
-endmodule : PhaseAccumulator
+endmodule : phase_accumulator
 `default_nettype wire

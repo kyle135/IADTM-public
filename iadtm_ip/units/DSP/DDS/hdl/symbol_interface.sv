@@ -1,7 +1,7 @@
 
 
 `default_nettype none
-module SymbolInterface
+module symbol_interface
 #(  //---------------------------------------------//----------------------------------------------
     // Parameters                                  // Descriptions
     //---------------------------------------------//----------------------------------------------
@@ -386,5 +386,5 @@ module SymbolInterface
         .m_axis_tvalid ( axis_fc_s_valid      ), // [O][1] AXI Stream Valid
         .m_axis_tready ( axis_fc_s_ready      ));// [I][1] AXI Stream Ready
 
-endmodule : SymbolInterface
+endmodule : symbol_interface
 `default_nettype wire
