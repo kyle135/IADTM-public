@@ -1,4 +1,4 @@
-module FIFO_To_AXIS_tb;
+module fifo_to_axis_tb;
 
     //-----------------------------------------------------------------------------------
     // Local parameters
@@ -55,7 +55,7 @@ module FIFO_To_AXIS_tb;
         .rdat       ( fifo_rdata    ), // [O][D] FIFO Read data
         .empty      ( fifo_empty    ));// [O][1] FIFO Empty signal
 
-    FIFO_To_AXIS
+    fifo_to_axis
     #(  //-----------------------------//------------------------------------------------
         // Parameters                  // Descriptions
         //-----------------------------//------------------------------------------------
@@ -101,8 +101,8 @@ module FIFO_To_AXIS_tb;
     // Stimulus
     //-----------------------------------------------------------------------------------          
     initial begin
-        $dumpfile("FIFO_To_AXIS.vcd");
-        $dumpvars(0, FIFO_To_AXIS_tb);
+        $dumpfile("fifo_to_axis.vcd");
+        $dumpvars(0, fifo_to_axis_tb);
         $dumpon;
 
         // Initialize signals
@@ -158,4 +158,4 @@ module FIFO_To_AXIS_tb;
         $finish();
     end
 
-endmodule : FIFO_To_AXIS_tb
+endmodule : fifo_to_axis_tb

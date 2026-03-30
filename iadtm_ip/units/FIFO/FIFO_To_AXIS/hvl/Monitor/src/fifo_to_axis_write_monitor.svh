@@ -10,31 +10,31 @@
 //              not full), publishes write data to the scoreboard via analysis
 //              port.
 //-----------------------------------------------------------------------------
-class FIFO_To_AXISWriteMonitor extends uvm_monitor;
-    typedef FIFO_To_AXISWriteMonitor this_type_t;
-    `uvm_component_utils(FIFO_To_AXISWriteMonitor)
+class fifo_to_axis_write_monitor extends uvm_monitor;
+    typedef fifo_to_axis_write_monitor this_type_t;
+    `uvm_component_utils(fifo_to_axis_write_monitor)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual FIFO_To_AXISInterface                           intf;
-    FIFO_To_AXISConfig                                      cfg;
-    uvm_analysis_port #(FIFO_To_AXISWriteSequenceItem)      wr_ap;
+    virtual fifo_to_axis_interface                           intf;
+    fifo_to_axis_config                                      cfg;
+    uvm_analysis_port #(fifo_to_axis_write_sequence_item)      wr_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FIFO_To_AXISWriteMonitor", uvm_component parent);
+    function new(string name = "fifo_to_axis_write_monitor", uvm_component parent);
         super.new(name, parent);
         wr_ap = new("wr_ap", this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(FIFO_To_AXISConfig)::get(this, "", "FIFO_To_AXISConfig", cfg))
-            `uvm_fatal("FIFO_To_AXISWriteMonitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
-        if (!uvm_config_db#(virtual FIFO_To_AXISInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("FIFO_To_AXISWriteMonitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fifo_to_axis_config)::get(this, "", "fifo_to_axis_config", cfg))
+            `uvm_fatal("fifo_to_axis_write_monitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fifo_to_axis_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fifo_to_axis_write_monitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -42,7 +42,7 @@ class FIFO_To_AXISWriteMonitor extends uvm_monitor;
     endtask : run_phase
 
     virtual task monitor();
-        FIFO_To_AXISWriteSequenceItem item;
+        fifo_to_axis_write_sequence_item item;
 
         // Wait for reset deassertion
         @(posedge intf.wrstn);
@@ -51,15 +51,15 @@ class FIFO_To_AXISWriteMonitor extends uvm_monitor;
             @(posedge intf.wclk);
             // Sample at posedge — wena and wdat were set up before this edge
             if (intf.wrstn && intf.wena && !intf.full) begin
-                item = FIFO_To_AXISWriteSequenceItem::type_id::create("item");
+                item = fifo_to_axis_write_sequence_item::type_id::create("item");
                 item.wdat = intf.wdat;
                 item.full = intf.full;
-                `uvm_info("FIFO_To_AXISWriteMonitor",
+                `uvm_info("fifo_to_axis_write_monitor",
                     $sformatf("Write captured: wdat=0x%08h", item.wdat), UVM_HIGH)
                 wr_ap.write(item);
             end
         end
     endtask : monitor
 
-endclass : FIFO_To_AXISWriteMonitor
+endclass : fifo_to_axis_write_monitor
 `endif // __FIFO_TO_AXISWRITEMONITOR__SVH
