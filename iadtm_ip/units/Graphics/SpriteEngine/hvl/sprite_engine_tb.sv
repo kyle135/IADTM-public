@@ -1,7 +1,7 @@
 
 
 
-module SpriteEngine_tb (
+module sprite_engine_tb (
 
 
 );
@@ -21,4 +21,4 @@ module SpriteEngine_tb (
 
 
 
-endmodule : SpriteEngine_tb
+endmodule : sprite_engine_tb
