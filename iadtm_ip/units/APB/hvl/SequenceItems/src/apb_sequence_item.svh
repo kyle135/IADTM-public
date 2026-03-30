@@ -3,14 +3,14 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf
-// Module Name:  APBSequenceItem
+// Module Name:  apb_sequence_item
 // Description:  UVM Sequence ITem for the APB UVM Agent.
 // Dependencies:   
 //-----------------------------------------------------------------------------
 `ifndef __APBSEQUENCEITEM__SVH
    `define __APBSEQUENCEITEM__SVH
-class  APBSequenceItem extends uvm_sequence_item;
-    typedef APBSequenceItem this_type_t;
+class  apb_sequence_item extends uvm_sequence_item;
+    typedef apb_sequence_item this_type_t;
     
     //-------------------------------------------------------------------------
     // Class Parameters
@@ -31,9 +31,9 @@ class  APBSequenceItem extends uvm_sequence_item;
     rand logic        [N-1:0] PWDATA;
     rand apb_error_t          PSLVERR;
     
-    `uvm_object_utils(APBSequenceItem)
+    `uvm_object_utils(apb_sequence_item)
 
-    // `uvm_object_utils_begin(APBSequenceItem)
+    // `uvm_object_utils_begin(apb_sequence_item)
     //     `uvm_field_enum(apb_select_t,       PSEL,    UVM_ALL_ON)
     //     `uvm_field_int(                     PSTRB,   UVM_ALL_ON)
     //     `uvm_field_enum(apb_direction_t,    PWRITE,  UVM_ALL_ON)
@@ -51,7 +51,7 @@ class  APBSequenceItem extends uvm_sequence_item;
     // Class Methods
     //-------------------------------------------------------------------------
     // Constructor
-    function new(string name = "APBSequenceItem");
+    function new(string name = "apb_sequence_item");
         super.new(name);
     endfunction: new
 
@@ -61,11 +61,11 @@ class  APBSequenceItem extends uvm_sequence_item;
     // Always implement do_compare(), do_copy(), do_print(), do_pack(), do_unpack(), do_record() 
     // and convert2string()
 
-    // Description: The do_copy() method is used to copy all the properties of a APBSequenceItem object.
+    // Description: The do_copy() method is used to copy all the properties of a apb_sequence_item object.
     virtual function void do_copy(uvm_object rhs);
     //-------------------------------------------------------------------------
     // Local Function Variables
-    APBSequenceItem item;
+    apb_sequence_item item;
     begin
         if(!$cast(item, rhs))
             `uvm_fatal(get_type_name(), "Illegal rhs argument")
@@ -81,7 +81,7 @@ class  APBSequenceItem extends uvm_sequence_item;
     end
     endfunction : do_copy
     
-    // Description: The do_compare() is used to compare each property of the APBSequenceItem 
+    // Description: The do_compare() is used to compare each property of the apb_sequence_item 
     // object. The do_compare() returns 1 if the comparison succeeds, and returns 0 if the 
     // comparison fails.
     virtual function bit do_compare;
@@ -89,7 +89,7 @@ class  APBSequenceItem extends uvm_sequence_item;
     input uvm_comparer comparer;
     //-------------------------------------------------------------------------
     // Local Function Variables
-    APBSequenceItem    item;
+    apb_sequence_item    item;
     begin
         do_compare = super.do_compare(rhs, comparer);
         if (!$cast(item,rhs)) begin
@@ -117,9 +117,9 @@ class  APBSequenceItem extends uvm_sequence_item;
         // returnString                 = {returnString, $psprintf("\n")};
         // returnString                 = {returnString, $psprintf("%s\n", get_full_name())};
         // returnString                 = {returnString, $psprintf(".--------------.-------------------.\n")};
-        // returnString                 = {returnString, $psprintf("| Instruction  |  Program Counter  |\n")};
+        // returnString                 = {returnString, $psprintf("| Instruction  |  Program counter  |\n")};
         // returnString                 = {returnString, $psprintf(".--------------+-------------------:\n")};
-        // returnString                 = {returnString, $psprintf("|   %08x   |     %08x      |\n", this.Instruction, this.ProgramCounter)};
+        // returnString                 = {returnString, $psprintf("|   %08x   |     %08x      |\n", this.Instruction, this.program_counter)};
         // returnString                 = {returnString, $psprintf(":----------.---'-------.-----------:\n")};
         // returnString                 = {returnString, $psprintf("| Register |    Pre    |   Post    |\n")};
         // returnString                 = {returnString, $psprintf(":----------+-----------+-----------:\n")};
@@ -174,5 +174,5 @@ class  APBSequenceItem extends uvm_sequence_item;
         printer.m_string = this.convert2string();
     endfunction : do_print
 
-endclass :  APBSequenceItem
+endclass :  apb_sequence_item
 `endif // __APBSEQUENCEITEM__SVH
