@@ -3,9 +3,9 @@
 // Company:     It's All Digital To Me Corp
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //
-// Module:      ECCMemory
+// Module:      ecc_memory
 // Description: Dual-clock, dual-port memory with SECDED (Single Error Correction, Double Error
-//              Detection) ECC using a parameterized Hamming code.
+//              Detection) ecc using a parameterized Hamming code.
 //
 //              The module stores N-bit data words protected by P Hamming parity bits plus one
 //              overall parity bit for SECDED, giving a total codeword width of C = N + P + 1.
@@ -38,17 +38,17 @@
 //          wclk                wclk        rclk               rclk
 //
 // Bugs Fixed (2026-02-25):
-//   1. Module name mismatch: declared ECCMemory_NxD but endmodule said ECCMemory.
+//   1. Module name mismatch: declared ECCMemory_NxD but endmodule said ecc_memory.
 //   2. Body was uncompilable pseudocode / design notes — not synthesizable RTL.
 //   3. No actual memory array instantiated.
 //   4. Hardcoded for N=8 — not parameterized.
 //   5. rdata output declared as wire but never driven.
-//   6. No ECC status outputs (sec/ded) existed.
+//   6. No ecc status outputs (sec/ded) existed.
 //   7. bram_wdata unreferenced; check_word/data/codeword/syndrome undeclared.
 //
 //-------------------------------------------------------------------------------------------------
 `default_nettype none
-module ECCMemory
+module ecc_memory
 #(  //----------------------------------//----------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//----------------------------------------------
@@ -72,7 +72,7 @@ module ECCMemory
     input  wire         rena,           // Read enable
     output reg  [N-1:0] rdata,          // Read data (corrected)
     //----------------------------------//----------------------------------------------
-    // ECC Status (read clock domain)   // Descriptions
+    // ecc Status (read clock domain)   // Descriptions
     //----------------------------------//----------------------------------------------
     output reg          sec,            // Single Error Corrected
     output reg          ded             // Double Error Detected (uncorrectable)
@@ -92,7 +92,7 @@ module ECCMemory
     localparam int CW = (1 << P);               // Padded width (guarantees safe syndrome indexing)
 
     //=================================================================================
-    // Memory array — stores ECC-protected codewords
+    // Memory array — stores ecc-protected codewords
     //=================================================================================
     reg [C-1:0] mem [0:D-1];
 
@@ -222,5 +222,5 @@ module ECCMemory
     //=================================================================================
 
 
-endmodule : ECCMemory
+endmodule : ecc_memory
 `default_nettype wire

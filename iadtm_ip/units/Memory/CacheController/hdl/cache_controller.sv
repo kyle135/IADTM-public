@@ -2,7 +2,7 @@
 import CacheController_pkg::*;
 
 `default_nettype none
-module CacheController
+module cache_controller
 (   //-------------------------------------------------------------------------
     // Global Signals
     //-------------------------------------------------------------------------
@@ -66,5 +66,5 @@ module CacheController
             );
     endgenerate
 
-endmodule : CacheController
+endmodule : cache_controller
 `default_nettype wire
