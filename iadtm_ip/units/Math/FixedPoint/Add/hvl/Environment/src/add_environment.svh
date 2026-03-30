@@ -10,30 +10,30 @@
 //              • Driver.in_ap   → Scoreboard.AnalysisIn   (stimulus)
 //              • Monitor.out_ap → Scoreboard.AnalysisOut  (DUT results)
 //-----------------------------------------------------------------------------
-class AddEnvironment extends uvm_env;
-    typedef AddEnvironment this_type_t;
-    `uvm_component_utils(AddEnvironment)
+class add_environment extends uvm_env;
+    typedef add_environment this_type_t;
+    `uvm_component_utils(add_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    AddAgent      agt;
+    add_agent      agt;
     AddScoreboard sbd;
-    AddConfig     cfg;
+    add_config     cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "AddEnvironment", uvm_component parent);
+    function new(string name = "add_environment", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        agt = AddAgent::type_id::create("agt", this);
+        agt = add_agent::type_id::create("agt", this);
         sbd = AddScoreboard::type_id::create("sbd", this);
-        if (!uvm_config_db#(AddConfig)::get(this, "", "cfg", cfg))
-            `uvm_fatal("AddEnvironment", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(add_config)::get(this, "", "cfg", cfg))
+            `uvm_fatal("add_environment", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -44,5 +44,5 @@ class AddEnvironment extends uvm_env;
         agt.drv.in_ap.connect(sbd.AnalysisIn);
     endfunction : connect_phase
 
-endclass : AddEnvironment
+endclass : add_environment
 `endif // __ADDENVIRONMENT__SVH

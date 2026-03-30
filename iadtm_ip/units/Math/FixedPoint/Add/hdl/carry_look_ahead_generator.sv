@@ -4,12 +4,12 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   Add
-// Algorithm:   CarryLookAheadGenerator
+// Unit Name:   add
+// Algorithm:   carry_look_ahead_generator
 // Model:       DataFlow
 // Description: D-bit carry-look-ahead adder using XOR-based propagate
 //              equations. This is a behaviorally equivalent alternative to
-//              CarryLookAheadAdd, but written with explicit XOR operators
+//              carry_look_ahead_add, but written with explicit XOR operators
 //              instead of the AND/OR/NOT decomposition used there.
 //
 //              Each carry is computed as:
@@ -23,7 +23,7 @@
 //              look-ahead logic depending on optimization settings.
 //-----------------------------------------------------------------------------
 `default_nettype none
-module CarryLookAheadGenerator
+module carry_look_ahead_generator
 #(  //--------------------------//-----------------------------------------
     // Parameters               // Descriptions
     //--------------------------//-----------------------------------------
@@ -72,5 +72,5 @@ module CarryLookAheadGenerator
     // Synchronous Logic
     //-------------------------------------------------------------------------
 
-endmodule : CarryLookAheadGenerator
+endmodule : carry_look_ahead_generator
 `default_nettype wire

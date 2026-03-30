@@ -4,10 +4,10 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   Add
-// Algorithm:   RippleCarryAdd
+// Unit Name:   add
+// Algorithm:   ripple_carry_add
 // Modeling:    Structural
-// Description: D-bit ripple-carry adder built from a chain of FullAdd cells.
+// Description: D-bit ripple-carry adder built from a chain of full_add cells.
 //              Each bit's carry-out feeds the next bit's carry-in, forming
 //              the simplest (but slowest, O(D)) adder topology.
 //
@@ -21,7 +21,7 @@
 //
 //-----------------------------------------------------------------------------
 `default_nettype none
-module RippleCarryAdd
+module ripple_carry_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//---------------------------------
@@ -64,21 +64,21 @@ module RippleCarryAdd
     genvar i;
     generate for (i = 0; i < D; i = i + 1) begin : STRUCTURAL_GENERATION
         if (i == 0) begin : FIRST_BIT
-            FullAdd U_FullAdd
+            full_add U_FullAdd
             (   .a   ( a[i]     ), // [I][1] Operand A
                 .b   ( b[i]     ), // [I][1] Operand B
                 .ci  ( ci       ), // [I][1] Carry In
                 .c   ( c[i]     ), // [O][1] Sum
                 .co  ( cx[i]    ));// [O][1] Carry Out
         end else if (i == D-1) begin : LAST_BIT
-            FullAdd U_FullAdd
+            full_add U_FullAdd
             (   .a   ( a[i]     ), // [I][1] Operand A
                 .b   ( b[i]     ), // [I][1] Operand B
                 .ci  ( cx[i-1]  ), // [I][1] Carry In
                 .c   ( c[i]     ), // [O][1] Sum
                 .co  ( cox      ));// [O][1] Carry Out
         end else begin : MIDDLE_BITS
-            FullAdd U_FullAdd
+            full_add U_FullAdd
             (   .a   ( a[i]     ), // [I][1] Operand A
                 .b   ( b[i]     ), // [I][1] Operand B
                 .ci  ( cx[i-1]  ), // [I][1] Carry In
@@ -87,5 +87,5 @@ module RippleCarryAdd
         end
     end endgenerate
 
-endmodule : RippleCarryAdd
+endmodule : ripple_carry_add
 `default_nettype wire

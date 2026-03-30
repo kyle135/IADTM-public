@@ -16,7 +16,7 @@
 //
 //              Note: signed_unsigned is always driven to 0 (unsigned mode)
 //              so all adders produce raw carry-out. A future extension
-//              could add a signed-mode test for RippleCarryAdd specifically.
+//              could add a signed-mode test for ripple_carry_add specifically.
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_monitor)
 `uvm_analysis_imp_decl(_driver)
@@ -30,18 +30,18 @@ class AddScoreboard extends uvm_scoreboard;
     //-------------------------------------------------------------------------
     localparam int NUM_ADDERS = 7;
     // Architecture index:
-    //   0 = RippleCarryAdd         1 = CarryLookAheadAdd
-    //   2 = BlockCarryLookAheadAdd 3 = CarrySkipAdd
-    //   4 = CarrySaveAdd           5 = CarrySelectAdd
-    //   6 = CarryLookAheadGenerator
+    //   0 = ripple_carry_add         1 = carry_look_ahead_add
+    //   2 = block_carry_look_ahead_add 3 = carry_skip_add
+    //   4 = carry_save_add           5 = carry_select_add
+    //   6 = carry_look_ahead_generator
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    uvm_analysis_imp_monitor #(AddSequenceItem, AddScoreboard) AnalysisOut;
-    uvm_analysis_imp_driver  #(AddSequenceItem, AddScoreboard) AnalysisIn;
-    AddSequenceItem seq_item_queue[$];
-    AddConfig       cfg;
+    uvm_analysis_imp_monitor #(add_sequence_item, AddScoreboard) AnalysisOut;
+    uvm_analysis_imp_driver  #(add_sequence_item, AddScoreboard) AnalysisIn;
+    add_sequence_item seq_item_queue[$];
+    add_config       cfg;
 
     int unsigned pass_count [NUM_ADDERS];
     int unsigned fail_count [NUM_ADDERS];
@@ -87,18 +87,18 @@ class AddScoreboard extends uvm_scoreboard;
         total_tests = 0;
         foreach (pass_count[i]) pass_count[i] = 0;
         foreach (fail_count[i]) fail_count[i] = 0;
-        adder_names[0] = "RippleCarryAdd";
-        adder_names[1] = "CarryLookAheadAdd";
-        adder_names[2] = "BlockCarryLookAheadAdd";
-        adder_names[3] = "CarrySkipAdd";
-        adder_names[4] = "CarrySaveAdd";
-        adder_names[5] = "CarrySelectAdd";
-        adder_names[6] = "CarryLookAheadGenerator";
+        adder_names[0] = "ripple_carry_add";
+        adder_names[1] = "carry_look_ahead_add";
+        adder_names[2] = "block_carry_look_ahead_add";
+        adder_names[3] = "carry_skip_add";
+        adder_names[4] = "carry_save_add";
+        adder_names[5] = "carry_select_add";
+        adder_names[6] = "carry_look_ahead_generator";
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(AddConfig)::get(this, "", "cfg", cfg))
+        if (!uvm_config_db#(add_config)::get(this, "", "cfg", cfg))
             `uvm_fatal("AddScoreboard", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
@@ -106,13 +106,13 @@ class AddScoreboard extends uvm_scoreboard;
     // Analysis Port Callbacks
     //-------------------------------------------------------------------------
     // Called by the driver's analysis port — queue the stimulus item.
-    virtual function void write_driver(input AddSequenceItem input_item);
+    virtual function void write_driver(input add_sequence_item input_item);
         seq_item_queue.push_front(input_item);
     endfunction : write_driver
 
     // Called by the monitor's analysis port — compare all 7 DUT outputs.
-    virtual function void write_monitor(input AddSequenceItem output_item);
-        AddSequenceItem input_item;
+    virtual function void write_monitor(input add_sequence_item output_item);
+        add_sequence_item input_item;
         logic [32:0]    expected_wide;
         logic [31:0]    c_exp;
         logic           co_exp;

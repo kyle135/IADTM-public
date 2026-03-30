@@ -4,8 +4,8 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   Add
-// Algorithm:   CarryLookAheadAdd
+// Unit Name:   add
+// Algorithm:   carry_look_ahead_add
 // Modeling:    Dataflow (gate-level, AND/OR/NOT only)
 // Description: D-bit carry-look-ahead adder. Uses OR-based propagate (p=a|b)
 //              and generates the sum using the NAND-OR XOR identity:
@@ -14,12 +14,12 @@
 //                 cx[i] = g[i-1] | (p[i-1] & cx[i-1])
 //              where g=a&b (generate) and p=a|b (propagate).
 //
-//              This is functionally equivalent to RippleCarryAdd but with the
+//              This is functionally equivalent to ripple_carry_add but with the
 //              carry chain expressed in CLA form for synthesis optimization.
 //
 //-----------------------------------------------------------------------------
 `default_nettype none
-module CarryLookAheadAdd
+module carry_look_ahead_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//---------------------------------
@@ -125,5 +125,5 @@ module CarryLookAheadAdd
     // Module Instantiation
     //-------------------------------------------------------------------------
 
-endmodule : CarryLookAheadAdd
+endmodule : carry_look_ahead_add
 `default_nettype wire

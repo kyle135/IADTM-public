@@ -8,16 +8,16 @@
 // Description: UVM agent that encapsulates the sequencer, driver, and
 //              monitor for the adder verification environment.
 //-----------------------------------------------------------------------------
-class AddAgent extends uvm_agent;
-    typedef AddAgent this_type_t;
-    `uvm_component_utils(AddAgent)
+class add_agent extends uvm_agent;
+    typedef add_agent this_type_t;
+    `uvm_component_utils(add_agent)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    AddSequencer sqr;
-    AddDriver    drv;
-    AddMonitor   mtr;
+    add_sequencer sqr;
+    add_driver    drv;
+    add_monitor   mtr;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,9 +28,9 @@ class AddAgent extends uvm_agent;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        sqr = AddSequencer::type_id::create("sqr", this);
-        drv = AddDriver::type_id::create("drv", this);
-        mtr = AddMonitor::type_id::create("mtr", this);
+        sqr = add_sequencer::type_id::create("sqr", this);
+        drv = add_driver::type_id::create("drv", this);
+        mtr = add_monitor::type_id::create("mtr", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -38,5 +38,5 @@ class AddAgent extends uvm_agent;
         drv.seq_item_port.connect(sqr.seq_item_export);
     endfunction : connect_phase
 
-endclass : AddAgent
+endclass : add_agent
 `endif // __ADDAGENT__SVH

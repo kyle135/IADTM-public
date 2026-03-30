@@ -4,16 +4,16 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   Add
-// Algorithm:   FullAdd
-// Modeling:    Structural (two HalfAdd instances)
-// Description: 1-bit full adder built from two HalfAdd cells.
+// Unit Name:   add
+// Algorithm:   full_add
+// Modeling:    Structural (two half_add instances)
+// Description: 1-bit full adder built from two half_add cells.
 //                HalfAdd1: a_b = a ^ b,  co_1 = a & b
 //                HalfAdd2: c   = a_b ^ ci, co_2 = (a^b) & ci
 //                co = co_1 | co_2 = (a&b) | ((a^b)&ci)
 //
 
-//       Full Add
+//       Full add
 // .---.---.----.---.----.    .-------.----.-----.   .-------.-----.----.
 // | A | B | Ci | C | Co |    |   C   | ~Ci | Ci |   |   Co  | ~Ci | Ci |
 // |---+---+----+---+----|    :-------+----+-----:   :-------+----+-----:
@@ -26,14 +26,14 @@
 // | 1 | 1 | 0  | 0 | 1  |      ~a~bci + ~ab~ci
 // | 1 | 1 | 1  | 1 | 1  |      + abci + a~b~ci
 // '---'---'----'---'----'     
-// Truth Table for FullAdd
+// Truth Table for full_add
 //
 //
 //
 //
 //-----------------------------------------------------------------------------
 `default_nettype none
-module FullAdd
+module full_add
 (   //--------------------------------------//---------------------------------
     // Inputs                               // Descriptions
     //--------------------------------------//---------------------------------
@@ -66,7 +66,7 @@ module FullAdd
     //-------------------------------------------------------------------------
     // Module Instantiation
     //-------------------------------------------------------------------------
-    HalfAdd u_HalfAdd_co1
+    half_add u_HalfAdd_co1
     (   //---------------------//----------------------------------------------
         // Inputs                               // Descriptions
         //---------------------//----------------------------------------------
@@ -78,7 +78,7 @@ module FullAdd
         .c      ( a_b       ), // [O][1] Result C
         .co     ( co_1      ));// [O][1] Carry out
 
-    HalfAdd u_HalfAdd_co2
+    half_add u_HalfAdd_co2
     (   //---------------------//----------------------------------------------
         // Inputs                               // Descriptions
         //---------------------//----------------------------------------------
@@ -91,5 +91,5 @@ module FullAdd
         .co     ( co_2    )); // [O][1] Carry out
 
 
-endmodule : FullAdd
+endmodule : full_add
 `default_nettype wire

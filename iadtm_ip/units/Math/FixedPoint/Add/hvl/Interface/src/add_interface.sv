@@ -8,7 +8,7 @@
 //              outputs. All 7 adders receive the same inputs; the monitor
 //              captures each adder's outputs independently.
 //-----------------------------------------------------------------------------
-interface AddInterface;
+interface add_interface;
 
     parameter int D = 32;
 
@@ -23,19 +23,19 @@ interface AddInterface;
     //-------------------------------------------------------------------------
     // DUT Outputs — one pair per architecture
     //-------------------------------------------------------------------------
-    // [0] RippleCarryAdd
+    // [0] ripple_carry_add
     logic [D-1:0] c_rca;     logic co_rca;
-    // [1] CarryLookAheadAdd
+    // [1] carry_look_ahead_add
     logic [D-1:0] c_cla;     logic co_cla;
-    // [2] BlockCarryLookAheadAdd
+    // [2] block_carry_look_ahead_add
     logic [D-1:0] c_bcla;    logic co_bcla;
-    // [3] CarrySkipAdd
+    // [3] carry_skip_add
     logic [D-1:0] c_cska;    logic co_cska;
-    // [4] CarrySaveAdd
+    // [4] carry_save_add
     logic [D-1:0] c_csa;     logic co_csa;
-    // [5] CarrySelectAdd
+    // [5] carry_select_add
     logic [D-1:0] c_csla;    logic co_csla;
-    // [6] CarryLookAheadGenerator
+    // [6] carry_look_ahead_generator
     logic [D-1:0] c_clag;    logic co_clag;
 
     //-------------------------------------------------------------------------
@@ -53,4 +53,4 @@ interface AddInterface;
         signed_unsigned = _su;
     endtask : drive_inputs
 
-endinterface : AddInterface
+endinterface : add_interface

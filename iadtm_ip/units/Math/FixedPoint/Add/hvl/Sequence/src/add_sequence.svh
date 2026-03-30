@@ -17,7 +17,7 @@
 //---------------------------------------------------------------------------
 // Directed Sequence — boundary / corner-case stimulus
 //---------------------------------------------------------------------------
-class AddDirectedSequence extends uvm_sequence #(AddSequenceItem);
+class AddDirectedSequence extends uvm_sequence #(add_sequence_item);
     typedef AddDirectedSequence this_type_t;
     `uvm_object_utils(AddDirectedSequence)
 
@@ -27,8 +27,8 @@ class AddDirectedSequence extends uvm_sequence #(AddSequenceItem);
 
     // Helper: create, constrain, and send one item
     task send(bit [31:0] _a, bit [31:0] _b, bit _ci);
-        AddSequenceItem item;
-        item = AddSequenceItem::type_id::create("item");
+        add_sequence_item item;
+        item = add_sequence_item::type_id::create("item");
         start_item(item);
         item.a  = _a;
         item.b  = _b;
@@ -74,7 +74,7 @@ endclass : AddDirectedSequence
 //---------------------------------------------------------------------------
 // Random Sequence — configurable random stimulus
 //---------------------------------------------------------------------------
-class AddRandomSequence extends uvm_sequence #(AddSequenceItem);
+class AddRandomSequence extends uvm_sequence #(add_sequence_item);
     typedef AddRandomSequence this_type_t;
     `uvm_object_utils(AddRandomSequence)
 
@@ -85,9 +85,9 @@ class AddRandomSequence extends uvm_sequence #(AddSequenceItem);
     endfunction : new
 
     virtual task body();
-        AddSequenceItem item;
+        add_sequence_item item;
         repeat (num_tests) begin
-            item = AddSequenceItem::type_id::create("item");
+            item = add_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("AddRandomSequence", "Randomisation failed")

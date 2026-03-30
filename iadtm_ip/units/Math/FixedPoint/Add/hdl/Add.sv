@@ -4,38 +4,38 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   Add
-// Top:         Add (wrapper)
+// Unit Name:   add
+// Top:         add (wrapper)
 // Modeling:    Structural (generate-based topology selection)
 // Description: Top-level adder wrapper. The TOP string parameter selects
 //              which adder micro-architecture is instantiated:
 //
 //                TOP Value                 | Module
 //                --------------------------+--------------------------
-//                "RippleCarryAdd"           | RippleCarryAdd
-//                "CarryLookAheadAdd"        | CarryLookAheadAdd
-//                "BlockCarryLookAheadAdd"   | BlockCarryLookAheadAdd
-//                "CarrySkipAdd"             | CarrySkipAdd
-//                "CarrySaveAdd"             | CarrySaveAdd
-//                "CarrySelectAdd"           | CarrySelectAdd
+//                "ripple_carry_add"           | ripple_carry_add
+//                "carry_look_ahead_add"        | carry_look_ahead_add
+//                "block_carry_look_ahead_add"   | block_carry_look_ahead_add
+//                "carry_skip_add"             | carry_skip_add
+//                "carry_save_add"             | carry_save_add
+//                "carry_select_add"           | carry_select_add
 //
 //              Note: The `signed_unsigned` input is only meaningful for
-//              RippleCarryAdd, which uses it to select between unsigned
+//              ripple_carry_add, which uses it to select between unsigned
 //              carry-out and signed (two's complement) overflow for `co`.
 //              All other topologies output raw (unsigned) carry-out.
 //
-//              Also available but not selectable via Add:
-//                CarryLookAheadGenerator  — XOR-based flat CLA
-//                ReducedFullAdd           — AND/OR/NOT-only 1-bit adder
+//              Also available but not selectable via add:
+//                carry_look_ahead_generator  — XOR-based flat CLA
+//                reduced_full_add           — AND/OR/NOT-only 1-bit adder
 //
 //-----------------------------------------------------------------------------
 `default_nettype none
-module Add
+module add
 #(  //-------------------------------------------//----------------------------
     // Parameters                                // Descriptions
     //-------------------------------------------//----------------------------
     parameter integer   D     = 32,              // Datapath width in bits
-    parameter string    TOP   = "RippleCarryAdd" //
+    parameter string    TOP   = "ripple_carry_add" //
 )  (//-------------------------------------------//----------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//----------------------------
@@ -66,8 +66,8 @@ module Add
     // Module Instantiation
     //-------------------------------------------------------------------------
     generate
-        if (TOP == "RippleCarryAdd") begin : RIPPLECARRYADD_INTANSTIATION
-            RippleCarryAdd
+        if (TOP == "ripple_carry_add") begin : RIPPLECARRYADD_INTANSTIATION
+            ripple_carry_add
             #(  //------------------//-----------------------------------------
                 // Parameters       // Descriptions
                 //------------------//-----------------------------------------
@@ -86,8 +86,8 @@ module Add
                 .c      ( c      ), // [O][N] Result Sum
                 .co     ( co     ));// [O][1] Result Carry
         end : RIPPLECARRYADD_INTANSTIATION
-        else if (TOP == "CarryLookAheadAdd") begin : CARRYLOOKAHEADADD_INTANSTIATION
-            CarryLookAheadAdd
+        else if (TOP == "carry_look_ahead_add") begin : CARRYLOOKAHEADADD_INTANSTIATION
+            carry_look_ahead_add
             #(  //------------------//-----------------------------------------
                 // Parameters       // Descriptions
                 //------------------//-----------------------------------------
@@ -105,8 +105,8 @@ module Add
                 .c      ( c      ), // [O][N] Result Sum
                 .co     ( co     ));// [O][1] Result Carry
         end : CARRYLOOKAHEADADD_INTANSTIATION
-        else if (TOP == "BlockCarryLookAheadAdd") begin : BLOCKCARRYLOOKAHEADADD_INSTANTIATION
-            BlockCarryLookAheadAdd
+        else if (TOP == "block_carry_look_ahead_add") begin : BLOCKCARRYLOOKAHEADADD_INSTANTIATION
+            block_carry_look_ahead_add
             #(  //------------------//-----------------------------------------
                 // Parameters       // Descriptions
                 //------------------//-----------------------------------------
@@ -124,8 +124,8 @@ module Add
                 .c      ( c      ), // [O][N] Result Sum
                 .co     ( co     ));// [O][1] Result Carry
         end : BLOCKCARRYLOOKAHEADADD_INSTANTIATION
-        else if (TOP == "CarrySkipAdd") begin : CARRYSKIPADD_INSTANTIATION
-            CarrySkipAdd
+        else if (TOP == "carry_skip_add") begin : CARRYSKIPADD_INSTANTIATION
+            carry_skip_add
             #(  //------------------//-----------------------------------------
                 // Parameters       // Descriptions
                 //------------------//-----------------------------------------
@@ -143,8 +143,8 @@ module Add
                 .c      ( c      ), // [O][N] Result Sum
                 .co     ( co     ));// [O][1] Result Carry
         end : CARRYSKIPADD_INSTANTIATION
-        else if (TOP == "CarrySaveAdd") begin : CARRYSAVEADD_INSTANTIATION
-            CarrySaveAdd
+        else if (TOP == "carry_save_add") begin : CARRYSAVEADD_INSTANTIATION
+            carry_save_add
             #(  //------------------//-----------------------------------------
                 // Parameters       // Descriptions
                 //------------------//-----------------------------------------
@@ -162,8 +162,8 @@ module Add
                 .c      ( c      ), // [O][N] Result Sum
                 .co     ( co     ));// [O][1] Result Carry
         end : CARRYSAVEADD_INSTANTIATION
-        else if (TOP == "CarrySelectAdd") begin : CARRYSELECTADD_INSTANTIATION
-            CarrySelectAdd
+        else if (TOP == "carry_select_add") begin : CARRYSELECTADD_INSTANTIATION
+            carry_select_add
             #(  //------------------//-----------------------------------------
                 // Parameters       // Descriptions
                 //------------------//-----------------------------------------
@@ -183,5 +183,5 @@ module Add
         end : CARRYSELECTADD_INSTANTIATION
     endgenerate
 
-endmodule : Add
+endmodule : add
 `default_nettype wire

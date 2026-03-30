@@ -14,16 +14,16 @@
 //              signed_unsigned is always driven to 0 (unsigned mode) so that
 //              all 7 adders produce comparable raw carry-out on co.
 //-----------------------------------------------------------------------------
-class AddDriver extends uvm_driver #(AddSequenceItem);
-    typedef AddDriver this_type_t;
-    `uvm_component_utils(AddDriver)
+class add_driver extends uvm_driver #(add_sequence_item);
+    typedef add_driver this_type_t;
+    `uvm_component_utils(add_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual AddInterface                 intf;
-    AddConfig                            cfg;
-    uvm_analysis_port #(AddSequenceItem) in_ap;
+    virtual add_interface                 intf;
+    add_config                            cfg;
+    uvm_analysis_port #(add_sequence_item) in_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -35,10 +35,10 @@ class AddDriver extends uvm_driver #(AddSequenceItem);
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual AddInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("AddDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(AddConfig)::get(this, "", "cfg", cfg))
-            `uvm_fatal("AddDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual add_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("add_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(add_config)::get(this, "", "cfg", cfg))
+            `uvm_fatal("add_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -46,14 +46,14 @@ class AddDriver extends uvm_driver #(AddSequenceItem);
     endtask : run_phase
 
     virtual task drive();
-        AddSequenceItem item;
+        add_sequence_item item;
         // Initialise interface to known state
         intf.drive_inputs('d0, 'd0, 1'b0, 1'b0);
 
         forever begin
             seq_item_port.get_next_item(item);
 
-            `uvm_info("AddDriver", item.sprint(), UVM_HIGH)
+            `uvm_info("add_driver", item.sprint(), UVM_HIGH)
 
             // Drive stimulus — signed_unsigned held at 0 (unsigned mode)
             intf.drive_inputs(item.a, item.b, item.ci, 1'b0);
@@ -66,5 +66,5 @@ class AddDriver extends uvm_driver #(AddSequenceItem);
         end
     endtask : drive
 
-endclass : AddDriver
+endclass : add_driver
 `endif // __ADDDRIVER__SVH
