@@ -10,31 +10,31 @@
 //              address, data, and byte-enable values. Publishes to scoreboard
 //              as actual output transactions.
 //-----------------------------------------------------------------------------
-class FIFOToBRAMReadMonitor extends uvm_monitor;
-    typedef FIFOToBRAMReadMonitor this_type_t;
-    `uvm_component_utils(FIFOToBRAMReadMonitor)
+class fifo_to_bram_read_monitor extends uvm_monitor;
+    typedef fifo_to_bram_read_monitor this_type_t;
+    `uvm_component_utils(fifo_to_bram_read_monitor)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual FIFOToBRAMInterface                                 intf;
-    FIFOToBRAMConfig                                            cfg;
-    uvm_analysis_port #(FIFOToBRAMReadSequenceItem)             rd_ap;
+    virtual fifo_to_bram_interface                                 intf;
+    fifo_to_bram_config                                            cfg;
+    uvm_analysis_port #(fifo_to_bram_read_sequence_item)             rd_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FIFOToBRAMReadMonitor", uvm_component parent);
+    function new(string name = "fifo_to_bram_read_monitor", uvm_component parent);
         super.new(name, parent);
         rd_ap = new("rd_ap", this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(FIFOToBRAMConfig)::get(this, "", "FIFOToBRAMConfig", cfg))
-            `uvm_fatal("FIFOToBRAMReadMonitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
-        if (!uvm_config_db#(virtual FIFOToBRAMInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("FIFOToBRAMReadMonitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fifo_to_bram_config)::get(this, "", "fifo_to_bram_config", cfg))
+            `uvm_fatal("fifo_to_bram_read_monitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fifo_to_bram_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fifo_to_bram_read_monitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -42,7 +42,7 @@ class FIFOToBRAMReadMonitor extends uvm_monitor;
     endtask : run_phase
 
     virtual task monitor();
-        FIFOToBRAMReadSequenceItem item;
+        fifo_to_bram_read_sequence_item item;
 
         // Wait for reset deassertion
         @(posedge intf.rstn);
@@ -50,10 +50,10 @@ class FIFOToBRAMReadMonitor extends uvm_monitor;
         forever begin
             @(posedge intf.clk);
             if (intf.rstn && intf.bram_ena && (intf.bram_wena != 0)) begin
-                item = FIFOToBRAMReadSequenceItem::type_id::create("item");
+                item = fifo_to_bram_read_sequence_item::type_id::create("item");
                 item.bram_addr  = intf.bram_addr;
                 item.bram_wdata = intf.bram_wdata;
-                `uvm_info("FIFOToBRAMReadMonitor",
+                `uvm_info("fifo_to_bram_read_monitor",
                     $sformatf("BRAM write captured: addr=0x%08h wdata=0x%08h",
                         item.bram_addr, item.bram_wdata), UVM_HIGH)
                 rd_ap.write(item);
@@ -61,5 +61,5 @@ class FIFOToBRAMReadMonitor extends uvm_monitor;
         end
     endtask : monitor
 
-endclass : FIFOToBRAMReadMonitor
+endclass : fifo_to_bram_read_monitor
 `endif // __FIFOTOBRAMREADMONITOR__SVH

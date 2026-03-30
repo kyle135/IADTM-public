@@ -6,19 +6,19 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM driver that emulates an upstream FIFO feeding data to
-//              the FIFO_To_BRAM DUT. Presents fifo_rdata and deasserts
+//              the fifo_to_bram DUT. Presents fifo_rdata and deasserts
 //              fifo_empty when data is available. Waits for fifo_rena
 //              (driven by DUT) before consuming data.
 //-----------------------------------------------------------------------------
-class FIFOToBRAMWriteDriver extends uvm_driver #(FIFOToBRAMWriteSequenceItem);
-    typedef FIFOToBRAMWriteDriver this_type_t;
-    `uvm_component_utils(FIFOToBRAMWriteDriver)
+class fifo_to_bram_write_driver extends uvm_driver #(fifo_to_bram_write_sequence_item);
+    typedef fifo_to_bram_write_driver this_type_t;
+    `uvm_component_utils(fifo_to_bram_write_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual FIFOToBRAMInterface                 intf;
-    FIFOToBRAMConfig                            cfg;
+    virtual fifo_to_bram_interface                 intf;
+    fifo_to_bram_config                            cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,10 +29,10 @@ class FIFOToBRAMWriteDriver extends uvm_driver #(FIFOToBRAMWriteSequenceItem);
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual FIFOToBRAMInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("FIFOToBRAMWriteDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(FIFOToBRAMConfig)::get(this, "", "FIFOToBRAMConfig", cfg))
-            `uvm_fatal("FIFOToBRAMWriteDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fifo_to_bram_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fifo_to_bram_write_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fifo_to_bram_config)::get(this, "", "fifo_to_bram_config", cfg))
+            `uvm_fatal("fifo_to_bram_write_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -40,7 +40,7 @@ class FIFOToBRAMWriteDriver extends uvm_driver #(FIFOToBRAMWriteSequenceItem);
     endtask : run_phase
 
     virtual task drive();
-        FIFOToBRAMWriteSequenceItem item;
+        fifo_to_bram_write_sequence_item item;
         intf.reset_fifo_inputs();
 
         // Wait for reset deassertion
@@ -64,11 +64,11 @@ class FIFOToBRAMWriteDriver extends uvm_driver #(FIFOToBRAMWriteSequenceItem);
             // Reassert empty briefly (simulate FIFO gap)
             intf.drive_fifo({cfg.D{1'b0}}, 1'b1);
 
-            `uvm_info("FIFOToBRAMWriteDriver",
+            `uvm_info("fifo_to_bram_write_driver",
                 $sformatf("FIFO presented: rdata=0x%08h", item.rdata), UVM_HIGH)
             seq_item_port.item_done();
         end
     endtask : drive
 
-endclass : FIFOToBRAMWriteDriver
+endclass : fifo_to_bram_write_driver
 `endif // __FIFOTOBRAMWRITEDRIVER__SVH
