@@ -2,7 +2,7 @@
 
 
 `default_nettype none
-module GPIOController
+module gpio_controller
 #(
 
 
@@ -18,5 +18,5 @@ module GPIOController
 
 
 
-endmodule : GPIOController
+endmodule : gpio_controller
 `default_nettype wire
