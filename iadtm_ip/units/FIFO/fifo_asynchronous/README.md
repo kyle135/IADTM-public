@@ -31,7 +31,7 @@ A parameterizable dual-clock asynchronous FIFO using Gray code pointer synchroni
 ```mermaid
 graph LR
     subgraph "Write Clock Domain (wclk)"
-        WE[wena / wdat] --> CNT_W["Counter<br/>(dwptr)"]
+        WE[wena / wdat] --> CNT_W["counter<br/>(dwptr)"]
         CNT_W --> GCE_W["GrayCodeEncode<br/>(gwptr)"]
         CNT_W -->|"dwptr[A-1:0]"| MEM["SimpleDualPort<br/>Memory"]
         WE -->|wdat| MEM
@@ -40,7 +40,7 @@ graph LR
     end
 
     subgraph "Read Clock Domain (rclk)"
-        RE[rena] --> CNT_R["Counter<br/>(drptr)"]
+        RE[rena] --> CNT_R["counter<br/>(drptr)"]
         CNT_R --> GCE_R["GrayCodeEncode<br/>(grptr)"]
         CNT_R -->|"drptr[A-1:0]"| MEM
         MEM -->|rdat| ROUT[rdat]
@@ -67,7 +67,7 @@ The FIFO uses Gray code encoding for safe multi-bit pointer crossing between clo
 
 ```mermaid
 sequenceDiagram
-    participant WC as Write Counter
+    participant WC as Write counter
     participant GE as GrayCodeEncode
     participant SYNC as TwoStageSynchronizer
     participant GD as GrayCodeDecode
@@ -78,7 +78,7 @@ sequenceDiagram
     Note over SYNC: 2 flip-flop stages<br/>on destination clock
     SYNC->>GD: Synchronized gray ptr
     GD->>FLAG: Decoded binary ptr
-    FLAG->>FLAG: Compare with local ptr
+    FLAG->>FLAG: compare with local ptr
 ```
 
 ## Full and Empty Flag Logic
@@ -98,15 +98,15 @@ empty = (rclk_dwptr[P-1:0] == drptr[P-1:0])
 
 ```mermaid
 graph TD
-    AFIFO[AsynchronousFIFO] --> CNT1["Counter<br/>(u_Counter_dwptr)"]
-    AFIFO --> CNT2["Counter<br/>(u_Counter_rwptr)"]
+    AFIFO[AsynchronousFIFO] --> CNT1["counter<br/>(u_Counter_dwptr)"]
+    AFIFO --> CNT2["counter<br/>(u_Counter_rwptr)"]
     AFIFO --> GCE1["GrayCodeEncode<br/>(GrayCodeEncode_wptr)"]
     AFIFO --> GCE2["GrayCodeEncode<br/>(GrayCodeEncode_rptr)"]
     AFIFO --> SYNC1["TwoStageSynchronizer<br/>(u_TwoStageSynchronizer_gwptr)"]
     AFIFO --> SYNC2["TwoStageSynchronizer<br/>(u_TwoStageSynchronizer_grptr)"]
     AFIFO --> GCD1["GrayCodeDecode<br/>(GrayCodeDecode_rclk_dwptr)"]
     AFIFO --> GCD2["GrayCodeDecode<br/>(GrayCodeDecode_wclk_rptr)"]
-    AFIFO --> MEM["SimpleDualPortMemory<br/>(u_SimpleDualPortMemory)"]
+    AFIFO --> MEM["simple_dual_port_memory<br/>(u_SimpleDualPortMemory)"]
 
     style AFIFO fill:#ffd,stroke:#333
     style MEM fill:#f9f,stroke:#333
@@ -119,14 +119,14 @@ The UVM testbench uses a dual-agent architecture to independently drive and moni
 ```mermaid
 graph TD
     subgraph "UVM Test"
-        TEST[AsynchronousFIFOTest]
+        TEST[asynchronous_fifo_test]
     end
 
     subgraph "UVM Environment"
-        TEST --> ENV[AsynchronousFIFOEnvironment]
+        TEST --> ENV[asynchronous_fifo_environment]
         ENV --> WR_AGT
         ENV --> RD_AGT
-        ENV --> SCB[AsynchronousFIFOScoreBoard<br/>Reference Queue Model]
+        ENV --> SCB[asynchronous_fifo_score_board<br/>Reference Queue Model]
 
         subgraph "Write Agent"
             WR_AGT[WriteAgent] --> WR_SQR[WriteSequencer]
@@ -177,36 +177,36 @@ The scoreboard maintains an internal SystemVerilog queue as a golden reference m
 
 ```
 hvl/
-├── AsynchronousFIFO_tb.sv                          (UVM TB top)
-├── AsynchronousFIFO_tb_basic.sv                    (Original basic TB backup)
-├── AsynchronousFIFOHDL_pkg.sv                      (UVM package)
-├── Interface/src/AsynchronousFIFOInterface.sv       (SV interface)
-├── Config/src/AsynchronousFIFOConfig.svh            (Config object)
+├── asynchronous_fifo_tb.sv                          (UVM TB top)
+├── asynchronous_fifo_tb_basic.sv                    (Original basic TB backup)
+├── asynchronous_fifohdl_pkg.sv                      (UVM package)
+├── Interface/src/asynchronous_fifo_interface.sv       (SV interface)
+├── Config/src/asynchronous_fifo_config.svh            (Config object)
 ├── SequenceItems/src/
-│   ├── AsynchronousFIFOWriteSequenceItem.svh
-│   └── AsynchronousFIFOReadSequenceItem.svh
-├── Sequence/src/AsynchronousFIFOSequence.svh        (Directed + Random + Read)
-├── Sequencer/src/AsynchronousFIFOSequencer.svh      (Write + Read typedefs)
+│   ├── asynchronous_fifo_write_sequence_item.svh
+│   └── asynchronous_fifo_read_sequence_item.svh
+├── Sequence/src/asynchronous_fifo_sequence.svh        (Directed + Random + Read)
+├── Sequencer/src/asynchronous_fifo_sequencer.svh      (Write + Read typedefs)
 ├── Driver/src/
-│   ├── AsynchronousFIFOWriteDriver.svh
-│   └── AsynchronousFIFOReadDriver.svh
+│   ├── asynchronous_fifo_write_driver.svh
+│   └── asynchronous_fifo_read_driver.svh
 ├── Monitor/src/
-│   ├── AsynchronousFIFOWriteMonitor.svh
-│   └── AsynchronousFIFOReadMonitor.svh
+│   ├── asynchronous_fifo_write_monitor.svh
+│   └── asynchronous_fifo_read_monitor.svh
 ├── Agent/src/
-│   ├── AsynchronousFIFOWriteAgent.svh
-│   └── AsynchronousFIFOReadAgent.svh
-├── ScoreBoard/src/AsynchronousFIFOScoreBoard.svh
-├── Environment/src/AsynchronousFIFOEnvironment.svh
-└── Test/src/AsynchronousFIFOTest.svh
+│   ├── asynchronous_fifo_write_agent.svh
+│   └── asynchronous_fifo_read_agent.svh
+├── ScoreBoard/src/asynchronous_fifo_score_board.svh
+├── Environment/src/asynchronous_fifo_environment.svh
+└── Test/src/asynchronous_fifo_test.svh
 ```
 
 ## Design Notes
 
-1. **Read Latency**: `SimpleDualPortMemory` has a registered read output, so `rdat` is valid **one `rclk` cycle after** `rena` is asserted. The read monitor accounts for this pipeline delay.
+1. **Read Latency**: `simple_dual_port_memory` has a registered read output, so `rdat` is valid **one `rclk` cycle after** `rena` is asserted. The read monitor accounts for this pipeline delay.
 
 2. **No Full/Empty Protection**: The DUT does **not** internally gate writes when `full=1` or reads when `empty=1`. It is the user's responsibility to check these flags before asserting `wena`/`rena`.
 
 3. **TwoStageSynchronizer has no reset**: After reset, synchronized pointers are indeterminate for up to 2 destination clock cycles. The FIFO must not be accessed until both resets have been deasserted and at least 2 clock cycles of each domain have elapsed.
 
-4. **Counter Direction**: The `Counter` sub-module decrements (`cnt - 1`). Both write and read pointers follow the same decrementing sequence, preserving FIFO ordering. The full/empty logic remains correct under modular arithmetic for power-of-2 depths.
+4. **counter Direction**: The `counter` sub-module decrements (`cnt - 1`). Both write and read pointers follow the same decrementing sequence, preserving FIFO ordering. The full/empty logic remains correct under modular arithmetic for power-of-2 depths.
