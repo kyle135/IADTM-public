@@ -3,9 +3,9 @@
 //-----------------------------------------------------------------------------
 // Test
 //-----------------------------------------------------------------------------
-class UnaryTest extends uvm_test;
-    typedef UnaryTest this_type_t;
-    `uvm_component_utils (UnaryTest)
+class unary_test extends uvm_test;
+    typedef unary_test this_type_t;
+    `uvm_component_utils (unary_test)
     
     //-------------------------------------------------------------------------
     // Class Attributes
@@ -16,14 +16,14 @@ class UnaryTest extends uvm_test;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new (string name = "UnaryTest", uvm_component parent);
+    function new (string name = "unary_test", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
         if (!uvm_config_db#(UnaryConfig)::get(this, "", "cfg", cfg))
-            `uvm_fatal ("UnaryTest", {"Configuration object must be set for ", get_full_name(), ".cfg"});
+            `uvm_fatal ("unary_test", {"Configuration object must be set for ", get_full_name(), ".cfg"});
         
         env = UnaryEnvironment::type_id::create("env", this);
         uvm_config_db#(UnaryEnvironment)::set(.cntxt(this), .inst_name("env"), .field_name("env"), .value(env));
@@ -41,5 +41,5 @@ class UnaryTest extends uvm_test;
         end
     endtask : run_phase
 
-endclass : UnaryTest
+endclass : unary_test
 `endif // __UNARYTEST__SVH
