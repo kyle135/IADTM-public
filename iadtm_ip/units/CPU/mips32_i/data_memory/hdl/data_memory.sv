@@ -1,0 +1,406 @@
+//---------------------------------------------------------------------------------------
+// Licensing:       It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed under
+//                  Creative Commons Attribution 4.0 International
+//
+// Company:         It's All Digital To Me
+// Engineer:        Kyle D. Gilsdorf
+// Module Name:     data_memory
+// Description:     AHB-Lite data memory interface for MIPS32 CPU.
+//
+//                  Features over previous version:
+//                  1. Sub-word access: LB/LBU/LH/LHU/SB/SH with proper HSIZE encoding
+//                  2. Byte-lane steering for sub-word stores
+//                  3. Sign/zero extension for sub-word loads
+//                  4. Unaligned access: LWL/LWR/SWL/SWR with register merge
+//                  5. Atomic operations: LL/SC with linked-address register
+//                  6. Alignment fault detection for LH/LHU/SH (bit 0) and LW/SW (bits [1:0])
+//                  7. Proper AHB-Lite 2-phase protocol (address phase -> data phase)
+//                  8. HSEL gated — only asserted during active transactions
+//                  9. Registered pipeline outputs for improved timing
+//                  10. Little-endian byte ordering
+//
+// Dependencies:    mips32_1_hdl_pkg
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module data_memory
+import mips32_1_hdl_pkg::*;
+#(  //-------------------------------------//--------------------------------------------
+    // Parameter(s)                        // Description(s)
+    //-------------------------------------//--------------------------------------------
+    parameter int       A = 32,            // Bit-Width of Address bus
+    parameter int       D = 32             // Bit-Width of Data busses
+)  (//-------------------------------------//--------------------------------------------
+    // Global Signals                      // Description(s)
+    //-------------------------------------//--------------------------------------------
+    input  wire         clk,               // Core Clock
+    input  wire         rstn,              // Asynchronous Reset, Synchronous Set (Active-Low)
+    //-------------------------------------//--------------------------------------------
+    // CPU Pipeline Interface              // Description(s)
+    //-------------------------------------//--------------------------------------------
+    input  wire [  5:0] memory_op_code,      // Instruction opcode (LB_OP, SB_OP, LW_OP, etc.)
+    input  wire [A-1:0] memory_address,     // Memory Address (base + offset from alu)
+    input  wire [D-1:0] memory_write_data,   // Store data from register file (GPR[rt])
+    input  wire [D-1:0] memory_reg_data,     // Current register value for LWL/LWR merge
+    input  wire         memory_read,        // Memory Read request
+    input  wire         memory_write,       // Memory Write request
+    output logic [D-1:0] memory_read_data,   // Loaded data (sign/zero-extended, merged)
+    output logic        memory_stall,       // Pipeline stall (transaction in progress)
+    output logic        memory_align_fault,  // Alignment exception
+    output logic        memory_sc_fail,      // Store-Conditional failure indicator
+    //-------------------------------------//--------------------------------------------
+    // AHB-Lite Memory Interface           // Description(s)
+    //-------------------------------------//--------------------------------------------
+    output logic        HSEL,              // Select
+    output logic        HWRITE,            // Write Enable
+    output logic [  1:0] HTRANS,           // Transfer Type
+    output logic [  2:0] HSIZE,            // Burst Size
+    output logic [  3:0] HPROT,            // Protection
+    output logic [A-1:0] HADDR,            // Address
+    output logic [D-1:0] HWDATA,           // Write Data
+    input  wire  [D-1:0] HRDATA,           // Read Data
+    input  wire          HREADY            // Ready
+);
+
+    //-----------------------------------------------------------------------------------
+    // AHB-Lite Transfer Types
+    //-----------------------------------------------------------------------------------
+    localparam logic [1:0] HTRANS_IDLE   = 2'b00;
+    localparam logic [1:0] HTRANS_NONSEQ = 2'b10;
+
+    //-----------------------------------------------------------------------------------
+    // FSM States — AHB-Lite 2-phase protocol
+    //-----------------------------------------------------------------------------------
+    // S_IDLE:      No active transaction. Accept new request from pipeline.
+    // S_ADDR:      Address phase presented on bus. Wait one cycle for data phase.
+    // S_DATA:      Data phase — drive HWDATA (store) or capture HRDATA (load).
+    //              Wait for HREADY before completing.
+    //-----------------------------------------------------------------------------------
+    typedef enum logic [1:0] {
+        S_IDLE = 2'b00,
+        S_ADDR = 2'b01,
+        S_DATA = 2'b10
+    } state_t;
+
+    state_t state_r, state_next;
+
+    //-----------------------------------------------------------------------------------
+    // Pipeline registers — capture request parameters at IDLE->ADDR transition
+    //-----------------------------------------------------------------------------------
+    logic [  5:0] op_r;                // Latched opcode for data-phase processing
+    logic [  1:0] byte_offset_r;       // Latched memory_address[1:0] for byte-lane select
+    logic [A-1:0] addr_r;              // Latched full address (for LL/SC comparison)
+    logic [D-1:0] wdata_r;             // Latched & byte-steered write data
+    logic [D-1:0] reg_data_r;          // Latched register value for LWL/LWR merge
+    logic         is_write_r;          // Latched write indicator
+
+    //-----------------------------------------------------------------------------------
+    // LL/SC linked-address register
+    //-----------------------------------------------------------------------------------
+    logic         ll_valid_r;          // Link is active
+    logic [A-3:0] ll_addr_r;           // Linked word address (ignore byte offset bits [1:0])
+
+    //-----------------------------------------------------------------------------------
+    // Combinational signals
+    //-----------------------------------------------------------------------------------
+    logic [  2:0] hsize_c;             // HSIZE for current operation
+    logic [D-1:0] wdata_steered_c;     // Byte-steered write data
+    logic         align_fault_c;       // Alignment fault for current request
+    logic         is_active_c;         // A real load or store is requested
+    logic         sc_fail_c;           // SC will fail (no valid link or address mismatch)
+    logic         suppress_store_c;    // Suppress AHB store (SC fail or align fault)
+
+    //-----------------------------------------------------------------------------------
+    // Determine HSIZE and check alignment based on opcode
+    //-----------------------------------------------------------------------------------
+    always_comb begin : p_op_decode
+        hsize_c       = 3'b010;    // Default: word (32-bit)
+        align_fault_c = 1'b0;
+        sc_fail_c     = 1'b0;
+
+        case (memory_op_code)
+            // ----- Byte operations (no alignment constraint) -----
+            LB_OP, LBU_OP, SB_OP:
+                hsize_c = 3'b000;  // 8-bit
+
+            // ----- Halfword operations (addr[0] must be 0) -----
+            LH_OP, LHU_OP, SH_OP: begin
+                hsize_c       = 3'b001;  // 16-bit
+                align_fault_c = memory_address[0];
+            end
+
+            // ----- Word operations (addr[1:0] must be 00) -----
+            LW_OP, SW_OP: begin
+                hsize_c       = 3'b010;  // 32-bit
+                align_fault_c = |memory_address[1:0];
+            end
+
+            // ----- Load Linked (word-aligned, sets link) -----
+            LL_OP: begin
+                hsize_c       = 3'b010;
+                align_fault_c = |memory_address[1:0];
+            end
+
+            // ----- Store Conditional (word-aligned, checks link) -----
+            SC_OP: begin
+                hsize_c       = 3'b010;
+                align_fault_c = |memory_address[1:0];
+                sc_fail_c     = ~ll_valid_r | (ll_addr_r != memory_address[A-1:2]);
+            end
+
+            // ----- Unaligned word access (no alignment fault) -----
+            LWL_OP, LWR_OP, SWL_OP, SWR_OP:
+                hsize_c = 3'b010;
+
+            default:
+                hsize_c = 3'b010;
+        endcase
+    end : p_op_decode
+
+    assign is_active_c      = memory_read | memory_write;
+    assign suppress_store_c = (memory_write & sc_fail_c) | align_fault_c;
+
+    //-----------------------------------------------------------------------------------
+    // Byte-lane steering for store operations (little-endian)
+    //
+    // For sub-word stores, replicate/position data on the correct byte lanes.
+    // The AHB slave uses HADDR[1:0] and HSIZE to select which lanes to write.
+    //-----------------------------------------------------------------------------------
+    always_comb begin : p_byte_steer
+        wdata_steered_c = memory_write_data;
+
+        case (memory_op_code)
+            SB_OP: begin
+                case (memory_address[1:0])
+                    2'b00: wdata_steered_c = {24'b0, memory_write_data[7:0]};
+                    2'b01: wdata_steered_c = {16'b0, memory_write_data[7:0], 8'b0};
+                    2'b10: wdata_steered_c = { 8'b0, memory_write_data[7:0], 16'b0};
+                    2'b11: wdata_steered_c = {       memory_write_data[7:0], 24'b0};
+                endcase
+            end
+            SH_OP: begin
+                case (memory_address[1])
+                    1'b0: wdata_steered_c = {16'b0, memory_write_data[15:0]};
+                    1'b1: wdata_steered_c = {       memory_write_data[15:0], 16'b0};
+                endcase
+            end
+            SWL_OP: begin
+                // Store upper register bytes to addressed byte and below
+                case (memory_address[1:0])
+                    2'b00: wdata_steered_c = {24'b0, memory_write_data[31:24]};
+                    2'b01: wdata_steered_c = {16'b0, memory_write_data[31:16]};
+                    2'b10: wdata_steered_c = { 8'b0, memory_write_data[31: 8]};
+                    2'b11: wdata_steered_c =         memory_write_data[31: 0];
+                endcase
+            end
+            SWR_OP: begin
+                // Store lower register bytes from addressed byte and above
+                case (memory_address[1:0])
+                    2'b00: wdata_steered_c =         memory_write_data[31: 0];
+                    2'b01: wdata_steered_c = {       memory_write_data[23:0],  8'b0};
+                    2'b10: wdata_steered_c = {       memory_write_data[15:0], 16'b0};
+                    2'b11: wdata_steered_c = {       memory_write_data[ 7:0], 24'b0};
+                endcase
+            end
+            default:
+                wdata_steered_c = memory_write_data;
+        endcase
+    end : p_byte_steer
+
+    //-----------------------------------------------------------------------------------
+    // FSM — AHB-Lite 2-phase transaction controller
+    //-----------------------------------------------------------------------------------
+    always_comb begin : p_fsm_next
+        state_next = state_r;
+
+        case (state_r)
+            S_IDLE: begin
+                if (is_active_c & ~suppress_store_c)
+                    state_next = S_ADDR;
+            end
+            S_ADDR: begin
+                // Address phase latched by slave; advance to data phase
+                state_next = S_DATA;
+            end
+            S_DATA: begin
+                if (HREADY)
+                    state_next = S_IDLE;
+                // Otherwise remain in S_DATA (slave inserting wait states)
+            end
+            default:
+                state_next = S_IDLE;
+        endcase
+    end : p_fsm_next
+
+    always_ff @(posedge clk or negedge rstn) begin : p_fsm_state
+        if (~rstn)
+            state_r <= S_IDLE;
+        else
+            state_r <= state_next;
+    end : p_fsm_state
+
+    //-----------------------------------------------------------------------------------
+    // Capture request parameters at IDLE -> ADDR transition
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge clk or negedge rstn) begin : p_capture
+        if (~rstn) begin
+            op_r          <= 6'b0;
+            byte_offset_r <= 2'b0;
+            addr_r        <= {A{1'b0}};
+            wdata_r       <= {D{1'b0}};
+            reg_data_r    <= {D{1'b0}};
+            is_write_r    <= 1'b0;
+        end
+        else if (state_r == S_IDLE && state_next == S_ADDR) begin
+            op_r          <= memory_op_code;
+            byte_offset_r <= memory_address[1:0];
+            addr_r        <= memory_address;
+            wdata_r       <= wdata_steered_c;
+            reg_data_r    <= memory_reg_data;
+            is_write_r    <= memory_write;
+        end
+    end : p_capture
+
+    //-----------------------------------------------------------------------------------
+    // AHB-Lite output drivers
+    //-----------------------------------------------------------------------------------
+    always_comb begin : p_ahb_outputs
+        // Defaults — idle bus
+        HSEL   = 1'b0;
+        HWRITE = 1'b0;
+        HTRANS = HTRANS_IDLE;
+        HSIZE  = 3'b010;
+        HPROT  = 4'b0011;     // Data, non-privileged, non-bufferable, non-cacheable
+        HADDR  = {A{1'b0}};
+        HWDATA = {D{1'b0}};
+
+        case (state_r)
+            // Present address phase when starting a new transaction
+            S_IDLE: begin
+                if (is_active_c & ~suppress_store_c) begin
+                    HSEL   = 1'b1;
+                    HTRANS = HTRANS_NONSEQ;
+                    HWRITE = memory_write;
+                    HSIZE  = hsize_c;
+                    HADDR  = memory_address;
+                end
+            end
+            // Address phase was latched; hold bus quiet for data phase
+            S_ADDR: begin
+                HSEL   = 1'b1;
+                HTRANS = HTRANS_IDLE;
+            end
+            // Data phase — present write data; slave drives read data
+            S_DATA: begin
+                HSEL   = 1'b1;
+                HTRANS = HTRANS_IDLE;
+                HWDATA = wdata_r;
+            end
+            default: ;
+        endcase
+    end : p_ahb_outputs
+
+    //-----------------------------------------------------------------------------------
+    // Load data extraction — sign/zero extension and LWL/LWR merge (little-endian)
+    //-----------------------------------------------------------------------------------
+    always_comb begin : p_load_extract
+        memory_read_data = {D{1'b0}};
+
+        if (state_r == S_DATA && HREADY && ~is_write_r) begin
+            case (op_r)
+                // ---- Load Byte (sign-extend) ----
+                LB_OP: begin
+                    case (byte_offset_r)
+                        2'b00: memory_read_data = {{24{HRDATA[ 7]}}, HRDATA[ 7: 0]};
+                        2'b01: memory_read_data = {{24{HRDATA[15]}}, HRDATA[15: 8]};
+                        2'b10: memory_read_data = {{24{HRDATA[23]}}, HRDATA[23:16]};
+                        2'b11: memory_read_data = {{24{HRDATA[31]}}, HRDATA[31:24]};
+                    endcase
+                end
+                // ---- Load Byte Unsigned (zero-extend) ----
+                LBU_OP: begin
+                    case (byte_offset_r)
+                        2'b00: memory_read_data = {24'b0, HRDATA[ 7: 0]};
+                        2'b01: memory_read_data = {24'b0, HRDATA[15: 8]};
+                        2'b10: memory_read_data = {24'b0, HRDATA[23:16]};
+                        2'b11: memory_read_data = {24'b0, HRDATA[31:24]};
+                    endcase
+                end
+                // ---- Load Halfword (sign-extend) ----
+                LH_OP: begin
+                    case (byte_offset_r[1])
+                        1'b0: memory_read_data = {{16{HRDATA[15]}}, HRDATA[15: 0]};
+                        1'b1: memory_read_data = {{16{HRDATA[31]}}, HRDATA[31:16]};
+                    endcase
+                end
+                // ---- Load Halfword Unsigned (zero-extend) ----
+                LHU_OP: begin
+                    case (byte_offset_r[1])
+                        1'b0: memory_read_data = {16'b0, HRDATA[15: 0]};
+                        1'b1: memory_read_data = {16'b0, HRDATA[31:16]};
+                    endcase
+                end
+                // ---- Load Word / Load Linked ----
+                LW_OP, LL_OP:
+                    memory_read_data = HRDATA;
+
+                // ---- Load Word Left (merge upper bytes into register) ----
+                LWL_OP: begin
+                    case (byte_offset_r)
+                        2'b00: memory_read_data = {HRDATA[ 7: 0], reg_data_r[23:0]};
+                        2'b01: memory_read_data = {HRDATA[15: 0], reg_data_r[15:0]};
+                        2'b10: memory_read_data = {HRDATA[23: 0], reg_data_r[ 7:0]};
+                        2'b11: memory_read_data =  HRDATA[31: 0];
+                    endcase
+                end
+                // ---- Load Word Right (merge lower bytes into register) ----
+                LWR_OP: begin
+                    case (byte_offset_r)
+                        2'b00: memory_read_data =  HRDATA[31: 0];
+                        2'b01: memory_read_data = {reg_data_r[31:24], HRDATA[31: 8]};
+                        2'b10: memory_read_data = {reg_data_r[31:16], HRDATA[31:16]};
+                        2'b11: memory_read_data = {reg_data_r[31: 8], HRDATA[31:24]};
+                    endcase
+                end
+                default:
+                    memory_read_data = HRDATA;
+            endcase
+        end
+    end : p_load_extract
+
+    //-----------------------------------------------------------------------------------
+    // LL/SC linked-address tracking
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge clk or negedge rstn) begin : p_ll_sc
+        if (~rstn) begin
+            ll_valid_r <= 1'b0;
+            ll_addr_r  <= {(A-2){1'b0}};
+        end
+        else begin
+            // LL completes — set the link
+            if (state_r == S_DATA && HREADY && ~is_write_r && op_r == LL_OP) begin
+                ll_valid_r <= 1'b1;
+                ll_addr_r  <= addr_r[A-1:2];
+            end
+            // Any store completing invalidates the link
+            else if (state_r == S_DATA && HREADY && is_write_r) begin
+                ll_valid_r <= 1'b0;
+            end
+            // External snoop invalidation or ERET can be connected here
+        end
+    end : p_ll_sc
+
+    //-----------------------------------------------------------------------------------
+    // Pipeline stall and status outputs
+    //-----------------------------------------------------------------------------------
+    // Stall while a transaction is in progress or being initiated
+    assign memory_stall     = (state_r != S_IDLE) |
+                             (is_active_c & ~suppress_store_c);
+
+    // Alignment fault — asserted combinationally for one cycle on request
+    assign memory_align_fault = is_active_c & align_fault_c;
+
+    // SC failure — asserted for one cycle when SC is requested but link is invalid
+    assign memory_sc_fail     = memory_write & (memory_op_code == SC_OP) & sc_fail_c;
+
+endmodule : data_memory
+`default_nettype wire
