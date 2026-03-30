@@ -17,11 +17,11 @@ export ALL_VERILOG_HDL_INCLUDE += -incdir $(CRYPTO_COMMON_HDL_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES  += \
-	$(CRYPTO_COMMON_HDL_DIRECTORY)/Ch.sv \
-	$(CRYPTO_COMMON_HDL_DIRECTORY)/Maj.sv \
-	$(CRYPTO_COMMON_HDL_DIRECTORY)/ROR.sv \
-	$(CRYPTO_COMMON_HDL_DIRECTORY)/SHL.sv \
-	$(CRYPTO_COMMON_HDL_DIRECTORY)/SHR.sv
+	$(CRYPTO_COMMON_HDL_DIRECTORY)/ch.sv \
+	$(CRYPTO_COMMON_HDL_DIRECTORY)/maj.sv \
+	$(CRYPTO_COMMON_HDL_DIRECTORY)/ror.sv \
+	$(CRYPTO_COMMON_HDL_DIRECTORY)/shl.sv \
+	$(CRYPTO_COMMON_HDL_DIRECTORY)/shr.sv
 
 #----------------------------------------------------------------------------------------
 # Specify VHDL Files
