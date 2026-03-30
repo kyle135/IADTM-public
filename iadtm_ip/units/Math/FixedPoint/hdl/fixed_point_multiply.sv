@@ -4,9 +4,9 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   FixedPointMultiply
+// Unit Name:   fixed_point_multiply
 // Modeling:    Structural
-// Description: Integration wrapper for the Multiply IP. Performs D-bit
+// Description: Integration wrapper for the multiply IP. Performs D-bit
 //              signed or unsigned integer multiplication, producing an
 //              R-bit full-width product.
 //
@@ -24,7 +24,7 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype none
-module FixedPointMultiply
+module fixed_point_multiply
 #(  //------------------------------------------//---------------------------------------
     // Parameter(s)                             // Descriptions
     //------------------------------------------//---------------------------------------
@@ -58,7 +58,7 @@ module FixedPointMultiply
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    Multiply
+    multiply
     #(  //-------------------------------------//----------------------------------------
         // Parameter(s)                        // Description(s)
         //-------------------------------------//----------------------------------------
@@ -77,5 +77,5 @@ module FixedPointMultiply
         //-------------------------------------//----------------------------------------
         .c              ( c                 ));// [O][R] Result output
 
-endmodule : FixedPointMultiply
+endmodule : fixed_point_multiply
 `default_nettype wire

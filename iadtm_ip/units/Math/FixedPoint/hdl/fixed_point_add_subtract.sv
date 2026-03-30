@@ -4,9 +4,9 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   FixedPointAddSubtract
+// Unit Name:   fixed_point_add_subtract
 // Modeling:    Structural
-// Description: Integration wrapper for the Add IP with add/subtract mode
+// Description: Integration wrapper for the add IP with add/subtract mode
 //              select. In subtract mode, operand B is one's complemented and
 //              a carry-in of 1 is forced to form the two's complement.
 //
@@ -16,7 +16,7 @@
 //
 // Parameters:
 //   D   — Operand width in bits (default 32).
-//   TOP — Adder architecture selector (default "RippleCarryAdd").
+//   TOP — Adder architecture selector (default "ripple_carry_add").
 //
 // Ports:
 //   subtract         — 0 = add, 1 = subtract
@@ -30,12 +30,12 @@
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
 `default_nettype none
-module FixedPointAddSubtract
+module fixed_point_add_subtract
 #(  //------------------------------------------//----------------------------------------
     // Parameter(s)                             // Descriptions
     //------------------------------------------//----------------------------------------
     parameter int    D   = 32,                  // Datapath width in bits
-    parameter string TOP = "RippleCarryAdd"     // Adder architecture selector
+    parameter string TOP = "ripple_carry_add"     // Adder architecture selector
 )  (//----------------------------------//-----------------------------------------------
     // Controls                         // Direction, Size & Descriptions
     //----------------------------------//-----------------------------------------------
@@ -71,7 +71,7 @@ module FixedPointAddSubtract
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    Add
+    add
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
@@ -91,5 +91,5 @@ module FixedPointAddSubtract
         .c              ( c                 ), // [O][N] Result C
         .co             ( co                ));// [O][1] Carry out
     
-endmodule : FixedPointAddSubtract
+endmodule : fixed_point_add_subtract
 `default_nettype wire
