@@ -5,7 +5,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM scoreboard for the CountLeading testbench. Receives
+// Description: UVM scoreboard for the count_leading testbench. Receives
 //              stimulus from the driver (via AnalysisIn) and DUT results
 //              from the monitor (via AnalysisOut). For each transaction it:
 //                1. Computes the expected CLZ and CLO counts.
@@ -31,16 +31,16 @@ class CountLeadingScoreboard extends uvm_scoreboard;
     //-------------------------------------------------------------------------
     localparam int NUM_MODULES = 2;
     // Module index:
-    //   0 = CountLeadingZeros
-    //   1 = CountLeadingOnes
+    //   0 = count_leading_zeros
+    //   1 = count_leading_ones
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    uvm_analysis_imp_monitor #(CountLeadingSequenceItem, CountLeadingScoreboard) AnalysisOut;
-    uvm_analysis_imp_driver  #(CountLeadingSequenceItem, CountLeadingScoreboard) AnalysisIn;
-    CountLeadingSequenceItem seq_item_queue[$];
-    CountLeadingConfig       cfg;
+    uvm_analysis_imp_monitor #(count_leading_sequence_item, CountLeadingScoreboard) AnalysisOut;
+    uvm_analysis_imp_driver  #(count_leading_sequence_item, CountLeadingScoreboard) AnalysisIn;
+    count_leading_sequence_item seq_item_queue[$];
+    count_leading_config       cfg;
 
     int unsigned pass_count [NUM_MODULES];
     int unsigned fail_count [NUM_MODULES];
@@ -81,13 +81,13 @@ class CountLeadingScoreboard extends uvm_scoreboard;
         total_tests  = 0;
         foreach (pass_count[i]) pass_count[i] = 0;
         foreach (fail_count[i]) fail_count[i] = 0;
-        module_names[0] = "CountLeadingZeros";
-        module_names[1] = "CountLeadingOnes";
+        module_names[0] = "count_leading_zeros";
+        module_names[1] = "count_leading_ones";
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(CountLeadingConfig)::get(this, "", "CountLeadingConfig", cfg))
+        if (!uvm_config_db#(count_leading_config)::get(this, "", "count_leading_config", cfg))
             `uvm_fatal("CountLeadingScoreboard", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
@@ -95,13 +95,13 @@ class CountLeadingScoreboard extends uvm_scoreboard;
     // Analysis Port Callbacks
     //-------------------------------------------------------------------------
     // Called by the driver's analysis port — queue the stimulus item.
-    virtual function void write_driver(input CountLeadingSequenceItem input_item);
+    virtual function void write_driver(input count_leading_sequence_item input_item);
         seq_item_queue.push_front(input_item);
     endfunction : write_driver
 
     // Called by the monitor's analysis port — compare both DUT outputs.
-    virtual function void write_monitor(input CountLeadingSequenceItem output_item);
-        CountLeadingSequenceItem input_item;
+    virtual function void write_monitor(input count_leading_sequence_item output_item);
+        count_leading_sequence_item input_item;
         bit [4:0] clz_exp;
         bit [4:0] clo_exp;
 
@@ -131,7 +131,7 @@ class CountLeadingScoreboard extends uvm_scoreboard;
             else break;
         end
 
-        // ── Check CountLeadingZeros ─────────────────────────────
+        // ── Check count_leading_zeros ─────────────────────────────
         if (output_item.c_clz !== clz_exp) begin
             fail_count[0]++;
             `uvm_error("SCOREBOARD", $sformatf(
@@ -146,7 +146,7 @@ class CountLeadingScoreboard extends uvm_scoreboard;
                 output_item.c_clz), UVM_HIGH)
         end
 
-        // ── Check CountLeadingOnes ──────────────────────────────
+        // ── Check count_leading_ones ──────────────────────────────
         if (output_item.c_clo !== clo_exp) begin
             fail_count[1]++;
             `uvm_error("SCOREBOARD", $sformatf(

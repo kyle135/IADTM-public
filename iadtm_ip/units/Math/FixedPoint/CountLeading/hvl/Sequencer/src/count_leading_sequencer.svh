@@ -5,7 +5,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM sequencer for the CountLeading verification environment.
+// Description: UVM sequencer for the count_leading verification environment.
 //-----------------------------------------------------------------------------
-typedef uvm_sequencer #(CountLeadingSequenceItem) CountLeadingSequencer;
+typedef uvm_sequencer #(count_leading_sequence_item) count_leading_sequencer;
 `endif // __COUNTLEADINGSEQUENCER__SVH
