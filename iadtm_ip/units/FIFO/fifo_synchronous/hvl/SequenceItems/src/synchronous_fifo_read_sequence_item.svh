@@ -9,8 +9,8 @@
 //              Captured read data (rdat) is published by the monitor to the
 //              scoreboard. rena and rena_delay control backpressure.
 //-----------------------------------------------------------------------------
-class SynchronousFIFOReadSequenceItem extends uvm_sequence_item;
-    typedef SynchronousFIFOReadSequenceItem this_type_t;
+class synchronous_fifo_read_sequence_item extends uvm_sequence_item;
+    typedef synchronous_fifo_read_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // DUT Results (filled by monitor on valid read)
@@ -26,7 +26,7 @@ class SynchronousFIFOReadSequenceItem extends uvm_sequence_item;
     constraint c_rena  { rena dist { 1 := 80, 0 := 20 }; }
     constraint c_delay { rena_delay inside {[0:3]}; }
 
-    `uvm_object_utils_begin(SynchronousFIFOReadSequenceItem)
+    `uvm_object_utils_begin(synchronous_fifo_read_sequence_item)
         `uvm_field_int(rdat,       UVM_ALL_ON)
         `uvm_field_int(rena,       UVM_ALL_ON)
         `uvm_field_int(rena_delay, UVM_ALL_ON)
@@ -35,9 +35,9 @@ class SynchronousFIFOReadSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "SynchronousFIFOReadSequenceItem");
+    function new(string name = "synchronous_fifo_read_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : SynchronousFIFOReadSequenceItem
+endclass : synchronous_fifo_read_sequence_item
 `endif // __SYNCHRONOUSFIFOREADSEQUENCEITEM__SVH

@@ -19,7 +19,7 @@ module counter
     //----------------------------------//--------------------------------------------------
     // Outputs                          // Descriptions
     //----------------------------------//--------------------------------------------------
-    output reg  [C-1:0] o_cnt           // Counter value
+    output reg  [C-1:0] o_cnt           // counter value
 );
 
     always @(posedge i_clk or negedge i_rst_n) begin
