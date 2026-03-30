@@ -3,5 +3,5 @@
 //-----------------------------------------------------------------------------
 // Sequencer — simple typedef, no custom functionality needed.
 //-----------------------------------------------------------------------------
-typedef uvm_sequencer #(CompareSequenceItem) CompareSequencer;
+typedef uvm_sequencer #(compare_sequence_item) compare_sequencer;
 `endif // __COMPARESEQUENCER__SVH

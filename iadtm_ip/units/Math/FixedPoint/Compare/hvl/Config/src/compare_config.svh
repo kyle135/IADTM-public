@@ -5,16 +5,16 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Configuration object shared across the Compare UVM environment.
+// Description: Configuration object shared across the compare UVM environment.
 //-----------------------------------------------------------------------------
-class CompareConfig extends uvm_object;
-    typedef CompareConfig this_type_t;
-    `uvm_object_utils(CompareConfig)
+class compare_config extends uvm_object;
+    typedef compare_config this_type_t;
+    `uvm_object_utils(compare_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    string    DUT       = "Compare";
+    string    DUT       = "compare";
     integer   D         = 32;
     integer   num_tests = 1000;
     uvm_event capture;
@@ -22,10 +22,10 @@ class CompareConfig extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "CompareConfig");
+    function new(string name = "compare_config");
         super.new(name);
         capture = new("capture");
     endfunction : new
 
-endclass : CompareConfig
+endclass : compare_config
 `endif // __COMPARECONFIG__SVH

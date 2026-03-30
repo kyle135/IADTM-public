@@ -6,17 +6,17 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM test that runs directed and random sequences against
-//              the Compare DUT.
+//              the compare DUT.
 //-----------------------------------------------------------------------------
-class CompareTest extends uvm_test;
-    typedef CompareTest this_type_t;
-    `uvm_component_utils(CompareTest)
+class compare_test extends uvm_test;
+    typedef compare_test this_type_t;
+    `uvm_component_utils(compare_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    CompareConfig      cfg;
-    CompareEnvironment env;
+    compare_config      cfg;
+    compare_environment env;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,16 +29,16 @@ class CompareTest extends uvm_test;
         super.build_phase(phase);
 
         // Create and configure
-        cfg = CompareConfig::type_id::create("cfg");
-        cfg.DUT       = "Compare";
+        cfg = compare_config::type_id::create("cfg");
+        cfg.DUT       = "compare";
         cfg.D         = 32;
         cfg.num_tests = 1000;
 
         // Publish configuration
-        uvm_config_db#(CompareConfig)::set(this, "*", "CompareConfig", cfg);
+        uvm_config_db#(compare_config)::set(this, "*", "compare_config", cfg);
 
         // Create environment
-        env = CompareEnvironment::type_id::create("env", this);
+        env = compare_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -46,7 +46,7 @@ class CompareTest extends uvm_test;
         CompareRandomSequence   random_seq;
 
         phase.raise_objection(this);
-        `uvm_info(get_name(), "Starting Compare Test", UVM_LOW)
+        `uvm_info(get_name(), "Starting compare Test", UVM_LOW)
 
         // Phase 1: Directed tests
         `uvm_info(get_name(), "Running Directed Sequence...", UVM_LOW)
@@ -59,9 +59,9 @@ class CompareTest extends uvm_test;
         random_seq.num_tests = cfg.num_tests;
         random_seq.start(env.agt.sqr);
 
-        `uvm_info(get_name(), "Compare Test Complete", UVM_LOW)
+        `uvm_info(get_name(), "compare Test Complete", UVM_LOW)
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : CompareTest
+endclass : compare_test
 `endif // __COMPARETEST__SVH
