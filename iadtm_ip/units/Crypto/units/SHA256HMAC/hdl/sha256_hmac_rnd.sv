@@ -1,6 +1,6 @@
 
 `default_nettype none
-module SHA256HMAC_RND
+module sha256_hmac_rnd
 #(  //------------------------------//-----------------------------------------
     // Parameter(s)                 // Description(s)
     //------------------------------//-----------------------------------------
@@ -65,10 +65,10 @@ module SHA256HMAC_RND
     //-------------------------------------------------------------------------
     // Module Instances
     //-------------------------------------------------------------------------
-    SHA256HMAC_Sigma0 #(N) u_SHA256HMAC_Sigma0(a, Sigma0_a);
-    SHA256HMAC_Sigma1 #(N) u_SHA256HMAC_Sigma1(e, Sigma1_e);
-    Ch                #(N) u_SHA256HMAC_Ch(e, f, g, Ch_efg);
-    Maj               #(N) u_SHA256HMAC_Maj(a, b, c, Maj_abc);
+    sha256_hmac_sigma0 #(N) u_SHA256HMAC_Sigma0(a, Sigma0_a);
+    sha256_hmac_sigma1 #(N) u_SHA256HMAC_Sigma1(e, Sigma1_e);
+    ch                #(N) u_SHA256HMAC_Ch(e, f, g, Ch_efg);
+    maj               #(N) u_SHA256HMAC_Maj(a, b, c, Maj_abc);
 
-endmodule : SHA256HMAC_RND
+endmodule : sha256_hmac_rnd
 `default_nettype wire

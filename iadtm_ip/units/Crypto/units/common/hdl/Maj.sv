@@ -3,14 +3,14 @@
 // Company:      XONA Space Systems
 // Engineer:     Kyle D. Gilsdorf
 // Project Name: Crypto
-// Module Name:  Maj (Majority)
+// Module Name:  maj (Majority)
 // Description:  
 //
 // Dependencies:
 //
 //-----------------------------------------------------------------------------
 `default_nettype none
-module Maj
+module maj
 #(  //------------------------------//-----------------------------------------
     // Parameter(s)                 // Description(s)
     //------------------------------//-----------------------------------------
@@ -44,5 +44,5 @@ module Maj
     // Module Instances
     //-------------------------------------------------------------------------
 
-endmodule : Maj
+endmodule : maj
 `default_nettype wire
