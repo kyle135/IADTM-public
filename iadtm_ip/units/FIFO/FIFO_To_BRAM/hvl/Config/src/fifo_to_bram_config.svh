@@ -5,17 +5,17 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Configuration object shared across the FIFO_To_BRAM UVM
+// Description: Configuration object shared across the fifo_to_bram UVM
 //              environment.
 //-----------------------------------------------------------------------------
-class FIFOToBRAMConfig extends uvm_object;
-    typedef FIFOToBRAMConfig this_type_t;
-    `uvm_object_utils(FIFOToBRAMConfig)
+class fifo_to_bram_config extends uvm_object;
+    typedef fifo_to_bram_config this_type_t;
+    `uvm_object_utils(fifo_to_bram_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    string    DUT              = "FIFO_To_BRAM";
+    string    DUT              = "fifo_to_bram";
     integer   A                = 32;
     integer   D                = 32;
     integer   N                = 64;       // Small N for faster simulation
@@ -25,9 +25,9 @@ class FIFOToBRAMConfig extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FIFOToBRAMConfig");
+    function new(string name = "fifo_to_bram_config");
         super.new(name);
     endfunction : new
 
-endclass : FIFOToBRAMConfig
+endclass : fifo_to_bram_config
 `endif // __FIFOTOBRAMCONFIG__SVH

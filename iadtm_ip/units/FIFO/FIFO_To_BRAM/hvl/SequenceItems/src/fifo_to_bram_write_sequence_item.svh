@@ -1,33 +1,32 @@
-`ifndef __FIFOTOBRAMREADSEQUENCEITEM__SVH
-    `define __FIFOTOBRAMREADSEQUENCEITEM__SVH
+`ifndef __FIFOTOBRAMWRITESEQUENCEITEM__SVH
+    `define __FIFOTOBRAMWRITESEQUENCEITEM__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2025 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Read-side sequence item capturing BRAM output transactions
-//              (address, data, enables). Populated by the BRAM monitor.
+// Description: Write-side sequence item that models data presented on the
+//              FIFO read port (fifo_rdata/fifo_empty). The driver uses this
+//              to emulate an upstream FIFO providing data to the DUT.
 //-----------------------------------------------------------------------------
-class FIFOToBRAMReadSequenceItem extends uvm_sequence_item;
-    typedef FIFOToBRAMReadSequenceItem this_type_t;
+class fifo_to_bram_write_sequence_item extends uvm_sequence_item;
+    typedef fifo_to_bram_write_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
-    // DUT Results (filled by BRAM monitor)
+    // Stimulus
     //-------------------------------------------------------------------------
-    bit [31:0] bram_addr;
-    bit [31:0] bram_wdata;
+    rand bit [31:0] rdata;
 
-    `uvm_object_utils_begin(FIFOToBRAMReadSequenceItem)
-        `uvm_field_int(bram_addr,  UVM_ALL_ON)
-        `uvm_field_int(bram_wdata, UVM_ALL_ON)
+    `uvm_object_utils_begin(fifo_to_bram_write_sequence_item)
+        `uvm_field_int(rdata, UVM_ALL_ON)
     `uvm_object_utils_end
 
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "FIFOToBRAMReadSequenceItem");
+    function new(string name = "fifo_to_bram_write_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : FIFOToBRAMReadSequenceItem
-`endif // __FIFOTOBRAMREADSEQUENCEITEM__SVH
+endclass : fifo_to_bram_write_sequence_item
+`endif // __FIFOTOBRAMWRITESEQUENCEITEM__SVH

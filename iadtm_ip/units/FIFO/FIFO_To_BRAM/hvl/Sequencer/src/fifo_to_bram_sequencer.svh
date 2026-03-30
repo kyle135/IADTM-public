@@ -3,5 +3,5 @@
 //-----------------------------------------------------------------------------
 // Sequencers — simple typedefs, no custom functionality needed.
 //-----------------------------------------------------------------------------
-typedef uvm_sequencer #(FIFOToBRAMWriteSequenceItem) FIFOToBRAMWriteSequencer;
+typedef uvm_sequencer #(fifo_to_bram_write_sequence_item) FIFOToBRAMWriteSequencer;
 `endif // __FIFOTOBRAMSEQUENCER__SVH

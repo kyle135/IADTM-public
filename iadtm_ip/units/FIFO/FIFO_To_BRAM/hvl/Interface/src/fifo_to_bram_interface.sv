@@ -3,10 +3,10 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Shared interface for the FIFO_To_BRAM DUT. Carries FIFO read,
+// Description: Shared interface for the fifo_to_bram DUT. Carries FIFO read,
 //              BRAM write, and control signals in a single clock domain.
 //-----------------------------------------------------------------------------
-interface FIFOToBRAMInterface;
+interface fifo_to_bram_interface;
 
     parameter int A = 32;
     parameter int D = 32;
@@ -67,4 +67,4 @@ interface FIFOToBRAMInterface;
         bram_rdata = {D{1'b0}};
     endtask : reset_control_inputs
 
-endinterface : FIFOToBRAMInterface
+endinterface : fifo_to_bram_interface

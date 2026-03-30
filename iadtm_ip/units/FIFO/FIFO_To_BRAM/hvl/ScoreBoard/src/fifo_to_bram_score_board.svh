@@ -5,7 +5,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM scoreboard for FIFO_To_BRAM. Captures data entering the
+// Description: UVM scoreboard for fifo_to_bram. Captures data entering the
 //              DUT through the FIFO monitor (write_wr) and data leaving
 //              through the BRAM monitor (write_rd). Verifies:
 //              1) Data integrity — BRAM wdata matches FIFO rdata (FIFO order)
@@ -16,21 +16,21 @@
 `uvm_analysis_imp_decl(_wr)
 `uvm_analysis_imp_decl(_rd)
 
-class FIFOToBRAMScoreBoard extends uvm_scoreboard;
-    typedef FIFOToBRAMScoreBoard this_type_t;
-    `uvm_component_utils(FIFOToBRAMScoreBoard)
+class fifo_to_bram_score_board extends uvm_scoreboard;
+    typedef fifo_to_bram_score_board this_type_t;
+    `uvm_component_utils(fifo_to_bram_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    FIFOToBRAMConfig                                      cfg;
-    uvm_analysis_imp_wr #(FIFOToBRAMWriteSequenceItem,
-                           FIFOToBRAMScoreBoard)          wr_export;
-    uvm_analysis_imp_rd #(FIFOToBRAMReadSequenceItem,
-                           FIFOToBRAMScoreBoard)          rd_export;
+    fifo_to_bram_config                                      cfg;
+    uvm_analysis_imp_wr #(fifo_to_bram_write_sequence_item,
+                           fifo_to_bram_score_board)          wr_export;
+    uvm_analysis_imp_rd #(fifo_to_bram_read_sequence_item,
+                           fifo_to_bram_score_board)          rd_export;
 
     // Reference queue — expected data in FIFO order
-    FIFOToBRAMWriteSequenceItem                           ref_queue[$];
+    fifo_to_bram_write_sequence_item                           ref_queue[$];
 
     int  pass_count;
     int  fail_count;
@@ -51,7 +51,7 @@ class FIFOToBRAMScoreBoard extends uvm_scoreboard;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FIFOToBRAMScoreBoard", uvm_component parent);
+    function new(string name = "fifo_to_bram_score_board", uvm_component parent);
         super.new(name, parent);
         wr_export     = new("wr_export", this);
         rd_export     = new("rd_export", this);
@@ -63,28 +63,28 @@ class FIFOToBRAMScoreBoard extends uvm_scoreboard;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(FIFOToBRAMConfig)::get(this, "", "FIFOToBRAMConfig", cfg))
-            `uvm_fatal("FIFOToBRAMScoreBoard", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(fifo_to_bram_config)::get(this, "", "fifo_to_bram_config", cfg))
+            `uvm_fatal("fifo_to_bram_score_board", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     //-------------------------------------------------------------------------
     // Write (FIFO side) — push expected data
     //-------------------------------------------------------------------------
-    function void write_wr(FIFOToBRAMWriteSequenceItem item);
+    function void write_wr(fifo_to_bram_write_sequence_item item);
         ref_queue.push_back(item);
         fifo_to_bram_cg.sample();
-        `uvm_info("FIFOToBRAMScoreBoard",
+        `uvm_info("fifo_to_bram_score_board",
             $sformatf("[WR] Enqueued rdata=0x%08h (queue depth=%0d)", item.rdata, ref_queue.size()), UVM_HIGH)
     endfunction : write_wr
 
     //-------------------------------------------------------------------------
     // Read (BRAM side) — compare actual output
     //-------------------------------------------------------------------------
-    function void write_rd(FIFOToBRAMReadSequenceItem item);
-        FIFOToBRAMWriteSequenceItem expected;
+    function void write_rd(fifo_to_bram_read_sequence_item item);
+        fifo_to_bram_write_sequence_item expected;
 
         if (ref_queue.size() == 0) begin
-            `uvm_error("FIFOToBRAMScoreBoard",
+            `uvm_error("fifo_to_bram_score_board",
                 $sformatf("BRAM write received but reference queue is empty! addr=0x%08h wdata=0x%08h",
                     item.bram_addr, item.bram_wdata))
             fail_count++;
@@ -95,19 +95,19 @@ class FIFOToBRAMScoreBoard extends uvm_scoreboard;
 
         // Data integrity check
         if (item.bram_wdata !== expected.rdata) begin
-            `uvm_error("FIFOToBRAMScoreBoard",
+            `uvm_error("fifo_to_bram_score_board",
                 $sformatf("DATA MISMATCH: expected=0x%08h actual=0x%08h addr=0x%08h",
                     expected.rdata, item.bram_wdata, item.bram_addr))
             fail_count++;
         end else begin
-            `uvm_info("FIFOToBRAMScoreBoard",
+            `uvm_info("fifo_to_bram_score_board",
                 $sformatf("[RD] MATCH: addr=0x%08h data=0x%08h", item.bram_addr, item.bram_wdata), UVM_HIGH)
             pass_count++;
         end
 
         // Address sequencing check
         if (item.bram_addr !== expected_addr) begin
-            `uvm_error("FIFOToBRAMScoreBoard",
+            `uvm_error("fifo_to_bram_score_board",
                 $sformatf("ADDRESS MISMATCH: expected=0x%08h actual=0x%08h",
                     expected_addr, item.bram_addr))
             fail_count++;
@@ -122,14 +122,14 @@ class FIFOToBRAMScoreBoard extends uvm_scoreboard;
     //-------------------------------------------------------------------------
     function void report_phase(uvm_phase phase);
         super.report_phase(phase);
-        `uvm_info("FIFOToBRAMScoreBoard",
-            $sformatf("\n========================================\n  FIFO_To_BRAM Scoreboard Summary\n  PASSED : %0d\n  FAILED : %0d\n  PENDING: %0d\n========================================",
+        `uvm_info("fifo_to_bram_score_board",
+            $sformatf("\n========================================\n  fifo_to_bram Scoreboard Summary\n  PASSED : %0d\n  FAILED : %0d\n  PENDING: %0d\n========================================",
                 pass_count, fail_count, ref_queue.size()), UVM_LOW)
         if (fail_count > 0 || ref_queue.size() > 0)
-            `uvm_error("FIFOToBRAMScoreBoard", "TEST FAILED — mismatches or unverified data remain.")
+            `uvm_error("fifo_to_bram_score_board", "TEST FAILED — mismatches or unverified data remain.")
         else
-            `uvm_info("FIFOToBRAMScoreBoard", "TEST PASSED — all data verified.", UVM_LOW)
+            `uvm_info("fifo_to_bram_score_board", "TEST PASSED — all data verified.", UVM_LOW)
     endfunction : report_phase
 
-endclass : FIFOToBRAMScoreBoard
+endclass : fifo_to_bram_score_board
 `endif // __FIFOTOBRAMSCOREBOARD__SVH

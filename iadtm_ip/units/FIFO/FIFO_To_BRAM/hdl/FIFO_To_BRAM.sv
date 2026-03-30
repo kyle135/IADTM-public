@@ -2,8 +2,8 @@
 //  Copyright (c) 2025 It's All Digital To Me (IADTM)
 //  Company:     It's All Digital To Me
 //  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        FIFO_To_BRAM.sv
-//  Module:      FIFO_To_BRAM
+//  File:        fifo_to_bram.sv
+//  Module:      fifo_to_bram
 //  Description: Bridge module that reads data from a FIFO and writes it to a
 //               Block RAM (BRAM) interface at sequentially incrementing
 //               addresses. Transfer begins when the 'arm' input is asserted
@@ -14,7 +14,7 @@
 //  Date:        2025-07-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module FIFO_To_BRAM
+module fifo_to_bram
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -92,5 +92,5 @@ module FIFO_To_BRAM
         end
     end
 
-endmodule : FIFO_To_BRAM
+endmodule : fifo_to_bram
 `default_nettype wire
