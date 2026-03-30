@@ -3,45 +3,45 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM package for the FIFO_To_BRAM testbench. Includes all
+// Description: UVM package for the fifo_to_bram testbench. Includes all
 //              UVM classes in dependency order.
 //-----------------------------------------------------------------------------
 `include "uvm_macros.svh"
 
-package FIFOToBRAMHDL_pkg;
+package fifo_to_bramhdl_pkg;
     import uvm_pkg::*;
 
     // ── Configuration ───────────────────────────────────────────
-    `include "Config/src/FIFOToBRAMConfig.svh"
+    `include "Config/src/fifo_to_bram_config.svh"
 
     // ── Sequence Items ──────────────────────────────────────────
-    `include "SequenceItems/src/FIFOToBRAMWriteSequenceItem.svh"
-    `include "SequenceItems/src/FIFOToBRAMReadSequenceItem.svh"
+    `include "SequenceItems/src/fifo_to_bram_write_sequence_item.svh"
+    `include "SequenceItems/src/fifo_to_bram_read_sequence_item.svh"
 
     // ── Sequences ───────────────────────────────────────────────
-    `include "Sequence/src/FIFOToBRAMSequence.svh"
+    `include "Sequence/src/fifo_to_bram_sequence.svh"
 
     // ── Sequencer ───────────────────────────────────────────────
-    `include "Sequencer/src/FIFOToBRAMSequencer.svh"
+    `include "Sequencer/src/fifo_to_bram_sequencer.svh"
 
     // ── Drivers ─────────────────────────────────────────────────
-    `include "Driver/src/FIFOToBRAMWriteDriver.svh"
+    `include "Driver/src/fifo_to_bram_write_driver.svh"
 
     // ── Monitors ────────────────────────────────────────────────
-    `include "Monitor/src/FIFOToBRAMWriteMonitor.svh"
-    `include "Monitor/src/FIFOToBRAMReadMonitor.svh"
+    `include "Monitor/src/fifo_to_bram_write_monitor.svh"
+    `include "Monitor/src/fifo_to_bram_read_monitor.svh"
 
     // ── Agents ──────────────────────────────────────────────────
-    `include "Agent/src/FIFOToBRAMWriteAgent.svh"
-    `include "Agent/src/FIFOToBRAMReadAgent.svh"
+    `include "Agent/src/fifo_to_bram_write_agent.svh"
+    `include "Agent/src/fifo_to_bram_read_agent.svh"
 
     // ── ScoreBoard ──────────────────────────────────────────────
-    `include "ScoreBoard/src/FIFOToBRAMScoreBoard.svh"
+    `include "ScoreBoard/src/fifo_to_bram_score_board.svh"
 
     // ── Environment ─────────────────────────────────────────────
-    `include "Environment/src/FIFOToBRAMEnvironment.svh"
+    `include "Environment/src/fifo_to_bram_environment.svh"
 
     // ── Test ────────────────────────────────────────────────────
-    `include "Test/src/FIFOToBRAMTest.svh"
+    `include "Test/src/fifo_to_bram_test.svh"
 
-endpackage : FIFOToBRAMHDL_pkg
+endpackage : fifo_to_bramhdl_pkg

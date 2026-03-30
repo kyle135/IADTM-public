@@ -3,7 +3,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Top-level UVM testbench for the FIFO_To_BRAM module.
+// Description: Top-level UVM testbench for the fifo_to_bram module.
 //              Instantiates the DUT, interface, clock/reset generation,
 //              and launches the UVM test infrastructure.
 //-----------------------------------------------------------------------------
@@ -12,12 +12,12 @@
 `include "uvm_macros.svh"
 import uvm_pkg::*;
 
-`include "Interface/src/FIFOToBRAMInterface.sv"
-`include "FIFOToBRAMHDL_pkg.sv"
+`include "Interface/src/fifo_to_bram_interface.sv"
+`include "fifo_to_bramhdl_pkg.sv"
 
-import FIFOToBRAMHDL_pkg::*;
+import fifo_to_bramhdl_pkg::*;
 
-module FIFO_To_BRAM_uvm_tb;
+module fifo_to_bram_uvm_tb;
 
     //-------------------------------------------------------------------------
     // Parameters (must match DUT defaults / config)
@@ -39,7 +39,7 @@ module FIFO_To_BRAM_uvm_tb;
     //-------------------------------------------------------------------------
     // Interface Instance
     //-------------------------------------------------------------------------
-    FIFOToBRAMInterface intf();
+    fifo_to_bram_interface intf();
     assign intf.clk = clk;
 
     //-------------------------------------------------------------------------
@@ -56,7 +56,7 @@ module FIFO_To_BRAM_uvm_tb;
     //-------------------------------------------------------------------------
     // DUT Instantiation
     //-------------------------------------------------------------------------
-    FIFO_To_BRAM #(
+    fifo_to_bram #(
         .A ( A ),
         .D ( D ),
         .N ( N ),
@@ -80,16 +80,16 @@ module FIFO_To_BRAM_uvm_tb;
     // UVM Launch
     //-------------------------------------------------------------------------
     initial begin
-        uvm_config_db#(virtual FIFOToBRAMInterface)::set(null, "*", "intf", intf);
-        run_test("FIFOToBRAMTest");
+        uvm_config_db#(virtual fifo_to_bram_interface)::set(null, "*", "intf", intf);
+        run_test("fifo_to_bram_test");
     end
 
     //-------------------------------------------------------------------------
     // Waveform Dump (optional)
     //-------------------------------------------------------------------------
     initial begin
-        $dumpfile("FIFO_To_BRAM.vcd");
-        $dumpvars(0, FIFO_To_BRAM_uvm_tb);
+        $dumpfile("fifo_to_bram.vcd");
+        $dumpvars(0, fifo_to_bram_uvm_tb);
     end
 
-endmodule : FIFO_To_BRAM_uvm_tb
+endmodule : fifo_to_bram_uvm_tb

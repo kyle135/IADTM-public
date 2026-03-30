@@ -1,4 +1,4 @@
-# FIFO_To_BRAM
+# fifo_to_bram
 
 A bridge module that reads data from a FIFO and writes it to a Block RAM (BRAM) interface at sequentially incrementing addresses. Transfer begins when the `arm` input is asserted and completes after `N` elements have been written, at which point the `done` output is raised. Deasserting `arm` resets the address counter and done flag, preparing for a new transfer.
 
@@ -34,10 +34,10 @@ The module acts as a simple DMA-style bridge between two memory-like interfaces.
 
 ```mermaid
 flowchart LR
-    subgraph FIFO_To_BRAM
+    subgraph fifo_to_bram
         ACTIVE["active =\narm & ~fifo_empty\n& ~done"]
-        ADDR["bram_addr\nSequential Counter"]
-        XFER["xfer_count\nTransfer Counter"]
+        ADDR["bram_addr\nSequential counter"]
+        XFER["xfer_count\nTransfer counter"]
         PASS["Data Pass-Through\nbram_wdata = fifo_rdata"]
     end
 
@@ -88,7 +88,7 @@ stateDiagram-v2
 ```mermaid
 sequenceDiagram
     participant CTRL as Controller
-    participant DUT as FIFO_To_BRAM
+    participant DUT as fifo_to_bram
     participant FIFO as Upstream FIFO
     participant BRAM as Block RAM
 
@@ -108,37 +108,37 @@ sequenceDiagram
 ## File Structure
 
 ```
-FIFO_To_BRAM/
+fifo_to_bram/
 ├── hdl/
-│   └── FIFO_To_BRAM.sv               # RTL source
+│   └── fifo_to_bram.sv               # RTL source
 └── hvl/
-    ├── FIFOToBRAMHDL_pkg.sv           # UVM package (all includes)
-    ├── FIFO_To_BRAM_uvm_tb.sv         # Top-level testbench
+    ├── fifo_to_bramhdl_pkg.sv           # UVM package (all includes)
+    ├── fifo_to_bram_uvm_tb.sv         # Top-level testbench
     ├── Agent/src/
-    │   ├── FIFOToBRAMWriteAgent.svh   # Active agent (FIFO side)
-    │   └── FIFOToBRAMReadAgent.svh    # Passive agent (BRAM side)
+    │   ├── fifo_to_bram_write_agent.svh   # Active agent (FIFO side)
+    │   └── fifo_to_bram_read_agent.svh    # Passive agent (BRAM side)
     ├── Config/src/
-    │   └── FIFOToBRAMConfig.svh
+    │   └── fifo_to_bram_config.svh
     ├── Driver/src/
-    │   └── FIFOToBRAMWriteDriver.svh  # Emulates upstream FIFO
+    │   └── fifo_to_bram_write_driver.svh  # Emulates upstream FIFO
     ├── Environment/src/
-    │   └── FIFOToBRAMEnvironment.svh
+    │   └── fifo_to_bram_environment.svh
     ├── Interface/src/
-    │   └── FIFOToBRAMInterface.sv
+    │   └── fifo_to_bram_interface.sv
     ├── Monitor/src/
-    │   ├── FIFOToBRAMWriteMonitor.svh # Captures FIFO reads
-    │   └── FIFOToBRAMReadMonitor.svh  # Captures BRAM writes
+    │   ├── fifo_to_bram_write_monitor.svh # Captures FIFO reads
+    │   └── fifo_to_bram_read_monitor.svh  # Captures BRAM writes
     ├── ScoreBoard/src/
-    │   └── FIFOToBRAMScoreBoard.svh
+    │   └── fifo_to_bram_score_board.svh
     ├── Sequence/src/
-    │   └── FIFOToBRAMSequence.svh
+    │   └── fifo_to_bram_sequence.svh
     ├── SequenceItems/src/
-    │   ├── FIFOToBRAMWriteSequenceItem.svh
-    │   └── FIFOToBRAMReadSequenceItem.svh
+    │   ├── fifo_to_bram_write_sequence_item.svh
+    │   └── fifo_to_bram_read_sequence_item.svh
     ├── Sequencer/src/
-    │   └── FIFOToBRAMSequencer.svh
+    │   └── fifo_to_bram_sequencer.svh
     └── Test/src/
-        └── FIFOToBRAMTest.svh
+        └── fifo_to_bram_test.svh
 ```
 
 ## UVM Testbench
