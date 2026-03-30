@@ -1,7 +1,7 @@
 `ifndef __FIXEDPOINTCOUNTLEADINGSEQUENCE__SVH
     `define __FIXEDPOINTCOUNTLEADINGSEQUENCE__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeadingSequence                                ║
+// ║ Module Name : fixed_point_count_leading_sequence                                ║
 // ║ Description : Two test sequences for the FixedPointCountLeading             ║
 // ║               verification environment.                                     ║
 // ║                                                                             ║
@@ -22,7 +22,7 @@
 //---------------------------------------------------------------------------
 // Directed Sequence — boundary / corner-case stimulus
 //---------------------------------------------------------------------------
-class FixedPointCountLeadingDirectedSequence extends uvm_sequence #(FixedPointCountLeadingSequenceItem);
+class FixedPointCountLeadingDirectedSequence extends uvm_sequence #(fixed_point_count_leading_sequence_item);
     typedef FixedPointCountLeadingDirectedSequence this_type_t;
     `uvm_object_utils(FixedPointCountLeadingDirectedSequence)
 
@@ -32,8 +32,8 @@ class FixedPointCountLeadingDirectedSequence extends uvm_sequence #(FixedPointCo
 
     // Helper: create, constrain, and send one item
     task send(bit [31:0] _a);
-        FixedPointCountLeadingSequenceItem item;
-        item = FixedPointCountLeadingSequenceItem::type_id::create("item");
+        fixed_point_count_leading_sequence_item item;
+        item = fixed_point_count_leading_sequence_item::type_id::create("item");
         start_item(item);
         item.a = _a;
         finish_item(item);
@@ -74,7 +74,7 @@ endclass : FixedPointCountLeadingDirectedSequence
 //---------------------------------------------------------------------------
 // Random Sequence — configurable random stimulus
 //---------------------------------------------------------------------------
-class FixedPointCountLeadingRandomSequence extends uvm_sequence #(FixedPointCountLeadingSequenceItem);
+class FixedPointCountLeadingRandomSequence extends uvm_sequence #(fixed_point_count_leading_sequence_item);
     typedef FixedPointCountLeadingRandomSequence this_type_t;
     `uvm_object_utils(FixedPointCountLeadingRandomSequence)
 
@@ -85,9 +85,9 @@ class FixedPointCountLeadingRandomSequence extends uvm_sequence #(FixedPointCoun
     endfunction : new
 
     virtual task body();
-        FixedPointCountLeadingSequenceItem item;
+        fixed_point_count_leading_sequence_item item;
         repeat (num_tests) begin
-            item = FixedPointCountLeadingSequenceItem::type_id::create("item");
+            item = fixed_point_count_leading_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("FixedPointCountLeadingRandomSequence", "Randomisation failed")

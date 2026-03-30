@@ -1,9 +1,8 @@
-`ifndef __FIXEDPOINTCOUNTLEADINGSEQUENCER__SVH
-    `define __FIXEDPOINTCOUNTLEADINGSEQUENCER__SVH
+`ifndef __FIXEDPOINTADDSUBTRACTSEQUENCER__SVH
+    `define __FIXEDPOINTADDSUBTRACTSEQUENCER__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeadingSequencer                               ║
-// ║ Description : UVM sequencer for the FixedPointCountLeading verification     ║
-// ║               environment.                                                  ║
+// ║ Module Name : fixed_point_add_subtract_sequencer                                ║
+// ║ Description : Sequencer — simple typedef, no custom functionality needed.   ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 //-----------------------------------------------------------------------------
@@ -12,5 +11,5 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-typedef uvm_sequencer #(FixedPointCountLeadingSequenceItem) FixedPointCountLeadingSequencer;
-`endif // __FIXEDPOINTCOUNTLEADINGSEQUENCER__SVH
+typedef uvm_sequencer #(fixed_point_add_subtract_sequence_item) fixed_point_add_subtract_sequencer;
+`endif // __FIXEDPOINTADDSUBTRACTSEQUENCER__SVH

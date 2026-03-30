@@ -1,10 +1,10 @@
+`ifndef __FIXEDPOINTADDSUBTRACTCONFIG__SVH
+    `define __FIXEDPOINTADDSUBTRACTCONFIG__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeadingInterface                               ║
-// ║ Description : SystemVerilog interface for the FixedPointCountLeading DUTs.  ║
-// ║               Bundles the shared stimulus input and per-module result       ║
-// ║               outputs. Both FixedPointCountLeadingZeros and                 ║
-// ║               FixedPointCountLeadingOnes receive the same input; the        ║
-// ║               monitor captures each module's output independently.         ║
+// ║ Module Name : fixed_point_add_subtract_config                                   ║
+// ║ Description : Configuration object shared across the UVM environment.       ║
+// ║               Contains DUT metadata and the capture event used to           ║
+// ║               synchronise the combinational driver → monitor handshake.     ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 //-----------------------------------------------------------------------------
@@ -13,29 +13,25 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-interface FixedPointCountLeadingInterface;
-
-    parameter int D = 32;
-    parameter int C = $clog2(D);
-
-    //-------------------------------------------------------------------------
-    // Stimulus Signals
-    //-------------------------------------------------------------------------
-    logic [D-1:0] a;
+class fixed_point_add_subtract_config extends uvm_object;
+    typedef fixed_point_add_subtract_config this_type_t;
+    `uvm_object_utils(fixed_point_add_subtract_config)
 
     //-------------------------------------------------------------------------
-    // DUT Outputs — one per module
+    // Class Attributes
     //-------------------------------------------------------------------------
-    logic [C-1:0] c_clz;    // FixedPointCountLeadingZeros output
-    logic [C-1:0] c_clo;    // FixedPointCountLeadingOnes  output
+    string    DUT       = "fixed_point_add_subtract";
+    integer   D         = 32;
+    integer   num_tests = 1000;
+    uvm_event capture;
 
     //-------------------------------------------------------------------------
-    // Interface Tasks
+    // Class Methods
     //-------------------------------------------------------------------------
-    task drive_inputs(
-        input logic [D-1:0] _a
-    );
-        a = _a;
-    endtask : drive_inputs
+    function new(string name = "fixed_point_add_subtract_config");
+        super.new(name);
+        capture = new("capture");
+    endfunction : new
 
-endinterface : FixedPointCountLeadingInterface
+endclass : fixed_point_add_subtract_config
+`endif // __FIXEDPOINTADDSUBTRACTCONFIG__SVH
