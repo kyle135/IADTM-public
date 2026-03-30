@@ -5,21 +5,21 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM driver for the Multiply testbench. Receives sequence items,
+// Description: UVM driver for the multiply testbench. Receives sequence items,
 //              drives a/b/signed_unsigned onto the interface, triggers the
 //              capture event for the monitor, and publishes stimulus to the
 //              scoreboard via in_ap.
 //-----------------------------------------------------------------------------
-class MultiplyDriver extends uvm_driver #(MultiplySequenceItem);
-    typedef MultiplyDriver this_type_t;
-    `uvm_component_utils(MultiplyDriver)
+class multiply_driver extends uvm_driver #(multiply_sequence_item);
+    typedef multiply_driver this_type_t;
+    `uvm_component_utils(multiply_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual MultiplyInterface                    intf;
-    MultiplyConfig                               cfg;
-    uvm_analysis_port #(MultiplySequenceItem)    in_ap;
+    virtual multiply_interface                    intf;
+    multiply_config                               cfg;
+    uvm_analysis_port #(multiply_sequence_item)    in_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -31,10 +31,10 @@ class MultiplyDriver extends uvm_driver #(MultiplySequenceItem);
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual MultiplyInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("MultiplyDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(MultiplyConfig)::get(this, "", "MultiplyConfig", cfg))
-            `uvm_fatal("MultiplyDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual multiply_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("multiply_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(multiply_config)::get(this, "", "multiply_config", cfg))
+            `uvm_fatal("multiply_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -42,12 +42,12 @@ class MultiplyDriver extends uvm_driver #(MultiplySequenceItem);
     endtask : run_phase
 
     virtual task drive();
-        MultiplySequenceItem item;
+        multiply_sequence_item item;
         intf.drive_inputs('d0, 'd0, 1'b0);
 
         forever begin
             seq_item_port.get_next_item(item);
-            `uvm_info("MultiplyDriver", item.sprint(), UVM_HIGH)
+            `uvm_info("multiply_driver", item.sprint(), UVM_HIGH)
 
             intf.drive_inputs(item.a, item.b, item.signed_unsigned);
 
@@ -58,5 +58,5 @@ class MultiplyDriver extends uvm_driver #(MultiplySequenceItem);
         end
     endtask : drive
 
-endclass : MultiplyDriver
+endclass : multiply_driver
 `endif // __MULTIPLYDRIVER__SVH

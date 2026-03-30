@@ -6,17 +6,17 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM test that runs directed and random sequences against
-//              the Multiply DUT.
+//              the multiply DUT.
 //-----------------------------------------------------------------------------
-class MultiplyTest extends uvm_test;
-    typedef MultiplyTest this_type_t;
-    `uvm_component_utils(MultiplyTest)
+class multiply_test extends uvm_test;
+    typedef multiply_test this_type_t;
+    `uvm_component_utils(multiply_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    MultiplyConfig      cfg;
-    MultiplyEnvironment env;
+    multiply_config      cfg;
+    multiply_environment env;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,17 +29,17 @@ class MultiplyTest extends uvm_test;
         super.build_phase(phase);
 
         // Create and configure
-        cfg = MultiplyConfig::type_id::create("cfg");
-        cfg.DUT       = "Multiply";
+        cfg = multiply_config::type_id::create("cfg");
+        cfg.DUT       = "multiply";
         cfg.D         = 32;
         cfg.R         = 64;
         cfg.num_tests = 1000;
 
         // Publish configuration
-        uvm_config_db#(MultiplyConfig)::set(this, "*", "MultiplyConfig", cfg);
+        uvm_config_db#(multiply_config)::set(this, "*", "multiply_config", cfg);
 
         // Create environment
-        env = MultiplyEnvironment::type_id::create("env", this);
+        env = multiply_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -47,7 +47,7 @@ class MultiplyTest extends uvm_test;
         MultiplyRandomSequence   random_seq;
 
         phase.raise_objection(this);
-        `uvm_info(get_name(), "Starting Multiply Test", UVM_LOW)
+        `uvm_info(get_name(), "Starting multiply Test", UVM_LOW)
 
         // Phase 1: Directed tests
         `uvm_info(get_name(), "Running Directed Sequence...", UVM_LOW)
@@ -60,9 +60,9 @@ class MultiplyTest extends uvm_test;
         random_seq.num_tests = cfg.num_tests;
         random_seq.start(env.agt.sqr);
 
-        `uvm_info(get_name(), "Multiply Test Complete", UVM_LOW)
+        `uvm_info(get_name(), "multiply Test Complete", UVM_LOW)
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : MultiplyTest
+endclass : multiply_test
 `endif // __MULTIPLYTEST__SVH

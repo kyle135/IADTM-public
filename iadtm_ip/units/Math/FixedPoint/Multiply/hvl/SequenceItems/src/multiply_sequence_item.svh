@@ -8,8 +8,8 @@
 // Description: Sequence item carrying stimulus (a, b, signed_unsigned) and
 //              DUT result (c).
 //-----------------------------------------------------------------------------
-class MultiplySequenceItem extends uvm_sequence_item;
-    typedef MultiplySequenceItem this_type_t;
+class multiply_sequence_item extends uvm_sequence_item;
+    typedef multiply_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // Stimulus (randomised by sequence, driven by driver)
@@ -23,7 +23,7 @@ class MultiplySequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     bit [63:0] c;
 
-    `uvm_object_utils_begin(MultiplySequenceItem)
+    `uvm_object_utils_begin(multiply_sequence_item)
         `uvm_field_int(a,               UVM_ALL_ON)
         `uvm_field_int(b,               UVM_ALL_ON)
         `uvm_field_int(signed_unsigned, UVM_ALL_ON)
@@ -32,9 +32,9 @@ class MultiplySequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "MultiplySequenceItem");
+    function new(string name = "multiply_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : MultiplySequenceItem
+endclass : multiply_sequence_item
 `endif // __MULTIPLYSEQUENCEITEM__SVH

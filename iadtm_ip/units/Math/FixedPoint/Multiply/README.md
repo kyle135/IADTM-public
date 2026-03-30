@@ -1,8 +1,8 @@
-# Multiply — Fixed-Point Multiplier IP
+# multiply — Fixed-Point Multiplier IP
 
 ## Overview
 
-The **Multiply** module is a parameterized D-bit combinational multiplier
+The **multiply** module is a parameterized D-bit combinational multiplier
 supporting both **unsigned** and **signed** (two's-complement) multiplication.
 The R-bit result (default `2*D`) captures the full-width product without
 truncation.
@@ -11,7 +11,7 @@ truncation.
 
 ```mermaid
 graph LR
-    A["a [D-1:0]"] --> MUL["Multiply<br/>D-bit Multiplier"]
+    A["a [D-1:0]"] --> MUL["multiply<br/>D-bit Multiplier"]
     B["b [D-1:0]"] --> MUL
     SU["signed_unsigned"] --> MUL
     MUL --> C["c [R-1:0]<br/>product"]
@@ -61,39 +61,39 @@ coverage collection.
 ```mermaid
 graph TB
     subgraph UVM Environment
-        TEST["MultiplyTest"] --> ENV["MultiplyEnvironment"]
-        ENV --> AGT["MultiplyAgent"]
-        ENV --> SBD["MultiplyScoreBoard"]
-        AGT --> SQR["MultiplySequencer"]
-        AGT --> DRV["MultiplyDriver"]
-        AGT --> MTR["MultiplyMonitor"]
+        TEST["multiply_test"] --> ENV["multiply_environment"]
+        ENV --> AGT["multiply_agent"]
+        ENV --> SBD["multiply_score_board"]
+        AGT --> SQR["multiply_sequencer"]
+        AGT --> DRV["multiply_driver"]
+        AGT --> MTR["multiply_monitor"]
         SQR --> SEQ_D["MultiplyDirectedSequence"]
         SQR --> SEQ_R["MultiplyRandomSequence"]
         DRV -- "in_ap" --> SBD
         MTR -- "out_ap" --> SBD
     end
-    DRV -- "drive_inputs()" --> IF["MultiplyInterface"]
+    DRV -- "drive_inputs()" --> IF["multiply_interface"]
     MTR -- "sample" --> IF
-    IF --> DUT["Multiply DUT"]
+    IF --> DUT["multiply DUT"]
 ```
 
 ### UVM Component Files
 
 | File | Class | Description |
 |------|-------|-------------|
-| `hvl/Interface/src/MultiplyInterface.sv` | `MultiplyInterface` | Bundles `a`, `b`, `signed_unsigned`, `c`; `drive_inputs()` task |
-| `hvl/Config/src/MultiplyConfig.svh` | `MultiplyConfig` | D=32, R=64, num_tests=1000, `uvm_event capture` |
-| `hvl/SequenceItems/src/MultiplySequenceItem.svh` | `MultiplySequenceItem` | `rand a, b, signed_unsigned`; result `c` |
-| `hvl/Sequence/src/MultiplySequence.svh` | `MultiplyDirectedSequence` | 22 boundary vectors (zero, one, max, signed overflow) |
+| `hvl/Interface/src/multiply_interface.sv` | `multiply_interface` | Bundles `a`, `b`, `signed_unsigned`, `c`; `drive_inputs()` task |
+| `hvl/Config/src/multiply_config.svh` | `multiply_config` | D=32, R=64, num_tests=1000, `uvm_event capture` |
+| `hvl/SequenceItems/src/multiply_sequence_item.svh` | `multiply_sequence_item` | `rand a, b, signed_unsigned`; result `c` |
+| `hvl/Sequence/src/multiply_sequence.svh` | `MultiplyDirectedSequence` | 22 boundary vectors (zero, one, max, signed overflow) |
 | | `MultiplyRandomSequence` | Configurable count random stimulus |
-| `hvl/Sequencer/src/MultiplySequencer.svh` | `MultiplySequencer` | typedef of `uvm_sequencer` |
-| `hvl/Driver/src/MultiplyDriver.svh` | `MultiplyDriver` | Drives interface, triggers capture event |
-| `hvl/Monitor/src/MultiplyMonitor.svh` | `MultiplyMonitor` | Waits capture, samples DUT outputs |
-| `hvl/Agent/src/MultiplyAgent.svh` | `MultiplyAgent` | Encapsulates sequencer/driver/monitor |
-| `hvl/ScoreBoard/src/MultiplyScoreBoard.svh` | `MultiplyScoreBoard` | signed/unsigned expected computation, coverage |
-| `hvl/Environment/src/MultiplyEnvironment.svh` | `MultiplyEnvironment` | Wires agent ↔ scoreboard |
-| `hvl/Test/src/MultiplyTest.svh` | `MultiplyTest` | Runs directed then random sequences |
-| `hvl/MultiplyHDL_pkg.sv` | `MultiplyHDL_pkg` | Package with dependency-ordered includes |
+| `hvl/Sequencer/src/multiply_sequencer.svh` | `multiply_sequencer` | typedef of `uvm_sequencer` |
+| `hvl/Driver/src/multiply_driver.svh` | `multiply_driver` | Drives interface, triggers capture event |
+| `hvl/Monitor/src/multiply_monitor.svh` | `multiply_monitor` | Waits capture, samples DUT outputs |
+| `hvl/Agent/src/multiply_agent.svh` | `multiply_agent` | Encapsulates sequencer/driver/monitor |
+| `hvl/ScoreBoard/src/multiply_score_board.svh` | `multiply_score_board` | signed/unsigned expected computation, coverage |
+| `hvl/Environment/src/multiply_environment.svh` | `multiply_environment` | Wires agent ↔ scoreboard |
+| `hvl/Test/src/multiply_test.svh` | `multiply_test` | Runs directed then random sequences |
+| `hvl/multiply_hdl_pkg.sv` | `multiply_hdl_pkg` | Package with dependency-ordered includes |
 
 ### Scoreboard Checks
 
@@ -120,26 +120,26 @@ The original DPI-C testbench remains in `hvl/CModel/` for reference.
 ## Directory Structure
 
 ```
-Multiply/
+multiply/
 ├── hdl/
-│   └── Multiply.sv                              ← RTL source
+│   └── multiply.sv                              ← RTL source
 ├── hvl/
-│   ├── Multiply_tb.sv                           ← UVM testbench top
-│   ├── MultiplyHDL_pkg.sv                       ← UVM package
-│   ├── Interface/src/MultiplyInterface.sv       ← Interface
-│   ├── Config/src/MultiplyConfig.svh            ← Config object
-│   ├── SequenceItems/src/MultiplySequenceItem.svh ← Sequence item
-│   ├── Sequence/src/MultiplySequence.svh        ← Directed + random sequences
-│   ├── Sequencer/src/MultiplySequencer.svh      ← Sequencer typedef
-│   ├── Driver/src/MultiplyDriver.svh            ← UVM driver
-│   ├── Monitor/src/MultiplyMonitor.svh          ← UVM monitor
-│   ├── Agent/src/MultiplyAgent.svh              ← UVM agent
-│   ├── ScoreBoard/src/MultiplyScoreBoard.svh    ← Scoreboard + coverage
-│   ├── Environment/src/MultiplyEnvironment.svh  ← UVM environment
-│   ├── Test/src/MultiplyTest.svh                ← UVM test
+│   ├── multiply_tb.sv                           ← UVM testbench top
+│   ├── multiply_hdl_pkg.sv                       ← UVM package
+│   ├── Interface/src/multiply_interface.sv       ← Interface
+│   ├── Config/src/multiply_config.svh            ← Config object
+│   ├── SequenceItems/src/multiply_sequence_item.svh ← Sequence item
+│   ├── Sequence/src/multiply_sequence.svh        ← Directed + random sequences
+│   ├── Sequencer/src/multiply_sequencer.svh      ← Sequencer typedef
+│   ├── Driver/src/multiply_driver.svh            ← UVM driver
+│   ├── Monitor/src/multiply_monitor.svh          ← UVM monitor
+│   ├── Agent/src/multiply_agent.svh              ← UVM agent
+│   ├── ScoreBoard/src/multiply_score_board.svh    ← Scoreboard + coverage
+│   ├── Environment/src/multiply_environment.svh  ← UVM environment
+│   ├── Test/src/multiply_test.svh                ← UVM test
 │   └── CModel/                                  ← Legacy DPI-C reference
 ├── inc/
-│   └── Multiply_filelist.mk                     ← Build file list
+│   └── multiply_filelist.mk                     ← Build file list
 ├── Makefile
 └── README.md                                     ← This file
 ```
@@ -148,14 +148,14 @@ Multiply/
 
 | # | File            | Issue                             | Fix Applied                |
 |---|-----------------|-----------------------------------|----------------------------|
-| 1 | Multiply_tb.sv  | Missing file header documentation | Added comprehensive header |
-| 2 | MultiplyScoreBoard.svh | Covergroup referenced `in_queue[0]` after `pop_front()` | Fixed to use intermediate coverage variables |
+| 1 | multiply_tb.sv  | Missing file header documentation | Added comprehensive header |
+| 2 | multiply_score_board.svh | Covergroup referenced `in_queue[0]` after `pop_front()` | Fixed to use intermediate coverage variables |
 
 ## Build
 
 ```bash
-# From the Multiply directory:
-make simulate TOP=Multiply
+# From the multiply directory:
+make simulate TOP=multiply
 ```
 
 ## License

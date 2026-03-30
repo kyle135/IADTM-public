@@ -15,14 +15,14 @@ MULTIPLY_MODELS := \
     Structural
 
 MULTIPLY_TOPS := \
-    Multiply
+    multiply
 
 #----------------------------------------------------------------------------------------
 # Specific C-Model (DPI) Includes
 ALL_C_INCLUDE += $(MULTIPLY_HVL_DIRECTORY)/CModel
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
-ALL_C_FILES += $(MULTIPLY_HVL_DIRECTORY)/CModel/Multiply.c
+ALL_C_FILES += $(MULTIPLY_HVL_DIRECTORY)/CModel/multiply.c
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
@@ -30,10 +30,10 @@ ALL_VERILOG_INCLUDE += \
     $(MULTIPLY_DIRECTORY)
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
-ALL_VERILOG_HDL_FILES += $(MULTIPLY_HDL_DIRECTORY)/Multiply.sv
+ALL_VERILOG_HDL_FILES += $(MULTIPLY_HDL_DIRECTORY)/multiply.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
 ALL_VERILOG_HVL_FILES += \
-    $(MULTIPLY_HVL_DIRECTORY)/Interface/src/MultiplyInterface.sv \
-    $(MULTIPLY_HVL_DIRECTORY)/MultiplyHDL_pkg.sv \
-    $(MULTIPLY_HVL_DIRECTORY)/Multiply_tb.sv
+    $(MULTIPLY_HVL_DIRECTORY)/Interface/src/multiply_interface.sv \
+    $(MULTIPLY_HVL_DIRECTORY)/multiply_hdl_pkg.sv \
+    $(MULTIPLY_HVL_DIRECTORY)/multiply_tb.sv
