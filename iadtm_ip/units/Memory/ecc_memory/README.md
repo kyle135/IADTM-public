@@ -1,6 +1,6 @@
-# ECCMemory
+# ecc_memory
 
-Dual-clock, dual-port memory with **SECDED** (Single Error Correction, Double Error Detection) ECC using a parameterized Hamming code.
+Dual-clock, dual-port memory with **SECDED** (Single Error Correction, Double Error Detection) ecc using a parameterized Hamming code.
 
 ## Architecture
 
@@ -71,9 +71,9 @@ flowchart LR
 | `rrst`  | in  | 1     | Read reset (active-high, clears read register)    |
 | `radr`  | in  | A     | Read address                                     |
 | `rena`  | in  | 1     | Read enable                                      |
-| `rdata` | out | N     | Read data (ECC-corrected)                        |
+| `rdata` | out | N     | Read data (ecc-corrected)                        |
 
-### ECC Status (rclk domain, combinational from registered codeword)
+### ecc Status (rclk domain, combinational from registered codeword)
 
 | Port  | Dir | Width | Description                                        |
 |-------|-----|-------|----------------------------------------------------|
@@ -201,7 +201,7 @@ sequenceDiagram
 1. **Parameterized** — Works for any data width N. Parity bits and codeword width are computed automatically.
 2. **Dual-clock** — Independent read and write clocks. No CDC logic is included; the user must handle clock-domain crossing externally if `wclk ≠ rclk`.
 3. **Memory inference** — The `reg [C-1:0] mem [0:D-1]` pattern should infer Block RAM in Xilinx/Intel FPGAs.
-4. **Decoder outputs are combinational** — `rdata`, `sec`, and `ded` settle combinationally after `read_cw` is registered. Add an output register externally if timing closure requires it.
+4. **Decoder outputs are combinational** — `rdata`, `sec`, and `ded` settle combinationally after `read_cw` is registered. add an output register externally if timing closure requires it.
 5. **Reset behavior** — `wrst` (active-high) gates writes. `rrst` (active-high) clears the read codeword register. Memory contents are not cleared on reset (standard BRAM behavior).
 6. **Syndrome indexing safety** — The decoder uses a zero-padded codeword (`CW = 2^P` bits) so that any syndrome value is a valid index, even for multi-bit errors where the syndrome may exceed the codeword width `C`.
 
