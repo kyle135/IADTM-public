@@ -10,9 +10,9 @@ ASYNCHRONOUSFIFO_HVL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/Asy
 ASYNCHRONOUSFIFO_HDL_INCLUDE   := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/inc)
 
 include $(IADTM_IP_DIRECTORY)/units/BasicCombinationalLogic/Code/GrayCode/inc/GrayCode_filelist.mk
-include $(IADTM_IP_DIRECTORY)/units/BasicSynchronousLogic/Synchronizer/TwoStageSynchronizer/inc/TwoStageSynchronizer_filelist.mk
-include $(IADTM_IP_DIRECTORY)/units/BasicSynchronousLogic/Counter/inc/Counter_filelist.mk
-include $(IADTM_IP_DIRECTORY)/units/Memory/SimpleDualPortMemory/inc/SimpleDualPortMemory_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/Synchronizer/TwoStageSynchronizer/inc/two_stage_synchronizer_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/counter/inc/counter_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/Memory/simple_dual_port_memory/inc/simple_dual_port_memory_filelist.mk
 
 #----------------------------------------------------------------------------------------
 # Specificism by Inclusinsim
@@ -26,6 +26,6 @@ export ALL_VERILOG_HDL_FILES   += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (compile order: interface -> package -> testbench)
 export ALL_VERILOG_HVL_FILES   += \
-	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/Interface/src/AsynchronousFIFOInterface.sv \
-	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/AsynchronousFIFOHDL_pkg.sv \
-	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/AsynchronousFIFO_tb.sv
+	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/Interface/src/asynchronous_fifo_interface.sv \
+	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/asynchronous_fifohdl_pkg.sv \
+	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/asynchronous_fifo_tb.sv
