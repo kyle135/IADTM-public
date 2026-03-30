@@ -1,5 +1,5 @@
 `default_nettype none
-module AXIS_Buffer
+module axis_buffer
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -134,5 +134,5 @@ module AXIS_Buffer
     //-----------------------------------------------------------------------------------
 
 
-endmodule : AXIS_Buffer
+endmodule : axis_buffer
 `default_nettype wire
