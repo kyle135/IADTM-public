@@ -2,7 +2,7 @@
 
 
 `default_nettype none
-module AXIM_UART_TimingGenerator
+module axim_uart_timing_generator
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//---------------------------------
@@ -15,7 +15,7 @@ module AXIM_UART_TimingGenerator
     //--------------------------------------//---------------------------------
     // Configuration Signals                // Descriptions
     //--------------------------------------//---------------------------------
-    input wire [15:0] baud_rate,            // Baud rate for UART communication
+    input wire [15:0] baud_rate,            // Baud rate for uart communication
     input wire        oversampling_mode,    // Oversampling mode (0: 16x, 1: 13x)
     //--------------------------------------//---------------------------------
     // Timing Strobes and clocks            // Descriptions
@@ -75,6 +75,6 @@ module AXIM_UART_TimingGenerator
 
     
 
-endmodule : AXIM_UART_TimingGenerator
+endmodule : axim_uart_timing_generator
 `default_nettype wire
 

@@ -1,6 +1,6 @@
 
 `default_nettype none
-module AXIM_UART_SerialToParallel
+module axim_uart_serial_to_parallel
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -109,5 +109,5 @@ module AXIM_UART_SerialToParallel
     // Module Instances
     //-----------------------------------------------------------------------------------
 
-endmodule : AXIM_UART_SerialToParallel
+endmodule : axim_uart_serial_to_parallel
 `default_nettype wire

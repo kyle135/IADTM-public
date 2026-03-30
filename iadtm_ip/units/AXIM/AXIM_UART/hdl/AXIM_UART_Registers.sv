@@ -1,6 +1,6 @@
 
 `default_nettype none
-AXIM_UART_Registers
+axim_uart_registers
 #(  //----------------------------------//-----------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -81,7 +81,7 @@ AXIM_UART_Registers
 );
 
 
-    `include "AXIM_UART_Registers.vh"
+    `include "axim_uart_registers.vh"
 
     //-----------------------------------------------------------------------------------
     // Typedefitions
@@ -236,7 +236,7 @@ AXIM_UART_Registers
                 axim_adc_write_busy,                // [  : 1] Transmission in progress
                 axim_adc_write_done};               // [  : 0] Transmission complete status signal
             ADC_DMA_2: axim_rdata <= {              //-----------------------------------
-                axim_adc_write_addr};               // [31: 0] ADC Memory address to read from DAC Registers
+                axim_adc_write_addr};               // [31: 0] ADC Memory address to read from DAC registers
             DAC_CONFIG: axim_rdata <= {             //-----------------------------------
                 30'd0,                              // [31: 3] Reserved
                 axim_dac_sDAC_EnIn,                 // [ 1:  ] DAC output relay control.
@@ -426,9 +426,9 @@ AXIM_UART_Registers
     // reg [31:0] REVID1;                      // 0x28 Revision ID 1
     // reg [31:0] REVID2;                      // 0x2C Revision ID 2
     // reg [31:0] PWREMU_MGMT;                 // 0x30 Power Management Register
-    // reg        PWREMU_MGMT_UTRST;           // [14:13] UART Transmitter Reset
-    // reg        PWREMU_MGMT_URRST;           // [12:12] UART Receiver Reset
-    // reg        PWREMU_MGMT_FREE;            // [ 0: ] UART Free Running mode enabled
+    // reg        PWREMU_MGMT_UTRST;           // [14:13] uart Transmitter Reset
+    // reg        PWREMU_MGMT_URRST;           // [12:12] uart Receiver Reset
+    // reg        PWREMU_MGMT_FREE;            // [ 0: ] uart Free Running mode enabled
     // reg [31:0] MDR;                         // 0x34 Mode Definition Register
     // reg        MDR_OSM_SEL = 0;             // [ 0: ] Oversampling mode selection
     
@@ -461,10 +461,10 @@ AXIM_UART_Registers
     // reg [31:0] REVID1;                      // 0x28 Revision ID 1
     // reg [31:0] REVID2;                      // 0x2C Revision ID 2
     // reg [31:0] PWREMU_MGMT;                 // 0x30 Power Management Register
-    // reg        PWREMU_MGMT_UTRST;           // [14:13] UART Transmitter Reset
-    // reg        PWREMU_MGMT_URRST;           // [12:12] UART Receiver Reset
-    // reg        PWREMU_MGMT_FREE;            // [ 0: ] UART Free Running mode enabled
+    // reg        PWREMU_MGMT_UTRST;           // [14:13] uart Transmitter Reset
+    // reg        PWREMU_MGMT_URRST;           // [12:12] uart Receiver Reset
+    // reg        PWREMU_MGMT_FREE;            // [ 0: ] uart Free Running mode enabled
     // reg [31:0] MDR;                         // 0x34 Mode Definition Register
     // reg        MDR_OSM_SEL = 0;             // [ 0: ] Oversampling mode selection    
-endmodule : AXIM_UART_Registers
+endmodule : axim_uart_registers
 `default_nettype wire

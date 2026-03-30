@@ -12,7 +12,7 @@ https://tldp.org/HOWTO/Serial-HOWTO.html
 
 
 `default_nettype none
-module AXIM_UART
+module axim_uart
 #(  //---------------------------------------//------------------------------------------
     // Parameters                            // Descriptions
     //---------------------------------------//------------------------------------------
@@ -65,7 +65,7 @@ module AXIM_UART
     output reg            s_axim_rlast,     //
     input  wire           s_axim_rready,    //
     //--------------------------------------//-----------------------------------------------
-    // UART Signals                         // Descriptions
+    // uart Signals                         // Descriptions
     //--------------------------------------//-----------------------------------------------
     output wire           TxD,              // Transmit data
     input  wire           RxD               // Receive data
@@ -94,15 +94,15 @@ module AXIM_UART
     // Local nets
     //-----------------------------------------------------------------------------------
     wire         oversampling_mode;                 // 
-    wire  [15:0] baud_rate;                         // The baud rate for UART communication
+    wire  [15:0] baud_rate;                         // The baud rate for uart communication
     wire  [ 1:0] stop_count;                        // The number of stop bits
     wire  [ 1:0] data_count;                        // The number of data bits
-    wire         capture;                           // Capture signal for UART
-    wire         transmit;                          // Transmit signal for UART
-    wire         rx_clk;                            // Receive clock for UART
-    wire         tx_clk;                            // Transmit clock for UART
-    wire         clk_div;                           // Clock divider for UART
-    wire         clk_en;                            // Clock enable for UART
+    wire         capture;                           // Capture signal for uart
+    wire         transmit;                          // Transmit signal for uart
+    wire         rx_clk;                            // Receive clock for uart
+    wire         tx_clk;                            // Transmit clock for uart
+    wire         clk_div;                           // Clock divider for uart
+    wire         clk_en;                            // Clock enable for uart
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -116,7 +116,7 @@ module AXIM_UART
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    AXIM_UART_Receiver
+    axim_uart_receiver
     #(  //------------------------------------------//-----------------------------------
         // Parameters                               // Descriptions
         //------------------------------------------//-----------------------------------
@@ -138,11 +138,11 @@ module AXIM_UART
         .capture            ( capture            ), // [I][1] Capture signal
         .rx_clk             ( rx_clk             ), // [I][1] Receive clock
         //------------------------------------------//-----------------------------------
-        // External UART Signals                    // Direction, Size & Descriptions
+        // External uart Signals                    // Direction, Size & Descriptions
         //------------------------------------------//-----------------------------------
         .RxD                ( RxD                ));// [I][1] Serial Receive Data
 
-    AXIM_UART_Transmitter
+    axim_uart_transmitter
     #(  //------------------------------------------//-----------------------------------
         // Parameters                               // Descriptions
         //------------------------------------------//-----------------------------------
@@ -164,11 +164,11 @@ module AXIM_UART
         .transmit           ( transmit           ), // [I][1] Transmit signal
         .tx_clk             ( tx_clk             ), // [I][1] Receive clock
         //------------------------------------------//-----------------------------------
-        // External UART Signals                    // Direction, Size & Descriptions
+        // External uart Signals                    // Direction, Size & Descriptions
         //------------------------------------------//-----------------------------------
         .TxD                ( TxD                ));// [O][1] Serial Transmit Data
 
-    AXIM_UART_TimingGenerator
+    axim_uart_timing_generator
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
@@ -182,7 +182,7 @@ module AXIM_UART
         //-----------------------------------------//------------------------------------
         // Configuration Signals                   // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .baud_rate          ( baud_rate         ), // [I][16] Baud rate for UART communication
+        .baud_rate          ( baud_rate         ), // [I][16] Baud rate for uart communication
         .oversampling_mode  ( oversampling_mode ), // [I][1] Oversampling mode (0: 16x, 1: 13x)
         //-----------------------------------------//------------------------------------
         // Timing Strobes and clocks               // Direction, Size & Descriptions
@@ -191,5 +191,5 @@ module AXIM_UART
         .rx_clk             ( rx_clk            ), // [O][1] Receive clock signal
         .clk_en             ( clk_en            ));// [O][1] Clock enable signal
 
-endmodule : AXIM_UART
+endmodule : axim_uart
 `default_nettype wire
