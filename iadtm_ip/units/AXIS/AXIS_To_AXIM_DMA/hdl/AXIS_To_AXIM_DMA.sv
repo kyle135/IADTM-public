@@ -2,8 +2,8 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        AXIS_To_AXIM_DMA.sv
-//  Module:      AXIS_To_AXIM_DMA
+//  File:        axis_to_axim_dma.sv
+//  Module:      axis_to_axim_dma
 //  Description:
 //      This module implements a bridge between an AXI-Stream source and an AXI4 Memory-
 //      Mapped interface for DMA-style burst writes. Incoming AXI-Stream data is buffered
@@ -14,7 +14,7 @@
 //  Date:        2025-07-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module AXIS_To_AXIM_DMA
+module axis_to_axim_dma
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -102,7 +102,7 @@ module AXIS_To_AXIM_DMA
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    AXIS_To_FIFO
+    axis_to_fifo
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
@@ -204,7 +204,7 @@ module AXIS_To_AXIM_DMA
         .out_fifo_rdata ( out_fifo_rdata    ), // [I][D] FIFO read data (buffered)
         .out_fifo_empty ( out_fifo_empty    ));// [I][1] FIFO empty signal (buffered)
 
-    FIFO_To_AXIM 
+    fifo_to_axim 
     #(  //------------------------------------------//-----------------------------------
         // Parameters                               // Descriptions
         //------------------------------------------//-----------------------------------
@@ -260,6 +260,6 @@ module AXIS_To_AXIM_DMA
         .m_axim_bvalid      ( m_axim_bvalid      ), // [I][1] AXI Memory Mapped Write response valid
         .m_axim_bready      ( m_axim_bready      ));// [O][1] AXI Memory Mapped Ready for write response
 
-endmodule : AXIS_To_AXIM_DMA
+endmodule : axis_to_axim_dma
 `default_nettype wire
 
