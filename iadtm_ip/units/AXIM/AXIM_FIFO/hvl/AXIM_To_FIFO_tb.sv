@@ -1,4 +1,4 @@
-module AXIM_To_FIFO_tb();
+module axim_to_fifo_tb();
 
     //-----------------------------------------------------------------------------------
     // Local Parameters
@@ -62,7 +62,7 @@ module AXIM_To_FIFO_tb();
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    AXIM_BRAM
+    axim_bram
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
@@ -123,7 +123,7 @@ module AXIM_To_FIFO_tb();
         .s_axim_rvalid      ( m_axim_rvalid     ), // [O][1] Read data is valid
         .s_axim_rready      ( m_axim_rready     ));// [I][1] Ready for read data
     
-    AXIM_To_FIFO
+    axim_to_fifo
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
@@ -264,16 +264,16 @@ module AXIM_To_FIFO_tb();
         m_axim_read_length = 0;                 // AXI Memory Interface read length
         m_axim_read_start = 1'b0;               // Start AXI Memory Interface read operation        
         // Capture simulation waveforms         //---------------------------------------
-        $dumpfile("AXIM_To_FIFO.vcd");          // Specify the VCD file name
-        $dumpvars(0, AXIM_To_FIFO_tb);          // Dump all variables in the testbench
+        $dumpfile("axim_to_fifo.vcd");          // Specify the VCD file name
+        $dumpvars(0, axim_to_fifo_tb);          // Dump all variables in the testbench
         $dumpon;                                // Enable dumping of variables
         //
         $display("Waiting for configuration (AXI) reset deassertion");
         while (m_axim_rstn !== 1'b1) @(posedge m_axim_clk);
-        $display("AXIM_To_FIFO_tb: Configuration reset deasserted");
+        $display("axim_to_fifo_tb: Configuration reset deasserted");
         // Wait for FIFO read reset deassertion
         while (fifo_rrstn !== 1'b1) @(posedge fifo_rclk);
-        $display("AXIM_To_FIFO_tb: FIFO read reset deasserted");
+        $display("axim_to_fifo_tb: FIFO read reset deasserted");
 
         for (int i = 0; i < AXSAMPLE; i = i + 1) begin
             u_AXIM_BRAM.u_SimpleDualPortMemory.mem[i] = {$random(), $random()}; // Initialize BRAM with random data
@@ -292,7 +292,7 @@ module AXIM_To_FIFO_tb();
             begin : TIMEOUT
                 // Timeout logic can be added here if needed
                 #100us; // Example timeout after 100us
-                $display("AXIM_To_FIFO_tb: Timeout reached, terminating testbench.");  
+                $display("axim_to_fifo_tb: Timeout reached, terminating testbench.");  
                 $finish(); // Terminate testbench
             end
         join
@@ -304,10 +304,10 @@ module AXIM_To_FIFO_tb();
         #10us;
         $finish();
     end
-endmodule : AXIM_To_FIFO_tb
+endmodule : axim_to_fifo_tb
                 // Timeout logic can be added here if needed
                 #100us; // Example timeout after 100us
-                $display("AXIM_To_FIFO_tb: Timeout reached, terminating testbench.");  
+                $display("axim_to_fifo_tb: Timeout reached, terminating testbench.");  
                 $finish(); // Terminate testbench
             end
         join
@@ -319,4 +319,4 @@ endmodule : AXIM_To_FIFO_tb
         #10us;
         $finish();
     end
-endmodule : AXIM_To_FIFO_tb
+endmodule : axim_to_fifo_tb
