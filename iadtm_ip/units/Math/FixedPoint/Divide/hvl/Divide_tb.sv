@@ -5,15 +5,15 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM top-level testbench for the Divide IP.
-//              Instantiates a single parameterized Divide DUT connected to
-//              a DivideInterface. The UVM environment drives signed and
+// Description: UVM top-level testbench for the divide IP.
+//              Instantiates a single parameterized divide DUT connected to
+//              a divide_interface. The UVM environment drives signed and
 //              unsigned division stimulus and verifies the quotient
 //              via the scoreboard.
 //-----------------------------------------------------------------------------
-module Divide_tb;
+module divide_tb;
     import uvm_pkg::*;
-    import DivideHDL_pkg::*;
+    import divide_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -23,12 +23,12 @@ module Divide_tb;
     //-------------------------------------------------------------------------
     // Interface
     //-------------------------------------------------------------------------
-    DivideInterface intf();
+    divide_interface intf();
 
     //-------------------------------------------------------------------------
     // DUT Instantiation
     //-------------------------------------------------------------------------
-    Divide #(.D(D)) u_dut (
+    divide #(.D(D)) u_dut (
         .a               ( intf.a               ),
         .b               ( intf.b               ),
         .signed_unsigned ( intf.signed_unsigned ),
@@ -40,15 +40,15 @@ module Divide_tb;
     //-------------------------------------------------------------------------
     initial begin
         // VCD waveform dump
-        $dumpfile("Divide.vcd");
-        $dumpvars(0, Divide_tb);
+        $dumpfile("divide.vcd");
+        $dumpvars(0, divide_tb);
         $dumpon;
 
         // Register interface in config_db for UVM components
-        uvm_config_db#(virtual DivideInterface)::set(uvm_root::get(), "*", "intf", intf);
+        uvm_config_db#(virtual divide_interface)::set(uvm_root::get(), "*", "intf", intf);
 
-        run_test("DivideTest");
+        run_test("divide_test");
     end
 
-endmodule : Divide_tb
+endmodule : divide_tb
 `endif // __DIVIDE_TB__SV

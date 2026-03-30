@@ -6,18 +6,18 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM agent that encapsulates the sequencer, driver, and
-//              monitor for the Divide verification environment.
+//              monitor for the divide verification environment.
 //-----------------------------------------------------------------------------
-class DivideAgent extends uvm_agent;
-    typedef DivideAgent this_type_t;
-    `uvm_component_utils(DivideAgent)
+class divide_agent extends uvm_agent;
+    typedef divide_agent this_type_t;
+    `uvm_component_utils(divide_agent)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    DivideSequencer sqr;
-    DivideDriver    drv;
-    DivideMonitor   mtr;
+    divide_sequencer sqr;
+    divide_driver    drv;
+    divide_monitor   mtr;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,9 +28,9 @@ class DivideAgent extends uvm_agent;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        sqr = DivideSequencer::type_id::create("sqr", this);
-        drv = DivideDriver::type_id::create("drv", this);
-        mtr = DivideMonitor::type_id::create("mtr", this);
+        sqr = divide_sequencer::type_id::create("sqr", this);
+        drv = divide_driver::type_id::create("drv", this);
+        mtr = divide_monitor::type_id::create("mtr", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -38,5 +38,5 @@ class DivideAgent extends uvm_agent;
         drv.seq_item_port.connect(sqr.seq_item_export);
     endfunction : connect_phase
 
-endclass : DivideAgent
+endclass : divide_agent
 `endif // __DIVIDEAGENT__SVH
