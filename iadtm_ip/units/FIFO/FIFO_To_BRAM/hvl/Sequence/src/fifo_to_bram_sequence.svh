@@ -5,7 +5,7 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Sequences for the FIFO_To_BRAM testbench.
+// Description: Sequences for the fifo_to_bram testbench.
 //
 //              FIFOToBRAMDirectedWriteSequence — boundary / corner-case data.
 //
@@ -16,7 +16,7 @@
 //---------------------------------------------------------------------------
 // Directed Write Sequence
 //---------------------------------------------------------------------------
-class FIFOToBRAMDirectedWriteSequence extends uvm_sequence #(FIFOToBRAMWriteSequenceItem);
+class FIFOToBRAMDirectedWriteSequence extends uvm_sequence #(fifo_to_bram_write_sequence_item);
     typedef FIFOToBRAMDirectedWriteSequence this_type_t;
     `uvm_object_utils(FIFOToBRAMDirectedWriteSequence)
 
@@ -27,8 +27,8 @@ class FIFOToBRAMDirectedWriteSequence extends uvm_sequence #(FIFOToBRAMWriteSequ
     endfunction : new
 
     task send(bit [31:0] _rdata);
-        FIFOToBRAMWriteSequenceItem item;
-        item = FIFOToBRAMWriteSequenceItem::type_id::create("item");
+        fifo_to_bram_write_sequence_item item;
+        item = fifo_to_bram_write_sequence_item::type_id::create("item");
         start_item(item);
         item.rdata = _rdata;
         finish_item(item);
@@ -58,7 +58,7 @@ endclass : FIFOToBRAMDirectedWriteSequence
 //---------------------------------------------------------------------------
 // Random Write Sequence
 //---------------------------------------------------------------------------
-class FIFOToBRAMRandomWriteSequence extends uvm_sequence #(FIFOToBRAMWriteSequenceItem);
+class FIFOToBRAMRandomWriteSequence extends uvm_sequence #(fifo_to_bram_write_sequence_item);
     typedef FIFOToBRAMRandomWriteSequence this_type_t;
     `uvm_object_utils(FIFOToBRAMRandomWriteSequence)
 
@@ -69,9 +69,9 @@ class FIFOToBRAMRandomWriteSequence extends uvm_sequence #(FIFOToBRAMWriteSequen
     endfunction : new
 
     virtual task body();
-        FIFOToBRAMWriteSequenceItem item;
+        fifo_to_bram_write_sequence_item item;
         repeat (num_writes) begin
-            item = FIFOToBRAMWriteSequenceItem::type_id::create("item");
+            item = fifo_to_bram_write_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("FIFOToBRAMRandomWriteSequence", "Randomisation failed")

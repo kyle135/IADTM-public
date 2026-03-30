@@ -5,8 +5,8 @@ MAKEFILE_DIRECTORY             := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY             := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-FIFO_TO_BRAM_HDL_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/FIFO_To_BRAM/hdl)
-FIFO_TO_BRAM_HDL_INCLUDE         := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/FIFO_To_BRAM/inc)
+FIFO_TO_BRAM_HDL_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/fifo_to_bram/hdl)
+FIFO_TO_BRAM_HDL_INCLUDE         := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/fifo_to_bram/inc)
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
@@ -14,4 +14,4 @@ export ALL_VERILOG_INCLUDE     += $(FIFO_TO_BRAM_HDL_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES   += \
-	$(FIFO_TO_BRAM_HDL_DIRECTORY)/FIFO_To_BRAM.sv
+	$(FIFO_TO_BRAM_HDL_DIRECTORY)/fifo_to_bram.sv
