@@ -6,15 +6,15 @@ IADTM_VIP_DIRECTORY          := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
 IADTM_IP_DIRECTORY           := $(abspath $(IADTM_IP_DIRECTORY)/../ip)
 #----------------------------------------------------------------------------------------
 # Localism
-DDS_HVL_DIRECTORY            := $(abspath $(IADTM_VIP_DIRECTORY)/units/DDS/hvl)
-DDS_HVL_INCLUDE              := $(abspath $(IADTM_VIP_DIRECTORY)/units/DDS/inc)
+DDS_HVL_DIRECTORY            := $(abspath $(IADTM_VIP_DIRECTORY)/units/dds/hvl)
+DDS_HVL_INCLUDE              := $(abspath $(IADTM_VIP_DIRECTORY)/units/dds/inc)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HVL_FILES += \
-	$(DDS_HVL_DIRECTORY)/DDS_tb.sv
+	$(DDS_HVL_DIRECTORY)/dds_tb.sv
 #----------------------------------------------------------------------------------------
 # Specify VHDL Files
 export ALL_VHDL_HVL_FILES    += ""

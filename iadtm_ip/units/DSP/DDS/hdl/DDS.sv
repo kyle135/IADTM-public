@@ -1,16 +1,16 @@
 //-------------------------------------------------------------------------------------------------
 
 // Engineer:     Kyle D. Gilsdorf
-// Project Name: DDS
-// Module Name:  DDS
+// Project Name: dds
+// Module Name:  dds
 // Description:
-//                    PhaseAccumulator                          WaveMux
+//                    phase_accumulator                          wave_mux
 //                .----------------------.      16x12    .-------------------.           SerDes
 //                |     sample_ram_index |--------/------| sample_ram_index  |       JESD Interface
 // SerDes Clock   |                      |               |                   |       .-------------
 // ---------------|>                     |               |       SerDesReady |<------|
 //                '----------------------'               |       SerDesValid |------>|
-//                     SymbolInterface                   |        SerDesData |------>|
+//                     symbol_interface                   |        SerDesData |------>|
 //                .----------------------.               |                   |       |
 //  P BaseBand    |                      |               |                   |     .-|>
 // -------------->| I        curr_symbol |-------------->| curr_symbol       |     | '-------------
@@ -29,7 +29,7 @@
 import NonCommensurateSampleMapperHDL_pkg::*;
 
 `default_nettype none
-module NonCommensurateSampleMapper
+module non_commensurate_sample_mapper
 #(  //----------------------------------------------------//---------------------------------------
     // Parameters                                         // Descriptions
     //----------------------------------------------------//----------------------------------------
@@ -171,13 +171,13 @@ module NonCommensurateSampleMapper
     //---------------------------------------------------------------------------------------------
     // Module Instances
     //---------------------------------------------------------------------------------------------
-    SymbolInterface
+    symbol_interface
     #(  //----------------------------------------------//-----------------------------------------
         // Parameters                                   // Descriptions
         //----------------------------------------------//-----------------------------------------
         .G_CpC                ( G_CpC                ), // Clocks Per Chip
         .G_CpCW               ( G_CpCW               )) // Clocks Per Chip width in bits
-    SymbolInterface                                     //-----------------------------------------
+    symbol_interface                                     //-----------------------------------------
     (   //----------------------------------------------//-----------------------------------------
         // AXI-Stream Symbol Globals                    // Direction, Size & Descriptions
         //----------------------------------------------//-----------------------------------------
@@ -217,7 +217,7 @@ module NonCommensurateSampleMapper
         .axis_fc_s_curr       ( axis_fc_s_curr       ), // [O][3] AXI-Stream JESD Frame Current Symbol
         .axis_fc_s_next       ( axis_fc_s_next       ));// [O][3] AXI-Stream JESD Frame Next Sybmol
 
-    PhaseAccumulator
+    phase_accumulator
     #(  //----------------------------------------------//-----------------------------------------
         // Parameters                                   // Descriptionss
         //----------------------------------------------//-----------------------------------------
@@ -238,7 +238,7 @@ module NonCommensurateSampleMapper
         //----------------------------------------------//-----------------------------------------
         .axis_fc_phase        ( axis_fc_phase_w        ));// [O][J_S*D_LAW] AXI-Stream SerDes Sample Indices
     
-    WaveMux
+    wave_mux
     #(  //----------------------------------------------//-----------------------------------------
         // Parameters                                   // Descriptions
         //----------------------------------------------//-----------------------------------------
@@ -293,5 +293,5 @@ module NonCommensurateSampleMapper
         .axis_fc_sop          ( axis_fc_sop_w        ), // [O][ 1] AXI-Stream JESD Frame Start of Packet
         .axis_fc_data         ( axis_fc_data_w       ));// [O][J_S*J_Np]
 
-endmodule : NonCommensurateSampleMapper
+endmodule : non_commensurate_sample_mapper
 `default_nettype wire
