@@ -3,7 +3,7 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  APBMemoryInterface_ScoreBoard
+// Module Name:  apb_memory_interface_score_board
 // Description:  UVM ScoreBoard. Receives predicted items from Predictor via
 //               AnalysisIn and actual items from Monitor via AnalysisOut.
 //               For writes: verifies no slave error.
@@ -16,17 +16,17 @@
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_monitor)
 `uvm_analysis_imp_decl(_driver)
-class APBMemoryInterface_ScoreBoard extends uvm_scoreboard;
-    typedef APBMemoryInterface_ScoreBoard this_type_t;
-    `uvm_component_utils(APBMemoryInterface_ScoreBoard)
+class apb_memory_interface_score_board extends uvm_scoreboard;
+    typedef apb_memory_interface_score_board this_type_t;
+    `uvm_component_utils(apb_memory_interface_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    uvm_analysis_imp_monitor #(APBMemoryInterface_SequenceItem, APBMemoryInterface_ScoreBoard) AnalysisOut;
-    uvm_analysis_imp_driver  #(APBMemoryInterface_SequenceItem, APBMemoryInterface_ScoreBoard) AnalysisIn;
-    APBMemoryInterface_SequenceItem seq_item_queue[$];
-    APBMemoryInterface_Config       apb_cfg;
+    uvm_analysis_imp_monitor #(apb_memory_interface_sequence_item, apb_memory_interface_score_board) AnalysisOut;
+    uvm_analysis_imp_driver  #(apb_memory_interface_sequence_item, apb_memory_interface_score_board) AnalysisIn;
+    apb_memory_interface_sequence_item seq_item_queue[$];
+    apb_memory_interface_config       apb_cfg;
 
     //-------------------------------------------------------------------------
     // Statistics
@@ -52,8 +52,8 @@ class APBMemoryInterface_ScoreBoard extends uvm_scoreboard;
         AnalysisOut = new("AnalysisOut", this);
         AnalysisIn  = new("AnalysisIn",  this);
 
-        if (!uvm_config_db#(APBMemoryInterface_Config)::get(this, "", "apb_cfg", apb_cfg))
-            `uvm_fatal("APBMemoryInterface_ScoreBoard", {"Configuration object must be set for ", get_full_name(), ".apb_cfg"});
+        if (!uvm_config_db#(apb_memory_interface_config)::get(this, "", "apb_cfg", apb_cfg))
+            `uvm_fatal("apb_memory_interface_score_board", {"Configuration object must be set for ", get_full_name(), ".apb_cfg"});
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -65,7 +65,7 @@ class APBMemoryInterface_ScoreBoard extends uvm_scoreboard;
     //-------------------------------------------------------------------------
     // write_driver — called by Predictor's expected_port
     //-------------------------------------------------------------------------
-    virtual function void write_driver(input APBMemoryInterface_SequenceItem input_item);
+    virtual function void write_driver(input apb_memory_interface_sequence_item input_item);
         seq_item_queue.push_front(input_item);
     endfunction : write_driver
 
@@ -76,11 +76,11 @@ class APBMemoryInterface_ScoreBoard extends uvm_scoreboard;
     // For reads: compares rdata.
     // For writes: verifies slverr = 0.
     //-------------------------------------------------------------------------
-    virtual function void write_monitor(input APBMemoryInterface_SequenceItem output_item);
-        APBMemoryInterface_SequenceItem expected_item;
+    virtual function void write_monitor(input apb_memory_interface_sequence_item output_item);
+        apb_memory_interface_sequence_item expected_item;
     begin
         if (seq_item_queue.size() == 0) begin
-            `uvm_error("APBMemoryInterface_ScoreBoard", "No predicted item in queue to compare!")
+            `uvm_error("apb_memory_interface_score_board", "No predicted item in queue to compare!")
             fail_count++;
             return;
         end
@@ -91,12 +91,12 @@ class APBMemoryInterface_ScoreBoard extends uvm_scoreboard;
             //─── Write Transaction ───────────────────────────
             write_count++;
             if (output_item.slverr !== expected_item.slverr) begin
-                `uvm_error("APBMemoryInterface_ScoreBoard",
+                `uvm_error("apb_memory_interface_score_board",
                     $sformatf("WRITE @ 0x%03X: slverr mismatch — expected=%0b, actual=%0b",
                         output_item.addr, expected_item.slverr, output_item.slverr))
                 fail_count++;
             end else begin
-                `uvm_info("APBMemoryInterface_ScoreBoard",
+                `uvm_info("apb_memory_interface_score_board",
                     $sformatf("WRITE @ 0x%03X: PASS (wdata=0x%08X, strb=0x%01X)",
                         output_item.addr, output_item.wdata, output_item.strb), UVM_HIGH)
                 pass_count++;
@@ -105,7 +105,7 @@ class APBMemoryInterface_ScoreBoard extends uvm_scoreboard;
             //─── Read Transaction ────────────────────────────
             read_count++;
             if (output_item.rdata !== expected_item.rdata || output_item.slverr !== expected_item.slverr) begin
-                `uvm_error("APBMemoryInterface_ScoreBoard",
+                `uvm_error("apb_memory_interface_score_board",
                     $sformatf("READ  @ 0x%03X: MISMATCH — expected rdata=0x%08X slverr=%0b, actual rdata=0x%08X slverr=%0b",
                         output_item.addr, expected_item.rdata, expected_item.slverr,
                         output_item.rdata, output_item.slverr))
@@ -113,7 +113,7 @@ class APBMemoryInterface_ScoreBoard extends uvm_scoreboard;
                 `uvm_info("actual",   output_item.convert2string(),  UVM_LOW)
                 fail_count++;
             end else begin
-                `uvm_info("APBMemoryInterface_ScoreBoard",
+                `uvm_info("apb_memory_interface_score_board",
                     $sformatf("READ  @ 0x%03X: PASS (rdata=0x%08X)",
                         output_item.addr, output_item.rdata), UVM_HIGH)
                 pass_count++;
@@ -125,7 +125,7 @@ class APBMemoryInterface_ScoreBoard extends uvm_scoreboard;
     virtual function void report_phase(uvm_phase phase);
         `uvm_info(get_type_name(), $sformatf(
             "\n.----------------------------------------------.\n" ,
-              "| APBMemoryInterface Scoreboard Summary        |\n" ,
+              "| apb_memory_interface Scoreboard Summary        |\n" ,
               ":----------------------------------------------:\n" ,
               "| Writes     : %5d                           |\n"  ,  write_count,
               "| Reads      : %5d                           |\n"  ,  read_count,
@@ -135,5 +135,5 @@ class APBMemoryInterface_ScoreBoard extends uvm_scoreboard;
             UVM_LOW)
     endfunction : report_phase
 
-endclass : APBMemoryInterface_ScoreBoard
+endclass : apb_memory_interface_score_board
 `endif // __APBMEMORYINTERFACE_SCOREBOARD__SVH
