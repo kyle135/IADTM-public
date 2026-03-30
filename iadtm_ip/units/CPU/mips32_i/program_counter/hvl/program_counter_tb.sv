@@ -1,0 +1,90 @@
+//-----------------------------------------------------------------------------
+// Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed 
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Description:  Testbench top for program_counter UVM verification.
+//-----------------------------------------------------------------------------
+`timescale 1ns / 1ps
+module program_counter_tb
+#(  //-------------------------------------------------------------------------
+    // Parameter(s)
+    //-------------------------------------------------------------------------
+    parameter integer A  = 32               // Address width in bits
+);
+    import uvm_pkg::*;
+    import mips32_1_hdl_pkg::*;
+    import program_counter_hvl_pkg::*;
+
+    //-------------------------------------------------------------------------
+    // Local TestBench Signals
+    //-------------------------------------------------------------------------
+    bit clk = 1'b1;
+
+    //-------------------------------------------------------------------------
+    // UVM Test Bench Components
+    //-------------------------------------------------------------------------
+    program_counter_config    pc_cfg;
+    program_counter_interface #(
+        .A(A)
+    ) pc_intf(clk);
+
+    //-------------------------------------------------------------------------
+    // Module Instantiation
+    //-------------------------------------------------------------------------
+    program_counter
+    #(  //-----------------------------------------//----------------------------
+        // Parameters                              // Description(s)
+        //-----------------------------------------//----------------------------
+        .A              ( A                ))      // Address width in bits
+    u_program_counter                               //----------------------------
+    (   //-----------------------------------------//----------------------------
+        // Global Signals                          // Direction, Size
+        //-----------------------------------------//----------------------------
+        .clk            ( pc_intf.clk              ), // [I][1]
+        .rstn           ( pc_intf.rstn             ), // [I][1]
+        //-----------------------------------------//----------------------------
+        // Control Signals                         //
+        //-----------------------------------------//----------------------------
+        .instruction    ( pc_intf.instruction      ), // [I][A]
+        .zero           ( pc_intf.zero             ), // [I][1]
+        .jump           ( pc_intf.jump             ), // [I][1]
+        .branch         ( pc_intf.branch           ), // [I][1]
+        .jump_target     ( pc_intf.jump_target       ), // [I][A]
+        //-----------------------------------------//----------------------------
+        // Outputs                                 //
+        //-----------------------------------------//----------------------------
+        .program_counter ( pc_intf.program_counter   ));// [O][A]
+
+    //-------------------------------------------------------------------------
+    // Clock & Reset
+    //-------------------------------------------------------------------------
+    initial forever #5ns clk <= ~clk;
+    initial begin
+        pc_intf.rstn = 1'b0;
+        #10ns;
+        pc_intf.rstn = 1'b1;
+    end
+
+    //-------------------------------------------------------------------------
+    // UVM Test Start
+    //-------------------------------------------------------------------------
+    initial begin
+        // VCD Dumping
+        $dumpfile("program_counter.vcd");
+        $dumpvars(0, program_counter_tb);
+        $dumpon;
+        // Initial Signals
+        clk = 1'b1;
+        // Create UVM Components
+        pc_cfg = new("pc_cfg");
+        uvm_config_db#(virtual program_counter_interface)::set(uvm_root::get(), "*", "pc_intf", pc_intf);
+        uvm_config_db#(program_counter_config)::set(uvm_root::get(), "*", "pc_cfg", pc_cfg);
+        // Start the test
+        run_test("program_counter_test");
+
+        #100ns;
+        $finish();
+    end
+
+endmodule : program_counter_tb
