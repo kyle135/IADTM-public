@@ -1,4 +1,4 @@
-module AXIM_SPI_Master_tb;
+module axim_spi_master_tb;
     //-----------------------------------------------------------------------------------
     // Local Parameters
     //-----------------------------------------------------------------------------------
@@ -31,7 +31,7 @@ module AXIM_SPI_Master_tb;
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    AXIM_SPI_Master
+    axim_spi_master
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
@@ -78,8 +78,8 @@ module AXIM_SPI_Master_tb;
         // Change how time is displayed
         $timeformat(-9, 3, " ns");
         // Dump VCD for waveform viewing
-        $dumpfile("AXIM_SPI_Master.vcd");
-        $dumpvars(0, AXIM_SPI_Master_tb);
+        $dumpfile("axim_spi_master.vcd");
+        $dumpvars(0, axim_spi_master_tb);
         $dumpon;
 
         // Initialize values
@@ -122,4 +122,4 @@ module AXIM_SPI_Master_tb;
         $finish();
     end
 
-endmodule : AXIM_SPI_Master_tb
+endmodule : axim_spi_master_tb
