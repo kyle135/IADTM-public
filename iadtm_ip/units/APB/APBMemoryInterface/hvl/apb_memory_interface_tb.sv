@@ -3,14 +3,14 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  APBMemoryInterface_tb
-// Description:  UVM Testbench top for APBMemoryInterface verification.
-//               Instantiates the DUT (APBMemoryInterface) with a SimpleMemory
+// Module Name:  apb_memory_interface_tb
+// Description:  UVM Testbench top for apb_memory_interface verification.
+//               Instantiates the DUT (apb_memory_interface) with a SimpleMemory
 //               back-end. Uses a UVM dual-top pattern: the Interface bridges
 //               the UVM environment to the DUT ports.
 //-----------------------------------------------------------------------------
 `timescale 1ns / 1ps
-module APBMemoryInterface_tb
+module apb_memory_interface_tb
 #(  //-------------------------------------------------------------------------
     // Parameter(s)
     //-------------------------------------------------------------------------
@@ -21,8 +21,8 @@ module APBMemoryInterface_tb
     parameter integer O = 1                 // Slave Select bus width
 );
     import uvm_pkg::*;
-    import APB_hdl_pkg::*;
-    import APBMemoryInterface_hvl_pkg::*;
+    import apb_hdl_pkg::*;
+    import apb_memory_interface_hvl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local TestBench Signals
@@ -39,15 +39,15 @@ module APBMemoryInterface_tb
     //-------------------------------------------------------------------------
     // UVM Interface
     //-------------------------------------------------------------------------
-    APBMemoryInterface_Config apb_cfg;
-    APBMemoryInterface_Interface #(
+    apb_memory_interface_config apb_cfg;
+    apb_memory_interface_interface #(
         .D(D), .A(A), .B(B), .O(O)
     ) apb_intf(clk);
 
     //-------------------------------------------------------------------------
     // Module Instantiation — DUT
     //-------------------------------------------------------------------------
-    APBMemoryInterface
+    apb_memory_interface
     #(  //------------------------------------//-----------------------------------------
         // Parameter(s)                       // Description(s)
         //------------------------------------//-----------------------------------------
@@ -137,20 +137,20 @@ module APBMemoryInterface_tb
     //-------------------------------------------------------------------------
     initial begin
         // VCD Dumping
-        $dumpfile("APBMemoryInterface.vcd");
-        $dumpvars(0, APBMemoryInterface_tb);
+        $dumpfile("apb_memory_interface.vcd");
+        $dumpvars(0, apb_memory_interface_tb);
         $dumpon;
         // Initial Signals
         clk = 1'b1;
         // Create UVM Components
         apb_cfg = new("apb_cfg");
         uvm_config_db#(apb_vif_t)::set(uvm_root::get(), "*", "apb_intf", apb_intf);
-        uvm_config_db#(APBMemoryInterface_Config)::set(uvm_root::get(), "*", "apb_cfg", apb_cfg);
+        uvm_config_db#(apb_memory_interface_config)::set(uvm_root::get(), "*", "apb_cfg", apb_cfg);
         // Start the test
-        run_test("APBMemoryInterface_Test");
+        run_test("apb_memory_interface_test");
 
         #100ns;
         $finish();
     end
 
-endmodule : APBMemoryInterface_tb
+endmodule : apb_memory_interface_tb

@@ -3,13 +3,13 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  APBMemoryInterface_Interface
-// Description:  UVM Interface for APBMemoryInterface verification.
+// Module Name:  apb_memory_interface_interface
+// Description:  UVM Interface for apb_memory_interface verification.
 //               Wraps all APB and memory-side signals. Provides drive/capture
 //               tasks for the UVM driver and monitor.
 //-----------------------------------------------------------------------------
 `timescale 1ns/1ns
-interface APBMemoryInterface_Interface
+interface apb_memory_interface_interface
 #(  //----------------------------------//-----------------------------------------
     // Parameters                       // Description(s)
     //----------------------------------//-----------------------------------------
@@ -124,4 +124,4 @@ interface APBMemoryInterface_Interface
     end
     endtask : capture_inputs
 
-endinterface : APBMemoryInterface_Interface
+endinterface : apb_memory_interface_interface
