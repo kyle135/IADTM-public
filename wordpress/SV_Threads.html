@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SystemVerilog Threads — It's All Digital To Me</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+<style>
+
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Montserrat:wght@300;400;600;700&display=swap');
+:root{--bg:#f4efe7;--surface:#faf7f2;--s2:#ebe5da;--s3:#ddd5c8;--bdr:#c4b8a6;--bdr-dark:#a89a85;--black:#1a1610;--txt:#332a20;--dim:#6e6354;--mute:#978a7a;--blue:#3d6b7f;--grn:#4a7a52;--org:#9e4a3a;--purp:#6b5278;--yel:#8c7234;--fbg:#f0ebe2}
+*{margin:0;padding:0;box-sizing:border-box}html{scroll-behavior:smooth}
+body{font-family:'EB Garamond','Times New Roman',Georgia,serif;background:var(--bg);color:var(--txt);line-height:1.9;font-size:13pt}
+.progress{position:fixed;top:0;left:0;height:2px;background:linear-gradient(90deg,#888,#ccc,#888);z-index:9999;width:0%%;transition:width .1s}
+.site-header{background:var(--black);text-align:center;padding:50px 24px 45px}
+.site-header .logo-mark{width:60px;height:auto;margin:0 auto 18px;display:block;opacity:.85}
+.site-header h1{font-family:'Cormorant Garamond',serif;font-size:clamp(1.4rem,3.5vw,2.2rem);font-weight:300;color:#e8e2d8;letter-spacing:.25em;text-transform:uppercase}
+.site-header .tagline{font-family:'Montserrat',sans-serif;font-size:9px;letter-spacing:.3em;text-transform:uppercase;color:#7a7264;margin-top:8px}
+.page-title{text-align:center;padding:50px 24px 40px;border-bottom:1px solid var(--bdr)}
+.page-title h2{font-family:'Cormorant Garamond',serif;font-size:clamp(1.8rem,4vw,2.8rem);font-weight:400;color:var(--txt)}
+.page-title .subtitle{font-size:13pt;color:var(--dim);margin-top:8px;font-style:italic}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}.chip{padding:4px 14px;border-radius:20px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--bdr);color:var(--mute);font-family:'Courier New',monospace;background:var(--surface)}
+.toc-btn{position:fixed;top:16px;left:16px;z-index:1001;width:40px;height:40px;border-radius:8px;background:var(--surface);border:1px solid var(--bdr);box-shadow:0 2px 8px rgba(0,0,0,.06);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;color:var(--dim)}.toc-btn:hover{background:var(--txt);color:#fff}.toc-btn svg{width:16px;height:16px;fill:currentColor}
+.toc-nav{position:fixed;top:0;left:-310px;width:290px;height:100vh;background:var(--surface);border-right:1px solid var(--bdr);z-index:1000;transition:left .3s;overflow-y:auto;padding:60px 16px 40px;box-shadow:4px 0 16px rgba(0,0,0,.06)}.toc-nav.open{left:0}
+.toc-nav .nl{font-size:9px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.12em;margin:16px 0 6px 8px;font-family:'Courier New',monospace}
+.toc-nav a{display:block;color:var(--dim);text-decoration:none;padding:4px 10px;border-radius:5px;font-size:12px;transition:all .15s;font-family:'Times New Roman',serif}.toc-nav a:hover{color:var(--txt);background:var(--s2)}.toc-nav a.l1{font-weight:700;color:var(--txt);margin-top:2px}.toc-nav a.l2{padding-left:18px;font-size:11px;color:var(--mute)}
+.container{max-width:820px;margin:0 auto;padding:0 24px 80px}
+.section{margin-top:50px}
+.section-head{display:flex;align-items:baseline;gap:10px;margin-bottom:20px;border-bottom:double 3px var(--bdr-dark);padding-bottom:8px}
+.section-num{font-family:'Cormorant Garamond',serif;font-size:1.6rem;font-weight:700;color:var(--org)}
+.section-head h2{font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:600;font-variant:small-caps;color:var(--txt);letter-spacing:.04em}
+h3{font-family:'Cormorant Garamond',serif;font-size:1.15rem;font-weight:600;margin:30px 0 8px;color:var(--txt);font-style:italic}
+h4{font-family:'EB Garamond',serif;font-size:1rem;font-weight:600;margin:22px 0 8px;font-style:italic;color:var(--dim)}
+p{margin-bottom:14px;text-align:justify;hyphens:auto}
+strong{color:var(--txt);font-weight:700}
+ul,ol{margin:8px 0 14px 24px}li{margin-bottom:5px}
+.section > p:first-of-type::first-letter{font-family:'Cormorant Garamond',serif;float:left;font-size:3.2em;line-height:.78;font-weight:600;padding:0 8px 0 0;color:var(--txt)}
+.definition{margin:16px 0;padding:14px 18px 14px 22px;border-left:3px solid var(--org);background:var(--surface);border-radius:0 4px 4px 0}
+.definition .def-label{font-family:'Cormorant Garamond',serif;font-weight:700;font-variant:small-caps;font-size:11pt;color:var(--org);margin-bottom:4px}
+hr.ornament{border:none;text-align:center;margin:30px 0}hr.ornament::after{content:'§';color:var(--bdr-dark);font-size:14pt;font-family:'EB Garamond',serif}
+.fig{margin:24px 0;border:1px solid var(--bdr);border-radius:4px;background:var(--fbg);overflow:hidden}
+.fig-inner{padding:14px;text-align:center}
+.fig-inner svg{max-width:100%%;height:auto}
+.fig-inner img{max-width:100%%;height:auto;border-radius:2px}
+figcaption{padding:8px 14px;font-size:10pt;color:var(--dim);border-top:1px solid var(--bdr);background:var(--s2);font-style:italic;line-height:1.5}
+.fig-num{font-weight:700;font-style:normal;color:var(--txt)}
+.eq{display:flex;align-items:center;justify-content:space-between;background:var(--surface);border-top:1px solid var(--s3);border-bottom:1px solid var(--s3);padding:10px 20px;margin:14px 0;overflow-x:auto}
+.eq-body{flex:1;text-align:center}.eq-body .katex{font-size:1.05em}
+.eq-num{font-size:10pt;color:var(--mute);flex-shrink:0;margin-left:12px}
+pre{margin:12px 0;border-left:3px solid var(--yel);border-radius:0 4px 4px 0}pre code{display:block}
+.callout{background:var(--surface);border:1px solid var(--bdr);border-radius:8px;padding:14px 18px;margin:16px 0;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.03)}.callout::before{content:attr(data-label);position:absolute;top:-9px;left:12px;background:var(--txt);color:var(--bg);font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;padding:2px 9px;border-radius:3px;font-family:'Courier New',monospace}
+.callout.warn{border-color:var(--org)}.callout.warn::before{background:var(--org)}
+.callout.ok{border-color:var(--grn)}.callout.ok::before{background:var(--grn)}
+.callout.info{border-color:var(--purp)}.callout.info::before{background:var(--purp)}
+.styled-table{width:100%%;border-collapse:collapse;margin:14px 0;font-size:13pt}.styled-table th{background:var(--s2);color:var(--txt);text-align:left;padding:9px 14px;font-weight:700;border-bottom:2px solid var(--bdr-dark);font-size:11pt;font-variant:small-caps;letter-spacing:.04em}.styled-table td{padding:8px 14px;border-bottom:1px solid var(--bdr)}.styled-table tr:hover td{background:var(--s2)}
+.tag{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:700;font-family:'Courier New',monospace;background:var(--s2);border:1px solid var(--bdr);color:var(--txt)}
+.divider{height:1px;background:var(--bdr);margin:32px 0}
+.placeholder{margin:22px 0;border:2px dashed var(--purp);border-radius:10px;padding:24px;background:#f5f0f8;position:relative}
+.placeholder .ph-icon{position:absolute;top:-12px;left:16px;background:var(--purp);color:#fff;font-size:12px;padding:2px 10px;border-radius:4px;font-family:'Courier New',monospace}
+.placeholder .ph-title{font-family:'Cormorant Garamond',serif;font-size:1.1rem;font-weight:600;color:var(--purp);margin-bottom:6px;font-style:italic}
+.placeholder .ph-notes{font-size:11pt;color:var(--dim);line-height:1.7}
+.site-footer{padding:40px 24px 50px;text-align:center;background:var(--bg);border-top:double 3px var(--bdr-dark)}
+.footer-cols{display:flex;justify-content:center;gap:80px;flex-wrap:wrap;margin-bottom:20px}
+.footer-col h4{font-family:'Montserrat',sans-serif;font-weight:700;font-style:italic;font-size:13px;color:var(--txt);margin-bottom:4px}
+.footer-col p{font-size:12px;color:var(--dim);margin:0}
+.footer-copy{font-size:10px;color:var(--mute);letter-spacing:.05em}
+
+</style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/base16/default-dark.min.css">
+<style>
+
+/* Earth-toned dark theme for highlight.js — matching style-guide-v2 palette */
+.hljs{background:#2a2218;color:#d4cbb8;border-radius:0 4px 4px 0;padding:12px 18px;overflow-x:auto;font-family:'Courier New',Courier,monospace;font-size:9.5pt;line-height:1.7}
+.hljs-keyword,.hljs-selector-tag{color:#d4a574;font-weight:700}
+.hljs-type,.hljs-built_in{color:#7eb8c9}
+.hljs-comment{color:#7a9a6b;font-style:italic}
+.hljs-string{color:#c9a86c}
+.hljs-number,.hljs-literal{color:#c08050}
+.hljs-title,.hljs-title\.function{color:#c9b89a;font-weight:700}
+.hljs-variable,.hljs-template-variable{color:#d4cbb8}
+.hljs-attr,.hljs-attribute{color:#b8a68c}
+.hljs-meta,.hljs-meta .hljs-keyword{color:#b88bb4}
+.hljs-symbol,.hljs-bullet{color:#c08050}
+.hljs-regexp{color:#c9a86c}
+.hljs-selector-class,.hljs-selector-id{color:#7eb8c9}
+.hljs-emphasis{font-style:italic}
+.hljs-strong{font-weight:700}
+.hljs-addition{color:#7a9a6b}
+.hljs-deletion{color:#c08050}
+.hljs-section{color:#d4a574;font-weight:700}
+.hljs-name,.hljs-tag{color:#d4a574}
+.hljs-operator{color:#a09888}
+.hljs-punctuation{color:#8a7e6e}
+.hljs-params{color:#d4cbb8}
+.hljs-property{color:#b8a68c}
+
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/verilog.min.js"></script>
+<script>hljs.highlightAll();</script>
+</head>
+<body>
+<div class="progress" id="progressBar"></div>
+<button class="toc-btn" onclick="document.querySelector('.toc-nav').classList.toggle('open')"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></button>
+<nav class="toc-nav">
+  <div class="nl">Fundamentals</div>
+  <a href="#s1" class="l1">I. Thread Overview</a>
+  <a href="#s2" class="l1">II. fork/join Types</a>
+  <a href="#s3" class="l1">III. Timing Behavior</a>
+  <div class="nl">Practical Usage</div>
+  <a href="#s4" class="l1">IV. Spawning Tasks</a>
+  <a href="#s5" class="l1">V. The automatic Keyword</a>
+  <div class="nl">Further Topics</div>
+  <a href="#s6" class="l1">VI. Advanced Patterns</a>
+  <a href="#s7" class="l1">VII. Summary</a>
+</nav>
+<div class="page-title">
+  <h2>SystemVerilog: Threads</h2>
+  <p class="subtitle">Concurrent process execution with fork/join in verification testbenches</p>
+  <div class="chips"><span class="chip">SystemVerilog</span><span class="chip">Verification</span><span class="chip">fork</span><span class="chip">join</span><span class="chip">join_any</span><span class="chip">join_none</span><span class="chip">automatic</span></div>
+</div>
+<main class="container">
+<div class="callout info" data-label="IPC Series Reading Order">
+This page is part of the <strong>Threads &amp; Inter-Process Communication</strong> series. Recommended reading order:<br>
+&#x2460; Threads (fork/join) &#x2192;
+&#x2461; Automatic Variables &#x2192;
+&#x2462; Semaphores &#x2192;
+&#x2463; Events &#x2192;
+&#x2464; Mailboxes &#x2192;
+&#x2465; Building an IPC Test-Bench
+</div>
+
+<div class="section" id="s1"><div class="section-head"><div class="section-num">I</div><h2>Thread Overview</h2></div>
+
+<p>In verification testbenches, we frequently need multiple concurrent processes&mdash;driving stimulus on one port while monitoring another, running a watchdog timer alongside a transaction sequence, or spawning many random test iterations simultaneously. SystemVerilog&rsquo;s <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">fork</code>/<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">join</code> construct provides the mechanism for spawning and synchronizing these concurrent threads.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Thread</div>
+A thread (or process) is an independent flow of execution within a simulation. The <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">fork</code> keyword spawns multiple threads that run concurrently. The join variant determines when the parent process resumes.</div>
+
+<table class="styled-table">
+<tr><th>Join Type</th><th>Parent Resumes When&#x2026;</th><th>Spawned Threads</th></tr>
+<tr><td><code style="font-family:'Courier New'">join</code> (or <code style="font-family:'Courier New'">join_all</code>)</td><td><strong>All</strong> spawned processes complete</td><td>All must finish before parent continues</td></tr>
+<tr><td><code style="font-family:'Courier New'">join_any</code></td><td><strong>Any one</strong> spawned process completes</td><td>Remaining threads continue in background</td></tr>
+<tr><td><code style="font-family:'Courier New'">join_none</code></td><td><strong>Immediately</strong> (does not wait)</td><td>All threads run concurrently with parent</td></tr>
+</table>
+
+<div class="callout info" data-label="join_none Subtlety">With <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">join_none</code>, spawned processes do not start executing until the parent thread executes a <strong>blocking statement</strong> (such as <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">@(posedge clk)</code>, <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">#delay</code>, or <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">wait</code>). The parent must yield control for the children to begin.</div>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Why join_none Children Wait for a Blocking Statement</div><div class="ph-notes">Explain the SystemVerilog scheduling mechanism: all code in the Active region runs until it hits a blocking statement (<code>@</code>, <code>#</code>, <code>wait</code>). With <code>join_none</code>, child threads are <em>queued</em> but don&#x2019;t enter the Active region until the parent yields control by blocking. Illustrate with a simple timeline: parent spawns 3 children, continues non-blocking code, then hits <code>@(posedge clk)</code>&#x2014;only NOW do children begin executing. This connects to the Scheduler Regions placeholder on the Events page.</div></div>
+</div>
+
+<div class="section" id="s2"><div class="section-head"><div class="section-num">II</div><h2>fork/join Types: Spawning Threads</h2></div>
+
+<p>The three join variants produce fundamentally different synchronization patterns. The diagram below shows the flow for each: the fork node spawns three threads, and the join behavior determines when execution continues past the fork block.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 750 380" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp2" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="750" height="380" fill="url(#gp2)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="375" y="18" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">SPAWNING THREADS: THREE JOIN TYPES</text><ellipse cx="125" cy="55" rx="45" ry="18" fill="#3d6b7f22" stroke="#3d6b7f" stroke-width="1.2"/><text x="125" y="59" fill="#3d6b7f" font-size="11" font-weight="700" text-anchor="middle">fork</text><line x1="125" y1="73" x2="90" y2="100" stroke="#3d6b7f" stroke-width="1"/><polygon points="87,97 90,104 93,97" fill="#3d6b7f"/><rect x="65" y="105" width="50" height="60" rx="2" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1"/><line x1="73" y1="120" x2="107" y2="120" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="73" y1="134" x2="107" y2="134" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="73" y1="148" x2="107" y2="148" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="125" y1="73" x2="150" y2="100" stroke="#3d6b7f" stroke-width="1"/><polygon points="147,97 150,104 153,97" fill="#3d6b7f"/><rect x="125" y="105" width="50" height="60" rx="2" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1"/><line x1="133" y1="120" x2="167" y2="120" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="133" y1="134" x2="167" y2="134" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="133" y1="148" x2="167" y2="148" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="125" y1="73" x2="210" y2="100" stroke="#3d6b7f" stroke-width="1"/><polygon points="207,97 210,104 213,97" fill="#3d6b7f"/><rect x="185" y="105" width="50" height="60" rx="2" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1"/><line x1="193" y1="120" x2="227" y2="120" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="193" y1="134" x2="227" y2="134" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="193" y1="148" x2="227" y2="148" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="90" y1="165" x2="125" y2="195" stroke="#3d6b7f" stroke-width="1"/><line x1="150" y1="165" x2="125" y2="195" stroke="#3d6b7f" stroke-width="1"/><line x1="210" y1="165" x2="125" y2="195" stroke="#3d6b7f" stroke-width="1"/><path d="M110,195 L140,195 L133,220 L117,220 Z" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="1"/><line x1="125" y1="220" x2="125" y2="240" stroke="#3d6b7f" stroke-width="1"/><rect x="75" y="246" width="100" height="28" rx="14" fill="#3d6b7f22" stroke="#3d6b7f" stroke-width="1.2"/><text x="125" y="264" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">join [all]</text><text x="125" y="300" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">All threads must</text><text x="125" y="314" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">complete before</text><text x="125" y="328" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">parent resumes</text><ellipse cx="375" cy="55" rx="45" ry="18" fill="#4a7a5222" stroke="#4a7a52" stroke-width="1.2"/><text x="375" y="59" fill="#4a7a52" font-size="11" font-weight="700" text-anchor="middle">fork</text><line x1="375" y1="73" x2="340" y2="100" stroke="#4a7a52" stroke-width="1"/><polygon points="337,97 340,104 343,97" fill="#4a7a52"/><rect x="315" y="105" width="50" height="60" rx="2" fill="#faf7f2" stroke="#4a7a52" stroke-width="1"/><line x1="323" y1="120" x2="357" y2="120" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="323" y1="134" x2="357" y2="134" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="323" y1="148" x2="357" y2="148" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="375" y1="73" x2="400" y2="100" stroke="#4a7a52" stroke-width="1"/><polygon points="397,97 400,104 403,97" fill="#4a7a52"/><rect x="375" y="105" width="50" height="60" rx="2" fill="#faf7f2" stroke="#4a7a52" stroke-width="1"/><line x1="383" y1="120" x2="417" y2="120" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="383" y1="134" x2="417" y2="134" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="383" y1="148" x2="417" y2="148" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="375" y1="73" x2="460" y2="100" stroke="#4a7a52" stroke-width="1"/><polygon points="457,97 460,104 463,97" fill="#4a7a52"/><rect x="435" y="105" width="50" height="60" rx="2" fill="#faf7f2" stroke="#4a7a52" stroke-width="1"/><line x1="443" y1="120" x2="477" y2="120" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="443" y1="134" x2="477" y2="134" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="443" y1="148" x2="477" y2="148" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="340" y1="165" x2="375" y2="195" stroke="#4a7a52" stroke-width="1.5"/><line x1="400" y1="165" x2="375" y2="210" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="3,2"/><line x1="460" y1="165" x2="385" y2="210" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="3,2"/><path d="M360,195 L390,195 L383,220 L367,220 Z" fill="#4a7a5215" stroke="#4a7a52" stroke-width="1"/><line x1="375" y1="220" x2="375" y2="240" stroke="#4a7a52" stroke-width="1"/><text x="340" y="180" fill="#4a7a52" font-size="12" font-weight="700" text-anchor="middle">&#x2713;</text><rect x="325" y="246" width="100" height="28" rx="14" fill="#4a7a5222" stroke="#4a7a52" stroke-width="1.2"/><text x="375" y="264" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">join_any</text><text x="375" y="300" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Parent resumes when</text><text x="375" y="314" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">ANY one thread</text><text x="375" y="328" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">completes</text><ellipse cx="625" cy="55" rx="45" ry="18" fill="#9e4a3a22" stroke="#9e4a3a" stroke-width="1.2"/><text x="625" y="59" fill="#9e4a3a" font-size="11" font-weight="700" text-anchor="middle">fork</text><line x1="625" y1="73" x2="590" y2="100" stroke="#9e4a3a" stroke-width="1"/><polygon points="587,97 590,104 593,97" fill="#9e4a3a"/><rect x="565" y="105" width="50" height="60" rx="2" fill="#faf7f2" stroke="#9e4a3a" stroke-width="1"/><line x1="573" y1="120" x2="607" y2="120" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="573" y1="134" x2="607" y2="134" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="573" y1="148" x2="607" y2="148" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="625" y1="73" x2="650" y2="100" stroke="#9e4a3a" stroke-width="1"/><polygon points="647,97 650,104 653,97" fill="#9e4a3a"/><rect x="625" y="105" width="50" height="60" rx="2" fill="#faf7f2" stroke="#9e4a3a" stroke-width="1"/><line x1="633" y1="120" x2="667" y2="120" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="633" y1="134" x2="667" y2="134" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="633" y1="148" x2="667" y2="148" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="625" y1="73" x2="710" y2="100" stroke="#9e4a3a" stroke-width="1"/><polygon points="707,97 710,104 713,97" fill="#9e4a3a"/><rect x="685" y="105" width="50" height="60" rx="2" fill="#faf7f2" stroke="#9e4a3a" stroke-width="1"/><line x1="693" y1="120" x2="727" y2="120" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="693" y1="134" x2="727" y2="134" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="693" y1="148" x2="727" y2="148" stroke="#6e6354" stroke-width="0.8" stroke-dasharray="4,3"/><line x1="590" y1="165" x2="590" y2="195" stroke="#9e4a3a" stroke-width="1"/><polygon points="587,192 590,199 593,192" fill="#9e4a3a"/><line x1="650" y1="165" x2="650" y2="195" stroke="#9e4a3a" stroke-width="1"/><polygon points="647,192 650,199 653,192" fill="#9e4a3a"/><line x1="710" y1="165" x2="710" y2="195" stroke="#9e4a3a" stroke-width="1"/><polygon points="707,192 710,199 713,192" fill="#9e4a3a"/><rect x="575" y="246" width="100" height="28" rx="14" fill="#9e4a3a22" stroke="#9e4a3a" stroke-width="1.2"/><text x="625" y="264" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">join_none</text><text x="625" y="300" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Parent resumes</text><text x="625" y="314" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">IMMEDIATELY;</text><text x="625" y="328" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">threads run in bg</text></svg>
+</div><figcaption><span class="fig-num">Figure 1.</span> Three fork/join patterns: join [all] waits for every thread through a funnel; join_any resumes when the first thread completes; join_none resumes immediately while threads run in background.</figcaption></figure>
+
+<p>The basic syntax for all three variants:</p>
+
+<pre><code class="language-verilog">fork
+   // Thread 1
+   begin
+      ...
+   end
+   // Thread 2
+   begin
+      ...
+   end
+   // Thread 3
+   begin
+      ...
+   end
+join       // or join_any, or join_none</code></pre>
+
+<div class="callout" data-label="Single Statements">Each statement between <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">fork</code> and <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">join</code> becomes a separate thread. If you want multiple statements in one thread, wrap them in <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">begin...end</code>. Without begin/end, each line is its own thread.</div>
+</div>
+
+<div class="section" id="s3"><div class="section-head"><div class="section-num">III</div><h2>Timing Behavior</h2></div>
+
+<p>The choice of join type directly affects <em>when</em> the parent process resumes. Consider this example: at time 0 we set <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">clk = 0</code>, delay 5 time units, then fork two threads with delays of #5 and #10. After the fork block, we set <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">clk = 1</code>. When does clk become 1?</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 280" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp3" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="720" height="280" fill="url(#gp3)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="360" y="18" fill="#332a20" font-size="11" font-weight="700" text-anchor="middle">TIMING COMPARISON: WHEN DOES clk = 1 EXECUTE?</text><line x1="80" y1="35" x2="80" y2="250" stroke="#c4b8a6" stroke-width="0.5" stroke-dasharray="3,3"/><text x="80" y="30" fill="#978a7a" font-size="8" font-weight="600" text-anchor="middle">t=0</text><line x1="255" y1="35" x2="255" y2="250" stroke="#c4b8a6" stroke-width="0.5" stroke-dasharray="3,3"/><text x="255" y="30" fill="#978a7a" font-size="8" font-weight="600" text-anchor="middle">t=5</text><line x1="430" y1="35" x2="430" y2="250" stroke="#c4b8a6" stroke-width="0.5" stroke-dasharray="3,3"/><text x="430" y="30" fill="#978a7a" font-size="8" font-weight="600" text-anchor="middle">t=10</text><line x1="605" y1="35" x2="605" y2="250" stroke="#c4b8a6" stroke-width="0.5" stroke-dasharray="3,3"/><text x="605" y="30" fill="#978a7a" font-size="8" font-weight="600" text-anchor="middle">t=15</text><text x="40" y="65" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="end">join [all]</text><rect x="80" y="55" width="175" height="18" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width="0.5"/><text x="90" y="68" fill="#6e6354" font-size="7" font-weight="600" text-anchor="start">clk=0</text><rect x="255" y="55" width="10" height="18" rx="2" fill="#3d6b7f30" stroke="#3d6b7f" stroke-width="1"/><text x="260" y="50" fill="#3d6b7f" font-size="7" font-weight="700" text-anchor="middle">fork</text><rect x="257" y="77" width="171" height="14" rx="2" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="0.8"/><text x="342.5" y="87" fill="#3d6b7f" font-size="7" font-weight="600" text-anchor="middle">#5  a=0</text><rect x="257" y="93" width="346" height="14" rx="2" fill="#6b527820" stroke="#6b5278" stroke-width="0.8"/><text x="430.0" y="103" fill="#6b5278" font-size="7" font-weight="600" text-anchor="middle">#10  b=0</text><line x1="605" y1="55" x2="605" y2="110" stroke="#3d6b7f" stroke-width="2"/><polygon points="600,107 605,113 610,107" fill="#3d6b7f"/><rect x="540" y="60" width="170" height="45" rx="4" fill="#3d6b7f10" stroke="#3d6b7f" stroke-width="1"/><text x="625" y="77" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">clk=1 at t=15</text><text x="625" y="95" fill="#6e6354" font-size="7" font-weight="600" text-anchor="middle">Waits for BOTH #5 and #10</text><text x="40" y="137" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="end">join_any</text><rect x="80" y="127" width="175" height="18" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width="0.5"/><text x="90" y="140" fill="#6e6354" font-size="7" font-weight="600" text-anchor="start">clk=0</text><rect x="255" y="127" width="10" height="18" rx="2" fill="#4a7a5230" stroke="#4a7a52" stroke-width="1"/><text x="260" y="122" fill="#4a7a52" font-size="7" font-weight="700" text-anchor="middle">fork</text><rect x="257" y="149" width="171" height="14" rx="2" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="0.8"/><text x="342.5" y="159" fill="#3d6b7f" font-size="7" font-weight="600" text-anchor="middle">#5  a=0</text><rect x="257" y="165" width="346" height="14" rx="2" fill="#6b527820" stroke="#6b5278" stroke-width="0.8"/><text x="430.0" y="175" fill="#6b5278" font-size="7" font-weight="600" text-anchor="middle">#10  b=0</text><line x1="430" y1="127" x2="430" y2="182" stroke="#4a7a52" stroke-width="2"/><polygon points="425,179 430,185 435,179" fill="#4a7a52"/><rect x="540" y="132" width="170" height="45" rx="4" fill="#4a7a5210" stroke="#4a7a52" stroke-width="1"/><text x="625" y="149" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">clk=1 at t=10</text><text x="625" y="167" fill="#6e6354" font-size="7" font-weight="600" text-anchor="middle">Waits for FIRST (#5 finishes)</text><text x="40" y="209" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="end">join_none</text><rect x="80" y="199" width="175" height="18" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width="0.5"/><text x="90" y="212" fill="#6e6354" font-size="7" font-weight="600" text-anchor="start">clk=0</text><rect x="255" y="199" width="10" height="18" rx="2" fill="#9e4a3a30" stroke="#9e4a3a" stroke-width="1"/><text x="260" y="194" fill="#9e4a3a" font-size="7" font-weight="700" text-anchor="middle">fork</text><rect x="257" y="221" width="171" height="14" rx="2" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="0.8"/><text x="342.5" y="231" fill="#3d6b7f" font-size="7" font-weight="600" text-anchor="middle">#5  a=0</text><rect x="257" y="237" width="346" height="14" rx="2" fill="#6b527820" stroke="#6b5278" stroke-width="0.8"/><text x="430.0" y="247" fill="#6b5278" font-size="7" font-weight="600" text-anchor="middle">#10  b=0</text><line x1="255" y1="199" x2="255" y2="254" stroke="#9e4a3a" stroke-width="2"/><polygon points="250,251 255,257 260,251" fill="#9e4a3a"/><rect x="540" y="204" width="170" height="45" rx="4" fill="#9e4a3a10" stroke="#9e4a3a" stroke-width="1"/><text x="625" y="221" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">clk=1 at t=5</text><text x="625" y="239" fill="#6e6354" font-size="7" font-weight="600" text-anchor="middle">Does NOT wait at all</text></svg>
+</div><figcaption><span class="fig-num">Figure 2.</span> Timing comparison: join [all] waits for both threads (clk=1 at t=15); join_any waits for the first (t=10); join_none does not wait (t=5). Thread timelines and the clk=1 marker show the difference.</figcaption></figure>
+
+<h3>fork/join [all]</h3>
+<p>The parent blocks until <strong>both</strong> threads complete. Thread A finishes at t=10 (#5 fork + #5), Thread B at t=15 (#5 fork + #10). The parent resumes at t=15.</p>
+
+<pre><code class="language-verilog">initial begin
+   clk = 0;
+   #5
+   fork
+      #5  a = 0;    // completes at t=10
+      #10 b = 0;    // completes at t=15
+   join                // parent waits for BOTH
+   clk = 1;            // executes at t=15
+end</code></pre>
+
+<hr class="ornament">
+
+<h3>fork/join_any</h3>
+<p>The parent blocks until <strong>any one</strong> thread completes. Thread A finishes first at t=10. The parent resumes at t=10; Thread B continues in the background.</p>
+
+<pre><code class="language-verilog">initial begin
+   clk = 0;
+   #5
+   fork
+      #5  a = 0;    // completes at t=10 &#x2190; first!
+      #10 b = 0;    // completes at t=15 (still running)
+   join_any            // parent resumes when FIRST completes
+   clk = 1;            // executes at t=10
+end</code></pre>
+
+<hr class="ornament">
+
+<h3>fork/join_none</h3>
+<p>The parent does <strong>not wait at all</strong>. It immediately continues to the next statement after the fork. Both threads are spawned but start running only when the parent hits a blocking statement.</p>
+
+<pre><code class="language-verilog">initial begin
+   clk = 0;
+   #5
+   fork
+      #5  a = 0;    // spawned, starts when parent blocks
+      #10 b = 0;    // spawned, starts when parent blocks
+   join_none            // parent does NOT wait
+   clk = 1;            // executes at t=5 (immediately!)
+end</code></pre>
+</div>
+
+<div class="section" id="s4"><div class="section-head"><div class="section-num">IV</div><h2>Spawning Tasks in Loops</h2></div>
+
+<p>A common verification pattern is to spawn many test iterations using a <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">for</code> loop with <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">fork...join_none</code>. Each iteration creates a new thread that calls a task with random inputs. But this introduces a subtle and dangerous problem.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 240" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp4" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="720" height="240" fill="url(#gp4)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="360" y="18" fill="#332a20" font-size="11" font-weight="700" text-anchor="middle">THE PROBLEM: SHARED STATIC VARIABLES IN TASKS</text><rect x="30" y="40" width="140" height="45" rx="5" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.2"/><text x="100" y="58" fill="#3d6b7f" font-size="9" font-weight="700" text-anchor="middle">Thread 0</text><text x="100" y="75" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">compute_div()</text><line x1="100" y1="85" x2="360" y2="130" stroke="#3d6b7f" stroke-width="1" stroke-dasharray="3,2"/><rect x="200" y="40" width="140" height="45" rx="5" fill="#faf7f2" stroke="#4a7a52" stroke-width="1.2"/><text x="270" y="58" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">Thread 1</text><text x="270" y="75" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">compute_div()</text><line x1="270" y1="85" x2="360" y2="130" stroke="#4a7a52" stroke-width="1" stroke-dasharray="3,2"/><rect x="370" y="40" width="140" height="45" rx="5" fill="#faf7f2" stroke="#6b5278" stroke-width="1.2"/><text x="440" y="58" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">Thread 2</text><text x="440" y="75" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">compute_div()</text><line x1="440" y1="85" x2="360" y2="130" stroke="#6b5278" stroke-width="1" stroke-dasharray="3,2"/><rect x="540" y="40" width="140" height="45" rx="5" fill="#faf7f2" stroke="#9e4a3a" stroke-width="1.2"/><text x="610" y="58" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">Thread 3</text><text x="610" y="75" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">compute_div()</text><line x1="610" y1="85" x2="360" y2="130" stroke="#9e4a3a" stroke-width="1" stroke-dasharray="3,2"/><rect x="260" y="130" width="200" height="50" rx="5" fill="#9e4a3a15" stroke="#9e4a3a" stroke-width="1.5"/><text x="360" y="150" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">STATIC local variables</text><text x="360" y="168" fill="#332a20" font-size="9" font-weight="600" text-anchor="middle">q, r, i (ONE copy shared!)</text><rect x="60" y="200" width="600" height="30" rx="4" fill="#9e4a3a08" stroke="#9e4a3a" stroke-width="1"/><text x="360" y="220" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">&#x26A0; All threads read/write the SAME q, r, i &#x2192; data corruption!</text></svg>
+</div><figcaption><span class="fig-num">Figure 3.</span> The problem: four threads all call compute_div_task, but without the automatic keyword, the task&#x2019;s local variables (q, r, i) are static&mdash;shared by all instances&mdash;causing data corruption.</figcaption></figure>
+
+<pre><code class="language-verilog">task compute_div_task(
+   input integer  a, input integer  b,
+   output integer q, output integer r);
+   begin
+      q = 0;  r = 0;
+      for (int i = 31; i >= 0; i--) begin
+         @(posedge clk);
+         r = r &lt;&lt; 1;
+         @(posedge clk);
+         r = r + a[i];
+         if (r >= b) begin
+            @(posedge clk);
+            r = r - b;
+            q[i] = 1;
+         end
+      end
+   end
+endtask : compute_div_task</code></pre>
+
+<pre><code class="language-verilog">initial begin
+   for (int j = 0; j &lt; NUM_TESTS; j = j + 1) begin
+      fork
+         begin
+            @(posedge clk) go[j] = 1;
+            a[j] = $random();
+            b[j] = $random();
+            compute_div(a[j], b[j], q[j], r[j]);
+            while(~done[j]) @(posedge clk);
+         end
+      join_none;
+   end
+end</code></pre>
+
+<div class="callout warn" data-label="Shared State">Without <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">automatic</code>, Verilog tasks use <strong>static</strong> storage by default. All forked instances share the same copy of local variables q, r, and i. Each thread overwrites the others&rsquo; intermediate results.</div>
+</div>
+
+<div class="section" id="s5"><div class="section-head"><div class="section-num">V</div><h2>The automatic Keyword</h2></div>
+
+<p>The solution is to declare the task as <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">task automatic</code>. This ensures each forked instance gets its own private copy of all local variables, just like automatic (stack-allocated) variables in C.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 240" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp5" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="720" height="240" fill="url(#gp5)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="360" y="18" fill="#332a20" font-size="11" font-weight="700" text-anchor="middle">THE SOLUTION: task automatic</text><rect x="30" y="40" width="140" height="75" rx="5" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.2"/><text x="100" y="58" fill="#3d6b7f" font-size="9" font-weight="700" text-anchor="middle">Thread 0</text><text x="100" y="75" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">compute_div()</text><rect x="40" y="85" width="120" height="22" rx="3" fill="#4a7a5211" stroke="#4a7a52" stroke-width="0.8"/><text x="100" y="100" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle">own q, r, i</text><rect x="200" y="40" width="140" height="75" rx="5" fill="#faf7f2" stroke="#4a7a52" stroke-width="1.2"/><text x="270" y="58" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">Thread 1</text><text x="270" y="75" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">compute_div()</text><rect x="210" y="85" width="120" height="22" rx="3" fill="#4a7a5211" stroke="#4a7a52" stroke-width="0.8"/><text x="270" y="100" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle">own q, r, i</text><rect x="370" y="40" width="140" height="75" rx="5" fill="#faf7f2" stroke="#6b5278" stroke-width="1.2"/><text x="440" y="58" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">Thread 2</text><text x="440" y="75" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">compute_div()</text><rect x="380" y="85" width="120" height="22" rx="3" fill="#4a7a5211" stroke="#4a7a52" stroke-width="0.8"/><text x="440" y="100" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle">own q, r, i</text><rect x="540" y="40" width="140" height="75" rx="5" fill="#faf7f2" stroke="#9e4a3a" stroke-width="1.2"/><text x="610" y="58" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">Thread 3</text><text x="610" y="75" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">compute_div()</text><rect x="550" y="85" width="120" height="22" rx="3" fill="#4a7a5211" stroke="#4a7a52" stroke-width="0.8"/><text x="610" y="100" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle">own q, r, i</text><rect x="60" y="135" width="600" height="40" rx="4" fill="#4a7a5208" stroke="#4a7a52" stroke-width="1"/><text x="360" y="152" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">task automatic: each forked instance gets its OWN copy of local variables.</text><text x="360" y="168" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">No sharing, no corruption. This is the standard pattern for forked verification tasks.</text><rect x="60" y="190" width="600" height="40" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/><text x="360" y="208" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">For the DUT itself, use generate to create NUM_DIV instances (i_dut[0]...i_dut[N-1]),</text><text x="360" y="222" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">or use a semaphore to serialize access to a single DUT (see Semaphores page).</text></svg>
+</div><figcaption><span class="fig-num">Figure 4.</span> With task automatic, each forked thread gets its own copy of local variables (q, r, i). No sharing, no corruption. For the DUT itself, either use generate for multiple instances or semaphores for serialized access.</figcaption></figure>
+
+<pre><code class="language-verilog">task automatic compute_div_task(
+   input integer  a, input integer  b,
+   output integer q, output integer r);
+   begin
+      q = 0;  r = 0;    // Each thread has its own q, r
+      for (int i = 31; i >= 0; i--) begin
+         @(posedge clk);
+         r = r &lt;&lt; 1;
+         @(posedge clk);
+         r = r + a[i];
+         if (r >= b) begin
+            @(posedge clk);
+            r = r - b;
+            q[i] = 1;
+         end
+      end
+   end
+endtask : compute_div_task</code></pre>
+
+<div class="definition"><div class="def-label">Definition &mdash; static vs. automatic</div>
+<strong>Static</strong> (default for tasks/functions): one copy of local variables shared across all calls. Persists between calls. <strong>Automatic</strong>: each call/instance gets its own copy, allocated on entry and destroyed on exit. In a <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">program</code> block, tasks are automatic by default.</div>
+
+<p>For the DUT itself, if each thread needs its own hardware instance, use a <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">generate</code> block to create multiple DUT instances:</p>
+
+<pre><code class="language-verilog">genvar i;
+generate
+   for (int i = 0; i &lt; NUM_DIV; i = i + 1)
+      my_div_implementation
+         i_dut (.clk    (clk),
+                .reset_n(reset_n),
+                .a      (a[i]),
+                .b      (b[i]));
+endgenerate</code></pre>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Generate-for Multiple DUT Instances Diagram</div><div class="ph-notes">Diagram showing compute_div_task at the top connected to N DUT instances (i_dut[0], i_dut[1], ..., i_dut[NUM_DIV-1]) below, each with its own a[i] and b[i] ports. Faithfully recreate the architecture from slide 8 of 06_Threads.pptx showing the task-to-DUT fan-out pattern.</div></div>
+
+<div class="callout" data-label="Two Solutions">If you have <strong>multiple DUT instances</strong> (via generate), each thread drives its own instance&mdash;no contention. If you have a <strong>single shared DUT</strong>, use a <strong>semaphore</strong> to serialize access (see the Semaphores page).</div>
+</div>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">The process Class: Fine-Grain Thread Control</div><div class="ph-notes">SystemVerilog provides the <code>process</code> class for programmatic control over threads. Cover the API: <code>.status()</code> returns FINISHED/RUNNING/WAITING/SUSPENDED/KILLED, <code>.kill()</code> terminates a thread, <code>.await()</code> blocks until the process finishes, <code>.suspend()</code> and <code>.resume()</code> for pausing. Show practical patterns: (1) a watchdog timer using <code>fork...join_any</code> + <code>disable fork</code>, (2) tracking spawned threads in an array and calling <code>.await()</code> on all of them, (3) using <code>.status()</code> to implement a thread pool.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Thread Safety: What Can Be Shared?</div><div class="ph-notes">Students from software backgrounds need clear rules about what is safe to share between SystemVerilog threads. Cover: (1) <strong>Safe</strong>: mailboxes, semaphores, events (built-in synchronization). (2) <strong>Unsafe without protection</strong>: any shared variable (especially static variables), DUT signal drives. (3) <strong>Debugging thread issues</strong>: use <code>$display</code> with <code>%t</code> for timestamps, <code>$sformatf</code> for identifying which thread is active, and <code>process::self()</code> to get the current thread handle.</div></div>
+
+<hr class="ornament">
+
+<div class="section" id="s6"><div class="section-head"><div class="section-num">VI</div><h2>Advanced Patterns</h2></div>
+
+<h3>disable fork &amp; wait fork</h3>
+
+<p>After spawning threads with <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">join_none</code>, the parent often needs to either <strong>wait for all children to finish</strong> or <strong>kill them when they&#x2019;re no longer needed</strong>. SystemVerilog provides two constructs for this.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 360" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace">
+<defs><pattern id="gpdf1" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs>
+<rect width="720" height="360" fill="url(#gpdf1)" rx="4" stroke="#c4b8a6" stroke-width=".5"/>
+<text x="360" y="18" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">wait fork AND disable fork LIFECYCLE</text>
+
+<!-- Timeline labels -->
+<text x="45" y="50" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="end">Parent</text>
+<text x="45" y="95" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="end">Child A</text>
+<text x="45" y="140" fill="#6b5278" font-size="10" font-weight="700" text-anchor="end">Child B</text>
+<text x="45" y="185" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="end">Child C</text>
+
+<!-- Timelines -->
+<line x1="55" y1="46" x2="700" y2="46" stroke="#c4b8a6" stroke-width=".5"/>
+<line x1="55" y1="91" x2="700" y2="91" stroke="#c4b8a6" stroke-width=".5"/>
+<line x1="55" y1="136" x2="700" y2="136" stroke="#c4b8a6" stroke-width=".5"/>
+<line x1="55" y1="181" x2="700" y2="181" stroke="#c4b8a6" stroke-width=".5"/>
+
+<!-- SCENARIO 1: wait fork (top half) -->
+<text x="360" y="35" fill="#332a20" font-size="10" font-weight="700" text-anchor="middle">SCENARIO 1: wait fork</text>
+
+<!-- Parent: fork, do other work, wait fork, continue -->
+<rect x="55" y="38" width="60" height="16" rx="3" fill="#3d6b7f25" stroke="#3d6b7f" stroke-width="1"/>
+<text x="85" y="50" fill="#3d6b7f" font-size="7" font-weight="700" text-anchor="middle">fork</text>
+
+<rect x="120" y="38" width="100" height="16" rx="3" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width=".8"/>
+<text x="170" y="50" fill="#3d6b7f" font-size="7" font-weight="600" text-anchor="middle">other work...</text>
+
+<rect x="225" y="38" width="70" height="16" rx="3" fill="#8c723425" stroke="#8c7234" stroke-width="1.2"/>
+<text x="260" y="50" fill="#8c7234" font-size="7" font-weight="700" text-anchor="middle">wait fork</text>
+
+<!-- Parent blocked waiting -->
+<rect x="300" y="38" width="160" height="16" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width=".6" stroke-dasharray="3,2"/>
+<text x="380" y="50" fill="#6e6354" font-size="7" font-weight="600" text-anchor="middle">&#x23F3; blocked until all done</text>
+
+<!-- Parent resumes -->
+<rect x="465" y="38" width="80" height="16" rx="3" fill="#3d6b7f25" stroke="#3d6b7f" stroke-width="1"/>
+<text x="505" y="50" fill="#3d6b7f" font-size="7" font-weight="700" text-anchor="middle">continues!</text>
+
+<!-- Child A: runs, finishes early -->
+<rect x="55" y="83" width="140" height="16" rx="3" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1"/>
+<text x="125" y="95" fill="#4a7a52" font-size="7" font-weight="600" text-anchor="middle">running...</text>
+<text x="200" y="95" fill="#4a7a52" font-size="8" font-weight="700">&#x2713;</text>
+
+<!-- Child B: runs longer -->
+<rect x="55" y="128" width="300" height="16" rx="3" fill="#6b527820" stroke="#6b5278" stroke-width="1"/>
+<text x="205" y="140" fill="#6b5278" font-size="7" font-weight="600" text-anchor="middle">running (longer)...</text>
+<text x="360" y="140" fill="#6b5278" font-size="8" font-weight="700">&#x2713;</text>
+
+<!-- Child C: runs longest -->
+<rect x="55" y="173" width="400" height="16" rx="3" fill="#9e4a3a20" stroke="#9e4a3a" stroke-width="1"/>
+<text x="255" y="185" fill="#9e4a3a" font-size="7" font-weight="600" text-anchor="middle">running (longest)...</text>
+<text x="460" y="185" fill="#9e4a3a" font-size="8" font-weight="700">&#x2713;</text>
+
+<!-- Vertical line showing when last child finishes -->
+<line x1="460" y1="35" x2="460" y2="195" stroke="#8c7234" stroke-width="1.5" stroke-dasharray="4,2"/>
+<text x="462" y="205" fill="#8c7234" font-size="7" font-weight="700" text-anchor="start">all done!</text>
+
+<!-- DIVIDER -->
+<line x1="55" y1="220" x2="700" y2="220" stroke="#c4b8a6" stroke-width="1"/>
+
+<!-- SCENARIO 2: disable fork (bottom half) -->
+<text x="360" y="238" fill="#332a20" font-size="10" font-weight="700" text-anchor="middle">SCENARIO 2: fork...join_any + disable fork</text>
+
+<!-- Parent timeline -->
+<text x="45" y="260" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="end">Parent</text>
+<text x="45" y="295" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="end">DUT txn</text>
+<text x="45" y="330" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="end">Watchdog</text>
+
+<line x1="55" y1="256" x2="700" y2="256" stroke="#c4b8a6" stroke-width=".5"/>
+<line x1="55" y1="291" x2="700" y2="291" stroke="#c4b8a6" stroke-width=".5"/>
+<line x1="55" y1="326" x2="700" y2="326" stroke="#c4b8a6" stroke-width=".5"/>
+
+<!-- fork...join_any -->
+<rect x="55" y="248" width="55" height="16" rx="3" fill="#3d6b7f25" stroke="#3d6b7f" stroke-width="1"/>
+<text x="82" y="260" fill="#3d6b7f" font-size="7" font-weight="700" text-anchor="middle">fork</text>
+
+<!-- join_any: parent blocks until first child finishes -->
+<rect x="115" y="248" width="185" height="16" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width=".6" stroke-dasharray="3,2"/>
+<text x="207" y="260" fill="#6e6354" font-size="7" font-weight="600" text-anchor="middle">&#x23F3; join_any (wait for first)</text>
+
+<!-- DUT transaction finishes first -->
+<rect x="55" y="283" width="240" height="16" rx="3" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1"/>
+<text x="175" y="295" fill="#4a7a52" font-size="7" font-weight="600" text-anchor="middle">DUT transaction running...</text>
+<text x="300" y="295" fill="#4a7a52" font-size="8" font-weight="700">&#x2713; done!</text>
+
+<!-- Watchdog still running when DUT finishes -->
+<rect x="55" y="318" width="240" height="16" rx="3" fill="#9e4a3a20" stroke="#9e4a3a" stroke-width="1"/>
+<text x="175" y="330" fill="#9e4a3a" font-size="7" font-weight="600" text-anchor="middle">#timeout watchdog...</text>
+
+<!-- disable fork kills watchdog -->
+<rect x="305" y="248" width="85" height="16" rx="3" fill="#9e4a3a30" stroke="#9e4a3a" stroke-width="1.2"/>
+<text x="347" y="260" fill="#9e4a3a" font-size="7" font-weight="700" text-anchor="middle">disable fork</text>
+
+<!-- Watchdog killed -->
+<line x1="305" y1="326" x2="305" y2="318" stroke="#9e4a3a" stroke-width="2"/>
+<text x="315" y="330" fill="#9e4a3a" font-size="7" font-weight="700" text-anchor="start">&#x2717; killed</text>
+<rect x="298" y="318" width="100" height="16" rx="3" fill="#9e4a3a10" stroke="#9e4a3a" stroke-width=".8" stroke-dasharray="3,2"/>
+
+<!-- Parent continues -->
+<rect x="395" y="248" width="80" height="16" rx="3" fill="#3d6b7f25" stroke="#3d6b7f" stroke-width="1"/>
+<text x="435" y="260" fill="#3d6b7f" font-size="7" font-weight="700" text-anchor="middle">continues!</text>
+
+<!-- Vertical trigger line -->
+<line x1="300" y1="235" x2="300" y2="340" stroke="#4a7a52" stroke-width="1.5" stroke-dasharray="4,2"/>
+</svg>
+</div><figcaption><span class="fig-num">Figure 5.</span> Top: <code>wait fork</code> blocks the parent until all three children complete, then resumes. Bottom: <code>fork...join_any</code> resumes when the DUT transaction finishes first; <code>disable fork</code> then kills the still-running watchdog timer.</figcaption></figure>
+
+<div class="definition"><div class="def-label">Definition &mdash; wait fork</div>
+<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">wait fork</code> blocks the calling process until <strong>all</strong> child processes spawned by any prior <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">fork</code> in the current scope have completed. It is the complement of <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">join_none</code>&mdash;spawn now, synchronize later.</div>
+
+<h4>Pattern: Spawn N Tests, Then Synchronize</h4>
+
+<pre><code class="language-verilog">initial begin
+   // Spawn N independent test threads
+   for (int j = 0; j &lt; NUM_TESTS; j++) begin
+      fork
+         automatic int k = j;    // capture loop variable
+         begin
+            run_test(k);
+         end
+      join_none;
+   end
+
+   // Do other setup work while threads run...
+   configure_scoreboard();
+
+   // Now wait for ALL spawned threads to complete
+   wait fork;
+
+   // All tests done &mdash; check results
+   $display("All %0d tests completed", NUM_TESTS);
+   check_final_results();
+end</code></pre>
+
+<div class="callout" data-label="Scope">
+<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">wait fork</code> waits for all children spawned by <em>any</em> fork in the current process, not just the most recent one. If you need finer control, use process handles (see Advanced Patterns below).</div>
+
+<hr class="ornament">
+
+<div class="definition"><div class="def-label">Definition &mdash; disable fork</div>
+<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">disable fork</code> terminates <strong>all</strong> active child processes spawned by the calling process. Terminated processes stop immediately&mdash;any pending blocking statements are abandoned. This is typically used after <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">join_any</code> to kill the &ldquo;losers&rdquo; of a race.</div>
+
+<h4>Pattern: Timeout Watchdog</h4>
+
+<p>The most common use of <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">disable fork</code> is the timeout pattern: race a DUT operation against a watchdog timer. Whichever finishes first wins; the other is killed.</p>
+
+<pre><code class="language-verilog">task run_with_timeout(int timeout_cycles);
+   fork
+      begin  // Thread 1: the actual DUT operation
+         @(posedge clk) go = 1;
+         @(posedge clk) go = 0;
+         wait(done);                  // wait for DUT to finish
+      end
+      begin  // Thread 2: watchdog timer
+         repeat(timeout_cycles) @(posedge clk);
+         $fatal("ERROR: DUT timed out after %0d cycles!", timeout_cycles);
+      end
+   join_any              // resume when EITHER finishes
+
+   disable fork;         // kill the loser
+endtask</code></pre>
+
+<p>If the DUT finishes first, <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">join_any</code> unblocks and <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">disable fork</code> kills the watchdog. If the watchdog fires first, <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">$fatal</code> terminates the simulation before <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">disable fork</code> is even reached.</p>
+
+<div class="callout warn" data-label="Danger: Scope of disable fork">
+<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">disable fork</code> kills <strong>ALL</strong> active children of the calling process&mdash;not just the ones from the most recent fork. If you have other threads still running from earlier forks, they will be killed too. To limit the blast radius, wrap the fork + disable fork in a <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">begin...end</code> block inside its own <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">fork...join</code>:</div>
+
+<pre><code class="language-verilog">// Safe pattern: isolate disable fork scope
+fork begin
+   fork
+      begin /* DUT operation */ end
+      begin /* watchdog */      end
+   join_any
+   disable fork;     // only kills children of THIS begin...end
+end join</code></pre>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">fine_fork: Controlling Individual Threads</div><div class="ph-notes">Demonstrate using process handles to control individual threads: <code>process::self()</code> to get the current process handle, <code>p.kill()</code> to terminate a specific thread, and <code>p.status()</code> to check if a thread is still running. Show a practical example: spawning a watchdog timer alongside a DUT transaction, and killing the watchdog when the transaction completes.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Loop Variable Capture in fork/join_none</div><div class="ph-notes">Explain the classic pitfall: a for loop with <code>fork...join_none</code> where all threads end up capturing the <em>final</em> value of the loop variable instead of their intended iteration value. Show the problem, explain why it happens (all threads share the same static loop variable), and present the fix: use <code>automatic</code> variables inside the fork block to capture each iteration&#x2019;s value. Include a before/after diagram showing the variable capture behavior.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Threads and the SystemVerilog Scheduler</div><div class="ph-notes">Explain how threads interact with the SystemVerilog simulation scheduler. Cover the difference between <code>initial</code> blocks (start at time 0), <code>always</code> blocks (repeat forever), and forked processes. Discuss how <code>#0</code> delays affect thread scheduling, and why <code>join_none</code> children don&#x2019;t start until the parent executes a blocking statement. Include a scheduler timeline diagram.</div></div>
+</div>
+
+<div class="section" id="s7"><div class="section-head"><div class="section-num">VII</div><h2>Summary</h2></div>
+
+<p>SystemVerilog threads provide the foundation for concurrent verification testbenches. The three join variants give precise control over synchronization.</p>
+
+<table class="styled-table">
+<tr><th>Construct</th><th>Parent Behavior</th><th>Use Case</th></tr>
+<tr><td><code style="font-family:'Courier New'">fork...join</code></td><td>Blocks until ALL threads finish</td><td>Parallel stimulus that must all complete before checking</td></tr>
+<tr><td><code style="font-family:'Courier New'">fork...join_any</code></td><td>Blocks until ANY thread finishes</td><td>Race between DUT response and timeout watchdog</td></tr>
+<tr><td><code style="font-family:'Courier New'">fork...join_none</code></td><td>Does not block at all</td><td>Background monitoring, spawning N independent tests</td></tr>
+<tr><td><code style="font-family:'Courier New'">task automatic</code></td><td>N/A</td><td>Each forked call gets private local variables</td></tr>
+<tr><td><code style="font-family:'Courier New'">wait fork</code></td><td>Blocks until all children finish</td><td>Synchronize after join_none loop</td></tr>
+<tr><td><code style="font-family:'Courier New'">disable fork</code></td><td>Kills all child threads</td><td>Clean up after join_any (kill losers)</td></tr>
+</table>
+
+<div class="callout" data-label="Key Takeaways">
+&#x2022; Always use <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">task automatic</code> for tasks called from forked threads<br>
+&#x2022; With <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">join_none</code>, spawned threads start only when the parent hits a blocking statement<br>
+&#x2022; For shared DUT access, use semaphores (see Semaphores page) or generate multiple instances<br>
+&#x2022; Use <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">wait fork</code> after a <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">join_none</code> loop to synchronize before finishing
+</div>
+</main>
+<script>
+window.addEventListener('scroll',()=>{const s=document.documentElement,p=(s.scrollTop||document.body.scrollTop)/((s.scrollHeight||document.body.scrollHeight)-s.clientHeight)*100;document.getElementById('progressBar').style.width=p+'%'});
+</script>
+</body>
+</html>

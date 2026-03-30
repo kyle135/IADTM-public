@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SystemVerilog Semaphores — It's All Digital To Me</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+<style>
+
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Montserrat:wght@300;400;600;700&display=swap');
+:root{--bg:#f4efe7;--surface:#faf7f2;--s2:#ebe5da;--s3:#ddd5c8;--bdr:#c4b8a6;--bdr-dark:#a89a85;--black:#1a1610;--txt:#332a20;--dim:#6e6354;--mute:#978a7a;--blue:#3d6b7f;--grn:#4a7a52;--org:#9e4a3a;--purp:#6b5278;--yel:#8c7234;--fbg:#f0ebe2}
+*{margin:0;padding:0;box-sizing:border-box}html{scroll-behavior:smooth}
+body{font-family:'EB Garamond','Times New Roman',Georgia,serif;background:var(--bg);color:var(--txt);line-height:1.9;font-size:13pt}
+.progress{position:fixed;top:0;left:0;height:2px;background:linear-gradient(90deg,#888,#ccc,#888);z-index:9999;width:0%%;transition:width .1s}
+.site-header{background:var(--black);text-align:center;padding:50px 24px 45px}
+.site-header .logo-mark{width:60px;height:auto;margin:0 auto 18px;display:block;opacity:.85}
+.site-header h1{font-family:'Cormorant Garamond',serif;font-size:clamp(1.4rem,3.5vw,2.2rem);font-weight:300;color:#e8e2d8;letter-spacing:.25em;text-transform:uppercase}
+.site-header .tagline{font-family:'Montserrat',sans-serif;font-size:9px;letter-spacing:.3em;text-transform:uppercase;color:#7a7264;margin-top:8px}
+.page-title{text-align:center;padding:50px 24px 40px;border-bottom:1px solid var(--bdr)}
+.page-title h2{font-family:'Cormorant Garamond',serif;font-size:clamp(1.8rem,4vw,2.8rem);font-weight:400;color:var(--txt)}
+.page-title .subtitle{font-size:13pt;color:var(--dim);margin-top:8px;font-style:italic}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}.chip{padding:4px 14px;border-radius:20px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--bdr);color:var(--mute);font-family:'Courier New',monospace;background:var(--surface)}
+.toc-btn{position:fixed;top:16px;left:16px;z-index:1001;width:40px;height:40px;border-radius:8px;background:var(--surface);border:1px solid var(--bdr);box-shadow:0 2px 8px rgba(0,0,0,.06);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;color:var(--dim)}.toc-btn:hover{background:var(--txt);color:#fff}.toc-btn svg{width:16px;height:16px;fill:currentColor}
+.toc-nav{position:fixed;top:0;left:-310px;width:290px;height:100vh;background:var(--surface);border-right:1px solid var(--bdr);z-index:1000;transition:left .3s;overflow-y:auto;padding:60px 16px 40px;box-shadow:4px 0 16px rgba(0,0,0,.06)}.toc-nav.open{left:0}
+.toc-nav .nl{font-size:9px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.12em;margin:16px 0 6px 8px;font-family:'Courier New',monospace}
+.toc-nav a{display:block;color:var(--dim);text-decoration:none;padding:4px 10px;border-radius:5px;font-size:12px;transition:all .15s;font-family:'Times New Roman',serif}.toc-nav a:hover{color:var(--txt);background:var(--s2)}.toc-nav a.l1{font-weight:700;color:var(--txt);margin-top:2px}.toc-nav a.l2{padding-left:18px;font-size:11px;color:var(--mute)}
+.container{max-width:820px;margin:0 auto;padding:0 24px 80px}
+.section{margin-top:50px}
+.section-head{display:flex;align-items:baseline;gap:10px;margin-bottom:20px;border-bottom:double 3px var(--bdr-dark);padding-bottom:8px}
+.section-num{font-family:'Cormorant Garamond',serif;font-size:1.6rem;font-weight:700;color:var(--org)}
+.section-head h2{font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:600;font-variant:small-caps;color:var(--txt);letter-spacing:.04em}
+h3{font-family:'Cormorant Garamond',serif;font-size:1.15rem;font-weight:600;margin:30px 0 8px;color:var(--txt);font-style:italic}
+h4{font-family:'EB Garamond',serif;font-size:1rem;font-weight:600;margin:22px 0 8px;font-style:italic;color:var(--dim)}
+p{margin-bottom:14px;text-align:justify;hyphens:auto}
+strong{color:var(--txt);font-weight:700}
+ul,ol{margin:8px 0 14px 24px}li{margin-bottom:5px}
+.section > p:first-of-type::first-letter{font-family:'Cormorant Garamond',serif;float:left;font-size:3.2em;line-height:.78;font-weight:600;padding:0 8px 0 0;color:var(--txt)}
+.definition{margin:16px 0;padding:14px 18px 14px 22px;border-left:3px solid var(--org);background:var(--surface);border-radius:0 4px 4px 0}
+.definition .def-label{font-family:'Cormorant Garamond',serif;font-weight:700;font-variant:small-caps;font-size:11pt;color:var(--org);margin-bottom:4px}
+hr.ornament{border:none;text-align:center;margin:30px 0}hr.ornament::after{content:'§';color:var(--bdr-dark);font-size:14pt;font-family:'EB Garamond',serif}
+.fig{margin:24px 0;border:1px solid var(--bdr);border-radius:4px;background:var(--fbg);overflow:hidden}
+.fig-inner{padding:14px;text-align:center}
+.fig-inner svg{max-width:100%%;height:auto}
+.fig-inner img{max-width:100%%;height:auto;border-radius:2px}
+figcaption{padding:8px 14px;font-size:10pt;color:var(--dim);border-top:1px solid var(--bdr);background:var(--s2);font-style:italic;line-height:1.5}
+.fig-num{font-weight:700;font-style:normal;color:var(--txt)}
+.eq{display:flex;align-items:center;justify-content:space-between;background:var(--surface);border-top:1px solid var(--s3);border-bottom:1px solid var(--s3);padding:10px 20px;margin:14px 0;overflow-x:auto}
+.eq-body{flex:1;text-align:center}.eq-body .katex{font-size:1.05em}
+.eq-num{font-size:10pt;color:var(--mute);flex-shrink:0;margin-left:12px}
+.code{background:var(--surface);border:1px solid var(--bdr);border-left:3px solid var(--yel);padding:12px 18px;margin:12px 0;border-radius:0 4px 4px 0;font-family:'Courier New',Courier,monospace;font-size:9.5pt;color:var(--yel);overflow-x:auto;white-space:pre;line-height:1.7}
+.callout{background:var(--surface);border:1px solid var(--bdr);border-radius:8px;padding:14px 18px;margin:16px 0;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.03)}.callout::before{content:attr(data-label);position:absolute;top:-9px;left:12px;background:var(--txt);color:var(--bg);font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;padding:2px 9px;border-radius:3px;font-family:'Courier New',monospace}
+.callout.warn{border-color:var(--org)}.callout.warn::before{background:var(--org)}
+.callout.ok{border-color:var(--grn)}.callout.ok::before{background:var(--grn)}
+.callout.info{border-color:var(--purp)}.callout.info::before{background:var(--purp)}
+.styled-table{width:100%%;border-collapse:collapse;margin:14px 0;font-size:13pt}.styled-table th{background:var(--s2);color:var(--txt);text-align:left;padding:9px 14px;font-weight:700;border-bottom:2px solid var(--bdr-dark);font-size:11pt;font-variant:small-caps;letter-spacing:.04em}.styled-table td{padding:8px 14px;border-bottom:1px solid var(--bdr)}.styled-table tr:hover td{background:var(--s2)}
+.tag{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:700;font-family:'Courier New',monospace;background:var(--s2);border:1px solid var(--bdr);color:var(--txt)}
+.divider{height:1px;background:var(--bdr);margin:32px 0}
+.placeholder{margin:22px 0;border:2px dashed var(--purp);border-radius:10px;padding:24px;background:#f5f0f8;position:relative}
+.placeholder .ph-icon{position:absolute;top:-12px;left:16px;background:var(--purp);color:#fff;font-size:12px;padding:2px 10px;border-radius:4px;font-family:'Courier New',monospace}
+.placeholder .ph-title{font-family:'Cormorant Garamond',serif;font-size:1.1rem;font-weight:600;color:var(--purp);margin-bottom:6px;font-style:italic}
+.placeholder .ph-notes{font-size:11pt;color:var(--dim);line-height:1.7}
+.site-footer{padding:40px 24px 50px;text-align:center;background:var(--bg);border-top:double 3px var(--bdr-dark)}
+.footer-cols{display:flex;justify-content:center;gap:80px;flex-wrap:wrap;margin-bottom:20px}
+.footer-col h4{font-family:'Montserrat',sans-serif;font-weight:700;font-style:italic;font-size:13px;color:var(--txt);margin-bottom:4px}
+.footer-col p{font-size:12px;color:var(--dim);margin:0}
+.footer-copy{font-size:10px;color:var(--mute);letter-spacing:.05em}
+
+</style>
+</head>
+<body>
+<div class="progress" id="progressBar"></div>
+<button class="toc-btn" onclick="document.querySelector('.toc-nav').classList.toggle('open')"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></button>
+<nav class="toc-nav">
+  <div class="nl">Context</div>
+  <a href="#s1" class="l1">I. The Problem</a>
+  <div class="nl">Semaphore Fundamentals</div>
+  <a href="#s2" class="l1">II. Semaphore Concept</a>
+  <a href="#s3" class="l1">III. Semaphore API</a>
+  <div class="nl">Application</div>
+  <a href="#s4" class="l1">IV. Practical Example</a>
+  <div class="nl">Further Topics</div>
+  <a href="#s5" class="l1">V. Advanced Patterns</a>
+  <a href="#s6" class="l1">VI. Summary</a>
+</nav>
+<div class="page-title">
+  <h2>SystemVerilog: Semaphores</h2>
+  <p class="subtitle">Controlling access to shared resources in verification testbenches</p>
+  <div class="chips"><span class="chip">SystemVerilog</span><span class="chip">Verification</span><span class="chip">semaphore</span><span class="chip">IPC</span><span class="chip">Threads</span><span class="chip">Mutual Exclusion</span></div>
+</div>
+<main class="container">
+<div class="callout info" data-label="IPC Series Reading Order">
+This page is part of the <strong>Threads &amp; Inter-Process Communication</strong> series. Recommended reading order:<br>
+&#x2460; Threads (fork/join) &#x2192;
+&#x2461; Automatic Variables &#x2192;
+&#x2462; Semaphores &#x2192;
+&#x2463; Events &#x2192;
+&#x2464; Mailboxes &#x2192;
+&#x2465; Building an IPC Test-Bench
+</div>
+
+<div class="section" id="s1"><div class="section-head"><div class="section-num">I</div><h2>The Problem: Shared Resource Access</h2></div>
+
+<p>In verification testbenches, we often spawn multiple concurrent tasks using <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">fork...join_none</code> to exercise a DUT from many angles simultaneously. But when all those tasks try to drive the same DUT ports at the same time, we get a <strong>race condition</strong>&mdash;multiple drivers fighting over the same signals, producing unpredictable results.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 340" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp2" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="720" height="340" fill="url(#gp2)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="360" y="18" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">THE PROBLEM: MULTIPLE TASKS, ONE DUT</text><rect x="50" y="40" width="140" height="65" rx="5" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.2"/><text x="120" y="60" fill="#3d6b7f" font-size="9" font-weight="700" text-anchor="middle">compute_div_task</text><rect x="62" y="72" width="28" height="22" rx="3" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="0.8"/><text x="76" y="87" fill="#3d6b7f" font-size="9" font-weight="700" text-anchor="middle">a</text><rect x="94" y="72" width="28" height="22" rx="3" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="0.8"/><text x="108" y="87" fill="#3d6b7f" font-size="9" font-weight="700" text-anchor="middle">b</text><rect x="126" y="72" width="28" height="22" rx="3" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="0.8"/><text x="140" y="87" fill="#3d6b7f" font-size="9" font-weight="700" text-anchor="middle">q</text><rect x="158" y="72" width="28" height="22" rx="3" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="0.8"/><text x="172" y="87" fill="#3d6b7f" font-size="9" font-weight="700" text-anchor="middle">r</text><line x1="120" y1="105" x2="360" y2="200" stroke="#3d6b7f" stroke-width="1" stroke-dasharray="3,2"/><rect x="220" y="40" width="140" height="65" rx="5" fill="#faf7f2" stroke="#4a7a52" stroke-width="1.2"/><text x="290" y="60" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">compute_div_task</text><rect x="232" y="72" width="28" height="22" rx="3" fill="#4a7a5215" stroke="#4a7a52" stroke-width="0.8"/><text x="246" y="87" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">a</text><rect x="264" y="72" width="28" height="22" rx="3" fill="#4a7a5215" stroke="#4a7a52" stroke-width="0.8"/><text x="278" y="87" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">b</text><rect x="296" y="72" width="28" height="22" rx="3" fill="#4a7a5215" stroke="#4a7a52" stroke-width="0.8"/><text x="310" y="87" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">q</text><rect x="328" y="72" width="28" height="22" rx="3" fill="#4a7a5215" stroke="#4a7a52" stroke-width="0.8"/><text x="342" y="87" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">r</text><line x1="290" y1="105" x2="360" y2="200" stroke="#4a7a52" stroke-width="1" stroke-dasharray="3,2"/><rect x="390" y="40" width="140" height="65" rx="5" fill="#faf7f2" stroke="#6b5278" stroke-width="1.2"/><text x="460" y="60" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">compute_div_task</text><rect x="402" y="72" width="28" height="22" rx="3" fill="#6b527815" stroke="#6b5278" stroke-width="0.8"/><text x="416" y="87" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">a</text><rect x="434" y="72" width="28" height="22" rx="3" fill="#6b527815" stroke="#6b5278" stroke-width="0.8"/><text x="448" y="87" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">b</text><rect x="466" y="72" width="28" height="22" rx="3" fill="#6b527815" stroke="#6b5278" stroke-width="0.8"/><text x="480" y="87" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">q</text><rect x="498" y="72" width="28" height="22" rx="3" fill="#6b527815" stroke="#6b5278" stroke-width="0.8"/><text x="512" y="87" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">r</text><line x1="460" y1="105" x2="360" y2="200" stroke="#6b5278" stroke-width="1" stroke-dasharray="3,2"/><rect x="560" y="40" width="140" height="65" rx="5" fill="#faf7f2" stroke="#9e4a3a" stroke-width="1.2"/><text x="630" y="60" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">compute_div_task</text><rect x="572" y="72" width="28" height="22" rx="3" fill="#9e4a3a15" stroke="#9e4a3a" stroke-width="0.8"/><text x="586" y="87" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">a</text><rect x="604" y="72" width="28" height="22" rx="3" fill="#9e4a3a15" stroke="#9e4a3a" stroke-width="0.8"/><text x="618" y="87" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">b</text><rect x="636" y="72" width="28" height="22" rx="3" fill="#9e4a3a15" stroke="#9e4a3a" stroke-width="0.8"/><text x="650" y="87" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">q</text><rect x="668" y="72" width="28" height="22" rx="3" fill="#9e4a3a15" stroke="#9e4a3a" stroke-width="0.8"/><text x="682" y="87" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">r</text><line x1="630" y1="105" x2="360" y2="200" stroke="#9e4a3a" stroke-width="1" stroke-dasharray="3,2"/><rect x="280" y="200" width="160" height="80" rx="6" fill="#faf7f2" stroke="#332a20" stroke-width="2"/><text x="360" y="230" fill="#332a20" font-size="14" font-weight="700" text-anchor="middle">i_dut</text><text x="360" y="248" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">(shared resource)</text><text x="290" y="268" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="start">a</text><text x="340" y="268" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="start">b</text><rect x="490" y="210" width="215" height="65" rx="4" fill="#9e4a3a11" stroke="#9e4a3a" stroke-width="1.2"/><text x="597" y="228" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">&#x26A0; RACE CONDITION!</text><text x="597" y="245" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">All 4 tasks try to drive</text><text x="597" y="260" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">a and b simultaneously!</text><rect x="150" y="300" width="420" height="30" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/><text x="360" y="320" fill="#332a20" font-size="10" font-weight="700" text-anchor="middle">&#x2192; Need mutual exclusion: only one task accesses the DUT at a time</text></svg>
+</div><figcaption><span class="fig-num">Figure 1.</span> The problem: four concurrent compute_div_task instances all try to drive the shared DUT&#x2019;s input ports a and b simultaneously, creating a race condition.</figcaption></figure>
+
+<p>The testbench below illustrates the issue. A loop spawns multiple threads, each calling <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">compute_div</code> with random inputs&mdash;but they all share the same physical DUT instance:</p>
+
+<div class="code">my_div_implementation
+   i_dut (.clk    (clk),
+          .reset_n(reset_n),
+          .a      (a),
+          .b      (b));
+
+initial begin
+   for (int j = 0; j &lt; NUM_TESTS; j = j + 1) begin
+      fork
+         begin
+            @(posedge clk) go = 1;
+            a = $random();
+            b = $random();
+            compute_div(a, b, q, r);
+            while(~done) @(posedge clk);
+            ...
+         end
+      join_none;
+   end
+end</div>
+
+<div class="callout warn" data-label="Race Condition">Without mutual exclusion, all forked tasks drive <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">a</code> and <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">b</code> simultaneously. The DUT sees garbage. We need a mechanism to ensure only <strong>one task at a time</strong> accesses the shared resource.</div>
+</div>
+
+<div class="section" id="s2"><div class="section-head"><div class="section-num">II</div><h2>Semaphore Concept</h2></div>
+
+<p>A semaphore is a built-in SystemVerilog class that provides a counting-based mutual exclusion mechanism. We like to visualize a semaphore as a <strong>bucket</strong> that holds one or more <strong>keys</strong>. A task must obtain a key before it can proceed; if the bucket is empty, the task blocks until another task returns a key.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Semaphore</div>
+A semaphore is a synchronization primitive that controls access to a shared resource through a key count. When the count reaches zero, any task requesting a key will block until another task returns one.</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 700 280" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp3" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="700" height="280" fill="url(#gp3)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="350" y="18" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">SEMAPHORE CONCEPT: THE BUCKET ANALOGY</text><rect x="20" y="40" width="200" height="30" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/><text x="120" y="60" fill="#332a20" font-size="10" font-weight="700" text-anchor="middle">Step 1: Declare</text><rect x="30" y="80" width="180" height="30" rx="4" fill="#3d6b7f11" stroke="#3d6b7f" stroke-width="1"/><text x="120" y="100" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="middle">semaphore smTx;</text><polygon points="92.0,140.0 148.0,140.0 142.0,195.0 98.0,195.0" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="1.5"/><ellipse cx="120" cy="140.0" rx="28.0" ry="8.0" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="1.2"/><path d="M108.0,134.0 Q120,115.0 132.0,134.0" fill="none" stroke="#3d6b7f" stroke-width="2"/><ellipse cx="125.0" cy="198.0" rx="20.0" ry="5.0" fill="#c4b8a6" opacity=".3"/><text x="120" y="230" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Empty bucket</text><text x="120" y="244" fill="#978a7a" font-size="8" font-weight="400" text-anchor="middle">(no keys yet)</text><text x="270" y="165" fill="#9e4a3a" font-size="28" font-weight="700" text-anchor="middle">&#x2192;</text><text x="270" y="185" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">allocate</text><rect x="330" y="40" width="200" height="30" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/><text x="430" y="60" fill="#332a20" font-size="10" font-weight="700" text-anchor="middle">Step 2: Allocate</text><rect x="340" y="80" width="180" height="30" rx="4" fill="#4a7a5211" stroke="#4a7a52" stroke-width="1"/><text x="430" y="100" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">smTx = new(1);</text><polygon points="402.0,140.0 458.0,140.0 452.0,195.0 408.0,195.0" fill="#4a7a5215" stroke="#4a7a52" stroke-width="1.5"/><ellipse cx="430" cy="140.0" rx="28.0" ry="8.0" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1.2"/><path d="M418.0,134.0 Q430,115.0 442.0,134.0" fill="none" stroke="#4a7a52" stroke-width="2"/><ellipse cx="435.0" cy="198.0" rx="20.0" ry="5.0" fill="#c4b8a6" opacity=".3"/><circle cx="430" cy="162.0" r="6.0" fill="#8c7234" opacity=".8" stroke="#8c7234" stroke-width="1"/><circle cx="430" cy="162.0" r="3.0" fill="#faf7f2" stroke="#8c7234" stroke-width=".8"/><line x1="430" y1="168.0" x2="430" y2="178.0" stroke="#8c7234" stroke-width="1.5"/><line x1="430" y1="174.0" x2="434.0" y2="174.0" stroke="#8c7234" stroke-width="1"/><line x1="430" y1="177.0" x2="433.0" y2="177.0" stroke="#8c7234" stroke-width="1"/><text x="430" y="230" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Bucket with 1 key</text><text x="430" y="244" fill="#978a7a" font-size="8" font-weight="400" text-anchor="middle">(ready to use)</text><rect x="550" y="130" width="140" height="60" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/><text x="620" y="150" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">new(N) creates</text><text x="620" y="165" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">N keys. Default</text><text x="620" y="180" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">is 0 keys.</text></svg>
+</div><figcaption><span class="fig-num">Figure 2.</span> The bucket analogy: declaring a semaphore creates an empty bucket; calling new(1) places one key inside, making it ready for use.</figcaption></figure>
+
+<p>The lifecycle is straightforward: first <strong>declare</strong> the semaphore variable, then <strong>allocate</strong> it with <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">new(N)</code> to place N keys in the bucket. The default is 0 keys if no argument is given.</p>
+
+<div class="code">semaphore smTx;        // Step 1: Declare (empty bucket)
+smTx = new(1);         // Step 2: Allocate with 1 key</div>
+
+<div class="callout" data-label="Key Count">Calling <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">new(1)</code> creates a <strong>binary semaphore</strong> (mutex)&mdash;only one task at a time can hold the key. Calling <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">new(N)</code> where N &gt; 1 creates a <strong>counting semaphore</strong> allowing up to N concurrent accesses.</div>
+</div>
+
+<div class="section" id="s3"><div class="section-head"><div class="section-num">III</div><h2>Semaphore API</h2></div>
+
+<p>The semaphore class provides three methods for managing keys. Understanding the blocking behavior of each is critical for writing correct concurrent testbenches.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 380" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp4" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="720" height="380" fill="url(#gp4)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="360" y="18" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">SEMAPHORE API: get( ), put( ), try_get( )</text><rect x="15" y="40" width="220" height="50" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/><text x="125" y="58" fill="#9e4a3a" font-size="12" font-weight="700" text-anchor="middle">get( )</text><text x="125" y="78" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Take a key from the bucket</text><polygon points="317.6,66.0 362.4,66.0 357.6,110.0 322.4,110.0" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="1.5"/><ellipse cx="340" cy="66.0" rx="22.400000000000002" ry="6.4" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="1.2"/><path d="M330.4,61.2 Q340,46.0 349.6,61.2" fill="none" stroke="#3d6b7f" stroke-width="2"/><ellipse cx="344.0" cy="112.4" rx="16.0" ry="4.0" fill="#c4b8a6" opacity=".3"/><circle cx="340" cy="83.6" r="4.800000000000001" fill="#8c7234" opacity=".8" stroke="#8c7234" stroke-width="1"/><circle cx="340" cy="83.6" r="2.4000000000000004" fill="#faf7f2" stroke="#8c7234" stroke-width=".8"/><line x1="340" y1="88.39999999999999" x2="340" y2="96.39999999999999" stroke="#8c7234" stroke-width="1.5"/><line x1="340" y1="93.19999999999999" x2="343.2" y2="93.19999999999999" stroke="#8c7234" stroke-width="1"/><line x1="340" y1="95.6" x2="342.4" y2="95.6" stroke="#8c7234" stroke-width="1"/><circle cx="280" cy="75.6" r="4.800000000000001" fill="none" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="80.4" x2="280" y2="96.4" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="96.4" x2="273.6" y2="107.6" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="96.4" x2="286.4" y2="107.6" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="86.0" x2="292.0" y2="78.0" stroke="#332a20" stroke-width="1.5"/><circle cx="293.6" cy="75.6" r="3.2" fill="#8c7234" opacity=".8" stroke="#8c7234" stroke-width=".8"/><circle cx="293.6" cy="75.6" r="1.6" fill="#faf7f2"/><line x1="293.6" y1="78.8" x2="293.6" y2="83.6" stroke="#8c7234" stroke-width="1"/><path d="M 305,75 Q 320,60 335,70" fill="none" stroke="#9e4a3a" stroke-width="1.5" stroke-dasharray="3,2"/><rect x="410" y="55" width="290" height="50" rx="4" fill="#9e4a3a08" stroke="#9e4a3a" stroke-width="1"/><text x="555" y="72" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">Blocks if no keys available.</text><text x="555" y="88" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">Task waits until a key is returned.</text><rect x="15" y="140" width="220" height="50" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/><text x="125" y="158" fill="#4a7a52" font-size="12" font-weight="700" text-anchor="middle">put( )</text><text x="125" y="178" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Return a key to the bucket</text><polygon points="317.6,171.0 362.4,171.0 357.6,215.0 322.4,215.0" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="1.5"/><ellipse cx="340" cy="171.0" rx="22.400000000000002" ry="6.4" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="1.2"/><path d="M330.4,166.2 Q340,151.0 349.6,166.2" fill="none" stroke="#3d6b7f" stroke-width="2"/><ellipse cx="344.0" cy="217.4" rx="16.0" ry="4.0" fill="#c4b8a6" opacity=".3"/><circle cx="280" cy="180.6" r="4.800000000000001" fill="none" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="185.4" x2="280" y2="201.4" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="201.4" x2="273.6" y2="212.6" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="201.4" x2="286.4" y2="212.6" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="191.0" x2="292.0" y2="183.0" stroke="#332a20" stroke-width="1.5"/><circle cx="293.6" cy="180.6" r="3.2" fill="#8c7234" opacity=".8" stroke="#8c7234" stroke-width=".8"/><circle cx="293.6" cy="180.6" r="1.6" fill="#faf7f2"/><line x1="293.6" y1="183.79999999999998" x2="293.6" y2="188.6" stroke="#8c7234" stroke-width="1"/><path d="M 305,180 Q 320,175 330,180" fill="none" stroke="#4a7a52" stroke-width="1.5" stroke-dasharray="3,2"/><rect x="410" y="155" width="290" height="50" rx="4" fill="#4a7a5208" stroke="#4a7a52" stroke-width="1"/><text x="555" y="172" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">Non-blocking. Always succeeds.</text><text x="555" y="188" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">Can put() more keys than new() created.</text><rect x="15" y="240" width="220" height="50" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/><text x="125" y="258" fill="#6b5278" font-size="12" font-weight="700" text-anchor="middle">try_get( )</text><text x="125" y="278" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Check without blocking</text><polygon points="317.6,271.0 362.4,271.0 357.6,315.0 322.4,315.0" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="1.5"/><ellipse cx="340" cy="271.0" rx="22.400000000000002" ry="6.4" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="1.2"/><path d="M330.4,266.2 Q340,251.0 349.6,266.2" fill="none" stroke="#3d6b7f" stroke-width="2"/><ellipse cx="344.0" cy="317.4" rx="16.0" ry="4.0" fill="#c4b8a6" opacity=".3"/><circle cx="340" cy="288.6" r="4.800000000000001" fill="#8c7234" opacity=".8" stroke="#8c7234" stroke-width="1"/><circle cx="340" cy="288.6" r="2.4000000000000004" fill="#faf7f2" stroke="#8c7234" stroke-width=".8"/><line x1="340" y1="293.40000000000003" x2="340" y2="301.40000000000003" stroke="#8c7234" stroke-width="1.5"/><line x1="340" y1="298.20000000000005" x2="343.2" y2="298.20000000000005" stroke="#8c7234" stroke-width="1"/><line x1="340" y1="300.6" x2="342.4" y2="300.6" stroke="#8c7234" stroke-width="1"/><circle cx="280" cy="275.6" r="4.800000000000001" fill="none" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="280.4" x2="280" y2="296.4" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="296.4" x2="273.6" y2="307.6" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="296.4" x2="286.4" y2="307.6" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="286.0" x2="272.0" y2="291.6" stroke="#332a20" stroke-width="1.5"/><line x1="280" y1="286.0" x2="288.0" y2="291.6" stroke="#332a20" stroke-width="1.5"/><text x="280" y="265" fill="#6b5278" font-size="16" font-weight="700" text-anchor="middle">?</text><rect x="410" y="255" width="290" height="50" rx="4" fill="#6b527808" stroke="#6b5278" stroke-width="1"/><text x="555" y="272" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">Returns 1 if key obtained, 0 if not.</text><text x="555" y="288" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">Does NOT block. Use in polling loops.</text><rect x="15" y="320" width="690" height="45" rx="4" fill="#ebe5da" stroke="#c4b8a6" stroke-width="1"/><text x="120" y="338" fill="#332a20" font-size="9" font-weight="700" text-anchor="middle">Method</text><text x="300" y="338" fill="#332a20" font-size="9" font-weight="700" text-anchor="middle">Blocking?</text><text x="520" y="338" fill="#332a20" font-size="9" font-weight="700" text-anchor="middle">Returns</text><line x1="15" y1="345" x2="705" y2="345" stroke="#c4b8a6" stroke-width="0.5"/><text x="120" y="358" fill="#9e4a3a" font-size="9" font-weight="600" text-anchor="middle">get(N)</text><text x="300" y="358" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">Yes (waits for N keys)</text><text x="520" y="358" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">void</text><text x="360" y="338" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="middle">put(N)</text><text x="520" y="345" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">No</text></svg>
+</div><figcaption><span class="fig-num">Figure 3.</span> The three semaphore methods: get() takes a key (blocks if unavailable), put() returns a key (never blocks), and try_get() checks without blocking.</figcaption></figure>
+
+<table class="styled-table">
+<tr><th>Method</th><th>Behavior</th><th>Blocking?</th><th>Return</th></tr>
+<tr><td><code style="font-family:'Courier New'">get(N)</code></td><td>Obtain N keys from the bucket. If fewer than N are available, the task <strong>blocks</strong> until enough keys are returned by other tasks.</td><td>Yes</td><td>void</td></tr>
+<tr><td><code style="font-family:'Courier New'">put(N)</code></td><td>Return N keys to the bucket. Always succeeds immediately. Can add <em>more</em> keys than <code style="font-family:'Courier New'">new()</code> originally created.</td><td>No</td><td>void</td></tr>
+<tr><td><code style="font-family:'Courier New'">try_get(N)</code></td><td>Attempt to obtain N keys <em>without blocking</em>. If enough keys are available, they are taken and the method returns 1. Otherwise returns 0 and no keys are consumed.</td><td>No</td><td>int (1 or 0)</td></tr>
+</table>
+
+<p>The default value of N is 1 for all three methods. When calling <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">get()</code> or <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">put()</code> without an argument, exactly one key is obtained or returned.</p>
+
+<div class="code">smTx.get();            // Take 1 key (blocks if empty)
+smTx.get(2);           // Take 2 keys (blocks until 2 available)
+smTx.put();            // Return 1 key
+smTx.put(3);           // Return 3 keys
+
+if (smTx.try_get())    // Non-blocking: returns 1 if key obtained
+   $display("Got the key!");
+else
+   $display("No key available, doing something else...");</div>
+</div>
+
+<div class="section" id="s4"><div class="section-head"><div class="section-num">IV</div><h2>Practical Example: Protecting a Division Task</h2></div>
+
+<p>Now we solve the race condition from Section I. By wrapping the DUT access in <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">smTx.get()</code> and <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">smTx.put()</code>, we ensure only one task drives the DUT at any time. Other tasks block on <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">get()</code> until the current holder calls <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">put()</code>.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 320" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp5" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="720" height="320" fill="url(#gp5)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="360" y="18" fill="#332a20" font-size="12" font-weight="700" text-anchor="middle">SEMAPHORE PROTECTING SHARED DUT ACCESS</text><rect x="20" y="45" width="100" height="22" rx="3" fill="#3d6b7f15" stroke="#3d6b7f" stroke-width="1"/><text x="70" y="60" fill="#3d6b7f" font-size="9" font-weight="700" text-anchor="middle">Task 0</text><rect x="20" y="75" width="100" height="22" rx="3" fill="#4a7a5215" stroke="#4a7a52" stroke-width="1"/><text x="70" y="90" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">Task 1</text><rect x="20" y="105" width="100" height="22" rx="3" fill="#6b527815" stroke="#6b5278" stroke-width="1"/><text x="70" y="120" fill="#6b5278" font-size="9" font-weight="700" text-anchor="middle">Task 2</text><line x1="140" y1="56" x2="680" y2="56" stroke="#c4b8a6" stroke-width="0.5"/><line x1="140" y1="86" x2="680" y2="86" stroke="#c4b8a6" stroke-width="0.5"/><line x1="140" y1="116" x2="680" y2="116" stroke="#c4b8a6" stroke-width="0.5"/><rect x="140" y="42" width="180" height="26" rx="3" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="1"/><text x="150" y="58" fill="#3d6b7f" font-size="8" font-weight="700" text-anchor="start">get()</text><text x="230" y="58" fill="#332a20" font-size="8" font-weight="600" text-anchor="middle">&#x2190; using DUT &#x2192;</text><text x="310" y="58" fill="#3d6b7f" font-size="8" font-weight="700" text-anchor="end">put()</text><rect x="140" y="72" width="180" height="26" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width="0.8"/><text x="230" y="88" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">&#x23F3; blocked on get()</text><rect x="325" y="72" width="180" height="26" rx="3" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1"/><text x="335" y="88" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="start">get()</text><text x="415" y="88" fill="#332a20" font-size="8" font-weight="600" text-anchor="middle">using DUT</text><text x="495" y="88" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="end">put()</text><rect x="140" y="102" width="365" height="26" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width="0.8"/><text x="320" y="118" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">&#x23F3; blocked on get()</text><rect x="510" y="102" width="170" height="26" rx="3" fill="#6b527820" stroke="#6b5278" stroke-width="1"/><text x="520" y="118" fill="#6b5278" font-size="8" font-weight="700" text-anchor="start">get()</text><text x="595" y="118" fill="#332a20" font-size="8" font-weight="600" text-anchor="middle">using DUT</text><path d="M320,68 L325,72" stroke="#8c7234" stroke-width="1.5"/><polygon points="323,70 328,74 323,76" fill="#8c7234"/><path d="M505,98 L510,102" stroke="#8c7234" stroke-width="1.5"/><polygon points="643.2,62.0 676.8,62.0 673.2,95.0 646.8,95.0" fill="#8c723415" stroke="#8c7234" stroke-width="1.5"/><ellipse cx="660" cy="62.0" rx="16.8" ry="4.8" fill="#8c723420" stroke="#8c7234" stroke-width="1.2"/><path d="M652.8,58.400000000000006 Q660,47.0 667.2,58.400000000000006" fill="none" stroke="#8c7234" stroke-width="2"/><ellipse cx="663.0" cy="96.8" rx="12.0" ry="3.0" fill="#c4b8a6" opacity=".3"/><circle cx="660" cy="75.2" r="3.5999999999999996" fill="#8c7234" opacity=".8" stroke="#8c7234" stroke-width="1"/><circle cx="660" cy="75.2" r="1.7999999999999998" fill="#faf7f2" stroke="#8c7234" stroke-width=".8"/><line x1="660" y1="78.8" x2="660" y2="84.8" stroke="#8c7234" stroke-width="1.5"/><line x1="660" y1="82.4" x2="662.4" y2="82.4" stroke="#8c7234" stroke-width="1"/><line x1="660" y1="84.2" x2="661.8" y2="84.2" stroke="#8c7234" stroke-width="1"/><text x="660" y="120" fill="#8c7234" font-size="8" font-weight="700" text-anchor="middle">1 key</text><rect x="20" y="155" width="680" height="150" rx="6" fill="#2a2218" stroke="#2a2218" stroke-width="0"/><text x="35" y="172" fill="#faf7f2" font-size="9" font-weight="600" text-anchor="start">task automatic compute_div_task(</text><text x="35" y="184" fill="#faf7f2" font-size="9" font-weight="600" text-anchor="start">   input integer a, b, output integer q, r);</text><text x="35" y="196" fill="#faf7f2" font-size="9" font-weight="600" text-anchor="start">   begin</text><text x="35" y="208" fill="#9e4a3a" font-size="9" font-weight="600" text-anchor="start">      smTx.get();          </text><text x="35" y="220" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">      // ... use shared DUT ...</text><text x="35" y="232" fill="#faf7f2" font-size="9" font-weight="600" text-anchor="start">      q = 0; r = 0;</text><text x="35" y="244" fill="#faf7f2" font-size="9" font-weight="600" text-anchor="start">      for (int i = 31; i >= 0; i--) begin</text><text x="35" y="256" fill="#6e6354" font-size="9" font-weight="600" text-anchor="start">         // ... division algorithm ...</text><text x="35" y="268" fill="#faf7f2" font-size="9" font-weight="600" text-anchor="start">      end</text><text x="35" y="280" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">      smTx.put();          </text><text x="35" y="292" fill="#faf7f2" font-size="9" font-weight="600" text-anchor="start">   end</text><text x="35" y="304" fill="#faf7f2" font-size="9" font-weight="600" text-anchor="start">endtask : compute_div_task</text><text x="350" y="208" fill="#9e4a3a" font-size="9" font-weight="600" text-anchor="start">// &#x2190; acquire lock (blocks if unavailable)</text><text x="350" y="280" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">// &#x2190; release lock (next task unblocks)</text></svg>
+</div><figcaption><span class="fig-num">Figure 4.</span> Semaphore protecting DUT access: Task 0 acquires the key and uses the DUT. Tasks 1 and 2 block on get() until the key is released. The code shows get() and put() bracketing the critical section.</figcaption></figure>
+
+<p>The complete updated task with semaphore protection:</p>
+
+<div class="code">task automatic compute_div_task(
+   input integer  a, input integer  b,
+   output integer q, output integer r);
+   begin
+      smTx.get();                       // Acquire lock
+      q = 0;
+      r = 0;
+      // for i = n-1...0 do where n is number of bits
+      for (int i = 31; i >= 0; i--) begin
+         @(posedge clk);               // Clock 1
+         r = r &lt;&lt; 1;                   // R := R &lt;&lt; 1
+         @(posedge clk);               // Clock 2
+         r = r + a[i];                 // R(0) := A(i)
+         if (r >= b) begin             // if R >= B then
+            @(posedge clk);            // Clock 4
+            r = r - b;                 // R = R - B
+            q[i] = 1;                  // Q(i) := 1
+         end
+      end
+      smTx.put();                       // Release lock
+   end
+endtask : compute_div_task</div>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Complete Top-Level Testbench</div><div class="ph-notes">Show the full program block that wires everything together: (1) declare the semaphore, (2) call <code>new(1)</code>, (3) instantiate the DUT, (4) spawn N threads with <code>fork...join_none</code>, each calling <code>compute_div_task</code> which uses <code>smTx.get()/put()</code> internally. Include the <code>wait fork</code> at the end to synchronize. This is the missing &#x201C;glue code&#x201D; that connects the task from Section IV to the race condition from Section I.</div></div>
+
+<div class="callout ok" data-label="Critical Section">Everything between <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">get()</code> and <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">put()</code> is the <strong>critical section</strong>&mdash;the code that must execute atomically with respect to other tasks. No other task can enter its own critical section until this task releases the key.</div>
+
+<div class="definition"><div class="def-label">Definition &mdash; automatic Keyword</div>
+The <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">automatic</code> keyword on the task declaration ensures each forked instance gets its own copy of local variables (a, b, q, r, i). Without it, all instances would share the same static variables, defeating the purpose of the semaphore.</div>
+</div>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Timeline Diagram: Two Threads Competing for a Semaphore</div><div class="ph-notes">Add a timing diagram showing two threads (Thread A and Thread B) competing for a binary semaphore. Timeline shows: (1) Thread A calls <code>get()</code> and acquires the key immediately. (2) Thread B calls <code>get()</code> and blocks (shown as a gray &ldquo;waiting&rdquo; bar). (3) Thread A completes its critical section and calls <code>put()</code>. (4) Thread B immediately unblocks and acquires the key. Color-code: active execution in sage green, waiting/blocked in terracotta, critical section in slate teal. This makes the blocking behavior viscerally clear.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Common Bug: Forgetting put() in Error Paths</div><div class="ph-notes">Show a realistic bug: a task acquires the semaphore, encounters an error condition, and returns early without calling <code>put()</code>. Result: permanent deadlock &mdash; no other thread can ever acquire the semaphore again. Show the fix: (1) use a <code>begin...end</code> block with guaranteed <code>put()</code> at every exit point, or (2) create an RAII-style wrapper class whose constructor calls <code>get()</code> and destructor calls <code>put()</code> (if using SystemVerilog classes). Also discuss: the semaphore is not a mutex &mdash; any thread can call <code>put()</code>, not just the one that called <code>get()</code>. This can be exploited or can be a bug source.</div></div>
+
+<hr class="ornament">
+
+<div class="section" id="s5"><div class="section-head"><div class="section-num">V</div><h2>Advanced Patterns</h2></div>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Counting Semaphores</div><div class="ph-notes">Demonstrate <code>new(N)</code> with N &gt; 1 to allow up to N concurrent accesses. Use case: a DUT with multiple independent channels (e.g., a multi-port memory) where up to N tasks can operate simultaneously. Show the bucket analogy with multiple keys, and a diagram of N tasks progressing while the (N+1)th blocks.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Deadlock Prevention</div><div class="ph-notes">Explain how improper semaphore usage leads to deadlock: Task A holds semaphore X and waits for Y, while Task B holds Y and waits for X. Show the circular-wait diagram, and present prevention strategies: consistent lock ordering, timeout-based <code>try_get()</code> with fallback, and semaphore hierarchy. Include a code example showing a deadlock and its resolution.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Semaphore vs. Event vs. Mailbox</div><div class="ph-notes">Compare the three SystemVerilog IPC mechanisms: semaphores (mutual exclusion / resource counting), events (point-to-point signaling / synchronization), and mailboxes (data transfer between threads). Include a decision table: when to use each, and a diagram showing a complete testbench using all three together&mdash;semaphores for DUT access, events for synchronization barriers, and mailboxes for passing transactions between generator, driver, and scoreboard.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">try_get() Polling Pattern</div><div class="ph-notes">Show a practical pattern using <code>try_get()</code> in a polling loop where a task does useful background work while waiting for a shared resource. Compare the blocking <code>get()</code> approach (task is suspended) vs. the <code>try_get()</code> approach (task remains active). Include a timing diagram showing the difference in task scheduling behavior.</div></div>
+</div>
+
+<div class="section" id="s6"><div class="section-head"><div class="section-num">VI</div><h2>Summary</h2></div>
+
+<p>Semaphores provide a clean, built-in mechanism for mutual exclusion in SystemVerilog verification testbenches. The &ldquo;bucket and keys&rdquo; mental model makes their behavior intuitive:</p>
+
+<table class="styled-table">
+<tr><th>Step</th><th>Code</th><th>What Happens</th></tr>
+<tr><td>Declare</td><td><code style="font-family:'Courier New'">semaphore smTx;</code></td><td>Create an empty bucket</td></tr>
+<tr><td>Allocate</td><td><code style="font-family:'Courier New'">smTx = new(1);</code></td><td>Place 1 key in the bucket</td></tr>
+<tr><td>Acquire</td><td><code style="font-family:'Courier New'">smTx.get();</code></td><td>Take a key (block if empty)</td></tr>
+<tr><td>Critical section</td><td><em>your code here</em></td><td>Only one task at a time</td></tr>
+<tr><td>Release</td><td><code style="font-family:'Courier New'">smTx.put();</code></td><td>Return the key (next task unblocks)</td></tr>
+</table>
+
+<div class="callout" data-label="Key Takeaways">
+&#x2022; Use <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">semaphore</code> whenever multiple threads share a resource (DUT, bus, memory)<br>
+&#x2022; Always pair every <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">get()</code> with a <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">put()</code>&mdash;forgetting <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">put()</code> means the resource is locked forever<br>
+&#x2022; Use <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">task automatic</code> so each forked thread gets its own local variables<br>
+&#x2022; Use <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">try_get()</code> when you need non-blocking behavior (polling, timeouts)
+</div>
+</main>
+<script>
+window.addEventListener('scroll',()=>{const s=document.documentElement,p=(s.scrollTop||document.body.scrollTop)/((s.scrollHeight||document.body.scrollHeight)-s.clientHeight)*100;document.getElementById('progressBar').style.width=p+'%'});
+</script>
+</body>
+</html>

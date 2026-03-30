@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SystemVerilog Events — It's All Digital To Me</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+<style>
+
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Montserrat:wght@300;400;600;700&display=swap');
+:root{--bg:#f4efe7;--surface:#faf7f2;--s2:#ebe5da;--s3:#ddd5c8;--bdr:#c4b8a6;--bdr-dark:#a89a85;--black:#1a1610;--txt:#332a20;--dim:#6e6354;--mute:#978a7a;--blue:#3d6b7f;--grn:#4a7a52;--org:#9e4a3a;--purp:#6b5278;--yel:#8c7234;--fbg:#f0ebe2}
+*{margin:0;padding:0;box-sizing:border-box}html{scroll-behavior:smooth}
+body{font-family:'EB Garamond','Times New Roman',Georgia,serif;background:var(--bg);color:var(--txt);line-height:1.9;font-size:13pt}
+.progress{position:fixed;top:0;left:0;height:2px;background:linear-gradient(90deg,#888,#ccc,#888);z-index:9999;width:0%%;transition:width .1s}
+.site-header{background:var(--black);text-align:center;padding:50px 24px 45px}
+.site-header .logo-mark{width:60px;height:auto;margin:0 auto 18px;display:block;opacity:.85}
+.site-header h1{font-family:'Cormorant Garamond',serif;font-size:clamp(1.4rem,3.5vw,2.2rem);font-weight:300;color:#e8e2d8;letter-spacing:.25em;text-transform:uppercase}
+.site-header .tagline{font-family:'Montserrat',sans-serif;font-size:9px;letter-spacing:.3em;text-transform:uppercase;color:#7a7264;margin-top:8px}
+.page-title{text-align:center;padding:50px 24px 40px;border-bottom:1px solid var(--bdr)}
+.page-title h2{font-family:'Cormorant Garamond',serif;font-size:clamp(1.8rem,4vw,2.8rem);font-weight:400;color:var(--txt)}
+.page-title .subtitle{font-size:13pt;color:var(--dim);margin-top:8px;font-style:italic}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}.chip{padding:4px 14px;border-radius:20px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--bdr);color:var(--mute);font-family:'Courier New',monospace;background:var(--surface)}
+.toc-btn{position:fixed;top:16px;left:16px;z-index:1001;width:40px;height:40px;border-radius:8px;background:var(--surface);border:1px solid var(--bdr);box-shadow:0 2px 8px rgba(0,0,0,.06);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;color:var(--dim)}.toc-btn:hover{background:var(--txt);color:#fff}.toc-btn svg{width:16px;height:16px;fill:currentColor}
+.toc-nav{position:fixed;top:0;left:-310px;width:290px;height:100vh;background:var(--surface);border-right:1px solid var(--bdr);z-index:1000;transition:left .3s;overflow-y:auto;padding:60px 16px 40px;box-shadow:4px 0 16px rgba(0,0,0,.06)}.toc-nav.open{left:0}
+.toc-nav .nl{font-size:9px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.12em;margin:16px 0 6px 8px;font-family:'Courier New',monospace}
+.toc-nav a{display:block;color:var(--dim);text-decoration:none;padding:4px 10px;border-radius:5px;font-size:12px;transition:all .15s;font-family:'Times New Roman',serif}.toc-nav a:hover{color:var(--txt);background:var(--s2)}.toc-nav a.l1{font-weight:700;color:var(--txt);margin-top:2px}.toc-nav a.l2{padding-left:18px;font-size:11px;color:var(--mute)}
+.container{max-width:820px;margin:0 auto;padding:0 24px 80px}
+.section{margin-top:50px}
+.section-head{display:flex;align-items:baseline;gap:10px;margin-bottom:20px;border-bottom:double 3px var(--bdr-dark);padding-bottom:8px}
+.section-num{font-family:'Cormorant Garamond',serif;font-size:1.6rem;font-weight:700;color:var(--org)}
+.section-head h2{font-family:'Cormorant Garamond',serif;font-size:1.35rem;font-weight:600;font-variant:small-caps;color:var(--txt);letter-spacing:.04em}
+h3{font-family:'Cormorant Garamond',serif;font-size:1.15rem;font-weight:600;margin:30px 0 8px;color:var(--txt);font-style:italic}
+h4{font-family:'EB Garamond',serif;font-size:1rem;font-weight:600;margin:22px 0 8px;font-style:italic;color:var(--dim)}
+p{margin-bottom:14px;text-align:justify;hyphens:auto}
+strong{color:var(--txt);font-weight:700}
+ul,ol{margin:8px 0 14px 24px}li{margin-bottom:5px}
+.section > p:first-of-type::first-letter{font-family:'Cormorant Garamond',serif;float:left;font-size:3.2em;line-height:.78;font-weight:600;padding:0 8px 0 0;color:var(--txt)}
+.definition{margin:16px 0;padding:14px 18px 14px 22px;border-left:3px solid var(--org);background:var(--surface);border-radius:0 4px 4px 0}
+.definition .def-label{font-family:'Cormorant Garamond',serif;font-weight:700;font-variant:small-caps;font-size:11pt;color:var(--org);margin-bottom:4px}
+hr.ornament{border:none;text-align:center;margin:30px 0}hr.ornament::after{content:'§';color:var(--bdr-dark);font-size:14pt;font-family:'EB Garamond',serif}
+.fig{margin:24px 0;border:1px solid var(--bdr);border-radius:4px;background:var(--fbg);overflow:hidden}
+.fig-inner{padding:14px;text-align:center}
+.fig-inner svg{max-width:100%%;height:auto}
+.fig-inner img{max-width:100%%;height:auto;border-radius:2px}
+figcaption{padding:8px 14px;font-size:10pt;color:var(--dim);border-top:1px solid var(--bdr);background:var(--s2);font-style:italic;line-height:1.5}
+.fig-num{font-weight:700;font-style:normal;color:var(--txt)}
+.eq{display:flex;align-items:center;justify-content:space-between;background:var(--surface);border-top:1px solid var(--s3);border-bottom:1px solid var(--s3);padding:10px 20px;margin:14px 0;overflow-x:auto}
+.eq-body{flex:1;text-align:center}.eq-body .katex{font-size:1.05em}
+.eq-num{font-size:10pt;color:var(--mute);flex-shrink:0;margin-left:12px}
+.code{background:var(--surface);border:1px solid var(--bdr);border-left:3px solid var(--yel);padding:12px 18px;margin:12px 0;border-radius:0 4px 4px 0;font-family:'Courier New',Courier,monospace;font-size:9.5pt;color:var(--yel);overflow-x:auto;white-space:pre;line-height:1.7}
+.callout{background:var(--surface);border:1px solid var(--bdr);border-radius:8px;padding:14px 18px;margin:16px 0;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.03)}.callout::before{content:attr(data-label);position:absolute;top:-9px;left:12px;background:var(--txt);color:var(--bg);font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;padding:2px 9px;border-radius:3px;font-family:'Courier New',monospace}
+.callout.warn{border-color:var(--org)}.callout.warn::before{background:var(--org)}
+.callout.ok{border-color:var(--grn)}.callout.ok::before{background:var(--grn)}
+.callout.info{border-color:var(--purp)}.callout.info::before{background:var(--purp)}
+.styled-table{width:100%%;border-collapse:collapse;margin:14px 0;font-size:13pt}.styled-table th{background:var(--s2);color:var(--txt);text-align:left;padding:9px 14px;font-weight:700;border-bottom:2px solid var(--bdr-dark);font-size:11pt;font-variant:small-caps;letter-spacing:.04em}.styled-table td{padding:8px 14px;border-bottom:1px solid var(--bdr)}.styled-table tr:hover td{background:var(--s2)}
+.tag{display:inline-block;padding:2px 7px;border-radius:3px;font-size:10px;font-weight:700;font-family:'Courier New',monospace;background:var(--s2);border:1px solid var(--bdr);color:var(--txt)}
+.divider{height:1px;background:var(--bdr);margin:32px 0}
+.placeholder{margin:22px 0;border:2px dashed var(--purp);border-radius:10px;padding:24px;background:#f5f0f8;position:relative}
+.placeholder .ph-icon{position:absolute;top:-12px;left:16px;background:var(--purp);color:#fff;font-size:12px;padding:2px 10px;border-radius:4px;font-family:'Courier New',monospace}
+.placeholder .ph-title{font-family:'Cormorant Garamond',serif;font-size:1.1rem;font-weight:600;color:var(--purp);margin-bottom:6px;font-style:italic}
+.placeholder .ph-notes{font-size:11pt;color:var(--dim);line-height:1.7}
+.site-footer{padding:40px 24px 50px;text-align:center;background:var(--bg);border-top:double 3px var(--bdr-dark)}
+.footer-cols{display:flex;justify-content:center;gap:80px;flex-wrap:wrap;margin-bottom:20px}
+.footer-col h4{font-family:'Montserrat',sans-serif;font-weight:700;font-style:italic;font-size:13px;color:var(--txt);margin-bottom:4px}
+.footer-col p{font-size:12px;color:var(--dim);margin:0}
+.footer-copy{font-size:10px;color:var(--mute);letter-spacing:.05em}
+
+</style>
+</head>
+<body>
+<div class="progress" id="progressBar"></div>
+<button class="toc-btn" onclick="document.querySelector('.toc-nav').classList.toggle('open')"><svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg></button>
+<nav class="toc-nav">
+  <div class="nl">Fundamentals</div>
+  <a href="#s1" class="l1">I. Event Overview</a>
+  <a href="#s2" class="l1">II. Triggering Events</a>
+  <a href="#s3" class="l1">III. Non-Blocking Trigger</a>
+  <a href="#s4" class="l1">IV. Level-Sensitive Wait</a>
+  <div class="nl">Application</div>
+  <a href="#s5" class="l1">V. Passing Events to Classes</a>
+  <a href="#s6" class="l1">VI. Synchronization Utilities</a>
+  <div class="nl">Further Topics</div>
+  <a href="#s7" class="l1">VII. Advanced Patterns</a>
+  <a href="#s8" class="l1">VIII. Summary</a>
+</nav>
+<div class="page-title">
+  <h2>SystemVerilog: Events</h2>
+  <p class="subtitle">Point-to-point synchronization for verification testbenches</p>
+  <div class="chips"><span class="chip">SystemVerilog</span><span class="chip">Verification</span><span class="chip">event</span><span class="chip">IPC</span><span class="chip"->></span><span class="chip"->>></span><span class="chip">.triggered</span></div>
+</div>
+<main class="container">
+<div class="callout info" data-label="IPC Series Reading Order">
+This page is part of the <strong>Threads &amp; Inter-Process Communication</strong> series. Recommended reading order:<br>
+&#x2460; Threads (fork/join) &#x2192;
+&#x2461; Automatic Variables &#x2192;
+&#x2462; Semaphores &#x2192;
+&#x2463; Events &#x2192;
+&#x2464; Mailboxes &#x2192;
+&#x2465; Building an IPC Test-Bench
+</div>
+
+<div class="section" id="s1"><div class="section-head"><div class="section-num">I</div><h2>Event Overview</h2></div>
+
+<p>SystemVerilog events provide a handle to a synchronization object. They are the primary mechanism for point-to-point signaling between concurrent processes in a verification testbench&mdash;one task signals that something has happened, and another task waits for that signal before proceeding.</p>
+
+<div class="definition"><div class="def-label">Definition &mdash; Event</div>
+A SystemVerilog event is a synchronization primitive that provides a handle to a triggered state. Events have a <strong>persistent triggered state</strong> that lasts for the duration of the entire time step, can be assigned to other event variables or <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">null</code>, and can be passed as arguments to tasks and functions.</div>
+
+<p>Key properties of SystemVerilog events (enhanced over Verilog named events):</p>
+
+<table class="styled-table">
+<tr><th>Property</th><th>Description</th></tr>
+<tr><td>Handle-based</td><td>Provides a handle to a synchronization object; can be assigned and passed around</td></tr>
+<tr><td>Persistent state</td><td>The triggered state lasts for the entire time step (not just an instant)</td></tr>
+<tr><td>Assignable</td><td>Can be assigned to another event variable (alias) or to <code style="font-family:'Courier New'">null</code></td></tr>
+<tr><td>Passable</td><td>Can be passed as arguments to tasks, functions, and class constructors</td></tr>
+</table>
+
+<div class="code">event done;            // declare a new event called done
+event done_too = done; // declare done_too as alias to done
+event empty = null;    // event variable with no synchronization object</div>
+
+<div class="callout" data-label="null Events">If an event is assigned <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">null</code>, it becomes non-blocking, as if it were permanently triggered. Any <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">@</code> or <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">wait</code> on a null event returns immediately.</div>
+</div>
+
+<div class="section" id="s2"><div class="section-head"><div class="section-num">II</div><h2>Triggering Events: The -> Operator</h2></div>
+
+<p>Named events are triggered via the <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px"->></code> (blocking) operator. Upon triggering an event, all processes waiting on that event become unblocked. However, the <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">@</code> wait operator is <strong>edge-sensitive</strong>&mdash;it only detects the <em>next</em> trigger, not one that already happened.</p>
+
+<div class="code">event_trigger ::= ->  hierarchical_event_identifier;  // blocking
+                | ->> hierarchical_event_identifier;  // non-blocking</div>
+
+<p>This leads to a subtle but critical problem. Consider two tasks that try to synchronize using blocking triggers:</p>
+
+<div class="code">event e1, e2;
+
+initial : run_first;
+   begin
+      $display("run_first: before event1 triggered");
+      -> e1;       // trigger event 1
+      @e2;         // wait for e2 to be triggered
+      $display("run_first: after event1 triggered");
+   end
+
+initial : run_second;
+   begin
+      $display("run_second: before event2 triggered");
+      -> e2;       // trigger event 2
+      @e1;         // wait for event 1 — BUT E1 ALREADY FIRED!
+      $display("run_second: after event2 triggered");
+   end</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 300" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp2" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="720" height="300" fill="url(#gp2)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="360" y="18" fill="#332a20" font-size="11" font-weight="700" text-anchor="middle">PROBLEM: BLOCKING TRIGGER (->) WITH EDGE WAIT (@)</text><text x="60" y="55" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="end">run_first</text><text x="60" y="105" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="end">run_second</text><line x1="120" y1="50" x2="680" y2="50" stroke="#c4b8a6" stroke-width="0.5"/><line x1="120" y1="100" x2="680" y2="100" stroke="#c4b8a6" stroke-width="0.5"/><line x1="120" y1="35" x2="120" y2="115" stroke="#c4b8a6" stroke-width="0.5" stroke-dasharray="3,3"/><text x="120" y="30" fill="#978a7a" font-size="8" font-weight="600" text-anchor="middle">t0</text><line x1="250" y1="35" x2="250" y2="115" stroke="#c4b8a6" stroke-width="0.5" stroke-dasharray="3,3"/><text x="250" y="30" fill="#978a7a" font-size="8" font-weight="600" text-anchor="middle">t1</text><line x1="380" y1="35" x2="380" y2="115" stroke="#c4b8a6" stroke-width="0.5" stroke-dasharray="3,3"/><text x="380" y="30" fill="#978a7a" font-size="8" font-weight="600" text-anchor="middle">t2</text><line x1="510" y1="35" x2="510" y2="115" stroke="#c4b8a6" stroke-width="0.5" stroke-dasharray="3,3"/><text x="510" y="30" fill="#978a7a" font-size="8" font-weight="600" text-anchor="middle">t3</text><line x1="640" y1="35" x2="640" y2="115" stroke="#c4b8a6" stroke-width="0.5" stroke-dasharray="3,3"/><text x="640" y="30" fill="#978a7a" font-size="8" font-weight="600" text-anchor="middle">t4</text><rect x="120" y="38" width="60" height="24" rx="3" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="1"/><text x="150" y="53" fill="#3d6b7f" font-size="7" font-weight="600" text-anchor="middle">$display</text><rect x="185" y="38" width="55" height="24" rx="3" fill="#9e4a3a20" stroke="#9e4a3a" stroke-width="1"/><text x="212" y="53" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="middle"->> e1</text><rect x="245" y="38" width="280" height="24" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width="0.8"/><text x="385" y="53" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">&#x23F3; @e2  (blocked, waiting for e2)</text><rect x="530" y="38" width="70" height="24" rx="3" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="1"/><text x="565" y="53" fill="#3d6b7f" font-size="7" font-weight="600" text-anchor="middle">$display</text><rect x="250" y="88" width="60" height="24" rx="3" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1"/><text x="280" y="103" fill="#4a7a52" font-size="7" font-weight="600" text-anchor="middle">$display</text><rect x="315" y="88" width="55" height="24" rx="3" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1"/><text x="342" y="103" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle"->> e2</text><rect x="375" y="88" width="280" height="24" rx="3" fill="#9e4a3a15" stroke="#9e4a3a" stroke-width="1.2"/><text x="515" y="103" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="middle">&#x23F3; @e1  &#x2014; STUCK! e1 already fired!</text><path d="M212,62 L212,85" stroke="#9e4a3a" stroke-width="1.5"/><polygon points="209,82 212,88 215,82" fill="#9e4a3a"/><text x="212" y="78" fill="#9e4a3a" font-size="7" font-weight="600" text-anchor="middle">e1 fires</text><path d="M342,88 L342,65" stroke="#4a7a52" stroke-width="1.5"/><polygon points="339,68 342,62 345,68" fill="#4a7a52"/><text x="342" y="78" fill="#4a7a52" font-size="7" font-weight="600" text-anchor="middle">e2 fires</text><text x="390" y="103" fill="#9e4a3a" font-size="14" font-weight="700" text-anchor="middle">&#x2717;</text><rect x="20" y="135" width="680" height="55" rx="6" fill="#2a2218" stroke="#2a2218" stroke-width="0"/><text x="35" y="152" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">run_first: before event1 triggered</text><text x="35" y="167" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">run_second: before event2 triggered</text><text x="35" y="182" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">run_first: after event1 triggered</text><text x="400" y="167" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="start">&#x2190; run_second: after event2 triggered  NEVER PRINTS!</text><rect x="20" y="200" width="680" height="85" rx="4" fill="#9e4a3a08" stroke="#9e4a3a" stroke-width="1"/><text x="360" y="220" fill="#332a20" font-size="10" font-weight="700" text-anchor="middle">The @ operator is edge-sensitive. It waits for the next trigger event.</text><text x="360" y="240" fill="#332a20" font-size="10" font-weight="400" text-anchor="middle">If the event already fired before the @ is reached, it is missed forever.</text><text x="360" y="260" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">run_second reaches @e1 after e1 has already been triggered &#x2192; deadlock.</text><text x="360" y="278" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">Solution: use non-blocking trigger (-&gt;&gt;) or level-sensitive wait(e.triggered).</text></svg>
+</div><figcaption><span class="fig-num">Figure 1.</span> The blocking trigger problem: run_first fires e1 then waits on e2. run_second fires e2 then waits on e1&mdash;but e1 already fired. The @ operator is edge-sensitive and misses it, causing deadlock.</figcaption></figure>
+
+<div class="callout warn" data-label="Missed Event">The <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">@</code> operator waits for the <em>next</em> trigger edge. If the event was already triggered in the current time step before the <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">@</code> is evaluated, it is missed. run_second never prints its final message&mdash;it is stuck forever waiting for e1.</div>
+</div>
+
+<div class="section" id="s3"><div class="section-head"><div class="section-num">III</div><h2>Non-Blocking Trigger: The ->> Operator</h2></div>
+
+<p>The big change over Verilog events is that SystemVerilog events can remain visible for a specified duration. The <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px"->>></code> operator triggers the event in the <strong>non-blocking assignment (NBA) region</strong> of the scheduler, ensuring the trigger is deferred and visible to other processes evaluated in the same time step.</p>
+
+<div class="code">event e1, e2;
+
+task run_first;
+   $display("run_first: before event1 triggered");
+   ->> e1;                // non-blocking trigger
+   @e2;
+   $display("run_first: after event1 triggered");
+endtask : run_first
+
+task run_second;
+   $display("run_second: before event2 triggered");
+   ->> e2;                // non-blocking trigger
+   @e1;
+   $display("run_second: after event2 triggered");
+endtask : run_second</div>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 250" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp3" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="720" height="250" fill="url(#gp3)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="360" y="18" fill="#332a20" font-size="11" font-weight="700" text-anchor="middle">SOLUTION: NON-BLOCKING TRIGGER (->>) </text><text x="60" y="55" fill="#3d6b7f" font-size="10" font-weight="700" text-anchor="end">run_first</text><text x="60" y="105" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="end">run_second</text><line x1="120" y1="50" x2="680" y2="50" stroke="#c4b8a6" stroke-width="0.5"/><line x1="120" y1="100" x2="680" y2="100" stroke="#c4b8a6" stroke-width="0.5"/><rect x="120" y="38" width="60" height="24" rx="3" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="1"/><text x="150" y="53" fill="#3d6b7f" font-size="7" font-weight="600" text-anchor="middle">$display</text><rect x="185" y="38" width="65" height="24" rx="3" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1"/><text x="217" y="53" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle"->>> e1</text><rect x="255" y="38" width="170" height="24" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width="0.8"/><text x="340" y="53" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">&#x23F3; @e2</text><rect x="430" y="38" width="70" height="24" rx="3" fill="#3d6b7f20" stroke="#3d6b7f" stroke-width="1"/><text x="465" y="53" fill="#3d6b7f" font-size="7" font-weight="600" text-anchor="middle">$display</text><rect x="250" y="88" width="60" height="24" rx="3" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1"/><text x="280" y="103" fill="#4a7a52" font-size="7" font-weight="600" text-anchor="middle">$display</text><rect x="315" y="88" width="65" height="24" rx="3" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1"/><text x="347" y="103" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle"->>> e2</text><rect x="385" y="88" width="50" height="24" rx="3" fill="#6e635410" stroke="#6e6354" stroke-width="0.8"/><text x="410" y="103" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">@e1</text><rect x="440" y="88" width="70" height="24" rx="3" fill="#4a7a5220" stroke="#4a7a52" stroke-width="1"/><text x="475" y="103" fill="#4a7a52" font-size="7" font-weight="600" text-anchor="middle">$display</text><path d="M217,62 Q320,80 405,88" stroke="#8c7234" stroke-width="1.5" stroke-dasharray="4,2" fill="none"/><text x="300" y="80" fill="#8c7234" font-size="7" font-weight="600" text-anchor="middle">NBA region</text><path d="M347,88 Q390,75 425,62" stroke="#8c7234" stroke-width="1.5" stroke-dasharray="4,2" fill="none"/><text x="450" y="103" fill="#4a7a52" font-size="12" font-weight="700" text-anchor="middle">&#x2713;</text><text x="520" y="53" fill="#4a7a52" font-size="12" font-weight="700" text-anchor="middle">&#x2713;</text><rect x="20" y="130" width="680" height="65" rx="6" fill="#2a2218" stroke="#2a2218" stroke-width="0"/><text x="35" y="147" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">run_first: before event1 triggered</text><text x="35" y="162" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">run_second: before event2 triggered</text><text x="35" y="177" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">run_first: after event1 triggered</text><text x="35" y="192" fill="#4a7a52" font-size="9" font-weight="600" text-anchor="start">run_second: after event2 triggered</text><text x="400" y="192" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="start">&#x2713; Both tasks complete!</text><rect x="20" y="205" width="680" height="35" rx="4" fill="#4a7a5208" stroke="#4a7a52" stroke-width="1"/><text x="360" y="222" fill="#332a20" font-size="10" font-weight="700" text-anchor="middle">The ->> operator defers the trigger to the non-blocking assignment (NBA) region.</text><text x="360" y="236" fill="#6e6354" font-size="10" font-weight="400" text-anchor="middle">Both events remain visible when the other task checks for them.</text></svg>
+</div><figcaption><span class="fig-num">Figure 2.</span> Non-blocking trigger (-&gt;&gt;): both events are deferred to the NBA region. When each task reaches its @ wait, the other event is already visible. Both tasks complete successfully.</figcaption></figure>
+
+<div class="callout ok" data-label="Result">Both tasks now complete. The -&gt;&gt; operator ensures events e1 and e2 are updated in the NBA region of the scheduler, making them visible to @ waits evaluated later in the same time step.</div>
+</div>
+
+<div class="section" id="s4"><div class="section-head"><div class="section-num">IV</div><h2>Level-Sensitive Wait: wait(e.triggered)</h2></div>
+
+<p>An alternative solution to the missed-event problem is to use <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">wait(e.triggered)</code> instead of <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">@e</code>. This checks the <strong>persistent triggered state</strong> of the event rather than waiting for the next edge. If the event was already triggered in the current time step, the wait returns immediately.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 700 200" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp4" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="700" height="200" fill="url(#gp4)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="350" y="18" fill="#332a20" font-size="11" font-weight="700" text-anchor="middle">EDGE-SENSITIVE (@) vs. LEVEL-SENSITIVE (wait)</text><rect x="20" y="35" width="310" height="150" rx="5" fill="#9e4a3a06" stroke="#9e4a3a" stroke-width="1.2"/><text x="175" y="55" fill="#9e4a3a" font-size="11" font-weight="700" text-anchor="middle">@event  (edge-sensitive)</text><rect x="30" y="65" width="290" height="60" rx="4" fill="#2a2218" stroke="#2a2218" stroke-width="0"/><text x="40" y="80" fill="#9e4a3a" font-size="8" font-weight="600" text-anchor="start"->> e1;          // trigger</text><text x="40" y="95" fill="#faf7f2" font-size="8" font-weight="600" text-anchor="start">@e1;            // wait for NEXT</text><text x="40" y="110" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="start">// MISSES if already fired!</text><text x="40" y="120" fill="#9e4a3a" font-size="8" font-weight="600" text-anchor="start">// in this time step</text><text x="175" y="148" fill="#9e4a3a" font-size="10" font-weight="700" text-anchor="middle">&#x26A0; Can miss events</text><text x="175" y="165" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Waits for the next edge only</text><rect x="370" y="35" width="310" height="150" rx="5" fill="#4a7a5206" stroke="#4a7a52" stroke-width="1.2"/><text x="525" y="55" fill="#4a7a52" font-size="11" font-weight="700" text-anchor="middle">wait(e.triggered)  (level)</text><rect x="380" y="65" width="290" height="60" rx="4" fill="#2a2218" stroke="#2a2218" stroke-width="0"/><text x="390" y="80" fill="#4a7a52" font-size="8" font-weight="600" text-anchor="start"->> e1;                 // trigger</text><text x="390" y="95" fill="#faf7f2" font-size="8" font-weight="600" text-anchor="start">wait (e1.triggered);   // check</text><text x="390" y="110" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="start">// SUCCEEDS if fired this</text><text x="390" y="120" fill="#4a7a52" font-size="8" font-weight="600" text-anchor="start">// time step!</text><text x="525" y="148" fill="#4a7a52" font-size="10" font-weight="700" text-anchor="middle">&#x2713; Cannot miss events</text><text x="525" y="165" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Checks persistent triggered state</text></svg>
+</div><figcaption><span class="fig-num">Figure 4.</span> Edge-sensitive (@) vs. level-sensitive (wait): the @ operator can miss events that already fired; wait(e.triggered) checks the persistent state and cannot miss events within the same time step.</figcaption></figure>
+
+<div class="code">event e1, e2;
+
+task run_first;
+   $display("run_first: before event1 triggered");
+   -> e1;                        // blocking trigger (OK here)
+   wait (e2.triggered);          // level-sensitive wait
+   $display("run_first: after event1 triggered");
+endtask : run_first
+
+task run_second;
+   $display("run_second: before event2 triggered");
+   -> e2;                        // blocking trigger
+   wait (e1.triggered);          // level-sensitive wait — catches e1!
+   $display("run_second: after event2 triggered");
+endtask : run_second</div>
+
+<div class="callout warn" data-label=".triggered Lifetime">The <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">.triggered</code> property persists only for the <strong>duration of the current time step</strong>. It resets at the beginning of the next time step. If a task checks <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">wait(e.triggered)</code> in a later time step, it will block even if the event was triggered previously. This is level-sensitive <em>within</em> a time step, not across time steps.</div>
+
+<div class="callout ok" data-label="Both Solutions Work">You can fix the missed-event problem either with non-blocking triggers (<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px"->>></code>) or with level-sensitive waits (<code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">wait(e.triggered)</code>). The level-sensitive approach is often preferred because it works even with the blocking <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px"->></code> trigger.</div>
+</div>
+
+<div class="section" id="s5"><div class="section-head"><div class="section-num">V</div><h2>Passing Events Between Classes</h2></div>
+
+<p>The general idea is to create a synchronization mechanism that can be passed to other tasks and classes. Since events are handle-based, multiple objects can share the same underlying synchronization object by receiving the event handle through their constructors.</p>
+
+<figure class="fig"><div class="fig-inner">
+<svg viewBox="0 0 720 280" xmlns="http://www.w3.org/2000/svg" style="font-family:'Courier New',Courier,monospace"><defs><pattern id="gp5" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0L0 0 0 20" fill="none" stroke="#ddd5c8" stroke-width=".3"/></pattern></defs><rect width="720" height="280" fill="url(#gp5)" rx="4" stroke="#c4b8a6" stroke-width=".5"/><text x="360" y="18" fill="#332a20" font-size="11" font-weight="700" text-anchor="middle">DRIVER / RECEIVER HANDSHAKE VIA EVENTS</text><rect x="30" y="40" width="250" height="190" rx="6" fill="#faf7f2" stroke="#3d6b7f" stroke-width="1.5"/><text x="155" y="60" fill="#3d6b7f" font-size="12" font-weight="700" text-anchor="middle">class Driver</text><rect x="45" y="70" width="220" height="70" rx="4" fill="#2a2218" stroke="#2a2218" stroke-width="0"/><text x="55" y="86" fill="#3d6b7f" font-size="8" font-weight="600" text-anchor="start">task start();</text><text x="55" y="100" fill="#faf7f2" font-size="8" font-weight="600" text-anchor="start">  while(1) begin</text><text x="55" y="114" fill="#faf7f2" font-size="8" font-weight="600" text-anchor="start">    sendInput();</text><text x="55" y="128" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="start">    ->input_sent;</text><text x="55" y="142" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="start">    @output_taken;</text><rect x="45" y="155" width="105" height="20" rx="3" fill="#9e4a3a15" stroke="#9e4a3a" stroke-width="0.8"/><text x="97" y="169" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="middle"->>input_sent</text><rect x="155" y="155" width="110" height="20" rx="3" fill="#4a7a5215" stroke="#4a7a52" stroke-width="0.8"/><text x="210" y="169" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle">@output_taken</text><text x="155" y="195" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">sendInput &#x2192; signal &#x2192; wait</text><text x="155" y="210" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">&#x21BA; repeat forever</text><rect x="440" y="40" width="250" height="190" rx="6" fill="#faf7f2" stroke="#4a7a52" stroke-width="1.5"/><text x="565" y="60" fill="#4a7a52" font-size="12" font-weight="700" text-anchor="middle">class Receiver</text><rect x="455" y="70" width="220" height="70" rx="4" fill="#2a2218" stroke="#2a2218" stroke-width="0"/><text x="465" y="86" fill="#3d6b7f" font-size="8" font-weight="600" text-anchor="start">task start();</text><text x="465" y="100" fill="#faf7f2" font-size="8" font-weight="600" text-anchor="start">  while(1) begin</text><text x="465" y="114" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="start">    @input_sent;</text><text x="465" y="128" fill="#faf7f2" font-size="8" font-weight="600" text-anchor="start">    takeOutput();</text><text x="465" y="142" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="start">    ->output_taken;</text><rect x="455" y="155" width="105" height="20" rx="3" fill="#9e4a3a15" stroke="#9e4a3a" stroke-width="0.8"/><text x="507" y="169" fill="#9e4a3a" font-size="8" font-weight="700" text-anchor="middle">@input_sent</text><rect x="565" y="155" width="110" height="20" rx="3" fill="#4a7a5215" stroke="#4a7a52" stroke-width="0.8"/><text x="620" y="169" fill="#4a7a52" font-size="8" font-weight="700" text-anchor="middle"->>output_taken</text><text x="565" y="195" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">wait &#x2192; takeOutput &#x2192; signal</text><text x="565" y="210" fill="#6e6354" font-size="8" font-weight="600" text-anchor="middle">&#x21BA; repeat forever</text><path d="M 280,128 Q 360,110 440,114" stroke="#9e4a3a" stroke-width="2" fill="none"/><polygon points="437,110 443,114 437,118" fill="#9e4a3a"/><text x="360" y="105" fill="#9e4a3a" font-size="9" font-weight="700" text-anchor="middle">input_sent</text><path d="M 440,145 Q 360,160 280,142" stroke="#4a7a52" stroke-width="2" fill="none"/><polygon points="283,138 277,142 283,146" fill="#4a7a52"/><text x="360" y="165" fill="#4a7a52" font-size="9" font-weight="700" text-anchor="middle">output_taken</text><rect x="170" y="245" width="380" height="25" rx="4" fill="#f5efe2" stroke="#c4b8a6" stroke-width="1"/><text x="360" y="262" fill="#6e6354" font-size="9" font-weight="600" text-anchor="middle">Both classes share the same event handles via constructor injection</text></svg>
+</div><figcaption><span class="fig-num">Figure 3.</span> Driver/Receiver handshake via shared events: the Driver triggers input_sent and waits on output_taken; the Receiver waits on input_sent, processes data, then triggers output_taken. Both share the same event handles via constructor injection.</figcaption></figure>
+
+<div class="code">class Driver;
+   event input_sent;
+   event output_taken;
+
+   function new (event _input_sent,
+                 event _output_taken);
+      this.input_sent   = _input_sent;
+      this.output_taken = _output_taken;
+   endfunction
+
+   task start();
+      while(1) begin
+         sendInput();
+         ->input_sent;       // signal: input is ready
+         @output_taken;      // wait for receiver to finish
+      end
+   endtask : start
+endclass : Driver</div>
+
+<div class="code">class Receiver;
+   event input_sent;
+   event output_taken;
+
+   function new (event _input_sent,
+                 event _output_taken);
+      this.input_sent   = _input_sent;
+      this.output_taken = _output_taken;
+   endfunction
+
+   task start();
+      while(1) begin
+         @input_sent;        // wait for driver's signal
+         takeOutput();
+         ->output_taken;     // signal: output collected
+      end
+   endtask : start
+endclass : Receiver</div>
+
+<div class="definition"><div class="def-label">Definition &mdash; Constructor Injection</div>
+Both classes receive the <em>same</em> event handles through their constructors. This is a form of dependency injection&mdash;the testbench top level creates the events and passes them down, decoupling the classes from each other.</div>
+</div>
+
+<div class="section" id="s6"><div class="section-head"><div class="section-num">VI</div><h2>Event Synchronization Utilities</h2></div>
+
+<p>SystemVerilog provides three system tasks for coordinating multiple events simultaneously. These are particularly useful in complex testbenches where multiple agents must synchronize at specific points.</p>
+
+<table class="styled-table">
+<tr><th>System Task</th><th>Behavior</th><th>Order Matters?</th></tr>
+<tr><td><code style="font-family:'Courier New'">$wait_all(a, b, c)</code></td><td>Suspends until <strong>all</strong> specified events have been triggered</td><td>No</td></tr>
+<tr><td><code style="font-family:'Courier New'">$wait_order(a, b, c)</code></td><td>Suspends until all events trigger <strong>in the specified order</strong> (left to right). Run-time error if out of order.</td><td>Yes (a &#x2192; b &#x2192; c)</td></tr>
+<tr><td><code style="font-family:'Courier New'">$wait_any(a, b, c)</code></td><td>Suspends until <strong>any one</strong> of the specified events is triggered</td><td>No</td></tr>
+</table>
+
+<div class="code">// Wait for all three phases to complete (any order)
+$wait_all(phase1_done, phase2_done, phase3_done);
+
+// Wait for phases in strict sequence
+$wait_order(init_done, config_done, run_done);
+
+// Wait for the first responder
+$wait_any(port0_ready, port1_ready, port2_ready, port3_ready);</div>
+
+<div class="callout warn" data-label="Simulator Support">The <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">$wait_all</code>, <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">$wait_order</code>, and <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">$wait_any</code> system tasks are part of the SystemVerilog standard but are <strong>not supported by all simulators</strong>. Check your tool&#x2019;s documentation before relying on them. Some simulators require specific command-line flags or language version settings to enable these constructs.</div>
+
+<div class="callout info" data-label="$wait_order Error">If <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">$wait_order(a, b, c)</code> receives event b before event a, the process unblocks immediately and generates a <strong>run-time error</strong>. This is useful for protocol checking in verification environments.</div>
+</div>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Event Timeline: The Race Condition That ->> Solves</div><div class="ph-notes">Add a timing diagram showing the race condition between <code>-></code> (blocking trigger) and <code>@</code> (edge-sensitive wait). Scenario: Thread A triggers the event with <code>-></code>; Thread B is scheduled to start waiting with <code>@</code> in the same time step but hasn&rsquo;t reached the <code>@</code> statement yet. With blocking trigger <code>-></code>, Thread B misses the event. With non-blocking trigger <code>->></code>, the trigger is scheduled in the NBA region, allowing Thread B to reach its <code>@</code> wait before the trigger fires. Also: explain <code>.triggered</code> as the &ldquo;persistent&rdquo; property &mdash; it stays true until the end of the current time step, so <code>wait(evt.triggered)</code> catches the event even if the trigger happened earlier in the same time step.</div></div>
+
+<hr class="ornament">
+
+<div class="section" id="s7"><div class="section-head"><div class="section-num">VII</div><h2>Advanced Patterns</h2></div>
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Event Merging and Aliases</div><div class="ph-notes">Demonstrate event aliasing (<code>event e2 = e1</code>) and its implications: triggering e1 also satisfies waits on e2. Show use cases for event merging in testbench reconfiguration, and the behavior when one alias is reassigned to <code>null</code>. Include a diagram showing the handle-based aliasing mechanism.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Scheduler Regions and Event Ordering</div><div class="ph-notes">Explain the SystemVerilog scheduling semantics in detail: Active, Inactive, NBA, Observed, Reactive, and Re-Inactive regions. Show exactly where <code->></code> (blocking) and <code->>></code> (non-blocking) triggers land in the scheduler, and why this affects which @ waits see the event. Include a scheduler region diagram with event trigger and wait placement annotated.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Event vs. Semaphore vs. Mailbox: When to Use Which</div><div class="ph-notes">Comparison table and decision flowchart: use <strong>events</strong> for point-to-point signaling (&#x201C;something happened&#x201D;), <strong>semaphores</strong> for mutual exclusion and resource counting, and <strong>mailboxes</strong> for passing data between threads. Show a complete testbench using all three: events for phase synchronization, semaphores for DUT access control, and mailboxes for transaction passing between generator, driver, and scoreboard.</div></div>
+
+<hr class="ornament">
+
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Timeout Patterns with Events</div><div class="ph-notes">Show how to implement timeout behavior using <code>fork...join_any</code> with an event wait and a delay: if the event doesn&#x2019;t fire within N cycles, the timeout branch wins. Include a reusable <code>wait_with_timeout</code> task and examples of its use in protocol-level verification (e.g., waiting for a DUT response with a watchdog timer).</div></div>
+
+<hr class="ornament">
+<div class="placeholder"><div class="ph-icon">&#x270E;</div><div class="ph-title">Building an IPC Test-Bench</div><div class="ph-notes">The capstone example tying together all IPC mechanisms: <strong>Threads</strong> (fork/join_none to spawn parallel test workers), <strong>automatic</strong> (private variables per thread), <strong>Semaphores</strong> (mutual exclusion on the shared DUT), <strong>Events</strong> (synchronization barriers between phases), and <strong>Mailboxes</strong> (passing transactions from generator to scoreboard). Show the complete Environment class instantiating Generator, Driver, Receiver, and Scoreboard, with the verification architecture diagram from the Mailboxes page.</div></div>
+</div>
+
+<div class="section" id="s8"><div class="section-head"><div class="section-num">VIII</div><h2>Summary</h2></div>
+
+<p>SystemVerilog events provide lightweight, handle-based synchronization between concurrent processes. The key concepts:</p>
+
+<table class="styled-table">
+<tr><th>Construct</th><th>Purpose</th><th>Behavior</th></tr>
+<tr><td><code style="font-family:'Courier New'"->> e</code></td><td>Blocking trigger</td><td>Fires event immediately in the Active region</td></tr>
+<tr><td><code style="font-family:'Courier New'"->>> e</code></td><td>Non-blocking trigger</td><td>Fires event in the NBA region (deferred)</td></tr>
+<tr><td><code style="font-family:'Courier New'">@e</code></td><td>Edge-sensitive wait</td><td>Waits for the <em>next</em> trigger; can miss events</td></tr>
+<tr><td><code style="font-family:'Courier New'">wait(e.triggered)</code></td><td>Level-sensitive wait</td><td>Checks persistent state; cannot miss events</td></tr>
+<tr><td><code style="font-family:'Courier New'">$wait_all</code></td><td>Wait for all events</td><td>Blocks until every listed event fires</td></tr>
+<tr><td><code style="font-family:'Courier New'">$wait_order</code></td><td>Wait in sequence</td><td>Blocks until events fire in order; error if wrong</td></tr>
+<tr><td><code style="font-family:'Courier New'">$wait_any</code></td><td>Wait for any event</td><td>Blocks until any one listed event fires</td></tr>
+</table>
+
+<div class="callout" data-label="Key Takeaways">
+&#x2022; Use <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px"->>></code> (non-blocking) or <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">wait(e.triggered)</code> to avoid missing events<br>
+&#x2022; Events are handle-based&mdash;pass them through constructors for decoupled synchronization<br>
+&#x2022; Use events for <strong>signaling</strong> (&#x201C;something happened&#x201D;), not for mutual exclusion (use semaphores) or data transfer (use mailboxes)<br>
+&#x2022; The <code style="font-family:'Courier New';background:var(--s2);padding:1px 4px;border-radius:2px">.triggered</code> property persists for the entire time step, making level-sensitive waits robust
+</div>
+</main>
+<script>
+window.addEventListener('scroll',()=>{const s=document.documentElement,p=(s.scrollTop||document.body.scrollTop)/((s.scrollHeight||document.body.scrollHeight)-s.clientHeight)*100;document.getElementById('progressBar').style.width=p+'%'});
+</script>
+</body>
+</html>
