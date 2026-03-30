@@ -82,7 +82,7 @@ module hand_shake_synchronizer
             // Synchronizer
             dst_val_r1 <= src_val_r;
             dst_val_r2 <= dst_val_r1;
-            // DFF to downstream
+            // dff to downstream
             dst_val_r  <= dst_val_r2;
         end
     end : SRC_TO_DST_VALID_SYNC
