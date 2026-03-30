@@ -1,11 +1,11 @@
 
 
 
-package LogicalHVL_pkg;
+package logical_hvl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
-	virtual LogicalInterface v_LogicalInterface;
+	virtual logical_interface v_LogicalInterface;
 
 	typedef enum int {
 		BehavioralLogicalNOT,
@@ -41,14 +41,14 @@ package LogicalHVL_pkg;
 	} LogicalModule_t;
 
 
-	`include "hvl/Config/src/LogicalConfig.svh"
-	`include "hvl/SequenceItems/src/LogicalSequenceItem.svh"
-	`include "hvl/Sequence/src/LogicalSequence.svh"
-	`include "hvl/Sequencer/src/LogicalSequencer.svh"
-	`include "hvl/Monitor/src/LogicalMonitor.svh"
-	`include "hvl/Driver/src/LogicalDriver.svh"
-	`include "hvl/Agent/src/LogicalAgent.svh"
-	`include "hvl/ScoreBoard/src/LogicalScoreboard.svh"
-    `include "hvl/Environment/src/LogicalEnvironment.svh"
-	`include "hvl/Test/src/LogicalTest.svh"
-endpackage : LogicalHVL_pkg
+	`include "hvl/Config/src/logical_config.svh"
+	`include "hvl/SequenceItems/src/logical_sequence_item.svh"
+	`include "hvl/Sequence/src/logical_sequence.svh"
+	`include "hvl/Sequencer/src/logical_sequencer.svh"
+	`include "hvl/Monitor/src/logical_monitor.svh"
+	`include "hvl/Driver/src/logical_driver.svh"
+	`include "hvl/Agent/src/logical_agent.svh"
+	`include "hvl/ScoreBoard/src/logical_scoreboard.svh"
+    `include "hvl/Environment/src/logical_environment.svh"
+	`include "hvl/Test/src/logical_test.svh"
+endpackage : logical_hvl_pkg
