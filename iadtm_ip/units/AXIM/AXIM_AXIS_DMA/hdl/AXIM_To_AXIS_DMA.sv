@@ -2,8 +2,8 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        AXIM_To_AXIS_DMA.sv
-//  Module:      AXIM_To_AXIS_DMA
+//  File:        axim_to_axis_dma.sv
+//  Module:      axim_to_axis_dma
 //  Description:
 //      This module implements a bridge between an AXI4 Memory-Mapped interface and an 
 //      AXI-Stream interface for DMA-style burst reads. Memory data is read via AXI4 
@@ -14,7 +14,7 @@
 //  Date:        2025-07-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module AXIM_To_AXIS_DMA
+module axim_to_axis_dma
 #(  //---------------------------------------//------------------------------------------
     // Parameters                            // Descriptions
     //---------------------------------------//------------------------------------------
@@ -122,7 +122,7 @@ module AXIM_To_AXIS_DMA
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    AXIM_To_FIFO
+    axim_to_fifo
     #(  //------------------------------------------//---------------------------------------
         // Parameters                               // Descriptions
         //------------------------------------------//---------------------------------------
@@ -251,7 +251,7 @@ module AXIM_To_AXIS_DMA
         .out_fifo_rdata ( out_fifo_rdata    ), // Output FIFO read data (buffered)
         .out_fifo_empty ( out_fifo_empty    ));// Output FIFO empty signal (buffered)
 
-    FIFO_To_AXIS
+    fifo_to_axis
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions 
         //-------------------------------------//----------------------------------------
@@ -275,7 +275,7 @@ module AXIM_To_AXIS_DMA
         .axis_tvalid     ( m_axis_tvalid    ), // [O][1] AXI Stream valid
         .axis_tdata      ( m_axis_tdata     ));// [O][D] AXI Stream data        
 
-endmodule : AXIM_To_AXIS_DMA
+endmodule : axim_to_axis_dma
 `default_nettype wire
 
 

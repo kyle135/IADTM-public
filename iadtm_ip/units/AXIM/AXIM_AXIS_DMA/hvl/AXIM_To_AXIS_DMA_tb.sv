@@ -3,20 +3,20 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  AXIM_To_AXIS_DMA_tb
-// Description:  UVM Testbench Top for AXIM_To_AXIS_DMA.
+// Module Name:  axim_to_axis_dma_tb
+// Description:  UVM Testbench Top for axim_to_axis_dma.
 //               Instantiates:
 //               - Dual clocks (AXI-MM 250 MHz, AXI-Stream 100 MHz)
 //               - Behavioral AXI Read Slave Memory (responds to DUT's read requests)
-//               - DUT (AXIM_To_AXIS_DMA)
+//               - DUT (axim_to_axis_dma)
 //               - UVM Interface
 //               - uvm_config_db setup and run_test
 //-----------------------------------------------------------------------------
 import uvm_pkg::*;
 `include "uvm_macros.svh"
-import AXIM_To_AXIS_DMA_hvl_pkg::*;
+import axim_to_axis_dma_hvl_pkg::*;
 
-module AXIM_To_AXIS_DMA_tb();
+module axim_to_axis_dma_tb();
 
     //-----------------------------------------------------------------------------------
     // Local Parameters
@@ -46,7 +46,7 @@ module AXIM_To_AXIS_DMA_tb();
     //-----------------------------------------------------------------------------------
     // Interface
     //-----------------------------------------------------------------------------------
-    AXIM_To_AXIS_DMA_Interface
+    axim_to_axis_dma_interface
     #(  .AXA        ( AXA       ),
         .AXD        ( AXD       ),
         .AXL        ( AXL       ),
@@ -126,7 +126,7 @@ module AXIM_To_AXIS_DMA_tb();
     //-----------------------------------------------------------------------------------
     // DUT Instance
     //-----------------------------------------------------------------------------------
-    AXIM_To_AXIS_DMA
+    axim_to_axis_dma
     #(  //-----------------------------------------//-----------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//-----------------------------------
@@ -192,21 +192,21 @@ module AXIM_To_AXIS_DMA_tb();
     // UVM Configuration and Test Launch
     //-----------------------------------------------------------------------------------
     initial begin
-        AXIM_To_AXIS_DMA_Config dma_cfg;
+        axim_to_axis_dma_config dma_cfg;
 
-        $dumpfile("AXIM_To_AXIS_DMA.vcd");
-        $dumpvars(0, AXIM_To_AXIS_DMA_tb);
+        $dumpfile("axim_to_axis_dma.vcd");
+        $dumpvars(0, axim_to_axis_dma_tb);
         $dumpon;
 
         // Create configuration object
-        dma_cfg = AXIM_To_AXIS_DMA_Config::type_id::create("dma_cfg");
+        dma_cfg = axim_to_axis_dma_config::type_id::create("dma_cfg");
         dma_cfg.is_active = UVM_ACTIVE;
 
         // Set virtual interface for all UVM components
-        uvm_config_db#(virtual AXIM_To_AXIS_DMA_Interface)::set(null, "*", "dma_intf", intf);
+        uvm_config_db#(virtual axim_to_axis_dma_interface)::set(null, "*", "dma_intf", intf);
 
         // Set configuration object for all UVM components
-        uvm_config_db#(AXIM_To_AXIS_DMA_Config)::set(null, "*", "dma_cfg", dma_cfg);
+        uvm_config_db#(axim_to_axis_dma_config)::set(null, "*", "dma_cfg", dma_cfg);
 
         // Initialize backdoor memory to zero
         for (int i = 0; i < MEM_DEPTH; i++) begin
@@ -214,7 +214,7 @@ module AXIM_To_AXIS_DMA_tb();
         end
 
         // Launch UVM test
-        run_test("AXIM_To_AXIS_DMA_Test");
+        run_test("axim_to_axis_dma_test");
     end
 
-endmodule : AXIM_To_AXIS_DMA_tb
+endmodule : axim_to_axis_dma_tb

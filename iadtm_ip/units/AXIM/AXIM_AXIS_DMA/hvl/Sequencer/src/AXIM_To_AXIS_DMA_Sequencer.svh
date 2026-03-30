@@ -5,8 +5,8 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  AXIM_To_AXIS_DMA_Sequencer
-// Description:  UVM Sequencer for AXIM_To_AXIS_DMA testbench.
+// Module Name:  axim_to_axis_dma_sequencer
+// Description:  UVM Sequencer for axim_to_axis_dma testbench.
 //-----------------------------------------------------------------------------
-typedef uvm_sequencer #(AXIM_To_AXIS_DMA_SequenceItem) AXIM_To_AXIS_DMA_Sequencer;
+typedef uvm_sequencer #(axim_to_axis_dma_sequence_item) axim_to_axis_dma_sequencer;
 `endif // __AXIM_TO_AXIS_DMA_SEQUENCER__SVH

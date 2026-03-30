@@ -17,9 +17,9 @@
 //─── Test 1: Small burst at address 0 ────────────────────────────────────
 `uvm_info("SEQUENCE", "=== SingleBurst: 4-beat burst at addr=0x0000 ===", UVM_LOW)
 begin
-    AXIM_To_AXIS_DMA_SequenceItem item;
-    item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create("item");
-    item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+    axim_to_axis_dma_sequence_item item;
+    item = axim_to_axis_dma_sequence_item::type_id::create("item");
+    item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
     start_item(item);
     assert(item.randomize() with {
         addr   == 32'h0000_0000;
@@ -32,9 +32,9 @@ end
 //─── Test 2: Medium burst at non-zero aligned address ────────────────────
 `uvm_info("SEQUENCE", "=== SingleBurst: 16-beat burst at addr=0x0100 ===", UVM_LOW)
 begin
-    AXIM_To_AXIS_DMA_SequenceItem item;
-    item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create("item");
-    item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+    axim_to_axis_dma_sequence_item item;
+    item = axim_to_axis_dma_sequence_item::type_id::create("item");
+    item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
     start_item(item);
     assert(item.randomize() with {
         addr   == 32'h0000_0100;
@@ -47,9 +47,9 @@ end
 //─── Test 3: Full 256-beat burst ─────────────────────────────────────────
 `uvm_info("SEQUENCE", "=== SingleBurst: 256-beat burst at addr=0x0000 ===", UVM_LOW)
 begin
-    AXIM_To_AXIS_DMA_SequenceItem item;
-    item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create("item");
-    item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+    axim_to_axis_dma_sequence_item item;
+    item = axim_to_axis_dma_sequence_item::type_id::create("item");
+    item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
     start_item(item);
     assert(item.randomize() with {
         addr   == 32'h0000_0000;
@@ -62,9 +62,9 @@ end
 //─── Test 4: Alternating data pattern burst ──────────────────────────────
 `uvm_info("SEQUENCE", "=== SingleBurst: 8-beat with alternating pattern ===", UVM_LOW)
 begin
-    AXIM_To_AXIS_DMA_SequenceItem item;
-    item = AXIM_To_AXIS_DMA_SequenceItem::type_id::create("item");
-    item.kind = AXIM_To_AXIS_DMA_SequenceItem::DMA_CMD;
+    axim_to_axis_dma_sequence_item item;
+    item = axim_to_axis_dma_sequence_item::type_id::create("item");
+    item.kind = axim_to_axis_dma_sequence_item::DMA_CMD;
     start_item(item);
     assert(item.randomize() with {
         addr   == 32'h0000_0200;
