@@ -1,7 +1,7 @@
 `ifndef __FIXEDPOINTADDSUBTRACTENVIRONMENT__SVH
     `define __FIXEDPOINTADDSUBTRACTENVIRONMENT__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointAddSubtractEnvironment                              ║
+// ║ Module Name : fixed_point_add_subtract_environment                              ║
 // ║ Description : UVM environment that wires the agent (driver, monitor,        ║
 // ║               sequencer) to the scoreboard.                                 ║
 // ║               • Driver.in_ap   → Scoreboard.AnalysisIn   (stimulus)        ║
@@ -14,30 +14,30 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointAddSubtractEnvironment extends uvm_env;
-    typedef FixedPointAddSubtractEnvironment this_type_t;
-    `uvm_component_utils(FixedPointAddSubtractEnvironment)
+class fixed_point_add_subtract_environment extends uvm_env;
+    typedef fixed_point_add_subtract_environment this_type_t;
+    `uvm_component_utils(fixed_point_add_subtract_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    FixedPointAddSubtractAgent      agt;
-    FixedPointAddSubtractScoreBoard sbd;
-    FixedPointAddSubtractConfig     cfg;
+    fixed_point_add_subtract_agent      agt;
+    fixed_point_add_subtract_score_board sbd;
+    fixed_point_add_subtract_config     cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FixedPointAddSubtractEnvironment", uvm_component parent);
+    function new(string name = "fixed_point_add_subtract_environment", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        agt = FixedPointAddSubtractAgent::type_id::create("agt", this);
-        sbd = FixedPointAddSubtractScoreBoard::type_id::create("sbd", this);
-        if (!uvm_config_db#(FixedPointAddSubtractConfig)::get(this, "", "FixedPointAddSubtractConfig", cfg))
-            `uvm_fatal("FixedPointAddSubtractEnvironment", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        agt = fixed_point_add_subtract_agent::type_id::create("agt", this);
+        sbd = fixed_point_add_subtract_score_board::type_id::create("sbd", this);
+        if (!uvm_config_db#(fixed_point_add_subtract_config)::get(this, "", "fixed_point_add_subtract_config", cfg))
+            `uvm_fatal("fixed_point_add_subtract_environment", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -48,5 +48,5 @@ class FixedPointAddSubtractEnvironment extends uvm_env;
         agt.drv.in_ap.connect(sbd.AnalysisIn);
     endfunction : connect_phase
 
-endclass : FixedPointAddSubtractEnvironment
+endclass : fixed_point_add_subtract_environment
 `endif // __FIXEDPOINTADDSUBTRACTENVIRONMENT__SVH

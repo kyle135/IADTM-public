@@ -1,15 +1,15 @@
 `ifndef __FIXEDPOINTCOUNTLEADINGTEST__SVH
     `define __FIXEDPOINTCOUNTLEADINGTEST__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeadingTest                                    ║
+// ║ Module Name : fixed_point_count_leading_test                                    ║
 // ║ Description : UVM test for the FixedPointCountLeading verification env.     ║
 // ║               Creates the configuration, publishes it, then runs two        ║
 // ║               sequences back-to-back:                                       ║
 // ║                 1. FixedPointCountLeadingDirectedSequence — boundary         ║
 // ║                    vectors.                                                 ║
 // ║                 2. FixedPointCountLeadingRandomSequence   — random vectors.  ║
-// ║               Both sequences exercise FixedPointCountLeadingZeros and       ║
-// ║               FixedPointCountLeadingOnes simultaneously (they share the     ║
+// ║               Both sequences exercise fixed_point_count_leading_zeros and       ║
+// ║               fixed_point_count_leading_ones simultaneously (they share the     ║
 // ║               same stimulus interface).                                     ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -19,20 +19,20 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointCountLeadingTest extends uvm_test;
-    typedef FixedPointCountLeadingTest this_type_t;
-    `uvm_component_utils(FixedPointCountLeadingTest)
+class fixed_point_count_leading_test extends uvm_test;
+    typedef fixed_point_count_leading_test this_type_t;
+    `uvm_component_utils(fixed_point_count_leading_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    FixedPointCountLeadingEnvironment env;
-    FixedPointCountLeadingConfig      cfg;
+    fixed_point_count_leading_environment env;
+    fixed_point_count_leading_config      cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FixedPointCountLeadingTest", uvm_component parent);
+    function new(string name = "fixed_point_count_leading_test", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
@@ -40,15 +40,15 @@ class FixedPointCountLeadingTest extends uvm_test;
         super.build_phase(phase);
 
         // Create and publish configuration (no parent — standalone object)
-        cfg = FixedPointCountLeadingConfig::type_id::create("cfg");
+        cfg = fixed_point_count_leading_config::type_id::create("cfg");
         cfg.DUT       = "FixedPointCountLeading";
         cfg.D         = 32;
         cfg.C         = 5;
         cfg.num_tests = 1000;
 
-        uvm_config_db#(FixedPointCountLeadingConfig)::set(this, "*", "FixedPointCountLeadingConfig", cfg);
+        uvm_config_db#(fixed_point_count_leading_config)::set(this, "*", "fixed_point_count_leading_config", cfg);
 
-        env = FixedPointCountLeadingEnvironment::type_id::create("env", this);
+        env = fixed_point_count_leading_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -58,12 +58,12 @@ class FixedPointCountLeadingTest extends uvm_test;
         phase.raise_objection(this);
 
         // ── Phase 1: Directed boundary / corner-case vectors ────
-        `uvm_info("FixedPointCountLeadingTest", "Starting directed sequence (boundary tests)", UVM_LOW)
+        `uvm_info("fixed_point_count_leading_test", "Starting directed sequence (boundary tests)", UVM_LOW)
         dseq = FixedPointCountLeadingDirectedSequence::type_id::create("dseq");
         dseq.start(env.agt.sqr);
 
         // ── Phase 2: Random vectors ─────────────────────────────
-        `uvm_info("FixedPointCountLeadingTest", $sformatf("Starting random sequence (%0d vectors)", cfg.num_tests), UVM_LOW)
+        `uvm_info("fixed_point_count_leading_test", $sformatf("Starting random sequence (%0d vectors)", cfg.num_tests), UVM_LOW)
         rseq = FixedPointCountLeadingRandomSequence::type_id::create("rseq");
         rseq.num_tests = cfg.num_tests;
         rseq.start(env.agt.sqr);
@@ -72,5 +72,5 @@ class FixedPointCountLeadingTest extends uvm_test;
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : FixedPointCountLeadingTest
+endclass : fixed_point_count_leading_test
 `endif // __FIXEDPOINTCOUNTLEADINGTEST__SVH

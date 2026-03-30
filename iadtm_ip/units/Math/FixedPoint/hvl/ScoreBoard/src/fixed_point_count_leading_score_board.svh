@@ -36,16 +36,16 @@ class FixedPointCountLeadingScoreboard extends uvm_scoreboard;
     //-------------------------------------------------------------------------
     localparam int NUM_MODULES = 2;
     // Module index:
-    //   0 = FixedPointCountLeadingZeros
-    //   1 = FixedPointCountLeadingOnes
+    //   0 = fixed_point_count_leading_zeros
+    //   1 = fixed_point_count_leading_ones
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    uvm_analysis_imp_monitor #(FixedPointCountLeadingSequenceItem, FixedPointCountLeadingScoreboard) AnalysisOut;
-    uvm_analysis_imp_driver  #(FixedPointCountLeadingSequenceItem, FixedPointCountLeadingScoreboard) AnalysisIn;
-    FixedPointCountLeadingSequenceItem seq_item_queue[$];
-    FixedPointCountLeadingConfig       cfg;
+    uvm_analysis_imp_monitor #(fixed_point_count_leading_sequence_item, FixedPointCountLeadingScoreboard) AnalysisOut;
+    uvm_analysis_imp_driver  #(fixed_point_count_leading_sequence_item, FixedPointCountLeadingScoreboard) AnalysisIn;
+    fixed_point_count_leading_sequence_item seq_item_queue[$];
+    fixed_point_count_leading_config       cfg;
 
     int unsigned pass_count [NUM_MODULES];
     int unsigned fail_count [NUM_MODULES];
@@ -86,13 +86,13 @@ class FixedPointCountLeadingScoreboard extends uvm_scoreboard;
         total_tests  = 0;
         foreach (pass_count[i]) pass_count[i] = 0;
         foreach (fail_count[i]) fail_count[i] = 0;
-        module_names[0] = "FixedPointCountLeadingZeros";
-        module_names[1] = "FixedPointCountLeadingOnes";
+        module_names[0] = "fixed_point_count_leading_zeros";
+        module_names[1] = "fixed_point_count_leading_ones";
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(FixedPointCountLeadingConfig)::get(this, "", "FixedPointCountLeadingConfig", cfg))
+        if (!uvm_config_db#(fixed_point_count_leading_config)::get(this, "", "fixed_point_count_leading_config", cfg))
             `uvm_fatal("FixedPointCountLeadingScoreboard", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
@@ -100,13 +100,13 @@ class FixedPointCountLeadingScoreboard extends uvm_scoreboard;
     // Analysis Port Callbacks
     //-------------------------------------------------------------------------
     // Called by the driver's analysis port — queue the stimulus item.
-    virtual function void write_driver(input FixedPointCountLeadingSequenceItem input_item);
+    virtual function void write_driver(input fixed_point_count_leading_sequence_item input_item);
         seq_item_queue.push_front(input_item);
     endfunction : write_driver
 
     // Called by the monitor's analysis port — compare both DUT outputs.
-    virtual function void write_monitor(input FixedPointCountLeadingSequenceItem output_item);
-        FixedPointCountLeadingSequenceItem input_item;
+    virtual function void write_monitor(input fixed_point_count_leading_sequence_item output_item);
+        fixed_point_count_leading_sequence_item input_item;
         bit [4:0] clz_exp;
         bit [4:0] clo_exp;
 
@@ -136,7 +136,7 @@ class FixedPointCountLeadingScoreboard extends uvm_scoreboard;
             else break;
         end
 
-        // ── Check FixedPointCountLeadingZeros ───────────────────
+        // ── Check fixed_point_count_leading_zeros ───────────────────
         if (output_item.c_clz !== clz_exp) begin
             fail_count[0]++;
             `uvm_error("SCOREBOARD", $sformatf(
@@ -151,7 +151,7 @@ class FixedPointCountLeadingScoreboard extends uvm_scoreboard;
                 output_item.c_clz), UVM_HIGH)
         end
 
-        // ── Check FixedPointCountLeadingOnes ────────────────────
+        // ── Check fixed_point_count_leading_ones ────────────────────
         if (output_item.c_clo !== clo_exp) begin
             fail_count[1]++;
             `uvm_error("SCOREBOARD", $sformatf(

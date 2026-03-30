@@ -1,8 +1,8 @@
 `ifndef __FIXEDPOINTADDSUBTRACTTEST__SVH
     `define __FIXEDPOINTADDSUBTRACTTEST__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointAddSubtractTest                                     ║
-// ║ Description : UVM test for the FixedPointAddSubtract verification env.      ║
+// ║ Module Name : fixed_point_add_subtract_test                                     ║
+// ║ Description : UVM test for the fixed_point_add_subtract verification env.      ║
 // ║               Creates the configuration, publishes it, then runs two        ║
 // ║               sequences back-to-back:                                       ║
 // ║                 1. FixedPointAddSubtractDirectedSequence — boundary vectors.║
@@ -15,20 +15,20 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointAddSubtractTest extends uvm_test;
-    typedef FixedPointAddSubtractTest this_type_t;
-    `uvm_component_utils(FixedPointAddSubtractTest)
+class fixed_point_add_subtract_test extends uvm_test;
+    typedef fixed_point_add_subtract_test this_type_t;
+    `uvm_component_utils(fixed_point_add_subtract_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    FixedPointAddSubtractEnvironment env;
-    FixedPointAddSubtractConfig      cfg;
+    fixed_point_add_subtract_environment env;
+    fixed_point_add_subtract_config      cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FixedPointAddSubtractTest", uvm_component parent);
+    function new(string name = "fixed_point_add_subtract_test", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
@@ -36,14 +36,14 @@ class FixedPointAddSubtractTest extends uvm_test;
         super.build_phase(phase);
 
         // Create and publish configuration (no parent — standalone object)
-        cfg = FixedPointAddSubtractConfig::type_id::create("cfg");
-        cfg.DUT       = "FixedPointAddSubtract";
+        cfg = fixed_point_add_subtract_config::type_id::create("cfg");
+        cfg.DUT       = "fixed_point_add_subtract";
         cfg.D         = 32;
         cfg.num_tests = 1000;
 
-        uvm_config_db#(FixedPointAddSubtractConfig)::set(this, "*", "FixedPointAddSubtractConfig", cfg);
+        uvm_config_db#(fixed_point_add_subtract_config)::set(this, "*", "fixed_point_add_subtract_config", cfg);
 
-        env = FixedPointAddSubtractEnvironment::type_id::create("env", this);
+        env = fixed_point_add_subtract_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -53,12 +53,12 @@ class FixedPointAddSubtractTest extends uvm_test;
         phase.raise_objection(this);
 
         // ── Phase 1: Directed boundary / corner-case vectors ────
-        `uvm_info("FixedPointAddSubtractTest", "Starting directed sequence (boundary tests)", UVM_LOW)
+        `uvm_info("fixed_point_add_subtract_test", "Starting directed sequence (boundary tests)", UVM_LOW)
         dseq = FixedPointAddSubtractDirectedSequence::type_id::create("dseq");
         dseq.start(env.agt.sqr);
 
         // ── Phase 2: Random vectors ─────────────────────────────
-        `uvm_info("FixedPointAddSubtractTest", $sformatf("Starting random sequence (%0d vectors)", cfg.num_tests), UVM_LOW)
+        `uvm_info("fixed_point_add_subtract_test", $sformatf("Starting random sequence (%0d vectors)", cfg.num_tests), UVM_LOW)
         rseq = FixedPointAddSubtractRandomSequence::type_id::create("rseq");
         rseq.num_tests = cfg.num_tests;
         rseq.start(env.agt.sqr);
@@ -67,5 +67,5 @@ class FixedPointAddSubtractTest extends uvm_test;
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : FixedPointAddSubtractTest
+endclass : fixed_point_add_subtract_test
 `endif // __FIXEDPOINTADDSUBTRACTTEST__SVH
