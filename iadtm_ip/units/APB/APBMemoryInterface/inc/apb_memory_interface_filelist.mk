@@ -38,19 +38,19 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
-	$(APB_DIRECTORY)/hvl/APB_hvl_pkg.sv \
-	$(APB_DIRECTORY)/hvl/Interface/src/APBInterface.sv \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Interface/src/APBMemoryInterface_Interface.sv \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/APBMemoryInterface_hvl_pkg.sv \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/APBMemoryInterface_tb.sv \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/SequenceItems/src/APBMemoryInterface_SequenceItem.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Config/src/APBMemoryInterface_Config.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Sequence/src/APBMemoryInterface_Sequence.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Sequencer/src/APBMemoryInterface_Sequencer.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Monitor/src/APBMemoryInterface_Monitor.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Driver/src/APBMemoryInterface_Driver.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Predictor/src/APBMemoryInterface_Predictor.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Agent/src/APBMemoryInterface_Agent.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/ScoreBoard/src/APBMemoryInterface_ScoreBoard.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Environment/src/APBMemoryInterface_Environment.svh \
-	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Test/src/APBMemoryInterface_Test.svh
+	$(APB_DIRECTORY)/hvl/apb_hvl_pkg.sv \
+	$(APB_DIRECTORY)/hvl/Interface/src/apb_interface.sv \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Interface/src/apb_memory_interface_interface.sv \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/apb_memory_interface_hvl_pkg.sv \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/apb_memory_interface_tb.sv \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/SequenceItems/src/apb_memory_interface_sequence_item.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Config/src/apb_memory_interface_config.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Sequence/src/apb_memory_interface_sequence.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Sequencer/src/apb_memory_interface_sequencer.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Monitor/src/apb_memory_interface_monitor.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Driver/src/apb_memory_interface_driver.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Predictor/src/apb_memory_interface_predictor.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Agent/src/apb_memory_interface_agent.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/ScoreBoard/src/apb_memory_interface_score_board.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Environment/src/apb_memory_interface_environment.svh \
+	$(APBMEMORYINTERFACE_HVL_DIRECTORY)/Test/src/apb_memory_interface_test.svh

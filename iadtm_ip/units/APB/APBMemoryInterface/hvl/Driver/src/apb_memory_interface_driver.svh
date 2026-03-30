@@ -5,27 +5,27 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  APBMemoryInterface_Driver
-// Description:  UVM Driver for APBMemoryInterface testbench.
+// Module Name:  apb_memory_interface_driver
+// Description:  UVM Driver for apb_memory_interface testbench.
 //               Implements proper APB protocol: SETUP → ACCESS → wait PREADY.
 //               Holds signals through write-commit cycle to ensure memory
 //               updates propagate correctly through the combinational path.
 //-----------------------------------------------------------------------------
-class APBMemoryInterface_Driver extends uvm_driver #(APBMemoryInterface_SequenceItem);
-    typedef APBMemoryInterface_Driver this_type_t;
-    `uvm_component_utils(APBMemoryInterface_Driver)
+class apb_memory_interface_driver extends uvm_driver #(apb_memory_interface_sequence_item);
+    typedef apb_memory_interface_driver this_type_t;
+    `uvm_component_utils(apb_memory_interface_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
     apb_vif_t                                               apb_intf;
-    APBMemoryInterface_Config                               apb_cfg;
-    uvm_analysis_port #(APBMemoryInterface_SequenceItem)    drv_ap;
+    apb_memory_interface_config                               apb_cfg;
+    uvm_analysis_port #(apb_memory_interface_sequence_item)    drv_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "APBMemoryInterface_Driver", uvm_component parent);
+    function new(string name = "apb_memory_interface_driver", uvm_component parent);
         super.new(name, parent);
         drv_ap = new("drv_ap", this);
     endfunction : new
@@ -33,9 +33,9 @@ class APBMemoryInterface_Driver extends uvm_driver #(APBMemoryInterface_Sequence
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
         if (!uvm_config_db#(apb_vif_t)::get(this, "", "apb_intf", apb_intf))
-            `uvm_fatal("APBMemoryInterface_Driver", {"Virtual interface must be set for ", get_full_name(), ".apb_intf"})
-        if (!uvm_config_db#(APBMemoryInterface_Config)::get(this, "", "apb_cfg", apb_cfg))
-            `uvm_fatal("APBMemoryInterface_Driver", {"Configuration Object must be set for ", get_full_name(), ".apb_cfg"})
+            `uvm_fatal("apb_memory_interface_driver", {"Virtual interface must be set for ", get_full_name(), ".apb_intf"})
+        if (!uvm_config_db#(apb_memory_interface_config)::get(this, "", "apb_cfg", apb_cfg))
+            `uvm_fatal("apb_memory_interface_driver", {"Configuration Object must be set for ", get_full_name(), ".apb_cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -61,7 +61,7 @@ class APBMemoryInterface_Driver extends uvm_driver #(APBMemoryInterface_Sequence
     //   T3+delta: Driver deasserts all signals (IDLE)
     //-------------------------------------------------------------------------
     virtual task drive();
-        APBMemoryInterface_SequenceItem item;
+        apb_memory_interface_sequence_item item;
         forever begin
             seq_item_port.get_next_item(item);
 
@@ -106,5 +106,5 @@ class APBMemoryInterface_Driver extends uvm_driver #(APBMemoryInterface_Sequence
         end
     endtask : drive
 
-endclass : APBMemoryInterface_Driver
+endclass : apb_memory_interface_driver
 `endif // __APBMEMORYINTERFACE_DRIVER__SVH

@@ -3,14 +3,14 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  APBMemoryInterface_SequenceItem
-// Description:  UVM Sequence Item for APBMemoryInterface verification.
+// Module Name:  apb_memory_interface_sequence_item
+// Description:  UVM Sequence Item for apb_memory_interface verification.
 //               Represents a single APB read or write transaction.
 //-----------------------------------------------------------------------------
 `ifndef __APBMEMORYINTERFACE_SEQUENCEITEM__SVH
     `define __APBMEMORYINTERFACE_SEQUENCEITEM__SVH
-class APBMemoryInterface_SequenceItem extends uvm_sequence_item;
-    typedef APBMemoryInterface_SequenceItem this_type_t;
+class apb_memory_interface_sequence_item extends uvm_sequence_item;
+    typedef apb_memory_interface_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // Class Parameters
@@ -34,7 +34,7 @@ class APBMemoryInterface_SequenceItem extends uvm_sequence_item;
     logic [D-1:0] rdata;                // Read Data
     logic         slverr;               // Slave Error Response
 
-    `uvm_object_utils_begin(APBMemoryInterface_SequenceItem)
+    `uvm_object_utils_begin(apb_memory_interface_sequence_item)
         `uvm_field_int(addr,   UVM_ALL_ON)
         `uvm_field_int(write,  UVM_ALL_ON)
         `uvm_field_int(wdata,  UVM_ALL_ON)
@@ -61,7 +61,7 @@ class APBMemoryInterface_SequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "APBMemoryInterface_SequenceItem");
+    function new(string name = "apb_memory_interface_sequence_item");
         super.new(name);
     endfunction : new
 
@@ -69,7 +69,7 @@ class APBMemoryInterface_SequenceItem extends uvm_sequence_item;
     // UVM Utility Functions
     //-------------------------------------------------------------------------
     virtual function void do_copy(uvm_object rhs);
-    APBMemoryInterface_SequenceItem item;
+    apb_memory_interface_sequence_item item;
     begin
         if (!$cast(item, rhs))
             `uvm_fatal(get_type_name(), "Illegal rhs argument")
@@ -86,7 +86,7 @@ class APBMemoryInterface_SequenceItem extends uvm_sequence_item;
     virtual function bit do_compare;
     input uvm_object   rhs;
     input uvm_comparer comparer;
-    APBMemoryInterface_SequenceItem item;
+    apb_memory_interface_sequence_item item;
     begin
         do_compare = super.do_compare(rhs, comparer);
         if (!$cast(item, rhs)) begin
@@ -106,7 +106,7 @@ class APBMemoryInterface_SequenceItem extends uvm_sequence_item;
         returnString = {returnString, $sformatf("\n")};
         returnString = {returnString, $sformatf("%s\n", get_full_name())};
         returnString = {returnString, $sformatf(".--------------------------------------------------.\n")};
-        returnString = {returnString, $sformatf("|        APBMemoryInterface Transaction            |\n")};
+        returnString = {returnString, $sformatf("|        apb_memory_interface Transaction            |\n")};
         returnString = {returnString, $sformatf(":--------------------------------------------------:\n")};
         returnString = {returnString, $sformatf("| Address           | %03Xh                        |\n", this.addr)};
         returnString = {returnString, $sformatf("| Direction         | %s                     |\n", this.write ? "WRITE" : "READ ")};
@@ -159,5 +159,5 @@ class APBMemoryInterface_SequenceItem extends uvm_sequence_item;
         printer.m_string = this.convert2string();
     endfunction : do_print
 
-endclass : APBMemoryInterface_SequenceItem
+endclass : apb_memory_interface_sequence_item
 `endif // __APBMEMORYINTERFACE_SEQUENCEITEM__SVH

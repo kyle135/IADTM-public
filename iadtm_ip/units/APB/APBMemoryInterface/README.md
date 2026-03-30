@@ -1,4 +1,4 @@
-# APBMemoryInterface
+# apb_memory_interface
 
 ## Overview
 
@@ -81,7 +81,7 @@ block-beta
         pstrb["pstrb[B-1:0]"]
     end
 
-    block:DUT["APBMemoryInterface"]:1
+    block:DUT["apb_memory_interface"]:1
         FSM["APB FSM<br/>IDLE→SETUP→ACCESS"]
         SEL["Slave Select<br/>pselx[I]"]
         MUX["Byte-Strobe Mux<br/>(read-modify-write)"]
@@ -148,7 +148,7 @@ stateDiagram-v2
 ```mermaid
 sequenceDiagram
     participant M as APB Master
-    participant S as APBMemoryInterface
+    participant S as apb_memory_interface
     participant Mem as SimpleMemory
 
     Note over M,Mem: SETUP Phase (T1)
@@ -175,7 +175,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant M as APB Master
-    participant S as APBMemoryInterface
+    participant S as apb_memory_interface
     participant Mem as SimpleMemory
 
     Note over M,Mem: SETUP Phase (T1)
@@ -214,11 +214,11 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    subgraph TB["APBMemoryInterface_tb"]
+    subgraph TB["apb_memory_interface_tb"]
         CLK["Clock & Reset"]
-        DUT["APBMemoryInterface<br/>(DUT)"]
+        DUT["apb_memory_interface<br/>(DUT)"]
         MEM["SimpleMemory"]
-        INTF["APBMemoryInterface_Interface"]
+        INTF["apb_memory_interface_interface"]
     end
 
     subgraph UVM["UVM Environment"]
@@ -259,35 +259,35 @@ flowchart TB
 ## UVM Component Hierarchy
 
 ```
-APBMemoryInterface_tb.sv                    — Testbench top (DUT + SimpleMemory + Interface)
-APBMemoryInterface_hvl_pkg.sv               — HVL Package (includes all UVM components)
+apb_memory_interface_tb.sv                    — Testbench top (DUT + SimpleMemory + Interface)
+apb_memory_interface_hvl_pkg.sv               — HVL Package (includes all UVM components)
 ├── SequenceItems/src/
-│   └── APBMemoryInterface_SequenceItem.svh — APB transaction item
+│   └── apb_memory_interface_sequence_item.svh — APB transaction item
 ├── Config/src/
-│   └── APBMemoryInterface_Config.svh       — Configuration object
+│   └── apb_memory_interface_config.svh       — Configuration object
 ├── Sequence/src/
-│   ├── APBMemoryInterface_Sequence.svh     — Master sequence
-│   ├── APBMemoryInterface_Sequence_WriteRead.svh
-│   ├── APBMemoryInterface_Sequence_ByteStrobe.svh
-│   └── APBMemoryInterface_Sequence_Random.svh
+│   ├── apb_memory_interface_sequence.svh     — Master sequence
+│   ├── apb_memory_interface_sequence_write_read.svh
+│   ├── apb_memory_interface_sequence_byte_strobe.svh
+│   └── apb_memory_interface_sequence_random.svh
 ├── Sequencer/src/
-│   └── APBMemoryInterface_Sequencer.svh    — Sequencer typedef
+│   └── apb_memory_interface_sequencer.svh    — Sequencer typedef
 ├── Monitor/src/
-│   └── APBMemoryInterface_Monitor.svh      — Transaction monitor
+│   └── apb_memory_interface_monitor.svh      — Transaction monitor
 ├── Driver/src/
-│   └── APBMemoryInterface_Driver.svh       — APB master driver
+│   └── apb_memory_interface_driver.svh       — APB master driver
 ├── Predictor/src/
-│   └── APBMemoryInterface_Predictor.svh    — SV golden model
+│   └── apb_memory_interface_predictor.svh    — SV golden model
 ├── Agent/src/
-│   └── APBMemoryInterface_Agent.svh        — UVM Agent
+│   └── apb_memory_interface_agent.svh        — UVM Agent
 ├── ScoreBoard/src/
-│   └── APBMemoryInterface_ScoreBoard.svh   — Result comparator
+│   └── apb_memory_interface_score_board.svh   — Result comparator
 ├── Environment/src/
-│   └── APBMemoryInterface_Environment.svh  — UVM Environment
+│   └── apb_memory_interface_environment.svh  — UVM Environment
 ├── Test/src/
-│   └── APBMemoryInterface_Test.svh         — UVM Test
+│   └── apb_memory_interface_test.svh         — UVM Test
 └── Interface/src/
-    └── APBMemoryInterface_Interface.sv     — Virtual interface
+    └── apb_memory_interface_interface.sv     — Virtual interface
 ```
 
 ---
@@ -324,8 +324,8 @@ APBMemoryInterface_hvl_pkg.sv               — HVL Package (includes all UVM co
 
 | # | File | Bug | Fix |
 |---|------|-----|-----|
-| 1 | `APBMemoryInterface.sv` | Slave select used `(pselx == I)` — equality comparison against slave ID. With `O=1, I=0`, `(1'b1 == 1'b0)` always false; slave was never selected. | Changed to one-hot bit-indexing: `pselx[I]`. Changed parameter `I` from `bit [O-1:0]` to `integer` with default `0`. |
-| 2 | `APBMemoryInterface.sv` | Dead back-to-back code in ACCESS: `if (setup_phase)` was unreachable because `setup_phase = selected & ~penable`, and `penable = 1` during ACCESS. | Removed dead `setup_phase` check; ACCESS always returns to IDLE. |
+| 1 | `apb_memory_interface.sv` | Slave select used `(pselx == I)` — equality comparison against slave ID. With `O=1, I=0`, `(1'b1 == 1'b0)` always false; slave was never selected. | Changed to one-hot bit-indexing: `pselx[I]`. Changed parameter `I` from `bit [O-1:0]` to `integer` with default `0`. |
+| 2 | `apb_memory_interface.sv` | Dead back-to-back code in ACCESS: `if (setup_phase)` was unreachable because `setup_phase = selected & ~penable`, and `penable = 1` during ACCESS. | Removed dead `setup_phase` check; ACCESS always returns to IDLE. |
 
 ---
 
@@ -333,5 +333,5 @@ APBMemoryInterface_hvl_pkg.sv               — HVL Package (includes all UVM co
 
 | # | File | Issue | Status |
 |---|------|-------|--------|
-| 1 | `APBInterface.sv` | Master `write`/`read` tasks wait for `PREADY` before asserting `PENABLE`. Standard APB requires `PENABLE` first. Causes deadlock with any correctly-implemented slave. | **External** — shared APB infrastructure, not fixed here. UVM driver implements correct protocol. |
-| 2 | `APBInterface.sv` | `PSTRB` is hardcoded to `[3:0]` instead of parameterized to `[B-1:0]`. Breaks for non-32-bit data widths. | **External** — shared APB infrastructure. |
+| 1 | `apb_interface.sv` | Master `write`/`read` tasks wait for `PREADY` before asserting `PENABLE`. Standard APB requires `PENABLE` first. Causes deadlock with any correctly-implemented slave. | **External** — shared APB infrastructure, not fixed here. UVM driver implements correct protocol. |
+| 2 | `apb_interface.sv` | `PSTRB` is hardcoded to `[3:0]` instead of parameterized to `[B-1:0]`. Breaks for non-32-bit data widths. | **External** — shared APB infrastructure. |

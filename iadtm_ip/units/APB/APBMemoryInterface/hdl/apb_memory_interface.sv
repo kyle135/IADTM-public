@@ -1,5 +1,5 @@
 //---------------------------------------------------------------------------------------
-// File        : APBMemoryInterface.sv
+// File        : apb_memory_interface.sv
 // Author      : Kyle D. Gilsdorf
 // Company     : It's All Digital To Me
 // License     : Creative Commons Attribution 4.0 International (c) 2018
@@ -17,7 +17,7 @@
 //                          read-during-write hazard, pprot/pselx usage.
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module APBMemoryInterface
+module apb_memory_interface
 #(  //----------------------------------//-----------------------------------------------
     // Parameter(s)                     // Description(s)
     //----------------------------------//-----------------------------------------------
@@ -194,5 +194,5 @@ module APBMemoryInterface
         endcase
     end
 
-endmodule : APBMemoryInterface
+endmodule : apb_memory_interface
 `default_nettype wire
