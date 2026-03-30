@@ -1,9 +1,10 @@
-`ifndef __FIXEDPOINTADDSUBTRACTSEQUENCEITEM__SVH
-    `define __FIXEDPOINTADDSUBTRACTSEQUENCEITEM__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointAddSubtractSequenceItem                             ║
-// ║ Description : Sequence item carrying both stimulus (subtract, a, b, ci,     ║
-// ║               signed_unsigned) and the DUT result (c, co).                  ║
+// ║ Module Name : fixed_point_count_leading_interface                               ║
+// ║ Description : SystemVerilog interface for the FixedPointCountLeading DUTs.  ║
+// ║               Bundles the shared stimulus input and per-module result       ║
+// ║               outputs. Both fixed_point_count_leading_zeros and                 ║
+// ║               fixed_point_count_leading_ones receive the same input; the        ║
+// ║               monitor captures each module's output independently.         ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 //-----------------------------------------------------------------------------
@@ -12,40 +13,29 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointAddSubtractSequenceItem extends uvm_sequence_item;
-    typedef FixedPointAddSubtractSequenceItem this_type_t;
+interface fixed_point_count_leading_interface;
+
+    parameter int D = 32;
+    parameter int C = $clog2(D);
 
     //-------------------------------------------------------------------------
-    // Stimulus (randomised by sequence, driven by driver)
+    // Stimulus Signals
     //-------------------------------------------------------------------------
-    rand bit         subtract;
-    rand bit [31:0]  a;
-    rand bit [31:0]  b;
-    rand bit         ci;
-    rand bit         signed_unsigned;
+    logic [D-1:0] a;
 
     //-------------------------------------------------------------------------
-    // DUT Result (filled by monitor)
+    // DUT Outputs — one per module
     //-------------------------------------------------------------------------
-    bit [31:0] c;
-    bit        co;
-
-    `uvm_object_utils_begin(FixedPointAddSubtractSequenceItem)
-        `uvm_field_int(subtract,        UVM_ALL_ON)
-        `uvm_field_int(a,               UVM_ALL_ON)
-        `uvm_field_int(b,               UVM_ALL_ON)
-        `uvm_field_int(ci,              UVM_ALL_ON)
-        `uvm_field_int(signed_unsigned, UVM_ALL_ON)
-        `uvm_field_int(c,               UVM_ALL_ON)
-        `uvm_field_int(co,              UVM_ALL_ON)
-    `uvm_object_utils_end
+    logic [C-1:0] c_clz;    // fixed_point_count_leading_zeros output
+    logic [C-1:0] c_clo;    // fixed_point_count_leading_ones  output
 
     //-------------------------------------------------------------------------
-    // Constructor
+    // Interface Tasks
     //-------------------------------------------------------------------------
-    function new(string name = "FixedPointAddSubtractSequenceItem");
-        super.new(name);
-    endfunction : new
+    task drive_inputs(
+        input logic [D-1:0] _a
+    );
+        a = _a;
+    endtask : drive_inputs
 
-endclass : FixedPointAddSubtractSequenceItem
-`endif // __FIXEDPOINTADDSUBTRACTSEQUENCEITEM__SVH
+endinterface : fixed_point_count_leading_interface

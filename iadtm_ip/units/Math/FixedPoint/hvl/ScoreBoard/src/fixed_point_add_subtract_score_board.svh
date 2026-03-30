@@ -1,8 +1,8 @@
 `ifndef __FIXEDPOINTADDSUBTRACTSCOREBOARD__SVH
     `define __FIXEDPOINTADDSUBTRACTSCOREBOARD__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointAddSubtractScoreBoard                               ║
-// ║ Description : UVM scoreboard for the FixedPointAddSubtract testbench.       ║
+// ║ Module Name : fixed_point_add_subtract_score_board                               ║
+// ║ Description : UVM scoreboard for the fixed_point_add_subtract testbench.       ║
 // ║               Receives stimulus from the driver (via AnalysisIn) and DUT    ║
 // ║               results from the monitor (via AnalysisOut). For each          ║
 // ║               transaction it:                                               ║
@@ -20,17 +20,17 @@
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_out)
 
-class FixedPointAddSubtractScoreBoard extends uvm_scoreboard;
-    typedef FixedPointAddSubtractScoreBoard this_type_t;
-    `uvm_component_utils(FixedPointAddSubtractScoreBoard)
+class fixed_point_add_subtract_score_board extends uvm_scoreboard;
+    typedef fixed_point_add_subtract_score_board this_type_t;
+    `uvm_component_utils(fixed_point_add_subtract_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    uvm_analysis_imp_out #(FixedPointAddSubtractSequenceItem, FixedPointAddSubtractScoreBoard) AnalysisOut;
-    uvm_analysis_imp     #(FixedPointAddSubtractSequenceItem, FixedPointAddSubtractScoreBoard) AnalysisIn;
-    FixedPointAddSubtractSequenceItem seq_item_queue[$];
-    FixedPointAddSubtractConfig       cfg;
+    uvm_analysis_imp_out #(fixed_point_add_subtract_sequence_item, fixed_point_add_subtract_score_board) AnalysisOut;
+    uvm_analysis_imp     #(fixed_point_add_subtract_sequence_item, fixed_point_add_subtract_score_board) AnalysisIn;
+    fixed_point_add_subtract_sequence_item seq_item_queue[$];
+    fixed_point_add_subtract_config       cfg;
 
     int unsigned pass_count;
     int unsigned fail_count;
@@ -91,21 +91,21 @@ class FixedPointAddSubtractScoreBoard extends uvm_scoreboard;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(FixedPointAddSubtractConfig)::get(this, "", "FixedPointAddSubtractConfig", cfg))
-            `uvm_fatal("FixedPointAddSubtractScoreBoard", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(fixed_point_add_subtract_config)::get(this, "", "fixed_point_add_subtract_config", cfg))
+            `uvm_fatal("fixed_point_add_subtract_score_board", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     //-------------------------------------------------------------------------
     // Analysis Port Callbacks
     //-------------------------------------------------------------------------
     // Called by the driver's analysis port — queue the stimulus item.
-    virtual function void write(input FixedPointAddSubtractSequenceItem input_item);
+    virtual function void write(input fixed_point_add_subtract_sequence_item input_item);
         seq_item_queue.push_front(input_item);
     endfunction : write
 
     // Called by the monitor's analysis port — compare DUT output.
-    virtual function void write_out(input FixedPointAddSubtractSequenceItem output_item);
-        FixedPointAddSubtractSequenceItem in_item;
+    virtual function void write_out(input fixed_point_add_subtract_sequence_item output_item);
+        fixed_point_add_subtract_sequence_item in_item;
         bit [32:0] sum;
         bit [31:0] b_eff;
         bit        ci_eff;
@@ -113,7 +113,7 @@ class FixedPointAddSubtractScoreBoard extends uvm_scoreboard;
         bit        co_exp;
 
         if (seq_item_queue.size() == 0) begin
-            `uvm_error("FixedPointAddSubtractScoreBoard", "Monitor fired but no stimulus queued")
+            `uvm_error("fixed_point_add_subtract_score_board", "Monitor fired but no stimulus queued")
             return;
         end
 
@@ -135,7 +135,7 @@ class FixedPointAddSubtractScoreBoard extends uvm_scoreboard;
         c_exp  = sum[31:0];
         co_exp = sum[32];
 
-        // ── Compare c ───────────────────────────────────────────
+        // ── compare c ───────────────────────────────────────────
         if (output_item.c !== c_exp || output_item.co !== co_exp) begin
             fail_count++;
             `uvm_error("SCOREBOARD", $sformatf(
@@ -165,5 +165,5 @@ class FixedPointAddSubtractScoreBoard extends uvm_scoreboard;
             total_tests, result, pass_count, fail_count), UVM_LOW)
     endfunction : report_phase
 
-endclass : FixedPointAddSubtractScoreBoard
+endclass : fixed_point_add_subtract_score_board
 `endif // __FIXEDPOINTADDSUBTRACTSCOREBOARD__SVH

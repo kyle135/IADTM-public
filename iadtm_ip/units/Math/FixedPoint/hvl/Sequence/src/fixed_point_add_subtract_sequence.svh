@@ -1,8 +1,8 @@
 `ifndef __FIXEDPOINTADDSUBTRACTSEQUENCE__SVH
     `define __FIXEDPOINTADDSUBTRACTSEQUENCE__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointAddSubtractSequence                                 ║
-// ║ Description : Two test sequences for the FixedPointAddSubtract verification ║
+// ║ Module Name : fixed_point_add_subtract_sequence                                 ║
+// ║ Description : Two test sequences for the fixed_point_add_subtract verification ║
 // ║               environment.                                                  ║
 // ║               FixedPointAddSubtractDirectedSequence — hand-picked boundary  ║
 // ║               / corner-case stimulus vectors for add and subtract modes.    ║
@@ -20,7 +20,7 @@
 //---------------------------------------------------------------------------
 // Directed Sequence — boundary / corner-case stimulus
 //---------------------------------------------------------------------------
-class FixedPointAddSubtractDirectedSequence extends uvm_sequence #(FixedPointAddSubtractSequenceItem);
+class FixedPointAddSubtractDirectedSequence extends uvm_sequence #(fixed_point_add_subtract_sequence_item);
     typedef FixedPointAddSubtractDirectedSequence this_type_t;
     `uvm_object_utils(FixedPointAddSubtractDirectedSequence)
 
@@ -35,8 +35,8 @@ class FixedPointAddSubtractDirectedSequence extends uvm_sequence #(FixedPointAdd
     //   _ci  — carry/borrow input
     //   _su  — 0=unsigned, 1=signed
     task send(bit _sub, bit [31:0] _a, bit [31:0] _b, bit _ci, bit _su);
-        FixedPointAddSubtractSequenceItem item;
-        item = FixedPointAddSubtractSequenceItem::type_id::create("item");
+        fixed_point_add_subtract_sequence_item item;
+        item = fixed_point_add_subtract_sequence_item::type_id::create("item");
         start_item(item);
         item.subtract        = _sub;
         item.a               = _a;
@@ -104,7 +104,7 @@ endclass : FixedPointAddSubtractDirectedSequence
 //---------------------------------------------------------------------------
 // Random Sequence — configurable random stimulus
 //---------------------------------------------------------------------------
-class FixedPointAddSubtractRandomSequence extends uvm_sequence #(FixedPointAddSubtractSequenceItem);
+class FixedPointAddSubtractRandomSequence extends uvm_sequence #(fixed_point_add_subtract_sequence_item);
     typedef FixedPointAddSubtractRandomSequence this_type_t;
     `uvm_object_utils(FixedPointAddSubtractRandomSequence)
 
@@ -115,9 +115,9 @@ class FixedPointAddSubtractRandomSequence extends uvm_sequence #(FixedPointAddSu
     endfunction : new
 
     virtual task body();
-        FixedPointAddSubtractSequenceItem item;
+        fixed_point_add_subtract_sequence_item item;
         repeat (num_tests) begin
-            item = FixedPointAddSubtractSequenceItem::type_id::create("item");
+            item = fixed_point_add_subtract_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("FixedPointAddSubtractRandomSequence", "Randomisation failed")

@@ -1,12 +1,13 @@
-`ifndef __FIXEDPOINTADDSUBTRACTDRIVER__SVH
-    `define __FIXEDPOINTADDSUBTRACTDRIVER__SVH
+`ifndef __FIXEDPOINTCOUNTLEADINGDRIVER__SVH
+    `define __FIXEDPOINTCOUNTLEADINGDRIVER__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointAddSubtractDriver                                   ║
-// ║ Description : UVM driver for the FixedPointAddSubtract testbench. Receives  ║
-// ║               FixedPointAddSubtractSequenceItems from the sequencer, drives ║
-// ║               subtract/a/b/ci/signed_unsigned onto the shared interface,    ║
-// ║               triggers the capture event for the monitor, and publishes the ║
-// ║               stimulus item to the scoreboard via in_ap.                    ║
+// ║ Module Name : fixed_point_count_leading_driver                                  ║
+// ║ Description : UVM driver for the FixedPointCountLeading testbench.          ║
+// ║               Receives FixedPointCountLeadingSequenceItems from the         ║
+// ║               sequencer, drives a onto the shared interface (which feeds    ║
+// ║               both CLZ and CLO wrapper instances), triggers the capture     ║
+// ║               event for the monitor, and publishes the stimulus item to     ║
+// ║               the scoreboard via in_ap.                                     ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 //-----------------------------------------------------------------------------
@@ -15,16 +16,16 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointAddSubtractDriver extends uvm_driver #(FixedPointAddSubtractSequenceItem);
-    typedef FixedPointAddSubtractDriver this_type_t;
-    `uvm_component_utils(FixedPointAddSubtractDriver)
+class fixed_point_count_leading_driver extends uvm_driver #(fixed_point_count_leading_sequence_item);
+    typedef fixed_point_count_leading_driver this_type_t;
+    `uvm_component_utils(fixed_point_count_leading_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual FixedPointAddSubtractInterface                          intf;
-    FixedPointAddSubtractConfig                                     cfg;
-    uvm_analysis_port #(FixedPointAddSubtractSequenceItem)          in_ap;
+    virtual fixed_point_count_leading_interface                 intf;
+    fixed_point_count_leading_config                            cfg;
+    uvm_analysis_port #(fixed_point_count_leading_sequence_item) in_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -36,10 +37,10 @@ class FixedPointAddSubtractDriver extends uvm_driver #(FixedPointAddSubtractSequ
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual FixedPointAddSubtractInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("FixedPointAddSubtractDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(FixedPointAddSubtractConfig)::get(this, "", "FixedPointAddSubtractConfig", cfg))
-            `uvm_fatal("FixedPointAddSubtractDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fixed_point_count_leading_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fixed_point_count_leading_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fixed_point_count_leading_config)::get(this, "", "fixed_point_count_leading_config", cfg))
+            `uvm_fatal("fixed_point_count_leading_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -47,17 +48,17 @@ class FixedPointAddSubtractDriver extends uvm_driver #(FixedPointAddSubtractSequ
     endtask : run_phase
 
     virtual task drive();
-        FixedPointAddSubtractSequenceItem item;
+        fixed_point_count_leading_sequence_item item;
         // Initialise interface to known state
-        intf.drive_inputs(1'b0, 'd0, 'd0, 1'b0, 1'b0);
+        intf.drive_inputs('d0);
 
         forever begin
             seq_item_port.get_next_item(item);
 
-            `uvm_info("FixedPointAddSubtractDriver", item.sprint(), UVM_HIGH)
+            `uvm_info("fixed_point_count_leading_driver", item.sprint(), UVM_HIGH)
 
             // Drive stimulus
-            intf.drive_inputs(item.subtract, item.a, item.b, item.ci, item.signed_unsigned);
+            intf.drive_inputs(item.a);
 
             // Notify monitor that new stimulus is available
             cfg.capture.trigger();
@@ -67,5 +68,5 @@ class FixedPointAddSubtractDriver extends uvm_driver #(FixedPointAddSubtractSequ
         end
     endtask : drive
 
-endclass : FixedPointAddSubtractDriver
-`endif // __FIXEDPOINTADDSUBTRACTDRIVER__SVH
+endclass : fixed_point_count_leading_driver
+`endif // __FIXEDPOINTCOUNTLEADINGDRIVER__SVH

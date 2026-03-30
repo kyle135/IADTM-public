@@ -1,7 +1,7 @@
 `ifndef __FIXEDPOINTCOUNTLEADINGENVIRONMENT__SVH
     `define __FIXEDPOINTCOUNTLEADINGENVIRONMENT__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeadingEnvironment                             ║
+// ║ Module Name : fixed_point_count_leading_environment                             ║
 // ║ Description : UVM environment that wires the agent (driver, monitor,        ║
 // ║               sequencer) to the scoreboard.                                 ║
 // ║               - Driver.in_ap   -> Scoreboard.AnalysisIn   (stimulus)        ║
@@ -14,30 +14,30 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointCountLeadingEnvironment extends uvm_env;
-    typedef FixedPointCountLeadingEnvironment this_type_t;
-    `uvm_component_utils(FixedPointCountLeadingEnvironment)
+class fixed_point_count_leading_environment extends uvm_env;
+    typedef fixed_point_count_leading_environment this_type_t;
+    `uvm_component_utils(fixed_point_count_leading_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    FixedPointCountLeadingAgent      agt;
+    fixed_point_count_leading_agent      agt;
     FixedPointCountLeadingScoreboard sbd;
-    FixedPointCountLeadingConfig     cfg;
+    fixed_point_count_leading_config     cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FixedPointCountLeadingEnvironment", uvm_component parent);
+    function new(string name = "fixed_point_count_leading_environment", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        agt = FixedPointCountLeadingAgent::type_id::create("agt", this);
+        agt = fixed_point_count_leading_agent::type_id::create("agt", this);
         sbd = FixedPointCountLeadingScoreboard::type_id::create("sbd", this);
-        if (!uvm_config_db#(FixedPointCountLeadingConfig)::get(this, "", "FixedPointCountLeadingConfig", cfg))
-            `uvm_fatal("FixedPointCountLeadingEnvironment", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(fixed_point_count_leading_config)::get(this, "", "fixed_point_count_leading_config", cfg))
+            `uvm_fatal("fixed_point_count_leading_environment", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -48,5 +48,5 @@ class FixedPointCountLeadingEnvironment extends uvm_env;
         agt.drv.in_ap.connect(sbd.AnalysisIn);
     endfunction : connect_phase
 
-endclass : FixedPointCountLeadingEnvironment
+endclass : fixed_point_count_leading_environment
 `endif // __FIXEDPOINTCOUNTLEADINGENVIRONMENT__SVH

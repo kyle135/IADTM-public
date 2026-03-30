@@ -1,7 +1,7 @@
 `ifndef __FIXEDPOINTCOUNTLEADINGCONFIG__SVH
     `define __FIXEDPOINTCOUNTLEADINGCONFIG__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeadingConfig                                  ║
+// ║ Module Name : fixed_point_count_leading_config                                  ║
 // ║ Description : Configuration object shared across the UVM environment.       ║
 // ║               Contains DUT metadata and the capture event used to           ║
 // ║               synchronise the combinational driver → monitor handshake.     ║
@@ -13,9 +13,9 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointCountLeadingConfig extends uvm_object;
-    typedef FixedPointCountLeadingConfig this_type_t;
-    `uvm_object_utils(FixedPointCountLeadingConfig)
+class fixed_point_count_leading_config extends uvm_object;
+    typedef fixed_point_count_leading_config this_type_t;
+    `uvm_object_utils(fixed_point_count_leading_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
@@ -29,10 +29,10 @@ class FixedPointCountLeadingConfig extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FixedPointCountLeadingConfig");
+    function new(string name = "fixed_point_count_leading_config");
         super.new(name);
         capture = new("capture");
     endfunction : new
 
-endclass : FixedPointCountLeadingConfig
+endclass : fixed_point_count_leading_config
 `endif // __FIXEDPOINTCOUNTLEADINGCONFIG__SVH
