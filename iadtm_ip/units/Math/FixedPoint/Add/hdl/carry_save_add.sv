@@ -4,24 +4,24 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     FixedPointArithmetic
-// Unit Name:   Add
-// Algorithm:   CarrySaveAdd
+// Unit Name:   add
+// Algorithm:   carry_save_add
 // Modeling:    Structural
-// Description: D-bit ripple-carry adder built from ReducedFullAdd cells.
-//              Functionally identical to RippleCarryAdd, but uses only AND,
-//              OR, and NOT gates (via ReducedFullAdd) instead of XOR-based
-//              FullAdd/HalfAdd cells. This makes it suitable for gate-
+// Description: D-bit ripple-carry adder built from reduced_full_add cells.
+//              Functionally identical to ripple_carry_add, but uses only AND,
+//              OR, and NOT gates (via reduced_full_add) instead of XOR-based
+//              full_add/half_add cells. This makes it suitable for gate-
 //              libraries or technologies where XOR is expensive.
 //
 //              With only two operand inputs, there is no multi-operand
 //              carry-save reduction to perform; instead this module serves
-//              as a structural showcase of the ReducedFullAdd primitive
+//              as a structural showcase of the reduced_full_add primitive
 //              chained into a full-width adder.
 //
 //              Complexity: O(D) gate delay (ripple).
 //-----------------------------------------------------------------------------
 `default_nettype none
-module CarrySaveAdd
+module carry_save_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//---------------------------------
@@ -59,7 +59,7 @@ module CarrySaveAdd
     genvar i;
     generate
         for (i = 0; i < D; i = i + 1) begin : RFA_CHAIN
-            ReducedFullAdd u_rfa (
+            reduced_full_add u_rfa (
                 .a  ( a[i]       ),
                 .b  ( b[i]       ),
                 .ci ( carry[i]   ),
@@ -71,5 +71,5 @@ module CarrySaveAdd
 
     assign co = carry[D];
 
-endmodule : CarrySaveAdd
+endmodule : carry_save_add
 `default_nettype wire
