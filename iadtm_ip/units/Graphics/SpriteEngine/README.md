@@ -1,6 +1,6 @@
 ﻿# Sprite Engine
 
-Real-time sprite rendering and scaling engine for FPGA, targeting VGA display output over a Wishbone bus.
+Real-time sprite rendering and scaling engine for FPGA, targeting vga display output over a Wishbone bus.
 
 > Items marked **`[PLACEHOLDER]`** require verification or completion.
 
@@ -42,7 +42,7 @@ Real-time sprite rendering and scaling engine for FPGA, targeting VGA display ou
 
 ## Overview
 
-The Sprite Engine is a small embedded system designed for real-time video and image manipulation. It supports scaling, rendering, and displaying sprites (images) on a VGA display.
+The Sprite Engine is a small embedded system designed for real-time video and image manipulation. It supports scaling, rendering, and displaying sprites (images) on a vga display.
 
 ### Data Flow
 
@@ -56,7 +56,7 @@ System Controller ────────────────────�
 Wishbone Arbitration Logic                           │
    ┌────┴────┬──────────────┬──────────────┐         │
    ↓         ↓              ↓              ↓         │
-VGA Ctrl   CPU (IRQ)   Sprite Engine   SRAM Ctrl ←──┘
+vga Ctrl   CPU (IRQ)   Sprite Engine   SRAM Ctrl ←──┘
    │                       │  (renders)      │
    │                       └────────────────→│
    │ (display)                               │
@@ -68,7 +68,7 @@ VGA Ctrl   CPU (IRQ)   Sprite Engine   SRAM Ctrl ←──┘
 
 2. The System Controller translates these into Wishbone bus transactions.
 
-3. Sprites are loaded via UART into the Sprite Buffer (SRAM).
+3. Sprites are loaded via uart into the Sprite Buffer (SRAM).
 
 4. The Sprite Engine is programmed with sprite location, scale, and rendering parameters.
 
@@ -78,7 +78,7 @@ VGA Ctrl   CPU (IRQ)   Sprite Engine   SRAM Ctrl ←──┘
 
 7. On completion, an interrupt fires and the CPU swaps the display/render buffers.
 
-8. The VGA Controller streams the display buffer to the screen continuously.
+8. The vga Controller streams the display buffer to the screen continuously.
 
 ---
 
@@ -100,11 +100,11 @@ graph TD
 
     end
 
-    VGASW[VGA / Wishbone BUS Switch]
+    VGASW[vga / Wishbone BUS Switch]
 
     ARB[Wishbone Arbitration Logic]
 
-    VGA[VGA Controller]
+    vga[vga Controller]
 
     CPU[CPU Interrupt Handler]
 
@@ -112,7 +112,7 @@ graph TD
 
     SC2[SRAM Controller Sprite Buffer]
 
-    RS232[RS232 / UART]
+    RS232[RS232 / uart]
 
     SYSCON[System Controller]
 
@@ -120,9 +120,9 @@ graph TD
 
     SC1 <--> VGASW
 
-    VGASW <--> VGA
+    VGASW <--> vga
 
-    VGA <--> ARB
+    vga <--> ARB
 
     CPU <--> ARB
 
@@ -140,8 +140,8 @@ graph TD
 
 | Component | Description |
 |-----------|-------------|
-| VGA Controller | Drives display at 640×480, 320×240, or 80×90 |
-| CPU (Interrupt Handler) | Handles SE and VGA interrupts; manages buffer swapping |
+| vga Controller | Drives display at 640×480, 320×240, or 80×90 |
+| CPU (Interrupt Handler) | Handles SE and vga interrupts; manages buffer swapping |
 | System Controller | Accepts RS232 commands; masters them onto Wishbone |
 | Memory Controller | Synchronous interface to Toshiba SRAM |
 | Sprite Engine | Fetches, scales, and writes sprite pixels |
@@ -156,7 +156,7 @@ graph TD
 | Name                  | Start Address | End Address  | Size  |
 |-----------------------|---------------|--------------|-------|
 | Render/Display Buffer | 0x0000_0000   | 0x001F_FFFF  | 2 MB  |
-| VGA Controller        | 0x0100_0000   | 0x010F_FFFF  | 1 MB  |
+| vga Controller        | 0x0100_0000   | 0x010F_FFFF  | 1 MB  |
 | Sprite Engine         | 0x0200_0000   | 0x020F_FFFF  | 1 MB  |
 | Sprite Buffer         | 0x0300_0000   | 0x031F_FFFF  | 2 MB  |
 
@@ -166,7 +166,7 @@ graph TD
 
 > base addresses used when writing `VGA_VBARa` and `VGA_VBARb`.
 
-### Sprite Engine Registers
+### Sprite Engine registers
 
 | Register   | Address      | Width   | Access | Description                          |
 |------------|--------------|---------|--------|--------------------------------------|
@@ -386,7 +386,7 @@ stateDiagram-v2
 
     [*] --> IDLE
 
-    IDLE --> CLR_LINE_FIFO : VGA Line-FIFO underrun IRQ
+    IDLE --> CLR_LINE_FIFO : vga Line-FIFO underrun IRQ
 
     CLR_LINE_FIFO --> CLR_LINE_FIFO_DONE
 
@@ -394,7 +394,7 @@ stateDiagram-v2
 
     IDLE --> WAIT_FOR_VGA_DONE : Sprite Engine render complete IRQ
 
-    WAIT_FOR_VGA_DONE --> SWITCH_BUFFERS : VGA done fetching current frame
+    WAIT_FOR_VGA_DONE --> SWITCH_BUFFERS : vga done fetching current frame
 
     SWITCH_BUFFERS --> CLR_SE_INT
 
@@ -406,7 +406,7 @@ stateDiagram-v2
 
 ```
 
-**Scenario 1 — Line FIFO Underrun (fatal):** The VGA Controller failed to fill its
+**Scenario 1 — Line FIFO Underrun (fatal):** The vga Controller failed to fill its
 
 line FIFO fast enough. This state exists only to measure minimum bus bandwidth and
 
@@ -414,7 +414,7 @@ does not occur in normal operation.
 
 **Scenario 2 — Frame Sync:** Triggered when the Sprite Engine completes a frame.
 
-The CPU waits for VGA to finish reading the current buffer, then atomically swaps
+The CPU waits for vga to finish reading the current buffer, then atomically swaps
 
 the display and render buffer pointers before restarting the Sprite Engine.
 
@@ -512,7 +512,7 @@ Input:    ──── x ──────────────────�
 4× output:   y    FIR(x,y,z)    FIR(y,z,next)    z
 ```
 
-> **[PLACEHOLDER]** Add a worked numerical example showing a 3-pixel input up-scaled
+> **[PLACEHOLDER]** add a worked numerical example showing a 3-pixel input up-scaled
 
 > to 2× and 4× with actual pixel values, for use in validating the C-model against
 
@@ -530,7 +530,7 @@ sequenceDiagram
 
     participant CPU as CPU IRQ Handler
 
-    participant VGA as VGA Controller
+    participant vga as vga Controller
 
     participant SRAM as SRAM
 
@@ -538,11 +538,11 @@ sequenceDiagram
 
     SE->>CPU: IRQ: render complete
 
-    CPU->>VGA: Poll: done reading Buffer B?
+    CPU->>vga: Poll: done reading Buffer B?
 
-    VGA-->>CPU: Yes, frame N-1 display complete
+    vga-->>CPU: Yes, frame N-1 display complete
 
-    CPU->>VGA: Write VGA_VBARa → Buffer A (display)
+    CPU->>vga: Write VGA_VBARa → Buffer A (display)
 
     CPU->>SE: Write SE_FRM → Buffer B (render)
 
@@ -550,13 +550,13 @@ sequenceDiagram
 
     SE->>SRAM: Render frame N+1 into Buffer B
 
-    VGA->>SRAM: Read and display Buffer A (frame N)
+    vga->>SRAM: Read and display Buffer A (frame N)
 
 ```
 
 > **[PLACEHOLDER]** Document the exact Wishbone register writes used for the buffer
 
-> swap (specific VGA_VBARa / VGA_VBARb values), and the VGA status register bit the
+> swap (specific VGA_VBARa / VGA_VBARb values), and the vga status register bit the
 
 > CPU polls to confirm the current frame readout is complete.
 
@@ -601,7 +601,7 @@ All components comply with the **WISHBONE B3 Shared Bus Interconnection** standa
 
 > **[PLACEHOLDER]** Document the actual value of `BUS_IN_USE_THRESHOLD` used in
 
-> synthesis, and provide a bandwidth analysis confirming the VGA Controller always
+> synthesis, and provide a bandwidth analysis confirming the vga Controller always
 
 > receives sufficient bus time to avoid line FIFO underruns at each supported
 
@@ -744,8 +744,8 @@ C:\sprite_engine\
 │   ├── CPU\cpu_top.v
 │   ├── SRAM\sram.v
 │   ├── RAMS\                    ← Line buffer RAMs
-│   ├── SYSCON\                  ← UART / System Controller
-│   ├── VGA\                     ← VGA Controller
+│   ├── SYSCON\                  ← uart / System Controller
+│   ├── vga\                     ← vga Controller
 │   └── SE\                      ← Sprite Engine pipeline RTL
 └── sprites\                     ← Input BMP files (24bpp uncompressed)
 ```
@@ -800,12 +800,12 @@ gcc -Wall -Wextra -o bmp_scaler bmp_scaler.c
 
 > FIR coefficients to match the hardware before using it as a verification reference.
 
-### Supported VGA Resolutions
+### Supported vga Resolutions
 
 | Resolution | Notes                                  |
 |------------|----------------------------------------|
-| 640×480    | Standard VGA                           |
-| 320×240    | Quarter VGA                            |
+| 640×480    | Standard vga                           |
+| 320×240    | Quarter vga                            |
 | 80×90      | Minimal test mode                      |
 
 > **[PLACEHOLDER]** Document the pixel clock frequency and horizontal/vertical timing
