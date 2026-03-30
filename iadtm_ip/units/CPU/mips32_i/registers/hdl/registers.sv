@@ -131,11 +131,17 @@ module registers
             rd_l_dat <= {D{1'b0}};
         end
         else if (~rd_stall) begin
-            rd_a_dat <= registers[id_a_adr];
-            rd_b_dat <= registers[id_b_adr];
-            rd_c_dat <= registers[id_c_adr];
-            rd_h_dat <= h;
-            rd_l_dat <= l;
+            // Write-before-read bypass: when WB is writing the same GPR that the incoming
+            // instruction reads at this clock edge, return the write data directly.
+            // Resolves the 2-instruction-distance RAW hazard and load-use hazards.
+            rd_a_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == id_a_adr))
+                        ? wb_c_dat : registers[id_a_adr];
+            rd_b_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == id_b_adr))
+                        ? wb_c_dat : registers[id_b_adr];
+            rd_c_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == id_c_adr))
+                        ? wb_c_dat : registers[id_c_adr];
+            rd_h_dat <= wb_h_val ? wb_h_dat : h;
+            rd_l_dat <= wb_l_val ? wb_l_dat : l;
         end
     end : READ_BLOCK
    
