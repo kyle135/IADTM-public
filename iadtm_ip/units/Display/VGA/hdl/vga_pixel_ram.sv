@@ -1,6 +1,6 @@
 
 
-module VGAPixelRAM
+module vga_pixel_ram
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Description(s)
     //--------------------------------------//---------------------------------
@@ -17,4 +17,4 @@ module VGAPixelRAM
 
 
 
-endmodule : VGAPixelRAM
+endmodule : vga_pixel_ram
