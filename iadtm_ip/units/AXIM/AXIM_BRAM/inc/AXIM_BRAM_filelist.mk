@@ -5,15 +5,15 @@ MAKEFILE_DIRECTORY           := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY           := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-AXIM_BRAM_HDL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/AXIM_BRAM/hdl)
-AXIM_BRAM_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/AXIM_BRAM/inc)
+AXIM_BRAM_HDL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/axim_bram/hdl)
+AXIM_BRAM_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/axim_bram/inc)
 #----------------------------------------------------------------------------------------
 # Dependencies
-include $(abspath $(IADTM_IP_DIRECTORY)/units/Memory/SimpleDualPortMemory/inc/SimpleDualPortMemory_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/Memory/simple_dual_port_memory/inc/simple_dual_port_memory_filelist.mk)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_INCLUDE   += $(AXIM_BRAM_HDL_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES += \
-	$(AXIM_BRAM_HDL_DIRECTORY)/AXIM_BRAM.sv
+	$(AXIM_BRAM_HDL_DIRECTORY)/axim_bram.sv
