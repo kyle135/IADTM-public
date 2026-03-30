@@ -7,5 +7,5 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: Sequencer — simple typedef, no custom functionality needed.
 //-----------------------------------------------------------------------------
-typedef uvm_sequencer #(DivideSequenceItem) DivideSequencer;
+typedef uvm_sequencer #(divide_sequence_item) divide_sequencer;
 `endif // __DIVIDESEQUENCER__SVH

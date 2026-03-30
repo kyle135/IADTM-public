@@ -1,6 +1,6 @@
 //---------------------------------------------------------------------------------------
-//  File:        Divide.sv
-//  Module:      Divide
+//  File:        divide.sv
+//  Module:      divide
 //  Description: Parameterized divider supporting signed and unsigned operations.
 //               Performs division using SystemVerilog operators, with result width R.
 //
@@ -18,7 +18,7 @@
 //---------------------------------------------------------------------------------------
 
 `default_nettype none
-module Divide
+module divide
 #(  //----------------------------------//---------------------------------
     // Parameter(s)                     // Description(s)
     //----------------------------------//---------------------------------
@@ -65,5 +65,5 @@ module Divide
     //-------------------------------------------------------------------------
 
 
-endmodule : Divide
+endmodule : divide
 `default_nettype wire

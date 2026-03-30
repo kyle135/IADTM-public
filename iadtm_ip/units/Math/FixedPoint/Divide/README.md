@@ -1,8 +1,8 @@
-# Divide — Fixed-Point Divider IP
+# divide — Fixed-Point Divider IP
 
 ## Overview
 
-The **Divide** module is a parameterized D-bit combinational divider
+The **divide** module is a parameterized D-bit combinational divider
 supporting both **unsigned** and **signed** (two's-complement) division.
 It uses SystemVerilog's built-in `/` operator for synthesis-friendly
 behavioural modelling.
@@ -11,7 +11,7 @@ behavioural modelling.
 
 ```mermaid
 graph LR
-    A["a [D-1:0]"] --> DIV["Divide<br/>D-bit Divider"]
+    A["a [D-1:0]"] --> DIV["divide<br/>D-bit Divider"]
     B["b [D-1:0]"] --> DIV
     SU["signed_unsigned"] --> DIV
     DIV --> C["c [R-1:0]<br/>quotient"]
@@ -49,7 +49,7 @@ always_comb
   division.
 - The result is placed in `R`-bit output (`R = 2*D` by default).
 
-> **Caveat:** Divide-by-zero (`b == 0`) produces `X` in simulation and
+> **Caveat:** divide-by-zero (`b == 0`) produces `X` in simulation and
 > is undefined in synthesis. The testbench guards against this.
 
 ## Verification Environment
@@ -63,39 +63,39 @@ coverage collection.
 ```mermaid
 graph TB
     subgraph UVM Environment
-        TEST["DivideTest"] --> ENV["DivideEnvironment"]
-        ENV --> AGT["DivideAgent"]
-        ENV --> SBD["DivideScoreBoard"]
-        AGT --> SQR["DivideSequencer"]
-        AGT --> DRV["DivideDriver"]
-        AGT --> MTR["DivideMonitor"]
+        TEST["divide_test"] --> ENV["divide_environment"]
+        ENV --> AGT["divide_agent"]
+        ENV --> SBD["divide_score_board"]
+        AGT --> SQR["divide_sequencer"]
+        AGT --> DRV["divide_driver"]
+        AGT --> MTR["divide_monitor"]
         SQR --> SEQ_D["DivideDirectedSequence"]
         SQR --> SEQ_R["DivideRandomSequence"]
         DRV -- "in_ap" --> SBD
         MTR -- "out_ap" --> SBD
     end
-    DRV -- "drive_inputs()" --> IF["DivideInterface"]
+    DRV -- "drive_inputs()" --> IF["divide_interface"]
     MTR -- "sample" --> IF
-    IF --> DUT["Divide DUT"]
+    IF --> DUT["divide DUT"]
 ```
 
 ### UVM Component Files
 
 | File | Class | Description |
 |------|-------|-------------|
-| `hvl/Interface/src/DivideInterface.sv` | `DivideInterface` | Bundles `a`, `b`, `signed_unsigned`, `c`; `drive_inputs()` task |
-| `hvl/Config/src/DivideConfig.svh` | `DivideConfig` | D=32, R=64, num_tests=1000, `uvm_event capture` |
-| `hvl/SequenceItems/src/DivideSequenceItem.svh` | `DivideSequenceItem` | `rand a, b, signed_unsigned`; constraint `b != 0` |
-| `hvl/Sequence/src/DivideSequence.svh` | `DivideDirectedSequence` | 23 boundary vectors (all divisors non-zero) |
+| `hvl/Interface/src/divide_interface.sv` | `divide_interface` | Bundles `a`, `b`, `signed_unsigned`, `c`; `drive_inputs()` task |
+| `hvl/Config/src/divide_config.svh` | `divide_config` | D=32, R=64, num_tests=1000, `uvm_event capture` |
+| `hvl/SequenceItems/src/divide_sequence_item.svh` | `divide_sequence_item` | `rand a, b, signed_unsigned`; constraint `b != 0` |
+| `hvl/Sequence/src/divide_sequence.svh` | `DivideDirectedSequence` | 23 boundary vectors (all divisors non-zero) |
 | | `DivideRandomSequence` | Configurable count random stimulus |
-| `hvl/Sequencer/src/DivideSequencer.svh` | `DivideSequencer` | typedef of `uvm_sequencer` |
-| `hvl/Driver/src/DivideDriver.svh` | `DivideDriver` | Drives interface, triggers capture event |
-| `hvl/Monitor/src/DivideMonitor.svh` | `DivideMonitor` | Waits capture, samples DUT outputs |
-| `hvl/Agent/src/DivideAgent.svh` | `DivideAgent` | Encapsulates sequencer/driver/monitor |
-| `hvl/ScoreBoard/src/DivideScoreBoard.svh` | `DivideScoreBoard` | divide-by-zero guard, signed/unsigned expected, coverage |
-| `hvl/Environment/src/DivideEnvironment.svh` | `DivideEnvironment` | Wires agent ↔ scoreboard |
-| `hvl/Test/src/DivideTest.svh` | `DivideTest` | Runs directed then random sequences |
-| `hvl/DivideHDL_pkg.sv` | `DivideHDL_pkg` | Package with dependency-ordered includes |
+| `hvl/Sequencer/src/divide_sequencer.svh` | `divide_sequencer` | typedef of `uvm_sequencer` |
+| `hvl/Driver/src/divide_driver.svh` | `divide_driver` | Drives interface, triggers capture event |
+| `hvl/Monitor/src/divide_monitor.svh` | `divide_monitor` | Waits capture, samples DUT outputs |
+| `hvl/Agent/src/divide_agent.svh` | `divide_agent` | Encapsulates sequencer/driver/monitor |
+| `hvl/ScoreBoard/src/divide_score_board.svh` | `divide_score_board` | divide-by-zero guard, signed/unsigned expected, coverage |
+| `hvl/Environment/src/divide_environment.svh` | `divide_environment` | Wires agent ↔ scoreboard |
+| `hvl/Test/src/divide_test.svh` | `divide_test` | Runs directed then random sequences |
+| `hvl/divide_hdl_pkg.sv` | `divide_hdl_pkg` | Package with dependency-ordered includes |
 
 ### Scoreboard Checks
 
@@ -103,7 +103,7 @@ graph TB
 |------|---------------------|
 | Unsigned (`su=0`) | `c_exp = a / b` |
 | Signed (`su=1`) | `c_exp = $signed(a) / $signed(b)` |
-| Divide-by-zero | Warning + skip (no comparison) |
+| divide-by-zero | Warning + skip (no comparison) |
 
 ### Key Constraint
 
@@ -122,26 +122,26 @@ The original DPI-C testbench remains in `hvl/CModel/` for reference.
 ## Directory Structure
 
 ```
-Divide/
+divide/
 ├── hdl/
-│   └── Divide.sv                                ← RTL source
+│   └── divide.sv                                ← RTL source
 ├── hvl/
-│   ├── Divide_tb.sv                             ← UVM testbench top
-│   ├── DivideHDL_pkg.sv                         ← UVM package
-│   ├── Interface/src/DivideInterface.sv         ← Interface
-│   ├── Config/src/DivideConfig.svh              ← Config object
-│   ├── SequenceItems/src/DivideSequenceItem.svh ← Sequence item (b≠0 constraint)
-│   ├── Sequence/src/DivideSequence.svh          ← Directed + random sequences
-│   ├── Sequencer/src/DivideSequencer.svh        ← Sequencer typedef
-│   ├── Driver/src/DivideDriver.svh              ← UVM driver
-│   ├── Monitor/src/DivideMonitor.svh            ← UVM monitor
-│   ├── Agent/src/DivideAgent.svh                ← UVM agent
-│   ├── ScoreBoard/src/DivideScoreBoard.svh      ← Scoreboard + coverage
-│   ├── Environment/src/DivideEnvironment.svh    ← UVM environment
-│   ├── Test/src/DivideTest.svh                  ← UVM test
+│   ├── divide_tb.sv                             ← UVM testbench top
+│   ├── divide_hdl_pkg.sv                         ← UVM package
+│   ├── Interface/src/divide_interface.sv         ← Interface
+│   ├── Config/src/divide_config.svh              ← Config object
+│   ├── SequenceItems/src/divide_sequence_item.svh ← Sequence item (b≠0 constraint)
+│   ├── Sequence/src/divide_sequence.svh          ← Directed + random sequences
+│   ├── Sequencer/src/divide_sequencer.svh        ← Sequencer typedef
+│   ├── Driver/src/divide_driver.svh              ← UVM driver
+│   ├── Monitor/src/divide_monitor.svh            ← UVM monitor
+│   ├── Agent/src/divide_agent.svh                ← UVM agent
+│   ├── ScoreBoard/src/divide_score_board.svh      ← Scoreboard + coverage
+│   ├── Environment/src/divide_environment.svh    ← UVM environment
+│   ├── Test/src/divide_test.svh                  ← UVM test
 │   └── CModel/                                  ← Legacy DPI-C reference
 ├── inc/
-│   └── Divide_filelist.mk                       ← Build file list
+│   └── divide_filelist.mk                       ← Build file list
 ├── Makefile
 └── README.md                                     ← This file
 ```
@@ -150,14 +150,14 @@ Divide/
 
 | # | File          | Issue                                        | Fix Applied                      |
 |---|---------------|----------------------------------------------|----------------------------------|
-| 1 | Divide_tb.sv  | Missing file header documentation            | Added comprehensive header       |
-| 2 | Divide_tb.sv  | No divide-by-zero guard — causes X in DUT    | Added `while (b == 0)` re-random |
+| 1 | divide_tb.sv  | Missing file header documentation            | Added comprehensive header       |
+| 2 | divide_tb.sv  | No divide-by-zero guard — causes X in DUT    | Added `while (b == 0)` re-random |
 
 ## Build
 
 ```bash
-# From the Divide directory:
-make simulate TOP=Divide
+# From the divide directory:
+make simulate TOP=divide
 ```
 
 ## License

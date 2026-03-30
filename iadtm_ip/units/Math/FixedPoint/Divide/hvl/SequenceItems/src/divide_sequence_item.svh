@@ -6,10 +6,10 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: Sequence item carrying stimulus (a, b, signed_unsigned) and
-//              DUT result (c) for the Divide module.
+//              DUT result (c) for the divide module.
 //-----------------------------------------------------------------------------
-class DivideSequenceItem extends uvm_sequence_item;
-    typedef DivideSequenceItem this_type_t;
+class divide_sequence_item extends uvm_sequence_item;
+    typedef divide_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // Stimulus (randomised by sequence, driven by driver)
@@ -28,7 +28,7 @@ class DivideSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     bit [63:0] c;
 
-    `uvm_object_utils_begin(DivideSequenceItem)
+    `uvm_object_utils_begin(divide_sequence_item)
         `uvm_field_int(a,               UVM_ALL_ON)
         `uvm_field_int(b,               UVM_ALL_ON)
         `uvm_field_int(signed_unsigned, UVM_ALL_ON)
@@ -37,9 +37,9 @@ class DivideSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "DivideSequenceItem");
+    function new(string name = "divide_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : DivideSequenceItem
+endclass : divide_sequence_item
 `endif // __DIVIDESEQUENCEITEM__SVH

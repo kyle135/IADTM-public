@@ -5,20 +5,20 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM environment that instantiates and wires the Divide
+// Description: UVM environment that instantiates and wires the divide
 //              agent and scoreboard.
 //              - Driver.in_ap   -> Scoreboard.in_imp   (stimulus)
 //              - Monitor.out_ap -> Scoreboard.out_imp  (DUT results)
 //-----------------------------------------------------------------------------
-class DivideEnvironment extends uvm_env;
-    typedef DivideEnvironment this_type_t;
-    `uvm_component_utils(DivideEnvironment)
+class divide_environment extends uvm_env;
+    typedef divide_environment this_type_t;
+    `uvm_component_utils(divide_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    DivideAgent      agt;
-    DivideScoreBoard scb;
+    divide_agent      agt;
+    divide_score_board scb;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,8 +29,8 @@ class DivideEnvironment extends uvm_env;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        agt = DivideAgent::type_id::create("agt", this);
-        scb = DivideScoreBoard::type_id::create("scb", this);
+        agt = divide_agent::type_id::create("agt", this);
+        scb = divide_score_board::type_id::create("scb", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -39,5 +39,5 @@ class DivideEnvironment extends uvm_env;
         agt.mtr.out_ap.connect(scb.out_imp);
     endfunction : connect_phase
 
-endclass : DivideEnvironment
+endclass : divide_environment
 `endif // __DIVIDEENVIRONMENT__SVH
