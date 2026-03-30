@@ -5,12 +5,12 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  AXIM_To_AXIS_DMA_Config
-// Description:  UVM Configuration object for AXIM_To_AXIS_DMA testbench.
+// Module Name:  axim_to_axis_dma_config
+// Description:  UVM Configuration object for axim_to_axis_dma testbench.
 //-----------------------------------------------------------------------------
-class AXIM_To_AXIS_DMA_Config extends uvm_object;
-    typedef AXIM_To_AXIS_DMA_Config this_type_t;
-    `uvm_object_utils(AXIM_To_AXIS_DMA_Config)
+class axim_to_axis_dma_config extends uvm_object;
+    typedef axim_to_axis_dma_config this_type_t;
+    `uvm_object_utils(axim_to_axis_dma_config)
 
     //-------------------------------------------------------------------------
     // Configuration Fields
@@ -20,9 +20,9 @@ class AXIM_To_AXIS_DMA_Config extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "AXIM_To_AXIS_DMA_Config");
+    function new(string name = "axim_to_axis_dma_config");
         super.new(name);
     endfunction : new
 
-endclass : AXIM_To_AXIS_DMA_Config
+endclass : axim_to_axis_dma_config
 `endif // __AXIM_TO_AXIS_DMA_CONFIG__SVH
