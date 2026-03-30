@@ -3,11 +3,11 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Shared interface for the FIFO_To_AXIS DUT. Carries write-domain
+// Description: Shared interface for the fifo_to_axis DUT. Carries write-domain
 //              FIFO signals and the AXI-Stream output signals. The FIFO read
 //              domain and AXI-Stream share the same clock (clk/rstn).
 //-----------------------------------------------------------------------------
-interface FIFO_To_AXISInterface;
+interface fifo_to_axis_interface;
 
     parameter int AXD = 32;
 
@@ -55,4 +55,4 @@ interface FIFO_To_AXISInterface;
         axis_tready = 1'b0;
     endtask : reset_read_inputs
 
-endinterface : FIFO_To_AXISInterface
+endinterface : fifo_to_axis_interface

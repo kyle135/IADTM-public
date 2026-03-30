@@ -1,4 +1,4 @@
-# FIFO_To_AXIM
+# fifo_to_axim
 
 A DMA bridge module that transfers data from a FIFO to an AXI4 Memory-Mapped write interface. Implements full AXI4 write-channel protocol compliance with configurable burst lengths, data widths, and address widths. A four-state FSM manages the address, data, and response phases of each burst transaction.
 
@@ -80,12 +80,12 @@ The module bridges two interfaces: an upstream FIFO (read port) and a downstream
 
 ```mermaid
 flowchart LR
-    subgraph FIFO_To_AXIM
+    subgraph fifo_to_axim
         FSM["4-State FSM\nRESET → IDLE →\nDATA → RESPONSE"]
         AW["AXI Write\nAddress Channel"]
         WD["AXI Write\nData Channel"]
         WR["AXI Write\nResponse Channel"]
-        BURST["Burst Counter\nwr_burst_cnt"]
+        BURST["Burst counter\nwr_burst_cnt"]
     end
 
     FIFO["Upstream\nFIFO"] -- "fifo_rdata[AXD-1:0]" --> WD
@@ -151,7 +151,7 @@ AXI_BURST_SIZE = $clog2(AXD / 8)
 ```mermaid
 sequenceDiagram
     participant CTRL as DMA Controller
-    participant DUT as FIFO_To_AXIM
+    participant DUT as fifo_to_axim
     participant FIFO as Upstream FIFO
     participant AXI as AXI Slave
 
@@ -182,13 +182,13 @@ sequenceDiagram
 ## File Structure
 
 ```
-FIFO_To_AXIM/
+fifo_to_axim/
 ├── hdl/
-│   └── FIFO_To_AXIM.sv               # RTL source
+│   └── fifo_to_axim.sv               # RTL source
 └── hvl/
-    └── FIFO_To_AXIM_tb.sv             # Non-UVM testbench (existing)
+    └── fifo_to_axim_tb.sv             # Non-UVM testbench (existing)
 ```
 
 ## Existing Testbench
 
-The module has an existing non-UVM testbench ([FIFO_To_AXIM_tb.sv](hvl/FIFO_To_AXIM_tb.sv)) that instantiates an `AsynchronousFIFO` as the upstream data source and an `AXIM_BRAM` as the AXI slave memory. The testbench fills the FIFO, triggers a DMA write, and reads back the BRAM contents for comparison.
+The module has an existing non-UVM testbench ([fifo_to_axim_tb.sv](hvl/fifo_to_axim_tb.sv)) that instantiates an `AsynchronousFIFO` as the upstream data source and an `axim_bram` as the AXI slave memory. The testbench fills the FIFO, triggers a DMA write, and reads back the BRAM contents for comparison.

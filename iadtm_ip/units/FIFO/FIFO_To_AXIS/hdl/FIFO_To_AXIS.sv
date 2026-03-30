@@ -1,13 +1,13 @@
 //---------------------------------------------------------------------------------------
-//  File:        FIFO_To_AXIS.sv
-//  Module:      FIFO_To_AXIS
+//  File:        fifo_to_axis.sv
+//  Module:      fifo_to_axis
 //  Description: Bridges a FIFO to an AXI-Stream interface. Reads data from FIFO and
-//               outputs it on AXI-Stream with ready/valid handshake. Uses AXIS_Buffer
+//               outputs it on AXI-Stream with ready/valid handshake. Uses axis_buffer
 //               for pipelining and supports configurable data width.
 //  Date:        2025-07-24
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module FIFO_To_AXIS
+module fifo_to_axis
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -56,7 +56,7 @@ module FIFO_To_AXIS
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    AXIS_Buffer
+    axis_buffer
     #(  //-----------------------------------//------------------------------------------
         // Parameters                        // Descriptions
         //-----------------------------------//------------------------------------------
@@ -80,5 +80,5 @@ module FIFO_To_AXIS
         .axis_out_valid ( axis_tvalid_c   ), // [O][1] AXI Stream output valid
         .axis_out_data  ( axis_tdata      ));// [O][D] AXI Stream output data
 
-endmodule : FIFO_To_AXIS
+endmodule : fifo_to_axis
 `default_nettype wire

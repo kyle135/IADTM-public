@@ -5,20 +5,20 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM driver for the AXI-Stream slave side of the FIFO_To_AXIS
+// Description: UVM driver for the AXI-Stream slave side of the fifo_to_axis
 //              testbench. Controls axis_tready to simulate downstream back-
 //              pressure. Each sequence item specifies whether tready should
 //              be asserted and an optional delay before assertion.
 //-----------------------------------------------------------------------------
-class FIFO_To_AXISReadDriver extends uvm_driver #(FIFO_To_AXISReadSequenceItem);
-    typedef FIFO_To_AXISReadDriver this_type_t;
-    `uvm_component_utils(FIFO_To_AXISReadDriver)
+class fifo_to_axis_read_driver extends uvm_driver #(fifo_to_axis_read_sequence_item);
+    typedef fifo_to_axis_read_driver this_type_t;
+    `uvm_component_utils(fifo_to_axis_read_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual FIFO_To_AXISInterface               intf;
-    FIFO_To_AXISConfig                          cfg;
+    virtual fifo_to_axis_interface               intf;
+    fifo_to_axis_config                          cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,10 +29,10 @@ class FIFO_To_AXISReadDriver extends uvm_driver #(FIFO_To_AXISReadSequenceItem);
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual FIFO_To_AXISInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("FIFO_To_AXISReadDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(FIFO_To_AXISConfig)::get(this, "", "FIFO_To_AXISConfig", cfg))
-            `uvm_fatal("FIFO_To_AXISReadDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fifo_to_axis_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fifo_to_axis_read_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fifo_to_axis_config)::get(this, "", "fifo_to_axis_config", cfg))
+            `uvm_fatal("fifo_to_axis_read_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -40,7 +40,7 @@ class FIFO_To_AXISReadDriver extends uvm_driver #(FIFO_To_AXISReadSequenceItem);
     endtask : run_phase
 
     virtual task drive();
-        FIFO_To_AXISReadSequenceItem item;
+        fifo_to_axis_read_sequence_item item;
         intf.reset_read_inputs();
 
         // Wait for reset deassertion
@@ -68,11 +68,11 @@ class FIFO_To_AXISReadDriver extends uvm_driver #(FIFO_To_AXISReadSequenceItem);
                 @(posedge intf.clk);
             end
 
-            `uvm_info("FIFO_To_AXISReadDriver",
+            `uvm_info("fifo_to_axis_read_driver",
                 $sformatf("tready=%0b delay=%0d", item.tready, item.tready_delay), UVM_HIGH)
             seq_item_port.item_done();
         end
     endtask : drive
 
-endclass : FIFO_To_AXISReadDriver
+endclass : fifo_to_axis_read_driver
 `endif // __FIFO_TO_AXISREADDRIVER__SVH

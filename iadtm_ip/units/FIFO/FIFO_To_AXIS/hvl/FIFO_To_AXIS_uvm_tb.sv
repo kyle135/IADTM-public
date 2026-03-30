@@ -5,15 +5,15 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM top-level testbench for the FIFO_To_AXIS bridge IP.
-//              Instantiates an AsynchronousFIFO feeding into the FIFO_To_AXIS
-//              DUT, connected through a FIFO_To_AXISInterface. Generates
+// Description: UVM top-level testbench for the fifo_to_axis bridge IP.
+//              Instantiates an AsynchronousFIFO feeding into the fifo_to_axis
+//              DUT, connected through a fifo_to_axis_interface. Generates
 //              independent write and read clocks, applies reset, and launches
 //              the UVM test.
 //-----------------------------------------------------------------------------
-module FIFO_To_AXIS_uvm_tb;
+module fifo_to_axis_uvm_tb;
     import uvm_pkg::*;
-    import FIFO_To_AXISHDL_pkg::*;
+    import fifo_to_axishdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -24,7 +24,7 @@ module FIFO_To_AXIS_uvm_tb;
     //-------------------------------------------------------------------------
     // Interface
     //-------------------------------------------------------------------------
-    FIFO_To_AXISInterface intf();
+    fifo_to_axis_interface intf();
 
     //-------------------------------------------------------------------------
     // Clock Generation
@@ -48,7 +48,7 @@ module FIFO_To_AXIS_uvm_tb;
     end
 
     //-------------------------------------------------------------------------
-    // Internal Signals (FIFO <-> FIFO_To_AXIS bridge)
+    // Internal Signals (FIFO <-> fifo_to_axis bridge)
     //-------------------------------------------------------------------------
     wire             fifo_rena;
     wire [AXD-1:0]   fifo_rdata;
@@ -76,7 +76,7 @@ module FIFO_To_AXIS_uvm_tb;
     //-------------------------------------------------------------------------
     // DUT Instantiation
     //-------------------------------------------------------------------------
-    FIFO_To_AXIS #(
+    fifo_to_axis #(
         .AXD ( AXD )
     ) u_dut (
         .clk         ( intf.clk         ),
@@ -94,16 +94,16 @@ module FIFO_To_AXIS_uvm_tb;
     //-------------------------------------------------------------------------
     initial begin
         // VCD waveform dump
-        $dumpfile("FIFO_To_AXIS.vcd");
-        $dumpvars(0, FIFO_To_AXIS_uvm_tb);
+        $dumpfile("fifo_to_axis.vcd");
+        $dumpvars(0, fifo_to_axis_uvm_tb);
         $dumpon;
 
         // Register interface in config_db for UVM components
-        uvm_config_db#(virtual FIFO_To_AXISInterface)::set(
+        uvm_config_db#(virtual fifo_to_axis_interface)::set(
             uvm_root::get(), "*", "intf", intf);
 
-        run_test("FIFO_To_AXISTest");
+        run_test("fifo_to_axis_test");
     end
 
-endmodule : FIFO_To_AXIS_uvm_tb
+endmodule : fifo_to_axis_uvm_tb
 `endif // __FIFO_TO_AXIS_UVM_TB__SV

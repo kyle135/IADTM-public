@@ -1,23 +1,24 @@
-`ifndef __FIFO_TO_AXISWRITEAGENT__SVH
-    `define __FIFO_TO_AXISWRITEAGENT__SVH
+`ifndef __FIFO_TO_AXISENVIRONMENT__SVH
+    `define __FIFO_TO_AXISENVIRONMENT__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM agent for the FIFO write side. Encapsulates the write
-//              sequencer, driver, and monitor.
+// Description: UVM environment that instantiates and wires the FIFO write
+//              agent, AXI-Stream read agent, and scoreboard for the
+//              fifo_to_axis DUT.
 //-----------------------------------------------------------------------------
-class FIFO_To_AXISWriteAgent extends uvm_agent;
-    typedef FIFO_To_AXISWriteAgent this_type_t;
-    `uvm_component_utils(FIFO_To_AXISWriteAgent)
+class fifo_to_axis_environment extends uvm_env;
+    typedef fifo_to_axis_environment this_type_t;
+    `uvm_component_utils(fifo_to_axis_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    FIFO_To_AXISWriteSequencer sqr;
-    FIFO_To_AXISWriteDriver   drv;
-    FIFO_To_AXISWriteMonitor  mtr;
+    fifo_to_axis_write_agent  wr_agt;
+    fifo_to_axis_read_agent   rd_agt;
+    fifo_to_axis_score_board  scb;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,15 +29,16 @@ class FIFO_To_AXISWriteAgent extends uvm_agent;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        sqr = FIFO_To_AXISWriteSequencer::type_id::create("sqr", this);
-        drv = FIFO_To_AXISWriteDriver::type_id::create("drv", this);
-        mtr = FIFO_To_AXISWriteMonitor::type_id::create("mtr", this);
+        wr_agt = fifo_to_axis_write_agent::type_id::create("wr_agt", this);
+        rd_agt = fifo_to_axis_read_agent::type_id::create("rd_agt", this);
+        scb    = fifo_to_axis_score_board::type_id::create("scb", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
         super.connect_phase(phase);
-        drv.seq_item_port.connect(sqr.seq_item_export);
+        wr_agt.mtr.wr_ap.connect(scb.wr_imp);
+        rd_agt.mtr.rd_ap.connect(scb.rd_imp);
     endfunction : connect_phase
 
-endclass : FIFO_To_AXISWriteAgent
-`endif // __FIFO_TO_AXISWRITEAGENT__SVH
+endclass : fifo_to_axis_environment
+`endif // __FIFO_TO_AXISENVIRONMENT__SVH
