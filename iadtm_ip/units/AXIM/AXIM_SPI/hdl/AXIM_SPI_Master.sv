@@ -2,8 +2,8 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        AXIM_SPI_Master.sv
-//  Module:      AXIM_SPI_Master
+//  File:        axim_spi_master.sv
+//  Module:      axim_spi_master
 //  Description: AXI-Lite to SPI master bridge. Implements SPI state machine for command,
 //               address, and data transfer. Supports configurable clock rates, bus widths,
 //               and 3-wire SPI direction. Write/read operations not fully implemented.
@@ -11,7 +11,7 @@
 //  Date:        2025-07-24
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module AXIM_SPI_Master
+module axim_spi_master
 #(  //----------------------------------------//-----------------------------------------
     // Parameters                             // Descriptions
     //----------------------------------------//-----------------------------------------
@@ -288,5 +288,5 @@ module AXIM_SPI_Master
     // Module Instances
     //-------------------------------------------------------------------------
 
-endmodule : AXIM_SPI_Master
+endmodule : axim_spi_master
 `default_nettype wire

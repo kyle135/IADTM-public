@@ -4,7 +4,7 @@
 // Description: 
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module AXIM_I2C_Master
+module axim_i2_c_master
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -180,5 +180,5 @@ module AXIM_I2C_Master
     // Module Instances
     //-------------------------------------------------------------------------
 
-endmodule : AXIM_SPI_Master
+endmodule : axim_spi_master
 `default_nettype wire
