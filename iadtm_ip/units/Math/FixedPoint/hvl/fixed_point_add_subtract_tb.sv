@@ -1,6 +1,6 @@
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointAddSubtract_tb                                      ║
-// ║ Description : UVM test-bench top for FixedPointAddSubtract module.          ║
+// ║ Module Name : fixed_point_add_subtract_tb                                      ║
+// ║ Description : UVM test-bench top for fixed_point_add_subtract module.          ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 //-----------------------------------------------------------------------------
@@ -11,17 +11,17 @@
 //-----------------------------------------------------------------------------
 `timescale 1ns/1ps
 `include "uvm_macros.svh"
-module FixedPointAddSubtract_tb;
+module fixed_point_add_subtract_tb;
     import uvm_pkg::*;
-    import FixedPointAddSubtractHDL_pkg::*;
+    import fixed_point_add_subtract_hdl_pkg::*;
 
     parameter int D = 32;
 
-    FixedPointAddSubtractInterface intf ();
+    fixed_point_add_subtract_interface intf ();
 
-    FixedPointAddSubtract #(
+    fixed_point_add_subtract #(
         .D   (D),
-        .TOP ("RippleCarryAdd")
+        .TOP ("ripple_carry_add")
     ) u_dut (
         .subtract        (intf.subtract),
         .a               (intf.a),
@@ -34,11 +34,11 @@ module FixedPointAddSubtract_tb;
 
     initial begin
         $dumpfile("testbench.vcd");
-        $dumpvars(0, FixedPointAddSubtract_tb);
+        $dumpvars(0, fixed_point_add_subtract_tb);
     end
 
     initial begin
-        uvm_config_db #(virtual FixedPointAddSubtractInterface)::set(null, "*", "intf", intf);
-        run_test("FixedPointAddSubtractTest");
+        uvm_config_db #(virtual fixed_point_add_subtract_interface)::set(null, "*", "intf", intf);
+        run_test("fixed_point_add_subtract_test");
     end
 endmodule

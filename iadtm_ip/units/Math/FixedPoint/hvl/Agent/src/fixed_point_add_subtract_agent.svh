@@ -1,10 +1,9 @@
-`ifndef __FIXEDPOINTCOUNTLEADINGAGENT__SVH
-    `define __FIXEDPOINTCOUNTLEADINGAGENT__SVH
+`ifndef __FIXEDPOINTADDSUBTRACTAGENT__SVH
+    `define __FIXEDPOINTADDSUBTRACTAGENT__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : FixedPointCountLeadingAgent                                   ║
+// ║ Module Name : fixed_point_add_subtract_agent                                    ║
 // ║ Description : UVM agent that encapsulates the sequencer, driver, and        ║
-// ║               monitor for the FixedPointCountLeading verification           ║
-// ║               environment.                                                  ║
+// ║               monitor for the fixed_point_add_subtract verification env.       ║
 // ║ Designer    : Kyle D. Gilsdorf                                              ║
 // ╚══════════════════════════════════════════════════════════════════════════════╝
 //-----------------------------------------------------------------------------
@@ -13,16 +12,16 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //-----------------------------------------------------------------------------
-class FixedPointCountLeadingAgent extends uvm_agent;
-    typedef FixedPointCountLeadingAgent this_type_t;
-    `uvm_component_utils(FixedPointCountLeadingAgent)
+class fixed_point_add_subtract_agent extends uvm_agent;
+    typedef fixed_point_add_subtract_agent this_type_t;
+    `uvm_component_utils(fixed_point_add_subtract_agent)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    FixedPointCountLeadingSequencer sqr;
-    FixedPointCountLeadingDriver    drv;
-    FixedPointCountLeadingMonitor   mtr;
+    fixed_point_add_subtract_sequencer sqr;
+    fixed_point_add_subtract_driver    drv;
+    fixed_point_add_subtract_monitor   mtr;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -33,9 +32,9 @@ class FixedPointCountLeadingAgent extends uvm_agent;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        sqr = FixedPointCountLeadingSequencer::type_id::create("sqr", this);
-        drv = FixedPointCountLeadingDriver::type_id::create("drv", this);
-        mtr = FixedPointCountLeadingMonitor::type_id::create("mtr", this);
+        sqr = fixed_point_add_subtract_sequencer::type_id::create("sqr", this);
+        drv = fixed_point_add_subtract_driver::type_id::create("drv", this);
+        mtr = fixed_point_add_subtract_monitor::type_id::create("mtr", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -43,5 +42,5 @@ class FixedPointCountLeadingAgent extends uvm_agent;
         drv.seq_item_port.connect(sqr.seq_item_export);
     endfunction : connect_phase
 
-endclass : FixedPointCountLeadingAgent
-`endif // __FIXEDPOINTCOUNTLEADINGAGENT__SVH
+endclass : fixed_point_add_subtract_agent
+`endif // __FIXEDPOINTADDSUBTRACTAGENT__SVH
