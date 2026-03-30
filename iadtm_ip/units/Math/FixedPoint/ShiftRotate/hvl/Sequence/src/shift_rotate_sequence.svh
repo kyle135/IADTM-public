@@ -1,8 +1,8 @@
 `ifndef __SHIFTROTATESEQUENCE__SVH
     `define __SHIFTROTATESEQUENCE__SVH
 // ╔══════════════════════════════════════════════════════════════════════════════╗
-// ║ Module Name : ShiftRotateSequence                                           ║
-// ║ Description : Two test sequences for the ShiftRotate verification env.      ║
+// ║ Module Name : shift_rotate_sequence                                           ║
+// ║ Description : Two test sequences for the shift_rotate verification env.      ║
 // ║               ShiftRotateDirectedSequence — hand-picked boundary /          ║
 // ║               corner-case stimulus vectors covering all 6 mode combos.      ║
 // ║               ShiftRotateRandomSequence — configurable random stimulus.     ║
@@ -18,7 +18,7 @@
 //---------------------------------------------------------------------------
 // Directed Sequence — boundary / corner-case stimulus
 //---------------------------------------------------------------------------
-class ShiftRotateDirectedSequence extends uvm_sequence #(ShiftRotateSequenceItem);
+class ShiftRotateDirectedSequence extends uvm_sequence #(shift_rotate_sequence_item);
     typedef ShiftRotateDirectedSequence this_type_t;
     `uvm_object_utils(ShiftRotateDirectedSequence)
 
@@ -32,8 +32,8 @@ class ShiftRotateDirectedSequence extends uvm_sequence #(ShiftRotateSequenceItem
     //   _amt  — shift amount
     //   _type — 00=Logical, 01=Arithmetic, 10=Circular
     task send(bit [31:0] _a, bit _dir, bit [4:0] _amt, bit [1:0] _type);
-        ShiftRotateSequenceItem item;
-        item = ShiftRotateSequenceItem::type_id::create("item");
+        shift_rotate_sequence_item item;
+        item = shift_rotate_sequence_item::type_id::create("item");
         start_item(item);
         item.a               = _a;
         item.shift_direction = _dir;
@@ -95,7 +95,7 @@ endclass : ShiftRotateDirectedSequence
 //---------------------------------------------------------------------------
 // Random Sequence — configurable random stimulus
 //---------------------------------------------------------------------------
-class ShiftRotateRandomSequence extends uvm_sequence #(ShiftRotateSequenceItem);
+class ShiftRotateRandomSequence extends uvm_sequence #(shift_rotate_sequence_item);
     typedef ShiftRotateRandomSequence this_type_t;
     `uvm_object_utils(ShiftRotateRandomSequence)
 
@@ -106,9 +106,9 @@ class ShiftRotateRandomSequence extends uvm_sequence #(ShiftRotateSequenceItem);
     endfunction : new
 
     virtual task body();
-        ShiftRotateSequenceItem item;
+        shift_rotate_sequence_item item;
         repeat (num_tests) begin
-            item = ShiftRotateSequenceItem::type_id::create("item");
+            item = shift_rotate_sequence_item::type_id::create("item");
             start_item(item);
             if (!item.randomize())
                 `uvm_error("ShiftRotateRandomSequence", "Randomisation failed")
