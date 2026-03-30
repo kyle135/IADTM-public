@@ -6,11 +6,11 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: Write-side sequence item carrying stimulus data (wdat) and
-//              DUT status (full) for the FIFO_To_AXIS testbench. Drives
+//              DUT status (full) for the fifo_to_axis testbench. Drives
 //              data into the upstream AsynchronousFIFO.
 //-----------------------------------------------------------------------------
-class FIFO_To_AXISWriteSequenceItem extends uvm_sequence_item;
-    typedef FIFO_To_AXISWriteSequenceItem this_type_t;
+class fifo_to_axis_write_sequence_item extends uvm_sequence_item;
+    typedef fifo_to_axis_write_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // Stimulus (randomised by sequence, driven by driver)
@@ -22,7 +22,7 @@ class FIFO_To_AXISWriteSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     bit             full;
 
-    `uvm_object_utils_begin(FIFO_To_AXISWriteSequenceItem)
+    `uvm_object_utils_begin(fifo_to_axis_write_sequence_item)
         `uvm_field_int(wdat, UVM_ALL_ON)
         `uvm_field_int(full, UVM_ALL_ON)
     `uvm_object_utils_end
@@ -30,9 +30,9 @@ class FIFO_To_AXISWriteSequenceItem extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "FIFO_To_AXISWriteSequenceItem");
+    function new(string name = "fifo_to_axis_write_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : FIFO_To_AXISWriteSequenceItem
+endclass : fifo_to_axis_write_sequence_item
 `endif // __FIFO_TO_AXISWRITESEQUENCEITEM__SVH

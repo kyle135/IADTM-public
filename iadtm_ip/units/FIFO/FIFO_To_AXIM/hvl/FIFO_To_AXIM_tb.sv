@@ -1,4 +1,4 @@
-module FIFO_To_AXIM_tb();
+module fifo_to_axim_tb();
     //-----------------------------------------------------------------------------------
     // Local parameters
     //-----------------------------------------------------------------------------------
@@ -83,7 +83,7 @@ module FIFO_To_AXIM_tb();
         .rdat               ( fifo_rdata         ), // [O][D] Read data
         .empty              ( fifo_empty         ));// [O][1] FIFO empty
 
-    FIFO_To_AXIM
+    fifo_to_axim
     #(  //------------------------------------------//-----------------------------------
         // Parameters                               // Descriptions
         //------------------------------------------//-----------------------------------
@@ -139,7 +139,7 @@ module FIFO_To_AXIM_tb();
         .m_axim_bvalid      ( m_axim_bvalid      ), // [I][1] AXI Memory Mapped Write response valid
         .m_axim_bready      ( m_axim_bready      ));// [O][1] AXI Memory Mapped Write response ready
 
-    AXIM_BRAM
+    axim_bram
     #(  //------------------------------------------//-----------------------------------
         // Parameters                               // Descriptions
         //------------------------------------------//-----------------------------------
@@ -235,8 +235,8 @@ module FIFO_To_AXIM_tb();
         // Change how time is displayed
         $timeformat(-9, 2, " ns");
         // Enable VCD dump for waveform analysis
-        $dumpfile("FIFO_To_AXIM.vcd");
-        $dumpvars(0, FIFO_To_AXIM_tb);
+        $dumpfile("fifo_to_axim.vcd");
+        $dumpvars(0, fifo_to_axim_tb);
         $dumpon;        
         // Initialize signals
         fifo_wdata = {AXD{1'b0}};
@@ -290,7 +290,7 @@ module FIFO_To_AXIM_tb();
         $finish();
     end
 
-endmodule : FIFO_To_AXIM_tb
+endmodule : fifo_to_axim_tb
             begin : TIMEOUT_THREAD
                 // Timeout after 1 ms
                 #100us;
@@ -303,4 +303,4 @@ endmodule : FIFO_To_AXIM_tb
         $finish();
     end
 
-endmodule : FIFO_To_AXIM_tb
+endmodule : fifo_to_axim_tb

@@ -5,20 +5,20 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM driver for the FIFO write side of the FIFO_To_AXIS
+// Description: UVM driver for the FIFO write side of the fifo_to_axis
 //              testbench. Receives write sequence items from the sequencer,
 //              waits for the FIFO to not be full, then drives wena/wdat on
 //              the write clock domain.
 //-----------------------------------------------------------------------------
-class FIFO_To_AXISWriteDriver extends uvm_driver #(FIFO_To_AXISWriteSequenceItem);
-    typedef FIFO_To_AXISWriteDriver this_type_t;
-    `uvm_component_utils(FIFO_To_AXISWriteDriver)
+class fifo_to_axis_write_driver extends uvm_driver #(fifo_to_axis_write_sequence_item);
+    typedef fifo_to_axis_write_driver this_type_t;
+    `uvm_component_utils(fifo_to_axis_write_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual FIFO_To_AXISInterface               intf;
-    FIFO_To_AXISConfig                          cfg;
+    virtual fifo_to_axis_interface               intf;
+    fifo_to_axis_config                          cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,10 +29,10 @@ class FIFO_To_AXISWriteDriver extends uvm_driver #(FIFO_To_AXISWriteSequenceItem
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual FIFO_To_AXISInterface)::get(this, "", "intf", intf))
-            `uvm_fatal("FIFO_To_AXISWriteDriver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(FIFO_To_AXISConfig)::get(this, "", "FIFO_To_AXISConfig", cfg))
-            `uvm_fatal("FIFO_To_AXISWriteDriver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fifo_to_axis_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fifo_to_axis_write_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fifo_to_axis_config)::get(this, "", "fifo_to_axis_config", cfg))
+            `uvm_fatal("fifo_to_axis_write_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -40,7 +40,7 @@ class FIFO_To_AXISWriteDriver extends uvm_driver #(FIFO_To_AXISWriteSequenceItem
     endtask : run_phase
 
     virtual task drive();
-        FIFO_To_AXISWriteSequenceItem item;
+        fifo_to_axis_write_sequence_item item;
         intf.reset_write_inputs();
 
         // Wait for reset deassertion
@@ -64,10 +64,10 @@ class FIFO_To_AXISWriteDriver extends uvm_driver #(FIFO_To_AXISWriteSequenceItem
             // Deassert write enable
             intf.drive_write(1'b0, {cfg.AXD{1'b0}});
 
-            `uvm_info("FIFO_To_AXISWriteDriver", $sformatf("Wrote: wdat=0x%08h", item.wdat), UVM_HIGH)
+            `uvm_info("fifo_to_axis_write_driver", $sformatf("Wrote: wdat=0x%08h", item.wdat), UVM_HIGH)
             seq_item_port.item_done();
         end
     endtask : drive
 
-endclass : FIFO_To_AXISWriteDriver
+endclass : fifo_to_axis_write_driver
 `endif // __FIFO_TO_AXISWRITEDRIVER__SVH

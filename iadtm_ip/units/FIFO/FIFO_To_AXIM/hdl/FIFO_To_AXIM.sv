@@ -2,8 +2,8 @@
 //  Copyright (c) 2025 It's All Digital To Me (IADTM)
 //  Company:     It's All Digital To Me
 //  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        FIFO_To_AXIM.sv
-//  Module:      FIFO_To_AXIM
+//  File:        fifo_to_axim.sv
+//  Module:      fifo_to_axim
 //  Description: DMA bridge module for transferring data from a FIFO to AXI4 Memory-Mapped
 //               interface. Supports configurable FIFO depth and AXI bus widths. Handles
 //               AXI burst write transactions, address/data/response channels, and DMA
@@ -12,7 +12,7 @@
 //  Date:        2025-07-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module FIFO_To_AXIM
+module fifo_to_axim
 #(  //----------------------------------------//-----------------------------------------
     // Parameters                             // Descriptions
     //----------------------------------------//------------------------------------------
@@ -274,5 +274,5 @@ module FIFO_To_AXIM
         endcase
     end
 
-endmodule : FIFO_To_AXIM
+endmodule : fifo_to_axim
 `default_nettype wire

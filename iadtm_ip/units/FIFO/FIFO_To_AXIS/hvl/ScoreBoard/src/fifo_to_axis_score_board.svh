@@ -5,23 +5,23 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM scoreboard for the FIFO_To_AXIS. Maintains an internal
+// Description: UVM scoreboard for the fifo_to_axis. Maintains an internal
 //              reference queue: FIFO writes push data, AXI-Stream handshakes
 //              pop and compare. Includes functional coverage for data
 //              boundary conditions and FIFO/AXIS flow-control states.
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_wr)
 `uvm_analysis_imp_decl(_rd)
-class FIFO_To_AXISScoreBoard extends uvm_scoreboard;
-    typedef FIFO_To_AXISScoreBoard this_type_t;
-    `uvm_component_utils(FIFO_To_AXISScoreBoard)
+class fifo_to_axis_score_board extends uvm_scoreboard;
+    typedef fifo_to_axis_score_board this_type_t;
+    `uvm_component_utils(fifo_to_axis_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    FIFO_To_AXISConfig cfg;
-    uvm_analysis_imp_wr #(FIFO_To_AXISWriteSequenceItem, FIFO_To_AXISScoreBoard) wr_imp;
-    uvm_analysis_imp_rd #(FIFO_To_AXISReadSequenceItem,  FIFO_To_AXISScoreBoard) rd_imp;
+    fifo_to_axis_config cfg;
+    uvm_analysis_imp_wr #(fifo_to_axis_write_sequence_item, fifo_to_axis_score_board) wr_imp;
+    uvm_analysis_imp_rd #(fifo_to_axis_read_sequence_item,  fifo_to_axis_score_board) rd_imp;
 
     // Reference model queue
     bit [31:0] ref_queue[$];
@@ -73,8 +73,8 @@ class FIFO_To_AXISScoreBoard extends uvm_scoreboard;
         super.build_phase(phase);
         wr_imp = new("wr_imp", this);
         rd_imp = new("rd_imp", this);
-        if (!uvm_config_db#(FIFO_To_AXISConfig)::get(this, "", "FIFO_To_AXISConfig", cfg))
-            `uvm_fatal(get_name(), "Failed to get FIFO_To_AXISConfig from config_db")
+        if (!uvm_config_db#(fifo_to_axis_config)::get(this, "", "fifo_to_axis_config", cfg))
+            `uvm_fatal(get_name(), "Failed to get fifo_to_axis_config from config_db")
         pass_count    = 0;
         fail_count    = 0;
         write_count   = 0;
@@ -83,7 +83,7 @@ class FIFO_To_AXISScoreBoard extends uvm_scoreboard;
     endfunction : build_phase
 
     // Receive write data from write monitor
-    function void write_wr(FIFO_To_AXISWriteSequenceItem item);
+    function void write_wr(fifo_to_axis_write_sequence_item item);
         write_count++;
         ref_queue.push_back(item.wdat);
 
@@ -102,7 +102,7 @@ class FIFO_To_AXISScoreBoard extends uvm_scoreboard;
     endfunction : write_wr
 
     // Receive AXI-Stream transfer data from read monitor
-    function void write_rd(FIFO_To_AXISReadSequenceItem item);
+    function void write_rd(fifo_to_axis_read_sequence_item item);
         bit [31:0] expected;
         read_count++;
 
@@ -137,7 +137,7 @@ class FIFO_To_AXISScoreBoard extends uvm_scoreboard;
     function void report_phase(uvm_phase phase);
         super.report_phase(phase);
         `uvm_info(get_name(), "============================================================", UVM_LOW)
-        `uvm_info(get_name(), "        FIFO_To_AXIS SCOREBOARD SUMMARY                     ", UVM_LOW)
+        `uvm_info(get_name(), "        fifo_to_axis SCOREBOARD SUMMARY                     ", UVM_LOW)
         `uvm_info(get_name(), "============================================================", UVM_LOW)
         `uvm_info(get_name(), $sformatf("  Total Writes:    %0d", write_count),          UVM_LOW)
         `uvm_info(get_name(), $sformatf("  Total Reads:     %0d", read_count),           UVM_LOW)
@@ -155,5 +155,5 @@ class FIFO_To_AXISScoreBoard extends uvm_scoreboard;
             `uvm_info(get_name(), "TEST PASSED", UVM_LOW)
     endfunction : report_phase
 
-endclass : FIFO_To_AXISScoreBoard
+endclass : fifo_to_axis_score_board
 `endif // __FIFO_TO_AXISSCOREBOARD__SVH

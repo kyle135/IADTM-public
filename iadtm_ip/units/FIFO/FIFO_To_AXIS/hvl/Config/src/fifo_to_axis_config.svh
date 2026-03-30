@@ -5,17 +5,17 @@
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Configuration object shared across the FIFO_To_AXIS UVM
+// Description: Configuration object shared across the fifo_to_axis UVM
 //              environment.
 //-----------------------------------------------------------------------------
-class FIFO_To_AXISConfig extends uvm_object;
-    typedef FIFO_To_AXISConfig this_type_t;
-    `uvm_object_utils(FIFO_To_AXISConfig)
+class fifo_to_axis_config extends uvm_object;
+    typedef fifo_to_axis_config this_type_t;
+    `uvm_object_utils(fifo_to_axis_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    string    DUT             = "FIFO_To_AXIS";
+    string    DUT             = "fifo_to_axis";
     integer   AXD             = 32;
     integer   FIFO_DEPTH      = 16;
     integer   num_write_tests = 200;
@@ -24,9 +24,9 @@ class FIFO_To_AXISConfig extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "FIFO_To_AXISConfig");
+    function new(string name = "fifo_to_axis_config");
         super.new(name);
     endfunction : new
 
-endclass : FIFO_To_AXISConfig
+endclass : fifo_to_axis_config
 `endif // __FIFO_TO_AXISCONFIG__SVH
