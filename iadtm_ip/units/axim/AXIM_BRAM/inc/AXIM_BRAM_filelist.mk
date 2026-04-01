@@ -5,8 +5,8 @@ MAKEFILE_DIRECTORY           := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY           := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-AXIM_BRAM_HDL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/axim_bram/hdl)
-AXIM_BRAM_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/axim_bram/inc)
+AXIM_BRAM_HDL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_bram/hdl)
+AXIM_BRAM_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_bram/inc)
 #----------------------------------------------------------------------------------------
 # Dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/units/Memory/simple_dual_port_memory/inc/simple_dual_port_memory_filelist.mk)
