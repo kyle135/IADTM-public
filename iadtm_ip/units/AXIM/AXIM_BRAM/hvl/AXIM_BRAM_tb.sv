@@ -94,7 +94,7 @@ module axim_bram_tb();
         .AXD            ( AXD               ), // Read/Write Data bus width in bits
         .AXB            ( AXB               ), // Write Byte strobe bus width in bits
         .AXR            ( AXR               )) // Read/Write Response bus width in bits
-    u_AXIM_BRAM                                //----------------------------------------
+    u_axim_bram                                //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global Signals                      // Direction, size and descriptions
         //-------------------------------------//----------------------------------------

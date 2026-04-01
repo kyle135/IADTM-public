@@ -54,7 +54,7 @@ module axim_uart_tb();
         .AXD            ( AXD            ), // Read/Write Data bus width in bits
         .AXB            ( AXB            ), // Write Byte strobe bus width in bits
         .AXR            ( AXR            )) // Read/Write Response
-    u_AXIM_UART                             //-------------------------------------------
+    u_axim_uart                             //-------------------------------------------
     (   //----------------------------------//-------------------------------------------
         // Global Signals                   // Direction, size and descriptions
         //----------------------------------//----------------------------------------
