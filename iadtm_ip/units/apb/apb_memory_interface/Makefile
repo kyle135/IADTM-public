@@ -31,14 +31,14 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 #------------------------------------------------------------------------------
 # Design variables
-IP_NAME := APB
-UNIT_NAME := APBMemoryInterface
-TOP_NAME := APBMemoryInterface
+IP_NAME := apb
+UNIT_NAME := apb_memory_interface
+TOP_NAME := apb_memory_interface
 #------------------------------------------------------------------------------
 # Include necessary files
 #------------------------------------------------------------------------------
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(TOP_NAME)_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
 # #------------------------------------------------------------------------------
 # # HDL/HVL ingredients
 # #------------------------------------------------------------------------------
@@ -118,7 +118,7 @@ yosys_all: $(addprefix $(SYN_DIR)/,$(addsuffix .json,$(APBMEMORYINTERFACE_MODULE
 #------------------------------------------------------------------------------
 # Per-module convenience targets:  make yosys_<ModuleName>
 #------------------------------------------------------------------------------
-yosys_APBMemoryInterface:       $(SYN_DIR)/APBMemoryInterface.json
+yosys_apb_memory_interface:     $(SYN_DIR)/apb_memory_interface.json
 
 #------------------------------------------------------------------------------
 # Clean
@@ -138,5 +138,5 @@ questa_all: .questa.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 
 .PHONY: clean yosys_clean clean_all yosys_all questa_all xilinx_all \
-        yosys_APBMemoryInterface
+        yosys_apb_memory_interface
 
