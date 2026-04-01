@@ -11,13 +11,13 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY        := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
-IP_NAME                 := AXIM
-UNIT_NAME               := AXIM_SPI
-TOP_NAME                := AXIM_SPI_Master
+IP_NAME                 := axim
+UNIT_NAME               := axim_spi
+TOP_NAME                := axim_spi_master
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/AXIM_SPI/inc/AXIM_SPI_Master_filelist.mk)
--include $(abspath $(IADTM_VIP_DIRECTORY)/units/AXIM/AXIM_SPI/inc/AXIM_SPI_Master_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_spi/inc/axim_spi_master_filelist.mk)
+-include $(abspath $(IADTM_VIP_DIRECTORY)/units/axim/axim_spi/inc/axim_spi_master_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------

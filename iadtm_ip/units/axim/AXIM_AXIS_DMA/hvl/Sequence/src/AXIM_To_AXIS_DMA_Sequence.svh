@@ -27,13 +27,13 @@ class axim_to_axis_dma_sequence extends uvm_sequence #(axim_to_axis_dma_sequence
         `uvm_info("axim_to_axis_dma_sequence", "Starting DMA test sequences...", UVM_LOW)
 
         //─── Phase 1: Single Burst Tests ─────────────────────────
-        `include "hvl/Sequence/src/axim_to_axis_dma_sequence_single_burst.svh"
+        `include "hvl/sequence/src/axim_to_axis_dma_sequence_single_burst.svh"
 
         //─── Phase 2: Back-to-Back Transfer Tests ────────────────
-        `include "hvl/Sequence/src/axim_to_axis_dma_sequence_back_to_back.svh"
+        `include "hvl/sequence/src/axim_to_axis_dma_sequence_back_to_back.svh"
 
         //─── Phase 3: Random Transfer Tests ──────────────────────
-        `include "hvl/Sequence/src/axim_to_axis_dma_sequence_random.svh"
+        `include "hvl/sequence/src/axim_to_axis_dma_sequence_random.svh"
 
         `uvm_info("axim_to_axis_dma_sequence", "All DMA test sequences completed.", UVM_LOW)
     endtask : body
