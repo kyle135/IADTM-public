@@ -18,10 +18,10 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IADTM_VIP_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # What is it we are testing/building?
-UNIT_NAME               := CRYPTO
+UNIT_NAME               := crypto
 top_name                := common
-TOP_NAME                := COMMON
-IP_NAME                 := Crypto
+TOP_NAME                := common
+IP_NAME                 := crypto
 TOPS                    := $(top_name)
 # Global directives
 GLS_ENABLE              := 0

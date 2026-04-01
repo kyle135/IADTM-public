@@ -17,9 +17,9 @@ THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 # What is it we are testing/building?
-UNIT_NAME               := CRYPTO
-TOP_NAME                := SHA256HMAC
-IP_NAME                 := Crypto
+UNIT_NAME               := crypto
+TOP_NAME                := sha256_hmac
+IP_NAME                 := crypto
 TOPS                    := $(TOP_NAME)
 # Global directives
 GLS_ENABLE              := 0
