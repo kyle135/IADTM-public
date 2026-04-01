@@ -5,8 +5,8 @@ MAKEFILE_DIRECTORY           := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY           := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-AXIS_BUFFER_HDL_DIRECTORY    := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIS/axis_buffer/hdl)
-AXIS_BUFFER_HDL_INCLUDE      := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIS/axis_buffer/inc)
+AXIS_BUFFER_HDL_DIRECTORY    := $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_buffer/hdl)
+AXIS_BUFFER_HDL_INCLUDE      := $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_buffer/inc)
 
 #----------------------------------------------------------------------------------------
 # Specificism by Inclusinsim
