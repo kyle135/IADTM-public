@@ -6,11 +6,11 @@ IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../../../)
 IADTM_VIP_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/../vip)
 #----------------------------------------------------------------------------------------
 # Localism
-CRYPTO_SHA256HMAC_HDL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/Crypto/units/sha256_hmac/hdl)
-CRYPTO_SHA256HMAC_HDL_INCLUDE := $(abspath $(IADTM_IP_DIRECTORY)/units/Crypto/units/sha256_hmac/inc)
+CRYPTO_SHA256HMAC_HDL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/crypto/units/sha256_hmac/hdl)
+CRYPTO_SHA256HMAC_HDL_INCLUDE := $(abspath $(IADTM_IP_DIRECTORY)/units/crypto/units/sha256_hmac/inc)
 #----------------------------------------------------------------------------------------
 #
-include $(IADTM_IP_DIRECTORY)/units/Crypto/units/common/inc/crypto_common_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/crypto/units/common/inc/crypto_common_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_HDL_INCLUDE += -incdir $(CRYPTO_SHA256HMAC_HDL_INCLUDE)
