@@ -18,9 +18,9 @@ HOST_TYPE				:= $(shell arch)
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY	    := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../..)
-IP_NAME                 := APB
-UNIT_NAME               := APB
-TOP_NAME                := APB
+IP_NAME                 := apb
+UNIT_NAME               := apb
+TOP_NAME                := apb
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk
 
@@ -52,7 +52,7 @@ clean:
 	-rm -f modelsim.ini
 	-rm -f *.wlf
 	@# Clean submodules
-	-$(MAKE) -C APBMemoryInterface clean
+	-$(MAKE) -C apb_memory_interface clean
 
 # Simulate
 questa_all: .questa.simulate.timestamp

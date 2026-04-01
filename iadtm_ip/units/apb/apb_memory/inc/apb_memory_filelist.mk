@@ -32,5 +32,5 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(APB_DIRECTORY)/hvl/apb_hvl_pkg.sv \
-	$(APB_DIRECTORY)/hvl/Interface/src/apb_interface.sv \
+	$(APB_DIRECTORY)/hvl/interface/src/apb_interface.sv \
 	$(APBMEMORY_HVL_DIRECTORY)/apb_slave_memory_tb.sv
