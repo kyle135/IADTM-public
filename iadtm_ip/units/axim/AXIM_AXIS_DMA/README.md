@@ -245,17 +245,17 @@ graph TD
 
 | Component | File | Description |
 |---|---|---|
-| **Interface** | `hvl/Interface/src/axim_to_axis_dma_interface.sv` | Dual-clock interface with `backdoor_mem[]` array for AXI slave model and predictor access. Contains drive/capture tasks. |
-| **SequenceItem** | `hvl/SequenceItems/src/axim_to_axis_dma_sequence_item.svh` | Dual-purpose item (`DMA_CMD` or `AXIS_BEAT`) with full UVM field automation. |
-| **Config** | `hvl/Config/src/axim_to_axis_dma_config.svh` | Configuration object with `is_active` field. |
-| **Sequencer** | `hvl/Sequencer/src/axim_to_axis_dma_sequencer.svh` | Standard `uvm_sequencer` parameterized with the sequence item type. |
-| **Driver** | `hvl/Driver/src/axim_to_axis_dma_driver.svh` | Preloads `backdoor_mem`, drives DMA control signals, waits for `read_done`. |
-| **Monitor** | `hvl/Monitor/src/axim_to_axis_dma_monitor.svh` | Two concurrent threads: DMA control (axim_clk) and AXIS beats (axis_clk). |
-| **Agent** | `hvl/Agent/src/axim_to_axis_dma_agent.svh` | Standard agent: Monitor always active; Sequencer + Driver when `UVM_ACTIVE`. |
-| **Predictor** | `hvl/Predictor/src/axim_to_axis_dma_predictor.svh` | Golden model reading `backdoor_mem[]` to generate expected AXIS beat items. |
-| **ScoreBoard** | `hvl/ScoreBoard/src/axim_to_axis_dma_score_board.svh` | Queue-based comparison with `check_phase` for unmatched items. |
-| **Environment** | `hvl/Environment/src/axim_to_axis_dma_environment.svh` | Connects Monitor → Predictor → ScoreBoard. |
-| **Test** | `hvl/Test/src/axim_to_axis_dma_test.svh` | Creates environment, starts master sequence. |
+| **Interface** | `hvl/interface/src/axim_to_axis_dma_interface.sv` | Dual-clock interface with `backdoor_mem[]` array for AXI slave model and predictor access. Contains drive/capture tasks. |
+| **SequenceItem** | `hvl/sequence_items/src/axim_to_axis_dma_sequence_item.svh` | Dual-purpose item (`DMA_CMD` or `AXIS_BEAT`) with full UVM field automation. |
+| **Config** | `hvl/config/src/axim_to_axis_dma_config.svh` | Configuration object with `is_active` field. |
+| **Sequencer** | `hvl/sequencer/src/axim_to_axis_dma_sequencer.svh` | Standard `uvm_sequencer` parameterized with the sequence item type. |
+| **Driver** | `hvl/driver/src/axim_to_axis_dma_driver.svh` | Preloads `backdoor_mem`, drives DMA control signals, waits for `read_done`. |
+| **Monitor** | `hvl/monitor/src/axim_to_axis_dma_monitor.svh` | Two concurrent threads: DMA control (axim_clk) and AXIS beats (axis_clk). |
+| **Agent** | `hvl/agent/src/axim_to_axis_dma_agent.svh` | Standard agent: Monitor always active; Sequencer + Driver when `UVM_ACTIVE`. |
+| **Predictor** | `hvl/predictor/src/axim_to_axis_dma_predictor.svh` | Golden model reading `backdoor_mem[]` to generate expected AXIS beat items. |
+| **ScoreBoard** | `hvl/score_board/src/axim_to_axis_dma_score_board.svh` | Queue-based comparison with `check_phase` for unmatched items. |
+| **Environment** | `hvl/environment/src/axim_to_axis_dma_environment.svh` | Connects Monitor → Predictor → ScoreBoard. |
+| **Test** | `hvl/test/src/axim_to_axis_dma_test.svh` | Creates environment, starts master sequence. |
 | **HVL Package** | `hvl/axim_to_axis_dma_hvl_pkg.sv` | Package with parameters and ordered includes. |
 | **TB Top** | `hvl/axim_to_axis_dma_tb.sv` | Top-level module with behavioral AXI slave, DUT, clocks, and `run_test()`. |
 
@@ -331,7 +331,7 @@ The following issues were identified and corrected in the RTL:
 ## Directory Structure
 
 ```
-AXIM_AXIS_DMA/
+axim_axis_dma/
 ├── README.md                                      ← This file
 ├── hdl/
 │   └── axim_to_axis_dma.sv                       ← RTL source (top-level)
