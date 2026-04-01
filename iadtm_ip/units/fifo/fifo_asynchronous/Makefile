@@ -11,13 +11,13 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY            := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IADTM_VIP_DIRECTORY           := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
-IP_NAME                 := FIFO
-UNIT_NAME               := AsynchronousFIFO
-TOP_NAME                := AsynchronousFIFO
+IP_NAME                 := fifo
+UNIT_NAME               := fifo_asynchronous
+TOP_NAME                := fifo_asynchronous
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
-include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/asynchronous_fifo_filelist.mk)
+-include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/asynchronous_fifo_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------
