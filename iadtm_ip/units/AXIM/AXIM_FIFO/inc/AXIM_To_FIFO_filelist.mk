@@ -5,8 +5,8 @@ MAKEFILE_DIRECTORY           := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY           := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-AXIM_TO_FIFO_HDL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/axim_to_fifo/hdl)
-AXIM_TO_FIFO_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/axim_to_fifo/inc)
+AXIM_TO_FIFO_HDL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/axim_fifo/hdl)
+AXIM_TO_FIFO_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/axim_fifo/inc)
 #----------------------------------------------------------------------------------------
 # Inclusionism
 include $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/inc/asynchronous_fifo_filelist.mk)

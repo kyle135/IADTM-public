@@ -12,8 +12,8 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 
 IP_NAME := AXIM
-UNIT_NAME := AXIM_UART
-TOP_NAME := AXIM_UART
+UNIT_NAME := axim_uart
+TOP_NAME := axim_uart
 
 #------------------------------------------------------------------------------
 # Include necessary files
