@@ -5,11 +5,11 @@ MAKEFILE_DIRECTORY           := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY           := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-FIFO_TO_AXIM_HDL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/fifo_to_axim/hdl)
-FIFO_TO_AXIM_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/fifo_to_axim/inc)
+FIFO_TO_AXIM_HDL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_to_axim/hdl)
+FIFO_TO_AXIM_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_to_axim/inc)
 #----------------------------------------------------------------------------------------
 # Inclusionism
-include $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/inc/asynchronous_fifo_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_asynchronous/inc/asynchronous_fifo_filelist.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_bram/inc/axim_bram_filelist.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_buffer/inc/axis_buffer_filelist.mk)
 #----------------------------------------------------------------------------------------
