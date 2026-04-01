@@ -5,9 +5,9 @@ MAKEFILE_DIRECTORY             := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY             := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-ASYNCHRONOUSFIFO_HDL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/hdl)
-ASYNCHRONOUSFIFO_HVL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/hvl)
-ASYNCHRONOUSFIFO_HDL_INCLUDE   := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/inc)
+ASYNCHRONOUSFIFO_HDL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_asynchronous/hdl)
+ASYNCHRONOUSFIFO_HVL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_asynchronous/hvl)
+ASYNCHRONOUSFIFO_HDL_INCLUDE   := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_asynchronous/inc)
 
 include $(IADTM_IP_DIRECTORY)/units/BasicCombinationalLogic/Code/GrayCode/inc/GrayCode_filelist.mk
 include $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/Synchronizer/TwoStageSynchronizer/inc/two_stage_synchronizer_filelist.mk
@@ -22,10 +22,10 @@ export ALL_VERILOG_INCLUDE     += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 export ALL_VERILOG_HDL_FILES   += \
-	$(ASYNCHRONOUSFIFO_HDL_DIRECTORY)/AsynchronousFIFO.sv
+	$(ASYNCHRONOUSFIFO_HDL_DIRECTORY)/fifo_asynchronous.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (compile order: interface -> package -> testbench)
 export ALL_VERILOG_HVL_FILES   += \
-	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/Interface/src/asynchronous_fifo_interface.sv \
+	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/interface/src/asynchronous_fifo_interface.sv \
 	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/asynchronous_fifohdl_pkg.sv \
 	$(ASYNCHRONOUSFIFO_HVL_DIRECTORY)/asynchronous_fifo_tb.sv

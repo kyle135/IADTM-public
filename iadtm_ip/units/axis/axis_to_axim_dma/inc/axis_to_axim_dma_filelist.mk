@@ -10,7 +10,7 @@ AXIS_TO_AXIM_DMA_HDL_INCLUDE      := $(abspath $(IADTM_IP_DIRECTORY)/units/axis/
 #----------------------------------------------------------------------------------------
 # Dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_to_fifo/inc/axis_to_fifo_filelist.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/fifo_to_axim/inc/fifo_to_axim_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_to_axim/inc/fifo_to_axim_filelist.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_bram/inc/axim_bram_filelist.mk)
 
 #----------------------------------------------------------------------------------------

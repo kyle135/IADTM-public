@@ -11,7 +11,7 @@ AXIS_TO_FIFO_HDL_DIRECTORY    := $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis
 AXIS_TO_FIFO_HDL_INCLUDE      := $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_to_fifo/inc)
 #----------------------------------------------------------------------------------------
 # Dependencies
-include $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/inc/asynchronous_fifo_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_asynchronous/inc/asynchronous_fifo_filelist.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_buffer/inc/axis_buffer_filelist.mk)
 include $(abspath $(XILINX_IP_DIRECTORY)/units/axis_protocol_checker/inc/axis_protocol_checker_filelist.mk)
 #----------------------------------------------------------------------------------------
