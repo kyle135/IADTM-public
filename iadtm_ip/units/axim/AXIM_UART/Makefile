@@ -11,14 +11,14 @@ THIS_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 
-IP_NAME := AXIM
-UNIT_NAME := AXIM_UART
-TOP_NAME := AXIM_UART
+IP_NAME := axim
+UNIT_NAME := axim_uart
+TOP_NAME := axim_uart
 
 #------------------------------------------------------------------------------
 # Include necessary files
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(TOP_NAME)_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
 
 #------------------------------------------------------------------------------
 TOPS               := $(TOP_NAME)
@@ -36,7 +36,7 @@ clean:
 	-rm -f *.log
 	-rm -f *.pb
 	-rm -f *.jou
-	-rm -f modelsim.ini	
+	-rm -f modelsim.ini
 	-rm -rf xsim.dir
 
 

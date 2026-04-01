@@ -43,16 +43,16 @@ package axim_to_axis_dma_hvl_pkg;
     //-------------------------------------------------------------------------
     // Include UVM components in dependency order
     //-------------------------------------------------------------------------
-    `include "hvl/SequenceItems/src/axim_to_axis_dma_sequence_item.svh"
-    `include "hvl/Config/src/axim_to_axis_dma_config.svh"
-    `include "hvl/Sequence/src/axim_to_axis_dma_sequence.svh"
-    `include "hvl/Sequencer/src/axim_to_axis_dma_sequencer.svh"
-    `include "hvl/Monitor/src/axim_to_axis_dma_monitor.svh"
-    `include "hvl/Driver/src/axim_to_axis_dma_driver.svh"
-    `include "hvl/Predictor/src/axim_to_axis_dma_predictor.svh"
-    `include "hvl/Agent/src/axim_to_axis_dma_agent.svh"
-    `include "hvl/ScoreBoard/src/axim_to_axis_dma_score_board.svh"
-    `include "hvl/Environment/src/axim_to_axis_dma_environment.svh"
-    `include "hvl/Test/src/axim_to_axis_dma_test.svh"
+    `include "hvl/sequence_items/src/axim_to_axis_dma_sequence_item.svh"
+    `include "hvl/config/src/axim_to_axis_dma_config.svh"
+    `include "hvl/sequence/src/axim_to_axis_dma_sequence.svh"
+    `include "hvl/sequencer/src/axim_to_axis_dma_sequencer.svh"
+    `include "hvl/monitor/src/axim_to_axis_dma_monitor.svh"
+    `include "hvl/driver/src/axim_to_axis_dma_driver.svh"
+    `include "hvl/predictor/src/axim_to_axis_dma_predictor.svh"
+    `include "hvl/agent/src/axim_to_axis_dma_agent.svh"
+    `include "hvl/score_board/src/axim_to_axis_dma_score_board.svh"
+    `include "hvl/environment/src/axim_to_axis_dma_environment.svh"
+    `include "hvl/test/src/axim_to_axis_dma_test.svh"
 
 endpackage : axim_to_axis_dma_hvl_pkg

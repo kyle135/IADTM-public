@@ -22,13 +22,13 @@ AXIM_UART_MODELS := \
 
 AXIM_UART_TOPS := axim_uart
 
-include $(IADTM_DIRECTORY)/units/AXIM/axim_master_bfm/inc/axim_master_bfm_filelist.mk
+include $(IADTM_DIRECTORY)/units/axim/axim_master_bfm/inc/axim_master_bfm_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
-    $(AXIM_UART_HVL_DIRECTORY)/CModel/uart.c
+    $(AXIM_UART_HVL_DIRECTORY)/c_model/uart.c
 ALL_C_INCLUDE += \
-    $(AXIM_UART_HVL_DIRECTORY)/CModel
+    $(AXIM_UART_HVL_DIRECTORY)/c_model
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
