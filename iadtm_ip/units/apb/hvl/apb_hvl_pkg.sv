@@ -15,12 +15,12 @@ package apb_hvl_pkg;
     const logic FAILURE = 1'b0;
     const logic SUCCESS = 1'b1;
 
-    // `include "hvl/SequenceItems/src/apb_sequence_item.svh"
-    // `include "hvl/Config/src/apb_config.svh"
-    // `include "hvl/Sequence/src/apb_sequence.svh"
-    // `include "hvl/Sequencer/src/apb_sequencer.svh"
-    // `include "hvl/Monitor/src/apb_monitor.svh"
-    // `include "hvl/Driver/src/apb_driver.svh"
-    // `include "hvl/Agent/src/apb_agent.svh"
+    // `include "hvl/sequence_items/src/apb_sequence_item.svh"
+    // `include "hvl/config/src/apb_config.svh"
+    // `include "hvl/sequence/src/apb_sequence.svh"
+    // `include "hvl/sequencer/src/apb_sequencer.svh"
+    // `include "hvl/monitor/src/apb_monitor.svh"
+    // `include "hvl/driver/src/apb_driver.svh"
+    // `include "hvl/agent/src/apb_agent.svh"
 
 endpackage : apb_hvl_pkg
