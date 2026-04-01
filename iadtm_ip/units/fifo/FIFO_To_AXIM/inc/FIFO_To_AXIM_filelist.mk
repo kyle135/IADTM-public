@@ -10,8 +10,8 @@ FIFO_TO_AXIM_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/fif
 #----------------------------------------------------------------------------------------
 # Inclusionism
 include $(abspath $(IADTM_IP_DIRECTORY)/units/FIFO/AsynchronousFIFO/inc/asynchronous_fifo_filelist.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/AXIM/axim_bram/inc/axim_bram_filelist.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/AXIS/axis_buffer/inc/axis_buffer_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_bram/inc/axim_bram_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_buffer/inc/axis_buffer_filelist.mk)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_INCLUDE   += $(FIFO_TO_AXIM_HDL_INCLUDE)
