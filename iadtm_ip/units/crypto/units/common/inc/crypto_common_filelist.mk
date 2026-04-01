@@ -7,8 +7,8 @@ XILINX_IP_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/../external_ip/Xilinx)
 XILINX_VIP_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/../external_vip/Xilinx)
 FPGA_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/../FPGA)
 # Localism
-CRYPTO_COMMON_HDL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/Crypto/units/common/hdl)
-CRYPTO_COMMON_HDL_INCLUDE := $(abspath $(IADTM_IP_DIRECTORY)/units/Crypto/units/common/inc)
+CRYPTO_COMMON_HDL_DIRECTORY := $(abspath $(IADTM_IP_DIRECTORY)/units/crypto/units/common/hdl)
+CRYPTO_COMMON_HDL_INCLUDE := $(abspath $(IADTM_IP_DIRECTORY)/units/crypto/units/common/inc)
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
