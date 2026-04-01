@@ -38,7 +38,7 @@ module axim_spi_master_tb;
         .SC              ( SC               ), // SPI command bus width in bits.
         .SA              ( SA               ), // SPI address bus width in bits.
         .SD              ( SD               )) // SPI data bus width in bits.
-    u_AXIM_SPI_Master                          //----------------------------------------
+    u_axim_spi_master                          //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // SPI Interface                       // Direction, Size and Descriptions
         //-------------------------------------//----------------------------------------

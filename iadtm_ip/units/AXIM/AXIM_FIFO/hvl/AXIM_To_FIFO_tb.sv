@@ -76,7 +76,7 @@ module axim_to_fifo_tb();
         .AXD                ( AXD               ), // Read/Write Data bus width in bits
         .AXB                ( AXB               ), // Write Byte strobe bus width in bits
         .AXR                ( AXR               )) // Read/Write Response bus width in bits
-    u_AXIM_BRAM                                    //------------------------------------
+    u_axim_bram                                    //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Direction, size and descriptions
         //-----------------------------------------//------------------------------------
@@ -138,7 +138,7 @@ module axim_to_fifo_tb();
         .AXD                ( AXD               ), // AXI Memory Mapped Read/Write Data bus width in bits
         .AXB                ( AXB               ), // AXI Memory Mapped Write Byte strobe bus width in bits
         .AXR                ( AXR               )) // AXI Memory Mapped Data bus width in bits
-    u_AXIM_To_FIFO                                 //
+    u_axim_to_fifo                                 //
     (   //-----------------------------------------//------------------------------------
         // AXI Memory Mapped Interface             // Direction, size and descriptions
         //-----------------------------------------//------------------------------------

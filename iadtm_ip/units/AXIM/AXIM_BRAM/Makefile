@@ -13,8 +13,8 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 #----------------------------------------------------------------------------------------
 # Design variables
 IP_NAME := AXIM
-UNIT_NAME := AXIM_BRAM
-TOP_NAME := AXIM_BRAM
+UNIT_NAME := axim_bram
+TOP_NAME := axim_bram
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
