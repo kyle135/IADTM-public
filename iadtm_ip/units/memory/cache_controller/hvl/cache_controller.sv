@@ -1,5 +1,5 @@
 
-import CacheController_pkg::*;
+import cache_controller_pkg::*;
 
 `default_nettype none
 module cache_controller
