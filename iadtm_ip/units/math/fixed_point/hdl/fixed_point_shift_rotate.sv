@@ -1,0 +1,94 @@
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     fixed_point_arithmetic
+// Unit Name:   fixed_point_shift_rotate
+// Modeling:    Structural
+// Description: Integration wrapper for the shift_rotate IP. Provides D-bit
+//              logical, arithmetic, and circular (rotate) shifts in both left
+//              and right directions.
+//
+//              shift_type  | Operation
+//              ------------+-----------
+//              2'b00       | Logical
+//              2'b01       | Arithmetic
+//              2'b10       | Circular (rotate)
+//
+// Parameters:
+//   D   — Input width in bits (default 32).
+//   S   — Shift amount width ($clog2(D)).
+//   TOP — Modeling technique selector (default "RTL").
+//
+// Ports:
+//   a [D-1:0]          — Input operand
+//   shift_direction     — 0 = left, 1 = right
+//   shift_amount [S-1:0]— Shift positions
+//   shift_type [1:0]    — Operation type
+//   c [D-1:0]           — Result
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
+`default_nettype none
+module fixed_point_shift_rotate
+#(  //----------------------------------//-------------------------------------
+    // Parameter(s)                     // Descriptions
+    //----------------------------------//-------------------------------------
+    parameter int       D = 32,         // Data path width in bits.
+    parameter int       S = $clog2(D),  // Shift amount width in bits
+    parameter string    TOP = "RTL"     // Top-level module type (RTL or HVL))  
+)  (//----------------------------------//-------------------------------------
+    // Inputs                           // Description(s)
+    //----------------------------------//-------------------------------------
+    input  wire [D-1:0] a,              // Operand A
+    input  wire         shift_direction,// Shift direction (0 = left, 1 = right)
+    input  wire [S-1:0] shift_amount,   // Shift amount
+    input  wire [  1:0] shift_type,     // Shift type (0 = Logical, 1 = Arithmetic, 2 = Circular)
+    //----------------------------------//-----------------------------------------------
+    // Outputs                          // Description(s)
+    //----------------------------------//-----------------------------------------------
+    output wire  [D-1:0] c               // Result output
+);
+
+    //-----------------------------------------------------------------------------------
+    // Local Parameters
+    //-----------------------------------------------------------------------------------
+
+    //-----------------------------------------------------------------------------------
+    // Local Nets
+    //-----------------------------------------------------------------------------------
+
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
+
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
+    shift_rotate
+    #(  //----------------------------------//-------------------------------------------
+        // Parameter(s)                     // Description(s)
+        //----------------------------------//-------------------------------------------
+        .D              ( D              ), // Data path width in bits.
+        .S              ( S              ), // Shift amount width in bits
+        .TOP            ( TOP            )) // Top-level module type (RTL or HVL)
+    u_ShiftRotate                           //-------------------------------------------
+    (   //----------------------------------//-------------------------------------------
+        // Inputs                           // Direction, Size & Description(s)
+        //----------------------------------//-------------------------------------------
+        .a              ( a              ), // [I][N] Operand A
+        .shift_direction( shift_direction), // [I][1] Shift direction (0 = left, 1 = right)
+        .shift_amount   ( shift_amount   ), // [I][S] Shift amount
+        .shift_type     ( shift_type     ), // [I][2] Shift type (0 = Logical, 1 = Arithmetic, 2 = Circular)
+        //----------------------------------//-------------------------------------------
+        // Outputs                          // Direction, Size & Description(s)
+        //----------------------------------//-------------------------------------------
+        .c               ( c             ));// [O][N] Result output
+
+endmodule : fixed_point_shift_rotate
+`default_nettype wire
