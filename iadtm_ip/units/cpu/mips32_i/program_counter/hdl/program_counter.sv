@@ -27,6 +27,7 @@ module program_counter
     input  wire         zero,               // [I][1] alu zero Flag (branch condition)
     input  wire         jump,               // [I][1] jump instruction Flag
     input  wire         branch,             // [I][1] branch instruction Flag
+    input  wire         delay_slot_active,  // [I][1] Delay slot instruction is in RD stage
     input  wire [A-1:0] jump_target,         // [I][A] Register-based jump target (JR/JALR)
     //--------------------------------------//-------------------------------------------
     // Outputs                              // Direction, Size & Description(s)
@@ -60,7 +61,13 @@ module program_counter
     assign branch_address    = incremented_pc + pc_offset;
 
     always @* begin
-        if (branch && zero)
+        // During delay slot execution (delay_slot_active=1), compute PC+4 even if a branch
+        // was just decoded. This allows the delay slot instruction to execute before the
+        // branch target is fetched. After the delay slot moves to EX stage, the branch target
+        // will be computed and fetched in the next cycle.
+        if (delay_slot_active)
+            next_pc = incremented_pc;
+        else if (branch && zero)
             next_pc = branch_address;
         else if (jump && ((instruction[31:26] == J_OP) || (instruction[31:26] == JAL_OP)))
             // MIPS32 spec: jumpAddr = {PC+4[31:28], target[25:0], 2'b00}

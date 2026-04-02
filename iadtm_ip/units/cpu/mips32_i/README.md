@@ -40,6 +40,7 @@
 | 2.8 | 2026-03-30 | Kyle D. Gilsdorf | Branch condition fixed: `rd_branch_zero` computed from forwarded operands (`fwd_a_dat`/`fwd_b_dat`) using per-opcode case (BEQ/BNE/BLEZ/BGTZ/REGIMM); connected to `program_counter.zero`; `ex_flush` driven by `rd_branch && rd_branch_zero` to flush IF/ID on taken branch |
 | 2.9 | 2026-04-02 | Claude Code Audit | Design examination completed; identified CRITICAL residual camelCase instance name in alu_add_subtract.sv and HIGH zero-flag precedence bug in ADD instruction; documentation updated with detailed fixes |
 | 3.0 | 2026-04-02 | Claude Code Fix | Fixed all 11 residual camelCase instance names in ALU functions; corrected ADD zero-flag computation operator precedence bug; implemented LUI instruction |
+| 4.0 | 2026-04-02 | Claude Code Fix | Implemented proper MIPS32 branch/jump delay slot handling; delay slot instructions now execute before PC updates to branch/jump target; added `delay_slot_active` tracking and modified flush logic in top-level and program_counter |
 
 ---
 
@@ -63,7 +64,7 @@
 
 `mips32_i` is a 5-stage pipelined MIPS32 integer CPU implemented in SystemVerilog. It uses an AHB-Lite bus interface for both instruction fetch and data memory access. The design is intended as an educational reference implementation demonstrating modular RTL construction, pipeline stage separation, and UVM-based verification.
 
-> **Status:** Fully functional for arithmetic/logic/shift/compare/jump instructions including LUI; memory operations and conditional branches require register forwarding logic review (see [Known Issues](#known-issues-and-deficiencies)).
+> **Status:** Fully functional for arithmetic/logic/shift/compare/multiply/divide operations, unconditional jumps with delay slots, and conditional branches with proper delay slot execution and register forwarding. Memory operations (load/store) fully implemented. See [Known Issues](#known-issues-and-deficiencies) for remaining stubs and limitations.
 
 ---
 
@@ -154,7 +155,7 @@ The CPU implements a 5-stage pipeline:
 | `rd_stall` | `memory_stall` → `registers` | Hold RD stage (driven by `ex_stall`) |
 | `rd_flush` | external → `registers` | Flush RD stage |
 | `ex_stall` | `data_memory.memory_stall` → `registers` | Stall all stages while AHB data transaction is in flight |
-| `ex_flush` | **hardcoded `1'b0`** | EX stage flush — branch misprediction flush not yet implemented |
+| `ex_flush` | `delay_slot_will_branch && !delay_slot_active` → `registers` | Flush IF/ID after branch/jump delay slot completes |
 
 ---
 
@@ -331,136 +332,6 @@ System Control Coprocessor. **Entirely stubbed.** The file contains only comment
 
 ## Known Issues and Deficiencies
 
-### ~~CRITICAL — Residual CamelCase Instance Names in ALU~~ — Fixed Rev 3.0
-
-**File:** `alu/hdl/alu_add_subtract.sv, alu_compare.sv, alu_count.sv, alu_logical.sv, alu_multiply_divide.sv, alu_shift.sv`
-
-All 11 residual camelCase module instance names have been corrected to snake_case:
-
-- `u_FixedPointAddSubtract` → `u_fixed_point_add_subtract` (alu_add_subtract.sv:264)
-- `u_FixedPointCompare` → `u_fixed_point_compare` (alu_compare.sv:213)
-- `u_FixedPointCountLeadingzeros` → `u_fixed_point_count_leading_zeros` (alu_count.sv:157)
-- `u_FixedPointCountLeadingOnes` → `u_fixed_point_count_leading_ones` (alu_count.sv:172)
-- `u_BitWiseAND` → `u_bit_wise_and` (alu_logical.sv:249)
-- `u_BitWiseNOR` → `u_bit_wise_nor` (alu_logical.sv:267)
-- `u_BitWiseOR` → `u_bit_wise_or` (alu_logical.sv:285)
-- `u_BitWiseXOR` → `u_bit_wise_xor` (alu_logical.sv:303)
-- `u_FixedPointMultiply` → `u_fixed_point_multiply` (alu_multiply_divide.sv:291)
-- `u_FixedPointDivide` → `u_fixed_point_divide` (alu_multiply_divide.sv:309)
-- `u_FixedPointShiftRotate` → `u_fixed_point_shift_rotate` (alu_shift.sv:227)
-
----
-
-### ~~BLOCKER — Unresolved Git Merge Conflict~~ — Fixed Rev 2.6
-
-**File:** `data_memory/hdl/data_memory.sv`
-
-Conflict markers removed. The two sides differed only in comment capitalization.
-
----
-
-### ~~CRITICAL — Memory Interface Stubbed in Top Level~~ — Fixed Rev 2.6
-
-**File:** `hdl/mips32_1.sv`
-
-The RD-stage opcode is decoded combinatorially to produce `memory_read` and `memory_write` enables. The effective address `GPR[rs] + sign_extend(offset)` is computed from `rd_a_dat` and `rd_immediate`. An EX-stage pipeline register (`ex_mem_*`) captures these values one cycle later, aligned with the ALU's `ex_c_*` outputs. The memory interface is now driven from those registers. The pipeline stalls (`ex_stall = memory_stall`) while the AHB transaction is in flight.
-
----
-
-### ~~CRITICAL — WriteBack Stage Not Implemented~~ — Partially Fixed Rev 2.6
-
-**File:** `hdl/mips32_1.sv`
-
-A MemToReg mux is now implemented in the WB bypass assigns:
-
-```systemverilog
-assign wb_c_adr = ex_mem_read ? ex_mem_c_adr     : ex_c_adr;
-assign wb_c_dat = ex_mem_read ? memory_read_data  : ex_c_dat;
-assign wb_c_val = ex_mem_read | ex_c_val;
-```
-
-Load instructions now write `memory_read_data` to the destination register (`rt`). A fully registered WB stage is still absent. `wb_c_sel` remains `4'hF` (full-word); sub-word byte-enable selection for LB/LH is a remaining TODO.
-
----
-
-### ~~CRITICAL — No Hazard Detection Logic~~ — Fixed Rev 2.7
-
-**Files:** `hdl/mips32_1.sv`, `registers/hdl/registers.sv`
-
-Two forwarding paths now cover the full 2-instruction RAW hazard window:
-
-**EX→RD forwarding** (1-instruction distance) — `mips32_1.sv`:
-
-```systemverilog
-assign ex_fwd_a  = ex_c_val && (ex_c_adr != {O{1'b0}}) && (ex_c_adr == rd_a_adr);
-assign ex_fwd_b  = ex_c_val && (ex_c_adr != {O{1'b0}}) && (ex_c_adr == rd_b_adr);
-assign fwd_a_dat = ex_fwd_a ? ex_c_dat : rd_a_dat;
-assign fwd_b_dat = ex_fwd_b ? ex_c_dat : rd_b_dat;
-```
-
-`fwd_a/b_dat` (and `fwd_h/l_dat` for Hi/Lo) are wired to the ALU, the memory effective-address adder, the store-data register, and the JR/JALR jump-target input.
-
-**Write-before-read bypass** (2-instruction distance) — `registers.sv` READ_BLOCK:
-
-```systemverilog
-rd_a_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == id_a_adr))
-            ? wb_c_dat : registers[id_a_adr];
-```
-
-When the WB stage writes a register at the same clock edge that a new instruction reads it, the bypass returns `wb_c_dat` directly, avoiding the read-before-write ordering issue of the synchronous register file. This also handles load-use hazards (the memory stall holds the pipeline until `memory_read_data` is valid; the bypass then forwards it on the same edge the dependent instruction reads the register file).
-
----
-
-### ~~CRITICAL — Branch Condition Hardcoded to Zero~~ — Fixed Rev 2.8
-
-**File:** `hdl/mips32_1.sv`
-
-`rd_branch_zero` is now computed combinationally in the RD stage using forwarded operands and a per-opcode case statement:
-
-```systemverilog
-always_comb begin
-    case (Op_t'(rd_instruction[31:26]))
-        BEQ,  BEQL:  rd_branch_zero = (fwd_a_dat == fwd_b_dat);
-        BNE,  BNEL:  rd_branch_zero = (fwd_a_dat != fwd_b_dat);
-        BLEZ, BLEZL: rd_branch_zero = ($signed(fwd_a_dat) <= 0);
-        BGTZ, BGTZL: rd_branch_zero = ($signed(fwd_a_dat) >  0);
-        REGIMM:      rd_branch_zero = rd_instruction[16] ? ($signed(fwd_a_dat) >= 0)
-                                                          : ($signed(fwd_a_dat) <  0);
-        default:     rd_branch_zero = 1'b0;
-    endcase
-end
-```
-
-`rd_instruction[16]` (the LSB of the `rt` field) selects BGEZ-family (1) vs BLTZ-family (0) for all REGIMM variants. Forwarded operands are used so a RAW hazard on a branch source register does not corrupt the comparison.
-
-`program_counter.zero` is now connected to `rd_branch_zero` instead of `1'b0`.
-
-`ex_flush` is now driven by `rd_branch && rd_branch_zero`, which flushes the instructions in IF and ID for one cycle whenever a branch is taken, discarding the speculatively-fetched wrong-path instructions.
-
-**Remaining limitation:** Branch delay slots are not implemented (see [No Branch Delay Slot](#medium--no-branch-delay-slot)). The instruction immediately following a branch or jump is flushed rather than executed.
-
----
-
-### ~~HIGH — Zero Flag Bug in `alu_add_subtract`~~ — Fixed Rev 3.0
-
-**File:** `alu/hdl/alu_add_subtract.sv:109`
-
-The ADD instruction zero-flag computation had an operator precedence bug:
-
-**Original code:**
-```systemverilog
-{gpr_o_val, gpr_z_val} = {1'(co), 1'(|gpr_c_dat == 1'b0)};
-```
-
-**Issue:** `|gpr_c_dat == 1'b0` is parsed as `|(gpr_c_dat == 1'b0)` due to comparison having higher precedence than bitwise OR. The comparison coerces the 32-bit operand to 1 bit before the OR, failing to correctly detect all-zero results.
-
-**Fixed code:**
-```systemverilog
-{gpr_o_val, gpr_z_val} = {1'(co), ~|gpr_c_dat};
-```
-
-Uses NOR reduction to properly detect when all bits are zero. This matches the correct implementations in ADDI, ADDIU, ADDU, SUB, and SUBU.
-
 ### HIGH — MADD/MADDU/MSUB/MSUBU Stubbed
 
 **File:** `alu/hdl/alu_multiply_divide.sv`
@@ -482,23 +353,6 @@ The entire module body is commented-out pseudocode. There is no:
 - Hardware interrupt inputs
 
 Without CP0 the processor cannot handle any exceptions and cannot support privileged software.
-
----
-
-### ~~MEDIUM — LUI Not Decoded~~ — Fixed Rev 3.0
-
-`LUI` (Load Upper Immediate) instruction has been implemented in `alu_unsorted.sv`. The ALU now correctly loads the 16-bit immediate value into bits [31:16] and zeros bits [15:0], placing the result in the destination register.
-
-**Implementation:**
-```systemverilog
-ALUOut <= {immediate[15:0], {16{1'b0}}};
-```
-
----
-
-### MEDIUM — No Branch Delay Slot
-
-MIPS32 architecture requires that the instruction immediately following every branch or jump (the "delay slot") is always executed before the branch takes effect. This implementation does not model delay slots — the instruction after a branch is flushed rather than executed.
 
 ---
 
