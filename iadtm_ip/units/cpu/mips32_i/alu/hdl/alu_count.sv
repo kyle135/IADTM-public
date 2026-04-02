@@ -154,7 +154,7 @@ module alu_count
         // Parameters                     // Descriptions
         //--------------------------------//-----------------------------------
         .D        ( D                  )) // Width of operands A, B, C in bits.
-    u_FixedPointCountLeadingzeros         //-----------------------------------
+    u_fixed_point_count_leading_zeros         //-----------------------------------
     (   //--------------------------------//-----------------------------------
         // Inputs                         // Descriptions
         //--------------------------------//-----------------------------------
@@ -169,7 +169,7 @@ module alu_count
         // Parameters                     // Descriptions
         //--------------------------------//-----------------------------------
         .D        ( D                  )) // Datapath width in bits.
-    u_FixedPointCountLeadingOnes
+    u_fixed_point_count_leading_ones
     (   //--------------------------------//-----------------------------------
         // Inputs                         // Descriptions
         //--------------------------------//-----------------------------------

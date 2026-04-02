@@ -106,7 +106,7 @@ module alu_add_subtract
                     {gpr_c_val, gpr_c_dat} = co ? {1'b0, gpr_c} : {1'b1, c};// Update
                     {gpr_h_val, gpr_h_dat} = {1'b0, gpr_h};                 // No change
                     {gpr_l_val, gpr_l_dat} = {1'b0, gpr_l};                 // No change
-                    {gpr_o_val, gpr_z_val} = {1'(co), 1'(|gpr_c_dat == 1'b0)};// Overflow and zero flags
+                    {gpr_o_val, gpr_z_val} = {1'(co), ~|gpr_c_dat};// Overflow and zero flags
                 end : ADD_INSTRUCTION
                 {ADDI_OP,  5'b?????, 5'b?????, 16'b????????????????}: begin : ADD_IMMEDIATE_SIGNED_INSTRUCTION
                     //-------------------------------------------------------------------
@@ -261,7 +261,7 @@ module alu_add_subtract
         //----------------------------------//-----------------------------------
         .D              ( D               ), // Width of operands A, B, C in bits.
         .TOP            ( "ripple_carry_add")) // TOP to be used.
-    u_FixedPointAddSubtract                 //
+    u_fixed_point_add_subtract                 //
     (   //----------------------------------//-----------------------------------
         // Controls                         // Direction, Size & Descriptions
         //----------------------------------//-----------------------------------

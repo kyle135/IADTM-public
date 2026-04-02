@@ -141,10 +141,12 @@ always @(posedge clk) begin
             //
             //                31  26 25 21 20 16 15              00
             //                +-----+-----+-----+------------------+
-            // LUI RT, IMM    | 0xF |  0  | R3  |    IMMEDIATE     |
-            //                '-----'-----'-----'-----'-----'------'
+            // LUI RT, IMM    | 0xF |  0  | RT  |    IMMEDIATE     |
+            //                '-----'-----'-----'------------------'
             //                   6     5     5          16
-            ALUOut <= {N{1'b0}};
+            // [Operation]    GPR[RT] = {IMMEDIATE[15:0], 16'h0000}
+            // [Description]  Load the 16-bit immediate into bits [31:16], zero bits [15:0]
+            ALUOut <= {immediate[15:0], {16{1'b0}}};
         end : LOAD_UPPER_IMMEDIATE_INSTRUCTION
 
 

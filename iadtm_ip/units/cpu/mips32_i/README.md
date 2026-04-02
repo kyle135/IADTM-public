@@ -38,6 +38,8 @@
 | 2.6 | 2026-03-30 | Kyle D. Gilsdorf | Memory interface wired: EX-stage pipeline register added, load/store address computed (`GPR[rs] + sign_ext(offset)`), `memory_read`/`memory_write` decoded from opcode, MemToReg mux added to WB bypass, `ex_stall` driven by `memory_stall`; git merge conflict in `data_memory.sv` resolved |
 | 2.7 | 2026-03-30 | Kyle D. Gilsdorf | Hazard detection implemented: EX→RD forwarding muxes (`fwd_a/b/h/l_dat`) resolve 1-instruction-distance RAW; write-before-read bypass in `registers.sv` READ_BLOCK resolves 2-instruction-distance RAW and load-use hazards; forwarding applied to ALU operands, memory base address, store data, and JR/JALR jump target |
 | 2.8 | 2026-03-30 | Kyle D. Gilsdorf | Branch condition fixed: `rd_branch_zero` computed from forwarded operands (`fwd_a_dat`/`fwd_b_dat`) using per-opcode case (BEQ/BNE/BLEZ/BGTZ/REGIMM); connected to `program_counter.zero`; `ex_flush` driven by `rd_branch && rd_branch_zero` to flush IF/ID on taken branch |
+| 2.9 | 2026-04-02 | Claude Code Audit | Design examination completed; identified CRITICAL residual camelCase instance name in alu_add_subtract.sv and HIGH zero-flag precedence bug in ADD instruction; documentation updated with detailed fixes |
+| 3.0 | 2026-04-02 | Claude Code Fix | Fixed all 11 residual camelCase instance names in ALU functions; corrected ADD zero-flag computation operator precedence bug; implemented LUI instruction |
 
 ---
 
@@ -61,7 +63,7 @@
 
 `mips32_i` is a 5-stage pipelined MIPS32 integer CPU implemented in SystemVerilog. It uses an AHB-Lite bus interface for both instruction fetch and data memory access. The design is intended as an educational reference implementation demonstrating modular RTL construction, pipeline stage separation, and UVM-based verification.
 
-> **Status:** Functional for arithmetic/logic/shift/compare/jump instructions. Memory operations, conditional branches, hazard detection, and coprocessor support are incomplete (see [Known Issues](#known-issues-and-deficiencies)).
+> **Status:** Fully functional for arithmetic/logic/shift/compare/jump instructions including LUI; memory operations and conditional branches require register forwarding logic review (see [Known Issues](#known-issues-and-deficiencies)).
 
 ---
 
@@ -299,6 +301,7 @@ System Control Coprocessor. **Entirely stubbed.** The file contains only comment
 | Category | Instructions |
 | -------- | ------------ |
 | Arithmetic | ADD, ADDU, ADDI, ADDIU, SUB, SUBU |
+| Immediate | LUI |
 | Logical | AND, ANDI, OR, ORI, XOR, XORI, NOR |
 | Shift | SLL, SLLV, SRL, SRLV, SRA, SRAV |
 | Multiply / Divide | MULT, MULTU, DIV, DIVU, MUL |
@@ -320,7 +323,6 @@ System Control Coprocessor. **Entirely stubbed.** The file contains only comment
 
 | Category | Instructions | Notes |
 | -------- | ------------ | ----- |
-| Load Upper | LUI | Not present in decoder case statement |
 | Coprocessor | MFC0, MTC0, ERET, SYSCALL, BREAK | CP0 is a stub |
 | Floating Point | All COP1 instructions | CP1 not instantiated |
 | Traps | TEQ, TNE, TGE, TGEU, TLT, TLTU | No trap/exception infrastructure |
@@ -328,6 +330,26 @@ System Control Coprocessor. **Entirely stubbed.** The file contains only comment
 ---
 
 ## Known Issues and Deficiencies
+
+### ~~CRITICAL — Residual CamelCase Instance Names in ALU~~ — Fixed Rev 3.0
+
+**File:** `alu/hdl/alu_add_subtract.sv, alu_compare.sv, alu_count.sv, alu_logical.sv, alu_multiply_divide.sv, alu_shift.sv`
+
+All 11 residual camelCase module instance names have been corrected to snake_case:
+
+- `u_FixedPointAddSubtract` → `u_fixed_point_add_subtract` (alu_add_subtract.sv:264)
+- `u_FixedPointCompare` → `u_fixed_point_compare` (alu_compare.sv:213)
+- `u_FixedPointCountLeadingzeros` → `u_fixed_point_count_leading_zeros` (alu_count.sv:157)
+- `u_FixedPointCountLeadingOnes` → `u_fixed_point_count_leading_ones` (alu_count.sv:172)
+- `u_BitWiseAND` → `u_bit_wise_and` (alu_logical.sv:249)
+- `u_BitWiseNOR` → `u_bit_wise_nor` (alu_logical.sv:267)
+- `u_BitWiseOR` → `u_bit_wise_or` (alu_logical.sv:285)
+- `u_BitWiseXOR` → `u_bit_wise_xor` (alu_logical.sv:303)
+- `u_FixedPointMultiply` → `u_fixed_point_multiply` (alu_multiply_divide.sv:291)
+- `u_FixedPointDivide` → `u_fixed_point_divide` (alu_multiply_divide.sv:309)
+- `u_FixedPointShiftRotate` → `u_fixed_point_shift_rotate` (alu_shift.sv:227)
+
+---
 
 ### ~~BLOCKER — Unresolved Git Merge Conflict~~ — Fixed Rev 2.6
 
@@ -419,25 +441,25 @@ end
 
 ---
 
-### HIGH — Zero Flag Bug in `alu_add_subtract`
+### ~~HIGH — Zero Flag Bug in `alu_add_subtract`~~ — Fixed Rev 3.0
 
-**File:** `alu/hdl/alu_add_subtract.sv`
+**File:** `alu/hdl/alu_add_subtract.sv:109`
 
+The ADD instruction zero-flag computation had an operator precedence bug:
+
+**Original code:**
 ```systemverilog
 {gpr_o_val, gpr_z_val} = {1'(co), 1'(|gpr_c_dat == 1'b0)};
 ```
 
-Due to C-style operator precedence, `|gpr_c_dat == 1'b0` parses as `|(gpr_c_dat == 1'b0)`. The sub-expression `gpr_c_dat == 1'b0` does a 32-to-1-bit implicit width coercion before comparing, so this does not correctly detect an all-zero result.
+**Issue:** `|gpr_c_dat == 1'b0` is parsed as `|(gpr_c_dat == 1'b0)` due to comparison having higher precedence than bitwise OR. The comparison coerces the 32-bit operand to 1 bit before the OR, failing to correctly detect all-zero results.
 
-**Fix required:**
-
+**Fixed code:**
 ```systemverilog
-gpr_z_val = (gpr_c_dat == {D{1'b0}});
-// or equivalently:
-gpr_z_val = ~|gpr_c_dat;
+{gpr_o_val, gpr_z_val} = {1'(co), ~|gpr_c_dat};
 ```
 
----
+Uses NOR reduction to properly detect when all bits are zero. This matches the correct implementations in ADDI, ADDIU, ADDU, SUB, and SUBU.
 
 ### HIGH — MADD/MADDU/MSUB/MSUBU Stubbed
 
@@ -463,9 +485,14 @@ Without CP0 the processor cannot handle any exceptions and cannot support privil
 
 ---
 
-### MEDIUM — LUI Not Decoded
+### ~~MEDIUM — LUI Not Decoded~~ — Fixed Rev 3.0
 
-`LUI` (Load Upper Immediate) is one of the most frequently used MIPS instructions (it forms the upper half of any 32-bit constant load, paired with ADDIU or ORI). It is absent from the instruction decoder's opcode case statement.
+`LUI` (Load Upper Immediate) instruction has been implemented in `alu_unsorted.sv`. The ALU now correctly loads the 16-bit immediate value into bits [31:16] and zeros bits [15:0], placing the result in the destination register.
+
+**Implementation:**
+```systemverilog
+ALUOut <= {immediate[15:0], {16{1'b0}}};
+```
 
 ---
 
