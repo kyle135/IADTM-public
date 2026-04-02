@@ -1,0 +1,95 @@
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     fixed_point_arithmetic
+// Unit Name:   fixed_point_add_subtract
+// Modeling:    Structural
+// Description: Integration wrapper for the add IP with add/subtract mode
+//              select. In subtract mode, operand B is one's complemented and
+//              a carry-in of 1 is forced to form the two's complement.
+//
+//              Mode behaviour:
+//                subtract=0 : c = a + b + ci           (addition)
+//                subtract=1 : c = a + ~b + ~ci = a-b-ci (subtraction)
+//
+// Parameters:
+//   D   — Operand width in bits (default 32).
+//   TOP — Adder architecture selector (default "ripple_carry_add").
+//
+// Ports:
+//   subtract         — 0 = add, 1 = subtract
+//   a [D-1:0]        — Operand A
+//   b [D-1:0]        — Operand B
+//   ci               — Carry (add) / borrow (subtract) input
+//   signed_unsigned   — 0 = unsigned, 1 = signed
+//   c [D-1:0]        — Result
+//   co               — Carry / overflow output
+//
+// Date:        2025-08-08
+//-----------------------------------------------------------------------------
+`default_nettype none
+module fixed_point_add_subtract
+#(  //------------------------------------------//----------------------------------------
+    // Parameter(s)                             // Descriptions
+    //------------------------------------------//----------------------------------------
+    parameter int    D   = 32,                  // Datapath width in bits
+    parameter string TOP = "ripple_carry_add"     // Adder architecture selector
+)  (//----------------------------------//-----------------------------------------------
+    // Controls                         // Direction, Size & Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire         subtract,       // Subtract operation select
+    //----------------------------------//-----------------------------------------------
+    // Inputs                           // Direction, Size & Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire [D-1:0] a,              // Operand A
+    input  wire [D-1:0] b,              // Operand B
+    input  wire         ci,             // Carry in
+    input  wire         signed_unsigned,// Signed/Unsigned Control signal
+    //----------------------------------//-----------------------------------
+    // Outputs                          // Direction, Size & Descriptions
+    //----------------------------------//-----------------------------------
+    output wire [D-1:0] c,              // Result C
+    output wire         co              // Overflow
+);
+
+    //-----------------------------------------------------------------------------------
+    // Local Nets
+    //-----------------------------------------------------------------------------------
+    wire [D-1:0] b_add_sub;
+
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+    assign b_add_sub = subtract ? ~b : b;
+
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
+
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
+    add
+    #(  //-------------------------------------//----------------------------------------
+        // Parameters                          // Descriptions
+        //-------------------------------------//----------------------------------------
+        .D              ( D                 ), // Datapath width in bits
+        .TOP            ( TOP               )) // Top-level module name
+    u_Add                                      //----------------------------------------
+        (//------------------------------------//----------------------------------------
+        // Inputs                              // Direction, Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .a              ( a                 ), // [I][N] Operand A
+        .b              ( b_add_sub         ), // [I][N] Operand B
+        .ci             ( subtract ^ ci     ), // [I][1] Carry in (XOR: add→ci, sub→~ci)
+        .signed_unsigned ( signed_unsigned), // [I][1] Signed/Unsigned
+        //-------------------------------------//----------------------------------------
+        // Outputs                             // Direction, Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .c              ( c                 ), // [O][N] Result C
+        .co             ( co                ));// [O][1] Carry out
+    
+endmodule : fixed_point_add_subtract
+`default_nettype wire
