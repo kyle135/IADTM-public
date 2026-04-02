@@ -135,6 +135,9 @@ module mips32_1
     reg          ex_mem_read;           // EX: load enable
     reg          ex_mem_write;          // EX: store enable
     reg  [O-1:0] ex_mem_c_adr;         // EX: destination register for loads (rt)
+    // Branch Delay Slot Tracking      //------------------------------------------------
+    reg          delay_slot_active;     // Delay slot instruction is in RD stage
+    reg          delay_slot_will_branch;// Branch will be taken after delay slot completes
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -256,9 +259,40 @@ module mips32_1
     assign wb_l_dat = ex_l_dat;
     assign wb_l_val = ex_l_val;
 
+    // ── Branch Delay Slot Control ───────────────────────────────────────────────────────
+    // MIPS32 requires that the instruction immediately following a branch or jump (delay slot)
+    // is always executed before the branch/jump takes effect.
+    //
+    // When a branch/jump in RD stage is taken:
+    //   - The delay slot instruction (currently in IF/ID) must be allowed to proceed
+    //   - Set delay_slot_active to track that we're executing a delay slot
+    //   - Block the flush until the delay slot has entered the EX stage
+    //   - After the delay slot is in EX, flush the incorrectly-prefetched instruction in IF/ID
+
+    always @(posedge clk or negedge rstn) begin
+        if (!rstn) begin
+            delay_slot_active      <= 1'b0;
+            delay_slot_will_branch <= 1'b0;
+        end
+        else if (((rd_branch && rd_branch_zero) || rd_jump) && !delay_slot_active) begin
+            // Branch/jump is taken and we're not already in a delay slot
+            delay_slot_active      <= 1'b1;
+            delay_slot_will_branch <= 1'b1;
+        end
+        else if (delay_slot_active && !ex_stall) begin
+            // Delay slot instruction has moved from RD to EX stage
+            delay_slot_active      <= 1'b0;
+            // Keep delay_slot_will_branch=1 to flush next cycle
+        end
+        else if (!rd_branch && !rd_jump) begin
+            // Clear the branch flag once we're past the delay slot
+            delay_slot_will_branch <= 1'b0;
+        end
+    end
+
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
     assign ex_stall = memory_stall;                     // stall all stages while data_memory AHB is busy
-    assign ex_flush = rd_branch && rd_branch_zero;      // flush IF/ID when branch is taken
+    assign ex_flush = delay_slot_will_branch && !delay_slot_active;  // flush IF/ID after delay slot completes
 
     //-----------------------------------------------------------------------------------
     // Module Instances
@@ -317,6 +351,7 @@ module mips32_1
         .zero               ( rd_branch_zero     ), // [I][1] RD-stage branch-taken condition
         .jump               ( rd_jump            ), // [I][1] jump instruction Flag
         .branch             ( rd_branch          ), // [I][1] branch instruction Flag
+        .delay_slot_active  ( delay_slot_active  ), // [I][1] Delay slot instruction is in RD stage
         .jump_target         ( fwd_a_dat          ), // [I][A] Register-based jump target (JR/JALR: GPR[rs])
         //------------------------------------------//-----------------------------------
         // Outputs                                  // Direction, Size & Description(s)
