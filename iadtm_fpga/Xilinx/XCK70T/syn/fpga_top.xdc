@@ -12,15 +12,18 @@ set_property IOSTANDARD LVCMOS33 [get_ports sys_clk_50m]
 create_clock -period 20.000 -name sys_clk_50m [get_ports sys_clk_50m]
 
 ## -----------------------------------------------------------
-## 200 MHz Differential Clock (Y1, 1.8V)
+## Differential Clock (Y1, 1.8V)
 ## -----------------------------------------------------------
 set_property PACKAGE_PIN AA10 [get_ports sys_clk_200m_p]
 set_property PACKAGE_PIN AB10 [get_ports sys_clk_200m_n]
 set_property IOSTANDARD LVDS [get_ports sys_clk_200m_p]
 set_property IOSTANDARD LVDS [get_ports sys_clk_200m_n]
-create_clock -period 5.000 -name sys_clk_200m [get_ports sys_clk_200m_p]
+# MIG infrastructure in this configuration expects a 400 MHz system clock.
+create_clock -period 2.500 -name sys_clk_200m [get_ports sys_clk_200m_p]
 
-## -----------------------------------------------------------
+# MIG drives IDELAYCTRL with a divided refclk. Constrain that node explicitly
+# so IDELAYE2/ODELAYE2 REFCLK_FREQUENCY checks use the correct 200 MHz clock.
+create_generated_clock -name mig_idelay_refclk -source [get_ports sys_clk_200m_p] -divide_by 2 [get_pins u_mig/u_mig_7series_0_mig/u_iodelay_ctrl/u_idelayctrl_200/REFCLK]
 ## SMD LEDs — Active HIGH, populated
 ## Signal: D5=D26, D3=D25, D6=C26, D4=C21
 ##         D8=G25, D7=F25, D10=E26, D9=E25
@@ -78,6 +81,8 @@ set_property IOSTANDARD LVCMOS33 [get_ports sw2]
 ## -----------------------------------------------------------
 ## SPI Configuration Flash (Micron N25Q64, 3.3V, X2 mode)
 ## -----------------------------------------------------------
+set_property CFGBVS VCCO [current_design]
+set_property CONFIG_VOLTAGE 3.3 [current_design]
 set_property BITSTREAM.CONFIG.SPI_BUSWIDTH 2 [current_design]
 set_property CONFIG_MODE SPIx2 [current_design]
 set_property BITSTREAM.CONFIG.CONFIGRATE 33 [current_design]

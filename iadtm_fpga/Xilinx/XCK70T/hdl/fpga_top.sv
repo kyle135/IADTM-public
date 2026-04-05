@@ -1,5 +1,5 @@
 `timescale 1ns / 1ps
-//============================================================================
+//---------------------------------------------------------------------------------------
 // HVS HYVISION PCIE-OPT01 REV F — XC7K70TFBG676-1 (or -2)
 // Integrated Top-Level: PCIe Gen2 x4 + DDR2 256MB + SFP Optical
 //
@@ -26,104 +26,97 @@
 //
 // NOTE: clk_wiz_0 is NOT needed — the 50 MHz clock feeds the GTX
 //       stable clock directly (STABLE_CLOCK_PERIOD = 20 ns).
-//============================================================================
+//---------------------------------------------------------------------------------------
 
-module top_pcie_ddr2_sfp (
-
-    // ----------------------------------------------------------------
-    // Clock Inputs
-    // ----------------------------------------------------------------
-    input  wire        sys_clk_50m,          // 50 MHz SE (D24)
-    input  wire        sys_clk_200m_p,       // 200 MHz LVDS (AA10)
-    input  wire        sys_clk_200m_n,       // 200 MHz LVDS (AB10)
-
-    // ----------------------------------------------------------------
-    // DDR2 Physical Interface — 2x K4T1G16, 32-bit
-    // ----------------------------------------------------------------
-    output wire [12:0] ddr2_addr,
-    output wire [2:0]  ddr2_ba,
-    output wire        ddr2_cas_n,
-    output wire [1:0]  ddr2_ck_p,
-    output wire [1:0]  ddr2_ck_n,
-    output wire        ddr2_cke,
-    output wire [1:0]  ddr2_cs_n,
-    output wire [3:0]  ddr2_dm,
-    inout  wire [31:0] ddr2_dq,
-    inout  wire [3:0]  ddr2_dqs_p,
-    inout  wire [3:0]  ddr2_dqs_n,
-    output wire [1:0]  ddr2_odt,
-    output wire        ddr2_ras_n,
-    output wire        ddr2_we_n,
-
-    // ----------------------------------------------------------------
-    // PCIe Gen2 x4 (GTX Quad 116)
-    // ----------------------------------------------------------------
-    input  wire        pcie_refclk_p,        // 100 MHz (D6)
-    input  wire        pcie_refclk_n,        //         (D5)
-    input  wire        pcie_perst_n,
-    input  wire [3:0]  pcie_rxp,
-    input  wire [3:0]  pcie_rxn,
-    output wire [3:0]  pcie_txp,
-    output wire [3:0]  pcie_txn,
-
-    // ----------------------------------------------------------------
+module fpga_top
+(   //--------------------------------------//-------------------------------------------
+    // Global Signals                       // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire        sys_clk_50m,         // 50 MHz SE (D24)
+    input  wire        sys_clk_200m_p,      // 200 MHz LVDS (AA10)
+    input  wire        sys_clk_200m_n,      // 200 MHz LVDS (AB10)
+    //--------------------------------------//-------------------------------------------
+    // DDR2 Physical Interface              // Descriptions
+    //--------------------------------------//-------------------------------------------
+    output wire [12:0] ddr2_addr,           // DDR2 address
+    output wire [ 2:0] ddr2_ba,             // DDR2 bank address
+    output wire        ddr2_cas_n,          // DDR2 column address strobe
+    output wire [ 1:0] ddr2_ck_p,           // DDR2 differential clock positive
+    output wire [ 1:0] ddr2_ck_n,           // DDR2 differential clock negative
+    output wire        ddr2_cke,            // DDR2 clock enable
+    output wire [ 1:0] ddr2_cs_n,           // DDR2 chip select
+    output wire [ 3:0] ddr2_dm,             // DDR2 data mask
+    inout  wire [31:0] ddr2_dq,             // DDR2 data
+    inout  wire [ 3:0] ddr2_dqs_p,          // DDR2 data strobe positive
+    inout  wire [ 3:0] ddr2_dqs_n,          // DDR2 data strobe negative
+    output wire [ 1:0] ddr2_odt,            // DDR2 on-die termination
+    output wire        ddr2_ras_n,          // DDR2 row address strobe
+    output wire        ddr2_we_n,           // DDR2 write enable
+    //--------------------------------------//-------------------------------------------
+    // PCIe Gen2 x4 (GTX Quad 116)          // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire        pcie_refclk_p,       // 100 MHz (D6)
+    input  wire        pcie_refclk_n,       //         (D5)
+    input  wire [ 3:0] pcie_rxp,            // PCIe differential receive positive (lanes 0..3)
+    input  wire [ 3:0] pcie_rxn,            // PCIe differential receive negative (lanes 0..3)
+    output wire [ 3:0] pcie_txp,            // PCIe differential transmit positive (lanes 0..3)
+    output wire [ 3:0] pcie_txn,            // PCIe differential transmit negative (lanes 0..3)
+    //--------------------------------------//-------------------------------------------
     // SFP Optical (GTX Quad 115)
-    // ----------------------------------------------------------------
-    input  wire        sfp_refclk_p,         // 156.25 MHz (H6)
-    input  wire        sfp_refclk_n,         //             (H5)
-    input  wire [3:0]  sfp_rxp,
-    input  wire [3:0]  sfp_rxn,
-    output wire [3:0]  sfp_txp,
-    output wire [3:0]  sfp_txn,
-
+    //--------------------------------------//-------------------------------------------
+    // input  wire        sfp_refclk_p,         // 156.25 MHz (H6)
+    // input  wire        sfp_refclk_n,         //             (H5)
+    // input  wire [ 3:0] sfp_rxp,
+    // input  wire [ 3:0] sfp_rxn,
+    // output wire [ 3:0] sfp_txp,
+    // output wire [ 3:0] sfp_txn,
     // SFP cage control — upper cage
-    input  wire        sfp_upper_tx_fault,   // A9
-    output wire        sfp_upper_tx_disable, // B9
-    input  wire        sfp_upper_los,        // C11
+    // input  wire        sfp_upper_tx_fault,   // A9
+    // output wire        sfp_upper_tx_disable, // B9
+    // input  wire        sfp_upper_los,        // C11
 
-    // SFP cage control — lower cage
-    input  wire        sfp_lower_tx_fault,   // C12
-    output wire        sfp_lower_tx_disable, // E12
-    input  wire        sfp_lower_los,        // C14
-
-    // ----------------------------------------------------------------
-    // User I/O
-    // ----------------------------------------------------------------
-    output wire [7:0]  led_smd,              // SMD LEDs, active high
-    output wire        led_red1,             // DIP LEDs, active low
-    output wire        led_yellow1,
-    output wire        led_red2,
-    output wire        led_yellow2,
-    input  wire        sw1,                  // DIP switch 1 (D19)
-    input  wire        sw2                   // DIP switch 2 (C19) — MIG sys_rst
+    // // SFP cage control — lower cage
+    // input  wire        sfp_lower_tx_fault,   // C12
+    // output wire        sfp_lower_tx_disable, // E12
+    // input  wire        sfp_lower_los,        // C14
+    //--------------------------------------//-------------------------------------------
+    // User I/O                             // Descriptions
+    //--------------------------------------//-------------------------------------------
+    output wire [ 7:0] led_smd,             // SMD LEDs, active high
+    output wire        led_red1,            // DIP LEDs, active low
+    output wire        led_yellow1,         // DIP LEDs, active low
+    output wire        led_red2,            // DIP LEDs, active low
+    output wire        led_yellow2,         // DIP LEDs, active low
+    input  wire        sw1,                 // DIP switch 1 (D19)
+    input  wire        sw2                  // DIP switch 2 (C19) — MIG sys_rst
 );
 
-    // ================================================================
+    //-----------------------------------------------------------------------------------
     // Internal Signals — Clocks
-    // ================================================================
-    wire        clk_50m;                     // 50 MHz buffered
-    wire        pcie_refclk;                 // 100 MHz PCIe (buffered)
-
-    // ================================================================
-    // Internal Signals — MIG Native Interface
-    // ================================================================
-    wire         mig_ui_clk;
-    wire         mig_ui_clk_sync_rst;
-    wire         mig_init_calib_complete;
-    wire         mig_mmcm_locked;
-    // Native app interface signals         //-------------------------------------------
-    reg  [  2:0] app_cmd;
-    reg  [ 27:0] app_addr;
-    reg          app_en;
-    wire         app_rdy;
-    // Write data is not used in this example, but you can connect it to your logic or a debug core like Chipscope/ILA.
-    reg  [127:0] app_wdf_data;
-    reg  [ 15:0] app_wdf_mask;
-    reg          app_wdf_wren;
-    reg          app_wdf_end;               //  Indicates last beat of write burst
+    //-----------------------------------------------------------------------------------
+    // Buffered clocks                      //-------------------------------------------
+    wire        clk_50m;                    // 50 MHz buffered
+    // PCIe                                 //-------------------------------------------
+    wire        pcie_refclk;                // 100 MHz PCIe (buffered)
+    // DDR2                                 //-------------------------------------------
+    wire         mig_ui_clk;                // From MIG user interface clock output
+    wire         mig_ui_clk_sync_rst;       // From MIG user interface clock domain reset
+    wire         mig_init_calib_complete;   // From MIG initialization and calibration complete
+    // MIG wrapper currently exported in this project does not provide mmcm_locked.
+    wire         sys_clk_200m_ibuf;         // 200 MHz differential clock after IBUFDS
+    wire         sys_clk_200m;              // 200 MHz global clock after BUFG
+    // Native app interface signals         //------------------------------------------
+    reg  [  2:0] app_cmd;                   // To MIG app_cmd input (0 = NOP, 1 = Read, 2 = Write, 3 = Reserved)
+    reg  [ 26:0] app_addr;                  // To MIG app_addr input
+    reg          app_en;                    // To MIG app_en input
+    wire         app_rdy;                   // From MIG app_rdy output
+    reg  [255:0] app_wdf_data;              // To MIG app_wdf_data input
+    reg  [ 31:0] app_wdf_mask;              // To MIG app_wdf_mask input (1 = ignore byte, 0 = write byte)
+    reg          app_wdf_wren;              // To MIG app_wdf_wren input (write data enable)
+    reg          app_wdf_end;               // Indicates last beat of write burst
     wire         app_wdf_rdy;               // Write data ready
     // Read data                            //-------------------------------------------
-    wire [127:0] app_rd_data;               // From MIG ddr2_dq input
+    wire [255:0] app_rd_data;               // From MIG ddr2_dq input
     wire         app_rd_data_valid;         // From MIG indicates read data is valid
     wire         app_rd_data_end;           // From MIG indicates last beat of read burst
     // Internal Signals — PCIe              //-------------------------------------------
@@ -131,82 +124,70 @@ module top_pcie_ddr2_sfp (
     wire         pcie_user_reset;           // From GTX Quad 116 user_reset_out
     wire         pcie_user_lnk_up;          // From GTX Quad 116 user_lnk_up
     // AXI Stream interface to/from PCIe DMA//-------------------------------------------
-    wire [63:0] m_axis_tx_tdata;            // To GTX Quad 116 s_axis_tx_tdata
-    wire [7:0]  m_axis_tx_tkeep;
-    wire        m_axis_tx_tvalid;
-    wire        m_axis_tx_tready;
-    wire        m_axis_tx_tlast;
-    // AXI Stream interface from PCIe DMA engine
-    wire [63:0] s_axis_rx_tdata;
-    wire [7:0]  s_axis_rx_tkeep;
-    wire        s_axis_rx_tvalid;
-    wire        s_axis_rx_tready;
-    wire        s_axis_rx_tlast;
+    wire [ 63:0] m_axis_tx_tdata;           // To GTX Quad 116 s_axis_tx_tdata
+    wire [  7:0] m_axis_tx_tkeep;           // To GTX Quad 116 s_axis_tx_tkeep
+    wire         m_axis_tx_tvalid;          // To GTX Quad 116 s_axis_tx_tvalid
+    wire         m_axis_tx_tready;          // From GTX Quad 116 s_axis_tx_tready
+    wire         m_axis_tx_tlast;           // To GTX Quad 116 s_axis_tx_tlast
+    // AXI Stream interface from PCIe DMA   //-------------------------------------------
+    wire [ 63:0] s_axis_rx_tdata;           // From GTX Quad 116 m_axis_rx_tdata
+    wire [  7:0] s_axis_rx_tkeep;           // From GTX Quad 116 m_axis_rx_tkeep
+    wire         s_axis_rx_tvalid;          // From GTX Quad 116 m_axis_rx_tvalid
+    wire         s_axis_rx_tready;          // To GTX Quad 116 m_axis_rx_tready
+    wire         s_axis_rx_tlast;           // From GTX Quad 116 m_axis_rx_tlast
+    // Configuration interface signals      //-------------------------------------------
+    wire         pcie_cfg_interrupt;        // To GTX Quad 116 cfg_interrupt
+    wire         pcie_cfg_interrupt_rdy;    // From GTX Quad 116 cfg_interrupt_rdy
+    // Internal Signals — SFP               //-------------------------------------------
+    wire        sfp_track_data;             // All lanes locked & matched
+    wire [  1:0] sfp_led_r;                 // From GTX example: ~LOS
+    wire [  1:0] sfp_led_g;                 // From GTX example: track status
+    // Heartbeat                            //-------------------------------------------
+    reg  [ 26:0] heartbeat_cnt = 0;         // ~0.75 Hz heartbeat for LED status    
 
-    wire        pcie_cfg_interrupt;
-    wire        pcie_cfg_interrupt_rdy;
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+    // Bridge Placeholder — PCIe ↔ DDR2             //-----------------------------------
+    assign m_axis_tx_tdata    = 64'd0;              // Tie off PCIe TX data (replace with your own TX path)
+    assign m_axis_tx_tkeep    = 8'd0;               // Tie off PCIe TX byte enable (replace with your own TX path)
+    assign m_axis_tx_tvalid   = 1'b0;               // Tie off PCIe TX valid (replace with your own TX path)
+    assign m_axis_tx_tlast    = 1'b0;               // Tie off PCIe TX last (replace with your own TX path)
+    assign s_axis_rx_tready   = 1'b1;               // Always ready to receive PCIe RX data (replace with your own RX path)
+    assign pcie_cfg_interrupt = 1'b0;               // Tie off PCIe configuration interrupt (replace with your own interrupt logic)
+    // SFP block is currently disabled, so force deterministic status signals.
+    assign sfp_track_data      = 1'b0;
+    assign sfp_led_r           = 2'b11;
+    assign sfp_led_g           = 2'b11;
+    // LED Status - SMD LEDs (active high)          //-----------------------------------
+    assign led_smd[0] = mig_init_calib_complete;    // D5  (D26) DDR2 calibration complete
+    assign led_smd[1] = pcie_user_lnk_up;           // D3  (D25) PCIe link up
+    assign led_smd[2] = ~mig_ui_clk_sync_rst;       // D6  (C26) MIG UI clock domain out of reset
+    assign led_smd[3] = heartbeat_cnt[26];          // D4  (C21) Heartbeat (~0.75 Hz)
+    assign led_smd[4] = sfp_track_data;             // D8  (G25) SFP track data (all lanes locked)
+    assign led_smd[5] = ~sfp_led_r[0];              // D7  (F25) SFP signal present (upper cage, ~LOS)
+    assign led_smd[6] = ~sfp_led_g[0];              // D10 (E26) SFP data lock (upper, from led_g)
+    assign led_smd[7] = ~sfp_led_g[1];              // D9  (E25) SFP data lock (lower, from led_g)    
+    // DIP LEDs (active low)                        //-----------------------------------
+    assign led_red1    = ~mig_init_calib_complete;  // red1    (E15) DDR2 calibration complete
+    assign led_yellow1 = ~pcie_user_lnk_up;         // yellow1 (E16) PCIe link up
+    assign led_red2    = ~sfp_track_data;           // red2    (E17) SFP track data
+    assign led_yellow2 = ~heartbeat_cnt[26];        // yellow2 (E18) Heartbeat
 
-    // ================================================================
-    // Internal Signals — SFP
-    // ================================================================
-    wire        sfp_track_data;              // All lanes locked & matched
-    wire [1:0]  sfp_led_r;                   // From GTX example: ~LOS
-    wire [1:0]  sfp_led_g;                   // From GTX example: track status
-
-    // Heartbeat
-    reg  [26:0] heartbeat_cnt = 0;
-
-    // ================================================================
-    // Clock Infrastructure
-    // ================================================================
-    // 50 MHz single-ended → buffered (for GTX stable clock + general logic)
-    IBUF u_ibuf_50m
-    (
-        .I              (sys_clk_50m),
-        .O              (clk_50m));
-
-
-    // ================================================================
-    // Bridge Placeholder — PCIe ↔ DDR2 (Native)
-    // ================================================================
 
     always @(*) begin
         app_cmd      = 3'b000;
-        app_addr     = 28'd0;
+        app_addr     = 27'd0;
         app_en       = 1'b0;
-        app_wdf_data = 128'd0;
-        app_wdf_mask = 16'h0000;
+        app_wdf_data = 256'd0;
+        app_wdf_mask = 32'h0000_0000;
         app_wdf_wren = 1'b0;
         app_wdf_end  = 1'b0;
     end
 
-    assign m_axis_tx_tdata    = 64'd0;
-    assign m_axis_tx_tkeep    = 8'd0;
-    assign m_axis_tx_tvalid   = 1'b0;
-    assign m_axis_tx_tlast    = 1'b0;
-    assign s_axis_rx_tready   = 1'b1;
-    assign pcie_cfg_interrupt = 1'b0;
-
-    // ================================================================
-    // LED Status
-    // ================================================================
-    //
-    // SMD LEDs (active high):
-    //   [0] D5  (D26) = DDR2 calibration complete
-    //   [1] D3  (D25) = PCIe link up
-    //   [2] D6  (C26) = MIG MMCM locked
-    //   [3] D4  (C21) = Heartbeat (~0.75 Hz)
-    //   [4] D8  (G25) = SFP track data (all lanes locked)
-    //   [5] D7  (F25) = SFP signal present (upper cage, ~LOS)
-    //   [6] D10 (E26) = SFP data lock (upper, from led_g)
-    //   [7] D9  (E25) = SFP data lock (lower, from led_g)
-    //
-    // DIP LEDs (active low):
-    //   red1    (E15) = DDR2 calibration complete
-    //   yellow1 (E16) = PCIe link up
-    //   red2    (E17) = SFP track data
-    //   yellow2 (E18) = Heartbeat
-
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
     always @(posedge mig_ui_clk) begin
         if (mig_ui_clk_sync_rst)
             heartbeat_cnt <= 27'd0;
@@ -214,24 +195,16 @@ module top_pcie_ddr2_sfp (
             heartbeat_cnt <= heartbeat_cnt + 27'd1;
     end
 
-    assign led_smd[0] = mig_init_calib_complete;
-    assign led_smd[1] = pcie_user_lnk_up;
-    assign led_smd[2] = mig_mmcm_locked;
-    assign led_smd[3] = heartbeat_cnt[26];
-    assign led_smd[4] = sfp_track_data;
-    assign led_smd[5] = ~sfp_led_r[0];               // led_r is active-low in exdes
-    assign led_smd[6] = ~sfp_led_g[0];               // led_g is active-low in exdes
-    assign led_smd[7] = ~sfp_led_g[1];
-
-    assign led_red1    = ~mig_init_calib_complete;
-    assign led_yellow1 = ~pcie_user_lnk_up;
-    assign led_red2    = ~sfp_track_data;
-    assign led_yellow2 = ~heartbeat_cnt[26];
-
-
-    // 200 MHz differential:
-    // Goes directly to MIG sys_clk_p/n. MIG "No Buffer" mode does
-    // its own IBUFGDS internally. Do NOT add another buffer here.
+    //-----------------------------------------------------------------------------------
+    // Moudule Instances
+    //-----------------------------------------------------------------------------------
+    // 50 MHz single-ended → buffered (for GTX stable clock + general logic)
+    IBUF u_ibuf_50m
+    (   //--------------------------------------//---------------------------------------------
+        //
+        //--------------------------------------//---------------------------------------------
+        .I              (sys_clk_50m),
+        .O              (clk_50m));
 
     // 156.25 MHz SFP reference clock:
     // Goes directly into gtwizard_0_exdes → gtwizard_0 IP which
@@ -248,62 +221,76 @@ module top_pcie_ddr2_sfp (
         .IB    ( pcie_refclk_n      ),
         .CEB   ( 1'b0               ));
 
-    // MIG DDR2 Controller — Native Interface
+    // 200 MHz differential DDR reference clock.
+    // MIG's IDELAYCTRL REFCLK must be driven from a clock buffer (BUFG),
+    // so use IBUFDS + BUFG instead of a GT reference clock primitive.
+    IBUFDS u_ddr2_refclk_ibuf
+    (   //------------------------------------------------//----------------------------
+        // 
+        //------------------------------------------------//----------------------------
+
+        .I     ( sys_clk_200m_p      ),
+        .IB    ( sys_clk_200m_n      ),
+        .O     ( sys_clk_200m_ibuf   ));
+
+    BUFG u_ddr2_refclk_bufg
+    (   .I     ( sys_clk_200m_ibuf   ),
+        .O     ( sys_clk_200m        ));
+
     mig_7series_0 u_mig
-    (   //-------------------------------------------------//----------------------------
-        // System clock / Reset                            // Direction, Size and Description
-        //-------------------------------------------------//----------------------------
-        .sys_clk_p              ( sys_clk_200m_p        ), // [ I][ 1] Differential system clock positive
-        .sys_clk_n              ( sys_clk_200m_n        ), // [ I][ 1] Differential system clock negative
-        .sys_rst                ( sw2                   ), // [ I][ 1] System reset 
+    (   //----------------------------------------------//-------------------------------
+        // System clock / Reset                         // Direction, Size and Description
+        //----------------------------------------------//----------------------------
+        .sys_clk_i           ( sys_clk_200m          ), // [ I][ 1] Differential system clock positive
+        .sys_rst             ( sw2                   ), // [ I][ 1] System reset 
         //-------------------------------------------------//----------------------------
         // DDR2 physical                                   // Direction, Size and Description
         //-------------------------------------------------//----------------------------
-        .ddr2_addr              ( ddr2_addr             ), // [ O][13] DDR2 address
-        .ddr2_ba                ( ddr2_ba               ), // [ O][ 3] DDR2 bank address
-        .ddr2_cas_n             ( ddr2_cas_n            ), // [ O][ 1] DDR2 column address strobe
-        .ddr2_ck_p              ( ddr2_ck_p             ), // [ O][ 2] DDR2 differential clock positive
-        .ddr2_ck_n              ( ddr2_ck_n             ), // [ O][ 2] DDR2 differential clock negative
-        .ddr2_cke               ( ddr2_cke              ), // [ O][ 2] DDR2 clock enable
-        .ddr2_cs_n              ( ddr2_cs_n             ), // [ O][ 2] DDR2 chip select
-        .ddr2_dm                ( ddr2_dm               ), // [ O][ 2] DDR2 data mask
-        .ddr2_dq                ( ddr2_dq               ), // [IO][16] DDR2 data
-        .ddr2_dqs_p             ( ddr2_dqs_p            ), // [IO][ 2] DDR2 data strobe positive
-        .ddr2_dqs_n             ( ddr2_dqs_n            ), // [IO][ 2] DDR2 data strobe negative
-        .ddr2_odt               ( ddr2_odt              ), // [ O][ 2] DDR2 on-die termination
-        .ddr2_ras_n             ( ddr2_ras_n            ), // [ O][ 1] DDR2 row address strobe
-        .ddr2_we_n              ( ddr2_we_n             ), // [ O][ 1] DDR2 write enable
-        //-------------------------------------------------//----------------------------
-        // Native app interface                            // Direction, Size and Description
-        //-------------------------------------------------//----------------------------
-        .app_addr               ( app_addr              ), // [ I][28] Application address
-        .app_cmd                ( app_cmd               ), // [ I][ 3] Application command (0 = NOP, 1 = Read, 2 = Write, 3 = Reserved)
-        .app_en                 ( app_en                ), // [ I][ 1] Application enable
-        .app_rdy                ( app_rdy               ), // [ O][ 1] Application ready
-        .app_wdf_data           ( app_wdf_data          ), // [ I][16] Write data
-        .app_wdf_end            ( app_wdf_end           ), // [ I][ 1] Write data end
-        .app_wdf_mask           ( app_wdf_mask          ), // [ I][16] Write data mask
-        .app_wdf_wren           ( app_wdf_wren          ), // [ I][ 1] Write data enable
-        .app_wdf_rdy            ( app_wdf_rdy           ), // [ O][ 1] Write data ready
-        .app_rd_data            ( app_rd_data           ), // [ O][16] Read data
-        .app_rd_data_end        ( app_rd_data_end       ), // [ O][ 1] Read data end
-        .app_rd_data_valid      ( app_rd_data_valid     ), // [ O][ 1] Read data valid
+        .ddr2_addr           ( ddr2_addr             ), // [ O][13] DDR2 address
+        .ddr2_ba             ( ddr2_ba               ), // [ O][ 3] DDR2 bank address
+        .ddr2_cas_n          ( ddr2_cas_n            ), // [ O][ 1] DDR2 column address strobe
+        .ddr2_ck_p           ( ddr2_ck_p             ), // [ O][ 2] DDR2 differential clock positive
+        .ddr2_ck_n           ( ddr2_ck_n             ), // [ O][ 2] DDR2 differential clock negative
+        .ddr2_cke            ( ddr2_cke              ), // [ O][ 2] DDR2 clock enable
+        .ddr2_cs_n           ( ddr2_cs_n             ), // [ O][ 2] DDR2 chip select
+        .ddr2_dm             ( ddr2_dm               ), // [ O][ 2] DDR2 data mask
+        .ddr2_dq             ( ddr2_dq               ), // [IO][16] DDR2 data
+        .ddr2_dqs_p          ( ddr2_dqs_p            ), // [IO][ 2] DDR2 data strobe positive
+        .ddr2_dqs_n          ( ddr2_dqs_n            ), // [IO][ 2] DDR2 data strobe negative
+        .ddr2_odt            ( ddr2_odt              ), // [ O][ 2] DDR2 on-die termination
+        .ddr2_ras_n          ( ddr2_ras_n            ), // [ O][ 1] DDR2 row address strobe
+        .ddr2_we_n           ( ddr2_we_n             ), // [ O][ 1] DDR2 write enable
+        //----------------------------------------------//----------------------------
+        // Native app interface                         // Direction, Size and Description
+        //----------------------------------------------//----------------------------
+        .app_addr            ( app_addr              ), // [ I][ 27] Application address
+        .app_cmd             ( app_cmd               ), // [ I][  3] Application command (0 = NOP, 1 = Read, 2 = Write, 3 = Reserved)
+        .app_en              ( app_en                ), // [ I][  1] Application enable
+        .app_rdy             ( app_rdy               ), // [ O][  1] Application ready
+        .app_wdf_data        ( app_wdf_data          ), // [ I][256] Write data
+        .app_wdf_end         ( app_wdf_end           ), // [ I][ 1] Write data end
+        .app_wdf_mask        ( app_wdf_mask          ), // [ I][ 32] Write data mask
+        .app_wdf_wren        ( app_wdf_wren          ), // [ I][ 1] Write data enable
+        .app_wdf_rdy         ( app_wdf_rdy           ), // [ O][ 1] Write data ready
+        .app_rd_data         ( app_rd_data           ), // [ O][256] Read data
+        .app_rd_data_end     ( app_rd_data_end       ), // [ O][ 1] Read data end
+        .app_rd_data_valid   ( app_rd_data_valid     ), // [ O][ 1] Read data valid
         //-------------------------------------------------//----------------------------
         // System commands (not used)                      // Direction, Size and Description
         //-------------------------------------------------//----------------------------
-        .app_sr_req             ( 1'b0                  ), // [ I][ 1] Self-refresh request
-        .app_ref_req            ( 1'b0                  ), // [ I][ 1] Refresh request
-        .app_zq_req             ( 1'b0                  ), // [ I][ 1] ZQ calibration request
-        .app_sr_active          (                       ), // [ O][ 1] Self-refresh active
-        .app_ref_ack            (                       ), // [ O][ 1] Refresh acknowledge
-        .app_zq_ack             (                       ), // [ O][ 1] ZQ calibration acknowledge
+        .app_sr_req          ( 1'b0                  ), // [ I][ 1] Self-refresh request
+        .app_ref_req         ( 1'b0                  ), // [ I][ 1] Refresh request
+        .app_zq_req          ( 1'b0                  ), // [ I][ 1] ZQ calibration request
+        .app_sr_active       (                       ), // [ O][ 1] Self-refresh active
+        .app_ref_ack         (                       ), // [ O][ 1] Refresh acknowledge
+        .app_zq_ack          (                       ), // [ O][ 1] ZQ calibration acknowledge
         //-------------------------------------------------//----------------------------
         // Clock, reset, status                            // Direction, Size and Description
         //-------------------------------------------------//----------------------------
-        .ui_clk                 ( mig_ui_clk            ), // [ O][ 1] User interface clock
-        .ui_clk_sync_rst        ( mig_ui_clk_sync_rst   ), // [ O][ 1] User interface clock domain reset
-        .init_calib_complete    ( mig_init_calib_complete),// [ O][ 1] Initialization and calibration complete
-        .mmcm_locked            ( mig_mmcm_locked       ));// [ O][ 1] MMCM lock status
+        .device_temp_i       ( 12'd0                ), // [ I][12] External device temperature (unused)
+        .ui_clk              ( mig_ui_clk            ), // [ O][ 1] User interface clock
+        .ui_clk_sync_rst     ( mig_ui_clk_sync_rst   ), // [ O][ 1] User interface clock domain reset
+        .init_calib_complete ( mig_init_calib_complete));// [ O][ 1] Initialization and calibration complete
 
 
     // PCIe Gen2 x4 Endpoint (GTX Quad 116)
@@ -311,15 +298,23 @@ module top_pcie_ddr2_sfp (
     (   //-------------------------------------------------//----------------------------
         // PCIe serial interface                           // Direction, Size and Description
         //-------------------------------------------------//----------------------------
-        .pci_exp_txp            ( pcie_txp              ), //
-        .pci_exp_txn            ( pcie_txn              ), //
-        .pci_exp_rxp            ( pcie_rxp              ), //
-        .pci_exp_rxn            ( pcie_rxn              ), //
+        .pci_exp_txp         ( pcie_txp              ), // [O][ 4] PCIe differential transmit positive (lanes 0..3)
+        .pci_exp_txn         ( pcie_txn              ), // [O][ 4] PCIe differential transmit negative (lanes 0..3)
+        .pci_exp_rxp         ( pcie_rxp              ), // [I][ 4] PCIe differential receive positive (lanes 0..3)
+        .pci_exp_rxn         ( pcie_rxn              ), // [I][ 4] PCIe differential receive negative (lanes 0..3)
+        .pipe_pclk_in        ( 1'b0                  ), // [I][ 1] PIPE clock (unused in this integration)
+        .pipe_rxusrclk_in    ( 1'b0                  ), // [I][ 1] PIPE RX user clock (unused)
+        .pipe_rxoutclk_in    ( 1'b0                  ), // [I][ 1] PIPE RX out clock
+        .pipe_dclk_in        ( 1'b0                  ), // [I][ 1] PIPE DRP clock (unused)
+        .pipe_userclk1_in    ( 1'b0                  ), // [I][ 1] PIPE user clock 1 (unused)
+        .pipe_userclk2_in    ( 1'b0                  ), // [I][ 1] PIPE user clock 2 (unused)
+        .pipe_oobclk_in      ( 1'b0                  ), // [I][ 1] PIPE out-of-band clock (unused)
+        .pipe_mmcm_lock_in   ( 1'b1                  ), // [I][ 1] PIPE MMCM lock
         //-------------------------------------------------//----------------------------
         // System signals                                  // Direction, Size and Description
         //-------------------------------------------------//----------------------------
         .sys_clk                ( pcie_refclk           ), // [I][ 1] System clock (100 MHz)
-        .sys_rst_n              ( pcie_perst_n          ), // [I][ 1] System reset, active low
+        .sys_rst_n              ( 1'b1                  ), // [I][ 1] System reset, active low (held deasserted)
         //-------------------------------------------------//----------------------------
         // User interface signals                          // Direction, Size and Description
         //-------------------------------------------------//----------------------------
@@ -339,26 +334,77 @@ module top_pcie_ddr2_sfp (
         // AXI Stream interface from DMA engine            // Direction, Size and Description
         //-------------------------------------------------//----------------------------
         .m_axis_rx_tdata        ( s_axis_rx_tdata       ), // [O][64] AXI Stream receive data
-        .m_axis_rx_tkeep        ( s_axis_rx_tkeep       ), // [O][ 8] AXI Stream receive byte enable
+        .m_axis_rx_tkeep       ( s_axis_rx_tkeep       ), // [O][ 8] AXI Stream receive byte enable
         .m_axis_rx_tvalid       ( s_axis_rx_tvalid      ), // [O][ 1] AXI Stream receive valid
         .m_axis_rx_tready       ( s_axis_rx_tready      ), // [I][ 1] AXI Stream receive ready
-        .m_axis_rx_tlast        ( s_axis_rx_tlast       ), // [O][ 1] AXI Stream receive last
-        .m_axis_rx_tuser        (                       ), // [O][ 4] AXI Stream receive user
+        .m_axis_rx_tlast     ( s_axis_rx_tlast       ), // [O][ 1] AXI Stream receive last
+        .m_axis_rx_tuser     (                       ), // [O][ 4] AXI Stream receive user
         //-------------------------------------------------//----------------------------
         // Configuration interface                         // Direction, Size and Description
         //-------------------------------------------------//----------------------------
-        .cfg_interrupt          ( pcie_cfg_interrupt    ), // [I][ 1] Configuration interrupt
-        .cfg_interrupt_rdy      ( pcie_cfg_interrupt_rdy), // [O][ 1] Configuration interrupt ready
-        .cfg_interrupt_assert   ( 1'b0                  ), // [O][ 1] Configuration interrupt assert
-        .cfg_interrupt_di       ( 8'd0                  ), // [O][ 8] Configuration interrupt data in
-        .cfg_turnoff_ok         ( 1'b0                  ), // [O][ 1] Configuration turnoff OK
-        .cfg_trn_pending        ( 1'b0                  ), // [O][ 1] Configuration transaction pending
-        .cfg_pm_wake            ( 1'b0                  ), // [O][ 1] Configuration power management wake
-        .cfg_dsn                ( 64'd0                 ), // [O][64] Configuration device serial number
-        .fc_sel                 ( 3'd0                  ), // [O][ 3] Flow control select
-        .tx_cfg_gnt             ( 1'b1                  ), // [O][ 1] Transmit configuration grant
-        .rx_np_ok               ( 1'b1                  ), // [O][ 1] Receive non-posted OK
-        .rx_np_req              ( 1'b1                  ));// [O][ 1] Receive non-posted request
+        .cfg_mgmt_di         ( 32'd0                 ), // [I][32] Configuration management write data
+        .cfg_mgmt_byte_en    (  4'd0                 ), // [I][ 4] Configuration management byte enables
+        .cfg_mgmt_dwaddr     ( 10'd0                 ), // [I][10] Configuration management address
+        .cfg_mgmt_wr_en      ( 1'b0                  ), // [I][ 1] Configuration management write enable
+        .cfg_mgmt_rd_en      ( 1'b0                  ), // [I][ 1] Configuration management read enable
+        .cfg_mgmt_wr_readonly( 1'b0                  ), // [I][ 1] Configuration management readonly write enable
+        .cfg_err_ecrc        ( 1'b0                  ), // [I][ 1] ECRC error
+        .cfg_err_ur          ( 1'b0                  ), // [I][ 1] Unsupported request error
+        .cfg_err_cpl_timeout ( 1'b0                  ), // [I][ 1] Completion timeout error
+        .cfg_err_cpl_unexpect( 1'b0                  ), // [I][ 1] Unexpected completion error
+        .cfg_err_cpl_abort   ( 1'b0                  ), // [I][ 1] Completion abort error
+        .cfg_err_posted      ( 1'b0                  ), // [I][ 1] Posted error
+        .cfg_err_cor         ( 1'b0                  ), // [I][ 1] Correctable error
+        .cfg_err_atomic_egress_blocked( 1'b0         ), // [I][ 1] Atomic egress blocked
+        .cfg_err_internal_cor( 1'b0                  ), // [I][ 1] Internal correctable error
+        .cfg_err_malformed   ( 1'b0                  ), // [I][ 1] Malformed TLP error
+        .cfg_err_mc_blocked  ( 1'b0                  ), // [I][ 1] MC blocked error
+        .cfg_err_poisoned    ( 1'b0                  ), // [I][ 1] Poisoned TLP error
+        .cfg_err_norecovery  ( 1'b0                  ), // [I][ 1] No-recovery error
+        .cfg_err_tlp_cpl_header( 48'd0               ), // [I][48] Completion header for error reporting
+        .cfg_err_locked      ( 1'b0                  ), // [I][ 1] Locked transaction error
+        .cfg_err_acs         ( 1'b0                  ), // [I][ 1] ACS error
+        .cfg_err_internal_uncor( 1'b0                ), // [I][ 1] Internal uncorrectable error
+        .cfg_interrupt       ( pcie_cfg_interrupt    ), // [I][ 1] Configuration interrupt
+        .cfg_interrupt_rdy   ( pcie_cfg_interrupt_rdy), // [O][ 1] Configuration interrupt ready
+        .cfg_interrupt_assert( 1'b0                  ), // [O][ 1] Configuration interrupt assert
+        .cfg_interrupt_di    ( 8'd0                  ), // [O][ 8] Configuration interrupt data in
+        .cfg_interrupt_stat  ( 1'b0                  ), // [I][ 1] Configuration interrupt status
+        .cfg_pciecap_interrupt_msgnum( 5'd0          ), // [I][ 5] MSI/MSI-X message number
+        .cfg_turnoff_ok      ( 1'b0                  ), // [O][ 1] Configuration turnoff OK
+        .cfg_trn_pending     ( 1'b0                  ), // [O][ 1] Configuration transaction pending
+        .cfg_pm_halt_aspm_l0s( 1'b0                  ), // [I][ 1] Halt ASPM L0s
+        .cfg_pm_halt_aspm_l1 ( 1'b0                  ), // [I][ 1] Halt ASPM L1
+        .cfg_pm_force_state_en( 1'b0                 ), // [I][ 1] Force power state enable
+        .cfg_pm_force_state  ( 2'd0                  ), // [I][ 2] Forced power state
+        .cfg_pm_wake         ( 1'b0                  ), // [O][ 1] Configuration power management wake
+        .cfg_pm_send_pme_to  ( 1'b0                  ), // [I][ 1] PME_TO send request
+        .cfg_dsn             ( 64'd0                 ), // [O][64] Configuration device serial number
+        .cfg_ds_bus_number   ( 8'd0                  ), // [I][ 8] Downstream bus number
+        .cfg_ds_device_number( 5'd0                  ), // [I][ 5] Downstream device number
+        .cfg_ds_function_number( 3'd0                ), // [I][ 3] Downstream function number
+        .cfg_mgmt_wr_rw1c_as_rw( 1'b0                ), // [I][ 1] Treat RW1C as RW for cfg mgmt writes
+        .fc_sel              ( 3'd0                  ), // [O][ 3] Flow control select
+        .tx_cfg_gnt          ( 1'b1                  ), // [O][ 1] Transmit configuration grant
+        .rx_np_ok            ( 1'b1                  ), // [O][ 1] Receive non-posted OK
+        .rx_np_req           ( 1'b1                  ), // [O][ 1] Receive non-posted request
+        .pl_directed_link_change( 2'd0              ), // [I][ 2] Directed link change
+        .pl_directed_link_width( 2'd0               ), // [I][ 2] Directed link width
+        .pl_directed_link_speed( 1'b0               ), // [I][ 1] Directed link speed
+        .pl_directed_link_auton( 1'b0               ), // [I][ 1] Directed link autonomous change
+        .pl_upstream_prefer_deemph( 1'b0            ), // [I][ 1] Upstream prefer de-emphasis
+        .pl_transmit_hot_rst ( 1'b0                  ), // [I][ 1] Transmit hot reset
+        .pl_downstream_deemph_source( 1'b0          ), // [I][ 1] Downstream de-emphasis source
+        .cfg_err_aer_headerlog( 128'd0              ), // [I][128] AER header log
+        .cfg_aer_interrupt_msgnum( 5'd0             ), // [I][ 5] AER interrupt message number
+        .pipe_mmcm_rst_n     ( 1'b1                  ), // [I][ 1] PIPE MMCM reset, active low
+        .pcie_drp_clk        ( 1'b0                  ), // [I][ 1] PCIe DRP clock (unused)
+        .pcie_drp_en         ( 1'b0                  ), // [I][ 1] PCIe DRP enable
+        .pcie_drp_we         ( 1'b0                  ), // [I][ 1] PCIe DRP write enable
+        .pcie_drp_addr       ( 9'd0                  ), // [I][ 9] PCIe DRP address
+        .pcie_drp_di         ( 16'd0                 ), // [I][16] PCIe DRP write data
+        .pcie_drp_do         (                       ), // [O][16] PCIe DRP read data
+        .pcie_drp_rdy        (                       )); // [O][ 1] PCIe DRP ready
 
     // 3. SFP Optical — GTX Quad 115 (CPRI 2.5 Gbps)
     // Uses the modified gtwizard_0_exdes with:
@@ -371,40 +417,40 @@ module top_pcie_ddr2_sfp (
     // received data. sfp_track_data goes high when all lanes lock.
     // For real applications, replace the frame_gen/frame_check with
     // your own TX/RX data path.
-    gtwizard_0_exdes
-    #(  //------------------------------------------------//----------------------------
-        // Parmaeters                                     // Descriptions
-        //------------------------------------------------//----------------------------
-        .EXAMPLE_SIM_GTRESET_SPEEDUP ("TRUE"),
-        .STABLE_CLOCK_PERIOD         (20)        // 50 MHz = 20 ns
-    ) u_sfp
-    (
-        // Stable clock (50 MHz, pre-buffered)
-        .stable_clk_in          (clk_50m),
-        //-------------------------------------------------//----------------------------
-        // SFP cage control                                // Direction, Size and Description
-        //-------------------------------------------------//----------------------------
-        .TX_FAULT               ({sfp_lower_tx_fault, sfp_upper_tx_fault}),
-        .TX_DISABLE             ({sfp_lower_tx_disable, sfp_upper_tx_disable}),
-        .LOS                    ({sfp_lower_los, sfp_upper_los}),
-        //-------------------------------------------------//----------------------------
-        // Status LEDs from GTX example                    // Direction, Size and Description
-        //-------------------------------------------------//----------------------------
-        .led_r                  ( sfp_led_r             ), // From GTX example: ~LOS
-        .led_g                  ( sfp_led_g             ), // From GTX example: track status
+    // gtwizard_0_exdes
+    // #(  //------------------------------------------------//----------------------------
+    //     // Parmaeters                                     // Descriptions
+    //     //------------------------------------------------//----------------------------
+    //     .EXAMPLE_SIM_GTRESET_SPEEDUP ("TRUE"),
+    //     .STABLE_CLOCK_PERIOD         (20)        // 50 MHz = 20 ns
+    // ) u_sfp
+    // (
+    //     // Stable clock (50 MHz, pre-buffered)
+    //     .stable_clk_in          (clk_50m),
+    //     //-------------------------------------------------//----------------------------
+    //     // SFP cage control                                // Direction, Size and Description
+    //     //-------------------------------------------------//----------------------------
+    //     .TX_FAULT               ({sfp_lower_tx_fault, sfp_upper_tx_fault}),
+    //     .TX_DISABLE             ({sfp_lower_tx_disable, sfp_upper_tx_disable}),
+    //     .LOS                    ({sfp_lower_los, sfp_upper_los}),
+    //     //-------------------------------------------------//----------------------------
+    //     // Status LEDs from GTX example                    // Direction, Size and Description
+    //     //-------------------------------------------------//----------------------------
+    //     .led_r                  ( sfp_led_r             ), // From GTX example: ~LOS
+    //     .led_g                  ( sfp_led_g             ), // From GTX example: track status
 
-        // 156.25 MHz GTX reference clock (H6/H5)
-        .Q0_CLK1_GTREFCLK_PAD_P_IN (sfp_refclk_p),
-        .Q0_CLK1_GTREFCLK_PAD_N_IN (sfp_refclk_n),
+    //     // 156.25 MHz GTX reference clock (H6/H5)
+    //     .Q0_CLK1_GTREFCLK_PAD_P_IN (sfp_refclk_p),
+    //     .Q0_CLK1_GTREFCLK_PAD_N_IN (sfp_refclk_n),
 
-        // Track data status
-        .TRACK_DATA_OUT         (sfp_track_data),
+    //     // Track data status
+    //     .TRACK_DATA_OUT         (sfp_track_data),
 
-        // GTX serial lanes (Quad 115)
-        .RXP_IN                 (sfp_rxp),
-        .RXN_IN                 (sfp_rxn),
-        .TXP_OUT                (sfp_txp),
-        .TXN_OUT                (sfp_txn)
-    );
+    //     // GTX serial lanes (Quad 115)
+    //     .RXP_IN                 (sfp_rxp),
+    //     .RXN_IN                 (sfp_rxn),
+    //     .TXP_OUT                (sfp_txp),
+    //     .TXN_OUT                (sfp_txn)
+    // );
 
 endmodule
