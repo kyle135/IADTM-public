@@ -1,0 +1,40 @@
+PROJECT := XCK70T
+PROJECT_FILE := $(PROJECT).xpr
+VIVADO ?= /NAS/tools/Xilinx/Vivado/2023.2/bin/vivado
+VIVADO_BATCH := $(VIVADO) -mode batch -nojournal -nolog -notrace -source build.tcl
+
+.PHONY: all build synth pnr impl bit clean help
+
+all: bit
+
+build: bit
+
+synth: $(PROJECT_FILE)
+	$(VIVADO_BATCH) -tclargs synth
+
+pnr impl: $(PROJECT_FILE)
+	$(VIVADO_BATCH) -tclargs pnr
+
+bit: $(PROJECT_FILE)
+	$(VIVADO_BATCH) -tclargs bit
+
+clean:
+	rm -rf .Xil
+	rm -rf $(PROJECT).cache
+	rm -rf $(PROJECT).gen
+	rm -rf $(PROJECT).hw
+	rm -rf $(PROJECT).ip_user_files
+	rm -rf $(PROJECT).runs
+	rm -rf $(PROJECT).sim
+	rm -f vivado.jou vivado.log vivado_pid*.str
+
+help:
+	@printf '%s\n' \
+	  'Targets:' \
+	  '  make synth  - run Vivado synthesis (synth_1)' \
+	  '  make pnr    - run implementation through route_design (impl_1)' \
+	  '  make bit    - build bitstream (impl_1 -> write_bitstream)' \
+	  '  make clean  - remove Vivado-generated build artifacts' \
+	  '' \
+	  'Variables:' \
+	  '  VIVADO=/path/to/vivado'
