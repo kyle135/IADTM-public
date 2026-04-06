@@ -5,8 +5,8 @@ MAKEFILE_DIRECTORY           := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY           := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-SIMPLEDUALPORTMEMORY_HDL_DIRECTORY         := $(abspath $(IADTM_IP_DIRECTORY)/units/Memory/simple_dual_port_memory/hdl)
-SIMPLEDUALPORTMEMORY_HDL_INCLUDE           := $(abspath $(IADTM_IP_DIRECTORY)/units/Memory/simple_dual_port_memory/inc)
+SIMPLEDUALPORTMEMORY_HDL_DIRECTORY         := $(abspath $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/hdl)
+SIMPLEDUALPORTMEMORY_HDL_INCLUDE           := $(abspath $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/inc)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_INCLUDE   += $(SIMPLEDUALPORTMEMORY_HDL_INCLUDE)

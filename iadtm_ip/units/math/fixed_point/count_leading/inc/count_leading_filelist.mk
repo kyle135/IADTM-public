@@ -21,11 +21,11 @@ COUNTLEADING_TOPS := \
 
 #----------------------------------------------------------------------------------------
 # Specific C-Model (DPI) Includes
-ALL_C_INCLUDE += $(COUNTLEADING_HVL_DIRECTORY)/CModel
+ALL_C_INCLUDE += $(COUNTLEADING_HVL_DIRECTORY)/c_model
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
-    $(COUNTLEADING_HVL_DIRECTORY)/CModel/count_leading.c
+    $(COUNTLEADING_HVL_DIRECTORY)/c_model/count_leading.c
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
@@ -41,7 +41,7 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
-    $(COUNTLEADING_HVL_DIRECTORY)/Interface/src/count_leading_interface.sv \
+    $(COUNTLEADING_HVL_DIRECTORY)/interface/src/count_leading_interface.sv \
     $(COUNTLEADING_HVL_DIRECTORY)/count_leading_hdl_pkg.sv \
     $(COUNTLEADING_HVL_DIRECTORY)/count_leading_zeros_tb.sv
 #----------------------------------------------------------------------------------------

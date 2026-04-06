@@ -23,9 +23,9 @@ COMPARE_TOPS := \
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
-    $(COMPARE_HVL_DIRECTORY)/CModel/compare.c
+    $(COMPARE_HVL_DIRECTORY)/c_model/compare.c
 ALL_C_INCLUDE += \
-    $(COMPARE_HVL_DIRECTORY)/CModel
+    $(COMPARE_HVL_DIRECTORY)/c_model
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
@@ -38,6 +38,6 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
 ALL_VERILOG_HVL_FILES += \
-    $(COMPARE_HVL_DIRECTORY)/Interface/src/compare_interface.sv \
+    $(COMPARE_HVL_DIRECTORY)/interface/src/compare_interface.sv \
     $(COMPARE_HVL_DIRECTORY)/compare_hdl_pkg.sv \
     $(COMPARE_HVL_DIRECTORY)/compare_tb.sv

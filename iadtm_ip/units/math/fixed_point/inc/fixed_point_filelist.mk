@@ -25,11 +25,11 @@ FIXEDPOINT_HVL_DIRECTORY := $(abspath $(FIXEDPOINT_DIRECTORY)/hvl)
 FIXEDPOINT_INCLUDE       := $(abspath $(FIXEDPOINT_DIRECTORY)/inc)
 #----------------------------------------------------------------------------------------
 # Specific C-Model (DPI) Includes
-ALL_C_INCLUDE += $(FIXEDPOINT_HVL_DIRECTORY)/CModel
+ALL_C_INCLUDE += $(FIXEDPOINT_HVL_DIRECTORY)/c_model
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
-    $(FIXEDPOINT_HVL_DIRECTORY)/CModel/fixed_point.c
+    $(FIXEDPOINT_HVL_DIRECTORY)/c_model/fixed_point.c
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(FIXEDPOINT_INCLUDE)
@@ -50,14 +50,14 @@ ALL_VERILOG_HDL_FILES += \
 # fixed_point_add_subtract — full UVM testbench (custom interface + scoreboard)
 #   FIXEDPOINT_ADDSUBTRACT_TOPS := fixed_point_add_subtract_tb
 #   ALL_VERILOG_HVL_FILES += \
-#       $(FIXEDPOINT_HVL_DIRECTORY)/Interface/src/fixed_point_add_subtract_interface.sv \
+#       $(FIXEDPOINT_HVL_DIRECTORY)/interface/src/fixed_point_add_subtract_interface.sv \
 #       $(FIXEDPOINT_HVL_DIRECTORY)/fixed_point_add_subtract_hdl_pkg.sv \
 #       $(FIXEDPOINT_HVL_DIRECTORY)/fixed_point_add_subtract_tb.sv
 #
 # FixedPointCountLeading — full UVM testbench (dual-DUT CLZ + CLO)
 #   FIXEDPOINT_COUNTLEADING_TOPS := fixed_point_count_leading_tb
 #   ALL_VERILOG_HVL_FILES += \
-#       $(FIXEDPOINT_HVL_DIRECTORY)/Interface/src/fixed_point_count_leading_interface.sv \
+#       $(FIXEDPOINT_HVL_DIRECTORY)/interface/src/fixed_point_count_leading_interface.sv \
 #       $(FIXEDPOINT_HVL_DIRECTORY)/fixed_point_count_leading_hdl_pkg.sv \
 #       $(FIXEDPOINT_HVL_DIRECTORY)/fixed_point_count_leading_tb.sv
 #

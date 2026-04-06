@@ -12,7 +12,7 @@ APBMEMORY_HVL_DIRECTORY := $(abspath $(APBMEMORY_DIRECTORY)/hvl)
 APBMEMORY_INCLUDE := $(abspath $(APBMEMORY_DIRECTORY)/inc)
 #----------------------------------------------------------------------------------------
 # Include submodules
-include $(IADTM_IP_DIRECTORY)/units/Memory/SimpleMemory/inc/SimpleMemory_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/inc/simple_dual_port_memory_filelist.mk
 # Specific C-Model (DPI) Includes
 ALL_C_INCLUDE += 
 #----------------------------------------------------------------------------------------

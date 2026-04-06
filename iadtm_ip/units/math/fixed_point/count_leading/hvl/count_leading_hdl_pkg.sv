@@ -12,15 +12,15 @@ package count_leading_hdl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
-    `include "hvl/Config/src/count_leading_config.svh"
-    `include "hvl/SequenceItems/src/count_leading_sequence_item.svh"
-    `include "hvl/Sequence/src/count_leading_sequence.svh"
-    `include "hvl/Sequencer/src/count_leading_sequencer.svh"
-    `include "hvl/Monitor/src/count_leading_monitor.svh"
-    `include "hvl/Driver/src/count_leading_driver.svh"
-    `include "hvl/Agent/src/count_leading_agent.svh"
-    `include "hvl/ScoreBoard/src/count_leading_score_board.svh"
-    `include "hvl/Environment/src/count_leading_environment.svh"
-    `include "hvl/Test/src/count_leading_test.svh"
+    `include "config/src/count_leading_config.svh"
+    `include "sequence_items/src/count_leading_sequence_item.svh"
+    `include "sequence/src/count_leading_sequence.svh"
+    `include "sequencer/src/count_leading_sequencer.svh"
+    `include "monitor/src/count_leading_monitor.svh"
+    `include "driver/src/count_leading_driver.svh"
+    `include "agent/src/count_leading_agent.svh"
+    `include "score_board/src/count_leading_score_board.svh"
+    `include "environment/src/count_leading_environment.svh"
+    `include "test/src/count_leading_test.svh"
 
 endpackage : count_leading_hdl_pkg
