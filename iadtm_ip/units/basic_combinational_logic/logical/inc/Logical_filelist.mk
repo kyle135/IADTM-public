@@ -22,17 +22,17 @@ export LOGICAL_TOPS                   := \
 
 ALL_VERILOG_INCLUDE += \
     $(LOGICAL_DIRECTORY) \
-    $(LOGICAL_HVL_DIRECTORY)/SequenceItems/src \
-    $(LOGICAL_HVL_DIRECTORY)/Config/src \
-    $(LOGICAL_HVL_DIRECTORY)/Sequence/src \
-    $(LOGICAL_HVL_DIRECTORY)/Sequencer/src \
-    $(LOGICAL_HVL_DIRECTORY)/Monitor/src \
-    $(LOGICAL_HVL_DIRECTORY)/Driver/src \
-    $(LOGICAL_HVL_DIRECTORY)/Predictor/src \
-    $(LOGICAL_HVL_DIRECTORY)/Agent/src \
-    $(LOGICAL_HVL_DIRECTORY)/ScoreBoard/src \
-    $(LOGICAL_HVL_DIRECTORY)/Environment/src \
-    $(LOGICAL_HVL_DIRECTORY)/Test/src
+    $(LOGICAL_HVL_DIRECTORY)/sequence_items/src \
+    $(LOGICAL_HVL_DIRECTORY)/config/src \
+    $(LOGICAL_HVL_DIRECTORY)/sequence/src \
+    $(LOGICAL_HVL_DIRECTORY)/sequencer/src \
+    $(LOGICAL_HVL_DIRECTORY)/monitor/src \
+    $(LOGICAL_HVL_DIRECTORY)/driver/src \
+    $(LOGICAL_HVL_DIRECTORY)/predictor/src \
+    $(LOGICAL_HVL_DIRECTORY)/agent/src \
+    $(LOGICAL_HVL_DIRECTORY)/score_board/src \
+    $(LOGICAL_HVL_DIRECTORY)/environment/src \
+    $(LOGICAL_HVL_DIRECTORY)/test/src
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
@@ -78,6 +78,6 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
-    $(LOGICAL_HVL_DIRECTORY)/Interface/src/logical_interface.sv \
+    $(LOGICAL_HVL_DIRECTORY)/interface/src/logical_interface.sv \
     $(LOGICAL_HVL_DIRECTORY)/logical_hvl_pkg.sv \
-    $(LOGICAL_HVL_DIRECTORY)/logical_tb.sv
+    $(LOGICAL_HVL_DIRECTORY)/Logical_tb.sv

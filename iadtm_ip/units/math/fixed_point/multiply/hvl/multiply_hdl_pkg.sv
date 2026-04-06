@@ -12,15 +12,15 @@ package multiply_hdl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
-    `include "hvl/Config/src/multiply_config.svh"
-    `include "hvl/SequenceItems/src/multiply_sequence_item.svh"
-    `include "hvl/Sequence/src/multiply_sequence.svh"
-    `include "hvl/Sequencer/src/multiply_sequencer.svh"
-    `include "hvl/Monitor/src/multiply_monitor.svh"
-    `include "hvl/Driver/src/multiply_driver.svh"
-    `include "hvl/Agent/src/multiply_agent.svh"
-    `include "hvl/ScoreBoard/src/multiply_score_board.svh"
-    `include "hvl/Environment/src/multiply_environment.svh"
-    `include "hvl/Test/src/multiply_test.svh"
+    `include "config/src/multiply_config.svh"
+    `include "sequence_items/src/multiply_sequence_item.svh"
+    `include "sequence/src/multiply_sequence.svh"
+    `include "sequencer/src/multiply_sequencer.svh"
+    `include "monitor/src/multiply_monitor.svh"
+    `include "driver/src/multiply_driver.svh"
+    `include "agent/src/multiply_agent.svh"
+    `include "score_board/src/multiply_score_board.svh"
+    `include "environment/src/multiply_environment.svh"
+    `include "test/src/multiply_test.svh"
 
 endpackage : multiply_hdl_pkg

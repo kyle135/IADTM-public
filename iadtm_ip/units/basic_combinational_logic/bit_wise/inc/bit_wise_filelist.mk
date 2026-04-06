@@ -74,5 +74,4 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
     $(BIT_WISE_HVL_DIRECTORY)/interface/src/bit_wise_interface.sv \
-    $(BIT_WISE_HVL_DIRECTORY)/bit_wise_hvl_pkg.sv \
-    $(BIT_WISE_HVL_DIRECTORY)/bit_wise_tb.sv
+    $(BIT_WISE_HVL_DIRECTORY)/bit_wise_hvl_pkg.sv
