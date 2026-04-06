@@ -26,11 +26,11 @@ DIVIDE_TOPS := \
 
 #----------------------------------------------------------------------------------------
 # Specific C-Model (DPI) Includes
-ALL_C_INCLUDE += $(DIVIDE_HVL_DIRECTORY)/CModel
+ALL_C_INCLUDE += $(DIVIDE_HVL_DIRECTORY)/c_model
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
-    $(DIVIDE_HVL_DIRECTORY)/CModel/divide.c
+    $(DIVIDE_HVL_DIRECTORY)/c_model/divide.c
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
@@ -45,7 +45,7 @@ ALL_VERILOG_HDL_FILES     += \
 # Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES      += \
-    $(DIVIDE_HVL_DIRECTORY)/Interface/src/divide_interface.sv \
+    $(DIVIDE_HVL_DIRECTORY)/interface/src/divide_interface.sv \
     $(DIVIDE_HVL_DIRECTORY)/divide_hdl_pkg.sv \
     $(DIVIDE_HVL_DIRECTORY)/divide_tb.sv
 #----------------------------------------------------------------------------------------

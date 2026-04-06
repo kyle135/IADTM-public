@@ -17,15 +17,15 @@ package fixed_point_count_leading_hdl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
-    `include "hvl/Config/src/fixed_point_count_leading_config.svh"
-    `include "hvl/SequenceItems/src/fixed_point_count_leading_sequence_item.svh"
-    `include "hvl/Sequence/src/fixed_point_count_leading_sequence.svh"
-    `include "hvl/Sequencer/src/fixed_point_count_leading_sequencer.svh"
-    `include "hvl/Monitor/src/fixed_point_count_leading_monitor.svh"
-    `include "hvl/Driver/src/fixed_point_count_leading_driver.svh"
-    `include "hvl/Agent/src/fixed_point_count_leading_agent.svh"
-    `include "hvl/ScoreBoard/src/fixed_point_count_leading_score_board.svh"
-    `include "hvl/Environment/src/fixed_point_count_leading_environment.svh"
-    `include "hvl/Test/src/fixed_point_count_leading_test.svh"
+    `include "config/src/fixed_point_count_leading_config.svh"
+    `include "sequence_items/src/fixed_point_count_leading_sequence_item.svh"
+    `include "sequence/src/fixed_point_count_leading_sequence.svh"
+    `include "sequencer/src/fixed_point_count_leading_sequencer.svh"
+    `include "monitor/src/fixed_point_count_leading_monitor.svh"
+    `include "driver/src/fixed_point_count_leading_driver.svh"
+    `include "agent/src/fixed_point_count_leading_agent.svh"
+    `include "score_board/src/fixed_point_count_leading_score_board.svh"
+    `include "environment/src/fixed_point_count_leading_environment.svh"
+    `include "test/src/fixed_point_count_leading_test.svh"
 
 endpackage : fixed_point_count_leading_hdl_pkg

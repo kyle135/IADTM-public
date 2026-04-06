@@ -22,56 +22,32 @@ export UNARY_TOPS                   := \
 
 ALL_VERILOG_INCLUDE += \
     $(UNARY_DIRECTORY) \
-    $(UNARY_HVL_DIRECTORY)/SequenceItems/src \
-    $(UNARY_HVL_DIRECTORY)/Config/src \
-    $(UNARY_HVL_DIRECTORY)/Sequence/src \
-    $(UNARY_HVL_DIRECTORY)/Sequencer/src \
-    $(UNARY_HVL_DIRECTORY)/Monitor/src \
-    $(UNARY_HVL_DIRECTORY)/Driver/src \
-    $(UNARY_HVL_DIRECTORY)/Predictor/src \
-    $(UNARY_HVL_DIRECTORY)/Agent/src \
-    $(UNARY_HVL_DIRECTORY)/ScoreBoard/src \
-    $(UNARY_HVL_DIRECTORY)/Environment/src \
-    $(UNARY_HVL_DIRECTORY)/Test/src
+    $(UNARY_HVL_DIRECTORY)/sequence_items/src \
+    $(UNARY_HVL_DIRECTORY)/config/src \
+    $(UNARY_HVL_DIRECTORY)/sequence/src \
+    $(UNARY_HVL_DIRECTORY)/sequencer/src \
+    $(UNARY_HVL_DIRECTORY)/monitor/src \
+    $(UNARY_HVL_DIRECTORY)/driver/src \
+    $(UNARY_HVL_DIRECTORY)/predictor/src \
+    $(UNARY_HVL_DIRECTORY)/agent/src \
+    $(UNARY_HVL_DIRECTORY)/score_board/src \
+    $(UNARY_HVL_DIRECTORY)/environment/src \
+    $(UNARY_HVL_DIRECTORY)/test/src
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
 # • &  ~&  |  ~|  ^  ~^  ^~
 ALL_VERILOG_HDL_FILES += \
-    $(UNARY_HDL_DIRECTORY)/BehavioralUnaryAND.sv \
-    $(UNARY_HDL_DIRECTORY)/BehavioralUnaryNAND.sv \
-    $(UNARY_HDL_DIRECTORY)/BehavioralUnaryNOR.sv \
-    $(UNARY_HDL_DIRECTORY)/BehavioralUnaryNXOR.sv \
-    $(UNARY_HDL_DIRECTORY)/BehavioralUnaryOR.sv \
-    $(UNARY_HDL_DIRECTORY)/BehavioralUnaryXNOR.sv \
-    $(UNARY_HDL_DIRECTORY)/BehavioralUnaryXOR.sv \
-    $(UNARY_HDL_DIRECTORY)/DataFlowUnaryAND.sv \
-    $(UNARY_HDL_DIRECTORY)/DataFlowUnaryNAND.sv \
-    $(UNARY_HDL_DIRECTORY)/DataFlowUnaryNOR.sv \
-    $(UNARY_HDL_DIRECTORY)/DataFlowUnaryNXOR.sv \
-    $(UNARY_HDL_DIRECTORY)/DataFlowUnaryOR.sv \
-    $(UNARY_HDL_DIRECTORY)/DataFlowUnaryXNOR.sv \
-    $(UNARY_HDL_DIRECTORY)/DataFlowUnaryXOR.sv \
-    $(UNARY_HDL_DIRECTORY)/StructuralUnaryAND.sv \
-    $(UNARY_HDL_DIRECTORY)/StructuralUnaryNAND.sv \
-    $(UNARY_HDL_DIRECTORY)/StructuralUnaryNOR.sv \
-    $(UNARY_HDL_DIRECTORY)/StructuralUnaryNXOR.sv \
-    $(UNARY_HDL_DIRECTORY)/StructuralUnaryOR.sv \
-    $(UNARY_HDL_DIRECTORY)/StructuralUnaryXNOR.sv \
-    $(UNARY_HDL_DIRECTORY)/StructuralUnaryXOR.sv \
-    $(UNARY_HDL_DIRECTORY)/UnaryAND.sv \
-    $(UNARY_HDL_DIRECTORY)/UnaryNAND.sv \
-    $(UNARY_HDL_DIRECTORY)/UnaryNOR.sv \
-    $(UNARY_HDL_DIRECTORY)/UnaryNXOR.sv \
-    $(UNARY_HDL_DIRECTORY)/UnaryOR.sv \
-    $(UNARY_HDL_DIRECTORY)/UnaryXNOR.sv \
-    $(UNARY_HDL_DIRECTORY)/UnaryXOR.sv
+    $(UNARY_HDL_DIRECTORY)/behavioral_unary_and.sv \
+    $(UNARY_HDL_DIRECTORY)/behavioral_unary_nand.sv \
+    $(UNARY_HDL_DIRECTORY)/behavioral_unary_nor.sv \
+    $(UNARY_HDL_DIRECTORY)/behavioral_unary_nxor.sv \
+    $(UNARY_HDL_DIRECTORY)/behavioral_unary_or.sv \
+    $(UNARY_HDL_DIRECTORY)/behavioral_unary_xnor.sv \
+    $(UNARY_HDL_DIRECTORY)/behavioral_unary_xor.sv
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
-ALL_VERILOG_HVL_FILES += \
-	$(UNARY_HVL_DIRECTORY)/Interface/src/UnaryInterface.sv \
-	$(UNARY_HVL_DIRECTORY)/UnaryHVL_pkg.sv \
-	$(UNARY_HVL_DIRECTORY)/Unary_tb.sv
+
