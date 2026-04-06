@@ -12,15 +12,15 @@ package divide_hdl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
-    `include "hvl/Config/src/divide_config.svh"
-    `include "hvl/SequenceItems/src/divide_sequence_item.svh"
-    `include "hvl/Sequence/src/divide_sequence.svh"
-    `include "hvl/Sequencer/src/divide_sequencer.svh"
-    `include "hvl/Monitor/src/divide_monitor.svh"
-    `include "hvl/Driver/src/divide_driver.svh"
-    `include "hvl/Agent/src/divide_agent.svh"
-    `include "hvl/ScoreBoard/src/divide_score_board.svh"
-    `include "hvl/Environment/src/divide_environment.svh"
-    `include "hvl/Test/src/divide_test.svh"
+    `include "config/src/divide_config.svh"
+    `include "sequence_items/src/divide_sequence_item.svh"
+    `include "sequence/src/divide_sequence.svh"
+    `include "sequencer/src/divide_sequencer.svh"
+    `include "monitor/src/divide_monitor.svh"
+    `include "driver/src/divide_driver.svh"
+    `include "agent/src/divide_agent.svh"
+    `include "score_board/src/divide_score_board.svh"
+    `include "environment/src/divide_environment.svh"
+    `include "test/src/divide_test.svh"
 
 endpackage : divide_hdl_pkg

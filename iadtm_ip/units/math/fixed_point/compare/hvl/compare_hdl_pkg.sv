@@ -12,15 +12,15 @@ package compare_hdl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
-    `include "hvl/Config/src/compare_config.svh"
-    `include "hvl/SequenceItems/src/compare_sequence_item.svh"
-    `include "hvl/Sequence/src/compare_sequence.svh"
-    `include "hvl/Sequencer/src/compare_sequencer.svh"
-    `include "hvl/Monitor/src/compare_monitor.svh"
-    `include "hvl/Driver/src/compare_driver.svh"
-    `include "hvl/Agent/src/compare_agent.svh"
-    `include "hvl/ScoreBoard/src/compare_score_board.svh"
-    `include "hvl/Environment/src/compare_environment.svh"
-    `include "hvl/Test/src/compare_test.svh"
+    `include "config/src/compare_config.svh"
+    `include "sequence_items/src/compare_sequence_item.svh"
+    `include "sequence/src/compare_sequence.svh"
+    `include "sequencer/src/compare_sequencer.svh"
+    `include "monitor/src/compare_monitor.svh"
+    `include "driver/src/compare_driver.svh"
+    `include "agent/src/compare_agent.svh"
+    `include "score_board/src/compare_score_board.svh"
+    `include "environment/src/compare_environment.svh"
+    `include "test/src/compare_test.svh"
 
 endpackage : compare_hdl_pkg

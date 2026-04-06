@@ -40,16 +40,16 @@ package apb_memory_interface_hvl_pkg;
     //-------------------------------------------------------------------------
     // Include UVM components in dependency order
     //-------------------------------------------------------------------------
-    `include "hvl/sequence_items/src/apb_memory_interface_sequence_item.svh"
-    `include "hvl/config/src/apb_memory_interface_config.svh"
-    `include "hvl/sequence/src/apb_memory_interface_sequence.svh"
-    `include "hvl/sequencer/src/apb_memory_interface_sequencer.svh"
-    `include "hvl/monitor/src/apb_memory_interface_monitor.svh"
-    `include "hvl/driver/src/apb_memory_interface_driver.svh"
-    `include "hvl/predictor/src/apb_memory_interface_predictor.svh"
-    `include "hvl/agent/src/apb_memory_interface_agent.svh"
-    `include "hvl/score_board/src/apb_memory_interface_score_board.svh"
-    `include "hvl/environment/src/apb_memory_interface_environment.svh"
-    `include "hvl/test/src/apb_memory_interface_test.svh"
+    `include "sequence_items/src/apb_memory_interface_sequence_item.svh"
+    `include "config/src/apb_memory_interface_config.svh"
+    `include "sequence/src/apb_memory_interface_sequence.svh"
+    `include "sequencer/src/apb_memory_interface_sequencer.svh"
+    `include "monitor/src/apb_memory_interface_monitor.svh"
+    `include "driver/src/apb_memory_interface_driver.svh"
+    `include "predictor/src/apb_memory_interface_predictor.svh"
+    `include "agent/src/apb_memory_interface_agent.svh"
+    `include "score_board/src/apb_memory_interface_score_board.svh"
+    `include "environment/src/apb_memory_interface_environment.svh"
+    `include "test/src/apb_memory_interface_test.svh"
 
 endpackage : apb_memory_interface_hvl_pkg

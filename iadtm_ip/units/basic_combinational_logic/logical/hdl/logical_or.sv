@@ -1,1 +1,30 @@
-...existing code from hdl_snake/logical_or.sv...
+//----------------------------------------------------------------------------- 
+// Company: It's All Digital To Me
+// Engineer: Reconstructed by GitHub Copilot
+// Design Name: logical_or
+// Module Name: logical_or
+// Project Name: basic_combinational_logic
+// Description: Selectable-model logical or operation
+//-----------------------------------------------------------------------------
+`default_nettype none
+module logical_or #(
+    parameter integer n     = 32,
+    parameter string  model = "structural"
+) (
+    input  wire [n-1:0] a,
+    input  wire [n-1:0] b,
+    output wire [n-1:0] c
+);
+    generate
+        if (model == "structural") begin
+            structural_logical_or #(.n(n)) u_structural_logical_or (.a(a), .b(b), .c(c));
+        end
+        else if (model == "behavioral") begin
+            behavioral_logical_or #(.n(n)) u_behavioral_logical_or (.a(a), .b(b), .c(c));
+        end
+        else begin
+            data_flow_logical_or #(.n(n)) u_data_flow_logical_or (.a(a), .b(b), .c(c));
+        end
+    endgenerate
+endmodule : logical_or
+`default_nettype wire

@@ -33,9 +33,9 @@ class apb_memory_interface_sequence extends uvm_sequence #(apb_memory_interface_
         super.body();
         item = apb_memory_interface_sequence_item::type_id::create("item");
 
-        `include "hvl/Sequence/src/apb_memory_interface_sequence_write_read.svh"
-        `include "hvl/Sequence/src/apb_memory_interface_sequence_byte_strobe.svh"
-        `include "hvl/Sequence/src/apb_memory_interface_sequence_random.svh"
+        `include "apb_memory_interface_sequence_write_read.svh"
+        `include "apb_memory_interface_sequence_byte_strobe.svh"
+        `include "apb_memory_interface_sequence_random.svh"
     end
     endtask : body
 

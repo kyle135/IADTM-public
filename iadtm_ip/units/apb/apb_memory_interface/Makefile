@@ -42,7 +42,7 @@ include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_fil
 # #------------------------------------------------------------------------------
 # # HDL/HVL ingredients
 # #------------------------------------------------------------------------------
-# C_FILES           := $(APBMEMORYINTERFACE_HVL_DIRECTORY)/CModel/FixedPoint.c
+# C_FILES           := $(APBMEMORYINTERFACE_HVL_DIRECTORY)/c_model/FixedPoint.c
 # VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 # VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 # VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))

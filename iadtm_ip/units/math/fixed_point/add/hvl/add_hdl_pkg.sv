@@ -12,15 +12,15 @@ package add_hdl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
-    `include "hvl/Config/src/add_config.svh"
-    `include "hvl/SequenceItems/src/add_sequence_item.svh"
-    `include "hvl/Sequence/src/add_sequence.svh"
-    `include "hvl/Sequencer/src/add_sequencer.svh"
-    `include "hvl/Monitor/src/add_monitor.svh"
-    `include "hvl/Driver/src/add_driver.svh"
-    `include "hvl/Agent/src/add_agent.svh"
-    `include "hvl/ScoreBoard/src/add_score_board.svh"
-    `include "hvl/Environment/src/add_environment.svh"
-    `include "hvl/Test/src/add_test.svh"
+    `include "config/src/add_config.svh"
+    `include "sequence_items/src/add_sequence_item.svh"
+    `include "sequence/src/add_sequence.svh"
+    `include "sequencer/src/add_sequencer.svh"
+    `include "monitor/src/add_monitor.svh"
+    `include "driver/src/add_driver.svh"
+    `include "agent/src/add_agent.svh"
+    `include "score_board/src/add_score_board.svh"
+    `include "environment/src/add_environment.svh"
+    `include "test/src/add_test.svh"
 
 endpackage : add_hdl_pkg
