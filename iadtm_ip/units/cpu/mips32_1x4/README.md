@@ -12,6 +12,7 @@
 | --- | ---------- | ------ | ----------- |
 | 0.1 | 2026-04-06 | Kyle D. Gilsdorf | Initial quad-core complex: `mips32_1x4`, `ahb_arbiter`, `ahb_decoder`, `ahb_to_mig`, `quad_mips32_soc` stubs added |
 | 0.2 | 2026-04-06 | Kyle D. Gilsdorf | `mips32_1x4` top-level completed: 4× `mips32_1` cores, I-bus arbiter, D-bus arbiter, AHB decoder, boot ROM stub, peripheral and DDR master ports |
+| 0.3 | 2026-04-07 | Kyle D. Gilsdorf | Cleanup: removed stale `quad_mips32_soc` skeleton and local `ahb_to_mig`; `ahb_arbiter` migrated to shared `units/ahb/ahb_arbiter` |
 
 ---
 
@@ -54,10 +55,8 @@ The complex is clock-domain isolated: it accepts a single `cpu_clk` that is inde
 mips32_1x4/
 ├── hdl/
 │   ├── mips32_1x4.sv          ← CPU complex top-level (this unit)
-│   ├── ahb_arbiter.sv         ← Parameterized N-master AHB-Lite round-robin arbiter
 │   ├── ahb_decoder.sv         ← AHB-Lite address decoder (3 slaves)
-│   ├── ahb_to_mig.sv          ← AHB-Lite → MIG native interface bridge
-│   └── quad_mips32_soc.sv     ← Full SoC integration stub (PCIe + DDR + cores)
+│   └── (arbiter now reused from units/ahb/ahb_arbiter)
 └── README.md
 ```
 
@@ -234,7 +233,7 @@ The CPU complex top-level. Instantiates four `mips32_1` cores in a `generate` lo
 
 ### `ahb_arbiter`
 
-**File:** `hdl/ahb_arbiter.sv`
+**File:** `../../ahb/ahb_arbiter/hdl/ahb_arbiter.sv`
 
 Parameterized N-master AHB-Lite round-robin arbiter. Key behaviour:
 
@@ -282,38 +281,14 @@ All address-phase signals (`HWRITE`, `HTRANS`, `HSIZE`, `HADDR`, `HWDATA`) are b
 
 ---
 
-### `ahb_to_mig`
+### Scope cleanup note
 
-**File:** `hdl/ahb_to_mig.sv`
+This unit now intentionally contains only the CPU-complex RTL (`mips32_1x4`) and local decoder (`ahb_decoder`).
 
-AHB-Lite (32-bit) to MIG native interface (128-bit, 4:1 PHY ratio) bridge. Provides:
+Shared bus components are owned in shared bus units:
 
-- Address-phase capture register (`cap_valid`, `cap_write`, `cap_addr`, `cap_size`)
-- 5-state FSM: `S_IDLE → S_ADDR_PHASE → S_CMD → S_CMD_WRITE → S_WAIT_RD`
-- Byte-lane mask generation for sub-word writes
-- 32-bit slice extraction from 128-bit read data using address `[3:2]` bits
-- Drives `HREADY` low while waiting for MIG `app_rdy` / `app_rd_data_valid`
-
-**Parameters:**
-
-| Parameter | Default | Description |
-| --------- | ------- | ----------- |
-| `A` | 32 | AHB address width |
-| `D` | 32 | AHB data width |
-| `MD` | 128 | MIG data width |
-| `MA` | 28 | MIG address width |
-
----
-
-### `quad_mips32_soc`
-
-**File:** `hdl/quad_mips32_soc.sv`
-
-Full SoC integration stub for the XCK70T target. Intended to wrap `mips32_1x4`, `ahb_to_mig`, the upstream system arbiter, PCIe TLP bridge, and boot ROM / peripheral logic into a single module. As of Rev 0.2 this file is a **work-in-progress skeleton** — the port list has a syntax error (wire declarations mixed into the port list) and the instantiation section is incomplete.
-
-**Do not synthesise `quad_mips32_soc` in its current state.** Use `mips32_1x4` directly from `fpga_top.sv` instead.
-
----
+1. `ahb_arbiter` -> `units/ahb/ahb_arbiter`
+2. MIG bridge integration -> system-level integration layer (outside this unit)
 
 ## Known Issues and Recommendations
 
