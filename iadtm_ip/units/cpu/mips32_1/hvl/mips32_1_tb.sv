@@ -127,6 +127,28 @@ module mips32_1_tb;
         instrmem_intf.clk = clk;
     end
 
+    // Bridge top-level UVM interface signals to the split memory interfaces
+    // connected to the DUT.
+    assign mips_intf.i_HSEL   = instrmem_intf.HSEL;
+    assign mips_intf.i_HWRITE = instrmem_intf.HWRITE;
+    assign mips_intf.i_HTRANS = instrmem_intf.HTRANS;
+    assign mips_intf.i_HSIZE  = instrmem_intf.HSIZE;
+    assign mips_intf.i_HPROT  = instrmem_intf.HPROT;
+    assign mips_intf.i_HADDR  = instrmem_intf.HADDR;
+    assign mips_intf.i_HWDATA = instrmem_intf.HWDATA;
+    assign instrmem_intf.HRDATA = mips_intf.i_HRDATA;
+    assign instrmem_intf.HREADY = mips_intf.i_HREADY;
+
+    assign mips_intf.d_HSEL   = datamem_intf.HSEL;
+    assign mips_intf.d_HWRITE = datamem_intf.HWRITE;
+    assign mips_intf.d_HTRANS = datamem_intf.HTRANS;
+    assign mips_intf.d_HSIZE  = datamem_intf.HSIZE;
+    assign mips_intf.d_HPROT  = datamem_intf.HPROT;
+    assign mips_intf.d_HADDR  = datamem_intf.HADDR;
+    assign mips_intf.d_HWDATA = datamem_intf.HWDATA;
+    assign datamem_intf.HRDATA = mips_intf.d_HRDATA;
+    assign datamem_intf.HREADY = mips_intf.d_HREADY;
+
     //=========================================================================
     // DUT Instantiation
     //=========================================================================

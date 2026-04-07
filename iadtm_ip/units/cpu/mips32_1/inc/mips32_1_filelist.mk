@@ -44,6 +44,10 @@ ALL_VERILOG_INCLUDE += $(MIPS32_1_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
+	$(MIPS32_1_DIRECTORY)/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv \
+	$(MIPS32_1_DIRECTORY)/coprocessor_0/hdl/coprocessor_0.sv \
+	$(MIPS32_1_DIRECTORY)/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv \
+	$(MIPS32_1_DIRECTORY)/coprocessor_1/hdl/coprocessor_1.sv \
 	$(MIPS32_1_HDL_DIRECTORY)/mips32_1_hdl_pkg.sv \
 	$(MIPS32_1_HDL_DIRECTORY)/mips32_1.sv
 #----------------------------------------------------------------------------------------
