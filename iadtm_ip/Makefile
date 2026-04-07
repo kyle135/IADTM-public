@@ -6,7 +6,7 @@
 # To build or simulate a specific unit, run make from its directory.
 #------------------------------------------------------------------------------
 
-.PHONY: help list-units sanity
+.PHONY: help list-units contract sanity
 
 help:
 	@echo "IADTM IP Build System"
@@ -30,3 +30,6 @@ list-units:
 
 sanity:
 	@bash tools/check_sanity.sh
+
+contract:
+	@bash tools/check_unit_contract.sh

@@ -1,0 +1,16 @@
+units/ahb
+units/axim/axim_gpio
+units/axim/axim_sram
+units/basic_synchronous_logic/shift_register
+units/cpu/mips32_1x4
+units/display/hdmi
+units/display/seven_segment
+units/ethernet
+units/graphics/SpriteEngine
+units/math/Cordic
+units/memory/cache_controller
+units/memory/ecc_memory
+units/system_controller_unit
+units/system_controller_unit/clock_generator
+units/system_controller_unit/performance_counter
+units/wishbone
