@@ -1,0 +1,9 @@
+obj_dir*/
+*.log
+*.vstf
+.*.timestamp
+xsim.dir/
+*.jou
+*.pb
+*.wdb
+*.so

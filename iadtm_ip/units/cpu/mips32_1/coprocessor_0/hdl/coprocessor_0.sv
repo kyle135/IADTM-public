@@ -6,6 +6,14 @@
 // Engineer:        Kyle D. Gilsdorf
 // Module Name:     coprocessor_0
 // Description:     CP0 stub for early MIPS32 integration.
+//                  This module currently behaves as a generic register file.
+//
+//                  Completion roadmap:
+//                  1) Implement architectural semantics for Status/Cause/EPC.
+//                  2) Add exception-event write path with priority over MTC0.
+//                  3) Add eret support hooks and control outputs.
+//                  4) Add optional Count/Compare timer interrupt behavior.
+//                  5) Apply per-register read-only/write-mask policy.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module coprocessor_0
