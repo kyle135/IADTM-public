@@ -1,0 +1,290 @@
+`timescale 1ns / 1ps
+//============================================================================
+// Module:  mips32_1x4
+// Description: 4-core MIPS32 CPU Complex.
+//
+// Architecture:
+//   - 4x mips32_1 cores, each with an AHB instruction port and data port
+//   - Instruction-bus AHB arbiter  (4 cores → i_* master port)
+//   - Data-bus AHB arbiter         (4 cores → AHB decoder)
+//   - AHB address decoder:
+//       Slave 0 (boot_*) — 64 KB Boot ROM, internal BRAM stub
+//       Slave 1 (p_*)    — Peripheral window, exposed externally
+//       Slave 2 (d_*)    — DDR window, exposed externally
+//
+// Clock domain:
+//   cpu_clk — dedicated CPU clock, independent of DDR / PCIe clocks.
+//
+// External AHB master ports:
+//   i_*   Instruction bus   (→ upstream system arbiter → DDR)
+//   d_*   Data DDR window   (→ upstream system arbiter → DDR)
+//   p_*   Peripheral window (→ upstream peripheral interconnect)
+//
+// Default memory map (data bus decoder):
+//   0x0000_0000 .. 0x0000_FFFF   Boot ROM     64 KB  (internal)
+//   0x1000_0000 .. 0x1000_FFFF   Peripherals  64 KB  (p_* port)
+//   0x8000_0000 .. 0x8FFF_FFFF   DDR2        256 MB  (d_* port)
+//============================================================================
+
+import mips32_1_hdl_pkg::*;
+
+module mips32_1x4
+#(  //-------------------------------//------------------------------------------------
+    // Parameters                   // Descriptions
+    //-------------------------------//------------------------------------------------
+    parameter int A = 32,           // AHB address width
+    parameter int D = 32,           // AHB data width
+    parameter int O = 5             // GPR / coprocessor register address width
+)(  //-------------------------------//------------------------------------------------
+    // Global Signals                // Descriptions
+    //-------------------------------//------------------------------------------------
+    input  wire         cpu_clk,    // CPU complex clock (independent of DDR/PCIe)
+    input  wire         cpu_rstn,   // Active-low asynchronous reset
+    //-------------------------------//------------------------------------------------
+    // Instruction-bus AHB master    // → upstream system arbiter → DDR
+    //-------------------------------//------------------------------------------------
+    output wire         i_HSEL,
+    output wire         i_HWRITE,
+    output wire [  1:0] i_HTRANS,
+    output wire [  2:0] i_HSIZE,
+    output wire [  3:0] i_HPROT,
+    output wire [A-1:0] i_HADDR,
+    output wire [D-1:0] i_HWDATA,
+    input  wire [D-1:0] i_HRDATA,
+    input  wire         i_HREADY,
+    //-------------------------------//------------------------------------------------
+    // Data DDR AHB master           // → upstream system arbiter → DDR
+    //-------------------------------//------------------------------------------------
+    output wire         d_HSEL,
+    output wire         d_HWRITE,
+    output wire [  1:0] d_HTRANS,
+    output wire [  2:0] d_HSIZE,
+    output wire [A-1:0] d_HADDR,
+    output wire [D-1:0] d_HWDATA,
+    input  wire [D-1:0] d_HRDATA,
+    input  wire         d_HREADY,
+    //-------------------------------//------------------------------------------------
+    // Peripheral AHB master         // → upstream peripheral interconnect
+    //-------------------------------//------------------------------------------------
+    output wire         p_HSEL,
+    output wire         p_HWRITE,
+    output wire [  1:0] p_HTRANS,
+    output wire [  2:0] p_HSIZE,
+    output wire [A-1:0] p_HADDR,
+    output wire [D-1:0] p_HWDATA,
+    input  wire [D-1:0] p_HRDATA,
+    input  wire         p_HREADY
+);
+
+    //-----------------------------------------------------------------------------------
+    // Per-core AHB signals — instruction ports (cores → I-bus arbiter)
+    //-----------------------------------------------------------------------------------
+    wire [    4-1:0] w_ci_HSEL;
+    wire [    4-1:0] w_ci_HWRITE;
+    wire [  4*2-1:0] w_ci_HTRANS;
+    wire [  4*3-1:0] w_ci_HSIZE;
+    wire [  4*4-1:0] w_ci_HPROT;
+    wire [4*A  -1:0] w_ci_HADDR;
+    wire [4*D  -1:0] w_ci_HWDATA;
+    wire [4*D  -1:0] w_ci_HRDATA;
+    wire [    4-1:0] w_ci_HREADY;
+
+    //-----------------------------------------------------------------------------------
+    // Per-core AHB signals — data ports (cores → D-bus arbiter)
+    //-----------------------------------------------------------------------------------
+    wire [    4-1:0] w_cd_HSEL;
+    wire [    4-1:0] w_cd_HWRITE;
+    wire [  4*2-1:0] w_cd_HTRANS;
+    wire [  4*3-1:0] w_cd_HSIZE;
+    wire [  4*4-1:0] w_cd_HPROT;
+    wire [4*A  -1:0] w_cd_HADDR;
+    wire [4*D  -1:0] w_cd_HWDATA;
+    wire [4*D  -1:0] w_cd_HRDATA;
+    wire [    4-1:0] w_cd_HREADY;
+
+    //-----------------------------------------------------------------------------------
+    // D-bus arbiter output → AHB decoder
+    //-----------------------------------------------------------------------------------
+    wire         w_darb_HSEL;
+    wire         w_darb_HWRITE;
+    wire [  1:0] w_darb_HTRANS;
+    wire [  2:0] w_darb_HSIZE;
+    wire [  3:0] w_darb_HPROT;
+    wire [A-1:0] w_darb_HADDR;
+    wire [D-1:0] w_darb_HWDATA;
+    wire [D-1:0] w_darb_HRDATA;
+    wire         w_darb_HREADY;
+
+    //-----------------------------------------------------------------------------------
+    // Boot ROM signals (AHB decoder slave 0 — internal)
+    //-----------------------------------------------------------------------------------
+    wire         w_boot_HSEL;
+    wire         w_boot_HWRITE;
+    wire [  1:0] w_boot_HTRANS;
+    wire [  2:0] w_boot_HSIZE;
+    wire [A-1:0] w_boot_HADDR;
+    wire [D-1:0] w_boot_HWDATA;
+    wire [D-1:0] w_boot_HRDATA;
+    wire         w_boot_HREADY;
+
+    //-----------------------------------------------------------------------------------
+    // 4x mips32_1 cores
+    //-----------------------------------------------------------------------------------
+    genvar ci;
+    generate
+        for (ci = 0; ci < 4; ci++) begin : gen_core
+            mips32_1 #(
+                .A  ( A ),
+                .D  ( D ),
+                .O  ( O )
+            ) u_core (
+                //-------------------------------// Global
+                .clk      ( cpu_clk                  ),  // [  1] CPU clock
+                .rstn     ( cpu_rstn                 ),  // [  1] Active-low reset
+                //-------------------------------// Instruction AHB port (→ I-bus arbiter)
+                .i_HSEL   ( w_ci_HSEL  [ci]          ),  // [  1]
+                .i_HWRITE ( w_ci_HWRITE[ci]          ),  // [  1]
+                .i_HTRANS ( w_ci_HTRANS[ci*2 +: 2]   ),  // [  2]
+                .i_HSIZE  ( w_ci_HSIZE [ci*3 +: 3]   ),  // [  3]
+                .i_HPROT  ( w_ci_HPROT [ci*4 +: 4]   ),  // [  4]
+                .i_HADDR  ( w_ci_HADDR [ci*A +: A]   ),  // [  A]
+                .i_HWDATA ( w_ci_HWDATA[ci*D +: D]   ),  // [  D]
+                .i_HRDATA ( w_ci_HRDATA[ci*D +: D]   ),  // [  D]
+                .i_HREADY ( w_ci_HREADY[ci]          ),  // [  1]
+                //-------------------------------// Data AHB port (→ D-bus arbiter)
+                .d_HSEL   ( w_cd_HSEL  [ci]          ),  // [  1]
+                .d_HWRITE ( w_cd_HWRITE[ci]          ),  // [  1]
+                .d_HTRANS ( w_cd_HTRANS[ci*2 +: 2]   ),  // [  2]
+                .d_HSIZE  ( w_cd_HSIZE [ci*3 +: 3]   ),  // [  3]
+                .d_HPROT  ( w_cd_HPROT [ci*4 +: 4]   ),  // [  4]
+                .d_HADDR  ( w_cd_HADDR [ci*A +: A]   ),  // [  A]
+                .d_HWDATA ( w_cd_HWDATA[ci*D +: D]   ),  // [  D]
+                .d_HRDATA ( w_cd_HRDATA[ci*D +: D]   ),  // [  D]
+                .d_HREADY ( w_cd_HREADY[ci]          )   // [  1]
+            );
+        end
+    endgenerate
+
+    //-----------------------------------------------------------------------------------
+    // Instruction-bus arbiter — 4 core instruction ports → i_* master port
+    //-----------------------------------------------------------------------------------
+    ahb_arbiter #(
+        .N  ( 4 ),
+        .A  ( A ),
+        .D  ( D )
+    ) u_i_arb (
+        //-------------------------------// Global
+        .clk      ( cpu_clk        ),   // [  1] CPU clock
+        .rstn     ( cpu_rstn       ),   // [  1] Active-low reset
+        //-------------------------------// Masters (4 core instruction ports)
+        .m_HSEL   ( w_ci_HSEL      ),   // [  4]
+        .m_HWRITE ( w_ci_HWRITE    ),   // [  4]
+        .m_HTRANS ( w_ci_HTRANS    ),   // [  8]
+        .m_HSIZE  ( w_ci_HSIZE     ),   // [ 12]
+        .m_HPROT  ( w_ci_HPROT     ),   // [ 16]
+        .m_HADDR  ( w_ci_HADDR     ),   // [4*A]
+        .m_HWDATA ( w_ci_HWDATA    ),   // [4*D]
+        .m_HRDATA ( w_ci_HRDATA    ),   // [4*D]
+        .m_HREADY ( w_ci_HREADY    ),   // [  4]
+        //-------------------------------// Slave (instruction-bus master port out)
+        .s_HSEL   ( i_HSEL         ),   // [  1]
+        .s_HWRITE ( i_HWRITE       ),   // [  1]
+        .s_HTRANS ( i_HTRANS       ),   // [  2]
+        .s_HSIZE  ( i_HSIZE        ),   // [  3]
+        .s_HPROT  ( i_HPROT        ),   // [  4]
+        .s_HADDR  ( i_HADDR        ),   // [  A]
+        .s_HWDATA ( i_HWDATA       ),   // [  D]
+        .s_HRDATA ( i_HRDATA       ),   // [  D]
+        .s_HREADY ( i_HREADY       )    // [  1]
+    );
+
+    //-----------------------------------------------------------------------------------
+    // Data-bus arbiter — 4 core data ports → AHB decoder
+    //-----------------------------------------------------------------------------------
+    ahb_arbiter #(
+        .N  ( 4 ),
+        .A  ( A ),
+        .D  ( D )
+    ) u_d_arb (
+        //-------------------------------// Global
+        .clk      ( cpu_clk        ),   // [  1] CPU clock
+        .rstn     ( cpu_rstn       ),   // [  1] Active-low reset
+        //-------------------------------// Masters (4 core data ports)
+        .m_HSEL   ( w_cd_HSEL      ),   // [  4]
+        .m_HWRITE ( w_cd_HWRITE    ),   // [  4]
+        .m_HTRANS ( w_cd_HTRANS    ),   // [  8]
+        .m_HSIZE  ( w_cd_HSIZE     ),   // [ 12]
+        .m_HPROT  ( w_cd_HPROT     ),   // [ 16]
+        .m_HADDR  ( w_cd_HADDR     ),   // [4*A]
+        .m_HWDATA ( w_cd_HWDATA    ),   // [4*D]
+        .m_HRDATA ( w_cd_HRDATA    ),   // [4*D]
+        .m_HREADY ( w_cd_HREADY    ),   // [  4]
+        //-------------------------------// Slave (to AHB decoder)
+        .s_HSEL   ( w_darb_HSEL    ),   // [  1]
+        .s_HWRITE ( w_darb_HWRITE  ),   // [  1]
+        .s_HTRANS ( w_darb_HTRANS  ),   // [  2]
+        .s_HSIZE  ( w_darb_HSIZE   ),   // [  3]
+        .s_HPROT  ( w_darb_HPROT   ),   // [  4]
+        .s_HADDR  ( w_darb_HADDR   ),   // [  A]
+        .s_HWDATA ( w_darb_HWDATA  ),   // [  D]
+        .s_HRDATA ( w_darb_HRDATA  ),   // [  D]
+        .s_HREADY ( w_darb_HREADY  )    // [  1]
+    );
+
+    //-----------------------------------------------------------------------------------
+    // AHB address decoder
+    //   s0 → Boot ROM  (internal BRAM stub, 0x0000_0000..0x0000_FFFF)
+    //   s1 → p_*       (peripheral port,    0x1000_0000..0x1000_FFFF)
+    //   s2 → d_*       (DDR master port,    0x8000_0000..0x8FFF_FFFF)
+    //-----------------------------------------------------------------------------------
+    ahb_decoder #(
+        .A  ( A ),
+        .D  ( D )
+    ) u_decoder (
+        //-------------------------------// Master (from D-bus arbiter)
+        .m_HSEL   ( w_darb_HSEL    ),   // [  1]
+        .m_HWRITE ( w_darb_HWRITE  ),   // [  1]
+        .m_HTRANS ( w_darb_HTRANS  ),   // [  2]
+        .m_HSIZE  ( w_darb_HSIZE   ),   // [  3]
+        .m_HPROT  ( w_darb_HPROT   ),   // [  4]
+        .m_HADDR  ( w_darb_HADDR   ),   // [  A]
+        .m_HWDATA ( w_darb_HWDATA  ),   // [  D]
+        .m_HRDATA ( w_darb_HRDATA  ),   // [  D]
+        .m_HREADY ( w_darb_HREADY  ),   // [  1]
+        //-------------------------------// Slave 0: Boot ROM (internal)
+        .s0_HSEL  ( w_boot_HSEL    ),   // [  1]
+        .s0_HWRITE( w_boot_HWRITE  ),   // [  1]
+        .s0_HTRANS( w_boot_HTRANS  ),   // [  2]
+        .s0_HSIZE ( w_boot_HSIZE   ),   // [  3]
+        .s0_HADDR ( w_boot_HADDR   ),   // [  A]
+        .s0_HWDATA( w_boot_HWDATA  ),   // [  D]
+        .s0_HRDATA( w_boot_HRDATA  ),   // [  D]
+        .s0_HREADY( w_boot_HREADY  ),   // [  1]
+        //-------------------------------// Slave 1: Peripheral port (external)
+        .s1_HSEL  ( p_HSEL         ),   // [  1]
+        .s1_HWRITE( p_HWRITE       ),   // [  1]
+        .s1_HTRANS( p_HTRANS       ),   // [  2]
+        .s1_HSIZE ( p_HSIZE        ),   // [  3]
+        .s1_HADDR ( p_HADDR        ),   // [  A]
+        .s1_HWDATA( p_HWDATA       ),   // [  D]
+        .s1_HRDATA( p_HRDATA       ),   // [  D]
+        .s1_HREADY( p_HREADY       ),   // [  1]
+        //-------------------------------// Slave 2: DDR master port (external)
+        .s2_HSEL  ( d_HSEL         ),   // [  1]
+        .s2_HWRITE( d_HWRITE       ),   // [  1]
+        .s2_HTRANS( d_HTRANS       ),   // [  2]
+        .s2_HSIZE ( d_HSIZE        ),   // [  3]
+        .s2_HADDR ( d_HADDR        ),   // [  A]
+        .s2_HWDATA( d_HWDATA       ),   // [  D]
+        .s2_HRDATA( d_HRDATA       ),   // [  D]
+        .s2_HREADY( d_HREADY       )    // [  1]
+    );
+
+    //-----------------------------------------------------------------------------------
+    // Boot ROM stub — single-cycle, returns NOP (sll $0,$0,0 = 32'h0000_0000)
+    // Replace with an AHB BRAM controller + init file for real firmware.
+    //-----------------------------------------------------------------------------------
+    assign w_boot_HRDATA = {D{1'b0}};
+    assign w_boot_HREADY = 1'b1;
+
+endmodule

@@ -12,9 +12,9 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Design variables
-IP_NAME := CPU
-UNIT_NAME := MIPS32_1
-TOP_NAME := ALU
+IP_NAME := cpu
+UNIT_NAME := mips32_1
+TOP_NAME := alu
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

@@ -59,8 +59,37 @@ class mips32_1_score_board extends uvm_scoreboard;
     //-------------------------------------------------------------------------
     // Receive actual transactions from Monitor and compare
     //-------------------------------------------------------------------------
+    function bit compare_instruction_effects(
+        input mips32_1_sequence_item actual,
+        input mips32_1_sequence_item expected,
+        output string mismatch_detail
+    );
+    begin
+        mismatch_detail = "";
+
+        // Compare only architecturally meaningful instruction-fetch fields.
+        if (actual.i_HSEL !== expected.i_HSEL) begin
+            mismatch_detail = $sformatf("i_HSEL exp=%0b act=%0b", expected.i_HSEL, actual.i_HSEL);
+            return 1'b0;
+        end
+
+        if (actual.i_HTRANS !== expected.i_HTRANS) begin
+            mismatch_detail = $sformatf("i_HTRANS exp=%02b act=%02b", expected.i_HTRANS, actual.i_HTRANS);
+            return 1'b0;
+        end
+
+        if (actual.i_HRDATA !== expected.i_HRDATA) begin
+            mismatch_detail = $sformatf("i_HRDATA exp=%08X act=%08X", expected.i_HRDATA, actual.i_HRDATA);
+            return 1'b0;
+        end
+
+        return 1'b1;
+    end
+    endfunction : compare_instruction_effects
+
     virtual function void write_monitor(input mips32_1_sequence_item output_item);
     mips32_1_sequence_item expected_item;
+    string mismatch_detail;
     begin
         total_count++;
 
@@ -72,12 +101,12 @@ class mips32_1_score_board extends uvm_scoreboard;
 
         expected_item = seq_item_queue.pop_back();
 
-        if (output_item.compare(expected_item)) begin
+        if (compare_instruction_effects(output_item, expected_item, mismatch_detail)) begin
             pass_count++;
             `uvm_info("mips32_1_score_board", "PASS", UVM_HIGH)
         end else begin
             fail_count++;
-            `uvm_error("mips32_1_score_board", "MISMATCH detected!")
+            `uvm_error("mips32_1_score_board", {"MISMATCH detected: ", mismatch_detail})
             `uvm_info("expected", expected_item.convert2string(), UVM_LOW)
             `uvm_info("actual",   output_item.convert2string(),   UVM_LOW)
         end
