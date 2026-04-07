@@ -107,22 +107,22 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-if [[ ! -d "$UNITS_DIR" ]]; then
-    echo "ERROR: units directory not found: $UNITS_DIR" >&2
+if [[ ! -d "$units_dir" ]]; then
+    echo "ERROR: units directory not found: $units_dir" >&2
     exit 1
 fi
 
-if [[ -z "$TOTAL_CORES" ]]; then
-    TOTAL_CORES="$(nproc 2>/dev/null || echo 1)"
+if [[ -z "$total_cores" ]]; then
+    total_cores="$(nproc 2>/dev/null || echo 1)"
 fi
 
-if [[ "$TOTAL_CORES" -lt 1 ]]; then
-    TOTAL_CORES=1
+if [[ "$total_cores" -lt 1 ]]; then
+    total_cores=1
 fi
 
 find_unit_dir() {
     local p="$1"
-    local unit_root="$UNITS_DIR"
+    local unit_root="$units_dir"
     p="$(cd "$(dirname "$p")" && pwd)"
     while [[ "$p" != "/" ]]; do
         # Stop at units root; do not escalate to repo-level Makefile.
@@ -139,10 +139,10 @@ find_unit_dir() {
 }
 
 # shellcheck disable=SC2016
-mapfile -t uvm_files < <(grep -RIlE 'import[[:space:]]+uvm_pkg::\*|`include[[:space:]]+"uvm_macros\.svh"' "$UNITS_DIR" --include='*.sv' --include='*.svh' 2>/dev/null | sort)
+mapfile -t uvm_files < <(grep -RIlE 'import[[:space:]]+uvm_pkg::\*|`include[[:space:]]+"uvm_macros\.svh"' "$units_dir" --include='*.sv' --include='*.svh' 2>/dev/null | sort)
 
 if [[ ${#uvm_files[@]} -eq 0 ]]; then
-    echo "No UVM-capable sources found under $UNITS_DIR"
+    echo "No UVM-capable sources found under $units_dir"
     exit 0
 fi
 
@@ -152,8 +152,8 @@ mapfile -t units < <(
     done | awk 'NF' | sort -u
 )
 
-if [[ -n "$LIMIT" ]] && [[ ${#units[@]} -gt "$LIMIT" ]]; then
-    units=("${units[@]:0:$LIMIT}")
+if [[ -n "$limit" ]] && [[ ${#units[@]} -gt "$limit" ]]; then
+    units=("${units[@]:0:$limit}")
 fi
 
 if [[ ${#units[@]} -eq 0 ]]; then
@@ -163,17 +163,17 @@ fi
 
 printf 'Discovered %d UVM-capable units:\n' "${#units[@]}"
 for u in "${units[@]}"; do
-    rel="${u#$ROOT_DIR/}"
+    rel="${u#$root_dir/}"
     echo "  - $rel"
 done
 
-if [[ "$LIST_ONLY" -eq 1 ]]; then
+if [[ "$list_only" -eq 1 ]]; then
     exit 0
 fi
 
-mkdir -p "$LOG_ROOT"
+mkdir -p "$log_root"
 start_ts="$(date +%Y%m%d_%H%M%S)"
-run_dir="$LOG_ROOT/run_$start_ts"
+run_dir="$log_root/run_$start_ts"
 mkdir -p "$run_dir"
 status_dir="$run_dir/status"
 mkdir -p "$status_dir"
@@ -181,31 +181,31 @@ mkdir -p "$status_dir"
 declare -a passed=()
 declare -a failed=()
 
-PER_UNIT_CORES=$((TOTAL_CORES / JOBS))
-if [[ "$PER_UNIT_CORES" -lt 1 ]]; then
-    PER_UNIT_CORES=1
+per_unit_cores=$((total_cores / jobs))
+if [[ "$per_unit_cores" -lt 1 ]]; then
+    per_unit_cores=1
 fi
 
-echo "Core split: total=$TOTAL_CORES jobs=$JOBS per-unit=$PER_UNIT_CORES"
+echo "Core split: total=$total_cores jobs=$jobs per-unit=$per_unit_cores"
 
 run_for_unit() {
     local unit_dir="$1"
-    local rel="${unit_dir#$ROOT_DIR/}"
+    local rel="${unit_dir#$root_dir/}"
     local unit_slug="${rel//\//__}"
     local log_file="$run_dir/${unit_slug}.log"
     local status_file="$status_dir/${unit_slug}.status"
 
     local targets=()
-    if [[ -n "$FORCED_TARGET" ]]; then
-        targets=("$FORCED_TARGET")
+    if [[ -n "$forced_target" ]]; then
+        targets=("$forced_target")
     else
-        targets=("${TARGET_SEQUENCE[@]}")
+        targets=("${target_sequence[@]}")
     fi
 
     for t in "${targets[@]}"; do
         if make -C "$unit_dir" -n "$t" >/dev/null 2>&1; then
             echo "[$rel] running target: $t"
-            if make -C "$unit_dir" VERILATOR_BUILD_JOBS="$PER_UNIT_CORES" "$t" >"$log_file" 2>&1; then
+            if make -C "$unit_dir" VERILATOR_BUILD_JOBS="$per_unit_cores" "$t" >"$log_file" 2>&1; then
                 echo "[$rel] PASS ($t)"
                 printf 'PASS\t%s\t%s\n' "$unit_dir" "$t" >"$status_file"
                 return 0
@@ -221,7 +221,7 @@ run_for_unit() {
     return 2
 }
 
-if [[ "$JOBS" -le 1 ]]; then
+if [[ "$jobs" -le 1 ]]; then
     for unit in "${units[@]}"; do
         if run_for_unit "$unit"; then
             passed+=("$unit")
@@ -233,13 +233,13 @@ if [[ "$JOBS" -le 1 ]]; then
             else
                 failed+=("$unit")
             fi
-            if [[ "$CONTINUE_ON_ERROR" -eq 0 ]]; then
+            if [[ "$continue_on_error" -eq 0 ]]; then
                 break
             fi
         fi
     done
 else
-    if [[ "$CONTINUE_ON_ERROR" -eq 0 ]]; then
+    if [[ "$continue_on_error" -eq 0 ]]; then
         echo "[WARN] --stop-on-error with --jobs>1 stops scheduling new units after first detected failure." >&2
     fi
 
@@ -249,7 +249,7 @@ else
     stop_scheduling=0
 
     while [[ "$idx" -lt "$total" ]] || [[ "$active" -gt 0 ]]; do
-        while [[ "$idx" -lt "$total" ]] && [[ "$active" -lt "$JOBS" ]] && [[ "$stop_scheduling" -eq 0 ]]; do
+        while [[ "$idx" -lt "$total" ]] && [[ "$active" -lt "$jobs" ]] && [[ "$stop_scheduling" -eq 0 ]]; do
             unit="${units[$idx]}"
             run_for_unit "$unit" &
             active=$((active + 1))
@@ -258,7 +258,7 @@ else
 
         if [[ "$active" -gt 0 ]]; then
             if ! wait -n; then
-                if [[ "$CONTINUE_ON_ERROR" -eq 0 ]]; then
+                if [[ "$continue_on_error" -eq 0 ]]; then
                     stop_scheduling=1
                 fi
             fi
@@ -290,7 +290,7 @@ echo "  Failed: ${#failed[@]}"
 if [[ ${#failed[@]} -gt 0 ]]; then
     echo "  Failed units:"
     for f in "${failed[@]}"; do
-        echo "    - ${f#$ROOT_DIR/}"
+        echo "    - ${f#$root_dir/}"
     done
     exit 1
 fi

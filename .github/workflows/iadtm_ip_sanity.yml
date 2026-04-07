@@ -1,0 +1,21 @@
+name: iadtm_ip_sanity
+
+on:
+  push:
+    paths:
+      - 'iadtm_ip/**'
+      - '.github/workflows/iadtm_ip_sanity.yml'
+  pull_request:
+    paths:
+      - 'iadtm_ip/**'
+      - '.github/workflows/iadtm_ip_sanity.yml'
+
+jobs:
+  sanity:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run iadtm_ip sanity checks
+        run: bash iadtm_ip/tools/check_sanity.sh
