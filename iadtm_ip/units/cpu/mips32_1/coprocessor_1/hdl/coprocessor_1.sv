@@ -1,5 +1,15 @@
 
 `default_nettype none
+//---------------------------------------------------------------------------------------
+// CP1 current behavior: 32x32 floating-point register file stub.
+//
+// Completion roadmap:
+// 1) Add FCSR register (flags/masks/rounding mode/condition codes).
+// 2) Add COP1 unusable trap hooks and cp1_usable privilege gating.
+// 3) Add operation pipeline interface (add/sub/mul/div/convert/compare).
+// 4) Add exception classification and handoff path toward CP0 Cause/FPE.
+// 5) Add 64-bit pair view semantics for double-precision support.
+//---------------------------------------------------------------------------------------
 module coprocessor_1
 #(
     parameter int D = 32,
