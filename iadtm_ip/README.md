@@ -124,7 +124,7 @@ Per-category structural coverage summary:
    - line endings
    - empty source file detection
 
-### Priority 1: Standardize unit contract
+### Priority 1: Standardize unit contract (COMPLETED)
 
 Define and enforce mandatory minimum for every unit:
 
@@ -134,7 +134,18 @@ Define and enforce mandatory minimum for every unit:
 4. inc directory
 5. optional but explicit hvl status (present or intentionally absent)
 
-Automate validation with a repository linter script.
+Implemented:
+
+1. Contract linter: [tools/check_unit_contract.sh](tools/check_unit_contract.sh)
+2. Baseline exception lists: [tools/unit_contract_baseline](tools/unit_contract_baseline)
+3. Explicit no-HVL declarations via `NO_HVL.md` for units intentionally lacking HVL
+4. Make target: `make contract`
+5. CI integration through [tools/check_sanity.sh](tools/check_sanity.sh) and workflow [../.github/workflows/iadtm_ip_sanity.yml](../.github/workflows/iadtm_ip_sanity.yml)
+
+Enforcement model:
+
+1. New regressions fail CI immediately (unexpected contract violations)
+2. Fixed legacy debt is detected as stale allowlist entries and must be removed from baseline
 
 ### Priority 2: Eliminate deceptive placeholders
 
