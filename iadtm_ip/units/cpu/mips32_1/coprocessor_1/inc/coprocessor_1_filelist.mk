@@ -1,0 +1,38 @@
+#------------------------------------------------------------------------------
+# Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed 
+#               under Creative Commons Attribution 4.0 International.
+# Company:      It's All Digital To Me
+# Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+# Description:  File list for coprocessor_1
+#-----------------------------------------------------------------------------
+# Locate our damn selves.
+CURRENT_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
+COPROCESSOR_1_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
+#----------------------------------------------------------------------------------------
+# Localism
+COPROCESSOR_1_HDL_DIRECTORY := $(abspath $(COPROCESSOR_1_DIRECTORY)/hdl)
+COPROCESSOR_1_HVL_DIRECTORY := $(abspath $(COPROCESSOR_1_DIRECTORY)/hvl)
+COPROCESSOR_1_INCLUDE := $(abspath $(COPROCESSOR_1_DIRECTORY)/inc)
+
+COPROCESSOR_1_TOPS := coprocessor_1
+#----------------------------------------------------------------------------------------
+# Include submodules
+#----------------------------------------------------------------------------------------
+# Specific C-Model (DPI) Includes
+ALL_C_INCLUDE +=
+#----------------------------------------------------------------------------------------
+# Specify all C-Model (DPI) files
+ALL_C_FILES +=
+#----------------------------------------------------------------------------------------
+# Specify Verilog Include Directories
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_INCLUDE)
+#----------------------------------------------------------------------------------------
+# Specify Verilog RTL Files
+ALL_VERILOG_HDL_FILES += \
+    $(COPROCESSOR_1_HDL_DIRECTORY)/coprocessor_1_hdl_pkg.sv \
+    $(COPROCESSOR_1_HDL_DIRECTORY)/coprocessor_1.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog Simulation Files
+ALL_VERILOG_HVL_FILES +=

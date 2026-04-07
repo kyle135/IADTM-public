@@ -36,8 +36,6 @@ class mips32_1_sequence extends uvm_sequence #(mips32_1_sequence_item);
 
     task body();
     begin
-        super.body();
-
         `uvm_info("mips32_1_sequence", "Starting alu sub-sequence", UVM_MEDIUM)
         alu_seq = mips32_1_sequence_alu::type_id::create("alu_seq");
         alu_seq.start(m_sequencer);

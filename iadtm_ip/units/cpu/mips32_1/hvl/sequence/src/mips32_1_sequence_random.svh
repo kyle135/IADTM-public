@@ -96,8 +96,6 @@ class mips32_1_sequence_random extends uvm_sequence #(mips32_1_sequence_item);
     logic [31:0] addr;
     int instr_type;
     begin
-        super.body();
-
         repeat (NUM_PROGRAMS) begin
             program_mem.delete();
 

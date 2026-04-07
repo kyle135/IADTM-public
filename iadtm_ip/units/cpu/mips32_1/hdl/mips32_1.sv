@@ -118,6 +118,40 @@ module mips32_1
     wire         memory_stall;          // Memory Stall Signal
     wire         memory_align_fault;     // Alignment exception
     wire         memory_sc_fail;         // Store-Conditional failure
+
+    // Coprocessor Interface          //------------------------------------------------
+    wire         rd_is_cop0;
+    wire         rd_is_cop1;
+    wire         rd_is_mfc0;
+    wire         rd_is_mtc0;
+    wire         rd_is_mfc1;
+    wire         rd_is_mtc1;
+    wire [O-1:0] rd_cp_gpr_adr;
+    wire [O-1:0] rd_cp_adr;
+
+    reg          ex_cp0_en;
+    reg          ex_cp0_we;
+    reg  [O-1:0] ex_cp0_adr;
+    reg  [D-1:0] ex_cp0_wdata;
+    reg          ex_cp0_mfc;
+
+    reg          ex_cp1_en;
+    reg          ex_cp1_we;
+    reg  [O-1:0] ex_cp1_adr;
+    reg  [D-1:0] ex_cp1_wdata;
+    reg          ex_cp1_mfc;
+
+    reg  [O-1:0] ex_cp_gpr_adr;
+
+    wire [D-1:0] cp0_rdata;
+    wire         cp0_ready;
+    wire         cp0_usable;
+    wire [D-1:0] cp1_rdata;
+    wire         cp1_ready;
+    wire         cp1_usable;
+
+    wire         wb_from_cp0;
+    wire         wb_from_cp1;
     // Write Back Stage                //------------------------------------------------
     wire [O-1:0] wb_c_adr;             // Next GPR C Register Address
     wire [D-1:0] wb_c_dat;             // Next GPR C Register Data
@@ -197,6 +231,17 @@ module mips32_1
     // Opcode of the instruction currently in the RD stage.
     wire [5:0] rd_op = rd_instruction[31:26];
 
+    // Coprocessor move decode (MFC/MTC subset for integration)
+    wire [4:0] rd_cop_rs = rd_instruction[25:21];
+    assign rd_is_cop0    = rd_instruction_valid && (Op_t'(rd_op) == COP0);
+    assign rd_is_cop1    = rd_instruction_valid && (Op_t'(rd_op) == COP1);
+    assign rd_is_mfc0    = rd_is_cop0 && (rd_cop_rs == 5'b00000);
+    assign rd_is_mtc0    = rd_is_cop0 && (rd_cop_rs == 5'b00100);
+    assign rd_is_mfc1    = rd_is_cop1 && (rd_cop_rs == 5'b00000);
+    assign rd_is_mtc1    = rd_is_cop1 && (rd_cop_rs == 5'b00100);
+    assign rd_cp_gpr_adr = rd_instruction[20:16];
+    assign rd_cp_adr     = rd_instruction[15:11];
+
     // Load decode: I-type opcodes that initiate a data-memory read.
     wire rd_mem_read = rd_instruction_valid && (
         (rd_op == LB_OP)  || (rd_op == LBU_OP) ||
@@ -227,6 +272,20 @@ module mips32_1
             ex_mem_read       <= 1'b0;
             ex_mem_write      <= 1'b0;
             ex_mem_c_adr      <= {O{1'b0}};
+
+            ex_cp0_en         <= 1'b0;
+            ex_cp0_we         <= 1'b0;
+            ex_cp0_adr        <= {O{1'b0}};
+            ex_cp0_wdata      <= {D{1'b0}};
+            ex_cp0_mfc        <= 1'b0;
+
+            ex_cp1_en         <= 1'b0;
+            ex_cp1_we         <= 1'b0;
+            ex_cp1_adr        <= {O{1'b0}};
+            ex_cp1_wdata      <= {D{1'b0}};
+            ex_cp1_mfc        <= 1'b0;
+
+            ex_cp_gpr_adr     <= {O{1'b0}};
         end
         else if (!memory_stall) begin
             ex_mem_op_code    <= rd_op;
@@ -236,8 +295,25 @@ module mips32_1
             ex_mem_read       <= rd_mem_read;
             ex_mem_write      <= rd_mem_write;
             ex_mem_c_adr      <= rd_c_adr;       // destination register (rt for loads)
+
+            ex_cp0_en         <= rd_is_cop0;
+            ex_cp0_we         <= rd_is_mtc0;
+            ex_cp0_adr        <= rd_cp_adr;
+            ex_cp0_wdata      <= fwd_b_dat;
+            ex_cp0_mfc        <= rd_is_mfc0;
+
+            ex_cp1_en         <= rd_is_cop1;
+            ex_cp1_we         <= rd_is_mtc1;
+            ex_cp1_adr        <= rd_cp_adr;
+            ex_cp1_wdata      <= fwd_b_dat;
+            ex_cp1_mfc        <= rd_is_mfc1;
+
+            ex_cp_gpr_adr     <= rd_cp_gpr_adr;
         end
     end
+
+    assign wb_from_cp0 = ex_cp0_mfc;
+    assign wb_from_cp1 = ex_cp1_mfc;
 
     // ── Memory interface connections ────────────────────────────────────────────────────
     assign memory_op_code    = ex_mem_op_code;
@@ -250,9 +326,12 @@ module mips32_1
     // ── WriteBack: MemToReg mux ─────────────────────────────────────────────────────────
     // Loads: write memory_read_data to the destination register (rt).
     // All other instructions: write the ALU result directly.
-    assign wb_c_adr = ex_mem_read ? ex_mem_c_adr     : ex_c_adr;
-    assign wb_c_dat = ex_mem_read ? memory_read_data  : ex_c_dat;
-    assign wb_c_val = ex_mem_read | ex_c_val;
+    assign wb_c_adr = (wb_from_cp0 || wb_from_cp1) ? ex_cp_gpr_adr :
+                      (ex_mem_read ? ex_mem_c_adr : ex_c_adr);
+    assign wb_c_dat = wb_from_cp0 ? cp0_rdata :
+                      (wb_from_cp1 ? cp1_rdata :
+                      (ex_mem_read ? memory_read_data : ex_c_dat));
+    assign wb_c_val = wb_from_cp0 | wb_from_cp1 | ex_mem_read | ex_c_val;
     assign wb_c_sel = 4'hF;          // TODO: narrow for LB/LH (byte/halfword loads)
     assign wb_h_dat = ex_h_dat;
     assign wb_h_val = ex_h_val;
@@ -561,6 +640,34 @@ module mips32_1
         .HWDATA             ( d_HWDATA           ), // [O][D] Write Data
         .HRDATA             ( d_HRDATA           ), // [I][D] Read Data
         .HREADY             ( d_HREADY           ));// [I][1] Ready
+
+    coprocessor_0
+    #(  .D                  ( D                  ),
+        .O                  ( O                  ))
+    u_coprocessor_0
+    (   .clk                ( clk                ),
+        .rstn               ( rstn               ),
+        .cp0_en             ( ex_cp0_en          ),
+        .cp0_we             ( ex_cp0_we          ),
+        .cp0_addr           ( ex_cp0_adr         ),
+        .cp0_wdata          ( ex_cp0_wdata       ),
+        .cp0_rdata          ( cp0_rdata          ),
+        .cp0_ready          ( cp0_ready          ),
+        .cp0_usable         ( cp0_usable         ));
+
+    coprocessor_1
+    #(  .D                  ( D                  ),
+        .O                  ( O                  ))
+    u_coprocessor_1
+    (   .clk                ( clk                ),
+        .rstn               ( rstn               ),
+        .cp1_en             ( ex_cp1_en          ),
+        .cp1_we             ( ex_cp1_we          ),
+        .cp1_addr           ( ex_cp1_adr         ),
+        .cp1_wdata          ( ex_cp1_wdata       ),
+        .cp1_rdata          ( cp1_rdata          ),
+        .cp1_ready          ( cp1_ready          ),
+        .cp1_usable         ( cp1_usable         ));
 
     // NOTE: A dedicated WriteBack pipeline stage is not instantiated here.
     //       The MemToReg mux (wb_c_dat select) is implemented as a combinational
