@@ -32,8 +32,6 @@ class mips32_1_sequence_alu extends uvm_sequence #(mips32_1_sequence_item);
     logic [31:0] program_mem [$];
     logic [31:0] addr;
     begin
-        super.body();
-
         //---------------------------------------------------------------------
         // Build alu test program
         //---------------------------------------------------------------------

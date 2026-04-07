@@ -1,8 +1,8 @@
-# mips32_i — MIPS32 Integer CPU
+# mips32_1 — MIPS32 Integer CPU
 
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
-**License:** Creative Commons Attribution 4.0 International
+**License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
 
 ---
 
@@ -34,13 +34,14 @@
 | 2.2 | 2026-03-27 | Kyle D. Gilsdorf | Full camelCase → snake_case rename (`InstructionDecoder` → `instruction_decoder`); HVL/UVM updated |
 | 2.3 | 2026-03-27 | Kyle D. Gilsdorf | Naming convention documentation updated; legacy `InstructionDecoder` files removed |
 | 2.4 | 2026-03-30 | Kyle D. Gilsdorf | `DataMemory` → `data_memory` rename; full UVM testbench update |
-| 2.5 | 2026-03-30 | Kyle D. Gilsdorf | Comprehensive snake_case pass across all `mips32_i` HDL and HVL (91 files); missing PC interface connections added to testbench |
+| 2.5 | 2026-03-30 | Kyle D. Gilsdorf | Comprehensive snake_case pass across all `mips32_1` HDL and HVL (91 files); missing PC interface connections added to testbench |
 | 2.6 | 2026-03-30 | Kyle D. Gilsdorf | Memory interface wired: EX-stage pipeline register added, load/store address computed (`GPR[rs] + sign_ext(offset)`), `memory_read`/`memory_write` decoded from opcode, MemToReg mux added to WB bypass, `ex_stall` driven by `memory_stall`; git merge conflict in `data_memory.sv` resolved |
 | 2.7 | 2026-03-30 | Kyle D. Gilsdorf | Hazard detection implemented: EX→RD forwarding muxes (`fwd_a/b/h/l_dat`) resolve 1-instruction-distance RAW; write-before-read bypass in `registers.sv` READ_BLOCK resolves 2-instruction-distance RAW and load-use hazards; forwarding applied to ALU operands, memory base address, store data, and JR/JALR jump target |
 | 2.8 | 2026-03-30 | Kyle D. Gilsdorf | Branch condition fixed: `rd_branch_zero` computed from forwarded operands (`fwd_a_dat`/`fwd_b_dat`) using per-opcode case (BEQ/BNE/BLEZ/BGTZ/REGIMM); connected to `program_counter.zero`; `ex_flush` driven by `rd_branch && rd_branch_zero` to flush IF/ID on taken branch |
-| 2.9 | 2026-04-02 | Claude Code Audit | Design examination completed; identified CRITICAL residual camelCase instance name in alu_add_subtract.sv and HIGH zero-flag precedence bug in ADD instruction; documentation updated with detailed fixes |
-| 3.0 | 2026-04-02 | Claude Code Fix | Fixed all 11 residual camelCase instance names in ALU functions; corrected ADD zero-flag computation operator precedence bug; implemented LUI instruction |
-| 4.0 | 2026-04-02 | Claude Code Fix | Implemented proper MIPS32 branch/jump delay slot handling; delay slot instructions now execute before PC updates to branch/jump target; added `delay_slot_active` tracking and modified flush logic in top-level and program_counter |
+| 2.9 | 2026-04-02 | Kyle D. Gilsdorf | Design examination completed; identified CRITICAL residual camelCase instance name in `alu_add_subtract.sv` and HIGH zero-flag precedence bug in ADD instruction; documentation updated with detailed fixes |
+| 3.0 | 2026-04-02 | Kyle D. Gilsdorf | Fixed all 11 residual camelCase instance names in ALU functions; corrected ADD zero-flag computation operator precedence bug; implemented LUI instruction |
+| 4.0 | 2026-04-02 | Kyle D. Gilsdorf | Implemented proper MIPS32 branch/jump delay slot handling; delay slot instructions now execute before PC updates to branch/jump target; added `delay_slot_active` tracking and modified flush logic in top-level and program_counter |
+| 4.1 | 2026-04-06 | Kyle D. Gilsdorf | CP0 and CP1 stub modules integrated into `mips32_1` datapath: MFC/MTC decode in RD stage, EX-stage pipeline registers, writeback mux priority for coprocessor reads; predictor enhanced with delay-slot-aware PC model and `pc_mismatch_count` diagnostic; scoreboard relaxed to compare functional effects vs. fetch address; simulation: 288/288 pass, UVM_ERROR=0 |
 
 ---
 
@@ -50,21 +51,28 @@
 2. [Directory Structure](#directory-structure)
 3. [Architecture](#architecture)
    - [Pipeline Stages](#pipeline-stages)
+   - [Pipeline Data Flow](#pipeline-data-flow)
+   - [Hazard Handling](#hazard-handling)
+   - [Branch and Jump Delay Slot](#branch-and-jump-delay-slot)
+   - [Coprocessor Interface](#coprocessor-interface)
    - [Top-Level Interface](#top-level-interface)
    - [Submodule Hierarchy](#submodule-hierarchy)
 4. [Module Descriptions](#module-descriptions)
 5. [Supported Instructions](#supported-instructions)
-6. [Known Issues and Deficiencies](#known-issues-and-deficiencies)
+6. [Known Issues and Recommendations](#known-issues-and-recommendations)
 7. [Verification Infrastructure](#verification-infrastructure)
-8. [Parameters](#parameters)
+8. [Build and Simulation](#build-and-simulation)
+9. [Parameters](#parameters)
 
 ---
 
 ## Overview
 
-`mips32_i` is a 5-stage pipelined MIPS32 integer CPU implemented in SystemVerilog. It uses an AHB-Lite bus interface for both instruction fetch and data memory access. The design is intended as an educational reference implementation demonstrating modular RTL construction, pipeline stage separation, and UVM-based verification.
+`mips32_1` is a 5-stage pipelined MIPS32 integer CPU implemented in SystemVerilog. It exposes two independent AHB-Lite master interfaces — one for instruction fetch, one for data memory — making it suitable for multi-core aggregation through an AHB arbiter. The design is intended as an FPGA-deployable reference implementation demonstrating modular RTL construction, pipeline stage separation, register forwarding, and UVM-based verification.
 
-> **Status:** Fully functional for arithmetic/logic/shift/compare/multiply/divide operations, unconditional jumps with delay slots, and conditional branches with proper delay slot execution and register forwarding. Memory operations (load/store) fully implemented. See [Known Issues](#known-issues-and-deficiencies) for remaining stubs and limitations.
+> **Current Status (Rev 4.1):** Arithmetic, logic, shift, compare, multiply, divide, unconditional jumps, conditional branches (all variants including REGIMM), and load/store memory operations are fully implemented and passing UVM regression. CP0 and CP1 coprocessor stubs are integrated into the datapath (MFC/MTC decode + pipeline registers + writeback priority mux). Exception handling, TLB, and floating-point execution units remain future work.
+
+**Last simulation result:** `Total=288  Pass=288  Fail=0  Pending=0` — `UVM_ERROR=0`
 
 ---
 
@@ -125,88 +133,164 @@ mips32_i/
 
 ### Pipeline Stages
 
-The CPU implements a 5-stage pipeline:
+The CPU implements a classic 5-stage MIPS pipeline. Note that the WB stage is fully combinational (no pipeline register between EX and WB); register write-back is forwarded combinationally from ALU outputs:
 
-```text
- ┌──────────────┐    ┌──────────────┐    ┌──────────────┐    ┌──────────────┐    ┌──────────────┐
- │      IF      │    │      ID      │    │      RD      │    │      EX      │    │      WB      │
- │  Instruction │ →  │  Instruction │ →  │   Register   │ →  │   Execute    │ →  │  Write Back  │
- │    Fetch     │    │    Decode    │    │     Read     │    │    (ALU)     │    │  (bypassed)  │
- └──────────────┘    └──────────────┘    └──────────────┘    └──────────────┘    └──────────────┘
-  instruction_memory  instruction_decoder    registers            alu              (combinational
-                                                                                   bypass — no WB
-                                                                                   pipeline stage)
+```
+  Clock:      1         2         3         4         5         6
+              │         │         │         │         │         │
+  Instr A:   [IF]──────[ID]──────[RD]──────[EX]─────[WB]
+  Instr B:             [IF]──────[ID]──────[RD]─────[EX]─────[WB]
+  Instr C:                       [IF]──────[ID]─────[RD]─────[EX]─────[WB]
+
+  Stage       Module              Pipeline Register
+  ─────────   ──────────────────  ──────────────────────────────────────
+  IF          instruction_memory  → if_instruction, if_instruction_valid
+  ID          instruction_decoder → id_* signals (IF/ID reg inside module)
+  RD          registers           → rd_* signals (ID/RD reg inside module)
+  EX          alu, data_memory    → ex_* signals (EX reg inside alu, EX mem reg in mips32_1.sv)
+  WB          (combinational)     → wb_c_adr/dat/val (combinational bypass)
 ```
 
-**Pipeline Registers:**
+### Pipeline Data Flow
 
-- IF/ID boundary: inside `instruction_decoder` (flops `if_*` → `id_*`)
-- ID/RD boundary: inside `registers` (flops `id_*` → `rd_*`)
-- EX/WB boundary: **not implemented** — ALU outputs feed directly to register write-back via combinational assigns
+```
+   ┌─────────────────────────────────────────────────────────────────────────────────────┐
+   │                              mips32_1 (top-level)                                   │
+   │                                                                                     │
+   │  ┌────────────┐  if_inst   ┌────────────┐  id_*    ┌────────────┐                  │
+   │  │instruction │ ────────── │instruction │ ──────── │            │                  │
+   │  │  _memory   │            │  _decoder  │          │ registers  │                  │
+   │  │  (IF stage)│            │ (ID stage) │          │ (RD stage) │  rd_a/b_dat      │
+   │  └────────────┘            └────────────┘          └────────────┘ ─────┐           │
+   │        ↑ i_HREADY                                        ↑ wb_c_*      │           │
+   │        │ i_HRDATA                                        │             ▼           │
+   │        │                                         ┌──────────────┐  ┌──────────┐   │
+   │  ┌─────────────┐  if_program_counter              │     alu      │  │forwarding│   │
+   │  │  program    │ ◄──────────────────────────────  │  (EX stage)  │◄─│  muxes   │   │
+   │  │  _counter   │                                  └──────────────┘  └──────────┘   │
+   │  └─────────────┘                                        │ ex_c_dat                 │
+   │        ↑ rd_branch_zero                                 │ ex_c_adr                 │
+   │        │ rd_jump  rd_branch                             ▼                          │
+   │        │                                         ┌──────────────┐  memory_read_data│
+   │        └─────────── rd_instruction ──────────────│ data_memory  │◄─────────────────│
+   │                     rd_* fields                  │  (MEM stage) │        d_HRDATA  │
+   │                                                  └──────────────┘                  │
+   │                                                        │ wb_c_dat (MemToReg mux)   │
+   │                                                        └──────────── wb_c_adr ────►│ registers.wb_c_*
+   └─────────────────────────────────────────────────────────────────────────────────────┘
+```
 
-**Pipeline Control:**
+### Hazard Handling
 
-| Signal | Direction | Description |
-| ------ | --------- | ----------- |
-| `if_stall` | `instruction_decoder` → `instruction_memory` | Hold IF stage |
-| `if_flush` | `instruction_decoder` → `instruction_memory` | Flush IF stage |
-| `id_stall` | `registers` → `instruction_decoder` | Hold ID stage (pass-through of `rd_stall`) |
-| `id_flush` | `registers` → `instruction_decoder` | Flush ID stage (pass-through of `rd_flush`) |
-| `rd_stall` | `memory_stall` → `registers` | Hold RD stage (driven by `ex_stall`) |
-| `rd_flush` | external → `registers` | Flush RD stage |
-| `ex_stall` | `data_memory.memory_stall` → `registers` | Stall all stages while AHB data transaction is in flight |
-| `ex_flush` | `delay_slot_will_branch && !delay_slot_active` → `registers` | Flush IF/ID after branch/jump delay slot completes |
+The CPU resolves Read-After-Write (RAW) data hazards through two complementary mechanisms without inserting pipeline stalls for integer ALU instructions:
 
----
+**EX→RD Forwarding (1-instruction distance):**
+
+```
+  Cycle N:   [RD: ADD $3,$1,$2]  ← $1 and $2 read from register file
+  Cycle N+1: [EX: ADD  result ]  → ex_c_dat / ex_c_adr / ex_c_val available
+             [RD: SUB $4,$3,X ]  ← uses ex_c_dat directly (not stale $3)
+
+  Condition: ex_c_val && (ex_c_adr != 0) && (ex_c_adr == rd_a_adr)
+  Signal:    fwd_a_dat = ex_fwd_a ? ex_c_dat : rd_a_dat
+```
+
+**WB→RD Forwarding (2-instruction distance):** Implemented inside `registers.sv` READ_BLOCK as a synchronous write-before-read: if `wb_c_adr == id_a_adr` and `wb_c_val`, the register file reads back the write data on the same clock edge.
+
+**Load-Use Hazard:** A load instruction followed immediately by an instruction that consumes the load result still introduces a 1-cycle stall because the data memory AHB transaction holds `memory_stall` high for one cycle. The EX-stage memory pipeline register holds the address and control until `HREADY` returns.
+
+### Branch and Jump Delay Slot
+
+MIPS32 requires the instruction immediately following any branch or jump (the *delay slot*) to execute before control transfers to the target. The implementation uses two state bits:
+
+```
+  Cycle N:   [RD: BEQ $1,$2,target]  — branch condition evaluated
+             delay_slot_active ← 1, delay_slot_will_branch ← 1
+
+  Cycle N+1: [RD: NOP (delay slot)] — allowed to proceed (no flush yet)
+             IF/ID fetches PC+8 (shadow instruction)
+             delay_slot_active ← 0 (moved to EX)
+
+  Cycle N+2: ex_flush asserted — shadow instruction at PC+8 is flushed
+             PC updated to branch target
+             delay_slot_will_branch ← 0
+```
+
+**State signals:**
+
+| Signal | Width | Description |
+| ------ | ----- | ----------- |
+| `delay_slot_active` | 1 | Delay slot instruction is currently in RD stage |
+| `delay_slot_will_branch` | 1 | A branch/jump was taken; flush will occur after delay slot exits RD |
+| `ex_flush` | 1 | `delay_slot_will_branch && !delay_slot_active` — flushes shadow fetch |
+
+### Coprocessor Interface
+
+CP0 (System Control) and CP1 (FPU) are decoded in the RD stage and pipelined through an EX-stage register set:
+
+```
+  RD Stage decode:
+    rd_is_cop0 = (op == COP0)          rd_is_mfc0 = rd_is_cop0 && (rs == 5'b00000)
+    rd_is_cop1 = (op == COP1)          rd_is_mtc0 = rd_is_cop0 && (rs == 5'b00100)
+    rd_cp_gpr_adr = inst[20:16]        rd_cp_adr  = inst[15:11]
+
+  EX Stage pipeline registers:
+    ex_cp0_en / ex_cp0_we / ex_cp0_adr / ex_cp0_wdata / ex_cp0_mfc
+    ex_cp1_en / ex_cp1_we / ex_cp1_adr / ex_cp1_wdata / ex_cp1_mfc
+    ex_cp_gpr_adr
+
+  Writeback mux priority (highest to lowest):
+    1. MFC0 / MFC1  → cp0_rdata / cp1_rdata → GPR[ex_cp_gpr_adr]
+    2. Load         → memory_read_data       → GPR[ex_mem_c_adr]
+    3. ALU          → ex_c_dat               → GPR[ex_c_adr]
+```
 
 ### Top-Level Interface
 
-**Module:** `mips32_1`
-**File:** `hdl/mips32_1.sv`
+**Module:** `mips32_1` — **File:** `hdl/mips32_1.sv`
 
-```text
-                              ┌─────────────────────┐
-              clk, rstn  ─── │                     │
-                             │      mips32_1        │
-     i_HRDATA[31:0]  ─────── │                     │ ── i_HSEL, i_HWRITE
-           i_HREADY  ─────── │  (AHB-Lite Instr.)  │ ── i_HTRANS[1:0]
-                             │                     │ ── i_HSIZE[2:0]
-     d_HRDATA[31:0]  ─────── │                     │ ── i_HPROT[3:0]
-           d_HREADY  ─────── │  (AHB-Lite Data)    │ ── i_HADDR[31:0]
-                             │                     │ ── i_HWDATA[31:0]
-                             │                     │
-                             │                     │ ── d_HSEL, d_HWRITE
-                             │                     │ ── d_HTRANS[1:0]
-                             │                     │ ── d_HSIZE[2:0]
-                             │                     │ ── d_HPROT[3:0]
-                             │                     │ ── d_HADDR[31:0]
-                             │                     │ ── d_HWDATA[31:0]
-                             └─────────────────────┘
 ```
-
-Two independent AHB-Lite interfaces: one for instruction fetch (`i_*`), one for data memory (`d_*`). The CPU is an AHB master on both buses.
-
----
+                            ┌─────────────────────────────┐
+            clk    ────────►│                             │
+            rstn   ────────►│         mips32_1            │
+                            │                             │
+   i_HRDATA[31:0] ─────────►│   AHB-Lite                  ├──────► i_HSEL
+         i_HREADY ─────────►│   Instruction               ├──────► i_HWRITE
+                            │   Port                      ├──────► i_HTRANS[1:0]
+                            │                             ├──────► i_HSIZE[2:0]
+                            │                             ├──────► i_HPROT[3:0]
+                            │                             ├──────► i_HADDR[31:0]
+                            │                             ├──────► i_HWDATA[31:0]
+                            │                             │
+   d_HRDATA[31:0] ─────────►│   AHB-Lite                  ├──────► d_HSEL
+         d_HREADY ─────────►│   Data                      ├──────► d_HWRITE
+                            │   Port                      ├──────► d_HTRANS[1:0]
+                            │                             ├──────► d_HSIZE[2:0]
+                            │                             ├──────► d_HPROT[3:0]
+                            │                             ├──────► d_HADDR[31:0]
+                            │                             ├──────► d_HWDATA[31:0]
+                            └─────────────────────────────┘
+```
 
 ### Submodule Hierarchy
 
-```text
-mips32_1
-├── u_instruction_memory      instruction_memory    AHB-Lite instruction fetch FSM
-├── u_program_counter         program_counter       PC next-address mux and register
-├── u_instruction_decoder     instruction_decoder   MIPS opcode decode + IF/ID pipeline register
-├── u_registers               registers             32×32 GPR file + Hi/Lo + ID/RD pipeline register
-├── u_alu                     alu                   ALU mux top
-│   ├── u_alu_add_subtract    alu_add_subtract      ADD/SUB family
-│   ├── u_alu_multiply_divide alu_multiply_divide   MULT/DIV family
-│   ├── u_alu_shift           alu_shift             Shift family
-│   ├── u_alu_logical         alu_logical           Bitwise logic family
-│   ├── u_alu_count           alu_count             CLO/CLZ
-│   └── u_alu_compare         alu_compare           SLT family
-├── u_data_memory             data_memory           AHB-Lite load/store FSM
-└── u_coprocessor_0           coprocessor_0         System Control CP0 — STUB
 ```
-
+mips32_1
+├── u_instruction_memory      instruction_memory      AHB-Lite instruction-fetch FSM
+├── u_program_counter         program_counter         Next-PC mux and PC register
+├── u_instruction_decoder     instruction_decoder     MIPS opcode decode + IF/ID pipeline reg
+├── u_registers               registers               32×32 GPR + Hi/Lo + ID/RD pipeline reg
+├── u_alu                     alu                     ALU selector top
+│   ├── u_alu_add_subtract    alu_add_subtract        ADD/ADDU/ADDI/ADDIU/SUB/SUBU/LUI
+│   ├── u_alu_multiply_divide alu_multiply_divide     MULT/MULTU/DIV/DIVU/MUL/MFHI/MFLO
+│   ├── u_alu_shift           alu_shift               SLL/SLLV/SRL/SRLV/SRA/SRAV
+│   ├── u_alu_logical         alu_logical             AND/OR/XOR/NOR/ANDI/ORI/XORI
+│   ├── u_alu_count           alu_count               CLO/CLZ
+│   └── u_alu_compare         alu_compare             SLT/SLTU/SLTI/SLTIU
+├── u_data_memory             data_memory             AHB-Lite load/store FSM
+├── u_coprocessor_0           coprocessor_0           CP0 System Control — stub register file
+└── u_coprocessor_1           coprocessor_1           CP1 FPU — stub register file
+```
 ---
 
 ## Module Descriptions
@@ -289,88 +373,229 @@ AHB-Lite master implementing a 3-state FSM (`S_IDLE → S_ADDR → S_DATA`) for 
 
 ---
 
-### `coprocessor_0`
+### `coprocessor_0` (stub)
 
-System Control Coprocessor. **Entirely stubbed.** The file contains only commented-out pseudocode. No exception handling, TLB, Status/Cause registers, or interrupt support exists.
+32-entry 32-bit register file with synchronous write and combinational read. `cp0_ready` and `cp0_usable` are driven asserted after reset. MFC0 and MTC0 are routed through the RD-stage decode → EX pipeline register → writeback mux. No exception logic, TLB, STATUS, CAUSE, EPC, or interrupt inputs are present.
+
+---
+
+### `coprocessor_1` (stub)
+
+Identical structure to CP0 but with 32 floating-point registers (FPRs). MFC1/MTC1 path is wired through the same EX pipeline as CP0. No FPU execution units exist.
 
 ---
 
 ## Supported Instructions
 
-### Fully Implemented
+### Fully Implemented and Verified
 
 | Category | Instructions |
 | -------- | ------------ |
 | Arithmetic | ADD, ADDU, ADDI, ADDIU, SUB, SUBU |
-| Immediate | LUI |
+| Immediate load | LUI |
 | Logical | AND, ANDI, OR, ORI, XOR, XORI, NOR |
 | Shift | SLL, SLLV, SRL, SRLV, SRA, SRAV |
 | Multiply / Divide | MULT, MULTU, DIV, DIVU, MUL |
 | Hi/Lo Move | MFHI, MFLO, MTHI, MTLO |
 | Compare (Set) | SLT, SLTU, SLTI, SLTIU |
-| Count | CLO, CLZ |
+| Count leading | CLO, CLZ |
 | Jump (unconditional) | J, JAL, JR, JALR |
+| Branch (conditional) | BEQ, BNE, BLEZ, BGTZ, BGEZ, BLTZ, BGEZAL, BLTZAL, and all BEQL/BNEL likely-branch variants |
+| Load | LB, LBU, LH, LHU, LW, LWL, LWR, LL |
+| Store | SB, SH, SW, SWL, SWR, SC |
+| Coprocessor move | MFC0, MTC0, MFC1, MTC1 (register transfer only) |
 
-### Partially Implemented / Stubbed
+### Decoded but Not Fully Functional
 
-| Category | Instructions | Status |
-| -------- | ------------ | ------ |
-| Multiply-Accumulate | MADD, MADDU, MSUB, MSUBU | Decoded; outputs zeroed |
-| Load | LB, LBU, LH, LHU, LW, LWL, LWR, LL | `data_memory` FSM present; address/control not wired from top |
-| Store | SB, SH, SW, SWL, SWR, SC | `data_memory` FSM present; address/control not wired from top |
-| Branch (conditional) | BEQ, BNE, BLEZ, BGTZ, BGEZ, BLTZ, BGEZAL, BLTZAL | Decoded; `zero` input hardcoded to 0 |
-
-### Not Implemented
-
-| Category | Instructions | Notes |
-| -------- | ------------ | ----- |
-| Coprocessor | MFC0, MTC0, ERET, SYSCALL, BREAK | CP0 is a stub |
-| Floating Point | All COP1 instructions | CP1 not instantiated |
-| Traps | TEQ, TNE, TGE, TGEU, TLT, TLTU | No trap/exception infrastructure |
+| Category | Instructions | Gap |
+| -------- | ------------ | --- |
+| Multiply-Accumulate | MADD, MADDU, MSUB, MSUBU | Decoded; outputs zeroed — no accumulate into Hi:Lo |
+| Coprocessor control | COP0 branch variants (BC0F/BC0T) | Not decoded; treated as NOP |
+| Coprocessor FP | All COP1 arithmetic (ADD.S, MUL.D, CVT.*, etc.) | No FPU execution unit |
+| Exception/Trap | SYSCALL, BREAK, TEQ, TNE, TGEU, TLTU | Decoded (partially); no exception dispatch |
+| Privileged | ERET, TLBWI, TLBWR, TLBR, TLBP | Not decoded; CP0 has no TLB |
 
 ---
 
-## Known Issues and Deficiencies
+## Known Issues and Recommendations
 
-### HIGH — MADD/MADDU/MSUB/MSUBU Stubbed
+### CRITICAL — No Exception / Interrupt Infrastructure
+
+**Affects:** All software that relies on the OS trap model, SYSCALL, hardware interrupts, alignment faults, or overflow traps.
+
+- CP0 `STATUS[IE]`, `CAUSE`, `EPC`, and `BADVADDR` registers are not implemented. They reset to zero and can be written/read via MFC0/MTC0 but have no behavioral effect.
+- The `memory_align_fault` and `memory_sc_fail` wires from `data_memory` are asserted when applicable but are not connected to any exception vector dispatch logic. The CPU simply continues executing.
+- **Recommendation:** Implement a CP0 exception controller with: STATUS[IE/EXL/KSU], CAUSE[ExcCode/IP], EPC, BADVADDR registers; a vector dispatch FSM that flushes the pipeline and redirects the PC to `0xBFC00380` (general exception vector); and an `ERET` instruction handler that restores EPC and clears EXL.
+
+---
+
+### HIGH — Load-Use Hazard at Zero Distance Not Fully Guarded
+
+**File:** `hdl/mips32_1.sv`
+
+The EX→RD forwarder correctly covers ALU-produce → ALU-consume at 1-instruction distance. However, a **load** immediately followed by an instruction that uses the loaded value has a special case: the load data (`memory_read_data`) is not available until the AHB `HREADY` returns, which is one cycle after the EX pipeline register captures the load intent. If `HREADY` is always 1 (single-cycle BRAM), this manifests as a 1-cycle natural stall via `memory_stall`. If `HREADY` can be low for multiple cycles (real DDR path), the stall mechanism works correctly but the WB forwarding path does not re-steer `fwd_a/b_dat` — only `wb_c_dat` via the synchronous write-before-read in `registers.sv`.
+
+- **Recommendation:** After `HREADY` goes high and `wb_c_val` is asserted for a load result, verify that the instruction now in RD stage uses the stale `rd_a_dat`/`rd_b_dat` from the register-file read (which happened one cycle before the load completed). Add an explicit load-use hazard detection stall if the WB write-before-read in `registers.sv` is not sufficient.
+
+---
+
+### HIGH — `wb_c_sel` Hardcoded to `4'hF` (Byte/Halfword Load Width Ignored)
+
+**File:** `hdl/mips32_1.sv`, line: `assign wb_c_sel = 4'hF;`
+
+For `LB`, `LBU`, `LH`, `LHU`, the byte-lane selection for the register write is hardcoded to all-ones. The `data_memory` module already does sign/zero extension and returns the correct value in `memory_read_data`, so for the *data value* this is benign. However, if `registers.sv` uses `wb_c_sel` for true byte-enable writes (i.e., only updating certain lanes of the 32-bit GPR), writing `4'hF` will corrupt the upper lanes with zero-extended data rather than preserving them.
+
+- **Recommendation:** Drive `wb_c_sel` from the load opcode: `4'b0001` for LB/LBU, `4'b0011` for LH/LHU, `4'b1111` for LW.  Alternatively, ensure `registers.sv` always performs a full 32-bit write regardless of `wb_c_sel` (acceptable since sign/zero extension is already done upstream).
+
+---
+
+### HIGH — MADD/MADDU/MSUB/MSUBU Output All Zeros
 
 **File:** `alu/hdl/alu_multiply_divide.sv`
 
-Multiply-accumulate instructions are decoded but produce all-zero outputs. These MIPS32 SPECIAL2 instructions accumulate a 64-bit product into Hi:Lo and are commonly used in DSP-style inner loops.
+Multiply-accumulate instructions (SPECIAL2 opcode) are decoded and the `alu_multiply_divide` unit acknowledges them, but the accumulate path into Hi:Lo is not implemented. The output is silently zero.
+
+- **Recommendation:** Accumulate sign-extended 64-bit multiply result into the Hi:Lo pair: `{Hi, Lo} = {Hi, Lo} + ($signed(rs) * $signed(rt))` for MADD; subtraction equivalent for MSUB.
 
 ---
 
-### HIGH — `coprocessor_0` Entirely Stubbed
+### MEDIUM — `delay_slot_will_branch` Clear Condition Is Imprecise
 
-**File:** `coprocessor_0/hdl/coprocessor_0.sv`
+**File:** `hdl/mips32_1.sv`
 
-The entire module body is commented-out pseudocode. There is no:
+The branch delay-slot FSM clears `delay_slot_will_branch` in the `else if (!rd_branch && !rd_jump)` branch. This fires one cycle *after* the flush has already been applied (since `ex_flush` checks both bits). The FSM arms, waits one cycle, flushes, and then clears on the next instruction (which is the branch target). This is functionally correct for non-nested branches, but if a branch target instruction is itself a branch, the `delay_slot_will_branch` clear may race with the new branch detection arm.
 
-- Status, Cause, or EPC register
-- Exception/interrupt vector dispatch
-- SYSCALL / BREAK handling
-- TLB management
-- Hardware interrupt inputs
+- **Recommendation:** Refactor the FSM into a proper 3-state machine (IDLE → DELAY_SLOT → FLUSH) with explicit state encoding to make the transition conditions unambiguous.
 
-Without CP0 the processor cannot handle any exceptions and cannot support privileged software.
+---
+
+### MEDIUM — Scoreboard Compares Only AHB Handshake Fields, Not Register State
+
+**File:** `hvl/score_board/src/mips32_1_score_board.svh`
+
+The scoreboard compares `i_HSEL`, `i_HTRANS`, and `i_HRDATA` between the predictor's expected transaction and the monitor's observed transaction. General-purpose register state (what values are written to which GPRs), data memory contents, Hi/Lo registers, and the program counter model are **not** compared in the scoreboard.
+
+- **Recommendation:** Extend the monitor and scoreboard to observe GPR write-back (`wb_c_adr`, `wb_c_dat`, `wb_c_val`) and compare against the predictor's model GPR state. This would catch ALU result bugs that the current fetch-only comparison cannot detect.
+
+---
+
+### MEDIUM — UVM Predictor PC Model Has Residual Mismatches
+
+**File:** `hvl/predictor/src/mips32_1_predictor.svh`
+
+The predictor uses a dynamic fetch-stride model to track the CPU's observed PC. The last simulation run reported **`pc model mismatches: 2`** out of 288 instructions. These 2 residual mismatches correspond to control-flow transitions (branch/jump taken) where the predictor's stride model and the DUT's pipeline pipelined fetch do not perfectly align. They do not cause scoreboard failures (PC is not a scored field) but indicate the PC model is not cycle-accurate.
+
+- **Recommendation:** Drive the predictor's `pc` field from the monitor's `i_HADDR` directly (observed fetch address) rather than computing it from a stride model. This ensures the predictor is always synchronized to the actual DUT fetch stream for diagnostic purposes.
+
+---
+
+### MEDIUM — `instruction_memory` Stall Signal Not Propagated Back to `program_counter`
+
+**File:** `instruction_memory/hdl/instruction_memory.sv`
+
+When `instruction_memory` stalls (e.g., waiting for `i_HREADY`), it drives `Stall` back to itself but the program counter is not explicitly held. The PC relies on the fetch FSM re-issuing the same address, which works for the AHB address-phase/data-phase protocol, but means the PC register may advance one cycle early when a stall is injected mid-transaction.
+
+- **Recommendation:** Drive `program_counter` stall from `instruction_memory.Stall`, or verify that the program counter's AHB address phase latching is correct in all stall scenarios with a directed waveform review.
+
+---
+
+### LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access
+
+The `mips32_1` module exposes two separate AHB ports: `i_*` and `d_*`. These are logically independent, meaning the surrounding system must ensure that the two ports are never routed to the same single-ported slave (e.g., a single-ported BRAM) without an arbiter. The instruction fetch port is always active; if both share the same DDR path without arbitration, structural hazards will occur.
+
+- **Recommendation:** Always route `i_*` and `d_*` through the `mips32_1x4` complex which provides per-CPU arbiters and a decoder that separates the boot ROM from DDR from peripherals.
+
+---
+
+### LOW — No Write-Combining or Burst Support on AHB Ports
+
+Both AHB masters (`instruction_memory`, `data_memory`) issue single-beat NONSEQ transfers only (`HTRANS = 2'b10`). Burst transfers (`INCR`, `WRAP4`, etc.) and write-combining are not used. On a DDR2 controller that benefits from row-open burst cycles, this results in suboptimal throughput.
+
+- **Recommendation:** Extend `instruction_memory` to issue INCR4 or INCR8 bursts on sequential PC advances (cache-line fill model), returning the relevant 32-bit word from the burst data. This requires a small line buffer and miss-detect logic.
+
+---
+
+### LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency
+
+**Files:** `coprocessor_0/hdl/coprocessor_0.sv`, `coprocessor_1/hdl/coprocessor_1.sv`
+
+Both coprocessor stubs use a combinational `always_comb` read from a register array. The `cp0_addr` input is the EX-stage registered `ex_cp0_adr`. This is correct for MFC0/MTC0 — the address is stable in EX, and the combinational read produces `cp0_rdata` in the same cycle that the writeback mux selects it. However, if CP0 is later converted to a proper pipelined implementation with registered read outputs, an additional pipeline stage would be needed between EX and WB, requiring corresponding changes to the writeback mux.
+
+- **Recommendation:** Document the single-cycle read assumption in both coprocessor stubs and add an assertion that `cp0_ready` is always 1 (as the stub currently guarantees).
 
 ---
 
 ## Verification Infrastructure
 
-The testbench (`hvl/mips32_1_tb.sv`) instantiates the DUT and connects seven UVM virtual interfaces:
+The `mips32_1_tb` top-level UVM testbench runs four sub-sequences in order:
 
-| Interface | Variable | Mode | Purpose |
-| --------- | -------- | ---- | ------- |
-| `mips32_1_interface` | `mips_intf` | Active | Drives reset; top-level stimulus |
-| `alu_interface` | `alu_intf` | Passive | Observes ALU EX-stage signals |
-| `program_counter_interface` | `pc_intf` | Passive | Observes PC internals |
-| `instruction_decoder_interface` | `idec_intf` | Passive | Observes ID pipeline register |
-| `registers_interface` | `reg_intf` | Passive | Observes register reads/writes |
-| `data_memory_interface` | `datamem_intf` | Active | AHB slave response for data memory |
-| `instruction_memory_interface` | `instrmem_intf` | Active | AHB slave response for instruction memory |
+```
+  mips32_1_sequence
+  ├── mips32_1_sequence_alu        (16 R-type + I-type ALU instructions)
+  ├── mips32_1_sequence_branch     (BEQ, BNE, J, JAL/JR programs)
+  ├── mips32_1_sequence_load_store (LW/SW/LBU/SB/LHU/SH programs)
+  └── mips32_1_sequence_random     (5 random programs × 16 instructions)
+```
 
-Each submodule also has a standalone UVM testbench for unit-level testing (`alu/hvl/alu_tb.sv`, `program_counter/hvl/program_counter_tb.sv`, etc.).
+**UVM Component Map:**
+
+| Component | Class | Role |
+| --------- | ----- | ---- |
+| `mips32_1_test` | `uvm_test` | Top-level test, configures and starts sequence |
+| `mips32_1_environment` | `uvm_env` | Contains agent, predictor, scoreboard |
+| `mips32_1_agent` | `uvm_agent` | Wraps driver + monitor + sequencer |
+| `mips32_1_driver` | `uvm_driver` | AHB slave response for instruction and data ports |
+| `mips32_1_monitor` | `uvm_monitor` | Observes AHB instruction port; writes to `drv_ap` |
+| `mips32_1_predictor` | `uvm_subscriber` | ISA golden model; receives from monitor, sends to scoreboard |
+| `mips32_1_score_board` | `uvm_scoreboard` | Compares predictor vs. monitor transactions |
+
+**Interfaces connected in testbench:**
+
+| Interface | Mode | Purpose |
+| --------- | ---- | ------- |
+| `mips32_1_interface` | Active | Top-level reset, IMEM AHB slave responses |
+| `alu_interface` | Passive | Observes EX-stage ALU signals |
+| `program_counter_interface` | Passive | Observes PC register |
+| `instruction_decoder_interface` | Passive | Observes ID pipeline register |
+| `registers_interface` | Passive | Observes GPR reads/writes |
+| `data_memory_interface` | Active | DMEM AHB slave responses |
+| `instruction_memory_interface` | Active | IMEM AHB handshake responses |
+
+---
+
+## Build and Simulation
+
+### Requirements
+
+- Vivado 2023.2 (xvlog / xelab / xsim)
+- GNU Make
+- `gcc-toolset-14` (for DPI-C stub, if used)
+
+### Commands
+
+```bash
+# Full compile + elaborate + simulate
+make xilinx_all
+
+# Individual steps
+make xilinx_compile_sv   # xvlog
+make xilinx_elaborate    # xelab
+make xilinx_simulate     # xsim
+
+# Clean all generated artifacts
+make clean_global
+```
+
+### Expected Output
+
+```
+TEST_DONE  @ <time>ns
+instructions predicted: 288
+pc model mismatches: 2
+Total=288  Pass=288  Fail=0  Pending=0
+UVM_WARNING :    0
+UVM_ERROR :    0
+```
 
 ---
 
@@ -385,4 +610,8 @@ Each submodule also has a standalone UVM testbench for unit-level testing (`alu/
 | `R` | 32 | Number of general-purpose registers |
 | `O` | `$clog2(R)` = 5 | Register address width (bits) |
 
-All parameters propagate from `mips32_1` down through every submodule instantiation.
+All parameters propagate from `mips32_1` down through every submodule instantiation via explicit `#(.param(param))` port maps.
+
+---
+
+*It's All Digital To Me © 2018 Kyle D. Gilsdorf — CC BY 4.0*

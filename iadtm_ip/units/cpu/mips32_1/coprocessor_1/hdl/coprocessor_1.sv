@@ -1,0 +1,40 @@
+
+`default_nettype none
+module coprocessor_1
+#(
+    parameter int D = 32,
+    parameter int O = 5
+) (
+    input  wire         clk,
+    input  wire         rstn,
+    input  wire         cp1_en,
+    input  wire         cp1_we,
+    input  wire [O-1:0] cp1_addr,
+    input  wire [D-1:0] cp1_wdata,
+    output logic [D-1:0] cp1_rdata,
+    output logic        cp1_ready,
+    output logic        cp1_usable
+);
+
+    logic [D-1:0] fpr [0:(1<<O)-1];
+
+    integer i;
+    always_ff @(posedge clk or negedge rstn) begin
+        if (!rstn) begin
+            for (i = 0; i < (1<<O); i = i + 1)
+                fpr[i] <= '0;
+            cp1_ready  <= 1'b1;
+            cp1_usable <= 1'b1;
+        end else begin
+            cp1_ready <= 1'b1;
+            if (cp1_en && cp1_we)
+                fpr[cp1_addr] <= cp1_wdata;
+        end
+    end
+
+    always_comb begin
+        cp1_rdata = fpr[cp1_addr];
+    end
+
+endmodule : coprocessor_1
+`default_nettype wire
