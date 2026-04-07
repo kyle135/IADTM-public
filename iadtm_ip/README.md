@@ -1,163 +1,218 @@
+# IADTM IP Library: Current State, Gaps, and Brutal Truth
 
-# iadtm_ip_library
+This document is not marketing copy. It is a direct technical status report of the IP library under this directory.
 
+## What This Repository Is
 
-reusable rtl (system_verilog/verilog) ip cores for asic and fpga targets. where ip is specific to an fpga or asic target, the design exists in the corresponding `iadtm_fpga` or `iadtm_asic` folder.
+IADTM IP is a mixed-maturity RTL/HVL library organized by protocol and function families under [units](units), with shared tool infrastructure in [inc/tools.mk](inc/tools.mk) and per-unit build entrypoints where available.
 
+Primary intent:
 
-## directory_structure
+1. reusable Verilog/SystemVerilog IP cores
+2. simulation-capable unit verification (where HVL exists)
+3. FPGA and ASIC portability through per-unit Makefiles and shared simulator tooling
 
-```
-iadtm_ip/
-├── doc/            # documentation, language specs, ip_xact references
-├── inc/            # shared build infrastructure (tools.mk, verilog headers)
-├── units/          # ip core library (18 categories)
-├── makefile        # top_level help and unit discovery
-└── readme.md
-```
+## Objective Snapshot (As-Is)
 
+Measured from current tree structure:
 
-## build_system
+1. Total directories under [units](units): 921
+2. Total SV/SVH source artifacts under [units](units): 689
+3. Units discovered by structural convention: 57
+4. Units with Makefile: 28
+5. Units missing Makefile: 29
+6. Units with README: 37
+7. Empty source files found (.sv/.svh/.c): 18
 
+Bottom line:
 
-each ip unit has its own `makefile`. from any unit directory, the following targets are available:
+- The repository has substantial volume.
+- The repository does not have consistent production readiness.
+- Buildability and documentation are uneven and, in multiple categories, objectively incomplete.
 
-| target              | description                |
-|---------------------|----------------------------|
-| `clean`             | remove build artifacts     |
-| `xilinx_all`        | xilinx vivado simulation   |
-| `questa_all`        | questasim simulation       |
-| `iverilog_all`      | icarus verilog simulation  |
-| `synthesize_design` | yosys synthesis            |
+## What Is Working Well
 
+1. CPU core [units/cpu/mips32_1](units/cpu/mips32_1) has recent active development and strong UVM traction (documented passing regressions).
+2. Shared AHB arbiter unit now exists and includes full UVM scaffolding: [units/ahb/ahb_arbiter](units/ahb/ahb_arbiter).
+3. Several mature-looking functional clusters exist (for example parts of fixed-point math and FIFO families) with Makefiles and local READMEs.
+4. Tooling backbone in [inc/tools.mk](inc/tools.mk) is broad (Vivado/Questa/iVerilog/Verilator/Yosys hooks).
 
-to discover all units with makefiles:
+## Hard Findings (Specific and Brutal)
 
+### 1) Repository conventions are not consistently enforced
 
-```bash
-make list_units
-```
+Evidence:
 
+1. 29 out of 57 discovered units have no Makefile.
+2. 20 out of 57 discovered units have no README.
+3. Several categories use inconsistent depth and naming patterns:
+   - [units/avalon/units](units/avalon/units)
+   - [units/crypto/units](units/crypto/units)
+   - [units/wishbone/units](units/wishbone/units)
+4. Mixed case naming exists in parallel forms (example: Counter vs Counters), increasing automation fragility.
 
-shared tool paths and simulator configuration are defined in `inc/tools.mk`.
+Impact:
 
+- top-level discovery scripts become brittle
+- onboarding cost is high
+- CI standardization is currently unrealistic without cleanup
 
-## run_all_uvm_capable_units
+### 2) UVM orchestration script is currently broken as a workflow tool
 
+File: [run_uvm_units.sh](run_uvm_units.sh)
 
-use the helper script to discover and run units that include uvm testbench sources:
+Verified blockers:
 
-```bash
-./run_uvm_units.sh --list-only
-./run_uvm_units.sh
-```
+1. not executable (`chmod +x` not set)
+2. CRLF line endings cause immediate shell parse failures
+3. internal variable name mismatch (lowercase declarations vs uppercase usage) means runtime behavior is inconsistent even after line-ending correction
 
+Impact:
 
-useful options:
+- no reliable one-command regression orchestration across units
+- current pass/fail status is mostly manual and per-unit
 
-- `--target <name>`: force a single target for every unit (for example `verilator_uvm_smoke_stable`)
-- `--jobs <n>`: run up to n units in parallel (auto_splits verilator build cores across jobs)
-- `--total_cores <n>`: override detected host core count used for auto_splitting
-- `--stop_on_error`: stop at the first failing unit
-- `--limit <n>`: run only the first n discovered units
-- `--log_dir <path>`: write logs to a custom directory
+### 3) Empty source files remain in critical trees
 
+Examples (not exhaustive):
 
-## ip_units
+1. [units/basic_synchronous_logic/Counter/hdl/binary_counter.sv](units/basic_synchronous_logic/Counter/hdl/binary_counter.sv)
+2. [units/basic_synchronous_logic/DFF/hdl/DFF.sv](units/basic_synchronous_logic/DFF/hdl/DFF.sv)
+3. [units/crypto/units/crc/hdl/crc.sv](units/crypto/units/crc/hdl/crc.sv)
+4. [units/display/hdmi/hdl/hdmi.sv](units/display/hdmi/hdl/hdmi.sv)
+5. [units/cpu/mips32_1/coprocessor_0/hvl/coprocessor_0_hvl_pkg.sv](units/cpu/mips32_1/coprocessor_0/hvl/coprocessor_0_hvl_pkg.sv)
 
+Impact:
 
-### bus_protocols
+- false signal of completeness
+- wasted debug time when empty modules compile into ambiguous failures
+- weak confidence in category-level maturity
 
-| unit | description | sub_modules |
-|------|-------------|-------------|
-| **apb** | amba advanced peripheral bus | apb_memory, apb_memory_interface |
-| **avalon** | intel/altera avalon bus interfaces | avalon_memory_mapped, avalon_memory_mapped_traffic_generator, avalon_stream |
-| **axim** | axi4 memory_mapped peripherals | axim_axis_dma, axim_bram, axim_fifo, axim_gpio, axim_i2c, axim_master_bfm, axim_spi, axim_sram, axim_uart |
-| **axis** | axi4_stream interfaces | axis_buffer, axis_to_axim_dma, axis_to_fifo |
-| **wishbone** | wishbone bus architecture | wishbone_arbiter, wishbone_generic_master |
+### 4) Category maturity is highly uneven
 
+Per-category structural coverage summary:
 
-### logic_primitives
+| Category | Discovered Units | Makefile Coverage | README Coverage | HDL Coverage | HVL Coverage | Brutal Assessment |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| ahb | 2 | 1/2 | 1/2 | 2/2 | 2/2 | Improving quickly, still not fully normalized |
+| apb | 3 | 3/3 | 2/3 | 3/3 | 3/3 | Structurally solid, some quality debt |
+| axim | 10 | 5/10 | 1/10 | 8/10 | 7/10 | Wide footprint, weak standardization |
+| axis | 3 | 3/3 | 0/3 | 3/3 | 3/3 | Build-ready but undocumented |
+| basic_combinational_logic | 4 | 3/4 | 4/4 | 3/4 | 3/4 | Good docs, uneven top-level packaging |
+| basic_synchronous_logic | 7 | 1/7 | 0/7 | 5/7 | 0/7 | High risk, incomplete library state |
+| cpu | 3 | 1/3 | 2/3 | 2/3 | 1/3 | One mature core, one integration shell, one thin wrapper |
+| display | 4 | 0/4 | 0/4 | 3/4 | 3/4 | Prototype state, not productized |
+| dsp | 1 | 1/1 | 1/1 | 1/1 | 1/1 | Small but structured |
+| ethernet | 1 | 0/1 | 0/1 | 0/1 | 1/1 | Verification shell without complete RTL footprint |
+| fifo | 5 | 4/5 | 5/5 | 5/5 | 5/5 | One of the healthier families |
+| graphics | 1 | 0/1 | 1/1 | 0/1 | 1/1 | Documentation-heavy, integration risk remains |
+| math | 3 | 2/3 | 1/3 | 2/3 | 3/3 | Strong activity, inconsistent packaging |
+| memory | 6 | 3/6 | 4/6 | 5/6 | 5/6 | Usable islands, not uniformly productionized |
+| system_controller_unit | 3 | 1/3 | 0/3 | 3/3 | 0/3 | RTL present, verification/doc debt |
+| wishbone | 1 | 0/1 | 0/1 | 0/1 | 1/1 | Structural mismatch and low readiness |
 
-| unit | description | sub_modules |
-|------|-------------|-------------|
-| **basic_combinational_logic** | combinational logic building blocks | bitwise (gray_code), code, logical, unary |
-| **basic_synchronous_logic** | sequential logic building blocks | counter, counters, dff, edge_detect, shift_register, synchronizer, toggle_dff |
+## What Remains To Be Done (Specific)
 
+### Priority 0: Unblock engineering workflow
 
-### processors
+1. Fix [run_uvm_units.sh](run_uvm_units.sh):
+   - convert CRLF to LF
+   - make executable
+   - correct variable naming consistency
+2. Add CI sanity checks for:
+   - executable scripts
+   - line endings
+   - empty source file detection
 
-| unit | description | sub_modules |
-|------|-------------|-------------|
-| **cpu** | processor cores | intel_4004, mcs4, mips32_1 (4_stage pipeline with alu, co_processors, data_memory, instruction_decoder, instruction_memory, program_counter, registers) |
+### Priority 1: Standardize unit contract
 
+Define and enforce mandatory minimum for every unit:
 
-### memory
+1. Makefile
+2. README
+3. hdl directory
+4. inc directory
+5. optional but explicit hvl status (present or intentionally absent)
 
-| unit | description | sub_modules |
-|------|-------------|-------------|
-| **memory** | memory primitives | simple_memory, simple_dual_port_memory, true_dual_port_memory, bram_to_fifo, cache_controller, ecc_memory |
-| **fifo** | fifo buffers | synchronous_fifo, asynchronous_fifo, fifo_read_buffer, fifo_write_buffer, fifo_to_axim, fifo_to_axis, fifo_to_bram |
+Automate validation with a repository linter script.
 
+### Priority 2: Eliminate deceptive placeholders
 
-### math_and_dsp
+1. Remove or implement empty source files.
+2. If intentionally deferred, replace empty files with explicit compile-time stubs that fail loudly with descriptive messages.
+3. Track each deferred file in a top-level backlog table.
 
-| unit | description | sub_modules |
-|------|-------------|-------------|
-| **math** | arithmetic units | cordic, fixed_point, floating_point |
-| **dsp** | digital signal processing | dds (direct digital synthesizer) |
+### Priority 3: Converge directory topology
 
+1. Decide one canonical unit depth and naming policy.
+2. Flatten or normalize categories currently using nested units-of-units patterns.
+3. Remove mixed-case unit naming inconsistencies.
 
-### cryptography
+### Priority 4: Verification coverage normalization
 
-| unit | description | sub_modules |
-|------|-------------|-------------|
-| **crypto** | cryptographic engines | crc, ecc_math_engine, sha256_hmac, common |
+1. For each family, define target level:
+   - L0: syntax/elab
+   - L1: directed tests
+   - L2: constrained-random + scoreboard
+2. Publish status per unit in this README (or generated report).
+3. Start with weak families: basic_synchronous_logic, display, ethernet, wishbone, system_controller_unit.
 
+### Priority 5: CPU subsystem completion tasks
 
-### display_and_graphics
+1. Complete CP0 architectural behavior beyond register-file stub:
+   - exception entry/eret semantics
+   - Status/Cause/EPC policy
+2. Complete CP1 beyond transfer-only register-file stub:
+   - FCSR
+   - trap and exception contracts
+   - floating op pipeline strategy
+3. Replace boot-ROM stub behavior in [units/cpu/mips32_1x4/hdl/mips32_1x4.sv](units/cpu/mips32_1x4/hdl/mips32_1x4.sv) with real boot memory path.
 
-| unit | description | sub_modules |
-|------|-------------|-------------|
-| **display** | display interfaces | display_port, hdmi, seven_segment, vga |
-| **graphics** | graphics processing | sprite_engine |
+## Current Truth by Maturity Tier
 
+### Tier A (usable today with active verification)
 
-### networking
+1. [units/cpu/mips32_1](units/cpu/mips32_1)
+2. [units/ahb/ahb_arbiter](units/ahb/ahb_arbiter)
+3. large parts of [units/fifo](units/fifo)
+4. selected [units/math/fixed_point](units/math/fixed_point) subunits
 
-| unit | description | sub_modules |
-|------|-------------|-------------|
-| **ethernet** | ethernet mac/phy | *(verification phase)* |
+### Tier B (partially usable, engineering debt present)
 
+1. [units/apb](units/apb)
+2. [units/memory](units/memory)
+3. [units/axis](units/axis)
+4. [units/axim](units/axim)
 
-### system
+### Tier C (prototype, inconsistent, or incomplete)
 
-| unit | description | sub_modules |
-|------|-------------|-------------|
-| **system_controller_unit** | system_level control | clock_generator, performance_counter |
+1. [units/basic_synchronous_logic](units/basic_synchronous_logic)
+2. [units/display](units/display)
+3. [units/ethernet](units/ethernet)
+4. [units/wishbone](units/wishbone)
+5. parts of [units/graphics](units/graphics)
 
+## Recommended Next 30 Days (Execution Plan)
 
-## unit_directory_convention
+1. Week 1:
+   - repair and validate [run_uvm_units.sh](run_uvm_units.sh)
+   - add repository lints for empty files and contract compliance
+2. Week 2:
+   - normalize Makefile and README presence for Tier C categories
+   - eliminate all empty HDL/SVH files or convert to explicit stubs
+3. Week 3:
+   - enforce canonical directory naming and depth
+   - produce autogenerated unit inventory report
+4. Week 4:
+   - implement CP0/CP1 semantic milestones in CPU
+   - run and publish category-level regression scoreboard
 
-Each IP unit typically follows this layout:
+## Final Brutal Assessment
 
-```
-units/<category>/<unit>/
-├── hdl/        # rtl source (system_verilog / verilog)
-├── hvl/        # verification testbenches
-├── inc/        # unit_specific include files and parameters
-├── doc/        # unit documentation
-├── sw/         # associated software (if applicable)
-├── syn/        # synthesis scripts
-├── makefile    # build and simulation targets
-└── readme.md   # unit description and usage
-```
+This is a high-potential IP library with real technical depth in select areas, but currently it behaves like a hybrid of:
 
+1. production-ready islands,
+2. academic/prototype experiments,
+3. partially scaffolded placeholders.
 
-## documentation
-
-- **`doc/languages/`** — language specifications (ieee 1364 verilog, ieee 1800 system_verilog, uvm 1800.2, system_rdl 2.0)
-- **`doc/ip_xact/`** — ip_xact 2022 user guide
-- **`doc/artifacts/`** — architecture diagrams (static_timing_analysis, super_switch)
-- **`inc/verilog_headers/`** — shared system_verilog headers (`my_report_server.svh`)
-
+Until workflow automation is repaired and unit contracts are normalized, the repository will continue to leak engineering time through ambiguity instead of converting effort into predictable delivery.
