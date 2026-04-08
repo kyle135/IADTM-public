@@ -4,18 +4,25 @@
 // Description: Shared DDR2 Arbiter — CPU AHB + PCIe DMA → Avalon-MM
 //
 // Provides shared DDR2 access to three requestors:
-//   Port 0 — CPU complex, AHB instruction-bus master  (i_* from mips32_1x4)
-//   Port 1 — CPU complex, AHB data-bus master         (d_* from mips32_1x4)
-//   Port 2 — PCIe DMA engine, 64-bit Avalon-ST TLP interface
+//   Port 0 — CPU complex, AHB instruction-bus master  (instr_* from mips32_1x4)
+//   Port 1 — CPU complex, AHB data-bus master         (cpu_* from mips32_1x4)
+//   Port 2 — PCIe DMA engine, 64-bit Avalon-ST TLP interface (stub — idle)
 //
-// Translates all three requestors to the ALTMEMPHY Avalon-MM controller interface.
+// Translates AHB requestors to the ALTMEMPHY Avalon-MM controller interface.
 //
-// Internal structure (all stubbed — replace blocks below with real logic):
+// Internal structure:
 //   1. AHB-to-Avalon-MM bridge (I-bus)  — 32-bit AHB → 64-bit Avalon-MM (instruction fetches)
 //   2. AHB-to-Avalon-MM bridge (D-bus)  — 32-bit AHB → 64-bit Avalon-MM (data read/write)
-//   3. PCIe TLP decoder                 — Avalon-ST TLPs → Avalon-MM read/write commands
-//   4. PCIe completion TX               — Avalon-MM read data → Avalon-ST completions to host
-//   5. 3-port Avalon-MM arbiter         — round-robin among Port 0, Port 1, and Port 2
+//   3. PCIe TLP decoder                 — stubbed; PCIe outputs held idle
+//   4. 2-port Avalon-MM arbiter         — round-robin between Port 0 and Port 1
+//
+// Address mapping:
+//   DDR window base    : 32'h8000_0000
+//   Avalon-MM word     : 64 bits (8 bytes)
+//   avl_address[23:0]  = (ahb_addr - 32'h8000_0000) >> 3  →  ahb_addr[26:3]
+//   half_sel           = ahb_addr[2]
+//   Write byte-enables : half_sel=0 → 8'h0F,  half_sel=1 → 8'hF0
+//   Read word select   : half_sel=0 → [31:0],  half_sel=1 → [63:32]
 //============================================================================
 
 module ddr_arb
@@ -80,90 +87,305 @@ module ddr_arb
     input  wire         avl_readdatavalid  // Read data valid
 );
 
-    //-----------------------------------------------------------------------------------
-    // Stub — all outputs held safe / idle
-    //
-    // Port 0 (CPU)  : accept every transfer immediately, return zero read data
-    // Port 1 (PCIe) : accept and discard all incoming TLPs, send no completions
-    // Avalon-MM     : hold idle (no requests issued)
-    //
-    // Replace each block below with real bridge / DMA / arbiter RTL.
-    //-----------------------------------------------------------------------------------
+    //=========================================================================
+    // State encoding
+    //=========================================================================
+    localparam ST_IDLE    = 2'd0;
+    localparam ST_ISSUE   = 2'd1;
+    localparam ST_WAIT_RD = 2'd2;
 
-    // Port 0 — Instruction-bus AHB response
-    assign instr_HRDATA  = 32'd0;          // Zero read data until bridge implemented
-    assign instr_HREADY  = 1'b1;           // Always ready (no wait states)
+    //=========================================================================
+    // Per-port pending registers
+    //=========================================================================
 
-    // Port 1 — CPU AHB response
-    assign cpu_HRDATA    = 32'd0;          // Zero read data until bridge implemented
-    assign cpu_HREADY    = 1'b1;           // Always ready (no wait states)
+    // ------- Port 0 (instruction bus) ----------------------------------------
+    reg         p0_pending;    // transaction is waiting for the arbiter
+    reg         p0_write;      // 1 = write, 0 = read
+    reg [23:0]  p0_addr;       // captured Avalon-MM word address
+    reg         p0_half;       // which 32-bit half of the 64-bit word
+    reg [31:0]  p0_wdata;      // captured write data (latched one cycle after addr)
+    reg         p0_wdata_rdy;  // write data has been latched
+    reg         p0_hready_r;   // registered HREADY output
+    reg [31:0]  p0_hrdata_r;   // registered HRDATA output
 
-    // Port 2 — PCIe RX (accept and discard TLPs)
+    // AHB address-phase qualified active signal for port 0
+    wire p0_addr_phase = instr_HSEL & instr_HTRANS[1] & p0_hready_r;
+
+    // ------- Port 1 (data bus) ------------------------------------------------
+    reg         p1_pending;
+    reg         p1_write;
+    reg [23:0]  p1_addr;
+    reg         p1_half;
+    reg [31:0]  p1_wdata;
+    reg         p1_wdata_rdy;
+    reg         p1_hready_r;
+    reg [31:0]  p1_hrdata_r;
+
+    wire p1_addr_phase = cpu_HSEL & cpu_HTRANS[1] & p1_hready_r;
+
+    //=========================================================================
+    // Arbiter state
+    //=========================================================================
+    reg [1:0]   state;
+    reg         last_grant;    // 0 = last grant was port 0, 1 = last grant was port 1
+    reg         cur_port;      // port currently being served: 0 or 1
+    reg         cur_write;     // write flag for current transaction
+    reg [23:0]  cur_addr;      // Avalon-MM word address for current transaction
+    reg         cur_half;      // half-word selector for current transaction
+    reg [63:0]  cur_wdata;     // replicated write data for current transaction
+    reg [7:0]   cur_be;        // byte enables for current transaction
+
+    //=========================================================================
+    // Avalon-MM registered outputs
+    //=========================================================================
+    reg [23:0]  r_avl_address;
+    reg         r_avl_read;
+    reg         r_avl_write;
+    reg [7:0]   r_avl_byteenable;
+    reg         r_avl_size;
+    reg         r_avl_burstbegin;
+    reg [63:0]  r_avl_writedata;
+
+    //=========================================================================
+    // Port 0 address-phase capture & HREADY control
+    //=========================================================================
+    always @(posedge clk) begin
+        if (!rstn) begin
+            p0_pending    <= 1'b0;
+            p0_write      <= 1'b0;
+            p0_addr       <= 24'd0;
+            p0_half       <= 1'b0;
+            p0_wdata      <= 32'd0;
+            p0_wdata_rdy  <= 1'b0;
+            p0_hready_r   <= 1'b1;
+            p0_hrdata_r   <= 32'd0;
+        end else begin
+            // Default: wdata_rdy is pulsed for one cycle only
+            p0_wdata_rdy <= 1'b0;
+
+            if (p0_addr_phase && !p0_pending) begin
+                // Capture address phase — deassert HREADY to stall CPU
+                p0_addr     <= instr_HADDR[26:3];
+                p0_half     <= instr_HADDR[2];
+                p0_write    <= instr_HWRITE;
+                p0_pending  <= 1'b1;
+                p0_hready_r <= 1'b0;
+            end
+
+            // One cycle after address phase: latch write data
+            // p0_wdata_rdy gates the FSM from issuing until data is valid
+            if (p0_pending && !p0_wdata_rdy && p0_write) begin
+                p0_wdata     <= instr_HWDATA;
+                p0_wdata_rdy <= 1'b1;
+            end else if (p0_pending && !p0_write && !p0_wdata_rdy) begin
+                // For reads, data is immediately ready (no HWDATA needed)
+                p0_wdata_rdy <= 1'b1;
+            end
+
+            // Completion signalled by FSM (p0_hready_r goes to 1 in FSM block)
+        end
+    end
+
+    //=========================================================================
+    // Port 1 address-phase capture & HREADY control
+    //=========================================================================
+    always @(posedge clk) begin
+        if (!rstn) begin
+            p1_pending    <= 1'b0;
+            p1_write      <= 1'b0;
+            p1_addr       <= 24'd0;
+            p1_half       <= 1'b0;
+            p1_wdata      <= 32'd0;
+            p1_wdata_rdy  <= 1'b0;
+            p1_hready_r   <= 1'b1;
+            p1_hrdata_r   <= 32'd0;
+        end else begin
+            p1_wdata_rdy <= 1'b0;
+
+            if (p1_addr_phase && !p1_pending) begin
+                p1_addr     <= cpu_HADDR[26:3];
+                p1_half     <= cpu_HADDR[2];
+                p1_write    <= cpu_HWRITE;
+                p1_pending  <= 1'b1;
+                p1_hready_r <= 1'b0;
+            end
+
+            if (p1_pending && !p1_wdata_rdy && p1_write) begin
+                p1_wdata     <= cpu_HWDATA;
+                p1_wdata_rdy <= 1'b1;
+            end else if (p1_pending && !p1_write && !p1_wdata_rdy) begin
+                p1_wdata_rdy <= 1'b1;
+            end
+        end
+    end
+
+    //=========================================================================
+    // Central arbiter FSM
+    //=========================================================================
+    // Arbitration combinational decision wires (computed from state at top
+    // of IDLE processing — declared here so they are visible everywhere).
+    wire p0_ready_to_issue = p0_pending && p0_wdata_rdy;
+    wire p1_ready_to_issue = p1_pending && p1_wdata_rdy;
+
+    // Grant select: round-robin, prefer port that was NOT served last
+    wire grant_p0 = p0_ready_to_issue && (!p1_ready_to_issue || (last_grant == 1'b1));
+    wire grant_p1 = p1_ready_to_issue && (!p0_ready_to_issue || (last_grant == 1'b0));
+
+    always @(posedge clk) begin
+        if (!rstn) begin
+            state           <= ST_IDLE;
+            last_grant      <= 1'b0;
+            cur_port        <= 1'b0;
+            cur_write       <= 1'b0;
+            cur_addr        <= 24'd0;
+            cur_half        <= 1'b0;
+            cur_wdata       <= 64'd0;
+            cur_be          <= 8'hFF;
+            // Avalon-MM idle
+            r_avl_address   <= 24'd0;
+            r_avl_read      <= 1'b0;
+            r_avl_write     <= 1'b0;
+            r_avl_byteenable<= 8'hFF;
+            r_avl_size      <= 1'b0;
+            r_avl_burstbegin<= 1'b0;
+            r_avl_writedata <= 64'd0;
+        end else begin
+            case (state)
+
+                //--------------------------------------------------------------
+                ST_IDLE: begin
+                    // Deassert Avalon-MM command signals
+                    r_avl_read      <= 1'b0;
+                    r_avl_write     <= 1'b0;
+                    r_avl_size      <= 1'b0;
+                    r_avl_burstbegin<= 1'b0;
+
+                    if (grant_p0) begin
+                        // Serve port 0
+                        cur_port    <= 1'b0;
+                        cur_write   <= p0_write;
+                        cur_addr    <= p0_addr;
+                        cur_half    <= p0_half;
+                        cur_wdata   <= {p0_wdata, p0_wdata};
+                        cur_be      <= p0_half ? 8'hF0 : 8'h0F;
+                        last_grant  <= 1'b0;
+                        state       <= ST_ISSUE;
+                    end else if (grant_p1) begin
+                        // Serve port 1
+                        cur_port    <= 1'b1;
+                        cur_write   <= p1_write;
+                        cur_addr    <= p1_addr;
+                        cur_half    <= p1_half;
+                        cur_wdata   <= {p1_wdata, p1_wdata};
+                        cur_be      <= p1_half ? 8'hF0 : 8'h0F;
+                        last_grant  <= 1'b1;
+                        state       <= ST_ISSUE;
+                    end
+                    // else stay IDLE
+                end
+
+                //--------------------------------------------------------------
+                ST_ISSUE: begin
+                    // Drive Avalon-MM command
+                    r_avl_address   <= cur_addr;
+                    r_avl_byteenable<= cur_be;
+                    r_avl_size      <= 1'b1;
+                    r_avl_burstbegin<= 1'b1;
+                    r_avl_writedata <= cur_wdata;
+
+                    if (cur_write) begin
+                        r_avl_write <= 1'b1;
+                        r_avl_read  <= 1'b0;
+                    end else begin
+                        r_avl_read  <= 1'b1;
+                        r_avl_write <= 1'b0;
+                    end
+
+                    if (avl_ready) begin
+                        // Controller accepted the command
+                        r_avl_read      <= 1'b0;
+                        r_avl_write     <= 1'b0;
+                        r_avl_size      <= 1'b0;
+                        r_avl_burstbegin<= 1'b0;
+
+                        if (cur_write) begin
+                            // Write complete — release the port
+                            if (cur_port == 1'b0) begin
+                                p0_pending  <= 1'b0;
+                                p0_hready_r <= 1'b1;
+                            end else begin
+                                p1_pending  <= 1'b0;
+                                p1_hready_r <= 1'b1;
+                            end
+                            state <= ST_IDLE;
+                        end else begin
+                            // Read accepted — wait for read data
+                            state <= ST_WAIT_RD;
+                        end
+                    end
+                end
+
+                //--------------------------------------------------------------
+                ST_WAIT_RD: begin
+                    // Avalon-MM command already deasserted when we entered here
+                    r_avl_read      <= 1'b0;
+                    r_avl_write     <= 1'b0;
+                    r_avl_size      <= 1'b0;
+                    r_avl_burstbegin<= 1'b0;
+
+                    if (avl_readdatavalid) begin
+                        // Latch read data into the correct port
+                        if (cur_port == 1'b0) begin
+                            p0_hrdata_r <= cur_half ? avl_readdata[63:32]
+                                                    : avl_readdata[31:0];
+                            p0_pending  <= 1'b0;
+                            p0_hready_r <= 1'b1;
+                        end else begin
+                            p1_hrdata_r <= cur_half ? avl_readdata[63:32]
+                                                    : avl_readdata[31:0];
+                            p1_pending  <= 1'b0;
+                            p1_hready_r <= 1'b1;
+                        end
+                        state <= ST_IDLE;
+                    end
+                end
+
+                //--------------------------------------------------------------
+                default: state <= ST_IDLE;
+
+            endcase
+        end
+    end
+
+    //=========================================================================
+    // Output assignments — AHB ports
+    //=========================================================================
+    assign instr_HREADY = p0_hready_r;
+    assign instr_HRDATA = p0_hrdata_r;
+
+    assign cpu_HREADY   = p1_hready_r;
+    assign cpu_HRDATA   = p1_hrdata_r;
+
+    //=========================================================================
+    // Output assignments — Avalon-MM
+    //=========================================================================
+    assign avl_address    = r_avl_address;
+    assign avl_read       = r_avl_read;
+    assign avl_write      = r_avl_write;
+    assign avl_byteenable = r_avl_byteenable;
+    assign avl_size       = r_avl_size;
+    assign avl_burstbegin = r_avl_burstbegin;
+    assign avl_writedata  = r_avl_writedata;
+
+    //=========================================================================
+    // Port 2 — PCIe stub (accept and discard TLPs, send no completions)
+    //=========================================================================
     assign pcie_rx_ready = 1'b1;
 
-    // Port 2 — PCIe TX (no completions)
     assign pcie_tx_data  = 64'd0;
     assign pcie_tx_valid = 1'b0;
     assign pcie_tx_sop   = 1'b0;
     assign pcie_tx_eop   = 1'b0;
     assign pcie_tx_err   = 1'b0;
-
-    // Avalon-MM — idle
-    assign avl_address    = 24'd0;
-    assign avl_read       = 1'b0;
-    assign avl_write      = 1'b0;
-    assign avl_byteenable = 8'hFF;         // All bytes enabled (safe for idle)
-    assign avl_size       = 1'b0;
-    assign avl_burstbegin = 1'b0;
-    assign avl_writedata  = 64'd0;
-
-    //-----------------------------------------------------------------------------------
-    // TODO: Replace stubs with the following sub-modules
-    //-----------------------------------------------------------------------------------
-    //
-    // 1. AHB-to-Avalon-MM bridge — I-bus  (Port 0 → p0_* internal Avalon-MM port)
-    //    ahb_avlmm_bridge #(.AHB_AW(32), .AHB_DW(32), .AVL_AW(24), .AVL_DW(64))
-    //    u_ahb_avl_i (.clk(clk), .rstn(rstn),
-    //                 .HSEL(instr_HSEL), .HWRITE(instr_HWRITE), .HTRANS(instr_HTRANS),
-    //                 .HSIZE(instr_HSIZE), .HPROT(instr_HPROT),
-    //                 .HADDR(instr_HADDR), .HWDATA(instr_HWDATA),
-    //                 .HRDATA(instr_HRDATA), .HREADY(instr_HREADY),
-    //                 .avl_address(p0_addr), .avl_read(p0_read), .avl_write(p0_write),
-    //                 .avl_byteenable(p0_be), .avl_size(p0_size), .avl_burstbegin(p0_bst),
-    //                 .avl_writedata(p0_wdata), .avl_ready(p0_rdy),
-    //                 .avl_readdata(p0_rdata), .avl_readdatavalid(p0_rdvalid));
-    //
-    // 2. AHB-to-Avalon-MM bridge — D-bus  (Port 1 → p1_* internal Avalon-MM port)
-    //    ahb_avlmm_bridge #(.AHB_AW(32), .AHB_DW(32), .AVL_AW(24), .AVL_DW(64))
-    //    u_ahb_avl_d (.clk(clk), .rstn(rstn),
-    //                 .HSEL(cpu_HSEL), .HWRITE(cpu_HWRITE), .HTRANS(cpu_HTRANS),
-    //                 .HSIZE(cpu_HSIZE), .HADDR(cpu_HADDR), .HWDATA(cpu_HWDATA),
-    //                 .HRDATA(cpu_HRDATA), .HREADY(cpu_HREADY),
-    //                 .avl_address(p1_addr), .avl_read(p1_read), .avl_write(p1_write),
-    //                 .avl_byteenable(p1_be), .avl_size(p1_size), .avl_burstbegin(p1_bst),
-    //                 .avl_writedata(p1_wdata), .avl_ready(p1_rdy),
-    //                 .avl_readdata(p1_rdata), .avl_readdatavalid(p1_rdvalid));
-    //
-    // 3. PCIe TLP DMA engine  (Port 2 → p2_* internal Avalon-MM port)
-    //    pcie_dma_avlmm #(.DW(64), .AVL_AW(24), .AVL_DW(64))
-    //    u_pcie_dma (.clk(clk), .rstn(rstn),
-    //                .rx_data(pcie_rx_data), .rx_valid(pcie_rx_valid),
-    //                .rx_ready(pcie_rx_ready), .rx_sop(pcie_rx_sop), .rx_eop(pcie_rx_eop),
-    //                .tx_data(pcie_tx_data), .tx_valid(pcie_tx_valid),
-    //                .tx_ready(pcie_tx_ready), .tx_sop(pcie_tx_sop), .tx_eop(pcie_tx_eop),
-    //                .avl_address(p2_addr), .avl_read(p2_read), .avl_write(p2_write),
-    //                .avl_byteenable(p2_be), .avl_writedata(p2_wdata),
-    //                .avl_ready(p2_rdy), .avl_readdata(p2_rdata), ...);
-    //
-    // 4. 3-port Avalon-MM arbiter  (p0_* + p1_* + p2_* → avl_*)
-    //    avlmm_arb_3p u_avl_arb (.clk(clk), .rstn(rstn),
-    //                            .p0_address, .p0_read, .p0_write, .p0_byteenable,
-    //                            .p0_writedata, .p0_ready, .p0_readdata, .p0_rdvalid,
-    //                            .p1_address, .p1_read, .p1_write, .p1_byteenable,
-    //                            .p1_writedata, .p1_ready, .p1_readdata, .p1_rdvalid,
-    //                            .p2_address, .p2_read, .p2_write, .p2_byteenable,
-    //                            .p2_writedata, .p2_ready, .p2_readdata, .p2_rdvalid,
-    //                            .avl_address, .avl_read, .avl_write, .avl_byteenable,
-    //                            .avl_writedata, .avl_ready, .avl_readdata, .avl_readdatavalid);
 
 endmodule
