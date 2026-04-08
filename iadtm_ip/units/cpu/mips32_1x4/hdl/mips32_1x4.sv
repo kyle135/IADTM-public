@@ -30,50 +30,50 @@ import mips32_1_hdl_pkg::*;
 
 module mips32_1x4
 #(  //-------------------------------//------------------------------------------------
-    // Parameters                   // Descriptions
+    // Parameters                    // Descriptions
     //-------------------------------//------------------------------------------------
-    parameter int A = 32,           // AHB address width
-    parameter int D = 32,           // AHB data width
-    parameter int O = 5             // GPR / coprocessor register address width
+    parameter int A = 32,            // AHB address width
+    parameter int D = 32,            // AHB data width
+    parameter int O = 5              // GPR / coprocessor register address width
 )(  //-------------------------------//------------------------------------------------
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
-    input  wire         cpu_clk,    // CPU complex clock (independent of DDR/PCIe)
-    input  wire         cpu_rstn,   // Active-low asynchronous reset
+    input  wire         cpu_clk,     // CPU complex clock (independent of DDR/PCIe)
+    input  wire         cpu_rstn,    // Active-low asynchronous reset
     //-------------------------------//------------------------------------------------
     // Instruction-bus AHB master    // → upstream system arbiter → DDR
     //-------------------------------//------------------------------------------------
-    output wire         i_HSEL,
-    output wire         i_HWRITE,
-    output wire [  1:0] i_HTRANS,
-    output wire [  2:0] i_HSIZE,
-    output wire [  3:0] i_HPROT,
-    output wire [A-1:0] i_HADDR,
-    output wire [D-1:0] i_HWDATA,
-    input  wire [D-1:0] i_HRDATA,
-    input  wire         i_HREADY,
+    output wire         i_HSEL,      // Core instruction port select (active high)
+    output wire         i_HWRITE,    // Core instruction port write enable (active high)
+    output wire [  1:0] i_HTRANS,    // Core instruction port transfer type
+    output wire [  2:0] i_HSIZE,     // Core instruction port transfer size (0=8-bit, 1=16-bit, 2=32-bit)
+    output wire [  3:0] i_HPROT,     // Core instruction port protection (bit 0 = data access, bit 1 = privileged, bit 2 = fetch, bit 3 = locked) 
+    output wire [A-1:0] i_HADDR,     // Core instruction port address
+    output wire [D-1:0] i_HWDATA,    // Core instruction port write data (ignored by slaves, but may be used by a trace unit)
+    input  wire [D-1:0] i_HRDATA,    // Core instruction port read data
+    input  wire         i_HREADY,    // Core instruction port ready (from slave, active high)
     //-------------------------------//------------------------------------------------
     // Data DDR AHB master           // → upstream system arbiter → DDR
     //-------------------------------//------------------------------------------------
-    output wire         d_HSEL,
-    output wire         d_HWRITE,
-    output wire [  1:0] d_HTRANS,
-    output wire [  2:0] d_HSIZE,
-    output wire [A-1:0] d_HADDR,
-    output wire [D-1:0] d_HWDATA,
-    input  wire [D-1:0] d_HRDATA,
-    input  wire         d_HREADY,
+    output wire         d_HSEL,      // Core data port select (active high)
+    output wire         d_HWRITE,    // Core data port write enable (active high)
+    output wire [  1:0] d_HTRANS,    // Core data port transfer type
+    output wire [  2:0] d_HSIZE,     // Core data port transfer size (0=8-bit, 1=16-bit, 2=32-bit)
+    output wire [A-1:0] d_HADDR,     // Core data port address
+    output wire [D-1:0] d_HWDATA,    // Core data port write data
+    input  wire [D-1:0] d_HRDATA,    // Core data port read data
+    input  wire         d_HREADY,    // Core data port ready (from slave, active high)
     //-------------------------------//------------------------------------------------
     // Peripheral AHB master         // → upstream peripheral interconnect
     //-------------------------------//------------------------------------------------
-    output wire         p_HSEL,
-    output wire         p_HWRITE,
-    output wire [  1:0] p_HTRANS,
-    output wire [  2:0] p_HSIZE,
-    output wire [A-1:0] p_HADDR,
-    output wire [D-1:0] p_HWDATA,
-    input  wire [D-1:0] p_HRDATA,
-    input  wire         p_HREADY
+    output wire         p_HSEL,      // Peripheral port select (active high)
+    output wire         p_HWRITE,    // Peripheral port write enable (active high)
+    output wire [  1:0] p_HTRANS,    // Peripheral port transfer type
+    output wire [  2:0] p_HSIZE,     // Peripheral port transfer size (0=8-bit, 1=16-bit, 2=32-bit)
+    output wire [A-1:0] p_HADDR,     // Peripheral port address
+    output wire [D-1:0] p_HWDATA,    // Peripheral port write data
+    input  wire [D-1:0] p_HRDATA,    // Peripheral port read data
+    input  wire         p_HREADY     // Peripheral port ready (from slave, active high)
 );
 
     //-----------------------------------------------------------------------------------
