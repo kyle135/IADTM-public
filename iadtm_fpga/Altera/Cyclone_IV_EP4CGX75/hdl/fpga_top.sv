@@ -1,658 +1,549 @@
-
-
-
-`timescale 1ns / 1ns
-`default_nettype none   //To avoid bugs involving implicit nets
-
-// .--------------------------------------.-----------------------------------------.
-// | Development Board                    | ALTERA Cyclone IV GX Development Board
-// | FPGA                                 | EP4CGX75CF23I7N
-// | Logic elements (LEs)                 | 73,290
-// | Embedded memory (Kbits)              |  4,158
-// | Embedded 18x18 multipliers           |    198
-// | General purpose PLLs                 |      4
-// | Multipurpose PLLs                    |      4
-// | Global clock networks                |     30
-// | High-speed transceivers              |      8
-// | Transceiver maximum data rate (Gbps) |      3.125
-// | PCIe (PIPE) hard IP blocks           |      1
-// | User I/O banks                       |     11
-// | Maximum user I/O                     |    310
-// '--------------------------------------'-----------------------------------------'
-
-// The S5600 modules are documented
-
-// detail;
-////    RXPROC Module:
-//       Receive RX packets from the host PCI-E, parse the memory read, memory write, storage read complete, and memory write complete sent by the host, and write the data of various packets to the corresponding data port, for details, please refer to the PCI-E protocol;
-// RXPROC module:
-// Receive RX packets from the host PCI-E, read the memory from the host, write the memory, store read complete, the
-// memory write completes the parsing processing, and write the data of various packets to the corresponding data port,
-// please refer to the PCI-E protocol in detail;
+`timescale 1ns / 1ps
+//---------------------------------------------------------------------------------------
+// ALTERA CYCLONE IV GX DEVELOPMENT BOARD — EP4CGX75CF23I7N
+// Integrated Top-Level: PCIe Gen1 x4 + DDR2 512MB + SFP Optical (GXB)
 //
-// CFGSPACE module: PCI-E configuration space content generation, including PCI-E configuration space ID number, bus
-// number, device number generation, for packet generation, please refer to PCI-E protocol in detail;
-// The S5600 modules are documented
+// Subsystems:
+//   1. DDR2         — Avalon-MM interface, ALTMEMPHY-based controller
+//   2. PCIe         — Cyclone IV GX Hard IP, Gen1 x4, GXB Quad
+//   3. SFP          — Remaining GXB channels, 3.125 Gbps (disabled)
 //
+// Clock plan:
+//   25 MHz diff  (M21/AA12) → DDR2 ALTMEMPHY PLL reference (pll_ref_clk)
+//   27 MHz SE    (J10)      → GXB calibration block + reconfig clock
+//   100 MHz diff (M11/N11)  → PCIe Hard IP refclk (GXB handles LVDS internally;
+//                             single-ended port refclk used in Quartus pin assignment)
 //
-// Board register definition:
-// Memory base address 1 plus 0x4 interrupt service register
-// D(0) - '1' indicates that an interruption has been generated;
-// D(1) - '1' means that PCI interrupts are allowed;
-// The user writes to the register when making a DMA transfer or external interrupt input into the "0x2" to allow PCI interruption to occur;
-// When an interrupt occurs, the value of the register automatically changes to '0x3', resulting in a PCI interrupt.
-// At the same time, after the interrupt service program receives the interrupt, read the value of the register first, if so "0x3" indicates an outage caused by the board (because PCI allows shared interrupts),
-// The program writes 0x2, clearing the interrupt so that the program can do the service program in the interrupt.
-
-// The memory base address 1 plus 0x8 DMA transmits the first address register
-// D (31 to 0) 32-bit DMA transmits physical address
-// When dMA delivery is performed, the program writes the DMA transfer first address to the register, in
-// During DMA transmission, the register is automatically increased, with one word automatically increased for each transfer
-// Add 4 until one transfer DMA operation is complete. The program should write to the transport first address
-// Is a two-word boundary, and preferably a 4K byte boundary, when transmission efficiency is highest because
-// Memory is bounded by 4K bytes, such as 0x1E34F000, 0x053D1000, and so on
+// Prerequisites — generate/configure these IPs in Quartus:
+//   1. DDR2          — ALTMEMPHY DDR2 controller (MegaWizard / IP Catalog)
+//   2. PCIe          — IP Compiler for PCI Express, Gen1 x4 (Hard IP)
+//   3. altgx_exdes   — ALTGX for remaining GXB channels (SFP, optional)
 //
-// Memory-based address 1 plus 0xC DMA transfer size register
-// D (31 to 23) should be written to the full "0"
-// D (22 to 0) 23-bit DMA transfer size register, represented once
-// The maximum DMA transfer is 2048K bytes, both the maximum write value is 0x80000, and the minimum depth of a DMA transfer is 512 bytes of internal FIFO, so the range of write values is:
-// 0x200 to 0x200000, if interrupts are allowed to occur after the transfer is complete, they will occur break.
-//
-// The memory base address 1 plus 0x10 DMA command register
-// Writing "0x100" means dMA write delivery, both card-to-memory transfer;
-// Writing "0x1" indicates a DMA read operation, both memory-to-card transfer;
-// Memory-based address 1 plus 0x48 LED light control register
-// D0 to D1 bit valid Write registers only
-// D0: High valid, LED1 on
-// D1: High valid, LED2 is on
-// DDR2_SDRAM
-// SPI_FLASH :M25P128/ 128M BIT (Configure FPGA)
+// NOTE: The N-side of each GXB differential pair (refclk_n, pcie_rx[*]_n,
+//       pcie_tx[*]_n) is handled by Quartus pin assignments and the GXB atom
+//       directly.  Only the P-side appears as a top-level port.
+//---------------------------------------------------------------------------------------
 
-// BANK4, BANK5, BANK6        1.8V powered.
-// BANK7                    VCCIO power supplies can be set to 3.3V, 2.5V, 1.8V, 1.5V. Shorted by pin J4 with a jump
-// BANK8                    VCCIO power supplies can be set to 3.3V, 2.5V, 1.8V, 1.5V. Shorted by pin J3 with a jump
-
-// The refclk assignment may need to be renamed to match design top level port name.
-// May be desireable to move refclk assignment to a top level SDC file.
-// create_clock -period "100 MHz" -name {refclk} {refclk}
-// testin bits are either static or treated asynchronously, cut the paths.
-
-// Ethernet Controller Adapters
-// Purchase
-// - https://www.aliexpress.com/item/3256802151002991.html?gatewayAdapt=4itemAdapt
-// - https://www.aliexpress.com/item/2251832756259565.html?spm=a2g0o.order_list.0.0.21ef1802mqdUXc
-
-module fpga_top (
-    //---------------------------------------------//------+----------------------------------------------
-    // Globals                                     // Description(s)
-    //---------------------------------------------//------+----------------------------------------------
-    input  wire        clk_25p00MHz_p,             // M21  |
-    input  wire        clk_25p00MHz_n,             // AA12 |
-    input  wire        clk_27p00MHz,               // J10  |
-    //---------------------------------------------//------+----------------------------------------------
-    // Ports: Keys                                 // Pin  | Description(s)
-    //---------------------------------------------//------+----------------------------------------------
-    input  wire        k2,                         //      | Active-Low button
-    input  wire        k3,                         //      | Active-Low button
-    //---------------------------------------------//------+----------------------------------------------
-    // Board LED's                                 // Pin  | Description(s)
-    //---------------------------------------------//------+----------------------------------------------
-    output reg        led4,                       // AB3  | (Active-High)
-    output reg        led5,                       // W4   | (Active-High)
-    output reg        led6,                       // Y4   | (Active-High)
-    output reg        led7,                       // AA4  | (Active-High)
-    // //---------------------------------------------//------+----------------------------------------------
-    // // Ethernet Controller PORT A                  // Pin  | Description(s)
-    // //---------------------------------------------//------+----------------------------------------------
-    // input  wire        eth_port_a_rst,             // C6   |
-    // input  wire        eth_port_a_mdc,             // B6   | MDC is the management data clock reference for the serial management interface
-    // inout  wire        eth_port_a_mdio,            // D4   | MDIO is the management data
-    // input  wire        eth_port_a_rx_clk,          // C2   | GMII and MII Receive Clock.
-    // input  wire        eth_port_a_rx_data_valid,   // C1   | GMII and MII Receive Data Valid. When RX_DV is asserted, data received on the  cable is decoded and presented on RXD[7:0] and RX_ER.
-    // input  wire        eth_port_a_rx_data0,        // H8   | GMII and MII Receive Data.
-    // input  wire        eth_port_a_rx_data1,        // G8   | GMII and MII Receive Data.
-    // input  wire        eth_port_a_rx_data2,        // F8   | GMII and MII Receive Data.
-    // input  wire        eth_port_a_rx_data3,        // E8   | GMII and MII Receive Data.
-    // input  wire        eth_port_a_rx_data4,        // E6   | GMII and MII Receive Data.
-    // input  wire        eth_port_a_rx_data5,        // D6   | GMII and MII Receive Data.
-    // input  wire        eth_port_a_rx_data6,        // E5   | GMII and MII Receive Data.
-    // input  wire        eth_port_a_rx_data7,        // D5   | GMII and MII Receive Data.
-    // input  wire        eth_port_a_gtx_clk,         // B1   | GMII Transmit Clock
-    // output wire        eth_port_a_tx_clk,          // A1   | MII Transmit Clock. (25.00MHz)
-    // input  wire        eth_port_a_tx_enable,       // A2   | GMII and MII Transmit Enable.
-    // output  wire       eth_port_a_tx_data0,        // A3   | GMII and MII Transmit Data (Bit 0)
-    // output  wire       eth_port_a_tx_data1,        // F6   | GMII and MII Transmit Data (Bit 1)
-    // output  wire       eth_port_a_tx_data2,        // G6   | GMII and MII Transmit Data (Bit 2)
-    // output  wire       eth_port_a_tx_data3,        // C3   | GMII and MII Transmit Data (Bit 3)
-    // output  wire       eth_port_a_tx_data4,        // C4   | GMII and MII Transmit Data (Bit 4)
-    // output  wire       eth_port_a_tx_data5,        // B3   | GMII and MII Transmit Data (Bit 5)
-    // output  wire       eth_port_a_tx_data6,        // B4   | GMII and MII Transmit Data (Bit 6)
-    // output  wire       eth_port_a_tx_data7,        // C5   | GMII and MII Transmit Data (Bit 7)
-    // //---------------------------------------------//------+--------------------------------------
-    // // Ethernet Controller PORT B                  // Pin  | Description(s)
-    // //---------------------------------------------//------+--------------------------------------
-    // input  wire        eth_port_b_rst,             // K12  |
-    // input  wire        eth_port_b_mdc,             // J12  |
-    // inout  wire        eth_port_b_mdio,            // A17  | Media Dependent Interface.
-    // input  wire        eth_port_b_gtx_clk,         // A12  | GMII Transmit Clock. GTX_CLK provides a 125 MHz clock reference for TX_EN, TX_ER, and TXD[7:0]. This clock can be stopped when the device is in 10/100BASE T modes, and also during Auto-Negotiation
-    // input  wire        eth_port_b_rx_clk,          // B10  | GMII and MII Receive Clock.
-    // input  wire        eth_port_b_rx_data_valid,   // A10  | GMII and MII Receive Data Valid.
-    // input  wire        eth_port_b_rx_data0,        // B7   | GMII and MII Receive Data.
-    // input  wire        eth_port_b_rx_data1,        // A8   | GMII and MII Receive Data.
-    // input  wire        eth_port_b_rx_data2,        // C9   | GMII and MII Receive Data.
-    // input  wire        eth_port_b_rx_data3,        // D9   | GMII and MII Receive Data.
-    // input  wire        eth_port_b_rx_data4,        // D8   | GMII and MII Receive Data.
-    // input  wire        eth_port_b_rx_data5,        // C8   | GMII and MII Receive Data.
-    // input  wire        eth_port_b_rx_data6,        // D7   | GMII and MII Receive Data.
-    // input  wire        eth_port_b_rx_data7,        // C7   | GMII and MII Receive Data.
-    // input  wire        eth_port_b_tx_clk,          // A11  | MII Transmit Clock. (25.00MHz)
-    // input  wire        eth_port_b_tx_enable,       // A13  | GMII and MII Transmit Enable.
-    // output wire        eth_port_b_tx_data0,        // A14  | GMII and MII Transmit Data (Bit 0)
-    // output wire        eth_port_b_tx_data1,        // A15  | GMII and MII Transmit Data (Bit 1)
-    // output wire        eth_port_b_tx_data2,        // B15  | GMII and MII Transmit Data (Bit 2)
-    // output wire        eth_port_b_tx_data3,        // C10  | GMII and MII Transmit Data (Bit 3)
-    // output wire        eth_port_b_tx_data4,        // C11  | GMII and MII Transmit Data (Bit 4)
-    // output wire        eth_port_b_tx_data5,        // C12  | GMII and MII Transmit Data (Bit 5)
-    // output wire        eth_port_b_tx_data6,        // C13  | GMII and MII Transmit Data (Bit 6)
-    // output wire        eth_port_b_tx_data7,        // A16  | GMII and MII Transmit Data (Bit 7)
-    //---------------------------------------------//------+--------------------------------------
-    // PCIE X4                                     // Pin  | Description(s)
-    //---------------------------------------------//------+--------------------------------------
-    input  wire        refclk,                     // M11  | (100.00MHz) PCI-E Reference Clock, LVDS+
-    input  wire        refclk_n,                   // N11  | (100.00MHz) PCI-E Reference Clock, LVDS-
-    input  wire        pcie_rst,                   // K10  |
-    input  wire        pcie_rx_in0,                // Y2   |
-    input  wire        pcie_rx_in1,                // 
-    input  wire        pcie_rx_in2,                // 
-    input  wire        pcie_rx_in3,                // 
-    input  wire        pcie_rx_in0_n,              // 
-    input  wire        pcie_rx_in1_n,              // 
-    input  wire        pcie_rx_in2_n,              // 
-    input  wire        pcie_rx_in3_n,              // 
-    output wire        pcie_tx_out0,               // 
-    output wire        pcie_tx_out1,               // 
-    output wire        pcie_tx_out2,               // 
-    output wire        pcie_tx_out3,               // 
-    output wire        pcie_tx_out0_n,             // 
-    output wire        pcie_tx_out1_n,             // 
-    output wire        pcie_tx_out2_n,             // 
-    output wire        pcie_tx_out3_n,             // 
-    //---------------------------------------------//------------------------------------
-    // Ports: DDR2_SODimm                          // Description(s)
-    //---------------------------------------------//------------------------------------
-    output wire [12:0] ddr2_addr,                  //
-    output wire [ 1:0] ddr2_ba,                    //
-    output wire        ddr2_cas_n,                 //
-    output wire        ddr2_cke,                   //
-    inout  wire        ddr2_clk,                   //
-    inout  wire        ddr2_clk_n,                 //
-    output wire        ddr2_cs_n,                  //
-    output wire [ 7:0] ddr2_dm,                    //
-    inout  wire [63:0] ddr2_dq,                    //
-    inout  wire        ddr2_dqs,                   //
-    output wire        ddr2_odt,                   //
-    output wire        ddr2_ras_n,                 //
-    output wire        ddr2_we_n                   //
+module fpga_top
+(   //--------------------------------------//-------------------------------------------
+    // Global Signals                       // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire        clk_25p00MHz_p,      // M21  — 25 MHz diff+ → DDR2 PLL reference
+    input  wire        clk_25p00MHz_n,      // AA12 — 25 MHz diff-
+    input  wire        clk_27p00MHz,        // J10  — 27 MHz SE → GXB cal / reconfig
+    //--------------------------------------//-------------------------------------------
+    // DDR2 Physical Interface              // Descriptions
+    //--------------------------------------//-------------------------------------------
+    output wire [12:0] ddr2_addr,           // DDR2 address
+    output wire [ 1:0] ddr2_ba,             // DDR2 bank address
+    output wire        ddr2_cas_n,          // DDR2 column address strobe
+    output wire        ddr2_cke,            // DDR2 clock enable
+    inout  wire        ddr2_clk,            // DDR2 differential clock positive (bidir atom)
+    inout  wire        ddr2_clk_n,          // DDR2 differential clock negative (bidir atom)
+    output wire        ddr2_cs_n,           // DDR2 chip select
+    output wire [ 7:0] ddr2_dm,             // DDR2 data mask
+    inout  wire [63:0] ddr2_dq,             // DDR2 data
+    inout  wire        ddr2_dqs,            // DDR2 data strobe
+    output wire        ddr2_odt,            // DDR2 on-die termination
+    output wire        ddr2_ras_n,          // DDR2 row address strobe
+    output wire        ddr2_we_n,           // DDR2 write enable
+    //--------------------------------------//-------------------------------------------
+    // PCIe Gen1 x4 — Cyclone IV GX Hard IP // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire        refclk,              // M11  — 100 MHz diff+ PCIe REFCLK
+    input  wire        refclk_n,            // N11  — 100 MHz diff- (Quartus assigns N-side)
+    input  wire        pcie_rst,            // K10  — Active-low PERST# from edge connector
+    input  wire [ 3:0] pcie_rx,             // GXB HSSI RX lanes 0..3 (P-side)
+    output wire [ 3:0] pcie_tx,             // GXB HSSI TX lanes 0..3 (P-side)
+    //--------------------------------------//-------------------------------------------
+    // SFP Optical (GXB — remaining channels)
+    //--------------------------------------//-------------------------------------------
+    // input  wire        sfp_refclk,          // SFP reference clock diff+ (P-side)
+    // input  wire        sfp_refclk_n,        // SFP reference clock diff-
+    // input  wire [ 3:0] sfp_rx,              // GXB HSSI RX lanes 4..7 (P-side)
+    // output wire [ 3:0] sfp_tx,              // GXB HSSI TX lanes 4..7 (P-side)
+    //--------------------------------------//-------------------------------------------
+    // User I/O                             // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire        k2,                  // Active-low button — DDR2 global_reset_n
+    input  wire        k3,                  // Active-low button — spare
+    output wire        led4,                // AB3  — DDR2 init done        (active high)
+    output wire        led5,                // W4   — PCIe link up          (active high)
+    output wire        led6,                // Y4   — DDR2 PHY ready        (active high)
+    output wire        led7                 // AA4  — Heartbeat (~0.75 Hz)  (active high)
 );
-//
-
-    //----------------------------------------------//---------------------------------------------
-    //
-    //----------------------------------------------//---------------------------------------------
-//    parameter PCIE_ADDR_WIDTH = 64;
-//
-//    parameter AXIL_DATA_WIDTH = 32;
-//    parameter AXIL_STRB_WIDTH = (AXIL_DATA_WIDTH/8);
-//    parameter AXIL_ADDR_WIDTH = 32;
-//
-//    parameter AXI_STRB_WIDTH = (AXI_DATA_WIDTH/8);
-//    parameter AXI_ADDR_WIDTH = 32;
-//    parameter AXI_ID_WIDTH = 8;
-//
-//    parameter DMA_TAG_WIDTH = 8;
 
     //-----------------------------------------------------------------------------------
-    // Local Nets
+    // Internal Signals — Clocks
     //-----------------------------------------------------------------------------------
-    // Global Signals                               //-----------------------------------
-    wire        ddr2_phy_clock;                     // 100.00MHz
-    wire        core_clk;                           // 125.00MHz (from PCIe)
-    wire        ddr2_aux_full_rate_clk;             // 200.00MHz
-    wire        ddr2_aux_half_rate_clk;             // 100.00MHz
-    // Avalon Memory Mapped Interface               //-----------------------------------
-    wire        avalon_mm_ready;                    // Indicates that the target is ready to accept a read or write request. An agent asserts waitrequest when unable to respond to a read or write request.
-    wire [23:0] avalon_mm_address;                  // Byte address
-    wire        avalon_mm_read;                     // Asserted to indicate a read transfer.
-    wire [63:0] avalon_mm_read_data;                // The readdata driven from the agent to the host in response to a read transfer.
-    wire        avalon_mm_read_data_valid;          // When asserted, indicates that the readdata signal contains valid data.
-    wire        avalon_mm_size;                     // The burst size of the requested access, which is encoded as a binary number. The encoding is as follows:
-                                                    // 000: 1 byte
-                                                    // 001: 2 bytes
-                                                    // 010: 4 bytes
-                                                    // 011: 8 bytes
-                                                    // 100: 16 bytes
-                                                    // 101-111: reserved
-    wire [ 7:0] avalon_mm_byteenable;               // Byte enable signal, which you use to mask off individual bytes during writes. A bit value of '1' indicates that the corresponding byte is valid.
-    wire [63:0] avalon_mm_write_data;               // The writedata driven from the host to the agent in response to a write transfer.
-    wire        avalon_mm_write;                    // Asserted to indicate a write transfer.
-    wire        avalon_mm_burst;                    // Asserted for the first cycle of a burst to indicate when a burst transfer is starting
-   // Avalon Streaming Interface                    //--------------------------------------
-    wire        pcie_avalon_stream_rx_ready;        // Indicates that the application is ready to accept data. The  application deasserts this signal to throttle the data stream
-    wire        pcie_avalon_stream_rx_valid;        // Clocks rx_st_data<n> into application.
-    wire [63:0] pcie_avalon_stream_rx_data;         // Receive data bus
-    wire        pcie_avalon_stream_rx_sop;          // When asserted with rx_st_valid<n>, indicates that this is the first cycle of the TLP
-    wire        pcie_avalon_stream_rx_eop;          // When asserted with rx_st_valid<n>, indicates that this is the final cycle of the TLP.
-    wire        pcie_avalon_stream_rx_err;          // Indicates that there is an uncorrectable
-    wire        pcie_avalon_stream_tx_ready;        // Indicates that the application is ready to accept data. The  application deasserts this signal to throttle the data stream
-    wire        pcie_avalon_stream_tx_valid;        // Clocks rx_st_data<n> into application.
-    wire [63:0] pcie_avalon_stream_tx_data;         // Receive data bus
-    wire        pcie_avalon_stream_tx_sop;          // When asserted with rx_st_valid<n>, indicates that this is the first cycle of the TLP
-    wire        pcie_avalon_stream_tx_eop;          // When asserted with rx_st_valid<n>, indicates that this is the final cycle of the TLP.
-    wire        pcie_avalon_stream_tx_err;          // Indicates that there is an uncorrecta
-    //                                              //---------------------------------------------
-    wire [ 7:0] eth_port_a_rx_data;                 //
-    wire [ 7:0] eth_port_a_tx_data;                 //
-    wire [ 7:0] eth_port_b_rx_data;                 //
-    wire [ 7:0] eth_port_b_tx_data;                 //
-    // PCI Express Interrupts for Endpointss        //---------------------------------------------
-    wire        pcie_app_msi_req;                   // Application MSI request
-    wire        pcie_app_msi_ack;                   // Application MSI acknowledge.
-    wire [ 2:0] pcie_app_msi_tc;                    // Application MSI traffic class.
-    wire [ 4:0] pcie_app_msi_num;                   // Application MSI offset number.
-    wire [ 4:0] pcie_pex_msi_num;                   // Power management MSI number.
-    wire        pcie_app_int_sts;                   // Controls legacy interrupts.
-    wire        pcie_app_int_ack;                   //
-    // Transceiver Control Signals                  //---------------------------------------------
-    wire [ 4:0] pcie_reconfig_fromgxb;              //
-    wire [ 3:0] pcie_reconfig_togxb;                //
-    wire        pcie_reconfig_clk;                  //
-    wire        pcie_cal_blk_clk;                   // The cal_blk_clk input signal is connected to the transceiver calibration block clock (cal_blk_clk) input.
-    wire        pcie_fixedclk_serdes;               // 125.00MHz Free-Running Clock
-    wire        pcie_busy_altgxb_reconfig;          //
-    wire        pcie_pll_powerdown;                 //
-    wire        pcie_gxb_powerdown;                 // The gxb_powerdown signal connects to the transceiver calibration block gxb_powerdown input.
-    // Slow I/O
-    reg         k2_r;
-    reg         k3_r;
+    // DDR2 ALTMEMPHY clock outputs          //-------------------------------------------
+    wire        ddr2_phy_clock;             // ~100 MHz PHY clock from ALTMEMPHY
+    wire        ddr2_aux_full_rate_clk;     // 200 MHz auxiliary clock from ALTMEMPHY
+    wire        ddr2_aux_half_rate_clk;     // 100 MHz auxiliary clock from ALTMEMPHY
+    // PCIe Hard IP clock                   //-------------------------------------------
+    wire        core_clk;                   // 125 MHz core_clk_out from PCIe Hard IP
+
+    //-----------------------------------------------------------------------------------
+    // Internal Signals — DDR2 Status / Reset
+    //-----------------------------------------------------------------------------------
+    wire        ddr2_init_done;             // ALTMEMPHY local_init_done
+    wire        ddr2_reset_phy_clk_n;       // ALTMEMPHY reset_phy_clk_n (PHY domain)
+    wire        ddr2_reset_request_n;       // ALTMEMPHY reset_request_n
+
+    //-----------------------------------------------------------------------------------
+    // Internal Signals — DDR2 Avalon-MM Interface
+    //-----------------------------------------------------------------------------------
+    wire [23:0] avalon_mm_address;          // Byte address to DDR2 controller
+    wire        avalon_mm_read;             // Read request strobe
+    wire [63:0] avalon_mm_read_data;        // Read data from DDR2 controller
+    wire        avalon_mm_read_data_valid;  // Read data valid qualifier
+    wire        avalon_mm_ready;            // Controller ready (inverse of waitrequest)
+    wire        avalon_mm_size;             // Burst size (encoded binary)
+    wire [ 7:0] avalon_mm_byteenable;       // Byte enables for write masking
+    wire [63:0] avalon_mm_write_data;       // Write data to DDR2 controller
+    wire        avalon_mm_write;            // Write request strobe
+    wire        avalon_mm_burst;            // Burst-begin strobe (first cycle of burst)
+
+    //-----------------------------------------------------------------------------------
+    // Internal Signals — PCIe Avalon-ST Interface
+    //-----------------------------------------------------------------------------------
+    // RX path (PCIe core → application)    //-------------------------------------------
+    wire        pcie_avalon_stream_rx_ready;// Application asserts when ready to accept
+    wire        pcie_avalon_stream_rx_valid;// Core asserts when rx_data is valid
+    wire [63:0] pcie_avalon_stream_rx_data; // Receive TLP data bus (64-bit)
+    wire        pcie_avalon_stream_rx_sop;  // Start-of-packet qualifier
+    wire        pcie_avalon_stream_rx_eop;  // End-of-packet qualifier
+    wire        pcie_avalon_stream_rx_err;  // Uncorrectable ECC error in RX buffer
+    wire        pcie_avalon_stream_mask;    // Application mask — stop non-posted requests
+    // TX path (application → PCIe core)    //-------------------------------------------
+    wire        pcie_avalon_stream_tx_ready;// Core asserts when ready to accept TX TLP
+    wire        pcie_avalon_stream_tx_valid;// Application asserts when tx_data is valid
+    wire [63:0] pcie_avalon_stream_tx_data; // Transmit TLP data bus (64-bit)
+    wire        pcie_avalon_stream_tx_sop;  // Start-of-packet qualifier
+    wire        pcie_avalon_stream_tx_eop;  // End-of-packet qualifier
+    wire        pcie_avalon_stream_tx_err;  // Error on transmitted TLP
+
+    //-----------------------------------------------------------------------------------
+    // Internal Signals — PCIe Status / Interrupts
+    //-----------------------------------------------------------------------------------
+    wire [ 4:0] pcie_ltssm;                 // LTSSM state encoding from PCIe Hard IP
+    wire        pcie_link_up;               // Derived: LTSSM == 5'h0F (L0 state)
+    wire        pcie_app_msi_req;           // Application MSI request
+    wire [ 2:0] pcie_app_msi_tc;            // Application MSI traffic class
+    wire [ 4:0] pcie_app_msi_num;           // Application MSI offset number
+    wire [ 4:0] pcie_pex_msi_num;           // Power management MSI number
+    wire        pcie_app_int_sts;           // Legacy interrupt control
+
+    //-----------------------------------------------------------------------------------
+    // Internal Signals — PCIe GXB Reconfiguration (Altera-specific)
+    //-----------------------------------------------------------------------------------
+    wire [ 4:0] pcie_reconfig_fromgxb;      // GXB reconfig status to reconfiguration block
+    wire [ 3:0] pcie_reconfig_togxb;        // Reconfig block control to GXB
+
+    //-----------------------------------------------------------------------------------
+    // Internal Signals — Heartbeat
+    //-----------------------------------------------------------------------------------
+    reg  [26:0] heartbeat_cnt = 27'd0;      // ~0.75 Hz heartbeat counter
+    //-----------------------------------------------------------------------------------
+    // Internal Signals — CPU Complex (mips32_1x4)
+    //-----------------------------------------------------------------------------------
+    wire        cpu_clk;                    // CPU clock (= ddr2_phy_clock)
+    wire        cpu_rstn;                   // CPU reset, active low (= ddr2_reset_phy_clk_n)
+    // Instruction-bus AHB master           //-------------------------------------------
+    wire        cpu_i_HSEL;
+    wire        cpu_i_HWRITE;
+    wire [ 1:0] cpu_i_HTRANS;
+    wire [ 2:0] cpu_i_HSIZE;
+    wire [ 3:0] cpu_i_HPROT;
+    wire [31:0] cpu_i_HADDR;
+    wire [31:0] cpu_i_HWDATA;
+    wire [31:0] cpu_i_HRDATA;
+    wire        cpu_i_HREADY;
+    // Data DDR AHB master                  //-------------------------------------------
+    wire        cpu_d_HSEL;
+    wire        cpu_d_HWRITE;
+    wire [ 1:0] cpu_d_HTRANS;
+    wire [ 2:0] cpu_d_HSIZE;
+    wire [31:0] cpu_d_HADDR;
+    wire [31:0] cpu_d_HWDATA;
+    wire [31:0] cpu_d_HRDATA;
+    wire        cpu_d_HREADY;
+    // Peripheral AHB master                //-------------------------------------------
+    wire        cpu_p_HSEL;
+    wire        cpu_p_HWRITE;
+    wire [ 1:0] cpu_p_HTRANS;
+    wire [ 2:0] cpu_p_HSIZE;
+    wire [31:0] cpu_p_HADDR;
+    wire [31:0] cpu_p_HWDATA;
+    wire [31:0] cpu_p_HRDATA;
+    wire        cpu_p_HREADY;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    //    assign eth_port_a_rx_data = {eth_port_a_rx_data7, eth_port_a_rx_data6, eth_port_a_rx_data5, eth_port_a_rx_data4, eth_port_a_rx_data3, eth_port_a_rx_data2, eth_port_a_rx_data1, eth_port_a_rx_data0};
-    //    assign eth_port_a_tx_data = {eth_port_a_tx_data7, eth_port_a_tx_data6, eth_port_a_tx_data5, eth_port_a_tx_data4, eth_port_a_tx_data3, eth_port_a_tx_data2, eth_port_a_tx_data1, eth_port_a_tx_data0};
-    //    assign eth_port_b_rx_data = {eth_port_b_rx_data7, eth_port_b_rx_data6, eth_port_b_rx_data5, eth_port_b_rx_data4, eth_port_b_rx_data3, eth_port_b_rx_data2, eth_port_b_rx_data1, eth_port_b_rx_data0};
-    //    assign eth_port_b_tx_data = {eth_port_b_tx_data7, eth_port_b_tx_data6, eth_port_b_tx_data5, eth_port_b_tx_data4, eth_port_b_tx_data3, eth_port_b_tx_data2, eth_port_b_tx_data1, eth_port_b_tx_data0};
+    // PCIe link-up indicator — LTSSM L0 state (0x0F)
+    assign pcie_link_up = (pcie_ltssm == 5'h0F);
 
+    // DDR shared access — CPU + PCIe connected via ddr_arb (u_ddr_arb below) //----------
+    assign pcie_avalon_stream_mask      = 1'b0;     // Do not mask non-posted requests
+    assign pcie_app_msi_req             = 1'b0;     // No MSI requests
+    assign pcie_app_msi_tc              = 3'd0;     // MSI traffic class zero
+    assign pcie_app_msi_num             = 5'd0;     // MSI offset number zero
+    assign pcie_pex_msi_num             = 5'd0;     // PM MSI number zero
+    assign pcie_app_int_sts             = 1'b0;     // No legacy interrupts
+    assign pcie_reconfig_togxb          = 4'd0;     // GXB reconfig bus idle
+    // CPU clock / reset (synchronous to DDR PHY clock domain)    //--------------------
+    assign cpu_clk  = ddr2_phy_clock;              // CPU runs in DDR PHY clock domain
+    assign cpu_rstn = ddr2_reset_phy_clk_n;        // Deassert when DDR PHY is ready
+    // CPU instruction-bus — driven by ddr_arb Port 0 (u_ddr_arb below)
+    // CPU peripheral-bus — driven by periph_top instance below
+
+    // LED Status — active high (4 LEDs)            //-----------------------------------
+    assign led4 = ddr2_init_done;                   // AB3 DDR2 calibration complete
+    assign led5 = pcie_link_up;                     // W4  PCIe link up (LTSSM L0)
+    assign led6 = ddr2_reset_phy_clk_n;             // Y4  DDR2 PHY out of reset
+    assign led7 = heartbeat_cnt[26];                // AA4 Heartbeat (~0.75 Hz)
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always @(posedge core_clk) begin
-        if (!k2) begin
-            led4 <= 1'b1;
-            led5 <= 1'b1;
-            led6 <= 1'b1;
-            led7 <= 1'b1;
-        end
-        else begin
-            led4 <= 1'b0;
-            led5 <= 1'b0;
-            led6 <= 1'b0;
-            led7 <= 1'b0;
-        end
+    always @(posedge ddr2_phy_clock) begin
+        heartbeat_cnt <= heartbeat_cnt + 27'd1;
     end
 
-    // Add debounce to buttons
-    always @(posedge core_clk) begin
-        k2_r <= k2;
-        k3_r <= k3;
-    end 
+    //-----------------------------------------------------------------------------------
+    // Module Instances
     //-----------------------------------------------------------------------------------
 
-
-//    tcpip_hw ethernet_port_a    (
-//        //-----------------------------------------------------//----------------------------------
-//        //                                                     // Direction, Size & Description(s)
-//        //-----------------------------------------------------//----------------------------------
-//        .clk                    ( core_clk                  ), // [I][ 1]
-//        .rst_n                  (                           ), // [I][ 1]
-//        .gtx_clk                ( eth_port_a_gtx_clk        ), // [O][ 1]
-//        //-----------------------------------------------------//----------------------------------
-//        //                                                     // Direction, Size & Description(s)
-//        //-----------------------------------------------------//----------------------------------
-//        .mdc                    ( eth_port_a_mdc            ), // [O][ 1]
-//        .mdio                   ( eth_port_a_mdio           ), // [B][ 1]
-//        .phy_rst_n              (~eth_port_a_rst            ), // [O][ 1]
-//        .is_link_up             (                           ), // [O][ 1]
-//        //                                                     //
-//        .rx_clk                 ( eth_port_a_rx_clk         ), // [I][ 1]
-//        .rx_data                ( eth_port_a_rx_data        ), // [I][ 8]
-//        .rx_data_valid          ( eth_port_a_rx_data_valid  ), // [I][ 1]
-//        //                                                     //
-//        .tx_clk                 ( eth_port_a_tx_clk         ), // [I][ 1]
-//        .tx_data                ( eth_port_a_tx_data        ), // [O][ 8]
-//        .tx_en                  ( eth_port_a_tx_enable      )  // [O][ 1]
-//    );
-//    //
-//
-//    tcpip_hw ethernet_port_b    (
-//        //-----------------------------------------------------//----------------------------------
-//        //                                                     // Direction, Size & Description(s)
-//        //-----------------------------------------------------//----------------------------------
-//        .clk                    ( core_clk                  ), // [I][ 1]
-//        .rst_n                  (                           ), // [I][ 1]
-//        .gtx_clk                ( eth_port_b_gtx_clk        ), // [O][ 1]
-//        //-----------------------------------------------------//----------------------------------
-//        //                                                     // Direction, Size & Description(s)
-//        //-----------------------------------------------------//----------------------------------
-//        .mdc                    ( eth_port_b_mdc            ), // [O][ 1]
-//        .mdio                   ( eth_port_b_mdio           ), // [B][ 1]
-//        .phy_rst_n              (~eth_port_b_rest           ), // [O][ 1]
-//        .is_link_up             (                           ), // [O][ 1]
-//        //                                                     //
-//        .rx_clk                 ( eth_port_b_rx_clk         ), // [I][ 1]
-//        .rx_data                ( eth_port_b_rx_data        ), // [I][ 8]
-//        .rx_data_valid          ( eth_port_b_rx_data_valid  ), // [I][ 1]
-//        //
-//        .tx_clk                 ( eth_port_b_tx_clk         ), // [I][ 1]
-//        .tx_data                ( eth_port_b_tx_data        ), // [O][ 8]
-//        .tx_en                  ( eth_port_b_tx_enable      )  // [O][  1]
-//    );
-
-    // Our shipping default is a memory bar with a DDR2_667M_1G, 1G x 1024M bytes
-    DDR2 u_ddr2_controller (
-        //-----------------------------------------------------//----------------------------------
-        // Globals                                             // Direction, Size & Description(s)
-        //-----------------------------------------------------//----------------------------------
-        .pll_ref_clk            ( clk_25p00MHz_p            ), // [I][ 1] 250.00MHz
-        .global_reset_n         ( global_reset_n            ), // [I][ 1] Asynchronous reset input, active low
-        .soft_reset_n           ( ddr2_soft_reset_n         ), // [I][ 1] Synchronous reset input, active low
-        .phy_clk                ( ddr2_phy_clock            ), // [O][ 1] 
-        .reset_phy_clk_n        ( ddr2_reset_phy_clk_n      ), // [O][ 1]
-        .aux_full_rate_clk      ( ddr2_aux_full_rate_clk    ), // [O][ 1]
-        .aux_half_rate_clk      ( ddr2_aux_half_rate_clk    ), // [O][ 1]
-        .reset_request_n        ( ddr2_reset_request_n      ), // [O][ 1]
-        //-----------------------------------------------------//----------------------------------
-        // Avalon Memory Mappped                               // Direction, Size & Description(s)
-        //-----------------------------------------------------//----------------------------------
-        .local_ready            ( avalon_mm_ready           ), // [O][ 1] An agent asserts waitrequest when unable to respond to a read or write request.
-        .local_address          ( avalon_mm_address         ), // [I][24] Byte address
-        .local_be               ( avalon_mm_byteenable      ), // [I][ 2] Byte enable signal, which you use to mask off individual bytes during writes.
-        .local_size             ( avalon_mm_size            ), // [I][ 3] The burst size of the requested access, which is encoded as a binary number.
-        .local_burstbegin       ( avalon_mm_burst           ), // [I][ 1] Avalon-MM burst begin strobe, which indicates the beginning of an Avalon MM burst.
-        // --- Read Interface                                  //-----------------------
-        .local_read_req         ( avalon_mm_read            ), // [I][ 1] Asserted to indicate a read transfer. I
-        .local_rdata            ( avalon_mm_read_data       ), // [O][16] The readdata driven from the agent to the host in response to a read transfer.
-        .local_rdata_valid      ( avalon_mm_read_data_valid ), // [O][ 1] When asserted, indicates that the readdata signal contains valid data.
-        // --- Write Interface                                 //---------------------
-        .local_write_req        ( avalon_mm_write           ), // [I][ 1] Asserted to indicate a write transfer.
-        .local_wdata            ( avalon_mm_write_data      ), // [I][16] Data for write transfers.
-        // ---
-        .local_init_done        ( ddr2_init_done            ), // [O][ 1] Memory initialization complete signal, which is asserted once the controller has completed its initialization of the memory
-        .local_refresh_ack      (                           ), // [I][ 1] User controlled refresh request
-        //-----------------------------------------------------//----------------------------------
-        //                                                     // Direction, Size & Description(s)
-        //-----------------------------------------------------//----------------------------------
-        .csr_write_req          (                           ), // [I][ 1]
-        .csr_read_req           (                           ), // [I][ 1]
-        .csr_addr               (                           ), // [I][16]
-        .csr_be                 (                           ), // [I][ 4]
-        .csr_wdata              (                           ), // [I][32]
-        .csr_burst_count        (                           ), // [I][ 1]
-        .csr_beginbursttransfer (                           ), // [I][ 1]
-        .csr_waitrequest        (                           ), // [O][ 1]
-        .csr_rdata              (                           ), // [O][32]
-        //-----------------------------------------------------//----------------------------------
-        //                                                     // Direction, Size & Description(s)
-        //-----------------------------------------------------//----------------------------------
-        .mem_odt                ( ddr2_odt                   ), // [O][ 2] On-Die Termnination: Asserts on-die termination for DQ, DM, DQS, and DQS signals if enabled via the DDR2 SDRAM mode register
-        .mem_cs_n               ( ddr2_cs_n                  ), // [O][ 2]
-        .mem_cke                ( ddr2_cke                   ), // [O][ 2]
-        .mem_addr               ( ddr2_addr                  ), // [O][14]
-        .mem_ba                 ( ddr2_ba                    ), // [O][ 2] Selects internal SDRAM memory bank
-        .mem_ras_n              ( ddr2_ras_n                 ), // [O][ 1]
-        .mem_cas_n              ( ddr2_cas_n                 ), // [O][ 1]
-        .mem_we_n               ( ddr2_we_n                  ), //
-        .mem_dm                 ( ddr2_dm                    ), //
-        .mem_clk                ( ddr2_clk                   ), // [B][ 2]
-        .mem_clk_n              ( ddr2_clk_n                 ), // [B][ 2]
-        .mem_dq                 ( ddr2_dq                    ), // [B][64]
-        .mem_dqs                ( ddr2_dqs                   )  // [B][ 8]
+    // DDR2 SDRAM Controller (Altera ALTMEMPHY — generated via IP Catalog)
+    // Link width: 64-bit data, 512 MB, DDR2-667
+    DDR2 u_ddr2_controller
+    (   //----------------------------------------------//-------------------------------
+        // Globals                                      // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .pll_ref_clk            ( clk_25p00MHz_p        ), // [I][ 1] 25 MHz PLL reference clock (diff+)
+        .global_reset_n         ( k2                    ), // [I][ 1] Async reset, active low (k2 button)
+        .soft_reset_n           ( 1'b1                  ), // [I][ 1] Sync reset (permanently deasserted)
+        .phy_clk                ( ddr2_phy_clock        ), // [O][ 1] PHY clock (~100 MHz)
+        .reset_phy_clk_n        ( ddr2_reset_phy_clk_n  ), // [O][ 1] PHY clock domain reset, active low
+        .aux_full_rate_clk      ( ddr2_aux_full_rate_clk), // [O][ 1] 200 MHz auxiliary clock
+        .aux_half_rate_clk      ( ddr2_aux_half_rate_clk), // [O][ 1] 100 MHz auxiliary clock
+        .reset_request_n        ( ddr2_reset_request_n  ), // [O][ 1] Reset request to system, active low
+        //----------------------------------------------//-------------------------------
+        // Avalon-MM Interface                          // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .local_ready            ( avalon_mm_ready       ), // [O][ 1] Controller ready (waitrequest inverse)
+        .local_address          ( avalon_mm_address     ), // [I][24] Byte address
+        .local_be               ( avalon_mm_byteenable  ), // [I][ 8] Byte enables for write masking
+        .local_size             ( avalon_mm_size        ), // [I][ 1] Burst size (encoded binary)
+        .local_burstbegin       ( avalon_mm_burst       ), // [I][ 1] Burst-begin strobe
+        .local_read_req         ( avalon_mm_read        ), // [I][ 1] Read request strobe
+        .local_rdata            ( avalon_mm_read_data   ), // [O][64] Read data from controller
+        .local_rdata_valid      ( avalon_mm_read_data_valid ), // [O][ 1] Read data valid qualifier
+        .local_write_req        ( avalon_mm_write       ), // [I][ 1] Write request strobe
+        .local_wdata            ( avalon_mm_write_data  ), // [I][64] Write data to controller
+        .local_init_done        ( ddr2_init_done        ), // [O][ 1] Memory initialisation complete
+        .local_refresh_ack      (                       ), // [O][ 1] Refresh acknowledge (unused)
+        //----------------------------------------------//-------------------------------
+        // CSR Interface (unused — tied off)            // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .csr_write_req          ( 1'b0                  ), // [I][ 1] CSR write request
+        .csr_read_req           ( 1'b0                  ), // [I][ 1] CSR read request
+        .csr_addr               ( 16'd0                 ), // [I][16] CSR address
+        .csr_be                 (  4'd0                 ), // [I][ 4] CSR byte enables
+        .csr_wdata              ( 32'd0                 ), // [I][32] CSR write data
+        .csr_burst_count        (  1'b0                 ), // [I][ 1] CSR burst count
+        .csr_beginbursttransfer (  1'b0                 ), // [I][ 1] CSR burst begin
+        .csr_waitrequest        (                       ), // [O][ 1] CSR wait request
+        .csr_rdata              (                       ), // [O][32] CSR read data
+        //----------------------------------------------//-------------------------------
+        // DDR2 Physical                                // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .mem_odt                ( ddr2_odt              ), // [O][ 1] On-die termination
+        .mem_cs_n               ( ddr2_cs_n             ), // [O][ 1] Chip select, active low
+        .mem_cke                ( ddr2_cke              ), // [O][ 1] Clock enable
+        .mem_addr               ( ddr2_addr             ), // [O][13] Row/column address
+        .mem_ba                 ( ddr2_ba               ), // [O][ 2] Bank address
+        .mem_ras_n              ( ddr2_ras_n            ), // [O][ 1] Row address strobe, active low
+        .mem_cas_n              ( ddr2_cas_n            ), // [O][ 1] Column address strobe, active low
+        .mem_we_n               ( ddr2_we_n             ), // [O][ 1] Write enable, active low
+        .mem_dm                 ( ddr2_dm               ), // [O][ 8] Data mask
+        .mem_clk                ( ddr2_clk              ), // [B][ 1] DDR2 clock positive (bidir atom)
+        .mem_clk_n              ( ddr2_clk_n            ), // [B][ 1] DDR2 clock negative (bidir atom)
+        .mem_dq                 ( ddr2_dq               ), // [B][64] DDR2 data bus
+        .mem_dqs                ( ddr2_dqs              )  // [B][ 1] DDR2 data strobe
     );
+
+    // PCIe Gen1 x4 Endpoint — IP Compiler for PCI Express (Hard IP block)
+    // Reference: Altera IP Compiler for PCI Express User Guide, Figure B-2
+    //   (Avalon-ST descriptor data interface, 64-bit, 125 MHz core_clk)
+    // .------------.---------------.------------------.-----------.--------------..
+    // | Link Width | Max Link Rate | Avalon-ST Width  | core_clk  | core_clk_out |
+    // :------------+---------------+------------------+-----------+--------------:
+    // | x4         | Gen1          | 64-bit           | 125 MHz   | 125 MHz      |
+    // '------------'---------------'------------------'-----------'--------------'
+    PCIe u_pcie_x4
+    (   //----------------------------------------------//-------------------------------
+        // Physical Clock Signals                       // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .refclk                 ( refclk                ), // [I][ 1] 100 MHz PCIe reference clock (P-side)
+        .pld_clk                ( core_clk              ), // [I][ 1] Application layer clock (drive from core_clk_out)
+        .core_clk_out           ( core_clk              ), // [O][ 1] 125 MHz fixed-frequency core clock
+        //----------------------------------------------//-------------------------------
+        // Avalon-ST RX Port (64-bit)                   // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .rx_st_ready0           ( pcie_avalon_stream_rx_ready ), // [I][ 1] Application ready to accept TLPs
+        .rx_st_valid0           ( pcie_avalon_stream_rx_valid ), // [O][ 1] Core presents valid RX TLP data
+        .rx_st_data0            ( pcie_avalon_stream_rx_data  ), // [O][64] Receive TLP data bus
+        .rx_st_sop0             ( pcie_avalon_stream_rx_sop   ), // [O][ 1] Start of TLP packet
+        .rx_st_eop0             ( pcie_avalon_stream_rx_eop   ), // [O][ 1] End of TLP packet
+        .rx_st_err0             ( pcie_avalon_stream_rx_err   ), // [O][ 1] Uncorrectable ECC error in RX buffer
+        .rx_st_be0              (                             ), // [O][ 8] Byte enables for RX TLP (unused)
+        .rx_st_mask0            ( pcie_avalon_stream_mask     ), // [I][ 1] Mask non-posted requests
+        .rx_st_bardec0          (                             ), // [O][ 8] BAR decoded bits for TLP (unused)
+        //----------------------------------------------//-------------------------------
+        // Avalon-ST TX Port (64-bit)                   // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .tx_st_ready0           ( pcie_avalon_stream_tx_ready ), // [O][ 1] Core ready to accept TX TLPs
+        .tx_st_valid0           ( pcie_avalon_stream_tx_valid ), // [I][ 1] Application presents valid TX TLP
+        .tx_st_data0            ( pcie_avalon_stream_tx_data  ), // [I][64] Transmit TLP data bus
+        .tx_st_sop0             ( pcie_avalon_stream_tx_sop   ), // [I][ 1] Start of TLP packet
+        .tx_st_eop0             ( pcie_avalon_stream_tx_eop   ), // [I][ 1] End of TLP packet
+        .tx_st_err0             ( pcie_avalon_stream_tx_err   ), // [I][ 1] Error flag on transmitted TLP
+        .tx_fifo_full0          (                             ), // [O][ 1] TX adapter FIFO full (unused)
+        .tx_fifo_empty0         (                             ), // [O][ 1] TX adapter FIFO empty (unused)
+        .tx_fifo_rdptr0         (                             ), // [O][ 4] TX FIFO read pointer (unused)
+        .tx_fifo_wrptr0         (                             ), // [O][ 4] TX FIFO write pointer (unused)
+        .tx_cred0               (                             ), // [O][36] Available TX credits (unused)
+        //----------------------------------------------//-------------------------------
+        // Reset and Training Signals                   // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .npor                   ( pcie_rst              ), // [I][ 1] Async active-low power-on reset (PERST#)
+        .srst                   ( 1'b0                  ), // [I][ 1] Sync datapath reset (deasserted)
+        .crst                   ( 1'b0                  ), // [I][ 1] Sync configuration reset (deasserted)
+        .ltssm                  ( pcie_ltssm            ), // [O][ 5] LTSSM state encoding
+        .suc_spd_neg            (                       ), // [O][ 1] Successful Gen2 speed negotiation (unused)
+        .l2_exit                (                       ), // [O][ 1] L2 state exit indicator (unused)
+        .hotrst_exit            (                       ), // [O][ 1] Hot reset exit pulse (unused)
+        .dlup_exit              (                       ), // [O][ 1] DLUP state exit pulse (unused)
+        .reset_status           (                       ), // [O][ 1] Core in reset indicator (unused)
+        .rc_pll_locked          (                       ), // [O][ 1] RC PLL locked (unused)
+        .rc_rx_digitalreset     (                       ), // [O][ 1] RC RX digital reset (unused)
+        //----------------------------------------------//-------------------------------
+        // ECC Error Signals                            // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .derr_cor_ext_rcv0      (                       ), // [O][ 2] Correctable error in RX buffer (unused)
+        .derr_rpl               (                       ), // [O][ 1] Uncorrectable error in retry buffer (unused)
+        .derr_cor_ext_rpl       (                       ), // [O][ 1] Correctable error in retry buffer (unused)
+        .r2c_err0               (                       ), // [O][ 1] Uncorrectable ECC error on VC0 (unused)
+        //----------------------------------------------//-------------------------------
+        // Interrupt Signals                            // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .app_msi_req            ( pcie_app_msi_req      ), // [I][ 1] Application MSI request
+        .app_msi_ack            (                       ), // [O][ 1] MSI acknowledge (unused)
+        .app_msi_tc             ( pcie_app_msi_tc       ), // [I][ 3] MSI traffic class
+        .app_msi_num            ( pcie_app_msi_num      ), // [I][ 5] MSI offset number
+        .pex_msi_num            ( pcie_pex_msi_num      ), // [I][ 5] Power management MSI number
+        .app_int_sts            ( pcie_app_int_sts      ), // [I][ 1] Legacy interrupt assert
+        .app_int_ack            (                       ), // [O][ 1] Legacy interrupt acknowledge (unused)
+        //----------------------------------------------//-------------------------------
+        // Power Management                             // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .pme_to_cr              ( 1'b0                  ), // [I][ 1] PME turnoff acknowledge (unused)
+        .pme_to_sr              (                       ), // [O][ 1] PME turnoff request (unused)
+        .pm_event               ( 1'b0                  ), // [I][ 1] PM event (unused)
+        .pm_data                ( 9'd0                  ), // [I][ 9] PM data (unused)
+        .pm_auxpwr              ( 1'b0                  ), // [I][ 1] Auxiliary power present (unused)
+        //----------------------------------------------//-------------------------------
+        // Completion Signals                           // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .cpl_err                ( 7'd0                  ), // [I][ 7] Completion error report (unused)
+        .cpl_pending            ( 1'b0                  ), // [I][ 1] Completion pending (unused)
+        .ko_cpl_spc_vc0         (                       ), // [O][19] Available completion credits VC0 (unused)
+        //----------------------------------------------//-------------------------------
+        // GXB Transceiver Reconfiguration              // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .reconfig_fromgxb       ( pcie_reconfig_fromgxb ), // [O][ 5] GXB status to reconfig block
+        .reconfig_togxb         ( pcie_reconfig_togxb   ), // [I][ 4] Reconfig block control to GXB
+        .reconfig_clk           ( clk_27p00MHz          ), // [I][ 1] Reconfig controller clock (27 MHz)
+        .cal_blk_clk            ( clk_27p00MHz          ), // [I][ 1] GXB calibration block clock (27 MHz)
+        .fixedclk_serdes        ( core_clk              ), // [I][ 1] 125 MHz free-running serdes clock
+        .busy_altgxb_reconfig   ( 1'b0                  ), // [I][ 1] Reconfig controller busy (deasserted)
+        .pll_powerdown          ( 1'b0                  ), // [I][ 1] PLL power down (deasserted)
+        .gxb_powerdown          ( 1'b0                  ), // [I][ 1] GXB power down (deasserted)
+        //----------------------------------------------//-------------------------------
+        // GXB Serial Interface                         // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .tx_out0                ( pcie_tx[0]            ), // [O][ 1] PCIe TX lane 0 (P-side)
+        .tx_out1                ( pcie_tx[1]            ), // [O][ 1] PCIe TX lane 1 (P-side)
+        .tx_out2                ( pcie_tx[2]            ), // [O][ 1] PCIe TX lane 2 (P-side)
+        .tx_out3                ( pcie_tx[3]            ), // [O][ 1] PCIe TX lane 3 (P-side)
+        .rx_in0                 ( pcie_rx[0]            ), // [I][ 1] PCIe RX lane 0 (P-side)
+        .rx_in1                 ( pcie_rx[1]            ), // [I][ 1] PCIe RX lane 1 (P-side)
+        .rx_in2                 ( pcie_rx[2]            ), // [I][ 1] PCIe RX lane 2 (P-side)
+        .rx_in3                 ( pcie_rx[3]            )  // [I][ 1] PCIe RX lane 3 (P-side)
+    );
+
+    // SFP Optical — GXB Transceivers (3.125 Gbps)
+    // The remaining 4 GXB channels after PCIe x4 are available for SFP.
+    // Uncomment and configure an Altera ALTGX IP to enable.
     //
+    // <altgx_exdes> u_sfp
+    // (   //----------------------------------------------//-------------------------------
+    //     // GXB Calibration / Reconfig                  // Direction, Size and Description
+    //     //----------------------------------------------//-------------------------------
+    //     .cal_blk_clk            ( clk_27p00MHz          ), // [I][ 1] GXB calibration clock (27 MHz)
+    //     //----------------------------------------------//-------------------------------
+    //     // TX/RX Data                                   // Direction, Size and Description
+    //     //----------------------------------------------//-------------------------------
+    //     .tx_datain              ( sfp_tx_data           ), // [I][...] TX parallel data
+    //     .rx_dataout             ( sfp_rx_data           ), // [O][...] RX parallel data
+    //     //----------------------------------------------//-------------------------------
+    //     // GXB Serial Interface                         // Direction, Size and Description
+    //     //----------------------------------------------//-------------------------------
+    //     .tx_out                 ( sfp_tx                ), // [O][ 4] SFP TX lanes (P-side)
+    //     .rx_in                  ( sfp_rx                )  // [I][ 4] SFP RX lanes (P-side)
+    // );
 
-//    // .------------.---------------.-----------------.-----------.--------------.
-//    // | Link Width | Max Link Rate | Avalon-ST Width | core_clk  | core_clk_out |
-//    // :------------+---------------+-----------------+-----------+--------------:
-//    // | ×4         | Gen1          |  64             | 125.00MHz | 125.00MHz    |
-//    // '------------'---------------'-----------------'-----------'--------------'
-//    // We are using Figure B–2. IP Compiler for PCI Express with Descriptor Data Interface
-//    // as our top-level diagram (May 21011 - IP Compiler for PCI Express User Guide).
-//    PCIe u_pcie_x4
-//    (   //---------------------------------------------------------//------------------------------
-//        // Physical Clock Signals                                  // Direction, Size & Description(s)
-//        //---------------------------------------------------------//------------------------------
-//        .refclk                 ( refclk                        ), // [I][  1] 100.00MHz Reference clock for the IP core. It must be the frequency specified on the System Settings page accessible from the Parameter Settings tab using the parameter editor.
-//        .pld_clk                ( core_clk                      ), // [I][  1] Clocks the application layer and part of the adapter. You must drive this clock from core_clk_out.
-//        .core_clk_out           ( core_clk                      ), // [O][  1] 125.00MHz - This is a fixed frequency clock used by the data link and transaction layers
-//        //---------------------------------------------------------//--------------------------------------
-//        // 64-Bit Avalon-Streaming RX Port                         // Direction, Size & Description(s)
-//        //---------------------------------------------------------//--------------------------------------
-//        // Avalon Streaming Interface                              //--------------------------------------
-//        .rx_st_ready0           ( pcie_avalon_stream_rx_ready   ), // [I][  1][ready] Indicates that the application is ready to accept data. The  application deasserts this signal to throttle the data stream
-//        .rx_st_valid0           ( pcie_avalon_stream_rx_valid   ), // [O][  1][valid] Clocks rx_st_data<n> into application.
-//        .rx_st_data0            ( pcie_avalon_stream_rx_data    ), // [O][ 64][data] Receive data bu  s
-//        .rx_st_sop0             ( pcie_avalon_stream_rx_sop     ), // [O][  1][start of packet] When asserted with rx_st_valid<n>, indicates that this is the first cycle of the TLP
-//        .rx_st_eop0             ( pcie_avalon_stream_rx_eop     ), // [O][  1][end of packet] When asserted with r    x_st_valid<n>, indicates that this is the final cycle of the TLP.
-//        .rx_st_err0             ( pcie_avalon_stream_rx_err     ), // [O][  1][error] Indicates that there is an uncorrectable error correction coding (ECC) error in the core’s internal RX buffer of the associated VC.
-//        // Side-Band                                               //---------------------------------------
-//        .rx_st_be0              (                               ), // [O][  8] These are the byte enables corresponding to the transaction layer's rx_be.
-//        .rx_st_mask0            ( pcie_avalon_stream_mask       ), // [I][  1] Application asserts this signal to tell the IP core to stop sending non-posted requests.
-//        .rx_st_bardec0          (                               ), // [O][  8] The decoded BAR bits for the TLP
-//        //---------------------------------------------------------//---------------------------------------
-//        // 64-Bit Avalon-Streaming TX Port                         // Direction, Size & Description(s)
-//        //---------------------------------------------------------//--------------------------------------
-//        // Avalon Streaming Interface                              //
-//        .tx_st_ready0           ( pcie_avalon_stream_tx_ready   ), // [O][  1] Indicates that the PCIe core is ready to accept data for transmission.
-//        .tx_st_valid0           ( pcie_avalon_stream_tx_valid   ), // [I][  1] Clocks tx_st_data<n> into the core
-//        .tx_st_data0            ( pcie_avalon_stream_tx_data    ), // [I][ 64] Data for transmission.Transmit data bus.
-//        .tx_st_sop0             ( pcie_avalon_stream_tx_sop     ), // [I][   ] When asserted with tx_st_valid<n>, indicates first cycle of a TLP.
-//        .tx_st_eop0             ( pcie_avalon_stream_tx_eop     ), // [I][  1] When asserted with tx_st_valid<n>, indicates final cycle of a TLP
-//        .tx_st_err0             ( pcie_avalon_stream_tx_err     ), // [I][  1] Indicates an error on transmitted TLP.
-//        .tx_fifo_full0          (                               ), // [O][  1] Indicates that the adapter TX FIFO is almost full.
-//        .tx_fifo_empty0         (                               ), // [O][  1] Indicates that the adapter TX FIFO is almost full.
-//        .tx_fifo_rdptr0         (                               ), // [O][  4] This is the read pointer for the adaptor TX FIFO.
-//        .tx_fifo_wrptr0         (                               ), // [O][  4] This is the write pointer for the adaptor TX FIFO.
-//        .tx_cred0               (                               ), // [O][ 36] This vector contains the available header and data credits for each type of TLP (completion, non-posted, and poste
-//        //---------------------------------------------------------//------------------------------
-//        // Reset and Training Signals                              // Direction, Size & Description(s)
-//        //---------------------------------------------------------//------------------------------
-//        // .pcie_rstn               (                           ), // [I][ 1] pcie_rstn directly resets all sticky IP Compiler for PCI Express configuration registers.  (Asynchronous Reset)
-//        // .local_rstn              (                           ), // [I][ 1] reset_n is the system-wide reset which resets all IP Compiler for PCI Express circuitry not affected by pcie_rstn. (Asynchronous Reset)
-//        .suc_spd_neg            (                               ), // [O][  1]  Indicates successful speed negotiation to Gen2 when asserted.
-//        .ltssm                  (                               ), // [O][  5] LTSSM state: The LTSSM state machine encoding defines the following states
-//        .npor                   (                               ), // [I][  1] Power on reset. This signal is the asynchronous active-low power-on reset signal. T
-//        .srst                   (                               ), // [I][  1] Synchronous datapath reset
-//        .crst                   (                               ), // [I][  1] Synchronous configuration reset.
-//        .l2_exit                (                               ), // [O][  1] L2 exit
-//        .hotrst_exit            (                               ), // [O][  1] Hot reset exit. Asserted for 1 clock cycle when the LTSSM exits the hot reset state.
-//        .dlup_exit              (                               ), // [O][  1] This signal is active for one pld_clk cycle when the IP core exits the DLCSM DLUP state.
-//        .reset_status           (                               ), // [O][  1] Asserted when the IP core is in reset
-//        .rc_pll_locked          (                               ), // [O][   ]
-//        .rc_rx_digitalreset     (                               ), // [O][   ]
-//        //---------------------------------------------------------//------------------------------
-//        // ECC Error Signals                                       // Direction, Size & Description(s)
-//        //---------------------------------------------------------//------------------------------
-//        .derr_cor_ext_rcv0      (                               ), // [O][  2] Indicates a correctable error in the RX buffer for the corresponding virtual channel.
-//        .derr_rpl               (                               ), // [O][  1] Indicates an uncorrectable error in the retry buffer.
-//        .derr_cor_ext_rpl       (                               ), // [O][  1] Indicates a correctable error in the retry buffer.
-//        .r2c_err0               (                               ), // [O][  1] Indicates an uncorrectable ECC error on VC0.
-//        //---------------------------------------------------------//----------------------------------
-//        // PCI Express Interrupts for Endpointss                   // Direction, Size & Description(s)
-//        //---------------------------------------------------------//----------------------------------
-//        .app_msi_req            ( pcie_app_msi_req              ), // [I][  1] Application MSI request
-//        .app_msi_ack            ( pcie_app_msi_ack              ), // [O][  1] Application MSI acknowledge.
-//        .app_msi_tc             ( pcie_app_msi_tc               ), // [I][  3] Application MSI traffic class.
-//        .app_msi_num            ( pcie_app_msi_num              ), // [I][  5] Application MSI offset number.
-//        .pex_msi_num            ( pcie_pex_msi_num              ), // [I][  5] Power management MSI number.
-//        .app_int_sts            ( pcie_app_int_sts              ), // [I][  1] Controls legacy interrupts.
-//        .app_int_ack            ( pcie_app_int_ack              ), // [O][  1] This signal is the acknowledge for app_int_sts.
-//        //---------------------------------------------------------//------------------------------
-//        // Power Management                                        // Direction, Size & Description(s)
-//        //---------------------------------------------------------//------------------------------
-//        .pme_to_cr              (                               ), // [I][  1]
-//        .pme_to_sr              (                               ), // [O][  1]
-//        .pm_event               (                               ), // [I][  1]
-//        .pm_data                (                               ), // [I][  9]
-//        .pm_auxpwr              (                               ), // [I][  1]
-//        //---------------------------------------------------------//--------------------------------
-//        // Completion Signals for the Avalon-ST Interface          // Direction, Size & Description(s)
-//        //---------------------------------------------------------//-----------------------------
-//        .cpl_err                (                               ), // [I][  7] Completion error. This signal reports completion errors to the configuration space.
-//        .cpl_pending            (                               ), // [I][  1] Completion pending. The application layer must assert this signal when a master block is waiting for completion.
-//        .ko_cpl_spc_vc0         (                               ), // [O][ 19]
-//        //---------------------------------------------------------//------------------------------
-//        // Transciever Control Signals                             // Direction, Size & Description(s)
-//        //---------------------------------------------------------//------------------------------
-//        .reconfig_fromgxb       ( pcie_reconfig_fromgxb         ), // [O][  4]
-//        .reconfig_togxb         ( pcie_reconfig_togxb           ), // [I][  4]
-//        .reconfig_clk           ( pcie_reconfig_clk             ), // [I][  1]
-//        .cal_blk_clk            ( pcie_cal_blk_clk              ), // [I][  1] The cal_blk_clk input signal is connected to the transceiver calibration block clock (cal_blk_clk) input.
-//        .fixedclk_serdes        ( pcie_fixedclk_serdes          ), // [I][  1] 125.00MHz Free-Running Clock
-//        .busy_altgxb_reconfig   ( pcie_busy_altgxb_reconfig     ), // [I][  1]
-//        .pll_powerdown          ( pcie_pll_powerdown            ), // [I][  1]
-//        .gxb_powerdown          ( pcie_gxb_powerdown            ), // [I][  1] The gxb_powerdown signal connects to the transceiver calibration block gxb_powerdown input.
-//        //---------------------------------------------------------//------------------------------
-//        // Serial Interface Signals                                // Direction, Size & Description(s)
-//        //---------------------------------------------------------//------------------------------
-//        //                                                         //------------------------------
-//        .tx_out0                ( pcie_tx_out0                  ), // [O][  1]
-//        .tx_out1                ( pcie_tx_out1                  ), // [O][  1]
-//        .tx_out2                ( pcie_tx_out2                  ), // [O][  1]
-//        .tx_out3                ( pcie_tx_out3                  ), // [O][  1]
-//        //                                                         //------------------------------
-//        .rx_in0                 ( pcie_rx_in0                   ), // [I][  1]
-//        .rx_in1                 ( pcie_rx_in1                   ), // [I][  1]
-//        .rx_in2                 ( pcie_rx_in2                   ), // [I][  1]
-//        .rx_in3                 ( pcie_rx_in3                   ), // [I][  1]
-//        //---------------------------------------------------------//------------------------------
-//        // SIMULATION ONLY 8-Bit PIPE                              // Direction, Size & Description(s)
-//        //---------------------------------------------------------//------------------------------
-//        .pipe_mode              (                               ), // [I][  1]
-//        .rate_ext               (                               ), // [O][  1]
-//        .txdata0_ext            (                               ), // [O][ 16] Transmit data lane 0 (2 symbols on lane 0).
-//        .txdata1_ext            (                               ), // [O][ 16] Transmit data lane 1 (2 symbols on lane 1).
-//        .txdata2_ext            (                               ), // [O][ 16] Transmit data lane 2 (2 symbols on lane 2).
-//        .txdata3_ext            (                               ), // [O][ 16] Transmit data lane 3 (2 symbols on lane 3).
-//        .txdatak0_ext           (                               ), // [O][  2] Transmit data control 0 (2 symbols on lane 0).
-//        .txdatak1_ext           (                               ), // [O][  2] Transmit data control 1 (2 symbols on lane 1).
-//        .txdatak2_ext           (                               ), // [O][  2] Transmit data control 2 (2 symbols on lane 2).
-//        .txdatak3_ext           (                               ), // [O][  2] Transmit data control 3 (2 symbols on lane 3).
-//        .txdetectrx_ext         (                               ), // [O][  1]
-//        .txelecidle0_ext        (                               ), // [O][  1] Transmit electrical idle 0. This signal forces the transmit output to electrical idle.
-//        .txelecidle1_ext        (                               ), // [O][  1] Transmit electrical idle 1. This signal forces the transmit output to electrical idle.
-//        .txelecidle2_ext        (                               ), // [O][  1] Transmit electrical idle 2. This signal forces the transmit output to electrical idle.
-//        .txelecidle3_ext        (                               ), // [O][  1] Transmit electrical idle 3. This signal forces the transmit output to electrical idle.
-//        .txcompl0_ext           (                               ), // [O][  1] Transmit compliance 0. This signal forces the running disparity to negative in compliance mode (negative COM character).
-//        .txcompl1_ext           (                               ), // [O][  1] Transmit compliance 1. This signal forces the running disparity to negative in compliance mode (negative COM character).
-//        .txcompl2_ext           (                               ), // [O][  1] Transmit compliance 2. This signal forces the running disparity to negative in compliance mode (negative COM character).
-//        .txcompl3_ext           (                               ), // [O][  1] Transmit compliance 3. This signal forces the running disparity to negative in compliance mode (negative COM character).
-//        .rxpolarity0_ext        (                               ), // [O][  2] Receive polarity 0. This signal instructs the PHY layer to do a polarity inversion on the 8B/10B receiver decoding block.
-//        .rxpolarity1_ext        (                               ), // [O][  2] Receive polarity 1. This signal instructs the PHY layer to do a polarity inversion on the 8B/10B receiver decoding block.
-//        .rxpolarity2_ext        (                               ), // [O][  2] Receive polarity 2. This signal instructs the PHY layer to do a polarity inversion on the 8B/10B receiver decoding block.
-//        .rxpolarity3_ext        (                               ), // [O][  2] Receive polarity 3. This signal instructs the PHY layer to do a polarity inversion on the 8B/10B receiver decoding block.
-//        .powerdown_ext          (                               ), // [O][  1] Power down <n>. This signal requests the PHY to change its power state to the specified state (P0, P0s, P1, or P2).
-//        .rxdata0_ext            (                               ), // [I][  8]
-//        .rxdata1_ext            (                               ), // [I][  8]
-//        .rxdata2_ext            (                               ), // [I][  8]
-//        .rxdata3_ext            (                               ), // [I][  8]
-//        .rxdatak0_ext           (                               ), // [I][   ]
-//        .rxdatak1_ext           (                               ), // [I][   ]
-//        .rxdatak2_ext           (                               ), // [I][   ]
-//        .rxdatak3_ext           (                               ), // [I][   ]
-//        .rxvalid0_ext           (                               ), // [I][   ]
-//        .rxvalid1_ext           (                               ), // [I][   ]
-//        .rxvalid2_ext           (                               ), // [I][   ]
-//        .rxvalid3_ext           (                               ), // [I][   ]
-//        .phystatus_ext          (                               ), // [I][   ]
-//        .rxelecidle0_ext        (                               ), // [I][   ]
-//        .rxelecidle1_ext        (                               ), // [I][   ]
-//        .rxelecidle2_ext        (                               ), // [I][   ]
-//        .rxelecidle3_ext        (                               ), // [I][   ]
-//        .rxstatus0_ext          (                               ), // [I][  2]
-//        .rxstatus1_ext          (                               ), // [I][  2]
-//        .rxstatus2_ext          (                               ), // [I][  2]
-//        .rxstatus3_ext          (                               ), // [I][  2]
-//        // Simulation Clock Signals                                //------------------------------
-//        .pclk_in                (                               ), // [I][  1] 250.00MHz - This is used for simulation only, and is derived from the refclk. It is the PIPE interface clock used for PIPE mode simulation.
-//        .clk250_out             (                               ), // [O][  1] This is used for simulation only. The testbench uses this to generate pclk_in.
-//        .clk500_out             (                               ), // [O][  1] This is used for simulation only. The testbench uses this to generate pclk_in.
-//        //---------------------------------------------------------//----------------------------
-//        // Configuration                                           // Direction, Size & Description(s)
-//        //---------------------------------------------------------//-----------------------------
-//        .tl_cfg_add             (                               ), // [O][  5] Address of the register that has been updated. T
-//        .tl_cfg_ctl             (                               ), // [O][ 32] The tl_cfg_ctl signal is multiplexed and contains the contents of the configuration space registers
-//        .tl_cfg_ctl_wr          (                               ), // [O][  1] Write signal.
-//        .tl_cfg_sts             (                               ), // [O][ 53] Configuration status bits. T
-//        .tl_cfg_sts_wr          (                               ), // [O][  1] Write Signal
-//        .hpg_ctrler             (                               ), // [I][  5] The hpg_ctrler signals are only available in root port mode !!(??)
-//        //---------------------------------------------------------//------------------------------
-//        // Local Management Interface (LMI)                        // Direction, Size & Description(s)
-//        //---------------------------------------------------------//------------------------------
-//        // LMI writes log error descriptor information in the AER header log registers
-//        .lmi_dout               (                               ), // [O][ 32] Data outputs
-//        .lmi_rden               (                               ), // [I][  1] Read enable input
-//        .lmi_wren               (                               ), // [I][  1] Write enable input
-//        .lmi_ack                (                               ), // [O][  1] Write execution done/read data valid
-//        .lmi_addr               (                               ), // [I][ 12]  Address inputs, [1:0] not use
-//        .lmi_din                (                               ), // [I][ 33]
-//        //---------------------------------------------------------//------------------------------
-//        // Test Interface                                          // Direction, Size & Description(s)
-//        //---------------------------------------------------------//------------------------------
-//        .test_out               (                               ), // [O][  9] The test_out bus allows you to monitor the PIPE interface.
-//        .test_in                (                               ), // [I][ 40] The test_in bus provides runtime control for specific IP core features.
-//        .lane_act               (                               ), // [O][  3]
-//        .rx_fifo_full0          (                               ), // [O][  1] Indicates that the adapter TX FIFO is almost full.
-//        .rx_fifo_empty0         (                               )  // [O][  1] Indicates that the adapter TX FIFO is empty.
-//    );
-//    //
+    // Shared DDR2 Arbiter — CPU AHB data-bus + PCIe DMA → Avalon-MM
+    ddr_arb u_ddr_arb
+    (   //----------------------------------------------//-------------------------------
+        // Global Signals                               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .clk                ( ddr2_phy_clock                ), // [I][ 1] DDR PHY clock
+        .rstn               ( ddr2_reset_phy_clk_n          ), // [I][ 1] Active-low reset
+        //----------------------------------------------//-------------------------------
+        // Port 0 — CPU AHB Instruction-Bus            // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .instr_HSEL         ( cpu_i_HSEL                    ), // [I][ 1] Select
+        .instr_HWRITE       ( cpu_i_HWRITE                  ), // [I][ 1] Write enable (always 0)
+        .instr_HTRANS       ( cpu_i_HTRANS                  ), // [I][ 2] Transfer type
+        .instr_HSIZE        ( cpu_i_HSIZE                   ), // [I][ 3] Transfer size
+        .instr_HPROT        ( cpu_i_HPROT                   ), // [I][ 4] Protection control
+        .instr_HADDR        ( cpu_i_HADDR                   ), // [I][32] Fetch address
+        .instr_HWDATA       ( cpu_i_HWDATA                  ), // [I][32] Write data (unused)
+        .instr_HRDATA       ( cpu_i_HRDATA                  ), // [O][32] Instruction word
+        .instr_HREADY       ( cpu_i_HREADY                  ), // [O][ 1] Fetch complete
+        //----------------------------------------------//-------------------------------
+        // Port 1 — CPU AHB Data-Bus                   // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .cpu_HSEL           ( cpu_d_HSEL                    ), // [I][ 1] Select
+        .cpu_HWRITE         ( cpu_d_HWRITE                  ), // [I][ 1] Write enable
+        .cpu_HTRANS         ( cpu_d_HTRANS                  ), // [I][ 2] Transfer type
+        .cpu_HSIZE          ( cpu_d_HSIZE                   ), // [I][ 3] Transfer size
+        .cpu_HADDR          ( cpu_d_HADDR                   ), // [I][32] Address
+        .cpu_HWDATA         ( cpu_d_HWDATA                  ), // [I][32] Write data
+        .cpu_HRDATA         ( cpu_d_HRDATA                  ), // [O][32] Read data
+        .cpu_HREADY         ( cpu_d_HREADY                  ), // [O][ 1] Ready
+        //----------------------------------------------//-------------------------------
+        // Port 2 — PCIe Avalon-ST                     // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .pcie_rx_data       ( pcie_avalon_stream_rx_data    ), // [I][64] TLP data from PCIe core
+        .pcie_rx_valid      ( pcie_avalon_stream_rx_valid   ), // [I][ 1] TLP valid
+        .pcie_rx_sop        ( pcie_avalon_stream_rx_sop     ), // [I][ 1] Start of TLP
+        .pcie_rx_eop        ( pcie_avalon_stream_rx_eop     ), // [I][ 1] End of TLP
+        .pcie_rx_err        ( pcie_avalon_stream_rx_err     ), // [I][ 1] TLP error
+        .pcie_rx_ready      ( pcie_avalon_stream_rx_ready   ), // [O][ 1] Ready to accept
+        .pcie_tx_data       ( pcie_avalon_stream_tx_data    ), // [O][64] Completion TLP data
+        .pcie_tx_valid      ( pcie_avalon_stream_tx_valid   ), // [O][ 1] Completion TLP valid
+        .pcie_tx_sop        ( pcie_avalon_stream_tx_sop     ), // [O][ 1] Start of completion TLP
+        .pcie_tx_eop        ( pcie_avalon_stream_tx_eop     ), // [O][ 1] End of completion TLP
+        .pcie_tx_err        ( pcie_avalon_stream_tx_err     ), // [O][ 1] Completion TLP error
+        .pcie_tx_ready      ( pcie_avalon_stream_tx_ready   ), // [I][ 1] PCIe core ready to accept
+        //----------------------------------------------//-------------------------------
+        // Avalon-MM Interface                          // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .avl_address        ( avalon_mm_address             ), // [O][24] Byte address
+        .avl_read           ( avalon_mm_read                ), // [O][ 1] Read request
+        .avl_write          ( avalon_mm_write               ), // [O][ 1] Write request
+        .avl_byteenable     ( avalon_mm_byteenable          ), // [O][ 8] Byte enables
+        .avl_size           ( avalon_mm_size                ), // [O][ 1] Burst size
+        .avl_burstbegin     ( avalon_mm_burst               ), // [O][ 1] Burst begin
+        .avl_writedata      ( avalon_mm_write_data          ), // [O][64] Write data
+        .avl_ready          ( avalon_mm_ready               ), // [I][ 1] Controller ready
+        .avl_readdata       ( avalon_mm_read_data           ), // [I][64] Read data
+        .avl_readdatavalid  ( avalon_mm_read_data_valid     )  // [I][ 1] Read data valid
+    );
 
+    // Peripheral Subsystem (AHB slave on CPU p_* port)
+    // Address window: 0x1000_0000..0x1000_FFFF (64 KB, decoded inside mips32_1x4)
+    periph_top #(
+        //-------------------------------//--------------------------------------------------
+        // Parameters                    // Descriptions
+        //-------------------------------//--------------------------------------------------
+        .A  ( 32 ),                     // AHB address width
+        .D  ( 32 )                      // AHB data width
+    ) u_periph (
+        //----------------------------------------------//-------------------------------
+        // Global Signals                               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .clk        ( cpu_clk           ), // [I][ 1] System clock (ddr2_phy_clock)
+        .rstn       ( cpu_rstn          ), // [I][ 1] Active-low reset
+        //----------------------------------------------//-------------------------------
+        // AHB Slave Port (from CPU p_*)                // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .HSEL       ( cpu_p_HSEL        ), // [I][ 1] Select
+        .HWRITE     ( cpu_p_HWRITE      ), // [I][ 1] Write enable
+        .HTRANS     ( cpu_p_HTRANS      ), // [I][ 2] Transfer type
+        .HSIZE      ( cpu_p_HSIZE       ), // [I][ 3] Transfer size
+        .HADDR      ( cpu_p_HADDR       ), // [I][32] Address
+        .HWDATA     ( cpu_p_HWDATA      ), // [I][32] Write data
+        .HRDATA     ( cpu_p_HRDATA      ), // [O][32] Read data
+        .HREADY     ( cpu_p_HREADY      )  // [O][ 1] Ready
+    );
 
-    
-//
-//  ////////////////////////////////////////////////////////////////////////////
-//  // MODULE INSTANTIATIONS
-//  ////////////////////////////////////////////////////////////////////////////
-//  // This module provides the stable clocks, global reset and intensity modes.
-//  //    It contains a PLL so that the clocks are stable
-//  scu scu (
-//      .clk_i            ( clk_i                    ), // The hardware clock on the board
-//      .rstn_i             ( btnm_i                   ), //
-//      .clk_100MHz_o       ( clk_100MHz               ), //
-//      .clk_50MHz_o        ( clk_50MHz                ), //
-//      .async_rst_100MHz_o ( reset_100MHz_b           ),
-//      .async_rst_50MHz_o  ( reset_50MHz_b            ));// Global Reset
-//
-//  mips_sc_top mst         (
-//      .clk_i              ( clk_50MHz                ), //
-//      .reset_b_i          ( reset_50MHz_b                  ), // System reset
-//      .stall_i            ( stall                    ), //
-//      .memoryReadData_i   ( memoryReadData           ), //
-//      .memoryAddress_o    ( memoryAddress            ), //
-//      .memoryWrite_o      ( memoryWrite              ), //
-//      .memoryRead_o       ( memoryRead               ), //
-//      .memoryWriteData_o  ( memoryWriteData          ));//
+    // 4-core MIPS32 CPU Complex
+    // Memory map (data bus decoder, inside mips32_1x4):
+    //   0x0000_0000..0x0000_FFFF  Boot ROM    64 KB (internal NOP stub)
+    //   0x1000_0000..0x1000_FFFF  Peripherals 64 KB (p_* port)
+    //   0x8000_0000..0x8FFF_FFFF  DDR2       256 MB (d_* port → AHB-to-Avalon-MM bridge stub)
+    mips32_1x4 #(
+        //-------------------------------//--------------------------------------------------
+        // Parameters                    // Descriptions
+        //-------------------------------//--------------------------------------------------
+        .A  ( 32 ),                     // AHB address width
+        .D  ( 32 ),                     // AHB data width
+        .O  (  5 )                      // GPR / coprocessor register address width
+    ) u_cpu (
+        //----------------------------------------------//-------------------------------
+        // Global Signals                               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .cpu_clk    ( cpu_clk           ), // [I][ 1] CPU clock (ddr2_phy_clock)
+        .cpu_rstn   ( cpu_rstn          ), // [I][ 1] Active-low reset
+        //----------------------------------------------//-------------------------------
+        // Instruction-Bus AHB Master (→ stub)          // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .i_HSEL     ( cpu_i_HSEL        ), // [O][ 1] Select
+        .i_HWRITE   ( cpu_i_HWRITE      ), // [O][ 1] Write enable
+        .i_HTRANS   ( cpu_i_HTRANS      ), // [O][ 2] Transfer type
+        .i_HSIZE    ( cpu_i_HSIZE       ), // [O][ 3] Transfer size
+        .i_HPROT    ( cpu_i_HPROT       ), // [O][ 4] Protection
+        .i_HADDR    ( cpu_i_HADDR       ), // [O][32] Address
+        .i_HWDATA   ( cpu_i_HWDATA      ), // [O][32] Write data
+        .i_HRDATA   ( cpu_i_HRDATA      ), // [I][32] Read data
+        .i_HREADY   ( cpu_i_HREADY      ), // [I][ 1] Ready
+        //----------------------------------------------//-------------------------------
+        // Data DDR AHB Master (→ AHB-to-Avalon-MM bridge stub) // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .d_HSEL     ( cpu_d_HSEL        ), // [O][ 1] Select
+        .d_HWRITE   ( cpu_d_HWRITE      ), // [O][ 1] Write enable
+        .d_HTRANS   ( cpu_d_HTRANS      ), // [O][ 2] Transfer type
+        .d_HSIZE    ( cpu_d_HSIZE       ), // [O][ 3] Transfer size
+        .d_HADDR    ( cpu_d_HADDR       ), // [O][32] Address
+        .d_HWDATA   ( cpu_d_HWDATA      ), // [O][32] Write data
+        .d_HRDATA   ( cpu_d_HRDATA      ), // [I][32] Read data
+        .d_HREADY   ( cpu_d_HREADY      ), // [I][ 1] Ready
+        //----------------------------------------------//-------------------------------
+        // Peripheral AHB Master (→ stub)               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .p_HSEL     ( cpu_p_HSEL        ), // [O][ 1] Select
+        .p_HWRITE   ( cpu_p_HWRITE      ), // [O][ 1] Write enable
+        .p_HTRANS   ( cpu_p_HTRANS      ), // [O][ 2] Transfer type
+        .p_HSIZE    ( cpu_p_HSIZE       ), // [O][ 3] Transfer size
+        .p_HADDR    ( cpu_p_HADDR       ), // [O][32] Address
+        .p_HWDATA   ( cpu_p_HWDATA      ), // [O][32] Write data
+        .p_HRDATA   ( cpu_p_HRDATA      ), // [I][32] Read data
+        .p_HREADY   ( cpu_p_HREADY      )  // [I][ 1] Ready
+    );
 
-//
-//    // This module displays the data on the seven segment display. Primarily used to debug and observe values.
-//    Seven_Segment_Display
-//    #(.CLOCKFREQ          ( 50                        ), //
-//        .DIGITS             ( 4                         )) //
-//    ssd                                                   // ---------------------------
-//    (.clk_i               ( clk_50MHz                 ), //
-//        .data_i             ( memoryWriteData[15:0]     ), // Data to display
-//        .dots_i             ( 4'h0                      ), // We disable dots
-//        .an_o               ( an_o                      ), //
-//        .ca_o               ( seg_o                     ));//
-
-endmodule : fpga_top
+endmodule

@@ -106,14 +106,14 @@ module fpga_top
     wire         sys_clk_200m_ibuf;         // 200 MHz differential clock after IBUFDS
     wire         sys_clk_200m;              // 200 MHz global clock after BUFG
     // Native app interface signals         //------------------------------------------
-    reg  [  2:0] app_cmd;                   // To MIG app_cmd input (0 = NOP, 1 = Read, 2 = Write, 3 = Reserved)
-    reg  [ 26:0] app_addr;                  // To MIG app_addr input
-    reg          app_en;                    // To MIG app_en input
+    wire [  2:0] app_cmd;                   // To MIG app_cmd input (0 = NOP, 1 = Read, 2 = Write, 3 = Reserved)
+    wire [ 26:0] app_addr;                  // To MIG app_addr input
+    wire         app_en;                    // To MIG app_en input
     wire         app_rdy;                   // From MIG app_rdy output
-    reg  [255:0] app_wdf_data;              // To MIG app_wdf_data input
-    reg  [ 31:0] app_wdf_mask;              // To MIG app_wdf_mask input (1 = ignore byte, 0 = write byte)
-    reg          app_wdf_wren;              // To MIG app_wdf_wren input (write data enable)
-    reg          app_wdf_end;               // Indicates last beat of write burst
+    wire [255:0] app_wdf_data;              // To MIG app_wdf_data input
+    wire [ 31:0] app_wdf_mask;              // To MIG app_wdf_mask input (1 = ignore byte, 0 = write byte)
+    wire         app_wdf_wren;              // To MIG app_wdf_wren input (write data enable)
+    wire         app_wdf_end;               // Indicates last beat of write burst
     wire         app_wdf_rdy;               // Write data ready
     // Read data                            //-------------------------------------------
     wire [255:0] app_rd_data;               // From MIG ddr2_dq input
@@ -143,18 +143,46 @@ module fpga_top
     wire [  1:0] sfp_led_r;                 // From GTX example: ~LOS
     wire [  1:0] sfp_led_g;                 // From GTX example: track status
     // Heartbeat                            //-------------------------------------------
-    reg  [ 26:0] heartbeat_cnt = 0;         // ~0.75 Hz heartbeat for LED status    
+    reg  [ 26:0] heartbeat_cnt = 0;         // ~0.75 Hz heartbeat for LED status
+    //-----------------------------------------------------------------------------------
+    // Internal Signals — CPU Complex (mips32_1x4)
+    //-----------------------------------------------------------------------------------
+    wire        cpu_clk;                    // CPU clock (= mig_ui_clk)
+    wire        cpu_rstn;                   // CPU reset, active low (= ~mig_ui_clk_sync_rst)
+    // Instruction-bus AHB master           //-------------------------------------------
+    wire        cpu_i_HSEL;
+    wire        cpu_i_HWRITE;
+    wire [ 1:0] cpu_i_HTRANS;
+    wire [ 2:0] cpu_i_HSIZE;
+    wire [ 3:0] cpu_i_HPROT;
+    wire [31:0] cpu_i_HADDR;
+    wire [31:0] cpu_i_HWDATA;
+    wire [31:0] cpu_i_HRDATA;
+    wire        cpu_i_HREADY;
+    // Data DDR AHB master                  //-------------------------------------------
+    wire        cpu_d_HSEL;
+    wire        cpu_d_HWRITE;
+    wire [ 1:0] cpu_d_HTRANS;
+    wire [ 2:0] cpu_d_HSIZE;
+    wire [31:0] cpu_d_HADDR;
+    wire [31:0] cpu_d_HWDATA;
+    wire [31:0] cpu_d_HRDATA;
+    wire        cpu_d_HREADY;
+    // Peripheral AHB master                //-------------------------------------------
+    wire        cpu_p_HSEL;
+    wire        cpu_p_HWRITE;
+    wire [ 1:0] cpu_p_HTRANS;
+    wire [ 2:0] cpu_p_HSIZE;
+    wire [31:0] cpu_p_HADDR;
+    wire [31:0] cpu_p_HWDATA;
+    wire [31:0] cpu_p_HRDATA;
+    wire        cpu_p_HREADY;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    // Bridge Placeholder — PCIe ↔ DDR2             //-----------------------------------
-    assign m_axis_tx_tdata    = 64'd0;              // Tie off PCIe TX data (replace with your own TX path)
-    assign m_axis_tx_tkeep    = 8'd0;               // Tie off PCIe TX byte enable (replace with your own TX path)
-    assign m_axis_tx_tvalid   = 1'b0;               // Tie off PCIe TX valid (replace with your own TX path)
-    assign m_axis_tx_tlast    = 1'b0;               // Tie off PCIe TX last (replace with your own TX path)
-    assign s_axis_rx_tready   = 1'b1;               // Always ready to receive PCIe RX data (replace with your own RX path)
-    assign pcie_cfg_interrupt = 1'b0;               // Tie off PCIe configuration interrupt (replace with your own interrupt logic)
+    // DDR shared access — CPU + PCIe connected via ddr_arb (u_ddr_arb below) //----------
+    assign pcie_cfg_interrupt = 1'b0;               // Tie off PCIe interrupt (replace with your own interrupt logic)
     // SFP block is currently disabled, so force deterministic status signals.
     assign sfp_track_data      = 1'b0;
     assign sfp_led_r           = 2'b11;
@@ -175,15 +203,11 @@ module fpga_top
     assign led_yellow2 = ~heartbeat_cnt[26];        // yellow2 (E18) Heartbeat
 
 
-    always @(*) begin
-        app_cmd      = 3'b000;
-        app_addr     = 27'd0;
-        app_en       = 1'b0;
-        app_wdf_data = 256'd0;
-        app_wdf_mask = 32'h0000_0000;
-        app_wdf_wren = 1'b0;
-        app_wdf_end  = 1'b0;
-    end
+    // CPU clock / reset (synchronous to MIG UI clock domain)     //--------------------
+    assign cpu_clk  = mig_ui_clk;                  // CPU runs in MIG UI clock domain
+    assign cpu_rstn = ~mig_ui_clk_sync_rst;         // Deassert when MIG is ready
+    // CPU instruction-bus — driven by ddr_arb Port 0 (u_ddr_arb below)
+    // CPU peripheral-bus — driven by periph_top instance below
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
@@ -452,5 +476,146 @@ module fpga_top
     //     .TXP_OUT                (sfp_txp),
     //     .TXN_OUT                (sfp_txn)
     // );
+
+    // Shared DDR2 Arbiter — CPU AHB data-bus + PCIe DMA → MIG 7-Series native
+    ddr_arb u_ddr_arb
+    (   //----------------------------------------------//-------------------------------
+        // Global Signals                               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .clk                ( mig_ui_clk            ), // [I][ 1] MIG UI clock
+        .rstn               (~mig_ui_clk_sync_rst   ), // [I][ 1] Active-low reset
+        //----------------------------------------------//-------------------------------
+        // Port 0 — CPU AHB Instruction-Bus            // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .instr_HSEL         ( cpu_i_HSEL            ), // [I][ 1] Select
+        .instr_HWRITE       ( cpu_i_HWRITE          ), // [I][ 1] Write enable (always 0)
+        .instr_HTRANS       ( cpu_i_HTRANS          ), // [I][ 2] Transfer type
+        .instr_HSIZE        ( cpu_i_HSIZE           ), // [I][ 3] Transfer size
+        .instr_HPROT        ( cpu_i_HPROT           ), // [I][ 4] Protection control
+        .instr_HADDR        ( cpu_i_HADDR           ), // [I][32] Fetch address
+        .instr_HWDATA       ( cpu_i_HWDATA          ), // [I][32] Write data (unused)
+        .instr_HRDATA       ( cpu_i_HRDATA          ), // [O][32] Instruction word
+        .instr_HREADY       ( cpu_i_HREADY          ), // [O][ 1] Fetch complete
+        //----------------------------------------------//-------------------------------
+        // Port 1 — CPU AHB Data-Bus                   // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .cpu_HSEL           ( cpu_d_HSEL            ), // [I][ 1] Select
+        .cpu_HWRITE         ( cpu_d_HWRITE          ), // [I][ 1] Write enable
+        .cpu_HTRANS         ( cpu_d_HTRANS          ), // [I][ 2] Transfer type
+        .cpu_HSIZE          ( cpu_d_HSIZE           ), // [I][ 3] Transfer size
+        .cpu_HADDR          ( cpu_d_HADDR           ), // [I][32] Address
+        .cpu_HWDATA         ( cpu_d_HWDATA          ), // [I][32] Write data
+        .cpu_HRDATA         ( cpu_d_HRDATA          ), // [O][32] Read data
+        .cpu_HREADY         ( cpu_d_HREADY          ), // [O][ 1] Ready
+        //----------------------------------------------//-------------------------------
+        // Port 2 — PCIe AXI-Stream                    // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .pcie_rx_tdata      ( s_axis_rx_tdata       ), // [I][64] TLP data from PCIe core
+        .pcie_rx_tkeep      ( s_axis_rx_tkeep       ), // [I][ 8] TLP byte enables
+        .pcie_rx_tvalid     ( s_axis_rx_tvalid      ), // [I][ 1] TLP valid
+        .pcie_rx_tready     ( s_axis_rx_tready      ), // [O][ 1] Ready to accept TLP
+        .pcie_rx_tlast      ( s_axis_rx_tlast       ), // [I][ 1] End-of-TLP
+        .pcie_tx_tdata      ( m_axis_tx_tdata       ), // [O][64] Completion TLP data
+        .pcie_tx_tkeep      ( m_axis_tx_tkeep       ), // [O][ 8] Completion TLP byte enables
+        .pcie_tx_tvalid     ( m_axis_tx_tvalid      ), // [O][ 1] Completion TLP valid
+        .pcie_tx_tready     ( m_axis_tx_tready      ), // [I][ 1] PCIe core ready to accept
+        .pcie_tx_tlast      ( m_axis_tx_tlast       ), // [O][ 1] End-of-completion TLP
+        //----------------------------------------------//-------------------------------
+        // MIG 7-Series Native App Interface            // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .app_cmd            ( app_cmd               ), // [O][ 3] Command
+        .app_addr           ( app_addr              ), // [O][27] Word address
+        .app_en             ( app_en                ), // [O][ 1] Command enable
+        .app_rdy            ( app_rdy               ), // [I][ 1] MIG ready
+        .app_wdf_data       ( app_wdf_data          ), // [O][256] Write data
+        .app_wdf_mask       ( app_wdf_mask          ), // [O][32] Write mask
+        .app_wdf_wren       ( app_wdf_wren          ), // [O][ 1] Write data enable
+        .app_wdf_end        ( app_wdf_end           ), // [O][ 1] Last write beat
+        .app_wdf_rdy        ( app_wdf_rdy           ), // [I][ 1] Write FIFO ready
+        .app_rd_data        ( app_rd_data           ), // [I][256] Read data
+        .app_rd_data_valid  ( app_rd_data_valid     ), // [I][ 1] Read data valid
+        .app_rd_data_end    ( app_rd_data_end       )  // [I][ 1] Last read beat
+    );
+
+    // Peripheral Subsystem (AHB slave on CPU p_* port)
+    // Address window: 0x1000_0000..0x1000_FFFF (64 KB, decoded inside mips32_1x4)
+    periph_top #(
+        //-------------------------------//--------------------------------------------------
+        // Parameters                    // Descriptions
+        //-------------------------------//--------------------------------------------------
+        .A  ( 32 ),                     // AHB address width
+        .D  ( 32 )                      // AHB data width
+    ) u_periph (
+        //----------------------------------------------//-------------------------------
+        // Global Signals                               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .clk        ( cpu_clk           ), // [I][ 1] System clock (mig_ui_clk)
+        .rstn       ( cpu_rstn          ), // [I][ 1] Active-low reset
+        //----------------------------------------------//-------------------------------
+        // AHB Slave Port (from CPU p_*)                // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .HSEL       ( cpu_p_HSEL        ), // [I][ 1] Select
+        .HWRITE     ( cpu_p_HWRITE      ), // [I][ 1] Write enable
+        .HTRANS     ( cpu_p_HTRANS      ), // [I][ 2] Transfer type
+        .HSIZE      ( cpu_p_HSIZE       ), // [I][ 3] Transfer size
+        .HADDR      ( cpu_p_HADDR       ), // [I][32] Address
+        .HWDATA     ( cpu_p_HWDATA      ), // [I][32] Write data
+        .HRDATA     ( cpu_p_HRDATA      ), // [O][32] Read data
+        .HREADY     ( cpu_p_HREADY      )  // [O][ 1] Ready
+    );
+
+    // 4-core MIPS32 CPU Complex
+    // Memory map (data bus decoder, inside mips32_1x4):
+    //   0x0000_0000..0x0000_FFFF  Boot ROM    64 KB (internal NOP stub)
+    //   0x1000_0000..0x1000_FFFF  Peripherals 64 KB (p_* port)
+    //   0x8000_0000..0x8FFF_FFFF  DDR2       256 MB (d_* port → AHB-to-MIG bridge stub)
+    mips32_1x4 #(
+        //-------------------------------//--------------------------------------------------
+        // Parameters                    // Descriptions
+        //-------------------------------//--------------------------------------------------
+        .A  ( 32 ),                     // AHB address width
+        .D  ( 32 ),                     // AHB data width
+        .O  (  5 )                      // GPR / coprocessor register address width
+    ) u_cpu (
+        //----------------------------------------------//-------------------------------
+        // Global Signals                               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .cpu_clk    ( cpu_clk           ), // [I][ 1] CPU clock (mig_ui_clk)
+        .cpu_rstn   ( cpu_rstn          ), // [I][ 1] Active-low reset
+        //----------------------------------------------//-------------------------------
+        // Instruction-Bus AHB Master (→ stub)          // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .i_HSEL     ( cpu_i_HSEL        ), // [O][ 1] Select
+        .i_HWRITE   ( cpu_i_HWRITE      ), // [O][ 1] Write enable
+        .i_HTRANS   ( cpu_i_HTRANS      ), // [O][ 2] Transfer type
+        .i_HSIZE    ( cpu_i_HSIZE       ), // [O][ 3] Transfer size
+        .i_HPROT    ( cpu_i_HPROT       ), // [O][ 4] Protection
+        .i_HADDR    ( cpu_i_HADDR       ), // [O][32] Address
+        .i_HWDATA   ( cpu_i_HWDATA      ), // [O][32] Write data
+        .i_HRDATA   ( cpu_i_HRDATA      ), // [I][32] Read data
+        .i_HREADY   ( cpu_i_HREADY      ), // [I][ 1] Ready
+        //----------------------------------------------//-------------------------------
+        // Data DDR AHB Master (→ AHB-to-MIG bridge stub) // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .d_HSEL     ( cpu_d_HSEL        ), // [O][ 1] Select
+        .d_HWRITE   ( cpu_d_HWRITE      ), // [O][ 1] Write enable
+        .d_HTRANS   ( cpu_d_HTRANS      ), // [O][ 2] Transfer type
+        .d_HSIZE    ( cpu_d_HSIZE       ), // [O][ 3] Transfer size
+        .d_HADDR    ( cpu_d_HADDR       ), // [O][32] Address
+        .d_HWDATA   ( cpu_d_HWDATA      ), // [O][32] Write data
+        .d_HRDATA   ( cpu_d_HRDATA      ), // [I][32] Read data
+        .d_HREADY   ( cpu_d_HREADY      ), // [I][ 1] Ready
+        //----------------------------------------------//-------------------------------
+        // Peripheral AHB Master (→ stub)               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .p_HSEL     ( cpu_p_HSEL        ), // [O][ 1] Select
+        .p_HWRITE   ( cpu_p_HWRITE      ), // [O][ 1] Write enable
+        .p_HTRANS   ( cpu_p_HTRANS      ), // [O][ 2] Transfer type
+        .p_HSIZE    ( cpu_p_HSIZE       ), // [O][ 3] Transfer size
+        .p_HADDR    ( cpu_p_HADDR       ), // [O][32] Address
+        .p_HWDATA   ( cpu_p_HWDATA      ), // [O][32] Write data
+        .p_HRDATA   ( cpu_p_HRDATA      ), // [I][32] Read data
+        .p_HREADY   ( cpu_p_HREADY      )  // [I][ 1] Ready
+    );
 
 endmodule
