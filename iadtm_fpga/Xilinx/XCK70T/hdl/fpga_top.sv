@@ -177,6 +177,15 @@ module fpga_top
     wire [31:0] cpu_p_HWDATA;
     wire [31:0] cpu_p_HRDATA;
     wire        cpu_p_HREADY;
+    // Peripheral external I/O (no top-level ports yet; tied off internally)
+    wire [31:0] gpio_out;                       // GPIO output data (unused)
+    wire [31:0] gpio_oe;                        // GPIO output enable (unused)
+    wire [31:0] gpio_in;                        // GPIO input data
+    wire        uart0_txd;                      // UART0 TXD (unused)
+    wire        uart0_rxd;                      // UART0 RXD
+    wire        timer0_irq;                     // Timer0 interrupt (unused)
+    assign gpio_in   = 32'd0;                   // No GPIO inputs connected
+    assign uart0_rxd = 1'b1;                    // UART idle line
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -561,7 +570,16 @@ module fpga_top
         .HADDR      ( cpu_p_HADDR       ), // [I][32] Address
         .HWDATA     ( cpu_p_HWDATA      ), // [I][32] Write data
         .HRDATA     ( cpu_p_HRDATA      ), // [O][32] Read data
-        .HREADY     ( cpu_p_HREADY      )  // [O][ 1] Ready
+        .HREADY     ( cpu_p_HREADY      ), // [O][ 1] Ready
+        //----------------------------------------------//-------------------------------
+        // External Peripheral I/O                      // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .gpio_out   ( gpio_out          ), // [O][32] GPIO output data
+        .gpio_oe    ( gpio_oe           ), // [O][32] GPIO output enable
+        .gpio_in    ( gpio_in           ), // [I][32] GPIO input data
+        .uart0_txd  ( uart0_txd         ), // [O][ 1] UART0 TXD
+        .uart0_rxd  ( uart0_rxd         ), // [I][ 1] UART0 RXD
+        .timer0_irq ( timer0_irq        )  // [O][ 1] Timer0 interrupt
     );
 
     // 4-core MIPS32 CPU Complex
