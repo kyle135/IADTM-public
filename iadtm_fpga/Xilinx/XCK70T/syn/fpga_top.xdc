@@ -342,5 +342,23 @@ set_property IOSTANDARD LVCMOS33 [get_ports sfp_lower_*]
 # set_property IOSTANDARD LVCMOS33 [get_ports {j9[*]}]
 
 ## ============================================================
+## Timing Closure
+## ============================================================
+
+## Async I/O paths — no timing relationship to any clock
+set_false_path -from [get_ports {sw1 sw2}]
+set_false_path -to   [get_ports {led_smd[*] led_red1 led_yellow1 led_red2 led_yellow2}]
+set_false_path -to   [get_ports {sfp_upper_tx_disable sfp_lower_tx_disable}]
+set_false_path -from [get_ports {sfp_upper_tx_fault sfp_upper_mod_abs sfp_upper_los
+                                  sfp_lower_tx_fault sfp_lower_mod_abs sfp_lower_los}]
+
+## Independent clock domains — no paths between them
+set_clock_groups -asynchronous \
+    -group [get_clocks {sys_clk_50m}] \
+    -group [get_clocks {sys_clk_200m mig_idelay_refclk}] \
+    -group [get_clocks {pcie_refclk}] \
+    -group [get_clocks {sfp_refclk}]
+
+## ============================================================
 ## End of constraints
 ## ============================================================

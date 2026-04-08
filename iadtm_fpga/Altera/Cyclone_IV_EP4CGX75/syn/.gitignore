@@ -1,0 +1,47 @@
+# ---------------------------------------------------------------------------
+# Quartus Prime — generated build outputs  (do not commit)
+#
+# Tracked files (source of truth):
+#   fpga_top.qpf   — project entry point
+#   fpga_top.qsf   — all settings, assignments, file lists, pin assignments
+#   fpga_top.sdc   — TimeQuest SDC timing constraints
+# ---------------------------------------------------------------------------
+
+# Quartus workspace / GUI state
+*.qws
+*.qsys_edit/
+.qsys_edit/
+
+# Auto-generated defaults / flow files
+*_assignment_defaults.qdf
+*.sopcinfo
+*.xml
+*_autodetectedpins.tcl
+
+# Compiled database
+qdb/
+db/
+incremental_db/
+
+# Place-and-route / netlist outputs
+output_files/
+*.rpt
+*.summary
+*.smsg
+*.pin
+*.fit.rpt
+*.map.rpt
+*.sta.rpt
+*.asm.rpt
+*.jdi
+*.sof
+*.pof
+*.rbf
+*.svf
+*.jam
+*.jbc
+
+# Timing analysis
+*.sdc.rpt
+*.tan.rpt
+*.tan.summary
