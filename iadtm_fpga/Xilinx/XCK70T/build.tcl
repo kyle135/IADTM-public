@@ -1,5 +1,7 @@
+source [file join [file normalize [file dirname [info script]]] vivado_threads.tcl]
+
 if {[llength $argv] < 1} {
-  puts stderr "usage: vivado -mode batch -source build.tcl -tclargs <synth|pnr|bit>"
+  puts stderr "usage: vivado -mode batch -source build.tcl -tclargs <synth|pnr|bit|sta>"
   exit 2
 }
 
@@ -64,6 +66,11 @@ proc run_target {project_file action} {
       launch_runs impl_1 -to_step write_bitstream
       wait_on_run impl_1
     }
+    sta {
+      open_run impl_1
+      report_timing_summary -warn_on_violation \
+          -file [file join [file dirname $project_file] XCK70T.runs impl_1 timing_summary.rpt]
+    }
     default {
       puts stderr "unsupported action: $action"
       close_project
@@ -71,14 +78,21 @@ proc run_target {project_file action} {
     }
   }
 
-  set synth_status [get_property STATUS [get_runs synth_1]]
-  set impl_status [get_property STATUS [get_runs impl_1]]
-  puts "synth_1 status: $synth_status"
-  puts "impl_1 status: $impl_status"
+  if {$action ne "sta"} {
+    set synth_status [get_property STATUS [get_runs synth_1]]
+    set impl_status  [get_property STATUS [get_runs impl_1]]
+    puts "synth_1 status: $synth_status"
+    puts "impl_1 status:  $impl_status"
+  }
 
   if {$action eq "bit"} {
     set bit_file [file join [file dirname $project_file] XCK70T.runs impl_1 fpga_top.bit]
     puts "bitstream: $bit_file"
+  }
+
+  if {$action eq "sta"} {
+    set rpt_file [file join [file dirname $project_file] XCK70T.runs impl_1 timing_summary.rpt]
+    puts "timing report: $rpt_file"
   }
 
   close_project
