@@ -13,6 +13,7 @@
 | 0.1 | 2026-04-06 | Kyle D. Gilsdorf | Initial quad-core complex: `mips32_1x4`, `ahb_arbiter`, `ahb_decoder`, `ahb_to_mig`, `quad_mips32_soc` stubs added |
 | 0.2 | 2026-04-06 | Kyle D. Gilsdorf | `mips32_1x4` top-level completed: 4× `mips32_1` cores, I-bus arbiter, D-bus arbiter, AHB decoder, boot ROM stub, peripheral and DDR master ports |
 | 0.3 | 2026-04-07 | Kyle D. Gilsdorf | Cleanup: removed stale `quad_mips32_soc` skeleton and local `ahb_to_mig`; `ahb_arbiter` migrated to shared `units/ahb/ahb_arbiter` |
+| 0.4 | 2026-04-09 | Kyle D. Gilsdorf | RTL fixes: compound async-reset blocks converted to synchronous for `ex_flush`/`rd_flush` pipeline registers; removed dead `data_phase_sel` stub from `ahb_decoder`; README stale references cleaned up |
 
 ---
 
@@ -29,11 +30,9 @@
    - [Top-Level Interface](#top-level-interface)
    - [Module Hierarchy](#module-hierarchy)
 4. [Module Descriptions](#module-descriptions)
-   - [mips32_1x4](#mips32_1x4-1)
-   - [ahb_arbiter](#ahb_arbiter-1)
-   - [ahb_decoder](#ahb_decoder-1)
-   - [ahb_to_mig](#ahb_to_mig-1)
-   - [quad_mips32_soc](#quad_mips32_soc-1)
+   - [mips32_1x4](#mips32_1x4)
+   - [ahb_arbiter](#ahb_arbiter)
+   - [ahb_decoder](#ahb_decoder)
 5. [Known Issues and Recommendations](#known-issues-and-recommendations)
 6. [Parameters](#parameters)
 
@@ -51,12 +50,15 @@ The complex is clock-domain isolated: it accepts a single `cpu_clk` that is inde
 
 ## Directory Structure
 
-```
+```text
 mips32_1x4/
 ├── hdl/
 │   ├── mips32_1x4.sv          ← CPU complex top-level (this unit)
 │   ├── ahb_decoder.sv         ← AHB-Lite address decoder (3 slaves)
 │   └── (arbiter now reused from units/ahb/ahb_arbiter)
+├── syn/
+│   ├── run_synth.sh           ← sv2v → yosys synthesis driver
+│   └── mips32_1x4.ys          ← Yosys batch synthesis script
 └── README.md
 ```
 
@@ -73,7 +75,7 @@ mips32_1x4/
 3. Routing the peripheral port (`p_*`) to UART, timer, mailbox, and other low-speed peripherals.
 4. Providing the `cpu_clk` (e.g., an MMCM output separate from the MIG UI clock).
 
-```
+```text
   ┌────────────────────────────────────────────────────────────────────────────────────┐
   │                            fpga_top (XCK70T)                                       │
   │                                                                                    │
@@ -95,7 +97,7 @@ mips32_1x4/
 
 ### Internal Block Diagram
 
-```
+```text
                                mips32_1x4
   ┌──────────────────────────────────────────────────────────────────────┐
   │                                                                      │
@@ -155,7 +157,7 @@ All signals crossing from `cpu_clk` to `mig_ui_clk` must be synchronized upstrea
 
 ### AHB Bus Topology
 
-```
+```text
                     INSTRUCTION BUS                DATA BUS
                     ───────────────                ─────────────────────
   core[0].i_* ──┐                   core[0].d_* ──┐
@@ -176,7 +178,7 @@ All signals crossing from `cpu_clk` to `mig_ui_clk` must be synchronized upstrea
 
 **Module:** `mips32_1x4` — **File:** `hdl/mips32_1x4.sv`
 
-```
+```text
                             ┌──────────────────────────────────────┐
         cpu_clk   ─────────►│                                      │
         cpu_rstn  ─────────►│            mips32_1x4                │
@@ -207,7 +209,7 @@ All signals crossing from `cpu_clk` to `mig_ui_clk` must be synchronized upstrea
 
 ### Module Hierarchy
 
-```
+```text
 mips32_1x4
 ├── gen_core[0].u_core    mips32_1        Core 0 — full MIPS32 pipeline
 ├── gen_core[1].u_core    mips32_1        Core 1
@@ -260,7 +262,7 @@ Parameterized N-master AHB-Lite round-robin arbiter. Key behaviour:
 
 AHB-Lite address decoder for three slaves. Combinational address-phase decode using base/mask comparison:
 
-```
+```systemverilog
   sel_boot = m_HSEL && ((m_HADDR & BOOT_MASK) == BOOT_BASE)
   sel_peri = m_HSEL && ((m_HADDR & PERI_MASK) == PERI_BASE)
   sel_ddr  = m_HSEL && ((m_HADDR & DDR_MASK)  == DDR_BASE)
@@ -281,26 +283,7 @@ All address-phase signals (`HWRITE`, `HTRANS`, `HSIZE`, `HADDR`, `HWDATA`) are b
 
 ---
 
-### Scope cleanup note
-
-This unit now intentionally contains only the CPU-complex RTL (`mips32_1x4`) and local decoder (`ahb_decoder`).
-
-Shared bus components are owned in shared bus units:
-
-1. `ahb_arbiter` -> `units/ahb/ahb_arbiter`
-2. MIG bridge integration -> system-level integration layer (outside this unit)
-
 ## Known Issues and Recommendations
-
-### CRITICAL — `quad_mips32_soc` Has Invalid Port List Syntax
-
-**File:** `hdl/quad_mips32_soc.sv`, lines 36–44
-
-Wire declarations (`wire peri_HSEL`, etc.) appear inside the module port list delimiters (between `(` and `)`). This is a SystemVerilog syntax error that will prevent elaboration.
-
-- **Recommendation:** Move the peripheral wire declarations to the module body after the port list closes, and replace the port definitions with proper `inout`/`output`/`input` direction specifications.
-
----
 
 ### CRITICAL — MIPS32 Reset Vector `0x1FC0_0000` Not Mapped in Data Decoder
 
@@ -355,9 +338,7 @@ disable next_grant;  // SystemVerilog: break
 
 The response mux (`m_HRDATA`, `m_HREADY`) is purely combinational and resolves based on the *current* address-phase slave select lines (`sel_boot`, `sel_peri`, `sel_ddr`). In a pipelined AHB-Lite transaction, the data phase occurs one cycle after the address phase. If `HREADY=1` immediately (e.g., boot ROM stub), then the address and data phases are coincident and this is correct. However, for slaves with multi-cycle latency (DDR), the address phase select signals may have advanced to the *next* address by the time the data phase `HRDATA` arrives, steering the response mux to the wrong slave.
 
-The partially-implemented `data_phase_sel` register in the decoder is left with an empty `always` block and no logic.
-
-- **Recommendation:** Complete the `data_phase_sel` register: latch `{sel_boot, sel_peri, sel_ddr}` on every asserted `HREADY` (end of previous data phase), and drive the response mux from `data_phase_sel` rather than the current address-phase combinational signals.
+- **Recommendation:** Add a `data_phase_sel` register: latch `{sel_boot, sel_peri, sel_ddr}` on every asserted `HREADY` (end of previous data phase), and drive the response mux from `data_phase_sel` rather than the current address-phase combinational signals.
 
 ---
 
@@ -374,16 +355,6 @@ The four `mips32_1` cores share the data AHB bus via the round-robin arbiter but
 Only `HTRANS = NONSEQ` (single-beat) and `IDLE` are issued by the `mips32_1` cores. The arbiter will hold a grant correctly during a burst if a master issues `SEQ`, but this path is untested. The instruction memory and data memory modules never issue `BUSY` or `SEQ` transfers.
 
 - **Recommendation:** Add a simulation assertion that masters only issue `NONSEQ` or `IDLE`, and document that burst/busy support is not guaranteed.
-
----
-
-### MEDIUM — `quad_mips32_soc` Instantiation Has Incorrect/Duplicate Wire Names
-
-**File:** `hdl/quad_mips32_soc.sv`, core `generate` block
-
-Data-port connections use `w_w_core_data_HADDR` / `w_w_core_data_HWDATA` / `w_w_core_data_HRDATA` / `w_w_core_data_HREADY` (double `w_` prefix) while the declared wires use `w_data_*`. This will cause undeclared-net errors on elaboration.
-
-- **Recommendation:** The `quad_mips32_soc` file should be treated as a high-level architecture document and design scratchpad until it is formally brought up to elaboration quality. Use `mips32_1x4` for all downstream integrations.
 
 ---
 
@@ -407,7 +378,7 @@ Same issue as above for the `d_*` DDR data port — `d_HPROT` is absent from the
 
 ## Parameters
 
-### `mips32_1x4`
+### mips32_1x4 Parameters
 
 | Parameter | Default | Description |
 | --------- | ------- | ----------- |
@@ -415,7 +386,7 @@ Same issue as above for the `d_*` DDR data port — `d_HPROT` is absent from the
 | `D` | 32 | AHB data width (bits) — must match `mips32_1.D` |
 | `O` | 5 | GPR / coprocessor register address width — must match `mips32_1.O` |
 
-### `ahb_arbiter`
+### ahb_arbiter Parameters
 
 | Parameter | Default | Description |
 | --------- | ------- | ----------- |
@@ -423,7 +394,7 @@ Same issue as above for the `d_*` DDR data port — `d_HPROT` is absent from the
 | `A` | 32 | Address width |
 | `D` | 32 | Data width |
 
-### `ahb_decoder`
+### ahb_decoder Parameters
 
 | Parameter | Default | Description |
 | --------- | ------- | ----------- |
@@ -436,15 +407,6 @@ Same issue as above for the `d_*` DDR data port — `d_HPROT` is absent from the
 | `DDR_BASE` | `32'h8000_0000` | DDR base |
 | `DDR_MASK` | `32'hF000_0000` | DDR mask (256 MB) |
 
-### `ahb_to_mig`
-
-| Parameter | Default | Description |
-| --------- | ------- | ----------- |
-| `A` | 32 | AHB address width |
-| `D` | 32 | AHB data width |
-| `MD` | 128 | MIG data width (must be `D × PHY_RATIO`) |
-| `MA` | 28 | MIG address width |
-
 ---
 
-*It's All Digital To Me © 2018 Kyle D. Gilsdorf — CC BY 4.0*
+It's All Digital To Me © 2018 Kyle D. Gilsdorf — CC BY 4.0
