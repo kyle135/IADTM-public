@@ -104,15 +104,7 @@ module ahb_decoder
     assign s2_HWDATA = m_HWDATA;
 
     // ================================================================
-    // Response mux (registered slave select for data phase)
-    // ================================================================
-    reg [1:0] data_phase_sel;
-
-    always @(posedge m_HREADY or negedge sel_boot) begin
-        // Capture which slave was selected during address phase
-        // This persists into the data phase
-    end
-
+    // Response mux
     // Simple combinational mux — safe because only one slave is
     // selected at a time, and non-selected slaves return HREADY=1
     always @(*) begin

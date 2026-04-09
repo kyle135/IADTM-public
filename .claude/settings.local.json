@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(wsl -d Ubuntu-20.04 -e bash -c \"grep -n 'ERROR\\\\|error\\\\|3\\\\\\\\.2\\\\\\\\.' /mnt/c/Users/KyleGilsdorf/Downloads/IADTM/iadtm_ip/units/cpu/mips32_1x4/syn/mips32_1x4_yosys.log | tail -30\")"
+    ]
+  }
+}

@@ -94,7 +94,7 @@ module registers
     //-----------------------------------------------------------------------------------
     // Synchronous Logic
     //-----------------------------------------------------------------------------------    
-    always@(posedge clk, negedge rstn)
+    always@(posedge clk)
         if (~rstn || rd_flush) begin
             rd_instruction <= {D{1'b0}};
             rd_instruction_valid <= 1'b0;
