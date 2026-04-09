@@ -1,0 +1,60 @@
+# =============================================================================
+# Yosys Synthesis Script — mips32_1x4
+# Target:      Generic (technology-independent)
+# Top module:  mips32_1x4
+# =============================================================================
+
+set BASE /mnt/c/Users/KyleGilsdorf/Downloads/IADTM/iadtm_ip/units
+
+# -----------------------------------------------------------------------------
+# Read all source files (packages first, then leaf modules, then top)
+# -----------------------------------------------------------------------------
+read_verilog -sv \
+    $BASE/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv \
+    $BASE/cpu/mips32_1/alu/hdl/alu_hdl_pkg.sv \
+    $BASE/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv \
+    $BASE/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv \
+    $BASE/ahb/ahb_arbiter/hdl/ahb_arbiter.sv \
+    $BASE/cpu/mips32_1x4/hdl/ahb_decoder.sv \
+    $BASE/cpu/mips32_1/alu/hdl/alu_add_subtract.sv \
+    $BASE/cpu/mips32_1/alu/hdl/alu_compare.sv \
+    $BASE/cpu/mips32_1/alu/hdl/alu_count.sv \
+    $BASE/cpu/mips32_1/alu/hdl/alu_logical.sv \
+    $BASE/cpu/mips32_1/alu/hdl/alu_multiply_divide.sv \
+    $BASE/cpu/mips32_1/alu/hdl/alu_shift.sv \
+    $BASE/cpu/mips32_1/alu/hdl/alu_unsorted.sv \
+    $BASE/cpu/mips32_1/alu/hdl/alu.sv \
+    $BASE/cpu/mips32_1/coprocessor_0/hdl/cause.sv \
+    $BASE/cpu/mips32_1/coprocessor_0/hdl/processor_id.sv \
+    $BASE/cpu/mips32_1/coprocessor_0/hdl/processor_status.sv \
+    $BASE/cpu/mips32_1/coprocessor_0/hdl/tlb.sv \
+    $BASE/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv \
+    $BASE/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv \
+    $BASE/cpu/mips32_1/program_counter/hdl/program_counter.sv \
+    $BASE/cpu/mips32_1/instruction_decoder/hdl/instruction_decoder.sv \
+    $BASE/cpu/mips32_1/registers/hdl/registers.sv \
+    $BASE/cpu/mips32_1/data_memory/hdl/data_memory.sv \
+    $BASE/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv \
+    $BASE/cpu/mips32_1/hdl/mips32_1.sv \
+    $BASE/cpu/mips32_1x4/hdl/mips32_1x4.sv
+
+# -----------------------------------------------------------------------------
+# Hierarchy check and elaboration
+# -----------------------------------------------------------------------------
+hierarchy -check -top mips32_1x4
+
+# -----------------------------------------------------------------------------
+# Generic synthesis (technology-independent)
+# -----------------------------------------------------------------------------
+synth -top mips32_1x4
+
+# -----------------------------------------------------------------------------
+# Post-synthesis statistics
+# -----------------------------------------------------------------------------
+stat
+
+# -----------------------------------------------------------------------------
+# Write outputs
+# -----------------------------------------------------------------------------
+write_json  mips32_1x4.json
+write_verilog -noattr mips32_1x4_netlist.v

@@ -263,7 +263,7 @@ module mips32_1
     // ── EX-stage memory pipeline register ──────────────────────────────────────────────
     // Captures the RD-stage memory decode one clock later so it aligns with the
     // ALU's registered EX outputs.  Held (not advanced) while data_memory is stalling.
-    always @(posedge clk or negedge rstn) begin
+    always @(posedge clk) begin
         if (!rstn || ex_flush) begin
             ex_mem_op_code    <= 6'b0;
             ex_mem_address    <= {A{1'b0}};
