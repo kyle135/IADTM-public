@@ -74,7 +74,7 @@ module fpga_top
 );
 
     //-----------------------------------------------------------------------------------
-    // Internal Signals — Clocks
+    // Internal Signals
     //-----------------------------------------------------------------------------------
     // DDR2 ALTMEMPHY clock outputs          //-------------------------------------------
     wire        ddr2_phy_clock;             // ~100 MHz PHY clock from ALTMEMPHY
@@ -82,10 +82,7 @@ module fpga_top
     wire        ddr2_aux_half_rate_clk;     // 100 MHz auxiliary clock from ALTMEMPHY
     // PCIe Hard IP clock                   //-------------------------------------------
     wire        core_clk;                   // 125 MHz core_clk_out from PCIe Hard IP
-
-    //-----------------------------------------------------------------------------------
-    // Internal Signals — DDR2 Status / Reset
-    //-----------------------------------------------------------------------------------
+    // DDR2 Status / Reset                  //-------------------------------------------
     wire        ddr2_init_done;             // ALTMEMPHY local_init_done
     wire        ddr2_reset_phy_clk_n;       // ALTMEMPHY reset_phy_clk_n (PHY domain)
     wire        ddr2_reset_request_n;       // ALTMEMPHY reset_request_n

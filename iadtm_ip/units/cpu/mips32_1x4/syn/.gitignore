@@ -1,0 +1,7 @@
+# Auto-generated synthesis artifacts — do not commit
+mips32_1x4_sv2v.v
+mips32_1x4_netlist.v
+mips32_1x4.json
+mips32_1x4_yosys.log
+*.blif
+_tmp_yosys-abc-*/
