@@ -134,6 +134,13 @@ module ddr_arb
     reg         cur_half;      // half-word selector for current transaction
     reg [63:0]  cur_wdata;     // replicated write data for current transaction
     reg [7:0]   cur_be;        // byte enables for current transaction
+    // Completion handshakes from arbiter FSM to per-port state machines.
+    reg         p0_complete;            // Transaction on port 0 has completed (read or write)
+    reg         p0_complete_is_read;    // 1 if completed transaction on port 0 was a read (data is valid)
+    reg [31:0]  p0_complete_rdata;      // Read data for completed transaction on port 0 (valid if p0_complete_is_read is 1)
+    reg         p1_complete;            // Transaction on port 1 has completed (read or write)
+    reg         p1_complete_is_read;    // 1 if completed transaction on port 1 was a read (data is valid)
+    reg [31:0]  p1_complete_rdata;      // Read data for completed transaction on port 1 (valid if p1_complete_is_read is 1)
 
     //=========================================================================
     // Avalon-MM registered outputs
@@ -182,6 +189,14 @@ module ddr_arb
                 p0_wdata_rdy <= 1'b1;
             end
 
+            if (p0_complete) begin
+                p0_pending  <= 1'b0;
+                p0_hready_r <= 1'b1;
+                if (p0_complete_is_read) begin
+                    p0_hrdata_r <= p0_complete_rdata;
+                end
+            end
+
             // Completion signalled by FSM (p0_hready_r goes to 1 in FSM block)
         end
     end
@@ -216,6 +231,14 @@ module ddr_arb
             end else if (p1_pending && !p1_write && !p1_wdata_rdy) begin
                 p1_wdata_rdy <= 1'b1;
             end
+
+            if (p1_complete) begin
+                p1_pending  <= 1'b0;
+                p1_hready_r <= 1'b1;
+                if (p1_complete_is_read) begin
+                    p1_hrdata_r <= p1_complete_rdata;
+                end
+            end
         end
     end
 
@@ -241,6 +264,12 @@ module ddr_arb
             cur_half        <= 1'b0;
             cur_wdata       <= 64'd0;
             cur_be          <= 8'hFF;
+            p0_complete         <= 1'b0;
+            p0_complete_is_read <= 1'b0;
+            p0_complete_rdata   <= 32'd0;
+            p1_complete         <= 1'b0;
+            p1_complete_is_read <= 1'b0;
+            p1_complete_rdata   <= 32'd0;
             // Avalon-MM idle
             r_avl_address   <= 24'd0;
             r_avl_read      <= 1'b0;
@@ -250,6 +279,11 @@ module ddr_arb
             r_avl_burstbegin<= 1'b0;
             r_avl_writedata <= 64'd0;
         end else begin
+            p0_complete         <= 1'b0;
+            p0_complete_is_read <= 1'b0;
+            p1_complete         <= 1'b0;
+            p1_complete_is_read <= 1'b0;
+
             case (state)
 
                 //--------------------------------------------------------------
@@ -311,11 +345,11 @@ module ddr_arb
                         if (cur_write) begin
                             // Write complete — release the port
                             if (cur_port == 1'b0) begin
-                                p0_pending  <= 1'b0;
-                                p0_hready_r <= 1'b1;
+                                p0_complete         <= 1'b1;
+                                p0_complete_is_read <= 1'b0;
                             end else begin
-                                p1_pending  <= 1'b0;
-                                p1_hready_r <= 1'b1;
+                                p1_complete         <= 1'b1;
+                                p1_complete_is_read <= 1'b0;
                             end
                             state <= ST_IDLE;
                         end else begin
@@ -336,15 +370,15 @@ module ddr_arb
                     if (avl_readdatavalid) begin
                         // Latch read data into the correct port
                         if (cur_port == 1'b0) begin
-                            p0_hrdata_r <= cur_half ? avl_readdata[63:32]
-                                                    : avl_readdata[31:0];
-                            p0_pending  <= 1'b0;
-                            p0_hready_r <= 1'b1;
+                            p0_complete         <= 1'b1;
+                            p0_complete_is_read <= 1'b1;
+                            p0_complete_rdata   <= cur_half ? avl_readdata[63:32]
+                                                            : avl_readdata[31:0];
                         end else begin
-                            p1_hrdata_r <= cur_half ? avl_readdata[63:32]
-                                                    : avl_readdata[31:0];
-                            p1_pending  <= 1'b0;
-                            p1_hready_r <= 1'b1;
+                            p1_complete         <= 1'b1;
+                            p1_complete_is_read <= 1'b1;
+                            p1_complete_rdata   <= cur_half ? avl_readdata[63:32]
+                                                            : avl_readdata[31:0];
                         end
                         state <= ST_IDLE;
                     end

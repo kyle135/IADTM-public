@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MIPS32 Coprocessor 0 Reference</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0c0e14;
+    --surface: #141722;
+    --surface2: #1a1e2e;
+    --border: #2a2f42;
+    --border-accent: #3d4463;
+    --text: #c8cdd8;
+    --text-dim: #6b7394;
+    --text-bright: #e8ecf4;
+    --accent: #5b8def;
+    --accent-dim: #3a5a9e;
+    --green: #4ec990;
+    --yellow: #e0b84a;
+    --orange: #d4845a;
+    --red: #d45a5a;
+    --purple: #9b7ae0;
+    --cyan: #4ac4c4;
+    --pink: #d47aaf;
+    --field-ro: #1e2a1e;
+    --field-rw: #1a2235;
+    --field-r0: #1a1a1a;
+    --field-hw: #2a1e2a;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'IBM Plex Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+    padding: 2rem;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  h1 {
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--text-bright);
+    margin-bottom: 0.25rem;
+    letter-spacing: -0.02em;
+  }
+
+  .subtitle {
+    color: var(--text-dim);
+    font-size: 0.85rem;
+    font-family: 'IBM Plex Mono', monospace;
+    margin-bottom: 2rem;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .toc {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 2.5rem;
+  }
+
+  .toc h2 {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-dim);
+    margin-bottom: 0.75rem;
+  }
+
+  .toc-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 0.3rem 1.5rem;
+  }
+
+  .toc a {
+    color: var(--accent);
+    text-decoration: none;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.78rem;
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    padding: 0.15rem 0;
+  }
+
+  .toc a:hover { color: var(--text-bright); }
+  .toc a .reg-num { color: var(--text-dim); min-width: 3.5em; }
+
+  /* Section styling */
+  .section {
+    margin-bottom: 2rem;
+  }
+
+  .section-title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--text-bright);
+    margin-bottom: 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .explanation {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1.5rem;
+    margin-bottom: 2.5rem;
+    font-size: 0.9rem;
+    line-height: 1.75;
+  }
+
+  .explanation p { margin-bottom: 0.75rem; }
+  .explanation p:last-child { margin-bottom: 0; }
+  .explanation code {
+    font-family: 'IBM Plex Mono', monospace;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    padding: 0.1em 0.4em;
+    border-radius: 3px;
+    font-size: 0.82em;
+    color: var(--cyan);
+  }
+
+  .explanation strong { color: var(--text-bright); font-weight: 600; }
+
+  /* Register card */
+  .reg-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 1.5rem;
+    overflow: hidden;
+  }
+
+  .reg-header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.85rem 1.25rem;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .reg-header:hover { background: #1f243a; }
+
+  .reg-header .arrow {
+    color: var(--text-dim);
+    font-size: 0.7rem;
+    transition: transform 0.2s;
+    min-width: 1em;
+  }
+
+  .reg-card.open .reg-header .arrow { transform: rotate(90deg); }
+
+  .reg-name {
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: var(--accent);
+  }
+
+  .reg-id {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--text-dim);
+  }
+
+  .reg-brief {
+    color: var(--text-dim);
+    font-size: 0.82rem;
+    margin-left: auto;
+  }
+
+  .reg-body {
+    display: none;
+    padding: 1.25rem;
+  }
+
+  .reg-card.open .reg-body { display: block; }
+
+  .reg-desc {
+    font-size: 0.85rem;
+    margin-bottom: 1.25rem;
+    color: var(--text);
+    line-height: 1.7;
+  }
+
+  .reg-desc code {
+    font-family: 'IBM Plex Mono', monospace;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+    font-size: 0.85em;
+    color: var(--cyan);
+  }
+
+  /* Bit field diagram */
+  .bitfield-container {
+    overflow-x: auto;
+    margin-bottom: 1rem;
+  }
+
+  .bitfield {
+    display: flex;
+    min-width: fit-content;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.7rem;
+  }
+
+  .bf-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    border-right: 1px solid var(--border);
+    min-width: 0;
+  }
+
+  .bf-cell:last-child { border-right: none; }
+
+  .bf-bits {
+    padding: 0.2rem 0.4rem;
+    color: var(--text-dim);
+    font-size: 0.6rem;
+    border-bottom: 1px solid var(--border);
+    width: 100%;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .bf-name {
+    padding: 0.35rem 0.5rem;
+    font-weight: 500;
+    text-align: center;
+    white-space: nowrap;
+    width: 100%;
+  }
+
+  .bf-rw { background: var(--field-rw); color: var(--accent); }
+  .bf-ro { background: var(--field-ro); color: var(--green); }
+  .bf-r0 { background: var(--field-r0); color: var(--text-dim); }
+  .bf-hw { background: var(--field-hw); color: var(--purple); }
+
+  /* Field table */
+  .field-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+    margin-top: 0.5rem;
+  }
+
+  .field-table th {
+    text-align: left;
+    padding: 0.5rem 0.75rem;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-weight: 500;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .field-table td {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  .field-table td:first-child {
+    font-family: 'IBM Plex Mono', monospace;
+    color: var(--cyan);
+    font-weight: 500;
+    white-space: nowrap;
+    font-size: 0.78rem;
+  }
+
+  .field-table td:nth-child(2) {
+    font-family: 'IBM Plex Mono', monospace;
+    color: var(--text-dim);
+    text-align: center;
+    white-space: nowrap;
+    font-size: 0.78rem;
+  }
+
+  .field-table td:nth-child(3) {
+    font-family: 'IBM Plex Mono', monospace;
+    white-space: nowrap;
+    font-size: 0.75rem;
+  }
+
+  .field-table tr:hover { background: rgba(91, 141, 239, 0.04); }
+
+  .access-rw { color: var(--accent); }
+  .access-ro { color: var(--green); }
+  .access-r0 { color: var(--text-dim); }
+  .access-hw { color: var(--purple); }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+    margin-bottom: 2rem;
+    font-size: 0.75rem;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .legend-swatch {
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    border: 1px solid var(--border);
+  }
+
+  .exc-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+    margin-top: 0.5rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .exc-table th {
+    text-align: left;
+    padding: 0.45rem 0.75rem;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-weight: 500;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .exc-table td {
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--border);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.78rem;
+  }
+
+  .exc-table td:first-child { color: var(--yellow); }
+  .exc-table tr:hover { background: rgba(91, 141, 239, 0.04); }
+
+  .note {
+    background: rgba(91, 141, 239, 0.08);
+    border-left: 3px solid var(--accent);
+    padding: 0.75rem 1rem;
+    margin: 1rem 0;
+    font-size: 0.82rem;
+    border-radius: 0 4px 4px 0;
+  }
+
+  .note-label {
+    font-weight: 600;
+    color: var(--accent);
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 0.25rem;
+  }
+
+  @media (max-width: 768px) {
+    body { padding: 1rem; }
+    .toc-grid { grid-template-columns: 1fr; }
+    .reg-brief { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<h1>MIPS32 Coprocessor 0 — System Control Register Reference</h1>
+<div class="subtitle">Privileged Resource Architecture &bull; 32-bit &bull; Access via MFC0/MTC0 rd, sel</div>
+
+<!-- LEGEND -->
+<div class="legend">
+  <div class="legend-item"><div class="legend-swatch" style="background:var(--field-rw)"></div><span class="access-rw">R/W</span> Read/Write</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:var(--field-ro)"></div><span class="access-ro">R</span> Read Only</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:var(--field-hw)"></div><span class="access-hw">HW</span> Hardware Written</div>
+  <div class="legend-item"><div class="legend-swatch" style="background:var(--field-r0)"></div><span class="access-r0">0</span> Reserved / Zero</div>
+</div>
+
+<!-- TOC -->
+<div class="toc">
+  <h2>Register Map</h2>
+  <div class="toc-grid">
+    <a href="#r0"><span class="reg-num">R0,0</span> Index</a>
+    <a href="#r1"><span class="reg-num">R1,0</span> Random</a>
+    <a href="#r2"><span class="reg-num">R2,0</span> EntryLo0</a>
+    <a href="#r3"><span class="reg-num">R3,0</span> EntryLo1</a>
+    <a href="#r4"><span class="reg-num">R4,0</span> Context</a>
+    <a href="#r5"><span class="reg-num">R5,0</span> PageMask</a>
+    <a href="#r6"><span class="reg-num">R6,0</span> Wired</a>
+    <a href="#r8"><span class="reg-num">R8,0</span> BadVAddr</a>
+    <a href="#r9"><span class="reg-num">R9,0</span> Count</a>
+    <a href="#r10"><span class="reg-num">R10,0</span> EntryHi</a>
+    <a href="#r11"><span class="reg-num">R11,0</span> Compare</a>
+    <a href="#r12"><span class="reg-num">R12,0</span> Status</a>
+    <a href="#r12s1"><span class="reg-num">R12,1</span> IntCtl</a>
+    <a href="#r13"><span class="reg-num">R13,0</span> Cause</a>
+    <a href="#r14"><span class="reg-num">R14,0</span> EPC</a>
+    <a href="#r15"><span class="reg-num">R15,0</span> PRId</a>
+    <a href="#r15s1"><span class="reg-num">R15,1</span> EBase</a>
+    <a href="#r16"><span class="reg-num">R16,0</span> Config</a>
+    <a href="#r16s1"><span class="reg-num">R16,1</span> Config1</a>
+    <a href="#r16s2"><span class="reg-num">R16,2</span> Config2</a>
+    <a href="#r16s3"><span class="reg-num">R16,3</span> Config3</a>
+    <a href="#r30"><span class="reg-num">R30,0</span> ErrorEPC</a>
+  </div>
+</div>
+
+<!-- OVERVIEW SECTION -->
+<div class="section">
+  <div class="section-title">Overview</div>
+  <div class="explanation">
+    <p><strong>Coprocessor 0 (CP0)</strong> is the system control coprocessor in the MIPS32 architecture. It is the privileged register file that manages exceptions, memory translation (TLB), cache configuration, and processor identification. Every MIPS32 core has its own private CP0 instance — in a multi-core design, there is no sharing.</p>
+    <p>CP0 registers are accessed with two privileged instructions:</p>
+    <p><code>MFC0 rt, rd, sel</code> — move from CP0 register <code>rd</code> (with select field <code>sel</code>) into GPR <code>rt</code>.<br>
+    <code>MTC0 rt, rd, sel</code> — move GPR <code>rt</code> into CP0 register <code>rd</code>, <code>sel</code>.</p>
+    <p>The 3-bit <code>sel</code> field extends the register space: register 12 select 0 is <strong>Status</strong>, register 12 select 1 is <strong>IntCtl</strong>, etc. In total, each register number can have up to 8 selects.</p>
+  </div>
+</div>
+
+<!-- EXCEPTION FLOW -->
+<div class="section">
+  <div class="section-title">Exception Flow</div>
+  <div class="explanation">
+    <p>When a synchronous exception or asynchronous interrupt is taken, hardware performs these steps atomically:</p>
+    <p><strong>1.</strong> The PC of the faulting instruction (or the preceding branch, if in a delay slot) is written to <code>EPC</code>. If the instruction was in a branch delay slot, <code>Cause.BD</code> is set to 1.<br>
+    <strong>2.</strong> <code>Status.EXL</code> is set to 1. This forces kernel mode and disables interrupts.<br>
+    <strong>3.</strong> The exception code is written to <code>Cause.ExcCode</code> (bits 6:2).<br>
+    <strong>4.</strong> For address exceptions, the faulting virtual address is written to <code>BadVAddr</code>.<br>
+    <strong>5.</strong> The processor jumps to the appropriate exception vector (base + offset).</p>
+    <p>To return from an exception, software executes <code>ERET</code>, which clears <code>Status.EXL</code> and jumps to the address in <code>EPC</code>.</p>
+  </div>
+</div>
+
+<!-- ExcCode Table -->
+<div class="section">
+  <div class="section-title">Exception Codes (Cause.ExcCode)</div>
+  <table class="exc-table">
+    <tr><th>Code</th><th>Mnemonic</th><th>Description</th></tr>
+    <tr><td>0</td><td>Int</td><td>Interrupt</td></tr>
+    <tr><td>1</td><td>Mod</td><td>TLB modification exception</td></tr>
+    <tr><td>2</td><td>TLBL</td><td>TLB exception (load or instruction fetch)</td></tr>
+    <tr><td>3</td><td>TLBS</td><td>TLB exception (store)</td></tr>
+    <tr><td>4</td><td>AdEL</td><td>Address error exception (load or instruction fetch)</td></tr>
+    <tr><td>5</td><td>AdES</td><td>Address error exception (store)</td></tr>
+    <tr><td>6</td><td>IBE</td><td>Bus error exception (instruction fetch)</td></tr>
+    <tr><td>7</td><td>DBE</td><td>Bus error exception (data load/store)</td></tr>
+    <tr><td>8</td><td>Sys</td><td>Syscall exception</td></tr>
+    <tr><td>9</td><td>Bp</td><td>Breakpoint exception</td></tr>
+    <tr><td>10</td><td>RI</td><td>Reserved instruction exception</td></tr>
+    <tr><td>11</td><td>CpU</td><td>Coprocessor unusable exception</td></tr>
+    <tr><td>12</td><td>Ov</td><td>Arithmetic overflow exception</td></tr>
+    <tr><td>13</td><td>Tr</td><td>Trap exception</td></tr>
+  </table>
+</div>
+
+<!-- INTERRUPT LOGIC -->
+<div class="section">
+  <div class="section-title">Interrupt Logic</div>
+  <div class="explanation">
+    <p>An interrupt is taken when ALL of the following are true:</p>
+    <p><code>Status.IE == 1</code> (global interrupt enable) AND<br>
+    <code>Status.EXL == 0</code> (not in exception handler) AND<br>
+    <code>Status.ERL == 0</code> (not in error handler) AND<br>
+    <code>(Cause.IP & Status.IM) != 0</code> (at least one pending interrupt is unmasked)</p>
+    <p>The 8 interrupt sources are: <code>IP[7]</code> = HW5/timer (Count==Compare), <code>IP[6:2]</code> = HW4–HW0 (external pins), <code>IP[1:0]</code> = software-writable (written via <code>MTC0</code> to Cause).</p>
+  </div>
+</div>
+
+<!-- REGISTERS -->
+<div class="section">
+  <div class="section-title">Register Descriptions</div>
+
+  <!-- ============ INDEX ============ -->
+  <div class="reg-card" id="r0">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Index</span>
+      <span class="reg-id">R0, sel 0</span>
+      <span class="reg-brief">TLB index for TLBWI/TLBR</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Specifies the TLB entry to read or write when using the <code>TLBR</code> (read) or <code>TLBWI</code> (write indexed) instructions. The <strong>P</strong> (probe) bit is set by <code>TLBP</code> if no match is found.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">31</div><div class="bf-name bf-hw">P</div></div>
+          <div class="bf-cell" style="flex:25"><div class="bf-bits">30:6</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:6"><div class="bf-bits">5:0</div><div class="bf-name bf-rw">Index</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>P</td><td>31</td><td class="access-hw">HW</td><td>Probe failure. Set to 1 by TLBP if no TLB match found; 0 if match found.</td></tr>
+        <tr><td>0</td><td>30:6</td><td class="access-r0">0</td><td>Reserved. Must be written as zero; returns zero on read.</td></tr>
+        <tr><td>Index</td><td>5:0</td><td class="access-rw">R/W</td><td>TLB entry index. Width depends on TLB size (e.g., 6 bits for 64-entry TLB).</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ RANDOM ============ -->
+  <div class="reg-card" id="r1">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Random</span>
+      <span class="reg-id">R1, sel 0</span>
+      <span class="reg-brief">Pseudo-random TLB index for TLBWR</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">A counter that decrements each cycle, used by <code>TLBWR</code> (write random) to select a TLB entry for replacement. Ranges from <code>TLB_entries-1</code> down to the value in the <strong>Wired</strong> register, wrapping around. Wired entries are never randomly replaced.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:26"><div class="bf-bits">31:6</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:6"><div class="bf-bits">5:0</div><div class="bf-name bf-ro">Random</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>0</td><td>31:6</td><td class="access-r0">0</td><td>Reserved.</td></tr>
+        <tr><td>Random</td><td>5:0</td><td class="access-ro">R</td><td>Pseudo-random TLB entry number. Decrements each cycle; wraps at Wired value.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ ENTRYLO0 ============ -->
+  <div class="reg-card" id="r2">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">EntryLo0</span>
+      <span class="reg-id">R2, sel 0</span>
+      <span class="reg-brief">TLB entry low — even page</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Holds the physical page frame number and attributes for the <strong>even</strong> virtual page of a TLB entry pair. Written before <code>TLBWI</code>/<code>TLBWR</code>; read after <code>TLBR</code>.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">31:30</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:24"><div class="bf-bits">29:6</div><div class="bf-name bf-rw">PFN</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">5:3</div><div class="bf-name bf-rw">C</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">2</div><div class="bf-name bf-rw">D</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">1</div><div class="bf-name bf-rw">V</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">0</div><div class="bf-name bf-rw">G</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>0</td><td>31:30</td><td class="access-r0">0</td><td>Reserved.</td></tr>
+        <tr><td>PFN</td><td>29:6</td><td class="access-rw">R/W</td><td>Physical Frame Number. Upper bits of the physical address (bits 35:12 of PA).</td></tr>
+        <tr><td>C</td><td>5:3</td><td class="access-rw">R/W</td><td>Cache coherency attribute. Common values: 2 = uncached, 3 = cacheable.</td></tr>
+        <tr><td>D</td><td>2</td><td class="access-rw">R/W</td><td>Dirty. If 0, stores to this page cause a TLB Mod exception (write-protect).</td></tr>
+        <tr><td>V</td><td>1</td><td class="access-rw">R/W</td><td>Valid. If 0, accesses to this page cause a TLB Invalid exception.</td></tr>
+        <tr><td>G</td><td>0</td><td class="access-rw">R/W</td><td>Global. If set in both EntryLo0 and EntryLo1, ASID matching is disabled.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ ENTRYLO1 ============ -->
+  <div class="reg-card" id="r3">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">EntryLo1</span>
+      <span class="reg-id">R3, sel 0</span>
+      <span class="reg-brief">TLB entry low — odd page</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Identical format to EntryLo0 but holds the <strong>odd</strong> virtual page mapping. Each TLB entry maps a pair of adjacent pages (even + odd).</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">31:30</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:24"><div class="bf-bits">29:6</div><div class="bf-name bf-rw">PFN</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">5:3</div><div class="bf-name bf-rw">C</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">2</div><div class="bf-name bf-rw">D</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">1</div><div class="bf-name bf-rw">V</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">0</div><div class="bf-name bf-rw">G</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>0</td><td>31:30</td><td class="access-r0">0</td><td>Reserved.</td></tr>
+        <tr><td>PFN</td><td>29:6</td><td class="access-rw">R/W</td><td>Physical Frame Number for the odd page.</td></tr>
+        <tr><td>C</td><td>5:3</td><td class="access-rw">R/W</td><td>Cache coherency attribute.</td></tr>
+        <tr><td>D</td><td>2</td><td class="access-rw">R/W</td><td>Dirty (write-protect).</td></tr>
+        <tr><td>V</td><td>1</td><td class="access-rw">R/W</td><td>Valid.</td></tr>
+        <tr><td>G</td><td>0</td><td class="access-rw">R/W</td><td>Global. ANDed with EntryLo0.G to produce the effective global bit.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ CONTEXT ============ -->
+  <div class="reg-card" id="r4">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Context</span>
+      <span class="reg-id">R4, sel 0</span>
+      <span class="reg-brief">Page table entry pointer</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Provides a quick pointer into the in-memory page table during a TLB refill exception. Hardware writes the <strong>BadVPN2</strong> field; software sets <strong>PTEBase</strong> to point to the page table base. The combined value can be used as a direct address to load the correct PTE.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:9"><div class="bf-bits">31:23</div><div class="bf-name bf-rw">PTEBase</div></div>
+          <div class="bf-cell" style="flex:19"><div class="bf-bits">22:4</div><div class="bf-name bf-hw">BadVPN2</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">3:0</div><div class="bf-name bf-r0">0</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>PTEBase</td><td>31:23</td><td class="access-rw">R/W</td><td>Page table base address (set by software).</td></tr>
+        <tr><td>BadVPN2</td><td>22:4</td><td class="access-hw">HW</td><td>Virtual page number >> 1 of the faulting address (set by hardware on TLB exception).</td></tr>
+        <tr><td>0</td><td>3:0</td><td class="access-r0">0</td><td>Reserved.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ PAGEMASK ============ -->
+  <div class="reg-card" id="r5">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">PageMask</span>
+      <span class="reg-id">R5, sel 0</span>
+      <span class="reg-brief">TLB page size mask</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Determines the variable page size for a TLB entry. Paired-bit patterns select sizes from 4 KB to 16 MB.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">31:29</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:16"><div class="bf-bits">28:13</div><div class="bf-name bf-rw">Mask</div></div>
+          <div class="bf-cell" style="flex:13"><div class="bf-bits">12:0</div><div class="bf-name bf-r0">0</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>0</td><td>31:29</td><td class="access-r0">0</td><td>Reserved.</td></tr>
+        <tr><td>Mask</td><td>28:13</td><td class="access-rw">R/W</td><td>Page comparison mask. 0x0000 = 4KB, 0x0003 = 16KB, 0x000F = 64KB, 0x003F = 256KB, 0x00FF = 1MB, 0x03FF = 4MB, 0x0FFF = 16MB.</td></tr>
+        <tr><td>0</td><td>12:0</td><td class="access-r0">0</td><td>Reserved.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ WIRED ============ -->
+  <div class="reg-card" id="r6">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Wired</span>
+      <span class="reg-id">R6, sel 0</span>
+      <span class="reg-brief">TLB wired boundary</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Entries 0 through <code>Wired-1</code> are "wired" (fixed) and will never be replaced by <code>TLBWR</code>. The Random register counts down from <code>TLB_entries-1</code> to <code>Wired</code>.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:26"><div class="bf-bits">31:6</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:6"><div class="bf-bits">5:0</div><div class="bf-name bf-rw">Wired</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>0</td><td>31:6</td><td class="access-r0">0</td><td>Reserved.</td></tr>
+        <tr><td>Wired</td><td>5:0</td><td class="access-rw">R/W</td><td>Number of wired TLB entries. Reset to 0.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ BADVADDR ============ -->
+  <div class="reg-card" id="r8">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">BadVAddr</span>
+      <span class="reg-id">R8, sel 0</span>
+      <span class="reg-brief">Faulting virtual address</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Hardware writes the virtual address that caused the most recent address error (AdEL/AdES) or TLB exception (TLBL/TLBS/Mod). Not modified by other exceptions.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:32"><div class="bf-bits">31:0</div><div class="bf-name bf-hw">BadVAddr</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>BadVAddr</td><td>31:0</td><td class="access-hw">HW/R</td><td>Faulting virtual address. Written by hardware on address-related exceptions only.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ COUNT ============ -->
+  <div class="reg-card" id="r9">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Count</span>
+      <span class="reg-id">R9, sel 0</span>
+      <span class="reg-brief">Free-running timer counter</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">A 32-bit counter that increments at a constant rate (typically every other clock cycle). When <code>Count == Compare</code>, a timer interrupt (<code>Cause.IP[7]</code>) is asserted. Software can write to Count to reset it.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:32"><div class="bf-bits">31:0</div><div class="bf-name bf-rw">Count</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>Count</td><td>31:0</td><td class="access-rw">R/W</td><td>Free-running counter. Increments at implementation-defined rate (usually CLK/2).</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ ENTRYHI ============ -->
+  <div class="reg-card" id="r10">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">EntryHi</span>
+      <span class="reg-id">R10, sel 0</span>
+      <span class="reg-brief">TLB entry high — VPN2 + ASID</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Holds the virtual page number and address space identifier for TLB operations. Hardware writes VPN2 and ASID on a TLB exception. Software writes this before <code>TLBWI</code>/<code>TLBWR</code>/<code>TLBP</code>.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:19"><div class="bf-bits">31:13</div><div class="bf-name bf-rw">VPN2</div></div>
+          <div class="bf-cell" style="flex:5"><div class="bf-bits">12:8</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:8"><div class="bf-bits">7:0</div><div class="bf-name bf-rw">ASID</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>VPN2</td><td>31:13</td><td class="access-rw">R/W</td><td>Virtual Page Number divided by 2 (maps a pair of pages).</td></tr>
+        <tr><td>0</td><td>12:8</td><td class="access-r0">0</td><td>Reserved.</td></tr>
+        <tr><td>ASID</td><td>7:0</td><td class="access-rw">R/W</td><td>Address Space Identifier. Allows TLB entries for different processes to coexist without flushing.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ COMPARE ============ -->
+  <div class="reg-card" id="r11">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Compare</span>
+      <span class="reg-id">R11, sel 0</span>
+      <span class="reg-brief">Timer compare value</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">When <code>Count</code> equals <code>Compare</code>, the timer interrupt (<code>Cause.IP[7]</code> / HW5) is asserted and remains asserted until software writes a new value to Compare. Writing Compare also clears the pending timer interrupt.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:32"><div class="bf-bits">31:0</div><div class="bf-name bf-rw">Compare</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>Compare</td><td>31:0</td><td class="access-rw">R/W</td><td>Timer compare value. Writing clears the timer interrupt.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ STATUS ============ -->
+  <div class="reg-card open" id="r12">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Status</span>
+      <span class="reg-id">R12, sel 0</span>
+      <span class="reg-brief">Processor status and control — most important CP0 register</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Master control register governing operating mode, interrupt enable/masking, and coprocessor accessibility. This is the single most important CP0 register.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">31:28</div><div class="bf-name bf-rw">CU3:0</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">27</div><div class="bf-name bf-rw">RP</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">26</div><div class="bf-name bf-ro">FR</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">25</div><div class="bf-name bf-r0">RE</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">24</div><div class="bf-name bf-r0">MX</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">23</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">22</div><div class="bf-name bf-rw">BEV</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">21</div><div class="bf-name bf-rw">TS</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">20</div><div class="bf-name bf-ro">SR</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">19</div><div class="bf-name bf-ro">NMI</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">18:16</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:8"><div class="bf-bits">15:8</div><div class="bf-name bf-rw">IM[7:0]</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">7:5</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">4:3</div><div class="bf-name bf-rw">KSU</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">2</div><div class="bf-name bf-rw">ERL</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">1</div><div class="bf-name bf-rw">EXL</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">0</div><div class="bf-name bf-rw">IE</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>CU[3:0]</td><td>31:28</td><td class="access-rw">R/W</td><td>Coprocessor Usable. Each bit enables access to CP0–CP3. CU[0] must be 1 for user-mode CP0 access (usually kept 0). CU[1] enables FPU.</td></tr>
+        <tr><td>RP</td><td>27</td><td class="access-rw">R/W</td><td>Reduced Power mode. Implementation-dependent.</td></tr>
+        <tr><td>FR</td><td>26</td><td class="access-ro">R</td><td>Floating-point Register mode. 0 = 16 double registers, 1 = 32 double registers.</td></tr>
+        <tr><td>RE</td><td>25</td><td class="access-rw">R/W</td><td>Reverse Endianness in user mode. Implementation-dependent.</td></tr>
+        <tr><td>MX</td><td>24</td><td class="access-r0">R</td><td>MDMX/DSP ASE enable (implementation-dependent).</td></tr>
+        <tr><td>BEV</td><td>22</td><td class="access-rw">R/W</td><td>Bootstrap Exception Vectors. 1 = use ROM vectors (0xBFC00xxx); 0 = use RAM vectors (0x800000xx). Set on reset, software clears after installing exception handlers.</td></tr>
+        <tr><td>TS</td><td>21</td><td class="access-rw">R/W</td><td>TLB Shutdown. Set to 1 when duplicate TLB entries detected. Machine may become unusable.</td></tr>
+        <tr><td>SR</td><td>20</td><td class="access-ro">R</td><td>Soft Reset. 1 if last reset was soft reset rather than cold reset.</td></tr>
+        <tr><td>NMI</td><td>19</td><td class="access-ro">R</td><td>NMI. 1 if last reset was caused by non-maskable interrupt.</td></tr>
+        <tr><td>IM[7:0]</td><td>15:8</td><td class="access-rw">R/W</td><td>Interrupt Mask. Each bit enables the corresponding interrupt in Cause.IP. IM[7] = timer, IM[6:2] = HW4–HW0, IM[1:0] = software interrupts.</td></tr>
+        <tr><td>KSU</td><td>4:3</td><td class="access-rw">R/W</td><td>Operating mode. 00 = kernel, 01 = supervisor, 10 = user. Overridden to kernel when EXL=1 or ERL=1.</td></tr>
+        <tr><td>ERL</td><td>2</td><td class="access-rw">R/W</td><td>Error Level. Set on Reset/NMI/cache error. Forces kernel mode; ERET returns to ErrorEPC when ERL=1.</td></tr>
+        <tr><td>EXL</td><td>1</td><td class="access-rw">R/W</td><td>Exception Level. Set by hardware on exception entry. Forces kernel mode, disables interrupts. Cleared by ERET.</td></tr>
+        <tr><td>IE</td><td>0</td><td class="access-rw">R/W</td><td>Global Interrupt Enable. Master switch. Interrupts can only fire when IE=1, EXL=0, ERL=0.</td></tr>
+      </table>
+      <div class="note">
+        <div class="note-label">Implementation Note</div>
+        On reset, the processor sets BEV=1, ERL=1, and all other bits to implementation-defined defaults. Your boot code should initialize Status early — a typical early value is <code>0x00400000</code> (BEV=1, everything else off) until exception handlers are installed.
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ INTCTL ============ -->
+  <div class="reg-card" id="r12s1">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">IntCtl</span>
+      <span class="reg-id">R12, sel 1</span>
+      <span class="reg-brief">Interrupt control (vectored interrupt mode)</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Controls the vector spacing for vectored interrupts (when Config3.VInt = 1). Also reports the number of external interrupt pins via the IPTI and IPPCI fields.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">31:30</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">29:26</div><div class="bf-name bf-ro">IPTI</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">25:22</div><div class="bf-name bf-ro">IPPCI</div></div>
+          <div class="bf-cell" style="flex:17"><div class="bf-bits">21:5</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:5"><div class="bf-bits">4:0</div><div class="bf-name bf-rw">VS</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>IPTI</td><td>29:26</td><td class="access-ro">R</td><td>IP number used for the timer interrupt (typically 7).</td></tr>
+        <tr><td>IPPCI</td><td>25:22</td><td class="access-ro">R</td><td>IP number used for performance counter interrupt.</td></tr>
+        <tr><td>VS</td><td>4:0</td><td class="access-rw">R/W</td><td>Vector Spacing. 0x00 = 0 bytes (not vectored), 0x01 = 32 bytes, 0x02 = 64 bytes, 0x04 = 128 bytes, 0x08 = 256 bytes, 0x10 = 512 bytes.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ CAUSE ============ -->
+  <div class="reg-card open" id="r13">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Cause</span>
+      <span class="reg-id">R13, sel 0</span>
+      <span class="reg-brief">Exception cause and pending interrupts</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Identifies the last exception cause and records pending interrupt sources. Most fields are hardware-written; only <code>IP[1:0]</code> (software interrupts) are writable by MTC0.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">31</div><div class="bf-name bf-hw">BD</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">30</div><div class="bf-name bf-hw">TI</div></div>
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">29:28</div><div class="bf-name bf-hw">CE</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">27</div><div class="bf-name bf-hw">DC</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">26</div><div class="bf-name bf-hw">PCI</div></div>
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">25:24</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">23</div><div class="bf-name bf-hw">IV</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">22</div><div class="bf-name bf-rw">WP</div></div>
+          <div class="bf-cell" style="flex:6"><div class="bf-bits">21:16</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:6"><div class="bf-bits">15:10</div><div class="bf-name bf-hw">IP[7:2]</div></div>
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">9:8</div><div class="bf-name bf-rw">IP[1:0]</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">7</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:5"><div class="bf-bits">6:2</div><div class="bf-name bf-hw">ExcCode</div></div>
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">1:0</div><div class="bf-name bf-r0">0</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>BD</td><td>31</td><td class="access-hw">HW</td><td>Branch Delay. 1 = the faulting instruction was in a branch delay slot. EPC points to the branch, not the delay-slot instruction.</td></tr>
+        <tr><td>TI</td><td>30</td><td class="access-hw">HW</td><td>Timer Interrupt pending (mirrors IP[7] for convenience).</td></tr>
+        <tr><td>CE</td><td>29:28</td><td class="access-hw">HW</td><td>Coprocessor number for CpU (Coprocessor Unusable) exception.</td></tr>
+        <tr><td>DC</td><td>27</td><td class="access-rw">R/W</td><td>Disable Count register. 1 = Count stops incrementing (power saving).</td></tr>
+        <tr><td>PCI</td><td>26</td><td class="access-hw">HW</td><td>Performance Counter Interrupt pending.</td></tr>
+        <tr><td>IV</td><td>23</td><td class="access-rw">R/W</td><td>Interrupt Vector. 1 = use special interrupt vector offset (0x200 from base); 0 = use general exception vector.</td></tr>
+        <tr><td>WP</td><td>22</td><td class="access-rw">R/W</td><td>Watch exception pending. Set when a watchpoint is triggered during exception processing.</td></tr>
+        <tr><td>IP[7:2]</td><td>15:10</td><td class="access-hw">HW</td><td>Interrupt Pending (hardware). Directly reflects the 6 external hardware interrupt pins and timer. IP[7] = timer/HW5, IP[6:2] = HW4–HW0.</td></tr>
+        <tr><td>IP[1:0]</td><td>9:8</td><td class="access-rw">R/W</td><td>Interrupt Pending (software). Writable by software to trigger soft interrupts.</td></tr>
+        <tr><td>ExcCode</td><td>6:2</td><td class="access-hw">HW</td><td>Exception Code. Identifies the cause (see exception code table above).</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ EPC ============ -->
+  <div class="reg-card" id="r14">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">EPC</span>
+      <span class="reg-id">R14, sel 0</span>
+      <span class="reg-brief">Exception Program Counter</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">On exception entry, hardware writes the restart address here — the PC of the faulting instruction (or the preceding branch instruction if <code>Cause.BD=1</code>). <code>ERET</code> returns to this address when <code>Status.ERL=0</code>.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:32"><div class="bf-bits">31:0</div><div class="bf-name bf-rw">EPC</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>EPC</td><td>31:0</td><td class="access-rw">R/W</td><td>Exception restart address. Software-writable (useful for returning to a different address after handling).</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ PRID ============ -->
+  <div class="reg-card" id="r15">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">PRId</span>
+      <span class="reg-id">R15, sel 0</span>
+      <span class="reg-brief">Processor Identification</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Read-only identification register. You define these fields when implementing your core. Software (e.g., Linux) reads this to identify the CPU.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:8"><div class="bf-bits">31:24</div><div class="bf-name bf-ro">Comp</div></div>
+          <div class="bf-cell" style="flex:8"><div class="bf-bits">23:16</div><div class="bf-name bf-ro">ProcID</div></div>
+          <div class="bf-cell" style="flex:8"><div class="bf-bits">15:8</div><div class="bf-name bf-ro">Rev</div></div>
+          <div class="bf-cell" style="flex:8"><div class="bf-bits">7:0</div><div class="bf-name bf-ro">Patch</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>Comp</td><td>31:24</td><td class="access-ro">R</td><td>Company ID. MIPS Technologies = 0x01. You can use your own value for a custom core.</td></tr>
+        <tr><td>ProcID</td><td>23:16</td><td class="access-ro">R</td><td>Processor ID. Identifies the specific processor implementation.</td></tr>
+        <tr><td>Rev</td><td>15:8</td><td class="access-ro">R</td><td>Major revision number.</td></tr>
+        <tr><td>Patch</td><td>7:0</td><td class="access-ro">R</td><td>Minor patch level.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ EBASE ============ -->
+  <div class="reg-card" id="r15s1">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">EBase</span>
+      <span class="reg-id">R15, sel 1</span>
+      <span class="reg-brief">Exception vector base address</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Allows software to relocate the exception vector base address. Only effective when <code>Status.BEV=0</code>. The lower 12 bits are fixed at zero (4 KB alignment). The CPU Number field is useful in multi-core systems for core identification.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">31:30</div><div class="bf-name bf-ro">1 0</div></div>
+          <div class="bf-cell" style="flex:18"><div class="bf-bits">29:12</div><div class="bf-name bf-rw">ExcBase</div></div>
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">11:10</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:10"><div class="bf-bits">9:0</div><div class="bf-name bf-rw">CPUNum</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>31:30</td><td>31:30</td><td class="access-ro">R</td><td>Fixed to 10 (so base address is in kseg0, 0x80000000 range).</td></tr>
+        <tr><td>ExcBase</td><td>29:12</td><td class="access-rw">R/W</td><td>Exception base address bits [29:12]. Combined with fixed bits 31:30 to form the vector base.</td></tr>
+        <tr><td>CPUNum</td><td>9:0</td><td class="access-rw">R/W</td><td>CPU Number. In your quad-core SoC, set 0–3 per core for identification in exception handlers.</td></tr>
+      </table>
+      <div class="note">
+        <div class="note-label">Multi-Core Note</div>
+        For your quad-core design, each core's EBase.CPUNum should be set to its core ID (0–3) during boot. This lets shared exception handler code identify which core took the exception.
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ CONFIG ============ -->
+  <div class="reg-card" id="r16">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Config</span>
+      <span class="reg-id">R16, sel 0</span>
+      <span class="reg-brief">Configuration register 0</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Top-level configuration register. The <strong>M</strong> bit (31) indicates whether Config1 exists. Architecture type, endianness, and kseg0 cache coherency are defined here.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">31</div><div class="bf-name bf-ro">M</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">30:28</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">27:25</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:10"><div class="bf-bits">24:16</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">15</div><div class="bf-name bf-ro">BE</div></div>
+          <div class="bf-cell" style="flex:2"><div class="bf-bits">14:13</div><div class="bf-name bf-ro">AT</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">12:10</div><div class="bf-name bf-ro">AR</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">9:7</div><div class="bf-name bf-ro">MT</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">6:3</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">2:0</div><div class="bf-name bf-rw">K0</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>M</td><td>31</td><td class="access-ro">R</td><td>Continuation. 1 = Config1 register is implemented at (R16, sel 1).</td></tr>
+        <tr><td>BE</td><td>15</td><td class="access-ro">R</td><td>Big Endian. 1 = big-endian, 0 = little-endian.</td></tr>
+        <tr><td>AT</td><td>14:13</td><td class="access-ro">R</td><td>Architecture Type. 0 = MIPS32, 1 = MIPS64 with 32-bit segments, 2 = MIPS64.</td></tr>
+        <tr><td>AR</td><td>12:10</td><td class="access-ro">R</td><td>Architecture Revision. 0 = Release 1, 1 = Release 2.</td></tr>
+        <tr><td>MT</td><td>9:7</td><td class="access-ro">R</td><td>MMU Type. 0 = none, 1 = standard TLB, 2 = BAT (block address translation), 3 = fixed mapping.</td></tr>
+        <tr><td>K0</td><td>2:0</td><td class="access-rw">R/W</td><td>Kseg0 cache coherency. 2 = uncached, 3 = cacheable write-back. Controls caching for 0x80000000–0x9FFFFFFF.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ CONFIG1 ============ -->
+  <div class="reg-card" id="r16s1">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Config1</span>
+      <span class="reg-id">R16, sel 1</span>
+      <span class="reg-brief">Cache geometry, TLB size, feature presence</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Reports implementation parameters: TLB size, I-cache and D-cache geometry, and presence of optional features. Entirely read-only.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">31</div><div class="bf-name bf-ro">M</div></div>
+          <div class="bf-cell" style="flex:6"><div class="bf-bits">30:25</div><div class="bf-name bf-ro">MMU Size</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">24:22</div><div class="bf-name bf-ro">IS</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">21:19</div><div class="bf-name bf-ro">IL</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">18:16</div><div class="bf-name bf-ro">IA</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">15:13</div><div class="bf-name bf-ro">DS</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">12:10</div><div class="bf-name bf-ro">DL</div></div>
+          <div class="bf-cell" style="flex:3"><div class="bf-bits">9:7</div><div class="bf-name bf-ro">DA</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">6</div><div class="bf-name bf-ro">C2</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">5</div><div class="bf-name bf-ro">MD</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">4</div><div class="bf-name bf-ro">PC</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">3</div><div class="bf-name bf-ro">WR</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">2</div><div class="bf-name bf-ro">CA</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">1</div><div class="bf-name bf-ro">EP</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">0</div><div class="bf-name bf-ro">FP</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>M</td><td>31</td><td class="access-ro">R</td><td>1 = Config2 exists.</td></tr>
+        <tr><td>MMU Size</td><td>30:25</td><td class="access-ro">R</td><td>Number of TLB entries minus 1 (e.g., 15 = 16 entries, 63 = 64 entries).</td></tr>
+        <tr><td>IS</td><td>24:22</td><td class="access-ro">R</td><td>I-cache sets per way: 64 × 2^IS.</td></tr>
+        <tr><td>IL</td><td>21:19</td><td class="access-ro">R</td><td>I-cache line size: 0 = no cache, otherwise 2^(IL+1) bytes.</td></tr>
+        <tr><td>IA</td><td>18:16</td><td class="access-ro">R</td><td>I-cache associativity: IA + 1 ways.</td></tr>
+        <tr><td>DS</td><td>15:13</td><td class="access-ro">R</td><td>D-cache sets per way: 64 × 2^DS.</td></tr>
+        <tr><td>DL</td><td>12:10</td><td class="access-ro">R</td><td>D-cache line size: 0 = no cache, otherwise 2^(DL+1) bytes.</td></tr>
+        <tr><td>DA</td><td>9:7</td><td class="access-ro">R</td><td>D-cache associativity: DA + 1 ways.</td></tr>
+        <tr><td>C2</td><td>6</td><td class="access-ro">R</td><td>Coprocessor 2 implemented.</td></tr>
+        <tr><td>MD</td><td>5</td><td class="access-ro">R</td><td>MDMX ASE implemented.</td></tr>
+        <tr><td>PC</td><td>4</td><td class="access-ro">R</td><td>Performance counters implemented.</td></tr>
+        <tr><td>WR</td><td>3</td><td class="access-ro">R</td><td>Watch registers implemented.</td></tr>
+        <tr><td>CA</td><td>2</td><td class="access-ro">R</td><td>MIPS16e (code compression) implemented.</td></tr>
+        <tr><td>EP</td><td>1</td><td class="access-ro">R</td><td>EJTAG implemented.</td></tr>
+        <tr><td>FP</td><td>0</td><td class="access-ro">R</td><td>FPU implemented.</td></tr>
+      </table>
+      <div class="note">
+        <div class="note-label">Cache Encoding Example</div>
+        For a 16 KB, 4-way, 32-byte line I-cache: IS=1 (64×2=128 sets), IL=3 (2^4=16? no — 2^(3+1)=16 bytes... for 32-byte lines use IL=4, i.e. 2^(4+1)=32). Verify: 128 sets × 4 ways × 32 bytes = 16384 = 16 KB. ✓
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ CONFIG2 ============ -->
+  <div class="reg-card" id="r16s2">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Config2</span>
+      <span class="reg-id">R16, sel 2</span>
+      <span class="reg-brief">L2/L3 cache configuration</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Reports L2 and L3 cache geometry. If no L2/L3 cache is implemented, all fields read as zero. The M bit chains to Config3.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">31</div><div class="bf-name bf-ro">M</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">30:28</div><div class="bf-name bf-ro">TU</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">27:24</div><div class="bf-name bf-ro">TS</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">23:20</div><div class="bf-name bf-ro">TL</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">19:16</div><div class="bf-name bf-ro">TA</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">15:12</div><div class="bf-name bf-ro">SU</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">11:8</div><div class="bf-name bf-ro">SS</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">7:4</div><div class="bf-name bf-ro">SL</div></div>
+          <div class="bf-cell" style="flex:4"><div class="bf-bits">3:0</div><div class="bf-name bf-ro">SA</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>M</td><td>31</td><td class="access-ro">R</td><td>1 = Config3 exists.</td></tr>
+        <tr><td>TU/TS/TL/TA</td><td>30:16</td><td class="access-ro">R</td><td>L3 cache: implementation type, sets, line size, associativity.</td></tr>
+        <tr><td>SU/SS/SL/SA</td><td>15:0</td><td class="access-ro">R</td><td>L2 cache: implementation type, sets, line size, associativity.</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ CONFIG3 ============ -->
+  <div class="reg-card" id="r16s3">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">Config3</span>
+      <span class="reg-id">R16, sel 3</span>
+      <span class="reg-brief">Additional feature flags</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Reports the presence of additional optional features in the MIPS32 Release 2 architecture.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">31</div><div class="bf-name bf-ro">M</div></div>
+          <div class="bf-cell" style="flex:24"><div class="bf-bits">30:7</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">6</div><div class="bf-name bf-ro">DSP</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">5</div><div class="bf-name bf-ro">VInt</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">4</div><div class="bf-name bf-ro">VEIC</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">3</div><div class="bf-name bf-r0">0</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">2</div><div class="bf-name bf-ro">TL</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">1</div><div class="bf-name bf-ro">SM</div></div>
+          <div class="bf-cell" style="flex:1"><div class="bf-bits">0</div><div class="bf-name bf-ro">LPA</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>M</td><td>31</td><td class="access-ro">R</td><td>1 = Config4 exists (clear if not implemented).</td></tr>
+        <tr><td>DSP</td><td>6</td><td class="access-ro">R</td><td>DSP ASE implemented.</td></tr>
+        <tr><td>VInt</td><td>5</td><td class="access-ro">R</td><td>Vectored Interrupts implemented. Enables IntCtl.VS usage.</td></tr>
+        <tr><td>VEIC</td><td>4</td><td class="access-ro">R</td><td>External Interrupt Controller mode supported.</td></tr>
+        <tr><td>TL</td><td>2</td><td class="access-ro">R</td><td>Trace Logic implemented.</td></tr>
+        <tr><td>SM</td><td>1</td><td class="access-ro">R</td><td>SmartMIPS ASE implemented.</td></tr>
+        <tr><td>LPA</td><td>0</td><td class="access-ro">R</td><td>Large Physical Address support (>36 bits).</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ ERROREPC ============ -->
+  <div class="reg-card" id="r30">
+    <div class="reg-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">▶</span>
+      <span class="reg-name">ErrorEPC</span>
+      <span class="reg-id">R30, sel 0</span>
+      <span class="reg-brief">Error exception program counter</span>
+    </div>
+    <div class="reg-body">
+      <div class="reg-desc">Similar to EPC, but used for Reset, Soft Reset, NMI, and cache error exceptions. When <code>Status.ERL=1</code>, <code>ERET</code> returns to <code>ErrorEPC</code> instead of <code>EPC</code>.</div>
+      <div class="bitfield-container">
+        <div class="bitfield">
+          <div class="bf-cell" style="flex:32"><div class="bf-bits">31:0</div><div class="bf-name bf-rw">ErrorEPC</div></div>
+        </div>
+      </div>
+      <table class="field-table">
+        <tr><th>Field</th><th>Bits</th><th>Access</th><th>Description</th></tr>
+        <tr><td>ErrorEPC</td><td>31:0</td><td class="access-rw">R/W</td><td>Error exception restart address. Hardware-written on Reset/NMI/cache error. ERET target when ERL=1.</td></tr>
+      </table>
+    </div>
+  </div>
+
+</div><!-- end register section -->
+
+<!-- ADDRESS SPACE REFERENCE -->
+<div class="section">
+  <div class="section-title">MIPS32 Virtual Address Segments</div>
+  <div class="explanation">
+    <p>For quick reference, the fixed virtual address segments that interact with CP0:</p>
+    <p><code>0x00000000 – 0x7FFFFFFF</code> — <strong>useg/kuseg</strong> (2 GB). User-mode accessible. Mapped through TLB. Cached.<br>
+    <code>0x80000000 – 0x9FFFFFFF</code> — <strong>kseg0</strong> (512 MB). Kernel only. Unmapped (PA = VA − 0x80000000). Cache controlled by <code>Config.K0</code>.<br>
+    <code>0xA0000000 – 0xBFFFFFFF</code> — <strong>kseg1</strong> (512 MB). Kernel only. Unmapped (PA = VA − 0xA0000000). Always <strong>uncached</strong>. Boot/reset vector lives here.<br>
+    <code>0xC0000000 – 0xDFFFFFFF</code> — <strong>kseg2/ksseg</strong> (512 MB). Kernel/supervisor. Mapped through TLB.<br>
+    <code>0xE0000000 – 0xFFFFFFFF</code> — <strong>kseg3</strong> (512 MB). Kernel only. Mapped through TLB.</p>
+    <p>The reset vector is at <code>0xBFC00000</code> (kseg1), which maps to physical <code>0x1FC00000</code>. This is where your boot ROM should live.</p>
+  </div>
+</div>
+
+<div style="text-align:center; color:var(--text-dim); font-size:0.7rem; margin-top:2rem; padding-top:1rem; border-top:1px solid var(--border); font-family:'IBM Plex Mono',monospace;">
+  MIPS32 CP0 Reference &bull; Generated for XC7K70T Quad-Core SoC Project
+</div>
+
+</body>
+</html>
