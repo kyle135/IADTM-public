@@ -1,7 +1,7 @@
 ## ---------------------------------------------------------------------------
 ## SDC Timing Constraints — EP4CGX75CF23I7N  (Cyclone IV GX)
 ## Project : IADTM  fpga_top
-## Tool    : Quartus Prime 24.1 Standard Edition  (TimeQuest)
+## Tool    : Quartus Prime 18.0 Standard Edition  (TimeQuest)
 ## ---------------------------------------------------------------------------
 
 #*************************************************************
@@ -14,14 +14,14 @@ set_time_format -unit ns -decimal_places 3
 # Input Clocks
 #*************************************************************
 
-# 25 MHz differential reference → ALTMEMPHY DDR2 PLL
-create_clock -name {clk_25m} -period 40.000 [get_ports {clk_25p00MHz_p}]
+# 25 MHz differential reference -> ALTMEMPHY DDR2 PLL
+create_clock -name {clk_25m} -period 40.000 [get_ports {I_CLK_25P00MHZ_P}]
 
-# 27 MHz single-ended → GXB calibration block
-create_clock -name {clk_27m} -period 37.037 [get_ports {clk_27p00MHz}]
+# 27 MHz single-ended -> GXB calibration block
+create_clock -name {clk_27m} -period 37.037 [get_ports {I_CLK_27P00MHZ}]
 
 # 100 MHz PCIe reference clock (enters through GXB dedicated input)
-create_clock -name {pcie_ref} -period 10.000 [get_ports {pcie_refclk}]
+create_clock -name {pcie_ref} -period 10.000 [get_ports {I_REFCLK}]
 
 
 #*************************************************************
@@ -53,15 +53,15 @@ create_clock -name {pcie_ref} -period 10.000 [get_ports {pcie_refclk}]
 # False Paths
 #*************************************************************
 
-# Push-buttons are asynchronous inputs — no timing requirement.
-set_false_path -from [get_ports {k2}]
-set_false_path -from [get_ports {k3}]
+# Push-buttons are asynchronous inputs - no timing requirement.
+set_false_path -from [get_ports {I_K2}]
+set_false_path -from [get_ports {I_K3}]
 
-# LEDs are output-only status signals — no timing requirement.
-set_false_path -to [get_ports {led4}]
-set_false_path -to [get_ports {led5}]
-set_false_path -to [get_ports {led6}]
-set_false_path -to [get_ports {led7}]
+# LEDs are output-only status signals - no timing requirement.
+set_false_path -to [get_ports {O_LED4}]
+set_false_path -to [get_ports {O_LED5}]
+set_false_path -to [get_ports {O_LED6}]
+set_false_path -to [get_ports {O_LED7}]
 
 
 #*************************************************************

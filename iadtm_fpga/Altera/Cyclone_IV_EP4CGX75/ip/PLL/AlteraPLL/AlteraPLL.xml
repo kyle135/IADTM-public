@@ -73,7 +73,7 @@
   </sourceFiles>
   <childSourceFiles>
    <file
-       path="/NAS/tools/Altera/24.1std/ip/altera/megafunctions/altclkctrl/altclkctrl_hw.tcl" />
+     path="/NAS/tools/intel/altera/18.0/ip/altera/megafunctions/altclkctrl/altclkctrl_hw.tcl" />
   </childSourceFiles>
   <messages>
    <message level="Debug" culprit="AlteraPLL">queue size: 0 starting:AlteraPLL "AlteraPLL"</message>
@@ -92,7 +92,7 @@
    <message level="Debug" culprit="AlteraPLL"><![CDATA["<b>AlteraPLL</b>" reuses <b>altclkctrl</b> "<b>submodules/AlteraPLL_altclkctrl_0</b>"]]></message>
    <message level="Debug" culprit="AlteraPLL">queue size: 0 starting:altclkctrl "submodules/AlteraPLL_altclkctrl_0"</message>
    <message level="Info" culprit="altclkctrl_0">Generating top-level entity AlteraPLL_altclkctrl_0.</message>
-   <message level="Debug" culprit="altclkctrl_0">Current quartus bindir: /NAS/tools/Altera/24.1std/quartus/linux64/.</message>
+   <message level="Debug" culprit="altclkctrl_0">Current quartus bindir: /NAS/tools/intel/altera/18.0/quartus/linux64/.</message>
    <message level="Info" culprit="altclkctrl_0"><![CDATA["<b>AlteraPLL</b>" instantiated <b>altclkctrl</b> "<b>altclkctrl_0</b>"]]></message>
   </messages>
  </entity>
@@ -118,14 +118,14 @@
   <childGeneratedFiles/>
   <sourceFiles>
    <file
-       path="/NAS/tools/Altera/24.1std/ip/altera/megafunctions/altclkctrl/altclkctrl_hw.tcl" />
+     path="/NAS/tools/intel/altera/18.0/ip/altera/megafunctions/altclkctrl/altclkctrl_hw.tcl" />
   </sourceFiles>
   <childSourceFiles/>
   <instantiator instantiator="AlteraPLL" as="altclkctrl_0" />
   <messages>
    <message level="Debug" culprit="AlteraPLL">queue size: 0 starting:altclkctrl "submodules/AlteraPLL_altclkctrl_0"</message>
    <message level="Info" culprit="altclkctrl_0">Generating top-level entity AlteraPLL_altclkctrl_0.</message>
-   <message level="Debug" culprit="altclkctrl_0">Current quartus bindir: /NAS/tools/Altera/24.1std/quartus/linux64/.</message>
+   <message level="Debug" culprit="altclkctrl_0">Current quartus bindir: /NAS/tools/intel/altera/18.0/quartus/linux64/.</message>
    <message level="Info" culprit="altclkctrl_0"><![CDATA["<b>AlteraPLL</b>" instantiated <b>altclkctrl</b> "<b>altclkctrl_0</b>"]]></message>
   </messages>
  </entity>
