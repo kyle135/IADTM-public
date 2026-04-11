@@ -1,6 +1,6 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
-QUARTUS     ?= /NAS/tools/Intel/Quartus/24.1std/quartus/bin
+QUARTUS     ?= /NAS/tools/intel/altera/18.0/quartus/bin
 
 QUARTUS_MAP := $(QUARTUS)/quartus_map
 QUARTUS_FIT := $(QUARTUS)/quartus_fit

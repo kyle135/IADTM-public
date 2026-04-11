@@ -59,6 +59,7 @@ module alu_compare
         if (instruction == {D{1'b0}}) begin
             a = {D{1'b0}};
             b = {D{1'b0}};
+            signed_unsigned = 1'b0;
             {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
             {gpr_b_val, gpr_b_dat} = {1'b0, gpr_b};
             {gpr_c_val, gpr_c_dat} = {1'b0, gpr_c};
