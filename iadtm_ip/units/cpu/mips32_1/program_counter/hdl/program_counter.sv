@@ -58,7 +58,7 @@ module program_counter
     assign incremented_pc    = program_counter + PC_INCREMENT;
     assign sign_extend_offset = {{(A-16){instruction[15]}}, instruction[15:0]};
     assign pc_offset         = sign_extend_offset << 2;
-    assign branch_address    = incremented_pc + pc_offset;
+    assign branch_address    = 32'(incremented_pc + pc_offset);
 
     always @* begin
         // During delay slot execution (delay_slot_active=1), compute PC+4 even if a branch

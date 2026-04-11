@@ -13,7 +13,6 @@ set_global_assignment -name EDA_DESIGN_EXTRA_ALTERA_SIM_LIB cycloneiii_ver -sect
 set_global_assignment -name MISC_FILE [file join $::quartus(qip_path) DDR2_phy.v ]
 set_global_assignment -name MISC_FILE [file join $::quartus(qip_path) DDR2_phy_bb.v ]
 set_global_assignment -name MISC_FILE [file join $::quartus(qip_path) DDR2_phy.bsf ]
-set_global_assignment -name MISC_FILE [file join $::quartus(qip_path) DDR2_phy_alt_mem_phy_seq_wrapper.vo ]
 set_global_assignment -name MISC_FILE [file join $::quartus(qip_path) DDR2_phy.qip ]
 set_global_assignment -name MISC_FILE [file join $::quartus(qip_path) DDR2_phy.html ]
 set_global_assignment -name MISC_FILE [file join $::quartus(qip_path) DDR2_phy_alt_mem_phy_seq_wrapper.v ]

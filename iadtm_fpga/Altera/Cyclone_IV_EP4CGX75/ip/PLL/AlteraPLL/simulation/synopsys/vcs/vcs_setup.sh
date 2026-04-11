@@ -99,7 +99,7 @@
 # initialize variables
 TOP_LEVEL_NAME="AlteraPLL"
 QSYS_SIMDIR="./../../"
-QUARTUS_INSTALL_DIR="/NAS/tools/Altera/24.1std/quartus/"
+QUARTUS_INSTALL_DIR="/NAS/tools/intel/altera/18.0/quartus/"
 SKIP_FILE_COPY=0
 SKIP_SIM=0
 USER_DEFINED_ELAB_OPTIONS=""
