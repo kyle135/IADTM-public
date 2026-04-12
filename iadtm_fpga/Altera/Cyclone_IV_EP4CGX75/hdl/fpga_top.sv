@@ -28,8 +28,7 @@ module fpga_top
 (   //--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire        I_CLK_25P00MHZ_P,    // M21  — 25 MHz diff+ → DDR2 PLL reference
-    input  wire        I_CLK_25P00MHZ_N,    // AA12 — 25 MHz diff-
+    input  wire        I_CLK_25P00MHZ_P,    // M21  — DDR2 PLL reference (P-side)
     input  wire        I_CLK_27P00MHZ,      // J10  — 27 MHz SE → GXB cal / reconfig
     //--------------------------------------//-------------------------------------------
     // DDR2 Physical Interface              // Descriptions
@@ -50,8 +49,7 @@ module fpga_top
     //--------------------------------------//-------------------------------------------
     // PCIe Gen1 x4 — Cyclone IV GX Hard IP // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire        I_REFCLK,            // M11  — 100 MHz diff+ PCIe REFCLK
-    input  wire        I_REFCLK_N,          // N11  — 100 MHz diff- (Quartus assigns N-side)
+    input  wire        I_REFCLK,            // M11  — 100 MHz PCIe REFCLK (P-side)
     input  wire        I_PCIE_RST,          // K10  — Active-low PERST# from edge connector
     input  wire [ 3:0] I_PCIE_RX,           // GXB HSSI RX lanes 0..3 (P-side)
     output wire [ 3:0] O_PCIE_TX,           // GXB HSSI TX lanes 0..3 (P-side)
@@ -77,7 +75,7 @@ module fpga_top
     // Internal Signals
     //-----------------------------------------------------------------------------------
     // DDR2 ALTMEMPHY clock outputs          //-------------------------------------------
-    wire        w_ddr2_phy_clock;             // ~100 MHz PHY clock from ALTMEMPHY
+    wire        w_ddr2_phy_clock;             // 200 MHz full-rate clock from ALTMEMPHY
     wire        w_ddr2_aux_full_rate_clk;     // 200 MHz auxiliary clock from ALTMEMPHY
     wire        w_ddr2_aux_half_rate_clk;     // 100 MHz auxiliary clock from ALTMEMPHY
     // PCIe Hard IP clock                   //-------------------------------------------
@@ -100,6 +98,18 @@ module fpga_top
     wire [63:0] w_avalon_mm_write_data;       // Write data to DDR2 controller
     wire        w_avalon_mm_write;            // Write request strobe
     wire        w_avalon_mm_burst;            // Burst-begin strobe (first cycle of burst)
+
+    // ddr2_controller exports a 128-bit local interface in the 200 MHz DDR domain.
+    wire [25:0]  w_ddr_local_address;
+    wire [15:0]  w_ddr_local_be;
+    wire [ 2:0]  w_ddr_local_size;
+    wire         w_ddr_local_burstbegin;
+    wire         w_ddr_local_read_req;
+    wire         w_ddr_local_write_req;
+    wire [127:0] w_ddr_local_wdata;
+    wire [127:0] w_ddr_local_rdata;
+    wire         w_ddr_local_ready;
+    wire         w_ddr_local_rdata_valid;
 
     //-----------------------------------------------------------------------------------
     // Internal Signals — PCIe Avalon-ST Interface
@@ -144,8 +154,9 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     // Internal Signals — CPU Complex (mips32_1x4)
     //-----------------------------------------------------------------------------------
-    wire        w_cpu_clk;                    // CPU clock (= w_ddr2_phy_clock) (100MHz)
-    wire        w_cpu_rstn;                   // CPU reset, active low (= w_ddr2_reset_phy_clk_n)
+    wire        w_cpu_clk;                    // CPU/system clock (= 27 MHz board refclk)
+    wire        w_cpu_rstn;                   // CPU reset, active low (deassert synchronized to CPU clock)
+    reg  [ 1:0] r_cpu_rstn_sync = 2'b00;      // Deassertion synchronizer for CPU/reset domain crossing
     // Instruction-bus AHB master           //-------------------------------------------
     wire        w_cpu_i_HSEL;
     wire        w_cpu_i_HWRITE;
@@ -198,9 +209,9 @@ module fpga_top
     assign w_pcie_pex_msi_num             = 5'd0;     // PM MSI number zero
     assign w_pcie_app_int_sts             = 1'b0;     // No legacy interrupts
     assign w_pcie_reconfig_togxb          = 4'd0;     // GXB reconfig bus idle
-    // CPU clock / reset (synchronous to DDR PHY clock domain)    //--------------------
-    assign w_cpu_clk  = w_ddr2_phy_clock;              // CPU runs in DDR PHY clock domain
-    assign w_cpu_rstn = w_ddr2_reset_phy_clk_n;        // Deassert when DDR PHY is ready
+    // CPU clock / reset (CPU in slower refclk domain; DDR crossing via async bridge) //-
+    assign w_cpu_clk  = I_CLK_27P00MHZ;                // CPU/arbiter at 27 MHz for timing closure
+    assign w_cpu_rstn = r_cpu_rstn_sync[1];            // Synchronized reset release in CPU domain
     // CPU instruction-bus — driven by ddr_arb Port 0 (u_ddr_arb below)
     // CPU peripheral-bus — driven by periph_top instance below
 
@@ -213,8 +224,16 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always @(posedge w_ddr2_phy_clock) begin
+    always @(posedge w_cpu_clk) begin
         r_heartbeat_cnt <= r_heartbeat_cnt + 27'd1;
+    end
+
+    always @(posedge w_cpu_clk or negedge w_ddr2_reset_phy_clk_n) begin
+        if (!w_ddr2_reset_phy_clk_n) begin
+            r_cpu_rstn_sync <= 2'b00;
+        end else begin
+            r_cpu_rstn_sync <= {r_cpu_rstn_sync[0], 1'b1};
+        end
     end
 
     //-----------------------------------------------------------------------------------
@@ -223,14 +242,14 @@ module fpga_top
 
     // DDR2 SDRAM Controller (Altera ALTMEMPHY — generated via IP Catalog)
     // Link width: 64-bit data, 512 MB, DDR2-667
-    DDR2 u_ddr2_controller
+    ddr2_controller u_ddr2_controller
     (   //----------------------------------------------//-------------------------------
         // Globals                                      // Direction, Size and Description
         //----------------------------------------------//-------------------------------
         .pll_ref_clk            ( I_CLK_25P00MHZ_P      ), // [I][ 1] 25 MHz PLL reference clock (diff+)
         .global_reset_n         ( I_K2                  ), // [I][ 1] Async reset, active low (k2 button)
         .soft_reset_n           ( 1'b1                  ), // [I][ 1] Sync reset (permanently deasserted)
-        .phy_clk                ( w_ddr2_phy_clock        ), // [O][ 1] PHY clock (~100 MHz)
+        .phy_clk                ( w_ddr2_phy_clock        ), // [O][ 1] PHY clock (200 MHz full-rate)
         .reset_phy_clk_n        ( w_ddr2_reset_phy_clk_n  ), // [O][ 1] PHY clock domain reset, active low
         .aux_full_rate_clk      ( w_ddr2_aux_full_rate_clk), // [O][ 1] 200 MHz auxiliary clock
         .aux_half_rate_clk      ( w_ddr2_aux_half_rate_clk), // [O][ 1] 100 MHz auxiliary clock
@@ -238,16 +257,16 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         // Avalon-MM Interface                          // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .local_ready            ( w_avalon_mm_ready       ), // [O][ 1] Controller ready (waitrequest inverse)
-        .local_address          ( w_avalon_mm_address     ), // [I][24] Byte address
-        .local_be               ( w_avalon_mm_byteenable  ), // [I][ 8] Byte enables for write masking
-        .local_size             ( w_avalon_mm_size        ), // [I][ 1] Burst size (encoded binary)
-        .local_burstbegin       ( w_avalon_mm_burst       ), // [I][ 1] Burst-begin strobe
-        .local_read_req         ( w_avalon_mm_read        ), // [I][ 1] Read request strobe
-        .local_rdata            ( w_avalon_mm_read_data   ), // [O][64] Read data from controller
-        .local_rdata_valid      ( w_avalon_mm_read_data_valid ), // [O][ 1] Read data valid qualifier
-        .local_write_req        ( w_avalon_mm_write       ), // [I][ 1] Write request strobe
-        .local_wdata            ( w_avalon_mm_write_data  ), // [I][64] Write data to controller
+        .local_ready            ( w_ddr_local_ready       ), // [O][ 1] Controller ready (waitrequest inverse)
+        .local_address          ( w_ddr_local_address     ), // [I][26] Byte address
+        .local_be               ( w_ddr_local_be          ), // [I][16] Byte enables for write masking
+        .local_size             ( w_ddr_local_size        ), // [I][ 3] Burst size (encoded binary)
+        .local_burstbegin       ( w_ddr_local_burstbegin  ), // [I][ 1] Burst-begin strobe
+        .local_read_req         ( w_ddr_local_read_req    ), // [I][ 1] Read request strobe
+        .local_rdata            ( w_ddr_local_rdata       ), // [O][128] Read data from controller
+        .local_rdata_valid      ( w_ddr_local_rdata_valid ), // [O][ 1] Read data valid qualifier
+        .local_write_req        ( w_ddr_local_write_req   ), // [I][ 1] Write request strobe
+        .local_wdata            ( w_ddr_local_wdata       ), // [I][128] Write data to controller
         .local_init_done        ( w_ddr2_init_done        ), // [O][ 1] Memory initialisation complete
         .local_refresh_ack      (                       ), // [O][ 1] Refresh acknowledge (unused)
         //----------------------------------------------//-------------------------------
@@ -404,12 +423,40 @@ module fpga_top
     //     .rx_in                  ( sfp_rx                )  // [I][ 4] SFP RX lanes (P-side)
     // );
 
+    ddr_local_async_bridge u_ddr_local_async_bridge
+    (
+        .i_src_clk          ( w_cpu_clk                  ),
+        .i_src_rst_n        ( w_cpu_rstn                 ),
+        .i_src_address      ( w_avalon_mm_address        ),
+        .i_src_read         ( w_avalon_mm_read           ),
+        .i_src_write        ( w_avalon_mm_write          ),
+        .i_src_byteenable   ( w_avalon_mm_byteenable     ),
+        .i_src_size         ( w_avalon_mm_size           ),
+        .i_src_burstbegin   ( w_avalon_mm_burst          ),
+        .i_src_writedata    ( w_avalon_mm_write_data     ),
+        .o_src_ready        ( w_avalon_mm_ready          ),
+        .o_src_readdata     ( w_avalon_mm_read_data      ),
+        .o_src_readdatavalid( w_avalon_mm_read_data_valid),
+        .i_dst_clk          ( w_ddr2_phy_clock           ),
+        .i_dst_rst_n        ( w_ddr2_reset_phy_clk_n     ),
+        .o_dst_address      ( w_ddr_local_address        ),
+        .o_dst_be           ( w_ddr_local_be             ),
+        .o_dst_size         ( w_ddr_local_size           ),
+        .o_dst_burstbegin   ( w_ddr_local_burstbegin     ),
+        .o_dst_read_req     ( w_ddr_local_read_req       ),
+        .o_dst_write_req    ( w_ddr_local_write_req      ),
+        .o_dst_wdata        ( w_ddr_local_wdata          ),
+        .i_dst_ready        ( w_ddr_local_ready          ),
+        .i_dst_rdata        ( w_ddr_local_rdata          ),
+        .i_dst_rdata_valid  ( w_ddr_local_rdata_valid    )
+    );
+
     // Shared DDR2 Arbiter — CPU AHB data-bus + PCIe DMA → Avalon-MM
     ddr_arb u_ddr_arb
     (   //----------------------------------------------//-------------------------------
         // Global Signals                               // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .clk                ( w_ddr2_phy_clock                ), // [I][ 1] DDR PHY clock
+        .clk                ( w_cpu_clk                       ), // [I][ 1] CPU/arbiter clock
         .rstn               ( w_ddr2_reset_phy_clk_n          ), // [I][ 1] Active-low reset
         //----------------------------------------------//-------------------------------
         // Port 0 — CPU AHB Instruction-Bus            // Direction, Size and Description
@@ -476,7 +523,7 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         // Global Signals                               // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .clk        ( w_cpu_clk           ), // [I][ 1] System clock (w_ddr2_phy_clock)
+        .clk        ( w_cpu_clk           ), // [I][ 1] System clock (DDR half-rate clock)
         .rstn       ( w_cpu_rstn          ), // [I][ 1] Active-low reset
         //----------------------------------------------//-------------------------------
         // AHB Slave Port (from CPU p_*)                // Direction, Size and Description
@@ -516,7 +563,7 @@ module fpga_top
     (   //----------------------------------------------//-------------------------------
         // Global Signals                               // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .cpu_clk      ( w_cpu_clk           ), // [I][ 1] CPU clock (w_ddr2_phy_clock)
+        .cpu_clk      ( w_cpu_clk           ), // [I][ 1] CPU clock (DDR half-rate clock)
         .cpu_rstn     ( w_cpu_rstn          ), // [I][ 1] Active-low reset
         //----------------------------------------------//-------------------------------
         // Instruction-Bus AHB Master (→ stub)          // Direction, Size and Description

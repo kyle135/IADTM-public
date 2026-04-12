@@ -104,25 +104,9 @@ create_clock -period 10.000 -name pcie_refclk [get_ports pcie_refclk_p]
 # set_property PULLUP true [get_ports pcie_perst_n]
 
 ## Lane 0
-set_property PACKAGE_PIN G4 [get_ports {pcie_rxp[0]}]
-set_property PACKAGE_PIN G3 [get_ports {pcie_rxn[0]}]
-set_property PACKAGE_PIN F2 [get_ports {pcie_txp[0]}]
-set_property PACKAGE_PIN F1 [get_ports {pcie_txn[0]}]
 ## Lane 1
-set_property PACKAGE_PIN E4 [get_ports {pcie_rxp[1]}]
-set_property PACKAGE_PIN E3 [get_ports {pcie_rxn[1]}]
-set_property PACKAGE_PIN D2 [get_ports {pcie_txp[1]}]
-set_property PACKAGE_PIN D1 [get_ports {pcie_txn[1]}]
 ## Lane 2
-set_property PACKAGE_PIN C4 [get_ports {pcie_rxp[2]}]
-set_property PACKAGE_PIN C3 [get_ports {pcie_rxn[2]}]
-set_property PACKAGE_PIN B2 [get_ports {pcie_txp[2]}]
-set_property PACKAGE_PIN B1 [get_ports {pcie_txn[2]}]
 ## Lane 3
-set_property PACKAGE_PIN B6 [get_ports {pcie_rxp[3]}]
-set_property PACKAGE_PIN B5 [get_ports {pcie_rxn[3]}]
-set_property PACKAGE_PIN A4 [get_ports {pcie_txp[3]}]
-set_property PACKAGE_PIN A3 [get_ports {pcie_txn[3]}]
 
 ## ============================================================
 ## DDR2 Memory — 32-bit, 256 MB
@@ -139,22 +123,18 @@ set_property PACKAGE_PIN W3 [get_ports {ddr2_dq[4]}]
 set_property PACKAGE_PIN U7 [get_ports {ddr2_dq[5]}]
 set_property PACKAGE_PIN V6 [get_ports {ddr2_dq[6]}]
 set_property PACKAGE_PIN V4 [get_ports {ddr2_dq[7]}]
-set_property PACKAGE_PIN W5 [get_ports {ddr2_dqs_p[0]}]
-set_property PACKAGE_PIN W6 [get_ports {ddr2_dqs_n[0]}]
 set_property PACKAGE_PIN U6 [get_ports {ddr2_dm[0]}]
 
 ## --- Byte Lane 1: REF2 Upper Byte — ddr2_dq[15:8] ---
-set_property PACKAGE_PIN Y2  [get_ports {ddr2_dq[8]}]
-set_property PACKAGE_PIN V2  [get_ports {ddr2_dq[9]}]
-set_property PACKAGE_PIN V1  [get_ports {ddr2_dq[10]}]
-set_property PACKAGE_PIN W1  [get_ports {ddr2_dq[11]}]
-set_property PACKAGE_PIN Y1  [get_ports {ddr2_dq[12]}]
+set_property PACKAGE_PIN Y2 [get_ports {ddr2_dq[8]}]
+set_property PACKAGE_PIN V2 [get_ports {ddr2_dq[9]}]
+set_property PACKAGE_PIN V1 [get_ports {ddr2_dq[10]}]
+set_property PACKAGE_PIN W1 [get_ports {ddr2_dq[11]}]
+set_property PACKAGE_PIN Y1 [get_ports {ddr2_dq[12]}]
 set_property PACKAGE_PIN AB2 [get_ports {ddr2_dq[13]}]
 set_property PACKAGE_PIN AC2 [get_ports {ddr2_dq[14]}]
 set_property PACKAGE_PIN AA3 [get_ports {ddr2_dq[15]}]
-set_property PACKAGE_PIN AC1 [get_ports {ddr2_dqs_p[1]}]
-set_property PACKAGE_PIN AB1 [get_ports {ddr2_dqs_n[1]}]
-set_property PACKAGE_PIN Y3  [get_ports {ddr2_dm[1]}]
+set_property PACKAGE_PIN Y3 [get_ports {ddr2_dm[1]}]
 
 ## --- Byte Lane 2: REF1 Lower Byte — ddr2_dq[23:16] ---
 set_property PACKAGE_PIN AA4 [get_ports {ddr2_dq[16]}]
@@ -162,11 +142,9 @@ set_property PACKAGE_PIN AB4 [get_ports {ddr2_dq[17]}]
 set_property PACKAGE_PIN AC4 [get_ports {ddr2_dq[18]}]
 set_property PACKAGE_PIN AC3 [get_ports {ddr2_dq[19]}]
 set_property PACKAGE_PIN AC6 [get_ports {ddr2_dq[20]}]
-set_property PACKAGE_PIN Y6  [get_ports {ddr2_dq[21]}]
-set_property PACKAGE_PIN Y5  [get_ports {ddr2_dq[22]}]
+set_property PACKAGE_PIN Y6 [get_ports {ddr2_dq[21]}]
+set_property PACKAGE_PIN Y5 [get_ports {ddr2_dq[22]}]
 set_property PACKAGE_PIN AD6 [get_ports {ddr2_dq[23]}]
-set_property PACKAGE_PIN AB5 [get_ports {ddr2_dqs_p[2]}]
-set_property PACKAGE_PIN AA5 [get_ports {ddr2_dqs_n[2]}]
 set_property PACKAGE_PIN AB6 [get_ports {ddr2_dm[2]}]
 
 ## --- Byte Lane 3: REF1 Upper Byte — ddr2_dq[31:24] ---
@@ -178,8 +156,6 @@ set_property PACKAGE_PIN AE6 [get_ports {ddr2_dq[28]}]
 set_property PACKAGE_PIN AE5 [get_ports {ddr2_dq[29]}]
 set_property PACKAGE_PIN AF3 [get_ports {ddr2_dq[30]}]
 set_property PACKAGE_PIN AF2 [get_ports {ddr2_dq[31]}]
-set_property PACKAGE_PIN AF4 [get_ports {ddr2_dqs_p[3]}]
-set_property PACKAGE_PIN AF5 [get_ports {ddr2_dqs_n[3]}]
 set_property PACKAGE_PIN AD4 [get_ports {ddr2_dm[3]}]
 
 ## --- Address Bus (shared between both chips) ---
@@ -188,13 +164,13 @@ set_property PACKAGE_PIN AA7 [get_ports {ddr2_addr[1]}]
 set_property PACKAGE_PIN AA8 [get_ports {ddr2_addr[2]}]
 set_property PACKAGE_PIN AF7 [get_ports {ddr2_addr[3]}]
 set_property PACKAGE_PIN AE7 [get_ports {ddr2_addr[4]}]
-set_property PACKAGE_PIN W8  [get_ports {ddr2_addr[5]}]
-set_property PACKAGE_PIN V9  [get_ports {ddr2_addr[6]}]
+set_property PACKAGE_PIN W8 [get_ports {ddr2_addr[5]}]
+set_property PACKAGE_PIN V9 [get_ports {ddr2_addr[6]}]
 set_property PACKAGE_PIN Y10 [get_ports {ddr2_addr[7]}]
 set_property PACKAGE_PIN Y11 [get_ports {ddr2_addr[8]}]
-set_property PACKAGE_PIN Y7  [get_ports {ddr2_addr[9]}]
-set_property PACKAGE_PIN Y8  [get_ports {ddr2_addr[10]}]
-set_property PACKAGE_PIN W9  [get_ports {ddr2_addr[11]}]
+set_property PACKAGE_PIN Y7 [get_ports {ddr2_addr[9]}]
+set_property PACKAGE_PIN Y8 [get_ports {ddr2_addr[10]}]
+set_property PACKAGE_PIN W9 [get_ports {ddr2_addr[11]}]
 set_property PACKAGE_PIN W10 [get_ports {ddr2_addr[12]}]
 
 ## --- Bank Address (shared) ---
@@ -203,25 +179,17 @@ set_property PACKAGE_PIN AB7 [get_ports {ddr2_ba[1]}]
 set_property PACKAGE_PIN AD8 [get_ports {ddr2_ba[2]}]
 
 ## --- Command Signals (shared) ---
-set_property PACKAGE_PIN AA9  [get_ports ddr2_ras_n]
-set_property PACKAGE_PIN AB9  [get_ports ddr2_cas_n]
-set_property PACKAGE_PIN AC9  [get_ports ddr2_we_n]
+set_property PACKAGE_PIN AA9 [get_ports ddr2_ras_n]
+set_property PACKAGE_PIN AB9 [get_ports ddr2_cas_n]
+set_property PACKAGE_PIN AC9 [get_ports ddr2_we_n]
 set_property PACKAGE_PIN AC12 [get_ports ddr2_cke]
 
 ## --- Per-Chip Signals ---
 ## Chip Select
-set_property PACKAGE_PIN AB12 [get_ports {ddr2_cs_n[0]}]
-set_property PACKAGE_PIN AD9  [get_ports {ddr2_cs_n[1]}]
 
 ## On-Die Termination
-set_property PACKAGE_PIN AA12 [get_ports {ddr2_odt[0]}]
-set_property PACKAGE_PIN AA13 [get_ports {ddr2_odt[1]}]
 
 ## Clock Pairs (one per chip)
-set_property PACKAGE_PIN V8  [get_ports {ddr2_ck_p[0]}]
-set_property PACKAGE_PIN V7  [get_ports {ddr2_ck_n[0]}]
-set_property PACKAGE_PIN V11 [get_ports {ddr2_ck_p[1]}]
-set_property PACKAGE_PIN W11 [get_ports {ddr2_ck_n[1]}]
 
 ## NOTE: DDR2 I/O standards (SSTL18_II, DIFF_SSTL18_II) are
 ## managed by the MIG IP core. Do not set them manually in
@@ -232,52 +200,15 @@ set_property PACKAGE_PIN W11 [get_ports {ddr2_ck_n[1]}]
 ## Reference clock: 156.25 MHz (H6/H5)
 ## ============================================================
 
-set_property PACKAGE_PIN H6 [get_ports sfp_refclk_p]
-set_property PACKAGE_PIN H5 [get_ports sfp_refclk_n]
-create_clock -period 6.400 -name sfp_refclk [get_ports sfp_refclk_p]
 
 ## Lane 0
-set_property PACKAGE_PIN R4 [get_ports {sfp_rxp[0]}]
-set_property PACKAGE_PIN R3 [get_ports {sfp_rxn[0]}]
-set_property PACKAGE_PIN P2 [get_ports {sfp_txp[0]}]
-set_property PACKAGE_PIN P1 [get_ports {sfp_txn[0]}]
 ## Lane 1
-set_property PACKAGE_PIN N4 [get_ports {sfp_rxp[1]}]
-set_property PACKAGE_PIN N3 [get_ports {sfp_rxn[1]}]
-set_property PACKAGE_PIN M2 [get_ports {sfp_txp[1]}]
-set_property PACKAGE_PIN M1 [get_ports {sfp_txn[1]}]
 ## Lane 2 (bottom SFP cage)
-set_property PACKAGE_PIN L4 [get_ports {sfp_rxp[2]}]
-set_property PACKAGE_PIN L3 [get_ports {sfp_rxn[2]}]
-set_property PACKAGE_PIN K2 [get_ports {sfp_txp[2]}]
-set_property PACKAGE_PIN K1 [get_ports {sfp_txn[2]}]
 ## Lane 3 (top SFP cage)
-set_property PACKAGE_PIN J4 [get_ports {sfp_rxp[3]}]
-set_property PACKAGE_PIN J3 [get_ports {sfp_rxn[3]}]
-set_property PACKAGE_PIN H2 [get_ports {sfp_txp[3]}]
-set_property PACKAGE_PIN H1 [get_ports {sfp_txn[3]}]
 
 ## Upper SFP Cage Control
-set_property PACKAGE_PIN A9  [get_ports sfp_upper_tx_fault]
-set_property PACKAGE_PIN B9  [get_ports sfp_upper_tx_disable]
-set_property PACKAGE_PIN A10 [get_ports sfp_upper_sda]
-set_property PACKAGE_PIN B10 [get_ports sfp_upper_scl]
-set_property PACKAGE_PIN C9  [get_ports sfp_upper_mod_abs]
-set_property PACKAGE_PIN D9  [get_ports sfp_upper_rs0]
-set_property PACKAGE_PIN C11 [get_ports sfp_upper_los]
-set_property PACKAGE_PIN D11 [get_ports sfp_upper_rs1]
-set_property IOSTANDARD LVCMOS33 [get_ports sfp_upper_*]
 
 ## Lower SFP Cage Control
-set_property PACKAGE_PIN C12 [get_ports sfp_lower_tx_fault]
-set_property PACKAGE_PIN E12 [get_ports sfp_lower_tx_disable]
-set_property PACKAGE_PIN E13 [get_ports sfp_lower_sda]
-set_property PACKAGE_PIN D13 [get_ports sfp_lower_scl]
-set_property PACKAGE_PIN C13 [get_ports sfp_lower_mod_abs]
-set_property PACKAGE_PIN F14 [get_ports sfp_lower_rs0]
-set_property PACKAGE_PIN C14 [get_ports sfp_lower_los]
-set_property PACKAGE_PIN D14 [get_ports sfp_lower_rs1]
-set_property IOSTANDARD LVCMOS33 [get_ports sfp_lower_*]
 
 ## ============================================================
 ## DVP Camera Interface (active when using camera input)
@@ -347,18 +278,12 @@ set_property IOSTANDARD LVCMOS33 [get_ports sfp_lower_*]
 
 ## Async I/O paths — no timing relationship to any clock
 set_false_path -from [get_ports {sw1 sw2}]
-set_false_path -to   [get_ports {led_smd[*] led_red1 led_yellow1 led_red2 led_yellow2}]
-set_false_path -to   [get_ports {sfp_upper_tx_disable sfp_lower_tx_disable}]
-set_false_path -from [get_ports {sfp_upper_tx_fault sfp_upper_mod_abs sfp_upper_los
-                                  sfp_lower_tx_fault sfp_lower_mod_abs sfp_lower_los}]
+set_false_path -to [get_ports {{led_smd[*]} led_red1 led_yellow1 led_red2 led_yellow2}]
 
 ## Independent clock domains — no paths between them
-set_clock_groups -asynchronous \
-    -group [get_clocks {sys_clk_50m}] \
-    -group [get_clocks {sys_clk_200m mig_idelay_refclk}] \
-    -group [get_clocks {pcie_refclk}] \
-    -group [get_clocks {sfp_refclk}]
+set_clock_groups -asynchronous -group [get_clocks sys_clk_50m] -group [get_clocks {sys_clk_200m mig_idelay_refclk}] -group [get_clocks pcie_refclk] -group [get_clocks sfp_refclk]
 
 ## ============================================================
 ## End of constraints
 ## ============================================================
+
