@@ -76,6 +76,10 @@ set_instance_assignment -name CURRENT_STRENGTH_NEW 12MA -to O_DDR2_DM*
 set_global_assignment -name DEVICE_FILTER_PACKAGE FBGA
 set_global_assignment -name DEVICE_FILTER_PIN_COUNT 672
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS_WEAK_PULLUP "AS INPUT TRI-STATED WITH WEAK PULL-UP"
+# Release the nCEO dedicated pin (AB3) for use as regular I/O (O_LED4).
+# nCEO is only needed when chaining multiple Cyclone IV devices; this design
+# has a single device so the pin is free after configuration.
+set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
 set_global_assignment -name TIMING_ANALYZER_MULTICORNER_ANALYSIS ON
 set_global_assignment -name SETUP_HOLD_DETECTION ON
 set_global_assignment -name OPTIMIZE_HOLD_TIMING "ALL PATHS"
@@ -90,18 +94,16 @@ set_global_assignment -name POWER_BOARD_THERMAL_MODEL TYPICAL
 # Physical Pin Assignments
 # ------------------------------------------------------------------------------
 
-# --- 25 MHz Differential Reference Clock → ALTMEMPHY DDR2 PLL (LVDS, 2.5 V) ---
+# --- DDR2 PLL reference clock (single-ended on this design net) ---
 set_location_assignment PIN_M21 -to I_CLK_25P00MHZ_P
-set_location_assignment PIN_AA12 -to I_CLK_25P00MHZ_N
-set_instance_assignment -name IO_STANDARD LVDS -to I_CLK_25P00MHZ_P
+set_instance_assignment -name IO_STANDARD "1.8 V" -to I_CLK_25P00MHZ_P
 
 # --- 27 MHz Single-Ended Clock → GXB Calibration / Reconfig (2.5 V) ---
 set_location_assignment PIN_J10 -to I_CLK_27P00MHZ
 set_instance_assignment -name IO_STANDARD "2.5 V" -to I_CLK_27P00MHZ
 
-# --- PCIe 100 MHz Reference Clock (GXB Dedicated Input, HCSL) ---
+# --- PCIe 100 MHz Reference Clock (GXB dedicated pair, assign P-side only) ---
 set_location_assignment PIN_M11 -to I_REFCLK
-set_location_assignment PIN_N11 -to I_REFCLK_N
 set_instance_assignment -name IO_STANDARD HCSL -to I_REFCLK
 
 # --- PCIe Reset — PERST#, active-low (2.5 V) ---
@@ -122,18 +124,18 @@ set_location_assignment PIN_F2 -to O_PCIE_TX[3]
 # --- User Buttons — active-low (2.5 V) ---
 set_location_assignment PIN_AB12 -to I_K2
 set_location_assignment PIN_M22 -to I_K3
-set_instance_assignment -name IO_STANDARD "2.5 V" -to I_K2
-set_instance_assignment -name IO_STANDARD "2.5 V" -to I_K3
+set_instance_assignment -name IO_STANDARD "1.8 V" -to I_K2
+set_instance_assignment -name IO_STANDARD "1.8 V" -to I_K3
 
 # --- LEDs — active-high (3.3-V LVTTL) ---
 set_location_assignment PIN_AB3 -to O_LED4
 set_location_assignment PIN_W4 -to O_LED5
 set_location_assignment PIN_Y4 -to O_LED6
 set_location_assignment PIN_AA4 -to O_LED7
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LED4
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LED5
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LED6
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LED7
+set_instance_assignment -name IO_STANDARD "1.8 V" -to O_LED4
+set_instance_assignment -name IO_STANDARD "1.8 V" -to O_LED5
+set_instance_assignment -name IO_STANDARD "1.8 V" -to O_LED6
+set_instance_assignment -name IO_STANDARD "1.8 V" -to O_LED7
 
 # --- DDR2 SDRAM Physical Pins ---
 # IO standards (SSTL-18) applied via DDR2_pin_assignments.tcl sourced above.
@@ -163,11 +165,11 @@ set_location_assignment PIN_AB11 -to O_DDR2_BA[2]
 set_location_assignment PIN_R21 -to O_DDR2_CAS_N
 set_location_assignment PIN_C20 -to O_DDR2_RAS_N
 set_location_assignment PIN_T22 -to O_DDR2_WE_N
-set_location_assignment PIN_B22 -to O_DDR2_CS_N
+set_location_assignment PIN_R22 -to O_DDR2_CS_N
 
-# Clock enable and ODT
-set_location_assignment PIN_AB9 -to O_DDR2_CKE
-set_location_assignment PIN_A22 -to O_DDR2_ODT
+# Clock enable / ODT
+set_location_assignment PIN_J22 -to O_DDR2_CKE
+set_location_assignment PIN_AB16 -to O_DDR2_ODT
 
 # Differential clocks [1:0]
 set_location_assignment PIN_U6 -to O_DDR2_CLK[0]
@@ -394,6 +396,13 @@ set_instance_assignment -name VIRTUAL_PIN ON -to txelecidle2_ext
 set_instance_assignment -name VIRTUAL_PIN ON -to txelecidle3_ext
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/fpga_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/ddr_arb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/ddr_local_async_bridge.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/fifo_asynchronous.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/counter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/gray_code_encode.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/gray_code_decode.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/two_stage_synchronizer.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/add.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/ahb/ahb_arbiter/hdl/ahb_arbiter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/ahb_decoder.sv
@@ -510,7 +519,11 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_gt.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_lteq.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_and.sv
-set_global_assignment -name QIP_FILE ../ip/DDR2/DDR2.qip
 set_global_assignment -name QIP_FILE ../ip/pcie/pcie.qip
+set_global_assignment -name QIP_FILE ../ip/ddr2/ddr2_controller.qip
 set_global_assignment -name SDC_FILE fpga_top.sdc
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+set_global_assignment -name SMART_RECOMPILE ON
+set_global_assignment -name FLOW_ENABLE_IO_ASSIGNMENT_ANALYSIS ON
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
