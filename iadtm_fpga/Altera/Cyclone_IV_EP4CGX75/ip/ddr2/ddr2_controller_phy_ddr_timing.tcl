@@ -38,7 +38,7 @@ set ::t(HP) 2.250
 # The maximum allowed length of the mimic path depends on the device family
 set ::t(mimic_shift) 2.500
 # The clock period of the PLL reference clock
-set ::t(inclk_period) 10.000
+set ::t(inclk_period) 40.000
 
 #####################
 # FPGA specifications
@@ -82,5 +82,5 @@ set ::ISI(addresscmd_hold) 0.000
 set ::ISI(DQ) 0.000
 set ::ISI(DQS) 0.000
 
-set DDR2_phy_use_flexible_timing 1
+set ddr2_controller_phy_use_flexible_timing 1
 
