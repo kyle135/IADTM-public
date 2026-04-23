@@ -79,7 +79,7 @@
 ## Directory Structure
 
 ```text
-mips32_i/
+mips32_1/
 ├── hdl/                         # Top-level RTL
 │   ├── mips32_1.sv              # Top-level CPU module
 │   └── mips32_1_hdl_pkg.sv      # Shared opcode/field definitions
@@ -154,9 +154,9 @@ The CPU implements a classic 5-stage MIPS pipeline. Note that the WB stage is fu
 ### Pipeline Data Flow
 
 ```
-   ┌─────────────────────────────────────────────────────────────────────────────────────┐
-   │                              mips32_1 (top-level)                                   │
-   │                                                                                     │
+   ┌────────────────────────────────────────────────────────────────────────────────────┐
+   │                              mips32_1 (top-level)                                  │
+   │                                                                                    │
    │  ┌────────────┐  if_inst   ┌────────────┐  id_*    ┌────────────┐                  │
    │  │instruction │ ────────── │instruction │ ──────── │            │                  │
    │  │  _memory   │            │  _decoder  │          │ registers  │                  │
@@ -164,7 +164,7 @@ The CPU implements a classic 5-stage MIPS pipeline. Note that the WB stage is fu
    │  └────────────┘            └────────────┘          └────────────┘ ─────┐           │
    │        ↑ i_HREADY                                        ↑ wb_c_*      │           │
    │        │ i_HRDATA                                        │             ▼           │
-   │        │                                         ┌──────────────┐  ┌──────────┐   │
+   │        │                                         ┌──────────────┐  ┌──────────┐    │
    │  ┌─────────────┐  if_program_counter              │     alu      │  │forwarding│   │
    │  │  program    │ ◄──────────────────────────────  │  (EX stage)  │◄─│  muxes   │   │
    │  │  _counter   │                                  └──────────────┘  └──────────┘   │
@@ -177,7 +177,7 @@ The CPU implements a classic 5-stage MIPS pipeline. Note that the WB stage is fu
    │                                                  └──────────────┘                  │
    │                                                        │ wb_c_dat (MemToReg mux)   │
    │                                                        └──────────── wb_c_adr ────►│ registers.wb_c_*
-   └─────────────────────────────────────────────────────────────────────────────────────┘
+   └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Hazard Handling

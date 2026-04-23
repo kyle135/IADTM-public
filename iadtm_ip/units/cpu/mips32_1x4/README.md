@@ -14,6 +14,7 @@
 | 0.2 | 2026-04-06 | Kyle D. Gilsdorf | `mips32_1x4` top-level completed: 4× `mips32_1` cores, I-bus arbiter, D-bus arbiter, AHB decoder, boot ROM stub, peripheral and DDR master ports |
 | 0.3 | 2026-04-07 | Kyle D. Gilsdorf | Cleanup: removed stale `quad_mips32_soc` skeleton and local `ahb_to_mig`; `ahb_arbiter` migrated to shared `units/ahb/ahb_arbiter` |
 | 0.4 | 2026-04-09 | Kyle D. Gilsdorf | RTL fixes: compound async-reset blocks converted to synchronous for `ex_flush`/`rd_flush` pipeline registers; removed dead `data_phase_sel` stub from `ahb_decoder`; README stale references cleaned up |
+| 0.5 | 2026-04-13 | Kyle D. Gilsdorf | `ahb_arbiter`: fixed `last_grant_r` not saved on idle-bus transition (round-robin continuity bug); `ahb_decoder`: added `clk`/`rstn` ports and `dp_sel` data-phase tracking register — response mux now correctly follows the data phase rather than the address phase |
 
 ---
 
@@ -34,7 +35,8 @@
    - [ahb_arbiter](#ahb_arbiter)
    - [ahb_decoder](#ahb_decoder)
 5. [Known Issues and Recommendations](#known-issues-and-recommendations)
-6. [Parameters](#parameters)
+6. [Build and Synthesis](#build-and-synthesis)
+7. [Parameters](#parameters)
 
 ---
 
@@ -44,7 +46,7 @@
 
 The complex is clock-domain isolated: it accepts a single `cpu_clk` that is independent of the DDR memory controller clock and PCIe user clock. All CDC crossings are expected to be handled by the upstream system-level arbiter or AXI/AHB bridges.
 
-> **Current Status (Rev 0.2):** RTL complete. Not yet simulated at the complex level. Individual core (`mips32_1`) UVM regression: `288/288 pass, UVM_ERROR=0`.
+> **Current Status (Rev 0.4):** RTL complete. Async-reset compound blocks converted to synchronous; synthesis flow (sv2v → Yosys) added. Not yet simulated at the complex level. Individual core (`mips32_1`) UVM regression: `288/288 pass, UVM_ERROR=0`.
 
 ---
 
@@ -318,27 +320,17 @@ All three AHB master ports (`i_*`, `d_*`, `p_*`) are synchronous to `cpu_clk`. T
 
 ---
 
-### HIGH — `ahb_arbiter` `next_grant()` Uses `disable` for Loop Break
+### ~~HIGH — `ahb_arbiter` `next_grant()` Uses `disable` for Loop Break~~ *(Fixed)*
 
-**File:** `hdl/ahb_arbiter.sv`
+The original implementation used `disable next_grant` as a loop-break idiom, which some synthesis tools reject. The `next_grant` function was rewritten using an explicit `found` flag variable — no `disable` is used.
 
-```systemverilog
-disable next_grant;  // SystemVerilog: break
-```
-
-`disable` on a function name is legal SystemVerilog (IEEE 1800-2012 §12.8) but is rejected by some FPGA synthesis tools and flagged by strict linters as non-synthesisable. Xilinx Vivado 2023.2 accepts it, but this may fail on other toolchains.
-
-- **Recommendation:** Replace with an explicit priority encoder implemented as a `for` loop with a found-flag variable, avoiding `disable` entirely.
+Additionally, `last_grant_r` was not saved when the bus went idle (`|request=0` while `active_r=1`), causing the round-robin starting point to be stale after an idle period. Fixed by adding `if (active_r) last_grant_r <= grant_r` in the idle branch.
 
 ---
 
-### HIGH — `ahb_decoder` Response Mux Is Combinational Without Data-Phase Tracking
+### ~~HIGH — `ahb_decoder` Response Mux Was Combinational Without Data-Phase Tracking~~ *(Fixed)*
 
-**File:** `hdl/ahb_decoder.sv`
-
-The response mux (`m_HRDATA`, `m_HREADY`) is purely combinational and resolves based on the *current* address-phase slave select lines (`sel_boot`, `sel_peri`, `sel_ddr`). In a pipelined AHB-Lite transaction, the data phase occurs one cycle after the address phase. If `HREADY=1` immediately (e.g., boot ROM stub), then the address and data phases are coincident and this is correct. However, for slaves with multi-cycle latency (DDR), the address phase select signals may have advanced to the *next* address by the time the data phase `HRDATA` arrives, steering the response mux to the wrong slave.
-
-- **Recommendation:** Add a `data_phase_sel` register: latch `{sel_boot, sel_peri, sel_ddr}` on every asserted `HREADY` (end of previous data phase), and drive the response mux from `data_phase_sel` rather than the current address-phase combinational signals.
+The response mux now uses a registered `dp_sel` signal instead of the raw `sel_*` address-phase wires. `dp_sel` latches `{sel_ddr, sel_peri, sel_boot}` on every rising edge where `m_HREADY` is asserted, ensuring the mux steers `HRDATA`/`HREADY` from the slave that owns the current data phase — not the slave selected by the next address phase. `clk` and `rstn` ports were added to `ahb_decoder` to support this register.
 
 ---
 
@@ -373,6 +365,73 @@ The `p_*` peripheral port does not expose `p_HPROT`. The `ahb_decoder` forwards 
 Same issue as above for the `d_*` DDR data port — `d_HPROT` is absent from the `mips32_1x4` port list.
 
 - **Recommendation:** Add `output wire [3:0] d_HPROT` and connect it from the decoder slave 2 output.
+
+---
+
+## Build and Synthesis
+
+The `mips32_1x4` complex does not have an HVL testbench at the complex level. Synthesis is the primary build artifact.
+
+### Requirements
+
+- **sv2v** (any recent release) — installed at `~/tools/sv2v-Linux/sv2v` inside WSL
+- **Yosys** (≥ 0.23) — technology-independent synthesis
+- GNU Make / bash — to run the driver script
+- WSL (Windows Subsystem for Linux) — scripts use `/mnt/c/...` paths
+
+> For Vivado-based FPGA synthesis of the full SoC, see the `fpga/` top-level Makefile.
+
+### Synthesis Flow
+
+The synthesis uses a two-step **sv2v → Yosys** pipeline:
+
+```text
+  SystemVerilog sources
+        │
+        ▼
+   sv2v               (SystemVerilog → Verilog 2005)
+        │
+        ▼
+  mips32_1x4_sv2v.v  (single flat Verilog file)
+        │
+        ▼
+   Yosys              (hierarchy check → generic synth → stat)
+        │
+        ├──► mips32_1x4_netlist.v   (gate-level Verilog, no attributes)
+        ├──► mips32_1x4.json        (JSON netlist for downstream tools)
+        └──► mips32_1x4_yosys.log   (synthesis report + area stats)
+```
+
+### Commands
+
+Run from inside WSL, from the `syn/` directory:
+
+```bash
+cd iadtm_ip/units/cpu/mips32_1x4/syn
+bash run_synth.sh
+```
+
+The script:
+
+1. Collects all math fixed-point and bit-wise helper sources via `find`.
+2. Collects the ordered CPU and AHB source list (packages first, leaves next, top last).
+3. Calls `sv2v` to produce `mips32_1x4_sv2v.v`.
+4. Calls `yosys` inline with `hierarchy -check -top mips32_1x4`, `synth`, `stat`, and writes the two output files.
+
+Alternatively, run Yosys directly using the batch script (requires sv2v to have been run first separately if the sources contain SV-only constructs):
+
+```bash
+yosys mips32_1x4.ys
+```
+
+### Expected Outputs
+
+| File | Description |
+| ---- | ----------- |
+| `mips32_1x4_sv2v.v` | Flat Verilog 2005 from sv2v (intermediate) |
+| `mips32_1x4_netlist.v` | Post-synthesis gate-level netlist |
+| `mips32_1x4.json` | JSON netlist (compatible with nextpnr, etc.) |
+| `mips32_1x4_yosys.log` | Full Yosys log with `stat` area report |
 
 ---
 
