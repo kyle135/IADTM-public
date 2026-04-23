@@ -116,6 +116,31 @@ module mips32_1x4
     wire         w_darb_HREADY;
 
     //-----------------------------------------------------------------------------------
+    // I-cache bridge wires  (I-bus arbiter output → I-cache → i_* port)
+    //-----------------------------------------------------------------------------------
+    wire         w_iarb_HSEL;
+    wire         w_iarb_HWRITE;
+    wire [  1:0] w_iarb_HTRANS;
+    wire [  2:0] w_iarb_HSIZE;
+    wire [  3:0] w_iarb_HPROT;
+    wire [A-1:0] w_iarb_HADDR;
+    wire [D-1:0] w_iarb_HWDATA;
+    wire [D-1:0] w_iarb_HRDATA;
+    wire         w_iarb_HREADY;
+
+    //-----------------------------------------------------------------------------------
+    // D-cache bridge wires  (AHB decoder DDR slave → D-cache → d_* port)
+    //-----------------------------------------------------------------------------------
+    wire         w_ddec_HSEL;
+    wire         w_ddec_HWRITE;
+    wire [  1:0] w_ddec_HTRANS;
+    wire [  2:0] w_ddec_HSIZE;
+    wire [A-1:0] w_ddec_HADDR;
+    wire [D-1:0] w_ddec_HWDATA;
+    wire [D-1:0] w_ddec_HRDATA;
+    wire         w_ddec_HREADY;
+
+    //-----------------------------------------------------------------------------------
     // Boot ROM signals (AHB decoder slave 0 — internal)
     //-----------------------------------------------------------------------------------
     wire         w_boot_HSEL;
@@ -186,16 +211,16 @@ module mips32_1x4
         .m_HWDATA ( w_ci_HWDATA    ),   // [4*D]
         .m_HRDATA ( w_ci_HRDATA    ),   // [4*D]
         .m_HREADY ( w_ci_HREADY    ),   // [  4]
-        //-------------------------------// Slave (instruction-bus master port out)
-        .s_HSEL   ( i_HSEL         ),   // [  1]
-        .s_HWRITE ( i_HWRITE       ),   // [  1]
-        .s_HTRANS ( i_HTRANS       ),   // [  2]
-        .s_HSIZE  ( i_HSIZE        ),   // [  3]
-        .s_HPROT  ( i_HPROT        ),   // [  4]
-        .s_HADDR  ( i_HADDR        ),   // [  A]
-        .s_HWDATA ( i_HWDATA       ),   // [  D]
-        .s_HRDATA ( i_HRDATA       ),   // [  D]
-        .s_HREADY ( i_HREADY       )    // [  1]
+        //-------------------------------// Slave (→ I-cache)
+        .s_HSEL   ( w_iarb_HSEL    ),   // [  1]
+        .s_HWRITE ( w_iarb_HWRITE  ),   // [  1]
+        .s_HTRANS ( w_iarb_HTRANS  ),   // [  2]
+        .s_HSIZE  ( w_iarb_HSIZE   ),   // [  3]
+        .s_HPROT  ( w_iarb_HPROT   ),   // [  4]
+        .s_HADDR  ( w_iarb_HADDR   ),   // [  A]
+        .s_HWDATA ( w_iarb_HWDATA  ),   // [  D]
+        .s_HRDATA ( w_iarb_HRDATA  ),   // [  D]
+        .s_HREADY ( w_iarb_HREADY  )    // [  1]
     );
 
     //-----------------------------------------------------------------------------------
@@ -241,6 +266,9 @@ module mips32_1x4
         .A  ( A ),
         .D  ( D )
     ) u_decoder (
+        //-------------------------------// Global
+        .clk      ( cpu_clk        ),   // [  1] CPU clock
+        .rstn     ( cpu_rstn       ),   // [  1] Active-low reset
         //-------------------------------// Master (from D-bus arbiter)
         .m_HSEL   ( w_darb_HSEL    ),   // [  1]
         .m_HWRITE ( w_darb_HWRITE  ),   // [  1]
@@ -269,15 +297,79 @@ module mips32_1x4
         .s1_HWDATA( p_HWDATA       ),   // [  D]
         .s1_HRDATA( p_HRDATA       ),   // [  D]
         .s1_HREADY( p_HREADY       ),   // [  1]
-        //-------------------------------// Slave 2: DDR master port (external)
-        .s2_HSEL  ( d_HSEL         ),   // [  1]
-        .s2_HWRITE( d_HWRITE       ),   // [  1]
-        .s2_HTRANS( d_HTRANS       ),   // [  2]
-        .s2_HSIZE ( d_HSIZE        ),   // [  3]
-        .s2_HADDR ( d_HADDR        ),   // [  A]
-        .s2_HWDATA( d_HWDATA       ),   // [  D]
-        .s2_HRDATA( d_HRDATA       ),   // [  D]
-        .s2_HREADY( d_HREADY       )    // [  1]
+        //-------------------------------// Slave 2: DDR (→ D-cache)
+        .s2_HSEL  ( w_ddec_HSEL    ),   // [  1]
+        .s2_HWRITE( w_ddec_HWRITE  ),   // [  1]
+        .s2_HTRANS( w_ddec_HTRANS  ),   // [  2]
+        .s2_HSIZE ( w_ddec_HSIZE   ),   // [  3]
+        .s2_HADDR ( w_ddec_HADDR   ),   // [  A]
+        .s2_HWDATA( w_ddec_HWDATA  ),   // [  D]
+        .s2_HRDATA( w_ddec_HRDATA  ),   // [  D]
+        .s2_HREADY( w_ddec_HREADY  )    // [  1]
+    );
+
+    //-----------------------------------------------------------------------------------
+    // Instruction cache — between I-bus arbiter and i_* DDR port.
+    // Instruction fetches are always reads so the cache never dirties a line;
+    // the WRITEBACK state is unreachable for this instance.
+    //-----------------------------------------------------------------------------------
+    ahb_direct_mapped_cache #(
+        .A  ( A ),
+        .D  ( D )
+    ) u_i_cache (
+        .clk      ( cpu_clk        ),   // [  1]
+        .rstn     ( cpu_rstn       ),   // [  1]
+        //-------------------------------// Slave (from I-bus arbiter)
+        .s_HSEL   ( w_iarb_HSEL   ),   // [  1]
+        .s_HTRANS ( w_iarb_HTRANS ),   // [  2]
+        .s_HWRITE ( w_iarb_HWRITE ),   // [  1]
+        .s_HSIZE  ( w_iarb_HSIZE  ),   // [  3]
+        .s_HADDR  ( w_iarb_HADDR  ),   // [  A]
+        .s_HWDATA ( w_iarb_HWDATA ),   // [  D]
+        .s_HRDATA ( w_iarb_HRDATA ),   // [  D]
+        .s_HREADY ( w_iarb_HREADY ),   // [  1]
+        //-------------------------------// Master (→ i_* external port)
+        .m_HSEL   ( i_HSEL        ),   // [  1]
+        .m_HTRANS ( i_HTRANS      ),   // [  2]
+        .m_HWRITE ( i_HWRITE      ),   // [  1]
+        .m_HSIZE  ( i_HSIZE       ),   // [  3]
+        .m_HADDR  ( i_HADDR       ),   // [  A]
+        .m_HWDATA ( i_HWDATA      ),   // [  D]
+        .m_HRDATA ( i_HRDATA      ),   // [  D]
+        .m_HREADY ( i_HREADY      )    // [  1]
+    );
+    // Cache-generated fills are instruction reads; drive HPROT accordingly.
+    assign i_HPROT = 4'b0110;  // instruction, privileged
+
+    //-----------------------------------------------------------------------------------
+    // Data cache — between AHB decoder DDR output and d_* DDR port.
+    // Peripheral (p_*) and Boot ROM (s0) traffic passes through the decoder
+    // directly and is never cached.
+    //-----------------------------------------------------------------------------------
+    ahb_direct_mapped_cache #(
+        .A  ( A ),
+        .D  ( D )
+    ) u_d_cache (
+        .clk      ( cpu_clk        ),   // [  1]
+        .rstn     ( cpu_rstn       ),   // [  1]
+        //-------------------------------// Slave (from AHB decoder DDR slave)
+        .s_HSEL   ( w_ddec_HSEL   ),   // [  1]
+        .s_HTRANS ( w_ddec_HTRANS ),   // [  2]
+        .s_HWRITE ( w_ddec_HWRITE ),   // [  1]
+        .s_HSIZE  ( w_ddec_HSIZE  ),   // [  3]
+        .s_HADDR  ( w_ddec_HADDR  ),   // [  A]
+        .s_HWDATA ( w_ddec_HWDATA ),   // [  D]
+        .s_HRDATA ( w_ddec_HRDATA ),   // [  D]
+        .s_HREADY ( w_ddec_HREADY ),   // [  1]
+        //-------------------------------// Master (→ d_* external port)
+        .m_HSEL   ( d_HSEL        ),   // [  1]
+        .m_HTRANS ( d_HTRANS      ),   // [  2]
+        .m_HWRITE ( d_HWRITE      ),   // [  1]
+        .m_HSIZE  ( d_HSIZE       ),   // [  3]
+        .m_HADDR  ( d_HADDR       ),   // [  A]
+        .m_HWDATA ( d_HWDATA      ),   // [  D]
+        .m_HRDATA ( d_HRDATA      ),   // [  D]
+        .m_HREADY ( d_HREADY      )    // [  1]
     );
 
     //-----------------------------------------------------------------------------------
