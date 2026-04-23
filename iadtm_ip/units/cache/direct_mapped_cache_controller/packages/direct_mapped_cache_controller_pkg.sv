@@ -1,7 +1,7 @@
 // Direct-mapped write-back cache controller — shared parameter package.
 // Import this package in both the HDL (DUT) and HVL (testbench) to guarantee
 // they always use the same address geometry.
-package cache_controller_pkg;
+package direct_mapped_cache_controller_pkg;
 
     // ── Configurable parameters ───────────────────────────────────────────────
     parameter int ADDR_WIDTH     = 32;   // CPU address bus width
@@ -36,4 +36,4 @@ package cache_controller_pkg;
         logic [WORDS_PER_LINE-1:0][DATA_WIDTH-1:0] data;
     } cache_entry_t;
 
-endpackage : cache_controller_pkg
+endpackage : direct_mapped_cache_controller_pkg
