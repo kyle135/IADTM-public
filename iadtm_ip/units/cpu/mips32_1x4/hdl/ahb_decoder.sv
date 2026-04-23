@@ -30,6 +30,9 @@ module ahb_decoder
     parameter [A-1:0] DDR_BASE  = 32'h8000_0000,
     parameter [A-1:0] DDR_MASK  = 32'hF000_0000
 )(
+    input  wire             clk,
+    input  wire             rstn,
+
     // ---- AHB master side (from arbiter) ----
     input  wire             m_HSEL,
     input  wire             m_HWRITE,
@@ -104,25 +107,42 @@ module ahb_decoder
     assign s2_HWDATA = m_HWDATA;
 
     // ================================================================
-    // Response mux
-    // Simple combinational mux — safe because only one slave is
-    // selected at a time, and non-selected slaves return HREADY=1
+    // Data-phase tracking
+    // In AHB-Lite the data phase lags the address phase by one cycle.
+    // sel_* are address-phase signals; by the time a multi-cycle slave
+    // (e.g. DDR) asserts HREADY, sel_* may already reflect the NEXT
+    // address phase.  dp_sel latches the address-phase decode at the
+    // end of each data phase (when m_HREADY is asserted) so the
+    // response mux always steers HRDATA/HREADY from the correct slave.
+    // ================================================================
+    reg [2:0] dp_sel;   // {sel_ddr, sel_peri, sel_boot} captured at data-phase boundary
+
+    always @(posedge clk or negedge rstn) begin
+        if (!rstn)
+            dp_sel <= 3'b000;
+        else if (m_HREADY)
+            dp_sel <= {sel_ddr, sel_peri, sel_boot};
+    end
+
+    // ================================================================
+    // Response mux — driven from data-phase select register
+    // ================================================================
     always @(*) begin
-        if (sel_ddr) begin
+        if (dp_sel[2]) begin          // DDR (highest priority)
             m_HRDATA = s2_HRDATA;
             m_HREADY = s2_HREADY;
         end
-        else if (sel_peri) begin
+        else if (dp_sel[1]) begin     // Peripherals
             m_HRDATA = s1_HRDATA;
             m_HREADY = s1_HREADY;
         end
-        else if (sel_boot) begin
+        else if (dp_sel[0]) begin     // Boot ROM
             m_HRDATA = s0_HRDATA;
             m_HREADY = s0_HREADY;
         end
         else begin
             m_HRDATA = '0;
-            m_HREADY = 1'b1;  // Default: bus error / no target
+            m_HREADY = 1'b1;          // Idle / no target
         end
     end
 
