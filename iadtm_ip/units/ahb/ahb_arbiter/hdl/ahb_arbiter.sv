@@ -114,7 +114,8 @@ module ahb_arbiter
                 active_r     <= 1'b1;
             end
             else begin
-                // No requests → bus idles
+                // No requests → bus idles; preserve last grant for round-robin continuity
+                if (active_r) last_grant_r <= grant_r;
                 active_r <= 1'b0;
             end
         end
