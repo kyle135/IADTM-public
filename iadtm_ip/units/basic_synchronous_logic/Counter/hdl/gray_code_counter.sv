@@ -24,10 +24,10 @@ module gray_code_counter
     output  reg   [WIDTH-1:0]  binary
 ); 
         
-        wire [ADDR:0] binary_next;
-        wire [ADDR:0] gray_next;
+        wire [WIDTH-1:0] binary_next;
+        wire [WIDTH-1:0] gray_next;
         
-        assign binary_next = binary + (!fifo_status & op); 
+        assign binary_next = binary + (increment & op); 
         assign gray_next = (binary_next>>1) ^ binary_next;	
             
     always @ (posedge clk, negedge reset_b)

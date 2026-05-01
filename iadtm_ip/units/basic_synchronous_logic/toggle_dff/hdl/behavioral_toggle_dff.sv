@@ -38,7 +38,7 @@ module behavioural_toggle_flip_flop (
         else if ( toggle ) begin : TOGGLE_BLOCK
             dataOut <= ~dataOut;
         end : TOGGLE_BLOCK
-    end : : TOGGLE_FLIP_FLOP_BLOCK
+    end : TOGGLE_FLIP_FLOP_BLOCK
 
 endmodule : behavioural_toggle_flip_flop
 `default_nettype wire
