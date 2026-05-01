@@ -16,8 +16,11 @@ include $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_buffer/inc/axis_buffer_f
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
+AXIM_TO_FIFO_HVL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_fifo/hvl)
 export ALL_VERILOG_INCLUDE   += $(AXIM_TO_FIFO_HDL_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES += \
-	$(AXIM_TO_FIFO_HDL_DIRECTORY)/axim_to_fifo.sv
+        $(AXIM_TO_FIFO_HDL_DIRECTORY)/axim_to_fifo.sv
+export ALL_VERILOG_HVL_FILES += \
+        $(AXIM_TO_FIFO_HVL_DIRECTORY)/axim_to_fifo_tb.sv
