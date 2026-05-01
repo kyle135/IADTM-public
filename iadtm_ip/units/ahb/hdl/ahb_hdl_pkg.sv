@@ -71,4 +71,33 @@ package ahb_hdl_pkg;
         logic instruction;    // HPROT[0]
     } ahb_hprot_s;
 
+    //-------------------------------------------------------------------------
+    // AHB5 extensions (AMBA 5 AHB Protocol Specification, IHI0033B)
+    //-------------------------------------------------------------------------
+
+    // HNONSEC — Security attribute (AHB5 §3.2.7)
+    //   0 = Secure access
+    //   1 = Non-secure access
+    typedef enum logic {
+        AHB_SECURE     = 1'b0,   // Secure access
+        AHB_NON_SECURE = 1'b1    // Non-secure access
+    } ahb_hnonsec_e;
+
+    // HEXCL — Exclusive access indicator (AHB5 §7)
+    //   0 = Normal transfer
+    //   1 = Exclusive transfer (paired with EXOKAY response)
+    typedef enum logic {
+        AHB_EXCL_NORMAL    = 1'b0,   // Normal transfer
+        AHB_EXCL_EXCLUSIVE = 1'b1    // Exclusive transfer
+    } ahb_hexcl_e;
+
+    // HMASTLOCK — Locked transfer indicator (AHB-Lite §3.2.6)
+    //   0 = Transfer is not locked
+    //   1 = Transfer is part of a locked sequence (bus cannot be granted to
+    //       another master until the locked sequence completes)
+    typedef enum logic {
+        AHB_UNLOCKED = 1'b0,   // Normal (unlocked) transfer
+        AHB_LOCKED   = 1'b1    // Locked sequence transfer
+    } ahb_hmastlock_e;
+
 endpackage : ahb_hdl_pkg

@@ -43,14 +43,102 @@ Ports: `axim_clk`, `axim_rst` (inputs via interface declaration).
 
 | Layer | Status |
 |-------|--------|
-| Interface definition | Present |
-| Task-based BFM methods (read/write) | Audit needed |
+| Interface definition | ✅ Complete — all 5 AXI4 channels present |
+| Task-based BFM methods | ✅ Complete — 4 tasks implemented (see below) |
 | Testbench integration | Used by axim sub-unit testbenches |
+
+---
+
+## Tasks
+
+All tasks use a `semaphore token` (initialized to 1) to serialize concurrent callers.
+
+### `initialize_interface`
+
+Resets all interface signals to their idle/default state and waits one clock edge.
+Must be called once at the start of each test before any read/write tasks.
+
+| Signal group | Initial value |
+|---|---|
+| AW channel | `awvalid=0`, `awaddr=0`, `awprot=0`, `awlen=0`, `awsize=3'b010` (4 B), `awburst=INCR`, `awlock=0`, `awcache=0`, `awid=0` |
+| W channel | `wvalid=0`, `wdata=0`, `wstrb=0`, `wlast=0` |
+| B channel | `bready=0` |
+| AR channel | `arvalid=0`, `araddr=0`, `arprot=0`, `arlen=0`, `arsize=3'b010`, `arburst=INCR`, `arlock=0`, `arcache=0`, `arid=0` |
+| R channel | `rready=0` |
+
+---
+
+### `axi4_lite_single_register_write(waddr, rname, wdata)`
+
+Performs a single-beat AXI4-Lite register write (address phase → data phase → response phase).
+
+| Argument | Direction | Type | Description |
+|---|---|---|---|
+| `waddr` | input | `logic [AXA-1:0]` | Target write address |
+| `rname` | input | `bit [80*8-1:0]` | Register name string (for display/logging) |
+| `wdata` | input | `logic [AXD-1:0]` | Data to write |
+
+**Protocol sequence:**
+1. **Address phase** — drives `awvalid=1`, `awaddr`, `awprot`; polls `awready`.
+2. **Data phase** — deasserts `awvalid`; drives `wvalid=1`, `wdata`, `wstrb=all-1s`; polls `awready` again (re-checks for registered slaves).
+3. **Response phase** — drives `bready=1`; polls `bvalid`.
+
+---
+
+### `axi4_lite_single_register_read(raddr, rname, rdata)`
+
+Performs a single-beat AXI4-Lite register read (address phase → data phase).
+
+| Argument | Direction | Type | Description |
+|---|---|---|---|
+| `raddr` | input  | `logic [AXA-1:0]`  | Target read address |
+| `rname` | input  | `bit [80*8-1:0]`   | Register name string |
+| `rdata` | output | `logic [AXD-1:0]`  | Data read back from the slave |
+
+**Protocol sequence:**
+1. **Address phase** — drives `arvalid=1`, `araddr`, `arprot`; polls `arready`.
+2. **Data/response phase** — deasserts `arvalid`; drives `rready=1`; polls `rvalid`; captures `rdata <= axim_rdata`.
+
+---
+
+### `axi4_burst_read(raddr, rlen, rname, rdata[])`
+
+Performs a multi-beat AXI4 incremental burst read.
+
+| Argument | Direction | Type | Description |
+|---|---|---|---|
+| `raddr`    | input  | `reg [AXA-1:0]`   | Starting read address |
+| `rlen`     | input  | `reg [AXL-1:0]`   | Burst length (number of beats; ARLEN field) |
+| `rname`    | input  | `reg [80*8-1:0]`  | Name string for logging |
+| `rdata[]`  | output | `reg [AXD-1:0][]` | Dynamic array; caller must size to `rlen` |
+
+**Protocol sequence:**
+1. **Address phase** — drives `arvalid`, `araddr`, `arlen`; polls `arready`.
+2. **Data phase loop** — for each beat: asserts `rready`, polls `rvalid`, captures `rdata[i]`. Exits early on `rlast`.
+
+---
+
+### `axi4_burst_write(waddr, wlen, wname, wdata[])`
+
+Performs a multi-beat AXI4 incremental burst write.
+
+| Argument | Direction | Type | Description |
+|---|---|---|---|
+| `waddr`    | input | `reg [AXA-1:0]`   | Starting write address |
+| `wlen`     | input | `reg [AXL-1:0]`   | Burst length (number of beats; AWLEN field) |
+| `wname`    | input | `reg [80*8-1:0]`  | Name string for logging |
+| `wdata[]`  | input | `reg [AXD-1:0][]` | Data array to write; must be sized to `wlen` |
+
+**Protocol sequence:**
+1. **Address phase** — drives `awvalid`, `awaddr`, `awlen`; polls `awready`.
+2. **Data phase loop** — for each beat: drives `wvalid`, `wdata[i]`, `wstrb=all-1s`, `wlast` on last beat; polls `wready`.
+3. **Response phase** — drives `bready=1`; polls `bvalid`.
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] Audit interface for completeness of all AXI4-Lite channel signals (AW, W, B, AR, R).
-- [ ] Verify task `axim_write()` and `axim_read()` (or equivalent) are implemented with proper handshaking.
-- [ ] Add documentation comments to each task/method explaining its usage.
+- [x] All 5 AXI4 channels present and verified.
+- [x] All task methods documented.
+- [ ] `axi4_lite_single_register_write`: double `awready` poll in data phase is a copy-paste artefact — should poll `wready` instead. Track as a P1 bug.
+- [ ] Add `$display` / UVM `uvm_info` calls to each task for pass/fail reporting.
