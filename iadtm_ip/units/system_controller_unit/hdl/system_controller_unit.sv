@@ -4,13 +4,14 @@
 
 `default_nettype none    //To avoid bugs involving implicit nets
 
-module scu; 
-    input  wire clk;              // Input System Clock    
-    input  wire rstn;             // Input Reset
-    output wire clk_100MHz;       //
-    output wire clk_50MHz;        //
-    output wire async_rst_100MHz; // Global Asynchronous Reset
-    output wire async_rst_50MHz;  // Global Asynchronous Reset
+module scu (
+    input  wire clk,              // Input System Clock
+    input  wire rstn,             // Input Reset
+    output wire clk_100MHz,       //
+    output wire clk_50MHz,        //
+    output wire async_rst_100MHz, // Global Asynchronous Reset
+    output wire async_rst_50MHz   // Global Asynchronous Reset
+);
      
     ///////////////////////////////////////////////////////////////////////
     // MODULE SPECIFIC PARAMETER DECLARATIONS
