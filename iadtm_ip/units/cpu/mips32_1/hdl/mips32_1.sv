@@ -332,7 +332,15 @@ module mips32_1
                       (wb_from_cp1 ? cp1_rdata :
                       (ex_mem_read ? memory_read_data : ex_c_dat));
     assign wb_c_val = wb_from_cp0 | wb_from_cp1 | ex_mem_read | ex_c_val;
-    assign wb_c_sel = 4'hF;          // TODO: narrow for LB/LH (byte/halfword loads)
+    // Byte-enable selects for writeback stage: narrow for byte/halfword loads
+    // LB/LBU: one byte, selected by address[1:0]
+    // LH/LHU: two bytes, selected by address[1]
+    // All others (LW, arithmetic, coprocessor moves): all four bytes
+    assign wb_c_sel = ((ex_mem_op_code == LB_OP)  || (ex_mem_op_code == LBU_OP)) ?
+                          (4'h1 << ex_mem_address[1:0]) :
+                      ((ex_mem_op_code == LH_OP)  || (ex_mem_op_code == LHU_OP)) ?
+                          (ex_mem_address[1] ? 4'hC : 4'h3) :
+                          4'hF;
     assign wb_h_dat = ex_h_dat;
     assign wb_h_val = ex_h_val;
     assign wb_l_dat = ex_l_dat;
