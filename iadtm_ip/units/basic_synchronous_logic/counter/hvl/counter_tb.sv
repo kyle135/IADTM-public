@@ -1,11 +1,11 @@
-// Company:     It's All Digital To Me
+// Company:     It's All Digital to Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        counter_tb.sv
-// Description: Directed testbench for the `counter` and `behaviouralPointer_xN` modules.
+// Description: Directed testbench for the `counter` and `binary_behavioral_counter` modules.
 //
 // Notes on DUT behaviour:
-//   - counter:               asserts `inc` causes count to DECREMENT (cnt <= cnt - 1).
-//   - behaviouralPointer_xN: active-HIGH synchronous reset; increment has priority over decrement.
+//   - counter:                      asserts `inc` causes count to DECREMENT (cnt <= cnt - 1).
+//   - binary_behavioral_counter:    active-HIGH synchronous reset; increment has priority over decrement.
 
 `default_nettype none
 
@@ -22,7 +22,7 @@ module counter_tb;
     wire [C-1:0] cnt;
 
     //=========================================================================
-    // behaviouralPointer_xN DUT parameters and signals
+    // binary_behavioral_counter DUT parameters and signals
     //=========================================================================
     localparam int AW = 5;
 
@@ -42,12 +42,12 @@ module counter_tb;
         .cnt  (cnt)
     );
 
-    behaviouralPointer_xN #(.addressWidth(AW)) u_ptr (
-        .clock    (ptr_clk),
-        .reset    (ptr_rst),
-        .increment(ptr_inc),
-        .decrement(ptr_dec),
-        .pointer  (ptr_out)
+    binary_behavioral_counter #(.WIDTH(AW)) u_ptr (
+        .i_clk      (ptr_clk),
+        .i_rst      (ptr_rst),
+        .i_increment(ptr_inc),
+        .i_decrement(ptr_dec),
+        .o_pointer  (ptr_out)
     );
 
     //=========================================================================
@@ -122,7 +122,7 @@ module counter_tb;
     end : COUNTER_TESTS
 
     //=========================================================================
-    // behaviouralPointer_xN tests
+    // binary_behavioral_counter tests
     //=========================================================================
     initial begin : PTR_TESTS
         // --- synchronous reset: pointer must be 0 after 2 active-clock cycles ---
@@ -131,10 +131,10 @@ module counter_tb;
         ptr_rst = 1'b0;
         @(posedge ptr_clk);
         if (ptr_out !== '0) begin
-            $display("FAIL behaviouralPointer_xN: ptr_out=%0d expected 0 after reset", ptr_out);
+            $display("FAIL binary_behavioral_counter: ptr_out=%0d expected 0 after reset", ptr_out);
             fail_count++;
         end else
-            $display("PASS behaviouralPointer_xN: ptr_out=0 after reset");
+            $display("PASS binary_behavioral_counter: ptr_out=0 after reset");
 
         // --- increment 5 times ---
         ptr_inc = 1'b1;
@@ -142,10 +142,10 @@ module counter_tb;
         ptr_inc = 1'b0;
         @(posedge ptr_clk);
         if (ptr_out !== (AW+1)'(5)) begin
-            $display("FAIL behaviouralPointer_xN: ptr_out=%0d expected 5", ptr_out);
+            $display("FAIL binary_behavioral_counter: ptr_out=%0d expected 5", ptr_out);
             fail_count++;
         end else
-            $display("PASS behaviouralPointer_xN: ptr_out=5 after 5 increments");
+            $display("PASS binary_behavioral_counter: ptr_out=5 after 5 increments");
 
         // --- decrement 3 times: should land on 2 ---
         ptr_dec = 1'b1;
@@ -153,10 +153,10 @@ module counter_tb;
         ptr_dec = 1'b0;
         @(posedge ptr_clk);
         if (ptr_out !== (AW+1)'(2)) begin
-            $display("FAIL behaviouralPointer_xN: ptr_out=%0d expected 2", ptr_out);
+            $display("FAIL binary_behavioral_counter: ptr_out=%0d expected 2", ptr_out);
             fail_count++;
         end else
-            $display("PASS behaviouralPointer_xN: ptr_out=2 after 3 decrements");
+            $display("PASS binary_behavioral_counter: ptr_out=2 after 3 decrements");
 
         // --- simultaneous inc + dec: increment has priority (RTL spec) ---
         ptr_inc = 1'b1; ptr_dec = 1'b1;
@@ -164,10 +164,10 @@ module counter_tb;
         ptr_inc = 1'b0; ptr_dec = 1'b0;
         @(posedge ptr_clk);
         if (ptr_out !== (AW+1)'(3)) begin
-            $display("FAIL behaviouralPointer_xN: ptr_out=%0d expected 3 (inc priority over dec)", ptr_out);
+            $display("FAIL binary_behavioral_counter: ptr_out=%0d expected 3 (inc priority over dec)", ptr_out);
             fail_count++;
         end else
-            $display("PASS behaviouralPointer_xN: ptr_out=3 — increment priority confirmed");
+            $display("PASS binary_behavioral_counter: ptr_out=3 — increment priority confirmed");
 
         // --- summary ---
         ptr_cycles(5);

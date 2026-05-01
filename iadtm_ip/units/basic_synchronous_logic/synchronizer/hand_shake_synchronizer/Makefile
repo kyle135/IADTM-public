@@ -12,11 +12,11 @@ IADTM_IP_DIRECTORY            := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../.
 IADTM_VIP_DIRECTORY           := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
 IP_NAME                 := BasicSynchronousLogic
-UNIT_NAME               := TwoStageSynchronizer
-TOP_NAME                := TwoStageSynchronizer
+UNIT_NAME               := HandShakeSynchronizer
+TOP_NAME                := HandShakeSynchronizer
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/Synchronizer/two_stage_synchronizer/inc/two_stage_synchronizer_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer/inc/hand_shake_synchronizer_filelist.mk)
 -include $(abspath $(IADTM_VIP_DIRECTORY)/units/BasicSynchronousLogic/Synchronizer/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
