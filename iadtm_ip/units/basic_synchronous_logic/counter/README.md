@@ -5,7 +5,7 @@
 ## Overview
 
 This unit contains several counter implementations at varying levels of completeness: a working
-behavioural down-counter (`counter`), a working behavioural up/down pointer (`behaviouralPointer_xN`),
+behavioural down-counter (`counter`), a working behavioural up/down pointer (`binary_behavioral_counter`),
 and three incomplete or empty structural implementations.
 
 ---
@@ -15,7 +15,7 @@ and three incomplete or empty structural implementations.
 | File | Module | Status | Notes |
 |------|--------|--------|-------|
 | `hdl/counter.sv` | `counter` | **Complete** | Active-low async reset; `inc=1` **decrements** cnt |
-| `hdl/binary_behavioral_counter.sv` | `behaviouralPointer_xN` | **Complete** | Active-high sync reset; increment has priority over decrement |
+| `hdl/binary_behavioral_counter.sv` | `binary_behavioral_counter` | **Complete** | Active-high sync reset; increment has priority over decrement |
 | `hdl/binary_counter.sv` | — | **Empty (0 bytes)** | Placeholder, no content |
 | `hdl/binary_structural_counter.sv` | `structural_counter` | **Empty skeleton** | Module header only, no port list, no body |
 | `hdl/gray_code_counter.sv` | `gray_code_counter` | **Buggy** | Uses undefined `ADDR` parameter (should be `WIDTH`) and undefined `fifo_status` in port usage |
@@ -44,14 +44,14 @@ Parameterised down-counter with active-low asynchronous reset.
 
 ---
 
-### `behaviouralPointer_xN` (`hdl/binary_behavioral_counter.sv`)
+### `binary_behavioral_counter` (`hdl/binary_behavioral_counter.sv`)
 
 Parameterised up/down pointer with active-high synchronous reset.
 Increment has priority over decrement when both are asserted simultaneously.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `addressWidth` | 5 | Pointer width (output is `addressWidth+1` bits) |
+| `WIDTH` | 5 | Pointer width (output is `WIDTH+1` bits) |
 
 | Port | Direction | Width | Description |
 |------|-----------|-------|-------------|
@@ -59,7 +59,7 @@ Increment has priority over decrement when both are asserted simultaneously.
 | `reset` | input | 1 | Synchronous reset, active-high |
 | `increment` | input | 1 | Increment pointer |
 | `decrement` | input | 1 | Decrement pointer (lower priority than increment) |
-| `pointer` | output | `addressWidth+1` | Current pointer value |
+| `pointer` | output | `WIDTH+1` | Current pointer value |
 
 ---
 
@@ -67,7 +67,7 @@ Increment has priority over decrement when both are asserted simultaneously.
 
 | File | Status | Notes |
 |------|--------|-------|
-| `hvl/counter_tb.sv` | **Complete** | Directed testbench for `counter` and `behaviouralPointer_xN`; tests reset, increment/decrement, mid-run reset, simultaneous inc+dec priority, full wrap |
+| `hvl/counter_tb.sv` | **Complete** | Directed testbench for `counter` and `binary_behavioral_counter`; tests reset, increment/decrement, mid-run reset, simultaneous inc+dec priority, full wrap |
 
 Testbench covers:
 - Async reset clears count to 0
@@ -75,7 +75,7 @@ Testbench covers:
 - 8 decrement pulses wrap count correctly (0 → 248 for C=8)
 - Mid-run async reset
 - Full 2^C wrap-around
-- `behaviouralPointer_xN` synchronous reset
+- `binary_behavioral_counter` synchronous reset
 - Increment and decrement operations
 - Simultaneous `inc+dec` → increment wins
 
