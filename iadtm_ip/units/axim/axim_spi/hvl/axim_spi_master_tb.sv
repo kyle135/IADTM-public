@@ -16,8 +16,9 @@ module axim_spi_master_tb;
     // SPI Signals                              //----------------------------------------
     wire          SPI_CS;                       // Chip select
     wire          SPI_SCLK;                     // Serial clock
-    wire          SPI_MOSI;                     // Master out/slaeve in
+    wire          SPI_MOSI;                     // Master out/slave in
     bit           SPI_MISO;                     // Master in/slave out
+    wire          SPI_DIR;                      // 3-wire direction (1=output, 0=input)
     // AXI SPI Signals                          //----------------------------------------
     bit           axi_spi_clk = 1'b1;           // SPI system clock
     bit           axi_spi_rstn = 1'b0;          // SPI reset signal
@@ -40,23 +41,24 @@ module axim_spi_master_tb;
         .SD              ( SD               )) // SPI data bus width in bits.
     u_axim_spi_master                          //----------------------------------------
     (   //-------------------------------------//----------------------------------------
-        // SPI Interface                       // Direction, Size and Descriptions
+        // SPI Bus                             // Direction, Size and Descriptions
         //-------------------------------------//----------------------------------------
-        .SPI_CS          ( SPI_CS           ), // [O][1] Chip select
-        .SPI_SCLK        ( SPI_SCLK         ), // [O][1] Serial clock
-        .SPI_MOSI        ( SPI_MOSI         ), // [O][1] Master out/slave in
-        .SPI_MISO        ( SPI_MISO         ), // [I][1] Master in/slave out
+        .o_spi_cs        ( SPI_CS           ), // [O][1] Chip select (active-low)
+        .o_spi_sclk      ( SPI_SCLK         ), // [O][1] Serial clock
+        .o_spi_mosi      ( SPI_MOSI         ), // [O][1] Master out/slave in
+        .i_spi_miso      ( SPI_MISO         ), // [I][1] Master in/slave out
+        .o_spi_dir       ( SPI_DIR          ), // [O][1] 3-wire direction
         //-------------------------------------//----------------------------------------
-        // AXI Lite Register Interface         // Direction, Size and Descriptions
+        // Controller Interface               // Direction, Size and Descriptions
         //-------------------------------------//----------------------------------------
-        .axi_spi_clk     ( axi_spi_clk      ), // [I][1] SPI system clock
-        .axi_spi_rstn    ( axi_spi_rstn     ), // [I][1] SPI reset signal
-        .axi_spi_start   ( axi_spi_start    ), // [I][1] Start the SPI transaction.
-        .axi_spi_done    ( axi_spi_done     ), // [O][1] The SPI transaction is done.
-        .axi_spi_dato    ( axi_spi_dato     ), // [I][SD] Data to be sent to SPI slave
-        .axi_spi_dati    ( axi_spi_dati     ), // [O][SD] Data captured from SPI slave
-        .axi_spi_cmd     ( axi_spi_cmd      ), // [I][SA] Command to be sent
-        .axi_spi_adr     ( axi_spi_adr      ));// [I][SC] Address to be sent        
+        .i_clk           ( axi_spi_clk      ), // [I][1] SPI system clock
+        .i_rstn          ( axi_spi_rstn     ), // [I][1] SPI reset signal
+        .i_spi_start     ( axi_spi_start    ), // [I][1] Start the SPI transaction.
+        .o_spi_done      ( axi_spi_done     ), // [O][1] The SPI transaction is done.
+        .i_spi_dato      ( axi_spi_dato     ), // [I][SD] Data to be sent to SPI slave
+        .o_spi_dati      ( axi_spi_dati     ), // [O][SD] Data captured from SPI slave
+        .i_spi_cmd       ( axi_spi_cmd      ), // [I][SC] Command to be sent
+        .i_spi_adr       ( axi_spi_adr      ));// [I][SA] Address to be sent        
 
     //-----------------------------------------------------------------------------------
     // Stimulus

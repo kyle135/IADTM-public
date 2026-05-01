@@ -5,8 +5,8 @@ MAKEFILE_DIRECTORY             := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY             := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
-AXIM_SPI_MASTER_HDL_DIRECTORY  := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_spi_master/hdl)
-AXIM_SPI_MASTER_HDL_INCLUDE    := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_spi_master/inc)
+AXIM_SPI_MASTER_HDL_DIRECTORY  := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_spi/hdl)
+AXIM_SPI_MASTER_HDL_INCLUDE    := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_spi/inc)
 #----------------------------------------------------------------------------------------
 # Dependicism
 
