@@ -20,11 +20,11 @@ ALL_VERILOG_INCLUDE += \
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HDL_FILES += \
-    $(GRAY_CODE_HDL_DIRECTORY)/GrayCodeDecode.sv \
-    $(GRAY_CODE_HDL_DIRECTORY)/GrayCodeEncode.sv
+    $(GRAY_CODE_HDL_DIRECTORY)/gray_code_decode.sv \
+    $(GRAY_CODE_HDL_DIRECTORY)/gray_code_encode.sv
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
-    $(GRAY_CODE_HVL_DIRECTORY)/GrayCode_tb.sv
+    $(GRAY_CODE_HVL_DIRECTORY)/gray_code_tb.sv

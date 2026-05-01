@@ -17,7 +17,7 @@ TOP_NAME                := cache
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk)
-include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk)
+-include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------

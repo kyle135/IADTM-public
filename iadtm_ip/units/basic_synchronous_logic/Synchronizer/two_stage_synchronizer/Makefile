@@ -16,7 +16,7 @@ UNIT_NAME               := TwoStageSynchronizer
 TOP_NAME                := TwoStageSynchronizer
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/BasicSynchronousLogic/Synchronizer/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/Synchronizer/two_stage_synchronizer/inc/two_stage_synchronizer_filelist.mk)
 -include $(abspath $(IADTM_VIP_DIRECTORY)/units/BasicSynchronousLogic/Synchronizer/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
