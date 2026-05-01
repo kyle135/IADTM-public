@@ -218,7 +218,7 @@ module mips32_1_tb;
     assign pc_intf.rstn                 = mips_intf.rstn;
     // PC Inputs (control signals from RD stage)
     assign pc_intf.instruction          = u_dut.rd_instruction;
-    assign pc_intf.zero                 = 1'b0;  // Matches DUT stub (TODO: branch comparator)
+    assign pc_intf.zero                 = u_dut.rd_zero;  // Branch comparator output from DUT
     assign pc_intf.jump                 = u_dut.rd_jump;
     assign pc_intf.branch               = u_dut.rd_branch;
     assign pc_intf.jump_target          = u_dut.rd_a_dat;
