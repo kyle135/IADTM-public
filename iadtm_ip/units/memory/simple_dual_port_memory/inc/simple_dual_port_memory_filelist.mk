@@ -9,8 +9,11 @@ SIMPLEDUALPORTMEMORY_HDL_DIRECTORY         := $(abspath $(IADTM_IP_DIRECTORY)/un
 SIMPLEDUALPORTMEMORY_HDL_INCLUDE           := $(abspath $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/inc)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
+SIMPLEDUALPORTMEMORY_HVL_DIRECTORY         := $(abspath $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/hvl)
 export ALL_VERILOG_INCLUDE   += $(SIMPLEDUALPORTMEMORY_HDL_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES += \
-	$(SIMPLEDUALPORTMEMORY_HDL_DIRECTORY)/simple_dual_port_memory.sv
+        $(SIMPLEDUALPORTMEMORY_HDL_DIRECTORY)/simple_dual_port_memory.sv
+export ALL_VERILOG_HVL_FILES += \
+        $(SIMPLEDUALPORTMEMORY_HVL_DIRECTORY)/simple_dual_port_memory_tb.sv

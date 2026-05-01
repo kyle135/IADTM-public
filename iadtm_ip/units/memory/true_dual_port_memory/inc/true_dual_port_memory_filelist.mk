@@ -12,5 +12,9 @@ TRUEDUALPORTMEMORY_HDL_INCLUDE  := $(abspath $(IADTM_IP_DIRECTORY)/units/memory/
 export ALL_VERILOG_INCLUDE   += $(TRUEDUALPORTMEMORY_HDL_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
+TRUEDUALPORTMEMORY_HVL_DIRECTORY:= $(abspath $(TRUEDUALPORTMEMORY_HDL_DIRECTORY)/../hvl)
+export ALL_VERILOG_INCLUDE   += $(TRUEDUALPORTMEMORY_HVL_DIRECTORY)
 export ALL_VERILOG_HDL_FILES += \
-	$(TRUEDUALPORTMEMORY_HDL_DIRECTORY)/TrueDualPortMemory.sv
+        $(TRUEDUALPORTMEMORY_HDL_DIRECTORY)/true_dual_port_memory.sv
+export ALL_VERILOG_HVL_FILES += \
+        $(TRUEDUALPORTMEMORY_HVL_DIRECTORY)/true_dual_port_memory_tb.sv

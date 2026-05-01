@@ -16,7 +16,7 @@ UNIT_NAME               := GrayCode
 TOP_NAME                := GrayCode
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/BasicCombinationalLogic/Code/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/code/gray_code/inc/gray_code_filelist.mk)
 -include $(abspath $(IADTM_VIP_DIRECTORY)/units/BasicCombinationalLogic/Code/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
