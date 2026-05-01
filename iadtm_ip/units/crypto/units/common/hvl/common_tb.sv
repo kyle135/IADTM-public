@@ -53,7 +53,7 @@ module common_tb;
             shl_y = i;
             shr_y = i;
             // Compute Golden
-            ror_gld = N'(ror_x >> Ns'(ror_y)) | N'(ror_x >> Ns'(N - ror_y));
+            ror_gld = N'(ror_x >> Ns'(ror_y)) | N'(ror_x << Ns'(N - ror_y));
             shl_gld = N'(shl_x << Ns'(shl_y));
             shr_gld = N'(shr_x >> Ns'(shr_y));
             // compare Actual vs. Golden
@@ -81,11 +81,29 @@ module common_tb;
                     maj_gld[i] = 1'b0;
             end
             $display("[maj] maj(0x%08x, 0x%08x, 0x%08x) = 0x%08x (0x%08x)", maj_x, maj_y, maj_z, maj_act, maj_gld);
+            if (maj_act !== maj_gld)
+                $error("[ERROR][maj] maj(0x%08x, 0x%08x, 0x%08x) = 0x%08x (0x%08x)", maj_x, maj_y, maj_z, maj_act, maj_gld);
         end
 
         //---------------------------------------------------------------------
         // Choose
         //---------------------------------------------------------------------
+        for (int j = 0; j < 16; j = j + 1) begin
+            ch_x = $random();
+            ch_y = $random();
+            ch_z = $random();
+            // Bitwise choose: if x[i]=1 take y[i], else take z[i]
+            for (int i = 0; i < N; i = i + 1) begin
+                ch_gld[i] = ch_x[i] ? ch_y[i] : ch_z[i];
+            end
+            #1ns;
+            $display("[ch]  ch(0x%08x, 0x%08x, 0x%08x) = 0x%08x (0x%08x)", ch_x, ch_y, ch_z, ch_act, ch_gld);
+            if (ch_act !== ch_gld)
+                $error("[ERROR][ch]  ch(0x%08x, 0x%08x, 0x%08x) = 0x%08x (0x%08x)", ch_x, ch_y, ch_z, ch_act, ch_gld);
+        end
+
+        $display("[TEST] common_tb complete.");
+        $finish;
 
     end : STIMULUS_BLCOK
 
