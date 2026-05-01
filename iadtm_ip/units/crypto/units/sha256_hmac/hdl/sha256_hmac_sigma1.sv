@@ -36,9 +36,9 @@ module sha256_hmac_sigma1
     //-------------------------------------------------------------------------
     // Module Instances
     //-------------------------------------------------------------------------
-    ror #(N) u_ROR_6 (x,  2, z_6 );
-    ror #(N) u_ROR_11(x, 11, z_11);
-    ror #(N) u_ROR_25(x, 25, z_25);
+    ror #(N) u_ROR_6 (x,  6, z_6 );   // Σ1: ROTR6
+    ror #(N) u_ROR_11(x, 11, z_11);   // Σ1: ROTR11
+    ror #(N) u_ROR_25(x, 25, z_25);   // Σ1: ROTR25
 
 endmodule : sha256_hmac_sigma1
 `default_nettype wire
