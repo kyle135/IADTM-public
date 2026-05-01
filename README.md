@@ -179,11 +179,11 @@ present at initial baseline but have since been resolved in the codebase.
 | # | Item | Status |
 |---|------|--------|
 | 0 | **Coding standards:** `iadtm_ip/doc/CODING_STANDARDS.md` — reference style based on `axis_to_axim_dma.sv`; 4-space indent widespread (mass-reformat deferred); 90-col soft limit | ✅ Created |
-| 1 | `axim/axim_master_bfm`: document each task/method (`axim_write`, `axim_read`, etc.) | ❌ |
-| 2 | `math/floating_point`: document custom float struct fields (sign, exponent, mantissa widths); confirm whether IEEE 754 or custom | ❌ |
-| 3 | `display/vga`: document pixel clock source strategy (PLL or direct) | ❌ |
-| 4 | `ahb`: verify `ahb_hdl_pkg.sv` covers AHB4/AHB5 extensions (HNONSEC, HEXCL) | ❌ |
-| 5 | `apb`: verify `apb_hdl_pkg.sv` covers all APB4 signal types (PPROT, PSTRB, PSLVERR) | ❌ |
+| 1 | `axim/axim_master_bfm`: document each task/method (`axim_write`, `axim_read`, etc.) | ✅ Fixed — all 4 tasks documented in unit README (initialize_interface, axi4_lite_single_register_write/read, axi4_burst_write/read) |
+| 2 | `math/floating_point`: document custom float struct fields (sign, exponent, mantissa widths); confirm whether IEEE 754 or custom | ✅ Fixed — structs corrected to IEEE 754 (fp32_s: 1+8+23, fp64_s: 1+11+52, fp128_s: 1+15+112); README updated |
+| 3 | `display/vga`: document pixel clock source strategy (PLL or direct) | ✅ Fixed — pixel clock section added to VGA README; strategy: external PLL (MMCM on Xilinx, altpll on Altera), 25.175 MHz for 640×480@60 Hz |
+| 4 | `ahb`: verify `ahb_hdl_pkg.sv` covers AHB4/AHB5 extensions (HNONSEC, HEXCL) | ✅ Fixed — added `ahb_hnonsec_e`, `ahb_hexcl_e`, `ahb_hmastlock_e` enums to ahb_hdl_pkg.sv |
+| 5 | `apb`: verify `apb_hdl_pkg.sv` covers all APB4 signal types (PPROT, PSTRB, PSLVERR) | ✅ Fixed — PPROT (`apb_protection_t`) and PSLVERR (`apb_error_t`) already present; added `apb_strobe_t` (PSTRB, 4-bit default for 32-bit bus) |
 
 ---
 
