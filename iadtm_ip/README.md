@@ -2,6 +2,9 @@
 
 This document is not marketing copy. It is a direct technical status report of the IP library under this directory.
 
+> **Coding Standards:** All RTL and HVL must conform to [`doc/CODING_STANDARDS.md`](doc/CODING_STANDARDS.md).
+> Reference style: `units/axis/axis_to_axim_dma/hdl/axis_to_axim_dma.sv`.
+
 ## What This Repository Is
 
 IADTM IP is a mixed-maturity RTL/HVL library organized by protocol and function families under [units](units), with shared tool infrastructure in [inc/tools.mk](inc/tools.mk) and per-unit build entrypoints where available.
