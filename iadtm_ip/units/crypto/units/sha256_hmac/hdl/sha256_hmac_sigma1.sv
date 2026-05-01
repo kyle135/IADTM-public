@@ -6,7 +6,7 @@
 //
 //-----------------------------------------------------------------------------
 `default_nettype none
-module Sigma1
+module sha256_hmac_sigma1
 #(  //--------------------------------------//---------------------------------
     // Parameter(s)                         // Description(s)
     //--------------------------------------//---------------------------------
@@ -40,5 +40,5 @@ module Sigma1
     ror #(N) u_ROR_11(x, 11, z_11);
     ror #(N) u_ROR_25(x, 25, z_25);
 
-endmodule : Sigma1
+endmodule : sha256_hmac_sigma1
 `default_nettype wire

@@ -7,17 +7,13 @@ interface WishBone_if
 (   
     input logic clk_i,
     input logic rst_i
-)
+);
 
-
-
-    logic         clk_i;   // System Clock
-    logic         rst_i;   // Active-High, Synchronous Reset   
     logic [D-1:0] dat_i;   // 64-bit wide input data
     logic [D-1:0] dat_o;   // 64-bit wide ouput data
     logic         tgd_i;   // Data Tag Type
     logic         tgd_o;   // Data Tag Type
-    logic         ack_i    // Ackknowledge
+    logic         ack_i;   // Acknowledge
     logic [A-1:0] addr_o;  // Output Address
     logic         cyc_o;   // Cyle Output
     logic         err_i;   // Error
@@ -41,4 +37,4 @@ interface WishBone_if
     logic         we_i;    // Write Enable
     
 
-endinterface : WishBone
+endinterface : WishBone_if
