@@ -57,10 +57,29 @@ Ports: `clk`, `rstn` (global); read/write address, data, enable signals (not yet
 
 ---
 
+## Pixel Clock Source Strategy
+
+`vga_controller` accepts an external `clk` input — it does **not** instantiate a PLL.
+The correct pixel clock must be generated upstream and routed in:
+
+| Resolution | Refresh | Required pixel clock | FPGA strategy |
+|------------|---------|----------------------|---------------|
+| 640×480    | 60 Hz   | **25.175 MHz**       | Xilinx MMCM/PLL: use `CLKOUT0` with `CLKFBOUT_MULT=20`, `CLKOUT0_DIVIDE=40` off a 50 MHz ref (exact: 25.000 MHz; ≈0.7% error — within monitor tolerance) |
+| 800×600    | 60 Hz   | **40.000 MHz**       | PLL divide of 100 MHz ref ÷ 2.5 — use MMCM fractional divider |
+| 1024×768   | 60 Hz   | **65.000 MHz**       | PLL: 650 MHz VCO ÷ 10 off 100 MHz ref |
+
+**Decision (IADTM boards):**
+- **Xilinx XC7K70T** (Kintex-7): Use `MMCME2_BASE` or `PLLE2_BASE`; feed 200 MHz system clock, configure for 25.175 MHz pixel clock output. Connect `CLKOUT0` → `vga_controller.clk`.
+- **Altera EP4CGX75** (Cyclone IV GX): Use Altera PLL (`altpll`); configure for 25.175 MHz output. Connect PLL `c0` → `vga_controller.clk`.
+
+A PLL wrapper for each board target is to be instantiated at the top level, not inside `vga_controller`, so the controller stays board-agnostic.
+
+---
+
 ## Known Issues / TODO
 
 - [ ] **`vga_controller.sv`**: Implement parameter list, port list, and instantiate `vga_syn_counters` + `vga_pixel_ram`.
 - [ ] **`vga_syn_counters.sv`**: Wrap in a proper module declaration; implement H/V counter logic with sync pulse generation.
 - [ ] **`vga_pixel_ram.sv`**: Complete port list and implement dual-port RAM body.
 - [ ] Verify `bit_map_sequence_item.svh` integrates correctly with the rest of the UVM environment.
-- [ ] Decide on pixel clock source: PLL or direct? Add documentation.
+- [x] Pixel clock source strategy documented above.
