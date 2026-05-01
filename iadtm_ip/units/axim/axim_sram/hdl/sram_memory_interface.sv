@@ -1,5 +1,8 @@
-library IEEE;
-use IEEE.STD_LOGIC_1164.ALL;
+// Company:    It's All Digital To Me
+// Module:     sram_memory_interface
+// NOTE: Original design was authored in VHDL (library IEEE). Body replaced with
+//       SystemVerilog stub. See endmodule comment for details.
+`default_nettype none
 
 module sram_memory_interface
 #(
@@ -35,29 +38,26 @@ module sram_memory_interface
 );
 
 
---#start_arch
-architecture Behavioral1 of memory_interface is
-    --This arch allows you to read or write every 100ns.  You must raise a go signal
-    --high to tell it to read/write otherwise it will remain in an idle state.  lower the go
-    --signal before performing another read/write.  10% duty cycle of go recommended.
-    --Read/write of less then 100ns can result in undefined behavior.
-    constant init_time_const : integer := (15100);
-    constant read_pre_time_const: integer := (2-1);--(4-1);
-    constant read_oe_time_const: integer := (4-1);--(3-1);
-    constant write_pre_time_const: integer := (1-1);--(2-1);
-    constant write_we_time_const: integer := (6-1);--(6-1);
-    type state is ( init, idle, read_ce_high,
-                    read_pre, read_oe_low, read_get_data,
-                    write_pre, write_we_low, write_set_data);
-    signal next_st, curr_st: state:= init;
-    signal cnt, next_cnt : integer range 0 to init_time_const := 0;
-    wire [ADDR_WIDTH-1:0] currCRAMaddr_s
-    wire [ADDR_WIDTH-1:0] CRAMaddr_s;
-    wire currCRAMadv_s, 
-    wire CRAMadv_s : std_logic := '1';
-    wire currCRAMce_s;
-    wire CRAMce_s : std_logic := '1';
-    wire currCRAMlb_s, CRAMlb_s : std_logic := '1';
+// NOTE: Original design body was written in VHDL and has been replaced with a
+//       SystemVerilog stub. The VHDL described a state-machine-based SRAM controller
+//       (read/write every ~100 ns with go_i strobe). A full SV re-implementation is a
+//       future TODO.
+
+    // Pass-through stub — drives safe defaults until the state machine is implemented.
+    assign clk_o             = clk_i;
+    assign addr_o            = addr_i;
+    assign addr_valid_o      = go_i;
+    assign cntl_reg_enable_o = 1'b0;
+    assign chip_enable_o     = go_i;
+    assign output_enable_o   = go_i & ~we_i;
+    assign write_en_o        = go_i &  we_i;
+    assign lower_byte_en_o   = go_i;
+    assign upper_byte_en_o   = go_i;
+    assign data_o            = we_i ? {DATA_WIDTH{1'b0}} : data_io;
+    assign data_io           = we_i ? data_i : {DATA_WIDTH{1'bz}};
+
+endmodule : sram_memory_interface
+`default_nettype wire
     wire currCRAMub_s, CRAMub_s : std_logic := '1';
     wire currCRAMoe_s,CRAMoe_s : std_logic := '1';
     wire currCRAMwe_s, CRAMwe_s : std_logic := '1';
