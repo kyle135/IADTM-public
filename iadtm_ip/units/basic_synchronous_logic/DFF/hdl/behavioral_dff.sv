@@ -42,8 +42,9 @@ module behavioral_dff
                             q   <=  d;
                             q_b <= ~d;
                         end
-                    end : ACTIVE_HIGH_SYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
-                end
+                    end
+                end : ACTIVE_HIGH_SYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
+            end : SYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
             else begin : ASYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
                 if (ACTIVE_LOW_RESET !== 1'b0) begin : ACTIVE_LOW_ASYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
                     always @(posedge clk, negedge rst) begin
@@ -55,9 +56,9 @@ module behavioral_dff
                             q_b <= ~d;
                         end
                     end
-                end : ACTIVE_LOW_SYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
+                end : ACTIVE_LOW_ASYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
                 else if (ACTIVE_LOW_RESET === 1'b0) begin : ACTIVE_HIGH_ASYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
-                    always @(posedge clk) begin
+                    always @(posedge clk, posedge rst) begin
                         if (rst) begin
                             q   <=  RESET_VALUE;
                             q_b <= ~RESET_VALUE;
@@ -65,16 +66,16 @@ module behavioral_dff
                             q   <=  d;
                             q_b <= ~d;
                         end
-                    end : ACTIVE_HIGH_ASYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
-                end
+                    end
+                end : ACTIVE_HIGH_ASYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
             end : ASYNCHRONOUS_RESET_ENABLED_DFF_GENERATION
-        end : 
-        else begin : RESET_ENABLED_DFF_GENERATION
+        end : RESET_ENABLED_DFF_GENERATION
+        else begin : NO_RESET_DFF_GENERATION
             always @(posedge clk) begin
                 q   <=  d;
                 q_b <= ~d;
             end
-        end
+        end : NO_RESET_DFF_GENERATION
     endgenerate
     
 endmodule : behavioral_dff

@@ -11,21 +11,26 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module hand_shake_synchronizer
+#(  //----------------------------------//-----------------------------------------------
+    // Parameters                       // Descriptions
+    //----------------------------------//-----------------------------------------------
+    parameter N = 1                     // Data bus width in bits
+)
 (   //----------------------------------//-----------------------------------------------
     // Inputs for Handshake Interface   // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire src_clk,                // Clock signal
-    input  wire src_rstn,               // Reset signal (active-low)
-    input  wire src_req,                // Request signal
-    input  wire src_dat,                // Input data
+    input  wire          src_clk,                // Clock signal
+    input  wire          src_rstn,               // Reset signal (active-low)
+    input  wire          src_req,                // Request signal
+    input  wire [N-1:0]  src_dat,                // Input data
 
     //----------------------------------//-----------------------------------------------
     // Outputs for Handshake Interface  // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire dst_clk,                // Clock signal for output
-    input  wire dst_rstn,               // Reset signal (active-low)
-    output reg  dst_ack,                // Acknowledge signal
-    output reg  dst_dat                 // Output data
+    input  wire          dst_clk,                // Clock signal for output
+    input  wire          dst_rstn,               // Reset signal (active-low)
+    output wire          dst_ack,                // Acknowledge signal
+    output wire [N-1:0]  dst_dat                 // Output data
 );
 
     //-----------------------------------------------------------------------------------
@@ -40,22 +45,23 @@ module hand_shake_synchronizer
     // Local Nets
     //----------------------------------------------------------------------------------
     // Synchronization registers
-    reg         src_val_r;
-    reg         src_dst_val_r1;
-    reg         src_dst_val_r2;
-    reg         src_dat_r;
-    reg         dst_dat_r;
-    reg         dst_dat_r1;
-    reg         dst_dat_r2;
-    reg         dst_val_r;
-    reg         dst_val_r1;
-    reg         dst_val_r2;
+    reg          src_val_r;
+    reg          src_dst_val_r1;
+    reg          src_dst_val_r2;
+    reg  [N-1:0] src_dat_r;
+    reg  [N-1:0] dst_dat_r;
+    reg  [N-1:0] dst_dat_r1;
+    reg  [N-1:0] dst_dat_r2;
+    reg          dst_val_r;
+    reg          dst_val_r1;
+    reg          dst_val_r2;
+    wire         src_rdy;
 
     //----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //----------------------------------------------------------------------------------
     assign src_rdy = ~src_val_r & ~src_dst_val_r2 & ~src_dst_val_r1;
-    assign dst_val = dst_val_r;
+    assign dst_ack = dst_val_r;
     assign dst_dat = dst_dat_r;
 
     //-----------------------------------------------------------------------------------
@@ -72,8 +78,8 @@ module hand_shake_synchronizer
         src_dst_val_r2 <= src_dst_val_r1;    
     end : DST_TO_SRC_VALID_SYNC
 
-    always_ff @(posedge dst_clk, posedge dst_rst) begin : SRC_TO_DST_VALID_SYNC
-        if (dst_rst) begin
+    always_ff @(posedge dst_clk, negedge dst_rstn) begin : SRC_TO_DST_VALID_SYNC
+        if (!dst_rstn) begin
             dst_val_r1 <= 1'b0;
             dst_val_r2 <= 1'b0;
             dst_val_r  <= 1'b0;
@@ -87,8 +93,8 @@ module hand_shake_synchronizer
         end
     end : SRC_TO_DST_VALID_SYNC
 
-    always_ff @(posedge dst_clk, posedge dst_rst) begin : SRC_TO_SRC_SIGNAL_SYNC
-        if (dst_rst) begin
+    always_ff @(posedge dst_clk, negedge dst_rstn) begin : SRC_TO_DST_DATA_SYNC
+        if (!dst_rstn) begin
             dst_dat_r1 <= {N{1'b0}};
             dst_dat_r2 <= {N{1'b0}};
             dst_dat_r  <= {N{1'b0}};
@@ -98,15 +104,16 @@ module hand_shake_synchronizer
             dst_dat_r2 <= dst_dat_r1;
             dst_dat_r  <= dst_dat_r2;
         end
-    end : SRC_TO_SRC_SIGNAL_SYNC
-   
-    always_ff @(posedge src_clk, posedge src_rst)
-        if      (src_rst)        src_dat_r <= {N{1'b0}};
-        else if (src_val)        src_dat_r <= src_dat;
+    end : SRC_TO_DST_DATA_SYNC
 
-    always_ff @(posedge src_clk, posedge src_rst) begin
-        if      (src_rst)        src_val_r <= 1'b0;
-        else if (src_val)        src_val_r <= src_val;
+    always_ff @(posedge src_clk, negedge src_rstn) begin
+        if      (!src_rstn)      src_dat_r <= {N{1'b0}};
+        else if (src_req)        src_dat_r <= src_dat;
+    end
+
+    always_ff @(posedge src_clk, negedge src_rstn) begin
+        if      (!src_rstn)      src_val_r <= 1'b0;
+        else if (src_req)        src_val_r <= src_req;
         else if (src_dst_val_r2) src_val_r <= 1'b0;
     end
 
