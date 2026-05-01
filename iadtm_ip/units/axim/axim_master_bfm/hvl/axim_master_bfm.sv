@@ -53,7 +53,7 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
     logic           axim_awready;       // Ready for AXI Write Response
     logic           axim_awvalid;       // AXI Source address is valid
     logic [AXA-1:0] axim_awaddr;        // AXI Write Address
-    logic [AXS-1:0] axim_awlen;         // AXI Write Burst Length
+    logic [AXL-1:0] axim_awlen;         // AXI Write Burst Length
     logic [AXS-1:0] axim_awsize;        // AXI Write Burst Size
     logic [AXT-1:0] axim_awburst;       // AXI Write Burst Type
     logic           axim_awlock;        // AXI Lock Type
@@ -89,9 +89,40 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
     //
     semaphore       token;
     //---------------------------------------------------------------------------------------------
-    // Modports    
+    // Modports
     //---------------------------------------------------------------------------------------------
-
+    // AXI4 Master driver — drives all master-side outputs, samples slave responses
+    modport driver_mp (
+        input  axim_clk, axim_rst,
+        // Write address channel
+        output axim_awvalid, axim_awaddr, axim_awprot, axim_awlen, axim_awsize, axim_awburst,
+               axim_awlock, axim_awcache, axim_awid,
+        input  axim_awready,
+        // Write data channel
+        output axim_wvalid, axim_wdata, axim_wstrb, axim_wlast,
+        input  axim_wready,
+        // Write response channel
+        output axim_bready,
+        input  axim_bvalid, axim_bresp,
+        // Read address channel
+        output axim_arvalid, axim_araddr, axim_arprot, axim_arlen, axim_arsize, axim_arburst,
+               axim_arlock, axim_arcache, axim_arid,
+        input  axim_arready,
+        // Read data/response channel
+        output axim_rready,
+        input  axim_rvalid, axim_rdata, axim_rresp, axim_rlast
+    );
+    // Passive monitor — observes all channels read-only
+    modport monitor_mp (
+        input  axim_clk, axim_rst,
+        input  axim_awvalid, axim_awaddr, axim_awprot, axim_awlen, axim_awsize, axim_awburst,
+               axim_awlock, axim_awcache, axim_awid, axim_awready,
+        input  axim_wvalid,  axim_wdata,  axim_wstrb,  axim_wlast,  axim_wready,
+        input  axim_bready,  axim_bvalid, axim_bresp,
+        input  axim_arvalid, axim_araddr, axim_arprot, axim_arlen,  axim_arsize, axim_arburst,
+               axim_arlock,  axim_arcache, axim_arid,  axim_arready,
+        input  axim_rready,  axim_rvalid, axim_rdata,  axim_rresp,  axim_rlast
+    );
 
     //---------------------------------------------------------------------------------------------
     // Assertions
@@ -205,7 +236,6 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
         axim_arvalid <= VALID;              // Indicate the address is valid.
         // Read Data/Response Interface     //-----------------------------------------------------
         axim_rready <= NOT_READY;           // Ready for read data and response.
-        axim_rresp  <= {AXR{1'b0}};         // Clear the read response.
         while (axim_arready !== 1'b1) @(posedge axim_clk);
         @(posedge axim_clk);                // Wait for the address to be accepted.
         // DATA/RESPONSE PHASE DATA/RESPONSE PHASE DATA/RESPONSE PHASE DATA/RESPONSE PHASE DATA/RES
@@ -215,7 +245,6 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
         // Read Data/Response Interface     //-----------------------------------------------------
         axim_araddr <= {AXA{1'b0}};         // Assign the address to be read.
         axim_rready <= READY;               // Ready for read data and response.
-        axim_rresp  <= {AXR{1'b0}};         // Send OK message
         while (axim_rvalid !== 1'b1) @(posedge axim_clk);
         @(posedge axim_clk);                 // Wait for the read data to be valid.
         rdata <= axim_rdata;                // Read data is assigned to the output.
@@ -232,7 +261,7 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
 
     task axi4_burst_read;
         input  reg [AXA-1:0] raddr;          // Read address
-        input  reg [AXS-1:0] rlen;           // Read burst length
+        input  reg [AXL-1:0] rlen;           // Read burst length (AXI4 ARLEN field)
         input  reg [80*8-1:0] rname;         // Register name
         output reg [AXD-1:0] rdata[];        // Read data
         integer i;
@@ -269,7 +298,7 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
 
     task axi4_burst_write;
         input  reg [AXA-1:0] waddr;          // Write address
-        input  reg [AXS-1:0] wlen;           // Write burst length
+        input  reg [AXL-1:0] wlen;           // Write burst length (AXI4 AWLEN field)
         input  reg [80*8-1:0] wname;         // Register name
         input  reg [AXD-1:0] wdata[];        // Write data
         integer i;
