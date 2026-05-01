@@ -9,10 +9,10 @@ module clock_generator	(
 	parameter	DUTY_CYCLE		= 50;											// Time the clock is high/low (in percentage)
 
 	real	clock_period		= 1.0/( FREQUENCY * 1e3 ) * 1e9;				// Convert to ns.
-	real	positive_duty_cycle	= DUTY_CYCLE/100.0 & clock_period;				//
+	real	positive_duty_cycle	= DUTY_CYCLE/100.0 * clock_period;				//
 	real	negative_duty_cycle	= (100.0 - DUTY_CYCLE)/100.0 * clock_period;	//
 	real	quarter_cycle		= clock_period / 4;								//
-	real	clock_phase			= quarter * PHASE_OFFSET/90;
+	real	clock_phase			= quarter_cycle * PHASE_OFFSET/90;
 
 	reg		start_clk;
 
@@ -27,8 +27,8 @@ initial begin
 end
 
 initial begin
-	clk			<= 1'b0;
-	start_clk	<= 1'0;
+	clock		<= 1'b0;
+	start_clk	<= 1'b0;
 end
 
 
