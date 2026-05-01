@@ -97,7 +97,7 @@ present at initial baseline but have since been resolved in the codebase.
 | P0 | `system_controller_unit/clock_generator` | `clock_generator.sv` | `&` instead of `*`; `quarter` undefined | ✅ Fixed |
 | P0 | `wishbone` | `wish_bone_interface.sv` | `clk_i`/`rst_i` declared twice | ✅ Fixed |
 | P1 | `crypto/sha256_hmac` | `sha256_hmac_sigma1.sv` | Module named `Sigma1` — does not follow naming convention; rename to `sha256_hmac_sigma1` | ✅ Fixed |
-| P1 | `axim/axim_spi` | `axim_spi_master.sv` | Self-documented as "write/read operations not fully implemented" — incomplete state machine | ❌ Open |
+| P1 | `axim/axim_spi` | `axim_spi_master.sv` | Self-documented as "write/read operations not fully implemented" — incomplete state machine | ✅ Fixed |
 
 ---
 
