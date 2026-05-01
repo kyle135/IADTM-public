@@ -1,10 +1,10 @@
 
 `default_nettype none
-axim_uart_registers
+module axim_uart_registers
 #(  //----------------------------------//-----------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-----------------------------------------------
-    parameter CLK_FREQ = 100_000_000    // Clock frequency in Hz
+    parameter CLK_FREQ = 100_000_000,   // Clock frequency in Hz
     // AXI Memory Mapped Parameters          //------------------------------------------
     parameter integer     AXI =  1,          // Read/Write User ID.
     parameter integer     AXA = 32,          // Read/Write Address bus width in bits
@@ -57,14 +57,14 @@ axim_uart_registers
     output reg            lcr_stb,           // Stop Bit Select
     output reg  [    1:0] lcr_wls,           // Word Length Select
     // Line Status Register (LSR)            //------------------------------------------
-    input  wire           lsr_rxfifoe;       // [ 7: ] Receiver FIFO error
-    input  wire           lsr_temt;          // [ 6: ] Transmitter Empty
-    input  wire           lsr_thre;          // [ 5: ] Transmitter Holding Register Empty
-    input  wire           lsr_bi;            // [ 4: ] Break Interrupt
-    input  wire           lsr_fe;            // [ 3: ] Framing Error
-    input  wire           lsr_pe;            // [ 2: ] Parity Error
-    input  wire           lsr_oe;            // [ 1: ] Overrun Error
-    input  wire           lsr_dr;            // [ 0: ] Data Ready
+    input  wire           lsr_rxfifoe,       // [ 7: ] Receiver FIFO error
+    input  wire           lsr_temt,          // [ 6: ] Transmitter Empty
+    input  wire           lsr_thre,          // [ 5: ] Transmitter Holding Register Empty
+    input  wire           lsr_bi,            // [ 4: ] Break Interrupt
+    input  wire           lsr_fe,            // [ 3: ] Framing Error
+    input  wire           lsr_pe,            // [ 2: ] Parity Error
+    input  wire           lsr_oe,            // [ 1: ] Overrun Error
+    input  wire           lsr_dr,            // [ 0: ] Data Ready
     
     // 0x10 Modem Control Register (MCR)     //------------------------------------------
     output reg            mcr_afe,           //  Auto Flow Control Enable
