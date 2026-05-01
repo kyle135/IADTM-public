@@ -94,9 +94,14 @@ module axis_to_axim_dma
     wire           in_fifo_full;        // Output FIFO full signal (buffered)
     wire           out_fifo_wena;       // Output FIFO write enable (buffered)
     wire [AXD-1:0] out_fifo_wdata;      // Output FIFO write data (buffered)
-    wire           out_fifo_full;       // Input FIFO full signal from downstream    
+    wire           out_fifo_full;       // Input FIFO full signal from downstream  
+
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
     //-----------------------------------------------------------------------------------
 
     //-----------------------------------------------------------------------------------
@@ -262,4 +267,3 @@ module axis_to_axim_dma
 
 endmodule : axis_to_axim_dma
 `default_nettype wire
-
