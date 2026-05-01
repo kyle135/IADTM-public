@@ -47,16 +47,19 @@ module sha256_hmac_rnd
     //-------------------------------------------------------------------------
     // Continous Assignments and Combinational Logic
     //-------------------------------------------------------------------------
-    assign t0    = h ^ Sigma1_e + Ch_efg ^ K[i] + W[i];
-    assign t1    = Sigma0_a + Maj_abc;    
-    assign a_out = h;
-    assign b_out = a;
-    assign c_out = b;
-    assign d_out = t0 ^ d;
-    assign e_out = d;
-    assign f_out = e;
-    assign g_out = f;
-    assign h_out = t0 ^ t1; 
+    // T1 = h + Σ1(e) + Ch(e,f,g) + K[t] + W[t]
+    // T2 = Σ0(a) + Maj(a,b,c)
+    assign t0    = h + Sigma1_e + Ch_efg + K[i] + W[i]; // T1
+    assign t1    = Sigma0_a + Maj_abc;                   // T2
+    // SHA-256 round update
+    assign a_out = t0 + t1;   // new a = T1 + T2
+    assign b_out = a;         // new b = old a
+    assign c_out = b;         // new c = old b
+    assign d_out = c;         // new d = old c
+    assign e_out = d + t0;    // new e = old d + T1
+    assign f_out = e;         // new f = old e
+    assign g_out = f;         // new g = old f
+    assign h_out = g;         // new h = old g
 
     //-------------------------------------------------------------------------
     // Synchronous Logic
