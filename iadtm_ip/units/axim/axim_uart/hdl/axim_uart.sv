@@ -8,7 +8,7 @@
 // https://www.electronicshub.org/rs232-protocol-basics/
 // https://www.analog.com/en/resources/analog-dialogue/articles/uart-a-hardware-communication-protocol.html
 
-https://tldp.org/HOWTO/Serial-HOWTO.html
+// https://tldp.org/HOWTO/Serial-HOWTO.html
 
 
 `default_nettype none
