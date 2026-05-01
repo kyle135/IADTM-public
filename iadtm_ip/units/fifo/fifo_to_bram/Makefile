@@ -17,7 +17,7 @@ TOP_NAME                := fifo_to_bram
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
-include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
+-include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients
 #----------------------------------------------------------------------------------------
