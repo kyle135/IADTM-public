@@ -25,12 +25,17 @@ UVM testbenches import `floating_point_hvl_pkg` and use a DPI-C reference model
 
 ## Shared Parameters
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `M` | 12 | Mantissa width in bits |
-| `E` | — | Exponent width (inferred from struct) |
+The floating-point format follows **IEEE 754-2019** (confirmed). Three precisions
+are defined in `floating_point_hdl_pkg.sv`:
 
-The floating-point format is a custom packed struct (not IEEE 754 unless verified otherwise).
+| Struct | Total bits | sign | exponent | mantissa | Exponent bias |
+|--------|-----------|------|----------|----------|---------------|
+| `fp32_s`  |  32 |  1 |  8 bits | 23 bits | 127     |
+| `fp64_s`  |  64 |  1 | 11 bits | 52 bits | 1 023   |
+| `fp128_s` | 128 |  1 | 15 bits |112 bits | 16 383  |
+
+Field order in the packed struct (MSB→LSB): `{sign, exponent, mantissa}`.
+For normal numbers the leading `1` of the mantissa is implied (not stored).
 
 ---
 

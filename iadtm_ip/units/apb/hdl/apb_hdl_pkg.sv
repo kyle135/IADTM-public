@@ -65,4 +65,14 @@ package apb_hdl_pkg;
         } apb_protection_s;             //
     } apb_protection_t;
 
+    // PSTRB — Write byte-enable strobe (APB4, §2.4)
+    //   One bit per byte lane of PWDATA.  Only drives meaning during a write
+    //   transfer; must be tied to all-1s ('1) when the data bus is 8 bits wide.
+    //   Width = DATA_WIDTH / 8.  Default here matches the most common 32-bit APB.
+    //   [3] : PWDATA[31:24] lane enable
+    //   [2] : PWDATA[23:16] lane enable
+    //   [1] : PWDATA[15: 8] lane enable
+    //   [0] : PWDATA[ 7: 0] lane enable
+    typedef logic [3:0] apb_strobe_t;   // Default: 32-bit PWDATA → 4 byte lanes
+
 endpackage : apb_hdl_pkg
