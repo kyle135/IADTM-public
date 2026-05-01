@@ -78,7 +78,7 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
     logic [AXL-1:0] axim_arlen;         // AXI Read Burst Length
     logic [AXS-1:0] axim_arsize;        // AXI Read Burst Size
     logic [AXT-1:0] axim_arburst;       // AXI Read Burst Type
-    logic [AXP-1:0] axim_arlock;        // AXI Lock Type
+    logic           axim_arlock;        // AXI Read Lock Type (AXI4: 1-bit; 0=Normal, 1=Exclusive)
     logic [AXC-1:0] axim_arcache;       // AXI Cache Type
     logic           axim_rlast;         // AXI Read Last
     // AXI Read Response/Data Phase     //---------------------------------------------------------
@@ -145,24 +145,37 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
     begin
         token = new(1);
         token.get();
-        // Write Address Interface          //-------------------------------------------
+        // Write Address Channel          //-------------------------------------------
+        axim_awid    <= {AXI{1'b0}};        // AXI Write User ID
         axim_awaddr  <= {AXA{1'b0}};        // AXI Write Address
-        axim_awprot  <= {AXP{1'b0}};        // AXI Protected Region
-        axim_awvalid <= INVALID;             // AXI The address is valid
-        // Write Data Interface             //-------------------------------------------
+        axim_awlen   <= {AXL{1'b0}};        // AXI4-Lite: single beat (len=0)
+        axim_awsize  <= 3'b010;             // AXI4-Lite: 4-byte transfer
+        axim_awburst <= AXI_BURST_TYPE_INCR;// AXI4-Lite: INCR burst
+        axim_awlock  <= 1'b0;               // AXI Normal access
+        axim_awcache <= {AXC{1'b0}};        // AXI Non-bufferable
+        axim_awprot  <= {AXP{1'b0}};        // AXI Unprivileged, secure, data
+        axim_awvalid <= INVALID;            // AXI Write address not yet valid
+        // Write Data Channel               //-------------------------------------------
         axim_wdata   = {AXD{1'b0}};         // AXI Write Data is null
-        axim_wstrb   = {AXB{1'b0}};         // No bytes will be selected yet.
-        axim_wlast   = FALSE;                // This is not the last AXI write.
-        axim_wvalid  = INVALID;              // AXI Write Data is not valid
-        // Write Response Interface         //-------------------------------------------
-        axim_bready  = NOT_READY;            // Ready for AXI Write Response
-        // Read Address Phase               //-------------------------------------------
+        axim_wstrb   = {AXB{1'b0}};         // No bytes selected yet
+        axim_wlast   = FALSE;               // Not the last beat
+        axim_wvalid  = INVALID;             // AXI Write Data not valid
+        // Write Response Channel           //-------------------------------------------
+        axim_bready  = NOT_READY;           // Not ready for write response
+        // Read Address Channel             //-------------------------------------------
+        axim_arid    <= {AXI{1'b0}};        // AXI Read User ID
         axim_araddr  = {AXA{1'b0}};         // AXI Read Address
-        axim_arprot  = {AXP{1'b0}};         // AXI Read Address Protection
-        axim_arvalid = INVALID;              // AXI Read Address is Valid
-        axim_rready  = NOT_READY;            //
-        @(posedge axim_clk);                 // Wait a clock cycle for values to be driven.
-        token.put();                        // Put the token back in the semaphore bucket.
+        axim_arlen   <= {AXL{1'b0}};        // AXI4-Lite: single beat
+        axim_arsize  <= 3'b010;             // AXI4-Lite: 4-byte transfer
+        axim_arburst <= AXI_BURST_TYPE_INCR;// AXI4-Lite: INCR burst
+        axim_arlock  <= 1'b0;               // AXI Normal access
+        axim_arcache <= {AXC{1'b0}};        // AXI Non-bufferable
+        axim_arprot  = {AXP{1'b0}};         // AXI Unprivileged, secure, data
+        axim_arvalid = INVALID;             // AXI Read Address not valid
+        // Read Data/Response Channel       //-------------------------------------------
+        axim_rready  = NOT_READY;           // Not ready for read data
+        @(posedge axim_clk);                // Wait one cycle for values to propagate
+        token.put();                        // Return mutex token
     end
     endtask : initialize_interface
 
@@ -197,7 +210,7 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
         // Write Data Interface             //-----------------------------------------------------
         axim_wvalid  <= VALID;              // AXI write data valid
         axim_wdata   <= wdata;              // AXI write data
-        axim_wstrb   <= {AXB{1'b1}};        // AXI write data strobe
+        axim_wstrb   <= {AXB{1'b1}};        // AXI write data strobe (all byte lanes enabled)
         // Write Response Phase             //-----------------------------------------------------
         axim_bready  <= NOT_READY;          //
         while (axim_awready !== 1'b1) @(posedge axim_clk);

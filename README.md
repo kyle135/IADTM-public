@@ -167,10 +167,10 @@ present at initial baseline but have since been resolved in the codebase.
 |---|------|--------|
 | 1 | `asynchronous_fifo_filelist.mk`: counter dependency path `Counter/inc/Counter_filelist.mk` | ✅ Fixed — updated to `counter/inc/counter_filelist.mk` |
 | 2 | `WhisboneArbiter` directory typo (missing `h`) | ✅ Already `WishboneArbiter` on disk |
-| 3 | `axim/axim_master_bfm`: audit interface for completeness of all AXI4-Lite channel signals and read/write task implementations | ❌ |
+| 3 | `axim/axim_master_bfm`: audit interface for completeness of all AXI4-Lite channel signals and read/write task implementations | ✅ Fixed — all 5 channels present; fixed `axim_arlock` width (3→1 bit), `{AXS{...}}` strobe bug → `{AXB{...}}`; added full signal init in `initialize_interface` |
 | 4 | `run_uvm_units.sh`: convert CRLF to LF, make executable | ✅ Fixed |
 | 5 | `basic_synchronous_logic/Counter` + `Counters` merged → `counter`; `DFF` → `dff`; `Synchronizer` → `synchronizer` | ✅ Fixed — all paths updated |
-| 6 | `math/FloatingPoint` vs `math/floating_point` — decide: consolidate or remove the empty `FloatingPoint` directory | ❌ |
+| 6 | `math/FloatingPoint` vs `math/floating_point` — decide: consolidate or remove the empty `FloatingPoint` directory | ✅ Fixed — `FloatingPoint/` was never tracked in git; only `floating_point/` exists |
 
 ---
 
