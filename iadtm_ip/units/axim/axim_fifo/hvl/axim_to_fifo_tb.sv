@@ -305,9 +305,6 @@ module axim_to_fifo_tb();
         $finish();
     end
 endmodule : axim_to_fifo_tb
-                // Timeout logic can be added here if needed
-                #100us; // Example timeout after 100us
-                $display("axim_to_fifo_tb: Timeout reached, terminating testbench.");  
                 $finish(); // Terminate testbench
             end
         join
