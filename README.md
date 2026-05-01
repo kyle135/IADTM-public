@@ -71,9 +71,9 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 | 2 | Build system: VIP `include` → `-include` (optional) for `axis_to_fifo`, `cache`, `fifo_to_axim`, `fifo_to_axis`, `fifo_to_bram`, `memory` Makefiles |
 | 3 | Build system: HVL directory variables and `ALL_VERILOG_HVL_FILES` added to `fifo_to_axim`, `fifo_to_axis`, `fifo_to_bram`, `simple_dual_port_memory`, `true_dual_port_memory`, `hand_shake_synchronizer`, `two_stage_synchronizer` filelists |
 | 4 | `axis/axis_to_axim_dma`: testbench complete — AXI4 slave model (AW/W/B), 4-burst directed test, back-pressure via `wready` |
-| 5 | `graphics/SpriteEngine`: testbench rewritten — Wishbone B3 BFM tasks, combinational stub DUT, full test sequence with poll loop |
-| 6 | `basic_synchronous_logic/Counter`: new `counter_tb.sv` covering `counter` and `behaviouralPointer_xN` |
-| 7 | `basic_synchronous_logic/Synchronizer/two_stage_synchronizer`: new `two_stage_synchronizer_tb.sv` |
+| 5 | `graphics/sprite_engine` (was `SpriteEngine`): renamed to snake_case; testbench in `hvl/sprite_engine_tb.sv` — Wishbone B3 BFM tasks, combinational stub DUT, full test sequence with poll loop |
+| 6 | `basic_synchronous_logic/counter` (was `Counter`): new `counter_tb.sv` covering `counter` and `binary_behavioral_counter` |
+| 7 | `basic_synchronous_logic/synchronizer/two_stage_synchronizer` (was `Synchronizer`): new `two_stage_synchronizer_tb.sv` |
 | 8 | `basic_synchronous_logic/edge_detect`: new `edge_detect_tb.sv` for both behavioural modules |
 | 9 | `display/vga`: `bit_map_sequence_item.svh` fully rewritten — correct UVM class, 11 constraints, `do_copy`/`do_compare`/`convert2string` |
 | 10 | README.md added for ~40 units (all audited units now documented) |
@@ -123,7 +123,7 @@ present at initial baseline but have since been resolved in the codebase.
 | P2 | `crypto/sha256_hmac` | `sha256_hmac_w.sv` (`SHA256MAC_W`) | Empty parameter list and port list — implement message schedule |
 | P3 | `avalon/avalon_memory_mapped` | — | No HDL files exist at all |
 | P3 | `avalon/avalon_stream` | — | No HDL files exist at all |
-| P3 | `fifo/fifo_read_buffer` | `hdl/fifo_read_buffer.sv` | Renamed from `FIFOReadBuffer` (snake_case); HDL complete — testbench missing |
+| P3 | `fifo/fifo_read_buffer` | — | Placeholder files removed; HDL implementation pending (directory + files deleted) |
 | P3 | `ethernet` | — | No `hdl/` directory — HVL only, no RTL |
 
 ---
@@ -218,15 +218,15 @@ present at initial baseline but have since been resolved in the codebase.
 | ⚠️ C — Buggy | `axim/axim_sram` | VHDL preamble in `.sv` file |
 | ⚠️ C — Buggy | `axim/axim_spi` | Incomplete state machine (self-documented) |
 | ⚠️ C — Buggy | `basic_synchronous_logic/toggle_dff` | Double-colon parse error |
-| ⚠️ C — Buggy | `basic_synchronous_logic/DFF` | Generate block label mismatch |
-| ⚠️ C — Buggy | `basic_synchronous_logic/Synchronizer/hand_shake_synchronizer` | Multiple port/body mismatches |
-| ⚠️ C — Buggy | `basic_synchronous_logic/Counter` (`gray_code_counter`) | Undefined param/port |
+| ⚠️ C — Buggy | `basic_synchronous_logic/dff` | Generate block label mismatch |
+| ⚠️ C — Buggy | `basic_synchronous_logic/synchronizer/hand_shake_synchronizer` | Multiple port/body mismatches |
+| ⚠️ C — Buggy | `basic_synchronous_logic/counter` (`gray_code_counter`) | Undefined param/port |
 | ⚠️ C — Buggy | `system_controller_unit` | Missing port list parens |
 | ⚠️ C — Buggy | `system_controller_unit/clock_generator` | Wrong operator, undefined variable |
 | ⚠️ C — Buggy | `wishbone` (interface) | Duplicate signal declarations |
-| ❌ D — Placeholder | `basic_synchronous_logic/DFF` | Empty files |
+| ❌ D — Placeholder | `basic_synchronous_logic/dff` | Empty files |
 | ❌ D — Placeholder | `basic_synchronous_logic/shift_register` | Truncated port list, no body |
-| ❌ D — Placeholder | `basic_synchronous_logic/Counter` (structural/gray) | Empty or broken |
+| ❌ D — Placeholder | `basic_synchronous_logic/counter` (structural/gray) | Empty or broken |
 | ❌ D — Placeholder | `axim/axim_gpio` | Empty skeleton |
 | ❌ D — Placeholder | `display/hdmi` | Empty |
 | ❌ D — Placeholder | `display/display_port` | Empty skeleton |
@@ -235,7 +235,8 @@ present at initial baseline but have since been resolved in the codebase.
 | ❌ D — Placeholder | `crypto/sha256_hmac` (top + W) | Empty port lists |
 | ❌ D — Placeholder | `avalon/avalon_memory_mapped` | No HDL at all |
 | ❌ D — Placeholder | `avalon/avalon_stream` | No HDL at all |
-| 🔧 B — Functional, debt | `fifo/fifo_read_buffer` | HDL complete; testbench missing |
+| ❌ D — Placeholder | `fifo/fifo_read_buffer` | Placeholder files removed; HDL implementation pending |
+| ❌ D — Placeholder | `graphics/sprite_engine` | HDL stub only (`sprite_engine.sv` empty); TB present |
 | ❌ D — Placeholder | `ethernet` | No `hdl/` directory |
 
 ---
