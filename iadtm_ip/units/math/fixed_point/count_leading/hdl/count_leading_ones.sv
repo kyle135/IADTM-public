@@ -76,7 +76,7 @@ module count_leading_ones                 //
             6'b100011: assemble_x3_pairs = 4'b0111;
             6'b100010: assemble_x3_pairs = 4'b0110;
             6'b100001: assemble_x3_pairs = 4'b0101;
-            6'b1000??: assemble_x3_pairs = 4'b0100;
+            6'b100000: assemble_x3_pairs = 4'b0100;
             6'b011???: assemble_x3_pairs = 4'b0011;
             6'b010???: assemble_x3_pairs = 4'b0010;
             6'b001???: assemble_x3_pairs = 4'b0001;

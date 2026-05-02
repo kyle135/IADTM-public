@@ -82,6 +82,7 @@ module ahb_arbiter
         input [NB-1:0]  last
     );
         integer i;
+        integer tmp;
         reg [NB-1:0] candidate;
         reg found;
     begin
@@ -89,7 +90,8 @@ module ahb_arbiter
         found = 1'b0;
         for (i = 0; i < N; i = i + 1) begin
             if (!found) begin
-                candidate = (last + 1 + i) % N;
+                tmp = (last + 1 + i) % N;
+                candidate = tmp[NB-1:0];
             end
             if (!found && req[candidate]) begin
                 next_grant = candidate;
