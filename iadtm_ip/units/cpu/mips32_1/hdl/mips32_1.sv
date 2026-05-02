@@ -216,7 +216,7 @@ module mips32_1
     logic rd_branch_zero;
 
     always_comb begin
-        case (Op_t'(rd_instruction[31:26]))
+        case (rd_instruction[31:26])
             BEQ,  BEQL:  rd_branch_zero = (fwd_a_dat == fwd_b_dat);
             BNE,  BNEL:  rd_branch_zero = (fwd_a_dat != fwd_b_dat);
             BLEZ, BLEZL: rd_branch_zero = ($signed(fwd_a_dat) <= 0);
@@ -233,8 +233,8 @@ module mips32_1
 
     // Coprocessor move decode (MFC/MTC subset for integration)
     wire [4:0] rd_cop_rs = rd_instruction[25:21];
-    assign rd_is_cop0    = rd_instruction_valid && (Op_t'(rd_op) == COP0);
-    assign rd_is_cop1    = rd_instruction_valid && (Op_t'(rd_op) == COP1);
+    assign rd_is_cop0    = rd_instruction_valid && (rd_op == COP0);
+    assign rd_is_cop1    = rd_instruction_valid && (rd_op == COP1);
     assign rd_is_mfc0    = rd_is_cop0 && (rd_cop_rs == 5'b00000);
     assign rd_is_mtc0    = rd_is_cop0 && (rd_cop_rs == 5'b00100);
     assign rd_is_mfc1    = rd_is_cop1 && (rd_cop_rs == 5'b00000);

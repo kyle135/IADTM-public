@@ -35,7 +35,7 @@ module fixed_point_add_subtract
     // Parameter(s)                             // Descriptions
     //------------------------------------------//----------------------------------------
     parameter int    D   = 32,                  // Datapath width in bits
-    parameter string TOP = "ripple_carry_add"     // Adder architecture selector
+    parameter TOP = "ripple_carry_add"     // Adder architecture selector
 )  (//----------------------------------//-----------------------------------------------
     // Controls                         // Direction, Size & Descriptions
     //----------------------------------//-----------------------------------------------
