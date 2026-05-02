@@ -19,8 +19,7 @@ set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
 # HDL Source Files
 # ------------------------------------------------------------------------------
 
-# Import CPU/peripheral RTL source list from the XCK70T Vivado manifest.
-source cpu_periph_from_xck70t.tcl
+# All CPU/peripheral RTL source files are listed directly below (lines 397+).
 
 # ------------------------------------------------------------------------------
 # IP Source Files (QIP)
@@ -443,6 +442,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mi
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/packages/direct_mapped_cache_controller_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/hdl/ahb_direct_mapped_cache.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/multiply/hdl/multiply.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/program_counter/hdl/program_counter.sv
