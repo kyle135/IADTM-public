@@ -35,7 +35,7 @@ module add
     // Parameters                                // Descriptions
     //-------------------------------------------//----------------------------
     parameter integer   D     = 32,              // Datapath width in bits
-    parameter string    TOP   = "ripple_carry_add" //
+    parameter TOP   = "ripple_carry_add" //
 )  (//-------------------------------------------//----------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//----------------------------

@@ -59,14 +59,14 @@ module instruction_decoder
     //---------------------------------------------------------------------------------------------
     // Local Signals
     //---------------------------------------------------------------------------------------------
-    Op_t   if_op;
-    Func_t if_func;
+    logic [5:0] if_op;
+    logic [5:0] if_func;
 
     //---------------------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //---------------------------------------------------------------------------------------------
-    assign if_op    = Op_t'(if_instruction[`OP_LOC]);
-    assign if_func  = Func_t'(if_instruction[`FUNC_LOC]);
+    assign if_op    = if_instruction[`OP_LOC];
+    assign if_func  = if_instruction[`FUNC_LOC];
     assign if_flush = rd_flush;
     assign if_stall = rd_stall;
 

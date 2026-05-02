@@ -18,7 +18,7 @@ module multiply
     //-----------------------------//------------------------------------------
     parameter integer D   = 32,    // Data path width in bits
     parameter integer R   = 2*D,   // Result width in bits
-    parameter string  TOP = "RTL"  // Modeling Technique
+    parameter TOP = "RTL"  // Modeling Technique
 )  (//-----------------------------//------------------------------------------
     // Inputs                      // Description(s)
     //-----------------------------//------------------------------------------
