@@ -30,7 +30,7 @@ module fixed_point_divide
     //---------------------------------------//------------------------------------------
     parameter integer D   = 32,              // Data Path width in bits.
     parameter integer R   = 2*D,              // Result width for division
-    parameter string  TOP = "RTL"            // Modeling Technique
+    parameter TOP = "RTL"            // Modeling Technique
 )  (//---------------------------------------//------------------------------------------
     // Inputs                                // Descriptions
     //---------------------------------------//------------------------------------------
