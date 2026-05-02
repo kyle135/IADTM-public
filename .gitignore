@@ -10,3 +10,4 @@ qmegawiz_errors_log.txt
 *_iverilog.log
 *_vvp.log
 
+syn/out/
