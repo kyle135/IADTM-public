@@ -85,24 +85,16 @@ module alu
     wire         muldiv_gpr_l_val, addsub_gpr_l_val, logical_gpr_l_val, shift_gpr_l_val, count_gpr_l_val, compare_gpr_l_val;
     wire         muldiv_gpr_o_val, addsub_gpr_o_val, logical_gpr_o_val, shift_gpr_o_val, count_gpr_o_val, compare_gpr_o_val;
     wire         muldiv_gpr_z_val, addsub_gpr_z_val, logical_gpr_z_val, shift_gpr_z_val, count_gpr_z_val, compare_gpr_z_val;
-    wire [  5:0] block_gpr_a_val;
-    wire [  5:0] block_gpr_b_val;
     wire [  5:0] block_gpr_c_val;
     wire [  5:0] block_gpr_h_val;
     wire [  5:0] block_gpr_l_val;
-    wire [  5:0] block_gpr_o_val;
-    wire [  5:0] block_gpr_z_val;
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic
     //-----------------------------------------------------------------------------------
-    assign block_gpr_a_val = {muldiv_gpr_a_val, addsub_gpr_a_val, logical_gpr_a_val, shift_gpr_a_val, count_gpr_a_val, compare_gpr_a_val};
-    assign block_gpr_b_val = {muldiv_gpr_b_val, addsub_gpr_b_val, logical_gpr_b_val, shift_gpr_b_val, count_gpr_b_val, compare_gpr_b_val};
     assign block_gpr_c_val = {muldiv_gpr_c_val, addsub_gpr_c_val, logical_gpr_c_val, shift_gpr_c_val, count_gpr_c_val, compare_gpr_c_val};
     assign block_gpr_h_val = {muldiv_gpr_h_val, addsub_gpr_h_val, logical_gpr_h_val, shift_gpr_h_val, count_gpr_h_val, compare_gpr_h_val};
     assign block_gpr_l_val = {muldiv_gpr_l_val, addsub_gpr_l_val, logical_gpr_l_val, shift_gpr_l_val, count_gpr_l_val, compare_gpr_l_val};
-    assign block_gpr_o_val = {muldiv_gpr_o_val, addsub_gpr_o_val, logical_gpr_o_val, shift_gpr_o_val, count_gpr_o_val, compare_gpr_o_val};
-    assign block_gpr_z_val = {muldiv_gpr_z_val, addsub_gpr_z_val, logical_gpr_z_val, shift_gpr_z_val, count_gpr_z_val, compare_gpr_z_val};
     
     //-----------------------------------------------------------------------------------
     // Synchronous Logic

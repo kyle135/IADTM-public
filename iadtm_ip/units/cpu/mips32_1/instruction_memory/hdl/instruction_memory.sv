@@ -80,7 +80,6 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     // Pipeline registers
     //-----------------------------------------------------------------------------------
-    logic [A-1:0] addr_r;              // Latched fetch address (for diagnostics / debug)
     logic         flush_pending_r;     // Flush arrived while fetch in-flight
     logic         instr_valid_r;       // Registered instruction-valid
     logic [D-1:0] instr_r;            // Hold register for fetched instruction
@@ -132,14 +131,9 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     always_ff @(posedge clk or negedge rstn) begin : p_capture
         if (~rstn) begin
-            addr_r          <= {A{1'b0}};
             flush_pending_r <= 1'b0;
         end
         else begin
-            // Capture address when starting a new fetch
-            if (state_r == S_IDLE && state_next == S_ADDR)
-                addr_r <= program_counter;
-
             // Track flush arriving during in-flight fetch
             if (Flush && (state_r == S_ADDR || state_r == S_DATA))
                 flush_pending_r <= 1'b1;
