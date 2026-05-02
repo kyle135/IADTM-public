@@ -69,7 +69,7 @@ module alu_compare
         // Case Z definition
         // In the casez the don't-care value can represented by the question mark (?)
         // while the High-Impedence value is represented by the letter z (z).        
-        else casez(instruction)
+        else casez(instruction) // synthesis full_case
             //-----------------------------------------------------------------
             // Arithmetic
             //-----------------------------------------------------------------
