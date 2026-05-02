@@ -39,7 +39,7 @@ module shift_rotate
     //----------------------------------//-----------------------------------------------
     parameter int       D = 32,         // Data path width in bits.
     parameter int       S = $clog2(D),  // Shift amount width in bits
-    parameter string    TOP = "RTL"     // Top-level module type (RTL or HVL)
+    parameter TOP = "RTL"     // Top-level module type (RTL or HVL)
 )  (//----------------------------------//-----------------------------------------------
     // Inputs                           // Description(s)
     //----------------------------------//-----------------------------------------------
@@ -93,7 +93,7 @@ module shift_rotate
     assign rol = {a << shift_amount |  a >> D-shift_amount };
 
     always_comb begin
-        case (ShiftOperation_t'(shift_type))
+        case (shift_type)
             LOGICAL_SHIFT: c = shift_direction ? lsr : lsl;          // Logical right shift
             ARITHMETIC_SHIFT: c = shift_direction ? asr : asl;       // Arithmetic right shift
             CIRCULAR_SHIFT: c = shift_direction ? ror : rol;         // Rotate left shift

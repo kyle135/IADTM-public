@@ -30,7 +30,7 @@ module fixed_point_multiply
     //------------------------------------------//---------------------------------------
     parameter int    D   = 32,                  // Data path width in bits
     parameter int    R   = 2 * D,               // Result width in bits
-    parameter string TOP = "RTL"                // Modeling technique selector
+    parameter TOP = "RTL"                // Modeling technique selector
 )  (//------------------------------------------//---------------------------------------
     // Input(s)                                 // Descriptions
     //------------------------------------------//---------------------------------------
