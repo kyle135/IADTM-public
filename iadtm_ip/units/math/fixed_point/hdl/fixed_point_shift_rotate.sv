@@ -37,7 +37,7 @@ module fixed_point_shift_rotate
     //----------------------------------//-------------------------------------
     parameter int       D = 32,         // Data path width in bits.
     parameter int       S = $clog2(D),  // Shift amount width in bits
-    parameter string    TOP = "RTL"     // Top-level module type (RTL or HVL))  
+    parameter TOP = "RTL"     // Top-level module type (RTL or HVL))  
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Description(s)
     //----------------------------------//-------------------------------------
