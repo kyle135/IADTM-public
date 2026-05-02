@@ -28,15 +28,15 @@ module coprocessor_1
 
     logic [D-1:0] fpr [0:(1<<O)-1];
 
-    integer i;
     always_ff @(posedge clk or negedge rstn) begin
         if (!rstn) begin
-            for (i = 0; i < (1<<O); i = i + 1)
+            for (int i = 0; i < (1<<O); i = i + 1)
                 fpr[i] <= '0;
             cp1_ready  <= 1'b1;
             cp1_usable <= 1'b1;
         end else begin
-            cp1_ready <= 1'b1;
+            cp1_ready  <= 1'b1;
+            cp1_usable <= 1'b1;
             if (cp1_en && cp1_we)
                 fpr[cp1_addr] <= cp1_wdata;
         end

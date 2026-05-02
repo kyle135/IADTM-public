@@ -75,7 +75,7 @@ module alu_add_subtract
             {gpr_o_val, gpr_z_val} = {1'b0, 1'b0 };
         end
         else begin
-            casez(instruction)
+            casez(instruction) // synthesis full_case
                 //-----------------------------------------------------------------------
                 // Arithmetic
                 //-----------------------------------------------------------------------
