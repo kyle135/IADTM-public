@@ -10,4 +10,8 @@ qmegawiz_errors_log.txt
 *_iverilog.log
 *_vvp.log
 
-syn/out/
+# Yosys / synthesis build outputs
+**/syn/out/
+
+# VS Code language-server cache (generated at runtime; not project config)
+.vscode/svlangserver/
