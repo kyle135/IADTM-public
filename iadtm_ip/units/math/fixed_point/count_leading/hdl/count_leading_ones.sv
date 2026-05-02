@@ -42,58 +42,55 @@ module count_leading_ones                 //
     //-----------------------------------------------------------------------------------
     // Combinational Logic
     //-----------------------------------------------------------------------------------
-    function automatic logic [2:0] assemble_x2_pairs;
+    function automatic logic [2:0] assemble_x2_pairs(
+        input logic [1:0] encoded_msb_value,
+        input logic [1:0] encoded_lsb_value
+    );
     // .-------.-------.-------.-------.
     // | Case1 | Case2 | Case3 | Case4 |
     // :-------+-------+-------+-------:
     // | 10 10 | 10 01 | 10 00 | 01 00 |
     // |  100  |  011  |  010  |  001  |
     // '-------'-------'-------'-------'
-    input  [1:0] encoded_msb_value;
-    input  [1:0] encoded_lsb_value;
-    begin
         casez({encoded_msb_value, encoded_lsb_value})
-            4'b10_10: return 3'b100;
-            4'b10_01: return 3'b011;
-            4'b10_00: return 3'b010;
-            4'b01_??: return 3'b001;
-            default:  return 3'b000;
+            4'b1010: assemble_x2_pairs = 3'b100;
+            4'b1001: assemble_x2_pairs = 3'b011;
+            4'b1000: assemble_x2_pairs = 3'b010;
+            4'b01??: assemble_x2_pairs = 3'b001;
+            default: assemble_x2_pairs = 3'b000;
         endcase
-    end
-    endfunction : assemble_x2_pairs
+    endfunction
 
-    function automatic logic [3:0] assemble_x3_pairs;
+    function automatic logic [3:0] assemble_x3_pairs(
+        input logic [2:0] encoded_msb_value,
+        input logic [2:0] encoded_lsb_value
+    );
     // .----------.----------.----------.----------.----------.----------.----------.----------.
     // | Case  1  | Case  2  | Case  3  | Case  4  | Case  5  | Case  6  |  Case  7 | Case  8  |
     // :----------+----------+----------+----------+----------+----------+----------:----------:
     // | 100  100 | 100  011 | 100  010 | 100  001 | 100  000 | 011  000 | 010  000 | 001  000 |
     // |   1000   |   0111   |   0110   |   0101   |   0100   |   0011   |   0010   |   0001   |
     // '----------'----------'----------'----------'----------'----------'----------'----------'
-    input  [2:0] encoded_msb_value;
-    input  [2:0] encoded_lsb_value;
-    begin
         casez({encoded_msb_value, encoded_lsb_value})
-            6'b100_100: return 4'b1000;
-            6'b100_011: return 4'b0111;
-            6'b100_010: return 4'b0110;
-            6'b100_001: return 4'b0101;
-            6'b100_0??: return 4'b0100;
-            6'b011_???: return 4'b0011;
-            6'b010_???: return 4'b0010;
-            6'b001_???: return 4'b0001;
-            default   : return 4'b0000;
+            6'b100100: assemble_x3_pairs = 4'b1000;
+            6'b100011: assemble_x3_pairs = 4'b0111;
+            6'b100010: assemble_x3_pairs = 4'b0110;
+            6'b100001: assemble_x3_pairs = 4'b0101;
+            6'b1000??: assemble_x3_pairs = 4'b0100;
+            6'b011???: assemble_x3_pairs = 4'b0011;
+            6'b010???: assemble_x3_pairs = 4'b0010;
+            6'b001???: assemble_x3_pairs = 4'b0001;
+            default:   assemble_x3_pairs = 4'b0000;
         endcase
-    end
-    endfunction : assemble_x3_pairs
+    endfunction
 
-    function automatic logic [4:0] assemble_x4_pairs;
-    input logic [3:0] encoded_msb_value;
-    input logic [3:0] encoded_lsb_value;
-    begin
-        if (encoded_msb_value == 8) return 5'(encoded_msb_value + encoded_lsb_value);
-        else                        return 5'(encoded_msb_value);
-    end
-    endfunction : assemble_x4_pairs
+    function automatic logic [4:0] assemble_x4_pairs(
+        input logic [3:0] encoded_msb_value,
+        input logic [3:0] encoded_lsb_value
+    );
+        if (encoded_msb_value == 4'd8) assemble_x4_pairs = encoded_msb_value + encoded_lsb_value;
+        else                           assemble_x4_pairs = {1'b0, encoded_msb_value};
+    endfunction
 
     genvar i;
     generate
@@ -122,7 +119,7 @@ module count_leading_ones                 //
         end  : ASSEMBLE_X4_BIT_PAIRS
     endgenerate
 
-    assign c = 1'(assembled_x8_bit_pairs[1] == 16) ? S'(assembled_x8_bit_pairs[1] + assembled_x8_bit_pairs[0]) : S'(assembled_x8_bit_pairs[1]);
+    assign c = (assembled_x8_bit_pairs[1] == 5'd16) ? (assembled_x8_bit_pairs[1] + assembled_x8_bit_pairs[0]) : assembled_x8_bit_pairs[1];
 
 
     //-----------------------------------------------------------------------------------

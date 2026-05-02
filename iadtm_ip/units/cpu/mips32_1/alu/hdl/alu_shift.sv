@@ -45,7 +45,6 @@ module alu_shift
     output  reg         gpr_z_val       // GPR zero flag.
 );
 
-    import mips32_1_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters

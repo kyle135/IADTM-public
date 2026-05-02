@@ -44,7 +44,6 @@ module alu_multiply_divide
     output reg          gpr_o_val,          // GPR OverFlow flag 
     output reg          gpr_z_val           // GPR zero flag
 );
-    import mips32_1_hdl_pkg::*;
 
     //---------------------------------------------------------------------------------------------
     // Local Net Declarations.
