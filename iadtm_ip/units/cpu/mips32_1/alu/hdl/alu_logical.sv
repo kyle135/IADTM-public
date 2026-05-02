@@ -89,7 +89,7 @@ module alu_logical
         {gpr_h_val, gpr_h_dat} = {1'b0, gpr_h};
         {gpr_l_val, gpr_l_dat} = {1'b0, gpr_l};
         {gpr_o_val, gpr_z_val} = {1'b0,  1'b0};
-        casez(instruction)
+        casez(instruction) // synthesis full_case
             {AND_OP,   5'b?????, 5'b?????, 5'b?????, 5'b?????, AND_FUNC}: begin : AND_INSTRUCTION
                 //-------------------------------------------------------------
                 //    31    26 25   21 20   16 15   11 10    6 5      0

@@ -34,15 +34,15 @@ module coprocessor_0
 
 	logic [D-1:0] cp0_regs [0:(1<<O)-1];
 
-	integer i;
 	always_ff @(posedge clk or negedge rstn) begin
 		if (!rstn) begin
-			for (i = 0; i < (1<<O); i = i + 1)
+			for (int i = 0; i < (1<<O); i = i + 1)
 				cp0_regs[i] <= '0;
 			cp0_ready  <= 1'b1;
 			cp0_usable <= 1'b1;
 		end else begin
-			cp0_ready <= 1'b1;
+			cp0_ready  <= 1'b1;
+			cp0_usable <= 1'b1;
 			if (cp0_en && cp0_we)
 				cp0_regs[cp0_addr] <= cp0_wdata;
 		end

@@ -77,7 +77,7 @@ module alu_count
             {gpr_o_val, gpr_z_val} = {1'b0, 1'b0 };
         end
         else begin
-            casez(instruction)
+            casez(instruction) // synthesis full_case
                 {CLO_OP,   5'b?????, 5'b?????, 5'b?????, 5'b?????, CLO_FUNC}: begin : COUNT_LEADING_ONES_INSTRUCTION
                     //---------------------------------------------------------
                     //    31    26 25   21 20   16 15   11 10    6 5      0
