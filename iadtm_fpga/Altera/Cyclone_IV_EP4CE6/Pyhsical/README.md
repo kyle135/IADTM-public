@@ -1,1 +1,0 @@
-All physical implementation stuffs.
