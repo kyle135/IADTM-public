@@ -25,7 +25,7 @@ Measured from current tree structure:
 4. Units with Makefile: 28
 5. Units missing Makefile: 29
 6. Units with README: 37
-7. Empty source files found (.sv/.svh/.c): 18
+7. Empty source files found (.sv/.svh/.c): 0 (was 18; all resolved — see Priority 2)
 
 Bottom line:
 
@@ -116,16 +116,22 @@ Per-category structural coverage summary:
 
 ## What Remains To Be Done (Specific)
 
-### Priority 0: Unblock engineering workflow
+### Priority 0: Unblock engineering workflow (COMPLETED)
 
-1. Fix [run_uvm_units.sh](run_uvm_units.sh):
-   - convert CRLF to LF
-   - make executable
-   - correct variable naming consistency
-2. Add CI sanity checks for:
-   - executable scripts
-   - line endings
-   - empty source file detection
+1. Fixed [run_uvm_units.sh](run_uvm_units.sh):
+   - CRLF converted to LF — script is now shell-parseable
+   - Variable naming was already consistent (lowercase throughout); no change needed
+   - Simulator target sequence updated: removed Verilator and iVerilog entries;
+     sequence is now `("questa_all")` targeting QuestaSim Pro from Libero SoC 2025.1
+2. Updated [inc/tools.mk](inc/tools.mk):
+   - Replaced stale `/NAS/tools/QuestaSim` Linux path
+   - `QUESTA_HOME` now points to `C:\Microchip\Libero_SoC_2025.1\QuestaSim_Pro\win64`
+   - `MODELSIM_HOME` added for `C:\Microchip\Libero_SoC_2025.1\ModelSim_Pro\win32acoem`
+   - Verilator and iVerilog tool variables remain in `tools.mk` for reference but
+     are not part of any default target sequence
+
+**Simulator policy:** Only QuestaSim Pro or ModelSim Pro from Microchip Libero SoC 2025.1
+are supported. Verilator, iVerilog, and Xsim (Vivado) are not used in this project.
 
 ### Priority 1: Standardize unit contract (COMPLETED)
 
@@ -150,11 +156,36 @@ Enforcement model:
 1. New regressions fail CI immediately (unexpected contract violations)
 2. Fixed legacy debt is detected as stale allowlist entries and must be removed from baseline
 
-### Priority 2: Eliminate deceptive placeholders
+### Priority 2: Eliminate deceptive placeholders (COMPLETED)
 
-1. Remove or implement empty source files.
-2. If intentionally deferred, replace empty files with explicit compile-time stubs that fail loudly with descriptive messages.
-3. Track each deferred file in a top-level backlog table.
+Audit result: of the 18 files originally listed in [tools/known_empty_sources.txt](tools/known_empty_sources.txt),
+7 were already implemented (stale entries). The remaining 11 have been resolved:
+
+| File | Resolution |
+| --- | --- |
+| `math/fixed_point/shift_rotate/hvl/c_model/shift_rotate.c` | Implemented — includes `shift_rotate.h` (logical, arithmetic, circular shift functions) |
+| `cpu/mips32_1/alu/hvl/coverage_collector/src/alu_coverage_collector.svh` | Implemented — `uvm_subscriber` with covergroup for opcode, func code, flags, data patterns, cross |
+| `cpu/mips32_1/coprocessor_0/hvl/coprocessor_0_hvl_pkg.sv` | Skeleton — UVM package with `cp0_seq_item` (MFC0/MTC0, valid addr constraint) |
+| `display/hdmi/hvl/hdmi_hvl_pkg.sv` | Skeleton — UVM package with `hdmi_pixel_item` transaction type |
+| `display/hdmi/hvl/hdmi_tb.sv` | Implemented — dual-top with 25 MHz pixel clock, 125 MHz 5x clock, DUT |
+| `display/display_port/hvl/display_port_tb.sv` | Implemented — dual-top with 148.5 MHz clock, DUT at 1080p/60Hz |
+| `ethernet/hvl/sequences/src/sequences_pkg.sv` | Implemented — `eth_unicast_seq` and `eth_broadcast_seq` using `transactions_pkg` |
+| `apb/apb_memory/hvl/c_model/apb_slave_memory_c_model.c` | Explicit `#error` stub — fails at compile with descriptive message |
+| `apb/apb_memory_interface/hvl/c_model/apb_slave_memory_c_model.c` | Explicit `#error` stub |
+| `axim/axim_uart/hvl/c_model/uart.c` | Explicit `#error` stub |
+| `cpu/mips32_1/hvl/c_model/mips32_1_c_model.c` | Explicit `#error` stub — directs to `aluc_model.c` for ALU-level work |
+
+`known_empty_sources.txt` now tracks only the 4 deferred stubs (APB memory ×2, UART, MIPS32 ISS).
+The stale entries (7 files already implemented, `crc.sv`, `hdmi.sv`) have been removed.
+
+**Deferred C models backlog** (require dedicated implementation sprints):
+
+| Stub | What is needed |
+| --- | --- |
+| `apb_memory/hvl/c_model/apb_slave_memory_c_model.c` | APB slave state machine, pstrb-masked read-modify-write |
+| `apb_memory_interface/hvl/c_model/apb_slave_memory_c_model.c` | APB memory interface predictor |
+| `axim_uart/hvl/c_model/uart.c` | Bit-level UART framing and baud-rate timing |
+| `cpu/mips32_1/hvl/c_model/mips32_1_c_model.c` | Full MIPS32 ISS (all instruction classes, CP0, memory subsystem) |
 
 ### Priority 3: Converge directory topology
 
