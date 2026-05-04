@@ -1,12 +1,18 @@
-# Text files
+# Text files - HDL source (CRLF for Windows EDA tool compatibility)
 *.svh text eol=crlf
-*.sv text eol=crlf
-Makefile text eol=crlf
-*.mk test eol=crlf
-*.c text eol=crtl
+*.sv  text eol=crlf
+
+# Text files - build/script infrastructure (LF required for CI and Unix shells)
+Makefile text eol=lf
+*.mk     text eol=lf
+*.sh     text eol=lf
+*.yml    text eol=lf
+*.yaml   text eol=lf
+*.c      text eol=lf
+*.h      text eol=lf
+*.py     text eol=lf
 
 # Binary files
-*.pdf  binary
 *.pdf  binary
 *.png  binary
 *.doc  binary
