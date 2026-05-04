@@ -1,0 +1,7 @@
+units/ahb/periph_top
+units/avalon/avalon_memory_mapped_traffic_generator
+units/cache
+units/crypto/crc
+units/crypto/sha256_hmac
+units/wishbone/wishbone_arbiter
+units/wishbone/wishbone_generic_master
