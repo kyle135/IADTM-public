@@ -31,16 +31,19 @@ export XELAB := $(XILINX_VIVADO_BIN)/xelab
 export XSIM  := $(XILINX_VIVADO_BIN)/xsim
 
 #----------------------------------------------------------------------------------------
-# Questa Tools
+# ModelSim Pro / QuestaSim Pro (Microchip Libero SoC 2025.1)
 #----------------------------------------------------------------------------------------
-export QUESTA_HOME     := /NAS/tools/QuestaSim
-export QUESTA_HOME_BIN := $(QUESTA_HOME)/linux_x86_64
-export PATH            := $(PATH):$(QUESTA_HOME_BIN)
+export LIBERO_HOME      := /c/Microchip/Libero_SoC_2025.1
+export QUESTA_HOME      := $(LIBERO_HOME)/QuestaSim_Pro
+export QUESTA_HOME_BIN  := $(QUESTA_HOME)/win64
+export MODELSIM_HOME    := $(LIBERO_HOME)/ModelSim_Pro
+export MODELSIM_HOME_BIN := $(MODELSIM_HOME)/win32acoem
+export PATH             := $(PATH):$(QUESTA_HOME_BIN)
 
-export VLIB := $(abspath $(QUESTA_HOME_BIN)/vlib)
-export VMAP := $(abspath $(QUESTA_HOME_BIN)/vmap)
-export VLOG := $(abspath $(QUESTA_HOME_BIN)/vlog)
-export VSIM := $(abspath $(QUESTA_HOME_BIN)/vsim)
+export VLIB := $(QUESTA_HOME_BIN)/vlib
+export VMAP := $(QUESTA_HOME_BIN)/vmap
+export VLOG := $(QUESTA_HOME_BIN)/vlog
+export VSIM := $(QUESTA_HOME_BIN)/vsim
 
 #----------------------------------------------------------------------------------------
 # Icarus Verilog Tools
