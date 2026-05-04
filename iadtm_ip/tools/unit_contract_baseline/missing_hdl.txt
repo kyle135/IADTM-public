@@ -2,11 +2,8 @@ units/axim
 units/axim/axim_master_bfm
 units/basic_combinational_logic
 units/basic_synchronous_logic
-units/basic_synchronous_logic/Counters
+units/cache
 units/cpu
 units/display/display_port
-units/ethernet
-units/graphics/SpriteEngine
-units/math/Cordic
 units/memory
 units/wishbone
