@@ -25,7 +25,7 @@ mapfile -t lf_targets < <(
 )
 for f in "${lf_targets[@]}"; do
     [[ -f "$f" ]] || continue
-    if grep -q $'\r' "$f"; then
+    if grep -qU $'\r' "$f"; then
         echo "[FAIL] CRLF detected: $f"
         fail=1
     fi
