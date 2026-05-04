@@ -48,6 +48,7 @@ clean:
 # Simulate
 iverilog_all: .iverilog.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 
 # Synthesize
 synthesize_design: clean_global
