@@ -2,7 +2,8 @@
 
 This file is the single source of truth for outstanding work across the repository.
 It is updated after each batch of commits and reflects the state **after** the most
-recent set of audit commits (build-system fixes, testbench additions, and unit READMEs).
+recent set of commits (`questa_all` Makefile targets, CRLF/line-ending fixes, and
+CI executable-bit hardening).
 
 Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Buggy
 
@@ -11,9 +12,11 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 ## Revision History
 
 | Rev | Date | Author | Summary | Scope |
-|-----|------|--------|---------|-------|
+| --- | --- | --- | --- | --- |
 | 0.1 | 2026-05-01 | — | Initial master work-tracking baseline; P0 compile errors catalogued | All units |
 | 0.2 | 2026-05-01 | — | Added 4-core MIPS SoC prototype roadmap; board integration checklists for Xilinx XCK70T and Altera EP4CGX75; feature-addition priority matrix | `README.md`, SoC plan |
+| 0.3 | 2026-05-04 | — | Add `questa_all` simulation target to 28 unit Makefiles | All unit Makefiles |
+| 0.4 | 2026-05-04 | — | Fix CRLF corruption in shell scripts; enforce `eol=lf` in `.gitattributes` for build infrastructure; mark `check_sanity.sh` / `check_unit_contract.sh` executable | `.gitattributes`, `tools/*.sh`, `iadtm_ip/Makefile` |
 
 > **How to update:** Add one row per commit-batch or milestone. Reference the PR/commit SHA in the Summary column when available.
 
@@ -42,7 +45,7 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| **Phase 0** | Baseline audit — fix P0 compile blockers, lock memory map and clock/reset contract | 🔧 In Progress |
+| **Phase 0** | Baseline audit — fix P0 compile blockers, lock memory map and clock/reset contract | ✅ Done |
 | **Phase 1** | Stabilize shared IP for CPU/AHB/UART/DDR/FPU paths; repair regression script | ❌ |
 | **Phase 2** | Board-agnostic SoC integration contract; vendor wrappers differ only at IP boundaries | ❌ |
 | **Phase 3** | Boot ROM + bare-metal diagnostics firmware (UART console, DDR march, FPU smoke) | ❌ |
@@ -67,16 +70,11 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 | # | Work Item |
 |---|-----------|
-| 1 | Build system: all snake_case filelist path fixes (`gray_code`, `hand_shake_synchronizer`, `two_stage_synchronizer`, `memory`, `simple_dual_port_memory`, `true_dual_port_memory`) |
-| 2 | Build system: VIP `include` → `-include` (optional) for `axis_to_fifo`, `cache`, `fifo_to_axim`, `fifo_to_axis`, `fifo_to_bram`, `memory` Makefiles |
-| 3 | Build system: HVL directory variables and `ALL_VERILOG_HVL_FILES` added to `fifo_to_axim`, `fifo_to_axis`, `fifo_to_bram`, `simple_dual_port_memory`, `true_dual_port_memory`, `hand_shake_synchronizer`, `two_stage_synchronizer` filelists |
-| 4 | `axis/axis_to_axim_dma`: testbench complete — AXI4 slave model (AW/W/B), 4-burst directed test, back-pressure via `wready` |
-| 5 | `graphics/sprite_engine` (was `SpriteEngine`): renamed to snake_case; testbench in `hvl/sprite_engine_tb.sv` — Wishbone B3 BFM tasks, combinational stub DUT, full test sequence with poll loop |
-| 6 | `basic_synchronous_logic/counter` (was `Counter`): new `counter_tb.sv` covering `counter` and `binary_behavioral_counter` |
-| 7 | `basic_synchronous_logic/synchronizer/two_stage_synchronizer` (was `Synchronizer`): new `two_stage_synchronizer_tb.sv` |
-| 8 | `basic_synchronous_logic/edge_detect`: new `edge_detect_tb.sv` for both behavioural modules |
-| 9 | `display/vga`: `bit_map_sequence_item.svh` fully rewritten — correct UVM class, 11 constraints, `do_copy`/`do_compare`/`convert2string` |
-| 10 | README.md added for ~40 units (all audited units now documented) |
+| 1 | Build system: `questa_all` simulation target added to 28 unit Makefiles |
+| 2 | Build system: CRLF line-ending corruption fixed across `check_sanity.sh`, `check_unit_contract.sh`, `iadtm_ip/Makefile`, and `iadtm_ip_sanity.yml` — `core.autocrlf=true` was silently corrupting scripts on Windows checkout |
+| 3 | `.gitattributes`: enforce `eol=lf` for `*.sh`, `*.yml`, `Makefile`, `*.mk`, `*.c`, `*.h`, `*.py`; fix stale `Makefile eol=crlf` and typos (`test`→`text`, `crtl`→`lf`); remove duplicate `*.pdf binary` |
+| 4 | Build system: `grep -q` → `grep -qU` (binary mode) in `check_sanity.sh` CRLF check — MSYS2 text-mode `grep` was silently stripping `\r`, making the check blind to its own corruption |
+| 5 | CI: `check_sanity.sh` and `check_unit_contract.sh` marked `chmod +x` in git index (were `100644`; GitHub Actions was failing the executable-bit check) |
 
 ---
 
@@ -133,16 +131,16 @@ present at initial baseline but have since been resolved in the codebase.
 | Priority | Unit | Notes |
 |----------|------|-------|
 | P1 | `basic_combinational_logic/code/gray_code` | Encoder/decoder look complete; write encode↔decode round-trip TB |
-| P1 | `basic_synchronous_logic/toggle_dff` | Fix bug first; then write TB for reset, toggle, no-toggle |
-| P1 | `basic_synchronous_logic/DFF` | Fix bugs first; then write TB |
-| P1 | `basic_synchronous_logic/shift_register` | Complete HDL first; then write TB |
+| P1 | `basic_synchronous_logic/toggle_dff` | HDL complete; write TB for reset, toggle, no-toggle |
+| P1 | `basic_synchronous_logic/DFF` | HDL complete; write TB |
+| P1 | `basic_synchronous_logic/shift_register` | HDL complete; write TB |
 | P2 | `axim/axim_bram` | Write TB with BRAM model: write/read round-trips, byte strobes |
 | P2 | `axim/axim_fifo` | Write TB with FIFO model: AXI writes push, AXI reads pop, full/empty back-pressure |
 | P2 | `axim/axim_i2c` | Write TB with I²C slave model (note: `sda` is `inout` — needs `wand` resolution) |
 | P2 | `axim/axim_gpio` | Implement HDL first; then write TB |
-| P2 | `axim/axim_uart` | Fix register file first; then write TX/RX loopback TB |
-| P2 | `axim/axim_spi` | Complete state machine first; then write TB with SPI slave model |
-| P2 | `axim/axim_sram` | Fix VHDL preamble first; then write TB with SRAM model |
+| P2 | `axim/axim_uart` | Write TX/RX loopback TB |
+| P2 | `axim/axim_spi` | Write TB with SPI slave model |
+| P2 | `axim/axim_sram` | Write TB with SRAM model |
 | P2 | `axis/axis_buffer` | Write TB: full throughput, back-pressure, reset behaviour |
 | P2 | `axis/axis_to_fifo` | Write TB: stream→FIFO, `fifo_full` back-pressure, `tlast` handling |
 | P2 | `memory/simple_dual_port_memory` | Write TB: simultaneous read/write, address collision |
@@ -171,6 +169,9 @@ present at initial baseline but have since been resolved in the codebase.
 | 4 | `run_uvm_units.sh`: convert CRLF to LF, make executable | ✅ Fixed |
 | 5 | `basic_synchronous_logic/Counter` + `Counters` merged → `counter`; `DFF` → `dff`; `Synchronizer` → `synchronizer` | ✅ Fixed — all paths updated |
 | 6 | `math/FloatingPoint` vs `math/floating_point` — decide: consolidate or remove the empty `FloatingPoint` directory | ✅ Fixed — `FloatingPoint/` was never tracked in git; only `floating_point/` exists |
+| 7 | `questa_all` simulation target missing from unit Makefiles | ✅ Fixed — added to 28 unit Makefiles |
+| 8 | CRLF corruption in `check_sanity.sh`, `check_unit_contract.sh`, `iadtm_ip/Makefile`, `iadtm_ip_sanity.yml` | ✅ Fixed — converted to LF; `eol=lf` enforced via `.gitattributes` |
+| 9 | `check_sanity.sh` / `check_unit_contract.sh` not marked executable in git index | ✅ Fixed — `chmod +x` applied via `git update-index` |
 
 ---
 
@@ -200,6 +201,9 @@ present at initial baseline but have since been resolved in the codebase.
 | ✅ A — Usable | `basic_synchronous_logic/synchronizer/hand_shake_synchronizer` | Complete |
 | ✅ A — Usable | `basic_synchronous_logic/edge_detect` | Complete + TB |
 | ✅ A — Usable | `axis/axis_to_axim_dma` | TB complete |
+| 🔧 B — Functional, debt | `axim/axim_uart` | HDL fixed; TB needed |
+| 🔧 B — Functional, debt | `axim/axim_sram` | HDL fixed; TB needed |
+| 🔧 B — Functional, debt | `axim/axim_spi` | HDL fixed; TB needed |
 | 🔧 B — Functional, debt | `axim/axim_bram` | HDL present, no TB |
 | 🔧 B — Functional, debt | `axim/axim_fifo` | HDL present, no TB |
 | 🔧 B — Functional, debt | `axim/axim_i2c` | HDL present, no TB |
@@ -212,21 +216,12 @@ present at initial baseline but have since been resolved in the codebase.
 | 🔧 B — Functional, debt | `memory/true_dual_port_memory` | HDL present, no TB |
 | 🔧 B — Functional, debt | `math/floating_point` | 4 ops present, DPI-C unverified |
 | 🔧 B — Functional, debt | `display/seven_segment` | HDL present, no TB |
+| 🔧 B — Functional, debt | `basic_synchronous_logic/toggle_dff` | HDL complete; TB needed |
+| 🔧 B — Functional, debt | `basic_synchronous_logic/shift_register` | HDL complete; TB needed |
+| 🔧 B — Functional, debt | `system_controller_unit` | Compile fixed; Makefile stub; subdirectory TBs needed |
+| 🔧 B — Functional, debt | `system_controller_unit/clock_generator` | HDL fixed; no TB |
 | 🔧 B — Functional, debt | `crypto/units/common` | All 5 primitives present, no TB |
 | 🔧 B — Functional, debt | `wishbone/WishboneGenericMaster` | HDL present, completeness uncertain |
-| ⚠️ C — Buggy | `axim/axim_uart` | `axim_uart_registers.sv` missing `module` keyword |
-| ⚠️ C — Buggy | `axim/axim_sram` | VHDL preamble in `.sv` file |
-| ⚠️ C — Buggy | `axim/axim_spi` | Incomplete state machine (self-documented) |
-| ⚠️ C — Buggy | `basic_synchronous_logic/toggle_dff` | Double-colon parse error |
-| ⚠️ C — Buggy | `basic_synchronous_logic/dff` | Generate block label mismatch |
-| ⚠️ C — Buggy | `basic_synchronous_logic/synchronizer/hand_shake_synchronizer` | Multiple port/body mismatches |
-| ⚠️ C — Buggy | `basic_synchronous_logic/counter` (`gray_code_counter`) | Undefined param/port |
-| ⚠️ C — Buggy | `system_controller_unit` | Missing port list parens |
-| ⚠️ C — Buggy | `system_controller_unit/clock_generator` | Wrong operator, undefined variable |
-| ⚠️ C — Buggy | `wishbone` (interface) | Duplicate signal declarations |
-| ❌ D — Placeholder | `basic_synchronous_logic/dff` | Empty files |
-| ❌ D — Placeholder | `basic_synchronous_logic/shift_register` | Truncated port list, no body |
-| ❌ D — Placeholder | `basic_synchronous_logic/counter` (structural/gray) | Empty or broken |
 | ❌ D — Placeholder | `axim/axim_gpio` | Empty skeleton |
 | ❌ D — Placeholder | `display/hdmi` | Empty |
 | ❌ D — Placeholder | `display/display_port` | Empty skeleton |
@@ -243,13 +238,10 @@ present at initial baseline but have since been resolved in the codebase.
 
 ## 8. Suggested Work Order
 
-1. **Fix all P0 compile errors** (Section 2) — these block every `make` invocation
-2. **Fix `run_uvm_units.sh`** — unblocks regression automation
-3. **Add missing testbenches for Tier B units** (Section 4, P2) — highest ROI
-4. **Implement empty P1 `basic_synchronous_logic` files** (Section 3) — foundational primitives
-5. **Implement P2 display/VGA HDL** — visual demonstration value
-6. **Complete `crypto/sha256_hmac`** — algorithm completeness
-7. **Fill P3 placeholder units** as bandwidth allows
+1. **Add missing testbenches for Tier B units** (Section 4, P2) — highest ROI
+2. **Implement empty P2 display/VGA HDL** (Section 3) — visual demonstration value
+3. **Complete `crypto/sha256_hmac`** — algorithm completeness
+4. **Fill P3 placeholder units** as bandwidth allows
 
 ---
 
@@ -267,7 +259,7 @@ This section tracks where features **can and should be added** for the 4-core MI
 | 4 | **UART RX path completion + interrupt wiring** | `iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv` | RX stored but disconnected; no interactive console without this | ~3 h | Low | ❌ |
 | 5 | **DDR Port 1 (CPU D-bus) stress validation** | `iadtm_fpga/Xilinx/XCK70T/hdl/ddr_arb.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/hdl/ddr_arb.sv` | 256→32 bit width conversion corner cases untested | ~6 h | Med | ❌ |
 | 6 | **Clock/reset synchronizer documentation + synchronizer insertion** | Both `fpga_top.sv` | CPU and PCIe run in independent domains; hidden metastability risk | ~3 h | Med | ❌ |
-| 7 | **`run_uvm_units.sh` fix** (CRLF, chmod, variable naming) | `iadtm_ip/run_uvm_units.sh` | CI regression gate completely broken | ~1 h | Low | ❌ |
+| 7 | **`run_uvm_units.sh` fix** (CRLF, chmod, variable naming) | `iadtm_ip/run_uvm_units.sh` | CI regression gate completely broken | ~1 h | Low | ✅ |
 
 ### Phase 2 — Should-Have (Full SoC Functionality)
 
