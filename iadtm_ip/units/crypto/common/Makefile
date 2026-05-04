@@ -58,6 +58,7 @@ VHDL_HVL_FILES          := $(call uniq,$(ALL_VHDL_HVL_FILES))
 clean: clean_global
 
 xilinx_all: .xilinx.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 
 .PHONY: clean xilinx_all
 

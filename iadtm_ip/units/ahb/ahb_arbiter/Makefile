@@ -42,6 +42,7 @@ clean:
 	-rm -f *.so
 
 xilinx_all: .xilinx.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 
 synthesize_design: clean_global
 
