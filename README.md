@@ -45,7 +45,6 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| **Phase 0** | Baseline audit — fix P0 compile blockers, lock memory map and clock/reset contract | ✅ Done |
 | **Phase 1** | Stabilize shared IP for CPU/AHB/UART/DDR/FPU paths; repair regression script | ❌ |
 | **Phase 2** | Board-agnostic SoC integration contract; vendor wrappers differ only at IP boundaries | ❌ |
 | **Phase 3** | Boot ROM + bare-metal diagnostics firmware (UART console, DDR march, FPU smoke) | ❌ |
@@ -66,50 +65,10 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 ---
 
-## 1. Completed in Most Recent Commit Batch
-
-| # | Work Item |
-|---|-----------|
-| 1 | Build system: `questa_all` simulation target added to 28 unit Makefiles |
-| 2 | Build system: CRLF line-ending corruption fixed across `check_sanity.sh`, `check_unit_contract.sh`, `iadtm_ip/Makefile`, and `iadtm_ip_sanity.yml` — `core.autocrlf=true` was silently corrupting scripts on Windows checkout |
-| 3 | `.gitattributes`: enforce `eol=lf` for `*.sh`, `*.yml`, `Makefile`, `*.mk`, `*.c`, `*.h`, `*.py`; fix stale `Makefile eol=crlf` and typos (`test`→`text`, `crtl`→`lf`); remove duplicate `*.pdf binary` |
-| 4 | Build system: `grep -q` → `grep -qU` (binary mode) in `check_sanity.sh` CRLF check — MSYS2 text-mode `grep` was silently stripping `\r`, making the check blind to its own corruption |
-| 5 | CI: `check_sanity.sh` and `check_unit_contract.sh` marked `chmod +x` in git index (were `100644`; GitHub Actions was failing the executable-bit check) |
-
----
-
-## 2. Compile Errors — Must Fix Before Any `make` Run Succeeds
-
-All P0 items verified clean against source on 2026-05-01. The bugs listed below were
-present at initial baseline but have since been resolved in the codebase.
-
-| Priority | Unit | File | Bug | Status |
-|----------|------|------|-----|--------|
-| P0 | `axim/axim_uart` | `axim_uart_registers.sv` | Missing `module` keyword; missing commas between parameters | ✅ Fixed |
-| P0 | `axim/axim_sram` | `sram_memory_interface.sv` | VHDL preamble in `.sv` file | ✅ Fixed |
-| P0 | `basic_synchronous_logic/toggle_dff` | `behavioral_toggle_dff.sv` | Double-colon `end : : TOGGLE_FLIP_FLOP_BLOCK` | ✅ Fixed |
-| P0 | `basic_synchronous_logic/DFF` | `behavioral_dff.sv` | Generate label mismatch; missing `end` | ✅ Fixed |
-| P0 | `basic_synchronous_logic/Synchronizer/hand_shake_synchronizer` | `hand_shake_synchronizer.sv` | `src_rst`/`dst_rst` mismatch; undefined `N`; undefined `src_val` | ✅ Fixed |
-| P0 | `basic_synchronous_logic/Counter` | `gray_code_counter.sv` | Undefined `ADDR`; `fifo_status` missing from ports | ✅ Fixed |
-| P0 | `system_controller_unit` | `system_controller_unit.sv` | `module scu;` — missing port list parens | ✅ Fixed |
-| P0 | `system_controller_unit/clock_generator` | `clock_generator.sv` | `&` instead of `*`; `quarter` undefined | ✅ Fixed |
-| P0 | `wishbone` | `wish_bone_interface.sv` | `clk_i`/`rst_i` declared twice | ✅ Fixed |
-| P1 | `crypto/sha256_hmac` | `sha256_hmac_sigma1.sv` | Module named `Sigma1` — does not follow naming convention; rename to `sha256_hmac_sigma1` | ✅ Fixed |
-| P1 | `axim/axim_spi` | `axim_spi_master.sv` | Self-documented as "write/read operations not fully implemented" — incomplete state machine | ✅ Fixed |
-
----
-
-## 3. Empty / Skeleton Files — Need Implementation
+## 1. Empty / Skeleton Files — Need Implementation
 
 | Priority | Unit | File | Notes |
 |----------|------|------|-------|
-| P1 | `basic_synchronous_logic/dff` | `dff.sv` | Wrapper; `behavioral_dff` + `structural_dff` present | ✅ Complete |
-| P1 | `basic_synchronous_logic/dff` | `structural_dff.sv` | Gate-level NAND/master-slave DFF | ✅ Complete |
-| P1 | `basic_synchronous_logic/toggle_dff` | `toggle_flip_flop.sv` | T-FF wrapper over `behavioural_toggle_flip_flop` | ✅ Complete |
-| P1 | `basic_synchronous_logic/toggle_dff` | `structural_toggle_dff.sv` | T-FF via D-FF + XOR feedback | ✅ Complete |
-| P1 | `basic_synchronous_logic/shift_register` | `shift_register.sv` (module `left_shift_register`) | Parameterizable left-shift, load, serial-in/out | ✅ Complete |
-| P1 | `basic_synchronous_logic/counter` | `binary_counter.sv` | Sync up-counter, load, active-low async reset | ✅ Complete |
-| P1 | `basic_synchronous_logic/counter` | `binary_structural_counter.sv` | Ripple-carry T-FF chain | ✅ Complete |
 | P2 | `axim/axim_gpio` | `gpio_controller.sv` | Empty skeleton — implement AXI4-Lite GPIO controller |
 | P2 | `display/hdmi` | `hdmi.sv` | Empty — implement TMDS encoder + serialiser |
 | P2 | `display/display_port` | `display_port.sv` | Empty skeleton |
@@ -126,7 +85,7 @@ present at initial baseline but have since been resolved in the codebase.
 
 ---
 
-## 4. Testbenches Missing — HDL Appears Functional
+## 2. Testbenches Missing — HDL Appears Functional
 
 | Priority | Unit | Notes |
 |----------|------|-------|
@@ -159,36 +118,7 @@ present at initial baseline but have since been resolved in the codebase.
 
 ---
 
-## 5. Build / Naming / Path Issues
-
-| # | Item | Status |
-|---|------|--------|
-| 1 | `asynchronous_fifo_filelist.mk`: counter dependency path `Counter/inc/Counter_filelist.mk` | ✅ Fixed — updated to `counter/inc/counter_filelist.mk` |
-| 2 | `WhisboneArbiter` directory typo (missing `h`) | ✅ Already `WishboneArbiter` on disk |
-| 3 | `axim/axim_master_bfm`: audit interface for completeness of all AXI4-Lite channel signals and read/write task implementations | ✅ Fixed — all 5 channels present; fixed `axim_arlock` width (3→1 bit), `{AXS{...}}` strobe bug → `{AXB{...}}`; added full signal init in `initialize_interface` |
-| 4 | `run_uvm_units.sh`: convert CRLF to LF, make executable | ✅ Fixed |
-| 5 | `basic_synchronous_logic/Counter` + `Counters` merged → `counter`; `DFF` → `dff`; `Synchronizer` → `synchronizer` | ✅ Fixed — all paths updated |
-| 6 | `math/FloatingPoint` vs `math/floating_point` — decide: consolidate or remove the empty `FloatingPoint` directory | ✅ Fixed — `FloatingPoint/` was never tracked in git; only `floating_point/` exists |
-| 7 | `questa_all` simulation target missing from unit Makefiles | ✅ Fixed — added to 28 unit Makefiles |
-| 8 | CRLF corruption in `check_sanity.sh`, `check_unit_contract.sh`, `iadtm_ip/Makefile`, `iadtm_ip_sanity.yml` | ✅ Fixed — converted to LF; `eol=lf` enforced via `.gitattributes` |
-| 9 | `check_sanity.sh` / `check_unit_contract.sh` not marked executable in git index | ✅ Fixed — `chmod +x` applied via `git update-index` |
-
----
-
-## 6. Documentation Gaps
-
-| # | Item | Status |
-|---|------|--------|
-| 0 | **Coding standards:** `iadtm_ip/doc/CODING_STANDARDS.md` — reference style based on `axis_to_axim_dma.sv`; 4-space indent widespread (mass-reformat deferred); 90-col soft limit | ✅ Created |
-| 1 | `axim/axim_master_bfm`: document each task/method (`axim_write`, `axim_read`, etc.) | ✅ Fixed — all 4 tasks documented in unit README (initialize_interface, axi4_lite_single_register_write/read, axi4_burst_write/read) |
-| 2 | `math/floating_point`: document custom float struct fields (sign, exponent, mantissa widths); confirm whether IEEE 754 or custom | ✅ Fixed — structs corrected to IEEE 754 (fp32_s: 1+8+23, fp64_s: 1+11+52, fp128_s: 1+15+112); README updated |
-| 3 | `display/vga`: document pixel clock source strategy (PLL or direct) | ✅ Fixed — pixel clock section added to VGA README; strategy: external PLL (MMCM on Xilinx, altpll on Altera), 25.175 MHz for 640×480@60 Hz |
-| 4 | `ahb`: verify `ahb_hdl_pkg.sv` covers AHB4/AHB5 extensions (HNONSEC, HEXCL) | ✅ Fixed — added `ahb_hnonsec_e`, `ahb_hexcl_e`, `ahb_hmastlock_e` enums to ahb_hdl_pkg.sv |
-| 5 | `apb`: verify `apb_hdl_pkg.sv` covers all APB4 signal types (PPROT, PSTRB, PSLVERR) | ✅ Fixed — PPROT (`apb_protection_t`) and PSLVERR (`apb_error_t`) already present; added `apb_strobe_t` (PSTRB, 4-bit default for 32-bit bus) |
-
----
-
-## 7. Unit Maturity Summary (Post-Audit)
+## 3. Unit Maturity Summary
 
 | Tier | Unit | State |
 |------|------|-------|
@@ -236,16 +166,16 @@ present at initial baseline but have since been resolved in the codebase.
 
 ---
 
-## 8. Suggested Work Order
+## 4. Suggested Work Order
 
-1. **Add missing testbenches for Tier B units** (Section 4, P2) — highest ROI
-2. **Implement empty P2 display/VGA HDL** (Section 3) — visual demonstration value
+1. **Add missing testbenches for Tier B units** (Section 2, P2) — highest ROI
+2. **Implement empty P2 display/VGA HDL** (Section 1) — visual demonstration value
 3. **Complete `crypto/sha256_hmac`** — algorithm completeness
 4. **Fill P3 placeholder units** as bandwidth allows
 
 ---
 
-## 9. SoC Feature Addition Roadmap
+## 5. SoC Feature Addition Roadmap
 
 This section tracks where features **can and should be added** for the 4-core MIPS SoC prototype, ordered by prototype phase and implementation risk. Each entry links to the primary file(s) to modify.
 
@@ -259,18 +189,17 @@ This section tracks where features **can and should be added** for the 4-core MI
 | 4 | **UART RX path completion + interrupt wiring** | `iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv` | RX stored but disconnected; no interactive console without this | ~3 h | Low | ❌ |
 | 5 | **DDR Port 1 (CPU D-bus) stress validation** | `iadtm_fpga/Xilinx/XCK70T/hdl/ddr_arb.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/hdl/ddr_arb.sv` | 256→32 bit width conversion corner cases untested | ~6 h | Med | ❌ |
 | 6 | **Clock/reset synchronizer documentation + synchronizer insertion** | Both `fpga_top.sv` | CPU and PCIe run in independent domains; hidden metastability risk | ~3 h | Med | ❌ |
-| 7 | **`run_uvm_units.sh` fix** (CRLF, chmod, variable naming) | `iadtm_ip/run_uvm_units.sh` | CI regression gate completely broken | ~1 h | Low | ✅ |
 
 ### Phase 2 — Should-Have (Full SoC Functionality)
 
 | Priority | Feature | Primary File(s) | Why | Effort | Risk | Status |
 |----------|---------|----------------|-----|--------|------|--------|
-| 8 | **Interrupt controller** (timer, UART RX → CPU CP0) | New module; `iadtm_fpga/*/hdl/fpga_top.sv` | `timer0_irq` exists in `periph_top` but is unrouted to CPU | ~8 h | High | ❌ |
-| 9 | **GPIO exposure to package pins** | Both `fpga_top.sv`; XDC/QSF pin files | `gpio_in` tied to 0; no debug I/O | ~3 h | Low | ❌ |
-| 10 | **PCIe loopback TLP decoder + completion generator** | Both `fpga_top.sv`; `ddr_arb.sv` Port 2 | PCIe DMA port fully stubbed; needed for host-driven testing | ~14 h | High | ❌ |
-| 11 | **Timer auto-reload + programmable baud rate register** | `iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv` | Interval timing and alternative baud rates needed for diagnostics | ~3 h | Low | ❌ |
-| 12 | **Reset sequencing controller** (MIG → PCIe → CPU) | Both `fpga_top.sv` | No explicit power-on sequencing; DDR calibration may silently fail | ~4 h | Med | ❌ |
-| 13 | **AHB-to-APB bridge** | `iadtm_ip/units/apb/` (new module) | Required if >3 low-speed peripherals need APB | ~6 h | Med | ❌ |
+| 7 | **Interrupt controller** (timer, UART RX → CPU CP0) | New module; `iadtm_fpga/*/hdl/fpga_top.sv` | `timer0_irq` exists in `periph_top` but is unrouted to CPU | ~8 h | High | ❌ |
+| 8 | **GPIO exposure to package pins** | Both `fpga_top.sv`; XDC/QSF pin files | `gpio_in` tied to 0; no debug I/O | ~3 h | Low | ❌ |
+| 9 | **PCIe loopback TLP decoder + completion generator** | Both `fpga_top.sv`; `ddr_arb.sv` Port 2 | PCIe DMA port fully stubbed; needed for host-driven testing | ~14 h | High | ❌ |
+| 10 | **Timer auto-reload + programmable baud rate register** | `iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv` | Interval timing and alternative baud rates needed for diagnostics | ~3 h | Low | ❌ |
+| 11 | **Reset sequencing controller** (MIG → PCIe → CPU) | Both `fpga_top.sv` | No explicit power-on sequencing; DDR calibration may silently fail | ~4 h | Med | ❌ |
+| 12 | **AHB-to-APB bridge** | `iadtm_ip/units/apb/` (new module) | Required if >3 low-speed peripherals need APB | ~6 h | Med | ❌ |
 
 ### Phase 3 — Deferred Features (Post Bring-Up)
 
@@ -289,7 +218,7 @@ This section tracks where features **can and should be added** for the 4-core MI
 
 ---
 
-## 10. Board Integration Checklist
+## 6. Board Integration Checklist
 
 Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not started
 
