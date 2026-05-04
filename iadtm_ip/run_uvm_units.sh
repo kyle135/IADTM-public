@@ -17,7 +17,7 @@ jobs=1
 total_cores=""
 
 # Preferred targets in order unless overridden.
-target_sequence=("verilator_uvm_smoke_stable" "verilator_uvm_smoke" "questa_all" "xilinx_all")
+target_sequence=("questa_all")
 forced_target=""
 
 usage() {
