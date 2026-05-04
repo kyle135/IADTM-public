@@ -47,5 +47,6 @@ clean:
 # Simulate
 iverilog_all: iverilog_command_line_simulation
 xilinx_all: .xilinx.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 
 .PHONY: clean iverilog_all xilinx_all
