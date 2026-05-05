@@ -5,7 +5,8 @@
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description:  HVL Package for mips32_1 top-level UVM Testbench.
 //               Imports sub-module verification packages for passive agents
-//               (alu, program_counter, instruction_decoder, registers).
+//               (alu, program_counter, instruction_decoder, registers,
+//                memory_management_unit, coprocessor_0, coprocessor_1).
 //               Includes all mips32_1 top-level UVM components.
 //-----------------------------------------------------------------------------
 package mips32_1_hvl_pkg;
@@ -40,6 +41,9 @@ package mips32_1_hvl_pkg;
     import program_counter_hvl_pkg::*;
     import instruction_decoder_hvl_pkg::*;
     import registers_hvl_pkg::*;
+    import memory_management_unit_hvl_pkg::*;
+    import coprocessor_0_hvl_pkg::*;
+    import coprocessor_1_hvl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Parameters

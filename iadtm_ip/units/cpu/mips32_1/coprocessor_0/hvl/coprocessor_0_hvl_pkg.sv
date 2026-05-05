@@ -1,60 +1,44 @@
-//---------------------------------------------------------------------------------------
-// Copyright (c) 2025 It's All Digital To Me (IADTM)
-// Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// File:        coprocessor_0_hvl_pkg.sv
-// Description: HVL package for coprocessor_0 verification.
-//              Provides typedef aliases, transaction type, and stubs for a
-//              future UVM agent. The RTL coprocessor_0 is currently a register-
-//              file stub; the full UVM stack should be added when CP0 exception
-//              semantics (Status/Cause/EPC) are implemented.
-//---------------------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+// Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Module Name:  coprocessor_0_hvl_pkg.sv
+// Description:  HVL package for coprocessor_0 UVM verification.
+//---------------------------------------------------------------------------
 package coprocessor_0_hvl_pkg;
-
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
+    typedef byte unsigned       uint8_t;
+    typedef byte signed         int8_t;
+    typedef shortint unsigned   uint16_t;
+    typedef shortint signed     int16_t;
+    typedef int unsigned        uint32_t;
+    typedef int signed          int32_t;
+    typedef longint unsigned    uint64_t;
+    typedef longint signed      int64_t;
+
     import coprocessor_0_hdl_pkg::*;
+    import mips32_1_hdl_pkg::*;
 
-    //-------------------------------------------------------------------------
-    // Integer type aliases (match conventions used across mips32_1 HVL)
-    //-------------------------------------------------------------------------
-    typedef byte unsigned     uint8_t;
-    typedef int  unsigned     uint32_t;
-    typedef int  signed       int32_t;
+    parameter string  DUT = "coprocessor_0";
+    parameter integer D   = 32;
+    parameter integer O   = 5;
 
-    //-------------------------------------------------------------------------
-    // CP0 register access transaction
-    //   op   : 0 = MFC0 (read from CP0), 1 = MTC0 (write to CP0)
-    //   addr : CP0 register address (CP0_ADDR_W bits)
-    //   data : value read or written
-    //-------------------------------------------------------------------------
-    class cp0_seq_item extends uvm_sequence_item;
+    const logic FAILURE = 1'b0;
+    const logic SUCCESS = 1'b1;
 
-        `uvm_object_utils_begin(cp0_seq_item)
-            `uvm_field_int(op,   UVM_ALL_ON)
-            `uvm_field_int(addr, UVM_ALL_ON)
-            `uvm_field_int(data, UVM_ALL_ON)
-        `uvm_object_utils_end
-
-        rand logic                   op;
-        rand logic [CP0_ADDR_W-1:0]  addr;
-        rand logic [D-1:0]           data;
-
-        // Constrain to valid CP0 register addresses (0-30; register 7 not used)
-        constraint c_valid_addr {
-            addr inside {[5'd0:5'd6], [5'd8:5'd30]};
-        }
-
-        function new(string name = "cp0_seq_item");
-            super.new(name);
-        endfunction : new
-
-        virtual function string convert2string();
-            return $sformatf("CP0 %s addr=%02d data=0x%08X",
-                             op ? "MTC0" : "MFC0", addr, data);
-        endfunction : convert2string
-
-    endclass : cp0_seq_item
+    `include "sequence_items/src/coprocessor_0_sequence_item.svh"
+    `include "config/src/coprocessor_0_config.svh"
+    `include "sequence/src/coprocessor_0_sequence.svh"
+    `include "sequencer/src/coprocessor_0_sequencer.svh"
+    `include "monitor/src/coprocessor_0_monitor.svh"
+    `include "driver/src/coprocessor_0_driver.svh"
+    `include "predictor/src/coprocessor_0_predictor.svh"
+    `include "agent/src/coprocessor_0_agent.svh"
+    `include "score_board/src/coprocessor_0_score_board.svh"
+    `include "environment/src/coprocessor_0_environment.svh"
+    `include "test/src/coprocessor_0_test.svh"
 
 endpackage : coprocessor_0_hvl_pkg

@@ -1,5 +1,5 @@
 #------------------------------------------------------------------------------
-# Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed 
+# Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
 #               under Creative Commons Attribution 4.0 International.
 # Company:      It's All Digital To Me
 # Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
@@ -16,7 +16,7 @@ COPROCESSOR_1_HDL_DIRECTORY := $(abspath $(COPROCESSOR_1_DIRECTORY)/hdl)
 COPROCESSOR_1_HVL_DIRECTORY := $(abspath $(COPROCESSOR_1_DIRECTORY)/hvl)
 COPROCESSOR_1_INCLUDE := $(abspath $(COPROCESSOR_1_DIRECTORY)/inc)
 
-COPROCESSOR_1_TOPS := coprocessor_1
+COPROCESSOR_1_TOPS := coprocessor_1_tb
 #----------------------------------------------------------------------------------------
 # Include submodules
 #----------------------------------------------------------------------------------------
@@ -28,6 +28,17 @@ ALL_C_FILES +=
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_INCLUDE)
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/sequence_items/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/config/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/sequence/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/sequencer/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/monitor/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/driver/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/predictor/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/agent/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/score_board/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/environment/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/test/src
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 ALL_VERILOG_HDL_FILES += \
@@ -35,4 +46,7 @@ ALL_VERILOG_HDL_FILES += \
     $(COPROCESSOR_1_HDL_DIRECTORY)/coprocessor_1.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
-ALL_VERILOG_HVL_FILES +=
+ALL_VERILOG_HVL_FILES += \
+    $(COPROCESSOR_1_HVL_DIRECTORY)/interface/src/coprocessor_1_interface.sv \
+    $(COPROCESSOR_1_HVL_DIRECTORY)/coprocessor_1_hvl_pkg.sv \
+    $(COPROCESSOR_1_HVL_DIRECTORY)/coprocessor_1_tb.sv
