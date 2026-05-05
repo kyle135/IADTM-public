@@ -47,6 +47,7 @@
 | 4.4 | 2026-05-05 | Kyle D. Gilsdorf | `wb_c_sel` corrected: reverted incorrect address-based byte-lane selection back to `4'hF`; `data_memory` already returns sign/zero-extended LSB-justified data for all load widths, so all-ones byte-enable is always correct for GPR writeback |
 | 4.5 | 2026-05-05 | Kyle D. Gilsdorf | Fixed instruction fetch PC/HADDR drift: `instruction_memory` now registers the fetch address in `fetch_addr_r` and holds `HADDR` stable through `S_ADDR`/`S_DATA`; new `pc_hold` output gates `program_counter` advance — PC no longer drifts ahead while a fetch is in-flight or the pipeline is stalled downstream |
 | 4.6 | 2026-05-05 | Kyle D. Gilsdorf | UVM predictor PC model simplified: removed fetch-stride prediction and delay-slot tracking; `expected.i_HADDR` now driven directly from monitor's observed `i_HADDR`, eliminating the 2 residual PC mismatches and dead branch-target bookkeeping |
+| 4.7 | 2026-05-05 | Kyle D. Gilsdorf | CP1 control-register support: `coprocessor_1` gains FCSR register (readable/writable via CFC1/CTC1) and FIR constant (`0x0000_2600`: S/D/W capable); `coprocessor_1_hdl_pkg` extended with CP1_CTRL_*, FCSR bit-position, rounding-mode, and exception-bit constants; `mips32_1` decodes CFC1/CTC1, adds `ex_cp1_ctrl_*` pipeline registers, and routes `cp1_ctrl_rdata` through the writeback mux |
 
 ---
 
@@ -124,7 +125,7 @@ mips32_1/
 │   └── hvl/
 ├── coprocessor_0/               # System Control Coprocessor (CP0) — TLB management
 │   └── hdl/coprocessor_0.sv
-├── coprocessor_1/               # Floating-Point Coprocessor (CP1) — STUB
+├── coprocessor_1/               # Floating-Point Coprocessor (CP1) — FPRs + FCSR/FIR
 │   └── hdl/
 ├── mmu/                         # Memory Management Unit
 │   ├── hdl/memory_management_unit.sv
@@ -297,7 +298,7 @@ mips32_1
 │   └── u_alu_compare         alu_compare               SLT/SLTU/SLTI/SLTIU
 ├── u_data_memory             data_memory               AHB-Lite load/store FSM
 ├── u_coprocessor_0           coprocessor_0             CP0 System Control + TLB management
-├── u_coprocessor_1           coprocessor_1             CP1 FPU — stub register file
+├── u_coprocessor_1           coprocessor_1             CP1 FPU — FPRs, FCSR, FIR
 ├── u_immu                    memory_management_unit    Instruction MMU (PC → physical)
 └── u_dmmu                    memory_management_unit    Data MMU (EA → physical)
 ```
@@ -390,9 +391,9 @@ AHB-Lite master implementing a 3-state FSM (`S_IDLE → S_ADDR → S_DATA`) for 
 
 ---
 
-### `coprocessor_1` (stub)
+### `coprocessor_1`
 
-Identical structure to CP0 but with 32 floating-point registers (FPRs). MFC1/MTC1 path is wired through the same EX pipeline as CP0. No FPU execution units exist.
+32 floating-point registers (FPRs F0–F31) plus two CP1 control registers: the read-only FIR (`0x0000_2600`, reporting S/D/W capability) at address 0, and the read-write FCSR (FCC condition codes, FS flush-to-zero, Cause/Enable/Flags exception fields, and RM rounding mode) at address 31. MFC1/MTC1 access FPRs; CFC1/CTC1 access the control registers. Both paths are decoded in the RD stage, registered through `ex_cp1_{mfc,we}` / `ex_cp1_ctrl_{mfc,we}` pipeline registers, and resolved in the WB mux. No FPU execution units exist.
 
 ---
 
