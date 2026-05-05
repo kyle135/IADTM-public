@@ -1,6 +1,6 @@
 //---------------------------------------------------------------------------------------
 // Licensing:       It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed under
-//                  Creative Commons Attribution 4.0 International 
+//                  Creative Commons Attribution 4.0 International
 //
 // Company:         It's All Digital To Me
 // Engineer:        Kyle D. Gilsdorf
@@ -19,7 +19,8 @@ module mips32_1
     parameter int       I = 16,        // Bit-Width of Immediate field
     parameter int       T = 26,        // Bit-Width of Target field
     parameter int       R = 32,        // General Purpose Register Count (removable param)
-    parameter int       O = $clog2(R)  // Register Address bus width in bits.
+    parameter int       O = $clog2(R), // Register Address bus width in bits.
+    parameter int       N = 16         // TLB entry count (must match mmu/coprocessor_0)
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -65,7 +66,7 @@ module mips32_1
     wire          if_instruction_valid; // instruction Valid
     wire [D-1:0]  if_instruction;      // instruction
     // Program counter                 //------------------------------------------------
-    wire [ A-1:0] if_program_counter;   // Program counter
+    wire [ A-1:0] if_program_counter;   // Program counter (virtual)
     // instruction Decoder             //------------------------------------------------
     wire [D-1:0] id_instruction;       // instruction
     wire         id_instruction_valid;  // instruction Valid
@@ -77,7 +78,7 @@ module mips32_1
     wire         id_zero;              // zero Flag
     wire         id_jump;              // jump Flag
     wire [T-1:0] id_target;            // Target address for jumps
-    wire         id_branch;            // branch Flag      
+    wire         id_branch;            // branch Flag
     //---------------------------------//------------------------------------------------
     // Current                         // Description(s)
     //---------------------------------//------------------------------------------------
@@ -91,7 +92,7 @@ module mips32_1
     wire         rd_zero;              // zero Flag
     wire         rd_jump;              // jump Flag
     wire [T-1:0] rd_target;            // Target address for jumps
-    wire         rd_branch;            // branch Flag      
+    wire         rd_branch;            // branch Flag
     wire [D-1:0] rd_a_dat;             // First alu operand
     wire [D-1:0] rd_b_dat;             // Second alu Operand
     wire [D-1:0] rd_c_dat;             // Third alu Operand
@@ -109,7 +110,8 @@ module mips32_1
     wire         ex_z_val;             // GPR zero flag
     // Memory Stage                    //------------------------------------------------
     wire [  5:0] memory_op_code;         // instruction opcode for memory unit
-    wire [A-1:0] memory_address;        // Memory Address
+    wire [A-1:0] memory_address;        // Memory virtual address
+    wire [A-1:0] memory_phys_address;   // Memory physical address (after MMU)
     wire [D-1:0] memory_write_data;      // Memory Write Data (GPR[rt])
     wire [D-1:0] memory_reg_data;        // Current register value for LWL/LWR merge
     wire         memory_read;           // Memory Read Enable
@@ -134,6 +136,7 @@ module mips32_1
     reg  [O-1:0] ex_cp0_adr;
     reg  [D-1:0] ex_cp0_wdata;
     reg          ex_cp0_mfc;
+    reg  [  1:0] ex_cp0_tlbop;         // TLB operation: 2'b01=TLBWI 2'b10=TLBWR
 
     reg          ex_cp1_en;
     reg          ex_cp1_we;
@@ -152,6 +155,25 @@ module mips32_1
 
     wire         wb_from_cp0;
     wire         wb_from_cp1;
+
+    // TLB management — driven by CP0, consumed by u_immu and u_dmmu
+    wire         tlb_we;
+    wire [  4:0] tlb_index;
+    wire [31:0]  tlb_entry_hi;
+    wire [31:0]  tlb_entry_lo;
+    wire [  5:0] tlb_asid;
+
+    // MMU translation results
+    wire [A-1:0] if_phys_pc;           // Physical PC → instruction_memory
+    wire         i_paddr_valid;
+    wire         i_tlb_miss;           // Instruction TLB miss (future: exception handler)
+    wire         i_tlb_invalid;        // Instruction TLB invalid
+    wire [A-1:0] d_phys_addr;          // Physical data address → data_memory
+    wire         d_paddr_valid;
+    wire         d_tlb_miss;           // Data TLB miss
+    wire         d_tlb_invalid;        // Data TLB invalid
+    wire         d_tlb_modified;       // Data TLB modified (store to clean page)
+
     // Write Back Stage                //------------------------------------------------
     wire [O-1:0] wb_c_adr;             // Next GPR C Register Address
     wire [D-1:0] wb_c_dat;             // Next GPR C Register Data
@@ -242,6 +264,14 @@ module mips32_1
     assign rd_cp_gpr_adr = rd_instruction[20:16];
     assign rd_cp_adr     = rd_instruction[15:11];
 
+    // CO-format COP0 instructions (opcode=COP0, rs=5'b10000) carry TLB operations
+    // in the function field.  Decode here in RD so the result can be registered into EX.
+    wire rd_is_cop0_co = rd_is_cop0 && (rd_cop_rs == 5'b10000);
+    wire [1:0] rd_cp0_tlbop =
+        (rd_is_cop0_co && (rd_instruction[5:0] == 6'b000010)) ? 2'b01 :  // TLBWI
+        (rd_is_cop0_co && (rd_instruction[5:0] == 6'b000110)) ? 2'b10 :  // TLBWR
+        2'b00;
+
     // Load decode: I-type opcodes that initiate a data-memory read.
     wire rd_mem_read = rd_instruction_valid && (
         (rd_op == LB_OP)  || (rd_op == LBU_OP) ||
@@ -278,6 +308,7 @@ module mips32_1
             ex_cp0_adr        <= {O{1'b0}};
             ex_cp0_wdata      <= {D{1'b0}};
             ex_cp0_mfc        <= 1'b0;
+            ex_cp0_tlbop      <= 2'b00;
 
             ex_cp1_en         <= 1'b0;
             ex_cp1_we         <= 1'b0;
@@ -301,6 +332,7 @@ module mips32_1
             ex_cp0_adr        <= rd_cp_adr;
             ex_cp0_wdata      <= fwd_b_dat;
             ex_cp0_mfc        <= rd_is_mfc0;
+            ex_cp0_tlbop      <= rd_cp0_tlbop;
 
             ex_cp1_en         <= rd_is_cop1;
             ex_cp1_we         <= rd_is_mtc1;
@@ -317,7 +349,7 @@ module mips32_1
 
     // ── Memory interface connections ────────────────────────────────────────────────────
     assign memory_op_code    = ex_mem_op_code;
-    assign memory_address    = ex_mem_address;
+    assign memory_address    = ex_mem_address;    // virtual — fed to u_dmmu
     assign memory_write_data = ex_mem_write_data;
     assign memory_reg_data   = ex_mem_reg_data;
     assign memory_read       = ex_mem_read;
@@ -332,15 +364,14 @@ module mips32_1
                       (wb_from_cp1 ? cp1_rdata :
                       (ex_mem_read ? memory_read_data : ex_c_dat));
     assign wb_c_val = wb_from_cp0 | wb_from_cp1 | ex_mem_read | ex_c_val;
-    // Byte-enable selects for writeback stage: narrow for byte/halfword loads
-    // LB/LBU: one byte, selected by address[1:0]
-    // LH/LHU: two bytes, selected by address[1]
-    // All others (LW, arithmetic, coprocessor moves): all four bytes
-    assign wb_c_sel = ((ex_mem_op_code == LB_OP)  || (ex_mem_op_code == LBU_OP)) ?
-                          (4'h1 << ex_mem_address[1:0]) :
-                      ((ex_mem_op_code == LH_OP)  || (ex_mem_op_code == LHU_OP)) ?
-                          (ex_mem_address[1] ? 4'hC : 4'h3) :
-                          4'hF;
+    // data_memory always returns sign/zero-extended, LSB-justified data:
+    //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
+    //   LH/LHU  → {{16{sign/0}}, half}  in [15:0] regardless of halfword address
+    //   LW/others → full 32-bit word
+    // Writing all four bytes of that extended value is always correct for MIPS32
+    // register writeback.  Address-based lane selection would write the wrong
+    // lane for non-zero byte offsets.
+    assign wb_c_sel = 4'hF;
     assign wb_h_dat = ex_h_dat;
     assign wb_h_val = ex_h_val;
     assign wb_l_dat = ex_l_dat;
@@ -392,7 +423,7 @@ module mips32_1
         .D                  ( D                  )) // Data width in bits
     u_instruction_memory                             //-----------------------------------
     (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s) 
+        // Global Signals                           // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .clk                ( clk                ), // [I][1] Core Clock
         .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
@@ -401,7 +432,7 @@ module mips32_1
         //------------------------------------------//-----------------------------------
         .Stall              ( if_stall           ), // [I][1] Stall the IF/ID Pipeline Register
         .Flush              ( if_flush           ), // [I][1] Flush the IF/ID Pipeline Register
-        .program_counter     ( if_program_counter  ), // [I][A] instruction Address
+        .program_counter     ( if_phys_pc         ), // [I][A] Physical instruction Address (after IMMU)
         //------------------------------------------//-----------------------------------
         // AHB-Lite instruction Interface           // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
@@ -443,7 +474,7 @@ module mips32_1
         //------------------------------------------//-----------------------------------
         // Outputs                                  // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
-        .program_counter     ( if_program_counter  ));// [O][A] Program counter
+        .program_counter     ( if_program_counter  ));// [O][A] Virtual Program Counter
 
     instruction_decoder
     #(  //------------------------------------------//-----------------------------------
@@ -457,7 +488,7 @@ module mips32_1
         .O                  ( O                  )) // GPR address width in bits
     u_instruction_decoder                            //-----------------------------------
     (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s) 
+        // Global Signals                           // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .clk                ( clk                ), // [I][1] Core Clock
         .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
@@ -469,13 +500,13 @@ module mips32_1
         .rd_stall           ( rd_stall           ), // [I][1] Stall the ID/RD Pipeline Register
         .rd_flush           ( rd_flush           ), // [I][1] Flush the ID/RD Pipeline Register
         //------------------------------------------//-----------------------------------
-        // Inputs                                   // Direction, Size & Description(s) 
+        // Inputs                                   // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .if_instruction     ( if_instruction     ), // [I][D] instruction
         .if_instruction_valid( if_instruction_valid), // [I][1] instruction Valid
         .if_program_counter  ( if_program_counter  ), // [I][A] Program counter
         //------------------------------------------//-----------------------------------
-        // Decoded instruction Outputs              // Direction, Size & Description(s) 
+        // Decoded instruction Outputs              // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .id_instruction     ( id_instruction     ), // [O][D] instruction
         .id_instruction_valid( id_instruction_valid), // [O][1] instruction Valid
@@ -487,7 +518,7 @@ module mips32_1
         .id_zero            ( id_zero            ), // [O][1] zero Flag
         .id_jump            ( id_jump            ), // [O][1] jump Flag
         .id_target          ( id_target          ), // [O][T] Target address for jumps
-        .id_branch          ( id_branch          ));// [O][1] branch Flag        
+        .id_branch          ( id_branch          ));// [O][1] branch Flag
 
     registers
     #(  //------------------------------------------//-----------------------------------
@@ -525,7 +556,7 @@ module mips32_1
         .id_zero            ( id_zero            ), // [I][1] zero Flag
         .id_jump            ( id_jump            ), // [I][1] jump Flag
         .id_target          ( id_target          ), // [I][T] Target address for jumps
-        .id_branch          ( id_branch          ), // [I][1] branch Flag        
+        .id_branch          ( id_branch          ), // [I][1] branch Flag
         //------------------------------------------//-----------------------------------
         // Decoded instruction Outputs              // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
@@ -536,7 +567,7 @@ module mips32_1
         .rd_zero            ( rd_zero            ), // [O][1] zero Flag
         .rd_jump            ( rd_jump            ), // [O][1] jump Flag
         .rd_target          ( rd_target          ), // [O][T] Target address for jumps
-        .rd_branch          ( rd_branch          ), // [O][1] branch Flag                
+        .rd_branch          ( rd_branch          ), // [O][1] branch Flag
         //------------------------------------------//------------------------------------------
         // registers for Execute Stage              // Direction, Size & Description(s)
         //------------------------------------------//------------------------------------------
@@ -572,7 +603,7 @@ module mips32_1
         .O                  ( O                  )) // GPR address width in bits
     u_alu                                           //-----------------------------------
     (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s) 
+        // Global Signals                           // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .clk                ( clk                ), // [I][1] Core Clock
         .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
@@ -586,10 +617,10 @@ module mips32_1
         .rd_zero            ( rd_zero            ), // [I][1] zero Flag
         .rd_jump            ( rd_jump            ), // [I][1] jump Flag
         .rd_target          ( rd_target          ), // [I][T] Target address for jumps
-        .rd_branch          ( rd_branch          ), // [I][1] branch Flag        
+        .rd_branch          ( rd_branch          ), // [I][1] branch Flag
         //------------------------------------------//------------------------------------------
         // registers for Execute Stage              // Direction, Size & Description(s)
-        //------------------------------------------//------------------------------------------        
+        //------------------------------------------//------------------------------------------
         .rd_a_adr           ( rd_a_adr           ), // [I][O] GPR A Address
         .rd_a_dat           ( fwd_a_dat          ), // [I][D] Source register data (forwarded)
         .rd_b_adr           ( rd_b_adr           ), // [I][O] GPR B Address
@@ -599,7 +630,7 @@ module mips32_1
         .rd_h_dat           ( fwd_h_dat          ), // [I][D] General Purpose Register high data (forwarded)
         .rd_l_dat           ( fwd_l_dat          ), // [I][D] General Purpose Register low data (forwarded)
         //------------------------------------------//-----------------------------------
-        // Write Interface for GPR                  // Direction, Size & Description(s) 
+        // Write Interface for GPR                  // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .ex_c_adr           ( ex_c_adr           ), // [O][O] Register write back address for GPR c
         .ex_c_dat           ( ex_c_dat           ), // [O][D] Register write back data for GPR c
@@ -627,7 +658,7 @@ module mips32_1
         // CPU Pipeline Interface                   // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .memory_op_code       ( memory_op_code       ), // [I][6] instruction opcode
-        .memory_address      ( memory_address      ), // [I][A] Memory Address
+        .memory_address      ( memory_phys_address ), // [I][A] Physical Memory Address (after DMMU)
         .memory_write_data    ( memory_write_data    ), // [I][D] Store data (GPR[rt])
         .memory_reg_data      ( memory_reg_data      ), // [I][D] Current register for LWL/LWR
         .memory_read         ( memory_read         ), // [I][1] Memory Read Enable
@@ -651,7 +682,8 @@ module mips32_1
 
     coprocessor_0
     #(  .D                  ( D                  ),
-        .O                  ( O                  ))
+        .O                  ( O                  ),
+        .N                  ( N                  ))
     u_coprocessor_0
     (   .clk                ( clk                ),
         .rstn               ( rstn               ),
@@ -661,7 +693,13 @@ module mips32_1
         .cp0_wdata          ( ex_cp0_wdata       ),
         .cp0_rdata          ( cp0_rdata          ),
         .cp0_ready          ( cp0_ready          ),
-        .cp0_usable         ( cp0_usable         ));
+        .cp0_usable         ( cp0_usable         ),
+        .cp0_tlbop          ( ex_cp0_tlbop       ),
+        .tlb_we             ( tlb_we             ),
+        .tlb_index          ( tlb_index          ),
+        .tlb_entry_hi       ( tlb_entry_hi       ),
+        .tlb_entry_lo       ( tlb_entry_lo       ),
+        .tlb_asid           ( tlb_asid           ));
 
     coprocessor_1
     #(  .D                  ( D                  ),
@@ -677,10 +715,64 @@ module mips32_1
         .cp1_ready          ( cp1_ready          ),
         .cp1_usable         ( cp1_usable         ));
 
+    // ── Instruction MMU ─────────────────────────────────────────────────────────────────
+    // Translates the virtual PC to a physical address before instruction_memory sees it.
+    // Direct-mapped regions (kseg0/kseg1) pass through combinationally; kuseg/kseg2/kseg3
+    // require a TLB entry installed by the OS refill handler.
+    memory_management_unit
+    #(  .A                  ( A                  ),
+        .N                  ( N                  ))
+    u_immu
+    (   .clk                ( clk                ),
+        .rstn               ( rstn               ),
+        .vaddr              ( if_program_counter  ),
+        .vaddr_valid        ( 1'b1               ),
+        .is_store           ( 1'b0               ),
+        .asid               ( tlb_asid           ),
+        .paddr              ( if_phys_pc         ),
+        .paddr_valid        ( i_paddr_valid      ),
+        .tlb_miss           ( i_tlb_miss         ),
+        .tlb_invalid        ( i_tlb_invalid      ),
+        .tlb_modified       (                    ),
+        .tlb_we             ( tlb_we             ),
+        .tlb_index          ( tlb_index          ),
+        .tlb_entry_hi       ( tlb_entry_hi       ),
+        .tlb_entry_lo       ( tlb_entry_lo       ));
+
+    // ── Data MMU ────────────────────────────────────────────────────────────────────────
+    // Translates the effective data address to a physical address before data_memory.
+    // The physical address is only used when memory_read or memory_write is asserted;
+    // data_memory ignores HADDR when no transfer is active.
+    memory_management_unit
+    #(  .A                  ( A                  ),
+        .N                  ( N                  ))
+    u_dmmu
+    (   .clk                ( clk                ),
+        .rstn               ( rstn               ),
+        .vaddr              ( memory_address     ),
+        .vaddr_valid        ( memory_read | memory_write ),
+        .is_store           ( memory_write       ),
+        .asid               ( tlb_asid           ),
+        .paddr              ( memory_phys_address ),
+        .paddr_valid        ( d_paddr_valid      ),
+        .tlb_miss           ( d_tlb_miss         ),
+        .tlb_invalid        ( d_tlb_invalid      ),
+        .tlb_modified       ( d_tlb_modified     ),
+        .tlb_we             ( tlb_we             ),
+        .tlb_index          ( tlb_index          ),
+        .tlb_entry_hi       ( tlb_entry_hi       ),
+        .tlb_entry_lo       ( tlb_entry_lo       ));
+
     // NOTE: A dedicated WriteBack pipeline stage is not instantiated here.
     //       The MemToReg mux (wb_c_dat select) is implemented as a combinational
     //       assign above.  A registered WB stage would be needed if wb_c_sel needs
     //       to be narrowed per load width (LB/LH) or if forwarding paths are added.
+
+    // NOTE: TLB exception signals (i_tlb_miss, i_tlb_invalid, d_tlb_miss,
+    //       d_tlb_invalid, d_tlb_modified) are generated but not yet wired into
+    //       the exception vector jump infrastructure.  When the exception handler
+    //       is built, these should set CP0.Cause, CP0.BadVAddr, CP0.EPC and
+    //       redirect the PC to the TLB refill vector (0x8000_0100 / 0xBFC0_0200).
 
 endmodule : mips32_1
 `default_nettype wire

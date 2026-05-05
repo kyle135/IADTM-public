@@ -42,6 +42,9 @@ ALL_C_FILES =
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(MIPS32_1_INCLUDE)
 #----------------------------------------------------------------------------------------
+# Include MMU submodule filelist
+include $(MIPS32_1_DIRECTORY)/mmu/inc/mmu_filelist.mk
+#----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1_DIRECTORY)/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv \
