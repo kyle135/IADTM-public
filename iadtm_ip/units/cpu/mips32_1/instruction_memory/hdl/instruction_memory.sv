@@ -53,7 +53,8 @@ module instruction_memory
     // Pipeline Outputs                     // Direction, Size & Description(s)
     //--------------------------------------//---------------------------------------
     output logic        instructionValid,   // instruction Valid (qualified)
-    output logic [D-1:0] instruction        // Fetched instruction
+    output logic [D-1:0] instruction,       // Fetched instruction
+    output logic        pc_hold             // Hold PC while fetch in-flight or stalled
 );
 
     //-----------------------------------------------------------------------------------
@@ -83,6 +84,7 @@ module instruction_memory
     logic         flush_pending_r;     // Flush arrived while fetch in-flight
     logic         instr_valid_r;       // Registered instruction-valid
     logic [D-1:0] instr_r;            // Hold register for fetched instruction
+    logic [A-1:0] fetch_addr_r;       // Address registered at start of fetch; held through S_ADDR/S_DATA
 
     //-----------------------------------------------------------------------------------
     // Combinational: should we start a new fetch?
@@ -128,12 +130,21 @@ module instruction_memory
 
     //-----------------------------------------------------------------------------------
     // Capture fetch address and track flush during in-flight transactions
+    //
+    // fetch_addr_r is registered the cycle we leave S_IDLE so that HADDR stays
+    // stable (= the issued address) through both S_ADDR and S_DATA.  Without this
+    // register the AHB bus would drive 0 during the data phase, causing the slave to
+    // return the wrong data (address 0x0 / NOP) instead of the real instruction.
     //-----------------------------------------------------------------------------------
     always_ff @(posedge clk or negedge rstn) begin : p_capture
         if (~rstn) begin
             flush_pending_r <= 1'b0;
+            fetch_addr_r    <= {A{1'b0}};
         end
         else begin
+            // Latch the fetch address when the address phase begins
+            if (state_r == S_IDLE && fetch_request_c)
+                fetch_addr_r <= {program_counter[A-1:2], 2'b00};
             // Track flush arriving during in-flight fetch
             if (Flush && (state_r == S_ADDR || state_r == S_DATA))
                 flush_pending_r <= 1'b1;
@@ -170,14 +181,18 @@ module instruction_memory
                 end
             end
             S_ADDR: begin
-                // Address phase was latched; hold bus for data phase
+                // Address phase was latched; hold bus for data phase.
+                // Drive HADDR = fetch_addr_r so the AHB slave continues to see
+                // the correct fetch address through the data phase.
                 HSEL   = 1'b1;
                 HTRANS = HTRANS_IDLE;
+                HADDR  = fetch_addr_r;
             end
             S_DATA: begin
-                // Data phase; slave driving HRDATA
+                // Data phase; slave driving HRDATA.  Keep HADDR stable.
                 HSEL   = 1'b1;
                 HTRANS = HTRANS_IDLE;
+                HADDR  = fetch_addr_r;
             end
             default: ;
         endcase
@@ -224,6 +239,13 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     assign instruction      = instr_r;
     assign instructionValid = instr_valid_r;
+
+    // pc_hold: asserted whenever the program counter must not advance.
+    //   (state_r != S_IDLE)  — a fetch is in-flight; issuing a new address would
+    //                           lose the in-progress transaction
+    //   Stall                — downstream pipeline stall; consuming the fetched
+    //                           instruction is not yet possible, so don't get ahead
+    assign pc_hold = (state_r != S_IDLE) || Stall;
 
 endmodule : instruction_memory
 `default_nettype wire
