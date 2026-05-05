@@ -53,6 +53,7 @@ module alu_multiply_divide
     reg  [  D-1:0] MUL_a, MUL_b;
     wire [2*D-1:0] MUL_c;
     reg            signed_unsigned;
+    reg  [2*D-1:0] ACC_c;              // 64-bit accumulate result used by MADD/MADDU/MSUB/MSUBU
 
     //---------------------------------------------------------------------------------------------
     // Combintational Logic
@@ -66,6 +67,7 @@ module alu_multiply_divide
         MUL_a = {D{1'b0}};
         MUL_b = {D{1'b0}};
         signed_unsigned = 1'b0;
+        ACC_c = {2*D{1'b0}};
         {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
         {gpr_b_val, gpr_b_dat} = {1'b0, gpr_b};
         {gpr_c_val, gpr_c_dat} = {1'b0, gpr_c};
@@ -121,87 +123,97 @@ module alu_multiply_divide
                 //-----------------------------------------------------------------------
                 //    31    26 25   21 20   16 15   11 10    6 5      0
                 //   .--------.-------.-------.-------.-------.--------.
-                // R | x00 |  a  |  b  | 0x0 | 0x0 | 0x18 | MADD (multiply and add)
+                // R | 011100 | aaaaa | bbbbb | 00000 | 00000 | 000000 | MADD
                 //   '--------'-------'-------'-------'-------'--------'
                 //     |6|       |5|      |5|    |5|     |5|     |6|
                 // [Assembly]    MADD a, b
-                // [Operation]   (Hi,Lo) += GPR[a] * GPR[b]
-                // [Description]
-                MUL_a = {D{1'b0}};
-                MUL_b = {D{1'b0}};
+                // [Operation]   (Hi,Lo) = (Hi,Lo) + GPR[a] * GPR[b]  (signed)
+                // [Description] Multiply GPR[a] by GPR[b] treating both as signed 32-bit
+                // integers to produce a 64-bit product.  Add the product to the 64-bit
+                // value formed by concatenating Hi and Lo.  Write the upper 32 bits of
+                // the result to Hi and the lower 32 bits to Lo.
+                MUL_a = gpr_a;
+                MUL_b = gpr_b;
+                signed_unsigned = 1'b1;                                     // Signed multiply
                 {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
                 {gpr_b_val, gpr_b_dat} = {1'b0, gpr_b};
                 {gpr_c_val, gpr_c_dat} = {1'b0, gpr_c};
-                {gpr_h_val, gpr_h_dat} = {1'b0, gpr_h};
-                {gpr_l_val, gpr_l_dat} = {1'b0, gpr_l};
-                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0 };
+                ACC_c = {gpr_h, gpr_l} + MUL_c;
+                {gpr_h_val, gpr_h_dat} = {1'b1, ACC_c[2*D-1:D]};           // Hi = upper 32 bits
+                {gpr_l_val, gpr_l_dat} = {1'b1, ACC_c[  D-1:0]};           // Lo = lower 32 bits
+                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0};
             end : MADD_INSTRUCTION
             {MADDU_OP,  5'b?????, 5'b?????, 5'b?????, 5'b00000, MADDU_FUNC}: begin : MADDU_INSTRUCTION
                 //-----------------------------------------------------------------------
-                //    31 26 25 21 20 16 15 11 10  6 5    0
-                //   .-----.-----.-----.-----.-----.------.
-                // R | x00 |  a  |  b  | 0x0 | 0x0 | 0x18 | MADDU (multiply and add Unsgined)
-                //   '-----'-----'-----'-----'-----'------'
-                //     |6|   |5|   |5|   |5|   |5|   |6|
-                // [Assembly]    MADDU	a, b
-                // [Operation]   (GPR[h],GPR[l]) += GPR[a] * GPR[b]
-                // [Description]
-                MUL_a = {D{1'b0}};
-                MUL_b = {D{1'b0}};
+                //    31    26 25   21 20   16 15   11 10    6 5      0
+                //   .--------.-------.-------.-------.-------.--------.
+                // R | 011100 | aaaaa | bbbbb | 00000 | 00000 | 000001 | MADDU
+                //   '--------'-------'-------'-------'-------'--------'
+                //     |6|       |5|      |5|    |5|     |5|     |6|
+                // [Assembly]    MADDU a, b
+                // [Operation]   (Hi,Lo) = (Hi,Lo) + GPR[a] * GPR[b]  (unsigned)
+                // [Description] Multiply GPR[a] by GPR[b] treating both as unsigned 32-bit
+                // integers to produce a 64-bit product.  Add the product to the 64-bit
+                // value formed by concatenating Hi and Lo.  Write the upper 32 bits of
+                // the result to Hi and the lower 32 bits to Lo.
+                MUL_a = gpr_a;
+                MUL_b = gpr_b;
+                signed_unsigned = 1'b0;                                     // Unsigned multiply
                 {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
                 {gpr_b_val, gpr_b_dat} = {1'b0, gpr_b};
                 {gpr_c_val, gpr_c_dat} = {1'b0, gpr_c};
-                {gpr_h_val, gpr_h_dat} = {1'b0, gpr_h};
-                {gpr_l_val, gpr_l_dat} = {1'b0, gpr_l};
-                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0 };
+                ACC_c = {gpr_h, gpr_l} + MUL_c;
+                {gpr_h_val, gpr_h_dat} = {1'b1, ACC_c[2*D-1:D]};           // Hi = upper 32 bits
+                {gpr_l_val, gpr_l_dat} = {1'b1, ACC_c[  D-1:0]};           // Lo = lower 32 bits
+                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0};
             end : MADDU_INSTRUCTION
-            {MSUB_OP,   5'b?????, 5'b?????, 5'b0000, 5'b00000, MSUB_FUNC}: begin : MSUB_INSTRUCTION
-                //---------------------------------------------------------------------------------
-                //    31 26 25 21 20 16 15 11 10  6 5    0
-                //   .-----.-----.-----.-----.-----.------.
-                // R | x1C |  a  |  b  |  c  | 0x0 | 0x04 | MSUB (multiply and Subtract Word to Hi,Lo)
-                //   '-----'-----'-----'-----'-----'------'
-                //     |6|   |5|   |5|   |5|   |5|   |6|
-                // [Assembly]     MSUB  a, rb
-                // [Operation]    (HI || LO) - (GPR[a] * GPR[b]
-                // [Description] The 32-bit word value in GPR[a] is multiplied by the 32-
-                // bit value in GPR[b], treating both operands as signed values, to
-                // produce a 64-bit result. The product is subtracted from the 64-bit
-                // concatenated values of HI and LO.. The most significant 32 bits of the
-                // result are written into HI and the least signficant 32 bits are
-                // written into LO. No arithmetic exception occurs under any circumstance.
-                MUL_a = {D{1'b0}};
-                MUL_b = {D{1'b0}};
-                {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
-                {gpr_b_val, gpr_b_dat} = {1'b0, gpr_b};
-                {gpr_c_val, gpr_c_dat} = {1'b0, gpr_c};
-                {gpr_h_val, gpr_h_dat} = {1'b0, gpr_h};
-                {gpr_l_val, gpr_l_dat} = {1'b0, gpr_l};
-                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0 };
-            end : MSUB_INSTRUCTION
-            {MSUBU_OP,   5'b?????, 5'b?????, 5'b0000, 5'b00000, MSUBU_FUNC}: begin : MSUBU_INSTRUCTION
+            {MSUB_OP,   5'b?????, 5'b?????, 5'b?????, 5'b00000, MSUB_FUNC}: begin : MSUB_INSTRUCTION
                 //-----------------------------------------------------------------------
-                //    31 26 25 21 20 16 15 11 10  6 5    0
-                //   .-----.-----.-----.-----.-----.------.
-                // R | x1C |  a  |  b  |  c  | 0x0 | 0x05 | MSUBU (multiply and Subtract Word to Hi,Lo)
-                //   '-----'-----'-----'-----'-----'------'
-                //     |6|   |5|   |5|   |5|   |5|   |6|
-                // [Assembly]    MSUB  a, rb
-                // [Operation]   (HI || LO) - (GPR[a] * GPR[b]
-                // [Description] The 32-bit word value in GPR rs is multiplied by the 32-
-                // bit word value in GPR[b], treating both operands as unsigned values,
-                // to produce a 64-bit result. The product is subtracted from the 64-bit
-                // concatenated values of HI and LO. The most significant 32 bits of the
-                // result are written into HI and the least signficant 32 bits are
-                // written into LO. No arithmetic exception occurs under any circumstances.
-                MUL_a = {D{1'b0}};
-                MUL_b = {D{1'b0}};
+                //    31    26 25   21 20   16 15   11 10    6 5      0
+                //   .--------.-------.-------.-------.-------.--------.
+                // R | 011100 | aaaaa | bbbbb | 00000 | 00000 | 000100 | MSUB
+                //   '--------'-------'-------'-------'-------'--------'
+                //     |6|       |5|      |5|    |5|     |5|     |6|
+                // [Assembly]    MSUB a, b
+                // [Operation]   (Hi,Lo) = (Hi,Lo) - GPR[a] * GPR[b]  (signed)
+                // [Description] Multiply GPR[a] by GPR[b] treating both as signed 32-bit
+                // integers to produce a 64-bit product.  Subtract the product from the
+                // 64-bit value formed by concatenating Hi and Lo.  Write the upper 32
+                // bits of the result to Hi and the lower 32 bits to Lo.
+                MUL_a = gpr_a;
+                MUL_b = gpr_b;
+                signed_unsigned = 1'b1;                                     // Signed multiply
                 {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
                 {gpr_b_val, gpr_b_dat} = {1'b0, gpr_b};
                 {gpr_c_val, gpr_c_dat} = {1'b0, gpr_c};
-                {gpr_h_val, gpr_h_dat} = {1'b0, gpr_h};
-                {gpr_l_val, gpr_l_dat} = {1'b0, gpr_l};
-                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0 };
+                ACC_c = {gpr_h, gpr_l} - MUL_c;
+                {gpr_h_val, gpr_h_dat} = {1'b1, ACC_c[2*D-1:D]};           // Hi = upper 32 bits
+                {gpr_l_val, gpr_l_dat} = {1'b1, ACC_c[  D-1:0]};           // Lo = lower 32 bits
+                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0};
+            end : MSUB_INSTRUCTION
+            {MSUBU_OP,   5'b?????, 5'b?????, 5'b?????, 5'b00000, MSUBU_FUNC}: begin : MSUBU_INSTRUCTION
+                //-----------------------------------------------------------------------
+                //    31    26 25   21 20   16 15   11 10    6 5      0
+                //   .--------.-------.-------.-------.-------.--------.
+                // R | 011100 | aaaaa | bbbbb | 00000 | 00000 | 000101 | MSUBU
+                //   '--------'-------'-------'-------'-------'--------'
+                //     |6|       |5|      |5|    |5|     |5|     |6|
+                // [Assembly]    MSUBU a, b
+                // [Operation]   (Hi,Lo) = (Hi,Lo) - GPR[a] * GPR[b]  (unsigned)
+                // [Description] Multiply GPR[a] by GPR[b] treating both as unsigned 32-bit
+                // integers to produce a 64-bit product.  Subtract the product from the
+                // 64-bit value formed by concatenating Hi and Lo.  Write the upper 32
+                // bits of the result to Hi and the lower 32 bits to Lo.
+                MUL_a = gpr_a;
+                MUL_b = gpr_b;
+                signed_unsigned = 1'b0;                                     // Unsigned multiply
+                {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
+                {gpr_b_val, gpr_b_dat} = {1'b0, gpr_b};
+                {gpr_c_val, gpr_c_dat} = {1'b0, gpr_c};
+                ACC_c = {gpr_h, gpr_l} - MUL_c;
+                {gpr_h_val, gpr_h_dat} = {1'b1, ACC_c[2*D-1:D]};           // Hi = upper 32 bits
+                {gpr_l_val, gpr_l_dat} = {1'b1, ACC_c[  D-1:0]};           // Lo = lower 32 bits
+                {gpr_o_val, gpr_z_val} = {1'b0, 1'b0};
             end : MSUBU_INSTRUCTION
             {MUL_OP,  5'b?????, 5'b?????, 5'b?????, 5'b00000, MUL_FUNC}: begin : MUL_INSTRUCTION
                 //-----------------------------------------------------------------------
