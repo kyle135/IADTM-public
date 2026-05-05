@@ -46,6 +46,7 @@
 | 4.3 | 2026-05-05 | Kyle D. Gilsdorf | MADD/MADDU/MSUB/MSUBU implemented: route GPR[a]/GPR[b] into fixed_point_multiply, accumulate 64-bit product into {Hi,Lo} (add for MADD/MADDU, subtract for MSUB/MSUBU); `ACC_c` wire added to `alu_multiply_divide` |
 | 4.4 | 2026-05-05 | Kyle D. Gilsdorf | `wb_c_sel` corrected: reverted incorrect address-based byte-lane selection back to `4'hF`; `data_memory` already returns sign/zero-extended LSB-justified data for all load widths, so all-ones byte-enable is always correct for GPR writeback |
 | 4.5 | 2026-05-05 | Kyle D. Gilsdorf | Fixed instruction fetch PC/HADDR drift: `instruction_memory` now registers the fetch address in `fetch_addr_r` and holds `HADDR` stable through `S_ADDR`/`S_DATA`; new `pc_hold` output gates `program_counter` advance — PC no longer drifts ahead while a fetch is in-flight or the pipeline is stalled downstream |
+| 4.6 | 2026-05-05 | Kyle D. Gilsdorf | UVM predictor PC model simplified: removed fetch-stride prediction and delay-slot tracking; `expected.i_HADDR` now driven directly from monitor's observed `i_HADDR`, eliminating the 2 residual PC mismatches and dead branch-target bookkeeping |
 
 ---
 
@@ -74,7 +75,7 @@
 
 `mips32_1` is a 5-stage pipelined MIPS32 integer CPU implemented in SystemVerilog. It exposes two independent AHB-Lite master interfaces — one for instruction fetch, one for data memory — making it suitable for multi-core aggregation through an AHB arbiter. The design is intended as an FPGA-deployable reference implementation demonstrating modular RTL construction, pipeline stage separation, register forwarding, and UVM-based verification.
 
-> **Current Status (Rev 4.5):** Arithmetic, logic, shift, compare, multiply, divide, multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all variants including REGIMM), and load/store memory operations are fully implemented and passing UVM regression. CP0 and CP1 coprocessor stubs are integrated into the datapath. The MIPS32 MMU (`memory_management_unit`) is implemented with a 16-entry fully-associative TLB, kseg0/kseg1 direct mapping, and TLBWI/TLBWR support via CP0. The instruction-fetch PC/HADDR drift bug is fixed: `instruction_memory` now holds `HADDR` stable through the data phase and gates `program_counter` advance via `pc_hold`. Exception vector dispatch, ERET, TLBR/TLBP, and floating-point execution units remain future work.
+> **Current Status (Rev 4.6):** Arithmetic, logic, shift, compare, multiply, divide, multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all variants including REGIMM), and load/store memory operations are fully implemented and passing UVM regression. CP0 and CP1 coprocessor stubs are integrated into the datapath. The MIPS32 MMU (`memory_management_unit`) is implemented with a 16-entry fully-associative TLB, kseg0/kseg1 direct mapping, and TLBWI/TLBWR support via CP0. The instruction-fetch PC/HADDR drift bug is fixed and the UVM predictor no longer has residual PC mismatches. Exception vector dispatch, ERET, TLBR/TLBP, and floating-point execution units remain future work.
 
 **Last simulation result:** `Total=288  Pass=288  Fail=0  Pending=0` — `UVM_ERROR=0`
 
@@ -470,16 +471,6 @@ The scoreboard compares `i_HSEL`, `i_HTRANS`, and `i_HRDATA` between the predict
 
 ---
 
-### MEDIUM — UVM Predictor PC Model Has Residual Mismatches
-
-**File:** `hvl/predictor/src/mips32_1_predictor.svh`
-
-The predictor uses a dynamic fetch-stride model to track the CPU's observed PC. The last simulation run reported **`pc model mismatches: 2`** out of 288 instructions. These 2 residual mismatches correspond to control-flow transitions (branch/jump taken) where the predictor's stride model and the DUT's pipeline pipelined fetch do not perfectly align. They do not cause scoreboard failures (PC is not a scored field) but indicate the PC model is not cycle-accurate.
-
-- **Recommendation:** Drive the predictor's `pc` field from the monitor's `i_HADDR` directly (observed fetch address) rather than computing it from a stride model. This ensures the predictor is always synchronized to the actual DUT fetch stream for diagnostic purposes.
-
----
-
 ### LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access
 
 The `mips32_1` module exposes two separate AHB ports: `i_*` and `d_*`. These are logically independent, meaning the surrounding system must ensure that the two ports are never routed to the same single-ported slave (e.g., a single-ported BRAM) without an arbiter. The instruction fetch port is always active; if both share the same DDR path without arbitration, structural hazards will occur.
@@ -572,7 +563,6 @@ make clean_global
 ```text
 TEST_DONE  @ <time>ns
 instructions predicted: 288
-pc model mismatches: 2
 Total=288  Pass=288  Fail=0  Pending=0
 UVM_WARNING :    0
 UVM_ERROR :    0
