@@ -42,6 +42,9 @@
 | 3.0 | 2026-04-02 | Kyle D. Gilsdorf | Fixed all 11 residual camelCase instance names in ALU functions; corrected ADD zero-flag computation operator precedence bug; implemented LUI instruction |
 | 4.0 | 2026-04-02 | Kyle D. Gilsdorf | Implemented proper MIPS32 branch/jump delay slot handling; delay slot instructions now execute before PC updates to branch/jump target; added `delay_slot_active` tracking and modified flush logic in top-level and program_counter |
 | 4.1 | 2026-04-06 | Kyle D. Gilsdorf | CP0 and CP1 stub modules integrated into `mips32_1` datapath: MFC/MTC decode in RD stage, EX-stage pipeline registers, writeback mux priority for coprocessor reads; predictor enhanced with delay-slot-aware PC model and `pc_mismatch_count` diagnostic; scoreboard relaxed to compare functional effects vs. fetch address; simulation: 288/288 pass, UVM_ERROR=0 |
+| 4.2 | 2026-05-04 | Kyle D. Gilsdorf | MIPS32 MMU implemented: 16-entry fully-associative TLB, kseg0/kseg1 direct mapping, tlb_miss/tlb_invalid/tlb_modified exceptions; CP0 extended with TLBWI/TLBWR management signals; `mmu` renamed to `memory_management_unit`; u_immu and u_dmmu instantiated in top-level; complete UVM verification agent added (6 tests, scoreboard reference model, functional coverage) |
+| 4.3 | 2026-05-05 | Kyle D. Gilsdorf | MADD/MADDU/MSUB/MSUBU implemented: route GPR[a]/GPR[b] into fixed_point_multiply, accumulate 64-bit product into {Hi,Lo} (add for MADD/MADDU, subtract for MSUB/MSUBU); `ACC_c` wire added to `alu_multiply_divide` |
+| 4.4 | 2026-05-05 | Kyle D. Gilsdorf | `wb_c_sel` corrected: reverted incorrect address-based byte-lane selection back to `4'hF`; `data_memory` already returns sign/zero-extended LSB-justified data for all load widths, so all-ones byte-enable is always correct for GPR writeback |
 
 ---
 
@@ -70,7 +73,7 @@
 
 `mips32_1` is a 5-stage pipelined MIPS32 integer CPU implemented in SystemVerilog. It exposes two independent AHB-Lite master interfaces — one for instruction fetch, one for data memory — making it suitable for multi-core aggregation through an AHB arbiter. The design is intended as an FPGA-deployable reference implementation demonstrating modular RTL construction, pipeline stage separation, register forwarding, and UVM-based verification.
 
-> **Current Status (Rev 4.1):** Arithmetic, logic, shift, compare, multiply, divide, unconditional jumps, conditional branches (all variants including REGIMM), and load/store memory operations are fully implemented and passing UVM regression. CP0 and CP1 coprocessor stubs are integrated into the datapath (MFC/MTC decode + pipeline registers + writeback priority mux). Exception handling, TLB, and floating-point execution units remain future work.
+> **Current Status (Rev 4.4):** Arithmetic, logic, shift, compare, multiply, divide, multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all variants including REGIMM), and load/store memory operations are fully implemented and passing UVM regression. CP0 and CP1 coprocessor stubs are integrated into the datapath. The MIPS32 MMU (`memory_management_unit`) is implemented with a 16-entry fully-associative TLB, kseg0/kseg1 direct mapping, and TLBWI/TLBWR support via CP0. GPR writeback byte-enable (`wb_c_sel`) is correctly set to all-ones since `data_memory` returns LSB-justified sign/zero-extended values for all load widths. Exception vector dispatch, ERET, TLBR/TLBP, and floating-point execution units remain future work.
 
 **Last simulation result:** `Total=288  Pass=288  Fail=0  Pending=0` — `UVM_ERROR=0`
 
@@ -117,10 +120,13 @@ mips32_1/
 ├── instruction_memory/          # AHB-Lite Instruction Memory Interface
 │   ├── hdl/instruction_memory.sv
 │   └── hvl/
-├── coprocessor_0/               # System Control Coprocessor (CP0) — STUB
+├── coprocessor_0/               # System Control Coprocessor (CP0) — TLB management
 │   └── hdl/coprocessor_0.sv
 ├── coprocessor_1/               # Floating-Point Coprocessor (CP1) — STUB
 │   └── hdl/
+├── mmu/                         # Memory Management Unit
+│   ├── hdl/memory_management_unit.sv
+│   └── hvl/                     # Complete UVM verification agent
 ├── doc/                         # Documentation and waveform scripts
 ├── inc/                         # File lists
 ├── syn/                         # Synthesis scripts
@@ -135,7 +141,7 @@ mips32_1/
 
 The CPU implements a classic 5-stage MIPS pipeline. Note that the WB stage is fully combinational (no pipeline register between EX and WB); register write-back is forwarded combinationally from ALU outputs:
 
-```
+```text
   Clock:      1         2         3         4         5         6
               │         │         │         │         │         │
   Instr A:   [IF]──────[ID]──────[RD]──────[EX]─────[WB]
@@ -153,7 +159,7 @@ The CPU implements a classic 5-stage MIPS pipeline. Note that the WB stage is fu
 
 ### Pipeline Data Flow
 
-```
+```text
    ┌────────────────────────────────────────────────────────────────────────────────────┐
    │                              mips32_1 (top-level)                                  │
    │                                                                                    │
@@ -186,7 +192,7 @@ The CPU resolves Read-After-Write (RAW) data hazards through two complementary m
 
 **EX→RD Forwarding (1-instruction distance):**
 
-```
+```text
   Cycle N:   [RD: ADD $3,$1,$2]  ← $1 and $2 read from register file
   Cycle N+1: [EX: ADD  result ]  → ex_c_dat / ex_c_adr / ex_c_val available
              [RD: SUB $4,$3,X ]  ← uses ex_c_dat directly (not stale $3)
@@ -203,7 +209,7 @@ The CPU resolves Read-After-Write (RAW) data hazards through two complementary m
 
 MIPS32 requires the instruction immediately following any branch or jump (the *delay slot*) to execute before control transfers to the target. The implementation uses two state bits:
 
-```
+```text
   Cycle N:   [RD: BEQ $1,$2,target]  — branch condition evaluated
              delay_slot_active ← 1, delay_slot_will_branch ← 1
 
@@ -228,7 +234,7 @@ MIPS32 requires the instruction immediately following any branch or jump (the *d
 
 CP0 (System Control) and CP1 (FPU) are decoded in the RD stage and pipelined through an EX-stage register set:
 
-```
+```text
   RD Stage decode:
     rd_is_cop0 = (op == COP0)          rd_is_mfc0 = rd_is_cop0 && (rs == 5'b00000)
     rd_is_cop1 = (op == COP1)          rd_is_mtc0 = rd_is_cop0 && (rs == 5'b00100)
@@ -249,7 +255,7 @@ CP0 (System Control) and CP1 (FPU) are decoded in the RD stage and pipelined thr
 
 **Module:** `mips32_1` — **File:** `hdl/mips32_1.sv`
 
-```
+```text
                             ┌─────────────────────────────┐
             clk    ────────►│                             │
             rstn   ────────►│         mips32_1            │
@@ -274,23 +280,26 @@ CP0 (System Control) and CP1 (FPU) are decoded in the RD stage and pipelined thr
 
 ### Submodule Hierarchy
 
-```
+```text
 mips32_1
-├── u_instruction_memory      instruction_memory      AHB-Lite instruction-fetch FSM
-├── u_program_counter         program_counter         Next-PC mux and PC register
-├── u_instruction_decoder     instruction_decoder     MIPS opcode decode + IF/ID pipeline reg
-├── u_registers               registers               32×32 GPR + Hi/Lo + ID/RD pipeline reg
-├── u_alu                     alu                     ALU selector top
-│   ├── u_alu_add_subtract    alu_add_subtract        ADD/ADDU/ADDI/ADDIU/SUB/SUBU/LUI
-│   ├── u_alu_multiply_divide alu_multiply_divide     MULT/MULTU/DIV/DIVU/MUL/MFHI/MFLO
-│   ├── u_alu_shift           alu_shift               SLL/SLLV/SRL/SRLV/SRA/SRAV
-│   ├── u_alu_logical         alu_logical             AND/OR/XOR/NOR/ANDI/ORI/XORI
-│   ├── u_alu_count           alu_count               CLO/CLZ
-│   └── u_alu_compare         alu_compare             SLT/SLTU/SLTI/SLTIU
-├── u_data_memory             data_memory             AHB-Lite load/store FSM
-├── u_coprocessor_0           coprocessor_0           CP0 System Control — stub register file
-└── u_coprocessor_1           coprocessor_1           CP1 FPU — stub register file
+├── u_instruction_memory      instruction_memory        AHB-Lite instruction-fetch FSM
+├── u_program_counter         program_counter           Next-PC mux and PC register
+├── u_instruction_decoder     instruction_decoder       MIPS opcode decode + IF/ID pipeline reg
+├── u_registers               registers                 32×32 GPR + Hi/Lo + ID/RD pipeline reg
+├── u_alu                     alu                       ALU selector top
+│   ├── u_alu_add_subtract    alu_add_subtract          ADD/ADDU/ADDI/ADDIU/SUB/SUBU/LUI
+│   ├── u_alu_multiply_divide alu_multiply_divide       MULT/MULTU/DIV/DIVU/MUL/MFHI/MFLO
+│   ├── u_alu_shift           alu_shift                 SLL/SLLV/SRL/SRLV/SRA/SRAV
+│   ├── u_alu_logical         alu_logical               AND/OR/XOR/NOR/ANDI/ORI/XORI
+│   ├── u_alu_count           alu_count                 CLO/CLZ
+│   └── u_alu_compare         alu_compare               SLT/SLTU/SLTI/SLTIU
+├── u_data_memory             data_memory               AHB-Lite load/store FSM
+├── u_coprocessor_0           coprocessor_0             CP0 System Control + TLB management
+├── u_coprocessor_1           coprocessor_1             CP1 FPU — stub register file
+├── u_immu                    memory_management_unit    Instruction MMU (PC → physical)
+└── u_dmmu                    memory_management_unit    Data MMU (EA → physical)
 ```
+
 ---
 
 ## Module Descriptions
@@ -396,6 +405,7 @@ Identical structure to CP0 but with 32 floating-point registers (FPRs). MFC1/MTC
 | Logical | AND, ANDI, OR, ORI, XOR, XORI, NOR |
 | Shift | SLL, SLLV, SRL, SRLV, SRA, SRAV |
 | Multiply / Divide | MULT, MULTU, DIV, DIVU, MUL |
+| Multiply-Accumulate | MADD, MADDU, MSUB, MSUBU |
 | Hi/Lo Move | MFHI, MFLO, MTHI, MTLO |
 | Compare (Set) | SLT, SLTU, SLTI, SLTIU |
 | Count leading | CLO, CLZ |
@@ -404,16 +414,16 @@ Identical structure to CP0 but with 32 floating-point registers (FPRs). MFC1/MTC
 | Load | LB, LBU, LH, LHU, LW, LWL, LWR, LL |
 | Store | SB, SH, SW, SWL, SWR, SC |
 | Coprocessor move | MFC0, MTC0, MFC1, MTC1 (register transfer only) |
+| TLB management | TLBWI, TLBWR (via CP0 TLB write path) |
 
 ### Decoded but Not Fully Functional
 
 | Category | Instructions | Gap |
 | -------- | ------------ | --- |
-| Multiply-Accumulate | MADD, MADDU, MSUB, MSUBU | Decoded; outputs zeroed — no accumulate into Hi:Lo |
 | Coprocessor control | COP0 branch variants (BC0F/BC0T) | Not decoded; treated as NOP |
 | Coprocessor FP | All COP1 arithmetic (ADD.S, MUL.D, CVT.*, etc.) | No FPU execution unit |
 | Exception/Trap | SYSCALL, BREAK, TEQ, TNE, TGEU, TLTU | Decoded (partially); no exception dispatch |
-| Privileged | ERET, TLBWI, TLBWR, TLBR, TLBP | Not decoded; CP0 has no TLB |
+| Privileged | ERET, TLBR, TLBP | No exception infrastructure; TLB read/probe path not implemented |
 
 ---
 
@@ -436,26 +446,6 @@ Identical structure to CP0 but with 32 floating-point registers (FPRs). MFC1/MTC
 The EX→RD forwarder correctly covers ALU-produce → ALU-consume at 1-instruction distance. However, a **load** immediately followed by an instruction that uses the loaded value has a special case: the load data (`memory_read_data`) is not available until the AHB `HREADY` returns, which is one cycle after the EX pipeline register captures the load intent. If `HREADY` is always 1 (single-cycle BRAM), this manifests as a 1-cycle natural stall via `memory_stall`. If `HREADY` can be low for multiple cycles (real DDR path), the stall mechanism works correctly but the WB forwarding path does not re-steer `fwd_a/b_dat` — only `wb_c_dat` via the synchronous write-before-read in `registers.sv`.
 
 - **Recommendation:** After `HREADY` goes high and `wb_c_val` is asserted for a load result, verify that the instruction now in RD stage uses the stale `rd_a_dat`/`rd_b_dat` from the register-file read (which happened one cycle before the load completed). Add an explicit load-use hazard detection stall if the WB write-before-read in `registers.sv` is not sufficient.
-
----
-
-### HIGH — `wb_c_sel` Hardcoded to `4'hF` (Byte/Halfword Load Width Ignored)
-
-**File:** `hdl/mips32_1.sv`, line: `assign wb_c_sel = 4'hF;`
-
-For `LB`, `LBU`, `LH`, `LHU`, the byte-lane selection for the register write is hardcoded to all-ones. The `data_memory` module already does sign/zero extension and returns the correct value in `memory_read_data`, so for the *data value* this is benign. However, if `registers.sv` uses `wb_c_sel` for true byte-enable writes (i.e., only updating certain lanes of the 32-bit GPR), writing `4'hF` will corrupt the upper lanes with zero-extended data rather than preserving them.
-
-- **Recommendation:** Drive `wb_c_sel` from the load opcode: `4'b0001` for LB/LBU, `4'b0011` for LH/LHU, `4'b1111` for LW.  Alternatively, ensure `registers.sv` always performs a full 32-bit write regardless of `wb_c_sel` (acceptable since sign/zero extension is already done upstream).
-
----
-
-### HIGH — MADD/MADDU/MSUB/MSUBU Output All Zeros
-
-**File:** `alu/hdl/alu_multiply_divide.sv`
-
-Multiply-accumulate instructions (SPECIAL2 opcode) are decoded and the `alu_multiply_divide` unit acknowledges them, but the accumulate path into Hi:Lo is not implemented. The output is silently zero.
-
-- **Recommendation:** Accumulate sign-extended 64-bit multiply result into the Hi:Lo pair: `{Hi, Lo} = {Hi, Lo} + ($signed(rs) * $signed(rt))` for MADD; subtraction equivalent for MSUB.
 
 ---
 
@@ -529,7 +519,7 @@ Both coprocessor stubs use a combinational `always_comb` read from a register ar
 
 The `mips32_1_tb` top-level UVM testbench runs four sub-sequences in order:
 
-```
+```text
   mips32_1_sequence
   ├── mips32_1_sequence_alu        (16 R-type + I-type ALU instructions)
   ├── mips32_1_sequence_branch     (BEQ, BNE, J, JAL/JR programs)
@@ -588,7 +578,7 @@ make clean_global
 
 ### Expected Output
 
-```
+```text
 TEST_DONE  @ <time>ns
 instructions predicted: 288
 pc model mismatches: 2
@@ -614,4 +604,6 @@ All parameters propagate from `mips32_1` down through every submodule instantiat
 
 ---
 
-*It's All Digital To Me © 2018 Kyle D. Gilsdorf — CC BY 4.0*
+---
+
+It's All Digital To Me © 2018 Kyle D. Gilsdorf — CC BY 4.0
