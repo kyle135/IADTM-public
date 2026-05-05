@@ -1,40 +1,44 @@
-
-
-
 #------------------------------------------------------------------------------
-# Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed 
+# Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
 #               under Creative Commons Attribution 4.0 International.
 # Company:      It's All Digital To Me
 # Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-# Description:
+# Description:  Filelist for coprocessor_0 module.
 #-----------------------------------------------------------------------------
 # Locate our damn selves.
 CURRENT_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
-IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../../..)
 COPROCESSOR_0_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 
-COPROCESSOR_0_TOPS := COPROCESSOR_0
+COPROCESSOR_0_TOPS := coprocessor_0_tb
 #----------------------------------------------------------------------------------------
 # Localism
 COPROCESSOR_0_HDL_DIRECTORY := $(abspath $(COPROCESSOR_0_DIRECTORY)/hdl)
 COPROCESSOR_0_HVL_DIRECTORY := $(abspath $(COPROCESSOR_0_DIRECTORY)/hvl)
 COPROCESSOR_0_INCLUDE := $(abspath $(COPROCESSOR_0_DIRECTORY)/inc)
-
-COPROCESSOR_0_TOPS := coprocessor_0
-
 #----------------------------------------------------------------------------------------
 # Include submodules
-# include $(COPROCESSOR_0_DIRECTORY)/alu/inc/alu_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specific C-Model (DPI) Includes
-ALL_C_INCLUDE += 
+ALL_C_INCLUDE +=
 #----------------------------------------------------------------------------------------
 # Specify all C-Model (DPI) files
-ALL_C_FILES += 
+ALL_C_FILES +=
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_INCLUDE)
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/sequence_items/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/config/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/sequence/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/sequencer/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/monitor/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/driver/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/predictor/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/agent/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/score_board/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/environment/src
+ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/test/src
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
@@ -43,5 +47,6 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
+	$(COPROCESSOR_0_HVL_DIRECTORY)/interface/src/coprocessor_0_interface.sv \
 	$(COPROCESSOR_0_HVL_DIRECTORY)/coprocessor_0_hvl_pkg.sv \
 	$(COPROCESSOR_0_HVL_DIRECTORY)/coprocessor_0_tb.sv

@@ -1,0 +1,95 @@
+//---------------------------------------------------------------------------
+// Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Description:  Testbench top for coprocessor_1 UVM verification.
+//---------------------------------------------------------------------------
+`timescale 1ns/1ns
+module coprocessor_1_tb
+#(  //-------------------------------------------------------------------------
+    // Parameter(s)
+    //-------------------------------------------------------------------------
+    parameter integer D = 32,           // Data width in bits
+    parameter integer O = 5             // Address width in bits
+);
+    import uvm_pkg::*;
+    `include "uvm_macros.svh"
+    import coprocessor_1_hdl_pkg::*;
+    import coprocessor_1_hvl_pkg::*;
+
+    //-------------------------------------------------------------------------
+    // Local TestBench Signals
+    //-------------------------------------------------------------------------
+    bit clk;
+
+    //-------------------------------------------------------------------------
+    // UVM Test Bench Components
+    //-------------------------------------------------------------------------
+    coprocessor_1_config    cp1_cfg;
+    coprocessor_1_interface #(
+        .D(D),
+        .O(O)
+    ) cp1_intf(.clk(clk));
+
+    //-------------------------------------------------------------------------
+    // Module Instantiation
+    //-------------------------------------------------------------------------
+    coprocessor_1
+    #(  //-----------------------------------------//----------------------------
+        // Parameters                              // Description(s)
+        //-----------------------------------------//----------------------------
+        .D              ( D                ),       // Data width in bits
+        .O              ( O                ))       // Address width in bits
+    u_dut
+    (   //-----------------------------------------//----------------------------
+        // Global Signals                          // Direction, Size
+        //-----------------------------------------//----------------------------
+        .clk            ( cp1_intf.clk             ), // [I][1]
+        .rstn           ( cp1_intf.rstn            ), // [I][1]
+        //-----------------------------------------//----------------------------
+        // FPR interface                           //
+        //-----------------------------------------//----------------------------
+        .cp1_en         ( cp1_intf.cp1_en          ), // [I][1]
+        .cp1_we         ( cp1_intf.cp1_we          ), // [I][1]
+        .cp1_addr       ( cp1_intf.cp1_addr        ), // [I][O]
+        .cp1_wdata      ( cp1_intf.cp1_wdata       ), // [I][D]
+        .cp1_rdata      ( cp1_intf.cp1_rdata       ), // [O][D]
+        .cp1_ready      ( cp1_intf.cp1_ready       ), // [O][1]
+        .cp1_usable     ( cp1_intf.cp1_usable      ), // [O][1]
+        //-----------------------------------------//----------------------------
+        // Control-register interface              //
+        //-----------------------------------------//----------------------------
+        .cp1_ctrl_we    ( cp1_intf.cp1_ctrl_we     ), // [I][1]
+        .cp1_ctrl_addr  ( cp1_intf.cp1_ctrl_addr   ), // [I][O]
+        .cp1_ctrl_wdata ( cp1_intf.cp1_ctrl_wdata  ), // [I][D]
+        .cp1_ctrl_rdata ( cp1_intf.cp1_ctrl_rdata  )); // [O][D]
+
+    //-------------------------------------------------------------------------
+    // Clock & Reset
+    //-------------------------------------------------------------------------
+    initial forever #5ns clk = ~clk;
+    initial begin
+        cp1_intf.rstn = 1'b0;
+        repeat(5) @(posedge clk);
+        cp1_intf.rstn = 1'b1;
+    end
+
+    //-------------------------------------------------------------------------
+    // UVM Test Start
+    //-------------------------------------------------------------------------
+    initial begin
+        $dumpfile("coprocessor_1.vcd");
+        $dumpvars(0, coprocessor_1_tb);
+        $dumpon;
+        clk = 1'b0;
+        cp1_cfg = new("cp1_cfg");
+        uvm_config_db#(virtual coprocessor_1_interface)::set(uvm_root::get(), "*", "cp1_intf", cp1_intf);
+        uvm_config_db#(coprocessor_1_config)::set(uvm_root::get(), "*", "cp1_cfg", cp1_cfg);
+        run_test("coprocessor_1_test");
+
+        #100ns;
+        $finish();
+    end
+
+endmodule : coprocessor_1_tb
