@@ -1,12 +1,126 @@
 //---------------------------------------------------------------------------------------
-// Licensing:       It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed under
-//                  Creative Commons Attribution 4.0 International
+// Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Design Name:  MIPS32 Integer CPU — Single-Issue In-Order Pipeline
+// Module Name:  mips32_1
+// Description:
+//   Top-level integration of the MIPS32 integer pipeline, memory sub-system,
+//   and coprocessors.  Implements a 5-stage pipeline with a branch delay slot,
+//   EX→RD forwarding, a software-managed TLB (via CP0), and a floating-point
+//   register file (CP1 FPR + control registers).
 //
-// Company:         It's All Digital To Me
-// Engineer:        Kyle D. Gilsdorf
-// Module Name:     mips32_1
-// Description:     Top-Level for MIPS 32-bit CPU
-// Dependencies:
+// ── Pipeline Stage Diagram ───────────────────────────────────────────────────
+//
+//   Virtual PC
+//       │
+//       ▼
+//   ┌──────────┐     ┌──────────────┐
+//   │ u_immu   │────►│instruction_  │  IF / IF-stage
+//   │ (IMMU)   │phys │memory        │  (u_instruction_memory)
+//   └──────────┘  PC └──────────────┘
+//       ▲                  │ if_instruction[31:0]
+//       │                  │ if_instruction_valid
+//       │                  │ if_program_counter (virtual)
+//       │                  ▼
+//   ┌──────────────────────────────────────────────────────────┐
+//   │ u_program_counter ──────────────────────────────────────  │  PC update
+//   │   branch/jump target computed in RD; PC held on AHB stall │
+//   └──────────────────────────────────────────────────────────┘
+//                          │
+//                          ▼
+//   ┌──────────────────────────────────────────────────────────┐
+//   │ u_instruction_decoder                                    │  ID-stage
+//   │   Decodes opcode → a/b/c addresses, immediate, jump/branch│
+//   │   Drives if_stall / if_flush to upstream IF stage        │
+//   └──────────────────────────────────────────────────────────┘
+//                          │ id_* signals
+//                          ▼
+//   ┌──────────────────────────────────────────────────────────┐
+//   │ u_registers                                              │  RD-stage
+//   │   Register file read (id_a/b/c_adr → rd_a/b/c_dat)      │
+//   │   Write-before-read bypass for WB→RD (distance=2) hazard │
+//   └──────────────────────────────────────────────────────────┘
+//           │                   ▲
+//           │ rd_* signals      │ wb_* signals (write-back)
+//           ▼                   │
+//   ┌──────────────────────────────────────────────────────────┐
+//   │ EX-stage (inline logic + sub-unit outputs)               │  EX-stage
+//   │                                                          │
+//   │  EX→RD forwarding (distance=1 RAW hazard):               │
+//   │   ex_c_dat ──► fwd_a_dat / fwd_b_dat                     │
+//   │                                                          │
+//   │  ┌─────────┐  ALU result (ex_c_dat)                      │
+//   │  │ u_alu   │──────────────────────────────────────────►  │
+//   │  └─────────┘                                             │
+//   │  ┌──────────────┐  CP0 read data (cp0_rdata)             │
+//   │  │ u_coprocessor│──────────────────────────────────────► │
+//   │  │     _0       │  TLB management (tlb_we/index/hi/lo)   │
+//   │  └──────────────┘                                        │
+//   │  ┌──────────────┐  CP1 FPR read (cp1_rdata)              │
+//   │  │ u_coprocessor│  CP1 ctrl read (cp1_ctrl_rdata)        │
+//   │  │     _1       │──────────────────────────────────────► │
+//   │  └──────────────┘                                        │
+//   └──────────────────────────────────────────────────────────┘
+//           │
+//           │ memory_address (virtual)
+//           ▼
+//   ┌──────────┐     ┌──────────────┐
+//   │ u_dmmu   │────►│ u_data_memory│  MEM-stage
+//   │ (DMMU)   │phys └──────────────┘  (u_data_memory)
+//   └──────────┘
+//           │
+//           │ memory_read_data / ex_c_dat / cp0_rdata / cp1_*_rdata
+//           ▼
+//   ┌──────────────────────────────────────────────────────────┐
+//   │ WB mux (combinational, no pipeline register)             │  WB-stage
+//   │   loads    → memory_read_data                            │
+//   │   MFC0     → cp0_rdata                                   │
+//   │   MFC1/CFC1→ cp1_rdata / cp1_ctrl_rdata                 │
+//   │   ALU/other→ ex_c_dat                                    │
+//   │   Result   → wb_c_dat → u_registers write port           │
+//   └──────────────────────────────────────────────────────────┘
+//
+//
+// ── Memory / Address-Translation Map ────────────────────────────────────────
+//
+//   Virtual Address [31:0]
+//   ┌──────────────────────────────────────────────┐
+//   │ vaddr[31:29] │ Segment  │ Translation           │
+//   ├──────────────┼──────────┼──────────────────────┤
+//   │ 3'b000-011   │ kuseg    │ TLB lookup (ASID-keyed│
+//   │ 3'b100       │ kseg0    │ Direct: paddr={0,v[30:0│
+//   │ 3'b101       │ kseg1    │ Direct: paddr={0,0,0,v[│
+//   │ 3'b110       │ sseg     │ TLB lookup            │
+//   │ 3'b111       │ kseg3    │ TLB lookup            │
+//   └──────────────────────────────────────────────┘
+//
+//   Both u_immu and u_dmmu share a single 16-entry fully-associative TLB
+//   managed by CP0 (TLBWI / TLBWR instructions via u_coprocessor_0).
+//
+//
+// ── Coprocessor Integration ──────────────────────────────────────────────────
+//
+//   Instruction  │ Opcode / rs    │ Operation
+//   ─────────────┼────────────────┼───────────────────────────────────────────
+//   MTC0         │ COP0, rs=00100 │ GPR[rt] → CP0 register[rd]
+//   MFC0         │ COP0, rs=00000 │ CP0 register[rd] → GPR[rt]  (1-cycle read)
+//   TLBWI        │ COP0, CO, func=000010 │ Write TLB[Index]
+//   TLBWR        │ COP0, CO, func=000110 │ Write TLB[Random]
+//   MTC1         │ COP1, rs=00100 │ GPR[rt] → FPR[fs]
+//   MFC1         │ COP1, rs=00000 │ FPR[fs] → GPR[rt]  (1-cycle read)
+//   CTC1         │ COP1, rs=00110 │ GPR[rt] → CP1 ctrl reg[fs] (FCSR only)
+//   CFC1         │ COP1, rs=00010 │ CP1 ctrl reg[fs] → GPR[rt] (FIR or FCSR)
+//
+//
+// ── Completion Roadmap ───────────────────────────────────────────────────────
+//   · Exception dispatch: connect i/d_tlb_miss, i/d_tlb_invalid, d_tlb_modified
+//     to CP0 Cause/BadVAddr/EPC and redirect PC to TLB refill vector.
+//   · TLBR / TLBP instructions in CP0.
+//   · CP1 FP arithmetic pipeline (ADD/SUB/MUL/DIV/CVT/CMP).
+//   · Load-use stall for MFC0/MFC1 (currently relies on software NOP padding).
+//   · Privileged-mode gating via CP0 Status (KSU, CU0/CU1 bits).
 //---------------------------------------------------------------------------------------
 import mips32_1_hdl_pkg::*;
 `default_nettype none
@@ -705,91 +819,148 @@ module mips32_1
         .HREADY             ( d_HREADY           ));// [I][1] Ready
 
     coprocessor_0
-    #(  .D                  ( D                  ),
-        .O                  ( O                  ),
-        .N                  ( N                  ))
-    u_coprocessor_0
-    (   .clk                ( clk                ),
-        .rstn               ( rstn               ),
-        .cp0_en             ( ex_cp0_en          ),
-        .cp0_we             ( ex_cp0_we          ),
-        .cp0_addr           ( ex_cp0_adr         ),
-        .cp0_wdata          ( ex_cp0_wdata       ),
-        .cp0_rdata          ( cp0_rdata          ),
-        .cp0_ready          ( cp0_ready          ),
-        .cp0_usable         ( cp0_usable         ),
-        .cp0_tlbop          ( ex_cp0_tlbop       ),
-        .tlb_we             ( tlb_we             ),
-        .tlb_index          ( tlb_index          ),
-        .tlb_entry_hi       ( tlb_entry_hi       ),
-        .tlb_entry_lo       ( tlb_entry_lo       ),
-        .tlb_asid           ( tlb_asid           ));
+    #(  //------------------------------------------//-----------------------------------
+        // Parameters                               // Description(s)
+        //------------------------------------------//-----------------------------------
+        .D                  ( D                  ), // Data path width in bits
+        .O                  ( O                  ), // Register address width in bits
+        .N                  ( N                  )) // TLB entry count (16)
+    u_coprocessor_0                                  //-----------------------------------
+    (   //------------------------------------------//-----------------------------------
+        // Global Signals                           // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .clk                ( clk                ), // [I][1] Core Clock
+        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
+        //------------------------------------------//-----------------------------------
+        // CP0 Register Interface (MFC0 / MTC0)     // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .cp0_en             ( ex_cp0_en          ), // [I][1] CP0 instruction enable
+        .cp0_we             ( ex_cp0_we          ), // [I][1] CP0 register write enable (MTC0)
+        .cp0_addr           ( ex_cp0_adr         ), // [I][O] CP0 register address (instr[15:11])
+        .cp0_wdata          ( ex_cp0_wdata       ), // [I][D] CP0 write data (GPR[rt] forwarded)
+        .cp0_rdata          ( cp0_rdata          ), // [O][D] CP0 read data → write-back mux (MFC0)
+        .cp0_ready          ( cp0_ready          ), // [O][1] CP0 result ready
+        .cp0_usable         ( cp0_usable         ), // [O][1] CP0 available
+        .cp0_tlbop          ( ex_cp0_tlbop       ), // [I][2] TLB operation: 01=TLBWI, 10=TLBWR
+        //------------------------------------------//-----------------------------------
+        // TLB Management — shared with u_immu / u_dmmu
+        //------------------------------------------//-----------------------------------
+        .tlb_we             ( tlb_we             ), // [O][1] TLB write-enable pulse
+        .tlb_index          ( tlb_index          ), // [O][5] TLB entry index to write
+        .tlb_entry_hi       ( tlb_entry_hi       ), // [O][32] CP0.EntryHi: VPN + ASID
+        .tlb_entry_lo       ( tlb_entry_lo       ), // [O][32] CP0.EntryLo: PFN + V/D/G
+        .tlb_asid           ( tlb_asid           ));// [O][6] Current ASID (CP0.EntryHi[11:6])
 
     coprocessor_1
-    #(  .D                  ( D                  ),
-        .O                  ( O                  ))
-    u_coprocessor_1
-    (   .clk                ( clk                ),
-        .rstn               ( rstn               ),
-        .cp1_en             ( ex_cp1_en          ),
-        .cp1_we             ( ex_cp1_we          ),
-        .cp1_addr           ( ex_cp1_adr         ),
-        .cp1_wdata          ( ex_cp1_wdata       ),
-        .cp1_rdata          ( cp1_rdata          ),
-        .cp1_ready          ( cp1_ready          ),
-        .cp1_usable         ( cp1_usable         ),
-        .cp1_ctrl_we        ( ex_cp1_ctrl_we     ),
-        .cp1_ctrl_addr      ( ex_cp1_ctrl_adr    ),
-        .cp1_ctrl_wdata     ( ex_cp1_ctrl_wdata  ),
-        .cp1_ctrl_rdata     ( cp1_ctrl_rdata     ));
+    #(  //------------------------------------------//-----------------------------------
+        // Parameters                               // Description(s)
+        //------------------------------------------//-----------------------------------
+        .D                  ( D                  ), // Data path width in bits
+        .O                  ( O                  )) // FPR address width in bits
+    u_coprocessor_1                                  //-----------------------------------
+    (   //------------------------------------------//-----------------------------------
+        // Global Signals                           // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .clk                ( clk                ), // [I][1] Core Clock
+        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
+        //------------------------------------------//-----------------------------------
+        // FPR Interface (MFC1 / MTC1)              // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .cp1_en             ( ex_cp1_en          ), // [I][1] CP1 instruction enable
+        .cp1_we             ( ex_cp1_we          ), // [I][1] FPR write enable (MTC1)
+        .cp1_addr           ( ex_cp1_adr         ), // [I][O] FPR address (instr[15:11])
+        .cp1_wdata          ( ex_cp1_wdata       ), // [I][D] FPR write data (GPR[rt] forwarded)
+        .cp1_rdata          ( cp1_rdata          ), // [O][D] FPR read data → write-back mux (MFC1)
+        .cp1_ready          ( cp1_ready          ), // [O][1] CP1 result ready
+        .cp1_usable         ( cp1_usable         ), // [O][1] CP1 available (Status.CU1)
+        //------------------------------------------//-----------------------------------
+        // Control-Register Interface (CFC1 / CTC1) // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .cp1_ctrl_we        ( ex_cp1_ctrl_we     ), // [I][1] Ctrl-reg write enable (CTC1)
+        .cp1_ctrl_addr      ( ex_cp1_ctrl_adr    ), // [I][O] Ctrl-reg address (instr[15:11])
+        .cp1_ctrl_wdata     ( ex_cp1_ctrl_wdata  ), // [I][D] Ctrl-reg write data (GPR[rt])
+        .cp1_ctrl_rdata     ( cp1_ctrl_rdata     ));// [O][D] Ctrl-reg read data → write-back (CFC1)
 
     // ── Instruction MMU ─────────────────────────────────────────────────────────────────
     // Translates the virtual PC to a physical address before instruction_memory sees it.
     // Direct-mapped regions (kseg0/kseg1) pass through combinationally; kuseg/kseg2/kseg3
     // require a TLB entry installed by the OS refill handler.
+    // vaddr_valid is always 1 (the PC is always valid).
+    // is_store is always 0 (instruction fetches are never stores).
+    // tlb_modified is unused — the IMMU never generates a modified exception.
     memory_management_unit
-    #(  .A                  ( A                  ),
-        .N                  ( N                  ))
-    u_immu
-    (   .clk                ( clk                ),
-        .rstn               ( rstn               ),
-        .vaddr              ( if_program_counter  ),
-        .vaddr_valid        ( 1'b1               ),
-        .is_store           ( 1'b0               ),
-        .asid               ( tlb_asid           ),
-        .paddr              ( if_phys_pc         ),
-        .paddr_valid        ( i_paddr_valid      ),
-        .tlb_miss           ( i_tlb_miss         ),
-        .tlb_invalid        ( i_tlb_invalid      ),
-        .tlb_modified       (                    ),
-        .tlb_we             ( tlb_we             ),
-        .tlb_index          ( tlb_index          ),
-        .tlb_entry_hi       ( tlb_entry_hi       ),
-        .tlb_entry_lo       ( tlb_entry_lo       ));
+    #(  //------------------------------------------//-----------------------------------
+        // Parameters                               // Description(s)
+        //------------------------------------------//-----------------------------------
+        .A                  ( A                  ), // Address width in bits
+        .N                  ( N                  )) // TLB entry count (16)
+    u_immu                                           //-----------------------------------
+    (   //------------------------------------------//-----------------------------------
+        // Global Signals                           // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .clk                ( clk                ), // [I][1] Core Clock
+        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
+        //------------------------------------------//-----------------------------------
+        // Translation Request                      // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .vaddr              ( if_program_counter  ), // [I][A] Virtual PC (from u_program_counter)
+        .vaddr_valid        ( 1'b1               ), // [I][1] Always valid — PC always present
+        .is_store           ( 1'b0               ), // [I][1] Always 0 — instruction fetches are loads
+        .asid               ( tlb_asid           ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
+        //------------------------------------------//-----------------------------------
+        // Translation Result                       // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .paddr              ( if_phys_pc         ), // [O][A] Physical PC → u_instruction_memory
+        .paddr_valid        ( i_paddr_valid      ), // [O][1] Translation succeeded
+        .tlb_miss           ( i_tlb_miss         ), // [O][1] No TLB entry found (future: exception)
+        .tlb_invalid        ( i_tlb_invalid      ), // [O][1] TLB entry V=0 (future: exception)
+        .tlb_modified       (                    ), // [O][1] Unused — IMMU never stores
+        //------------------------------------------//-----------------------------------
+        // TLB Management (shared with u_dmmu)      // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .tlb_we             ( tlb_we             ), // [I][1] Write-enable from CP0
+        .tlb_index          ( tlb_index          ), // [I][5] Entry index to write
+        .tlb_entry_hi       ( tlb_entry_hi       ), // [I][32] CP0.EntryHi: VPN + ASID
+        .tlb_entry_lo       ( tlb_entry_lo       ));// [I][32] CP0.EntryLo: PFN + V/D/G
 
     // ── Data MMU ────────────────────────────────────────────────────────────────────────
     // Translates the effective data address to a physical address before data_memory.
     // The physical address is only used when memory_read or memory_write is asserted;
     // data_memory ignores HADDR when no transfer is active.
     memory_management_unit
-    #(  .A                  ( A                  ),
-        .N                  ( N                  ))
-    u_dmmu
-    (   .clk                ( clk                ),
-        .rstn               ( rstn               ),
-        .vaddr              ( memory_address     ),
-        .vaddr_valid        ( memory_read | memory_write ),
-        .is_store           ( memory_write       ),
-        .asid               ( tlb_asid           ),
-        .paddr              ( memory_phys_address ),
-        .paddr_valid        ( d_paddr_valid      ),
-        .tlb_miss           ( d_tlb_miss         ),
-        .tlb_invalid        ( d_tlb_invalid      ),
-        .tlb_modified       ( d_tlb_modified     ),
-        .tlb_we             ( tlb_we             ),
-        .tlb_index          ( tlb_index          ),
-        .tlb_entry_hi       ( tlb_entry_hi       ),
-        .tlb_entry_lo       ( tlb_entry_lo       ));
+    #(  //------------------------------------------//-----------------------------------
+        // Parameters                               // Description(s)
+        //------------------------------------------//-----------------------------------
+        .A                  ( A                  ), // Address width in bits
+        .N                  ( N                  )) // TLB entry count (16)
+    u_dmmu                                           //-----------------------------------
+    (   //------------------------------------------//-----------------------------------
+        // Global Signals                           // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .clk                ( clk                ), // [I][1] Core Clock
+        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
+        //------------------------------------------//-----------------------------------
+        // Translation Request                      // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .vaddr              ( memory_address     ), // [I][A] Virtual data address (GPR[rs]+offset)
+        .vaddr_valid        ( memory_read | memory_write ), // [I][1] Active load or store
+        .is_store           ( memory_write       ), // [I][1] Store: check D-bit; raise modified if clear
+        .asid               ( tlb_asid           ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
+        //------------------------------------------//-----------------------------------
+        // Translation Result                       // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .paddr              ( memory_phys_address ), // [O][A] Physical address → u_data_memory
+        .paddr_valid        ( d_paddr_valid      ), // [O][1] Translation succeeded
+        .tlb_miss           ( d_tlb_miss         ), // [O][1] No TLB entry (future: exception)
+        .tlb_invalid        ( d_tlb_invalid      ), // [O][1] TLB entry V=0 (future: exception)
+        .tlb_modified       ( d_tlb_modified     ), // [O][1] Store to D=0 page (future: exception)
+        //------------------------------------------//-----------------------------------
+        // TLB Management (shared with u_immu)      // Direction, Size & Description(s)
+        //------------------------------------------//-----------------------------------
+        .tlb_we             ( tlb_we             ), // [I][1] Write-enable from CP0
+        .tlb_index          ( tlb_index          ), // [I][5] Entry index to write
+        .tlb_entry_hi       ( tlb_entry_hi       ), // [I][32] CP0.EntryHi: VPN + ASID
+        .tlb_entry_lo       ( tlb_entry_lo       ));// [I][32] CP0.EntryLo: PFN + V/D/G
 
     // NOTE: A dedicated WriteBack pipeline stage is not instantiated here.
     //       The MemToReg mux (wb_c_dat select) is implemented as a combinational

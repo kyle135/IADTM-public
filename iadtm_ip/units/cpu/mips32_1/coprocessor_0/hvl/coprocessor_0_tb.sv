@@ -1,47 +1,103 @@
+//---------------------------------------------------------------------------
+// Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Module Name:  coprocessor_0_tb.sv
+// Description:  Testbench top for coprocessor_0 UVM verification.
+//---------------------------------------------------------------------------
+`timescale 1ns / 1ns
+module coprocessor_0_tb
+#(  //-------------------------------------------------------------------------
+    // Parameter(s)
+    //-------------------------------------------------------------------------
+    parameter integer D = 32,
+    parameter integer O = 5,
+    parameter integer N = 16
+);
+    import uvm_pkg::*;
+    `include "uvm_macros.svh"
+    import coprocessor_0_hdl_pkg::*;
+    import coprocessor_0_hvl_pkg::*;
 
+    //-------------------------------------------------------------------------
+    // Local TestBench Signals
+    //-------------------------------------------------------------------------
+    bit clk = 1'b1;
 
+    //-------------------------------------------------------------------------
+    // UVM TestBench Components
+    //-------------------------------------------------------------------------
+    coprocessor_0_config    cp0_cfg;
+    coprocessor_0_interface #(
+        .D(D),
+        .O(O)
+    ) cp0_intf(.clk(clk));
 
-module Coprocessor0_tb;
-    
-    // Parameters
-    parameter CLK_PERIOD = 10;
-    parameter RESET_CYCLES = 2;
+    //-------------------------------------------------------------------------
+    // Module Instantiation
+    //-------------------------------------------------------------------------
+    coprocessor_0
+    #(  //-----------------------------------------//----------------------------
+        // Parameters                              // Description(s)
+        //-----------------------------------------//----------------------------
+        .D              ( D  ),                     // Data width in bits
+        .O              ( O  ),                     // Address width in bits
+        .N              ( N  ))                     // Number of registers
+    u_dut
+    (   //-----------------------------------------//----------------------------
+        // Global Signals                          // Direction, Size
+        //-----------------------------------------//----------------------------
+        .clk            ( cp0_intf.clk         ),   // [I][1]
+        .rstn           ( cp0_intf.rstn        ),   // [I][1]
+        //-----------------------------------------//----------------------------
+        // Control / Data Inputs                   //
+        //-----------------------------------------//----------------------------
+        .cp0_en         ( cp0_intf.cp0_en      ),   // [I][1]
+        .cp0_we         ( cp0_intf.cp0_we      ),   // [I][1]
+        .cp0_addr       ( cp0_intf.cp0_addr    ),   // [I][O]
+        .cp0_wdata      ( cp0_intf.cp0_wdata   ),   // [I][D]
+        //-----------------------------------------//----------------------------
+        // Data Outputs                            //
+        //-----------------------------------------//----------------------------
+        .cp0_rdata      ( cp0_intf.cp0_rdata   ),   // [O][D]
+        .cp0_ready      ( cp0_intf.cp0_ready   ),   // [O][1]
+        .cp0_usable     ( cp0_intf.cp0_usable  ),   // [O][1]
+        //-----------------------------------------//----------------------------
+        // TLB Interface                           //
+        //-----------------------------------------//----------------------------
+        .cp0_tlbop      ( cp0_intf.cp0_tlbop   ),   // [I][2]
+        .tlb_we         ( cp0_intf.tlb_we      ),   // [O][1]
+        .tlb_index      ( cp0_intf.tlb_index   ),   // [O][5]
+        .tlb_entry_hi   ( cp0_intf.tlb_entry_hi),   // [O][32]
+        .tlb_entry_lo   ( cp0_intf.tlb_entry_lo),   // [O][32]
+        .tlb_asid       ( cp0_intf.tlb_asid    ));  // [O][6]
 
-    // Clock and Reset
-    logic clk;
-    logic reset_n;
-
-    // Instantiate the DUT
-    Coprocessor0 dut (
-        .clk(clk),
-        .reset_n(reset_n)
-        // Connect other ports as needed
-    );
-
-    // Clock generation
+    //-------------------------------------------------------------------------
+    // Clock & Reset
+    //-------------------------------------------------------------------------
+    initial forever #5ns clk <= ~clk;
     initial begin
-        clk = 0;
-        forever #(CLK_PERIOD / 2) clk = ~clk;
+        cp0_intf.rstn = 1'b0;
+        repeat(5) @(posedge clk);
+        cp0_intf.rstn = 1'b1;
     end
 
-    // Reset generation
+    //-------------------------------------------------------------------------
+    // UVM Test Start
+    //-------------------------------------------------------------------------
     initial begin
-        reset_n = 0;
-        repeat (RESET_CYCLES) @(posedge clk);
-        reset_n = 1;
+        $dumpfile("coprocessor_0.vcd");
+        $dumpvars(0, coprocessor_0_tb);
+        $dumpon;
+        clk    = 1'b1;
+        cp0_cfg = new("cp0_cfg");
+        uvm_config_db#(virtual coprocessor_0_interface)::set(uvm_root::get(), "*", "cp0_intf", cp0_intf);
+        uvm_config_db#(coprocessor_0_config)::set(uvm_root::get(), "*", "cp0_cfg", cp0_cfg);
+        run_test("coprocessor_0_test");
+
+        #100ns;
+        $finish();
     end
 
-    // Test sequence
-    initial begin
-        // Wait for reset deassertion
-        @(negedge reset_n);
-        @(posedge reset_n);
-
-        // add your test sequences here
-        // Example: Write to a CP0 register, read back, check values, etc.
-
-        // Finish simulation after some time
-        #1000;
-        $finish;
-    end
-endmodule
+endmodule : coprocessor_0_tb
