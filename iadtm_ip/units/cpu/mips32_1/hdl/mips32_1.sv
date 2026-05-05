@@ -20,7 +20,7 @@ module mips32_1
     parameter int       T = 26,        // Bit-Width of Target field
     parameter int       R = 32,        // General Purpose Register Count (removable param)
     parameter int       O = $clog2(R), // Register Address bus width in bits.
-    parameter int       N = 16         // TLB entry count (must match mmu/coprocessor_0)
+    parameter int       N = 16         // TLB entry count (must match memory_management_unit/coprocessor_0)
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------

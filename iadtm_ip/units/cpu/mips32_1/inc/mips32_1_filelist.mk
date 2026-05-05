@@ -43,7 +43,7 @@ ALL_C_FILES =
 ALL_VERILOG_INCLUDE += $(MIPS32_1_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Include MMU submodule filelist
-include $(MIPS32_1_DIRECTORY)/mmu/inc/mmu_filelist.mk
+include $(MIPS32_1_DIRECTORY)/memory_management_unit/inc/memory_management_unit_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \

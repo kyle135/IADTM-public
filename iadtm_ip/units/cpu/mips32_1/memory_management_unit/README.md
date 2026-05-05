@@ -24,7 +24,7 @@ Both instances share the same CP0 TLB management signals (`tlb_we`, `tlb_index`,
 ## Directory Structure
 
 ```text
-mmu/
+memory_management_unit/
 ├── hdl/
 │   └── memory_management_unit.sv    # RTL module
 ├── hvl/
