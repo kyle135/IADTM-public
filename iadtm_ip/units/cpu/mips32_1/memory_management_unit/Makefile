@@ -18,14 +18,14 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 # Design variables
 IP_NAME := cpu
 UNIT_NAME := mips32_1
-TOP_NAME := mmu
+TOP_NAME := memory_management_unit
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 #------------------------------------------------------------------------------
 # HDL/HVL ingredients
-TOPS := $(sort $(MMU_TOPS))
+TOPS := $(sort $(MEMORY_MANAGEMENT_UNIT_TOPS))
 C_INCLUDE := $(call uniq, $(ALL_C_INCLUDE))
 C_FILES := $(call uniq, $(ALL_C_FILES))
 VERILOG_INCLUDE := $(call uniq, $(ALL_VERILOG_INCLUDE))

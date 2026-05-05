@@ -127,7 +127,7 @@ mips32_1/
 │   └── hdl/coprocessor_0.sv
 ├── coprocessor_1/               # Floating-Point Coprocessor (CP1) — FPRs + FCSR/FIR
 │   └── hdl/
-├── mmu/                         # Memory Management Unit
+├── memory_management_unit/      # Memory Management Unit
 │   ├── hdl/memory_management_unit.sv
 │   └── hvl/                     # Complete UVM verification agent
 ├── doc/                         # Documentation and waveform scripts
