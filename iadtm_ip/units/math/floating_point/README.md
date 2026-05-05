@@ -1,59 +1,251 @@
-# floating_point
+# floating_point — IEEE 754 SP Floating-Point Arithmetic IP
 
 **Unit path:** `iadtm_ip/units/math/floating_point`
 
+---
+
 ## Overview
 
-Custom parameterised floating-point arithmetic library. Implements add/subtract, compare,
-divide, and multiply operations. A shared HDL package defines the floating-point data type.
-UVM testbenches import `floating_point_hvl_pkg` and use a DPI-C reference model
-(SoftFloat library).
+The **floating_point** IP implements the four core IEEE 754 single-precision
+(binary32) arithmetic operations as fully combinational RTL:
+
+| Operation    | Wrapper Module                   | Sub-Module        |
+|--------------|----------------------------------|-------------------|
+| Add/Subtract | `floating_point_add_subtract`    | `add_subtract`    |
+| Compare      | `floating_point_compare`         | `compare`         |
+| Multiply     | `floating_point_multiply`        | `multiply`        |
+| Divide       | `floating_point_divide`          | `divide`          |
+
+Each operation is implemented as a pair:
+
+- A **sub-module** (`*/hdl/*.sv`) containing the full IEEE 754 RTL
+- A **structural wrapper** (`hdl/floating_point_*.sv`) that instantiates the sub-module
 
 ---
 
-## HDL Files
+## IEEE 754 Single-Precision Format
 
-| File | Module | Status | Notes |
-|------|--------|--------|-------|
-| `hdl/floating_point_hdl_pkg.sv` | (package) | **Present** | Defines `typedef struct packed` floating-point type |
-| `hdl/floating_point_add_subtract.sv` | `floating_point_add_subtract` | **Present** (completeness unknown) | |
-| `hdl/floating_point_compare.sv` | `floating_point_compare` | **Present** (completeness unknown) | |
-| `hdl/floating_point_divide.sv` | `floating_point_divide` | **Present** (completeness unknown) | |
-| `hdl/floating_point_multiply.sv` | `floating_point_multiply` | **Present** (completeness unknown) | |
+```text
+ 31 30      23 22                    0
+  S  EEEEEEEE  MMMMMMMMMMMMMMMMMMMMMMM
+  |  |        |
+  |  |        +-- 23-bit mantissa fraction (implied leading 1 for normals)
+  |  +----------- 8-bit biased exponent (bias = 127)
+  +-------------- Sign bit (0 = positive, 1 = negative)
+```
 
----
+| Field    | Bits   | Width | Notes                                      |
+|----------|--------|-------|--------------------------------------------|
+| Sign     | [31]   | 1     | 0 = positive, 1 = negative                 |
+| Exponent | [30:23]| 8     | Biased; bias = 127                         |
+| Mantissa | [22:0] | 23    | Fraction; implied leading 1 for normals    |
 
-## Shared Parameters
+### Special Values
 
-The floating-point format follows **IEEE 754-2019** (confirmed). Three precisions
-are defined in `floating_point_hdl_pkg.sv`:
-
-| Struct | Total bits | sign | exponent | mantissa | Exponent bias |
-|--------|-----------|------|----------|----------|---------------|
-| `fp32_s`  |  32 |  1 |  8 bits | 23 bits | 127     |
-| `fp64_s`  |  64 |  1 | 11 bits | 52 bits | 1 023   |
-| `fp128_s` | 128 |  1 | 15 bits |112 bits | 16 383  |
-
-Field order in the packed struct (MSB→LSB): `{sign, exponent, mantissa}`.
-For normal numbers the leading `1` of the mantissa is implied (not stored).
-
----
-
-## HVL Files
-
-| File | Status | Notes |
-|------|--------|-------|
-| `hvl/floating_point_hvl_pkg.sv` | **Present** | Imports DPI-C `void init()` from SoftFloat; defines reference functions |
-| `hvl/floating_point_add_subtract_tb.sv` | **Present** (body unknown) | Imports `floating_point_hvl_pkg` |
-| `hvl/floating_point_compare_tb.sv` | **Present** (body unknown) | |
-| `hvl/floating_point_divide_tb.sv` | **Present** (body unknown) | |
-| `hvl/floating_point_multiply_tb.sv` | **Present** (body unknown) | |
+| Exponent | Mantissa | Value                                |
+|----------|----------|--------------------------------------|
+| 0x00     | 0        | Positive/Negative Zero               |
+| 0x00     | != 0     | Denormalised (subnormal)             |
+| 0xFF     | 0        | Positive/Negative Infinity           |
+| 0xFF     | != 0     | NaN (quiet NaN = 0xFFC00000)         |
+| Other    | Any      | Normal number                        |
 
 ---
 
-## Known Issues / TODO
+## Architecture
 
-- [ ] Audit all four arithmetic modules for completeness — verify special-case handling (overflow, underflow, NaN, ±Inf, ±0).
-- [ ] Confirm floating-point format: is this IEEE 754 single (1+8+23) or a custom width?
-- [ ] Verify DPI-C linkage to SoftFloat compiles and the `init()` function is called correctly.
-- [ ] Document the custom float struct fields (sign, exponent, mantissa widths).
+### add_subtract
+
+```text
+   subtract ─┐
+   a[31:0]  ─┼─► [Extract S/E/M] ─► [Classify: NaN/Inf/Zero]
+   b[31:0]  ─┘         │
+                        ▼
+              [Align mantissas (shift smaller)]
+                        │
+                        ▼
+              [Add/Subtract 25-bit mantissas]
+                        │
+                        ▼
+              [Normalise (count leading zeros)]
+                        │
+                        ▼
+              [Round to nearest-even (GRS bits)]
+                        │
+                        ▼
+              [Pack {sign, exp[7:0], man[22:0]}]
+                        │
+                        ▼
+             result / overflow / underflow / invalid
+```
+
+### compare
+
+```text
+   a[31:0] ─┬─► NaN detect ─► unordered
+   b[31:0] ─┘
+             │
+             ├─► ±0 detect  ─► eq (both magnitudes zero)
+             │
+             ├─► sign diff   ─► gt (a positive) / lt (a negative)
+             │
+             └─► mag compare ─► gt / eq / lt (same sign, use magnitude order)
+                  (uses fixed_point_compare D=31, unsigned)
+```
+
+### multiply
+
+```text
+   a[31:0], b[31:0]
+        │
+        ├─ sign_res = sign_a ^ sign_b
+        ├─ E_res = E_a + E_b - 127  (9-bit)
+        ├─ sig_a = {1, man_a},  sig_b = {1, man_b}
+        ├─ product[47:0] = sig_a * sig_b  (48-bit)
+        ├─ Normalise (bit47 → shift right, E+1)
+        ├─ Round to nearest-even
+        └─ Pack → result / overflow / underflow / invalid
+```
+
+### divide
+
+```text
+   a[31:0], b[31:0]
+        │
+        ├─ sign_res = sign_a ^ sign_b
+        ├─ E_res = E_a - E_b + 127  (9-bit)
+        ├─ sig_a = {1, man_a},  sig_b = {1, man_b}
+        ├─ Restoring division: 25 iterations → 25-bit quotient
+        ├─ Normalise (quotient[24] = 1 → mantissa = quotient[23:1])
+        ├─ Round to nearest-even
+        └─ Pack → result / overflow / underflow / invalid / div_by_zero
+```
+
+---
+
+## UVM Test Strategy
+
+Each sub-module has a full UVM environment:
+
+```text
+UVM Test
+  └─ Environment
+       ├─ Agent
+       │    ├─ Sequencer
+       │    ├─ Driver   ──────────── drives interface signals
+       │    └─ Monitor  ──────────── samples DUT outputs
+       └─ Scoreboard
+            ├─ in_imp   ←── stimulus from driver
+            └─ out_imp  ←── results  from monitor
+```
+
+### Directed Sequences
+
+Each sub-module has a directed sequence covering:
+
+- Boundary values (0.0, 1.0, -1.0, ±Inf, NaN)
+- Sign combinations
+- Exponent boundary cases
+
+### Random Sequences
+
+1000 random IEEE 754 SP bit-patterns per simulation run.
+
+### Reference Model
+
+Scoreboard uses `$bitstoshortreal` / `$shortrealtobits` to compute expected
+results in SystemVerilog without DPI-C dependency.
+
+---
+
+## Directory Structure
+
+```text
+floating_point/
+├── hdl/
+│   ├── floating_point_hdl_pkg.sv          IEEE 754 struct type definitions
+│   ├── floating_point_add_subtract.sv     Structural wrapper → add_subtract
+│   ├── floating_point_compare.sv          Structural wrapper → compare
+│   ├── floating_point_multiply.sv         Structural wrapper → multiply
+│   └── floating_point_divide.sv           Structural wrapper → divide
+├── add_subtract/
+│   ├── hdl/add_subtract.sv                IEEE 754 SP add/subtract RTL
+│   ├── hvl/                               UVM environment
+│   ├── inc/add_subtract_filelist.mk
+│   ├── makefile
+│   └── README.md
+├── compare/
+│   ├── hdl/compare.sv                     IEEE 754 SP compare RTL
+│   ├── hvl/                               UVM environment
+│   ├── inc/compare_filelist.mk
+│   ├── makefile
+│   └── README.md
+├── multiply/
+│   ├── hdl/multiply.sv                    IEEE 754 SP multiply RTL
+│   ├── hvl/                               UVM environment
+│   ├── inc/multiply_filelist.mk
+│   ├── makefile
+│   └── README.md
+├── divide/
+│   ├── hdl/divide.sv                      IEEE 754 SP divide RTL (restoring)
+│   ├── hvl/                               UVM environment
+│   ├── inc/divide_filelist.mk
+│   ├── makefile
+│   └── README.md
+├── hvl/
+│   ├── floating_point_add_subtract_tb.sv
+│   ├── floating_point_compare_tb.sv
+│   ├── floating_point_multiply_tb.sv
+│   ├── floating_point_divide_tb.sv
+│   └── floating_point_hvl_pkg.sv
+├── inc/
+│   └── floating_point_filelist.mk
+├── makefile
+└── README.md                              This file
+```
+
+---
+
+## Build Commands
+
+### Run all sub-unit tests with QuestaSim
+
+```bash
+# Add/Subtract
+cd add_subtract && make questa_all
+
+# Compare
+cd compare && make questa_all
+
+# Multiply
+cd multiply && make questa_all
+
+# Divide
+cd divide && make questa_all
+```
+
+### Run all sub-unit tests from the top level
+
+```bash
+make questa_all
+```
+
+---
+
+## HDL Types Package
+
+`hdl/floating_point_hdl_pkg.sv` defines packed structs for SP, DP, and QP:
+
+```systemverilog
+typedef struct packed {
+    logic        sign;       // [31]
+    logic [7:0]  exponent;   // [30:23]  bias = 127
+    logic [22:0] mantissa;   // [22: 0]
+} fp32_s;
+```
+
+---
+
+## License
+
+Creative Commons Attribution 4.0 International — Kyle D. Gilsdorf
