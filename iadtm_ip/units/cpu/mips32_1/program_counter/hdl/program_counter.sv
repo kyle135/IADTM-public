@@ -29,6 +29,7 @@ module program_counter
     input  wire         branch,             // [I][1] branch instruction Flag
     input  wire         delay_slot_active,  // [I][1] Delay slot instruction is in RD stage
     input  wire [A-1:0] jump_target,         // [I][A] Register-based jump target (JR/JALR)
+    input  wire         stall,              // [I][1] Hold PC (fetch in-flight or downstream stall)
     //--------------------------------------//-------------------------------------------
     // Outputs                              // Direction, Size & Description(s)
     //--------------------------------------//-------------------------------------------
@@ -84,7 +85,7 @@ module program_counter
         if (~rstn)
             // MIPS boot vector at physical address 0x1FC00000
             program_counter <= RESET_VECTOR;
-        else
+        else if (!stall)
             program_counter <= next_pc;
 
 endmodule : program_counter
