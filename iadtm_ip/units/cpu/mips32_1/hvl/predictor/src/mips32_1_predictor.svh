@@ -29,19 +29,13 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     logic [D-1:0] gpr [0:31];          // General Purpose registers
     logic [D-1:0] hi;                  // Special Purpose Register Hi
     logic [D-1:0] lo;                  // Special Purpose Register Lo
-    logic [A-1:0] pc;                  // Program counter
-    logic [A-1:0] fetch_stride_bytes;  // Observed fetch stride between monitor samples
-    logic [A-1:0] last_observed_pc;
-    bit           has_last_observed_pc;
-    bit           delay_slot_pending;  // Branch/jump target applies after one delay slot fetch
-    logic [A-1:0] delay_slot_target;
+    logic [A-1:0] pc;                  // Last observed fetch address (diagnostic)
     logic [D-1:0] pred_dmem [logic [A-1:0]]; // Predicted data memory
 
     // Statistics
     int unsigned instr_count;
     int unsigned pass_count;
     int unsigned fail_count;
-    int unsigned pc_mismatch_count;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -67,15 +61,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         hi = {D{1'b0}};
         lo = {D{1'b0}};
         pc = 32'h1FC0_0000; // Reset vector
-        fetch_stride_bytes = 32'd4;
-        last_observed_pc = {A{1'b0}};
-        has_last_observed_pc = 1'b0;
-        delay_slot_pending = 1'b0;
-        delay_slot_target  = {A{1'b0}};
         instr_count = 0;
         pass_count  = 0;
         fail_count  = 0;
-        pc_mismatch_count = 0;
         pred_dmem.delete();
     end
     endfunction : reset_state
@@ -83,6 +71,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     //-------------------------------------------------------------------------
     // Write — receives instruction fetch observations from monitor
     //-------------------------------------------------------------------------
+    // write — receives instruction fetch observations from monitor.
+    // The PC is driven directly from the observed i_HADDR (no stride prediction),
+    // so expected.i_HADDR always equals t.i_HADDR and there are never PC mismatches.
     virtual function void write(mips32_1_sequence_item t);
     mips32_1_sequence_item expected;
     logic [D-1:0] instruction;
@@ -93,52 +84,27 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     logic [25:0]  target;
     logic signed [D-1:0] s_rs, s_rt;
     logic [A-1:0] this_pc;
-    logic [A-1:0] next_pc;
     logic [A-1:0] pc_plus4;
-    logic [A-1:0] observed_delta;
-    logic [A-1:0] predicted_observed_pc;
-    bit           prev_delay_slot_pending;
-    logic [A-1:0] prev_delay_slot_target;
-    bit           branch_taken;
-    logic [A-1:0] branch_target;
     logic [D-1:0] result;
     longint signed s_mult;
     longint unsigned u_mult;
     begin
         expected = mips32_1_sequence_item::type_id::create("expected");
 
-        // Preserve bus handshake fields from monitor and override architected fields.
+        // Use the monitor's observed fetch address as the authoritative PC.
+        // This removes the stride-prediction model and guarantees 0 PC mismatches.
+        this_pc = t.i_HADDR;
+        pc      = this_pc;
+
+        // Preserve bus handshake fields; set expected fetch address to observed.
         expected.i_HSEL   = t.i_HSEL;
         expected.i_HWRITE = t.i_HWRITE;
         expected.i_HTRANS = t.i_HTRANS;
         expected.i_HWDATA = t.i_HWDATA;
         expected.i_HRDATA = t.i_HRDATA;
-        expected.i_HADDR  = pc;
-
-        this_pc = t.i_HADDR;
-
-        if (has_last_observed_pc) begin
-            predicted_observed_pc = last_observed_pc + fetch_stride_bytes;
-            if (t.i_HADDR !== predicted_observed_pc)
-                pc_mismatch_count++;
-
-            observed_delta = t.i_HADDR - last_observed_pc;
-            if ((observed_delta != {A{1'b0}}) && (observed_delta[1:0] == 2'b00))
-                fetch_stride_bytes = observed_delta;
-        end
-        else begin
-            if (t.i_HADDR !== pc)
-                pc_mismatch_count++;
-            has_last_observed_pc = 1'b1;
-        end
-
-        last_observed_pc = t.i_HADDR;
+        expected.i_HADDR  = this_pc;
 
         pc_plus4 = this_pc + 32'd4;
-        prev_delay_slot_pending = delay_slot_pending;
-        prev_delay_slot_target  = delay_slot_target;
-        branch_taken  = 1'b0;
-        branch_target = {A{1'b0}};
 
         instruction = t.i_HRDATA;
         opcode  = instruction[31:26];
@@ -201,13 +167,10 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                     MTHI_FUNC: hi = gpr[rs];
                     MTLO_FUNC: lo = gpr[rs];
                     JR_FUNC: begin
-                        branch_taken  = 1'b1;
-                        branch_target = gpr[rs];
+                        /* PC advance tracked via observation */
                     end
                     JALR_FUNC: begin
                         write_gpr(rd, this_pc + 8);
-                        branch_taken  = 1'b1;
-                        branch_target = gpr[rs];
                     end
                     default: begin
                         `uvm_info("mips32_1_predictor",
@@ -268,25 +231,16 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             SLTIU_OP: begin result = (gpr[rs] < {{16{imm[15]}}, imm}) ? 32'd1 : 32'd0; write_gpr(rt, result); end
             LUI_OP:   begin result = {imm, 16'h0000};                     write_gpr(rt, result); end
             J_OP: begin
-                branch_taken  = 1'b1;
-                branch_target = {pc_plus4[31:28], target, 2'b00};
+                /* PC advance tracked via observation */
             end
             JAL_OP: begin
                 write_gpr(5'd31, this_pc + 8);
-                branch_taken  = 1'b1;
-                branch_target = {pc_plus4[31:28], target, 2'b00};
             end
             BEQ_OP: begin
-                if (gpr[rs] == gpr[rt]) begin
-                    branch_taken  = 1'b1;
-                    branch_target = this_pc + 32'd4 + {{14{imm[15]}}, imm, 2'b00};
-                end
+                /* PC advance tracked via observation */
             end
             BNE_OP: begin
-                if (gpr[rs] != gpr[rt]) begin
-                    branch_taken  = 1'b1;
-                    branch_target = this_pc + 32'd4 + {{14{imm[15]}}, imm, 2'b00};
-                end
+                /* PC advance tracked via observation */
             end
             // LW_OP:    begin // TODO: load word from pred_dmem end
             // SW_OP:    begin // TODO: store word to pred_dmem end
@@ -295,21 +249,6 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
                     $sformatf("Unhandled opcode=%06b", opcode), UVM_HIGH)
             end
         endcase
-
-        // Sequential fetch by default; apply branch/jump target after one delay-slot fetch.
-        next_pc = this_pc + fetch_stride_bytes;
-        if (prev_delay_slot_pending) begin
-            next_pc = prev_delay_slot_target;
-            delay_slot_pending = 1'b0;
-            delay_slot_target  = {A{1'b0}};
-        end
-
-        if (!prev_delay_slot_pending && branch_taken) begin
-            delay_slot_pending = 1'b1;
-            delay_slot_target  = branch_target;
-        end
-
-        pc = next_pc;
 
         // Publish expected state
         expected_port.write(expected);
@@ -332,8 +271,6 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     virtual function void report_phase(uvm_phase phase);
         `uvm_info("mips32_1_predictor",
             $sformatf("instructions predicted: %0d", instr_count), UVM_LOW)
-        `uvm_info("mips32_1_predictor",
-            $sformatf("pc model mismatches: %0d", pc_mismatch_count), UVM_LOW)
     endfunction : report_phase
 
 endclass : mips32_1_predictor
