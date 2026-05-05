@@ -50,6 +50,9 @@ include $(MIPS32_1_DIRECTORY)/memory_management_unit/inc/memory_management_unit_
 include $(MIPS32_1_DIRECTORY)/coprocessor_0/inc/coprocessor_0_filelist.mk
 include $(MIPS32_1_DIRECTORY)/coprocessor_1/inc/coprocessor_1_filelist.mk
 #----------------------------------------------------------------------------------------
+# Include floating_point IP (used by coprocessor_1 for IEEE 754 SP arithmetic)
+include $(IADTM_IP_DIRECTORY)/units/math/floating_point/inc/floating_point_arithmetic_filelist.mk
+#----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1_HDL_DIRECTORY)/mips32_1_hdl_pkg.sv \
