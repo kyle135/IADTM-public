@@ -174,6 +174,8 @@ module mips32_1
     wire         d_tlb_invalid;        // Data TLB invalid
     wire         d_tlb_modified;       // Data TLB modified (store to clean page)
 
+    wire         if_pc_hold;           // instruction_memory → program_counter: hold PC
+
     // Write Back Stage                //------------------------------------------------
     wire [O-1:0] wb_c_adr;             // Next GPR C Register Address
     wire [D-1:0] wb_c_dat;             // Next GPR C Register Data
@@ -449,7 +451,8 @@ module mips32_1
         // Outputs                                  // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
         .instructionValid   ( if_instruction_valid), // [O][1] instruction Valid
-        .instruction        ( if_instruction     ));// [O][D] instruction
+        .instruction        ( if_instruction     ), // [O][D] instruction
+        .pc_hold            ( if_pc_hold         ));// [O][1] Hold PC while fetch in-flight
 
     program_counter
     #(  //------------------------------------------//-----------------------------------
@@ -471,6 +474,7 @@ module mips32_1
         .branch             ( rd_branch          ), // [I][1] branch instruction Flag
         .delay_slot_active  ( delay_slot_active  ), // [I][1] Delay slot instruction is in RD stage
         .jump_target         ( fwd_a_dat          ), // [I][A] Register-based jump target (JR/JALR: GPR[rs])
+        .stall              ( if_pc_hold         ), // [I][1] Hold PC while fetch in-flight or stalled
         //------------------------------------------//-----------------------------------
         // Outputs                                  // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
