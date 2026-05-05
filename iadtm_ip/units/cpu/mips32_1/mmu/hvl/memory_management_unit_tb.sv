@@ -1,0 +1,81 @@
+
+//---------------------------------------------------------------------------------------
+// Licensing:       It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed under
+//                  Creative Commons Attribution 4.0 International
+// Company:         It's All Digital To Me
+// Engineer:        Kyle D. Gilsdorf
+// Module Name:     memory_management_unit_tb
+// Description:     SystemVerilog top module for the MIPS32 MMU UVM testbench.
+//
+//   This is the only non-package SystemVerilog file in the testbench.  Its jobs:
+//     1. Generate the clock (100 MHz, 10 ns period).
+//     2. Instantiate the DUT (memory_management_unit) and the interface.
+//     3. Connect DUT ports to the interface via the dut_mp modport.
+//     4. Push the virtual interface handle into uvm_config_db.
+//     5. Call run_test() to hand control to the UVM factory.
+//
+//   The test class to run is selected at simulation time via:
+//     +UVM_TESTNAME=mmu_tlb_load_test
+//     +UVM_TESTNAME=mmu_kseg_test
+//     +UVM_TESTNAME=mmu_tlb_miss_test
+//     +UVM_TESTNAME=mmu_tlb_invalid_test
+//     +UVM_TESTNAME=mmu_tlb_modified_test
+//     +UVM_TESTNAME=mmu_random_test
+//---------------------------------------------------------------------------------------
+
+`timescale 1ns/1ps
+
+import uvm_pkg::*;
+`include "uvm_macros.svh"
+
+import memory_management_unit_hvl_pkg::*;
+
+module memory_management_unit_tb;
+
+    // ── Clock generation ──────────────────────────────────────────────────────
+    logic clk  = 1'b0;
+    logic rstn = 1'b0;
+    always #5 clk = ~clk;   // 100 MHz, 10 ns period
+
+    // ── Interface instance ────────────────────────────────────────────────────
+    memory_management_unit_if #(.A(32)) dut_if (.clk(clk), .rstn(rstn));
+
+    // ── DUT ───────────────────────────────────────────────────────────────────
+    memory_management_unit #(
+        .A (32),
+        .N (16)
+    ) u_dut (
+        .clk            ( clk                        ),
+        .rstn           ( rstn                       ),
+        .vaddr          ( dut_if.dut_mp.vaddr        ),
+        .vaddr_valid    ( dut_if.dut_mp.vaddr_valid  ),
+        .is_store       ( dut_if.dut_mp.is_store     ),
+        .asid           ( dut_if.dut_mp.asid         ),
+        .paddr          ( dut_if.dut_mp.paddr        ),
+        .paddr_valid    ( dut_if.dut_mp.paddr_valid  ),
+        .tlb_miss       ( dut_if.dut_mp.tlb_miss     ),
+        .tlb_invalid    ( dut_if.dut_mp.tlb_invalid  ),
+        .tlb_modified   ( dut_if.dut_mp.tlb_modified ),
+        .tlb_we         ( dut_if.dut_mp.tlb_we       ),
+        .tlb_index      ( dut_if.dut_mp.tlb_index    ),
+        .tlb_entry_hi   ( dut_if.dut_mp.tlb_entry_hi ),
+        .tlb_entry_lo   ( dut_if.dut_mp.tlb_entry_lo )
+    );
+
+    // ── Push the virtual interface into config_db ─────────────────────────────
+    // Every UVM component fetches it with:
+    //   uvm_config_db #(virtual memory_management_unit_if)::get(this, "", "vif", vif)
+    initial begin
+        uvm_config_db #(virtual memory_management_unit_if)
+            ::set(null, "uvm_test_top.*", "vif", dut_if);
+        run_test();   // UVM factory picks the test from +UVM_TESTNAME
+    end
+
+    // ── Simulation timeout guard ──────────────────────────────────────────────
+    initial begin
+        #500_000;
+        `uvm_fatal("TIMEOUT",
+            "memory_management_unit_tb: simulation exceeded 500 us — possible hang")
+    end
+
+endmodule : memory_management_unit_tb
