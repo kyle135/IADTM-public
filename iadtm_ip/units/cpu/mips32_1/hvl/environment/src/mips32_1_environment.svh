@@ -11,6 +11,10 @@
 //                 - Passive program_counter_agent (monitors PC internals)
 //                 - Passive instruction_decoder_agent (monitors ID internals)
 //                 - Passive registers_agent (monitors register file internals)
+//                 - Passive coprocessor_0_agent (monitors CP0 signals)
+//                 - Passive coprocessor_1_agent (monitors CP1 signals)
+//                 - Passive memory_management_unit_agent immu_agt (IMMU)
+//                 - Passive memory_management_unit_agent dmmu_agt (DMMU)
 //                 - mips32_1_score_board
 //                 - mips32_1_predictor
 //-----------------------------------------------------------------------------
@@ -29,17 +33,29 @@ class mips32_1_environment extends uvm_env;
     mips32_1_config      mips_cfg;
     mips32_1_predictor   mips_pre;
 
-    // Passive sub-module agents
+    // Passive sub-module agents (pipeline)
     alu_agent                alu_agt;
     program_counter_agent     pc_agt;
     instruction_decoder_agent idec_agt;
     registers_agent          reg_agt;
 
-    // Passive sub-module config objects
+    // Passive sub-module config objects (pipeline)
     alu_config                alu_cfg;
     program_counter_config     pc_cfg;
     instruction_decoder_config idec_cfg;
     registers_config          reg_cfg;
+
+    // Passive coprocessor agents
+    coprocessor_0_agent       cp0_agt;
+    coprocessor_1_agent       cp1_agt;
+    coprocessor_0_config      cp0_cfg;
+    coprocessor_1_config      cp1_cfg;
+
+    // Passive MMU agents — one per MMU instance (IMMU and DMMU)
+    memory_management_unit_agent  immu_agt;
+    memory_management_unit_agent  dmmu_agt;
+    mmu_agent_config              immu_cfg;
+    mmu_agent_config              dmmu_cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -74,11 +90,17 @@ class mips32_1_environment extends uvm_env;
         uvm_config_db#(uvm_active_passive_enum)::set(this, "pc_agt",   "is_active", UVM_PASSIVE);
         uvm_config_db#(uvm_active_passive_enum)::set(this, "idec_agt", "is_active", UVM_PASSIVE);
         uvm_config_db#(uvm_active_passive_enum)::set(this, "reg_agt",  "is_active", UVM_PASSIVE);
+        uvm_config_db#(uvm_active_passive_enum)::set(this, "cp0_agt",  "is_active", UVM_PASSIVE);
+        uvm_config_db#(uvm_active_passive_enum)::set(this, "cp1_agt",  "is_active", UVM_PASSIVE);
 
         alu_agt  = alu_agent::type_id::create("alu_agt",  this);
         pc_agt   = program_counter_agent::type_id::create("pc_agt",   this);
         idec_agt = instruction_decoder_agent::type_id::create("idec_agt", this);
         reg_agt  = registers_agent::type_id::create("reg_agt",  this);
+        cp0_agt  = coprocessor_0_agent::type_id::create("cp0_agt",  this);
+        cp1_agt  = coprocessor_1_agent::type_id::create("cp1_agt",  this);
+        immu_agt = memory_management_unit_agent::type_id::create("immu_agt", this);
+        dmmu_agt = memory_management_unit_agent::type_id::create("dmmu_agt", this);
 
         //---------------------------------------------------------------------
         // Create and propagate sub-module config objects
@@ -89,11 +111,42 @@ class mips32_1_environment extends uvm_env;
         pc_cfg   = program_counter_config::type_id::create("pc_cfg");
         idec_cfg = instruction_decoder_config::type_id::create("idec_cfg");
         reg_cfg  = registers_config::type_id::create("reg_cfg");
+        cp0_cfg  = coprocessor_0_config::type_id::create("cp0_cfg");
+        cp1_cfg  = coprocessor_1_config::type_id::create("cp1_cfg");
+        immu_cfg = mmu_agent_config::type_id::create("immu_cfg");
+        dmmu_cfg = mmu_agent_config::type_id::create("dmmu_cfg");
+        immu_cfg.is_active = UVM_PASSIVE;
+        dmmu_cfg.is_active = UVM_PASSIVE;
 
         uvm_config_db#(alu_config)::set(this, "*", "alu_cfg", alu_cfg);
         uvm_config_db#(program_counter_config)::set(this, "*", "pc_cfg", pc_cfg);
         uvm_config_db#(instruction_decoder_config)::set(this, "*", "id_cfg", idec_cfg);
         uvm_config_db#(registers_config)::set(this, "*", "reg_cfg", reg_cfg);
+        // CP0 and CP1 configs — scoped to each agent's subtree
+        uvm_config_db#(coprocessor_0_config)::set(this, "cp0_agt.*",  "cp0_cfg", cp0_cfg);
+        uvm_config_db#(coprocessor_1_config)::set(this, "cp1_agt.*",  "cp1_cfg", cp1_cfg);
+        uvm_config_db#(mmu_agent_config)::set(this,     "immu_agt.*", "cfg",     immu_cfg);
+        uvm_config_db#(mmu_agent_config)::set(this,     "dmmu_agt.*", "cfg",     dmmu_cfg);
+
+        //---------------------------------------------------------------------
+        // Route MMU virtual interfaces — both instances share the key "vif"
+        // so we fetch each from config_db using distinct TB-registered keys
+        // ("immu_vif" / "dmmu_vif") and re-set scoped to each agent's subtree.
+        //---------------------------------------------------------------------
+        begin
+            virtual memory_management_unit_if immu_vif_h;
+            virtual memory_management_unit_if dmmu_vif_h;
+            if (!uvm_config_db#(virtual memory_management_unit_if)::get(
+                    this, "", "immu_vif", immu_vif_h))
+                `uvm_fatal("mips32_1_environment", "immu_vif not set in config_db");
+            if (!uvm_config_db#(virtual memory_management_unit_if)::get(
+                    this, "", "dmmu_vif", dmmu_vif_h))
+                `uvm_fatal("mips32_1_environment", "dmmu_vif not set in config_db");
+            uvm_config_db#(virtual memory_management_unit_if)::set(
+                this, "immu_agt.*", "vif", immu_vif_h);
+            uvm_config_db#(virtual memory_management_unit_if)::set(
+                this, "dmmu_agt.*", "vif", dmmu_vif_h);
+        end
 
         //---------------------------------------------------------------------
         // Propagate top-level references
