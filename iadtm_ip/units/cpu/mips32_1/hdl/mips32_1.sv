@@ -144,6 +144,11 @@ module mips32_1
     reg  [D-1:0] ex_cp1_wdata;
     reg          ex_cp1_mfc;
 
+    reg          ex_cp1_ctrl_we;
+    reg  [O-1:0] ex_cp1_ctrl_adr;
+    reg  [D-1:0] ex_cp1_ctrl_wdata;
+    reg          ex_cp1_ctrl_mfc;
+
     reg  [O-1:0] ex_cp_gpr_adr;
 
     wire [D-1:0] cp0_rdata;
@@ -152,6 +157,7 @@ module mips32_1
     wire [D-1:0] cp1_rdata;
     wire         cp1_ready;
     wire         cp1_usable;
+    wire [D-1:0] cp1_ctrl_rdata;
 
     wire         wb_from_cp0;
     wire         wb_from_cp1;
@@ -266,6 +272,9 @@ module mips32_1
     assign rd_cp_gpr_adr = rd_instruction[20:16];
     assign rd_cp_adr     = rd_instruction[15:11];
 
+    wire rd_is_cfc1 = rd_is_cop1 && (rd_cop_rs == 5'b00010);  // CFC1: read CP1 ctrl reg → GPR
+    wire rd_is_ctc1 = rd_is_cop1 && (rd_cop_rs == 5'b00110);  // CTC1: write GPR → CP1 ctrl reg
+
     // CO-format COP0 instructions (opcode=COP0, rs=5'b10000) carry TLB operations
     // in the function field.  Decode here in RD so the result can be registered into EX.
     wire rd_is_cop0_co = rd_is_cop0 && (rd_cop_rs == 5'b10000);
@@ -318,6 +327,11 @@ module mips32_1
             ex_cp1_wdata      <= {D{1'b0}};
             ex_cp1_mfc        <= 1'b0;
 
+            ex_cp1_ctrl_we    <= 1'b0;
+            ex_cp1_ctrl_adr   <= {O{1'b0}};
+            ex_cp1_ctrl_wdata <= {D{1'b0}};
+            ex_cp1_ctrl_mfc   <= 1'b0;
+
             ex_cp_gpr_adr     <= {O{1'b0}};
         end
         else if (!memory_stall) begin
@@ -342,12 +356,17 @@ module mips32_1
             ex_cp1_wdata      <= fwd_b_dat;
             ex_cp1_mfc        <= rd_is_mfc1;
 
+            ex_cp1_ctrl_we    <= rd_is_ctc1;
+            ex_cp1_ctrl_adr   <= rd_cp_adr;
+            ex_cp1_ctrl_wdata <= fwd_b_dat;
+            ex_cp1_ctrl_mfc   <= rd_is_cfc1;
+
             ex_cp_gpr_adr     <= rd_cp_gpr_adr;
         end
     end
 
     assign wb_from_cp0 = ex_cp0_mfc;
-    assign wb_from_cp1 = ex_cp1_mfc;
+    assign wb_from_cp1 = ex_cp1_mfc | ex_cp1_ctrl_mfc;
 
     // ── Memory interface connections ────────────────────────────────────────────────────
     assign memory_op_code    = ex_mem_op_code;
@@ -362,8 +381,9 @@ module mips32_1
     // All other instructions: write the ALU result directly.
     assign wb_c_adr = (wb_from_cp0 || wb_from_cp1) ? ex_cp_gpr_adr :
                       (ex_mem_read ? ex_mem_c_adr : ex_c_adr);
+    wire [D-1:0] cp1_wb_dat = ex_cp1_ctrl_mfc ? cp1_ctrl_rdata : cp1_rdata;
     assign wb_c_dat = wb_from_cp0 ? cp0_rdata :
-                      (wb_from_cp1 ? cp1_rdata :
+                      (wb_from_cp1 ? cp1_wb_dat :
                       (ex_mem_read ? memory_read_data : ex_c_dat));
     assign wb_c_val = wb_from_cp0 | wb_from_cp1 | ex_mem_read | ex_c_val;
     // data_memory always returns sign/zero-extended, LSB-justified data:
@@ -717,7 +737,11 @@ module mips32_1
         .cp1_wdata          ( ex_cp1_wdata       ),
         .cp1_rdata          ( cp1_rdata          ),
         .cp1_ready          ( cp1_ready          ),
-        .cp1_usable         ( cp1_usable         ));
+        .cp1_usable         ( cp1_usable         ),
+        .cp1_ctrl_we        ( ex_cp1_ctrl_we     ),
+        .cp1_ctrl_addr      ( ex_cp1_ctrl_adr    ),
+        .cp1_ctrl_wdata     ( ex_cp1_ctrl_wdata  ),
+        .cp1_ctrl_rdata     ( cp1_ctrl_rdata     ));
 
     // ── Instruction MMU ─────────────────────────────────────────────────────────────────
     // Translates the virtual PC to a physical address before instruction_memory sees it.
