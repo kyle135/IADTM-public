@@ -3,66 +3,79 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Design Name:  MIPS32 Floating-Point Coprocessor (CP1) — Register File
+// Design Name:  MIPS32 Floating-Point Coprocessor (CP1)
 // Module Name:  coprocessor_1
 // Description:
-//   Implements the MIPS32 CP1 architectural state that is accessible from the
-//   integer pipeline via MFC1/MTC1 (GPR↔FPR) and CFC1/CTC1 (GPR↔Ctrl-Reg).
+//   Implements the MIPS32 CP1 architectural state and the IEEE 754 single-precision
+//   arithmetic pipeline.  The module contains three functional sections:
 //
-//   The module contains two storage elements:
+//   1. FPR File — 32 × 32-bit floating-point registers (F0..F31).
+//      Written by MTC1 (cp1_we + cp1_addr + cp1_wdata).
+//      Read by MFC1 (cp1_addr → cp1_rdata).
+//      Also written by FP arithmetic results (cp1_fp_fd ← fp_result).
 //
-//     1. FPR File — 32 × 32-bit floating-point registers (F0..F31).
-//        Written by MTC1 (cp1_we + cp1_addr + cp1_wdata) one cycle after decode.
-//        Read by MFC1 (cp1_addr → cp1_rdata) in the same EX cycle.
+//   2. Control Registers
+//      ┌──────┬──────────────────────────────────────────────────────────┐
+//      │ Addr │ Register                                                 │
+//      ├──────┼──────────────────────────────────────────────────────────┤
+//      │   0  │ FIR  — Implementation Register (read-only, 0x0000_2600) │
+//      │  31  │ FCSR — FPU Control/Status Register (read-write)         │
+//      └──────┴──────────────────────────────────────────────────────────┘
+//      FCSR Cause and Flags bits are updated after every arithmetic
+//      instruction; FCC bits are updated after every C.cond.S.
 //
-//     2. Control Registers
-//        ┌──────┬──────────────────────────────────────────────────────────┐
-//        │ Addr │ Register                                                 │
-//        ├──────┼──────────────────────────────────────────────────────────┤
-//        │   0  │ FIR — Implementation Register (read-only, = 0x0000_2600  │
-//        │  31  │ FCSR — FPU Control/Status Register (read-write)          │
-//        └──────┴──────────────────────────────────────────────────────────┘
+//   3. FP Arithmetic Unit — instantiates floating_point, which internally
+//      instantiates floating_point_add_subtract, floating_point_multiply,
+//      floating_point_divide, and floating_point_compare.  All four units
+//      evaluate combinationally every cycle; the op selector (cp1_fp_op)
+//      chooses which result is written back.
 //
-// ── Architectural Overview ───────────────────────────────────────────────────
-//
-//                    MTC1 / MFC1 (FPR access)
-//                    ────────────────────────
+// ── MTC1 / MFC1 Datapath ────────────────────────────────────────────────────
 //
 //   Decode/RD stage                    EX stage (this module)
 //   ┌────────────────────────┐         ┌────────────────────────────────┐
 //   │  Instr[25:21] = COP1   │         │  ┌──────────────────────────┐  │
 //   │  rs = 5'b00000 (MFC1)  ├──en─────►  │                          │  │
 //   │  rs = 5'b00100 (MTC1)  ├──we─────►  │  FPR File 32×32          │  │
-//   │  fd = instr[15:11]  ───┼──addr───►  │  fpr[0..31]              │  │
-//   │  GPR[rt]            ───┼──wdata──►  │                          │  │
+//   │  fd = instr[15:11]     ├──addr───►  │  fpr[0..31]              │  │
+//   │  GPR[rt]               ├──wdata──►  │                          │  │
 //   └────────────────────────┘         │  └──────────────────────────┘  │
 //                                      │         │ rdata                │
 //                                      │         ▼                      │
 //                                      │  ┌──────────────┐              │
-//                                      │  │  Read mux    ├──cp1_rdata──►│
-//                                      │  │  fpr[addr]   │              │
+//                                      │  │  fpr[addr]   ├──cp1_rdata──►│
 //                                      │  └──────────────┘              │
 //                                      └────────────────────────────────┘
 //
-//
-//                    CTC1 / CFC1 (Control-register access)
-//                    ─────────────────────────────────────
+// ── CO-format FP Arithmetic Datapath ────────────────────────────────────────
 //
 //   Decode/RD stage                    EX stage (this module)
-//   ┌────────────────────────┐           ┌──────────────────────────────────┐
-//   │  Instr[25:21] = COP1   │           │ ┌──────────────────────────┐     │
-//   │  rs = 5'b00010 (CFC1)  ├──ctrl_we─►│ │ FCSR [31] (R/W)          │     │
-//   │  rs = 5'b00110 (CTC1)  ├──ctrl_a──►│ │ FIR  [0]  (R-only const) │     │
-//   │  fs = instr[15:11]     ├──ctrl_a──►│ └──────────────────────────┘     │
-//   │  GPR[rt]               ├──ctrl_w──►│         │                        │
-//   └────────────────────────┘           │         ▼                        │
-//                                        │  ┌──────────────────────────┐    │
-//                                        │  │  Ctrl-reg read mux       │    │
-//                                        │  │  0 → CP1_FIR_VALUE       ├───►│ cp1_ctrl_rdata
-//                                        │  │  31 → fcsr               │    │
-//                                        │  └──────────────────────────┘    │
-//                                        └──────────────────────────────────┘
+//   ┌────────────────────────┐         ┌────────────────────────────────────┐
+//   │  rs = 5'b10000 (fmt=S) │         │  fpr_a_dat = fpr[cp1_fp_fs]       │
+//   │  func[5:0]:            │         │  fpr_b_dat = fpr[cp1_fp_ft]       │
+//   │    000000 = ADD.S      ├─fp_en──►│                                   │
+//   │    000001 = SUB.S      ├─fp_op──►│  ┌───────────────────────────┐    │
+//   │    000010 = MUL.S      ├─fp_fs──►│  │  floating_point u_fp      │    │
+//   │    000011 = DIV.S      ├─fp_ft──►│  │  (ADD/SUB/MUL/DIV/CMP)   │    │
+//   │    11xxxx = C.cond.S   ├─fp_fd──►│  └────────────┬──────────────┘    │
+//   │  instr[10:8] = cc      ├─fp_cc──►│               │ fp_result         │
+//   └────────────────────────┘         │  fpr[fp_fd] ◄─┘  (arithmetic)    │
+//                                      │  FCSR.Cause/Flags ← exceptions    │
+//                                      │  FCSR.FCC[cc] ← fp_cond_true      │
+//                                      └────────────────────────────────────┘
 //
+// ── CFC1 / CTC1 Datapath ────────────────────────────────────────────────────
+//
+//   Decode/RD stage                    EX stage (this module)
+//   ┌────────────────────────┐         ┌──────────────────────────────────┐
+//   │  rs = 5'b00010 (CFC1)  ├─ctrl_we►│ FCSR [31] (R/W)                 │
+//   │  rs = 5'b00110 (CTC1)  ├─ctrl_a─►│ FIR  [0]  (R-only const)        │
+//   │  fs = instr[15:11]     │         │         │                        │
+//   │  GPR[rt]               ├─ctrl_w─►│         ▼                        │
+//   └────────────────────────┘         │  ┌──────────────────────────┐    │
+//                                      │  │  Ctrl-reg read mux       ├───►│ cp1_ctrl_rdata
+//                                      │  └──────────────────────────┘    │
+//                                      └──────────────────────────────────┘
 //
 // ── FCSR Bit Field Layout ────────────────────────────────────────────────────
 //
@@ -72,21 +85,33 @@
 //  │  [7] │[1]│[0]│  [5] │   [6]  │   [5]  │  [5]  │  [2] │
 //  └──────┴───┴───┴──────┴────────┴────────┴───────┴──────┘
 //
-//    FCC[7:0]    — Floating-Point Condition Codes (set/cleared by FP compare)
-//    FS          — Flush-to-zero: denormals are flushed to zero when set
-//    Cause[5:0]  — Exception cause (cleared after completion): E/V/Z/O/U/I
-//    Enable[4:0] — Exception enable mask (trap-on-exception for V/Z/O/U/I)
-//    Flags[4:0]  — Sticky exception flags (set on first occurrence)
-//    RM[1:0]     — Rounding mode (RN=00, RZ=01, RP=10, RM=11)
+//  Exception bit positions (per CP1_EXC_* from package):
+//    Cause[17:12]:  {E=0, V=fp_invalid, Z=fp_div_by_zero, O=fp_overflow, U=fp_underflow, I=0}
+//    Flags[6:2]:    sticky OR of the same (no E/I for now)
+//    FCC[7:0]:      condition codes from C.cond.S; FCC[0]=fcsr[23], FCC[7:1]=fcsr[31:25]
+//
+// ── C.cond.S Condition Encoding (func[3:0]) ─────────────────────────────────
+//
+//   cond  Mnemonic  Result (cond[3] = signaling variant, same arithmetic result)
+//   ────────────────────────────────────────────────────────────────────────────
+//   0 / 8   F/SF    0
+//   1 / 9   UN/NGLE unordered
+//   2 / A   EQ/SEQ  eq & !unordered
+//   3 / B   UEQ/NGL eq | unordered
+//   4 / C   OLT/LT  lt & !unordered
+//   5 / D   ULT/NGE lt | unordered
+//   6 / E   OLE/LE  (lt|eq) & !unordered
+//   7 / F   ULE/NGT lt | eq | unordered
 //
 // ── Completion Roadmap ───────────────────────────────────────────────────────
-//   1. Add COP1 unusable trap: assert exception when cp1_usable=0 and an FP
-//      instruction executes (requires CP0 Status.CU1 gating).
-//   2. Add FP operation pipeline: ADD.S/D, SUB.S/D, MUL.S/D, DIV.S/D,
-//      CVT.*, C.cond.S/D — sourced from FPR, result written to FPR.
-//   3. Add exception classification: IEEE-754 flags → FCSR.Cause/Flags,
-//      propagate to CP0.Cause.FPE when FCSR.Enable is set.
-//   4. Add 64-bit pair view semantics (FR=0 mode: F0/F1 → 64-bit double).
+//   1. COP1 unusable trap: assert exception when cp1_usable=0 (CP0 Status.CU1).
+//   2. [DONE] FP arithmetic pipeline: ADD.S/SUB.S/MUL.S/DIV.S/C.cond.S.
+//   3. CVT.S/CVT.W, ABS.S, NEG.S, MOV.S, SQRT.S (additional func codes).
+//   4. LWC1/SWC1: load/store FPR via data_memory — needs FPR write from MEM.
+//   5. BC1T/BC1F: branch on cp1_fcc[cc] in the RD-stage branch decoder.
+//   6. Full IEEE 754 rounding: guard/round/sticky in floating_point sub-units.
+//   7. Exception propagation: cp1_fp_except → CP0.Cause.FPE → exception PC.
+//   8. 64-bit FR=0 pair semantics (F0/F1 = 64-bit double register).
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
 `default_nettype none
@@ -117,29 +142,166 @@ module coprocessor_1
     input  wire          cp1_ctrl_we,        // Control-register write enable (CTC1)
     input  wire [O-1:0]  cp1_ctrl_addr,      // Control-register address (instr[15:11])
     input  wire [D-1:0]  cp1_ctrl_wdata,     // Control-register write data (GPR[rt])
-    output logic [D-1:0] cp1_ctrl_rdata      // Control-register read data → write-back (CFC1)
+    output logic [D-1:0] cp1_ctrl_rdata,     // Control-register read data → write-back (CFC1)
+    //---------------------------------------//------------------------------------------
+    // FP Arithmetic Interface               // Description(s)
+    // CO-format: ADD.S / SUB.S / MUL.S     //
+    //            DIV.S / C.cond.S           //
+    //---------------------------------------//------------------------------------------
+    input  wire          cp1_fp_en,          // FP arithmetic instruction enable
+    input  wire [2:0]    cp1_fp_op,          // FP operation (000=ADD 001=SUB 010=MUL 011=DIV 100=CMP)
+    input  wire [O-1:0]  cp1_fp_fs,          // Source FPR fs (instr[15:11])
+    input  wire [O-1:0]  cp1_fp_ft,          // Source FPR ft (instr[20:16])
+    input  wire [O-1:0]  cp1_fp_fd,          // Dest FPR fd (instr[10:6]); unused for C.cond.S
+    input  wire [2:0]    cp1_fp_cc,          // Condition code index (C.cond.S instr[10:8])
+    input  wire [3:0]    cp1_fp_cond,        // Condition type (C.cond.S func[3:0])
+    output wire [7:0]    cp1_fcc,            // FCC[7:0] for BC1T/BC1F (future branch decode)
+    output wire          cp1_fp_except       // Enabled FP exception raised → CP0.Cause.FPE (future)
 );
+
+    //-----------------------------------------------------------------------------------
+    // Local Parameters — FP Operation Codes (match floating_point.sv)
+    //-----------------------------------------------------------------------------------
+    localparam logic [2:0] FP_ADD = 3'b000;
+    localparam logic [2:0] FP_SUB = 3'b001;
+    localparam logic [2:0] FP_MUL = 3'b010;
+    localparam logic [2:0] FP_DIV = 3'b011;
+    localparam logic [2:0] FP_CMP = 3'b100;
 
     //-----------------------------------------------------------------------------------
     // Internal Storage
     //-----------------------------------------------------------------------------------
     logic [D-1:0] fpr  [0:FPR_COUNT-1];      // 32 × 32-bit floating-point register file
-    logic [D-1:0] fcsr;                      // FPU Control/Status Register (ctrl reg 31)
+    logic [D-1:0] fcsr;                       // FPU Control/Status Register (ctrl reg 31)
+
+    //-----------------------------------------------------------------------------------
+    // Dual Async FPR Reads — FP Arithmetic Operands
+    //
+    //   Two independent async reads for the fs and ft source registers.
+    //   These feed directly into the floating_point unit combinationally,
+    //   so the result is available within the same EX cycle.
+    //-----------------------------------------------------------------------------------
+    wire [D-1:0] fpr_a_dat = fpr[cp1_fp_fs];  // FPR[fs] — first  source operand
+    wire [D-1:0] fpr_b_dat = fpr[cp1_fp_ft];  // FPR[ft] — second source operand
+
+    //-----------------------------------------------------------------------------------
+    // FP Operation Classification
+    //-----------------------------------------------------------------------------------
+    wire fp_is_cmp   = cp1_fp_en && (cp1_fp_op == FP_CMP);
+    wire fp_is_arith = cp1_fp_en && (
+        (cp1_fp_op == FP_ADD) || (cp1_fp_op == FP_SUB) ||
+        (cp1_fp_op == FP_MUL) || (cp1_fp_op == FP_DIV));
+
+    //-----------------------------------------------------------------------------------
+    // Module Instantiation — floating_point (IEEE 754 SP arithmetic unit)
+    //
+    //   All four sub-units (add_subtract, multiply, divide, compare) run in parallel
+    //   every cycle.  The op field selects which arithmetic result is captured.
+    //   Compare outputs (gt/eq/lt/unordered) are always valid regardless of op.
+    //-----------------------------------------------------------------------------------
+    wire [D-1:0] fp_result;
+    wire         fp_overflow, fp_underflow, fp_invalid, fp_div_by_zero;
+    wire         fp_gt, fp_eq, fp_lt, fp_unordered;
+
+    floating_point
+    #(  //------------------------------------//----------------------------------------
+        // Parameters                         // Descriptions
+        //------------------------------------//----------------------------------------
+        .D              ( D                 )) // 32-bit IEEE 754 SP
+    u_floating_point
+    (   //------------------------------------//----------------------------------------
+        // Inputs                             // Direction, Size & Descriptions
+        //------------------------------------//----------------------------------------
+        .op             ( cp1_fp_op         ), // [I][3]   FP operation selector
+        .a              ( fpr_a_dat         ), // [I][D]   FPR[fs] — operand A
+        .b              ( fpr_b_dat         ), // [I][D]   FPR[ft] — operand B
+        //------------------------------------//----------------------------------------
+        // Arithmetic Output                  // Direction, Size & Descriptions
+        //------------------------------------//----------------------------------------
+        .result         ( fp_result         ), // [O][D]   IEEE 754 SP arithmetic result
+        //------------------------------------//----------------------------------------
+        // Exception Flags                    // Direction, Size & Descriptions
+        //------------------------------------//----------------------------------------
+        .overflow       ( fp_overflow       ), // [O][1]   Overflow exception
+        .underflow      ( fp_underflow      ), // [O][1]   Underflow exception
+        .invalid        ( fp_invalid        ), // [O][1]   Invalid / NaN exception
+        .div_by_zero    ( fp_div_by_zero    ), // [O][1]   Divide-by-zero exception
+        //------------------------------------//----------------------------------------
+        // Comparison Outputs (always valid)  // Direction, Size & Descriptions
+        //------------------------------------//----------------------------------------
+        .gt             ( fp_gt             ), // [O][1]   a > b
+        .eq             ( fp_eq             ), // [O][1]   a == b
+        .lt             ( fp_lt             ), // [O][1]   a < b
+        .unordered      ( fp_unordered      )); // [O][1]   NaN operand present
+
+    //-----------------------------------------------------------------------------------
+    // Combinational Logic — C.cond.S Condition Evaluation
+    //
+    //   Maps func[3:0] (cp1_fp_cond) to a single boolean result using the IEEE 754 / MIPS32
+    //   comparison truth table.  cond[3]=1 selects the "signaling" variant of the
+    //   same comparison (same arithmetic result; future: signal Invalid on QNaN input).
+    //-----------------------------------------------------------------------------------
+    logic fp_cond_true;
+
+    always_comb begin : fp_cond_eval
+        case (cp1_fp_cond)
+            4'h0, 4'h8: fp_cond_true = 1'b0;                            // F  / SF
+            4'h1, 4'h9: fp_cond_true = fp_unordered;                     // UN / NGLE
+            4'h2, 4'hA: fp_cond_true = fp_eq  & ~fp_unordered;           // EQ / SEQ
+            4'h3, 4'hB: fp_cond_true = fp_eq  |  fp_unordered;           // UEQ / NGL
+            4'h4, 4'hC: fp_cond_true = fp_lt  & ~fp_unordered;           // OLT / LT
+            4'h5, 4'hD: fp_cond_true = fp_lt  |  fp_unordered;           // ULT / NGE
+            4'h6, 4'hE: fp_cond_true = (fp_lt | fp_eq) & ~fp_unordered;  // OLE / LE
+            4'h7, 4'hF: fp_cond_true = fp_lt  | fp_eq | fp_unordered;    // ULE / NGT
+            default:    fp_cond_true = 1'b0;
+        endcase
+    end : fp_cond_eval
+
+    //-----------------------------------------------------------------------------------
+    // Combinational Logic — FCC Bit-Select Mask for FCSR Update
+    //
+    //   FCSR FCC layout: FCC[0] = fcsr[23], FCC[7:1] = fcsr[31:25].
+    //   Bit 24 (FS) and bits [22:18] (reserved) sit between FCC[0] and FCC[7:1].
+    //
+    //   mask has exactly one bit set corresponding to FCC[cp1_fp_cc].
+    //-----------------------------------------------------------------------------------
+    logic [D-1:0] fcsr_fcc_mask;
+
+    always_comb begin : fcc_mask_gen
+        fcsr_fcc_mask = '0;
+        if (cp1_fp_cc == 3'd0)
+            fcsr_fcc_mask[CP1_FCSR_FCC0_BIT]                           = 1'b1; // FCC[0] = bit 23
+        else
+            fcsr_fcc_mask[CP1_FCSR_FCC_HI_LSB + (cp1_fp_cc - 3'd1)]   = 1'b1; // FCC[1..7] = bits 25..31
+    end : fcc_mask_gen
+
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments — Exception Cause Vector
+    //
+    //   Maps the four floating_point exception outputs to the MIPS32 FCSR exception
+    //   bit positions: {E=0, V=invalid, Z=div_by_zero, O=overflow, U=underflow, I=0}.
+    //   E (unimplemented) and I (inexact) are reserved until full rounding is added.
+    //-----------------------------------------------------------------------------------
+    wire [5:0] fp_cause_vec = {
+        1'b0,            // Cause[5] = E (unimplemented) — not yet used
+        fp_invalid,      // Cause[4] = V (invalid operation)
+        fp_div_by_zero,  // Cause[3] = Z (divide by zero)
+        fp_overflow,     // Cause[2] = O (overflow)
+        fp_underflow,    // Cause[1] = U (underflow)
+        1'b0             // Cause[0] = I (inexact) — not yet used
+    };
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic — Clocked State
     //
-    //   Reset:  All FPRs and FCSR cleared to zero.
-    //           cp1_ready and cp1_usable asserted immediately after reset.
+    //   Write priority (highest → lowest):
+    //     CTC1 full FCSR write  >  FP arithmetic Cause/Flags update  >  C.cond.S FCC update
     //
-    //   FPR write (MTC1):  Gated by cp1_en & cp1_we to prevent spurious writes
-    //                      when the coprocessor is not the target instruction.
-    //
-    //   FCSR write (CTC1): Only address CP1_CTRL_FCSR (31) is writable.
-    //                      Address CP1_CTRL_FIR (0) is silently ignored here
-    //                      because FIR is read-only (value from package constant).
+    //   FPR write priority:
+    //     MTC1 (cp1_we) and FP result (fp_is_arith) target independent registers in
+    //     the common case (same-cycle writes to the same FPR are a software hazard).
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin
+    always_ff @(posedge clk or negedge rstn) begin : cp1_state
         if (!rstn) begin
             for (int i = 0; i < FPR_COUNT; i = i + 1)
                 fpr[i]     <= '0;
@@ -149,42 +311,68 @@ module coprocessor_1
         end else begin
             cp1_ready  <= 1'b1;
             cp1_usable <= 1'b1;
+
+            // ── MTC1: GPR → FPR ────────────────────────────────────────────────
             if (cp1_en && cp1_we)
                 fpr[cp1_addr] <= cp1_wdata;
-            if (cp1_ctrl_we && (cp1_ctrl_addr == CP1_CTRL_FCSR))
+
+            // ── FP arithmetic result: FPR[fd] ← fp_result ─────────────────────
+            if (fp_is_arith)
+                fpr[cp1_fp_fd] <= fp_result;
+
+            // ── FCSR updates — priority chain ──────────────────────────────────
+            if (cp1_ctrl_we && (cp1_ctrl_addr == CP1_CTRL_FCSR)) begin
+                // CTC1: software full-write (highest priority)
                 fcsr <= cp1_ctrl_wdata;
+            end else if (fp_is_arith) begin
+                // FP arithmetic: update Cause (transient) and Flags (sticky)
+                fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= fp_cause_vec;
+                fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] <=
+                    fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] | fp_cause_vec[4:0];
+            end else if (fp_is_cmp) begin
+                // C.cond.S: set or clear the addressed FCC bit
+                if (fp_cond_true)
+                    fcsr <= fcsr |  fcsr_fcc_mask;
+                else
+                    fcsr <= fcsr & ~fcsr_fcc_mask;
+            end
         end
-    end
+    end : cp1_state
+
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments — FCC Output
+    //
+    //   Reconstruct FCC[7:0] from fcsr: FCC[0]=fcsr[23], FCC[7:1]=fcsr[31:25].
+    //-----------------------------------------------------------------------------------
+    assign cp1_fcc = {fcsr[CP1_FCSR_FCC_HI_MSB:CP1_FCSR_FCC_HI_LSB],  // FCC[7:1]
+                      fcsr[CP1_FCSR_FCC0_BIT]};                          // FCC[0]
+
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments — FP Exception Output
+    //
+    //   An enabled exception is one where the corresponding Enable bit in FCSR is set.
+    //   This signal is available for future routing to CP0.Cause.FPE.
+    //-----------------------------------------------------------------------------------
+    assign cp1_fp_except = cp1_fp_en &&
+        |(fp_cause_vec[CP1_EXC_V:CP1_EXC_U] & // V/Z/O/U subset of cause
+          fcsr[CP1_FCSR_ENABLE_MSB:CP1_FCSR_ENABLE_LSB]);
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — FPR Read (MFC1)
-    //
-    //   Reads the FPR file asynchronously so the value is available to the
-    //   write-back mux in the same EX cycle without adding pipeline latency.
-    //   The read address cp1_addr is the fd field (instr[15:11]).
     //-----------------------------------------------------------------------------------
     always_comb
         cp1_rdata = fpr[cp1_addr];
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — Control-Register Read (CFC1)
-    //
-    //   Address 0  → FIR: constant from coprocessor_1_hdl_pkg (CP1_FIR_VALUE).
-    //                Bit 13 (W=1): 32-bit fixed-point convert supported.
-    //                Bit 10 (D=1): double-precision arithmetic supported.
-    //                Bit  9 (S=1): single-precision arithmetic supported.
-    //
-    //   Address 31 → FCSR: full read-write register.
-    //
-    //   Other addresses return zero (reserved, undefined by MIPS32 spec).
     //-----------------------------------------------------------------------------------
-    always_comb begin
+    always_comb begin : ctrl_reg_read
         case (cp1_ctrl_addr)
             CP1_CTRL_FIR:  cp1_ctrl_rdata = CP1_FIR_VALUE;
             CP1_CTRL_FCSR: cp1_ctrl_rdata = fcsr;
             default:       cp1_ctrl_rdata = '0;
         endcase
-    end
+    end : ctrl_reg_read
 
 endmodule : coprocessor_1
 `default_nettype wire
