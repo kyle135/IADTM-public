@@ -11,6 +11,10 @@
 //                 - program_counter_interface (passive — observe PC internals)
 //                 - instruction_decoder_interface (passive — observe ID internals)
 //                 - registers_interface (passive — observe register file internals)
+//                 - coprocessor_0_interface (passive — observe CP0 reg-file & TLB)
+//                 - coprocessor_1_interface (passive — observe CP1 FPR & FCSR)
+//                 - memory_management_unit_if immu_intf (passive — IMMU)
+//                 - memory_management_unit_if dmmu_intf (passive — DMMU)
 //               All sub-module interfaces are connected via continuous assignments
 //               to the DUT's internal signals using hierarchical references.
 //-----------------------------------------------------------------------------
@@ -117,9 +121,49 @@ module mips32_1_tb;
     #(  //------------------------------------//-----------------------------------------
         // Parameters                        //
         //------------------------------------//-----------------------------------------
-        .A          ( A ), 
+        .A          ( A ),
         .D          ( D ))
-    instrmem_intf ();    
+    instrmem_intf ();
+
+    //-------------------------------------------------------------------------
+    // coprocessor_0 Passive Interface (observes CP0 register-file signals)
+    //-------------------------------------------------------------------------
+    coprocessor_0_interface #(
+        .D ( D ),
+        .O ( O )
+    ) cp0_intf (
+        .clk ( clk )
+    );
+
+    //-------------------------------------------------------------------------
+    // coprocessor_1 Passive Interface (observes CP1 FPR and control regs)
+    //-------------------------------------------------------------------------
+    coprocessor_1_interface #(
+        .D ( D ),
+        .O ( O )
+    ) cp1_intf (
+        .clk ( clk )
+    );
+
+    //-------------------------------------------------------------------------
+    // Instruction MMU Passive Interface (u_immu — IF stage address translation)
+    //-------------------------------------------------------------------------
+    memory_management_unit_if #(
+        .A ( A )
+    ) immu_intf (
+        .clk  ( clk            ),
+        .rstn ( mips_intf.rstn )
+    );
+
+    //-------------------------------------------------------------------------
+    // Data MMU Passive Interface (u_dmmu — MEM stage address translation)
+    //-------------------------------------------------------------------------
+    memory_management_unit_if #(
+        .A ( A )
+    ) dmmu_intf (
+        .clk  ( clk            ),
+        .rstn ( mips_intf.rstn )
+    );
 
     // Interface variants without ports keep clk as an internal signal.
     always_comb begin
@@ -189,6 +233,81 @@ module mips32_1_tb;
         .d_HRDATA           ( datamem_intf.HRDATA   ),
         .d_HREADY           ( datamem_intf.HREADY   )
     );
+
+    //=========================================================================
+    // Passive Interface Connections — coprocessor_0
+    // Observes the EX-stage CP0 pipeline registers and the CP0 output signals.
+    //=========================================================================
+    assign cp0_intf.rstn         = mips_intf.rstn;
+    assign cp0_intf.cp0_en       = u_dut.ex_cp0_en;
+    assign cp0_intf.cp0_we       = u_dut.ex_cp0_we;
+    assign cp0_intf.cp0_addr     = u_dut.ex_cp0_adr;
+    assign cp0_intf.cp0_wdata    = u_dut.ex_cp0_wdata;
+    assign cp0_intf.cp0_tlbop   = u_dut.ex_cp0_tlbop;
+    assign cp0_intf.cp0_rdata    = u_dut.cp0_rdata;
+    assign cp0_intf.cp0_ready    = u_dut.cp0_ready;
+    assign cp0_intf.cp0_usable   = u_dut.cp0_usable;
+    assign cp0_intf.tlb_we       = u_dut.tlb_we;
+    assign cp0_intf.tlb_index    = u_dut.tlb_index;
+    assign cp0_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
+    assign cp0_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
+    assign cp0_intf.tlb_asid     = u_dut.tlb_asid;
+
+    //=========================================================================
+    // Passive Interface Connections — coprocessor_1
+    // Observes the EX-stage CP1 pipeline registers, FPR outputs, and CP1
+    // control-register interface (CFC1/CTC1 path).
+    //=========================================================================
+    assign cp1_intf.rstn           = mips_intf.rstn;
+    assign cp1_intf.cp1_en         = u_dut.ex_cp1_en;
+    assign cp1_intf.cp1_we         = u_dut.ex_cp1_we;
+    assign cp1_intf.cp1_addr       = u_dut.ex_cp1_adr;
+    assign cp1_intf.cp1_wdata      = u_dut.ex_cp1_wdata;
+    assign cp1_intf.cp1_rdata      = u_dut.cp1_rdata;
+    assign cp1_intf.cp1_ready      = u_dut.cp1_ready;
+    assign cp1_intf.cp1_usable     = u_dut.cp1_usable;
+    assign cp1_intf.cp1_ctrl_we    = u_dut.ex_cp1_ctrl_we;
+    assign cp1_intf.cp1_ctrl_addr  = u_dut.ex_cp1_ctrl_adr;
+    assign cp1_intf.cp1_ctrl_wdata = u_dut.ex_cp1_ctrl_wdata;
+    assign cp1_intf.cp1_ctrl_rdata = u_dut.cp1_ctrl_rdata;
+
+    //=========================================================================
+    // Passive Interface Connections — Instruction MMU (u_immu)
+    // The IMMU always receives a valid request (vaddr_valid=1) and is never
+    // a store (is_store=0).  tlb_modified is not generated by the IMMU.
+    //=========================================================================
+    assign immu_intf.vaddr        = u_dut.if_program_counter;
+    assign immu_intf.vaddr_valid  = 1'b1;
+    assign immu_intf.is_store     = 1'b0;
+    assign immu_intf.asid         = u_dut.tlb_asid;
+    assign immu_intf.paddr        = u_dut.if_phys_pc;
+    assign immu_intf.paddr_valid  = u_dut.i_paddr_valid;
+    assign immu_intf.tlb_miss     = u_dut.i_tlb_miss;
+    assign immu_intf.tlb_invalid  = u_dut.i_tlb_invalid;
+    assign immu_intf.tlb_modified = 1'b0;
+    assign immu_intf.tlb_we       = u_dut.tlb_we;
+    assign immu_intf.tlb_index    = u_dut.tlb_index;
+    assign immu_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
+    assign immu_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
+
+    //=========================================================================
+    // Passive Interface Connections — Data MMU (u_dmmu)
+    // vaddr_valid mirrors the OR of memory_read/memory_write; is_store mirrors
+    // memory_write.  TLB management wires are shared with IMMU.
+    //=========================================================================
+    assign dmmu_intf.vaddr        = u_dut.memory_address;
+    assign dmmu_intf.vaddr_valid  = u_dut.memory_read | u_dut.memory_write;
+    assign dmmu_intf.is_store     = u_dut.memory_write;
+    assign dmmu_intf.asid         = u_dut.tlb_asid;
+    assign dmmu_intf.paddr        = u_dut.memory_phys_address;
+    assign dmmu_intf.paddr_valid  = u_dut.d_paddr_valid;
+    assign dmmu_intf.tlb_miss     = u_dut.d_tlb_miss;
+    assign dmmu_intf.tlb_invalid  = u_dut.d_tlb_invalid;
+    assign dmmu_intf.tlb_modified = u_dut.d_tlb_modified;
+    assign dmmu_intf.tlb_we       = u_dut.tlb_we;
+    assign dmmu_intf.tlb_index    = u_dut.tlb_index;
+    assign dmmu_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
+    assign dmmu_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
 
     //=========================================================================
     assign alu_intf.rstn                = mips_intf.rstn;
@@ -331,11 +450,22 @@ module mips32_1_tb;
             null, "*", "id_intf", idec_intf);
         uvm_config_db#(virtual registers_interface)::set(
             null, "*", "reg_intf", reg_intf);
-            // data_memory and instruction_memory interfaces for UVM agents
-            uvm_config_db#(virtual data_memory_interface)::set(
-                null, "*", "datamem_intf", datamem_intf);
-            uvm_config_db#(virtual instruction_memory_interface)::set(
-                null, "*", "instrmem_intf", instrmem_intf);
+        // data_memory and instruction_memory interfaces for UVM agents
+        uvm_config_db#(virtual data_memory_interface)::set(
+            null, "*", "datamem_intf", datamem_intf);
+        uvm_config_db#(virtual instruction_memory_interface)::set(
+            null, "*", "instrmem_intf", instrmem_intf);
+        // Passive coprocessor interfaces
+        uvm_config_db#(virtual coprocessor_0_interface)::set(
+            null, "*", "cp0_intf", cp0_intf);
+        uvm_config_db#(virtual coprocessor_1_interface)::set(
+            null, "*", "cp1_intf", cp1_intf);
+        // Passive MMU interfaces — distinct keys so the environment can route
+        // each to its specific agent scope (both monitors look for key "vif")
+        uvm_config_db#(virtual memory_management_unit_if)::set(
+            null, "*", "immu_vif", immu_intf);
+        uvm_config_db#(virtual memory_management_unit_if)::set(
+            null, "*", "dmmu_vif", dmmu_intf);
 
         //---------------------------------------------------------------------
         // Launch UVM Test
