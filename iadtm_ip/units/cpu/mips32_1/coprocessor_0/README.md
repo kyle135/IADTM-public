@@ -17,14 +17,16 @@ Without CP0, a CPU can execute basic arithmetic and memory operations, but canno
 
 ## 2. Current Implementation Status
 
-Current RTL (`hdl/coprocessor_0.sv`) is a **register-file stub**:
+Current RTL (`hdl/coprocessor_0.sv`) is a **MIPS32r2-addressed sparse register file** with TLB-management outputs and per-core identity:
 
-- indexed 32x32 register array,
-- supports generic read/write via `cp0_en`, `cp0_we`, `cp0_addr`, `cp0_wdata`,
-- always-ready response (`cp0_ready=1`),
-- always-usable indicator (`cp0_usable=1`).
+- 8-bit `{rd[4:0], sel[2:0]}` composite address (`cp0_addr`) per MIPS32r2 §6.1.
+- Sparse named-field register file containing the architecturally distinct slots actually used by the core: Index, Random, EntryLo0, Wired, Count, EntryHi, Compare, Status, IntCtl, Cause, EPC, EBase. Unimplemented `{rd, sel}` pairs read as zero and silently absorb writes (PRA §6.1).
+- `CORE_ID` parameter wired to the read-only `EBase[CPUNum]` field; `mips32_1x4` overrides it per core (0..3) so SMP boot code can identify which physical core it runs on.
+- TLB management outputs (`tlb_we`, `tlb_index`, `tlb_entry_hi`, `tlb_entry_lo`, `tlb_asid`) drive the `u_immu`/`u_dmmu` instances in response to `TLBWI` (uses `Index`) and `TLBWR` (uses `Random`, then HW-decrements).
+- Reset behavior: `Random[13:8] = N-1`, `Status[BEV] = 1` (boot vectors in `BFC0_xxxx`), all other architectural state cleared.
+- Always-ready response (`cp0_ready = 1`) and always-usable indicator (`cp0_usable = 1`) — no privilege check yet.
 
-This is intentionally minimal and provides a safe integration skeleton for `MFC0/MTC0` datapath validation.
+What's still missing from Stage A is the architectural **semantics** of Status/Cause/EPC: the registers store and read back, but no exception event drives them, and no `ERET` exists yet. The completion roadmap (steps 1–5 below) tracks that work.
 
 ---
 
@@ -185,11 +187,11 @@ PC redirection and pipeline flush policy should consume those signals.
 
 ## 11. Learning-Friendly Roadmap
 
-1. **Step 1**: Keep current stub behavior, add read-only mask for `PRId`.
-2. **Step 2**: Implement `Status/Cause/EPC` semantics with exception write port.
-3. **Step 3**: Add `eret` behavior and control outputs.
-4. **Step 4**: Add `Count/Compare` timer interrupt.
-5. **Step 5**: Add directed+random UVM sequences for exception corner cases.
+1. **Step 1** *(done in Rev 4.8)*: Migrate to MIPS32r2 `{rd, sel}` 8-bit addressing; sparse named-field register file; `CORE_ID` → `EBase[CPUNum]`; EBase software-write mask covering only [29:12]; TLB management outputs feeding `u_immu`/`u_dmmu`; inline SVA for the EBase[CPUNum] read-only contract.
+2. **Step 2**: Implement `Status/Cause/EPC` semantics with a hardware exception write port. Status field write masks (KSU, IE, EXL, ERL); Cause read-only ExcCode update path; EPC capture with branch-delay-slot adjustment.
+3. **Step 3**: Add `ERET` behavior and exception-control outputs (`exception_taken`, `eret_taken`, `cp0_epc_value`, `global_interrupt_enable`) consumed by the `program_counter` flush/redirect logic.
+4. **Step 4**: Add `Count/Compare` timer interrupt — Count auto-increments every cycle; Compare match raises `IP[7]`.
+5. **Step 5**: Add directed + random UVM sequences for exception corner cases; extend `coprocessor_0_predictor` with cycle-tick-driven Random auto-decrement so multi-read Random sequences can be scoreboarded.
 
 This sequence gets you from educational stub to OS-capable control substrate.
 
