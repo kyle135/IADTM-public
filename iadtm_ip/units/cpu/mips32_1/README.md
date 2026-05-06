@@ -48,6 +48,7 @@
 | 4.5 | 2026-05-05 | Kyle D. Gilsdorf | Fixed instruction fetch PC/HADDR drift: `instruction_memory` now registers the fetch address in `fetch_addr_r` and holds `HADDR` stable through `S_ADDR`/`S_DATA`; new `pc_hold` output gates `program_counter` advance — PC no longer drifts ahead while a fetch is in-flight or the pipeline is stalled downstream |
 | 4.6 | 2026-05-05 | Kyle D. Gilsdorf | UVM predictor PC model simplified: removed fetch-stride prediction and delay-slot tracking; `expected.i_HADDR` now driven directly from monitor's observed `i_HADDR`, eliminating the 2 residual PC mismatches and dead branch-target bookkeeping |
 | 4.7 | 2026-05-05 | Kyle D. Gilsdorf | CP1 control-register support: `coprocessor_1` gains FCSR register (readable/writable via CFC1/CTC1) and FIR constant (`0x0000_2600`: S/D/W capable); `coprocessor_1_hdl_pkg` extended with CP1_CTRL_*, FCSR bit-position, rounding-mode, and exception-bit constants; `mips32_1` decodes CFC1/CTC1, adds `ex_cp1_ctrl_*` pipeline registers, and routes `cp1_ctrl_rdata` through the writeback mux |
+| 4.8 | 2026-05-06 | Kyle D. Gilsdorf | CP0 migrated to MIPS32r2 `{rd[4:0], sel[2:0]}` 8-bit addressing: `coprocessor_0` now decodes the composite address, exposes a sparse named-field register file, and gains a `CORE_ID` parameter wired to the read-only EBase[CPUNum] field. `mips32_1` adds local `OC=8` and propagates `CORE_ID`; `mips32_1x4` SoC overrides `CORE_ID(ci)` per core (0..3) so SMP boot code can identify itself. `coprocessor_0_hdl_pkg` register constants converted to 8-bit composites (`CP0_INTCTL`, `CP0_EBASE` added). Inline SVA `a_ebase_cpunum_readonly` checks every MFC0 of EBase returns CORE_ID in [9:0]. CP0 HVL stack widened end-to-end (interface, tb, sequence_item, hvl_pkg, config, predictor shadow `[0:255]`); predictor now models DUT reset values (Status[BEV]=1, Random[13:8]=N-1), EBase write mask (only [29:12] writable), and EBase read composition with HW-tied CPUNum |
 
 ---
 
@@ -76,7 +77,7 @@
 
 `mips32_1` is a 5-stage pipelined MIPS32 integer CPU implemented in SystemVerilog. It exposes two independent AHB-Lite master interfaces — one for instruction fetch, one for data memory — making it suitable for multi-core aggregation through an AHB arbiter. The design is intended as an FPGA-deployable reference implementation demonstrating modular RTL construction, pipeline stage separation, register forwarding, and UVM-based verification.
 
-> **Current Status (Rev 4.6):** Arithmetic, logic, shift, compare, multiply, divide, multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all variants including REGIMM), and load/store memory operations are fully implemented and passing UVM regression. CP0 and CP1 coprocessor stubs are integrated into the datapath. The MIPS32 MMU (`memory_management_unit`) is implemented with a 16-entry fully-associative TLB, kseg0/kseg1 direct mapping, and TLBWI/TLBWR support via CP0. The instruction-fetch PC/HADDR drift bug is fixed and the UVM predictor no longer has residual PC mismatches. Exception vector dispatch, ERET, TLBR/TLBP, and floating-point execution units remain future work.
+> **Current Status (Rev 4.8):** Arithmetic, logic, shift, compare, multiply, divide, multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all variants including REGIMM), and load/store memory operations are fully implemented and passing UVM regression. CP0 has been migrated to MIPS32r2 `{rd, sel}` 8-bit addressing with a sparse named-field register file, CFC1/CTC1 access to CP1's FCSR/FIR, and a per-core `CORE_ID` parameter feeding EBase[CPUNum] for SMP. CP1 integrates a fixed-point floating-point IP for SP arithmetic. The MIPS32 MMU is a 16-entry fully-associative TLB with kseg0/kseg1 direct mapping and TLBWI/TLBWR via CP0. Multi-core aggregation through `mips32_1x4` provides per-CPU AHB arbiters and a decoder. Exception vector dispatch, ERET, TLBR/TLBP, MFHC1/MTHC1, and full architectural semantics for Status/Cause/EPC remain future work.
 
 **Last simulation result:** `Total=288  Pass=288  Fail=0  Pending=0` — `UVM_ERROR=0`
 
@@ -469,6 +470,16 @@ The branch delay-slot FSM clears `delay_slot_will_branch` in the `else if (!rd_b
 The scoreboard compares `i_HSEL`, `i_HTRANS`, and `i_HRDATA` between the predictor's expected transaction and the monitor's observed transaction. General-purpose register state (what values are written to which GPRs), data memory contents, Hi/Lo registers, and the program counter model are **not** compared in the scoreboard.
 
 - **Recommendation:** Extend the monitor and scoreboard to observe GPR write-back (`wb_c_adr`, `wb_c_dat`, `wb_c_val`) and compare against the predictor's model GPR state. This would catch ALU result bugs that the current fetch-only comparison cannot detect.
+
+---
+
+### MEDIUM — `coprocessor_0_predictor` Does Not Model Random Auto-Decrement
+
+**File:** `coprocessor_0/hvl/predictor/src/coprocessor_0_predictor.svh`
+
+The CP0 predictor tracks shadow state per MFC0/MTC0 transaction, not per cycle. As of Rev 4.8 it correctly models the DUT's reset values (Status[BEV]=1, Random[13:8]=N-1), the EBase write mask (only [29:12] writable), the EBase[CPUNum] read-only field tied to `CORE_ID`, and read-as-zero for unimplemented `{rd, sel}` slots. It does **not** model the per-cycle auto-decrement of `CP0.Random`, the Wired wraparound that resets Random to N-1, or per-register write masks for Status/Cause/Config (which the DUT also does not yet enforce). A test that reads Random repeatedly will see the DUT decrement while the predictor holds the last written value.
+
+- **Recommendation:** When the CP0 sequence library starts exercising Random/Wired, either (a) extend the monitor to publish a per-cycle tick that the predictor uses to advance Random, or (b) mark Random reads as a "do-not-compare" address in the scoreboard for now and rely on directed assertions for Random behavior.
 
 ---
 
