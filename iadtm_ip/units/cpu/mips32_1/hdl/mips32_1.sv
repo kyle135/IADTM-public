@@ -24,22 +24,22 @@
 //       │                  │ if_instruction_valid
 //       │                  │ if_program_counter (virtual)
 //       │                  ▼
-//   ┌──────────────────────────────────────────────────────────┐
-//   │ u_program_counter ──────────────────────────────────────  │  PC update
+//   ┌───────────────────────────────────────────────────────────┐
+//   │ u_program_counter                                         │  PC update
 //   │   branch/jump target computed in RD; PC held on AHB stall │
-//   └──────────────────────────────────────────────────────────┘
+//   └───────────────────────────────────────────────────────────┘
 //                          │
 //                          ▼
-//   ┌──────────────────────────────────────────────────────────┐
-//   │ u_instruction_decoder                                    │  ID-stage
+//   ┌───────────────────────────────────────────────────────────┐
+//   │ u_instruction_decoder                                     │  ID-stage
 //   │   Decodes opcode → a/b/c addresses, immediate, jump/branch│
-//   │   Drives if_stall / if_flush to upstream IF stage        │
-//   └──────────────────────────────────────────────────────────┘
+//   │   Drives if_stall / if_flush to upstream IF stage         │
+//   └───────────────────────────────────────────────────────────┘
 //                          │ id_* signals
 //                          ▼
 //   ┌──────────────────────────────────────────────────────────┐
 //   │ u_registers                                              │  RD-stage
-//   │   Register file read (id_a/b/c_adr → rd_a/b/c_dat)      │
+//   │   Register file read (id_a/b/c_adr → rd_a/b/c_dat)       │
 //   │   Write-before-read bypass for WB→RD (distance=2) hazard │
 //   └──────────────────────────────────────────────────────────┘
 //           │                   ▲
@@ -77,7 +77,7 @@
 //   │ WB mux (combinational, no pipeline register)             │  WB-stage
 //   │   loads    → memory_read_data                            │
 //   │   MFC0     → cp0_rdata                                   │
-//   │   MFC1/CFC1→ cp1_rdata / cp1_ctrl_rdata                 │
+//   │   MFC1/CFC1→ cp1_rdata / cp1_ctrl_rdata                  │
 //   │   ALU/other→ ex_c_dat                                    │
 //   │   Result   → wb_c_dat → u_registers write port           │
 //   └──────────────────────────────────────────────────────────┘
@@ -86,15 +86,15 @@
 // ── Memory / Address-Translation Map ────────────────────────────────────────
 //
 //   Virtual Address [31:0]
-//   ┌──────────────────────────────────────────────┐
-//   │ vaddr[31:29] │ Segment  │ Translation           │
-//   ├──────────────┼──────────┼──────────────────────┤
-//   │ 3'b000-011   │ kuseg    │ TLB lookup (ASID-keyed│
+//   ┌──────────────────────────────────────────────────┐
+//   │ vaddr[31:29] │ Segment  │ Translation            │
+//   ├──────────────┼──────────┼────────────────────────┤
+//   │ 3'b000-011   │ kuseg    │ TLB lookup (ASID-keyed │
 //   │ 3'b100       │ kseg0    │ Direct: paddr={0,v[30:0│
 //   │ 3'b101       │ kseg1    │ Direct: paddr={0,0,0,v[│
-//   │ 3'b110       │ sseg     │ TLB lookup            │
-//   │ 3'b111       │ kseg3    │ TLB lookup            │
-//   └──────────────────────────────────────────────┘
+//   │ 3'b110       │ sseg     │ TLB lookup             │
+//   │ 3'b111       │ kseg3    │ TLB lookup             │
+//   └──────────────────────────────────────────────────┘
 //
 //   Both u_immu and u_dmmu share a single 16-entry fully-associative TLB
 //   managed by CP0 (TLBWI / TLBWR instructions via u_coprocessor_0).
@@ -104,14 +104,17 @@
 //
 //   Instruction  │ Opcode / rs    │ Operation
 //   ─────────────┼────────────────┼───────────────────────────────────────────
-//   MTC0         │ COP0, rs=00100 │ GPR[rt] → CP0 register[rd]
-//   MFC0         │ COP0, rs=00000 │ CP0 register[rd] → GPR[rt]  (1-cycle read)
+//   MTC0         │ COP0, rs=00100 │ GPR[rt] → CP0 register[rd, sel]
+//   MFC0         │ COP0, rs=00000 │ CP0 register[rd, sel] → GPR[rt]  (1-cycle)
 //   TLBWI        │ COP0, CO, func=000010 │ Write TLB[Index]
 //   TLBWR        │ COP0, CO, func=000110 │ Write TLB[Random]
 //   MTC1         │ COP1, rs=00100 │ GPR[rt] → FPR[fs]
 //   MFC1         │ COP1, rs=00000 │ FPR[fs] → GPR[rt]  (1-cycle read)
 //   CTC1         │ COP1, rs=00110 │ GPR[rt] → CP1 ctrl reg[fs] (FCSR only)
 //   CFC1         │ COP1, rs=00010 │ CP1 ctrl reg[fs] → GPR[rt] (FIR or FCSR)
+//
+//   CP0 addressing (MIPS32r2):  {rd[4:0], sel[2:0]} — 8 bits total.
+//   CP1 addressing:             fs[4:0] only — 5 bits, no sel field on FPRs.
 //
 //
 // ── Completion Roadmap ───────────────────────────────────────────────────────
@@ -123,6 +126,19 @@
 //   · cp1_fp_except → CP0.Cause.FPE exception dispatch.
 //   · Load-use stall for MFC0/MFC1 (currently relies on software NOP padding).
 //   · Privileged-mode gating via CP0 Status (KSU, CU0/CU1 bits).
+//   · MFHC1 / MTHC1 decode for upper-32-bit FPR access in FR=1 mode (TODO).
+//
+//
+// ── Revision History ─────────────────────────────────────────────────────────
+//   v1.0  2018-XX-XX  KDG  Initial release. Five-stage pipeline, MIPS32r1
+//                          flat 32-entry CP0 register file (rd-only addressing).
+//   v2.0  2026-05-06  KDG  Migrated CP0 addressing to MIPS32r2 {rd, sel}
+//                          composite (8 bits). Added local parameter OC=8 to
+//                          decouple CP0 address width from GPR address width.
+//                          Split rd_cp_adr into rd_cp0_adr (8b) and rd_cp1_adr
+//                          (5b) so CP1 — which has no sel field — keeps its
+//                          original width. Added CORE_ID propagation to CP0
+//                          for per-core EBase[CPUNum] in the quad-core SoC.
 //---------------------------------------------------------------------------------------
 import mips32_1_hdl_pkg::*;
 `default_nettype none
@@ -136,7 +152,8 @@ module mips32_1
     parameter int       T = 26,        // Bit-Width of Target field
     parameter int       R = 32,        // General Purpose Register Count (removable param)
     parameter int       O = $clog2(R), // Register Address bus width in bits.
-    parameter int       N = 16         // TLB entry count (must match memory_management_unit/coprocessor_0)
+    parameter int       N = 16,        // TLB entry count (must match memory_management_unit/coprocessor_0)
+    parameter int       CORE_ID = 0    // Per-core CPUNum for EBase — must be unique across SoC instances
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
@@ -169,163 +186,168 @@ module mips32_1
 );
 
     //-----------------------------------------------------------------------------------
+    // Local Parameters
+    //-----------------------------------------------------------------------------------
+    // CP0 address width: 8 bits = {rd[4:0], sel[2:0]} per MIPS32r2 PRA §6.1.
+    // GPR / FPR / CP1-control addressing remain at O=5 bits (no sel field on those).
+    // Defined locally rather than as a module parameter because the value is fixed
+    // by the ISA and should never be overridden at instantiation time.
+    localparam int OC = 8;
+
+    //-----------------------------------------------------------------------------------
     // Local net declarations
     //-----------------------------------------------------------------------------------
-    // Pipeline Control                //------------------------------------------------
-    wire          if_stall;            // instruction Fetch Pipeline Stall
-    wire          if_flush;            // instruction Fetch Pipeline Flush
-    wire          rd_stall;            // Register Data Phase Stall
-    wire          rd_flush;            // Register Data Phase Flush
-    wire          ex_stall;            // EX Stage Stall (driven by hazard/memory logic)
-    wire          ex_flush;            // EX Stage Flush (driven by hazard/branch logic)
-    // instruction Memory              //------------------------------------------------
+    // Pipeline Control                 //------------------------------------------------
+    wire          if_stall;             // instruction Fetch Pipeline Stall
+    wire          if_flush;             // instruction Fetch Pipeline Flush
+    wire          rd_stall;             // Register Data Phase Stall
+    wire          rd_flush;             // Register Data Phase Flush
+    wire          ex_stall;             // EX Stage Stall (driven by hazard/memory logic)
+    wire          ex_flush;             // EX Stage Flush (driven by hazard/branch logic)
+    // instruction Memory               //------------------------------------------------
     wire          if_instruction_valid; // instruction Valid
-    wire [D-1:0]  if_instruction;      // instruction
-    // Program counter                 //------------------------------------------------
+    wire [D-1:0]  if_instruction;       // instruction
+    // Program counter                  //------------------------------------------------
     wire [ A-1:0] if_program_counter;   // Program counter (virtual)
-    // instruction Decoder             //------------------------------------------------
-    wire [D-1:0] id_instruction;       // instruction
+    // instruction Decoder              //------------------------------------------------
+    wire [D-1:0] id_instruction;        // instruction
     wire         id_instruction_valid;  // instruction Valid
-    wire [O-1:0] id_a_adr;             // GPR A Address
-    wire [O-1:0] id_b_adr;             // GPR B Address
-    wire [O-1:0] id_c_adr;             // GPR C Address
-    wire [I-1:0] id_immediate;         // Immediate Value
+    wire [O-1:0] id_a_adr;              // GPR A Address
+    wire [O-1:0] id_b_adr;              // GPR B Address
+    wire [O-1:0] id_c_adr;              // GPR C Address
+    wire [I-1:0] id_immediate;          // Immediate Value
     wire [A-1:0] id_program_counter;    // Program counter
-    wire         id_zero;              // zero Flag
-    wire         id_jump;              // jump Flag
-    wire [T-1:0] id_target;            // Target address for jumps
-    wire         id_branch;            // branch Flag
-    //---------------------------------//------------------------------------------------
-    // Current                         // Description(s)
-    //---------------------------------//------------------------------------------------
-    wire [D-1:0] rd_instruction;       // instruction
+    wire         id_zero;               // zero Flag
+    wire         id_jump;               // jump Flag
+    wire [T-1:0] id_target;             // Target address for jumps
+    wire         id_branch;             // branch Flag
+    //                                  //-----------------------------------------------
+    wire [D-1:0] rd_instruction;        // instruction
     wire         rd_instruction_valid;  // instruction Valid
-    wire [O-1:0] rd_a_adr;             // GPR A Address
-    wire [O-1:0] rd_b_adr;             // GPR B Address
-    wire [O-1:0] rd_c_adr;             // GPR C Address
-    wire [I-1:0] rd_immediate;         // Immediate Value
+    wire [O-1:0] rd_a_adr;              // GPR A Address
+    wire [O-1:0] rd_b_adr;              // GPR B Address
+    wire [O-1:0] rd_c_adr;              // GPR C Address
+    wire [I-1:0] rd_immediate;          // Immediate Value
     wire [A-1:0] rd_program_counter;    // Program counter
-    wire         rd_zero;              // zero Flag
-    wire         rd_jump;              // jump Flag
-    wire [T-1:0] rd_target;            // Target address for jumps
-    wire         rd_branch;            // branch Flag
-    wire [D-1:0] rd_a_dat;             // First alu operand
-    wire [D-1:0] rd_b_dat;             // Second alu Operand
-    wire [D-1:0] rd_c_dat;             // Third alu Operand
-    wire [D-1:0] rd_h_dat;             // Register Hi
-    wire [D-1:0] rd_l_dat;             // Register Lo
-    // Execute Stage                   //------------------------------------------------
-    wire [O-1:0] ex_c_adr;             // GPR c register write back address.
-    wire [D-1:0] ex_c_dat;             // GPR c register write back data.
-    wire         ex_c_val;             // GPR c register write back enable.
-    wire [D-1:0] ex_h_dat;             // GPR h register write back data.
-    wire         ex_h_val;             // GPR h register write back enable.
-    wire [D-1:0] ex_l_dat;             // GPR l register write back data
-    wire         ex_l_val;             // GPR l register write back enable
-    wire         ex_o_val;             // GPR OverFlow flag
-    wire         ex_z_val;             // GPR zero flag
-    // Memory Stage                    //------------------------------------------------
-    wire [  5:0] memory_op_code;         // instruction opcode for memory unit
+    wire         rd_zero;               // zero Flag
+    wire         rd_jump;               // jump Flag
+    wire [T-1:0] rd_target;             // Target address for jumps
+    wire         rd_branch;             // branch Flag
+    wire [D-1:0] rd_a_dat;              // First alu operand
+    wire [D-1:0] rd_b_dat;              // Second alu Operand
+    wire [D-1:0] rd_c_dat;              // Third alu Operand
+    wire [D-1:0] rd_h_dat;              // Register Hi
+    wire [D-1:0] rd_l_dat;              // Register Lo
+    // Execute Stage                    //------------------------------------------------
+    wire [O-1:0] ex_c_adr;              // GPR c register write back address.
+    wire [D-1:0] ex_c_dat;              // GPR c register write back data.
+    wire         ex_c_val;              // GPR c register write back enable.
+    wire [D-1:0] ex_h_dat;              // GPR h register write back data.
+    wire         ex_h_val;              // GPR h register write back enable.
+    wire [D-1:0] ex_l_dat;              // GPR l register write back data
+    wire         ex_l_val;              // GPR l register write back enable
+    wire         ex_o_val;              // GPR OverFlow flag
+    wire         ex_z_val;              // GPR zero flag
+    // Memory Stage                     //------------------------------------------------
+    wire [  5:0] memory_op_code;        // instruction opcode for memory unit
     wire [A-1:0] memory_address;        // Memory virtual address
     wire [A-1:0] memory_phys_address;   // Memory physical address (after MMU)
-    wire [D-1:0] memory_write_data;      // Memory Write Data (GPR[rt])
-    wire [D-1:0] memory_reg_data;        // Current register value for LWL/LWR merge
+    wire [D-1:0] memory_write_data;     // Memory Write Data (GPR[rt])
+    wire [D-1:0] memory_reg_data;       // Current register value for LWL/LWR merge
     wire         memory_read;           // Memory Read Enable
     wire         memory_write;          // Memory Write Enable
-    wire [D-1:0] memory_read_data;       // Memory Read Data
+    wire [D-1:0] memory_read_data;      // Memory Read Data
     wire         memory_stall;          // Memory Stall Signal
-    wire         memory_align_fault;     // Alignment exception
-    wire         memory_sc_fail;         // Store-Conditional failure
+    wire         memory_align_fault;    // Alignment exception
+    wire         memory_sc_fail;        // Store-Conditional failure
+    // Coprocessor Interface            //------------------------------------------------
+    // CP0 and CP1 use different address widths post-r2 migration:
+    //   CP0: 8-bit  {rd, sel}  — Release 2 reused 8 opcode bits for sel
+    //   CP1: 5-bit  fs only    — FPRs are flat 32-entry, no sel field
+    wire          rd_is_cop0;           // RD-stage instruction is COP0
+    wire          rd_is_cop1;           // RD-stage instruction is COP1
+    wire          rd_is_mfc0;           // RD-stage instruction is MFC0
+    wire          rd_is_mtc0;           // RD-stage instruction is MTC0
+    wire          rd_is_mfc1;           // RD-stage instruction is MFC1
+    wire          rd_is_mtc1;           // RD-stage instruction is MTC1
+    wire [O-1:0]  rd_cp_gpr_adr;        // GPR rt field — 5 bits (writeback dest for MFC*)
+    wire [OC-1:0] rd_cp0_adr;           // CP0 {rd, sel} composite — 8 bits per MIPS32r2
+    wire [O-1:0]  rd_cp1_adr;           // CP1 fs field — 5 bits (FPR or ctrl reg)
 
-    // Coprocessor Interface          //------------------------------------------------
-    wire         rd_is_cop0;
-    wire         rd_is_cop1;
-    wire         rd_is_mfc0;
-    wire         rd_is_mtc0;
-    wire         rd_is_mfc1;
-    wire         rd_is_mtc1;
-    wire [O-1:0] rd_cp_gpr_adr;
-    wire [O-1:0] rd_cp_adr;
+    reg           ex_cp0_en;            // EX: CP0 instruction enable
+    reg           ex_cp0_we;            // EX: CP0 register write enable (MTC0)
+    reg  [OC-1:0] ex_cp0_adr;           // EX: CP0 {rd, sel} composite — 8 bits
+    reg  [D-1:0]  ex_cp0_wdata;         // EX: CP0 write data
+    reg           ex_cp0_mfc;           // EX: MFC0 — drives WB mux select
+    reg  [  1:0]  ex_cp0_tlbop;         // EX: TLB op (01=TLBWI, 10=TLBWR, 00=none)
 
-    reg          ex_cp0_en;
-    reg          ex_cp0_we;
-    reg  [O-1:0] ex_cp0_adr;
-    reg  [D-1:0] ex_cp0_wdata;
-    reg          ex_cp0_mfc;
-    reg  [  1:0] ex_cp0_tlbop;         // TLB operation: 2'b01=TLBWI 2'b10=TLBWR
+    reg           ex_cp1_en;            // EX: CP1 instruction enable
+    reg           ex_cp1_we;            // EX: FPR write enable (MTC1)
+    reg  [O-1:0]  ex_cp1_adr;           // EX: FPR address — 5 bits
+    reg  [D-1:0]  ex_cp1_wdata;         // EX: FPR write data
+    reg           ex_cp1_mfc;           // EX: MFC1 — drives WB mux select
 
-    reg          ex_cp1_en;
-    reg          ex_cp1_we;
-    reg  [O-1:0] ex_cp1_adr;
-    reg  [D-1:0] ex_cp1_wdata;
-    reg          ex_cp1_mfc;
+    reg           ex_cp1_ctrl_we;       // EX: CP1 ctrl reg write enable (CTC1)
+    reg  [O-1:0]  ex_cp1_ctrl_adr;      // EX: CP1 ctrl reg address — 5 bits
+    reg  [D-1:0]  ex_cp1_ctrl_wdata;    // EX: CP1 ctrl reg write data
+    reg           ex_cp1_ctrl_mfc;      // EX: CFC1 — drives WB mux select
 
-    reg          ex_cp1_ctrl_we;
-    reg  [O-1:0] ex_cp1_ctrl_adr;
-    reg  [D-1:0] ex_cp1_ctrl_wdata;
-    reg          ex_cp1_ctrl_mfc;
-
-    reg  [O-1:0] ex_cp_gpr_adr;
-
-    reg          ex_fp_en;                    // FP arithmetic instruction enable
-    reg  [2:0]   ex_fp_op;                    // FP operation code (ADD/SUB/MUL/DIV/CMP)
-    reg  [O-1:0] ex_fp_fs;                    // Source FPR fs
-    reg  [O-1:0] ex_fp_ft;                    // Source FPR ft
-    reg  [O-1:0] ex_fp_fd;                    // Dest FPR fd
-    reg  [2:0]   ex_fp_cc;                    // Condition code index (C.cond.S)
-    reg  [3:0]   ex_fp_cond;                  // Condition type (C.cond.S func[3:0])
-
-    wire [D-1:0] cp0_rdata;
-    wire         cp0_ready;
-    wire         cp0_usable;
-    wire [D-1:0] cp1_rdata;
-    wire         cp1_ready;
-    wire         cp1_usable;
-    wire [D-1:0] cp1_ctrl_rdata;
-    wire [7:0]   cp1_fcc;                     // FCC[7:0] for BC1T/BC1F (future)
-    wire         cp1_fp_except;               // Enabled FP exception → CP0.Cause.FPE (future)
-
-    wire         wb_from_cp0;
-    wire         wb_from_cp1;
-
-    // TLB management — driven by CP0, consumed by u_immu and u_dmmu
-    wire         tlb_we;
-    wire [  4:0] tlb_index;
-    wire [31:0]  tlb_entry_hi;
-    wire [31:0]  tlb_entry_lo;
-    wire [  5:0] tlb_asid;
-
-    // MMU translation results
-    wire [A-1:0] if_phys_pc;           // Physical PC → instruction_memory
-    wire         i_paddr_valid;
-    wire         i_tlb_miss;           // Instruction TLB miss (future: exception handler)
-    wire         i_tlb_invalid;        // Instruction TLB invalid
-    wire [A-1:0] d_phys_addr;          // Physical data address → data_memory
-    wire         d_paddr_valid;
-    wire         d_tlb_miss;           // Data TLB miss
-    wire         d_tlb_invalid;        // Data TLB invalid
-    wire         d_tlb_modified;       // Data TLB modified (store to clean page)
-
-    wire         if_pc_hold;           // instruction_memory → program_counter: hold PC
-
-    // Write Back Stage                //------------------------------------------------
-    wire [O-1:0] wb_c_adr;             // Next GPR C Register Address
-    wire [D-1:0] wb_c_dat;             // Next GPR C Register Data
-    wire         wb_c_val;             // Next GPR C Register Write Enable
-    wire [  3:0] wb_c_sel;             // Byte Selects for register writes.
-    wire [D-1:0] wb_h_dat;             // Special Purpose Register Hi Data
-    wire         wb_h_val;             // Special Purpose Register Hi Valid
-    wire [D-1:0] wb_l_dat;             // Special Purpose Register Lo Data
-    wire         wb_l_val;             // Special Purpose Register Lo Valid
-    // EX-Stage Memory Pipeline Regs   //------------------------------------------------
+    reg  [O-1:0]  ex_cp_gpr_adr;        // EX: GPR destination for MFC*/CFC1 writeback
+    //                                  //-----------------------------------------------
+    reg           ex_fp_en;              // FP arithmetic instruction enable
+    reg  [2:0]    ex_fp_op;              // FP operation code (ADD/SUB/MUL/DIV/CMP)
+    reg  [O-1:0]  ex_fp_fs;              // Source FPR fs
+    reg  [O-1:0]  ex_fp_ft;              // Source FPR ft
+    reg  [O-1:0]  ex_fp_fd;              // Dest FPR fd
+    reg  [2:0]    ex_fp_cc;              // Condition code index (C.cond.S)
+    reg  [3:0]    ex_fp_cond;            // Condition type (C.cond.S func[3:0])
+    //                                  //-----------------------------------------------
+    wire [D-1:0] cp0_rdata;             // CP0 read data → WB mux
+    wire         cp0_ready;             // CP0 result ready
+    wire         cp0_usable;            // CP0 available
+    wire [D-1:0] cp1_rdata;             // CP1 FPR read data → WB mux
+    wire         cp1_ready;             // CP1 result ready
+    wire         cp1_usable;            // CP1 available (Status.CU1)
+    wire [D-1:0] cp1_ctrl_rdata;        // CP1 ctrl reg read data → WB mux
+    wire [7:0]   cp1_fcc;               // FCC[7:0] for BC1T/BC1F (future)
+    wire         cp1_fp_except;         // Enabled FP exception → CP0.Cause.FPE (future)
+    wire         wb_from_cp0;           // WB mux: source is CP0
+    wire         wb_from_cp1;           // WB mux: source is CP1 (FPR or ctrl)
+    // TLB management                   //-----------------------------------------------
+    wire         tlb_we;                // CP0 → MMU: TLB write pulse
+    wire [  4:0] tlb_index;             // CP0 → MMU: entry index to write
+    wire [31:0]  tlb_entry_hi;          // CP0 → MMU: EntryHi value
+    wire [31:0]  tlb_entry_lo;          // CP0 → MMU: EntryLo0 value
+    wire [  5:0] tlb_asid;              // CP0 → MMU: current ASID
+    // MMU translation results          //-----------------------------------------------
+    wire [A-1:0] if_phys_pc;            // Physical PC → instruction_memory
+    wire         i_paddr_valid;         // IMMU translation valid
+    wire         i_tlb_miss;            // Instruction TLB miss (future: exception handler)
+    wire         i_tlb_invalid;         // Instruction TLB invalid
+    wire [A-1:0] d_phys_addr;           // Physical data address → data_memory
+    wire         d_paddr_valid;         // DMMU translation valid
+    wire         d_tlb_miss;            // Data TLB miss
+    wire         d_tlb_invalid;         // Data TLB invalid
+    wire         d_tlb_modified;        // Data TLB modified (store to clean page)
+    wire         if_pc_hold;            // instruction_memory → program_counter: hold PC
+    // Write Back Stage                 //-----------------------------------------------
+    wire [O-1:0] wb_c_adr;              // Next GPR C Register Address
+    wire [D-1:0] wb_c_dat;              // Next GPR C Register Data
+    wire         wb_c_val;              // Next GPR C Register Write Enable
+    wire [  3:0] wb_c_sel;              // Byte Selects for register writes.
+    wire [D-1:0] wb_h_dat;              // Special Purpose Register Hi Data
+    wire         wb_h_val;              // Special Purpose Register Hi Valid
+    wire [D-1:0] wb_l_dat;              // Special Purpose Register Lo Data
+    wire         wb_l_val;              // Special Purpose Register Lo Valid
+    // EX-Stage Memory Pipeline Regs    //-----------------------------------------------
     reg  [  5:0] ex_mem_op_code;        // EX: memory opcode
     reg  [A-1:0] ex_mem_address;        // EX: effective address (GPR[rs] + sign_ext(offset))
     reg  [D-1:0] ex_mem_write_data;     // EX: store data (GPR[rt])
     reg  [D-1:0] ex_mem_reg_data;       // EX: current register value for LWL/LWR merge
     reg          ex_mem_read;           // EX: load enable
     reg          ex_mem_write;          // EX: store enable
-    reg  [O-1:0] ex_mem_c_adr;         // EX: destination register for loads (rt)
-    // Branch Delay Slot Tracking      //------------------------------------------------
+    reg  [O-1:0] ex_mem_c_adr;          // EX: destination register for loads (rt)
+    // Branch Delay Slot Tracking       //-----------------------------------------------
     reg          delay_slot_active;     // Delay slot instruction is in RD stage
     reg          delay_slot_will_branch;// Branch will be taken after delay slot completes
 
@@ -395,8 +417,20 @@ module mips32_1
     assign rd_is_mtc0    = rd_is_cop0 && (rd_cop_rs == 5'b00100);
     assign rd_is_mfc1    = rd_is_cop1 && (rd_cop_rs == 5'b00000);
     assign rd_is_mtc1    = rd_is_cop1 && (rd_cop_rs == 5'b00100);
-    assign rd_cp_gpr_adr = rd_instruction[20:16];
-    assign rd_cp_adr     = rd_instruction[15:11];
+
+    // ── CP0/CP1 address-field extraction ───────────────────────────────────────────────
+    // CP0 uses the 8-bit MIPS32r2 {rd, sel} composite — Release 2 reclaimed bits [2:0]
+    // from the previously-reserved opcode space to expand the CP0 register file from
+    // 32 to 256 architectural slots.  CP1 was never extended this way: FPRs are
+    // addressed by the 5-bit fs field alone, and CFC1/CTC1 control registers occupy
+    // a small handful of fixed indices (FIR=0, FCSR=31, etc.) in the same fs space.
+    //
+    // TODO: MFHC1 / MTHC1 (rs == 5'b00011 / 5'b00111) for FR=1 64-bit FPR upper-half
+    //       access.  Required if the toolchain emits MIPS32r2 FP code with 64-bit
+    //       FPU enabled (default for most modern Linux kernels).
+    assign rd_cp_gpr_adr = rd_instruction[20:16];                        // rt — GPR target/source
+    assign rd_cp0_adr    = {rd_instruction[15:11], rd_instruction[2:0]}; // {rd, sel} — 8 bits
+    assign rd_cp1_adr    = rd_instruction[15:11];                        // fs — 5 bits
 
     wire rd_is_cfc1 = rd_is_cop1 && (rd_cop_rs == 5'b00010);  // CFC1: read CP1 ctrl reg → GPR
     wire rd_is_ctc1 = rd_is_cop1 && (rd_cop_rs == 5'b00110);  // CTC1: write GPR → CP1 ctrl reg
@@ -446,6 +480,12 @@ module mips32_1
     // ── EX-stage memory pipeline register ──────────────────────────────────────────────
     // Captures the RD-stage memory decode one clock later so it aligns with the
     // ALU's registered EX outputs.  Held (not advanced) while data_memory is stalling.
+    //
+    // Note the asymmetric reset widths:
+    //   ex_cp0_adr      → OC bits ({rd, sel} composite, MIPS32r2)
+    //   ex_cp1_adr      → O  bits (fs only)
+    //   ex_cp1_ctrl_adr → O  bits (fs only)
+    //   ex_cp_gpr_adr   → O  bits (GPR rt)
     always @(posedge clk) begin
         if (!rstn || ex_flush) begin
             ex_mem_op_code    <= 6'b0;
@@ -458,19 +498,19 @@ module mips32_1
 
             ex_cp0_en         <= 1'b0;
             ex_cp0_we         <= 1'b0;
-            ex_cp0_adr        <= {O{1'b0}};
+            ex_cp0_adr        <= {OC{1'b0}};      // 8-bit reset width matches new {rd,sel}
             ex_cp0_wdata      <= {D{1'b0}};
             ex_cp0_mfc        <= 1'b0;
             ex_cp0_tlbop      <= 2'b00;
 
             ex_cp1_en         <= 1'b0;
             ex_cp1_we         <= 1'b0;
-            ex_cp1_adr        <= {O{1'b0}};
+            ex_cp1_adr        <= {O{1'b0}};       // 5-bit fs field — unchanged
             ex_cp1_wdata      <= {D{1'b0}};
             ex_cp1_mfc        <= 1'b0;
 
             ex_cp1_ctrl_we    <= 1'b0;
-            ex_cp1_ctrl_adr   <= {O{1'b0}};
+            ex_cp1_ctrl_adr   <= {O{1'b0}};       // 5-bit fs field — unchanged
             ex_cp1_ctrl_wdata <= {D{1'b0}};
             ex_cp1_ctrl_mfc   <= 1'b0;
 
@@ -485,29 +525,29 @@ module mips32_1
             ex_fp_cond        <= 4'b0;
         end
         else if (!memory_stall) begin
-            ex_mem_op_code    <= rd_op;
-            ex_mem_address    <= rd_mem_address;
-            ex_mem_write_data <= fwd_b_dat;      // GPR[rt] — store data (forwarded)
-            ex_mem_reg_data   <= fwd_b_dat;      // GPR[rt] — LWL/LWR merge base (forwarded)
-            ex_mem_read       <= rd_mem_read;
-            ex_mem_write      <= rd_mem_write;
-            ex_mem_c_adr      <= rd_c_adr;       // destination register (rt for loads)
+            ex_mem_op_code    <= rd_op;             //
+            ex_mem_address    <= rd_mem_address;    //
+            ex_mem_write_data <= fwd_b_dat;         // GPR[rt] — store data (forwarded)
+            ex_mem_reg_data   <= fwd_b_dat;         // GPR[rt] — LWL/LWR merge base (forwarded)
+            ex_mem_read       <= rd_mem_read;       // 
+            ex_mem_write      <= rd_mem_write;      //
+            ex_mem_c_adr      <= rd_c_adr;          // destination register (rt for loads)
 
             ex_cp0_en         <= rd_is_cop0;
             ex_cp0_we         <= rd_is_mtc0;
-            ex_cp0_adr        <= rd_cp_adr;
+            ex_cp0_adr        <= rd_cp0_adr;        // 8-bit {rd, sel} composite
             ex_cp0_wdata      <= fwd_b_dat;
             ex_cp0_mfc        <= rd_is_mfc0;
             ex_cp0_tlbop      <= rd_cp0_tlbop;
 
             ex_cp1_en         <= rd_is_cop1;
             ex_cp1_we         <= rd_is_mtc1;
-            ex_cp1_adr        <= rd_cp_adr;
+            ex_cp1_adr        <= rd_cp1_adr;        // 5-bit fs field
             ex_cp1_wdata      <= fwd_b_dat;
             ex_cp1_mfc        <= rd_is_mfc1;
 
             ex_cp1_ctrl_we    <= rd_is_ctc1;
-            ex_cp1_ctrl_adr   <= rd_cp_adr;
+            ex_cp1_ctrl_adr   <= rd_cp1_adr;        // 5-bit fs field
             ex_cp1_ctrl_wdata <= fwd_b_dat;
             ex_cp1_ctrl_mfc   <= rd_is_cfc1;
 
@@ -596,346 +636,347 @@ module mips32_1
     // Module Instances
     //-----------------------------------------------------------------------------------
     instruction_memory
-    #(  //------------------------------------------//-----------------------------------
-        // Parameters                               // Description(s)
-        //------------------------------------------//-----------------------------------
-        .A                  ( A                  ), // Address width in bits
-        .D                  ( D                  )) // Data width in bits
-    u_instruction_memory                             //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
-        //------------------------------------------//-----------------------------------
-        // Pipeline Control                         // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .Stall              ( if_stall           ), // [I][1] Stall the IF/ID Pipeline Register
-        .Flush              ( if_flush           ), // [I][1] Flush the IF/ID Pipeline Register
-        .program_counter     ( if_phys_pc         ), // [I][A] Physical instruction Address (after IMMU)
-        //------------------------------------------//-----------------------------------
-        // AHB-Lite instruction Interface           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .HSEL               ( i_HSEL             ), // [O][1] AHB Select
-        .HWRITE             ( i_HWRITE           ), // [O][1] AHB Write Enable
-        .HTRANS             ( i_HTRANS           ), // [O][2] AHB Transfer Type
-        .HSIZE              ( i_HSIZE            ), // [O][3] AHB Burst Size
-        .HPROT              ( i_HPROT            ), // [O][4] AHB Protection
-        .HADDR              ( i_HADDR            ), // [O][A] AHB Address
-        .HWDATA             ( i_HWDATA           ), // [O][D] AHB Write Data
-        .HRDATA             ( i_HRDATA           ), // [I][D] AHB Read Data
-        .HREADY             ( i_HREADY           ), // [I][1] AHB Ready
-        //------------------------------------------//-----------------------------------
-        // Outputs                                  // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .instructionValid   ( if_instruction_valid), // [O][1] instruction Valid
-        .instruction        ( if_instruction     ), // [O][D] instruction
-        .pc_hold            ( if_pc_hold         ));// [O][1] Hold PC while fetch in-flight
+    #(  //--------------------------------------------//---------------------------------
+        // Parameters                                 // Description(s)
+        //--------------------------------------------//---------------------------------
+        .A                   ( A                   ), // Address width in bits
+        .D                   ( D                   )) // Data width in bits
+    u_instruction_memory                              //---------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Global Signals                             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .clk                 ( clk                 ), // [I][1] Core Clock
+        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        //--------------------------------------------//---------------------------------
+        // Pipeline Control                           // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .Stall               ( if_stall            ), // [I][1] Stall the IF/ID Pipeline Register
+        .Flush               ( if_flush            ), // [I][1] Flush the IF/ID Pipeline Register
+        .program_counter     ( if_phys_pc          ), // [I][A] Physical instruction Address (after IMMU)
+        //--------------------------------------------//---------------------------------
+        // AHB-Lite instruction Interface             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .HSEL                ( i_HSEL              ), // [O][1] AHB Select
+        .HWRITE              ( i_HWRITE            ), // [O][1] AHB Write Enable
+        .HTRANS              ( i_HTRANS            ), // [O][2] AHB Transfer Type
+        .HSIZE               ( i_HSIZE             ), // [O][3] AHB Burst Size
+        .HPROT               ( i_HPROT             ), // [O][4] AHB Protection
+        .HADDR               ( i_HADDR             ), // [O][A] AHB Address
+        .HWDATA              ( i_HWDATA            ), // [O][D] AHB Write Data
+        .HRDATA              ( i_HRDATA            ), // [I][D] AHB Read Data
+        .HREADY              ( i_HREADY            ), // [I][1] AHB Ready
+        //--------------------------------------------//---------------------------------
+        // Outputs                                    // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .instructionValid    ( if_instruction_valid), // [O][1] instruction Valid
+        .instruction         ( if_instruction      ), // [O][D] instruction
+        .pc_hold             ( if_pc_hold          ));// [O][1] Hold PC while fetch in-flight
 
     program_counter
-    #(  //------------------------------------------//-----------------------------------
-        // Parameters                               // Description(s)
-        //------------------------------------------//-----------------------------------
-        .A                  ( A                  )) // Address width in bits
-    u_program_counter                                //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
-        //------------------------------------------//-----------------------------------
-        // Control Signals                          // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .instruction        ( rd_instruction     ), // [I][A] RD-stage instruction (branch offset / jump target)
-        .zero               ( rd_branch_zero     ), // [I][1] RD-stage branch-taken condition
-        .jump               ( rd_jump            ), // [I][1] jump instruction Flag
-        .branch             ( rd_branch          ), // [I][1] branch instruction Flag
-        .delay_slot_active  ( delay_slot_active  ), // [I][1] Delay slot instruction is in RD stage
-        .jump_target         ( fwd_a_dat          ), // [I][A] Register-based jump target (JR/JALR: GPR[rs])
-        .stall              ( if_pc_hold         ), // [I][1] Hold PC while fetch in-flight or stalled
-        //------------------------------------------//-----------------------------------
-        // Outputs                                  // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
+    #(  //--------------------------------------------//---------------------------------
+        // Parameters                                 // Description(s)
+        //--------------------------------------------//---------------------------------
+        .A                   ( A                   )) // Address width in bits
+    u_program_counter                                 //---------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Global Signals                             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .clk                 ( clk                 ), // [I][1] Core Clock
+        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Active-Low
+        //--------------------------------------------//---------------------------------
+        // Control Signals                            // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .instruction         ( rd_instruction      ), // [I][A] RD-stage instruction (branch offset / jump target)
+        .zero                ( rd_branch_zero      ), // [I][1] RD-stage branch-taken condition
+        .jump                ( rd_jump             ), // [I][1] jump instruction Flag
+        .branch              ( rd_branch           ), // [I][1] branch instruction Flag
+        .delay_slot_active   ( delay_slot_active   ), // [I][1] Delay slot instruction is in RD stage
+        .jump_target         ( fwd_a_dat           ), // [I][A] Register-based jump target (JR/JALR: GPR[rs])
+        .stall               ( if_pc_hold          ), // [I][1] Hold PC while fetch in-flight or stalled
+        //--------------------------------------------//---------------------------------
+        // Outputs                                    // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
         .program_counter     ( if_program_counter  ));// [O][A] Virtual Program Counter
 
     instruction_decoder
-    #(  //------------------------------------------//-----------------------------------
-        // Parameters                               // Description(s)
-        //------------------------------------------//-----------------------------------
-        .D                  ( D                  ), // Data path width in bits
-        .A                  ( A                  ), // Address width in bits
-        .I                  ( I                  ), // Immediate field width in bits
-        .T                  ( T                  ), // Target field width in bits
-        .R                  ( R                  ), // Number of GPR registers
-        .O                  ( O                  )) // GPR address width in bits
-    u_instruction_decoder                            //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
-        //------------------------------------------//-----------------------------------
-        // Pipeline Control                         // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .if_stall           ( if_stall           ), // [O][1] Stall the IF/ID Pipeline Register
-        .if_flush           ( if_flush           ), // [O][1] Flush the IF/ID Pipeline Register
-        .rd_stall           ( rd_stall           ), // [I][1] Stall the ID/RD Pipeline Register
-        .rd_flush           ( rd_flush           ), // [I][1] Flush the ID/RD Pipeline Register
-        //------------------------------------------//-----------------------------------
-        // Inputs                                   // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .if_instruction     ( if_instruction     ), // [I][D] instruction
+    #(  //--------------------------------------------//---------------------------------
+        // Parameters                                 // Description(s)
+        //--------------------------------------------//---------------------------------
+        .D                   ( D                   ), // Data path width in bits
+        .A                   ( A                   ), // Address width in bits
+        .I                   ( I                   ), // Immediate field width in bits
+        .T                   ( T                   ), // Target field width in bits
+        .R                   ( R                   ), // Number of GPR registers
+        .O                   ( O                   )) // GPR address width in bits
+    u_instruction_decoder                             //---------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Global Signals                             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .clk                 ( clk                 ), // [I][1] Core Clock
+        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        //--------------------------------------------//---------------------------------
+        // Pipeline Control                           // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .if_stall            ( if_stall            ), // [O][1] Stall the IF/ID Pipeline Register
+        .if_flush            ( if_flush            ), // [O][1] Flush the IF/ID Pipeline Register
+        .rd_stall            ( rd_stall            ), // [I][1] Stall the ID/RD Pipeline Register
+        .rd_flush            ( rd_flush            ), // [I][1] Flush the ID/RD Pipeline Register
+        //--------------------------------------------//---------------------------------
+        // Inputs                                     // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .if_instruction      ( if_instruction      ), // [I][D] instruction
         .if_instruction_valid( if_instruction_valid), // [I][1] instruction Valid
         .if_program_counter  ( if_program_counter  ), // [I][A] Program counter
-        //------------------------------------------//-----------------------------------
-        // Decoded instruction Outputs              // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .id_instruction     ( id_instruction     ), // [O][D] instruction
+        //--------------------------------------------//---------------------------------
+        // Decoded instruction Outputs                // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .id_instruction      ( id_instruction      ), // [O][D] instruction
         .id_instruction_valid( id_instruction_valid), // [O][1] instruction Valid
-        .id_a_adr           ( id_a_adr           ), // [O][O] GPR A Address
-        .id_b_adr           ( id_b_adr           ), // [O][O] GPR B Address
-        .id_c_adr           ( id_c_adr           ), // [O][O] GPR C Address
-        .id_immediate       ( id_immediate       ), // [O][I] Immediate Value
+        .id_a_adr            ( id_a_adr            ), // [O][O] GPR A Address
+        .id_b_adr            ( id_b_adr            ), // [O][O] GPR B Address
+        .id_c_adr            ( id_c_adr            ), // [O][O] GPR C Address
+        .id_immediate        ( id_immediate        ), // [O][I] Immediate Value
         .id_program_counter  ( id_program_counter  ), // [O][A] Program counter
-        .id_zero            ( id_zero            ), // [O][1] zero Flag
-        .id_jump            ( id_jump            ), // [O][1] jump Flag
-        .id_target          ( id_target          ), // [O][T] Target address for jumps
-        .id_branch          ( id_branch          ));// [O][1] branch Flag
+        .id_zero             ( id_zero             ), // [O][1] zero Flag
+        .id_jump             ( id_jump             ), // [O][1] jump Flag
+        .id_target           ( id_target           ), // [O][T] Target address for jumps
+        .id_branch           ( id_branch           ));// [O][1] branch Flag
 
     registers
-    #(  //------------------------------------------//-----------------------------------
-        // Parameters                               // Description(s)
-        //------------------------------------------//-----------------------------------
-        .D                  ( D                  ), // Data path width in bits
-        .A                  ( A                  ), // Address width in bits
-        .I                  ( I                  ), // Immediate field width in bits
-        .T                  ( T                  ), // Target field width in bits
-        .R                  ( R                  ), // Number of GPR registers
-        .O                  ( O                  )) // GPR address width in bits
-    u_registers                                     //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
-        //------------------------------------------//-----------------------------------
-        // Pipeline Control                         // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .id_stall           ( rd_stall           ), // [O][1] Stall output to upstream (ID stage)
-        .id_flush           ( rd_flush           ), // [O][1] Flush output to upstream (ID stage)
-        .rd_stall           ( ex_stall           ), // [I][1] Stall from downstream (EX stage)
-        .rd_flush           ( ex_flush           ), // [I][1] Flush from downstream (EX stage)
-        //------------------------------------------//-----------------------------------
-        // Decoded instruction Inputs               // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .id_instruction     ( id_instruction     ), // [I][D] instruction
+    #(  //--------------------------------------------//---------------------------------
+        // Parameters                                 // Description(s)
+        //--------------------------------------------//---------------------------------
+        .D                   ( D                   ), // Data path width in bits
+        .A                   ( A                   ), // Address width in bits
+        .I                   ( I                   ), // Immediate field width in bits
+        .T                   ( T                   ), // Target field width in bits
+        .R                   ( R                   ), // Number of GPR registers
+        .O                   ( O                   )) // GPR address width in bits
+    u_registers                                       //---------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Global Signals                             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .clk                 ( clk                 ), // [I][1] Core Clock
+        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        //--------------------------------------------//---------------------------------
+        // Pipeline Control                           // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .id_stall            ( rd_stall            ), // [O][1] Stall output to upstream (ID stage)
+        .id_flush            ( rd_flush            ), // [O][1] Flush output to upstream (ID stage)
+        .rd_stall            ( ex_stall            ), // [I][1] Stall from downstream (EX stage)
+        .rd_flush            ( ex_flush            ), // [I][1] Flush from downstream (EX stage)
+        //--------------------------------------------//---------------------------------
+        // Decoded instruction Inputs                 // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .id_instruction      ( id_instruction      ), // [I][D] instruction
         .id_instruction_valid( id_instruction_valid), // [I][1] instruction Valid
-        .id_a_adr           ( id_a_adr           ), // [I][O] GPR A Address
-        .id_b_adr           ( id_b_adr           ), // [I][O] GPR B Address
-        .id_c_adr           ( id_c_adr           ), // [I][O] GPR C Address
-        .id_immediate       ( id_immediate       ), // [I][I] Immediate Value
+        .id_a_adr            ( id_a_adr            ), // [I][O] GPR A Address
+        .id_b_adr            ( id_b_adr            ), // [I][O] GPR B Address
+        .id_c_adr            ( id_c_adr            ), // [I][O] GPR C Address
+        .id_immediate        ( id_immediate        ), // [I][I] Immediate Value
         .id_program_counter  ( id_program_counter  ), // [I][A] Program counter
-        .id_zero            ( id_zero            ), // [I][1] zero Flag
-        .id_jump            ( id_jump            ), // [I][1] jump Flag
-        .id_target          ( id_target          ), // [I][T] Target address for jumps
-        .id_branch          ( id_branch          ), // [I][1] branch Flag
-        //------------------------------------------//-----------------------------------
-        // Decoded instruction Outputs              // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .rd_instruction     ( rd_instruction     ), // [O][D] instruction
+        .id_zero             ( id_zero             ), // [I][1] zero Flag
+        .id_jump             ( id_jump             ), // [I][1] jump Flag
+        .id_target           ( id_target           ), // [I][T] Target address for jumps
+        .id_branch           ( id_branch           ), // [I][1] branch Flag
+        //--------------------------------------------//---------------------------------
+        // Decoded instruction Outputs                // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .rd_instruction      ( rd_instruction      ), // [O][D] instruction
         .rd_instruction_valid( rd_instruction_valid), // [O][1] instruction Valid
-        .rd_immediate       ( rd_immediate       ), // [O][I] Immediate Value
+        .rd_immediate        ( rd_immediate        ), // [O][I] Immediate Value
         .rd_program_counter  ( rd_program_counter  ), // [O][A] Program counter
-        .rd_zero            ( rd_zero            ), // [O][1] zero Flag
-        .rd_jump            ( rd_jump            ), // [O][1] jump Flag
-        .rd_target          ( rd_target          ), // [O][T] Target address for jumps
-        .rd_branch          ( rd_branch          ), // [O][1] branch Flag
-        //------------------------------------------//------------------------------------------
-        // registers for Execute Stage              // Direction, Size & Description(s)
-        //------------------------------------------//------------------------------------------
-        .rd_a_adr           ( rd_a_adr           ), // [O][O] GPR A Address
-        .rd_a_dat           ( rd_a_dat           ), // [O][D] First alu operand
-        .rd_b_adr           ( rd_b_adr           ), // [O][O] GPR B Address
-        .rd_b_dat           ( rd_b_dat           ), // [O][D] Second alu Operand
-        .rd_c_adr           ( rd_c_adr           ), // [O][O] GPR C Address
-        .rd_c_dat           ( rd_c_dat           ), // [O][D] Third alu Operand
-        .rd_h_dat           ( rd_h_dat           ), // [O][D] Register Hi
-        .rd_l_dat           ( rd_l_dat           ), // [O][D] Register Lo
-        //------------------------------------------//-----------------------------------
-        // registers for Write Back Stage           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .wb_c_adr           ( wb_c_adr           ), // [I][O] Next GPR C Register Address
-        .wb_c_dat           ( wb_c_dat           ), // [I][D] Next GPR C Register Data
-        .wb_c_val           ( wb_c_val           ), // [I][1] Next GPR C Register Write Enable
-        .wb_c_sel           ( wb_c_sel           ), // [I][4] Byte Selects for register writes.
-        .wb_h_dat           ( wb_h_dat           ), // [I][D] General Purpose Register Hi Data
-        .wb_h_val           ( wb_h_val           ), // [I][1] General Purpose Register Hi Valid
-        .wb_l_dat           ( wb_l_dat           ), // [I][D] General Purpose Register Lo Data
-        .wb_l_val           ( wb_l_val           ));// [I][1] General Purpose Register Lo Valid
+        .rd_zero             ( rd_zero             ), // [O][1] zero Flag
+        .rd_jump             ( rd_jump             ), // [O][1] jump Flag
+        .rd_target           ( rd_target           ), // [O][T] Target address for jumps
+        .rd_branch           ( rd_branch           ), // [O][1] branch Flag
+        //--------------------------------------------//---------------------------------
+        // registers for Execute Stage                // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .rd_a_adr            ( rd_a_adr            ), // [O][O] GPR A Address
+        .rd_a_dat            ( rd_a_dat            ), // [O][D] First alu operand
+        .rd_b_adr            ( rd_b_adr            ), // [O][O] GPR B Address
+        .rd_b_dat            ( rd_b_dat            ), // [O][D] Second alu Operand
+        .rd_c_adr            ( rd_c_adr            ), // [O][O] GPR C Address
+        .rd_c_dat            ( rd_c_dat            ), // [O][D] Third alu Operand
+        .rd_h_dat            ( rd_h_dat            ), // [O][D] Register Hi
+        .rd_l_dat            ( rd_l_dat            ), // [O][D] Register Lo
+        //--------------------------------------------//---------------------------------
+        // registers for Write Back Stage             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .wb_c_adr            ( wb_c_adr            ), // [I][O] Next GPR C Register Address
+        .wb_c_dat            ( wb_c_dat            ), // [I][D] Next GPR C Register Data
+        .wb_c_val            ( wb_c_val            ), // [I][1] Next GPR C Register Write Enable
+        .wb_c_sel            ( wb_c_sel            ), // [I][4] Byte Selects for register writes.
+        .wb_h_dat            ( wb_h_dat            ), // [I][D] General Purpose Register Hi Data
+        .wb_h_val            ( wb_h_val            ), // [I][1] General Purpose Register Hi Valid
+        .wb_l_dat            ( wb_l_dat            ), // [I][D] General Purpose Register Lo Data
+        .wb_l_val            ( wb_l_val            ));// [I][1] General Purpose Register Lo Valid
 
     alu
-    #(  //------------------------------------------//-----------------------------------
-        // Parameters                               // Description(s)
-        //------------------------------------------//-----------------------------------
-        .D                  ( D                  ), // Data path width in bits
-        .A                  ( A                  ), // Address width in bits
-        .I                  ( I                  ), // Immediate field width in bits
-        .T                  ( T                  ), // Target field width in bits
-        .R                  ( R                  ), // Number of GPR registers
-        .O                  ( O                  )) // GPR address width in bits
-    u_alu                                           //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
-        //------------------------------------------//-----------------------------------
-        // Decoded instruction Inputs               // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .rd_instruction     ( rd_instruction     ), // [I][D] instruction
+    #(  //--------------------------------------------//---------------------------------
+        // Parameters                                 // Description(s)
+        //--------------------------------------------//---------------------------------
+        .D                   ( D                   ), // Data path width in bits
+        .A                   ( A                   ), // Address width in bits
+        .I                   ( I                   ), // Immediate field width in bits
+        .T                   ( T                   ), // Target field width in bits
+        .R                   ( R                   ), // Number of GPR registers
+        .O                   ( O                   )) // GPR address width in bits
+    u_alu                                             //---------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Global Signals                             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .clk                 ( clk                 ), // [I][1] Core Clock
+        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        //--------------------------------------------//---------------------------------
+        // Decoded instruction Inputs                 // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .rd_instruction      ( rd_instruction      ), // [I][D] instruction
         .rd_instruction_valid( rd_instruction_valid), // [I][1] instruction Valid
-        .rd_immediate       ( rd_immediate       ), // [I][I] Immediate Value
+        .rd_immediate        ( rd_immediate        ), // [I][I] Immediate Value
         .rd_program_counter  ( rd_program_counter  ), // [I][A] Program counter
-        .rd_zero            ( rd_zero            ), // [I][1] zero Flag
-        .rd_jump            ( rd_jump            ), // [I][1] jump Flag
-        .rd_target          ( rd_target          ), // [I][T] Target address for jumps
-        .rd_branch          ( rd_branch          ), // [I][1] branch Flag
-        //------------------------------------------//------------------------------------------
+        .rd_zero             ( rd_zero             ), // [I][1] zero Flag
+        .rd_jump             ( rd_jump             ), // [I][1] jump Flag
+        .rd_target           ( rd_target           ), // [I][T] Target address for jumps
+        .rd_branch           ( rd_branch           ), // [I][1] branch Flag
+        //--------------------------------------------//---------------------------------
         // registers for Execute Stage              // Direction, Size & Description(s)
-        //------------------------------------------//------------------------------------------
-        .rd_a_adr           ( rd_a_adr           ), // [I][O] GPR A Address
-        .rd_a_dat           ( fwd_a_dat          ), // [I][D] Source register data (forwarded)
-        .rd_b_adr           ( rd_b_adr           ), // [I][O] GPR B Address
-        .rd_b_dat           ( fwd_b_dat          ), // [I][D] Source register data (forwarded)
-        .rd_c_adr           ( rd_c_adr           ), // [I][O] GPR C Address
-        .rd_c_dat           ( rd_c_dat           ), // [I][D] Destination register data
-        .rd_h_dat           ( fwd_h_dat          ), // [I][D] General Purpose Register high data (forwarded)
-        .rd_l_dat           ( fwd_l_dat          ), // [I][D] General Purpose Register low data (forwarded)
-        //------------------------------------------//-----------------------------------
+        //--------------------------------------------//---------------------------------
+        .rd_a_adr            ( rd_a_adr            ), // [I][O] GPR A Address
+        .rd_a_dat            ( fwd_a_dat           ), // [I][D] Source register data (forwarded)
+        .rd_b_adr            ( rd_b_adr            ), // [I][O] GPR B Address
+        .rd_b_dat            ( fwd_b_dat           ), // [I][D] Source register data (forwarded)
+        .rd_c_adr            ( rd_c_adr            ), // [I][O] GPR C Address
+        .rd_c_dat            ( rd_c_dat            ), // [I][D] Destination register data
+        .rd_h_dat            ( fwd_h_dat           ), // [I][D] General Purpose Register high data (forwarded)
+        .rd_l_dat            ( fwd_l_dat           ), // [I][D] General Purpose Register low data (forwarded)
+        //--------------------------------------------//---------------------------------
         // Write Interface for GPR                  // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .ex_c_adr           ( ex_c_adr           ), // [O][O] Register write back address for GPR c
-        .ex_c_dat           ( ex_c_dat           ), // [O][D] Register write back data for GPR c
-        .ex_c_val           ( ex_c_val           ), // [O][1] Register write back is valid for GPR c
-        .ex_h_dat           ( ex_h_dat           ), // [O][D] Register write back data for General Purpose Register high data
-        .ex_h_val           ( ex_h_val           ), // [O][1] Register write back is valid for General Purpose Register high data
-        .ex_l_dat           ( ex_l_dat           ), // [O][D] Register write back data for General Purpose Register low data
-        .ex_l_val           ( ex_l_val           ), // [O][1] Register write back is valid for General Purpose Register low data
-        .ex_o_val           ( ex_o_val           ), // [O][1] OverFlow
-        .ex_z_val           ( ex_z_val           ));// [O][1] zero
+        //--------------------------------------------//---------------------------------
+        .ex_c_adr            ( ex_c_adr            ), // [O][O] Register write back address for GPR c
+        .ex_c_dat            ( ex_c_dat            ), // [O][D] Register write back data for GPR c
+        .ex_c_val            ( ex_c_val            ), // [O][1] Register write back is valid for GPR c
+        .ex_h_dat            ( ex_h_dat            ), // [O][D] Register write back data for General Purpose Register high data
+        .ex_h_val            ( ex_h_val            ), // [O][1] Register write back is valid for General Purpose Register high data
+        .ex_l_dat            ( ex_l_dat            ), // [O][D] Register write back data for General Purpose Register low data
+        .ex_l_val            ( ex_l_val            ), // [O][1] Register write back is valid for General Purpose Register low data
+        .ex_o_val            ( ex_o_val            ), // [O][1] OverFlow
+        .ex_z_val            ( ex_z_val            ));// [O][1] zero
 
     data_memory
-    #(  //------------------------------------------//-----------------------------------
-        // Parameter(s)                             // Description(s)
-        //------------------------------------------//-----------------------------------
-        .A                  ( A                  ), // Address width in bits
-        .D                  ( D                  )) // Data path width in bits
-    u_data_memory                                    //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
-        //------------------------------------------//-----------------------------------
-        // CPU Pipeline Interface                   // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .memory_op_code       ( memory_op_code       ), // [I][6] instruction opcode
+    #(  //--------------------------------------------//---------------------------------
+        // Parameter(s)                               // Description(s)
+        //--------------------------------------------//---------------------------------
+        .A                   ( A                   ), // Address width in bits
+        .D                   ( D                   )) // Data path width in bits
+    u_data_memory                                     //-----------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Global Signals                             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .clk                 ( clk                 ), // [I][1] Core Clock
+        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        //--------------------------------------------//---------------------------------
+        // CPU Pipeline Interface                     // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .memory_op_code      ( memory_op_code      ), // [I][6] instruction opcode
         .memory_address      ( memory_phys_address ), // [I][A] Physical Memory Address (after DMMU)
-        .memory_write_data    ( memory_write_data    ), // [I][D] Store data (GPR[rt])
-        .memory_reg_data      ( memory_reg_data      ), // [I][D] Current register for LWL/LWR
+        .memory_write_data   ( memory_write_data   ), // [I][D] Store data (GPR[rt])
+        .memory_reg_data     ( memory_reg_data     ), // [I][D] Current register for LWL/LWR
         .memory_read         ( memory_read         ), // [I][1] Memory Read Enable
         .memory_write        ( memory_write        ), // [I][1] Memory Write Enable
-        .memory_read_data     ( memory_read_data     ), // [O][D] Loaded data (extended/merged)
+        .memory_read_data    ( memory_read_data    ), // [O][D] Loaded data (extended/merged)
         .memory_stall        ( memory_stall        ), // [O][1] Pipeline Stall
-        .memory_align_fault   ( memory_align_fault   ), // [O][1] Alignment Exception
-        .memory_sc_fail       ( memory_sc_fail       ), // [O][1] Store-Conditional Failure
-        // -----------------------------------------//-----------------------------------
-        // AHB-Lite Memory Interface                // Direction, Size & Description(s)
-        // -----------------------------------------//-----------------------------------
-        .HSEL               ( d_HSEL             ), // [O][1] Select
-        .HWRITE             ( d_HWRITE           ), // [O][1] Write Enable
-        .HTRANS             ( d_HTRANS           ), // [O][2] Transfer Type
-        .HSIZE              ( d_HSIZE            ), // [O][3] Burst Size
-        .HPROT              ( d_HPROT            ), // [O][4] Protection
-        .HADDR              ( d_HADDR            ), // [O][A] Address
-        .HWDATA             ( d_HWDATA           ), // [O][D] Write Data
-        .HRDATA             ( d_HRDATA           ), // [I][D] Read Data
-        .HREADY             ( d_HREADY           ));// [I][1] Ready
+        .memory_align_fault  ( memory_align_fault  ), // [O][1] Alignment Exception
+        .memory_sc_fail      ( memory_sc_fail      ), // [O][1] Store-Conditional Failure
+        //--------------------------------------------//---------------------------------
+        // AHB-Lite Memory Interface                  // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .HSEL                ( d_HSEL              ), // [O][1] Select
+        .HWRITE              ( d_HWRITE            ), // [O][1] Write Enable
+        .HTRANS              ( d_HTRANS            ), // [O][2] Transfer Type
+        .HSIZE               ( d_HSIZE             ), // [O][3] Burst Size
+        .HPROT               ( d_HPROT             ), // [O][4] Protection
+        .HADDR               ( d_HADDR             ), // [O][A] Address
+        .HWDATA              ( d_HWDATA            ), // [O][D] Write Data
+        .HRDATA              ( d_HRDATA            ), // [I][D] Read Data
+        .HREADY              ( d_HREADY            ));// [I][1] Ready
 
     coprocessor_0
-    #(  //------------------------------------------//-----------------------------------
-        // Parameters                               // Description(s)
-        //------------------------------------------//-----------------------------------
-        .D                  ( D                  ), // Data path width in bits
-        .O                  ( O                  ), // Register address width in bits
-        .N                  ( N                  )) // TLB entry count (16)
-    u_coprocessor_0                                  //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
-        //------------------------------------------//-----------------------------------
-        // CP0 Register Interface (MFC0 / MTC0)     // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .cp0_en             ( ex_cp0_en          ), // [I][1] CP0 instruction enable
-        .cp0_we             ( ex_cp0_we          ), // [I][1] CP0 register write enable (MTC0)
-        .cp0_addr           ( ex_cp0_adr         ), // [I][O] CP0 register address (instr[15:11])
-        .cp0_wdata          ( ex_cp0_wdata       ), // [I][D] CP0 write data (GPR[rt] forwarded)
-        .cp0_rdata          ( cp0_rdata          ), // [O][D] CP0 read data → write-back mux (MFC0)
-        .cp0_ready          ( cp0_ready          ), // [O][1] CP0 result ready
-        .cp0_usable         ( cp0_usable         ), // [O][1] CP0 available
-        .cp0_tlbop          ( ex_cp0_tlbop       ), // [I][2] TLB operation: 01=TLBWI, 10=TLBWR
-        //------------------------------------------//-----------------------------------
-        // TLB Management — shared with u_immu / u_dmmu
-        //------------------------------------------//-----------------------------------
-        .tlb_we             ( tlb_we             ), // [O][1] TLB write-enable pulse
-        .tlb_index          ( tlb_index          ), // [O][5] TLB entry index to write
-        .tlb_entry_hi       ( tlb_entry_hi       ), // [O][32] CP0.EntryHi: VPN + ASID
-        .tlb_entry_lo       ( tlb_entry_lo       ), // [O][32] CP0.EntryLo: PFN + V/D/G
-        .tlb_asid           ( tlb_asid           ));// [O][6] Current ASID (CP0.EntryHi[11:6])
+    #(  //--------------------------------------------//---------------------------------
+        // Parameters                                 // Description(s)
+        //--------------------------------------------//---------------------------------
+        .D                   ( D                   ), // Data path width in bits
+        .O                   ( OC                  ), // CP0 register address width: 8b {rd, sel}
+        .N                   ( N                   ), // TLB entry count (16)
+        .CORE_ID             ( CORE_ID             )) // This core's CPUNum for EBase[9:0]
+    u_coprocessor_0                                   //---------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Global Signals                             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .clk                 ( clk                 ), // [I][1] Core Clock
+        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Active-Low
+        //--------------------------------------------//---------------------------------
+        // CP0 Register Interface (MFC0 / MTC0)       // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .cp0_en              ( ex_cp0_en           ), // [I][1]  CP0 instruction enable
+        .cp0_we              ( ex_cp0_we           ), // [I][1]  CP0 register write enable (MTC0)
+        .cp0_addr            ( ex_cp0_adr          ), // [I][OC] CP0 {rd, sel} = {instr[15:11], instr[2:0]}
+        .cp0_wdata           ( ex_cp0_wdata        ), // [I][D]  CP0 write data (GPR[rt] forwarded)
+        .cp0_rdata           ( cp0_rdata           ), // [O][D]  CP0 read data → write-back mux (MFC0)
+        .cp0_ready           ( cp0_ready           ), // [O][1]  CP0 result ready
+        .cp0_usable          ( cp0_usable          ), // [O][1]  CP0 available
+        .cp0_tlbop           ( ex_cp0_tlbop        ), // [I][2]  TLB operation: 01=TLBWI, 10=TLBWR
+        //--------------------------------------------//---------------------------------
+        // TLB Management — shared with u_immu/u_dmmu // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .tlb_we              ( tlb_we              ), // [O][1]  TLB write-enable pulse
+        .tlb_index           ( tlb_index           ), // [O][5]  TLB entry index to write
+        .tlb_entry_hi        ( tlb_entry_hi        ), // [O][32] CP0.EntryHi: VPN + ASID
+        .tlb_entry_lo        ( tlb_entry_lo        ), // [O][32] CP0.EntryLo: PFN + V/D/G
+        .tlb_asid            ( tlb_asid            ));// [O][6]  Current ASID (CP0.EntryHi[11:6])
 
     coprocessor_1
-    #(  //------------------------------------------//-----------------------------------
-        // Parameters                               // Description(s)
-        //------------------------------------------//-----------------------------------
-        .D                  ( D                  ), // Data path width in bits
-        .O                  ( O                  )) // FPR address width in bits
-    u_coprocessor_1                                  //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
-        //------------------------------------------//-----------------------------------
-        // FPR Interface (MFC1 / MTC1)              // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .cp1_en             ( ex_cp1_en          ), // [I][1] CP1 instruction enable
-        .cp1_we             ( ex_cp1_we          ), // [I][1] FPR write enable (MTC1)
-        .cp1_addr           ( ex_cp1_adr         ), // [I][O] FPR address (instr[15:11])
-        .cp1_wdata          ( ex_cp1_wdata       ), // [I][D] FPR write data (GPR[rt] forwarded)
-        .cp1_rdata          ( cp1_rdata          ), // [O][D] FPR read data → write-back mux (MFC1)
-        .cp1_ready          ( cp1_ready          ), // [O][1] CP1 result ready
-        .cp1_usable         ( cp1_usable         ), // [O][1] CP1 available (Status.CU1)
-        //------------------------------------------//-----------------------------------
-        // Control-Register Interface (CFC1 / CTC1) // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .cp1_ctrl_we        ( ex_cp1_ctrl_we     ), // [I][1] Ctrl-reg write enable (CTC1)
-        .cp1_ctrl_addr      ( ex_cp1_ctrl_adr    ), // [I][O] Ctrl-reg address (instr[15:11])
-        .cp1_ctrl_wdata     ( ex_cp1_ctrl_wdata  ), // [I][D] Ctrl-reg write data (GPR[rt])
-        .cp1_ctrl_rdata     ( cp1_ctrl_rdata     ), // [O][D] Ctrl-reg read data → write-back (CFC1)
-        //------------------------------------------//-----------------------------------
-        // FP Arithmetic Interface                  // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .cp1_fp_en          ( ex_fp_en           ), // [I][1] FP arithmetic instruction enable
-        .cp1_fp_op          ( ex_fp_op           ), // [I][3] FP operation code
-        .cp1_fp_fs          ( ex_fp_fs           ), // [I][O] Source FPR fs
-        .cp1_fp_ft          ( ex_fp_ft           ), // [I][O] Source FPR ft
-        .cp1_fp_fd          ( ex_fp_fd           ), // [I][O] Dest FPR fd
-        .cp1_fp_cc          ( ex_fp_cc           ), // [I][3] Condition code index
-        .cp1_fp_cond        ( ex_fp_cond         ), // [I][4] Condition type
-        .cp1_fcc            ( cp1_fcc            ), // [O][8] FCC[7:0] for BC1T/BC1F
-        .cp1_fp_except      ( cp1_fp_except      ));// [O][1] Enabled FP exception
+    #(  //--------------------------------------------//---------------------------------
+        // Parameters                                 // Description(s)
+        //--------------------------------------------//---------------------------------
+        .D                   ( D                   ), // Data path width in bits
+        .O                   ( O                   )) // FPR address width: 5 bits (no sel field)
+    u_coprocessor_1                                   //---------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Global Signals                             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .clk                 ( clk                 ), // [I][1] Core Clock
+        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Active-Low
+        //--------------------------------------------//---------------------------------
+        // FPR Interface (MFC1 / MTC1)                // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .cp1_en              ( ex_cp1_en           ), // [I][1] CP1 instruction enable
+        .cp1_we              ( ex_cp1_we           ), // [I][1] FPR write enable (MTC1)
+        .cp1_addr            ( ex_cp1_adr          ), // [I][O] FPR address: instr[15:11] (fs)
+        .cp1_wdata           ( ex_cp1_wdata        ), // [I][D] FPR write data (GPR[rt] forwarded)
+        .cp1_rdata           ( cp1_rdata           ), // [O][D] FPR read data → write-back mux (MFC1)
+        .cp1_ready           ( cp1_ready           ), // [O][1] CP1 result ready
+        .cp1_usable          ( cp1_usable          ), // [O][1] CP1 available (Status.CU1)
+        //--------------------------------------------//---------------------------------
+        // Control-Register Interface (CFC1 / CTC1)   // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .cp1_ctrl_we         ( ex_cp1_ctrl_we      ), // [I][1] Ctrl-reg write enable (CTC1)
+        .cp1_ctrl_addr       ( ex_cp1_ctrl_adr     ), // [I][O] Ctrl-reg address: instr[15:11] (fs)
+        .cp1_ctrl_wdata      ( ex_cp1_ctrl_wdata   ), // [I][D] Ctrl-reg write data (GPR[rt])
+        .cp1_ctrl_rdata      ( cp1_ctrl_rdata      ), // [O][D] Ctrl-reg read data → write-back (CFC1)
+        //--------------------------------------------//---------------------------------
+        // FP Arithmetic Interface                    // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .cp1_fp_en           ( ex_fp_en            ), // [I][1] FP arithmetic instruction enable
+        .cp1_fp_op           ( ex_fp_op            ), // [I][3] FP operation code
+        .cp1_fp_fs           ( ex_fp_fs            ), // [I][O] Source FPR fs
+        .cp1_fp_ft           ( ex_fp_ft            ), // [I][O] Source FPR ft
+        .cp1_fp_fd           ( ex_fp_fd            ), // [I][O] Dest FPR fd
+        .cp1_fp_cc           ( ex_fp_cc            ), // [I][3] Condition code index
+        .cp1_fp_cond         ( ex_fp_cond          ), // [I][4] Condition type
+        .cp1_fcc             ( cp1_fcc             ), // [O][8] FCC[7:0] for BC1T/BC1F
+        .cp1_fp_except       ( cp1_fp_except       ));// [O][1] Enabled FP exception
 
     // ── Instruction MMU ─────────────────────────────────────────────────────────────────
     // Translates the virtual PC to a physical address before instruction_memory sees it.
@@ -945,39 +986,39 @@ module mips32_1
     // is_store is always 0 (instruction fetches are never stores).
     // tlb_modified is unused — the IMMU never generates a modified exception.
     memory_management_unit
-    #(  //------------------------------------------//-----------------------------------
-        // Parameters                               // Description(s)
-        //------------------------------------------//-----------------------------------
-        .A                  ( A                  ), // Address width in bits
-        .N                  ( N                  )) // TLB entry count (16)
-    u_immu                                           //-----------------------------------
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
-        //------------------------------------------//-----------------------------------
-        // Translation Request                      // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .vaddr              ( if_program_counter  ), // [I][A] Virtual PC (from u_program_counter)
-        .vaddr_valid        ( 1'b1               ), // [I][1] Always valid — PC always present
-        .is_store           ( 1'b0               ), // [I][1] Always 0 — instruction fetches are loads
-        .asid               ( tlb_asid           ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
-        //------------------------------------------//-----------------------------------
-        // Translation Result                       // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .paddr              ( if_phys_pc         ), // [O][A] Physical PC → u_instruction_memory
-        .paddr_valid        ( i_paddr_valid      ), // [O][1] Translation succeeded
-        .tlb_miss           ( i_tlb_miss         ), // [O][1] No TLB entry found (future: exception)
-        .tlb_invalid        ( i_tlb_invalid      ), // [O][1] TLB entry V=0 (future: exception)
-        .tlb_modified       (                    ), // [O][1] Unused — IMMU never stores
-        //------------------------------------------//-----------------------------------
-        // TLB Management (shared with u_dmmu)      // Direction, Size & Description(s)
-        //------------------------------------------//-----------------------------------
-        .tlb_we             ( tlb_we             ), // [I][1] Write-enable from CP0
-        .tlb_index          ( tlb_index          ), // [I][5] Entry index to write
-        .tlb_entry_hi       ( tlb_entry_hi       ), // [I][32] CP0.EntryHi: VPN + ASID
-        .tlb_entry_lo       ( tlb_entry_lo       ));// [I][32] CP0.EntryLo: PFN + V/D/G
+    #(  //--------------------------------------------//---------------------------------
+        // Parameters                                 // Description(s)
+        //--------------------------------------------//---------------------------------
+        .A                   ( A                   ), // Address width in bits
+        .N                   ( N                   )) // TLB entry count (16)
+    u_immu                                            //-----------------------------------
+    (   //--------------------------------------------//---------------------------------
+        // Global Signals                             // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .clk                 ( clk                 ), // [I][1] Core Clock
+        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Active-Low
+        //--------------------------------------------//-----------------------------------
+        // Translation Request                        // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .vaddr               ( if_program_counter  ), // [I][A] Virtual PC (from u_program_counter)
+        .vaddr_valid         ( 1'b1                ), // [I][1] Always valid — PC always present
+        .is_store            ( 1'b0                ), // [I][1] Always 0 — instruction fetches are loads
+        .asid                ( tlb_asid            ), // [I][6] Current ASID (from CP0.EntryHi[11:6])
+        //--------------------------------------------//---------------------------------
+        // Translation Result                         // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .paddr               ( if_phys_pc          ), // [O][A] Physical PC → u_instruction_memory
+        .paddr_valid         ( i_paddr_valid       ), // [O][1] Translation succeeded
+        .tlb_miss            ( i_tlb_miss          ), // [O][1] No TLB entry found (future: exception)
+        .tlb_invalid         ( i_tlb_invalid       ), // [O][1] TLB entry V=0 (future: exception)
+        .tlb_modified        (                     ), // [O][1] Unused — IMMU never stores
+        //--------------------------------------------//---------------------------------
+        // TLB Management (shared with u_dmmu)        // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .tlb_we              ( tlb_we              ), // [I][1] Write-enable from CP0
+        .tlb_index           ( tlb_index           ), // [I][5] Entry index to write
+        .tlb_entry_hi        ( tlb_entry_hi        ), // [I][32] CP0.EntryHi: VPN + ASID
+        .tlb_entry_lo        ( tlb_entry_lo        ));// [I][32] CP0.EntryLo: PFN + V/D/G
 
     // ── Data MMU ────────────────────────────────────────────────────────────────────────
     // Translates the effective data address to a physical address before data_memory.

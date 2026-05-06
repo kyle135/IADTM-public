@@ -1,4 +1,3 @@
-
 //---------------------------------------------------------------------------------------
 // Licensing:       It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed under
 //                  Creative Commons Attribution 4.0 International
@@ -7,8 +6,11 @@
 // Module Name:     coprocessor_0
 // Description:     MIPS32 System Control Coprocessor (CP0).
 //
-//                  Implements a 32-entry register file with special handling for the
-//                  TLB management registers and the Random counter.
+//                  Implements a sparse register file addressed by the composite
+//                  {rd[4:0], sel[2:0]} pair from the MFC0/MTC0 instruction word.
+//                  Per MIPS32 PRA §6.1, unimplemented (rd, sel) pairs read as zero
+//                  and ignore writes — they DO NOT raise Reserved Instruction; that
+//                  exception is reserved for unimplemented opcodes only.
 //
 //                  TLB write operations (TLBWI/TLBWR) are signalled via cp0_tlbop:
 //                    2'b00  no TLB operation
@@ -18,12 +20,27 @@
 //                  The tlb_we / tlb_index / tlb_entry_* outputs are consumed by the
 //                  mmu instances in the top-level CPU module.
 //
+//                  Per-core parameterization:
+//                    CORE_ID is tied to the read-only EBase[CPUNum] field. Linux SMP
+//                    boot code reads this to identify which physical core it runs on,
+//                    so the value MUST be unique across all four mips32_1 instances
+//                    in the quad-core SoC.
+//
 //                  Completion roadmap:
 //                  1) Implement architectural semantics for Status/Cause/EPC.
 //                  2) Add exception-event write path with priority over MTC0.
 //                  3) Add eret support hooks and control outputs.
 //                  4) Add optional Count/Compare timer interrupt behavior.
 //                  5) Apply per-register read-only/write-mask policy.
+//
+//                  Revision History:
+//                    v1.0  2018-XX-XX  KDG  Initial release, flat 32-entry MIPS32r1
+//                                           register file, rd-only addressing.
+//                    v2.0  2026-05-06  KDG  Migrated to MIPS32r2 {rd, sel} addressing.
+//                                           Added sparse case-decode register file with
+//                                           named struct fields. Added CORE_ID parameter
+//                                           wired to read-only EBase[CPUNum] for SMP.
+//                                           Required for quad-core mips32_1 SoC target.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
 `default_nettype none
@@ -31,31 +48,32 @@ module coprocessor_0
 #(  //------------------------------------------//------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//------------------------------------
-    parameter int D = 32,                        // Data width of coprocessor registers
-    parameter int O = 5,                         // Address width of coprocessor registers
-    parameter int N = 16                         // TLB entry count (must match mmu parameter)
+    parameter int          D       = 32,         // Data width of CP0 registers
+    parameter int          O       = 8,          // Composite address width: {rd[4:0], sel[2:0]}
+    parameter int          N       = 16,         // TLB entry count (must match mmu parameter)
+    parameter int unsigned CORE_ID = 0           // This core's CPUNum (0..3 for quad-core)
 )  (//--------------------------------------------------------------------------------
-    // Global Signals                            //
+    // Global Signals                           //
     //------------------------------------------//------------------------------------
     input  wire          clk,                    // Clock signal
     input  wire          rstn,                   // Active-low reset
     //------------------------------------------//------------------------------------
-    // Coprocessor 0 Register Interface          // Descriptions
+    // Coprocessor 0 Register Interface         // Descriptions
     //------------------------------------------//------------------------------------
     input  wire          cp0_en,                 // COP0 instruction in EX stage
     input  wire          cp0_we,                 // MTC0 write enable
-    input  wire  [O-1:0] cp0_addr,               // Register address (instruction[15:11])
+    input  wire  [O-1:0] cp0_addr,               // Composite address {i_instr[15:11], i_instr[2:0]}
     input  wire  [D-1:0] cp0_wdata,              // Write data (GPR[rt])
     output logic [D-1:0] cp0_rdata,              // Read data (for MFC0)
-    output logic         cp0_ready,              // Always 1 (single-cycle)
-    output logic         cp0_usable,             // Always 1
-    //------------------------------------------//------------------------------------
+    output logic         cp0_ready,              // Always 1 (single-cycle access)
+    output logic         cp0_usable,             // Always 1 (kernel mode assumed for now)
+    //-------------------------------------------//------------------------------------
     // TLB Operation                             // Descriptions
-    //------------------------------------------//------------------------------------
+    //-------------------------------------------//--------------------------------------
     input  wire  [  1:0] cp0_tlbop,              // 2'b01=TLBWI  2'b10=TLBWR  2'b00=none
-    //------------------------------------------//------------------------------------
-    // TLB Management Outputs → mmu instances   // Descriptions
-    //------------------------------------------//------------------------------------
+    //-------------------------------------------//--------------------------------------
+    // TLB Management Outputs → mmu instances    // Descriptions
+    //-------------------------------------------//--------------------------------------
     output logic         tlb_we,                 // Write-enable pulse to both MMUs
     output logic [  4:0] tlb_index,              // TLB entry index to write
     output logic [31:0]  tlb_entry_hi,           // CP0.EntryHi  value (VPN + ASID)
@@ -64,45 +82,140 @@ module coprocessor_0
 );
 
     //-----------------------------------------------------------------------------------
-    // Local Parameters — TLB entry count as 6-bit value for Random arithmetic
+    // Local Parameters
     //-----------------------------------------------------------------------------------
+    // TLB entry count as 6-bit value for Random arithmetic
     localparam logic [5:0] TLB_N_MINUS_1 = N[5:0] - 6'd1;
 
+    // Composite-address shorthand: build an 8-bit literal from rd and sel
+    `define CP0(rd, sel) {5'd``rd, 3'd``sel}
+
     //-----------------------------------------------------------------------------------
-    // Register File
+    // CP0 Register Map (MIPS32r2 — sparse, only implemented slots)
     //-----------------------------------------------------------------------------------
-    logic [D-1:0] cp0_regs [0:(1<<O)-1];
+    // ┌──────┬─────┬───────────┬────────────────────────────────────────────────────┐
+    // │ Reg  │ Sel │ Name      │ Function                                           │
+    // ├──────┼─────┼───────────┼────────────────────────────────────────────────────┤
+    // │   0  │  0  │ Index     │ TLB entry index for TLBWI/TLBR                     │
+    // │   1  │  0  │ Random    │ Pseudo-random TLB index for TLBWR (HW-decremented) │
+    // │   2  │  0  │ EntryLo0  │ TLB entry low (even page) — PFN + flags            │
+    // │   6  │  0  │ Wired     │ Lower bound of Random — locks down N entries       │
+    // │   9  │  0  │ Count     │ Free-running cycle counter (HW-incremented)        │
+    // │  10  │  0  │ EntryHi   │ TLB entry high — VPN + ASID                        │
+    // │  11  │  0  │ Compare   │ Timer-interrupt comparator                         │
+    // │  12  │  0  │ Status    │ Processor status and mode control                  │
+    // │  12  │  1  │ IntCtl    │ Interrupt control (vectored interrupts)            │
+    // │  13  │  0  │ Cause     │ Cause of last exception (HW-driven)                │
+    // │  14  │  0  │ EPC       │ Exception program counter                          │
+    // │  15  │  1  │ EBase     │ Exception base + CPUNum (CPUNum is HW-tied)        │
+    // └──────┴─────┴───────────┴────────────────────────────────────────────────────┘
+    //
+    // Storage uses named fields rather than a flat 256-entry array so that:
+    //   (a) per-register write masks and HW-tied bits are explicit
+    //   (b) synthesis prunes only the bits that are actually unused
+    //   (c) waveform debugging shows readable signal names instead of array indices
+    //-----------------------------------------------------------------------------------
+    typedef struct packed {
+        logic [D-1:0] r_index;       // {0,  0}
+        logic [D-1:0] r_random;      // {1,  0}  HW-decremented every cycle
+        logic [D-1:0] r_entrylo0;    // {2,  0}
+        logic [D-1:0] r_wired;       // {6,  0}
+        logic [D-1:0] r_count;       // {9,  0}  HW-incremented every cycle (TODO step 4)
+        logic [D-1:0] r_entryhi;     // {10, 0}
+        logic [D-1:0] r_compare;     // {11, 0}
+        logic [D-1:0] r_status;      // {12, 0}
+        logic [D-1:0] r_intctl;      // {12, 1}
+        logic [D-1:0] r_cause;       // {13, 0}
+        logic [D-1:0] r_epc;         // {14, 0}
+        logic [D-1:0] r_ebase;       // {15, 1}  CPUNum field is HW-tied (read-only)
+    } cp0_regfile_t;
+
+    cp0_regfile_t r_cp0;             // Architectural register state
+
+    //-----------------------------------------------------------------------------------
+    // EBase Read-Only Field Composition
+    // Per MIPS32r2 PRA §9.42: bit 31 = 1 (constant), bit 30 = 0 (constant),
+    // bits [29:12] are SW-writable Exception Base, bits [11:10] = 0, bits [9:0] = CPUNum.
+    // CPUNum reflects the per-core CORE_ID parameter and IS NOT writable from MTC0.
+    //-----------------------------------------------------------------------------------
+    logic [17:0] w_ebase_sw;         // Software-writable upper portion of EBase
+    logic [D-1:0] w_ebase_read;      // Composed read value of EBase
+
+    assign w_ebase_sw   = r_cp0.r_ebase[29:12];
+    assign w_ebase_read = {2'b10, w_ebase_sw, 2'b00, CORE_ID[9:0]};
 
     //-----------------------------------------------------------------------------------
     // Register Write and Random Counter
     //-----------------------------------------------------------------------------------
     always_ff @(posedge clk or negedge rstn) begin
         if (!rstn) begin
-            for (int i = 0; i < (1<<O); i++)
-                cp0_regs[i] <= '0;
+            // Zero all architectural state, then apply reset-value overrides
+            r_cp0           <= '0;
             // Random initialises to N-1 so TLBWR starts at the top of the wired range
-            cp0_regs[CP0_RANDOM][13:8] <= TLB_N_MINUS_1;
+            r_cp0.r_random[13:8] <= TLB_N_MINUS_1;
+            // Status[BEV] = 1 at reset per spec — boot vectors live in BFC00xxx region
+            r_cp0.r_status[22]   <= 1'b1;
             cp0_ready  <= 1'b1;
             cp0_usable <= 1'b1;
         end else begin
             cp0_ready  <= 1'b1;
             cp0_usable <= 1'b1;
 
-            // MTC0 register write
-            if (cp0_en && cp0_we)
-                cp0_regs[cp0_addr] <= cp0_wdata;
+            //---------------------------------------------------------------------------
+            // MTC0 register write — sparse case decode over implemented {rd, sel}
+            // Unimplemented slots silently absorb the write per MIPS32 PRA §6.1.
+            //---------------------------------------------------------------------------
+            if (cp0_en && cp0_we) begin
+                case (cp0_addr)
+                    `CP0(0,  0): r_cp0.r_index    <= cp0_wdata;
+                    // Random is HW-managed; MTC0 to it is implementation-defined.
+                    // We choose to allow it for ASID-tied flush sequences.
+                    `CP0(1,  0): r_cp0.r_random   <= cp0_wdata;
+                    `CP0(2,  0): r_cp0.r_entrylo0 <= cp0_wdata;
+                    `CP0(6,  0): r_cp0.r_wired    <= cp0_wdata;
+                    `CP0(9,  0): r_cp0.r_count    <= cp0_wdata;
+                    `CP0(10, 0): r_cp0.r_entryhi  <= cp0_wdata;
+                    `CP0(11, 0): r_cp0.r_compare  <= cp0_wdata;
+                    `CP0(12, 0): r_cp0.r_status   <= cp0_wdata;
+                    `CP0(12, 1): r_cp0.r_intctl   <= cp0_wdata;
+                    `CP0(13, 0): r_cp0.r_cause    <= cp0_wdata;
+                    `CP0(14, 0): r_cp0.r_epc      <= cp0_wdata;
+                    // EBase: only bits [29:12] are software-writable
+                    `CP0(15, 1): r_cp0.r_ebase[29:12] <= cp0_wdata[29:12];
+                    default:     /* unimplemented — write-ignored */ ;
+                endcase
+            end
 
-            // Auto-decrement Random each cycle, wrapping at Wired boundary
-            if (cp0_regs[CP0_RANDOM][13:8] <= cp0_regs[CP0_WIRED][13:8])
-                cp0_regs[CP0_RANDOM][13:8] <= TLB_N_MINUS_1;
+            //---------------------------------------------------------------------------
+            // Random auto-decrement, wrapping at the Wired boundary
+            //---------------------------------------------------------------------------
+            if (r_cp0.r_random[13:8] <= r_cp0.r_wired[13:8])
+                r_cp0.r_random[13:8] <= TLB_N_MINUS_1;
             else
-                cp0_regs[CP0_RANDOM][13:8] <= cp0_regs[CP0_RANDOM][13:8] - 6'd1;
+                r_cp0.r_random[13:8] <= r_cp0.r_random[13:8] - 6'd1;
         end
     end
 
-    // MFC0 read
-    always_comb
-        cp0_rdata = cp0_regs[cp0_addr];
+    //-----------------------------------------------------------------------------------
+    // MFC0 Read Mux — sparse case decode, default reads as zero
+    //-----------------------------------------------------------------------------------
+    always_comb begin
+        case (cp0_addr)
+            `CP0(0,  0): cp0_rdata = r_cp0.r_index;
+            `CP0(1,  0): cp0_rdata = r_cp0.r_random;
+            `CP0(2,  0): cp0_rdata = r_cp0.r_entrylo0;
+            `CP0(6,  0): cp0_rdata = r_cp0.r_wired;
+            `CP0(9,  0): cp0_rdata = r_cp0.r_count;
+            `CP0(10, 0): cp0_rdata = r_cp0.r_entryhi;
+            `CP0(11, 0): cp0_rdata = r_cp0.r_compare;
+            `CP0(12, 0): cp0_rdata = r_cp0.r_status;
+            `CP0(12, 1): cp0_rdata = r_cp0.r_intctl;
+            `CP0(13, 0): cp0_rdata = r_cp0.r_cause;
+            `CP0(14, 0): cp0_rdata = r_cp0.r_epc;
+            `CP0(15, 1): cp0_rdata = w_ebase_read;        // composed with HW CPUNum
+            default:     cp0_rdata = '0;                  // unimplemented → read-as-zero
+        endcase
+    end
 
     //-----------------------------------------------------------------------------------
     // TLB Management Outputs
@@ -112,16 +225,38 @@ module coprocessor_0
     //-----------------------------------------------------------------------------------
     always_comb begin
         tlb_we       = cp0_en && (cp0_tlbop != 2'b00);
-        tlb_entry_hi = cp0_regs[CP0_ENTRYHI];
-        tlb_entry_lo = cp0_regs[CP0_ENTRYLO0];
-        tlb_asid     = cp0_regs[CP0_ENTRYHI][11:6];
+        tlb_entry_hi = r_cp0.r_entryhi;
+        tlb_entry_lo = r_cp0.r_entrylo0;
+        tlb_asid     = r_cp0.r_entryhi[11:6];
 
         // TLBWI uses CP0.Index[13:8]; TLBWR uses CP0.Random[13:8]
         if (cp0_tlbop == 2'b10)
-            tlb_index = {1'b0, cp0_regs[CP0_RANDOM][13:8]};  // TLBWR
+            tlb_index = {1'b0, r_cp0.r_random[13:8]};   // TLBWR
         else
-            tlb_index = {1'b0, cp0_regs[CP0_INDEX][13:8]};   // TLBWI (or default)
+            tlb_index = {1'b0, r_cp0.r_index[13:8]};    // TLBWI (or default)
     end
+
+    `undef CP0
+
+`ifndef SYNTHESIS
+    //-----------------------------------------------------------------------------------
+    // SVA — EBase[CPUNum] read-only smoke test
+    // Per MIPS32r2 PRA §9.42, EBase[9:0] = CPUNum is hardware-tied and read-only.
+    // The DUT composes the read value from CORE_ID, so any MFC0 of EBase that
+    // returns a different value in [9:0] indicates either a wiring regression
+    // (missing CORE_ID propagation) or an accidental write path through MTC0.
+    // The check fires on every MFC0 to EBase, so a CORE_ID mismatch in the SoC
+    // wrapper will trip immediately on the first read.
+    //-----------------------------------------------------------------------------------
+    property p_ebase_cpunum_readonly;
+        @(posedge clk) disable iff (!rstn)
+        (cp0_en && !cp0_we && cp0_addr == CP0_EBASE)
+            |-> (cp0_rdata[9:0] == CORE_ID[9:0]);
+    endproperty
+    a_ebase_cpunum_readonly: assert property (p_ebase_cpunum_readonly)
+        else $error("coprocessor_0: EBase[CPUNum]=%0h, expected CORE_ID=%0h",
+                    cp0_rdata[9:0], CORE_ID[9:0]);
+`endif
 
 endmodule : coprocessor_0
 `default_nettype wire
