@@ -24,7 +24,8 @@ package coprocessor_0_hvl_pkg;
 
     parameter string  DUT = "coprocessor_0";
     parameter integer D   = 32;
-    parameter integer O   = 5;
+    // CP0 cp0_addr width — 8-bit {rd[4:0], sel[2:0]} composite per MIPS32r2.
+    parameter integer O   = 8;
 
     const logic FAILURE = 1'b0;
     const logic SUCCESS = 1'b1;

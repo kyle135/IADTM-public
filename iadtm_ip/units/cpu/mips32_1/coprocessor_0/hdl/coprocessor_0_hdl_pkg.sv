@@ -4,47 +4,57 @@
 // Company:         It's All Digital To Me
 // Engineer:        Kyle D. Gilsdorf
 // Module Name:     coprocessor_0_hdl_pkg
-// Description:     Common CP0 constants used by the coprocessor_0 stub.
+// Description:     Common CP0 constants used by coprocessor_0.
+//                  Defines the 8-bit {rd, sel} register-address composite,
+//                  named composite constants for every architecturally
+//                  defined register, Status/Cause field positions, and the
+//                  exception-code values used by the exception controller.
 //---------------------------------------------------------------------------------------
 package coprocessor_0_hdl_pkg;
 	parameter int D = 32;
-	parameter int CP0_ADDR_W = 5;
+	// CP0 addressing is the MIPS32r2 {rd[4:0], sel[2:0]} composite,
+	// extracted by the decoder from {i_instr[15:11], i_instr[2:0]}.
+	parameter int CP0_ADDR_W = 8;
 
 	//-------------------------------------------------------------------------
-	// CP0 register index map (MIPS32 privileged resource architecture).
-	// Not every register is required for the current core, but this full map
-	// gives a stable foundation for incremental implementation.
+	// CP0 register index map (MIPS32r2 privileged resource architecture).
+	// Each constant is the 8-bit {rd, sel} composite that the DUT compares
+	// cp0_addr against. Naming convention: CP0_<name> = {5'd<rd>, 3'd<sel>}.
+	// Not every register is implemented in the DUT — entries below mark a
+	// stable foundation for incremental implementation.
 	//-------------------------------------------------------------------------
-	localparam logic [CP0_ADDR_W-1:0] CP0_INDEX     = 5'd0;
-	localparam logic [CP0_ADDR_W-1:0] CP0_RANDOM    = 5'd1;
-	localparam logic [CP0_ADDR_W-1:0] CP0_ENTRYLO0  = 5'd2;
-	localparam logic [CP0_ADDR_W-1:0] CP0_ENTRYLO1  = 5'd3;
-	localparam logic [CP0_ADDR_W-1:0] CP0_CONTEXT   = 5'd4;
-	localparam logic [CP0_ADDR_W-1:0] CP0_PAGEMASK  = 5'd5;
-	localparam logic [CP0_ADDR_W-1:0] CP0_WIRED     = 5'd6;
-	localparam logic [CP0_ADDR_W-1:0] CP0_BADVADDR  = 5'd8;
-	localparam logic [CP0_ADDR_W-1:0] CP0_COUNT     = 5'd9;
-	localparam logic [CP0_ADDR_W-1:0] CP0_ENTRYHI   = 5'd10;
-	localparam logic [CP0_ADDR_W-1:0] CP0_COMPARE   = 5'd11;
-	localparam logic [CP0_ADDR_W-1:0] CP0_STATUS    = 5'd12;
-	localparam logic [CP0_ADDR_W-1:0] CP0_CAUSE     = 5'd13;
-	localparam logic [CP0_ADDR_W-1:0] CP0_EPC       = 5'd14;
-	localparam logic [CP0_ADDR_W-1:0] CP0_PRID      = 5'd15;
-	localparam logic [CP0_ADDR_W-1:0] CP0_CONFIG    = 5'd16;
-	localparam logic [CP0_ADDR_W-1:0] CP0_LLADDR    = 5'd17;
-	localparam logic [CP0_ADDR_W-1:0] CP0_WATCHLO   = 5'd18;
-	localparam logic [CP0_ADDR_W-1:0] CP0_WATCHHI   = 5'd19;
-	localparam logic [CP0_ADDR_W-1:0] CP0_XCONTEXT  = 5'd20;
-	localparam logic [CP0_ADDR_W-1:0] CP0_FRAMEMASK = 5'd21;
-	localparam logic [CP0_ADDR_W-1:0] CP0_DIAGNOSTIC= 5'd22;
-	localparam logic [CP0_ADDR_W-1:0] CP0_DEBUG     = 5'd23;
-	localparam logic [CP0_ADDR_W-1:0] CP0_DEPC      = 5'd24;
-	localparam logic [CP0_ADDR_W-1:0] CP0_PERFCNT   = 5'd25;
-	localparam logic [CP0_ADDR_W-1:0] CP0_ERRCTL    = 5'd26;
-	localparam logic [CP0_ADDR_W-1:0] CP0_CACHEERR  = 5'd27;
-	localparam logic [CP0_ADDR_W-1:0] CP0_TAGLO     = 5'd28;
-	localparam logic [CP0_ADDR_W-1:0] CP0_TAGHI     = 5'd29;
-	localparam logic [CP0_ADDR_W-1:0] CP0_ERROREPC  = 5'd30;
+	localparam logic [CP0_ADDR_W-1:0] CP0_INDEX      = {5'd0,  3'd0};  // 8'h00
+	localparam logic [CP0_ADDR_W-1:0] CP0_RANDOM     = {5'd1,  3'd0};  // 8'h08
+	localparam logic [CP0_ADDR_W-1:0] CP0_ENTRYLO0   = {5'd2,  3'd0};  // 8'h10
+	localparam logic [CP0_ADDR_W-1:0] CP0_ENTRYLO1   = {5'd3,  3'd0};  // 8'h18
+	localparam logic [CP0_ADDR_W-1:0] CP0_CONTEXT    = {5'd4,  3'd0};  // 8'h20
+	localparam logic [CP0_ADDR_W-1:0] CP0_PAGEMASK   = {5'd5,  3'd0};  // 8'h28
+	localparam logic [CP0_ADDR_W-1:0] CP0_WIRED      = {5'd6,  3'd0};  // 8'h30
+	localparam logic [CP0_ADDR_W-1:0] CP0_BADVADDR   = {5'd8,  3'd0};  // 8'h40
+	localparam logic [CP0_ADDR_W-1:0] CP0_COUNT      = {5'd9,  3'd0};  // 8'h48
+	localparam logic [CP0_ADDR_W-1:0] CP0_ENTRYHI    = {5'd10, 3'd0};  // 8'h50
+	localparam logic [CP0_ADDR_W-1:0] CP0_COMPARE    = {5'd11, 3'd0};  // 8'h58
+	localparam logic [CP0_ADDR_W-1:0] CP0_STATUS     = {5'd12, 3'd0};  // 8'h60
+	localparam logic [CP0_ADDR_W-1:0] CP0_INTCTL     = {5'd12, 3'd1};  // 8'h61
+	localparam logic [CP0_ADDR_W-1:0] CP0_CAUSE      = {5'd13, 3'd0};  // 8'h68
+	localparam logic [CP0_ADDR_W-1:0] CP0_EPC        = {5'd14, 3'd0};  // 8'h70
+	localparam logic [CP0_ADDR_W-1:0] CP0_PRID       = {5'd15, 3'd0};  // 8'h78
+	localparam logic [CP0_ADDR_W-1:0] CP0_EBASE      = {5'd15, 3'd1};  // 8'h79
+	localparam logic [CP0_ADDR_W-1:0] CP0_CONFIG     = {5'd16, 3'd0};  // 8'h80
+	localparam logic [CP0_ADDR_W-1:0] CP0_LLADDR     = {5'd17, 3'd0};  // 8'h88
+	localparam logic [CP0_ADDR_W-1:0] CP0_WATCHLO    = {5'd18, 3'd0};  // 8'h90
+	localparam logic [CP0_ADDR_W-1:0] CP0_WATCHHI    = {5'd19, 3'd0};  // 8'h98
+	localparam logic [CP0_ADDR_W-1:0] CP0_XCONTEXT   = {5'd20, 3'd0};  // 8'hA0
+	localparam logic [CP0_ADDR_W-1:0] CP0_FRAMEMASK  = {5'd21, 3'd0};  // 8'hA8
+	localparam logic [CP0_ADDR_W-1:0] CP0_DIAGNOSTIC = {5'd22, 3'd0};  // 8'hB0
+	localparam logic [CP0_ADDR_W-1:0] CP0_DEBUG      = {5'd23, 3'd0};  // 8'hB8
+	localparam logic [CP0_ADDR_W-1:0] CP0_DEPC       = {5'd24, 3'd0};  // 8'hC0
+	localparam logic [CP0_ADDR_W-1:0] CP0_PERFCNT    = {5'd25, 3'd0};  // 8'hC8
+	localparam logic [CP0_ADDR_W-1:0] CP0_ERRCTL     = {5'd26, 3'd0};  // 8'hD0
+	localparam logic [CP0_ADDR_W-1:0] CP0_CACHEERR   = {5'd27, 3'd0};  // 8'hD8
+	localparam logic [CP0_ADDR_W-1:0] CP0_TAGLO      = {5'd28, 3'd0};  // 8'hE0
+	localparam logic [CP0_ADDR_W-1:0] CP0_TAGHI      = {5'd29, 3'd0};  // 8'hE8
+	localparam logic [CP0_ADDR_W-1:0] CP0_ERROREPC   = {5'd30, 3'd0};  // 8'hF0
 
 	//-------------------------------------------------------------------------
 	// CP0 Status register bit positions (selected fields used in this project)

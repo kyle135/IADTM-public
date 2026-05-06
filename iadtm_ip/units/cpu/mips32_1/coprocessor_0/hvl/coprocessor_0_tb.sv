@@ -12,7 +12,8 @@ module coprocessor_0_tb
     // Parameter(s)
     //-------------------------------------------------------------------------
     parameter integer D = 32,
-    parameter integer O = 5,
+    // CP0 cp0_addr width — 8-bit {rd, sel} composite per MIPS32r2.
+    parameter integer O = 8,
     parameter integer N = 16
 );
     import uvm_pkg::*;
