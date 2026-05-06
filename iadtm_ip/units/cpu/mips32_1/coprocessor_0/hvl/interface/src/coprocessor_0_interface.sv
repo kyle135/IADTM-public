@@ -9,7 +9,8 @@
 `timescale 1ns/1ns
 interface coprocessor_0_interface
 #(  parameter integer D = 32,
-    parameter integer O = 5  )
+    // CP0 cp0_addr is the MIPS32r2 {rd[4:0], sel[2:0]} composite — 8 bits.
+    parameter integer O = 8  )
 (   input  wire       clk     );
 
     logic          rstn;
