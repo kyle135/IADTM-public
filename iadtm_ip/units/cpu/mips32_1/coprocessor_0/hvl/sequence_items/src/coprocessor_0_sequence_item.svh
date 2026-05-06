@@ -15,7 +15,8 @@ class coprocessor_0_sequence_item extends uvm_sequence_item;
     // Class Parameters
     //-------------------------------------------------------------------------
     parameter integer D = 32;
-    parameter integer O = 5;
+    // CP0 cp0_addr width — 8-bit {rd[4:0], sel[2:0]} composite per MIPS32r2.
+    parameter integer O = 8;
 
     //-------------------------------------------------------------------------
     // Rand Input Fields

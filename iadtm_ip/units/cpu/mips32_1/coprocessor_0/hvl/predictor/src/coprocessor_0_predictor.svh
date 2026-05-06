@@ -5,7 +5,26 @@
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Module Name:  coprocessor_0_predictor.svh
 // Description:  UVM Predictor (golden model) for coprocessor_0 verification.
-//               Maintains a shadow register file and predicts cp0_rdata.
+//
+//   Maintains a 256-entry shadow indexed by the 8-bit {rd[4:0], sel[2:0]}
+//   composite address and predicts cp0_rdata for each MFC0/MTC0 transaction
+//   captured by the monitor.
+//
+//   Architectural state modelled:
+//     - Status[BEV] = 1 at reset (per MIPS32 PRA §9.7).
+//     - Random[13:8] = N-1 at reset (top of TLB index range).
+//     - EBase[CPUNum] tied to the DUT's CORE_ID parameter — MTC0 writes to
+//       EBase only update bits [29:12]; bits [31:30] = 2'b10 are constant
+//       and bits [9:0] always read back as CORE_ID.
+//     - Read-as-zero for unimplemented {rd, sel} pairs (per PRA §6.1).
+//
+//   Architectural state NOT modelled here (deliberate scope cut):
+//     - Random auto-decrement and Wired wraparound. The predictor sees one
+//       transaction per MFC0/MTC0, not one per cycle, so a cycle-accurate
+//       Random model would require a separate cycle counter from the monitor.
+//     - Per-register write masks beyond EBase (Status, Cause, etc. accept
+//       full 32-bit writes here; the DUT does too today, but real MIPS
+//       semantics restrict many fields).
 //---------------------------------------------------------------------------
 `ifndef __COPROCESSOR_0_PREDICTOR__SVH
     `define __COPROCESSOR_0_PREDICTOR__SVH
@@ -17,7 +36,15 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
     // Class Attributes
     //-------------------------------------------------------------------------
     uvm_analysis_port #(coprocessor_0_sequence_item) expected_port;
-    logic [31:0] shadow_regs [0:31];
+    coprocessor_0_config cp0_cfg;
+
+    // 256-entry shadow indexed by the 8-bit {rd, sel} composite.
+    logic [31:0] shadow_regs [0:255];
+
+    // Mirrors of CORE_ID / N captured at build time so EBase composition and
+    // Random reset use the DUT's actual parameter values.
+    int unsigned core_id;
+    int unsigned tlb_n;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,22 +56,71 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
     virtual function void build_phase(uvm_phase phase);
     begin
         expected_port = new("expected_port", this);
+
+        // Pull DUT mirror values from the config (defaults in coprocessor_0_config
+        // match the DUT's parameter defaults: CORE_ID=0, N=16).
+        if (!uvm_config_db#(coprocessor_0_config)::get(this, "", "cp0_cfg", cp0_cfg))
+            `uvm_fatal("coprocessor_0_predictor",
+                {"Configuration object must be set for ", get_full_name(), ".cp0_cfg"})
+        core_id = cp0_cfg.core_id;
+        tlb_n   = cp0_cfg.tlb_n;
+
+        // Default every shadow slot to zero — read-as-zero behavior for any
+        // unimplemented {rd, sel} pair falls out of this initialization.
         foreach (shadow_regs[i])
             shadow_regs[i] = 32'h0;
+
+        // Apply DUT reset overrides.
+        // Status[BEV] = 1 at reset (boot vectors live in the BFC0_xxxx region).
+        shadow_regs[coprocessor_0_hdl_pkg::CP0_STATUS][22] = 1'b1;
+        // Random[13:8] = N-1 at reset so TLBWR begins at the top of the
+        // unwired TLB index range.
+        shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = (tlb_n - 1);
     end
     endfunction : build_phase
+
+    //-------------------------------------------------------------------------
+    // EBase composition — matches the DUT's read-mux output for {15, 1}:
+    //   bits [31:30] = 2'b10 (architectural constant)
+    //   bits [29:12] = software-writable Exception Base (mirrored in shadow)
+    //   bits [11:10] = 2'b00 (reserved)
+    //   bits [ 9: 0] = CPUNum, HW-tied to CORE_ID (read-only)
+    //-------------------------------------------------------------------------
+    virtual function logic [31:0] ebase_compose();
+    logic [31:0] sw;
+    begin
+        sw = shadow_regs[coprocessor_0_hdl_pkg::CP0_EBASE];
+        return {2'b10, sw[29:12], 2'b00, core_id[9:0]};
+    end
+    endfunction : ebase_compose
 
     virtual function void write(coprocessor_0_sequence_item t);
     coprocessor_0_sequence_item expected;
     begin
         if (!$cast(expected, t.clone())) begin
             `uvm_fatal(get_type_name(), "Illegal rhs argument (cast failed)")
-        end else begin
-            if (t.cp0_en && t.cp0_we)
-                shadow_regs[t.cp0_addr] = t.cp0_wdata;
-            expected.cp0_rdata = shadow_regs[t.cp0_addr];
-            expected_port.write(expected);
+            return;
         end
+
+        if (t.cp0_en && t.cp0_we) begin
+            // Apply per-register write masks for fields the DUT enforces.
+            if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_EBASE) begin
+                // Only bits [29:12] are software-writable.
+                shadow_regs[t.cp0_addr][29:12] = t.cp0_wdata[29:12];
+            end else begin
+                shadow_regs[t.cp0_addr] = t.cp0_wdata;
+            end
+        end
+
+        // Compose the predicted read value. EBase needs the runtime composition
+        // so the HW-tied CPUNum field shows through; everything else is a flat
+        // shadow lookup.
+        if (t.cp0_addr == coprocessor_0_hdl_pkg::CP0_EBASE)
+            expected.cp0_rdata = ebase_compose();
+        else
+            expected.cp0_rdata = shadow_regs[t.cp0_addr];
+
+        expected_port.write(expected);
     end
     endfunction : write
 
