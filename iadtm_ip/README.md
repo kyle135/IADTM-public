@@ -81,14 +81,24 @@ Primary intent:
 
 ### Priority 4: Verification coverage normalization
 
-1. Define target level per family:
-   - L0: syntax/elab
-   - L1: directed tests
-   - L2: constrained-random + scoreboard
+Level definitions:
+- **L0** — syntax/elaboration only (file compiles, no testbench)
+- **L1** — directed testbench exists and exercises the design
+- **L2** — constrained-random stimulus + scoreboard/checker
 
-2. Publish status per unit in this README (or generated report).
+#### Verification Status: open items
 
-3. Start with weak families: basic_synchronous_logic, display, ethernet, wishbone, system_controller_unit.
+| Family | Unit | HDL state | HVL file | Current level | Target |
+| --- | --- | --- | --- | --- | --- |
+| wishbone | `wishbone_generic_master` | empty port-only stub, no logic | N/A — stub has no logic | L0 | deferred |
+| system_controller_unit | `clock_generator` | simulation-only clock generator (UVM macros, not synthesizable) | N/A — sim utility | L0 | deferred |
+| system_controller_unit | `performance_counter` | CDC design; depends on missing `rtl_common.vh` | N/A — unresolvable dependency | L0 | blocked |
+
+#### Open items
+
+- **performance_counter** (blocked): Resolve or provide the missing `rtl_common.vh` dependency before HVL can be written.
+- **wishbone_generic_master** (deferred): Decide whether the port-only stub gets a real implementation before scheduling verification work.
+- **clock_generator** (deferred): Simulation-only utility — revisit if a synthesizable version is ever added.
 
 ### Priority 5: CPU subsystem completion
 

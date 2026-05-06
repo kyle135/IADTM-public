@@ -58,6 +58,3 @@ module left_shift_register
 
 endmodule : left_shift_register
 `default_nettype wire
-
-
-);
