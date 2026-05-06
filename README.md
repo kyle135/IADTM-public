@@ -2,8 +2,9 @@
 
 This file is the single source of truth for outstanding work across the repository.
 It is updated after each batch of commits and reflects the state **after** the most
-recent set of commits (`questa_all` Makefile targets, CRLF/line-ending fixes, and
-CI executable-bit hardening).
+recent set of commits (CP0 MIPS32r2 `{rd, sel}` 8-bit addressing with per-core
+`CORE_ID`, Priority 4 verification coverage normalization, MIPS32 MMU integration,
+CP1 FCSR/FIR control-register support, and floating-point IP integration into CP1).
 
 Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Buggy
 
@@ -17,6 +18,9 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 | 0.2 | 2026-05-01 | — | Added 4-core MIPS SoC prototype roadmap; board integration checklists for Xilinx XCK70T and Altera EP4CGX75; feature-addition priority matrix | `README.md`, SoC plan |
 | 0.3 | 2026-05-04 | — | Add `questa_all` simulation target to 28 unit Makefiles | All unit Makefiles |
 | 0.4 | 2026-05-04 | — | Fix CRLF corruption in shell scripts; enforce `eol=lf` in `.gitattributes` for build infrastructure; mark `check_sanity.sh` / `check_unit_contract.sh` executable | `.gitattributes`, `tools/*.sh`, `iadtm_ip/Makefile` |
+| 0.5 | 2026-05-05 | — | `mips32_1` CPU subsystem expansion: 16-entry MIPS32 MMU (`memory_management_unit`) with full UVM agent and TLBWI/TLBWR via CP0; `u_immu`/`u_dmmu` instantiated in top-level; CP0/CP1/MMU passive UVM agents in `mips32_1_tb`; CP1 gains FCSR/FIR control-register support (CFC1/CTC1); IEEE 754 SP `floating_point` IP added on the `fixed_point` library and integrated into CP1; instruction-fetch PC/HADDR drift fixed; predictor PC model simplified | `cpu/mips32_1/*`, `math/floating_point/*` |
+| 0.6 | 2026-05-06 | — | Priority 4 verification coverage normalization: directed testbenches added for `hand_shake_synchronizer`, `vga_syn_counters` (640×480 timing), `wishbone_arbiter`, and `ethernet_mac` (standalone, bypasses broken UVM HVL); `shift_register.sv` stray `);` removed; per-unit verification status table with L0/L1/L2 levels | `iadtm_ip/README.md`, four new `*_tb.sv`, `shift_register.sv` |
+| 0.7 | 2026-05-06 | — | `mips32_1` Rev 4.8: CP0 migrated to MIPS32r2 8-bit `{rd[4:0], sel[2:0]}` addressing with sparse named-field register file; per-core `CORE_ID` parameter wired to read-only `EBase[CPUNum]` and overridden per generate-loop core in `mips32_1x4`; CP0 HVL stack widened end-to-end (interface, tb, sequence_item, predictor `[0:255]`); predictor models DUT reset values (Status[BEV]=1, Random[13:8]=N-1) and EBase write mask; inline SVA for the EBase[CPUNum] read-only contract | `cpu/mips32_1/coprocessor_0/*`, `cpu/mips32_1x4/hdl/mips32_1x4.sv` |
 
 > **How to update:** Add one row per commit-batch or milestone. Reference the PR/commit SHA in the Summary column when available.
 
@@ -67,36 +71,48 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 ## 1. Empty / Skeleton Files — Need Implementation
 
+The vast majority of items previously listed here gained real bodies during the
+0.5/0.6 commit batches. The remaining truly-empty files are concentrated in
+`basic_combinational_logic/unary` (the seven `behavioral_unary_*.sv` operators
+exist as 0-byte stubs) and one graphics skeleton.
+
 | Priority | Unit | File | Notes |
 |----------|------|------|-------|
-| P2 | `axim/axim_gpio` | `gpio_controller.sv` | Empty skeleton — implement AXI4-Lite GPIO controller |
-| P2 | `display/hdmi` | `hdmi.sv` | Empty — implement TMDS encoder + serialiser |
-| P2 | `display/display_port` | `display_port.sv` | Empty skeleton |
-| P2 | `display/vga` | `vga_controller.sv` | Empty skeleton |
-| P2 | `display/vga` | `vga_syn_counters.sv` | Bare counter registers, no module wrapper or sync logic |
-| P2 | `display/vga` | `vga_pixel_ram.sv` | Port list only, no body |
-| P2 | `crypto/crc` | `crc.sv` | Empty — implement CRC (choose polynomial set) |
-| P2 | `crypto/sha256_hmac` | `sha256_hmac.sv` | Port list mostly empty; no sub-module connections |
-| P2 | `crypto/sha256_hmac` | `sha256_hmac_w.sv` (`SHA256MAC_W`) | Empty parameter list and port list — implement message schedule |
-| P3 | `avalon/avalon_memory_mapped` | — | No HDL files exist at all |
-| P3 | `avalon/avalon_stream` | — | No HDL files exist at all |
-| P3 | `fifo/fifo_read_buffer` | — | Placeholder files removed; HDL implementation pending (directory + files deleted) |
-| P3 | `ethernet` | — | No `hdl/` directory — HVL only, no RTL |
+| P2 | `basic_combinational_logic/unary` | `behavioral_unary_and.sv`, `behavioral_unary_nand.sv`, `behavioral_unary_nor.sv`, `behavioral_unary_nxor.sv`, `behavioral_unary_or.sv`, `behavioral_unary_xnor.sv`, `behavioral_unary_xor.sv` | All seven files are 0 bytes — implement reduction operators with the existing logical-gate pattern |
+| P2 | `graphics/sprite_engine` | `sprite_engine.sv` | 29-line skeleton stub committed in `28da457`; needs body + connection to graphics pipeline |
+
+The following entries from earlier revisions are now resolved (kept here briefly
+for traceability):
+
+- `axim/axim_gpio/gpio_controller.sv` — body present (162 lines).
+- `display/hdmi/hdmi.sv` — body present (137 lines); TMDS pipeline still needs vendor SerDes.
+- `display/display_port/display_port.sv` — body present (245 lines); link training is the remaining gap.
+- `display/vga/{vga_controller,vga_syn_counters,vga_pixel_ram}.sv` — bodies present; `vga_syn_counters` directed TB landed in Rev 0.6.
+- `crypto/crc/crc.sv` — body present (107 lines).
+- `crypto/sha256_hmac/sha256_hmac.sv` — body present (145 lines); end-to-end NIST-vector verification remains.
+- `avalon/avalon_memory_mapped/hdl/avalon_memory_mapped.sv` — 106 lines.
+- `avalon/avalon_stream/hdl/avalon_stream.sv` — 116 lines.
+- `ethernet/hdl/ethernet_mac.sv` — 286 lines; standalone directed TB landed in Rev 0.6.
+- `fifo/fifo_read_buffer` — directory and placeholder files removed (Rev 0.3 cleanup).
 
 ---
 
 ## 2. Testbenches Missing — HDL Appears Functional
+
+Items struck through landed in Rev 0.6 verification coverage normalization
+or in earlier 0.5 work. Items in P3 marked "implement first" have since had
+HDL written but still need real verification.
 
 | Priority | Unit | Notes |
 |----------|------|-------|
 | P1 | `basic_combinational_logic/code/gray_code` | Encoder/decoder look complete; write encode↔decode round-trip TB |
 | P1 | `basic_synchronous_logic/toggle_dff` | HDL complete; write TB for reset, toggle, no-toggle |
 | P1 | `basic_synchronous_logic/DFF` | HDL complete; write TB |
-| P1 | `basic_synchronous_logic/shift_register` | HDL complete; write TB |
+| P1 | `basic_synchronous_logic/shift_register` | HDL stray-`;` fix landed in Rev 0.6; directed TB still missing |
 | P2 | `axim/axim_bram` | Write TB with BRAM model: write/read round-trips, byte strobes |
 | P2 | `axim/axim_fifo` | Write TB with FIFO model: AXI writes push, AXI reads pop, full/empty back-pressure |
 | P2 | `axim/axim_i2c` | Write TB with I²C slave model (note: `sda` is `inout` — needs `wand` resolution) |
-| P2 | `axim/axim_gpio` | Implement HDL first; then write TB |
+| P2 | `axim/axim_gpio` | HDL implemented (162 lines); write TB |
 | P2 | `axim/axim_uart` | Write TX/RX loopback TB |
 | P2 | `axim/axim_spi` | Write TB with SPI slave model |
 | P2 | `axim/axim_sram` | Write TB with SRAM model |
@@ -105,16 +121,19 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 | P2 | `memory/simple_dual_port_memory` | Write TB: simultaneous read/write, address collision |
 | P2 | `memory/true_dual_port_memory` | Write TB: both-port concurrent access |
 | P2 | `display/seven_segment` | Write TB: verify 7-seg encoding 0–F, multiplexing frequency |
-| P2 | `system_controller_unit/performance_counter` | Write TB: epoch rollover, zero-event epoch, continuous event |
+| P2 | `system_controller_unit/performance_counter` | Blocked on missing `rtl_common.vh` (see iadtm_ip Priority 4 status) |
 | P2 | `crypto/units/common` | Write combined TB for `ch`, `maj`, `ror`, `shl`, `shr` against SHA-256 test vectors |
-| P3 | `math/floating_point` | Audit all 4 ops; verify DPI-C linkage to SoftFloat compiles and `init()` is called |
-| P3 | `wishbone/WishboneGenericMaster` | Audit state machine completeness; write TB with WB slave stub |
+| ~~P3~~ | ~~`math/floating_point`~~ | ✅ Rev 0.5: rewritten as IEEE 754 SP IP on `fixed_point` library; integrated into CP1 |
+| P3 | `wishbone/wishbone_generic_master` | 14-line stub; decide whether to implement before scheduling verification |
+| ~~P3~~ | ~~`wishbone/wishbone_arbiter`~~ | ✅ Rev 0.6: directed TB added (combinational address decoder) |
 | P3 | `ahb/periph_top` | Write directed AHB TB: write/read each peripheral register, verify address decode boundaries |
-| P3 | `display/hdmi` | Implement HDL first |
-| P3 | `display/display_port` | Implement HDL first |
-| P3 | `display/vga` | Complete HDL skeletons first |
-| P3 | `crypto/sha256_hmac` | Complete implementation first; then verify against NIST SHA-256 vectors |
-| P3 | `crypto/crc` | Implement first; then verify with CRC-32(`"123456789"`) = `0xCBF43926` |
+| P3 | `display/hdmi` | HDL present (137 lines); TMDS serializer needs vendor OSERDESE2 / ALTLVDS_TX before TB |
+| P3 | `display/display_port` | HDL present (245 lines); link training stub still |
+| ~~P3~~ | ~~`display/vga/vga_syn_counters`~~ | ✅ Rev 0.6: 640×480 directed TB added; remaining `vga_controller`/`vga_pixel_ram` still need TBs |
+| P3 | `crypto/sha256_hmac` | HDL present (145 lines); verify against NIST SHA-256 vectors |
+| P3 | `crypto/crc` | HDL present (107 lines); verify with CRC-32(`"123456789"`) = `0xCBF43926` |
+| ~~P3~~ | ~~`basic_synchronous_logic/synchronizer/hand_shake_synchronizer`~~ | ✅ Rev 0.6: directed TB added |
+| ~~P3~~ | ~~`ethernet/ethernet_mac`~~ | ✅ Rev 0.6: standalone directed TB added (UVM HVL still blocked on missing `rtl_common.vh`) |
 
 ---
 
@@ -122,21 +141,26 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 | Tier | Unit | State |
 |------|------|-------|
-| ✅ A — Usable | `cpu/mips32_1` | Active development, UVM passing |
+| ✅ A — Usable | `cpu/mips32_1` | Active development at Rev 4.8 (CP0 MIPS32r2 8-bit `{rd, sel}` addressing, MMU, FP IP, UVM passing 288/288) |
+| ✅ A — Usable | `cpu/mips32_1/memory_management_unit` | 16-entry fully-associative TLB, kseg0/kseg1 direct mapping, complete UVM agent (6 tests, scoreboard, coverage) |
+| ✅ A — Usable | `cpu/mips32_1/coprocessor_1` | FCSR/FIR support via CFC1/CTC1; integrated `floating_point` IP for SP arithmetic |
 | ✅ A — Usable | `ahb/ahb_arbiter` | Full UVM scaffolding |
 | ✅ A — Usable | `fifo/fifo_asynchronous` | Filelist fixed, functionally complete |
 | ✅ A — Usable | `basic_synchronous_logic/dff` | Complete — behavioral + structural, TB registered |
 | ✅ A — Usable | `basic_synchronous_logic/counter` | Complete — `counter`, `binary_behavioral_counter`, `binary_counter`, `binary_structural_counter`, `gray_code_counter`; TB present |
 | ✅ A — Usable | `basic_synchronous_logic/synchronizer/two_stage_synchronizer` | Complete + TB |
-| ✅ A — Usable | `basic_synchronous_logic/synchronizer/hand_shake_synchronizer` | Complete |
+| ✅ A — Usable | `basic_synchronous_logic/synchronizer/hand_shake_synchronizer` | Complete + TB (Rev 0.6) |
 | ✅ A — Usable | `basic_synchronous_logic/edge_detect` | Complete + TB |
 | ✅ A — Usable | `axis/axis_to_axim_dma` | TB complete |
+| ✅ A — Usable | `math/floating_point` | IEEE 754 SP IP on `fixed_point` library; integrated into CP1 (Rev 0.5) |
+| ✅ A — Usable | `wishbone/wishbone_arbiter` | Combinational address decoder + directed TB (Rev 0.6) |
 | 🔧 B — Functional, debt | `axim/axim_uart` | HDL fixed; TB needed |
 | 🔧 B — Functional, debt | `axim/axim_sram` | HDL fixed; TB needed |
 | 🔧 B — Functional, debt | `axim/axim_spi` | HDL fixed; TB needed |
 | 🔧 B — Functional, debt | `axim/axim_bram` | HDL present, no TB |
 | 🔧 B — Functional, debt | `axim/axim_fifo` | HDL present, no TB |
 | 🔧 B — Functional, debt | `axim/axim_i2c` | HDL present, no TB |
+| 🔧 B — Functional, debt | `axim/axim_gpio` | HDL present (162 lines); no TB |
 | 🔧 B — Functional, debt | `axis/axis_buffer` | HDL present, no TB |
 | 🔧 B — Functional, debt | `axis/axis_to_fifo` | HDL present, no TB |
 | 🔧 B — Functional, debt | `fifo/fifo_to_axis` | HDL present, TB registered |
@@ -144,34 +168,35 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 | 🔧 B — Functional, debt | `fifo/fifo_to_axim` | HDL present, TB registered |
 | 🔧 B — Functional, debt | `memory/simple_dual_port_memory` | HDL present, no TB |
 | 🔧 B — Functional, debt | `memory/true_dual_port_memory` | HDL present, no TB |
-| 🔧 B — Functional, debt | `math/floating_point` | 4 ops present, DPI-C unverified |
 | 🔧 B — Functional, debt | `display/seven_segment` | HDL present, no TB |
+| 🔧 B — Functional, debt | `display/vga` | All 3 RTL files have bodies; `vga_syn_counters` directed TB added in Rev 0.6; `vga_controller` and `vga_pixel_ram` TBs still missing |
+| 🔧 B — Functional, debt | `display/hdmi` | HDL 137 lines; TMDS serializer needs vendor SerDes; no TB |
+| 🔧 B — Functional, debt | `display/display_port` | HDL 245 lines; link training stub; no TB |
+| 🔧 B — Functional, debt | `crypto/crc` | HDL 107 lines; needs NIST-vector verification |
+| 🔧 B — Functional, debt | `crypto/sha256_hmac` | HDL 145 lines (top + W); needs end-to-end NIST-vector verification |
+| 🔧 B — Functional, debt | `avalon/avalon_memory_mapped` | HDL 106 lines; no Makefile/inc |
+| 🔧 B — Functional, debt | `avalon/avalon_stream` | HDL 116 lines; no Makefile/inc |
+| 🔧 B — Functional, debt | `ethernet/ethernet_mac` | HDL 286 lines + standalone directed TB (Rev 0.6); UVM HVL blocked on `rtl_common.vh` |
 | 🔧 B — Functional, debt | `basic_synchronous_logic/toggle_dff` | HDL complete; TB needed |
-| 🔧 B — Functional, debt | `basic_synchronous_logic/shift_register` | HDL complete; TB needed |
+| 🔧 B — Functional, debt | `basic_synchronous_logic/shift_register` | HDL stray-`;` fixed Rev 0.6; TB needed |
 | 🔧 B — Functional, debt | `system_controller_unit` | Compile fixed; Makefile stub; subdirectory TBs needed |
-| 🔧 B — Functional, debt | `system_controller_unit/clock_generator` | HDL fixed; no TB |
+| 🔧 B — Functional, debt | `system_controller_unit/clock_generator` | Simulation-only (UVM macros, not synthesizable); deferred |
+| 🔧 B — Functional, debt | `system_controller_unit/performance_counter` | CDC design; **blocked** on missing `rtl_common.vh` |
 | 🔧 B — Functional, debt | `crypto/units/common` | All 5 primitives present, no TB |
-| 🔧 B — Functional, debt | `wishbone/WishboneGenericMaster` | HDL present, completeness uncertain |
-| ❌ D — Placeholder | `axim/axim_gpio` | Empty skeleton |
-| ❌ D — Placeholder | `display/hdmi` | Empty |
-| ❌ D — Placeholder | `display/display_port` | Empty skeleton |
-| ❌ D — Placeholder | `display/vga` | Skeletons only |
-| ❌ D — Placeholder | `crypto/crc` | Empty |
-| ❌ D — Placeholder | `crypto/sha256_hmac` (top + W) | Empty port lists |
-| ❌ D — Placeholder | `avalon/avalon_memory_mapped` | No HDL at all |
-| ❌ D — Placeholder | `avalon/avalon_stream` | No HDL at all |
-| ❌ D — Placeholder | `fifo/fifo_read_buffer` | Placeholder files removed; HDL implementation pending |
-| ❌ D — Placeholder | `graphics/sprite_engine` | HDL stub only (`sprite_engine.sv` empty); TB present |
-| ❌ D — Placeholder | `ethernet` | No `hdl/` directory |
+| ❌ D — Placeholder | `wishbone/wishbone_generic_master` | 14-line stub; decision pending whether to implement |
+| ❌ D — Placeholder | `basic_combinational_logic/unary` | All 7 `behavioral_unary_*.sv` files are 0 bytes |
+| ❌ D — Placeholder | `graphics/sprite_engine` | 29-line skeleton stub; TB present but exercises no logic |
+| ❌ D — Placeholder | `fifo/fifo_read_buffer` | Directory and placeholder files removed (Rev 0.3); decision pending |
 
 ---
 
 ## 4. Suggested Work Order
 
-1. **Add missing testbenches for Tier B units** (Section 2, P2) — highest ROI
-2. **Implement empty P2 display/VGA HDL** (Section 1) — visual demonstration value
-3. **Complete `crypto/sha256_hmac`** — algorithm completeness
-4. **Fill P3 placeholder units** as bandwidth allows
+1. **Add missing testbenches for Tier B units** (Section 2, P1/P2) — still the highest ROI now that 0.5/0.6 closed the major HDL holes; specifically `axim_*`, `axis_buffer`/`axis_to_fifo`, `memory/*_dual_port_memory`, `display/seven_segment`, and the remaining `display/vga` files.
+2. **Verify crypto units against canonical vectors** — `crypto/crc` against CRC-32(`"123456789"`) = `0xCBF43926`; `crypto/sha256_hmac` against NIST SHA-256 vectors. HDL bodies exist, only verification is missing.
+3. **Resolve `system_controller_unit/performance_counter` `rtl_common.vh` dependency** — currently blocking the only L2-target unit.
+4. **CPU exception infrastructure** — Status/Cause/EPC architectural semantics, exception vector dispatch, ERET; unblocks TLB-miss handling, SYSCALL/BREAK, and timer interrupts (see `cpu/mips32_1/README.md` Known Issues).
+5. **SoC bring-up Phase 1** (Section 5) — boot ROM, UART RX/TX top-level wiring, DDR Port 1 stress validation. Nothing has landed here yet.
 
 ---
 
