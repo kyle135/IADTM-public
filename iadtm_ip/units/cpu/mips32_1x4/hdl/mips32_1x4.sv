@@ -158,14 +158,21 @@ module mips32_1x4
     genvar ci;
     generate
         for (ci = 0; ci < 4; ci++) begin : gen_core
-            mips32_1 #(
-                .A  ( A ),
-                .D  ( D ),
-                .O  ( O )
-            ) u_core (
-                //-------------------------------// Global
-                .clk      ( cpu_clk                  ),  // [  1] CPU clock
-                .rstn     ( cpu_rstn                 ),  // [  1] Active-low reset
+            mips32_1
+			#(	//---------------------------------------//------------------------------
+				// Parameters                            // Description(s)
+				//---------------------------------------//------------------------------
+                .A        ( A 						 ), // AHB address width
+                .D        ( D 						 ), // AHB data width
+                .O  	  ( O 						 ), // GPR address width
+                .CORE_ID  ( ci						 ))// Per-core CPUNum for EBase[9:0]
+            u_core
+			(	//--------------------------------------//-------------------------------
+				// Global Signals
+				//--------------------------------------//-------------------------------
+                
+                .clk      ( cpu_clk                  ), // [  1] CPU clock
+                .rstn     ( cpu_rstn                 ), // [  1] Active-low reset
                 //-------------------------------// Instruction AHB port (→ I-bus arbiter)
                 .i_HSEL   ( w_ci_HSEL  [ci]          ),  // [  1]
                 .i_HWRITE ( w_ci_HWRITE[ci]          ),  // [  1]

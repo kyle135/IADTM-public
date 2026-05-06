@@ -37,6 +37,9 @@ module mips32_1_tb;
     localparam int T = 26;
     localparam int R = 32;
     localparam int O = $clog2(R);
+    // CP0 cp0_addr is an 8-bit {rd[4:0], sel[2:0]} composite — wider than the
+    // 5-bit GPR/FPR address O used by every other passive interface here.
+    localparam int OC = 8;
 
     //-------------------------------------------------------------------------
     // Clock Generation
@@ -130,7 +133,7 @@ module mips32_1_tb;
     //-------------------------------------------------------------------------
     coprocessor_0_interface #(
         .D ( D ),
-        .O ( O )
+        .O ( OC )
     ) cp0_intf (
         .clk ( clk )
     );
