@@ -23,8 +23,8 @@ module ahb_decoder
     parameter int D = 32,
 
     // Address map (top bits for decode)
-    parameter [A-1:0] BOOT_BASE = 32'h0000_0000,
-    parameter [A-1:0] BOOT_MASK = 32'hFFFF_0000,
+    parameter [A-1:0] BOOT_BASE = 32'h1FC0_0000,  // MIPS32 kseg1 reset vector physical address
+    parameter [A-1:0] BOOT_MASK = 32'hFFFF_0000,  // 64 KB window
     parameter [A-1:0] PERI_BASE = 32'h1000_0000,
     parameter [A-1:0] PERI_MASK = 32'hFFFF_0000,
     parameter [A-1:0] DDR_BASE  = 32'h8000_0000,
