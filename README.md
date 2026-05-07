@@ -2,9 +2,8 @@
 
 This file is the single source of truth for outstanding work across the repository.
 It is updated after each batch of commits and reflects the state **after** the most
-recent set of commits (Rev 0.11: Phase 1 bring-up now fully complete — DDR Port 1
-stress-validation testbenches added for both FPGA targets; completed items removed
-from README).
+recent set of commits (Rev 0.12: axim_uart and axim_spi RTL bugs fixed; testbenches
+rewritten/upgraded with self-checking).
 
 Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Buggy
 
@@ -25,6 +24,7 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 | 0.9 | 2026-05-07 | — | Directed testbenches added for `ahb/periph_top` (`periph_top_tb.sv`: AHB write/read, GPIO, UART_DIV, Timer IRQ) and all four `math/floating_point` sub-modules (`floating_point_add_subtract_tb.sv`, `floating_point_compare_tb.sv`, `floating_point_divide_tb.sv`, `floating_point_multiply_tb.sv`; IEEE 754 SP special-case coverage including NaN/Inf/zero); Section 2 audited — 14 units previously listed as missing TBs were confirmed to already have substantive testbenches | `iadtm_ip/units/ahb/periph_top/hvl/`, `iadtm_ip/units/math/floating_point/*/hvl/` |
 | 0.10 | 2026-05-07 | — | Phase 1 bring-up items 1–4 and 6 complete: MIPS32 reset vector mapped to `0x1FC0_0000`; `boot_rom_ahb` + UART-banner firmware added; UART TX/RX promoted to top-level ports on both FPGAs; `uart0_irq` wired in `periph_top`; 2-FF PCIe and CPU reset synchronisers inserted; all 7 `behavioral_unary_*.sv` reduction operators implemented; 15 directed testbenches added (Rev 0.8/0.9 TB audit) | `iadtm_ip/units/cpu/mips32_1x4/hdl/`, `iadtm_ip/units/ahb/periph_top/hdl/`, both `fpga_top.sv`, `basic_combinational_logic/unary/hdl/`
 | 0.11 | 2026-05-08 | — | Phase 1 fully complete — DDR Port 1 stress-validation TBs added for both FPGA targets: `ddr_arb_tb.sv` (Xilinx, 21 directed tests: all 8 word_sel lanes write/read, round-robin, flow-control stalls, back-to-back) and `ddr_arb_tb.sv` (Altera, 7 directed tests: both half-word positions write/read, round-robin, `avl_ready` stall, back-to-back); Phase 1 status → ✅ | `iadtm_fpga/Xilinx/XCK70T/hvl/ddr_arb_tb.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/hvl/ddr_arb_tb.sv` |
+| 0.12 | 2026-05-08 | — | Section 3 axim unit debt — axim_uart and axim_spi TBs and RTL fixed: (1) `axim_uart_timing_generator.sv` duplicate-assignment bug fixed; (2) `axim_uart_transmitter.sv` five bugs fixed (dual-driver `enable_posi`, 1-bit `data_count_r` widened to 3-bit, decrement used input instead of register, TxD polarity inverted, missing `always@*` defaults); (3) `axim_uart_parallel_to_serial.sv` `parallel_in_ready` stuck-at-0 fixed; (4) `axim_uart_tb.sv` fully rewritten — self-checking transmitter TX path TB, 6 directed tests, samples TxD at mid-bit to verify 8N1 framing; (5) `axim_spi_master_tb.sv` upgraded — MOSI shift-register capture, deterministic MISO injection, 3 tests (WRITE, READ, back-to-back) | `iadtm_ip/units/axim/axim_uart/hdl/*.sv`, `iadtm_ip/units/axim/axim_uart/hvl/axim_uart_tb.sv`, `iadtm_ip/units/axim/axim_spi/hvl/axim_spi_master_tb.sv` |
 
 > **How to update:** Add one row per commit-batch or milestone. Reference the PR/commit SHA in the Summary column when available.
 
@@ -94,9 +94,9 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 | Tier | Unit | State |
 |------|------|-------|
-| 🔧 B — Functional, debt | `axim/axim_uart` | HDL fixed; pre-existing `axim_uart_tb.sv` (165 lines) |
+| ✅ B — Functional, TB upgraded | `axim/axim_uart` | RTL bugs fixed (timing_gen, transmitter, P2S); `axim_uart_tb.sv` rewritten — self-checking TX path, 6 directed tests (T00 idle-high + T01–T05 byte framing) |
 | 🔧 B — Functional, debt | `axim/axim_sram` | HDL fixed; directed TB added Rev 0.8 (`sram_memory_interface_tb.sv`) |
-| 🔧 B — Functional, debt | `axim/axim_spi` | HDL fixed; pre-existing `axim_spi_master_tb.sv` (127 lines) |
+| ✅ B — Functional, TB upgraded | `axim/axim_spi` | RTL complete; `axim_spi_master_tb.sv` upgraded — MOSI capture + deterministic MISO injection, 3 tests (WRITE, READ, back-to-back) |
 | 🔧 B — Functional, debt | `axim/axim_bram` | HDL present; pre-existing `axim_bram_tb.sv` (292 lines) |
 | 🔧 B — Functional, debt | `axim/axim_fifo` | HDL present; pre-existing `axim_to_fifo_tb.sv` (319 lines) |
 | 🔧 B — Functional, debt | `axim/axim_i2c` | HDL present; pre-existing `axim_i2_c_master_tb.sv` (287 lines) |

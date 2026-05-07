@@ -51,22 +51,20 @@ module axim_uart_timing_generator
 
     always@(posedge clk, negedge rstn)
         if (~rstn) begin
-            tx_clk <= 1'b0;
-            rx_clk <= 1'b0;
+            tx_clk  <= 1'b0;
+            rx_clk  <= 1'b0;
+            clk_en  <= 1'b0;
+            clk_div <= 16'd0;
         end
         else begin
-            // Generate timing clocks and divided clock based on baud rate
+            clk_en <= (clk_div == baud_duty - 1);
             if (clk_div == baud_duty - 1) begin
                 tx_clk  <= ~tx_clk;
                 rx_clk  <= ~rx_clk;
-                clk_div <= 0; // Reset clk_div after one full period
+                clk_div <= 16'd0;
             end else begin
-                clk_div <= clk_div + 1;
+                clk_div <= clk_div + 1'b1;
             end
-            tx_clk <= 1'b0; // ~tx_clk  (clk_div == baud_duty - 1);
-            rx_clk <= (baud_duty == 0) ? 1'b0 : (clk_div == baud_duty - 1);
-            clk_div <= clk_div + 1;
-            clk_en <= (clk_div == baud_duty - 1);
         end
 
     //-------------------------------------------------------------------------
