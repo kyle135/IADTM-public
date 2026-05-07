@@ -8,7 +8,7 @@
 //   - Instruction-bus AHB arbiter  (4 cores → i_* master port)
 //   - Data-bus AHB arbiter         (4 cores → AHB decoder)
 //   - AHB address decoder:
-//       Slave 0 (boot_*) — 64 KB Boot ROM, internal BRAM stub
+//       Slave 0 (boot_*) — 64 KB Boot ROM, boot_rom_ahb (0x1FC0_0000..0x1FCF_FFFF)
 //       Slave 1 (p_*)    — Peripheral window, exposed externally
 //       Slave 2 (d_*)    — DDR window, exposed externally
 //
@@ -21,7 +21,7 @@
 //   p_*   Peripheral window (→ upstream peripheral interconnect)
 //
 // Default memory map (data bus decoder):
-//   0x0000_0000 .. 0x0000_FFFF   Boot ROM     64 KB  (internal)
+//   0x1FC0_0000 .. 0x1FCF_FFFF   Boot ROM     64 KB  (internal, MIPS32 reset vector phys addr)
 //   0x1000_0000 .. 0x1000_FFFF   Peripherals  64 KB  (p_* port)
 //   0x8000_0000 .. 0x8FFF_FFFF   DDR2        256 MB  (d_* port)
 //============================================================================
@@ -265,9 +265,9 @@ module mips32_1x4
 
     //-----------------------------------------------------------------------------------
     // AHB address decoder
-    //   s0 → Boot ROM  (internal BRAM stub, 0x0000_0000..0x0000_FFFF)
-    //   s1 → p_*       (peripheral port,    0x1000_0000..0x1000_FFFF)
-    //   s2 → d_*       (DDR master port,    0x8000_0000..0x8FFF_FFFF)
+    //   s0 → Boot ROM  (internal boot_rom_ahb, 0x1FC0_0000..0x1FCF_FFFF)
+    //   s1 → p_*       (peripheral port,       0x1000_0000..0x1000_FFFF)
+    //   s2 → d_*       (DDR master port,       0x8000_0000..0x8FFF_FFFF)
     //-----------------------------------------------------------------------------------
     ahb_decoder #(
         .A  ( A ),
@@ -380,10 +380,26 @@ module mips32_1x4
     );
 
     //-----------------------------------------------------------------------------------
-    // Boot ROM stub — single-cycle, returns NOP (sll $0,$0,0 = 32'h0000_0000)
-    // Replace with an AHB BRAM controller + init file for real firmware.
+    // Boot ROM — AHB slave, 64 KB (16 K × 32-bit words).
+    // Serves data-bus read accesses to 0x1FC0_0000..0x1FCF_FFFF.
+    // Instruction fetches from the same range are handled in the upstream fpga_top
+    // via a separate boot_rom_ahb instance on the i_* instruction port.
     //-----------------------------------------------------------------------------------
-    assign w_boot_HRDATA = {D{1'b0}};
-    assign w_boot_HREADY = 1'b1;
+    boot_rom_ahb #(
+        .A        ( A              ),
+        .D        ( D              ),
+        .HEX_FILE ( "boot_rom.hex" )
+    ) u_boot_rom (
+        .clk    ( cpu_clk       ),
+        .rstn   ( cpu_rstn      ),
+        .HSEL   ( w_boot_HSEL   ),
+        .HWRITE ( w_boot_HWRITE ),
+        .HTRANS ( w_boot_HTRANS ),
+        .HSIZE  ( w_boot_HSIZE  ),
+        .HADDR  ( w_boot_HADDR  ),
+        .HWDATA ( w_boot_HWDATA ),
+        .HRDATA ( w_boot_HRDATA ),
+        .HREADY ( w_boot_HREADY )
+    );
 
 endmodule
