@@ -2,9 +2,9 @@
 
 This file is the single source of truth for outstanding work across the repository.
 It is updated after each batch of commits and reflects the state **after** the most
-recent set of commits (Rev 0.10: all 7 `basic_combinational_logic/unary` behavioral
-reduction operators implemented; Phase 1 bring-up items 1–4 and 6 complete; completed
-items removed from README).
+recent set of commits (Rev 0.11: Phase 1 bring-up now fully complete — DDR Port 1
+stress-validation testbenches added for both FPGA targets; completed items removed
+from README).
 
 Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Buggy
 
@@ -23,7 +23,8 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 | 0.7 | 2026-05-06 | — | `mips32_1` Rev 4.8: CP0 migrated to MIPS32r2 8-bit `{rd[4:0], sel[2:0]}` addressing with sparse named-field register file; per-core `CORE_ID` parameter wired to read-only `EBase[CPUNum]` and overridden per generate-loop core in `mips32_1x4`; CP0 HVL stack widened end-to-end (interface, tb, sequence_item, predictor `[0:255]`); predictor models DUT reset values (Status[BEV]=1, Random[13:8]=N-1) and EBase write mask; inline SVA for the EBase[CPUNum] read-only contract | `cpu/mips32_1/coprocessor_0/*`, `cpu/mips32_1x4/hdl/mips32_1x4.sv` |
 | 0.8 | 2026-05-07 | — | Directed testbenches created for all 10 units missing HVL coverage: `avalon_memory_mapped_tb.sv`, `avalon_stream_tb.sv`, `avalon_memory_mapped_traffic_generator_tb.sv`, `gpio_controller_tb.sv` (axim_gpio), `sram_memory_interface_tb.sv` (axim_sram), `wishbone_generic_master_tb.sv`, `crc_tb.sv` (CRC-32 NIST vector `0xCBF43926`), `sha256_hmac_tb.sv` (NIST SHA-256 empty + "abc" vectors), `performance_counter_tb.sv` (dual-clock CDC, `EPOCH_LIMIT=100`), `mips32_1x4_tb.sv` (3-port AHB slave models, boot/fetch/stall tests); `avalon_memory_mapped/hvl/` cleaned — Intel-copyright BFM directory and unresolvable UVM interface removed | `iadtm_ip/units/` (10 new `*_tb.sv`) |
 | 0.9 | 2026-05-07 | — | Directed testbenches added for `ahb/periph_top` (`periph_top_tb.sv`: AHB write/read, GPIO, UART_DIV, Timer IRQ) and all four `math/floating_point` sub-modules (`floating_point_add_subtract_tb.sv`, `floating_point_compare_tb.sv`, `floating_point_divide_tb.sv`, `floating_point_multiply_tb.sv`; IEEE 754 SP special-case coverage including NaN/Inf/zero); Section 2 audited — 14 units previously listed as missing TBs were confirmed to already have substantive testbenches | `iadtm_ip/units/ahb/periph_top/hvl/`, `iadtm_ip/units/math/floating_point/*/hvl/` |
-| 0.10 | 2026-05-07 | — | Phase 1 bring-up items 1–4 and 6 complete: MIPS32 reset vector mapped to `0x1FC0_0000`; `boot_rom_ahb` + UART-banner firmware added; UART TX/RX promoted to top-level ports on both FPGAs; `uart0_irq` wired in `periph_top`; 2-FF PCIe and CPU reset synchronisers inserted; all 7 `behavioral_unary_*.sv` reduction operators implemented; 15 directed testbenches added (Rev 0.8/0.9 TB audit) | `iadtm_ip/units/cpu/mips32_1x4/hdl/`, `iadtm_ip/units/ahb/periph_top/hdl/`, both `fpga_top.sv`, `basic_combinational_logic/unary/hdl/` |
+| 0.10 | 2026-05-07 | — | Phase 1 bring-up items 1–4 and 6 complete: MIPS32 reset vector mapped to `0x1FC0_0000`; `boot_rom_ahb` + UART-banner firmware added; UART TX/RX promoted to top-level ports on both FPGAs; `uart0_irq` wired in `periph_top`; 2-FF PCIe and CPU reset synchronisers inserted; all 7 `behavioral_unary_*.sv` reduction operators implemented; 15 directed testbenches added (Rev 0.8/0.9 TB audit) | `iadtm_ip/units/cpu/mips32_1x4/hdl/`, `iadtm_ip/units/ahb/periph_top/hdl/`, both `fpga_top.sv`, `basic_combinational_logic/unary/hdl/`
+| 0.11 | 2026-05-08 | — | Phase 1 fully complete — DDR Port 1 stress-validation TBs added for both FPGA targets: `ddr_arb_tb.sv` (Xilinx, 21 directed tests: all 8 word_sel lanes write/read, round-robin, flow-control stalls, back-to-back) and `ddr_arb_tb.sv` (Altera, 7 directed tests: both half-word positions write/read, round-robin, `avl_ready` stall, back-to-back); Phase 1 status → ✅ | `iadtm_fpga/Xilinx/XCK70T/hvl/ddr_arb_tb.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/hvl/ddr_arb_tb.sv` |
 
 > **How to update:** Add one row per commit-batch or milestone. Reference the PR/commit SHA in the Summary column when available.
 
@@ -52,7 +53,7 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| **Phase 1** | Stabilize shared IP for CPU/AHB/UART/DDR/FPU paths; repair regression script | 🔧 |
+| **Phase 1** | Stabilize shared IP for CPU/AHB/UART/DDR/FPU paths; repair regression script | ✅ |
 | **Phase 2** | Board-agnostic SoC integration contract; vendor wrappers differ only at IP boundaries | ❌ |
 | **Phase 3** | Boot ROM + bare-metal diagnostics firmware (UART console, DDR march, FPU smoke) | ❌ |
 | **Phase 4** | DDR bridge validation + PCIe loopback completion on both boards | ❌ |
@@ -130,19 +131,12 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 1. **Resolve `system_controller_unit/performance_counter` `rtl_common.vh` dependency** — a port-level TB exists (Rev 0.8) but full functional simulation requires the missing header; track down or stub `rtl_common.vh`.
 2. **Implement `wishbone/wishbone_generic_master` RTL body** — the directed TB (Rev 0.8) only exercises output stability on the current 14-line stub; the module needs a real Wishbone B4 master implementation before L1/L2 verification is meaningful.
 3. **CPU exception infrastructure** — Status/Cause/EPC architectural semantics, exception vector dispatch, ERET; unblocks TLB-miss handling, SYSCALL/BREAK, and timer interrupts (see `cpu/mips32_1/README.md` Known Issues).
-4. **SoC bring-up Phase 1 — DDR Port 1 stress validation** (`iadtm_fpga/Xilinx/XCK70T/hdl/ddr_arb.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/hdl/ddr_arb.sv`) — the remaining Phase 1 item; 256→32-bit width conversion corner cases are untested.
 
 ---
 
 ## 5. SoC Feature Addition Roadmap
 
 This section tracks where features **can and should be added** for the 4-core MIPS SoC prototype, ordered by prototype phase and implementation risk. Each entry links to the primary file(s) to modify.
-
-### Phase 1 — Must-Have (Bring-Up Blockers)
-
-| Priority | Feature | Primary File(s) | Why Now | Effort | Risk | Status |
-|----------|---------|----------------|---------|--------|------|--------|
-| 5 | **DDR Port 1 (CPU D-bus) stress validation** | `iadtm_fpga/Xilinx/XCK70T/hdl/ddr_arb.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/hdl/ddr_arb.sv` | 256→32 bit width conversion corner cases untested | ~6 h | Med | ❌ |
 
 ### Phase 2 — Should-Have (Full SoC Functionality)
 
@@ -185,7 +179,7 @@ Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not starte
 | 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ❌ | |
 | 4 | UART TX/RX top-level ports + XDC pin assignment | `fpga_top.sv`, `syn/*.xdc` | ❌ | |
 | 5 | GPIO `[15:0]` to pins (debug LEDs / buttons) | `fpga_top.sv`, `syn/*.xdc` | ❌ | |
-| 6 | DDR Port 1 (CPU) read/write correctness | `ddr_arb.sv` | 🔧 | Wired but untested; 256→32-bit corner cases |
+| 6 | DDR Port 1 (CPU) read/write correctness | `ddr_arb.sv` | ✅ | 21-test directed TB `hvl/ddr_arb_tb.sv`; all 8 word_sel lanes, R/W, round-robin, flow-control |
 | 7 | DDR Port 2 (PCIe DMA) TLP decoder | `ddr_arb.sv`, `fpga_top.sv` | ❌ | Fully stubbed |
 | 8 | PCIe BAR0 memory-read/write loopback | `fpga_top.sv` | ❌ | |
 | 9 | LED heartbeat + DDR/PCIe/CPU status | `fpga_top.sv` | 🔧 | Basic LEDs present; no CPU activity LED |
@@ -202,7 +196,7 @@ Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not starte
 | 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ❌ | Same decoder as Xilinx target |
 | 4 | UART TX/RX top-level ports + QSF pin assignment | `fpga_top.sv`, `syn/*.qsf` | ❌ | |
 | 5 | GPIO `[15:0]` to pins | `fpga_top.sv`, `syn/*.qsf` | ❌ | |
-| 6 | DDR Avalon-MM Port 1 (CPU) correctness | `ddr_arb.sv` | 🔧 | 64→32-bit + 2× CDC crossings; needs stress test |
+| 6 | DDR Avalon-MM Port 1 (CPU) correctness | `ddr_arb.sv` | ✅ | 7-test directed TB `hvl/ddr_arb_tb.sv`; both half-word lanes, R/W, round-robin, `avl_ready` stall |
 | 7 | DDR Avalon-MM Port 2 (PCIe DMA) | `ddr_arb.sv`, `fpga_top.sv` | ❌ | Fully stubbed |
 | 8 | PCIe Gen1 ×4 BAR0 loopback (Avalon-ST TLP) | `fpga_top.sv` | ❌ | |
 | 9 | LED heartbeat + status | `fpga_top.sv` | 🔧 | Basic LEDs present |
