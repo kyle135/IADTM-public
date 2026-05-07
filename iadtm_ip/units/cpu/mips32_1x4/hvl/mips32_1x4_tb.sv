@@ -1,0 +1,283 @@
+//---------------------------------------------------------------------------------------
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// File:        mips32_1x4_tb.sv
+// Module:      mips32_1x4_tb
+// Description: Directed testbench for the `mips32_1x4` quad-core MIPS32 complex.
+//
+// Architecture under test:
+//   4x mips32_1 cores, AHB instruction/data arbiters, AHB address decoder.
+//   External AHB ports:
+//     i_*  — instruction bus (→ DDR)
+//     d_*  — data DDR window  (→ DDR)
+//     p_*  — peripheral window
+//
+// This testbench provides:
+//   • A simple AHB slave model that ACKs every transfer in one cycle.
+//   • Clock and reset generation.
+//   • Stimulus that asserts HREADY and injects HRDATA values.
+//
+// Test Plan:
+//   T1: Reset  – all AHB master outputs stable (no X/Z) after reset de-asserts.
+//   T2: Boot   – release reset; HSEL should assert on at least one port
+//                within a bounded window as the cores begin fetching.
+//   T3: Sustained activity – hold HREADY high for 100 cycles; verify the
+//                instruction bus address advances (cores are fetching sequentially).
+//   T4: Wait-state – de-assert i_HREADY for 4 cycles; verify i_HADDR stays
+//                stable (bus stalls correctly).
+//---------------------------------------------------------------------------------------
+`default_nettype none
+`timescale 1ns/1ps
+
+module mips32_1x4_tb;
+
+    //-----------------------------------------------------------------------------------
+    // Parameters
+    //-----------------------------------------------------------------------------------
+    localparam int A = 32;
+    localparam int D = 32;
+    localparam int O = 5;
+
+    // Boot-ROM base / size (matches default decoder map: 0x0000_0000..0x0000_FFFF)
+    localparam logic [A-1:0] BOOT_BASE = 32'h0000_0000;
+    // NOP instruction (MIPS32 SLL $0,$0,0)
+    localparam logic [D-1:0] NOP_INSTR = 32'h0000_0000;
+
+    //-----------------------------------------------------------------------------------
+    // DUT I/O
+    //-----------------------------------------------------------------------------------
+    bit  cpu_clk  = 1'b0;
+    bit  cpu_rstn = 1'b0;
+
+    // Instruction-bus AHB slave model
+    bit  [D-1:0] i_HRDATA  = '0;
+    bit          i_HREADY  = 1'b0;
+
+    // Data DDR AHB slave model
+    bit  [D-1:0] d_HRDATA  = '0;
+    bit          d_HREADY  = 1'b0;
+
+    // Peripheral AHB slave model
+    bit  [D-1:0] p_HRDATA  = '0;
+    bit          p_HREADY  = 1'b0;
+
+    // DUT output ports
+    wire         i_HSEL;
+    wire         i_HWRITE;
+    wire [1:0]   i_HTRANS;
+    wire [2:0]   i_HSIZE;
+    wire [3:0]   i_HPROT;
+    wire [A-1:0] i_HADDR;
+    wire [D-1:0] i_HWDATA;
+
+    wire         d_HSEL;
+    wire         d_HWRITE;
+    wire [1:0]   d_HTRANS;
+    wire [2:0]   d_HSIZE;
+    wire [A-1:0] d_HADDR;
+    wire [D-1:0] d_HWDATA;
+
+    wire         p_HSEL;
+    wire         p_HWRITE;
+    wire [1:0]   p_HTRANS;
+    wire [2:0]   p_HSIZE;
+    wire [A-1:0] p_HADDR;
+    wire [D-1:0] p_HWDATA;
+
+    //-----------------------------------------------------------------------------------
+    // Scorecard
+    //-----------------------------------------------------------------------------------
+    int pass_count = 0;
+    int fail_count = 0;
+
+    //-----------------------------------------------------------------------------------
+    // Clock – 10 ns (100 MHz)
+    //-----------------------------------------------------------------------------------
+    initial forever #5ns cpu_clk = ~cpu_clk;
+
+    //-----------------------------------------------------------------------------------
+    // Timeout guard
+    //-----------------------------------------------------------------------------------
+    initial begin : TIMEOUT
+        #50us;
+        $display("[TIMEOUT] Test timed out at %t", $realtime);
+        $finish;
+    end : TIMEOUT
+
+    //-----------------------------------------------------------------------------------
+    // DUT
+    //-----------------------------------------------------------------------------------
+    mips32_1x4
+    #(  .A ( A ),
+        .D ( D ),
+        .O ( O ))
+    u_dut
+    (   .cpu_clk   ( cpu_clk  ),
+        .cpu_rstn  ( cpu_rstn ),
+        // Instruction bus
+        .i_HSEL    ( i_HSEL   ),
+        .i_HWRITE  ( i_HWRITE ),
+        .i_HTRANS  ( i_HTRANS ),
+        .i_HSIZE   ( i_HSIZE  ),
+        .i_HPROT   ( i_HPROT  ),
+        .i_HADDR   ( i_HADDR  ),
+        .i_HWDATA  ( i_HWDATA ),
+        .i_HRDATA  ( i_HRDATA ),
+        .i_HREADY  ( i_HREADY ),
+        // Data DDR bus
+        .d_HSEL    ( d_HSEL   ),
+        .d_HWRITE  ( d_HWRITE ),
+        .d_HTRANS  ( d_HTRANS ),
+        .d_HSIZE   ( d_HSIZE  ),
+        .d_HADDR   ( d_HADDR  ),
+        .d_HWDATA  ( d_HWDATA ),
+        .d_HRDATA  ( d_HRDATA ),
+        .d_HREADY  ( d_HREADY ),
+        // Peripheral bus
+        .p_HSEL    ( p_HSEL   ),
+        .p_HWRITE  ( p_HWRITE ),
+        .p_HTRANS  ( p_HTRANS ),
+        .p_HSIZE   ( p_HSIZE  ),
+        .p_HADDR   ( p_HADDR  ),
+        .p_HWDATA  ( p_HWDATA ),
+        .p_HRDATA  ( p_HRDATA ),
+        .p_HREADY  ( p_HREADY ));
+
+    //-----------------------------------------------------------------------------------
+    // Simple AHB slave – return NOP on every read, ACK in 1 cycle
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge cpu_clk or negedge cpu_rstn) begin
+        if (!cpu_rstn) begin
+            i_HRDATA <= '0;
+            d_HRDATA <= '0;
+            p_HRDATA <= '0;
+        end else begin
+            // Feed NOPs to instruction port
+            i_HRDATA <= NOP_INSTR;
+            d_HRDATA <= '0;
+            p_HRDATA <= '0;
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Check helpers
+    //-----------------------------------------------------------------------------------
+    task automatic check_defined_bit(input string lbl, input logic val);
+        if ($isunknown(val)) begin
+            $display("[FAIL] %s : X/Z detected @%t", lbl, $realtime);
+            fail_count++;
+        end else begin
+            $display("[PASS] %s : %0b @%t", lbl, val, $realtime);
+            pass_count++;
+        end
+    endtask
+
+    task automatic check_defined_bus(input string lbl, input logic [A-1:0] val);
+        if ($isunknown(val)) begin
+            $display("[FAIL] %s : X/Z in 0x%08h @%t", lbl, val, $realtime);
+            fail_count++;
+        end else begin
+            $display("[PASS] %s : 0x%08h @%t", lbl, val, $realtime);
+            pass_count++;
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // Stimulus
+    //-----------------------------------------------------------------------------------
+    initial begin : STIMULUS
+        $timeformat(-9, 3, " ns");
+        $dumpfile("mips32_1x4.vcd");
+        $dumpvars(0, mips32_1x4_tb);
+
+        // ------------------------------------------------------------------
+        // T1: Hold reset; all AHB outputs must be defined
+        // ------------------------------------------------------------------
+        $display("--- T1: In-reset AHB output stability ---");
+        cpu_rstn  = 1'b0;
+        i_HREADY  = 1'b1;
+        d_HREADY  = 1'b1;
+        p_HREADY  = 1'b1;
+        repeat(10) @(posedge cpu_clk);
+        check_defined_bit("T1_i_HSEL",   i_HSEL);
+        check_defined_bit("T1_i_HWRITE", i_HWRITE);
+        check_defined_bus("T1_i_HADDR",  i_HADDR);
+        check_defined_bit("T1_d_HSEL",   d_HSEL);
+        check_defined_bit("T1_p_HSEL",   p_HSEL);
+
+        // ------------------------------------------------------------------
+        // T2: Release reset; instruction bus should become active
+        // ------------------------------------------------------------------
+        $display("--- T2: Boot – instruction fetch begins ---");
+        cpu_rstn = 1'b1;
+        begin
+            automatic int timeout = 200;
+            automatic bit fetching = 1'b0;
+            for (int i = 0; i < timeout && !fetching; i++) begin
+                @(posedge cpu_clk);
+                if (i_HSEL === 1'b1) fetching = 1'b1;
+            end
+            if (!fetching) begin
+                $display("[FAIL] T2_boot : i_HSEL never asserted in %0d cycles @%t",
+                         timeout, $realtime);
+                fail_count++;
+            end else begin
+                $display("[PASS] T2_boot : i_HSEL asserted @%t", $realtime);
+                pass_count++;
+            end
+        end
+
+        // ------------------------------------------------------------------
+        // T3: Sustained fetching – address advances over 100 cycles
+        // ------------------------------------------------------------------
+        $display("--- T3: Sustained instruction fetch (address advances) ---");
+        begin
+            automatic logic [A-1:0] addr_first, addr_last;
+            @(posedge cpu_clk iff i_HSEL === 1'b1);
+            addr_first = i_HADDR;
+            repeat(100) @(posedge cpu_clk);
+            addr_last = i_HADDR;
+            if (addr_last == addr_first) begin
+                $display("[FAIL] T3_addr_advance : address did not change (0x%08h) @%t",
+                         addr_first, $realtime);
+                fail_count++;
+            end else begin
+                $display("[PASS] T3_addr_advance : 0x%08h → 0x%08h @%t",
+                         addr_first, addr_last, $realtime);
+                pass_count++;
+            end
+        end
+
+        // ------------------------------------------------------------------
+        // T4: Insert wait states on instruction bus – address must stall
+        // ------------------------------------------------------------------
+        $display("--- T4: Wait-state stall ---");
+        begin
+            automatic logic [A-1:0] addr_before_stall;
+            @(posedge cpu_clk iff i_HSEL === 1'b1);
+            addr_before_stall = i_HADDR;
+            i_HREADY = 1'b0;   // assert wait
+            repeat(4) @(posedge cpu_clk);
+            // Address must remain stable while stalled
+            if (i_HADDR !== addr_before_stall) begin
+                $display("[FAIL] T4_stall : address changed during wait-state (0x%08h→0x%08h) @%t",
+                         addr_before_stall, i_HADDR, $realtime);
+                fail_count++;
+            end else begin
+                $display("[PASS] T4_stall : address stable 0x%08h @%t", i_HADDR, $realtime);
+                pass_count++;
+            end
+            i_HREADY = 1'b1;   // release wait
+        end
+
+        // ------------------------------------------------------------------
+        // Summary
+        // ------------------------------------------------------------------
+        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
+        if (fail_count == 0) $display("[TEST] PASSED");
+        else                 $display("[TEST] FAILED");
+        $finish;
+    end : STIMULUS
+
+endmodule : mips32_1x4_tb
+`default_nettype wire
