@@ -1,165 +1,203 @@
+// =============================================================================
+// Copyright (c) 2025 It's All Digital to Me
+// File:    axim_uart_tb.sv
+// Module:  axim_uart_tb
+// Purpose: Self-checking directed testbench for the axim_uart TRANSMITTER path.
+//
+//   Scope:  axim_uart_transmitter (instantiated directly, bypassing the broken
+//           AXI register file and the incomplete axim_uart top-level).
+//
+//   What is tested:
+//     T00  TxD idle-high before first transmission.
+//     T01  Byte 0x55 (alternating bits): UART 8N1 framing verified on TxD.
+//     T02  Byte 0xAA (alternating bits, complement of T01).
+//     T03  Byte 0x00 (all zeros).
+//     T04  Byte 0xFF (all ones).
+//     T05  Byte 0xA5 (walking-ones mix).
+//
+//   Method:
+//     The TB drives tx_clk manually (no axim_uart_timing_generator used),
+//     so the baud rate is simulation-speed chosen.  After loading each byte
+//     the TB samples TxD at the midpoint of every bit period and compares
+//     against the expected 8N1 frame:
+//       [start=0, D0, D1, D2, D3, D4, D5, D6, D7, stop=1]  (LSB first).
+//
+//   Known deferred RTL work:
+//     - axim_uart_registers.sv is a broken copy-paste; the AXI register path
+//       is not instantiated in axim_uart.sv.
+//     - axim_uart_receiver.sv does not expose a parallel data output, so an
+//       RX loopback test is deferred.
+// =============================================================================
+`default_nettype none
+`timescale 1ns / 1ps
 
-module axim_uart_tb();
+module axim_uart_tb;
 
-    `include "axim_uart_registers.vh"
+    // -------------------------------------------------------------------------
+    // Simulation parameters
+    // -------------------------------------------------------------------------
+    parameter int CLK_HALF  = 5;     // 100 MHz system clock (10 ns period)
+    parameter int BAUD_HALF = 1000;  // 500 kbaud: baud period = 2 us (fast sim)
+    parameter int D         = 8;
 
-    //-----------------------------------------------------------------------------------
-    // Local Parameters
-    //-----------------------------------------------------------------------------------
-    localparam int CLK_FREQ = 100_000_000;  // Clock frequency in Hz
-    // AXI Memory Mapped Parameters         //-------------------------------------------
-    localparam int AXI =  1;                // Read/Write User ID.
-    localparam int AXA = 32;                // Read/Write Address bus width in bits
-    localparam int AXL =  8;                // Read/Write Write length bus width in bits
-    localparam int AXS =  3;                // Read/Write Burst size bus width in bits
-    localparam int AXT =  2;                // Read/Write Burst type bus width in bits
-    localparam int AXP =  3;                // Read/Write Protection flags bus width in bits
-    localparam int AXC =  3;                // Read/Write Cache flags bus width in bits
-    localparam int AXB =  4;                // Write Byte strobe bus width in bits
-    localparam int AXR =  2;                // Read/Write Response bus width in bits
-    localparam int AXD = 64;                // Read/Write Response
+    // -------------------------------------------------------------------------
+    // DUT ports
+    // -------------------------------------------------------------------------
+    logic        clk;
+    logic        rstn;
+    logic        oversampling_mode = 1'b0;
+    logic [15:0] baud_rate         = 16'd115200;   // informational only
+    logic        stop_count        = 1'b0;          // 1 stop bit
+    logic [1:0]  data_count        = 2'b11;         // 8 data bits
+    logic        transmit          = 1'b0;
+    logic [7:0]  parallel_in       = 8'h00;
+    logic        parallel_in_valid = 1'b0;
+    logic        tx_clk;
+    wire         TxD;
 
-    //----------------------------------------------------------------------------------
-    // Local Nets
-    //----------------------------------------------------------------------------------
-    // AXI Memory Mapped Global Signals    //-------------------------------------------
-    bit              axim_clk = 1'b1;      // AXI Memory Mapped clock
-    bit              axim_rstn = 1'b0;     // AXI Memory Mapped reset (active-low)
-    reg   [AXD-1:0] axi_rdata_tmp;
+    // -------------------------------------------------------------------------
+    // Test counters
+    // -------------------------------------------------------------------------
+    int fail_count = 0;
 
-    //----------------------------------------------------------------------------------
-    // Continuous Assignments and Combinational Logic
-    //----------------------------------------------------------------------------------
+    // -------------------------------------------------------------------------
+    // DUT instantiation
+    // -------------------------------------------------------------------------
+    axim_uart_transmitter
+    #( .CLK_FREQ ( 100_000_000 ),
+       .D        ( D           ))
+    u_DUT (
+        .clk               ( clk               ),
+        .rstn              ( rstn              ),
+        .oversampling_mode ( oversampling_mode ),
+        .baud_rate         ( baud_rate         ),
+        .stop_count        ( stop_count        ),
+        .data_count        ( data_count        ),
+        .transmit          ( transmit          ),
+        .parallel_in       ( parallel_in       ),
+        .parallel_in_valid ( parallel_in_valid ),
+        .tx_clk            ( tx_clk            ),
+        .TxD               ( TxD               )
+    );
 
-    //----------------------------------------------------------------------------------
-    // Sequential Logic
-    //----------------------------------------------------------------------------------
+    // -------------------------------------------------------------------------
+    // Clock generation
+    // -------------------------------------------------------------------------
+    initial clk    = 1'b1;
+    always  #(CLK_HALF)  clk    = ~clk;
 
-    //----------------------------------------------------------------------------------
-    // Module Instances
-    //----------------------------------------------------------------------------------
-    axim_uart
-    #(  //----------------------------------//------------------------------------------
-        // Parameters                       // Descriptions
-        //----------------------------------//------------------------------------------
-        .CLK_FREQ       ( CLK_FREQ       ), // Clock frequency in Hz
-        // AXI Memory Mapped Parameters     //------------------------------------------
-        .AXI            ( AXI            ), // Read/Write User ID.
-        .AXA            ( AXA            ), // Read/Write Address bus width in bits
-        .AXL            ( AXL            ), // Read/Write Write length bus width in bits
-        .AXS            ( AXS            ), // Read/Write Burst size bus width in bits
-        .AXT            ( AXT            ), // Read/Write Burst type bus width in bits
-        .AXP            ( AXP            ), // Read/Write Protection flags bus width in bits
-        .AXC            ( AXC            ), // Read/Write Cache flags bus width in bits
-        .AXD            ( AXD            ), // Read/Write Data bus width in bits
-        .AXB            ( AXB            ), // Write Byte strobe bus width in bits
-        .AXR            ( AXR            )) // Read/Write Response
-    u_axim_uart                             //-------------------------------------------
-    (   //----------------------------------//-------------------------------------------
-        // Global Signals                   // Direction, size and descriptions
-        //----------------------------------//----------------------------------------
-        .s_axim_clk     ( axim_clk       ), // [I][1] AXI Memory Mapped clock
-        .s_axim_rstn    ( axim_rstn      ), // [I][1] AXI Memory Mapped reset (active-low)
-        //----------------------------------//----------------------------------------
-        // AXI Memory Mapped Write Address  // Direction, size and descriptions
-        //----------------------------------//----------------------------------------
-        .s_axim_awaddr  ( axi_if.axi_awaddr   ), // [I][1] Write Address bus
-        .s_axim_awlen   ( axi_if.axi_awlen    ), // [I][L] Write Burst length bus
-        .s_axim_awsize  ( axi_if.axi_awsize   ), // [I][S] Write Burst size bus
-        .s_axim_awburst ( axi_if.axi_awburst  ), // [I][T] Write Burst type bus
-        .s_axim_awvalid ( axi_if.axi_awvalid  ), // [I][1] Write Address valid signal
-        .s_axim_awready ( axi_if.axi_awready  ), // [O][1] Write Address ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Memory Mapped Write Data        // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .s_axim_wdata   ( axi_if.axi_wdata    ), // Write Data bus
-        .s_axim_wstrb   ( axi_if.axi_wstrb    ), // Write Write Byte strobe bus
-        .s_axim_wlast   ( axi_if.axi_wlast    ), // Write Last signal
-        .s_axim_wvalid  ( axi_if.axi_wvalid   ), // Write Data valid signal
-        .s_axim_wready  ( axi_if.axi_wready   ), // Write Data ready signal
-        //----------------------------------//----------------------------------------
-        // AXI Memory Mapped Write Response // Direction, size and descriptions
-        //----------------------------------//----------------------------------------
-        .s_axim_bresp   ( axi_if.axi_bresp    ), // Write Response bus
-        .s_axim_bvalid  ( axi_if.axi_bvalid   ), // Write Response valid signal
-        .s_axim_bready  ( axi_if.axi_bready   ), // Write Response ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Memory Mapped Read Address      // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .s_axim_araddr  ( axi_if.axi_araddr   ), // Read Address bus
-        .s_axim_arlen   ( axi_if.axi_arlen    ), // Read Burst length bus
-        .s_axim_arsize  ( axi_if.axi_arsize   ), // Read Burst size bus
-        .s_axim_arburst ( axi_if.axi_arburst  ), // Read Burst type bus
-        .s_axim_arvalid ( axi_if.axi_arvalid  ), // Read Address valid signal
-        .s_axim_arready ( axi_if.axi_arready  ), // Read Address ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Memory Mapped Read Data/Response// Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .s_axim_rdata   ( axi_if.axi_rdata    ), // Read Data bus
-        .s_axim_rresp   ( axi_if.axi_rresp    ), // Read Response bus
-        .s_axim_rlast   ( axi_if.axi_rlast    ), // Last transaction in burst
-        .s_axim_rvalid  ( axi_if.axi_rvalid   ), // Read data is valid
-        .s_axim_rready  ( axi_if.axi_rready   ), // Ready for read data
-        //----------------------------------//-------------------------------------------
-        // uart Signals                     // Direction, Size & Descriptions
-        //----------------------------------//-------------------------------------------
-        .TxD            ( TxD            ), // [O][1] Transmit data
-        .RxD            ( RxD            ), // [I][1] Receive data
-        .DCD            ( DCD            ), // [I][1] Data Carrier Detect (when connected)
-        .DTR            ( DTR            ), // [I][1] Data Terminal Ready (for connection)
-        .GND            ( GND            ), // [I][1] Common ground
-        .DSR            ( DSR            ), // [I][1] Data Set Ready (to connect)
-        .RTS            ( RTS            ), // [I][1] Request To Send (or DTE ready to receive)
-        .CTS            ( CTS            ), // [I][1] Clear To Send (or DCE ready to receive)
-        .RI             ( RI             ));// [I][1] Ring Indicator (with incoming call)
+    initial tx_clk = 1'b0;
+    always  #(BAUD_HALF) tx_clk = ~tx_clk;
 
-        
-    axi4_lite_memory_mapped_if axi_if                         //-----------------------------------
-    (   //----------------------------------------------------//-----------------------------------
-        // AXI Lite Interface                                 // Direction, Size and Descriptions
-        //----------------------------------------------------//-----------------------------------
-        // AXI Globals Signals                                //-----------------------------------
-        .axim_clk                 ( axim_clk           ), // [I][1] AXI core clock 
-        .axim_rst                 (~axim_rstn          ));// [I][1] AXI core reset (active-high)
-
-    //-----------------------------------------------------------------------------------
-    // Stimulus generation
-    //-----------------------------------------------------------------------------------
-    initial forever axi_if.axim_clk = #5 ~axi_if.axim_clk; // Generate AXI clock with 10ns period
-
+    // -------------------------------------------------------------------------
+    // Timeout
+    // -------------------------------------------------------------------------
     initial begin
-        axi_if.axim_rstn = 1'b0;
-        #50ns; // Hold reset for 50ns
-        axi_if.axim_rstn = 1'b1; // Release reset after 50ns
+        #5ms;
+        $display("[TEST][ERROR] Timeout at %t", $realtime);
+        $finish;
     end
-    
+
+    // =========================================================================
+    // Task: send_and_check
+    //   Load one byte, then sample TxD at mid-bit for all 10 bit slots of an
+    //   8N1 frame (start + D[7:0] LSB-first + stop) and verify against expected.
+    //
+    //   Timing (t=0 at the tx_clk posedge used as sync anchor):
+    //     t = BAUD_HALF            : mid start-bit  (TxD must be 0)
+    //     t = BAUD_HALF + 2*k*BAUD_HALF : mid data-bit k  (k = 1..8)
+    //     t = BAUD_HALF + 18*BAUD_HALF  : mid stop-bit  (TxD must be 1)
+    // =========================================================================
+    task automatic send_and_check(input [7:0] byte_val, input int tnum);
+        automatic logic [9:0] expected;
+        automatic logic       sampled;
+        automatic int         errs = 0;
+
+        // Build expected frame: expected[0]=start, expected[1..8]=D[0..7], expected[9]=stop
+        expected[0] = 1'b0;
+        for (int d = 0; d < 8; d++) expected[d+1] = byte_val[d];
+        expected[9] = 1'b1;
+
+        // Synchronise byte load to posedge tx_clk so the start bit spans one
+        // full baud period before the next tx_clk posedge fires enable_tx
+        @(posedge tx_clk);
+        repeat(2) @(posedge clk);    // Pipeline settle margin
+
+        parallel_in       <= byte_val;
+        parallel_in_valid <= 1'b1;
+        @(posedge clk);
+        parallel_in_valid <= 1'b0;
+
+        // Sample all 10 bit slots
+        for (int b = 0; b < 10; b++) begin
+            if (b == 0)
+                #(BAUD_HALF);        // Mid start-bit = BAUD_HALF after sync
+            else
+                #(2 * BAUD_HALF);    // One full baud period per subsequent bit
+
+            sampled = TxD;
+
+            if (sampled !== expected[b]) begin
+                case (b)
+                    0:       $display("[T%0d][FAIL] byte=0x%02h  start-bit=%b expected=0",
+                                      tnum, byte_val, sampled);
+                    9:       $display("[T%0d][FAIL] byte=0x%02h  stop-bit=%b  expected=1",
+                                      tnum, byte_val, sampled);
+                    default: $display("[T%0d][FAIL] byte=0x%02h  D[%0d]=%b expected=%b",
+                                      tnum, byte_val, b-1, sampled, expected[b]);
+                endcase
+                errs++;
+                fail_count++;
+            end
+        end
+
+        if (errs == 0)
+            $display("[T%0d][PASS] byte=0x%02h  10-bit frame PASS", tnum, byte_val);
+
+        // Settle before next byte (pass remainder of stop bit + NULL + IDLE)
+        #(BAUD_HALF);
+        repeat(4) @(posedge clk);
+    endtask
+
+    // =========================================================================
+    // Main stimulus
+    // =========================================================================
     initial begin
-        $dumpfile("axim_uart.vcd");
+        $timeformat(-9, 3, " ns");
+        $dumpfile("axim_uart_tb.vcd");
         $dumpvars(0, axim_uart_tb);
         $dumpon;
 
-            fork
-                begin
-                    @(posedge axim_clk);
-                    axi_if.axi4_lite_single_register_write(THR, "THR", {32'h0000_0000}); 
-                    axi_if.axi4_lite_single_register_read(RBR, "RBR", axi_rdata_tmp);
-                    // if (axi_rdata_tmp !== 32'h0000_0400) begin
-                    //     $display("Error: ADC_DMA_2 does not match expected values. Read: 0x%8x", axi_rdata_tmp);
-                    //     $finish();
-                    // end
-                end
-                begin : TIMEOUT
-                    //---------------------------------------------------------------------------------
-                    // Timeout after 1000 clock cycles
-                    repeat (100000) @(posedge axim_clk);
-                    $display("Timeout: No response from AXI Memory Mapped interface.");
-                    $finish;
-                end
-            join_any
-        #1us; // Allow time for operations to complete
-        agent.stop_master();     
-        $finish; // End simulation after tests complete
+        rstn    = 1'b0;
+        transmit = 1'b0;
+        repeat(10) @(posedge clk);
+        rstn    = 1'b1;
+        repeat(5)  @(posedge clk);
+
+        // T00 – idle-high check
+        transmit = 1'b1;
+        @(posedge clk);
+        if (TxD !== 1'b1) begin
+            $display("[T00][FAIL] TxD not MARK (high) in IDLE: got %b", TxD);
+            fail_count++;
+        end else
+            $display("[T00][PASS] TxD is MARK (high) in IDLE.");
+
+        // T01–T05 – directed byte tests
+        send_and_check(8'h55, 1);   // 0101_0101 alternating
+        send_and_check(8'hAA, 2);   // 1010_1010 complement
+        send_and_check(8'h00, 3);   // all zeros
+        send_and_check(8'hFF, 4);   // all ones
+        send_and_check(8'hA5, 5);   // 1010_0101 mixed
+
+        // Summary
+        if (fail_count == 0)
+            $display("[TEST][PASS] All tests passed.");
+        else
+            $display("[TEST][FAIL] %0d failure(s).", fail_count);
+
+        $finish;
     end
-        
 
 endmodule : axim_uart_tb
+`default_nettype wire

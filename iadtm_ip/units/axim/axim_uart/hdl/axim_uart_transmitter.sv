@@ -64,7 +64,7 @@ module axim_uart_transmitter
     reg         enable_posi;                        // Enable Parallel to serial conversion
     state_t     state_c;                            // Next state
     state_t     state_r;                            // Current state
-    reg         data_count_r;                       // Data bit counter
+    reg  [2:0]  data_count_r;                       // Data bit counter (counts down from 4+data_count)
     reg         stop_count_r;                       // Stop bit counter
     wire        parallel_in_ready;                  // Parallel input data ready
     wire        serial_out;
@@ -75,63 +75,62 @@ module axim_uart_transmitter
     assign clk_positive_edge_detect = tx_clk & ~tx_clk_r; // Rising edge detect
     assign clk_negative_edge_detect = ~tx_clk & tx_clk_r; // Falling edge detect
     assign enable_tx = clk_positive_edge_detect & transmit;
-    assign enable_posi = clk_positive_edge_detect;  
 
-    always @*
+    always @* begin
+        // Defaults — UART line idles HIGH (mark); no P2S shift
+        TxD         = 1'b1;
+        enable_posi = 1'b0;
+        state_c     = state_r;
         case(state_r)
             IDLE: begin
-                TxD = 1'b0;
+                TxD         = 1'b1;   // Idle / mark
                 enable_posi = 1'b0;
-                if (transmit & parallel_in_ready & parallel_in_valid) begin
+                if (transmit & parallel_in_ready & parallel_in_valid)
                     state_c = START;
-                end
-                else begin
+                else
                     state_c = IDLE;
-                end
             end
             START: begin
-                TxD = 1'b1;
+                TxD = 1'b0;           // Start bit is LOW (space)
                 if (enable_tx) begin
-                    enable_posi = 1'b1;
+                    enable_posi = 1'b1;  // Prime P2S with first bit
                     state_c = DATA;
-                end
-                else begin
-
+                end else begin
                     state_c = START;
                 end
             end
             DATA: begin
-                TxD = serial_out;
-                if (enable_tx & (data_count_r == 0)) begin
-                    enable_posi = 1'b0;
+                TxD         = serial_out;
+                enable_posi = enable_tx;  // Shift P2S on each baud clock
+                if (enable_tx & (data_count_r == 3'd0))
                     state_c = STOP;
-                end
-                else begin
+                else
                     state_c = DATA;
-                end
             end
             PARITY: begin
-                TxD = serial_out;
-                if (enable_tx) begin
+                TxD         = serial_out;
+                enable_posi = 1'b0;
+                if (enable_tx)
                     state_c = STOP;
-                end
-                else begin
+                else
                     state_c = PARITY;
-                end
             end
             STOP: begin
-                TxD = 1'b1;
-                if (enable_tx & (stop_count_r == 0)) begin
+                TxD = 1'b1;           // Stop bit is HIGH (mark)
+                if (enable_tx & (stop_count_r == 1'b0))
                     state_c = NULL;
-                end
-                else begin
+                else
                     state_c = STOP;
-                end
             end
             NULL: begin
+                TxD     = 1'b1;
+                state_c = IDLE;
+            end
+            default: begin
                 state_c = IDLE;
             end
         endcase
+    end
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
@@ -147,13 +146,15 @@ module axim_uart_transmitter
         else begin
             tx_clk_r <= tx_clk;
 
-            if (state_r == IDLE) begin                
-                data_count_r <= data_count;
+            if (state_r == IDLE) begin
+                // data_count[1:0] = 0..3 encodes 5..8 data bits; load as
+                // count-down value (4..7) so that 0 signals last bit sent.
+                data_count_r <= {1'b0, data_count} + 3'd4;
                 stop_count_r <= stop_count;
-            end else if (state_r == DATA & enable_tx) begin
-                data_count_r <= data_count - 1;
-            end else if (state_r == STOP & enable_tx) begin
-                stop_count_r <= stop_count - 1;
+            end else if (state_r == DATA && enable_tx) begin
+                data_count_r <= data_count_r - 3'd1;
+            end else if (state_r == STOP && enable_tx) begin
+                stop_count_r <= stop_count_r - 1'b1;
             end
 
             state_r <= state_c;
