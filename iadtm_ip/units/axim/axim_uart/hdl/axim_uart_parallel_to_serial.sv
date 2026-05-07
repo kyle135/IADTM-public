@@ -36,50 +36,32 @@ module axim_uart_parallel_to_serial
 
     reg [D-1:0] parallel_in_r;
 
-    always@(posedge clk, negedge rstn)
+    always@(posedge clk, negedge rstn) begin
         if (~rstn) begin
-            // Serial
-            serial_out_valid <= 1'b0;
-            serial_out <= 1'b0;
-            // Parallel
-            parallel_in_ready <= 1'b0;
-            parallel_in_r <= parallel_in;            
+            serial_out_valid  <= 1'b0;
+            serial_out        <= 1'b0;
+            parallel_in_ready <= 1'b1;  // FIX: reset HIGH so transmitter can start
+            parallel_in_r     <= '0;
         end
-
-        else if (parallel_in_valid) begin
-            // Serial
-            serial_out_valid <= 1'b0;
-            serial_out <= 1'b0;            
-            // Parallel
+        else if (parallel_in_valid && parallel_in_ready) begin
+            // Load new byte; mark not-ready while serialising
+            serial_out_valid  <= 1'b0;
+            serial_out        <= 1'b0;
             parallel_in_ready <= 1'b0;
-            parallel_in_r <= parallel_in;
+            parallel_in_r     <= parallel_in;
         end
-        else if (~parallel_in_ready & serial_out_ready) begin
-            // Serial
-            serial_out_valid <= 1'b0;
-            serial_out <= parallel_in_r[0]; // Output the least significant bit first
-            // Parallel
-            parallel_in_ready <= 1'b0;
-
-        end else if (serial_out_ready) begin
-            // Serial
-            serial_out <= parallel_in_r[0];
-            // If the serial output is ready, shift the next bit
-
-
-            parallel_in_r <= {1'b0, parallel_in_r[D-1:1]};
-            
-        end else if (~parallel_in_valid
-    && serial_out_ready) begin
-        // Shift the parallel input data to the serial output
-        serial_out <= parallel_in[0]; // Output the least significant bit first
-        // Shift the data for the next clock cycle
-        
-    end else begin
-        // Maintain the current state if not valid or ready
-        serial_out <= serial_out;
+        else if (!parallel_in_ready && serial_out_ready) begin
+            // FIX: output LSB, shift, restore ready for subsequent shifts
+            serial_out        <= parallel_in_r[0];
+            parallel_in_r     <= {1'b0, parallel_in_r[D-1:1]};
+            parallel_in_ready <= 1'b1;
+        end
+        else if (serial_out_ready) begin
+            // Shift out next bit (parallel_in_ready is already 1 here)
+            serial_out        <= parallel_in_r[0];
+            parallel_in_r     <= {1'b0, parallel_in_r[D-1:1]};
+        end
     end
-
 
 endmodule : axim_uart_parallel_to_serial
 `default_nettype wire
