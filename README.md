@@ -73,29 +73,9 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 ## 1. Empty / Skeleton Files — Need Implementation
 
-The vast majority of items previously listed here gained real bodies during the
-0.5/0.6 commit batches. The remaining truly-empty files are concentrated in
-`basic_combinational_logic/unary` (the seven `behavioral_unary_*.sv` operators
-exist as 0-byte stubs) and one graphics skeleton.
-
 | Priority | Unit | File | Notes |
 |----------|------|------|-------|
-| P2 | `basic_combinational_logic/unary` | `behavioral_unary_and.sv`, `behavioral_unary_nand.sv`, `behavioral_unary_nor.sv`, `behavioral_unary_nxor.sv`, `behavioral_unary_or.sv`, `behavioral_unary_xnor.sv`, `behavioral_unary_xor.sv` | All seven files are 0 bytes — implement reduction operators with the existing logical-gate pattern |
 | P2 | `graphics/sprite_engine` | `sprite_engine.sv` | 29-line skeleton stub committed in `28da457`; needs body + connection to graphics pipeline |
-
-The following entries from earlier revisions are now resolved (kept here briefly
-for traceability):
-
-- `axim/axim_gpio/gpio_controller.sv` — body present (162 lines).
-- `display/hdmi/hdmi.sv` — body present (137 lines); TMDS pipeline still needs vendor SerDes.
-- `display/display_port/display_port.sv` — body present (245 lines); link training is the remaining gap.
-- `display/vga/{vga_controller,vga_syn_counters,vga_pixel_ram}.sv` — bodies present; `vga_syn_counters` directed TB landed in Rev 0.6.
-- `crypto/crc/crc.sv` — body present (107 lines).
-- `crypto/sha256_hmac/sha256_hmac.sv` — body present (145 lines); end-to-end NIST-vector verification remains.
-- `avalon/avalon_memory_mapped/hdl/avalon_memory_mapped.sv` — 106 lines.
-- `avalon/avalon_stream/hdl/avalon_stream.sv` — 116 lines.
-- `ethernet/hdl/ethernet_mac.sv` — 286 lines; standalone directed TB landed in Rev 0.6.
-- `fifo/fifo_read_buffer` — directory and placeholder files removed (Rev 0.3 cleanup).
 
 ---
 
