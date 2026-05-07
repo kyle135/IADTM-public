@@ -68,6 +68,7 @@ module periph_top
     //-------------------------------//------------------------------------------------
     output wire         uart0_txd,   // UART0 serial transmit
     input  wire         uart0_rxd,   // UART0 serial receive
+    output wire         uart0_irq,   // UART0 RX interrupt (level, active high; rx_irq_en & rx_valid)
     //-------------------------------//------------------------------------------------
     // Timer0                        // Descriptions
     //-------------------------------//------------------------------------------------
@@ -249,7 +250,8 @@ module periph_top
         end
     end
 
-    assign uart0_txd = tx_out_r;
+    assign uart0_txd  = tx_out_r;
+    assign uart0_irq  = uart0_ctrl_r[0] & rx_valid_r;  // rx_irq_en & rx received
 
     //-------------------------------------------------------------------------
     // RX state machine — center-sample 8N1
