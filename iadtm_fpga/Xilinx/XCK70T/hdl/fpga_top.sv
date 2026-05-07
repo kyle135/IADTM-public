@@ -88,7 +88,12 @@ module fpga_top
     output wire        led_red2,            // DIP LEDs, active low
     output wire        led_yellow2,         // DIP LEDs, active low
     input  wire        sw1,                 // DIP switch 1 (D19)
-    input  wire        sw2                  // DIP switch 2 (C19) — MIG sys_rst
+    input  wire        sw2,                 // DIP switch 2 (C19) — MIG sys_rst
+    //--------------------------------------//-------------------------------------------
+    // UART0 (from periph_top)              // Descriptions
+    //--------------------------------------//-------------------------------------------
+    output wire        uart0_txd,           // UART0 serial transmit (assign pin in XDC)
+    input  wire        uart0_rxd            // UART0 serial receive  (assign pin in XDC)
 );
 
     //-----------------------------------------------------------------------------------
@@ -177,15 +182,44 @@ module fpga_top
     wire [31:0] cpu_p_HWDATA;
     wire [31:0] cpu_p_HRDATA;
     wire        cpu_p_HREADY;
-    // Peripheral external I/O (no top-level ports yet; tied off internally)
-    wire [31:0] gpio_out;                       // GPIO output data (unused)
-    wire [31:0] gpio_oe;                        // GPIO output enable (unused)
+    // Peripheral external I/O
+    wire [31:0] gpio_out;                       // GPIO output data (unrouted)
+    wire [31:0] gpio_oe;                        // GPIO output enable (unrouted)
     wire [31:0] gpio_in;                        // GPIO input data
-    wire        uart0_txd;                      // UART0 TXD (unused)
-    wire        uart0_rxd;                      // UART0 RXD
-    wire        timer0_irq;                     // Timer0 interrupt (unused)
-    assign gpio_in   = 32'd0;                   // No GPIO inputs connected
-    assign uart0_rxd = 1'b1;                    // UART idle line
+    wire        timer0_irq;                     // Timer0 interrupt (unrouted — no IRQ ctrl yet)
+    wire        uart0_irq;                      // UART0 RX interrupt (unrouted — no IRQ ctrl yet)
+    assign gpio_in = 32'd0;                     // No GPIO pads connected yet
+    // uart0_txd and uart0_rxd are top-level ports — see port list above
+
+    //-----------------------------------------------------------------------------------
+    // Instruction-bus Boot ROM mux
+    //   Accesses to 0x1FC0_0000..0x1FCF_FFFF → boot_rom_ahb (single-cycle, HREADY=1)
+    //   All other instruction fetches        → ddr_arb Port 0 (DDR)
+    //-----------------------------------------------------------------------------------
+    wire [31:0] ddr_instr_HRDATA;               // DDR arbiter instruction read data
+    wire        ddr_instr_HREADY;               // DDR arbiter instruction ready
+    wire [31:0] boot_instr_HRDATA;              // Boot ROM instruction read data
+    wire        i_boot_live;                    // Address phase: boot ROM selected
+    reg         i_boot_dp = 1'b0;              // Data phase:   boot ROM was selected
+    assign i_boot_live = cpu_i_HSEL && cpu_i_HTRANS[1] && (cpu_i_HADDR[31:16] == 16'h1FC0);
+    always @(posedge cpu_clk or negedge cpu_rstn) begin
+        if (!cpu_rstn)         i_boot_dp <= 1'b0;
+        else if (cpu_i_HREADY) i_boot_dp <= i_boot_live;
+    end
+    assign cpu_i_HRDATA = i_boot_dp ? boot_instr_HRDATA : ddr_instr_HRDATA;
+    assign cpu_i_HREADY = i_boot_dp ? 1'b1              : ddr_instr_HREADY;
+
+    //-----------------------------------------------------------------------------------
+    // PCIe clock-domain reset synchronizer (2-FF, synchronised to pcie_user_clk)
+    // CDC: pcie_user_reset (async assert, async deassert from PCIe IP)
+    //      → pcie_rstn_sync → pcie_rstn (synchronous deassert in pcie_user_clk domain)
+    //-----------------------------------------------------------------------------------
+    reg  [1:0] pcie_rstn_sync = 2'b00;
+    always @(posedge pcie_user_clk or posedge pcie_user_reset) begin
+        if (pcie_user_reset) pcie_rstn_sync <= 2'b00;
+        else                 pcie_rstn_sync <= {pcie_rstn_sync[0], 1'b1};
+    end
+    wire pcie_rstn = pcie_rstn_sync[1];         // Synchronised active-low PCIe reset
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -496,15 +530,15 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         // Port 0 — CPU AHB Instruction-Bus            // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .instr_HSEL         ( cpu_i_HSEL            ), // [I][ 1] Select
+        .instr_HSEL         ( cpu_i_HSEL && (cpu_i_HADDR[31:16] != 16'h1FC0) ), // [I][ 1] Select (boot ROM range excluded)
         .instr_HWRITE       ( cpu_i_HWRITE          ), // [I][ 1] Write enable (always 0)
         .instr_HTRANS       ( cpu_i_HTRANS          ), // [I][ 2] Transfer type
         .instr_HSIZE        ( cpu_i_HSIZE           ), // [I][ 3] Transfer size
         .instr_HPROT        ( cpu_i_HPROT           ), // [I][ 4] Protection control
         .instr_HADDR        ( cpu_i_HADDR           ), // [I][32] Fetch address
         .instr_HWDATA       ( cpu_i_HWDATA          ), // [I][32] Write data (unused)
-        .instr_HRDATA       ( cpu_i_HRDATA          ), // [O][32] Instruction word
-        .instr_HREADY       ( cpu_i_HREADY          ), // [O][ 1] Fetch complete
+        .instr_HRDATA       ( ddr_instr_HRDATA      ), // [O][32] Instruction word
+        .instr_HREADY       ( ddr_instr_HREADY      ), // [O][ 1] Fetch complete
         //----------------------------------------------//-------------------------------
         // Port 1 — CPU AHB Data-Bus                   // Direction, Size and Description
         //----------------------------------------------//-------------------------------
@@ -577,16 +611,36 @@ module fpga_top
         .gpio_out   ( gpio_out          ), // [O][32] GPIO output data
         .gpio_oe    ( gpio_oe           ), // [O][32] GPIO output enable
         .gpio_in    ( gpio_in           ), // [I][32] GPIO input data
-        .uart0_txd  ( uart0_txd         ), // [O][ 1] UART0 TXD
-        .uart0_rxd  ( uart0_rxd         ), // [I][ 1] UART0 RXD
-        .timer0_irq ( timer0_irq        )  // [O][ 1] Timer0 interrupt
+        .uart0_txd  ( uart0_txd         ), // [O][ 1] UART0 TXD (top-level port)
+        .uart0_rxd  ( uart0_rxd         ), // [I][ 1] UART0 RXD (top-level port)
+        .uart0_irq  ( uart0_irq         ), // [O][ 1] UART0 RX interrupt (unrouted)
+        .timer0_irq ( timer0_irq        )  // [O][ 1] Timer0 interrupt (unrouted)
+    );
+
+    // Instruction-bus Boot ROM (serves 0x1FC0_0000..0x1FCF_FFFF for CPU instruction fetches)
+    // The CPU's i_* bus mux (above) routes these fetches here instead of to ddr_arb.
+    boot_rom_ahb #(
+        .A        ( 32             ),
+        .D        ( 32             ),
+        .HEX_FILE ( "boot_rom.hex" )
+    ) u_boot_rom_instr (
+        .clk    ( cpu_clk           ),
+        .rstn   ( cpu_rstn          ),
+        .HSEL   ( i_boot_live       ),   // Active only when boot ROM range is addressed
+        .HWRITE ( cpu_i_HWRITE      ),
+        .HTRANS ( cpu_i_HTRANS      ),
+        .HSIZE  ( cpu_i_HSIZE       ),
+        .HADDR  ( cpu_i_HADDR       ),
+        .HWDATA ( cpu_i_HWDATA      ),
+        .HRDATA ( boot_instr_HRDATA ),
+        .HREADY (                   )    // Always 1; cpu_i_HREADY mux handles this
     );
 
     // 4-core MIPS32 CPU Complex
     // Memory map (data bus decoder, inside mips32_1x4):
-    //   0x0000_0000..0x0000_FFFF  Boot ROM    64 KB (internal NOP stub)
+    //   0x1FC0_0000..0x1FCF_FFFF  Boot ROM    64 KB (boot_rom.hex — UART banner + DDR probe)
     //   0x1000_0000..0x1000_FFFF  Peripherals 64 KB (p_* port)
-    //   0x8000_0000..0x8FFF_FFFF  DDR2       256 MB (d_* port → AHB-to-MIG bridge stub)
+    //   0x8000_0000..0x8FFF_FFFF  DDR2       256 MB (d_* port → AHB-to-MIG bridge)
     mips32_1x4 #(
         //-------------------------------//--------------------------------------------------
         // Parameters                    // Descriptions

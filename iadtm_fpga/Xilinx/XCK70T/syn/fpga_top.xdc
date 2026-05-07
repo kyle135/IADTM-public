@@ -284,6 +284,16 @@ set_false_path -to [get_ports {{led_smd[*]} led_red1 led_yellow1 led_red2 led_ye
 set_clock_groups -asynchronous -group [get_clocks sys_clk_50m] -group [get_clocks {sys_clk_200m mig_idelay_refclk}] -group [get_clocks pcie_refclk] -group [get_clocks sfp_refclk]
 
 ## ============================================================
+## UART0 — J9 Expansion Connector (L24=TXD, M24=RXD, LVCMOS33)
+## ============================================================
+set_property PACKAGE_PIN L24 [get_ports uart0_txd]
+set_property PACKAGE_PIN M24 [get_ports uart0_rxd]
+set_property IOSTANDARD LVCMOS33 [get_ports uart0_txd]
+set_property IOSTANDARD LVCMOS33 [get_ports uart0_rxd]
+set_false_path -from [get_ports uart0_rxd]
+set_false_path -to   [get_ports uart0_txd]
+
+## ============================================================
 ## End of constraints
 ## ============================================================
 
