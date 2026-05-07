@@ -1,0 +1,304 @@
+// IADTM Boot ROM — MIPS32 big-endian machine code
+// Reset entry: physical 0x1FC0_0000 / kseg1 virtual 0xBFC0_0000
+//
+// Firmware layout (word offsets):
+//   0x000  J _start (word 9)                      — skip putchar helper
+//   0x001  NOP
+//   0x002  putchar: wait for tx_idle, write char   — called via JAL 0xBFC00008
+//   0x009  _start: init $t0=PERI_BASE, $s0=DDR_BASE, print banner "IADTM v0.10\r\n"
+//   0x032  DDR probe: write 0x5A5A5A5A to DDR[0], read back, compare
+//   0x038  Print "DDR OK\r\n", spin
+//   0x052  ddr_fail: print "DDR FAIL\r\n", spin
+//
+// Register usage:
+//   $t0 = 0x1000_0000 (PERI_BASE — physical address of peripheral bus window)
+//   $s0 = 0x8000_0000 (DDR_BASE  — physical address of DDR window)
+//   $a0 = character to print (argument to putchar)
+//   $ra = return address (set by JAL)
+//   $t1,$t2,$t3 = scratch
+//
+// UART register offsets from PERI_BASE:
+//   +0x40 UART_DATA  (W=TX byte, R=RX byte)
+//   +0x44 UART_STAT  bit0=tx_idle, bit1=rx_valid
+//
+// Encoding reference (MIPS32 big-endian):
+//   LUI   rt, imm         : [001111][00000][rt  ][imm16]
+//   ORI   rt, rs, imm     : [001101][rs   ][rt  ][imm16]
+//   ADDIU rt, rs, imm     : [001001][rs   ][rt  ][imm16]
+//   LW    rt, off(base)   : [100011][base ][rt  ][off16]
+//   SW    rt, off(base)   : [101011][base ][rt  ][off16]
+//   ANDI  rt, rs, imm     : [001100][rs   ][rt  ][imm16]
+//   BEQ   rs, rt, off     : [000100][rs   ][rt  ][off16]  (off = words from PC+4)
+//   BNE   rs, rt, off     : [000101][rs   ][rt  ][off16]
+//   JAL   target          : [000011][target26]
+//   JR    rs              : [000000][rs][00000][00000][00000][001000]
+//   J     target          : [000010][target26]
+//   NOP                   : 0x00000000
+
+// -----------------------------------------------------------------------
+// Word 0: J _start → J 0xBFC00024  target = (0xBFC00024>>2)&0x3FFFFFF = 0x03F00009
+0BF00009
+// Word 1: NOP
+00000000
+
+// -----------------------------------------------------------------------
+// putchar (word 2 = 0xBFC00008): wait for UART tx_idle, then write character
+// JAL target for callers: (0xBFC00008>>2)&0x3FFFFFF = 0x03F00002 → 0x0FF00002
+// -----------------------------------------------------------------------
+// Word 2: LW $t1, 0x44($t0)   → UART_STAT; $t1=$9, $t0=$8, base=$8, off=0x44
+//         [100011][01000][01001][0000000001000100] = 0x8D090044
+8D090044
+// Word 3: ANDI $t1, $t1, 0x1  → isolate tx_idle (bit0)
+//         [001100][01001][01001][0000000000000001] = 0x31290001
+31290001
+// Word 4: BEQ $t1, $zero, -3  → loop back to word 2 if not idle; off=0xFFFD
+//         [000100][01001][00000][1111111111111101] = 0x1120FFFD
+1120FFFD
+// Word 5: NOP (branch delay slot)
+00000000
+// Word 6: SW $a0, 0x40($t0)   → UART_DATA; $a0=$4, base=$8, off=0x40
+//         [101011][01000][00100][0000000001000000] = 0xAD040040
+AD040040
+// Word 7: JR $ra              → return; $ra=$31
+//         [000000][11111][00000][00000][00000][001000] = 0x03E00008
+03E00008
+// Word 8: NOP (branch delay slot)
+00000000
+
+// -----------------------------------------------------------------------
+// _start (word 9 = 0xBFC00024)
+// -----------------------------------------------------------------------
+// Word 9:  LUI $t0, 0x1000   → $t0 = 0x1000_0000 (PERI_BASE)
+//          [001111][00000][01000][0001000000000000] = 0x3C081000
+3C081000
+// Word 10: LUI $s0, 0x8000   → $s0 = 0x8000_0000 (DDR_BASE)
+//          [001111][00000][10000][1000000000000000] = 0x3C108000
+3C108000
+
+// --- Print banner "IADTM v0.10\r\n" ---
+// Word 11: ADDIU $a0, $zero, 0x49  ('I')
+24040049
+// Word 12: JAL putchar  [000011][00 0011 1111 0000 0000 0000 0000 0010] = 0x0FF00002
+0FF00002
+// Word 13: NOP
+00000000
+// Word 14: ADDIU $a0, $zero, 0x41  ('A')
+24040041
+// Word 15: JAL putchar
+0FF00002
+// Word 16: NOP
+00000000
+// Word 17: ADDIU $a0, $zero, 0x44  ('D')
+24040044
+// Word 18: JAL putchar
+0FF00002
+// Word 19: NOP
+00000000
+// Word 20: ADDIU $a0, $zero, 0x54  ('T')
+24040054
+// Word 21: JAL putchar
+0FF00002
+// Word 22: NOP
+00000000
+// Word 23: ADDIU $a0, $zero, 0x4D  ('M')
+2404004D
+// Word 24: JAL putchar
+0FF00002
+// Word 25: NOP
+00000000
+// Word 26: ADDIU $a0, $zero, 0x20  (' ')
+24040020
+// Word 27: JAL putchar
+0FF00002
+// Word 28: NOP
+00000000
+// Word 29: ADDIU $a0, $zero, 0x76  ('v')
+24040076
+// Word 30: JAL putchar
+0FF00002
+// Word 31: NOP
+00000000
+// Word 32: ADDIU $a0, $zero, 0x30  ('0')
+24040030
+// Word 33: JAL putchar
+0FF00002
+// Word 34: NOP
+00000000
+// Word 35: ADDIU $a0, $zero, 0x2E  ('.')
+2404002E
+// Word 36: JAL putchar
+0FF00002
+// Word 37: NOP
+00000000
+// Word 38: ADDIU $a0, $zero, 0x31  ('1')
+24040031
+// Word 39: JAL putchar
+0FF00002
+// Word 40: NOP
+00000000
+// Word 41: ADDIU $a0, $zero, 0x30  ('0')
+24040030
+// Word 42: JAL putchar
+0FF00002
+// Word 43: NOP
+00000000
+// Word 44: ADDIU $a0, $zero, 0x0D  ('\r')
+2404000D
+// Word 45: JAL putchar
+0FF00002
+// Word 46: NOP
+00000000
+// Word 47: ADDIU $a0, $zero, 0x0A  ('\n')
+2404000A
+// Word 48: JAL putchar
+0FF00002
+// Word 49: NOP
+00000000
+
+// --- DDR probe: write 0x5A5A5A5A to DDR[0], read back, branch on mismatch ---
+// Word 50: LUI  $t2, 0x5A5A   → $t2 = 0x5A5A_0000;  $t2=$10
+//          [001111][00000][01010][0101101001011010] = 0x3C0A5A5A
+3C0A5A5A
+// Word 51: ORI  $t2, $t2, 0x5A5A  → $t2 = 0x5A5A_5A5A
+//          [001101][01010][01010][0101101001011010] = 0x354A5A5A
+354A5A5A
+// Word 52: SW   $t2, 0($s0)   → write pattern to DDR base
+//          [101011][10000][01010][0000000000000000] = 0xAE0A0000
+AE0A0000
+// Word 53: LW   $t3, 0($s0)   → read back;  $t3=$11
+//          [100011][10000][01011][0000000000000000] = 0x8E0B0000
+8E0B0000
+// Word 54: BNE  $t2, $t3, +27  → branch to ddr_fail (word 82) if mismatch
+//          ddr_fail at word 82; PC+4 at word 55; offset = 82-55 = 27 = 0x1B
+//          [000101][01010][01011][0000000000011011] = 0x154B001B
+154B001B
+// Word 55: NOP
+00000000
+
+// --- Print "DDR OK\r\n" ---
+// Word 56: 'D'
+24040044
+// Word 57: JAL putchar
+0FF00002
+// Word 58: NOP
+00000000
+// Word 59: 'D'
+24040044
+// Word 60: JAL putchar
+0FF00002
+// Word 61: NOP
+00000000
+// Word 62: 'R'
+24040052
+// Word 63: JAL putchar
+0FF00002
+// Word 64: NOP
+00000000
+// Word 65: ' '
+24040020
+// Word 66: JAL putchar
+0FF00002
+// Word 67: NOP
+00000000
+// Word 68: 'O'
+2404004F
+// Word 69: JAL putchar
+0FF00002
+// Word 70: NOP
+00000000
+// Word 71: 'K'
+2404004B
+// Word 72: JAL putchar
+0FF00002
+// Word 73: NOP
+00000000
+// Word 74: '\r'
+2404000D
+// Word 75: JAL putchar
+0FF00002
+// Word 76: NOP
+00000000
+// Word 77: '\n'
+2404000A
+// Word 78: JAL putchar
+0FF00002
+// Word 79: NOP
+00000000
+
+// --- spin_ok (word 80) ---
+// Word 80: BEQ $zero, $zero, -1  → spin forever
+//          [000100][00000][00000][1111111111111111] = 0x1000FFFF
+1000FFFF
+// Word 81: NOP
+00000000
+
+// --- ddr_fail (word 82) ---
+// Print "DDR FAIL\r\n"
+// Word 82: 'D'
+24040044
+// Word 83: JAL putchar
+0FF00002
+// Word 84: NOP
+00000000
+// Word 85: 'D'
+24040044
+// Word 86: JAL putchar
+0FF00002
+// Word 87: NOP
+00000000
+// Word 88: 'R'
+24040052
+// Word 89: JAL putchar
+0FF00002
+// Word 90: NOP
+00000000
+// Word 91: ' '
+24040020
+// Word 92: JAL putchar
+0FF00002
+// Word 93: NOP
+00000000
+// Word 94: 'F'
+24040046
+// Word 95: JAL putchar
+0FF00002
+// Word 96: NOP
+00000000
+// Word 97: 'A'
+24040041
+// Word 98: JAL putchar
+0FF00002
+// Word 99: NOP
+00000000
+// Word 100: 'I'
+24040049
+// Word 101: JAL putchar
+0FF00002
+// Word 102: NOP
+00000000
+// Word 103: 'L'
+2404004C
+// Word 104: JAL putchar
+0FF00002
+// Word 105: NOP
+00000000
+// Word 106: '\r'
+2404000D
+// Word 107: JAL putchar
+0FF00002
+// Word 108: NOP
+00000000
+// Word 109: '\n'
+2404000A
+// Word 110: JAL putchar
+0FF00002
+// Word 111: NOP
+00000000
+
+// --- spin_fail (word 112) ---
+// Word 112: BEQ $zero, $zero, -1
+1000FFFF
+// Word 113: NOP
+00000000
+
+// Words 114..16383 default to 00000000 (NOP) via the boot_rom_ahb initial loop.
