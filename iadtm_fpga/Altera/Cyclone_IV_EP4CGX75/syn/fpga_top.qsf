@@ -528,4 +528,12 @@ set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
 set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
 set_global_assignment -name SMART_RECOMPILE ON
 set_global_assignment -name FLOW_ENABLE_IO_ASSIGNMENT_ANALYSIS ON
+
+# UART0 — J4 Expansion Header (assign exact pins when board header is confirmed)
+# Using GPIO expansion pins; update PIN numbers once board pinout is verified.
+set_location_assignment PIN_A6  -to O_UART0_TXD
+set_location_assignment PIN_B6  -to I_UART0_RXD
+set_instance_assignment -name IO_STANDARD "2.5 V" -to O_UART0_TXD
+set_instance_assignment -name IO_STANDARD "2.5 V" -to I_UART0_RXD
+
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
