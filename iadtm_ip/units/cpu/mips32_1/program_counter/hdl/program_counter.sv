@@ -9,7 +9,7 @@
 //               targets. Supports J and JAL jump instructions. Resets to the
 //               MIPS boot vector (0x1FC00000).
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module program_counter
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Description(s)

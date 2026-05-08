@@ -141,7 +141,7 @@
 //                          for per-core EBase[CPUNum] in the quad-core SoC.
 //---------------------------------------------------------------------------------------
 import mips32_1_hdl_pkg::*;
-`default_nettype none
+`default_nettype wire
 module mips32_1
 #(  //---------------------------------//------------------------------------------------
     // Parameter(s)                    // Description(s)

@@ -18,7 +18,7 @@
 //              carry chain expressed in CLA form for synthesis optimization.
 //
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module carry_look_ahead_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
