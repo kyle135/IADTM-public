@@ -50,5 +50,17 @@ module multiply_tb;
         run_test("multiply_test");
     end
 
+    // UVM pass/fail summary
+    final begin : UVM_FINAL_REPORT
+        uvm_report_server svr = uvm_report_server::get_server();
+        int unsigned n_err = svr.get_severity_count(UVM_ERROR);
+        int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
+        $display("[multiply_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
+        if (n_err + n_fat == 0)
+            $display("[multiply_tb] SIMULATION PASS");
+        else
+            $display("[multiply_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+    end : UVM_FINAL_REPORT
+
 endmodule : multiply_tb
 `endif // __MULTIPLY_TB__SV
