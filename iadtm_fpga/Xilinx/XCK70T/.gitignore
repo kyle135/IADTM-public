@@ -10,6 +10,7 @@ XCK70T.srcs/
 
 vivado.jou
 vivado.log
+vivado_*.tcl
 *.str
 *.pb
 *.backup.jou
