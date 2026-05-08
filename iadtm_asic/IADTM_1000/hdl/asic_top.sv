@@ -8,7 +8,7 @@
 //  Description:
 //      Top-level ASIC integration for the IADTM_1000 SoC targeting SkyWater sky130A.
 //      Instantiates the full SoC IP set matching both FPGA reference designs:
-//        - 4-core MIPS32 CPU complex (mips32_1x4)
+//        - 4-core MIPS32 CPU complex (mips32_1x2)
 //        - DDR2 256 MB controller (ddr2_controller — black-boxed; liteDRAM Phase 3)
 //        - DDR2 arbiter, CPU I-bus + D-bus + PCIe DMA (ddr_arb)
 //        - PCIe Gen1/2 x4 endpoint (pcie_endpoint — permanently black-boxed)
@@ -182,7 +182,7 @@ module asic_top
     //-----------------------------------------------------------------------------------
     // CPU AHB buses
     //-----------------------------------------------------------------------------------
-    // Instruction bus (mips32_1x4 → ddr_arb port 0)
+    // Instruction bus (mips32_1x2 → ddr_arb port 0)
     wire        w_cpu_i_HSEL;
     wire        w_cpu_i_HWRITE;
     wire [ 1:0] w_cpu_i_HTRANS;
@@ -193,7 +193,7 @@ module asic_top
     wire [31:0] w_cpu_i_HRDATA;
     wire        w_cpu_i_HREADY;
 
-    // Data DDR bus (mips32_1x4 → ddr_arb port 1)
+    // Data DDR bus (mips32_1x2 → ddr_arb port 1)
     wire        w_cpu_d_HSEL;
     wire        w_cpu_d_HWRITE;
     wire [ 1:0] w_cpu_d_HTRANS;
@@ -203,7 +203,7 @@ module asic_top
     wire [31:0] w_cpu_d_HRDATA;
     wire        w_cpu_d_HREADY;
 
-    // Peripheral bus (mips32_1x4 → periph_top)
+    // Peripheral bus (mips32_1x2 → periph_top)
     wire        w_cpu_p_HSEL;
     wire        w_cpu_p_HWRITE;
     wire [ 1:0] w_cpu_p_HTRANS;
@@ -453,7 +453,7 @@ module asic_top
     //-----------------------------------------------------------------------------------
     // 4-core MIPS32 CPU complex
     //-----------------------------------------------------------------------------------
-    mips32_1x4 u_cpu (
+    mips32_1x2 u_cpu (
         //-----------------------------------//------------------------------------------
         // Global                           // Direction, width, description
         //-----------------------------------//------------------------------------------

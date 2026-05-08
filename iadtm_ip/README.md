@@ -111,7 +111,7 @@ Level definitions:
    - Trap and exception contracts
    - Floating op pipeline strategy
 
-3. Replace boot-ROM stub behavior in [units/cpu/mips32_1x4/hdl/mips32_1x4.sv](units/cpu/mips32_1x4/hdl/mips32_1x4.sv) with real boot memory path.
+3. Replace boot-ROM stub behavior in [units/cpu/mips32_1x2/hdl/mips32_1x2.sv](units/cpu/mips32_1x2/hdl/mips32_1x2.sv) with real boot memory path.
 
 ### Deferred C model stubs
 

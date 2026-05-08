@@ -1,9 +1,9 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// File:        mips32_1x4_tb.sv
-// Module:      mips32_1x4_tb
-// Description: Directed testbench for the `mips32_1x4` quad-core MIPS32 complex.
+// File:        mips32_1x2_tb.sv
+// Module:      mips32_1x2_tb
+// Description: Directed testbench for the `mips32_1x2` quad-core MIPS32 complex.
 //
 // Architecture under test:
 //   4x mips32_1 cores, AHB instruction/data arbiters, AHB address decoder.
@@ -29,7 +29,7 @@
 `default_nettype none
 `timescale 1ns/1ps
 
-module mips32_1x4_tb;
+module mips32_1x2_tb;
 
     //-----------------------------------------------------------------------------------
     // Parameters
@@ -107,7 +107,7 @@ module mips32_1x4_tb;
     //-----------------------------------------------------------------------------------
     // DUT
     //-----------------------------------------------------------------------------------
-    mips32_1x4
+    mips32_1x2
     #(  .A ( A ),
         .D ( D ),
         .O ( O ))
@@ -187,8 +187,8 @@ module mips32_1x4_tb;
     //-----------------------------------------------------------------------------------
     initial begin : STIMULUS
         $timeformat(-9, 3, " ns");
-        $dumpfile("mips32_1x4.vcd");
-        $dumpvars(0, mips32_1x4_tb);
+        $dumpfile("mips32_1x2.vcd");
+        $dumpvars(0, mips32_1x2_tb);
 
         // ------------------------------------------------------------------
         // T1: Hold reset; all AHB outputs must be defined
@@ -279,5 +279,5 @@ module mips32_1x4_tb;
         $finish;
     end : STIMULUS
 
-endmodule : mips32_1x4_tb
+endmodule : mips32_1x2_tb
 `default_nettype wire

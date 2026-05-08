@@ -4,8 +4,8 @@
 // Description: Shared DDR2 Arbiter — CPU AHB + PCIe DMA → MIG 7-Series Native
 //
 // Provides shared DDR2 access to three requestors:
-//   Port 0 — CPU complex, AHB instruction-bus master  (instr_* from mips32_1x4)
-//   Port 1 — CPU complex, AHB data-bus master         (cpu_* from mips32_1x4)
+//   Port 0 — CPU complex, AHB instruction-bus master  (instr_* from mips32_1x2)
+//   Port 1 — CPU complex, AHB data-bus master         (cpu_* from mips32_1x2)
 //   Port 2 — PCIe DMA engine, 64-bit AXI-Stream TLP interface (MRd32/MWr32 decoder)
 //
 // Translates AHB requestors to the MIG 7-series native application interface.
