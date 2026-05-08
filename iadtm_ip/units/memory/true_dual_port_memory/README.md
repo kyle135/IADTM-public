@@ -1,10 +1,8 @@
-# TrueDualPortMemory
+# true_dual_port_memory
 
-True Dual-Port RAM with **two fully independent read/write ports** (Port A and Port B). Each port has its own clock, address, write-enable, write-data, read-enable, and read-data. Both ports can simultaneously read and/or write to any address.
+Dual-clock memory with an independent write port (`i_wclk` domain) and a read-only port (`i_rclk` domain). Supports registered or combinational read output via the `SYNC_READ` parameter.
 
-**WRITE_FIRST mode:** When a port writes, that port's read output reflects the newly-written data on the same clock edge (write-data forwarding).
-
-This coding style infers Xilinx BRAM (RAMB36E1/RAMB18E1) and Intel M20K/M10K block RAM primitives.
+This coding style infers Xilinx BRAM (RAMB36E1/RAMB18E1) and Intel M20K/M10K block RAM primitives using both port clocks.
 
 ## Architecture
 
@@ -45,35 +43,31 @@ flowchart LR
 
 ## Parameters
 
-| Parameter | Type  | Default      | Description                                  |
-|-----------|-------|--------------|----------------------------------------------|
-| `D`       | `int` | 32           | Data bus width in bits                       |
-| `N`       | `int` | 1024         | Number of words in the RAM                   |
-| `A`       | `int` | `$clog2(N)`  | Address bus width in bits (derived from N)   |
+| Parameter   | Type  | Default | Description |
+|-------------|-------|---------|-------------|
+| `D`         | `int` | 32      | Data bus width in bits |
+| `N`         | `int` | 1024    | Number of words in the RAM |
+| `SYNC_READ` | `bit` | `1`     | `1` = registered read (1-cycle latency); `0` = combinational read |
 
 ## Port Map
 
-### Port A (aclk domain)
+### Write Interface (`i_wclk` domain)
 
-| Port    | Dir | Width | Description                                              |
-|---------|-----|-------|----------------------------------------------------------|
-| `aclk`  | in  | 1     | Port A clock                                             |
-| `aadr`  | in  | A     | Port A address                                           |
-| `awena` | in  | 1     | Port A write enable                                      |
-| `awdat` | in  | D     | Port A write data                                        |
-| `arena` | in  | 1     | Port A read enable (gates output register update)        |
-| `ardat` | out | D     | Port A read data (registered, WRITE_FIRST)               |
+| Port     | Dir | Width             | Description    |
+|----------|-----|-------------------|----------------|
+| `i_wclk` | in  | 1                 | Write clock    |
+| `i_wadr` | in  | `[$clog2(N)-1:0]` | Write address  |
+| `i_wena` | in  | 1                 | Write enable   |
+| `i_wdat` | in  | `[D-1:0]`         | Write data bus |
 
-### Port B (bclk domain)
+### Read Interface (`i_rclk` domain)
 
-| Port    | Dir | Width | Description                                              |
-|---------|-----|-------|----------------------------------------------------------|
-| `bclk`  | in  | 1     | Port B clock                                             |
-| `badr`  | in  | A     | Port B address                                           |
-| `bwena` | in  | 1     | Port B write enable                                      |
-| `bwdat` | in  | D     | Port B write data                                        |
-| `brena` | in  | 1     | Port B read enable (gates output register update)        |
-| `brdat` | out | D     | Port B read data (registered, WRITE_FIRST)               |
+| Port     | Dir | Width             | Description                                                        |
+|----------|-----|-------------------|--------------------------------------------------------------------|
+| `i_rclk` | in  | 1                 | Read clock                                                         |
+| `i_radr` | in  | `[$clog2(N)-1:0]` | Read address                                                       |
+| `i_rena` | in  | 1                 | Read enable (gates output register update when `SYNC_READ=1`)      |
+| `o_rdat` | out | `[D-1:0]`         | Read data (`SYNC_READ=1`: registered 1-cycle; `SYNC_READ=0`: comb) |
 
 ## WRITE\_FIRST Logic
 
@@ -164,22 +158,39 @@ Example with `aclk = bclk`, N=1024, D=32:
 
 ## Design Notes
 
-1. **BRAM inference** — The coding style follows Xilinx UG901 and Intel Quartus recommended patterns for True Dual-Port Block RAM inference. Both ports use `posedge`-triggered registered reads.
-2. **WRITE_FIRST mode** — When a port writes and reads simultaneously, the write data is forwarded to the read output. This matches the `WRITE_FIRST` attribute on Xilinx BRAM primitives.
-3. **Dual-clock** — Ports A and B have independent clocks. No CDC logic is included. If `aclk ≠ bclk`, the user must handle clock-domain crossing for any cross-port data dependencies.
-4. **No reset** — Memory contents are not cleared on reset (standard BRAM behavior). Read output registers also have no reset, matching BRAM primitive behavior.
-5. **Read enable** — When `arena`/`brena` is deasserted, the respective read output holds its previous value. This maps to the `REGCE` pin on Xilinx BRAM.
-6. **Simulation initialization** — Memory is zero-initialized in simulation only (guarded by `synthesis translate_off` / `synthesis translate_on`).
+1. **BRAM inference** — The coding style follows Xilinx UG901 and Intel Quartus recommended patterns for dual-clock Block RAM inference. The write port uses a `posedge i_wclk` always block; the read port uses `posedge i_rclk` when `SYNC_READ=1` or a combinational `always_comb` when `SYNC_READ=0`.
+2. **Dual-clock** — `i_wclk` and `i_rclk` are independent. No CDC logic is included. If `i_wclk ≠ i_rclk`, the user must ensure a write completes before the read clock samples the same address.
+3. **No reset** — Memory contents are not cleared on reset (standard BRAM behavior). The `o_rdat` output register has no reset when `SYNC_READ=1`, matching BRAM primitive behavior.
+4. **Read enable** — When `i_rena` is deasserted (and `SYNC_READ=1`), `o_rdat` holds its previous value. This maps to the `REGCE` pin on Xilinx BRAM.
+5. **Simulation initialization** — Memory is zero-initialized in simulation only (guarded by `synthesis translate_off` / `synthesis translate_on`).
+
+## Verification
+
+| File | Status | Description |
+|------|--------|-------------|
+| `hvl/true_dual_port_memory_tb.sv` | **Complete** | Directed self-checking testbench; two DUT instances (`SYNC_READ=1` and `SYNC_READ=0`) |
+
+### Test Cases
+
+| Test | DUT | Description |
+|------|-----|-------------|
+| **T1** | `SYNC_READ=1` | Write 8 entries on `i_wclk`; read back on `i_rclk`; verify each value |
+| **T2** | `SYNC_READ=1` | Overwrite 3 entries; verify new values replace old |
+| **T3** | `SYNC_READ=1` | Assert `i_rena=0`; verify `o_rdat` holds previous value |
+| **T4** | `SYNC_READ=1` | Single write at `0x200`, single read back |
+| **T5** | `SYNC_READ=0` | Write then read combinationally — `o_rdat` valid without a read-clock edge |
+| **T6** | `SYNC_READ=0` | Switch `i_radr` between two written addresses; verify output changes immediately |
 
 ## vs. simple_dual_port_memory
 
-| Feature                  | simple_dual_port_memory     | TrueDualPortMemory          |
-|--------------------------|--------------------------|-----------------------------|
-| Port A capabilities      | Write only               | Read + Write                |
-| Port B capabilities      | Read only                | Read + Write                |
-| Read-during-write (same port) | N/A                 | WRITE_FIRST (forwarded)     |
-| BRAM resource usage      | 1 port used per BRAM     | 2 ports used per BRAM       |
-| Typical use case         | FIFO, DMA buffers        | Shared memory, register files |
+| Feature                  | `simple_dual_port_memory`      | `true_dual_port_memory`            |
+|--------------------------|--------------------------------|------------------------------------|
+| Clock domains            | Single clock (`i_clk`)         | Independent `i_wclk` / `i_rclk`   |
+| Write port               | `i_wadr`, `i_wena`, `i_wdat`   | `i_wadr`, `i_wena`, `i_wdat`       |
+| Read port                | `i_radr`, `i_rena`, `o_rdat`   | `i_radr`, `i_rena`, `o_rdat`       |
+| `SYNC_READ` parameter    | ✓                              | ✓                                  |
+| BRAM resource usage      | Simple dual-port mode          | True dual-port mode                |
+| Typical use case         | Single-clock FIFOs, buffers    | Async FIFOs, multi-clock buffers   |
 
 ## Revision History
 
@@ -187,3 +198,5 @@ Example with `aclk = bclk`, N=1024, D=32:
 |------------|----------------|-----------------------------------------------------------------------------------------------|
 | 2025-07-24 | Kyle Gilsdorf  | Initial design (was simple dual-port mislabeled as true dual-port)                            |
 | 2026-02-25 | GitHub Copilot | Complete rewrite as true dual-port with 2 symmetric R/W ports, WRITE_FIRST, fixed 8 bugs     |
+| 2026-05-08 | GitHub Copilot | README corrected to match actual HDL: write-only write port + read-only read port; fixed all port names (`i_wclk`, `i_wadr`, `i_wena`, `i_wdat`, `i_rclk`, `i_radr`, `i_rena`, `o_rdat`); added `SYNC_READ` parameter; removed inapplicable WRITE_FIRST/symmetric-port descriptions; updated comparison table |
+| 2026-05-08 | GitHub Copilot | Testbench extended: added `u_dut_comb` (`SYNC_READ=0`) instance; added T5 (combinational read after write) and T6 (immediate address-switch response); fixed stale Design Notes |
