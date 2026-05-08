@@ -8,7 +8,7 @@
 //   - Instruction-bus AHB arbiter  (4 cores → i_* master port)
 //   - Data-bus AHB arbiter         (4 cores → AHB decoder)
 //   - AHB address decoder:
-//       Slave 0 (boot_*) — 64 KB Boot ROM, boot_rom_ahb (0x1FC0_0000..0x1FCF_FFFF)
+//       Slave 0 (boot_*) — 64 KB Boot ROM, boot_rom_ahb (0x1FC0_0000..0x1FC0_FFFF)
 //       Slave 1 (p_*)    — Peripheral window, exposed externally
 //       Slave 2 (d_*)    — DDR window, exposed externally
 //
@@ -265,7 +265,7 @@ module mips32_1x4
 
     //-----------------------------------------------------------------------------------
     // AHB address decoder
-    //   s0 → Boot ROM  (internal boot_rom_ahb, 0x1FC0_0000..0x1FCF_FFFF)
+    //   s0 → Boot ROM  (internal boot_rom_ahb, 0x1FC0_0000..0x1FC0_FFFF)
     //   s1 → p_*       (peripheral port,       0x1000_0000..0x1000_FFFF)
     //   s2 → d_*       (DDR master port,       0x8000_0000..0x8FFF_FFFF)
     //-----------------------------------------------------------------------------------
@@ -381,7 +381,7 @@ module mips32_1x4
 
     //-----------------------------------------------------------------------------------
     // Boot ROM — AHB slave, 64 KB (16 K × 32-bit words).
-    // Serves data-bus read accesses to 0x1FC0_0000..0x1FCF_FFFF.
+    // Serves data-bus read accesses to 0x1FC0_0000..0x1FC0_FFFF.
     // Instruction fetches from the same range are handled in the upstream fpga_top
     // via a separate boot_rom_ahb instance on the i_* instruction port.
     //-----------------------------------------------------------------------------------
