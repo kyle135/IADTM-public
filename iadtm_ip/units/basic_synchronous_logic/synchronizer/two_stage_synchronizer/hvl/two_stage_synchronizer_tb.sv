@@ -23,17 +23,19 @@ module two_stage_synchronizer_tb;
     //=========================================================================
     // Signals
     //=========================================================================
-    reg  [N-1:0] sdat = '0;
-    reg          dclk = 1'b0;
+    reg  [N-1:0] sdat   = '0;
+    reg          dclk   = 1'b0;
+    reg          drst_n = 1'b0;
     wire [N-1:0] ddat;
 
     //=========================================================================
     // DUT
     //=========================================================================
     two_stage_synchronizer #(.N(N)) u_dut (
-        .sdat (sdat),
-        .dclk (dclk),
-        .ddat (ddat)
+        .sdat   (sdat),
+        .dclk   (dclk),
+        .drst_n (drst_n),
+        .ddat   (ddat)
     );
 
     //=========================================================================
@@ -67,7 +69,11 @@ module two_stage_synchronizer_tb;
     // Test sequence
     //=========================================================================
     initial begin : TEST_SEQUENCE
-        // Let DUT initialise
+        // Apply and release reset
+        drst_n = 1'b0;
+        repeat (4) @(posedge dclk);
+        drst_n = 1'b1;
+        // Let DUT settle post-reset
         repeat (4) @(posedge dclk);
 
         // --- Test 1: all-zeros ---
