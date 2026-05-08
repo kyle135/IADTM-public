@@ -43,7 +43,7 @@
 //                                           Required for quad-core mips32_1 SoC target.
 //---------------------------------------------------------------------------------------
 import coprocessor_0_hdl_pkg::*;
-`default_nettype none
+`default_nettype wire
 module coprocessor_0
 #(  //------------------------------------------//------------------------------------
     // Parameters                               // Descriptions

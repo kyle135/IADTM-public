@@ -22,7 +22,7 @@
 //              Synthesis tools may expand the carry equations into true
 //              look-ahead logic depending on optimization settings.
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module carry_look_ahead_generator
 #(  //--------------------------//-----------------------------------------
     // Parameters               // Descriptions

@@ -114,7 +114,7 @@
 //   8. 64-bit FR=0 pair semantics (F0/F1 = 64-bit double register).
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
-`default_nettype none
+`default_nettype wire
 module coprocessor_1
 #(  //---------------------------------------//------------------------------------------
     // Parameters                            // Description(s)

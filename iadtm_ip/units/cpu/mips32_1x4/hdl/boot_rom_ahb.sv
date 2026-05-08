@@ -16,7 +16,7 @@
 // The upstream AHB decoder must map BOOT_BASE = 32'h1FC0_0000 to this slave.
 //============================================================================
 
-`default_nettype none
+`default_nettype wire
 
 module boot_rom_ahb
 #(  //-------------------------------//------------------------------------------------

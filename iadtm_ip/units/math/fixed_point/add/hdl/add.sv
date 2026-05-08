@@ -29,7 +29,7 @@
 //                reduced_full_add           — AND/OR/NOT-only 1-bit adder
 //
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module add
 #(  //-------------------------------------------//----------------------------
     // Parameters                                // Descriptions
