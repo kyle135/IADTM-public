@@ -57,20 +57,20 @@ module fifo_to_axis_uvm_tb;
     //-------------------------------------------------------------------------
     // FIFO Instantiation
     //-------------------------------------------------------------------------
-    AsynchronousFIFO #(
+    fifo_asynchronous #(
         .D ( AXD        ),
         .N ( FIFO_DEPTH )
     ) u_fifo (
-        .wclk  ( intf.wclk  ),
-        .wrstn ( intf.wrstn ),
-        .wena  ( intf.wena  ),
-        .wdat  ( intf.wdat  ),
-        .full  ( intf.full  ),
-        .rclk  ( intf.clk   ),
-        .rrstn ( intf.rstn  ),
-        .rena  ( fifo_rena  ),
-        .rdat  ( fifo_rdata ),
-        .empty ( fifo_empty )
+        .i_wclk  ( intf.wclk  ),
+        .i_wrst_n( intf.wrstn ),
+        .i_wena  ( intf.wena  ),
+        .i_wdat  ( intf.wdat  ),
+        .o_full  ( intf.full  ),
+        .i_rclk  ( intf.clk   ),
+        .i_rrst_n( intf.rstn  ),
+        .i_rena  ( fifo_rena  ),
+        .o_rdat  ( fifo_rdata ),
+        .o_empty ( fifo_empty )
     );
 
     //-------------------------------------------------------------------------
