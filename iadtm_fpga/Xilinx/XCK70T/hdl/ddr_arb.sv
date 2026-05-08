@@ -6,7 +6,7 @@
 // Provides shared DDR2 access to three requestors:
 //   Port 0 — CPU complex, AHB instruction-bus master  (instr_* from mips32_1x4)
 //   Port 1 — CPU complex, AHB data-bus master         (cpu_* from mips32_1x4)
-//   Port 2 — PCIe DMA engine, 64-bit AXI-Stream TLP interface (stub — idle)
+//   Port 2 — PCIe DMA engine, 64-bit AXI-Stream TLP interface (MRd32/MWr32 decoder)
 //
 // Translates AHB requestors to the MIG 7-series native application interface.
 //
@@ -99,14 +99,18 @@ module ddr_arb
     localparam [1:0] ST_WAIT_RD = 2'd2;
 
     //==========================================================================
-    // Port 2 — PCIe stub: accept all RX, drive TX idle
+    // Port 2 — PCIe TLP decoder state encoding
     //==========================================================================
 
-    assign pcie_rx_tready = 1'b1;
-    assign pcie_tx_tdata  = 64'd0;
-    assign pcie_tx_tkeep  = 8'd0;
-    assign pcie_tx_tvalid = 1'b0;
-    assign pcie_tx_tlast  = 1'b0;
+    // RX (inbound TLP) states
+    localparam [1:0] P2RX_IDLE    = 2'd0;  // waiting for TLP beat 0
+    localparam [1:0] P2RX_BEAT1   = 2'd1;  // beat 0 captured; awaiting beat 1
+    localparam [1:0] P2RX_WAIT    = 2'd2;  // TLP captured; awaiting DDR arbiter
+    localparam [1:0] P2RX_DISCARD = 2'd3;  // unsupported type; consume beat 1
+    // TX (outbound CplD) states
+    localparam [1:0] P2TX_IDLE    = 2'd0;  // idle
+    localparam [1:0] P2TX_B0      = 2'd1;  // driving CplD beat 0 (DW0+DW1)
+    localparam [1:0] P2TX_B1      = 2'd2;  // driving CplD beat 1 (DW2+DW3)
 
     //==========================================================================
     // All state registers — single always block to avoid multi-driver conflicts
@@ -153,6 +157,29 @@ module ddr_arb
     reg         r_app_wdf_wren;
     reg         r_app_wdf_end;
 
+    // Port 2 — PCIe RX decoder registers
+    reg  [1:0]  p2_rx_state;    // RX state machine
+    reg         p2_pending;     // TLP decoded; waiting for DDR service
+    reg         p2_write;       // 1=MWr32, 0=MRd32
+    reg  [31:0] p2_addr;        // captured TLP byte address (DW2)
+    reg  [31:0] p2_wdata;       // captured write data (MWr32 DW3)
+    reg         p2_wdata_rdy;   // 1 = ready to issue to DDR arbiter
+    reg  [15:0] p2_req_id;      // Requester ID from DW1 (for CplD)
+    reg  [ 9:0] p2_tag;         // Tag from DW1 (for CplD)
+    reg  [31:0] p2_rdata;       // read result latched from MIG burst
+    reg         p2_cpld_valid;  // 1-cycle pulse: read done, CplD TX may start
+    reg         p2_granted;     // 1 = port 2 holds the current DDR grant
+    // Port 2 — PCIe TX (CplD) registers
+    reg  [1:0]  p2_tx_state;
+    reg  [63:0] r_pcie_tx_tdata;
+    reg  [ 7:0] r_pcie_tx_tkeep;
+    reg         r_pcie_tx_tvalid;
+    reg         r_pcie_tx_tlast;
+    reg  [15:0] p2_cpld_req_id;
+    reg  [ 9:0] p2_cpld_tag;
+    reg  [31:0] p2_cpld_data;
+    reg  [ 6:0] p2_cpld_lower_addr;
+
     //==========================================================================
     // Combinational convenience wires
     //==========================================================================
@@ -161,8 +188,15 @@ module ddr_arb
     // write-data (or read — no wdata needed) is latched.
     wire p0_req;
     wire p1_req;
+    wire p2_req;
     assign p0_req = p0_pending & p0_wdata_rdy;
     assign p1_req = p1_pending & p1_wdata_rdy;
+    assign p2_req = p2_pending & p2_wdata_rdy;
+
+    // pcie_rx_tready: accept TLP beats in IDLE/BEAT1/DISCARD; hold off in WAIT
+    wire p2_rx_accept = (p2_rx_state == P2RX_IDLE    & !p2_pending)
+                      | (p2_rx_state == P2RX_BEAT1)
+                      | (p2_rx_state == P2RX_DISCARD);
 
     //==========================================================================
     // Output assignments
@@ -180,6 +214,12 @@ module ddr_arb
     assign app_wdf_mask  = r_app_wdf_mask;
     assign app_wdf_wren  = r_app_wdf_wren;
     assign app_wdf_end   = r_app_wdf_end;
+
+    assign pcie_rx_tready = p2_rx_accept;
+    assign pcie_tx_tdata  = r_pcie_tx_tdata;
+    assign pcie_tx_tkeep  = r_pcie_tx_tkeep;
+    assign pcie_tx_tvalid = r_pcie_tx_tvalid;
+    assign pcie_tx_tlast  = r_pcie_tx_tlast;
 
     //==========================================================================
     // Single always block — AHB capture + central FSM + MIG sequencer
@@ -223,6 +263,18 @@ module ddr_arb
             r_app_wdf_mask  <= 32'hFFFF_FFFF;
             r_app_wdf_wren  <= 1'b0;
             r_app_wdf_end   <= 1'b0;
+
+            p2_rx_state     <= P2RX_IDLE;
+            p2_pending      <= 1'b0;
+            p2_write        <= 1'b0;
+            p2_addr         <= 32'd0;
+            p2_wdata        <= 32'd0;
+            p2_wdata_rdy    <= 1'b0;
+            p2_req_id       <= 16'd0;
+            p2_tag          <= 10'd0;
+            p2_rdata        <= 32'd0;
+            p2_cpld_valid   <= 1'b0;
+            p2_granted      <= 1'b0;
         end else begin
 
             //==================================================================
@@ -276,6 +328,45 @@ module ddr_arb
             end
 
             //==================================================================
+            // PORT 2 — PCIe TLP inbound decoder
+            //
+            // 3DW TLPs on a 64-bit AXI-Stream bus (2 beats per TLP):
+            //   MRd32 DW0[31:24]=8'h00: 2 beats, no write data
+            //   MWr32 DW0[31:24]=8'h40: 2 beats, write data in beat-1 [31:0]
+            // Beat 0: tdata[63:32]=DW0, tdata[31:0]=DW1
+            //   DW0[31:24]={fmt[2:0],type[4:0]}  DW1[31:16]=req_id  DW1[15:8]=tag
+            // Beat 1: tdata[63:32]=DW2(addr), tdata[31:0]=DW3(wdata or DC)
+            //==================================================================
+            p2_cpld_valid <= 1'b0;   // default; FSM overrides for 1 cycle on MRd completion
+
+            if (p2_rx_state == P2RX_IDLE) begin
+                if (pcie_rx_tvalid && !p2_pending) begin
+                    p2_req_id <= pcie_rx_tdata[31:16];
+                    p2_tag    <= {2'b00, pcie_rx_tdata[15:8]};
+                    case (pcie_rx_tdata[63:56])
+                        8'h00: begin p2_write <= 1'b0; p2_rx_state <= P2RX_BEAT1;   end
+                        8'h40: begin p2_write <= 1'b1; p2_rx_state <= P2RX_BEAT1;   end
+                        default:                        p2_rx_state <= P2RX_DISCARD;
+                    endcase
+                end
+            end else if (p2_rx_state == P2RX_BEAT1) begin
+                if (pcie_rx_tvalid) begin
+                    p2_addr      <= pcie_rx_tdata[63:32];
+                    p2_wdata     <= pcie_rx_tdata[31:0];
+                    p2_wdata_rdy <= 1'b1;
+                    p2_pending   <= 1'b1;
+                    p2_rx_state  <= P2RX_WAIT;
+                end
+            end else if (p2_rx_state == P2RX_WAIT) begin
+                // Hold until central FSM clears p2_pending
+                if (!p2_pending)
+                    p2_rx_state <= P2RX_IDLE;
+            end else begin  // P2RX_DISCARD: consume beat 1, return to IDLE
+                if (pcie_rx_tvalid)
+                    p2_rx_state <= P2RX_IDLE;
+            end
+
+            //==================================================================
             // CENTRAL FSM — arbiter + MIG sequencer
             //==================================================================
 
@@ -300,7 +391,12 @@ module ddr_arb
                         end else begin
                             grant <= p1_req ? 1'b1 : 1'b0;
                         end
-                        state <= ST_ISSUE;
+                        p2_granted <= 1'b0;
+                        state      <= ST_ISSUE;
+                    end else if (p2_req) begin
+                        // PCIe DMA — lowest priority; only when both CPU ports idle
+                        p2_granted <= 1'b1;
+                        state      <= ST_ISSUE;
                     end
                 end
 
@@ -321,7 +417,18 @@ module ddr_arb
                 ST_ISSUE: begin
                     if (!mig_cmd_issued) begin
                         // Latch the active transaction parameters
-                        if (grant == 1'b0) begin
+                        if (p2_granted) begin
+                            active_addr  <= p2_addr;
+                            active_write <= p2_write;
+                            r_app_cmd    <= p2_write ? 3'b000 : 3'b001;
+                            r_app_addr   <= {3'b000, p2_addr[28:5]};
+                            r_app_wdf_data <= {8{p2_wdata}};
+                            r_app_wdf_mask <= p2_write
+                                ? (32'hFFFF_FFFF & ~(32'hF << {p2_addr[4:2], 2'b00}))
+                                : 32'hFFFF_FFFF;
+                            r_app_wdf_wren <= p2_write;
+                            r_app_wdf_end  <= p2_write;
+                        end else if (grant == 1'b0) begin
                             active_addr  <= p0_addr;
                             active_write <= p0_write;
                             // MIG command register
@@ -361,16 +468,24 @@ module ddr_arb
                                 r_app_wdf_end  <= 1'b0;
                                 r_app_wdf_mask <= 32'hFFFF_FFFF;
                                 mig_cmd_issued <= 1'b0;
-                                last_grant     <= grant;
-                                // Complete the AHB transaction for the granted port
-                                if (grant == 1'b0) begin
-                                    p0_pending   <= 1'b0;
-                                    p0_wdata_rdy <= 1'b0;
-                                    p0_hready_r  <= 1'b1;
+                                // Release the granted port
+                                if (p2_granted) begin
+                                    // PCIe DMA write — no AHB HREADY to assert
+                                    p2_pending   <= 1'b0;
+                                    p2_wdata_rdy <= 1'b0;
+                                    p2_granted   <= 1'b0;
+                                    // last_grant unchanged (p0/p1 round-robin unaffected)
                                 end else begin
-                                    p1_pending   <= 1'b0;
-                                    p1_wdata_rdy <= 1'b0;
-                                    p1_hready_r  <= 1'b1;
+                                    last_grant   <= grant;
+                                    if (grant == 1'b0) begin
+                                        p0_pending   <= 1'b0;
+                                        p0_wdata_rdy <= 1'b0;
+                                        p0_hready_r  <= 1'b1;
+                                    end else begin
+                                        p1_pending   <= 1'b0;
+                                        p1_wdata_rdy <= 1'b0;
+                                        p1_hready_r  <= 1'b1;
+                                    end
                                 end
                                 state <= ST_IDLE;
                             end
@@ -394,27 +509,106 @@ module ddr_arb
                 ST_WAIT_RD: begin
                     if (app_rd_data_valid) begin
                         // Extract the 32-bit word from the 256-bit MIG burst word.
-                        // Use the saved addr register for the active port so that
-                        // word_sel remains stable even if a new AHB transfer started.
-                        if (grant == 1'b0) begin
-                            p0_rdata    <= app_rd_data[{p0_addr[4:2], 5'b00000} +: 32];
-                            p0_pending  <= 1'b0;
+                        // word_sel = addr[4:2] selects the 32-bit lane within the burst.
+                        if (p2_granted) begin
+                            // PCIe DMA read — latch result, pulse cpld_valid for TX FSM
+                            p2_rdata      <= app_rd_data[{p2_addr[4:2], 5'b00000} +: 32];
+                            p2_pending    <= 1'b0;
+                            p2_wdata_rdy  <= 1'b0;
+                            p2_granted    <= 1'b0;
+                            p2_cpld_valid <= 1'b1;
+                            // last_grant unchanged (p0/p1 round-robin unaffected)
+                        end else if (grant == 1'b0) begin
+                            p0_rdata     <= app_rd_data[{p0_addr[4:2], 5'b00000} +: 32];
+                            p0_pending   <= 1'b0;
                             p0_wdata_rdy <= 1'b0;
-                            p0_hready_r <= 1'b1;
+                            p0_hready_r  <= 1'b1;
+                            last_grant   <= grant;
                         end else begin
-                            p1_rdata    <= app_rd_data[{p1_addr[4:2], 5'b00000} +: 32];
-                            p1_pending  <= 1'b0;
+                            p1_rdata     <= app_rd_data[{p1_addr[4:2], 5'b00000} +: 32];
+                            p1_pending   <= 1'b0;
                             p1_wdata_rdy <= 1'b0;
-                            p1_hready_r <= 1'b1;
+                            p1_hready_r  <= 1'b1;
+                            last_grant   <= grant;
                         end
-                        last_grant <= grant;
-                        state      <= ST_IDLE;
+                        state <= ST_IDLE;
                     end
                 end
 
                 //--------------------------------------------------------------
                 default: state <= ST_IDLE;
 
+            endcase
+        end
+    end
+
+    //==========================================================================
+    // Port 2 — PCIe CplD transmit state machine
+    //
+    // Triggered by the 1-cycle p2_cpld_valid pulse from the central FSM.
+    // Sends a 3DW CplD TLP in 2 beats on the 64-bit AXI-Stream TX interface:
+    //   Beat 0  tdata[63:32]=DW0=32'h4A00_0001  (Fmt=100,Type=01010,length=1)
+    //           tdata[31:0] =DW1=32'h0000_0004  (CplrID=0,status=SC,ByteCnt=4)
+    //   Beat 1  tdata[63:32]=DW2={req_id,tag[7:0],1'b0,lower_addr[6:0]}
+    //           tdata[31:0] =DW3=read data
+    //==========================================================================
+    always @(posedge clk) begin
+        if (!rstn) begin
+            p2_tx_state        <= P2TX_IDLE;
+            r_pcie_tx_tdata    <= 64'd0;
+            r_pcie_tx_tkeep    <= 8'd0;
+            r_pcie_tx_tvalid   <= 1'b0;
+            r_pcie_tx_tlast    <= 1'b0;
+            p2_cpld_req_id     <= 16'd0;
+            p2_cpld_tag        <= 10'd0;
+            p2_cpld_data       <= 32'd0;
+            p2_cpld_lower_addr <= 7'd0;
+        end else begin
+            case (p2_tx_state)
+                //--------------------------------------------------------------
+                P2TX_IDLE: begin
+                    r_pcie_tx_tvalid <= 1'b0;
+                    r_pcie_tx_tlast  <= 1'b0;
+                    if (p2_cpld_valid) begin
+                        // Latch all completion fields
+                        p2_cpld_req_id     <= p2_req_id;
+                        p2_cpld_tag        <= p2_tag;
+                        p2_cpld_lower_addr <= p2_addr[6:0];
+                        p2_cpld_data       <= p2_rdata;
+                        // Pre-load beat 0
+                        r_pcie_tx_tdata  <= {32'h4A00_0001, 32'h0000_0004};
+                        r_pcie_tx_tkeep  <= 8'hFF;
+                        r_pcie_tx_tlast  <= 1'b0;
+                        p2_tx_state      <= P2TX_B0;
+                    end
+                end
+                //--------------------------------------------------------------
+                P2TX_B0: begin
+                    r_pcie_tx_tvalid <= 1'b1;
+                    if (pcie_tx_tready) begin
+                        r_pcie_tx_tdata <= {
+                            p2_cpld_req_id,
+                            p2_cpld_tag[7:0],
+                            1'b0,
+                            p2_cpld_lower_addr,
+                            p2_cpld_data
+                        };
+                        r_pcie_tx_tkeep <= 8'hFF;
+                        r_pcie_tx_tlast <= 1'b1;
+                        p2_tx_state     <= P2TX_B1;
+                    end
+                end
+                //--------------------------------------------------------------
+                P2TX_B1: begin
+                    r_pcie_tx_tvalid <= 1'b1;
+                    if (pcie_tx_tready) begin
+                        r_pcie_tx_tvalid <= 1'b0;
+                        r_pcie_tx_tlast  <= 1'b0;
+                        p2_tx_state      <= P2TX_IDLE;
+                    end
+                end
+                //--------------------------------------------------------------
+                default: p2_tx_state <= P2TX_IDLE;
             endcase
         end
     end
