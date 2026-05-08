@@ -52,6 +52,32 @@ module ddr_local_async_bridge
     wire                  rsp_fifo_empty;
     wire                  rsp_fifo_wena;
     wire                  rsp_fifo_rena;
+    reg                   rsp_valid_r;
+
+    // -------------------------------------------------------------------------
+    // CDC Fix #2: Reset synchronizers
+    //   Both i_src_rst_n and i_dst_rst_n are combined into a single active-low
+    //   reset that is synchronously deasserted into each clock domain.  This
+    //   guarantees that neither FIFO domain starts moving pointers before the
+    //   other domain's synchronizer chain has been initialized, eliminating the
+    //   reset-ordering CDC hazard.
+    // -------------------------------------------------------------------------
+    wire      combined_rst_n = i_src_rst_n & i_dst_rst_n;
+    reg [1:0] src_rst_sync;
+    reg [1:0] dst_rst_sync;
+    wire      src_sync_rst_n;
+    wire      dst_sync_rst_n;
+
+    always @(posedge i_src_clk or negedge combined_rst_n) begin
+        if (!combined_rst_n) src_rst_sync <= 2'b00;
+        else                 src_rst_sync <= {src_rst_sync[0], 1'b1};
+    end
+    always @(posedge i_dst_clk or negedge combined_rst_n) begin
+        if (!combined_rst_n) dst_rst_sync <= 2'b00;
+        else                 dst_rst_sync <= {dst_rst_sync[0], 1'b1};
+    end
+    assign src_sync_rst_n = src_rst_sync[1];
+    assign dst_sync_rst_n = dst_rst_sync[1];
 
     wire [SRC_ADDR_W-1:0] req_address;
     wire                  req_read;
@@ -75,9 +101,9 @@ module ddr_local_async_bridge
     } = req_pipe_rdat;
 
     assign rsp_fifo_wena = i_dst_rdata_valid & ~rsp_fifo_full;
-    assign o_src_readdata = rsp_fifo_rdat;
-    assign o_src_readdatavalid = ~rsp_fifo_empty;
-    assign rsp_fifo_rena = ~rsp_fifo_empty;
+    assign o_src_readdata      = rsp_fifo_rdat;
+    assign o_src_readdatavalid = rsp_valid_r;      // delayed 1 cycle for SYNC_READ=1
+    assign rsp_fifo_rena       = ~rsp_fifo_empty;
 
     fifo_asynchronous
     #(
@@ -87,8 +113,8 @@ module ddr_local_async_bridge
     )
     u_req_fifo
     (
-        .i_wclk  ( i_src_clk ),
-        .i_wrst_n( i_src_rst_n ),
+        .i_wclk  ( i_src_clk      ),  // write in src domain
+        .i_wrst_n( src_sync_rst_n ),  // synchronized combined reset
         .i_wena  ( req_fifo_wena ),
         .i_wdat  ({
             i_src_address,
@@ -100,35 +126,54 @@ module ddr_local_async_bridge
             i_src_writedata
         }),
         .o_full  ( req_fifo_full ),
-        .i_rclk  ( i_dst_clk ),
-        .i_rrst_n( i_dst_rst_n ),
+        .i_rclk  ( i_dst_clk      ),  // read  in dst domain
+        .i_rrst_n( dst_sync_rst_n ),  // synchronized combined reset
         .i_rena  ( req_fifo_rena ),
         .o_rdat  ( req_fifo_rdat ),
         .o_empty ( req_fifo_empty )
     );
 
+    // CDC Fix #3: SYNC_READ changed from 0 to 1.  A combinational read output
+    //   (SYNC_READ=0) driven from the read-pointer address in i_src_clk domain
+    //   is functionally safe but formal CDC tools flag the memory-output path.
+    //   SYNC_READ=1 registers o_rdat on i_rclk; o_src_readdatavalid is delayed
+    //   by one cycle via rsp_valid_r to match.
+    //
+    // CDC Fix #4: Only the lower SRC_DATA_W bits of the DST_DATA_W-wide DDR
+    //   read data are forwarded.  The Altera ALTMEMPHY returns DST_DATA_W=128
+    //   bits per transaction (two 64-bit DDR beats).  Callers must align
+    //   requests to 64-bit boundaries within the lower half of each 128-bit
+    //   DDR word.  Upper bits [DST_DATA_W-1:SRC_DATA_W] are intentionally
+    //   discarded here; a full-width bridge would require DST_DATA_W-wide
+    //   response storage and address-bit muxing at the source interface.
     fifo_asynchronous
     #(
         .D         ( SRC_DATA_W ),
         .N         ( FIFO_DEPTH ),
-        .SYNC_READ ( 1'b0 )
+        .SYNC_READ ( 1'b1 )       // registered output; see CDC Fix #3 above
     )
     u_rsp_fifo
     (
-        .i_wclk  ( i_dst_clk ),
-        .i_wrst_n( i_dst_rst_n ),
+        .i_wclk  ( i_dst_clk      ),  // write in dst domain
+        .i_wrst_n( dst_sync_rst_n ),  // synchronized combined reset
         .i_wena  ( rsp_fifo_wena ),
-        .i_wdat  ( i_dst_rdata[SRC_DATA_W-1:0] ),
+        .i_wdat  ( i_dst_rdata[SRC_DATA_W-1:0] ),  // lower 64 b; see CDC Fix #4
         .o_full  ( rsp_fifo_full ),
-        .i_rclk  ( i_src_clk ),
-        .i_rrst_n( i_src_rst_n ),
+        .i_rclk  ( i_src_clk      ),  // read  in src domain
+        .i_rrst_n( src_sync_rst_n ),  // synchronized combined reset
         .i_rena  ( rsp_fifo_rena ),
         .o_rdat  ( rsp_fifo_rdat ),
         .o_empty ( rsp_fifo_empty )
     );
 
-    always @(posedge i_dst_clk or negedge i_dst_rst_n) begin
-        if (~i_dst_rst_n) begin
+    // rsp_valid_r: registered read-valid, tracks rsp_fifo_rena by one src cycle
+    always @(posedge i_src_clk or negedge src_sync_rst_n) begin
+        if (!src_sync_rst_n) rsp_valid_r <= 1'b0;
+        else                 rsp_valid_r <= rsp_fifo_rena;
+    end
+
+    always @(posedge i_dst_clk or negedge dst_sync_rst_n) begin
+        if (!dst_sync_rst_n) begin
             req_fifo_rena         <= 1'b0;
             req_pipe_rdat         <= {REQ_W{1'b0}};
             req_pipe_valid        <= 1'b0;
