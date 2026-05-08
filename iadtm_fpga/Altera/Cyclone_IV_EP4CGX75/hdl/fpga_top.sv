@@ -80,9 +80,9 @@ module fpga_top
     // Internal Signals
     //-----------------------------------------------------------------------------------
     // DDR2 ALTMEMPHY clock outputs          //-------------------------------------------
-    wire        w_ddr2_phy_clock;             // 200 MHz full-rate clock from ALTMEMPHY
-    wire        w_ddr2_aux_full_rate_clk;     // 200 MHz auxiliary clock from ALTMEMPHY
-    wire        w_ddr2_aux_half_rate_clk;     // 100 MHz auxiliary clock from ALTMEMPHY
+    wire        w_ddr2_phy_clock;             // 133 MHz full-rate clock from ALTMEMPHY (DDR2-266)
+    wire        w_ddr2_aux_full_rate_clk;     // 133 MHz auxiliary clock from ALTMEMPHY
+    wire        w_ddr2_aux_half_rate_clk;     //  66 MHz auxiliary clock from ALTMEMPHY
     // PCIe Hard IP clock                   //-------------------------------------------
     wire        w_core_clk;                   // 125 MHz core_clk_out from PCIe Hard IP
     // DDR2 Status / Reset                  //-------------------------------------------
@@ -104,7 +104,8 @@ module fpga_top
     wire        w_avalon_mm_write;            // Write request strobe
     wire        w_avalon_mm_burst;            // Burst-begin strobe (first cycle of burst)
 
-    // ddr2_controller exports a 128-bit local interface in the 200 MHz DDR domain.
+    // ddr2_controller exports a 128-bit local interface in the 133 MHz DDR domain
+    // (DDR2-266; PCB DQS pin locations limit DQS to 134.01 MHz max at assigned locations).
     wire [25:0]  w_ddr_local_address;
     wire [15:0]  w_ddr_local_be;
     wire [ 2:0]  w_ddr_local_size;
@@ -375,10 +376,10 @@ module fpga_top
         .pll_ref_clk            ( I_CLK_25P00MHZ_P      ), // [I][ 1] 25 MHz PLL reference clock (diff+)
         .global_reset_n         ( I_K2                  ), // [I][ 1] Async reset, active low (k2 button)
         .soft_reset_n           ( 1'b1                  ), // [I][ 1] Sync reset (permanently deasserted)
-        .phy_clk                ( w_ddr2_phy_clock        ), // [O][ 1] PHY clock (200 MHz full-rate)
+        .phy_clk                ( w_ddr2_phy_clock        ), // [O][ 1] PHY clock (133 MHz full-rate, DDR2-266)
         .reset_phy_clk_n        ( w_ddr2_reset_phy_clk_n  ), // [O][ 1] PHY clock domain reset, active low
-        .aux_full_rate_clk      ( w_ddr2_aux_full_rate_clk), // [O][ 1] 200 MHz auxiliary clock
-        .aux_half_rate_clk      ( w_ddr2_aux_half_rate_clk), // [O][ 1] 100 MHz auxiliary clock
+        .aux_full_rate_clk      ( w_ddr2_aux_full_rate_clk), // [O][ 1] 133 MHz auxiliary clock
+        .aux_half_rate_clk      ( w_ddr2_aux_half_rate_clk), // [O][ 1]  66 MHz auxiliary clock
         .reset_request_n        ( w_ddr2_reset_request_n  ), // [O][ 1] Reset request to system, active low
         //----------------------------------------------//-------------------------------
         // Avalon-MM Interface                          // Direction, Size and Description
