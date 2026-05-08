@@ -5,6 +5,9 @@ transcript
 qmegawiz_errors_log.txt
 
 # iVerilog / VVP simulator artifacts
+*.vvp
+*.vcd
+a.out
 .iverilog.compile.timestamp
 .iverilog.simulate.timestamp
 *_iverilog.log
