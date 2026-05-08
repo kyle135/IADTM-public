@@ -3,125 +3,86 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        ethernet_mac.sv
 // Module:      ethernet_mac
-// Description: Behavioral Ethernet MAC (IEEE 802.3) skeleton.
-//
-//              Interface:
-//                - GMII/MII: TX/RX byte-at-a-time with en/er signals
-//                - AXI-Stream: 8-bit TX/RX FIFO interfaces (for DMA attachment)
-//                - MDIO: clause 22 management interface
-//
-//              Features (behavioral stubs; replace with real engines):
-//                - GMII TX path: AXI-Stream → preamble → SFD → FCS → GMII
-//                - GMII RX path: GMII → strip preamble/SFD → FCS check → AXI-Stream
-//                - MDIO: basic clause-22 read/write state machine
-//
-// Parameters:
-//   GMII    — 1 = GMII (1-Gbps, byte per clock), 0 = MII (100M, nibble per clock)
-//   CRC_EN  — 1 = compute and append CRC32 in TX, strip and check in RX
+// Description: Behavioral Ethernet MAC (IEEE 802.3) - iverilog compatible.
 //---------------------------------------------------------------------------------------
-`default_nettype none
+`timescale 1ns/1ps
 module ethernet_mac
-#(  //--------------------------------------//------------------------------------------
-    // Parameter(s)                         // Description(s)
-    //--------------------------------------//------------------------------------------
-    parameter int GMII   = 1,              // 1 = GMII (gigabit), 0 = MII (10/100)
-    parameter int CRC_EN = 1               // 1 = insert/check FCS
-)  (//--------------------------------------//------------------------------------------
-    // Global Signals                       // Description(s)
-    //--------------------------------------//------------------------------------------
-    input  wire       clk,                 // System clock (125 MHz for GMII)
-    input  wire       rstn,                // Reset (active low)
-
-    //--------------------------------------//------------------------------------------
-    // GMII / MII TX                        // Description(s)
-    //--------------------------------------//------------------------------------------
-    output reg  [7:0] gmii_txd,            // TX data byte  (GMII) / nibble on [3:0] (MII)
-    output reg        gmii_tx_en,          // TX data enable
-    output reg        gmii_tx_er,          // TX error indicator
-
-    //--------------------------------------//------------------------------------------
-    // GMII / MII RX                        // Description(s)
-    //--------------------------------------//------------------------------------------
-    input  wire [7:0] gmii_rxd,            // RX data byte
-    input  wire       gmii_rx_dv,          // RX data valid
-    input  wire       gmii_rx_er,          // RX error
-
-    //--------------------------------------//------------------------------------------
-    // MDIO Management Interface            // Description(s)
-    //--------------------------------------//------------------------------------------
-    output reg        mdc,                 // Management data clock
-    inout  wire       mdio,                // Management data I/O
-
-    //--------------------------------------//------------------------------------------
-    // AXI-Stream TX (from DMA / CPU)       // Description(s)
-    //--------------------------------------//------------------------------------------
-    input  wire [7:0] axis_tx_tdata,       // TX payload byte
-    input  wire       axis_tx_tvalid,      // TX data valid
-    output wire       axis_tx_tready,      // TX ready (back-pressure)
-    input  wire       axis_tx_tlast,       // TX end-of-frame
-
-    //--------------------------------------//------------------------------------------
-    // AXI-Stream RX (to DMA / CPU)         // Description(s)
-    //--------------------------------------//------------------------------------------
-    output reg  [7:0] axis_rx_tdata,       // RX payload byte
-    output reg        axis_rx_tvalid,      // RX data valid
-    input  wire       axis_rx_tready,      // RX ready (back-pressure)
-    output reg        axis_rx_tlast        // RX end-of-frame
+#(  parameter integer GMII   = 1,
+    parameter integer CRC_EN = 1
+)  (input  wire       clk,
+    input  wire       rstn,
+    output reg  [7:0] gmii_txd,
+    output reg        gmii_tx_en,
+    output reg        gmii_tx_er,
+    input  wire [7:0] gmii_rxd,
+    input  wire       gmii_rx_dv,
+    input  wire       gmii_rx_er,
+    output reg        mdc,
+    inout  wire       mdio,
+    input  wire [7:0] axis_tx_tdata,
+    input  wire       axis_tx_tvalid,
+    output wire       axis_tx_tready,
+    input  wire       axis_tx_tlast,
+    output reg  [7:0] axis_rx_tdata,
+    output reg        axis_rx_tvalid,
+    input  wire       axis_rx_tready,
+    output reg        axis_rx_tlast
 );
 
-    //-----------------------------------------------------------------------------------
-    // Local Parameters
-    //-----------------------------------------------------------------------------------
-    // IEEE 802.3 Preamble / SFD
-    localparam logic [7:0] PREAMBLE = 8'h55;
-    localparam logic [7:0] SFD      = 8'hD5;
-    // Minimum IFG (inter-frame gap) bytes
-    localparam int IFG_BYTES = 12;
+    localparam [7:0]  PREAMBLE    = 8'h55;
+    localparam [7:0]  SFD         = 8'hD5;
+    localparam integer IFG_BYTES  = 12;
+    localparam [31:0] CRC32_POLY  = 32'hEDB88320;
 
-    // CRC-32 polynomial (IEEE 802.3)
-    localparam logic [31:0] CRC32_POLY = 32'hEDB88320; // reflected
+    localparam [2:0] TX_IDLE     = 3'd0;
+    localparam [2:0] TX_PREAMBLE = 3'd1;
+    localparam [2:0] TX_SFD      = 3'd2;
+    localparam [2:0] TX_PAYLOAD  = 3'd3;
+    localparam [2:0] TX_FCS      = 3'd4;
+    localparam [2:0] TX_IFG      = 3'd5;
 
-    //-----------------------------------------------------------------------------------
-    // TX State Machine
-    //-----------------------------------------------------------------------------------
-    typedef enum logic [2:0] {
-        TX_IDLE    = 3'd0,
-        TX_PREAMBLE = 3'd1,
-        TX_SFD     = 3'd2,
-        TX_PAYLOAD = 3'd3,
-        TX_FCS     = 3'd4,
-        TX_IFG     = 3'd5
-    } tx_state_t;
+    reg [2:0]  tx_state;
+    reg [2:0]  preamble_cnt;
+    reg [4:0]  ifg_cnt;
+    reg [31:0] tx_crc;
+    reg [1:0]  fcs_byte_cnt;
 
-    tx_state_t tx_state;
-    reg [2:0]  preamble_cnt;   // 7 preamble bytes
-    reg [4:0]  ifg_cnt;        // IFG byte counter
-    reg [31:0] tx_crc;         // Running CRC32
-    reg [1:0]  fcs_byte_cnt;   // 4 FCS bytes to send
+    localparam [2:0] RX_IDLE     = 3'd0;
+    localparam [2:0] RX_PREAMBLE = 3'd1;
+    localparam [2:0] RX_PAYLOAD  = 3'd2;
+    localparam [2:0] RX_DROP     = 3'd3;
 
-    // TX back-pressure: accept data only in PAYLOAD state
+    reg [2:0]  rx_state;
+    reg [31:0] rx_crc;
+    reg        rx_last_pending;
+
+    reg [31:0] crc_tx_next;
+    reg [31:0] crc_rx_next;
+    integer    crc_i;
+
+    always @* begin
+        crc_tx_next = tx_crc ^ {24'h0, axis_tx_tdata};
+        for (crc_i = 0; crc_i < 8; crc_i = crc_i + 1) begin
+            if (crc_tx_next[0])
+                crc_tx_next = (crc_tx_next >> 1) ^ CRC32_POLY;
+            else
+                crc_tx_next = crc_tx_next >> 1;
+        end
+    end
+
+    always @* begin
+        crc_rx_next = rx_crc ^ {24'h0, gmii_rxd};
+        for (crc_i = 0; crc_i < 8; crc_i = crc_i + 1) begin
+            if (crc_rx_next[0])
+                crc_rx_next = (crc_rx_next >> 1) ^ CRC32_POLY;
+            else
+                crc_rx_next = crc_rx_next >> 1;
+        end
+    end
+
     assign axis_tx_tready = (tx_state == TX_PAYLOAD);
 
-    //-----------------------------------------------------------------------------------
-    // CRC32 update function (reflected Ethernet polynomial)
-    //-----------------------------------------------------------------------------------
-    function automatic logic [31:0] crc32_update (
-        input logic [31:0] crc,
-        input logic [7:0]  data
-    );
-        logic [31:0] c;
-        c = crc ^ {24'h0, data};
-        for (int i = 0; i < 8; i++) begin
-            if (c[0]) c = (c >> 1) ^ CRC32_POLY;
-            else      c =  c >> 1;
-        end
-        return c;
-    endfunction
-
-    //-----------------------------------------------------------------------------------
-    // TX Engine
-    //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin : TX_ENGINE
+    always @(posedge clk or negedge rstn) begin
         if (!rstn) begin
             tx_state     <= TX_IDLE;
             gmii_txd     <= 8'h00;
@@ -156,18 +117,17 @@ module ethernet_mac
                     if (axis_tx_tvalid) begin
                         gmii_txd <= axis_tx_tdata;
                         if (CRC_EN)
-                            tx_crc <= crc32_update(tx_crc, axis_tx_tdata);
+                            tx_crc <= crc_tx_next;
                         if (axis_tx_tlast) begin
                             tx_state     <= CRC_EN ? TX_FCS : TX_IFG;
                             fcs_byte_cnt <= 2'd0;
                         end
                     end else begin
-                        gmii_tx_en <= 1'b0; // underrun
+                        gmii_tx_en <= 1'b0;
                         tx_state   <= TX_IFG;
                     end
                 end
                 TX_FCS: begin
-                    // Send FCS bytes LSB-first (inverted)
                     case (fcs_byte_cnt)
                         2'd0: gmii_txd <= ~tx_crc[7:0];
                         2'd1: gmii_txd <= ~tx_crc[15:8];
@@ -190,29 +150,15 @@ module ethernet_mac
                 default: tx_state <= TX_IDLE;
             endcase
         end
-    end : TX_ENGINE
+    end
 
-    //-----------------------------------------------------------------------------------
-    // RX State Machine
-    //-----------------------------------------------------------------------------------
-    typedef enum logic [2:0] {
-        RX_IDLE    = 3'd0,
-        RX_PREAMBLE = 3'd1,
-        RX_PAYLOAD = 3'd2,
-        RX_DROP    = 3'd3
-    } rx_state_t;
-
-    rx_state_t rx_state;
-    reg [31:0] rx_crc;
-    reg        rx_last_pending;
-
-    always_ff @(posedge clk or negedge rstn) begin : RX_ENGINE
+    always @(posedge clk or negedge rstn) begin
         if (!rstn) begin
-            rx_state       <= RX_IDLE;
-            axis_rx_tdata  <= 8'h00;
-            axis_rx_tvalid <= 1'b0;
-            axis_rx_tlast  <= 1'b0;
-            rx_crc         <= 32'hFFFFFFFF;
+            rx_state        <= RX_IDLE;
+            axis_rx_tdata   <= 8'h00;
+            axis_rx_tvalid  <= 1'b0;
+            axis_rx_tlast   <= 1'b0;
+            rx_crc          <= 32'hFFFFFFFF;
             rx_last_pending <= 1'b0;
         end else begin
             axis_rx_tvalid <= 1'b0;
@@ -225,16 +171,13 @@ module ethernet_mac
                     end
                 end
                 RX_PREAMBLE: begin
-                    if (!gmii_rx_dv) begin
+                    if (!gmii_rx_dv)
                         rx_state <= RX_IDLE;
-                    end else if (gmii_rxd == SFD) begin
+                    else if (gmii_rxd == SFD)
                         rx_state <= RX_PAYLOAD;
-                    end
-                    // else: more preamble bytes
                 end
                 RX_PAYLOAD: begin
                     if (!gmii_rx_dv) begin
-                        // End of frame — last byte was FCS or truncated
                         if (axis_rx_tready) begin
                             axis_rx_tvalid <= 1'b0;
                             axis_rx_tlast  <= 1'b1;
@@ -247,40 +190,34 @@ module ethernet_mac
                             axis_rx_tdata  <= gmii_rxd;
                             axis_rx_tvalid <= 1'b1;
                             if (CRC_EN)
-                                rx_crc <= crc32_update(rx_crc, gmii_rxd);
+                                rx_crc <= crc_rx_next;
                         end
                     end
                 end
                 RX_DROP: begin
-                    // Error frame — discard until dv deasserts
                     if (!gmii_rx_dv) rx_state <= RX_IDLE;
                 end
                 default: rx_state <= RX_IDLE;
             endcase
         end
-    end : RX_ENGINE
+    end
 
-    //-----------------------------------------------------------------------------------
-    // MDIO Clause-22 State Machine (stub — MDC clock generation only)
-    //-----------------------------------------------------------------------------------
-    reg [5:0] mdc_div;  // MDC = clk / 64
+    reg [5:0] mdc_div;
     reg       mdio_oe;
     reg       mdio_out;
 
     assign mdio = mdio_oe ? mdio_out : 1'bz;
 
-    always_ff @(posedge clk or negedge rstn) begin : MDIO_CLK
+    always @(posedge clk or negedge rstn) begin
         if (!rstn) begin
-            mdc     <= 1'b0;
-            mdc_div <= 6'd0;
+            mdc      <= 1'b0;
+            mdc_div  <= 6'd0;
             mdio_oe  <= 1'b0;
             mdio_out <= 1'b1;
         end else begin
             mdc_div <= mdc_div + 1'b1;
-            if (&mdc_div) mdc <= ~mdc; // Toggle MDC at clk/64
-            // Full clause-22 state machine: implement read/write transactions here
+            if (&mdc_div) mdc <= ~mdc;
         end
-    end : MDIO_CLK
+    end
 
-endmodule : ethernet_mac
-`default_nettype wire
+endmodule

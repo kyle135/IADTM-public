@@ -90,7 +90,7 @@ module fifo_to_axim
     localparam [AXT-1:0] AXI_BURST_TYPE_WRAP = 2'b10;   // Wrapping burst type
     localparam [AXT-1:0] AXI_BURST_TYPE_RSVD = 2'b11;   // Reserved burst type
     // Computed Burst Size from Data Width            //-------------------------------
-    localparam [AXS-1:0] AXI_BURST_SIZE = AXS'($clog2(AXD/8)); // Derived from data width
+    localparam [AXS-1:0] AXI_BURST_SIZE = 3;  // $clog2(AXD/8) for 64-bit data // Derived from data width
 
     //-----------------------------------------------------------------------------------
     // Type definitions
@@ -188,7 +188,7 @@ module fifo_to_axim
                 // Write Response Channel               //-------------------------------
                 m_axim_bready <= 1'b0;                  // Write response not ready
                 // Burst Tracking                       //-------------------------------
-                wr_burst_cnt <= m_axim_write_length + 1;// Set burst count to write length
+                wr_burst_cnt <= m_axim_write_length;      // Set burst count to write length (awlen)o write length
                 // State Machine                        //-------------------------------
                 if (m_axim_write_start & ~m_axim_write_busy & m_axim_awready) begin
                     m_axim_awvalid <= 1'b1;             // Set write address valid

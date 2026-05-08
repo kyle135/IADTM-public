@@ -15,7 +15,7 @@ module left_shift_register
 #(  //------------------------------------------//---------------------------------------
     // Parameter(s)                             // Description(s)
     //------------------------------------------//---------------------------------------
-    parameter int RW = 32                       // Register Width
+    parameter integer RW = 32                   // Register Width
 )  (//------------------------------------------//---------------------------------------
     // Global Signals                           // Description(s)
     //------------------------------------------//---------------------------------------
@@ -40,18 +40,18 @@ module left_shift_register
     //-----------------------------------------------------------------------------------
     reg [RW-1:0] shift_reg;
 
-    always_ff @(posedge clk) begin : SHIFT_REG_BLOCK
-        if (rst) begin : RESET_BLOCK
+    always @(posedge clk) begin
+        if (rst) begin
             shift_reg <= {RW{1'b0}};
-        end : RESET_BLOCK
-        else if (load_en) begin : LOAD_BLOCK
+        end
+        else if (load_en) begin
             shift_reg <= parallel_in;
-        end : LOAD_BLOCK
-        else if (shift_en) begin : SHIFT_BLOCK
+        end
+        else if (shift_en) begin
             // Left shift: MSB falls off, serial_in enters at bit 0
             shift_reg <= {shift_reg[RW-2:0], serial_in};
-        end : SHIFT_BLOCK
-    end : SHIFT_REG_BLOCK
+        end
+    end
 
     assign parallel_out = shift_reg;
     assign serial_out   = shift_reg[RW-1];
