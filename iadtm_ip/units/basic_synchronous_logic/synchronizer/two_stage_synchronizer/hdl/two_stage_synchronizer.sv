@@ -12,29 +12,35 @@ module two_stage_synchronizer
     // Outputs                          // Descriptions
     //----------------------------------//-----------------------------------------------
     input  wire         dclk,           // Clock to synchronize data to
+    input  wire         drst_n,         // Destination reset (active-low, asynchronous)
     output wire [N-1:0] ddat            // Synchronized data
 );
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    reg [N-1:0] din_r1, din_r2;
+    (* async_reg = "true" *)
+    (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS; -name PRESERVE_REGISTER ON; -name DONT_MERGE_REGISTER ON" *)
+    reg [N-1:0] din_r1;   // Stage 1 capture (async domain boundary)
+
+    (* altera_attribute = "-name PRESERVE_REGISTER ON; -name DONT_MERGE_REGISTER ON" *)
+    reg [N-1:0] din_r2;   // Stage 2 (feeds downstream logic)
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign ddat = din_r1;
+    assign ddat = din_r2;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always @(posedge dclk or negedge drst_n) begin
         if (!drst_n) begin
-            din_r2 <= {N{1'b0}};
             din_r1 <= {N{1'b0}};
+            din_r2 <= {N{1'b0}};
         end else begin
-            din_r2 <= sdat;
-            din_r1 <= din_r2;
+            din_r1 <= sdat;
+            din_r2 <= din_r1;
         end
     end
 
