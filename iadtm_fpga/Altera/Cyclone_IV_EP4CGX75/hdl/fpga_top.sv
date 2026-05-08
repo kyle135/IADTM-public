@@ -179,7 +179,7 @@ module fpga_top
     wire        w_cpu_pll_clkout;             // 100 MHz PLL output (c0)
     wire        w_cpu_pll_locked;             // PLL lock indicator
     //-----------------------------------------------------------------------------------
-    // Internal Signals — CPU Complex (mips32_1x4)
+    // Internal Signals — CPU Complex (mips32_1x4, 2 cores)
     //-----------------------------------------------------------------------------------
     wire        w_cpu_clk;                    // CPU clock (100 MHz from ALTPLL, independent of ALTMEMPHY)
     wire        w_cpu_rstn;                   // CPU reset, active low (deassert synchronized to CPU clock)
@@ -756,8 +756,7 @@ module fpga_top
     mips32_1x4
     #(  //-------------------------------//--------------------------------------------------
         // Parameters                    // Descriptions
-        //-------------------------------//--------------------------------------------------
-        .A          ( 32 ),                     // AHB address width
+        //-------------------------------//--------------------------------------------------        .NUM_CORES  (  2 ),                     // 2 cores (EP4CGX75 capacity)        .A          ( 32 ),                     // AHB address width
         .D          ( 32 ),                     // AHB data width
         .O          (  5 ))                      // GPR / coprocessor register address width
     u_cpu
