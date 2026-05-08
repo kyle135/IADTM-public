@@ -10,7 +10,7 @@
 // · BitWiseShiftLeft.sv
 // · BitWiseShiftRight.sv
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module alu_shift
 #(  //----------------------------------//-------------------------------------
     // Parameters                       // Description(s)
