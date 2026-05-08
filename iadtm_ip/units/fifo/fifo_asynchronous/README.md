@@ -4,27 +4,28 @@ A parameterizable dual-clock asynchronous FIFO using Gray code pointer synchroni
 
 ## Parameters
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `D`       | 32      | Data bus width in bits |
-| `N`       | 1024    | FIFO depth (must be power of 2) |
-| `A`       | `$clog2(N)` | Address width (derived) |
-| `P`       | `A + 1` | Pointer width with wrap bit (derived) |
+| Parameter   | Default | Description |
+|-------------|---------|-------------|
+| `D`         | 32      | Data bus width in bits |
+| `N`         | 1024    | FIFO depth (must be power of 2) |
+| `SYNC_READ` | `1`     | `1` = registered read output (1-cycle latency); `0` = combinational read output |
+| `A`         | `$clog2(N)` | Address width (derived) |
+| `P`         | `A + 1` | Pointer width with wrap bit (derived) |
 
 ## Port Map
 
-| Port   | Direction | Width   | Domain | Description |
-|--------|-----------|---------|--------|-------------|
-| `wclk` | input     | 1       | Write  | Write clock |
-| `wrstn`| input     | 1       | Write  | Write reset (active-low) |
-| `wena` | input     | 1       | Write  | Write enable |
-| `wdat` | input     | `[D-1:0]` | Write  | Write data |
-| `full` | output    | 1       | Write  | FIFO full flag |
-| `rclk` | input     | 1       | Read   | Read clock |
-| `rrstn`| input     | 1       | Read   | Read reset (active-low) |
-| `rena` | input     | 1       | Read   | Read enable |
-| `rdat` | output    | `[D-1:0]` | Read   | Read data (registered, 1-cycle latency) |
-| `empty`| output    | 1       | Read   | FIFO empty flag |
+| Port        | Direction | Width       | Domain | Description |
+|-------------|-----------|-------------|--------|-------------|
+| `i_wclk`    | input     | 1           | Write  | Write clock |
+| `i_wrst_n`  | input     | 1           | Write  | Write reset (active-low, asynchronous) |
+| `i_wena`    | input     | 1           | Write  | Write enable |
+| `i_wdat`    | input     | `[D-1:0]`   | Write  | Write data |
+| `o_full`    | output    | 1           | Write  | FIFO full flag |
+| `i_rclk`    | input     | 1           | Read   | Read clock |
+| `i_rrst_n`  | input     | 1           | Read   | Read reset (active-low, asynchronous) |
+| `i_rena`    | input     | 1           | Read   | Read enable |
+| `o_rdat`    | output    | `[D-1:0]`   | Read   | Read data (`SYNC_READ=1`: registered 1-cycle latency; `SYNC_READ=0`: combinational) |
+| `o_empty`   | output    | 1           | Read   | FIFO empty flag |
 
 ## Architecture
 
@@ -64,6 +65,8 @@ graph LR
 ## Pointer Synchronization Flow
 
 The FIFO uses Gray code encoding for safe multi-bit pointer crossing between clock domains. Gray code guarantees only one bit changes per counter increment, preventing metastability-induced corruption in the synchronizer.
+
+The bundled `two_stage_synchronizer` instances include an active-low asynchronous reset (`i_drst_n`) to ensure the synchronizer flip-flops initialize to a known-zero state on reset rather than X. The write-to-read synchronizer (`u_sync_gwptr_to_rclk`) is reset by `i_rrst_n`; the read-to-write synchronizer (`u_sync_grptr_to_wclk`) is reset by `i_wrst_n`.
 
 ```mermaid
 sequenceDiagram
