@@ -1,5 +1,5 @@
-# No HVL
+# HVL Now Present
 
-This unit currently has no HVL testbench directory.
-
-Status is intentional for now and tracked by the unit-contract checker.
+A directed self-checking testbench (`hvl/gpio_controller_tb.sv`) has been added for this unit.
+The `NO_HVL.md` marker file is retained only to preserve git history; the unit-contract checker
+baseline should be updated to reflect that HVL is now provided.

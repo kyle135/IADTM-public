@@ -9,18 +9,25 @@ AXIM_TO_FIFO_HDL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axi
 AXIM_TO_FIFO_HDL_INCLUDE       := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_fifo/inc)
 #----------------------------------------------------------------------------------------
 # Inclusionism
-include $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_asynchronous/inc/asynchronous_fifo_filelist.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_bram/inc/axim_bram_filelist.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_to_axis/inc/fifo_to_axis_filelist.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/axis/axis_buffer/inc/axis_buffer_filelist.mk)
-
+# Explicitly list HDL deps rather than including sub-unit filelists, to avoid
+# pulling in their testbenches (HVL files) which would pollute this simulation.
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 AXIM_TO_FIFO_HVL_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_fifo/hvl)
 export ALL_VERILOG_INCLUDE   += $(AXIM_TO_FIFO_HDL_INCLUDE)
+export ALL_VERILOG_INCLUDE   += $(abspath $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/code/gray_code)
+export ALL_VERILOG_INCLUDE   += $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/inc)
+export ALL_VERILOG_INCLUDE   += $(abspath $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/inc)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES += \
+        $(abspath $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/code/gray_code/hdl/gray_code_decode.sv) \
+        $(abspath $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/code/gray_code/hdl/gray_code_encode.sv) \
+        $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/hdl/two_stage_synchronizer.sv) \
+        $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/counter/hdl/counter.sv) \
+        $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/counter/hdl/binary_counter.sv) \
+        $(abspath $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv) \
+        $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_bram/hdl/axim_bram.sv) \
         $(AXIM_TO_FIFO_HDL_DIRECTORY)/axim_to_fifo.sv
 export ALL_VERILOG_HVL_FILES += \
         $(AXIM_TO_FIFO_HVL_DIRECTORY)/axim_to_fifo_tb.sv
