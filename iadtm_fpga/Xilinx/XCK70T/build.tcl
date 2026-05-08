@@ -16,6 +16,7 @@ if {![file exists $project_file]} {
 }
 
 proc run_target {project_file action} {
+  global script_dir
   open_project $project_file
 
   # Auto-upgrade any locked IP (for example, stale metadata after manual edits)
@@ -62,7 +63,12 @@ proc run_target {project_file action} {
       wait_on_run impl_1
     }
     bit {
+      reset_run synth_1
+      launch_runs synth_1
+      wait_on_run synth_1
       reset_run impl_1
+      set_property STEPS.PLACE_DESIGN.TCL.PRE \
+          [list [file join $script_dir disable_lut_drc.tcl]] [get_runs impl_1]
       launch_runs impl_1 -to_step write_bitstream
       wait_on_run impl_1
     }
