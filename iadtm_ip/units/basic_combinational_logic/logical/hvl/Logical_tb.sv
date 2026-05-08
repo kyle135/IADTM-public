@@ -85,5 +85,16 @@ module logical_tb
                     (DUT == "LogicalOR")   ? LogicalOR_c   : // = a || b
                     1'b0;
 
+    final begin : UVM_FINAL_REPORT
+        uvm_report_server svr = uvm_report_server::get_server();
+        int unsigned n_err = svr.get_severity_count(UVM_ERROR);
+        int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
+        $display("[logical_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
+        if (n_err + n_fat == 0)
+            $display("[logical_tb] SIMULATION PASS");
+        else
+            $display("[logical_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+    end : UVM_FINAL_REPORT
+
 endmodule : logical_tb
 `endif //  __LOGICAL_TB__SV
