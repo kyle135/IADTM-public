@@ -70,8 +70,10 @@ module coprocessor_0
     //-------------------------------------------//------------------------------------
     // TLB Operation                             // Descriptions
     //-------------------------------------------//--------------------------------------
-    input  wire  [  1:0] cp0_tlbop,              // 2'b01=TLBWI  2'b10=TLBWR  2'b00=none
+    input  wire  [  1:0] cp0_tlbop,              // 2'b01=TLBWI  2'b10=TLBWR  2'b00=none    //-------------------------------------------//--------------------------------------
+    // Hardware Interrupt Lines                   // Descriptions
     //-------------------------------------------//--------------------------------------
+    input  wire  [  5:0] hw_irq,                 // HW5..HW0 → Cause.IP[7:2] (level-sensitive)    //-------------------------------------------//--------------------------------------
     // TLB Management Outputs → mmu instances    // Descriptions
     //-------------------------------------------//--------------------------------------
     output logic         tlb_we,                 // Write-enable pulse to both MMUs
@@ -178,7 +180,12 @@ module coprocessor_0
                     `CP0(11, 0): r_cp0.r_compare  <= cp0_wdata;
                     `CP0(12, 0): r_cp0.r_status   <= cp0_wdata;
                     `CP0(12, 1): r_cp0.r_intctl   <= cp0_wdata;
-                    `CP0(13, 0): r_cp0.r_cause    <= cp0_wdata;
+                    // IP[7:2] are hardware-driven (hw_irq); only IP[1:0] and other fields are SW-writable
+                    `CP0(13, 0): begin
+                        r_cp0.r_cause[31:16] <= cp0_wdata[31:16]; // BD, TI, CE, DC, PCI, IV, WP (SW-writable)
+                        r_cp0.r_cause[ 9: 0] <= cp0_wdata[ 9: 0]; // IP[1:0] + ExcCode (SW-writable)
+                        // bits [15:10] = IP[7:2] are hw-driven; write-ignored here
+                    end
                     `CP0(14, 0): r_cp0.r_epc      <= cp0_wdata;
                     // EBase: only bits [29:12] are software-writable
                     `CP0(15, 1): r_cp0.r_ebase[29:12] <= cp0_wdata[29:12];
@@ -210,7 +217,8 @@ module coprocessor_0
             `CP0(11, 0): cp0_rdata = r_cp0.r_compare;
             `CP0(12, 0): cp0_rdata = r_cp0.r_status;
             `CP0(12, 1): cp0_rdata = r_cp0.r_intctl;
-            `CP0(13, 0): cp0_rdata = r_cp0.r_cause;
+            // Overlay hw_irq onto Cause.IP[7:2] (bits [15:10]) on every MFC0 read
+            `CP0(13, 0): cp0_rdata = {r_cp0.r_cause[31:16], hw_irq[5:0], r_cp0.r_cause[9:0]};
             `CP0(14, 0): cp0_rdata = r_cp0.r_epc;
             `CP0(15, 1): cp0_rdata = w_ebase_read;        // composed with HW CPUNum
             default:     cp0_rdata = '0;                  // unimplemented → read-as-zero
