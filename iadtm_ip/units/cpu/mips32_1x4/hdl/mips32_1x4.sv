@@ -32,7 +32,7 @@ module mips32_1x4
 #(  //-------------------------------//------------------------------------------------
     // Parameters                    // Descriptions
     //-------------------------------//------------------------------------------------
-    parameter int NUM_CORES = 4,     // Number of CPU cores (typically 2 or 4)
+    parameter int NUM_CORES = 2,     // Number of CPU cores (typically 2 or 4)
     parameter int A = 32,            // AHB address width
     parameter int D = 32,            // AHB data width
     parameter int O = 5              // GPR / coprocessor register address width
