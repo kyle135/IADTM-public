@@ -54,6 +54,14 @@ set_false_path -from [get_ports {I_K3}]
 # Async FIFO CDC between DDR-generated clocks and CPU/control logic.
 # Generated clock names include square brackets, so use wildcard patterns with
 # escaped brackets to match the clocks the DDR IP derives internally.
+#
+# Two separate false-path groups are needed:
+#   (a) clk_27m  — the raw 27 MHz board oscillator (drives the CPU PLL reference)
+#   (b) CPU PLL derived clock (*u_cpu_pll*|clk[0], 100 MHz) — created by
+#       derive_pll_clocks; used as i_src_clk in ddr_local_async_bridge.
+#       TimeQuest treats this as a separate clock from clk_27m, so it must be
+#       cut explicitly; otherwise the Gray-pointer FIFO crossings are analysed
+#       as regular timing paths and flagged as CDC violations.
 set_false_path -from [get_clocks {clk_27m}] -to [get_clocks {
 	*|pll1|clk\[1\]
 	*|pll1|clk\[2\]
@@ -72,6 +80,23 @@ set_false_path -from [get_clocks {
 	*ddr_capture
 	*ddr_mimic
 }] -to [get_clocks {clk_27m}]
+
+# CPU PLL-derived clock (100 MHz, u_cpu_pll c0) <-> DDR ALTMEMPHY clocks.
+# The bridge ddr_local_async_bridge uses an async FIFO with Gray-coded pointer
+# synchronizers; cut at clock boundaries so TimeQuest treats the synchronizer
+# two-stage chain as MTBF-constrained rather than a timing-path violation.
+set_false_path -from [get_clocks {*u_cpu_pll*|clk\[0\]}] -to [get_clocks {
+	*|pll1|clk\[1\]
+	*|pll1|clk\[2\]
+	*|pll1|clk\[3\]
+	*|pll1|clk\[4\]
+}]
+set_false_path -from [get_clocks {
+	*|pll1|clk\[1\]
+	*|pll1|clk\[2\]
+	*|pll1|clk\[3\]
+	*|pll1|clk\[4\]
+}] -to [get_clocks {*u_cpu_pll*|clk\[0\]}]
 
 # reset_phy_clk_1x_n asynchronously asserts the CPU reset synchronizer; cut
 # recovery/removal into the synchronizer flops themselves.
