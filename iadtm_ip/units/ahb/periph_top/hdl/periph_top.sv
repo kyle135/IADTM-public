@@ -72,7 +72,11 @@ module periph_top
     //-------------------------------//------------------------------------------------
     // Timer0                        // Descriptions
     //-------------------------------//------------------------------------------------
-    output wire         timer0_irq   // Timer0 interrupt output (level, active high)
+    output wire         timer0_irq,   // Timer0 interrupt output (level, active high)
+    //-------------------------------//------------------------------------------------
+    // CPU Hardware Interrupt Bus    // Descriptions
+    //-------------------------------//------------------------------------------------
+    output wire [  5:0] cpu_irq       // hw_irq[5:0] to CPU CP0 (HW0=timer0, HW1=uart0)
 );
 
     //=========================================================================
@@ -408,6 +412,9 @@ module periph_top
                     sel_uart0  ? uart0_rdata  :
                     sel_timer0 ? timer0_rdata :
                     {D{1'b0}};
+
+    // hw_irq bus: HW0=timer0 (IP[2]), HW1=uart0 (IP[3]), HW5:HW2 unassigned
+    assign cpu_irq = {4'h0, uart0_irq, timer0_irq};
 
     assign HREADY = 1'b1;   // All registers respond in a single cycle
 
