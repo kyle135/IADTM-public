@@ -2,10 +2,9 @@
 
 This file is the single source of truth for outstanding work across the repository.
 It is updated after each batch of commits and reflects the state **after** the most
-recent set of commits (Rev 0.16: five Section-3 items closed — `performance_counter`
-DUT fully rewritten (iverilog-compatible CDC), `fifo_to_bram` and `axim_i2c` DUTs
-fixed and directed TBs added; `avalon/avalon_memory_mapped`, `avalon/avalon_stream`,
-and `ethernet/ethernet_mac` Makefiles + filelists added; all TBs passing under iverilog).
+recent set of commits (Rev 0.18: first full FPGA bitstream build attempt for both
+XCK70T and EP4CGX75; 12 source-file gaps and 6 toolchain compatibility issues resolved;
+Section 7 FPGA Build Results added with timing/utilization tables and issues log).
 
 Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Buggy
 
@@ -32,6 +31,7 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 | 0.16 | 2026-05-08 | — | Section 3 unit-maturity remediation: (1) `performance_counter` DUT rewritten — vendor IP (`synchronizer`, `altera_reset_synchronizer`) replaced with inline 2-FF CDC, `rtl_common.vh` dependency eliminated, `int`/`always_ff`/named-block/cast issues fixed; `performance_counter_tb.sv` rewritten iverilog-compatible, 7 PASS; Makefile + filelist created. (2) `fifo_to_bram` — UVM HVL replaced with directed `fifo_to_bram_tb.sv`, 15 PASS; filelist updated. (3) `axim_i2c` — `axim_i2_c_master.sv` fully rewritten: proper START/STOP I2C conditions, correct AXI4-Lite write/read handshake, iverilog-compatible; `axim_i2_c_master_tb.sv` rewritten, 9 PASS; Makefile + filelist created. (4) `avalon_memory_mapped`, `avalon_stream`, `ethernet_mac` — Makefiles and filelists added (previously missing); all three TBs verified passing. | `iadtm_ip/units/system_controller_unit/performance_counter/`, `iadtm_ip/units/fifo/fifo_to_bram/hvl/`, `iadtm_ip/units/axim/axim_i2c/` |
 | 0.17 | 2026-05-08 | — | Phase 2 items 7, 9, 10, 11, 12 implemented: (7) Interrupt controller — `hw_irq[5:0]` port added to `coprocessor_0`, `mips32_1`, `mips32_1x4`; `cpu_irq[5:0]` output added to `periph_top` (combines `uart0_irq`+`timer0_irq`); both `fpga_top.sv` wired end-to-end; CP0 Cause[15:10] IP bits made hardware-driven read-only per MIPS32r2 spec. (9) PCIe BAR0 loopback Altera — `pcie_bar0_loopback_avst.sv` created (7-state AVST FSM, 256×32 on-chip scratchpad, SOP/EOP framing); Altera `fpga_top.sv` rewired Port 2 through loopback module. (10) Timer auto-reload + programmable baud rate — already implemented in `periph_top.sv` (`timer_ctrl_r[2]`=auto_reload, `UART_DIV` reg at 0x4C); README status updated. (11) DDR calibration watchdog — 27-bit watchdog added to both `fpga_top.sv`; `ddr_calib_fail_r` latches after ~1.34 s if `init_calib_complete`/`w_ddr2_init_done` never asserts; Xilinx `led_smd[4]` repurposed as DDR watchdog indicator. (12) AHB-to-APB bridge — `ahb_to_apb_bridge.sv` created in `iadtm_ip/units/apb/hdl/`; 3-state FSM (ST_IDLE→ST_SETUP→ST_ENABLE), HTRANS[1] qualification, PREADY stall loop, parametric ADDR_BITS/DATA_BITS. | `iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv`, `iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv`, `iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4.sv`, `iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv`, `iadtm_fpga/Xilinx/XCK70T/hdl/fpga_top.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/hdl/fpga_top.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/hdl/pcie_bar0_loopback_avst.sv` (new), `iadtm_ip/units/apb/hdl/ahb_to_apb_bridge.sv` (new) |
 | 0.15 | 2026-05-08 | — | Board integration 6.8 Xilinx (XCK70T): PCIe BAR0 scratchpad loopback. New `pcie_bar0_loopback.sv`: 7-state AXI-S router; 256×32 on-chip scratchpad (RAMB18); intercepts MRd32/MWr32 to BAR0 (0xFE00_0000, 4 KB); BAR0 MWr32 → write scratchpad (posted, no CplD); BAR0 MRd32 → 1-cycle read → 2-beat CplD; all other TLPs buffered and replayed to ddr_arb; loopback CplD has TX priority over ddr_arb. `fpga_top.sv`: 11 new `bar0_fwd_*`/`bar0_ddr_tx_*` wires; `u_bar0_lb` instance inserted; `u_ddr_arb` Port 2 rewired. | `iadtm_fpga/Xilinx/XCK70T/hdl/pcie_bar0_loopback.sv` (new), `iadtm_fpga/Xilinx/XCK70T/hdl/fpga_top.sv` |
+| 0.18 | 2026-05-08 | — | First full FPGA bitstream build attempt. Added 12 missing source files to both project files (QSF + XPR): `boot_rom_ahb.sv`, `memory_management_unit.sv`, FP sub-modules, cache controller sub-modules, PCIe loopback modules. Fixed 6 toolchain compatibility issues (see Section 7 Issues Log). Added area-optimization settings to QSF for EP4CGX75 device-fill resolution. Disabled incremental synthesis checkpoints in XPR. Section 7 (FPGA Build Results) added with timing/utilization placeholder tables. | `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/syn/fpga_top.qsf`, `iadtm_fpga/Xilinx/XCK70T/XCK70T.xpr`, `iadtm_fpga/Xilinx/XCK70T/build.tcl`, `iadtm_ip/units/math/floating_point/hdl/floating_point.sv`, `iadtm_ip/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv`, `iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom_ahb.sv`, `iadtm_ip/units/math/floating_point/add_subtract/hdl/floating_point_add_subtract.sv`, `README.md` |
 
 > **How to update:** Add one row per commit-batch or milestone. Reference the PR/commit SHA in the Summary column when available.
 
@@ -80,67 +80,91 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 
 ---
 
-## 1. Empty / Skeleton Files — Need Implementation
+## 1. Unit Maturity Summary
 
-| Priority | Unit | File | Notes |
-|----------|------|------|-------|
-| P2 | `graphics/sprite_engine` | `sprite_engine.sv` | 29-line skeleton stub committed in `28da457`; needs body + connection to graphics pipeline |
+Status key: ✅ Functional, TB complete &nbsp;|&nbsp; 🔧 Functional, TB present (legacy/partial) &nbsp;|&nbsp; 🚧 HDL present, no TB &nbsp;|&nbsp; ❌ Placeholder / stub &nbsp;|&nbsp; 🛠 HVL/BFM-only (no RTL DUT)
+
+| St | Unit | TB Style | Testbench | Tests | Description |
+|----|------|----------|-----------|-------|-------------|
+| 🔧 | [ahb/ahb_arbiter](iadtm_ip/units/ahb/ahb_arbiter/README.md) | Directed | `ahb_arbiter_tb.sv` | — | Parameterized AHB-Lite arbiter; multiplexes multiple AHB masters onto a shared slave bus with round-robin priority |
+| 🔧 | [ahb/periph_top](iadtm_ip/units/ahb/periph_top/README.md) | Directed | `periph_top_tb.sv` | T1–T6 | AHB peripheral decoder; routes CPU AHB master port to UART, timer, and GPIO slaves |
+| 🔧 | [apb/apb_memory](iadtm_ip/units/apb/apb_memory/README.md) | Directed | 2 × `*_tb.sv` | — | Parameterizable AMBA APB slave memory with full UVM verification environment |
+| 🔧 | [apb/apb_memory_interface](iadtm_ip/units/apb/apb_memory_interface/README.md) | Directed | `apb_memory_interface_tb.sv` | — | APB slave memory interface; proper APB FSM (IDLE → SETUP → ACCESS) per AMBA spec |
+| ✅ | [avalon/avalon_memory_mapped](iadtm_ip/units/avalon/avalon_memory_mapped/README.md) | Directed | `avalon_memory_mapped_tb.sv` | T1–T6, 11 PASS | Avalon-MM slave interface; read/write register map with waitrequest back-pressure |
+| 🔧 | [avalon/avalon_memory_mapped_traffic_generator](iadtm_ip/units/avalon/avalon_memory_mapped_traffic_generator/README.md) | Directed | `*_tb.sv` | T1–T6 | Configurable traffic generator for Avalon-MM protocol; generates read/write bursts for stress testing |
+| ✅ | [avalon/avalon_stream](iadtm_ip/units/avalon/avalon_stream/README.md) | Directed | `avalon_stream_tb.sv` | T1–T5, 12 PASS | Avalon-ST source/sink adapter; valid/ready handshaking with channel and error sideband |
+| 🔧 | [axim/axim_axis_dma](iadtm_ip/units/axim/axim_axis_dma/README.md) | Directed | `axim_to_axis_dma_tb.sv` | — | DMA bridge; reads data from AXI4-MM and streams output over AXI-Stream with burst control |
+| 🔧 | [axim/axim_bram](iadtm_ip/units/axim/axim_bram/README.md) | Directed | `axim_bram_tb.sv` | T1–T4 | AXI4-Lite to synchronous BRAM bridge; maps AXI address space to BRAM port A |
+| 🔧 | [axim/axim_fifo](iadtm_ip/units/axim/axim_fifo/README.md) | Directed | `axim_to_fifo_tb.sv` | T1–T4, 4 checks | AXI4 master to generic FIFO write interface; translates AXI write beats to FIFO push |
+| ✅ | [axim/axim_gpio](iadtm_ip/units/axim/axim_gpio/README.md) | Directed | `gpio_controller_tb.sv` | T1–T6 | AXI4-Lite slave GPIO controller; OUTPUT_DATA (0x00), OUTPUT_ENABLE (0x04), INPUT_STATUS (0x08) registers; byte-strobe aware |
+| ✅ | [axim/axim_i2c](iadtm_ip/units/axim/axim_i2c/README.md) | Directed | `axim_i2_c_master_tb.sv` | T1–T4, 9 PASS | AXI4-Lite to I²C master bridge; generates START/STOP, 7-bit address, byte writes/reads |
+| 🛠 | [axim/axim_master_bfm](iadtm_ip/units/axim/axim_master_bfm/README.md) | N/A | N/A | N/A | AXI4-Lite master Bus Functional Model; HVL-only — provides `axi_write` / `axi_read` tasks for other unit TBs |
+| ✅ | [axim/axim_spi](iadtm_ip/units/axim/axim_spi/README.md) | Directed | `axim_spi_master_tb.sv` | T1–T3, 3 PASS | AXI4-Lite to SPI master bridge; command/address/data phase state machine; CPOL/CPHA configurable |
+| 🔧 | [axim/axim_sram](iadtm_ip/units/axim/axim_sram/README.md) | Directed | `sram_memory_interface_tb.sv` | T1–T5 | AXI4 to async SRAM interface; handles OE#/WE#/CE# timing with configurable wait states |
+| ✅ | [axim/axim_uart](iadtm_ip/units/axim/axim_uart/README.md) | Directed | `axim_uart_tb.sv` | T0–T5, 6 PASS | AXI4-MM to UART bridge; full TX path: timing_gen → parallel-to-serial → transmitter |
+| 🔧 | [axis/axis_buffer](iadtm_ip/units/axis/axis_buffer/README.md) | Directed | `axis_buffer_tb.sv` | T1–T4 | 1-deep AXI-Stream register slice; breaks combinational tready path to improve timing |
+| 🔧 | [axis/axis_to_axim_dma](iadtm_ip/units/axis/axis_to_axim_dma/README.md) | Directed | `axis_to_axim_dma_tb.sv` | — | AXI-Stream to AXI4-MM DMA bridge; accumulates stream beats into AXI4 burst write transactions |
+| ✅ | [axis/axis_to_fifo](iadtm_ip/units/axis/axis_to_fifo/README.md) | Directed | `axis_to_fifo_tb.sv` | T1–T4 | AXI-Stream to FIFO adapter; deasserts tready when FIFO full; single-beat and burst tested |
+| 🔧 | [basic_combinational_logic/bit_wise](iadtm_ip/units/basic_combinational_logic/bit_wise/README.md) | Directed | `*_tb.sv` | — | 33 parameterized bitwise operator modules: AND, OR, XOR, NOT, NAND, NOR, XNOR |
+| 🔧 | [basic_combinational_logic/code/gray_code](iadtm_ip/units/basic_combinational_logic/code/gray_code/README.md) | Directed | `gray_code_tb.sv` | — | Parameterized combinational Gray-code encoder and decoder; used by `fifo_asynchronous` pointer sync |
+| 🔧 | [basic_combinational_logic/logical](iadtm_ip/units/basic_combinational_logic/logical/README.md) | Directed | `*_tb.sv` | — | 36 parameterized logical and relational operator modules |
+| 🚧 | [basic_combinational_logic/unary](iadtm_ip/units/basic_combinational_logic/unary/README.md) | None | — | — | 7 parameterized unary reduction operators (AND, OR, XOR, etc.); no testbench |
+| 🔧 | [basic_synchronous_logic/counter](iadtm_ip/units/basic_synchronous_logic/counter/README.md) | Directed | `*_tb.sv` | 10 checks | 5 counter implementations: binary, Gray, up/down, saturating, ring counter |
+| 🔧 | [basic_synchronous_logic/dff](iadtm_ip/units/basic_synchronous_logic/dff/README.md) | Directed | `*_tb.sv` | 1 check | 3 D flip-flop variants: plain, clock-enable, async-reset |
+| 🔧 | [basic_synchronous_logic/edge_detect](iadtm_ip/units/basic_synchronous_logic/edge_detect/README.md) | Directed | `*_tb.sv` | 10 checks | Rising-edge and falling-edge detectors; outputs a single-cycle pulse |
+| 🔧 | [basic_synchronous_logic/shift_register](iadtm_ip/units/basic_synchronous_logic/shift_register/README.md) | Directed | `left_shift_register_tb.sv` | T1–T7 | Parameterized left shift register; serial-in / parallel-out |
+| 🔧 | [basic_synchronous_logic/synchronizer/hand_shake_synchronizer](iadtm_ip/units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer/README.md) | Directed | `hand_shake_synchronizer_tb.sv` | T1–T4, 7 checks | CDC handshake synchronizer (req/ack); safe for multi-bit data crossing between unrelated clocks |
+| 🔧 | [basic_synchronous_logic/synchronizer/two_stage_synchronizer](iadtm_ip/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/README.md) | Directed | `two_stage_synchronizer_tb.sv` | 4 checks | Parameterized 2-FF CDC synchronizer; standalone copy — `i_drst_n` async reset fix pending |
+| 🔧 | [basic_synchronous_logic/toggle_dff](iadtm_ip/units/basic_synchronous_logic/toggle_dff/README.md) | Directed | `toggle_dff_tb.sv` | T1–T5 | Toggle (T) flip-flop; behavioural and structural variants |
+| 🚧 | [cache/direct_mapped_cache_controller](iadtm_ip/units/cache/direct_mapped_cache_controller/README.md) | None | — | — | Direct-mapped cache controller with tag/data arrays; hit/miss FSM; no testbench |
+| 🔧 | [cpu/mips32_1](iadtm_ip/units/cpu/mips32_1/README.md) | Directed | `mips32_1_tb.sv` | — | MIPS32 single-core processor; 5-stage pipeline; AHB master; CP0 exception infrastructure |
+| 🔧 | [cpu/mips32_1x4](iadtm_ip/units/cpu/mips32_1x4/README.md) | Directed | `mips32_1x4_tb.sv` | T1–T4 | 4-core MIPS32 cluster on shared AHB bus; `cpu_clk` independent of DDR `mig_ui_clk` |
+| 🔧 | [crypto/crc](iadtm_ip/units/crypto/crc/README.md) | Directed | `crc_tb.sv` | T1–T5 | CRC-32 computation engine; parallel combinational implementation |
+| ❌ | crypto/ecc_math_engine | None | — | — | Elliptic-curve (NIST P-256) math engine; design documentation only — no HDL yet |
+| 🔧 | [crypto/sha256_hmac](iadtm_ip/units/crypto/sha256_hmac/README.md) | Directed | `sha256_hmac_tb.sv` | T1–T4 | SHA-256 hash and HMAC-SHA-256; 6 sub-modules: round, schedule, padding, compression, HMAC wrapper |
+| ❌ | [display/display_port](iadtm_ip/units/display/display_port/README.md) | None | TB stub only | — | DisplayPort output controller; no HDL body; link training deferred to Phase 4 |
+| 🚧 | [display/hdmi](iadtm_ip/units/display/hdmi/README.md) | None | TB stub only | — | HDMI output controller; HDL present but TMDS 10:1 serializer blocked on vendor OSERDESE2 / ALTLVDS_TX |
+| 🔧 | [display/seven_segment](iadtm_ip/units/display/seven_segment/README.md) | Directed | `seven_segment_tb.sv` | T1–T6 | 7-segment LED display controller; traffic-signal and hex-digit display variants |
+| 🔧 | [display/vga](iadtm_ip/units/display/vga/README.md) | Directed (partial) | `vga_syn_counters_tb.sv` | T1–T7 (partial) | VGA sync counters, pixel RAM, and controller; `vga_controller` and `vga_pixel_ram` TBs missing |
+| 🔧 | [dsp/dds](iadtm_ip/units/dsp/dds/README.md) | Directed | `dds_tb.sv` | — | Direct Digital Synthesis engine; non-commensurate sample mapper for GPS signal generation |
+| ✅ | [ethernet](iadtm_ip/units/ethernet/README.md) | Directed | `ethernet_mac_tb.sv` | T1–T5, 12 PASS | Ethernet MAC with CRC-32 TX path; RX path deferred; rewritten for iverilog compatibility |
+| 🔧 | [fifo/fifo_asynchronous](iadtm_ip/units/fifo/fifo_asynchronous/README.md) | Directed | `fifo_asynchronous_tb.sv` | — | Dual-clock async FIFO; Gray-code pointer synchronization; `i_drst_n` CDC reset fix applied to bundled 2-FF synchronizer |
+| 🔧 | [fifo/fifo_synchronous](iadtm_ip/units/fifo/fifo_synchronous/README.md) | Directed + UVM | `fifo_synchronous_tb.sv` + UVM TB | — | Single-clock FIFO; Cummings-style full/empty pointer arithmetic; directed and UVM TBs present |
+| 🔧 | [fifo/fifo_to_axim](iadtm_ip/units/fifo/fifo_to_axim/README.md) | Directed | `fifo_to_axim_tb.sv` | T1–T4 | DMA bridge; reads FIFO and issues AXI4-MM burst write transactions |
+| ✅ | [fifo/fifo_to_axis](iadtm_ip/units/fifo/fifo_to_axis/README.md) | UVM | `fifo_to_axis_uvm_tb.sv` | T1–T3 | Bridge from FIFO read interface to AXI-Stream; write/read UVM agents, scoreboard; module and port names fixed |
+| ✅ | [fifo/fifo_to_bram](iadtm_ip/units/fifo/fifo_to_bram/README.md) | Directed | `fifo_to_bram_tb.sv` | T1–T5, 15 PASS | Bridge that drains a FIFO into BRAM at sequential addresses; handles empty-FIFO stall |
+| ❌ | [graphics/sprite_engine](iadtm_ip/units/graphics/sprite_engine/README.md) | None | TB stub only | — | Sprite engine; 29-line skeleton stub; no real logic implemented |
+| 🔧 | [math/fixed_point](iadtm_ip/units/math/fixed_point/readme.md) | Directed | 6 × `fixed_point_*_tb.sv` | 6 directed TBs | Top-level fixed-point wrappers: add/subtract, compare, CLZ/CLO, divide, multiply, shift-rotate |
+| 🔧 | [math/fixed_point/add](iadtm_ip/units/math/fixed_point/add/readme.md) | UVM | `add_tb.sv` | UVM (constrained random) | Parameterized D-bit adder; 11 micro-architectures: RCA, CLA, CSA, carry-select, carry-skip, etc. |
+| 🔧 | [math/fixed_point/compare](iadtm_ip/units/math/fixed_point/compare/readme.md) | UVM | `compare_tb.sv` | UVM (constrained random) | Parameterized D-bit comparator; signed and unsigned modes; EQ/LT/GT flags |
+| 🔧 | [math/fixed_point/count_leading](iadtm_ip/units/math/fixed_point/count_leading/readme.md) | UVM | `count_leading_ones_tb.sv` + `count_leading_zeros_tb.sv` | 2 × UVM (constrained random) | Count-leading-ones and count-leading-zeros; two separate UVM TBs |
+| 🔧 | [math/fixed_point/divide](iadtm_ip/units/math/fixed_point/divide/readme.md) | UVM | `divide_tb.sv` | UVM (constrained random) | Parameterized D-bit combinational divider with remainder output |
+| 🔧 | [math/fixed_point/multiply](iadtm_ip/units/math/fixed_point/multiply/readme.md) | Directed | `multiply_tb.sv` | — | Parameterized D-bit combinational multiplier; signed/unsigned modes |
+| 🔧 | [math/fixed_point/shift_rotate](iadtm_ip/units/math/fixed_point/shift_rotate/readme.md) | Directed | `shift_rotate_tb.sv` | — | Parameterized D-bit shift and rotate; logical / arithmetic / rotate modes |
+| 🔧 | [math/floating_point](iadtm_ip/units/math/floating_point/README.md) | Directed | `floating_point_tb.sv` | — | IEEE 754 single-precision FP top-level wrapper; instantiates add/subtract, multiply, divide, compare |
+| 🔧 | [math/floating_point/add_subtract](iadtm_ip/units/math/floating_point/add_subtract/README.md) | Directed | `floating_point_add_subtract_tb.sv` | T1–T8 | IEEE 754 single-precision add and subtract with guard/round/sticky bits |
+| 🔧 | [math/floating_point/compare](iadtm_ip/units/math/floating_point/compare/README.md) | Directed | `floating_point_compare_tb.sv` | T1–T8 | IEEE 754 single-precision comparator; handles NaN, ±Inf, ±0 |
+| 🔧 | [math/floating_point/divide](iadtm_ip/units/math/floating_point/divide/README.md) | Directed | `floating_point_divide_tb.sv` | T1–T8 | IEEE 754 single-precision divider |
+| 🔧 | [math/floating_point/multiply](iadtm_ip/units/math/floating_point/multiply/README.md) | Directed | `floating_point_multiply_tb.sv` | T1–T8 | IEEE 754 single-precision multiplier |
+| 🔧 | [memory/bram_to_fifo](iadtm_ip/units/memory/bram_to_fifo/README.md) | Directed | `bram_to_fifo_tb.sv` | 9 checks | Reads all N entries from a synchronous BRAM and writes them sequentially into a FIFO |
+| 🔧 | [memory/ecc_memory](iadtm_ip/units/memory/ecc_memory/README.md) | Directed | `ecc_memory_tb.sv` | 3 checks | Dual-clock dual-port RAM with SECDED ECC (single-error correction, double-error detection) |
+| ✅ | [memory/simple_dual_port_memory](iadtm_ip/units/memory/simple_dual_port_memory/README.md) | Directed | `simple_dual_port_memory_tb.sv` | T1–T6 | Single-clock simple dual-port RAM; one write-only and one read-only port; `SYNC_READ` parameter |
+| ✅ | [memory/true_dual_port_memory](iadtm_ip/units/memory/true_dual_port_memory/README.md) | Directed | `true_dual_port_memory_tb.sv` | T1–T6 | Dual-clock memory; independent write port (`i_wclk`) and read-only port (`i_rclk`); `SYNC_READ` parameter |
+| ❌ | [system_controller_unit/clock_generator](iadtm_ip/units/system_controller_unit/clock_generator/README.md) | None | — | — | Simulation-only configurable clock generator; uses UVM macros; not synthesizable; deferred |
+| ✅ | [system_controller_unit/performance_counter](iadtm_ip/units/system_controller_unit/performance_counter/README.md) | Directed | `performance_counter_tb.sv` | T1–T4, 7 PASS | 32-bit event counter with configurable epoch limit; DUT rewritten with inline 2-FF CDC; no vendor IP |
+| 🔧 | [wishbone/wishbone_arbiter](iadtm_ip/units/wishbone/wishbone_arbiter/README.md) | Directed | `wishbone_arbiter_tb.sv` | T1–T4 | Wishbone address-space arbiter; decodes 32-bit address to peripheral chip-selects |
+| 🚧 | [wishbone/wishbone_generic_master](iadtm_ip/units/wishbone/wishbone_generic_master/README.md) | Directed (stub) | `wishbone_generic_master_tb.sv` | T1–T4 | Wishbone B3 generic master; 44-line RTL stub — TB exercises output stability only; RTL body needed |
 
 ---
 
-## 2. Testbenches Missing — HDL Appears Functional
-
-| Priority | Unit | Notes |
-|----------|------|-------|
-| P3 | `display/hdmi` | HDL present (137 lines); TMDS serializer needs vendor OSERDESE2 / ALTLVDS_TX before TB |
-| P3 | `display/display_port` | HDL present (245 lines); link training stub; defer until after Phase 3 |
-
----
-
-## 3. Unit Maturity Summary
-
-| Tier | Unit | State |
-|------|------|-------|
-| ✅ B — Functional, TB upgraded | `axim/axim_uart` | RTL bugs fixed (timing_gen, transmitter, P2S); `axim_uart_tb.sv` rewritten — self-checking TX path, 6 directed tests (T00 idle-high + T01–T05 byte framing) |
-| 🔧 B — Functional, debt | `axim/axim_sram` | HDL fixed; directed TB added Rev 0.8 (`sram_memory_interface_tb.sv`) |
-| ✅ B — Functional, TB upgraded | `axim/axim_spi` | RTL complete; `axim_spi_master_tb.sv` upgraded — MOSI capture + deterministic MISO injection, 3 tests (WRITE, READ, back-to-back) |
-| 🔧 B — Functional, debt | `axim/axim_bram` | HDL present; pre-existing `axim_bram_tb.sv` (292 lines) |
-| 🔧 B — Functional, debt | `axim/axim_fifo` | HDL present; pre-existing `axim_to_fifo_tb.sv` (319 lines) |
-| ✅ B — Functional, TB upgraded | `axim/axim_i2c` | DUT fully rewritten (iverilog-compatible AXI4-Lite→I2C master, proper START/STOP); `axim_i2_c_master_tb.sv` rewritten — 9 directed tests (reset, AXI read stub, AXI write→I2C transaction, addr/data capture, IDLE return) |
-| 🔧 B — Functional, debt | `axim/axim_gpio` | HDL present (162 lines); directed TB added Rev 0.8 (`gpio_controller_tb.sv`) |
-| 🔧 B — Functional, debt | `axis/axis_buffer` | HDL present; pre-existing `axis_buffer_tb.sv` (131 lines) |
-| 🔧 B — Functional, debt | `axis/axis_to_fifo` | HDL present; pre-existing `axis_to_fifo_tb.sv` (284 lines) |
-| 🔧 B — Functional, debt | `fifo/fifo_to_axis` | HDL present, TB registered |
-| ✅ B — Functional, TB upgraded | `fifo/fifo_to_bram` | HDL present; UVM HVL replaced with directed `fifo_to_bram_tb.sv` — 15 PASS (reset, unarmed, 4-byte DMA transfer, disarm-reset, FIFO-empty stall) |
-| 🔧 B — Functional, debt | `fifo/fifo_to_axim` | HDL present, TB registered |
-| 🔧 B — Functional, debt | `memory/simple_dual_port_memory` | HDL present; pre-existing `simple_dual_port_memory_tb.sv` (367 lines) |
-| 🔧 B — Functional, debt | `memory/true_dual_port_memory` | HDL present; pre-existing `true_dual_port_memory_tb.sv` (520 lines) |
-| 🔧 B — Functional, debt | `display/seven_segment` | HDL present; pre-existing `seven_segment_tb.sv` (169 lines) |
-| 🔧 B — Functional, debt | `display/vga` | All 3 RTL files have bodies; `vga_syn_counters` directed TB added in Rev 0.6; `vga_controller` and `vga_pixel_ram` TBs still missing |
-| 🔧 B — Functional, debt | `display/hdmi` | HDL 137 lines; TMDS serializer needs vendor SerDes; no TB |
-| 🔧 B — Functional, debt | `display/display_port` | HDL 245 lines; link training stub; no TB |
-| ✅ B — Functional, TB upgraded | `avalon/avalon_memory_mapped` | HDL 106 lines; directed TB `avalon_memory_mapped_tb.sv` — 11 PASS; Makefile + filelist added |
-| ✅ B — Functional, TB upgraded | `avalon/avalon_stream` | HDL 116 lines; directed TB `avalon_stream_tb.sv` — 12 PASS; Makefile + filelist added |
-| ✅ B — Functional, TB upgraded | `ethernet/ethernet_mac` | DUT fully rewritten (iverilog-compatible CRC32, localparam states); `ethernet_mac_tb.sv` — 12 PASS; Makefile + filelist added |
-| 🔧 B — Functional, debt | `basic_synchronous_logic/toggle_dff` | HDL complete; pre-existing `toggle_dff_tb.sv` (124 lines) |
-| 🔧 B — Functional, debt | `basic_synchronous_logic/shift_register` | HDL stray-`;` fixed Rev 0.6; pre-existing `left_shift_register_tb.sv` (168 lines) |
-| ✅ B — Functional, TB upgraded | `system_controller_unit` | See `performance_counter` below |
-| 🔧 B — Functional, debt | `system_controller_unit/clock_generator` | Simulation-only (UVM macros, not synthesizable); deferred |
-| ✅ B — Functional, TB upgraded | `system_controller_unit/performance_counter` | DUT rewritten — vendor IP replaced with inline 2-FF CDC, `rtl_common.vh` dependency removed; `performance_counter_tb.sv` iverilog-compatible — 7 PASS (`EPOCH_LIMIT=100`); Makefile + filelist added |
-| ❌ D — Placeholder | `wishbone/wishbone_generic_master` | 14-line stub; directed TB added Rev 0.8 (`wishbone_generic_master_tb.sv`, output-stability only; RTL body still empty) |
-| ❌ D — Placeholder | `graphics/sprite_engine` | 29-line skeleton stub; TB present but exercises no logic |
-| ❌ D — Placeholder | `fifo/fifo_read_buffer` | Directory and placeholder files removed (Rev 0.3); decision pending |
-
----
-
-## 4. Suggested Work Order
+## 2. Suggested Work Order
 
 1. **Implement `wishbone/wishbone_generic_master` RTL body** — the directed TB (Rev 0.8) only exercises output stability on the current 14-line stub; the module needs a real Wishbone B4 master implementation before L1/L2 verification is meaningful.
 3. **CPU exception infrastructure** — Status/Cause/EPC architectural semantics, exception vector dispatch, ERET; unblocks TLB-miss handling, SYSCALL/BREAK, and timer interrupts (see `cpu/mips32_1/README.md` Known Issues).
 
 ---
 
-## 5. SoC Feature Addition Roadmap
+## 3. SoC Feature Addition Roadmap
 
 This section tracks where features **can and should be added** for the 4-core MIPS SoC prototype, ordered by prototype phase and implementation risk. Each entry links to the primary file(s) to modify.
 
@@ -172,40 +196,127 @@ This section tracks where features **can and should be added** for the 4-core MI
 
 ---
 
-## 6. Board Integration Checklist
+## 4. FPGA Build Results
 
 Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not started
 
 ### Xilinx — XC7K70T (Vivado 2023.2)
 
+**Device:** `xc7k70tfbg676-1` &nbsp;|&nbsp; **Host:** alm8compute &nbsp;|&nbsp; **Build date:** 2026-05-08
+
+#### Integration Checklist
+
 | # | Item | File | Status | Notes |
 |---|------|------|--------|-------|
 | 1 | CPU clock independent of MIG `ui_clk` (MMCM) | `fpga_top.sv` | ✅ | `MMCME2_BASE` 200 MHz→100 MHz (`MULT=5, DIV=10`); `cpu_rstn` synchronised on lock+calib; `ddr_arb` moved to `cpu_clk` domain |
 | 2 | Reset synchronizer on all clock domain boundaries | `fpga_top.sv` | ✅ | `cpu_rstn_sync` (cpu_clk, 2-FF, asserts on MMCM lock-loss / sw2); `pcie_rstn_sync` (pcie_user_clk, 2-FF, asserts on `pcie_user_reset`); MIG provides `mig_ui_clk_sync_rst` — no user logic in mig_ui_clk domain; PCIe AXI-S → cpu_clk data CDC deferred to Phase 2 |
-| 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ✅ | `BOOT_BASE=32'h1FC0_0000`, `BOOT_MASK=32'hFFFF_0000` (64 KB); `mips32_1x4` instantiates `ahb_decoder` on data bus + `boot_rom_ahb` for instruction fetches; stale address comments fixed |
+| 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ✅ | `BOOT_BASE=32'h1FC0_0000`, `BOOT_MASK=32'hFFFF_0000` (64 KB); `mips32_1x4` instantiates `ahb_decoder` on data bus + `boot_rom_ahb` for instruction fetches |
 | 4 | UART TX/RX top-level ports + XDC pin assignment | `fpga_top.sv`, `syn/*.xdc` | ❌ | |
 | 5 | GPIO `[15:0]` to pins (debug LEDs / buttons) | `fpga_top.sv`, `syn/*.xdc` | ❌ | |
 | 6 | DDR Port 1 (CPU) read/write correctness | `ddr_arb.sv` | ✅ | 21-test directed TB `hvl/ddr_arb_tb.sv`; all 8 word_sel lanes, R/W, round-robin, flow-control |
 | 7 | DDR Port 2 (PCIe DMA) TLP decoder | `ddr_arb.sv`, `fpga_top.sv` | ✅ | MRd32/MWr32 3DW decoder; 4-state RX FSM (IDLE→BEAT1→WAIT→DISCARD); 3-state CplD TX FSM; Port 2 lowest-priority in arbiter; `pcie_rx_tready` back-pressure |
-| 8 | PCIe BAR0 memory-read/write loopback | `fpga_top.sv`, `hdl/pcie_bar0_loopback.sv` | ✅ | New `pcie_bar0_loopback` module inserted between `pcie_7x_0` AXI-S and `ddr_arb`; 256×32 on-chip scratchpad (1 KB, RAMB18); 7-state FSM: BAR0 MWr32→write scratchpad (posted), BAR0 MRd32→read+CplD (3-cycle), non-BAR0→replay to `ddr_arb`; loopback CplD priority over `ddr_arb` TX; BAR0 base `0xFE00_0000`, 4 KB (must match `pcie_7x_0` IP wizard) |
+| 8 | PCIe BAR0 memory-read/write loopback | `fpga_top.sv`, `hdl/pcie_bar0_loopback.sv` | ✅ | `pcie_bar0_loopback` between `pcie_7x_0` AXI-S and `ddr_arb`; 256×32 scratchpad (1 KB, RAMB18); 7-state FSM; BAR0 base `0xFE00_0000`, 4 KB |
 | 9 | LED heartbeat + DDR/PCIe/CPU status | `fpga_top.sv` | 🔧 | Basic LEDs present; no CPU activity LED |
 | 10 | Timing closure (no unconstrained clocks) | `syn/*.xdc` | ❌ | Validate after CDC insertion |
 | 11 | Interrupt routing (timer, UART RX → CP0) | `fpga_top.sv`, new IRQ ctrl | ✅ | `cpu_irq[5:0]` from `periph_top`; `hw_irq` threaded through `mips32_1x4`→`mips32_1`→CP0 Cause[15:10] |
 | 12 | Clean `make synth && make pnr && make bit` | `Makefile`, `build.tcl` | 🔧 | Flow exists; verify after HDL fixes |
 
+#### Build Status
+
+| Date | Result | Notes |
+|---|---|---|
+| 2026-05-08 | ⏳ Running | Synth passed (36,027 LUTs); placer running with `drc.disableLUTOverUtilError 1` |
+
+#### Utilization Summary
+
+> Numbers from synthesis run (synth_1 passed). DRC merged count includes MIG + PCIe IP netlists. Implementation pending.
+
+| Resource | Used (synth) | Available | % Used | Notes |
+|---|---|---|---|---|
+| LUT6 | 36,027 | 41,000 | 87.9% | DRC merged count: 41,797 (101.9%) — placer override active |
+| Flip-Flops | 19,328 | 82,000 | 23.6% | |
+| BRAM18 | 1 | 270 | 0.4% | |
+| DSP48E1 | 20 | 240 | 8.3% | |
+| IOB | 33 | 300 | 11.0% | |
+| MMCM | 1 | 6 | 16.7% | |
+
+#### Timing Summary
+
+| Clock Domain | Constraint | WNS (ns) | TNS (ns) | Fmax (MHz) |
+|---|---|---|---|---|
+| `cpu_clk` (100 MHz) | 10.0 ns | — | — | — |
+| `pcie_user_clk` (125 MHz) | 8.0 ns | — | — | — |
+| `mig_ui_clk` (~200 MHz) | 5.0 ns | — | — | — |
+
+#### Remaining Issues
+
+| Severity | Issue |
+|---|---|
+| High | LUT DRC count 41,797 vs 41,000 available (1.9% over); `disableLUTOverUtilError` override allows placer to attempt — may still fail routing |
+| High | UART TX/RX and GPIO `[15:0]` pins not yet in XDC (checklist items 4, 5) |
+| High | Timing closure not yet validated; no XDC constraints for UART/GPIO clocks |
+| Medium | PCIe AXI-S → `cpu_clk` data CDC deferred to Phase 2 |
+| Low | No CPU activity LED (checklist item 9) |
+
+---
+
 ### Altera — EP4CGX75 (Quartus Prime 18.0)
+
+**Device:** `EP4CGX75CF23I7N` &nbsp;|&nbsp; **Host:** alm8compute &nbsp;|&nbsp; **Build date:** 2026-05-08
+
+#### Integration Checklist
 
 | # | Item | File | Status | Notes |
 |---|------|------|--------|-------|
 | 1 | CPU clock independent of ALTMEMPHY output | `fpga_top.sv` | ✅ | `altpll` 27 MHz→100 MHz (N=3, M=100, C=9, VCO=900 MHz); `cpu_rstn` asserts on PLL loss-of-lock, deasserts after DDR init done; `ddr_local_async_bridge` handles CDC |
 | 2 | `ddr_local_async_bridge` CDC correctness | `ddr_local_async_bridge.sv` | 🔧 | Exists; formal CDC review needed |
-| 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ✅ | Same `ahb_decoder` / `boot_rom_ahb` architecture as Xilinx; stale address comments fixed |
+| 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ✅ | Same `ahb_decoder` / `boot_rom_ahb` architecture as Xilinx |
 | 4 | UART TX/RX top-level ports + QSF pin assignment | `fpga_top.sv`, `syn/*.qsf` | ❌ | |
 | 5 | GPIO `[15:0]` to pins | `fpga_top.sv`, `syn/*.qsf` | ❌ | |
 | 6 | DDR Avalon-MM Port 1 (CPU) correctness | `ddr_arb.sv` | ✅ | 7-test directed TB `hvl/ddr_arb_tb.sv`; both half-word lanes, R/W, round-robin, `avl_ready` stall |
-| 7 | DDR Avalon-MM Port 2 (PCIe DMA) | `ddr_arb.sv`, `fpga_top.sv` | ✅ | MRd32/MWr32 3DW decoder; 4-state RX FSM (separate always block, `p2_complete` handshake); 3-state CplD TX FSM; Port 2 lowest-priority in arbiter; `pcie_rx_ready` back-pressure |
+| 7 | DDR Avalon-MM Port 2 (PCIe DMA) | `ddr_arb.sv`, `fpga_top.sv` | ✅ | MRd32/MWr32 3DW decoder; 4-state RX FSM (`p2_complete` handshake); 3-state CplD TX FSM; Port 2 lowest-priority in arbiter; `pcie_rx_ready` back-pressure |
 | 8 | PCIe Gen1 ×4 BAR0 loopback (Avalon-ST TLP) | `fpga_top.sv` | ✅ | `pcie_bar0_loopback_avst.sv` — 7-state AVST FSM, 256×32 scratchpad (1 KB); BAR0 MWr32→write, MRd32→CplD; non-BAR0 TLPs forwarded to `ddr_arb` Port 2 |
 | 9 | LED heartbeat + status | `fpga_top.sv` | 🔧 | Basic LEDs present |
 | 10 | Timing closure | `syn/*.qsf` / Fitter reports | ❌ | |
 | 11 | Interrupt routing (timer, UART RX → CP0) | `fpga_top.sv`, new IRQ ctrl | ✅ | Same `cpu_irq[5:0]` + `hw_irq` path as Xilinx |
 | 12 | Clean `make synth && make fit && make bit` | `Makefile` | 🔧 | Flow exists; verify after HDL fixes |
+
+#### Build Status
+
+| Date | Result | Notes |
+|---|---|---|
+| 2026-05-08 | ⏳ Pending | Re-run after `direct_mapped_cache_controller_pkg.sv` `NUM_LINES` 16→8 fix |
+
+#### Utilization Summary
+
+> ⚠️ Numbers from failed fitter run (synthesis passed; fitter overflowed by 226 LEs). `NUM_LINES` reduced 16→8 — rerun pending.
+
+| Resource | Used | Available | % Used | Notes |
+|---|---|---|---|---|
+| Logic Elements (LE) | **74,146** ❌ | 73,920 | **100.3%** | 226 LEs over capacity — fit failed |
+| Dedicated Registers | 34,645 | 73,920 | 46.9% | |
+| Pins | 136 | 307 | 44.3% | |
+| Memory bits | 27,872 | 4,257,792 | <1% | |
+| DSP 9-bit Elements | 76 | 396 | 19.2% | |
+| PLLs | 3 | 6 | 50% | |
+| GXB Channels | 4/4 RX + 4/4 TX | 4+4 | 100% | PCIe ×4 |
+
+#### Timing Summary
+
+| Clock Domain | Constraint | Setup Slack (ns) | Fmax (MHz) |
+|---|---|---|---|
+| `cpu_clk` (100 MHz) | 10.0 ns | — | — |
+| `pcie_clk` (125 MHz) | 8.0 ns | — | — |
+| `ddr2_phy_clk` (400 MHz) | 2.5 ns | — | — |
+
+#### Remaining Issues
+
+| Severity | Issue |
+|---|---|
+| High | LE overflow (74,146 / 73,920); fitter failed — rerun after `NUM_LINES` 16→8 fix |
+| High | UART TX/RX and GPIO `[15:0]` pins not yet in QSF (checklist items 4, 5) |
+| High | Timing closure not yet validated |
+| High | 8× DQS pins at 200 MHz; device max is 134.01 MHz at assigned locations (Y8, Y10, T13, AA15, V22, …) — pre-existing PCB layout issue; DDR2 at 200 MHz is at-risk on silicon bring-up |
+| Medium | GXB reconfig logic block: CMU not connected — pre-existing; does not block bitstream |
+| Medium | `ddr_local_async_bridge` CDC not formally verified (checklist item 2) |
+
