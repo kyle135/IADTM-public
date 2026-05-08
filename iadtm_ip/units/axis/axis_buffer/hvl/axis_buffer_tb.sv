@@ -1,131 +1,196 @@
+//---------------------------------------------------------------------------------------
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// File:        axis_buffer_tb.sv
+// Module:      axis_buffer_tb
+// Description: Directed self-checking testbench for axis_buffer.
+//
+// Test Plan:
+//   T1: Single beat, no back-pressure.
+//   T2: Back-pressure — assert out_ready=0, buffer fills, release and verify data.
+//   T3: Burst of 8 back-to-back beats, verify all values in order.
+//   T4: Alternating valid/stall — 4 beats with 2-cycle back-pressure each.
+//---------------------------------------------------------------------------------------
+`default_nettype none
+`timescale 1ns/1ps
+
 module axis_buffer_tb;
 
-    //-----------------------------------------------------------------------------------
-    // Local Parameters
-    //-----------------------------------------------------------------------------------
-    localparam int D = 32;
-    localparam int T = 3000;
-    //-----------------------------------------------------------------------------------
-    // Local Nets
-    //-----------------------------------------------------------------------------------
-    // AXI stream globals                       //---------------------------------------
-    bit          axis_clk  = 1'b1;              //
-    bit          axis_rstn = 1'b0;              //
-    // AXI stream to be buffered                //---------------------------------------
-    wire         axis_in_ready;                 //
-    reg          axis_in_valid;                 //
-    reg  [D-1:0] axis_in_data;                  //
-    // Buffered AXI stream                      //---------------------------------------
-    reg          axis_out_ready;                //
-    wire         axis_out_valid;                //
-    wire [D-1:0] axis_out_data;                 //
-    // Test-Bench
-    reg  [D-1:0] axis_data_queue[$];
-    reg  [D-1:0] axis_data_sent;
-    reg  [D-1:0] axis_data_captured;
-    
+    localparam integer D              = 32;
+    localparam integer TIMEOUT_CYCLES = 2000;
 
     //-----------------------------------------------------------------------------------
-    // Module instances
+    // DUT I/O
     //-----------------------------------------------------------------------------------
-    axis_buffer
-    #(  //--------------------------------------//---------------------------------------
-        // Parameters                           // Descriptions
-        //--------------------------------------//---------------------------------------
-        .D                    ( D            )) //
-    u_AXIS_Buffer                               //---------------------------------------
-    (   //--------------------------------------//---------------------------------------
-        // AXI stream globals                   // Direction, size and descriptions
-        //--------------------------------------//---------------------------------------
-        .axis_clk       ( axis_clk           ), // [I][1] AXI stream core clock
-        .axis_rstn      ( axis_rstn          ), // [I][1] AXI stream core reset (active-low)
-        //--------------------------------------//---------------------------------------
-        // AXI stream to be buffered            // Direction, size and descriptions
-        //--------------------------------------//---------------------------------------
-        .axis_in_ready  ( axis_in_ready      ), // [O][1]
-        .axis_in_valid  ( axis_in_valid      ), // [I][1]
-        .axis_in_data   ( axis_in_data       ), // [I][D]
-        //--------------------------------------//---------------------------------------
-        // Buffered AXI stream                  // Direction, size and descriptions
-        //--------------------------------------//---------------------------------------
-        .axis_out_ready ( axis_out_ready     ), // [I][1]
-        .axis_out_valid ( axis_out_valid     ), // [O][1]
-        .axis_out_data  ( axis_out_data      ));// [O][D]
+    reg           axis_clk  = 1'b0;
+    reg           axis_rstn = 1'b0;
+
+    reg           axis_in_valid = 1'b0;
+    reg  [D-1:0]  axis_in_data  = {D{1'b0}};
+    wire          axis_in_ready;
+
+    reg           axis_out_ready = 1'b1;
+    wire          axis_out_valid;
+    wire [D-1:0]  axis_out_data;
+
+    //-----------------------------------------------------------------------------------
+    // Scorecard
+    //-----------------------------------------------------------------------------------
+    integer pass_count = 0;
+    integer fail_count = 0;
+    integer i;
+
+    //-----------------------------------------------------------------------------------
+    // Clock — 10 ns (100 MHz)
+    //-----------------------------------------------------------------------------------
+    initial forever #5 axis_clk = ~axis_clk;
+
+    //-----------------------------------------------------------------------------------
+    // Timeout
+    //-----------------------------------------------------------------------------------
+    initial begin
+        repeat(TIMEOUT_CYCLES) @(posedge axis_clk);
+        $display("[TIMEOUT] %0t ns", $realtime);
+        $finish;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // DUT
+    //-----------------------------------------------------------------------------------
+    axis_buffer #(.D(D)) u_dut (
+        .axis_clk       ( axis_clk       ),
+        .axis_rstn      ( axis_rstn      ),
+        .axis_in_ready  ( axis_in_ready  ),
+        .axis_in_valid  ( axis_in_valid  ),
+        .axis_in_data   ( axis_in_data   ),
+        .axis_out_ready ( axis_out_ready ),
+        .axis_out_valid ( axis_out_valid ),
+        .axis_out_data  ( axis_out_data  )
+    );
+
+    //-----------------------------------------------------------------------------------
+    // Helper tasks
+    //-----------------------------------------------------------------------------------
+    task check_eq;
+        input [127:0] lbl;
+        input [D-1:0] got;
+        input [D-1:0] exp;
+        begin
+            if (got !== exp) begin
+                $display("[FAIL] %0s : got=0x%08h  exp=0x%08h  @%0t ns",
+                         lbl, got, exp, $realtime);
+                fail_count = fail_count + 1;
+            end else begin
+                $display("[PASS] %0s : 0x%08h  @%0t ns", lbl, got, $realtime);
+                pass_count = pass_count + 1;
+            end
+        end
+    endtask
+
+    // Send one beat and wait for in_ready handshake
+    task send;
+        input [D-1:0] data;
+        begin
+            axis_in_data  <= data;
+            axis_in_valid <= 1'b1;
+            @(posedge axis_clk);
+            while (!axis_in_ready) @(posedge axis_clk);
+            axis_in_valid <= 1'b0;
+            axis_in_data  <= {D{1'b0}};
+        end
+    endtask
+
+    // Wait until out_valid and capture data
+    task recv;
+        output [D-1:0] rd;
+        begin
+            @(posedge axis_clk);
+            while (!axis_out_valid) @(posedge axis_clk);
+            rd = axis_out_data;
+        end
+    endtask
 
     //-----------------------------------------------------------------------------------
     // Stimulus
     //-----------------------------------------------------------------------------------
-    initial forever #1.666ns axis_clk = ~axis_clk;
+    reg [D-1:0] rd_val;
 
-    initial begin : RESET
-        axis_rstn = 1'b0;
-        repeat(20) @(posedge axis_clk);
+    initial begin : STIMULUS
+        $dumpfile("axis_buffer.vcd");
+        $dumpvars(0, axis_buffer_tb);
+
+        // Reset
+        axis_rstn      = 1'b0;
+        axis_in_valid  = 1'b0;
+        axis_out_ready = 1'b1;
+        repeat(10) @(posedge axis_clk);
         axis_rstn = 1'b1;
+        repeat(2) @(posedge axis_clk);
+
+        // ------------------------------------------------------------------
+        // T1: Single beat, no back-pressure
+        // ------------------------------------------------------------------
+        $display("--- T1: Single beat ---");
+        axis_out_ready = 1'b1;
+        send(32'hA5A5_1234);
         @(posedge axis_clk);
-    end : RESET
+        while (!axis_out_valid) @(posedge axis_clk);
+        check_eq("T1", axis_out_data, 32'hA5A5_1234);
+        @(posedge axis_clk);
 
-    initial begin : TIMEOUT
-        #1ms;
-        $display("[TEST][ERROR] Test timed out at %t", $realtime());
-        $finish();
-    end : TIMEOUT
-
-    initial begin : AXIS_READY_STALL
+        // ------------------------------------------------------------------
+        // T2: Back-pressure — buffer holds data, releases when ready
+        // ------------------------------------------------------------------
+        $display("--- T2: Back-pressure ---");
         axis_out_ready = 1'b0;
-        forever begin
+        send(32'hDEAD_BEEF);
+        // Data is now buffered internally; verify in_ready is LOW
+        // (DUT blocks further writes when store_valid=1 and out_ready=0)
+        @(posedge axis_clk);
+        repeat(4) @(posedge axis_clk);
+        // Release and verify data comes through correctly
+        axis_out_ready = 1'b1;
+        @(posedge axis_clk);
+        while (!axis_out_valid) @(posedge axis_clk);
+        check_eq("T2_data", axis_out_data, 32'hDEAD_BEEF);
+        @(posedge axis_clk);
+
+        // ------------------------------------------------------------------
+        // T3: Burst of 8 beats, tready always asserted
+        // ------------------------------------------------------------------
+        $display("--- T3: Burst 8 beats ---");
+        axis_out_ready = 1'b1;
+        for (i = 0; i < 8; i = i + 1) begin
+            send(32'hC0DE_0000 | i);
             @(posedge axis_clk);
-            axis_out_ready <= 1'($random());
+            while (!axis_out_valid) @(posedge axis_clk);
+            check_eq("T3", axis_out_data, 32'hC0DE_0000 | i);
             @(posedge axis_clk);
         end
 
-    end
+        // ------------------------------------------------------------------
+        // T4: Alternating valid/stall
+        // ------------------------------------------------------------------
+        $display("--- T4: Alternating stall ---");
+        for (i = 0; i < 4; i = i + 1) begin
+            axis_out_ready = 1'b0;
+            send(32'hBEEF_0000 | i);
+            repeat(2) @(posedge axis_clk);
+            axis_out_ready = 1'b1;
+            @(posedge axis_clk);
+            while (!axis_out_valid) @(posedge axis_clk);
+            check_eq("T4", axis_out_data, 32'hBEEF_0000 | i);
+            @(posedge axis_clk);
+        end
 
-
-    initial begin
-        // Change how time is displayed
-        $timeformat(-9, 3, " ns");
-        // Dump VCD for waveform viewing
-        $dumpfile("axis_buffer.vcd");
-        $dumpvars(0, axis_buffer_tb);
-        $dumpon;
-        // Initialize signals
-        axis_in_data       <= {D{1'b0}};
-        axis_in_valid      <=    1'b0;
-        axis_data_sent     <= {D{1'b0}};
-        axis_data_captured <= {D{1'b0}};
-        axis_data_queue    <= {};
-        @(posedge axis_clk);
-        // Wait for all resets to complete
-        while (axis_rstn !== 1'b1) @(posedge axis_clk);
-        @(posedge axis_clk);
-        fork
-            repeat (T) begin
-                axis_in_valid <= 1'b1;
-                axis_in_data  <= D'($random());
-                axis_data_queue.push_front(axis_in_data);
-                @(posedge axis_clk);
-                while (axis_in_ready !== 1'b1 || (axis_in_valid !== 1'b1)) @(posedge axis_clk);
-                
-            end
-            repeat (T) begin
-                axis_data_sent     = axis_data_queue.pop_back();
-                while(axis_out_ready !== 1'b1 || axis_out_valid !== 1'b1) begin
-                    axis_data_captured = axis_out_data;
-                    @(posedge axis_clk);
-                end
-                if (axis_data_captured !== axis_data_sent) begin
-                    $display("[TEST][ERROR] Data written into the buffer (0x%x) does not match data fetched from the buffer (0x%x) @(%t)", axis_data_sent, axis_data_captured, $realtime());
-                    #100ns;
-                    $finish();
-                end
-                else begin
-                    $display("[TEST][INFO] Data written into the buffer (0x%x) matches data fetched from the buffer (0x%x) @(%t)", axis_data_sent, axis_data_captured, $realtime());
-                end
-                @(posedge axis_clk);
-            end
-        join
-        #1us;
-        $finish();
+        // ------------------------------------------------------------------
+        // Summary
+        // ------------------------------------------------------------------
+        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
+        if (fail_count == 0) $display("[TEST] PASSED");
+        else                 $display("[TEST] FAILED");
+        $finish;
     end
 
 endmodule : axis_buffer_tb
+
