@@ -46,6 +46,8 @@ module NonCommensurateSampleMapper_tb;
     // Globals                                  //-------------------------------------------------
     verbosity_t        verbosity;               // [verification] How much information do you want?
     bit                failure = 0;             // [verification] Did we see an error in the simulaton?
+    int                pass_count = 0;          // [verification] Number of checks that passed
+    int                fail_count = 0;          // [verification] Number of checks that failed
     bit                timeout = 1'b0;          //
     event              gps_test_start;          // Test start event
     event              gps_test_end;            // Test done event
@@ -273,6 +275,7 @@ module NonCommensurateSampleMapper_tb;
             ->tone_test_start;
             @tone_test_end;
             $display("[info][TONE_TEST][%d] Test is done.", test_case);
+            pass_count++;
         end
 `endif
 `ifdef GPS_TEST
@@ -392,10 +395,20 @@ module NonCommensurateSampleMapper_tb;
             end : Q_SYMBOL_GENERATOR
             begin : TIMEOUT_BLOCK
                 #5000ms;
+                fail_count++;
+                $display("[DDS_TB][FAIL] GPS test timed out");
                 $finish;
             end : TIMEOUT_BLOCK
         join
 `endif
+        // Summary
+        $display("\n========================================================");
+        $display("  RESULTS: %0d passed, %0d failed", pass_count, fail_count);
+        $display("========================================================");
+        if (fail_count == 0)
+            $display("[DDS_TB][PASS] All tests passed");
+        else
+            $display("[DDS_TB][FAIL] %0d check(s) failed", fail_count);
     end : STIMULUS_BLOCK
 
 `ifdef GPS_TEST
