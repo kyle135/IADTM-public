@@ -28,14 +28,13 @@
 // Block Diagram:
 //
 //       wdata[N-1:0]                                                rdata[N-1:0]
-//            |                                                           ^
-//            v                                                           |
-//      .-----------.       .---------------------.       .-----------.   |
-//      |  ENCODER  |------>|  mem[0:D-1] (C-bit) |------>|  DECODER  |---+---> sec
-//      '-----------'       '---------------------'       '-----------'   '---> ded
-//            ^                   ^           ^                  ^
-//            |                   |           |                  |
-//          wclk                wclk        rclk               rclk
+//            │                                                           │ ↑
+//      ┌─────┴─────┐   →   ┌─────────────────────┐   →   ┌───────────┐   │ 
+//      │  ENCODER  ├───────┤  mem[0:D-1] (C-bit) ├───────┤  DECODER  ├───┼─── sec →
+//      └─────┬─────┘       └─────────────────────┘       └───────────┘   └─── ded →
+//            │                   │           │                 │
+//            │                   │           │                 │
+//          wclk                wclk        rclk              rclk
 //
 // Bugs Fixed (2026-02-25):
 //   1. Module name mismatch: declared ECCMemory_NxD but endmodule said ecc_memory.

@@ -73,7 +73,11 @@ module mips32_1x4
     output wire [A-1:0] p_HADDR,     // Peripheral port address
     output wire [D-1:0] p_HWDATA,    // Peripheral port write data
     input  wire [D-1:0] p_HRDATA,    // Peripheral port read data
-    input  wire         p_HREADY     // Peripheral port ready (from slave, active high)
+    input  wire         p_HREADY,    // Peripheral port ready (from slave, active high)
+    //-------------------------------//------------------------------------------------
+    // Hardware Interrupt Lines      // Descriptions
+    //-------------------------------//------------------------------------------------
+    input  wire [  5:0] hw_irq       // HW interrupt lines — broadcast to all 4 cores
 );
 
     //-----------------------------------------------------------------------------------
@@ -192,7 +196,8 @@ module mips32_1x4
                 .d_HADDR  ( w_cd_HADDR [ci*A +: A]   ),  // [  A]
                 .d_HWDATA ( w_cd_HWDATA[ci*D +: D]   ),  // [  D]
                 .d_HRDATA ( w_cd_HRDATA[ci*D +: D]   ),  // [  D]
-                .d_HREADY ( w_cd_HREADY[ci]          )   // [  1]
+                .d_HREADY ( w_cd_HREADY[ci]          ), // [  1]
+                .hw_irq   ( hw_irq                   )  // [  6]  HW interrupt lines
             );
         end
     endgenerate
