@@ -633,7 +633,7 @@ module mips32_1
     end
 
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
-    assign ex_stall = memory_stall;                     // stall all stages while data_memory AHB is busy
+    assign ex_stall = memory_stall | ~cp1_ready;        // stall while AHB busy or FPU latency countdown active
     assign ex_flush = delay_slot_will_branch && !delay_slot_active;  // flush IF/ID after delay slot completes
 
     //-----------------------------------------------------------------------------------
