@@ -87,6 +87,7 @@ module fifo_asynchronous
     u_sync_gwptr_to_rclk
     (   .i_sdat         ( gwptr          ),
         .i_dclk         ( i_rclk         ),
+        .i_drst_n       ( i_rrst_n       ),
         .o_ddat         ( rclk_gwptr     ));
 
     gray_code_decode
@@ -117,6 +118,7 @@ module fifo_asynchronous
     u_sync_grptr_to_wclk
     (   .i_sdat         ( grptr          ),
         .i_dclk         ( i_wclk         ),
+        .i_drst_n       ( i_wrst_n       ),
         .o_ddat         ( wclk_grptr     ));
 
     gray_code_decode
