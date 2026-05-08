@@ -60,6 +60,9 @@ module gray_code_tb;
     //-----------------------------------------------------------------------------------
     // Stimulus
     //-----------------------------------------------------------------------------------
+    int pass_count = 0;
+    int fail_count = 0;
+
     initial begin
         $dumpfile("gray_code.vcd");
         $dumpvars(0, gray_code_tb);
@@ -69,11 +72,16 @@ module gray_code_tb;
             #1ns;
             if (dptr_in !== dptr_out) begin
                 $display("[TEST][ERROR] The input %d does not match the output %d", dptr_in, dptr_out);
-                $display("[TEST] Test failed");
-                $finish();
+                fail_count++;
+            end else begin
+                pass_count++;
             end
         end
-        $display("[TEST] Test passed");
+        $display("[gray_code_tb] RESULTS: %0d passed, %0d failed", pass_count, fail_count);
+        if (fail_count == 0)
+            $display("[gray_code_tb] SIMULATION PASS");
+        else
+            $display("[gray_code_tb] SIMULATION FAIL — %0d error(s)", fail_count);
     end
 
 endmodule : gray_code_tb

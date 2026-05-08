@@ -51,6 +51,7 @@ module count_leading_ones_tb();
     reg  [D-1:0] a = {D{1'b0}};             // Initial value for operand A
     // Test bench checks                    //-------------------------------------------
     int          error_count = 0;           // Error count
+    int          pass_count  = 0;           // Pass count
     reg  [D-1:0] c_exp;                     // Expected count result
     wire [S-1:0] c_act;                     // Actual count result
 
@@ -104,14 +105,16 @@ module count_leading_ones_tb();
                 error_count++;
             end else begin
                 $display("Success: a = 0x%08x, result = %d", a, c_act[S-1:0]);
+                pass_count++;
             end
         end
         #50ns;
 
-        if (error_count > 0)
-            $display("Test completed with %d errors (out of %d).", error_count, T);
+        $display("[count_leading_ones_tb] RESULTS: %0d passed, %0d failed", pass_count, error_count);
+        if (error_count == 0)
+            $display("[count_leading_ones_tb] SIMULATION PASS");
         else
-            $display("Test completed successfully with no errors (out of %d).", T);
+            $display("[count_leading_ones_tb] SIMULATION FAIL — %0d error(s)", error_count);
         $finish; // End simulation after some time
     end
 
