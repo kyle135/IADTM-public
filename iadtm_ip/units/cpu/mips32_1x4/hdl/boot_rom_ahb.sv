@@ -25,7 +25,7 @@ module boot_rom_ahb
     parameter int    A           = 32,          // AHB address width
     parameter int    D           = 32,          // AHB data width
     parameter int    DEPTH_WORDS = 16384,        // 64 KB = 16 K × 32-bit words
-    parameter string HEX_FILE    = "boot_rom.hex" // Path to $readmemh firmware image
+    parameter HEX_FILE    = "boot_rom.hex" // Path to $readmemh firmware image
 )(  //-------------------------------//------------------------------------------------
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
@@ -51,11 +51,7 @@ module boot_rom_ahb
     //=========================================================================
     reg [D-1:0] rom [0:DEPTH_WORDS-1];
 
-    integer i;
     initial begin
-        // Initialise all entries to 0 (sll $0,$0,0 = NOP) before loading.
-        for (i = 0; i < DEPTH_WORDS; i = i + 1)
-            rom[i] = {D{1'b0}};
         $readmemh(HEX_FILE, rom);
     end
 

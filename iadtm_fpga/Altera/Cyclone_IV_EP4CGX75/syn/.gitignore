@@ -45,3 +45,7 @@ output_files/
 *.sdc.rpt
 *.tan.rpt
 *.tan.summary
+
+# Quartus compilation reports / summaries (generated each build)
+*.csv
+*.json
