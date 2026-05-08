@@ -203,8 +203,9 @@ module fpga_top
     wire [31:0] gpio_out;                       // GPIO output data (unrouted)
     wire [31:0] gpio_oe;                        // GPIO output enable (unrouted)
     wire [31:0] gpio_in;                        // GPIO input data
-    wire        timer0_irq;                     // Timer0 interrupt (unrouted — no IRQ ctrl yet)
-    wire        uart0_irq;                      // UART0 RX interrupt (unrouted — no IRQ ctrl yet)
+    wire        timer0_irq;                     // Timer0 interrupt → cpu_irq → CPU CP0
+    wire        uart0_irq;                      // UART0 RX interrupt → cpu_irq → CPU CP0
+    wire [  5:0] cpu_irq;                       // hw_irq bus from periph_top to mips32_1x4
     assign gpio_in = 32'd0;                     // No GPIO pads connected yet
     // uart0_txd and uart0_rxd are top-level ports — see port list above
 
@@ -252,7 +253,7 @@ module fpga_top
     assign led_smd[1] = pcie_user_lnk_up;           // D3  (D25) PCIe link up
     assign led_smd[2] = ~mig_ui_clk_sync_rst;       // D6  (C26) MIG UI clock domain out of reset
     assign led_smd[3] = heartbeat_cnt[26];          // D4  (C21) Heartbeat (~0.75 Hz)
-    assign led_smd[4] = sfp_track_data;             // D8  (G25) SFP track data (all lanes locked)
+    assign led_smd[4] = ddr_calib_fail_r;           // D8  (G25) DDR calibration watchdog (silent-fail indicator)
     assign led_smd[5] = ~sfp_led_r[0];              // D7  (F25) SFP signal present (upper cage, ~LOS)
     assign led_smd[6] = ~sfp_led_g[0];              // D10 (E26) SFP data lock (upper, from led_g)
     assign led_smd[7] = ~sfp_led_g[1];              // D9  (E25) SFP data lock (lower, from led_g)    
@@ -292,6 +293,23 @@ module fpga_top
             cpu_rstn_sync <= 2'b00;
         else
             cpu_rstn_sync <= {cpu_rstn_sync[0], mig_init_calib_complete};
+    end
+
+    // DDR calibration watchdog — cpu_mmcm_clk domain (100 MHz)
+    // If mig_init_calib_complete does not assert within ~1.34 s (2^27 cycles),
+    // ddr_calib_fail_r latches and drives led_smd[4] to indicate a silent DDR failure.
+    reg [26:0] ddr_calib_wdog = 27'd0;
+    reg        ddr_calib_fail_r = 1'b0;
+    always @(posedge cpu_mmcm_clk or negedge cpu_mmcm_locked) begin
+        if (!cpu_mmcm_locked) begin
+            ddr_calib_wdog   <= 27'd0;
+            ddr_calib_fail_r <= 1'b0;
+        end else if (!mig_init_calib_complete) begin
+            if (&ddr_calib_wdog)
+                ddr_calib_fail_r <= 1'b1;   // timeout — DDR calibration stuck
+            else
+                ddr_calib_wdog <= ddr_calib_wdog + 27'd1;
+        end
     end
 
     //-----------------------------------------------------------------------------------
@@ -762,8 +780,9 @@ module fpga_top
         .gpio_in    ( gpio_in           ), // [I][32] GPIO input data
         .uart0_txd  ( uart0_txd         ), // [O][ 1] UART0 TXD (top-level port)
         .uart0_rxd  ( uart0_rxd         ), // [I][ 1] UART0 RXD (top-level port)
-        .uart0_irq  ( uart0_irq         ), // [O][ 1] UART0 RX interrupt (unrouted)
-        .timer0_irq ( timer0_irq        )  // [O][ 1] Timer0 interrupt (unrouted)
+        .uart0_irq  ( uart0_irq         ), // [O][ 1] UART0 RX interrupt
+        .timer0_irq ( timer0_irq        ), // [O][ 1] Timer0 interrupt
+        .cpu_irq    ( cpu_irq           )  // [O][ 6] hw_irq bus to CPU
     );
 
     // Instruction-bus Boot ROM (serves 0x1FC0_0000..0x1FC0_FFFF for CPU instruction fetches)
@@ -836,7 +855,8 @@ module fpga_top
         .p_HADDR    ( cpu_p_HADDR       ), // [O][32] Address
         .p_HWDATA   ( cpu_p_HWDATA      ), // [O][32] Write data
         .p_HRDATA   ( cpu_p_HRDATA      ), // [I][32] Read data
-        .p_HREADY   ( cpu_p_HREADY      )  // [I][ 1] Ready
+        .p_HREADY   ( cpu_p_HREADY      ), // [I][ 1] Ready
+        .hw_irq     ( cpu_irq           )  // [I][ 6] Hardware interrupts (from periph_top)
     );
 
 endmodule
