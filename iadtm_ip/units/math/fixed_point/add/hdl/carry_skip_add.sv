@@ -19,7 +19,7 @@
 //              Area:     D full_add cells + NUM_BLOCKS skip muxes.
 //              Default:  B = 4  (good for D = 8..64).
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module carry_skip_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions

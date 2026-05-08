@@ -20,7 +20,7 @@
 //
 //              Complexity: O(D) gate delay (ripple).
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module carry_save_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions

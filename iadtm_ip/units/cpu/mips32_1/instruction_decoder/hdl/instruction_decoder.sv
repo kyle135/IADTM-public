@@ -7,7 +7,7 @@
 //
 //-----------------------------------------------------------------------------
 import mips32_1_hdl_pkg::*;
-`default_nettype none
+`default_nettype wire
 module instruction_decoder
 #(  //----------------------------------------//-------------------------------
     // Parameters                             // Description(s)

@@ -20,11 +20,11 @@
 //               word_cnt and presents the updated mem_addr/mem_wdata
 //               before we latch them for the next NONSEQ transfer.
 
-`default_nettype none
+`default_nettype wire
 
 module ahb_direct_mapped_cache #(
-    parameter int A = 32,
-    parameter int D = 32
+    parameter A = 32,
+    parameter D = 32
 )(
     input  logic         clk,
     input  logic         rstn,
