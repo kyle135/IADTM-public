@@ -2,14 +2,17 @@
 `timescale 1ns/1ps
 //-----------------------------------------------------------------------------
 // simple_dual_port_memory_tb - directed self-checking TB.
-// DUT: single-clock, SYNC_READ=1 (1-cycle read latency)
-// Signal setup: drive at negedge (half-clock after posedge) to avoid races.
+// DUT1 (u_dut):      SYNC_READ=1 — registered read, 1-cycle latency.
+// DUT2 (u_dut_comb): SYNC_READ=0 — combinational read, no latency.
+// Clock: 100 MHz (10 ns period). Drive signals at negedge to avoid races.
 //
 // Tests:
-//   T1: Write 8 entries; read each back.
-//   T2: Overwrite 3 entries and verify new values.
-//   T3: Read-enable=0 holds output.
-//   T4: Single write-then-read at a different address.
+//   T1: Write 8 entries; read each back (SYNC_READ=1).
+//   T2: Overwrite 3 entries and verify new values (SYNC_READ=1).
+//   T3: Read-enable=0 holds output (SYNC_READ=1).
+//   T4: Single write-then-read at a different address (SYNC_READ=1).
+//   T5: Write then read combinationally (SYNC_READ=0, no clock edge needed).
+//   T6: SYNC_READ=0 address change reflected immediately.
 //-----------------------------------------------------------------------------
 module simple_dual_port_memory_tb;
 
@@ -25,6 +28,26 @@ module simple_dual_port_memory_tb;
     reg             i_rena = 1'b0;
     wire [D-1:0]    o_rdat;
 
+    // ---- DUT 2: SYNC_READ=0 (combinational read, rena unused) ----
+    reg  [AW-1:0]   i_wadr_c = {AW{1'b0}};
+    reg             i_wena_c = 1'b0;
+    reg  [D-1:0]    i_wdat_c = {D{1'b0}};
+    reg  [AW-1:0]   i_radr_c = {AW{1'b0}};
+    wire [D-1:0]    o_rdat_c;
+
+    simple_dual_port_memory #(
+        .D(D), .N(N), .SYNC_READ(0)
+    ) u_dut_comb (
+        .i_clk  ( clk     ),
+        .i_wadr ( i_wadr_c),
+        .i_wena ( i_wena_c),
+        .i_wdat ( i_wdat_c),
+        .i_radr ( i_radr_c),
+        .i_rena ( 1'b0    ),
+        .o_rdat ( o_rdat_c)
+    );
+
+    // ---- DUT 1: SYNC_READ=1 (registered read) ----
     simple_dual_port_memory #(
         .D(D), .N(N), .SYNC_READ(1)
     ) u_dut (
@@ -138,6 +161,34 @@ module simple_dual_port_memory_tb;
         i_wena = 1'b0;
         drive_read(10'h100);
         check_eq(4, o_rdat, 32'hDEAD_BEEF);
+
+        // --- T5: SYNC_READ=0 — combinational read, valid the negedge after write commit ---
+        $display("--- T5: SYNC_READ=0 combinational read ---");
+        @(negedge clk);
+        i_wadr_c = 10'h200;
+        i_wdat_c = 32'hBEEF_CAFE;
+        i_wena_c = 1'b1;
+        i_radr_c = 10'h200;     // point read at the write target
+        @(posedge clk);          // mem[] updated (NBA)
+        @(negedge clk);
+        i_wena_c = 1'b0;
+        check_eq(5, o_rdat_c, 32'hBEEF_CAFE);
+
+        // --- T6: SYNC_READ=0 — address switch is reflected immediately ---
+        $display("--- T6: SYNC_READ=0 address switch ---");
+        @(negedge clk);
+        i_wadr_c = 10'h201;
+        i_wdat_c = 32'hDEAD_C0DE;
+        i_wena_c = 1'b1;
+        @(posedge clk);
+        @(negedge clk);
+        i_wena_c = 1'b0;
+        i_radr_c = 10'h200;   // T5 word
+        #1;
+        check_eq(6, o_rdat_c, 32'hBEEF_CAFE);   // unchanged
+        i_radr_c = 10'h201;   // switch to T6 word
+        #1;
+        check_eq(6, o_rdat_c, 32'hDEAD_C0DE);   // immediate update
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");
