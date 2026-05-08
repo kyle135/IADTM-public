@@ -12,7 +12,7 @@
 //   PCIE_BASE  — PCIe target window (host PC can read/write this range)
 //
 // Default map:
-//   0x0000_0000 .. 0x0000_FFFF — Boot ROM  (64 KB)
+//   0x1FC0_0000 .. 0x1FC0_FFFF — Boot ROM  (64 KB, MIPS32 kseg1 reset vector physical address)
 //   0x1000_0000 .. 0x1000_FFFF — Peripherals (64 KB)
 //   0x8000_0000 .. 0x8FFF_FFFF — DDR2 (256 MB)
 //============================================================================
