@@ -1,292 +1,295 @@
-import axi_vip_pkg::*;  // Import AXI VIP package
+//---------------------------------------------------------------------------------------
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// File:        axim_bram_tb.sv
+// Module:      axim_bram_tb
+// Description: Directed self-checking testbench for axim_bram.
+//              Drives AXI4 write and read bursts directly (no VIP dependency) and
+//              checks that data read back matches data written.
+//
+// Test Plan:
+//   T1: Reset - verify DUT exits reset cleanly.
+//   T2: Single-beat write then read at address 0; compare data.
+//   T3: Burst write (4 beats) followed by burst read; compare each beat.
+//   T4: Two independent addresses, write then read both; verify no aliasing.
+//---------------------------------------------------------------------------------------
+`default_nettype none
+`timescale 1ns/1ps
 
-module axim_bram_tb();
-    `define AXI_IF u_axi_vip_master.inst.IF
-    //-----------------------------------------------------------------------------------
-    // Local parameters
-    //-----------------------------------------------------------------------------------
-    // AXI Memory Mapped Parameters         //-------------------------------------------
-    localparam integer AXI =  1;            // Read/Write User ID.
-    localparam integer AXA = 32;            // Read/Write Address bus width in bits
-    localparam integer AXL =  8;            // Read/Write Write length bus width in bits
-    localparam integer AXS =  3;            // Read/Write Burst size bus width in bits
-    localparam integer AXT =  2;            // Read/Write Burst type bus width in bits
-    localparam integer AXP =  3;            // Read/Write Protection flags bus width in bits
-    localparam integer AXC =  4;            // Read/Write Cache flags bus width in bits
-    localparam integer AXD = 32;            // Read/Write Data bus width in bits
-    localparam integer AXB =  4;            // Write Byte strobe bus width in bits
-    localparam integer AXR =  2;            // Read/Write Response
-
-    //-----------------------------------------------------------------------------------
-    // Type definitions
-    //-----------------------------------------------------------------------------------
-   
-    //-----------------------------------------------------------------------------------
-    // Local nets
-    //-----------------------------------------------------------------------------------
-    // AXI Memory Mapped Global Signals    //-------------------------------------------
-    bit           axim_clk = 1'b1;         // AXI Memory Mapped clock
-    bit           axim_rstn = 1'b0;        // AXI Memory Mapped reset (active-low)
-    bit [8*4096-1:0] wdata = 'h0;          // Write data to AXI Memory Mapped interface
-    bit [8*4096-1:0] rdata = 'h0;          // Read data from AXI Memory Mapped interface
-    // Agents                              //-------------------------------------------
-    axi_mst_agent agent;                   // The AXI Master agent for driving the AXI interface
-    // AXI Write Address Channel           //-------------------------------------------
-    wire [AXA-1:0] m_axi_awaddr;           // AXI Write address
-    wire [AXL-1:0] m_axi_awlen;            // AXI Write burst length
-    wire [AXS-1:0] m_axi_awsize;           // AXI Write burst size
-    wire [AXT-1:0] m_axi_awburst;          // AXI Burst type
-    wire           m_axi_awvalid;          // AXI Address is valid
-    wire           m_axi_awready;          // AXI Ready for address
-    // AXI Write Data Channel               //-------------------------------------------
-    wire [AXD-1:0] m_axi_wdata;            // AXI Write data.
-    wire [AXB-1:0] m_axi_wstrb;            // AXI Write byte strobes.
-    wire           m_axi_wlast;            // AXI Write last.
-    wire           m_axi_wvalid;           // AXI Write data is valid.
-    wire           m_axi_wready;           // AXI Write data is ready.
-    // AXI Write Response Channel           //-------------------------------------------
-    wire [AXR-1:0] m_axi_bresp;            // AXI Write response.
-    wire           m_axi_bvalid;           // AXI Write response is valid
-    wire           m_axi_bready;           // AXI Target is ready for response
-    // AXI Read Address Channel             //-------------------------------------------
-    wire [AXA-1:0] m_axi_araddr;           // AXI Read address
-    wire [AXL-1:0] m_axi_arlen;            // AXI Read burst length
-    wire [AXS-1:0] m_axi_arsize;           // AXI Read burst size
-    wire [AXT-1:0] m_axi_arburst;          // AXI Burst type
-    wire           m_axi_arvalid;          // AXI Address is valid
-    wire           m_axi_arready;          // AXI Ready for address
-    // AXI Read Data Channel               //--------------------------------------------
-    wire [AXD-1:0] m_axi_rdata;            // AXI Read data.
-    wire [AXR-1:0] m_axi_rresp;            // AXI Read response.
-    wire           m_axi_rlast;            // AXI Read last.
-    wire           m_axi_rvalid;           // AXI Read response is valid.
-    wire           m_axi_rready;           // AXI Read data is ready.
-    // AXI VIP                             //--------------------------------------------
-    xil_axi_resp_t wresp;                  // AXI Write response from VIP
-    xil_axi_resp_t [255:0]    rresp;       // AXI Read response from VIP
-    xil_axi_data_beat [255:0] ruser;       //
-    //-----------------------------------------------------------------------------------
-    // Continuous assignments and combinational logic
-    //-----------------------------------------------------------------------------------
+module axim_bram_tb;
 
     //-----------------------------------------------------------------------------------
-    // Sequential logic
+    // Parameters - match axim_bram defaults
     //-----------------------------------------------------------------------------------
-
-    //----------------------------------------------------------------------------------
-    // Tasks
-    //----------------------------------------------------------------------------------
+    localparam integer AXI =  1;
+    localparam integer AXA = 12;
+    localparam integer AXL =  8;
+    localparam integer AXS =  3;
+    localparam integer AXT =  2;
+    localparam integer AXP =  3;
+    localparam integer AXC =  3;
+    localparam integer AXD = 64;
+    localparam integer AXB =  8;
+    localparam integer AXR =  2;
+    localparam integer BRAM_DEPTH = 4096;
+    localparam integer MAX_BURST  = 8;
 
     //-----------------------------------------------------------------------------------
-    // Module Instances
+    // DUT I/O
+    //-----------------------------------------------------------------------------------
+    reg           clk  = 1'b0;
+    reg           rstn = 1'b0;
+
+    reg  [AXA-1:0] s_axim_awaddr  = 0;
+    reg  [AXL-1:0] s_axim_awlen   = 0;
+    reg  [AXS-1:0] s_axim_awsize  = 0;
+    reg  [AXT-1:0] s_axim_awburst = 0;
+    reg            s_axim_awvalid = 1'b0;
+    wire           s_axim_awready;
+
+    reg  [AXD-1:0] s_axim_wdata  = 0;
+    reg  [AXB-1:0] s_axim_wstrb  = 0;
+    reg            s_axim_wlast  = 1'b0;
+    reg            s_axim_wvalid = 1'b0;
+    wire           s_axim_wready;
+
+    wire [AXR-1:0] s_axim_bresp;
+    wire           s_axim_bvalid;
+    reg            s_axim_bready = 1'b1;
+
+    reg  [AXA-1:0] s_axim_araddr  = 0;
+    reg  [AXL-1:0] s_axim_arlen   = 0;
+    reg  [AXS-1:0] s_axim_arsize  = 0;
+    reg  [AXT-1:0] s_axim_arburst = 0;
+    reg            s_axim_arvalid = 1'b0;
+    wire           s_axim_arready;
+
+    wire [AXD-1:0] s_axim_rdata;
+    wire [AXR-1:0] s_axim_rresp;
+    wire           s_axim_rlast;
+    wire           s_axim_rvalid;
+    reg            s_axim_rready = 1'b1;
+
+    //-----------------------------------------------------------------------------------
+    // Shared data buffers used by write/read tasks
+    //-----------------------------------------------------------------------------------
+    reg [AXD-1:0] wr_buf [0:MAX_BURST-1];
+    reg [AXD-1:0] rd_buf [0:MAX_BURST-1];
+
+    //-----------------------------------------------------------------------------------
+    // Scorecard
+    //-----------------------------------------------------------------------------------
+    integer pass_count = 0;
+    integer fail_count = 0;
+
+    //-----------------------------------------------------------------------------------
+    // Loop index
+    //-----------------------------------------------------------------------------------
+    integer b_idx;
+
+    //-----------------------------------------------------------------------------------
+    // Clock - 10 ns period (100 MHz)
+    //-----------------------------------------------------------------------------------
+    initial forever #5 clk = ~clk;
+
+    //-----------------------------------------------------------------------------------
+    // Timeout guard
+    //-----------------------------------------------------------------------------------
+    initial begin
+        #50000;
+        $display("[TIMEOUT] Test timed out at %0t ns", $realtime);
+        $finish;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // DUT instantiation
     //-----------------------------------------------------------------------------------
     axim_bram
-    #(  //-------------------------------------//----------------------------------------
-        // Parameters                          // Descriptions
-        //-------------------------------------//----------------------------------------
-        .AXI            ( AXI               ), // Read/Write User ID.
-        .AXA            ( AXA               ), // Read/Write Address bus width in bits
-        .AXL            ( AXL               ), // Read/Write Write length bus width in bits
-        .AXS            ( AXS               ), // Read/Write Burst size bus width in bits
-        .AXT            ( AXT               ), // Read/Write Burst type bus width in bits
-        .AXP            ( AXP               ), // Read/Write Protection flags bus width in bits
-        .AXC            ( AXC               ), // Read/Write Cache flags bus width in bits
-        .AXD            ( AXD               ), // Read/Write Data bus width in bits
-        .AXB            ( AXB               ), // Write Byte strobe bus width in bits
-        .AXR            ( AXR               )) // Read/Write Response bus width in bits
-    u_axim_bram                                //----------------------------------------
-    (   //-------------------------------------//----------------------------------------
-        // Global Signals                      // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .s_axim_clk     ( axim_clk          ), // [I][1] AXI Memory Mapped clock
-        .s_axim_rstn    ( axim_rstn         ), // [I][1] AXI Memory Mapped reset (active-low)
-        //-------------------------------------//----------------------------------------
-        // AXI Memory Mapped Write Address     // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .s_axim_awaddr  ( m_axi_awaddr      ), // [I][1] Write Address bus
-        .s_axim_awlen   ( m_axi_awlen       ), // [I][L] Write Burst length bus
-        .s_axim_awsize  ( m_axi_awsize      ), // [I][S] Write Burst size bus
-        .s_axim_awburst ( m_axi_awburst     ), // [I][T] Write Burst type bus
-        .s_axim_awvalid ( m_axi_awvalid     ), // [I][1] Write Address valid signal
-        .s_axim_awready ( m_axi_awready     ), // [O][1] Write Address ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Memory Mapped Write Data        // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .s_axim_wdata   ( m_axi_wdata       ), // Write Data bus
-        .s_axim_wstrb   ( m_axi_wstrb       ), // Write Write Byte strobe bus
-        .s_axim_wlast   ( m_axi_wlast       ), // Write Last signal
-        .s_axim_wvalid  ( m_axi_wvalid      ), // Write Data valid signal
-        .s_axim_wready  ( m_axi_wready      ), // Write Data ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Memory Mapped Write Response    // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .s_axim_bresp   ( m_axi_bresp       ), // Write Response bus
-        .s_axim_bvalid  ( m_axi_bvalid      ), // Write Response valid signal
-        .s_axim_bready  ( m_axi_bready      ), // Write Response ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Memory Mapped Read Address      // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .s_axim_araddr  ( m_axi_araddr      ), // Read Address bus
-        .s_axim_arlen   ( m_axi_arlen       ), // Read Burst length bus
-        .s_axim_arsize  ( m_axi_arsize      ), // Read Burst size bus
-        .s_axim_arburst ( m_axi_arburst     ), // Read Burst type bus
-        .s_axim_arvalid ( m_axi_arvalid     ), // Read Address valid signal
-        .s_axim_arready ( m_axi_arready     ), // Read Address ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Memory Mapped Read Data/Response// Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .s_axim_rdata   ( m_axi_rdata       ), // Read Data bus
-        .s_axim_rresp   ( m_axi_rresp       ), // Read Response bus
-        .s_axim_rlast   ( m_axi_rlast       ), // Last transaction in burst
-        .s_axim_rvalid  ( m_axi_rvalid      ), // Read data is valid
-        .s_axim_rready  ( m_axi_rready      ));// Ready for read data
-    
-    axi_vip_master u_axi_vip_master            //----------------------------------------
-    (   //-------------------------------------//----------------------------------------
-        // Global Signals                      // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .aclk           ( axim_clk          ), // [I][1] AXI clock
-        .aresetn        ( axim_rstn         ), // [I][1] AXI reset (active-low)
-        //-------------------------------------//----------------------------------------
-        // AXI Write Address Channel           // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .m_axi_awlen    ( m_axi_awlen       ), // [O][L] Write Burst length bus
-        .m_axi_awaddr   ( m_axi_awaddr      ), // [O][A] Write Address bus
-        .m_axi_awcache  (                   ), //
-        .m_axi_awlock   (                   ), //        
-        .m_axi_awprot   (                   ), //
-        .m_axi_awregion (                   ), //
-        .m_axi_awqos    (                   ), //
-        .m_axi_awsize   ( m_axi_awsize      ), // [O][S] Write Burst size bus
-        .m_axi_awburst  ( m_axi_awburst     ), // [O][T] Write Burst type bus
-        .m_axi_awvalid  ( m_axi_awvalid     ), // [O][1] Write Address valid signal
-        .m_axi_awready  ( m_axi_awready     ), // [I][1] Write Address ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Write Data Channel              // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .m_axi_wdata    ( m_axi_wdata       ), // [O][D] Write Data bus
-        .m_axi_wstrb    ( m_axi_wstrb       ), // [O][B] Write Byte strobe bus
-        .m_axi_wlast    ( m_axi_wlast       ), // [O][1] Write Last signal
-        .m_axi_wvalid   ( m_axi_wvalid      ), // [O][1] Write Data valid signal
-        .m_axi_wready   ( m_axi_wready      ), // [I][1] Write Data ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Write Response Channel          // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .m_axi_bresp    ( m_axi_bresp       ), // [I][R] Write Response bus
-        .m_axi_bvalid   ( m_axi_bvalid      ), // [I][1] Write Response valid signal
-        .m_axi_bready   ( m_axi_bready      ), // [O][1] Write Response ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Read Address Channel            // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .m_axi_araddr   ( m_axi_araddr      ), // [O][A] Read Address bus
-        .m_axi_arlen    ( m_axi_arlen       ), // [O][L] Read Burst length bus
-        .m_axi_arlock   (                   ), // [O][2] Read lock type
-        .m_axi_arcache  (                   ), // [O][C] Read cache flags
-        .m_axi_arprot   (                   ), // [O][P] Read Protection flags
-        .m_axi_arregion (                   ), // [O][ ]
-        .m_axi_arqos    (                   ), // [O][ ]
-        .m_axi_arsize   ( m_axi_arsize      ), // [O][S] Read Burst size bus
-        .m_axi_arburst  ( m_axi_arburst     ), // [O][T] Read Burst type bus
-        .m_axi_arvalid  ( m_axi_arvalid     ), // [O][1] Read Address valid signal
-        .m_axi_arready  ( m_axi_arready     ), // [I][1] Read Address ready signal
-        //-------------------------------------//----------------------------------------
-        // AXI Read Data Channel               // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .m_axi_rdata    ( m_axi_rdata       ), // [I][D] Read Data bus
-        .m_axi_rresp    ( m_axi_rresp       ), // [I][R] Read Response bus
-        .m_axi_rlast    ( m_axi_rlast       ), // [I][1] Last transaction in burst
-        .m_axi_rvalid   ( m_axi_rvalid      ), // [I][1] Read data is valid
-        .m_axi_rready   ( m_axi_rready      ));// [O][1] AXI Read data ready signal)
+    #(  .AXI        ( AXI        ),
+        .AXA        ( AXA        ),
+        .AXL        ( AXL        ),
+        .AXS        ( AXS        ),
+        .AXT        ( AXT        ),
+        .AXP        ( AXP        ),
+        .AXC        ( AXC        ),
+        .AXD        ( AXD        ),
+        .AXB        ( AXB        ),
+        .AXR        ( AXR        ),
+        .BRAM_DEPTH ( BRAM_DEPTH ))
+    u_dut
+    (   .s_axim_clk     ( clk            ),
+        .s_axim_rstn    ( rstn           ),
+        .s_axim_awaddr  ( s_axim_awaddr  ),
+        .s_axim_awlen   ( s_axim_awlen   ),
+        .s_axim_awsize  ( s_axim_awsize  ),
+        .s_axim_awburst ( s_axim_awburst ),
+        .s_axim_awvalid ( s_axim_awvalid ),
+        .s_axim_awready ( s_axim_awready ),
+        .s_axim_wdata   ( s_axim_wdata   ),
+        .s_axim_wstrb   ( s_axim_wstrb   ),
+        .s_axim_wlast   ( s_axim_wlast   ),
+        .s_axim_wvalid  ( s_axim_wvalid  ),
+        .s_axim_wready  ( s_axim_wready  ),
+        .s_axim_bresp   ( s_axim_bresp   ),
+        .s_axim_bvalid  ( s_axim_bvalid  ),
+        .s_axim_bready  ( s_axim_bready  ),
+        .s_axim_araddr  ( s_axim_araddr  ),
+        .s_axim_arlen   ( s_axim_arlen   ),
+        .s_axim_arsize  ( s_axim_arsize  ),
+        .s_axim_arburst ( s_axim_arburst ),
+        .s_axim_arvalid ( s_axim_arvalid ),
+        .s_axim_arready ( s_axim_arready ),
+        .s_axim_rdata   ( s_axim_rdata   ),
+        .s_axim_rresp   ( s_axim_rresp   ),
+        .s_axim_rlast   ( s_axim_rlast   ),
+        .s_axim_rvalid  ( s_axim_rvalid  ),
+        .s_axim_rready  ( s_axim_rready  ));
 
     //-----------------------------------------------------------------------------------
-    // Stimulus generation
+    // AXI Write Burst task
+    //   addr  - byte address
+    //   beats - number of data beats; reads wr_buf[0..beats-1]
     //-----------------------------------------------------------------------------------
-    initial forever axim_clk = #5 ~axim_clk; // Generate AXI clock with 10ns period
+    task axi_write_burst;
+        input [AXA-1:0] addr;
+        input integer   beats;
+        integer i;
+        begin
+            @(posedge clk);
+            s_axim_awaddr  <= addr;
+            s_axim_awlen   <= beats - 1;
+            s_axim_awsize  <= 3'b011;
+            s_axim_awburst <= 2'b01;
+            s_axim_awvalid <= 1'b1;
+            @(posedge clk);
+            while (!s_axim_awready) @(posedge clk);
+            s_axim_awvalid <= 1'b0;
 
-    initial begin
-        axim_rstn = 1'b0;
-        #50ns; // Hold reset for 50ns
-        axim_rstn = 1'b1; // Release reset after 50ns
-    end
-    
-    initial begin
+            for (i = 0; i < beats; i = i + 1) begin
+                s_axim_wdata  <= wr_buf[i];
+                s_axim_wstrb  <= {AXB{1'b1}};
+                s_axim_wlast  <= (i == beats - 1) ? 1'b1 : 1'b0;
+                s_axim_wvalid <= 1'b1;
+                @(posedge clk);
+                while (!s_axim_wready) @(posedge clk);
+            end
+            s_axim_wvalid <= 1'b0;
+            s_axim_wlast  <= 1'b0;
+
+            @(posedge clk);
+            while (!s_axim_bvalid) @(posedge clk);
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // AXI Read Burst task
+    //   addr  - byte address
+    //   beats - number of data beats; stores into rd_buf[0..beats-1]
+    //-----------------------------------------------------------------------------------
+    task axi_read_burst;
+        input [AXA-1:0] addr;
+        input integer   beats;
+        integer i;
+        begin
+            @(posedge clk);
+            s_axim_araddr  <= addr;
+            s_axim_arlen   <= beats - 1;
+            s_axim_arsize  <= 3'b011;
+            s_axim_arburst <= 2'b01;
+            s_axim_arvalid <= 1'b1;
+            @(posedge clk);
+            while (!s_axim_arready) @(posedge clk);
+            s_axim_arvalid <= 1'b0;
+
+            for (i = 0; i < beats; i = i + 1) begin
+                @(posedge clk);
+                while (!s_axim_rvalid) @(posedge clk);
+                rd_buf[i] = s_axim_rdata;
+            end
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // Check helper
+    //-----------------------------------------------------------------------------------
+    task check_eq;
+        input [127:0]   lbl;
+        input [AXD-1:0] got;
+        input [AXD-1:0] exp;
+        begin
+            if (got !== exp) begin
+                $display("[FAIL] %0s : got=0x%016h  exp=0x%016h  @%0t ns",
+                         lbl, got, exp, $realtime);
+                fail_count = fail_count + 1;
+            end else begin
+                $display("[PASS] %0s : 0x%016h  @%0t ns", lbl, got, $realtime);
+                pass_count = pass_count + 1;
+            end
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // Stimulus
+    //-----------------------------------------------------------------------------------
+    initial begin : STIMULUS
         $dumpfile("axim_bram.vcd");
         $dumpvars(0, axim_bram_tb);
-        $dumpon;
-        // Initialize AXI Master agent
-        agent = new("axi_mst_agent", u_axi_vip_master.inst.IF);
-        u_axi_vip_master.inst.IF.set_supports_read();
-        u_axi_vip_master.inst.IF.set_supports_write();
-        u_axi_vip_master.inst.IF.clr_xilinx_slave_ready_check();
-        u_axi_vip_master.inst.IF.clr_xilinx_reset_check(); 
-        u_axi_vip_master.inst.clr_fatal_to_warnings();
-        // Wait for reset to be released
-        @(posedge axim_rstn); // Wait for reset to be released
-        @(posedge axim_clk);
-        repeat (10) @(posedge axim_clk); // Wait for 10 clock cycles after reset
-        // Start the AXI Master agent
-        agent.start_master();
-        // Start the AXI test
-        fork
-            begin : TEST
-                wdata[31:0]     = 32'hDEADBEEF;
-                wdata[63:32]    = 32'hCAFEBABE;
-                wdata[95:64]    = 32'h12345678;
-                wdata[127:96]   = 32'h87654321;
-                wdata[159:128]  = 32'hAABBCCDD;
-                wdata[191:160]  = 32'h11223344;
-                wdata[223:192]  = 32'h55667788;
-                wdata[255:224]  = 32'h99AABBCC;
-                wdata[287:256]  = 32'hDDEEFF00;
-                wdata[319:288]  = 32'h11223344;
-                wdata[351:320]  = 32'h55667788;
-                wdata[383:352]  = 32'h99AABBCC;      
 
-                agent.AXI4_WRITE_BURST(
-                    .id     ('0),
-                    .addr   (xil_axi_ulong'(32'h00000000)),
-                    .len    (xil_axi_len_t'(8)),
-                    .size   (xil_axi_size_t'(XIL_AXI_SIZE_4BYTE)),
-                    .burst  (xil_axi_burst_t'(XIL_AXI_BURST_TYPE_INCR)),
-                    .lock   (xil_axi_lock_t'(XIL_AXI_ALOCK_NOLOCK)),
-                    .cache  ('0),
-                    .prot   ('0),
-                    .region ('0),
-                    .qos    ('0),
-                    .awuser ('0),
-                    .data   (wdata),
-                    .wuser  ('0),
-                    .resp   (wresp));
+        // ------------------------------------------------------------------
+        // T1: Reset
+        // ------------------------------------------------------------------
+        $display("--- T1: Reset ---");
+        rstn = 1'b0;
+        repeat(20) @(posedge clk);
+        rstn = 1'b1;
+        repeat(2) @(posedge clk);
+        $display("[INFO] Out of reset @%0t ns", $realtime);
 
+        // ------------------------------------------------------------------
+        // T2: Single-beat write then read at address 0
+        // ------------------------------------------------------------------
+        $display("--- T2: Single-beat write/read at address 0 ---");
+        wr_buf[0] = 64'hDEAD_BEEF_CAFE_BABE;
+        axi_write_burst(12'h000, 1);
+        axi_read_burst (12'h000, 1);
+        check_eq("T2_beat0", rd_buf[0], 64'hDEAD_BEEF_CAFE_BABE);
 
-                agent.AXI4_READ_BURST(
-                    .id     ( 0                                         ),
-                    .addr   ( xil_axi_ulong'(32'h00000000)              ),
-                    .len    ( xil_axi_len_t'(8)                         ),
-                    .size   ( xil_axi_size_t'(XIL_AXI_SIZE_4BYTE)       ),
-                    .burst  ( xil_axi_burst_t'(XIL_AXI_BURST_TYPE_INCR) ),
-                    .lock   ( xil_axi_lock_t'(XIL_AXI_ALOCK_NOLOCK)     ),
-                    .cache  ( 0                                         ),
-                    .prot   ( 0                                         ),
-                    .region ( 0                                         ),
-                    .qos    ( 0                                         ),
-                    .aruser ( 0                                         ),
-                    .data   ( rdata                                     ),
-                    .resp   ( rresp                                     ),
-                    .ruser  ( ruser                                     ));    
-            end
-            begin : TIMEOUT
-                //---------------------------------------------------------------------------------
-                // Timeout after 1000 clock cycles
-                repeat (100000) @(posedge axim_clk);
-                $display("Timeout: No response from AXI Memory Mapped interface.");
-                $finish;
-            end
-        join_any
-        #1us; // Allow time for operations to complete
-        agent.stop_master();     
-        $finish; // End simulation after tests complete
+        // ------------------------------------------------------------------
+        // T3: 4-beat burst write then read at address 0x080
+        // ------------------------------------------------------------------
+        $display("--- T3: 4-beat burst write/read at address 0x080 ---");
+        wr_buf[0] = 64'h0000_0001_1111_1111;
+        wr_buf[1] = 64'h0000_0002_2222_2222;
+        wr_buf[2] = 64'h0000_0003_3333_3333;
+        wr_buf[3] = 64'h0000_0004_4444_4444;
+        axi_write_burst(12'h080, 4);
+        axi_read_burst (12'h080, 4);
+        check_eq("T3_beat0", rd_buf[0], 64'h0000_0001_1111_1111);
+        check_eq("T3_beat1", rd_buf[1], 64'h0000_0002_2222_2222);
+        check_eq("T3_beat2", rd_buf[2], 64'h0000_0003_3333_3333);
+        check_eq("T3_beat3", rd_buf[3], 64'h0000_0004_4444_4444);
+
+        // ------------------------------------------------------------------
+        // T4: Two independent addresses - no aliasing
+        // ------------------------------------------------------------------
+        $display("--- T4: Two independent addresses ---");
+        wr_buf[0] = 64'hAAAA_AAAA_AAAA_AAAA;
+        axi_write_burst(12'h100, 1);
+        wr_buf[0] = 64'hBBBB_BBBB_BBBB_BBBB;
+        axi_write_burst(12'h108, 1);
+        axi_read_burst(12'h100, 1);
+        check_eq("T4_addr_A", rd_buf[0], 64'hAAAA_AAAA_AAAA_AAAA);
+        axi_read_burst(12'h108, 1);
+        check_eq("T4_addr_B", rd_buf[0], 64'hBBBB_BBBB_BBBB_BBBB);
+
+        // ------------------------------------------------------------------
+        // Summary
+        // ------------------------------------------------------------------
+        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
+        if (fail_count == 0) $display("[TEST] PASSED");
+        else                 $display("[TEST] FAILED");
+        $finish;
     end
-        
-endmodule : axim_bram_tb
 
+endmodule : axim_bram_tb
+`default_nettype wire
