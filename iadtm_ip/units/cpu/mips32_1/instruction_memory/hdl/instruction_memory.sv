@@ -19,7 +19,7 @@
 //
 // Dependencies:    None
 //---------------------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module instruction_memory
 #(  //--------------------------------------//---------------------------------------
     // Parameters                           // Description(s)

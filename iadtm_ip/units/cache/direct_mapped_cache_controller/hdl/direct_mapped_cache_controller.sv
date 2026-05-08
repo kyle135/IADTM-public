@@ -18,7 +18,7 @@
 //   FILL       — load the new line from memory (WORDS_PER_LINE cycles).
 //   RESPOND    — assert cpu_ack; apply a pending write (if any).
 
-`default_nettype none
+`default_nettype wire
 
 import direct_mapped_cache_controller_pkg::*;
 

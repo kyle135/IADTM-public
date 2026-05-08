@@ -10,7 +10,7 @@
 // · fixed_point_divide.sv
 // · fixed_point_multiply.sv
 //-------------------------------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module alu_multiply_divide
 #(  //--------------------------------------//-----------------------------------------------------
     // Parameters                           // Description(s)

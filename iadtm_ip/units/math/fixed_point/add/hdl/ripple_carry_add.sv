@@ -20,7 +20,7 @@
 //      Now uses parameterized MSB mask.
 //
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module ripple_carry_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions

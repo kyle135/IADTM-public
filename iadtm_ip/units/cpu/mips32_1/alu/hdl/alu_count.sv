@@ -11,7 +11,7 @@
 // · count_leading_zeros.sv
 // · count_leading_ones.sv
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module alu_count
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
