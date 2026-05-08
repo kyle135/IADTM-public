@@ -85,5 +85,16 @@ module instruction_memory_uvm_tb;
         run_test("instruction_memory_test");
     end
 
+    final begin : UVM_FINAL_REPORT
+        uvm_report_server svr = uvm_report_server::get_server();
+        int unsigned n_err = svr.get_severity_count(UVM_ERROR);
+        int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
+        $display("[instruction_memory_uvm_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
+        if (n_err + n_fat == 0)
+            $display("[instruction_memory_uvm_tb] SIMULATION PASS");
+        else
+            $display("[instruction_memory_uvm_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+    end : UVM_FINAL_REPORT
+
 endmodule : instruction_memory_uvm_tb
 `endif // __INSTRUCTION_MEMORY_UVM_TB__SV
