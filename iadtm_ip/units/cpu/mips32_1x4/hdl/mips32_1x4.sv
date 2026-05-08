@@ -1,12 +1,12 @@
 `timescale 1ns / 1ps
 //============================================================================
 // Module:  mips32_1x4
-// Description: 4-core MIPS32 CPU Complex.
+// Description: N-core MIPS32 CPU Complex (parameterized by NUM_CORES; default=4).
 //
 // Architecture:
-//   - 4x mips32_1 cores, each with an AHB instruction port and data port
-//   - Instruction-bus AHB arbiter  (4 cores → i_* master port)
-//   - Data-bus AHB arbiter         (4 cores → AHB decoder)
+//   - NUM_CORES × mips32_1 cores, each with an AHB instruction port and data port
+//   - Instruction-bus AHB arbiter  (NUM_CORES cores → i_* master port)
+//   - Data-bus AHB arbiter         (NUM_CORES cores → AHB decoder)
 //   - AHB address decoder:
 //       Slave 0 (boot_*) — 64 KB Boot ROM, boot_rom_ahb (0x1FC0_0000..0x1FC0_FFFF)
 //       Slave 1 (p_*)    — Peripheral window, exposed externally
@@ -32,6 +32,7 @@ module mips32_1x4
 #(  //-------------------------------//------------------------------------------------
     // Parameters                    // Descriptions
     //-------------------------------//------------------------------------------------
+    parameter int NUM_CORES = 4,     // Number of CPU cores (typically 2 or 4)
     parameter int A = 32,            // AHB address width
     parameter int D = 32,            // AHB data width
     parameter int O = 5              // GPR / coprocessor register address width
@@ -77,34 +78,34 @@ module mips32_1x4
     //-------------------------------//------------------------------------------------
     // Hardware Interrupt Lines      // Descriptions
     //-------------------------------//------------------------------------------------
-    input  wire [  5:0] hw_irq       // HW interrupt lines — broadcast to all 4 cores
+    input  wire [  5:0] hw_irq       // HW interrupt lines — broadcast to all NUM_CORES cores
 );
 
     //-----------------------------------------------------------------------------------
     // Per-core AHB signals — instruction ports (cores → I-bus arbiter)
     //-----------------------------------------------------------------------------------
-    wire [    4-1:0] w_ci_HSEL;
-    wire [    4-1:0] w_ci_HWRITE;
-    wire [  4*2-1:0] w_ci_HTRANS;
-    wire [  4*3-1:0] w_ci_HSIZE;
-    wire [  4*4-1:0] w_ci_HPROT;
-    wire [4*A  -1:0] w_ci_HADDR;
-    wire [4*D  -1:0] w_ci_HWDATA;
-    wire [4*D  -1:0] w_ci_HRDATA;
-    wire [    4-1:0] w_ci_HREADY;
+    wire [    NUM_CORES-1:0] w_ci_HSEL;
+    wire [    NUM_CORES-1:0] w_ci_HWRITE;
+    wire [  NUM_CORES*2-1:0] w_ci_HTRANS;
+    wire [  NUM_CORES*3-1:0] w_ci_HSIZE;
+    wire [  NUM_CORES*4-1:0] w_ci_HPROT;
+    wire [NUM_CORES*A  -1:0] w_ci_HADDR;
+    wire [NUM_CORES*D  -1:0] w_ci_HWDATA;
+    wire [NUM_CORES*D  -1:0] w_ci_HRDATA;
+    wire [    NUM_CORES-1:0] w_ci_HREADY;
 
     //-----------------------------------------------------------------------------------
     // Per-core AHB signals — data ports (cores → D-bus arbiter)
     //-----------------------------------------------------------------------------------
-    wire [    4-1:0] w_cd_HSEL;
-    wire [    4-1:0] w_cd_HWRITE;
-    wire [  4*2-1:0] w_cd_HTRANS;
-    wire [  4*3-1:0] w_cd_HSIZE;
-    wire [  4*4-1:0] w_cd_HPROT;
-    wire [4*A  -1:0] w_cd_HADDR;
-    wire [4*D  -1:0] w_cd_HWDATA;
-    wire [4*D  -1:0] w_cd_HRDATA;
-    wire [    4-1:0] w_cd_HREADY;
+    wire [    NUM_CORES-1:0] w_cd_HSEL;
+    wire [    NUM_CORES-1:0] w_cd_HWRITE;
+    wire [  NUM_CORES*2-1:0] w_cd_HTRANS;
+    wire [  NUM_CORES*3-1:0] w_cd_HSIZE;
+    wire [  NUM_CORES*4-1:0] w_cd_HPROT;
+    wire [NUM_CORES*A  -1:0] w_cd_HADDR;
+    wire [NUM_CORES*D  -1:0] w_cd_HWDATA;
+    wire [NUM_CORES*D  -1:0] w_cd_HRDATA;
+    wire [    NUM_CORES-1:0] w_cd_HREADY;
 
     //-----------------------------------------------------------------------------------
     // D-bus arbiter output → AHB decoder
@@ -157,11 +158,11 @@ module mips32_1x4
     wire         w_boot_HREADY;
 
     //-----------------------------------------------------------------------------------
-    // 4x mips32_1 cores
+    // NUM_CORES × mips32_1 cores
     //-----------------------------------------------------------------------------------
     genvar ci;
     generate
-        for (ci = 0; ci < 4; ci++) begin : gen_core
+        for (ci = 0; ci < NUM_CORES; ci++) begin : gen_core
             mips32_1
 			#(	//---------------------------------------//------------------------------
 				// Parameters                            // Description(s)
@@ -203,10 +204,10 @@ module mips32_1x4
     endgenerate
 
     //-----------------------------------------------------------------------------------
-    // Instruction-bus arbiter — 4 core instruction ports → i_* master port
+    // Instruction-bus arbiter — NUM_CORES core instruction ports → i_* master port
     //-----------------------------------------------------------------------------------
     ahb_arbiter #(
-        .N  ( 4 ),
+        .N  ( NUM_CORES ),
         .A  ( A ),
         .D  ( D )
     ) u_i_arb (
@@ -236,10 +237,10 @@ module mips32_1x4
     );
 
     //-----------------------------------------------------------------------------------
-    // Data-bus arbiter — 4 core data ports → AHB decoder
+    // Data-bus arbiter — NUM_CORES core data ports → AHB decoder
     //-----------------------------------------------------------------------------------
     ahb_arbiter #(
-        .N  ( 4 ),
+        .N  ( NUM_CORES ),
         .A  ( A ),
         .D  ( D )
     ) u_d_arb (
