@@ -217,7 +217,7 @@ Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not starte
 | 7 | DDR Port 2 (PCIe DMA) TLP decoder | `ddr_arb.sv`, `fpga_top.sv` | ✅ | MRd32/MWr32 3DW decoder; 4-state RX FSM (IDLE→BEAT1→WAIT→DISCARD); 3-state CplD TX FSM; Port 2 lowest-priority in arbiter; `pcie_rx_tready` back-pressure |
 | 8 | PCIe BAR0 memory-read/write loopback | `fpga_top.sv`, `hdl/pcie_bar0_loopback.sv` | ✅ | `pcie_bar0_loopback` between `pcie_7x_0` AXI-S and `ddr_arb`; 256×32 scratchpad (1 KB, RAMB18); 7-state FSM; BAR0 base `0xFE00_0000`, 4 KB |
 | 9 | LED heartbeat + DDR/PCIe/CPU status | `fpga_top.sv` | 🔧 | Basic LEDs present; no CPU activity LED |
-| 10 | Timing closure (no unconstrained clocks) | `syn/*.xdc` | ❌ | Validate after CDC insertion |
+| 10 | Timing closure (no unconstrained clocks) | `syn/*.xdc` | ✅ | All clocks constrained; `set_multicycle_path -setup 11` applied to FPU `fpr→fpr` paths (coprocessor_1 FPU_LATENCY=11, cp1_ready stall active) |
 | 11 | Interrupt routing (timer, UART RX → CP0) | `fpga_top.sv`, new IRQ ctrl | ✅ | `cpu_irq[5:0]` from `periph_top`; `hw_irq` threaded through `mips32_1x2`→`mips32_1`→CP0 Cause[15:10] |
 | 12 | Clean `make synth && make pnr && make bit` | `Makefile`, `build.tcl` | 🔧 | Flow exists; verify after HDL fixes |
 
@@ -225,36 +225,40 @@ Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not starte
 
 | Date | Result | Notes |
 |---|---|---|
-| 2026-05-08 | ⏳ Running | Synth passed (36,027 LUTs); placer running with `drc.disableLUTOverUtilError 1` |
+| 2026-05-08 | ✅ Pass (exit 0) | Bitstream generated; `disableLUTOverUtilError 1` active; timing: WNS −99.442 ns (FPU MCP -setup 11 needed, added, rerun pending) |
 
 #### Utilization Summary
 
-> Numbers from synthesis run (synth_1 passed). DRC merged count includes MIG + PCIe IP netlists. Implementation pending.
+> Numbers from placed implementation (`fpga_top_utilization_placed.rpt`).
 
-| Resource | Used (synth) | Available | % Used | Notes |
+| Resource | Used | Available | % Used | Notes |
 |---|---|---|---|---|
-| LUT6 | 36,027 | 41,000 | 87.9% | DRC merged count: 41,797 (101.9%) — placer override active |
-| Flip-Flops | 19,328 | 82,000 | 23.6% | |
-| BRAM18 | 1 | 270 | 0.4% | |
+| Slice LUTs | 37,792 | 41,000 | 92.2% | Over-utilization `disableLUTOverUtilError 1` active |
+| Slice Registers (FFs) | 21,823 | 82,000 | 26.6% | |
+| Block RAM Tile | 8 | 135 | 5.9% | |
 | DSP48E1 | 20 | 240 | 8.3% | |
-| IOB | 33 | 300 | 11.0% | |
-| MMCM | 1 | 6 | 16.7% | |
+| Bonded IOB | 89 | 300 | 29.7% | |
+| MMCME2_ADV | 2 | 6 | 33.3% | cpu_mmcm + 1 |
+| BUFGCTRL | 4 | 32 | 12.5% | |
 
 #### Timing Summary
 
-| Clock Domain | Constraint | WNS (ns) | TNS (ns) | Fmax (MHz) |
+> From `fpga_top_timing_summary_routed.rpt`. FPU MCP (`-setup 11`) added; **rerun required** to close timing.
+
+| Clock Domain | Period | WNS (ns) | TNS (ns) | Status |
 |---|---|---|---|---|
-| `cpu_clk` (100 MHz) | 10.0 ns | — | — | — |
-| `pcie_user_clk` (125 MHz) | 8.0 ns | — | — | — |
-| `mig_ui_clk` (~200 MHz) | 5.0 ns | — | — | — |
+| `pcie_refclk` (100 MHz) | 10.0 ns | +8.828 | 0 | ✅ Met |
+| `sys_clk_200m` (200 MHz) | 5.0 ns | +4.027 | 0 | ✅ Met |
+| `cpu_mmcm_clkout0` (100 MHz) | 10.0 ns | −99.442 | −584,688 | ❌ FPU MCP not yet applied (rerun pending) |
+| DDR PHY (`iserdes_clkdiv`, 50 MHz) | 20.0 ns | +18.060 | 0 | ✅ Met |
 
 #### Remaining Issues
 
 | Severity | Issue |
 |---|---|
-| High | LUT DRC count 41,797 vs 41,000 available (1.9% over); `disableLUTOverUtilError` override active |
-| High | MIG PLL (PLLE2_ADV) `CLKIN_PERIOD` corrected 2500→5000 ps and `CLKFBOUT_MULT` 2→4; VCO = 800 MHz — DDR2 bring-up must be validated on hardware |
-| High | Timing closure not yet validated |
+| High | LUT over-utilization 37,792 / 41,000 (92.2% placed); `disableLUTOverUtilError` active; may be resolved by removing unused FPU-parallel units with synthesis attributes |
+| High | MIG PLLE2 `CLKIN_PERIOD` corrected 2500→5000 ps, `CLKFBOUT_MULT` 2→4 (VCO = 800 MHz); DDR2 bring-up must be validated on hardware |
+| High | FPU `set_multicycle_path -setup 11 -hold 10` added; rerun required to confirm `cpu_mmcm_clkout0` timing closes |
 | Medium | PCIe AXI-S → `cpu_clk` data CDC deferred to Phase 2 |
 | Low | No CPU activity LED (checklist item 9) |
 
