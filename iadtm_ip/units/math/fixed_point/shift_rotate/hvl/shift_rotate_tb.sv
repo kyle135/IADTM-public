@@ -35,4 +35,17 @@ module shift_rotate_tb;
         uvm_config_db #(virtual shift_rotate_interface)::set(null, "*", "intf", intf);
         run_test("shift_rotate_test");
     end
-endmodule
+
+    // UVM pass/fail summary
+    final begin : UVM_FINAL_REPORT
+        uvm_report_server svr = uvm_report_server::get_server();
+        int unsigned n_err = svr.get_severity_count(UVM_ERROR);
+        int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
+        $display("[shift_rotate_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
+        if (n_err + n_fat == 0)
+            $display("[shift_rotate_tb] SIMULATION PASS");
+        else
+            $display("[shift_rotate_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+    end : UVM_FINAL_REPORT
+
+endmodule : shift_rotate_tb

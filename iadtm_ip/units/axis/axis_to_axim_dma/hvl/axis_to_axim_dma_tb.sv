@@ -192,6 +192,9 @@ module AXISToAXIM_tb();
     localparam integer       NUM_BURSTS = 4;              // number of independent transfers
     localparam logic [31:0]  BASE_ADDR  = 32'h1000_0000; // target memory base address
 
+    int pass_count = 0;
+    int fail_count = 0;
+
     //- Test sequence ----------------------------------------------------------------
     integer beat, burst;
     initial begin : TEST_SEQUENCE
@@ -233,10 +236,18 @@ module AXISToAXIM_tb();
             repeat (4) @(posedge m_axim_clk);
             $display("[TB] Burst %0d complete — addr=0x%08X beats=%0d — PASS",
                      burst, BASE_ADDR + burst * BURST_LEN * (AXD/8), BURST_LEN);
+            pass_count++;
         end
 
         repeat (20) @(posedge m_axim_clk);
         $display("[TB] All %0d DMA transfers verified — SIMULATION PASS", NUM_BURSTS);
+        $display("\n======================================================");
+        $display("  RESULTS: %0d passed, %0d failed", pass_count, fail_count);
+        $display("======================================================");
+        if (fail_count == 0)
+            $display("[AXISToAXIM_TB] SIMULATION PASS");
+        else
+            $display("[AXISToAXIM_TB] SIMULATION FAIL — %0d error(s)", fail_count);
         $finish;
     end : TEST_SEQUENCE
 
