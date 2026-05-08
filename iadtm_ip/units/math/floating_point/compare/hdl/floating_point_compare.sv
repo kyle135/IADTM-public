@@ -45,7 +45,7 @@
 // Parameters:
 //   D — Operand width in bits (must be 32 for IEEE 754 SP).
 //---------------------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module floating_point_compare
 #(  //----------------------------------//---------------------------------------------
     // Parameters                       // Descriptions

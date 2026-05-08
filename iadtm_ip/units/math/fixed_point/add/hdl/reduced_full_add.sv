@@ -23,7 +23,7 @@
 //   1. co output was never assigned — always X.
 //
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module reduced_full_add
 (   //--------------------------------------//---------------------------------
     // Inputs                               // Descriptions

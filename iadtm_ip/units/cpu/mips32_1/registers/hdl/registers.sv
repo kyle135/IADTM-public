@@ -7,7 +7,7 @@
 // Module Name:     registers
 // Description:     General Purpose registers for MIPS 32-bit CPU (HDL)
 //---------------------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module registers
 #(  //---------------------------------------//------------------------------------------
     // Parameters                            // Description(s)

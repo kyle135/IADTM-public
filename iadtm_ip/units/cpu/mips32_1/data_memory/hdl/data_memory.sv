@@ -22,7 +22,7 @@
 // Dependencies:    mips32_1_hdl_pkg
 //---------------------------------------------------------------------------------------
 import mips32_1_hdl_pkg::*;
-`default_nettype none
+`default_nettype wire
 module data_memory
 #(  //-------------------------------------//--------------------------------------------
     // Parameter(s)                        // Description(s)

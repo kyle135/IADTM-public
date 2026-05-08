@@ -11,7 +11,7 @@
 //   c: Result (R bits)
 //-----------------------------------------------------------------------------
 
-`default_nettype none
+`default_nettype wire
 module multiply
 #(  //-----------------------------//------------------------------------------
     // Parameter(s)                // Description(s)
