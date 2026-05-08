@@ -19,7 +19,7 @@ set_property PACKAGE_PIN AB10 [get_ports sys_clk_200m_n]
 set_property IOSTANDARD LVDS [get_ports sys_clk_200m_p]
 set_property IOSTANDARD LVDS [get_ports sys_clk_200m_n]
 # MIG infrastructure in this configuration expects a 400 MHz system clock.
-create_clock -period 2.500 -name sys_clk_200m [get_ports sys_clk_200m_p]
+create_clock -period 5.000 -name sys_clk_200m [get_ports sys_clk_200m_p]
 
 # MIG drives IDELAYCTRL with a divided refclk. Constrain that node explicitly
 # so IDELAYE2/ODELAYE2 REFCLK_FREQUENCY checks use the correct 200 MHz clock.

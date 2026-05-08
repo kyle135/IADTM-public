@@ -1,7 +1,7 @@
 package require ::quartus::ddr_timing_model
 
 # The clock period of your memory interface. Don't modify this
-set ::t(period) 5.000
+set ::t(period) 7.500
 
 # The worst case skew between any pair of traces which are nominally matched
 set ::t(board_skew) 0.020
@@ -33,10 +33,10 @@ set ::t(QHS) 0.300
 
 # DQS to CK timing on reads
 set ::t(DQSCK) 0.350
-set ::t(HP) 2.250
+set ::t(HP) 3.375
 
 # The maximum allowed length of the mimic path depends on the device family
-set ::t(mimic_shift) 2.500
+set ::t(mimic_shift) 3.750
 # The clock period of the PLL reference clock
 set ::t(inclk_period) 40.000
 
