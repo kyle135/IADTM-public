@@ -5,7 +5,7 @@
 # Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 # Description:  Filelist for the ahb_arbiter unit and its UVM testbench.
 #               Included by the unit Makefile and by any parent unit that
-#               instantiates ahb_arbiter (e.g. mips32_1x4).
+#               instantiates ahb_arbiter (e.g. mips32_1x2).
 #----------------------------------------------------------------------------------------
 # Locate our damn selves.
 CURRENT_MAKEFILE        := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
