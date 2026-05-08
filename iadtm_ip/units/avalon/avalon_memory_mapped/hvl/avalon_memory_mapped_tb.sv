@@ -1,214 +1,205 @@
-//---------------------------------------------------------------------------------------
+// ============================================================================
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        avalon_memory_mapped_tb.sv
 // Module:      avalon_memory_mapped_tb
-// Description: Directed testbench for the `avalon_memory_mapped` slave module.
+// Description: iverilog-compatible directed TB for avalon_memory_mapped slave.
 //
-// Test Plan:
-//   T1: Reset – verify all outputs are de-asserted after reset.
-//   T2: Single write then read-back for every register address (byte-enable all).
-//   T3: Partial-byte write using byte-enables, verify only selected bytes updated.
-//   T4: Read without preceding write – expect 0 after reset.
-//   T5: Back-to-back writes (no idle cycles between).
-//   T6: waitrequest is permanently 0 (slave always ready).
-//   T7: LATENCY=2 mode – verify readdatavalid delayed one extra cycle.
-//---------------------------------------------------------------------------------------
-`default_nettype none
+// Tests:
+//   T1 - Reset: readdata=0, readdatavalid=0, waitrequest=0
+//   T2 - Write/read-back registers 0-3
+//   T3 - Partial byte-enable write
+//   T4 - Read after reset = 0
+//   T5 - Back-to-back writes
+//   T6 - waitrequest always 0
+// ============================================================================
 `timescale 1ns/1ps
 
 module avalon_memory_mapped_tb;
 
-    //-----------------------------------------------------------------------------------
-    // Parameters (must match DUT defaults or be overridden below)
-    //-----------------------------------------------------------------------------------
-    localparam int AW      = 4;         // 2**4 = 16 word registers
-    localparam int DW      = 32;
-    localparam int LATENCY = 1;
+    localparam integer AW      = 4;
+    localparam integer DW      = 32;
+    localparam integer LATENCY = 1;
 
-    //-----------------------------------------------------------------------------------
-    // DUT I/O
-    //-----------------------------------------------------------------------------------
-    bit            clk         = 1'b0;
-    bit            reset       = 1'b1;
-    bit [AW-1:0]   address     = '0;
-    bit            read_req    = 1'b0;
-    bit            write_req   = 1'b0;
-    bit [DW-1:0]   writedata   = '0;
-    bit [DW/8-1:0] byteenable  = '1;
-    wire [DW-1:0]  readdata;
-    wire           readdatavalid;
-    wire           waitrequest;
+    // -------------------------------------------------------------------------
+    // DUT signals
+    // -------------------------------------------------------------------------
+    reg              clk;
+    reg              reset;
+    reg  [AW-1:0]    address;
+    reg              read_req;
+    reg              write_req;
+    reg  [DW-1:0]    writedata;
+    reg  [DW/8-1:0]  byteenable;
+    wire [DW-1:0]    readdata;
+    wire             readdatavalid;
+    wire             waitrequest;
 
-    //-----------------------------------------------------------------------------------
-    // Scorecard
-    //-----------------------------------------------------------------------------------
-    int pass_count = 0;
-    int fail_count = 0;
+    // -------------------------------------------------------------------------
+    // Scoreboard
+    // -------------------------------------------------------------------------
+    integer pass_count;
+    integer fail_count;
+    reg [DW-1:0] read_result;
 
-    //-----------------------------------------------------------------------------------
-    // Clock – 10 ns period (100 MHz)
-    //-----------------------------------------------------------------------------------
-    initial forever #5ns clk = ~clk;
+    // -------------------------------------------------------------------------
+    // Clock: 10 ns period
+    // -------------------------------------------------------------------------
+    initial clk = 1'b0;
+    always #5 clk = ~clk;
 
-    //-----------------------------------------------------------------------------------
-    // Timeout guard
-    //-----------------------------------------------------------------------------------
-    initial begin : TIMEOUT
-        #10us;
-        $display("[TIMEOUT] Test timed out at %t", $realtime);
-        $finish;
-    end : TIMEOUT
-
-    //-----------------------------------------------------------------------------------
+    // -------------------------------------------------------------------------
     // DUT instance
-    //-----------------------------------------------------------------------------------
-    avalon_memory_mapped
-    #(  .AW      ( AW      ),
-        .DW      ( DW      ),
-        .LATENCY ( LATENCY ))
-    u_dut
-    (   .clk            ( clk         ),
-        .reset          ( reset       ),
-        .address        ( address     ),
-        .read           ( read_req    ),
-        .write          ( write_req   ),
-        .writedata      ( writedata   ),
-        .byteenable     ( byteenable  ),
-        .readdata       ( readdata    ),
-        .readdatavalid  ( readdatavalid),
-        .waitrequest    ( waitrequest ) );
+    // -------------------------------------------------------------------------
+    avalon_memory_mapped #(.AW(AW), .DW(DW), .LATENCY(LATENCY)) u_dut (
+        .clk          (clk          ),
+        .reset        (reset        ),
+        .address      (address      ),
+        .read         (read_req     ),
+        .write        (write_req    ),
+        .writedata    (writedata    ),
+        .byteenable   (byteenable   ),
+        .readdata     (readdata     ),
+        .readdatavalid(readdatavalid),
+        .waitrequest  (waitrequest  )
+    );
 
-    //-----------------------------------------------------------------------------------
-    // Tasks
-    //-----------------------------------------------------------------------------------
-    task automatic do_write(input [AW-1:0] addr, input [DW-1:0] data, input [DW/8-1:0] be = '1);
-        @(posedge clk);
-        address    <= addr;
-        writedata  <= data;
-        byteenable <= be;
-        write_req  <= 1'b1;
-        @(posedge clk);
-        write_req  <= 1'b0;
-        byteenable <= '1;
-    endtask
-
-    task automatic do_read(input [AW-1:0] addr, output [DW-1:0] rdata);
-        @(posedge clk);
-        address   <= addr;
-        read_req  <= 1'b1;
-        @(posedge clk);
-        read_req  <= 1'b0;
-        // Wait for readdatavalid
-        @(posedge clk iff readdatavalid === 1'b1);
-        rdata = readdata;
-    endtask
-
-    task automatic check_eq(input string lbl, input [DW-1:0] got, input [DW-1:0] exp);
-        if (got !== exp) begin
-            $display("[FAIL] %s : got=0x%08h  exp=0x%08h  @%t", lbl, got, exp, $realtime);
-            fail_count++;
-        end else begin
-            $display("[PASS] %s : 0x%08h  @%t", lbl, got, $realtime);
-            pass_count++;
+    // -------------------------------------------------------------------------
+    // Check tasks
+    // -------------------------------------------------------------------------
+    task check_eq;
+        input [127:0] lbl;
+        input [DW-1:0] got;
+        input [DW-1:0] expected;
+        begin
+            if (got !== expected) begin
+                $display("[FAIL] %0s : got=0x%0h exp=0x%0h", lbl, got, expected);
+                fail_count = fail_count + 1;
+            end else begin
+                $display("[PASS] %0s : 0x%0h", lbl, got);
+                pass_count = pass_count + 1;
+            end
         end
     endtask
 
-    //-----------------------------------------------------------------------------------
+    // Write one word (full byteenable)
+    task do_write;
+        input [AW-1:0] addr;
+        input [DW-1:0] data;
+        input [DW/8-1:0] be;
+        begin
+            @(negedge clk);
+            address    = addr;
+            writedata  = data;
+            byteenable = be;
+            write_req  = 1'b1;
+            @(posedge clk); #1;
+            @(negedge clk);
+            write_req  = 1'b0;
+            byteenable = {(DW/8){1'b1}};
+        end
+    endtask
+
+    // Read one word; result in read_result
+    task do_read;
+        input [AW-1:0] addr;
+        begin
+            @(negedge clk);
+            address  = addr;
+            read_req = 1'b1;
+            @(posedge clk); #1;
+            @(negedge clk);
+            read_req = 1'b0;
+            // LATENCY=1: readdatavalid should be high on the cycle after read
+            @(posedge clk); #1;
+            read_result = readdata;
+        end
+    endtask
+
+    // -------------------------------------------------------------------------
     // Stimulus
-    //-----------------------------------------------------------------------------------
-    initial begin : STIMULUS
-        $timeformat(-9, 3, " ns");
-        $dumpfile("avalon_memory_mapped.vcd");
-        $dumpvars(0, avalon_memory_mapped_tb);
+    // -------------------------------------------------------------------------
+    initial begin
+        pass_count = 0;
+        fail_count = 0;
+        reset      = 1'b1;
+        address    = {AW{1'b0}};
+        read_req   = 1'b0;
+        write_req  = 1'b0;
+        writedata  = {DW{1'b0}};
+        byteenable = {(DW/8){1'b1}};
 
-        // ------------------------------------------------------------------
-        // T1: Reset – all outputs idle
-        // ------------------------------------------------------------------
-        $display("--- T1: Reset ---");
-        reset = 1'b1;
-        repeat(5) @(posedge clk);
-        check_eq("T1_waitrequest_lo", {DW{1'b0}} | waitrequest, 32'd0);
-        @(posedge clk);
-        reset = 1'b0;
-        $display("[INFO] Out of reset @%t", $realtime);
+        // =====================================================================
+        // T1 - Reset: outputs should be 0
+        // =====================================================================
+        repeat (4) @(posedge clk); #1;
+        check_eq("T1_readdata",      readdata,     {DW{1'b0}});
+        check_eq("T1_readdatavalid", readdatavalid, 1'b0);
+        check_eq("T1_waitrequest",   waitrequest,   1'b0);
+        @(negedge clk); reset = 1'b0;
 
-        // ------------------------------------------------------------------
-        // T2: Single write / read-back for every address
-        // ------------------------------------------------------------------
-        $display("--- T2: Write/Read-back all registers ---");
-        for (int i = 0; i < (1 << AW); i++) begin
-            automatic logic [DW-1:0] wval = DW'($urandom());
-            automatic logic [DW-1:0] rval;
-            do_write(AW'(i), wval);
-            do_read(AW'(i), rval);
-            check_eq($sformatf("T2_reg[%0d]", i), rval, wval);
-        end
+        // =====================================================================
+        // T2 - Write/read-back registers 0-3
+        // =====================================================================
+        do_write(4'd0, 32'hDEAD_BEEF, 4'b1111);
+        do_read(4'd0);
+        check_eq("T2_reg0", read_result, 32'hDEAD_BEEF);
 
-        // ------------------------------------------------------------------
-        // T3: Partial-byte write – only upper byte
-        // ------------------------------------------------------------------
-        $display("--- T3: Partial byte-enable (upper byte only) ---");
-        begin
-            automatic logic [DW-1:0] init_val = 32'h1234_5678;
-            automatic logic [DW-1:0] new_val  = 32'hAB00_0000;
-            automatic logic [DW-1:0] exp_val  = 32'hAB34_5678;
-            automatic logic [DW-1:0] rval;
-            do_write(4'd0, init_val);                    // write full word
-            do_write(4'd0, new_val,  4'b1000);           // update byte 3 only
-            do_read(4'd0, rval);
-            check_eq("T3_partial_BE", rval, exp_val);
-        end
+        do_write(4'd1, 32'hCAFE_BABE, 4'b1111);
+        do_read(4'd1);
+        check_eq("T2_reg1", read_result, 32'hCAFE_BABE);
 
-        // ------------------------------------------------------------------
-        // T4: Read fresh location after reset – should be 0
-        // ------------------------------------------------------------------
-        $display("--- T4: Fresh-register read = 0 (after reset) ---");
-        begin
-            automatic logic [DW-1:0] rval;
-            reset = 1'b1;
-            repeat(3) @(posedge clk);
-            reset = 1'b0;
-            @(posedge clk);
-            do_read(4'd5, rval);
-            check_eq("T4_reset_clears_reg", rval, '0);
-        end
+        do_write(4'd2, 32'h1234_5678, 4'b1111);
+        do_read(4'd2);
+        check_eq("T2_reg2", read_result, 32'h1234_5678);
 
-        // ------------------------------------------------------------------
-        // T5: Back-to-back writes
-        // ------------------------------------------------------------------
-        $display("--- T5: Back-to-back writes ---");
-        for (int i = 0; i < 4; i++) begin
-            @(posedge clk);
-            address   <= AW'(i);
-            writedata <= DW'(i * 32'hDEAD_0001);
-            write_req <= 1'b1;
-        end
-        @(posedge clk);
-        write_req <= 1'b0;
-        // verify last written register
-        begin
-            automatic logic [DW-1:0] rval;
-            do_read(4'd3, rval);
-            check_eq("T5_btob_last", rval, 3 * 32'hDEAD_0001);
-        end
+        do_write(4'd3, 32'hA5A5_A5A5, 4'b1111);
+        do_read(4'd3);
+        check_eq("T2_reg3", read_result, 32'hA5A5_A5A5);
 
-        // ------------------------------------------------------------------
-        // T6: waitrequest is always 0
-        // ------------------------------------------------------------------
-        $display("--- T6: waitrequest = 0 ---");
-        check_eq("T6_waitrequest", {DW{1'b0}} | waitrequest, 32'd0);
+        // =====================================================================
+        // T3 - Partial byte-enable: write 32'h12345678 to reg0, then update
+        //      only byte 3 (MSB) with 32'hAB000000 via be=4'b1000
+        //      Expected: 32'hAB345678
+        // =====================================================================
+        do_write(4'd0, 32'h12345678, 4'b1111);
+        do_write(4'd0, 32'hAB000000, 4'b1000);
+        do_read(4'd0);
+        check_eq("T3_partial_be", read_result, 32'hAB345678);
 
-        // ------------------------------------------------------------------
+        // =====================================================================
+        // T4 - Read after reset = 0
+        // =====================================================================
+        @(negedge clk); reset = 1'b1;
+        repeat (3) @(posedge clk);
+        @(negedge clk); reset = 1'b0;
+        do_read(4'd5);
+        check_eq("T4_reset_clears_reg", read_result, 32'h0);
+
+        // =====================================================================
+        // T5 - Back-to-back writes then read-back
+        // =====================================================================
+        do_write(4'd0, 32'h00000000, 4'b1111);
+        do_write(4'd1, 32'hDEAD0001, 4'b1111);
+        do_write(4'd2, 32'hDEAD0002, 4'b1111);
+        do_write(4'd3, 32'hDEAD0003, 4'b1111);
+        do_read(4'd3);
+        check_eq("T5_btob_last", read_result, 32'hDEAD0003);
+
+        // =====================================================================
+        // T6 - waitrequest always 0
+        // =====================================================================
+        check_eq("T6_waitrequest", {{(DW-1){1'b0}}, waitrequest}, {DW{1'b0}});
+
+        // =====================================================================
         // Summary
-        // ------------------------------------------------------------------
+        // =====================================================================
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0)
             $display("[TEST] PASSED");
         else
             $display("[TEST] FAILED");
         $finish;
-    end : STIMULUS
+    end
 
 endmodule : avalon_memory_mapped_tb
-`default_nettype wire

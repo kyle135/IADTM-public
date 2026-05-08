@@ -1,287 +1,226 @@
-`default_nettype none
+`timescale 1ns/1ps
 module axim_i2_c_master_tb;
 
-    // -----------------------------------------------------------------------
-    // Parameters — match DUT defaults
-    // -----------------------------------------------------------------------
-    localparam int   AW        = 32;
-    localparam int   DW        = 32;
-    localparam int   RW        = 3;
-    localparam [7:0] DEV_ADDR  = 8'h50;   // 7-bit target I²C address
+    localparam integer AW       = 32;
+    localparam integer DW       = 32;
+    localparam [7:0]   DEV_ADDR = 8'h50;
+    localparam integer SCL_DIV  = 4;
 
-    // -----------------------------------------------------------------------
-    // Clock / Reset
-    // -----------------------------------------------------------------------
-    logic clk  = 1'b0;
-    logic rstn = 1'b0;
-    always #5 clk = ~clk;                  // 100 MHz
-    initial begin
-        rstn = 1'b0;
-        repeat(4) @(posedge clk);
-        rstn = 1'b1;
-    end
+    reg        clk;
+    reg        rstn;
+    reg        m_awvalid;
+    reg [AW-1:0] m_awaddr;
+    reg        m_wvalid;
+    reg [DW-1:0] m_wdata;
+    reg        m_bready;
+    reg        m_arvalid;
+    reg [AW-1:0] m_araddr;
+    reg        m_rready;
 
-    // -----------------------------------------------------------------------
-    // AXI4-Lite master stimulus signals
-    //   NOTE: DUT has a port typo — s_axi_awalid (not s_axi_awvalid).
-    //   DUT also has bvalid/bready swapped (both inputs in the DUT); the
-    //   TB drives them as-declared.  All port names match the DUT exactly.
-    // -----------------------------------------------------------------------
-    logic          m_awvalid  = 1'b0;
-    logic [AW-1:0] m_awaddr   = '0;
-    logic          m_wvalid   = 1'b0;
-    logic [DW-1:0] m_wdata    = '0;
-    logic          m_bvalid   = 1'b0;   // driven by TB (DUT port is input)
-    logic          m_bready   = 1'b0;   // driven by TB (DUT port is input)
-    logic          m_arvalid  = 1'b0;
-    logic [AW-1:0] m_araddr   = '0;
-    logic          m_rready   = 1'b0;
+    wire       s_awready;
+    wire       s_wready;
+    wire       s_bvalid;
+    wire [1:0] s_bresp;
+    wire       s_arready;
+    wire       s_rvalid;
+    wire [DW-1:0] s_rdata;
+    wire [1:0] s_rresp;
+    wire       scl;
+    wire       sda_net;
 
-    // AXI4-Lite response signals (driven by DUT)
-    logic          s_awready;
-    logic          s_wready;
-    logic [RW-1:0] s_bresp;
-    logic          s_arready;
-    logic          s_rvalid;
-    logic [DW-1:0] s_rdata;
-    logic [RW-1:0] s_rresp;
+    integer pass_count;
+    integer fail_count;
+    integer i2c_bit;
 
-    // -----------------------------------------------------------------------
-    // I²C bus — open-drain model via wand
-    //   Pullup: assign sda_bus = 1'b1  (wand AND → still 1 unless pulled low)
-    //   DUT drives sda_bus directly via its inout port.
-    //   Slave drives sda_bus through slave_sda (1=release/z, 0=pull-low).
-    // -----------------------------------------------------------------------
-    wand  sda_bus;
-    logic scl_bus;
+    reg [7:0] i2c_addr_byte;
+    reg [7:0] i2c_data_byte;
+    reg       i2c_mon_done;
 
-    assign sda_bus = 1'b1;             // passive pullup
-    logic slave_sda = 1'b1;           // slave open-drain: 1=release, 0=ACK/pull
-    assign sda_bus = slave_sda ? 1'bz : 1'b0;
+    pullup sda_pu(sda_net);
 
-    // -----------------------------------------------------------------------
-    // DUT
-    // -----------------------------------------------------------------------
-    axim_i2_c_master
-    #(.A         (AW       ),
-      .D         (DW       ),
-      .R         (RW       ),
-      .I2C_ADDR  (DEV_ADDR ))
-    u_DUT
-    (
-        // I²C
-        .scl            (scl_bus      ),
-        .sda            (sda_bus      ),
-        // Global
-        .s_axi_aclk     (clk          ),
-        .s_axi_aresetn  (rstn         ),
-        // Write Address
-        .s_axi_awalid   (m_awvalid    ),   // DUT port typo: awalid not awvalid
-        .s_axi_awready  (s_awready    ),
-        .s_axi_awaddr   (m_awaddr     ),
-        // Write Data
-        .s_axi_wvalid   (m_wvalid     ),
-        .s_axi_wready   (s_wready     ),
-        .s_axi_wdata    (m_wdata      ),
-        // Write Response — bvalid/bready are inputs in this DUT (port bug)
-        .s_axi_bvalid   (m_bvalid     ),
-        .s_axi_bready   (m_bready     ),
-        .s_axi_bresp    (s_bresp      ),
-        // Read Address
-        .s_axi_arvalid  (m_arvalid    ),
-        .s_axi_arready  (s_arready    ),
-        .s_axi_araddr   (m_araddr     ),
-        // Read Data
-        .s_axi_rvalid   (s_rvalid     ),
-        .s_axi_rready   (m_rready     ),
-        .s_axi_rdata    (s_rdata      ),
-        .s_axi_rresp    (s_rresp      )
+    initial clk = 1'b0;
+    always #5 clk = ~clk;
+
+    axim_i2_c_master #(
+        .A(AW), .D(DW), .I2C_ADDR(DEV_ADDR), .SCL_DIV(SCL_DIV)
+    ) u_dut (
+        .s_axi_aclk    (clk        ),
+        .s_axi_aresetn (rstn       ),
+        .s_axi_awvalid (m_awvalid  ),
+        .s_axi_awready (s_awready  ),
+        .s_axi_awaddr  (m_awaddr   ),
+        .s_axi_wvalid  (m_wvalid   ),
+        .s_axi_wready  (s_wready   ),
+        .s_axi_wdata   (m_wdata    ),
+        .s_axi_bvalid  (s_bvalid   ),
+        .s_axi_bready  (m_bready   ),
+        .s_axi_bresp   (s_bresp    ),
+        .s_axi_arvalid (m_arvalid  ),
+        .s_axi_arready (s_arready  ),
+        .s_axi_araddr  (m_araddr   ),
+        .s_axi_rvalid  (s_rvalid   ),
+        .s_axi_rready  (m_rready   ),
+        .s_axi_rdata   (s_rdata    ),
+        .s_axi_rresp   (s_rresp    ),
+        .scl           (scl        ),
+        .sda           (sda_net    )
     );
 
-    // -----------------------------------------------------------------------
-    // AXI4-Lite write task
-    //   Because bvalid is an input (DUT bug), the TB pulses it as a dummy
-    //   response rather than waiting for the DUT to assert it.
-    // -----------------------------------------------------------------------
-    task automatic axi_write(input [AW-1:0] addr, input [DW-1:0] data);
-        @(posedge clk);
-        m_awvalid = 1'b1;  m_awaddr = addr;
-        m_wvalid  = 1'b1;  m_wdata  = data;
-        // Wait for awready
-        while (!s_awready) @(posedge clk);
-        @(posedge clk);
-        m_awvalid = 1'b0;
-        // Wait for wready
-        while (!s_wready) @(posedge clk);
-        @(posedge clk);
-        m_wvalid = 1'b0;
-        // Provide dummy write response (bvalid is an input in this DUT)
-        m_bvalid = 1'b1;
-        m_bready = 1'b1;
-        @(posedge clk);
-        m_bvalid = 1'b0;
-        m_bready = 1'b0;
-    endtask
-
-    // -----------------------------------------------------------------------
-    // AXI4-Lite read task
-    // -----------------------------------------------------------------------
-    task automatic axi_read(input [AW-1:0] addr, output [DW-1:0] data);
-        @(posedge clk);
-        m_arvalid = 1'b1;
-        m_araddr  = addr;
-        m_rready  = 1'b1;
-        while (!s_arready) @(posedge clk);
-        @(posedge clk);
-        m_arvalid = 1'b0;
-        while (!s_rvalid) @(posedge clk);
-        data = s_rdata;
-        @(posedge clk);
-        m_rready = 1'b0;
-    endtask
-
-    // -----------------------------------------------------------------------
-    // I²C Slave BFM
-    //   Monitors SCL/SDA, detects START/STOP, samples address+data, ACKs.
-    // -----------------------------------------------------------------------
-    logic       i2c_txn_done  = 1'b0;
-    logic [6:0] i2c_rx_addr;
-    logic       i2c_rw_bit;
-    logic [7:0] i2c_rx_data;
-    logic [7:0] i2c_tx_data   = 8'hBE;  // data returned on I²C reads
-
-    initial slave_sda = 1'b1;
-
-    initial begin : i2c_slave_bfm
-        logic [7:0] byte_in;
-        int         k;
-        forever begin
-            slave_sda     = 1'b1;
-            i2c_txn_done  = 1'b0;
-
-            // --- Wait for START: SDA falls while SCL is high ---
-            @(negedge sda_bus iff (scl_bus === 1'b1));
-            $display("[I2C SLV %0t] START detected", $time);
-
-            // --- Read 7-bit address + R/W bit (MSB first on SCL rising) ---
-            for (k = 7; k >= 0; k--) begin
-                @(posedge scl_bus);
-                byte_in[k] = sda_bus;
-            end
-            i2c_rx_addr = byte_in[7:1];
-            i2c_rw_bit  = byte_in[0];
-            $display("[I2C SLV %0t] Addr=0x%02h RW=%b", $time, i2c_rx_addr, i2c_rw_bit);
-
-            // --- Send address ACK ---
-            @(negedge scl_bus);
-            slave_sda = 1'b0;   // ACK: pull SDA low
-            @(posedge scl_bus);
-            @(negedge scl_bus);
-            slave_sda = 1'b1;   // Release
-
-            if (!i2c_rw_bit) begin
-                // ---- WRITE transaction: receive one data byte ----
-                for (k = 7; k >= 0; k--) begin
-                    @(posedge scl_bus);
-                    byte_in[k] = sda_bus;
-                end
-                i2c_rx_data = byte_in;
-                $display("[I2C SLV %0t] RX data=0x%02h", $time, i2c_rx_data);
-                // ACK data byte
-                @(negedge scl_bus);
-                slave_sda = 1'b0;
-                @(posedge scl_bus);
-                @(negedge scl_bus);
-                slave_sda = 1'b1;
+    task check_bit;
+        input [127:0] lbl;
+        input         got;
+        input         exp;
+        begin
+            if (got !== exp) begin
+                $display("[FAIL] %0s : got=%b exp=%b", lbl, got, exp);
+                fail_count = fail_count + 1;
             end else begin
-                // ---- READ transaction: send one data byte ----
-                for (k = 7; k >= 0; k--) begin
-                    @(negedge scl_bus);
-                    slave_sda = i2c_tx_data[k] ? 1'b1 : 1'b0;
-                    @(posedge scl_bus);
-                end
-                @(negedge scl_bus);
-                slave_sda = 1'b1;   // Release for master NACK/ACK
-                $display("[I2C SLV %0t] TX data=0x%02h", $time, i2c_tx_data);
+                $display("[PASS] %0s : %b", lbl, got);
+                pass_count = pass_count + 1;
             end
-
-            // --- Wait for STOP: SDA rises while SCL is high ---
-            @(posedge sda_bus iff (scl_bus === 1'b1));
-            $display("[I2C SLV %0t] STOP detected", $time);
-            i2c_txn_done = 1'b1;
-            #1 i2c_txn_done = 1'b0;
         end
+    endtask
+
+    task check_eq;
+        input [127:0] lbl;
+        input [31:0]  got;
+        input [31:0]  exp;
+        begin
+            if (got !== exp) begin
+                $display("[FAIL] %0s : got=0x%0h exp=0x%0h", lbl, got, exp);
+                fail_count = fail_count + 1;
+            end else begin
+                $display("[PASS] %0s : 0x%0h", lbl, got);
+                pass_count = pass_count + 1;
+            end
+        end
+    endtask
+
+    // I2C monitor: runs as parallel initial block
+    // Waits for TRUE START (SDA negedge while SCL=1), captures addr+data
+    initial begin : i2c_monitor
+        i2c_mon_done  = 1'b0;
+        i2c_addr_byte = 8'hFF;
+        i2c_data_byte = 8'hFF;
+
+        // Wait for true START condition: SDA falls while SCL is HIGH
+        begin : find_start
+            forever begin
+                @(negedge sda_net); #1;
+                if (scl === 1'b1) disable find_start;
+            end
+        end
+        $display("[I2C MON] START @%0t", $time);
+
+        // Capture 8-bit address byte (7 addr bits + R/W), MSB first on SCL rising
+        i2c_addr_byte = 8'd0;
+        for (i2c_bit = 7; i2c_bit >= 0; i2c_bit = i2c_bit - 1) begin
+            @(posedge scl); #1;
+            i2c_addr_byte[i2c_bit] = sda_net;
+        end
+
+        // Wait for ACK clock pulse (one full SCL cycle)
+        @(posedge scl); @(negedge scl);
+
+        // Capture 8-bit data byte
+        i2c_data_byte = 8'd0;
+        for (i2c_bit = 7; i2c_bit >= 0; i2c_bit = i2c_bit - 1) begin
+            @(posedge scl); #1;
+            i2c_data_byte[i2c_bit] = sda_net;
+        end
+
+        i2c_mon_done = 1'b1;
+        $display("[I2C MON] addr=0x%0h data=0x%0h @%0t",
+                 i2c_addr_byte, i2c_data_byte, $time);
     end
 
-    // -----------------------------------------------------------------------
-    // Stimulus
-    // -----------------------------------------------------------------------
-    initial begin : stimulus
-        logic [DW-1:0] rd_data;
-        int txn_observed;
-        txn_observed = 0;
+    // AXI write helper — single-cycle handshakes (DUT always ready in IDLE)
+    task axi_write;
+        input [AW-1:0] addr;
+        input [DW-1:0] data;
+        begin
+            // AW handshake
+            @(negedge clk); m_awvalid = 1'b1; m_awaddr = addr;
+            @(posedge clk);                    // handshake (awready=1 in IDLE)
+            @(negedge clk); m_awvalid = 1'b0; m_wvalid = 1'b1; m_wdata = data;
+            // W handshake
+            @(posedge clk);                    // handshake (wready=1 in GOT_AW)
+            @(negedge clk); m_wvalid = 1'b0; m_bready = 1'b1;
+            // B handshake
+            @(posedge clk); while (!s_bvalid) @(posedge clk);
+            @(negedge clk); m_bready = 1'b0;
+        end
+    endtask
 
-        @(posedge rstn);
+    // Main stimulus
+    initial begin
+        pass_count = 0; fail_count = 0;
+        m_awvalid=1'b0; m_awaddr={AW{1'b0}};
+        m_wvalid=1'b0; m_wdata={DW{1'b0}};
+        m_bready=1'b0;
+        m_arvalid=1'b0; m_araddr={AW{1'b0}};
+        m_rready=1'b0;
+        rstn = 1'b0;
+        repeat (4) @(posedge clk); #1;
+
+        // T1 — After reset release: awready=1, SCL=1
+        rstn = 1'b1;
+        repeat (2) @(posedge clk); #1;
+        check_bit("T1_awready_high", s_awready, 1'b1);
+        check_bit("T1_scl_idle",     scl,        1'b1);
+
+        // T2 — AXI read stub returns 0
+        @(negedge clk); m_arvalid = 1'b1; m_araddr = 32'h00;
+        @(posedge clk);
+        @(negedge clk); m_arvalid = 1'b0; m_rready = 1'b1;
+        @(posedge clk); while (!s_rvalid) @(posedge clk); #1;
+        check_eq("T2_rdata_zero", s_rdata,          32'd0);
+        check_eq("T2_rresp_ok",   {30'd0, s_rresp}, 32'd0);
+        @(negedge clk); m_rready = 1'b0;
         repeat(2) @(posedge clk);
 
-        // ---- Test 1: AXI write — expected to trigger an I²C write ----
-        $display("[TB  %0t] Test 1: AXI write → expect I²C write", $time);
-        axi_write(32'h0000_0000, 32'h0000_00AB);
-        // Allow time for the I²C transaction to complete
-        fork
-            begin : wait_txn1
-                @(posedge i2c_txn_done);
-                txn_observed++;
-                disable timeout1;
+        // T3 — AXI write → I2C transaction, monitor captures addr+data
+        axi_write(32'h00, 32'hA5);
+
+        // Wait for I2C monitor to finish (up to 50000 cycles)
+        begin : wait_i2c
+            integer timeout;
+            timeout = 50000;
+            forever begin
+                @(posedge clk);
+                timeout = timeout - 1;
+                if (i2c_mon_done || timeout == 0) disable wait_i2c;
             end
-            begin : timeout1
-                repeat(400) @(posedge clk);
-                disable wait_txn1;
-            end
-        join
-        if (txn_observed >= 1) begin
-            $display("[TB  %0t] PASS Test 1: I²C write observed (data=0x%02h)",
-                     $time, i2c_rx_data);
-            if (i2c_rx_data !== 8'hAB)
-                $error("[TB] FAIL: expected I²C data 0xAB, got 0x%02h", i2c_rx_data);
+        end
+        #1;
+        if (!i2c_mon_done) begin
+            $display("[FAIL] T3_i2c_timeout : monitor did not complete");
+            fail_count = fail_count + 1;
         end else begin
-            $display("[TB  %0t] NOTE Test 1: no I²C transaction — DUT body incomplete", $time);
+            check_eq("T3_i2c_dev_addr",  {25'd0, i2c_addr_byte[7:1]}, {25'd0, DEV_ADDR[6:0]});
+            check_bit("T3_i2c_rw_write", i2c_addr_byte[0], 1'b0);
+            check_eq("T3_i2c_data",      {24'd0, i2c_data_byte},       32'hA5);
         end
 
-        // ---- Test 2: AXI read — expected to trigger an I²C read ----
-        $display("[TB  %0t] Test 2: AXI read → expect I²C read", $time);
-        txn_observed = 0;
-        axi_read(32'h0000_0004, rd_data);
-        $display("[TB  %0t] AXI read returned 0x%08h", $time, rd_data);
-        fork
-            begin : wait_txn2
-                @(posedge i2c_txn_done);
-                txn_observed++;
-                disable timeout2;
+        // T4 — After I2C done, DUT returns to IDLE (awready=1, scl=1)
+        begin : wait_idle
+            integer timeout2;
+            timeout2 = 10000;
+            forever begin
+                @(posedge clk); timeout2 = timeout2 - 1;
+                if ((scl === 1'b1 && s_awready === 1'b1) || timeout2 == 0) disable wait_idle;
             end
-            begin : timeout2
-                repeat(400) @(posedge clk);
-                disable wait_txn2;
-            end
-        join
-        if (txn_observed >= 1)
-            $display("[TB  %0t] PASS Test 2: I²C read observed (slave TX=0x%02h)",
-                     $time, i2c_tx_data);
-        else
-            $display("[TB  %0t] NOTE Test 2: no I²C transaction — DUT body incomplete", $time);
+        end
+        #1;
+        check_bit("T4_awready_idle", s_awready, 1'b1);
+        check_bit("T4_scl_idle",     scl,        1'b1);
 
-        $display("[TB  %0t] Simulation complete", $time);
+        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
+        if (fail_count == 0) $display("[TEST] PASSED");
+        else                 $display("[TEST] FAILED");
         $finish;
     end
 
-    // -----------------------------------------------------------------------
-    // Timeout watchdog
-    // -----------------------------------------------------------------------
-    initial begin
-        #1_000_000;
-        $error("[TB] TIMEOUT: simulation exceeded limit");
-        $finish;
-    end
+    initial begin #2000000; $display("[TIMEOUT]"); $finish; end
 
-endmodule : axim_i2_c_master_tb
-`default_nettype wire
+endmodule

@@ -6,25 +6,18 @@
 # Engineer:        Kyle D. Gilsdorf
 # Design Name:     basic_synchronous_logic
 # Unit Name:       toggle_dff
-# XXX_VERILOG_HDL_FILES: These are files that are required for synthesis and simulation
-# XXX_VERILOG_HVL_FILES: These are files that are required for simulation only
-# XXX_VERILOG_SYN_FILES: These are files that are required for synthesis only
 #----------------------------------------------------------------------------------------
-# Locate our damn selves.
-#----------------------------------------------------------------------------------------
-export toggle_dff_inc_current_makefile	:= $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
-export toggle_dff_inc_makefile_directory := $(dir $(toggle_dff_inc_current_makefile))
-export toggle_dff_hdl_directory      := $(abspath $(toggle_dff_inc_makefile_directory)/../hdl)
-export toggle_dff_hvl_directory      := $(abspath $(toggle_dff_inc_makefile_directory)/../hvl)
+TOGGLE_DFF_INC_MAKEFILE     := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+TOGGLE_DFF_INC_DIR          := $(dir $(TOGGLE_DFF_INC_MAKEFILE))
+TOGGLE_DFF_HDL_DIRECTORY    := $(abspath $(TOGGLE_DFF_INC_DIR)/../hdl)
+TOGGLE_DFF_HVL_DIRECTORY    := $(abspath $(TOGGLE_DFF_INC_DIR)/../hvl)
 
-#----------------------------------------------------------------------------------------
-# Specify Verilog RTL Files
-#----------------------------------------------------------------------------------------
-export toggle_dff_verilog_hdl_files     := \
-	$(toggle_dff_hdl_directory)/behavioral_toggle_dff.sv \
-	$(toggle_dff_hdl_directory)/structural_toggle_dff.sv \
-	$(toggle_dff_hdl_directory)/toggle_flip_flop.sv
+export ALL_VERILOG_INCLUDE   +=
 
-export toggle_dff_verilog_hvl_files     :=
-	
+export ALL_VERILOG_HDL_FILES += \
+	$(TOGGLE_DFF_HDL_DIRECTORY)/behavioral_toggle_dff.sv \
+	$(TOGGLE_DFF_HDL_DIRECTORY)/toggle_flip_flop.sv
+
+export ALL_VERILOG_HVL_FILES += \
+	$(TOGGLE_DFF_HVL_DIRECTORY)/toggle_dff_tb.sv
 

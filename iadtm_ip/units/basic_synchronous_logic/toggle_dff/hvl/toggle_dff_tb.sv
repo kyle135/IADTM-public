@@ -1,124 +1,167 @@
-//---------------------------------------------------------------------------------------
+// ============================================================================
 // Copyright (c) 2025 It's All Digital To Me (IADTM)
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        toggle_dff_tb.sv
 // Module:      toggle_dff_tb
-// Description: Directed testbench for behavioural_toggle_flip_flop.
+// Description: iverilog-compatible directed TB for toggle_flip_flop.
 //
-// Test plan:
-//   1. Reset assertion  : output must be 0 while reset=1
-//   2. Toggle disabled  : output must hold for 4 cycles when toggle=0
-//   3. Toggle enabled   : output must flip every clock when toggle=1 (×8)
-//   4. Mixed            : interleave toggle=1 and toggle=0; verify hold/flip
-//---------------------------------------------------------------------------------------
-`default_nettype none
+// DUT: toggle_flip_flop -> behavioural_toggle_flip_flop
+//   Active-high asynchronous reset.
+//   When toggle=1: dataOut flips on posedge clock.
+//   When toggle=0: dataOut holds.
+//
+// Tests:
+//   T1 - Reset assertion: dataOut=0 while reset=1
+//   T2 - Hold:  toggle=0, dataOut stays 0 for 4 cycles
+//   T3 - Flip:  toggle=1, dataOut flips each cycle (8 checks)
+//   T4 - Mixed: toggle=0 hold then toggle=1 resume
+//   T5 - Reset mid-run: async reset forces dataOut=0
+// ============================================================================
 `timescale 1ns/1ps
 
 module toggle_dff_tb;
 
-    //-----------------------------------------------------------------------------------
-    // Parameters
-    //-----------------------------------------------------------------------------------
-    localparam real CLK_PERIOD = 10.0;  // 100 MHz
-
-    //-----------------------------------------------------------------------------------
+    // -------------------------------------------------------------------------
     // DUT signals
-    //-----------------------------------------------------------------------------------
-    reg  clock  = 1'b0;
-    reg  reset  = 1'b1;
-    reg  toggle = 1'b0;
+    // -------------------------------------------------------------------------
+    reg  clock  ;
+    reg  reset  ;
+    reg  toggle ;
     wire dataOut;
 
-    //-----------------------------------------------------------------------------------
-    // Clock generation
-    //-----------------------------------------------------------------------------------
-    always #(CLK_PERIOD/2) clock = ~clock;
+    // -------------------------------------------------------------------------
+    // Scoreboard
+    // -------------------------------------------------------------------------
+    integer pass_count;
+    integer fail_count;
+    reg     expected_val;
 
-    //-----------------------------------------------------------------------------------
+    // -------------------------------------------------------------------------
+    // Clock: 10 ns period
+    // -------------------------------------------------------------------------
+    initial clock = 1'b0;
+    always #5 clock = ~clock;
+
+    // -------------------------------------------------------------------------
     // DUT instance
-    //-----------------------------------------------------------------------------------
-    behavioural_toggle_flip_flop u_dut (
+    // -------------------------------------------------------------------------
+    toggle_flip_flop u_dut (
         .clock  (clock  ),
         .reset  (reset  ),
         .toggle (toggle ),
         .dataOut(dataOut)
     );
 
-    //-----------------------------------------------------------------------------------
-    // Tasks
-    //-----------------------------------------------------------------------------------
-    task automatic clk_edge(input int n = 1);
-        repeat (n) @(posedge clock);
-        #1ps;  // small settle delay
-    endtask
-
-    task automatic check(input string label, input logic expected, input logic actual);
-        if (expected !== actual) begin
-            $display("[FAIL] %s : expected=%b got=%b at time=%0t", label, expected, actual, $time);
-            $finish(1);
-        end else begin
-            $display("[PASS] %s : dataOut=%b", label, actual);
+    // -------------------------------------------------------------------------
+    // Check task
+    // -------------------------------------------------------------------------
+    task check_out;
+        input [127:0] lbl;
+        input         expected;
+        input         actual;
+        begin
+            if (expected !== actual) begin
+                $display("[FAIL] %0s : expected=%b got=%b", lbl, expected, actual);
+                fail_count = fail_count + 1;
+            end else begin
+                $display("[PASS] %0s : dataOut=%b", lbl, actual);
+                pass_count = pass_count + 1;
+            end
         end
     endtask
 
-    //-----------------------------------------------------------------------------------
+    // -------------------------------------------------------------------------
     // Stimulus
-    //-----------------------------------------------------------------------------------
+    // -------------------------------------------------------------------------
     initial begin
-        $dumpfile("toggle_dff.vcd");
-        $dumpvars(0, toggle_dff_tb);
+        pass_count = 0;
+        fail_count = 0;
 
-        //--- 1. Reset assertion ---
+        // Assert reset immediately (async reset fires on rising edge of reset)
         reset  = 1'b1;
         toggle = 1'b0;
-        clk_edge(3);
-        check("reset_asserted", 1'b0, dataOut);
 
-        //--- 2. Release reset, toggle=0: output must hold ---
-        reset = 1'b0;
-        clk_edge(1);
-        check("hold_after_reset_rel", 1'b0, dataOut);
-        clk_edge(3);
-        check("hold_4cyc",           1'b0, dataOut);
+        // =====================================================================
+        // T1 - Reset assertion: dataOut must be 0 while reset=1
+        // =====================================================================
+        @(posedge clock); #1;
+        check_out("T1_reset_0", 1'b0, dataOut);
+        @(posedge clock); #1;
+        check_out("T1_reset_1", 1'b0, dataOut);
+        @(posedge clock); #1;
+        check_out("T1_reset_2", 1'b0, dataOut);
 
-        //--- 3. Toggle for 8 cycles; must flip every edge ---
-        toggle = 1'b1;
-        begin : TOGGLE_LOOP
-            logic expected_val;
-            expected_val = dataOut;
-            repeat (8) begin
-                expected_val = ~expected_val;
-                clk_edge(1);
-                check("toggle_flip", expected_val, dataOut);
-            end
-        end : TOGGLE_LOOP
+        // =====================================================================
+        // T2 - Hold: release reset, toggle=0, dataOut stays 0
+        // =====================================================================
+        @(negedge clock); reset = 1'b0; toggle = 1'b0;
+        @(posedge clock); #1;
+        check_out("T2_hold_0", 1'b0, dataOut);
+        @(posedge clock); #1;
+        check_out("T2_hold_1", 1'b0, dataOut);
+        @(posedge clock); #1;
+        check_out("T2_hold_2", 1'b0, dataOut);
+        @(posedge clock); #1;
+        check_out("T2_hold_3", 1'b0, dataOut);
 
-        //--- 4. Mixed: toggle=0 for 2, toggle=1 for 2, check ---
-        toggle = 1'b0;
-        begin : MIXED
-            logic hold_val;
-            hold_val = dataOut;
-            clk_edge(2);
-            check("mixed_hold_1", hold_val, dataOut);
-            check("mixed_hold_2", hold_val, dataOut);
-            toggle = 1'b1;
-            clk_edge(1);
-            check("mixed_flip_1", ~hold_val, dataOut);
-            clk_edge(1);
-            check("mixed_flip_2",  hold_val, dataOut);
-        end : MIXED
+        // =====================================================================
+        // T3 - Flip: toggle=1, dataOut flips every clock (8 cycles)
+        // =====================================================================
+        @(negedge clock); toggle = 1'b1;
+        expected_val = 1'b0;  // dataOut is currently 0 before the flips
 
-        //--- 5. Re-assert reset mid-run ---
-        toggle = 1'b1;
-        clk_edge(2);
-        reset  = 1'b1;
-        clk_edge(2);
-        check("reset_mid_run", 1'b0, dataOut);
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T3_flip_0", expected_val, dataOut);
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T3_flip_1", expected_val, dataOut);
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T3_flip_2", expected_val, dataOut);
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T3_flip_3", expected_val, dataOut);
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T3_flip_4", expected_val, dataOut);
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T3_flip_5", expected_val, dataOut);
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T3_flip_6", expected_val, dataOut);
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T3_flip_7", expected_val, dataOut);
+        // After 8 flips from 0: expected_val = 0 again
 
-        $display("[TEST] All toggle_dff tests passed.");
-        $finish(0);
+        // =====================================================================
+        // T4 - Mixed: hold 2 cycles then flip 2 cycles
+        // =====================================================================
+        @(negedge clock); toggle = 1'b0;
+        @(posedge clock); #1;
+        check_out("T4_hold_0", expected_val, dataOut);
+        @(posedge clock); #1;
+        check_out("T4_hold_1", expected_val, dataOut);
+        @(negedge clock); toggle = 1'b1;
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T4_flip_0", expected_val, dataOut);
+        @(posedge clock); #1; expected_val = ~expected_val;
+        check_out("T4_flip_1", expected_val, dataOut);
+
+        // =====================================================================
+        // T5 - Reset mid-run: async reset forces dataOut=0 immediately
+        // =====================================================================
+        @(negedge clock); reset = 1'b1;
+        // Async reset fires on posedge reset; check after 1ns settle
+        #1;
+        check_out("T5_async_rst",  1'b0, dataOut);
+        @(posedge clock); #1;
+        check_out("T5_reset_held", 1'b0, dataOut);
+
+        // =====================================================================
+        // Summary
+        // =====================================================================
+        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
+        if (fail_count == 0)
+            $display("[TEST] PASSED");
+        else
+            $display("[TEST] FAILED");
+        $finish;
     end
 
 endmodule : toggle_dff_tb
-`default_nettype wire
