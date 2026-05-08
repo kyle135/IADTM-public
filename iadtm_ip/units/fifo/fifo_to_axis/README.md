@@ -126,7 +126,7 @@ This ensures the FIFO is only read when:
 graph TD
     TB["fifo_to_axis_uvm_tb"]
     TB --> INTF["fifo_to_axis_interface"]
-    TB --> FIFO_INST["AsynchronousFIFO\n(stimulus FIFO)"]
+    TB --> FIFO_INST["fifo_asynchronous\n(stimulus FIFO)"]
     TB --> DUT["fifo_to_axis\n(DUT)"]
     TB --> UVM["run_test\n(fifo_to_axis_test)"]
 
@@ -136,7 +136,7 @@ graph TD
     ENV --> SCB["fifo_to_axis_score_board"]
 
     WR_AGT --> WR_SQR["WriteSequencer"]
-    WR_AGT --> WR_DRV["WriteDriver\n(wena/wdat)"]
+    WR_AGT --> WR_DRV["WriteDriver\n(i_wena/i_wdat)"]
     WR_AGT --> WR_MTR["WriteMonitor\n(wr_ap)"]
 
     RD_AGT --> RD_SQR["ReadSequencer"]
@@ -151,34 +151,34 @@ graph TD
 
 ```
 hvl/
-├── fifo_to_axis_tb.sv                          (Original basic testbench)
-├── fifo_to_axis_uvm_tb.sv                      (UVM TB top module)
-├── fifo_to_axishdl_pkg.sv                       (Package — dependency-ordered includes)
-├── Interface/src/
-│   └── fifo_to_axis_interface.sv                 (SV interface — compiled separately)
-├── Config/src/
+├── fifo_to_axis_tb.sv                                 (Directed basic testbench)
+├── fifo_to_axis_uvm_tb.sv                             (UVM TB top — instantiates fifo_asynchronous + DUT)
+├── fifo_to_axis_hdl_pkg.sv                            (Package — dependency-ordered includes)
+├── interface/src/
+│   └── fifo_to_axis_interface.sv                      (SV interface — compiled separately)
+├── config/src/
 │   └── fifo_to_axis_config.svh
-├── SequenceItems/src/
+├── sequence_items/src/
 │   ├── fifo_to_axis_write_sequence_item.svh
 │   └── fifo_to_axis_read_sequence_item.svh
-├── Sequence/src/
+├── sequence/src/
 │   └── fifo_to_axis_sequence.svh
-├── Sequencer/src/
+├── sequencer/src/
 │   └── fifo_to_axis_sequencer.svh
-├── Driver/src/
-│   ├── fifo_to_axis_write_driver.svh              (Drives wena/wdat into FIFO)
-│   └── fifo_to_axis_read_driver.svh               (Drives axis_tready backpressure)
-├── Monitor/src/
-│   ├── fifo_to_axis_write_monitor.svh             (Captures FIFO writes)
-│   └── fifo_to_axis_read_monitor.svh              (Captures AXIS handshakes)
-├── Agent/src/
+├── driver/src/
+│   ├── fifo_to_axis_write_driver.svh                  (Drives i_wena/i_wdat into fifo_asynchronous)
+│   └── fifo_to_axis_read_driver.svh                   (Drives axis_tready backpressure)
+├── monitor/src/
+│   ├── fifo_to_axis_write_monitor.svh                 (Captures FIFO writes)
+│   └── fifo_to_axis_read_monitor.svh                  (Captures AXIS handshakes)
+├── agent/src/
 │   ├── fifo_to_axis_write_agent.svh
 │   └── fifo_to_axis_read_agent.svh
-├── ScoreBoard/src/
+├── score_board/src/
 │   └── fifo_to_axis_score_board.svh
-├── Environment/src/
+├── environment/src/
 │   └── fifo_to_axis_environment.svh
-└── Test/src/
+└── test/src/
     └── fifo_to_axis_test.svh
 ```
 

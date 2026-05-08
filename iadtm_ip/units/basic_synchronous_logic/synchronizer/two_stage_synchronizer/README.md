@@ -66,6 +66,6 @@ Testbench covers:
 
 ## Known Issues / TODO
 
-- [ ] No synchronous or asynchronous reset — flip-flops initialise to X in simulation. Consider adding an optional reset parameter.
+- [ ] No synchronous or asynchronous reset — flip-flops initialise to X in simulation. Consider adding an optional reset parameter. *(Note: the private copy bundled inside `fifo_asynchronous/hdl/` has been updated with an `i_drst_n` active-low async reset; this standalone module remains open.)*
 - [ ] For multi-bit data, this synchronizer only suppresses metastability on individual bits independently; it does **not** guarantee bus coherency across bits when multiple bits transition simultaneously. For multi-bit CDC, consider grey-coding or a handshake synchronizer.
 - [ ] Add an include filelist (`inc/two_stage_synchronizer.f`).
