@@ -1,6 +1,6 @@
 # simple_dual_port_memory
 
-Simple Dual-Port RAM with independent read and write clock domains. One port is write-only (`wclk` domain) and the other is read-only (`rclk` domain). The memory array is inferred as Block RAM (BRAM) on Xilinx / Intel FPGAs.
+Single-clock simple dual-port RAM. One write-only port and one read-only port share the same clock (`i_clk`). Supports registered or combinational read output via the `SYNC_READ` parameter. The memory array is inferred as Block RAM (BRAM) on Xilinx / Intel FPGAs.
 
 This is **not** a True Dual-Port RAM — there is no read-during-write hazard to manage because each port serves a single function.
 
@@ -41,31 +41,35 @@ flowchart LR
 
 ## Parameters
 
-| Parameter | Type  | Default      | Description                                  |
-|-----------|-------|--------------|----------------------------------------------|
-| `D`       | `int` | 32           | Data bus width in bits                       |
-| `N`       | `int` | 1024         | Number of words in the RAM                   |
-| `A`       | `int` | `$clog2(N)`  | Address bus width in bits (derived from N)   |
+| Parameter   | Type  | Default | Description |
+|-------------|-------|---------|-------------|
+| `D`         | `int` | 32      | Data bus width in bits |
+| `N`         | `int` | 1024    | Number of words in the RAM |
+| `SYNC_READ` | `bit` | `1`     | `1` = registered read (1-cycle latency); `0` = combinational read |
 
 ## Port Map
 
-### Write Interface (wclk domain)
+### Global Signals
 
-| Port   | Dir | Width | Description        |
-|--------|-----|-------|--------------------|
-| `wclk` | in  | 1     | Write clock        |
-| `wadr` | in  | A     | Write address      |
-| `wena` | in  | 1     | Write enable       |
-| `wdat` | in  | D     | Write data bus     |
+| Port    | Dir | Width | Description |
+|---------|-----|-------|-------------|
+| `i_clk` | in  | 1     | Clock       |
 
-### Read Interface (rclk domain)
+### Write Interface
 
-| Port   | Dir | Width | Description                       |
-|--------|-----|-------|-----------------------------------|
-| `rclk` | in  | 1     | Read clock                        |
-| `radr` | in  | A     | Read address                      |
-| `rena` | in  | 1     | Read enable (gates output update) |
-| `rdat` | out | D     | Read data bus (registered)        |
+| Port     | Dir | Width             | Description    |
+|----------|-----|-------------------|----------------|
+| `i_wadr` | in  | `[$clog2(N)-1:0]` | Write address  |
+| `i_wena` | in  | 1                 | Write enable   |
+| `i_wdat` | in  | `[D-1:0]`         | Write data bus |
+
+### Read Interface
+
+| Port     | Dir | Width             | Description                                                        |
+|----------|-----|-------------------|--------------------------------------------------------------------|
+| `i_radr` | in  | `[$clog2(N)-1:0]` | Read address                                                       |
+| `i_rena` | in  | 1                 | Read enable (gates output register update when `SYNC_READ=1`)      |
+| `o_rdat` | out | `[D-1:0]`         | Read data (`SYNC_READ=1`: registered 1-cycle; `SYNC_READ=0`: comb) |
 
 ## Timing
 
@@ -118,15 +122,32 @@ sequenceDiagram
 | 3          | 0      | —      | —      | 2          | 1      | 0x01   | 0xBEEF |
 | 4          | 0      | —      | —      | 3          | 0      | 0x01   | 0xBEEF |
 
-> **Note:** Write data is visible to the read port after the write clock edge commits it to `mem[]` AND the read clock edge samples it. When `wclk` and `rclk` are asynchronous, proper CDC handling is the user's responsibility.
+> **Note:** Both write and read ports share `i_clk`. Write data is visible on `o_rdat` one `i_clk` cycle after the write edge commits it to `mem[]`. When `i_wena=1` and `i_rena=1` target the same address on the same clock edge, the read captures the **old** value (read-before-write behavior).
 
 ## Design Notes
 
 1. **BRAM inference** — The coding style (`posedge` write, `posedge` read with registered output) follows Xilinx UG901 and Intel recommended patterns for Block RAM inference.
-2. **Dual-clock** — Read and write ports have independent clocks. No CDC logic is included. If `wclk ≠ rclk`, the user must ensure the write completes before the read samples the same address.
+2. **Single clock** — Both write and read ports share `i_clk`. There are no CDC concerns within this module.
 3. **No reset** — Memory contents are not cleared on reset (standard BRAM behavior). The `rdat` output register also has no reset, matching BRAM primitive behavior.
 4. **Read enable** — When `rena` is deasserted, the `rdat` output holds its previous value. This avoids unnecessary toggling and is required for some BRAM primitive configurations.
 5. **Initialization** — Memory is zero-initialized in simulation only (inside `synthesis translate_off` / `synthesis translate_on` guards). On FPGA, BRAM initial contents depend on the synthesis tool configuration.
+
+## Verification
+
+| File | Status | Description |
+|------|--------|-------------|
+| `hvl/simple_dual_port_memory_tb.sv` | **Complete** | Directed self-checking testbench; two DUT instances (`SYNC_READ=1` and `SYNC_READ=0`) |
+
+### Test Cases
+
+| Test | DUT | Description |
+|------|-----|-------------|
+| **T1** | `SYNC_READ=1` | Write 8 entries; read each back; verify value |
+| **T2** | `SYNC_READ=1` | Overwrite 3 entries; verify new values |
+| **T3** | `SYNC_READ=1` | Assert `i_rena=0`; verify `o_rdat` holds previous value |
+| **T4** | `SYNC_READ=1` | Single write at `0x100`, single read back |
+| **T5** | `SYNC_READ=0` | Write then read combinationally — `o_rdat` valid without a clock edge |
+| **T6** | `SYNC_READ=0` | Switch `i_radr` between two written addresses; verify output changes immediately |
 
 ## Revision History
 
@@ -134,3 +155,5 @@ sequenceDiagram
 |------------|----------------|-------------------------------------------------------------------------------------------------|
 | 2025-07-24 | Kyle Gilsdorf  | Initial design                                                                                 |
 | 2026-02-25 | GitHub Copilot | Fixed 8 bugs: wrong $clog2 arg, port mismatch, negedge read, unused rena, blocking assign, dead reset port, pragma typo, misleading WRITE_FIRST description |
+| 2026-05-08 | GitHub Copilot | README corrected to match actual HDL: single-clock design (`i_clk`); fixed all port names (`i_wadr`, `i_wena`, `i_wdat`, `i_radr`, `i_rena`, `o_rdat`); added `SYNC_READ` parameter; removed incorrect dual-clock/CDC description; corrected timing note |
+| 2026-05-08 | GitHub Copilot | Testbench extended: added `u_dut_comb` (`SYNC_READ=0`) instance; added T5 (combinational read after write) and T6 (immediate address-switch response) |
