@@ -182,7 +182,11 @@ module mips32_1
     output wire [A-1:0] d_HADDR,       // AHB Address
     output wire [D-1:0] d_HWDATA,      // AHB Write Data
     input  wire [D-1:0] d_HRDATA,      // AHB Read Data
-    input  wire         d_HREADY       // AHB Ready
+    input  wire         d_HREADY,      // AHB Ready
+    //---------------------------------//------------------------------------------------
+    // Hardware Interrupt Lines        // Descriptions
+    //---------------------------------//------------------------------------------------
+    input  wire [  5:0] hw_irq         // HW interrupt lines HW5..HW0 → CP0.Cause.IP[7:2]
 );
 
     //-----------------------------------------------------------------------------------
@@ -927,6 +931,7 @@ module mips32_1
         .cp0_ready           ( cp0_ready           ), // [O][1]  CP0 result ready
         .cp0_usable          ( cp0_usable          ), // [O][1]  CP0 available
         .cp0_tlbop           ( ex_cp0_tlbop        ), // [I][2]  TLB operation: 01=TLBWI, 10=TLBWR
+        .hw_irq              ( hw_irq              ), // [I][6]  Hardware interrupts → Cause.IP[7:2]
         //--------------------------------------------//---------------------------------
         // TLB Management — shared with u_immu/u_dmmu // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------

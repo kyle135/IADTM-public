@@ -153,6 +153,22 @@ module fpga_top
     wire [ 3:0] w_pcie_reconfig_togxb;        // Reconfig block control to GXB
 
     //-----------------------------------------------------------------------------------
+    // Internal Signals — PCIe BAR0 Loopback (Altera Avalon-ST forwarding wires)
+    //-----------------------------------------------------------------------------------
+    wire [63:0] bar0_fwd_data;            // Non-BAR0 TLP data forwarded to ddr_arb
+    wire        bar0_fwd_valid;           // Non-BAR0 TLP valid
+    wire        bar0_fwd_sop;             // Non-BAR0 TLP start-of-packet
+    wire        bar0_fwd_eop;             // Non-BAR0 TLP end-of-packet
+    wire        bar0_fwd_err;             // Non-BAR0 TLP error
+    wire        bar0_fwd_ready;           // ddr_arb RX ready
+    wire [63:0] bar0_ddr_tx_data;         // ddr_arb CplD data (to loopback TX mux)
+    wire        bar0_ddr_tx_valid;        // ddr_arb CplD valid
+    wire        bar0_ddr_tx_sop;          // ddr_arb CplD start-of-packet
+    wire        bar0_ddr_tx_eop;          // ddr_arb CplD end-of-packet
+    wire        bar0_ddr_tx_err;          // ddr_arb CplD error
+    wire        bar0_ddr_tx_ready;        // Loopback TX backpressure to ddr_arb
+
+    //-----------------------------------------------------------------------------------
     // Internal Signals — Heartbeat
     //-----------------------------------------------------------------------------------
     reg  [26:0] r_heartbeat_cnt = 27'd0;      // ~0.75 Hz heartbeat counter
@@ -199,8 +215,9 @@ module fpga_top
     wire [31:0] w_gpio_out;                       // GPIO output data (unused)
     wire [31:0] w_gpio_oe;                        // GPIO output enable (unused)
     wire [31:0] w_gpio_in;                        // GPIO input data
-    wire        w_timer0_irq;                     // Timer0 interrupt (unrouted — no IRQ ctrl yet)
-    wire        w_uart0_irq;                      // UART0 RX interrupt (unrouted — no IRQ ctrl yet)
+    wire        w_timer0_irq;                     // Timer0 interrupt → w_cpu_irq → CPU CP0
+    wire        w_uart0_irq;                      // UART0 RX interrupt → w_cpu_irq → CPU CP0
+    wire [  5:0] w_cpu_irq;                       // hw_irq bus from periph_top to mips32_1x4
     assign w_gpio_in = 32'd0;                     // No GPIO inputs connected
     // O_UART0_TXD and I_UART0_RXD are top-level ports — see port list above
 
@@ -274,6 +291,24 @@ module fpga_top
             r_cpu_rstn_sync <= 2'b00;
         else
             r_cpu_rstn_sync <= {r_cpu_rstn_sync[0], w_ddr2_init_done};
+    end
+
+    // DDR calibration watchdog — w_cpu_clk domain (100 MHz)
+    // If w_ddr2_init_done does not assert within ~1.34 s (2^27 cycles),
+    // ddr_calib_fail_r latches to indicate a silent DDR calibration failure.
+    // O_LED4 blinks between DDR-OK and watchdog status (see LED assignment below).
+    reg [26:0] ddr_calib_wdog = 27'd0;
+    reg        ddr_calib_fail_r = 1'b0;
+    always @(posedge w_cpu_clk or negedge w_cpu_pll_locked) begin
+        if (!w_cpu_pll_locked) begin
+            ddr_calib_wdog   <= 27'd0;
+            ddr_calib_fail_r <= 1'b0;
+        end else if (!w_ddr2_init_done) begin
+            if (&ddr_calib_wdog)
+                ddr_calib_fail_r <= 1'b1;   // timeout — DDR calibration stuck
+            else
+                ddr_calib_wdog <= ddr_calib_wdog + 27'd1;
+        end
     end
 
     //-----------------------------------------------------------------------------------
@@ -542,6 +577,59 @@ module fpga_top
         .i_dst_rdata_valid  ( w_ddr_local_rdata_valid    )
     );
 
+    // PCIe BAR0 loopback — intercepts BAR0-addressed TLPs; replays others to ddr_arb
+    // BAR0 window: 0xFE00_0000..0xFE00_0FFF (4 KB, non-prefetchable, must match PCIe IP Wizard)
+    // Scratchpad: 256 × 32-bit on-chip (1 KB); host write-then-read verifies PCIe path.
+    pcie_bar0_loopback_avst
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .BAR0_BASE  ( 32'hFE00_0000    ),               // [P][32] BAR0 base address
+        .BAR0_BITS  ( 12               )                // [P]     BAR0 window = 4 KB
+    ) u_bar0_lb (
+        //----------------------------------------------//-------------------------------
+        // Global Signals                               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .clk            ( w_core_clk                    ), // [I][ 1] PCIe core clock (125 MHz)
+        .rstn           ( w_pcie_rstn                   ), // [I][ 1] PCIe domain reset (active-low)
+        //----------------------------------------------//-------------------------------
+        // PCIe IP RX (from pcie Hard IP)              // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .rx_data        ( w_pcie_avalon_stream_rx_data  ), // [I][64] TLP data from PCIe Hard IP
+        .rx_valid       ( w_pcie_avalon_stream_rx_valid ), // [I][ 1] TLP valid
+        .rx_sop         ( w_pcie_avalon_stream_rx_sop   ), // [I][ 1] Start-of-packet
+        .rx_eop         ( w_pcie_avalon_stream_rx_eop   ), // [I][ 1] End-of-packet
+        .rx_err         ( w_pcie_avalon_stream_rx_err   ), // [I][ 1] TLP error
+        .rx_ready       ( w_pcie_avalon_stream_rx_ready ), // [O][ 1] Ready (back-pressure to PCIe IP)
+        //----------------------------------------------//-------------------------------
+        // PCIe IP TX (to pcie Hard IP)                // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .tx_data        ( w_pcie_avalon_stream_tx_data  ), // [O][64] Completion / pass-through TX data
+        .tx_valid       ( w_pcie_avalon_stream_tx_valid ), // [O][ 1] TX valid
+        .tx_sop         ( w_pcie_avalon_stream_tx_sop   ), // [O][ 1] Start of TX packet
+        .tx_eop         ( w_pcie_avalon_stream_tx_eop   ), // [O][ 1] End of TX packet
+        .tx_err         ( w_pcie_avalon_stream_tx_err   ), // [O][ 1] TX error
+        .tx_ready       ( w_pcie_avalon_stream_tx_ready ), // [I][ 1] PCIe core ready to accept TX
+        //----------------------------------------------//-------------------------------
+        // Forward RX to ddr_arb Port 2               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .fwd_data       ( bar0_fwd_data                 ), // [O][64] Non-BAR0 TLP data
+        .fwd_valid      ( bar0_fwd_valid                ), // [O][ 1] Valid
+        .fwd_sop        ( bar0_fwd_sop                  ), // [O][ 1] Start-of-packet
+        .fwd_eop        ( bar0_fwd_eop                  ), // [O][ 1] End-of-packet
+        .fwd_err        ( bar0_fwd_err                  ), // [O][ 1] Error
+        .fwd_ready      ( bar0_fwd_ready                ), // [I][ 1] ddr_arb ready
+        //----------------------------------------------//-------------------------------
+        // DDR TX from ddr_arb Port 2                 // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .ddr_tx_data    ( bar0_ddr_tx_data              ), // [I][64] ddr_arb CplD data
+        .ddr_tx_valid   ( bar0_ddr_tx_valid             ), // [I][ 1] ddr_arb CplD valid
+        .ddr_tx_sop     ( bar0_ddr_tx_sop               ), // [I][ 1] ddr_arb CplD start-of-packet
+        .ddr_tx_eop     ( bar0_ddr_tx_eop               ), // [I][ 1] ddr_arb CplD end-of-packet
+        .ddr_tx_err     ( bar0_ddr_tx_err               ), // [I][ 1] ddr_arb CplD error
+        .ddr_tx_ready   ( bar0_ddr_tx_ready             )  // [O][ 1] TX ready (gated by loopback priority)
+    );
+
     // Shared DDR2 Arbiter — CPU AHB data-bus + PCIe DMA → Avalon-MM
     ddr_arb u_ddr_arb
     (   //----------------------------------------------//-------------------------------
@@ -575,18 +663,18 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         // Port 2 — PCIe Avalon-ST                     // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .pcie_rx_data       ( w_pcie_avalon_stream_rx_data    ), // [I][64] TLP data from PCIe core
-        .pcie_rx_valid      ( w_pcie_avalon_stream_rx_valid   ), // [I][ 1] TLP valid
-        .pcie_rx_sop        ( w_pcie_avalon_stream_rx_sop     ), // [I][ 1] Start of TLP
-        .pcie_rx_eop        ( w_pcie_avalon_stream_rx_eop     ), // [I][ 1] End of TLP
-        .pcie_rx_err        ( w_pcie_avalon_stream_rx_err     ), // [I][ 1] TLP error
-        .pcie_rx_ready      ( w_pcie_avalon_stream_rx_ready   ), // [O][ 1] Ready to accept
-        .pcie_tx_data       ( w_pcie_avalon_stream_tx_data    ), // [O][64] Completion TLP data
-        .pcie_tx_valid      ( w_pcie_avalon_stream_tx_valid   ), // [O][ 1] Completion TLP valid
-        .pcie_tx_sop        ( w_pcie_avalon_stream_tx_sop     ), // [O][ 1] Start of completion TLP
-        .pcie_tx_eop        ( w_pcie_avalon_stream_tx_eop     ), // [O][ 1] End of completion TLP
-        .pcie_tx_err        ( w_pcie_avalon_stream_tx_err     ), // [O][ 1] Completion TLP error
-        .pcie_tx_ready      ( w_pcie_avalon_stream_tx_ready   ), // [I][ 1] PCIe core ready to accept
+        .pcie_rx_data       ( bar0_fwd_data              ), // [I][64] Non-BAR0 TLP data (from u_bar0_lb)
+        .pcie_rx_valid      ( bar0_fwd_valid             ), // [I][ 1] TLP valid
+        .pcie_rx_sop        ( bar0_fwd_sop               ), // [I][ 1] Start of TLP
+        .pcie_rx_eop        ( bar0_fwd_eop               ), // [I][ 1] End of TLP
+        .pcie_rx_err        ( bar0_fwd_err               ), // [I][ 1] TLP error
+        .pcie_rx_ready      ( bar0_fwd_ready             ), // [O][ 1] Ready to accept
+        .pcie_tx_data       ( bar0_ddr_tx_data           ), // [O][64] CplD data (to u_bar0_lb TX mux)
+        .pcie_tx_valid      ( bar0_ddr_tx_valid          ), // [O][ 1] CplD valid
+        .pcie_tx_sop        ( bar0_ddr_tx_sop            ), // [O][ 1] CplD start-of-packet
+        .pcie_tx_eop        ( bar0_ddr_tx_eop            ), // [O][ 1] CplD end-of-packet
+        .pcie_tx_err        ( bar0_ddr_tx_err            ), // [O][ 1] CplD error
+        .pcie_tx_ready      ( bar0_ddr_tx_ready          ), // [I][ 1] PCIe core ready to accept
         //----------------------------------------------//-------------------------------
         // Avalon-MM Interface                          // Direction, Size and Description
         //----------------------------------------------//-------------------------------
@@ -635,8 +723,9 @@ module fpga_top
         .gpio_in      ( w_gpio_in           ), // [I][32] GPIO input data
         .uart0_txd    ( O_UART0_TXD         ), // [O][ 1] UART0 TXD (top-level port)
         .uart0_rxd    ( I_UART0_RXD         ), // [I][ 1] UART0 RXD (top-level port)
-        .uart0_irq    ( w_uart0_irq         ), // [O][ 1] UART0 RX interrupt (unrouted)
-        .timer0_irq   ( w_timer0_irq        )  // [O][ 1] Timer0 interrupt (unrouted)
+        .uart0_irq    ( w_uart0_irq         ), // [O][ 1] UART0 RX interrupt
+        .timer0_irq   ( w_timer0_irq        ), // [O][ 1] Timer0 interrupt
+        .cpu_irq      ( w_cpu_irq           )  // [O][ 6] hw_irq bus to CPU
     );
 
     // Instruction-bus Boot ROM (serves 0x1FC0_0000..0x1FC0_FFFF for CPU instruction fetches)
@@ -709,7 +798,8 @@ module fpga_top
         .p_HADDR    ( w_cpu_p_HADDR       ), // [O][32] Address
         .p_HWDATA   ( w_cpu_p_HWDATA      ), // [O][32] Write data
         .p_HRDATA   ( w_cpu_p_HRDATA      ), // [I][32] Read data
-        .p_HREADY   ( w_cpu_p_HREADY      )  // [I][ 1] Ready
+        .p_HREADY   ( w_cpu_p_HREADY      ), // [I][ 1] Ready
+        .hw_irq     ( w_cpu_irq           )  // [I][ 6] Hardware interrupts (from periph_top)
     );
 
 endmodule
