@@ -1,7 +1,7 @@
 # =============================================================================
-# Yosys Synthesis Script — mips32_1x4
+# Yosys Synthesis Script — mips32_1x2
 # Target:      Generic (technology-independent)
-# Top module:  mips32_1x4
+# Top module:  mips32_1x2
 # =============================================================================
 
 set BASE /mnt/c/Users/KyleGilsdorf/Downloads/IADTM/iadtm_ip/units
@@ -15,7 +15,7 @@ read_verilog -sv \
     $BASE/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv \
     $BASE/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv \
     $BASE/ahb/ahb_arbiter/hdl/ahb_arbiter.sv \
-    $BASE/cpu/mips32_1x4/hdl/ahb_decoder.sv \
+    $BASE/cpu/mips32_1x2/hdl/ahb_decoder.sv \
     $BASE/cpu/mips32_1/alu/hdl/alu_add_subtract.sv \
     $BASE/cpu/mips32_1/alu/hdl/alu_compare.sv \
     $BASE/cpu/mips32_1/alu/hdl/alu_count.sv \
@@ -36,17 +36,17 @@ read_verilog -sv \
     $BASE/cpu/mips32_1/data_memory/hdl/data_memory.sv \
     $BASE/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv \
     $BASE/cpu/mips32_1/hdl/mips32_1.sv \
-    $BASE/cpu/mips32_1x4/hdl/mips32_1x4.sv
+    $BASE/cpu/mips32_1x2/hdl/mips32_1x2.sv
 
 # -----------------------------------------------------------------------------
 # Hierarchy check and elaboration
 # -----------------------------------------------------------------------------
-hierarchy -check -top mips32_1x4
+hierarchy -check -top mips32_1x2
 
 # -----------------------------------------------------------------------------
 # Generic synthesis (technology-independent)
 # -----------------------------------------------------------------------------
-synth -top mips32_1x4
+synth -top mips32_1x2
 
 # -----------------------------------------------------------------------------
 # Post-synthesis statistics
@@ -56,5 +56,5 @@ stat
 # -----------------------------------------------------------------------------
 # Write outputs
 # -----------------------------------------------------------------------------
-write_json  mips32_1x4.json
-write_verilog -noattr mips32_1x4_netlist.v
+write_json  mips32_1x2.json
+write_verilog -noattr mips32_1x2_netlist.v
