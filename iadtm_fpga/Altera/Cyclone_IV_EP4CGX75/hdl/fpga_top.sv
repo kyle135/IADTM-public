@@ -157,11 +157,16 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     reg  [26:0] r_heartbeat_cnt = 27'd0;      // ~0.75 Hz heartbeat counter
     //-----------------------------------------------------------------------------------
+    // Internal Signals — CPU PLL (ALTPLL: 27 MHz → 100 MHz)
+    //-----------------------------------------------------------------------------------
+    wire        w_cpu_pll_clkout;             // 100 MHz PLL output (c0)
+    wire        w_cpu_pll_locked;             // PLL lock indicator
+    //-----------------------------------------------------------------------------------
     // Internal Signals — CPU Complex (mips32_1x4)
     //-----------------------------------------------------------------------------------
-    wire        w_cpu_clk;                    // CPU/system clock (= 27 MHz board refclk)
+    wire        w_cpu_clk;                    // CPU clock (100 MHz from ALTPLL, independent of ALTMEMPHY)
     wire        w_cpu_rstn;                   // CPU reset, active low (deassert synchronized to CPU clock)
-    reg  [ 1:0] r_cpu_rstn_sync = 2'b00;      // Deassertion synchronizer for CPU/reset domain crossing
+    reg  [ 1:0] r_cpu_rstn_sync = 2'b00;     // Deassertion synchronizer for CPU/reset domain crossing
     // Instruction-bus AHB master           //-------------------------------------------
     wire        w_cpu_i_HSEL;
     wire        w_cpu_i_HWRITE;
@@ -201,7 +206,7 @@ module fpga_top
 
     //-----------------------------------------------------------------------------------
     // Instruction-bus Boot ROM mux
-    //   Accesses to 0x1FC0_0000..0x1FCF_FFFF → boot_rom_ahb (single-cycle, HREADY=1)
+    //   Accesses to 0x1FC0_0000..0x1FC0_FFFF → boot_rom_ahb (single-cycle, HREADY=1)
     //   All other instruction fetches        → ddr_arb Port 0 (DDR)
     //-----------------------------------------------------------------------------------
     wire [31:0] w_ddr_instr_HRDATA;               // DDR arbiter instruction read data
@@ -244,7 +249,7 @@ module fpga_top
     assign w_pcie_app_int_sts             = 1'b0;     // No legacy interrupts
     assign w_pcie_reconfig_togxb          = 4'd0;     // GXB reconfig bus idle
     // CPU clock / reset (CPU in slower refclk domain; DDR crossing via async bridge) //-
-    assign w_cpu_clk  = I_CLK_27P00MHZ;                // CPU/arbiter at 27 MHz for timing closure
+    assign w_cpu_clk  = w_cpu_pll_clkout;              // CPU/arbiter at 100 MHz (ALTPLL from 27 MHz ref)
     assign w_cpu_rstn = r_cpu_rstn_sync[1];            // Synchronized reset release in CPU domain
     // CPU instruction-bus — driven by ddr_arb Port 0 (u_ddr_arb below)
     // CPU peripheral-bus — driven by periph_top instance below
@@ -262,17 +267,69 @@ module fpga_top
         r_heartbeat_cnt <= r_heartbeat_cnt + 27'd1;
     end
 
-    always @(posedge w_cpu_clk or negedge w_ddr2_reset_phy_clk_n) begin
-        if (!w_ddr2_reset_phy_clk_n) begin
+    // 2-FF reset deassertion synchronizer — assert asynchronously when ALTPLL loses lock,
+    // deassert synchronously after PLL re-locks AND DDR initialisation is complete.
+    always @(posedge w_cpu_clk or negedge w_cpu_pll_locked) begin
+        if (!w_cpu_pll_locked)
             r_cpu_rstn_sync <= 2'b00;
-        end else begin
-            r_cpu_rstn_sync <= {r_cpu_rstn_sync[0], 1'b1};
-        end
+        else
+            r_cpu_rstn_sync <= {r_cpu_rstn_sync[0], w_ddr2_init_done};
     end
 
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
+
+    // CPU PLL — 27 MHz board reference → 100 MHz CPU clock (independent of ALTMEMPHY)
+    // VCO = 27 MHz × M/N: N=3, M=100 → VCO = 900 MHz (Cyclone IV GX: 600–1300 MHz valid)
+    // Output divider C0 = 9 → 900 / 9 = 100 MHz
+    altpll
+    #(  .intended_device_family  ( "Cyclone IV GX" ),
+        .operation_mode          ( "NORMAL"         ),
+        .inclk0_input_frequency  ( 37037            ),  // 27.000 MHz → period = 37037 ps
+        .clk0_multiply_by        ( 100              ),  // } effective ratio 100:27 → 100 MHz
+        .clk0_divide_by          ( 27               ),  // } Quartus derives N=3,M=100,C=9 internally
+        .clk0_phase_shift        ( "0"              ),  // No phase offset
+        .clk0_duty_cycle         ( 50               ),  // 50 % duty cycle
+        .lpm_type                ( "altpll"         ),
+        .pll_type                ( "AUTO"           ),
+        .compensate_clock        ( "CLK0"           ))
+    u_cpu_pll
+    (   .inclk                   ( {1'b0, I_CLK_27P00MHZ} ),  // [I][2] 27 MHz ref on inclk[0]
+        .areset                  ( 1'b0                   ),  // [I][1] async reset (deasserted)
+        .pllena                  ( 1'b1                   ),  // [I][1] PLL always enabled
+        .clkena                  ( 6'h3f                  ),  // [I][6] all clock outputs enabled
+        .extclkena               ( 4'hf                   ),  // [I][4] external clock enables
+        .fbin                    ( 1'b1                   ),  // [I][1] feedback input
+        .clkswitch               ( 1'b0                   ),  // [I][1] no clock switching
+        .pfdena                  ( 1'b1                   ),  // [I][1] phase-frequency detector enabled
+        .scanclk                 ( 1'b0                   ),  // [I][1] ]
+        .scanclkena              ( 1'b1                   ),  // [I][1] ] scan chain (unused)
+        .scanaclr                ( 1'b0                   ),  // [I][1] ]
+        .scandata                ( 1'b0                   ),  // [I][1] ]
+        .scanread                ( 1'b0                   ),  // [I][1] ]
+        .scanwrite               ( 1'b0                   ),  // [I][1] ]
+        .phasestep               ( 1'b0                   ),  // [I][1] ] dynamic phase shift
+        .phaseupdown             ( 1'b0                   ),  // [I][1] ] (unused)
+        .phasecounterselect      ( 4'h0                   ),  // [I][4] ]
+        .clk                     ( {5'b0, w_cpu_pll_clkout}), // [O][6] clk[0] = c0 = 100 MHz
+        .locked                  ( w_cpu_pll_locked       ),  // [O][1] PLL lock indicator
+        .activeclock             (                        ),  // [O][1] unused
+        .clkbad                  (                        ),  // [O][2] unused
+        .enable0                 (                        ),  // [O][1] unused
+        .enable1                 (                        ),  // [O][1] unused
+        .extclk                  (                        ),  // [O][4] unused
+        .fbmimicbidir            (                        ),  // [IO]   unused
+        .fbout                   (                        ),  // [O][1] unused
+        .fref                    (                        ),  // [O][1] unused
+        .icdrclk                 (                        ),  // [O][1] unused
+        .phasedone               (                        ),  // [O][1] unused
+        .scandataout             (                        ),  // [O][1] unused
+        .scandone                (                        ),  // [O][1] unused
+        .sclkout0                (                        ),  // [O][1] unused
+        .sclkout1                (                        ),  // [O][1] unused
+        .vcooverrange            (                        ),  // [O][1] unused
+        .vcounderrange           (                        )); // [O][1] unused
 
     // DDR2 SDRAM Controller (Altera ALTMEMPHY — generated via IP Catalog)
     // Link width: 64-bit data, 512 MB, DDR2-667
@@ -582,7 +639,7 @@ module fpga_top
         .timer0_irq   ( w_timer0_irq        )  // [O][ 1] Timer0 interrupt (unrouted)
     );
 
-    // Instruction-bus Boot ROM (serves 0x1FC0_0000..0x1FCF_FFFF for CPU instruction fetches)
+    // Instruction-bus Boot ROM (serves 0x1FC0_0000..0x1FC0_FFFF for CPU instruction fetches)
     // The CPU's i_* bus mux (above) routes these fetches here instead of to ddr_arb.
     boot_rom_ahb #(
         .A        ( 32             ),
@@ -603,7 +660,7 @@ module fpga_top
 
     // 4-core MIPS32 CPU Complex
     // Memory map (data bus decoder, inside mips32_1x4):
-    //   0x1FC0_0000..0x1FCF_FFFF  Boot ROM    64 KB (boot_rom.hex — UART banner + DDR probe)
+    //   0x1FC0_0000..0x1FC0_FFFF  Boot ROM    64 KB (boot_rom.hex — UART banner + DDR probe)
     //   0x1000_0000..0x1000_FFFF  Peripherals 64 KB (p_* port)
     //   0x8000_0000..0x8FFF_FFFF  DDR2       256 MB (d_* port → AHB-to-Avalon-MM bridge)
     mips32_1x4
