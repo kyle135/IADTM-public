@@ -28,9 +28,14 @@ module two_stage_synchronizer
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always @(posedge dclk) begin
-        din_r2 <= sdat;
-        din_r1 <= din_r2;
+    always @(posedge dclk or negedge drst_n) begin
+        if (!drst_n) begin
+            din_r2 <= {N{1'b0}};
+            din_r1 <= {N{1'b0}};
+        end else begin
+            din_r2 <= sdat;
+            din_r1 <= din_r2;
+        end
     end
 
 endmodule : two_stage_synchronizer
