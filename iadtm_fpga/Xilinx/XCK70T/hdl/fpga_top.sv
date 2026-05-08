@@ -143,6 +143,17 @@ module fpga_top
     // Configuration interface signals      //-------------------------------------------
     wire         pcie_cfg_interrupt;        // To GTX Quad 116 cfg_interrupt
     wire         pcie_cfg_interrupt_rdy;    // From GTX Quad 116 cfg_interrupt_rdy
+    // BAR0 loopback ↔ ddr_arb interconnect  //-------------------------------------------
+    wire [ 63:0] bar0_fwd_tdata;            // non-BAR0 TLP data forwarded to ddr_arb
+    wire [  7:0] bar0_fwd_tkeep;            // non-BAR0 TLP byte enables
+    wire         bar0_fwd_tvalid;           // non-BAR0 TLP valid
+    wire         bar0_fwd_tready;           // ddr_arb RX ready
+    wire         bar0_fwd_tlast;            // non-BAR0 TLP last beat
+    wire [ 63:0] bar0_ddr_tx_tdata;         // ddr_arb CplD data
+    wire [  7:0] bar0_ddr_tx_tkeep;         // ddr_arb CplD byte enables
+    wire         bar0_ddr_tx_tvalid;        // ddr_arb CplD valid
+    wire         bar0_ddr_tx_tready;        // loopback TX backpressure to ddr_arb
+    wire         bar0_ddr_tx_tlast;         // ddr_arb CplD last beat
     // Internal Signals — SFP               //-------------------------------------------
     wire        sfp_track_data;             // All lanes locked & matched
     wire [  1:0] sfp_led_r;                 // From GTX example: ~LOS
@@ -152,8 +163,14 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     // Internal Signals — CPU Complex (mips32_1x4)
     //-----------------------------------------------------------------------------------
-    wire        cpu_clk;                    // CPU clock (= mig_ui_clk)
-    wire        cpu_rstn;                   // CPU reset, active low (= ~mig_ui_clk_sync_rst)
+    wire        cpu_clk;                    // CPU clock (MMCM 100 MHz, independent of MIG)
+    wire        cpu_rstn;                   // CPU reset, active low
+    // CPU MMCM (100 MHz, independent of MIG ui_clk) //-----------------------------------
+    wire        cpu_mmcm_clkfb;            // MMCM feedback path
+    wire        cpu_mmcm_clkout0;          // MMCM raw 100 MHz output (pre-BUFG)
+    wire        cpu_mmcm_clk;              // 100 MHz buffered CPU clock
+    wire        cpu_mmcm_locked;           // MMCM PLL lock indicator
+    reg  [ 1:0] cpu_rstn_sync = 2'b00;    // 2-FF reset deassertion synchronizer (cpu_mmcm_clk domain)
     // Instruction-bus AHB master           //-------------------------------------------
     wire        cpu_i_HSEL;
     wire        cpu_i_HWRITE;
@@ -193,7 +210,7 @@ module fpga_top
 
     //-----------------------------------------------------------------------------------
     // Instruction-bus Boot ROM mux
-    //   Accesses to 0x1FC0_0000..0x1FCF_FFFF → boot_rom_ahb (single-cycle, HREADY=1)
+    //   Accesses to 0x1FC0_0000..0x1FC0_FFFF → boot_rom_ahb (single-cycle, HREADY=1)
     //   All other instruction fetches        → ddr_arb Port 0 (DDR)
     //-----------------------------------------------------------------------------------
     wire [31:0] ddr_instr_HRDATA;               // DDR arbiter instruction read data
@@ -246,21 +263,67 @@ module fpga_top
     assign led_yellow2 = ~heartbeat_cnt[26];        // yellow2 (E18) Heartbeat
 
 
-    // CPU clock / reset (synchronous to MIG UI clock domain)     //--------------------
-    assign cpu_clk  = mig_ui_clk;                  // CPU runs in MIG UI clock domain
-    assign cpu_rstn = ~mig_ui_clk_sync_rst;         // Deassert when MIG is ready
+    // CPU clock / reset — MMCM-derived 100 MHz, independent of MIG ui_clk //------------
+    // cpu_rstn asserts asynchronously when MMCM loses lock; deasserts synchronously
+    // (2-FF) after MMCM re-locks AND MIG calibration is complete.
+    assign cpu_clk  = cpu_mmcm_clk;               // CPU on MMCM 100 MHz (not MIG ui_clk)
+    assign cpu_rstn = cpu_rstn_sync[1];           // Synchronised deassert in cpu_mmcm_clk domain
     // CPU instruction-bus — driven by ddr_arb Port 0 (u_ddr_arb below)
     // CPU peripheral-bus — driven by periph_top instance below
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always @(posedge mig_ui_clk) begin
-        if (mig_ui_clk_sync_rst)
+    // Heartbeat counter — runs in cpu_mmcm_clk domain (100 MHz).
+    // Resets asynchronously when MMCM loses lock (~1.34 s rollover at 100 MHz).
+    always @(posedge cpu_mmcm_clk or negedge cpu_mmcm_locked) begin
+        if (!cpu_mmcm_locked)
             heartbeat_cnt <= 27'd0;
         else
             heartbeat_cnt <= heartbeat_cnt + 27'd1;
     end
+
+    // 2-FF reset deassertion synchronizer — assert when MMCM loses lock,
+    // deassert after MMCM re-locks AND MIG calibration is complete.
+    // NOTE: cpu_rstn_sync[0] also acts as the first-stage synchronizer for
+    // mig_init_calib_complete (mig_ui_clk → cpu_mmcm_clk single-bit crossing).
+    always @(posedge cpu_mmcm_clk or negedge cpu_mmcm_locked) begin
+        if (!cpu_mmcm_locked)
+            cpu_rstn_sync <= 2'b00;
+        else
+            cpu_rstn_sync <= {cpu_rstn_sync[0], mig_init_calib_complete};
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Reset Architecture — Checklist Item 6.2
+    //-----------------------------------------------------------------------------------
+    // Three clock domains carry user logic in this design.  Each has a 2-FF reset
+    // synchronizer that asserts asynchronously and deasserts synchronously:
+    //
+    //   cpu_mmcm_clk (100 MHz) — CPU complex, ddr_arb, periph_top, boot_rom_ahb
+    //     Synchronizer : cpu_rstn_sync[1:0]  →  cpu_rstn (active-low)
+    //     Assert        : negedge cpu_mmcm_locked  (MMCM loss-of-lock; also sw2 via MMCM.RST)
+    //     Deassert      : synchronous, after mig_init_calib_complete propagates through
+    //                     the 2-FF chain (first FF simultaneously synchronises the
+    //                     mig_ui_clk → cpu_mmcm_clk single-bit crossing)
+    //
+    //   pcie_user_clk (~100 MHz) — PCIe IP user interface (ddr_arb Port 2 AXI-S source)
+    //     Synchronizer : pcie_rstn_sync[1:0]  →  pcie_rstn (active-low)
+    //     Assert        : posedge pcie_user_reset  (active-high output of PCIe IP)
+    //     Deassert      : synchronous, after 2 pcie_user_clk cycles
+    //
+    //   mig_ui_clk (variable) — MIG DDR2 UI clock, internal to MIG IP only
+    //     Synchronizer : mig_ui_clk_sync_rst  (active-high; generated internally by MIG)
+    //     No user logic in fpga_top runs in this domain; ddr_arb uses cpu_clk (6.1).
+    //
+    // Board inputs:
+    //   sw2 → MMCM2_BASE.RST   (async assert; resets MMCM → locked deasserts → cpu_rstn)
+    //   sw2 → mig_7series_0.sys_rst  (async assert; MIG accepts async sys_rst by design)
+    //   sw1 — declared port, currently unconnected
+    //
+    // PCIe AXI-Stream signals (tvalid/tdata) cross pcie_user_clk → cpu_clk without
+    // data synchronisers.  Formal CDC closure deferred to Phase 2.
+    //-----------------------------------------------------------------------------------
 
     //-----------------------------------------------------------------------------------
     // Moudule Instances
@@ -303,6 +366,41 @@ module fpga_top
     BUFG u_ddr2_refclk_bufg
     (   .I     ( sys_clk_200m_ibuf   ),
         .O     ( sys_clk_200m        ));
+
+    // CPU MMCM — 200 MHz board clock → 100 MHz CPU clock (independent of MIG ui_clk)
+    // VCO = 200 MHz × CLKFBOUT_MULT_F(5) / DIVCLK_DIVIDE(1) = 1000 MHz (Kintex-7 max 1200 MHz)
+    // CLKOUT0 = 1000 MHz / CLKOUT0_DIVIDE_F(10) = 100 MHz
+    MMCME2_BASE
+    #(  .CLKFBOUT_MULT_F    ( 5.000  ),  // VCO = 200 × 5 = 1000 MHz
+        .CLKOUT0_DIVIDE_F   ( 10.000 ),  // CLKOUT0 = 1000 / 10 = 100 MHz
+        .CLKIN1_PERIOD      ( 5.000  ),  // 200 MHz input period in ns
+        .DIVCLK_DIVIDE      ( 1      ),  // No pre-division
+        .CLKOUT0_DUTY_CYCLE ( 0.500  ),  // 50 % duty cycle
+        .CLKOUT0_PHASE      ( 0.000  ),  // No phase offset
+        .STARTUP_WAIT       ( "FALSE"))
+    u_cpu_mmcm
+    (   .CLKFBIN            ( cpu_mmcm_clkfb   ),  // [I][1] Feedback input
+        .CLKFBOUT           ( cpu_mmcm_clkfb   ),  // [O][1] Feedback output (looped back)
+        .CLKFBOUTB          (                  ),  // [O][1] Inverted feedback (unused)
+        .CLKIN1             ( sys_clk_200m     ),  // [I][1] 200 MHz buffered reference
+        .CLKOUT0            ( cpu_mmcm_clkout0 ),  // [O][1] 100 MHz raw (pre-BUFG)
+        .CLKOUT0B           (                  ),  // [O][1] Inverted CLKOUT0 (unused)
+        .CLKOUT1            (                  ),  // [O][1] Unused output 1
+        .CLKOUT1B           (                  ),  // [O][1] Unused output 1 inverted
+        .CLKOUT2            (                  ),  // [O][1] Unused output 2
+        .CLKOUT2B           (                  ),  // [O][1] Unused output 2 inverted
+        .CLKOUT3            (                  ),  // [O][1] Unused output 3
+        .CLKOUT3B           (                  ),  // [O][1] Unused output 3 inverted
+        .CLKOUT4            (                  ),  // [O][1] Unused output 4
+        .CLKOUT5            (                  ),  // [O][1] Unused output 5
+        .CLKOUT6            (                  ),  // [O][1] Unused output 6
+        .LOCKED             ( cpu_mmcm_locked  ),  // [O][1] PLL lock indicator
+        .PWRDWN             ( 1'b0             ),  // [I][1] Power down (deasserted)
+        .RST                ( sw2              )); // [I][1] Reset (tied to board reset button)
+
+    BUFG u_cpu_clk_bufg
+    (   .I                  ( cpu_mmcm_clkout0 ),  // [I][1] 100 MHz raw MMCM output
+        .O                  ( cpu_mmcm_clk     )); // [O][1] 100 MHz global clock
 
     mig_7series_0 u_mig
     (   //----------------------------------------------//-------------------------------
@@ -520,13 +618,64 @@ module fpga_top
     //     .TXN_OUT                (sfp_txn)
     // );
 
+    // PCIe BAR0 loopback — intercepts BAR0-addressed TLPs; replays others to ddr_arb
+    // BAR0 window: 0xFE00_0000..0xFE00_0FFF (4 KB, non-prefetchable, must match pcie_7x_0 IP)
+    // Scratchpad: 256 × 32-bit on-chip (1 KB); host write-then-read verifies PCIe path.
+    pcie_bar0_loopback
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .BAR0_BASE  ( 32'hFE00_0000    ),               // [P][32] BAR0 base address
+        .BAR0_BITS  ( 12               )                // [P]     BAR0 window = 4 KB
+    ) u_bar0_lb (
+        //----------------------------------------------//-------------------------------
+        // Global Signals                               // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .clk            ( pcie_user_clk         ), // [I][ 1] PCIe user clock
+        .rstn           ( pcie_rstn             ), // [I][ 1] PCIe domain reset (active-low)
+        //----------------------------------------------//-------------------------------
+        // PCIe IP RX                                  // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .rx_tdata       ( s_axis_rx_tdata       ), // [I][64] TLP data from PCIe core
+        .rx_tkeep       ( s_axis_rx_tkeep       ), // [I][ 8] TLP byte enables
+        .rx_tvalid      ( s_axis_rx_tvalid      ), // [I][ 1] TLP valid
+        .rx_tready      ( s_axis_rx_tready      ), // [O][ 1] Ready (back-pressure to PCIe IP)
+        .rx_tlast       ( s_axis_rx_tlast       ), // [I][ 1] End-of-TLP
+        //----------------------------------------------//-------------------------------
+        // PCIe IP TX                                  // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .tx_tdata       ( m_axis_tx_tdata       ), // [O][64] Completion / pass-through TX data
+        .tx_tkeep       ( m_axis_tx_tkeep       ), // [O][ 8] TX byte enables
+        .tx_tvalid      ( m_axis_tx_tvalid      ), // [O][ 1] TX valid
+        .tx_tready      ( m_axis_tx_tready      ), // [I][ 1] PCIe IP TX ready
+        .tx_tlast       ( m_axis_tx_tlast       ), // [O][ 1] End-of-TX
+        //----------------------------------------------//-------------------------------
+        // Forward RX to ddr_arb Port 2                // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .fwd_tdata      ( bar0_fwd_tdata        ), // [O][64] Non-BAR0 TLP data
+        .fwd_tkeep      ( bar0_fwd_tkeep        ), // [O][ 8] Non-BAR0 TLP byte enables
+        .fwd_tvalid     ( bar0_fwd_tvalid       ), // [O][ 1] Non-BAR0 TLP valid
+        .fwd_tready     ( bar0_fwd_tready       ), // [I][ 1] ddr_arb ready
+        .fwd_tlast      ( bar0_fwd_tlast        ), // [O][ 1] Non-BAR0 TLP last beat
+        //----------------------------------------------//-------------------------------
+        // DDR TX from ddr_arb Port 2                  // Direction, Size and Description
+        //----------------------------------------------//-------------------------------
+        .ddr_tx_tdata   ( bar0_ddr_tx_tdata     ), // [I][64] DDR CplD data
+        .ddr_tx_tkeep   ( bar0_ddr_tx_tkeep     ), // [I][ 8] DDR CplD byte enables
+        .ddr_tx_tvalid  ( bar0_ddr_tx_tvalid    ), // [I][ 1] DDR CplD valid
+        .ddr_tx_tready  ( bar0_ddr_tx_tready    ), // [O][ 1] TX ready (gated by loopback priority)
+        .ddr_tx_tlast   ( bar0_ddr_tx_tlast     )  // [I][ 1] DDR CplD last beat
+    );
+
     // Shared DDR2 Arbiter — CPU AHB data-bus + PCIe DMA → MIG 7-Series native
     ddr_arb u_ddr_arb
     (   //----------------------------------------------//-------------------------------
         // Global Signals                               // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .clk                ( mig_ui_clk            ), // [I][ 1] MIG UI clock
-        .rstn               (~mig_ui_clk_sync_rst   ), // [I][ 1] Active-low reset
+        // NOTE: ddr_arb runs in cpu_clk (MMCM 100 MHz) domain; app_* signals cross to
+        // mig_ui_clk domain via MIG native handshake. Formal CDC closure deferred to Phase 2.
+        .clk                ( cpu_clk               ), // [I][ 1] CPU clock (MMCM 100 MHz)
+        .rstn               ( cpu_rstn              ), // [I][ 1] Active-low reset
         //----------------------------------------------//-------------------------------
         // Port 0 — CPU AHB Instruction-Bus            // Direction, Size and Description
         //----------------------------------------------//-------------------------------
@@ -553,16 +702,16 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         // Port 2 — PCIe AXI-Stream                    // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .pcie_rx_tdata      ( s_axis_rx_tdata       ), // [I][64] TLP data from PCIe core
-        .pcie_rx_tkeep      ( s_axis_rx_tkeep       ), // [I][ 8] TLP byte enables
-        .pcie_rx_tvalid     ( s_axis_rx_tvalid      ), // [I][ 1] TLP valid
-        .pcie_rx_tready     ( s_axis_rx_tready      ), // [O][ 1] Ready to accept TLP
-        .pcie_rx_tlast      ( s_axis_rx_tlast       ), // [I][ 1] End-of-TLP
-        .pcie_tx_tdata      ( m_axis_tx_tdata       ), // [O][64] Completion TLP data
-        .pcie_tx_tkeep      ( m_axis_tx_tkeep       ), // [O][ 8] Completion TLP byte enables
-        .pcie_tx_tvalid     ( m_axis_tx_tvalid      ), // [O][ 1] Completion TLP valid
-        .pcie_tx_tready     ( m_axis_tx_tready      ), // [I][ 1] PCIe core ready to accept
-        .pcie_tx_tlast      ( m_axis_tx_tlast       ), // [O][ 1] End-of-completion TLP
+        .pcie_rx_tdata      ( bar0_fwd_tdata        ), // [I][64] Non-BAR0 TLP data (from u_bar0_lb)
+        .pcie_rx_tkeep      ( bar0_fwd_tkeep        ), // [I][ 8] TLP byte enables
+        .pcie_rx_tvalid     ( bar0_fwd_tvalid       ), // [I][ 1] TLP valid
+        .pcie_rx_tready     ( bar0_fwd_tready       ), // [O][ 1] Ready to accept TLP
+        .pcie_rx_tlast      ( bar0_fwd_tlast        ), // [I][ 1] End-of-TLP
+        .pcie_tx_tdata      ( bar0_ddr_tx_tdata     ), // [O][64] DDR CplD data (to u_bar0_lb TX mux)
+        .pcie_tx_tkeep      ( bar0_ddr_tx_tkeep     ), // [O][ 8] DDR CplD byte enables
+        .pcie_tx_tvalid     ( bar0_ddr_tx_tvalid    ), // [O][ 1] DDR CplD valid
+        .pcie_tx_tready     ( bar0_ddr_tx_tready    ), // [I][ 1] TX ready (gated by loopback priority)
+        .pcie_tx_tlast      ( bar0_ddr_tx_tlast     ), // [O][ 1] End-of-DDR CplD
         //----------------------------------------------//-------------------------------
         // MIG 7-Series Native App Interface            // Direction, Size and Description
         //----------------------------------------------//-------------------------------
@@ -617,7 +766,7 @@ module fpga_top
         .timer0_irq ( timer0_irq        )  // [O][ 1] Timer0 interrupt (unrouted)
     );
 
-    // Instruction-bus Boot ROM (serves 0x1FC0_0000..0x1FCF_FFFF for CPU instruction fetches)
+    // Instruction-bus Boot ROM (serves 0x1FC0_0000..0x1FC0_FFFF for CPU instruction fetches)
     // The CPU's i_* bus mux (above) routes these fetches here instead of to ddr_arb.
     boot_rom_ahb #(
         .A        ( 32             ),
@@ -638,7 +787,7 @@ module fpga_top
 
     // 4-core MIPS32 CPU Complex
     // Memory map (data bus decoder, inside mips32_1x4):
-    //   0x1FC0_0000..0x1FCF_FFFF  Boot ROM    64 KB (boot_rom.hex — UART banner + DDR probe)
+    //   0x1FC0_0000..0x1FC0_FFFF  Boot ROM    64 KB (boot_rom.hex — UART banner + DDR probe)
     //   0x1000_0000..0x1000_FFFF  Peripherals 64 KB (p_* port)
     //   0x8000_0000..0x8FFF_FFFF  DDR2       256 MB (d_* port → AHB-to-MIG bridge)
     mips32_1x4 #(
