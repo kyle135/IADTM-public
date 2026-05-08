@@ -21,9 +21,9 @@ set_property IOSTANDARD LVDS [get_ports sys_clk_200m_n]
 # MIG infrastructure in this configuration expects a 400 MHz system clock.
 create_clock -period 5.000 -name sys_clk_200m [get_ports sys_clk_200m_p]
 
-# MIG drives IDELAYCTRL with a divided refclk. Constrain that node explicitly
-# so IDELAYE2/ODELAYE2 REFCLK_FREQUENCY checks use the correct 200 MHz clock.
-create_generated_clock -name mig_idelay_refclk -source [get_ports sys_clk_200m_p] -divide_by 2 [get_pins u_mig/u_mig_7series_0_mig/u_iodelay_ctrl/u_idelayctrl_200/REFCLK]
+# MIG uses REFCLK_TYPE=USE_SYSTEM_CLOCK / SYSCLK_TYPE=NO_BUFFER: the 200 MHz
+# board clock is routed directly to IDELAYCTRL REFCLK without division.
+create_generated_clock -name mig_idelay_refclk -source [get_ports sys_clk_200m_p] -divide_by 1 [get_pins u_mig/u_mig_7series_0_mig/u_iodelay_ctrl/u_idelayctrl_200/REFCLK]
 ## SMD LEDs — Active HIGH, populated
 ## Signal: D5=D26, D3=D25, D6=C26, D4=C21
 ##         D8=G25, D7=F25, D10=E26, D9=E25

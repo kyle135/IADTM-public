@@ -4,8 +4,8 @@
 // Description: Shared DDR2 Arbiter — CPU AHB + PCIe DMA → Avalon-MM
 //
 // Provides shared DDR2 access to three requestors:
-//   Port 0 — CPU complex, AHB instruction-bus master  (instr_* from mips32_1x4)
-//   Port 1 — CPU complex, AHB data-bus master         (cpu_* from mips32_1x4)
+//   Port 0 — CPU complex, AHB instruction-bus master  (instr_* from mips32_1x2)
+//   Port 1 — CPU complex, AHB data-bus master         (cpu_* from mips32_1x2)
 //   Port 2 — PCIe DMA engine, 64-bit Avalon-ST TLP interface (MRd32/MWr32 decoder)
 //
 // Translates AHB requestors to the ALTMEMPHY Avalon-MM controller interface.
