@@ -1,319 +1,362 @@
-module axim_to_fifo_tb();
+//---------------------------------------------------------------------------------------
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// File:        axim_to_fifo_tb.sv
+// Module:      axim_to_fifo_tb
+// Description: Directed self-checking testbench for axim_to_fifo.
+//              Instantiates axim_bram as the AXI slave memory and uses a
+//              simple behavioral FIFO model (in this file) as the downstream
+//              FIFO.  Pre-loads BRAM memory directly, triggers a DMA read burst,
+//              then drains the FIFO and compares every word against expected values.
+//
+// Test Plan:
+//   T1: Verify FIFO is empty after reset (no spurious writes).
+//   T2: Pre-load BRAM, issue DMA read of N_BEATS beats, drain behavioral FIFO,
+//       verify each word matches the expected value.
+//---------------------------------------------------------------------------------------
+`default_nettype none
+`timescale 1ns/1ps
+
+//=======================================================================================
+// Behavioral FIFO model - synchronous write port, synchronous read port, same clock
+//=======================================================================================
+module beh_fifo
+#(  parameter integer D     = 64,
+    parameter integer DEPTH = 256 )
+(   input  wire         i_clk,
+    input  wire         i_rst_n,
+    input  wire         i_wena,
+    input  wire [D-1:0] i_wdat,
+    output reg          o_full,
+    input  wire         i_rena,
+    output reg  [D-1:0] o_rdat,
+    output reg          o_empty );
+
+    localparam integer ADDR_W = $clog2(DEPTH);
+
+    reg [D-1:0]      mem [0:DEPTH-1];
+    integer          wr_ptr = 0;
+    integer          rd_ptr = 0;
+    integer          count  = 0;
+
+    always @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
+            wr_ptr <= 0;
+            rd_ptr <= 0;
+        end else begin
+            if (i_wena && !o_full) begin
+                mem[wr_ptr % DEPTH] <= i_wdat;
+                wr_ptr <= wr_ptr + 1;
+            end
+            if (i_rena && !o_empty) begin
+                rd_ptr <= rd_ptr + 1;
+            end
+        end
+    end
+
+    // Combinational outputs
+    always @* begin
+        count   = wr_ptr - rd_ptr;
+        o_empty = (count == 0);
+        o_full  = (count >= DEPTH);
+        if (!o_empty)
+            o_rdat = mem[rd_ptr % DEPTH];
+        else
+            o_rdat = {D{1'b0}};
+    end
+
+    // Force initial evaluation
+    initial begin
+        count   = 0;
+        o_empty = 1'b1;
+        o_full  = 1'b0;
+        o_rdat  = {D{1'b0}};
+    end
+
+endmodule
+
+//=======================================================================================
+// Top-level testbench
+//=======================================================================================
+module axim_to_fifo_tb;
 
     //-----------------------------------------------------------------------------------
-    // Local Parameters
+    // Parameters
     //-----------------------------------------------------------------------------------
-    // AXI Memory Mapped Parameters         //-------------------------------------------
-    localparam int AXI =  1;                // Read/Write User ID.
-    localparam int AXA = 32;                // Read/Write Address bus width in bits
-    localparam int AXL =  8;                // Read/Write Write length bus width in bits
-    localparam int AXS =  3;                // Read/Write Burst size bus width in bits
-    localparam int AXT =  2;                // Read/Write Burst type bus width in bits
-    localparam int AXP =  3;                // Read/Write Protection flags bus width in bits
-    localparam int AXC =  3;                // Read/Write Cache flags bus width in bits
-    localparam int AXD = 64;                // Read/Write Data bus width in bits
-    localparam int AXB = AXD/8;             // Write Byte strobe bus width in bits
-    localparam int AXR =  2;                // Read/Write Response
-    // AXI FIFO Parameters                  //-------------------------------------------
-    localparam int AXSAMPLE = 8192;         // Depth of FIFO
+    localparam integer AXI        =  1;
+    localparam integer AXA        = 12;   // Match BRAM address width
+    localparam integer AXL        =  8;
+    localparam integer AXS        =  3;
+    localparam integer AXT        =  2;
+    localparam integer AXP        =  3;
+    localparam integer AXC        =  3;
+    localparam integer AXD        = 64;
+    localparam integer AXB        = AXD/8;
+    localparam integer AXR        =  2;
+    localparam integer BRAM_DEPTH = 512;
+    localparam integer FIFO_DEPTH = 256;
+    localparam integer N_BEATS    = 16;
 
     //-----------------------------------------------------------------------------------
-    // Local Nets
+    // Clocks and resets
     //-----------------------------------------------------------------------------------
-    // Thread control                       //-------------------------------------------
-    process        DMA_READ;                // DMA Read process
-    process        FIFO_READ;               // FIFO Read process
-    // AXI Memory Mapped Interface          //-------------------------------------------
-    reg            m_axim_clk = 1'b1;       // AXI Memory Mapped Clock
-    reg            m_axim_rstn = 1'b0;      // AXI Memory Mapped reset, active low
-    // AXI Read Control/Status Signals      //-------------------------------------------
-    reg  [AXA-1:0] m_axim_read_addr;        // AXI Memory Mapped Read Address
-    reg  [AXL-1:0] m_axim_read_length;      // AXI Memory Mapped Read Length
-    reg            m_axim_read_start;       // AXI Memory Mapped Read Start
-    wire           m_axim_read_busy;        // AXI Memory Mapped Read Busy
-    wire           m_axim_read_done;        // AXI Memory Mapped Read Done
-    // AXI Read Address Channel             //-------------------------------------------
-    wire [AXA-1:0] m_axim_araddr;           // AXI Read Address
-    wire [AXL-1:0] m_axim_arlen;            // AXI Read Length
-    wire [AXS-1:0] m_axim_arsize;           // AXI Read Burst Size
-    wire [AXT-1:0] m_axim_arburst;          // AXI Read Burst Type
-    wire           m_axim_arvalid;          // AXI Read Address Valid
-    // AXI Read Data/Response Channel       //-------------------------------------------
-    reg            m_axim_rready;           // AXI Read Data Ready
-    wire [AXD-1:0] m_axim_rdata;            // AXI Read Data
-    wire [AXR-1:0] m_axim_rresp;            // AXI Read Response
-    wire           m_axim_rlast;            // AXI Read Last
-    wire           m_axim_rvalid;           // AXI Read Valid
-    // FIFO Write Interface                 //-------------------------------------------
-    reg            fifo_wena;               // FIFO Write Enable
-    reg [AXD-1:0]  fifo_wdata;              // FIFO Write Data
-    wire           fifo_full;               // FIFO Full Signal
-    // FIFO Read Interface                  //-------------------------------------------
-    reg            fifo_rclk = 1'b1;        // FIFO Read Clock
-    reg            fifo_rrstn = 1'b0;       // FIFO Read Reset, active low
-    wire [AXD-1:0] fifo_rdata;              // FIFO Read Data
-    wire           fifo_empty;              // FIFO Empty Signal
-    reg            fifo_rena;               // FIFO Read Enable
+    reg  axi_clk  = 1'b0;
+    reg  axi_rstn = 1'b0;
 
-    reg [AXD-1:0] fifo_rdata_queue[$]; // FIFO Write Data Queue
-    reg [AXD-1:0] bram_rdata_queue[$]; // FIFO Read Data Queue
-
+    initial forever #5 axi_clk = ~axi_clk;   // 100 MHz
 
     //-----------------------------------------------------------------------------------
-    // Module Instances
+    // DMA control / status
+    //-----------------------------------------------------------------------------------
+    reg  [AXA-1:0] dma_read_addr   = 0;
+    reg  [AXL-1:0] dma_read_length = 0;
+    reg            dma_read_start  = 1'b0;
+    wire           dma_read_busy;
+    wire           dma_read_done;
+
+    //-----------------------------------------------------------------------------------
+    // AXI Read channel (DUT master -> BRAM slave)
+    //-----------------------------------------------------------------------------------
+    wire [AXA-1:0] m_araddr;
+    wire [AXL-1:0] m_arlen;
+    wire [AXS-1:0] m_arsize;
+    wire [AXT-1:0] m_arburst;
+    wire           m_arvalid;
+    wire           m_arready;
+
+    wire [AXD-1:0] m_rdata;
+    wire [AXR-1:0] m_rresp;
+    wire           m_rlast;
+    wire           m_rvalid;
+    wire           m_rready;
+
+    //-----------------------------------------------------------------------------------
+    // AXI Write channel (tied off)
+    //-----------------------------------------------------------------------------------
+    wire           s_awready;
+    wire           s_wready;
+    wire [AXR-1:0] s_bresp;
+    wire           s_bvalid;
+
+    //-----------------------------------------------------------------------------------
+    // FIFO interface
+    //-----------------------------------------------------------------------------------
+    wire           fifo_wena;
+    wire [AXD-1:0] fifo_wdata;
+    wire           fifo_full;
+    wire           fifo_empty;
+    reg            fifo_rena  = 1'b0;
+    wire [AXD-1:0] fifo_rdata;
+
+    //-----------------------------------------------------------------------------------
+    // Scorecard
+    //-----------------------------------------------------------------------------------
+    integer pass_count = 0;
+    integer fail_count = 0;
+
+    //-----------------------------------------------------------------------------------
+    // Expected-value buffer
+    //-----------------------------------------------------------------------------------
+    reg [AXD-1:0] expected [0:N_BEATS-1];
+
+    //-----------------------------------------------------------------------------------
+    // Timeout guard
+    //-----------------------------------------------------------------------------------
+    initial begin
+        #200000;
+        $display("[TIMEOUT] Test timed out at %0t ns", $realtime);
+        $finish;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // DUT: axim_to_fifo
+    //-----------------------------------------------------------------------------------
+    axim_to_fifo
+    #(  .AXI ( AXI ),
+        .AXA ( AXA ),
+        .AXL ( AXL ),
+        .AXS ( AXS ),
+        .AXT ( AXT ),
+        .AXP ( AXP ),
+        .AXC ( AXC ),
+        .AXD ( AXD ),
+        .AXB ( AXB ),
+        .AXR ( AXR ))
+    u_dut
+    (   .m_axim_clk         ( axi_clk         ),
+        .m_axim_rstn        ( axi_rstn        ),
+        .m_axim_read_addr   ( dma_read_addr   ),
+        .m_axim_read_length ( dma_read_length ),
+        .m_axim_read_start  ( dma_read_start  ),
+        .m_axim_read_busy   ( dma_read_busy   ),
+        .m_axim_read_done   ( dma_read_done   ),
+        .m_axim_araddr      ( m_araddr        ),
+        .m_axim_arlen       ( m_arlen         ),
+        .m_axim_arsize      ( m_arsize        ),
+        .m_axim_arburst     ( m_arburst       ),
+        .m_axim_arvalid     ( m_arvalid       ),
+        .m_axim_arready     ( m_arready       ),
+        .m_axim_rdata       ( m_rdata         ),
+        .m_axim_rresp       ( m_rresp         ),
+        .m_axim_rlast       ( m_rlast         ),
+        .m_axim_rvalid      ( m_rvalid        ),
+        .m_axim_rready      ( m_rready        ),
+        .fifo_wena          ( fifo_wena       ),
+        .fifo_wdata         ( fifo_wdata      ),
+        .fifo_full          ( fifo_full       ));
+
+    //-----------------------------------------------------------------------------------
+    // AXI slave: axim_bram
     //-----------------------------------------------------------------------------------
     axim_bram
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .AXI                ( AXI               ), // Read/Write User ID.
-        .AXA                ( AXA               ), // Read/Write Address bus width in bits
-        .AXL                ( AXL               ), // Read/Write Write length bus width in bits
-        .AXS                ( AXS               ), // Read/Write Burst size bus width in bits
-        .AXT                ( AXT               ), // Read/Write Burst type bus width in bits
-        .AXP                ( AXP               ), // Read/Write Protection flags bus width in bits
-        .AXC                ( AXC               ), // Read/Write Cache flags bus width in bits
-        .AXD                ( AXD               ), // Read/Write Data bus width in bits
-        .AXB                ( AXB               ), // Write Byte strobe bus width in bits
-        .AXR                ( AXR               )) // Read/Write Response bus width in bits
-    u_axim_bram                                    //------------------------------------
-    (   //-----------------------------------------//------------------------------------
-        // Global Signals                          // Direction, size and descriptions
-        //-----------------------------------------//------------------------------------
-        .s_axim_clk         ( m_axim_clk        ), // [I][1] AXI Memory Mapped clock
-        .s_axim_rstn        ( m_axim_rstn       ), // [I][1] AXI Memory Mapped reset (active-low)
-        //-----------------------------------------//------------------------------------
-        // AXI Memory Mapped Write Address         // Direction, size and descriptions
-        //-----------------------------------------//------------------------------------
-        .s_axim_awaddr      ( {AXA{1'b0}}       ), // [I][1] Write Address bus
-        .s_axim_awlen       ( {AXL{1'b0}}       ), // [I][L] Write Burst length bus
-        .s_axim_awsize      ( {AXS{1'b0}}       ), // [I][S] Write Burst size bus
-        .s_axim_awburst     ( {AXT{1'b0}}       ), // [I][T] Write Burst type bus
-        .s_axim_awvalid     ( 1'b0              ), // [I][1] Write Address valid signal
-        .s_axim_awready     (                   ), // [O][1] Write Address ready signal
-        //-----------------------------------------//------------------------------------
-        // AXI Memory Mapped Write Data            // Direction, size and descriptions
-        //-----------------------------------------//------------------------------------
-        .s_axim_wdata       ( {AXD{1'b0}}       ), // [I][D] Write Data bus
-        .s_axim_wstrb       ( {AXB{1'b0}}       ), // [I][B] Write Byte strobe bus
-        .s_axim_wlast       ( 1'b0              ), // [I][1] Write Last signal
-        .s_axim_wvalid      ( 1'b0              ), // [I][1] Write Data valid signal
-        .s_axim_wready      (                   ), // [O][1] Write Data ready signal
-        //-----------------------------------------//------------------------------------
-        // AXI Memory Mapped Write Response        // Direction, size and descriptions
-        //-----------------------------------------//------------------------------------
-        .s_axim_bresp       (                   ), // [I][R] Write Response bus
-        .s_axim_bvalid      (                   ), // [I][1] Write Response valid signal
-        .s_axim_bready      ( 1'b0              ), // [I][1] Write Response ready signal
-        //-----------------------------------------//------------------------------------
-        // AXI Memory Mapped Read Address          // Direction, size and descriptions
-        //-----------------------------------------//------------------------------------
-        .s_axim_araddr      ( m_axim_araddr     ), // [I][A] Read Address bus
-        .s_axim_arlen       ( m_axim_arlen      ), // [I][L] Read Burst length bus
-        .s_axim_arsize      ( m_axim_arsize     ), // [I][S] Read Burst size bus
-        .s_axim_arburst     ( m_axim_arburst    ), // [I][T] Read Burst type bus
-        .s_axim_arvalid     ( m_axim_arvalid    ), // [I][1] Read Address valid signal
-        .s_axim_arready     ( m_axim_arready    ), // [O][1] Read Address ready signal
-        //-----------------------------------------//------------------------------------
-        // AXI Memory Mapped Read Data/Response    // Direction, size and descriptions
-        //-----------------------------------------//------------------------------------
-        .s_axim_rdata       ( m_axim_rdata      ), // [O][D] Read Data bus
-        .s_axim_rresp       ( m_axim_rresp      ), // [O][R] Read Response bus
-        .s_axim_rlast       ( m_axim_rlast      ), // [O][1] Last transaction in burst
-        .s_axim_rvalid      ( m_axim_rvalid     ), // [O][1] Read data is valid
-        .s_axim_rready      ( m_axim_rready     ));// [I][1] Ready for read data
-    
-    axim_to_fifo
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        // AXI Memory Mapped Parameters            //------------------------------------
-        .AXI                ( AXI               ), // AXI Memory Mapped User ID bus width in bits
-        .AXA                ( AXA               ), // AXI Memory Mapped Read/Write Address bus width in bits
-        .AXL                ( AXL               ), // AXI Memory Mapped Read/Write Length bus width in bits
-        .AXS                ( AXS               ), // AXI Memory Mapped Read/Write Burst size bus width in bits
-        .AXT                ( AXT               ), // AXI Memory Mapped Read/Write Burst type bus width in bits
-        .AXP                ( AXP               ), // AXI Memory Mapped Read/Write Protection flags bus width in bits
-        .AXC                ( AXC               ), // AXI Memory Mapped Read/Write Cache flags bus width in bits
-        .AXD                ( AXD               ), // AXI Memory Mapped Read/Write Data bus width in bits
-        .AXB                ( AXB               ), // AXI Memory Mapped Write Byte strobe bus width in bits
-        .AXR                ( AXR               )) // AXI Memory Mapped Data bus width in bits
-    u_axim_to_fifo                                 //
-    (   //-----------------------------------------//------------------------------------
-        // AXI Memory Mapped Interface             // Direction, size and descriptions
-        //-----------------------------------------//------------------------------------
-        // Global Signals                          //------------------------------------
-        .m_axim_clk         ( m_axim_clk        ), // [I][1] AXI Memory Mapped Clock
-        .m_axim_rstn        ( m_axim_rstn       ), // [I][1] AXI Memory Mapped reset, active low
-        // AXI Read Control/Status Signals         //------------------------------------
-        .m_axim_read_addr   ( m_axim_read_addr  ), // [I][D] AXI Read address
-        .m_axim_read_length ( m_axim_read_length), // [I][L] AXI Read length
-        .m_axim_read_start  ( m_axim_read_start ), // [I][1] AXI Read start
-        .m_axim_read_busy   ( m_axim_read_busy  ), // [O][1] AXI Read busy
-        .m_axim_read_done   ( m_axim_read_done  ), // [O][1] AXI Read done
-        // AXI Read Address Channel                //------------------------------------
-        .m_axim_araddr      ( m_axim_araddr     ), // [O][A] AXI Read address
-        .m_axim_arlen       ( m_axim_arlen      ), // [O][L] AXI Read length
-        .m_axim_arsize      ( m_axim_arsize     ), // [O][S] AXI Read burst size
-        .m_axim_arburst     ( m_axim_arburst    ), // [O][T] AXI Read burst type
-        .m_axim_arvalid     ( m_axim_arvalid    ), // [O][1] AXI Read address valid
-        .m_axim_arready     ( m_axim_arready    ), // [I][1] AXI Read address ready
-        // AXI Read Data/Response Channel          //------------------------------------
-        .m_axim_rdata       ( m_axim_rdata      ), // [I][D] AXI Read data
-        .m_axim_rresp       ( m_axim_rresp      ), // [I][R] AXI Read response
-        .m_axim_rlast       ( m_axim_rlast      ), // [I][1] AXI Read last
-        .m_axim_rvalid      ( m_axim_rvalid     ), // [I][1] AXI Read valid
-        .m_axim_rready      ( m_axim_rready     ), // [O][1] AXI Read ready
-        //-----------------------------------------//------------------------------------
-        // FIFO Interface                          // Direction, size and descriptions
-        //-----------------------------------------//------------------------------------
-        .fifo_wena          ( fifo_wena         ), // [O][1] FIFO Write enable
-        .fifo_wdata         ( fifo_wdata        ), // [O][D] FIFO Write data
-        .fifo_full          ( fifo_full         ));// [I][1] FIFO Full signal
-
-    AsynchronousFIFO_8192_64
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .N                  ( AXSAMPLE          ), // Depth of FIFO
-        .D                  ( AXD               )) // Data bus width in bits
-    u_AsynchronousFIFO                             //------------------------------------
-    (   //-----------------------------------------//------------------------------------
-        // FIFO Write Interface                    // Direction, size and descriptions
-        //-----------------------------------------//------------------------------------
-        .wclk               ( m_axim_clk        ), // [I][1] Write clock
-        .wrstn              ( m_axim_rstn       ), // [I][1] Write reset (Active-Low)
-        .wena               ( fifo_wena         ), // [I][1] Write enable
-        .wdat               ( fifo_wdata        ), // [I][N] Write data
-        .full               ( fifo_full         ), // [O][1] FIFO is full
-        //-----------------------------------------//------------------------------------
-        // FIFO Read Interface                     // Direction, Size and Descriptions
-        //-----------------------------------------//------------------------------------
-        .rclk               ( fifo_rclk         ), // [I][1] Read clock
-        .rrstn              ( fifo_rrstn        ), // [I][1] Read reset (Active-Low)
-        .rena               ( fifo_rena         ), // [I][1] Read enable
-        .rdat               ( fifo_rdata        ), // [O][N] Read data
-        .empty              ( fifo_empty        ));// [O][1] FIFO is emtpy
+    #(  .AXI        ( AXI        ),
+        .AXA        ( AXA        ),
+        .AXL        ( AXL        ),
+        .AXS        ( AXS        ),
+        .AXT        ( AXT        ),
+        .AXP        ( AXP        ),
+        .AXC        ( AXC        ),
+        .AXD        ( AXD        ),
+        .AXB        ( AXB        ),
+        .AXR        ( AXR        ),
+        .BRAM_DEPTH ( BRAM_DEPTH ))
+    u_bram
+    (   .s_axim_clk     ( axi_clk      ),
+        .s_axim_rstn    ( axi_rstn     ),
+        .s_axim_awaddr  ( {AXA{1'b0}} ),
+        .s_axim_awlen   ( {AXL{1'b0}} ),
+        .s_axim_awsize  ( {AXS{1'b0}} ),
+        .s_axim_awburst ( {AXT{1'b0}} ),
+        .s_axim_awvalid ( 1'b0        ),
+        .s_axim_awready ( s_awready   ),
+        .s_axim_wdata   ( {AXD{1'b0}} ),
+        .s_axim_wstrb   ( {AXB{1'b0}} ),
+        .s_axim_wlast   ( 1'b0        ),
+        .s_axim_wvalid  ( 1'b0        ),
+        .s_axim_wready  ( s_wready    ),
+        .s_axim_bresp   ( s_bresp     ),
+        .s_axim_bvalid  ( s_bvalid    ),
+        .s_axim_bready  ( 1'b1        ),
+        .s_axim_araddr  ( m_araddr    ),
+        .s_axim_arlen   ( m_arlen     ),
+        .s_axim_arsize  ( m_arsize    ),
+        .s_axim_arburst ( m_arburst   ),
+        .s_axim_arvalid ( m_arvalid   ),
+        .s_axim_arready ( m_arready   ),
+        .s_axim_rdata   ( m_rdata     ),
+        .s_axim_rresp   ( m_rresp     ),
+        .s_axim_rlast   ( m_rlast     ),
+        .s_axim_rvalid  ( m_rvalid    ),
+        .s_axim_rready  ( m_rready    ));
 
     //-----------------------------------------------------------------------------------
-    // Clock and Reset Generation
+    // Behavioral FIFO receives DMA write traffic
     //-----------------------------------------------------------------------------------
-    // 250 MHz clock (4 ns period)
-    initial forever m_axim_clk = #2.00ns ~m_axim_clk;
+    beh_fifo
+    #(  .D     ( AXD       ),
+        .DEPTH ( FIFO_DEPTH ))
+    u_fifo
+    (   .i_clk   ( axi_clk  ),
+        .i_rst_n ( axi_rstn ),
+        .i_wena  ( fifo_wena ),
+        .i_wdat  ( fifo_wdata),
+        .o_full  ( fifo_full ),
+        .i_rena  ( fifo_rena ),
+        .o_rdat  ( fifo_rdata),
+        .o_empty ( fifo_empty));
 
-    // Reset: held low for 50 ns
-    initial begin
-        m_axim_rstn = 1'b0;
-        #50ns;
-        m_axim_rstn = 1'b1;
-    end
-
-    // 100 MHz FIFO read clock (10 ns period)
-    initial forever fifo_rclk = #5.00ns ~fifo_rclk;
-
-    // FIFO read reset: held low for 75 ns
-    initial begin
-        fifo_rrstn = 1'b0;
-        #75;
-        fifo_rrstn = 1'b1;
-    end
+    //-----------------------------------------------------------------------------------
+    // Check helper
+    //-----------------------------------------------------------------------------------
+    task check_eq;
+        input [127:0]   lbl;
+        input [AXD-1:0] got;
+        input [AXD-1:0] exp;
+        begin
+            if (got !== exp) begin
+                $display("[FAIL] %0s : got=0x%016h  exp=0x%016h  @%0t ns",
+                         lbl, got, exp, $realtime);
+                fail_count = fail_count + 1;
+            end else begin
+                $display("[PASS] %0s : 0x%016h  @%0t ns", lbl, got, $realtime);
+                pass_count = pass_count + 1;
+            end
+        end
+    endtask
 
     //-----------------------------------------------------------------------------------
     // Stimulus
     //-----------------------------------------------------------------------------------
-    task AXIM_To_FIFO_stimulus();
-    begin
-        // Stimulus for AXI Memory Interface read operation
-        m_axim_read_addr = {AXA{1'b0}};             // AXI Memory Interface read address
-        m_axim_read_length = 255;                   // AXI Memory Interface read length
-        m_axim_read_start = 1'b0;                   // AXI Memory Interface read start
-        @(posedge m_axim_clk);                      // Wait for next clock cycle
-        while (m_axim_read_busy === 1'b1)           // Wait for read operation to complete
-            @(posedge m_axim_clk);                  // Wait for read operation to start      
-        while (m_axim_read_done === 1'b0)           // Wait for read operation to complete
-            @(posedge m_axim_clk);                  // Wait for next clock cycle
-        @(posedge m_axim_clk);                      // Wait for next clock cycle
-        m_axim_read_start = 1'b1;                   // AXI Memory Interface read start
-        @(posedge m_axim_clk);                      // Wait for read operation to complete
-        m_axim_read_start = 1'b0;                   // Clear read start signal
-        @(posedge m_axim_clk);                      // Wait for next clock cycle
-        while (m_axim_read_busy === 1'b1)           // Wait for read operation to complete
-            @(posedge m_axim_clk);                  // Wait for next clock cycle
-
-    
-    end
-    endtask
-
-    task AXIM_To_FIFO_monitor();
-        fifo_rena = 1'b0; // Initialize FIFO read enable
-        forever begin
-            while (fifo_empty === 1'b1) begin                   // While the 
-                fifo_rena = 1'b0;                       // Disable FIFO read
-                @(posedge fifo_rclk);                   // Wait for FIFO read clock
-            end                                         //
-            fifo_rena = 1'b1;                           // Enable FIFO read
-            fifo_rdata_queue.push_front(fifo_rdata);    // Store read data in queue
-            @(posedge fifo_rclk);                       // Wait for FIFO read clock
-            fifo_rena = 1'b0;                           // Disable FIFO read
-        end
-    endtask
+    integer i;
 
     initial begin : STIMULUS
-        // Initialize AXI Memory Interface read operation
-        m_axim_read_addr = {AXA{1'b0}};         // AXI Memory Interface read address
-        m_axim_read_length = 0;                 // AXI Memory Interface read length
-        m_axim_read_start = 1'b0;               // Start AXI Memory Interface read operation        
-        // Capture simulation waveforms         //---------------------------------------
-        $dumpfile("axim_to_fifo.vcd");          // Specify the VCD file name
-        $dumpvars(0, axim_to_fifo_tb);          // Dump all variables in the testbench
-        $dumpon;                                // Enable dumping of variables
-        //
-        $display("Waiting for configuration (AXI) reset deassertion");
-        while (m_axim_rstn !== 1'b1) @(posedge m_axim_clk);
-        $display("axim_to_fifo_tb: Configuration reset deasserted");
-        // Wait for FIFO read reset deassertion
-        while (fifo_rrstn !== 1'b1) @(posedge fifo_rclk);
-        $display("axim_to_fifo_tb: FIFO read reset deasserted");
+        $dumpfile("axim_to_fifo.vcd");
+        $dumpvars(0, axim_to_fifo_tb);
 
-        for (int i = 0; i < AXSAMPLE; i = i + 1) begin
-            u_AXIM_BRAM.u_SimpleDualPortMemory.mem[i] = {$random(), $random()}; // Initialize BRAM with random data
-            fifo_rdata_queue.push_back(u_AXIM_BRAM.u_SimpleDualPortMemory.mem[i]); // Initialize FIFO write data queue
-        end 
-        
-        fork
-            begin
-                // DMA_READ = process::self();                   // Create DMA_READ process tracker
-                AXIM_To_FIFO_stimulus();
-            end
-            begin
-                // FIFO_READ = process::self();                  // Create FIFO_READ process tracker
-                AXIM_To_FIFO_monitor();
-            end
-            begin : TIMEOUT
-                // Timeout logic can be added here if needed
-                #100us; // Example timeout after 100us
-                $display("axim_to_fifo_tb: Timeout reached, terminating testbench.");  
-                $finish(); // Terminate testbench
-            end
-        join
+        axi_rstn = 1'b0;
+        repeat(20) @(posedge axi_clk);
+        axi_rstn = 1'b1;
+        repeat(20) @(posedge axi_clk);
+        $display("[INFO] Reset deasserted @%0t ns", $realtime);
 
+        // ------------------------------------------------------------------
+        // T1: Verify FIFO is empty after reset
+        // ------------------------------------------------------------------
+        $display("--- T1: Verify FIFO empty after reset ---");
+        @(posedge axi_clk);
+        if (fifo_empty !== 1'b1) begin
+            $display("[FAIL] T1_fifo_empty: FIFO not empty after reset");
+            fail_count = fail_count + 1;
+        end else begin
+            $display("[PASS] T1_fifo_empty");
+            pass_count = pass_count + 1;
+        end
 
-        // DMA_READ.kill(); // Terminate DMA_READ process
-        // FIFO_READ.kill(); // Terminate FIFO_READ process
+        // ------------------------------------------------------------------
+        // Pre-load BRAM via hierarchical assignment
+        // ------------------------------------------------------------------
+        $display("[INFO] Pre-loading BRAM with test pattern...");
+        for (i = 0; i < N_BEATS; i = i + 1) begin
+            expected[i] = {32'hC0DE0000 | i[31:0], 32'hDADA0000 | i[31:0]};
+            u_bram.u_SimpleDualPortMemory.mem[i] = expected[i];
+        end
+        $display("[INFO] BRAM pre-load complete.");
 
-        #10us;
-        $finish();
+        // ------------------------------------------------------------------
+        // T2: DMA read N_BEATS beats, drain FIFO, compare each word
+        // ------------------------------------------------------------------
+        $display("--- T2: DMA read burst -> FIFO drain/compare ---");
+        @(posedge axi_clk);
+        dma_read_addr   <= 12'h000;
+        dma_read_length <= N_BEATS - 1;
+        @(posedge axi_clk);
+        dma_read_start  <= 1'b1;
+        @(posedge axi_clk);
+        dma_read_start  <= 1'b0;
+
+        // Wait for DMA to finish
+        @(posedge axi_clk);
+        while (dma_read_busy) @(posedge axi_clk);
+        repeat(20) @(posedge axi_clk);
+
+        // Drain FIFO and compare
+        for (i = 0; i < N_BEATS; i = i + 1) begin
+            @(posedge axi_clk);
+            while (fifo_empty) @(posedge axi_clk);
+            fifo_rena = 1'b1;
+            @(posedge axi_clk);
+            fifo_rena = 1'b0;
+            check_eq("T2_beat", fifo_rdata, expected[i]);
+        end
+
+        // ------------------------------------------------------------------
+        // Summary
+        // ------------------------------------------------------------------
+        $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
+        if (fail_count == 0) $display("[TEST] PASSED");
+        else                 $display("[TEST] FAILED");
+        $finish;
     end
+
 endmodule : axim_to_fifo_tb
-                $finish(); // Terminate testbench
-            end
-        join
-
-
-        // DMA_READ.kill(); // Terminate DMA_READ process
-        // FIFO_READ.kill(); // Terminate FIFO_READ process
-
-        #10us;
-        $finish();
-    end
-endmodule : axim_to_fifo_tb
+`default_nettype wire
