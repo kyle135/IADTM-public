@@ -161,7 +161,7 @@ module fpga_top
     // Heartbeat                            //-------------------------------------------
     reg  [ 26:0] heartbeat_cnt = 0;         // ~0.75 Hz heartbeat for LED status
     //-----------------------------------------------------------------------------------
-    // Internal Signals — CPU Complex (mips32_1x4)
+    // Internal Signals — CPU Complex (mips32_1x4, 2 cores)
     //-----------------------------------------------------------------------------------
     wire        cpu_clk;                    // CPU clock (MMCM 100 MHz, independent of MIG)
     wire        cpu_rstn;                   // CPU reset, active low
@@ -812,8 +812,7 @@ module fpga_top
     mips32_1x4 #(
         //-------------------------------//--------------------------------------------------
         // Parameters                    // Descriptions
-        //-------------------------------//--------------------------------------------------
-        .A  ( 32 ),                     // AHB address width
+        //-------------------------------//--------------------------------------------------        .NUM_CORES  (  2 ),             // 2 cores (XC7K70T target)        .A  ( 32 ),                     // AHB address width
         .D  ( 32 ),                     // AHB data width
         .O  (  5 )                      // GPR / coprocessor register address width
     ) u_cpu (
