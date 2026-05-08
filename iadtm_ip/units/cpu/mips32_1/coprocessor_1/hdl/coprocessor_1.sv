@@ -134,7 +134,7 @@ module coprocessor_1
     input  wire [O-1:0]  cp1_addr,           // FPR address (instr[15:11], 5 bits)
     input  wire [D-1:0]  cp1_wdata,          // FPR write data (GPR[rt] forwarded)
     output logic [D-1:0] cp1_rdata,          // FPR read data → write-back mux (MFC1)
-    output logic         cp1_ready,          // CP1 result ready (always 1 — 1-cycle latency)
+    output logic         cp1_ready,          // CP1 result ready (low for FPU_LATENCY-1 cycles during FP arithmetic)
     output logic         cp1_usable,         // CP1 available (Status.CU1 — always 1 for now)
     //---------------------------------------//------------------------------------------
     // Control-Register Interface (CFC1/CTC1)// Description(s)
@@ -191,6 +191,19 @@ module coprocessor_1
     wire fp_is_arith = cp1_fp_en && (
         (cp1_fp_op == FP_ADD) || (cp1_fp_op == FP_SUB) ||
         (cp1_fp_op == FP_MUL) || (cp1_fp_op == FP_DIV));
+
+    //-----------------------------------------------------------------------------------
+    // FPU Multi-Cycle Latency Control
+    //
+    //   The combinatorial FPU (add/sub/mul/div in parallel) has ~109 ns of logic
+    //   depth, exceeding the 10 ns cpu_clk period by ~11x.  A set_multicycle_path
+    //   -setup 11 constraint in the XDC allows 110 ns for fp_result to settle.
+    //   cp1_ready goes low for FPU_LATENCY-1 cycles after an FP op is issued,
+    //   stalling the pipeline so fpr[] operands remain stable for all 11 cycles.
+    //-----------------------------------------------------------------------------------
+    localparam integer FPU_LATENCY = 11;       // must match XDC set_multicycle_path
+    logic [3:0] fp_cyc;                        // countdown: 0 = idle/ready
+    wire        fp_issued = fp_is_arith && cp1_ready; // first cycle of new FP op
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation — floating_point (IEEE 754 SP arithmetic unit)
@@ -308,9 +321,19 @@ module coprocessor_1
             fcsr       <= '0;
             cp1_ready  <= 1'b1;
             cp1_usable <= 1'b1;
+            fp_cyc     <= '0;
         end else begin
-            cp1_ready  <= 1'b1;
             cp1_usable <= 1'b1;
+            // FPU latency counter: count down FPU_LATENCY-1 cycles after FP op issued
+            if (fp_issued) begin
+                fp_cyc    <= FPU_LATENCY[3:0] - 4'd2; // count (FPU_LATENCY-2)..0
+                cp1_ready <= 1'b0;
+            end else if (fp_cyc != '0) begin
+                fp_cyc    <= fp_cyc - 4'd1;
+                cp1_ready <= (fp_cyc == 4'd1);
+            end else begin
+                cp1_ready <= 1'b1;
+            end
 
             // ── MTC1: GPR → FPR ────────────────────────────────────────────────
             if (cp1_en && cp1_we)
