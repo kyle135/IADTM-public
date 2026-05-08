@@ -36,7 +36,7 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 
 | Block | Module | Location |
 |-------|--------|----------|
-| 4× MIPS32 5-stage core + AHB arbiter | `mips32_1x4` | `iadtm_ip/units/cpu/mips32_1x4/` |
+| 4× MIPS32 5-stage core + AHB arbiter | `mips32_1x2` | `iadtm_ip/units/cpu/mips32_1x2/` |
 | Peripheral subsystem (GPIO, UART0, Timer0) | `periph_top` | `iadtm_ip/units/ahb/periph_top/` |
 | UART1 (AXI4-MM slave) | `axim_uart` | `iadtm_ip/units/axim/axim_uart/` |
 | SRAM interface controller | `sram_memory_interface` | `iadtm_ip/units/axim/axim_sram/` |
@@ -53,7 +53,7 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 ### Bus Topology
 
 ```
-mips32_1x4
+mips32_1x2
   ├── i_* (I-bus, AHB-Lite)  ──► ddr_arb ──► DDR2 controller ──► DDR2 DRAM
   ├── d_* (D-bus, AHB-Lite)  ──► ddr_arb
   └── p_* (P-bus, AHB-Lite)  ──► periph_top (GPIO / UART0 / Timer0)
@@ -145,7 +145,7 @@ Hierarchy cell count (including submodules):
 | Block | Cells (incl. sub) | Notes |
 |-------|------------------:|-------|
 | `asic_top` (entire flat) | 285,422 | |
-| `mips32_1x4` | 2 × 890 = 1,780 local; see below | 2× MIPS32 cores |
+| `mips32_1x2` | 2 × 890 = 1,780 local; see below | 2× MIPS32 cores |
 | ↳ `mips32_1` per core | 890 | |
 | ↳↳ `coprocessor_0/1` | 3,164 each | CP0 (MMU/exception) |
 | ↳↳ `alu` | 1,401 | |

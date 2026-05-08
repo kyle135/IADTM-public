@@ -118,7 +118,7 @@ endmodule : pcie_endpoint
 //=======================================================================================
 // ahb_direct_mapped_cache — Direct-mapped write-back cache with AHB-Lite ports
 // Blackboxed: internal implementation uses packed structs unsupported by Yosys 0.63.
-// Two instances in mips32_1x4: u_i_cache (instruction) and u_d_cache (data).
+// Two instances in mips32_1x2: u_i_cache (instruction) and u_d_cache (data).
 //=======================================================================================
 (* blackbox *)
 module ahb_direct_mapped_cache #(
