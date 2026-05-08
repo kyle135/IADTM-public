@@ -9,7 +9,7 @@
 // Dependencies:
 
 //---------------------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module alu_add_subtract
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions

@@ -27,7 +27,7 @@
 //              signed_unsigned overflow detection — `co` is always the
 //              raw (unsigned) carry-out from the MSB position.
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module block_carry_look_ahead_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions

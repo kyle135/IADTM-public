@@ -6,7 +6,7 @@ package direct_mapped_cache_controller_pkg;
     // ── Configurable parameters ───────────────────────────────────────────────
     parameter int ADDR_WIDTH     = 32;   // CPU address bus width
     parameter int DATA_WIDTH     = 32;   // word size (bits); must equal CPU data bus width
-    parameter int NUM_LINES      = 16;   // number of cache sets; must be a power of 2
+    parameter int NUM_LINES      = 4;    // number of cache sets; must be a power of 2
     parameter int WORDS_PER_LINE = 4;    // words per cache line; must be a power of 2
 
     // ── Derived address field widths ──────────────────────────────────────────
