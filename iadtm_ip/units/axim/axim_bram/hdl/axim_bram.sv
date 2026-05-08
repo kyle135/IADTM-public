@@ -102,6 +102,7 @@ module axim_bram
     typedef enum int {
         AXI_READ_RESET,     // Reset state for read operations
         AXI_READ_IDLE,      // Idle state for read operations
+        AXI_READ_WAIT,      // One-cycle wait for synchronous BRAM read latency
         AXI_READ_DATA       // Read data channel state
     } axi_rstate_t;
     //-----------------------------------------------------------------------------------
@@ -154,9 +155,19 @@ module axim_bram
                 s_axim_rvalid = 1'b0;                   // Read response valid signal
                 // State Machine                        //-------------------------------
                 if (s_axim_arvalid)                     //
-                    rstate_c = AXI_READ_DATA;           //
+                    rstate_c = AXI_READ_WAIT;           // Insert BRAM latency cycle
                 else                                    //
                     rstate_c = AXI_READ_IDLE;           //
+            end                                         //
+            AXI_READ_WAIT: begin                        // One-cycle BRAM read latency wait
+                // AXI Read Address Channel             //-------------------------------
+                s_axim_arready  = 1'b0;                 //
+                // AXI Read Data/Response Channel       //-------------------------------
+                s_axim_rdata    = {AXD{1'b0}};          // Data not valid yet
+                s_axim_rresp    = 2'b00;                //
+                s_axim_rvalid   = 1'b0;                 // Not valid while waiting
+                // State Machine                        //-------------------------------
+                rstate_c = AXI_READ_DATA;               // BRAM data ready next cycle
             end                                         //
             AXI_READ_DATA: begin                        //
                 // AXI Read Address Channel             //-------------------------------
@@ -166,12 +177,16 @@ module axim_bram
                 s_axim_rresp = 2'b00;                   // Read response OKAY
                 s_axim_rvalid = 1'b1;                   // Read response valid signal
                 if (s_axim_rready & rd_burst_cnt == {AXL{1'b0}}) begin
-                    // State Machine                    //-------------------------------
-                    rstate_c = AXI_READ_RESET;          // Stay in AXI_READ_IDLE if no read start signal                
+                    // Last beat accepted                //------------------------------
+                    rstate_c = AXI_READ_RESET;          //
+                end                                     //
+                else if (s_axim_rready) begin           //
+                    // Mid-burst beat accepted: wait for BRAM latency before next beat
+                    rstate_c = AXI_READ_WAIT;           //
                 end                                     //
                 else begin                              //
-                    // State Machine                    //-------------------------------
-                    rstate_c = AXI_READ_DATA;           // Stay in AXI_READ_IDLE if no read start signal                
+                    // Master not ready, hold           //-------------------------------
+                    rstate_c = AXI_READ_DATA;           //
                 end                                     //
             end                                         //
             default: begin                              // The Oh-Crap state.
@@ -395,20 +410,19 @@ module axim_bram
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Direction, size and descriptions
         //-----------------------------------------//------------------------------------
-        .clk            ( s_axim_clk            ), // Write clock
-        .rstn           ( s_axim_rstn           ), // Write reset (active-low)
+        .i_clk          ( s_axim_clk            ), // Write clock
         //-----------------------------------------//------------------------------------
         // Write Port Signals                      // Direction, size and descriptions
         //-----------------------------------------//------------------------------------
-        .wadr           ( bram_wr_addr          ), // Write address
-        .wena           ( |bram_wr_en           ), // Write enable signal
-        .wdat           ( bram_wr_data          ), // Write data
+        .i_wadr         ( bram_wr_addr          ), // Write address
+        .i_wena         ( |bram_wr_en           ), // Write enable signal
+        .i_wdat         ( bram_wr_data          ), // Write data
         //-----------------------------------------//------------------------------------
-        // Write Port Signals                      // Direction, size and descriptions
+        // Read Port Signals                       // Direction, size and descriptions
         //-----------------------------------------//------------------------------------        
-        .radr           ( bram_rd_addr          ), // Read address
-        .rena           ( 1'b1                  ), // Read enable signal
-        .rdat           ( bram_rd_data          ));// Read data
+        .i_radr         ( bram_rd_addr          ), // Read address
+        .i_rena         ( 1'b1                  ), // Read enable signal
+        .o_rdat         ( bram_rd_data          ));// Read data
 
 endmodule
 `default_nettype wire
