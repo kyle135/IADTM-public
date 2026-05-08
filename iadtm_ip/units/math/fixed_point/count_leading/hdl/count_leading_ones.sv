@@ -14,7 +14,7 @@
 //  Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 //  Date:        2025-08-08
 //---------------------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module count_leading_ones                 //
 #(  //----------------------------------//-------------------------------------
     // Parameter(s)                     // Descriptions

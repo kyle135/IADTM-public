@@ -30,7 +30,7 @@
 //
 // Date:        2025-08-08
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module fixed_point_shift_rotate
 #(  //----------------------------------//-------------------------------------
     // Parameter(s)                     // Descriptions

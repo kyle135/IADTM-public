@@ -17,7 +17,7 @@
 //              Area:     2*D full_add cells + NUM_BLOCKS 2:1 muxes.
 //              Default:  B = 4.
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module carry_select_add
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions

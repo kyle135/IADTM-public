@@ -14,7 +14,7 @@
 // · BitWiseXNOR.sv
 // · BitWiseXOR.sv
 //-----------------------------------------------------------------------------
-`default_nettype none
+`default_nettype wire
 module alu_logical
 #(  //----------------------------------//-------------------------------------
     // Parameters                       // Description(s)
