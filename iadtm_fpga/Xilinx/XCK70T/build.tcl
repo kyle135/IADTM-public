@@ -64,9 +64,11 @@ proc run_target {project_file action} {
     }
     bit {
       reset_run synth_1
+      set_property strategy Flow_AreaOptimized_high [get_runs synth_1]
       launch_runs synth_1
       wait_on_run synth_1
       reset_run impl_1
+      set_property strategy Flow_AreaOptimized_high [get_runs impl_1]
       set_property STEPS.PLACE_DESIGN.TCL.PRE \
           [list [file join $script_dir disable_lut_drc.tcl]] [get_runs impl_1]
       launch_runs impl_1 -to_step write_bitstream
