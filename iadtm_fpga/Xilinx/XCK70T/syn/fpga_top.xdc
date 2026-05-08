@@ -294,6 +294,22 @@ set_false_path -from [get_ports uart0_rxd]
 set_false_path -to   [get_ports uart0_txd]
 
 ## ============================================================
+## FPU Multi-Cycle Path (coprocessor_1 / floating_point)
+##
+## The combinatorial IEEE 754 SP FPU (add/sub/mul/div in parallel) has
+## ~109 ns of logic depth — ~11× the 10 ns cpu_clk period.  FPU_LATENCY=11
+## in coprocessor_1.sv stalls the pipeline for 10 cycles after each FP op
+## so the operand registers remain stable for the full 11-cycle window.
+## These constraints match that architectural guarantee.
+## ============================================================
+set_multicycle_path -setup 11 \
+    -from [get_cells -hierarchical -filter {NAME =~ "*/coprocessor_1/fpr_reg[*][*]"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*/coprocessor_1/fpr_reg[*][*]"}]
+set_multicycle_path -hold  10 \
+    -from [get_cells -hierarchical -filter {NAME =~ "*/coprocessor_1/fpr_reg[*][*]"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*/coprocessor_1/fpr_reg[*][*]"}]
+
+## ============================================================
 ## End of constraints
 ## ============================================================
 
