@@ -17,66 +17,49 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module avalon_memory_mapped
-#(  //--------------------------------------//------------------------------------------
-    // Parameter(s)                         // Description(s)
-    //--------------------------------------//------------------------------------------
-    parameter int AW      = 4,              // Address width — 2**AW word registers
-    parameter int DW      = 32,             // Data width in bits
-    parameter int LATENCY = 1               // Fixed read latency (1 or 2)
-)  (//--------------------------------------//------------------------------------------
-    // Global Signals                       // Description(s)
-    //--------------------------------------//------------------------------------------
-    input  wire           clk,              // Clock
-    input  wire           reset,            // Synchronous reset (active high)
-    //--------------------------------------//------------------------------------------
-    // Avalon-MM Slave                      // Description(s)
-    //--------------------------------------//------------------------------------------
-    input  wire [AW-1:0]  address,          // Byte address (word-aligned expected)
-    input  wire           read,             // Read request
-    input  wire           write,            // Write request
-    input  wire [DW-1:0]  writedata,        // Write data
-    input  wire [DW/8-1:0] byteenable,      // Byte enables (write only)
-    output reg  [DW-1:0]  readdata,         // Read data (valid LATENCY cycles after read)
-    output reg            readdatavalid,    // Read data valid qualifier
-    output wire           waitrequest       // Back-pressure (0 = always ready)
+#(  parameter integer AW      = 4,
+    parameter integer DW      = 32,
+    parameter integer LATENCY = 1
+)  (input  wire           clk,
+    input  wire           reset,
+    input  wire [AW-1:0]  address,
+    input  wire           read,
+    input  wire           write,
+    input  wire [DW-1:0]  writedata,
+    input  wire [DW/8-1:0] byteenable,
+    output reg  [DW-1:0]  readdata,
+    output reg            readdatavalid,
+    output wire           waitrequest
 );
 
-    //-----------------------------------------------------------------------------------
-    // Internal register file: 2**AW locations of DW-bit words
-    //-----------------------------------------------------------------------------------
-    localparam int NREGS = 1 << AW;
+    localparam integer NREGS = 1 << AW;
 
     reg [DW-1:0] regs [0:NREGS-1];
 
-    //-----------------------------------------------------------------------------------
-    // waitrequest: this slave is always ready
-    //-----------------------------------------------------------------------------------
     assign waitrequest = 1'b0;
 
-    //-----------------------------------------------------------------------------------
     // Write port
-    //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk) begin : WRITE_PORT
+    integer wr_i;
+    integer wr_b;
+    always @(posedge clk) begin
         if (reset) begin
-            for (int i = 0; i < NREGS; i++) regs[i] <= '0;
+            for (wr_i = 0; wr_i < NREGS; wr_i = wr_i + 1)
+                regs[wr_i] <= {DW{1'b0}};
         end else if (write) begin
-            for (int b = 0; b < DW/8; b++) begin
-                if (byteenable[b])
-                    regs[address][b*8 +: 8] <= writedata[b*8 +: 8];
+            for (wr_b = 0; wr_b < DW/8; wr_b = wr_b + 1) begin
+                if (byteenable[wr_b])
+                    regs[address][wr_b*8 +: 8] <= writedata[wr_b*8 +: 8];
             end
         end
-    end : WRITE_PORT
+    end
 
-    //-----------------------------------------------------------------------------------
-    // Read port (fixed latency = LATENCY cycles)
-    // LATENCY == 1: register address once; LATENCY == 2: two-stage pipeline
-    //-----------------------------------------------------------------------------------
+    // Read port
     generate
         if (LATENCY == 1) begin : GEN_LAT1
-            always_ff @(posedge clk) begin
+            always @(posedge clk) begin
                 readdatavalid <= 1'b0;
                 if (reset) begin
-                    readdata      <= '0;
+                    readdata      <= {DW{1'b0}};
                     readdatavalid <= 1'b0;
                 end else if (read) begin
                     readdata      <= regs[address];
@@ -86,11 +69,11 @@ module avalon_memory_mapped
         end else begin : GEN_LAT2
             reg            rd_pipe;
             reg [DW-1:0]   rd_data_pipe;
-            always_ff @(posedge clk) begin
+            always @(posedge clk) begin
                 if (reset) begin
                     rd_pipe       <= 1'b0;
-                    rd_data_pipe  <= '0;
-                    readdata      <= '0;
+                    rd_data_pipe  <= {DW{1'b0}};
+                    readdata      <= {DW{1'b0}};
                     readdatavalid <= 1'b0;
                 end else begin
                     rd_pipe       <= read;
