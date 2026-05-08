@@ -21,7 +21,7 @@ Current RTL (`hdl/coprocessor_0.sv`) is a **MIPS32r2-addressed sparse register f
 
 - 8-bit `{rd[4:0], sel[2:0]}` composite address (`cp0_addr`) per MIPS32r2 §6.1.
 - Sparse named-field register file containing the architecturally distinct slots actually used by the core: Index, Random, EntryLo0, Wired, Count, EntryHi, Compare, Status, IntCtl, Cause, EPC, EBase. Unimplemented `{rd, sel}` pairs read as zero and silently absorb writes (PRA §6.1).
-- `CORE_ID` parameter wired to the read-only `EBase[CPUNum]` field; `mips32_1x4` overrides it per core (0..3) so SMP boot code can identify which physical core it runs on.
+- `CORE_ID` parameter wired to the read-only `EBase[CPUNum]` field; `mips32_1x2` overrides it per core (0..3) so SMP boot code can identify which physical core it runs on.
 - TLB management outputs (`tlb_we`, `tlb_index`, `tlb_entry_hi`, `tlb_entry_lo`, `tlb_asid`) drive the `u_immu`/`u_dmmu` instances in response to `TLBWI` (uses `Index`) and `TLBWR` (uses `Random`, then HW-decrements).
 - Reset behavior: `Random[13:8] = N-1`, `Status[BEV] = 1` (boot vectors in `BFC0_xxxx`), all other architectural state cleared.
 - Always-ready response (`cp0_ready = 1`) and always-usable indicator (`cp0_usable = 1`) — no privilege check yet.

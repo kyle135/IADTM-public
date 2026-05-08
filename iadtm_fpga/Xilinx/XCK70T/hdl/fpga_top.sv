@@ -161,7 +161,7 @@ module fpga_top
     // Heartbeat                            //-------------------------------------------
     reg  [ 26:0] heartbeat_cnt = 0;         // ~0.75 Hz heartbeat for LED status
     //-----------------------------------------------------------------------------------
-    // Internal Signals — CPU Complex (mips32_1x4, 2 cores)
+    // Internal Signals — CPU Complex (mips32_1x2, 2 cores)
     //-----------------------------------------------------------------------------------
     wire        cpu_clk;                    // CPU clock (MMCM 100 MHz, independent of MIG)
     wire        cpu_rstn;                   // CPU reset, active low
@@ -205,7 +205,7 @@ module fpga_top
     wire [31:0] gpio_in;                        // GPIO input data
     wire        timer0_irq;                     // Timer0 interrupt → cpu_irq → CPU CP0
     wire        uart0_irq;                      // UART0 RX interrupt → cpu_irq → CPU CP0
-    wire [  5:0] cpu_irq;                       // hw_irq bus from periph_top to mips32_1x4
+    wire [  5:0] cpu_irq;                       // hw_irq bus from periph_top to mips32_1x2
     assign gpio_in = 32'd0;                     // No GPIO pads connected yet
     // uart0_txd and uart0_rxd are top-level ports — see port list above
 
@@ -748,7 +748,7 @@ module fpga_top
     );
 
     // Peripheral Subsystem (AHB slave on CPU p_* port)
-    // Address window: 0x1000_0000..0x1000_FFFF (64 KB, decoded inside mips32_1x4)
+    // Address window: 0x1000_0000..0x1000_FFFF (64 KB, decoded inside mips32_1x2)
     periph_top #(
         //-------------------------------//--------------------------------------------------
         // Parameters                    // Descriptions
@@ -805,11 +805,11 @@ module fpga_top
     );
 
     // 4-core MIPS32 CPU Complex
-    // Memory map (data bus decoder, inside mips32_1x4):
+    // Memory map (data bus decoder, inside mips32_1x2):
     //   0x1FC0_0000..0x1FC0_FFFF  Boot ROM    64 KB (boot_rom.hex — UART banner + DDR probe)
     //   0x1000_0000..0x1000_FFFF  Peripherals 64 KB (p_* port)
     //   0x8000_0000..0x8FFF_FFFF  DDR2       256 MB (d_* port → AHB-to-MIG bridge)
-    mips32_1x4 #(
+    mips32_1x2 #(
         //-------------------------------//--------------------------------------------------
         // Parameters                    // Descriptions
         //-------------------------------//--------------------------------------------------        .NUM_CORES  (  2 ),             // 2 cores (XC7K70T target)        .A  ( 32 ),                     // AHB address width

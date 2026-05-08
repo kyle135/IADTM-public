@@ -1,4 +1,4 @@
-# mips32_1x4 — Quad-Core MIPS32 CPU Complex
+# mips32_1x2 — Quad-Core MIPS32 CPU Complex
 
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
@@ -10,8 +10,8 @@
 
 | Rev | Date | Author | Description |
 | --- | ---------- | ------ | ----------- |
-| 0.1 | 2026-04-06 | Kyle D. Gilsdorf | Initial quad-core complex: `mips32_1x4`, `ahb_arbiter`, `ahb_decoder`, `ahb_to_mig`, `quad_mips32_soc` stubs added |
-| 0.2 | 2026-04-06 | Kyle D. Gilsdorf | `mips32_1x4` top-level completed: 4× `mips32_1` cores, I-bus arbiter, D-bus arbiter, AHB decoder, boot ROM stub, peripheral and DDR master ports |
+| 0.1 | 2026-04-06 | Kyle D. Gilsdorf | Initial quad-core complex: `mips32_1x2`, `ahb_arbiter`, `ahb_decoder`, `ahb_to_mig`, `quad_mips32_soc` stubs added |
+| 0.2 | 2026-04-06 | Kyle D. Gilsdorf | `mips32_1x2` top-level completed: 4× `mips32_1` cores, I-bus arbiter, D-bus arbiter, AHB decoder, boot ROM stub, peripheral and DDR master ports |
 | 0.3 | 2026-04-07 | Kyle D. Gilsdorf | Cleanup: removed stale `quad_mips32_soc` skeleton and local `ahb_to_mig`; `ahb_arbiter` migrated to shared `units/ahb/ahb_arbiter` |
 | 0.4 | 2026-04-09 | Kyle D. Gilsdorf | RTL fixes: compound async-reset blocks converted to synchronous for `ex_flush`/`rd_flush` pipeline registers; removed dead `data_phase_sel` stub from `ahb_decoder`; README stale references cleaned up |
 | 0.5 | 2026-04-13 | Kyle D. Gilsdorf | `ahb_arbiter`: fixed `last_grant_r` not saved on idle-bus transition (round-robin continuity bug); `ahb_decoder`: added `clk`/`rstn` ports and `dp_sel` data-phase tracking register — response mux now correctly follows the data phase rather than the address phase |
@@ -31,7 +31,7 @@
    - [Top-Level Interface](#top-level-interface)
    - [Module Hierarchy](#module-hierarchy)
 4. [Module Descriptions](#module-descriptions)
-   - [mips32_1x4](#mips32_1x4)
+   - [mips32_1x2](#mips32_1x2)
    - [ahb_arbiter](#ahb_arbiter)
    - [ahb_decoder](#ahb_decoder)
 5. [Known Issues and Recommendations](#known-issues-and-recommendations)
@@ -42,7 +42,7 @@
 
 ## Overview
 
-`mips32_1x4` is a 4-core MIPS32 CPU complex instantiated as a single synthesisable module. It aggregates four `mips32_1` pipelines, a shared instruction-bus AHB arbiter, a shared data-bus AHB arbiter, and an AHB address decoder exposing a boot ROM slot, a peripheral port, and a DDR data port to the upstream system.
+`mips32_1x2` is a 4-core MIPS32 CPU complex instantiated as a single synthesisable module. It aggregates four `mips32_1` pipelines, a shared instruction-bus AHB arbiter, a shared data-bus AHB arbiter, and an AHB address decoder exposing a boot ROM slot, a peripheral port, and a DDR data port to the upstream system.
 
 The complex is clock-domain isolated: it accepts a single `cpu_clk` that is independent of the DDR memory controller clock and PCIe user clock. All CDC crossings are expected to be handled by the upstream system-level arbiter or AXI/AHB bridges.
 
@@ -53,14 +53,14 @@ The complex is clock-domain isolated: it accepts a single `cpu_clk` that is inde
 ## Directory Structure
 
 ```text
-mips32_1x4/
+mips32_1x2/
 ├── hdl/
-│   ├── mips32_1x4.sv          ← CPU complex top-level (this unit)
+│   ├── mips32_1x2.sv          ← CPU complex top-level (this unit)
 │   ├── ahb_decoder.sv         ← AHB-Lite address decoder (3 slaves)
 │   └── (arbiter now reused from units/ahb/ahb_arbiter)
 ├── syn/
 │   ├── run_synth.sh           ← sv2v → yosys synthesis driver
-│   └── mips32_1x4.ys          ← Yosys batch synthesis script
+│   └── mips32_1x2.ys          ← Yosys batch synthesis script
 └── README.md
 ```
 
@@ -70,7 +70,7 @@ mips32_1x4/
 
 ### System Context
 
-`mips32_1x4` sits between the four MIPS32 cores and the upstream system-level interconnect (e.g., `fpga_top.sv` on the XCK70T). The upstream is responsible for:
+`mips32_1x2` sits between the four MIPS32 cores and the upstream system-level interconnect (e.g., `fpga_top.sv` on the XCK70T). The upstream is responsible for:
 
 1. Combining the CPU complex instruction port (`i_*`) with the PCIe AHB master through a second-level arbiter to reach DDR.
 2. Combining the CPU complex data DDR port (`d_*`) likewise.
@@ -83,7 +83,7 @@ mips32_1x4/
   │                                                                                    │
   │   ┌──────────────────┐  i_*    ┌──────────────────┐      ┌───────────────────┐    │
   │   │                  │ ──────► │  System I/D-bus  │      │    MIG DDR2       │    │
-  │   │  mips32_1x4      │  d_*    │  Arbiter (future)│ ───► │   Controller      │    │
+  │   │  mips32_1x2      │  d_*    │  Arbiter (future)│ ───► │   Controller      │    │
   │   │  (this unit)     │ ──────► │  + PCIe AHB      │      └───────────────────┘    │
   │   │                  │  p_*    │  master           │                               │
   │   │                  │ ──────►  └──────────────────┘                               │
@@ -93,14 +93,14 @@ mips32_1x4/
   │                                                                                    │
   │   ┌──────────────────┐                                                             │
   │   │   PCIe Gen2 x4   │ ──────────────────────────────────────────► DDR only       │
-  │   └──────────────────┘ (bypasses mips32_1x4 entirely)                             │
+  │   └──────────────────┘ (bypasses mips32_1x2 entirely)                             │
   └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Internal Block Diagram
 
 ```text
-                               mips32_1x4
+                               mips32_1x2
   ┌──────────────────────────────────────────────────────────────────────┐
   │                                                                      │
   │  ┌───────────┐  i_HSEL/HADDR/...   ┌────────────────────┐           │
@@ -135,7 +135,7 @@ mips32_1x4/
 
 ### Memory Map
 
-The AHB decoder inside `mips32_1x4` implements the following data-bus address map (configurable via parameters):
+The AHB decoder inside `mips32_1x2` implements the following data-bus address map (configurable via parameters):
 
 | Address Range | Size | Target | Port |
 | ------------- | ---- | ------ | ---- |
@@ -143,7 +143,7 @@ The AHB decoder inside `mips32_1x4` implements the following data-bus address ma
 | `0x1000_0000` .. `0x1000_FFFF` | 64 KB | Peripherals | `p_*` (external) |
 | `0x8000_0000` .. `0x8FFF_FFFF` | 256 MB | DDR2 | `d_*` (external) |
 
-The **instruction bus** (`i_*`) is not decoded internally — it exits `mips32_1x4` as a single AHB master and is expected to reach DDR via the upstream system arbiter (all instruction fetches resolve to the DDR region after the boot ROM is copied to DRAM or BRAM at boot time, or via PC-relative boot ROM aliased at `0x1FC0_0000`).
+The **instruction bus** (`i_*`) is not decoded internally — it exits `mips32_1x2` as a single AHB master and is expected to reach DDR via the upstream system arbiter (all instruction fetches resolve to the DDR region after the boot ROM is copied to DRAM or BRAM at boot time, or via PC-relative boot ROM aliased at `0x1FC0_0000`).
 
 > **Known Gap:** The MIPS32 reset vector is `0x1FC0_0000` (kseg1, uncached). This address range is not currently mapped in the decoder. See [Known Issues](#known-issues-and-recommendations).
 
@@ -178,12 +178,12 @@ All signals crossing from `cpu_clk` to `mig_ui_clk` must be synchronized upstrea
 
 ### Top-Level Interface
 
-**Module:** `mips32_1x4` — **File:** `hdl/mips32_1x4.sv`
+**Module:** `mips32_1x2` — **File:** `hdl/mips32_1x2.sv`
 
 ```text
                             ┌──────────────────────────────────────┐
         cpu_clk   ─────────►│                                      │
-        cpu_rstn  ─────────►│            mips32_1x4                │
+        cpu_rstn  ─────────►│            mips32_1x2                │
                             │                                      │
   i_HRDATA[31:0] ──────────►│  Instruction-bus                     ├──► i_HSEL
         i_HREADY ──────────►│  AHB master                         ├──► i_HWRITE
@@ -212,7 +212,7 @@ All signals crossing from `cpu_clk` to `mig_ui_clk` must be synchronized upstrea
 ### Module Hierarchy
 
 ```text
-mips32_1x4
+mips32_1x2
 ├── gen_core[0].u_core    mips32_1        Core 0 — full MIPS32 pipeline
 ├── gen_core[1].u_core    mips32_1        Core 1
 ├── gen_core[2].u_core    mips32_1        Core 2
@@ -229,7 +229,7 @@ mips32_1x4
 
 ## Module Descriptions
 
-### `mips32_1x4`
+### `mips32_1x2`
 
 The CPU complex top-level. Instantiates four `mips32_1` cores in a `generate` loop, connects per-core `i_*` signals to the instruction arbiter and per-core `d_*` signals to the data arbiter. The boot ROM stub returns `32'h0000_0000` (NOP: `sll $0,$0,0`) with `HREADY=1` for any access in the boot ROM window.
 
@@ -289,9 +289,9 @@ All address-phase signals (`HWRITE`, `HTRANS`, `HSIZE`, `HADDR`, `HWDATA`) are b
 
 ### CRITICAL — MIPS32 Reset Vector `0x1FC0_0000` Not Mapped in Data Decoder
 
-**File:** `hdl/mips32_1x4.sv` (via `ahb_decoder`)
+**File:** `hdl/mips32_1x2.sv` (via `ahb_decoder`)
 
-The MIPS32 architectural reset vector is `0x1FC0_0000` (kseg1, uncached boot ROM). The data bus decoder in `mips32_1x4` maps boot ROM at `0x0000_0000`. All instruction fetches go through the `i_*` instruction AHB port (not the data decoder), so instruction fetch at reset is not affected. However, any data-bus access to the `0x1FC0_0000` region (e.g., reading constants from the boot ROM via `LW`) will miss all decoder slaves, result in a default `HREADY=1` with `HRDATA=0`, and return silently incorrect data.
+The MIPS32 architectural reset vector is `0x1FC0_0000` (kseg1, uncached boot ROM). The data bus decoder in `mips32_1x2` maps boot ROM at `0x0000_0000`. All instruction fetches go through the `i_*` instruction AHB port (not the data decoder), so instruction fetch at reset is not affected. However, any data-bus access to the `0x1FC0_0000` region (e.g., reading constants from the boot ROM via `LW`) will miss all decoder slaves, result in a default `HREADY=1` with `HRDATA=0`, and return silently incorrect data.
 
 - **Recommendation:** Remap `BOOT_BASE` to `0x1FC0_0000` for the data decoder, or add a second decoder slave window at `0x1FC0_0000..0x1FC0_FFFF` for a proper kseg1 boot alias. The instruction port should separately have a kseg1 entry in the upstream system arbiter/decoder routing.
 
@@ -299,7 +299,7 @@ The MIPS32 architectural reset vector is `0x1FC0_0000` (kseg1, uncached boot ROM
 
 ### HIGH — Boot ROM Is a Stub Returning NOP
 
-**File:** `hdl/mips32_1x4.sv`
+**File:** `hdl/mips32_1x2.sv`
 
 ```systemverilog
 assign w_boot_HRDATA = {D{1'b0}};  // NOP / SLL $0,$0,0
@@ -316,7 +316,7 @@ All boot ROM accesses silently return `32'h0000_0000`. The CPU will execute an i
 
 All three AHB master ports (`i_*`, `d_*`, `p_*`) are synchronous to `cpu_clk`. The upstream system must cross these to the appropriate clock domain before they reach the MIG UI interface (`mig_ui_clk`) or the PCIe user logic clock.
 
-- **Recommendation:** Insert an AHB asynchronous bridge (or AHB-to-AXI + AXI CDC) between `mips32_1x4`'s `i_*`/`d_*` ports and the `ahb_to_mig` bridge. Vivado's AXI SmartConnect with async option is the simplest production path.
+- **Recommendation:** Insert an AHB asynchronous bridge (or AHB-to-AXI + AXI CDC) between `mips32_1x2`'s `i_*`/`d_*` ports and the `ahb_to_mig` bridge. Vivado's AXI SmartConnect with async option is the simplest production path.
 
 ---
 
@@ -352,17 +352,17 @@ Only `HTRANS = NONSEQ` (single-beat) and `IDLE` are issued by the `mips32_1` cor
 
 ### LOW — Peripheral Port Has No HPROT Forwarded
 
-**File:** `hdl/mips32_1x4.sv`
+**File:** `hdl/mips32_1x2.sv`
 
-The `p_*` peripheral port does not expose `p_HPROT`. The `ahb_decoder` forwards `HPROT` to slave 1's slave port internally, but the `mips32_1x4` module port list does not include a `p_HPROT` output. If the peripheral slave needs to distinguish privileged from user-mode accesses, `HPROT` is unavailable.
+The `p_*` peripheral port does not expose `p_HPROT`. The `ahb_decoder` forwards `HPROT` to slave 1's slave port internally, but the `mips32_1x2` module port list does not include a `p_HPROT` output. If the peripheral slave needs to distinguish privileged from user-mode accesses, `HPROT` is unavailable.
 
-- **Recommendation:** Add `output wire [3:0] p_HPROT` to the `mips32_1x4` port list and connect it from the decoder slave 1 `s1_HPROT` (add that port to `ahb_decoder` as well).
+- **Recommendation:** Add `output wire [3:0] p_HPROT` to the `mips32_1x2` port list and connect it from the decoder slave 1 `s1_HPROT` (add that port to `ahb_decoder` as well).
 
 ---
 
 ### LOW — DDR Data Port Has No HPROT Forwarded
 
-Same issue as above for the `d_*` DDR data port — `d_HPROT` is absent from the `mips32_1x4` port list.
+Same issue as above for the `d_*` DDR data port — `d_HPROT` is absent from the `mips32_1x2` port list.
 
 - **Recommendation:** Add `output wire [3:0] d_HPROT` and connect it from the decoder slave 2 output.
 
@@ -370,7 +370,7 @@ Same issue as above for the `d_*` DDR data port — `d_HPROT` is absent from the
 
 ## Build and Synthesis
 
-The `mips32_1x4` complex does not have an HVL testbench at the complex level. Synthesis is the primary build artifact.
+The `mips32_1x2` complex does not have an HVL testbench at the complex level. Synthesis is the primary build artifact.
 
 ### Requirements
 
@@ -392,14 +392,14 @@ The synthesis uses a two-step **sv2v → Yosys** pipeline:
    sv2v               (SystemVerilog → Verilog 2005)
         │
         ▼
-  mips32_1x4_sv2v.v  (single flat Verilog file)
+  mips32_1x2_sv2v.v  (single flat Verilog file)
         │
         ▼
    Yosys              (hierarchy check → generic synth → stat)
         │
-        ├──► mips32_1x4_netlist.v   (gate-level Verilog, no attributes)
-        ├──► mips32_1x4.json        (JSON netlist for downstream tools)
-        └──► mips32_1x4_yosys.log   (synthesis report + area stats)
+        ├──► mips32_1x2_netlist.v   (gate-level Verilog, no attributes)
+        ├──► mips32_1x2.json        (JSON netlist for downstream tools)
+        └──► mips32_1x2_yosys.log   (synthesis report + area stats)
 ```
 
 ### Commands
@@ -407,7 +407,7 @@ The synthesis uses a two-step **sv2v → Yosys** pipeline:
 Run from inside WSL, from the `syn/` directory:
 
 ```bash
-cd iadtm_ip/units/cpu/mips32_1x4/syn
+cd iadtm_ip/units/cpu/mips32_1x2/syn
 bash run_synth.sh
 ```
 
@@ -415,29 +415,29 @@ The script:
 
 1. Collects all math fixed-point and bit-wise helper sources via `find`.
 2. Collects the ordered CPU and AHB source list (packages first, leaves next, top last).
-3. Calls `sv2v` to produce `mips32_1x4_sv2v.v`.
-4. Calls `yosys` inline with `hierarchy -check -top mips32_1x4`, `synth`, `stat`, and writes the two output files.
+3. Calls `sv2v` to produce `mips32_1x2_sv2v.v`.
+4. Calls `yosys` inline with `hierarchy -check -top mips32_1x2`, `synth`, `stat`, and writes the two output files.
 
 Alternatively, run Yosys directly using the batch script (requires sv2v to have been run first separately if the sources contain SV-only constructs):
 
 ```bash
-yosys mips32_1x4.ys
+yosys mips32_1x2.ys
 ```
 
 ### Expected Outputs
 
 | File | Description |
 | ---- | ----------- |
-| `mips32_1x4_sv2v.v` | Flat Verilog 2005 from sv2v (intermediate) |
-| `mips32_1x4_netlist.v` | Post-synthesis gate-level netlist |
-| `mips32_1x4.json` | JSON netlist (compatible with nextpnr, etc.) |
-| `mips32_1x4_yosys.log` | Full Yosys log with `stat` area report |
+| `mips32_1x2_sv2v.v` | Flat Verilog 2005 from sv2v (intermediate) |
+| `mips32_1x2_netlist.v` | Post-synthesis gate-level netlist |
+| `mips32_1x2.json` | JSON netlist (compatible with nextpnr, etc.) |
+| `mips32_1x2_yosys.log` | Full Yosys log with `stat` area report |
 
 ---
 
 ## Parameters
 
-### mips32_1x4 Parameters
+### mips32_1x2 Parameters
 
 | Parameter | Default | Description |
 | --------- | ------- | ----------- |

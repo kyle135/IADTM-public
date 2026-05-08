@@ -79,7 +79,7 @@ IP_BCL_HDL  := $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavior
                $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_or.sv \
                $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xor.sv
 
-# Cache — direct-mapped I$/D$ caches instantiated by mips32_1x4.
+# Cache — direct-mapped I$/D$ caches instantiated by mips32_1x2.
 # Blackboxed in syn/blackbox_stubs.sv because direct_mapped_cache_controller uses
 # packed structs (cache_entry_t) unsupported by Yosys 0.63.
 
