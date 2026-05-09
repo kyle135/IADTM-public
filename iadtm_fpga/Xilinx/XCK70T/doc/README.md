@@ -470,10 +470,7 @@ Before running `make synth`, generate the following IPs in Vivado:
 
 ## 12. Known Issues and Limitations
 
-| Issue | Severity | Status | Notes |
-|-------|----------|--------|-------|
-| PCIe PERST# board pin unknown | Low | Open | XDC stub commented out; physical PERST# pin not traced on board. `pcie_7x_0.sys_rst_n` is now driven by `~sw2` so the board reset button fully resets PCIe, MIG, and MMCM |
-| `sw1` unconnected | Low | **Fixed** | `sw1` (D19) wired to `gpio_in[0]`; read by software via periph_top GPIO INPUT_STATUS register (offset `0x08`) |
-| SFP disabled | Medium | Open | GTX Quad 115 and `gtwizard_0` instantiated but gated off; SFP LEDs driven inactive. Re-enable by uncommenting SFP ports and `gtwizard_0_exdes` in `fpga_top.sv` |
-| PCIe AXI-S CDC | High | **Fixed** | `u_pcie_rx_cdc` and `u_pcie_tx_cdc` (`fifo_asynchronous`, D=73, N=32) properly bridge `bar0_fwd_*` and `bar0_ddr_tx_*` across the `pcie_user_clk` ↔ `cpu_clk` boundary |
-| DDR calibration watchdog | Info | Closed | 27-bit watchdog on `cpu_clk` (~1.34 s) latches `ddr_calib_fail_r`; shown on `led_smd[4]` |
+| Issue | Severity | Notes |
+|-------|----------|-------|
+| PCIe PERST# board pin unknown | Low | XDC stub commented out; physical PERST# pin not traced on board |
+| SFP disabled | Medium | GTX Quad 115 and `gtwizard_0` instantiated but gated off; SFP LEDs driven inactive. Re-enable by uncommenting SFP ports and `gtwizard_0_exdes` in `fpga_top.sv` |
