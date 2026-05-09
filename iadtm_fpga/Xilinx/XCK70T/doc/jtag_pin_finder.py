@@ -1,57 +1,54 @@
 #!/usr/bin/env python3
 """
-jtag_pin_finder.py
-==================
-Two-phase JTAG pin discovery for the HVS HYVISION PCIE-OPT01 (XC7K70T)
-using a Digilent Analog Discovery via the WaveForms SDK (libdwf).
+jtag_pin_finder.py — JTAG pin discovery for HVS HYVISION PCIE-OPT01 (XC7K70T)
+==============================================================================
 
-─────────────────────────────────────────────────────────────────────────────
- *** CRITICAL: READ BEFORE USE ***
+Board connector (from xc7k70t_guide.docx, confirmed by physical inspection):
+  Connector:  6-pin, 1.25 mm pitch, Molex PicoBlade compatible
+  Location:   PCIe bracket (rear I/O panel)
+  Signals:    VCC (3.3 V), GND, TCK, TMS, TDI, TDO  — manufacturer order UNKNOWN
+  Voltage:    3.3 V.  Analog Discovery DIO (3.3 V) is directly compatible.
+              No level-shifter required.
+  Cable:      Adafruit 4926 (1.25 mm 6-pin PicoBlade, ~$1.25) recommended.
+              WARNING: JST PH 2.0 mm does NOT fit — wrong pitch.
 
- The XC7K70T's dedicated JTAG pins (TCK, TMS, TDI, TDO) are powered by
- VCCAUX = 1.8 V.  The Analog Discovery 2 DIO pins drive 3.3 V, which
- exceeds the 2.1 V absolute maximum input voltage on these JTAG pins.
- Driving 3.3 V into unprotected 1.8 V JTAG pins WILL NOT WORK and may
- permanently damage the TAP interface.
+XC7K70T dedicated JTAG pin pull states (when nothing drives them):
+  TCK  → 100 kΩ pull-DOWN to GND  → reads STABLE_LOW
+  TMS  → 100 kΩ pull-UP to VCCIO  → reads STABLE_HIGH
+  TDI  → 100 kΩ pull-UP to VCCIO  → reads STABLE_HIGH
+  TDO  → high-impedance output    → may be STABLE_HIGH, STABLE_LOW, or ACTIVE
+  VCC  → 3.3 V supply rail        → reads STABLE_HIGH  (stable, stiff)
+  GND  → board ground plane       → reads STABLE_LOW   (cannot be overridden)
 
- Before running Phase 2 (active scanning), Phase 1 of this script measures
- the DC voltage on each pin.  If the JTAG header voltage reads ~1.8 V, you
- MUST add a bidirectional level-shifter (e.g. TXS0104, TXB0104) between
- the Analog Discovery DIO and the header, or use a separate 1.8 V-capable
- adapter.
+Phase 1 — Passive characterisation (safe — no signals driven)
+  Samples all DIO pins for 200 ms in INPUT (tristate) mode.
+  Classifies each pin as STABLE_HIGH, STABLE_LOW, or ACTIVE (toggling).
+  Optional GND identification: briefly drives each STABLE_LOW pin HIGH for 2 ms.
+    GND stays LOW (supply plane holds it down).  TCK goes HIGH (pull-down weak).
 
- If the header voltage reads ~3.3 V, the board has a level-shifter and the
- Analog Discovery can drive directly.
-─────────────────────────────────────────────────────────────────────────────
+Phase 2 — Smart brute-force JTAG scan
+  Uses Phase 1 results to build a reduced search space:
+    STABLE_LOW  → TCK candidates  (typ. 2 pins: GND + TCK)
+    STABLE_HIGH → VCC/TMS/TDI/TDO candidates  (typ. 3–4 pins)
+    ACTIVE      → TDO candidates  (high-impedance FPGA output often appears active)
+  Smart search:  2 LOW × P(4 HIGH, 3)  =  48 combinations  (vs 1680 blind)
+  Exclude known power pins with --vcc N --gnd N to reduce to 6 combinations.
 
- Phase 1 — Passive characterisation (safe, no JTAG signals driven)
-   • Measures DC voltage on every pin via the AD analog scope channels.
-   • Captures 200 ms of logic-analyser data passively on all DIO pins.
-   • Classifies each pin as: VCC_33, VCC_18, GND, ACTIVE, IDLE_HIGH, or IDLE_LOW.
-   • Prints a recommended search set excluding VCC and GND pins.
-
- Phase 2 — Brute-force JTAG scan (only on pins identified as signal pins)
-   • Iterates all 4-pin permutations of candidate pins as (TCK,TMS,TDI,TDO).
-   • Drives TAP reset + IDCODE scan and matches against Xilinx 7-series IDCODEs.
-
-Hardware setup
---------------
-  • Analog Discovery GND (⏚)           → board GND
-  • Analog Discovery 1+  (channel 1)   → DIO0 (or any single pin, looped per pin)
-  • DIO0–DIO7                          → JTAG header pins (order unknown)
-
-  If Phase 1 reports ~1.8 V:
-    Add a TXS0104/TXB0104 level-shifter:
-      VCCA = 1.8 V (from board header VCC pin)   VCCB = 3.3 V (AD V+ or USB)
-      A-side  → FPGA header pins
-      B-side  → AD DIO pins
+Hardware wiring
+---------------
+  AD GND (⏚)  → board GND (PCIe bracket metal or known GND test point)
+  DIO0–DIO5   → 6 header pins (any order — Phase 1 sorts them out)
+  DIO6, DIO7  → leave unconnected
 
 Usage
 -----
-  pip install pydwf               # high-level Python wrapper for libdwf
-  python3 jtag_pin_finder.py      # Phase 1 only (safe characterisation)
-  python3 jtag_pin_finder.py --scan            # Phase 1 + Phase 2
-  python3 jtag_pin_finder.py --pins 0 1 2 3 4 5 6 7  --scan   # explicit pins
+  python3 jtag_pin_finder.py                        # Phase 1 only
+  python3 jtag_pin_finder.py --scan                 # Phase 1 + smart Phase 2
+  python3 jtag_pin_finder.py --vcc 3 --scan         # exclude DIO3 as VCC
+  python3 jtag_pin_finder.py --gnd 0 --scan         # mark DIO0 as GND
+  python3 jtag_pin_finder.py --no-gnd-test --scan   # skip drive-high GND test
+  python3 jtag_pin_finder.py --candidates 1 2 3 4 --scan   # explicit 4-pin scan
+  python3 jtag_pin_finder.py --pins 0 1 2 3 4 5    # test DIO0-5 only (default)
 """
 
 import argparse
@@ -82,13 +79,6 @@ def _load_dwf():
     )
 
 _dwf = _load_dwf()
-
-# WaveForms constants
-_SCOPE_RANGE_5V   = 5.0
-_SCOPE_SAMPLES    = 8192
-_SCOPE_FREQ       = 1e6   # 1 MHz sample rate for DC measurement
-_DIO_CAPTURE_FREQ = 10e6  # 10 MHz for passive logic capture
-_DIO_CAPTURE_SECS = 0.2   # 200 ms passive capture window
 
 # ---------------------------------------------------------------------------
 # Xilinx 7-series IDCODE table
@@ -171,101 +161,165 @@ def _measure_dc_voltage(hdwf: c_int, channel: int) -> float:
     return v.value
 
 
-def phase1_characterise(hdwf: c_int, pins: list, verbose: bool = True) -> dict:
+_PHASE1_SAMPLE_SECS = 0.2   # 200 ms passive sample window
+
+
+def _read_dio(hdwf: c_int) -> int:
+    """Read current state of all DIO pins as a bitmask."""
+    _dwf.FDwfDigitalIOInputStatus(hdwf)
+    dw = c_int()
+    _dwf.FDwfDigitalIOInputGet(hdwf, byref(dw))
+    return dw.value
+
+
+def phase1_characterise(hdwf: c_int, pins: list,
+                        gnd_test: bool = True,
+                        verbose: bool = True) -> dict:
     """
-    Passively characterise each pin.
+    Passively characterise each DIO pin and optionally identify GND.
 
     Strategy:
-      1. Set all DIOs to INPUT (tri-state) so we don't drive anything.
-      2. Read the DIO input register repeatedly for 200 ms → detect toggling.
-      3. For stable pins, read the logic level.
-      4. Use the analog scope on channels 1 and 2 (C1+ looped to first two pins)
-         if available, to verify DC voltage for VCC identification.
+      1. Tristate all DIOs, sample 200 ms → detect toggling vs stable.
+      2. For STABLE_LOW pins: briefly drive HIGH for 2 ms (one at a time).
+         GND stays LOW (supply plane cannot be overridden by DIO output).
+         TCK goes HIGH (100 kΩ pull-down is easily overridden).
+         Skip with gnd_test=False if you prefer to use a multimeter instead.
 
-    Returns dict: { pin_number: {'state': str, 'transitions': int, 'level': int} }
+    Returns dict: { pin: {'state': str, 'transitions': int, 'level': int,
+                           'gnd_test': bool|None} }
+      state = 'STABLE_HIGH' | 'STABLE_LOW' | 'ACTIVE'
+      gnd_test: True  = responded to drive (signal pin, e.g. TCK)
+                False = stayed LOW despite drive (GND/power pin)
+                None  = test not run
     """
     if verbose:
-        print("=" * 60)
+        print("=" * 64)
         print("PHASE 1 — Passive pin characterisation")
-        print("  All DIO pins set to INPUT.  No signals are being driven.")
-        print("=" * 60)
+        print("  All DIO pins set to INPUT (tristate).  No signals driven.")
+        print("=" * 64)
 
-    # Tri-state all DIOs
-    _dwf.FDwfDigitalIOOutputEnableSet(hdwf, c_int(0))
-    _dwf.FDwfDigitalIOOutputSet(hdwf, c_int(0))
+    # --- tristate all DIOs ---
+    _dwf.FDwfDigitalIOOutputEnableSet(hdwf, c_int(0x0000))
+    _dwf.FDwfDigitalIOOutputSet(hdwf,       c_int(0x0000))
 
-    pin_mask = sum(1 << p for p in pins)
     transitions = {p: 0 for p in pins}
     last_level  = {p: -1 for p in pins}
     levels_seen = {p: set() for p in pins}
 
-    # Sample for _DIO_CAPTURE_SECS
-    t_end = time.time() + _DIO_CAPTURE_SECS
-    sample_count = 0
+    t_end = time.time() + _PHASE1_SAMPLE_SECS
+    n_samples = 0
     while time.time() < t_end:
-        _dwf.FDwfDigitalIOInputStatus(hdwf)
-        dw = c_int()
-        _dwf.FDwfDigitalIOInputGet(hdwf, byref(dw))
+        dw = _read_dio(hdwf)
         for p in pins:
-            bit = (dw.value >> p) & 1
+            bit = (dw >> p) & 1
             levels_seen[p].add(bit)
-            if last_level[p] != -1 and bit != last_level[p]:
+            if last_level[p] not in (-1, bit):
                 transitions[p] += 1
             last_level[p] = bit
-        sample_count += 1
+        n_samples += 1
         time.sleep(0.001)
 
-    # Build result
+    # --- classify ---
     result = {}
     for p in pins:
         lv = last_level[p] if last_level[p] != -1 else 0
         tr = transitions[p]
-        both = len(levels_seen[p]) == 2
-
-        if both or tr > 5:
-            state = "ACTIVE"          # toggling — likely a signal
+        if len(levels_seen[p]) == 2 or tr > 4:
+            state = "ACTIVE"
         elif lv == 1:
-            state = "IDLE_HIGH"       # stable high — could be VCC or pulled-up TDO/TMS
+            state = "STABLE_HIGH"
         else:
-            state = "IDLE_LOW"        # stable low — could be GND or driven output
-
-        result[p] = {"state": state, "level": lv, "transitions": tr}
+            state = "STABLE_LOW"
+        result[p] = {"state": state, "level": lv,
+                     "transitions": tr, "gnd_test": None}
 
     if verbose:
-        print(f"\n  Sampled {sample_count} times over {_DIO_CAPTURE_SECS*1000:.0f} ms\n")
-        print(f"  {'Pin':>4}  {'State':12}  {'Transitions':>11}  Notes")
-        print(f"  {'---':>4}  {'-----':12}  {'-----------':>11}  -----")
+        print(f"\n  Sampled {n_samples} times over "
+              f"{_PHASE1_SAMPLE_SECS * 1000:.0f} ms\n")
+        print(f"  {'DIO':>4}  {'State':13}  {'Trans':>5}  Notes")
+        print(f"  {'---':>4}  {'-----':13}  {'-----':>5}  -----")
         for p in pins:
             r = result[p]
-            notes = ""
-            if r["state"] == "IDLE_HIGH" and r["transitions"] == 0:
-                notes = "← possible VCC or TDO/TMS pull-up"
-            elif r["state"] == "IDLE_LOW" and r["transitions"] == 0:
-                notes = "← possible GND or driven-low output"
-            elif r["state"] == "ACTIVE":
-                notes = f"← toggling ({r['transitions']} transitions)"
-            print(f"  DIO{p:1d}   {r['state']:12}  {r['transitions']:>11}  {notes}")
+            if r["state"] == "STABLE_HIGH":
+                notes = "\u2190 VCC (3.3 V) or TMS/TDI/TDO pull-up"
+            elif r["state"] == "STABLE_LOW":
+                notes = "\u2190 GND (board ground) or TCK (pull-down)"
+            else:
+                notes = f"\u2190 toggling ({r['transitions']} transitions) \u2014 TDO or unconnected"
+            print(f"  DIO{p:<1}   {r['state']:13}  {r['transitions']:>5}  {notes}")
 
-        print()
-        print("  IMPORTANT — Voltage check:")
-        print("  Measure the following with a multimeter BEFORE Phase 2:")
-        cands_high = [p for p in pins if result[p]["state"] == "IDLE_HIGH"]
-        cands_low  = [p for p in pins if result[p]["state"] == "IDLE_LOW"]
-        print(f"    IDLE_HIGH pins {cands_high}: measure DC voltage against board GND.")
-        print(f"      If ≈3.3 V → VCC, skip from scan. AD DIO can drive remaining signal pins.")
-        print(f"      If ≈1.8 V → JTAG is VCCAUX-referenced. ADD A LEVEL-SHIFTER before Phase 2.")
-        print(f"      If ≈0 V   → not VCC, treat as signal pin.")
-        print(f"    IDLE_LOW  pins {cands_low}: confirm continuity to GND → exclude from scan.")
+    # --- GND identification via brief drive-high pulse ---
+    low_pins = [p for p in pins if result[p]["state"] == "STABLE_LOW"]
+    if gnd_test and low_pins:
+        if verbose:
+            print(f"\n  GND test \u2014 brief 2 ms drive-HIGH on STABLE_LOW pins {low_pins}")
+            print("    GND: stays LOW (supply plane holds it)")
+            print("    TCK: goes HIGH (only a 100 k\u03a9 pull-down to overcome)")
 
-    # Recommend scan candidates: exclude definite GND and definite VCC
-    # (user needs to confirm with multimeter for IDLE_HIGH pins)
-    candidates = [p for p in pins if result[p]["state"] in ("ACTIVE", "IDLE_HIGH", "IDLE_LOW")]
+        _dwf.FDwfDigitalIOOutputEnableSet(hdwf, c_int(0x0000))
+        _dwf.FDwfDigitalIOOutputSet(hdwf,       c_int(0x0000))
+
+        for p in low_pins:
+            en_mask  = 1 << p
+            out_mask = 1 << p
+            _dwf.FDwfDigitalIOOutputEnableSet(hdwf, c_int(en_mask))
+            _dwf.FDwfDigitalIOOutputSet(hdwf,       c_int(out_mask))
+            time.sleep(0.002)
+
+            dw = _read_dio(hdwf)
+            responded = bool((dw >> p) & 1)
+
+            _dwf.FDwfDigitalIOOutputEnableSet(hdwf, c_int(0x0000))
+            _dwf.FDwfDigitalIOOutputSet(hdwf,       c_int(0x0000))
+            time.sleep(0.002)
+
+            result[p]["gnd_test"] = responded
+            if verbose:
+                label = ("TCK \u2014 pull-down responded (signal pin)"
+                         if responded else "GND \u2014 stayed LOW (supply pin)")
+                print(f"    DIO{p}: {label}")
+
     if verbose:
         print()
-        print(f"  → Recommended Phase 2 search set (all non-excluded pins): {candidates}")
-        print()
+        _print_phase1_summary(pins, result)
 
     return result
+
+
+def _print_phase1_summary(pins: list, result: dict):
+    print("\u2500" * 64)
+    print("  Phase 1 Summary")
+    print("\u2500" * 64)
+
+    high_pins   = [p for p in pins if result[p]["state"] == "STABLE_HIGH"]
+    low_pins    = [p for p in pins if result[p]["state"] == "STABLE_LOW"]
+    active_pins = [p for p in pins if result[p]["state"] == "ACTIVE"]
+    gnd_pins    = [p for p in low_pins if result[p]["gnd_test"] is False]
+    tck_pins    = [p for p in low_pins if result[p]["gnd_test"] is True]
+
+    print(f"\n  STABLE_HIGH {high_pins}")
+    print( "    \u2192 one is VCC (3.3 V), rest are TMS/TDI (pull-ups).")
+    print( "    \u2192 To find VCC: measure with multimeter (board powered OFF).")
+    print( "       Then re-run:  python3 jtag_pin_finder.py --vcc N --scan")
+    if gnd_pins:
+        print(f"\n  GND (confirmed): DIO{gnd_pins[0]}")
+    if tck_pins:
+        print(f"  TCK (confirmed): DIO{tck_pins[0]}")
+    if active_pins:
+        print(f"\n  ACTIVE {active_pins}")
+        print( "    \u2192 likely TDO (high-impedance FPGA output) or unconnected wire.")
+    print()
+    # Estimate combos
+    n_low  = max(len([p for p in low_pins if result[p].get("gnd_test") is not False]), 1)
+    n_high = len(high_pins) + len(active_pins)
+    import math
+    n_combos = n_low * (math.perm(n_high, 3) if n_high >= 3 else 1)
+    print(f"  Estimated Phase 2 search space: ~{n_combos} combinations")
+    print( "  (Scan completes in seconds.)")
+    print()
+    print("  Next step:")
+    print("    python3 jtag_pin_finder.py --scan               # run scan now")
+    print("    python3 jtag_pin_finder.py --vcc N --gnd N --scan  # after multimeter")
 
 
 # ---------------------------------------------------------------------------
@@ -340,14 +394,84 @@ class JTAGProbe:
         _dwf.FDwfDigitalIOOutputSet(self._hdwf, c_int(0))
 
 
-def phase2_scan(hdwf: c_int, candidates: list):
-    combos = list(itertools.permutations(candidates, 4))
-    total  = len(combos)
+def _build_search_space(phase1: dict | None,
+                        all_pins: list,
+                        vcc_pin: int | None,
+                        gnd_pin: int | None,
+                        explicit_candidates: list | None) -> list:
+    """
+    Build the list of (TCK, TMS, TDI, TDO) tuples to try in Phase 2.
 
-    print("=" * 60)
-    print("PHASE 2 — Brute-force JTAG scan")
-    print(f"  Scanning {total} permutations of candidate pins {candidates}.")
-    print("=" * 60)
+    Priority:
+      1. explicit_candidates → P(candidates, 4) permutations.
+      2. phase1 results → smart grouping.
+      3. Fallback → P(all_pins minus power pins, 4).
+    """
+    if explicit_candidates is not None:
+        return list(itertools.permutations(explicit_candidates, 4))
+
+    # Build exclusion set (known power pins)
+    excl = set()
+    if vcc_pin is not None:
+        excl.add(vcc_pin)
+    if gnd_pin is not None:
+        excl.add(gnd_pin)
+    if phase1:
+        # Also exclude any pin that failed the drive-high GND test (stayed LOW)
+        excl.update(p for p in all_pins
+                    if phase1.get(p, {}).get("gnd_test") is False)
+
+    if phase1 is None:
+        cands = [p for p in all_pins if p not in excl]
+        return list(itertools.permutations(cands, 4))
+
+    low_pins    = [p for p in all_pins
+                   if p not in excl and phase1.get(p, {}).get("state") == "STABLE_LOW"]
+    high_pins   = [p for p in all_pins
+                   if p not in excl and phase1.get(p, {}).get("state") == "STABLE_HIGH"]
+    active_pins = [p for p in all_pins
+                   if p not in excl and phase1.get(p, {}).get("state") == "ACTIVE"]
+
+    combos = []
+
+    if low_pins and high_pins:
+        # TDO is most likely ACTIVE (floating FPGA output); fall back to HIGH
+        tdo_pool = active_pins if active_pins else high_pins
+
+        # Primary: TCK from LOW, TDO from ACTIVE/HIGH, TMS+TDI from remaining HIGH
+        for tck in low_pins:
+            for tdo in tdo_pool:
+                remaining = [p for p in high_pins if p != tdo]
+                for tms, tdi in itertools.permutations(remaining, 2):
+                    combos.append((tck, tms, tdi, tdo))
+
+        # Secondary: TDO from HIGH pool (in case TDO shows stable high)
+        if tdo_pool is not high_pins:
+            for tck in low_pins:
+                for tdo in high_pins:
+                    remaining = [p for p in high_pins if p != tdo]
+                    for tms, tdi in itertools.permutations(remaining, 2):
+                        c = (tck, tms, tdi, tdo)
+                        if c not in combos:
+                            combos.append(c)
+    else:
+        # No useful grouping — try all permutations of non-power pins
+        cands = [p for p in all_pins if p not in excl]
+        combos = list(itertools.permutations(cands, 4))
+
+    return combos
+
+
+def phase2_scan(hdwf: c_int, combos: list) -> list:
+    """
+    Iterate (TCK, TMS, TDI, TDO) combinations, looking for a Xilinx IDCODE.
+    Returns list of (tck, tms, tdi, tdo, idcode, device_name) for each hit.
+    """
+    total = len(combos)
+    print("=" * 64)
+    print("PHASE 2 — Smart JTAG scan")
+    print(f"  Trying {total} (TCK, TMS, TDI, TDO) combinations.")
+    print("=" * 64)
     print()
 
     probe = JTAGProbe(hdwf)
@@ -360,24 +484,27 @@ def phase2_scan(hdwf: c_int, candidates: list):
             is_valid = (
                 (idcode & 1) == 1
                 and idcode not in (0xFFFFFFFF, 0x00000000)
-                and ((idcode >> 1) & 0x7FF) == 0x049   # Xilinx JEDEC
+                and ((idcode >> 1) & 0x7FF) == 0x049   # Xilinx JEDEC code
             )
             if is_valid:
-                device = _lookup_id(idcode)
-                if device is None:
-                    device = f"Unknown Xilinx (part=0x{(idcode>>12)&0xFFFF:04X})"
-                print(f"  *** HIT [{n+1}/{total}] ***")
+                device = _lookup_id(idcode) or \
+                         f"Unknown Xilinx (part=0x{(idcode >> 12) & 0xFFFF:04X})"
+                print(f"  *** HIT [{n + 1}/{total}] ***")
                 print(f"      TCK = DIO{tck}")
                 print(f"      TMS = DIO{tms}")
                 print(f"      TDI = DIO{tdi}")
                 print(f"      TDO = DIO{tdo}")
-                print(f"      IDCODE = 0x{idcode:08X}  →  {device}")
+                print(f"      IDCODE = 0x{idcode:08X}  \u2192  {device}")
                 print()
                 found.append((tck, tms, tdi, tdo, idcode, device))
-            elif n % 50 == 0:
+            elif n % 10 == 0:
                 pct = 100 * n / max(total, 1)
-                print(f"  [{n:4d}/{total}  {pct:3.0f}%]  last=0x{idcode:08X}", end="\r", flush=True)
-
+                print(
+                    f"  [{n:4d}/{total}  {pct:3.0f}%]  "
+                    f"TCK=DIO{tck} TMS=DIO{tms} TDI=DIO{tdi} TDO=DIO{tdo}  "
+                    f"IDCODE=0x{idcode:08X}",
+                    end="\r", flush=True
+                )
     finally:
         probe.release()
 
@@ -389,46 +516,54 @@ def phase2_scan(hdwf: c_int, candidates: list):
 # Results reporting
 # ---------------------------------------------------------------------------
 
-def report(found):
-    print("=" * 60)
+def report(found: list, vcc_pin: int | None = None, gnd_pins: list | None = None):
+    print("=" * 64)
     if not found:
-        print("No valid Xilinx JTAG IDCODE detected.")
-        print()
-        print("Troubleshooting:")
-        print()
-        print("  1. VOLTAGE MISMATCH (most likely cause)")
-        print("     The XC7K70T JTAG pins run at VCCAUX = 1.8 V.")
-        print("     Analog Discovery DIO = 3.3 V → exceeds 2.1 V Abs Max on JTAG pins.")
-        print("     Fix: add a bidirectional level-shifter (TXS0104, TXB0104) between")
-        print("          AD DIO and the JTAG header.  VCCA=1.8V (header VCC), VCCB=3.3V.")
-        print()
-        print("  2. GND not shared")
-        print("     Confirm AD ⏚ (black wire) is on the header GND pin, not floating.")
-        print()
-        print("  3. Header is not JTAG")
-        print("     The 8-pin header might be a SelectMAP, SPI, or proprietary interface.")
-        print("     Look for a separate smaller header (4–6 pin) elsewhere on the board.")
-        print()
-        print("  4. TAP interface damaged")
-        print("     If 3.3 V was driven into 1.8 V JTAG pins for extended periods,")
-        print("     the TAP interface may no longer respond.")
-        print("     Test with  'make sta'  or try programming via SPI flash.")
+        print("RESULT: No valid Xilinx JTAG IDCODE detected.\n")
+        print("Troubleshooting guide:\n")
+        print("  1. IDENTIFY THE VCC AND GND PINS FIRST")
+        print("     The connector has 6 pins: VCC, GND, TCK, TMS, TDI, TDO.")
+        print("     Use a multimeter:")
+        print("       Board OFF + continuity to PCIe bracket  \u2192 GND pin(s)")
+        print("       Board ON  + DC voltage measurement      \u2192 ~3.3 V = VCC pin")
+        print("     Then re-run:  python3 jtag_pin_finder.py --vcc N --gnd N --scan\n")
+        print("  2. CONNECTOR NOT FULLY SEATED")
+        print("     The 1.25 mm PicoBlade connector must click firmly into place.")
+        print("     Easy to mis-seat by one pin.  Re-seat and try again.\n")
+        print("  3. GND NOT SHARED BETWEEN AD AND BOARD")
+        print("     AD \u23da (black wire) must be on the BOARD GND, not floating.")
+        print("     Clip to the PCIe bracket metal (guaranteed ground).\n")
+        print("  4. WRONG CONNECTOR OR ALTERNATE INTERFACE")
+        print("     If no response at all, the connector might be SelectMAP or SPI.")
+        print("     Try programming via SPI flash (see xc7k70t_guide.docx \u00a72.6).\n")
+        print("  5. TAP INTERFACE DAMAGED")
+        print("     If 3.3 V was previously driven into VCCAUX-referenced pins,")
+        print("     the TAP may no longer respond.  Test via Vivado JTAG Hardware")
+        print("     Manager with a known-good Platform Cable USB II as confirmation.")
     else:
-        print("CONFIRMED PIN ASSIGNMENT:")
-        print()
+        print("CONFIRMED PIN ASSIGNMENT:\n")
         for tck, tms, tdi, tdo, idcode, device in found:
-            print(f"  TCK = DIO{tck}")
-            print(f"  TMS = DIO{tms}")
-            print(f"  TDI = DIO{tdi}")
-            print(f"  TDO = DIO{tdo}")
-            print(f"  Device: {device}  IDCODE=0x{idcode:08X}")
-            print()
-        print("Next steps:")
-        print("  • Document the pinout in doc/jtag_pinout.md.")
-        print("  • Use OpenOCD with digilent_jtag interface:")
-        print("      adapter driver digilent")
-        print("      jtag newtap xc7k70t tap -irlen 6 -expected-id 0x03728093")
-        print("  • Or use Vivado Hardware Manager with a custom cable definition.")
+            print(f"  TCK  = DIO{tck}")
+            print(f"  TMS  = DIO{tms}")
+            print(f"  TDI  = DIO{tdi}")
+            print(f"  TDO  = DIO{tdo}")
+            if vcc_pin is not None:
+                print(f"  VCC  = DIO{vcc_pin}  (3.3 V reference)")
+            if gnd_pins:
+                print(f"  GND  = DIO{gnd_pins[0]}  (board ground)")
+            print(f"\n  Device:  {device}")
+            print(f"  IDCODE:  0x{idcode:08X}\n")
+
+        print("Next steps:\n")
+        print("  1. Record the pinout in  doc/jtag_pinout.md.\n")
+        print("  2. Build the physical adapter (xc7k70t_guide.docx \u00a72.5):")
+        print("     Cable: Adafruit 4926 (1.25 mm 6-pin PicoBlade, ~$1.25)")
+        print("     Adapter target: Xilinx Platform Cable USB II (DLC10) or clone.\n")
+        print("  3. Connect via Vivado \u2192 Hardware Manager \u2192 Open Target \u2192 Auto Connect.\n")
+        print("  4. Or use OpenOCD with the Digilent JTAG driver:")
+        print("       adapter driver digilent")
+        print("       jtag newtap xc7k70t tap -irlen 6 -expected-id 0x03728093")
+    print("=" * 64)
 
 
 # ---------------------------------------------------------------------------
@@ -437,76 +572,75 @@ def report(found):
 
 def main():
     parser = argparse.ArgumentParser(
-        description=__doc__,
+        description="JTAG pin finder for HVS HYVISION PCIE-OPT01 (XC7K70T).",
         formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--pins", type=int, nargs="+", default=list(range(8)),
-                        metavar="N", help="DIO pin numbers to test (default: 0–7)")
-    parser.add_argument("--scan", action="store_true",
-                        help="Run Phase 2 active JTAG scan after characterisation. "
-                             "ENSURE voltage is compatible first (see Phase 1 output).")
-    parser.add_argument("--candidates", type=int, nargs="+", metavar="N",
-                        help="Skip Phase 1; use these pins directly for Phase 2 scan.")
+    parser.add_argument(
+        "--pins", type=int, nargs="+", default=list(range(6)), metavar="N",
+        help="DIO pins to test (default: 0-5 for the 6-pin JTAG header)")
+    parser.add_argument(
+        "--scan", action="store_true",
+        help="Run Phase 2 active JTAG scan after Phase 1 characterisation")
+    parser.add_argument(
+        "--no-gnd-test", dest="gnd_test", action="store_false", default=True,
+        help="Skip the 2 ms drive-HIGH GND identification pulse in Phase 1")
+    parser.add_argument(
+        "--vcc", type=int, default=None, metavar="N",
+        help="DIO number of the VCC pin (excluded from active scan)")
+    parser.add_argument(
+        "--gnd", type=int, default=None, metavar="N",
+        help="DIO number of the GND pin (excluded from active scan)")
+    parser.add_argument(
+        "--candidates", type=int, nargs="+", metavar="N",
+        help="Skip Phase 1; try all 4-pin permutations of exactly these pins")
     args = parser.parse_args()
 
     hdwf = c_int()
     if _dwf.FDwfDeviceOpen(c_int(-1), byref(hdwf)) == 0 or hdwf.value == 0:
         sys.exit(
             "ERROR: Could not open Analog Discovery.\n"
-            "  • Check the USB cable.\n"
-            "  • Close WaveForms GUI (it holds the device exclusively)."
+            "  \u2022 Check the USB cable and that the device has power.\n"
+            "  \u2022 Close the WaveForms GUI (it holds exclusive device access)."
         )
-    print(f"Analog Discovery opened  (handle={hdwf.value})\n")
+    print(f"Analog Discovery opened  (handle = {hdwf.value})\n")
 
     try:
         if args.candidates:
-            candidates = args.candidates
-            print(f"Using explicit candidate pins: {candidates}\n")
+            print(f"Using explicit candidate pins: {args.candidates}\n")
+            phase1_result = None
         else:
-            char = phase1_characterise(hdwf, args.pins)
-            candidates = args.pins   # Phase 1 is advisory — user decides what to exclude
+            phase1_result = phase1_characterise(
+                hdwf, args.pins, gnd_test=args.gnd_test
+            )
 
         if args.scan:
-            found = phase2_scan(hdwf, candidates)
-            report(found)
+            combos = _build_search_space(
+                phase1=phase1_result,
+                all_pins=args.pins,
+                vcc_pin=args.vcc,
+                gnd_pin=args.gnd,
+                explicit_candidates=args.candidates,
+            )
+            found = phase2_scan(hdwf, combos)
+
+            confirmed_gnd = []
+            if args.gnd is not None:
+                confirmed_gnd.append(args.gnd)
+            if phase1_result:
+                confirmed_gnd += [
+                    p for p in args.pins
+                    if phase1_result.get(p, {}).get("gnd_test") is False
+                ]
+
+            report(found, vcc_pin=args.vcc, gnd_pins=confirmed_gnd)
         else:
-            print("Phase 1 complete.  Review the voltage notes above.")
-            print("Re-run with  --scan  to start the active JTAG brute-force scan.")
-            print("Re-run with  --candidates N N N N  to scan specific pins only.")
+            print("Phase 1 complete.  Review the summary above, then:")
+            print("  python3 jtag_pin_finder.py --scan")
+            print("  python3 jtag_pin_finder.py --vcc N --gnd N --scan")
     finally:
         _dwf.FDwfDeviceClose(hdwf)
 
 
 if __name__ == "__main__":
     main()
-
-# ---------------------------------------------------------------------------
-# Load WaveForms shared library
-# ---------------------------------------------------------------------------
-def _load_dwf():
-    candidates = {
-        "linux":  ["libdwf.so", "/usr/lib/libdwf.so", "/usr/local/lib/libdwf.so"],
-        "darwin": ["/Library/Frameworks/dwf.framework/dwf"],
-        "win32":  ["dwf"],
-    }
-    plat = "win32" if sys.platform == "win32" else ("darwin" if sys.platform == "darwin" else "linux")
-    for name in candidates[plat]:
-        try:
-            return cdll.LoadLibrary(name)
-        except OSError:
-            pass
-    sys.exit(
-        "Cannot load WaveForms library.\n"
-        "Install WaveForms from https://digilent.com/reference/software/waveforms/waveforms-3/start\n"
-        "Linux: also run  sudo apt install libdwf  or install the .deb from Digilent."
-    )
-
-_dwf = _load_dwf()
-
-# ---------------------------------------------------------------------------
-# Xilinx 7-series IDCODE table
-# Bits [31:28] are the version field and vary between silicon revisions;
-# compare with the lower 28 bits masked by _ID_MASK.
-# ---------------------------------------------------------------------------
-_ID_MASK = 0x0FFFFFFF   # strip 4-bit version field
 
