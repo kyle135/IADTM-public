@@ -294,13 +294,15 @@ create_generated_clock -name cpu_clk \
 ## clk_pll_i (MIG PLLE2) and cpu_clk post-route paths both pass with positive
 ## WNS even without an explicit group, so it is omitted here.
 ## sfp_refclk is not instantiated in this build so it is omitted.
+## pcie_user_clk is auto-named by pcie_7x_0 IP XDC; use get_nets to capture it.
 ## NOTE: XDC does not support Tcl 'if'; conditional constraints must live in
 ## build.tcl (run_in_terminal) or a separately sourced .tcl file.
 set_clock_groups -asynchronous \
     -group [get_clocks sys_clk_50m] \
     -group [get_clocks {sys_clk_200m mig_idelay_refclk}] \
     -group [get_clocks cpu_clk] \
-    -group [get_clocks pcie_refclk]
+    -group [get_clocks pcie_refclk] \
+    -group [get_clocks -of_objects [get_nets pcie_user_clk]]
 
 ## ============================================================
 ## UART0 — J9 Expansion Connector (L24=TXD, M24=RXD, LVCMOS33)
@@ -536,8 +538,11 @@ set_false_path \
     -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
     -to   [get_cells -hierarchical -filter {NAME =~ "*u_immu*"}]
 
-, creating an
-## apparent combinational path:
+## ============================================================
+## DMMU ex_mem_address_reg / tlb_*_reg → u_registers MCP (setup 4 / hold 3)
+##
+## Synthesis merges the TLB hit-detect cone with the kseg1/kseg0 bypass MUX,
+## creating an apparent combinational path:
 ##   ex_mem_address_reg → u_dmmu (TLB lookup) → u_data_memory (sc_fail_c /
 ##   AHB FSM) → wb_c_dat mux (in u_coprocessor_1 / u_registers) → gpr_reg.D
 ##                                                                → rd_b_dat
