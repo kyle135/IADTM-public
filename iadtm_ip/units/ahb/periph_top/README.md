@@ -8,6 +8,32 @@
 It receives the CPU's AHB master port and decodes it to individual peripheral slave
 registers within a 64 KB window (mapped at `0x1000_0000..0x1000_FFFF`).
 
+```mermaid
+graph TD
+    CPU["CPU\n(mips32_1x2)\np_AHB master"]
+    PT["periph_top\n0x1000_0000 – 0x1000_FFFF"]
+    GPIO["GPIO\n0x0000 – 0x003F\n(OUTPUT_DATA, OE, INPUT_STATUS)"]
+    UART["UART0\n0x0040 – 0x007F\n(TX, RX, DIV, CTRL)"]
+    TIMER["Timer0\n0x0080 – 0x00BF\n(LIMIT, CTRL, COUNT, auto-reload)"]
+    IRQ["IRQ aggregator\n(uart0_irq | timer0_irq)\n→ cpu_irq[5:0]"]
+    RSVD["Reserved\n0x00C0 – 0xFFFF"]
+
+    CPU -->|"HSEL · HADDR · HTRANS\nHWRITE · HWDATA"| PT
+    PT -->|"HRDATA · HREADY · HRESP"| CPU
+    PT --> GPIO
+    PT --> UART
+    PT --> TIMER
+    PT --> RSVD
+    GPIO -->|"gpio_irq"| IRQ
+    UART -->|"uart0_irq"| IRQ
+    TIMER -->|"timer0_irq"| IRQ
+    IRQ -->|"cpu_irq[5:0]"| CPU
+
+    style PT    fill:#ffd,stroke:#aa8800
+    style IRQ   fill:#fee,stroke:#cc4444
+    style CPU   fill:#e0f0ff,stroke:#336699
+```
+
 ---
 
 ## HDL Files

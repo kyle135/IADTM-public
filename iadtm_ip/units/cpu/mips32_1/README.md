@@ -145,6 +145,28 @@ mips32_1/
 
 The CPU implements a classic 5-stage MIPS pipeline. Note that the WB stage is fully combinational (no pipeline register between EX and WB); register write-back is forwarded combinationally from ALU outputs:
 
+```mermaid
+graph LR
+    IF["**IF**\ninstruction_memory\nAHB fetch FSM"]
+    ID["**ID**\ninstruction_decoder\nopcode decode"]
+    RD["**RD**\nregisters\nGPR read"]
+    EX["**EX**\nalu + data_memory\nALU / load-store"]
+    WB["**WB**\ncombinational\nGPR write-back"]
+
+    IF -->|"if_instruction"| ID
+    ID -->|"id_* signals"| RD
+    RD -->|"rd_* signals"| EX
+    EX -->|"ex_c_dat\n(MemToReg mux)"| WB
+    WB -->|"wb_c_* write-back"| RD
+    EX -->|"EX→RD forward\n(1-cycle RAW)"| RD
+
+    style IF  fill:#ddeeff,stroke:#336699
+    style ID  fill:#ddeeff,stroke:#336699
+    style RD  fill:#ddeeff,stroke:#336699
+    style EX  fill:#ddeeff,stroke:#336699
+    style WB  fill:#ddffdd,stroke:#33aa33
+```
+
 ```text
   Clock:      1         2         3         4         5         6
               │         │         │         │         │         │
@@ -283,6 +305,54 @@ CP0 (System Control) and CP1 (FPU) are decoded in the RD stage and pipelined thr
 ```
 
 ### Submodule Hierarchy
+
+```mermaid
+graph TD
+    TOP["mips32_1"]
+
+    IM["u_instruction_memory\ninstruction_memory\nAHB-Lite fetch FSM"]
+    PC["u_program_counter\nprogram_counter\nNext-PC mux + register"]
+    ID["u_instruction_decoder\ninstruction_decoder\nMIPS opcode decode"]
+    REG["u_registers\nregisters\n32×32 GPR + Hi/Lo"]
+
+    ALU["u_alu\nalu\nselector top"]
+    A1["u_alu_add_subtract\nADD/SUB/ADDI/LUI"]
+    A2["u_alu_multiply_divide\nMULT/DIV/MFHI/MFLO"]
+    A3["u_alu_shift\nSLL/SRL/SRA"]
+    A4["u_alu_logical\nAND/OR/XOR/NOR"]
+    A5["u_alu_count\nCLO/CLZ"]
+    A6["u_alu_compare\nSLT/SLTU/SLTI/SLTIU"]
+
+    DM["u_data_memory\ndata_memory\nAHB-Lite load/store"]
+    CP0["u_coprocessor_0\ncoprocessor_0\nCP0 system control + TLB"]
+    CP1["u_coprocessor_1\ncoprocessor_1\nCP1 FPU · FCSR · FIR"]
+    IMMU["u_immu\nmemory_management_unit\nInstruction MMU"]
+    DMMU["u_dmmu\nmemory_management_unit\nData MMU"]
+
+    TOP --> IM
+    TOP --> PC
+    TOP --> ID
+    TOP --> REG
+    TOP --> ALU
+    ALU --> A1
+    ALU --> A2
+    ALU --> A3
+    ALU --> A4
+    ALU --> A5
+    ALU --> A6
+    TOP --> DM
+    TOP --> CP0
+    TOP --> CP1
+    TOP --> IMMU
+    TOP --> DMMU
+
+    style TOP  fill:#ffd,stroke:#aa8800
+    style ALU  fill:#efe,stroke:#44aa44
+    style CP0  fill:#fee,stroke:#cc4444
+    style CP1  fill:#fee,stroke:#cc4444
+    style IMMU fill:#eef,stroke:#4444cc
+    style DMMU fill:#eef,stroke:#4444cc
+```
 
 ```text
 mips32_1

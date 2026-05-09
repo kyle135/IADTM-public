@@ -154,6 +154,25 @@ module fpga_top
     wire         bar0_ddr_tx_tvalid;        // ddr_arb CplD valid
     wire         bar0_ddr_tx_tready;        // loopback TX backpressure to ddr_arb
     wire         bar0_ddr_tx_tlast;         // ddr_arb CplD last beat
+    // PCIe AXI-S CDC — async FIFO bridge wires
+    // RX: bar0_lb (pcie_user_clk) → ddr_arb (cpu_clk) via u_pcie_rx_cdc
+    wire        pcie_rx_fifo_full;          // FIFO full   (pcie_user_clk) → bar0_fwd_tready
+    wire        pcie_rx_fifo_empty;         // FIFO empty  (cpu_clk)
+    wire [72:0] pcie_rx_fifo_rdat;          // FIFO read data {tdata[63:0], tkeep[7:0], tlast}
+    wire [63:0] cdc_rx_tdata;              // cpu_clk RX data
+    wire [ 7:0] cdc_rx_tkeep;              // cpu_clk RX byte enables
+    wire        cdc_rx_tvalid;             // cpu_clk RX valid (= ~pcie_rx_fifo_empty)
+    wire        cdc_rx_tready;             // cpu_clk RX ready (from ddr_arb)
+    wire        cdc_rx_tlast;              // cpu_clk RX last beat
+    // TX: ddr_arb (cpu_clk) → bar0_lb (pcie_user_clk) via u_pcie_tx_cdc
+    wire        pcie_tx_fifo_full;          // FIFO full   (cpu_clk) → bar0_ddr_tx_tready
+    wire        pcie_tx_fifo_empty;         // FIFO empty  (pcie_user_clk)
+    wire [72:0] pcie_tx_fifo_rdat;          // FIFO read data {tdata[63:0], tkeep[7:0], tlast}
+    wire [63:0] cdc_tx_tdata;              // pcie_user_clk TX data
+    wire [ 7:0] cdc_tx_tkeep;              // pcie_user_clk TX byte enables
+    wire        cdc_tx_tvalid;             // pcie_user_clk TX valid (= ~pcie_tx_fifo_empty)
+    wire        cdc_tx_tready;             // pcie_user_clk TX ready (from bar0_lb)
+    wire        cdc_tx_tlast;              // pcie_user_clk TX last beat
     // Internal Signals — SFP               //-------------------------------------------
     wire        sfp_track_data;             // All lanes locked & matched
     wire [  1:0] sfp_led_r;                 // From GTX example: ~LOS
@@ -206,7 +225,7 @@ module fpga_top
     wire        timer0_irq;                     // Timer0 interrupt → cpu_irq → CPU CP0
     wire        uart0_irq;                      // UART0 RX interrupt → cpu_irq → CPU CP0
     wire [  5:0] cpu_irq;                       // hw_irq bus from periph_top to mips32_1x2
-    assign gpio_in = 32'd0;                     // No GPIO pads connected yet
+    assign gpio_in = {31'd0, sw1};              // gpio_in[0] = sw1 (D19); read via periph_top GPIO offset 0x08
     // uart0_txd and uart0_rxd are top-level ports — see port list above
 
     //-----------------------------------------------------------------------------------
@@ -335,12 +354,14 @@ module fpga_top
     //     No user logic in fpga_top runs in this domain; ddr_arb uses cpu_clk (6.1).
     //
     // Board inputs:
-    //   sw2 → MMCM2_BASE.RST   (async assert; resets MMCM → locked deasserts → cpu_rstn)
+    //   sw2 → MMCM2_BASE.RST         (async assert; resets MMCM → locked deasserts → cpu_rstn)
     //   sw2 → mig_7series_0.sys_rst  (async assert; MIG accepts async sys_rst by design)
-    //   sw1 — declared port, currently unconnected
+    //   sw2 → pcie_7x_0.sys_rst_n    (active-low; sw2 high deasserts PCIe sys_rst_n)
+    //   sw1 → gpio_in[0]             (polled via periph_top GPIO INPUT_STATUS, offset 0x08)
     //
-    // PCIe AXI-Stream signals (tvalid/tdata) cross pcie_user_clk → cpu_clk without
-    // data synchronisers.  Formal CDC closure deferred to Phase 2.
+    // PCIe AXI-S CDC: u_pcie_rx_cdc (pcie→cpu) and u_pcie_tx_cdc (cpu→pcie) are
+    // fifo_asynchronous instances (D=73, N=32, SYNC_READ=0) that properly bridge the
+    // bar0_fwd_* and bar0_ddr_tx_* AXI-Stream channels across independent clock domains.
     //-----------------------------------------------------------------------------------
 
     //-----------------------------------------------------------------------------------
@@ -385,12 +406,12 @@ module fpga_top
     (   .I     ( sys_clk_200m_ibuf   ),
         .O     ( sys_clk_200m        ));
 
-    // CPU MMCM — 200 MHz board clock → 100 MHz CPU clock (independent of MIG ui_clk)
+    // CPU MMCM — 200 MHz board clock → 100.000 MHz CPU clock (independent of MIG ui_clk)
     // VCO = 200 MHz × CLKFBOUT_MULT_F(5) / DIVCLK_DIVIDE(1) = 1000 MHz (Kintex-7 max 1200 MHz)
-    // CLKOUT0 = 1000 MHz / CLKOUT0_DIVIDE_F(10) = 100 MHz
+    // CLKOUT0 = 1000 MHz / CLKOUT0_DIVIDE_F(10) = 100.000 MHz
     MMCME2_BASE
     #(  .CLKFBOUT_MULT_F    ( 5.000  ),  // VCO = 200 × 5 = 1000 MHz
-        .CLKOUT0_DIVIDE_F   ( 10.000 ),  // CLKOUT0 = 1000 / 10 = 100 MHz
+        .CLKOUT0_DIVIDE_F   ( 10.000 ),  // CLKOUT0 = 1000 / 10 = 100.000 MHz
         .CLKIN1_PERIOD      ( 5.000  ),  // 200 MHz input period in ns
         .DIVCLK_DIVIDE      ( 1      ),  // No pre-division
         .CLKOUT0_DUTY_CYCLE ( 0.500  ),  // 50 % duty cycle
@@ -497,7 +518,7 @@ module fpga_top
         // System signals                                  // Direction, Size and Description
         //-------------------------------------------------//----------------------------
         .sys_clk                ( pcie_refclk           ), // [I][ 1] System clock (100 MHz)
-        .sys_rst_n              ( 1'b1                  ), // [I][ 1] System reset, active low (held deasserted)
+        .sys_rst_n              ( ~sw2                  ), // [I][ 1] Active-low reset; sw2 (C19) resets PCIe, MIG, and MMCM
         //-------------------------------------------------//----------------------------
         // User interface signals                          // Direction, Size and Description
         //-------------------------------------------------//----------------------------
@@ -678,20 +699,58 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         // DDR TX from ddr_arb Port 2                  // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .ddr_tx_tdata   ( bar0_ddr_tx_tdata     ), // [I][64] DDR CplD data
-        .ddr_tx_tkeep   ( bar0_ddr_tx_tkeep     ), // [I][ 8] DDR CplD byte enables
-        .ddr_tx_tvalid  ( bar0_ddr_tx_tvalid    ), // [I][ 1] DDR CplD valid
-        .ddr_tx_tready  ( bar0_ddr_tx_tready    ), // [O][ 1] TX ready (gated by loopback priority)
-        .ddr_tx_tlast   ( bar0_ddr_tx_tlast     )  // [I][ 1] DDR CplD last beat
+        .ddr_tx_tdata   ( cdc_tx_tdata           ), // [I][64] DDR CplD data   (u_pcie_tx_cdc out, pcie_user_clk)
+        .ddr_tx_tkeep   ( cdc_tx_tkeep           ), // [I][ 8] DDR CplD byte enables
+        .ddr_tx_tvalid  ( cdc_tx_tvalid          ), // [I][ 1] DDR CplD valid (= ~pcie_tx_fifo_empty)
+        .ddr_tx_tready  ( cdc_tx_tready          ), // [O][ 1] TX ready → u_pcie_tx_cdc rena
+        .ddr_tx_tlast   ( cdc_tx_tlast           )  // [I][ 1] DDR CplD last beat
     );
+
+    // PCIe AXI-S CDC — RX: pcie_user_clk → cpu_clk
+    // Packs {tdata[63:0], tkeep[7:0], tlast} = 73 bits per word; N=32 deep.
+    // bar0_fwd_tready is driven by ~pcie_rx_fifo_full (pcie_user_clk domain).
+    assign bar0_fwd_tready   = ~pcie_rx_fifo_full;
+    assign cdc_rx_tvalid     = ~pcie_rx_fifo_empty;
+    assign {cdc_rx_tdata, cdc_rx_tkeep, cdc_rx_tlast} = pcie_rx_fifo_rdat;
+
+    fifo_asynchronous #(.D(73), .N(32), .SYNC_READ(1'b0)) u_pcie_rx_cdc
+    (   .i_wclk  ( pcie_user_clk                                           ), // Write clock (pcie_user_clk)
+        .i_wrst_n( pcie_rstn                                                ), // Write reset (active-low)
+        .i_wena  ( bar0_fwd_tvalid & ~pcie_rx_fifo_full                    ), // Push when valid and not full
+        .i_wdat  ( {bar0_fwd_tdata, bar0_fwd_tkeep, bar0_fwd_tlast}       ), // Pack TLP word
+        .o_full  ( pcie_rx_fifo_full                                        ), // Back-pressure to bar0_lb
+        .i_rclk  ( cpu_clk                                                  ), // Read clock (cpu_clk)
+        .i_rrst_n( cpu_rstn                                                 ), // Read reset (active-low)
+        .i_rena  ( cdc_rx_tready & cdc_rx_tvalid                           ), // Pop when ddr_arb accepts
+        .o_rdat  ( pcie_rx_fifo_rdat                                        ), // Unpacked in assigns above
+        .o_empty ( pcie_rx_fifo_empty                                       ));
+
+    // PCIe AXI-S CDC — TX: cpu_clk → pcie_user_clk
+    // bar0_ddr_tx_tready is driven by ~pcie_tx_fifo_full (cpu_clk domain).
+    assign bar0_ddr_tx_tready = ~pcie_tx_fifo_full;
+    assign cdc_tx_tvalid     = ~pcie_tx_fifo_empty;
+    assign {cdc_tx_tdata, cdc_tx_tkeep, cdc_tx_tlast} = pcie_tx_fifo_rdat;
+
+    fifo_asynchronous #(.D(73), .N(32), .SYNC_READ(1'b0)) u_pcie_tx_cdc
+    (   .i_wclk  ( cpu_clk                                                        ), // Write clock (cpu_clk)
+        .i_wrst_n( cpu_rstn                                                        ), // Write reset (active-low)
+        .i_wena  ( bar0_ddr_tx_tvalid & ~pcie_tx_fifo_full                        ), // Push when valid and not full
+        .i_wdat  ( {bar0_ddr_tx_tdata, bar0_ddr_tx_tkeep, bar0_ddr_tx_tlast}     ), // Pack CplD word
+        .o_full  ( pcie_tx_fifo_full                                               ), // Back-pressure to ddr_arb
+        .i_rclk  ( pcie_user_clk                                                   ), // Read clock (pcie_user_clk)
+        .i_rrst_n( pcie_rstn                                                       ), // Read reset (active-low)
+        .i_rena  ( cdc_tx_tready & cdc_tx_tvalid                                  ), // Pop when bar0_lb accepts
+        .o_rdat  ( pcie_tx_fifo_rdat                                               ), // Unpacked in assigns above
+        .o_empty ( pcie_tx_fifo_empty                                              ));
 
     // Shared DDR2 Arbiter — CPU AHB data-bus + PCIe DMA → MIG 7-Series native
     ddr_arb u_ddr_arb
     (   //----------------------------------------------//-------------------------------
         // Global Signals                               // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        // NOTE: ddr_arb runs in cpu_clk (MMCM 100 MHz) domain; app_* signals cross to
-        // mig_ui_clk domain via MIG native handshake. Formal CDC closure deferred to Phase 2.
+        // ddr_arb runs in cpu_clk (100 MHz). PCIe AXI-S port is now properly bridged
+        // via u_pcie_rx_cdc and u_pcie_tx_cdc (see above). MIG app_* handshake is
+        // synchronous to cpu_clk; MIG internally crosses to mig_ui_clk.
         .clk                ( cpu_clk               ), // [I][ 1] CPU clock (MMCM 100 MHz)
         .rstn               ( cpu_rstn              ), // [I][ 1] Active-low reset
         //----------------------------------------------//-------------------------------
@@ -720,11 +779,11 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         // Port 2 — PCIe AXI-Stream                    // Direction, Size and Description
         //----------------------------------------------//-------------------------------
-        .pcie_rx_tdata      ( bar0_fwd_tdata        ), // [I][64] Non-BAR0 TLP data (from u_bar0_lb)
-        .pcie_rx_tkeep      ( bar0_fwd_tkeep        ), // [I][ 8] TLP byte enables
-        .pcie_rx_tvalid     ( bar0_fwd_tvalid       ), // [I][ 1] TLP valid
-        .pcie_rx_tready     ( bar0_fwd_tready       ), // [O][ 1] Ready to accept TLP
-        .pcie_rx_tlast      ( bar0_fwd_tlast        ), // [I][ 1] End-of-TLP
+        .pcie_rx_tdata      ( cdc_rx_tdata          ), // [I][64] Non-BAR0 TLP data (u_pcie_rx_cdc out, cpu_clk)
+        .pcie_rx_tkeep      ( cdc_rx_tkeep          ), // [I][ 8] TLP byte enables
+        .pcie_rx_tvalid     ( cdc_rx_tvalid         ), // [I][ 1] TLP valid (= ~pcie_rx_fifo_empty)
+        .pcie_rx_tready     ( cdc_rx_tready         ), // [O][ 1] Ready → u_pcie_rx_cdc rena
+        .pcie_rx_tlast      ( cdc_rx_tlast          ), // [I][ 1] End-of-TLP
         .pcie_tx_tdata      ( bar0_ddr_tx_tdata     ), // [O][64] DDR CplD data (to u_bar0_lb TX mux)
         .pcie_tx_tkeep      ( bar0_ddr_tx_tkeep     ), // [O][ 8] DDR CplD byte enables
         .pcie_tx_tvalid     ( bar0_ddr_tx_tvalid    ), // [O][ 1] DDR CplD valid

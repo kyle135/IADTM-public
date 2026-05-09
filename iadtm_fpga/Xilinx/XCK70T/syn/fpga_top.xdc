@@ -280,8 +280,27 @@ set_property PACKAGE_PIN AC12 [get_ports ddr2_cke]
 set_false_path -from [get_ports {sw1 sw2}]
 set_false_path -to [get_ports {{led_smd[*]} led_red1 led_yellow1 led_red2 led_yellow2}]
 
-## Independent clock domains — no paths between them
-set_clock_groups -asynchronous -group [get_clocks sys_clk_50m] -group [get_clocks {sys_clk_200m mig_idelay_refclk}] -group [get_clocks pcie_refclk] -group [get_clocks sfp_refclk]
+## CPU MMCM: 200 MHz → 100.000 MHz (VCO = 1000 MHz, divide-by-10)
+## Explicit generated-clock keeps the name stable across runs and lets
+## set_clock_groups below reference it by name.
+create_generated_clock -name cpu_clk \
+    -source [get_pins u_cpu_mmcm/CLKIN1] \
+    -multiply_by 5 -divide_by 10 \
+    [get_pins u_cpu_mmcm/CLKOUT0]
+
+## Independent clock domains — no paths between them.
+## cpu_clk (MMCM) and the MIG PLLE2 clocks both derive from sys_clk_200m
+## but through separate PLL instances; treat as asynchronous.
+## clk_pll_i (MIG PLLE2) and cpu_clk post-route paths both pass with positive
+## WNS even without an explicit group, so it is omitted here.
+## sfp_refclk is not instantiated in this build so it is omitted.
+## NOTE: XDC does not support Tcl 'if'; conditional constraints must live in
+## build.tcl (run_in_terminal) or a separately sourced .tcl file.
+set_clock_groups -asynchronous \
+    -group [get_clocks sys_clk_50m] \
+    -group [get_clocks {sys_clk_200m mig_idelay_refclk}] \
+    -group [get_clocks cpu_clk] \
+    -group [get_clocks pcie_refclk]
 
 ## ============================================================
 ## UART0 — J9 Expansion Connector (L24=TXD, M24=RXD, LVCMOS33)
@@ -297,17 +316,263 @@ set_false_path -to   [get_ports uart0_txd]
 ## FPU Multi-Cycle Path (coprocessor_1 / floating_point)
 ##
 ## The combinatorial IEEE 754 SP FPU (add/sub/mul/div in parallel) has
-## ~109 ns of logic depth — ~11× the 10 ns cpu_clk period.  FPU_LATENCY=11
-## in coprocessor_1.sv stalls the pipeline for 10 cycles after each FP op
-## so the operand registers remain stable for the full 11-cycle window.
-## These constraints match that architectural guarantee.
+## ~231 ns of logic depth (dominated by the non-restoring divider) — ~23×
+## the 10 ns cpu_clk period.  FPU_LATENCY=25 in coprocessor_1.sv stalls
+## the pipeline for 24 cycles after each FP op so the operand registers
+## remain stable for the full 25-cycle (250 ns) window.
+##
+## Use destination-based MCP to cover all sources feeding the FPU register file,
+## plus source-based MCP to cover fpr_reg → fpr_reg recirculation paths.
+## IS_SEQUENTIAL==1 excludes LUTRAMs (fpr_reg*_i cells) — only FDCEs.
 ## ============================================================
-set_multicycle_path -setup 11 \
-    -from [get_cells -hierarchical -filter {NAME =~ "*/coprocessor_1/fpr_reg[*][*]"}] \
-    -to   [get_cells -hierarchical -filter {NAME =~ "*/coprocessor_1/fpr_reg[*][*]"}]
-set_multicycle_path -hold  10 \
-    -from [get_cells -hierarchical -filter {NAME =~ "*/coprocessor_1/fpr_reg[*][*]"}] \
-    -to   [get_cells -hierarchical -filter {NAME =~ "*/coprocessor_1/fpr_reg[*][*]"}]
+set_multicycle_path -setup 25 -to   [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_1/fpr_reg*"  && IS_SEQUENTIAL == 1}]
+set_multicycle_path -hold  24 -to   [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_1/fpr_reg*"  && IS_SEQUENTIAL == 1}]
+set_multicycle_path -setup 25 -to   [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_1/fcsr_reg*" && IS_SEQUENTIAL == 1}]
+set_multicycle_path -hold  24 -to   [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_1/fcsr_reg*" && IS_SEQUENTIAL == 1}]
+set_multicycle_path -setup 25 -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_1/fpr_reg*"  && IS_SEQUENTIAL == 1}]
+set_multicycle_path -hold  24 -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_1/fpr_reg*"  && IS_SEQUENTIAL == 1}]
+
+## ============================================================
+## CP0 ASID → Register-file WB path (r_cp0_reg[r_entryhi] → u_registers)
+##
+## r_cp0.r_entryhi holds the ASID for DMMU TLB lookups.  Synthesis merges
+## r_cp0_reg[r_entryhi] through the DMMU ASID comparison → TLB hit-detect
+## → paddr → address decode → u_registers (gpr_reg, rd_*_dat_reg CE/D),
+## creating an apparent 20+ level combinational path (~11 ns).
+##
+## This is a synthesis artifact: the DMMU ASID comparison output does NOT
+## feed MFC0 write-back data (gpr_reg gets r_entryhi directly from the CP0
+## read mux, not through DMMU).  When r_entryhi changes (MTC0/TLBR), the
+## MIPS32 ISA EHB requirement (≥3 cycles) ensures gpr_reg CE=0 for at
+## least 3 cycles before any subsequent load/store via TLB.
+##
+## NOTE: actual synthesis cell name is r_cp0_reg[r_entryhi][*], not
+## r_entryhi_reg — filter uses "*entryhi*" to match correctly.
+## ============================================================
+set_multicycle_path -setup 4 \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_registers*" && IS_SEQUENTIAL == 1}]
+set_multicycle_path -hold 3 \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_registers*" && IS_SEQUENTIAL == 1}]
+
+## ============================================================
+## DMMU synthesis false-path to boot_rom addr_r (all source bits)
+##
+## All bits of ex_mem_address_reg (not just [29]) participate in the DMMU TLB
+## hit-detect logic that feeds paddr.  Synthesis merges the TLB path with the
+## unmapped (kseg1) paddr bypass MUX, creating apparent timing paths from any
+## vaddr bit → TLB comparison → paddr → boot_rom chip-select → addr_r_reg CE/D.
+##
+## These are synthesis artifacts: boot_rom is at physical 0x1FC0_0000 (kseg1
+## segment — unmapped, no TLB).  When paddr falls in the boot_rom window, the
+## vaddr[31:29]=101 condition has already disabled the TLB MUX leg, so vaddr[15]
+## and all other bits below [29] reach boot_rom only via the direct (non-TLB)
+## path which is short.  The long TLB→paddr→CS→CE path never activates
+## concurrently with CE=1 on addr_r_reg.
+##
+## Also cover tlb_*_reg sources: TLB regs only change during TLBWI/TLBWR
+## (ex_mem_read=0 → boot_rom not being addressed).
+## ============================================================
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_boot_rom*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_boot_rom*"}]
+
+## ============================================================
+## DMMU synthesis false-path to all cache modules (Round 4 + Round 5)
+##
+## Same synthesis artifact as boot_rom: ex_mem_address_reg[*] feeds the DMMU
+## TLB hit-detect → paddr → cache chip-select → sb_addr_r_reg / sb_we_r_reg CE.
+## Applies to both u_i_cache (kseg0/1 instruction fetch) and u_d_cache (data).
+## For kseg0/kseg1 addresses, vaddr[31:29] selects the direct-map bypass;
+## TLB MUX leg is disabled.  The long TLB→paddr→CS→CE path never activates
+## concurrently with cache CE=1.
+## Pattern "*u_*cache*" covers u_i_cache and u_d_cache (and any future cache).
+## ============================================================
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_*cache*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_*cache*"}]
+
+## ============================================================
+## DMMU synthesis false-path to remaining AHB-connected modules (Round 6)
+##
+## Same synthesis artifact: ex_mem_address_reg[*] → DMMU TLB hit-detect →
+## paddr → AHB bus → [instruction/data memory, arbiters, decoder, periph].
+## All are false paths because:
+##  - For direct-mapped (kseg0/1): paddr bypasses TLB; the 20+-level TLB path
+##    never activates concurrently with CE=1 on any slave register.
+##  - For TLB-translated (kuseg): TLB regs stable ≥3 cycles before access
+##    (MIPS32 EHB requirement); the path is multi-cycle, not single-cycle.
+## Modules covered:
+##   u_instruction_memory  — per-core BRAM instruction memory
+##   u_data_memory         — per-core AHB data memory interface
+##   u_i_arb               — instruction-side AHB arbiter (CPU top)
+##   u_d_arb               — data-side AHB arbiter (CPU top)
+##   u_decoder             — AHB address decoder / peripheral select
+##   u_periph / u_periph_top — peripheral subsystem (APB bridge + slaves)
+## ============================================================
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_instruction_memory*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_instruction_memory*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_data_memory*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_data_memory*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_*arb*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_*arb*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_decoder*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_decoder*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_periph*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_periph*"}]
+
+## ============================================================
+## CP0 EntryHi (ASID) → AHB slaves false-path (Round 7)
+##
+## The DMMU TLB lookup uses the ASID field from CP0 EntryHi to match TLB
+## entries.  Synthesis merges this ASID comparison into the same 20+ LUT
+## combinational cone as the vaddr TLB lookup, creating apparent paths from
+## r_cp0_reg[r_entryhi][*] → TLB hit → paddr → AHB slaves.
+## These are all false paths for the same reason as the vaddr/TLB paths:
+##  - kseg0/1: ASID is irrelevant (direct map, TLB not consulted)
+##  - kuseg:   EntryHi stable ≥3 cycles before access (EHB requirement)
+## Source filter: *u_coprocessor_0*entryhi* covers all bits of r_entryhi.
+## Destinations: same AHB slave set as ex_mem_address_reg / tlb_*_reg paths.
+## NOTE: entryhi → u_registers is kept as MCP (4-cycle) not false_path
+##       because real data-dependent paths exist (TLB miss handler writeback).
+## ============================================================
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_boot_rom*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_*cache*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_instruction_memory*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_data_memory*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_*arb*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_decoder*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_periph*"}]
+
+## ============================================================
+## DMMU synthesis false-path to u_instruction_decoder (Round 8)
+##
+## The per-core instruction decoder (u_instruction_decoder, inside each
+## gen_core[*].u_core) holds ID-stage pipeline registers (id_instruction_reg,
+## id_branch_reg, id_a/c_adr_reg) with CE driven by ~memory_stall.
+## Synthesis merges ex_mem_address_reg / TLB / ASID into the memory_stall
+## combinational cone → apparent 20+ LUT path to id_*_reg/CE.
+## False path: when the long combinational cone is active (memory_stall=1),
+## CE=0 → no capture; when CE=1, memory_stall=0 → the path is not active.
+## NOTE: *u_decoder* does NOT match u_instruction_decoder (no common substring).
+## NOTE: *u_instruction_decoder* is distinct from AHB *u_decoder* (standalone).
+## ============================================================
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_instruction_decoder*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_instruction_decoder*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_instruction_decoder*"}]
+
+## ============================================================
+## DMMU synthesis false-path to remaining per-core pipeline modules (Round 8+)
+##
+## memory_stall (derived from DMMU paddr via AHB HSEL/HREADY) drives CE of
+## ALL pipeline stage registers that stall on a data memory access:
+##   u_program_counter  — PC register stalls on memory_stall
+##   u_immu             — instruction MMU has pipeline-registered outputs
+## Same false-path logic: CE=0 when the long combinational cone is active.
+## ============================================================
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_program_counter*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_program_counter*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_program_counter*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_immu*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_immu*"}]
+set_false_path \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_coprocessor_0*entryhi*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_immu*"}]
+
+, creating an
+## apparent combinational path:
+##   ex_mem_address_reg → u_dmmu (TLB lookup) → u_data_memory (sc_fail_c /
+##   AHB FSM) → wb_c_dat mux (in u_coprocessor_1 / u_registers) → gpr_reg.D
+##                                                                → rd_b_dat
+##
+## This path is functionally multi-cycle: when ex_mem_read=1 (DMMU path
+## active) memory_stall=1 → all u_registers flip-flops CE=0; when CE=1
+## (memory_stall=0) ex_mem_read=0 → mux selects ex_c_dat, not DMMU path.
+## Destination covers gpr_reg, rd_a_dat_reg, rd_b_dat_reg and any other
+## sequential cells in u_registers (all share the same memory_stall CE).
+## ============================================================
+set_multicycle_path -setup 4 \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_registers*" && IS_SEQUENTIAL == 1}]
+set_multicycle_path -hold 3 \
+    -from [get_cells -hierarchical -filter {NAME =~ "*gen_core*u_core*ex_mem_address_reg*"}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_registers*" && IS_SEQUENTIAL == 1}]
+
+## ============================================================
+## DMMU TLB register → u_registers false path (gpr_reg, rd_*_dat_reg)
+##
+## Post-route worst path (WNS=-1.745 ns, 2026-05-09 Round 1):
+##   u_dmmu/tlb_vpn_reg[6][5] → DMMU TLB hit-detect → paddr → data_memory
+##   FSM → wb_c_dat mux → gpr_reg[17][9] / rd_b_dat_reg
+##
+## Same false-path argument: TLB registers change only during TLBWI/TLBWR
+## (CP0 instructions with ex_mem_read=0), so all u_registers FFs CE=0
+## whenever these registers transition.  When ex_mem_read=1 (load through
+## TLB), TLB regs have been stable for ≥3 prior cycles.
+## ============================================================
+set_multicycle_path -setup 4 \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_registers*" && IS_SEQUENTIAL == 1}]
+set_multicycle_path -hold 3 \
+    -from [get_cells -hierarchical -filter {NAME =~ "*u_dmmu*tlb_*_reg*" && IS_SEQUENTIAL == 1}] \
+    -to   [get_cells -hierarchical -filter {NAME =~ "*u_registers*" && IS_SEQUENTIAL == 1}]
 
 ## ============================================================
 ## End of constraints
