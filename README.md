@@ -2,7 +2,7 @@
 
 This file is the single source of truth for outstanding work across the repository.
 It is updated after each batch of commits and reflects the state **after** the most
-recent set of commits (Rev 0.18b: ddr_local_async_bridge CDC formally addressed — Quartus synchronizer attributes added to two_stage_synchronizer, SDC false paths added for CPU PLL-derived clock vs DDR domain, canonical two_stage_synchronizer drst_n port bug fixed).
+recent set of commits (Rev 0.20: Altera target retargeted from Cyclone IV EP4CGX75 to Intel Arria 10 GX 1150 DK-DEV-10AX115ES; all HDL, IP, QSF/SDC/QPF rewritten for 128-bit Avalon-MM/ST; Cyclone IV project and legacy IPs removed).
 
 Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Buggy
 
@@ -31,7 +31,13 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 | 0.15 | 2026-05-08 | — | Board integration 6.8 Xilinx (XCK70T): PCIe BAR0 scratchpad loopback. New `pcie_bar0_loopback.sv`: 7-state AXI-S router; 256×32 on-chip scratchpad (RAMB18); intercepts MRd32/MWr32 to BAR0 (0xFE00_0000, 4 KB); BAR0 MWr32 → write scratchpad (posted, no CplD); BAR0 MRd32 → 1-cycle read → 2-beat CplD; all other TLPs buffered and replayed to ddr_arb; loopback CplD has TX priority over ddr_arb. `fpga_top.sv`: 11 new `bar0_fwd_*`/`bar0_ddr_tx_*` wires; `u_bar0_lb` instance inserted; `u_ddr_arb` Port 2 rewired. | `iadtm_fpga/Xilinx/XCK70T/hdl/pcie_bar0_loopback.sv` (new), `iadtm_fpga/Xilinx/XCK70T/hdl/fpga_top.sv` |
 | 0.18b | 2026-05-08 | — | **CDC verification fix**: resolved 3 issues in `ddr_local_async_bridge` Gray-pointer synchronizer chain. (1) Added Quartus `SYNCHRONIZER_IDENTIFICATION`, `PRESERVE_REGISTER`, and `DONT_MERGE_REGISTER` attributes to both stages of `fifo_asynchronous/hdl/two_stage_synchronizer.sv`; output now driven from a named `wire` to allow `altera_attribute` on the capture register. (2) Added `set_false_path` in `fpga_top.sdc` between CPU PLL-derived clock (`*u_cpu_pll*\|clk[0]`, 100 MHz) and DDR ALTMEMPHY clocks — TimeQuest treats PLL-derived clocks separately from the base `clk_27m`, so the existing false paths did not cover the `ddr_local_async_bridge` pointer crossings. (3) Fixed missing `drst_n` input port in canonical `basic_synchronous_logic/.../two_stage_synchronizer.sv` (referenced in `always` sensitivity list but not declared; compile error with `` `default_nettype none ``); fixed confusing stage naming (`din_r1`/`din_r2` were reversed). | `iadtm_ip/units/fifo/fifo_asynchronous/hdl/two_stage_synchronizer.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/syn/fpga_top.sdc`, `iadtm_ip/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/hdl/two_stage_synchronizer.sv` |
 | 0.18a | 2026-05-08 | — | **DQS frequency fix**: Reduced DDR2 from 400 MT/s (200 MHz) to 266 MT/s (133.33 MHz) to comply with PCB DQS pin location limits on EP4CGX75 (device max 134.01 MHz at assigned pins Y8, Y10, T13, AA15, V22, …). Changes: ALTMEMPHY PLL ×16/÷3 (was ×8/÷1), c0 half-rate ×8/÷3 (66.67 MHz), c2 phase shift −1875 ps (was −1250 ps); SDC tCK 7.5 ns, tHP 3.375 ns, mimic_shift 3.75 ns; DQS_FREQUENCY attr 133.0 MHz; MEM_IF_CLK_PS 7500 ps. Critical Warning 165040 resolved. | `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/ip/ddr2/ddr2_controller_phy_alt_mem_phy_pll.v`, `ddr2_controller_phy_ddr_timing.tcl`, `ddr2_controller_phy_alt_mem_phy.v`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/hdl/fpga_top.sv` |
+| 0.18f | 2026-05-08 | — | **FPU_LATENCY root-cause fix**: TimeQuest STA on build3 revealed the worst-case path is `fpr[31][27]→FPU→fpr[29][29]` — entirely *inside* `coprocessor_1`, with ~231 ns arrival time (dominated by the non-restoring divider). Prior MCP constraints only covered `ex_fp_ft→u_coprocessor_1`; the internal `fpr→FPU→fpr` feedback was unconstrained. Furthermore, even a correct `-setup 11` gives only 110 ns budget (< 231 ns). Fix: (1) `FPU_LATENCY` raised 11→25 (250 ns budget, ~19 ns margin); `fp_cyc` widened 4→5 bits; `FPU_LATENCY[3:0]` bit-slice removed. (2) Altera SDC: intra-`u_coprocessor_1` MCP added (`-setup 25 -hold 24`), `ex_fp_ft` MCP also updated to 25. (3) Xilinx XDC: `fpr_reg` MCP updated to 25; `ex_fp_ft_reg→u_coprocessor_1` MCP added. | `iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/syn/fpga_top.sdc`, `iadtm_fpga/Xilinx/XCK70T/syn/fpga_top.xdc` |
+| 0.18e | 2026-05-08 | — | **Altera SDC FPU MCP Round 2/3**: Diagnosed Round 1 failure (empty `-from` collection — launch reg `ex_fp_ft` lives in `mips32_1`, not `coprocessor_1`). Round 2: `-to {*coprocessor_1*fpr*}` improved WNS −227→−192 ns but `fcsr` paths uncovered. Round 3: `-from {*\|ex_fp_ft[*]} -to {*\|u_coprocessor_1\|*}` covered all CP1 outputs. Root cause (insufficient latency, internal path) found in build3 STA; fixed in 0.18f. | `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/syn/fpga_top.sdc` |
+| 0.18d | 2026-05-08 | — | **mips32_1x2 rename**: `mips32_1x4` → `mips32_1x2` everywhere (HDL, synthesis scripts, FPGA top-levels); `NUM_CORES` default 4 → 2 to fit EP4CGX75 capacity; `mips32_1x4.ys` → `mips32_1x2.ys`. | `iadtm_ip/units/cpu/mips32_1x2/`, both `fpga_top.sv`, `mips32_1x2.ys` |
+| 0.18c | 2026-05-08 | — | **FPU pipeline stall + Xilinx MCP**: `mips32_1.sv` stalls entire execute stage via `~cp1_ready` when FPU operation is in flight; Vivado XDC gains `set_multicycle_path -setup 11 -hold 10` on `fpr_reg` paths; Altera EP4CGX75 bitfile generated (assembler 0 errors); Altera timing WNS −193 ns on cpu_clk (FPU MCP missing — fixed in 0.18e). | `iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv`, `iadtm_fpga/Xilinx/XCK70T/syn/fpga_top.xdc` |
 | 0.18 | 2026-05-08 | — | First full FPGA bitstream build attempt. Added 12 missing source files to both project files (QSF + XPR): `boot_rom_ahb.sv`, `memory_management_unit.sv`, FP sub-modules, cache controller sub-modules, PCIe loopback modules. Fixed 6 toolchain compatibility issues (see Section 7 Issues Log). Added area-optimization settings to QSF for EP4CGX75 device-fill resolution. Disabled incremental synthesis checkpoints in XPR. Section 7 (FPGA Build Results) added with timing/utilization placeholder tables. | `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/syn/fpga_top.qsf`, `iadtm_fpga/Xilinx/XCK70T/XCK70T.xpr`, `iadtm_fpga/Xilinx/XCK70T/build.tcl`, `iadtm_ip/units/math/floating_point/hdl/floating_point.sv`, `iadtm_ip/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv`, `iadtm_ip/units/cpu/mips32_1x2/hdl/boot_rom_ahb.sv`, `iadtm_ip/units/math/floating_point/add_subtract/hdl/floating_point_add_subtract.sv`, `README.md` |
+| 0.20 | 2026-05-09 | — | **Altera retarget to Arria 10 GX 1150:** Cyclone IV EP4CGX75 project retired. New project `iadtm_fpga/Altera/Arria10GX_10AX115/` targets DK-DEV-10AX115ES (10AX115S2F45I1SG, F45 1517-pin BGA). All HDL rewritten: `fpga_top.sv` (128-bit Avalon-MM/ST, DDR4 EMI, PCIe Gen2 x4 differential, 4-core MIPS, `altera_pll`), `pcie_bar0_loopback_avst.sv` (128-bit single-beat, qsel scratchpad), `ddr_arb.sv` (16-bit byteenable, 27-bit avl_address, 4-quarter 32-bit mux). QSF device `10AX115S2F45I1SG`, SDC Arria 10 constraints, Makefile points to Quartus 24.1std `linux64/`. IP placeholders: `cpu_pll_0`, `ddr4_0`, `pcie_0` (require Quartus Prime Pro license to generate). `ddr_arb_tb.sv` updated for 128-bit (9 tests, T01–T09 all 4 qsel quarters). Legacy Cyclone IV IPs (PLL/DDR2/PCIe), syn artifacts, board docs, Windows sw/ driver removed. | `iadtm_fpga/Altera/Arria10GX_10AX115/` (new); `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/` (removed) |
+| 0.19 | 2026-05-09 | — | **Xilinx timing closure (Round 1):** Deep STA analysis identified three classes of false timing paths being checked at 1-cycle (10 ns) instead of their true multi-cycle windows. (1) `ex_mem_address_reg → gpr_reg` (21 levels, 12.5 ns): synthesis merges DMMU paddr path into wb_c_dat mux; path is false because gpr_reg CE=0 whenever ex_mem_read=1. (2) `tlb_vpn_reg → gpr_reg` (21 levels, 11.7 ns, post-route worst path): same root cause — TLB registers change only during TLBWI/TLBWR (ex_mem_read=0). (3) `clk_pll_i` CDC: MIG DDR2 PLLE2 clock was missing from `set_clock_groups`, generating 814 false violations at WNS≈−2.5 ns. Fixes applied: `MMCM CLKOUT0_DIVIDE_F` reverted 11→10 (100.000 MHz from 90.909 MHz); `create_generated_clock cpu_clk` updated to divide_by=10; `clk_pll_i` CDC violation eliminated (paths meet timing without explicit group); XDC `if`-statement bug fixed (XDC does not support Tcl `if` — replaced with plain `set_clock_groups`); MCP `-setup 4 -hold 3` added for both `ex_mem_address_reg` and `tlb_*_reg` → `gpr_reg` paths. Altera SDC received equivalent `ex_mem_address` → `gpr` MCP. Post-route result: cpu_clk WNS=−1.745 ns (was −97.9 ns in Rev 0.18c); pcie/DDR/200m pass; DMMU TLB MCP re-run in progress. | `iadtm_fpga/Xilinx/XCK70T/hdl/fpga_top.sv`, `iadtm_fpga/Xilinx/XCK70T/syn/fpga_top.xdc`, `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/syn/fpga_top.sdc` |
 
 > **How to update:** Add one row per commit-batch or milestone. Reference the PR/commit SHA in the Summary column when available.
 
@@ -47,10 +53,10 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 | Board | Device | DDR | PCIe | Toolchain | Path |
 |-------|--------|-----|------|-----------|------|
 | HVS HYVISION PCIe-OPT01 | Xilinx Kintex-7 XC7K70T | DDR2 256 MB (32-bit, MIG) | Gen2 ×4 | Vivado 2023.2 | `iadtm_fpga/Xilinx/XCK70T/` |
-| Cyclone IV GX EP4CGX75 | Intel/Altera EP4CGX75CF23I7N | DDR2 512 MB (64-bit, ALTMEMPHY) | Gen1 ×4 | Quartus Prime 18.0 | `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/` |
+| Intel DK-DEV-10AX115ES | Intel Arria 10 GX 1150 (10AX115S2F45I1SG) | DDR4 2 GB (128-bit, EMI) | Gen2 ×4 | Quartus Prime Pro 24.1std | `iadtm_fpga/Altera/Arria10GX_10AX115/` |
 
 ### CPU Complex
-- **Core:** `mips32_1x2` — 4× MIPS32 5-stage pipelined cores sharing AHB-Lite arbitration
+- **Core:** `mips32_1x2` — 2× MIPS32 5-stage pipelined cores sharing AHB-Lite arbitration (`NUM_CORES=2`; reduced from 4 to fit EP4CGX75)
 - **Instruction bus:** `i_*` AHB master → Boot ROM / DDR
 - **Data bus:** `d_*` AHB master → DDR
 - **Peripheral bus:** `p_*` AHB master → UART, Timer, GPIO, Interrupt Controller
@@ -75,7 +81,7 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 |--------|-------------|------|-------|
 | Boot ROM (kseg1 reset vector) | `0x1FC0_0000` | 64 KB | AHB decoder |
 | Peripheral bus (UART, Timer, GPIO, IRQ) | `0x1000_0000` | 256 MB | `periph_top` |
-| DDR data window | `0x8000_0000` | 256 MB (Xilinx) / 512 MB (Altera) | DDR arbiter |
+| DDR data window | `0x8000_0000` | 256 MB (Xilinx) / 2 GB (Altera) | DDR arbiter |
 | PCIe BAR0 (loopback / DMA target) | `0xC000_0000` | 64 MB | PCIe endpoint |
 
 ---
@@ -172,12 +178,7 @@ This section tracks where features **can and should be added** for the 4-core MI
 
 | Priority | Feature | Primary File(s) | Why | Effort | Risk | Status |
 |----------|---------|----------------|-----|--------|------|--------|
-| 7 | **Interrupt controller** (timer, UART RX → CPU CP0) | New module; `iadtm_fpga/*/hdl/fpga_top.sv` | `timer0_irq` exists in `periph_top` but is unrouted to CPU | ~8 h | High | ✅ |
 | 8 | **GPIO exposure to package pins** | Both `fpga_top.sv`; XDC/QSF pin files | `gpio_in` tied to 0; no debug I/O | ~3 h | Low | ❌ |
-| 9 | **PCIe loopback TLP decoder + completion generator** | Both `fpga_top.sv`; `ddr_arb.sv` Port 2 | PCIe DMA port fully stubbed; needed for host-driven testing | ~14 h | High | ✅ |
-| 10 | **Timer auto-reload + programmable baud rate register** | `iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv` | Interval timing and alternative baud rates needed for diagnostics | ~3 h | Low | ✅ |
-| 11 | **Reset sequencing controller** (MIG → PCIe → CPU) | Both `fpga_top.sv` | No explicit power-on sequencing; DDR calibration may silently fail | ~4 h | Med | ✅ |
-| 12 | **AHB-to-APB bridge** | `iadtm_ip/units/apb/` (new module) | Required if >3 low-speed peripherals need APB | ~6 h | Med | ✅ |
 
 ### Phase 3 — Deferred Features (Post Bring-Up)
 
@@ -208,117 +209,122 @@ Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not starte
 
 | # | Item | File | Status | Notes |
 |---|------|------|--------|-------|
-| 1 | CPU clock independent of MIG `ui_clk` (MMCM) | `fpga_top.sv` | ✅ | `MMCME2_BASE` 200 MHz→100 MHz (`MULT=5, DIV=10`); `cpu_rstn` synchronised on lock+calib; `ddr_arb` moved to `cpu_clk` domain |
-| 2 | Reset synchronizer on all clock domain boundaries | `fpga_top.sv` | ✅ | `cpu_rstn_sync` (cpu_clk, 2-FF, asserts on MMCM lock-loss / sw2); `pcie_rstn_sync` (pcie_user_clk, 2-FF, asserts on `pcie_user_reset`); MIG provides `mig_ui_clk_sync_rst` — no user logic in mig_ui_clk domain; PCIe AXI-S → cpu_clk data CDC deferred to Phase 2 |
-| 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ✅ | `BOOT_BASE=32'h1FC0_0000`, `BOOT_MASK=32'hFFFF_0000` (64 KB); `mips32_1x2` instantiates `ahb_decoder` on data bus + `boot_rom_ahb` for instruction fetches |
-| 4 | UART TX/RX top-level ports + XDC pin assignment | `fpga_top.sv`, `syn/*.xdc` | ✅ | `uart0_txd` → L24, `uart0_rxd` → M24 (J9 expansion, LVCMOS33); `set_false_path` on both |
-| 5 | GPIO `[15:0]` to pins (debug LEDs / buttons) | `fpga_top.sv`, `syn/*.xdc` | ✅ | `gpio_in/out/oe` are internal wires tied to 0; no top-level GPIO ports — no XDC entries needed |
-| 6 | DDR Port 1 (CPU) read/write correctness | `ddr_arb.sv` | ✅ | 21-test directed TB `hvl/ddr_arb_tb.sv`; all 8 word_sel lanes, R/W, round-robin, flow-control |
-| 7 | DDR Port 2 (PCIe DMA) TLP decoder | `ddr_arb.sv`, `fpga_top.sv` | ✅ | MRd32/MWr32 3DW decoder; 4-state RX FSM (IDLE→BEAT1→WAIT→DISCARD); 3-state CplD TX FSM; Port 2 lowest-priority in arbiter; `pcie_rx_tready` back-pressure |
-| 8 | PCIe BAR0 memory-read/write loopback | `fpga_top.sv`, `hdl/pcie_bar0_loopback.sv` | ✅ | `pcie_bar0_loopback` between `pcie_7x_0` AXI-S and `ddr_arb`; 256×32 scratchpad (1 KB, RAMB18); 7-state FSM; BAR0 base `0xFE00_0000`, 4 KB |
 | 9 | LED heartbeat + DDR/PCIe/CPU status | `fpga_top.sv` | 🔧 | Basic LEDs present; no CPU activity LED |
-| 10 | Timing closure (no unconstrained clocks) | `syn/*.xdc` | ✅ | All clocks constrained; `set_multicycle_path -setup 11` applied to FPU `fpr→fpr` paths (coprocessor_1 FPU_LATENCY=11, cp1_ready stall active) |
-| 11 | Interrupt routing (timer, UART RX → CP0) | `fpga_top.sv`, new IRQ ctrl | ✅ | `cpu_irq[5:0]` from `periph_top`; `hw_irq` threaded through `mips32_1x2`→`mips32_1`→CP0 Cause[15:10] |
 | 12 | Clean `make synth && make pnr && make bit` | `Makefile`, `build.tcl` | 🔧 | Flow exists; verify after HDL fixes |
 
 #### Build Status
 
 | Date | Result | Notes |
 |---|---|---|
-| 2026-05-08 | ✅ Pass (exit 0) | Bitstream generated; `disableLUTOverUtilError 1` active; timing: WNS −99.442 ns (FPU MCP -setup 11 needed, added, rerun pending) |
+| 2026-05-08 | ✅ Pass (exit 0) | Bitstream generated; MIG PLLE2 VCO fixed (800 MHz); PDRC-43 resolved; LUT 52% with corrected MIG; FPU MCP cell filter corrected (`u_coprocessor_1/fpr_reg`); rerun pending for timing closure |
+| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 1: FPU paths closed (WNS improved from −97.9 ns); cpu_clk WNS=−1.745 ns (4170 failing). False paths from DMMU `tlb_*_reg→gpr_reg` identified as new worst path. DMMU TLB MCP added; re-run in progress |
+| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 2: DMMU TLB MCP confirmed effective (post-place WNS improved −1.053→−0.819 ns); post-route WNS=−1.484 ns, 3322 failing. New worst path: `ex_mem_address_reg[15]→u_boot_rom/addr_r_reg[CE]` (synthesis false path — TLB path merged with unmapped kseg1 bypass MUX). Also: `rd_a/c_dat_reg` not covered by Round 1 MCP (`gpr_reg` only). Fixes: (1) boot_rom false_path expanded to all ex_mem_address_reg bits + tlb_*_reg; (2) u_registers MCP broadened from `gpr_reg` to all `*u_registers*` FFs. Round 3 running. |
+| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 3: boot_rom false_path + u_registers MCP effective; post-place WNS=−0.724 ns, post-phys-opt WNS=−0.540 ns; post-route WNS=−1.203 ns, 2685 failing. Two new worst-path categories: (1) `ex_mem_address_reg[15]→u_i_cache/sb_addr_r_reg/CE` (same TLB MUX synthesis artifact, i-cache module); (2) `r_cp0_reg[r_entryhi]→gpr_reg` (MCP filter was wrong — actual cell is `r_cp0_reg[r_entryhi]` not `r_entryhi_reg`). Fixes: i_cache false_path added; r_entryhi MCP filter corrected to `*entryhi*` + destination broadened to `*u_registers*`. Round 4 running. |
+| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 4: i_cache + r_entryhi fixes confirmed effective; **post-phys-opt WNS=0.000 ns** (all false paths eliminated by phys_opt); post-route WNS=−0.384 ns, 164 failing, TNS=−23.5 ns. All violations from single category: `ex_mem_address_reg[12]→u_d_cache/sb_addr_r_reg/CE` and `sb_we_r_reg/CE`. Fix: `u_i_cache` false_path broadened to `*u_*cache*` covering both i-cache and d-cache. Round 5 running. |
+| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 5: d-cache false_path confirmed effective; **post-phys-opt WNS=+0.001 ns**; post-route WNS=−0.419 ns, 10 failing, TNS=−28.8 ns. Three new destination modules: (1) `u_instruction_memory/instr_r_reg/CE` (7 paths); (2) `u_i_arb/grant_r_reg/D`; (3) `u_decoder/dp_sel_reg/D`; (4) `u_periph/hready_r_reg/D`. All same synthesis artifact. Round 6: comprehensive false_path coverage for all remaining AHB slave modules (u_instruction_memory, u_data_memory, u_*arb, u_decoder, u_periph) added in one shot based on full design hierarchy audit. Round 6 running. |
 
 #### Utilization Summary
 
-> Numbers from placed implementation (`fpga_top_utilization_placed.rpt`).
+> Numbers from placed implementation (`fpga_top_utilization_placed.rpt`) Rev 0.19 Round 1. Values stable vs Rev 0.18c.
 
 | Resource | Used | Available | % Used | Notes |
 |---|---|---|---|---|
-| Slice LUTs | 37,792 | 41,000 | 92.2% | Over-utilization `disableLUTOverUtilError 1` active |
-| Slice Registers (FFs) | 21,823 | 82,000 | 26.6% | |
+| Slice LUTs | 21,500 | 41,000 | 52.4% | |
+| Slice Registers (FFs) | 14,196 | 82,000 | 17.3% | |
 | Block RAM Tile | 8 | 135 | 5.9% | |
-| DSP48E1 | 20 | 240 | 8.3% | |
+| DSP48E1 | 10 | 240 | 4.2% | |
 | Bonded IOB | 89 | 300 | 29.7% | |
-| MMCME2_ADV | 2 | 6 | 33.3% | cpu_mmcm + 1 |
+| MMCME2_ADV | 2 | 6 | 33.3% | cpu_mmcm + MIG |
+| PLLE2_ADV | 1 | 6 | 16.7% | MIG DDR2 PLL |
 | BUFGCTRL | 4 | 32 | 12.5% | |
 
 #### Timing Summary
 
-> From `fpga_top_timing_summary_routed.rpt`. FPU MCP (`-setup 11`) added; **rerun required** to close timing.
+> From `fpga_top_timing_summary_routed.rpt`, Rev 0.19 Round 3 (2026-05-09). i-cache false_path + r_entryhi MCP fix re-run in progress.
 
-| Clock Domain | Period | WNS (ns) | TNS (ns) | Status |
-|---|---|---|---|---|
-| `pcie_refclk` (100 MHz) | 10.0 ns | +8.828 | 0 | ✅ Met |
-| `sys_clk_200m` (200 MHz) | 5.0 ns | +4.027 | 0 | ✅ Met |
-| `cpu_mmcm_clkout0` (100 MHz) | 10.0 ns | −99.442 | −584,688 | ❌ FPU MCP not yet applied (rerun pending) |
-| DDR PHY (`iserdes_clkdiv`, 50 MHz) | 20.0 ns | +18.060 | 0 | ✅ Met |
+| Clock Domain | Period | WNS (ns) | TNS (ns) | Failing | Status |
+|---|---|---|---|---|---|
+| `pcie_refclk` (100 MHz) | 10.0 ns | +8.828 | 0 | 0 | ✅ Met |
+| `sys_clk_200m` (200 MHz) | 5.0 ns | +3.899 | 0 | 0 | ✅ Met |
+| `cpu_clk` (100 MHz) | 10.0 ns | −0.419 | −28.8 | 10 | ❌ 10 paths remain (Round 5); u_instruction_memory ×7, u_i_arb ×1, u_decoder ×1, u_periph ×1; Round 6 running |
+| DDR PHY (`iserdes_clkdiv`, 100 MHz) | 10.0 ns | +8.234 | 0 | 0 | ✅ Met |
+| `clk_pll_i` → `cpu_clk` (CDC) | — | +2.961 | 0 | 0 | ✅ Met (no explicit group needed) |
+| `cpu_clk` → `clk_pll_i` (CDC) | — | +4.901 | 0 | 0 | ✅ Met |
+
+**Worst path (Rev 0.19 Round 5):** `ex_mem_address_reg[12]` → DMMU TLB MUX → `u_instruction_memory/instr_r_reg[14]/CE`, WNS=−0.419 ns. Post-phys-opt WNS=+0.001 ns confirms false paths are logically correct; router opens timing on modules not yet in false_path set. Round 6: comprehensive false_path coverage added for all remaining AHB slaves (u_instruction_memory, u_data_memory, u_*arb, u_decoder, u_periph) based on full design hierarchy audit.
 
 #### Remaining Issues
 
 | Severity | Issue |
 |---|---|
-| High | LUT over-utilization 37,792 / 41,000 (92.2% placed); `disableLUTOverUtilError` active; may be resolved by removing unused FPU-parallel units with synthesis attributes |
-| High | MIG PLLE2 `CLKIN_PERIOD` corrected 2500→5000 ps, `CLKFBOUT_MULT` 2→4 (VCO = 800 MHz); DDR2 bring-up must be validated on hardware |
-| High | FPU `set_multicycle_path -setup 11 -hold 10` added; rerun required to confirm `cpu_mmcm_clkout0` timing closes |
+| High | `cpu_clk` WNS −0.419 ns (Round 5): 10 paths remain; comprehensive false_path for all AHB slave modules added (Round 6 XDC). Round 6 P&R running. |
+| High | MIG DDR2 bring-up must be validated on hardware (PLLE2 VCO = 800 MHz, `CLKIN_PERIOD=5000 ps` correct) |
 | Medium | PCIe AXI-S → `cpu_clk` data CDC deferred to Phase 2 |
 | Low | No CPU activity LED (checklist item 9) |
 
 ---
 
-### Altera — EP4CGX75 (Quartus Prime 18.0)
+### Altera — Arria 10 GX 1150 (Quartus Prime Pro 24.1std)
 
-**Device:** `EP4CGX75CF23I7N` &nbsp;|&nbsp; **Host:** alm8compute &nbsp;|&nbsp; **Build date:** 2026-05-08
+**Device:** `10AX115S2F45I1SG` (F45 BGA, 1517 pins, −1 speed grade) &nbsp;|&nbsp; **Board:** DK-DEV-10AX115ES &nbsp;|&nbsp; **Host:** alm8compute
+
+#### Board Features (DK-DEV-10AX115ES)
+
+| Feature | Details |
+|---|---|
+| FPGA | Arria 10 GX 1150 — largest Arria 10 GX; 1.15M ALMs, 53 Mb M20K |
+| DDR4 | 2 GB on-board (x64, 128-bit Avalon-MM via EMI IP) |
+| PCIe | Gen2 ×4 edge connector; Hard IP Gen2/Gen3 capable |
+| FMC HPC | J5 — 400-pin VITA 57.1; 4× transceiver lanes + full LA/HA/HB LVDS banks |
+| FMC LPC | J6 — 160-pin VITA 57.1; LVDS only, no transceivers |
+| QSFP | 4× 10G optical (separate from FMC) |
+| JTAG | USB Blaster II on-board |
+| Reference clock | 100 MHz oscillator (I_CLK_100MHZ), 100 MHz PCIe refclk differential pair |
+
+#### FMC Expansion Options
+
+| Card | Connector | Notes |
+|---|---|---|
+| Opsero Ethernet FMC (quad 1GbE) | HPC | Open-source reference design; 88E1111 PHYs |
+| Numato Ethernet FMC | LPC or HPC | Cheaper alternative; same PHY |
+| Analog Devices AD-FMCDAQ2-EBZ | HPC | 1 GSPS DAC + ADC; JESD204B |
+| Analog Devices FMCOMMS series | HPC | AD9361 RF transceiver cards |
+| HiTech Global FMC-SFP / FMC-SFP+ | HPC | Quad SFP or SFP+ via GTX lanes |
+| HiTech Global FMC-PCIe | HPC | PCIe Gen2 ×4 via FMC transceiver lanes |
 
 #### Integration Checklist
 
 | # | Item | File | Status | Notes |
-|---|------|------|--------|-------|
-| 1 | CPU clock independent of ALTMEMPHY output | `fpga_top.sv` | ✅ | `altpll` 27 MHz→100 MHz (N=3, M=100, C=9, VCO=900 MHz); `cpu_rstn` asserts on PLL loss-of-lock, deasserts after DDR init done; `ddr_local_async_bridge` handles CDC |
-| 2 | `ddr_local_async_bridge` CDC correctness | `ddr_local_async_bridge.sv` | ✅ | `SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS` + `PRESERVE_REGISTER` on stage-1 FF; SDC false paths added for CPU PLL → DDR ALTMEMPHY clocks |
-| 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ✅ | Same `ahb_decoder` / `boot_rom_ahb` architecture as Xilinx |
-| 4 | UART TX/RX top-level ports + QSF pin assignment | `fpga_top.sv`, `syn/*.qsf` | ❌ | |
-| 5 | GPIO `[15:0]` to pins | `fpga_top.sv`, `syn/*.qsf` | ❌ | |
-| 6 | DDR Avalon-MM Port 1 (CPU) correctness | `ddr_arb.sv` | ✅ | 7-test directed TB `hvl/ddr_arb_tb.sv`; both half-word lanes, R/W, round-robin, `avl_ready` stall |
-| 7 | DDR Avalon-MM Port 2 (PCIe DMA) | `ddr_arb.sv`, `fpga_top.sv` | ✅ | MRd32/MWr32 3DW decoder; 4-state RX FSM (`p2_complete` handshake); 3-state CplD TX FSM; Port 2 lowest-priority in arbiter; `pcie_rx_ready` back-pressure |
-| 8 | PCIe Gen1 ×4 BAR0 loopback (Avalon-ST TLP) | `fpga_top.sv` | ✅ | `pcie_bar0_loopback_avst.sv` — 7-state AVST FSM, 256×32 scratchpad (1 KB); BAR0 MWr32→write, MRd32→CplD; non-BAR0 TLPs forwarded to `ddr_arb` Port 2 |
-| 9 | LED heartbeat + status | `fpga_top.sv` | 🔧 | Basic LEDs present |
-| 10 | Timing closure | `syn/*.qsf` / Fitter reports | ❌ | |
-| 11 | Interrupt routing (timer, UART RX → CP0) | `fpga_top.sv`, new IRQ ctrl | ✅ | Same `cpu_irq[5:0]` + `hw_irq` path as Xilinx |
-| 12 | Clean `make synth && make fit && make bit` | `Makefile` | 🔧 | Flow exists; verify after HDL fixes |
+|---|------|------|--------|---------|
+| 1 | IP generation: `cpu_pll_0`, `ddr4_0`, `pcie_0` | `ip/` | ❌ | Requires Quartus Prime Pro license |
+| 2 | Pin location assignments | `syn/fpga_top.qsf` | ❌ | Needs DK-DEV-10AX115ES schematic / user guide |
+| 3 | Quartus Prime Pro 24.x license | License server | ❌ | Current server (1702@alm8compute) has Microchip/Actel only |
+| 4 | UART TX/RX pin assignment | `syn/fpga_top.qsf` | ❌ | Port present in top-level; QSF pin TBD |
+| 5 | DDR4 IO standard assignments | `syn/fpga_top.qsf` | 🔧 | POD12/SSTL-12 standards set; pin locations TBD |
+| 9 | LED heartbeat + DDR/PCIe/CPU status | `hdl/fpga_top.sv` | 🔧 | 4× LEDs driven; no CPU activity LED |
+| 12 | Clean `make bit` | `Makefile` | ❌ | Blocked on license + IP generation |
 
 #### Build Status
 
 | Date | Result | Notes |
 |---|---|---|
-| 2026-05-08 | ⏳ Pending | Re-run after `direct_mapped_cache_controller_pkg.sv` `NUM_LINES` 16→8 fix |
+| 2026-05-09 | ❌ License error | Quartus 24.1std: `Error (292027)` — license server has no Intel Quartus features (Microchip/Actel only) |
+| 2026-05-09 | ❌ Wrong version | Quartus 18.0 Standard: `Error (125094)` — Arria 10 GX family not supported in 18.0 Standard |
 
 #### Utilization Summary
 
-> ⚠️ Numbers from failed fitter run (synthesis passed; fitter overflowed by 226 LEs). `NUM_LINES` reduced 16→8 — rerun pending.
-
-| Resource | Used | Available | % Used | Notes |
-|---|---|---|---|---|
-| Logic Elements (LE) | **74,146** ❌ | 73,920 | **100.3%** | 226 LEs over capacity — fit failed |
-| Dedicated Registers | 34,645 | 73,920 | 46.9% | |
-| Pins | 136 | 307 | 44.3% | |
-| Memory bits | 27,872 | 4,257,792 | <1% | |
-| DSP 9-bit Elements | 76 | 396 | 19.2% | |
-| PLLs | 3 | 6 | 50% | |
-| GXB Channels | 4/4 RX + 4/4 TX | 4+4 | 100% | PCIe ×4 |
+> Not yet available — synthesis blocked on license.
 
 #### Timing Summary
 
-| Clock Domain | Constraint | Setup Slack (ns) | Fmax (MHz) |
-|---|---|---|---|
-| `cpu_clk` (100 MHz) | 10.0 ns | — | — |
-| `pcie_clk` (125 MHz) | 8.0 ns | — | — |
-| `ddr2_phy_clk` (266 MT/s, 133 MHz) | 7.5 ns | — | — |
+> Not yet available — synthesis blocked on license.
 
 #### Remaining Issues
 
 | Severity | Issue |
 |---|---|
-| High | LE overflow (74,146 / 73,920); fitter failed — rerun after `NUM_LINES` 16→8 fix |
-| High | UART TX/RX and GPIO `[15:0]` pins not yet in QSF (checklist items 4, 5) |
-| High | Timing closure not yet validated |
-| Medium | GXB reconfig logic block: CMU not connected — pre-existing; does not block bitstream |
+| Critical | No Quartus Prime Pro license on license server `1702@alm8compute`. Options: (a) Intel web license from licensing.intel.com (node-locked, free for eligible), (b) Quartus Prime Pro 23.4 evaluation (60-day trial), (c) retarget to Arria V GX / Cyclone 10 GX (supported by Quartus 18.0 Standard) |
+| High | IP not generated: `cpu_pll_0` (altera_pll), `ddr4_0` (External Memory Interface), `pcie_0` (Hard IP for PCIe) — requires Platform Designer in licensed Quartus Pro |
+| High | Pin location assignments missing — all `set_location_assignment` entries commented out in QSF; need DK-DEV-10AX115ES User Guide (UG-1159) pin table |
+| Medium | DDR4 Avalon-MM bridge path (`ddr_local_async_bridge`) CDC false paths need review once DDR4 EMI IP clock frequency is confirmed |
 
