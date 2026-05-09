@@ -40,66 +40,76 @@ set_global_assignment -name QIP_FILE ../ip/pcie_0/pcie_0.qip
 set_global_assignment -name SDC_FILE fpga_top.sdc
 
 # -----------------------------------------------------------------------------
-# DDR4 IO Standards  (Arria 10 GX — POD12 for data, SSTL-12 for cmd/addr)
-# Pin locations must be filled from DK-DEV-10AX115ES schematic / pin-out table.
-# All O_DDR4_* names match the fpga_top.sv port list.
+# DDR4 pin assignments — DO NOT ADD MANUALLY
+# The ddr4_0 EMIF IP (ip/ddr4_0/ddr4_0.qip) auto-generates all DDR4
+# set_location_assignment and set_instance_assignment entries (IO standard,
+# termination, DQ/DQS/DM groups) when the IP is generated in Platform Designer.
+# Any manual entries here would conflict with the IP-generated QSF fragment.
 # -----------------------------------------------------------------------------
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_ADDR*
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_BA*
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_BG
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_CAS_N
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_RAS_N
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_WE_N
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_ACT_N
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_CS_N
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_CKE
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_ODT
-set_instance_assignment -name IO_STANDARD "SSTL-12" -to O_DDR4_RESET_N
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.2-V SSTL" -to O_DDR4_CK_P
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.2-V SSTL" -to O_DDR4_CK_N
-set_instance_assignment -name IO_STANDARD "POD12" -to O_DDR4_DQ*
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.2-V POD" -to O_DDR4_DQS_P*
-set_instance_assignment -name IO_STANDARD "DIFFERENTIAL 1.2-V POD" -to O_DDR4_DQS_N*
-set_instance_assignment -name IO_STANDARD "POD12" -to O_DDR4_DM_N*
-
-# Pin termination
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 34 OHM WITH CALIBRATION" -to O_DDR4_DQ*
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 34 OHM WITH CALIBRATION" -to O_DDR4_DQS_P*
-set_instance_assignment -name OUTPUT_TERMINATION "SERIES 34 OHM WITH CALIBRATION" -to O_DDR4_DQS_N*
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 40 OHM WITH CALIBRATION" -to O_DDR4_DQ*
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 40 OHM WITH CALIBRATION" -to O_DDR4_DQS_P*
-set_instance_assignment -name INPUT_TERMINATION "PARALLEL 40 OHM WITH CALIBRATION" -to O_DDR4_DQS_N*
 
 # -----------------------------------------------------------------------------
-# PCIe IO Standards
+# PCIe pin assignments
+# Hard IP for PCI Express (pcie_0.qip) manages all transceiver RX/TX data lanes.
+# No set_location_assignment is needed for I_PCIE_RX_P/N or O_PCIE_TX_P/N.
+# I_PCIE_REFCLK_P/N feeds a dedicated REFCLK input; the Hard IP IP wizard
+# configures the REFCLK channel — no user set_location_assignment required.
+# I_PCIE_PERST_N is a regular 1.8 V LVCMOS sideband signal — assign below.
 # -----------------------------------------------------------------------------
-set_instance_assignment -name IO_STANDARD HCSL -to I_PCIE_REFCLK_P
-set_instance_assignment -name IO_STANDARD HCSL -to I_PCIE_REFCLK_N
 set_instance_assignment -name IO_STANDARD "1.8 V" -to I_PCIE_PERST_N
 
 # -----------------------------------------------------------------------------
-# Clocks and User I/O
+# Clocks and User I/O — IO standards
+# All user IO banks on DK-DEV-10AX115ES operate at 1.8 V (VCCIO = 1.8 V).
+# Port names match fpga_top.sv exactly.
 # -----------------------------------------------------------------------------
 set_instance_assignment -name IO_STANDARD "1.8 V" -to I_CLK_100MHZ
-set_instance_assignment -name IO_STANDARD "1.8 V" -to I_USER_PB0
-set_instance_assignment -name IO_STANDARD "1.8 V" -to I_USER_PB1
-set_instance_assignment -name IO_STANDARD "1.8 V" -to O_USER_LED0
-set_instance_assignment -name IO_STANDARD "1.8 V" -to O_USER_LED1
-set_instance_assignment -name IO_STANDARD "1.8 V" -to O_USER_LED2
-set_instance_assignment -name IO_STANDARD "1.8 V" -to O_USER_LED3
-set_instance_assignment -name IO_STANDARD "1.8 V" -to O_UART0_TXD
-set_instance_assignment -name IO_STANDARD "1.8 V" -to I_UART0_RXD
+set_instance_assignment -name IO_STANDARD "1.8 V" -to I_CPU_RESET_N
+set_instance_assignment -name IO_STANDARD "1.8 V" -to I_USER_BTN
+set_instance_assignment -name IO_STANDARD "1.8 V" -to O_LED[0]
+set_instance_assignment -name IO_STANDARD "1.8 V" -to O_LED[1]
+set_instance_assignment -name IO_STANDARD "1.8 V" -to O_LED[2]
+set_instance_assignment -name IO_STANDARD "1.8 V" -to O_LED[3]
+set_instance_assignment -name IO_STANDARD "1.8 V" -to O_UART_TX
+set_instance_assignment -name IO_STANDARD "1.8 V" -to I_UART_RX
 
 # -----------------------------------------------------------------------------
-# Pin locations — POPULATE FROM DK-DEV-10AX115ES BOARD SCHEMATIC
-# The DK-DEV-10AX115ES schematic and pin-out file are available from:
-#   https://www.intel.com/content/www/us/en/products/details/fpga/development-kits/arria/10-gx.html
-# Assign all O_DDR4_*, I_PCIE_*, O_PCIE_*, I_CLK_100MHZ, buttons, and LEDs
-# using set_location_assignment PIN_<xy> -to <port_name>.
+# Pin location assignments — DK-DEV-10AX115ES (10AX115S2F45I1SG)
+#
+# Verified from multiple Intel Quartus IP reference designs
+# (alt_e2550, alt_eth_ultra, alt_interlaken_hp) targeting the same board:
+#
+#   clk100 / clk50    → PIN_AU33   (Si5338 output, bank 3A, VCCIO = 1.8 V)
+#   cpu_resetn / pb   → PIN_AU22   (SW3 CPU_RESET pushbutton, active-low)
+#   leds[0]           → PIN_AP22
+#   leds[1]           → PIN_AP23
+#   leds[2]           → PIN_AT25
+#   leds[3]           → PIN_AR25
+#
+# Pins still requiring schematic verification (UG-1159 / DK-DEV-10AX115ES):
+#   I_USER_BTN        — SW4, user pushbutton (active-low)
+#   O_UART_TX         — USB UART TX (via USB Blaster II / MAX V CPLD)
+#   I_UART_RX         — USB UART RX
+#   I_PCIE_PERST_N    — PCIe add-in edge connector PERST# (active-low, 1.8 V)
+#
+# DDR4 location assignments: generated by ddr4_0 EMIF IP — do not add here.
+# PCIe transceiver RX/TX: managed by pcie_0 Hard IP — do not add here.
+# PCIe REFCLK_P/N:  dedicated REFCLK input, no set_location_assignment needed.
 # -----------------------------------------------------------------------------
-# set_location_assignment PIN_??? -to I_CLK_100MHZ
-# set_location_assignment PIN_??? -to I_PCIE_PERST_N
-# set_location_assignment PIN_??? -to I_USER_PB0
-# set_location_assignment PIN_??? -to I_USER_PB1
-# set_location_assignment PIN_??? -to O_USER_LED0
-# ... (add all pin locations here)
+
+# System clock (100 MHz, Si5338 output)
+set_location_assignment PIN_AU33 -to I_CLK_100MHZ
+
+# CPU reset pushbutton (SW3, active-low)
+set_location_assignment PIN_AU22 -to I_CPU_RESET_N
+
+# User LEDs (active-high, D1–D4)
+set_location_assignment PIN_AP22 -to O_LED[0]
+set_location_assignment PIN_AP23 -to O_LED[1]
+set_location_assignment PIN_AT25 -to O_LED[2]
+set_location_assignment PIN_AR25 -to O_LED[3]
+
+# User pushbutton, UART, PCIe PERST — VERIFY PIN AGAINST DK-DEV-10AX115ES SCHEMATIC (UG-1159)
+# set_location_assignment PIN_???  -to I_USER_BTN
+# set_location_assignment PIN_???  -to O_UART_TX
+# set_location_assignment PIN_???  -to I_UART_RX
+# set_location_assignment PIN_???  -to I_PCIE_PERST_N
