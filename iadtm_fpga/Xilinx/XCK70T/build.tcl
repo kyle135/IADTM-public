@@ -61,18 +61,39 @@ proc run_target {project_file action} {
       reset_run impl_1
       launch_runs impl_1 -to_step route_design
       wait_on_run impl_1
+      # Post-route physical optimization: relocates cells to close marginal paths
+      # that the router opened after placement phys_opt. Runs after route_design
+      # on the in-memory design; results captured in a separate checkpoint/report.
+      open_run impl_1 -name impl_1
+      set postroute_physopt_rpt [file join $script_dir XCK70T.runs impl_1 \
+          fpga_top_timing_summary_postroute_physopt.rpt]
+      phys_opt_design -directive AggressiveExplore
+      report_timing_summary -warn_on_violation -file $postroute_physopt_rpt
+      set postroute_wns [get_property SLACK \
+          [get_timing_paths -max_paths 1 -nworst 1 -setup]]
+      puts "Post-route phys_opt WNS: $postroute_wns ns"
+      write_checkpoint -force [file join $script_dir XCK70T.runs impl_1 \
+          fpga_top_postroute_physopt.dcp]
     }
     bit {
       reset_run synth_1
-      set_property strategy Flow_AreaOptimized_high [get_runs synth_1]
+      set_property strategy Flow_PerfOptimized_high [get_runs synth_1]
       launch_runs synth_1
       wait_on_run synth_1
       reset_run impl_1
-      set_property strategy Area_ExploreWithRemap [get_runs impl_1]
+      set_property strategy Performance_Explore [get_runs impl_1]
       set_property STEPS.PLACE_DESIGN.TCL.PRE \
           [list [file join $script_dir disable_lut_drc.tcl]] [get_runs impl_1]
-      launch_runs impl_1 -to_step write_bitstream
+      # Run through route_design only, then apply post-route phys_opt before bitstream.
+      # The ALU DSP48 forwarding path (Round 8/9) requires AggressiveExplore post-route
+      # phys_opt to close at 100 MHz; the standard impl flow does not run it automatically.
+      launch_runs impl_1 -to_step route_design
       wait_on_run impl_1
+      open_run impl_1 -name impl_1
+      phys_opt_design -directive AggressiveExplore
+      set bit_wns [get_property SLACK [get_timing_paths -max_paths 1 -nworst 1 -setup]]
+      puts "Post-route phys_opt WNS: $bit_wns ns"
+      write_bitstream -force [file join $script_dir XCK70T.runs impl_1 fpga_top.bit]
     }
     sta {
       open_run impl_1
