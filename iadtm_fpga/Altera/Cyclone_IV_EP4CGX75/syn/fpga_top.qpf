@@ -1,6 +1,0 @@
-QUARTUS_VERSION = "18.0"
-DATE = "2026.04.10.00:00:00"
-
-# Revisions
-
-PROJECT_REVISION = "fpga_top"
