@@ -47,7 +47,7 @@ cages, and a general-purpose user I/O header.
 | J1 | PCIe edge | PCIe ×4 gold-finger edge connector (half-height, half-length) |
 | J2 | SFP upper | SFP/SFP+ cage — linked to GTX Quad 115 channel 0 |
 | J3 | SFP lower | SFP/SFP+ cage — linked to GTX Quad 115 channel 1 |
-| J4 | JTAG header | Standard 14-pin Xilinx JTAG header |
+| J4 | JTAG header | **6-pin, 1.25 mm pitch, Molex PicoBlade** on PCIe bracket (signals: VCC 3.3 V, GND, TCK, TMS, TDI, TDO — pin order undocumented, use `doc/jtag_pin_finder.py` or multimeter to identify) |
 | J5 | User I/O | 2.54 mm header — UART0 TX/RX and general-purpose I/O |
 | SW1 | User switch 1 | Active-high input (D19); currently unconnected in firmware |
 | SW2 | System reset | Active-high input (C19); asserts MIG reset + MMCM reset |
@@ -474,3 +474,108 @@ Before running `make synth`, generate the following IPs in Vivado:
 |-------|----------|-------|
 | PCIe PERST# board pin unknown | Low | XDC stub commented out; physical PERST# pin not traced on board |
 | SFP disabled | Medium | GTX Quad 115 and `gtwizard_0` instantiated but gated off; SFP LEDs driven inactive. Re-enable by uncommenting SFP ports and `gtwizard_0_exdes` in `fpga_top.sv` |
+| JTAG header pin order undocumented | High | Manufacturer did not publish pinout. Use `doc/jtag_pin_finder.py` with an Analog Discovery or a multimeter to identify pins before connecting a programmer. See §13. |
+
+---
+
+## 13. JTAG Programming
+
+### 13.1 Header Physical Details
+
+The JTAG programming port is a **6-pin, 1.25 mm pitch, Molex PicoBlade compatible** header mounted on the PCIe bracket.
+
+| Signal | Expected idle level | Notes |
+|--------|--------------------|---------|
+| VCC | 3.3 V stable high | Board reference voltage for programmer |
+| GND | 0 V (ground plane) | |
+| TCK | Low (100 kΩ pull-down to GND) | Idle-low when nothing drives it |
+| TMS | High (~3.3 V pull-up) | FPGA internal pull-up |
+| TDI | High (~3.3 V pull-up) | FPGA internal pull-up |
+| TDO | High-impedance (may float or read high) | FPGA output, tristated when not shifting |
+
+> **Voltage compatibility**: The header VCC is 3.3 V. The Analog Discovery DIO (3.3 V) can drive the JTAG pins **directly without a level-shifter**.
+
+### 13.2 Pin Identification Procedure (Multimeter)
+
+1. **Board powered OFF** — set multimeter to continuity mode.  
+   Touch one probe to the PCIe bracket metal (guaranteed GND).  
+   Touch each of the 6 pins with the other probe.  
+   The pin that **beeps** is **GND**.
+
+2. **Board powered ON** — set multimeter to DC voltage.  
+   Black probe on bracket metal.  Measure each remaining pin.  
+   The one that reads **~3.3 V** is **VCC**.
+
+3. Of the remaining 4 pins:  
+   - Two will read **~3.3 V** (internal FPGA pull-ups) → **TMS** and **TDI**  
+   - One will read **~0 V or float** → **TCK** (pull-down) or **TDO**  
+   - TMS and TDI can be swapped without damage if Vivado does not detect the device on first try.
+
+### 13.3 Automated Pin Identification (Analog Discovery)
+
+The script `doc/jtag_pin_finder.py` automates pin identification using the Digilent Analog Discovery digital I/O pins.
+
+```bash
+# Requirements: WaveForms SDK installed (libdwf.so)
+# Connect DIO0-DIO5 to the 6 header pins in any order.
+# Connect AD GND to board GND (PCIe bracket metal).
+
+# Phase 1 only — passive characterisation and GND identification
+python3 doc/jtag_pin_finder.py
+
+# Phase 1 + Phase 2 — active JTAG scan (~48 combinations, completes in seconds)
+python3 doc/jtag_pin_finder.py --scan
+
+# After identifying VCC and GND with a multimeter, reduce search space further:
+python3 doc/jtag_pin_finder.py --vcc 3 --gnd 0 --scan
+```
+
+The Phase 2 scan checks all valid `(TCK, TMS, TDI, TDO)` permutations of the non-power pins and looks for the XC7K70T IDCODE (`0x03728093`).
+
+### 13.4 Physical Adapter Build
+
+To use a standard **Xilinx Platform Cable USB II (DLC10)**:
+
+1. Purchase **Adafruit 4926** (1.25 mm pitch 6-pin PicoBlade cable, ~$1.25).
+   Cut it in half to expose bare wires on one end.
+
+2. Using the Platform Cable's flying wire adapter, splice the bare wires to the
+   flying leads by signal. Wire colors per Xilinx DS593 Figure 11:
+
+   | Signal | Flying lead color |
+   |--------|------------------|
+   | VCC | Red |
+   | GND | Black |
+   | TMS | Green |
+   | TCK | Yellow |
+   | TDO | Gray / Purple |
+   | TDI | White |
+
+3. Connect and open **Vivado → Hardware Manager → Open Target → Auto Connect**.
+   The XC7K70T should appear. If not, swap TMS and TDI and retry.
+
+### 13.5 SPI Flash Programming (Alternative — No JTAG Required)
+
+The board boots from a Micron N25Q64 SPI flash (64 Mbit, ×2 mode, 3.3 V).
+To program a bitstream persistently without JTAG:
+
+1. In Vivado: **Tools → Generate Memory Configuration File**
+   - Format: MCS, Interface: SPIx2, Size: 64 Mbit.
+2. In Hardware Manager (once JTAG is working): right-click device →
+   **Add Configuration Memory Device → n25q064** → program the `.mcs` file.
+3. The board boots the new bitstream from flash on the next power cycle.
+
+```mermaid
+graph LR
+    subgraph JTAG_connector["J4 — 6-pin PicoBlade 1.25 mm"]
+        P1[Pin ?\nVCC 3.3V]
+        P2[Pin ?\nGND]
+        P3[Pin ?\nTCK]
+        P4[Pin ?\nTMS]
+        P5[Pin ?\nTDI]
+        P6[Pin ?\nTDO]
+    end
+    AD[Analog Discovery\nDIO0-DIO5] -->|"direct 3.3V\n(no level shifter)"| JTAG_connector
+    JTAG_connector --> FPGA[XC7K70T\nDedicated JTAG\nBank 0]
+    PlatCable[Platform Cable\nUSB II DLC10] -->|"Adafruit 4926\nadapter"| JTAG_connector
+```
