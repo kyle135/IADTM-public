@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------------------
+# Altera IP — generated output exclusions  (Arria 10 GX / Quartus Prime Pro 24.x)
+#
+# Tracked configuration files (analogous to Xilinx .xci):
+#   cpu_pll_0/cpu_pll_0.qip   — altera_pll  100 MHz → 100 MHz
+#   ddr4_0/ddr4_0.qip         — External Memory Interface IP  DDR4-1600 x64 2 GB
+#   pcie_0/pcie_0.qip         — Hard IP for PCI Express  Gen2 x4 128-bit Avalon-ST
+#
+# All generated RTL, netlists, simulation models, and Platform Designer output
+# are excluded — regenerate via Quartus Prime Pro IP Catalog / Platform Designer.
+# ---------------------------------------------------------------------------
+
+# Generated RTL under each IP sub-directory
+cpu_pll_0/**/*.v
+cpu_pll_0/**/*.sv
+cpu_pll_0/**/simulation/
+cpu_pll_0/**/synthesis/submodules/
+
+ddr4_0/**/*.v
+ddr4_0/**/*.sv
+ddr4_0/**/simulation/
+ddr4_0/**/synthesis/submodules/
+ddr4_0/**/*.hex
+ddr4_0/**/*.mif
+
+pcie_0/**/*.v
+pcie_0/**/*.sv
+pcie_0/**/simulation/
+pcie_0/**/synthesis/submodules/
+
+# Platform Designer workspace state
+**/.qsys_edit/
+**/*.sopcinfo
+**/*.qdb
+**/*.qws
+
