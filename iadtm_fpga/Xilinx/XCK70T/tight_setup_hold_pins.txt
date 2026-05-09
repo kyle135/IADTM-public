@@ -1,0 +1,25 @@
++====================+===================+===========================================================================+
+| Launch Setup Clock | Launch Hold Clock | Pin                                                                       |
++====================+===================+===========================================================================+
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_c_dat_reg[30]/D                   |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_instruction_memory/FSM_onehot_state_r_reg[2]/D |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_instruction_memory/FSM_onehot_state_r_reg[1]/D |
+| cpu_clk            | cpu_clk           | u_cpu/u_decoder/dp_sel_reg[0]/D                                           |
+| cpu_clk            | cpu_clk           | u_cpu/u_decoder/dp_sel_reg[1]/D                                           |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_b_dat_reg[30]/D                   |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_a_dat_reg[7]/D                    |
+| cpu_clk            | cpu_clk           | u_periph/hready_r_reg/D                                                   |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_c_dat_reg[17]/D                   |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_instruction_memory/FSM_onehot_state_r_reg[0]/D |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_b_dat_reg[23]/D                   |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_c_dat_reg[14]/D                   |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[1].u_core/u_alu/ex_c_adr_reg[3]/D                          |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_c_dat_reg[7]/D                    |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_c_dat_reg[22]/D                   |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_c_dat_reg[15]/D                   |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_b_dat_reg[7]/D                    |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_instruction_memory/instr_valid_r_reg/D         |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_b_dat_reg[20]/D                   |
+| cpu_clk            | cpu_clk           | u_cpu/gen_core[0].u_core/u_registers/rd_a_dat_reg[14]/D                   |
+| cpu_clk            | cpu_clk           | u_periph/rx_valid_r_reg/D                                                 |
++--------------------+-------------------+---------------------------------------------------------------------------+

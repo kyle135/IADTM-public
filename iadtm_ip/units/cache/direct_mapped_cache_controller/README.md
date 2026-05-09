@@ -115,23 +115,31 @@ then the word is updated in cache (and dirty set to 1) in the RESPOND cycle.
 
 ## FSM Diagram
 
-```
-           cpu_req
-  ┌──────┐ ────► ┌───────────┐
-  │ IDLE │       │ TAG_CHECK │
-  └──────┘ ◄──── └─────┬─────┘
-     ▲       ack       │
-     │                 │ hit → RESPOND
-     │                 │ miss, dirty → WRITEBACK
-     │                 │ miss, clean ─────────────────────┐
-     │                 ▼                                  │
-     │            ┌───────────┐  all words done      ┌────┴────┐
-     │            │ WRITEBACK │ ────────────────────►│  FILL   │
-     │            └───────────┘                      └────┬────┘
-     │             ┌─────────┐       all words done       │
-     └──────────── │ RESPOND │ ◄──────────────────────────┘
-                   └─────────┘
-                    cpu_ack=1
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> TAG_CHECK : cpu_req
+
+    TAG_CHECK --> RESPOND   : hit\n(valid=1, tag match)
+    TAG_CHECK --> WRITEBACK : miss AND dirty
+    TAG_CHECK --> FILL      : miss AND clean
+
+    WRITEBACK --> FILL : all 4 words written\nto memory
+
+    FILL --> RESPOND : all 4 words read\nfrom memory
+
+    RESPOND --> IDLE : cpu_ack=1\n(1 cycle)
+
+    note right of RESPOND
+        cpu_ack=1
+        cpu_rdata = result
+    end note
+    note right of WRITEBACK
+        4 × mem_req (write)\nmem_ack per word
+    end note
+    note right of FILL
+        4 × mem_req (read)\nmem_ack per word
+    end note
 ```
 
 ---
