@@ -16,5 +16,11 @@ a.out
 # Yosys / synthesis build outputs
 **/syn/out/
 
+# Vivado journal / log files (generated at runtime)
+vivado.jou
+vivado.log
+*.backup.jou
+*.backup.log
+
 # VS Code language-server cache (generated at runtime; not project config)
 .vscode/svlangserver/
