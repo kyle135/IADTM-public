@@ -117,6 +117,26 @@ Managed by the MAX II CPLD (U5) in hardware. Sequence:
 
 Power-down is the reverse order. The CPLD monitors each rail's PGOOD signal; any rail fault holds the downstream rails in reset.
 
+```mermaid
+sequenceDiagram
+    participant PSU  as 12 V PSU
+    participant CPLD as MAX II CPLD (U5)
+    participant FPGA as Arria 10 GX
+    participant DDR4 as DDR4 SDRAM
+
+    PSU->>CPLD:  12 V present
+    CPLD->>FPGA: 3.3 V VCCA (board logic / USB Blaster)
+    CPLD->>FPGA: 0.9 V VCC_CORE (FPGA core)
+    CPLD->>FPGA: 0.9 V VCCP (FPGA periphery)
+    CPLD->>FPGA: 1.8 V VCCIO_1V8 (general I/O banks)
+    CPLD->>DDR4: 1.2 V VCCIO_1V2 / VDDQ_DDR4
+    CPLD->>DDR4: 0.6 V VTT_DDR4 (termination)
+    CPLD->>FPGA: CONF_DONE asserted → FPGA exits reset
+    Note over FPGA,DDR4: FPGA loads bitstream from EPCQ-L flash
+    FPGA->>DDR4: DDR4 calibration sequence (EMI IP)
+    DDR4-->>FPGA: init_calib_complete
+```
+
 ---
 
 ## 3. Clock Architecture
@@ -146,12 +166,32 @@ Power-down is the reverse order. The CPLD monitors each rail's PGOOD signal; any
 
 ### 3.3 Clock Tree for This Design
 
-```
-25 MHz TCXO
-    └─► Si5338 (I2C config)
-          ├─► 100 MHz  ──► I_CLK_100MHZ (FPGA IOB) ──► cpu_pll_0 ──► w_cpu_clk (100 MHz)
-          ├─► 100 MHz  ──► I_PCIE_REFCLK_P/N (FPGA Hard IP REFCLK)
-          └─► 156.25 MHz ──► QSFP XCVR REFCLK (unused in this design)
+```mermaid
+graph LR
+    TCXO["25 MHz TCXO"]
+    SI["Si5338\nQuad PLL\n(I2C config)"]
+    CLK100["I_CLK_100MHZ\n(FPGA IOB PIN_AU33)"]
+    PCIE_REF["I_PCIE_REFCLK_P/N\n(Hard IP REFCLK)"]
+    QSFP_REF["QSFP XCVR REFCLK\n156.25 MHz\n(unused)"]
+    PLL["cpu_pll_0\n(Arria 10 fPLL)"]
+    CPU_CLK["w_cpu_clk\n100 MHz"]
+    DDR_CLK["DDR4 EMI IP\nclock (internal)"]
+    PCIE_CLK["PCIe Hard IP\ncoreclk (internal)"]
+
+    TCXO --> SI
+    SI -->|"OUT0 100 MHz"| CLK100
+    SI -->|"OUT1 100 MHz"| PCIE_REF
+    SI -->|"OUT2 156.25 MHz"| QSFP_REF
+    CLK100 --> PLL
+    PLL -->|"100 MHz"| CPU_CLK
+    PLL -->|"DDR4 clock"| DDR_CLK
+    PCIE_REF --> PCIE_CLK
+
+    style TCXO     fill:#fff8e0,stroke:#cc9900
+    style SI       fill:#fff8e0,stroke:#cc9900
+    style PLL      fill:#e0f0ff,stroke:#336699
+    style CPU_CLK  fill:#e0ffe0,stroke:#33aa33
+    style QSFP_REF fill:#f0f0f0,stroke:#999999
 ```
 
 ---

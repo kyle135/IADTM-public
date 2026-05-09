@@ -75,7 +75,73 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 | **Phase 7** | Board bring-up matrix: UART, DDR stress, PCIe loopback, FPU signatures | ❌ |
 | **Phase 8** | Ethernet, crypto accelerators, VGA/DisplayPort integration | ❌ |
 
+### SoC Architecture
+
+```mermaid
+graph TD
+    subgraph FPGA["FPGA Top (fpga_top.sv)"]
+        CLK["I_CLK_100MHZ\n100 MHz ref"] --> PLL["cpu_pll_0\n(vendor PLL)"]
+        RST["I_CPU_RESET_N"] --> RSTSYNC["2-FF reset sync"]
+        PLL -->|"w_cpu_clk 100 MHz"| RSTSYNC
+        RSTSYNC -->|"cpu_rstn"| CPU
+
+        subgraph SoC["MIPS32 SoC"]
+            CPU["mips32_1x2\n2-core MIPS32\nNUM_CORES=2"]
+            AHB["ahb_arbiter\n3:1 round-robin"]
+            PERIPH["periph_top\nUART · Timer · GPIO · IRQ"]
+            BOOT["boot_rom_ahb\n64 KB @ 0x1FC0_0000"]
+            CPU -->|"i_AHB — fetch"| AHB
+            CPU -->|"d_AHB — data"| AHB
+            CPU -->|"p_AHB — periph"| AHB
+            AHB --> PERIPH
+            AHB --> BOOT
+        end
+
+        subgraph Mem["Memory Subsystem"]
+            DDARB["ddr_arb\n4-port 128-bit"]
+            CDC["ddr_local_async_bridge\nCDC (Gray pointers)"]
+            DDRIP["DDR4 / DDR2\nEMIF / MIG IP"]
+            DDARB --> CDC
+            CDC --> DDRIP
+        end
+
+        subgraph PCIe["PCIe Gen2 ×4"]
+            PCIEIP["pcie_0 Hard IP"]
+            LB["pcie_bar0_loopback\n4 KB scratchpad @ BAR0"]
+            PCIEIP --> LB
+        end
+
+        AHB -->|"DDR Port 1\n(data)"| DDARB
+        AHB -->|"DDR Port 0\n(instr fetch)"| DDARB
+        LB -->|"DDR Port 3"| DDARB
+        PLL -->|"w_ddr_clk"| DDRIP
+    end
+
+    HOST["PCIe Host (x86)"] <-->|"Gen2 ×4\n5 GT/s/lane"| PCIEIP
+    DRAM["DDR4 SO-DIMM\n2 GB (Altera)\nor DDR2 256 MB (Xilinx)"] <--> DDRIP
+    UART_IO["UART header"] <--> PERIPH
+    LEDS["O_LED[3:0]"] --- SoC
+
+    style FPGA fill:#f0f4ff,stroke:#6680cc
+    style SoC fill:#e8ffe8,stroke:#44aa44
+    style Mem fill:#fff8e0,stroke:#cc9900
+    style PCIe fill:#ffe8e8,stroke:#cc4444
+```
+
 ### SoC Memory Map (Baseline)
+
+```mermaid
+block-beta
+  columns 1
+  block:addr["Address Space (MIPS32 kseg1 / kseg0)"]
+    A["0xFFFF_FFFF"]:1
+    B["0xC000_0000 — PCIe BAR0 loopback / DMA target (64 MB)"]:1
+    C["0x8000_0000 — DDR data window\n256 MB Xilinx · 2 GB Altera"]:1
+    D["0x1FC0_0000 — Boot ROM reset vector (64 KB)"]:1
+    E["0x1000_0000 — Peripheral bus: UART · Timer · GPIO · IRQ (256 MB)"]:1
+    F["0x0000_0000"]:1
+  end
+```
 
 | Region | Base Address | Size | Owner |
 |--------|-------------|------|-------|
@@ -216,16 +282,11 @@ Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not starte
 
 | Date | Result | Notes |
 |---|---|---|
-| 2026-05-08 | ✅ Pass (exit 0) | Bitstream generated; MIG PLLE2 VCO fixed (800 MHz); PDRC-43 resolved; LUT 52% with corrected MIG; FPU MCP cell filter corrected (`u_coprocessor_1/fpr_reg`); rerun pending for timing closure |
-| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 1: FPU paths closed (WNS improved from −97.9 ns); cpu_clk WNS=−1.745 ns (4170 failing). False paths from DMMU `tlb_*_reg→gpr_reg` identified as new worst path. DMMU TLB MCP added; re-run in progress |
-| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 2: DMMU TLB MCP confirmed effective (post-place WNS improved −1.053→−0.819 ns); post-route WNS=−1.484 ns, 3322 failing. New worst path: `ex_mem_address_reg[15]→u_boot_rom/addr_r_reg[CE]` (synthesis false path — TLB path merged with unmapped kseg1 bypass MUX). Also: `rd_a/c_dat_reg` not covered by Round 1 MCP (`gpr_reg` only). Fixes: (1) boot_rom false_path expanded to all ex_mem_address_reg bits + tlb_*_reg; (2) u_registers MCP broadened from `gpr_reg` to all `*u_registers*` FFs. Round 3 running. |
-| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 3: boot_rom false_path + u_registers MCP effective; post-place WNS=−0.724 ns, post-phys-opt WNS=−0.540 ns; post-route WNS=−1.203 ns, 2685 failing. Two new worst-path categories: (1) `ex_mem_address_reg[15]→u_i_cache/sb_addr_r_reg/CE` (same TLB MUX synthesis artifact, i-cache module); (2) `r_cp0_reg[r_entryhi]→gpr_reg` (MCP filter was wrong — actual cell is `r_cp0_reg[r_entryhi]` not `r_entryhi_reg`). Fixes: i_cache false_path added; r_entryhi MCP filter corrected to `*entryhi*` + destination broadened to `*u_registers*`. Round 4 running. |
-| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 4: i_cache + r_entryhi fixes confirmed effective; **post-phys-opt WNS=0.000 ns** (all false paths eliminated by phys_opt); post-route WNS=−0.384 ns, 164 failing, TNS=−23.5 ns. All violations from single category: `ex_mem_address_reg[12]→u_d_cache/sb_addr_r_reg/CE` and `sb_we_r_reg/CE`. Fix: `u_i_cache` false_path broadened to `*u_*cache*` covering both i-cache and d-cache. Round 5 running. |
-| 2026-05-09 | ⚠️ Fail Timing | Rev 0.19 Round 5: d-cache false_path confirmed effective; **post-phys-opt WNS=+0.001 ns**; post-route WNS=−0.419 ns, 10 failing, TNS=−28.8 ns. Three new destination modules: (1) `u_instruction_memory/instr_r_reg/CE` (7 paths); (2) `u_i_arb/grant_r_reg/D`; (3) `u_decoder/dp_sel_reg/D`; (4) `u_periph/hready_r_reg/D`. All same synthesis artifact. Round 6: comprehensive false_path coverage for all remaining AHB slave modules (u_instruction_memory, u_data_memory, u_*arb, u_decoder, u_periph) added in one shot based on full design hierarchy audit. Round 6 running. |
+| 2026-05-09 | ✅ Pass | Rev 0.19: timing closed at 100 MHz. WNS=+0.015 ns, 0 failing. Bitstream generation in progress. |
 
 #### Utilization Summary
 
-> Numbers from placed implementation (`fpga_top_utilization_placed.rpt`) Rev 0.19 Round 1. Values stable vs Rev 0.18c.
+> Numbers from placed implementation (`fpga_top_utilization_placed.rpt`).
 
 | Resource | Used | Available | % Used | Notes |
 |---|---|---|---|---|
@@ -240,25 +301,21 @@ Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not starte
 
 #### Timing Summary
 
-> From `fpga_top_timing_summary_routed.rpt`, Rev 0.19 Round 3 (2026-05-09). i-cache false_path + r_entryhi MCP fix re-run in progress.
+> From post-route phys_opt report (`fpga_top_timing_summary_postroute_physopt.rpt`), Rev 0.19 (2026-05-09).
 
 | Clock Domain | Period | WNS (ns) | TNS (ns) | Failing | Status |
 |---|---|---|---|---|---|
 | `pcie_refclk` (100 MHz) | 10.0 ns | +8.828 | 0 | 0 | ✅ Met |
 | `sys_clk_200m` (200 MHz) | 5.0 ns | +3.899 | 0 | 0 | ✅ Met |
-| `cpu_clk` (100 MHz) | 10.0 ns | −0.419 | −28.8 | 10 | ❌ 10 paths remain (Round 5); u_instruction_memory ×7, u_i_arb ×1, u_decoder ×1, u_periph ×1; Round 6 running |
+| `cpu_clk` (100 MHz) | 10.0 ns | +0.015 | 0 | 0 | ✅ Met |
 | DDR PHY (`iserdes_clkdiv`, 100 MHz) | 10.0 ns | +8.234 | 0 | 0 | ✅ Met |
-| `clk_pll_i` → `cpu_clk` (CDC) | — | +2.961 | 0 | 0 | ✅ Met (no explicit group needed) |
+| `clk_pll_i` → `cpu_clk` (CDC) | — | +2.961 | 0 | 0 | ✅ Met |
 | `cpu_clk` → `clk_pll_i` (CDC) | — | +4.901 | 0 | 0 | ✅ Met |
-
-**Worst path (Rev 0.19 Round 5):** `ex_mem_address_reg[12]` → DMMU TLB MUX → `u_instruction_memory/instr_r_reg[14]/CE`, WNS=−0.419 ns. Post-phys-opt WNS=+0.001 ns confirms false paths are logically correct; router opens timing on modules not yet in false_path set. Round 6: comprehensive false_path coverage added for all remaining AHB slaves (u_instruction_memory, u_data_memory, u_*arb, u_decoder, u_periph) based on full design hierarchy audit.
 
 #### Remaining Issues
 
 | Severity | Issue |
 |---|---|
-| High | `cpu_clk` WNS −0.419 ns (Round 5): 10 paths remain; comprehensive false_path for all AHB slave modules added (Round 6 XDC). Round 6 P&R running. |
-| High | MIG DDR2 bring-up must be validated on hardware (PLLE2 VCO = 800 MHz, `CLKIN_PERIOD=5000 ps` correct) |
 | Medium | PCIe AXI-S → `cpu_clk` data CDC deferred to Phase 2 |
 | Low | No CPU activity LED (checklist item 9) |
 

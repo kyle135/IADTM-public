@@ -195,14 +195,15 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     // FPU Multi-Cycle Latency Control
     //
-    //   The combinatorial FPU (add/sub/mul/div in parallel) has ~109 ns of logic
-    //   depth, exceeding the 10 ns cpu_clk period by ~11x.  A set_multicycle_path
-    //   -setup 11 constraint in the XDC allows 110 ns for fp_result to settle.
+    //   The combinatorial FPU (add/sub/mul/div in parallel) has ~231 ns of logic
+    //   depth (dominated by the non-restoring divider).  At 100 MHz (10 ns period),
+    //   that is ~23 clock cycles.  A set_multicycle_path -setup 25 constraint in the
+    //   SDC/XDC allows 250 ns for fp_result to settle with ~19 ns of margin.
     //   cp1_ready goes low for FPU_LATENCY-1 cycles after an FP op is issued,
-    //   stalling the pipeline so fpr[] operands remain stable for all 11 cycles.
+    //   stalling the pipeline so fpr[] operands remain stable for all 25 cycles.
     //-----------------------------------------------------------------------------------
-    localparam integer FPU_LATENCY = 11;       // must match XDC set_multicycle_path
-    logic [3:0] fp_cyc;                        // countdown: 0 = idle/ready
+    localparam integer FPU_LATENCY = 25;       // must match SDC/XDC set_multicycle_path
+    logic [4:0] fp_cyc;                        // countdown: 0 = idle/ready (5-bit for latency up to 33)
     wire        fp_issued = fp_is_arith && cp1_ready; // first cycle of new FP op
 
     //-----------------------------------------------------------------------------------
@@ -326,11 +327,11 @@ module coprocessor_1
             cp1_usable <= 1'b1;
             // FPU latency counter: count down FPU_LATENCY-1 cycles after FP op issued
             if (fp_issued) begin
-                fp_cyc    <= FPU_LATENCY[3:0] - 4'd2; // count (FPU_LATENCY-2)..0
+                fp_cyc    <= 5'(FPU_LATENCY) - 5'd2; // count (FPU_LATENCY-2)..0
                 cp1_ready <= 1'b0;
             end else if (fp_cyc != '0) begin
-                fp_cyc    <= fp_cyc - 4'd1;
-                cp1_ready <= (fp_cyc == 4'd1);
+                fp_cyc    <= fp_cyc - 5'd1;
+                cp1_ready <= (fp_cyc == 5'd1);
             end else begin
                 cp1_ready <= 1'b1;
             end
