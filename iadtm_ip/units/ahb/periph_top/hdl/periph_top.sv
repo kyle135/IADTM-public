@@ -82,67 +82,87 @@ module periph_top
     //=========================================================================
     // AHB Address-Phase Pipeline
     //=========================================================================
-    // Register address-phase signals so HWDATA (data phase) can be committed
-    // to the correct register on the following cycle.
+    // Register address-phase signals so:
+    //   - HWDATA (write data phase) can be committed to the correct register
+    //   - HRDATA (read data phase) is driven from registered address
+    //
+    // Read protocol (2-cycle, zero extra logic in the master critical path):
+    //   Cycle N   (address phase): HSEL=1, HTRANS=NONSEQ/SEQ, !HWRITE
+    //             → slave registers HADDR → drives HREADY=0 to insert 1 wait state
+    //   Cycle N+1 (data phase):    HREADY=1, HRDATA valid from ahb_addr_r
+    //
+    // Write protocol (unchanged, 1-cycle, HREADY always 1 for writes):
+    //   Cycle N   (address phase): HSEL=1, HTRANS=NONSEQ/SEQ, HWRITE=1, HREADY=1
+    //   Cycle N+1 (data phase):    write strobe fires on ahb_addr_r / ahb_sel_r
     //-------------------------------------------------------------------------
     reg         ahb_sel_r;
     reg         ahb_write_r;
     reg [A-1:0] ahb_addr_r;
+    // 1-cycle read wait state: asserted in the address phase of a read,
+    // de-asserted the following cycle (= data phase, HRDATA now valid).
+    reg         hready_r;             // registered HREADY output
 
     always @(posedge clk or negedge rstn) begin
         if (!rstn) begin
             ahb_sel_r   <= 1'b0;
             ahb_write_r <= 1'b0;
             ahb_addr_r  <= '0;
+            hready_r    <= 1'b1;
         end else begin
             ahb_sel_r   <= HSEL & HTRANS[1];
             ahb_write_r <= HWRITE;
             ahb_addr_r  <= HADDR;
+            // Insert 1 wait state at the start of any read transaction:
+            //   hready_r goes LOW when a new read address phase is seen.
+            //   It returns HIGH next cycle (= data phase), at which point
+            //   HRDATA is valid from the now-registered ahb_addr_r.
+            hready_r    <= !(HSEL & HTRANS[1] & !HWRITE & hready_r);
         end
     end
 
     //=========================================================================
     // Address Decode
     //=========================================================================
-    // Live (address phase): drives read-data mux — data returned next cycle.
-    // Registered (data phase): gates write commits.
+    // All selects and read data use the REGISTERED address (ahb_addr_r) so
+    // that HRDATA is a pure data-phase response with no combinatorial path
+    // from the live (DMMU-driven) HADDR back to rd_b_dat.
     //-------------------------------------------------------------------------
 
-    // Live selects (address phase)
-    wire sel_gpio   = HSEL & HTRANS[1] & (HADDR[15:6] == 10'h000);
-    wire sel_uart0  = HSEL & HTRANS[1] & (HADDR[15:6] == 10'h001);
-    wire sel_timer0 = HSEL & HTRANS[1] & (HADDR[15:6] == 10'h002);
+    // Registered selects (data phase) — both reads and writes
+    wire sel_gpio_r   = ahb_sel_r & (ahb_addr_r[15:6] == 10'h000);
+    wire sel_uart0_r  = ahb_sel_r & (ahb_addr_r[15:6] == 10'h001);
+    wire sel_timer0_r = ahb_sel_r & (ahb_addr_r[15:6] == 10'h002);
 
-    // Registered selects (data phase) — write strobe generation
-    wire sel_gpio_r   = ahb_sel_r & ahb_write_r & (ahb_addr_r[15:6] == 10'h000);
-    wire sel_uart0_r  = ahb_sel_r & ahb_write_r & (ahb_addr_r[15:6] == 10'h001);
-    wire sel_timer0_r = ahb_sel_r & ahb_write_r & (ahb_addr_r[15:6] == 10'h002);
+    // Compatibility aliases (used in HRDATA mux below)
+    wire sel_gpio   = sel_gpio_r;
+    wire sel_uart0  = sel_uart0_r;
+    wire sel_timer0 = sel_timer0_r;
 
-    // Fine-grained write strobes (data phase)
-    wire wr_gpio_data_out = sel_gpio_r   & (ahb_addr_r[5:2] == 4'h0);  // 0x00
-    wire wr_gpio_dir      = sel_gpio_r   & (ahb_addr_r[5:2] == 4'h1);  // 0x04
+    // Fine-grained write strobes (data phase) — unchanged
+    wire wr_gpio_data_out = sel_gpio_r   & ahb_write_r & (ahb_addr_r[5:2] == 4'h0);  // 0x00
+    wire wr_gpio_dir      = sel_gpio_r   & ahb_write_r & (ahb_addr_r[5:2] == 4'h1);  // 0x04
 
-    wire wr_uart_data     = sel_uart0_r  & (ahb_addr_r[5:2] == 4'h0);  // 0x40
-    wire wr_uart_ctrl     = sel_uart0_r  & (ahb_addr_r[5:2] == 4'h2);  // 0x48
-    wire wr_uart_div      = sel_uart0_r  & (ahb_addr_r[5:2] == 4'h3);  // 0x4C
+    wire wr_uart_data     = sel_uart0_r  & ahb_write_r & (ahb_addr_r[5:2] == 4'h0);  // 0x40
+    wire wr_uart_ctrl     = sel_uart0_r  & ahb_write_r & (ahb_addr_r[5:2] == 4'h2);  // 0x48
+    wire wr_uart_div      = sel_uart0_r  & ahb_write_r & (ahb_addr_r[5:2] == 4'h3);  // 0x4C
 
-    wire wr_timer_cnt     = sel_timer0_r & (ahb_addr_r[5:2] == 4'h0);  // 0x80
-    wire wr_timer_cmp     = sel_timer0_r & (ahb_addr_r[5:2] == 4'h1);  // 0x84
-    wire wr_timer_ctrl    = sel_timer0_r & (ahb_addr_r[5:2] == 4'h2);  // 0x88
+    wire wr_timer_cnt     = sel_timer0_r & ahb_write_r & (ahb_addr_r[5:2] == 4'h0);  // 0x80
+    wire wr_timer_cmp     = sel_timer0_r & ahb_write_r & (ahb_addr_r[5:2] == 4'h1);  // 0x84
+    wire wr_timer_ctrl    = sel_timer0_r & ahb_write_r & (ahb_addr_r[5:2] == 4'h2);  // 0x88
 
-    // Fine-grained read selects (address phase, for HRDATA mux)
-    wire rd_gpio_data_out = sel_gpio   & (HADDR[5:2] == 4'h0);
-    wire rd_gpio_dir      = sel_gpio   & (HADDR[5:2] == 4'h1);
-    wire rd_gpio_data_in  = sel_gpio   & (HADDR[5:2] == 4'h2);
+    // Fine-grained read selects (data phase, from registered address)
+    wire rd_gpio_data_out = sel_gpio_r   & !ahb_write_r & (ahb_addr_r[5:2] == 4'h0);
+    wire rd_gpio_dir      = sel_gpio_r   & !ahb_write_r & (ahb_addr_r[5:2] == 4'h1);
+    wire rd_gpio_data_in  = sel_gpio_r   & !ahb_write_r & (ahb_addr_r[5:2] == 4'h2);
 
-    wire rd_uart_data     = sel_uart0  & (HADDR[5:2] == 4'h0);
-    wire rd_uart_stat     = sel_uart0  & (HADDR[5:2] == 4'h1);
-    wire rd_uart_ctrl     = sel_uart0  & (HADDR[5:2] == 4'h2);
-    wire rd_uart_div      = sel_uart0  & (HADDR[5:2] == 4'h3);
+    wire rd_uart_data     = sel_uart0_r  & !ahb_write_r & (ahb_addr_r[5:2] == 4'h0);
+    wire rd_uart_stat     = sel_uart0_r  & !ahb_write_r & (ahb_addr_r[5:2] == 4'h1);
+    wire rd_uart_ctrl     = sel_uart0_r  & !ahb_write_r & (ahb_addr_r[5:2] == 4'h2);
+    wire rd_uart_div      = sel_uart0_r  & !ahb_write_r & (ahb_addr_r[5:2] == 4'h3);
 
-    wire rd_timer_cnt     = sel_timer0 & (HADDR[5:2] == 4'h0);
-    wire rd_timer_cmp     = sel_timer0 & (HADDR[5:2] == 4'h1);
-    wire rd_timer_ctrl    = sel_timer0 & (HADDR[5:2] == 4'h2);
+    wire rd_timer_cnt     = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h0);
+    wire rd_timer_cmp     = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h1);
+    wire rd_timer_ctrl    = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h2);
 
     //=========================================================================
     // GPIO
@@ -386,8 +406,9 @@ module periph_top
     //=========================================================================
     // AHB Read-Data Mux
     //=========================================================================
-    // Selected using live address-phase decode so HRDATA is valid one cycle
-    // later (in the CPU's data phase). All paths are combinational.
+    // Driven from registered (data-phase) decode: HRDATA is valid when HREADY=1.
+    // All paths are combinational from registered ahb_addr_r — no live HADDR
+    // dependency, breaking the DMMU→AHB→HRDATA→rd_b_dat timing chain.
     //-------------------------------------------------------------------------
     wire [D-1:0] gpio_rdata =
         rd_gpio_data_out ? {{(D-32){1'b0}}, gpio_data_out_r} :
@@ -416,6 +437,6 @@ module periph_top
     // hw_irq bus: HW0=timer0 (IP[2]), HW1=uart0 (IP[3]), HW5:HW2 unassigned
     assign cpu_irq = {4'h0, uart0_irq, timer0_irq};
 
-    assign HREADY = 1'b1;   // All registers respond in a single cycle
+    assign HREADY = hready_r; // 0 on read address phase, 1 on read data phase (and always for writes)
 
 endmodule
