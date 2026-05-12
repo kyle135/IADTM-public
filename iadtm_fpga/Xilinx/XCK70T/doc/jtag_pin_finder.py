@@ -34,28 +34,42 @@ Phase 2 — Smart brute-force JTAG scan
   Smart search:  2 LOW × P(4 HIGH, 3)  =  48 combinations  (vs 1680 blind)
   Exclude known power pins with --vcc N --gnd N to reduce to 6 combinations.
 
-Hardware wiring
----------------
-  AD GND (⏚)  → board GND (PCIe bracket metal or known GND test point)
-  DIO0–DIO5   → 6 header pins (any order — Phase 1 sorts them out)
+Hardware wiring — RECOMMENDED (all 6 header pins on DIO, external GND reference)
+----------------------------------------------------------------------------------
+  AD GND (⏚)  → PCIe bracket metal  ← USE THIS, not a JTAG header pin!
+                 The bracket is solid board GND with zero ambiguity.
+                 DO NOT connect AD GND to a JTAG header pin — you do not know
+                 which one is GND yet, and connecting it to VCC will short 3.3 V
+                 onto the PC's USB ground rail.
+
+  DIO0–DIO5   → all 6 header pins, one-to-one in any order
+                 Phase 1 will identify which DIO is GND (stays LOW when driven HIGH)
+                 and which is TCK (goes HIGH when driven HIGH).
+
   DIO6, DIO7  → leave unconnected
+
+  If you accidentally connected AD GND to a JTAG header pin instead of the bracket:
+    1. Power off the board AND the PC immediately (risk of USB damage if VCC was used).
+    2. Move the AD GND wire to the PCIe bracket metal.
+    3. Move whichever JTAG pin was on AD GND back to DIO0–DIO5.
+    4. Re-run this script from Phase 1.
 
 Usage
 -----
-  python3 jtag_pin_finder.py                        # Phase 1 only
+  python3 jtag_pin_finder.py                        # Phase 1 only (safe)
   python3 jtag_pin_finder.py --scan                 # Phase 1 + smart Phase 2
   python3 jtag_pin_finder.py --vcc 3 --scan         # exclude DIO3 as VCC
-  python3 jtag_pin_finder.py --gnd 0 --scan         # mark DIO0 as GND
-  python3 jtag_pin_finder.py --no-gnd-test --scan   # skip drive-high GND test
+  python3 jtag_pin_finder.py --gnd 0 --scan         # mark DIO0 as GND, skip it
+  python3 jtag_pin_finder.py --no-gnd-test --scan   # skip drive-high GND pulse
   python3 jtag_pin_finder.py --candidates 1 2 3 4 --scan   # explicit 4-pin scan
-  python3 jtag_pin_finder.py --pins 0 1 2 3 4 5    # test DIO0-5 only (default)
+  python3 jtag_pin_finder.py --pins 0 1 2 3 4 5    # test DIO0-5 (default, 6-pin header)
 """
 
 import argparse
 import itertools
 import sys
 import time
-from ctypes import byref, c_int, c_double, c_ubyte, cdll
+from ctypes import byref, c_int, cdll
 
 # ---------------------------------------------------------------------------
 # Load WaveForms shared library
@@ -603,6 +617,24 @@ def main():
             "  \u2022 Close the WaveForms GUI (it holds exclusive device access)."
         )
     print(f"Analog Discovery opened  (handle = {hdwf.value})\n")
+
+    # Sanity check: the 6-pin JTAG header should have ALL 6 pins on DIO.
+    # If fewer than 6 are specified, one pin is probably on AD GND instead —
+    # meaning AD GND may be connected to a non-GND JTAG pin (dangerous if VCC).
+    if not args.candidates and len(args.pins) < 6:
+        print("WARNING: Only %d DIO pin(s) specified for a 6-pin header." % len(args.pins))
+        print("  The recommended wiring is:")
+        print("    AD GND (\u23da)  \u2192 PCIe bracket metal (unambiguous board GND)")
+        print("    DIO0\u2013DIO5  \u2192 all 6 JTAG header pins")
+        print("  If AD GND is connected to one of the JTAG header pins instead,")
+        print("  there is a risk that it is on the VCC pin (3.3 V \u2192 USB GND short).")
+        print("  Power off the board and check before proceeding.")
+        print()
+        resp = input("  Continue anyway? [y/N] ").strip().lower()
+        if resp != "y":
+            _dwf.FDwfDeviceClose(hdwf)
+            sys.exit("Aborted.")
+        print()
 
     try:
         if args.candidates:
