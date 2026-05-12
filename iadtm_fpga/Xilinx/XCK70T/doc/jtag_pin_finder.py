@@ -68,31 +68,60 @@ Usage
 import argparse
 import itertools
 import sys
+import threading
 import time
-from ctypes import byref, c_int, cdll
+from ctypes import byref, c_double, c_int, cdll
+from typing import Any
 
 # ---------------------------------------------------------------------------
-# Load WaveForms shared library
+# Load WaveForms shared library (with timeout — libdwf hangs if adept.runtime
+# is absent, so we load in a daemon thread with a 5-second deadline)
 # ---------------------------------------------------------------------------
+_LOAD_TIMEOUT = 5.0   # seconds before declaring the library broken/absent
+
+def _try_load_lib(name: str, out: dict) -> None:
+    """Worker: attempt to load the shared library; store result in out."""
+    try:
+        out["lib"] = cdll.LoadLibrary(name)
+    except OSError as exc:
+        out["err"] = str(exc)
+
 def _load_dwf():
     candidates = {
-        "linux":  ["libdwf.so", "/usr/lib/libdwf.so", "/usr/local/lib/libdwf.so"],
+        "linux":  ["libdwf.so", "/lib/libdwf.so", "/lib64/libdwf.so",
+                   "/usr/lib/libdwf.so", "/usr/lib64/libdwf.so",
+                   "/usr/local/lib/libdwf.so"],
         "darwin": ["/Library/Frameworks/dwf.framework/dwf"],
         "win32":  ["dwf"],
     }
-    plat = "win32" if sys.platform == "win32" else ("darwin" if sys.platform == "darwin" else "linux")
+    plat = ("win32" if sys.platform == "win32"
+            else "darwin" if sys.platform == "darwin"
+            else "linux")
     for name in candidates[plat]:
-        try:
-            return cdll.LoadLibrary(name)
-        except OSError:
-            pass
+        out: dict = {}
+        t = threading.Thread(target=_try_load_lib, args=(name, out), daemon=True)
+        t.start()
+        t.join(timeout=_LOAD_TIMEOUT)
+        if "lib" in out:
+            return out["lib"]
+        if t.is_alive():
+            print(f"  [warning] {name}: load timed out after {_LOAD_TIMEOUT:.0f}s "
+                  f"(digilent.adept.runtime missing?), skipping.", file=sys.stderr)
+        # else: OSError — not found, try next candidate
     sys.exit(
         "Cannot load WaveForms library.\n"
         "Install WaveForms from https://digilent.com/reference/software/waveforms/waveforms-3/start\n"
-        "Linux: also run  sudo apt install libdwf  or install the .deb from Digilent."
+        "RHEL/AlmaLinux: sudo rpm -i digilent.adept.runtime_*.x86_64.rpm  then\n"
+        "                sudo rpm -i --nodeps digilent.waveforms_*.x86_64.rpm\n"
+        "Ubuntu/Debian:  sudo apt install libdwf\n"
+        "Tip: use ft232h_jtag_finder.py instead (pyftdi, no WaveForms needed)."
     )
 
-_dwf = _load_dwf()
+_dwf: Any = None  # loaded lazily in main() to avoid hanging on import/compile
+
+# Analog scope constants used by _measure_dc_voltage
+_SCOPE_RANGE_5V = 5.0   # ±5 V full-scale range
+_SCOPE_FREQ = 20_000.0  # 20 kHz sample rate (DC average)
 
 # ---------------------------------------------------------------------------
 # Xilinx 7-series IDCODE table
@@ -585,6 +614,10 @@ def report(found: list, vcc_pin: int | None = None, gnd_pins: list | None = None
 # ---------------------------------------------------------------------------
 
 def main():
+    global _dwf
+    # Load libdwf here (not at module level) so import/compile never hangs
+    _dwf = _load_dwf()
+
     parser = argparse.ArgumentParser(
         description="JTAG pin finder for HVS HYVISION PCIE-OPT01 (XC7K70T).",
         formatter_class=argparse.RawDescriptionHelpFormatter
