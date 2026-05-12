@@ -39,7 +39,7 @@ import sys
 import time
 
 try:
-    from pyftdi.gpio import GpioAsyncController
+    from pyftdi.gpio import GpioSyncController
 except ImportError:
     sys.exit("pyftdi not installed.  Run:  pip3 install --user pyftdi")
 
@@ -90,20 +90,28 @@ def _lookup_id(raw):
 # ---------------------------------------------------------------------------
 
 class FT232H:
-    """Thin wrapper around pyftdi GpioAsyncController."""
+    """Thin wrapper around pyftdi GpioSyncController (sync bitbang mode).
+
+    Synchronous mode is essential for JTAG: each write immediately triggers
+    a pin-state readback, so read() reflects the real pin levels at that
+    instant rather than returning stale buffered data.
+    """
 
     def __init__(self, url=FTDI_URL):
-        self._gpio = GpioAsyncController()
+        self._gpio = GpioSyncController()
         self._gpio.configure(url, direction=0x00)
         self._out_mask = 0x00
         self._out_val  = 0x00
 
     def _read_raw(self):
-        """Return current 8-bit pin state as int."""
-        data = self._gpio.read()
-        if isinstance(data, (bytes, bytearray)):
-            return data[-1]
-        return int(data)
+        """Return current 8-bit pin state.
+
+        GpioSyncController.exchange() clocks out the output byte and
+        simultaneously returns the sampled input byte.
+        Re-exchanging the current output value is a safe readback.
+        """
+        data = self._gpio.exchange(bytes([self._out_val]))
+        return data[-1] if data else 0
 
     def all_inputs(self):
         self._out_mask = 0x00
@@ -115,10 +123,13 @@ class FT232H:
         self._gpio.set_direction(0xFF, pin_mask)
 
     def write(self, value):
+        """Drive outputs; return the simultaneously sampled pin-state byte."""
         self._out_val = value & self._out_mask
-        self._gpio.write(self._out_val)
+        data = self._gpio.exchange(bytes([self._out_val]))
+        return data[-1] if data else 0
 
     def read(self):
+        """Read pin state without changing outputs."""
         return self._read_raw()
 
     def close(self):
@@ -237,6 +248,16 @@ def _print_summary(pins, result):
     low    = [p for p in pins if result[p]["state"] == "STABLE_LOW"]
     active = [p for p in pins if result[p]["state"] == "ACTIVE"]
     gnd    = [p for p in low if result[p]["gnd_test"] is False]
+
+    if len(high) == len(pins) and not low and not active:
+        print()
+        print("  WARNING: All pins read HIGH — FT232H weak pull-ups dominating.")
+        print("  Likely causes:")
+        print("    1. FT232H GND not connected to board GND (PCIe bracket / chassis)")
+        print("    2. JTAG header wires not making contact")
+        print("    3. Board not powered (TCK pull-down only visible when VCC is present)")
+        print("  → Confirm GND continuity with a multimeter before proceeding.")
+        print()
     tck    = [p for p in low if result[p]["gnd_test"] is True]
 
     print(f"\n  STABLE_HIGH : D{high}")
@@ -253,7 +274,15 @@ def _print_summary(pins, result):
     excl  = set(p for p in low if result[p].get("gnd_test") is False)
     n_low = max(len([p for p in low if p not in excl]), 1)
     n_hi  = len(high) + len(active)
-    combos = n_low * (math.perm(n_hi, 3) if n_hi >= 3 else 1)
+    # math.perm added in 3.8; use factorial for 3.6 compat
+    def _perm(n, k):
+        if n < k:
+            return 0
+        r = 1
+        for i in range(n, n - k, -1):
+            r *= i
+        return r
+    combos = n_low * (_perm(n_hi, 3) if n_hi >= 3 else 1)
     print(f"\n  Estimated Phase 2 search space: ~{combos} combinations")
     print()
     print("  Next step:")
@@ -266,7 +295,13 @@ def _print_summary(pins, result):
 # ---------------------------------------------------------------------------
 
 def _jtag_tick(ft, tck, tms, tdi, tdo, cur_out, tms_val, tdi_val):
-    """One JTAG clock cycle.  Returns (tdo_bit, new_cur_out)."""
+    """One JTAG clock cycle.  Returns (tdo_bit, new_cur_out).
+
+    JTAG timing:
+      TCK↓  set TMS/TDI (setup)
+      TCK↑  FPGA latches TMS/TDI
+      TCK↓  FPGA drives TDO  ← read here
+    """
     tck_m = 1 << tck
     tms_m = 1 << tms
     tdi_m = 1 << tdi
@@ -274,15 +309,15 @@ def _jtag_tick(ft, tck, tms, tdi, tdo, cur_out, tms_val, tdi_val):
     out = cur_out & ~(tck_m | tms_m | tdi_m)
     if tms_val: out |= tms_m
     if tdi_val: out |= tdi_m
-    ft.write(out)           # TCK low, set TMS/TDI
+    ft.write(out)           # TCK low — set TMS/TDI (setup time)
 
     out |= tck_m
-    ft.write(out)           # TCK rising edge — FPGA samples TDI
-
-    tdo_bit = (ft.read() >> tdo) & 1   # sample TDO
+    ft.write(out)           # TCK rising edge — FPGA latches TMS/TDI
 
     out &= ~tck_m
-    ft.write(out)           # TCK falling edge
+    pins = ft.write(out)    # TCK falling edge — FPGA drives TDO; capture readback
+    tdo_bit = (pins >> tdo) & 1
+
     return tdo_bit, out
 
 
@@ -364,11 +399,13 @@ def _build_combos(phase1, all_pins, vcc_pin, gnd_pin, explicit):
     return combos
 
 
-def phase2_scan(ft, combos):
+def phase2_scan(ft, combos, raw=False):
     total = len(combos)
     print("=" * 64)
     print("PHASE 2 — Smart JTAG scan")
     print(f"  Trying {total} (TCK, TMS, TDI, TDO) combinations.")
+    if raw:
+        print("  [--raw] showing IDCODE for every combination.")
     print("=" * 64)
 
     found = []
@@ -385,6 +422,8 @@ def phase2_scan(ft, combos):
             elif idcode not in (0x00000000, 0xFFFFFFFF):
                 mfr = (idcode >> 1) & 0x7FF
                 print(f"unknown IDCODE=0x{idcode:08X} (mfr=0x{mfr:03X})")
+            elif raw:
+                print(f"0x{idcode:08X}")
             else:
                 print("—")
         except Exception as exc:
@@ -416,6 +455,8 @@ def main():
                     metavar="N", help="Explicit pin list for Phase 2 scan (4 pins)")
     ap.add_argument("--url", default=FTDI_URL, metavar="URL",
                     help=f"pyftdi device URL (default: {FTDI_URL})")
+    ap.add_argument("--raw", action="store_true",
+                    help="Print raw IDCODE hex for every combination (diagnostic)")
     args = ap.parse_args()
 
     if len(args.pins) < 4:
@@ -451,7 +492,7 @@ def main():
 
         combos = _build_combos(phase1, args.pins, args.vcc, args.gnd,
                                args.candidates)
-        found = phase2_scan(ft, combos)
+        found = phase2_scan(ft, combos, raw=args.raw)
 
         print()
         print("=" * 64)
