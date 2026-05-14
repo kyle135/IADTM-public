@@ -22,13 +22,14 @@ export UNARY_TOPS                   := \
 
 ALL_VERILOG_INCLUDE += \
     $(UNARY_DIRECTORY) \
+    $(UNARY_HVL_DIRECTORY) \
+    $(UNARY_HVL_DIRECTORY)/interface/src \
     $(UNARY_HVL_DIRECTORY)/sequence_items/src \
     $(UNARY_HVL_DIRECTORY)/config/src \
     $(UNARY_HVL_DIRECTORY)/sequence/src \
     $(UNARY_HVL_DIRECTORY)/sequencer/src \
     $(UNARY_HVL_DIRECTORY)/monitor/src \
     $(UNARY_HVL_DIRECTORY)/driver/src \
-    $(UNARY_HVL_DIRECTORY)/predictor/src \
     $(UNARY_HVL_DIRECTORY)/agent/src \
     $(UNARY_HVL_DIRECTORY)/score_board/src \
     $(UNARY_HVL_DIRECTORY)/environment/src \
@@ -50,4 +51,8 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
 #----------------------------------------------------------------------------------------
+ALL_VERILOG_HVL_FILES += \
+    $(UNARY_HVL_DIRECTORY)/interface/src/unary_interface.sv \
+    $(UNARY_HVL_DIRECTORY)/unary_hvl_pkg.sv \
+    $(UNARY_HVL_DIRECTORY)/Unary_tb.sv
 
