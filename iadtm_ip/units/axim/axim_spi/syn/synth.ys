@@ -1,0 +1,15 @@
+# Yosys generic synthesis script for axim_spi
+#
+# Prerequisites:
+#   - sv2v   (https://github.com/zachjs/sv2v) - to convert SV to plain Verilog
+#   - yosys  >= 0.9
+#
+# Invoke (from the unit directory):
+#   sv2v hdl/axim_spi_master.sv hdl/axim_spi.sv -w syn/axim_spi.v
+#   yosys -p "script syn/synth.ys"
+
+read_verilog syn/axim_spi.v
+synth -top axim_spi
+stat -top axim_spi
+ltp -noff       # longest topological combinational path (logic-level depth)
+check
