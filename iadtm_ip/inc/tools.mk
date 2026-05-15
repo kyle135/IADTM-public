@@ -128,7 +128,7 @@ C_FILES           ?= $(ALL_C_FILES)
         iverilog_compile_for_simulation iverilog_command_line_simulation \
 	iverilog_all questa_all xilinx_all synthesize_design \
 	verilator_uvm_smoke \
-        yosys_synth yosys_show
+        yosys_synth yosys_show orfs_synth
 
 #----------------------------------------------------------------------------------------
 # Recipes
@@ -510,6 +510,53 @@ YOSYS_SYNTH_CMD ?= synth
 # Convenience aliases
 yosys_synth: .yosys.synth.timestamp
 yosys_show:  .yosys.show.timestamp
+
+#----------------------------------------------------------------------------------------
+# OpenROAD-flow-scripts ASIC sanity synthesis
+# (https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts)
+#----------------------------------------------------------------------------------------
+# Drives the ORFS-bundled Yosys with a real PDK liberty so we can read cell
+# count / area / FF count against a foundry-realistic target. Synth-only —
+# no P&R. Source ~/OpenROAD-flow-scripts/env.sh before invoking so $(YOSYS)
+# resolves to the ORFS build (0.64+) rather than the system one.
+#
+# Override ORFS_PLATFORM to retarget: sky130hd, nangate45, asap7, gf180, ihp-sg13g2.
+ORFS_ROOT         ?= $(HOME)/OpenROAD-flow-scripts
+ORFS_PLATFORM     ?= sky130hd
+ORFS_PLATFORM_DIR := $(ORFS_ROOT)/flow/platforms/$(ORFS_PLATFORM)
+# Pick the typical-corner .lib by convention (tt_* for sky130, *typical* for nangate45).
+ORFS_LIBERTY      := $(firstword \
+                       $(wildcard $(ORFS_PLATFORM_DIR)/lib/*tt_*.lib) \
+                       $(wildcard $(ORFS_PLATFORM_DIR)/lib/*typical*.lib) \
+                       $(wildcard $(ORFS_PLATFORM_DIR)/lib/*.lib))
+
+.orfs.synth.timestamp: display_design_information
+	@if [ -z "$(ORFS_LIBERTY)" ]; then \
+		echo "[orfs_synth] ERROR: no .lib found under $(ORFS_PLATFORM_DIR)/lib" 1>&2; \
+		echo "[orfs_synth] Source ~/OpenROAD-flow-scripts/env.sh or set ORFS_PLATFORM." 1>&2; \
+		exit 1; \
+	fi
+	@echo "[orfs_synth] PLATFORM = $(ORFS_PLATFORM)"
+	@echo "[orfs_synth] LIBERTY  = $(ORFS_LIBERTY)"
+	@echo "[orfs_synth] YOSYS    = $(YOSYS)"
+	$(foreach top, $(TOPS), \
+		$(YOSYS) \
+			-q \
+			-p "read_verilog -sv $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)" \
+			-p "hierarchy -check -top $(top)" \
+			-p "synth -top $(top) -flatten" \
+			-p "dfflibmap -liberty $(ORFS_LIBERTY)" \
+			-p "opt" \
+			-p "abc -liberty $(ORFS_LIBERTY)" \
+			-p "opt_clean" \
+			-p "stat -liberty $(ORFS_LIBERTY)" \
+			-p "write_verilog $(top)_orfs_netlist.v" \
+			-p "write_json $(top)_orfs.json" \
+			-l $(top)_orfs_synth.log; \
+	)
+	touch $@
+
+orfs_synth: .orfs.synth.timestamp
 
 #----------------------------------------------------------------------------------------
 # GTKWave waveform viewer (https://gtkwave.sourceforge.io/)
