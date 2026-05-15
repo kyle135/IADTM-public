@@ -317,9 +317,37 @@ the regblock target.
   (`make yosys-synth`, `make yosys-clean`), and records the tool versions
   used to produce the numbers in §9.2 (e.g. `sv2v v0.0.13`, `yosys 0.9`) plus
   the parameter overrides used.
-- **§9.2 Generic Mapping** — two tables: a summary metric table (Total cells,
-  flip-flop counts, multiplexers, combinational gates, latches, inferred
-  memories, `check` problems) and a cell-type breakdown.
+- **§9.2 Generic Mapping** — a summary metric table with one row per metric
+  and one column per scope (each sub-module + a hierarchical total). The
+  required rows are:
+
+  | Row label                               | What it counts |
+  |-----------------------------------------|----------------|
+  | `Total cells`                           | yosys's `Number of cells` |
+  | `Flip-flops (`\``$_DFF_PN0_`\``)`         | posedge-clock, async-reset-to-0 FFs |
+  | `Flip-flops (`\``$_DFF_PN1_`\``)`         | posedge-clock, async-reset-to-1 FFs (typically the idle-high outputs — AXI `*ready`, open-drain `oen`s) |
+  | `Multiplexers (`\``$_MUX_`\``)`           | combinational selects, including register-array write decoders |
+  | `Latches`                               | must be **0** — non-zero indicates an `always_comb`/`@*` block that doesn't fully assign |
+  | `Inferred memories`                     | must be **0** — non-zero means yosys saw an implicit memory the source didn't declare |
+  | `` `check` problems reported``          | must be **0** — `synth`'s `check` pass output |
+
+  Use the literal yosys cell-type names (`$_DFF_PN0_`, `$_DFF_PN1_`,
+  `$_MUX_`) in the row labels so the table is greppable against the
+  `synth.log`. If `$_DFF_PN1_` is zero, keep the row anyway (the
+  zero-row carries information: "no idle-high registers in this scope").
+  If the module uses different FF cell types (e.g. positive-reset
+  `$_DFF_PP0_`), add rows for those as well — every non-zero FF cell
+  type yosys reports must appear in the table.
+
+  Follow the table with a short paragraph (1–3 sentences) explaining
+  any non-obvious counts: where the `$_DFF_PN1_` flops live, what
+  dominates the `$_MUX_` count, why total cells changed from the
+  previous revision, etc. Without this, the numbers are noise.
+
+  A cell-type breakdown table is optional; if the synth.log has many
+  small-count cells (e.g. `$_AOI3_`, `$_OAI4_`) they can be aggregated
+  into a "Combinational gates" row in the summary rather than carried
+  through.
 
 The §9 banner explicitly disclaims that these are **not vendor place-and-route
 results** — they are technology-independent counts intended as a regression
@@ -449,6 +477,7 @@ README — both extensions, marketplace IDs, and the
 | Restructuring §11 as nested H3 headings per revision | §11 is a flat four-column table. |
 | Mixing bullet-list and table forms inside §11 cells | Cells use plain prose for *Summary*; bullets with `<br>` separators for *Resolved Issues*. |
 | Coverage metrics, FF reconciliation tables, ltp output in §9 | §9 is technology-independent yosys cell counts only. Coverage / timing / vendor results belong elsewhere. |
+| Omitting flip-flop counts in §9.2 | Show `$_DFF_PN0_` / `$_DFF_PN1_` (and any other FF cell types yosys reports) as explicit rows in the summary table. Without them, the "0 latches" claim is unverifiable — a reader can't tell whether storage was correctly inferred as edge-triggered. See [§4.9](#49-9-synthesis-results-yosys). |
 | Auto-generated TOCs | TOC is maintained by hand. Out-of-sync TOC is a documentation bug. |
 | README at any path other than the unit root | One README per unit, named `README.md`, at the unit's top-level directory. |
 
