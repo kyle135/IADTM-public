@@ -1,0 +1,15 @@
+# Yosys generic synthesis script for axim_gpio
+#
+# Prerequisites:
+#   - sv2v   (https://github.com/zachjs/sv2v) — to convert SV to plain Verilog
+#   - yosys  >= 0.9
+#
+# Invoke (from the unit directory):
+#   sv2v hdl/axim_gpio.sv -w syn/axim_gpio.v
+#   yosys -p "script syn/synth.ys"
+
+read_verilog syn/axim_gpio.v
+synth -top axim_gpio
+stat -top axim_gpio
+ltp -noff       # longest topological combinational path (logic-level depth)
+check
