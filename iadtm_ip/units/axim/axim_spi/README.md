@@ -2,58 +2,666 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_spi`
 
-## Overview
-
-AXI4-Lite to SPI master bridge. Implements an SPI state machine for command, address,
-and data transfer phases. Per the module description, write/read operations are **not
-fully implemented**.
-
----
-
-## HDL Files
-
-| File | Module | Status | Notes |
-|------|--------|--------|-------|
-| `hdl/axim_spi_master.sv` | `axim_spi_master` | **Incomplete** | Self-documented: "Write/read operations not fully implemented" |
+AXI4-Lite slave SPI master controller. Wraps an embedded SPI-master FSM
+(`axim_spi_master`) behind a small register file: software programs
+command/address/data, optionally selects a chip-select and phase mask,
+writes a single start bit, polls a busy flag (or services an interrupt),
+and reads back the captured MISO data. The SPI clock is derived from the
+AXI clock by integer division (`AXI_CLK_IN_MHZ / SPI_CLK_IN_MHZ`).
+Clock polarity (`CPOL`), shift-edge phase (`CPHA`), and the chip-select
+vector width (`NUM_CS`) are compile-time parameters.
 
 ---
 
-## Module: `axim_spi_master`
+## Table of Contents
 
-### Parameters (selected)
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `AXI_CLK_IN_MHZ` | 300 | AXI clock frequency |
-| `SPI_CLK_IN_MHZ` | 10 | SPI clock frequency |
-| Additional AXI/SPI width params | — | Standard AXI + SPI bus sizing |
-
-### Ports
-
-| Port group | Description |
-|-----------|-------------|
-| AXI4-Lite slave (AW, W, B, AR, R) | Register-mapped control/data |
-| `sclk` | SPI clock output |
-| `mosi` | Master out, slave in |
-| `miso` | Master in, slave out |
-| `cs_n` | Chip select (active-low) |
-
-### SPI Modes
-
-Supports configurable clock polarity (CPOL) and phase (CPHA) — audit needed.
-Includes 3-wire SPI direction support.
+1. [Overview](#1-overview)
+2. [HDL Files](#2-hdl-files)
+3. [Parameters](#3-parameters)
+4. [Port Map](#4-port-map)
+   - 4.1 [Clocks and Resets](#41-clocks-and-resets)
+   - 4.2 [AXI4-Lite Write Address Channel](#42-axi4-lite-write-address-channel)
+   - 4.3 [AXI4-Lite Write Data Channel](#43-axi4-lite-write-data-channel)
+   - 4.4 [AXI4-Lite Write Response Channel](#44-axi4-lite-write-response-channel)
+   - 4.5 [AXI4-Lite Read Address Channel](#45-axi4-lite-read-address-channel)
+   - 4.6 [AXI4-Lite Read Data Channel](#46-axi4-lite-read-data-channel)
+   - 4.7 [SPI Bus](#47-spi-bus)
+5. [Register Map](#5-register-map)
+   - 5.1 [Address Decode](#51-address-decode)
+   - 5.2 [CMD (0x00)](#52-cmd-0x00)
+   - 5.3 [ADR (0x04)](#53-adr-0x04)
+   - 5.4 [WDATA (0x08)](#54-wdata-0x08)
+   - 5.5 [RDATA (0x0C)](#55-rdata-0x0c)
+   - 5.6 [CTRL (0x10)](#56-ctrl-0x10)
+   - 5.7 [STATUS (0x14)](#57-status-0x14)
+   - 5.8 [CS_SEL (0x18)](#58-cs_sel-0x18)
+   - 5.9 [PHASE_EN (0x1C)](#59-phase_en-0x1c)
+   - 5.10 [IRQ (0x20)](#510-irq-0x20)
+6. [Protocol Behavior](#6-protocol-behavior)
+   - 6.1 [AXI Write Protocol](#61-axi-write-protocol)
+   - 6.2 [AXI Read Protocol](#62-axi-read-protocol)
+   - 6.3 [SPI Transaction Sequence](#63-spi-transaction-sequence)
+   - 6.4 [Reset](#64-reset)
+7. [Verification](#7-verification)
+   - 7.1 [Files](#71-files)
+   - 7.2 [Test Cases](#72-test-cases)
+   - 7.3 [How to Run](#73-how-to-run)
+8. [Register-Map Generation (PeakRDL)](#8-register-map-generation-peakrdl)
+9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
+   - 9.1 [Flow](#91-flow)
+   - 9.2 [Generic Mapping](#92-generic-mapping)
+10. [Known Issues / TODO](#10-known-issues--todo)
+11. [Revision History](#11-revision-history)
+- [Appendix: Recommended VS Code Extensions for This README](#appendix-recommended-vs-code-extensions-for-this-readme)
 
 ---
 
-## Verification
+## 1. Overview
 
-No testbench found.
+`axim_spi` exposes a register-mapped front end to an SPI master core. The
+register file holds the command byte, address byte, and write data for the
+next transaction, plus a one-shot start bit and a busy status bit.
+
+Software sequence for a write transaction:
+
+```
+write CMD    = 0x01
+write ADR    = <slave register address>
+write WDATA  = <data to send>
+write CTRL   = 0x1            // start
+poll  STATUS until bit 0 = 0  // wait for idle
+```
+
+Software sequence for a read transaction:
+
+```
+write CMD    = 0x05
+write ADR    = <slave register address>
+write CTRL   = 0x1            // start
+poll  STATUS until bit 0 = 0  // wait for idle
+read  RDATA                   // captured MISO data
+```
+
+The embedded `axim_spi_master` FSM runs the seven-state sequence
+`IDLE → START → OUT_COMMAND → OUT_ADDRESS → {OUT_DATA | IN_DATA} → STOP →
+IDLE`, transmitting MSB-first. The CMD opcode chosen by software selects the
+write (`0x01`) or read (`0x05`) data-phase direction.
 
 ---
 
-## Known Issues / TODO
+## 2. HDL Files
 
-- [ ] **Incomplete implementation**: Write/read operations are not fully implemented per the module's own description. Identify and complete the missing state machine states.
-- [ ] Audit support for all four SPI modes (CPOL/CPHA combinations).
-- [ ] Write testbench with an SPI slave model after implementation is complete.
-- [ ] Verify clock divider correctly generates `SPI_CLK` from `AXI_CLK`.
+| File | Module | Status |
+|------|--------|--------|
+| `hdl/axim_spi.sv`         | `axim_spi`        | **Complete** — AXI4-Lite slave register-file wrapper |
+| `hdl/axim_spi_master.sv`  | `axim_spi_master` | **Complete** — SPI-master FSM with controller (cmd/adr/data/start/done) interface |
+
+---
+
+## 3. Parameters
+
+| Parameter        | Default | Description |
+|------------------|---------|-------------|
+| `AXI_CLK_IN_MHZ` | `300`   | AXI clock frequency in MHz (drives the SPI clock divider) |
+| `SPI_CLK_IN_MHZ` | `10`    | Target SPI clock frequency in MHz |
+| `SC`             | `8`     | SPI command field width in bits |
+| `SA`             | `8`     | SPI address field width in bits |
+| `SD`             | `32`    | SPI data    field width in bits |
+| `A`              | `32`    | AXI address width in bits |
+| `D`              | `32`    | AXI data    width in bits |
+| `CPOL`           | `0`     | SCLK idle polarity. `0` = SCLK idles low; `1` = SCLK idles high. Implemented as an XOR on the output line. |
+| `CPHA`           | `0`     | Shift / sample edge selector. `0` = shift/sample on the trailing edge of internal SCLK; `1` = on the leading edge. See [§6.3](#63-spi-transaction-sequence). |
+| `NUM_CS`         | `1`     | Width of the `o_spi_cs` vector. The bit indexed by `CS_SEL` is asserted (active-low) during a transaction; all other bits stay high. |
+| `CSW`            | _derived_ | `(NUM_CS > 1) ? $clog2(NUM_CS) : 1` — width of the `CS_SEL` field. Derived from `NUM_CS`; do not override. |
+
+Constraints:
+
+- `SC <= D`, `SA <= D`, `SD <= D` (each SPI field must fit in one AXI word).
+- `AXI_CLK_IN_MHZ` must be an even multiple of `SPI_CLK_IN_MHZ` (so the
+  half-period count `CD = (AXI_CLK / SPI_CLK) / 2` is non-degenerate).
+- `CS_SEL` values larger than `NUM_CS - 1` are out of range; the wrapper
+  does not range-check writes to `CS_SEL`. Software is responsible.
+
+---
+
+## 4. Port Map
+
+All ports follow the IADTM coding standard direction prefix convention
+(`i_` = input, `o_` = output). See
+[`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
+
+### 4.1 Clocks and Resets
+
+| Port     | Dir | Width | Description |
+|----------|-----|-------|-------------|
+| `i_clk`  | in  | 1     | System clock |
+| `i_rstn` | in  | 1     | Active-low asynchronous reset |
+
+### 4.2 AXI4-Lite Write Address Channel
+
+| Port              | Dir | Width     | Description |
+|-------------------|-----|-----------|-------------|
+| `i_s_axi_awvalid` | in  | 1         | Write address valid |
+| `o_s_axi_awready` | out | 1         | Write address ready |
+| `i_s_axi_awaddr`  | in  | `[A-1:0]` | Write address (full width decoded — see [§5.1](#51-address-decode)) |
+
+### 4.3 AXI4-Lite Write Data Channel
+
+| Port             | Dir | Width       | Description |
+|------------------|-----|-------------|-------------|
+| `i_s_axi_wvalid` | in  | 1           | Write data valid |
+| `o_s_axi_wready` | out | 1           | Write data ready |
+| `i_s_axi_wdata`  | in  | `[D-1:0]`   | Write data |
+| `i_s_axi_wstrb`  | in  | `[D/8-1:0]` | Per-byte write strobes (honoured) |
+
+### 4.4 AXI4-Lite Write Response Channel
+
+| Port             | Dir | Width | Description |
+|------------------|-----|-------|-------------|
+| `o_s_axi_bvalid` | out | 1     | Write response valid |
+| `i_s_axi_bready` | in  | 1     | Write response ready |
+| `o_s_axi_bresp`  | out | 2     | Write response (`2'b00` = OKAY, `2'b10` = SLVERR for unmapped offsets) |
+
+### 4.5 AXI4-Lite Read Address Channel
+
+| Port              | Dir | Width     | Description |
+|-------------------|-----|-----------|-------------|
+| `i_s_axi_arvalid` | in  | 1         | Read address valid |
+| `o_s_axi_arready` | out | 1         | Read address ready |
+| `i_s_axi_araddr`  | in  | `[A-1:0]` | Read address (full width decoded — see [§5.1](#51-address-decode)) |
+
+### 4.6 AXI4-Lite Read Data Channel
+
+| Port             | Dir | Width     | Description |
+|------------------|-----|-----------|-------------|
+| `o_s_axi_rvalid` | out | 1         | Read data valid |
+| `i_s_axi_rready` | in  | 1         | Read data ready |
+| `o_s_axi_rdata`  | out | `[D-1:0]` | Read data |
+| `o_s_axi_rresp`  | out | 2         | Read response (`2'b00` = OKAY, `2'b10` = SLVERR for unmapped offsets) |
+
+### 4.7 SPI Bus
+
+| Port         | Dir | Width        | Description |
+|--------------|-----|--------------|-------------|
+| `o_spi_cs`   | out | `[NUM_CS-1:0]` | SPI chip-select vector (active-low). The bit indexed by `CS_SEL` asserts during a transaction; all others stay high. |
+| `o_spi_sclk` | out | 1            | SPI serial clock (free-runs only during the data-shift states). Idle level set by `CPOL`. |
+| `o_spi_mosi` | out | 1            | Master out, slave in (MSB first) |
+| `i_spi_miso` | in  | 1            | Master in, slave out (sampled MSB first during IN_DATA) |
+| `o_spi_dir`  | out | 1            | 3-wire direction (`1` = output / `0` = input) for half-duplex pads |
+
+### 4.8 Interrupt
+
+| Port     | Dir | Width | Description |
+|----------|-----|-------|-------------|
+| `o_irq`  | out | 1     | Level-sensitive interrupt request. Asserted while `IRQ.pending = 1` *and* `IRQ.enable = 1`. See [§5.10](#510-irq-0x20). |
+
+---
+
+## 5. Register Map
+
+**Source of truth:** [`rdl/axim_spi.rdl`](rdl/axim_spi.rdl) (SystemRDL 2.0).
+This README mirrors the RDL — regenerate the IP-XACT / C-header / HTML
+artifacts via the `rdl-*` Makefile targets (see
+[§8](#8-register-map-generation-peakrdl)).
+
+### 5.1 Address Decode
+
+The decoder compares the full `A`-bit AXI address against the nine mapped
+offsets. Unmapped addresses do **not** alias — they return `2'b10` (SLVERR)
+on both read and write channels.
+
+| Offset | Name       | Access  | Reset         | Description |
+|--------|------------|---------|---------------|-------------|
+| `0x00` | `CMD`      | R/W     | `0x0000_0000` | SPI command byte (lower `SC` bits) |
+| `0x04` | `ADR`      | R/W     | `0x0000_0000` | SPI address byte (lower `SA` bits) |
+| `0x08` | `WDATA`    | R/W     | `0x0000_0000` | SPI write data (lower `SD` bits) |
+| `0x0C` | `RDATA`    | RO      | `0x0000_0000` | Captured MISO read data |
+| `0x10` | `CTRL`     | W1S/RO0 | `0x0000_0000` | Bit 0 = start (self-clearing); reads as 0 |
+| `0x14` | `STATUS`   | RO      | `0x0000_0000` | Bit 0 = busy (1 = transaction in progress) |
+| `0x18` | `CS_SEL`   | R/W     | `0x0000_0000` | Chip-select index, `[CSW-1:0]`. Upper bits read as 0. |
+| `0x1C` | `PHASE_EN` | R/W     | `0x0000_0003` | Bit 0 = `adr_en`, bit 1 = `dat_en`. Default = full transaction (both enabled). |
+| `0x20` | `IRQ`      | mixed   | `0x0000_0000` | Bit 0 = `pending` (W1C), bit 1 = `enable` (R/W) |
+| other  | —          | —       | —             | Reads return 0 with `rresp = SLVERR`; writes are dropped with `bresp = SLVERR` |
+
+### 5.2 CMD (0x00)
+
+SPI command byte transmitted first in every transaction (MSB-first). The
+master compares this value against its internal `WRITE_CMD = 0x01` and
+`READ_CMD = 0x05` constants to choose the data-phase direction.
+
+Only byte-strobe 0 is honoured on write (the upper bytes of `i_s_axi_wdata`
+are ignored). Upper bits read as zero.
+
+| Bits      | Name  | Access | Reset | Description |
+|-----------|-------|--------|-------|-------------|
+| `[D-1:SC]` | —    | RO     | `0`   | Reserved. Reads as zero. |
+| `[SC-1:0]` | `cmd` | R/W   | `0`   | SPI command byte (`0x01` = write, `0x05` = read). |
+
+### 5.3 ADR (0x04)
+
+SPI address byte transmitted after CMD. Only byte-strobe 0 is honoured on
+write; upper bits read as zero.
+
+| Bits      | Name  | Access | Reset | Description |
+|-----------|-------|--------|-------|-------------|
+| `[D-1:SA]` | —    | RO     | `0`   | Reserved. Reads as zero. |
+| `[SA-1:0]` | `adr` | R/W   | `0`   | SPI address byte. |
+
+### 5.4 WDATA (0x08)
+
+Write data transmitted on MOSI during the data phase of a write transaction
+(`CMD == 0x01`). Ignored for read transactions. Byte-lane strobes are
+honoured on AXI write.
+
+| Bits       | Name    | Access | Reset | Description |
+|------------|---------|--------|-------|-------------|
+| `[D-1:SD]` | —       | RO     | `0`   | Reserved (if `SD < D`). |
+| `[SD-1:0]` | `wdata` | R/W    | `0`   | SPI write data, MSB-first. |
+
+### 5.5 RDATA (0x0C)
+
+Last captured MISO read data. Updated by hardware during the data phase of a
+read transaction (`CMD == 0x05`). Read-only; writes return OKAY and are
+silently dropped (no register state changes).
+
+| Bits       | Name    | Access | Reset | Description |
+|------------|---------|--------|-------|-------------|
+| `[D-1:SD]` | —       | RO     | `0`   | Reserved (if `SD < D`). |
+| `[SD-1:0]` | `rdata` | RO     | `0`   | Captured MISO data from the most recent read transaction. |
+
+### 5.6 CTRL (0x10)
+
+Writing bit 0 = 1 launches a SPI transaction using the currently programmed
+`CMD`, `ADR`, and (for writes) `WDATA`. The bit is self-clearing in hardware
+and always reads as zero. Only byte-strobe 0 is honoured. Writing bit 0 = 0
+is a no-op.
+
+The wrapper latches the start request and gates it with the master's
+`done` signal, so the master only sees a one-cycle pulse on the next cycle
+where it is in `S_IDLE`. Issuing a start while the master is busy is a
+software error and will be ignored once the master returns to idle (the
+latched request is consumed by the first idle cycle the master sees).
+
+| Bits     | Name    | Access | Reset | Description |
+|----------|---------|--------|-------|-------------|
+| `[D-1:1]` | —      | RO      | `0`   | Reserved. Writes ignored; reads as zero. |
+| `[0:0]`   | `start` | W1S/RO0 | `0`   | Write 1 to start a transaction. Self-clearing. |
+
+### 5.7 STATUS (0x14)
+
+Read-only transaction status. Software polls bit 0 (busy) after starting a
+transaction; bit 0 clears when the SPI master returns to `S_IDLE`. Writes
+return OKAY and are silently dropped.
+
+| Bits     | Name   | Access | Reset | Description |
+|----------|--------|--------|-------|-------------|
+| `[D-1:1]` | —     | RO     | `0`   | Reserved. Reads as zero. |
+| `[0:0]`   | `busy` | RO    | `0`   | `1` = SPI master busy; `0` = idle / ready. |
+
+### 5.8 CS_SEL (0x18)
+
+Chip-select index for multi-slave buses. The bit of `o_spi_cs` indexed by
+`CS_SEL` asserts (active-low) during a transaction; all other bits remain
+high. Only byte-strobe 0 is honoured on write. Upper bits read as zero.
+
+| Bits        | Name     | Access | Reset | Description |
+|-------------|----------|--------|-------|-------------|
+| `[D-1:CSW]` | —        | RO     | `0`   | Reserved (if `CSW < D`). |
+| `[CSW-1:0]` | `cs_sel` | R/W    | `0`   | Chip-select index, `0 .. NUM_CS-1`. |
+
+Software is responsible for keeping `CS_SEL < NUM_CS`. With `NUM_CS = 1`
+(default) the only valid value is `0` and `CSW = 1`.
+
+### 5.9 PHASE_EN (0x1C)
+
+Per-phase enables for variable-length transactions. The CMD phase is
+always transmitted (the command opcode also selects write vs read
+direction). Setting `adr_en = 0` skips the address phase; setting
+`dat_en = 0` skips the data phase. Only byte-strobe 0 is honoured on
+write.
+
+| Bits      | Name     | Access | Reset | Description |
+|-----------|----------|--------|-------|-------------|
+| `[D-1:2]` | —        | RO     | `0`   | Reserved. |
+| `[1:1]`   | `dat_en` | R/W    | `1`   | `1` = include DATA phase (OUT_DATA or IN_DATA); `0` = skip. |
+| `[0:0]`   | `adr_en` | R/W    | `1`   | `1` = include ADR phase; `0` = skip. |
+
+Combinations:
+
+- `adr_en=1, dat_en=1` → full `CMD + ADR + DATA` transaction (default).
+- `adr_en=0, dat_en=1` → `CMD + DATA` (e.g. flash WRSR).
+- `adr_en=1, dat_en=0` → `CMD + ADR` (status pulse / address-only ping).
+- `adr_en=0, dat_en=0` → `CMD`-only (e.g. flash WREN).
+
+### 5.10 IRQ (0x20)
+
+Sticky busy → idle interrupt. The `pending` bit latches on every SPI
+master idle-rising-edge and is cleared by software writing `1`
+(write-1-to-clear). The `enable` bit masks the external `o_irq` line —
+`pending` still latches when disabled, so software can switch to
+interrupt-driven operation later without missing the edge.
+
+| Bits      | Name      | Access  | Reset | Description |
+|-----------|-----------|---------|-------|-------------|
+| `[D-1:2]` | —         | RO      | `0`   | Reserved. |
+| `[1:1]`   | `enable`  | R/W     | `0`   | `1` = unmask `o_irq`; `0` = mask. |
+| `[0:0]`   | `pending` | W1C/RO  | `0`   | Set by HW on busy → idle; write 1 to clear. |
+
+`o_irq` is asserted while `pending & enable` is true. Writing `pending = 1`
+in the same cycle that the master returns to idle is a benign race; the
+hardware **set** wins so the edge is never lost.
+
+---
+
+## 6. Protocol Behavior
+
+Timing diagrams below are [WaveDrom](https://wavedrom.com/) JSON. Paste the
+fenced block into <https://wavedrom.com/editor.html> for a rendered waveform,
+or use a WaveDrom-aware Markdown preview.
+
+### 6.1 AXI Write Protocol
+
+The AW and W channels are accepted independently. `o_s_axi_awready` and
+`o_s_axi_wready` are both asserted out of reset; each deasserts when its
+handshake completes and the captured value is latched (into `r_aw_done` /
+`r_w_done`). The write commits in the cycle after both have arrived: byte
+lanes selected by `r_wstrb` update the addressed register; writes to mapped
+RO offsets (`RDATA`, `STATUS`) are ignored (OKAY); writes to **any other
+offset** are dropped with `o_s_axi_bresp = 2'b10` (SLVERR).
+`o_s_axi_bvalid` then asserts and clears the cycle after the master
+accepts the response.
+
+```wavedrom
+{ "signal": [
+    { "name": "i_clk",            "wave": "p........" },
+    { "name": "i_s_axi_awvalid",  "wave": "01...0..." },
+    { "name": "o_s_axi_awready",  "wave": "10....1.." },
+    { "name": "i_s_axi_awaddr",   "wave": "x3...x...", "data": ["ADDR_CMD"] },
+    { "name": "i_s_axi_wvalid",   "wave": "0.1..0..." },
+    { "name": "o_s_axi_wready",   "wave": "1.0...1.." },
+    { "name": "i_s_axi_wdata",    "wave": "x.4..x...", "data": ["WDATA"] },
+    { "name": "i_s_axi_wstrb",    "wave": "x.5..x...", "data": ["WSTRB"] },
+    { "name": "o_s_axi_bvalid",   "wave": "0....10.." },
+    { "name": "i_s_axi_bready",   "wave": "1........" },
+    { "name": "o_s_axi_bresp",    "wave": "x....6x..", "data": ["OKAY/SLVERR"] },
+    { "name": "r_cmd",            "wave": "x....=...", "data": ["committed"] }
+  ],
+  "head": { "text": "AXI4-Lite write: AW + W → commit → B" },
+  "config": { "hscale": 1 }
+}
+```
+
+Commit semantics (cycle marked “commit”):
+
+- `CMD`, `ADR`: byte 0 update when `r_wstrb[0] = 1`; upper bytes ignored.
+- `WDATA`: byte lanes where `r_wstrb[i] = 1` update.
+- `CTRL`: if `r_wstrb[0] = 1` and `r_wdata_axi[0] = 1`, latch a start request.
+- `RDATA`, `STATUS`: data dropped; `bresp = OKAY`.
+- Anything else: data dropped; `bresp = SLVERR`.
+
+### 6.2 AXI Read Protocol
+
+`o_s_axi_arready` is asserted out of reset. On a successful AR handshake the
+slave latches the response in the **same cycle**: `o_s_axi_rvalid` asserts,
+`o_s_axi_rdata` carries the addressed register value (or `0` on an unmapped
+offset), and `o_s_axi_rresp` is `OKAY` (mapped) or `SLVERR` (unmapped).
+`o_s_axi_rvalid` clears and `o_s_axi_arready` reasserts the cycle after the
+master accepts the read data.
+
+```wavedrom
+{ "signal": [
+    { "name": "i_clk",            "wave": "p......" },
+    { "name": "i_s_axi_arvalid",  "wave": "01.0..." },
+    { "name": "o_s_axi_arready",  "wave": "10..1.." },
+    { "name": "i_s_axi_araddr",   "wave": "x3.x...", "data": ["ADDR"] },
+    { "name": "o_s_axi_rvalid",   "wave": "0.10..." },
+    { "name": "i_s_axi_rready",   "wave": "1......" },
+    { "name": "o_s_axi_rdata",    "wave": "x.4x...", "data": ["RDATA"] },
+    { "name": "o_s_axi_rresp",    "wave": "x.6x...", "data": ["OKAY/SLVERR"] }
+  ],
+  "head": { "text": "AXI4-Lite read: AR handshake → R same cycle" },
+  "config": { "hscale": 1 }
+}
+```
+
+### 6.3 SPI Transaction Sequence
+
+Once software writes `CTRL[0] = 1`, the wrapper latches the request and
+holds the master's `i_spi_start` high for exactly one cycle on the next
+edge where the master is in `S_IDLE`. The master then walks through the
+seven-state FSM (see `axim_spi_master.sv`):
+
+```wavedrom
+{ "signal": [
+    { "name": "i_clk",           "wave": "p..............." },
+    { "name": "ctrl_write",      "wave": "010............." },
+    { "name": "r_start_request", "wave": "0.1.0..........." },
+    { "name": "w_spi_start",     "wave": "0..10..........." },
+    { "name": "r_state",         "wave": "3...456=========", "data": ["IDLE","START","CMD","ADR","DATA(W or R)"] },
+    { "name": "o_spi_cs",        "wave": "1...0.........1." },
+    { "name": "o_spi_sclk",      "wave": "0.....p.p.p.p..." },
+    { "name": "o_spi_mosi",      "wave": "x...===========x", "data": ["c7","c6","..","a7","..","d31","d30","..","d0"] },
+    { "name": "w_spi_done",      "wave": "1...0.........1." },
+    { "name": "STATUS.busy",     "wave": "0...1.........0." }
+  ],
+  "head": { "text": "Start pulse → FSM walk → idle (busy clears)" },
+  "config": { "hscale": 1 }
+}
+```
+
+For a **write** transaction (`CMD == 0x01`), `OUT_DATA` shifts `WDATA` out
+on MOSI. For a **read** transaction (`CMD == 0x05`), `IN_DATA` captures
+MISO into a register that `RDATA` returns. The captured value persists
+until the next read transaction overwrites it.
+
+`PHASE_EN` may skip the ADR and/or DATA phases — the FSM jumps directly
+from `OUT_COMMAND` (or `OUT_ADDRESS`) to `STOP` when both are disabled,
+or to the next enabled phase otherwise. CMD is always transmitted.
+
+`o_spi_cs[CS_SEL]` is idle-high; it asserts on the `START → OUT_COMMAND`
+transition and deasserts on `STOP → IDLE`. All other `o_spi_cs` bits stay
+high throughout. `o_spi_dir = 1` while transmitting (CMD, ADR, OUT_DATA),
+and `0` during IN_DATA — useful for 3-wire half-duplex pads.
+
+**CPOL / CPHA.** The internal SCLK divider always idles low and toggles
+every `CD = (AXI_CLK / SPI_CLK) / 2` AXI cycles. `o_spi_sclk` is the
+internal SCLK XOR'd with `CPOL`, so the externally visible line idles
+low for `CPOL=0` and high for `CPOL=1`. `CPHA` selects which half-period
+edge of the internal SCLK is used as the shift / sample point: `CPHA=0`
+uses the trailing edge (same behavior as the original mode-0-style
+master); `CPHA=1` uses the leading edge. Both MOSI shift and MISO sample
+move together — there is no half-period offset between them, which suits
+the half-duplex `o_spi_dir` usage model. Slaves expecting strict
+opposite-edge shift/sample timing may need a different driver.
+
+### 6.4 Reset
+
+`i_rstn` is **active-low asynchronous**. Sensitivity is
+`@(posedge i_clk, negedge i_rstn)` per
+[§6 / §11 of the coding standard](../../../doc/CODING_STANDARDS.md). All
+register state, all AXI handshake outputs, the AW/W capture flags, the
+start-request latch, and the master's FSM/counters/shift register clear to
+the values shown in [§5](#5-register-map).
+
+---
+
+## 7. Verification
+
+### 7.1 Files
+
+| File | Status | Description |
+|------|--------|-------------|
+| `hvl/axim_spi_tb.sv` | **Complete** | Directed self-checking AXI4-Lite testbench |
+
+The testbench drives the AXI-Lite slave port for register access and snoops
+the SPI bus directly: a MOSI shift register accumulates transmitted bits on
+every posedge of `o_spi_sclk`, and a `inject_miso` task drives MISO during
+the `IN_DATA` phase to verify the captured `RDATA`.
+
+### 7.2 Test Cases
+
+| Test | Description |
+|------|-------------|
+| **T1**  | Reset — confirm `STATUS = 0` (idle) after reset release |
+| **T2**  | Write `CMD` (`0x00`); read back; verify round-trip |
+| **T3**  | Write `ADR` (`0x04`); read back; verify round-trip |
+| **T4**  | Write `WDATA` (`0x08`); read back; verify round-trip |
+| **T5**  | WRITE transaction (`CMD = 0x01`): program CMD/ADR/WDATA, write CTRL, poll STATUS until idle, snoop MOSI; verify `{cmd, adr, wdata}` matches |
+| **T6**  | READ transaction (`CMD = 0x05`): program CMD/ADR, fork `inject_miso(0xCAFE_BABE)`, write CTRL, poll STATUS, read `RDATA`; verify captured value |
+| **T7**  | Read unmapped offset (`0x20`); verify `rresp = 2'b10` (SLVERR) and `rdata = 0` |
+| **T8**  | Write unmapped offset (`0x20`); verify `bresp = 2'b10` (SLVERR) and `CMD` unchanged |
+| **T9**  | Write to `RDATA` (mapped RO); verify `bresp = OKAY` and `CMD` unchanged |
+| **T10** | Write to `STATUS` (mapped RO); verify `bresp = OKAY` and `CMD` unchanged |
+| **T11** | Partial-strobe write to `WDATA` (`wstrb = 4'b0001`); verify only byte 0 changes |
+| **T12** | Read `CTRL`; verify it reads back as 0 (self-clearing start bit) |
+| **T13** | `CS_SEL` write/read-back round-trip |
+| **T14** | Multi-slave CS: with `CS_SEL = 2`, launch a transaction; verify the observed `o_spi_cs` pattern is `4'b1011` while busy and `4'b1111` at idle |
+| **T15** | `PHASE_EN = 0x2` (skip ADR): verify exactly `SC + SD` SCLK edges fire and MOSI is `{cmd, wdata}` |
+| **T16** | `PHASE_EN = 0x1` (skip DATA): verify exactly `SC + SA` SCLK edges fire and MOSI is `{cmd, adr}` |
+| **T17** | `PHASE_EN = 0x0` (CMD-only): verify exactly `SC` SCLK edges fire and MOSI is `{cmd}` |
+| **T18** | IRQ enabled: clear pending, enable, run a transaction; verify `o_irq` rises on idle, `IRQ` reads `0x3`, write 1 clears `pending`, `o_irq` falls |
+| **T19** | IRQ disabled: pending still latches but `o_irq` stays 0; enabling later asserts `o_irq` from the already-set pending bit |
+
+### 7.3 How to Run
+
+```bash
+cd iadtm_ip/units/axim/axim_spi
+make iverilog_all     # Icarus Verilog
+make xilinx_all       # Vivado xsim
+make questa_all       # Questa / ModelSim
+make clean
+```
+
+A successful run prints `=== SUMMARY: 36 PASS, 0 FAIL ===` followed by
+`[TEST] PASSED`. The TB instantiates the DUT with `NUM_CS = 4` so the
+multi-CS test (T14) can verify the active-low pattern across four lines.
+`CPOL` / `CPHA` are tested by parameter override at instantiation time
+rather than at runtime; the default-parameter TB exercises `CPOL=0,
+CPHA=0`.
+
+---
+
+## 8. Register-Map Generation (PeakRDL)
+
+The register map is defined once in [`rdl/axim_spi.rdl`](rdl/axim_spi.rdl)
+and projected into other formats via the Makefile (requires
+`pip install peakrdl peakrdl-regblock peakrdl-c peakrdl-html peakrdl-ipxact`):
+
+| Target              | Output                                  | Purpose |
+|---------------------|-----------------------------------------|---------|
+| `make rdl-regblock` | `rdl/gen/…` regblock SV (`--cpuif axi4-lite`) | Optional generated decode logic |
+| `make rdl-header`   | `rdl/gen/spi_regs.h`                    | C header for embedded software |
+| `make rdl-html`     | `rdl/gen/docs/`                         | Browsable HTML register reference |
+| `make rdl-ipxact`   | `ipxact/memoryMap.xml`                  | IP-XACT memory-map for integration |
+| `make rdl-all`      | all of the above                        | One-shot generation |
+| `make rdl-clean`    | —                                       | Remove all generated artifacts |
+
+The current `axim_spi.sv` implements the decode by hand; the regblock target
+is provided as a future-proofing option.
+
+---
+
+## 9. Synthesis Results (Yosys)
+
+Quick gate-level sanity check using the open-source [Yosys](https://github.com/YosysHQ/yosys)
+flow. These are **not vendor place-and-route results** — they are
+technology-independent cell counts intended to catch unintended latches /
+inferred memories and to serve as a regression baseline. Not a sign-off
+resource estimate.
+
+### 9.1 Flow
+
+`hdl/axim_spi_master.sv` and `hdl/axim_spi.sv` are converted to plain
+Verilog with [`sv2v`](https://github.com/zachjs/sv2v), then driven through
+Yosys with the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
+
+```bash
+make yosys-synth      # runs sv2v + yosys, log → syn/synth.log
+make yosys-clean      # remove generated artifacts
+```
+
+Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
+(default parameters: `AXI_CLK_IN_MHZ=300`, `SPI_CLK_IN_MHZ=10`, `SC=8`,
+`SA=8`, `SD=32`, `A=32`, `D=32`).
+
+### 9.2 Generic Mapping
+
+Technology-independent cell counts from the default `synth` pass:
+
+| Metric                          | Wrapper (`axim_spi`) | FSM (`axim_spi_master`) | Hierarchical total |
+|---------------------------------|----------------------|--------------------------|--------------------|
+| Total cells                     | 682                  | 686                      | 1367               |
+| Latches                         | **0**                | **0**                    | **0**              |
+| Inferred memories               | **0**                | **0**                    | **0**              |
+| `check` problems reported       | **0**                | **0**                    | **0**              |
+
+Default parameters: `NUM_CS=1`, `CPOL=0`, `CPHA=0`. The `CS_SEL`, `PHASE_EN`,
+`IRQ` registers, the busy-edge detector, and the phase-skip FSM transitions
+add ~43 cells (1367 vs the 1324 reported in earlier revisions). Bumping
+`NUM_CS` widens `o_spi_cs` and the active-CS decoder linearly.
+
+`$_DFF_PN1_` (reset-to-1) cells are the three AXI handshake outputs
+(`o_s_axi_awready`, `o_s_axi_wready`, `o_s_axi_arready`).
+
+**Yosys note:** `synth` emits a benign “Detected loop at `w_spi_start`”
+warning. `w_spi_start` is the wrapper's gated start pulse
+(`r_start_request & w_spi_done`); `w_spi_done` is purely a function of the
+master's registered `r_state`, so no true combinational loop exists. The
+loop detector is conservative across the `i_spi_start` → `c_state` →
+... → `o_spi_done` data flow inside a single `always_comb`. `check`
+reports `0 problems` after `synth`.
+
+---
+
+## 10. Known Issues / TODO
+
+No known functional issues. Optional enhancements parked for later:
+
+- [ ] **Place-and-route timing in the flow.** Add a `make pnr-ice40`
+      target that runs `nextpnr-ice40` + `icetime` after `yosys-synth`,
+      and a `make pnr-xilinx` target that drives Vivado for an `xc7` STA
+      report.
+- [ ] **Strict SPI-mode-0 timing.** The current `CPHA=0` master shifts
+      MOSI and samples MISO on the same edge of internal SCLK. A
+      strict-mode-0 master would shift on the trailing edge and sample
+      on the leading edge (half a period apart). Split the trigger if
+      full-duplex strict-mode-0 interop becomes a requirement.
+- [ ] **`CS_SEL` range check.** Out-of-range `CS_SEL` values
+      (`>= NUM_CS`) silently fold via the SystemVerilog index wrap; an
+      explicit decoder + SLVERR on out-of-range writes would be safer.
+
+Closed items and the changes that resolved them are recorded in
+[§11 Revision History](#11-revision-history).
+
+---
+
+## 11. Revision History
+
+Newest entries on top. Update each _pending_ row with the real commit hash
+after `git commit`.
+
+| Date       | Commit    | Summary | Resolved Issues |
+|------------|-----------|---------|-----------------|
+| _pending_  | _TBD_     | **Feature work: items 1-4 of the TODO list.** Added `CPOL` / `CPHA` parameters (XOR on output SCLK; shift edge selected by `CPHA`). Added `NUM_CS` parameter; vectorised `o_spi_cs[NUM_CS-1:0]` with `CS_SEL` register selecting which line asserts. Added `PHASE_EN` register (independent `adr_en` / `dat_en` enables) and FSM transitions for ADR-skip and DATA-skip, supporting CMD-only / CMD+ADR / CMD+DATA / full transactions. Added `o_irq` output plus `IRQ` register (sticky `pending` W1C set on busy → idle, separate `enable` mask). Extended testbench to 19 directed tests / 36 checks (`NUM_CS=4`); renamed internal SCLK to `r_sclk_int`. RDL / README §3 / §4 / §5 / §6.3 / §7 / §10 updated. | • Item 1: CPOL/CPHA <br>• Item 2: Variable-length (phase-skip) <br>• Item 3: Multi-slave chip-select <br>• Item 4: Interrupt output |
+| _pending_  | _TBD_     | **Bring unit up to axim_gpio parity.** Added AXI4-Lite slave wrapper `axim_spi` around the existing `axim_spi_master` FSM, with a six-register file (CMD/ADR/WDATA/RDATA/CTRL/STATUS) and `AXI_RESP_SLVERR` on unmapped offsets. Added `rdl/axim_spi.rdl` as the register-map source of truth and the `make rdl-*` PeakRDL projection targets. Added `syn/synth.ys` and the `make yosys-synth` flow. Renamed TB and filelist (`*_master_tb.sv` → `*_tb.sv`, `*_master_filelist.mk` → `*_filelist.mk`) to match the unit directory name; rewrote the testbench as a 12-step directed self-checking AXI4-Lite TB with MOSI snoop + MISO injection. Rewrote README to follow the axim_gpio template (port-map / register-map / WaveDrom timing / synth results). | • Unit had no AXI4-Lite slave port — could not be integrated as a peripheral on the AXI bus <br>• No register map, no PeakRDL source-of-truth, no IP-XACT projection <br>• File names did not match the unit directory (broke filelist / find / grep assumptions per the unit-naming convention) <br>• TB tested the controller interface only — no AXI-slave coverage <br>• README claimed "Write/read operations are not fully implemented" — out of date |
+| _pending_  | _TBD_     | **`inside`-operator portability** in `axim_spi_master.sv`: replaced `r_state inside { … }` with an explicit OR comparison so the unit elaborates under Icarus Verilog 11.x; also split the `c_state = (i_spi_cmd == WRITE_CMD) ? S_OUT_DATA : S_IN_DATA` ternary into an if/else to avoid iverilog's "assignment requires an explicit cast" error on enum-typed ternary results. | • iverilog failed to elaborate `axim_spi_master.sv` (`sorry: "inside" expressions not supported yet`) <br>• iverilog rejected the ternary-into-enum assignment without an explicit cast |
+| 2026-05-01 | `25bc523` | Last revision of standalone `axim_spi_master` (no AXI wrapper). FSM fixes for address-phase counter compare, read-data shift-register loading, and final-MISO-bit capture. Added a directed `axim_spi_master_tb.sv` that snoops MOSI and injects MISO. | _n/a_ |
+| 2025-07-24 | _initial_ | Initial `axim_spi_master.sv` SPI master implementation (no testbench, controller-interface only). | _n/a_ |
+
+---
+
+## Appendix: Recommended VS Code Extensions for This README
+
+The WaveDrom JSON blocks in [§6 Protocol Behavior](#6-protocol-behavior)
+only render when the markdown preview understands the `wavedrom` fenced
+code language. Install one of:
+
+| Extension | Marketplace ID | Notes |
+|-----------|----------------|-------|
+| **Markdown Preview Enhanced** (recommended) | `shd101wyy.markdown-preview-enhanced` | Renders `wavedrom`, `mermaid`, `plantuml`, `graphviz`, KaTeX, and more in a dedicated preview pane. Covers any future diagrams added to IADTM docs. |
+| Markdown WaveDrom Preview | `nuko-yokohama.markdown-wavedrom` | Patches the built-in VS Code markdown preview to recognize `wavedrom` fences. Lighter weight; no other diagram tooling. |
+
+Install from the Extensions sidebar (Ctrl+Shift+X). Without one of these the
+WaveDrom blocks appear as raw JSON in the preview. As a no-install fallback,
+paste the contents of any `wavedrom` fenced block into
+<https://wavedrom.com/editor.html> to render it online.
