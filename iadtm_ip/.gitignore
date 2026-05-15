@@ -3,6 +3,18 @@
 # Verilator build artifacts
 obj_dir/
 
-# Synthesis byproducts (regenerable via make yosys-synth)
-**/syn/axim_gpio.v
+# Yosys / sv2v build artifacts (regenerable via `make yosys-synth`)
+#   - syn/<unit>.v  : sv2v output (regenerable from hdl/*.sv)
+#   - syn/synth.log : yosys session log
+**/syn/*.v
 **/syn/synth.log
+
+# ORFS (OpenROAD Flow Scripts) survey artifacts (regenerable via `make orfs-survey`)
+**/*_orfs.json
+**/*_orfs_netlist.v
+**/*_orfs_synth.log
+**/.orfs.synth.timestamp
+orfs_survey.csv
+
+# PeakRDL generated artifacts (regenerable via `make rdl-*`)
+**/rdl/gen/
