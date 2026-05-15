@@ -15,21 +15,20 @@ HOST_TYPE				:= $(shell arch)
 #----------------------------------------------------------------------------------------
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
-IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
+IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IADTM_VIP_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # What is it we are testing/building?
-UNIT_NAME               := crypto
-top_name                := common
-TOP_NAME                := common
 IP_NAME                 := crypto
-TOPS                    := $(top_name)
+UNIT_NAME               := common
+TOP_NAME                := common
+TOPS                    := $(TOP_NAME)
 # Global directives
 GLS_ENABLE              := 0
 ENABLE_C_MODEL          := 0
 # Bring in all of our dependencies
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/units/$(top_name)/inc/$(UNIT_NAME)_$(TOP_NAME)_filelist.mk
--include $(IADTM_VIP_DIRECTORY)/units/$(IP_NAME)/units/$(top_name)/inc/$(UNIT_NAME)_$(TOP_NAME)_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(IP_NAME)_$(UNIT_NAME)_filelist.mk
+-include $(IADTM_VIP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(IP_NAME)_$(UNIT_NAME)_filelist.mk
 
 #--------------------------------------------------------------------------------------------------
 # HDL/HVL ingredients
