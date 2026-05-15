@@ -2,7 +2,7 @@
 
 
 `default_nettype none
-module axim_to_fifo
+module axim_fifo
 #(  //---------------------------------------//------------------------------------------
     // Parameters                            // Descriptions
     //---------------------------------------//------------------------------------------
@@ -218,7 +218,7 @@ module axim_to_fifo
     //-----------------------------------------------------------------------------------
      
 
-endmodule : axim_to_fifo
+endmodule : axim_fifo
 `default_nettype wire
 
 

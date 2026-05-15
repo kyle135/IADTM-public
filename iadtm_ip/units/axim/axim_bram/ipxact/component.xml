@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  IP-XACT (IEEE 1685-2022) component for axim_bram.
+
+  Unlike axim_gpio (which exposes a register file), axim_bram is a single
+  linearly-addressed memory window. The <memoryMaps> section therefore uses
+  an <addressBlock usage="memory"> (not "register"), so downstream tools
+  render it as a RAM region rather than a regblock.
+
+  The interesting payoff section is:
+    busInterfaces -> S_AXI -> <memoryMapRef>   (binds bus to memory space)
+    memoryMaps    -> addressBlock (usage=memory) (the linear BRAM window)
+-->
+<ipxact:component
+    xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2022"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.accellera.org/XMLSchema/IPXACT/1685-2022
+                        http://www.accellera.org/XMLSchema/IPXACT/1685-2022/index.xsd">
+
+  <ipxact:vendor>iadtm.org</ipxact:vendor>
+  <ipxact:library>axim</ipxact:library>
+  <ipxact:name>axim_bram</ipxact:name>
+  <ipxact:version>1.0</ipxact:version>
+
+  <ipxact:busInterfaces>
+    <ipxact:busInterface>
+      <ipxact:name>S_AXI</ipxact:name>
+      <ipxact:busType vendor="amba.com" library="AMBA4" name="AXI4-Lite" version="r0p0_0"/>
+      <ipxact:abstractionTypes>
+        <ipxact:abstractionType>
+          <ipxact:abstractionRef vendor="amba.com" library="AMBA4"
+                                 name="AXI4-Lite_rtl" version="r0p0_0"/>
+          <!-- Port maps abbreviated; identical pattern to axim_gpio sketch. -->
+          <ipxact:portMaps>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWVALID</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awvalid</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWREADY</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awready</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWADDR</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awaddr</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <!-- ... W, B, AR, R channels (15 more portMaps) ... -->
+          </ipxact:portMaps>
+        </ipxact:abstractionType>
+      </ipxact:abstractionTypes>
+      <ipxact:slave>
+        <!--
+          THE KEY LINK: this slave interface owns the address space declared
+          below in <memoryMaps>. Integrators connecting this slave see a
+          16 KiB memory window (for the default DEPTH=4096, D=32).
+        -->
+        <ipxact:memoryMapRef memoryMapRef="bram_window"/>
+      </ipxact:slave>
+    </ipxact:busInterface>
+
+    <!-- CLK / RST omitted for brevity. -->
+  </ipxact:busInterfaces>
+
+  <!-- ================================================================== -->
+  <!--                            MEMORY MAP                              -->
+  <!--                                                                    -->
+  <!-- A single addressBlock with usage="memory" describes the linear     -->
+  <!-- BRAM window. No <register> children; downstream tools generate     -->
+  <!-- only base/limit constants and a memory region in DTS/header.       -->
+  <!-- ================================================================== -->
+  <ipxact:memoryMaps>
+    <ipxact:memoryMap>
+      <ipxact:name>bram_window</ipxact:name>
+      <ipxact:description>Linearly-addressed BRAM window.</ipxact:description>
+
+      <ipxact:addressBlock>
+        <ipxact:name>BRAM</ipxact:name>
+        <ipxact:baseAddress>0x0</ipxact:baseAddress>
+        <ipxact:range>0x4000</ipxact:range>          <!-- 16 KiB (DEPTH=4096 * D/8=4) -->
+        <ipxact:width>32</ipxact:width>              <!-- bits per word -->
+        <ipxact:usage>memory</ipxact:usage>
+        <ipxact:access>read-write</ipxact:access>
+      </ipxact:addressBlock>
+      <ipxact:addressUnitBits>8</ipxact:addressUnitBits>
+    </ipxact:memoryMap>
+  </ipxact:memoryMaps>
+
+  <ipxact:model>
+    <ipxact:views>
+      <ipxact:view>
+        <ipxact:name>rtl</ipxact:name>
+        <ipxact:envIdentifier>::</ipxact:envIdentifier>
+        <ipxact:componentInstantiationRef>rtl_inst</ipxact:componentInstantiationRef>
+      </ipxact:view>
+    </ipxact:views>
+    <ipxact:instantiations>
+      <ipxact:componentInstantiation>
+        <ipxact:name>rtl_inst</ipxact:name>
+        <ipxact:language>SystemVerilog</ipxact:language>
+        <ipxact:moduleName>axim_bram</ipxact:moduleName>
+        <ipxact:fileSetRef><ipxact:localName>hdl_files</ipxact:localName></ipxact:fileSetRef>
+      </ipxact:componentInstantiation>
+    </ipxact:instantiations>
+    <!-- Ports omitted; pure AXI4-Lite slave + clk/rst, no peripheral side I/O. -->
+  </ipxact:model>
+
+  <ipxact:fileSets>
+    <ipxact:fileSet>
+      <ipxact:name>hdl_files</ipxact:name>
+      <ipxact:file>
+        <ipxact:name>../hdl/axim_bram.sv</ipxact:name>
+        <ipxact:fileType>systemVerilogSource</ipxact:fileType>
+      </ipxact:file>
+      <ipxact:file>
+        <ipxact:name>../../../memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv</ipxact:name>
+        <ipxact:fileType>systemVerilogSource</ipxact:fileType>
+      </ipxact:file>
+    </ipxact:fileSet>
+  </ipxact:fileSets>
+
+  <ipxact:parameters>
+    <ipxact:parameter parameterId="A" type="int">
+      <ipxact:name>A</ipxact:name>
+      <ipxact:displayName>AXI address width</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="D" type="int">
+      <ipxact:name>D</ipxact:name>
+      <ipxact:displayName>AXI data width</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="DEPTH" type="int">
+      <ipxact:name>DEPTH</ipxact:name>
+      <ipxact:displayName>BRAM word depth</ipxact:displayName>
+      <ipxact:value>4096</ipxact:value>
+    </ipxact:parameter>
+  </ipxact:parameters>
+
+</ipxact:component>

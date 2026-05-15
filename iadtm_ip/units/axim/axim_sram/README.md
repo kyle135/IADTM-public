@@ -4,7 +4,7 @@
 
 ## Overview
 
-AXI4 to SRAM memory interface. The HDL file `sram_memory_interface.sv` bridges an AXI4
+AXI4 to SRAM memory interface. The HDL file `axim_sram.sv` bridges an AXI4
 master to an external SRAM device. The file contains mixed VHDL/SystemVerilog syntax
 (a `library IEEE; use IEEE.STD_LOGIC_1164.ALL;` preamble in a `.sv` file), indicating
 it requires cleanup.
@@ -15,11 +15,11 @@ it requires cleanup.
 
 | File | Module | Status | Notes |
 |------|--------|--------|-------|
-| `hdl/sram_memory_interface.sv` | `sram_memory_interface` | **Buggy** | VHDL library imports in a SystemVerilog file; may not compile |
+| `hdl/axim_sram.sv` | `axim_sram` | **Buggy** | VHDL library imports in a SystemVerilog file; may not compile |
 
 ---
 
-## Module: `sram_memory_interface`
+## Module: `axim_sram`
 
 ### Parameters
 
@@ -50,6 +50,6 @@ No testbench found.
 
 ## Known Issues / TODO
 
-- [ ] **`sram_memory_interface.sv`**: Remove `library IEEE; use IEEE.STD_LOGIC_1164.ALL;` lines — these are VHDL and are invalid in a SystemVerilog file.
+- [ ] **`axim_sram.sv`**: Remove `library IEEE; use IEEE.STD_LOGIC_1164.ALL;` lines — these are VHDL and are invalid in a SystemVerilog file.
 - [ ] Audit full module body for completeness after syntax cleanup.
 - [ ] Write testbench with an SRAM model: verify write/read round-trips, bus-turnaround cycles for reads, and burst support.
