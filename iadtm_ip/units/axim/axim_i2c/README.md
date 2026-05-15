@@ -525,12 +525,21 @@ Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
 
 Technology-independent cell counts from the default `synth` pass:
 
-| Metric                    | Wrapper (`axim_i2c`) | FSM (`axim_i2c_master`) | Hierarchical total |
-|---------------------------|----------------------|--------------------------|--------------------|
-| Total cells               | 2439                 | 1208                     | 3646               |
-| Latches                   | **0**                | **0**                    | **0**              |
-| Inferred memories         | **0**                | **0**                    | **0**              |
-| `check` problems reported | **0**                | **0**                    | **0**              |
+| Metric                            | Wrapper (`axim_i2c`) | FSM (`axim_i2c_master`) | Hierarchical total |
+|-----------------------------------|----------------------|--------------------------|--------------------|
+| Total cells                       | 2439                 | 1208                     | 3646               |
+| Flip-flops (`$_DFF_PN0_`)         | 402                  | 93                       | 495                |
+| Flip-flops (`$_DFF_PN1_`)         | 3                    | 2                        | 5                  |
+| Multiplexers (`$_MUX_`)           | 1154                 | 339                      | 1493               |
+| Latches                           | **0**                | **0**                    | **0**              |
+| Inferred memories                 | **0**                | **0**                    | **0**              |
+| `check` problems reported         | **0**                | **0**                    | **0**              |
+
+`$_DFF_PN1_` (posedge-clock, async-reset-to-1) cells are the AXI handshake
+outputs that idle high out of reset (`o_s_axi_awready`, `o_s_axi_wready`,
+`o_s_axi_arready` in the wrapper; `o_scl_oen`, `o_sda_oen` in the master).
+The big MUX count in the wrapper (1154) is mostly the per-slot write-enable
+decoders for the two 16x8 FIFO register arrays.
 
 The wrapper's cell count is dominated by the two 16x8 register-array
 FIFOs (`r_tx_buf`, `r_rx_buf`) which yosys flattens into 128 individual
