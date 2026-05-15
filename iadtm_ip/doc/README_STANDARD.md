@@ -353,6 +353,25 @@ Conventions:
   [§11 Revision History](#11-revision-history).
   ```
 
+  **Closing-the-loop procedure** — required whenever a commit resolves a
+  §10 item:
+
+  1. **Delete** the bullet from §10. Do **not** flip it to `- [x]`. The
+     §10 list is *open items only*; a checked bullet that lingers is a
+     documentation bug.
+  2. Add (or extend, if `_pending_`) a row in §11 whose **Resolved
+     Issues** column names every §10 bullet just deleted. The Summary
+     column captures the *what* and *why* of the change; the Resolved
+     Issues column captures the *which §10 item(s)*. If the commit
+     introduced new caveats or future-work items, add them as fresh
+     `- [ ]` bullets in §10.
+  3. After `git commit`, replace the row's `_pending_` / `_TBD_` cells
+     with the real date and short hash.
+
+  A §10 entry must be in exactly one of two states: present as `- [ ]`
+  (open), or absent (closed → described in §11). There is no third
+  state.
+
 ### 4.11 §11 Revision History
 
 A four-column table, **newest entries on top**:
@@ -426,7 +445,7 @@ README — both extensions, marketplace IDs, and the
 | Embedding the port map or register map inside §1 Overview | Link to §4 / §5 from §1. |
 | ASCII-art timing diagrams under WaveDrom blocks | WaveDrom only; link to the online editor in §6 banner and Appendix. |
 | `## 9.3` / `## 9.4` / `## 9.5` sub-sections in Synthesis | §9 is two sub-sections (Flow + Generic Mapping) only. |
-| Recording resolved issues inside §10 | Move to §11's *Resolved Issues* column, paired with the commit. |
+| Recording resolved issues inside §10 (either as prose, or as a `- [x]` checked bullet) | Delete the §10 bullet entirely; describe the resolution in §11's *Summary* + *Resolved Issues* columns, paired with the commit. See [§4.10](#410-§10-known-issues--todo) closing-the-loop procedure. |
 | Restructuring §11 as nested H3 headings per revision | §11 is a flat four-column table. |
 | Mixing bullet-list and table forms inside §11 cells | Cells use plain prose for *Summary*; bullets with `<br>` separators for *Resolved Issues*. |
 | Coverage metrics, FF reconciliation tables, ltp output in §9 | §9 is technology-independent yosys cell counts only. Coverage / timing / vendor results belong elsewhere. |
