@@ -1,7 +1,7 @@
 `default_nettype none
 `timescale 1ns/1ps
 //-----------------------------------------------------------------------------
-// sram_memory_interface_tb - directed self-checking TB.
+// axim_sram_tb - directed self-checking TB.
 // DUT is a combinational pass-through stub (no registers):
 //   clk_o             = clk_i
 //   addr_o            = addr_i
@@ -21,7 +21,7 @@
 //   T4: Address pass-through.
 //   T5: Clock pass-through.
 //-----------------------------------------------------------------------------
-module sram_memory_interface_tb;
+module axim_sram_tb;
 
     localparam integer AW = 26;
     localparam integer DW = 16;
@@ -49,7 +49,7 @@ module sram_memory_interface_tb;
     reg  [DW-1:0]    sram_rdata = 16'hCAFE;
     assign data_io = (!we_i && go_i) ? sram_rdata : {DW{1'bz}};
 
-    sram_memory_interface #(
+    axim_sram #(
         .ADDR_WIDTH(AW), .DATA_WIDTH(DW)
     ) u_dut (
         .clk_o            ( clk_o            ),
@@ -186,5 +186,5 @@ module sram_memory_interface_tb;
         $finish;
     end
 
-endmodule : sram_memory_interface_tb
+endmodule : axim_sram_tb
 `default_nettype wire

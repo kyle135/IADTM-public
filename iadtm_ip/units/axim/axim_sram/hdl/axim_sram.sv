@@ -1,10 +1,10 @@
 // Company:    It's All Digital To Me
-// Module:     sram_memory_interface
+// Module:     axim_sram
 // NOTE: Original design was authored in VHDL (library IEEE). Body replaced with
 //       SystemVerilog stub. See endmodule comment for details.
 `default_nettype none
 
-module sram_memory_interface
+module axim_sram
 #(
     parameter ADDR_WIDTH = 26,
     parameter DATA_WIDTH = 16
@@ -56,5 +56,5 @@ module sram_memory_interface
     assign data_o            = we_i ? {DATA_WIDTH{1'b0}} : data_io;
     assign data_io           = we_i ? data_i : {DATA_WIDTH{1'bz}};
 
-endmodule : sram_memory_interface
+endmodule : axim_sram
 `default_nettype wire

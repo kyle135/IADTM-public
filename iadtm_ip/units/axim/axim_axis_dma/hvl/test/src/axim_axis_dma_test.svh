@@ -1,27 +1,27 @@
-`ifndef __AXIM_TO_AXIS_DMA_TEST__SVH
-    `define __AXIM_TO_AXIS_DMA_TEST__SVH
+`ifndef __AXIM_AXIS_DMA_TEST__SVH
+    `define __AXIM_AXIS_DMA_TEST__SVH
 //-----------------------------------------------------------------------------
 // Licensing:    It's All Digital To Me © 2025 by Kyle D. Gilsdorf is licensed
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  axim_to_axis_dma_test
+// Module Name:  axim_axis_dma_test
 // Description:  UVM Test — builds Environment, creates and starts Sequence.
 //-----------------------------------------------------------------------------
-class axim_to_axis_dma_test extends uvm_test;
-    typedef axim_to_axis_dma_test this_type_t;
-    `uvm_component_utils(axim_to_axis_dma_test)
+class axim_axis_dma_test extends uvm_test;
+    typedef axim_axis_dma_test this_type_t;
+    `uvm_component_utils(axim_axis_dma_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    axim_to_axis_dma_environment dma_env;
-    axim_to_axis_dma_config      dma_cfg;
+    axim_axis_dma_environment dma_env;
+    axim_axis_dma_config      dma_cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "axim_to_axis_dma_test", uvm_component parent);
+    function new(string name = "axim_axis_dma_test", uvm_component parent);
         super.new(name, parent);
     endfunction : new
 
@@ -29,27 +29,27 @@ class axim_to_axis_dma_test extends uvm_test;
     begin
         super.build_phase(phase);
 
-        dma_env = axim_to_axis_dma_environment::type_id::create("dma_env", this);
-        uvm_config_db#(axim_to_axis_dma_environment)::set(
+        dma_env = axim_axis_dma_environment::type_id::create("dma_env", this);
+        uvm_config_db#(axim_axis_dma_environment)::set(
             .cntxt(this), .inst_name("dma_env"),
             .field_name("dma_env"), .value(dma_env));
 
-        if (!uvm_config_db#(axim_to_axis_dma_config)::get(this, "", "dma_cfg", dma_cfg))
-            `uvm_fatal("axim_to_axis_dma_test", {"Configuration object must be set for ", get_full_name(), ".dma_cfg"});
+        if (!uvm_config_db#(axim_axis_dma_config)::get(this, "", "dma_cfg", dma_cfg))
+            `uvm_fatal("axim_axis_dma_test", {"Configuration object must be set for ", get_full_name(), ".dma_cfg"});
     end
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        axim_to_axis_dma_sequence rseq;
+        axim_axis_dma_sequence rseq;
     begin
         phase.raise_objection(.obj(this));
 
-        rseq = axim_to_axis_dma_sequence::type_id::create("rseq", this);
+        rseq = axim_axis_dma_sequence::type_id::create("rseq", this);
         rseq.start(dma_env.dma_agt.dma_sqr);
 
         phase.drop_objection(.obj(this));
     end
     endtask : run_phase
 
-endclass : axim_to_axis_dma_test
-`endif // __AXIM_TO_AXIS_DMA_TEST__SVH
+endclass : axim_axis_dma_test
+`endif // __AXIM_AXIS_DMA_TEST__SVH
