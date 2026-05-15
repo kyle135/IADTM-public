@@ -1,0 +1,401 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  IP-XACT (IEEE 1685-2022) component description for wishbone_generic_master.
+
+  This is a hand-written sketch demonstrating the shape of an IP-XACT package
+  for a unit in this repo. It is NOT yet validated against the official schema
+  and is not wired into any vendor flow (Vivado IP packager, Kactus2, etc.).
+
+  Sections (top to bottom):
+    1. VLNV         - vendor / library / name / version identity
+    2. busInterfaces - the two protocol-bearing interfaces (AXI4-Lite, Wishbone)
+                       and how their abstract signals map to physical RTL ports
+    3. model        - HDL views (file sets to use for sim/synth), physical
+                       ports (direction + bit-width expression), and the
+                       module parameters
+    4. fileSets     - the actual SV files backing each view
+    5. parameters   - top-level parameters exposed to integrators
+-->
+<ipxact:component
+    xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2022"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.accellera.org/XMLSchema/IPXACT/1685-2022
+                        http://www.accellera.org/XMLSchema/IPXACT/1685-2022/index.xsd">
+
+  <!-- ============================================================== -->
+  <!-- 1. VLNV (vendor / library / name / version)                    -->
+  <!-- ============================================================== -->
+  <ipxact:vendor>iadtm.org</ipxact:vendor>
+  <ipxact:library>wishbone</ipxact:library>
+  <ipxact:name>wishbone_generic_master</ipxact:name>
+  <ipxact:version>2.0</ipxact:version>
+
+  <!-- ============================================================== -->
+  <!-- 2. Bus interfaces                                              -->
+  <!--                                                                -->
+  <!-- Each interface references an external "abstraction definition" -->
+  <!-- (VLNV-identified XML) that declares the logical signals of the -->
+  <!-- bus protocol. The <portMaps> here bind each logical signal to  -->
+  <!-- one of this module's physical ports (declared in <model>).     -->
+  <!--                                                                -->
+  <!-- The abstraction VLNVs below are placeholders - pick the ones  -->
+  <!-- your target tool ships (e.g. xilinx.com:interface:aximm:1.0    -->
+  <!-- for Vivado IPI; an Accellera/OpenCores wishbone abs def).      -->
+  <!-- ============================================================== -->
+  <ipxact:busInterfaces>
+
+    <!-- - AXI4-Lite slave (request side) - -->
+    <ipxact:busInterface>
+      <ipxact:name>S_AXI</ipxact:name>
+      <ipxact:busType vendor="amba.com" library="AMBA4" name="AXI4-Lite" version="r0p0_0"/>
+      <ipxact:abstractionTypes>
+        <ipxact:abstractionType>
+          <ipxact:abstractionRef vendor="amba.com" library="AMBA4"
+                                 name="AXI4-Lite_rtl" version="r0p0_0"/>
+          <ipxact:portMaps>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWVALID</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awvalid</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWREADY</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awready</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWADDR</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awaddr</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWPROT</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awprot</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>WVALID</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_wvalid</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>WREADY</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_wready</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>WDATA</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_wdata</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>WSTRB</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_wstrb</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>BVALID</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_bvalid</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>BREADY</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_bready</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>BRESP</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_bresp</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>ARVALID</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_arvalid</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>ARREADY</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_arready</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>ARADDR</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_araddr</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>ARPROT</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_arprot</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>RVALID</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_rvalid</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>RREADY</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_rready</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>RDATA</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_rdata</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>RRESP</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_rresp</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+          </ipxact:portMaps>
+        </ipxact:abstractionType>
+      </ipxact:abstractionTypes>
+      <ipxact:slave/>
+    </ipxact:busInterface>
+
+    <!-- - Wishbone B4 pipelined master (fabric side) - -->
+    <ipxact:busInterface>
+      <ipxact:name>M_WB</ipxact:name>
+      <ipxact:busType vendor="opencores.org" library="interface" name="wishbone" version="b4"/>
+      <ipxact:abstractionTypes>
+        <ipxact:abstractionType>
+          <ipxact:abstractionRef vendor="opencores.org" library="interface"
+                                 name="wishbone_rtl" version="b4"/>
+          <ipxact:portMaps>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>ADR</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>addr_o</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>DAT_O</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>dat_o</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>DAT_I</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>dat_i</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>WE</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>we_o</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>SEL</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>sel_o</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>STB</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>stb_o</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>CYC</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>cyc_o</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>LOCK</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>lock_o</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>TGA</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>tga_o</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>TGC</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>tgc_o</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>ACK</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>ack_i</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>ERR</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>err_i</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>RTY</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>rty_i</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>STALL</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>stall_i</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+          </ipxact:portMaps>
+        </ipxact:abstractionType>
+      </ipxact:abstractionTypes>
+      <ipxact:master/>
+    </ipxact:busInterface>
+
+    <!-- - Clock and reset (treated as their own "buses") - -->
+    <ipxact:busInterface>
+      <ipxact:name>CLK</ipxact:name>
+      <ipxact:busType vendor="xilinx.com" library="signal" name="clock" version="1.0"/>
+      <ipxact:abstractionTypes>
+        <ipxact:abstractionType>
+          <ipxact:abstractionRef vendor="xilinx.com" library="signal"
+                                 name="clock_rtl" version="1.0"/>
+          <ipxact:portMaps>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>CLK</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>clk_i</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+          </ipxact:portMaps>
+        </ipxact:abstractionType>
+      </ipxact:abstractionTypes>
+      <ipxact:slave/>
+    </ipxact:busInterface>
+
+    <ipxact:busInterface>
+      <ipxact:name>RST</ipxact:name>
+      <ipxact:busType vendor="xilinx.com" library="signal" name="reset" version="1.0"/>
+      <ipxact:abstractionTypes>
+        <ipxact:abstractionType>
+          <ipxact:abstractionRef vendor="xilinx.com" library="signal"
+                                 name="reset_rtl" version="1.0"/>
+          <ipxact:portMaps>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>RST</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>rst_i</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+          </ipxact:portMaps>
+        </ipxact:abstractionType>
+      </ipxact:abstractionTypes>
+      <ipxact:slave/>
+    </ipxact:busInterface>
+
+  </ipxact:busInterfaces>
+
+  <!-- ============================================================== -->
+  <!-- 3. Model: views, ports, parameters                              -->
+  <!-- ============================================================== -->
+  <ipxact:model>
+
+    <ipxact:views>
+      <ipxact:view>
+        <ipxact:name>rtl</ipxact:name>
+        <ipxact:envIdentifier>::</ipxact:envIdentifier>
+        <ipxact:componentInstantiationRef>rtl_inst</ipxact:componentInstantiationRef>
+      </ipxact:view>
+      <ipxact:view>
+        <ipxact:name>sim</ipxact:name>
+        <ipxact:envIdentifier>::</ipxact:envIdentifier>
+        <ipxact:componentInstantiationRef>sim_inst</ipxact:componentInstantiationRef>
+      </ipxact:view>
+    </ipxact:views>
+
+    <ipxact:instantiations>
+      <ipxact:componentInstantiation>
+        <ipxact:name>rtl_inst</ipxact:name>
+        <ipxact:language>SystemVerilog</ipxact:language>
+        <ipxact:moduleName>wishbone_generic_master</ipxact:moduleName>
+        <ipxact:fileSetRef><ipxact:localName>hdl_files</ipxact:localName></ipxact:fileSetRef>
+      </ipxact:componentInstantiation>
+      <ipxact:componentInstantiation>
+        <ipxact:name>sim_inst</ipxact:name>
+        <ipxact:language>SystemVerilog</ipxact:language>
+        <ipxact:moduleName>wishbone_generic_master</ipxact:moduleName>
+        <ipxact:fileSetRef><ipxact:localName>hdl_files</ipxact:localName></ipxact:fileSetRef>
+        <ipxact:fileSetRef><ipxact:localName>tb_files</ipxact:localName></ipxact:fileSetRef>
+      </ipxact:componentInstantiation>
+    </ipxact:instantiations>
+
+    <!-- Physical ports. Bit widths are expressions over module
+         parameters (D, A, B) so the package re-elaborates per-instance. -->
+    <ipxact:ports>
+      <ipxact:port><ipxact:name>clk_i</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>rst_i</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+
+      <!-- AXI-Lite ports -->
+      <ipxact:port><ipxact:name>s_axi_awvalid</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_awready</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_awaddr</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>A-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_awprot</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>2</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_wvalid</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_wready</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_wdata</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>D-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_wstrb</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>B-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_bvalid</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_bready</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_bresp</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_arvalid</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_arready</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_araddr</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>A-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_arprot</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>2</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_rvalid</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_rready</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_rdata</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>D-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>s_axi_rresp</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+
+      <!-- Wishbone master ports -->
+      <ipxact:port><ipxact:name>addr_o</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>A-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>dat_o</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>D-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>dat_i</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>D-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>we_o</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>sel_o</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>B-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>stb_o</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>cyc_o</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>lock_o</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>tga_o</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>2</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>tgc_o</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>2</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>ack_i</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>err_i</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>rty_i</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>stall_i</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction></ipxact:wire></ipxact:port>
+    </ipxact:ports>
+  </ipxact:model>
+
+  <!-- ============================================================== -->
+  <!-- 4. File sets - which physical files implement each view       -->
+  <!-- ============================================================== -->
+  <ipxact:fileSets>
+    <ipxact:fileSet>
+      <ipxact:name>hdl_files</ipxact:name>
+      <ipxact:file>
+        <ipxact:name>../hdl/wishbone_generic_master.sv</ipxact:name>
+        <ipxact:fileType>systemVerilogSource</ipxact:fileType>
+      </ipxact:file>
+    </ipxact:fileSet>
+    <ipxact:fileSet>
+      <ipxact:name>tb_files</ipxact:name>
+      <ipxact:file>
+        <ipxact:name>../hvl/wishbone_generic_master_tb.sv</ipxact:name>
+        <ipxact:fileType>systemVerilogSource</ipxact:fileType>
+      </ipxact:file>
+    </ipxact:fileSet>
+  </ipxact:fileSets>
+
+  <!-- ============================================================== -->
+  <!-- 5. Parameters exposed to integrators                            -->
+  <!-- These flow through to the SV module's parameters at elab time. -->
+  <!-- ============================================================== -->
+  <ipxact:parameters>
+    <ipxact:parameter parameterId="D" type="int">
+      <ipxact:name>D</ipxact:name>
+      <ipxact:displayName>Data width</ipxact:displayName>
+      <ipxact:description>Data bus width (8, 16, 32, or 64).</ipxact:description>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="A" type="int">
+      <ipxact:name>A</ipxact:name>
+      <ipxact:displayName>Address width</ipxact:displayName>
+      <ipxact:description>Address bus width.</ipxact:description>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="B" type="int">
+      <ipxact:name>B</ipxact:name>
+      <ipxact:displayName>Byte-select width</ipxact:displayName>
+      <ipxact:description>Byte-select / wstrb / sel_o width (defaults to D/8).</ipxact:description>
+      <ipxact:value>4</ipxact:value>
+    </ipxact:parameter>
+  </ipxact:parameters>
+
+</ipxact:component>

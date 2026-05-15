@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  IP-XACT (IEEE 1685-2022) component for axim_gpio.
+
+  This sketch focuses on the part that distinguishes a register-bearing IP
+  from a plain bridge: <memoryMaps>. The AXI-Lite bus interface and the
+  raw <ports> list are abbreviated; see ../../wishbone/wishbone_generic_master/
+  ipxact/component.xml for the full port-map mechanics.
+
+  The interesting payoff sections are:
+    busInterfaces -> S_AXI -> <memoryMapRef>   (binds bus to addr space)
+    memoryMaps    -> addressBlock -> register  (the auto-generation source)
+-->
+<ipxact:component
+    xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2022"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.accellera.org/XMLSchema/IPXACT/1685-2022
+                        http://www.accellera.org/XMLSchema/IPXACT/1685-2022/index.xsd">
+
+  <ipxact:vendor>iadtm.org</ipxact:vendor>
+  <ipxact:library>axim</ipxact:library>
+  <ipxact:name>axim_gpio</ipxact:name>
+  <ipxact:version>1.0</ipxact:version>
+
+  <ipxact:busInterfaces>
+    <ipxact:busInterface>
+      <ipxact:name>S_AXI</ipxact:name>
+      <ipxact:busType vendor="amba.com" library="AMBA4" name="AXI4-Lite" version="r0p0_0"/>
+      <ipxact:abstractionTypes>
+        <ipxact:abstractionType>
+          <ipxact:abstractionRef vendor="amba.com" library="AMBA4"
+                                 name="AXI4-Lite_rtl" version="r0p0_0"/>
+          <!-- Port maps abbreviated; identical pattern to wishbone_generic_master sketch. -->
+          <ipxact:portMaps>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWVALID</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awvalid</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWREADY</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awready</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <ipxact:portMap><ipxact:logicalPort><ipxact:name>AWADDR</ipxact:name></ipxact:logicalPort>
+              <ipxact:physicalPort><ipxact:name>s_axi_awaddr</ipxact:name></ipxact:physicalPort></ipxact:portMap>
+            <!-- ... W, B, AR, R channels (15 more portMaps) ... -->
+          </ipxact:portMaps>
+        </ipxact:abstractionType>
+      </ipxact:abstractionTypes>
+      <ipxact:slave>
+        <!--
+          THE KEY LINK: this slave interface owns the address space declared
+          below in <memoryMaps>. Tools use this to render an integrator GUI
+          that shows OUTPUT_DATA at base+0x00, etc.
+        -->
+        <ipxact:memoryMapRef memoryMapRef="gpio_regs"/>
+      </ipxact:slave>
+    </ipxact:busInterface>
+
+    <!-- CLK / RST omitted for brevity. -->
+  </ipxact:busInterfaces>
+
+  <!-- ================================================================== -->
+  <!--                            MEMORY MAP                              -->
+  <!--                                                                    -->
+  <!-- This is the section that earns the IP-XACT effort: a single        -->
+  <!-- description that downstream tools turn into:                       -->
+  <!--   * SystemVerilog register-decoder RTL  (PeakRDL-regblock)         -->
+  <!--   * C / C++ header (#defines, structs)  (PeakRDL-c)                -->
+  <!--   * HTML / Markdown register docs       (PeakRDL-html)             -->
+  <!--   * UVM register model (RAL)            (PeakRDL-uvm)              -->
+  <!--   * Linux device-tree fragments         (third-party)              -->
+  <!-- ================================================================== -->
+  <ipxact:memoryMaps>
+    <ipxact:memoryMap>
+      <ipxact:name>gpio_regs</ipxact:name>
+      <ipxact:description>AXI-Lite register file for the GPIO controller.</ipxact:description>
+
+      <ipxact:addressBlock>
+        <ipxact:name>CTRL</ipxact:name>
+        <ipxact:baseAddress>0x0</ipxact:baseAddress>
+        <ipxact:range>0x10</ipxact:range>          <!-- bytes -->
+        <ipxact:width>32</ipxact:width>            <!-- bits per word -->
+        <ipxact:usage>register</ipxact:usage>
+        <ipxact:access>read-write</ipxact:access>
+
+        <!-- ============ 0x00  OUTPUT_DATA ============ -->
+        <ipxact:register>
+          <ipxact:name>OUTPUT_DATA</ipxact:name>
+          <ipxact:description>GPIO output value. Bit i drives pin i when OUTPUT_ENABLE[i]=1.</ipxact:description>
+          <ipxact:addressOffset>0x00</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:access>read-write</ipxact:access>
+          <ipxact:field>
+            <ipxact:name>data</ipxact:name>
+            <ipxact:description>Output value for pins [N-1:0]. Upper (32-N) bits read 0.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:resets>
+              <ipxact:reset><ipxact:value>0x0</ipxact:value></ipxact:reset>
+            </ipxact:resets>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+
+        <!-- ============ 0x04  OUTPUT_ENABLE ============ -->
+        <ipxact:register>
+          <ipxact:name>OUTPUT_ENABLE</ipxact:name>
+          <ipxact:description>Per-pin direction. 1 = drive output, 0 = high-Z input.</ipxact:description>
+          <ipxact:addressOffset>0x04</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:access>read-write</ipxact:access>
+          <ipxact:field>
+            <ipxact:name>oe</ipxact:name>
+            <ipxact:description>Output enable for pins [N-1:0]. Upper bits read 0.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:resets>
+              <ipxact:reset><ipxact:value>0x0</ipxact:value></ipxact:reset>
+            </ipxact:resets>
+            <ipxact:access>read-write</ipxact:access>
+          </ipxact:field>
+        </ipxact:register>
+
+        <!-- ============ 0x08  INPUT_STATUS ============ -->
+        <ipxact:register>
+          <ipxact:name>INPUT_STATUS</ipxact:name>
+          <ipxact:description>Current state of gpio_in[N-1:0]. Read-only; writes ignored.</ipxact:description>
+          <ipxact:addressOffset>0x08</ipxact:addressOffset>
+          <ipxact:size>32</ipxact:size>
+          <ipxact:access>read-only</ipxact:access>
+          <ipxact:field>
+            <ipxact:name>pin_state</ipxact:name>
+            <ipxact:description>Live (unsynchronized) sample of gpio_in.</ipxact:description>
+            <ipxact:bitOffset>0</ipxact:bitOffset>
+            <ipxact:bitWidth>32</ipxact:bitWidth>
+            <ipxact:resets>
+              <ipxact:reset><ipxact:value>0x0</ipxact:value></ipxact:reset>
+            </ipxact:resets>
+            <ipxact:access>read-only</ipxact:access>
+            <ipxact:volatile>true</ipxact:volatile>
+          </ipxact:field>
+        </ipxact:register>
+
+      </ipxact:addressBlock>
+      <ipxact:addressUnitBits>8</ipxact:addressUnitBits>
+    </ipxact:memoryMap>
+  </ipxact:memoryMaps>
+
+  <ipxact:model>
+    <ipxact:views>
+      <ipxact:view>
+        <ipxact:name>rtl</ipxact:name>
+        <ipxact:envIdentifier>::</ipxact:envIdentifier>
+        <ipxact:componentInstantiationRef>rtl_inst</ipxact:componentInstantiationRef>
+      </ipxact:view>
+    </ipxact:views>
+    <ipxact:instantiations>
+      <ipxact:componentInstantiation>
+        <ipxact:name>rtl_inst</ipxact:name>
+        <ipxact:language>SystemVerilog</ipxact:language>
+        <ipxact:moduleName>axim_gpio</ipxact:moduleName>
+        <ipxact:fileSetRef><ipxact:localName>hdl_files</ipxact:localName></ipxact:fileSetRef>
+      </ipxact:componentInstantiation>
+    </ipxact:instantiations>
+    <ipxact:ports>
+      <!-- Abbreviated. Only the GPIO-specific ports shown; AXI/clock/reset
+           ports identical pattern to the wishbone_generic_master sketch. -->
+      <ipxact:port><ipxact:name>gpio_in</ipxact:name>
+        <ipxact:wire><ipxact:direction>in</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>N-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>gpio_out</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>N-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+      <ipxact:port><ipxact:name>gpio_oe</ipxact:name>
+        <ipxact:wire><ipxact:direction>out</ipxact:direction>
+          <ipxact:vectors><ipxact:vector>
+            <ipxact:left>N-1</ipxact:left><ipxact:right>0</ipxact:right>
+          </ipxact:vector></ipxact:vectors>
+        </ipxact:wire></ipxact:port>
+    </ipxact:ports>
+  </ipxact:model>
+
+  <ipxact:fileSets>
+    <ipxact:fileSet>
+      <ipxact:name>hdl_files</ipxact:name>
+      <ipxact:file>
+        <ipxact:name>../hdl/axim_gpio.sv</ipxact:name>
+        <ipxact:fileType>systemVerilogSource</ipxact:fileType>
+      </ipxact:file>
+    </ipxact:fileSet>
+  </ipxact:fileSets>
+
+  <ipxact:parameters>
+    <ipxact:parameter parameterId="N" type="int">
+      <ipxact:name>N</ipxact:name>
+      <ipxact:displayName>GPIO pin count</ipxact:displayName>
+      <ipxact:value>8</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="A" type="int">
+      <ipxact:name>A</ipxact:name>
+      <ipxact:displayName>AXI address width</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="D" type="int">
+      <ipxact:name>D</ipxact:name>
+      <ipxact:displayName>AXI data width</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+  </ipxact:parameters>
+
+</ipxact:component>
