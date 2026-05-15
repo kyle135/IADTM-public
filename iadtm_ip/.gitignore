@@ -1,1 +1,8 @@
 .uvm-run-logs/
+
+# Verilator build artifacts
+obj_dir/
+
+# Synthesis byproducts (regenerable via make yosys-synth)
+**/syn/axim_gpio.v
+**/syn/synth.log

@@ -1,9 +1,9 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// File:        gpio_controller_tb.sv
-// Module:      gpio_controller_tb
-// Description: Directed testbench for the `gpio_controller` AXI4-Lite peripheral.
+// File:        axim_gpio_tb.sv
+// Module:      axim_gpio_tb
+// Description: Directed testbench for the `axim_gpio` AXI4-Lite peripheral.
 //
 // Register map (32-bit word addresses, byte stride 4):
 //   0x00  OUTPUT_DATA   — GPIO output data     (R/W)
@@ -11,17 +11,22 @@
 //   0x08  INPUT_DATA    — GPIO input capture   (R only)
 //
 // Test Plan:
-//   T1: Reset – all outputs idle; s_axi_*ready de-asserted then asserted.
-//   T2: Write OUTPUT_DATA register; read back, compare.
-//   T3: Write OUTPUT_ENABLE register; verify gpio_oe reflects written value.
-//   T4: Verify gpio_out follows OUTPUT_DATA register.
-//   T5: Read INPUT_DATA register; verify it reflects gpio_in pins.
-//   T6: Byte-strobe partial write to OUTPUT_DATA; verify only masked bytes change.
+//   T1:  Reset – all outputs idle; s_axi_*ready de-asserted then asserted.
+//   T2:  Write OUTPUT_DATA register; read back, compare.
+//   T3:  Write OUTPUT_ENABLE register; verify gpio_oe reflects written value.
+//   T4:  Verify gpio_out follows OUTPUT_DATA register.
+//   T5:  Read INPUT_DATA register; verify it reflects gpio_in pins (2-cycle sync latency).
+//   T6:  Byte-strobe partial write to OUTPUT_DATA; verify only masked bytes change.
+//   T7:  Read unmapped offset; verify rresp = SLVERR (2'b10), rdata = 0.
+//   T8:  Write unmapped offset; verify bresp = SLVERR (2'b10); state unchanged.
+//   T9:  Read OUTPUT_ENABLE; verify read-back matches what was written, rresp = OKAY.
+//   T10: Write to ADDR_INPUT_STATUS (RO); verify bresp = OKAY; OUTPUT_DATA unchanged.
+//   T11: Partial-strobe write to OUTPUT_ENABLE; verify only byte 0 changes.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
 
-module gpio_controller_tb;
+module axim_gpio_tb;
 
     //-----------------------------------------------------------------------------------
     // Parameters
@@ -74,9 +79,11 @@ module gpio_controller_tb;
     wire [N-1:0] gpio_oe;
 
     //-----------------------------------------------------------------------------------
-    // Shared read-data register (populated by axi_read task)
+    // Shared response/data registers (populated by axi_read / axi_write tasks)
     //-----------------------------------------------------------------------------------
-    reg [D-1:0] read_data = '0;
+    reg [D-1:0] read_data  = '0;
+    reg [1:0]   read_resp  = 2'b00;
+    reg [1:0]   write_resp = 2'b00;
 
     //-----------------------------------------------------------------------------------
     // Scorecard
@@ -101,33 +108,33 @@ module gpio_controller_tb;
     //-----------------------------------------------------------------------------------
     // DUT
     //-----------------------------------------------------------------------------------
-    gpio_controller
+    axim_gpio
     #(  .N ( N ),
         .A ( A ),
         .D ( D ))
     u_dut
-    (   .clk           ( clk           ),
-        .rstn          ( rstn          ),
-        .s_axi_awvalid ( s_axi_awvalid ),
-        .s_axi_awready ( s_axi_awready ),
-        .s_axi_awaddr  ( s_axi_awaddr  ),
-        .s_axi_wvalid  ( s_axi_wvalid  ),
-        .s_axi_wready  ( s_axi_wready  ),
-        .s_axi_wdata   ( s_axi_wdata   ),
-        .s_axi_wstrb   ( s_axi_wstrb   ),
-        .s_axi_bvalid  ( s_axi_bvalid  ),
-        .s_axi_bready  ( s_axi_bready  ),
-        .s_axi_bresp   ( s_axi_bresp   ),
-        .s_axi_arvalid ( s_axi_arvalid ),
-        .s_axi_arready ( s_axi_arready ),
-        .s_axi_araddr  ( s_axi_araddr  ),
-        .s_axi_rvalid  ( s_axi_rvalid  ),
-        .s_axi_rready  ( s_axi_rready  ),
-        .s_axi_rdata   ( s_axi_rdata   ),
-        .s_axi_rresp   ( s_axi_rresp   ),
-        .gpio_in       ( gpio_in       ),
-        .gpio_out      ( gpio_out      ),
-        .gpio_oe       ( gpio_oe       ));
+    (   .i_clk             ( clk           ),
+        .i_rstn            ( rstn          ),
+        .i_s_axi_awvalid   ( s_axi_awvalid ),
+        .o_s_axi_awready   ( s_axi_awready ),
+        .i_s_axi_awaddr    ( s_axi_awaddr  ),
+        .i_s_axi_wvalid    ( s_axi_wvalid  ),
+        .o_s_axi_wready    ( s_axi_wready  ),
+        .i_s_axi_wdata     ( s_axi_wdata   ),
+        .i_s_axi_wstrb     ( s_axi_wstrb   ),
+        .o_s_axi_bvalid    ( s_axi_bvalid  ),
+        .i_s_axi_bready    ( s_axi_bready  ),
+        .o_s_axi_bresp     ( s_axi_bresp   ),
+        .i_s_axi_arvalid   ( s_axi_arvalid ),
+        .o_s_axi_arready   ( s_axi_arready ),
+        .i_s_axi_araddr    ( s_axi_araddr  ),
+        .o_s_axi_rvalid    ( s_axi_rvalid  ),
+        .i_s_axi_rready    ( s_axi_rready  ),
+        .o_s_axi_rdata     ( s_axi_rdata   ),
+        .o_s_axi_rresp     ( s_axi_rresp   ),
+        .i_gpio_in         ( gpio_in       ),
+        .o_gpio_out        ( gpio_out      ),
+        .o_gpio_oe         ( gpio_oe       ));
 
     //-----------------------------------------------------------------------------------
     // AXI4-Lite write task
@@ -154,6 +161,7 @@ module gpio_controller_tb;
             // Wait for write response
             @(posedge clk);
             while (!s_axi_bvalid) @(posedge clk);
+            write_resp = s_axi_bresp;
         end
     endtask
 
@@ -173,6 +181,7 @@ module gpio_controller_tb;
             @(posedge clk);
             while (!s_axi_rvalid) @(posedge clk);
             read_data = s_axi_rdata;
+            read_resp = s_axi_rresp;
         end
     endtask
 
@@ -199,8 +208,8 @@ module gpio_controller_tb;
     //-----------------------------------------------------------------------------------
     initial begin : STIMULUS
         $timeformat(-9, 3, " ns", 12);
-        $dumpfile("gpio_controller.vcd");
-        $dumpvars(0, gpio_controller_tb);
+        $dumpfile("axim_gpio.vcd");
+        $dumpvars(0, axim_gpio_tb);
 
         // ------------------------------------------------------------------
         // T1: Reset
@@ -237,11 +246,11 @@ module gpio_controller_tb;
         check_eq("T4_gpio_out", {24'b0, gpio_out}, 32'h0000_005A);
 
         // ------------------------------------------------------------------
-        // T5: INPUT_DATA reads gpio_in
+        // T5: INPUT_DATA reads gpio_in (with 2-cycle synchronizer latency)
         // ------------------------------------------------------------------
         $display("--- T5: INPUT_DATA captures gpio_in ---");
         gpio_in = 8'hC3;
-        @(posedge clk);
+        repeat(3) @(posedge clk);   // Allow 2-FF synchronizer to settle
         axi_read(ADDR_INPUT_DATA);
         check_eq("T5_input_data", read_data & 32'h0000_00FF, 32'h0000_00C3);
 
@@ -255,6 +264,58 @@ module gpio_controller_tb;
         check_eq("T6_partial_strobe", read_data & 32'h0000_00FF, 32'h0000_0055);
 
         // ------------------------------------------------------------------
+        // T7: Read unmapped offset → SLVERR
+        // ------------------------------------------------------------------
+        $display("--- T7: Unmapped read returns SLVERR ---");
+        axi_read(32'h0000_0010);   // Far outside the mapped {0x00, 0x04, 0x08}
+        check_eq("T7_unmapped_rresp", {30'b0, read_resp}, 32'h0000_0002); // 2'b10 = SLVERR
+        check_eq("T7_unmapped_rdata", read_data,         32'h0000_0000);
+
+        // ------------------------------------------------------------------
+        // T8: Write unmapped offset → SLVERR; state unchanged
+        // ------------------------------------------------------------------
+        $display("--- T8: Unmapped write returns SLVERR ---");
+        axi_read(ADDR_OUTPUT_DATA);   // Snapshot OUTPUT_DATA before
+        begin
+          reg [D-1:0] pre_state;
+          pre_state = read_data;
+          axi_write(32'h0000_0010, 32'hDEAD_BEEF, 4'b1111);
+          check_eq("T8_unmapped_bresp", {30'b0, write_resp}, 32'h0000_0002); // SLVERR
+          axi_read(ADDR_OUTPUT_DATA);
+          check_eq("T8_state_unchanged", read_data, pre_state);
+        end
+
+        // ------------------------------------------------------------------
+        // T9: Read OUTPUT_ENABLE → OKAY, matches what T3 wrote
+        // ------------------------------------------------------------------
+        $display("--- T9: OUTPUT_ENABLE read-back ---");
+        axi_read(ADDR_OUTPUT_ENABLE);
+        check_eq("T9_output_enable_rb", read_data,                32'h0000_00FF);
+        check_eq("T9_output_enable_rr", {30'b0, read_resp},       32'h0000_0000);
+
+        // ------------------------------------------------------------------
+        // T10: Write to INPUT_STATUS (mapped RO) → OKAY, OUTPUT_DATA unchanged
+        // ------------------------------------------------------------------
+        $display("--- T10: RO write to INPUT_STATUS ---");
+        begin
+          reg [D-1:0] pre_state;
+          axi_read(ADDR_OUTPUT_DATA);
+          pre_state = read_data;
+          axi_write(ADDR_INPUT_DATA, 32'hCAFE_BABE, 4'b1111);
+          check_eq("T10_ro_write_bresp", {30'b0, write_resp},     32'h0000_0000); // OKAY
+          axi_read(ADDR_OUTPUT_DATA);
+          check_eq("T10_state_unchanged", read_data, pre_state);
+        end
+
+        // ------------------------------------------------------------------
+        // T11: Partial-strobe write to OUTPUT_ENABLE → only byte 0 changes
+        // ------------------------------------------------------------------
+        $display("--- T11: OUTPUT_ENABLE partial-strobe write ---");
+        axi_write(ADDR_OUTPUT_ENABLE, 32'h0000_0000, 4'b0001); // clear byte 0 only
+        axi_read(ADDR_OUTPUT_ENABLE);
+        check_eq("T11_partial_strobe", read_data & 32'h0000_00FF, 32'h0000_0000);
+
+        // ------------------------------------------------------------------
         // Summary
         // ------------------------------------------------------------------
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
@@ -263,5 +324,5 @@ module gpio_controller_tb;
         $finish;
     end
 
-endmodule : gpio_controller_tb
+endmodule : axim_gpio_tb
 `default_nettype wire
