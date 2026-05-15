@@ -1,0 +1,62 @@
+// SystemRDL 2.0 description of the axim_gpio register map.
+//
+// Compile examples (with PeakRDL installed):
+//   peakrdl regblock axim_gpio.rdl -o ../hdl/axim_gpio_regs.sv --cpuif axi4-lite
+//   peakrdl c-header axim_gpio.rdl -o axim_gpio_regs.h
+//   peakrdl html     axim_gpio.rdl -o docs/
+//   peakrdl ipxact   axim_gpio.rdl -o ../ipxact/memoryMap.xml
+
+addrmap axim_gpio {
+    name = "AXI-Lite GPIO Controller";
+    desc = "Memory-mapped GPIO controller with N pins. Three 32-bit registers
+            covering output value, output enable (direction), and input
+            read-back. Upper (32-N) bits of each register read as zero.";
+
+    default regwidth   = 32;
+    default accesswidth = 32;
+    default sw         = rw;
+    default hw         = r;
+
+    // -----------------------------------------------------------------
+    // 0x00  OUTPUT_DATA  -- value driven on gpio_out[] when oe[]=1
+    // -----------------------------------------------------------------
+    reg {
+        name = "OUTPUT_DATA";
+        desc = "GPIO output value. Bit i drives pin i when OUTPUT_ENABLE[i]=1.
+                Byte-lane strobes (wstrb) are honoured on write.";
+
+        field {
+            desc = "Output value for pins [N-1:0]. Upper bits read as 0.";
+            sw = rw; hw = r;
+        } data[31:0] = 32'h0;
+    } OUTPUT_DATA @ 0x00;
+
+    // -----------------------------------------------------------------
+    // 0x04  OUTPUT_ENABLE  -- per-pin direction
+    // -----------------------------------------------------------------
+    reg {
+        name = "OUTPUT_ENABLE";
+        desc = "Per-pin direction. 1 = drive output, 0 = high-Z input.";
+
+        field {
+            desc = "Output enable for pins [N-1:0]. Upper bits read as 0.";
+            sw = rw; hw = r;
+        } oe[31:0] = 32'h0;
+    } OUTPUT_ENABLE @ 0x04;
+
+    // -----------------------------------------------------------------
+    // 0x08  INPUT_STATUS  -- read-back of gpio_in[]
+    // -----------------------------------------------------------------
+    reg {
+        name = "INPUT_STATUS";
+        desc = "Current state of gpio_in[N-1:0]. Read-only; writes ignored.
+                NOTE: gpio_in is sampled without a synchronizer -- see the
+                known-issues list in the unit README.";
+
+        field {
+            desc = "Live sample of gpio_in[N-1:0].";
+            sw = r; hw = w;     // SW reads; HW (the pad input) writes
+        } pin_state[31:0] = 32'h0;
+    } INPUT_STATUS @ 0x08;
+
+};
