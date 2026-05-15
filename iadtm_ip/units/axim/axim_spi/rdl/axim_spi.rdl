@@ -1,0 +1,172 @@
+// SystemRDL 2.0 description of the axim_spi register map.
+//
+// Compile examples (with PeakRDL installed):
+//   peakrdl regblock axim_spi.rdl -o ../hdl/axim_spi_regs.sv --cpuif axi4-lite
+//   peakrdl c-header axim_spi.rdl -o axim_spi_regs.h
+//   peakrdl html     axim_spi.rdl -o docs/
+//   peakrdl ipxact   axim_spi.rdl -o ../ipxact/memoryMap.xml
+
+addrmap axim_spi {
+    name = "AXI-Lite SPI Master Controller";
+    desc = "Memory-mapped wrapper around axim_spi_master. Six 32-bit registers
+            program the command/address/data fields, launch a transaction, and
+            read back the received data. Upper bits of CMD/ADR fields read as
+            zero (SC=8, SA=8 by default). All registers are 32 bits wide.";
+
+    default regwidth    = 32;
+    default accesswidth = 32;
+    default sw          = rw;
+    default hw          = r;
+
+    // -----------------------------------------------------------------
+    // 0x00  CMD  -- SPI command byte (sent first, MSB-first)
+    // -----------------------------------------------------------------
+    reg {
+        name = "CMD";
+        desc = "SPI command byte transmitted first in every transaction.
+                Only byte-strobe 0 is honoured on write; upper bits read as 0.";
+
+        field {
+            desc = "Command field [SC-1:0]. Upper bits read as 0.";
+            sw = rw; hw = r;
+        } cmd[31:0] = 32'h0;
+    } CMD @ 0x00;
+
+    // -----------------------------------------------------------------
+    // 0x04  ADR  -- SPI address byte (sent second, MSB-first)
+    // -----------------------------------------------------------------
+    reg {
+        name = "ADR";
+        desc = "SPI address byte transmitted after CMD. Only byte-strobe 0 is
+                honoured on write; upper bits read as 0.";
+
+        field {
+            desc = "Address field [SA-1:0]. Upper bits read as 0.";
+            sw = rw; hw = r;
+        } adr[31:0] = 32'h0;
+    } ADR @ 0x04;
+
+    // -----------------------------------------------------------------
+    // 0x08  WDATA -- SPI write data (MSB-first)
+    // -----------------------------------------------------------------
+    reg {
+        name = "WDATA";
+        desc = "Write data transmitted on MOSI during the data phase of a
+                write transaction (CMD == 0x01). Ignored for read transactions.
+                Byte-lane strobes are honoured on AXI write.";
+
+        field {
+            desc = "Write data field [SD-1:0].";
+            sw = rw; hw = r;
+        } wdata[31:0] = 32'h0;
+    } WDATA @ 0x08;
+
+    // -----------------------------------------------------------------
+    // 0x0C  RDATA -- SPI captured read data
+    // -----------------------------------------------------------------
+    reg {
+        name = "RDATA";
+        desc = "Last captured MISO read data. Updated by hardware during the
+                data phase of a read transaction (CMD == 0x05). Read-only;
+                writes return OKAY and are silently dropped.";
+
+        field {
+            desc = "Captured read data [SD-1:0].";
+            sw = r; hw = w;     // SW reads; HW (SPI master) writes
+        } rdata[31:0] = 32'h0;
+    } RDATA @ 0x0C;
+
+    // -----------------------------------------------------------------
+    // 0x10  CTRL  -- start a transaction
+    // -----------------------------------------------------------------
+    reg {
+        name = "CTRL";
+        desc = "Control register. Writing bit 0 = 1 launches a SPI transaction
+                using the currently programmed CMD/ADR/WDATA. The bit is
+                self-clearing in hardware and always reads as zero.
+                Writing bit 0 = 0 is a no-op.";
+
+        field {
+            desc = "Write 1 to start a transaction. Self-clearing.";
+            sw = rw; hw = r;
+            singlepulse;
+        } start[0:0] = 1'b0;
+    } CTRL @ 0x10;
+
+    // -----------------------------------------------------------------
+    // 0x14  STATUS -- transaction status
+    // -----------------------------------------------------------------
+    reg {
+        name = "STATUS";
+        desc = "Read-only status. Software polls bit 0 (busy) after starting
+                a transaction; bit 0 clears when the SPI master returns to
+                idle. Writes return OKAY and are silently dropped.";
+
+        field {
+            desc = "1 = SPI master busy; 0 = idle / ready.";
+            sw = r; hw = w;
+        } busy[0:0] = 1'b0;
+    } STATUS @ 0x14;
+
+    // -----------------------------------------------------------------
+    // 0x18  CS_SEL -- chip-select index for multi-slave buses
+    // -----------------------------------------------------------------
+    reg {
+        name = "CS_SEL";
+        desc = "Index of the SPI chip-select line to assert during a
+                transaction. Width is $clog2(NUM_CS) (clamped to >= 1).
+                Only byte-strobe 0 is honoured on write. The selected
+                CS line goes active-low while the master is in any
+                non-IDLE state; all other CS lines stay deasserted.";
+
+        field {
+            desc = "CS index, 0 .. NUM_CS-1. Upper bits read as 0.";
+            sw = rw; hw = r;
+        } cs_sel[31:0] = 32'h0;
+    } CS_SEL @ 0x18;
+
+    // -----------------------------------------------------------------
+    // 0x1C  PHASE_EN -- per-phase enables for variable-length transactions
+    // -----------------------------------------------------------------
+    reg {
+        name = "PHASE_EN";
+        desc = "Selects which post-CMD phases are transmitted, enabling
+                command-only and command+address-only transactions for
+                slaves that need them. CMD is always transmitted (it
+                also selects write vs read direction).";
+
+        field {
+            desc = "1 = include ADR phase, 0 = skip.";
+            sw = rw; hw = r;
+        } adr_en[0:0] = 1'b1;
+
+        field {
+            desc = "1 = include DATA phase (OUT_DATA or IN_DATA), 0 = skip.";
+            sw = rw; hw = r;
+        } dat_en[1:1] = 1'b1;
+    } PHASE_EN @ 0x1C;
+
+    // -----------------------------------------------------------------
+    // 0x20  IRQ -- transaction-complete interrupt
+    // -----------------------------------------------------------------
+    reg {
+        name = "IRQ";
+        desc = "Sticky busy->idle interrupt. `pending` is set by hardware
+                on every busy->idle transition and cleared by software
+                writing 1 (W1C). `enable` masks the external `o_irq`
+                output (level = pending AND enable). Reads return the
+                current state of both bits.";
+
+        field {
+            desc = "Sticky pending. Set on busy->idle edge; write 1 to clear.";
+            sw = rw; hw = w;
+            woclr;
+        } pending[0:0] = 1'b0;
+
+        field {
+            desc = "1 = unmask `o_irq`; 0 = mask. pending bit still latches when masked.";
+            sw = rw; hw = r;
+        } enable[1:1] = 1'b0;
+    } IRQ @ 0x20;
+
+};
