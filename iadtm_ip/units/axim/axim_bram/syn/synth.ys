@@ -1,0 +1,16 @@
+# Yosys generic synthesis script for axim_bram
+#
+# Prerequisites:
+#   - sv2v   (https://github.com/zachjs/sv2v) - to convert SV to plain Verilog
+#   - yosys  >= 0.9
+#
+# Invoke (from the unit directory):
+#   sv2v ../../memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv \
+#        hdl/axim_bram.sv -w syn/axim_bram.v
+#   yosys -p "script syn/synth.ys"
+
+read_verilog syn/axim_bram.v
+synth -top axim_bram
+stat -top axim_bram
+ltp -noff       # longest topological combinational path (logic-level depth)
+check

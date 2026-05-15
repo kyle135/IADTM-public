@@ -2,8 +2,8 @@
 //  Copyright (c) 2025 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        axim_to_axis_dma.sv
-//  Module:      axim_to_axis_dma
+//  File:        axim_axis_dma.sv
+//  Module:      axim_axis_dma
 //  Description:
 //      This module implements a bridge between an AXI4 Memory-Mapped interface and an 
 //      AXI-Stream interface for DMA-style burst reads. Memory data is read via AXI4 
@@ -14,7 +14,7 @@
 //  Date:        2025-07-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module axim_to_axis_dma
+module axim_axis_dma
 #(  //---------------------------------------//------------------------------------------
     // Parameters                            // Descriptions
     //---------------------------------------//------------------------------------------
@@ -122,7 +122,7 @@ module axim_to_axis_dma
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    axim_to_fifo
+    axim_fifo
     #(  //------------------------------------------//---------------------------------------
         // Parameters                               // Descriptions
         //------------------------------------------//---------------------------------------
@@ -275,7 +275,7 @@ module axim_to_axis_dma
         .axis_tvalid     ( m_axis_tvalid    ), // [O][1] AXI Stream valid
         .axis_tdata      ( m_axis_tdata     ));// [O][D] AXI Stream data        
 
-endmodule : axim_to_axis_dma
+endmodule : axim_axis_dma
 `default_nettype wire
 
 

@@ -1,18 +1,18 @@
-`ifndef __AXIM_TO_AXIS_DMA_SEQUENCEITEM__SVH
-    `define __AXIM_TO_AXIS_DMA_SEQUENCEITEM__SVH
+`ifndef __AXIM_AXIS_DMA_SEQUENCEITEM__SVH
+    `define __AXIM_AXIS_DMA_SEQUENCEITEM__SVH
 //-----------------------------------------------------------------------------
 // Licensing:    It's All Digital To Me © 2025 by Kyle D. Gilsdorf is licensed
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  axim_to_axis_dma_sequence_item
-// Description:  UVM Sequence Item for axim_to_axis_dma testbench.
+// Module Name:  axim_axis_dma_sequence_item
+// Description:  UVM Sequence Item for axim_axis_dma testbench.
 //               Represents either a DMA command (addr + length + preload data)
 //               or a single AXI-Stream data beat, distinguished by 'kind'.
 //-----------------------------------------------------------------------------
-class axim_to_axis_dma_sequence_item extends uvm_sequence_item;
-    typedef axim_to_axis_dma_sequence_item this_type_t;
-    `uvm_object_utils(axim_to_axis_dma_sequence_item)
+class axim_axis_dma_sequence_item extends uvm_sequence_item;
+    typedef axim_axis_dma_sequence_item this_type_t;
+    `uvm_object_utils(axim_axis_dma_sequence_item)
 
     //-------------------------------------------------------------------------
     // Transaction Kind
@@ -45,7 +45,7 @@ class axim_to_axis_dma_sequence_item extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "axim_to_axis_dma_sequence_item");
+    function new(string name = "axim_axis_dma_sequence_item");
         super.new(name);
         kind       = DMA_CMD;
         beat_index = 0;
@@ -54,7 +54,7 @@ class axim_to_axis_dma_sequence_item extends uvm_sequence_item;
     endfunction : new
 
     virtual function void do_copy(uvm_object rhs);
-        axim_to_axis_dma_sequence_item that;
+        axim_axis_dma_sequence_item that;
         if (!$cast(that, rhs))
             `uvm_fatal("do_copy", "Cast failed")
         super.do_copy(rhs);
@@ -68,7 +68,7 @@ class axim_to_axis_dma_sequence_item extends uvm_sequence_item;
     endfunction : do_copy
 
     virtual function bit do_compare(uvm_object rhs, uvm_comparer comparer);
-        axim_to_axis_dma_sequence_item that;
+        axim_axis_dma_sequence_item that;
         if (!$cast(that, rhs)) return 0;
         return (super.do_compare(rhs, comparer) &&
                 this.data === that.data);
@@ -119,5 +119,5 @@ class axim_to_axis_dma_sequence_item extends uvm_sequence_item;
         printer.print_field_int("beat_index", beat_index,  32,  UVM_DEC);
     endfunction : do_print
 
-endclass : axim_to_axis_dma_sequence_item
-`endif // __AXIM_TO_AXIS_DMA_SEQUENCEITEM__SVH
+endclass : axim_axis_dma_sequence_item
+`endif // __AXIM_AXIS_DMA_SEQUENCEITEM__SVH
