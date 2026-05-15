@@ -6,7 +6,7 @@
 # To build or simulate a specific unit, run make from its directory.
 #------------------------------------------------------------------------------
 
-.PHONY: help list-units contract sanity
+.PHONY: help list-units contract sanity orfs-survey
 
 help:
 	@echo "IADTM IP Build System"
@@ -19,7 +19,11 @@ help:
 	@echo "  xilinx_all         - Xilinx Vivado simulation"
 	@echo "  questa_all         - QuestaSim simulation"
 	@echo "  iverilog_all       - iVerilog simulation"
-	@echo "  synthesize_design  - Yosys synthesis"
+	@echo "  synthesize_design  - Yosys synthesis (generic / FPGA)"
+	@echo "  orfs_synth         - Yosys synth against an ORFS PDK liberty"
+	@echo ""
+	@echo "Targets (top-level):"
+	@echo "  orfs-survey        - Run orfs_synth on every unit, write CSV rollup"
 	@echo ""
 	@echo "Run 'make list-units' to see all available units."
 
@@ -33,3 +37,8 @@ sanity:
 
 contract:
 	@bash tools/check_unit_contract.sh
+
+# Layer-1 OpenROAD-flow sweep. Source ~/OpenROAD-flow-scripts/env.sh first
+# (or rely on the script to source it). Override platform with ORFS_PLATFORM.
+orfs-survey:
+	@bash tools/orfs_survey.sh
