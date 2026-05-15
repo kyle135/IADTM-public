@@ -2,132 +2,436 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_gpio`
 
-## Overview
-
-AXI4-Lite slave GPIO controller (`gpio_controller`). Provides memory-mapped register access over AXI4-Lite to a set of general-purpose I/O pins. Supports configurable pin count and AXI data/address widths.
+AXI4-Lite slave GPIO controller. Provides memory-mapped register access over an
+AXI4-Lite slave port to a set of general-purpose I/O pins. The pin count and the
+AXI address/data widths are parameterizable.
 
 ---
 
-## HDL Files
+## Table of Contents
+
+1. [Overview](#1-overview)
+2. [HDL Files](#2-hdl-files)
+3. [Parameters](#3-parameters)
+4. [Port Map](#4-port-map)
+   - 4.1 [Clocks and Resets](#41-clocks-and-resets)
+   - 4.2 [AXI4-Lite Write Address Channel](#42-axi4-lite-write-address-channel)
+   - 4.3 [AXI4-Lite Write Data Channel](#43-axi4-lite-write-data-channel)
+   - 4.4 [AXI4-Lite Write Response Channel](#44-axi4-lite-write-response-channel)
+   - 4.5 [AXI4-Lite Read Address Channel](#45-axi4-lite-read-address-channel)
+   - 4.6 [AXI4-Lite Read Data Channel](#46-axi4-lite-read-data-channel)
+   - 4.7 [GPIO](#47-gpio)
+5. [Register Map](#5-register-map)
+   - 5.1 [Address Decode](#51-address-decode)
+   - 5.2 [OUTPUT_DATA (0x00)](#52-output_data-0x00)
+   - 5.3 [OUTPUT_ENABLE (0x04)](#53-output_enable-0x04)
+   - 5.4 [INPUT_STATUS (0x08)](#54-input_status-0x08)
+6. [Protocol Behavior](#6-protocol-behavior)
+   - 6.1 [Write Protocol](#61-write-protocol)
+   - 6.2 [Read Protocol](#62-read-protocol)
+   - 6.3 [Reset](#63-reset)
+7. [Verification](#7-verification)
+   - 7.1 [Files](#71-files)
+   - 7.2 [Test Cases](#72-test-cases)
+   - 7.3 [How to Run](#73-how-to-run)
+8. [Register-Map Generation (PeakRDL)](#8-register-map-generation-peakrdl)
+9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
+   - 9.1 [Flow](#91-flow)
+   - 9.2 [Generic Mapping](#92-generic-mapping)
+10. [Known Issues / TODO](#10-known-issues--todo)
+11. [Revision History](#11-revision-history)
+- [Appendix: Recommended VS Code Extensions for This README](#appendix-recommended-vs-code-extensions-for-this-readme)
+
+---
+
+## 1. Overview
+
+`axim_gpio` is a small AXI4-Lite slave that exposes three 32-bit registers
+controlling `N` general-purpose I/O pins:
+
+- **`OUTPUT_DATA`** — value driven on `o_gpio_out` when the corresponding
+  `OUTPUT_ENABLE` bit is set.
+- **`OUTPUT_ENABLE`** — per-pin direction (`1` = output, `0` = input).
+- **`INPUT_STATUS`** — live read-back of `i_gpio_in`.
+
+All registers are 32 bits wide regardless of `N`; bits `[D-1:N]` of each
+register read as zero and writes to them are ignored.
+
+The write datapath captures the AW and W channels independently and commits the
+access once both have been received; the read datapath returns data the cycle
+after the AR handshake.
+
+---
+
+## 2. HDL Files
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/gpio_controller.sv` | `gpio_controller` | **Complete** |
+| `hdl/axim_gpio.sv` | `axim_gpio` | **Complete** |
 
 ---
 
-## Parameters
+## 3. Parameters
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `N`       | 8       | GPIO pin count |
-| `A`       | 32      | AXI address width in bits |
-| `D`       | 32      | AXI data width in bits |
+| `N`       | `8`     | GPIO pin count |
+| `A`       | `32`    | AXI address width in bits |
+| `D`       | `32`    | AXI data width in bits |
+
+Constraint: `N <= D` (the live GPIO state must fit in a single register word).
 
 ---
 
-## Port Map
+## 4. Port Map
 
-### Global Signals
+All ports follow the IADTM coding standard direction prefix convention
+(`i_` = input, `o_` = output). See
+[`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 
-| Port   | Dir | Width | Description |
-|--------|-----|-------|-------------|
-| `clk`  | in  | 1     | Clock |
-| `rstn` | in  | 1     | Active-low synchronous reset |
+### 4.1 Clocks and Resets
 
-### AXI4-Lite Write Address Channel
+| Port     | Dir | Width | Description |
+|----------|-----|-------|-------------|
+| `i_clk`  | in  | 1     | System clock |
+| `i_rstn` | in  | 1     | Active-low asynchronous reset |
 
-| Port            | Dir | Width     | Description |
-|-----------------|-----|-----------|-------------|
-| `s_axi_awvalid` | in  | 1         | Write address valid |
-| `s_axi_awready` | out | 1         | Write address ready |
-| `s_axi_awaddr`  | in  | `[A-1:0]` | Write address |
+### 4.2 AXI4-Lite Write Address Channel
 
-### AXI4-Lite Write Data Channel
+| Port              | Dir | Width     | Description |
+|-------------------|-----|-----------|-------------|
+| `i_s_axi_awvalid` | in  | 1         | Write address valid |
+| `o_s_axi_awready` | out | 1         | Write address ready |
+| `i_s_axi_awaddr`  | in  | `[A-1:0]` | Write address (full width decoded — see [§5.1](#51-address-decode)) |
 
-| Port           | Dir | Width       | Description |
-|----------------|-----|-------------|-------------|
-| `s_axi_wvalid` | in  | 1           | Write data valid |
-| `s_axi_wready` | out | 1           | Write data ready |
-| `s_axi_wdata`  | in  | `[D-1:0]`   | Write data |
-| `s_axi_wstrb`  | in  | `[D/8-1:0]` | Write byte strobes |
+### 4.3 AXI4-Lite Write Data Channel
 
-### AXI4-Lite Write Response Channel
+| Port             | Dir | Width       | Description |
+|------------------|-----|-------------|-------------|
+| `i_s_axi_wvalid` | in  | 1           | Write data valid |
+| `o_s_axi_wready` | out | 1           | Write data ready |
+| `i_s_axi_wdata`  | in  | `[D-1:0]`   | Write data |
+| `i_s_axi_wstrb`  | in  | `[D/8-1:0]` | Per-byte write strobes (honoured) |
 
-| Port           | Dir | Width | Description |
-|----------------|-----|-------|-------------|
-| `s_axi_bvalid` | out | 1     | Write response valid |
-| `s_axi_bready` | in  | 1     | Write response ready |
-| `s_axi_bresp`  | out | 2     | Write response (`2'b00` = OKAY) |
+### 4.4 AXI4-Lite Write Response Channel
 
-### AXI4-Lite Read Address Channel
+| Port             | Dir | Width | Description |
+|------------------|-----|-------|-------------|
+| `o_s_axi_bvalid` | out | 1     | Write response valid |
+| `i_s_axi_bready` | in  | 1     | Write response ready |
+| `o_s_axi_bresp`  | out | 2     | Write response (`2'b00` = OKAY; the slave never reports an error) |
 
-| Port            | Dir | Width     | Description |
-|-----------------|-----|-----------|-------------|
-| `s_axi_arvalid` | in  | 1         | Read address valid |
-| `s_axi_arready` | out | 1         | Read address ready |
-| `s_axi_araddr`  | in  | `[A-1:0]` | Read address |
+### 4.5 AXI4-Lite Read Address Channel
 
-### AXI4-Lite Read Data Channel
+| Port              | Dir | Width     | Description |
+|-------------------|-----|-----------|-------------|
+| `i_s_axi_arvalid` | in  | 1         | Read address valid |
+| `o_s_axi_arready` | out | 1         | Read address ready |
+| `i_s_axi_araddr`  | in  | `[A-1:0]` | Read address (full width decoded — see [§5.1](#51-address-decode)) |
 
-| Port           | Dir | Width     | Description |
-|----------------|-----|-----------|-------------|
-| `s_axi_rvalid` | out | 1         | Read data valid |
-| `s_axi_rready` | in  | 1         | Read data ready |
-| `s_axi_rdata`  | out | `[D-1:0]` | Read data |
-| `s_axi_rresp`  | out | 2         | Read response (`2'b00` = OKAY) |
+### 4.6 AXI4-Lite Read Data Channel
 
-### GPIO
+| Port             | Dir | Width     | Description |
+|------------------|-----|-----------|-------------|
+| `o_s_axi_rvalid` | out | 1         | Read data valid |
+| `i_s_axi_rready` | in  | 1         | Read data ready |
+| `o_s_axi_rdata`  | out | `[D-1:0]` | Read data |
+| `o_s_axi_rresp`  | out | 2         | Read response (`2'b00` = OKAY) |
 
-| Port       | Dir | Width     | Description |
-|------------|-----|-----------|-------------|
-| `gpio_in`  | in  | `[N-1:0]` | GPIO input pins |
-| `gpio_out` | out | `[N-1:0]` | GPIO output values |
-| `gpio_oe`  | out | `[N-1:0]` | GPIO output enable (`1` = drive output, `0` = input) |
+### 4.7 GPIO
 
----
-
-## Register Map
-
-| Offset | Name            | Access | Description |
-|--------|-----------------|--------|-------------|
-| `0x00` | `OUTPUT_DATA`   | R/W    | GPIO output data. Byte-lane strobes honoured on write. |
-| `0x04` | `OUTPUT_ENABLE` | R/W    | GPIO direction register. `1` = output, `0` = input. |
-| `0x08` | `INPUT_STATUS`  | RO     | Reads back current state of `gpio_in[N-1:0]`. Writes silently ignored. |
+| Port         | Dir | Width     | Description |
+|--------------|-----|-----------|-------------|
+| `i_gpio_in`  | in  | `[N-1:0]` | GPIO input pins (sampled by `INPUT_STATUS`) |
+| `o_gpio_out` | out | `[N-1:0]` | GPIO output values (driven from `OUTPUT_DATA`) |
+| `o_gpio_oe`  | out | `[N-1:0]` | GPIO output enable (driven from `OUTPUT_ENABLE`; `1` = drive output) |
 
 ---
 
-## Write Protocol
+## 5. Register Map
 
-The AW and W channels are latched independently; the register write commits when both `aw_done` and `w_done` are set. `awready` and `wready` are re-asserted after the write response is accepted.
+**Source of truth:** [`rdl/axim_gpio.rdl`](rdl/axim_gpio.rdl) (SystemRDL 2.0). This
+README mirrors the RDL — regenerate the IP-XACT / C-header / HTML artifacts via
+the `rdl-*` Makefile targets (see [§8](#8-register-map-generation-peakrdl)).
+
+### 5.1 Address Decode
+
+The decoder compares the full `A`-bit AXI address against the three mapped
+offsets. Unmapped addresses do **not** alias — they return `2'b10` (SLVERR)
+on both read and write channels.
+
+| Offset | Name            | Access | Reset       | Description |
+|--------|-----------------|--------|-------------|-------------|
+| `0x00` | `OUTPUT_DATA`   | R/W    | `0x0000_0000` | GPIO output value |
+| `0x04` | `OUTPUT_ENABLE` | R/W    | `0x0000_0000` | Per-pin direction |
+| `0x08` | `INPUT_STATUS`  | RO     | `i_gpio_in`   | Live read-back of input pins (2-FF synced) |
+| other  | —               | —      | —             | Reads return `0x0000_0000` with `rresp = SLVERR`; writes are dropped with `bresp = SLVERR` |
+
+### 5.2 OUTPUT_DATA (0x00)
+
+GPIO output value. Bit `i` drives pin `i` when `OUTPUT_ENABLE[i] = 1`.
+Byte-lane strobes (`i_s_axi_wstrb`) are honoured: a byte is only updated when
+its corresponding strobe is set.
+
+| Bits     | Name   | Access | Reset | Description |
+|----------|--------|--------|-------|-------------|
+| `[D-1:N]` | —      | RO     | `0`   | Reserved. Reads as zero; writes ignored. |
+| `[N-1:0]` | `data` | R/W    | `0`   | Output value driven on `o_gpio_out[N-1:0]` for pins configured as outputs. |
+
+### 5.3 OUTPUT_ENABLE (0x04)
+
+Per-pin direction control.
+
+| Bits     | Name | Access | Reset | Description |
+|----------|------|--------|-------|-------------|
+| `[D-1:N]` | —    | RO     | `0`   | Reserved. Reads as zero; writes ignored. |
+| `[N-1:0]` | `oe` | R/W    | `0`   | `1` = pin is an output (drives `OUTPUT_DATA[i]` on `o_gpio_out[i]`); `0` = pin is an input (high-Z at the pad). |
+
+### 5.4 INPUT_STATUS (0x08)
+
+Live read-back of the `i_gpio_in` input pins. Writes are silently ignored and
+return an OKAY response.
+
+| Bits     | Name        | Access | Reset | Description |
+|----------|-------------|--------|-------|-------------|
+| `[D-1:N]` | —           | RO     | `0`   | Reserved. Reads as zero. |
+| `[N-1:0]` | `pin_state` | RO     | —     | Current sampled state of `i_gpio_in[N-1:0]`. **Not synchronized** — see [§9](#9-known-issues--todo). |
 
 ---
 
-## Read Protocol
+## 6. Protocol Behavior
 
-Single-cycle response: address accepted and data returned in one transaction. `arready` deasserts on acceptance and re-asserts after the read data handshake.
+Timing diagrams below are [WaveDrom](https://wavedrom.com/) JSON. Paste the
+fenced block into <https://wavedrom.com/editor.html> for a rendered waveform,
+or use a WaveDrom-aware Markdown preview.
+
+### 6.1 Write Protocol
+
+The AW and W channels are accepted independently. `o_s_axi_awready` and
+`o_s_axi_wready` are both asserted out of reset; each deasserts when its
+handshake completes and the captured value is latched (into `r_aw_done` /
+`r_w_done`). The write commits in the cycle v Markdown Preview Enhanced (after both have arrived: byte
+lanes selected by `r_wstrb` update `OUTPUT_DATA` / `OUTPUT_ENABLE`; writes to
+`INPUT_STATUS` are ignored (OKAY); writes to **any other offset** are dropped
+with `o_s_axi_bresp = 2'b10` (SLVERR). `o_s_axi_bvalid` then asserts and
+clears the cycle after the master accepts the response.
+
+```wavedrom
+{ "signal": [
+    { "name": "i_clk",            "wave": "p........" },
+    { "name": "i_s_axi_awvalid",  "wave": "01...0..." },
+    { "name": "o_s_axi_awready",  "wave": "10....1.." },
+    { "name": "i_s_axi_awaddr",   "wave": "x3...x...", "data": ["ADDR_OUTPUT_DATA"] },
+    { "name": "i_s_axi_wvalid",   "wave": "0.1..0..." },
+    { "name": "o_s_axi_wready",   "wave": "1.0...1.." },
+    { "name": "i_s_axi_wdata",    "wave": "x.4..x...", "data": ["WDATA"] },
+    { "name": "i_s_axi_wstrb",    "wave": "x.5..x...", "data": ["WSTRB"] },
+    { "name": "o_s_axi_bvalid",   "wave": "0....10.." },
+    { "name": "i_s_axi_bready",   "wave": "1........" },
+    { "name": "o_s_axi_bresp",    "wave": "x....6x..", "data": ["OKAY/SLVERR"] },
+    { "name": "r_output_data",    "wave": "x....=...", "data": ["committed"] }
+  ],
+  "head": { "text": "AXI4-Lite write: AW + W → commit → B" },
+  "config": { "hscale": 1 }
+}
+```
+
+Commit semantics (cycle marked “commit”):
+- `OUTPUT_DATA` / `OUTPUT_ENABLE`: byte lanes where `r_wstrb[i] = 1` update.
+- `INPUT_STATUS`: write data dropped; `bresp = OKAY`.
+- Anything else: write data dropped; `bresp = SLVERR`.
+
+### 6.2 Read Protocol
+
+`o_s_axi_arready` is asserted out of reset. On a successful AR handshake the
+slave latches the response in the **same cycle**: `o_s_axi_rvalid` asserts,
+`o_s_axi_rdata` carries the addressed register value (or `0` on an unmapped
+offset), and `o_s_axi_rresp` is `OKAY` (mapped) or `SLVERR` (unmapped).
+`o_s_axi_rvalid` clears and `o_s_axi_arready` reasserts the cycle after the
+master accepts the read data.
+
+```wavedrom
+{ "signal": [
+    { "name": "i_clk",            "wave": "p......" },
+    { "name": "i_s_axi_arvalid",  "wave": "01.0..." },
+    { "name": "o_s_axi_arready",  "wave": "10..1.." },
+    { "name": "i_s_axi_araddr",   "wave": "x3.x...", "data": ["ADDR"] },
+    { "name": "o_s_axi_rvalid",   "wave": "0.10..." },
+    { "name": "i_s_axi_rready",   "wave": "1......" },
+    { "name": "o_s_axi_rdata",    "wave": "x.4x...", "data": ["RDATA"] },
+    { "name": "o_s_axi_rresp",    "wave": "x.6x...", "data": ["OKAY/SLVERR"] }
+  ],
+  "head": { "text": "AXI4-Lite read: AR handshake → R same cycle" },
+  "config": { "hscale": 1 }
+}
+```
+
+### 6.3 Reset
+
+`i_rstn` is **active-low asynchronous**. Sensitivity is
+`@(posedge i_clk, negedge i_rstn)` per
+[§6 / §11 of the coding standard](../../../doc/CODING_STANDARDS.md). All
+register state, all AXI handshake outputs, and the AW/W capture flags clear to
+the values shown in [§5](#5-register-map). The two-stage `i_gpio_in`
+synchronizer (`r_gpio_in_meta`, `r_gpio_in_sync`) also resets to `0`.
 
 ---
 
-## Verification
+## 7. Verification
+
+### 7.1 Files
 
 | File | Status | Description |
 |------|--------|-------------|
-| `hvl/gpio_controller_tb.sv` | **Complete** | Directed self-checking AXI4-Lite testbench |
+| `hvl/axim_gpio_tb.sv` | **Complete** | Directed self-checking AXI4-Lite testbench |
 
-### Test Cases
+### 7.2 Test Cases
 
 | Test | Description |
 |------|-------------|
-| **T1** | Reset — confirm `awready`/`wready` deasserted then reasserted after release |
+| **T1** | Reset — confirm `*ready` deasserted under reset, then asserted after release |
 | **T2** | Write `OUTPUT_DATA` (`0x00`) then read back; verify round-trip |
-| **T3** | Write `OUTPUT_ENABLE` (`0x04`); verify `gpio_oe` reflects written value |
-| **T4** | Write `OUTPUT_DATA`; verify `gpio_out` output pin drives the written value |
-| **T5** | Drive `gpio_in`; read `INPUT_STATUS` (`0x08`); verify read-back matches |
-| **T6** | Byte-strobe partial write (`wstrb=4'b0001`) to `OUTPUT_DATA`; verify only byte 0 changes |
+| **T3** | Write `OUTPUT_ENABLE` (`0x04`); verify `o_gpio_oe` reflects the written value |
+| **T4** | Write `OUTPUT_DATA`; verify `o_gpio_out` drives the written value |
+| **T5** | Drive `i_gpio_in`; wait 2 cycles for synchronizer; read `INPUT_STATUS` (`0x08`); verify read-back matches |
+| **T6** | Byte-strobe partial write (`wstrb = 4'b0001`) to `OUTPUT_DATA`; verify only byte 0 changes |
+| **T7** | Read unmapped offset (`0x10`); verify `rresp = 2'b10` (SLVERR) and `rdata = 0` |
+| **T8** | Write unmapped offset (`0x10`); verify `bresp = 2'b10` (SLVERR) and that `OUTPUT_DATA` is unchanged |
+| **T9** | Read `OUTPUT_ENABLE` (`0x04`); verify read-back matches what T3 wrote and `rresp = OKAY` |
+| **T10** | Write to `INPUT_STATUS` (`0x08`, mapped RO); verify `bresp = OKAY` and that `OUTPUT_DATA` is unchanged |
+| **T11** | Partial-strobe write to `OUTPUT_ENABLE` (`wstrb = 4'b0001`); verify only byte 0 changes |
+
+### 7.3 How to Run
+
+```bash
+cd iadtm_ip/units/axim/axim_gpio
+make iverilog_all     # Icarus Verilog
+make xilinx_all       # Vivado xsim
+make questa_all       # Questa / ModelSim
+make clean
+```
+
+A successful run prints `=== SUMMARY: 14 PASS, 0 FAIL ===` followed by
+`[TEST] PASSED`.
 
 ---
 
-## Known Issues / TODO
+## 8. Register-Map Generation (PeakRDL)
 
-- [ ] `INPUT_STATUS` (`0x08`) reads `gpio_in` directly — no synchronizer. If `gpio_in` is asynchronous to `clk`, a two-stage synchronizer should be added upstream.
+The register map is defined once in [`rdl/axim_gpio.rdl`](rdl/axim_gpio.rdl) and
+projected into other formats via the Makefile (requires
+`pip install peakrdl peakrdl-regblock peakrdl-c peakrdl-html peakrdl-ipxact`):
+
+| Target           | Output                                  | Purpose |
+|------------------|-----------------------------------------|---------|
+| `make rdl-regblock` | `rdl/gen/…` regblock SV (`--cpuif axi4-lite`) | Optional generated decode logic |
+| `make rdl-header`   | `rdl/gen/gpio_regs.h`                   | C header for embedded software |
+| `make rdl-html`     | `rdl/gen/docs/`                         | Browsable HTML register reference |
+| `make rdl-ipxact`   | `ipxact/memoryMap.xml`                  | IP-XACT memory-map for integration |
+| `make rdl-all`      | all of the above                        | One-shot generation |
+| `make rdl-clean`    | —                                       | Remove all generated artifacts |
+
+The current `axim_gpio.sv` implements the decode by hand; the regblock target
+is provided as a future-proofing option.
+
+---
+
+## 9. Synthesis Results (Yosys)
+
+Quick gate-level sanity check using the open-source [Yosys](https://github.com/YosysHQ/yosys)
+flow. These are **not vendor place-and-route results** — they are
+technology-independent cell counts intended to catch unintended latches /
+inferred memories and to serve as a regression baseline. Not a sign-off
+resource estimate.
+
+### 9.1 Flow
+
+`hdl/axim_gpio.sv` is converted to plain Verilog with
+[`sv2v`](https://github.com/zachjs/sv2v), then driven through Yosys with the
+script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
+
+```bash
+make yosys-synth      # runs sv2v + yosys, log → syn/synth.log
+make yosys-clean      # remove generated artifacts
+```
+
+Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9` (default
+parameters: `N=8`, `A=32`, `D=32`).
+
+### 9.2 Generic Mapping
+
+Technology-independent cell counts from the default `synth` pass:
+
+| Metric                     | Value |
+|----------------------------|-------|
+| Total cells                | 691   |
+| Flip-flops (`$_DFF_PN0_`)  | 188   |
+| Flip-flops (`$_DFF_PN1_`)  | 3     |
+| Multiplexers (`$_MUX_`)    | 298   |
+| Combinational gates        | 202   |
+| Latches                    | **0** |
+| Inferred memories          | **0** |
+| `check` problems reported  | **0** |
+
+Cell-type breakdown:
+
+| Cell        | Count | Purpose |
+|-------------|-------|---------|
+| `$_MUX_`    | 298   | Register-address decode + byte-strobe write muxing |
+| `$_DFF_PN0_`| 188   | Posedge-clock, negedge-async-reset, reset-to-`0` flops |
+| `$_DFF_PN1_`| 3     | Same, but reset-to-`1` (the three `*ready` outputs) |
+| `$_OR_`     | 75    | Full-width address compare for SLVERR detection |
+| `$_NOT_`    | 52    | Combinational glue |
+| `$_OAI4_`   | 24    | AND-OR-Invert glue |
+| `$_ANDNOT_`, `$_ORNOT_` | 26 | Combinational glue |
+| `$_AOI3_`, `$_AOI4_`    | 18 | AND-OR-Invert glue |
+| `$_AND_`, `$_NOR_`, `$_OR_` (small) | 7 | Misc. boolean glue |
+
+---
+
+## 10. Known Issues / TODO
+
+No known functional issues. Optional enhancements parked for later:
+
+- [ ] **Synchronizer parameterization.** The two-FF `i_gpio_in` synchronizer
+      is always on. If `i_gpio_in` is already synchronous to `i_clk` upstream,
+      the extra cycle of read latency is wasted. Add a `SYNC_INPUT = 1`
+      parameter to bypass the synchronizer when not needed.
+- [ ] **Place-and-route timing in the flow.** Add a `make pnr-ice40` target
+      that runs `nextpnr-ice40` + `icetime` after `yosys-synth`, and a
+      `make pnr-xilinx` target that drives Vivado for an `xc7` STA report.
+
+Closed items and the changes that resolved them are recorded in
+[§11 Revision History](#11-revision-history).
+
+---
+
+## 11. Revision History
+
+Newest entries on top. Update each _pending_ row with the real commit hash
+after `git commit`.
+
+| Date       | Commit    | Summary | Resolved Issues |
+|------------|-----------|---------|-----------------|
+| _pending_  | _TBD_     | **Functional hardening.** Added two-FF synchronizer on `i_gpio_in`; replaced nibble-only address decode with full `A`-bit compare and added `AXI_RESP_SLVERR` so unmapped reads/writes return `2'b10`; explicit `ADDR_INPUT_STATUS` write branch (mapped RO → OKAY). Testbench: `T5` waits for sync latency; new `T7`/`T8` (unmapped → SLVERR + state-unchanged), `T9` (`OUTPUT_ENABLE` read-back), `T10` (RO write to `INPUT_STATUS` → OKAY), `T11` (OE partial-strobe). README §6 rewritten with WaveDrom timing diagrams; §9 yosys numbers refreshed (691 cells, 191 FFs). | • `INPUT_STATUS` was unsynchronized (CDC hazard on async `i_gpio_in`) <br>• No `SLVERR` on unmapped offsets — silent OKAY masked software bugs <br>• Address decode aliased on every 16-byte stride <br>• Verilator UNUSED lint on `i_s_axi_araddr[31:4]` and `r_waddr[31:4]` |
+| _pending_  | _TBD_     | **Coding-standards conformance** per [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md). Renamed file/module `gpio_controller` → `axim_gpio`. Added `i_`/`o_` port prefixes (no exceptions). Renamed internal signals to `r_*` per §12. Switched to async-reset sensitivity `@(posedge i_clk, negedge i_rstn)` per §6/§11. Named `WRITE_PATH` / `READ_PATH` blocks. Replaced magic register offsets with `ADDR_*` localparams. Added §2 file header. Updated TB port-map. Added `syn/synth.ys` + `make yosys-synth` flow; populated §5 register docs and §9 generic-synth results in this README. | _none_ |
+| 2026-04-30 | `21a5708` | Initial AXI4-Lite GPIO implementation (`gpio_controller.sv`); directed self-checking TB; PeakRDL register map; Makefile + filelist scaffolding. | _n/a_ |
+| 2026-04-03 | `20cc6e9` | Repo-wide snake_case migration: `units/AXIM/AXIM_GPIO/` → `units/axim/axim_gpio/`. | _n/a_ |
+
+---
+
+## Appendix: Recommended VS Code Extensions for This README
+
+The WaveDrom JSON blocks in [§6 Protocol Behavior](#6-protocol-behavior) only
+render when the markdown preview understands the `wavedrom` fenced code
+language. Install one of:
+
+| Extension | Marketplace ID | Notes |
+|-----------|----------------|-------|
+| **Markdown Preview Enhanced** (recommended) | `shd101wyy.markdown-preview-enhanced` | Renders `wavedrom`, `mermaid`, `plantuml`, `graphviz`, KaTeX, and more in a dedicated preview pane. Covers any future diagrams added to IADTM docs. |
+| Markdown WaveDrom Preview | `nuko-yokohama.markdown-wavedrom` | Patches the built-in VS Code markdown preview to recognize `wavedrom` fences. Lighter weight; no other diagram tooling. |
+
+Install from the Extensions sidebar (Ctrl+Shift+X). Without one of these the
+WaveDrom blocks appear as raw JSON in the preview. As a no-install fallback,
+paste the contents of any `wavedrom` fenced block into
+<https://wavedrom.com/editor.html> to render it online.
