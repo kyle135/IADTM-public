@@ -3,10 +3,10 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description:  HVL Package for axim_to_axis_dma UVM Testbench.
+// Description:  HVL Package for axim_axis_dma UVM Testbench.
 //               No DPI-C needed — predictor uses backdoor memory access.
 //-----------------------------------------------------------------------------
-package axim_to_axis_dma_hvl_pkg;
+package axim_axis_dma_hvl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
@@ -22,7 +22,7 @@ package axim_to_axis_dma_hvl_pkg;
     //-------------------------------------------------------------------------
     // Testbench Parameters (match DUT defaults)
     //-------------------------------------------------------------------------
-    parameter string  DUT       = "axim_to_axis_dma";
+    parameter string  DUT       = "axim_axis_dma";
     parameter integer AXI       = 1;
     parameter integer AXA       = 32;       // Address bus width
     parameter integer AXL       = 8;        // Burst length field width
@@ -43,16 +43,16 @@ package axim_to_axis_dma_hvl_pkg;
     //-------------------------------------------------------------------------
     // Include UVM components in dependency order
     //-------------------------------------------------------------------------
-    `include "hvl/sequence_items/src/axim_to_axis_dma_sequence_item.svh"
-    `include "hvl/config/src/axim_to_axis_dma_config.svh"
-    `include "hvl/sequence/src/axim_to_axis_dma_sequence.svh"
-    `include "hvl/sequencer/src/axim_to_axis_dma_sequencer.svh"
-    `include "hvl/monitor/src/axim_to_axis_dma_monitor.svh"
-    `include "hvl/driver/src/axim_to_axis_dma_driver.svh"
-    `include "hvl/predictor/src/axim_to_axis_dma_predictor.svh"
-    `include "hvl/agent/src/axim_to_axis_dma_agent.svh"
-    `include "hvl/score_board/src/axim_to_axis_dma_score_board.svh"
-    `include "hvl/environment/src/axim_to_axis_dma_environment.svh"
-    `include "hvl/test/src/axim_to_axis_dma_test.svh"
+    `include "hvl/sequence_items/src/axim_axis_dma_sequence_item.svh"
+    `include "hvl/config/src/axim_axis_dma_config.svh"
+    `include "hvl/sequence/src/axim_axis_dma_sequence.svh"
+    `include "hvl/sequencer/src/axim_axis_dma_sequencer.svh"
+    `include "hvl/monitor/src/axim_axis_dma_monitor.svh"
+    `include "hvl/driver/src/axim_axis_dma_driver.svh"
+    `include "hvl/predictor/src/axim_axis_dma_predictor.svh"
+    `include "hvl/agent/src/axim_axis_dma_agent.svh"
+    `include "hvl/score_board/src/axim_axis_dma_score_board.svh"
+    `include "hvl/environment/src/axim_axis_dma_environment.svh"
+    `include "hvl/test/src/axim_axis_dma_test.svh"
 
-endpackage : axim_to_axis_dma_hvl_pkg
+endpackage : axim_axis_dma_hvl_pkg
