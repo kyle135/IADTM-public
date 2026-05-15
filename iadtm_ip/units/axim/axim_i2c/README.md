@@ -2,14 +2,15 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_i2c`
 
-AXI4-Lite slave I2C master controller. Wraps an embedded single-byte I2C
-master FSM (`axim_i2c_master`) behind a small register file: software
-programs a 7-bit device address, a write byte, and a direction, writes a
-single start bit, then polls a busy flag (or services an interrupt) and
-reads back the captured read byte plus ACK flags. SCL is divided from the
-AXI clock by an integer parameter; SDA is open-drain with the master
-driver decomposed into `o_sda_oen` / `i_sda_in` internally and presented
-as the canonical `inout io_sda` at the wrapper boundary.
+AXI4-Lite slave I2C master controller. Wraps an embedded multi-byte I2C
+master FSM (`axim_i2c_master`) with optional repeated-START, behind a
+register file with push/pop FIFOs: software programs a 7-bit device
+address and a (TX_LEN, RX_LEN) byte count, pushes the write bytes into
+the TX FIFO, kicks the transaction, then either polls STATUS.busy or
+services an `o_irq`, and finally pops the read bytes from the RX FIFO.
+Both SCL and SDA are open-drain at the boundary; the master honours
+slave clock-stretching, detects stuck-low SDA at STOP (bus error), and
+provides a bus-recovery sequence (9 SCL pulses + STOP).
 
 ---
 
@@ -35,6 +36,7 @@ as the canonical `inout io_sda` at the wrapper boundary.
    - 5.5 [CTRL (0x0C)](#55-ctrl-0x0c)
    - 5.6 [STATUS (0x10)](#56-status-0x10)
    - 5.7 [IRQ (0x14)](#57-irq-0x14)
+   - 5.8 [LEN (0x18)](#58-len-0x18)
 6. [Protocol Behavior](#6-protocol-behavior)
    - 6.1 [AXI Write Protocol](#61-axi-write-protocol)
    - 6.2 [AXI Read Protocol](#62-axi-read-protocol)
@@ -56,38 +58,53 @@ as the canonical `inout io_sda` at the wrapper boundary.
 
 ## 1. Overview
 
-`axim_i2c` exposes a register-mapped front end to a single-byte I2C master
-core. Each launched transaction consists of:
+`axim_i2c` exposes a register-mapped front end to a multi-byte I2C
+master core. Each launched transaction performs up to two phases on the
+wire:
 
 ```
-START -> ADDR[6:0] + R/W -> ADDR_ACK -> DATA[7:0] -> DATA_ACK -> STOP
+(W phase, if TX_LEN > 0):
+    START -> ADDR+W -> ACK -> {DATA -> ACK} x TX_LEN
+
+(Repeated-START, if both TX_LEN > 0 and RX_LEN > 0):
+    REPSTART ->
+
+(R phase, if RX_LEN > 0):
+    [START or REPSTART] -> ADDR+R -> ACK -> {DATA -> M-ACK} x (RX_LEN-1) -> DATA -> M-NACK
+
+STOP
 ```
 
-Software sequence for a write transaction:
+This covers the common I2C patterns:
+
+- **Pure write** (`TX_LEN>0, RX_LEN=0`): `START | ADDR+W | data*N | STOP`.
+- **Pure read** (`TX_LEN=0, RX_LEN>0`): `START | ADDR+R | data*M | STOP`.
+- **Register read** (`TX_LEN=1, RX_LEN>0`): write the register address,
+  repeated-START, read `M` bytes.
+
+Software sequence for a register-read of 2 bytes from offset `0x42` of a
+slave at address `0x50`:
 
 ```
-write DEV_ADDR = <7-bit slave address>
-write WDATA    = <byte to send>
-write CTRL     = 0x1            // start (rw=0 = write)
+write CTRL     = 0x2            // clear FIFOs
+write DEV_ADDR = 0x50
+write LEN      = (TX_LEN=1, RX_LEN=2) = 0x0201
+write WDATA    = 0x42           // pushes the register-address byte
+write CTRL     = 0x1            // start
 poll  STATUS until bit 0 = 0    // wait for idle
-read  STATUS                    // STATUS[1] = addr ACK, STATUS[2] = data ACK
+read  RDATA                     // first byte
+read  RDATA                     // second byte
 ```
 
-Software sequence for a read transaction:
-
-```
-write DEV_ADDR = <7-bit slave address>
-write CTRL     = 0x3            // start (bit 0) + rw=1 (bit 1)
-poll  STATUS until bit 0 = 0    // wait for idle
-read  RDATA                     // captured slave-driven byte
-read  STATUS                    // STATUS[1] = addr ACK (data ACK = MNACK = 1)
-```
-
-The embedded `axim_i2c_master` FSM walks the 24-state transaction. SCL is
-push-pull (no clock-stretching support). SDA is open-drain: the master
-pulls SDA low via `o_sda_oen = 0` and releases via `o_sda_oen = 1`; an
-external pull-up returns the line high. During AACK and (on reads) the
-DATA phases the master keeps SDA released so the slave can drive the bus.
+The embedded `axim_i2c_master` FSM handles all wire-level sequencing
+including the repeated-START transition and per-byte ACK / MNACK logic.
+Both SCL and SDA are open-drain at the boundary: the wrapper drives low
+via `oen=0` and releases via `oen=1`; external pull-ups return the line
+high. Slave clock-stretching is honoured (the master's SCL divider
+pauses while `i_scl_in` stays low after the master releases SCL); a
+stuck-low SDA at STOP fires the bus-error flag after `STRETCH_TO`
+AXI cycles, and `CTRL.recover` triggers a standard 9-pulse SCL + STOP
+recovery sequence.
 
 ---
 
@@ -102,16 +119,23 @@ DATA phases the master keeps SDA released so the slave can drive the bus.
 
 ## 3. Parameters
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `A`       | `32`    | AXI address width in bits |
-| `D`       | `32`    | AXI data    width in bits |
-| `SCL_DIV` | `4`     | AXI clocks per SCL half-period (SCL period = 2 * SCL_DIV AXI cycles) |
+| Parameter    | Default | Description |
+|--------------|---------|-------------|
+| `A`          | `32`    | AXI address width in bits |
+| `D`          | `32`    | AXI data    width in bits |
+| `SCL_DIV`    | `4`     | AXI clocks per SCL half-period (SCL period = 2 * SCL_DIV AXI cycles) |
+| `STRETCH_TO` | `1024`  | Bus-error timeout in AXI clocks. The master raises `STATUS.bus_err` if SDA stays stuck low for this many cycles after attempting to release it during the STOP-rising-edge step. |
+| `FIFO_DEPTH` | `16`    | TX / RX FIFO depth in bytes. Must be a power of 2. Caps the maximum per-transaction byte count software can push or pop before the master / software has to wait. |
 
 Constraints:
 
 - `SCL_DIV >= 2` (otherwise the half-period counter is degenerate).
-- The `axim_i2c_master` parameter `SCL_DIV` is forwarded from the wrapper.
+- The `axim_i2c_master` parameters `SCL_DIV` / `STRETCH_TO` are forwarded
+  from the wrapper.
+- `TX_LEN` / `RX_LEN` may exceed `FIFO_DEPTH`, but the master will then
+  block waiting for software to push more TX bytes (or for software to
+  pop RX bytes), which it does not do today — keep transactions to
+  `FIFO_DEPTH` bytes for now.
 
 ---
 
@@ -174,12 +198,12 @@ All ports follow the IADTM coding standard direction prefix convention
 
 | Port     | Dir   | Width | Description |
 |----------|-------|-------|-------------|
-| `o_scl`  | out   | 1     | I2C serial clock (push-pull; idles high). No clock-stretching support. |
-| `io_sda` | inout | 1     | I2C serial data (open-drain via the wrapper's tri-state driver; needs an external pull-up). |
+| `io_scl` | inout | 1     | I2C serial clock (open-drain via the wrapper's tri-state driver; needs an external pull-up). Slave clock-stretching supported via the SCL divider. |
+| `io_sda` | inout | 1     | I2C serial data  (open-drain via the wrapper's tri-state driver; needs an external pull-up). |
 
-The wrapper drives `io_sda` as `w_sda_oen ? 1'bz : 1'b0` and reads the
-bus value back into `i_sda_in` for the embedded master's ACK / read-data
-capture.
+The wrapper drives `io_scl`/`io_sda` as `w_*_oen ? 1'bz : 1'b0` and reads
+the bus values back into `i_scl_in` / `i_sda_in` for the embedded
+master's stretch detection, ACK capture, and read-data capture.
 
 ### 4.8 Interrupt
 
@@ -198,100 +222,117 @@ artifacts via the `rdl-*` Makefile targets (see
 
 ### 5.1 Address Decode
 
-The decoder compares the full `A`-bit AXI address against the six mapped
-offsets. Unmapped addresses do **not** alias - they return `2'b10`
-(SLVERR) on both read and write channels.
+The decoder compares the full `A`-bit AXI address against the seven
+mapped offsets. Unmapped addresses do **not** alias — they return
+`2'b10` (SLVERR) on both read and write channels.
 
 | Offset | Name       | Access  | Reset         | Description |
 |--------|------------|---------|---------------|-------------|
-| `0x00` | `DEV_ADDR` | R/W     | `0x0000_0000` | 7-bit I2C device address (`[6:0]`) |
-| `0x04` | `WDATA`    | R/W     | `0x0000_0000` | Byte to write (`[7:0]`) |
-| `0x08` | `RDATA`    | RO      | `0x0000_0000` | Captured read byte (`[7:0]`) |
-| `0x0C` | `CTRL`     | mixed   | `0x0000_0000` | bit 0 = start (W1S, self-clearing; reads 0); bit 1 = rw (R/W) |
-| `0x10` | `STATUS`   | RO      | `0x0000_0000` | bit 0 = busy; bit 1 = addr_ack; bit 2 = data_ack |
-| `0x14` | `IRQ`      | mixed   | `0x0000_0000` | bit 0 = pending (W1C); bit 1 = enable (R/W) |
-| other  | -          | -       | -             | Reads return 0 with `rresp = SLVERR`; writes are dropped with `bresp = SLVERR` |
+| `0x00` | `DEV_ADDR` | R/W     | `0x0000_0000` | 7-bit I2C device address. Writes with bit 7 set return SLVERR. |
+| `0x04` | `WDATA`    | R/W     | `0x0000_0000` | Push to TX FIFO (write); last-pushed byte (read). |
+| `0x08` | `RDATA`    | RO      | `0x0000_0000` | Pop from RX FIFO. Returns 0 if empty. Writes dropped (OKAY). |
+| `0x0C` | `CTRL`     | W1P     | `0x0000_0000` | bit 0 = start; bit 1 = clear_fifos; bit 2 = recover (all self-clearing). |
+| `0x10` | `STATUS`   | RO      | `0x0000_0000` | busy / addr_ack / data_ack / bus_err + FIFO counts. |
+| `0x14` | `IRQ`      | mixed   | `0x0000_0000` | bit 0 = pending (W1C); bit 1 = enable (R/W). |
+| `0x18` | `LEN`      | R/W     | `0x0000_0000` | TX_LEN[7:0], RX_LEN[15:8]. |
+| other  | —          | —       | —             | Reads return 0 with `rresp = SLVERR`; writes dropped with `bresp = SLVERR`. |
 
 ### 5.2 DEV_ADDR (0x00)
 
-7-bit I2C device address transmitted as the high 7 bits of the address
-byte. The R/W bit (bit 0 of the address byte on the wire) is supplied
-by `CTRL.rw`. Only byte-strobe 0 is honoured on write; upper bits read
-as zero.
+7-bit I2C device address. The R/W bit is supplied internally based on
+TX_LEN / RX_LEN (write address byte if TX_LEN > 0, read address byte
+otherwise; both for register-read with repeated-START). Only byte-
+strobe 0 is honoured on write.
 
 | Bits      | Name       | Access | Reset | Description |
 |-----------|------------|--------|-------|-------------|
-| `[D-1:7]` | -          | RO     | `0`   | Reserved. Reads as zero. |
+| `[D-1:7]` | —          | RO     | `0`   | Reserved. Writes with bit 7 set return SLVERR. |
 | `[6:0]`   | `dev_addr` | R/W    | `0`   | 7-bit device address. |
 
 ### 5.3 WDATA (0x04)
 
-Byte transmitted on SDA during the data phase of a write transaction
-(`CTRL.rw = 0`). Ignored for read transactions. Only byte-strobe 0 is
-honoured on write; upper bits read as zero.
+Writing pushes the byte to the TX FIFO. Pushes when the FIFO is full
+are silently dropped (software should check `STATUS.tx_count` before
+pushing more than `FIFO_DEPTH` bytes). Reads return the most recently
+pushed byte for debug.
 
 | Bits      | Name    | Access | Reset | Description |
 |-----------|---------|--------|-------|-------------|
-| `[D-1:8]` | -       | RO     | `0`   | Reserved. Reads as zero. |
-| `[7:0]`   | `wdata` | R/W    | `0`   | Write data byte, MSB-first. |
+| `[D-1:8]` | —       | RO     | `0`   | Reserved. Reads as zero. |
+| `[7:0]`   | `wdata` | R/W    | `0`   | TX FIFO push byte (write) / last-pushed byte (read). |
 
 ### 5.4 RDATA (0x08)
 
-Byte captured from SDA during the data phase of a read transaction
-(`CTRL.rw = 1`). Read-only; writes return OKAY and are silently
-dropped. Holds the most recent read byte until the next read
-transaction overwrites it.
+Reading pops the next byte from the RX FIFO. Returns 0 if the FIFO is
+empty (software should check `STATUS.rx_count` before reading). Writes
+return OKAY and are silently dropped.
 
 | Bits      | Name    | Access | Reset | Description |
 |-----------|---------|--------|-------|-------------|
-| `[D-1:8]` | -       | RO     | `0`   | Reserved. Reads as zero. |
-| `[7:0]`   | `rdata` | RO     | `0`   | Captured read data byte, MSB-first. |
+| `[D-1:8]` | —       | RO     | `0`   | Reserved. Reads as zero. |
+| `[7:0]`   | `rdata` | RO     | `0`   | RX FIFO pop byte. |
 
 ### 5.5 CTRL (0x0C)
 
-Control register. Writing bit 0 = 1 launches an I2C transaction using
-the currently programmed `DEV_ADDR`, `WDATA`, and direction. Bit 0 is
-self-clearing in hardware and always reads as zero. Bit 1 selects the
-direction and is sticky R/W. Only byte-strobe 0 is honoured.
+Three independent W1P (write-1-pulse) command bits. All read as zero;
+each fires once per write with the bit set. Only byte-strobe 0 is
+honoured.
 
-| Bits      | Name    | Access  | Reset | Description |
-|-----------|---------|---------|-------|-------------|
-| `[D-1:2]` | -       | RO      | `0`   | Reserved. |
-| `[1:1]`   | `rw`    | R/W     | `0`   | Direction: `0` = write, `1` = read. |
-| `[0:0]`   | `start` | W1S/RO0 | `0`   | Write 1 to start a transaction. Self-clearing. |
+| Bits      | Name          | Access | Reset | Description |
+|-----------|---------------|--------|-------|-------------|
+| `[D-1:3]` | —             | RO     | `0`   | Reserved. |
+| `[2:2]`   | `recover`     | W1P    | `0`   | Trigger bus-recovery (9 SCL pulses + STOP). Clears `STATUS.bus_err`. |
+| `[1:1]`   | `clear_fifos` | W1P    | `0`   | Clear both TX and RX FIFOs (reset pointers). |
+| `[0:0]`   | `start`       | W1P    | `0`   | Launch a transaction using the currently programmed `DEV_ADDR` / `LEN` / TX FIFO. |
 
 ### 5.6 STATUS (0x10)
 
-Read-only status. `busy` is high while the master is running a
-transaction; `addr_ack` and `data_ack` reflect the value sampled on SDA
-during the ACK pulse of the most recent transaction (`0` = slave ACK,
-`1` = slave NACK or master-MNACK on read). Writes return OKAY and are
-silently dropped.
+Read-only transaction status plus FIFO fill levels. Writes return OKAY
+and are silently dropped.
 
-| Bits      | Name        | Access | Reset | Description |
-|-----------|-------------|--------|-------|-------------|
-| `[D-1:3]` | -           | RO     | `0`   | Reserved. |
-| `[2:2]`   | `data_ack`  | RO     | `0`   | Data-phase ACK (writes) or `1` = MNACK (reads). |
-| `[1:1]`   | `addr_ack`  | RO     | `0`   | Address-phase ACK. `0` = slave ACK, `1` = NACK. |
-| `[0:0]`   | `busy`      | RO     | `0`   | `1` = master busy; `0` = idle / ready. |
+| Bits        | Name       | Access | Reset | Description |
+|-------------|------------|--------|-------|-------------|
+| `[D-1:24]`  | —          | RO     | `0`   | Reserved. |
+| `[23:16]`   | `rx_count` | RO     | `0`   | Bytes available in the RX FIFO. |
+| `[15:8]`    | `tx_count` | RO     | `0`   | Bytes pending in the TX FIFO. |
+| `[7:4]`     | —          | RO     | `0`   | Reserved. |
+| `[3:3]`     | `bus_err`  | RO     | `0`   | Sticky bus-error flag. Set on stuck-low SDA at STOP. Cleared by `CTRL.recover` or reset. |
+| `[2:2]`     | `data_ack` | RO     | `0`   | Data-phase ACK of the *last* TX byte (writes) or `1` = MNACK (reads). |
+| `[1:1]`     | `addr_ack` | RO     | `0`   | Address-phase ACK. `0` = slave ACK, `1` = NACK. |
+| `[0:0]`     | `busy`     | RO     | `0`   | `1` = master busy; `0` = idle / ready. |
 
 ### 5.7 IRQ (0x14)
 
 Sticky busy → idle interrupt. The `pending` bit latches on every
-busy → idle transition and is cleared by software writing `1`
-(write-1-to-clear). The `enable` bit masks the external `o_irq` line -
-`pending` still latches when disabled, so software can switch to
-interrupt-driven operation later without missing the edge.
+busy → idle transition (whether the transaction succeeded or aborted on
+bus_err) and is cleared by software writing `1` (write-1-to-clear). The
+`enable` bit masks the external `o_irq` line — `pending` still latches
+when disabled, so software can switch to interrupt-driven operation
+later without missing the edge.
 
 | Bits      | Name      | Access  | Reset | Description |
 |-----------|-----------|---------|-------|-------------|
-| `[D-1:2]` | -         | RO      | `0`   | Reserved. |
+| `[D-1:2]` | —         | RO      | `0`   | Reserved. |
 | `[1:1]`   | `enable`  | R/W     | `0`   | `1` = unmask `o_irq`; `0` = mask. |
 | `[0:0]`   | `pending` | W1C/RO  | `0`   | Set by HW on busy → idle; write 1 to clear. |
 
 `o_irq` is asserted while `pending & enable` is true. Writing
 `pending = 1` in the same cycle that the master returns to idle is a
 benign race; the hardware **set** wins so the edge is never lost.
+
+### 5.8 LEN (0x18)
+
+Transaction phase lengths in bytes. `TX_LEN` bytes (from the TX FIFO)
+are transmitted in the W phase; `RX_LEN` bytes are received into the
+RX FIFO. If both are non-zero the master generates a repeated-START
+between phases; if only one is non-zero the other phase is skipped; if
+both are zero a `CTRL.start` write is silently ignored.
+
+| Bits      | Name     | Access | Reset | Description |
+|-----------|----------|--------|-------|-------------|
+| `[D-1:16]`| —        | RO     | `0`   | Reserved. |
+| `[15:8]`  | `rx_len` | R/W    | `0`   | Number of bytes to receive. |
+| `[7:0]`   | `tx_len` | R/W    | `0`   | Number of bytes to transmit. |
 
 ---
 
@@ -342,46 +383,41 @@ the cycle after the master accepts the read data.
 
 Once software writes `CTRL[0] = 1`, the wrapper latches the request and
 holds the master's `i_i2c_start` high for exactly one cycle on the next
-edge where the master is in `I2C_IDLE`. The master then walks through
-START → 8-bit address (7 dev_addr bits + R/W) → AACK → 8-bit data →
-DACK → STOP:
+edge where the master is in `S_IDLE`. The master then:
 
-```wavedrom
-{ "signal": [
-    { "name": "i_clk",          "wave": "p.................." },
-    { "name": "ctrl_write",     "wave": "010................" },
-    { "name": "w_i2c_start",    "wave": "0..10.............." },
-    { "name": "o_scl",          "wave": "1.........p.p.p.1.." },
-    { "name": "io_sda (master)","wave": "1..0xxxxxxxxxxxxx10.", "data": ["START","A6","A5","..","R/W","Z","D7","..","D0","Z","STOP"] },
-    { "name": "io_sda (slave)", "wave": "1xxxxxxxxxxxxxxx1...", "data": ["","","ACK","","","","ACK",""] },
-    { "name": "STATUS.busy",    "wave": "0...1.............0." }
-  ],
-  "head": { "text": "I2C single-byte write: START → ADDR+R/W → ACK → DATA → ACK → STOP" },
-  "config": { "hscale": 1 }
-}
-```
+1. **W phase** (if `TX_LEN > 0`): START, send `{DEV_ADDR, W}`, sample
+   AACK, then loop `TX_LEN` times sending one byte (popped from the TX
+   FIFO) and sampling each DACK into `STATUS.data_ack` (the flag holds
+   the last byte's ACK).
+2. **Repeated-START transition** (if both `TX_LEN > 0` and `RX_LEN > 0`):
+   release SDA → SCL high → SDA falls (START on a held-high SCL).
+3. **R phase** (if `RX_LEN > 0`): send `{DEV_ADDR, R}`, sample AACK, then
+   loop `RX_LEN` times. The master captures each MISO byte into the RX
+   FIFO and drives ACK low between bytes; on the *last* byte it MNACKs
+   (releases SDA = high) so the slave releases the bus.
+4. **STOP**: SCL high while SDA low, then SDA rises with SCL still high.
 
-For a **write** transaction (`rw = 0`), the DBIT7..DBIT0 states shift
-`WDATA` MSB-first onto SDA, then the master releases SDA in DACK and
-samples the slave's ACK into `STATUS.data_ack`.
+`o_scl` idles high (`CPOL = 1` for I2C). Both SCL and SDA are open-drain
+at the boundary; the master pulls each low via `oen = 0` and releases
+via `oen = 1`. **Clock stretching** is honoured by the SCL divider: if
+the slave holds SCL low after the master has released it, the divider
+pauses (`w_scl_match` gating) and the FSM sits in the current state
+until the slave lets the line rise.
 
-For a **read** transaction (`rw = 1`), the master keeps SDA released
-during DBIT7..DBIT0 and captures `i_sda_in` on each SCL rising edge
-into `RDATA[7:0]` (MSB-first). DACK is a master-NACK (MNACK = SDA
-released = high), terminating the read; `STATUS.data_ack` is `1` in
-this case.
-
-`o_scl` idles high and pulses 8 times for the address byte, once for
-AACK, 8 times for the data byte, and once for DACK. STOP is signalled
-by SDA rising while SCL is high after DACK.
+The `STATUS.bus_err` flag is set if SDA stays low for `STRETCH_TO` AXI
+cycles after the master has attempted to release it at the STOP-rising
+step — the canonical "stuck slave" condition. `CTRL.recover` triggers a
+9-pulse SCL + STOP sequence (with SDA released throughout) which is the
+standard way to free a slave that may have been mid-transaction when
+the master / SoC reset; it also clears `STATUS.bus_err`.
 
 ### 6.4 Reset
 
 `i_rstn` is **active-low asynchronous**. All register state, AXI
-handshake outputs, the start-request latch, and the master's FSM /
-SCL divider reset. `o_scl` and `o_sda_oen` reset high (SCL idle high,
-SDA released → bus high via the pull-up). `STATUS` resets to all
-zeros (busy=0, both ACK flags = 0 / "no error").
+handshake outputs, the start-request and recover-request latches, the
+TX/RX FIFO pointers, and the master's FSM / SCL divider / stretch
+counter reset. `o_scl_oen` and `o_sda_oen` reset to 1 (both lines
+released; bus high via the pull-ups). `STATUS` resets to all zeros.
 
 ---
 
@@ -394,8 +430,11 @@ zeros (busy=0, both ACK flags = 0 / "no error").
 | `hvl/axim_i2c_tb.sv` | **Complete** | Directed self-checking AXI4-Lite testbench |
 
 The testbench drives the AXI-Lite slave port for register access, runs
-a software-style I2C bus monitor (snoops SDA on every SCL rising edge),
-and includes a **fake slave** task (`slave_response`) that
+a per-bit I2C bus monitor (records every byte on the wire, tracks
+START / repeated-START / STOP events), can hold SCL or SDA low via
+side-driver flags (`slave_drive_scl` / `slave_drive_sda`) for the
+stretching / bus-error tests, and includes a **fake slave** task
+(`slave_response`) that
 independently controls SDA: it can ACK or NACK each phase and drive a
 caller-specified byte onto SDA during a read.
 
@@ -403,19 +442,25 @@ caller-specified byte onto SDA during a read.
 
 | Test | Description |
 |------|-------------|
-| **T1**  | Reset — `STATUS = 0`, `SCL = 1`, `SDA = 1` (pull-up released) |
+| **T1**  | Reset — `STATUS = 0`, `SCL = 1`, `SDA = 1` (pull-ups released) |
 | **T2**  | `DEV_ADDR` write / read-back round-trip |
-| **T3**  | `WDATA` write / read-back round-trip |
-| **T4**  | `CTRL.rw` write / read-back round-trip; `CTRL.start` reads back as 0 |
-| **T5**  | I2C WRITE transaction: program `DEV_ADDR=0x50`, `WDATA=0xA5`; slave ACKs both phases; verify monitor sees address `0x50`, R/W=0, data `0xA5`, and `STATUS.addr_ack = STATUS.data_ack = 0` |
-| **T6**  | I2C READ transaction: program `DEV_ADDR=0x50`, `CTRL=0x3`; slave ACKs address and drives `0x3C` on SDA; verify `RDATA = 0x3C`, `STATUS.addr_ack = 0`, `STATUS.data_ack = 1` (MNACK) |
-| **T7**  | Slave NACKs the address phase; verify `STATUS.addr_ack = 1` |
-| **T8**  | Read unmapped offset (`0x100`); verify `rresp = SLVERR`, `rdata = 0` |
-| **T9**  | Write unmapped offset (`0x100`); verify `bresp = SLVERR`, `DEV_ADDR` unchanged |
-| **T10** | Write to `RDATA` (mapped RO); verify `bresp = OKAY`, `DEV_ADDR` unchanged |
-| **T11** | Write to `STATUS` (mapped RO); verify `bresp = OKAY`, `DEV_ADDR` unchanged |
-| **T12** | IRQ enabled: pending sets on busy → idle, `o_irq = 1`, IRQ reg reads `0x3`, W1C clears `o_irq` |
-| **T13** | IRQ disabled: pending still latches but `o_irq` stays `0`; enabling later asserts `o_irq` from the sticky pending |
+| **T3**  | `DEV_ADDR` out-of-range write (bit 7 set) — `bresp = SLVERR`; value unchanged |
+| **T4**  | `LEN` write / read-back round-trip |
+| **T5**  | `WDATA` push: write three bytes; verify `STATUS.tx_count = 3` and `WDATA` reads back the last-pushed byte |
+| **T6**  | `CTRL.clear_fifos` clears `tx_count` to 0 |
+| **T7**  | Single-byte WRITE: `TX_LEN=1`, push 1 byte, start; monitor sees `{addr+W, byte}`; both ACK flags = 0 |
+| **T8**  | Multi-byte WRITE: `TX_LEN=3`, push three bytes; monitor captures all three on the wire |
+| **T9**  | Pure READ: `TX_LEN=0, RX_LEN=1`; slave drives `0x7C`; verify `RDATA = 0x7C` |
+| **T10** | Multi-byte READ: `RX_LEN=3`; slave drives 3 bytes; verify all pop from `RDATA` |
+| **T11** | Register-read pattern: `TX_LEN=1, RX_LEN=2`; verify repeated-START + 2-byte read (`mon_start_cnt = 2`); verify both bytes from `RDATA` |
+| **T12** | Clock stretching: slave holds SCL low for 50 AXI cycles mid-transaction; verify master pauses and resumes; transaction still completes |
+| **T13** | Read unmapped offset (`0x100`); verify `rresp = SLVERR`, `rdata = 0` |
+| **T14** | Write unmapped offset (`0x100`); verify `bresp = SLVERR`, `DEV_ADDR` unchanged |
+| **T15** | Write to `RDATA` (mapped RO); verify `bresp = OKAY` |
+| **T16** | Write to `STATUS` (mapped RO); verify `bresp = OKAY` |
+| **T17** | IRQ enabled: pending sets on busy → idle, `o_irq = 1`, W1C clears |
+| **T18** | Bus error: hold SDA low across a transaction; verify `STATUS.bus_err = 1` and `STATUS.busy = 0` after timeout |
+| **T19** | Bus recovery: `CTRL.recover` drives ≥ 9 SCL pulses + STOP; `STATUS.bus_err` clears |
 
 ### 7.3 How to Run
 
@@ -427,7 +472,7 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-A successful run prints `=== SUMMARY: 30 PASS, 0 FAIL ===` followed by
+A successful run prints `=== SUMMARY: 42 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`.
 
 ---
@@ -473,7 +518,8 @@ make yosys-clean      # remove generated artifacts
 ```
 
 Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(default parameters: `A=32`, `D=32`, `SCL_DIV=4`).
+(default parameters: `A=32`, `D=32`, `SCL_DIV=4`, `STRETCH_TO=1024`,
+`FIFO_DEPTH=16`).
 
 ### 9.2 Generic Mapping
 
@@ -481,10 +527,16 @@ Technology-independent cell counts from the default `synth` pass:
 
 | Metric                    | Wrapper (`axim_i2c`) | FSM (`axim_i2c_master`) | Hierarchical total |
 |---------------------------|----------------------|--------------------------|--------------------|
-| Total cells               | 414                  | 475                      | 888                |
+| Total cells               | 2439                 | 1208                     | 3646               |
 | Latches                   | **0**                | **0**                    | **0**              |
 | Inferred memories         | **0**                | **0**                    | **0**              |
 | `check` problems reported | **0**                | **0**                    | **0**              |
+
+The wrapper's cell count is dominated by the two 16x8 register-array
+FIFOs (`r_tx_buf`, `r_rx_buf`) which yosys flattens into 128 individual
+flip-flops apiece plus their per-slot write-enable decoders. Shrinking
+`FIFO_DEPTH` reduces this linearly. The master is dominated by its
+27-state FSM, bit/byte counters, and the stretch-timeout register.
 
 **Yosys notes:**
 
@@ -504,25 +556,24 @@ Technology-independent cell counts from the default `synth` pass:
 
 No known functional issues. Optional enhancements parked for later:
 
-- [ ] **Multi-byte transactions.** Each launched transaction transmits
-      or receives exactly one byte. Real I2C devices typically need
-      register-address + multi-byte reads/writes with repeated-START.
-      Promote `WDATA` to a small TX FIFO + `RDATA` to a small RX FIFO
-      and add a length register.
-- [ ] **Repeated START.** No support today; required for any
-      "register-read" pattern (write reg-addr, repeated START, read
-      data) on most I2C peripherals.
-- [ ] **Clock stretching.** `o_scl` is push-pull. Convert to
-      open-drain (with an `i_scl_in` for stretch detection) and gate
-      the SCL divider on `i_scl_in` so slaves can hold SCL low to
-      pause the master.
-- [ ] **Bus-error detection.** Currently the master cannot recover from
-      a stuck-low SDA (another master or a slave hung mid-byte). Add a
-      bus-recovery sequence (9 SCL pulses + STOP) and a `STATUS.bus_err`
-      flag.
-- [ ] **`DEV_ADDR` range check.** Out-of-range `DEV_ADDR` writes
-      (bits above [6:0]) are silently masked; an explicit range
-      check + SLVERR on bad writes would be safer.
+- [ ] **General-call / 10-bit addressing.** Only 7-bit slave addressing
+      is supported. A configurable 10-bit address mode and a general-
+      call (`0x00`) detector would extend the addressing reach.
+- [ ] **Slave mode.** This is master-only; an SoC that wants to expose
+      I2C registers to an external master needs an i2c_slave companion.
+- [ ] **Multi-master arbitration.** Listening for SDA-drives-against
+      the master during the address phase (arbitration-lost) and
+      backing off cleanly would let `axim_i2c` share a bus with other
+      masters.
+- [ ] **Fast-mode (400 kHz) / Fast-mode-plus (1 MHz) timing.** The
+      master uses a simple half-period-symmetric SCL; real Fast-mode
+      requires tighter setup/hold and the asymmetric tLOW/tHIGH ratios
+      that Fast-mode-plus mandates.
+- [ ] **DMA / streaming interface.** For long-running multi-byte
+      transactions, polling `STATUS.tx_count` / `rx_count` and writing
+      `WDATA` / reading `RDATA` from a CPU is inefficient. A
+      sideband AXI-Stream interface to/from the FIFOs would let a DMA
+      engine feed the master directly.
 - [ ] **Place-and-route timing in the flow.** Add a `make pnr-ice40`
       target that runs `nextpnr-ice40` + `icetime` after
       `yosys-synth`, and a `make pnr-xilinx` target that drives Vivado
@@ -540,6 +591,7 @@ hash after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| _pending_  | _TBD_     | **Feature work: items 1-5 of the TODO list.** Refactored the master FSM around a `(TX_LEN, RX_LEN)` byte-count interface with TX/RX FIFOs (default 16 bytes) and added a repeated-START sequence so a single launched transaction can do `CMD+ADR+DATA`-style register reads. Converted SCL to open-drain at the boundary (`io_scl` with internal `o_scl_oen` / `i_scl_in`); the SCL divider now pauses while the slave holds SCL low (clock-stretching). Added a stuck-low-SDA timeout at the STOP-rising step (`STATUS.bus_err`) and a `CTRL.recover` command that drives 9 SCL pulses + STOP to free a stuck slave. Added `DEV_ADDR` range check returning SLVERR on bit 7 set. New `LEN` register (TX_LEN, RX_LEN); expanded `STATUS` (bus_err, tx_count, rx_count); expanded `CTRL` (start, clear_fifos, recover). Direction is now implicit from the lengths instead of a `CTRL.rw` bit. TB extended to 19 directed tests / 42 checks including multi-byte writes / reads, register-read with repeated-START, clock stretching, bus-error detection, and recovery sequence. RDL / README §3 / §4 / §5 / §6 / §7 / §9 / §10 updated. | • Item 1: Multi-byte transactions <br>• Item 2: Repeated-START <br>• Item 3: Clock stretching <br>• Item 4: Bus-error detection + recovery <br>• Item 5: DEV_ADDR range check |
 | _pending_  | _TBD_     | **Bring unit up to axim_gpio / axim_spi parity.** Renamed `axim_i2_c_master.{sv,_tb.sv,_filelist.mk}` → `axim_i2c{_master.sv,_tb.sv,_filelist.mk}` per the unit-naming convention; split the original monolithic AXI+I2C module into a clean `axim_i2c.sv` AXI-Lite slave wrapper (DEV_ADDR / WDATA / RDATA / CTRL / STATUS / IRQ register file, SLVERR on unmapped offsets) and a `axim_i2c_master.sv` controller-interface FSM with async-reset, ACK-flag capture, READ support (master MNACK + per-bit MISO capture), and open-drain SDA decomposed into `o_sda_oen` / `i_sda_in`. Added `rdl/axim_i2c.rdl` source-of-truth and `make rdl-*` PeakRDL projection targets. Added `syn/synth.ys` and `make yosys-synth` flow. Rewrote the testbench as a 13-step / 30-check directed AXI-Lite TB with an I2C bus monitor and a fake-slave responder (ACK / NACK / drive read data). README rewritten to follow the [README_STANDARD](../../../doc/README_STANDARD.md) template. | • Module name `axim_i2_c_master` had a stray underscore that broke the unit-naming convention <br>• AXI-Lite slave and I2C FSM were in a single file with no clean separation <br>• `I2C_ADDR` was a compile-time parameter, not a register — software couldn't target multiple slaves <br>• Read direction was unimplemented (FSM only ran the write path) <br>• No ACK/NACK capture or status reporting <br>• README claimed "completeness uncertain", testbench was minimal write-only check |
 | 2026-05-08 | _initial_ | Initial `axim_i2_c_master.sv` AXI4-Lite-to-I2C bridge (write-only, fixed device address). Directed TB confirms 9 PASS / 0 FAIL on a single hard-coded write transaction. | _n/a_ |
 
