@@ -13,11 +13,11 @@ translating AXI4 write and read transactions into FIFO push/pop operations.
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/axim_to_fifo.sv` | `axim_to_fifo` | **Present** (completeness uncertain) |
+| `hdl/axim_fifo.sv` | `axim_fifo` | **Present** (completeness uncertain) |
 
 ---
 
-## Module: `axim_to_fifo`
+## Module: `axim_fifo`
 
 ### Parameters
 
