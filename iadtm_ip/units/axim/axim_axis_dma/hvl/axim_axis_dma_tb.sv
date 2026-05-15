@@ -3,20 +3,20 @@
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  axim_to_axis_dma_tb
-// Description:  UVM Testbench Top for axim_to_axis_dma.
+// Module Name:  axim_axis_dma_tb
+// Description:  UVM Testbench Top for axim_axis_dma.
 //               Instantiates:
 //               - Dual clocks (AXI-MM 250 MHz, AXI-Stream 100 MHz)
 //               - Behavioral AXI Read Slave Memory (responds to DUT's read requests)
-//               - DUT (axim_to_axis_dma)
+//               - DUT (axim_axis_dma)
 //               - UVM Interface
 //               - uvm_config_db setup and run_test
 //-----------------------------------------------------------------------------
 import uvm_pkg::*;
 `include "uvm_macros.svh"
-import axim_to_axis_dma_hvl_pkg::*;
+import axim_axis_dma_hvl_pkg::*;
 
-module axim_to_axis_dma_tb();
+module axim_axis_dma_tb();
 
     //-----------------------------------------------------------------------------------
     // Local Parameters
@@ -46,7 +46,7 @@ module axim_to_axis_dma_tb();
     //-----------------------------------------------------------------------------------
     // Interface
     //-----------------------------------------------------------------------------------
-    axim_to_axis_dma_interface
+    axim_axis_dma_interface
     #(  .AXA        ( AXA       ),
         .AXD        ( AXD       ),
         .AXL        ( AXL       ),
@@ -126,7 +126,7 @@ module axim_to_axis_dma_tb();
     //-----------------------------------------------------------------------------------
     // DUT Instance
     //-----------------------------------------------------------------------------------
-    axim_to_axis_dma
+    axim_axis_dma
     #(  //-----------------------------------------//-----------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//-----------------------------------
@@ -192,21 +192,21 @@ module axim_to_axis_dma_tb();
     // UVM Configuration and Test Launch
     //-----------------------------------------------------------------------------------
     initial begin
-        axim_to_axis_dma_config dma_cfg;
+        axim_axis_dma_config dma_cfg;
 
-        $dumpfile("axim_to_axis_dma.vcd");
-        $dumpvars(0, axim_to_axis_dma_tb);
+        $dumpfile("axim_axis_dma.vcd");
+        $dumpvars(0, axim_axis_dma_tb);
         $dumpon;
 
         // Create configuration object
-        dma_cfg = axim_to_axis_dma_config::type_id::create("dma_cfg");
+        dma_cfg = axim_axis_dma_config::type_id::create("dma_cfg");
         dma_cfg.is_active = UVM_ACTIVE;
 
         // Set virtual interface for all UVM components
-        uvm_config_db#(virtual axim_to_axis_dma_interface)::set(null, "*", "dma_intf", intf);
+        uvm_config_db#(virtual axim_axis_dma_interface)::set(null, "*", "dma_intf", intf);
 
         // Set configuration object for all UVM components
-        uvm_config_db#(axim_to_axis_dma_config)::set(null, "*", "dma_cfg", dma_cfg);
+        uvm_config_db#(axim_axis_dma_config)::set(null, "*", "dma_cfg", dma_cfg);
 
         // Initialize backdoor memory to zero
         for (int i = 0; i < MEM_DEPTH; i++) begin
@@ -214,7 +214,7 @@ module axim_to_axis_dma_tb();
         end
 
         // Launch UVM test
-        run_test("axim_to_axis_dma_test");
+        run_test("axim_axis_dma_test");
     end
 
     // UVM pass/fail summary
@@ -222,11 +222,11 @@ module axim_to_axis_dma_tb();
         uvm_report_server svr = uvm_report_server::get_server();
         int unsigned n_err = svr.get_severity_count(UVM_ERROR);
         int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
-        $display("[axim_to_axis_dma_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
+        $display("[axim_axis_dma_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
         if (n_err + n_fat == 0)
-            $display("[axim_to_axis_dma_tb] SIMULATION PASS");
+            $display("[axim_axis_dma_tb] SIMULATION PASS");
         else
-            $display("[axim_to_axis_dma_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+            $display("[axim_axis_dma_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
     end : UVM_FINAL_REPORT
 
-endmodule : axim_to_axis_dma_tb
+endmodule : axim_axis_dma_tb

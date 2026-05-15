@@ -1,9 +1,9 @@
 //---------------------------------------------------------------------------------------
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// File:        axim_to_fifo_tb.sv
-// Module:      axim_to_fifo_tb
-// Description: Directed self-checking testbench for axim_to_fifo.
+// File:        axim_fifo_tb.sv
+// Module:      axim_fifo_tb
+// Description: Directed self-checking testbench for axim_fifo.
 //              Instantiates axim_bram as the AXI slave memory and uses a
 //              simple behavioral FIFO model (in this file) as the downstream
 //              FIFO.  Pre-loads BRAM memory directly, triggers a DMA read burst,
@@ -78,7 +78,7 @@ endmodule
 //=======================================================================================
 // Top-level testbench
 //=======================================================================================
-module axim_to_fifo_tb;
+module axim_fifo_tb;
 
     //-----------------------------------------------------------------------------------
     // Parameters
@@ -169,9 +169,9 @@ module axim_to_fifo_tb;
     end
 
     //-----------------------------------------------------------------------------------
-    // DUT: axim_to_fifo
+    // DUT: axim_fifo
     //-----------------------------------------------------------------------------------
-    axim_to_fifo
+    axim_fifo
     #(  .AXI ( AXI ),
         .AXA ( AXA ),
         .AXL ( AXL ),
@@ -290,8 +290,8 @@ module axim_to_fifo_tb;
     integer i;
 
     initial begin : STIMULUS
-        $dumpfile("axim_to_fifo.vcd");
-        $dumpvars(0, axim_to_fifo_tb);
+        $dumpfile("axim_fifo.vcd");
+        $dumpvars(0, axim_fifo_tb);
 
         axi_rstn = 1'b0;
         repeat(20) @(posedge axi_clk);
@@ -358,5 +358,5 @@ module axim_to_fifo_tb;
         $finish;
     end
 
-endmodule : axim_to_fifo_tb
+endmodule : axim_fifo_tb
 `default_nettype wire
