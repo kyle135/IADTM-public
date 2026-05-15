@@ -1,0 +1,36 @@
+// SystemRDL 2.0 description of the axim_bram memory window.
+//
+// Unlike a register-mapped peripheral (axim_gpio, axim_spi) this unit exposes a
+// single linearly-addressed memory block. The map below uses the `mem`
+// construct so PeakRDL projects it as a memory region (not a register file) in
+// IP-XACT / C-header output.
+//
+// Compile examples (with PeakRDL installed):
+//   peakrdl c-header axim_bram.rdl -o bram_regs.h
+//   peakrdl html     axim_bram.rdl -o docs/
+//   peakrdl ipxact   axim_bram.rdl -o ../ipxact/memoryMap.xml
+
+addrmap axim_bram {
+    name = "AXI-Lite BRAM Window";
+    desc = "Linearly-addressed block-RAM memory window exposed over an AXI4-Lite
+            slave port. DEPTH words of D-bit width, addressable on D/8-byte
+            boundaries. Out-of-range accesses return AXI_RESP_SLVERR.";
+
+    default regwidth   = 32;
+    default accesswidth = 32;
+
+    // -----------------------------------------------------------------
+    // 0x0000_0000  BRAM window
+    //   DEPTH = 4096 words, memwidth = 32 bits -> 16 KiB.
+    //   Change DEPTH/memwidth here and in axim_bram.sv together; this
+    //   file is the source of truth for the IP-XACT memoryMap.
+    // -----------------------------------------------------------------
+    external mem {
+        name = "BRAM";
+        desc = "Block-RAM contents. R/W per-byte-strobe writes; sync read.";
+        mementries = 4096;
+        memwidth   = 32;
+        sw         = rw;
+    } BRAM @ 0x0000_0000;
+
+};

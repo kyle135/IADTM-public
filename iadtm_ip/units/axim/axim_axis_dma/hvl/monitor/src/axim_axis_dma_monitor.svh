@@ -1,33 +1,33 @@
-`ifndef __AXIM_TO_AXIS_DMA_MONITOR__SVH
-    `define __AXIM_TO_AXIS_DMA_MONITOR__SVH
+`ifndef __AXIM_AXIS_DMA_MONITOR__SVH
+    `define __AXIM_AXIS_DMA_MONITOR__SVH
 //-----------------------------------------------------------------------------
 // Licensing:    It's All Digital To Me © 2025 by Kyle D. Gilsdorf is licensed
 //               under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  axim_to_axis_dma_monitor
-// Description:  UVM Monitor for axim_to_axis_dma testbench.
+// Module Name:  axim_axis_dma_monitor
+// Description:  UVM Monitor for axim_axis_dma testbench.
 //               Operates in two clock domains:
 //               1. AXI-MM domain: Detects DMA start commands → drv_ap (to Predictor)
 //               2. AXI-Stream domain: Captures output data beats → mon_ap (to ScoreBoard)
 //               Ordering: drv_ap fires before mon_ap due to pipeline latency.
 //-----------------------------------------------------------------------------
-class axim_to_axis_dma_monitor extends uvm_monitor;
-    typedef axim_to_axis_dma_monitor this_type_t;
-    `uvm_component_utils(axim_to_axis_dma_monitor)
+class axim_axis_dma_monitor extends uvm_monitor;
+    typedef axim_axis_dma_monitor this_type_t;
+    `uvm_component_utils(axim_axis_dma_monitor)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual axim_to_axis_dma_interface                       dma_intf;
-    axim_to_axis_dma_config                                  dma_cfg;
-    uvm_analysis_port #(axim_to_axis_dma_sequence_item)       drv_ap;
-    uvm_analysis_port #(axim_to_axis_dma_sequence_item)       mon_ap;
+    virtual axim_axis_dma_interface                       dma_intf;
+    axim_axis_dma_config                                  dma_cfg;
+    uvm_analysis_port #(axim_axis_dma_sequence_item)       drv_ap;
+    uvm_analysis_port #(axim_axis_dma_sequence_item)       mon_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "axim_to_axis_dma_monitor", uvm_component parent);
+    function new(string name = "axim_axis_dma_monitor", uvm_component parent);
         super.new(name, parent);
         drv_ap = new("drv_ap", this);
         mon_ap = new("mon_ap", this);
@@ -36,10 +36,10 @@ class axim_to_axis_dma_monitor extends uvm_monitor;
     function void build_phase(uvm_phase phase);
     begin
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual axim_to_axis_dma_interface)::get(this, "", "dma_intf", dma_intf))
-            `uvm_fatal("axim_to_axis_dma_monitor", {"Virtual interface must be set for ", get_full_name(), ".dma_intf"});
-        if (!uvm_config_db#(axim_to_axis_dma_config)::get(this, "", "dma_cfg", dma_cfg))
-            `uvm_fatal("axim_to_axis_dma_monitor", {"Configuration object must be set for ", get_full_name(), ".dma_cfg"});
+        if (!uvm_config_db#(virtual axim_axis_dma_interface)::get(this, "", "dma_intf", dma_intf))
+            `uvm_fatal("axim_axis_dma_monitor", {"Virtual interface must be set for ", get_full_name(), ".dma_intf"});
+        if (!uvm_config_db#(axim_axis_dma_config)::get(this, "", "dma_cfg", dma_cfg))
+            `uvm_fatal("axim_axis_dma_monitor", {"Configuration object must be set for ", get_full_name(), ".dma_cfg"});
     end
     endfunction : build_phase
 
@@ -60,16 +60,16 @@ class axim_to_axis_dma_monitor extends uvm_monitor;
     // the DMA command parameters (addr, length) and sends to Predictor.
     //-------------------------------------------------------------------------
     virtual task monitor_dma_control();
-        axim_to_axis_dma_sequence_item cmd_item;
+        axim_axis_dma_sequence_item cmd_item;
         forever begin
             @(posedge dma_intf.axim_clk);
             #1;
             if (dma_intf.read_start && !dma_intf.read_busy) begin
-                cmd_item = axim_to_axis_dma_sequence_item::type_id::create("cmd_item");
-                cmd_item.kind   = axim_to_axis_dma_sequence_item::DMA_CMD;
+                cmd_item = axim_axis_dma_sequence_item::type_id::create("cmd_item");
+                cmd_item.kind   = axim_axis_dma_sequence_item::DMA_CMD;
                 cmd_item.addr   = dma_intf.read_addr;
                 cmd_item.length = dma_intf.read_length;
-                `uvm_info("axim_to_axis_dma_monitor",
+                `uvm_info("axim_axis_dma_monitor",
                     $sformatf("DMA CMD detected: addr=0x%08X length=%0d", cmd_item.addr, cmd_item.length), UVM_MEDIUM)
                 drv_ap.write(cmd_item);
             end
@@ -83,14 +83,14 @@ class axim_to_axis_dma_monitor extends uvm_monitor;
     // axis_clk. Each beat is sent to the ScoreBoard for comparison.
     //-------------------------------------------------------------------------
     virtual task monitor_axis_output();
-        axim_to_axis_dma_sequence_item beat_item;
+        axim_axis_dma_sequence_item beat_item;
         int unsigned beat_cnt = 0;
         forever begin
             @(posedge dma_intf.axis_clk);
             #1;
             if (dma_intf.tvalid && dma_intf.tready) begin
-                beat_item = axim_to_axis_dma_sequence_item::type_id::create("beat_item");
-                beat_item.kind       = axim_to_axis_dma_sequence_item::AXIS_BEAT;
+                beat_item = axim_axis_dma_sequence_item::type_id::create("beat_item");
+                beat_item.kind       = axim_axis_dma_sequence_item::AXIS_BEAT;
                 beat_item.data       = dma_intf.tdata;
                 beat_item.beat_index = beat_cnt;
                 beat_cnt++;
@@ -99,5 +99,5 @@ class axim_to_axis_dma_monitor extends uvm_monitor;
         end
     endtask : monitor_axis_output
 
-endclass : axim_to_axis_dma_monitor
-`endif // __AXIM_TO_AXIS_DMA_MONITOR__SVH
+endclass : axim_axis_dma_monitor
+`endif // __AXIM_AXIS_DMA_MONITOR__SVH

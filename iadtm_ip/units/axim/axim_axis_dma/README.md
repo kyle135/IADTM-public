@@ -1,10 +1,10 @@
-# axim_to_axis_dma
+# axim_axis_dma
 
 > AXI4 Memory-Mapped to AXI-Stream DMA Bridge
 
 ## Overview
 
-The **axim_to_axis_dma** module implements a DMA-style bridge that reads data from an AXI4 Memory-Mapped (AXI-MM) slave via burst read transactions and streams the data out through an AXI-Stream (AXIS) master interface. An asynchronous FIFO provides clock-domain crossing (CDC) between the AXI-MM read domain and the AXI-Stream output domain. Timing-optimization buffer stages are inserted on both sides of the FIFO.
+The **axim_axis_dma** module implements a DMA-style bridge that reads data from an AXI4 Memory-Mapped (AXI-MM) slave via burst read transactions and streams the data out through an AXI-Stream (AXIS) master interface. An asynchronous FIFO provides clock-domain crossing (CDC) between the AXI-MM read domain and the AXI-Stream output domain. Timing-optimization buffer stages are inserted on both sides of the FIFO.
 
 ---
 
@@ -16,7 +16,7 @@ The **axim_to_axis_dma** module implements a DMA-style bridge that reads data fr
 graph LR
     subgraph "AXI-MM Clock Domain (axim_clk)"
         CTRL["DMA Control<br/>addr / length / start<br/>busy / done"]
-        ATF["axim_to_fifo<br/>(3-State FSM)"]
+        ATF["axim_fifo<br/>(3-State FSM)"]
         FWB["FIFO_Write_Buffer<br/>(Timing Buffer)"]
     end
 
@@ -45,7 +45,7 @@ graph LR
 ```mermaid
 sequenceDiagram
     participant Host as Host / CPU
-    participant DMA as axim_to_axis_dma
+    participant DMA as axim_axis_dma
     participant MEM as AXI Slave Memory
     participant FIFO as Async FIFO (CDC)
     participant AXIS as AXI-Stream Consumer
@@ -65,7 +65,7 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant FSM as axim_to_fifo FSM
+    participant FSM as axim_fifo FSM
     participant AR as AR Channel
     participant R as R Channel
     participant FIFO as FIFO Write Port
@@ -93,9 +93,9 @@ sequenceDiagram
 
 ```mermaid
 graph TD
-    TOP["axim_to_axis_dma"]
+    TOP["axim_axis_dma"]
 
-    TOP --> ATF["u_AXIM_To_FIFO<br/>axim_to_fifo"]
+    TOP --> ATF["u_AXIM_To_FIFO<br/>axim_fifo"]
     TOP --> FWB["u_FIFO_Write_Buffer<br/>FIFO_Write_Buffer"]
     TOP --> AF["u_AsynchronousFIFO<br/>AsynchronousFIFO"]
     TOP --> FRB["u_FIFO_Read_Buffer<br/>FIFO_Read_Buffer"]
@@ -113,7 +113,7 @@ graph TD
 
 | Instance | Module | Domain | Description |
 |---|---|---|---|
-| `u_AXIM_To_FIFO` | `axim_to_fifo` | `axim_clk` | 3-State FSM (RESET → IDLE → DATA). Issues AXI4 read bursts, writes received data to FIFO. |
+| `u_AXIM_To_FIFO` | `axim_fifo` | `axim_clk` | 3-State FSM (RESET → IDLE → DATA). Issues AXI4 read bursts, writes received data to FIFO. |
 | `u_FIFO_Write_Buffer` | `FIFO_Write_Buffer` | `axim_clk` | Circular buffer (depth=2) for FIFO write-side timing optimization. |
 | `u_AsynchronousFIFO` | `AsynchronousFIFO` | CDC | Gray-code pointer CDC FIFO. Depth = `AXSAMPLE` (default 8192). |
 | `u_FIFO_Read_Buffer` | `FIFO_Read_Buffer` | `axis_clk` | Circular buffer (depth=2) for FIFO read-side timing optimization. |
@@ -198,11 +198,11 @@ graph TD
 ```mermaid
 graph TD
     subgraph "UVM Test"
-        TEST["axim_to_axis_dma_test"]
+        TEST["axim_axis_dma_test"]
     end
 
     subgraph "UVM Environment"
-        ENV["axim_to_axis_dma_environment"]
+        ENV["axim_axis_dma_environment"]
 
         subgraph "Agent (UVM_ACTIVE)"
             SEQ["Sequencer"]
@@ -217,7 +217,7 @@ graph TD
     subgraph "TB Top"
         INTF["Interface<br/>(backdoor_mem[])"]
         SLAVE["Behavioral<br/>AXI Read Slave"]
-        DUT["axim_to_axis_dma<br/>(DUT)"]
+        DUT["axim_axis_dma<br/>(DUT)"]
     end
 
     TEST --> ENV
@@ -245,19 +245,19 @@ graph TD
 
 | Component | File | Description |
 |---|---|---|
-| **Interface** | `hvl/interface/src/axim_to_axis_dma_interface.sv` | Dual-clock interface with `backdoor_mem[]` array for AXI slave model and predictor access. Contains drive/capture tasks. |
-| **SequenceItem** | `hvl/sequence_items/src/axim_to_axis_dma_sequence_item.svh` | Dual-purpose item (`DMA_CMD` or `AXIS_BEAT`) with full UVM field automation. |
-| **Config** | `hvl/config/src/axim_to_axis_dma_config.svh` | Configuration object with `is_active` field. |
-| **Sequencer** | `hvl/sequencer/src/axim_to_axis_dma_sequencer.svh` | Standard `uvm_sequencer` parameterized with the sequence item type. |
-| **Driver** | `hvl/driver/src/axim_to_axis_dma_driver.svh` | Preloads `backdoor_mem`, drives DMA control signals, waits for `read_done`. |
-| **Monitor** | `hvl/monitor/src/axim_to_axis_dma_monitor.svh` | Two concurrent threads: DMA control (axim_clk) and AXIS beats (axis_clk). |
-| **Agent** | `hvl/agent/src/axim_to_axis_dma_agent.svh` | Standard agent: Monitor always active; Sequencer + Driver when `UVM_ACTIVE`. |
-| **Predictor** | `hvl/predictor/src/axim_to_axis_dma_predictor.svh` | Golden model reading `backdoor_mem[]` to generate expected AXIS beat items. |
-| **ScoreBoard** | `hvl/score_board/src/axim_to_axis_dma_score_board.svh` | Queue-based comparison with `check_phase` for unmatched items. |
-| **Environment** | `hvl/environment/src/axim_to_axis_dma_environment.svh` | Connects Monitor → Predictor → ScoreBoard. |
-| **Test** | `hvl/test/src/axim_to_axis_dma_test.svh` | Creates environment, starts master sequence. |
-| **HVL Package** | `hvl/axim_to_axis_dma_hvl_pkg.sv` | Package with parameters and ordered includes. |
-| **TB Top** | `hvl/axim_to_axis_dma_tb.sv` | Top-level module with behavioral AXI slave, DUT, clocks, and `run_test()`. |
+| **Interface** | `hvl/interface/src/axim_axis_dma_interface.sv` | Dual-clock interface with `backdoor_mem[]` array for AXI slave model and predictor access. Contains drive/capture tasks. |
+| **SequenceItem** | `hvl/sequence_items/src/axim_axis_dma_sequence_item.svh` | Dual-purpose item (`DMA_CMD` or `AXIS_BEAT`) with full UVM field automation. |
+| **Config** | `hvl/config/src/axim_axis_dma_config.svh` | Configuration object with `is_active` field. |
+| **Sequencer** | `hvl/sequencer/src/axim_axis_dma_sequencer.svh` | Standard `uvm_sequencer` parameterized with the sequence item type. |
+| **Driver** | `hvl/driver/src/axim_axis_dma_driver.svh` | Preloads `backdoor_mem`, drives DMA control signals, waits for `read_done`. |
+| **Monitor** | `hvl/monitor/src/axim_axis_dma_monitor.svh` | Two concurrent threads: DMA control (axim_clk) and AXIS beats (axis_clk). |
+| **Agent** | `hvl/agent/src/axim_axis_dma_agent.svh` | Standard agent: Monitor always active; Sequencer + Driver when `UVM_ACTIVE`. |
+| **Predictor** | `hvl/predictor/src/axim_axis_dma_predictor.svh` | Golden model reading `backdoor_mem[]` to generate expected AXIS beat items. |
+| **ScoreBoard** | `hvl/score_board/src/axim_axis_dma_score_board.svh` | Queue-based comparison with `check_phase` for unmatched items. |
+| **Environment** | `hvl/environment/src/axim_axis_dma_environment.svh` | Connects Monitor → Predictor → ScoreBoard. |
+| **Test** | `hvl/test/src/axim_axis_dma_test.svh` | Creates environment, starts master sequence. |
+| **HVL Package** | `hvl/axim_axis_dma_hvl_pkg.sv` | Package with parameters and ordered includes. |
+| **TB Top** | `hvl/axim_axis_dma_tb.sv` | Top-level module with behavioral AXI slave, DUT, clocks, and `run_test()`. |
 
 ### Verification Data Flow
 
@@ -298,7 +298,7 @@ flowchart LR
 ```mermaid
 graph LR
     subgraph "axim_clk (250 MHz, 4ns period)"
-        A1["axim_to_fifo"]
+        A1["axim_fifo"]
         A2["FIFO_Write_Buffer"]
     end
 
@@ -322,9 +322,9 @@ The following issues were identified and corrected in the RTL:
 
 | # | File | Issue | Fix |
 |---|---|---|---|
-| 1 | `axim_to_axis_dma.sv` | `m_axim_read_addr` port declared as `[31:0]` (hardcoded) | Changed to `[AXA-1:0]` for proper parameterization |
-| 2 | `axim_to_axis_dma.sv` | `FIFO_Write_Buffer` instantiation used `.AXD(64)` (hardcoded) | Changed to `.AXD(AXD)` to propagate the parameter |
-| 3 | `axim_to_axis_dma.sv` | `FIFO_Read_Buffer` instantiation used `.AXD(64)` (hardcoded) | Changed to `.AXD(AXD)` to propagate the parameter |
+| 1 | `axim_axis_dma.sv` | `m_axim_read_addr` port declared as `[31:0]` (hardcoded) | Changed to `[AXA-1:0]` for proper parameterization |
+| 2 | `axim_axis_dma.sv` | `FIFO_Write_Buffer` instantiation used `.AXD(64)` (hardcoded) | Changed to `.AXD(AXD)` to propagate the parameter |
+| 3 | `axim_axis_dma.sv` | `FIFO_Read_Buffer` instantiation used `.AXD(64)` (hardcoded) | Changed to `.AXD(AXD)` to propagate the parameter |
 
 ---
 
@@ -334,39 +334,39 @@ The following issues were identified and corrected in the RTL:
 axim_axis_dma/
 ├── README.md                                      ← This file
 ├── hdl/
-│   └── axim_to_axis_dma.sv                       ← RTL source (top-level)
+│   └── axim_axis_dma.sv                       ← RTL source (top-level)
 ├── hvl/
-│   ├── axim_to_axis_dma_hvl_pkg.sv               ← UVM package
-│   ├── axim_to_axis_dma_tb.sv                     ← Testbench top
+│   ├── axim_axis_dma_hvl_pkg.sv               ← UVM package
+│   ├── axim_axis_dma_tb.sv                     ← Testbench top
 │   ├── Agent/src/
-│   │   └── axim_to_axis_dma_agent.svh
+│   │   └── axim_axis_dma_agent.svh
 │   ├── Config/src/
-│   │   └── axim_to_axis_dma_config.svh
+│   │   └── axim_axis_dma_config.svh
 │   ├── Driver/src/
-│   │   └── axim_to_axis_dma_driver.svh
+│   │   └── axim_axis_dma_driver.svh
 │   ├── Environment/src/
-│   │   └── axim_to_axis_dma_environment.svh
+│   │   └── axim_axis_dma_environment.svh
 │   ├── Interface/src/
-│   │   └── axim_to_axis_dma_interface.sv
+│   │   └── axim_axis_dma_interface.sv
 │   ├── Monitor/src/
-│   │   └── axim_to_axis_dma_monitor.svh
+│   │   └── axim_axis_dma_monitor.svh
 │   ├── Predictor/src/
-│   │   └── axim_to_axis_dma_predictor.svh
+│   │   └── axim_axis_dma_predictor.svh
 │   ├── ScoreBoard/src/
-│   │   └── axim_to_axis_dma_score_board.svh
+│   │   └── axim_axis_dma_score_board.svh
 │   ├── Sequence/src/
-│   │   ├── axim_to_axis_dma_sequence.svh
-│   │   ├── axim_to_axis_dma_sequence_back_to_back.svh
-│   │   ├── axim_to_axis_dma_sequence_random.svh
-│   │   └── axim_to_axis_dma_sequence_single_burst.svh
+│   │   ├── axim_axis_dma_sequence.svh
+│   │   ├── axim_axis_dma_sequence_back_to_back.svh
+│   │   ├── axim_axis_dma_sequence_random.svh
+│   │   └── axim_axis_dma_sequence_single_burst.svh
 │   ├── SequenceItems/src/
-│   │   └── axim_to_axis_dma_sequence_item.svh
+│   │   └── axim_axis_dma_sequence_item.svh
 │   ├── Sequencer/src/
-│   │   └── axim_to_axis_dma_sequencer.svh
+│   │   └── axim_axis_dma_sequencer.svh
 │   └── Test/src/
-│       └── axim_to_axis_dma_test.svh
+│       └── axim_axis_dma_test.svh
 └── inc/
-    └── axim_to_axis_dma_filelist.mk               ← Build file list
+    └── axim_axis_dma_filelist.mk               ← Build file list
 ```
 
 ---
@@ -375,9 +375,9 @@ axim_axis_dma/
 
 | Module | Observation | Impact |
 |---|---|---|
-| `axim_to_fifo` | Uses blocking assignments (`=`) in sequential block for `m_axim_rready`, `fifo_wdata`, `fifo_wena` during `AXI_READ_RESET` state | May cause simulation-synthesis mismatch in edge cases |
-| `axim_to_fifo` | `m_axim_rready` is not deasserted when `fifo_full` is high during `AXI_READ_DATA` state | Potential data loss if FIFO backpressures during an active burst |
-| `axim_to_fifo` | FSM transitions through `AXI_READ_RESET` (8 cycles) after every burst | Intentional — designed for Xilinx AXI IP compatibility |
+| `axim_fifo` | Uses blocking assignments (`=`) in sequential block for `m_axim_rready`, `fifo_wdata`, `fifo_wena` during `AXI_READ_RESET` state | May cause simulation-synthesis mismatch in edge cases |
+| `axim_fifo` | `m_axim_rready` is not deasserted when `fifo_full` is high during `AXI_READ_DATA` state | Potential data loss if FIFO backpressures during an active burst |
+| `axim_fifo` | FSM transitions through `AXI_READ_RESET` (8 cycles) after every burst | Intentional — designed for Xilinx AXI IP compatibility |
 
 ---
 
