@@ -1,0 +1,142 @@
+// SystemRDL 2.0 description of the axim_i2c register map.
+//
+// Compile examples (with PeakRDL installed):
+//   peakrdl regblock axim_i2c.rdl -o ../hdl/axim_i2c_regs.sv --cpuif axi4-lite
+//   peakrdl c-header axim_i2c.rdl -o axim_i2c_regs.h
+//   peakrdl html     axim_i2c.rdl -o docs/
+//   peakrdl ipxact   axim_i2c.rdl -o ../ipxact/memoryMap.xml
+
+addrmap axim_i2c {
+    name = "AXI-Lite I2C Master Controller";
+    desc = "Memory-mapped wrapper around axim_i2c_master. Six 32-bit
+            registers program the device address, write data, and
+            direction, launch a single-byte transaction, expose the
+            captured read byte and ACK flags, and provide a sticky
+            interrupt on transaction completion. All registers are
+            32 bits wide; reserved upper bits read as zero.";
+
+    default regwidth    = 32;
+    default accesswidth = 32;
+    default sw          = rw;
+    default hw          = r;
+
+    // -----------------------------------------------------------------
+    // 0x00  DEV_ADDR -- 7-bit I2C device address
+    // -----------------------------------------------------------------
+    reg {
+        name = "DEV_ADDR";
+        desc = "7-bit I2C device address transmitted as the high 7 bits of
+                the address byte. The R/W bit (bit 0 of the address byte)
+                is supplied by CTRL.rw. Only byte-strobe 0 is honoured on
+                write; upper bits read as 0.";
+
+        field {
+            desc = "7-bit device address.";
+            sw = rw; hw = r;
+        } dev_addr[6:0] = 7'h0;
+    } DEV_ADDR @ 0x00;
+
+    // -----------------------------------------------------------------
+    // 0x04  WDATA -- byte to write on a write transaction
+    // -----------------------------------------------------------------
+    reg {
+        name = "WDATA";
+        desc = "Byte transmitted on SDA during the data phase of a write
+                transaction (CTRL.rw = 0). Ignored for read transactions.";
+
+        field {
+            desc = "Write data byte, transmitted MSB-first.";
+            sw = rw; hw = r;
+        } wdata[7:0] = 8'h0;
+    } WDATA @ 0x04;
+
+    // -----------------------------------------------------------------
+    // 0x08  RDATA -- byte read on a read transaction
+    // -----------------------------------------------------------------
+    reg {
+        name = "RDATA";
+        desc = "Byte captured from SDA during the data phase of a read
+                transaction (CTRL.rw = 1). Read-only; writes return OKAY
+                and are silently dropped. Holds the most recent read
+                byte until the next read transaction overwrites it.";
+
+        field {
+            desc = "Captured read data byte, MSB-first.";
+            sw = r; hw = w;
+        } rdata[7:0] = 8'h0;
+    } RDATA @ 0x08;
+
+    // -----------------------------------------------------------------
+    // 0x0C  CTRL -- start + direction
+    // -----------------------------------------------------------------
+    reg {
+        name = "CTRL";
+        desc = "Control register. Writing bit 0 = 1 launches an I2C
+                transaction using the currently programmed DEV_ADDR,
+                WDATA, and direction. Bit 0 is self-clearing in hardware
+                and always reads as zero. Bit 1 selects the transaction
+                direction; it is sticky R/W.";
+
+        field {
+            desc = "Write 1 to start a transaction. Self-clearing.";
+            sw = rw; hw = r;
+            singlepulse;
+        } start[0:0] = 1'b0;
+
+        field {
+            desc = "Direction: 0 = write, 1 = read.";
+            sw = rw; hw = r;
+        } rw[1:1] = 1'b0;
+    } CTRL @ 0x0C;
+
+    // -----------------------------------------------------------------
+    // 0x10  STATUS -- transaction status + ACK flags
+    // -----------------------------------------------------------------
+    reg {
+        name = "STATUS";
+        desc = "Read-only status. `busy` is high while the master is
+                running a transaction; `addr_ack` and `data_ack` reflect
+                the value sampled on SDA during the ACK pulse of the most
+                recent transaction (0 = slave ACK, 1 = slave NACK or
+                master-MNACK on read).";
+
+        field {
+            desc = "1 = master busy; 0 = idle / ready.";
+            sw = r; hw = w;
+        } busy[0:0] = 1'b0;
+
+        field {
+            desc = "Address-phase ACK. 0 = slave acknowledged; 1 = NACK.";
+            sw = r; hw = w;
+        } addr_ack[1:1] = 1'b1;
+
+        field {
+            desc = "Data-phase ACK (writes) or 1 = MNACK (reads).";
+            sw = r; hw = w;
+        } data_ack[2:2] = 1'b1;
+    } STATUS @ 0x10;
+
+    // -----------------------------------------------------------------
+    // 0x14  IRQ -- transaction-complete interrupt
+    // -----------------------------------------------------------------
+    reg {
+        name = "IRQ";
+        desc = "Sticky busy->idle interrupt. `pending` is set by hardware
+                on every busy->idle transition and cleared by software
+                writing 1 (W1C). `enable` masks the external `o_irq`
+                output (level = pending AND enable). Reads return the
+                current state of both bits.";
+
+        field {
+            desc = "Sticky pending. Set on busy->idle edge; write 1 to clear.";
+            sw = rw; hw = w;
+            woclr;
+        } pending[0:0] = 1'b0;
+
+        field {
+            desc = "1 = unmask `o_irq`; 0 = mask. pending still latches when masked.";
+            sw = rw; hw = r;
+        } enable[1:1] = 1'b0;
+    } IRQ @ 0x14;
+
+};
