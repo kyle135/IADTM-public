@@ -5,24 +5,35 @@
 //  File:        axim_i2c.sv
 //  Module:      axim_i2c
 //  Description:
-//      AXI4-Lite slave register-mapped I2C master. Exposes six 32-bit
-//      registers controlling an embedded I2C-master FSM (axim_i2c_master):
-//      DEV_ADDR, WDATA, RDATA, CTRL (start), STATUS (busy + ACK flags),
-//      and IRQ (sticky idle-edge interrupt with software-clearable pending
-//      bit and a separate enable).
+//      AXI4-Lite slave register-mapped I2C master with multi-byte
+//      transactions, repeated-START, clock stretching, and bus-error
+//      recovery.
 //
-//      Software writes DEV_ADDR/WDATA (and bit 7 of CTRL for read-vs-write),
-//      writes CTRL[0]=1 to launch a single-byte I2C transaction, polls
-//      STATUS[0] (busy) or services o_irq, then reads RDATA (for reads) and
-//      STATUS[2:1] (address/data ACK flags).
+//      Software programs DEV_ADDR + LEN (TX_LEN, RX_LEN), pushes TX
+//      bytes by writing WDATA repeatedly, kicks the transaction with
+//      CTRL[0]=1, polls STATUS.busy (or services o_irq), then pops RX
+//      bytes by reading RDATA repeatedly.
 //
-//      AXI writes capture AW and W independently and commit when both have
-//      arrived; reads return the addressed register the cycle after the AR
-//      handshake. Unmapped offsets return AXI_RESP_SLVERR.
+//      A single launched transaction performs:
+//          (W phase if TX_LEN>0): START, ADDR+W, ACK, TX bytes...
+//          (Repeated-START if both TX_LEN>0 and RX_LEN>0)
+//          (R phase if RX_LEN>0): START, ADDR+R, ACK, RX bytes (M-ACK
+//          on all but last, M-NACK on last)
+//          STOP
 //
-//      The wrapper presents SDA as `inout io_sda` and translates between
-//      the master's `o_sda_oen` / `i_sda_in` open-drain pair and the
-//      bidirectional bus via an internal tri-state assign.
+//      This covers all common I2C patterns:
+//          - Pure write:           TX_LEN>0, RX_LEN=0
+//          - Pure read:            TX_LEN=0, RX_LEN>0
+//          - Register read:        TX_LEN=1, RX_LEN>0 (write reg-addr,
+//                                   repeated-START, read N bytes)
+//
+//      Both SCL and SDA are open-drain at the boundary. SCL stretching
+//      from the slave is detected via i_scl_in (the SCL divider pauses
+//      while the line stays low after a master release). A stuck-low
+//      SDA timeout aborts the transaction with STATUS.bus_err = 1;
+//      CTRL.recover triggers a 9-pulse SCL + STOP recovery sequence.
+//
+//      DEV_ADDR writes with bit 7 set return SLVERR (out of range).
 //
 //  Date:        2026-05-15
 //---------------------------------------------------------------------------------------
@@ -31,69 +42,74 @@ module axim_i2c
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter int A       = 32,                 // AXI address width in bits
-    parameter int D       = 32,                 // AXI data    width in bits
-    parameter int SCL_DIV = 4                   // AXI clocks per SCL half-period
+    parameter int A          = 32,              // AXI address width in bits
+    parameter int D          = 32,              // AXI data    width in bits
+    parameter int SCL_DIV    = 4,               // AXI clocks per SCL half-period
+    parameter int STRETCH_TO = 1024,            // Stretch / bus-error timeout (SCL ticks)
+    parameter int FIFO_DEPTH = 16               // TX/RX buffer depth (must be power of 2)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_clk,                // System clock
     input  wire           i_rstn,               // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
-    // AXI4-Lite Write Address Channel          // Descriptions
+    // AXI4-Lite Write Address Channel          //
+    //------------------------------------------//
+    input  wire           i_s_axi_awvalid,
+    output reg            o_s_axi_awready,
+    input  wire [  A-1:0] i_s_axi_awaddr,
+    //------------------------------------------//
+    // AXI4-Lite Write Data Channel             //
+    //------------------------------------------//
+    input  wire           i_s_axi_wvalid,
+    output reg            o_s_axi_wready,
+    input  wire [  D-1:0] i_s_axi_wdata,
+    input  wire [D/8-1:0] i_s_axi_wstrb,
+    //------------------------------------------//
+    // AXI4-Lite Write Response Channel         //
+    //------------------------------------------//
+    output reg            o_s_axi_bvalid,
+    input  wire           i_s_axi_bready,
+    output reg  [    1:0] o_s_axi_bresp,
+    //------------------------------------------//
+    // AXI4-Lite Read Address Channel           //
+    //------------------------------------------//
+    input  wire           i_s_axi_arvalid,
+    output reg            o_s_axi_arready,
+    input  wire [  A-1:0] i_s_axi_araddr,
+    //------------------------------------------//
+    // AXI4-Lite Read Data Channel              //
+    //------------------------------------------//
+    output reg            o_s_axi_rvalid,
+    input  wire           i_s_axi_rready,
+    output reg  [  D-1:0] o_s_axi_rdata,
+    output reg  [    1:0] o_s_axi_rresp,
     //------------------------------------------//---------------------------------------
-    input  wire           i_s_axi_awvalid,      // Write address valid
-    output reg            o_s_axi_awready,      // Write address ready
-    input  wire [  A-1:0] i_s_axi_awaddr,       // Write address
+    // I2C Bus (open-drain)                     // Descriptions
     //------------------------------------------//---------------------------------------
-    // AXI4-Lite Write Data Channel             // Descriptions
+    inout  wire           io_scl,               // I2C clock (open-drain; needs pull-up)
+    inout  wire           io_sda,               // I2C data  (open-drain; needs pull-up)
     //------------------------------------------//---------------------------------------
-    input  wire           i_s_axi_wvalid,       // Write data valid
-    output reg            o_s_axi_wready,       // Write data ready
-    input  wire [  D-1:0] i_s_axi_wdata,        // Write data
-    input  wire [D/8-1:0] i_s_axi_wstrb,        // Write byte strobes
-    //------------------------------------------//---------------------------------------
-    // AXI4-Lite Write Response Channel         // Descriptions
-    //------------------------------------------//---------------------------------------
-    output reg            o_s_axi_bvalid,       // Write response valid
-    input  wire           i_s_axi_bready,       // Write response ready
-    output reg  [    1:0] o_s_axi_bresp,        // Write response (00=OKAY)
-    //------------------------------------------//---------------------------------------
-    // AXI4-Lite Read Address Channel           // Descriptions
-    //------------------------------------------//---------------------------------------
-    input  wire           i_s_axi_arvalid,      // Read address valid
-    output reg            o_s_axi_arready,      // Read address ready
-    input  wire [  A-1:0] i_s_axi_araddr,       // Read address
-    //------------------------------------------//---------------------------------------
-    // AXI4-Lite Read Data Channel              // Descriptions
-    //------------------------------------------//---------------------------------------
-    output reg            o_s_axi_rvalid,       // Read data valid
-    input  wire           i_s_axi_rready,       // Read data ready
-    output reg  [  D-1:0] o_s_axi_rdata,        // Read data
-    output reg  [    1:0] o_s_axi_rresp,        // Read response (00=OKAY)
-    //------------------------------------------//---------------------------------------
-    // I2C Bus                                  // Descriptions
-    //------------------------------------------//---------------------------------------
-    output wire           o_scl,                // I2C clock (push-pull; idles high)
-    inout  wire           io_sda,               // I2C data  (open-drain; external pull-up)
-    //------------------------------------------//---------------------------------------
-    // Interrupt                                // Descriptions
-    //------------------------------------------//---------------------------------------
-    output wire           o_irq                 // Level-sensitive IRQ (pending & enable)
+    // Interrupt                                //
+    //------------------------------------------//
+    output wire           o_irq                 // Level-sensitive IRQ
 );
 
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    // Register-map addresses (full A-bit compare -- no aliasing)
-    localparam logic [A-1:0] ADDR_DEV_ADDR = 'h00; // DEV_ADDR (R/W, [6:0])
-    localparam logic [A-1:0] ADDR_WDATA    = 'h04; // WDATA    (R/W, [7:0])
-    localparam logic [A-1:0] ADDR_RDATA    = 'h08; // RDATA    (RO,  [7:0])
-    localparam logic [A-1:0] ADDR_CTRL     = 'h0C; // CTRL: bit0=start (W1S, self-clear); bit1=rw
-    localparam logic [A-1:0] ADDR_STATUS   = 'h10; // STATUS: [0]=busy, [1]=addr_ack, [2]=data_ack
-    localparam logic [A-1:0] ADDR_IRQ      = 'h14; // IRQ: [0]=pending (W1C), [1]=enable (R/W)
+    localparam int FIFO_W = $clog2(FIFO_DEPTH);     // 4 for depth 16
+    localparam int FIFO_C = FIFO_W + 1;             // 5-bit count (0..FIFO_DEPTH)
 
-    // AXI4-Lite response codes
+    // Register-map addresses (full A-bit compare - no aliasing)
+    localparam logic [A-1:0] ADDR_DEV_ADDR = 'h00;  // 7-bit device address (R/W, [6:0])
+    localparam logic [A-1:0] ADDR_WDATA    = 'h04;  // Push to TX FIFO (W) / last-byte (R)
+    localparam logic [A-1:0] ADDR_RDATA    = 'h08;  // Pop from RX FIFO (R) / dropped (W)
+    localparam logic [A-1:0] ADDR_CTRL     = 'h0C;  // [0]=start [1]=clear [2]=recover
+    localparam logic [A-1:0] ADDR_STATUS   = 'h10;  // busy + ACKs + bus_err + FIFO counts
+    localparam logic [A-1:0] ADDR_IRQ      = 'h14;  // [0]=pending (W1C), [1]=enable
+    localparam logic [A-1:0] ADDR_LEN      = 'h18;  // TX_LEN[7:0], RX_LEN[15:8]
+
     localparam logic [1:0]   AXI_RESP_OKAY   = 2'b00;
     localparam logic [1:0]   AXI_RESP_SLVERR = 2'b10;
 
@@ -101,117 +117,187 @@ module axim_i2c
     // Local nets
     //-----------------------------------------------------------------------------------
     // Register file
-    reg  [6:0]   r_dev_addr;        // DEV_ADDR
-    reg  [7:0]   r_wdata;           // WDATA
-    reg          r_rw;              // CTRL[1] (0=write, 1=read)
-    reg          r_start_request;   // Latched start request
-    reg          r_irq_enable;      // IRQ[1]
-    reg          r_irq_pending;     // IRQ[0] (sticky; set busy->idle, W1C)
-    reg          r_busy_prev;       // For busy -> idle edge detect
+    reg  [6:0]        r_dev_addr;
+    reg  [7:0]        r_tx_len;
+    reg  [7:0]        r_rx_len;
+    reg               r_start_request;
+    reg               r_recover_request;
+    reg               r_irq_enable;
+    reg               r_irq_pending;
+    reg               r_busy_prev;
+
+    // TX / RX buffers + pointers
+    reg  [7:0]        r_tx_buf [0:FIFO_DEPTH-1];
+    reg  [FIFO_C-1:0] r_tx_wcnt;          // Push count from software
+    reg  [FIFO_C-1:0] r_tx_rcnt;          // Pop  count from master
+    reg  [7:0]        r_tx_last;          // Last byte pushed (for WDATA read-back)
+    reg  [7:0]        r_rx_buf [0:FIFO_DEPTH-1];
+    reg  [FIFO_C-1:0] r_rx_wcnt;          // Push count from master
+    reg  [FIFO_C-1:0] r_rx_rcnt;          // Pop  count from software
 
     // AXI write capture
-    reg          r_aw_done;
-    reg          r_w_done;
-    reg  [A-1:0] r_waddr;
-    reg  [D-1:0] r_wdata_axi;
-    reg  [D/8-1:0] r_wstrb;
+    reg               r_aw_done;
+    reg               r_w_done;
+    reg  [A-1:0]      r_waddr;
+    reg  [D-1:0]      r_wdata_axi;
+    reg  [D/8-1:0]    r_wstrb;
 
     // Master interconnect
-    wire         w_i2c_done;
-    wire [7:0]   w_i2c_rdata;
-    wire         w_i2c_addr_ack;
-    wire         w_i2c_data_ack;
-    wire         w_i2c_start;
-    wire         w_sda_oen;
-    wire         w_sda_in;
+    wire              w_i2c_start;
+    wire              w_i2c_recover;
+    wire              w_i2c_done;
+    wire              w_i2c_bus_err;
+    wire              w_i2c_addr_ack;
+    wire              w_i2c_data_ack;
+    wire              w_tx_pop;
+    wire              w_rx_push;
+    wire [7:0]        w_rx_data;
+    wire              w_scl_oen;
+    wire              w_sda_oen;
+    wire              w_scl_in;
+    wire              w_sda_in;
+
+    // TX FIFO head (combinational from buffer)
+    wire [7:0]        w_tx_head = r_tx_buf[r_tx_rcnt[FIFO_W-1:0]];
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    // Drive a one-cycle start pulse: request is latched on CTRL[0]=1 and gated by
-    // master `done`, so the pulse only fires while the master is in I2C_IDLE.
-    assign w_i2c_start = r_start_request & w_i2c_done;
+    // Start / recover pulses gated by master idle.
+    assign w_i2c_start   = r_start_request   & w_i2c_done;
+    assign w_i2c_recover = r_recover_request & w_i2c_done;
 
-    // IRQ output: gated pending bit.
+    // IRQ output
     assign o_irq = r_irq_pending & r_irq_enable;
 
-    // SDA open-drain glue: master pulls low via oen=0; otherwise SDA floats and
-    // the external pull-up returns the bus high. `w_sda_in` is the value the bus
-    // actually settles to, which the master uses for ACK / read-data capture.
-    assign io_sda  = w_sda_oen ? 1'bz : 1'b0;
+    // I2C bus open-drain glue
+    assign io_scl   = w_scl_oen ? 1'bz : 1'b0;
+    assign io_sda   = w_sda_oen ? 1'bz : 1'b0;
+    assign w_scl_in = io_scl;
     assign w_sda_in = io_sda;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    // Write path - latch AW and W independently, commit when both received.
-    // Also handles start-request consumption and IRQ busy->idle edge set.
+    // Write path: captures AW/W, commits register writes, handles FIFO push, drives
+    // the start/recover request latches, and edge-detects busy -> idle for the IRQ.
     always_ff @(posedge i_clk, negedge i_rstn) begin : WRITE_PATH
         if (!i_rstn) begin
-            o_s_axi_awready <= 1'b1;
-            o_s_axi_wready  <= 1'b1;
-            o_s_axi_bvalid  <= 1'b0;
-            o_s_axi_bresp   <= AXI_RESP_OKAY;
-            r_aw_done       <= 1'b0;
-            r_w_done        <= 1'b0;
-            r_waddr         <= '0;
-            r_wdata_axi     <= '0;
-            r_wstrb         <= '0;
-            r_dev_addr      <= 7'd0;
-            r_wdata         <= 8'd0;
-            r_rw            <= 1'b0;
-            r_start_request <= 1'b0;
-            r_irq_enable    <= 1'b0;
-            r_irq_pending   <= 1'b0;
-            r_busy_prev     <= 1'b0;
+            o_s_axi_awready    <= 1'b1;
+            o_s_axi_wready     <= 1'b1;
+            o_s_axi_bvalid     <= 1'b0;
+            o_s_axi_bresp      <= AXI_RESP_OKAY;
+            r_aw_done          <= 1'b0;
+            r_w_done           <= 1'b0;
+            r_waddr            <= '0;
+            r_wdata_axi        <= '0;
+            r_wstrb            <= '0;
+            r_dev_addr         <= 7'd0;
+            r_tx_len           <= 8'd0;
+            r_rx_len           <= 8'd0;
+            r_start_request    <= 1'b0;
+            r_recover_request  <= 1'b0;
+            r_irq_enable       <= 1'b0;
+            r_irq_pending      <= 1'b0;
+            r_busy_prev        <= 1'b0;
+            r_tx_wcnt          <= '0;
+            r_tx_rcnt          <= '0;
+            r_rx_wcnt          <= '0;
+            r_rx_rcnt          <= '0;
+            r_tx_last          <= 8'd0;
+            for (int i = 0; i < FIFO_DEPTH; i++) begin
+                r_tx_buf[i] <= 8'd0;
+                r_rx_buf[i] <= 8'd0;
+            end
         end
         else begin
-            // Clear the start request as soon as the master leaves IDLE
+            // Consume start/recover requests when the master picks them up.
             if (r_start_request && !w_i2c_done)
                 r_start_request <= 1'b0;
+            if (r_recover_request && !w_i2c_done)
+                r_recover_request <= 1'b0;
 
-            // Accept write address
+            // Master pops next TX byte (1-cycle pulse from master)
+            if (w_tx_pop) r_tx_rcnt <= r_tx_rcnt + 1'b1;
+
+            // Master pushes a received byte (1-cycle pulse from master)
+            if (w_rx_push) begin
+                r_rx_buf[r_rx_wcnt[FIFO_W-1:0]] <= w_rx_data;
+                r_rx_wcnt <= r_rx_wcnt + 1'b1;
+            end
+
+            // RX FIFO pop on AXI read of RDATA. Advance on the AR handshake so
+            // the data returned in the same cycle (from READ_PATH) matches the
+            // pre-pop value while the pointer moves for the next read.
+            if (i_s_axi_arvalid && o_s_axi_arready &&
+                (i_s_axi_araddr == ADDR_RDATA) && (r_rx_wcnt != r_rx_rcnt)) begin
+                r_rx_rcnt <= r_rx_rcnt + 1'b1;
+            end
+
+            // AXI handshakes / commit
             if (i_s_axi_awvalid && o_s_axi_awready) begin
                 r_waddr         <= i_s_axi_awaddr;
                 o_s_axi_awready <= 1'b0;
                 r_aw_done       <= 1'b1;
             end
-            // Accept write data
             if (i_s_axi_wvalid && o_s_axi_wready) begin
                 r_wdata_axi    <= i_s_axi_wdata;
                 r_wstrb        <= i_s_axi_wstrb;
                 o_s_axi_wready <= 1'b0;
                 r_w_done       <= 1'b1;
             end
-            // Commit write
             if (r_aw_done && r_w_done) begin
                 o_s_axi_bresp <= AXI_RESP_OKAY;
                 case (r_waddr)
                     ADDR_DEV_ADDR: begin
-                        if (r_wstrb[0]) r_dev_addr <= r_wdata_axi[6:0];
+                        if (r_wstrb[0]) begin
+                            // Item 5: range-check DEV_ADDR. bit 7 set => SLVERR
+                            if (r_wdata_axi[7]) begin
+                                o_s_axi_bresp <= AXI_RESP_SLVERR;
+                            end
+                            else begin
+                                r_dev_addr <= r_wdata_axi[6:0];
+                            end
+                        end
                     end
                     ADDR_WDATA: begin
-                        if (r_wstrb[0]) r_wdata <= r_wdata_axi[7:0];
+                        if (r_wstrb[0]) begin
+                            // Push to TX FIFO if not full
+                            if (r_tx_wcnt != FIFO_C'(FIFO_DEPTH)) begin
+                                r_tx_buf[r_tx_wcnt[FIFO_W-1:0]] <= r_wdata_axi[7:0];
+                                r_tx_wcnt <= r_tx_wcnt + 1'b1;
+                            end
+                            r_tx_last <= r_wdata_axi[7:0];
+                        end
                     end
                     ADDR_CTRL: begin
                         if (r_wstrb[0]) begin
-                            // bit 0 = start (W1S, self-clear)
-                            if (r_wdata_axi[0]) r_start_request <= 1'b1;
-                            // bit 1 = direction (0=write, 1=read), sticky R/W
-                            r_rw <= r_wdata_axi[1];
+                            if (r_wdata_axi[0]) r_start_request   <= 1'b1;
+                            if (r_wdata_axi[2]) r_recover_request <= 1'b1;
+                            // bit 1 = clear_fifos (W1P)
+                            if (r_wdata_axi[1]) begin
+                                r_tx_wcnt <= '0;
+                                r_tx_rcnt <= '0;
+                                r_rx_wcnt <= '0;
+                                r_rx_rcnt <= '0;
+                            end
                         end
                     end
                     ADDR_IRQ: begin
                         if (r_wstrb[0]) begin
-                            if (r_wdata_axi[0]) r_irq_pending <= 1'b0;  // W1C
+                            if (r_wdata_axi[0]) r_irq_pending <= 1'b0;
                             r_irq_enable <= r_wdata_axi[1];
                         end
                     end
+                    ADDR_LEN: begin
+                        if (r_wstrb[0]) r_tx_len <= r_wdata_axi[7:0];
+                        if (r_wstrb[1]) r_rx_len <= r_wdata_axi[15:8];
+                    end
                     ADDR_RDATA,
                     ADDR_STATUS:
-                        ; // RO: data dropped, mapped -> OKAY
+                        ; // RO: dropped with OKAY
                     default:
-                        o_s_axi_bresp <= AXI_RESP_SLVERR; // Unmapped offset
+                        o_s_axi_bresp <= AXI_RESP_SLVERR;
                 endcase
                 o_s_axi_bvalid  <= 1'b1;
                 r_aw_done       <= 1'b0;
@@ -219,19 +305,17 @@ module axim_i2c
                 o_s_axi_awready <= 1'b1;
                 o_s_axi_wready  <= 1'b1;
             end
-            // Clear bvalid when master accepts the response
             if (o_s_axi_bvalid && i_s_axi_bready)
                 o_s_axi_bvalid <= 1'b0;
 
-            // IRQ set on busy -> idle. Written AFTER the W1C clear above so a
-            // simultaneous SW clear + HW set leaves pending=1 (set-wins).
+            // IRQ rising-edge set on busy -> idle
             r_busy_prev <= ~w_i2c_done;
             if (r_busy_prev && w_i2c_done)
                 r_irq_pending <= 1'b1;
         end
     end : WRITE_PATH
 
-    // Read path - single-cycle response
+    // Read path: single-cycle response, RDATA reads pop from RX FIFO.
     always_ff @(posedge i_clk, negedge i_rstn) begin : READ_PATH
         if (!i_rstn) begin
             o_s_axi_arready <= 1'b1;
@@ -249,32 +333,51 @@ module axim_i2c
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
                     ADDR_WDATA: begin
-                        o_s_axi_rdata <= {{(D-8){1'b0}}, r_wdata};
+                        o_s_axi_rdata <= {{(D-8){1'b0}}, r_tx_last};
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
                     ADDR_RDATA: begin
-                        o_s_axi_rdata <= {{(D-8){1'b0}}, w_i2c_rdata};
+                        // Pop next RX byte if any. If empty, return 0.
+                        if (r_rx_wcnt != r_rx_rcnt) begin
+                            o_s_axi_rdata <= {{(D-8){1'b0}},
+                                              r_rx_buf[r_rx_rcnt[FIFO_W-1:0]]};
+                        end
+                        else begin
+                            o_s_axi_rdata <= '0;
+                        end
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
                     ADDR_CTRL: begin
-                        // Start is self-clearing; report direction in bit 1
-                        o_s_axi_rdata <= {{(D-2){1'b0}}, r_rw, 1'b0};
+                        o_s_axi_rdata <= '0;
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
                     ADDR_STATUS: begin
-                        o_s_axi_rdata <= {{(D-3){1'b0}},
-                                          w_i2c_data_ack,
-                                          w_i2c_addr_ack,
-                                          ~w_i2c_done};
+                        // [0]=busy, [1]=addr_ack, [2]=data_ack, [3]=bus_err
+                        // [7:4]=reserved
+                        // [15:8]=tx_count, [23:16]=rx_count, [31:24]=reserved
+                        o_s_axi_rdata <= {
+                            {(D-24){1'b0}},                                  // [31:24]
+                            {(8-FIFO_C){1'b0}}, (r_rx_wcnt - r_rx_rcnt),     // [23:16]
+                            {(8-FIFO_C){1'b0}}, (r_tx_wcnt - r_tx_rcnt),     // [15:8]
+                            4'b0,                                            // [7:4]
+                            w_i2c_bus_err,                                   // [3]
+                            w_i2c_data_ack,                                  // [2]
+                            w_i2c_addr_ack,                                  // [1]
+                            ~w_i2c_done                                      // [0]
+                        };
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
                     ADDR_IRQ: begin
                         o_s_axi_rdata <= {{(D-2){1'b0}}, r_irq_enable, r_irq_pending};
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
+                    ADDR_LEN: begin
+                        o_s_axi_rdata <= {{(D-16){1'b0}}, r_rx_len, r_tx_len};
+                        o_s_axi_rresp <= AXI_RESP_OKAY;
+                    end
                     default: begin
                         o_s_axi_rdata <= '0;
-                        o_s_axi_rresp <= AXI_RESP_SLVERR; // Unmapped offset
+                        o_s_axi_rresp <= AXI_RESP_SLVERR;
                     end
                 endcase
             end
@@ -289,19 +392,26 @@ module axim_i2c
     // Module Instances
     //-----------------------------------------------------------------------------------
     axim_i2c_master
-    #(  .SCL_DIV ( SCL_DIV ))
+    #(  .SCL_DIV    ( SCL_DIV    ),
+        .STRETCH_TO ( STRETCH_TO ))
     u_master
     (   .i_clk           ( i_clk          ),
         .i_rstn          ( i_rstn         ),
         .i_i2c_start     ( w_i2c_start    ),
+        .i_i2c_recover   ( w_i2c_recover  ),
         .o_i2c_done      ( w_i2c_done     ),
-        .i_i2c_dev_addr  ( r_dev_addr     ),
-        .i_i2c_rw        ( r_rw           ),
-        .i_i2c_wdata     ( r_wdata        ),
-        .o_i2c_rdata     ( w_i2c_rdata    ),
+        .o_i2c_bus_err   ( w_i2c_bus_err  ),
         .o_i2c_addr_ack  ( w_i2c_addr_ack ),
         .o_i2c_data_ack  ( w_i2c_data_ack ),
-        .o_scl           ( o_scl          ),
+        .i_i2c_dev_addr  ( r_dev_addr     ),
+        .i_i2c_tx_len    ( r_tx_len       ),
+        .i_i2c_rx_len    ( r_rx_len       ),
+        .o_tx_pop        ( w_tx_pop       ),
+        .i_tx_data       ( w_tx_head      ),
+        .o_rx_push       ( w_rx_push      ),
+        .o_rx_data       ( w_rx_data      ),
+        .o_scl_oen       ( w_scl_oen      ),
+        .i_scl_in        ( w_scl_in       ),
         .o_sda_oen       ( w_sda_oen      ),
         .i_sda_in        ( w_sda_in       ));
 
