@@ -8,12 +8,11 @@
 
 addrmap axim_i2c {
     name = "AXI-Lite I2C Master Controller";
-    desc = "Memory-mapped wrapper around axim_i2c_master. Six 32-bit
-            registers program the device address, write data, and
-            direction, launch a single-byte transaction, expose the
-            captured read byte and ACK flags, and provide a sticky
-            interrupt on transaction completion. All registers are
-            32 bits wide; reserved upper bits read as zero.";
+    desc = "Memory-mapped wrapper around axim_i2c_master. Seven 32-bit
+            registers program a multi-byte I2C transaction with optional
+            repeated-START, push/pop byte FIFOs, expose busy / ACK / bus_err
+            status, and provide a sticky busy->idle interrupt. SCL and
+            SDA are both open-drain at the boundary.";
 
     default regwidth    = 32;
     default accesswidth = 32;
@@ -21,14 +20,13 @@ addrmap axim_i2c {
     default hw          = r;
 
     // -----------------------------------------------------------------
-    // 0x00  DEV_ADDR -- 7-bit I2C device address
+    // 0x00  DEV_ADDR -- 7-bit I2C device address (SLVERR on bit 7 set)
     // -----------------------------------------------------------------
     reg {
         name = "DEV_ADDR";
-        desc = "7-bit I2C device address transmitted as the high 7 bits of
-                the address byte. The R/W bit (bit 0 of the address byte)
-                is supplied by CTRL.rw. Only byte-strobe 0 is honoured on
-                write; upper bits read as 0.";
+        desc = "7-bit I2C device address. Writes with bit 7 set return
+                SLVERR; bits above [6:0] are reserved as the R/W bit is
+                supplied internally based on TX_LEN / RX_LEN.";
 
         field {
             desc = "7-bit device address.";
@@ -37,95 +35,114 @@ addrmap axim_i2c {
     } DEV_ADDR @ 0x00;
 
     // -----------------------------------------------------------------
-    // 0x04  WDATA -- byte to write on a write transaction
+    // 0x04  WDATA -- push to TX FIFO
     // -----------------------------------------------------------------
     reg {
         name = "WDATA";
-        desc = "Byte transmitted on SDA during the data phase of a write
-                transaction (CTRL.rw = 0). Ignored for read transactions.";
+        desc = "Writing pushes the byte to the TX FIFO (FIFO_DEPTH bytes).
+                Pushes when full are silently dropped (check STATUS.tx_count
+                first). Reads return the most recently pushed byte for
+                debug.";
 
         field {
-            desc = "Write data byte, transmitted MSB-first.";
+            desc = "TX FIFO push byte (write) / last-pushed byte (read).";
             sw = rw; hw = r;
         } wdata[7:0] = 8'h0;
     } WDATA @ 0x04;
 
     // -----------------------------------------------------------------
-    // 0x08  RDATA -- byte read on a read transaction
+    // 0x08  RDATA -- pop from RX FIFO
     // -----------------------------------------------------------------
     reg {
         name = "RDATA";
-        desc = "Byte captured from SDA during the data phase of a read
-                transaction (CTRL.rw = 1). Read-only; writes return OKAY
-                and are silently dropped. Holds the most recent read
-                byte until the next read transaction overwrites it.";
+        desc = "Reading pops the next byte from the RX FIFO. Returns 0 if
+                the FIFO is empty. Writes return OKAY and are silently
+                dropped.";
 
         field {
-            desc = "Captured read data byte, MSB-first.";
+            desc = "RX FIFO pop byte.";
             sw = r; hw = w;
         } rdata[7:0] = 8'h0;
     } RDATA @ 0x08;
 
     // -----------------------------------------------------------------
-    // 0x0C  CTRL -- start + direction
+    // 0x0C  CTRL -- start, clear-fifos, recover
     // -----------------------------------------------------------------
     reg {
         name = "CTRL";
-        desc = "Control register. Writing bit 0 = 1 launches an I2C
-                transaction using the currently programmed DEV_ADDR,
-                WDATA, and direction. Bit 0 is self-clearing in hardware
-                and always reads as zero. Bit 1 selects the transaction
-                direction; it is sticky R/W.";
+        desc = "Writing bit 0 = 1 launches a transaction. Writing bit 1 = 1
+                clears both FIFOs (and their pointers). Writing bit 2 = 1
+                triggers a bus-recovery sequence (9 SCL pulses + STOP).
+                All three are W1P / self-clearing; reads as zero.";
 
         field {
-            desc = "Write 1 to start a transaction. Self-clearing.";
+            desc = "Write 1 to start. Self-clearing.";
             sw = rw; hw = r;
             singlepulse;
         } start[0:0] = 1'b0;
 
         field {
-            desc = "Direction: 0 = write, 1 = read.";
+            desc = "Write 1 to clear both TX and RX FIFOs.";
             sw = rw; hw = r;
-        } rw[1:1] = 1'b0;
+            singlepulse;
+        } clear_fifos[1:1] = 1'b0;
+
+        field {
+            desc = "Write 1 to trigger bus-recovery sequence.";
+            sw = rw; hw = r;
+            singlepulse;
+        } recover[2:2] = 1'b0;
     } CTRL @ 0x0C;
 
     // -----------------------------------------------------------------
-    // 0x10  STATUS -- transaction status + ACK flags
+    // 0x10  STATUS
     // -----------------------------------------------------------------
     reg {
         name = "STATUS";
-        desc = "Read-only status. `busy` is high while the master is
-                running a transaction; `addr_ack` and `data_ack` reflect
-                the value sampled on SDA during the ACK pulse of the most
-                recent transaction (0 = slave ACK, 1 = slave NACK or
-                master-MNACK on read).";
+        desc = "Read-only status. [3:0] = busy / addr_ack / data_ack /
+                bus_err; [15:8] = TX FIFO fill (bytes pending to send);
+                [23:16] = RX FIFO fill (bytes available to pop).";
 
         field {
-            desc = "1 = master busy; 0 = idle / ready.";
+            desc = "1 = master busy; 0 = idle.";
             sw = r; hw = w;
         } busy[0:0] = 1'b0;
 
         field {
-            desc = "Address-phase ACK. 0 = slave acknowledged; 1 = NACK.";
+            desc = "Address-phase ACK. 0 = slave ACK, 1 = NACK.";
             sw = r; hw = w;
-        } addr_ack[1:1] = 1'b1;
+        } addr_ack[1:1] = 1'b0;
 
         field {
-            desc = "Data-phase ACK (writes) or 1 = MNACK (reads).";
+            desc = "Data-phase ACK (writes) or 1 = MNACK on reads (always 1 for reads).";
             sw = r; hw = w;
-        } data_ack[2:2] = 1'b1;
+        } data_ack[2:2] = 1'b0;
+
+        field {
+            desc = "Sticky bus-error flag. Set on stuck-low SDA at STOP. Cleared by CTRL.recover or by reset.";
+            sw = r; hw = w;
+        } bus_err[3:3] = 1'b0;
+
+        field {
+            desc = "Number of bytes pending in the TX FIFO.";
+            sw = r; hw = w;
+        } tx_count[15:8] = 8'd0;
+
+        field {
+            desc = "Number of bytes available in the RX FIFO.";
+            sw = r; hw = w;
+        } rx_count[23:16] = 8'd0;
     } STATUS @ 0x10;
 
     // -----------------------------------------------------------------
-    // 0x14  IRQ -- transaction-complete interrupt
+    // 0x14  IRQ
     // -----------------------------------------------------------------
     reg {
         name = "IRQ";
         desc = "Sticky busy->idle interrupt. `pending` is set by hardware
                 on every busy->idle transition and cleared by software
                 writing 1 (W1C). `enable` masks the external `o_irq`
-                output (level = pending AND enable). Reads return the
-                current state of both bits.";
+                output (level = pending AND enable).";
 
         field {
             desc = "Sticky pending. Set on busy->idle edge; write 1 to clear.";
@@ -134,9 +151,31 @@ addrmap axim_i2c {
         } pending[0:0] = 1'b0;
 
         field {
-            desc = "1 = unmask `o_irq`; 0 = mask. pending still latches when masked.";
+            desc = "1 = unmask o_irq; 0 = mask. pending still latches when masked.";
             sw = rw; hw = r;
         } enable[1:1] = 1'b0;
     } IRQ @ 0x14;
+
+    // -----------------------------------------------------------------
+    // 0x18  LEN -- transaction phase lengths
+    // -----------------------------------------------------------------
+    reg {
+        name = "LEN";
+        desc = "Transaction phase lengths in bytes. TX_LEN bytes (from
+                TX FIFO) are transmitted in the W phase; RX_LEN bytes are
+                received into the RX FIFO. If both are non-zero the master
+                generates a repeated-START between phases. If only one is
+                non-zero, the other phase is skipped.";
+
+        field {
+            desc = "Number of bytes to transmit (0 = read-only transaction).";
+            sw = rw; hw = r;
+        } tx_len[7:0] = 8'h0;
+
+        field {
+            desc = "Number of bytes to receive (0 = write-only transaction).";
+            sw = rw; hw = r;
+        } rx_len[15:8] = 8'h0;
+    } LEN @ 0x18;
 
 };
