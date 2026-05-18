@@ -6,7 +6,7 @@
 # To build or simulate a specific unit, run make from its directory.
 #------------------------------------------------------------------------------
 
-.PHONY: help list-units contract sanity orfs-survey
+.PHONY: help list-units contract sanity orfs-survey synth-check
 
 help:
 	@echo "IADTM IP Build System"
@@ -24,6 +24,9 @@ help:
 	@echo ""
 	@echo "Targets (top-level):"
 	@echo "  orfs-survey        - Run orfs_synth on every unit, write CSV rollup"
+	@echo "  synth-check        - Verify README §9.3 tables match live ORFS logs"
+	@echo "  contract           - Verify per-unit directory shape"
+	@echo "  sanity             - General sanity checks"
 	@echo ""
 	@echo "Run 'make list-units' to see all available units."
 
@@ -38,7 +41,13 @@ sanity:
 contract:
 	@bash tools/check_unit_contract.sh
 
-# Layer-1 OpenROAD-flow sweep. Source ~/OpenROAD-flow-scripts/env.sh first
+# Layer-1 OpenROAD-flow sweep. Source /NAS/tools/openroad/env.sh first
 # (or rely on the script to source it). Override platform with ORFS_PLATFORM.
 orfs-survey:
 	@bash tools/orfs_survey.sh
+
+# Verify every unit's README §9.3 (Total cells / Total FFs) tracks its
+# live <top>_orfs_synth.log. Known-violator allowlist:
+#   tools/unit_contract_baseline/missing_orfs_synth_section.txt
+synth-check:
+	@bash tools/check_synth_freshness.sh

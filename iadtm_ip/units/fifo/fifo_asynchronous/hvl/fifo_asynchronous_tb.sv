@@ -56,8 +56,7 @@ module fifo_asynchronous_tb;
     //=========================================================================
     fifo_asynchronous #(
         .D         (D),
-        .N         (N),
-        .SYNC_READ (1'b1)
+        .N         (N)
     ) u_dut (
         .i_wclk  (i_wclk),
         .i_wrst_n(i_wrst_n),

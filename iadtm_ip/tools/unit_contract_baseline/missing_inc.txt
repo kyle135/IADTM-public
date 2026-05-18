@@ -5,7 +5,6 @@ units/cpu/mips32_1x2
 units/crypto/crc
 units/display/hdmi
 units/graphics/sprite_engine
-units/memory/ecc_memory
 units/system_controller_unit
 units/system_controller_unit/clock_generator
 units/wishbone

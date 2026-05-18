@@ -17,29 +17,21 @@ module gray_code_encode
 )  (//----------------------------------//-----------------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire [P-1:0] dptr,           // Gray coded pointer
+    input  wire [P-1:0] i_dptr,         // Binary pointer
     //----------------------------------//-----------------------------------------------
     // Outputs                          // Descriptions
     //----------------------------------//-----------------------------------------------
-    output reg  [P-1:0] gptr            // Binary coded decimal pointer
+    output reg  [P-1:0] o_gptr          // Gray-coded pointer
 );
 
     //-----------------------------------------------------------------------------------
-    // Sequential Logic
+    // Combinational encode: o_gptr[P-1] = i_dptr[P-1]; o_gptr[i] = i_dptr[i] ^ i_dptr[i+1].
     //-----------------------------------------------------------------------------------
-    always @* begin : msb_encode
-        
-        gptr[P-1] = dptr[P-1];
-    end : msb_encode
+    always @* o_gptr[P-1] = i_dptr[P-1];
 
     genvar i;
     generate for (i = 0; i < P-1; i = i + 1) begin : lsb_encode
-        if (i < P-1)
-            // Compute remaining bits, next bit is computed by doing XOR of previous and 
-            // current in Binary 
-            always @* gptr[i] = dptr[i] ^ dptr[i+1];
-        else // MSB of gray code is same as binary code
-            always @* gptr[i] = dptr[i];
+        always @* o_gptr[i] = i_dptr[i] ^ i_dptr[i+1];
     end
     endgenerate
 

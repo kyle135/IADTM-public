@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  IP-XACT (IEEE 1685-2022) component for ecc_memory.
+
+  Primitive ECC-protected dual-clock memory. The user-visible width is
+  N bits but the underlying storage is C = N + P + 1 bits per word
+  (Hamming + overall parity for SECDED). The memoryMap below uses the
+  *user-visible* N-bit width — that is what an integrator wires up via
+  the wdata / rdata ports. The internal C-bit codeword width is an
+  implementation detail.
+
+    memoryMaps  -> a single addressBlock (usage="memory") for the user-
+                   facing N x D-word window.
+    parameters  -> N, D (defaults match the SV declaration; A is derived).
+    fileSets    -> HDL source.
+-->
+<ipxact:component
+    xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2022"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.accellera.org/XMLSchema/IPXACT/1685-2022
+                        http://www.accellera.org/XMLSchema/IPXACT/1685-2022/index.xsd">
+
+  <ipxact:vendor>iadtm.org</ipxact:vendor>
+  <ipxact:library>memory</ipxact:library>
+  <ipxact:name>ecc_memory</ipxact:name>
+  <ipxact:version>1.0</ipxact:version>
+
+  <ipxact:memoryMaps>
+    <ipxact:memoryMap>
+      <ipxact:name>storage</ipxact:name>
+      <ipxact:description>SECDED-protected user-facing memory window. Internal codeword width is C = N + P + 1.</ipxact:description>
+      <ipxact:addressBlock>
+        <ipxact:name>mem</ipxact:name>
+        <ipxact:baseAddress>0x0</ipxact:baseAddress>
+        <ipxact:range>0x400</ipxact:range>           <!-- 1 KiB (D=1024 * N/8=1 for N=8) -->
+        <ipxact:width>8</ipxact:width>               <!-- N bits per word -->
+        <ipxact:usage>memory</ipxact:usage>
+        <ipxact:access>read-write</ipxact:access>
+      </ipxact:addressBlock>
+      <ipxact:addressUnitBits>8</ipxact:addressUnitBits>
+    </ipxact:memoryMap>
+  </ipxact:memoryMaps>
+
+  <ipxact:model>
+    <ipxact:views>
+      <ipxact:view>
+        <ipxact:name>rtl</ipxact:name>
+        <ipxact:envIdentifier>::</ipxact:envIdentifier>
+        <ipxact:componentInstantiationRef>rtl_inst</ipxact:componentInstantiationRef>
+      </ipxact:view>
+    </ipxact:views>
+    <ipxact:instantiations>
+      <ipxact:componentInstantiation>
+        <ipxact:name>rtl_inst</ipxact:name>
+        <ipxact:language>SystemVerilog</ipxact:language>
+        <ipxact:moduleName>ecc_memory</ipxact:moduleName>
+        <ipxact:fileSetRef><ipxact:localName>hdl_files</ipxact:localName></ipxact:fileSetRef>
+      </ipxact:componentInstantiation>
+    </ipxact:instantiations>
+    <!-- Ports omitted; write + read port-bundles on independent clocks plus sec/ded ECC status outputs. -->
+  </ipxact:model>
+
+  <ipxact:fileSets>
+    <ipxact:fileSet>
+      <ipxact:name>hdl_files</ipxact:name>
+      <ipxact:file>
+        <ipxact:name>../hdl/ecc_memory.sv</ipxact:name>
+        <ipxact:fileType>systemVerilogSource</ipxact:fileType>
+      </ipxact:file>
+    </ipxact:fileSet>
+  </ipxact:fileSets>
+
+  <ipxact:parameters>
+    <ipxact:parameter parameterId="N" type="int">
+      <ipxact:name>N</ipxact:name>
+      <ipxact:displayName>User-visible data width</ipxact:displayName>
+      <ipxact:value>8</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="D" type="int">
+      <ipxact:name>D</ipxact:name>
+      <ipxact:displayName>Word depth</ipxact:displayName>
+      <ipxact:value>1024</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="SYNC_STATUS" type="bit">
+      <ipxact:name>SYNC_STATUS</ipxact:name>
+      <ipxact:displayName>1 = extra rclk flop stage on rdata/sec/ded</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="INJECT_PORT" type="bit">
+      <ipxact:name>INJECT_PORT</ipxact:name>
+      <ipxact:displayName>1 = wire i_inject_mask into the decoder path</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="SCRUB_ENABLE" type="bit">
+      <ipxact:name>SCRUB_ENABLE</ipxact:name>
+      <ipxact:displayName>1 = idle-time background read-modify-write scrubber (single-clock)</ipxact:displayName>
+      <ipxact:value>0</ipxact:value>
+    </ipxact:parameter>
+  </ipxact:parameters>
+
+</ipxact:component>
