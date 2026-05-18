@@ -15,6 +15,7 @@ export ALL_VERILOG_INCLUDE    += $(AXIM_I2C_HDL_INCLUDE)
 # Specify Verilog HDL Files
 export ALL_VERILOG_HDL_FILES  += \
         $(AXIM_I2C_HDL_DIRECTORY)/axim_i2c_master.sv \
+        $(AXIM_I2C_HDL_DIRECTORY)/axim_i2c_slave.sv \
         $(AXIM_I2C_HDL_DIRECTORY)/axim_i2c.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
