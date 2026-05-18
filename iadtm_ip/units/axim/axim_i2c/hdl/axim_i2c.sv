@@ -42,11 +42,17 @@ module axim_i2c
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter int A          = 32,              // AXI address width in bits
-    parameter int D          = 32,              // AXI data    width in bits
-    parameter int SCL_DIV    = 4,               // AXI clocks per SCL half-period
-    parameter int STRETCH_TO = 1024,            // Stretch / bus-error timeout (SCL ticks)
-    parameter int FIFO_DEPTH = 16               // TX/RX buffer depth (must be power of 2)
+    parameter int A            = 32,            // AXI address width in bits
+    parameter int D            = 32,            // AXI data    width in bits
+    parameter int SCL_DIV      = 4,             // Default AXI clocks per SCL half-period.
+                                                // Forwarded to SCL_DIV_LOW / SCL_DIV_HIGH
+                                                // when those are left at their defaults.
+    parameter int SCL_DIV_LOW  = SCL_DIV,       // AXI clocks while SCL is held low.
+                                                // Set > SCL_DIV_HIGH for Fast-mode (400
+                                                // kHz, tLOW > tHIGH) and Fast-mode-plus.
+    parameter int SCL_DIV_HIGH = SCL_DIV,       // AXI clocks while SCL is released high.
+    parameter int STRETCH_TO   = 1024,          // Stretch / bus-error timeout (SCL ticks)
+    parameter int FIFO_DEPTH   = 16             // TX/RX buffer depth (must be power of 2)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -90,6 +96,18 @@ module axim_i2c
     inout  wire           io_scl,               // I2C clock (open-drain; needs pull-up)
     inout  wire           io_sda,               // I2C data  (open-drain; needs pull-up)
     //------------------------------------------//---------------------------------------
+    // AXI-Stream TX sideband (DMA push into TX FIFO)
+    //------------------------------------------//---------------------------------------
+    input  wire           i_s_axis_tx_tvalid,   // 1 = TDATA byte valid
+    output wire           o_s_axis_tx_tready,   // 1 = will accept the byte this cycle
+    input  wire [    7:0] i_s_axis_tx_tdata,    // Byte to push into TX FIFO
+    //------------------------------------------//---------------------------------------
+    // AXI-Stream RX sideband (DMA pull from RX FIFO)
+    //------------------------------------------//---------------------------------------
+    output wire           o_m_axis_rx_tvalid,   // 1 = RX FIFO has a byte to emit
+    input  wire           i_m_axis_rx_tready,   // 1 = downstream will accept the byte
+    output wire [    7:0] o_m_axis_rx_tdata,    // Head of RX FIFO
+    //------------------------------------------//---------------------------------------
     // Interrupt                                //
     //------------------------------------------//
     output wire           o_irq                 // Level-sensitive IRQ
@@ -109,6 +127,7 @@ module axim_i2c
     localparam logic [A-1:0] ADDR_STATUS   = 'h10;  // busy + ACKs + bus_err + FIFO counts
     localparam logic [A-1:0] ADDR_IRQ      = 'h14;  // [0]=pending (W1C), [1]=enable
     localparam logic [A-1:0] ADDR_LEN      = 'h18;  // TX_LEN[7:0], RX_LEN[15:8]
+    localparam logic [A-1:0] ADDR_ADDR_CFG = 'h1C;  // [0]=addr10 mode (0=7-bit, 1=10-bit)
 
     localparam logic [1:0]   AXI_RESP_OKAY   = 2'b00;
     localparam logic [1:0]   AXI_RESP_SLVERR = 2'b10;
@@ -117,7 +136,8 @@ module axim_i2c
     // Local nets
     //-----------------------------------------------------------------------------------
     // Register file
-    reg  [6:0]        r_dev_addr;
+    reg  [9:0]        r_dev_addr;
+    reg               r_addr10;          // 0 = 7-bit, 1 = 10-bit addressing mode
     reg  [7:0]        r_tx_len;
     reg  [7:0]        r_rx_len;
     reg               r_start_request;
@@ -147,6 +167,7 @@ module axim_i2c
     wire              w_i2c_recover;
     wire              w_i2c_done;
     wire              w_i2c_bus_err;
+    wire              w_i2c_arb_lost;
     wire              w_i2c_addr_ack;
     wire              w_i2c_data_ack;
     wire              w_tx_pop;
@@ -176,6 +197,21 @@ module axim_i2c
     assign w_scl_in = io_scl;
     assign w_sda_in = io_sda;
 
+    // AXI-Stream FIFO sideband glue. AXI-Lite WDATA writes / RDATA reads
+    // take priority over the stream interfaces in the same AXI cycle - the
+    // stream sees TREADY=0 / TVALID=0 on that cycle and retries next cycle.
+    wire w_tx_full       = (r_tx_wcnt == FIFO_C'(FIFO_DEPTH));
+    wire w_rx_empty      = (r_rx_wcnt == r_rx_rcnt);
+    wire w_tx_axi_push   = r_aw_done && r_w_done
+                           && (r_waddr == ADDR_WDATA) && r_wstrb[0] && !w_tx_full;
+    wire w_rx_axi_pop    = i_s_axi_arvalid && o_s_axi_arready
+                           && (i_s_axi_araddr == ADDR_RDATA) && !w_rx_empty;
+    assign o_s_axis_tx_tready = !w_tx_full  && !w_tx_axi_push;
+    assign o_m_axis_rx_tvalid = !w_rx_empty && !w_rx_axi_pop;
+    assign o_m_axis_rx_tdata  = r_rx_buf[r_rx_rcnt[FIFO_W-1:0]];
+    wire w_tx_axis_push  = i_s_axis_tx_tvalid && o_s_axis_tx_tready;
+    wire w_rx_axis_pop   = o_m_axis_rx_tvalid && i_m_axis_rx_tready;
+
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
@@ -192,7 +228,8 @@ module axim_i2c
             r_waddr            <= '0;
             r_wdata_axi        <= '0;
             r_wstrb            <= '0;
-            r_dev_addr         <= 7'd0;
+            r_dev_addr         <= 10'd0;
+            r_addr10           <= 1'b0;
             r_tx_len           <= 8'd0;
             r_rx_len           <= 8'd0;
             r_start_request    <= 1'b0;
@@ -226,12 +263,19 @@ module axim_i2c
                 r_rx_wcnt <= r_rx_wcnt + 1'b1;
             end
 
-            // RX FIFO pop on AXI read of RDATA. Advance on the AR handshake so
-            // the data returned in the same cycle (from READ_PATH) matches the
-            // pre-pop value while the pointer moves for the next read.
-            if (i_s_axi_arvalid && o_s_axi_arready &&
-                (i_s_axi_araddr == ADDR_RDATA) && (r_rx_wcnt != r_rx_rcnt)) begin
+            // RX FIFO pop on either an AXI-Lite read of RDATA or an AXI-Stream
+            // m_axis handshake. The arbitration in the combinational glue
+            // guarantees only one path fires per cycle.
+            if (w_rx_axi_pop || w_rx_axis_pop) begin
                 r_rx_rcnt <= r_rx_rcnt + 1'b1;
+            end
+
+            // AXI-Stream TX push (DMA -> TX FIFO). Mutually exclusive with the
+            // AXI-Lite WDATA push via TREADY gating.
+            if (w_tx_axis_push) begin
+                r_tx_buf[r_tx_wcnt[FIFO_W-1:0]] <= i_s_axis_tx_tdata;
+                r_tx_wcnt <= r_tx_wcnt + 1'b1;
+                r_tx_last <= i_s_axis_tx_tdata;
             end
 
             // AXI handshakes / commit
@@ -251,14 +295,25 @@ module axim_i2c
                 case (r_waddr)
                     ADDR_DEV_ADDR: begin
                         if (r_wstrb[0]) begin
-                            // Item 5: range-check DEV_ADDR. bit 7 set => SLVERR
-                            if (r_wdata_axi[7]) begin
+                            // 7-bit mode: bit 7 set => SLVERR (preserves the original
+                            //   range-check for the legacy 7-bit address space).
+                            // 10-bit mode: all eight low bits are valid (A7..A0).
+                            if (!r_addr10 && r_wdata_axi[7]) begin
                                 o_s_axi_bresp <= AXI_RESP_SLVERR;
                             end
                             else begin
-                                r_dev_addr <= r_wdata_axi[6:0];
+                                r_dev_addr[7:0] <= r_wdata_axi[7:0];
                             end
                         end
+                        if (r_wstrb[1]) begin
+                            // Upper two bits of the 10-bit address (A9..A8).
+                            // Stored unconditionally; only used by the master FSM
+                            // when r_addr10 = 1.
+                            r_dev_addr[9:8] <= r_wdata_axi[9:8];
+                        end
+                    end
+                    ADDR_ADDR_CFG: begin
+                        if (r_wstrb[0]) r_addr10 <= r_wdata_axi[0];
                     end
                     ADDR_WDATA: begin
                         if (r_wstrb[0]) begin
@@ -329,7 +384,11 @@ module axim_i2c
                 o_s_axi_rvalid  <= 1'b1;
                 case (i_s_axi_araddr)
                     ADDR_DEV_ADDR: begin
-                        o_s_axi_rdata <= {{(D-7){1'b0}}, r_dev_addr};
+                        o_s_axi_rdata <= {{(D-10){1'b0}}, r_dev_addr};
+                        o_s_axi_rresp <= AXI_RESP_OKAY;
+                    end
+                    ADDR_ADDR_CFG: begin
+                        o_s_axi_rdata <= {{(D-1){1'b0}}, r_addr10};
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
                     ADDR_WDATA: begin
@@ -352,14 +411,15 @@ module axim_i2c
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
                     ADDR_STATUS: begin
-                        // [0]=busy, [1]=addr_ack, [2]=data_ack, [3]=bus_err
-                        // [7:4]=reserved
+                        // [0]=busy, [1]=addr_ack, [2]=data_ack, [3]=bus_err,
+                        // [4]=arb_lost, [7:5]=reserved,
                         // [15:8]=tx_count, [23:16]=rx_count, [31:24]=reserved
                         o_s_axi_rdata <= {
                             {(D-24){1'b0}},                                  // [31:24]
                             {(8-FIFO_C){1'b0}}, (r_rx_wcnt - r_rx_rcnt),     // [23:16]
                             {(8-FIFO_C){1'b0}}, (r_tx_wcnt - r_tx_rcnt),     // [15:8]
-                            4'b0,                                            // [7:4]
+                            3'b0,                                            // [7:5]
+                            w_i2c_arb_lost,                                  // [4]
                             w_i2c_bus_err,                                   // [3]
                             w_i2c_data_ack,                                  // [2]
                             w_i2c_addr_ack,                                  // [1]
@@ -392,8 +452,10 @@ module axim_i2c
     // Module Instances
     //-----------------------------------------------------------------------------------
     axim_i2c_master
-    #(  .SCL_DIV    ( SCL_DIV    ),
-        .STRETCH_TO ( STRETCH_TO ))
+    #(  .SCL_DIV      ( SCL_DIV      ),
+        .SCL_DIV_LOW  ( SCL_DIV_LOW  ),
+        .SCL_DIV_HIGH ( SCL_DIV_HIGH ),
+        .STRETCH_TO   ( STRETCH_TO   ))
     u_master
     (   .i_clk           ( i_clk          ),
         .i_rstn          ( i_rstn         ),
@@ -401,8 +463,10 @@ module axim_i2c
         .i_i2c_recover   ( w_i2c_recover  ),
         .o_i2c_done      ( w_i2c_done     ),
         .o_i2c_bus_err   ( w_i2c_bus_err  ),
+        .o_i2c_arb_lost  ( w_i2c_arb_lost ),
         .o_i2c_addr_ack  ( w_i2c_addr_ack ),
         .o_i2c_data_ack  ( w_i2c_data_ack ),
+        .i_i2c_addr10    ( r_addr10       ),
         .i_i2c_dev_addr  ( r_dev_addr     ),
         .i_i2c_tx_len    ( r_tx_len       ),
         .i_i2c_rx_len    ( r_rx_len       ),
