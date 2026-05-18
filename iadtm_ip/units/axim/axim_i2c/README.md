@@ -116,7 +116,7 @@ recovery sequence.
 |------|--------|--------|
 | `hdl/axim_i2c.sv`         | `axim_i2c`        | **Complete** - AXI4-Lite slave register-file wrapper |
 | `hdl/axim_i2c_master.sv`  | `axim_i2c_master` | **Complete** - Multi-byte I2C master FSM with 7-bit / 10-bit addressing, repeated-START, clock stretching, arbitration-lost detection, and bus recovery |
-| `hdl/axim_i2c_slave.sv`   | `axim_i2c_slave`  | **Starter** - 7-bit slave with both data directions: address match + N-byte write (via `o_rx_valid` / `o_rx_data`) and N-byte read (via `o_tx_pop` / `i_tx_data`, MSB-first, M-ACK / M-NACK terminated). Clock-stretching and an AXI-Lite register-file front end are still out of scope and tracked in [§10](#10-known-issues--todo). |
+| `hdl/axim_i2c_slave.sv`   | `axim_i2c_slave`  | **Starter** - 7-bit slave with both data directions (write via `o_rx_valid` / `o_rx_data`, read via `o_tx_pop` / `i_tx_data` MSB-first / M-ACK / M-NACK), optional general-call (`0x00`) detector gated on parameter `GEN_CALL_EN`, and host-driven clock-stretching (`o_scl_oen` pulled low while `i_stall = 1` at the inter-byte / post-ADDR-ACK checkpoints). The AXI-Lite register-file front end that exposes the slave to a host CPU is still out of scope and tracked in [§10](#10-known-issues--todo). |
 
 ---
 
@@ -533,6 +533,8 @@ caller-specified byte onto SDA during a read.
 | **T28** | Slave-mode starter — WRITE direction: `axim_i2c_slave` (DEV_ADDR=0x55) listens on the FM master's bus; the FM master writes one byte (0x99) to 0x55; verify the slave's `o_rx_valid` pulses, `o_rx_data = 0x99`, and the address-match flag was observed |
 | **T29** | Slave-mode READ direction (1 byte): a 4-deep TB-side TX register file feeds `slv.i_tx_data`; the FM master issues `TX_LEN=0, RX_LEN=1` to 0x55; verify the master's RX side captures `0x6E`, the slave popped exactly once (`slv_tx_rd_idx = 1`), and the master's `addr_ack = 0` (ACK seen) |
 | **T30** | Slave-mode READ direction (3 bytes): same setup but `RX_LEN=3` with the FM master M-ACKing the first two bytes and M-NACKing the last; verify all three bytes (`0xF0, 0x0D, 0xC0`) arrive in order and the slave popped exactly three times |
+| **T31** | General-call broadcast: a second slave (`u_slave_gc`, `DEV_ADDR=0x66`, `GEN_CALL_EN=1`) is added to the FM bus; the FM master writes `0x77` to address `0x00`; verify `u_slave_gc` captures the byte and asserts `o_gen_call`, while `u_slave` (`GEN_CALL_EN=0`) stays silent |
+| **T32** | Slave clock-stretching: TB pre-asserts `slv.i_stall=1`; the FM master kicks a 1-byte write; verify `fm_scl = 0` and `fm_done = 0` while the slave is stretching after the ADDR ACK; drop `i_stall`; verify the byte is received and `fm_done = 1` |
 
 ### 7.3 How to Run
 
@@ -544,7 +546,7 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-A successful run prints `=== SUMMARY: 88 PASS, 0 FAIL ===` followed by
+A successful run prints `=== SUMMARY: 98 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`.
 
 ---
@@ -673,23 +675,17 @@ across future commits — a sudden divergence is a red flag.
 
 No known functional issues. Follow-on work parked for later:
 
-- [ ] **General-call (`0x00`) detector.** The master can already write to
-      address `0x00` (which is the general-call broadcast), but no
-      special handling exists. A configurable general-call detector on
-      the slave side would let a node respond to broadcast resets and
-      programming. Master-side general-call addressing works today by
-      simply writing `DEV_ADDR = 0x00`.
-- [ ] **Slave-mode register interface + clock-stretching.** The
-      [`axim_i2c_slave`](hdl/axim_i2c_slave.sv) starter now handles
-      both data directions (write direction via
-      `o_rx_valid` / `o_rx_data` and read direction via
-      `o_tx_pop` / `i_tx_data`), but still needs:
-      - Clock-stretching (pull SCL low while the slave-side register
-        engine catches up).
-      - An AXI4-Lite register-file front end so a host CPU sees the
-        received / transmitted bytes through a memory map similar to
-        the master wrapper.
-      - General-call address detection (see above).
+- [ ] **Slave-side AXI-Lite register-file front end.** The
+      [`axim_i2c_slave`](hdl/axim_i2c_slave.sv) module now provides
+      both data directions, an optional general-call detector, and
+      host-driven clock-stretching, but its `o_rx_valid` / `i_tx_data`
+      / `i_stall` controller-interface ports are only wired in the
+      testbench. A production-quality wrapper would extend
+      [`axim_i2c.sv`](hdl/axim_i2c.sv) with a parallel set of slave
+      registers (slave `DEV_ADDR` + `GEN_CALL_EN` config, slave TX
+      register, slave RX FIFO + pending status, slave IRQ enable /
+      pending) so a host CPU drives the slave through the same AXI
+      port that already drives the master.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -703,6 +699,7 @@ hash after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-05-18 | _pending_ | **Slave-mode general-call detector + clock-stretching.** Adds two complementary capabilities to [`axim_i2c_slave`](hdl/axim_i2c_slave.sv): (1) new parameter `GEN_CALL_EN` (default `0`) + output `o_gen_call`. When enabled, the address-match logic also ACKs the broadcast byte `0x00` (general-call, write-only) and asserts `o_gen_call` for the duration of that transaction without setting `o_addr_match`. (2) new output `o_scl_oen` + input `i_stall` for host-driven clock-stretching. The FSM now has a `S_STALL` state (encoding still fits in 4 bits) that the slave enters at three checkpoints when `i_stall=1`: after the ADDR ACK (for both directions), after every receive byte's ACK, and after the master's M-ACK on transmit. While in `S_STALL` the slave pulls `o_scl_oen` low; on `i_stall` release it transitions to a deferred `r_post_stall_st`. `w_start` / `w_stop` clear stall mid-stretch. Testbench instances a second slave at 0x66 with `GEN_CALL_EN=1`, also drives SCL open-drain from the slave on the FM bus, and adds **T31** (general-call broadcast: 0x66-slave ACKs `0x00`, 0x55-slave silent) and **T32** (slave stretches SCL after ADDR ACK; master pauses with `fm_scl=0` / `fm_done=0`, resumes on stall release). Suite at **98 PASS / 0 FAIL**. README §2 status row, §7.2 test list, §7.3 expected count, and §10 TODO updated. | • General-call (`0x00`) detector TODO<br>• Slave-mode TODO: clock-stretching (AXI-Lite register-file front end is the only remaining sub-item) |
 | 2026-05-18 | `5e70b58` | **Slave-mode READ direction.** Extends [`axim_i2c_slave`](hdl/axim_i2c_slave.sv) from a write-only starter into a bidirectional 7-bit slave. Adds new ports `o_tx_pop` (1-cycle pulse) and `i_tx_data[7:0]` (host's TX-buffer head) mirroring the master's controller-interface convention. Adds three new FSM states (`S_TX_BITS`, `S_TX_ACK`, `S_TX_RESUME`) that shift the latched TX byte MSB-first on every SCL falling edge, release SDA after the 8th bit, sample the master's M-ACK / M-NACK on the next SCL rising edge, and either load a fresh byte (M-ACK) or park at `S_DONE` until STOP (M-NACK). State encoding widens from 3 to 4 bits. Testbench adds a 4-byte TB-side TX register file driving `slv.i_tx_data`, an FM-master RX capture buffer, and two new tests — **T29** (1-byte slave-read) and **T30** (3-byte slave-read with M-ACK / M-NACK) — bringing the suite to **88 PASS / 0 FAIL**. README §2 status row, §7.2 test list, §7.3 expected count, and §10 TODO updated. | • Item 2 (slave-mode TODO): read-direction support — clock-stretching and AXI-Lite register-file front end still open |
 | 2026-05-18 | `a7398af` | **Knock down the remaining TODO list: 10-bit addressing, multi-master arbitration, AXI-Stream sideband, and a slave-mode starter.** New `ADDR_CFG` register at `0x1C` (bit 0 = `addr10`) selects 7-bit vs 10-bit addressing; `DEV_ADDR` widens to `[9:0]` with `wstrb[1]` honoured for the upper bits; the master FSM gains `S_ADDR2_LO/HI` / `S_AACK2_LO/HI` states for the second address byte, and `S_REPSTART_SDA_LO` now loads the 10-bit R-prefix `{11110,A9,A8,1}` when `addr10=1`. New `o_i2c_arb_lost` output + `STATUS.arb_lost` (bit 4): the master samples SDA at the end of every `S_ADDR_HI` / `S_ADDR2_HI` / `S_TX_HI` and aborts to `S_ARB_LOST` when it is releasing the line but sees it being pulled low — this also reclassifies the pre-existing "stuck-low SDA on first ADDR bit" scenario (formerly T18's `bus_err`) as the more accurate arbitration loss. New AXI-Stream sideband: `s_axis_tx` (slave-in) pushes bytes into the TX FIFO, `m_axis_rx` (master-out) drains the RX FIFO; both arbitrate with the AXI-Lite WDATA/RDATA path so only one source touches each FIFO per cycle. New starter slave module [`axim_i2c_slave`](hdl/axim_i2c_slave.sv): minimal 7-bit receive-only slave (START detect, address match, ACK, N-byte capture, STOP detect) — intended as a foundation for a future register-mapped slave; read direction and clock-stretching are explicit follow-on work. TB grows to **79 PASS, 0 FAIL** via new tests T21 (STOP-time `bus_err`), T22 (single-bit arb loss), T23 (`ADDR_CFG` R/W), T24 (10-bit write), T25 (10-bit register-read with R-prefix), T26 (AXI-Stream TX push), T27 (AXI-Stream RX drain), T28 (slave-mode smoke test). README §2 / §5 / §7 / §10 updated. | • Item 1: 10-bit addressing<br>• Item 2: Slave-mode starter (read-direction + AXI-Lite register-file front-end still open)<br>• Item 3: Multi-master arbitration<br>• Item 4: DMA / AXI-Stream sideband |
 | 2026-05-18 | `a7398af` | **Fast-mode asymmetric SCL timing.** Split the master FSM's single `SCL_DIV` parameter into `SCL_DIV_LOW` and `SCL_DIV_HIGH` (each defaulting to `SCL_DIV` for backwards compatibility). The half-period terminal count now switches on `o_scl_oen`: the LOW half uses `SCL_DIV_LOW`, the HIGH half uses `SCL_DIV_HIGH`. The wrapper forwards both new parameters to the master submodule. New test T20 instantiates a second `axim_i2c_master` with `SCL_DIV_LOW=8, SCL_DIV_HIGH=4` on a private I2C bus, captures the first complete SCL period, and confirms `tLOW >= 1.5 × tHIGH` along with absolute-range bounds (measured: 80 ns low, 40 ns high). Existing T1-T19 unchanged. README §3 expands the parameter table with recommended Fast-mode / Fast-mode-plus divider values at a 100 MHz AXI clock. | • Item 4: Fast-mode (400 kHz) / Fast-mode-plus (1 MHz) timing |
