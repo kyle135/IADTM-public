@@ -14,6 +14,9 @@ IADTM_VIP_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := memory
 UNIT_NAME               := bram_to_fifo
 TOP_NAME                := bram_to_fifo
+# Memory unit: keep the inferred storage as $mem_v2 in §9.3 instead of
+# letting ORFS expand every bit to a discrete flop.
+ORFS_PRESERVE_MEMORIES  := 1
 # Include shared tool definitions and flows
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 # Include HDL + HVL file lists from this unit

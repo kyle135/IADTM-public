@@ -323,7 +323,7 @@ via the Makefile (requires
 
 | Target           | Output                                  | Purpose |
 |------------------|-----------------------------------------|---------|
-| `make rdl-header`   | `rdl/gen/bram_regs.h`                | C header (base/limit constants) for embedded software |
+| `make rdl-header`   | `rdl/gen/axim_bram_regs.h`           | C header (base/limit constants) for embedded software |
 | `make rdl-html`     | `rdl/gen/docs/`                      | Browsable HTML memory-region reference |
 | `make rdl-ipxact`   | `ipxact/memoryMap.xml`               | IP-XACT memory-map for integration |
 | `make rdl-all`      | all of the above                     | One-shot generation |
@@ -347,6 +347,13 @@ regression baseline. Not a sign-off resource estimate.
 
 ### 9.1 Flow
 
+Two synth paths feed the tables below. The **generic** path (§9.2) is
+technology-independent and catches inferred latches / memories; the **ORFS**
+path (§9.3) maps the same RTL against the sky130hd PDK liberty for a
+foundry-realistic FF / area baseline. This unit sets
+`ORFS_PRESERVE_MEMORIES := 1` so the SDPRAM stays as `$mem_v2` cells in
+§9.3 rather than exploding into 131,072 discrete flops.
+
 `hdl/axim_bram.sv` and the dependency
 `units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv` are
 converted to plain Verilog with [`sv2v`](https://github.com/zachjs/sv2v),
@@ -354,34 +361,85 @@ then driven through Yosys with the script in
 [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-make yosys-synth      # runs sv2v + yosys, log → syn/synth.log
+make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
 make yosys-clean      # remove generated artifacts
+source /NAS/tools/openroad/env.sh && make orfs_synth
+                      # ORFS: yosys + abc -liberty (sky130hd),
+                      # log → axim_bram_orfs_synth.log
 ```
 
+Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
+
 Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(default parameters: `A=32`, `D=32`, `DEPTH=4096`).
+(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner.
+Default parameters: `A=32`, `D=32`, `DEPTH=4096`.
 
 ### 9.2 Generic Mapping
 
-Technology-independent cell counts from the default `synth` pass:
+Technology-independent cell counts from the modified `synth` pass
+(`syn/synth.ys` runs `synth -run :fine` to stop after `memory -nomap`, then
+finishes the fine passes by hand — skipping `memory_map` so the storage
+survives as `$mem_v2` cells instead of expanding into 131k discrete flops):
 
-| Metric                          | Per byte-lane BRAM | `axim_bram` wrapper | Hierarchical total |
-|---------------------------------|--------------------|----------------------|--------------------|
-| Total cells                     | 106,685            | 370                  | 427,106            |
-| Flip-flops (`$_DFF_P_`)         | 32,776             | 0                    | 131,104            |
-| Flip-flops (`$_DFF_PN0_`)       | 0                  | 123                  | 123                |
-| Flip-flops (`$_DFF_PN1_`)       | 0                  | 3                    | 3                  |
-| Latches                         | **0**              | **0**                | **0**              |
-| Inferred memories               | **0**              | **0**                | **0**              |
-| `check` problems reported       | **0**              | **0**                | **0**              |
+| Metric                                      | Top scope (`axim_bram`) |
+|---------------------------------------------|-------------------------|
+| Total cells (local, excluding submodules)   | 386 |
+| Submodules (`$paramod\simple_dual_port_memory`) | 4 |
+| Inferred memories (`$mem_v2`)               | 4 |
+| Flip-flops (`$_DFFE_PN0P_`)                 | 119 |
+| Flip-flops (`$_DFFE_PN1P_`)                 | 3 |
+| Flip-flops (`$_DFF_PN0_`)                   | 2 |
+| **Total FFs**                               | **124** |
+| Multiplexers (`$_MUX_`)                     | 32 |
+| Latches                                     | **0** |
+| `check` problems reported                   | **0** |
 
-The bulk of the cell count (≈ 4 × 106 k = 425 k) is the storage array: with
-`DEPTH=4096` and four byte lanes, Yosys synthesises 4 × 4,096 × 8 = 131,072
-storage bits as discrete flip-flops because the open-source `synth` pass
-does not target a vendor-specific BRAM primitive. On a real FPGA those flops
-collapse into a handful of BRAM blocks (~4 × `RAMB36E` for a Xilinx 7-series
-flow). The `$_DFF_PN1_` cells in the wrapper are the three `*ready` outputs
-(`o_s_axi_awready`, `o_s_axi_wready`, `o_s_axi_arready`) which reset to `1`.
+The four `$mem_v2` cells are the SDPRAM byte-lane storage arrays
+(4 × 4,096 × 8 = 131,072 bits = 16 KiB). They appear once at the
+`axim_bram` top scope after the byte-lane submodules collapse during
+synth. The four `$_DFFE_PN1P_` / `$_DFFE_PN0P_` flops are the clock-enabled
+flavour yosys produces here (`*ready` lines are the reset-to-1 ones); the
+total 124 control flops match §9.3's sky130 FF count exactly. On a real
+FPGA the `$mem_v2` cells collapse into a handful of BRAM blocks (~4 ×
+`RAMB36E` for a Xilinx 7-series flow); in an ASIC flow they become
+OpenRAM-generated SRAM macros.
+
+### 9.3 ORFS-Mapped Synthesis (sky130hd)
+
+Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
+(post-`abc -liberty`). Because the unit sets
+`ORFS_PRESERVE_MEMORIES := 1`, the synth flow uses `synth -run :fine`
+(stops after `memory -nomap` collects memories into `$mem_v2`) then
+finishes the fine passes manually, skipping `memory_map`. Sky130hd ships
+only standard cells — no native BRAM — so the four `$mem_v2` cells stay
+unmapped and the chip-area total below does *not* include the array. A
+real flow would replace them with OpenRAM-generated SRAM macros.
+
+Numbers come from the final `=== axim_bram ===` stat block of
+[`axim_bram_orfs_synth.log`](axim_bram_orfs_synth.log); RAM-block
+parameters come from `axim_bram_orfs.json`. Refresh with `make orfs_synth`
+after any HDL change.
+
+| Metric                                                  | Value |
+|---------------------------------------------------------|-------|
+| Platform                                                | `sky130hd` |
+| Liberty corner                                          | `tt_025C_1v80` |
+| Total cells                                             | 349 |
+| Chip area (µm²)                                         | 4,629.44 |
+| Sequential area (µm² / %)                               | 3,106.73 (67.11%) |
+| `sky130_fd_sc_hd__dfrtp_1` (posedge, async reset-low)   | 121 |
+| `sky130_fd_sc_hd__dfstp_2` (posedge, async set-low)     | 3 |
+| **Total FFs**                                           | **124** |
+| Inferred RAM blocks (`$mem_v2`)                         | 4 |
+| RAM bits stored                                         | 131,072 (16 KiB) |
+
+The four `$mem_v2` cells are one per byte lane of the SDPRAM
+(4 × 4,096 × 8 = 131,072 bits = 16 KiB), matching the unit's parameter
+defaults. The 124 `df*` FFs are just the AXI handshake and control state.
+Both §9.2 and §9.3 preserve the storage as `$mem_v2`, so their FF totals
+(124 each) reconcile exactly. A future divergence — §9.3's FF count
+spiking without §9.2 changing, or vice versa — would mean memory inference
+broke in one flow but not the other.
 
 ---
 

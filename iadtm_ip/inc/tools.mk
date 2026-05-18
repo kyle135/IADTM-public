@@ -128,7 +128,9 @@ C_FILES           ?= $(ALL_C_FILES)
         iverilog_compile_for_simulation iverilog_command_line_simulation \
 	iverilog_all questa_all xilinx_all synthesize_design \
 	verilator_uvm_smoke \
-        yosys_synth yosys_show orfs_synth
+        yosys_synth yosys_show orfs_synth \
+        rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean \
+        yosys-synth yosys-clean
 
 #----------------------------------------------------------------------------------------
 # Recipes
@@ -517,11 +519,11 @@ yosys_show:  .yosys.show.timestamp
 #----------------------------------------------------------------------------------------
 # Drives the ORFS-bundled Yosys with a real PDK liberty so we can read cell
 # count / area / FF count against a foundry-realistic target. Synth-only —
-# no P&R. Source ~/OpenROAD-flow-scripts/env.sh before invoking so $(YOSYS)
+# no P&R. Source /NAS/tools/openroad/env.sh before invoking so $(YOSYS)
 # resolves to the ORFS build (0.64+) rather than the system one.
 #
 # Override ORFS_PLATFORM to retarget: sky130hd, nangate45, asap7, gf180, ihp-sg13g2.
-ORFS_ROOT         ?= $(HOME)/OpenROAD-flow-scripts
+ORFS_ROOT         ?= /NAS/tools/openroad
 ORFS_PLATFORM     ?= sky130hd
 ORFS_PLATFORM_DIR := $(ORFS_ROOT)/flow/platforms/$(ORFS_PLATFORM)
 # Pick the typical-corner .lib by convention (tt_* for sky130, *typical* for nangate45).
@@ -530,21 +532,38 @@ ORFS_LIBERTY      := $(firstword \
                        $(wildcard $(ORFS_PLATFORM_DIR)/lib/*typical*.lib) \
                        $(wildcard $(ORFS_PLATFORM_DIR)/lib/*.lib))
 
+# Set ORFS_PRESERVE_MEMORIES := 1 in the unit Makefile (before the
+# include) to keep inferred memories as $mem_v2 cells instead of letting
+# `synth -flatten`'s `memory_map` step explode every bit into a discrete
+# FF. Memory-bearing units (axim_bram, future caches/FIFOs) want this on
+# so §9.3 reports a real RAM block count instead of millions of bogus
+# flops. The "preserve" path runs `synth -run :fine` (which stops after
+# `memory -nomap` collects the memories into $mem_v2) then completes the
+# fine-grained passes manually, skipping `memory_map`.
+ORFS_PRESERVE_MEMORIES ?= 0
+
 .orfs.synth.timestamp: display_design_information
 	@if [ -z "$(ORFS_LIBERTY)" ]; then \
 		echo "[orfs_synth] ERROR: no .lib found under $(ORFS_PLATFORM_DIR)/lib" 1>&2; \
-		echo "[orfs_synth] Source ~/OpenROAD-flow-scripts/env.sh or set ORFS_PLATFORM." 1>&2; \
+		echo "[orfs_synth] Source /NAS/tools/openroad/env.sh or set ORFS_PLATFORM." 1>&2; \
 		exit 1; \
 	fi
 	@echo "[orfs_synth] PLATFORM = $(ORFS_PLATFORM)"
 	@echo "[orfs_synth] LIBERTY  = $(ORFS_LIBERTY)"
 	@echo "[orfs_synth] YOSYS    = $(YOSYS)"
+	@echo "[orfs_synth] PRESERVE_MEMORIES = $(ORFS_PRESERVE_MEMORIES)"
 	$(foreach top, $(TOPS), \
 		$(YOSYS) \
 			-q \
 			-p "read_verilog -sv $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)" \
 			-p "hierarchy -check -top $(top)" \
-			-p "synth -top $(top) -flatten" \
+			$(if $(filter 1,$(ORFS_PRESERVE_MEMORIES)),\
+			-p "synth -top $(top) -flatten -run :fine" \
+			-p "opt -fast -full" \
+			-p "opt -full" \
+			-p "techmap" \
+			-p "opt -fast",\
+			-p "synth -top $(top) -flatten") \
 			-p "dfflibmap -liberty $(ORFS_LIBERTY)" \
 			-p "opt" \
 			-p "abc -liberty $(ORFS_LIBERTY)" \
@@ -557,6 +576,73 @@ ORFS_LIBERTY      := $(firstword \
 	touch $@
 
 orfs_synth: .orfs.synth.timestamp
+
+#----------------------------------------------------------------------------------------
+# Register-map / memory-map generation (PeakRDL)
+# Requires: pip install peakrdl peakrdl-regblock peakrdl-c peakrdl-html peakrdl-ipxact
+#
+# All paths default to unit-name-derived locations under the per-unit dir; a
+# unit Makefile can override any of RDL_SRC / RDL_GEN_DIR / RDL_C_HEADER /
+# RDL_IPXACT_OUT / RDL_REGBLOCK_CPUIF before including tools.mk.
+#
+# rdl-regblock is on by default; units that expose only a memory window (no
+# register file - peakrdl-regblock has nothing to generate) opt out with
+# RDL_REGBLOCK_ENABLE := 0 before the include.
+#----------------------------------------------------------------------------------------
+RDL_SRC             ?= $(THIS_MAKEFILE_DIRECTORY)rdl/$(UNIT_NAME).rdl
+RDL_GEN_DIR         ?= $(THIS_MAKEFILE_DIRECTORY)rdl/gen
+RDL_C_HEADER        ?= $(RDL_GEN_DIR)/$(UNIT_NAME)_regs.h
+RDL_IPXACT_OUT      ?= $(THIS_MAKEFILE_DIRECTORY)ipxact/memoryMap.xml
+RDL_REGBLOCK_ENABLE ?= 1
+RDL_REGBLOCK_CPUIF  ?= axi4-lite
+
+rdl-regblock: $(RDL_SRC)
+	@mkdir -p $(RDL_GEN_DIR)
+	peakrdl regblock $(RDL_SRC) -o $(RDL_GEN_DIR) --cpuif $(RDL_REGBLOCK_CPUIF)
+
+rdl-header: $(RDL_SRC)
+	@mkdir -p $(RDL_GEN_DIR)
+	peakrdl c-header $(RDL_SRC) -o $(RDL_C_HEADER)
+
+rdl-html: $(RDL_SRC)
+	@mkdir -p $(RDL_GEN_DIR)/docs
+	peakrdl html $(RDL_SRC) -o $(RDL_GEN_DIR)/docs
+
+rdl-ipxact: $(RDL_SRC)
+	@mkdir -p $(dir $(RDL_IPXACT_OUT))
+	peakrdl ipxact $(RDL_SRC) -o $(RDL_IPXACT_OUT)
+
+rdl-all: $(if $(filter 1,$(RDL_REGBLOCK_ENABLE)),rdl-regblock) rdl-header rdl-html rdl-ipxact
+
+rdl-clean:
+	-rm -rf $(RDL_GEN_DIR)
+	-rm -f  $(RDL_IPXACT_OUT)
+
+#----------------------------------------------------------------------------------------
+# Generic Yosys synthesis with sv2v front-end
+# (https://github.com/zachjs/sv2v - convert SystemVerilog to plain Verilog for
+# Yosys versions that can't ingest the SV used by a unit.)
+#
+# Defaults pull a single $(UNIT_NAME).sv from the unit's hdl/ dir; set
+# SYN_SRC_SV_DEPS to add shared SV ingredients (e.g. memory blocks). The
+# unit must provide $(SYN_SCRIPT) (defaults to $(SYN_DIR)/synth.ys).
+#----------------------------------------------------------------------------------------
+SYN_DIR         ?= $(THIS_MAKEFILE_DIRECTORY)syn
+SYN_SRC_SV_TOP  ?= $(THIS_MAKEFILE_DIRECTORY)hdl/$(UNIT_NAME).sv
+SYN_SRC_SV_DEPS ?=
+SYN_SRC_V       ?= $(SYN_DIR)/$(UNIT_NAME).v
+SYN_SCRIPT      ?= $(SYN_DIR)/synth.ys
+SYN_LOG         ?= $(SYN_DIR)/synth.log
+
+$(SYN_SRC_V): $(SYN_SRC_SV_TOP) $(SYN_SRC_SV_DEPS)
+	@mkdir -p $(SYN_DIR)
+	sv2v $(SYN_SRC_SV_DEPS) $(SYN_SRC_SV_TOP) -w $(SYN_SRC_V)
+
+yosys-synth: $(SYN_SRC_V)
+	yosys -l $(SYN_LOG) -p "script $(SYN_SCRIPT)"
+
+yosys-clean:
+	-rm -f $(SYN_SRC_V) $(SYN_LOG)
 
 #----------------------------------------------------------------------------------------
 # GTKWave waveform viewer (https://gtkwave.sourceforge.io/)

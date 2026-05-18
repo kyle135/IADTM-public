@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  IP-XACT (IEEE 1685-2022) component for bram_to_fifo.
+
+  This is an FSM *bridge*, not a memory primitive: it consumes a
+  synchronous BRAM (external) on one side and produces FIFO writes
+  (external) on the other. No internal storage and no bus interface —
+  the IP-XACT below describes the module's instantiation footprint and
+  its parameters; integrators connect the BRAM and FIFO signal-level
+  ports themselves.
+
+    parameters  -> D, A, B, N (defaults match the SV declaration).
+    fileSets    -> HDL source.
+
+  No <memoryMaps> (no internal storage), no <busInterfaces>
+  (signal-level external interfaces).
+-->
+<ipxact:component
+    xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2022"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.accellera.org/XMLSchema/IPXACT/1685-2022
+                        http://www.accellera.org/XMLSchema/IPXACT/1685-2022/index.xsd">
+
+  <ipxact:vendor>iadtm.org</ipxact:vendor>
+  <ipxact:library>memory</ipxact:library>
+  <ipxact:name>bram_to_fifo</ipxact:name>
+  <ipxact:version>1.0</ipxact:version>
+
+  <ipxact:model>
+    <ipxact:views>
+      <ipxact:view>
+        <ipxact:name>rtl</ipxact:name>
+        <ipxact:envIdentifier>::</ipxact:envIdentifier>
+        <ipxact:componentInstantiationRef>rtl_inst</ipxact:componentInstantiationRef>
+      </ipxact:view>
+    </ipxact:views>
+    <ipxact:instantiations>
+      <ipxact:componentInstantiation>
+        <ipxact:name>rtl_inst</ipxact:name>
+        <ipxact:language>SystemVerilog</ipxact:language>
+        <ipxact:moduleName>bram_to_fifo</ipxact:moduleName>
+        <ipxact:fileSetRef><ipxact:localName>hdl_files</ipxact:localName></ipxact:fileSetRef>
+      </ipxact:componentInstantiation>
+    </ipxact:instantiations>
+    <!-- Ports omitted; BRAM-side + FIFO-side signal interfaces, see README §4. -->
+  </ipxact:model>
+
+  <ipxact:fileSets>
+    <ipxact:fileSet>
+      <ipxact:name>hdl_files</ipxact:name>
+      <ipxact:file>
+        <ipxact:name>../hdl/bram_to_fifo.sv</ipxact:name>
+        <ipxact:fileType>systemVerilogSource</ipxact:fileType>
+      </ipxact:file>
+    </ipxact:fileSet>
+  </ipxact:fileSets>
+
+  <ipxact:parameters>
+    <ipxact:parameter parameterId="D" type="int">
+      <ipxact:name>D</ipxact:name>
+      <ipxact:displayName>Data width</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="A" type="int">
+      <ipxact:name>A</ipxact:name>
+      <ipxact:displayName>Address width</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="B" type="int">
+      <ipxact:name>B</ipxact:name>
+      <ipxact:displayName>Byte-enable width</ipxact:displayName>
+      <ipxact:value>4</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="N" type="int">
+      <ipxact:name>N</ipxact:name>
+      <ipxact:displayName>BRAM entries to transfer</ipxact:displayName>
+      <ipxact:value>4096</ipxact:value>
+    </ipxact:parameter>
+  </ipxact:parameters>
+
+</ipxact:component>
