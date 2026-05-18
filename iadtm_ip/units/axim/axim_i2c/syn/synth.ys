@@ -5,7 +5,7 @@
 #   - yosys  >= 0.9
 #
 # Invoke (from the unit directory):
-#   sv2v hdl/axim_i2c_master.sv hdl/axim_i2c.sv -w syn/axim_i2c.v
+#   sv2v hdl/axim_i2c_master.sv hdl/axim_i2c_slave.sv hdl/axim_i2c.sv -w syn/axim_i2c.v
 #   yosys -p "script syn/synth.ys"
 
 read_verilog syn/axim_i2c.v

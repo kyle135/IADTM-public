@@ -129,6 +129,16 @@ module axim_i2c
     localparam logic [A-1:0] ADDR_LEN      = 'h18;  // TX_LEN[7:0], RX_LEN[15:8]
     localparam logic [A-1:0] ADDR_ADDR_CFG = 'h1C;  // [0]=addr10 mode (0=7-bit, 1=10-bit)
 
+    // Slave-side (axim_i2c_slave) register file. The slave shares the io_scl /
+    // io_sda boundary with the master via wired-AND of their open-drain oens,
+    // so a host can either drive the master and watch its own slave (loopback)
+    // or speak to a remote master / slave on the same bus.
+    localparam logic [A-1:0] ADDR_SLV_CFG    = 'h20;  // [6:0]=dev_addr, [8]=gen_call_en
+    localparam logic [A-1:0] ADDR_SLV_TX     = 'h24;  // [7:0]=byte to drive on master-issued reads
+    localparam logic [A-1:0] ADDR_SLV_RX     = 'h28;  // [7:0]=last received byte (RO; read clears pending)
+    localparam logic [A-1:0] ADDR_SLV_STATUS = 'h2C;  // [0]=addr_match, [1]=gen_call, [2]=rx_pending
+    localparam logic [A-1:0] ADDR_SLV_CTRL   = 'h30;  // [0]=stall (drive i_stall on the slave)
+
     localparam logic [1:0]   AXI_RESP_OKAY   = 2'b00;
     localparam logic [1:0]   AXI_RESP_SLVERR = 2'b10;
 
@@ -178,6 +188,23 @@ module axim_i2c
     wire              w_scl_in;
     wire              w_sda_in;
 
+    // Slave register file
+    reg  [6:0]        r_slv_dev_addr;
+    reg               r_slv_gen_call_en;
+    reg  [7:0]        r_slv_tx_data;
+    reg  [7:0]        r_slv_rx_data;
+    reg               r_slv_rx_pending;
+    reg               r_slv_stall;
+
+    // Slave interconnect
+    wire              w_slv_scl_oen;
+    wire              w_slv_sda_oen;
+    wire              w_slv_rx_valid;
+    wire [7:0]        w_slv_rx_data;
+    wire              w_slv_tx_pop;
+    wire              w_slv_addr_match;
+    wire              w_slv_gen_call;
+
     // TX FIFO head (combinational from buffer)
     wire [7:0]        w_tx_head = r_tx_buf[r_tx_rcnt[FIFO_W-1:0]];
 
@@ -191,9 +218,11 @@ module axim_i2c
     // IRQ output
     assign o_irq = r_irq_pending & r_irq_enable;
 
-    // I2C bus open-drain glue
-    assign io_scl   = w_scl_oen ? 1'bz : 1'b0;
-    assign io_sda   = w_sda_oen ? 1'bz : 1'b0;
+    // I2C bus open-drain glue. The master and slave each drive their own
+    // open-drain oen; the bus is released to the pull-up only when both
+    // release. Either driver pulling low wins.
+    assign io_scl   = (w_scl_oen && w_slv_scl_oen) ? 1'bz : 1'b0;
+    assign io_sda   = (w_sda_oen && w_slv_sda_oen) ? 1'bz : 1'b0;
     assign w_scl_in = io_scl;
     assign w_sda_in = io_sda;
 
@@ -211,6 +240,16 @@ module axim_i2c
     assign o_m_axis_rx_tdata  = r_rx_buf[r_rx_rcnt[FIFO_W-1:0]];
     wire w_tx_axis_push  = i_s_axis_tx_tvalid && o_s_axis_tx_tready;
     wire w_rx_axis_pop   = o_m_axis_rx_tvalid && i_m_axis_rx_tready;
+
+    // AXI read of SLV_RX clears the slave's rx-pending flag in the same cycle
+    // the read address handshake fires. Detected combinationally so the clear
+    // sequences correctly against the slave's o_rx_valid set in WRITE_PATH.
+    wire w_slv_rx_axi_read = i_s_axi_arvalid && o_s_axi_arready
+                              && (i_s_axi_araddr == ADDR_SLV_RX);
+
+    // Slave back-pressure: auto-stall whenever a byte is sitting in r_slv_rx_data
+    // un-popped (prevents byte loss) plus the explicit software stall request.
+    wire w_slv_i_stall   = r_slv_stall | r_slv_rx_pending;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -242,12 +281,29 @@ module axim_i2c
             r_rx_wcnt          <= '0;
             r_rx_rcnt          <= '0;
             r_tx_last          <= 8'd0;
+            // Slave registers: dev_addr defaults to 7'h7F (reserved per I2C spec,
+            // so the internal slave stays silent until software programs it).
+            r_slv_dev_addr     <= 7'h7F;
+            r_slv_gen_call_en  <= 1'b0;
+            r_slv_tx_data      <= 8'd0;
+            r_slv_rx_data      <= 8'd0;
+            r_slv_rx_pending   <= 1'b0;
+            r_slv_stall        <= 1'b0;
             for (int i = 0; i < FIFO_DEPTH; i++) begin
                 r_tx_buf[i] <= 8'd0;
                 r_rx_buf[i] <= 8'd0;
             end
         end
         else begin
+            // Slave RX event: latch byte and set pending. AXI read of SLV_RX
+            // (combinational w_slv_rx_axi_read pulse) clears pending. If both
+            // fire the same cycle the later assignment (set) wins, so no byte
+            // is lost.
+            if (w_slv_rx_axi_read) r_slv_rx_pending <= 1'b0;
+            if (w_slv_rx_valid) begin
+                r_slv_rx_data    <= w_slv_rx_data;
+                r_slv_rx_pending <= 1'b1;
+            end
             // Consume start/recover requests when the master picks them up.
             if (r_start_request && !w_i2c_done)
                 r_start_request <= 1'b0;
@@ -348,8 +404,20 @@ module axim_i2c
                         if (r_wstrb[0]) r_tx_len <= r_wdata_axi[7:0];
                         if (r_wstrb[1]) r_rx_len <= r_wdata_axi[15:8];
                     end
+                    ADDR_SLV_CFG: begin
+                        if (r_wstrb[0]) r_slv_dev_addr    <= r_wdata_axi[6:0];
+                        if (r_wstrb[1]) r_slv_gen_call_en <= r_wdata_axi[8];
+                    end
+                    ADDR_SLV_TX: begin
+                        if (r_wstrb[0]) r_slv_tx_data <= r_wdata_axi[7:0];
+                    end
+                    ADDR_SLV_CTRL: begin
+                        if (r_wstrb[0]) r_slv_stall <= r_wdata_axi[0];
+                    end
                     ADDR_RDATA,
-                    ADDR_STATUS:
+                    ADDR_STATUS,
+                    ADDR_SLV_RX,
+                    ADDR_SLV_STATUS:
                         ; // RO: dropped with OKAY
                     default:
                         o_s_axi_bresp <= AXI_RESP_SLVERR;
@@ -435,6 +503,34 @@ module axim_i2c
                         o_s_axi_rdata <= {{(D-16){1'b0}}, r_rx_len, r_tx_len};
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
+                    ADDR_SLV_CFG: begin
+                        // [6:0]=dev_addr, [8]=gen_call_en
+                        o_s_axi_rdata <= {{(D-9){1'b0}}, r_slv_gen_call_en, 1'b0, r_slv_dev_addr};
+                        o_s_axi_rresp <= AXI_RESP_OKAY;
+                    end
+                    ADDR_SLV_TX: begin
+                        o_s_axi_rdata <= {{(D-8){1'b0}}, r_slv_tx_data};
+                        o_s_axi_rresp <= AXI_RESP_OKAY;
+                    end
+                    ADDR_SLV_RX: begin
+                        // Reading SLV_RX returns the latched byte; clearing of
+                        // r_slv_rx_pending is handled in WRITE_PATH via the
+                        // combinational w_slv_rx_axi_read pulse.
+                        o_s_axi_rdata <= {{(D-8){1'b0}}, r_slv_rx_data};
+                        o_s_axi_rresp <= AXI_RESP_OKAY;
+                    end
+                    ADDR_SLV_STATUS: begin
+                        // [0]=addr_match (live), [1]=gen_call (live), [2]=rx_pending
+                        o_s_axi_rdata <= {{(D-3){1'b0}},
+                                          r_slv_rx_pending,
+                                          w_slv_gen_call,
+                                          w_slv_addr_match};
+                        o_s_axi_rresp <= AXI_RESP_OKAY;
+                    end
+                    ADDR_SLV_CTRL: begin
+                        o_s_axi_rdata <= {{(D-1){1'b0}}, r_slv_stall};
+                        o_s_axi_rresp <= AXI_RESP_OKAY;
+                    end
                     default: begin
                         o_s_axi_rdata <= '0;
                         o_s_axi_rresp <= AXI_RESP_SLVERR;
@@ -478,6 +574,24 @@ module axim_i2c
         .i_scl_in        ( w_scl_in       ),
         .o_sda_oen       ( w_sda_oen      ),
         .i_sda_in        ( w_sda_in       ));
+
+    axim_i2c_slave
+    u_slave
+    (   .i_clk         ( i_clk             ),
+        .i_rstn        ( i_rstn            ),
+        .i_dev_addr    ( r_slv_dev_addr    ),
+        .i_gen_call_en ( r_slv_gen_call_en ),
+        .i_scl         ( w_scl_in          ),
+        .i_sda         ( w_sda_in          ),
+        .o_scl_oen     ( w_slv_scl_oen     ),
+        .o_sda_oen     ( w_slv_sda_oen     ),
+        .o_rx_valid    ( w_slv_rx_valid    ),
+        .o_rx_data     ( w_slv_rx_data     ),
+        .o_tx_pop      ( w_slv_tx_pop      ),
+        .i_tx_data     ( r_slv_tx_data     ),
+        .i_stall       ( w_slv_i_stall     ),
+        .o_addr_match  ( w_slv_addr_match  ),
+        .o_gen_call    ( w_slv_gen_call    ));
 
 endmodule : axim_i2c
 `default_nettype wire
