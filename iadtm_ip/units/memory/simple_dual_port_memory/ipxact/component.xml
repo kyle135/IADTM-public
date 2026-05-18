@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  IP-XACT (IEEE 1685-2022) component for simple_dual_port_memory.
+
+  This is a *primitive* storage cell — no bus interface, no register file,
+  just a write port + read port sharing a single clock. The IP-XACT below
+  is therefore minimal:
+
+    memoryMaps  -> a single addressBlock (usage="memory") describing the
+                   N x D-bit storage as it appears to the integrator. The
+                   downstream EDA tool can use this to emit base/limit
+                   constants when this unit is wrapped behind a bus
+                   interface (see axim_bram for an example wrapper).
+    parameters  -> D, N, SYNC_READ (defaults match the SV declaration).
+    fileSets    -> HDL source for the instantiated module.
+
+  There is no <busInterfaces> section because the unit's I/O is
+  signal-level (wadr / wena / wdat / radr / rena / rdat + clk), not a
+  named bus protocol.
+-->
+<ipxact:component
+    xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2022"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.accellera.org/XMLSchema/IPXACT/1685-2022
+                        http://www.accellera.org/XMLSchema/IPXACT/1685-2022/index.xsd">
+
+  <ipxact:vendor>iadtm.org</ipxact:vendor>
+  <ipxact:library>memory</ipxact:library>
+  <ipxact:name>simple_dual_port_memory</ipxact:name>
+  <ipxact:version>1.0</ipxact:version>
+
+  <!-- ================================================================== -->
+  <!--                            MEMORY MAP                              -->
+  <!--                                                                    -->
+  <!-- Informational: describes the N x D-bit storage. The integrator     -->
+  <!-- decides whether to wrap this with a bus interface (see axim_bram)  -->
+  <!-- or instantiate it directly as a primitive.                         -->
+  <!-- ================================================================== -->
+  <ipxact:memoryMaps>
+    <ipxact:memoryMap>
+      <ipxact:name>storage</ipxact:name>
+      <ipxact:description>Internal dual-port storage array.</ipxact:description>
+      <ipxact:addressBlock>
+        <ipxact:name>mem</ipxact:name>
+        <ipxact:baseAddress>0x0</ipxact:baseAddress>
+        <ipxact:range>0x1000</ipxact:range>          <!-- 4 KiB (N=1024 * D/8=4) -->
+        <ipxact:width>32</ipxact:width>              <!-- D bits per word -->
+        <ipxact:usage>memory</ipxact:usage>
+        <ipxact:access>read-write</ipxact:access>
+      </ipxact:addressBlock>
+      <ipxact:addressUnitBits>8</ipxact:addressUnitBits>
+    </ipxact:memoryMap>
+  </ipxact:memoryMaps>
+
+  <ipxact:model>
+    <ipxact:views>
+      <ipxact:view>
+        <ipxact:name>rtl</ipxact:name>
+        <ipxact:envIdentifier>::</ipxact:envIdentifier>
+        <ipxact:componentInstantiationRef>rtl_inst</ipxact:componentInstantiationRef>
+      </ipxact:view>
+    </ipxact:views>
+    <ipxact:instantiations>
+      <ipxact:componentInstantiation>
+        <ipxact:name>rtl_inst</ipxact:name>
+        <ipxact:language>SystemVerilog</ipxact:language>
+        <ipxact:moduleName>simple_dual_port_memory</ipxact:moduleName>
+        <ipxact:fileSetRef><ipxact:localName>hdl_files</ipxact:localName></ipxact:fileSetRef>
+      </ipxact:componentInstantiation>
+    </ipxact:instantiations>
+    <!-- Ports omitted; primitive signal-level interface (clk + wr/rd port-bundles). -->
+  </ipxact:model>
+
+  <ipxact:fileSets>
+    <ipxact:fileSet>
+      <ipxact:name>hdl_files</ipxact:name>
+      <ipxact:file>
+        <ipxact:name>../hdl/simple_dual_port_memory.sv</ipxact:name>
+        <ipxact:fileType>systemVerilogSource</ipxact:fileType>
+      </ipxact:file>
+    </ipxact:fileSet>
+  </ipxact:fileSets>
+
+  <ipxact:parameters>
+    <ipxact:parameter parameterId="D" type="int">
+      <ipxact:name>D</ipxact:name>
+      <ipxact:displayName>Data width</ipxact:displayName>
+      <ipxact:value>32</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="N" type="int">
+      <ipxact:name>N</ipxact:name>
+      <ipxact:displayName>Word depth</ipxact:displayName>
+      <ipxact:value>1024</ipxact:value>
+    </ipxact:parameter>
+    <ipxact:parameter parameterId="SYNC_READ" type="bit">
+      <ipxact:name>SYNC_READ</ipxact:name>
+      <ipxact:displayName>1 = registered read; 0 = combinational read</ipxact:displayName>
+      <ipxact:value>1</ipxact:value>
+    </ipxact:parameter>
+  </ipxact:parameters>
+
+</ipxact:component>

@@ -19,6 +19,7 @@
 //   Test 8 — Random stress test with no errors
 //
 //-------------------------------------------------------------------------------------------------
+`timescale 1ns/1ps
 module ecc_memory_tb;
 
     //-------------------------------------------------------------------------------------
@@ -33,8 +34,9 @@ module ecc_memory_tb;
     // Compile-time Hamming parameter computation (mirrors DUT)
     //-------------------------------------------------------------------------------------
     function automatic int calc_parity_bits(int dw);
-        for (int p = 1; /* forever */; p = p + 1)
+        for (int p = 1; p < 32; p = p + 1)
             if ((1 << p) >= dw + p + 1) return p;
+        return 32;
     endfunction
 
     localparam int P  = calc_parity_bits(N);    // Hamming parity bits
@@ -74,38 +76,97 @@ module ecc_memory_tb;
     int          test_number;                   // Current test ID
 
     //-------------------------------------------------------------------------------------
-    // Module instance
+    // Module instance — default DUT (all optional features OFF)
     //-------------------------------------------------------------------------------------
     ecc_memory
-    #(  //-------------------------------------//------------------------------------------
-        // Parameters                          // Descriptions
-        //-------------------------------------//------------------------------------------
-        .N          ( N                     ), // Data width in bits
-        .D          ( D                     ), // Memory depth
-        .A          ( A                     )  // Address width in bits
-    )                                          //------------------------------------------
-    u_ECCMemory                                //------------------------------------------
-    (   //-------------------------------------//------------------------------------------
-        // Write Interface                     // Direction, size and descriptions
-        //-------------------------------------//------------------------------------------
-        .wclk       ( wclk                  ), // [I][1]   Write clock
-        .wrst       ( wrst                  ), // [I][1]   Write reset (active-high)
-        .wadr       ( wadr                  ), // [I][A]   Write address
-        .wena       ( wena                  ), // [I][1]   Write enable
-        .wdata      ( wdata                 ), // [I][N]   Write data
-        //-------------------------------------//------------------------------------------
-        // Read Interface                      // Direction, size and descriptions
-        //-------------------------------------//------------------------------------------
-        .rclk       ( rclk                  ), // [I][1]   Read clock
-        .rrst       ( rrst                  ), // [I][1]   Read reset (active-high)
-        .radr       ( radr                  ), // [I][A]   Read address
-        .rena       ( rena                  ), // [I][1]   Read enable
-        .rdata      ( rdata                 ), // [O][N]   Read data (corrected)
-        //-------------------------------------//------------------------------------------
-        // ecc Status                          // Direction, size and descriptions
-        //-------------------------------------//------------------------------------------
-        .sec        ( sec                   ), // [O][1]   Single Error Corrected
-        .ded        ( ded                   )  // [O][1]   Double Error Detected
+    #(  .N            ( N    ),
+        .D            ( D    ),
+        .A            ( A    ),
+        .SYNC_STATUS  ( 0    ),
+        .INJECT_PORT  ( 0    ),
+        .SCRUB_ENABLE ( 0    )
+    ) u_ECCMemory (
+        .wclk          ( wclk         ),
+        .wrst          ( wrst         ),
+        .wadr          ( wadr         ),
+        .wena          ( wena         ),
+        .wdata         ( wdata        ),
+        .rclk          ( rclk         ),
+        .rrst          ( rrst         ),
+        .radr          ( radr         ),
+        .rena          ( rena         ),
+        .rdata         ( rdata        ),
+        .sec           ( sec          ),
+        .ded           ( ded          ),
+        .i_inject_mask ( {C{1'b0}}    ),    // INJECT_PORT=0 → ignored
+        .o_scrub_busy  ( /* unused */ ),
+        .o_scrub_addr  ( /* unused */ ),
+        .o_scrub_correct ( /* unused */ )
+    );
+
+    //-------------------------------------------------------------------------------------
+    // INJECT_PORT DUT — for T9
+    //-------------------------------------------------------------------------------------
+    bit  [C-1:0] inj_mask;
+    bit  [A-1:0] inj_radr;  bit inj_rena, inj_wena;
+    bit  [N-1:0] inj_wdata;
+    wire [N-1:0] inj_rdata;
+    wire         inj_sec, inj_ded;
+
+    ecc_memory
+    #(  .N(N), .D(D), .A(A),
+        .SYNC_STATUS(0), .INJECT_PORT(1), .SCRUB_ENABLE(0)
+    ) u_inj (
+        .wclk(wclk), .wrst(wrst), .wadr(inj_radr), .wena(inj_wena), .wdata(inj_wdata),
+        .rclk(rclk), .rrst(rrst), .radr(inj_radr), .rena(inj_rena),
+        .rdata(inj_rdata), .sec(inj_sec), .ded(inj_ded),
+        .i_inject_mask(inj_mask),
+        .o_scrub_busy(/*unused*/), .o_scrub_addr(/*unused*/), .o_scrub_correct(/*unused*/)
+    );
+
+    //-------------------------------------------------------------------------------------
+    // SYNC_STATUS DUT — for T10
+    //-------------------------------------------------------------------------------------
+    bit  [A-1:0] sync_radr; bit sync_rena, sync_wena;
+    bit  [N-1:0] sync_wdata;
+    wire [N-1:0] sync_rdata;
+    wire         sync_sec, sync_ded;
+
+    ecc_memory
+    #(  .N(N), .D(D), .A(A),
+        .SYNC_STATUS(1), .INJECT_PORT(0), .SCRUB_ENABLE(0)
+    ) u_sync (
+        .wclk(wclk), .wrst(wrst), .wadr(sync_radr), .wena(sync_wena), .wdata(sync_wdata),
+        .rclk(rclk), .rrst(rrst), .radr(sync_radr), .rena(sync_rena),
+        .rdata(sync_rdata), .sec(sync_sec), .ded(sync_ded),
+        .i_inject_mask({C{1'b0}}),
+        .o_scrub_busy(/*unused*/), .o_scrub_addr(/*unused*/), .o_scrub_correct(/*unused*/)
+    );
+
+    //-------------------------------------------------------------------------------------
+    // SCRUB_ENABLE DUT — for T11 (single-clock: wclk=rclk via tied alias below)
+    //-------------------------------------------------------------------------------------
+    // Use a tiny memory so the scrubber visits every address quickly.
+    localparam int SD = 4;
+    localparam int SA = $clog2(SD);
+    bit  [SA-1:0] scrub_wadr, scrub_radr;
+    bit           scrub_wena, scrub_rena, scrub_wrst, scrub_rrst;
+    bit  [N-1:0]  scrub_wdata;
+    wire [N-1:0]  scrub_rdata;
+    wire          scrub_sec, scrub_ded;
+    wire          scrub_busy;
+    wire [SA-1:0] scrub_addr_out;
+    wire          scrub_correct;
+
+    ecc_memory
+    #(  .N(N), .D(SD), .A(SA),
+        .SYNC_STATUS(0), .INJECT_PORT(0), .SCRUB_ENABLE(1)
+    ) u_scrub (
+        .wclk(wclk), .wrst(scrub_wrst), .wadr(scrub_wadr), .wena(scrub_wena), .wdata(scrub_wdata),
+        .rclk(wclk), .rrst(scrub_rrst), .radr(scrub_radr), .rena(scrub_rena),
+        .rdata(scrub_rdata), .sec(scrub_sec), .ded(scrub_ded),
+        .i_inject_mask({C{1'b0}}),
+        .o_scrub_busy(scrub_busy), .o_scrub_addr(scrub_addr_out), .o_scrub_correct(scrub_correct)
     );
 
     //-------------------------------------------------------------------------------------
@@ -224,9 +285,12 @@ module ecc_memory_tb;
     //-------------------------------------------------------------------------------------
     initial begin
         // Setup
-        $timeformat(-9, 3, " ns");
-        $dumpfile("ecc_memory.vcd");
-        $dumpvars(0, ecc_memory_tb);
+        $timeformat(-9, 3, " ns", 0);
+        // VCD dumping disabled — with four DUTs and a 1024-entry mem inside the
+        // default DUT, a depth-0 dumpvars OOMs vvp within the 10 ms watchdog.
+        // Re-enable explicitly (and target a smaller scope) if you need waves.
+        // $dumpfile("ecc_memory.vcd");
+        // $dumpvars(1, ecc_memory_tb);
         $dumpon;
 
         pass_count = 0;
@@ -431,22 +495,127 @@ module ecc_memory_tb;
         begin
             bit [A-1:0] a;
             bit [N-1:0] d;
-            // Clear reference and re-initialize
+            bit         touched [0:D-1];   // tracks which addresses T8 actually wrote
+            // Clear reference + touch-map. Don't clear the DUT memory: prior tests
+            // wrote known values there and ref_mem only tracks what THIS test does,
+            // so we verify exclusively the addresses T8 wrote.
             clear_ref_mem();
+            for (int i = 0; i < D; i++) touched[i] = 1'b0;
             for (int i = 0; i < RAND_OPS; i++) begin
                 a = A'($random());
                 d = N'($random());
                 mem_write(a, d);
+                touched[a] = 1'b1;
             end
             repeat (4) @(posedge rclk);
-            $display("[TEST 8] Verifying all %0d memory locations...", D);
+            $display("[TEST 8] Verifying random-write addresses...");
             for (int i = 0; i < D; i++) begin
-                a = A'(i);
-                mem_read(a);
-                check_data("(stress)", a, rdata, ref_mem[a]);
-                check_ecc("(stress, no err)", sec, 1'b0, ded, 1'b0);
+                if (touched[i]) begin
+                    a = A'(i);
+                    mem_read(a);
+                    check_data("(stress)", a, rdata, ref_mem[a]);
+                    check_ecc("(stress, no err)", sec, 1'b0, ded, 1'b0);
+                end
             end
         end
+
+        //=================================================================================
+        // TEST 9 — Error injection via i_inject_mask (INJECT_PORT=1)
+        //=================================================================================
+        test_number = 9;
+        $display("\n[TEST 9] Error injection via i_inject_mask (INJECT_PORT=1)");
+        // Clear inject DUT and write a known value.
+        inj_mask  = '0;
+        inj_radr  = '0;
+        inj_rena  = 1'b0;
+        inj_wena  = 1'b0;
+        inj_wdata = '0;
+        @(posedge wclk);
+        inj_radr  = A'(7);
+        inj_wdata = N'(8'hA5);
+        inj_wena  = 1'b1;
+        @(posedge wclk);
+        inj_wena  = 1'b0;
+        // Read back with no injection — expect clean.
+        @(posedge rclk);
+        inj_rena = 1'b1;
+        @(posedge rclk);
+        inj_rena = 1'b0;
+        @(posedge rclk);
+        check_data("(inject mask=0)", A'(7), inj_rdata, N'(8'hA5));
+        check_ecc("(inject mask=0)", inj_sec, 1'b0, inj_ded, 1'b0);
+        // Now read again with a one-hot inject_mask — expect sec=1 and corrected data.
+        inj_mask = (C'(1)) << 3;     // flip codeword bit 3 (a data position for N=8)
+        @(posedge rclk);
+        inj_rena = 1'b1;
+        @(posedge rclk);
+        inj_rena = 1'b0;
+        @(posedge rclk);
+        check_ecc("(inject one-hot)", inj_sec, 1'b1, inj_ded, 1'b0);
+        check_data("(inject corrected)", A'(7), inj_rdata, N'(8'hA5));
+        inj_mask = '0;
+
+        //=================================================================================
+        // TEST 10 — Latched ECC status outputs (SYNC_STATUS=1)
+        //=================================================================================
+        test_number = 10;
+        $display("\n[TEST 10] Latched outputs (SYNC_STATUS=1) — verify same data still reachable");
+        sync_radr  = '0;
+        sync_rena  = 1'b0;
+        sync_wena  = 1'b0;
+        sync_wdata = '0;
+        @(posedge wclk);
+        sync_radr  = A'(11);
+        sync_wdata = N'(8'h5A);
+        sync_wena  = 1'b1;
+        @(posedge wclk);
+        sync_wena  = 1'b0;
+        @(posedge rclk);
+        sync_rena = 1'b1;
+        @(posedge rclk);
+        sync_rena = 1'b0;
+        // SYNC_STATUS=1 adds one extra cycle of output latency — wait a full cycle longer
+        // than the default DUT before sampling.
+        @(posedge rclk);
+        @(posedge rclk);
+        check_data("(sync status)", A'(11), sync_rdata, N'(8'h5A));
+        check_ecc("(sync status)", sync_sec, 1'b0, sync_ded, 1'b0);
+
+        //=================================================================================
+        // TEST 11 — Scrubber (SCRUB_ENABLE=1, single-clock): inject a single-bit error,
+        // let the scrubber walk the small memory, verify the corruption is repaired.
+        //=================================================================================
+        test_number = 11;
+        $display("\n[TEST 11] Scrubber single-bit refresh");
+        scrub_wadr  = '0; scrub_wena = 1'b0; scrub_wdata = '0;
+        scrub_radr  = '0; scrub_rena = 1'b0;
+        scrub_wrst  = 1'b1; scrub_rrst = 1'b1;
+        repeat (4) @(posedge wclk);
+        scrub_wrst  = 1'b0; scrub_rrst = 1'b0;
+        @(posedge wclk);
+        // Seed mem[0] with a known value (clean encoding).
+        scrub_wadr  = SA'(0);
+        scrub_wdata = N'(8'hC3);
+        scrub_wena  = 1'b1;
+        @(posedge wclk);
+        scrub_wena  = 1'b0;
+        // Corrupt one data-position bit in mem[0] directly via hierarchical assign.
+        @(posedge wclk);
+        u_scrub.mem[0][3] = ~u_scrub.mem[0][3];
+        @(posedge wclk);
+        // Hold user idle so the scrubber runs free for many cycles.
+        scrub_wena = 1'b0; scrub_rena = 1'b0;
+        repeat (4 * SD * 4) @(posedge wclk);
+        // Now read mem[0] through the user port — scrubber should have rewritten the
+        // corrected codeword by now, so a fresh read returns clean data with sec=0.
+        @(posedge wclk);
+        scrub_radr  = SA'(0);
+        scrub_rena  = 1'b1;
+        @(posedge wclk);
+        scrub_rena  = 1'b0;
+        @(posedge wclk);
+        check_data("(scrubbed)", SA'(0), scrub_rdata, N'(8'hC3));
+        check_ecc("(scrubbed)", scrub_sec, 1'b0, scrub_ded, 1'b0);
 
         //=================================================================================
         // Final report

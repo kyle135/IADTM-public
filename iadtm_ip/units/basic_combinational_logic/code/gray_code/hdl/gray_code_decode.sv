@@ -17,27 +17,22 @@ module gray_code_decode
 )  (//----------------------------------//-----------------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire [P-1:0] gptr,           // Gray coded pointer
+    input  wire [P-1:0] i_gptr,         // Gray coded pointer
     //----------------------------------//-----------------------------------------------
     // Outputs                          // Descriptions
     //----------------------------------//-----------------------------------------------
-    output reg  [P-1:0] dptr            // Binary coded decimal pointer
+    output reg  [P-1:0] o_dptr          // Binary coded decimal pointer
 );
 
     //-----------------------------------------------------------------------------------
-    // Sequential Logic
+    // Combinational decode: o_dptr[i] = XOR of i_gptr[P-1 .. i].
     //-----------------------------------------------------------------------------------
-    always @* begin
-        
-        dptr[P-1] = gptr[P-1];
-    end
-
     genvar i;
     generate for (i = P-1; i >= 0; i = i - 1) begin : lsb_decode
         if (i == P-1) // MSB of gray code is same as binary code
-            always @* dptr[i] = gptr[i];
+            always @* o_dptr[i] = i_gptr[i];
         else
-            always @* dptr[i] = gptr[i] ^ dptr[i+1];
+            always @* o_dptr[i] = i_gptr[i] ^ o_dptr[i+1];
     end
     endgenerate
 

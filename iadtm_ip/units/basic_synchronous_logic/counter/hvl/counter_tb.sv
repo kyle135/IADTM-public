@@ -36,10 +36,10 @@ module counter_tb;
     // DUT instantiations
     //=========================================================================
     counter #(.C(C)) u_counter (
-        .clk  (clk),
-        .rstn (rstn),
-        .inc  (inc),
-        .cnt  (cnt)
+        .i_clk   (clk),
+        .i_rst_n (rstn),
+        .i_inc   (inc),
+        .o_cnt   (cnt)
     );
 
     binary_behavioral_counter #(.WIDTH(AW)) u_ptr (

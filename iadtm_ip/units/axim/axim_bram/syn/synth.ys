@@ -10,7 +10,14 @@
 #   yosys -p "script syn/synth.ys"
 
 read_verilog syn/axim_bram.v
-synth -top axim_bram
+# Preserve the SDPRAM as $mem_v2 instead of flop-expanding every bit:
+# stop synth after coarse (which ends with `memory -nomap`), then run the
+# fine-grained passes by hand, skipping memory_map.
+synth -top axim_bram -run :fine
+opt -fast -full
+opt -full
+techmap
+opt -fast
 stat -top axim_bram
 ltp -noff       # longest topological combinational path (logic-level depth)
 check
