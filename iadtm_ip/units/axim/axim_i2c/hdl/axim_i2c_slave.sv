@@ -5,18 +5,27 @@
 //  File:        axim_i2c_slave.sv
 //  Module:      axim_i2c_slave
 //  Description:
-//      Minimal 7-bit I2C slave receiver. Listens on a shared open-drain
-//      SCL / SDA bus, matches a compile-time 7-bit address, ACKs the
-//      address phase, and emits each received data byte via a one-cycle
-//      `o_rx_valid` pulse alongside `o_rx_data`. STOP detection returns
-//      the FSM to idle.
+//      Minimal 7-bit I2C slave. Listens on a shared open-drain SCL / SDA
+//      bus, matches a compile-time 7-bit address, ACKs the address
+//      phase, and supports both directions of the data phase:
 //
-//      This is a STARTER implementation deliberately scoped to the
-//      write direction so that an SoC can begin building a slave-side
-//      register interface above it. Read-direction support
-//      (master-issued reads), clock-stretching, and the AXI-Lite
-//      register-file front end are NOT included here - they are
-//      explicit follow-on work tracked in axim_i2c/README.md \xa710.
+//        WRITE (master -> slave): each received byte appears on
+//        `o_rx_data` accompanied by a one-cycle `o_rx_valid` pulse.
+//
+//        READ (slave -> master): on entry to each TX byte the slave
+//        pulses `o_tx_pop` and latches the current `i_tx_data` head
+//        into its shift register. The byte is shifted out MSB-first on
+//        SDA across the eight SCL low half-periods. After the eighth
+//        bit, SDA is released and the master's ACK / NACK is sampled
+//        on the ACK SCL rising edge; an M-ACK loads another byte, an
+//        M-NACK parks the FSM until STOP.
+//
+//      STOP detection returns the FSM to idle from any state.
+//
+//      Still out of scope (tracked in axim_i2c/README.md \xa710):
+//      clock-stretching (pulling SCL low while the host catches up)
+//      and the AXI-Lite register-file front end that would let a CPU
+//      see the captured / outgoing bytes through a memory map.
 //
 //      The slave samples SDA on SCL rising edges (data bits) and
 //      drives SDA between SCL falling and the next rising edge (ACK).
@@ -46,10 +55,15 @@ module axim_i2c_slave
     input  wire         i_sda,                  // SDA bus value
     output reg          o_sda_oen,              // SDA drive (0 = pull low, 1 = release)
     //------------------------------------------//---------------------------------------
-    // Received-byte interface                  //
+    // Received-byte interface (master -> slave / WRITE direction)
     //------------------------------------------//
     output reg          o_rx_valid,             // 1-cycle pulse: o_rx_data is valid
-    output reg  [7:0]   o_rx_data,              // Last received byte (write direction)
+    output reg  [7:0]   o_rx_data,              // Last received byte
+    //------------------------------------------//---------------------------------------
+    // Transmit-byte interface (slave -> master / READ direction)
+    //------------------------------------------//
+    output reg          o_tx_pop,               // 1-cycle pulse: latched i_tx_data; please present next byte
+    input  wire [7:0]   i_tx_data,              // Current head of host's TX buffer
     //------------------------------------------//---------------------------------------
     // Status                                   //
     //------------------------------------------//
@@ -59,20 +73,24 @@ module axim_i2c_slave
     //-----------------------------------------------------------------------------------
     //  Local parameters - state encodings
     //-----------------------------------------------------------------------------------
-    localparam logic [2:0] S_IDLE      = 3'd0;
-    localparam logic [2:0] S_ADDR_BITS = 3'd1;  // sampling 8 address bits
-    localparam logic [2:0] S_ADDR_ACK  = 3'd2;  // driving / releasing ACK
-    localparam logic [2:0] S_RX_BITS   = 3'd3;  // sampling 8 data bits
-    localparam logic [2:0] S_RX_ACK    = 3'd4;  // driving / releasing data ACK
-    localparam logic [2:0] S_DONE      = 3'd5;  // wait for STOP (NACK / read)
+    localparam logic [3:0] S_IDLE       = 4'd0;
+    localparam logic [3:0] S_ADDR_BITS  = 4'd1;  // sampling 8 address bits
+    localparam logic [3:0] S_ADDR_ACK   = 4'd2;  // driving / releasing ACK
+    localparam logic [3:0] S_RX_BITS    = 4'd3;  // sampling 8 data bits
+    localparam logic [3:0] S_RX_ACK     = 4'd4;  // driving / releasing data ACK
+    localparam logic [3:0] S_TX_BITS    = 4'd5;  // shifting 8 data bits onto SDA (MSB first)
+    localparam logic [3:0] S_TX_ACK     = 4'd6;  // sampling master's M-ACK / M-NACK
+    localparam logic [3:0] S_TX_RESUME  = 4'd7;  // M-ACK seen; waiting for next SCL fall to drive bit 7
+    localparam logic [3:0] S_DONE       = 4'd8;  // wait for STOP (NACK / done)
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    reg  [2:0] r_state;
-    reg  [2:0] r_bit_cnt;
+    reg  [3:0] r_state;
+    reg  [2:0] r_bit_cnt;       // index of bit currently on SDA (7..0) for both directions
     reg  [7:0] r_addr_byte;
     reg  [7:0] r_data_byte;
+    reg  [7:0] r_tx_byte;       // byte being shifted out during a master-issued read
     reg        r_scl_d, r_sda_d;
 
     wire w_scl_rise =  !r_scl_d &&  i_scl;
@@ -89,17 +107,20 @@ module axim_i2c_slave
             r_bit_cnt    <= 3'd0;
             r_addr_byte  <= 8'd0;
             r_data_byte  <= 8'd0;
+            r_tx_byte    <= 8'd0;
             r_scl_d      <= 1'b1;
             r_sda_d      <= 1'b1;
             o_sda_oen    <= 1'b1;
             o_rx_valid   <= 1'b0;
             o_rx_data    <= 8'd0;
+            o_tx_pop     <= 1'b0;
             o_addr_match <= 1'b0;
         end
         else begin
             r_scl_d    <= i_scl;
             r_sda_d    <= i_sda;
             o_rx_valid <= 1'b0;     // default-deassert 1-cycle pulse
+            o_tx_pop   <= 1'b0;     // default-deassert 1-cycle pulse
 
             if (w_start) begin
                 // START (or repeated-START): re-arm to receive the address byte.
@@ -153,14 +174,21 @@ module axim_i2c_slave
                                 end
                             end
                             else begin
-                                // 2nd fall (ACK done): release SDA and proceed.
-                                o_sda_oen <= 1'b1;
+                                // 2nd fall (ACK done). For the WRITE direction we
+                                // release SDA so the master can drive the next data
+                                // byte. For the READ direction we replace the ACK
+                                // drive with bit 7 of the first TX byte on this same
+                                // edge (SDA is still owned by us, just changing the
+                                // value we drive).
                                 if (r_addr_byte[0]) begin
-                                    // Read direction - not implemented in this
-                                    // skeleton. Park until STOP.
-                                    r_state <= S_DONE;
+                                    o_tx_pop  <= 1'b1;
+                                    r_tx_byte <= i_tx_data;
+                                    r_bit_cnt <= 3'd7;
+                                    o_sda_oen <= i_tx_data[7];  // 0=pull low, 1=release
+                                    r_state   <= S_TX_BITS;
                                 end
                                 else begin
+                                    o_sda_oen   <= 1'b1;
                                     r_state     <= S_RX_BITS;
                                     r_bit_cnt   <= 3'd0;
                                     r_data_byte <= 8'd0;
@@ -196,6 +224,49 @@ module axim_i2c_slave
                                 r_bit_cnt   <= 3'd0;
                                 r_data_byte <= 8'd0;
                             end
+                        end
+                    end
+
+                    S_TX_BITS: begin
+                        // Drive each remaining bit (bit_cnt-1 ... 0) on every SCL
+                        // falling edge. After bit 0 has been on the wire for its
+                        // SCL high half-period, release SDA so the master can
+                        // drive its ACK / NACK.
+                        if (w_scl_fall) begin
+                            if (r_bit_cnt == 3'd0) begin
+                                o_sda_oen <= 1'b1;          // release for master's ACK
+                                r_state   <= S_TX_ACK;
+                            end
+                            else begin
+                                r_bit_cnt <= r_bit_cnt - 3'd1;
+                                o_sda_oen <= r_tx_byte[r_bit_cnt - 3'd1];
+                            end
+                        end
+                    end
+
+                    S_TX_ACK: begin
+                        // Master drives SDA during the ACK SCL high half-period.
+                        // Sample on the rising edge: 0 = M-ACK (load next byte),
+                        // 1 = M-NACK (master is done; park until STOP).
+                        if (w_scl_rise) begin
+                            if (!i_sda) begin
+                                o_tx_pop  <= 1'b1;
+                                r_tx_byte <= i_tx_data;
+                                r_state   <= S_TX_RESUME;
+                            end
+                            else begin
+                                r_state   <= S_DONE;
+                            end
+                        end
+                    end
+
+                    S_TX_RESUME: begin
+                        // Master pulled SCL low to start the next byte. Drive bit 7
+                        // of the freshly-latched TX byte and resume the shift.
+                        if (w_scl_fall) begin
+                            r_bit_cnt <= 3'd7;
+                            o_sda_oen <= r_tx_byte[7];
+                            r_state   <= S_TX_BITS;
                         end
                     end
 
