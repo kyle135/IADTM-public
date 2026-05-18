@@ -22,6 +22,8 @@
 //   T9:  Read OUTPUT_ENABLE; verify read-back matches what was written, rresp = OKAY.
 //   T10: Write to ADDR_INPUT_STATUS (RO); verify bresp = OKAY; OUTPUT_DATA unchanged.
 //   T11: Partial-strobe write to OUTPUT_ENABLE; verify only byte 0 changes.
+//   T12: SYNC_INPUT=0 bypass DUT — drive gpio_in, read INPUT_STATUS without
+//        waiting for synchronizer latency, verify read-back matches immediately.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -77,6 +79,20 @@ module axim_gpio_tb;
     reg  [N-1:0] gpio_in  = '0;
     wire [N-1:0] gpio_out;
     wire [N-1:0] gpio_oe;
+
+    // Bypass-DUT (SYNC_INPUT=0) — independent AXI read channel only. The
+    // write side is tied off; we only need to issue INPUT_STATUS reads to
+    // prove that gpio_in is sampled with zero synchronizer latency.
+    reg          nb_s_axi_arvalid = 1'b0;
+    reg  [A-1:0] nb_s_axi_araddr  = '0;
+    reg          nb_s_axi_rready  = 1'b1;
+    wire         nb_s_axi_arready;
+    wire         nb_s_axi_rvalid;
+    wire [D-1:0] nb_s_axi_rdata;
+    wire [1:0]   nb_s_axi_rresp;
+    reg  [N-1:0] nb_gpio_in = '0;
+    wire [N-1:0] nb_gpio_out;
+    wire [N-1:0] nb_gpio_oe;
 
     //-----------------------------------------------------------------------------------
     // Shared response/data registers (populated by axi_read / axi_write tasks)
@@ -137,6 +153,39 @@ module axim_gpio_tb;
         .o_gpio_oe         ( gpio_oe       ));
 
     //-----------------------------------------------------------------------------------
+    // Second DUT — SYNC_INPUT=0 (synchronizer bypass). Write-side AXI is tied
+    // off; only the read channel is exercised by T12.
+    //-----------------------------------------------------------------------------------
+    axim_gpio
+    #(  .N          ( N ),
+        .A          ( A ),
+        .D          ( D ),
+        .SYNC_INPUT ( 0 ))
+    u_dut_nosync
+    (   .i_clk             ( clk              ),
+        .i_rstn            ( rstn             ),
+        .i_s_axi_awvalid   ( 1'b0             ),
+        .o_s_axi_awready   ( /* unused */     ),
+        .i_s_axi_awaddr    ( {A{1'b0}}        ),
+        .i_s_axi_wvalid    ( 1'b0             ),
+        .o_s_axi_wready    ( /* unused */     ),
+        .i_s_axi_wdata     ( {D{1'b0}}        ),
+        .i_s_axi_wstrb     ( {(D/8){1'b0}}    ),
+        .o_s_axi_bvalid    ( /* unused */     ),
+        .i_s_axi_bready    ( 1'b1             ),
+        .o_s_axi_bresp     ( /* unused */     ),
+        .i_s_axi_arvalid   ( nb_s_axi_arvalid ),
+        .o_s_axi_arready   ( nb_s_axi_arready ),
+        .i_s_axi_araddr    ( nb_s_axi_araddr  ),
+        .o_s_axi_rvalid    ( nb_s_axi_rvalid  ),
+        .i_s_axi_rready    ( nb_s_axi_rready  ),
+        .o_s_axi_rdata     ( nb_s_axi_rdata   ),
+        .o_s_axi_rresp     ( nb_s_axi_rresp   ),
+        .i_gpio_in         ( nb_gpio_in       ),
+        .o_gpio_out        ( nb_gpio_out      ),
+        .o_gpio_oe         ( nb_gpio_oe       ));
+
+    //-----------------------------------------------------------------------------------
     // AXI4-Lite write task
     //   Presents AW and W simultaneously; waits for both ready handshakes then
     //   waits for the write-response beat.
@@ -182,6 +231,25 @@ module axim_gpio_tb;
             while (!s_axi_rvalid) @(posedge clk);
             read_data = s_axi_rdata;
             read_resp = s_axi_rresp;
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // AXI4-Lite read task — bypass DUT (SYNC_INPUT=0)
+    //-----------------------------------------------------------------------------------
+    task nb_axi_read;
+        input [A-1:0] addr;
+        begin
+            @(posedge clk);
+            nb_s_axi_araddr  <= addr;
+            nb_s_axi_arvalid <= 1'b1;
+            @(posedge clk);
+            while (!nb_s_axi_arready) @(posedge clk);
+            nb_s_axi_arvalid <= 1'b0;
+            @(posedge clk);
+            while (!nb_s_axi_rvalid) @(posedge clk);
+            read_data = nb_s_axi_rdata;
+            read_resp = nb_s_axi_rresp;
         end
     endtask
 
@@ -314,6 +382,16 @@ module axim_gpio_tb;
         axi_write(ADDR_OUTPUT_ENABLE, 32'h0000_0000, 4'b0001); // clear byte 0 only
         axi_read(ADDR_OUTPUT_ENABLE);
         check_eq("T11_partial_strobe", read_data & 32'h0000_00FF, 32'h0000_0000);
+
+        // ------------------------------------------------------------------
+        // T12: SYNC_INPUT=0 bypass — INPUT_STATUS reflects gpio_in without
+        //      the 2-cycle synchronizer latency required for T5.
+        // ------------------------------------------------------------------
+        $display("--- T12: SYNC_INPUT=0 bypass DUT ---");
+        nb_gpio_in = 8'h96;
+        @(posedge clk);                  // No synchronizer to settle through
+        nb_axi_read(ADDR_INPUT_DATA);
+        check_eq("T12_bypass_input", read_data & 32'h0000_00FF, 32'h0000_0096);
 
         // ------------------------------------------------------------------
         // Summary

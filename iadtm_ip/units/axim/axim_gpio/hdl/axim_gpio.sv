@@ -18,9 +18,10 @@ module axim_gpio
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer      N   =  8,            // GPIO pin count
-    parameter integer      A   = 32,            // AXI address width in bits
-    parameter integer      D   = 32             // AXI data width in bits
+    parameter integer      N          =  8,     // GPIO pin count
+    parameter integer      A          = 32,     // AXI address width in bits
+    parameter integer      D          = 32,     // AXI data width in bits
+    parameter bit          SYNC_INPUT =  1      // 1=2-FF synchronize i_gpio_in; 0=bypass
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -90,9 +91,10 @@ module axim_gpio
     reg  [  D-1:0] r_wdata;             // Latched write data
     reg  [D/8-1:0] r_wstrb;             // Latched write byte strobes
 
-    // Two-stage synchronizer on i_gpio_in (CDC closure for INPUT_STATUS reads)
-    reg  [  N-1:0] r_gpio_in_meta;      // First flop — metastability staging
-    reg  [  N-1:0] r_gpio_in_sync;      // Second flop — clock-domain-safe sample
+    // Sampled GPIO input feeding the INPUT_STATUS read mux. Driven by a two-FF
+    // synchronizer when SYNC_INPUT=1, or a direct passthrough when SYNC_INPUT=0
+    // (caller guarantees i_gpio_in is already synchronous to i_clk).
+    wire [  N-1:0] w_gpio_in_sampled;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -185,7 +187,7 @@ module axim_gpio
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
                     ADDR_INPUT_STATUS: begin
-                        o_s_axi_rdata <= {{(D-N){1'b0}}, r_gpio_in_sync};
+                        o_s_axi_rdata <= {{(D-N){1'b0}}, w_gpio_in_sampled};
                         o_s_axi_rresp <= AXI_RESP_OKAY;
                     end
                     default: begin
@@ -201,17 +203,29 @@ module axim_gpio
         end
     end : READ_PATH
 
-    // GPIO input synchronizer — closes the CDC on i_gpio_in before INPUT_STATUS reads
-    always_ff @(posedge i_clk, negedge i_rstn) begin : GPIO_SYNC
-        if (!i_rstn) begin
-            r_gpio_in_meta <= '0;
-            r_gpio_in_sync <= '0;
+    // GPIO input sampling — 2-FF synchronizer when SYNC_INPUT=1, direct
+    // passthrough when SYNC_INPUT=0 (saves two flops and one cycle of read
+    // latency when i_gpio_in is already in the i_clk domain).
+    generate
+        if (SYNC_INPUT) begin : g_sync
+            reg [N-1:0] r_gpio_in_meta;     // First flop — metastability staging
+            reg [N-1:0] r_gpio_in_sync;     // Second flop — clock-domain-safe sample
+            always_ff @(posedge i_clk, negedge i_rstn) begin : GPIO_SYNC
+                if (!i_rstn) begin
+                    r_gpio_in_meta <= '0;
+                    r_gpio_in_sync <= '0;
+                end
+                else begin
+                    r_gpio_in_meta <= i_gpio_in;
+                    r_gpio_in_sync <= r_gpio_in_meta;
+                end
+            end : GPIO_SYNC
+            assign w_gpio_in_sampled = r_gpio_in_sync;
         end
-        else begin
-            r_gpio_in_meta <= i_gpio_in;
-            r_gpio_in_sync <= r_gpio_in_meta;
+        else begin : g_bypass
+            assign w_gpio_in_sampled = i_gpio_in;
         end
-    end : GPIO_SYNC
+    endgenerate
 
 endmodule : axim_gpio
 `default_nettype wire

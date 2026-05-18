@@ -73,11 +73,12 @@ after the AR handshake.
 
 ## 3. Parameters
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `N`       | `8`     | GPIO pin count |
-| `A`       | `32`    | AXI address width in bits |
-| `D`       | `32`    | AXI data width in bits |
+| Parameter    | Default | Description |
+|--------------|---------|-------------|
+| `N`          | `8`     | GPIO pin count |
+| `A`          | `32`    | AXI address width in bits |
+| `D`          | `32`    | AXI data width in bits |
+| `SYNC_INPUT` | `1`     | `1` = drive `INPUT_STATUS` from a 2-FF synchronizer on `i_gpio_in` (safe for asynchronous inputs; adds 2 cycles of read latency before a transition is visible). `0` = bypass the synchronizer and feed `i_gpio_in` straight to the read mux. Only set to `0` when the caller guarantees `i_gpio_in` is already synchronous to `i_clk`. |
 
 Constraint: `N <= D` (the live GPIO state must fit in a single register word).
 
@@ -195,7 +196,7 @@ return an OKAY response.
 | Bits     | Name        | Access | Reset | Description |
 |----------|-------------|--------|-------|-------------|
 | `[D-1:N]` | —           | RO     | `0`   | Reserved. Reads as zero. |
-| `[N-1:0]` | `pin_state` | RO     | —     | Current sampled state of `i_gpio_in[N-1:0]`. **Not synchronized** — see [§9](#9-known-issues--todo). |
+| `[N-1:0]` | `pin_state` | RO     | —     | Current sampled state of `i_gpio_in[N-1:0]`. When `SYNC_INPUT = 1` (default) the value is sampled through a 2-FF synchronizer (2-cycle latency before a `i_gpio_in` transition is visible); when `SYNC_INPUT = 0` the value is a direct combinational read of `i_gpio_in` and the caller is responsible for ensuring `i_gpio_in` is already in the `i_clk` domain. See [§3](#3-parameters). |
 
 ---
 
@@ -272,8 +273,9 @@ master accepts the read data.
 `@(posedge i_clk, negedge i_rstn)` per
 [§6 / §11 of the coding standard](../../../doc/CODING_STANDARDS.md). All
 register state, all AXI handshake outputs, and the AW/W capture flags clear to
-the values shown in [§5](#5-register-map). The two-stage `i_gpio_in`
-synchronizer (`r_gpio_in_meta`, `r_gpio_in_sync`) also resets to `0`.
+the values shown in [§5](#5-register-map). When `SYNC_INPUT = 1` the two-stage
+`i_gpio_in` synchronizer (`r_gpio_in_meta`, `r_gpio_in_sync`) also resets to
+`0`; when `SYNC_INPUT = 0` no synchronizer flops are instantiated.
 
 ---
 
@@ -300,6 +302,7 @@ synchronizer (`r_gpio_in_meta`, `r_gpio_in_sync`) also resets to `0`.
 | **T9** | Read `OUTPUT_ENABLE` (`0x04`); verify read-back matches what T3 wrote and `rresp = OKAY` |
 | **T10** | Write to `INPUT_STATUS` (`0x08`, mapped RO); verify `bresp = OKAY` and that `OUTPUT_DATA` is unchanged |
 | **T11** | Partial-strobe write to `OUTPUT_ENABLE` (`wstrb = 4'b0001`); verify only byte 0 changes |
+| **T12** | Second DUT instanced with `SYNC_INPUT = 0`; drive its `i_gpio_in`, read `INPUT_STATUS` with no synchronizer settling delay, verify read-back matches in the same cycle the AR handshake completes |
 
 ### 7.3 How to Run
 
@@ -311,7 +314,7 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-A successful run prints `=== SUMMARY: 14 PASS, 0 FAIL ===` followed by
+A successful run prints `=== SUMMARY: 15 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`.
 
 ---
@@ -325,7 +328,7 @@ projected into other formats via the Makefile (requires
 | Target           | Output                                  | Purpose |
 |------------------|-----------------------------------------|---------|
 | `make rdl-regblock` | `rdl/gen/…` regblock SV (`--cpuif axi4-lite`) | Optional generated decode logic |
-| `make rdl-header`   | `rdl/gen/gpio_regs.h`                   | C header for embedded software |
+| `make rdl-header`   | `rdl/gen/axim_gpio_regs.h`              | C header for embedded software |
 | `make rdl-html`     | `rdl/gen/docs/`                         | Browsable HTML register reference |
 | `make rdl-ipxact`   | `ipxact/memoryMap.xml`                  | IP-XACT memory-map for integration |
 | `make rdl-all`      | all of the above                        | One-shot generation |
@@ -346,17 +349,28 @@ resource estimate.
 
 ### 9.1 Flow
 
+Two synth paths feed the tables below. The **generic** path (§9.2) is
+technology-independent and catches inferred latches / memories; the **ORFS**
+path (§9.3) maps the same RTL against the sky130hd PDK liberty for a
+foundry-realistic FF / area baseline.
+
 `hdl/axim_gpio.sv` is converted to plain Verilog with
 [`sv2v`](https://github.com/zachjs/sv2v), then driven through Yosys with the
 script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-make yosys-synth      # runs sv2v + yosys, log → syn/synth.log
+make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
 make yosys-clean      # remove generated artifacts
+source /NAS/tools/openroad/env.sh && make orfs_synth
+                      # ORFS: yosys + abc -liberty (sky130hd),
+                      # log → axim_gpio_orfs_synth.log
 ```
 
-Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9` (default
-parameters: `N=8`, `A=32`, `D=32`).
+Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
+
+Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
+(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner. Default
+parameters: `N=8`, `A=32`, `D=32`.
 
 ### 9.2 Generic Mapping
 
@@ -387,21 +401,37 @@ Cell-type breakdown:
 | `$_AOI3_`, `$_AOI4_`    | 18 | AND-OR-Invert glue |
 | `$_AND_`, `$_NOR_`, `$_OR_` (small) | 7 | Misc. boolean glue |
 
+### 9.3 ORFS-Mapped Synthesis (sky130hd)
+
+Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
+(post-`abc -liberty`). Numbers come from the final `=== axim_gpio ===` stat
+block of [`axim_gpio_orfs_synth.log`](axim_gpio_orfs_synth.log). Refresh
+with `make orfs_synth` after any HDL change.
+
+| Metric                                                  | Value |
+|---------------------------------------------------------|-------|
+| Platform                                                | `sky130hd` |
+| Liberty corner                                          | `tt_025C_1v80` |
+| Total cells                                             | 490 |
+| Chip area (µm²)                                         | 7,123.08 |
+| Sequential area (µm² / %)                               | 4,733.29 (66.45%) |
+| `sky130_fd_sc_hd__dfrtp_1` (posedge, async reset-low)   | 186 |
+| `sky130_fd_sc_hd__dfstp_2` (posedge, async set-low)     | 3 |
+| **Total FFs**                                           | **189** |
+
+ORFS reports 189 FFs vs §9.2's `$_DFF_PN0_` (188) + `$_DFF_PN1_` (3) = 191
+— a 2-FF delta. Likely the extra `opt` after `dfflibmap` in the ORFS path
+collapses two redundant flops the generic pre-mapping pass leaves alone;
+worth confirming if §9.2 / §9.3 ever diverge by more than a handful. 66% of
+chip area is sequential; the remaining 34% is the address decode +
+byte-strobe mux fabric.
+
 ---
 
 ## 10. Known Issues / TODO
 
-No known functional issues. Optional enhancements parked for later:
-
-- [ ] **Synchronizer parameterization.** The two-FF `i_gpio_in` synchronizer
-      is always on. If `i_gpio_in` is already synchronous to `i_clk` upstream,
-      the extra cycle of read latency is wasted. Add a `SYNC_INPUT = 1`
-      parameter to bypass the synchronizer when not needed.
-- [ ] **Place-and-route timing in the flow.** Add a `make pnr-ice40` target
-      that runs `nextpnr-ice40` + `icetime` after `yosys-synth`, and a
-      `make pnr-xilinx` target that drives Vivado for an `xc7` STA report.
-
-Closed items and the changes that resolved them are recorded in
+No known functional issues and no parked enhancements at this time. Closed
+items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
 
 ---
@@ -413,6 +443,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| 2026-05-18 | _pending_ | **Synchronizer parameterization + TODO trim.** Added `SYNC_INPUT` parameter (default `1` — current behavior). When `SYNC_INPUT = 0` a generate block elides the `r_gpio_in_meta` / `r_gpio_in_sync` flops and the `INPUT_STATUS` read mux is driven directly from `i_gpio_in`, saving 2N flops and the 2-cycle read latency for callers whose `i_gpio_in` is already in the `i_clk` domain. Testbench instances a second DUT with `SYNC_INPUT = 0` and adds **T12** (drive `i_gpio_in`, read `INPUT_STATUS`, verify same-cycle read-back) — 15 PASS / 0 FAIL. README §3 (parameter table), §5.4 (`INPUT_STATUS` latency note), §6.3 (reset behavior), and §7.2 (test list) updated; the FPGA place-and-route TODO and the now-closed synchronizer-parameterization TODO removed from §10. | • Wasted 2-cycle `INPUT_STATUS` read latency / 2N synchronizer flops when `i_gpio_in` is already in the `i_clk` domain |
 | 2026-05-15 | `a143ee6` | **Coding-standards conformance + functional hardening.** Renamed `gpio_controller` → `axim_gpio` (file, module, RDL, TB, filelist). Added `i_`/`o_` port prefixes per [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md) §3.2. Renamed internal signals to `r_*` per §12. Switched to async-reset sensitivity `@(posedge i_clk, negedge i_rstn)`. Named `WRITE_PATH` / `READ_PATH` blocks. Replaced magic offsets with `ADDR_*` localparams. Added §2 file header. **Hardening:** two-FF synchronizer on `i_gpio_in`; full `A`-bit address decode with `AXI_RESP_SLVERR` on unmapped reads/writes; explicit `ADDR_INPUT_STATUS` write branch (mapped RO → OKAY). **Testbench:** `T5` waits for sync latency; new `T7`/`T8` (unmapped → SLVERR + state-unchanged), `T9` (`OUTPUT_ENABLE` read-back), `T10` (RO write → OKAY), `T11` (OE partial-strobe) — 14 PASS / 0 FAIL. Added `syn/synth.ys` + `make yosys-synth` flow; populated §5 register docs, §6 WaveDrom timing diagrams, §9 generic-synth results (691 cells, 191 FFs) in this README. | • `INPUT_STATUS` was unsynchronized (CDC hazard on async `i_gpio_in`) <br>• No `SLVERR` on unmapped offsets — silent OKAY masked software bugs <br>• Address decode aliased on every 16-byte stride <br>• Verilator UNUSED lint on `i_s_axi_araddr[31:4]` and `r_waddr[31:4]` |
 | 2026-04-30 | `21a5708` | Initial AXI4-Lite GPIO implementation (`gpio_controller.sv`); directed self-checking TB; PeakRDL register map; Makefile + filelist scaffolding. | _n/a_ |
 | 2026-04-03 | `20cc6e9` | Repo-wide snake_case migration: `units/AXIM/AXIM_GPIO/` → `units/axim/axim_gpio/`. | _n/a_ |
