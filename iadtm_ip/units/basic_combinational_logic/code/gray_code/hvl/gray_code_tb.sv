@@ -36,11 +36,11 @@ module gray_code_tb;
     (   //------------------------------------------//-----------------------------------
         // Inputs                                   // Direction, Size and Descriptions
         //------------------------------------------//-----------------------------------
-        .dptr       ( dptr_in                    ), // [I][P] Binary decimal pointer
+        .i_dptr     ( dptr_in                    ), // [I][P] Binary decimal pointer
         //------------------------------------------//-----------------------------------
         // Outputs                                  // Direction, Size and Descriptions
         //------------------------------------------//-----------------------------------
-        .gptr       ( gptr_mid                   ));// [O][P] Gray coded pointer
+        .o_gptr     ( gptr_mid                   ));// [O][P] Gray coded pointer
 
     gray_code_decode
     #(  //------------------------------------------//-----------------------------------
@@ -51,11 +51,11 @@ module gray_code_tb;
     (   //------------------------------------------//-----------------------------------
         // Inputs                                   // Direction, Size and Descriptions
         //------------------------------------------//-----------------------------------
-        .gptr       ( gptr_mid                   ), // [I][P] Gray coded pointer
+        .i_gptr     ( gptr_mid                   ), // [I][P] Gray coded pointer
         //------------------------------------------//-----------------------------------
         // Outputs                                  // Direction, Size and Descriptions
         //------------------------------------------//-----------------------------------
-        .dptr       ( dptr_out                   ));// [O][P] Binary decimal pointer
+        .o_dptr     ( dptr_out                   ));// [O][P] Binary decimal pointer
 
     //-----------------------------------------------------------------------------------
     // Stimulus

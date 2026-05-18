@@ -1,77 +1,148 @@
 `default_nettype none
 `timescale 1ns/1ps
 //-----------------------------------------------------------------------------
-// true_dual_port_memory_tb - directed self-checking TB.
-// DUT1 (u_dut):      SYNC_READ=1 — registered read, 1-cycle rclk latency.
-// DUT2 (u_dut_comb): SYNC_READ=0 — combinational read, no rclk latency.
-// Both clocks run at 100 MHz (10 ns period) for deterministic timing.
+// true_dual_port_memory_tb - directed self-checking TB for the symmetric
+// true-dual-port memory. Every test exercises Port A and Port B together so
+// the round-trips between the two ports are real, not single-port shadow plays.
+//
+// DUT1 (u_dut):      RESET_RDAT=0 — default, no read-port reset.
+// DUT2 (u_dut_rst):  RESET_RDAT=1 — sync reset of o_ardat / o_brdat.
+// DUT3 (u_dut_init): MEM_INIT_FILE preloaded from a hex file.
+//
+// Clocks: i_aclk = 100 MHz, i_bclk = ~71 MHz (different periods so the read on
+// one port and write on the other don't share an edge by construction).
 //
 // Tests:
-//   T1: Write 8 entries on wclk; read them back on rclk (SYNC_READ=1).
-//   T2: Overwrite 3 entries and verify (SYNC_READ=1).
-//   T3: Read-enable=0 holds output (SYNC_READ=1).
-//   T4: Single write-then-read (SYNC_READ=1).
-//   T5: Write then read combinationally (SYNC_READ=0, no rclk needed).
-//   T6: SYNC_READ=0 address change reflected immediately.
+//   T1: A writes 8 entries; B reads each back; verify (READ_FIRST).
+//   T2: B writes 3 entries; A reads them back; verify Port B can also write.
+//   T3: i_aena=0 holds o_ardat across multiple i_aclk edges.
+//   T4: i_bena=0 holds o_brdat across multiple i_bclk edges.
+//   T5: A read with i_awena=1 same cycle => o_ardat == OLD mem (READ_FIRST proof).
+//   T6: Byte-strobe write on Port A — only strobed lanes update.
+//   T7: Byte-strobe write on Port B — only strobed lanes update (symmetry).
+//   T8: RESET_RDAT=1 — pulse i_arstn=0, i_brstn=0 and verify o_*rdat → 0.
+//   T9: MEM_INIT_FILE — read addresses 0..3 on both ports, verify preload.
 //-----------------------------------------------------------------------------
 module true_dual_port_memory_tb;
 
     localparam integer D  = 32;
     localparam integer N  = 1024;
-    localparam integer AW = 10;   // $clog2(1024) = 10
+    localparam integer AW = 10;
+    localparam integer B  = (D + 7) / 8;
 
-    reg             wclk  = 1'b0;
-    reg             rclk  = 1'b0;
-    reg  [AW-1:0]   i_wadr = {AW{1'b0}};
-    reg             i_wena = 1'b0;
-    reg  [D-1:0]    i_wdat = {D{1'b0}};
-    reg  [AW-1:0]   i_radr = {AW{1'b0}};
-    reg             i_rena = 1'b0;
-    wire [D-1:0]    o_rdat;
+    // ---- DUT 1: RESET_RDAT=0 (default), no reset on read registers ----
+    reg              aclk = 1'b0;
+    reg              bclk = 1'b0;
+    reg              arstn = 1'b1;
+    reg              brstn = 1'b1;
 
-    // ---- DUT 2: SYNC_READ=0 (combinational read, rclk / rena unused) ----
-    reg  [AW-1:0]   i_wadr_c = {AW{1'b0}};
-    reg             i_wena_c = 1'b0;
-    reg  [D-1:0]    i_wdat_c = {D{1'b0}};
-    reg  [AW-1:0]   i_radr_c = {AW{1'b0}};
-    wire [D-1:0]    o_rdat_c;
+    reg  [AW-1:0]    i_aadr  = {AW{1'b0}};
+    reg              i_aena  = 1'b0;
+    reg              i_awena = 1'b0;
+    reg  [B-1:0]     i_awstrb = {B{1'b1}};
+    reg  [D-1:0]     i_awdat = {D{1'b0}};
+    wire [D-1:0]     o_ardat;
+
+    reg  [AW-1:0]    i_badr  = {AW{1'b0}};
+    reg              i_bena  = 1'b0;
+    reg              i_bwena = 1'b0;
+    reg  [B-1:0]     i_bwstrb = {B{1'b1}};
+    reg  [D-1:0]     i_bwdat = {D{1'b0}};
+    wire [D-1:0]     o_brdat;
+
+    // ---- DUT 2: RESET_RDAT=1 ----
+    reg              arstn_r = 1'b1;
+    reg              brstn_r = 1'b1;
+    reg  [AW-1:0]    i_aadr_r  = {AW{1'b0}};
+    reg              i_aena_r  = 1'b0;
+    reg              i_awena_r = 1'b0;
+    reg  [B-1:0]     i_awstrb_r = {B{1'b1}};
+    reg  [D-1:0]     i_awdat_r = {D{1'b0}};
+    wire [D-1:0]     o_ardat_r;
+    reg  [AW-1:0]    i_badr_r  = {AW{1'b0}};
+    reg              i_bena_r  = 1'b0;
+    wire [D-1:0]     o_brdat_r;
+
+    // ---- DUT 3: MEM_INIT_FILE ----
+    reg  [AW-1:0]    i_aadr_i = {AW{1'b0}};
+    reg              i_aena_i = 1'b0;
+    wire [D-1:0]     o_ardat_i;
+    reg  [AW-1:0]    i_badr_i = {AW{1'b0}};
+    reg              i_bena_i = 1'b0;
+    wire [D-1:0]     o_brdat_i;
 
     true_dual_port_memory #(
-        .D(D), .N(N), .SYNC_READ(0)
-    ) u_dut_comb (
-        .i_wclk ( wclk    ),
-        .i_wadr ( i_wadr_c),
-        .i_wena ( i_wena_c),
-        .i_wdat ( i_wdat_c),
-        .i_rclk ( rclk    ),
-        .i_radr ( i_radr_c),
-        .i_rena ( 1'b0    ),
-        .o_rdat ( o_rdat_c)
+        .D(D), .N(N)
+    ) u_dut (
+        .i_aclk   ( aclk     ),
+        .i_arstn  ( 1'b1     ),
+        .i_aadr   ( i_aadr   ),
+        .i_aena   ( i_aena   ),
+        .i_awena  ( i_awena  ),
+        .i_awstrb ( i_awstrb ),
+        .i_awdat  ( i_awdat  ),
+        .o_ardat  ( o_ardat  ),
+        .i_bclk   ( bclk     ),
+        .i_brstn  ( 1'b1     ),
+        .i_badr   ( i_badr   ),
+        .i_bena   ( i_bena   ),
+        .i_bwena  ( i_bwena  ),
+        .i_bwstrb ( i_bwstrb ),
+        .i_bwdat  ( i_bwdat  ),
+        .o_brdat  ( o_brdat  )
     );
 
-    // ---- DUT 1: SYNC_READ=1 (registered read) ----
     true_dual_port_memory #(
-        .D(D), .N(N), .SYNC_READ(1)
-    ) u_dut (
-        .i_wclk ( wclk   ),
-        .i_wadr ( i_wadr ),
-        .i_wena ( i_wena ),
-        .i_wdat ( i_wdat ),
-        .i_rclk ( rclk   ),
-        .i_radr ( i_radr ),
-        .i_rena ( i_rena ),
-        .o_rdat ( o_rdat )
+        .D(D), .N(N), .RESET_RDAT(1)
+    ) u_dut_rst (
+        .i_aclk   ( aclk      ),
+        .i_arstn  ( arstn_r   ),
+        .i_aadr   ( i_aadr_r  ),
+        .i_aena   ( i_aena_r  ),
+        .i_awena  ( i_awena_r ),
+        .i_awstrb ( i_awstrb_r),
+        .i_awdat  ( i_awdat_r ),
+        .o_ardat  ( o_ardat_r ),
+        .i_bclk   ( bclk      ),
+        .i_brstn  ( brstn_r   ),
+        .i_badr   ( i_badr_r  ),
+        .i_bena   ( i_bena_r  ),
+        .i_bwena  ( 1'b0      ),
+        .i_bwstrb ( {B{1'b0}} ),
+        .i_bwdat  ( {D{1'b0}} ),
+        .o_brdat  ( o_brdat_r )
+    );
+
+    true_dual_port_memory #(
+        .D(D), .N(N),
+        .MEM_INIT_FILE("hvl/true_dual_port_memory_init.hex")
+    ) u_dut_init (
+        .i_aclk   ( aclk      ),
+        .i_arstn  ( 1'b1      ),
+        .i_aadr   ( i_aadr_i  ),
+        .i_aena   ( i_aena_i  ),
+        .i_awena  ( 1'b0      ),
+        .i_awstrb ( {B{1'b0}} ),
+        .i_awdat  ( {D{1'b0}} ),
+        .o_ardat  ( o_ardat_i ),
+        .i_bclk   ( bclk      ),
+        .i_brstn  ( 1'b1      ),
+        .i_badr   ( i_badr_i  ),
+        .i_bena   ( i_bena_i  ),
+        .i_bwena  ( 1'b0      ),
+        .i_bwstrb ( {B{1'b0}} ),
+        .i_bwdat  ( {D{1'b0}} ),
+        .o_brdat  ( o_brdat_i )
     );
 
     integer pass_count = 0;
     integer fail_count = 0;
 
-    // Use same clock (wclk=rclk) to simplify timing analysis
-    initial forever #5 wclk = ~wclk;
-    initial forever #5 rclk = ~rclk;
+    initial forever #5  aclk = ~aclk;    // 100 MHz
+    initial forever #7  bclk = ~bclk;    //  ~71 MHz
 
     initial begin
-        repeat(500) @(posedge wclk);
+        repeat(1000) @(posedge aclk);
         $display("[TIMEOUT] @%0t", $realtime);
         $finish;
     end
@@ -91,106 +162,215 @@ module true_dual_port_memory_tb;
         end
     endtask
 
-    task drive_write;
+    // Drive a port-A write: i_aena=1, i_awena=1 for one i_aclk edge.
+    task a_write;
         input [AW-1:0] addr;
         input [D-1:0]  data;
+        input [B-1:0]  strb;
         begin
-            @(negedge wclk);
-            i_wadr = addr;
-            i_wdat = data;
-            i_wena = 1'b1;
-            @(posedge wclk);  // DUT writes on this wclk edge
+            @(negedge aclk);
+            i_aadr   = addr;
+            i_awdat  = data;
+            i_awstrb = strb;
+            i_aena   = 1'b1;
+            i_awena  = 1'b1;
+            @(posedge aclk);
+            @(negedge aclk);
+            i_aena   = 1'b0;
+            i_awena  = 1'b0;
         end
     endtask
 
-    task drive_read;
+    // Drive a port-B read: i_bena=1 for one i_bclk edge; sample o_brdat on the
+    // following negedge.
+    task b_read;
         input [AW-1:0] addr;
+        output [D-1:0] data;
         begin
-            @(negedge rclk);
-            i_radr = addr;
-            i_rena = 1'b1;
-            @(posedge rclk);  // DUT captures; o_rdat NBA fires
-            @(negedge rclk);
-            i_rena = 1'b0;
-            @(posedge rclk);  // o_rdat now valid
+            @(negedge bclk);
+            i_badr  = addr;
+            i_bena  = 1'b1;
+            @(posedge bclk);            // mem[addr] captured into o_brdat
+            @(negedge bclk);
+            i_bena  = 1'b0;
+            data    = o_brdat;          // sample after NBA settles
+        end
+    endtask
+
+    task b_write;
+        input [AW-1:0] addr;
+        input [D-1:0]  data;
+        input [B-1:0]  strb;
+        begin
+            @(negedge bclk);
+            i_badr   = addr;
+            i_bwdat  = data;
+            i_bwstrb = strb;
+            i_bena   = 1'b1;
+            i_bwena  = 1'b1;
+            @(posedge bclk);
+            @(negedge bclk);
+            i_bena   = 1'b0;
+            i_bwena  = 1'b0;
+        end
+    endtask
+
+    task a_read;
+        input [AW-1:0] addr;
+        output [D-1:0] data;
+        begin
+            @(negedge aclk);
+            i_aadr  = addr;
+            i_aena  = 1'b1;
+            @(posedge aclk);
+            @(negedge aclk);
+            i_aena  = 1'b0;
+            data    = o_ardat;
         end
     endtask
 
     integer j;
-    integer addr_base;
+    reg [D-1:0] tmp;
 
     initial begin : STIMULUS
-        repeat(2) @(posedge wclk);
+        repeat(4) @(posedge aclk);
 
-        // T1: Write 8 entries, read back
-        $display("--- T1: Write 8 entries and read back ---");
-        addr_base = 'h020;
+        // T1: A writes 8 entries; B reads each back
+        $display("--- T1: Port A writes 8 entries, Port B reads back ---");
+        for (j = 0; j < 8; j = j + 1)
+            a_write('h100 + j, 32'hA000_0000 | j, {B{1'b1}});
         for (j = 0; j < 8; j = j + 1) begin
-            drive_write(addr_base + j, 32'hA000_0000 | j);
-        end
-        @(negedge wclk);
-        i_wena = 1'b0;
-        for (j = 0; j < 8; j = j + 1) begin
-            drive_read(addr_base + j);
-            check_eq(1, o_rdat, 32'hA000_0000 | j);
+            b_read('h100 + j, tmp);
+            check_eq(1, tmp, 32'hA000_0000 | j);
         end
 
-        // T2: Overwrite 3 entries
-        $display("--- T2: Overwrite 3 entries ---");
+        // T2: B writes 3 entries; A reads back
+        $display("--- T2: Port B writes 3 entries, Port A reads back ---");
+        for (j = 0; j < 3; j = j + 1)
+            b_write('h200 + j, 32'hB000_0000 | (j*5), {B{1'b1}});
         for (j = 0; j < 3; j = j + 1) begin
-            drive_write(addr_base + j, 32'hC000_0000 | (j * 7));
-        end
-        @(negedge wclk);
-        i_wena = 1'b0;
-        for (j = 0; j < 3; j = j + 1) begin
-            drive_read(addr_base + j);
-            check_eq(2, o_rdat, 32'hC000_0000 | (j * 7));
+            a_read('h200 + j, tmp);
+            check_eq(2, tmp, 32'hB000_0000 | (j*5));
         end
 
-        // T3: Read-enable=0 holds output
-        $display("--- T3: rena=0 holds output ---");
-        @(negedge rclk);
-        i_radr = addr_base + 5;
-        i_rena = 1'b0;
-        @(posedge rclk);
-        @(posedge rclk);
-        check_eq(3, o_rdat, 32'hC000_000E);  // last read value (j=2, j*7=14=0xE)
+        // T3: i_aena=0 holds o_ardat
+        $display("--- T3: i_aena=0 holds o_ardat ---");
+        a_read('h100, tmp);
+        check_eq(3, o_ardat, 32'hA000_0000);
+        @(negedge aclk);
+        i_aadr = 'h101;          // different address
+        i_aena = 1'b0;
+        @(posedge aclk);
+        @(posedge aclk);
+        check_eq(3, o_ardat, 32'hA000_0000);  // still the T1 value
 
-        // T4: Single write-then-read at new address
-        $display("--- T4: Write 0x200, read back ---");
-        drive_write(10'h200, 32'hDEAD_BEEF);
-        @(negedge wclk);
-        i_wena = 1'b0;
-        drive_read(10'h200);
-        check_eq(4, o_rdat, 32'hDEAD_BEEF);
+        // T4: i_bena=0 holds o_brdat
+        $display("--- T4: i_bena=0 holds o_brdat ---");
+        b_read('h200, tmp);
+        check_eq(4, o_brdat, 32'hB000_0000);
+        @(negedge bclk);
+        i_badr = 'h201;
+        i_bena = 1'b0;
+        @(posedge bclk);
+        @(posedge bclk);
+        check_eq(4, o_brdat, 32'hB000_0000);
 
-        // T5: SYNC_READ=0 — output follows mem[] combinationally after write commits
-        $display("--- T5: SYNC_READ=0 combinational read ---");
-        @(negedge wclk);
-        i_wadr_c = 10'h300;
-        i_wdat_c = 32'hFACE_CAFE;
-        i_wena_c = 1'b1;
-        i_radr_c = 10'h300;      // read address already pointing at write target
-        @(posedge wclk);          // write commits (NBA update of mem[])
-        @(negedge wclk);
-        i_wena_c = 1'b0;
-        check_eq(5, o_rdat_c, 32'hFACE_CAFE);
+        // T5: READ_FIRST proof — writing and reading the same address on Port A
+        // in one cycle returns the OLD mem[] value on o_ardat.
+        $display("--- T5: READ_FIRST on Port A self-overlap ---");
+        a_write('h300, 32'hDEAD_BEEF, {B{1'b1}});   // seed
+        // Now write a NEW value at 'h300 AND read 'h300 in the same cycle.
+        @(negedge aclk);
+        i_aadr   = 'h300;
+        i_awdat  = 32'h0000_1111;
+        i_awstrb = {B{1'b1}};
+        i_aena   = 1'b1;
+        i_awena  = 1'b1;
+        @(posedge aclk);                // single edge: mem updates AND o_ardat captures old
+        @(negedge aclk);
+        i_aena   = 1'b0;
+        i_awena  = 1'b0;
+        check_eq(5, o_ardat, 32'hDEAD_BEEF);  // READ_FIRST: still old
+        // Follow-up read confirms new value committed
+        a_read('h300, tmp);
+        check_eq(5, tmp, 32'h0000_1111);
 
-        // T6: SYNC_READ=0 — switching read address is reflected immediately
-        $display("--- T6: SYNC_READ=0 address switch ---");
-        @(negedge wclk);
-        i_wadr_c = 10'h301;
-        i_wdat_c = 32'h1234_5678;
-        i_wena_c = 1'b1;
-        @(posedge wclk);
-        @(negedge wclk);
-        i_wena_c = 1'b0;
-        i_radr_c = 10'h300;   // still points at T5 word
-        #1;
-        check_eq(6, o_rdat_c, 32'hFACE_CAFE);  // T5 word unchanged
-        i_radr_c = 10'h301;   // switch to T6 word
-        #1;
-        check_eq(6, o_rdat_c, 32'h1234_5678);  // immediate update
+        // T6: Port-A byte-strobe write
+        $display("--- T6: Port A byte-strobe ---");
+        a_write('h400, 32'hAABB_CCDD, {B{1'b1}});
+        a_read ('h400, tmp);
+        check_eq(6, tmp, 32'hAABB_CCDD);
+        a_write('h400, 32'h0011_2233, 4'b0101);  // bytes 0,2 only
+        a_read ('h400, tmp);
+        check_eq(6, tmp, 32'hAA11_CC33);
+
+        // T7: Port-B byte-strobe write (symmetry)
+        $display("--- T7: Port B byte-strobe ---");
+        b_write('h500, 32'h1122_3344, {B{1'b1}});
+        b_read ('h500, tmp);
+        check_eq(7, tmp, 32'h1122_3344);
+        b_write('h500, 32'h0099_0077, 4'b1010);  // bytes 1,3 only
+        b_read ('h500, tmp);
+        check_eq(7, tmp, 32'h0022_0044);
+
+        // T8: RESET_RDAT — pulse i_arstn / i_brstn low
+        $display("--- T8: RESET_RDAT clears o_ardat / o_brdat ---");
+        // Load both read registers via the reset-capable DUT
+        @(negedge aclk);
+        i_awena_r = 1'b1; i_aena_r = 1'b1;
+        i_aadr_r = 'h050; i_awdat_r = 32'hCAFE_F00D; i_awstrb_r = {B{1'b1}};
+        @(posedge aclk);
+        @(negedge aclk);
+        i_awena_r = 1'b0;
+        // Read on Port A
+        i_aadr_r = 'h050;
+        @(posedge aclk);
+        @(negedge aclk);
+        i_aena_r = 1'b0;
+        check_eq(8, o_ardat_r, 32'hCAFE_F00D);
+        // Drive Port B read of the same address
+        @(negedge bclk);
+        i_badr_r = 'h050; i_bena_r = 1'b1;
+        @(posedge bclk);
+        @(negedge bclk);
+        i_bena_r = 1'b0;
+        check_eq(8, o_brdat_r, 32'hCAFE_F00D);
+        // Pulse resets low
+        @(negedge aclk);
+        arstn_r = 1'b0;
+        @(posedge aclk);
+        @(negedge aclk);
+        arstn_r = 1'b1;
+        @(posedge aclk);
+        check_eq(8, o_ardat_r, 32'h0000_0000);
+        @(negedge bclk);
+        brstn_r = 1'b0;
+        @(posedge bclk);
+        @(negedge bclk);
+        brstn_r = 1'b1;
+        @(posedge bclk);
+        check_eq(8, o_brdat_r, 32'h0000_0000);
+
+        // T9: MEM_INIT_FILE — preload visible on both ports
+        $display("--- T9: MEM_INIT_FILE preload ---");
+        for (j = 0; j < 4; j = j + 1) begin
+            @(negedge aclk);
+            i_aadr_i = j[AW-1:0];
+            i_aena_i = 1'b1;
+            @(posedge aclk);
+            @(negedge aclk);
+            i_aena_i = 1'b0;
+            check_eq(9, o_ardat_i, 32'hAAAA_AAAA + (32'h1111_1111 * j));
+        end
+        for (j = 0; j < 4; j = j + 1) begin
+            @(negedge bclk);
+            i_badr_i = j[AW-1:0];
+            i_bena_i = 1'b1;
+            @(posedge bclk);
+            @(negedge bclk);
+            i_bena_i = 1'b0;
+            check_eq(9, o_brdat_i, 32'hAAAA_AAAA + (32'h1111_1111 * j));
+        end
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");

@@ -12,7 +12,7 @@ ASYNCHRONOUSFIFO_HDL_INCLUDE   := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fif
 include $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/code/gray_code/inc/gray_code_filelist.mk
 include $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/inc/two_stage_synchronizer_filelist.mk
 include $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/counter/inc/counter_filelist.mk
-include $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/inc/simple_dual_port_memory_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/memory/true_dual_port_memory/inc/true_dual_port_memory_filelist.mk
 
 #----------------------------------------------------------------------------------------
 # Specificism by Inclusinsim
