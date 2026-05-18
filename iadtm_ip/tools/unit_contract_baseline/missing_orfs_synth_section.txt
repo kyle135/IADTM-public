@@ -1,0 +1,25 @@
+# Units with an ORFS synth log but no README §9.3 section yet.
+# README_STANDARD.md §4.9 requires §9.3 — remove an entry below as soon as
+# the unit's README is backfilled. Stale entries are flagged by
+# tools/check_synth_freshness.sh.
+units/ahb/ahb_arbiter
+units/apb/apb_memory
+units/avalon/avalon_memory_mapped
+units/avalon/avalon_stream
+units/axim/axim_axis_dma
+units/axim/axim_fifo
+units/axim/axim_sram
+units/axim/axim_uart
+units/axis/axis_buffer
+units/axis/axis_to_axim_dma
+units/axis/axis_to_fifo
+units/basic_synchronous_logic/shift_register
+units/basic_synchronous_logic/toggle_dff
+units/crypto/common
+units/crypto/sha256_hmac
+units/display/seven_segment
+units/dsp/dds
+units/fifo/fifo_to_axim
+units/fifo/fifo_to_axis
+units/fifo/fifo_to_bram
+units/system_controller_unit/performance_counter

@@ -212,17 +212,22 @@ module axim_bram
                 // Parameters                              // Descriptions
                 //-----------------------------------------//------------------------------
                 .D                  ( 8                  ), // Lane data width in bits
-                .N                  ( DEPTH              )) // Number of words
+                .N                  ( DEPTH              ), // Number of words
+                .SYNC_READ          ( 1                  ), // Registered read port
+                .RESET_RDAT         ( 0                  ), // No reset on lane o_rdat (BRAM-style)
+                .MEM_INIT_FILE      ( ""                 )) // No preloaded contents
             u_lane                                          //------------------------------
             (   //-----------------------------------------//------------------------------
                 // Global signals                          // Direction, width, description
                 //-----------------------------------------//------------------------------
                 .i_clk              ( i_clk              ), // [I][1]   Clock
+                .i_rstn             ( 1'b1               ), // [I][1]   Reset tied off (RESET_RDAT=0)
                 //-----------------------------------------//------------------------------
                 // Write port                              // Direction, width, description
                 //-----------------------------------------//------------------------------
                 .i_wadr             ( c_bram_wr_addr     ), // [I][AW]  Write word index
                 .i_wena             ( c_bram_we_lane[gb] ), // [I][1]   Per-byte write enable
+                .i_wstrb            ( 1'b1               ), // [I][1]   Single byte per lane: always strobe
                 .i_wdat             ( r_wdata [gb*8 +: 8]), // [I][8]   Lane write data
                 //-----------------------------------------//------------------------------
                 // Read port                               // Direction, width, description

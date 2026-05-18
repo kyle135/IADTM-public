@@ -85,6 +85,7 @@ sub-section. Update it whenever a section is added/removed/renumbered.
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
    - 9.2 [Generic Mapping](#92-generic-mapping)
+   - 9.3 [ORFS-Mapped Synthesis (sky130hd)](#93-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 - [Appendix: Recommended VS Code Extensions for This README](#appendix-recommended-vs-code-extensions-for-this-readme)
@@ -311,12 +312,26 @@ the regblock target.
 
 ### 4.9 §9 Synthesis Results (Yosys)
 
-**Exactly two sub-sections** — no more.
+**Exactly three sub-sections** — Flow (§9.1), Generic Mapping (§9.2), and
+ORFS-Mapped Synthesis (§9.3). The two mapping tables capture the same design
+under two different synth paths: §9.2 verifies the technology-independent
+intent (catches inferred latches / memories); §9.3 reports FF and area counts
+against a real PDK liberty (sky130hd) so the numbers are foundry-realistic.
+Both are pre-place-and-route regression guards, not vendor P&R results.
 
-- **§9.1 Flow** — describes the sv2v → yosys pipeline, lists the make targets
-  (`make yosys-synth`, `make yosys-clean`), and records the tool versions
-  used to produce the numbers in §9.2 (e.g. `sv2v v0.0.13`, `yosys 0.9`) plus
-  the parameter overrides used.
+- **§9.1 Flow** — describes both synthesis pipelines, lists the make targets,
+  and records the tool versions and per-unit parameter overrides:
+
+  | Path     | Make target        | Source flow                                                | Stat block to read       |
+  |----------|--------------------|------------------------------------------------------------|--------------------------|
+  | Generic  | `make yosys-synth` | sv2v → yosys (technology-independent `synth`)              | `<top>_synth.log`        |
+  | ORFS     | `make orfs_synth`  | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib` | `<top>_orfs_synth.log` |
+
+  Whole-tree sweep: `make -C iadtm_ip orfs-survey` writes `orfs_survey.csv`
+  with one row per unit (`unit, status, top, platform, chip_area_um2,
+  ff_cells, total_cells, duration_s, error`). Record tool versions used
+  (`sv2v vX.Y.Z`, `yosys X.Y` generic; ORFS-bundled yosys version) and the
+  platform (sky130hd unless overridden via `ORFS_PLATFORM`).
 - **§9.2 Generic Mapping** — a summary metric table with one row per metric
   and one column per scope (each sub-module + a hierarchical total). The
   required rows are:
@@ -349,11 +364,60 @@ the regblock target.
   into a "Combinational gates" row in the summary rather than carried
   through.
 
-The §9 banner explicitly disclaims that these are **not vendor place-and-route
-results** — they are technology-independent counts intended as a regression
-guard and as a way to catch unintended latches / inferred memories.
+- **§9.3 ORFS-Mapped Synthesis (sky130hd)** — a summary metric table with
+  one row per metric and one column per scope (each sub-module + a
+  hierarchical total). The numbers come from the **final** `=== <top> ===`
+  stat block in `<top>_orfs_synth.log` (the post-`abc -liberty` mapping
+  pass). Ignore any earlier pre-`abc` stat block — yosys emits one before
+  and one after technology mapping, and only the post-mapping block has
+  real sky130 cell names. The required rows are:
 
-§9 has only two sub-sections. Do **not** add timing, coverage, FF
+  | Row label                                | What it counts |
+  |------------------------------------------|----------------|
+  | `Platform`                               | `sky130hd` unless overridden via `ORFS_PLATFORM` |
+  | `Liberty corner`                         | the `tt_…` corner picked from `flow/platforms/<platform>/lib/` (e.g. `tt_025C_1v80`) |
+  | `Total cells`                            | from the `N  <area>  cells` line in the final stat block (do **not** sum across blocks — the pre-`abc` block inflates this) |
+  | `Chip area (µm²)`                        | the `Chip area for module '<top>': …` line |
+  | `Sequential area (µm² / %)`              | the `of which used for sequential elements: … (XX.XX%)` line |
+  | One row per `sky130_fd_sc_hd__df*` cell  | every distinct flip-flop cell that appears — `dfrtp_*` (posedge, async reset-low), `dfstp_*` (posedge, async set-low), `dfxtp_*` (posedge, no reset/set), `edfxtp_*` (posedge with clock enable), `dfbbn_*`/`dfbbp_*` (with both set and reset), `dfrtn_*` (negedge variants). Include zero-count rows for cell types the unit *should* use — the zero carries information. |
+  | `Total FFs`                              | sum of the `df*` rows above |
+
+  **Conditional RAM rows** — required when the unit sets
+  `ORFS_PRESERVE_MEMORIES := 1` (memory-bearing units; the flag tells
+  `synth` to keep inferred memories as `$mem_v2` cells instead of
+  expanding every bit to a flop). Add these rows directly below
+  `Total FFs`:
+
+  | Row label                                | What it counts |
+  |------------------------------------------|----------------|
+  | Inferred RAM blocks (`$mem_v2`)          | count of `$mem_v2` cells in the final stat block |
+  | RAM bits stored                          | sum of `WIDTH × SIZE` across every `$mem_v2` cell (parameters live in `<top>_orfs.json`), with a `KiB`/`MiB` equivalent in parens |
+
+  When `ORFS_PRESERVE_MEMORIES := 0` (the default — no inferred memories),
+  omit both rows entirely.
+
+  Follow the table with 1–3 sentences explaining anomalies:
+  - A `Total FFs = 0` row when the unit logically has state means the synth
+    top is wrong, the storage primitive is external to this scope, or the
+    flow lost the RTL (e.g. `axim_uart` reduced to `$scopeinfo` cells —
+    call that out).
+  - `Total FFs` should reconcile against `$_DFF_PN0_ + $_DFF_PN1_ + …` from
+    §9.2. A large divergence means the two flows disagree on what they
+    elaborated — usually a missing module in one path.
+
+  **Refresh procedure.** `make orfs_synth` regenerates
+  `<top>_orfs_synth.log` for the unit; `make -C iadtm_ip orfs-survey`
+  regenerates every unit's log and the aggregate CSV. Every commit that
+  touches the unit's `hdl/*.sv` (or any submodule it depends on) must
+  refresh this table before merging — otherwise the numbers are stale and
+  the table loses its regression-guard value.
+
+§9's numbers are pre-place-and-route (not vendor P&R) and are intended as
+regression guards. §9.2 is technology-independent — it catches unintended
+latches or inferred memories. §9.3 is mapped against sky130hd liberty but is
+still pre-routing — it gives a foundry-realistic FF / area baseline.
+
+§9 has exactly three sub-sections. Do **not** add timing, coverage, FF
 reconciliation, or vendor-target sub-sections — those belong in dedicated
 follow-up sections or other documents.
 
@@ -472,12 +536,14 @@ README — both extensions, marketplace IDs, and the
 | Multiple titles, taglines, or "version" lines under the H1 | H1 = unit name only. |
 | Embedding the port map or register map inside §1 Overview | Link to §4 / §5 from §1. |
 | ASCII-art timing diagrams under WaveDrom blocks | WaveDrom only; link to the online editor in §6 banner and Appendix. |
-| `## 9.3` / `## 9.4` / `## 9.5` sub-sections in Synthesis | §9 is two sub-sections (Flow + Generic Mapping) only. |
+| `## 9.4` / `## 9.5` sub-sections in Synthesis | §9 is three sub-sections (Flow + Generic Mapping + ORFS-Mapped Synthesis) only. |
 | Recording resolved issues inside §10 (either as prose, or as a `- [x]` checked bullet) | Delete the §10 bullet entirely; describe the resolution in §11's *Summary* + *Resolved Issues* columns, paired with the commit. See [§4.10](#410-§10-known-issues--todo) closing-the-loop procedure. |
 | Restructuring §11 as nested H3 headings per revision | §11 is a flat four-column table. |
 | Mixing bullet-list and table forms inside §11 cells | Cells use plain prose for *Summary*; bullets with `<br>` separators for *Resolved Issues*. |
-| Coverage metrics, FF reconciliation tables, ltp output in §9 | §9 is technology-independent yosys cell counts only. Coverage / timing / vendor results belong elsewhere. |
+| Coverage metrics, FF reconciliation tables, ltp output in §9 | §9 is yosys cell counts only — technology-independent (§9.2) and sky130-mapped (§9.3). Coverage / timing / vendor P&R results belong elsewhere. |
 | Omitting flip-flop counts in §9.2 | Show `$_DFF_PN0_` / `$_DFF_PN1_` (and any other FF cell types yosys reports) as explicit rows in the summary table. Without them, the "0 latches" claim is unverifiable — a reader can't tell whether storage was correctly inferred as edge-triggered. See [§4.9](#49-9-synthesis-results-yosys). |
+| Omitting `sky130_fd_sc_hd__df*` cell rows in §9.3, or quoting the stale pre-`abc -liberty` stat block | Show every `df*` cell that appears in the **final** stat block of `<top>_orfs_synth.log` (post-`abc -liberty`). A missing §9.3 table, or one that quotes pre-mapping counts, defeats the regression guard — `axim_uart`-style broken synth (all `$scopeinfo`, zero real cells) is exactly what §9.3 is meant to catch. See [§4.9](#49-9-synthesis-results-yosys). |
+| Letting §9.2 / §9.3 numbers drift from the live `<top>_synth.log` / `<top>_orfs_synth.log` | Every commit that touches `hdl/*.sv` (or a dependency the unit pulls into synth) must refresh the relevant table. Run `make yosys-synth` / `make orfs_synth` in the unit dir, or `make -C iadtm_ip orfs-survey` for the whole tree. Stale numbers are worse than no numbers — they look authoritative. |
 | Auto-generated TOCs | TOC is maintained by hand. Out-of-sync TOC is a documentation bug. |
 | README at any path other than the unit root | One README per unit, named `README.md`, at the unit's top-level directory. |
 

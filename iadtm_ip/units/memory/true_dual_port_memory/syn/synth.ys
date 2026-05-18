@@ -1,0 +1,12 @@
+read_verilog syn/true_dual_port_memory.v
+# Preserve the inferred storage as $mem_v2 instead of flop-expanding every
+# bit: stop synth after coarse (which ends with `memory -nomap`), then run
+# the fine-grained passes by hand, skipping memory_map.
+synth -top true_dual_port_memory -run :fine
+opt -fast -full
+opt -full
+techmap
+opt -fast
+stat -top true_dual_port_memory
+ltp -noff
+check

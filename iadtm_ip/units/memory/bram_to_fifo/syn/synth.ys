@@ -1,0 +1,12 @@
+read_verilog syn/bram_to_fifo.v
+# Preserve the inferred storage as $mem_v2 instead of flop-expanding every
+# bit: stop synth after coarse (which ends with `memory -nomap`), then run
+# the fine-grained passes by hand, skipping memory_map.
+synth -top bram_to_fifo -run :fine
+opt -fast -full
+opt -full
+techmap
+opt -fast
+stat -top bram_to_fifo
+ltp -noff
+check
