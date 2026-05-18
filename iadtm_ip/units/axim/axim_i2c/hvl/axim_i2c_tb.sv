@@ -52,6 +52,18 @@
 //   T32:  Slave clock-stretching -- pre-assert i_stall on u_slave, master
 //         hangs after ADDR ACK with fm_scl pulled low and fm_done = 0;
 //         drop i_stall, master resumes, data byte arrives, fm_done = 1.
+//   T33:  SLV register R/W round-trip (SLV_CFG dev_addr+gen_call_en, SLV_TX,
+//         SLV_CTRL, SLV_STATUS initial = 0).
+//   T34:  Loopback WRITE -- master inside u_dut writes one byte to the
+//         internal slave (DEV_ADDR=0x60 on both); SLV_STATUS shows rx_pending
+//         set, SLV_RX returns the byte and clears pending; master then
+//         finishes (auto-stall released).
+//   T35:  Loopback READ -- master reads one byte from the internal slave;
+//         preloaded SLV_TX byte appears in master's RDATA.
+//   T36:  General-call via SLV_CFG.gen_call_en -- master broadcasts to 0x00,
+//         slave (dev_addr=0x60, gen_call_en=1) captures the byte.
+//   T37:  SLV_CTRL.stall holds the master mid-transaction; STATUS.busy stays
+//         high while stall is asserted; on stall release the byte completes.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -66,14 +78,19 @@ module axim_i2c_tb;
     localparam int SCL_DIV    = 4;
 
     // Register byte addresses
-    localparam [A-1:0] ADDR_DEV_ADDR = 32'h0000_0000;
-    localparam [A-1:0] ADDR_WDATA    = 32'h0000_0004;
-    localparam [A-1:0] ADDR_RDATA    = 32'h0000_0008;
-    localparam [A-1:0] ADDR_CTRL     = 32'h0000_000C;
-    localparam [A-1:0] ADDR_STATUS   = 32'h0000_0010;
-    localparam [A-1:0] ADDR_IRQ      = 32'h0000_0014;
-    localparam [A-1:0] ADDR_LEN      = 32'h0000_0018;
-    localparam [A-1:0] ADDR_UNMAPPED = 32'h0000_0100;
+    localparam [A-1:0] ADDR_DEV_ADDR   = 32'h0000_0000;
+    localparam [A-1:0] ADDR_WDATA      = 32'h0000_0004;
+    localparam [A-1:0] ADDR_RDATA      = 32'h0000_0008;
+    localparam [A-1:0] ADDR_CTRL       = 32'h0000_000C;
+    localparam [A-1:0] ADDR_STATUS     = 32'h0000_0010;
+    localparam [A-1:0] ADDR_IRQ        = 32'h0000_0014;
+    localparam [A-1:0] ADDR_LEN        = 32'h0000_0018;
+    localparam [A-1:0] ADDR_SLV_CFG    = 32'h0000_0020;
+    localparam [A-1:0] ADDR_SLV_TX     = 32'h0000_0024;
+    localparam [A-1:0] ADDR_SLV_RX     = 32'h0000_0028;
+    localparam [A-1:0] ADDR_SLV_STATUS = 32'h0000_002C;
+    localparam [A-1:0] ADDR_SLV_CTRL   = 32'h0000_0030;
+    localparam [A-1:0] ADDR_UNMAPPED   = 32'h0000_0100;
 
     //-----------------------------------------------------------------------------------
     // DUT I/O
@@ -331,22 +348,22 @@ module axim_i2c_tb;
     end
 
     axim_i2c_slave
-    #(  .DEV_ADDR    ( 7'h55 ),
-        .GEN_CALL_EN ( 1'b0  ))
     u_slave
-    (   .i_clk        ( clk             ),
-        .i_rstn       ( rstn            ),
-        .i_scl        ( fm_scl          ),
-        .i_sda        ( fm_sda          ),
-        .o_scl_oen    ( slv_scl_oen     ),
-        .o_sda_oen    ( slv_sda_oen     ),
-        .o_rx_valid   ( slv_rx_valid    ),
-        .o_rx_data    ( slv_rx_data     ),
-        .o_tx_pop     ( slv_tx_pop      ),
-        .i_tx_data    ( slv_tx_head     ),
-        .i_stall      ( slv_stall       ),
-        .o_addr_match ( slv_addr_match  ),
-        .o_gen_call   ( /* unused */    ));
+    (   .i_clk         ( clk             ),
+        .i_rstn        ( rstn            ),
+        .i_dev_addr    ( 7'h55           ),
+        .i_gen_call_en ( 1'b0            ),
+        .i_scl         ( fm_scl          ),
+        .i_sda         ( fm_sda          ),
+        .o_scl_oen     ( slv_scl_oen     ),
+        .o_sda_oen     ( slv_sda_oen     ),
+        .o_rx_valid    ( slv_rx_valid    ),
+        .o_rx_data     ( slv_rx_data     ),
+        .o_tx_pop      ( slv_tx_pop      ),
+        .i_tx_data     ( slv_tx_head     ),
+        .i_stall       ( slv_stall       ),
+        .o_addr_match  ( slv_addr_match  ),
+        .o_gen_call    ( /* unused */    ));
 
     //-----------------------------------------------------------------------------------
     // Second slave on the FM bus at 0x66 with GEN_CALL_EN=1. Used by T31 to
@@ -362,22 +379,22 @@ module axim_i2c_tb;
     assign fm_sda = gc_sda_oen ? 1'bz : 1'b0;
 
     axim_i2c_slave
-    #(  .DEV_ADDR    ( 7'h66 ),
-        .GEN_CALL_EN ( 1'b1  ))
     u_slave_gc
-    (   .i_clk        ( clk             ),
-        .i_rstn       ( rstn            ),
-        .i_scl        ( fm_scl          ),
-        .i_sda        ( fm_sda          ),
-        .o_scl_oen    ( /* unused */    ),
-        .o_sda_oen    ( gc_sda_oen      ),
-        .o_rx_valid   ( gc_rx_valid     ),
-        .o_rx_data    ( gc_rx_data      ),
-        .o_tx_pop     ( /* unused */    ),
-        .i_tx_data    ( 8'h00           ),
-        .i_stall      ( 1'b0            ),
-        .o_addr_match ( gc_addr_match   ),
-        .o_gen_call   ( gc_gen_call     ));
+    (   .i_clk         ( clk             ),
+        .i_rstn        ( rstn            ),
+        .i_dev_addr    ( 7'h66           ),
+        .i_gen_call_en ( 1'b1            ),
+        .i_scl         ( fm_scl          ),
+        .i_sda         ( fm_sda          ),
+        .o_scl_oen     ( /* unused */    ),
+        .o_sda_oen     ( gc_sda_oen      ),
+        .o_rx_valid    ( gc_rx_valid     ),
+        .o_rx_data     ( gc_rx_data      ),
+        .o_tx_pop      ( /* unused */    ),
+        .i_tx_data     ( 8'h00           ),
+        .i_stall       ( 1'b0            ),
+        .o_addr_match  ( gc_addr_match   ),
+        .o_gen_call    ( gc_gen_call     ));
 
     // Per-transaction capture for the GC slave.
     reg  [7:0]  gc_capture [0:7];
@@ -1463,6 +1480,139 @@ module axim_i2c_tb;
         check_eq("T32_slv_captured_1",  slv_capture_cnt,                  32'h0000_0001);
         check_eq("T32_slv_data",        {24'b0, slv_capture[0]},          32'h0000_0088);
         check_eq("T32_done_after",      {31'b0, fm_done},                 32'h0000_0001);
+
+        // ------------------------------------------------------------------
+        // T33: SLV register R/W round-trip via the main AXI port.
+        // ------------------------------------------------------------------
+        $display("--- T33: SLV register R/W round-trip ---");
+        // SLV_CFG: dev_addr only
+        axi_write(ADDR_SLV_CFG, 32'h0000_0060, 4'b0001);
+        axi_read (ADDR_SLV_CFG);
+        check_eq("T33_slv_cfg_da",   read_data, 32'h0000_0060);
+        // SLV_CFG: dev_addr + gen_call_en (bit 8 in upper byte lane)
+        axi_write(ADDR_SLV_CFG, 32'h0000_0160, 4'b0011);
+        axi_read (ADDR_SLV_CFG);
+        check_eq("T33_slv_cfg_gc",   read_data, 32'h0000_0160);
+        // SLV_TX
+        axi_write(ADDR_SLV_TX,  32'h0000_00AB, 4'b0001);
+        axi_read (ADDR_SLV_TX);
+        check_eq("T33_slv_tx_rb",    read_data, 32'h0000_00AB);
+        // SLV_CTRL
+        axi_write(ADDR_SLV_CTRL, 32'h0000_0001, 4'b0001);
+        axi_read (ADDR_SLV_CTRL);
+        check_eq("T33_slv_ctrl_set", read_data, 32'h0000_0001);
+        axi_write(ADDR_SLV_CTRL, 32'h0000_0000, 4'b0001);
+        // SLV_STATUS: no transactions yet -> all zero
+        axi_read (ADDR_SLV_STATUS);
+        check_eq("T33_slv_status_0", read_data, 32'h0000_0000);
+
+        // ------------------------------------------------------------------
+        // T34: Loopback WRITE. Master inside u_dut writes one byte to the
+        // internal slave at 0x60; verify r_slv_rx_data + auto-clearing of
+        // rx_pending on SLV_RX read.
+        // ------------------------------------------------------------------
+        $display("--- T34: Loopback WRITE (master->slave inside u_dut) ---");
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);   // clear master FIFOs
+        axi_write(ADDR_DEV_ADDR, 32'h0000_0060, 4'b0001);   // master targets 0x60
+        axi_write(ADDR_SLV_CFG,  32'h0000_0060, 4'b0001);   // slave at 0x60
+        axi_write(ADDR_LEN,      32'h0000_0001, 4'b0001);   // TX_LEN=1, RX_LEN=0
+        axi_write(ADDR_WDATA,    32'h0000_00B5, 4'b0001);
+        axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);   // start
+        // Wait for master to start, then for the slave to stall on rx_pending.
+        // (rx_pending auto-stalls — master can't complete STOP until SLV_RX is
+        // popped.) Read the byte to release.
+        begin : T34_WAIT_PENDING
+            integer t34_to;
+            t34_to = 8000;
+            axi_read(ADDR_SLV_STATUS);
+            while ((read_data[2] === 1'b0) && t34_to > 0) begin
+                repeat(8) @(posedge clk);
+                axi_read(ADDR_SLV_STATUS);
+                t34_to = t34_to - 1;
+            end
+        end : T34_WAIT_PENDING
+        check_eq("T34_slv_rx_pending_set",  (read_data >> 2) & 32'h1, 32'h0000_0001);
+        axi_read (ADDR_SLV_RX);
+        check_eq("T34_slv_rx_data",         read_data,                32'h0000_00B5);
+        // Now that pending is cleared the master finishes its STOP.
+        wait_for_idle;
+        axi_read (ADDR_SLV_STATUS);
+        check_eq("T34_slv_rx_pending_clr",  (read_data >> 2) & 32'h1, 32'h0000_0000);
+        check_eq("T34_slv_addr_match_clr",  read_data & 32'h1,        32'h0000_0000);
+
+        // ------------------------------------------------------------------
+        // T35: Loopback READ. Slave drives a preloaded byte; master pulls
+        // it across the wire into RDATA.
+        // ------------------------------------------------------------------
+        $display("--- T35: Loopback READ (master<-slave inside u_dut) ---");
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);   // clear master FIFOs
+        axi_write(ADDR_DEV_ADDR, 32'h0000_0060, 4'b0001);
+        axi_write(ADDR_SLV_CFG,  32'h0000_0060, 4'b0001);
+        axi_write(ADDR_SLV_TX,   32'h0000_00CD, 4'b0001);
+        axi_write(ADDR_LEN,      32'h0000_0100, 4'b0011);   // TX_LEN=0, RX_LEN=1
+        axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);   // start
+        wait_for_idle;
+        axi_read (ADDR_RDATA);
+        check_eq("T35_master_rdata",       read_data, 32'h0000_00CD);
+
+        // ------------------------------------------------------------------
+        // T36: General-call via SLV_CFG.gen_call_en. Master writes to 0x00.
+        // ------------------------------------------------------------------
+        $display("--- T36: General-call via SLV_CFG ---");
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);
+        axi_write(ADDR_DEV_ADDR, 32'h0000_0000, 4'b0001);   // broadcast
+        axi_write(ADDR_SLV_CFG,  32'h0000_0160, 4'b0011);   // dev_addr=0x60, gen_call_en=1
+        axi_write(ADDR_LEN,      32'h0000_0001, 4'b0001);
+        axi_write(ADDR_WDATA,    32'h0000_0099, 4'b0001);
+        axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);
+        begin : T36_WAIT_PENDING
+            integer t36_to;
+            t36_to = 8000;
+            axi_read(ADDR_SLV_STATUS);
+            while ((read_data[2] === 1'b0) && t36_to > 0) begin
+                repeat(8) @(posedge clk);
+                axi_read(ADDR_SLV_STATUS);
+                t36_to = t36_to - 1;
+            end
+        end : T36_WAIT_PENDING
+        check_eq("T36_slv_rx_pending",     (read_data >> 2) & 32'h1, 32'h0000_0001);
+        axi_read (ADDR_SLV_RX);
+        check_eq("T36_slv_rx_data",         read_data,                32'h0000_0099);
+        wait_for_idle;
+
+        // ------------------------------------------------------------------
+        // T37: Software-driven stall via SLV_CTRL.stall holds the master
+        // mid-transaction; drop stall and the transaction completes.
+        // ------------------------------------------------------------------
+        $display("--- T37: SLV_CTRL.stall holds master ---");
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);
+        axi_write(ADDR_DEV_ADDR, 32'h0000_0060, 4'b0001);
+        axi_write(ADDR_SLV_CFG,  32'h0000_0060, 4'b0001);   // dev_addr 0x60, no gen_call
+        axi_write(ADDR_LEN,      32'h0000_0001, 4'b0001);
+        axi_write(ADDR_WDATA,    32'h0000_0077, 4'b0001);
+        axi_write(ADDR_SLV_CTRL, 32'h0000_0001, 4'b0001);   // assert stall
+        axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);   // start master
+        // Wait long enough for the address phase to complete and the slave
+        // to enter S_STALL after the ADDR ACK; master should still be busy.
+        repeat(300) @(posedge clk);
+        axi_read (ADDR_STATUS);
+        check_eq("T37_master_still_busy",  read_data & 32'h1, 32'h0000_0001);
+        // Drop stall and let the byte arrive (then the auto-stall on
+        // rx_pending kicks in -- read SLV_RX to release).
+        axi_write(ADDR_SLV_CTRL, 32'h0000_0000, 4'b0001);
+        begin : T37_WAIT_PENDING
+            integer t37_to;
+            t37_to = 8000;
+            axi_read(ADDR_SLV_STATUS);
+            while ((read_data[2] === 1'b0) && t37_to > 0) begin
+                repeat(8) @(posedge clk);
+                axi_read(ADDR_SLV_STATUS);
+                t37_to = t37_to - 1;
+            end
+        end : T37_WAIT_PENDING
+        axi_read (ADDR_SLV_RX);
+        check_eq("T37_slv_rx_data",        read_data, 32'h0000_0077);
+        wait_for_idle;
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");
