@@ -46,6 +46,12 @@
 //   T30:  Slave-mode READ direction (3 bytes) -- multi-byte read with M-ACK
 //         between bytes and M-NACK on the last; verify all three bytes arrive
 //         in order and o_tx_pop pulsed three times.
+//   T31:  General-call broadcast -- second slave instance with GEN_CALL_EN=1
+//         and DEV_ADDR=0x66 ACKs address 0x00 and captures the data byte;
+//         the original GEN_CALL_EN=0 slave at 0x55 stays silent.
+//   T32:  Slave clock-stretching -- pre-assert i_stall on u_slave, master
+//         hangs after ADDR ACK with fm_scl pulled low and fm_done = 0;
+//         drop i_stall, master resumes, data byte arrives, fm_done = 1.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -303,12 +309,15 @@ module axim_i2c_tb;
     // companion slave can coexist with the master and receive data.
     //-----------------------------------------------------------------------------------
     wire        slv_sda_oen;
+    wire        slv_scl_oen;
     wire        slv_rx_valid;
     wire [7:0]  slv_rx_data;
     wire        slv_tx_pop;
     wire        slv_addr_match;
-    // Slave also drives SDA open-drain on the FM bus.
+    reg         slv_stall = 1'b0;       // TB-driven stretch request
+    // Slave drives SDA and SCL open-drain on the FM bus.
     assign fm_sda = slv_sda_oen ? 1'bz : 1'b0;
+    assign fm_scl = slv_scl_oen ? 1'bz : 1'b0;
 
     // 4-byte TX register file driving the slave's i_tx_data. The slave
     // pulses o_tx_pop when it has latched the current head and wants the
@@ -322,18 +331,71 @@ module axim_i2c_tb;
     end
 
     axim_i2c_slave
-    #(  .DEV_ADDR ( 7'h55 ))
+    #(  .DEV_ADDR    ( 7'h55 ),
+        .GEN_CALL_EN ( 1'b0  ))
     u_slave
     (   .i_clk        ( clk             ),
         .i_rstn       ( rstn            ),
         .i_scl        ( fm_scl          ),
         .i_sda        ( fm_sda          ),
+        .o_scl_oen    ( slv_scl_oen     ),
         .o_sda_oen    ( slv_sda_oen     ),
         .o_rx_valid   ( slv_rx_valid    ),
         .o_rx_data    ( slv_rx_data     ),
         .o_tx_pop     ( slv_tx_pop      ),
         .i_tx_data    ( slv_tx_head     ),
-        .o_addr_match ( slv_addr_match  ));
+        .i_stall      ( slv_stall       ),
+        .o_addr_match ( slv_addr_match  ),
+        .o_gen_call   ( /* unused */    ));
+
+    //-----------------------------------------------------------------------------------
+    // Second slave on the FM bus at 0x66 with GEN_CALL_EN=1. Used by T31 to
+    // prove the general-call broadcast path: the master writes to 0x00 and
+    // this slave ACKs + captures, while u_slave (GEN_CALL_EN=0 above) stays
+    // silent.
+    //-----------------------------------------------------------------------------------
+    wire        gc_sda_oen;
+    wire        gc_rx_valid;
+    wire [7:0]  gc_rx_data;
+    wire        gc_addr_match;
+    wire        gc_gen_call;
+    assign fm_sda = gc_sda_oen ? 1'bz : 1'b0;
+
+    axim_i2c_slave
+    #(  .DEV_ADDR    ( 7'h66 ),
+        .GEN_CALL_EN ( 1'b1  ))
+    u_slave_gc
+    (   .i_clk        ( clk             ),
+        .i_rstn       ( rstn            ),
+        .i_scl        ( fm_scl          ),
+        .i_sda        ( fm_sda          ),
+        .o_scl_oen    ( /* unused */    ),
+        .o_sda_oen    ( gc_sda_oen      ),
+        .o_rx_valid   ( gc_rx_valid     ),
+        .o_rx_data    ( gc_rx_data      ),
+        .o_tx_pop     ( /* unused */    ),
+        .i_tx_data    ( 8'h00           ),
+        .i_stall      ( 1'b0            ),
+        .o_addr_match ( gc_addr_match   ),
+        .o_gen_call   ( gc_gen_call     ));
+
+    // Per-transaction capture for the GC slave.
+    reg  [7:0]  gc_capture [0:7];
+    integer     gc_capture_cnt    = 0;
+    reg         gc_gen_call_sticky = 1'b0;
+    always @(posedge clk) begin
+        if (!rstn) begin
+            gc_capture_cnt     <= 0;
+            gc_gen_call_sticky <= 1'b0;
+        end
+        else begin
+            if (gc_rx_valid) begin
+                gc_capture[gc_capture_cnt] <= gc_rx_data;
+                gc_capture_cnt             <= gc_capture_cnt + 1;
+            end
+            if (gc_gen_call) gc_gen_call_sticky <= 1'b1;
+        end
+    end
 
     // Slave-side byte capture buffer for T28 verification.
     reg  [7:0]  slv_capture [0:7];
@@ -1327,6 +1389,80 @@ module axim_i2c_tb;
         check_eq("T30_fm_rx_b1",     {24'b0, fm_rx_capture[1]},        32'h0000_000D);
         check_eq("T30_fm_rx_b2",     {24'b0, fm_rx_capture[2]},        32'h0000_00C0);
         check_eq("T30_slv_tx_idx",   slv_tx_rd_idx,                    32'h0000_0003);
+
+        // ------------------------------------------------------------------
+        // T31: General-call detector. FM master writes to address 0x00 with
+        // one data byte. u_slave_gc (DEV_ADDR=0x66, GEN_CALL_EN=1) should
+        // ACK and capture; u_slave (DEV_ADDR=0x55, GEN_CALL_EN=0) should
+        // stay silent. The two slaves share the open-drain bus.
+        // ------------------------------------------------------------------
+        $display("--- T31: General-call broadcast (master @0x00 -> u_slave_gc) ---");
+        gc_capture_cnt     = 0;
+        slv_capture_cnt    = 0;
+        fm_addr10   = 1'b0;
+        fm_dev_addr = 10'h000;        // general-call broadcast
+        fm_tx_len   = 8'd1;
+        fm_rx_len   = 8'd0;
+        fm_tx_head  = 8'h77;
+        @(posedge clk);
+        fm_start    = 1'b1;
+        @(posedge clk);
+        fm_start    = 1'b0;
+        begin : T31_WAIT
+            integer t31_to;
+            t31_to = 8000;
+            while (!fm_done && t31_to > 0) begin
+                @(posedge clk);
+                t31_to = t31_to - 1;
+            end
+        end : T31_WAIT
+        repeat(20) @(posedge clk);
+        check_eq("T31_gc_captured_1",  gc_capture_cnt,                   32'h0000_0001);
+        check_eq("T31_gc_rx_data",     {24'b0, gc_capture[0]},           32'h0000_0077);
+        check_eq("T31_gc_flag",        {31'b0, gc_gen_call_sticky},      32'h0000_0001);
+        check_eq("T31_slv_silent",     slv_capture_cnt,                  32'h0000_0000);
+        check_eq("T31_fm_addr_ack",    {31'b0, fm_addr_ack},             32'h0000_0000);  // 0=ACK
+
+        // ------------------------------------------------------------------
+        // T32: Slave-side clock-stretching. Pre-assert slv_stall; the slave
+        // ACKs the address byte then enters S_STALL on the 2nd SCL fall
+        // (between the ADDR ACK and the first data byte) and pulls SCL low.
+        // Sample fm_scl while stalled, drop slv_stall, verify the master
+        // resumes and the byte arrives.
+        // ------------------------------------------------------------------
+        $display("--- T32: Slave clock-stretching ---");
+        slv_capture_cnt = 0;
+        slv_stall    = 1'b1;          // arm stretch BEFORE the transaction
+        fm_addr10   = 1'b0;
+        fm_dev_addr = 10'h055;
+        fm_tx_len   = 8'd1;
+        fm_rx_len   = 8'd0;
+        fm_tx_head  = 8'h88;
+        @(posedge clk);
+        fm_start    = 1'b1;
+        @(posedge clk);
+        fm_start    = 1'b0;
+        // Wait long enough for the address byte + ACK to complete and the
+        // slave to enter S_STALL (~9 SCL cycles * 12 AXI clk = ~110 cycles).
+        repeat(200) @(posedge clk);
+        // Slave should be stretching SCL low and the master should NOT have
+        // finished yet (it's paused mid-transaction).
+        check_eq("T32_scl_low_stalled", {31'b0, fm_scl},                  32'h0000_0000);
+        check_eq("T32_not_done_yet",    {31'b0, fm_done},                 32'h0000_0000);
+        // Release the stall and let the transaction complete.
+        slv_stall = 1'b0;
+        begin : T32_WAIT
+            integer t32_to;
+            t32_to = 8000;
+            while (!fm_done && t32_to > 0) begin
+                @(posedge clk);
+                t32_to = t32_to - 1;
+            end
+        end : T32_WAIT
+        repeat(20) @(posedge clk);
+        check_eq("T32_slv_captured_1",  slv_capture_cnt,                  32'h0000_0001);
+        check_eq("T32_slv_data",        {24'b0, slv_capture[0]},          32'h0000_0088);
+        check_eq("T32_done_after",      {31'b0, fm_done},                 32'h0000_0001);
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");

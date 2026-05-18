@@ -42,7 +42,8 @@ module axim_i2c_slave
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter logic [6:0] DEV_ADDR = 7'h55      // 7-bit slave address to match
+    parameter logic [6:0] DEV_ADDR    = 7'h55,  // 7-bit slave address to match
+    parameter bit         GEN_CALL_EN = 1'b0    // 1 = also ACK the general-call address (0x00 with R/W=0)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -53,6 +54,7 @@ module axim_i2c_slave
     //------------------------------------------//---------------------------------------
     input  wire         i_scl,                  // SCL bus value
     input  wire         i_sda,                  // SDA bus value
+    output reg          o_scl_oen,              // SCL drive (0 = pull low for clock-stretching, 1 = release)
     output reg          o_sda_oen,              // SDA drive (0 = pull low, 1 = release)
     //------------------------------------------//---------------------------------------
     // Received-byte interface (master -> slave / WRITE direction)
@@ -65,9 +67,14 @@ module axim_i2c_slave
     output reg          o_tx_pop,               // 1-cycle pulse: latched i_tx_data; please present next byte
     input  wire [7:0]   i_tx_data,              // Current head of host's TX buffer
     //------------------------------------------//---------------------------------------
+    // Clock-stretching (host -> slave back-pressure)
+    //------------------------------------------//
+    input  wire         i_stall,                // 1 = hold SCL low after this ACK; release when 0
+    //------------------------------------------//---------------------------------------
     // Status                                   //
     //------------------------------------------//
-    output reg          o_addr_match            // 1 = current transaction targeted us
+    output reg          o_addr_match,           // 1 = current transaction targeted us
+    output reg          o_gen_call              // 1 = current transaction is a general-call broadcast
 );
 
     //-----------------------------------------------------------------------------------
@@ -82,6 +89,7 @@ module axim_i2c_slave
     localparam logic [3:0] S_TX_ACK     = 4'd6;  // sampling master's M-ACK / M-NACK
     localparam logic [3:0] S_TX_RESUME  = 4'd7;  // M-ACK seen; waiting for next SCL fall to drive bit 7
     localparam logic [3:0] S_DONE       = 4'd8;  // wait for STOP (NACK / done)
+    localparam logic [3:0] S_STALL      = 4'd9;  // holding SCL low (clock-stretching) until i_stall drops
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -91,6 +99,8 @@ module axim_i2c_slave
     reg  [7:0] r_addr_byte;
     reg  [7:0] r_data_byte;
     reg  [7:0] r_tx_byte;       // byte being shifted out during a master-issued read
+    reg        r_stalling;      // 1 = currently holding SCL low for clock-stretching
+    reg  [3:0] r_post_stall_st; // state to enter once i_stall drops
     reg        r_scl_d, r_sda_d;
 
     wire w_scl_rise =  !r_scl_d &&  i_scl;
@@ -108,13 +118,17 @@ module axim_i2c_slave
             r_addr_byte  <= 8'd0;
             r_data_byte  <= 8'd0;
             r_tx_byte    <= 8'd0;
+            r_stalling   <= 1'b0;
+            r_post_stall_st <= S_IDLE;
             r_scl_d      <= 1'b1;
             r_sda_d      <= 1'b1;
+            o_scl_oen    <= 1'b1;
             o_sda_oen    <= 1'b1;
             o_rx_valid   <= 1'b0;
             o_rx_data    <= 8'd0;
             o_tx_pop     <= 1'b0;
             o_addr_match <= 1'b0;
+            o_gen_call   <= 1'b0;
         end
         else begin
             r_scl_d    <= i_scl;
@@ -128,12 +142,18 @@ module axim_i2c_slave
                 r_bit_cnt    <= 3'd0;
                 r_addr_byte  <= 8'd0;
                 o_sda_oen    <= 1'b1;
+                o_scl_oen    <= 1'b1;        // abort any stretch in progress
+                r_stalling   <= 1'b0;
                 o_addr_match <= 1'b0;
+                o_gen_call   <= 1'b0;
             end
             else if (w_stop) begin
                 r_state      <= S_IDLE;
                 o_sda_oen    <= 1'b1;
+                o_scl_oen    <= 1'b1;
+                r_stalling   <= 1'b0;
                 o_addr_match <= 1'b0;
+                o_gen_call   <= 1'b0;
             end
             else begin
                 case (r_state)
@@ -161,11 +181,17 @@ module axim_i2c_slave
                         //             window. We decide match and drive ACK low.
                         //   2nd fall: ACK pulse done. We release SDA and move on.
                         if (w_scl_fall) begin
-                            if (o_sda_oen == 1'b1 && !o_addr_match) begin
-                                // 1st fall after the 8 address bits.
+                            if (o_sda_oen == 1'b1 && !o_addr_match && !o_gen_call) begin
+                                // 1st fall after the 8 address bits. The byte is
+                                // {7-bit address, R/W}; the general-call broadcast
+                                // is the full byte 0x00 (address 0, write only).
                                 if (r_addr_byte[7:1] == DEV_ADDR) begin
                                     o_addr_match <= 1'b1;
                                     o_sda_oen    <= 1'b0;  // drive ACK
+                                end
+                                else if (GEN_CALL_EN && r_addr_byte == 8'h00) begin
+                                    o_gen_call   <= 1'b1;
+                                    o_sda_oen    <= 1'b0;  // drive ACK for the broadcast
                                 end
                                 else begin
                                     o_addr_match <= 1'b0;
@@ -179,19 +205,36 @@ module axim_i2c_slave
                                 // byte. For the READ direction we replace the ACK
                                 // drive with bit 7 of the first TX byte on this same
                                 // edge (SDA is still owned by us, just changing the
-                                // value we drive).
+                                // value we drive). If i_stall is high here, hold SCL
+                                // low (clock-stretching) until the host releases.
                                 if (r_addr_byte[0]) begin
                                     o_tx_pop  <= 1'b1;
                                     r_tx_byte <= i_tx_data;
                                     r_bit_cnt <= 3'd7;
                                     o_sda_oen <= i_tx_data[7];  // 0=pull low, 1=release
-                                    r_state   <= S_TX_BITS;
+                                    if (i_stall) begin
+                                        r_stalling      <= 1'b1;
+                                        o_scl_oen       <= 1'b0;
+                                        r_state         <= S_STALL;
+                                        r_post_stall_st <= S_TX_BITS;
+                                    end
+                                    else begin
+                                        r_state <= S_TX_BITS;
+                                    end
                                 end
                                 else begin
                                     o_sda_oen   <= 1'b1;
-                                    r_state     <= S_RX_BITS;
                                     r_bit_cnt   <= 3'd0;
                                     r_data_byte <= 8'd0;
+                                    if (i_stall) begin
+                                        r_stalling      <= 1'b1;
+                                        o_scl_oen       <= 1'b0;
+                                        r_state         <= S_STALL;
+                                        r_post_stall_st <= S_RX_BITS;
+                                    end
+                                    else begin
+                                        r_state <= S_RX_BITS;
+                                    end
                                 end
                             end
                         end
@@ -220,9 +263,17 @@ module axim_i2c_slave
                             end
                             else begin
                                 o_sda_oen   <= 1'b1;
-                                r_state     <= S_RX_BITS;       // next byte
                                 r_bit_cnt   <= 3'd0;
                                 r_data_byte <= 8'd0;
+                                if (i_stall) begin
+                                    r_stalling      <= 1'b1;
+                                    o_scl_oen       <= 1'b0;
+                                    r_state         <= S_STALL;
+                                    r_post_stall_st <= S_RX_BITS;
+                                end
+                                else begin
+                                    r_state <= S_RX_BITS;
+                                end
                             end
                         end
                     end
@@ -252,7 +303,15 @@ module axim_i2c_slave
                             if (!i_sda) begin
                                 o_tx_pop  <= 1'b1;
                                 r_tx_byte <= i_tx_data;
-                                r_state   <= S_TX_RESUME;
+                                if (i_stall) begin
+                                    r_stalling      <= 1'b1;
+                                    o_scl_oen       <= 1'b0;
+                                    r_state         <= S_STALL;
+                                    r_post_stall_st <= S_TX_RESUME;
+                                end
+                                else begin
+                                    r_state <= S_TX_RESUME;
+                                end
                             end
                             else begin
                                 r_state   <= S_DONE;
@@ -272,6 +331,17 @@ module axim_i2c_slave
 
                     S_DONE: begin
                         o_sda_oen <= 1'b1;
+                    end
+
+                    S_STALL: begin
+                        // Hold SCL low until host releases i_stall, then resume
+                        // at the state we deferred (RX_BITS / TX_BITS / TX_RESUME).
+                        // Note: w_start / w_stop above can still exit this state.
+                        if (!i_stall) begin
+                            r_stalling <= 1'b0;
+                            o_scl_oen  <= 1'b1;
+                            r_state    <= r_post_stall_st;
+                        end
                     end
 
                     default: r_state <= S_IDLE;
