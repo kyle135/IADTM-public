@@ -27,7 +27,8 @@ provides a bus-recovery sequence (9 SCL pulses + STOP).
    - 4.5 [AXI4-Lite Read Address Channel](#45-axi4-lite-read-address-channel)
    - 4.6 [AXI4-Lite Read Data Channel](#46-axi4-lite-read-data-channel)
    - 4.7 [I2C Bus](#47-i2c-bus)
-   - 4.8 [Interrupt](#48-interrupt)
+   - 4.8 [AXI-Stream Sideband](#48-axi-stream-sideband)
+   - 4.9 [Interrupt](#49-interrupt)
 5. [Register Map](#5-register-map)
    - 5.1 [Address Decode](#51-address-decode)
    - 5.2 [DEV_ADDR (0x00)](#52-dev_addr-0x00)
@@ -37,6 +38,7 @@ provides a bus-recovery sequence (9 SCL pulses + STOP).
    - 5.6 [STATUS (0x10)](#56-status-0x10)
    - 5.7 [IRQ (0x14)](#57-irq-0x14)
    - 5.8 [LEN (0x18)](#58-len-0x18)
+   - 5.9 [ADDR_CFG (0x1C)](#59-addr_cfg-0x1c)
 6. [Protocol Behavior](#6-protocol-behavior)
    - 6.1 [AXI Write Protocol](#61-axi-write-protocol)
    - 6.2 [AXI Read Protocol](#62-axi-read-protocol)
@@ -113,25 +115,38 @@ recovery sequence.
 | File | Module | Status |
 |------|--------|--------|
 | `hdl/axim_i2c.sv`         | `axim_i2c`        | **Complete** - AXI4-Lite slave register-file wrapper |
-| `hdl/axim_i2c_master.sv`  | `axim_i2c_master` | **Complete** - Single-byte I2C master FSM with controller (start/done/rw/dev_addr/wdata/rdata/ack) interface |
+| `hdl/axim_i2c_master.sv`  | `axim_i2c_master` | **Complete** - Multi-byte I2C master FSM with 7-bit / 10-bit addressing, repeated-START, clock stretching, arbitration-lost detection, and bus recovery |
+| `hdl/axim_i2c_slave.sv`   | `axim_i2c_slave`  | **Starter** - Minimal 7-bit slave receiver (address match + N-byte write). Read direction, clock-stretching, and an AXI-Lite register interface are intentionally out of scope and tracked in [§10](#10-known-issues--todo). |
 
 ---
 
 ## 3. Parameters
 
-| Parameter    | Default | Description |
-|--------------|---------|-------------|
-| `A`          | `32`    | AXI address width in bits |
-| `D`          | `32`    | AXI data    width in bits |
-| `SCL_DIV`    | `4`     | AXI clocks per SCL half-period (SCL period = 2 * SCL_DIV AXI cycles) |
-| `STRETCH_TO` | `1024`  | Bus-error timeout in AXI clocks. The master raises `STATUS.bus_err` if SDA stays stuck low for this many cycles after attempting to release it during the STOP-rising-edge step. |
-| `FIFO_DEPTH` | `16`    | TX / RX FIFO depth in bytes. Must be a power of 2. Caps the maximum per-transaction byte count software can push or pop before the master / software has to wait. |
+| Parameter      | Default        | Description |
+|----------------|----------------|-------------|
+| `A`            | `32`           | AXI address width in bits |
+| `D`            | `32`           | AXI data    width in bits |
+| `SCL_DIV`      | `4`            | Default AXI clocks per SCL half-period. Used as the fallback for both halves when `SCL_DIV_LOW` / `SCL_DIV_HIGH` are left at their defaults (SCL period = `SCL_DIV_LOW + SCL_DIV_HIGH` AXI cycles). |
+| `SCL_DIV_LOW`  | `SCL_DIV`      | AXI clocks while SCL is driven low (tLOW). Set greater than `SCL_DIV_HIGH` for Fast-mode (400 kHz) and Fast-mode-plus (1 MHz) timing, where the spec mandates `tLOW > tHIGH`. |
+| `SCL_DIV_HIGH` | `SCL_DIV`      | AXI clocks while SCL is released high (tHIGH). |
+| `STRETCH_TO`   | `1024`         | Bus-error timeout in AXI clocks. The master raises `STATUS.bus_err` if SDA stays stuck low for this many cycles after attempting to release it during the STOP-rising-edge step. |
+| `FIFO_DEPTH`   | `16`           | TX / RX FIFO depth in bytes. Must be a power of 2. Caps the maximum per-transaction byte count software can push or pop before the master / software has to wait. |
 
 Constraints:
 
-- `SCL_DIV >= 2` (otherwise the half-period counter is degenerate).
-- The `axim_i2c_master` parameters `SCL_DIV` / `STRETCH_TO` are forwarded
-  from the wrapper.
+- `SCL_DIV_LOW >= 2` and `SCL_DIV_HIGH >= 2` (otherwise the half-period
+  counter is degenerate).
+- Leaving `SCL_DIV_LOW` / `SCL_DIV_HIGH` at their defaults gives the legacy
+  symmetric behaviour where both halves are `SCL_DIV` AXI cycles wide.
+- Typical asymmetric settings at a 100 MHz AXI clock:
+  - **Standard mode (100 kHz):** `SCL_DIV_LOW = SCL_DIV_HIGH = 500` (any
+    ratio is in spec — symmetric is fine).
+  - **Fast mode (400 kHz):** `SCL_DIV_LOW = 144`, `SCL_DIV_HIGH = 106`
+    (tLOW = 1.30 µs, tHIGH = 0.60 µs; clamps to ~390 kHz nominal).
+  - **Fast-mode-plus (1 MHz):** `SCL_DIV_LOW = 56`, `SCL_DIV_HIGH = 44`
+    (tLOW = 0.50 µs, tHIGH = 0.26 µs; clamps to ~1.0 MHz nominal).
+- The `axim_i2c_master` parameters `SCL_DIV` / `SCL_DIV_LOW` /
+  `SCL_DIV_HIGH` / `STRETCH_TO` are forwarded from the wrapper.
 - `TX_LEN` / `RX_LEN` may exceed `FIFO_DEPTH`, but the master will then
   block waiting for software to push more TX bytes (or for software to
   pop RX bytes), which it does not do today — keep transactions to
@@ -205,7 +220,27 @@ The wrapper drives `io_scl`/`io_sda` as `w_*_oen ? 1'bz : 1'b0` and reads
 the bus values back into `i_scl_in` / `i_sda_in` for the embedded
 master's stretch detection, ACK capture, and read-data capture.
 
-### 4.8 Interrupt
+### 4.8 AXI-Stream Sideband
+
+Optional DMA-friendly byte interfaces parallel to the AXI-Lite WDATA /
+RDATA register paths. AXI-Lite WDATA writes and RDATA reads take
+priority in the same AXI cycle — the stream sees `TREADY=0` /
+`TVALID=0` on those cycles and retries next cycle.
+
+| Port                  | Dir | Width | Description |
+|-----------------------|-----|-------|-------------|
+| `i_s_axis_tx_tvalid`  | in  | 1     | TX-side AXI-Stream slave: byte presented on `i_s_axis_tx_tdata` is valid. |
+| `o_s_axis_tx_tready`  | out | 1     | Asserted while the TX FIFO has room and no AXI-Lite WDATA write is also committing this cycle. |
+| `i_s_axis_tx_tdata`   | in  | 8     | Byte to push into the TX FIFO. |
+| `o_m_axis_rx_tvalid`  | out | 1     | RX-side AXI-Stream master: head-of-FIFO byte is valid. Asserted while the RX FIFO has data and no AXI-Lite RDATA read is also popping this cycle. |
+| `i_m_axis_rx_tready`  | in  | 1     | Downstream consumer is ready to accept the byte; on `TVALID && TREADY` the byte is popped. |
+| `o_m_axis_rx_tdata`   | out | 8     | Head of RX FIFO. |
+
+Tie `i_s_axis_tx_tvalid = 0` and `i_m_axis_rx_tready = 0` if the stream
+sideband is unused — the AXI-Lite WDATA / RDATA registers continue to
+work unchanged.
+
+### 4.9 Interrupt
 
 | Port    | Dir | Width | Description |
 |---------|-----|-------|-------------|
@@ -226,28 +261,41 @@ The decoder compares the full `A`-bit AXI address against the seven
 mapped offsets. Unmapped addresses do **not** alias — they return
 `2'b10` (SLVERR) on both read and write channels.
 
-| Offset | Name       | Access  | Reset         | Description |
-|--------|------------|---------|---------------|-------------|
-| `0x00` | `DEV_ADDR` | R/W     | `0x0000_0000` | 7-bit I2C device address. Writes with bit 7 set return SLVERR. |
-| `0x04` | `WDATA`    | R/W     | `0x0000_0000` | Push to TX FIFO (write); last-pushed byte (read). |
-| `0x08` | `RDATA`    | RO      | `0x0000_0000` | Pop from RX FIFO. Returns 0 if empty. Writes dropped (OKAY). |
-| `0x0C` | `CTRL`     | W1P     | `0x0000_0000` | bit 0 = start; bit 1 = clear_fifos; bit 2 = recover (all self-clearing). |
-| `0x10` | `STATUS`   | RO      | `0x0000_0000` | busy / addr_ack / data_ack / bus_err + FIFO counts. |
-| `0x14` | `IRQ`      | mixed   | `0x0000_0000` | bit 0 = pending (W1C); bit 1 = enable (R/W). |
-| `0x18` | `LEN`      | R/W     | `0x0000_0000` | TX_LEN[7:0], RX_LEN[15:8]. |
-| other  | —          | —       | —             | Reads return 0 with `rresp = SLVERR`; writes dropped with `bresp = SLVERR`. |
+| Offset | Name        | Access  | Reset         | Description |
+|--------|-------------|---------|---------------|-------------|
+| `0x00` | `DEV_ADDR`  | R/W     | `0x0000_0000` | 7-bit (bits `[6:0]`) or 10-bit (bits `[9:0]`) I2C device address. In 7-bit mode (`ADDR_CFG.addr10 = 0`), writes with bit 7 set return SLVERR. |
+| `0x04` | `WDATA`     | R/W     | `0x0000_0000` | Push to TX FIFO (write); last-pushed byte (read). Can also be pushed from the AXI-Stream `s_axis_tx` sideband. |
+| `0x08` | `RDATA`     | RO      | `0x0000_0000` | Pop from RX FIFO. Returns 0 if empty. Writes dropped (OKAY). Can also be drained via the AXI-Stream `m_axis_rx` sideband. |
+| `0x0C` | `CTRL`      | W1P     | `0x0000_0000` | bit 0 = start; bit 1 = clear_fifos; bit 2 = recover (all self-clearing). |
+| `0x10` | `STATUS`    | RO      | `0x0000_0000` | busy / addr_ack / data_ack / bus_err / arb_lost + FIFO counts. |
+| `0x14` | `IRQ`       | mixed   | `0x0000_0000` | bit 0 = pending (W1C); bit 1 = enable (R/W). |
+| `0x18` | `LEN`       | R/W     | `0x0000_0000` | TX_LEN[7:0], RX_LEN[15:8]. |
+| `0x1C` | `ADDR_CFG`  | R/W     | `0x0000_0000` | bit 0 = addr10 (0 = 7-bit addressing, 1 = 10-bit addressing). |
+| other  | —           | —       | —             | Reads return 0 with `rresp = SLVERR`; writes dropped with `bresp = SLVERR`. |
 
 ### 5.2 DEV_ADDR (0x00)
 
-7-bit I2C device address. The R/W bit is supplied internally based on
-TX_LEN / RX_LEN (write address byte if TX_LEN > 0, read address byte
-otherwise; both for register-read with repeated-START). Only byte-
-strobe 0 is honoured on write.
+I2C device address — 7-bit (bits `[6:0]`) or 10-bit (bits `[9:0]`),
+controlled by [`ADDR_CFG.addr10`](#59-addr_cfg-0x1c). The R/W bit is
+supplied internally based on TX_LEN / RX_LEN.
 
-| Bits      | Name       | Access | Reset | Description |
-|-----------|------------|--------|-------|-------------|
-| `[D-1:7]` | —          | RO     | `0`   | Reserved. Writes with bit 7 set return SLVERR. |
-| `[6:0]`   | `dev_addr` | R/W    | `0`   | 7-bit device address. |
+- **7-bit mode** (`addr10 = 0`): the master sends `{dev_addr[6:0], R/W}`
+  as a single address byte. Writes with bit 7 set return SLVERR.
+- **10-bit mode** (`addr10 = 1`): the master sends a two-byte sequence
+  `{11110_A9_A8_W} | {A7..A0}` for writes, and prepends a
+  repeated-START + `{11110_A9_A8_R}` byte before any read phase. All
+  ten address bits in `[9:0]` are valid; no range check is enforced.
+
+Byte-strobes `wstrb[0]` and `wstrb[1]` are honoured on write so that a
+single 16-bit AXI write can program the full 10-bit address. The
+SLVERR check on bit 7 only fires for `wstrb[0]` writes while
+`ADDR_CFG.addr10 = 0`.
+
+| Bits       | Name       | Access | Reset | Description |
+|------------|------------|--------|-------|-------------|
+| `[D-1:10]` | —          | RO     | `0`   | Reserved. Reads as zero. |
+| `[9:7]`    | `dev_addr` | R/W    | `0`   | Upper three address bits — used only in 10-bit mode. |
+| `[6:0]`    | `dev_addr` | R/W    | `0`   | Lower seven address bits. In 7-bit mode this is the entire address. |
 
 ### 5.3 WDATA (0x04)
 
@@ -295,7 +343,8 @@ and are silently dropped.
 | `[D-1:24]`  | —          | RO     | `0`   | Reserved. |
 | `[23:16]`   | `rx_count` | RO     | `0`   | Bytes available in the RX FIFO. |
 | `[15:8]`    | `tx_count` | RO     | `0`   | Bytes pending in the TX FIFO. |
-| `[7:4]`     | —          | RO     | `0`   | Reserved. |
+| `[7:5]`     | —          | RO     | `0`   | Reserved. |
+| `[4:4]`     | `arb_lost` | RO     | `0`   | Sticky multi-master arbitration-lost flag. Set when the master detects that another bus participant is driving SDA low while we are trying to drive high during ADDR / TX bits. Cleared on the next `CTRL.start`. |
 | `[3:3]`     | `bus_err`  | RO     | `0`   | Sticky bus-error flag. Set on stuck-low SDA at STOP. Cleared by `CTRL.recover` or reset. |
 | `[2:2]`     | `data_ack` | RO     | `0`   | Data-phase ACK of the *last* TX byte (writes) or `1` = MNACK (reads). |
 | `[1:1]`     | `addr_ack` | RO     | `0`   | Address-phase ACK. `0` = slave ACK, `1` = NACK. |
@@ -333,6 +382,18 @@ both are zero a `CTRL.start` write is silently ignored.
 | `[D-1:16]`| —        | RO     | `0`   | Reserved. |
 | `[15:8]`  | `rx_len` | R/W    | `0`   | Number of bytes to receive. |
 | `[7:0]`   | `tx_len` | R/W    | `0`   | Number of bytes to transmit. |
+
+### 5.9 ADDR_CFG (0x1C)
+
+Sticky addressing-mode bit. Resets to 0 (7-bit mode); software writes 1
+to switch the wrapper and master FSM into 10-bit addressing for
+subsequent transactions. The bit persists across transactions; software
+typically programs it once during setup. Only byte-strobe 0 is honoured.
+
+| Bits      | Name     | Access | Reset | Description |
+|-----------|----------|--------|-------|-------------|
+| `[D-1:1]` | —        | RO     | `0`   | Reserved. |
+| `[0:0]`   | `addr10` | R/W    | `0`   | `0` = 7-bit addressing, `1` = 10-bit addressing. |
 
 ---
 
@@ -461,6 +522,15 @@ caller-specified byte onto SDA during a read.
 | **T17** | IRQ enabled: pending sets on busy → idle, `o_irq = 1`, W1C clears |
 | **T18** | Bus error: hold SDA low across a transaction; verify `STATUS.bus_err = 1` and `STATUS.busy = 0` after timeout |
 | **T19** | Bus recovery: `CTRL.recover` drives ≥ 9 SCL pulses + STOP; `STATUS.bus_err` clears |
+| **T20** | Asymmetric SCL timing: a second `axim_i2c_master` instantiated with `SCL_DIV_LOW=8, SCL_DIV_HIGH=4` is kicked on a private bus; the TB samples the first complete SCL period and checks `tLOW >= 1.5 × tHIGH` plus absolute-range bounds (80 ns ± 20 ns low, 40 ns ± 20 ns high) |
+| **T21** | STOP-time `bus_err`: after a clean ADDR + TX byte the slave pins SDA low so the master cannot release at STOP; verify `STATUS.bus_err = 1` after `STRETCH_TO` timeout, `arb_lost = 0` |
+| **T22** | Multi-master arbitration loss: a contending TB process pulls SDA low during the first '1' bit of the ADDR phase; verify `STATUS.arb_lost = 1`, `busy = 0`, `bus_err = 0` |
+| **T23** | `ADDR_CFG` (0x1C) read/write round-trip + reset value |
+| **T24** | 10-bit addressing — write: program `addr10=1`, `DEV_ADDR=0x2A5`, push 2 data bytes; bus monitor captures the four-byte sequence `0xF4, 0xA5, 0x11, 0x22` (W-prefix, A7..A0, data, data) |
+| **T25** | 10-bit addressing — register-read with repeated-START: `TX_LEN=1, RX_LEN=2`; bus monitor captures `0xF4, 0xA5, 0x42, 0xF5` (W-prefix, A7..A0, reg-addr, R-prefix) and `mon_start_cnt = 2`; both RX bytes pop from `RDATA` |
+| **T26** | AXI-Stream TX-FIFO push: drive three bytes through `s_axis_tx`; verify `STATUS.tx_count = 3` and the bus monitor captures all three on the wire after the address byte |
+| **T27** | AXI-Stream RX-FIFO drain: run a 3-byte READ with a fake slave, drain the RX FIFO via `m_axis_rx`, verify all three bytes match |
+| **T28** | Slave-mode starter: `axim_i2c_slave` (DEV_ADDR=0x55) listens on the FM master's bus; the FM master writes one byte (0x99) to 0x55; verify the slave's `o_rx_valid` pulses, `o_rx_data = 0x99`, and the address-match flag was observed |
 
 ### 7.3 How to Run
 
@@ -472,7 +542,7 @@ make questa_all       # Questa / ModelSim
 make clean
 ```
 
-A successful run prints `=== SUMMARY: 42 PASS, 0 FAIL ===` followed by
+A successful run prints `=== SUMMARY: 79 PASS, 0 FAIL ===` followed by
 `[TEST] PASSED`.
 
 ---
@@ -486,7 +556,7 @@ and projected into other formats via the Makefile (requires
 | Target              | Output                                  | Purpose |
 |---------------------|-----------------------------------------|---------|
 | `make rdl-regblock` | `rdl/gen/…` regblock SV (`--cpuif axi4-lite`) | Optional generated decode logic |
-| `make rdl-header`   | `rdl/gen/i2c_regs.h`                    | C header for embedded software |
+| `make rdl-header`   | `rdl/gen/axim_i2c_regs.h`               | C header for embedded software |
 | `make rdl-html`     | `rdl/gen/docs/`                         | Browsable HTML register reference |
 | `make rdl-ipxact`   | `ipxact/memoryMap.xml`                  | IP-XACT memory-map for integration |
 | `make rdl-all`      | all of the above                        | One-shot generation |
@@ -507,19 +577,30 @@ as a regression baseline. Not a sign-off resource estimate.
 
 ### 9.1 Flow
 
+Two synth paths feed the tables below. The **generic** path (§9.2) is
+technology-independent and catches inferred latches / memories; the **ORFS**
+path (§9.3) maps the same RTL against the sky130hd PDK liberty for a
+foundry-realistic FF / area baseline.
+
 `hdl/axim_i2c_master.sv` and `hdl/axim_i2c.sv` are converted to plain
 Verilog with [`sv2v`](https://github.com/zachjs/sv2v), then driven
 through Yosys with the script in [`syn/synth.ys`](syn/synth.ys).
 Reproduce locally:
 
 ```bash
-make yosys-synth      # runs sv2v + yosys, log → syn/synth.log
+make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
 make yosys-clean      # remove generated artifacts
+source /NAS/tools/openroad/env.sh && make orfs_synth
+                      # ORFS: yosys + abc -liberty (sky130hd),
+                      # log → axim_i2c_orfs_synth.log
 ```
 
+Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
+
 Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(default parameters: `A=32`, `D=32`, `SCL_DIV=4`, `STRETCH_TO=1024`,
-`FIFO_DEPTH=16`).
+(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner.
+Default parameters: `A=32`, `D=32`, `SCL_DIV=4`, `STRETCH_TO=1024`,
+`FIFO_DEPTH=16`.
 
 ### 9.2 Generic Mapping
 
@@ -559,34 +640,55 @@ flip-flops apiece plus their per-slot write-enable decoders. Shrinking
   tri-state; on a real target the open-drain pad would resolve at the
   I/O cell.
 
+### 9.3 ORFS-Mapped Synthesis (sky130hd)
+
+Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
+(post-`abc -liberty`). Numbers come from the final `=== axim_i2c ===` stat
+block of [`axim_i2c_orfs_synth.log`](axim_i2c_orfs_synth.log). Refresh with
+`make orfs_synth` after any HDL change.
+
+| Metric                                                  | Value |
+|---------------------------------------------------------|-------|
+| Platform                                                | `sky130hd` |
+| Liberty corner                                          | `tt_025C_1v80` |
+| Total cells                                             | 1,681 |
+| Chip area (µm²)                                         | 21,023.91 |
+| Sequential area (µm² / %)                               | 11,692.46 (55.62%) |
+| `sky130_fd_sc_hd__dfrtp_1` (posedge, async reset-low)   | 462 |
+| `sky130_fd_sc_hd__dfstp_2` (posedge, async set-low)     | 5 |
+| **Total FFs**                                           | **467** |
+
+Sequential area dominates at ~56% — the FIFO and timing-counter state.
+ORFS reports 467 FFs vs §9.2's `$_DFF_PN0_` (495) + `$_DFF_PN1_` (5) = 500
+— a 33-FF delta. The ORFS path runs `opt` after `dfflibmap` and absorbs
+flops the generic flow leaves alone; the deltas are concentrated in the
+FIFO pointers and counter shadow regs. Both numbers should track together
+across future commits — a sudden divergence is a red flag.
+
 ---
 
 ## 10. Known Issues / TODO
 
-No known functional issues. Optional enhancements parked for later:
+No known functional issues. Follow-on work parked for later:
 
-- [ ] **General-call / 10-bit addressing.** Only 7-bit slave addressing
-      is supported. A configurable 10-bit address mode and a general-
-      call (`0x00`) detector would extend the addressing reach.
-- [ ] **Slave mode.** This is master-only; an SoC that wants to expose
-      I2C registers to an external master needs an i2c_slave companion.
-- [ ] **Multi-master arbitration.** Listening for SDA-drives-against
-      the master during the address phase (arbitration-lost) and
-      backing off cleanly would let `axim_i2c` share a bus with other
-      masters.
-- [ ] **Fast-mode (400 kHz) / Fast-mode-plus (1 MHz) timing.** The
-      master uses a simple half-period-symmetric SCL; real Fast-mode
-      requires tighter setup/hold and the asymmetric tLOW/tHIGH ratios
-      that Fast-mode-plus mandates.
-- [ ] **DMA / streaming interface.** For long-running multi-byte
-      transactions, polling `STATUS.tx_count` / `rx_count` and writing
-      `WDATA` / reading `RDATA` from a CPU is inefficient. A
-      sideband AXI-Stream interface to/from the FIFOs would let a DMA
-      engine feed the master directly.
-- [ ] **Place-and-route timing in the flow.** Add a `make pnr-ice40`
-      target that runs `nextpnr-ice40` + `icetime` after
-      `yosys-synth`, and a `make pnr-xilinx` target that drives Vivado
-      for an `xc7` STA report.
+- [ ] **General-call (`0x00`) detector.** The master can already write to
+      address `0x00` (which is the general-call broadcast), but no
+      special handling exists. A configurable general-call detector on
+      the slave side would let a node respond to broadcast resets and
+      programming. Master-side general-call addressing works today by
+      simply writing `DEV_ADDR = 0x00`.
+- [ ] **Slave-mode read direction + register interface.** The
+      [`axim_i2c_slave`](hdl/axim_i2c_slave.sv) starter only handles the
+      write direction (master → slave bytes) and exposes received bytes
+      via a one-cycle `o_rx_valid` pulse. A production slave needs:
+      - Read-direction support (drive `i_tx_data` onto SDA on master-
+        issued reads, sample master's ACK/NACK).
+      - Clock-stretching (pull SCL low while the slave-side register
+        engine catches up).
+      - An AXI4-Lite register-file front end so a host CPU sees the
+        received / transmitted bytes through a memory map similar to
+        the master wrapper.
+      - General-call address detection (see above).
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
@@ -600,6 +702,8 @@ hash after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
+| _pending_  | _TBD_     | **Knock down the remaining TODO list: 10-bit addressing, multi-master arbitration, AXI-Stream sideband, and a slave-mode starter.** New `ADDR_CFG` register at `0x1C` (bit 0 = `addr10`) selects 7-bit vs 10-bit addressing; `DEV_ADDR` widens to `[9:0]` with `wstrb[1]` honoured for the upper bits; the master FSM gains `S_ADDR2_LO/HI` / `S_AACK2_LO/HI` states for the second address byte, and `S_REPSTART_SDA_LO` now loads the 10-bit R-prefix `{11110,A9,A8,1}` when `addr10=1`. New `o_i2c_arb_lost` output + `STATUS.arb_lost` (bit 4): the master samples SDA at the end of every `S_ADDR_HI` / `S_ADDR2_HI` / `S_TX_HI` and aborts to `S_ARB_LOST` when it is releasing the line but sees it being pulled low — this also reclassifies the pre-existing "stuck-low SDA on first ADDR bit" scenario (formerly T18's `bus_err`) as the more accurate arbitration loss. New AXI-Stream sideband: `s_axis_tx` (slave-in) pushes bytes into the TX FIFO, `m_axis_rx` (master-out) drains the RX FIFO; both arbitrate with the AXI-Lite WDATA/RDATA path so only one source touches each FIFO per cycle. New starter slave module [`axim_i2c_slave`](hdl/axim_i2c_slave.sv): minimal 7-bit receive-only slave (START detect, address match, ACK, N-byte capture, STOP detect) — intended as a foundation for a future register-mapped slave; read direction and clock-stretching are explicit follow-on work. TB grows to **79 PASS, 0 FAIL** via new tests T21 (STOP-time `bus_err`), T22 (single-bit arb loss), T23 (`ADDR_CFG` R/W), T24 (10-bit write), T25 (10-bit register-read with R-prefix), T26 (AXI-Stream TX push), T27 (AXI-Stream RX drain), T28 (slave-mode smoke test). README §2 / §5 / §7 / §10 updated. | • Item 1: 10-bit addressing<br>• Item 2: Slave-mode starter (read-direction + AXI-Lite register-file front-end still open)<br>• Item 3: Multi-master arbitration<br>• Item 4: DMA / AXI-Stream sideband |
+| _pending_  | _TBD_     | **Fast-mode asymmetric SCL timing.** Split the master FSM's single `SCL_DIV` parameter into `SCL_DIV_LOW` and `SCL_DIV_HIGH` (each defaulting to `SCL_DIV` for backwards compatibility). The half-period terminal count now switches on `o_scl_oen`: the LOW half uses `SCL_DIV_LOW`, the HIGH half uses `SCL_DIV_HIGH`. The wrapper forwards both new parameters to the master submodule. New test T20 instantiates a second `axim_i2c_master` with `SCL_DIV_LOW=8, SCL_DIV_HIGH=4` on a private I2C bus, captures the first complete SCL period, and confirms `tLOW >= 1.5 × tHIGH` along with absolute-range bounds (measured: 80 ns low, 40 ns high). Existing T1-T19 unchanged. README §3 expands the parameter table with recommended Fast-mode / Fast-mode-plus divider values at a 100 MHz AXI clock. | • Item 4: Fast-mode (400 kHz) / Fast-mode-plus (1 MHz) timing |
 | _pending_  | _TBD_     | **Feature work: items 1-5 of the TODO list.** Refactored the master FSM around a `(TX_LEN, RX_LEN)` byte-count interface with TX/RX FIFOs (default 16 bytes) and added a repeated-START sequence so a single launched transaction can do `CMD+ADR+DATA`-style register reads. Converted SCL to open-drain at the boundary (`io_scl` with internal `o_scl_oen` / `i_scl_in`); the SCL divider now pauses while the slave holds SCL low (clock-stretching). Added a stuck-low-SDA timeout at the STOP-rising step (`STATUS.bus_err`) and a `CTRL.recover` command that drives 9 SCL pulses + STOP to free a stuck slave. Added `DEV_ADDR` range check returning SLVERR on bit 7 set. New `LEN` register (TX_LEN, RX_LEN); expanded `STATUS` (bus_err, tx_count, rx_count); expanded `CTRL` (start, clear_fifos, recover). Direction is now implicit from the lengths instead of a `CTRL.rw` bit. TB extended to 19 directed tests / 42 checks including multi-byte writes / reads, register-read with repeated-START, clock stretching, bus-error detection, and recovery sequence. RDL / README §3 / §4 / §5 / §6 / §7 / §9 / §10 updated. | • Item 1: Multi-byte transactions <br>• Item 2: Repeated-START <br>• Item 3: Clock stretching <br>• Item 4: Bus-error detection + recovery <br>• Item 5: DEV_ADDR range check |
 | _pending_  | _TBD_     | **Bring unit up to axim_gpio / axim_spi parity.** Renamed `axim_i2_c_master.{sv,_tb.sv,_filelist.mk}` → `axim_i2c{_master.sv,_tb.sv,_filelist.mk}` per the unit-naming convention; split the original monolithic AXI+I2C module into a clean `axim_i2c.sv` AXI-Lite slave wrapper (DEV_ADDR / WDATA / RDATA / CTRL / STATUS / IRQ register file, SLVERR on unmapped offsets) and a `axim_i2c_master.sv` controller-interface FSM with async-reset, ACK-flag capture, READ support (master MNACK + per-bit MISO capture), and open-drain SDA decomposed into `o_sda_oen` / `i_sda_in`. Added `rdl/axim_i2c.rdl` source-of-truth and `make rdl-*` PeakRDL projection targets. Added `syn/synth.ys` and `make yosys-synth` flow. Rewrote the testbench as a 13-step / 30-check directed AXI-Lite TB with an I2C bus monitor and a fake-slave responder (ACK / NACK / drive read data). README rewritten to follow the [README_STANDARD](../../../doc/README_STANDARD.md) template. | • Module name `axim_i2_c_master` had a stray underscore that broke the unit-naming convention <br>• AXI-Lite slave and I2C FSM were in a single file with no clean separation <br>• `I2C_ADDR` was a compile-time parameter, not a register — software couldn't target multiple slaves <br>• Read direction was unimplemented (FSM only ran the write path) <br>• No ACK/NACK capture or status reporting <br>• README claimed "completeness uncertain", testbench was minimal write-only check |
 | 2026-05-08 | _initial_ | Initial `axim_i2_c_master.sv` AXI4-Lite-to-I2C bridge (write-only, fixed device address). Directed TB confirms 9 PASS / 0 FAIL on a single hard-coded write transaction. | _n/a_ |

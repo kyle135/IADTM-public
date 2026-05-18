@@ -91,6 +91,14 @@ module axim_i2c_tb;
     wire         sda;
     wire         irq;
 
+    // AXI-Stream sideband stim
+    reg          s_axis_tx_tvalid = 1'b0;
+    wire         s_axis_tx_tready;
+    reg  [7:0]   s_axis_tx_tdata  = 8'h00;
+    wire         m_axis_rx_tvalid;
+    reg          m_axis_rx_tready = 1'b0;
+    wire [7:0]   m_axis_rx_tdata;
+
     // External pull-ups on the open-drain bus
     pullup pu_scl(scl);
     pullup pu_sda(sda);
@@ -216,7 +224,137 @@ module axim_i2c_tb;
         .o_s_axi_rresp   ( s_axi_rresp   ),
         .io_scl          ( scl           ),
         .io_sda          ( sda           ),
+        .i_s_axis_tx_tvalid ( s_axis_tx_tvalid ),
+        .o_s_axis_tx_tready ( s_axis_tx_tready ),
+        .i_s_axis_tx_tdata  ( s_axis_tx_tdata  ),
+        .o_m_axis_rx_tvalid ( m_axis_rx_tvalid ),
+        .i_m_axis_rx_tready ( m_axis_rx_tready ),
+        .o_m_axis_rx_tdata  ( m_axis_rx_tdata  ),
         .o_irq           ( irq           ));
+
+    //-----------------------------------------------------------------------------------
+    // Second master instance with asymmetric SCL timing (Fast-mode-style
+    // tLOW > tHIGH). Driven directly by the TB so we can measure the SCL
+    // low/high half-period durations on its private bus.
+    //-----------------------------------------------------------------------------------
+    localparam int FM_DIV_LOW  = 8;
+    localparam int FM_DIV_HIGH = 4;
+
+    wire        fm_scl;
+    wire        fm_sda;
+    wire        fm_scl_oen;
+    wire        fm_sda_oen;
+    wire        fm_done;
+    wire        fm_bus_err;
+    wire        fm_arb_lost;
+    wire        fm_addr_ack;
+    wire        fm_data_ack;
+    wire        fm_tx_pop;
+    wire        fm_rx_push;
+    wire [7:0]  fm_rx_data;
+    reg         fm_start    = 1'b0;
+    reg         fm_addr10   = 1'b0;
+    reg  [9:0]  fm_dev_addr = 10'h000;
+    reg  [7:0]  fm_tx_len   = 8'h00;
+    reg  [7:0]  fm_rx_len   = 8'h00;
+    reg  [7:0]  fm_tx_head  = 8'h00;
+
+    pullup pu_fm_scl(fm_scl);
+    pullup pu_fm_sda(fm_sda);
+    assign fm_scl = fm_scl_oen ? 1'bz : 1'b0;
+    assign fm_sda = fm_sda_oen ? 1'bz : 1'b0;
+
+    axim_i2c_master
+    #(  .SCL_DIV_LOW  ( FM_DIV_LOW  ),
+        .SCL_DIV_HIGH ( FM_DIV_HIGH ),
+        .STRETCH_TO   ( 1024        ))
+    u_master_fm
+    (   .i_clk          ( clk         ),
+        .i_rstn         ( rstn        ),
+        .i_i2c_start    ( fm_start    ),
+        .i_i2c_recover  ( 1'b0        ),
+        .o_i2c_done     ( fm_done     ),
+        .o_i2c_bus_err  ( fm_bus_err  ),
+        .o_i2c_arb_lost ( fm_arb_lost ),
+        .o_i2c_addr_ack ( fm_addr_ack ),
+        .o_i2c_data_ack ( fm_data_ack ),
+        .i_i2c_addr10   ( fm_addr10   ),
+        .i_i2c_dev_addr ( fm_dev_addr ),
+        .i_i2c_tx_len   ( fm_tx_len   ),
+        .i_i2c_rx_len   ( fm_rx_len   ),
+        .o_tx_pop       ( fm_tx_pop   ),
+        .i_tx_data      ( fm_tx_head  ),
+        .o_rx_push      ( fm_rx_push  ),
+        .o_rx_data      ( fm_rx_data  ),
+        .o_scl_oen      ( fm_scl_oen  ),
+        .i_scl_in       ( fm_scl      ),
+        .o_sda_oen      ( fm_sda_oen  ),
+        .i_sda_in       ( fm_sda      ));
+
+    //-----------------------------------------------------------------------------------
+    // Starter I2C slave on the FM master's bus. Listens at 7-bit address 0x55
+    // and captures each received byte; used by T28 to demonstrate that a
+    // companion slave can coexist with the master and receive data.
+    //-----------------------------------------------------------------------------------
+    wire        slv_sda_oen;
+    wire        slv_rx_valid;
+    wire [7:0]  slv_rx_data;
+    wire        slv_addr_match;
+    // Slave also drives SDA open-drain on the FM bus.
+    assign fm_sda = slv_sda_oen ? 1'bz : 1'b0;
+
+    axim_i2c_slave
+    #(  .DEV_ADDR ( 7'h55 ))
+    u_slave
+    (   .i_clk        ( clk             ),
+        .i_rstn       ( rstn            ),
+        .i_scl        ( fm_scl          ),
+        .i_sda        ( fm_sda          ),
+        .o_sda_oen    ( slv_sda_oen     ),
+        .o_rx_valid   ( slv_rx_valid    ),
+        .o_rx_data    ( slv_rx_data     ),
+        .o_addr_match ( slv_addr_match  ));
+
+    // Slave-side byte capture buffer for T28 verification.
+    reg  [7:0]  slv_capture [0:7];
+    integer     slv_capture_cnt    = 0;
+    reg         slv_addr_match_sticky = 1'b0;
+    always @(posedge clk) begin
+        if (!rstn) begin
+            slv_capture_cnt       <= 0;
+            slv_addr_match_sticky <= 1'b0;
+        end
+        else begin
+            if (slv_rx_valid) begin
+                slv_capture[slv_capture_cnt] <= slv_rx_data;
+                slv_capture_cnt              <= slv_capture_cnt + 1;
+            end
+            if (slv_addr_match) slv_addr_match_sticky <= 1'b1;
+        end
+    end
+
+    // Edge-timestamp capture: latch the first falling edge, the next rising
+    // edge, and the next falling edge to measure one full SCL period.
+    time    fm_t_fall1 = 0;
+    time    fm_t_rise1 = 0;
+    time    fm_t_fall2 = 0;
+    integer fm_edge_state = 0;     // 0 -> waiting for fall1; 1 -> rise1; 2 -> fall2
+    always @(negedge fm_scl) begin
+        if (fm_edge_state == 0) begin
+            fm_t_fall1    = $time;
+            fm_edge_state = 1;
+        end
+        else if (fm_edge_state == 2) begin
+            fm_t_fall2    = $time;
+            fm_edge_state = 3;
+        end
+    end
+    always @(posedge fm_scl) begin
+        if (fm_edge_state == 1) begin
+            fm_t_rise1    = $time;
+            fm_edge_state = 2;
+        end
+    end
 
     //-----------------------------------------------------------------------------------
     // AXI4-Lite write / read tasks
@@ -273,6 +411,33 @@ module axim_i2c_tb;
                 $display("[PASS] %s : 0x%08h  @%0t", lbl, got, $realtime);
                 pass_count = pass_count + 1;
             end
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // AXI-Stream helpers
+    //-----------------------------------------------------------------------------------
+    task axis_tx_push;
+        input [7:0] data;
+        begin
+            @(posedge clk);
+            s_axis_tx_tdata  <= data;
+            s_axis_tx_tvalid <= 1'b1;
+            @(posedge clk);
+            while (!s_axis_tx_tready) @(posedge clk);
+            s_axis_tx_tvalid <= 1'b0;
+        end
+    endtask
+
+    task axis_rx_pop;
+        output [7:0] data;
+        begin
+            @(posedge clk);
+            m_axis_rx_tready <= 1'b1;
+            while (!m_axis_rx_tvalid) @(posedge clk);
+            data = m_axis_rx_tdata;
+            @(posedge clk);
+            m_axis_rx_tready <= 1'b0;
         end
     endtask
 
@@ -371,6 +536,83 @@ module axim_i2c_tb;
                 slave_drive_sda = 1'b0;     // release for master's ACK/NACK pulse
                 @(posedge scl);
                 @(negedge scl);
+            end
+        end
+    endtask
+
+    //-----------------------------------------------------------------------------------
+    // 10-bit-aware slave model. Same shape as slave_response but expects the
+    // two-address-byte sequence used by 10-bit addressing:
+    //   START -> W-prefix -> AACK -> A7..A0 -> AACK2 -> {TX -> ACK} x TX ->
+    //   [REPSTART -> R-prefix -> AACK -> {RX -> ACK/NACK} x RX] -> STOP
+    //-----------------------------------------------------------------------------------
+    task automatic slave_response_10bit;
+        input        ack_addr;
+        input        ack_data_each;
+        input  [3:0] tx_byte_cnt;
+        input  [3:0] rx_byte_cnt;
+        input [63:0] read_bytes;
+        integer      i, j;
+        reg   [7:0]  cur_rd;
+        begin
+            slave_drive_sda = 1'b0;
+            // Wait for START
+            begin : find_start_10
+                forever begin
+                    @(negedge sda);
+                    if (scl === 1'b1) disable find_start_10;
+                end
+            end
+            // First address byte (W-prefix)
+            for (i = 0; i < 8; i = i + 1) @(posedge scl);
+            @(negedge scl);
+            if (ack_addr) slave_drive_sda = 1'b1;
+            @(posedge scl);
+            @(negedge scl);
+            slave_drive_sda = 1'b0;
+            // Second address byte (A7..A0)
+            for (i = 0; i < 8; i = i + 1) @(posedge scl);
+            @(negedge scl);
+            if (ack_addr) slave_drive_sda = 1'b1;
+            @(posedge scl);
+            @(negedge scl);
+            slave_drive_sda = 1'b0;
+            // TX bytes (master -> slave)
+            for (j = 0; j < tx_byte_cnt; j = j + 1) begin
+                for (i = 0; i < 8; i = i + 1) @(posedge scl);
+                @(negedge scl);
+                if (ack_data_each) slave_drive_sda = 1'b1;
+                @(posedge scl);
+                @(negedge scl);
+                slave_drive_sda = 1'b0;
+            end
+            // If any RX bytes: master generates REPSTART then R-prefix.
+            if (rx_byte_cnt > 0) begin
+                begin : find_repstart_10
+                    forever begin
+                        @(negedge sda);
+                        if (scl === 1'b1) disable find_repstart_10;
+                    end
+                end
+                // R-prefix byte
+                for (i = 0; i < 8; i = i + 1) @(posedge scl);
+                @(negedge scl);
+                if (ack_addr) slave_drive_sda = 1'b1;
+                @(posedge scl);
+                @(negedge scl);
+                slave_drive_sda = 1'b0;
+                // RX bytes (slave -> master)
+                for (j = 0; j < rx_byte_cnt; j = j + 1) begin
+                    cur_rd = read_bytes[(j*8) +: 8];
+                    for (i = 7; i >= 0; i = i - 1) begin
+                        slave_drive_sda = ~cur_rd[i];
+                        @(posedge scl);
+                        @(negedge scl);
+                    end
+                    slave_drive_sda = 1'b0;     // release for master's ACK/NACK
+                    @(posedge scl);
+                    @(negedge scl);
+                end
             end
         end
     endtask
@@ -649,20 +891,25 @@ module axim_i2c_tb;
         check_eq("T17_irq_low_after_clear", {31'b0, irq}, 32'h0000_0000);
 
         // ------------------------------------------------------------------
-        // T18: Bus-error detection - stuck-low SDA times out.
+        // T18: Arbitration-lost detection - SDA pinned low while the master
+        // tries to drive a '1' bit during the ADDR phase. With proper
+        // multi-master arb checking the master now releases the bus and
+        // sets STATUS.arb_lost (bit 4); STATUS.busy clears.
         // ------------------------------------------------------------------
-        $display("--- T18: Bus-error (stuck-low SDA) ---");
+        $display("--- T18: Arbitration-lost (stuck-low SDA during ADDR) ---");
         slave_drive_sda = 1'b1;        // pin SDA low throughout
         axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);   // clear FIFOs
         axi_write(ADDR_DEV_ADDR, 32'h0000_0050, 4'b0001);
         axi_write(ADDR_LEN,      32'h0000_0001, 4'b0011);
         axi_write(ADDR_WDATA,    32'h0000_005A, 4'b0001);
         axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);   // start
-        // STRETCH_TO defaults to 1024 AXI clocks; allow margin.
-        repeat(3000) @(posedge clk);
+        // Arb-loss aborts within the first few SCL ticks; allow margin.
+        repeat(200) @(posedge clk);
         axi_read(ADDR_STATUS);
-        check_eq("T18_bus_err_set",  {31'b0, read_data[3]}, 32'h0000_0001);
+        check_eq("T18_arb_lost_set", {31'b0, read_data[4]}, 32'h0000_0001);
         check_eq("T18_busy_cleared", {31'b0, read_data[0]}, 32'h0000_0000);
+        // bus_err must NOT have been raised - this is arb loss, not STOP-stuck.
+        check_eq("T18_bus_err_clr",  {31'b0, read_data[3]}, 32'h0000_0000);
         slave_drive_sda = 1'b0;        // release SDA for the recovery step
 
         // ------------------------------------------------------------------
@@ -683,6 +930,294 @@ module axim_i2c_tb;
           axi_read(ADDR_STATUS);
           check_eq("T19_bus_err_cleared", {31'b0, read_data[3]}, 32'h0000_0000);
         end
+
+        // ------------------------------------------------------------------
+        // T20: Asymmetric SCL timing (tLOW > tHIGH) - kick the FM master on
+        // its private bus with SCL_DIV_LOW=8, SCL_DIV_HIGH=4 and verify the
+        // measured SCL low half is meaningfully longer than the high half.
+        // ------------------------------------------------------------------
+        $display("--- T20: Asymmetric SCL timing (Fast-mode style) ---");
+        begin
+            time fm_low_period;
+            time fm_high_period;
+            fm_addr10     = 1'b0;
+            fm_dev_addr   = 10'h022;
+            fm_tx_len     = 8'd1;
+            fm_rx_len     = 8'd0;
+            fm_tx_head    = 8'hA5;
+            fm_edge_state = 0;
+            @(posedge clk);
+            fm_start = 1'b1;
+            @(posedge clk);
+            fm_start = 1'b0;
+            // Wait for the first full SCL period to be measured (or time out).
+            begin : T20_WAIT
+                integer fm_to;
+                fm_to = 4000;
+                while (fm_edge_state != 3 && fm_to > 0) begin
+                    @(posedge clk);
+                    fm_to = fm_to - 1;
+                end
+            end : T20_WAIT
+            fm_low_period  = fm_t_rise1 - fm_t_fall1;
+            fm_high_period = fm_t_fall2 - fm_t_rise1;
+            $display("[INFO] T20: SCL low=%0t, high=%0t (timeunit=1ns)", fm_low_period, fm_high_period);
+            // Clock period is 10ns. Expected low ~= 8*10 = 80ns, high ~= 4*10 = 40ns.
+            // $time / time variables under `timescale 1ns/1ps` report integers in
+            // ns (the timeunit). Accept a +/-20 ns tolerance on each half.
+            check_eq("T20_low_gt_1p5x_high",
+                     (fm_low_period >= ((fm_high_period * 3) / 2)) ? 32'h1 : 32'h0,
+                     32'h0000_0001);
+            check_eq("T20_low_in_range",
+                     ((fm_low_period >= 60) && (fm_low_period <= 100)) ? 32'h1 : 32'h0,
+                     32'h0000_0001);
+            check_eq("T20_high_in_range",
+                     ((fm_high_period >= 30) && (fm_high_period <= 60)) ? 32'h1 : 32'h0,
+                     32'h0000_0001);
+            // Let the FM master finish its transaction so it doesn't keep clocking
+            // through the rest of the run.
+            begin : T20_DONE_WAIT
+                integer fm_to2;
+                fm_to2 = 5000;
+                while (!fm_done && fm_to2 > 0) begin
+                    @(posedge clk);
+                    fm_to2 = fm_to2 - 1;
+                end
+            end : T20_DONE_WAIT
+        end
+
+        // ------------------------------------------------------------------
+        // T21: STOP-time bus_err - run a clean ADDR+TX with a fake slave
+        // then pin SDA low right as the master enters its STOP phase.
+        // The STOP-SDA-rise step counts STRETCH_TO ticks before raising
+        // bus_err and returning to IDLE.
+        // ------------------------------------------------------------------
+        $display("--- T21: STOP-time bus_err (SDA stuck after data ACK) ---");
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);   // clear FIFOs
+        axi_write(ADDR_DEV_ADDR, 32'h0000_0050, 4'b0001);
+        axi_write(ADDR_LEN,      32'h0000_0001, 4'b0011);
+        axi_write(ADDR_WDATA,    32'h0000_005A, 4'b0001);
+        fork
+            begin
+                slave_response(1'b1, 1'b1, 4'd1, 4'd0, 64'h0);
+                // slave_response just released SDA after its final ACK.
+                // Pin it low so the master cannot release the line at STOP.
+                slave_drive_sda = 1'b1;
+            end
+            begin
+                axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);  // start
+                // STRETCH_TO defaults to 1024 AXI clocks; allow margin.
+                repeat(3000) @(posedge clk);
+            end
+        join
+        axi_read(ADDR_STATUS);
+        check_eq("T21_bus_err_set",  {31'b0, read_data[3]}, 32'h0000_0001);
+        check_eq("T21_busy_cleared", {31'b0, read_data[0]}, 32'h0000_0000);
+        check_eq("T21_arb_lost_clr", {31'b0, read_data[4]}, 32'h0000_0000);
+        // Recover so subsequent tests see a clean bus.
+        slave_drive_sda = 1'b0;
+        axi_write(ADDR_CTRL, 32'h0000_0004, 4'b0001);
+        wait_for_idle;
+
+        // ------------------------------------------------------------------
+        // T22: Multi-master arbitration loss - a contending master pulls
+        // SDA low during the first '1' bit of the ADDR phase. We model that
+        // contender by pulsing slave_drive_sda for a window right after
+        // SCL has fallen out of the START phase. The master must release
+        // both lines and set STATUS.arb_lost.
+        // ------------------------------------------------------------------
+        $display("--- T22: Multi-master arbitration loss (single-bit contention) ---");
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);   // clear FIFOs
+        axi_write(ADDR_DEV_ADDR, 32'h0000_0050, 4'b0001);
+        axi_write(ADDR_LEN,      32'h0000_0001, 4'b0011);
+        axi_write(ADDR_WDATA,    32'h0000_005A, 4'b0001);
+        fork
+            begin
+                // Wait for our master to issue the START (SDA falling while SCL=1)
+                @(negedge sda);
+                // Then wait for SCL to drop into the ADDR phase
+                @(negedge scl);
+                // Pin SDA low while the master tries to drive the first '1' bit
+                // (MSB of 0xA0). After the master detects arb-loss it will
+                // release SDA/SCL; we hold long enough for the detection to fire.
+                slave_drive_sda = 1'b1;
+                repeat(80) @(posedge clk);
+                slave_drive_sda = 1'b0;
+            end
+            begin
+                axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);  // start
+                repeat(400) @(posedge clk);
+            end
+        join
+        axi_read(ADDR_STATUS);
+        check_eq("T22_arb_lost_set", {31'b0, read_data[4]}, 32'h0000_0001);
+        check_eq("T22_busy_cleared", {31'b0, read_data[0]}, 32'h0000_0000);
+        check_eq("T22_bus_err_clr",  {31'b0, read_data[3]}, 32'h0000_0000);
+
+        // ------------------------------------------------------------------
+        // T23: ADDR_CFG (0x1C) read/write round-trip. The addr10 mode bit
+        // resets to 0 (7-bit mode) and persists across reads.
+        // ------------------------------------------------------------------
+        $display("--- T23: ADDR_CFG R/W round-trip ---");
+        axi_read(32'h0000_001C);
+        check_eq("T23_cfg_reset", read_data, 32'h0000_0000);
+        axi_write(32'h0000_001C, 32'h0000_0001, 4'b0001);
+        axi_read(32'h0000_001C);
+        check_eq("T23_cfg_set",   read_data, 32'h0000_0001);
+        axi_write(32'h0000_001C, 32'h0000_0000, 4'b0001);
+        axi_read(32'h0000_001C);
+        check_eq("T23_cfg_clear", read_data, 32'h0000_0000);
+
+        // ------------------------------------------------------------------
+        // T24: 10-bit addressing - WRITE only. Use a 10-bit address
+        // 0x2A5 (A9..A0 = 10_1010_0101) and write two data bytes. Verify
+        // the bus monitor captures the expected four-byte sequence:
+        //   byte0 = 11110_A9A8_W = 11110_10_0 = 0xF4
+        //   byte1 = A7..A0       = 0xA5
+        //   byte2 = data 0x11
+        //   byte3 = data 0x22
+        // No slave model: master proceeds through NACKs (i_sda_in stays
+        // high via the pull-ups).
+        // ------------------------------------------------------------------
+        $display("--- T24: 10-bit addressing - write ---");
+        // 10-bit DEV_ADDR write needs wstrb[1] for bits [9:8].
+        axi_write(32'h0000_001C, 32'h0000_0001, 4'b0001);                   // ADDR_CFG.addr10 = 1
+        axi_write(ADDR_DEV_ADDR, 32'h0000_02A5, 4'b0011);                   // dev_addr = 0x2A5
+        axi_read(ADDR_DEV_ADDR);
+        check_eq("T24_dev_addr_rb", read_data, 32'h0000_02A5);
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);                   // clear FIFOs
+        axi_write(ADDR_LEN,      32'h0000_0002, 4'b0011);                   // tx_len=2, rx_len=0
+        axi_write(ADDR_WDATA,    32'h0000_0011, 4'b0001);
+        axi_write(ADDR_WDATA,    32'h0000_0022, 4'b0001);
+        mon_clear;
+        axi_write(ADDR_CTRL,     32'h0000_0001, 4'b0001);
+        wait_for_idle;
+        check_eq("T24_mon_prefix_w",  {24'b0, mon_bytes[0]}, 32'h0000_00F4);
+        check_eq("T24_mon_addr_low",  {24'b0, mon_bytes[1]}, 32'h0000_00A5);
+        check_eq("T24_mon_data_0",    {24'b0, mon_bytes[2]}, 32'h0000_0011);
+        check_eq("T24_mon_data_1",    {24'b0, mon_bytes[3]}, 32'h0000_0022);
+        // ------------------------------------------------------------------
+        // T25: 10-bit addressing - register-read with repeated-START. The
+        // master sends the W-form prefix + A7..A0, the register-address
+        // byte, then repeated-STARTs with the R-form prefix and reads
+        // two bytes back. The fake 10-bit slave ACKs everything and
+        // drives 0xDE, 0xAD for the RX bytes.
+        // ------------------------------------------------------------------
+        $display("--- T25: 10-bit register-read (repeated-START + R-prefix) ---");
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);                   // clear FIFOs
+        axi_write(ADDR_DEV_ADDR, 32'h0000_02A5, 4'b0011);                   // dev_addr = 0x2A5
+        axi_write(ADDR_LEN,      32'h0000_0201, 4'b0011);                   // tx_len=1, rx_len=2
+        axi_write(ADDR_WDATA,    32'h0000_0042, 4'b0001);                   // reg addr byte
+        mon_clear;
+        fork
+            slave_response_10bit(1'b1, 1'b1, 4'd1, 4'd2, 64'h0000_0000_0000_ADDE);
+            begin
+                axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);               // start
+                wait_for_idle;
+            end
+        join
+        // Expected wire sequence: 0xF4, 0xA5, 0x42, 0xF5, 0xDE, 0xAD
+        check_eq("T25_mon_w_prefix", {24'b0, mon_bytes[0]}, 32'h0000_00F4);
+        check_eq("T25_mon_addr_low", {24'b0, mon_bytes[1]}, 32'h0000_00A5);
+        check_eq("T25_mon_reg_addr", {24'b0, mon_bytes[2]}, 32'h0000_0042);
+        check_eq("T25_mon_r_prefix", {24'b0, mon_bytes[3]}, 32'h0000_00F5);
+        check_eq("T25_starts",       mon_start_cnt, 32'h0000_0002);
+        axi_read(ADDR_RDATA);
+        check_eq("T25_rdata0",       read_data, 32'h0000_00DE);
+        axi_read(ADDR_RDATA);
+        check_eq("T25_rdata1",       read_data, 32'h0000_00AD);
+        // Restore 7-bit mode + a benign 7-bit address.
+        axi_write(32'h0000_001C, 32'h0000_0000, 4'b0001);
+        axi_write(ADDR_DEV_ADDR, 32'h0000_0050, 4'b0011);
+
+        // ------------------------------------------------------------------
+        // T26: AXI-Stream TX sideband push. Drive three bytes through
+        // s_axis_tx, then kick the transaction and verify the bus monitor
+        // captures all three on the wire (after the address byte). This
+        // bypasses the AXI4-Lite WDATA path entirely.
+        // ------------------------------------------------------------------
+        $display("--- T26: AXI-Stream TX-FIFO push ---");
+        axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);                   // clear FIFOs
+        axi_write(ADDR_DEV_ADDR, 32'h0000_0050, 4'b0011);                   // 7-bit 0x50
+        axi_write(ADDR_LEN,      32'h0000_0003, 4'b0011);                   // tx_len=3
+        axis_tx_push(8'hAA);
+        axis_tx_push(8'hBB);
+        axis_tx_push(8'hCC);
+        axi_read(ADDR_STATUS);
+        check_eq("T26_tx_count_3", {24'b0, read_data[15:8]}, 32'h0000_0003);
+        mon_clear;
+        fork
+            slave_response(1'b1, 1'b1, 4'd3, 4'd0, 64'h0);
+            begin
+                axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);               // start
+                wait_for_idle;
+            end
+        join
+        check_eq("T26_mon_addr",     {24'b0, mon_bytes[0]}, 32'h0000_00A0);
+        check_eq("T26_mon_b1",       {24'b0, mon_bytes[1]}, 32'h0000_00AA);
+        check_eq("T26_mon_b2",       {24'b0, mon_bytes[2]}, 32'h0000_00BB);
+        check_eq("T26_mon_b3",       {24'b0, mon_bytes[3]}, 32'h0000_00CC);
+
+        // ------------------------------------------------------------------
+        // T27: AXI-Stream RX sideband drain. Set up a 3-byte read with a
+        // fake slave driving 0xDE, 0xAD, 0xBE, then drain the RX FIFO via
+        // m_axis_rx and verify the bytes match.
+        // ------------------------------------------------------------------
+        $display("--- T27: AXI-Stream RX-FIFO drain ---");
+        begin
+            reg [7:0] rx_b0, rx_b1, rx_b2;
+            axi_write(ADDR_CTRL,     32'h0000_0002, 4'b0001);               // clear FIFOs
+            axi_write(ADDR_DEV_ADDR, 32'h0000_0050, 4'b0011);
+            axi_write(ADDR_LEN,      32'h0000_0300, 4'b0011);               // tx=0 rx=3
+            fork
+                slave_response(1'b1, 1'b1, 4'd0, 4'd3, 64'h0000_0000_00BE_ADDE);
+                begin
+                    axi_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);
+                    wait_for_idle;
+                end
+            join
+            axi_read(ADDR_STATUS);
+            check_eq("T27_rx_count_3", {24'b0, read_data[23:16]}, 32'h0000_0003);
+            axis_rx_pop(rx_b0);
+            axis_rx_pop(rx_b1);
+            axis_rx_pop(rx_b2);
+            check_eq("T27_rx_b0", {24'b0, rx_b0}, 32'h0000_00DE);
+            check_eq("T27_rx_b1", {24'b0, rx_b1}, 32'h0000_00AD);
+            check_eq("T27_rx_b2", {24'b0, rx_b2}, 32'h0000_00BE);
+        end
+
+        // ------------------------------------------------------------------
+        // T28: Slave-mode starter. Drive a 1-byte WRITE to 0x55 using the
+        // FM master on its private bus; verify the companion axim_i2c_slave
+        // catches its own address (o_addr_match) and emits the byte via
+        // o_rx_valid / o_rx_data. Demonstrates a master + slave coexisting
+        // on a shared open-drain bus.
+        // ------------------------------------------------------------------
+        $display("--- T28: Slave-mode starter (master @0x50 -> slave @0x55) ---");
+        slv_capture_cnt = 0;
+        fm_addr10   = 1'b0;
+        fm_dev_addr = 10'h055;        // 7-bit 0x55 (zero-extended to the 10-bit port)
+        fm_tx_len   = 8'd1;
+        fm_rx_len   = 8'd0;
+        fm_tx_head  = 8'h99;
+        @(posedge clk);
+        fm_start    = 1'b1;
+        @(posedge clk);
+        fm_start    = 1'b0;
+        // Allow the transaction to complete (one byte at SCL_DIV_LOW=8 / HIGH=4
+        // ~= 12 cycles per bit, 9 bits/byte, two bytes, plus start/stop padding).
+        begin : T28_WAIT
+            integer t28_to;
+            t28_to = 8000;
+            while (!fm_done && t28_to > 0) begin
+                @(posedge clk);
+                t28_to = t28_to - 1;
+            end
+        end : T28_WAIT
+        repeat(20) @(posedge clk);
+        check_eq("T28_slv_captured_1", slv_capture_cnt, 32'h0000_0001);
+        check_eq("T28_slv_data",       {24'b0, slv_capture[0]}, 32'h0000_0099);
+        check_eq("T28_slv_addr_match", {31'b0, slv_addr_match_sticky}, 32'h0000_0001);
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");
