@@ -39,16 +39,16 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module axim_i2c_slave
-#(  //------------------------------------------//---------------------------------------
-    // Parameters                               // Descriptions
-    //------------------------------------------//---------------------------------------
-    parameter logic [6:0] DEV_ADDR    = 7'h55,  // 7-bit slave address to match
-    parameter bit         GEN_CALL_EN = 1'b0    // 1 = also ACK the general-call address (0x00 with R/W=0)
-)  (//------------------------------------------//---------------------------------------
+   (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire         i_clk,                  // System clock
     input  wire         i_rstn,                 // Active-low asynchronous reset
+    //------------------------------------------//---------------------------------------
+    // Runtime configuration
+    //------------------------------------------//---------------------------------------
+    input  wire [6:0]   i_dev_addr,             // 7-bit slave address to match
+    input  wire         i_gen_call_en,          // 1 = also ACK the general-call address (0x00 with R/W=0)
     //------------------------------------------//---------------------------------------
     // I2C Bus (open-drain) - the wrapper or top-level provides pull-ups
     //------------------------------------------//---------------------------------------
@@ -185,11 +185,11 @@ module axim_i2c_slave
                                 // 1st fall after the 8 address bits. The byte is
                                 // {7-bit address, R/W}; the general-call broadcast
                                 // is the full byte 0x00 (address 0, write only).
-                                if (r_addr_byte[7:1] == DEV_ADDR) begin
+                                if (r_addr_byte[7:1] == i_dev_addr) begin
                                     o_addr_match <= 1'b1;
                                     o_sda_oen    <= 1'b0;  // drive ACK
                                 end
-                                else if (GEN_CALL_EN && r_addr_byte == 8'h00) begin
+                                else if (i_gen_call_en && r_addr_byte == 8'h00) begin
                                     o_gen_call   <= 1'b1;
                                     o_sda_oen    <= 1'b0;  // drive ACK for the broadcast
                                 end

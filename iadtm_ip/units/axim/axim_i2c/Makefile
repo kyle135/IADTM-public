@@ -19,8 +19,10 @@ TOP_NAME   := axim_i2c
 # Unit-specific overrides for shared tools.mk recipes (must precede the include
 # so rule prereqs pick them up at read time).
 #----------------------------------------------------------------------------------------
-# Yosys generic-synth needs the master submodule alongside the top wrapper.
-SYN_SRC_SV_DEPS := $(THIS_MAKEFILE_DIRECTORY)hdl/axim_i2c_master.sv
+# Yosys generic-synth needs both the master and slave submodules alongside
+# the top wrapper.
+SYN_SRC_SV_DEPS := $(THIS_MAKEFILE_DIRECTORY)hdl/axim_i2c_master.sv \
+                   $(THIS_MAKEFILE_DIRECTORY)hdl/axim_i2c_slave.sv
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
