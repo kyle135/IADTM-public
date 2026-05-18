@@ -113,7 +113,6 @@ module axim_i2c_master
     localparam logic [5:0] S_DONE             = 6'd22;
     localparam logic [5:0] S_RECOV_LO         = 6'd23;  // bus recovery: 9 SCL pulses
     localparam logic [5:0] S_RECOV_HI         = 6'd24;
-    localparam logic [5:0] S_BUS_ERR          = 6'd25;  // stuck-low SDA -> abort
     localparam logic [5:0] S_ARB_LOST         = 6'd26;  // multi-master arb lost -> release
     localparam logic [5:0] S_ADDR2_LO         = 6'd27;  // 10-bit: send A7..A0 low half
     localparam logic [5:0] S_ADDR2_HI         = 6'd28;  // 10-bit: send A7..A0 high half
@@ -694,12 +693,6 @@ module axim_i2c_master
                     end
                 end
 
-                S_BUS_ERR: begin
-                    // Currently unused: bus_err raised inline; STOP attempts via recovery
-                    o_i2c_bus_err <= 1'b1;
-                    r_state       <= S_IDLE;
-                end
-
                 //-------------------------------------------------------------
                 // Arbitration lost: SDA and SCL already released by the
                 // state that detected the loss. Park here for one cycle so
@@ -727,24 +720,6 @@ module axim_i2c_master
             end
         end
     end : I2C_FSM
-
-    //-----------------------------------------------------------------------------------
-    // RX bit sampling
-    //
-    // r_sr accumulates the received bits: at S_RX_LO -> S_RX_HI transition (rising
-    // SCL tick), the master samples i_sda_in. The shift-in happens inside the FSM
-    // state transitions above.
-    //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : RX_SHIFT
-        if (!i_rstn) begin
-            // r_sr handled in main FSM
-        end
-        else begin
-            // For RX bits 0..6 (not the final bit which is pushed in S_RX_HI),
-            // shift in i_sda_in on the rising-tick transition.
-            // Implemented inline in the FSM block above via r_sr <= {r_sr[6:0], i_sda_in}.
-        end
-    end : RX_SHIFT
 
 endmodule : axim_i2c_master
 `default_nettype wire
