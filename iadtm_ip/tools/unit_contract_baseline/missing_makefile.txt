@@ -16,7 +16,6 @@ units/display/hdmi
 units/display/vga
 units/fifo/fifo_synchronous
 units/graphics/sprite_engine
-units/memory/ecc_memory
 units/system_controller_unit/clock_generator
 units/wishbone
 units/wishbone/wishbone_arbiter

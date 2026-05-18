@@ -16,21 +16,21 @@ module counter
 )  (//----------------------------------//-----------------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire         clk,            // Core clock
-    input  wire         rstn,           // Reset (Active-Low)
-    input  wire         inc,            // Increment counter
+    input  wire         i_clk,          // Core clock
+    input  wire         i_rst_n,        // Reset (active-low, asynchronous)
+    input  wire         i_inc,          // Increment counter (note: increments per cycle when asserted)
     //----------------------------------//-----------------------------------------------
     // Outputs                          // Descriptions
     //----------------------------------//-----------------------------------------------
-    output reg  [C-1:0] cnt             // counter value
+    output reg  [C-1:0] o_cnt           // Counter value
 );
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always @(posedge clk, negedge rstn)
-        if      (~rstn) cnt <= {C{1'b0}};
-        else if (inc  ) cnt <= C'(cnt - 1);
+    always @(posedge i_clk, negedge i_rst_n)
+        if      (~i_rst_n) o_cnt <= {C{1'b0}};
+        else if (i_inc   ) o_cnt <= o_cnt + {{(C-1){1'b0}}, 1'b1};
 
 endmodule : counter
 `default_nettype none

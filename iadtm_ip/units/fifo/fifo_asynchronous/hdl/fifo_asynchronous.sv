@@ -16,8 +16,7 @@ module fifo_asynchronous
     // Parameters                       // Descriptions
     //----------------------------------//--------------------------------------------------
     parameter int       D = 32,         // Data bus width in bits
-    parameter int       N = 1024,       // Number of elements (must be power of 2)
-    parameter bit       SYNC_READ = 1'b1// 0 = combinational read, 1 = registered read
+    parameter int       N = 1024        // Number of elements (must be power of 2)
 )  (//----------------------------------//--------------------------------------------------
     // Write Interface                  // Descriptions
     //----------------------------------//--------------------------------------------------
@@ -130,20 +129,37 @@ module fifo_asynchronous
     //===================================================================================
     // Dual-clock memory
     //===================================================================================
+    // Port A = write port: i_aena=1, i_awena=1 when caller asks for a non-full write;
+    //                       i_awstrb tied all-ones (no byte-merge in a FIFO).
+    // Port B = read port:  i_bena=1 when caller asks for a non-empty read;
+    //                       i_bwena tied 0 (the read side never writes).
+    // RESET_RDAT=0 — async wrst_n/rrst_n live in the surrounding pointer logic,
+    // not in the TDPRAM read register. Tie sync resets high.
     (* syn_noprune = 1, syn_preserve = 1 *)
     true_dual_port_memory
-    #(  .D              ( D              ),
-        .N              ( N              ),
-        .SYNC_READ      ( SYNC_READ      ))
+    #(  .D              ( D                  ),
+        .N              ( N                  ),
+        .RESET_RDAT     ( 0                  ),
+        .MEM_INIT_FILE  ( ""                 ))
     u_true_dual_port_memory
-    (   .i_wclk         ( i_wclk         ),
-        .i_wadr         ( dwptr[A-1:0]   ),
-        .i_wena         ( i_wena & ~o_full ),
-        .i_wdat         ( i_wdat         ),
-        .i_rclk         ( i_rclk         ),
-        .i_radr         ( drptr[A-1:0]   ),
-        .i_rena         ( i_rena & ~o_empty ),
-        .o_rdat         ( o_rdat         ));
+    (   //-------- Port A: write side --------
+        .i_aclk         ( i_wclk             ),
+        .i_arstn        ( 1'b1               ),
+        .i_aadr         ( dwptr[A-1:0]       ),
+        .i_aena         ( i_wena & ~o_full   ),
+        .i_awena        ( 1'b1               ),
+        .i_awstrb       ( {((D+7)/8){1'b1}}  ),
+        .i_awdat        ( i_wdat             ),
+        .o_ardat        ( /* unused */       ),
+        //-------- Port B: read side ---------
+        .i_bclk         ( i_rclk             ),
+        .i_brstn        ( 1'b1               ),
+        .i_badr         ( drptr[A-1:0]       ),
+        .i_bena         ( i_rena & ~o_empty  ),
+        .i_bwena        ( 1'b0               ),
+        .i_bwstrb       ( {((D+7)/8){1'b0}}  ),
+        .i_bwdat        ( {D{1'b0}}          ),
+        .o_brdat        ( o_rdat             ));
 
 endmodule : fifo_asynchronous
 `default_nettype wire
