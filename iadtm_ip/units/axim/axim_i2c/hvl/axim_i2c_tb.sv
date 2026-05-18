@@ -40,6 +40,12 @@
 //   T15:  Write to RO RDATA -- bresp=OKAY; tx_count unchanged.
 //   T16:  Write to RO STATUS -- bresp=OKAY; DEV_ADDR unchanged.
 //   T17:  IRQ enabled: pending sets on busy->idle; o_irq=1; W1C clears.
+//   T29:  Slave-mode READ direction (1 byte) -- FM master reads one byte from
+//         the companion slave at 0x55; slave drives the preloaded TX byte and
+//         o_tx_pop pulses exactly once.
+//   T30:  Slave-mode READ direction (3 bytes) -- multi-byte read with M-ACK
+//         between bytes and M-NACK on the last; verify all three bytes arrive
+//         in order and o_tx_pop pulsed three times.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -299,9 +305,21 @@ module axim_i2c_tb;
     wire        slv_sda_oen;
     wire        slv_rx_valid;
     wire [7:0]  slv_rx_data;
+    wire        slv_tx_pop;
     wire        slv_addr_match;
     // Slave also drives SDA open-drain on the FM bus.
     assign fm_sda = slv_sda_oen ? 1'bz : 1'b0;
+
+    // 4-byte TX register file driving the slave's i_tx_data. The slave
+    // pulses o_tx_pop when it has latched the current head and wants the
+    // host to advance to the next byte.
+    reg  [7:0]  slv_tx_buf [0:3];
+    integer     slv_tx_rd_idx = 0;
+    wire [7:0]  slv_tx_head   = slv_tx_buf[slv_tx_rd_idx];
+    always @(posedge clk) begin
+        if (!rstn)            slv_tx_rd_idx <= 0;
+        else if (slv_tx_pop)  slv_tx_rd_idx <= slv_tx_rd_idx + 1;
+    end
 
     axim_i2c_slave
     #(  .DEV_ADDR ( 7'h55 ))
@@ -313,6 +331,8 @@ module axim_i2c_tb;
         .o_sda_oen    ( slv_sda_oen     ),
         .o_rx_valid   ( slv_rx_valid    ),
         .o_rx_data    ( slv_rx_data     ),
+        .o_tx_pop     ( slv_tx_pop      ),
+        .i_tx_data    ( slv_tx_head     ),
         .o_addr_match ( slv_addr_match  ));
 
     // Slave-side byte capture buffer for T28 verification.
@@ -330,6 +350,19 @@ module axim_i2c_tb;
                 slv_capture_cnt              <= slv_capture_cnt + 1;
             end
             if (slv_addr_match) slv_addr_match_sticky <= 1'b1;
+        end
+    end
+
+    // FM-master RX byte capture for T29 / T30 (slave-driven read direction).
+    reg  [7:0]  fm_rx_capture [0:7];
+    integer     fm_rx_capture_cnt = 0;
+    always @(posedge clk) begin
+        if (!rstn) begin
+            fm_rx_capture_cnt <= 0;
+        end
+        else if (fm_rx_push) begin
+            fm_rx_capture[fm_rx_capture_cnt] <= fm_rx_data;
+            fm_rx_capture_cnt                <= fm_rx_capture_cnt + 1;
         end
     end
 
@@ -1218,6 +1251,82 @@ module axim_i2c_tb;
         check_eq("T28_slv_captured_1", slv_capture_cnt, 32'h0000_0001);
         check_eq("T28_slv_data",       {24'b0, slv_capture[0]}, 32'h0000_0099);
         check_eq("T28_slv_addr_match", {31'b0, slv_addr_match_sticky}, 32'h0000_0001);
+
+        // ------------------------------------------------------------------
+        // T29: Slave read direction (single byte). FM master issues a pure
+        // READ of one byte from slave 0x55. Slave's TX register file is
+        // preloaded with 0x6E; verify the master reads it back via fm_rx_*
+        // and that the slave's TX pop pulse advanced exactly once.
+        // ------------------------------------------------------------------
+        $display("--- T29: Slave read direction (1 byte) ---");
+        fm_rx_capture_cnt = 0;
+        slv_tx_buf[0] = 8'h6E;
+        slv_tx_buf[1] = 8'hAA;       // would-be next byte; should NOT be sent
+        slv_tx_buf[2] = 8'hBB;
+        slv_tx_buf[3] = 8'hCC;
+        fm_addr10   = 1'b0;
+        fm_dev_addr = 10'h055;
+        fm_tx_len   = 8'd0;
+        fm_rx_len   = 8'd1;
+        @(posedge clk);
+        fm_start    = 1'b1;
+        @(posedge clk);
+        fm_start    = 1'b0;
+        begin : T29_WAIT
+            integer t29_to;
+            t29_to = 8000;
+            while (!fm_done && t29_to > 0) begin
+                @(posedge clk);
+                t29_to = t29_to - 1;
+            end
+        end : T29_WAIT
+        repeat(20) @(posedge clk);
+        check_eq("T29_fm_rx_count",  fm_rx_capture_cnt,                32'h0000_0001);
+        check_eq("T29_fm_rx_data",   {24'b0, fm_rx_capture[0]},        32'h0000_006E);
+        check_eq("T29_slv_tx_idx",   slv_tx_rd_idx,                    32'h0000_0001);
+        check_eq("T29_fm_addr_ack",  {31'b0, fm_addr_ack},             32'h0000_0000);  // 0=ACK
+
+        // ------------------------------------------------------------------
+        // T30: Slave read direction (multi-byte). FM master reads 3 bytes
+        // from slave 0x55 with M-ACK between bytes and M-NACK on the last.
+        // Verify the master receives all three bytes in order and the slave
+        // popped exactly three TX bytes.
+        // ------------------------------------------------------------------
+        $display("--- T30: Slave read direction (3 bytes, M-ACK / M-NACK) ---");
+        fm_rx_capture_cnt = 0;
+        slv_tx_buf[0] = 8'hF0;
+        slv_tx_buf[1] = 8'h0D;
+        slv_tx_buf[2] = 8'hC0;
+        slv_tx_buf[3] = 8'hDE;       // would-be 4th byte; should NOT be sent
+        // Reset the slave's TX index between tests so the head reflects [0].
+        // (slv_tx_rd_idx clears only on rstn, so force via a brief reset of
+        // just the index path: easier just to drive a quick rstn pulse.)
+        rstn = 1'b0;
+        repeat(2) @(posedge clk);
+        rstn = 1'b1;
+        repeat(4) @(posedge clk);
+        fm_addr10   = 1'b0;
+        fm_dev_addr = 10'h055;
+        fm_tx_len   = 8'd0;
+        fm_rx_len   = 8'd3;
+        @(posedge clk);
+        fm_start    = 1'b1;
+        @(posedge clk);
+        fm_start    = 1'b0;
+        begin : T30_WAIT
+            integer t30_to;
+            t30_to = 20000;
+            while (!fm_done && t30_to > 0) begin
+                @(posedge clk);
+                t30_to = t30_to - 1;
+            end
+        end : T30_WAIT
+        repeat(20) @(posedge clk);
+        check_eq("T30_fm_rx_count",  fm_rx_capture_cnt,                32'h0000_0003);
+        check_eq("T30_fm_rx_b0",     {24'b0, fm_rx_capture[0]},        32'h0000_00F0);
+        check_eq("T30_fm_rx_b1",     {24'b0, fm_rx_capture[1]},        32'h0000_000D);
+        check_eq("T30_fm_rx_b2",     {24'b0, fm_rx_capture[2]},        32'h0000_00C0);
+        check_eq("T30_slv_tx_idx",   slv_tx_rd_idx,                    32'h0000_0003);
 
         $display("=== SUMMARY: %0d PASS, %0d FAIL ===", pass_count, fail_count);
         if (fail_count == 0) $display("[TEST] PASSED");
