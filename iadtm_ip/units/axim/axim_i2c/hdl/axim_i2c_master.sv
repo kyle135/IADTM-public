@@ -38,8 +38,14 @@ module axim_i2c_master
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter int SCL_DIV    = 4,               // AXI clocks per SCL half-period
-    parameter int STRETCH_TO = 1024             // Stretch / bus-error timeout in SCL ticks
+    parameter int SCL_DIV      = 4,             // Default AXI clocks per SCL half-period.
+                                                // Drives both halves when SCL_DIV_LOW /
+                                                // SCL_DIV_HIGH are left at their defaults.
+    parameter int SCL_DIV_LOW  = SCL_DIV,       // AXI clocks while SCL is held low.
+                                                // Set > SCL_DIV_HIGH for Fast-mode (tLOW
+                                                // > tHIGH) and Fast-mode-plus timing.
+    parameter int SCL_DIV_HIGH = SCL_DIV,       // AXI clocks while SCL is released high.
+    parameter int STRETCH_TO   = 1024           // Stretch / bus-error timeout in SCL ticks
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -52,9 +58,12 @@ module axim_i2c_master
     input  wire         i_i2c_recover,          // One-cycle pulse: begin bus recovery
     output wire         o_i2c_done,             // 1 = idle / ready
     output reg          o_i2c_bus_err,          // Sticky bus-error flag
+    output reg          o_i2c_arb_lost,         // Sticky multi-master arbitration-lost
     output reg          o_i2c_addr_ack,         // Last addr-phase ACK (0=ACK, 1=NACK)
     output reg          o_i2c_data_ack,         // Last data-phase ACK
-    input  wire [6:0]   i_i2c_dev_addr,         // 7-bit I2C device address
+    input  wire         i_i2c_addr10,           // 1 = 10-bit addressing, 0 = 7-bit
+    input  wire [9:0]   i_i2c_dev_addr,         // Device address: [6:0] in 7-bit mode,
+                                                // [9:0] in 10-bit mode.
     input  wire [7:0]   i_i2c_tx_len,           // Bytes to write (0..255; 0 = read-only)
     input  wire [7:0]   i_i2c_rx_len,           // Bytes to read  (0..255; 0 = write-only)
     //------------------------------------------//---------------------------------------
@@ -105,6 +114,11 @@ module axim_i2c_master
     localparam logic [5:0] S_RECOV_LO         = 6'd23;  // bus recovery: 9 SCL pulses
     localparam logic [5:0] S_RECOV_HI         = 6'd24;
     localparam logic [5:0] S_BUS_ERR          = 6'd25;  // stuck-low SDA -> abort
+    localparam logic [5:0] S_ARB_LOST         = 6'd26;  // multi-master arb lost -> release
+    localparam logic [5:0] S_ADDR2_LO         = 6'd27;  // 10-bit: send A7..A0 low half
+    localparam logic [5:0] S_ADDR2_HI         = 6'd28;  // 10-bit: send A7..A0 high half
+    localparam logic [5:0] S_AACK2_LO         = 6'd29;  // 10-bit: ACK on A7..A0 low half
+    localparam logic [5:0] S_AACK2_HI         = 6'd30;  // 10-bit: ACK on A7..A0 high half
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -116,19 +130,29 @@ module axim_i2c_master
     reg  [7:0] r_byte_cnt;        // Byte index within current phase (0..tx_len/rx_len)
     reg  [7:0] r_tx_len;          // Latched tx_len for this transaction
     reg  [7:0] r_rx_len;          // Latched rx_len for this transaction
-    reg  [6:0] r_dev_addr;        // Latched dev_addr for this transaction
+    reg  [9:0] r_dev_addr;        // Latched dev_addr for this transaction (10b widest)
+    reg        r_addr10;          // Latched 10-bit-mode flag for this transaction
+    reg  [7:0] r_addr_low;        // 10-bit A7..A0 for the second address byte
     reg        r_in_read_phase;   // 0 = W phase (or W addr), 1 = R phase (or R addr)
     reg  [3:0] r_recov_cnt;       // 0..8 for recovery sequence (9 SCL pulses)
     reg  [15:0] r_stretch_cnt;    // Stretch / bus-error timeout counter
 
-    localparam int SCL_W = $clog2(SCL_DIV + 1);
+    localparam int SCL_MAX = (SCL_DIV_LOW > SCL_DIV_HIGH) ? SCL_DIV_LOW : SCL_DIV_HIGH;
+    localparam int SCL_W   = $clog2(SCL_MAX + 1);
     reg  [SCL_W-1:0] r_scl_cnt;
     // SCL divider only advances when the bus matches the master's intent.
     // - Master wants SCL low (o_scl_oen=0): always tick.
     // - Master wants SCL high (o_scl_oen=1): tick only when i_scl_in=1
     //   (otherwise a slave is stretching; pause the divider).
+    //
+    // The half-period terminal count depends on which half we're in: the LOW
+    // half uses SCL_DIV_LOW, the HIGH half uses SCL_DIV_HIGH. This lets the
+    // master meet the asymmetric tLOW > tHIGH ratio Fast-mode (400 kHz) and
+    // Fast-mode-plus (1 MHz) require.
     wire w_scl_match  = (o_scl_oen == 1'b0) || i_scl_in;
-    wire w_scl_tick   = w_scl_match && (r_scl_cnt == SCL_W'(SCL_DIV - 1));
+    wire [SCL_W-1:0] w_scl_term = (o_scl_oen == 1'b0) ? SCL_W'(SCL_DIV_LOW  - 1)
+                                                      : SCL_W'(SCL_DIV_HIGH - 1);
+    wire w_scl_tick   = w_scl_match && (r_scl_cnt == w_scl_term);
 
     // Done = idle. Combinational so the wrapper can gate i_i2c_start with it.
     assign o_i2c_done = (r_state == S_IDLE);
@@ -143,8 +167,8 @@ module axim_i2c_master
         end
         else if ((r_state != S_IDLE) && (r_state != S_DONE)) begin
             if (w_scl_match) begin
-                if (r_scl_cnt == SCL_W'(SCL_DIV - 1)) r_scl_cnt <= '0;
-                else                                   r_scl_cnt <= r_scl_cnt + 1'b1;
+                if (r_scl_cnt == w_scl_term) r_scl_cnt <= '0;
+                else                          r_scl_cnt <= r_scl_cnt + 1'b1;
             end
             // else: paused (clock stretching)
         end
@@ -187,7 +211,9 @@ module axim_i2c_master
             r_byte_cnt      <= 8'd0;
             r_tx_len        <= 8'd0;
             r_rx_len        <= 8'd0;
-            r_dev_addr      <= 7'd0;
+            r_dev_addr      <= 10'd0;
+            r_addr10        <= 1'b0;
+            r_addr_low      <= 8'd0;
             r_addr_byte     <= 8'd0;
             r_in_read_phase <= 1'b0;
             r_recov_cnt     <= 4'd0;
@@ -195,6 +221,7 @@ module axim_i2c_master
             o_i2c_addr_ack  <= 1'b0;
             o_i2c_data_ack  <= 1'b0;
             o_i2c_bus_err   <= 1'b0;
+            o_i2c_arb_lost  <= 1'b0;
         end
         else begin
             // Default-deassert the single-cycle FIFO handshakes
@@ -216,18 +243,30 @@ module axim_i2c_master
                         r_dev_addr     <= i_i2c_dev_addr;
                         r_tx_len       <= i_i2c_tx_len;
                         r_rx_len       <= i_i2c_rx_len;
+                        r_addr10       <= i_i2c_addr10;
+                        r_addr_low     <= i_i2c_dev_addr[7:0];
                         o_i2c_addr_ack <= 1'b0;
                         o_i2c_data_ack <= 1'b0;
                         o_i2c_bus_err  <= 1'b0;
+                        o_i2c_arb_lost <= 1'b0;
                         r_bit_cnt      <= 3'd0;
                         r_byte_cnt     <= 8'd0;
-                        // First phase: W if tx_len>0 else R
-                        if (i_i2c_tx_len != 8'd0) begin
-                            r_addr_byte     <= {i_i2c_dev_addr, 1'b0}; // R/W = 0 (write)
+                        // First phase address byte:
+                        //   7-bit: {dev_addr[6:0], R/W} - R/W=0 if tx_len>0 else 1.
+                        //   10-bit: always the W-form prefix on the first START -
+                        //   {11110, A9, A8, 0}. Even pure 10-bit reads start with
+                        //   the W-prefix to set up the slave's 10-bit address,
+                        //   then a repeated-START switches to the R-prefix.
+                        if (i_i2c_addr10) begin
+                            r_addr_byte     <= {5'b11110, i_i2c_dev_addr[9:8], 1'b0};
+                            r_in_read_phase <= 1'b0;
+                        end
+                        else if (i_i2c_tx_len != 8'd0) begin
+                            r_addr_byte     <= {i_i2c_dev_addr[6:0], 1'b0}; // 7-bit W
                             r_in_read_phase <= 1'b0;
                         end
                         else begin
-                            r_addr_byte     <= {i_i2c_dev_addr, 1'b1}; // R/W = 1 (read)
+                            r_addr_byte     <= {i_i2c_dev_addr[6:0], 1'b1}; // 7-bit R
                             r_in_read_phase <= 1'b1;
                         end
                         // START condition: SDA falls while SCL=1
@@ -265,19 +304,32 @@ module axim_i2c_master
                 end
                 S_ADDR_HI: begin
                     if (w_scl_tick) begin
-                        o_scl_oen <= 1'b0;                    // SCL falls
-                        if (r_bit_cnt == 3'd7) begin
-                            // Last addr bit done. Release SDA for slave AACK.
-                            o_sda_oen <= 1'b1;
-                            r_state   <= S_AACK_LO;
+                        // Multi-master arbitration check. We sample SDA right
+                        // before driving SCL low. If we are driving "1"
+                        // (o_sda_oen=1, released) but the bus is being pulled
+                        // low by some other master, we have lost arbitration:
+                        // release SDA / SCL and abort to S_ARB_LOST.
+                        if (o_sda_oen && !i_sda_in) begin
+                            o_sda_oen      <= 1'b1;
+                            o_scl_oen      <= 1'b1;
+                            o_i2c_arb_lost <= 1'b1;
+                            r_state        <= S_ARB_LOST;
                         end
                         else begin
-                            // Load next addr bit
-                            r_bit_cnt <= r_bit_cnt + 3'd1;
-                            // Bit being sent next: r_addr_byte[7 - (r_bit_cnt+1)]
-                            //   = r_addr_byte[6 - r_bit_cnt]
-                            o_sda_oen <= r_addr_byte[6 - r_bit_cnt] ? 1'b1 : 1'b0;
-                            r_state   <= S_ADDR_LO;
+                            o_scl_oen <= 1'b0;                    // SCL falls
+                            if (r_bit_cnt == 3'd7) begin
+                                // Last addr bit done. Release SDA for slave AACK.
+                                o_sda_oen <= 1'b1;
+                                r_state   <= S_AACK_LO;
+                            end
+                            else begin
+                                // Load next addr bit
+                                r_bit_cnt <= r_bit_cnt + 3'd1;
+                                // Bit being sent next: r_addr_byte[7 - (r_bit_cnt+1)]
+                                //   = r_addr_byte[6 - r_bit_cnt]
+                                o_sda_oen <= r_addr_byte[6 - r_bit_cnt] ? 1'b1 : 1'b0;
+                                r_state   <= S_ADDR_LO;
+                            end
                         end
                     end
                 end
@@ -296,22 +348,99 @@ module axim_i2c_master
                 S_AACK_HI: begin
                     if (w_scl_tick) begin
                         o_scl_oen <= 1'b0;
-                        // Decide next phase based on whether we're in W or R
-                        if (!r_in_read_phase) begin
-                            // W phase: send first TX byte (already at head of FIFO)
-                            r_sr      <= i_tx_data;
-                            o_sda_oen <= i_tx_data[7] ? 1'b1 : 1'b0;
-                            r_bit_cnt <= 3'd0;
+                        if (r_addr10 && !r_in_read_phase) begin
+                            // 10-bit, first AACK (W-prefix) done. Send A7..A0
+                            // as the second address byte.
+                            o_sda_oen  <= r_addr_low[7] ? 1'b1 : 1'b0;
+                            r_bit_cnt  <= 3'd0;
                             r_byte_cnt <= 8'd0;
-                            r_state   <= S_TX_LO;
+                            r_state    <= S_ADDR2_LO;
+                        end
+                        else if (!r_in_read_phase) begin
+                            // 7-bit W phase: send first TX byte (already at head of FIFO)
+                            r_sr       <= i_tx_data;
+                            o_sda_oen  <= i_tx_data[7] ? 1'b1 : 1'b0;
+                            r_bit_cnt  <= 3'd0;
+                            r_byte_cnt <= 8'd0;
+                            r_state    <= S_TX_LO;
                         end
                         else begin
                             // R phase: prepare to sample, release SDA
-                            o_sda_oen <= 1'b1;
-                            r_bit_cnt <= 3'd0;
+                            o_sda_oen  <= 1'b1;
+                            r_bit_cnt  <= 3'd0;
                             r_byte_cnt <= 8'd0;
                             r_sr       <= 8'd0;
-                            r_state   <= S_RX_LO;
+                            r_state    <= S_RX_LO;
+                        end
+                    end
+                end
+
+                //-------------------------------------------------------------
+                // 10-bit second address byte (A7..A0). Same structure as
+                // S_ADDR_LO / S_ADDR_HI but driving r_addr_low.
+                //-------------------------------------------------------------
+                S_ADDR2_LO: begin
+                    if (w_scl_tick) begin
+                        o_scl_oen <= 1'b1;                    // SCL rises
+                        r_state   <= S_ADDR2_HI;
+                    end
+                end
+                S_ADDR2_HI: begin
+                    if (w_scl_tick) begin
+                        // Arbitration check (same rule as S_ADDR_HI).
+                        if (o_sda_oen && !i_sda_in) begin
+                            o_sda_oen      <= 1'b1;
+                            o_scl_oen      <= 1'b1;
+                            o_i2c_arb_lost <= 1'b1;
+                            r_state        <= S_ARB_LOST;
+                        end
+                        else begin
+                            o_scl_oen <= 1'b0;
+                            if (r_bit_cnt == 3'd7) begin
+                                // A7..A0 sent. Release SDA for slave AACK2.
+                                o_sda_oen <= 1'b1;
+                                r_state   <= S_AACK2_LO;
+                            end
+                            else begin
+                                r_bit_cnt <= r_bit_cnt + 3'd1;
+                                o_sda_oen <= r_addr_low[6 - r_bit_cnt] ? 1'b1 : 1'b0;
+                                r_state   <= S_ADDR2_LO;
+                            end
+                        end
+                    end
+                end
+
+                //-------------------------------------------------------------
+                // 10-bit second AACK. Same shape as S_AACK_LO/HI; on exit
+                // branch into TX (W phase) or REPSTART (10-bit pure read).
+                //-------------------------------------------------------------
+                S_AACK2_LO: begin
+                    if (w_scl_tick) begin
+                        o_scl_oen      <= 1'b1;
+                        o_i2c_addr_ack <= i_sda_in;
+                        r_state        <= S_AACK2_HI;
+                    end
+                end
+                S_AACK2_HI: begin
+                    if (w_scl_tick) begin
+                        o_scl_oen <= 1'b0;
+                        if (r_tx_len != 8'd0) begin
+                            // Have TX data: enter W phase.
+                            r_sr       <= i_tx_data;
+                            o_sda_oen  <= i_tx_data[7] ? 1'b1 : 1'b0;
+                            r_bit_cnt  <= 3'd0;
+                            r_byte_cnt <= 8'd0;
+                            r_state    <= S_TX_LO;
+                        end
+                        else if (r_rx_len != 8'd0) begin
+                            // 10-bit pure read: REPSTART then R-prefix.
+                            o_sda_oen <= 1'b1;
+                            r_state   <= S_REPSTART_PREP;
+                        end
+                        else begin
+                            // Both zero -- degenerate, just STOP.
+                            o_sda_oen <= 1'b0;
+                            r_state   <= S_STOP_PREP;
                         end
                     end
                 end
@@ -327,17 +456,26 @@ module axim_i2c_master
                 end
                 S_TX_HI: begin
                     if (w_scl_tick) begin
-                        o_scl_oen <= 1'b0;
-                        if (r_bit_cnt == 3'd7) begin
-                            // Last bit done. Release SDA for slave ACK; pop FIFO.
-                            o_sda_oen <= 1'b1;
-                            o_tx_pop  <= 1'b1;
-                            r_state   <= S_TX_ACK_LO;
+                        // Multi-master arbitration check (see S_ADDR_HI).
+                        if (o_sda_oen && !i_sda_in) begin
+                            o_sda_oen      <= 1'b1;
+                            o_scl_oen      <= 1'b1;
+                            o_i2c_arb_lost <= 1'b1;
+                            r_state        <= S_ARB_LOST;
                         end
                         else begin
-                            r_bit_cnt <= r_bit_cnt + 3'd1;
-                            o_sda_oen <= r_sr[6 - r_bit_cnt] ? 1'b1 : 1'b0;
-                            r_state   <= S_TX_LO;
+                            o_scl_oen <= 1'b0;
+                            if (r_bit_cnt == 3'd7) begin
+                                // Last bit done. Release SDA for slave ACK; pop FIFO.
+                                o_sda_oen <= 1'b1;
+                                o_tx_pop  <= 1'b1;
+                                r_state   <= S_TX_ACK_LO;
+                            end
+                            else begin
+                                r_bit_cnt <= r_bit_cnt + 3'd1;
+                                o_sda_oen <= r_sr[6 - r_bit_cnt] ? 1'b1 : 1'b0;
+                                r_state   <= S_TX_LO;
+                            end
                         end
                     end
                 end
@@ -471,14 +609,22 @@ module axim_i2c_master
                 end
                 S_REPSTART_SDA_LO: begin
                     if (w_scl_tick) begin
-                        o_scl_oen   <= 1'b0;     // SCL falls
-                        // Switch to read-phase address {dev_addr, 1'b1}
-                        r_addr_byte     <= {r_dev_addr, 1'b1};
+                        o_scl_oen       <= 1'b0;     // SCL falls
                         r_in_read_phase <= 1'b1;
-                        o_sda_oen   <= 1'b1;     // Bit 7 of {dev_addr, 1}: depends
-                        // dev_addr[6] is r_dev_addr[6]
-                        // We need to drive {dev_addr, 1}[7] = dev_addr[6]
-                        o_sda_oen   <= r_dev_addr[6] ? 1'b1 : 1'b0;
+                        if (r_addr10) begin
+                            // 10-bit: send the R-form prefix only ({11110, A9, A8, 1}).
+                            // A7..A0 was already latched on the W side.
+                            r_addr_byte <= {5'b11110, r_dev_addr[9:8], 1'b1};
+                            // Bit 7 of {11110, A9, A8, 1} = 1 (the leading '1'
+                            // of the 11110 prefix), so always release SDA.
+                            o_sda_oen   <= 1'b1;
+                        end
+                        else begin
+                            // 7-bit: {dev_addr[6:0], R/W=1}
+                            r_addr_byte <= {r_dev_addr[6:0], 1'b1};
+                            // Bit 7 of {dev_addr, 1} is dev_addr[6].
+                            o_sda_oen   <= r_dev_addr[6] ? 1'b1 : 1'b0;
+                        end
                         r_bit_cnt   <= 3'd0;
                         r_state     <= S_ADDR_LO;
                     end
@@ -552,6 +698,18 @@ module axim_i2c_master
                     // Currently unused: bus_err raised inline; STOP attempts via recovery
                     o_i2c_bus_err <= 1'b1;
                     r_state       <= S_IDLE;
+                end
+
+                //-------------------------------------------------------------
+                // Arbitration lost: SDA and SCL already released by the
+                // state that detected the loss. Park here for one cycle so
+                // the bus settles, then drop back to IDLE. The arb_lost
+                // status flag is sticky until the next CTRL.start clears it.
+                //-------------------------------------------------------------
+                S_ARB_LOST: begin
+                    o_sda_oen <= 1'b1;
+                    o_scl_oen <= 1'b1;
+                    r_state   <= S_IDLE;
                 end
 
                 default: r_state <= S_IDLE;
