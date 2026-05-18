@@ -7,13 +7,13 @@ module two_stage_synchronizer
 )  (//----------------------------------//-----------------------------------------------
     // Inputs                           // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire [N-1:0] sdat,           // Source data to be synchronized
+    input  wire [N-1:0] i_sdat,           // Source data to be synchronized
     //----------------------------------//-----------------------------------------------
     // Outputs                          // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire         dclk,           // Clock to synchronize data to
-    input  wire         drst_n,         // Destination reset (active-low, asynchronous)
-    output wire [N-1:0] ddat            // Synchronized data
+    input  wire         i_dclk,           // Clock to synchronize data to
+    input  wire         i_drst_n,         // Destination reset (active-low, asynchronous)
+    output wire [N-1:0] o_ddat            // Synchronized data
 );
 
     //-----------------------------------------------------------------------------------
@@ -29,17 +29,17 @@ module two_stage_synchronizer
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign ddat = din_r2;
+    assign o_ddat = din_r2;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always @(posedge dclk or negedge drst_n) begin
-        if (!drst_n) begin
+    always @(posedge i_dclk or negedge i_drst_n) begin
+        if (!i_drst_n) begin
             din_r1 <= {N{1'b0}};
             din_r2 <= {N{1'b0}};
         end else begin
-            din_r1 <= sdat;
+            din_r1 <= i_sdat;
             din_r2 <= din_r1;
         end
     end
