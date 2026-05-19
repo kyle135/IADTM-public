@@ -82,12 +82,36 @@ package coprocessor_0_hdl_pkg;
 	// Exception code values for CP0.Cause.ExcCode (illustrative subset).
 	//-------------------------------------------------------------------------
 	localparam logic [4:0] CP0_EXC_INT    = 5'd0;   // Interrupt
+	localparam logic [4:0] CP0_EXC_MOD    = 5'd1;   // TLB modified (store to D=0)
+	localparam logic [4:0] CP0_EXC_TLBL   = 5'd2;   // TLB miss/invalid on load/fetch
+	localparam logic [4:0] CP0_EXC_TLBS   = 5'd3;   // TLB miss/invalid on store
 	localparam logic [4:0] CP0_EXC_ADEL   = 5'd4;   // Address error load/fetch
 	localparam logic [4:0] CP0_EXC_ADES   = 5'd5;   // Address error store
+	localparam logic [4:0] CP0_EXC_IBE    = 5'd6;   // Bus error on instruction fetch
+	localparam logic [4:0] CP0_EXC_DBE    = 5'd7;   // Bus error on data access
 	localparam logic [4:0] CP0_EXC_SYS    = 5'd8;   // Syscall
 	localparam logic [4:0] CP0_EXC_BP     = 5'd9;   // Breakpoint
 	localparam logic [4:0] CP0_EXC_RI     = 5'd10;  // Reserved instruction
+	localparam logic [4:0] CP0_EXC_CPU    = 5'd11;  // Coprocessor unusable
 	localparam logic [4:0] CP0_EXC_OV     = 5'd12;  // Arithmetic overflow
 	localparam logic [4:0] CP0_EXC_TRAP   = 5'd13;  // Trap
 	localparam logic [4:0] CP0_EXC_FPE    = 5'd15;  // Floating-point exception
+
+	//-------------------------------------------------------------------------
+	// Exception-vector geometry (MIPS32r2 PRA §6.4)
+	// Final vector = BASE + OFFSET where:
+	//   BASE   = Status.BEV ? 32'hBFC0_0200 : {EBase[31:12], 12'h000}
+	//   OFFSET depends on (BEV, IV, kind):
+	//     TLB-refill    : 0x000
+	//     Interrupt + IV: 0x200 (vectored mode, Status.BEV=0 & Cause.IV=1)
+	//     General       : 0x180
+	//   Exception-vector BASE when Status.BEV=1 differs from EBase:
+	//     TLB-refill    : 0xBFC0_0200
+	//     General/Int   : 0xBFC0_0200 + offset (per spec §6.4: BEV vectors)
+	// The reset vector 0xBFC0_0000 is owned by program_counter, not CP0.
+	//-------------------------------------------------------------------------
+	localparam logic [31:0] CP0_BEV_VECTOR_BASE   = 32'hBFC0_0200;
+	localparam logic [11:0] CP0_OFFSET_TLBREFILL  = 12'h000;
+	localparam logic [11:0] CP0_OFFSET_GENERAL    = 12'h180;
+	localparam logic [11:0] CP0_OFFSET_INTERRUPT  = 12'h200;
 endpackage : coprocessor_0_hdl_pkg

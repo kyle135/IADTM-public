@@ -30,6 +30,8 @@ module program_counter
     input  wire         delay_slot_active,  // [I][1] Delay slot instruction is in RD stage
     input  wire [A-1:0] jump_target,         // [I][A] Register-based jump target (JR/JALR)
     input  wire         stall,              // [I][1] Hold PC (fetch in-flight or downstream stall)
+    input  wire         exception_taken,    // [I][1] CP0 commands a PC redirect this cycle
+    input  wire [A-1:0] exception_vector,   // [I][A] Vector target (CP0 exception entry or EPC for ERET)
     //--------------------------------------//-------------------------------------------
     // Outputs                              // Direction, Size & Description(s)
     //--------------------------------------//-------------------------------------------
@@ -61,11 +63,17 @@ module program_counter
     assign branch_address    = 32'(incremented_pc + pc_offset);
 
     always @* begin
+        // Exception entry / ERET has the highest priority: it bypasses delay-slot
+        // tracking and branch/jump arbitration and always overrides the stall hold
+        // (exception_taken is gated upstream so it asserts only when a redirect is
+        // actually intended this cycle).
+        if (exception_taken)
+            next_pc = exception_vector;
         // During delay slot execution (delay_slot_active=1), compute PC+4 even if a branch
         // was just decoded. This allows the delay slot instruction to execute before the
         // branch target is fetched. After the delay slot moves to EX stage, the branch target
         // will be computed and fetched in the next cycle.
-        if (delay_slot_active)
+        else if (delay_slot_active)
             next_pc = incremented_pc;
         else if (branch && zero)
             next_pc = branch_address;
@@ -81,11 +89,14 @@ module program_counter
     //-----------------------------------------------------------------------------------
     // Synchronous Logic
     //-----------------------------------------------------------------------------------
+    // Exception redirects override the stall hold so the vector is fetched the cycle
+    // it is signalled — even if the IF FSM was holding PC for an in-flight fetch, that
+    // fetch is being discarded anyway by the accompanying full-pipeline flush.
     always @(posedge clk, negedge rstn)
         if (~rstn)
             // MIPS boot vector at physical address 0x1FC00000
             program_counter <= RESET_VECTOR;
-        else if (!stall)
+        else if (exception_taken || !stall)
             program_counter <= next_pc;
 
 endmodule : program_counter
