@@ -49,6 +49,7 @@
 | 4.6 | 2026-05-05 | Kyle D. Gilsdorf | UVM predictor PC model simplified: removed fetch-stride prediction and delay-slot tracking; `expected.i_HADDR` now driven directly from monitor's observed `i_HADDR`, eliminating the 2 residual PC mismatches and dead branch-target bookkeeping |
 | 4.7 | 2026-05-05 | Kyle D. Gilsdorf | CP1 control-register support: `coprocessor_1` gains FCSR register (readable/writable via CFC1/CTC1) and FIR constant (`0x0000_2600`: S/D/W capable); `coprocessor_1_hdl_pkg` extended with CP1_CTRL_*, FCSR bit-position, rounding-mode, and exception-bit constants; `mips32_1` decodes CFC1/CTC1, adds `ex_cp1_ctrl_*` pipeline registers, and routes `cp1_ctrl_rdata` through the writeback mux |
 | 4.8 | 2026-05-06 | Kyle D. Gilsdorf | CP0 migrated to MIPS32r2 `{rd[4:0], sel[2:0]}` 8-bit addressing: `coprocessor_0` now decodes the composite address, exposes a sparse named-field register file, and gains a `CORE_ID` parameter wired to the read-only EBase[CPUNum] field. `mips32_1` adds local `OC=8` and propagates `CORE_ID`; `mips32_1x2` SoC overrides `CORE_ID(ci)` per core (0..3) so SMP boot code can identify itself. `coprocessor_0_hdl_pkg` register constants converted to 8-bit composites (`CP0_INTCTL`, `CP0_EBASE` added). Inline SVA `a_ebase_cpunum_readonly` checks every MFC0 of EBase returns CORE_ID in [9:0]. CP0 HVL stack widened end-to-end (interface, tb, sequence_item, hvl_pkg, config, predictor shadow `[0:255]`); predictor now models DUT reset values (Status[BEV]=1, Random[13:8]=N-1), EBase write mask (only [29:12] writable), and EBase read composition with HW-tied CPUNum |
+| 4.9 | _pending_ | Kyle D. Gilsdorf | Exception infrastructure Phase 1 (synchronous exceptions + ERET): `coprocessor_0` extended with an exception entry/exit interface (`exception_req`, `exc_code`, `exc_epc`, `exc_bd`, `exc_bad_vaddr{_we}`, `exc_tlb_refill`, `eret_req`, `exception_vector`, `exception_taken`). On `exception_req`, CP0 updates EPC/Cause.BD only if `Status.EXL` was clear, always installs `Cause.ExcCode`, sets `Status.EXL`, and conditionally captures `BadVAddr`. ERET clears Status.EXL (or ERL if set) and drives the vector output back to EPC. BadVAddr register added to the sparse regfile (both HW-write on AdEL/AdES/TLB and MTC0 SW-write paths). Vector composition follows MIPS32r2 §6.4: `Status.BEV` selects between `0xBFC0_0200`-relative and `EBase`-relative; offset is `0x000` (TLB refill), `0x200` (vectored interrupt when `Cause.IV=1`), or `0x180` (general). `program_counter` gains `exception_taken`/`exception_vector` as the highest-priority next-PC source (overrides stall hold). `mips32_1` adds RD-stage decode of SYSCALL/BREAK/ERET (matching the `rd_is_cop0/mfc0/…` pattern), an EX-stage pipeline register set for `ex_pc`/`ex_in_delay_slot`/`ex_syscall`/`ex_break`/`ex_eret`, and a priority encoder over AdEL/AdES/SYS/BP. `ex_flush` OR'd with `exception_taken` for full IF/ID/RD/EX squash; `wb_c_val` masked by `!exception_taken` so an AdEL load can't write garbage to its destination GPR before the flush lands. `memory_align_fault` from `data_memory` now wired (was floating). `coprocessor_0_hdl_pkg` extended with `CP0_BADVADDR`, `CP0_EXC_MOD/TLBL/TLBS/IBE/DBE/CPU`, and the vector-base/offset constants. Phase 2 (interrupts), Phase 3 (TLB exceptions), Phase 4 (overflow), Phase 5 (traps), Phase 6 (FPE), Phase 7 (RI) remain. |
 
 ---
 
@@ -77,7 +78,7 @@
 
 `mips32_1` is a 5-stage pipelined MIPS32 integer CPU implemented in SystemVerilog. It exposes two independent AHB-Lite master interfaces — one for instruction fetch, one for data memory — making it suitable for multi-core aggregation through an AHB arbiter. The design is intended as an FPGA-deployable reference implementation demonstrating modular RTL construction, pipeline stage separation, register forwarding, and UVM-based verification.
 
-> **Current Status (Rev 4.8):** Arithmetic, logic, shift, compare, multiply, divide, multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all variants including REGIMM), and load/store memory operations are fully implemented and passing UVM regression. CP0 has been migrated to MIPS32r2 `{rd, sel}` 8-bit addressing with a sparse named-field register file, CFC1/CTC1 access to CP1's FCSR/FIR, and a per-core `CORE_ID` parameter feeding EBase[CPUNum] for SMP. CP1 integrates a fixed-point floating-point IP for SP arithmetic. The MIPS32 MMU is a 16-entry fully-associative TLB with kseg0/kseg1 direct mapping and TLBWI/TLBWR via CP0. Multi-core aggregation through `mips32_1x2` provides per-CPU AHB arbiters and a decoder. Exception vector dispatch, ERET, TLBR/TLBP, MFHC1/MTHC1, and full architectural semantics for Status/Cause/EPC remain future work.
+> **Current Status (Rev 4.9):** Arithmetic, logic, shift, compare, multiply, divide, multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all variants including REGIMM), and load/store memory operations are fully implemented and passing UVM regression. CP0 has been migrated to MIPS32r2 `{rd, sel}` 8-bit addressing with a sparse named-field register file, CFC1/CTC1 access to CP1's FCSR/FIR, and a per-core `CORE_ID` parameter feeding EBase[CPUNum] for SMP. **Exception infrastructure Phase 1 is in place**: synchronous exceptions (AdEL, AdES, SYSCALL, BREAK) commit at EX with delay-slot-corrected EPC, BadVAddr capture for address errors, MIPS32r2 vector dispatch (BEV / IV / TLB-refill aware), full IF/ID/RD/EX flush on exception, ERET with Status.EXL/ERL clear, and PC redirect through a new `exception_taken`/`exception_vector` port on `program_counter`. CP1 integrates a fixed-point floating-point IP for SP arithmetic. The MIPS32 MMU is a 16-entry fully-associative TLB with kseg0/kseg1 direct mapping and TLBWI/TLBWR via CP0. Multi-core aggregation through `mips32_1x2` provides per-CPU AHB arbiters and a decoder. **Exception Phase 2+ remaining**: external interrupts, TLB miss/invalid/modified dispatch, ALU overflow → OV, TEQ/TNE/TGE/TGEU/TLT/TLTU trap class, `cp1_fp_except` → FPE, Reserved Instruction (RI) for unimplemented opcodes, MFHC1/MTHC1, TLBR/TLBP. UVM exception sequences and scoreboard extensions for `wb_c_*` are pending.
 
 **Last simulation result:** `Total=288  Pass=288  Fail=0  Pending=0` — `UVM_ERROR=0`
 
@@ -456,9 +457,29 @@ AHB-Lite master implementing a 3-state FSM (`S_IDLE → S_ADDR → S_DATA`) for 
 
 ---
 
-### `coprocessor_0` (stub)
+### `coprocessor_0`
 
-32-entry 32-bit register file with synchronous write and combinational read. `cp0_ready` and `cp0_usable` are driven asserted after reset. MFC0 and MTC0 are routed through the RD-stage decode → EX pipeline register → writeback mux. No exception logic, TLB, STATUS, CAUSE, EPC, or interrupt inputs are present.
+MIPS32r2 System Control Coprocessor with `{rd[4:0], sel[2:0]}` 8-bit composite addressing and a sparse named-field register file. Implemented architectural state as of Rev 4.9:
+
+| {rd, sel} | Register | Notes |
+| --------- | -------- | ----- |
+| {0, 0}    | Index    | TLBWI write index |
+| {1, 0}    | Random   | HW-decremented; wraps at Wired boundary |
+| {2, 0}    | EntryLo0 | TLB entry low (PFN + V/D/G) |
+| {6, 0}    | Wired    | Lower bound of Random |
+| {8, 0}    | BadVAddr | HW-captured on AdEL/AdES (Phase 1); SW-writable |
+| {9, 0}    | Count    | Slot present; HW increment is Phase 2 |
+| {10, 0}   | EntryHi  | VPN + ASID |
+| {11, 0}   | Compare  | Timer comparator slot (Phase 2) |
+| {12, 0}   | Status   | IE/EXL/ERL/KSU/IM/BEV — BEV=1 at reset; EXL set on exception_req, cleared on eret_req |
+| {12, 1}   | IntCtl   | Interrupt control |
+| {13, 0}   | Cause    | ExcCode/BD installed on exception_req; IP[7:2] tracks `hw_irq` |
+| {14, 0}   | EPC      | Captures exc_epc when EXL was clear |
+| {15, 1}   | EBase    | [29:12] SW-writable; [9:0] hardware-tied to `CORE_ID` |
+
+Exception interface drives `exception_vector` (MIPS32r2 §6.4: BEV+IV+TLB-refill aware) and `exception_taken` pulses to redirect the PC. ERET clears Status.EXL (or ERL if set) and outputs EPC as the vector. CFC1/CTC1 access to CP1's FCSR/FIR is routed through the same EX pipeline as MFC0/MTC0. TLBWI/TLBWR signal via `cp0_tlbop` to both MMUs. Random auto-decrements every cycle.
+
+Inline SVA `a_ebase_cpunum_readonly` checks every MFC0 of EBase returns `CORE_ID` in [9:0].
 
 ---
 
@@ -503,13 +524,19 @@ AHB-Lite master implementing a 3-state FSM (`S_IDLE → S_ADDR → S_DATA`) for 
 
 ## Known Issues and Recommendations
 
-### CRITICAL — No Exception / Interrupt Infrastructure
+### HIGH — Exception Infrastructure Partially Implemented (Phase 1 of 7)
 
-**Affects:** All software that relies on the OS trap model, SYSCALL, hardware interrupts, alignment faults, or overflow traps.
+**Affects:** OS trap model is partially functional. SYSCALL, BREAK, ERET, and data-side address-error exceptions work end-to-end as of Rev 4.9. The following sources still bypass the exception system entirely:
 
-- CP0 `STATUS[IE]`, `CAUSE`, `EPC`, and `BADVADDR` registers are not implemented. They reset to zero and can be written/read via MFC0/MTC0 but have no behavioral effect.
-- The `memory_align_fault` and `memory_sc_fail` wires from `data_memory` are asserted when applicable but are not connected to any exception vector dispatch logic. The CPU simply continues executing.
-- **Recommendation:** Implement a CP0 exception controller with: STATUS[IE/EXL/KSU], CAUSE[ExcCode/IP], EPC, BADVADDR registers; a vector dispatch FSM that flushes the pipeline and redirects the PC to `0xBFC00380` (general exception vector); and an `ERET` instruction handler that restores EPC and clears EXL.
+- **External hardware interrupts** (Phase 2): `hw_irq[5:0]` populates `Cause.IP[7:2]` but no priority gate (`Cause.IP & Status.IM`, conditioned on `Status.IE && !EXL && !ERL`) exists yet. Interrupts do not vector.
+- **TLB exceptions** (Phase 3): `i_tlb_miss`, `i_tlb_invalid`, `d_tlb_miss`, `d_tlb_invalid`, `d_tlb_modified` are generated by the MMUs but not wired into the priority encoder. TLB faults silently proceed.
+- **ALU overflow** (Phase 4): `ex_o_val` from the ALU is unused. ADD/SUB on overflow produce a value rather than an OV exception.
+- **Trap instructions** (Phase 5): TEQ/TNE/TGE/TGEU/TLT/TLTU decode partially but never trigger TRAP.
+- **FPE** (Phase 6): `cp1_fp_except` floats; no FPE dispatch.
+- **Reserved Instruction** (Phase 7): No catch for unimplemented opcodes.
+- **TLBR / TLBP**: Read/probe path not implemented in CP0.
+- **`memory_sc_fail`**: Generated by `data_memory` but never converted to an exception (LL/SC failure is recoverable per ISA, so this is by design — SC writes 0 to `rt` instead).
+- **Recommendation:** Continue with Phase 2 (interrupts) next — the priority encoder slot is reserved, and the gating is small. Phases 3-7 each follow the same pattern: add an exception source to the priority encoder, add its exception code to the package, and wire the source signal into the EX-stage commit. Verification (Phase 8) will need new UVM sequences exercising each class and a scoreboard extension to compare GPR write-back / CP0 state, not just AHB fetch handshake.
 
 ---
 
