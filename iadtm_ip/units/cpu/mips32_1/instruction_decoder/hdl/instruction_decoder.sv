@@ -53,7 +53,7 @@ module instruction_decoder
     output reg  [T-1:0] id_target,            // Target address for jumps
     output reg          id_branch             // branch instruction
     // output Op_t         id_Op,                // Operation code
-    // output Func_t       id_Func               // Function code    
+    // output Func_t       id_Func               // Function code
 );
 
     //---------------------------------------------------------------------------------------------
@@ -204,7 +204,7 @@ module instruction_decoder
             id_immediate <= {I{1'b0}};
             id_a_adr <= {O{1'b0}};
             id_b_adr <= {O{1'b0}};
-            id_c_adr <= {O{1'b0}};            
+            id_c_adr <= {O{1'b0}};
             id_program_counter <= '0;
             id_zero <= 1'b1;
             id_jump <= 1'b0;
