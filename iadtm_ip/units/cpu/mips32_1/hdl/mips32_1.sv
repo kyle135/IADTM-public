@@ -141,6 +141,10 @@
 //                          for per-core EBase[CPUNum] in the quad-core SoC.
 //---------------------------------------------------------------------------------------
 import mips32_1_hdl_pkg::*;
+import coprocessor_0_hdl_pkg::CP0_EXC_ADEL,
+       coprocessor_0_hdl_pkg::CP0_EXC_ADES,
+       coprocessor_0_hdl_pkg::CP0_EXC_SYS,
+       coprocessor_0_hdl_pkg::CP0_EXC_BP;
 `default_nettype wire
 module mips32_1
 #(  //---------------------------------//------------------------------------------------
@@ -354,6 +358,23 @@ module mips32_1
     // Branch Delay Slot Tracking       //-----------------------------------------------
     reg          delay_slot_active;     // Delay slot instruction is in RD stage
     reg          delay_slot_will_branch;// Branch will be taken after delay slot completes
+    // Exception Pipeline State         //-----------------------------------------------
+    reg  [A-1:0] ex_pc;                 // PC of the instruction currently in EX (for EPC)
+    reg          ex_in_delay_slot;      // EX-stage instruction is the delay slot of a taken branch
+    reg          ex_syscall;            // EX-stage instruction is SYSCALL
+    reg          ex_break;              // EX-stage instruction is BREAK
+    reg          ex_eret;               // EX-stage instruction is ERET
+    // Exception Controller Outputs     //-----------------------------------------------
+    wire         exception_req;         // Priority-encoded exception commit pulse
+    wire [  4:0] exc_code;              // Cause.ExcCode value
+    wire [A-1:0] exc_epc;               // EPC value (with delay-slot correction)
+    wire         exc_bd;                // Cause.BD value
+    wire         exc_bad_vaddr_we;      // BadVAddr capture enable
+    wire [A-1:0] exc_bad_vaddr;         // BadVAddr value
+    wire         exc_tlb_refill;        // TLB refill (Phase 1: tied 0; Phase 3 will drive)
+    wire         eret_req;              // ERET commit pulse
+    wire [A-1:0] exception_vector;      // CP0 → PC: exception target
+    wire         exception_taken;       // CP0 → PC: redirect pulse
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -463,6 +484,25 @@ module mips32_1
         (rd_is_cop0_co && (rd_instruction[5:0] == 6'b000110)) ? 2'b10 :  // TLBWR
         2'b00;
 
+    // ── Exception-generating instruction decode (RD stage) ─────────────────────────────
+    //   SYSCALL : SPECIAL  + func = 001100
+    //   BREAK   : SPECIAL  + func = 001101
+    //   ERET    : COP0     + rs   = 10000  + func = 011000  (CO format)
+    // Pattern matches the rd_is_cop0/mfc0/etc. decodes above — kept here rather than
+    // pipelined through instruction_decoder so that registers.sv (a verified module)
+    // does not need new ports.  Validity gating by rd_instruction_valid means a
+    // squashed slot (post-flush) never raises an exception.
+    wire rd_is_syscall = rd_instruction_valid
+                          && (rd_op == SPECIAL)
+                          && (rd_instruction[5:0] == 6'b001100);
+    wire rd_is_break   = rd_instruction_valid
+                          && (rd_op == SPECIAL)
+                          && (rd_instruction[5:0] == 6'b001101);
+    wire rd_is_eret    = rd_instruction_valid
+                          && (rd_op == COP0)
+                          && (rd_cop_rs == 5'b10000)
+                          && (rd_instruction[5:0] == 6'b011000);
+
     // Load decode: I-type opcodes that initiate a data-memory read.
     wire rd_mem_read = rd_instruction_valid && (
         (rd_op == LB_OP)  || (rd_op == LBU_OP) ||
@@ -527,13 +567,19 @@ module mips32_1
             ex_fp_fd          <= {O{1'b0}};
             ex_fp_cc          <= 3'b0;
             ex_fp_cond        <= 4'b0;
+
+            ex_pc             <= {A{1'b0}};
+            ex_in_delay_slot  <= 1'b0;
+            ex_syscall        <= 1'b0;
+            ex_break          <= 1'b0;
+            ex_eret           <= 1'b0;
         end
         else if (!memory_stall) begin
             ex_mem_op_code    <= rd_op;             //
             ex_mem_address    <= rd_mem_address;    //
             ex_mem_write_data <= fwd_b_dat;         // GPR[rt] — store data (forwarded)
             ex_mem_reg_data   <= fwd_b_dat;         // GPR[rt] — LWL/LWR merge base (forwarded)
-            ex_mem_read       <= rd_mem_read;       // 
+            ex_mem_read       <= rd_mem_read;       //
             ex_mem_write      <= rd_mem_write;      //
             ex_mem_c_adr      <= rd_c_adr;          // destination register (rt for loads)
 
@@ -564,6 +610,16 @@ module mips32_1
             ex_fp_fd          <= rd_fp_fd;
             ex_fp_cc          <= rd_fp_cc;
             ex_fp_cond        <= rd_fp_cond;
+
+            // Exception-related capture — needed in EX for EPC computation and the
+            // synchronous exception priority encoder.  `delay_slot_active` is the
+            // RD-stage flag, so it correctly tags the instruction now entering EX
+            // as a delay slot of a taken branch when set.
+            ex_pc             <= rd_program_counter;
+            ex_in_delay_slot  <= delay_slot_active;
+            ex_syscall        <= rd_is_syscall;
+            ex_break          <= rd_is_break;
+            ex_eret           <= rd_is_eret;
         end
     end
 
@@ -587,7 +643,11 @@ module mips32_1
     assign wb_c_dat = wb_from_cp0 ? cp0_rdata :
                       (wb_from_cp1 ? cp1_wb_dat :
                       (ex_mem_read ? memory_read_data : ex_c_dat));
-    assign wb_c_val = wb_from_cp0 | wb_from_cp1 | ex_mem_read | ex_c_val;
+    // The exception/ERET path squashes the EX-stage instruction.  ex_flush will clear
+    // the pipeline regs on the NEXT edge, but this cycle's writeback decision is made
+    // combinationally from the values they still hold — so we explicitly gate them
+    // here to prevent (e.g.) an AdEL on a load from latching garbage into the GPR.
+    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | ex_mem_read | ex_c_val) && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
     //   LH/LHU  → {{16{sign/0}}, half}  in [15:0] regardless of halfword address
@@ -632,9 +692,51 @@ module mips32_1
         end
     end
 
+    // ── Exception Priority Encoder (EX stage) ──────────────────────────────────────────
+    // Phase 1 sources, highest priority first (MIPS32r2 PRA §6.3 ordering):
+    //   1. AdEL on data load  — memory_align_fault while ex_mem_read
+    //   2. AdES on data store — memory_align_fault while ex_mem_write
+    //   3. SYSCALL
+    //   4. BREAK
+    // Future phases will insert TLB exceptions (above AdEL/AdES), ALU overflow (between
+    // BREAK and the address-error pair), traps, FPE, RI, and external interrupts.
+    //
+    // Semantics:
+    //   • exception_req fires for exactly the cycle the offending instruction is in EX
+    //     and no prior exception is being handled in the same cycle (eret has its own
+    //     pulse and is mutually exclusive — ERET cannot itself raise these exceptions).
+    //   • EPC = ex_pc, or ex_pc - 4 when the offending instruction sits in a branch
+    //     delay slot (the spec requires EPC to point at the branch in that case so
+    //     ERET re-executes the branch and the delay slot together).
+    //   • BadVAddr is captured for address-error exceptions only.
+    logic        exc_adel;
+    logic        exc_ades;
+    logic        exc_sys;
+    logic        exc_bp;
+
+    assign exc_adel = ex_mem_read  && memory_align_fault;
+    assign exc_ades = ex_mem_write && memory_align_fault;
+    assign exc_sys  = ex_syscall;
+    assign exc_bp   = ex_break;
+
+    assign exception_req    = exc_adel | exc_ades | exc_sys | exc_bp;
+    assign exc_code         = exc_adel ? CP0_EXC_ADEL
+                            : exc_ades ? CP0_EXC_ADES
+                            : exc_sys  ? CP0_EXC_SYS
+                            : exc_bp   ? CP0_EXC_BP
+                            :            5'd0;
+    assign exc_bd           = ex_in_delay_slot;
+    assign exc_epc          = ex_in_delay_slot ? (ex_pc - 32'd4) : ex_pc;
+    assign exc_bad_vaddr    = ex_mem_address;
+    assign exc_bad_vaddr_we = exc_adel | exc_ades;
+    assign exc_tlb_refill   = 1'b0;                 // Phase 3 will drive this
+    assign eret_req         = ex_eret && !exception_req;
+
     // ── Pipeline stall/flush ────────────────────────────────────────────────────────────
     assign ex_stall = memory_stall | ~cp1_ready;        // stall while AHB busy or FPU latency countdown active
-    assign ex_flush = delay_slot_will_branch && !delay_slot_active;  // flush IF/ID after delay slot completes
+    // Full-pipeline flush on any exception or ERET so the wrong-path instructions in
+    // IF/ID/RD/EX are squashed before the vector / EPC fetch lands.
+    assign ex_flush = (delay_slot_will_branch && !delay_slot_active) || exception_taken;
 
     //-----------------------------------------------------------------------------------
     // Module Instances
@@ -697,6 +799,8 @@ module mips32_1
         .delay_slot_active   ( delay_slot_active   ), // [I][1] Delay slot instruction is in RD stage
         .jump_target         ( fwd_a_dat           ), // [I][A] Register-based jump target (JR/JALR: GPR[rs])
         .stall               ( if_pc_hold          ), // [I][1] Hold PC while fetch in-flight or stalled
+        .exception_taken     ( exception_taken     ), // [I][1] CP0 commands a PC redirect
+        .exception_vector    ( exception_vector    ), // [I][A] Vector target / EPC (for ERET)
         //--------------------------------------------//---------------------------------
         // Outputs                                    // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -932,6 +1036,19 @@ module mips32_1
         .cp0_usable          ( cp0_usable          ), // [O][1]  CP0 available
         .cp0_tlbop           ( ex_cp0_tlbop        ), // [I][2]  TLB operation: 01=TLBWI, 10=TLBWR
         .hw_irq              ( hw_irq              ), // [I][6]  Hardware interrupts → Cause.IP[7:2]
+        //--------------------------------------------//---------------------------------
+        // Exception Entry / Exit                     // Direction, Size & Description(s)
+        //--------------------------------------------//---------------------------------
+        .exception_req       ( exception_req       ), // [I][1]  Commit a synchronous exception
+        .exc_code            ( exc_code            ), // [I][5]  Cause.ExcCode value
+        .exc_epc             ( exc_epc             ), // [I][D]  EPC (BD-corrected)
+        .exc_bd               ( exc_bd              ), // [I][1]  Branch-delay-slot flag
+        .exc_bad_vaddr_we    ( exc_bad_vaddr_we    ), // [I][1]  BadVAddr capture enable
+        .exc_bad_vaddr       ( exc_bad_vaddr       ), // [I][D]  Faulting virtual address
+        .exc_tlb_refill      ( exc_tlb_refill      ), // [I][1]  Use 0x000 (refill) offset
+        .eret_req            ( eret_req            ), // [I][1]  ERET commit pulse
+        .exception_vector    ( exception_vector    ), // [O][D]  Target PC for exception/ERET
+        .exception_taken     ( exception_taken     ), // [O][1]  PC redirect pulse
         //--------------------------------------------//---------------------------------
         // TLB Management — shared with u_immu/u_dmmu // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------

@@ -52,7 +52,7 @@ module coprocessor_0
     parameter int          O       = 8,          // Composite address width: {rd[4:0], sel[2:0]}
     parameter int          N       = 16,         // TLB entry count (must match mmu parameter)
     parameter int unsigned CORE_ID = 0           // This core's CPUNum (0..3 for quad-core)
-)  (//--------------------------------------------------------------------------------
+)  (//------------------------------------------//------------------------------------
     // Global Signals                           //
     //------------------------------------------//------------------------------------
     input  wire          clk,                    // Clock signal
@@ -73,7 +73,25 @@ module coprocessor_0
     input  wire  [  1:0] cp0_tlbop,              // 2'b01=TLBWI  2'b10=TLBWR  2'b00=none    //-------------------------------------------//--------------------------------------
     // Hardware Interrupt Lines                   // Descriptions
     //-------------------------------------------//--------------------------------------
-    input  wire  [  5:0] hw_irq,                 // HW5..HW0 → Cause.IP[7:2] (level-sensitive)    //-------------------------------------------//--------------------------------------
+    input  wire  [  5:0] hw_irq,                 // HW5..HW0 → Cause.IP[7:2] (level-sensitive)
+    //-------------------------------------------//--------------------------------------
+    // Exception Entry / Exit Interface          // Descriptions
+    //-------------------------------------------//--------------------------------------
+    // exception_req is asserted for exactly one clock by the pipeline's priority
+    // encoder when a synchronous exception is committed at the EX stage. When
+    // active, it overrides any in-flight MTC0 and triggers an architectural
+    // update of EPC / Cause.ExcCode / Cause.BD / BadVAddr / Status.EXL.
+    input  wire          exception_req,          // [I][1] Commit an exception this cycle
+    input  wire  [  4:0] exc_code,               // [I][5] Cause.ExcCode value to install
+    input  wire  [D-1:0] exc_epc,                // [I][D] PC of offending instr (or branch if BD)
+    input  wire          exc_bd,                 // [I][1] Offending instr is in a branch delay slot
+    input  wire          exc_bad_vaddr_we,       // [I][1] Capture exc_bad_vaddr into BadVAddr
+    input  wire  [D-1:0] exc_bad_vaddr,          // [I][D] Faulting virtual address
+    input  wire          exc_tlb_refill,         // [I][1] TLB miss → use refill (0x000) offset
+    input  wire          eret_req,               // [I][1] ERET instruction commits this cycle
+    output logic [D-1:0] exception_vector,       // [O][D] Target PC for exception / ERET
+    output logic         exception_taken,        // [O][1] One-clock pulse: redirect PC now
+    //-------------------------------------------//--------------------------------------
     // TLB Management Outputs → mmu instances    // Descriptions
     //-------------------------------------------//--------------------------------------
     output logic         tlb_we,                 // Write-enable pulse to both MMUs
@@ -122,6 +140,7 @@ module coprocessor_0
         logic [D-1:0] r_random;      // {1,  0}  HW-decremented every cycle
         logic [D-1:0] r_entrylo0;    // {2,  0}
         logic [D-1:0] r_wired;       // {6,  0}
+        logic [D-1:0] r_badvaddr;    // {8,  0}  HW-captured on AdEL/AdES/TLB exceptions
         logic [D-1:0] r_count;       // {9,  0}  HW-incremented every cycle (TODO step 4)
         logic [D-1:0] r_entryhi;     // {10, 0}
         logic [D-1:0] r_compare;     // {11, 0}
@@ -164,10 +183,46 @@ module coprocessor_0
             cp0_usable <= 1'b1;
 
             //---------------------------------------------------------------------------
+            // Exception entry (highest priority — overrides any in-flight MTC0)
+            // Per MIPS32r2 PRA §6.3:
+            //   EPC      ← PC of offending instr; if BD slot, ← PC of preceding branch
+            //   Cause.BD ← exc_bd
+            //   Cause.ExcCode ← exc_code
+            //   BadVAddr ← exc_bad_vaddr  (only for AdEL/AdES/TLB-class — gated by WE)
+            //   Status.EXL ← 1
+            // EPC and Cause.BD are not updated if Status.EXL was already set (nested
+            // exception while EXL=1 retains the original EPC/BD).
+            //---------------------------------------------------------------------------
+            if (exception_req) begin
+                if (!r_cp0.r_status[CP0_STATUS_EXL_BIT]) begin
+                    r_cp0.r_epc                  <= exc_epc;
+                    r_cp0.r_cause[CP0_CAUSE_BD_BIT] <= exc_bd;
+                end
+                r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] <= exc_code;
+                r_cp0.r_status[CP0_STATUS_EXL_BIT] <= 1'b1;
+                if (exc_bad_vaddr_we)
+                    r_cp0.r_badvaddr <= exc_bad_vaddr;
+            end
+            //---------------------------------------------------------------------------
+            // ERET — clears Status.EXL (and Status.ERL when ERL=1, per spec; not yet
+            // exercised here).  Does not write EPC; the controller redirects PC to EPC
+            // via exception_vector / exception_taken combinationally below.
+            //---------------------------------------------------------------------------
+            else if (eret_req) begin
+                if (r_cp0.r_status[CP0_STATUS_ERL_BIT])
+                    r_cp0.r_status[CP0_STATUS_ERL_BIT] <= 1'b0;
+                else
+                    r_cp0.r_status[CP0_STATUS_EXL_BIT] <= 1'b0;
+            end
+
+            //---------------------------------------------------------------------------
             // MTC0 register write — sparse case decode over implemented {rd, sel}
             // Unimplemented slots silently absorb the write per MIPS32 PRA §6.1.
+            // Exception entry takes priority over MTC0 in the same cycle (the EX-stage
+            // priority encoder guarantees they are mutually exclusive in practice, but
+            // belt-and-braces here keeps the precedence explicit).
             //---------------------------------------------------------------------------
-            if (cp0_en && cp0_we) begin
+            else if (cp0_en && cp0_we) begin
                 case (cp0_addr)
                     `CP0(0,  0): r_cp0.r_index    <= cp0_wdata;
                     // Random is HW-managed; MTC0 to it is implementation-defined.
@@ -175,6 +230,7 @@ module coprocessor_0
                     `CP0(1,  0): r_cp0.r_random   <= cp0_wdata;
                     `CP0(2,  0): r_cp0.r_entrylo0 <= cp0_wdata;
                     `CP0(6,  0): r_cp0.r_wired    <= cp0_wdata;
+                    `CP0(8,  0): r_cp0.r_badvaddr <= cp0_wdata;  // SW-writable (debug); HW also captures
                     `CP0(9,  0): r_cp0.r_count    <= cp0_wdata;
                     `CP0(10, 0): r_cp0.r_entryhi  <= cp0_wdata;
                     `CP0(11, 0): r_cp0.r_compare  <= cp0_wdata;
@@ -212,6 +268,7 @@ module coprocessor_0
             `CP0(1,  0): cp0_rdata = r_cp0.r_random;
             `CP0(2,  0): cp0_rdata = r_cp0.r_entrylo0;
             `CP0(6,  0): cp0_rdata = r_cp0.r_wired;
+            `CP0(8,  0): cp0_rdata = r_cp0.r_badvaddr;    // BadVAddr (HW-captured, SW-readable)
             `CP0(9,  0): cp0_rdata = r_cp0.r_count;
             `CP0(10, 0): cp0_rdata = r_cp0.r_entryhi;
             `CP0(11, 0): cp0_rdata = r_cp0.r_compare;
@@ -223,6 +280,52 @@ module coprocessor_0
             `CP0(15, 1): cp0_rdata = w_ebase_read;        // composed with HW CPUNum
             default:     cp0_rdata = '0;                  // unimplemented → read-as-zero
         endcase
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Exception Vector Composition (MIPS32r2 PRA §6.4)
+    //
+    //   Status.BEV = 1 (boot vectors active):
+    //     TLB refill →  0xBFC0_0200
+    //     General    →  0xBFC0_0380
+    //     Interrupt  →  0xBFC0_0400   (if Cause.IV=1, else general path)
+    //   Status.BEV = 0 (normal vectors, base from EBase):
+    //     base = { w_ebase_sw, 12'h000 }   (EBase[31:12] | 2'b10 prefix; reset = 0x8000_0000)
+    //     TLB refill →  base + 0x000
+    //     General    →  base + 0x180
+    //     Interrupt  →  base + 0x200      (if Cause.IV=1, else general path)
+    //
+    // For ERET, the vector is simply EPC.  Exception requests take priority over ERET
+    // (mutually exclusive in practice but explicit here).
+    //-----------------------------------------------------------------------------------
+    logic [11:0]  w_exc_offset;
+    logic [D-1:0] w_exc_base;
+    logic         w_use_iv;
+
+    always_comb begin
+        w_use_iv = r_cp0.r_cause[CP0_CAUSE_IV_BIT] && (exc_code == CP0_EXC_INT);
+        if (exc_tlb_refill)
+            w_exc_offset = CP0_OFFSET_TLBREFILL;
+        else if (w_use_iv)
+            w_exc_offset = CP0_OFFSET_INTERRUPT;
+        else
+            w_exc_offset = CP0_OFFSET_GENERAL;
+
+        if (r_cp0.r_status[CP0_STATUS_BEV_BIT])
+            w_exc_base = CP0_BEV_VECTOR_BASE;
+        else
+            // EBase[31] is constant 1 per spec; CORE_ID lives in [9:0] and is not
+            // part of the vector base.  We zero [11:0] before adding the offset.
+            w_exc_base = {2'b10, w_ebase_sw, 12'h000};
+
+        if (exception_req)
+            exception_vector = w_exc_base + {{(D-12){1'b0}}, w_exc_offset};
+        else if (eret_req)
+            exception_vector = r_cp0.r_epc;
+        else
+            exception_vector = '0;
+
+        exception_taken = exception_req | eret_req;
     end
 
     //-----------------------------------------------------------------------------------
