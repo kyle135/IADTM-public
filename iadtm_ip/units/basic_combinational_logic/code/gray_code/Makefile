@@ -11,9 +11,9 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IADTM_VIP_DIRECTORY     := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
-IP_NAME                 := BasicCombinationalLogic
-UNIT_NAME               := GrayCode
-TOP_NAME                := GrayCode
+IP_NAME                 := basic_combinational_logic
+UNIT_NAME               := gray_code
+TOP_NAME                := gray_code
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/code/gray_code/inc/gray_code_filelist.mk)
