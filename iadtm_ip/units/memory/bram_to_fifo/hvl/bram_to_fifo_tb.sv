@@ -134,8 +134,12 @@ module bram_to_fifo_tb;
             bram_rdata <= bram_model[bram_addr];
     end : BRAM_MODEL
 
-    // Behavioral FIFO — captures writes, manages full flag
-    always_ff @(posedge clk) begin : FIFO_MODEL
+    // Behavioral FIFO — captures writes, manages full flag.
+    // `always` (not `always_ff`) because the test sequences below force
+    // fifo_full from procedural code to exercise back-pressure paths; SV
+    // LRM forbids multi-drive of an always_ff'd variable and vopt-7061
+    // trips on it.
+    always @(posedge clk) begin : FIFO_MODEL
         if (!rstn) begin
             fifo_full <= 1'b0;
         end
