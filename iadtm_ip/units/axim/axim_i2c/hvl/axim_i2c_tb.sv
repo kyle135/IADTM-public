@@ -732,9 +732,17 @@ module axim_i2c_tb;
     //-----------------------------------------------------------------------------------
     // Stretch helper: hold SCL low for `axi_cycles` cycles starting now.
     //-----------------------------------------------------------------------------------
+    // Behavioral clock-stretch helper. Real I2C slaves stretch by pulling
+    // SCL low BEFORE the master would release it, i.e. during the low half
+    // of an SCL cycle. Forcing SCL low while it's already high creates an
+    // artificial falling edge; the matching rise when we release later then
+    // looks like an extra rising edge to anything watching the bus (e.g.
+    // the mon_bytes byte sampler), shifting all subsequent bit captures
+    // by one. Wait for SCL to drop to 0 first, then extend the low half.
     task automatic stretch_scl;
         input integer axi_cycles;
         begin
+            wait (scl === 1'b0);
             slave_drive_scl = 1'b1;
             repeat(axi_cycles) @(posedge clk);
             slave_drive_scl = 1'b0;
@@ -1318,6 +1326,12 @@ module axim_i2c_tb;
         fm_start    = 1'b0;
         // Allow the transaction to complete (one byte at SCL_DIV_LOW=8 / HIGH=4
         // ~= 12 cycles per bit, 9 bits/byte, two bytes, plus start/stop padding).
+        // Wait one more cycle before sampling fm_done: the master's
+        // fm_done<=0 NBA from the cycle we asserted fm_start hasn't fired
+        // yet in the active region, so an immediate sample would still
+        // see the stale fm_done=1 from the previous transaction and exit
+        // the loop before this one even starts.
+        @(posedge clk);
         begin : T28_WAIT
             integer t28_to;
             t28_to = 8000;
@@ -1351,6 +1365,7 @@ module axim_i2c_tb;
         fm_start    = 1'b1;
         @(posedge clk);
         fm_start    = 1'b0;
+        @(posedge clk);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
         begin : T29_WAIT
             integer t29_to;
             t29_to = 8000;
@@ -1392,6 +1407,7 @@ module axim_i2c_tb;
         fm_start    = 1'b1;
         @(posedge clk);
         fm_start    = 1'b0;
+        @(posedge clk);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
         begin : T30_WAIT
             integer t30_to;
             t30_to = 20000;
@@ -1425,6 +1441,7 @@ module axim_i2c_tb;
         fm_start    = 1'b1;
         @(posedge clk);
         fm_start    = 1'b0;
+        @(posedge clk);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
         begin : T31_WAIT
             integer t31_to;
             t31_to = 8000;
@@ -1468,6 +1485,7 @@ module axim_i2c_tb;
         check_eq("T32_not_done_yet",    {31'b0, fm_done},                 32'h0000_0000);
         // Release the stall and let the transaction complete.
         slv_stall = 1'b0;
+        @(posedge clk);  // settling cycle so fm_done's NBA fall is visible (see T28 comment)
         begin : T32_WAIT
             integer t32_to;
             t32_to = 8000;
