@@ -44,8 +44,8 @@ module axim_fifo
     //---------------------------------------//------------------------------------------
     // FIFO Interface                        // Descriptions
     //---------------------------------------//------------------------------------------
-    output reg            fifo_wena,         // FIFO Write enable
-    output reg  [AXD-1:0] fifo_wdata,        // FIFO Write data
+    output reg            fifo_wena,         // FIFO Write enable (registered handshake; see always below)
+    output reg  [AXD-1:0] fifo_wdata,        // FIFO Write data   (registered handshake; see always below)
     input  wire           fifo_full          // FIFO Full signal
 );  
 
@@ -96,6 +96,28 @@ module axim_fifo
     assign m_axim_read_busy = state != AXI_READ_IDLE;
     assign m_axim_read_done = state == AXI_READ_IDLE;
 
+    // FIFO write port driven from a registered version of the AXI R-channel
+    // handshake. The downstream FIFO is asynchronous (the AXSAMPLE-deep
+    // CDC FIFO this unit was designed to feed), so the write port wants
+    // stable, glitch-free signals — register the (m_rvalid & m_rready)
+    // strobe rather than letting it ride combinationally.
+    //
+    // The previous FSM-embedded NBAs created a 1-cycle pipeline skew
+    // (fifo_wena pulsed before the first handshake completed and stayed
+    // high one cycle past rlast, so the FIFO captured beat 0 twice and
+    // dropped the final beat). Pulling the FIFO-write into its own
+    // dedicated register stage tied to the actual handshake eliminates
+    // that off-by-one.
+    always @(posedge m_axim_clk, negedge m_axim_rstn) begin
+        if (~m_axim_rstn) begin
+            fifo_wena  <= 1'b0;
+            fifo_wdata <= {AXD{1'b0}};
+        end else begin
+            fifo_wena  <= m_axim_rvalid & m_axim_rready;
+            fifo_wdata <= m_axim_rdata;
+        end
+    end
+
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
@@ -109,9 +131,7 @@ module axim_fifo
             m_axim_arvalid <= 1'b0;                     // Reset read address valid
             // AXI Response/Data Channel                //-------------------------------
             m_axim_rready <= 1'b0;                      // Reset read response ready
-            // FIFO Write Interface                     //-------------------------------
-            fifo_wdata <= {AXD{1'b0}};                  // Capture read data into FIFO write data
-            fifo_wena <= 1'b0;                          // Disable FIFO write
+            // FIFO Write Interface driven combinationally outside this always.
             // Status and Control signals               //-------------------------------
             rd_rst_cnt <= 'd0;                          // Reset read reset count
             // State Machine                            //-------------------------------
@@ -126,11 +146,8 @@ module axim_fifo
                 m_axim_arburst <= {AXT{1'b0}};          // Reset read burst type
                 m_axim_arvalid <= 1'b0;                 // Reset read address valid
                 // AXI Response/Data Channel            //-------------------------------
-                m_axim_rready = 1'b0;                   // Reset read response ready
-                // FIFO Write Interface                 //-------------------------------
-                fifo_wdata = {AXD{1'b0}};               // Capture read data into FIFO write data
-                fifo_wena = 1'b0;                       // Enable FIFO write      
-                // Reset check                          //-------------------------------    
+                m_axim_rready <= 1'b0;                  // Reset read response ready
+                // Reset check                          //-------------------------------
                 rd_rst_cnt <= rd_rst_cnt + 1;           // Increment read reset count
                 // State Machine                        //-------------------------------                    
                 // ARREADY must go low after 8 cycles following the first clock edge that 
@@ -151,9 +168,6 @@ module axim_fifo
                 m_axim_arburst <= AXI_BURST_TYPE_INCR;  // Reset read burst type
                 // AXI Response/Data Channel            //-------------------------------
                 m_axim_rready <= 1'b0;                  // Reset read response ready
-                // FIFO Write Interface                 //-------------------------------
-                fifo_wdata <= m_axim_rdata;             // Capture read data into FIFO write data
-                fifo_wena <= 1'b0;                      // Enable FIFO write
                 // State Machine                        //-------------------------------
                 if (m_axim_arready & m_axim_read_start) begin
                     m_axim_arvalid <= 1'b1;             // Reset read address valid
@@ -168,32 +182,20 @@ module axim_fifo
                 // AXI Read Address Channel             //-------------------------------
                 m_axim_arvalid <= 1'b0;                 // Reset read address valid
                 if (fifo_full) begin                    // If FIFO is full, we cannot read more data
-                    // FIFO Write Interface             //-------------------------------
-                    fifo_wdata <= m_axim_rdata;         // Capture read data into FIFO write data
-                    fifo_wena <= 1'b0;                  // Enable FIFO write
                     // State Machine                    //-------------------------------
                     state <= AXI_READ_DATA;             // Stay in AXI_READ_DATA if we have not seen the rlast signal
                 end                                     //
-                else if (m_axim_rvalid & m_axim_rlast) begin// If read data is valid and we have seen the rlast signal
-                    // FIFO Write Interface             //-------------------------------
-                    fifo_wdata <= m_axim_rdata;         // Capture read data into FIFO write data
-                    fifo_wena <= 1'b1;                  // Enable FIFO write
+                else if (m_axim_rvalid & m_axim_rlast & m_axim_rready) begin // rlast handshake closes the burst
                     // State Machine                    //-------------------------------
-                    state <= AXI_READ_RESET;            // Stay in AXI_READ_RESET if no read start signal
+                    state <= AXI_READ_RESET;            // Return to RESET; data already streamed into the FIFO combinationally.
                 end                                     //
                 else if (m_axim_rvalid) begin           // If read data is valid
-                    // AXI Response/Data Channel        //-------------------------------                    
+                    // AXI Response/Data Channel        //-------------------------------
                     m_axim_rready <= 1'b1;              // Set read response ready
-                    // FIFO Write Interface             //-------------------------------
-                    fifo_wdata <= m_axim_rdata;         // Capture read data into FIFO write data
-                    fifo_wena <= 1'b1;                  // Enable FIFO write
                     // State Machine                    //-------------------------------
                     state <= AXI_READ_DATA;             // Stay in AXI_READ_DATA if we have not seen the rlast signal
                 end                                     //
                 else begin                              //
-                    // FIFO Write Interface             //-------------------------------
-                    fifo_wdata <= m_axim_rdata;         // Capture read data into FIFO write data
-                    fifo_wena <= 1'b0;                  // Disable FIFO write
                     // State Machine                    //-------------------------------
                     state <= AXI_READ_DATA;             // Stay in AXI_READ_IDLE if no read start signal
                 end                                     //
@@ -205,9 +207,6 @@ module axim_fifo
                 m_axim_arsize <= {AXS{1'b0}};           // Reset read burst size
                 m_axim_arburst <= {AXT{1'b0}};          // Reset read burst type
                 m_axim_arvalid <= 1'b0;                 // Reset read address valid
-                // FIFO Write Interface                 //-------------------------------
-                fifo_wdata <= {AXD{1'b0}};              // Capture read data into FIFO write data
-                fifo_wena <= 1'b0;                      // Enable FIFO write
                 // State Machine                        //-------------------------------
                 state <= AXI_READ_RESET;                // Stay in AXI_READ_IDLE if no read start signal
             end                                         //
