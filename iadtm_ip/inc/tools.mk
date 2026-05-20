@@ -93,6 +93,21 @@ QUESTA_UVM_SRC     := $(LIBERO_HOME)/QuestaSim_Pro/verilog_src/uvm-$(QUESTA_UVM_
 QUESTA_UVM_LIB_WIN  = $(call to_win,$(QUESTA_UVM_LIB))
 QUESTA_UVM_SRC_WIN  = $(call to_win,$(QUESTA_UVM_SRC))
 
+# Surface the Windows LM_LICENSE_FILE into the make environment so when
+# WSL spawns vsim.exe via binfmt interop, the Mentor/Microchip license
+# daemon can locate a valid license. Without this, the SV verification
+# license check fails ("Unable to checkout verification license") and
+# UVM testbenches die at vsim elaboration time, even though vlog
+# compiled them cleanly. Probe cmd.exe once at parse time; silently
+# no-op on non-WSL hosts (no cmd.exe). MGLS_LICENSE_FILE is Mentor/
+# Siemens' preferred env name; LM_LICENSE_FILE is the FlexLM fallback.
+ifneq ($(WSLPATH),)
+LM_LICENSE_FILE ?= $(shell cmd.exe /c 'echo %LM_LICENSE_FILE%' 2>/dev/null | tr -d '\r')
+export LM_LICENSE_FILE
+MGLS_LICENSE_FILE ?= $(LM_LICENSE_FILE)
+export MGLS_LICENSE_FILE
+endif
+
 #----------------------------------------------------------------------------------------
 # Icarus Verilog Tools
 #----------------------------------------------------------------------------------------
