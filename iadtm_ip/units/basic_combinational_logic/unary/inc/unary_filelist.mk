@@ -18,7 +18,7 @@ export UNARY_MODELING               := \
     Behavioral
 
 export UNARY_TOPS                   := \
-    Unary
+    unary
 
 ALL_VERILOG_INCLUDE += \
     $(UNARY_DIRECTORY) \
@@ -54,5 +54,5 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
     $(UNARY_HVL_DIRECTORY)/interface/src/unary_interface.sv \
     $(UNARY_HVL_DIRECTORY)/unary_hvl_pkg.sv \
-    $(UNARY_HVL_DIRECTORY)/Unary_tb.sv
+    $(UNARY_HVL_DIRECTORY)/unary_tb.sv
 
