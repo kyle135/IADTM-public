@@ -32,10 +32,10 @@ module two_stage_synchronizer_tb;
     // DUT
     //=========================================================================
     two_stage_synchronizer #(.N(N)) u_dut (
-        .sdat   (sdat),
-        .dclk   (dclk),
-        .drst_n (drst_n),
-        .ddat   (ddat)
+        .i_sdat   (sdat),
+        .i_dclk   (dclk),
+        .i_drst_n (drst_n),
+        .o_ddat   (ddat)
     );
 
     //=========================================================================
