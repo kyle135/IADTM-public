@@ -189,11 +189,7 @@ module hand_shake_synchronizer_tb;
             check_data("T1_dat", 32'hA5A5_A5A5, dst_dat);
         end
 
-        // dst_ack should de-assert next cycle
-        @(posedge dst_clk); #1ps;
-        check("T1_ack_deasserts", 1'b0, dst_ack);
-
-        // Wait for src_rdy
+        // Wait for src_rdy to return (full round-trip handshake done).
         wait_src_rdy(timed_out);
         if (timed_out) begin
             $display("[FAIL] T1: src_rdy not re-asserted within %0d src_clk cycles", MAX_WAIT_SRC);
@@ -202,6 +198,15 @@ module hand_shake_synchronizer_tb;
             $display("[PASS] T1: src_rdy re-asserted after ack returned");
             pass_count++;
         end
+
+        // dst_ack tracks dst_val_r, which is the dst-domain echo of src_val_r.
+        // It only drops once the round-trip handshake has propagated through
+        // the synchronizers and src has cleared src_val_r — i.e. once
+        // src_rdy is back high. Check after src_rdy, not one cycle after
+        // dst_ack first rose (that earlier sample caught the level signal
+        // still asserted, masking the DUT as a bug it doesn't have).
+        @(posedge dst_clk); #1ps;
+        check("T1_ack_deasserts", 1'b0, dst_ack);
 
         //----------------------------------------------------------------------
         // T2: Data integrity — send 0xDEAD_BEEF
