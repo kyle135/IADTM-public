@@ -131,14 +131,6 @@ module axim_fifo_tb;
     wire           m_rready;
 
     //-----------------------------------------------------------------------------------
-    // AXI Write channel (tied off)
-    //-----------------------------------------------------------------------------------
-    wire           s_awready;
-    wire           s_wready;
-    wire [AXR-1:0] s_bresp;
-    wire           s_bvalid;
-
-    //-----------------------------------------------------------------------------------
     // FIFO interface
     //-----------------------------------------------------------------------------------
     wire           fifo_wena;
@@ -206,48 +198,61 @@ module axim_fifo_tb;
         .fifo_full          ( fifo_full       ));
 
     //-----------------------------------------------------------------------------------
-    // AXI slave: axim_bram
+    // Inline behavioral AXI4 burst-read-only memory model.
+    //
+    // Replaces the previous `axim_bram` instance: axim_bram has been
+    // refactored to AXI4-Lite (parameters A/D/DEPTH, no burst ports) while
+    // axim_fifo is an AXI4 burst master. Rather than rewire a still-
+    // burst-capable RTL block here, the TB carries the minimal AR/R-channel
+    // memory it needs. Only INCR bursts are exercised; arsize is assumed to
+    // equal the data-bus byte width (the only mode axim_fifo issues today).
     //-----------------------------------------------------------------------------------
-    axim_bram
-    #(  .AXI        ( AXI        ),
-        .AXA        ( AXA        ),
-        .AXL        ( AXL        ),
-        .AXS        ( AXS        ),
-        .AXT        ( AXT        ),
-        .AXP        ( AXP        ),
-        .AXC        ( AXC        ),
-        .AXD        ( AXD        ),
-        .AXB        ( AXB        ),
-        .AXR        ( AXR        ),
-        .BRAM_DEPTH ( BRAM_DEPTH ))
-    u_bram
-    (   .s_axim_clk     ( axi_clk      ),
-        .s_axim_rstn    ( axi_rstn     ),
-        .s_axim_awaddr  ( {AXA{1'b0}} ),
-        .s_axim_awlen   ( {AXL{1'b0}} ),
-        .s_axim_awsize  ( {AXS{1'b0}} ),
-        .s_axim_awburst ( {AXT{1'b0}} ),
-        .s_axim_awvalid ( 1'b0        ),
-        .s_axim_awready ( s_awready   ),
-        .s_axim_wdata   ( {AXD{1'b0}} ),
-        .s_axim_wstrb   ( {AXB{1'b0}} ),
-        .s_axim_wlast   ( 1'b0        ),
-        .s_axim_wvalid  ( 1'b0        ),
-        .s_axim_wready  ( s_wready    ),
-        .s_axim_bresp   ( s_bresp     ),
-        .s_axim_bvalid  ( s_bvalid    ),
-        .s_axim_bready  ( 1'b1        ),
-        .s_axim_araddr  ( m_araddr    ),
-        .s_axim_arlen   ( m_arlen     ),
-        .s_axim_arsize  ( m_arsize    ),
-        .s_axim_arburst ( m_arburst   ),
-        .s_axim_arvalid ( m_arvalid   ),
-        .s_axim_arready ( m_arready   ),
-        .s_axim_rdata   ( m_rdata     ),
-        .s_axim_rresp   ( m_rresp     ),
-        .s_axim_rlast   ( m_rlast     ),
-        .s_axim_rvalid  ( m_rvalid    ),
-        .s_axim_rready  ( m_rready    ));
+    reg  [AXD-1:0] bram_mem [0:BRAM_DEPTH-1];
+
+    reg            burst_active  = 1'b0;
+    reg  [AXA-1:0] beat_word_idx = '0;
+    reg  [AXL-1:0] beats_left    = '0;
+    reg            r_valid_r     = 1'b0;
+    reg  [AXD-1:0] r_data_r      = '0;
+    reg            r_last_r      = 1'b0;
+
+    assign m_arready = !burst_active;
+    assign m_rvalid  = r_valid_r;
+    assign m_rdata   = r_data_r;
+    assign m_rresp   = {AXR{1'b0}};  // OKAY
+    assign m_rlast   = r_last_r;
+
+    always @(posedge axi_clk or negedge axi_rstn) begin
+        if (!axi_rstn) begin
+            burst_active  <= 1'b0;
+            r_valid_r     <= 1'b0;
+            r_last_r      <= 1'b0;
+            beat_word_idx <= '0;
+            beats_left    <= '0;
+        end
+        // Capture an incoming AR; emit the first beat next cycle.
+        else if (m_arvalid && m_arready) begin
+            burst_active  <= 1'b1;
+            beat_word_idx <= m_araddr >> $clog2(AXD/8);
+            beats_left    <= m_arlen;
+            r_data_r      <= bram_mem[m_araddr >> $clog2(AXD/8)];
+            r_valid_r     <= 1'b1;
+            r_last_r      <= (m_arlen == 0);
+        end
+        // Advance on each R handshake; close out the burst after rlast.
+        else if (burst_active && r_valid_r && m_rready) begin
+            if (r_last_r) begin
+                burst_active <= 1'b0;
+                r_valid_r    <= 1'b0;
+                r_last_r     <= 1'b0;
+            end else begin
+                beat_word_idx <= beat_word_idx + 1;
+                beats_left    <= beats_left - 1;
+                r_data_r      <= bram_mem[beat_word_idx + 1];
+                r_last_r      <= (beats_left == 1);
+            end
+        end
+    end
 
     //-----------------------------------------------------------------------------------
     // Behavioral FIFO receives DMA write traffic
@@ -318,7 +323,7 @@ module axim_fifo_tb;
         $display("[INFO] Pre-loading BRAM with test pattern...");
         for (i = 0; i < N_BEATS; i = i + 1) begin
             expected[i] = {32'hC0DE0000 | i[31:0], 32'hDADA0000 | i[31:0]};
-            u_bram.u_SimpleDualPortMemory.mem[i] = expected[i];
+            bram_mem[i] = expected[i];
         end
         $display("[INFO] BRAM pre-load complete.");
 
