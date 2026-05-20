@@ -40,19 +40,28 @@ module sha256_hmac_tb;
     //-----------------------------------------------------------------------------------
 
     // Vector 1: SHA-256("") — empty message, pre-padded 512-bit block
-    // Padding: 0x80 followed by zeros, 64-bit big-endian length=0 at end
-    localparam [511:0] MSG_EMPTY =
-        512'h8000000000000000_0000000000000000_0000000000000000_0000000000000000_
-              0000000000000000_0000000000000000_0000000000000000_00000000000001c0;
+    // Padding: 0x80 followed by zeros, 64-bit big-endian length=0 at end.
+    // Numeric literals are a single SV token, so the 512-bit value must
+    // either be on one line or be assembled via {} concatenation. Using
+    // concatenation here keeps the eight 64-bit groups visually grouped.
+    localparam [511:0] MSG_EMPTY = {
+        64'h8000000000000000, 64'h0000000000000000,
+        64'h0000000000000000, 64'h0000000000000000,
+        64'h0000000000000000, 64'h0000000000000000,
+        64'h0000000000000000, 64'h00000000000001c0
+    };
 
     localparam [255:0] HASH_EMPTY =
         256'he3b0c44298fc1c14_9afbf4c8996fb924_27ae41e4649b934c_a495991b7852b855;
 
     // Vector 2: SHA-256("abc") — 3 bytes, pre-padded 512-bit block
     // "abc" = 0x61 0x62 0x63 → 0x61626380...0018 (24-bit length = 0x18)
-    localparam [511:0] MSG_ABC =
-        512'h6162638000000000_0000000000000000_0000000000000000_0000000000000000_
-              0000000000000000_0000000000000000_0000000000000000_0000000000000018;
+    localparam [511:0] MSG_ABC = {
+        64'h6162638000000000, 64'h0000000000000000,
+        64'h0000000000000000, 64'h0000000000000000,
+        64'h0000000000000000, 64'h0000000000000000,
+        64'h0000000000000000, 64'h0000000000000018
+    };
 
     localparam [255:0] HASH_ABC =
         256'hba7816bf8f01cfea_414140de5dae2ec7_3b00361bbef04698_49799937a08d2c0a;
