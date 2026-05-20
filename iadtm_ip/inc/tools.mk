@@ -81,6 +81,18 @@ QUESTA_VERILOG_HVL_FILES  = $(call to_win_list,$(VERILOG_HVL_FILES))
 # Units with different generics can override before the include.
 VSIM_GENERICS ?= $(if $(strip $(WIDTH)),-gN=$(WIDTH))
 
+# UVM for the Questa flow. Microchip's QuestaSim_Pro ships a precompiled
+# UVM library at uvm-<version>/ (mapped to logical lib name `mtiUvm`) and
+# the source tree at verilog_src/uvm-<version>/src. The factory modelsim.ini
+# maps mtiUvm at 1.1d; we override to 1.2 to match the Xilinx flow's
+# -uvm_version 1.2 and to give UVM-bearing testbenches a consistent target.
+# Override QUESTA_UVM_VERSION per-unit if a tb needs a different release.
+QUESTA_UVM_VERSION ?= 1.2
+QUESTA_UVM_LIB     := $(LIBERO_HOME)/QuestaSim_Pro/uvm-$(QUESTA_UVM_VERSION)
+QUESTA_UVM_SRC     := $(LIBERO_HOME)/QuestaSim_Pro/verilog_src/uvm-$(QUESTA_UVM_VERSION)/src
+QUESTA_UVM_LIB_WIN  = $(call to_win,$(QUESTA_UVM_LIB))
+QUESTA_UVM_SRC_WIN  = $(call to_win,$(QUESTA_UVM_SRC))
+
 #----------------------------------------------------------------------------------------
 # Icarus Verilog Tools
 #----------------------------------------------------------------------------------------
@@ -299,6 +311,7 @@ display_design_information: display_files
 
 .questa.map_libraries.timestamp: .questa.create_libraries.timestamp
 	$(VMAP) work $(IP_NAME)_$(UNIT_NAME)_work
+	$(VMAP) mtiUvm $(QUESTA_UVM_LIB_WIN)
 	touch $@
 
 .questa.comp_sv.timestamp: .questa.map_libraries.timestamp
@@ -306,6 +319,8 @@ display_design_information: display_files
 		-sv \
 		-64 \
 		-suppress 12110 \
+		-L mtiUvm \
+		+incdir+$(QUESTA_UVM_SRC_WIN) \
 		$(addprefix +incdir+,$(QUESTA_VERILOG_INCLUDE)) \
 		+define+YEAR=$(YEAR) \
 		+define+MONTH=$(MONTH) \
@@ -322,6 +337,7 @@ display_design_information: display_files
 		set -o pipefail; \
 		$(VSIM) \
 			-work $(IP_NAME)_$(UNIT_NAME)_work \
+			-L mtiUvm \
 			$(VSIM_GENERICS) \
 			-c \
 			-title "$(IP_NAME)_$(top)" \
@@ -338,6 +354,7 @@ display_design_information: display_files
 		set -o pipefail; \
 		$(VSIM) \
 			-work $(IP_NAME)_$(UNIT_NAME)_work \
+			-L mtiUvm \
 			$(VSIM_GENERICS) \
 			-title "$(IP_NAME)_$(top)" \
 			-do "log -r /*; run -all;" \
