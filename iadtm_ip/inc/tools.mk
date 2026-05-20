@@ -32,18 +32,54 @@ export XSIM  := $(XILINX_VIVADO_BIN)/xsim
 
 #----------------------------------------------------------------------------------------
 # ModelSim Pro / QuestaSim Pro (Microchip Libero SoC 2025.1)
+# Interim: pointing at the WSL-mounted Windows install at /mnt/c/Microchip.
+# The win64 binaries are native Windows .exe's; bash/make can invoke them
+# directly under WSL2 via the binfmt interop layer.
 #----------------------------------------------------------------------------------------
-export LIBERO_HOME      := /c/Microchip/Libero_SoC_2025.1
+export LIBERO_HOME      := /mnt/c/Microchip/Libero_SoC_2025.1
 export QUESTA_HOME      := $(LIBERO_HOME)/QuestaSim_Pro
 export QUESTA_HOME_BIN  := $(QUESTA_HOME)/win64
 export MODELSIM_HOME    := $(LIBERO_HOME)/ModelSim_Pro
 export MODELSIM_HOME_BIN := $(MODELSIM_HOME)/win32acoem
 export PATH             := $(PATH):$(QUESTA_HOME_BIN)
 
-export VLIB := $(QUESTA_HOME_BIN)/vlib
-export VMAP := $(QUESTA_HOME_BIN)/vmap
-export VLOG := $(QUESTA_HOME_BIN)/vlog
-export VSIM := $(QUESTA_HOME_BIN)/vsim
+export VLIB := $(QUESTA_HOME_BIN)/vlib.exe
+export VMAP := $(QUESTA_HOME_BIN)/vmap.exe
+export VLOG := $(QUESTA_HOME_BIN)/vlog.exe
+export VSIM := $(QUESTA_HOME_BIN)/vsim.exe
+
+# Path translation: Microchip's QuestaSim_Pro/win64 binaries are native
+# Windows .exe's launched via WSL2 binfmt interop. CWD is auto-translated,
+# but Linux-style argument paths (/home/..., /mnt/c/...) are passed through
+# verbatim and the Windows tools can't resolve them.
+#
+# Use `wslpath -m` (mixed: forward-slash) rather than `-w` (backslash):
+# Windows file APIs accept either, and forward slashes survive Make/shell
+# expansion intact. Backslashes (e.g. \\wsl.localhost\Ubuntu\home\...) are
+# eaten by the shell as escape sequences before the .exe ever sees them.
+# On non-WSL hosts, to_win is the identity so the Linux Xilinx/iverilog/
+# verilator flows stay unaffected.
+WSLPATH := $(shell command -v wslpath 2>/dev/null)
+ifeq ($(WSLPATH),)
+to_win = $(1)
+else
+to_win = $(shell $(WSLPATH) -m '$(1)' 2>/dev/null)
+endif
+to_win_list = $(strip $(foreach _p,$(1),$(call to_win,$(_p))))
+
+# Recursively expanded so unit Makefiles can keep appending to VERILOG_*
+# after including tools.mk; the translation runs when the recipe fires.
+QUESTA_VERILOG_INCLUDE    = $(call to_win_list,$(VERILOG_INCLUDE))
+QUESTA_VERILOG_HDL_FILES  = $(call to_win_list,$(VERILOG_HDL_FILES))
+QUESTA_VERILOG_HVL_FILES  = $(call to_win_list,$(VERILOG_HVL_FILES))
+
+# Vsim generic assignments. Historical convention: parameterized tops use a
+# single width parameter named N, set via `WIDTH := <bits>` in the unit
+# Makefile. Auto-derive -gN=$(WIDTH) when WIDTH is non-empty so those units
+# keep working unchanged; units without an N parameter (e.g. axim_bram) get
+# an empty flag list instead of the malformed `-gN=` that vsim rejects.
+# Units with different generics can override before the include.
+VSIM_GENERICS ?= $(if $(strip $(WIDTH)),-gN=$(WIDTH))
 
 #----------------------------------------------------------------------------------------
 # Icarus Verilog Tools
@@ -270,22 +306,23 @@ display_design_information: display_files
 		-sv \
 		-64 \
 		-suppress 12110 \
-		$(addprefix +incdir+,$(VERILOG_INCLUDE)) \
+		$(addprefix +incdir+,$(QUESTA_VERILOG_INCLUDE)) \
 		+define+YEAR=$(YEAR) \
 		+define+MONTH=$(MONTH) \
 		+define+DAY=$(DAY) \
 		+define+HOUR=$(HOUR) \
 		+define+MINUTE=$(MINUTE) \
 		+define+SECOND=$(SECOND) \
-		$(VERILOG_HDL_FILES) \
-		$(VERILOG_HVL_FILES)
+		$(QUESTA_VERILOG_HDL_FILES) \
+		$(QUESTA_VERILOG_HVL_FILES)
 	touch $@
 
 .questa.simulate.timestamp: .questa.comp_sv.timestamp
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
 		$(VSIM) \
 			-work $(IP_NAME)_$(UNIT_NAME)_work \
-			-gN=$(WIDTH) \
+			$(VSIM_GENERICS) \
 			-c \
 			-title "$(IP_NAME)_$(top)" \
 			-do "run -all;" \
@@ -298,9 +335,10 @@ display_design_information: display_files
 
 .questa.gui_simulate.timestamp: .questa.comp_sv.timestamp
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
 		$(VSIM) \
 			-work $(IP_NAME)_$(UNIT_NAME)_work \
-			-gN=$(WIDTH) \
+			$(VSIM_GENERICS) \
 			-title "$(IP_NAME)_$(top)" \
 			-do "log -r /*; run -all;" \
 			-voptargs=+acc \

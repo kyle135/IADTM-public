@@ -24,3 +24,55 @@ vivado.log
 
 # VS Code language-server cache (generated at runtime; not project config)
 .vscode/svlangserver/
+
+# QuestaSim / ModelSim simulator artifacts
+modelsim.ini
+*_work/
+*.wlf
+*.ucdb
+vsim.wlf
+.questa.*.timestamp
+*_vsim.log
+*_vsim_gui.log
+*_vlog.log
+*_vlib.log
+*_vmap.log
+
+# Xilinx Vivado / xsim simulator artifacts
+xsim.dir/
+*.jou
+*.pb
+*.wdb
+*_xvlog.log
+*_xelab.log
+*_xsim.log
+*_xsim_gui.log
+.xilinx.*.timestamp
+.sv_lib_dpi.flag
+dpi.so
+
+# Verilator simulator artifacts
+obj_dir/
+obj_dir_*/
+.verilator.*.timestamp
+*_verilator_compile.log
+*_verilator_lint.log
+*_verilator_sim.log
+*_verilator_uvm_smoke.log
+
+# Yosys / ORFS synthesis artifacts
+.yosys.*.timestamp
+.orfs.*.timestamp
+*_yosys_synth.log
+*_yosys_show.log
+*_orfs.json
+*_orfs_netlist.v
+*_orfs_synth.log
+*_netlist.v
+*_schematic.svg
+*_schematic.dot
+
+# Waveform artifacts (FST companions in addition to existing *.vcd)
+*.vcd.fst
+*.fst
+*.gtkw.bak
