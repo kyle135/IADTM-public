@@ -11,9 +11,9 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY            := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IADTM_VIP_DIRECTORY           := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
-IP_NAME                 := BasicSynchronousLogic
-UNIT_NAME               := TwoStageSynchronizer
-TOP_NAME                := TwoStageSynchronizer
+IP_NAME                 := basic_synchronous_logic
+UNIT_NAME               := two_stage_synchronizer
+TOP_NAME                := two_stage_synchronizer
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/inc/two_stage_synchronizer_filelist.mk)
