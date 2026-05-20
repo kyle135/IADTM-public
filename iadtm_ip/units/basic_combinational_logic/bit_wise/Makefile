@@ -17,7 +17,7 @@ HOST_TYPE               := $(shell arch)
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
-IP_NAME                 := BasicCombinationalLogic
+IP_NAME                 := basic_combinational_logic
 UNIT_NAME               := bit_wise
 TOP_NAME                := bit_wise
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
