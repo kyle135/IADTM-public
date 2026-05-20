@@ -44,13 +44,9 @@ module fifo_to_axim_tb;
         ? fifo_mem[(fifo_rd_cnt + 1) % BEH_DEPTH]
         : fifo_mem[fifo_rd_cnt      % BEH_DEPTH];
 
-    always @(posedge clk) begin
-        if (fifo_rena && (fifo_rd_cnt < fifo_wr_cnt))
-            fifo_rd_cnt <= fifo_rd_cnt + 1;
-        // Look-ahead FIFO reads one ahead; advance one extra on wlast to fully consume
-        else if (m_axim_wvalid && m_axim_wlast && m_axim_wready)
-            fifo_rd_cnt <= fifo_rd_cnt + 1;
-    end
+    // NOTE: the fifo_rd_cnt advance is defined further down, after the
+    // AXI write-channel wires are declared. With `default_nettype none`
+    // vlog refuses to forward-reference m_axim_wvalid/wlast/wready.
 
     task fifo_push;
         input [AXD-1:0] data;
@@ -90,6 +86,17 @@ module fifo_to_axim_tb;
     // AXI slave: always-ready; issues OKAY response after wlast
     assign m_axim_awready = 1'b1;
     assign m_axim_wready  = 1'b1;
+
+    // FIFO read-pointer advance (moved here from above the AXI wire decls
+    // so vlog's `default_nettype none` mode can resolve the wready/wvalid/
+    // wlast references; semantics unchanged).
+    always @(posedge clk) begin
+        if (fifo_rena && (fifo_rd_cnt < fifo_wr_cnt))
+            fifo_rd_cnt <= fifo_rd_cnt + 1;
+        // Look-ahead FIFO reads one ahead; advance one extra on wlast to fully consume
+        else if (m_axim_wvalid && m_axim_wlast && m_axim_wready)
+            fifo_rd_cnt <= fifo_rd_cnt + 1;
+    end
 
     always @(posedge clk or negedge rstn) begin
         if (!rstn)
