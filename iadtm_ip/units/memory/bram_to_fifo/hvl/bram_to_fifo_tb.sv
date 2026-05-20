@@ -277,22 +277,25 @@ module bram_to_fifo_tb;
         $display("\n[TEST 2] Backpressure mid-transfer");
         begin
             int wc;
+            bit bp_done;
             t_clear_fifo();
             t_load_bram(32'hCAFE_0000);
             t_apply_reset();
             @(posedge clk);
             arm = 1'b1;
             wc  = 0;
+            bp_done = 1'b0;  // one-shot: only assert backpressure once
             while (wc < N) begin
                 @(posedge clk);
                 if (fifo_wena) wc++;
-                if (wc == N / 2 && !force_fifo_full) begin
+                if (wc == N / 2 && !bp_done) begin
                     $display("[TEST 2][INFO] Asserting backpressure at write %0d", wc);
                     force_fifo_full = 1'b1;
                     fifo_full       = 1'b1;
                     repeat (10) @(posedge clk);
                     force_fifo_full = 1'b0;
                     fifo_full       = 1'b0;
+                    bp_done         = 1'b1;
                     $display("[TEST 2][INFO] Releasing backpressure");
                 end
                 if (wc >= N) break;
@@ -301,9 +304,11 @@ module bram_to_fifo_tb;
                     break;
                 end
             end
-            repeat (4) @(posedge clk);
+            // Drop arm immediately to keep the DUT from auto-rearming (S_IDLE
+            // re-enters S_PREFETCH if i_arm is still high), which would
+            // double the FIFO count and trip the depth check below.
             arm = 1'b0;
-            @(posedge clk);
+            repeat (4) @(posedge clk);
             t_verify_fifo(32'hCAFE_0000, "(backpressure)");
         end
 
@@ -422,9 +427,9 @@ module bram_to_fifo_tb;
                     break;
                 end
             end
-            repeat (4) @(posedge clk);
+            // Drop arm immediately — same auto-rearm avoidance as TEST 2/7.
             arm = 1'b0;
-            @(posedge clk);
+            repeat (4) @(posedge clk);
             t_verify_fifo(32'hAAAA_0000, "(every-other stall)");
         end
 
@@ -456,9 +461,13 @@ module bram_to_fifo_tb;
                 $display("[TEST %0d][PASS] o_busy deasserted before i_arm", test_number);
             end
 
-            // Arm and monitor busy/done throughout transfer
+            // Arm and monitor busy/done throughout transfer.
             @(posedge clk);
             arm = 1'b1;
+            // Wait one cycle so the FSM has actually left S_IDLE before the
+            // loop's first !busy check (the FSM samples i_arm via NBA so
+            // busy is still 0 on the same cycle arm rises).
+            @(posedge clk);
             wc  = 0;
             while (wc < N) begin
                 @(posedge clk);
@@ -470,10 +479,18 @@ module bram_to_fifo_tb;
                 if (wc > N * 20) break;
             end
 
-            // Allow DONE → IDLE transition (o_done should pulse here, o_busy drops)
-            repeat (2) @(posedge clk);
-            if (done) done_pulse_count++;
+            // Drop arm the moment the last fifo_wena fires; the DUT's S_IDLE
+            // re-arms immediately if i_arm is still high when the FSM
+            // returns from S_DONE, which would re-enter S_PREFETCH on the
+            // very next cycle and look like "o_busy still asserted /
+            // o_done never pulsed" from the outside.
             arm = 1'b0;
+
+            // Advance one cycle into S_DONE so we can latch the o_done pulse.
+            @(posedge clk);
+            if (done) done_pulse_count++;
+
+            // One more cycle to land in S_IDLE before checking the idle state.
             @(posedge clk);
 
             // Check o_busy is low after returning to idle
