@@ -110,7 +110,11 @@ module two_stage_synchronizer_tb;
         repeat (2) @(posedge dclk);
         #1ns;
         begin
-            logic [N-1:0] stable = ddat;
+            // `automatic` so the initializer captures ddat at block entry
+            // (after the two settling cycles above), not pre-T0. The
+            // implicit-static default would snapshot ddat==0 at sim time 0,
+            // which then always compares unequal to the post-settle value.
+            automatic logic [N-1:0] stable = ddat;
             repeat (10) @(posedge dclk);
             #1ns;
             if (ddat !== stable) begin
