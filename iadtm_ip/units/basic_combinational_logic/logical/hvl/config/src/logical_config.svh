@@ -12,9 +12,9 @@ class logical_config extends uvm_object;
     //-------------------------------------------------------------------------
     // We use the module_name to tell us what function we should use to compare
     // against the DUT.
-    string    DUT = "unknown_module_name";
+    string    dut = "unknown_module_name";
     // This is a fixed value. Probably need to make this better.
-    integer   N   = 32;
+    integer   n   = 32;
     // We need an event so that we cna test combinational logic (no clock).
     uvm_event capture;
 
