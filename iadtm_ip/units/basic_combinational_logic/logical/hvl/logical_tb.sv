@@ -17,78 +17,84 @@ module logical_tb
 #(  //-------------------------------------------------------------------------
     // Parameter(s)
     //-------------------------------------------------------------------------
-    parameter string  DUT   = "LogicalAND",
-    parameter string  MODEL = "Behavioral",
+    parameter string  DUT   = "logical_and",
+    parameter string  MODEL = "behavioral",
     parameter integer N     = 32
 );
     import uvm_pkg::*;
     import logical_hvl_pkg::*;
 
     //-------------------------------------------------------------------------
-    // Local TestBench Signals
+    // UVM Test Bench Components (declared before module instances so
+    // intf.a / intf.b are visible to the DUT port connections below.)
     //-------------------------------------------------------------------------
-    wire LogicalAND_c;
-    wire LogicalEQ_c;
-    wire LogicalGT_c;
-    wire LogicalGTEQ_c;
-    wire LogicalLT_c;
-    wire LogicalLTEQ_c;
-    wire LogicalNEQ_c;
-    wire LogicalNOT_c;
-    wire LogicalOR_c;
-    
-    //-------------------------------------------------------------------------
-    // Module Instantiation
-    //-------------------------------------------------------------------------
-    LogicalAND  #(MODEL, N) u_LogicalAND  (intf.a, intf.b, LogicalAND_c);  // &&
-    LogicalEQ   #(MODEL, N) u_LogicalEQ   (intf.a, intf.b, LogicalEQ_c);   // ==
-    LogicalGT   #(MODEL, N) u_LogicalGT   (intf.a, intf.b, LogicalGT_c);   // >
-    LogicalGTEQ #(MODEL, N) u_LogicalGTEQ (intf.a, intf.b, LogicalGTEQ_c); // >=
-    LogicalLT   #(MODEL, N) u_LogicalLT   (intf.a, intf.b, LogicalLT_c);   // <
-    LogicalLTEQ #(MODEL, N) u_LogicalLTEQ (intf.a, intf.b, LogicalLTEQ_c); // <=
-    LogicalNEQ  #(MODEL, N) u_LogicalNEQ  (intf.a, intf.b, LogicalNEQ_c);  // !=
-    LogicalNOT  #(MODEL, N) u_LogicalNOT  (intf.a,         LogicalNOT_c);  // !
-    LogicalOR   #(MODEL, N) u_LogicalOR   (intf.a, intf.b, LogicalOR_c);   // ||
-
-    //-------------------------------------------------------------------------
-    // UVM Test Bench Components
-    //-------------------------------------------------------------------------    
-    logical_config    cfg;    //
+    logical_config    cfg;
     logical_interface intf(); // Interface to connect DUT to UVM test
 
     //-------------------------------------------------------------------------
+    // Local TestBench Signals — capture each operator's result so the mux
+    // below can pick the one matching DUT.
+    //-------------------------------------------------------------------------
+    wire logical_and_c;
+    wire logical_eq_c;
+    wire logical_gt_c;
+    wire logical_gteq_c;
+    wire logical_lt_c;
+    wire logical_lteq_c;
+    wire logical_neq_c;
+    wire logical_not_c;
+    wire logical_or_c;
+
+    //-------------------------------------------------------------------------
+    // DUT Instantiations. Modules take `n` then `model` (lowercase) and ports
+    // a/b/c; using named-arg parameter binding avoids the old positional
+    // bug where MODEL (string) was passed into n (integer).
+    //-------------------------------------------------------------------------
+    logical_and   #(.n(N), .model(MODEL)) u_logical_and   (.a(intf.a), .b(intf.b), .c(logical_and_c));   // &&
+    logical_eq    #(.n(N), .model(MODEL)) u_logical_eq    (.a(intf.a), .b(intf.b), .c(logical_eq_c));    // ==
+    logical_gt    #(.n(N), .model(MODEL)) u_logical_gt    (.a(intf.a), .b(intf.b), .c(logical_gt_c));    // >
+    logical_gteq  #(.n(N), .model(MODEL)) u_logical_gteq  (.a(intf.a), .b(intf.b), .c(logical_gteq_c));  // >=
+    logical_lt    #(.n(N), .model(MODEL)) u_logical_lt    (.a(intf.a), .b(intf.b), .c(logical_lt_c));    // <
+    logical_lteq  #(.n(N), .model(MODEL)) u_logical_lteq  (.a(intf.a), .b(intf.b), .c(logical_lteq_c));  // <=
+    logical_neq   #(.n(N), .model(MODEL)) u_logical_neq   (.a(intf.a), .b(intf.b), .c(logical_neq_c));   // !=
+    logical_not   #(.n(N), .model(MODEL)) u_logical_not   (.a(intf.a),             .c(logical_not_c));   // !
+    logical_or    #(.n(N), .model(MODEL)) u_logical_or    (.a(intf.a), .b(intf.b), .c(logical_or_c));    // ||
+
+    //-------------------------------------------------------------------------
     // UVM Test Start
-    //-------------------------------------------------------------------------    
+    //-------------------------------------------------------------------------
     initial begin
         // Create and Populate the Logical Configuration object
         cfg = new ("cfg");
-        cfg.DUT = DUT;
-        cfg.N = N;
+        cfg.dut = DUT;
+        cfg.n   = N;
 
-        uvm_config_db#(virtual logical_interface)::set(uvm_root::get ( ), "*", "intf", intf );
-        uvm_config_db#(logical_config)::set(uvm_root::get( ), "*", "cfg", cfg );
-        
-        run_test ( "logical_test" );
+        uvm_config_db#(virtual logical_interface)::set(uvm_root::get(), "*", "intf", intf);
+        uvm_config_db#(logical_config)         ::set(uvm_root::get(), "*", "cfg",  cfg );
+
+        run_test ("logical_test");
     end
 
     //-------------------------------------------------------------------------
     // Interface Connections
-    //-------------------------------------------------------------------------   
-    assign intf.c = (DUT == "LogicalAND")  ? LogicalAND_c  : // = a && b
-                    (DUT == "LogicalEQ")   ? LogicalEQ_c   : // = a == b
-                    (DUT == "LogicalGT")   ? LogicalGT_c   : // = a >  b
-                    (DUT == "LogicalGTEQ") ? LogicalGTEQ_c : // = a >= b
-                    (DUT == "LogicalLT")   ? LogicalLT_c   : // = a <  b
-                    (DUT == "LogicalLTEQ") ? LogicalLTEQ_c : // = a <= b
-                    (DUT == "LogicalNEQ")  ? LogicalNEQ_c  : // = a != a
-                    (DUT == "LogicalNOT")  ? LogicalNOT_c  : // = ! a
-                    (DUT == "LogicalOR")   ? LogicalOR_c   : // = a || b
+    //-------------------------------------------------------------------------
+    assign intf.c = (DUT == "logical_and")  ? logical_and_c  : // = a && b
+                    (DUT == "logical_eq")   ? logical_eq_c   : // = a == b
+                    (DUT == "logical_gt")   ? logical_gt_c   : // = a >  b
+                    (DUT == "logical_gteq") ? logical_gteq_c : // = a >= b
+                    (DUT == "logical_lt")   ? logical_lt_c   : // = a <  b
+                    (DUT == "logical_lteq") ? logical_lteq_c : // = a <= b
+                    (DUT == "logical_neq")  ? logical_neq_c  : // = a != b
+                    (DUT == "logical_not")  ? logical_not_c  : // = ! a
+                    (DUT == "logical_or")   ? logical_or_c   : // = a || b
                     1'b0;
 
     final begin : UVM_FINAL_REPORT
-        uvm_report_server svr = uvm_report_server::get_server();
-        int unsigned n_err = svr.get_severity_count(UVM_ERROR);
-        int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
+        // `automatic` so the initializers fire at block entry (final time),
+        // not pre-T0; the implicit-static default would capture stale values.
+        automatic uvm_report_server svr   = uvm_report_server::get_server();
+        automatic int unsigned      n_err = svr.get_severity_count(UVM_ERROR);
+        automatic int unsigned      n_fat = svr.get_severity_count(UVM_FATAL);
         $display("[logical_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
         if (n_err + n_fat == 0)
             $display("[logical_tb] SIMULATION PASS");
