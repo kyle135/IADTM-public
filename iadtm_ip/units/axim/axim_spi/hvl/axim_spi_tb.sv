@@ -129,7 +129,10 @@ module axim_spi_tb;
     logic [TOTAL_BITS-1:0] mosi_sr = '0;
     integer                mosi_edge_count = 0;
 
-    always_ff @(posedge spi_sclk) begin
+    // `always` (not `always_ff`) because the test sequence below resets
+    // mosi_edge_count to 0 between sub-tests; SV LRM forbids multi-drive
+    // of an always_ff'd signal and vopt-7061 trips on it.
+    always @(posedge spi_sclk) begin
         mosi_sr         <= {mosi_sr[TOTAL_BITS-2:0], spi_mosi};
         mosi_edge_count <= mosi_edge_count + 1;
     end
@@ -138,7 +141,9 @@ module axim_spi_tb;
     // CS observer: sticky one-hot snapshot, captured while busy.
     //-----------------------------------------------------------------------------------
     logic [NUM_CS-1:0] cs_observed = '1;
-    always_ff @(posedge clk) begin
+    // Same reasoning: the test sequence below resets cs_observed to '1
+    // between sub-tests, so this can't be always_ff.
+    always @(posedge clk) begin
         if (!rstn)               cs_observed <= '1;
         else if (spi_cs != '1)   cs_observed <= spi_cs; // grab the active pattern
     end
