@@ -18,7 +18,7 @@ export LOGICAL_MODELING               := \
     Structural
 
 export LOGICAL_TOPS                   := \
-    Logical
+    logical
 
 ALL_VERILOG_INCLUDE += \
     $(LOGICAL_DIRECTORY) \
@@ -80,4 +80,4 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
     $(LOGICAL_HVL_DIRECTORY)/interface/src/logical_interface.sv \
     $(LOGICAL_HVL_DIRECTORY)/logical_hvl_pkg.sv \
-    $(LOGICAL_HVL_DIRECTORY)/Logical_tb.sv
+    $(LOGICAL_HVL_DIRECTORY)/logical_tb.sv
