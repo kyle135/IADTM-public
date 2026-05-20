@@ -128,86 +128,44 @@ module axis_to_axim_dma
         .fifo_wdata         ( in_fifo_wdata        ), // [I][D] FIFO write data
         .fifo_wena          ( in_fifo_wena         ));// [O][1] FIFO write enable signal
 
-    // NOTE: Timing is crap on this part. So, I put in buffer stages to help with 
-    // timing. Feel free to remove the buffer stages if you want to optimize for area and
-    // avoid meeting timing. Cheers
-    FIFO_Write_Buffer
-    #(  //-------------------------------------//----------------------------------------
-        // Parameters                          // Descriptions
-        //-------------------------------------//----------------------------------------
-        .AXD            ( 64                ), // Data bus width in bits
-        .BUFFER_DEPTH   ( 2                 )) // Buffer depth (1 = single stage, 2 = double stage, etc.)
-    u_FIFO_Write_Buffer                        //----------------------------------------
-    (   //-------------------------------------//----------------------------------------
-        // Clock and Reset                     // Descriptions
-        //-------------------------------------//---------------------------------------
-        .clk            ( s_axis_clk        ), // [I][1] Clock signal
-        .rstn           ( s_axis_rstn       ), // [I][1] Reset signal (active-low)
-        //-------------------------------------//---------------------------------------
-        // Input FIFO Write Interface          // Descriptions
-        //-------------------------------------//---------------------------------------
-        .in_fifo_wena   ( in_fifo_wena      ), // [I][1] write enable
-        .in_fifo_wdata  ( in_fifo_wdata     ), // [I][D] write data
-        .in_fifo_full   ( in_fifo_full      ), // [I][1] full signal (buffered)
-        //-------------------------------------//---------------------------------------
-        // Output FIFO Write Interface         // Descriptions
-        //-------------------------------------//---------------------------------------
-        .out_fifo_wena  ( out_fifo_wena     ), // [O][1] write enable (buffered)
-        .out_fifo_wdata ( out_fifo_wdata    ), // [O][D] write data (buffered)
-        .out_fifo_full  ( out_fifo_full     ));// [O][1] full signal (buffered)
+    // The write/read buffer stages (FIFO_Write_Buffer / FIFO_Read_Buffer)
+    // that used to wrap the asynchronous FIFO for timing closure are gone
+    // from the IP tree; the DUT's own comment marked them optional. Pass
+    // straight through here. If timing closure on a real synthesis target
+    // calls for buffer pipelines again, reintroduce them at the in_/out_
+    // boundaries below — semantics unchanged.
+    assign out_fifo_wena  = in_fifo_wena;
+    assign out_fifo_wdata = in_fifo_wdata;
+    assign in_fifo_full   = out_fifo_full;
 
-    // AsynchronousFIFO_Xilinx_8192_64
-    AsynchronousFIFO
+    fifo_asynchronous
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .D                  ( AXD               ), // FIFO data bus width in bits
         .N                  ( AXSAMPLE          )) // FIFO depth in elements
-    u_AsynchronousFIFO                             //------------------------------------
+    u_fifo_asynchronous                            //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // FIFO Write Interface                    // Direction, size and descriptions
         //-----------------------------------------//------------------------------------
-        .wclk               ( s_axis_clk        ), // [I][1] AXI Stream clock
-        .wrstn              ( s_axis_rstn       ), // [I][1] AXI Stream reset (active low)
-        .wena               ( out_fifo_wena         ), // [O][1] FIFO write enable signal
-        .wdat               ( out_fifo_wdata        ), // [I][D] FIFO write data
-        .full               ( out_fifo_full         ), // [I][1] FIFO full signal
+        .i_wclk             ( s_axis_clk        ),
+        .i_wrst_n           ( s_axis_rstn       ),
+        .i_wena             ( out_fifo_wena     ),
+        .i_wdat             ( out_fifo_wdata    ),
+        .o_full             ( out_fifo_full     ),
         //-----------------------------------------//------------------------------------
         // FIFO Read Interface                     // Direction, size and descriptions
         //-----------------------------------------//------------------------------------
-        .rclk               ( m_axim_clk        ), // [I][1] AXI Memory Mapped clock
-        .rrstn              ( m_axim_rstn       ), // [I][1] AXI Memory Mapped reset (active low)
-        .rena               ( in_fifo_rena         ), // [I][1] FIFO read enable signal
-        .rdat               ( in_fifo_rdata        ), // [O][D] FIFO read data
-        .empty              ( in_fifo_empty        ));// [O][1] FIFO empty signal
+        .i_rclk             ( m_axim_clk        ),
+        .i_rrst_n           ( m_axim_rstn       ),
+        .i_rena             ( in_fifo_rena      ),
+        .o_rdat             ( in_fifo_rdata     ),
+        .o_empty            ( in_fifo_empty     ));
 
-    // NOTE: Timing is crap on this part. So, I put in buffer stages to help with 
-    // timing. Feel free to remove the buffer stages if you want to optimize for area and
-    // avoid meeting timing. Cheers
-    FIFO_Read_Buffer
-    #(  //-------------------------------------//----------------------------------------
-        // Parameters                          // Descriptions
-        //-------------------------------------//----------------------------------------
-        .AXD            ( 64                  ), // Data bus width in bits
-        .BUFFER_DEPTH   (  2                 )) // Buffer depth (1 = single stage, 2 = double stage, etc.)
-    u_FIFO_Read_Buffer                         //----------------------------------------
-    (   //-------------------------------------//----------------------------------------
-        // Clock and Reset                     // Direction, size and descriptions
-        //-------------------------------------//----------------------------------------
-        .clk            ( m_axim_clk        ), // [I][1] Clock signal
-        .rstn           ( m_axim_rstn       ), // [I][1] Reset signal (active-low)
-        //-------------------------------------//---------------------------------------
-        // Input FIFO Read Interface           // Direction, size and descriptions
-        //-------------------------------------//---------------------------------------
-        .in_fifo_rena   ( in_fifo_rena      ), // [O][1] Read enable (to upstream FIFO)
-        .in_fifo_rdata  ( in_fifo_rdata     ), // [O][D] FIFO read data (from upstream FIFO)
-        .in_fifo_empty  ( in_fifo_empty     ), // [O][1] FIFO empty signal (from upstream FIFO)
-        //-------------------------------------//---------------------------------------
-        // Output FIFO Read Interface          // Direction, size and descriptions
-        //-------------------------------------//---------------------------------------
-        .out_fifo_rena  ( out_fifo_rena     ), // [I][1] FIFO read enable (from downstream)
-        .out_fifo_rdata ( out_fifo_rdata    ), // [I][D] FIFO read data (buffered)
-        .out_fifo_empty ( out_fifo_empty    ));// [I][1] FIFO empty signal (buffered)
+    // Read-side passthrough (the optional FIFO_Read_Buffer is also gone).
+    assign in_fifo_rena    = out_fifo_rena;
+    assign out_fifo_rdata  = in_fifo_rdata;
+    assign out_fifo_empty  = in_fifo_empty;
 
     fifo_to_axim 
     #(  //------------------------------------------//-----------------------------------
