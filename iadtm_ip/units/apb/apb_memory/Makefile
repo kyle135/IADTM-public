@@ -15,6 +15,8 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := apb
 UNIT_NAME := apb_memory
 TOP_NAME := apb_memory
+ORFS_FRONTEND := slang
+ORFS_PRESERVE_MEMORIES := 1
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
@@ -27,7 +29,7 @@ VERILOG_INCLUDE := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 
-TOPS := APBSlaveMemory
+TOPS := apb_memory
 
 #------------------------------------------------------------------------------
 # Recipes
