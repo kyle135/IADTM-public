@@ -17,6 +17,7 @@ TOP_NAME                := ecc_memory
 # Memory unit: keep the inferred storage as $mem_v2 in §9.3 instead of
 # letting ORFS expand every bit to a discrete flop.
 ORFS_PRESERVE_MEMORIES  := 1
+ORFS_FRONTEND           := slang
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
