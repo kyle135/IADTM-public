@@ -4,7 +4,7 @@
 #                  Creative Commons Attribution 4.0 International.
 # Company:         It's All Digital To Me
 # Engineer:        Kyle D. Gilsdorf
-# Module Name:     APBSlaveMemoryFilelist.mk
+# Module Name:     apb_filelist.mk
 # Description:     
 # XXX_VERILOG_HDL_FILES: These are files that are required for synthesis and simulation
 # XXX_VERILOG_HVL_FILES: These are files that are required for simulation only
