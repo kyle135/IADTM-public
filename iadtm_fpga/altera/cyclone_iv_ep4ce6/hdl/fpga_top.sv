@@ -27,12 +27,14 @@
 //      Current state:
 //        - Port list and pin mapping FINAL.
 //        - Reset synchronizer real; LED[0] heartbeat real.
-//        - mips32_1x2 NUM_CORES=1 instance — i_ and d_ ports tied off
-//          (HRDATA=0, HREADY=1); p_ port WIRED via ahb_to_axim bridge
-//          to a 4-way AXI4-Lite demux at the peripheral window
-//          (0x1000_0000..0x1000_00FF).
+//        - mips32_1 single-core instance — i_ port tied off (HRDATA=0,
+//          HREADY=1); d_ port shared between (a) the peripheral subsystem
+//          via ahb_to_axim bridge for HADDR[31:16]==0x1000, and (b) a
+//          tie-off stub for everything else (TODO: SDRAM controller).
+//        - Bridge feeds a 4-way AXI4-Lite demux for the peripheral
+//          window (0x1000_0000..0x1000_00FF).
 //
-//      Peripheral window map (Arria 10 style, 64-byte slots):
+//      Peripheral window map (Arria 10 style, 64-byte slots, on d_ port):
 //          0x1000_0000 .. 0x1000_003F   axim_gpio       (slave 0)
 //          0x1000_0040 .. 0x1000_007F   axim_uart       (slave 1, TODO)
 //          0x1000_0080 .. 0x1000_00BF   axim_i2c bus 0  (slave 2, main)
@@ -42,7 +44,8 @@
 //        - axim_uart on slave 1 (uses s_axim_* full-AXI4 port naming —
 //          needs adaptation from AXI4-Lite bridge output).
 //        - PLL megafunction (cpu currently runs from raw 50 MHz pin).
-//        - Boot ROM on i_ port; SDRAM controller on d_ port.
+//        - Boot ROM on i_ port; SDRAM controller for the non-peripheral
+//          part of the d_ port address space.
 //        - 6 new IP units (ps2, ir, buzzer, sdram, lcd1602, 7-seg).
 //        - top_tb.sv rewrite.
 //---------------------------------------------------------------------------------------
@@ -159,28 +162,28 @@ module fpga_top (
         else             r_heartbeat <= r_heartbeat + 25'd1;
 
     //=================================================================================
-    // mips32_1x2 CPU — i_ and d_ tied off; p_ wired through to peripheral subsystem.
+    // mips32_1 CPU (single core) — i_ tied off; d_ shared between SDRAM tie-off
+    //                              and the peripheral subsystem via address decode.
     //=================================================================================
-    wire        w_cpu_i_HSEL,   w_cpu_d_HSEL,   w_cpu_p_HSEL;
-    wire        w_cpu_i_HWRITE, w_cpu_d_HWRITE, w_cpu_p_HWRITE;
-    wire [ 1:0] w_cpu_i_HTRANS, w_cpu_d_HTRANS, w_cpu_p_HTRANS;
-    wire [ 2:0] w_cpu_i_HSIZE,  w_cpu_d_HSIZE,  w_cpu_p_HSIZE;
-    wire [ 3:0] w_cpu_i_HPROT;
-    wire [31:0] w_cpu_i_HADDR,  w_cpu_d_HADDR,  w_cpu_p_HADDR;
-    wire [31:0] w_cpu_i_HWDATA, w_cpu_d_HWDATA, w_cpu_p_HWDATA;
-    wire [31:0] w_p_HRDATA;
-    wire        w_p_HREADY;
+    wire        w_cpu_i_HSEL,   w_cpu_d_HSEL;
+    wire        w_cpu_i_HWRITE, w_cpu_d_HWRITE;
+    wire [ 1:0] w_cpu_i_HTRANS, w_cpu_d_HTRANS;
+    wire [ 2:0] w_cpu_i_HSIZE,  w_cpu_d_HSIZE;
+    wire [ 3:0] w_cpu_i_HPROT,  w_cpu_d_HPROT;
+    wire [31:0] w_cpu_i_HADDR,  w_cpu_d_HADDR;
+    wire [31:0] w_cpu_i_HWDATA, w_cpu_d_HWDATA;
+    wire [31:0] w_d_HRDATA;     // driven by mux below
+    wire        w_d_HREADY;     // driven by mux below
 
-    wire [ 5:0] w_cpu_irq;   // assembled below from peripheral IRQs
+    wire [ 5:0] w_cpu_irq;      // assembled below from peripheral IRQs
 
-    mips32_1x2 #(
-        .NUM_CORES ( 1  ),
-        .A         ( 32 ),
-        .D         ( 32 ),
-        .O         ( 5  )
+    mips32_1 #(
+        .A       ( 32 ),
+        .D       ( 32 ),
+        .CORE_ID ( 0  )
     ) u_cpu (
-        .cpu_clk  ( w_cpu_clk      ),
-        .cpu_rstn ( w_cpu_rstn     ),
+        .clk      ( w_cpu_clk      ),
+        .rstn     ( w_cpu_rstn     ),
         // Instruction AHB-Lite
         .i_HSEL   ( w_cpu_i_HSEL   ),
         .i_HWRITE ( w_cpu_i_HWRITE ),
@@ -189,35 +192,35 @@ module fpga_top (
         .i_HPROT  ( w_cpu_i_HPROT  ),
         .i_HADDR  ( w_cpu_i_HADDR  ),
         .i_HWDATA ( w_cpu_i_HWDATA ),
-        .i_HRDATA ( 32'd0          ),  // TODO: boot_rom_ahb + SDRAM mux
+        .i_HRDATA ( 32'd0          ),  // TODO: boot_rom_ahb on i_ port
         .i_HREADY ( 1'b1           ),
-        // Data AHB-Lite
+        // Data AHB-Lite (peripherals + SDRAM stub via d_HRDATA/d_HREADY mux below)
         .d_HSEL   ( w_cpu_d_HSEL   ),
         .d_HWRITE ( w_cpu_d_HWRITE ),
         .d_HTRANS ( w_cpu_d_HTRANS ),
         .d_HSIZE  ( w_cpu_d_HSIZE  ),
+        .d_HPROT  ( w_cpu_d_HPROT  ),
         .d_HADDR  ( w_cpu_d_HADDR  ),
         .d_HWDATA ( w_cpu_d_HWDATA ),
-        .d_HRDATA ( 32'd0          ),  // TODO: SDRAM controller
-        .d_HREADY ( 1'b1           ),
-        // Peripheral AHB-Lite — WIRED through ahb_to_axim
-        .p_HSEL   ( w_cpu_p_HSEL   ),
-        .p_HWRITE ( w_cpu_p_HWRITE ),
-        .p_HTRANS ( w_cpu_p_HTRANS ),
-        .p_HSIZE  ( w_cpu_p_HSIZE  ),
-        .p_HADDR  ( w_cpu_p_HADDR  ),
-        .p_HWDATA ( w_cpu_p_HWDATA ),
-        .p_HRDATA ( w_p_HRDATA     ),
-        .p_HREADY ( w_p_HREADY     ),
+        .d_HRDATA ( w_d_HRDATA     ),
+        .d_HREADY ( w_d_HREADY     ),
         // Interrupts
         .hw_irq   ( w_cpu_irq      )
     );
 
     //=================================================================================
-    // AHB-Lite -> AXI4-Lite bridge under CPU's p_ port
+    // AHB-Lite -> AXI4-Lite bridge under CPU's d_ port (peripheral window only)
     //=================================================================================
-    // Peripheral window decode: 0x1000_xxxx (64 KB window, Arria 10 style)
-    wire w_periph_hsel = w_cpu_p_HSEL & (w_cpu_p_HADDR[31:16] == 16'h1000);
+    // Peripheral window decode: 0x1000_xxxx (64 KB window, Arria 10 style).
+    // Out-of-window d_ accesses (e.g. data RAM / SDRAM) get a "drop on the floor"
+    // response below (HRDATA=0, HREADY=1) — TODO replace with real SDRAM controller.
+    wire w_periph_hsel = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
+    wire w_bridge_HREADY;
+    wire [31:0] w_bridge_HRDATA;
+
+    // d_ port HRDATA / HREADY mux: peripheral window -> bridge; else stub.
+    assign w_d_HRDATA = w_periph_hsel ? w_bridge_HRDATA : 32'd0;
+    assign w_d_HREADY = w_periph_hsel ? w_bridge_HREADY : 1'b1;
 
     // Bridge -> 4-way AXI demux
     wire        w_axi_awvalid, w_axi_awready;
@@ -233,17 +236,17 @@ module fpga_top (
     wire [31:0] w_axi_rdata;
     wire [ 1:0] w_axi_rresp;
 
-    ahb_to_axim #( .A(32), .D(32) ) u_p_bridge (
+    ahb_to_axim #( .A(32), .D(32) ) u_d_bridge (
         .clk           ( w_cpu_clk      ),
         .rstn          ( w_cpu_rstn     ),
         .HSEL          ( w_periph_hsel  ),
-        .HWRITE        ( w_cpu_p_HWRITE ),
-        .HTRANS        ( w_cpu_p_HTRANS ),
-        .HSIZE         ( w_cpu_p_HSIZE  ),
-        .HADDR         ( w_cpu_p_HADDR  ),
-        .HWDATA        ( w_cpu_p_HWDATA ),
-        .HRDATA        ( w_p_HRDATA     ),
-        .HREADY        ( w_p_HREADY     ),
+        .HWRITE        ( w_cpu_d_HWRITE ),
+        .HTRANS        ( w_cpu_d_HTRANS ),
+        .HSIZE         ( w_cpu_d_HSIZE  ),
+        .HADDR         ( w_cpu_d_HADDR  ),
+        .HWDATA        ( w_cpu_d_HWDATA ),
+        .HRDATA        ( w_bridge_HRDATA),
+        .HREADY        ( w_bridge_HREADY),
         .m_axi_awvalid ( w_axi_awvalid  ),
         .m_axi_awready ( w_axi_awready  ),
         .m_axi_awaddr  ( w_axi_awaddr   ),
