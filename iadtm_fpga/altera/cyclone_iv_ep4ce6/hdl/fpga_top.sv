@@ -36,13 +36,11 @@
 //
 //      Peripheral window map (Arria 10 style, 64-byte slots, on d_ port):
 //          0x1000_0000 .. 0x1000_003F   axim_gpio       (slave 0)
-//          0x1000_0040 .. 0x1000_007F   axim_uart       (slave 1, TODO)
+//          0x1000_0040 .. 0x1000_007F   axim_uart       (slave 1)
 //          0x1000_0080 .. 0x1000_00BF   axim_i2c bus 0  (slave 2, main)
 //          0x1000_00C0 .. 0x1000_00FF   axim_i2c bus 1  (slave 3)
 //
 //      Still TODO:
-//        - axim_uart on slave 1 (uses s_axim_* full-AXI4 port naming —
-//          needs adaptation from AXI4-Lite bridge output).
 //        - PLL megafunction (cpu currently runs from raw 50 MHz pin).
 //        - Boot ROM on i_ port; SDRAM controller for the non-peripheral
 //          part of the d_ port address space.
@@ -269,7 +267,7 @@ module fpga_top (
     //=================================================================================
     // 4-way AXI4-Lite demux at peripheral window
     //   slot 0 (0x00) = axim_gpio       (LEDs + ckey)
-    //   slot 1 (0x40) = axim_uart       (TODO — different port naming)
+    //   slot 1 (0x40) = axim_uart       (uart_txd / uart_rxd via MAX3232)
     //   slot 2 (0x80) = axim_i2c bus 0  (main, i2c_scl/i2c_sda)
     //   slot 3 (0xC0) = axim_i2c bus 1  (scl/sda)
     // Slave select from HADDR[7:6] (bridge holds addr stable through the txn).
@@ -348,21 +346,61 @@ module fpga_top (
     );
 
     //=================================================================================
-    // SLAVE 1 — axim_uart  (TODO)
-    //   axim_uart uses s_axim_* prefix + full AXI4 (awlen/awsize/awburst/wlast),
-    //   different from the AXI4-Lite output of ahb_to_axim. Adaptation is its own
-    //   commit. For now: tie off this slot so the bridge sees no-response on writes
-    //   to 0x1000_0040..0x1000_007F (CPU will hang if it accesses this slot).
+    // SLAVE 1 — axim_uart (PIN_114 uart_txd / PIN_115 uart_rxd via MAX3232)
+    //
+    // axim_uart is a full-AXI4 slave (not AXI4-Lite), with burst signals
+    // (awlen/awsize/awburst, wlast, arlen/arsize/arburst, rlast). The bridge
+    // emits AXI4-Lite — equivalent to single-beat AXI4 with len=0. Drive the
+    // burst signals as constants:
+    //     awlen / arlen   = 0     (one beat)
+    //     awsize / arsize = 3'd2  (32-bit access, log2(4))
+    //     awburst/arburst = 2'b01 (INCR — value irrelevant for single beat)
+    //     wlast           = 1     (the only beat is the last beat)
+    //
+    // AXD overridden 64 -> 32 to match the bridge data width. CLK_FREQ
+    // overridden 100 MHz -> 50 MHz (current cpu_clk is the raw oscillator).
     //=================================================================================
-    assign w_s_awready[1] = 1'b0;
-    assign w_s_wready [1] = 1'b0;
-    assign w_s_arready[1] = 1'b0;
-    assign w_s_bvalid [1] = 1'b0;
-    assign w_s_rvalid [1] = 1'b0;
-    assign w_s_bresp  [1] = 2'b00;
-    assign w_s_rdata  [1] = 32'd0;
-    assign w_s_rresp  [1] = 2'b00;
-    assign uart_txd       = 1'b1;     // RS-232 mark idle
+    axim_uart #(
+        .CLK_FREQ ( 50_000_000 ),
+        .AXA      ( 32         ),
+        .AXD      ( 32         )
+    ) u_axim_uart (
+        .s_axim_clk     ( w_cpu_clk         ),
+        .s_axim_rstn    ( w_cpu_rstn        ),
+        // Write address — drive burst sigs from constants (Lite => single beat)
+        .s_axim_awaddr  ( w_axi_awaddr      ),
+        .s_axim_awlen   ( 8'd0              ),
+        .s_axim_awsize  ( 3'd2              ),
+        .s_axim_awburst ( 2'b01             ),
+        .s_axim_awvalid ( w_s_awvalid[1]    ),
+        .s_axim_awready ( w_s_awready[1]    ),
+        // Write data
+        .s_axim_wdata   ( w_axi_wdata       ),
+        .s_axim_wstrb   ( w_axi_wstrb       ),
+        .s_axim_wlast   ( 1'b1              ),
+        .s_axim_wvalid  ( w_s_wvalid[1]     ),
+        .s_axim_wready  ( w_s_wready[1]     ),
+        // Write response
+        .s_axim_bresp   ( w_s_bresp[1]      ),
+        .s_axim_bvalid  ( w_s_bvalid[1]     ),
+        .s_axim_bready  ( w_s_bready[1]     ),
+        // Read address
+        .s_axim_araddr  ( w_axi_araddr      ),
+        .s_axim_arlen   ( 8'd0              ),
+        .s_axim_arsize  ( 3'd2              ),
+        .s_axim_arburst ( 2'b01             ),
+        .s_axim_arvalid ( w_s_arvalid[1]    ),
+        .s_axim_arready ( w_s_arready[1]    ),
+        // Read data
+        .s_axim_rdata   ( w_s_rdata[1]      ),
+        .s_axim_rresp   ( w_s_rresp[1]      ),
+        .s_axim_rvalid  ( w_s_rvalid[1]     ),
+        .s_axim_rlast   ( /* unused */      ),
+        .s_axim_rready  ( w_s_rready[1]     ),
+        // UART pads
+        .TxD            ( uart_txd          ),
+        .RxD            ( uart_rxd          )
+    );
 
     //=================================================================================
     // SLAVE 2 — axim_i2c bus 0 (main; i2c_scl @ PIN_99 / i2c_sda @ PIN_98)
