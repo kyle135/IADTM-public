@@ -17,6 +17,7 @@ TOP_NAME                := fifo_asynchronous
 # This FIFO wraps a true_dual_port_memory: keep its storage as a $mem_v2
 # cell in §9.3 instead of letting ORFS expand every bit to a discrete flop.
 ORFS_PRESERVE_MEMORIES  := 1
+ORFS_FRONTEND           := slang
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/asynchronous_fifo_filelist.mk)

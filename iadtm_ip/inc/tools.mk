@@ -612,6 +612,17 @@ ORFS_LIBERTY      := $(firstword \
 # fine-grained passes manually, skipping `memory_map`.
 ORFS_PRESERVE_MEMORIES ?= 0
 
+# ORFS_FRONTEND: which Yosys SV reader to use.
+#   verilog  - native `read_verilog -sv` (default; fastest, but rejects
+#              `parameter string`, advanced packages, and other SV-2017
+#              constructs).
+#   slang    - the slang plugin shipped with ORFS Yosys
+#              (share/yosys/plugins/slang.so). Modern SV frontend; the
+#              right choice for units that lean on packages, structs,
+#              typed parameters, or interfaces. Set in the unit Makefile
+#              before including tools.mk.
+ORFS_FRONTEND ?= verilog
+
 .orfs.synth.timestamp: display_design_information
 	@if [ -z "$(ORFS_LIBERTY)" ]; then \
 		echo "[orfs_synth] ERROR: no .lib found under $(ORFS_PLATFORM_DIR)/lib" 1>&2; \
@@ -621,11 +632,15 @@ ORFS_PRESERVE_MEMORIES ?= 0
 	@echo "[orfs_synth] PLATFORM = $(ORFS_PLATFORM)"
 	@echo "[orfs_synth] LIBERTY  = $(ORFS_LIBERTY)"
 	@echo "[orfs_synth] YOSYS    = $(YOSYS)"
+	@echo "[orfs_synth] FRONTEND = $(ORFS_FRONTEND)"
 	@echo "[orfs_synth] PRESERVE_MEMORIES = $(ORFS_PRESERVE_MEMORIES)"
 	$(foreach top, $(TOPS), \
 		$(YOSYS) \
 			-q \
-			-p "read_verilog -sv $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)" \
+			$(if $(filter slang,$(ORFS_FRONTEND)),\
+			-p "plugin -i slang" \
+			-p "read_slang --top $(top) --single-unit -j $(shell nproc) $(ORFS_SLANG_OPTS) $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)",\
+			-p "read_verilog -sv $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)") \
 			-p "hierarchy -check -top $(top)" \
 			$(if $(filter 1,$(ORFS_PRESERVE_MEMORIES)),\
 			-p "synth -top $(top) -flatten -run :fine" \
