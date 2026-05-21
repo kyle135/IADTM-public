@@ -27,10 +27,10 @@ ALL_VERILOG_INCLUDE += \
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
 	$(APB_DIRECTORY)/hdl/apb_hdl_pkg.sv \
-	$(APBMEMORY_HDL_DIRECTORY)/apb_slave_memory.sv
+	$(APBMEMORY_HDL_DIRECTORY)/apb_memory.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(APB_DIRECTORY)/hvl/apb_hvl_pkg.sv \
 	$(APB_DIRECTORY)/hvl/interface/src/apb_interface.sv \
-	$(APBMEMORY_HVL_DIRECTORY)/apb_slave_memory_tb.sv
+	$(APBMEMORY_HVL_DIRECTORY)/apb_memory_tb.sv
