@@ -3,10 +3,10 @@
 //               licensed under Creative Commons Attribution 4.0 International.
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf
-// Module Name:  APBSlaveMemory_hdl_top
+// Module Name:  apb_memory_tb
 // Description:   HDL top for UVM Dual Top.
 //-----------------------------------------------------------------------------
-module apb_slave_memory_tb;
+module apb_memory_tb;
     import apb_hvl_pkg::*;
 
     parameter integer D = 32;
@@ -20,7 +20,7 @@ module apb_slave_memory_tb;
 
     apb_interface #(D, A, 1) u_APB_intf (pclk, presetn);
 
-    apb_slave_memory
+    apb_memory
     #(  //------------------------------//-------------------------------------
         // Parameter(s)                 // Description(s)
         //------------------------------//-------------------------------------
@@ -79,8 +79,8 @@ module apb_slave_memory_tb;
         test_done = 1'b0;
         u_APB_intf.initialize_outputs();    // Initialize outputs
         // VCD Dumping                      //-------------------------------------------
-        $dumpfile("apb_slave_memory.vcd");    // VCD file name
-        $dumpvars(0, apb_slave_memory_tb);    // Dump all variables in add_tb
+        $dumpfile("apb_memory.vcd");    // VCD file name
+        $dumpvars(0, apb_memory_tb);    // Dump all variables in add_tb
         $dumpon;                            // Turn on dumping
         // Test Sequence                    //-------------------------------------------
         fork
@@ -132,8 +132,8 @@ module apb_slave_memory_tb;
                 if (!test_done) $fatal(0, "Testbench timed out.");
             end : TIMEOUT
         join
-        $display("All apb_slave_memory tests PASSED");
+        $display("All apb_memory tests PASSED");
         $finish;
     end    
 
-endmodule : apb_slave_memory_tb
+endmodule : apb_memory_tb

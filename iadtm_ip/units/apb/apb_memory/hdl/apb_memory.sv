@@ -1,10 +1,10 @@
 //---------------------------------------------------------------------------------------
-// File        : apb_slave_memory.sv
+// File        : apb_memory.sv
 // Author      : Kyle D. Gilsdorf
 // Company     : It's All Digital To Me
 // License     : Creative Commons Attribution 4.0 International (c) 2018
 // Description :
-//   - apb_slave_memory is a parameterizable memory module for the AMBA APB bus.
+//   - apb_memory is a parameterizable memory module for the AMBA APB bus.
 //   - Supports configurable data width, depth, address width, and byte lanes.
 //   - Implements APB protocol state machine for read/write/idle/error handling.
 //   - Supports byte-wise write strobes and read-modify-write for partial writes.
@@ -22,7 +22,7 @@
 //   MEMINIT_FILE - Optional memory initialization file for SimpleMemory
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module apb_slave_memory
+module apb_memory
 #(  //----------------------------------//-----------------------------------------------
     // Parameter(s)                     // Description(s)
     //----------------------------------//-----------------------------------------------
@@ -98,7 +98,13 @@ module apb_slave_memory
             apb_slave_state <= APB_IDLE;
         end
         else begin
-
+            // Minimum-viable APB completer until the FSM below is fleshed out:
+            // hold ready high and never raise an error. The byte-merge RMW path
+            // above already produces single-cycle reads/writes consistent with
+            // this behavior.
+            pready          <= apb_ready_t'(APB_READY);
+            pslverr         <= apb_error_t'(APB_NO_ERROR);
+            apb_slave_state <= APB_IDLE;
         end
         //     case (apb_slave_state)
         //         APB_IDLE: begin
@@ -149,25 +155,30 @@ module apb_slave_memory
     //-------------------------------------------------------------------------
     // Module Instances
     //-------------------------------------------------------------------------
-    SimpleMemory
+    simple_dual_port_memory
     #(  //------------------------------//-------------------------------------
         // Parameters                   // Description(s)
         //------------------------------//-------------------------------------
-        .D            ( D            ), // The data path width in bits.
-        .N            ( N            ), // The number of elements in the RAM (must be a power of two).
-        .A            ( A            ), // The width, in bits, of the address for specifying the memory location to read or write
-        .MEMINIT_FILE ( MEMINIT_FILE )) // Optional memory initialization file
-    u_SimpleMemory                      //-------------------------------------
+        .D             ( D             ), // Data path width in bits.
+        .N             ( N             ), // Number of elements in the RAM (must be a power of two).
+        .SYNC_READ     ( 1'b0          ), // Combinational read to match the existing APB FSM skeleton.
+        .MEM_INIT_FILE ( MEMINIT_FILE  )) // Optional memory initialization file.
+    u_simple_dual_port_memory           //-------------------------------------
     (   //------------------------------//-------------------------------------
         // Port                         // Direction, Size & Description(s)
         //------------------------------//-------------------------------------
-        .clk          ( pclk        ), // [I][1] Core Clock
-        .rstn         ( presetn     ), // [I][1] Active-Low Reset
-        .addr         ( paddr       ), // [I][A] Address (used for both read and write)
-        .wena         ( pwren       ), // [I][1] Write Enable
-        .wdat         ( pwdata_strb ), // [I][D] Write Data
-        .rena         ( prden       ), // [I][1] Read Enable
-        .rdat         ( prdata      ));// [O][D] Read Data
+        .i_clk        ( pclk         ), // [I][1] Core Clock
+        .i_rstn       ( presetn      ), // [I][1] Active-Low Reset
+        // Write port: byte-merging is already done upstream into pwdata_strb,
+        // so present a whole-word write with i_wstrb tied to all-ones.
+        .i_wadr       ( paddr        ), // [I][$clog2(N)] Write Address
+        .i_wena       ( pwren        ), // [I][1] Write Enable
+        .i_wstrb      ( {B{1'b1}}    ), // [I][B] Per-byte strobes (all-ones: whole-word write)
+        .i_wdat       ( pwdata_strb  ), // [I][D] Write Data (already byte-merged)
+        // Read port: shares the APB address with the write port.
+        .i_radr       ( paddr        ), // [I][$clog2(N)] Read Address
+        .i_rena       ( prden        ), // [I][1] Read Enable
+        .o_rdat       ( prdata       ));// [O][D] Read Data
 
-endmodule : apb_slave_memory
+endmodule : apb_memory
 `default_nettype wire
