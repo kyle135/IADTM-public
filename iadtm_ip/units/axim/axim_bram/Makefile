@@ -29,6 +29,7 @@ RDL_REGBLOCK_ENABLE := 0
 # `synth -flatten` explode every bit into a discrete FF. Without this, the
 # §9.3 table reports ~131k flip-flops that are really the storage array.
 ORFS_PRESERVE_MEMORIES := 1
+ORFS_FRONTEND          := slang
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
