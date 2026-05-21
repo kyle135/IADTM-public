@@ -55,7 +55,7 @@ package tlb_hdl_pkg;
         logic [31:0] word;
         struct packed {
             logic        P;       // Probe failure  [31]
-            logic [17:0] RSRVD1;  // Reserved       [30:13]
+            logic [16:0] RSRVD1;  // Reserved       [30:14]
             logic [ 5:0] INDEX;   // TLB index      [13:8]
             logic [ 7:0] RSRVD2;  // Reserved       [7:0]
         } fields;

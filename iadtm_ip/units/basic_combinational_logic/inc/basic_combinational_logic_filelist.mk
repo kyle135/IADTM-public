@@ -15,6 +15,6 @@ BASICCOMBINATIONALLOGIC_HVL_DIRECTORY := $(abspath $(BASICCOMBINATIONALLOGIC_DIR
 
 
 include $(BASICCOMBINATIONALLOGIC_DIRECTORY)/bit_wise/inc/bit_wise_filelist.mk
-include $(BASICCOMBINATIONALLOGIC_DIRECTORY)/logical/inc/Logical_filelist.mk
-include $(BASICCOMBINATIONALLOGIC_DIRECTORY)/unary/inc/Unary_filelist.mk
+include $(BASICCOMBINATIONALLOGIC_DIRECTORY)/logical/inc/logical_filelist.mk
+include $(BASICCOMBINATIONALLOGIC_DIRECTORY)/unary/inc/unary_filelist.mk
 
