@@ -15,6 +15,7 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := axim
 UNIT_NAME  := axim_spi
 TOP_NAME   := axim_spi
+ORFS_FRONTEND          := slang
 #----------------------------------------------------------------------------------------
 # Unit-specific overrides for shared tools.mk recipes (must precede the include
 # so rule prereqs pick them up at read time).

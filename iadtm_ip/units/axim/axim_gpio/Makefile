@@ -15,6 +15,7 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := axim
 UNIT_NAME  := axim_gpio
 TOP_NAME   := axim_gpio
+ORFS_FRONTEND          := slang
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
