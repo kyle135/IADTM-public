@@ -14,6 +14,7 @@ IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := axim
 UNIT_NAME               := axim_fifo
 TOP_NAME                := axim_fifo
+ORFS_FRONTEND          := slang
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_fifo/inc/axim_fifo_filelist.mk)
