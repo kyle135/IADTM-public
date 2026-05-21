@@ -4,9 +4,9 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := display
 UNIT_NAME  := seven_segment
-TOP_NAME   := seg_display
+TOP_NAME   := seven_segment
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/seg_display_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/seven_segment_filelist.mk)
 TOPS              := $(TOP_NAME)
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
