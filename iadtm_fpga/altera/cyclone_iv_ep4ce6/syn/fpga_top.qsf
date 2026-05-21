@@ -1,73 +1,177 @@
-EP4CE6
-# Project-Wide Assignments
-# ========================
-set_global_assignment -name ORIGINAL_QUARTUS_VERSION 9.1
-set_global_assignment -name PROJECT_CREATION_TIME_DATE "10:37:10  MAY 7, 2009"
-set_global_assignment -name LAST_QUARTUS_VERSION "17.0.0 Standard Edition"
+# =============================================================================
+# fpga_top.qsf — rzrd Altera Cyclone IV E starter board (EP4CE6E22C8, TQFP-144)
+# Source: Quartus Pin Planner CSV (board owner export, 2021-03-03)
+#       + Heffernan VGA QSF for the VGA RGB/Sync pins
+# Notes:
+#   - Signal names are FPGA-perspective (uart_txd = FPGA-driven TX, uart_rxd =
+#     FPGA-received RX); CSV had these labelled from the MAX3232/PC perspective
+#     and were swapped here back to standard convention.
+#   - All single-ended I/O standard 2.5 V to match the board's bank rails.
+#   - JTAG pins (TCK/TDI/TDO/TMS) are Altera-reserved and not declared here.
+# =============================================================================
 
-set_global_assignment -name hdl/fpga_top.sv
+# ----- Project ---------------------------------------------------------------
+set_global_assignment -name FAMILY              "Cyclone IV E"
+set_global_assignment -name DEVICE              EP4CE6E22C8
+set_global_assignment -name DEVICE_FILTER_PIN_COUNT 144
+set_global_assignment -name DEVICE_FILTER_PACKAGE "ANY QFP"
+set_global_assignment -name DEVICE_FILTER_SPEED_GRADE 8
+set_global_assignment -name TOP_LEVEL_ENTITY    fpga_top
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION   "20.1.1"
+set_global_assignment -name LAST_QUARTUS_VERSION       "20.1.1 Lite Edition"
 
+# ----- Source files (relative to project dir = syn/) -------------------------
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
 
-#23
-    clk,       // 23
-# 25
-rst,       //
-
-# 98
-set_location_assignment PIN_G16 -to i2c_sda
-# 99
-set_location_assignment PIN_G15 -to i2c_scl
-# 101
-set_location_assignment PIN_F16 -to vga_hsync
-# 103
-set_location_assignment PIN_F15 -to vga_vsync
-# 104
-set_location_assignment PIN_B16 -to vga_b
-# 105
-set_location_assignment PIN_F14 -to vga_g
-# 106
-set_location_assignment PIN_C16 -to vga_r
-# 110
-set_location_assignment PIN_D12 -to beep
-# 112
-set_location_assignment PIN_A14 -to scl
-# 113
-set_location_assignment PIN_B14 -to sda
-# 114
-set_location_assignment PIN_E11 -to uart_txd
-# 115
-set_location_assignment PIN_E10 -to uart_rxd
-# 119
-set_location_assignment PIN_C11 -to ps_clock
-# 120
-set_location_assignment PIN_F10 -to ps_data
-
+# ----- Safety / unused pins --------------------------------------------------
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "2.5 V"
 
 # =============================================================================
-# LEDs
+# Pin assignments
 # =============================================================================
-87
-86
 
+# ----- Clocks and reset ------------------------------------------------------
+set_location_assignment PIN_23  -to clk         ;# 50 MHz on-board oscillator
+set_location_assignment PIN_25  -to rst_n       ;# Active-low push-button reset
+set_instance_assignment -name IO_STANDARD "2.5 V" -to clk
+set_instance_assignment -name IO_STANDARD "2.5 V" -to rst_n
 
+# ----- 4x user LEDs (active-low on rzrd V3.0; verify polarity in RTL) --------
+set_location_assignment PIN_87  -to leds[0]
+set_location_assignment PIN_86  -to leds[1]
+set_location_assignment PIN_85  -to leds[2]
+set_location_assignment PIN_84  -to leds[3]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to leds[*]
 
-set_location_assignment PIN_E11 -to leds[0]
-set_location_assignment PIN_E11 -to leds[1]
-# 85
-set_location_assignment PIN_E11 -to leds[2]
-# 84
-set_location_assignment PIN_E11 -to leds[3]
+# ----- 4x push-button keys (active-low) --------------------------------------
+set_location_assignment PIN_88  -to ckey[0]
+set_location_assignment PIN_89  -to ckey[1]
+set_location_assignment PIN_90  -to ckey[2]
+set_location_assignment PIN_91  -to ckey[3]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to ckey[*]
 
+# ----- 4-digit 7-segment display ---------------------------------------------
+set_location_assignment PIN_133 -to dig[0]
+set_location_assignment PIN_135 -to dig[1]
+set_location_assignment PIN_136 -to dig[2]
+set_location_assignment PIN_137 -to dig[3]
+set_location_assignment PIN_128 -to seg[0]
+set_location_assignment PIN_121 -to seg[1]
+set_location_assignment PIN_125 -to seg[2]
+set_location_assignment PIN_129 -to seg[3]
+set_location_assignment PIN_132 -to seg[4]
+set_location_assignment PIN_126 -to seg[5]
+set_location_assignment PIN_124 -to seg[6]
+set_location_assignment PIN_127 -to seg[7]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to dig[*]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to seg[*]
 
+# ----- Buzzer ----------------------------------------------------------------
+set_location_assignment PIN_110 -to beep
+set_instance_assignment -name IO_STANDARD "2.5 V" -to beep
 
+# ----- IR receiver -----------------------------------------------------------
+set_location_assignment PIN_100 -to ir
+set_instance_assignment -name IO_STANDARD "2.5 V" -to ir
 
+# ----- I2C bus 0 (main, PIN_99/98) -------------------------------------------
+set_location_assignment PIN_99  -to i2c_scl
+set_location_assignment PIN_98  -to i2c_sda
+set_instance_assignment -name IO_STANDARD "2.5 V" -to i2c_scl
+set_instance_assignment -name IO_STANDARD "2.5 V" -to i2c_sda
 
-    
-    //----------------------------//---------------------------------------------------------------
-    // Buzzer Pin number          // Descriptions
-    //----------------------------//---------------------------------------------------------------
-    output wire        beep,      // 110
-    //----------------------------//---------------------------------------------------------------
-    // Dial switch                // Descriptions
-    //----------------------//---------------------------------------------------------------------
-    input  wire [ 3:0] ckey,  // 
+# ----- I2C bus 1 (FPGA_SCL/SDA, PIN_112/113) ---------------------------------
+set_location_assignment PIN_112 -to scl
+set_location_assignment PIN_113 -to sda
+set_instance_assignment -name IO_STANDARD "2.5 V" -to scl
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sda
+
+# ----- UART (via MAX3232) ----------------------------------------------------
+set_location_assignment PIN_114 -to uart_txd    ;# FPGA TX (board labels UART_TXD)
+set_location_assignment PIN_115 -to uart_rxd    ;# FPGA RX (board labels UART_RXD)
+set_instance_assignment -name IO_STANDARD "2.5 V" -to uart_txd
+set_instance_assignment -name IO_STANDARD "2.5 V" -to uart_rxd
+
+# ----- PS/2 keyboard / mouse -------------------------------------------------
+set_location_assignment PIN_119 -to ps_clock
+set_location_assignment PIN_120 -to ps_data
+set_instance_assignment -name IO_STANDARD "2.5 V" -to ps_clock
+set_instance_assignment -name IO_STANDARD "2.5 V" -to ps_data
+
+# ----- VGA (3-bit RGB, 8 colors) — pins per board allocation table -----------
+set_location_assignment PIN_101 -to vga_hsync
+set_location_assignment PIN_103 -to vga_vsync
+set_location_assignment PIN_104 -to vga_b
+set_location_assignment PIN_105 -to vga_g
+set_location_assignment PIN_106 -to vga_r
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_hsync
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_vsync
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_r
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_g
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_b
+
+# ----- 16x2 character LCD (HD44780-compatible) -------------------------------
+set_location_assignment PIN_138 -to lcd_rw
+set_location_assignment PIN_141 -to lcd_rs
+set_location_assignment PIN_143 -to lcd_en
+set_location_assignment PIN_142 -to lcd_d[0]
+set_location_assignment PIN_1   -to lcd_d[1]
+set_location_assignment PIN_144 -to lcd_d[2]
+set_location_assignment PIN_3   -to lcd_d[3]
+set_location_assignment PIN_2   -to lcd_d[4]
+set_location_assignment PIN_10  -to lcd_d[5]
+set_location_assignment PIN_7   -to lcd_d[6]
+set_location_assignment PIN_11  -to lcd_d[7]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to lcd_rw
+set_instance_assignment -name IO_STANDARD "2.5 V" -to lcd_rs
+set_instance_assignment -name IO_STANDARD "2.5 V" -to lcd_en
+set_instance_assignment -name IO_STANDARD "2.5 V" -to lcd_d[*]
+
+# ----- SDRAM (HY57V641620 — 4M x 16 x 4 banks = 64 Mbit) ---------------------
+# Control
+set_location_assignment PIN_43  -to sd_clk
+set_location_assignment PIN_58  -to sd_cke
+set_location_assignment PIN_72  -to sd_cs_n
+set_location_assignment PIN_71  -to sd_ras_n
+set_location_assignment PIN_70  -to sd_cas_n
+set_location_assignment PIN_69  -to sd_we_n
+set_location_assignment PIN_42  -to sd_ldqm
+set_location_assignment PIN_55  -to sd_udqm
+# Bank select
+set_location_assignment PIN_73  -to sd_bs[0]
+set_location_assignment PIN_74  -to sd_bs[1]
+# Row/col address
+set_location_assignment PIN_76  -to sd_a[0]
+set_location_assignment PIN_77  -to sd_a[1]
+set_location_assignment PIN_80  -to sd_a[2]
+set_location_assignment PIN_83  -to sd_a[3]
+set_location_assignment PIN_68  -to sd_a[4]
+set_location_assignment PIN_67  -to sd_a[5]
+set_location_assignment PIN_66  -to sd_a[6]
+set_location_assignment PIN_65  -to sd_a[7]
+set_location_assignment PIN_64  -to sd_a[8]
+set_location_assignment PIN_60  -to sd_a[9]
+set_location_assignment PIN_75  -to sd_a[10]
+set_location_assignment PIN_59  -to sd_a[11]
+# Data
+set_location_assignment PIN_28  -to sd_dq[0]
+set_location_assignment PIN_30  -to sd_dq[1]
+set_location_assignment PIN_31  -to sd_dq[2]
+set_location_assignment PIN_32  -to sd_dq[3]
+set_location_assignment PIN_33  -to sd_dq[4]
+set_location_assignment PIN_34  -to sd_dq[5]
+set_location_assignment PIN_38  -to sd_dq[6]
+set_location_assignment PIN_39  -to sd_dq[7]
+set_location_assignment PIN_54  -to sd_dq[8]
+set_location_assignment PIN_53  -to sd_dq[9]
+set_location_assignment PIN_52  -to sd_dq[10]
+set_location_assignment PIN_51  -to sd_dq[11]
+set_location_assignment PIN_50  -to sd_dq[12]
+set_location_assignment PIN_49  -to sd_dq[13]
+set_location_assignment PIN_46  -to sd_dq[14]
+set_location_assignment PIN_44  -to sd_dq[15]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sd_*
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sd_a[*]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sd_bs[*]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sd_dq[*]
