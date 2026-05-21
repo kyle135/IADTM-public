@@ -8,7 +8,7 @@
 # Locate our damn selves.
 CURRENT_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
-IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../../..)
 COPROCESSOR_1_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 #----------------------------------------------------------------------------------------
 # Localism

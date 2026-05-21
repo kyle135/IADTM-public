@@ -38,7 +38,8 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
-	$(APB_DIRECTORY)/hdl/apb_hdl_pkg.sv
+	$(APB_DIRECTORY)/hdl/apb_hdl_pkg.sv \
+	$(APBMEMORYINTERFACE_HDL_DIRECTORY)/apb_memory_interface.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
