@@ -44,7 +44,7 @@
 //        - PLL megafunction (cpu currently runs from raw 50 MHz pin).
 //        - Boot ROM on i_ port; SDRAM controller for the non-peripheral
 //          part of the d_ port address space.
-//        - 6 new IP units (ps2, ir, buzzer, sdram, lcd1602, 7-seg).
+//        - 5 new IP units (ps2, ir, buzzer, sdram, lcd1602).
 //        - top_tb.sv rewrite.
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -500,11 +500,25 @@ module fpga_top (
     assign leds[3:1] = ~w_gpio_out[3:1];
 
     //=================================================================================
+    // 7-segment display — driven by the heartbeat counter slice for a visual
+    // "alive" indicator. value[15:0] = r_heartbeat[24:9] so the lower digits
+    // race (LSB toggles ~49 kHz) and the upper digit counts at ~1.5 Hz.
+    //=================================================================================
+    seven_segment #(
+        .CLK_HZ     ( 50_000_000          ),
+        .REFRESH_HZ ( 200                 )
+    ) u_seven_segment (
+        .clk        ( w_cpu_clk           ),
+        .rstn       ( w_cpu_rstn          ),
+        .value      ( r_heartbeat[24:9]   ),
+        .dp         ( 4'b0000             ),
+        .dig        ( dig                 ),
+        .seg        ( seg                 )
+    );
+
+    //=================================================================================
     // Safe tie-offs for the peripherals still pending IP (see TODO list at top)
     //=================================================================================
-    // 7-segment — all digits off, all segments off
-    assign dig = 4'b1111;
-    assign seg = 8'h00;
 
     // Buzzer — silent
     assign beep = 1'b0;
