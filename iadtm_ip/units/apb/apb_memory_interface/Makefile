@@ -1,13 +1,3 @@
-# Display resolved filelists for debugging
-display_files:
-	@echo "[VERILOG_INCLUDE]     $(VERILOG_INCLUDE)"
-	@echo "[VERILOG_HDL_FILES]   $(VERILOG_HDL_FILES)"
-	@echo "[VERILOG_HVL_FILES]   $(VERILOG_HVL_FILES)"
-	@echo "[C_INCLUDE]           $(C_INCLUDE)"
-	@echo "[C_FILES]             $(C_FILES)"
-	@echo "[UNIT_NAME]           $(UNIT_NAME)"
-	@echo "[TOPS]                $(TOPS)"
-	@echo "[TOP_NAME]            $(TOP_NAME)"
 #------------------------------------------------------------------------------
 # Licensing:    It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is
 #               licensed under Creative Commons Attribution 4.0 International.
@@ -34,6 +24,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := apb
 UNIT_NAME := apb_memory_interface
 TOP_NAME := apb_memory_interface
+ORFS_FRONTEND := slang
 #------------------------------------------------------------------------------
 # Include necessary files
 #------------------------------------------------------------------------------
@@ -124,7 +115,11 @@ yosys_apb_memory_interface:     $(SYN_DIR)/apb_memory_interface.json
 # Clean
 #------------------------------------------------------------------------------
 clean:
-	$(MAKE) -f APBMemoryInterface/Makefile clean
+	-rm -f .*.timestamp
+	-rm -rf work xsim.dir
+	-rm -f $(TOP_NAME)_tb
+	-rm -f *.vcd *.vcd.fst *.jou *.log *.pb *.wdb
+	-rm -f *.so transcript
 
 yosys_clean:
 	@rm -rf $(SYN_DIR)

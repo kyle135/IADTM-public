@@ -4,7 +4,7 @@
 #
 # Company:         It's All Digital To Me
 # Engineer:        Kyle D. Gilsdorf
-# Module Name:     APBSlaveMemoryFilelist.mk
+# Module Name:     apb/Makefile
 # Description:     
 #------------------------------------------------------------------------------
 # Define System Variables
