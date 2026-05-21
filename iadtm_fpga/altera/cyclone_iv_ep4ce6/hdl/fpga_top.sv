@@ -24,28 +24,27 @@
 //      Pinout: see syn/fpga_top.qsf — derived from the board owner's
 //      Pin Planner CSV + Heffernan reference (VGA pins).
 //
-//      Current state (scaffold):
-//        - Full board port list and pin mapping is FINAL.
-//        - Reset synchronizer is real.
-//        - LED[0] heartbeat is real (proves alive without CPU).
-//        - mips32_1x2 single-core instance is real; its AHB-Lite ports
-//          are TIED OFF (HRDATA=0, HREADY=1) — CPU runs but every load
-//          returns zero, every store is dropped.
-//        - All peripheral outputs tied to safe defaults (SDRAM disabled,
-//          LCD idle, VGA blank, 7-seg blank, buzzer silent).
+//      Current state:
+//        - Port list and pin mapping FINAL.
+//        - Reset synchronizer real; LED[0] heartbeat real.
+//        - mips32_1x2 NUM_CORES=1 instance — i_ and d_ ports tied off
+//          (HRDATA=0, HREADY=1); p_ port WIRED via ahb_to_axim bridge
+//          to a 4-way AXI4-Lite demux at the peripheral window
+//          (0x1000_0000..0x1000_00FF).
 //
-//      To do (next sessions):
-//        - PLL: replace clk passthrough with an Altera megafunction PLL.
-//        - AHB-Lite to AXI4-Lite bridge under the CPU's p_ port.
-//        - Address decoder + axim_gpio / axim_uart / axim_i2c x2 / axim_spi.
-//        - VGA: instantiate display/vga/vga_controller, take MSB of 10-bit
-//          RGB for the 3-bit board outputs.
-//        - New IP units (each in iadtm_ip/units/): ps2_controller,
-//          ir_decoder, buzzer_pwm, sdram_controller (HY57V641620),
-//          lcd1602_controller, seven_segment_display (general 4-digit).
-//        - boot_rom_ahb on the CPU's i_ port; SDRAM behind the d_ port.
-//        - top_tb.sv: rewrite (currently has PCIe content from a different
-//          board target).
+//      Peripheral window map (Arria 10 style, 64-byte slots):
+//          0x1000_0000 .. 0x1000_003F   axim_gpio       (slave 0)
+//          0x1000_0040 .. 0x1000_007F   axim_uart       (slave 1, TODO)
+//          0x1000_0080 .. 0x1000_00BF   axim_i2c bus 0  (slave 2, main)
+//          0x1000_00C0 .. 0x1000_00FF   axim_i2c bus 1  (slave 3)
+//
+//      Still TODO:
+//        - axim_uart on slave 1 (uses s_axim_* full-AXI4 port naming —
+//          needs adaptation from AXI4-Lite bridge output).
+//        - PLL megafunction (cpu currently runs from raw 50 MHz pin).
+//        - Boot ROM on i_ port; SDRAM controller on d_ port.
+//        - 6 new IP units (ps2, ir, buzzer, sdram, lcd1602, 7-seg).
+//        - top_tb.sv rewrite.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module fpga_top (
@@ -138,39 +137,30 @@ module fpga_top (
     inout  wire [15:0]  sd_dq          // 16-bit data bus                      | PIN_28/30/31/32/33/34/38/39/54/53/52/51/50/49/46/44
 );
 
-    //-----------------------------------------------------------------------------------
+    //=================================================================================
     // Clock / reset
-    //-----------------------------------------------------------------------------------
-    // TODO: replace clk passthrough with an Altera PLL megafunction. The on-board
-    // 50 MHz oscillator drives the CPU directly for now.
+    //=================================================================================
+    // TODO: replace clk passthrough with an Altera PLL megafunction.
     wire        w_cpu_clk = clk;
 
-    // 2-FF reset synchronizer (releases synchronously into the cpu_clk domain).
     reg  [1:0]  r_rst_n_sync = 2'b00;
     always_ff @(posedge w_cpu_clk or negedge rst_n)
         if (!rst_n) r_rst_n_sync <= 2'b00;
         else        r_rst_n_sync <= {r_rst_n_sync[0], 1'b1};
-
     wire        w_cpu_rstn = r_rst_n_sync[1];
 
-    //-----------------------------------------------------------------------------------
+    //=================================================================================
     // Heartbeat — proves the board is alive without depending on CPU/IP
-    //-----------------------------------------------------------------------------------
+    //=================================================================================
     // 50 MHz / 2^25 ≈ 1.49 Hz on/off → ~0.75 Hz visible blink.
     reg  [24:0] r_heartbeat = 25'd0;
     always_ff @(posedge w_cpu_clk or negedge w_cpu_rstn)
         if (!w_cpu_rstn) r_heartbeat <= 25'd0;
         else             r_heartbeat <= r_heartbeat + 25'd1;
 
-    //-----------------------------------------------------------------------------------
-    // mips32_1x2 (NUM_CORES=1) — AHB-Lite I-bus, D-bus, P-bus all TIED OFF
-    //-----------------------------------------------------------------------------------
-    // The CPU is instantiated so synthesis sees the whole complex (the entire
-    // point of "compile-clean for size" on this board). All three AHB ports
-    // return HRDATA=0 and HREADY=1 — the core runs but every load returns
-    // zero. Replace these tie-offs with a real I-bus boot ROM, D-bus SDRAM,
-    // and P-bus peripheral subsystem in subsequent passes.
-    /* verilator lint_off PINCONNECTEMPTY */
+    //=================================================================================
+    // mips32_1x2 CPU — i_ and d_ tied off; p_ wired through to peripheral subsystem.
+    //=================================================================================
     wire        w_cpu_i_HSEL,   w_cpu_d_HSEL,   w_cpu_p_HSEL;
     wire        w_cpu_i_HWRITE, w_cpu_d_HWRITE, w_cpu_p_HWRITE;
     wire [ 1:0] w_cpu_i_HTRANS, w_cpu_d_HTRANS, w_cpu_p_HTRANS;
@@ -178,6 +168,10 @@ module fpga_top (
     wire [ 3:0] w_cpu_i_HPROT;
     wire [31:0] w_cpu_i_HADDR,  w_cpu_d_HADDR,  w_cpu_p_HADDR;
     wire [31:0] w_cpu_i_HWDATA, w_cpu_d_HWDATA, w_cpu_p_HWDATA;
+    wire [31:0] w_p_HRDATA;
+    wire        w_p_HREADY;
+
+    wire [ 5:0] w_cpu_irq;   // assembled below from peripheral IRQs
 
     mips32_1x2 #(
         .NUM_CORES ( 1  ),
@@ -206,66 +200,288 @@ module fpga_top (
         .d_HWDATA ( w_cpu_d_HWDATA ),
         .d_HRDATA ( 32'd0          ),  // TODO: SDRAM controller
         .d_HREADY ( 1'b1           ),
-        // Peripheral AHB-Lite
+        // Peripheral AHB-Lite — WIRED through ahb_to_axim
         .p_HSEL   ( w_cpu_p_HSEL   ),
         .p_HWRITE ( w_cpu_p_HWRITE ),
         .p_HTRANS ( w_cpu_p_HTRANS ),
         .p_HSIZE  ( w_cpu_p_HSIZE  ),
         .p_HADDR  ( w_cpu_p_HADDR  ),
         .p_HWDATA ( w_cpu_p_HWDATA ),
-        .p_HRDATA ( 32'd0          ),  // TODO: AHB-to-AXI4-Lite bridge + axim_*
-        .p_HREADY ( 1'b1           ),
+        .p_HRDATA ( w_p_HRDATA     ),
+        .p_HREADY ( w_p_HREADY     ),
         // Interrupts
-        .hw_irq   ( 6'd0           )   // TODO: uart_irq, timer_irq, etc.
+        .hw_irq   ( w_cpu_irq      )
     );
-    /* verilator lint_on PINCONNECTEMPTY */
 
-    //-----------------------------------------------------------------------------------
-    // LEDs — active-low. LED[0] = heartbeat; LED[3:1] = TODO (driven by GPIO later)
-    //-----------------------------------------------------------------------------------
-    assign leds[0]   = ~r_heartbeat[24];  // ~0.75 Hz blink
-    assign leds[3:1] = 3'b111;            // active-low: off until GPIO drives them
+    //=================================================================================
+    // AHB-Lite -> AXI4-Lite bridge under CPU's p_ port
+    //=================================================================================
+    // Peripheral window decode: 0x1000_xxxx (64 KB window, Arria 10 style)
+    wire w_periph_hsel = w_cpu_p_HSEL & (w_cpu_p_HADDR[31:16] == 16'h1000);
 
-    //-----------------------------------------------------------------------------------
-    // Safe tie-offs for all other peripherals (replace with real IP in later passes)
-    //-----------------------------------------------------------------------------------
-    // 7-segment — all digits off (active-low digit select), all segments off
-    // TODO: instantiate seven_segment_display (new general 4-digit driver)
+    // Bridge -> 4-way AXI demux
+    wire        w_axi_awvalid, w_axi_awready;
+    wire [31:0] w_axi_awaddr;
+    wire        w_axi_wvalid,  w_axi_wready;
+    wire [31:0] w_axi_wdata;
+    wire [ 3:0] w_axi_wstrb;
+    wire        w_axi_bvalid,  w_axi_bready;
+    wire [ 1:0] w_axi_bresp;
+    wire        w_axi_arvalid, w_axi_arready;
+    wire [31:0] w_axi_araddr;
+    wire        w_axi_rvalid,  w_axi_rready;
+    wire [31:0] w_axi_rdata;
+    wire [ 1:0] w_axi_rresp;
+
+    ahb_to_axim #( .A(32), .D(32) ) u_p_bridge (
+        .clk           ( w_cpu_clk      ),
+        .rstn          ( w_cpu_rstn     ),
+        .HSEL          ( w_periph_hsel  ),
+        .HWRITE        ( w_cpu_p_HWRITE ),
+        .HTRANS        ( w_cpu_p_HTRANS ),
+        .HSIZE         ( w_cpu_p_HSIZE  ),
+        .HADDR         ( w_cpu_p_HADDR  ),
+        .HWDATA        ( w_cpu_p_HWDATA ),
+        .HRDATA        ( w_p_HRDATA     ),
+        .HREADY        ( w_p_HREADY     ),
+        .m_axi_awvalid ( w_axi_awvalid  ),
+        .m_axi_awready ( w_axi_awready  ),
+        .m_axi_awaddr  ( w_axi_awaddr   ),
+        .m_axi_wvalid  ( w_axi_wvalid   ),
+        .m_axi_wready  ( w_axi_wready   ),
+        .m_axi_wdata   ( w_axi_wdata    ),
+        .m_axi_wstrb   ( w_axi_wstrb    ),
+        .m_axi_bvalid  ( w_axi_bvalid   ),
+        .m_axi_bready  ( w_axi_bready   ),
+        .m_axi_bresp   ( w_axi_bresp    ),
+        .m_axi_arvalid ( w_axi_arvalid  ),
+        .m_axi_arready ( w_axi_arready  ),
+        .m_axi_araddr  ( w_axi_araddr   ),
+        .m_axi_rvalid  ( w_axi_rvalid   ),
+        .m_axi_rready  ( w_axi_rready   ),
+        .m_axi_rdata   ( w_axi_rdata    ),
+        .m_axi_rresp   ( w_axi_rresp    )
+    );
+
+    //=================================================================================
+    // 4-way AXI4-Lite demux at peripheral window
+    //   slot 0 (0x00) = axim_gpio       (LEDs + ckey)
+    //   slot 1 (0x40) = axim_uart       (TODO — different port naming)
+    //   slot 2 (0x80) = axim_i2c bus 0  (main, i2c_scl/i2c_sda)
+    //   slot 3 (0xC0) = axim_i2c bus 1  (scl/sda)
+    // Slave select from HADDR[7:6] (bridge holds addr stable through the txn).
+    //=================================================================================
+    wire [1:0] w_slv_idx = w_axi_awaddr[7:6];
+    wire [3:0] w_slv_sel = { w_slv_idx == 2'd3,
+                              w_slv_idx == 2'd2,
+                              w_slv_idx == 2'd1,
+                              w_slv_idx == 2'd0 };
+
+    // Per-slave AXI fanin/out wires
+    wire [3:0] w_s_awvalid, w_s_wvalid, w_s_arvalid;
+    wire [3:0] w_s_awready, w_s_wready, w_s_arready;
+    wire [3:0] w_s_bvalid,  w_s_rvalid;
+    wire [3:0] w_s_bready,  w_s_rready;
+    wire [1:0] w_s_bresp [3:0];
+    wire [1:0] w_s_rresp [3:0];
+    wire [31:0] w_s_rdata [3:0];
+
+    // Fanout: VALID + READY gated by slave select
+    assign w_s_awvalid = {4{w_axi_awvalid}} & w_slv_sel;
+    assign w_s_wvalid  = {4{w_axi_wvalid }} & w_slv_sel;
+    assign w_s_arvalid = {4{w_axi_arvalid}} & w_slv_sel;
+    assign w_s_bready  = {4{w_axi_bready }} & w_slv_sel;
+    assign w_s_rready  = {4{w_axi_rready }} & w_slv_sel;
+
+    // Mux back to bridge: only the selected slave's response matters (others zero)
+    assign w_axi_awready = |(w_s_awready & w_slv_sel);
+    assign w_axi_wready  = |(w_s_wready  & w_slv_sel);
+    assign w_axi_arready = |(w_s_arready & w_slv_sel);
+    assign w_axi_bvalid  = |(w_s_bvalid  & w_slv_sel);
+    assign w_axi_rvalid  = |(w_s_rvalid  & w_slv_sel);
+    assign w_axi_bresp   = w_s_bresp[w_slv_idx];
+    assign w_axi_rdata   = w_s_rdata[w_slv_idx];
+    assign w_axi_rresp   = w_s_rresp[w_slv_idx];
+
+    //=================================================================================
+    // SLAVE 0 — axim_gpio (LEDs[3:0] + ckey[3:0])
+    //   GPIO pin layout:
+    //     gpio_out[3:0] -> LEDs[3:0] (active-low at pad; XOR-inverted below)
+    //     gpio_in [7:4] <- ckey[3:0] (active-low at pad; raw — software inverts)
+    //   Software must program OUTPUT_ENABLE[3:0] = 1 to enable LED drive.
+    //=================================================================================
+    wire [7:0] w_gpio_out;
+    wire [7:0] w_gpio_oe;
+    wire [7:0] w_gpio_in = { ckey, 4'd0 };
+
+    axim_gpio #(
+        .N          ( 8 ),
+        .A          ( 32 ),
+        .D          ( 32 ),
+        .SYNC_INPUT ( 1 )
+    ) u_axim_gpio (
+        .i_clk           ( w_cpu_clk        ),
+        .i_rstn          ( w_cpu_rstn       ),
+        .i_s_axi_awvalid ( w_s_awvalid[0]   ),
+        .o_s_axi_awready ( w_s_awready[0]   ),
+        .i_s_axi_awaddr  ( w_axi_awaddr     ),
+        .i_s_axi_wvalid  ( w_s_wvalid[0]    ),
+        .o_s_axi_wready  ( w_s_wready[0]    ),
+        .i_s_axi_wdata   ( w_axi_wdata      ),
+        .i_s_axi_wstrb   ( w_axi_wstrb      ),
+        .o_s_axi_bvalid  ( w_s_bvalid[0]    ),
+        .i_s_axi_bready  ( w_s_bready[0]    ),
+        .o_s_axi_bresp   ( w_s_bresp[0]     ),
+        .i_s_axi_arvalid ( w_s_arvalid[0]   ),
+        .o_s_axi_arready ( w_s_arready[0]   ),
+        .i_s_axi_araddr  ( w_axi_araddr     ),
+        .o_s_axi_rvalid  ( w_s_rvalid[0]    ),
+        .i_s_axi_rready  ( w_s_rready[0]    ),
+        .o_s_axi_rdata   ( w_s_rdata[0]     ),
+        .o_s_axi_rresp   ( w_s_rresp[0]     ),
+        .i_gpio_in       ( w_gpio_in        ),
+        .o_gpio_out      ( w_gpio_out       ),
+        .o_gpio_oe       ( w_gpio_oe        )
+    );
+
+    //=================================================================================
+    // SLAVE 1 — axim_uart  (TODO)
+    //   axim_uart uses s_axim_* prefix + full AXI4 (awlen/awsize/awburst/wlast),
+    //   different from the AXI4-Lite output of ahb_to_axim. Adaptation is its own
+    //   commit. For now: tie off this slot so the bridge sees no-response on writes
+    //   to 0x1000_0040..0x1000_007F (CPU will hang if it accesses this slot).
+    //=================================================================================
+    assign w_s_awready[1] = 1'b0;
+    assign w_s_wready [1] = 1'b0;
+    assign w_s_arready[1] = 1'b0;
+    assign w_s_bvalid [1] = 1'b0;
+    assign w_s_rvalid [1] = 1'b0;
+    assign w_s_bresp  [1] = 2'b00;
+    assign w_s_rdata  [1] = 32'd0;
+    assign w_s_rresp  [1] = 2'b00;
+    assign uart_txd       = 1'b1;     // RS-232 mark idle
+
+    //=================================================================================
+    // SLAVE 2 — axim_i2c bus 0 (main; i2c_scl @ PIN_99 / i2c_sda @ PIN_98)
+    //=================================================================================
+    wire w_i2c0_irq;
+
+    axim_i2c #(
+        .A            ( 32 ),
+        .D            ( 32 ),
+        .SCL_DIV      ( 250 ),  // 50 MHz / (2 * 250) = 100 kHz standard mode
+        .STRETCH_TO   ( 1024 ),
+        .FIFO_DEPTH   ( 16 )
+    ) u_axim_i2c0 (
+        .i_clk              ( w_cpu_clk        ),
+        .i_rstn             ( w_cpu_rstn       ),
+        .i_s_axi_awvalid    ( w_s_awvalid[2]   ),
+        .o_s_axi_awready    ( w_s_awready[2]   ),
+        .i_s_axi_awaddr     ( w_axi_awaddr     ),
+        .i_s_axi_wvalid     ( w_s_wvalid[2]    ),
+        .o_s_axi_wready     ( w_s_wready[2]    ),
+        .i_s_axi_wdata      ( w_axi_wdata      ),
+        .i_s_axi_wstrb      ( w_axi_wstrb      ),
+        .o_s_axi_bvalid     ( w_s_bvalid[2]    ),
+        .i_s_axi_bready     ( w_s_bready[2]    ),
+        .o_s_axi_bresp      ( w_s_bresp[2]     ),
+        .i_s_axi_arvalid    ( w_s_arvalid[2]   ),
+        .o_s_axi_arready    ( w_s_arready[2]   ),
+        .i_s_axi_araddr     ( w_axi_araddr     ),
+        .o_s_axi_rvalid     ( w_s_rvalid[2]    ),
+        .i_s_axi_rready     ( w_s_rready[2]    ),
+        .o_s_axi_rdata      ( w_s_rdata[2]     ),
+        .o_s_axi_rresp      ( w_s_rresp[2]     ),
+        .io_scl             ( i2c_scl          ),
+        .io_sda             ( i2c_sda          ),
+        // AXI-Stream sideband — unused (tied off)
+        .i_s_axis_tx_tvalid ( 1'b0             ),
+        .o_s_axis_tx_tready ( /* unused */     ),
+        .i_s_axis_tx_tdata  ( 8'd0             ),
+        .o_m_axis_rx_tvalid ( /* unused */     ),
+        .i_m_axis_rx_tready ( 1'b1             ),
+        .o_m_axis_rx_tdata  ( /* unused */     ),
+        .o_irq              ( w_i2c0_irq       )
+    );
+
+    //=================================================================================
+    // SLAVE 3 — axim_i2c bus 1 (scl @ PIN_112 / sda @ PIN_113)
+    //=================================================================================
+    wire w_i2c1_irq;
+
+    axim_i2c #(
+        .A            ( 32 ),
+        .D            ( 32 ),
+        .SCL_DIV      ( 250 ),
+        .STRETCH_TO   ( 1024 ),
+        .FIFO_DEPTH   ( 16 )
+    ) u_axim_i2c1 (
+        .i_clk              ( w_cpu_clk        ),
+        .i_rstn             ( w_cpu_rstn       ),
+        .i_s_axi_awvalid    ( w_s_awvalid[3]   ),
+        .o_s_axi_awready    ( w_s_awready[3]   ),
+        .i_s_axi_awaddr     ( w_axi_awaddr     ),
+        .i_s_axi_wvalid     ( w_s_wvalid[3]    ),
+        .o_s_axi_wready     ( w_s_wready[3]    ),
+        .i_s_axi_wdata      ( w_axi_wdata      ),
+        .i_s_axi_wstrb      ( w_axi_wstrb      ),
+        .o_s_axi_bvalid     ( w_s_bvalid[3]    ),
+        .i_s_axi_bready     ( w_s_bready[3]    ),
+        .o_s_axi_bresp      ( w_s_bresp[3]     ),
+        .i_s_axi_arvalid    ( w_s_arvalid[3]   ),
+        .o_s_axi_arready    ( w_s_arready[3]   ),
+        .i_s_axi_araddr     ( w_axi_araddr     ),
+        .o_s_axi_rvalid     ( w_s_rvalid[3]    ),
+        .i_s_axi_rready     ( w_s_rready[3]    ),
+        .o_s_axi_rdata      ( w_s_rdata[3]     ),
+        .o_s_axi_rresp      ( w_s_rresp[3]     ),
+        .io_scl             ( scl              ),
+        .io_sda             ( sda              ),
+        // AXI-Stream sideband — unused
+        .i_s_axis_tx_tvalid ( 1'b0             ),
+        .o_s_axis_tx_tready ( /* unused */     ),
+        .i_s_axis_tx_tdata  ( 8'd0             ),
+        .o_m_axis_rx_tvalid ( /* unused */     ),
+        .i_m_axis_rx_tready ( 1'b1             ),
+        .o_m_axis_rx_tdata  ( /* unused */     ),
+        .o_irq              ( w_i2c1_irq       )
+    );
+
+    //=================================================================================
+    // CPU interrupt assembly: HW0=i2c0, HW1=i2c1, others=0
+    //=================================================================================
+    assign w_cpu_irq = { 4'd0, w_i2c1_irq, w_i2c0_irq };
+
+    //=================================================================================
+    // LEDs — active-low. LED[0] = heartbeat; LED[3:1] = axim_gpio outputs.
+    //=================================================================================
+    assign leds[0]   = ~r_heartbeat[24];
+    assign leds[3:1] = ~w_gpio_out[3:1];
+
+    //=================================================================================
+    // Safe tie-offs for the peripherals still pending IP (see TODO list at top)
+    //=================================================================================
+    // 7-segment — all digits off, all segments off
     assign dig = 4'b1111;
     assign seg = 8'h00;
 
     // Buzzer — silent
-    // TODO: instantiate buzzer_pwm
     assign beep = 1'b0;
 
-    // I2C buses — both released (open-drain high-Z lets pull-ups idle the lines)
-    // TODO: instantiate axim_i2c x2 behind AHB-to-AXI bridge
-    assign i2c_scl = 1'bz;
-    assign i2c_sda = 1'bz;
-    assign scl     = 1'bz;
-    assign sda     = 1'bz;
-
-    // UART — TX idles high (RS-232 mark); RX is an input
-    // TODO: instantiate axim_uart behind AHB-to-AXI bridge
-    assign uart_txd = 1'b1;
-
-    // VGA — blank screen (active-low sync pulses idle high; RGB at 0)
-    // TODO: instantiate display/vga/vga_controller and drive 1-bit RGB from MSBs
+    // VGA — blank screen
     assign vga_hsync = 1'b1;
     assign vga_vsync = 1'b1;
     assign vga_r     = 1'b0;
     assign vga_g     = 1'b0;
     assign vga_b     = 1'b0;
 
-    // LCD — disabled (E low, RW=1 read-mode so we never drive D[7:0] toward the panel)
-    // TODO: instantiate lcd1602_controller
+    // LCD — disabled
     assign lcd_rw = 1'b1;
     assign lcd_rs = 1'b0;
     assign lcd_en = 1'b0;
     assign lcd_d  = 8'h00;
 
-    // SDRAM — held in disable/standby (CKE low keeps device idle; all commands NOP)
-    // TODO: instantiate sdram_controller (HY57V641620: 4M x 16 x 4 banks)
+    // SDRAM — held in disable/standby
     assign sd_clk   = 1'b0;
     assign sd_cke   = 1'b0;
     assign sd_cs_n  = 1'b1;
