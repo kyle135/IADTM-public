@@ -1,0 +1,231 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (kyle.gilsdorf@e-space.com)
+//  File:        ahb_to_axim.sv
+//  Module:      ahb_to_axim
+//  Description:
+//      AHB-Lite slave -> AXI4-Lite master protocol bridge. One AHB master upstream
+//      (typically a CPU's peripheral port), one AXI4-Lite master downstream (typically
+//      feeding an address decoder / crossbar to the axim_* peripheral family).
+//
+//      AHB slave side:
+//          - Standard 2-phase pipeline (address phase, data phase).
+//          - Detects start-of-transaction with HSEL & HTRANS[1] in the address phase.
+//          - HREADY is held LOW while the corresponding AXI handshake is in flight,
+//            HIGH otherwise (single-cycle access when downstream is not stalled).
+//          - HSIZE 0/1/2 (byte / halfword / word) is decoded into WSTRB.
+//          - HPROT/HRESP are not used (the upstream CPU port doesn't expose HRESP);
+//            AXI BRESP/RRESP error responses currently complete the AHB transfer
+//            normally — the read mux still returns RDATA, but no AHB error is raised.
+//
+//      AXI4-Lite master side:
+//          - AW and W are driven together (typical for AXI4-Lite write):
+//            both VALIDs go high on the same cycle and stay until both READYs seen.
+//          - B is captured one cycle later, completing the write.
+//          - AR -> R for reads, with RDATA latched and forwarded to HRDATA.
+//          - AWPROT/ARPROT not driven (AXI4-Lite optional, axim_* slaves ignore).
+//          - WSTRB derived from HSIZE + HADDR[1:0]:
+//                HSIZE=0 (byte)     -> one strobe bit set based on HADDR[1:0]
+//                HSIZE=1 (halfword) -> two strobe bits set based on HADDR[1]
+//                HSIZE=2 (word)     -> all D/8 strobe bits set
+//
+//      Bridging policy:
+//          - Reads and writes are mutually exclusive (the AHB master never has
+//            simultaneous read+write in flight), so a single FSM serializes the
+//            AXI side.
+//          - The bridge does NOT pipeline back-to-back AHB transactions through
+//            AXI; one AHB beat = one AXI transaction = one HREADY pulse.
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module ahb_to_axim
+#(  //--------------------------------------------//-----------------------------------
+    // Parameters                                 // Descriptions
+    //--------------------------------------------//-----------------------------------
+    parameter int A = 32,                         // Address width (AHB and AXI)
+    parameter int D = 32                          // Data width (AHB and AXI; AXI4-Lite
+                                                  //   requires 32 or 64; this bridge is
+                                                  //   tested at 32).
+)  (//--------------------------------------------//-----------------------------------
+    // Clocks and resets                          // Descriptions
+    //--------------------------------------------//-----------------------------------
+    input  wire           clk,                    // System clock
+    input  wire           rstn,                   // Active-low asynchronous reset
+
+    //--------------------------------------------//-----------------------------------
+    // AHB-Lite Slave Port (upstream)             // Descriptions
+    //--------------------------------------------//-----------------------------------
+    input  wire           HSEL,                   // AHB slave select (active-high)
+    input  wire           HWRITE,                 // 1 = write, 0 = read
+    input  wire [   1:0]  HTRANS,                 // 00=IDLE 01=BUSY 10=NONSEQ 11=SEQ
+    input  wire [   2:0]  HSIZE,                  // 0=byte 1=halfword 2=word
+    input  wire [ A-1:0]  HADDR,                  // Byte address
+    input  wire [ D-1:0]  HWDATA,                 // Write data (sampled in data phase)
+    output reg  [ D-1:0]  HRDATA,                 // Read data  (driven in data phase)
+    output reg            HREADY,                 // 1 = transfer complete this cycle
+
+    //--------------------------------------------//-----------------------------------
+    // AXI4-Lite Master Port (downstream)         // Descriptions
+    //--------------------------------------------//-----------------------------------
+    // Write Address channel
+    output reg            m_axi_awvalid,
+    input  wire           m_axi_awready,
+    output reg  [ A-1:0]  m_axi_awaddr,
+    // Write Data channel
+    output reg            m_axi_wvalid,
+    input  wire           m_axi_wready,
+    output reg  [ D-1:0]  m_axi_wdata,
+    output reg  [D/8-1:0] m_axi_wstrb,
+    // Write Response channel
+    input  wire           m_axi_bvalid,
+    output reg            m_axi_bready,
+    input  wire [   1:0]  m_axi_bresp,
+    // Read Address channel
+    output reg            m_axi_arvalid,
+    input  wire           m_axi_arready,
+    output reg  [ A-1:0]  m_axi_araddr,
+    // Read Data channel
+    input  wire           m_axi_rvalid,
+    output reg            m_axi_rready,
+    input  wire [ D-1:0]  m_axi_rdata,
+    input  wire [   1:0]  m_axi_rresp
+);
+
+    //-----------------------------------------------------------------------------------
+    // Local types
+    //-----------------------------------------------------------------------------------
+    typedef enum logic [2:0] {
+        S_IDLE   = 3'd0,    // Waiting for an AHB transaction
+        S_WR_AW  = 3'd1,    // Asserting AWVALID and WVALID (combined)
+        S_WR_B   = 3'd2,    // Waiting for BVALID
+        S_RD_AR  = 3'd3,    // Asserting ARVALID
+        S_RD_R   = 3'd4     // Waiting for RVALID
+    } state_e;
+
+    state_e state_q, state_d;
+
+    //-----------------------------------------------------------------------------------
+    // AHB address-phase latch
+    //   We sample HADDR/HWRITE/HSIZE on the cycle that the AHB master presents a
+    //   valid request (HSEL & HTRANS[1] high while HREADY=1, i.e. the previous beat
+    //   has completed). The latched values drive the AXI side.
+    //-----------------------------------------------------------------------------------
+    wire        ahb_start = HSEL & HTRANS[1] & HREADY;
+
+    reg [A-1:0] addr_q;
+    reg         write_q;
+    reg [2:0]   size_q;
+
+    //-----------------------------------------------------------------------------------
+    // Byte strobe generation from HSIZE / HADDR[1:0]
+    //-----------------------------------------------------------------------------------
+    function automatic [D/8-1:0] strb_from_size;
+        input [2:0]      sz;
+        input [1:0]      off;
+        reg   [D/8-1:0]  s;
+        begin
+            s = '0;
+            case (sz)
+                3'd0: s[off]            = 1'b1;                 // byte
+                3'd1: s[{off[1], 1'b0} +: 2] = 2'b11;           // halfword
+                3'd2: s                 = {(D/8){1'b1}};        // word
+                default: s              = {(D/8){1'b1}};
+            endcase
+            strb_from_size = s;
+        end
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // FSM — next state
+    //-----------------------------------------------------------------------------------
+    always_comb begin
+        state_d = state_q;
+        case (state_q)
+            S_IDLE:  if (ahb_start) state_d =  HWRITE ? S_WR_AW : S_RD_AR;
+            S_WR_AW: if (m_axi_awready && m_axi_wready) state_d = S_WR_B;
+            S_WR_B:  if (m_axi_bvalid) state_d = S_IDLE;
+            S_RD_AR: if (m_axi_arready) state_d = S_RD_R;
+            S_RD_R:  if (m_axi_rvalid)  state_d = S_IDLE;
+            default: state_d = S_IDLE;
+        endcase
+    end
+
+    //-----------------------------------------------------------------------------------
+    // FSM — state register + address-phase latch
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge clk or negedge rstn) begin
+        if (!rstn) begin
+            state_q  <= S_IDLE;
+            addr_q   <= '0;
+            write_q  <= 1'b0;
+            size_q   <= 3'd0;
+        end else begin
+            state_q <= state_d;
+            if (state_q == S_IDLE && ahb_start) begin
+                addr_q  <= HADDR;
+                write_q <= HWRITE;
+                size_q  <= HSIZE;
+            end
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // AXI output drivers
+    //   AWVALID/WVALID stay high through S_WR_AW until both READYs observed.
+    //   AWADDR/WDATA/WSTRB come from latched values; WDATA is taken from HWDATA in
+    //   the cycle after S_IDLE (AHB data phase) — but since we entered S_WR_AW on
+    //   the next cycle, HWDATA is the live AHB data phase value when WVALID is high.
+    //-----------------------------------------------------------------------------------
+    always_comb begin
+        // Defaults
+        m_axi_awvalid = 1'b0;
+        m_axi_awaddr  = addr_q;
+        m_axi_wvalid  = 1'b0;
+        m_axi_wdata   = HWDATA;                                     // AHB data phase
+        m_axi_wstrb   = strb_from_size(size_q, addr_q[1:0]);
+        m_axi_bready  = 1'b0;
+        m_axi_arvalid = 1'b0;
+        m_axi_araddr  = addr_q;
+        m_axi_rready  = 1'b0;
+
+        case (state_q)
+            S_WR_AW: begin
+                m_axi_awvalid = 1'b1;
+                m_axi_wvalid  = 1'b1;
+            end
+            S_WR_B:  m_axi_bready  = 1'b1;
+            S_RD_AR: m_axi_arvalid = 1'b1;
+            S_RD_R:  m_axi_rready  = 1'b1;
+            default: ;
+        endcase
+    end
+
+    //-----------------------------------------------------------------------------------
+    // AHB outputs
+    //   HREADY = 1 in IDLE (ready for next address phase) or in the last cycle of a
+    //   transaction (when the AXI response handshake completes). For reads, HRDATA
+    //   is latched from the AXI R channel.
+    //-----------------------------------------------------------------------------------
+    reg [D-1:0] rdata_q;
+
+    always_ff @(posedge clk or negedge rstn) begin
+        if (!rstn) begin
+            rdata_q <= '0;
+        end else if (state_q == S_RD_R && m_axi_rvalid) begin
+            rdata_q <= m_axi_rdata;
+        end
+    end
+
+    always_comb begin
+        // HREADY high in IDLE, or on the cycle a response completes.
+        HREADY = (state_q == S_IDLE)
+              || (state_q == S_WR_B  && m_axi_bvalid)
+              || (state_q == S_RD_R  && m_axi_rvalid);
+
+        // HRDATA: forward live RDATA on completion, else latched value (for the
+        // data phase that follows a read transaction). Default to zero otherwise.
+        HRDATA = (state_q == S_RD_R && m_axi_rvalid) ? m_axi_rdata : rdata_q;
+    end
+
+endmodule
+`default_nettype wire
