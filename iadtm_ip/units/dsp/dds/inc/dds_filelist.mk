@@ -1,20 +1,27 @@
 #----------------------------------------------------------------------------------------
 # Globalism
-CURRENT_MAKEFILE             := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
-MAKEFILE_DIRECTORY           := $(dir $(CURRENT_MAKEFILE))
-IADTM_VIP_DIRECTORY          := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
-IADTM_IP_DIRECTORY           := $(abspath $(IADTM_IP_DIRECTORY)/../ip)
+CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
 #----------------------------------------------------------------------------------------
 # Localism
-DDS_HVL_DIRECTORY            := $(abspath $(IADTM_VIP_DIRECTORY)/units/dds/hvl)
-DDS_HVL_INCLUDE              := $(abspath $(IADTM_VIP_DIRECTORY)/units/dds/inc)
+DDS_DIRECTORY      := $(abspath $(MAKEFILE_DIRECTORY)/..)
+DDS_HDL_DIRECTORY  := $(abspath $(DDS_DIRECTORY)/hdl)
+DDS_HVL_DIRECTORY  := $(abspath $(DDS_DIRECTORY)/hvl)
+DDS_HVL_INCLUDE    := $(abspath $(DDS_DIRECTORY)/inc)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
-
+ALL_VERILOG_INCLUDE += \
+	$(DDS_HVL_INCLUDE) \
+	$(DDS_HVL_DIRECTORY)
 #----------------------------------------------------------------------------------------
-# Specify Verilog Files
-export ALL_VERILOG_HVL_FILES += \
+# Specify Verilog HDL Files
+ALL_VERILOG_HDL_FILES += \
+	$(DDS_HDL_DIRECTORY)/dds_hdl_pkg.sv \
+	$(DDS_HDL_DIRECTORY)/phase_accumulator.sv \
+	$(DDS_HDL_DIRECTORY)/symbol_interface.sv \
+	$(DDS_HDL_DIRECTORY)/wave_mux.sv \
+	$(DDS_HDL_DIRECTORY)/dds.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog HVL Files
+ALL_VERILOG_HVL_FILES += \
 	$(DDS_HVL_DIRECTORY)/dds_tb.sv
-#----------------------------------------------------------------------------------------
-# Specify VHDL Files
-export ALL_VHDL_HVL_FILES    += ""

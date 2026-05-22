@@ -26,8 +26,8 @@ package registers_hvl_pkg;
     //-------------------------------------------------------------------------
     // UVM Component Includes (dependency order)
     //-------------------------------------------------------------------------
-    `include "config/src/registers_config.svh"
     `include "sequence_items/src/registers_sequence_item.svh"
+    `include "config/src/registers_config.svh"
     `include "sequencer/src/registers_sequencer.svh"
     `include "driver/src/registers_driver.svh"
     `include "monitor/src/registers_monitor.svh"

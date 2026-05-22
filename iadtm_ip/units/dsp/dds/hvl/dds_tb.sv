@@ -15,6 +15,10 @@ module NonCommensurateSampleMapper_tb;
     `define LENGTH 4096
 `endif
 
+`ifndef PRN_SIGNAL_NO
+    `define PRN_SIGNAL_NO 1
+`endif
+
     //---------------------------------------------------------------------------------------------
     // Local Parameters
     //---------------------------------------------------------------------------------------------
