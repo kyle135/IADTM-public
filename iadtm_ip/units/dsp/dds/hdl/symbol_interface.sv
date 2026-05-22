@@ -72,20 +72,17 @@ module symbol_interface
     reg               tone_enable_r;               // Registered Tone Enable
     reg  [       1:0] tone_select_r;               // Registered Tone Select
     // FIFO Write Interface                        //----------------------------------------------
-    wire              fifo_overflow;               // FIFO Overflow error (Staticly set)
-    reg  [       3:0] fifo_wdata_r;                // Data to be pusned into FIFO
+    reg  [       3:0] fifo_wdata_r;                // Data to be pushed into FIFO
     reg               fifo_wvalid_r;               // Write Enable
-    reg  [       3:0] fifo_wdata;                  // Data to be pusned into FIFO
+    reg  [       3:0] fifo_wdata;                  // Data to be pushed into FIFO
     reg               fifo_wvalid;                 // Write Enable
     wire              fifo_wvalid_c;               // Write Enable
     wire              fifo_full;                   // FIFO is full
     wire              fifo_almost_full;            // FIFO is almost full (Based on Watermark)
-    wire              fifo_not_full;               // FIFO is full    
+    wire              fifo_not_full;               // FIFO is full
     // FIFO Read Interface                         //----------------------------------------------
     reg               fifo_rvalid;                 // Read from FIFO
     wire [       3:0] fifo_rdata;                  // Data read from FIFO
-    wire              fifo_underflow;              // FIFO Underflow error (Staticly set)
-    wire              fifo_almost_empty;           // FIFO is almost empty (Based on Watermark)
     wire              fifo_empty;                  // FIFO is empty
     wire              fifo_not_empty;              // FIFO is not empty
     // AXI-Stream Buffer Inputs                    //----------------------------------------------
@@ -328,63 +325,71 @@ module symbol_interface
 
     //---------------------------------------------------------------------------------------------
     // Module Instantiation
+    //   The legacy external `AsynchronousFIFO` IP was replaced with the in-tree
+    //   `fifo_asynchronous` core: parameters W/D map to D/N, resets are inverted
+    //   from active-HIGH to active-LOW, and overflow/underflow (which the legacy
+    //   IP declared "statically set") are dropped since dds had no consumer for
+    //   them. Watermarks WL/RL are forwarded directly.
     //---------------------------------------------------------------------------------------------
-    AsynchronousFIFO
+    fifo_asynchronous
     #(  //---------------------------------------//------------------------------------------------
         // Parameters                            // Descriptions
         //---------------------------------------//------------------------------------------------
-        .W             ( 4                    ), // Data widtn in bits.
-        .D             ( 128                  ), // Depth of FIFO (must be power of 2)
-        .RL            ( 8                    ), // Watermark for almost empty.
-        .WL            ( 120                  )) // Watermark for almost full
-    u_AsynchronousFIFO                           //
+        .D             ( 4                    ), // Data width in bits
+        .N             ( 128                  ), // Depth of FIFO (must be power of 2)
+        .WL            ( 120                  ), // Watermark for almost full
+        .RL            ( 8                    )) // Watermark for almost empty
+    u_fifo_asynchronous                          //
     (   //---------------------------------------//------------------------------------------------
-        // Write interface                       // Direction, Size & Descriptions
+        // Write interface (wclk domain)         // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
-        .wclk          ( axis_sym_clk         ), // [I][1] Core Clock
-        .wrst          ( fifo_wrst            ), // [I][1] Syncnronous Reset (Active-Low)
-        .wena          ( fifo_wvalid          ), // [I][1] Write Enable
-        .wdat          ( fifo_wdata           ), // [I][I] Data to be pusned into FIFO
-        .overflow      ( fifo_overflow        ), // [O][1] FIFO Overflow error (Staticly set)
-        .almost_full   ( fifo_almost_full     ), // [O][1] FIFO is almost full (Based on Watermark)
-        .full          ( fifo_full            ), // [O][1] FIFO is full
+        .i_wclk        ( axis_sym_clk         ), // [I][1] Core Clock
+        .i_wrst_n      ( ~fifo_wrst           ), // [I][1] Inverted: dds drives active-HIGH
+        .i_wena        ( fifo_wvalid          ), // [I][1] Write Enable
+        .i_wdat        ( fifo_wdata           ), // [I][W] Data to be pushed into FIFO
+        .o_full        ( fifo_full            ), // [O][1] FIFO is full
+        .o_almost_full ( fifo_almost_full     ), // [O][1] FIFO is almost full (Based on Watermark)
         //---------------------------------------//------------------------------------------------
-        // Read interface                        // Direction, Size & Descriptions
-        //---------------------------------------//---------------------------------------
-        .rclk          ( axis_fc_clk          ), // [I][1] Core Clock
-        .rrst          ( fifo_rrst            ), // [I][1] AXI Stream Reset (Active-Hign, Asyncnronous Reset, Syncnronous Set)
-        .rena          ( fifo_rvalid          ), // [I][1] Read from FIFO
-        .rdat          ( fifo_rdata           ), // [O][1] Data read from FIFO
-        .underflow     ( fifo_underflow       ), // [O][1] FIFO Underflow error (Staticly set)
-        .almost_empty  ( fifo_almost_empty    ), // [O][1] FIFO is almost empty (Based on Watermark)
-        .empty         ( fifo_empty           ));// [O][1] FIFO is empty
+        // Read interface (rclk domain)          // Direction, Size & Descriptions
+        //---------------------------------------//------------------------------------------------
+        .i_rclk        ( axis_fc_clk          ), // [I][1] Core Clock
+        .i_rrst_n      ( ~fifo_rrst           ), // [I][1] Inverted: dds drives active-HIGH
+        .i_rena        ( fifo_rvalid          ), // [I][1] Read from FIFO
+        .o_rdat        ( fifo_rdata           ), // [O][W] Data read from FIFO
+        .o_empty       ( fifo_empty           ), // [O][1] FIFO is empty
+        .o_almost_empty(                      ));// [O][1] Unused
 
-    axis_register
+    // The legacy external `axis_register` IP (with REG_TYPE=2 skid buffer)
+    // was replaced with the in-tree `axis_buffer`: parameter DATA_WIDTH maps
+    // to D, the reset is inverted from active-HIGH (dds convention) to
+    // active-LOW (`axis_rstn`), and the s_axis_t*/m_axis_t* ports map onto
+    // axis_buffer's axis_in_*/axis_out_* names. axis_buffer is itself a
+    // 1-deep skid register slice, which matches the REG_TYPE=2 behaviour.
+    axis_buffer
     #(  //---------------------------------------//------------------------------------------------
         // Parameters                            // Descriptions
         //---------------------------------------//------------------------------------------------
-        .DATA_WIDTH    ( 7                    ), // Width of AXI stream interfaces in bits
-        .REG_TYPE      ( 2                    )) // Register type: 0 to bypass, 1 for simple buffer, 2 for skid buffer
-    u_axis_register
+        .D             ( 7                    )) // Width of AXI stream interfaces in bits
+    u_axis_buffer
     (   //---------------------------------------//------------------------------------------------
         // Global Inputs                         // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
-        .clk           ( axis_fc_clk          ), // [I][1] AXI-Stream JESD Frame Clock
-        .rst           ( axis_fc_rst          ), // [I][1] AXI-Stream JESD Frame Reset (Active-High)
+        .axis_clk      ( axis_fc_clk          ), // [I][1] AXI-Stream JESD Frame Clock
+        .axis_rstn     ( ~axis_fc_rst         ), // [I][1] Inverted: dds drives active-HIGH
         //---------------------------------------//------------------------------------------------
         // AXI Stream input                      // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
-        .s_axis_tdata  ({axis_fc_fifo_s_sop,     // [I][2] AXI Stream Start of Packet
-                         axis_fc_fifo_s_next,    // [I][1] AXI Stream Next Data
-                         axis_fc_fifo_s_curr} ), // [I][1] AXI Stream Current Data
-        .s_axis_tvalid ( axis_fc_fifo_s_valid ), // [I][1] AXI Stream Valid
-        .s_axis_tready ( axis_fc_fifo_s_ready ), // [O][1] AXI Stream Ready
+        .axis_in_ready ( axis_fc_fifo_s_ready ), // [O][1] AXI Stream Ready
+        .axis_in_valid ( axis_fc_fifo_s_valid ), // [I][1] AXI Stream Valid
+        .axis_in_data  ({axis_fc_fifo_s_sop,     // [I][1] AXI Stream Start of Packet
+                         axis_fc_fifo_s_next,    // [I][3] AXI Stream Next Symbol
+                         axis_fc_fifo_s_curr} ), // [I][3] AXI Stream Current Symbol
         //---------------------------------------//------------------------------------------------
         // AXI Stream output                     // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
-        .m_axis_tdata  ( axis_fc_s_data_w     ), // [O][5] AXI Stream Data
-        .m_axis_tvalid ( axis_fc_s_valid      ), // [O][1] AXI Stream Valid
-        .m_axis_tready ( axis_fc_s_ready      ));// [I][1] AXI Stream Ready
+        .axis_out_ready( axis_fc_s_ready      ), // [I][1] AXI Stream Ready
+        .axis_out_valid( axis_fc_s_valid      ), // [O][1] AXI Stream Valid
+        .axis_out_data ( axis_fc_s_data_w     ));// [O][7] AXI Stream Data
 
 endmodule : symbol_interface
 `default_nettype wire
