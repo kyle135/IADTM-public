@@ -2,12 +2,18 @@
 # Globalism
 CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
 DDS_DIRECTORY      := $(abspath $(MAKEFILE_DIRECTORY)/..)
 DDS_HDL_DIRECTORY  := $(abspath $(DDS_DIRECTORY)/hdl)
 DDS_HVL_DIRECTORY  := $(abspath $(DDS_DIRECTORY)/hvl)
 DDS_HVL_INCLUDE    := $(abspath $(DDS_DIRECTORY)/inc)
+#----------------------------------------------------------------------------------------
+# Cross-unit dependencies. symbol_interface.sv instantiates fifo_asynchronous
+# and axis_buffer directly; pull in their filelists so the HDL ships with dds.
+include $(IADTM_IP_DIRECTORY)/units/fifo/fifo_asynchronous/inc/asynchronous_fifo_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/axis/axis_buffer/inc/axis_buffer_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += \
