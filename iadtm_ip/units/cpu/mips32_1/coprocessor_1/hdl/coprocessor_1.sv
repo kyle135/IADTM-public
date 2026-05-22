@@ -106,10 +106,11 @@
 // ── Completion Roadmap ───────────────────────────────────────────────────────
 //   1. COP1 unusable trap: assert exception when cp1_usable=0 (CP0 Status.CU1).
 //   2. [DONE] FP arithmetic pipeline: ADD.S/SUB.S/MUL.S/DIV.S/C.cond.S.
-//   3. CVT.S/CVT.W, ABS.S, NEG.S, MOV.S, SQRT.S (additional func codes).
+//   3. [DONE] CVT.W.S, CVT.S.W, ABS.S, NEG.S, MOV.S, SQRT.S (this commit).
 //   4. LWC1/SWC1: load/store FPR via data_memory — needs FPR write from MEM.
 //   5. BC1T/BC1F: branch on cp1_fcc[cc] in the RD-stage branch decoder.
-//   6. Full IEEE 754 rounding: guard/round/sticky in floating_point sub-units.
+//   6. Full IEEE 754 rounding: guard/round/sticky in floating_point sub-units
+//      and round-to-nearest-even / etc. in fp_sqrt and CVT.W.S.
 //   7. Exception propagation: cp1_fp_except → CP0.Cause.FPE → exception PC.
 //   8. 64-bit FR=0 pair semantics (F0/F1 = 64-bit double register).
 //---------------------------------------------------------------------------------------
@@ -149,7 +150,7 @@ module coprocessor_1
     //            DIV.S / C.cond.S           //
     //---------------------------------------//------------------------------------------
     input  wire          cp1_fp_en,          // FP arithmetic instruction enable
-    input  wire [2:0]    cp1_fp_op,          // FP operation (000=ADD 001=SUB 010=MUL 011=DIV 100=CMP)
+    input  wire [3:0]    cp1_fp_op,          // FP operation; see FP_* localparams
     input  wire [O-1:0]  cp1_fp_fs,          // Source FPR fs (instr[15:11])
     input  wire [O-1:0]  cp1_fp_ft,          // Source FPR ft (instr[20:16])
     input  wire [O-1:0]  cp1_fp_fd,          // Dest FPR fd (instr[10:6]); unused for C.cond.S
@@ -160,13 +161,24 @@ module coprocessor_1
 );
 
     //-----------------------------------------------------------------------------------
-    // Local Parameters — FP Operation Codes (match floating_point.sv)
+    // Local Parameters — FP Operation Codes
+    //
+    //   Codes 0..4 line up with floating_point.sv's 3-bit op selector so the
+    //   lower three bits drop straight in. Codes 5..A are new single-cycle
+    //   (or fixed-latency) ops that bypass the floating_point arithmetic
+    //   tree — handled directly in this module.
     //-----------------------------------------------------------------------------------
-    localparam logic [2:0] FP_ADD = 3'b000;
-    localparam logic [2:0] FP_SUB = 3'b001;
-    localparam logic [2:0] FP_MUL = 3'b010;
-    localparam logic [2:0] FP_DIV = 3'b011;
-    localparam logic [2:0] FP_CMP = 3'b100;
+    localparam logic [3:0] FP_ADD    = 4'h0;  // ADD.S    — floating_point unit
+    localparam logic [3:0] FP_SUB    = 4'h1;  // SUB.S    — floating_point unit
+    localparam logic [3:0] FP_MUL    = 4'h2;  // MUL.S    — floating_point unit
+    localparam logic [3:0] FP_DIV    = 4'h3;  // DIV.S    — floating_point unit
+    localparam logic [3:0] FP_CMP    = 4'h4;  // C.cond.S — floating_point unit
+    localparam logic [3:0] FP_SQRT   = 4'h5;  // SQRT.S   — fp_sqrt sub-module
+    localparam logic [3:0] FP_ABS    = 4'h6;  // ABS.S    — clear sign bit
+    localparam logic [3:0] FP_NEG    = 4'h7;  // NEG.S    — flip sign bit
+    localparam logic [3:0] FP_MOV    = 4'h8;  // MOV.S    — copy FPR[fs] → FPR[fd]
+    localparam logic [3:0] FP_CVT_WS = 4'h9;  // CVT.W.S  — single  → signed int32
+    localparam logic [3:0] FP_CVT_SW = 4'hA;  // CVT.S.W  — signed int32 → single
 
     //-----------------------------------------------------------------------------------
     // Internal Storage
@@ -186,11 +198,22 @@ module coprocessor_1
 
     //-----------------------------------------------------------------------------------
     // FP Operation Classification
+    //
+    //   * fp_is_cmp     — C.cond.S; updates FCSR.FCC, never writes FPR[fd]
+    //   * fp_is_arith   — ADD/SUB/MUL/DIV/SQRT; multi-cycle, gated by FPU_LATENCY,
+    //                     writes FPR[fd] and updates FCSR Cause/Flags
+    //   * fp_is_unary   — MOV/NEG/ABS/CVT.W.S/CVT.S.W; single-cycle, writes
+    //                     FPR[fd] directly with no FPU_LATENCY stall
     //-----------------------------------------------------------------------------------
     wire fp_is_cmp   = cp1_fp_en && (cp1_fp_op == FP_CMP);
     wire fp_is_arith = cp1_fp_en && (
         (cp1_fp_op == FP_ADD) || (cp1_fp_op == FP_SUB) ||
-        (cp1_fp_op == FP_MUL) || (cp1_fp_op == FP_DIV));
+        (cp1_fp_op == FP_MUL) || (cp1_fp_op == FP_DIV) ||
+        (cp1_fp_op == FP_SQRT));
+    wire fp_is_unary = cp1_fp_en && (
+        (cp1_fp_op == FP_MOV)    || (cp1_fp_op == FP_NEG) ||
+        (cp1_fp_op == FP_ABS)    ||
+        (cp1_fp_op == FP_CVT_WS) || (cp1_fp_op == FP_CVT_SW));
 
     //-----------------------------------------------------------------------------------
     // FPU Multi-Cycle Latency Control
@@ -226,7 +249,7 @@ module coprocessor_1
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .op             ( cp1_fp_op         ), // [I][3]   FP operation selector
+        .op             ( cp1_fp_op[2:0]    ), // [I][3]   ADD/SUB/MUL/DIV/CMP slot
         .a              ( fpr_a_dat         ), // [I][D]   FPR[fs] — operand A
         .b              ( fpr_b_dat         ), // [I][D]   FPR[ft] — operand B
         //------------------------------------//----------------------------------------
@@ -247,6 +270,117 @@ module coprocessor_1
         .eq             ( fp_eq             ), // [O][1]   a == b
         .lt             ( fp_lt             ), // [O][1]   a < b
         .unordered      ( fp_unordered      )); // [O][1]   NaN operand present
+
+    //-----------------------------------------------------------------------------------
+    // SQRT.S — IEEE 754 single-precision square root (see fp_sqrt.sv).
+    //
+    //   Combinational; settles within the FPU_LATENCY window managed below.
+    //   Raises `sqrt_invalid` on −x / sNaN / -Inf so FCSR.Cause.V can pick it
+    //   up on the same write cycle as the FPU-unit ops.
+    //-----------------------------------------------------------------------------------
+    wire [D-1:0] fp_sqrt_result;
+    wire         fp_sqrt_invalid;
+
+    fp_sqrt
+    #(  .D              ( D                  ))
+    u_fp_sqrt
+    (   .a              ( fpr_a_dat          ),
+        .result         ( fp_sqrt_result     ),
+        .invalid        ( fp_sqrt_invalid    ));
+
+    //-----------------------------------------------------------------------------------
+    // Single-cycle unary ops — MOV.S / NEG.S / ABS.S / CVT.W.S / CVT.S.W.
+    //
+    //   * MOV.S / NEG.S / ABS.S — pure bit manipulation of fpr_a_dat.
+    //   * CVT.W.S — float → signed int32, round-toward-zero, saturating on
+    //     overflow per MIPS32 PRA Volume II §6.5 (CVT.W).
+    //   * CVT.S.W — signed int32 → IEEE 754 single, round-toward-zero. Uses
+    //     a priority encoder over the magnitude to find the leading bit.
+    //-----------------------------------------------------------------------------------
+    wire [D-1:0] fp_mov_result = fpr_a_dat;
+    wire [D-1:0] fp_neg_result = {~fpr_a_dat[31], fpr_a_dat[30:0]};
+    wire [D-1:0] fp_abs_result = { 1'b0,          fpr_a_dat[30:0]};
+
+    // CVT.W.S: float → signed 32-bit integer (round-to-zero with saturation).
+    logic [D-1:0] fp_cvt_ws_result;
+    logic         fp_cvt_ws_invalid;
+    always_comb begin : cvt_ws_eval
+        automatic logic        s    = fpr_a_dat[31];
+        automatic logic [7:0]  e    = fpr_a_dat[30:23];
+        automatic logic [22:0] f    = fpr_a_dat[22:0];
+        automatic logic        nan  = (e == 8'hFF) && (f != 23'h0);
+        automatic logic        inf  = (e == 8'hFF) && (f == 23'h0);
+        automatic logic        zero = (e == 8'h00);                       // includes subnormals → 0
+        automatic logic signed [9:0] e_unb = $signed({2'b00, e}) - 10'sd127;
+        automatic logic [55:0] mant_full   = {1'b1, f, 32'h0}; // bit 55 = implicit 1, padded
+        automatic logic [55:0] mant_shft;
+        automatic logic [31:0] mag_u;
+        fp_cvt_ws_invalid = 1'b0;
+        if (nan || inf) begin
+            fp_cvt_ws_result  = 32'h7FFF_FFFF;                            // MIPS "indeterminate" pattern
+            fp_cvt_ws_invalid = 1'b1;
+        end else if (zero) begin
+            fp_cvt_ws_result  = 32'h0;
+        end else if (e_unb < 0) begin
+            fp_cvt_ws_result  = 32'h0;                                    // |x| < 1 → 0
+        end else if (e_unb > 30) begin
+            // Magnitude doesn't fit in 31 unsigned bits → saturate.
+            fp_cvt_ws_result  = s ? 32'h8000_0000 : 32'h7FFF_FFFF;
+            fp_cvt_ws_invalid = 1'b1;
+        end else begin
+            // Shift right so the implicit '1' lands at bit (23 + e_unb).
+            mant_shft = mant_full >> (6'd55 - 6'(23 + e_unb[5:0]));
+            mag_u     = mant_shft[31:0];
+            fp_cvt_ws_result = s ? -$signed(mag_u) : $signed(mag_u);
+        end
+    end : cvt_ws_eval
+
+    // CVT.S.W: signed 32-bit integer → IEEE 754 single (round-to-zero).
+    logic [D-1:0] fp_cvt_sw_result;
+    always_comb begin : cvt_sw_eval
+        automatic logic [31:0] x_abs;
+        automatic logic        sign;
+        automatic logic [5:0]  msb_pos;       // 0..31
+        automatic logic [22:0] frac;
+        automatic logic [7:0]  exp_biased;
+        automatic logic [54:0] shifted;
+        sign  = fpr_a_dat[31];
+        x_abs = sign ? (~fpr_a_dat + 32'd1) : fpr_a_dat;
+        if (x_abs == 32'h0) begin
+            fp_cvt_sw_result = 32'h0;
+        end else begin
+            // Locate the most-significant set bit of x_abs in [0, 31].
+            msb_pos = 6'd0;
+            for (int i = 31; i >= 0; i = i - 1)
+                if ((x_abs[i] == 1'b1) && (msb_pos == 6'd0))
+                    msb_pos = 6'(i);
+            // Normalize: left-shift x_abs so bit 30 holds the implicit '1';
+            // the next 23 bits supply the fraction. Round-to-zero truncates.
+            shifted    = {x_abs, 23'h0} << (6'd31 - msb_pos);
+            frac       = shifted[53:31];
+            exp_biased = 8'(127 + msb_pos);
+            fp_cvt_sw_result = {sign, exp_biased, frac};
+        end
+    end : cvt_sw_eval
+
+    //-----------------------------------------------------------------------------------
+    // Unified FPR-write result mux — selects which sub-unit's output is
+    // committed back to FPR[fd] this cycle. Only one of {arith, unary} is
+    // active per cycle (the decoder is mutually exclusive); C.cond.S never
+    // writes FPR.
+    //-----------------------------------------------------------------------------------
+    logic [D-1:0] fp_writeback;
+    always_comb begin : fpr_writeback_mux
+        unique case (cp1_fp_op)
+            FP_SQRT  : fp_writeback = fp_sqrt_result;
+            FP_ABS   : fp_writeback = fp_abs_result;
+            FP_NEG   : fp_writeback = fp_neg_result;
+            FP_MOV   : fp_writeback = fp_mov_result;
+            FP_CVT_WS: fp_writeback = fp_cvt_ws_result;
+            FP_CVT_SW: fp_writeback = fp_cvt_sw_result;
+            default  : fp_writeback = fp_result;          // ADD/SUB/MUL/DIV
+        endcase
+    end : fpr_writeback_mux
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — C.cond.S Condition Evaluation
@@ -296,13 +430,17 @@ module coprocessor_1
     //   bit positions: {E=0, V=invalid, Z=div_by_zero, O=overflow, U=underflow, I=0}.
     //   E (unimplemented) and I (inexact) are reserved until full rounding is added.
     //-----------------------------------------------------------------------------------
+    //   The "V" (invalid) bit is the OR of the FPU-tree invalid, fp_sqrt's
+    //   own invalid flag (SQRT.S), and CVT.W.S's saturation/NaN-input flag
+    //   so the FCSR.Cause/Flags update is uniform across all sources.
     wire [5:0] fp_cause_vec = {
-        1'b0,            // Cause[5] = E (unimplemented) — not yet used
-        fp_invalid,      // Cause[4] = V (invalid operation)
-        fp_div_by_zero,  // Cause[3] = Z (divide by zero)
-        fp_overflow,     // Cause[2] = O (overflow)
-        fp_underflow,    // Cause[1] = U (underflow)
-        1'b0             // Cause[0] = I (inexact) — not yet used
+        1'b0,                                                                       // Cause[5] = E (unimplemented)
+        fp_invalid | (cp1_fp_op == FP_SQRT   ? fp_sqrt_invalid   : 1'b0)
+                   | (cp1_fp_op == FP_CVT_WS ? fp_cvt_ws_invalid : 1'b0),           // Cause[4] = V
+        fp_div_by_zero,                                                              // Cause[3] = Z
+        fp_overflow,                                                                 // Cause[2] = O
+        fp_underflow,                                                                // Cause[1] = U
+        1'b0                                                                         // Cause[0] = I (inexact)
     };
 
     //-----------------------------------------------------------------------------------
@@ -340,16 +478,16 @@ module coprocessor_1
             if (cp1_en && cp1_we)
                 fpr[cp1_addr] <= cp1_wdata;
 
-            // ── FP arithmetic result: FPR[fd] ← fp_result ─────────────────────
-            if (fp_is_arith)
-                fpr[cp1_fp_fd] <= fp_result;
+            // ── FP result writeback: FPR[fd] ← arith / unary result ────────────
+            if (fp_is_arith || fp_is_unary)
+                fpr[cp1_fp_fd] <= fp_writeback;
 
             // ── FCSR updates — priority chain ──────────────────────────────────
             if (cp1_ctrl_we && (cp1_ctrl_addr == CP1_CTRL_FCSR)) begin
                 // CTC1: software full-write (highest priority)
                 fcsr <= cp1_ctrl_wdata;
-            end else if (fp_is_arith) begin
-                // FP arithmetic: update Cause (transient) and Flags (sticky)
+            end else if (fp_is_arith || (cp1_fp_op == FP_CVT_WS && cp1_fp_en)) begin
+                // FP arithmetic (incl. SQRT) and CVT.W.S: update Cause / Flags
                 fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= fp_cause_vec;
                 fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] <=
                     fcsr[CP1_FCSR_FLAGS_MSB:CP1_FCSR_FLAGS_LSB] | fp_cause_vec[4:0];
