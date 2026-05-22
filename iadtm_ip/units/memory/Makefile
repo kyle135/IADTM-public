@@ -12,8 +12,8 @@ IADTM_IP_DIRECTORY        := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../..)
 IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 # Design variables
 IP_NAME                 := memory
-UNIT_NAME               := Memory
-TOP_NAME                := Memory
+UNIT_NAME               := memory
+TOP_NAME                := memory
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk)
