@@ -46,6 +46,7 @@ COPROCESSOR_1_MIPS32_1_HDL_PKG := $(abspath $(COPROCESSOR_1_DIRECTORY)/../hdl/mi
 ALL_VERILOG_HDL_FILES += \
     $(COPROCESSOR_1_MIPS32_1_HDL_PKG) \
     $(COPROCESSOR_1_HDL_DIRECTORY)/coprocessor_1_hdl_pkg.sv \
+    $(COPROCESSOR_1_HDL_DIRECTORY)/fp_sqrt.sv \
     $(COPROCESSOR_1_HDL_DIRECTORY)/coprocessor_1.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
