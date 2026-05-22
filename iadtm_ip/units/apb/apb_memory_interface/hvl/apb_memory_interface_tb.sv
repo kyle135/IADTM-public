@@ -87,27 +87,23 @@ module apb_memory_interface_tb
         .mem_rdat     ( mem_rdat           ));// [I][D] Memory Read Data
 
     //-------------------------------------------------------------------------
-    // Module Instantiation — SimpleMemory Back-End
+    // Module Instantiation — simple_dual_port_memory Back-End
     //-------------------------------------------------------------------------
-    SimpleMemory
-    #(  //------------------------------------//-----------------------------------------
-        // Parameters                         // Description(s)
-        //------------------------------------//-----------------------------------------
-        .D            ( D                  ), // Data path width in bits
-        .N            ( N                  ), // Number of memory locations
-        .A            ( A                  ), // Address width in bits
-        .MEMINIT_FILE ( ""                 )) // No init file
-    u_SimpleMemory                            //
-    (   //------------------------------------//-----------------------------------------
-        // Port                               // Direction, Size & Description(s)
-        //------------------------------------//-----------------------------------------
-        .clk          ( clk                ), // [I][1] Core Clock
-        .rstn         ( apb_intf.presetn   ), // [I][1] Active-Low Reset
-        .addr         ( mem_addr           ), // [I][A] Address
-        .wena         ( mem_wena           ), // [I][1] Write Enable
-        .wdat         ( mem_wdat           ), // [I][D] Write Data
-        .rena         ( mem_rena           ), // [I][1] Read Enable (unused)
-        .rdat         ( mem_rdat           ));// [O][D] Read Data
+    simple_dual_port_memory
+    #(  .D             ( D                       ),
+        .N             ( N                       ),
+        .SYNC_READ     ( 1'b0                    ),
+        .MEM_INIT_FILE ( ""                      ))
+    u_SimpleMemory
+    (   .i_clk         ( clk                     ),
+        .i_rstn        ( apb_intf.presetn        ),
+        .i_wadr        ( mem_addr                ),
+        .i_wena        ( mem_wena                ),
+        .i_wstrb       ( {(D+7)/8{1'b1}}         ),
+        .i_wdat        ( mem_wdat                ),
+        .i_radr        ( mem_addr                ),
+        .i_rena        ( mem_rena                ),
+        .o_rdat        ( mem_rdat                ));
 
     //-------------------------------------------------------------------------
     // Observable Memory Interface (for debug / monitoring)
