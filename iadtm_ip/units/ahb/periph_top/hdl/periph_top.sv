@@ -274,9 +274,6 @@ module periph_top
         end
     end
 
-    assign uart0_txd  = tx_out_r;
-    assign uart0_irq  = uart0_ctrl_r[0] & rx_valid_r;  // rx_irq_en & rx received
-
     //-------------------------------------------------------------------------
     // RX state machine — center-sample 8N1
     //   IDLE → START (wait ½ baud to center) → DATA (8 bits) → DONE
@@ -292,6 +289,9 @@ module periph_top
     reg [15:0] rx_baud_cnt_r;
     reg [ 7:0] rx_data_r;
     reg        rx_valid_r;
+
+    assign uart0_txd  = tx_out_r;
+    assign uart0_irq  = uart0_ctrl_r[0] & rx_valid_r;  // rx_irq_en & rx received
 
     // 2-FF synchroniser for uart0_rxd
     reg rxd_s0, rxd_s1, rxd_prev;

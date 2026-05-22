@@ -17,7 +17,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Design variables
 IP_NAME := cpu
-UNIT_NAME := mips32_i
+UNIT_NAME := mips32_1
 TOP_NAME := instruction_memory
 #----------------------------------------------------------------------------------------
 # Include dependencies

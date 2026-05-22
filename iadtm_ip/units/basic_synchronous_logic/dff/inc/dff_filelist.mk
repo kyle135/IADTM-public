@@ -18,8 +18,6 @@ export dff_inc_makefile_directory := $(dir $(dff_inc_current_makefile))
 export dff_hdl_directory      := $(abspath $(dff_inc_makefile_directory)/../hdl)
 export dff_hvl_directory      := $(abspath $(dff_inc_makefile_directory)/../hvl)
 
-	dff
-
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------

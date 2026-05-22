@@ -37,6 +37,8 @@ module alu_compare
     output reg          gpr_z_val           // zero Flag
 );
 
+    import mips32_1_hdl_pkg::*;
+
 
     //-------------------------------------------------------------------------
     // Local Net Declarations.

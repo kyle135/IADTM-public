@@ -16,9 +16,10 @@ COPROCESSOR_1_HDL_DIRECTORY := $(abspath $(COPROCESSOR_1_DIRECTORY)/hdl)
 COPROCESSOR_1_HVL_DIRECTORY := $(abspath $(COPROCESSOR_1_DIRECTORY)/hvl)
 COPROCESSOR_1_INCLUDE := $(abspath $(COPROCESSOR_1_DIRECTORY)/inc)
 
-COPROCESSOR_1_TOPS := coprocessor_1_tb
+COPROCESSOR_1_TOPS := coprocessor_1
 #----------------------------------------------------------------------------------------
 # Include submodules
+include $(IADTM_IP_DIRECTORY)/units/math/floating_point/inc/floating_point_filelist.mk
 #----------------------------------------------------------------------------------------
 # Specific C-Model (DPI) Includes
 ALL_C_INCLUDE +=
@@ -41,7 +42,9 @@ ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/environment/src
 ALL_VERILOG_INCLUDE += $(COPROCESSOR_1_HVL_DIRECTORY)/test/src
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
+COPROCESSOR_1_MIPS32_1_HDL_PKG := $(abspath $(COPROCESSOR_1_DIRECTORY)/../hdl/mips32_1_hdl_pkg.sv)
 ALL_VERILOG_HDL_FILES += \
+    $(COPROCESSOR_1_MIPS32_1_HDL_PKG) \
     $(COPROCESSOR_1_HDL_DIRECTORY)/coprocessor_1_hdl_pkg.sv \
     $(COPROCESSOR_1_HDL_DIRECTORY)/coprocessor_1.sv
 #----------------------------------------------------------------------------------------
