@@ -5,13 +5,6 @@
 # Engineer:   Kyle D. Gilsdorf
 #
 #
-#----------------------------------------------------------------------------
-#  ___                      _ _         _      
-# |_ _|_ _  __ _ _ _ ___ __| (_)___ _ _| |_ ___
-#  | || ' \/ _` | '_/ -_) _` | / -_) ' \  _(_-<
-# |___|_||_\__, |_| \___\__,_|_\___|_||_\__/__/
-#          |___/       
-#------------------------------------------------------------------------------
 #------------------------------------------------------------------------------
 # Define System Variables
 #------------------------------------------------------------------------------
@@ -24,9 +17,9 @@ HOST_TYPE				:= $(shell arch)
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY	    := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../..)
-IP_NAME                 := BasicSynchronousLogic
-UNIT_NAME               := BasicSynchronousLogic
-TOP_NAME                := BasicSynchronousLogic
+IP_NAME                 := basic_synchronous_logic
+UNIT_NAME               := basic_synchronous_logic
+TOP_NAME                := basic_synchronous_logic
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk
 

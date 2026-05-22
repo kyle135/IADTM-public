@@ -50,6 +50,8 @@ module alu_logical
     output reg          gpr_z_val       // Next zero
 );
 
+    import mips32_1_hdl_pkg::*;
+
 
     //-------------------------------------------------------------------------
     // Local Net Declarations.

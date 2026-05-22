@@ -38,6 +38,8 @@ module program_counter
     output reg  [A-1:0] program_counter      // [O][A] Current Program counter Value
 );
 
+    import mips32_1_hdl_pkg::*;
+
 
     //-----------------------------------------------------------------------------------
     // Local Parameters

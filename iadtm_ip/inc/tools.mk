@@ -109,6 +109,68 @@ export MGLS_LICENSE_FILE
 endif
 
 #----------------------------------------------------------------------------------------
+# Synopsys VCS (https://www.synopsys.com/verification/simulation/vcs.html)
+# Installed at /tools/synopsys/vcs/<release>/.  One-step compile+elab produces
+# `simv` (renamed per top as <top>_tb.simv); runtime takes no extra args.
+#
+# Licensing: VCS uses FlexLM (LM_LICENSE_FILE) or Synopsys' SNPSLMD_LICENSE_FILE.
+# Honor whatever the caller's shell already exports; only set a default if
+# neither variable is in the environment, so site-local setups keep working.
+#----------------------------------------------------------------------------------------
+export VCS_HOME    ?= /tools/synopsys/vcs/X-2025.06-SP2-1
+export VCS_BIN     := $(VCS_HOME)/bin
+export VCS         := $(VCS_BIN)/vcs
+export PATH        := $(PATH):$(VCS_BIN)
+
+# UVM: VCS ships its own UVM kits under $(VCS_HOME)/etc/uvm-<ver> and selects
+# them via `-ntb_opts uvm-<ver>`.  Match the 1.2 default used by the Xilinx
+# and Questa flows so the same testbenches port across simulators.
+VCS_UVM_VERSION ?= 1.2
+VCS_NTB_UVM_OPT := uvm-$(VCS_UVM_VERSION)
+
+# Debug switches.  -debug_access+all + -kdb make signals visible to Verdi /
+# the post-sim debugger but slow compile and bloat the simv directory.  Set
+# VCS_DEBUG := in the unit Makefile (empty) for fast batch runs.
+VCS_DEBUG ?= -debug_access+all -kdb
+
+# Top-level parameter overrides.  Mirrors VSIM_GENERICS' WIDTH->N convention:
+# units that set WIDTH get `-pvalue+<top>_tb.N=<WIDTH>` automatically.  Units
+# that need a different parameter shape override VCS_PARAMS before the
+# include (e.g. VCS_PARAMS := N=$(WIDTH) M=$(DEPTH)).  Empty WIDTH is a
+# no-op so units without parameters compile cleanly.
+VCS_PARAMS ?= $(if $(strip $(WIDTH)),N=$(WIDTH))
+
+# VCS resolves relative `include "..."` strictly against +incdir+ paths and
+# does NOT implicitly search the directory of the file doing the include
+# (Questa does, which is why the same HVL trees compile under vsim but fail
+# under vcs with `Source file "..." cannot be opened`).  Auto-derive a
+# +incdir+ list from every directory that contains an HDL or HVL source so
+# package files that `include "config/src/foo.svh"` from their own hvl/
+# tree resolve transparently.  Recursively expanded so it stays in sync as
+# unit Makefiles append to VERILOG_HDL_FILES / VERILOG_HVL_FILES after the
+# include of tools.mk.
+VCS_SOURCE_DIRS = $(call uniq,$(dir $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES)))
+
+# Multi-file compilation unit: treat the entire VCS run as one CU so package
+# definitions are visible regardless of file order in VERILOG_*_FILES.  Many
+# unit filelists are alphabetically sorted and end up listing `*_tb.sv`
+# before its `*_pkg.sv`, which under default per-file CUs throws SV-LCM-PND
+# ("Package not defined").  -mfcu is the standard VCS workaround.  Set
+# VCS_MFCU := in the unit Makefile (empty) to opt out per-unit.
+VCS_MFCU ?= -mfcu
+
+# Even with -mfcu, VCS still parses files in the order they appear on the
+# command line and rejects forward references to packages within the same
+# CU.  When a unit Makefile sorts ALL_VERILOG_HDL_FILES alphabetically, a
+# package under packages/ can end up after its consumer under hdl/, e.g.
+# `hdl/foo.sv` < `packages/foo_pkg.sv` lexicographically.  Pre-promote any
+# `*_pkg.sv` files to the front of the compile list so package definitions
+# always parse first.
+vcs_pkg_first = $(filter %_pkg.sv,$(1)) $(filter-out %_pkg.sv,$(1))
+VCS_ORDERED_HDL_FILES = $(call vcs_pkg_first,$(VERILOG_HDL_FILES))
+VCS_ORDERED_HVL_FILES = $(call vcs_pkg_first,$(VERILOG_HVL_FILES))
+
+#----------------------------------------------------------------------------------------
 # Icarus Verilog Tools
 #----------------------------------------------------------------------------------------
 export IVERILOG := $(shell which iverilog 2>/dev/null)
@@ -161,7 +223,19 @@ VERILATOR_UVM_SMOKE_USE_GDB ?= 0
 #----------------------------------------------------------------------------------------
 # Yosys Synthesis Tools (https://yosyshq.net/yosys/)
 #----------------------------------------------------------------------------------------
+# Prefer the ORFS-built yosys when present: it ships the yosys-slang plugin
+# under share/yosys/plugins/slang.so, which the orfs_synth flow needs for
+# units that set `ORFS_FRONTEND := slang`. ORFS's env.sh also prepends a
+# `dependencies/bin/yosys` to PATH (for its python3.11), and that one
+# wins `which yosys` but lacks the slang plugin — so checking the install
+# path explicitly is more reliable than the PATH search.
+ORFS_ROOT ?= /NAS/tools/openroad
+_ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
+ifneq ($(_ORFS_YOSYS),)
+export YOSYS := $(_ORFS_YOSYS)
+else
 export YOSYS := $(shell which yosys 2>/dev/null)
+endif
 export YOSYS_SMT := $(shell which yosys-smtbmc 2>/dev/null)
 
 #----------------------------------------------------------------------------------------
@@ -177,7 +251,11 @@ ALL_VERILOG_HVL_FILES   +=
 
 # Derive convenience aliases so older Makefiles that set VERILOG_INCLUDE,
 # VERILOG_HDL_FILES, or VERILOG_HVL_FILES still feed into every flow.
-VERILOG_INCLUDE   ?= $(ALL_VERILOG_HDL_INCLUDE)
+# `ALL_VERILOG_INCLUDE` is what the unit filelists actually populate;
+# `ALL_VERILOG_HDL_INCLUDE` is a legacy alias kept for older filelists that
+# distinguished HDL and HVL include paths.  Concatenate both so a unit that
+# only adds to one still gets a usable +incdir+ list.
+VERILOG_INCLUDE   ?= $(ALL_VERILOG_INCLUDE) $(ALL_VERILOG_HDL_INCLUDE)
 VERILOG_HDL_FILES ?= $(ALL_VERILOG_HDL_FILES)
 VERILOG_HVL_FILES ?= $(ALL_VERILOG_HVL_FILES)
 C_INCLUDE         ?= $(ALL_C_INCLUDE)
@@ -189,7 +267,7 @@ C_FILES           ?= $(ALL_C_FILES)
 .PHONY: clean clean_global display_tools display_directories display_files \
         display_design_information open_waveforms \
         iverilog_compile_for_simulation iverilog_command_line_simulation \
-	iverilog_all questa_all xilinx_all synthesize_design \
+	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
 	verilator_uvm_smoke \
         yosys_synth yosys_show orfs_synth \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean \
@@ -199,9 +277,10 @@ C_FILES           ?= $(ALL_C_FILES)
 # Recipes
 #----------------------------------------------------------------------------------------
 clean_global : clean
-	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .yosys* *.log *.timestamp
+	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .vcs* .yosys* *.log *.timestamp
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
 	@rm -rf obj_dir*
+	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles
 
 display_tools : clean_global
 	@echo "[iVerilog]            $(IVERILOG)"
@@ -211,6 +290,7 @@ display_tools : clean_global
 	@echo "[GTKWave]             $(shell which gtkwave  2>/dev/null)"
 	@echo "[Vivado]              $(shell which vivado   2>/dev/null)"
 	@echo "[QuestaSim]           $(shell which vsim     2>/dev/null)"
+	@echo "[VCS]                 $(VCS)"
 
 display_directories: display_tools
 	@echo "[IADTM_IP_DIRECTORY]  $(IADTM_IP_DIRECTORY)"
@@ -379,6 +459,61 @@ display_design_information: display_files
 			| tee $(IP_NAME)_$(top)_vsim_gui.log; \
 	)
 	touch $@
+
+#----------------------------------------------------------------------------------------
+# Synopsys VCS Simulator
+# One-step compile+elab: each TOPS entry becomes <top>_tb.simv at the cwd.
+# Source files use native Linux paths (no wslpath translation needed).
+#----------------------------------------------------------------------------------------
+.vcs.compile.timestamp: display_design_information
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		$(VCS) \
+			-sverilog \
+			-full64 \
+			-timescale=1ns/1ps \
+			$(VCS_MFCU) \
+			-ntb_opts $(VCS_NTB_UVM_OPT) \
+			$(VCS_DEBUG) \
+			$(addprefix +incdir+,$(VERILOG_INCLUDE)) \
+			$(addprefix +incdir+,$(VCS_SOURCE_DIRS)) \
+			+define+YEAR=$(YEAR) \
+			+define+MONTH=$(MONTH) \
+			+define+DAY=$(DAY) \
+			+define+HOUR=$(HOUR) \
+			+define+MINUTE=$(MINUTE) \
+			+define+SECOND=$(SECOND) \
+			$(addprefix -pvalue+$(top)_tb.,$(VCS_PARAMS)) \
+			-top $(top)_tb \
+			-o $(top)_tb.simv \
+			-l $(top)_vcs_compile.log \
+			$(VCS_ORDERED_HDL_FILES) \
+			$(VCS_ORDERED_HVL_FILES); \
+	)
+	touch $@
+
+.vcs.simulate.timestamp: .vcs.compile.timestamp
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		./$(top)_tb.simv \
+			-l $(top)_vcs_sim.log; \
+	)
+	touch $@
+
+.vcs.gui_simulate.timestamp: .vcs.compile.timestamp
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		./$(top)_tb.simv \
+			-gui=verdi \
+			-l $(top)_vcs_sim_gui.log; \
+	)
+	touch $@
+
+# Convenience aliases (parallel to questa_all / xilinx_all that units
+# customarily declare in their own Makefile).  Defined here so a unit can
+# just `make vcs_all` after including tools.mk without local plumbing.
+vcs_all: .vcs.simulate.timestamp
+vcs_gui: .vcs.gui_simulate.timestamp
 
 #----------------------------------------------------------------------------------------
 # iVerilog simulator (https://iverilog.icarus.com/)

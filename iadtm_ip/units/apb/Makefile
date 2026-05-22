@@ -29,7 +29,11 @@ VERILOG_HDL_FILES       := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES       := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 MODELS                  := $(APB_MODELS)
 TOPS                    := $(APB_TOPS)
-WIDTH                   := 32
+# WIDTH override removed: it maps to top_tb.N via VSIM_GENERICS/VCS_PARAMS,
+# but apb_memory_interface_tb expects N=1024 (and the hvl_pkg's apb_vif_t
+# typedef is hard-coded against $clog2(1024)=10).  Letting the TB's default
+# N=1024 stand keeps the actual interface parameters consistent with the
+# typedef so VCS's virtual-interface type check passes.
 ALGORITHMS              := $(APB_ALGORITHMS)
 
 #------------------------------------------------------------------------------
