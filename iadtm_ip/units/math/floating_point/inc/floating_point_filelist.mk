@@ -18,6 +18,12 @@ FLOATING_POINT_TOPS := \
     divide
 
 #----------------------------------------------------------------------------------------
+# fixed_point primitives that the floating_point cores instantiate
+# (fixed_point_add_subtract, fixed_point_compare, fixed_point_shift_rotate,
+# fixed_point_count_leading_zeros, ...) — pull them in first so they exist
+# in the work library before the FP sub-units that bind them.
+include $(IADTM_IP_DIRECTORY)/units/math/fixed_point/inc/fixed_point_filelist.mk
+#----------------------------------------------------------------------------------------
 # Include sub-unit filelists
 include $(FLOATING_POINT_DIRECTORY)/add_subtract/inc/add_subtract_filelist.mk
 include $(FLOATING_POINT_DIRECTORY)/compare/inc/compare_filelist.mk
@@ -28,15 +34,8 @@ include $(FLOATING_POINT_DIRECTORY)/divide/inc/divide_filelist.mk
 # Top-level integration wrapper HDL files
 ALL_VERILOG_HDL_FILES += \
     $(FLOATING_POINT_HDL_DIRECTORY)/floating_point_hdl_pkg.sv \
-    $(FLOATING_POINT_HDL_DIRECTORY)/floating_point_add_subtract.sv \
-    $(FLOATING_POINT_HDL_DIRECTORY)/floating_point_compare.sv \
-    $(FLOATING_POINT_HDL_DIRECTORY)/floating_point_multiply.sv \
-    $(FLOATING_POINT_HDL_DIRECTORY)/floating_point_divide.sv
+    $(FLOATING_POINT_HDL_DIRECTORY)/floating_point.sv
 #----------------------------------------------------------------------------------------
 # Top-level HVL files
 ALL_VERILOG_HVL_FILES += \
-    $(FLOATING_POINT_HVL_DIRECTORY)/floating_point_hvl_pkg.sv \
-    $(FLOATING_POINT_HVL_DIRECTORY)/floating_point_add_subtract_tb.sv \
-    $(FLOATING_POINT_HVL_DIRECTORY)/floating_point_compare_tb.sv \
-    $(FLOATING_POINT_HVL_DIRECTORY)/floating_point_multiply_tb.sv \
-    $(FLOATING_POINT_HVL_DIRECTORY)/floating_point_divide_tb.sv
+    $(FLOATING_POINT_HVL_DIRECTORY)/floating_point_hvl_pkg.sv

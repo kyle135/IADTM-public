@@ -21,6 +21,10 @@ IP_NAME                 := crypto
 UNIT_NAME               := sha256_hmac
 TOP_NAME                := sha256_hmac
 TOPS                    := $(TOP_NAME)
+# sha256_hmac_k.sv uses unpacked-array ports (output wire [N-1:0] K[R]),
+# which Yosys's native read_verilog -sv frontend can't parse. Slang accepts
+# them, so route orfs_synth through the slang plugin.
+ORFS_FRONTEND           := slang
 # Global directives
 GLS_ENABLE              := 0
 ENABLE_C_MODEL          := 0
