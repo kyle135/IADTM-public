@@ -9,9 +9,15 @@ SYNCHRONOUS_FIFO_HDL_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/units/fi
 SYNCHRONOUS_FIFO_HDL_INCLUDE         := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_synchronous/inc)
 
 #----------------------------------------------------------------------------------------
+# Cross-unit dependencies. fifo_synchronous instantiates simple_dual_port_memory
+# for storage; pull in its filelist so the storage HDL ships transparently.
+include $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/inc/simple_dual_port_memory_filelist.mk
+
+#----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 export ALL_VERILOG_INCLUDE     += $(SYNCHRONOUS_FIFO_HDL_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES   += \
+	$(SYNCHRONOUS_FIFO_HDL_DIRECTORY)/counter.sv \
 	$(SYNCHRONOUS_FIFO_HDL_DIRECTORY)/fifo_synchronous.sv

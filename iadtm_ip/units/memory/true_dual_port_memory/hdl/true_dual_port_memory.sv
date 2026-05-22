@@ -59,7 +59,13 @@ module true_dual_port_memory
     output reg  [D-1:0]             o_brdat     // Port B read data bus (READ_FIRST)
 );
 
-    localparam int B = (D + 7) / 8;     // Byte-enable width
+    // Internal write-strobe geometry. For byte-aligned widths (D a multiple
+    // of 8 and >= 8) keep the historical per-byte slicing; for narrower or
+    // non-aligned widths fall back to a single whole-word strobe so the
+    // mem[..][b*BW +: BW] selects stay in range. The port-level strobe is
+    // still (D+7)/8 wide, but only i_awstrb[0] is consulted when B == 1.
+    localparam int BW = (D >= 8 && (D % 8) == 0) ? 8 : D;
+    localparam int B  = D / BW;
 
     //-------------------------------------------------------------------------------------
     // Memory array
@@ -97,7 +103,7 @@ module true_dual_port_memory
                     if (i_awena) begin
                         for (int b = 0; b < B; b = b + 1) begin
                             if (i_awstrb[b])
-                                mem[i_aadr][b*8 +: 8] <= i_awdat[b*8 +: 8];
+                                mem[i_aadr][b*BW +: BW] <= i_awdat[b*BW +: BW];
                         end
                     end
                 end
@@ -109,7 +115,7 @@ module true_dual_port_memory
                     if (i_awena) begin
                         for (int b = 0; b < B; b = b + 1) begin
                             if (i_awstrb[b])
-                                mem[i_aadr][b*8 +: 8] <= i_awdat[b*8 +: 8];
+                                mem[i_aadr][b*BW +: BW] <= i_awdat[b*BW +: BW];
                         end
                     end
                 end
@@ -130,7 +136,7 @@ module true_dual_port_memory
                     if (i_bwena) begin
                         for (int b = 0; b < B; b = b + 1) begin
                             if (i_bwstrb[b])
-                                mem[i_badr][b*8 +: 8] <= i_bwdat[b*8 +: 8];
+                                mem[i_badr][b*BW +: BW] <= i_bwdat[b*BW +: BW];
                         end
                     end
                 end
@@ -142,7 +148,7 @@ module true_dual_port_memory
                     if (i_bwena) begin
                         for (int b = 0; b < B; b = b + 1) begin
                             if (i_bwstrb[b])
-                                mem[i_badr][b*8 +: 8] <= i_bwdat[b*8 +: 8];
+                                mem[i_badr][b*BW +: BW] <= i_bwdat[b*BW +: BW];
                         end
                     end
                 end
