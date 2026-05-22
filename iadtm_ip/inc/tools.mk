@@ -747,6 +747,16 @@ ORFS_LIBERTY      := $(firstword \
 # fine-grained passes manually, skipping `memory_map`.
 ORFS_PRESERVE_MEMORIES ?= 0
 
+# ORFS_ABC_FAST: switch Yosys's abc tech-mapping pass into "fast" mode.
+# Default ON because the iadtm_ip survey only cares about cell counts /
+# area / FF totals, not silicon-grade quality of results. Fast mode skips
+# the iterative re-synthesis loops inside abc; for large designs (mips32_1,
+# sha256_hmac, coprocessor_1) this drops synth from hours to minutes with
+# ~10-15% area inflation. Set ORFS_ABC_FAST := 0 in a unit Makefile or on
+# the command line when chasing optimal mapping for that unit.
+ORFS_ABC_FAST     ?= 1
+ORFS_ABC_FLAGS    := $(if $(filter 1,$(ORFS_ABC_FAST)),-fast,)
+
 # ORFS_FRONTEND: which Yosys SV reader to use.
 #   verilog  - native `read_verilog -sv` (default; fastest, but rejects
 #              `parameter string`, advanced packages, and other SV-2017
@@ -786,7 +796,7 @@ ORFS_FRONTEND ?= verilog
 			-p "synth -top $(top) -flatten") \
 			-p "dfflibmap -liberty $(ORFS_LIBERTY)" \
 			-p "opt" \
-			-p "abc -liberty $(ORFS_LIBERTY)" \
+			-p "abc $(ORFS_ABC_FLAGS) -liberty $(ORFS_LIBERTY)" \
 			-p "opt_clean" \
 			-p "stat -liberty $(ORFS_LIBERTY)" \
 			-p "write_verilog $(top)_orfs_netlist.v" \
