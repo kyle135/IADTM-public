@@ -35,7 +35,7 @@ echo "[orfs_survey] platform=$PLATFORM  yosys=$(command -v yosys)"
 echo "[orfs_survey] csv=$OUT_CSV  timeout=${TIMEOUT}s  jobs=${JOBS}"
 echo
 
-mapfile -t makefiles < <(find "$IADTM_IP_DIR/units" -mindepth 3 -maxdepth 3 -name Makefile -not -empty | sort)
+mapfile -t makefiles < <(find "$IADTM_IP_DIR/units" -mindepth 3 -maxdepth 3 \( -name Makefile -o -name makefile \) -not -empty | sort)
 
 # Units that aren't synthesizable as a single top — leaf-gate libraries that
 # only make sense to elaborate from a testbench. Skip rather than fail.
