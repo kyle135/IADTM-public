@@ -13,21 +13,23 @@
 #----------------------------------------------------------------------------------------
 # Locate our damn selves.
 #----------------------------------------------------------------------------------------
-export dff_inc_current_makefile	  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
-export dff_inc_makefile_directory := $(dir $(dff_inc_current_makefile))
-export dff_hdl_directory      := $(abspath $(dff_inc_makefile_directory)/../hdl)
-export dff_hvl_directory      := $(abspath $(dff_inc_makefile_directory)/../hvl)
+CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
+DFF_DIRECTORY      := $(abspath $(MAKEFILE_DIRECTORY)/..)
+DFF_HDL_DIRECTORY  := $(abspath $(DFF_DIRECTORY)/hdl)
+DFF_HVL_DIRECTORY  := $(abspath $(DFF_DIRECTORY)/hvl)
+DFF_INCLUDE        := $(abspath $(DFF_DIRECTORY)/inc)
 
 #----------------------------------------------------------------------------------------
-# Specify Verilog RTL Files
+# Specify Verilog Include Directories
+ALL_VERILOG_INCLUDE += $(DFF_INCLUDE)
+
 #----------------------------------------------------------------------------------------
-export dff_verilog_hdl_files     := \
-	$(dff_hdl_directory)/behavioral_dff.sv \
-	$(dff_hdl_directory)/structural_dff.sv \
-	$(dff_hdl_directory)/dff.sv
-
-
-export dff_verilog_hvl_files     :=
+# Specify Verilog HDL Files
+ALL_VERILOG_HDL_FILES += \
+	$(DFF_HDL_DIRECTORY)/behavioral_dff.sv \
+	$(DFF_HDL_DIRECTORY)/structural_dff.sv \
+	$(DFF_HDL_DIRECTORY)/dff.sv
 
 
 
