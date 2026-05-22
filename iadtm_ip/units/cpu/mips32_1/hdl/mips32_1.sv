@@ -303,7 +303,7 @@ module mips32_1
     reg  [O-1:0]  ex_cp_gpr_adr;        // EX: GPR destination for MFC*/CFC1 writeback
     //                                  //-----------------------------------------------
     reg           ex_fp_en;              // FP arithmetic instruction enable
-    reg  [2:0]    ex_fp_op;              // FP operation code (ADD/SUB/MUL/DIV/CMP)
+    reg  [3:0]    ex_fp_op;              // FP operation code (see coprocessor_1.sv FP_* table)
     reg  [O-1:0]  ex_fp_fs;              // Source FPR fs
     reg  [O-1:0]  ex_fp_ft;              // Source FPR ft
     reg  [O-1:0]  ex_fp_fd;              // Dest FPR fd
@@ -460,16 +460,27 @@ module mips32_1
     wire rd_is_cfc1 = rd_is_cop1 && (rd_cop_rs == 5'b00010);  // CFC1: read CP1 ctrl reg → GPR
     wire rd_is_ctc1 = rd_is_cop1 && (rd_cop_rs == 5'b00110);  // CTC1: write GPR → CP1 ctrl reg
 
-    // CO-format COP1: single-precision arithmetic (rs=5'b10000 = fmt S)
-    wire rd_is_fpop = rd_is_cop1 && (rd_cop_rs == 5'b10000);
+    // CO-format COP1: source-format is encoded in rs.
+    //   rs=5'b10000 = fmt S (single)  — ADD/SUB/MUL/DIV/SQRT/ABS/NEG/MOV/CVT.W.S, C.cond.S
+    //   rs=5'b10100 = fmt W (word)    — CVT.S.W only (no other word-source ops here)
+    wire rd_is_fpop_s = rd_is_cop1 && (rd_cop_rs == 5'b10000);
+    wire rd_is_fpop_w = rd_is_cop1 && (rd_cop_rs == 5'b10100);
+    wire rd_is_fpop   = rd_is_fpop_s || rd_is_fpop_w;
     wire [5:0] rd_fp_func = rd_instruction[5:0];
-    wire [2:0] rd_fp_op   =
-        (rd_fp_func == 6'b000000)      ? 3'b000 :  // ADD.S → FP_ADD
-        (rd_fp_func == 6'b000001)      ? 3'b001 :  // SUB.S → FP_SUB
-        (rd_fp_func == 6'b000010)      ? 3'b010 :  // MUL.S → FP_MUL
-        (rd_fp_func == 6'b000011)      ? 3'b011 :  // DIV.S → FP_DIV
-        (rd_fp_func[5:4] == 2'b11)     ? 3'b100 :  // C.cond.S → FP_CMP
-        3'b000;
+    wire [3:0] rd_fp_op   =
+        (rd_is_fpop_w && (rd_fp_func == 6'b100000)) ? 4'hA :  // CVT.S.W → FP_CVT_SW
+        // The remaining decode lines all assume S-fmt (rd_is_fpop_s).
+        (rd_fp_func == 6'b000000)                   ? 4'h0 :  // ADD.S  → FP_ADD
+        (rd_fp_func == 6'b000001)                   ? 4'h1 :  // SUB.S  → FP_SUB
+        (rd_fp_func == 6'b000010)                   ? 4'h2 :  // MUL.S  → FP_MUL
+        (rd_fp_func == 6'b000011)                   ? 4'h3 :  // DIV.S  → FP_DIV
+        (rd_fp_func == 6'b000100)                   ? 4'h5 :  // SQRT.S → FP_SQRT
+        (rd_fp_func == 6'b000101)                   ? 4'h6 :  // ABS.S  → FP_ABS
+        (rd_fp_func == 6'b000110)                   ? 4'h8 :  // MOV.S  → FP_MOV
+        (rd_fp_func == 6'b000111)                   ? 4'h7 :  // NEG.S  → FP_NEG
+        (rd_fp_func == 6'b100100)                   ? 4'h9 :  // CVT.W.S → FP_CVT_WS
+        (rd_fp_func[5:4] == 2'b11)                  ? 4'h4 :  // C.cond.S → FP_CMP
+        4'h0;
     wire [O-1:0] rd_fp_fs   = rd_instruction[15:11];  // fs: first source FPR
     wire [O-1:0] rd_fp_ft   = rd_instruction[20:16];  // ft: second source FPR
     wire [O-1:0] rd_fp_fd   = rd_instruction[10:6];   // fd: dest FPR (arithmetic)
@@ -561,7 +572,7 @@ module mips32_1
             ex_cp_gpr_adr     <= {O{1'b0}};
 
             ex_fp_en          <= 1'b0;
-            ex_fp_op          <= 3'b0;
+            ex_fp_op          <= 4'b0;
             ex_fp_fs          <= {O{1'b0}};
             ex_fp_ft          <= {O{1'b0}};
             ex_fp_fd          <= {O{1'b0}};
@@ -1091,7 +1102,7 @@ module mips32_1
         // FP Arithmetic Interface                    // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
         .cp1_fp_en           ( ex_fp_en            ), // [I][1] FP arithmetic instruction enable
-        .cp1_fp_op           ( ex_fp_op            ), // [I][3] FP operation code
+        .cp1_fp_op           ( ex_fp_op            ), // [I][4] FP operation code
         .cp1_fp_fs           ( ex_fp_fs            ), // [I][O] Source FPR fs
         .cp1_fp_ft           ( ex_fp_ft            ), // [I][O] Source FPR ft
         .cp1_fp_fd           ( ex_fp_fd            ), // [I][O] Dest FPR fd
