@@ -534,31 +534,34 @@ module wave_mux
         $readmemh(nsin_ncos_fname, nsin_ncos);
     end
 
-    axis_register
+    // Legacy external `axis_register` (REG_TYPE=2 skid) replaced with in-tree
+    // `axis_buffer`. DATA_WIDTH → D, reset polarity inverted (active-HIGH in
+    // dds → active-LOW `axis_rstn` for axis_buffer), and s_axis_t*/m_axis_t*
+    // ports remapped to axis_in_*/axis_out_*.
+    axis_buffer
     #(  //---------------------------------------//------------------------------------------------
         // Parameters                            // Descriptions
         //---------------------------------------//------------------------------------------------
-        .DATA_WIDTH    ( J_FCbps + 1          ), // Width of AXI stream interfaces in bits
-        .REG_TYPE      ( 2                    )) // Register type: 0 to bypass, 1 for simple buffer, 2 for skid buffer
-    u_axis_register                              //------------------------------------------------
+        .D             ( J_FCbps + 1          )) // Width of AXI stream interfaces in bits
+    u_axis_buffer                                //------------------------------------------------
     (   //---------------------------------------//------------------------------------------------
         // Global Inputs                         // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
-        .clk           ( axis_fc_clk          ), // [I][1] AXI-Stream Clock
-        .rst           ( axis_fc_rst          ), // [I][1] AXI-Stream Reset (Active-High)
+        .axis_clk      ( axis_fc_clk          ), // [I][1] AXI-Stream Clock
+        .axis_rstn     ( ~axis_fc_rst         ), // [I][1] Inverted: dds drives active-HIGH
         //---------------------------------------//------------------------------------------------
         // AXI Stream input                      // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
-        .s_axis_tdata  ({axis_fc_prebuf_sop,     // [I][1] AXI-Stream Prebuffer Start of Packet
+        .axis_in_ready ( axis_fc_prebuf_ready ), // [O][1] AXI-Stream Prebuffer Ready
+        .axis_in_valid ( axis_fc_prebuf_valid ), // [I][1] AXI-Stream Prebuffer Valid
+        .axis_in_data  ({axis_fc_prebuf_sop,     // [I][1] AXI-Stream Prebuffer Start of Packet
                          axis_fc_prebuf_data} ), // [I][J] AXI-Stream Prebuffer Data
-        .s_axis_tvalid ( axis_fc_prebuf_valid ), // [I][1] AXI-Stream Prebuffer Valid
-        .s_axis_tready ( axis_fc_prebuf_ready ), // [O][1] AXI-Stream Prebuffer Ready
         //---------------------------------------//------------------------------------------------
         // AXI Stream output                     // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
-        .m_axis_tdata  ( axis_fc_data_w       ), // [O][5] AXI-Stream Data Width
-        .m_axis_tvalid ( axis_fc_valid        ), // [O][1] AXI-Stream Valid
-        .m_axis_tready ( axis_fc_ready        ));// [I][1] AXI-Stream Ready
+        .axis_out_ready( axis_fc_ready        ), // [I][1] AXI-Stream Ready
+        .axis_out_valid( axis_fc_valid        ), // [O][1] AXI-Stream Valid
+        .axis_out_data ( axis_fc_data_w       ));// [O][J+1] AXI-Stream Data
 
 endmodule : wave_mux
 `default_nettype wire

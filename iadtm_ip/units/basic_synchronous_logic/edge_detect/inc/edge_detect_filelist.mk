@@ -12,27 +12,28 @@
 #----------------------------------------------------------------------------------------
 # Locate our damn selves.
 #----------------------------------------------------------------------------------------
-export edge_detect_inc_current_makefile	  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
-export edge_detect_inc_makefile_directory  := $(dir $(edge_detect_inc_current_makefile))
-export edge_detect_hdl_directory           := $(abspath $(edge_detect_inc_makefile_directory)/../hdl)
-export edge_detect_hvl_directory           := $(abspath $(edge_detect_inc_makefile_directory)/../hvl)
-
-
-export edge_detect_tops                   := \
-	edge_detect
-
+CURRENT_MAKEFILE          := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY        := $(dir $(CURRENT_MAKEFILE))
+EDGE_DETECT_DIRECTORY     := $(abspath $(MAKEFILE_DIRECTORY)/..)
+EDGE_DETECT_HDL_DIRECTORY := $(abspath $(EDGE_DETECT_DIRECTORY)/hdl)
+EDGE_DETECT_HVL_DIRECTORY := $(abspath $(EDGE_DETECT_DIRECTORY)/hvl)
+EDGE_DETECT_INCLUDE       := $(abspath $(EDGE_DETECT_DIRECTORY)/inc)
 
 #----------------------------------------------------------------------------------------
-# Specify Verilog RTL Files
-#----------------------------------------------------------------------------------------
-export edge_detect_verilog_hdl_files     := \
-	$(edge_detect_hdl_directory)/behavioral_negative_edge_detect_dff.sv \
-	$(edge_detect_hdl_directory)/behavioral_positive_edge_detect_dff.sv \
-	$(edge_detect_hdl_directory)/negative_edge_detect.sv \
-	$(edge_detect_hdl_directory)/positive_edge_detect.sv \
-	$(edge_detect_hdl_directory)/structural_negative_edge_detect_dff.sv \
-	$(edge_detect_hdl_directory)/structural_positive_edit_detect_dff.sv
+# Specify Verilog Include Directories
+ALL_VERILOG_INCLUDE += $(EDGE_DETECT_INCLUDE)
 
-export edge_detect_verilog_hvl_files     :=
+#----------------------------------------------------------------------------------------
+# Specify Verilog HDL Files
+# The unit ships behavioural + structural variants of positive- and negative-
+# edge detectors. The legacy filelist referenced non-existent
+# `(positive|negative)_edge_detect.sv` wrappers and a typo'd
+# `structural_positive_edit_detect_dff.sv` — drop those, keep only the four
+# real files.
+ALL_VERILOG_HDL_FILES += \
+	$(EDGE_DETECT_HDL_DIRECTORY)/behavioral_negative_edge_detect_dff.sv \
+	$(EDGE_DETECT_HDL_DIRECTORY)/behavioral_positive_edge_detect_dff.sv \
+	$(EDGE_DETECT_HDL_DIRECTORY)/structural_negative_edge_detect_dff.sv \
+	$(EDGE_DETECT_HDL_DIRECTORY)/structural_positive_edge_detect_dff.sv
 	
 

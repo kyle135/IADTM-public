@@ -2,11 +2,15 @@ SHELL                   := /bin/bash
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
-IP_NAME    := system_controller_unit
-UNIT_NAME  := performance_counter
-TOP_NAME   := performance_counter
+IP_NAME    := crypto
+UNIT_NAME  := crc
+TOP_NAME   := crc
+# crc.sv uses width-parameterized parameters (`parameter [CW-1:0] POLY`),
+# a function automatic for bit reflection, and other SV constructs that
+# crash the native read_verilog frontend; route orfs_synth through slang.
+ORFS_FRONTEND := slang
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
-include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/performance_counter_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))

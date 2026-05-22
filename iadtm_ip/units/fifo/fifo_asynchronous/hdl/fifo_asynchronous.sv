@@ -15,8 +15,10 @@ module fifo_asynchronous
 #(  //----------------------------------//--------------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//--------------------------------------------------
-    parameter int       D = 32,         // Data bus width in bits
-    parameter int       N = 1024        // Number of elements (must be power of 2)
+    parameter int       D  = 32,        // Data bus width in bits
+    parameter int       N  = 1024,      // Number of elements (must be power of 2)
+    parameter int       WL = N - 1,     // Almost-full watermark (wclk-domain occupancy >= WL)
+    parameter int       RL = 1          // Almost-empty watermark (rclk-domain occupancy <= RL)
 )  (//----------------------------------//--------------------------------------------------
     // Write Interface                  // Descriptions
     //----------------------------------//--------------------------------------------------
@@ -24,7 +26,8 @@ module fifo_asynchronous
     input  wire         i_wrst_n,       // Write reset (active-low, asynchronous)
     input  wire         i_wena,         // Write enable
     input  wire [D-1:0] i_wdat,         // Write data
-    output wire         o_full,         // FIFO is full  (write-clock domain)
+    output wire         o_full,         // FIFO is full         (write-clock domain)
+    output wire         o_almost_full,  // FIFO occupancy >= WL (write-clock domain)
     //----------------------------------//--------------------------------------------------
     // Read Interface                   // Descriptions
     //----------------------------------//--------------------------------------------------
@@ -32,7 +35,8 @@ module fifo_asynchronous
     input  wire         i_rrst_n,       // Read reset (active-low, asynchronous)
     input  wire         i_rena,         // Read enable
     output wire [D-1:0] o_rdat,         // Read data
-    output wire         o_empty         // FIFO is empty (read-clock domain)
+    output wire         o_empty,        // FIFO is empty        (read-clock domain)
+    output wire         o_almost_empty  // FIFO occupancy <= RL (read-clock domain)
 );
 
     //-----------------------------------------------------------------------------------
@@ -63,6 +67,16 @@ module fifo_asynchronous
     //-----------------------------------------------------------------------------------
     assign o_full  = (dwptr[A-1:0]      == wclk_drptr[A-1:0]) & (dwptr[A] ^ wclk_drptr[A]);
     assign o_empty = (rclk_dwptr[P-1:0] == drptr[P-1:0]);
+
+    //-----------------------------------------------------------------------------------
+    // Almost-full / almost-empty watermarks. P-bit unsigned subtraction wraps
+    // modulo 2^P, and o_full enforces occupancy <= N <= 2^A < 2^P, so the
+    // difference is exactly the live occupancy in each clock domain.
+    //-----------------------------------------------------------------------------------
+    wire [P-1:0] wclk_level = dwptr      - wclk_drptr;
+    wire [P-1:0] rclk_level = rclk_dwptr - drptr;
+    assign o_almost_full  = (wclk_level >= P'(WL));
+    assign o_almost_empty = (rclk_level <= P'(RL));
 
     //===================================================================================
     // Write pointer path:  counter -> gray encode -> sync to rclk -> gray decode
