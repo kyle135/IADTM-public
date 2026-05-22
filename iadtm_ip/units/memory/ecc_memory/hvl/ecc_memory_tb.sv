@@ -228,15 +228,20 @@ module ecc_memory_tb;
         ref_mem[addr] = data;
     endtask
 
-    // Read via read port (registered — result valid after posedge)
+    // Read via read port (registered — result valid after posedge).
+    // Drive the read controls a hair AFTER the posedge so the values are
+    // stable well before the next edge, and explicitly sample rdata after
+    // the DUT's NBA region has settled.
     task automatic mem_read(input bit [A-1:0] addr);
         @(posedge rclk);
+        #1;
         radr = addr;
         rena = 1'b1;
         @(posedge rclk);
+        #1;
         rena = 1'b0;
-        // Need one more cycle for combinational decoder to settle on registered codeword
         @(posedge rclk);
+        #1;
     endtask
 
     // Check data helper

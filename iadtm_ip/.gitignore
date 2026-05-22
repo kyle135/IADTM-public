@@ -1,7 +1,65 @@
 .uvm-run-logs/
 
+# Recipe timestamps from inc/tools.mk (.questa.simulate.timestamp,
+# .vcs.compile.timestamp, .verilator.lint.timestamp, etc.). All flows
+# under tools.mk use the .<tool>.<step>.timestamp convention.
+**/.*.timestamp
+
+# Per-flow scratch dirs (clean_global in inc/tools.mk wipes these).
+**/.questa*
+**/.xilinx*
+**/.vivado*
+**/.vitis*
+**/.xvlog*
+**/.xelab*
+**/.xsim*
+**/.iverilog*
+**/.verilator*
+**/.vcs*
+**/.yosys*
+
+# Generic simulator/synth logs. No .log file is tracked anywhere in the
+# repo today; keep it that way.
+**/*.log
+
+# Waveform dumps
+**/*.vcd
+**/*.vcd.fst
+**/*.fst
+**/*.wlf
+**/*.vstf
+
+# Xilinx Vivado / xsim
+**/xsim.dir/
+**/*.jou
+**/*.pb
+**/*.wdb
+
 # Verilator build artifacts
 obj_dir/
+obj_dir_*/
+**/obj_dir/
+**/obj_dir_*/
+
+# Synopsys VCS / Verdi
+**/*.simv
+**/*.simv.daidir/
+**/*.simv.vdb/
+**/csrc/
+**/ucli.key
+**/vc_hdrs.h
+**/novas.*
+**/verdiLog/
+**/DVEfiles/
+
+# QuestaSim / ModelSim
+**/transcript
+**/*_work/
+
+# Editor / OS scratch
+**/*.swp
+**/core
+**/core.*
 
 # Yosys / sv2v build artifacts (regenerable via `make yosys-synth`)
 #   - syn/<unit>.v  : sv2v output (regenerable from hdl/*.sv)
