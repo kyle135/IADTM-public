@@ -12,8 +12,15 @@ THIS_MAKEFILE_DIRECTORY        := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY             := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME                        := dsp
 UNIT_NAME                      := dds
-TOP_NAME                       := dds
+# hdl/dds.sv declares `module non_commensurate_sample_mapper`, not `dds`
+# — the file's header comment documents the intended rename but the module
+# itself hasn't been renamed yet. Use the actual declared name as the top.
+TOP_NAME                       := non_commensurate_sample_mapper
 TOPS                           := $(TOP_NAME)
+# phase_accumulator.sv uses unpacked-array ports (output reg [A_LAW-1:0]
+# axis_fc_phase[J_S-1:0]), which Yosys's native read_verilog -sv frontend
+# can't parse. Slang accepts them, so route orfs_synth through the plugin.
+ORFS_FRONTEND                  := slang
 # Global directives
 GLS_ENABLE                     := 0
 ENABLE_C_MODEL                 := 0

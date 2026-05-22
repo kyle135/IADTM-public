@@ -41,6 +41,17 @@ ALL_C_FILES =
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
 ALL_VERILOG_INCLUDE += $(MIPS32_1_INCLUDE)
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/sequence/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/sequence_items/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/sequencer/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/config/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/driver/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/monitor/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/predictor/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/score_board/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/agent/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/environment/src
+ALL_VERILOG_INCLUDE += $(MIPS32_1_HVL_DIRECTORY)/test/src
 #----------------------------------------------------------------------------------------
 # Include MMU submodule filelist
 include $(MIPS32_1_DIRECTORY)/memory_management_unit/inc/memory_management_unit_filelist.mk

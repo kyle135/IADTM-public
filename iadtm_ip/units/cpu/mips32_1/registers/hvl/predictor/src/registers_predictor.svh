@@ -17,14 +17,7 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
     uvm_analysis_port #(registers_sequence_item) expected_port;
 
     //-------------------------------------------------------------------------
-    // Class Parameters
-    //-------------------------------------------------------------------------
-    parameter integer D = 32;
-    parameter integer A = 32;
-    parameter integer I = 16;
-    parameter integer T = 26;
-    parameter integer R = 32;
-    parameter integer O = $clog2(R);
+    // Sizes (D/A/I/T/R/O) come from the enclosing registers_hvl_pkg.
 
     //-------------------------------------------------------------------------
     // Internal State — mirrors the DUT
@@ -43,7 +36,7 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
     logic [A-1:0] pipe_program_counter;
     logic         pipe_zero;
     logic         pipe_jump;
-    logic [T-1:0] pipe_Target;
+    logic [registers_hvl_pkg::T-1:0] pipe_Target;
     logic         pipe_branch;
     // Read Data State (for stall hold behavior)
     logic [D-1:0] pipe_a_dat;
@@ -70,7 +63,7 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
         pipe_program_counter   = {A{1'b0}};
         pipe_zero             = 1'b0;
         pipe_jump             = 1'b0;
-        pipe_Target           = {T{1'b0}};
+        pipe_Target           = {registers_hvl_pkg::T{1'b0}};
         pipe_branch           = 1'b0;
         pipe_a_dat            = {D{1'b0}};
         pipe_b_dat            = {D{1'b0}};
@@ -125,7 +118,7 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
                 pipe_program_counter   = {A{1'b0}};
                 pipe_zero             = 1'b0;
                 pipe_jump             = 1'b0;
-                pipe_Target           = {T{1'b0}};
+                pipe_Target           = {registers_hvl_pkg::T{1'b0}};
                 pipe_branch           = 1'b0;
             end
             else if (~t.rd_stall) begin

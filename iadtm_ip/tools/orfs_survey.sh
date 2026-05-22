@@ -9,6 +9,7 @@
 #   ORFS_ROOT             default: /NAS/tools/openroad
 #   ORFS_PLATFORM         default: sky130hd
 #   ORFS_SURVEY_TIMEOUT   default: 600 (seconds, per unit)
+#   ORFS_SURVEY_JOBS      default: $(nproc) (concurrent units; 1 = sequential)
 
 set -uo pipefail
 
@@ -28,12 +29,11 @@ fi
 OUT_CSV="${1:-$IADTM_IP_DIR/orfs_survey.csv}"
 PLATFORM="${ORFS_PLATFORM:-sky130hd}"
 TIMEOUT="${ORFS_SURVEY_TIMEOUT:-600}"
+JOBS="${ORFS_SURVEY_JOBS:-$(nproc)}"
 
 echo "[orfs_survey] platform=$PLATFORM  yosys=$(command -v yosys)"
-echo "[orfs_survey] csv=$OUT_CSV  timeout=${TIMEOUT}s"
+echo "[orfs_survey] csv=$OUT_CSV  timeout=${TIMEOUT}s  jobs=${JOBS}"
 echo
-
-echo "unit,status,top,platform,chip_area_um2,ff_cells,total_cells,ram_blocks,ram_bits,duration_s,error" > "$OUT_CSV"
 
 mapfile -t makefiles < <(find "$IADTM_IP_DIR/units" -mindepth 3 -maxdepth 3 -name Makefile -not -empty | sort)
 
@@ -54,34 +54,39 @@ is_skipped() {
     return 1
 }
 
-total=${#makefiles[@]}
-passed=0
-failed=0
-skipped=0
-idx=0
+# Per-job scratch — each unit writes its CSV row and a one-line console
+# summary into its own files. The aggregator concats them in submission
+# order so output is deterministic regardless of finish order, and parallel
+# stdout doesn't get interleaved mid-line.
+TMP_DIR="$(mktemp -d -t orfs_survey.XXXXXX)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
-for mk in "${makefiles[@]}"; do
-    idx=$((idx + 1))
+# Worker: synth one unit, write `<slug>.row` (CSV) and `<slug>.line` (status).
+run_one() {
+    local mk="$1" idx="$2" total="$3"
+    local unit_dir unit_path slug
     unit_dir="$(dirname "$mk")"
     unit_path="${unit_dir#"$IADTM_IP_DIR"/units/}"
+    slug="${unit_path//\//__}"
 
-    printf "[%2d/%2d] %-44s " "$idx" "$total" "$unit_path"
+    local row_file="$TMP_DIR/$slug.row"
+    local line_file="$TMP_DIR/$slug.line"
 
     if is_skipped "$unit_path"; then
-        skipped=$((skipped + 1))
-        printf "%-7s (leaf-gate library, no synth top)\n" "skip"
         printf '%s,%s,,,%s,,,,,,"%s"\n' \
-            "$unit_path" "skip" "$PLATFORM" "no synthesizable top" >> "$OUT_CSV"
-        continue
+            "$unit_path" "skip" "$PLATFORM" "no synthesizable top" > "$row_file"
+        printf "[%2d/%2d] %-44s %-7s (leaf-gate library, no synth top)\n" \
+            "$idx" "$total" "$unit_path" "skip" > "$line_file"
+        return 0
     fi
 
-    cap="$(mktemp)"
+    local cap="$TMP_DIR/$slug.cap"
+    local start status rc duration
     start=$(date +%s)
     if timeout "$TIMEOUT" make -C "$unit_dir" orfs_synth \
             ORFS_PLATFORM="$PLATFORM" ORFS_ROOT="$ORFS_ROOT" \
             > "$cap" 2>&1; then
         status="ok"
-        passed=$((passed + 1))
     else
         rc=$?
         if [[ $rc -eq 124 ]]; then
@@ -89,10 +94,10 @@ for mk in "${makefiles[@]}"; do
         else
             status="fail"
         fi
-        failed=$((failed + 1))
     fi
     duration=$(( $(date +%s) - start ))
 
+    local synth_log top chip_area ff cells ram_blocks ram_bits err json
     synth_log="$(ls "$unit_dir"/*_orfs_synth.log 2>/dev/null | head -1)"
     top=""; chip_area=""; ff=""; cells=""; ram_blocks=""; ram_bits=""; err=""
     if [[ -n "$synth_log" ]]; then
@@ -100,7 +105,6 @@ for mk in "${makefiles[@]}"; do
         # Final stat block only: build the set of FF cell names from yosys's
         # `dfflibmap` pass (which dumps "cell <name> ... is a direct match"
         # lines), then sum any of those in the LAST "=== <top> ===" block.
-        # Also captures the "<N> [<area>] cells" line for total_cells.
         read -r cells ff chip_area < <(awk '
             /cell sky130_[A-Za-z0-9_]+.*is a direct match for cell type/ {
                 match($0, /sky130_[A-Za-z0-9_]+/)
@@ -133,8 +137,6 @@ for mk in "${makefiles[@]}"; do
                 print tc, ff_total, area
             }
         ' "$synth_log")
-        # RAM blocks / bits from <top>_orfs.json (only meaningful when
-        # ORFS_PRESERVE_MEMORIES := 1; otherwise json has no $mem_v2 cells).
         json="$unit_dir/${top}_orfs.json"
         if [[ -f "$json" ]]; then
             read -r ram_blocks ram_bits < <(python3 - "$json" <<'PY'
@@ -165,14 +167,52 @@ PY
     fi
     rm -f "$cap"
 
-    printf "%-7s area=%-10s ff=%-6s cells=%-6s ram=%s/%sb (%ds)\n" \
+    printf "[%2d/%2d] %-44s %-7s area=%-10s ff=%-6s cells=%-6s ram=%s/%sb (%ds)\n" \
+        "$idx" "$total" "$unit_path" \
         "$status" "${chip_area:-?}" "${ff:-?}" "${cells:-?}" \
-        "${ram_blocks:-?}" "${ram_bits:-?}" "$duration"
+        "${ram_blocks:-?}" "${ram_bits:-?}" "$duration" > "$line_file"
 
     printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,"%s"\n' \
         "$unit_path" "$status" "$top" "$PLATFORM" \
         "$chip_area" "$ff" "$cells" "$ram_blocks" "$ram_bits" "$duration" "$err" \
-        >> "$OUT_CSV"
+        > "$row_file"
+}
+
+total=${#makefiles[@]}
+
+# Dispatch with a bounded background-job semaphore. `wait -n` returns when
+# any one child exits, so we keep `JOBS` workers busy without GNU parallel.
+running=0
+declare -a slugs=()
+for ((i=0; i<total; i++)); do
+    mk="${makefiles[$i]}"
+    unit_dir="$(dirname "$mk")"
+    unit_path="${unit_dir#"$IADTM_IP_DIR"/units/}"
+    slugs+=("${unit_path//\//__}")
+    run_one "$mk" "$((i+1))" "$total" &
+    running=$((running+1))
+    if (( running >= JOBS )); then
+        wait -n
+        running=$((running-1))
+    fi
+done
+wait
+
+# Aggregate in submission order: stable CSV + console output.
+echo "unit,status,top,platform,chip_area_um2,ff_cells,total_cells,ram_blocks,ram_bits,duration_s,error" > "$OUT_CSV"
+passed=0; failed=0; skipped=0
+for slug in "${slugs[@]}"; do
+    [[ -f "$TMP_DIR/$slug.line" ]] && cat "$TMP_DIR/$slug.line"
+    if [[ -f "$TMP_DIR/$slug.row" ]]; then
+        cat "$TMP_DIR/$slug.row" >> "$OUT_CSV"
+        # Second field is status; cheap field grab.
+        status_field="$(awk -F, 'NR==1 { print $2 }' "$TMP_DIR/$slug.row")"
+        case "$status_field" in
+            ok)      passed=$((passed+1)) ;;
+            skip)    skipped=$((skipped+1)) ;;
+            *)       failed=$((failed+1)) ;;
+        esac
+    fi
 done
 
 echo

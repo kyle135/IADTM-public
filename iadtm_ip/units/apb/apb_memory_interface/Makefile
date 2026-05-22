@@ -46,7 +46,9 @@ TOPS := $(sort \
 #==============================================================================
 # Yosys Generic Synthesis
 #==============================================================================
-YOSYS := yosys
+# YOSYS is set by inc/tools.mk (prefers the ORFS-built binary that ships the
+# slang plugin). Do not reassign here or the orfs_synth flow will fall back
+# to the PATH yosys, which lacks slang.so.
 
 # Output directories
 SYN_DIR        := syn

@@ -19,7 +19,7 @@ export basic_synchronous_logic_hvl_directory          := $(abspath $(basic_synch
 export basic_synchronous_logic_directory              := $(abspath $(basic_synchronous_logic_inc_makefile_directory)/..)
 
 include $(basic_synchronous_logic_directory)/dff/inc/dff_filelist.mk
-include $(basic_synchronous_logic_directory)/counters/inc/counters_filelist.mk
+include $(basic_synchronous_logic_directory)/counter/inc/counter_filelist.mk
 include $(basic_synchronous_logic_directory)/edge_detect/inc/edge_detect_filelist.mk
 include $(basic_synchronous_logic_directory)/toggle_dff/inc/toggle_dff_filelist.mk
 

@@ -11,7 +11,7 @@ MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../../..)
 COPROCESSOR_0_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 
-COPROCESSOR_0_TOPS := coprocessor_0_tb
+COPROCESSOR_0_TOPS := coprocessor_0
 #----------------------------------------------------------------------------------------
 # Localism
 COPROCESSOR_0_HDL_DIRECTORY := $(abspath $(COPROCESSOR_0_DIRECTORY)/hdl)
@@ -41,7 +41,9 @@ ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/environment/src
 ALL_VERILOG_INCLUDE += $(COPROCESSOR_0_HVL_DIRECTORY)/test/src
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
+COPROCESSOR_0_MIPS32_1_HDL_PKG := $(abspath $(COPROCESSOR_0_DIRECTORY)/../hdl/mips32_1_hdl_pkg.sv)
 ALL_VERILOG_HDL_FILES += \
+	$(COPROCESSOR_0_MIPS32_1_HDL_PKG) \
 	$(COPROCESSOR_0_HDL_DIRECTORY)/coprocessor_0_hdl_pkg.sv \
 	$(COPROCESSOR_0_HDL_DIRECTORY)/coprocessor_0.sv
 #----------------------------------------------------------------------------------------
