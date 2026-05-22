@@ -169,6 +169,27 @@ For context: a sky130hd NAND2 is `5.0 µm²` and the smallest D-FF is `~20 µm²
 | --- | ---: | ---: | ---: | --- | --- |
 | `sprite_engine` | — | 0 | 0 | — | Port-only skeleton; synth completes with zero gates, confirming the stub state |
 
+### math
+
+The math units pre-date the current `Makefile` / `TOP_NAME` convention (their build files are lowercase `makefile`, with capitalized `TOP_NAME` values like `Add` or `FixedPoint` that don't match any module). `tools/orfs_survey.sh` now globs both `Makefile` and `makefile`, so once the per-unit `TOP_NAME` / filelist contracts are aligned with the rest of the IP library, these units will land here automatically. Listed below by table position so the family is visible:
+
+| Unit | Area (µm²) | FFs | Total cells | RAM | Notes |
+| --- | ---: | ---: | ---: | --- | --- |
+| `fixed_point` (umbrella)             | _deferred_ | — | — | — | makefile TOP_NAME = `FixedPoint` (no matching module) |
+| `fixed_point/add`                    | _deferred_ | — | — | — | TOP_NAME = `Add`; needs alignment with module `add` |
+| `fixed_point/compare`                | _deferred_ | — | — | — | same TOP_NAME mismatch |
+| `fixed_point/count_leading`          | _deferred_ | — | — | — | same TOP_NAME mismatch |
+| `fixed_point/divide`                 | _deferred_ | — | — | — | same TOP_NAME mismatch |
+| `fixed_point/multiply`               | _deferred_ | — | — | — | same TOP_NAME mismatch |
+| `fixed_point/shift_rotate`           | _deferred_ | — | — | — | same TOP_NAME mismatch |
+| `floating_point` (umbrella)          | _deferred_ | — | — | — | umbrella; sub-units below carry the synthesizable tops |
+| `floating_point/add_subtract`        | _deferred_ | — | — | — | needs orfs_synth contract |
+| `floating_point/compare`             | _deferred_ | — | — | — | needs orfs_synth contract |
+| `floating_point/divide`              | _deferred_ | — | — | — | needs orfs_synth contract |
+| `floating_point/multiply`            | _deferred_ | — | — | — | needs orfs_synth contract |
+
+Note: the floating-point sub-units already synthesize cleanly when pulled in transitively by `cpu/mips32_1` (the floating_point top wraps them all). The deferral above is about giving each sub-unit its own survey row, not about whether the RTL synthesizes.
+
 ### memory
 
 | Unit | Area (µm²) | FFs | Total cells | RAM | Notes |
@@ -288,16 +309,22 @@ Level definitions:
 
 ### Priority 5: CPU subsystem completion
 
-1. Complete CP0 architectural behavior beyond register-file stub:
-   - Exception entry/eret semantics
-   - Status/Cause/EPC policy
+Status checkpoint — the entries below have been re-validated against the actual sources. The original "stub" framing no longer applies to any of the three sub-items; what remains is finishing the corners flagged by each module's in-file roadmap.
 
-2. Complete CP1 beyond transfer-only register-file stub:
-   - FCSR
-   - Trap and exception contracts
-   - Floating op pipeline strategy
+1. **CP0** ([units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv](units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv)) — exception entry / ERET / Status / Cause / EPC are all wired (priority-encoded exception update with `EXL`-guarded `EPC`/`BD`; ERET clears `EXL` or `ERL` per spec; full MTC0/MFC0 mux; exception vector composition with `BEV`/`IV` handling). Remaining:
+   - Interrupt-priority and `Status.IE`/`Status.IM` gating of pending IPs into the pipeline.
+   - `BadVAddr` / TLB-class capture wired to the LSU once a real LSU is present.
+   - `Count`/`Compare` timer-interrupt pulse generation (`Cause.TI`).
 
-3. Replace boot-ROM stub behavior in [units/cpu/mips32_1x2/hdl/mips32_1x2.sv](units/cpu/mips32_1x2/hdl/mips32_1x2.sv) with real boot memory path.
+2. **CP1** ([units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv](units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv)) — FCSR is implemented (Cause/Flags update from `fp_invalid`/`fp_overflow`/`fp_underflow`/`fp_div_by_zero`, FCC update on `C.cond.S`), FPR file is real, and the four-op FP pipeline (`ADD.S`/`SUB.S`/`MUL.S`/`DIV.S`/`C.cond.S`) is in place. Remaining (per the file's "Completion Roadmap" comment):
+   - `COP1` unusable trap when `Status.CU1 == 0`.
+   - Add `CVT.S`/`CVT.W`, `ABS.S`, `NEG.S`, `MOV.S`, `SQRT.S`.
+   - `LWC1`/`SWC1` (FPR ↔ data_memory) and `BC1T`/`BC1F` (RD-stage branch on FCC).
+   - Full IEEE 754 rounding (guard/round/sticky in the floating_point sub-units).
+   - Wire `cp1_fp_except` → `CP0.Cause.FPE` and through the exception priority encoder.
+   - 64-bit `FR=0` pair semantics (F0/F1 etc. forming a double).
+
+3. **Boot ROM** ([units/cpu/mips32_1x2/hdl/boot_rom_ahb.sv](units/cpu/mips32_1x2/hdl/boot_rom_ahb.sv)) — done. The `mips32_1x2` slave-0 path is now a real `$readmemh`-loaded AHB-Lite slave (64 KB, single-cycle response), instantiated at line ~394 of [mips32_1x2.sv](units/cpu/mips32_1x2/hdl/mips32_1x2.sv) with `HEX_FILE = "boot_rom.hex"`. No follow-up needed unless the boot image grows beyond 64 KB.
 
 ### Deferred C model stubs
 
