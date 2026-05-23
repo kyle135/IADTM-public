@@ -1,0 +1,291 @@
+# -------------------------------------------------------------------------- #
+#
+# Copyright (C) 2018  Intel Corporation. All rights reserved.
+# Your use of Intel Corporation's design tools, logic functions 
+# and other software and tools, and its AMPP partner logic 
+# functions, and any output files from any of the foregoing 
+# (including device programming or simulation files), and any 
+# associated documentation or information are expressly subject 
+# to the terms and conditions of the Intel Program License 
+# Subscription Agreement, the Intel Quartus Prime License Agreement,
+# the Intel FPGA IP License Agreement, or other applicable license
+# agreement, including, without limitation, that your use is for
+# the sole purpose of programming logic devices manufactured by
+# Intel and sold by Intel or its authorized distributors.  Please
+# refer to the applicable agreement for further details.
+#
+# -------------------------------------------------------------------------- #
+#
+# Quartus Prime
+# Version 18.0.0 Build 614 04/24/2018 SJ Standard Edition
+# Date created = 11:22:05  May 23, 2026
+#
+# -------------------------------------------------------------------------- #
+#
+# Notes:
+#
+# 1) The default values for assignments are stored in the file:
+#		fpga_top_assignment_defaults.qdf
+#    If this file doesn't exist, see file:
+#		assignment_defaults.qdf
+#
+# 2) Altera recommends that you do not modify this file. This
+#    file is updated automatically by the Quartus Prime software
+#    and any changes you make may be lost or overwritten.
+#
+# -------------------------------------------------------------------------- #
+
+
+set_global_assignment -name FAMILY "Cyclone IV E"
+set_global_assignment -name DEVICE EP4CE6E22C8
+set_global_assignment -name TOP_LEVEL_ENTITY fpga_top
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 18.0.0
+set_global_assignment -name PROJECT_CREATION_TIME_DATE "11:22:05  MAY 23, 2026"
+set_global_assignment -name LAST_QUARTUS_VERSION "18.0.0 Standard Edition"
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+set_global_assignment -name ERROR_CHECK_FREQUENCY_DIVISOR 1
+set_global_assignment -name NOMINAL_CORE_SUPPLY_VOLTAGE 1.2V
+set_global_assignment -name EDA_SIMULATION_TOOL "QuestaSim (Verilog)"
+set_global_assignment -name EDA_TIME_SCALE "1 ps" -section_id eda_simulation
+set_global_assignment -name EDA_OUTPUT_DATA_FORMAT "VERILOG HDL" -section_id eda_simulation
+set_instance_assignment -name IO_STANDARD "2.5 V" -to clk
+set_instance_assignment -name IO_STANDARD "2.5 V" -to rst_n
+set_location_assignment PIN_87 -to leds[0]
+set_location_assignment PIN_86 -to leds[1]
+set_location_assignment PIN_85 -to leds[2]
+set_location_assignment PIN_84 -to leds[3]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to leds[*]
+set_location_assignment PIN_88 -to ckey[0]
+set_location_assignment PIN_89 -to ckey[1]
+set_location_assignment PIN_90 -to ckey[2]
+set_location_assignment PIN_91 -to ckey[3]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to ckey[*]
+set_location_assignment PIN_133 -to dig[0]
+set_location_assignment PIN_135 -to dig[1]
+set_location_assignment PIN_136 -to dig[2]
+set_location_assignment PIN_137 -to dig[3]
+set_location_assignment PIN_128 -to seg[0]
+set_location_assignment PIN_121 -to seg[1]
+set_location_assignment PIN_125 -to seg[2]
+set_location_assignment PIN_129 -to seg[3]
+set_location_assignment PIN_132 -to seg[4]
+set_location_assignment PIN_126 -to seg[5]
+set_location_assignment PIN_124 -to seg[6]
+set_location_assignment PIN_127 -to seg[7]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to dig[*]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to seg[*]
+set_location_assignment PIN_110 -to beep
+set_instance_assignment -name IO_STANDARD "2.5 V" -to beep
+set_location_assignment PIN_100 -to ir
+set_instance_assignment -name IO_STANDARD "2.5 V" -to ir
+set_location_assignment PIN_99 -to i2c_scl
+set_location_assignment PIN_98 -to i2c_sda
+set_instance_assignment -name IO_STANDARD "2.5 V" -to i2c_scl
+set_instance_assignment -name IO_STANDARD "2.5 V" -to i2c_sda
+set_location_assignment PIN_112 -to scl
+set_location_assignment PIN_113 -to sda
+set_instance_assignment -name IO_STANDARD "2.5 V" -to scl
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sda
+set_instance_assignment -name IO_STANDARD "2.5 V" -to uart_txd
+set_instance_assignment -name IO_STANDARD "2.5 V" -to uart_rxd
+set_location_assignment PIN_119 -to ps_clock
+set_location_assignment PIN_120 -to ps_data
+set_instance_assignment -name IO_STANDARD "2.5 V" -to ps_clock
+set_instance_assignment -name IO_STANDARD "2.5 V" -to ps_data
+set_location_assignment PIN_101 -to vga_hsync
+set_location_assignment PIN_103 -to vga_vsync
+set_location_assignment PIN_104 -to vga_b
+set_location_assignment PIN_105 -to vga_g
+set_location_assignment PIN_106 -to vga_r
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_hsync
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_vsync
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_r
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_g
+set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_b
+set_location_assignment PIN_138 -to lcd_rw
+set_location_assignment PIN_141 -to lcd_rs
+set_location_assignment PIN_143 -to lcd_en
+set_location_assignment PIN_142 -to lcd_d[0]
+set_location_assignment PIN_1 -to lcd_d[1]
+set_location_assignment PIN_144 -to lcd_d[2]
+set_location_assignment PIN_3 -to lcd_d[3]
+set_location_assignment PIN_2 -to lcd_d[4]
+set_location_assignment PIN_10 -to lcd_d[5]
+set_location_assignment PIN_7 -to lcd_d[6]
+set_location_assignment PIN_11 -to lcd_d[7]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to lcd_rw
+set_instance_assignment -name IO_STANDARD "2.5 V" -to lcd_rs
+set_instance_assignment -name IO_STANDARD "2.5 V" -to lcd_en
+set_instance_assignment -name IO_STANDARD "2.5 V" -to lcd_d[*]
+set_location_assignment PIN_43 -to sd_clk
+set_location_assignment PIN_58 -to sd_cke
+set_location_assignment PIN_72 -to sd_cs_n
+set_location_assignment PIN_71 -to sd_ras_n
+set_location_assignment PIN_70 -to sd_cas_n
+set_location_assignment PIN_69 -to sd_we_n
+set_location_assignment PIN_42 -to sd_ldqm
+set_location_assignment PIN_55 -to sd_udqm
+set_location_assignment PIN_73 -to sd_bs[0]
+set_location_assignment PIN_74 -to sd_bs[1]
+set_location_assignment PIN_76 -to sd_a[0]
+set_location_assignment PIN_77 -to sd_a[1]
+set_location_assignment PIN_80 -to sd_a[2]
+set_location_assignment PIN_83 -to sd_a[3]
+set_location_assignment PIN_68 -to sd_a[4]
+set_location_assignment PIN_67 -to sd_a[5]
+set_location_assignment PIN_66 -to sd_a[6]
+set_location_assignment PIN_65 -to sd_a[7]
+set_location_assignment PIN_64 -to sd_a[8]
+set_location_assignment PIN_60 -to sd_a[9]
+set_location_assignment PIN_75 -to sd_a[10]
+set_location_assignment PIN_59 -to sd_a[11]
+set_location_assignment PIN_28 -to sd_dq[0]
+set_location_assignment PIN_30 -to sd_dq[1]
+set_location_assignment PIN_31 -to sd_dq[2]
+set_location_assignment PIN_32 -to sd_dq[3]
+set_location_assignment PIN_33 -to sd_dq[4]
+set_location_assignment PIN_34 -to sd_dq[5]
+set_location_assignment PIN_38 -to sd_dq[6]
+set_location_assignment PIN_39 -to sd_dq[7]
+set_location_assignment PIN_54 -to sd_dq[8]
+set_location_assignment PIN_53 -to sd_dq[9]
+set_location_assignment PIN_52 -to sd_dq[10]
+set_location_assignment PIN_51 -to sd_dq[11]
+set_location_assignment PIN_50 -to sd_dq[12]
+set_location_assignment PIN_49 -to sd_dq[13]
+set_location_assignment PIN_46 -to sd_dq[14]
+set_location_assignment PIN_44 -to sd_dq[15]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sd_*
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sd_a[*]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sd_bs[*]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to sd_dq[*]
+set_global_assignment -name POWER_PRESET_COOLING_SOLUTION "23 MM HEAT SINK WITH 200 LFPM AIRFLOW"
+set_global_assignment -name POWER_BOARD_THERMAL_MODEL "NONE (CONSERVATIVE)"
+set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
+set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
+set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/display/seven_segment/hdl/seven_segment.sv
+set_global_assignment -name VERILOG_FILE ../../../iadtm_ip/units/display/seven_segment/hdl/led_display.v
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/axim/axim_i2c/hdl/axim_i2c_slave.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/axim/axim_i2c/hdl/axim_i2c_master.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/axim/axim_i2c/hdl/axim_i2c.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/axim/axim_gpio/hdl/axim_gpio.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/ahb/ahb_to_axim/hdl/ahb_to_axim.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/unary/hdl/behavioral_unary_xor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/unary/hdl/behavioral_unary_xnor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/unary/hdl/behavioral_unary_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/unary/hdl/behavioral_unary_nxor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/unary/hdl/behavioral_unary_nor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/unary/hdl/behavioral_unary_nand.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/unary/hdl/behavioral_unary_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_eq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_neq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_lteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_lt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_gteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_gt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_eq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_neq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_lteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_lt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_gteq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_gt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_eq.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_xor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_xnor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_shift_right.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_shift_left.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_nor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_nand.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/structural_bit_wise_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_xor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_xnor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_shift_right.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_shift_left.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_nor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_nand.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/data_flow_bit_wise_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_xor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_nor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_nand.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/bit_wise_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xor_shifted.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xnor_shifted.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xnor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_shift_right.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_or.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_not.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_nor.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_nand.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_and.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/ripple_carry_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/reduced_full_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/half_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/full_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_skip_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_select_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_save_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_look_ahead_generator.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_look_ahead_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/block_carry_look_ahead_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/add/hdl/add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/shift_rotate/hdl/shift_rotate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/multiply/hdl/multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_zeros.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_ones.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/compare/hdl/compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/divide/hdl/divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/floating_point/multiply/hdl/floating_point_multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/floating_point/divide/hdl/floating_point_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/floating_point/compare/hdl/floating_point_compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/floating_point/add_subtract/hdl/floating_point_add_subtract.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/floating_point/hdl/floating_point_hdl_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/floating_point/hdl/floating_point.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_shift_rotate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_count_leading_zeros.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_count_leading_ones.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_add_subtract.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_shift.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_multiply_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_logical.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_hdl_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_count.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_add_subtract.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/fp_sqrt.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/registers/hdl/registers.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/program_counter/hdl/program_counter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/instruction_decoder/hdl/instruction_decoder.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/tlb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/processor_status.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv
+set_global_assignment -name SYSTEMVERILOG_FILE hdl/fpga_top.sv
+set_global_assignment -name SOURCE_FILE db/fpga_top.cmp.rdb
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
