@@ -360,6 +360,7 @@ module fpga_top (
     // AXD overridden 64 -> 32 to match the bridge data width. CLK_FREQ
     // overridden 100 MHz -> 50 MHz (current cpu_clk is the raw oscillator).
     //=================================================================================
+/*
     axim_uart #(
         .CLK_FREQ ( 50_000_000 ),
         .AXA      ( 32         ),
@@ -395,13 +396,13 @@ module fpga_top (
         .s_axim_rdata   ( w_s_rdata[1]      ),
         .s_axim_rresp   ( w_s_rresp[1]      ),
         .s_axim_rvalid  ( w_s_rvalid[1]     ),
-        .s_axim_rlast   ( /* unused */      ),
+        .s_axim_rlast   (  ),
         .s_axim_rready  ( w_s_rready[1]     ),
         // UART pads
         .TxD            ( uart_txd          ),
         .RxD            ( uart_rxd          )
     );
-
+*/
     //=================================================================================
     // SLAVE 2 — axim_i2c bus 0 (main; i2c_scl @ PIN_99 / i2c_sda @ PIN_98)
     //=================================================================================

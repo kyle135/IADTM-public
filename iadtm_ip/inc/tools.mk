@@ -37,10 +37,8 @@ export XSIM  := $(XILINX_VIVADO_BIN)/xsim
 # directly under WSL2 via the binfmt interop layer.
 #----------------------------------------------------------------------------------------
 export LIBERO_HOME      := /mnt/c/Microchip/Libero_SoC_2025.1
-export QUESTA_HOME      := $(LIBERO_HOME)/QuestaSim_Pro
+export QUESTA_HOME      := /mnt/c/questasim64_2021.1/
 export QUESTA_HOME_BIN  := $(QUESTA_HOME)/win64
-export MODELSIM_HOME    := $(LIBERO_HOME)/ModelSim_Pro
-export MODELSIM_HOME_BIN := $(MODELSIM_HOME)/win32acoem
 export PATH             := $(PATH):$(QUESTA_HOME_BIN)
 
 export VLIB := $(QUESTA_HOME_BIN)/vlib.exe
@@ -88,8 +86,8 @@ VSIM_GENERICS ?= $(if $(strip $(WIDTH)),-gN=$(WIDTH))
 # -uvm_version 1.2 and to give UVM-bearing testbenches a consistent target.
 # Override QUESTA_UVM_VERSION per-unit if a tb needs a different release.
 QUESTA_UVM_VERSION ?= 1.2
-QUESTA_UVM_LIB     := $(LIBERO_HOME)/QuestaSim_Pro/uvm-$(QUESTA_UVM_VERSION)
-QUESTA_UVM_SRC     := $(LIBERO_HOME)/QuestaSim_Pro/verilog_src/uvm-$(QUESTA_UVM_VERSION)/src
+QUESTA_UVM_LIB     := $(QUESTA_HOME)/uvm-$(QUESTA_UVM_VERSION)
+QUESTA_UVM_SRC     := $(QUESTA_HOME)/verilog_src/uvm-$(QUESTA_UVM_VERSION)/src
 QUESTA_UVM_LIB_WIN  = $(call to_win,$(QUESTA_UVM_LIB))
 QUESTA_UVM_SRC_WIN  = $(call to_win,$(QUESTA_UVM_SRC))
 
