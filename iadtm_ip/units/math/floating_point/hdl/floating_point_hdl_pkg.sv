@@ -36,4 +36,4 @@ package floating_point_hdl_pkg;
         logic [111:0]  mantissa;  // [111:  0] : fraction (implied leading 1 for normals)
     } fp128_s;
 
-endpackage : floating_point_hdl_pkg;
+endpackage : floating_point_hdl_pkg

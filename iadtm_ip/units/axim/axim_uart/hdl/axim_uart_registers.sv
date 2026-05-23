@@ -81,7 +81,7 @@ module axim_uart_registers
 );
 
 
-    `include "axim_uart_registers.vh"
+//    `include "axim_uart_registers.vh"
 
     //-----------------------------------------------------------------------------------
     // Typedefitions
