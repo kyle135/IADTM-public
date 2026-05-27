@@ -1,0 +1,16 @@
+
+
+386_OBJECTS=\
+ $(OBJ_PATH)\$O\weixinstrong.obj \
+
+
+
+
+
+# lowercased
+BASEDIR=d:\winddk\7600.16385.1
+OBJECT_ROOT=d:\winddk\7600.16385.1
+MAKEDIR_LOWERCASE=d:\work\pcie\altera_pcie\gx30_50\s5600_chengdu\weixinstrong\weixinstrong\pcieandddr\driver
+OBJ_PATH=d:\work\pcie\altera_pcie\gx30_50\s5600_chengdu\weixinstrong\weixinstrong\pcieandddr\driver
+CONCURRENT_MIDL=0
+CONCURRENT_MANIFEST_BUILD=0
