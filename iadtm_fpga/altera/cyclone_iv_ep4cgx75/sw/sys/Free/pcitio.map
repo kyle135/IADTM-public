@@ -1,0 +1,482 @@
+ pcitio
+
+ Timestamp is 4ed8e1c7 (Fri Dec 02 22:33:43 2011)
+
+ Preferred load address is 00010000
+
+ Start         Length     Name                   Class
+ 0001:00000000 0000013cH .idata$5                CODE
+ 0001:0000013c 00000370H .rdata                  CODE
+ 0001:000004ac 00006396H .text                   CODE
+ 0002:00000000 00000100H .data                   DATA
+ 0002:00000100 00000471H .bss                    DATA
+ 0003:00000000 00000004H .CRT$XCA                DATA
+ 0003:00000004 00000004H .CRT$XCU                DATA
+ 0003:00000008 00000004H .CRT$XCZ                DATA
+ 0004:00000000 00000004H .STL$A                  DATA
+ 0004:00000004 00000004H .STL$L                  DATA
+ 0004:00000008 00000004H .STL$M                  DATA
+ 0004:0000000c 00000004H .STL$Z                  DATA
+ 0005:00000000 00000b45H PAGE                    CODE
+ 0006:00000000 000003ebH INIT                    CODE
+ 0006:000003ec 00000028H .idata$2                CODE
+ 0006:00000414 00000014H .idata$3                CODE
+ 0006:00000428 0000013cH .idata$4                CODE
+ 0006:00000564 0000064aH .idata$6                CODE
+ 0007:00000000 00000058H .rsrc$01                DATA
+ 0007:00000060 00000320H .rsrc$02                DATA
+
+  Address         Publics by Value              Rva+Base     Lib:Object
+
+ 0001:00000000       __imp_@KfRaiseIrql@4       00010300     wdm:HAL.DLL
+ 0001:00000004       __imp_@KfAcquireSpinLock@4 00010304     wdm:HAL.DLL
+ 0001:00000008       __imp_@KfReleaseSpinLock@8 00010308     wdm:HAL.DLL
+ 0001:0000000c       __imp__KeGetCurrentIrql@0  0001030c     wdm:HAL.DLL
+ 0001:00000010       __imp_@KfLowerIrql@4       00010310     wdm:HAL.DLL
+ 0001:00000014       __imp__READ_PORT_ULONG@4   00010314     wdm:HAL.DLL
+ 0001:00000018       __imp__WRITE_PORT_ULONG@8  00010318     wdm:HAL.DLL
+ 0001:0000001c       \177HAL_NULL_THUNK_DATA    0001031c     wdm:HAL.DLL
+ 0001:00000020       __imp__KeInitializeDpc@12  00010320     wdm:NTOSKRNL.EXE
+ 0001:00000024       __imp__IoGetDmaAdapter@12  00010324     wdm:NTOSKRNL.EXE
+ 0001:00000028       __imp__KeRemoveEntryDeviceQueue@8 00010328     wdm:NTOSKRNL.EXE
+ 0001:0000002c       __imp_@IofCompleteRequest@8 0001032c     wdm:NTOSKRNL.EXE
+ 0001:00000030       __imp__IoStartNextPacket@8 00010330     wdm:NTOSKRNL.EXE
+ 0001:00000034       __imp__IoReleaseCancelSpinLock@4 00010334     wdm:NTOSKRNL.EXE
+ 0001:00000038       __imp__IoStartPacket@16    00010338     wdm:NTOSKRNL.EXE
+ 0001:0000003c       __imp__ObReferenceObjectByHandle@24 0001033c     wdm:NTOSKRNL.EXE
+ 0001:00000040       __imp__ExEventObjectType   00010340     wdm:NTOSKRNL.EXE
+ 0001:00000040       _ExEventObjectType         00010340     wdm:NTOSKRNL.EXE
+ 0001:00000044       __imp__READ_REGISTER_ULONG@4 00010344     wdm:NTOSKRNL.EXE
+ 0001:00000048       __imp__WRITE_REGISTER_ULONG@8 00010348     wdm:NTOSKRNL.EXE
+ 0001:0000004c       __imp__PoStartNextPowerIrp@4 0001034c     wdm:NTOSKRNL.EXE
+ 0001:00000050       __imp__PoCallDriver@8      00010350     wdm:NTOSKRNL.EXE
+ 0001:00000054       __imp__DbgPrint            00010354     wdm:NTOSKRNL.EXE
+ 0001:00000058       __imp__KeSetEvent@12       00010358     wdm:NTOSKRNL.EXE
+ 0001:0000005c       __imp__KeInsertQueueDpc@12 0001035c     wdm:NTOSKRNL.EXE
+ 0001:00000060       __imp__IoFreeMdl@4         00010360     wdm:NTOSKRNL.EXE
+ 0001:00000064       __imp__MmMapLockedPages@8  00010364     wdm:NTOSKRNL.EXE
+ 0001:00000068       __imp_@ObfDereferenceObject@4 00010368     wdm:NTOSKRNL.EXE
+ 0001:0000006c       __imp__KeSynchronizeExecution@12 0001036c     wdm:NTOSKRNL.EXE
+ 0001:00000070       __imp__MmUnmapIoSpace@8    00010370     wdm:NTOSKRNL.EXE
+ 0001:00000074       __imp_@IofCallDriver@8     00010374     wdm:NTOSKRNL.EXE
+ 0001:00000078       __imp__RtlInitAnsiString@8 00010378     wdm:NTOSKRNL.EXE
+ 0001:0000007c       __imp__DbgBreakPoint@0     0001037c     wdm:NTOSKRNL.EXE
+ 0001:00000080       __imp__memmove             00010380     wdm:NTOSKRNL.EXE
+ 0001:00000084       __imp__strchr              00010384     wdm:NTOSKRNL.EXE
+ 0001:00000088       __imp__ZwClose@4           00010388     wdm:NTOSKRNL.EXE
+ 0001:0000008c       __imp_@InterlockedIncrement@4 0001038c     wdm:NTOSKRNL.EXE
+ 0001:00000090       __imp_@InterlockedDecrement@4 00010390     wdm:NTOSKRNL.EXE
+ 0001:00000094       __imp__RtlAppendUnicodeStringToString@8 00010394     wdm:NTOSKRNL.EXE
+ 0001:00000098       __imp__ZwOpenKey@12        00010398     wdm:NTOSKRNL.EXE
+ 0001:0000009c       __imp__ZwCreateKey@28      0001039c     wdm:NTOSKRNL.EXE
+ 0001:000000a0       __imp__ZwQueryValueKey@24  000103a0     wdm:NTOSKRNL.EXE
+ 0001:000000a4       __imp__IoDeleteDevice@4    000103a4     wdm:NTOSKRNL.EXE
+ 0001:000000a8       __imp__IoDeleteSymbolicLink@4 000103a8     wdm:NTOSKRNL.EXE
+ 0001:000000ac       __imp__IoCreateSymbolicLink@8 000103ac     wdm:NTOSKRNL.EXE
+ 0001:000000b0       __imp__IoCreateDevice@28   000103b0     wdm:NTOSKRNL.EXE
+ 0001:000000b4       __imp__IoAttachDeviceToDeviceStack@8 000103b4     wdm:NTOSKRNL.EXE
+ 0001:000000b8       __imp__RtlIntegerToUnicodeString@12 000103b8     wdm:NTOSKRNL.EXE
+ 0001:000000bc       __imp_@InterlockedExchange@8 000103bc     wdm:NTOSKRNL.EXE
+ 0001:000000c0       __imp__RtlFreeUnicodeString@4 000103c0     wdm:NTOSKRNL.EXE
+ 0001:000000c4       __imp__KeReleaseMutex@8    000103c4     wdm:NTOSKRNL.EXE
+ 0001:000000c8       __imp__KeWaitForSingleObject@20 000103c8     wdm:NTOSKRNL.EXE
+ 0001:000000cc       __imp__IoDetachDevice@4    000103cc     wdm:NTOSKRNL.EXE
+ 0001:000000d0       __imp__IoAcquireCancelSpinLock@4 000103d0     wdm:NTOSKRNL.EXE
+ 0001:000000d4       __imp__KeClearEvent@4      000103d4     wdm:NTOSKRNL.EXE
+ 0001:000000d8       __imp__ExFreePool@4        000103d8     wdm:NTOSKRNL.EXE
+ 0001:000000dc       __imp__IoFreeIrp@4         000103dc     wdm:NTOSKRNL.EXE
+ 0001:000000e0       __imp__IoAllocateIrp@8     000103e0     wdm:NTOSKRNL.EXE
+ 0001:000000e4       __imp__PoRequestPowerIrp@24 000103e4     wdm:NTOSKRNL.EXE
+ 0001:000000e8       __imp__IoCancelIrp@4       000103e8     wdm:NTOSKRNL.EXE
+ 0001:000000ec       __imp__IoRegisterDeviceInterface@16 000103ec     wdm:NTOSKRNL.EXE
+ 0001:000000f0       __imp__IoSetDeviceInterfaceState@8 000103f0     wdm:NTOSKRNL.EXE
+ 0001:000000f4       __imp__KeInitializeSpinLock@4 000103f4     wdm:NTOSKRNL.EXE
+ 0001:000000f8       __imp__PoSetPowerState@12  000103f8     wdm:NTOSKRNL.EXE
+ 0001:000000fc       __imp__ExAllocatePoolWithTag@12 000103fc     wdm:NTOSKRNL.EXE
+ 0001:00000100       __imp___vsnprintf          00010400     wdm:NTOSKRNL.EXE
+ 0001:00000104       __imp__RtlInitUnicodeString@8 00010404     wdm:NTOSKRNL.EXE
+ 0001:00000108       __imp__MmBuildMdlForNonPagedPool@4 00010408     wdm:NTOSKRNL.EXE
+ 0001:0000010c       __imp__MmSizeOfMdl@8       0001040c     wdm:NTOSKRNL.EXE
+ 0001:00000110       __imp__IoConnectInterrupt@44 00010410     wdm:NTOSKRNL.EXE
+ 0001:00000114       __imp__IoDisconnectInterrupt@4 00010414     wdm:NTOSKRNL.EXE
+ 0001:00000118       __imp_@KefAcquireSpinLockAtDpcLevel@4 00010418     wdm:NTOSKRNL.EXE
+ 0001:0000011c       __imp_@KefReleaseSpinLockFromDpcLevel@4 0001041c     wdm:NTOSKRNL.EXE
+ 0001:00000120       __imp__MmMapLockedPagesSpecifyCache@24 00010420     wdm:NTOSKRNL.EXE
+ 0001:00000124       __imp__MmMapIoSpace@16     00010424     wdm:NTOSKRNL.EXE
+ 0001:00000128       __imp__IoGetDeviceObjectPointer@16 00010428     wdm:NTOSKRNL.EXE
+ 0001:0000012c       __imp__IoBuildDeviceIoControlRequest@36 0001042c     wdm:NTOSKRNL.EXE
+ 0001:00000130       __imp__KeInitializeEvent@12 00010430     wdm:NTOSKRNL.EXE
+ 0001:00000134       __imp__KeInitializeMutex@8 00010434     wdm:NTOSKRNL.EXE
+ 0001:00000138       \177NTOSKRNL_NULL_THUNK_DATA 00010438     wdm:NTOSKRNL.EXE
+ 0001:0000015c       ??_C@_0DF@KLGO@DriverWorks?5?$CIc?$CJ?5Copyright?51998?5C@ 0001045c     Pcitio.obj
+ 0001:00000194       ??_7Pcitio@@6B@            00010494     Pcitio.obj
+ 0001:000001a8       ??_C@_02DILL@?$CFs?$AA@    000104a8     Pcitio.obj
+ 0001:000001ac       ??_C@_02MHMJ@?$CFu?$AA@    000104ac     Pcitio.obj
+ 0001:000001b0       ??_C@_07KCHC@0x?$CF08lx?$AA@ 000104b0     Pcitio.obj
+ 0001:000001b8       ??_7KDriver@@6B@           000104b8     Pcitio.obj
+ 0001:000001cc       ??_7PcitioDevice@@6B@      000104cc     PcitioDevice.obj
+ 0001:000002f4       ??_7KInterrupt@@6B@        000105f4     PcitioDevice.obj
+ 0001:000002f8       ??_7KDevice@@6B@           000105f8     vdw_wdm:kdevice.obj
+ 0001:0000037c       ??_7KPnpDevice@@6B@        0001067c     vdw_wdm:kpnpdev.obj
+ 0001:000004a4       ??_7?$KList@UINTERFACE_LIST_ENTRY@@@@6B@ 000107a4     vdw_wdm:kpnpdev.obj
+ 0001:00000574       ?AddDevice@Pcitio@@UAEJPAU_DEVICE_OBJECT@@@Z 00010874 f   Pcitio.obj
+ 0001:00000716       ??2@YAPAXI@Z               00010a16 f i Pcitio.obj
+ 0001:00000730       ??3@YAXPAX@Z               00010a30 f i Pcitio.obj
+ 0001:00000742       ??1KRegistryKey@@QAE@XZ    00010a42 f i Pcitio.obj
+ 0001:0000075a       ??1KDriver@@QAE@XZ         00010a5a f i Pcitio.obj
+ 0001:00000784       ?StartIo@KDriver@@KGXPAU_DEVICE_OBJECT@@PAU_IRP@@@Z 00010a84 f   Pcitio.obj
+ 0001:0000079a       ?AddDeviceDispatch@KDriver@@KGJPAU_DRIVER_OBJECT@@PAU_DEVICE_OBJECT@@@Z 00010a9a f   Pcitio.obj
+ 0001:000007ca       ?DriverIrpDispatch@KDriver@@SGJPAU_DEVICE_OBJECT@@PAU_IRP@@@Z 00010aca f   Pcitio.obj
+ 0001:0000080e       ?DispatchFilter@KDriver@@UAEJPAVKDevice@@VKIrp@@P82@AEJ1@Z@Z 00010b0e f   Pcitio.obj
+ 0001:0000081e       __purecall                 00010b1e f   Pcitio.obj
+ 0001:00000822       ?_self_delete@Pcitio@@EAEXXZ 00010b22 f i Pcitio.obj
+ 0001:00000822       ?_self_delete@KDriver@@EAEXXZ 00010b22 f i Pcitio.obj
+ 0001:0000086b       ??0PcitioDevice@@QAE@PAU_DEVICE_OBJECT@@K@Z 00010b6b f   PcitioDevice.obj
+ 0001:0000095b       ??1PcitioDevice@@QAE@XZ    00010c5b f   PcitioDevice.obj
+ 0001:00000c75       ?PNPMinorFunctionName@@YGPADK@Z 00010f75 f   PcitioDevice.obj
+ 0001:00000cce       ?DefaultPnp@PcitioDevice@@UAEJVKIrp@@@Z 00010fce f   PcitioDevice.obj
+ 0001:00000d77       ?DefaultPower@PcitioDevice@@UAEJVKIrp@@@Z 00011077 f   PcitioDevice.obj
+ 0001:00000df8       ?SystemControl@PcitioDevice@@UAEJVKIrp@@@Z 000110f8 f   PcitioDevice.obj
+ 0001:00000e3e       ?Invalidate@PcitioDevice@@QAEXXZ 0001113e f   PcitioDevice.obj
+ 0001:00000e8a       ?OnStartDevice@PcitioDevice@@UAEJVKIrp@@@Z 0001118a f   PcitioDevice.obj
+ 0001:00001063       ?OnStopDevice@PcitioDevice@@UAEJVKIrp@@@Z 00011363 f   PcitioDevice.obj
+ 0001:000010b7       ?OnRemoveDevice@PcitioDevice@@UAEJVKIrp@@@Z 000113b7 f   PcitioDevice.obj
+ 0001:0000110c       ?OnDevicePowerUp@PcitioDevice@@UAEJVKIrp@@@Z 0001140c f   PcitioDevice.obj
+ 0001:00001154       ?OnDeviceSleep@PcitioDevice@@UAEJVKIrp@@@Z 00011454 f   PcitioDevice.obj
+ 0001:0000119c       ?CancelQueuedIrp@PcitioDevice@@QAEXVKIrp@@@Z 0001149c f   PcitioDevice.obj
+ 0001:000012d8       ?StartIo@PcitioDevice@@UAEXVKIrp@@@Z 000115d8 f   PcitioDevice.obj
+ 0001:000013f0       ?Create@PcitioDevice@@UAEJVKIrp@@@Z 000116f0 f   PcitioDevice.obj
+ 0001:000014de       ?Close@PcitioDevice@@UAEJVKIrp@@@Z 000117de f   PcitioDevice.obj
+ 0001:000015a0       ?CleanUp@PcitioDevice@@UAEJVKIrp@@@Z 000118a0 f   PcitioDevice.obj
+ 0001:00001660       ?SerialRead@PcitioDevice@@QAEXVKIrp@@@Z 00011960 f   PcitioDevice.obj
+ 0001:00001754       ?Read@PcitioDevice@@UAEJVKIrp@@@Z 00011a54 f   PcitioDevice.obj
+ 0001:0000180a       ?SerialWrite@PcitioDevice@@QAEXVKIrp@@@Z 00011b0a f   PcitioDevice.obj
+ 0001:000018fe       ?Write@PcitioDevice@@UAEJVKIrp@@@Z 00011bfe f   PcitioDevice.obj
+ 0001:000019b4       ?DeviceControl@PcitioDevice@@UAEJVKIrp@@@Z 00011cb4 f   PcitioDevice.obj
+ 0001:00001b36       ?PCITIO_IOCTL_DMAHEADADD_Handler@PcitioDevice@@QAEJVKIrp@@@Z 00011e36 f   PcitioDevice.obj
+ 0001:00001be4       ?PCITIO_IOCTL_INTCSR_Handler@PcitioDevice@@QAEJVKIrp@@@Z 00011ee4 f   PcitioDevice.obj
+ 0001:00001f00       ?PCITIO_IOCTL_DMABYTES_Handler@PcitioDevice@@QAEJVKIrp@@@Z 00012200 f   PcitioDevice.obj
+ 0001:0000200a       ?PCITIO_IOCTL_MEMORYREAD_Handler@PcitioDevice@@QAEJVKIrp@@@Z 0001230a f   PcitioDevice.obj
+ 0001:000020ec       ?PCITIO_IOCTL_MEMORYWRITE_Handler@PcitioDevice@@QAEJVKIrp@@@Z 000123ec f   PcitioDevice.obj
+ 0001:0000221b       ?Serial_PCITIO_IOCTL_DMAREAD_Handler@PcitioDevice@@QAEXVKIrp@@@Z 0001251b f   PcitioDevice.obj
+ 0001:00002461       ?Serial_PCITIO_IOCTL_DMAWRITE_Handler@PcitioDevice@@QAEXVKIrp@@@Z 00012761 f   PcitioDevice.obj
+ 0001:00002668       ?PCITIO_IOCTL_SETFILEPOINTER_Handler@PcitioDevice@@QAEJVKIrp@@@Z 00012968 f   PcitioDevice.obj
+ 0001:000026d2       ?DpcFor_Irq@PcitioDevice@@QAGXPAX0@Z 000129d2 f   PcitioDevice.obj
+ 0001:000026ea       ?Isr_Irq@PcitioDevice@@QAGEXZ 000129ea f   PcitioDevice.obj
+ 0001:00002745       ?OnDmaReady@PcitioDevice@@QAEXPAVKDmaTransfer@@VKIrp@@@Z 00012a45 f   PcitioDevice.obj
+ 0001:00002812       ?StartDMA@PcitioDevice@@QAEXKK@Z 00012b12 f   PcitioDevice.obj
+ 0001:00002882       ??1KMemory@@QAE@XZ         00012b82 f i PcitioDevice.obj
+ 0001:000028a2       ?MapToSystemSpace@KMemory@@QAEPAXXZ 00012ba2 f i PcitioDevice.obj
+ 0001:000028b8       ??1KDeviceQueue@@QAE@XZ    00012bb8 f i PcitioDevice.obj
+ 0001:000028d8       ??1KLowerDevice@@QAE@XZ    00012bd8 f i PcitioDevice.obj
+ 0001:000028f2       ??1KCommonDmaBuffer@@QAE@XZ 00012bf2 f i PcitioDevice.obj
+ 0001:0000290a       ?Synchronize@KInterrupt@@UAEEP6GEPAX@Z0@Z 00012c0a f i PcitioDevice.obj
+ 0001:0000292a       ?Invalidate@KPeripheralAddress@@QAEXXZ 00012c2a f i PcitioDevice.obj
+ 0001:00002956       ?Initialize@KIoRange@@QAEJPAU_CM_RESOURCE_LIST@@0KE@Z 00012c56 f i PcitioDevice.obj
+ 0001:000029a8       ?Initialize@KMemoryRange@@QAEJPAU_CM_RESOURCE_LIST@@0KE@Z 00012ca8 f i PcitioDevice.obj
+ 0001:000029f2       ?_self_delete@PcitioDevice@@UAEXXZ 00012cf2 f i PcitioDevice.obj
+ 0001:00002a08       ?CancelQueuedIrpLINK@PcitioDevice@@SGXPAU_DEVICE_OBJECT@@PAU_IRP@@@Z 00012d08 f i PcitioDevice.obj
+ 0001:00002a1c       ?Isr_IrqLINK@PcitioDevice@@SGEPAU_KINTERRUPT@@PAX@Z 00012d1c f i PcitioDevice.obj
+ 0001:00002a28       ?DpcFor_IrqLINK@PcitioDevice@@SGXPAU_KDPC@@PAX11@Z 00012d28 f i PcitioDevice.obj
+ 0001:00002a3c       ?OnDmaReadyLINK@PcitioDevice@@SGXPAVKDevice@@VKIrp@@PAVKDmaTransfer@@@Z 00012d3c f i PcitioDevice.obj
+ 0001:00002a50       _DbgPrint                  00012d50 f   wdm:NTOSKRNL.EXE
+ 0001:00002a56       ??0KTrace@@QAE@PADKW4TRACE_LEVEL@@W4BREAK_LEVEL@@PAU_UNICODE_STRING@@PAU_KINTERRUPT@@@Z 00012d56 f   vdw_wdm:ktrace.obj
+ 0001:00002aac       ?__construct@KTrace@@IAEXPAU_STRING@@PAU_UNICODE_STRING@@PAU_KINTERRUPT@@@Z 00012dac f   vdw_wdm:ktrace.obj
+ 0001:00002ba4       ?Connect@KTrace@@KGEXZ     00012ea4 f   vdw_wdm:ktrace.obj
+ 0001:00002c54       ?Trace@KTrace@@QAAXW4TRACE_LEVEL@@PADZZ 00012f54 f   vdw_wdm:ktrace.obj
+ 0001:00002ddc       ??1KTrace@@QAE@XZ          000130dc f   vdw_wdm:ktrace.obj
+ 0001:00002e6d       ??6KTrace@@QAEAAV0@VKIrp@@@Z 0001316d f   vdw_wdm:ktrace.obj
+ 0001:00002efa       ?InitializeCppRunTime@@YGJXZ 000131fa f   vdw_wdm:stcinit.obj
+ 0001:00002f2a       ?InitCPP@@YGXXZ            0001322a f   vdw_wdm:stcinit.obj
+ 0001:00002f50       ?TerminateCppRunTime@@YGXXZ 00013250 f   vdw_wdm:stcinit.obj
+ 0001:00002fc6       _atexit                    000132c6 f   vdw_wdm:stcinit.obj
+ 0001:00003008       ?Invalidate@KUstring@@QAEXXZ 00013308 f i vdw_wdm:kregkey.obj
+ 0001:0000302e       ?DeviceIrpDispatch@KDevice@@UAEJPAU_IRP@@@Z 0001332e f   vdw_wdm:kdevice.obj
+ 0001:0000304a       ?_self_delete@KDevice@@UAEXXZ 0001334a f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?QueryInformation@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?Write@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?DeviceControl@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?SetInformation@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?ReadWrite@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?QueryVolumeInformation@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?SetSecurity@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?CreateNamedPipe@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?SystemControl@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?DirectoryControl@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?Pnp@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?CreateClose@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?Read@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?FlushBuffers@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?SetEa@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?Shutdown@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?SetVolumeInformation@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?QuerySecurity@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?LockControl@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?DeviceChange@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?FileSystemControl@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?Close@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?CleanUp@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?QueryEa@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?QueryQuota@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?CreateMailSlot@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?Create@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?InternalDeviceControl@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?Power@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:00003060       ?SetQuota@KDevice@@UAEJVKIrp@@@Z 00013360 f i vdw_wdm:kdevice.obj
+ 0001:0000307c       ?StartIo@KDevice@@UAEXVKIrp@@@Z 0001337c f i vdw_wdm:kdevice.obj
+ 0001:00003080       ?Append@KUstring@@QAEJPBG@Z 00013380 f i vdw_wdm:kdevice.obj
+ 0001:000030bc       ??_9@$BBM@AE               000133bc f i vdw_wdm:kdevice.obj
+ 0001:000030c2       ??_9@$BHM@AE               000133c2 f i vdw_wdm:kdevice.obj
+ 0001:000030c8       ??_9@$BFM@AE               000133c8 f i vdw_wdm:kdevice.obj
+ 0001:000030ce       ??_9@$BDM@AE               000133ce f i vdw_wdm:kdevice.obj
+ 0001:000030d4       ??_9@$BGA@AE               000133d4 f i vdw_wdm:kdevice.obj
+ 0001:000030da       ??_9@$BEA@AE               000133da f i vdw_wdm:kdevice.obj
+ 0001:000030e0       ??_9@$BCA@AE               000133e0 f i vdw_wdm:kdevice.obj
+ 0001:000030e6       ??_9@$BGE@AE               000133e6 f i vdw_wdm:kdevice.obj
+ 0001:000030ec       ??_9@$BEE@AE               000133ec f i vdw_wdm:kdevice.obj
+ 0001:000030f2       ??_9@$BCE@AE               000133f2 f i vdw_wdm:kdevice.obj
+ 0001:000030f8       ??_9@$BGI@AE               000133f8 f i vdw_wdm:kdevice.obj
+ 0001:000030fe       ??_9@$BEI@AE               000133fe f i vdw_wdm:kdevice.obj
+ 0001:00003104       ??_9@$BCI@AE               00013404 f i vdw_wdm:kdevice.obj
+ 0001:0000310a       ??_9@$B7AE                 0001340a f i vdw_wdm:kdevice.obj
+ 0001:00003110       ??_9@$BM@AE                00013410 f i vdw_wdm:kdevice.obj
+ 0001:00003116       ??_9@$BGM@AE               00013416 f i vdw_wdm:kdevice.obj
+ 0001:0000311c       ??_9@$BEM@AE               0001341c f i vdw_wdm:kdevice.obj
+ 0001:00003122       ??_9@$BCM@AE               00013422 f i vdw_wdm:kdevice.obj
+ 0001:00003128       ??_9@$BHA@AE               00013428 f i vdw_wdm:kdevice.obj
+ 0001:0000312e       ??_9@$BFA@AE               0001342e f i vdw_wdm:kdevice.obj
+ 0001:00003134       ??_9@$BDA@AE               00013434 f i vdw_wdm:kdevice.obj
+ 0001:0000313a       ??_9@$BBA@AE               0001343a f i vdw_wdm:kdevice.obj
+ 0001:00003140       ??_9@$BHE@AE               00013440 f i vdw_wdm:kdevice.obj
+ 0001:00003146       ??_9@$BFE@AE               00013446 f i vdw_wdm:kdevice.obj
+ 0001:0000314c       ??_9@$BDE@AE               0001344c f i vdw_wdm:kdevice.obj
+ 0001:00003152       ??_9@$BBE@AE               00013452 f i vdw_wdm:kdevice.obj
+ 0001:00003158       ??_9@$BHI@AE               00013458 f i vdw_wdm:kdevice.obj
+ 0001:0000315e       ??_9@$BFI@AE               0001345e f i vdw_wdm:kdevice.obj
+ 0001:00003164       ??_9@$BDI@AE               00013464 f i vdw_wdm:kdevice.obj
+ 0001:0000316a       ??_9@$BBI@AE               0001346a f i vdw_wdm:kdevice.obj
+ 0001:00003170       ?_CommonInit@KPnpDevice@@IAEJXZ 00013470 f   vdw_wdm:kpnpdev.obj
+ 0001:000031de       ??0KPnpDevice@@QAE@PAU_DEVICE_OBJECT@@PBU_GUID@@@Z 000134de f   vdw_wdm:kpnpdev.obj
+ 0001:000032bc       ??0POWER_DEVICE_FLAGS@@QAE@XZ 000135bc f i vdw_wdm:kpnpdev.obj
+ 0001:000032bc       ??0PNP_DEVICE_FLAGS@@QAE@XZ 000135bc f i vdw_wdm:kpnpdev.obj
+ 0001:000032c2       ?_self_delete@KPnpDevice@@UAEXXZ 000135c2 f i vdw_wdm:kpnpdev.obj
+ 0001:000032d8       ??1KPnpDevice@@QAE@XZ      000135d8 f   vdw_wdm:kpnpdev.obj
+ 0001:0000334a       ?Invalidate@KDispatcherObject@@QAEXXZ 0001364a f i vdw_wdm:kpnpdev.obj
+ 0001:00003380       ??1KEvent@@QAE@XZ          00013680 f i vdw_wdm:kpnpdev.obj
+ 0001:0000339e       ?SetPnpPolicy@KPnpDevice@@UAEXXZ 0001369e f   vdw_wdm:kpnpdev.obj
+ 0001:000033f4       ?DeviceIrpDispatch@KPnpDevice@@UAEJPAU_IRP@@@Z 000136f4 f   vdw_wdm:kpnpdev.obj
+ 0001:000036c2       ?Pnp@KPnpDevice@@MAEJVKIrp@@@Z 000139c2 f   vdw_wdm:kpnpdev.obj
+ 0001:00004062       ?HoldIrp@KPnpDevice@@UAEJVKIrp@@@Z 00014362 f   vdw_wdm:kpnpdev.obj
+ 0001:00004100       ?WasCanceled@KIrp@@QAEEE@Z 00014400 f i vdw_wdm:kpnpdev.obj
+ 0001:00004140       ?CancelHeldIrpLINK@KPnpDevice@@KGXPAU_DEVICE_OBJECT@@PAU_IRP@@@Z 00014440 f i vdw_wdm:kpnpdev.obj
+ 0001:00004154       ?CancelHeldIrp@KPnpDevice@@IAEXVKIrp@@@Z 00014454 f   vdw_wdm:kpnpdev.obj
+ 0001:00004190       ?ProcessHeldRequests@KPnpDevice@@UAEXE@Z 00014490 f   vdw_wdm:kpnpdev.obj
+ 0001:0000424e       ?IncrementOutstandingRequestCount@KPnpDevice@@QAEJXZ 0001454e f   vdw_wdm:kpnpdev.obj
+ 0001:000042a4       ?DecrementOutstandingRequestCount@KPnpDevice@@QAEJXZ 000145a4 f   vdw_wdm:kpnpdev.obj
+ 0001:0000430e       ?WaitPowerOff@KPnpDevice@@QAEJ_K@Z 0001460e f   vdw_wdm:kpnpdev.obj
+ 0001:00004360       ?WaitStop@KPnpDevice@@UAEJ_K@Z 00014660 f   vdw_wdm:kpnpdev.obj
+ 0001:000043ae       ?WaitRemove@KPnpDevice@@UAEJ_K@Z 000146ae f   vdw_wdm:kpnpdev.obj
+ 0001:00004400       ?CleanUpHeldRequests@KPnpDevice@@QAEXPAU_FILE_OBJECT@@@Z 00014700 f   vdw_wdm:kpnpdev.obj
+ 0001:000044d8       ?Power@KPnpDevice@@MAEJVKIrp@@@Z 000147d8 f   vdw_wdm:kpnpdev.obj
+ 0001:00004dbc       ?SetCompletionRoutine@KIrp@@QAEXP6GJPAU_DEVICE_OBJECT@@PAU_IRP@@PAX@Z2EEE@Z 000150bc f i vdw_wdm:kpnpdev.obj
+ 0001:00004e06       ?WaitWakeCompletionRoutineLINK@KPnpDevice@@KGJPAU_DEVICE_OBJECT@@PAU_IRP@@PAX@Z 00015106 f i vdw_wdm:kpnpdev.obj
+ 0001:00004e16       ?DevicePowerUpCompleteLINK@KPnpDevice@@KGJPAU_DEVICE_OBJECT@@PAU_IRP@@PAX@Z 00015116 f i vdw_wdm:kpnpdev.obj
+ 0001:00004e26       ?OnSystemSleep@KPnpDevice@@UAEJVKIrp@@@Z 00015126 f   vdw_wdm:kpnpdev.obj
+ 0001:00004e26       ?OnSystemPowerUp@KPnpDevice@@UAEJVKIrp@@@Z 00015126 f   vdw_wdm:kpnpdev.obj
+ 0001:00004e26       ?OnDeviceSleep@KPnpDevice@@UAEJVKIrp@@@Z 00015126 f   vdw_wdm:kpnpdev.obj
+ 0001:00004e26       ?OnDevicePowerUp@KPnpDevice@@UAEJVKIrp@@@Z 00015126 f   vdw_wdm:kpnpdev.obj
+ 0001:00004e2c       ?DevicePowerUpComplete@KPnpDevice@@IAGJVKIrp@@@Z 0001512c f   vdw_wdm:kpnpdev.obj
+ 0001:00004e9e       ?SetPowerPolicy@KPnpDevice@@UAEXE@Z 0001519e f   vdw_wdm:kpnpdev.obj
+ 0001:00004f44       ?DetermineNewDevicePowerState@KPnpDevice@@UAE?AW4_DEVICE_POWER_STATE@@W4_SYSTEM_POWER_STATE@@@Z 00015244 f   vdw_wdm:kpnpdev.obj
+ 0001:00004f62       ?WaitWakeCompletionRoutine@KPnpDevice@@IAGJVKIrp@@@Z 00015262 f   vdw_wdm:kpnpdev.obj
+ 0001:00004f86       ?GetDeviceCapabilities@KPnpDevice@@QAEJXZ 00015286 f   vdw_wdm:kpnpdev.obj
+ 0001:00005034       ?GetPowerSequence@KPnpDevice@@QAEJPAU_POWER_SEQUENCE@@@Z 00015334 f   vdw_wdm:kpnpdev.obj
+ 0001:000050ca       ?RequestPowerCompletionCallback@KPnpDevice@@IAGXET_POWER_STATE@@PAUPowerCompletionContext@@PAU_IO_STATUS_BLOCK@@@Z 000153ca f   vdw_wdm:kpnpdev.obj
+ 0001:0000510e       ?RequestWaitWakeCompletionCallback@KPnpDevice@@IAGXET_POWER_STATE@@PAUPowerCompletionContext@@PAU_IO_STATUS_BLOCK@@@Z 0001540e f   vdw_wdm:kpnpdev.obj
+ 0001:00005162       ?RequestDevicePowerIrpWait@KPnpDevice@@QAEJEW4_DEVICE_POWER_STATE@@P6GXPAU_DEVICE_OBJECT@@ET_POWER_STATE@@PAXPAU_IO_STATUS_BLOCK@@@Z@Z 00015462 f   vdw_wdm:kpnpdev.obj
+ 0001:000051dc       ?RequestPowerCompletionCallbackLINK@KPnpDevice@@KGXPAU_DEVICE_OBJECT@@ET_POWER_STATE@@PAXPAU_IO_STATUS_BLOCK@@@Z 000154dc f i vdw_wdm:kpnpdev.obj
+ 0001:000051f8       ?RequestDevicePowerIrp@KPnpDevice@@QAEJEW4_DEVICE_POWER_STATE@@P6GXPAU_DEVICE_OBJECT@@ET_POWER_STATE@@PAXPAU_IO_STATUS_BLOCK@@@Z@Z 000154f8 f   vdw_wdm:kpnpdev.obj
+ 0001:00005282       ?RequestWaitWakeCompletionCallbackLINK@KPnpDevice@@KGXPAU_DEVICE_OBJECT@@ET_POWER_STATE@@PAXPAU_IO_STATUS_BLOCK@@@Z 00015582 f i vdw_wdm:kpnpdev.obj
+ 0001:0000529e       ?CancelWaitWakeIrp@KPnpDevice@@QAEEXZ 0001559e f   vdw_wdm:kpnpdev.obj
+ 0001:000052bc       ?RegisterInterface@KPnpDevice@@QAEPAU_UNICODE_STRING@@PBU_GUID@@PAU2@@Z 000155bc f   vdw_wdm:kpnpdev.obj
+ 0001:00005326       ?EnableInterfaces@KPnpDevice@@QAEXPAU_UNICODE_STRING@@@Z 00015626 f   vdw_wdm:kpnpdev.obj
+ 0001:0000536a       ?DisableInterfaces@KPnpDevice@@QAEXPAU_UNICODE_STRING@@@Z 0001566a f   vdw_wdm:kpnpdev.obj
+ 0001:000053ae       ?OnStartDevice@KPnpDevice@@UAEJVKIrp@@@Z 000156ae f   vdw_wdm:kpnpdev.obj
+ 0001:000053c8       ?OnStopDevice@KPnpDevice@@UAEJVKIrp@@@Z 000156c8 f   vdw_wdm:kpnpdev.obj
+ 0001:000053ec       ?OnQueryRemoveDevice@KPnpDevice@@UAEJVKIrp@@@Z 000156ec f   vdw_wdm:kpnpdev.obj
+ 0001:00005410       ?OnRemoveDevice@KPnpDevice@@UAEJVKIrp@@@Z 00015710 f   vdw_wdm:kpnpdev.obj
+ 0001:00005434       ?OnSurpriseRemoval@KPnpDevice@@UAEJVKIrp@@@Z 00015734 f   vdw_wdm:kpnpdev.obj
+ 0001:0000545a       ?OnCancelRemoveDevice@KPnpDevice@@UAEJVKIrp@@@Z 0001575a f   vdw_wdm:kpnpdev.obj
+ 0001:00005474       ?OnQueryStopDevice@KPnpDevice@@UAEJVKIrp@@@Z 00015774 f   vdw_wdm:kpnpdev.obj
+ 0001:00005498       ?OnCancelStopDevice@KPnpDevice@@UAEJVKIrp@@@Z 00015798 f   vdw_wdm:kpnpdev.obj
+ 0001:000054b2       ?OnQueryDeviceState@KPnpDevice@@UAEJVKIrp@@@Z 000157b2 f   vdw_wdm:kpnpdev.obj
+ 0001:000054d6       ?OnWaitWake@KPnpDevice@@UAEJVKIrp@@@Z 000157d6 f   vdw_wdm:kpnpdev.obj
+ 0001:000054f0       ?OnPowerSequence@KPnpDevice@@UAEJVKIrp@@@Z 000157f0 f   vdw_wdm:kpnpdev.obj
+ 0001:0000550a       ?OnSetPower@KPnpDevice@@UAEJVKIrp@@@Z 0001580a f   vdw_wdm:kpnpdev.obj
+ 0001:00005524       ?OnQueryPower@KPnpDevice@@UAEJVKIrp@@@Z 00015824 f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnQueryResourceRequirements@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnQueryInterface@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnQueryBusInformation@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnQueryId@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnWriteConfig@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnReadConfig@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnQueryDeviceText@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnDeviceUsageNotification@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnQueryResources@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnQueryDeviceRelations@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnBusReset@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnSetLock@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnQueryCapabilities@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnEject@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000553e       ?OnFilterResourceRequirements@KPnpDevice@@UAEJVKIrp@@@Z 0001583e f   vdw_wdm:kpnpdev.obj
+ 0001:0000554e       ??0?$KInterlockedList@U_IRP@@@@QAE@XZ 0001584e f i vdw_wdm:kpnpdev.obj
+ 0001:00005572       ?InsertTail@?$KInterlockedList@U_IRP@@@@QAEXPAU_IRP@@@Z 00015872 f i vdw_wdm:kpnpdev.obj
+ 0001:000055a0       ?Remove@?$KInterlockedList@U_IRP@@@@QAEPAU_IRP@@PAU2@@Z 000158a0 f i vdw_wdm:kpnpdev.obj
+ 0001:000055d4       ?RemoveHead@?$KInterlockedList@U_IRP@@@@QAEPAU_IRP@@XZ 000158d4 f i vdw_wdm:kpnpdev.obj
+ 0001:00005602       ?IsEmpty@?$KInterlockedList@U_IRP@@@@QAEEXZ 00015902 f i vdw_wdm:kpnpdev.obj
+ 0001:00005630       ?Head@?$KList@UINTERFACE_LIST_ENTRY@@@@QAEPAUINTERFACE_LIST_ENTRY@@XZ 00015930 f i vdw_wdm:kpnpdev.obj
+ 0001:0000564e       ?Next@?$KList@UINTERFACE_LIST_ENTRY@@@@QAEPAUINTERFACE_LIST_ENTRY@@PAU2@@Z 0001594e f i vdw_wdm:kpnpdev.obj
+ 0001:00005672       ?InsertTail@?$KList@UINTERFACE_LIST_ENTRY@@@@QAEXPAUINTERFACE_LIST_ENTRY@@@Z 00015972 f i vdw_wdm:kpnpdev.obj
+ 0001:00005690       ?RemoveHead@?$KList@UINTERFACE_LIST_ENTRY@@@@QAEPAUINTERFACE_LIST_ENTRY@@XZ 00015990 f i vdw_wdm:kpnpdev.obj
+ 0001:000056ae       ?Unlock@?$KList@UINTERFACE_LIST_ENTRY@@@@UAEXXZ 000159ae f i vdw_wdm:kpnpdev.obj
+ 0001:000056ae       ?Lock@?$KList@UINTERFACE_LIST_ENTRY@@@@UAEXXZ 000159ae f i vdw_wdm:kpnpdev.obj
+ 0001:000056b0       ?Initialize@KPnpLowerDevice@@QAEJPAVKDevice@@PAU_DEVICE_OBJECT@@@Z 000159b0 f   vdw_wdm:kpnplow.obj
+ 0001:000056e8       ??0KPnpLowerDevice@@QAE@PAU_DEVICE_OBJECT@@0PAJ@Z 000159e8 f   vdw_wdm:kpnplow.obj
+ 0001:0000571c       ??0KPnpLowerDevice@@QAE@XZ 00015a1c f   vdw_wdm:kpnplow.obj
+ 0001:0000572c       ?PowerCallWaitComplete@KPnpLowerDevice@@QAEJVKIrp@@EPAK@Z 00015a2c f   vdw_wdm:kpnplow.obj
+ 0001:000057b4       ?QueueSynchRequest@KDmaAdapter@@QAEJPAU_DEVICE_OBJECT@@KP6G?AW4_IO_ALLOCATION_ACTION@@0PAU_IRP@@PAX2@Z2@Z 00015ab4 f   vdw_wdm:kadapter.obj
+ 0001:00005804       ?Release@KDmaAdapter@@QAEXXZ 00015b04 f   vdw_wdm:kadapter.obj
+ 0001:00005842       ?_construct@KCommonDmaBuffer@@IAEXXZ 00015b42 f   vdw_wdm:kadapter.obj
+ 0001:00005910       ??0KMemory@@QAE@PAXKPAU_MDL@@@Z 00015c10 f i vdw_wdm:kadapter.obj
+ 0001:00005980       ??0KCommonDmaBuffer@@QAE@XZ 00015c80 f   vdw_wdm:kadapter.obj
+ 0001:00005996       ?Initialize@KCommonDmaBuffer@@QAEXPAVKDmaAdapter@@KE@Z 00015c96 f   vdw_wdm:kadapter.obj
+ 0001:000059c4       ?Invalidate@KCommonDmaBuffer@@QAEXXZ 00015cc4 f   vdw_wdm:kadapter.obj
+ 0001:00005a00       ?Initialize@KInterrupt@@QAEJPAU_CM_RESOURCE_LIST@@KE@Z 00015d00 f   vdw_wdm:kintrupt.obj
+ 0001:00005a7e       ?Connect@KInterrupt@@QAEJP6GEPAU_KINTERRUPT@@PAX@Z1@Z 00015d7e f   vdw_wdm:kintrupt.obj
+ 0001:00005ab0       ?Disconnect@KInterrupt@@QAEXXZ 00015db0 f   vdw_wdm:kintrupt.obj
+ 0001:00005ac8       ?ReadConfigSpace@KPciConfiguration@@IAEXPAXKK@Z 00015dc8 f   vdw_wdm:kpcicfg.obj
+ 0001:00005b46       ?ReadBaseAddress@KPciConfiguration@@QAEKK@Z 00015e46 f   vdw_wdm:kpcicfg.obj
+ 0001:00005b66       ?BaseAddressIndexToOrdinal@KPciConfiguration@@QAEKK@Z 00015e66 f   vdw_wdm:kpcicfg.obj
+ 0001:00005bb8       ?TestAndSetCancelRoutine@KIrp@@QAEEP6GXPAU_DEVICE_OBJECT@@PAU_IRP@@@Z2AAPAU3@@Z 00015eb8 f   vdw_wdm:kirp.obj
+ 0001:00005c12       ?_lock@KSpinLock@@QAEEE@Z  00015f12 f i vdw_wdm:kdevque.obj
+ 0001:00005c2e       ?_unlock@KSpinLock@@QAEXE@Z 00015f2e f i vdw_wdm:kdevque.obj
+ 0001:00005c4a       ?_unlock@KDeviceQueue@@QAEXE@Z 00015f4a f i vdw_wdm:kdevque.obj
+ 0001:00005c6a       ?Next@KDeviceQueue@@QAEPAU_IRP@@PAU2@@Z 00015f6a f i vdw_wdm:kdevque.obj
+ 0001:00005ca8       ?Container@KDeviceQueue@@IAEPAU_IRP@@PAU_KDEVICE_QUEUE_ENTRY@@@Z 00015fa8 f i vdw_wdm:kdevque.obj
+ 0001:00005cc4       ?PnpCleanUp@KDeviceQueue@@QAEXPAVKPnpDevice@@PAU_FILE_OBJECT@@@Z 00015fc4 f   vdw_wdm:kdevque.obj
+ 0001:00005e0c       ??0KDmaTransfer@@QAE@PAVKDevice@@PAVKDmaAdapter@@PAVKCommonDmaBuffer@@@Z 0001610c f   vdw_wdm:kdmaxfer.obj
+ 0001:00005e8e       ??1KDmaTransfer@@QAE@XZ    0001618e f   vdw_wdm:kdmaxfer.obj
+ 0001:00005eae       ?Initiate@KDmaTransfer@@QAEJPAU_MDL@@W4DMA_DIRECTION@@P6GXPAVKDevice@@VKIrp@@PAV1@@ZPAXE@Z 000161ae f   vdw_wdm:kdmaxfer.obj
+ 0001:00005f76       ?MapToSystemSpaceSafe@KMemory@@QAEPAXW4_MM_PAGE_PRIORITY@@@Z 00016276 f i vdw_wdm:kdmaxfer.obj
+ 0001:00005f98       ?Initiate@KDmaTransfer@@QAEJPAVKDevice@@PAVKDmaAdapter@@PAU_MDL@@W4DMA_DIRECTION@@P6GX0VKIrp@@PAV1@@ZPAVKCommonDmaBuffer@@PAXE@Z 00016298 f   vdw_wdm:kdmaxfer.obj
+ 0001:00005ff0       ??0KIrp@@QAE@PAU_IRP@@@Z   000162f0 f i vdw_wdm:kdmaxfer.obj
+ 0001:00005ffc       ?CurrentIrp@KDevice@@QAEAAPAU_IRP@@XZ 000162fc f i vdw_wdm:kdmaxfer.obj
+ 0001:00006004       ?SequenceTransferDescriptors@KDmaTransfer@@QAEEPAPAUTRANSFER_DESCRIPTOR@@@Z 00016304 f   vdw_wdm:kdmaxfer.obj
+ 0001:0000607e       ?Terminate@KDmaTransfer@@QAEXXZ 0001637e f   vdw_wdm:kdmaxfer.obj
+ 0001:000060e8       ?AdapterAllocated@KDmaTransfer@@KG?AW4_IO_ALLOCATION_ACTION@@PAU_DEVICE_OBJECT@@PAU_IRP@@PAX2@Z 000163e8 f   vdw_wdm:kdmaxfer.obj
+ 0001:000060f8       ?OnAdapterAllocated@KDmaTransfer@@IAE?AW4_IO_ALLOCATION_ACTION@@PAX@Z 000163f8 f   vdw_wdm:kdmaxfer.obj
+ 0001:00006170       ?SetupNextTransfer@KDmaTransfer@@IAEXXZ 00016470 f   vdw_wdm:kdmaxfer.obj
+ 0001:00006314       ?CompleteLastTransfer@KDmaTransfer@@IAEXW4TRANSFER_COUNT_TYPE@@K@Z 00016614 f   vdw_wdm:kdmaxfer.obj
+ 0001:000063b2       ?Initialize@KPeripheralAddress@@IAEJ_KEKE@Z 000166b2 f   vdw_wdm:kaddress.obj
+ 0001:0000642a       ??0KLowerDevice@@QAE@XZ    0001672a f   vdw_wdm:klower.obj
+ 0001:00006438       ??0KLowerDevice@@QAE@PAU_DEVICE_OBJECT@@@Z 00016738 f   vdw_wdm:klower.obj
+ 0001:0000644c       ??0KLowerDevice@@QAE@PBGK@Z 0001674c f   vdw_wdm:klower.obj
+ 0001:0000648c       ?CallWaitComplete@KLowerDevice@@QAEJVKIrp@@EPAK@Z 0001678c f   vdw_wdm:klower.obj
+ 0001:00006514       ?SynchCallCompletionRoutine@KLowerDevice@@KGJPAU_DEVICE_OBJECT@@PAU_IRP@@PAX@Z 00016814 f   vdw_wdm:klower.obj
+ 0001:00006574       ?DeviceIoControl@KLowerDevice@@QAEJKPAXK0KEPAK@Z 00016874 f   vdw_wdm:klower.obj
+ 0001:000065f4       ?ustrlen@@YGKPBG@Z         000168f4 f   vdw_wdm:util.obj
+ 0001:00006608       ?ustrsiz@@YGKPBG@Z         00016908 f   vdw_wdm:util.obj
+ 0001:00006616       ?GetObjectName@@YGPAU_UNICODE_STRING@@PAX@Z 00016916 f   vdw_wdm:util.obj
+ 0001:00006634       ??0KUstring@@QAE@GW4_POOL_TYPE@@@Z 00016934 f   vdw_wdm:kustring.obj
+ 0001:00006680       ?Assign@KUstring@@QAEJAAV1@@Z 00016980 f   vdw_wdm:kustring.obj
+ 0001:000066ae       ?Assign@KUstring@@QAEJPBG@Z 000169ae f   vdw_wdm:kustring.obj
+ 0001:000066e4       ?GrowMaxBy@KUstring@@QAEJGW4_POOL_TYPE@@@Z 000169e4 f   vdw_wdm:kustring.obj
+ 0001:00006756       ??0_listcore@@IAE@K@Z      00016a56 f   vdw_wdm:klist.obj
+ 0001:00006768       ?_head@_listcore@@QAEPAXXZ 00016a68 f   vdw_wdm:klist.obj
+ 0001:00006776       ?_insertTail@_listcore@@QAEXPAX@Z 00016a76 f   vdw_wdm:klist.obj
+ 0001:000067a0       ?_next@_listcore@@QAEPAXPAX@Z 00016aa0 f   vdw_wdm:klist.obj
+ 0001:000067c6       ?_remove@_listcore@@QAEPAXPAX@Z 00016ac6 f   vdw_wdm:klist.obj
+ 0001:000067e0       ?_isEmpty@_listcore@@QAEEXZ 00016ae0 f   vdw_wdm:klist.obj
+ 0001:000067e6       ?_removeHead@_listcore@@QAEPAXXZ 00016ae6 f   vdw_wdm:klist.obj
+ 0001:00006806       ?Invalidate@KEvent@@QAEXXZ 00016b06 f   vdw_wdm:kevent.obj
+ 0001:0000682a       _DbgBreakPoint@0           00016b2a f   wdm:NTOSKRNL.EXE
+ 0001:00006830       _memmove                   00016b30 f   wdm:NTOSKRNL.EXE
+ 0001:00006836       _strchr                    00016b36 f   wdm:NTOSKRNL.EXE
+ 0001:0000683c       __vsnprintf                00016b3c f   wdm:NTOSKRNL.EXE
+ 0002:00000000       ?____CR@@3PADA             00016b60     Pcitio.obj
+ 0002:00000004       ?DefaultPoolTag@@3KA       00016b64     Pcitio.obj
+ 0002:00000010       ?onet@@3KA                 00016b70     PcitioDevice.obj
+ 0002:00000018       ?PcitioDevice_Guid@@3U_GUID@@A 00016b78     PcitioDevice.obj
+ 0002:0000008c       ?ScratchBufferIndex@@3JA   00016bec     vdw_wdm:ktrace.obj
+ 0002:00000090       ?IrpDispatchTable@@3PAP8KDevice@@AEJVKIrp@@@ZA 00016bf0     vdw_wdm:kdevice.obj
+ 0002:00000100       ?t@@3VKTrace@@A            00016c60     Pcitio.obj
+ 0002:00000128       ?m_TheDriver@KDriver@@1PAV1@A 00016c88     Pcitio.obj
+ 0002:0000012c       ?m_bFilterDispatch@KDriver@@1EA 00016c8c     Pcitio.obj
+ 0002:00000130       ?m_DriverClass@KDriver@@2U_UNICODE_STRING@@A 00016c90     Pcitio.obj
+ 0002:00000138       ?_bWindows98_@@3EA         00016c98     Pcitio.obj
+ 0002:0000013c       ?DEVCLK@@3KA               00016c9c     PcitioDevice.obj
+ 0002:00000140       ?kk@@3KA                   00016ca0     PcitioDevice.obj
+ 0002:00000144       ?pp@@3KA                   00016ca4     PcitioDevice.obj
+ 0002:00000148       ?ScratchBuffers@@3PAUKTRACESCRATCHBUFFER@@A 00016ca8     vdw_wdm:ktrace.obj
+ 0002:00000548       ?m_Open@KTrace@@1P6GPAXPAU_UNICODE_STRING@@PAU_KINTERRUPT@@K@ZA 000170a8     vdw_wdm:ktrace.obj
+ 0002:0000054c       ?m_Post@KTrace@@1P6GXPAXPAD@ZA 000170ac     vdw_wdm:ktrace.obj
+ 0002:00000550       ?m_Close@KTrace@@1P6GXPAX@ZA 000170b0     vdw_wdm:ktrace.obj
+ 0002:00000554       ?m_ListHead@AtExitCall@@2PAV1@A 000170b4     vdw_wdm:stcinit.obj
+ 0002:00000558       ?m_Status@AtExitCall@@2JA  000170b8     vdw_wdm:stcinit.obj
+ 0002:00000560       ?m_DummyEvent@KLowerDevice@@1U_KEVENT@@A 000170c0     vdw_wdm:klower.obj
+ 0002:00000570       ?m_PreviousState@CancelSpinLock@@1EA 000170d0     vdw_wdm:kspin.obj
+ 0003:00000000       ?___StartInitCalls__@@3PAP6GXXZA 000170e0     vdw_wdm:stcinit.obj
+ 0003:00000008       ?___EndInitCalls__@@3PAP6GXXZA 000170e8     vdw_wdm:stcinit.obj
+ 0004:00000000       ?___StlStartInitCalls__@@3PAP6GXXZA 00017100     vdw_wdm:stcinit.obj
+ 0004:00000004       ?___StlEndInitCalls__@@3PAP6GXXZA 00017104     vdw_wdm:stcinit.obj
+ 0004:00000008       ?___StlStartTerminateCalls__@@3PAP6GXXZA 00017108     vdw_wdm:stcinit.obj
+ 0004:0000000c       ?___StlEndTerminateCalls__@@3PAP6GXXZA 0001710c     vdw_wdm:stcinit.obj
+ 0005:00000000       ?UnloadDispatch@KDriver@@KGXPAU_DRIVER_OBJECT@@@Z 00017120 f   Pcitio.obj
+ 0005:00000024       ?Unload@KDriver@@UAEXXZ    00017144 f   Pcitio.obj
+ 0005:00000030       ?_DeleteDeviceChain@@YGXPAU_DEVICE_OBJECT@@@Z 00017150 f   Pcitio.obj
+ 0005:00000050       ?DeleteDevices@KDriver@@QAEXXZ 00017170 f   Pcitio.obj
+ 0005:0000005c       ??0KRegistryKey@@QAE@PAU_UNICODE_STRING@@PBGEKKK@Z 0001717c f   vdw_wdm:kregkey.obj
+ 0005:000000a2       ??0KRegistryKey@@QAE@W4__registryRoot@@PBGEKKK@Z 000171c2 f   vdw_wdm:kregkey.obj
+ 0005:000000f4       ?Reconstruct@KRegistryKey@@QAEJPAU_UNICODE_STRING@@0KKEK@Z 00017214 f   vdw_wdm:kregkey.obj
+ 0005:00000268       ?QueryValue@KRegistryKey@@QAEJPBGPAKAAKPAX@Z 00017388 f   vdw_wdm:kregkey.obj
+ 0005:000002f4       ?QueryValue@KRegistryKey@@QAEJPBGPAK@Z 00017414 f   vdw_wdm:kregkey.obj
+ 0005:000004e8       ?GetRootPath@KRegistryKey@@SGPAU_UNICODE_STRING@@PAU2@W4__registryRoot@@@Z 00017608 f   vdw_wdm:kregkey.obj
+ 0005:0000053e       ??0KDevice@@QAE@XZ         0001765e f   vdw_wdm:kdevice.obj
+ 0005:0000055c       ?CatNames@@YGJAAVKUstring@@PBG1W4_POOL_TYPE@@@Z 0001767c f   vdw_wdm:kdevice.obj
+ 0005:000005ba       ??1KDevice@@QAE@XZ         000176da f   vdw_wdm:kdevice.obj
+ 0005:00000642       ??2KDevice@@SAPAXIPBGK0KK@Z 00017762 f   vdw_wdm:kdevice.obj
+ 0005:00000676       ??3KDevice@@SAXPAX@Z       00017796 f   vdw_wdm:kdevice.obj
+ 0005:000006de       ?__construct@KDevice@@KGPAV1@PAV1@KPBGK1KKAAJ@Z 000177fe f   vdw_wdm:kdevice.obj
+ 0005:000008ba       ?CheckDriverFunctions@KDevice@@IAEXXZ 000179da f   vdw_wdm:kdevice.obj
+ 0005:000008f8       ?SubscribeShutdownNotification@KDevice@@QAEJXZ 00017a18 f   vdw_wdm:kdevice.obj
+ 0005:000008fe       ?CancelShutdownNotification@KDevice@@QAEXXZ 00017a1e f   vdw_wdm:kdevice.obj
+ 0005:00000900       ??0KUnitizedName@@QAE@PBGKK@Z 00017a20 f   vdw_wdm:kunitnam.obj
+ 0005:0000093a       ?__construct@KUnitizedName@@IAEXPAU_UNICODE_STRING@@@Z 00017a5a f   vdw_wdm:kunitnam.obj
+ 0005:000009b2       ?Invalidate@KUnitizedName@@QAEXXZ 00017ad2 f   vdw_wdm:kunitnam.obj
+ 0005:000009ce       ?NextUnit@KUnitizedName@@QAEXXZ 00017aee f   vdw_wdm:kunitnam.obj
+ 0005:00000a22       ?__construct@KResourceAssignment@@IAEXPAU_CM_RESOURCE_LIST@@0EK@Z 00017b42 f   vdw_wdm:kresreq.obj
+ 0005:00000a96       ?__construct@KResourceAssignment@@IAEXPAU_CM_RESOURCE_LIST@@EK@Z 00017bb6 f   vdw_wdm:kresreq.obj
+ 0005:00000af4       ??0KEvent@@QAE@W4_EVENT_TYPE@@E@Z 00017c14 f   vdw_wdm:kevent.obj
+ 0005:00000b20       ??0KMutex@@QAE@K@Z         00017c40 f   vdw_wdm:kmutex.obj
+ 0006:00000000       ?__create_driver_class_instance@@YGXXZ 00017c80 f   Pcitio.obj
+ 0006:0000007c       ?DriverEntry@Pcitio@@UAEJPAU_UNICODE_STRING@@@Z 00017cfc f   Pcitio.obj
+ 0006:0000013d       ?LoadRegistryParameters@Pcitio@@QAEXAAVKRegistryKey@@@Z 00017dbd f   Pcitio.obj
+ 0006:000001cc       _DriverEntry@8             00017e4c f   Pcitio.obj
+ 0006:0000025e       ??0KDriver@@QAE@XZ         00017ede f   Pcitio.obj
+ 0006:00000276       ?DriverInit@KDriver@@SGJPAU_DRIVER_OBJECT@@PAU_UNICODE_STRING@@@Z 00017ef6 f   Pcitio.obj
+ 0006:00000376       ?SetUpDispatchCalls@KDriver@@IAEXXZ 00017ff6 f   Pcitio.obj
+ 0006:000003ec       __IMPORT_DESCRIPTOR_NTOSKRNL 0001806c     wdm:NTOSKRNL.EXE
+ 0006:00000400       __IMPORT_DESCRIPTOR_HAL    00018080     wdm:HAL.DLL
+ 0006:00000414       __NULL_IMPORT_DESCRIPTOR   00018094     wdm:NTOSKRNL.EXE
+
+ entry point at        0000:00000000
+
+ Static symbols
+
+ 0001:000004ac       _$E14                      000107ac f   Pcitio.obj
+ 0001:000004b6       _$E11                      000107b6 f   Pcitio.obj
+ 0001:000004d0       _$E13                      000107d0 f   Pcitio.obj
+ 0001:000004dc       _$E12                      000107dc f   Pcitio.obj
+
+ 1036 bytes saved through ICF
+
