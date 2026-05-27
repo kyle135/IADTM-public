@@ -1,0 +1,8 @@
+---- MemBar0 Matches (7 in 2 files) ----
+WeixinStrong.c:				pdx->MemBar0 = (PUCHAR)MmMapIoSpace(resource->u.Memory.Start,
+WeixinStrong.c:	WRITE_REGISTER_BUFFER_UCHAR((PUCHAR)pdx->MemBar0+0x10000,
+WeixinStrong.c:			READ_REGISTER_BUFFER_UCHAR((PUCHAR)pdx->MemBar0+offset,buff,cbout);
+WeixinStrong.c:			WRITE_REGISTER_BUFFER_UCHAR((PUCHAR)pdx->MemBar0+offset,buff,nInputNumber);
+WeixinStrong.h:	PVOID MemBar0;							//ÄÚ´æ»ùµØÖ·0
+WeixinStrong.h:        (U32*)(((U32)((pdx)->MemBar0)) + (offset))  \
+WeixinStrong.h:        (U32*)(((U32)((pdx)->MemBar0)) + (offset)), \

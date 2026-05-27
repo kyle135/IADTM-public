@@ -2,7 +2,7 @@
 
 This file is the single source of truth for outstanding work across the repository.
 It is updated after each batch of commits and reflects the state **after** the most
-recent set of commits (Rev 0.20: Altera target retargeted from Cyclone IV EP4CGX75 to Intel Arria 10 GX 1150 DK-DEV-10AX115ES; all HDL, IP, QSF/SDC/QPF rewritten for 128-bit Avalon-MM/ST; Cyclone IV project and legacy IPs removed). See [Revision History](#revision-history) at the bottom for the full change log with commit SHAs.
+recent set of commits (Rev 0.23: Altera Rev 0.20 retarget reverted — Cyclone IV EP4CGX75 project restored from git history at `d2a95e1b^`; Arria 10 GX 1150 (DK-DEV-10AX115ES) project archived to `iadtm_fpga/altera/_archive/Arria10GX_10AX115/`). See [Revision History](#revision-history) at the bottom for the full change log with commit SHAs.
 
 Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Buggy
 
@@ -18,7 +18,7 @@ Prototype a **4-core MIPS32 SoC** on two PCIe FPGA carrier cards simultaneously,
 | Board | Device | DDR | PCIe | Toolchain | Path |
 |-------|--------|-----|------|-----------|------|
 | HVS HYVISION PCIe-OPT01 | Xilinx Kintex-7 XC7K70T | DDR2 256 MB (32-bit, MIG) | Gen2 ×4 | Vivado 2023.2 | `iadtm_fpga/Xilinx/XCK70T/` |
-| Intel DK-DEV-10AX115ES | Intel Arria 10 GX 1150 (10AX115S2F45I1SG) | DDR4 2 GB (128-bit, EMI) | Gen2 ×4 | Quartus Prime Pro 24.1std | `iadtm_fpga/Altera/Arria10GX_10AX115/` |
+| A-E4GX V3.0 | Intel Cyclone IV GX EP4CGX75 (EP4CGX75CF23I7N) | DDR2 512 MB (64-bit, ALTMEMPHY) | Gen1 ×4 | Quartus Prime 18.0 Standard | `iadtm_fpga/altera/cyclone_iv_ep4cgx75/` |
 
 ### CPU Complex
 - **Core:** `mips32_1x2` — 2× MIPS32 5-stage pipelined cores sharing AHB-Lite arbitration (`NUM_CORES=2`; reduced from 4 to fit EP4CGX75)
@@ -65,7 +65,7 @@ graph TD
         subgraph Mem["Memory Subsystem"]
             DDARB["ddr_arb\n4-port 128-bit"]
             CDC["ddr_local_async_bridge\nCDC (Gray pointers)"]
-            DDRIP["DDR4 / DDR2\nEMIF / MIG IP"]
+            DDRIP["DDR2\nALTMEMPHY / MIG IP"]
             DDARB --> CDC
             CDC --> DDRIP
         end
@@ -83,7 +83,7 @@ graph TD
     end
 
     HOST["PCIe Host (x86)"] <-->|"Gen2 ×4\n5 GT/s/lane"| PCIEIP
-    DRAM["DDR4 SO-DIMM\n2 GB (Altera)\nor DDR2 256 MB (Xilinx)"] <--> DDRIP
+    DRAM["DDR2\n512 MB (Altera) /\n256 MB (Xilinx)"] <--> DDRIP
     UART_IO["UART header"] <--> PERIPH
     LEDS["O_LED[3:0]"] --- SoC
 
@@ -101,7 +101,7 @@ block-beta
   block:addr["Address Space (MIPS32 kseg1 / kseg0)"]
     A["0xFFFF_FFFF"]:1
     B["0xC000_0000 — PCIe BAR0 loopback / DMA target (64 MB)"]:1
-    C["0x8000_0000 — DDR data window\n256 MB Xilinx · 2 GB Altera"]:1
+    C["0x8000_0000 — DDR data window\n256 MB Xilinx · 512 MB Altera"]:1
     D["0x1FC0_0000 — Boot ROM reset vector (64 KB)"]:1
     E["0x1000_0000 — Peripheral bus: UART · Timer · GPIO · IRQ (256 MB)"]:1
     F["0x0000_0000"]:1
@@ -112,7 +112,7 @@ block-beta
 |--------|-------------|------|-------|
 | Boot ROM (kseg1 reset vector) | `0x1FC0_0000` | 64 KB | AHB decoder |
 | Peripheral bus (UART, Timer, GPIO, IRQ) | `0x1000_0000` | 256 MB | `periph_top` |
-| DDR data window | `0x8000_0000` | 256 MB (Xilinx) / 2 GB (Altera) | DDR arbiter |
+| DDR data window | `0x8000_0000` | 256 MB (Xilinx) / 512 MB (Altera) | DDR arbiter |
 | PCIe BAR0 (loopback / DMA target) | `0xC000_0000` | 64 MB | PCIe endpoint |
 
 ---
@@ -218,69 +218,63 @@ Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not starte
 
 ---
 
-### Altera — Arria 10 GX 1150 (Quartus Prime Pro 24.1std)
+### Altera — EP4CGX75 (Quartus Prime 18.0)
 
-**Device:** `10AX115S2F45I1SG` (F45 BGA, 1517 pins, −1 speed grade) &nbsp;|&nbsp; **Board:** DK-DEV-10AX115ES &nbsp;|&nbsp; **Host:** alm8compute
-
-#### Board Features (DK-DEV-10AX115ES)
-
-| Feature | Details |
-|---|---|
-| FPGA | Arria 10 GX 1150 — largest Arria 10 GX; 1.15M ALMs, 53 Mb M20K |
-| DDR4 | 2 GB on-board (x64, 128-bit Avalon-MM via EMI IP) |
-| PCIe | Gen2 ×4 edge connector; Hard IP Gen2/Gen3 capable |
-| FMC HPC | J5 — 400-pin VITA 57.1; 4× transceiver lanes + full LA/HA/HB LVDS banks |
-| FMC LPC | J6 — 160-pin VITA 57.1; LVDS only, no transceivers |
-| QSFP | 4× 10G optical (separate from FMC) |
-| JTAG | USB Blaster II on-board |
-| Reference clock | 100 MHz oscillator (I_CLK_100MHZ), 100 MHz PCIe refclk differential pair |
-
-#### FMC Expansion Options
-
-| Card | Connector | Notes |
-|---|---|---|
-| Opsero Ethernet FMC (quad 1GbE) | HPC | Open-source reference design; 88E1111 PHYs |
-| Numato Ethernet FMC | LPC or HPC | Cheaper alternative; same PHY |
-| Analog Devices AD-FMCDAQ2-EBZ | HPC | 1 GSPS DAC + ADC; JESD204B |
-| Analog Devices FMCOMMS series | HPC | AD9361 RF transceiver cards |
-| HiTech Global FMC-SFP / FMC-SFP+ | HPC | Quad SFP or SFP+ via GTX lanes |
-| HiTech Global FMC-PCIe | HPC | PCIe Gen2 ×4 via FMC transceiver lanes |
+**Device:** `EP4CGX75CF23I7N` &nbsp;|&nbsp; **Host:** alm8compute &nbsp;|&nbsp; **Build date:** 2026-05-08
 
 #### Integration Checklist
 
 | # | Item | File | Status | Notes |
-|---|------|------|--------|---------|
-| 1 | IP generation: `cpu_pll_0`, `ddr4_0`, `pcie_0` | `ip/` | ❌ | Requires Quartus Prime Pro license |
-| 2 | Pin location assignments | `syn/fpga_top.qsf` | ❌ | Needs DK-DEV-10AX115ES schematic / user guide |
-| 3 | Quartus Prime Pro 24.x license | License server | ❌ | Current server (1702@alm8compute) has Microchip/Actel only |
-| 4 | UART TX/RX pin assignment | `syn/fpga_top.qsf` | ❌ | Port present in top-level; QSF pin TBD |
-| 5 | DDR4 IO standard assignments | `syn/fpga_top.qsf` | 🔧 | POD12/SSTL-12 standards set; pin locations TBD |
-| 9 | LED heartbeat + DDR/PCIe/CPU status | `hdl/fpga_top.sv` | 🔧 | 4× LEDs driven; no CPU activity LED |
-| 12 | Clean `make bit` | `Makefile` | ❌ | Blocked on license + IP generation |
+|---|------|------|--------|-------|
+| 1 | CPU clock independent of ALTMEMPHY output | `fpga_top.sv` | ✅ | `altpll` 27 MHz→100 MHz (N=3, M=100, C=9, VCO=900 MHz); `cpu_rstn` asserts on PLL loss-of-lock, deasserts after DDR init done; `ddr_local_async_bridge` handles CDC |
+| 2 | `ddr_local_async_bridge` CDC correctness | `ddr_local_async_bridge.sv` | ✅ | `SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS` + `PRESERVE_REGISTER` on stage-1 FF; SDC false paths added for CPU PLL → DDR ALTMEMPHY clocks |
+| 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ✅ | Same `ahb_decoder` / `boot_rom_ahb` architecture as Xilinx |
+| 4 | UART TX/RX top-level ports + QSF pin assignment | `fpga_top.sv`, `syn/*.qsf` | ❌ | |
+| 5 | GPIO `[15:0]` to pins | `fpga_top.sv`, `syn/*.qsf` | ❌ | |
+| 6 | DDR Avalon-MM Port 1 (CPU) correctness | `ddr_arb.sv` | ✅ | 7-test directed TB `hvl/ddr_arb_tb.sv`; both half-word lanes, R/W, round-robin, `avl_ready` stall |
+| 7 | DDR Avalon-MM Port 2 (PCIe DMA) | `ddr_arb.sv`, `fpga_top.sv` | ✅ | MRd32/MWr32 3DW decoder; 4-state RX FSM (`p2_complete` handshake); 3-state CplD TX FSM; Port 2 lowest-priority in arbiter; `pcie_rx_ready` back-pressure |
+| 8 | PCIe Gen1 ×4 BAR0 loopback (Avalon-ST TLP) | `fpga_top.sv` | ✅ | `pcie_bar0_loopback_avst.sv` — 7-state AVST FSM, 256×32 scratchpad (1 KB); BAR0 MWr32→write, MRd32→CplD; non-BAR0 TLPs forwarded to `ddr_arb` Port 2 |
+| 9 | LED heartbeat + status | `fpga_top.sv` | 🔧 | Basic LEDs present |
+| 10 | Timing closure | `syn/*.qsf` / Fitter reports | ❌ | |
+| 11 | Interrupt routing (timer, UART RX → CP0) | `fpga_top.sv`, new IRQ ctrl | ✅ | Same `cpu_irq[5:0]` + `hw_irq` path as Xilinx |
+| 12 | Clean `make synth && make fit && make bit` | `Makefile` | 🔧 | Flow exists; verify after HDL fixes |
 
 #### Build Status
 
 | Date | Result | Notes |
 |---|---|---|
-| 2026-05-09 | ❌ License error | Quartus 24.1std: `Error (292027)` — license server has no Intel Quartus features (Microchip/Actel only) |
-| 2026-05-09 | ❌ Wrong version | Quartus 18.0 Standard: `Error (125094)` — Arria 10 GX family not supported in 18.0 Standard |
+| 2026-05-08 | ⏳ Pending | Re-run after `direct_mapped_cache_controller_pkg.sv` `NUM_LINES` 16→8 fix |
 
 #### Utilization Summary
 
-> Not yet available — synthesis blocked on license.
+> ⚠️ Numbers from failed fitter run (synthesis passed; fitter overflowed by 226 LEs). `NUM_LINES` reduced 16→8 — rerun pending.
+
+| Resource | Used | Available | % Used | Notes |
+|---|---|---|---|---|
+| Logic Elements (LE) | **74,146** ❌ | 73,920 | **100.3%** | 226 LEs over capacity — fit failed |
+| Dedicated Registers | 34,645 | 73,920 | 46.9% | |
+| Pins | 136 | 307 | 44.3% | |
+| Memory bits | 27,872 | 4,257,792 | <1% | |
+| DSP 9-bit Elements | 76 | 396 | 19.2% | |
+| PLLs | 3 | 6 | 50% | |
+| GXB Channels | 4/4 RX + 4/4 TX | 4+4 | 100% | PCIe ×4 |
 
 #### Timing Summary
 
-> Not yet available — synthesis blocked on license.
+| Clock Domain | Constraint | Setup Slack (ns) | Fmax (MHz) |
+|---|---|---|---|
+| `cpu_clk` (100 MHz) | 10.0 ns | — | — |
+| `pcie_clk` (125 MHz) | 8.0 ns | — | — |
+| `ddr2_phy_clk` (266 MT/s, 133 MHz) | 7.5 ns | — | — |
 
 #### Remaining Issues
 
 | Severity | Issue |
 |---|---|
-| Critical | No Quartus Prime Pro license on license server `1702@alm8compute`. Options: (a) Intel web license from licensing.intel.com (node-locked, free for eligible), (b) Quartus Prime Pro 23.4 evaluation (60-day trial), (c) retarget to Arria V GX / Cyclone 10 GX (supported by Quartus 18.0 Standard) |
-| High | IP not generated: `cpu_pll_0` (altera_pll), `ddr4_0` (External Memory Interface), `pcie_0` (Hard IP for PCIe) — requires Platform Designer in licensed Quartus Pro |
-| High | Pin location assignments missing — all `set_location_assignment` entries commented out in QSF; need DK-DEV-10AX115ES User Guide (UG-1159) pin table |
-| Medium | DDR4 Avalon-MM bridge path (`ddr_local_async_bridge`) CDC false paths need review once DDR4 EMI IP clock frequency is confirmed |
+| High | LE overflow (74,146 / 73,920); fitter failed — rerun after `NUM_LINES` 16→8 fix |
+| High | UART TX/RX and GPIO `[15:0]` pins not yet in QSF (checklist items 4, 5) |
+| High | Timing closure not yet validated |
+| Medium | GXB reconfig logic block: CMU not connected — pre-existing; does not block bitstream |
 
 ---
 
@@ -316,6 +310,7 @@ Status key: ✅ Complete &nbsp;|&nbsp; 🔧 Partial &nbsp;|&nbsp; ❌ Not starte
 | 0.20 | 2026-05-09 | `be48334` | — | **Altera retarget to Arria 10 GX 1150:** Cyclone IV EP4CGX75 project retired. New project `iadtm_fpga/Altera/Arria10GX_10AX115/` targets DK-DEV-10AX115ES (10AX115S2F45I1SG, F45 1517-pin BGA). All HDL rewritten: `fpga_top.sv` (128-bit Avalon-MM/ST, DDR4 EMI, PCIe Gen2 x4 differential, 4-core MIPS, `altera_pll`), `pcie_bar0_loopback_avst.sv` (128-bit single-beat, qsel scratchpad), `ddr_arb.sv` (16-bit byteenable, 27-bit avl_address, 4-quarter 32-bit mux). QSF device `10AX115S2F45I1SG`, SDC Arria 10 constraints, Makefile points to Quartus 24.1std `linux64/`. IP placeholders: `cpu_pll_0`, `ddr4_0`, `pcie_0` (require Quartus Prime Pro license to generate). `ddr_arb_tb.sv` updated for 128-bit (9 tests, T01–T09 all 4 qsel quarters). Legacy Cyclone IV IPs (PLL/DDR2/PCIe), syn artifacts, board docs, Windows sw/ driver removed. | `iadtm_fpga/Altera/Arria10GX_10AX115/` (new); `iadtm_fpga/Altera/Cyclone_IV_EP4CGX75/` (removed) |
 | 0.21 | 2026-05-14 | `25bc523` | KDG | **`basic_combinational_logic/unary` UVM env + docs cleanup:** new full UVM verification environment for the 7 behavioral unary reduction operators (interface, config, sequence_item, sequence, sequencer, driver, monitor, scoreboard with `&/~&/|/~|/^/~^` reference model, agent, environment, pkg, top tb). Root and unary READMEs gained a Commit column on every revision row and were moved to bottom of the document. | `iadtm_ip/units/basic_combinational_logic/unary/`, `README.md`, `iadtm_ip/units/basic_combinational_logic/unary/README.md` |
 | 0.22 | 2026-05-14 | _pending_ | KDG | **`wishbone_generic_master` v2.0:** RTL body implemented — Wishbone B4 pipelined master with AXI4-Lite slave request interface. 4-state FSM (IDLE/REQ/WAIT/RSP), single-outstanding, auto-retry on `rty_i`, `err_i` → SLVERR. Fixed pre-existing `tagc_o` direction bug; added separate address-width parameter `A`. TB rewritten with programmable WB B4 slave model and 8 directed tests (write/read/stall/deferred-ack/err/rty/back-to-back/high-addr). Root README §2.1 closed out. | `iadtm_ip/units/wishbone/wishbone_generic_master/hdl/`, `.../hvl/`, `.../README.md`, `README.md` |
+| 0.23 | 2026-05-27 | _pending_ | KDG | **Revert Rev 0.20 Altera retarget:** Cyclone IV EP4CGX75 project restored from git history (197 files extracted from parent of `be483348` = `d2a95e1b` and placed at `iadtm_fpga/altera/cyclone_iv_ep4cgx75/` to match the lowercase parent-folder convention introduced in `9af3e5a6`; stale absolute paths inside Quartus megawizard reports/XML (PLL + ddr2) rewritten from `/NAS/users/kgilsdorf/IADTM/iadtm_fpga/Altera/...` to the new local path). Arria 10 GX 1150 project (Rev 0.20) `git mv`'d to `iadtm_fpga/altera/_archive/Arria10GX_10AX115/`. README updated: target-platform table row, mermaid DRAM/DDR labels, memory map sizes (`2 GB Altera` → `512 MB Altera`), and `### Altera — ...` section reverted to the EP4CGX75 / Quartus Prime 18.0 content. | `iadtm_fpga/altera/cyclone_iv_ep4cgx75/` (restored), `iadtm_fpga/altera/_archive/Arria10GX_10AX115/` (archived), `README.md` |
 
 > **How to update:** Add one row per commit-batch or milestone. The Commit column should reference the short SHA of the implementing commit; for batched README rewrites, point at the README-update commit and note the underlying implementation SHA in the Summary.
 
