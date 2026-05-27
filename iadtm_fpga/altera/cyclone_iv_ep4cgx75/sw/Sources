@@ -1,0 +1,12 @@
+TARGETNAME=WeixinStrong
+TARGETTYPE=DRIVER
+DRIVERTYPE=WDM
+TARGETPATH=OBJ
+
+INCLUDES=$(BASEDIR)\inc;\
+         $(BASEDIR)\inc\ddk;\
+
+SOURCES=WeixinStrong.c\
+
+TARGETLIBS= \
+$(DDK_LIB_PATH)\ntoskrnl.lib \
