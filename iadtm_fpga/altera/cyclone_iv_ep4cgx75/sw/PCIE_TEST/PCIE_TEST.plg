@@ -1,0 +1,48 @@
+<html>
+<body>
+<pre>
+<h1>Build Log</h1>
+<h3>
+--------------------Configuration: PCIE_TEST - Win32 Debug--------------------
+</h3>
+<h3>Command Lines</h3>
+Creating temporary file "C:\Users\ma\AppData\Local\Temp\RSP4411.tmp" with contents
+[
+/nologo /MTd /W3 /Gm /GX /ZI /Od /D "WIN32" /D "_DEBUG" /D "_WINDOWS" /D "_MBCS" /Fp"Debug/PCIE_TEST.pch" /Yu"stdafx.h" /Fo"Debug/" /Fd"Debug/" /FD /GZ /c 
+"D:\work\PCIE\altera_pcie\GX30_50\s5600_chengdu\s5600\v3.2\src\driverstudio_Driver_code\PCIE_TEST\PCIE_TEST.cpp"
+"D:\work\PCIE\altera_pcie\GX30_50\s5600_chengdu\s5600\v3.2\src\driverstudio_Driver_code\PCIE_TEST\PCIE_TESTDlg.cpp"
+]
+Creating command line "cl.exe @C:\Users\ma\AppData\Local\Temp\RSP4411.tmp" 
+Creating temporary file "C:\Users\ma\AppData\Local\Temp\RSP4412.tmp" with contents
+[
+/nologo /subsystem:windows /incremental:yes /pdb:"Debug/PCIE_TEST.pdb" /debug /machine:I386 /out:"Debug/PCIE_TEST.exe" /pdbtype:sept 
+.\Debug\OpenByIntf.obj
+.\Debug\PCIE_TEST.obj
+.\Debug\PCIE_TESTDlg.obj
+.\Debug\StdAfx.obj
+.\Debug\Test_pcitio.obj
+.\Debug\PCIE_TEST.res
+]
+Creating command line "link.exe @C:\Users\ma\AppData\Local\Temp\RSP4412.tmp"
+<h3>Output Window</h3>
+Compiling...
+PCIE_TESTDlg.cpp
+D:\work\PCIE\altera_pcie\GX30_50\s5600_chengdu\s5600\v3.2\src\driverstudio_Driver_code\PCIE_TEST\PCIE_TESTDlg.cpp(238) : warning C4018: '<' : signed/unsigned mismatch
+D:\work\PCIE\altera_pcie\GX30_50\s5600_chengdu\s5600\v3.2\src\driverstudio_Driver_code\PCIE_TEST\PCIE_TESTDlg.cpp(223) : warning C4101: 'i' : unreferenced local variable
+D:\work\PCIE\altera_pcie\GX30_50\s5600_chengdu\s5600\v3.2\src\driverstudio_Driver_code\PCIE_TEST\PCIE_TESTDlg.cpp(224) : warning C4101: 'j' : unreferenced local variable
+D:\work\PCIE\altera_pcie\GX30_50\s5600_chengdu\s5600\v3.2\src\driverstudio_Driver_code\PCIE_TEST\PCIE_TESTDlg.cpp(226) : warning C4101: 'dwBytesWritten' : unreferenced local variable
+D:\work\PCIE\altera_pcie\GX30_50\s5600_chengdu\s5600\v3.2\src\driverstudio_Driver_code\PCIE_TEST\PCIE_TESTDlg.cpp(264) : warning C4101: 'operate' : unreferenced local variable
+D:\work\PCIE\altera_pcie\GX30_50\s5600_chengdu\s5600\v3.2\src\driverstudio_Driver_code\PCIE_TEST\PCIE_TESTDlg.cpp(266) : warning C4101: 'Error' : unreferenced local variable
+Generating Code...
+Compiling...
+PCIE_TEST.cpp
+Generating Code...
+Linking...
+
+
+
+<h3>Results</h3>
+PCIE_TEST.exe - 0 error(s), 0 warning(s)
+</pre>
+</body>
+</html>
