@@ -1,21 +1,99 @@
-# Text files - HDL source (CRLF for Windows EDA tool compatibility)
-*.svh text eol=crlf
-*.sv  text eol=crlf
+# =============================================================================
+# Line-ending policy for IADTM
+# =============================================================================
+# HDL source and vendor EDA tool files use CRLF (Quartus, Vivado, ModelSim,
+# Programmer, etc. are friendlier on Windows when source is CRLF).
+# Everything else uses LF for CI / Unix shells.
+# Binary types are declared explicitly so git never tries to normalize them.
+# -----------------------------------------------------------------------------
 
-# Text files - build/script infrastructure (LF required for CI and Unix shells)
+# HDL source — CRLF (Windows EDA tool compatibility)
+*.sv   text eol=crlf
+*.svh  text eol=crlf
+*.v    text eol=crlf
+*.vh   text eol=crlf
+*.vhd  text eol=crlf
+*.vhdl text eol=crlf
+
+# Vendor EDA project / constraint / script files — CRLF
+# Quartus
+*.qpf  text eol=crlf
+*.qsf  text eol=crlf
+*.qip  text eol=crlf
+*.qsys text eol=crlf
+*.sdc  text eol=crlf
+# Xilinx Vivado
+*.xpr  text eol=crlf
+*.xdc  text eol=crlf
+*.xci  text eol=crlf
+*.prj  text eol=crlf
+# Cross-vendor
+*.tcl  text eol=crlf
+
+# Build / script infrastructure — LF (CI / Unix shells require LF)
 Makefile text eol=lf
 *.mk     text eol=lf
 *.sh     text eol=lf
 *.yml    text eol=lf
 *.yaml   text eol=lf
 *.c      text eol=lf
+*.cc     text eol=lf
 *.h      text eol=lf
 *.py     text eol=lf
+*.js     text eol=lf
+*.ys     text eol=lf
 
-# Binary files
+# Documentation / config / data — LF
+*.md    text eol=lf
+*.txt   text eol=lf
+*.tex   text eol=lf
+*.html  text eol=lf
+*.xml   text eol=lf
+*.json  text eol=lf
+*.cfg   text eol=lf
+*.gtkw  text eol=lf
+*.rdl   text eol=lf
+*.hex   text eol=lf
+.gitignore       text eol=lf
+.gitattributes   text eol=lf
+*.code-workspace text eol=lf
+
+# Binary files (never normalize)
 *.pdf  binary
 *.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.bmp  binary
+*.ico  binary
+*.svg  binary
 *.doc  binary
 *.docx binary
+*.xls  binary
+*.xlsx binary
+*.ppt  binary
+*.pptx binary
 *.vsd  binary
 *.vsdx binary
+*.zip  binary
+*.tar  binary
+*.gz   binary
+*.7z   binary
+*.rar  binary
+*.so   binary
+*.o    binary
+*.exe  binary
+*.dll  binary
+# EDA tool output binaries
+*.sof  binary
+*.pof  binary
+*.jic  binary
+*.bit  binary
+*.mcs  binary
+*.bin  binary
+# Waveform / simulator outputs
+*.fst  binary
+*.wlf  binary
+*.wdb  binary
+*.ucdb binary
+*.vvp  binary
