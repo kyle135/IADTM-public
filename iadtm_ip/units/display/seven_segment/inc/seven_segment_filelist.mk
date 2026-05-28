@@ -16,4 +16,5 @@ export ALL_VERILOG_INCLUDE   += $(SEVEN_SEGMENT_HDL_INCLUDE)
 export ALL_VERILOG_HDL_FILES += \
         $(SEVEN_SEGMENT_HDL_DIRECTORY)/seven_segment.sv
 
-# No HVL files — see NO_HVL.md.
+export ALL_VERILOG_HVL_FILES += \
+        $(SEVEN_SEGMENT_HVL_DIRECTORY)/seven_segment_tb.sv

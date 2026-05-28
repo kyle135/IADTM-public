@@ -48,11 +48,11 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog Simulation Files
 #
 # fixed_point_add_subtract — full UVM testbench (custom interface + scoreboard)
-#   FIXEDPOINT_ADDSUBTRACT_TOPS := fixed_point_add_subtract_tb
-#   ALL_VERILOG_HVL_FILES += \
-#       $(FIXEDPOINT_HVL_DIRECTORY)/interface/src/fixed_point_add_subtract_interface.sv \
-#       $(FIXEDPOINT_HVL_DIRECTORY)/fixed_point_add_subtract_hdl_pkg.sv \
-#       $(FIXEDPOINT_HVL_DIRECTORY)/fixed_point_add_subtract_tb.sv
+FIXEDPOINT_ADDSUBTRACT_TOPS := fixed_point_add_subtract_tb
+ALL_VERILOG_HVL_FILES += \
+    $(FIXEDPOINT_HVL_DIRECTORY)/interface/src/fixed_point_add_subtract_interface.sv \
+    $(FIXEDPOINT_HVL_DIRECTORY)/fixed_point_add_subtract_hdl_pkg.sv \
+    $(FIXEDPOINT_HVL_DIRECTORY)/fixed_point_add_subtract_tb.sv
 #
 # FixedPointCountLeading — full UVM testbench (dual-DUT CLZ + CLO)
 #   FIXEDPOINT_COUNTLEADING_TOPS := fixed_point_count_leading_tb

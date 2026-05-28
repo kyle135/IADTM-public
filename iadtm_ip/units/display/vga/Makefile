@@ -4,7 +4,10 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := display
 UNIT_NAME  := vga
-TOP_NAME   := vga_controller
+# Only vga_syn_counters has a self-checking TB (vga_syn_counters_tb).
+# vga_controller and vga_pixel_ram are pulled in for synthesis coverage but
+# remain unverified at the unit level.
+TOP_NAME   := vga_syn_counters
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

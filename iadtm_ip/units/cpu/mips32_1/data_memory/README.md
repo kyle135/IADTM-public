@@ -339,7 +339,7 @@ A complete UVM testbench verifies all data_memory features using a dual-agent ar
 
 ```mermaid
 graph TD
-    subgraph TB["data_memory_uvm_tb"]
+    subgraph TB["data_memory_tb"]
         CLK["Clock / Reset<br/>Generation"]
         DUT["data_memory<br/>DUT"]
         INTF["data_memory_interface"]
@@ -396,7 +396,7 @@ graph TD
 | **Sequences** | `hvl/sequence/src/data_memory_sequence.svh` | 6 sequence classes (directed, sub-word, unaligned, atomic, fault, random) |
 | **Test** | `hvl/test/src/data_memory_test.svh` | 6-phase test exercising all DUT features |
 | **Package** | `hvl/data_memory_hdl_pkg.sv` | UVM package with all includes in dependency order |
-| **TB Top** | `hvl/data_memory_uvm_tb.sv` | Top-level module: clock/reset, DUT, config_db, `run_test` |
+| **TB Top** | `hvl/data_memory_tb.sv` | Top-level module: clock/reset, DUT, config_db, `run_test` |
 
 ### Test Phases
 
@@ -480,7 +480,7 @@ data_memory/
 │   └── data_memory.sv                           # RTL source
 ├── hvl/
 │   ├── data_memory_hdl_pkg.sv                    # UVM package (all includes)
-│   ├── data_memory_uvm_tb.sv                    # Top-level testbench
+│   ├── data_memory_tb.sv                    # Top-level testbench
 │   ├── Agent/
 │   │   └── src/
 │   │       ├── data_memory_cpu_agent.svh          # CPU agent (active)

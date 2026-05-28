@@ -1,7 +1,7 @@
 // `define DUMP_VCD
 `define GPS_TEST
 `timescale 1ps / 1ps
-module NonCommensurateSampleMapper_tb;
+module non_commensurate_sample_mapper_tb;
     import NonCommensurateSampleMapperHDL_pkg::*;
     //---------------------------------------------------------------------------------------------
     // Type definitions
@@ -577,7 +577,7 @@ module NonCommensurateSampleMapper_tb;
         // Dump waveforms
         $display("[info] Dumping waveforms enabled.");
         $dumpfile("non_commensurate_sample_mapper.vcd");
-        $dumpvars(0, NonCommensurateSampleMapper_tb);
+        $dumpvars(0, non_commensurate_sample_mapper_tb);
     end
 
     //---------------------------------------------------------------------------------------------
@@ -658,5 +658,5 @@ module NonCommensurateSampleMapper_tb;
     wire [3:0] next_symbol = u_NonCommensurateSampleMapper.axis_fc_s_next;
 `endif
 
-endmodule : NonCommensurateSampleMapper_tb
+endmodule : non_commensurate_sample_mapper_tb
 

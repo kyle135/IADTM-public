@@ -4,10 +4,7 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := basic_synchronous_logic
 UNIT_NAME  := edge_detect
-# Four edge-detect variants exist; pick the behavioural positive-edge wrapper
-# as the synthesis top to give the survey a representative number. Other
-# variants are pulled in by the filelist but unused unless instantiated.
-TOP_NAME   := behavioural_positive_edge_detect
+TOP_NAME   := edge_detect
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

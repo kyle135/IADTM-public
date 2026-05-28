@@ -10,7 +10,7 @@
 //              data_memory_interface. Generates clock/reset and launches
 //              the UVM test.
 //-----------------------------------------------------------------------------
-module data_memory_uvm_tb;
+module data_memory_tb;
     import uvm_pkg::*;
     import mips32_1_hdl_pkg::*;
     import data_memory_hdl_pkg::*;
@@ -80,7 +80,7 @@ module data_memory_uvm_tb;
     initial begin
         // VCD waveform dump
         $dumpfile("data_memory.vcd");
-        $dumpvars(0, data_memory_uvm_tb);
+        $dumpvars(0, data_memory_tb);
         $dumpon;
 
         // Register interface in config_db for UVM components
@@ -94,12 +94,12 @@ module data_memory_uvm_tb;
         uvm_report_server svr = uvm_report_server::get_server();
         int unsigned n_err = svr.get_severity_count(UVM_ERROR);
         int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
-        $display("[data_memory_uvm_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
+        $display("[data_memory_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
         if (n_err + n_fat == 0)
-            $display("[data_memory_uvm_tb] SIMULATION PASS");
+            $display("[data_memory_tb] SIMULATION PASS");
         else
-            $display("[data_memory_uvm_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+            $display("[data_memory_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
     end : UVM_FINAL_REPORT
 
-endmodule : data_memory_uvm_tb
+endmodule : data_memory_tb
 `endif // __DATAMEMORY_UVM_TB__SV
