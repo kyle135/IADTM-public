@@ -13,7 +13,7 @@ IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../../..)
 MEMORY_MANAGEMENT_UNIT_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 MIPS32_1_DIRECTORY := $(abspath $(MEMORY_MANAGEMENT_UNIT_DIRECTORY)/..)
 
-MEMORY_MANAGEMENT_UNIT_TOPS := memory_management_unit_tb
+MEMORY_MANAGEMENT_UNIT_TOPS := memory_management_unit
 #----------------------------------------------------------------------------------------
 # Localism
 MEMORY_MANAGEMENT_UNIT_HDL_DIRECTORY := $(abspath $(MEMORY_MANAGEMENT_UNIT_DIRECTORY)/hdl)
