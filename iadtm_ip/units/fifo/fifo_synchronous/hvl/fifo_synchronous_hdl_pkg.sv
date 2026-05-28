@@ -9,7 +9,7 @@
 //              compiled as a separate source file — it cannot live inside
 //              a package.
 //-----------------------------------------------------------------------------
-package synchronous_fifohdl_pkg;
+package fifo_synchronous_hdl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
@@ -28,4 +28,4 @@ package synchronous_fifohdl_pkg;
     `include "hvl/environment/src/synchronous_fifo_environment.svh"
     `include "hvl/test/src/synchronous_fifo_test.svh"
 
-endpackage : synchronous_fifohdl_pkg
+endpackage : fifo_synchronous_hdl_pkg

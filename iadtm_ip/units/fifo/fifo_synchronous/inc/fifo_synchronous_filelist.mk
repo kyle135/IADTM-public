@@ -24,4 +24,6 @@ export ALL_VERILOG_HDL_FILES   += \
 	$(SYNCHRONOUS_FIFO_HDL_DIRECTORY)/fifo_synchronous.sv
 
 export ALL_VERILOG_HVL_FILES   += \
+	$(SYNCHRONOUS_FIFO_HVL_DIRECTORY)/interface/src/synchronous_fifo_interface.sv \
+	$(SYNCHRONOUS_FIFO_HVL_DIRECTORY)/fifo_synchronous_hdl_pkg.sv \
 	$(SYNCHRONOUS_FIFO_HVL_DIRECTORY)/synchronous_fifo_uvm_tb.sv
