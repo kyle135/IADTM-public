@@ -20,3 +20,7 @@ ALL_VERILOG_INCLUDE += $(HDMI_INCLUDE)
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
 	$(HDMI_HDL_DIRECTORY)/hdmi.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog HVL Files
+ALL_VERILOG_HVL_FILES += \
+	$(HDMI_HVL_DIRECTORY)/hdmi_tb.sv

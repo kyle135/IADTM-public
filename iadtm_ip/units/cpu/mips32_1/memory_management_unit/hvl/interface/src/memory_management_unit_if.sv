@@ -47,13 +47,17 @@
 interface memory_management_unit_if
 #(  parameter int A = 32   // Address width — must match DUT parameter
 )
-(   input logic clk,        // Core clock (driven by testbench)
-    input logic rstn         // Active-low reset (driven by testbench)
+(   input logic clk         // Core clock (driven by testbench)
 );
 
     //-----------------------------------------------------------------------------------
     // Signal Declarations
     //-----------------------------------------------------------------------------------
+    // Reset (driven through driver_cb by the UVM test). Internal so it can
+    // appear as a clocking-block output; if it were an `input` port, modport
+    // / clocking-block access from the test would be illegal (XMRE).
+    logic         rstn;
+
     // Translation request
     logic [A-1:0] vaddr;
     logic         vaddr_valid;
@@ -81,6 +85,8 @@ interface memory_management_unit_if
     //-----------------------------------------------------------------------------------
     clocking driver_cb @(posedge clk);
         default input #1step output #0;
+        // Reset (driven by UVM reset_phase in mmu_*_test)
+        output rstn;
         // Stimulus — driven by the UVM driver
         output vaddr, vaddr_valid, is_store, asid;
         output tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo;

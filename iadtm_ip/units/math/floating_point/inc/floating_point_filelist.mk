@@ -38,4 +38,5 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Top-level HVL files
 ALL_VERILOG_HVL_FILES += \
-    $(FLOATING_POINT_HVL_DIRECTORY)/floating_point_hvl_pkg.sv
+    $(FLOATING_POINT_HVL_DIRECTORY)/floating_point_hvl_pkg.sv \
+    $(FLOATING_POINT_HVL_DIRECTORY)/floating_point_tb.sv

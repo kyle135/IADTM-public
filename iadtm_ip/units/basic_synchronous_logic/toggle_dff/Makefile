@@ -4,10 +4,9 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := basic_synchronous_logic
 UNIT_NAME  := toggle_dff
-# The synthesizable top is `toggle_flip_flop` (a wrapper around the
-# behavioural variant); the unit directory is named "toggle_dff" but no
-# module by that name exists.
-TOP_NAME   := toggle_flip_flop
+# TB module is toggle_dff_tb in hvl/toggle_dff_tb.sv; DUT is toggle_flip_flop
+# (a wrapper around the behavioural variant).
+TOP_NAME   := toggle_dff
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/toggle_dff_filelist.mk)
 TOPS              := $(TOP_NAME)

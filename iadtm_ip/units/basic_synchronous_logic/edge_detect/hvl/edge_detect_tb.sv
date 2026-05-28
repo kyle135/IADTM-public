@@ -3,7 +3,7 @@
 // File:        edge_detect_tb.sv
 // Description: Directed testbench for:
 //                - behavioural_positive_edge_detect  (positive/rising edge → 1-cycle pulse)
-//                - behv_negative_edge_detect         (negative/falling edge → 1-cycle pulse)
+//                - behavioural_negative_edge_detect  (negative/falling edge → 1-cycle pulse)
 //
 // DUT notes:
 //   Both modules share the same port signature:
@@ -41,7 +41,7 @@ module edge_detect_tb;
         .pulse  (pos_pulse)
     );
 
-    behv_negative_edge_detect u_neg (
+    behavioural_negative_edge_detect u_neg (
         .clock  (clock),
         .reset  (reset),
         .signal (neg_signal),
