@@ -27,8 +27,11 @@ Counts are taken against the [Unit Maturity Summary](#unit-maturity-summary) tab
 | Units with README | 65 |
 | Units missing README | 1 |
 | Units passing ORFS synth (sky130hd) | 42 |
+| Units passing `make vcs_all` sweep | 67 / 79 |
 | Empty source files | 0 |
 | `units/*/units/` nesting violations | 0 |
+
+The VCS sweep counts all `Makefile`s under `units/` (79; includes container/umbrella Makefiles and sub-units the unit-maturity table folds together). Current scoreboard (2026-05-28, `vcs X-2025.06-SP2-1`, `JOBS=4`): 67 PASS / 6 FAIL / 1 TIMEOUT / 5 SKIP. Remaining FAILs are `SFCOR` on `avalon_memory_mapped_traffic_generator` (missing `rtl_common.vh`), `DPI-DIFNF` on `cpu/mips32_1/alu` (C model needs snake_case rename + headers moved to declarations), `SV-LCM-PND` on `display/hdmi` and `fifo/fifo_synchronous` (package-order in filelist), `ICPD_INIT` on `wishbone/wishbone_generic_master` (multi-driver TB bug), and `cpu/mips32_1/data_memory` (driver/DUT protocol hang, watchdog-bounded at 100 µs). SKIPs are leaf-only directories with no `_tb.sv` (`ahb_direct_mapped_cache`, `cache`, `cache/direct_mapped_cache_controller`, `memory`) plus `display/seven_segment` (TB targets the removed `seg_display` module — needs rewrite).
 
 The three units without a Makefile are all intentional gaps: `axim/axim_master_bfm` (HVL-only BFM, no synth top), `crypto/ecc_math_engine` (design docs only — no HDL yet), `display/display_port` (port skeleton; link training deferred).
 
