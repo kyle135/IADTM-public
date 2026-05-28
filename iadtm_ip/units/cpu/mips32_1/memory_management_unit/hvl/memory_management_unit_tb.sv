@@ -34,11 +34,12 @@ module memory_management_unit_tb;
 
     // ── Clock generation ──────────────────────────────────────────────────────
     logic clk  = 1'b0;
-    logic rstn = 1'b0;
     always #5 clk = ~clk;   // 100 MHz, 10 ns period
 
     // ── Interface instance ────────────────────────────────────────────────────
-    memory_management_unit_if #(.A(32)) dut_if (.clk(clk), .rstn(rstn));
+    // rstn lives inside the interface (driven via driver_cb by mmu_*_test's
+    // reset_phase). See interface header for rationale.
+    memory_management_unit_if #(.A(32)) dut_if (.clk(clk));
 
     // ── DUT ───────────────────────────────────────────────────────────────────
     memory_management_unit #(
@@ -46,20 +47,20 @@ module memory_management_unit_tb;
         .N (16)
     ) u_dut (
         .clk            ( clk                        ),
-        .rstn           ( rstn                       ),
-        .vaddr          ( dut_if.dut_mp.vaddr        ),
-        .vaddr_valid    ( dut_if.dut_mp.vaddr_valid  ),
-        .is_store       ( dut_if.dut_mp.is_store     ),
-        .asid           ( dut_if.dut_mp.asid         ),
-        .paddr          ( dut_if.dut_mp.paddr        ),
-        .paddr_valid    ( dut_if.dut_mp.paddr_valid  ),
-        .tlb_miss       ( dut_if.dut_mp.tlb_miss     ),
-        .tlb_invalid    ( dut_if.dut_mp.tlb_invalid  ),
-        .tlb_modified   ( dut_if.dut_mp.tlb_modified ),
-        .tlb_we         ( dut_if.dut_mp.tlb_we       ),
-        .tlb_index      ( dut_if.dut_mp.tlb_index    ),
-        .tlb_entry_hi   ( dut_if.dut_mp.tlb_entry_hi ),
-        .tlb_entry_lo   ( dut_if.dut_mp.tlb_entry_lo )
+        .rstn           ( dut_if.rstn         ),
+        .vaddr          ( dut_if.vaddr        ),
+        .vaddr_valid    ( dut_if.vaddr_valid  ),
+        .is_store       ( dut_if.is_store     ),
+        .asid           ( dut_if.asid         ),
+        .paddr          ( dut_if.paddr        ),
+        .paddr_valid    ( dut_if.paddr_valid  ),
+        .tlb_miss       ( dut_if.tlb_miss     ),
+        .tlb_invalid    ( dut_if.tlb_invalid  ),
+        .tlb_modified   ( dut_if.tlb_modified ),
+        .tlb_we         ( dut_if.tlb_we       ),
+        .tlb_index      ( dut_if.tlb_index    ),
+        .tlb_entry_hi   ( dut_if.tlb_entry_hi ),
+        .tlb_entry_lo   ( dut_if.tlb_entry_lo )
     );
 
     // ── Push the virtual interface into config_db ─────────────────────────────

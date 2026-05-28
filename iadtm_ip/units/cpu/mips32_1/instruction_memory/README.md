@@ -203,7 +203,7 @@ A complete UVM testbench verifies all instruction_memory features using a dual-a
 
 ```mermaid
 graph TD
-    subgraph TB["instruction_memory_uvm_tb"]
+    subgraph TB["instruction_memory_tb"]
         CLK["Clock / Reset<br/>Generation"]
         DUT["instruction_memory<br/>DUT"]
         INTF["instruction_memory_interface"]
@@ -260,7 +260,7 @@ graph TD
 | **Sequences** | `hvl/sequence/src/instruction_memory_sequence.svh` | 5 sequence classes (directed, stall, flush, wait-state, random) |
 | **Test** | `hvl/test/src/instruction_memory_test.svh` | 5-phase test exercising all DUT features |
 | **Package** | `hvl/instruction_memory_hdl_pkg.sv` | UVM package with all includes in dependency order |
-| **TB Top** | `hvl/instruction_memory_uvm_tb.sv` | Top-level module: clock/reset, DUT, config_db, `run_test` |
+| **TB Top** | `hvl/instruction_memory_tb.sv` | Top-level module: clock/reset, DUT, config_db, `run_test` |
 
 ### Test Phases
 
@@ -342,7 +342,7 @@ instruction_memory/
 │   └── instruction_memory.sv                        # RTL source
 ├── hvl/
 │   ├── instruction_memory_hdl_pkg.sv                 # UVM package (all includes)
-│   ├── instruction_memory_uvm_tb.sv                 # Top-level testbench
+│   ├── instruction_memory_tb.sv                 # Top-level testbench
 │   ├── Agent/
 │   │   └── src/
 │   │       ├── instruction_memory_cpu_agent.svh       # CPU agent (active)
