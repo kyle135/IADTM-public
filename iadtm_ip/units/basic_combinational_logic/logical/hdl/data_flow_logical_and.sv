@@ -4,8 +4,9 @@
 // Design Name: data_flow_logical_and (by n-bits)
 // Module Name: data_flow_logical_and
 // Project Name: basic_combinational_logic
-// Description: n-bit AND operation using dataflow modeling
-//----------------------------------------------------------------------------- 
+// Description: n-bit logical AND: c = (a != 0) && (b != 0). Single-bit
+//              result — see behavioral_logical_and.sv for rationale.
+//-----------------------------------------------------------------------------
 `default_nettype none
 module data_flow_logical_and
 #(  //----------------------------------//-------------------------------------
@@ -20,11 +21,11 @@ module data_flow_logical_and
     //----------------------------------//-------------------------------------
     // Output(s)                        // Description(s)
     //----------------------------------//-------------------------------------
-    output wire [n-1:0] c               // Result C
+    output wire         c               // 1 iff a != 0 && b != 0
 );
     //-------------------------------------------------------------------------
     // Combinational Logic
     //-------------------------------------------------------------------------
-    assign c = a & b;
+    assign c = (|a) & (|b);
 endmodule : data_flow_logical_and
 `default_nettype wire

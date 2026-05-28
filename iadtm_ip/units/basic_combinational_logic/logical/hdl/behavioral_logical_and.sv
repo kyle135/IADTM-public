@@ -4,7 +4,10 @@
 // Design Name: behavioral_logical_and (by n-bits)
 // Module Name: behavioral_logical_and
 // Project Name: basic_combinational_logic
-// Description: n-bit AND operation using behavioral modeling
+// Description: n-bit logical AND: c = (a != 0) && (b != 0). Single-bit
+//              result — matches the unit's "logical" semantics and the
+//              scoreboard's `output_item.c == (a && b)` reference (see
+//              logical_scoreboard.svh). Bitwise AND lives in basic_*/bit_wise.
 //-----------------------------------------------------------------------------
 `default_nettype none
 module behavioral_logical_and
@@ -13,8 +16,8 @@ module behavioral_logical_and
 )  (
     input  wire [n-1:0] a,              // Operand A
     input  wire [n-1:0] b,              // Operand B
-    output reg  [n-1:0] c               // Result C
+    output reg          c               // 1 iff a != 0 && b != 0
 );
-    always_comb c = a & b;
+    always_comb c = (|a) && (|b);
 endmodule : behavioral_logical_and
 `default_nettype wire
