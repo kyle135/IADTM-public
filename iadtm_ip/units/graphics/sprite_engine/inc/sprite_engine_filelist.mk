@@ -16,3 +16,7 @@ ALL_VERILOG_INCLUDE += $(SPRITE_ENGINE_INCLUDE)
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
 	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog HVL Files
+ALL_VERILOG_HVL_FILES += \
+	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_tb.sv

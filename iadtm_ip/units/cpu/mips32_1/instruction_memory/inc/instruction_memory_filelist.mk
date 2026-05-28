@@ -47,4 +47,5 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(INSTRUCTION_MEMORY_HVL_DIRECTORY)/interface/src/instruction_memory_interface.sv \
-	$(INSTRUCTION_MEMORY_HVL_DIRECTORY)/instruction_memory_hdl_pkg.sv
+	$(INSTRUCTION_MEMORY_HVL_DIRECTORY)/instruction_memory_hdl_pkg.sv \
+	$(INSTRUCTION_MEMORY_HVL_DIRECTORY)/instruction_memory_tb.sv
