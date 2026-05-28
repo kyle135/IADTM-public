@@ -4,7 +4,9 @@
 // Design Name: logical_and
 // Module Name: logical_and
 // Project Name: basic_combinational_logic
-// Description: Selectable-model logical and operation
+// Description: Selectable-model logical AND. c = (a != 0) && (b != 0)
+//              (single-bit result). See behavioral_logical_and.sv for the
+//              logical-vs-bitwise rationale.
 //-----------------------------------------------------------------------------
 `default_nettype none
 module logical_and #(
@@ -13,7 +15,7 @@ module logical_and #(
 ) (
     input  wire [n-1:0] a,
     input  wire [n-1:0] b,
-    output wire [n-1:0] c
+    output wire         c
 );
     generate
         if (model == "structural") begin
