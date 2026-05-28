@@ -4,7 +4,12 @@
 // Design Name: structural_logical_and (by n-bits)
 // Module Name: structural_logical_and
 // Project Name: basic_combinational_logic
-// Description: n-bit AND operation using structural modeling (gate-level)
+// Description: n-bit logical AND: c = 1 iff (a != 0) && (b != 0). Single-bit
+//              result — see behavioral_logical_and.sv for rationale.
+//              Uses reduction-OR per operand to detect non-zero, then a
+//              two-input AND primitive to combine. (A pure gate tree would
+//              cascade (n-1) OR primitives per operand; the reduction is
+//              equivalent and parameterisable without a generate loop.)
 //-----------------------------------------------------------------------------
 `default_nettype none
 module structural_logical_and
@@ -12,13 +17,12 @@ module structural_logical_and
 (
     input  wire [n-1:0] a,
     input  wire [n-1:0] b,
-    output wire [n-1:0] c
+    output wire         c
 );
-    genvar i;
-    generate
-        for (i = 0; i < n; i = i + 1) begin : and_bit
-            and u_and (c[i], a[i], b[i]);
-        end
-    endgenerate
+    wire a_any;
+    wire b_any;
+    assign a_any = |a;
+    assign b_any = |b;
+    and u_and (c, a_any, b_any);
 endmodule : structural_logical_and
 `default_nettype wire
