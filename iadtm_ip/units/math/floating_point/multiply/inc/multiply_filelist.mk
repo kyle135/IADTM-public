@@ -11,9 +11,15 @@ export CURRENT_MAKEFILE              := $(word $(words $(MAKEFILE_LIST)),$(MAKEF
 export MAKEFILE_DIRECTORY            := $(dir $(CURRENT_MAKEFILE))
 export FP_MULTIPLY_DIRECTORY         := $(abspath $(MAKEFILE_DIRECTORY)/..)
 export FP_MULTIPLY_HDL_DIRECTORY     := $(abspath $(FP_MULTIPLY_DIRECTORY)/hdl)
+export FP_MULTIPLY_HVL_DIRECTORY     := $(abspath $(FP_MULTIPLY_DIRECTORY)/hvl)
 export FP_MULTIPLY_INC_DIRECTORY     := $(abspath $(FP_MULTIPLY_DIRECTORY)/inc)
 
 FP_MULTIPLY_TOPS := floating_point_multiply
+
+#------------------------------------------------------------------------------
+# Cross-unit dependencies. floating_point_multiply instantiates
+# fixed_point_add_subtract; pull in fixed_point's umbrella filelist.
+include $(IADTM_IP_DIRECTORY)/units/math/fixed_point/inc/fixed_point_filelist.mk
 
 #------------------------------------------------------------------------------
 # Verilog Include Directories
@@ -22,3 +28,7 @@ ALL_VERILOG_INCLUDE += $(FP_MULTIPLY_INC_DIRECTORY)
 # HDL Files
 ALL_VERILOG_HDL_FILES += \
     $(FP_MULTIPLY_HDL_DIRECTORY)/floating_point_multiply.sv
+#------------------------------------------------------------------------------
+# HVL Files
+ALL_VERILOG_HVL_FILES += \
+    $(FP_MULTIPLY_HVL_DIRECTORY)/floating_point_multiply_tb.sv

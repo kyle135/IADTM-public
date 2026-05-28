@@ -6,6 +6,7 @@ IADTM_IP_DIRECTORY               := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #----------------------------------------------------------------------------------------
 # Localism
 SYNCHRONOUS_FIFO_HDL_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_synchronous/hdl)
+SYNCHRONOUS_FIFO_HVL_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_synchronous/hvl)
 SYNCHRONOUS_FIFO_HDL_INCLUDE         := $(abspath $(IADTM_IP_DIRECTORY)/units/fifo/fifo_synchronous/inc)
 
 #----------------------------------------------------------------------------------------
@@ -21,3 +22,6 @@ export ALL_VERILOG_INCLUDE     += $(SYNCHRONOUS_FIFO_HDL_INCLUDE)
 export ALL_VERILOG_HDL_FILES   += \
 	$(SYNCHRONOUS_FIFO_HDL_DIRECTORY)/counter.sv \
 	$(SYNCHRONOUS_FIFO_HDL_DIRECTORY)/fifo_synchronous.sv
+
+export ALL_VERILOG_HVL_FILES   += \
+	$(SYNCHRONOUS_FIFO_HVL_DIRECTORY)/synchronous_fifo_uvm_tb.sv
