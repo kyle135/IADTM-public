@@ -5,9 +5,10 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IP_NAME    := math
 UNIT_NAME  := fixed_point
 SUB_NAME   := count_leading
-# Pick the count-leading-zeros wrapper as the survey top; both this and
-# count_leading_ones compile in for completeness.
-TOP_NAME   := count_leading_zeros
+# TB module is count_leading_tb in hvl/count_leading_zeros_tb.sv (the file
+# name retains the "_zeros_" infix for historical reasons). DUT is the
+# count_leading_zeros wrapper inside the TB.
+TOP_NAME   := count_leading
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(SUB_NAME)/inc/$(SUB_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

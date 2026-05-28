@@ -50,11 +50,15 @@ class memory_management_unit_seq_item extends uvm_sequence_item;
         `uvm_field_int  (vaddr,                          UVM_ALL_ON)
         `uvm_field_int  (is_store,                       UVM_ALL_ON)
         `uvm_field_int  (asid,                           UVM_ALL_ON)
-        `uvm_field_int  (paddr,       UVM_ALL_ON | UVM_NORAND)
-        `uvm_field_int  (paddr_valid, UVM_ALL_ON | UVM_NORAND)
-        `uvm_field_int  (tlb_miss,    UVM_ALL_ON | UVM_NORAND)
-        `uvm_field_int  (tlb_invalid, UVM_ALL_ON | UVM_NORAND)
-        `uvm_field_int  (tlb_modified,UVM_ALL_ON | UVM_NORAND)
+        // paddr / paddr_valid / tlb_* are response fields (not declared
+        // `rand`), so randomization control is not needed here. UVM 1.2 has
+        // no UVM_NORAND flag — write-back is gated by the variables being
+        // non-rand, not by a field-macro mask.
+        `uvm_field_int  (paddr,        UVM_ALL_ON)
+        `uvm_field_int  (paddr_valid,  UVM_ALL_ON)
+        `uvm_field_int  (tlb_miss,     UVM_ALL_ON)
+        `uvm_field_int  (tlb_invalid,  UVM_ALL_ON)
+        `uvm_field_int  (tlb_modified, UVM_ALL_ON)
     `uvm_object_utils_end
 
     //-----------------------------------------------------------------------------------
