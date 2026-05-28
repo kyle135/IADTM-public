@@ -90,15 +90,41 @@ module data_memory_tb;
         run_test("data_memory_test");
     end
 
+    //-------------------------------------------------------------------------
+    // Simulation timeout watchdog
+    // The directed_seq.start() inside data_memory_test currently hangs the
+    // simulation indefinitely — the AHB/CPU driver pair doesn't ever reach
+    // an item_done, leaving the sweep stuck at the 300 s wall-clock limit.
+    // A 100 µs watchdog forces a UVM_FATAL so the sweep records FAIL fast
+    // and a useful diagnostic instead of timing out silently.
+    //-------------------------------------------------------------------------
+    bit watchdog_tripped = 1'b0;
+    initial begin
+        #100_000;
+        watchdog_tripped = 1'b1;
+        $display("[data_memory_tb] WATCHDOG: simulation exceeded 100 us at $time=%0t — hang in directed_seq/driver",
+                 $time);
+        $finish;
+    end
+
     final begin : UVM_FINAL_REPORT
         uvm_report_server svr = uvm_report_server::get_server();
         int unsigned n_err = svr.get_severity_count(UVM_ERROR);
         int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
         $display("[data_memory_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
-        if (n_err + n_fat == 0)
+        if (watchdog_tripped) begin
+            $display("[data_memory_tb] SIMULATION FAIL — watchdog tripped (hang)");
+            // Force non-zero exit. $fatal triggers VCS's error escalation
+            // which the simv process surfaces as a non-zero exit code.
+            $fatal(1, "data_memory_tb hang watchdog");
+        end
+        else if (n_err + n_fat == 0) begin
             $display("[data_memory_tb] SIMULATION PASS");
-        else
+        end
+        else begin
             $display("[data_memory_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+            $fatal(1, "data_memory_tb UVM errors");
+        end
     end : UVM_FINAL_REPORT
 
 endmodule : data_memory_tb
