@@ -151,11 +151,14 @@ module mips32_1_tb;
     //-------------------------------------------------------------------------
     // Instruction MMU Passive Interface (u_immu — IF stage address translation)
     //-------------------------------------------------------------------------
+    // memory_management_unit_if's rstn lives internally (driven via driver_cb
+    // in standalone mode). Here it's only a passive observer of u_immu/u_dmmu,
+    // so we mirror the parent CPU's rstn onto dut_if.rstn via an always_comb
+    // below; no `.rstn` port connection at instance time.
     memory_management_unit_if #(
         .A ( A )
     ) immu_intf (
-        .clk  ( clk            ),
-        .rstn ( mips_intf.rstn )
+        .clk  ( clk            )
     );
 
     //-------------------------------------------------------------------------
@@ -164,9 +167,16 @@ module mips32_1_tb;
     memory_management_unit_if #(
         .A ( A )
     ) dmmu_intf (
-        .clk  ( clk            ),
-        .rstn ( mips_intf.rstn )
+        .clk  ( clk            )
     );
+
+    // Mirror the parent CPU's reset into the (now internally-declared) rstn
+    // of each MMU interface so passive monitors / assertions see the same
+    // reset event the DUT sees.
+    always_comb begin
+        immu_intf.rstn = mips_intf.rstn;
+        dmmu_intf.rstn = mips_intf.rstn;
+    end
 
     // Interface variants without ports keep clk as an internal signal.
     always_comb begin

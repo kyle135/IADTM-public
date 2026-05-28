@@ -4,9 +4,9 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := wishbone
 UNIT_NAME  := wishbone_arbiter
-# hdl/wishbone_arbiter.sv declares `module arbiter` (not `wishbone_arbiter`);
-# use the actual module name as the synthesis top.
-TOP_NAME   := arbiter
+# TB module is wishbone_arbiter_tb in hvl/wishbone_arbiter_tb.sv; DUT module
+# in hdl/wishbone_arbiter.sv is declared as `arbiter` (legacy name).
+TOP_NAME   := wishbone_arbiter
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

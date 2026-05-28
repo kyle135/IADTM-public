@@ -35,5 +35,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(EDGE_DETECT_HDL_DIRECTORY)/behavioral_positive_edge_detect_dff.sv \
 	$(EDGE_DETECT_HDL_DIRECTORY)/structural_negative_edge_detect_dff.sv \
 	$(EDGE_DETECT_HDL_DIRECTORY)/structural_positive_edge_detect_dff.sv
-	
 
+#----------------------------------------------------------------------------------------
+# Specify Verilog HVL Files
+ALL_VERILOG_HVL_FILES += \
+	$(EDGE_DETECT_HVL_DIRECTORY)/edge_detect_tb.sv

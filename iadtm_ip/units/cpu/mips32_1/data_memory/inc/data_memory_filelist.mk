@@ -11,7 +11,7 @@ MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
 IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../../..)
 DATAMEMORY_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 
-DATAMEMORY_TOPS := DATAMEMORY
+DATAMEMORY_TOPS := data_memory
 #----------------------------------------------------------------------------------------
 # Localism
 DATAMEMORY_HDL_DIRECTORY := $(abspath $(DATAMEMORY_DIRECTORY)/hdl)
@@ -47,4 +47,5 @@ ALL_VERILOG_HDL_FILES += \
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
 	$(DATAMEMORY_HVL_DIRECTORY)/interface/src/data_memory_interface.sv \
-	$(DATAMEMORY_HVL_DIRECTORY)/data_memory_hdl_pkg.sv
+	$(DATAMEMORY_HVL_DIRECTORY)/data_memory_hdl_pkg.sv \
+	$(DATAMEMORY_HVL_DIRECTORY)/data_memory_tb.sv

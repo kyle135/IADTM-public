@@ -31,5 +31,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(DFF_HDL_DIRECTORY)/structural_dff.sv \
 	$(DFF_HDL_DIRECTORY)/dff.sv
 
-
-
+#----------------------------------------------------------------------------------------
+# Specify Verilog HVL Files
+ALL_VERILOG_HVL_FILES += \
+	$(DFF_HVL_DIRECTORY)/dff_tb.sv

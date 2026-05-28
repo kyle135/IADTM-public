@@ -18,3 +18,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(VGA_HDL_DIRECTORY)/vga_syn_counters.sv \
 	$(VGA_HDL_DIRECTORY)/vga_pixel_ram.sv \
 	$(VGA_HDL_DIRECTORY)/vga_controller.sv
+#----------------------------------------------------------------------------------------
+# Specify Verilog HVL Files
+ALL_VERILOG_HVL_FILES += \
+	$(VGA_HVL_DIRECTORY)/vga_syn_counters_tb.sv
