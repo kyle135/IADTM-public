@@ -49,16 +49,17 @@ module mips32_1x2_tb;
     bit  cpu_clk  = 1'b0;
     bit  cpu_rstn = 1'b0;
 
-    // Instruction-bus AHB slave model
-    bit  [D-1:0] i_HRDATA  = '0;
+    // Instruction-bus AHB slave model. HRDATA is driven by the always_ff
+    // below; decl-time `= '0` would race with it (ICPD_INIT under VCS).
+    bit  [D-1:0] i_HRDATA;
     bit          i_HREADY  = 1'b0;
 
     // Data DDR AHB slave model
-    bit  [D-1:0] d_HRDATA  = '0;
+    bit  [D-1:0] d_HRDATA;
     bit          d_HREADY  = 1'b0;
 
     // Peripheral AHB slave model
-    bit  [D-1:0] p_HRDATA  = '0;
+    bit  [D-1:0] p_HRDATA;
     bit          p_HREADY  = 1'b0;
 
     // DUT output ports
