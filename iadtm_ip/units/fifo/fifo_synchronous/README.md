@@ -187,7 +187,7 @@ graph TD
 ```
 hvl/
 ├── synchronous_fifo_uvm_tb.sv                     (UVM TB top module)
-├── synchronous_fifohdl_pkg.sv                      (Package — dependency-ordered includes)
+├── fifo_synchronous_hdl_pkg.sv                      (Package — dependency-ordered includes)
 ├── Interface/src/
 │   └── synchronous_fifo_interface.sv                (SV interface — compiled separately)
 ├── Config/src/
