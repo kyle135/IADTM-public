@@ -13,9 +13,14 @@ ORFS_FRONTEND := slang
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
-VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
-VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
+# $(sort) alphabetises and would put ahb_arbiter_hvl_pkg before ahb_hvl_pkg
+# (and mips32_1_hvl_pkg before its program_counter/instruction_decoder/etc.
+# child packages) — wrong order for VCS, which parses files left-to-right and
+# rejects forward package references. $(call uniq, ...) dedups while keeping
+# the dependency order built up by the included filelists.
+VERILOG_INCLUDE   := $(call uniq, $(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 clean:
 	-rm -f $(TOP_NAME)_tb
 	-rm -f *.vcd
