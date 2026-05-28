@@ -14,6 +14,9 @@ MIPS32_1X2_INCLUDE       := $(abspath $(MIPS32_1X2_DIRECTORY)/inc)
 # Cross-unit dependencies
 include $(IADTM_IP_DIRECTORY)/units/cpu/mips32_1/inc/mips32_1_filelist.mk
 include $(IADTM_IP_DIRECTORY)/units/ahb/ahb_arbiter/inc/ahb_arbiter_filelist.mk
+# mips32_1x2.sv instantiates ahb_direct_mapped_cache for u_i_cache and
+# u_d_cache; pull its filelist in so those cells exist in the work library.
+include $(IADTM_IP_DIRECTORY)/units/ahb/ahb_direct_mapped_cache/inc/ahb_direct_mapped_cache_filelist.mk
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
@@ -25,3 +28,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1X2_HDL_DIRECTORY)/ahb_decoder.sv \
 	$(MIPS32_1X2_HDL_DIRECTORY)/boot_rom_ahb.sv \
 	$(MIPS32_1X2_HDL_DIRECTORY)/mips32_1x2.sv
+
+#----------------------------------------------------------------------------------------
+# Specify Verilog HVL Files
+ALL_VERILOG_HVL_FILES += \
+	$(MIPS32_1X2_HVL_DIRECTORY)/mips32_1x2_tb.sv
