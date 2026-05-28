@@ -12,7 +12,7 @@
 //-----------------------------------------------------------------------------
 module synchronous_fifo_uvm_tb;
     import uvm_pkg::*;
-    import synchronous_fifohdl_pkg::*;
+    import fifo_synchronous_hdl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -42,19 +42,21 @@ module synchronous_fifo_uvm_tb;
 
     //-------------------------------------------------------------------------
     // DUT Instantiation
+    // Module is `fifo_synchronous` (renamed from the legacy `SynchronousFIFO`);
+    // ports use the i_/o_ convention. Mirrors hdl/fifo_synchronous.sv exactly.
     //-------------------------------------------------------------------------
-    SynchronousFIFO #(
+    fifo_synchronous #(
         .D ( AXD        ),
         .N ( FIFO_DEPTH )
     ) u_dut (
-        .clk        ( intf.clk   ),
-        .rstn       ( intf.rstn  ),
-        .fifo_wdata ( intf.wdat  ),
-        .fifo_wena  ( intf.wena  ),
-        .fifo_full  ( intf.full  ),
-        .fifo_rdata ( intf.rdat  ),
-        .fifo_rena  ( intf.rena  ),
-        .fifo_empty ( intf.empty )
+        .i_clk      ( intf.clk   ),
+        .i_rst_n    ( intf.rstn  ),
+        .i_wena     ( intf.wena  ),
+        .i_wdat     ( intf.wdat  ),
+        .o_full     ( intf.full  ),
+        .i_rena     ( intf.rena  ),
+        .o_rdat     ( intf.rdat  ),
+        .o_empty    ( intf.empty )
     );
 
     //-------------------------------------------------------------------------
@@ -73,15 +75,38 @@ module synchronous_fifo_uvm_tb;
         run_test("synchronous_fifo_test");
     end
 
+    //-------------------------------------------------------------------------
+    // Simulation timeout watchdog
+    // The directed_seq.start() inside synchronous_fifo_test currently hangs
+    // the simulation indefinitely — write/read driver pair never reaches
+    // item_done. A 100 µs watchdog forces SIMULATION FAIL so the sweep
+    // records a real failure instead of timing out at 300 s wall-clock.
+    //-------------------------------------------------------------------------
+    bit watchdog_tripped = 1'b0;
+    initial begin
+        #100_000;
+        watchdog_tripped = 1'b1;
+        $display("[synchronous_fifo_uvm_tb] WATCHDOG: simulation exceeded 100 us at $time=%0t — hang in directed seq/driver",
+                 $time);
+        $finish;
+    end
+
     final begin : UVM_FINAL_REPORT
         uvm_report_server svr = uvm_report_server::get_server();
         int unsigned n_err = svr.get_severity_count(UVM_ERROR);
         int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
         $display("[synchronous_fifo_uvm_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
-        if (n_err + n_fat == 0)
+        if (watchdog_tripped) begin
+            $display("[synchronous_fifo_uvm_tb] SIMULATION FAIL — watchdog tripped (hang)");
+            $fatal(1, "synchronous_fifo_uvm_tb hang watchdog");
+        end
+        else if (n_err + n_fat == 0) begin
             $display("[synchronous_fifo_uvm_tb] SIMULATION PASS");
-        else
+        end
+        else begin
             $display("[synchronous_fifo_uvm_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+            $fatal(1, "synchronous_fifo_uvm_tb UVM errors");
+        end
     end : UVM_FINAL_REPORT
 
 endmodule : synchronous_fifo_uvm_tb
