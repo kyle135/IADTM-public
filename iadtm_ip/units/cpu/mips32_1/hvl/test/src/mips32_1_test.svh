@@ -57,5 +57,28 @@ class mips32_1_test extends uvm_test;
     end
     endtask : run_phase
 
+    //-------------------------------------------------------------------------
+    // Authoritative pass/fail verdict. Read the report server HERE (report_phase
+    // runs as a real UVM phase with the server fully populated) — NOT from an SV
+    // `final` block, where uvm_report_server::get_server() returns counts of 0
+    // and silently hides SVA/`uvm_error failures behind a false "PASS".
+    //-------------------------------------------------------------------------
+    function void report_phase(uvm_phase phase);
+        uvm_report_server svr;
+        int unsigned n_err;
+        int unsigned n_fat;
+    begin
+        super.report_phase(phase);
+        svr   = uvm_report_server::get_server();
+        n_err = svr.get_severity_count(UVM_ERROR);
+        n_fat = svr.get_severity_count(UVM_FATAL);
+        $display("[mips32_1_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
+        if (n_err + n_fat == 0)
+            $display("[mips32_1_tb] SIMULATION PASS");
+        else
+            $display("[mips32_1_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+    end
+    endfunction : report_phase
+
 endclass : mips32_1_test
 `endif // __MIPS32_1_TEST__SVH
