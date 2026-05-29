@@ -50,6 +50,12 @@ interface memory_management_unit_if
 (   input logic clk         // Core clock (driven by testbench)
 );
 
+    // Route protocol-assertion failures through the UVM reporting path so they
+    // are counted by uvm_report_server (and therefore by any pass/fail gate),
+    // not emitted as bare SVA $error/$warning that the verdict logic cannot see.
+    import uvm_pkg::*;
+    `include "uvm_macros.svh"
+
     //-----------------------------------------------------------------------------------
     // Signal Declarations
     //-----------------------------------------------------------------------------------
@@ -132,7 +138,7 @@ interface memory_management_unit_if
         tlb_we |=> !tlb_we;
     endproperty
     a_tlb_we_single_cycle: assert property (p_tlb_we_single_cycle)
-        else $warning("memory_management_unit_if: tlb_we held for more than one cycle");
+        else `uvm_warning("MMU_IF", "tlb_we held for more than one cycle")
 
     // At most one exception output should be asserted per cycle.
     property p_one_exception;
@@ -140,7 +146,7 @@ interface memory_management_unit_if
         $onehot0({tlb_miss, tlb_invalid, tlb_modified});
     endproperty
     a_one_exception: assert property (p_one_exception)
-        else $error("memory_management_unit_if: multiple exception signals asserted simultaneously");
+        else `uvm_error("MMU_IF", "multiple exception signals asserted simultaneously")
 
     // paddr_valid must be 0 whenever an exception is raised.
     property p_no_paddr_on_exception;
@@ -148,7 +154,7 @@ interface memory_management_unit_if
         (tlb_miss || tlb_invalid || tlb_modified) |-> !paddr_valid;
     endproperty
     a_no_paddr_on_exception: assert property (p_no_paddr_on_exception)
-        else $error("memory_management_unit_if: paddr_valid=1 with active exception");
+        else `uvm_error("MMU_IF", "paddr_valid=1 with active exception")
 
     // Exceptions should only fire when a valid address is presented.
     property p_exception_requires_valid;
@@ -156,6 +162,6 @@ interface memory_management_unit_if
         (tlb_miss || tlb_invalid || tlb_modified) |-> vaddr_valid;
     endproperty
     a_exception_requires_valid: assert property (p_exception_requires_valid)
-        else $error("memory_management_unit_if: exception without vaddr_valid");
+        else `uvm_error("MMU_IF", "exception without vaddr_valid")
 
 endinterface : memory_management_unit_if
