@@ -125,8 +125,15 @@ class mips32_1_environment extends uvm_env;
         // CP0 and CP1 configs — scoped to each agent's subtree
         uvm_config_db#(coprocessor_0_config)::set(this, "cp0_agt.*",  "cp0_cfg", cp0_cfg);
         uvm_config_db#(coprocessor_1_config)::set(this, "cp1_agt.*",  "cp1_cfg", cp1_cfg);
-        uvm_config_db#(mmu_agent_config)::set(this,     "immu_agt.*", "cfg",     immu_cfg);
-        uvm_config_db#(mmu_agent_config)::set(this,     "dmmu_agt.*", "cfg",     dmmu_cfg);
+        // NOTE: the MMU agent fetches cfg at its OWN level via
+        // get(this, "", "cfg"), so the set scope must match the agent node
+        // itself ("immu_agt"), NOT its subtree ("immu_agt.*"). The ".*" glob
+        // only matches children (e.g. immu_agt.monitor) and silently misses
+        // the agent, leaving it at the UVM_ACTIVE default — its driver then
+        // collides with the TB's structural taps on vaddr_valid (X), firing
+        // the a_exception_requires_valid assertion every cycle.
+        uvm_config_db#(mmu_agent_config)::set(this,     "immu_agt", "cfg",     immu_cfg);
+        uvm_config_db#(mmu_agent_config)::set(this,     "dmmu_agt", "cfg",     dmmu_cfg);
 
         //---------------------------------------------------------------------
         // Route MMU virtual interfaces — both instances share the key "vif"

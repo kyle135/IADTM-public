@@ -486,17 +486,10 @@ module mips32_1_tb;
         run_test("mips32_1_test");
     end : UVM_LAUNCH
 
-    // UVM pass/fail summary
-    final begin : UVM_FINAL_REPORT
-        uvm_report_server svr = uvm_report_server::get_server();
-        int unsigned n_err = svr.get_severity_count(UVM_ERROR);
-        int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
-        $display("[mips32_1_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
-        if (n_err + n_fat == 0)
-            $display("[mips32_1_tb] SIMULATION PASS");
-        else
-            $display("[mips32_1_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
-    end : UVM_FINAL_REPORT
+    // Pass/fail verdict is emitted by mips32_1_test::report_phase (a real UVM
+    // phase with the report server populated). An SV `final` block cannot be
+    // used for this: uvm_report_server::get_server() returns 0 counts there and
+    // would print a false "SIMULATION PASS" even with active UVM_ERRORs.
 
 endmodule : mips32_1_tb
 
