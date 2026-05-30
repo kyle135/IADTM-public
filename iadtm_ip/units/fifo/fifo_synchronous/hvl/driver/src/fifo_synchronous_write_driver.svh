@@ -61,7 +61,7 @@ class fifo_synchronous_write_driver extends uvm_driver #(fifo_synchronous_write_
             #1;
 
             // Deassert write enable
-            intf.drive_write(1'b0, {cfg.AXD{1'b0}});
+            intf.drive_write(1'b0, {32{1'b0}}); // AXD is a parameter, but repetition multiplier must be constant in QuestaSim
 
             `uvm_info("fifo_synchronous_write_driver", $sformatf("Wrote: wdat=0x%08h", item.wdat), UVM_HIGH)
             seq_item_port.item_done();
