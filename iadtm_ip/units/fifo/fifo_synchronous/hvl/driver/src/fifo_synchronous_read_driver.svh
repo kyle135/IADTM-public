@@ -1,5 +1,5 @@
-`ifndef __SYNCHRONOUSFIFOREADDRIVER__SVH
-    `define __SYNCHRONOUSFIFOREADDRIVER__SVH
+`ifndef __FIFO_SYNCHRONOUS_READ_DRIVER__SVH
+    `define __FIFO_SYNCHRONOUS_READ_DRIVER__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
@@ -10,15 +10,15 @@
 //              backpressure. Each sequence item specifies whether rena should
 //              be asserted and an optional delay before assertion.
 //-----------------------------------------------------------------------------
-class synchronous_fifo_read_driver extends uvm_driver #(synchronous_fifo_read_sequence_item);
-    typedef synchronous_fifo_read_driver this_type_t;
-    `uvm_component_utils(synchronous_fifo_read_driver)
+class fifo_synchronous_read_driver extends uvm_driver #(fifo_synchronous_read_sequence_item);
+    typedef fifo_synchronous_read_driver this_type_t;
+    `uvm_component_utils(fifo_synchronous_read_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual synchronous_fifo_interface                intf;
-    synchronous_fifo_config                           cfg;
+    virtual fifo_synchronous_interface                intf;
+    fifo_synchronous_config                           cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,10 +29,10 @@ class synchronous_fifo_read_driver extends uvm_driver #(synchronous_fifo_read_se
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual synchronous_fifo_interface)::get(this, "", "intf", intf))
-            `uvm_fatal("synchronous_fifo_read_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(synchronous_fifo_config)::get(this, "", "synchronous_fifo_config", cfg))
-            `uvm_fatal("synchronous_fifo_read_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fifo_synchronous_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fifo_synchronous_read_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fifo_synchronous_config)::get(this, "", "fifo_synchronous_config", cfg))
+            `uvm_fatal("fifo_synchronous_read_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -40,7 +40,7 @@ class synchronous_fifo_read_driver extends uvm_driver #(synchronous_fifo_read_se
     endtask : run_phase
 
     virtual task drive();
-        synchronous_fifo_read_sequence_item item;
+        fifo_synchronous_read_sequence_item item;
         intf.reset_read_inputs();
 
         // Wait for reset deassertion
@@ -71,11 +71,11 @@ class synchronous_fifo_read_driver extends uvm_driver #(synchronous_fifo_read_se
             // Deassert read enable
             intf.drive_read_enable(1'b0);
 
-            `uvm_info("synchronous_fifo_read_driver",
+            `uvm_info("fifo_synchronous_read_driver",
                 $sformatf("rena=%0b delay=%0d", item.rena, item.rena_delay), UVM_HIGH)
             seq_item_port.item_done();
         end
     endtask : drive
 
-endclass : synchronous_fifo_read_driver
-`endif // __SYNCHRONOUSFIFOREADDRIVER__SVH
+endclass : fifo_synchronous_read_driver
+`endif // __FIFO_SYNCHRONOUS_READ_DRIVER__SVH
