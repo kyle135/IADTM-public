@@ -1,5 +1,5 @@
-`ifndef __ASYNCHRONOUSFIFOWRITEDRIVER__SVH
-    `define __ASYNCHRONOUSFIFOWRITEDRIVER__SVH
+`ifndef __FIFO_ASYNCHRONOUS_WRITE_DRIVER__SVH
+    `define __FIFO_ASYNCHRONOUS_WRITE_DRIVER__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
@@ -10,15 +10,15 @@
 //              the FIFO to not be full, then drives wena/wdat on the write
 //              clock domain.
 //-----------------------------------------------------------------------------
-class asynchronous_fifo_write_driver extends uvm_driver #(asynchronous_fifo_write_sequence_item);
-    typedef asynchronous_fifo_write_driver this_type_t;
-    `uvm_component_utils(asynchronous_fifo_write_driver)
+class fifo_asynchronous_write_driver extends uvm_driver #(fifo_asynchronous_write_sequence_item);
+    typedef fifo_asynchronous_write_driver this_type_t;
+    `uvm_component_utils(fifo_asynchronous_write_driver)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual asynchronous_fifo_interface               intf;
-    asynchronous_fifo_config                          cfg;
+    virtual fifo_asynchronous_interface intf;
+    fifo_asynchronous_config            cfg;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -29,10 +29,10 @@ class asynchronous_fifo_write_driver extends uvm_driver #(asynchronous_fifo_writ
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(virtual asynchronous_fifo_interface)::get(this, "", "intf", intf))
-            `uvm_fatal("asynchronous_fifo_write_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
-        if (!uvm_config_db#(asynchronous_fifo_config)::get(this, "", "asynchronous_fifo_config", cfg))
-            `uvm_fatal("asynchronous_fifo_write_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fifo_asynchronous_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fifo_asynchronous_write_driver", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fifo_asynchronous_config)::get(this, "", "fifo_asynchronous_config", cfg))
+            `uvm_fatal("fifo_asynchronous_write_driver", {"Configuration must be set for ", get_full_name(), ".cfg"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -40,7 +40,7 @@ class asynchronous_fifo_write_driver extends uvm_driver #(asynchronous_fifo_writ
     endtask : run_phase
 
     virtual task drive();
-        asynchronous_fifo_write_sequence_item item;
+        fifo_asynchronous_write_sequence_item item;
         intf.reset_write_inputs();
 
         // Wait for reset deassertion
@@ -62,12 +62,12 @@ class asynchronous_fifo_write_driver extends uvm_driver #(asynchronous_fifo_writ
             #1;
 
             // Deassert write enable
-            intf.drive_write(1'b0, {cfg.D{1'b0}});
+            intf.drive_write(1'b0, {32{1'b0}}); // AXD is a parameter, but repetition multiplier must be constant in QuestaSim
 
-            `uvm_info("asynchronous_fifo_write_driver", $sformatf("Wrote: wdat=0x%08h", item.wdat), UVM_HIGH)
+            `uvm_info("fifo_asynchronous_write_driver", $sformatf("Wrote: wdat=0x%08h", item.wdat), UVM_HIGH)
             seq_item_port.item_done();
         end
     endtask : drive
 
-endclass : asynchronous_fifo_write_driver
-`endif // __ASYNCHRONOUSFIFOWRITEDRIVER__SVH
+endclass : fifo_asynchronous_write_driver
+`endif // __FIFO_ASYNCHRONOUS_WRITE_DRIVER__SVH

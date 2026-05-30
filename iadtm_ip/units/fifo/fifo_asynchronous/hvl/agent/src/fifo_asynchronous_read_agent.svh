@@ -1,23 +1,23 @@
-`ifndef __ASYNCHRONOUSFIFOENVIRONMENT__SVH
-    `define __ASYNCHRONOUSFIFOENVIRONMENT__SVH
+`ifndef __FIFO_ASYNCHRONOUS_READ_AGENT__SVH
+    `define __FIFO_ASYNCHRONOUS_READ_AGENT__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM environment that instantiates and wires the write agent,
-//              read agent, and scoreboard for the AsynchronousFIFO.
+// Description: UVM agent for the read side. Encapsulates the read
+//              sequencer, driver, and monitor.
 //-----------------------------------------------------------------------------
-class asynchronous_fifo_environment extends uvm_env;
-    typedef asynchronous_fifo_environment this_type_t;
-    `uvm_component_utils(asynchronous_fifo_environment)
+class fifo_asynchronous_read_agent extends uvm_agent;
+    typedef fifo_asynchronous_read_agent this_type_t;
+    `uvm_component_utils(fifo_asynchronous_read_agent)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    asynchronous_fifo_write_agent  wr_agt;
-    asynchronous_fifo_read_agent   rd_agt;
-    asynchronous_fifo_score_board  scb;
+    fifo_asynchronous_read_sequencer sqr;
+    fifo_asynchronous_read_driver   drv;
+    fifo_asynchronous_read_monitor  mtr;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,16 +28,15 @@ class asynchronous_fifo_environment extends uvm_env;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        wr_agt = asynchronous_fifo_write_agent::type_id::create("wr_agt", this);
-        rd_agt = asynchronous_fifo_read_agent::type_id::create("rd_agt", this);
-        scb    = asynchronous_fifo_score_board::type_id::create("scb", this);
+        sqr = fifo_asynchronous_read_sequencer::type_id::create("sqr", this);
+        drv = fifo_asynchronous_read_driver::type_id::create("drv", this);
+        mtr = fifo_asynchronous_read_monitor::type_id::create("mtr", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
         super.connect_phase(phase);
-        wr_agt.mtr.wr_ap.connect(scb.wr_imp);
-        rd_agt.mtr.rd_ap.connect(scb.rd_imp);
+        drv.seq_item_port.connect(sqr.seq_item_export);
     endfunction : connect_phase
 
-endclass : asynchronous_fifo_environment
-`endif // __ASYNCHRONOUSFIFOENVIRONMENT__SVH
+endclass : fifo_asynchronous_read_agent
+`endif // __FIFO_ASYNCHRONOUS_READ_AGENT__SVH
