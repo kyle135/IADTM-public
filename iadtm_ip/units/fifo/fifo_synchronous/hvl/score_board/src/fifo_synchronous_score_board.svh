@@ -1,5 +1,5 @@
-`ifndef __SYNCHRONOUSFIFOSCOREBOARD__SVH
-    `define __SYNCHRONOUSFIFOSCOREBOARD__SVH
+`ifndef __FIFO_SYNCHRONOUS_SCOREBOARD__SVH
+    `define __FIFO_SYNCHRONOUS_SCOREBOARD__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
@@ -12,16 +12,16 @@
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_wr)
 `uvm_analysis_imp_decl(_rd)
-class synchronous_fifo_score_board extends uvm_scoreboard;
-    typedef synchronous_fifo_score_board this_type_t;
-    `uvm_component_utils(synchronous_fifo_score_board)
+class fifo_synchronous_score_board extends uvm_scoreboard;
+    typedef fifo_synchronous_score_board this_type_t;
+    `uvm_component_utils(fifo_synchronous_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    synchronous_fifo_config cfg;
-    uvm_analysis_imp_wr #(synchronous_fifo_write_sequence_item, synchronous_fifo_score_board) wr_imp;
-    uvm_analysis_imp_rd #(synchronous_fifo_read_sequence_item,  synchronous_fifo_score_board) rd_imp;
+    fifo_synchronous_config cfg;
+    uvm_analysis_imp_wr #(fifo_synchronous_write_sequence_item, fifo_synchronous_score_board) wr_imp;
+    uvm_analysis_imp_rd #(fifo_synchronous_read_sequence_item,  fifo_synchronous_score_board) rd_imp;
 
     // Reference model queue
     bit [31:0] ref_queue[$];
@@ -40,7 +40,7 @@ class synchronous_fifo_score_board extends uvm_scoreboard;
     bit          cov_empty;
 
     // Functional Coverage
-    covergroup synchronous_fifo_coverage;
+    covergroup fifo_synchronous_coverage;
         cp_wdat_boundary: coverpoint cov_wdat {
             bins zero      = {32'h0000_0000};
             bins all_ones  = {32'hFFFF_FFFF};
@@ -59,22 +59,22 @@ class synchronous_fifo_score_board extends uvm_scoreboard;
         }
         cp_full:  coverpoint cov_full;
         cp_empty: coverpoint cov_empty;
-    endgroup : synchronous_fifo_coverage
+    endgroup : fifo_synchronous_coverage
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
     function new(string name, uvm_component parent);
         super.new(name, parent);
-        synchronous_fifo_coverage = new();
+        fifo_synchronous_coverage = new();
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
         wr_imp = new("wr_imp", this);
         rd_imp = new("rd_imp", this);
-        if (!uvm_config_db#(synchronous_fifo_config)::get(this, "", "synchronous_fifo_config", cfg))
-            `uvm_fatal(get_name(), "Failed to get synchronous_fifo_config from config_db")
+        if (!uvm_config_db#(fifo_synchronous_config)::get(this, "", "fifo_synchronous_config", cfg))
+            `uvm_fatal(get_name(), "Failed to get fifo_synchronous_config from config_db")
         pass_count    = 0;
         fail_count    = 0;
         write_count   = 0;
@@ -83,7 +83,7 @@ class synchronous_fifo_score_board extends uvm_scoreboard;
     endfunction : build_phase
 
     // Receive write data from write monitor
-    function void write_wr(synchronous_fifo_write_sequence_item item);
+    function void write_wr(fifo_synchronous_write_sequence_item item);
         write_count++;
         ref_queue.push_back(item.wdat);
 
@@ -92,7 +92,7 @@ class synchronous_fifo_score_board extends uvm_scoreboard;
         cov_occupancy = ref_queue.size();
         cov_full      = (ref_queue.size() >= cfg.FIFO_DEPTH);
         cov_empty     = (ref_queue.size() == 0);
-        synchronous_fifo_coverage.sample();
+        fifo_synchronous_coverage.sample();
 
         if (ref_queue.size() > max_occupancy)
             max_occupancy = ref_queue.size();
@@ -102,7 +102,7 @@ class synchronous_fifo_score_board extends uvm_scoreboard;
     endfunction : write_wr
 
     // Receive read data from read monitor
-    function void write_rd(synchronous_fifo_read_sequence_item item);
+    function void write_rd(fifo_synchronous_read_sequence_item item);
         bit [31:0] expected;
         read_count++;
 
@@ -118,7 +118,7 @@ class synchronous_fifo_score_board extends uvm_scoreboard;
             cov_occupancy = ref_queue.size();
             cov_full      = (ref_queue.size() >= cfg.FIFO_DEPTH);
             cov_empty     = (ref_queue.size() == 0);
-            synchronous_fifo_coverage.sample();
+            fifo_synchronous_coverage.sample();
 
             if (item.rdat !== expected) begin
                 `uvm_error(get_name(), $sformatf(
@@ -155,5 +155,5 @@ class synchronous_fifo_score_board extends uvm_scoreboard;
             `uvm_info(get_name(), "TEST PASSED", UVM_LOW)
     endfunction : report_phase
 
-endclass : synchronous_fifo_score_board
-`endif // __SYNCHRONOUSFIFOSCOREBOARD__SVH
+endclass : fifo_synchronous_score_board
+`endif // __FIFO_SYNCHRONOUS_SCOREBOARD__SVH

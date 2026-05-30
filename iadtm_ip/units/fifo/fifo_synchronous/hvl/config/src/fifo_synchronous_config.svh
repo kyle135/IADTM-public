@@ -1,21 +1,21 @@
-`ifndef __SYNCHRONOUSFIFOCONFIG__SVH
-    `define __SYNCHRONOUSFIFOCONFIG__SVH
+`ifndef __FIFO_SYNCHRONOUS_CONFIG__SVH
+    `define __FIFO_SYNCHRONOUS_CONFIG__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: Configuration object shared across the SynchronousFIFO UVM
+// Description: Configuration object shared across the fifo_synchronous UVM
 //              environment.
 //-----------------------------------------------------------------------------
-class synchronous_fifo_config extends uvm_object;
-    typedef synchronous_fifo_config this_type_t;
-    `uvm_object_utils(synchronous_fifo_config)
+class fifo_synchronous_config extends uvm_object;
+    typedef fifo_synchronous_config this_type_t;
+    `uvm_object_utils(fifo_synchronous_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    string    DUT             = "SynchronousFIFO";
+    string    DUT             = "fifo_synchronous";
     integer   AXD             = 32;
     integer   FIFO_DEPTH      = 16;
     integer   num_write_tests = 200;
@@ -24,9 +24,9 @@ class synchronous_fifo_config extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "synchronous_fifo_config");
+    function new(string name = "fifo_synchronous_config");
         super.new(name);
     endfunction : new
 
-endclass : synchronous_fifo_config
-`endif // __SYNCHRONOUSFIFOCONFIG__SVH
+endclass : fifo_synchronous_config
+`endif // __FIFO_SYNCHRONOUS_CONFIG__SVH
