@@ -7,7 +7,7 @@
 //              write-domain and read-domain signals including clocks and
 //              resets. Provides convenience tasks for driving stimulus.
 //-----------------------------------------------------------------------------
-interface asynchronous_fifo_interface;
+interface fifo_asynchronous_interface;
 
     parameter int D = 32;
 
@@ -52,11 +52,11 @@ interface asynchronous_fifo_interface;
 
     task reset_write_inputs();
         wena = 1'b0;
-        wdat = {D{1'b0}};
+        wdat = {32{1'b0}}; // QuestaSim: repetition multiplier must be constant
     endtask : reset_write_inputs
 
     task reset_read_inputs();
         rena = 1'b0;
     endtask : reset_read_inputs
 
-endinterface : asynchronous_fifo_interface
+endinterface : fifo_asynchronous_interface
