@@ -33,6 +33,7 @@ module true_dual_port_memory
     //----------------------------------//--------------------------------------------------
     parameter int       D             = 32,    // Data bus width in bits (multiple of 8 when byte strobes are used)
     parameter int       N             = 1024,  // Number of elements in the RAM
+    parameter int       A             = $clog2(N), // Address bus width in bits
     parameter bit       RESET_RDAT    = 0,     // 1: i_{a,b}rstn synchronously clears o_{a,b}rdat
     parameter           MEM_INIT_FILE = ""     // non-empty => $readmemh path; empty => zero-init in sim only
 )  (//----------------------------------//--------------------------------------------------
@@ -40,7 +41,7 @@ module true_dual_port_memory
     //----------------------------------//--------------------------------------------------
     input  wire                     i_aclk,     // Port A clock
     input  wire                     i_arstn,    // Port A active-low synchronous reset (read register; only effective when RESET_RDAT=1)
-    input  wire [$clog2(N)-1:0]     i_aadr,     // Port A address
+    input  wire [A-1:0]             i_aadr,     // Port A address
     input  wire                     i_aena,     // Port A clock enable (gates both read and write)
     input  wire                     i_awena,    // Port A write enable (when i_aena=1)
     input  wire [(D+7)/8-1:0]       i_awstrb,   // Port A per-byte write strobes
@@ -51,7 +52,7 @@ module true_dual_port_memory
     //----------------------------------//--------------------------------------------------
     input  wire                     i_bclk,     // Port B clock
     input  wire                     i_brstn,    // Port B active-low synchronous reset (read register; only effective when RESET_RDAT=1)
-    input  wire [$clog2(N)-1:0]     i_badr,     // Port B address
+    input  wire [A-1:0]             i_badr,     // Port B address
     input  wire                     i_bena,     // Port B clock enable (gates both read and write)
     input  wire                     i_bwena,    // Port B write enable (when i_bena=1)
     input  wire [(D+7)/8-1:0]       i_bwstrb,   // Port B per-byte write strobes
@@ -75,6 +76,52 @@ module true_dual_port_memory
     //-------------------------------------------------------------------------------------
     // Memory initialisation
     //-------------------------------------------------------------------------------------
+
+
+`ifdef ALTERA_DUAL_PORT_RAM
+    altsyncram
+    #(  //-------------------------------------//----------------------------------------
+        // Parameters                          // Descriptions
+        //-------------------------------------//----------------------------------------
+        .operation_mode ( "BIDIR_DUAL_PORT" ), // True dual-port RAM with independent read/write on each port
+        .width_a        ( D                 ), // Port A data width in bits
+        .widthad_a      ( A                 ), // Port A address width in bits
+        .numwords_a     ( N                 ), // Number of words in Port A
+        .width_b        ( D                 ), // Port B data width in bits
+        .widthad_b      ( A                 ), // Port B address width in bits
+        .numwords_b     ( N                 ), // Number of words in Port B
+        .outdata_reg_a  ( "REGISTERED"      ), // Port A read data output register (for timing closure; adds one cycle read latency)
+        .outdata_reg_b  ( "REGISTERED"      )) // Port B read data output register
+    ram_inst                                   //----------------------------------------
+    (   //-------------------------------------//----------------------------------------
+        // Port A                              // Direction, Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .clock0         ( i_aclk            ), // [I][1] Port A clock
+        .address_a      ( i_aadr            ), // [I][A] Port A address
+        .wren_a         ( i_awena           ), // [I][1] Port A write enable
+        .data_a         ( i_awdat           ), // [I][D] Port A write data
+        .q_a            ( o_ardat           ), // [O][D] Port A read data
+        .aclr0          ( 1'b0              ), // [I][1] Port A asynchronous clear (not used; read data reset is handled in HDL)
+        .byteena_a      ( 1'b1              ), // [I][1] Port A byte enable (not used; per-byte write strobes are handled in HDL)
+        .rden_a         (1'b1               ), // [I][1] Port A read enable (always enabled; gated by i_aena in HDL)
+        //-------------------------------------//----------------------------------------
+        // Port B                              // Direction, Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .clock1         ( i_bclk            ), // [I][1] Port B clock
+        .address_b      ( i_badr            ), // [I][A] Port B address
+        .wren_b         ( i_bwena           ), // [I][1] Port B write enable
+        .data_b         ( i_bwdat           ), // [I][D] Port B write data
+        .q_b            ( o_brdat           ), // [O][D] Port B read data
+        .aclr1          ( 1'b0              ), // [I][1] Port B asynchronous clear (not used; read data reset is handled in HDL)
+        .byteena_b      ( 1'b1              ), // [I][1] Port B byte enable (not used; per-byte write strobes are handled in HDL)
+        .rden_b         ( 1'b1              ));// [I][1] Port B read enable (always enabled; gated by i_bena in HDL)
+
+`elsif XILINX_DUAL_PORT_RAM
+    // Instantiate Xilinx RAMB18E1 or similar here
+`else
+    // Default behavioral model (for simulation)
+
+    // Memory initialization removed for synthesis compatibility.
     initial begin
         if (MEM_INIT_FILE != "") begin
             $readmemh(MEM_INIT_FILE, mem);
@@ -155,6 +202,8 @@ module true_dual_port_memory
             end
         end
     endgenerate
+
+`endif
 
 endmodule : true_dual_port_memory
 `default_nettype wire

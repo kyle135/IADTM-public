@@ -94,10 +94,9 @@ set_location_assignment PIN_119 -to ps_clock
 set_location_assignment PIN_120 -to ps_data
 set_instance_assignment -name IO_STANDARD "2.5 V" -to ps_clock
 set_instance_assignment -name IO_STANDARD "2.5 V" -to ps_data
-set_location_assignment PIN_101 -to vga_hsync
 set_location_assignment PIN_103 -to vga_vsync
 set_location_assignment PIN_104 -to vga_b
-set_location_assignment PIN_105 -to vga_g
+set_location_assignment PIN_101 -to vga_g
 set_location_assignment PIN_106 -to vga_r
 set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_hsync
 set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_vsync
@@ -288,4 +287,14 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips3
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv
 set_global_assignment -name SYSTEMVERILOG_FILE hdl/fpga_top.sv
 set_global_assignment -name SOURCE_FILE db/fpga_top.cmp.rdb
+set_global_assignment -name ENABLE_OCT_DONE OFF
+set_global_assignment -name ENABLE_CONFIGURATION_PINS OFF
+set_global_assignment -name ENABLE_BOOT_SEL_PIN OFF
+set_global_assignment -name USE_CONFIGURATION_DEVICE OFF
+set_global_assignment -name CRC_ERROR_OPEN_DRAIN OFF
+set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
+set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -rise
+set_global_assignment -name OUTPUT_IO_TIMING_NEAR_END_VMEAS "HALF VCCIO" -fall
+set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -rise
+set_global_assignment -name OUTPUT_IO_TIMING_FAR_END_VMEAS "HALF SIGNAL SWING" -fall
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
