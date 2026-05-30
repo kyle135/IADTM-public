@@ -1,5 +1,5 @@
-`ifndef __SYNCHRONOUSFIFOWRITESEQUENCEITEM__SVH
-    `define __SYNCHRONOUSFIFOWRITESEQUENCEITEM__SVH
+`ifndef __FIFO_SYNCHRONOUS_WRITE_SEQUENCE_ITEM__SVH
+    `define __FIFO_SYNCHRONOUS_WRITE_SEQUENCE_ITEM__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
@@ -8,8 +8,8 @@
 // Description: Write-side sequence item carrying stimulus data (wdat) and
 //              DUT status (full) for the SynchronousFIFO testbench.
 //-----------------------------------------------------------------------------
-class synchronous_fifo_write_sequence_item extends uvm_sequence_item;
-    typedef synchronous_fifo_write_sequence_item this_type_t;
+class fifo_synchronous_write_sequence_item extends uvm_sequence_item;
+    typedef fifo_synchronous_write_sequence_item this_type_t;
 
     //-------------------------------------------------------------------------
     // Stimulus (randomised by sequence, driven by driver)
@@ -21,7 +21,7 @@ class synchronous_fifo_write_sequence_item extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     bit             full;
 
-    `uvm_object_utils_begin(synchronous_fifo_write_sequence_item)
+    `uvm_object_utils_begin(fifo_synchronous_write_sequence_item)
         `uvm_field_int(wdat, UVM_ALL_ON)
         `uvm_field_int(full, UVM_ALL_ON)
     `uvm_object_utils_end
@@ -29,9 +29,9 @@ class synchronous_fifo_write_sequence_item extends uvm_sequence_item;
     //-------------------------------------------------------------------------
     // Constructor
     //-------------------------------------------------------------------------
-    function new(string name = "synchronous_fifo_write_sequence_item");
+    function new(string name = "fifo_synchronous_write_sequence_item");
         super.new(name);
     endfunction : new
 
-endclass : synchronous_fifo_write_sequence_item
-`endif // __SYNCHRONOUSFIFOWRITESEQUENCEITEM__SVH
+endclass : fifo_synchronous_write_sequence_item
+`endif // __FIFO_SYNCHRONOUS_WRITE_SEQUENCE_ITEM__SVH
