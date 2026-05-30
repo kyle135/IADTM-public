@@ -21,9 +21,9 @@ export ALL_VERILOG_INCLUDE     += $(FIFO_SYNCHRONOUS_HDL_INCLUDE)
 # Specify Verilog Files
 export ALL_VERILOG_HDL_FILES   += \
     $(FIFO_SYNCHRONOUS_HDL_DIRECTORY)/counter.sv \
-    $(FIFO_SYNCHRONOUS_HDL_DIRECTORY)/fifo_synchronous.sv
+    $(FIFO_SYNCHRONOUS_HDL_DIRECTORY)/fifo_synchronous.sv \
+    $(FIFO_SYNCHRONOUS_HVL_DIRECTORY)/fifo_synchronous_hvl_pkg.sv
 
 export ALL_VERILOG_HVL_FILES   += \
-    $(FIFO_SYNCHRONOUS_HVL_DIRECTORY)/fifo_synchronous_hvl_pkg.sv \
     $(FIFO_SYNCHRONOUS_HVL_DIRECTORY)/interface/src/fifo_synchronous_interface.sv \
     $(FIFO_SYNCHRONOUS_HVL_DIRECTORY)/fifo_synchronous_uvm_tb.sv
