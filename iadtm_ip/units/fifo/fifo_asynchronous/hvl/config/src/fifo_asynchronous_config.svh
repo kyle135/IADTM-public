@@ -1,5 +1,5 @@
-`ifndef __ASYNCHRONOUSFIFOCONFIG__SVH
-    `define __ASYNCHRONOUSFIFOCONFIG__SVH
+`ifndef __FIFO_ASYNCHRONOUS_CONFIG__SVH
+    `define __FIFO_ASYNCHRONOUS_CONFIG__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
@@ -8,9 +8,9 @@
 // Description: Configuration object shared across the AsynchronousFIFO UVM
 //              environment.
 //-----------------------------------------------------------------------------
-class asynchronous_fifo_config extends uvm_object;
-    typedef asynchronous_fifo_config this_type_t;
-    `uvm_object_utils(asynchronous_fifo_config)
+class fifo_asynchronous_config extends uvm_object;
+    typedef fifo_asynchronous_config this_type_t;
+    `uvm_object_utils(fifo_asynchronous_config)
 
     //-------------------------------------------------------------------------
     // Class Attributes
@@ -26,9 +26,9 @@ class asynchronous_fifo_config extends uvm_object;
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "asynchronous_fifo_config");
+    function new(string name = "fifo_asynchronous_config");
         super.new(name);
     endfunction : new
 
-endclass : asynchronous_fifo_config
-`endif // __ASYNCHRONOUSFIFOCONFIG__SVH
+endclass : fifo_asynchronous_config
+`endif // __FIFO_ASYNCHRONOUS_CONFIG__SVH
