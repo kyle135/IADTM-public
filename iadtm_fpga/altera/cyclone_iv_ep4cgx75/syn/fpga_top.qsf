@@ -404,13 +404,31 @@ set_instance_assignment -name VIRTUAL_PIN ON -to txelecidle0_ext
 set_instance_assignment -name VIRTUAL_PIN ON -to txelecidle1_ext
 set_instance_assignment -name VIRTUAL_PIN ON -to txelecidle2_ext
 set_instance_assignment -name VIRTUAL_PIN ON -to txelecidle3_ext
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+set_global_assignment -name SMART_RECOMPILE ON
+set_global_assignment -name FLOW_ENABLE_IO_ASSIGNMENT_ANALYSIS ON
+
+# UART0 — J4 Expansion Header (assign exact pins when board header is confirmed)
+# Using GPIO expansion pins; update PIN numbers once board pinout is verified.
+set_location_assignment PIN_A6  -to O_UART0_TXD
+set_location_assignment PIN_B6  -to I_UART0_RXD
+set_instance_assignment -name IO_STANDARD "2.5 V" -to O_UART0_TXD
+set_instance_assignment -name IO_STANDARD "2.5 V" -to I_UART0_RXD
+
+set_global_assignment -name VERILOG_SHOW_LMF_MAPPING_MESSAGES OFF
+set_global_assignment -name VERILOG_INPUT_VERSION SYSTEMVERILOG_2005
+set_global_assignment -name VERILOG_MACRO "ALTERA_DUAL_PORT_RAM=1"
+set_global_assignment -name QSYS_FILE ../ip/PLL/AlteraPLL.qsys
+set_global_assignment -name QIP_FILE ../ip/pcie/pcie.qip
+set_global_assignment -name QIP_FILE ../ip/ddr2/ddr2_controller.qip
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_encode.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_decode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/fpga_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/ddr_arb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/ddr_local_async_bridge.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/fifo_asynchronous.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/counter.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/gray_code_encode.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/gray_code_decode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/two_stage_synchronizer.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/add.sv
@@ -540,19 +558,5 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/logical_gt.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/data_flow_logical_lteq.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/logical/hdl/behavioral_logical_and.sv
-set_global_assignment -name QIP_FILE ../ip/pcie/pcie.qip
-set_global_assignment -name QIP_FILE ../ip/ddr2/ddr2_controller.qip
 set_global_assignment -name SDC_FILE fpga_top.sdc
-set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
-set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
-set_global_assignment -name SMART_RECOMPILE ON
-set_global_assignment -name FLOW_ENABLE_IO_ASSIGNMENT_ANALYSIS ON
-
-# UART0 — J4 Expansion Header (assign exact pins when board header is confirmed)
-# Using GPIO expansion pins; update PIN numbers once board pinout is verified.
-set_location_assignment PIN_A6  -to O_UART0_TXD
-set_location_assignment PIN_B6  -to I_UART0_RXD
-set_instance_assignment -name IO_STANDARD "2.5 V" -to O_UART0_TXD
-set_instance_assignment -name IO_STANDARD "2.5 V" -to I_UART0_RXD
-
 set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
