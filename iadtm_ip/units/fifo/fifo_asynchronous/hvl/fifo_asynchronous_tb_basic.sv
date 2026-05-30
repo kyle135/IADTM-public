@@ -1,4 +1,4 @@
-module asynchronous_fifo_tb;
+module fifo_asynchronous_tb;
 
     //-----------------------------------------------------------------------------------
     // Local parameters
@@ -29,7 +29,7 @@ module asynchronous_fifo_tb;
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    AsynchronousFIFO
+    fifo_asynchronous
     #(  //----------------------------------//-------------------------------------------
         // Parameters                       // Descriptions
         //----------------------------------//-------------------------------------------
@@ -68,7 +68,7 @@ module asynchronous_fifo_tb;
         wclk        = 1'b0; 
         wrstn       = 1'b0;
         wena        = 1'b0;
-        wdata_drv   = {D{1'b0}};
+        wdata_drv   = {32{1'b0}}; // QuestaSim: repetition multiplier must be constant
         // Bring write interface out of reset
         repeat(10) @(posedge wclk);
         wrstn       <= 1'b1;
@@ -117,4 +117,4 @@ module asynchronous_fifo_tb;
         $finish();
     end
 
-endmodule : asynchronous_fifo_tb
+endmodule : fifo_asynchronous_tb
