@@ -1,5 +1,5 @@
-`ifndef __ASYNCHRONOUSFIFOSCOREBOARD__SVH
-    `define __ASYNCHRONOUSFIFOSCOREBOARD__SVH
+`ifndef __FIFO_ASYNCHRONOUS_SCOREBOARD__SVH
+    `define __FIFO_ASYNCHRONOUS_SCOREBOARD__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
@@ -11,16 +11,16 @@
 //-----------------------------------------------------------------------------
 `uvm_analysis_imp_decl(_wr)
 `uvm_analysis_imp_decl(_rd)
-class asynchronous_fifo_score_board extends uvm_scoreboard;
-    typedef asynchronous_fifo_score_board this_type_t;
-    `uvm_component_utils(asynchronous_fifo_score_board)
+class fifo_asynchronous_score_board extends uvm_scoreboard;
+    typedef fifo_asynchronous_score_board this_type_t;
+    `uvm_component_utils(fifo_asynchronous_score_board)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    asynchronous_fifo_config cfg;
-    uvm_analysis_imp_wr #(asynchronous_fifo_write_sequence_item, asynchronous_fifo_score_board) wr_imp;
-    uvm_analysis_imp_rd #(asynchronous_fifo_read_sequence_item,  asynchronous_fifo_score_board) rd_imp;
+    fifo_asynchronous_config cfg;
+    uvm_analysis_imp_wr #(fifo_asynchronous_write_sequence_item, fifo_asynchronous_score_board) wr_imp;
+    uvm_analysis_imp_rd #(fifo_asynchronous_read_sequence_item,  fifo_asynchronous_score_board) rd_imp;
 
     // Reference model queue
     bit [31:0] ref_queue[$];
@@ -72,8 +72,8 @@ class asynchronous_fifo_score_board extends uvm_scoreboard;
         super.build_phase(phase);
         wr_imp = new("wr_imp", this);
         rd_imp = new("rd_imp", this);
-        if (!uvm_config_db#(asynchronous_fifo_config)::get(this, "", "asynchronous_fifo_config", cfg))
-            `uvm_fatal(get_name(), "Failed to get asynchronous_fifo_config from config_db")
+        if (!uvm_config_db#(fifo_asynchronous_config)::get(this, "", "fifo_asynchronous_config", cfg))
+            `uvm_fatal(get_name(), "Failed to get fifo_asynchronous_config from config_db")
         pass_count    = 0;
         fail_count    = 0;
         write_count   = 0;
@@ -82,7 +82,7 @@ class asynchronous_fifo_score_board extends uvm_scoreboard;
     endfunction : build_phase
 
     // Receive write data from write monitor
-    function void write_wr(asynchronous_fifo_write_sequence_item item);
+    function void write_wr(fifo_asynchronous_write_sequence_item item);
         write_count++;
         ref_queue.push_back(item.wdat);
 
@@ -101,7 +101,7 @@ class asynchronous_fifo_score_board extends uvm_scoreboard;
     endfunction : write_wr
 
     // Receive read data from read monitor
-    function void write_rd(asynchronous_fifo_read_sequence_item item);
+    function void write_rd(fifo_asynchronous_read_sequence_item item);
         bit [31:0] expected;
         read_count++;
 
@@ -154,5 +154,5 @@ class asynchronous_fifo_score_board extends uvm_scoreboard;
             `uvm_info(get_name(), "TEST PASSED", UVM_LOW)
     endfunction : report_phase
 
-endclass : asynchronous_fifo_score_board
-`endif // __ASYNCHRONOUSFIFOSCOREBOARD__SVH
+endclass : fifo_asynchronous_score_board
+`endif // __FIFO_ASYNCHRONOUS_SCOREBOARD__SVH
