@@ -1,5 +1,5 @@
-`ifndef __SYNCHRONOUSFIFOREADMONITOR__SVH
-    `define __SYNCHRONOUSFIFOREADMONITOR__SVH
+`ifndef __FIFO_SYNCHRONOUS_READMONITOR__SVH
+    `define __FIFO_SYNCHRONOUS_READMONITOR__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
@@ -10,31 +10,31 @@
 //              (1-cycle read latency from simple_dual_port_memory registered
 //              output). Publishes captured data to the scoreboard.
 //-----------------------------------------------------------------------------
-class synchronous_fifo_read_monitor extends uvm_monitor;
-    typedef synchronous_fifo_read_monitor this_type_t;
-    `uvm_component_utils(synchronous_fifo_read_monitor)
+class fifo_synchronous_read_monitor extends uvm_monitor;
+    typedef fifo_synchronous_read_monitor this_type_t;
+    `uvm_component_utils(fifo_synchronous_read_monitor)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    virtual synchronous_fifo_interface                           intf;
-    synchronous_fifo_config                                      cfg;
-    uvm_analysis_port #(synchronous_fifo_read_sequence_item)       rd_ap;
+    virtual fifo_synchronous_interface                           intf;
+    fifo_synchronous_config                                      cfg;
+    uvm_analysis_port #(fifo_synchronous_read_sequence_item)       rd_ap;
 
     //-------------------------------------------------------------------------
     // Class Methods
     //-------------------------------------------------------------------------
-    function new(string name = "synchronous_fifo_read_monitor", uvm_component parent);
+    function new(string name = "fifo_synchronous_read_monitor", uvm_component parent);
         super.new(name, parent);
         rd_ap = new("rd_ap", this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        if (!uvm_config_db#(synchronous_fifo_config)::get(this, "", "synchronous_fifo_config", cfg))
-            `uvm_fatal("synchronous_fifo_read_monitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
-        if (!uvm_config_db#(virtual synchronous_fifo_interface)::get(this, "", "intf", intf))
-            `uvm_fatal("synchronous_fifo_read_monitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
+        if (!uvm_config_db#(fifo_synchronous_config)::get(this, "", "fifo_synchronous_config", cfg))
+            `uvm_fatal("fifo_synchronous_read_monitor", {"Configuration must be set for ", get_full_name(), ".cfg"})
+        if (!uvm_config_db#(virtual fifo_synchronous_interface)::get(this, "", "intf", intf))
+            `uvm_fatal("fifo_synchronous_read_monitor", {"Virtual interface must be set for ", get_full_name(), ".intf"})
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
@@ -42,7 +42,7 @@ class synchronous_fifo_read_monitor extends uvm_monitor;
     endtask : run_phase
 
     virtual task monitor();
-        synchronous_fifo_read_sequence_item item;
+        fifo_synchronous_read_sequence_item item;
         bit read_pending;
 
         // Wait for reset deassertion
@@ -56,9 +56,9 @@ class synchronous_fifo_read_monitor extends uvm_monitor;
 
             // Capture rdat from the previous cycle's read request
             if (read_pending) begin
-                item = synchronous_fifo_read_sequence_item::type_id::create("item");
+                item = fifo_synchronous_read_sequence_item::type_id::create("item");
                 item.rdat = intf.rdat;
-                `uvm_info("synchronous_fifo_read_monitor",
+                `uvm_info("fifo_synchronous_read_monitor",
                     $sformatf("Read captured: rdat=0x%08h", item.rdat), UVM_HIGH)
                 rd_ap.write(item);
             end
@@ -68,5 +68,5 @@ class synchronous_fifo_read_monitor extends uvm_monitor;
         end
     endtask : monitor
 
-endclass : synchronous_fifo_read_monitor
-`endif // __SYNCHRONOUSFIFOREADMONITOR__SVH
+endclass : fifo_synchronous_read_monitor
+`endif // __FIFO_SYNCHRONOUS_READMONITOR__SVH

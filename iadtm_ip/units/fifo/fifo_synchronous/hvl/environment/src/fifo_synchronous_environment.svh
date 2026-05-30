@@ -1,23 +1,23 @@
-`ifndef __SYNCHRONOUSFIFOENVIRONMENT__SVH
-    `define __SYNCHRONOUSFIFOENVIRONMENT__SVH
+`ifndef __FIFO_SYNCHRONOUS_ENVIRONMENT__SVH
+    `define __FIFO_SYNCHRONOUS_ENVIRONMENT__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM environment that instantiates and wires the write agent,
-//              read agent, and scoreboard for the SynchronousFIFO DUT.
+//              read agent, and scoreboard for the fifo_synchronous DUT.
 //-----------------------------------------------------------------------------
-class synchronous_fifo_environment extends uvm_env;
-    typedef synchronous_fifo_environment this_type_t;
-    `uvm_component_utils(synchronous_fifo_environment)
+class fifo_synchronous_environment extends uvm_env;
+    typedef fifo_synchronous_environment this_type_t;
+    `uvm_component_utils(fifo_synchronous_environment)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    synchronous_fifo_write_agent  wr_agt;
-    synchronous_fifo_read_agent   rd_agt;
-    synchronous_fifo_score_board  scb;
+    fifo_synchronous_write_agent  wr_agt;
+    fifo_synchronous_read_agent   rd_agt;
+    fifo_synchronous_score_board  scb;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -28,9 +28,9 @@ class synchronous_fifo_environment extends uvm_env;
 
     function void build_phase(uvm_phase phase);
         super.build_phase(phase);
-        wr_agt = synchronous_fifo_write_agent::type_id::create("wr_agt", this);
-        rd_agt = synchronous_fifo_read_agent::type_id::create("rd_agt", this);
-        scb    = synchronous_fifo_score_board::type_id::create("scb", this);
+        wr_agt = fifo_synchronous_write_agent::type_id::create("wr_agt", this);
+        rd_agt = fifo_synchronous_read_agent::type_id::create("rd_agt", this);
+        scb    = fifo_synchronous_score_board::type_id::create("scb", this);
     endfunction : build_phase
 
     function void connect_phase(uvm_phase phase);
@@ -39,5 +39,5 @@ class synchronous_fifo_environment extends uvm_env;
         rd_agt.mtr.rd_ap.connect(scb.rd_imp);
     endfunction : connect_phase
 
-endclass : synchronous_fifo_environment
-`endif // __SYNCHRONOUSFIFOENVIRONMENT__SVH
+endclass : fifo_synchronous_environment
+`endif // __FIFO_SYNCHRONOUS_ENVIRONMENT__SVH
