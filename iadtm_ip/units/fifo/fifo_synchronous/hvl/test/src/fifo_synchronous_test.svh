@@ -1,5 +1,5 @@
-`ifndef __SYNCHRONOUSFIFOTEST__SVH
-    `define __SYNCHRONOUSFIFOTEST__SVH
+`ifndef __FIFO_SYNCHRONOUS_TEST__SVH
+    `define __FIFO_SYNCHRONOUS_TEST__SVH
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
@@ -12,15 +12,15 @@
 //              3. Concurrent random writes with backpressure reads (stress)
 //              4. Final drain to verify all data was consumed
 //-----------------------------------------------------------------------------
-class synchronous_fifo_test extends uvm_test;
-    typedef synchronous_fifo_test this_type_t;
-    `uvm_component_utils(synchronous_fifo_test)
+class fifo_synchronous_test extends uvm_test;
+    typedef fifo_synchronous_test this_type_t;
+    `uvm_component_utils(fifo_synchronous_test)
 
     //-------------------------------------------------------------------------
     // Class Attributes
     //-------------------------------------------------------------------------
-    synchronous_fifo_config      cfg;
-    synchronous_fifo_environment env;
+    fifo_synchronous_config      cfg;
+    fifo_synchronous_environment env;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -33,7 +33,7 @@ class synchronous_fifo_test extends uvm_test;
         super.build_phase(phase);
 
         // Create and configure
-        cfg = synchronous_fifo_config::type_id::create("cfg");
+        cfg = fifo_synchronous_config::type_id::create("cfg");
         cfg.DUT             = "SynchronousFIFO";
         cfg.AXD             = 32;
         cfg.FIFO_DEPTH      = 16;
@@ -41,17 +41,17 @@ class synchronous_fifo_test extends uvm_test;
         cfg.num_read_tests  = 200;
 
         // Publish configuration
-        uvm_config_db#(synchronous_fifo_config)::set(this, "*", "synchronous_fifo_config", cfg);
+        uvm_config_db#(fifo_synchronous_config)::set(this, "*", "fifo_synchronous_config", cfg);
 
         // Create environment
-        env = synchronous_fifo_environment::type_id::create("env", this);
+        env = fifo_synchronous_environment::type_id::create("env", this);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        SynchronousFIFODirectedWriteSequence      directed_wr_seq;
-        SynchronousFIFORandomWriteSequence        random_wr_seq;
-        SynchronousFIFOReadSequence               rd_seq;
-        SynchronousFIFOBackpressureReadSequence   bp_rd_seq;
+        fifo_synchronous_directed_write_sequence    directed_wr_seq;
+        fifo_synchronous_random_write_sequence      random_wr_seq;
+        fifo_synchronous_read_sequence              rd_seq;
+        fifo_synchronous_backpressure_read_sequence bp_rd_seq;
 
         phase.raise_objection(this);
         `uvm_info(get_name(), "Starting SynchronousFIFO Test", UVM_LOW)
@@ -63,11 +63,11 @@ class synchronous_fifo_test extends uvm_test;
         // Phase 1: Directed writes then serial reads (always-ready)
         //---------------------------------------------------------------------
         `uvm_info(get_name(), "Phase 1: Directed Write Sequence...", UVM_LOW)
-        directed_wr_seq = SynchronousFIFODirectedWriteSequence::type_id::create("directed_wr_seq");
+        directed_wr_seq = fifo_synchronous_directed_write_sequence::type_id::create("directed_wr_seq");
         directed_wr_seq.start(env.wr_agt.sqr);
 
         `uvm_info(get_name(), $sformatf("Phase 1: Reading %0d items (always-ready)...", directed_wr_seq.num_items), UVM_LOW)
-        rd_seq = SynchronousFIFOReadSequence::type_id::create("rd_seq_1");
+        rd_seq = fifo_synchronous_read_sequence::type_id::create("rd_seq_1");
         rd_seq.num_reads = directed_wr_seq.num_items;
         rd_seq.start(env.rd_agt.sqr);
 
@@ -78,10 +78,10 @@ class synchronous_fifo_test extends uvm_test;
         // Phase 2: Concurrent random writes + always-ready reads (throughput)
         //---------------------------------------------------------------------
         `uvm_info(get_name(), "Phase 2: Concurrent Random Write/Read (always-ready)...", UVM_LOW)
-        random_wr_seq = SynchronousFIFORandomWriteSequence::type_id::create("random_wr_seq_1");
+        random_wr_seq = fifo_synchronous_random_write_sequence::type_id::create("random_wr_seq_1");
         random_wr_seq.num_writes = cfg.num_write_tests;
 
-        rd_seq = SynchronousFIFOReadSequence::type_id::create("rd_seq_2");
+        rd_seq = fifo_synchronous_read_sequence::type_id::create("rd_seq_2");
         rd_seq.num_reads = cfg.num_read_tests;
 
         fork
@@ -100,10 +100,10 @@ class synchronous_fifo_test extends uvm_test;
         // Phase 3: Concurrent random writes + backpressure reads (stress)
         //---------------------------------------------------------------------
         `uvm_info(get_name(), "Phase 3: Concurrent Random Write/Backpressure Read...", UVM_LOW)
-        random_wr_seq = SynchronousFIFORandomWriteSequence::type_id::create("random_wr_seq_2");
+        random_wr_seq = fifo_synchronous_random_write_sequence::type_id::create("random_wr_seq_2");
         random_wr_seq.num_writes = cfg.num_write_tests;
 
-        bp_rd_seq = SynchronousFIFOBackpressureReadSequence::type_id::create("bp_rd_seq");
+        bp_rd_seq = fifo_synchronous_backpressure_read_sequence::type_id::create("bp_rd_seq");
         bp_rd_seq.num_reads = cfg.num_read_tests;
 
         fork
@@ -117,9 +117,9 @@ class synchronous_fifo_test extends uvm_test;
         // Final drain time
         #2000;
 
-        `uvm_info(get_name(), "SynchronousFIFO Test Complete", UVM_LOW)
+        `uvm_info(get_name(), "fifo_synchronous Test Complete", UVM_LOW)
         phase.drop_objection(this);
     endtask : run_phase
 
-endclass : synchronous_fifo_test
-`endif // __SYNCHRONOUSFIFOTEST__SVH
+endclass : fifo_synchronous_test
+`endif // __FIFO_SYNCHRONOUS_TEST__SVH

@@ -1,18 +1,18 @@
-`ifndef __SYNCHRONOUSFIFO_UVM_TB__SV
-    `define __SYNCHRONOUSFIFO_UVM_TB__SV
+`ifndef __FIFO_SYNCHRONOUS__UVM_TB__SV
+    `define __FIFO_SYNCHRONOUS__UVM_TB__SV
 //-----------------------------------------------------------------------------
 // Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
 //              under Creative Commons Attribution 4.0 International.
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Description: UVM top-level testbench for the SynchronousFIFO IP.
-//              Instantiates the SynchronousFIFO DUT connected through a
-//              synchronous_fifo_interface. Generates clock/reset and launches
+// Description: UVM top-level testbench for the fifo_synchronous IP.
+//              Instantiates the fifo_synchronous DUT connected through a
+//              fifo_synchronous_interface. Generates clock/reset and launches
 //              the UVM test. Single clock domain.
 //-----------------------------------------------------------------------------
-module synchronous_fifo_uvm_tb;
+module fifo_synchronous_uvm_tb;
     import uvm_pkg::*;
-    import fifo_synchronous_hdl_pkg::*;
+    import fifo_synchronous_hvl_pkg::*;
 
     //-------------------------------------------------------------------------
     // Local Parameters
@@ -23,7 +23,7 @@ module synchronous_fifo_uvm_tb;
     //-------------------------------------------------------------------------
     // Interface
     //-------------------------------------------------------------------------
-    synchronous_fifo_interface intf();
+    fifo_synchronous_interface intf();
 
     //-------------------------------------------------------------------------
     // Clock Generation (single domain)
@@ -65,19 +65,19 @@ module synchronous_fifo_uvm_tb;
     initial begin
         // VCD waveform dump
         $dumpfile("SynchronousFIFO.vcd");
-        $dumpvars(0, synchronous_fifo_uvm_tb);
+        $dumpvars(0, fifo_synchronous_uvm_tb);
         $dumpon;
 
         // Register interface in config_db for UVM components
-        uvm_config_db#(virtual synchronous_fifo_interface)::set(
+        uvm_config_db#(virtual fifo_synchronous_interface)::set(
             uvm_root::get(), "*", "intf", intf);
 
-        run_test("synchronous_fifo_test");
+        run_test("fifo_synchronous_test");
     end
 
     //-------------------------------------------------------------------------
     // Simulation timeout watchdog
-    // The directed_seq.start() inside synchronous_fifo_test currently hangs
+    // The directed_seq.start() inside fifo_synchronous_test currently hangs
     // the simulation indefinitely — write/read driver pair never reaches
     // item_done. A 100 µs watchdog forces SIMULATION FAIL so the sweep
     // records a real failure instead of timing out at 300 s wall-clock.
@@ -86,7 +86,7 @@ module synchronous_fifo_uvm_tb;
     initial begin
         #100_000;
         watchdog_tripped = 1'b1;
-        $display("[synchronous_fifo_uvm_tb] WATCHDOG: simulation exceeded 100 us at $time=%0t — hang in directed seq/driver",
+        $display("[fifo_synchronous_uvm_tb] WATCHDOG: simulation exceeded 100 us at $time=%0t — hang in directed seq/driver",
                  $time);
         $finish;
     end
@@ -95,19 +95,19 @@ module synchronous_fifo_uvm_tb;
         uvm_report_server svr = uvm_report_server::get_server();
         int unsigned n_err = svr.get_severity_count(UVM_ERROR);
         int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
-        $display("[synchronous_fifo_uvm_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
+        $display("[fifo_synchronous_uvm_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
         if (watchdog_tripped) begin
-            $display("[synchronous_fifo_uvm_tb] SIMULATION FAIL — watchdog tripped (hang)");
-            $fatal(1, "synchronous_fifo_uvm_tb hang watchdog");
+            $display("[fifo_synchronous_uvm_tb] SIMULATION FAIL — watchdog tripped (hang)");
+            $fatal(1, "fifo_synchronous_uvm_tb hang watchdog");
         end
         else if (n_err + n_fat == 0) begin
-            $display("[synchronous_fifo_uvm_tb] SIMULATION PASS");
+            $display("[fifo_synchronous_uvm_tb] SIMULATION PASS");
         end
         else begin
-            $display("[synchronous_fifo_uvm_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
-            $fatal(1, "synchronous_fifo_uvm_tb UVM errors");
+            $display("[fifo_synchronous_uvm_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
+            $fatal(1, "fifo_synchronous_uvm_tb UVM errors");
         end
     end : UVM_FINAL_REPORT
 
-endmodule : synchronous_fifo_uvm_tb
-`endif // __SYNCHRONOUSFIFO_UVM_TB__SV
+endmodule : fifo_synchronous_uvm_tb
+`endif // __FIFO_SYNCHRONOUS__UVM_TB__SV
