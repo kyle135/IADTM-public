@@ -22,6 +22,11 @@ set_global_assignment -name LAST_QUARTUS_VERSION       "20.1.1 Lite Edition"
 
 # ----- Source files (relative to project dir = syn/) -------------------------
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/ahb/ahb_to_axim/hdl/ahb_to_axim.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/axim/axim_gpio/hdl/axim_gpio.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/axim/axim_i2c/hdl/axim_i2c.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/display/seven_segment/hdl/seven_segment.sv
 
 # ----- Safety / unused pins --------------------------------------------------
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
@@ -32,8 +37,8 @@ set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "2.5 V"
 # =============================================================================
 
 # ----- Clocks and reset ------------------------------------------------------
-set_location_assignment PIN_23  -to clk         ;# 50 MHz on-board oscillator
-set_location_assignment PIN_25  -to rst_n       ;# Active-low push-button reset
+set_location_assignment PIN_23  -to clk         # 50 MHz on-board oscillator
+set_location_assignment PIN_25  -to rst_n       # Active-low push-button reset
 set_instance_assignment -name IO_STANDARD "2.5 V" -to clk
 set_instance_assignment -name IO_STANDARD "2.5 V" -to rst_n
 
@@ -88,8 +93,8 @@ set_instance_assignment -name IO_STANDARD "2.5 V" -to scl
 set_instance_assignment -name IO_STANDARD "2.5 V" -to sda
 
 # ----- UART (via MAX3232) ----------------------------------------------------
-set_location_assignment PIN_114 -to uart_txd    ;# FPGA TX (board labels UART_TXD)
-set_location_assignment PIN_115 -to uart_rxd    ;# FPGA RX (board labels UART_RXD)
+set_location_assignment PIN_114 -to uart_txd    # FPGA TX (board labels UART_TXD)
+set_location_assignment PIN_115 -to uart_rxd    # FPGA RX (board labels UART_RXD)
 set_instance_assignment -name IO_STANDARD "2.5 V" -to uart_txd
 set_instance_assignment -name IO_STANDARD "2.5 V" -to uart_rxd
 
