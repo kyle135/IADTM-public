@@ -153,6 +153,7 @@ module fifo_asynchronous
     true_dual_port_memory
     #(  .D              ( D                  ),
         .N              ( N                  ),
+        .REGISTERED     ( 1                  ),
         .RESET_RDAT     ( 0                  ),
         .MEM_INIT_FILE  ( ""                 ))
     u_true_dual_port_memory
