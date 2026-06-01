@@ -215,22 +215,26 @@ VERILATOR_EXTRA_SRCS ?= $(C_FILES) $(VERILATOR_UVM_DPI_SRCS)
 VERILATOR_UVM_SMOKE_USE_GDB ?= 0
 
 #----------------------------------------------------------------------------------------
-# Yosys Synthesis Tools (https://yosyshq.net/yosys/)
-#----------------------------------------------------------------------------------------
-# Prefer the ORFS-built yosys when present: it ships the yosys-slang plugin
-# under share/yosys/plugins/slang.so, which the orfs_synth flow needs for
-# units that set `ORFS_FRONTEND := slang`. ORFS's env.sh also prepends a
-# `dependencies/bin/yosys` to PATH (for its python3.11), and that one
-# wins `which yosys` but lacks the slang plugin — so checking the install
-# path explicitly is more reliable than the PATH search.
+# OpenROAD Synthesis Tools
+# Primary synthesis flow: OpenROAD Flow Scripts (ORFS)
+#   https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts
+#   Installed at: /NAS/tools/openroad
+#   Invoke via:   make orfs_synth   (or make synthesize_design in unit Makefiles)
+#
+# The ORFS installation bundles its own Yosys build with the slang plugin
+# (share/yosys/plugins/slang.so).  We always prefer that binary so units
+# that set ORFS_FRONTEND := slang get the right plugin automatically.
+# ORFS's env.sh also prepends dependencies/bin/yosys (for python3.11), and
+# that one wins `which yosys` but lacks slang — so we probe the install path
+# explicitly rather than relying on PATH ordering.
 ORFS_ROOT ?= /NAS/tools/openroad
+export OPENROAD := $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad)
 _ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
 ifneq ($(_ORFS_YOSYS),)
 export YOSYS := $(_ORFS_YOSYS)
 else
 export YOSYS := $(shell which yosys 2>/dev/null)
 endif
-export YOSYS_SMT := $(shell which yosys-smtbmc 2>/dev/null)
 
 #----------------------------------------------------------------------------------------
 # Source Files
@@ -263,9 +267,8 @@ C_FILES           ?= $(ALL_C_FILES)
         iverilog_compile_for_simulation iverilog_command_line_simulation \
 	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
 	verilator_uvm_smoke \
-        yosys_synth yosys_show orfs_synth \
-        rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean \
-        yosys-synth yosys-clean
+        orfs_synth \
+        rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
 #----------------------------------------------------------------------------------------
 # Recipes
@@ -280,7 +283,9 @@ display_tools : clean_global
 	@echo "[iVerilog]            $(IVERILOG)"
 	@echo "[VVP]                 $(VVP)"
 	@echo "[Verilator]           $(VERILATOR)"
-	@echo "[Yosys]               $(YOSYS)"
+	@echo "[OpenROAD Root]       $(ORFS_ROOT)"
+	@echo "[OpenROAD Binary]     $(OPENROAD)"
+	@echo "[OpenROAD Yosys]      $(YOSYS)"
 	@echo "[GTKWave]             $(shell which gtkwave  2>/dev/null)"
 	@echo "[Vivado]              $(shell which vivado   2>/dev/null)"
 	@echo "[QuestaSim]           $(shell which vsim     2>/dev/null)"
@@ -676,52 +681,17 @@ verilator_uvm_smoke_stable:
 	fi
 
 #----------------------------------------------------------------------------------------
-# Yosys Synthesis (https://yosyshq.net/yosys/)
-#----------------------------------------------------------------------------------------
-# YOSYS_SYNTH_OPTS: Override to target a specific FPGA family.
-#   e.g.  YOSYS_SYNTH_OPTS := -p "synth_ice40 -top $(1) -json $(1).json"
-#         YOSYS_SYNTH_OPTS := -p "synth_xilinx -top $(1) -json $(1).json"
-#         YOSYS_SYNTH_OPTS := -p "synth_ecp5 -top $(1) -json $(1).json"
-# Default uses generic "synth" (technology-independent).
-YOSYS_SYNTH_CMD ?= synth
-
-.yosys.synth.timestamp: display_design_information
-	$(foreach top, $(TOPS), \
-		$(YOSYS) \
-			-q \
-			$(addprefix -D,YEAR=$(YEAR) MONTH=$(MONTH) DAY=$(DAY) HOUR=$(HOUR) MINUTE=$(MINUTE) SECOND=$(SECOND)) \
-			-p "read_verilog -sv $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)" \
-			-p "$(YOSYS_SYNTH_CMD) -top $(top)" \
-			-p "stat" \
-			-p "write_json $(top).json" \
-			-p "write_verilog $(top)_netlist.v" \
-			-l $(top)_yosys_synth.log; \
-	)
-	touch $@
-
-.yosys.show.timestamp: .yosys.synth.timestamp
-	$(foreach top, $(TOPS), \
-		$(YOSYS) \
-			-p "read_verilog $(top)_netlist.v" \
-			-p "show -prefix $(top)_schematic -format svg $(top)" \
-			-l $(top)_yosys_show.log; \
-	)
-	touch $@
-
-# Convenience aliases
-yosys_synth: .yosys.synth.timestamp
-yosys_show:  .yosys.show.timestamp
-
-#----------------------------------------------------------------------------------------
 # OpenROAD-flow-scripts ASIC sanity synthesis
 # (https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts)
 #----------------------------------------------------------------------------------------
-# Drives the ORFS-bundled Yosys with a real PDK liberty so we can read cell
-# count / area / FF count against a foundry-realistic target. Synth-only —
-# no P&R. Source /NAS/tools/openroad/env.sh before invoking so $(YOSYS)
-# resolves to the ORFS build (0.64+) rather than the system one.
+# PRIMARY synthesis flow for all units. Drives the ORFS-bundled Yosys with a
+# real PDK liberty so we can read cell count / area / FF count against a
+# foundry-realistic target. Synth-only — no P&R.
+# Source /NAS/tools/openroad/env.sh before invoking so $(YOSYS) resolves to
+# the ORFS build rather than any system-installed Yosys.
 #
-# Override ORFS_PLATFORM to retarget: sky130hd, nangate45, asap7, gf180, ihp-sg13g2.
+# Override ORFS_PLATFORM to retarget:
+#   sky130hd, nangate45, asap7, gf180, ihp-sg13g2
 ORFS_ROOT         ?= /NAS/tools/openroad
 ORFS_PLATFORM     ?= sky130hd
 ORFS_PLATFORM_DIR := $(ORFS_ROOT)/flow/platforms/$(ORFS_PLATFORM)
@@ -731,14 +701,13 @@ ORFS_LIBERTY      := $(firstword \
                        $(wildcard $(ORFS_PLATFORM_DIR)/lib/*typical*.lib) \
                        $(wildcard $(ORFS_PLATFORM_DIR)/lib/*.lib))
 
-# Set ORFS_PRESERVE_MEMORIES := 1 in the unit Makefile (before the
-# include) to keep inferred memories as $mem_v2 cells instead of letting
-# `synth -flatten`'s `memory_map` step explode every bit into a discrete
-# FF. Memory-bearing units (axim_bram, future caches/FIFOs) want this on
-# so §9.3 reports a real RAM block count instead of millions of bogus
-# flops. The "preserve" path runs `synth -run :fine` (which stops after
-# `memory -nomap` collects the memories into $mem_v2) then completes the
-# fine-grained passes manually, skipping `memory_map`.
+# Set ORFS_PRESERVE_MEMORIES := 1 in the unit Makefile (before the include)
+# to keep inferred memories as memory primitives instead of letting
+# `synth -flatten`'s memory_map step explode every bit into a discrete FF.
+# Memory-bearing units (true/simple dual-port memories, caches, FIFOs) set
+# this so §9.3 reports a real RAM block count instead of bogus flip-flop counts.
+# The "preserve" path runs `synth -run :fine` (stops after `memory -nomap`)
+# then completes fine-grained passes manually, skipping memory_map.
 ORFS_PRESERVE_MEMORIES ?= 0
 
 # ORFS_ABC_FAST: switch Yosys's abc tech-mapping pass into "fast" mode.
@@ -841,32 +810,6 @@ rdl-all: $(if $(filter 1,$(RDL_REGBLOCK_ENABLE)),rdl-regblock) rdl-header rdl-ht
 rdl-clean:
 	-rm -rf $(RDL_GEN_DIR)
 	-rm -f  $(RDL_IPXACT_OUT)
-
-#----------------------------------------------------------------------------------------
-# Generic Yosys synthesis with sv2v front-end
-# (https://github.com/zachjs/sv2v - convert SystemVerilog to plain Verilog for
-# Yosys versions that can't ingest the SV used by a unit.)
-#
-# Defaults pull a single $(UNIT_NAME).sv from the unit's hdl/ dir; set
-# SYN_SRC_SV_DEPS to add shared SV ingredients (e.g. memory blocks). The
-# unit must provide $(SYN_SCRIPT) (defaults to $(SYN_DIR)/synth.ys).
-#----------------------------------------------------------------------------------------
-SYN_DIR         ?= $(THIS_MAKEFILE_DIRECTORY)syn
-SYN_SRC_SV_TOP  ?= $(THIS_MAKEFILE_DIRECTORY)hdl/$(UNIT_NAME).sv
-SYN_SRC_SV_DEPS ?=
-SYN_SRC_V       ?= $(SYN_DIR)/$(UNIT_NAME).v
-SYN_SCRIPT      ?= $(SYN_DIR)/synth.ys
-SYN_LOG         ?= $(SYN_DIR)/synth.log
-
-$(SYN_SRC_V): $(SYN_SRC_SV_TOP) $(SYN_SRC_SV_DEPS)
-	@mkdir -p $(SYN_DIR)
-	sv2v $(SYN_SRC_SV_DEPS) $(SYN_SRC_SV_TOP) -w $(SYN_SRC_V)
-
-yosys-synth: $(SYN_SRC_V)
-	yosys -l $(SYN_LOG) -p "script $(SYN_SCRIPT)"
-
-yosys-clean:
-	-rm -f $(SYN_SRC_V) $(SYN_LOG)
 
 #----------------------------------------------------------------------------------------
 # GTKWave waveform viewer (https://gtkwave.sourceforge.io/)

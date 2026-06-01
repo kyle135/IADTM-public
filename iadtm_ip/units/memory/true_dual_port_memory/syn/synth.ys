@@ -1,6 +1,11 @@
 read_verilog syn/true_dual_port_memory.v
-# Preserve the inferred storage as $mem_v2 instead of flop-expanding every
-# bit: stop synth after coarse (which ends with `memory -nomap`), then run
+# NOTE: The primary synthesis flow for this unit is OpenROAD Flow Scripts (ORFS),
+# invoked via `make synthesize_design` from the unit Makefile (ORFS_FRONTEND=slang,
+# ORFS_PRESERVE_MEMORIES=1). This .ys script is a standalone quick-check only;
+# it is NOT used by ORFS.
+#
+# Preserve the inferred storage as a memory primitive instead of flop-expanding
+# every bit: stop synth after coarse (which ends with `memory -nomap`), then run
 # the fine-grained passes by hand, skipping memory_map.
 synth -top true_dual_port_memory -run :fine
 opt -fast -full
