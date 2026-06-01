@@ -92,7 +92,7 @@ module apb_memory_interface_tb
     simple_dual_port_memory
     #(  .D             ( D                       ),
         .N             ( N                       ),
-        .SYNC_READ     ( 1'b0                    ),
+        .REGISTERED    ( 1'b0                    ),
         .MEM_INIT_FILE ( ""                      ))
     u_SimpleMemory
     (   .i_clk         ( clk                     ),

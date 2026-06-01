@@ -5,6 +5,7 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := basic_synchronous_logic
 UNIT_NAME  := shift_register
 TOP_NAME   := left_shift_register
+ORFS_TOP   := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/left_shift_register_filelist.mk)
 TOPS              := $(TOP_NAME)

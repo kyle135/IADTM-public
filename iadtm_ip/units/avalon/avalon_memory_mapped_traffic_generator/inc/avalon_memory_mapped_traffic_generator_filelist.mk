@@ -15,6 +15,7 @@ ALL_VERILOG_INCLUDE += $(AMMTG_INCLUDE)
 #----------------------------------------------------------------------------------------
 # Specify Verilog HDL Files
 ALL_VERILOG_HDL_FILES += \
+	$(AMMTG_HDL_DIRECTORY)/performance_counter.sv \
 	$(AMMTG_HDL_DIRECTORY)/avalon_memory_mapped_traffic_generator.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
