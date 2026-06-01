@@ -8,6 +8,7 @@ UNIT_NAME  := fixed_point
 # compare, count_leading_*, divide, multiply, shift_rotate). For the survey
 # row, pick fixed_point_add_subtract as the canonical synth top.
 TOP_NAME   := fixed_point_add_subtract
+ORFS_TOP   := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
