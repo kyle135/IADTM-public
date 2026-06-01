@@ -6,8 +6,9 @@
 //   its own clock, sync reset, address, chip-enable, write-enable, byte-strobes,
 //   write-data, and read-data. Either port can read OR write any address on its
 //   own clock edge. Maps cleanly onto Xilinx RAMB18E1/RAMB36E1 and Intel M20K/M10K
-//   in true-dual-port mode; in the open-source flows (§9) the array is preserved
-//   as a single $mem_v2 cell whose two ports attach to i_aclk and i_bclk.
+//   in true-dual-port mode; in the OpenROAD Flow Scripts (ORFS) synthesis path
+//   the array is preserved as a memory primitive whose two ports attach to i_aclk
+//   and i_bclk (ORFS_PRESERVE_MEMORIES=1 prevents flip-flop expansion).
 //
 //   Read-during-write semantics: READ_FIRST. If port X writes address A while
 //   port X reads address A on the same cycle, the read register receives the
@@ -22,7 +23,10 @@
 //
 //   Features:
 //     - i_{a,b}wstrb     : per-byte write strobes ((D+7)/8 bits wide).
-//     - RESET_RDAT       : 1 = i_{a,b}rstn synchronously clears o_{a,b}rdat to 0;
+//     - REGISTERED       : 1 = registered (1-cycle) read output (default; maps to vendor BRAM
+//                          output register); 0 = combinational read output (behavioural model only).
+//     - RESET_RDAT       : 1 = i_{a,b}rstn synchronously clears o_{a,b}rdat to 0
+//                          (only effective when REGISTERED=1);
 //                          0 = no reset port effect (BRAM-style read port).
 //     - MEM_INIT_FILE    : non-empty string => `$readmemh` loads memory contents
 //                          at elaboration. Empty (default) => zero-init in sim only.
@@ -34,13 +38,14 @@ module true_dual_port_memory
     parameter int       D             = 32,    // Data bus width in bits (multiple of 8 when byte strobes are used)
     parameter int       N             = 1024,  // Number of elements in the RAM
     parameter int       A             = $clog2(N), // Address bus width in bits
-    parameter bit       RESET_RDAT    = 0,     // 1: i_{a,b}rstn synchronously clears o_{a,b}rdat
+    parameter bit       REGISTERED    = 1,     // 1: registered (1-cycle) read; 0: combinational read
+    parameter bit       RESET_RDAT    = 0,     // 1: i_{a,b}rstn synchronously clears o_{a,b}rdat (REGISTERED=1 only)
     parameter           MEM_INIT_FILE = ""     // non-empty => $readmemh path; empty => zero-init in sim only
 )  (//----------------------------------//--------------------------------------------------
     // Port A                           // Descriptions
     //----------------------------------//--------------------------------------------------
     input  wire                     i_aclk,     // Port A clock
-    input  wire                     i_arstn,    // Port A active-low synchronous reset (read register; only effective when RESET_RDAT=1)
+    input  wire                     i_arstn,    // Port A active-low synchronous reset (read register; only effective when REGISTERED=1 && RESET_RDAT=1)
     input  wire [A-1:0]             i_aadr,     // Port A address
     input  wire                     i_aena,     // Port A clock enable (gates both read and write)
     input  wire                     i_awena,    // Port A write enable (when i_aena=1)
@@ -51,7 +56,7 @@ module true_dual_port_memory
     // Port B                           // Descriptions
     //----------------------------------//--------------------------------------------------
     input  wire                     i_bclk,     // Port B clock
-    input  wire                     i_brstn,    // Port B active-low synchronous reset (read register; only effective when RESET_RDAT=1)
+    input  wire                     i_brstn,    // Port B active-low synchronous reset (read register; only effective when REGISTERED=1 && RESET_RDAT=1)
     input  wire [A-1:0]             i_badr,     // Port B address
     input  wire                     i_bena,     // Port B clock enable (gates both read and write)
     input  wire                     i_bwena,    // Port B write enable (when i_bena=1)
@@ -135,15 +140,27 @@ module true_dual_port_memory
     end
 
     //-------------------------------------------------------------------------------------
-    // Port A (i_aclk domain) — READ_FIRST: read register captures mem[i_aadr] BEFORE the
-    // write commits, then the per-byte write updates mem[i_aadr]. NBA semantics handle
-    // the ordering: both updates fire at the end of the time slot, but the read pulls
-    // from the OLD mem[] contents.
+    // Read/Write ports
+    //
+    // REGISTERED=1 (default): read output is captured into a register on the rising
+    // clock edge (READ_FIRST). Both the read capture and per-byte write are combined
+    // in a single flat always block per port — required for OpenROAD's synthesis
+    // frontend to recognise the TDP pattern and infer a memory primitive
+    // (ORFS_PRESERVE_MEMORIES=1) rather than expanding every bit to a flip-flop.
+    //
+    // REGISTERED=0: read output is combinational (asynchronous). The write path moves
+    // to a separate clocked always block; reads are driven by always_comb. Vendor BRAM
+    // primitives do not generally support unregistered TDP outputs, so this mode is
+    // intended for behavioural simulation or LUT-RAM inference only.
+    //
+    // RESET_RDAT and REGISTERED are compile-time parameters; synthesis constant-folds
+    // both branches and eliminates dead logic.
     //-------------------------------------------------------------------------------------
     generate
-        if (RESET_RDAT) begin : gen_a_with_reset
+        if (REGISTERED) begin : gen_registered_read
+            // Port A — registered READ_FIRST
             always @(posedge i_aclk) begin
-                if (!i_arstn)
+                if (RESET_RDAT && !i_arstn)
                     o_ardat <= {D{1'b0}};
                 else if (i_aena) begin
                     o_ardat <= mem[i_aadr];
@@ -155,28 +172,9 @@ module true_dual_port_memory
                     end
                 end
             end
-        end else begin : gen_a_no_reset
-            always @(posedge i_aclk) begin
-                if (i_aena) begin
-                    o_ardat <= mem[i_aadr];
-                    if (i_awena) begin
-                        for (int b = 0; b < B; b = b + 1) begin
-                            if (i_awstrb[b])
-                                mem[i_aadr][b*BW +: BW] <= i_awdat[b*BW +: BW];
-                        end
-                    end
-                end
-            end
-        end
-    endgenerate
-
-    //-------------------------------------------------------------------------------------
-    // Port B (i_bclk domain) — same READ_FIRST pattern.
-    //-------------------------------------------------------------------------------------
-    generate
-        if (RESET_RDAT) begin : gen_b_with_reset
+            // Port B — registered READ_FIRST
             always @(posedge i_bclk) begin
-                if (!i_brstn)
+                if (RESET_RDAT && !i_brstn)
                     o_brdat <= {D{1'b0}};
                 else if (i_bena) begin
                     o_brdat <= mem[i_badr];
@@ -188,18 +186,27 @@ module true_dual_port_memory
                     end
                 end
             end
-        end else begin : gen_b_no_reset
-            always @(posedge i_bclk) begin
-                if (i_bena) begin
-                    o_brdat <= mem[i_badr];
-                    if (i_bwena) begin
-                        for (int b = 0; b < B; b = b + 1) begin
-                            if (i_bwstrb[b])
-                                mem[i_badr][b*BW +: BW] <= i_bwdat[b*BW +: BW];
-                        end
+        end else begin : gen_combinational_read
+            // Port A — combinational read; write-only clocked process
+            always @(posedge i_aclk) begin
+                if (i_aena && i_awena) begin
+                    for (int b = 0; b < B; b = b + 1) begin
+                        if (i_awstrb[b])
+                            mem[i_aadr][b*BW +: BW] <= i_awdat[b*BW +: BW];
                     end
                 end
             end
+            always_comb o_ardat = mem[i_aadr];
+            // Port B — combinational read; write-only clocked process
+            always @(posedge i_bclk) begin
+                if (i_bena && i_bwena) begin
+                    for (int b = 0; b < B; b = b + 1) begin
+                        if (i_bwstrb[b])
+                            mem[i_badr][b*BW +: BW] <= i_bwdat[b*BW +: BW];
+                    end
+                end
+            end
+            always_comb o_brdat = mem[i_badr];
         end
     endgenerate
 
