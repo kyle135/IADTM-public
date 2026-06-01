@@ -24,14 +24,14 @@ module simple_dual_port_memory
     //----------------------------------//--------------------------------------------------
     parameter int       D             = 32,    // Data bus width in bits (multiple of 8 when using i_wstrb < all-ones)
     parameter int       N             = 1024,  // Number of elements in the RAM
-    parameter bit       SYNC_READ     = 1,     // 1: synchronous read, 0: asynchronous read
-    parameter bit       RESET_RDAT    = 0,     // 1: i_rstn synchronously clears o_rdat (SYNC_READ=1 only)
-    parameter           MEM_INIT_FILE = ""     // non-empty string => $readmemh path; empty (default) => zero-init in sim only (untyped to keep yosys's Verilog frontend happy)
+    parameter bit       REGISTERED    = 1,     // 1: registered (1-cycle) read; 0: combinational read
+    parameter bit       RESET_RDAT    = 0,     // 1: i_rstn synchronously clears o_rdat (REGISTERED=1 only)
+    parameter           MEM_INIT_FILE = ""     // non-empty string => $readmemh path; empty (default) => zero-init in sim only (untyped to keep OpenROAD's slang/sv2v frontend happy)
 )  (//----------------------------------//--------------------------------------------------
     // Global Signals                   // Descriptions
     //----------------------------------//--------------------------------------------------
     input  wire                     i_clk,      // Clock
-    input  wire                     i_rstn,     // Active-low synchronous reset; only effective when RESET_RDAT=1 && SYNC_READ=1
+    input  wire                     i_rstn,     // Active-low synchronous reset; only effective when RESET_RDAT=1 && REGISTERED=1
     //----------------------------------//--------------------------------------------------
     // Write Interface                  // Descriptions
     //----------------------------------//--------------------------------------------------
@@ -85,23 +85,23 @@ module simple_dual_port_memory
 
     //-------------------------------------------------------------------------------------
     // Read port
+    //
+    // NOTE: REGISTERED and RESET_RDAT are compile-time parameters; synthesis
+    // constant-folds the if-branches and eliminates dead paths. Keeping the
+    // registered path as a flat always block (no nested generate) allows
+    // OpenROAD's synthesis frontend to infer a memory primitive
+    // (ORFS_PRESERVE_MEMORIES=1) rather than expanding every bit to a
+    // flip-flop.
     //-------------------------------------------------------------------------------------
     generate
-        if (SYNC_READ) begin : gen_sync_read
-            if (RESET_RDAT) begin : gen_sync_read_with_reset
-                always @(posedge i_clk) begin
-                    if (!i_rstn)
-                        o_rdat <= {D{1'b0}};
-                    else if (i_rena)
-                        o_rdat <= mem[i_radr];
-                end
-            end else begin : gen_sync_read_no_reset
-                always @(posedge i_clk) begin
-                    if (i_rena)
-                        o_rdat <= mem[i_radr];
-                end
+        if (REGISTERED) begin : gen_registered_read
+            always @(posedge i_clk) begin
+                if (RESET_RDAT && !i_rstn)
+                    o_rdat <= {D{1'b0}};
+                else if (i_rena)
+                    o_rdat <= mem[i_radr];
             end
-        end else begin : gen_async_read
+        end else begin : gen_combinational_read
             always_comb begin
                 o_rdat = mem[i_radr];
             end
