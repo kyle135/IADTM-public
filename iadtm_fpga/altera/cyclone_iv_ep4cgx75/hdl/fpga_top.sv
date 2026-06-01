@@ -756,7 +756,8 @@ module fpga_top
     mips32_1x2
     #(  //-------------------------------//--------------------------------------------------
         // Parameters                    // Descriptions
-        //-------------------------------//--------------------------------------------------        .NUM_CORES  (  2 ),                     // 2 cores (EP4CGX75 capacity)        .A          ( 32 ),                     // AHB address width
+        //-------------------------------//--------------------------------------------------       
+     .NUM_CORES  (  2 ),                     // 2 cores (EP4CGX75 capacity)        .A          ( 32 ),                     // AHB address width
         .D          ( 32 ),                     // AHB data width
         .O          (  5 ))                      // GPR / coprocessor register address width
     u_cpu
