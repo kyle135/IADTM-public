@@ -4,9 +4,9 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := fifo
 UNIT_NAME  := fifo_synchronous
-# TB module is synchronous_fifo_uvm_tb in hvl/synchronous_fifo_uvm_tb.sv;
+# TB module is fifo_synchronous_uvm_tb in hvl/fifo_synchronous_uvm_tb.sv;
 # DUT remains fifo_synchronous (instantiated by the TB).
-TOP_NAME   := synchronous_fifo_uvm
+TOP_NAME   := fifo_synchronous_uvm
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
