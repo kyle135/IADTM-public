@@ -14,6 +14,8 @@ IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := cache
 UNIT_NAME               := cache
 TOP_NAME                := cache
+ORFS_FRONTEND           := slang
+ORFS_TOP                := direct_mapped_cache_controller
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk)

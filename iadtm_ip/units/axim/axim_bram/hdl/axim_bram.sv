@@ -213,7 +213,7 @@ module axim_bram
                 //-----------------------------------------//------------------------------
                 .D                  ( 8                  ), // Lane data width in bits
                 .N                  ( DEPTH              ), // Number of words
-                .SYNC_READ          ( 1                  ), // Registered read port
+                .REGISTERED         ( 1                  ), // Registered read port
                 .RESET_RDAT         ( 0                  ), // No reset on lane o_rdat (BRAM-style)
                 .MEM_INIT_FILE      ( ""                 )) // No preloaded contents
             u_lane                                          //------------------------------
