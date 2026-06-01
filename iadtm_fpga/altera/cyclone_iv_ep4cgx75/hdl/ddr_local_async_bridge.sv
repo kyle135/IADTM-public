@@ -1,14 +1,20 @@
 `default_nettype none
 
 module ddr_local_async_bridge
-#(
-    parameter int SRC_DATA_W = 64,
-    parameter int SRC_ADDR_W = 24,
-    parameter int DST_DATA_W = 128,
-    parameter int DST_ADDR_W = 26,
-    parameter int FIFO_DEPTH = 8
-)
-(
+#(  //-----------------------------------------------------------------------------------
+    // Parameters
+    //-----------------------------------------------------------------------------------
+    // DDR Parameeters              //---------------------------------------------------
+    parameter int SRC_DATA_W = 64,  // 
+    parameter int SRC_ADDR_W = 24,  //
+    parameter int DST_DATA_W = 128, //
+    parameter int DST_ADDR_W = 26,  //
+    // FIFO Parameters              //--------------------------------------------------
+    parameter int FIFO_DEPTH = 8,   // Depth of the FIFO.
+    parameter bit SYNC_READ  = 1'd1 // This is a not in transparrent ram, it takes a clock to see the data.
+)  (//------------------------------//--------------------------------------------------
+    //
+    //------------------------------//--------------------------------------------------
     input  wire                     i_src_clk,
     input  wire                     i_src_rst_n,
     input  wire [SRC_ADDR_W-1:0]    i_src_address,
@@ -21,7 +27,9 @@ module ddr_local_async_bridge
     output wire                     o_src_ready,
     output wire [SRC_DATA_W-1:0]    o_src_readdata,
     output wire                     o_src_readdatavalid,
-
+    //------------------------------//--------------------------------------------------
+    //
+    //------------------------------//--------------------------------------------------
     input  wire                     i_dst_clk,
     input  wire                     i_dst_rst_n,
     output reg  [DST_ADDR_W-1:0]    o_dst_address,
@@ -108,8 +116,8 @@ module ddr_local_async_bridge
     fifo_asynchronous
     #(
         .D         ( REQ_W ),
-        .N         ( FIFO_DEPTH ),
-        .SYNC_READ ( 1'b1 )
+        .N         ( FIFO_DEPTH )
+        // .SYNC_READ ( 1'b1 )
     )
     u_req_fifo
     (
@@ -132,25 +140,12 @@ module ddr_local_async_bridge
         .o_rdat  ( req_fifo_rdat ),
         .o_empty ( req_fifo_empty )
     );
-
-    // CDC Fix #3: SYNC_READ changed from 0 to 1.  A combinational read output
-    //   (SYNC_READ=0) driven from the read-pointer address in i_src_clk domain
-    //   is functionally safe but formal CDC tools flag the memory-output path.
-    //   SYNC_READ=1 registers o_rdat on i_rclk; o_src_readdatavalid is delayed
-    //   by one cycle via rsp_valid_r to match.
-    //
-    // CDC Fix #4: Only the lower SRC_DATA_W bits of the DST_DATA_W-wide DDR
-    //   read data are forwarded.  The Altera ALTMEMPHY returns DST_DATA_W=128
-    //   bits per transaction (two 64-bit DDR beats).  Callers must align
-    //   requests to 64-bit boundaries within the lower half of each 128-bit
-    //   DDR word.  Upper bits [DST_DATA_W-1:SRC_DATA_W] are intentionally
-    //   discarded here; a full-width bridge would require DST_DATA_W-wide
-    //   response storage and address-bit muxing at the source interface.
+    // THIS  IS WRONG NEED TO ADD SYNC_READ
     fifo_asynchronous
     #(
         .D         ( SRC_DATA_W ),
-        .N         ( FIFO_DEPTH ),
-        .SYNC_READ ( 1'b1 )       // registered output; see CDC Fix #3 above
+        .N         ( FIFO_DEPTH )
+       // .SYNC_READ ( 1'b1 )       // registered output; see CDC Fix #3 above
     )
     u_rsp_fifo
     (

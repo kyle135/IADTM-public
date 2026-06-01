@@ -31,12 +31,8 @@ export XELAB := $(XILINX_VIVADO_BIN)/xelab
 export XSIM  := $(XILINX_VIVADO_BIN)/xsim
 
 #----------------------------------------------------------------------------------------
-# ModelSim Pro / QuestaSim Pro (Microchip Libero SoC 2025.1)
-# Interim: pointing at the WSL-mounted Windows install at /mnt/c/Microchip.
-# The win64 binaries are native Windows .exe's; bash/make can invoke them
-# directly under WSL2 via the binfmt interop layer.
+# Mentor Graphics Questa Simulator
 #----------------------------------------------------------------------------------------
-export LIBERO_HOME      := /mnt/c/Microchip/Libero_SoC_2025.1
 export QUESTA_HOME      := /mnt/c/questasim64_2021.1/
 export QUESTA_HOME_BIN  := $(QUESTA_HOME)/win64
 export PATH             := $(PATH):$(QUESTA_HOME_BIN)
