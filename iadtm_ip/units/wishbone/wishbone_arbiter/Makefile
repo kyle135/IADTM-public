@@ -7,6 +7,7 @@ UNIT_NAME  := wishbone_arbiter
 # TB module is wishbone_arbiter_tb in hvl/wishbone_arbiter_tb.sv; DUT module
 # in hdl/wishbone_arbiter.sv is declared as `arbiter` (legacy name).
 TOP_NAME   := wishbone_arbiter
+ORFS_TOP   := arbiter
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

@@ -731,6 +731,14 @@ ORFS_ABC_FLAGS    := $(if $(filter 1,$(ORFS_ABC_FAST)),-fast,)
 #              before including tools.mk.
 ORFS_FRONTEND ?= verilog
 
+# Synthesis top: default to the DUT (UNIT_NAME), not the UVM testbench (TOP_NAME).
+# Override with ORFS_TOP := <module_name> in a unit Makefile when UNIT_NAME does
+# not match the synthesisable top (e.g., IP-level Makefiles, legacy module names).
+ORFS_TOP      ?= $(UNIT_NAME)
+# Source files for synthesis: strip UVM/HVL packages and testbench tops that
+# Yosys cannot elaborate (they import uvm_pkg and have relative .svh includes).
+ORFS_HDL_FILES = $(filter-out %_hvl_pkg.sv %_tb.sv,$(VERILOG_HDL_FILES))
+
 .orfs.synth.timestamp: display_design_information
 	@if [ -z "$(ORFS_LIBERTY)" ]; then \
 		echo "[orfs_synth] ERROR: no .lib found under $(ORFS_PLATFORM_DIR)/lib" 1>&2; \
@@ -742,13 +750,14 @@ ORFS_FRONTEND ?= verilog
 	@echo "[orfs_synth] YOSYS    = $(YOSYS)"
 	@echo "[orfs_synth] FRONTEND = $(ORFS_FRONTEND)"
 	@echo "[orfs_synth] PRESERVE_MEMORIES = $(ORFS_PRESERVE_MEMORIES)"
-	$(foreach top, $(TOPS), \
+	@echo "[orfs_synth] ORFS_TOP = $(ORFS_TOP)"
+	$(foreach top, $(ORFS_TOP), \
 		$(YOSYS) \
 			-q \
 			$(if $(filter slang,$(ORFS_FRONTEND)),\
 			-p "plugin -i slang" \
-			-p "read_slang --top $(top) --single-unit -j $(shell nproc) $(ORFS_SLANG_OPTS) $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)",\
-			-p "read_verilog -sv $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)") \
+			-p "read_slang --top $(top) --single-unit -j $(shell nproc) $(ORFS_SLANG_OPTS) $(addprefix -I,$(VERILOG_INCLUDE)) $(ORFS_HDL_FILES)",\
+			-p "read_verilog -sv $(addprefix -I,$(VERILOG_INCLUDE)) $(ORFS_HDL_FILES)") \
 			-p "hierarchy -check -top $(top)" \
 			$(if $(filter 1,$(ORFS_PRESERVE_MEMORIES)),\
 			-p "synth -top $(top) -flatten -run :fine" \

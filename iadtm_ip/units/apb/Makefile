@@ -21,6 +21,8 @@ IADTM_IP_DIRECTORY	    := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../..)
 IP_NAME                 := apb
 UNIT_NAME               := apb
 TOP_NAME                := apb
+ORFS_FRONTEND           := slang
+ORFS_TOP                := apb_memory_interface
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk
 
