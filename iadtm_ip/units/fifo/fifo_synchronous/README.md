@@ -160,15 +160,15 @@ Independent write and read ports with registered read output (1-cycle latency).
 
 ```mermaid
 graph TD
-    TB["synchronous_fifo_uvm_tb"]
-    TB --> INTF["synchronous_fifo_interface"]
+    TB["fifo_synchronous_uvm_tb"]
+    TB --> INTF["fifo_synchronous_interface"]
     TB --> DUT["SynchronousFIFO\n(DUT)"]
-    TB --> UVM["run_test\n(synchronous_fifo_test)"]
+    TB --> UVM["run_test\n(fifo_synchronous_test)"]
 
-    UVM --> ENV["synchronous_fifo_environment"]
-    ENV --> WR_AGT["synchronous_fifo_write_agent"]
-    ENV --> RD_AGT["synchronous_fifo_read_agent"]
-    ENV --> SCB["synchronous_fifo_score_board"]
+    UVM --> ENV["fifo_synchronous_environment"]
+    ENV --> WR_AGT["fifo_synchronous_write_agent"]
+    ENV --> RD_AGT["fifo_synchronous_read_agent"]
+    ENV --> SCB["fifo_synchronous_score_board"]
 
     WR_AGT --> WR_SQR["WriteSequencer"]
     WR_AGT --> WR_DRV["WriteDriver\n(wena/wdat)"]
@@ -186,34 +186,34 @@ graph TD
 
 ```
 hvl/
-├── synchronous_fifo_uvm_tb.sv                     (UVM TB top module)
+├── fifo_synchronous_uvm_tb.sv                     (UVM TB top module)
 ├── fifo_synchronous_hdl_pkg.sv                      (Package — dependency-ordered includes)
 ├── Interface/src/
-│   └── synchronous_fifo_interface.sv                (SV interface — compiled separately)
+│   └── fifo_synchronous_interface.sv                (SV interface — compiled separately)
 ├── Config/src/
-│   └── synchronous_fifo_config.svh
+│   └── fifo_synchronous_config.svh
 ├── SequenceItems/src/
-│   ├── synchronous_fifo_write_sequence_item.svh
-│   └── synchronous_fifo_read_sequence_item.svh
+│   ├── fifo_synchronous_write_sequence_item.svh
+│   └── fifo_synchronous_read_sequence_item.svh
 ├── Sequence/src/
-│   └── synchronous_fifo_sequence.svh
+│   └── fifo_synchronous_sequence.svh
 ├── Sequencer/src/
-│   └── synchronous_fifo_sequencer.svh
+│   └── fifo_synchronous_sequencer.svh
 ├── Driver/src/
-│   ├── synchronous_fifo_write_driver.svh             (Drives wena/wdat)
-│   └── synchronous_fifo_read_driver.svh              (Drives rena backpressure)
+│   ├── fifo_synchronous_write_driver.svh             (Drives wena/wdat)
+│   └── fifo_synchronous_read_driver.svh              (Drives rena backpressure)
 ├── Monitor/src/
-│   ├── synchronous_fifo_write_monitor.svh            (Captures FIFO writes)
-│   └── synchronous_fifo_read_monitor.svh             (Captures FIFO reads w/ 1-cycle latency)
+│   ├── fifo_synchronous_write_monitor.svh            (Captures FIFO writes)
+│   └── fifo_synchronous_read_monitor.svh             (Captures FIFO reads w/ 1-cycle latency)
 ├── Agent/src/
-│   ├── synchronous_fifo_write_agent.svh
-│   └── synchronous_fifo_read_agent.svh
+│   ├── fifo_synchronous_write_agent.svh
+│   └── fifo_synchronous_read_agent.svh
 ├── ScoreBoard/src/
-│   └── synchronous_fifo_score_board.svh
+│   └── fifo_synchronous_score_board.svh
 ├── Environment/src/
-│   └── synchronous_fifo_environment.svh
+│   └── fifo_synchronous_environment.svh
 └── Test/src/
-    └── synchronous_fifo_test.svh
+    └── fifo_synchronous_test.svh
 ```
 
 ### Test Phases
