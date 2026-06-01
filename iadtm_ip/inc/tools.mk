@@ -227,7 +227,7 @@ VERILATOR_UVM_SMOKE_USE_GDB ?= 0
 # ORFS's env.sh also prepends dependencies/bin/yosys (for python3.11), and
 # that one wins `which yosys` but lacks slang — so we probe the install path
 # explicitly rather than relying on PATH ordering.
-ORFS_ROOT ?= /NAS/tools/openroad
+ORFS_ROOT ?= /NAS/tools/openroad/OpenROAD-flow-scripts
 export OPENROAD := $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad)
 _ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
 ifneq ($(_ORFS_YOSYS),)
@@ -692,7 +692,7 @@ verilator_uvm_smoke_stable:
 #
 # Override ORFS_PLATFORM to retarget:
 #   sky130hd, nangate45, asap7, gf180, ihp-sg13g2
-ORFS_ROOT         ?= /NAS/tools/openroad
+ORFS_ROOT         ?= /NAS/tools/openroad/OpenROAD-flow-scripts
 ORFS_PLATFORM     ?= sky130hd
 ORFS_PLATFORM_DIR := $(ORFS_ROOT)/flow/platforms/$(ORFS_PLATFORM)
 # Pick the typical-corner .lib by convention (tt_* for sky130, *typical* for nangate45).
