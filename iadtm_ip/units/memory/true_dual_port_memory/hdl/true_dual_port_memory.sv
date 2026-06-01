@@ -95,31 +95,35 @@ module true_dual_port_memory
         .width_b        ( D                 ), // Port B data width in bits
         .widthad_b      ( A                 ), // Port B address width in bits
         .numwords_b     ( N                 ), // Number of words in Port B
-        .outdata_reg_a  ( "REGISTERED"      ), // Port A read data output register (for timing closure; adds one cycle read latency)
-        .outdata_reg_b  ( "REGISTERED"      )) // Port B read data output register
+        .read_during_write_mode_port_a ( "OLD_DATA" ), // READ_FIRST on port A
+        .read_during_write_mode_port_b ( "OLD_DATA" ), // READ_FIRST on port B
+        .outdata_aclr_a ( "NONE"           ), // Keep output reset in HDL, not via primitive async clear
+        .outdata_aclr_b ( "NONE"           ), // Keep output reset in HDL, not via primitive async clear
+        .outdata_reg_a  ( REGISTERED ? "CLOCK0" : "UNREGISTERED" ), // Port A registered output uses CLOCK0 in Quartus
+        .outdata_reg_b  ( REGISTERED ? "CLOCK1" : "UNREGISTERED" )) // Port B registered output uses CLOCK1 in Quartus
     ram_inst                                   //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Port A                              // Direction, Size & Descriptions
         //-------------------------------------//----------------------------------------
         .clock0         ( i_aclk            ), // [I][1] Port A clock
         .address_a      ( i_aadr            ), // [I][A] Port A address
-        .wren_a         ( i_awena           ), // [I][1] Port A write enable
+        .wren_a         ( i_aena & i_awena  ), // [I][1] Port A write enable (qualified by port enable)
         .data_a         ( i_awdat           ), // [I][D] Port A write data
         .q_a            ( o_ardat           ), // [O][D] Port A read data
         .aclr0          ( 1'b0              ), // [I][1] Port A asynchronous clear (not used; read data reset is handled in HDL)
-        .byteena_a      ( 1'b1              ), // [I][1] Port A byte enable (not used; per-byte write strobes are handled in HDL)
-        .rden_a         (1'b1               ), // [I][1] Port A read enable (always enabled; gated by i_aena in HDL)
+        .byteena_a      ( 1'b1              ), // [I][1] Port A byte enable (always enabled)
+        .rden_a         ( i_aena            ), // [I][1] Port A read enable
         //-------------------------------------//----------------------------------------
         // Port B                              // Direction, Size & Descriptions
         //-------------------------------------//----------------------------------------
         .clock1         ( i_bclk            ), // [I][1] Port B clock
         .address_b      ( i_badr            ), // [I][A] Port B address
-        .wren_b         ( i_bwena           ), // [I][1] Port B write enable
+        .wren_b         ( i_bena & i_bwena  ), // [I][1] Port B write enable (qualified by port enable)
         .data_b         ( i_bwdat           ), // [I][D] Port B write data
         .q_b            ( o_brdat           ), // [O][D] Port B read data
         .aclr1          ( 1'b0              ), // [I][1] Port B asynchronous clear (not used; read data reset is handled in HDL)
-        .byteena_b      ( 1'b1              ), // [I][1] Port B byte enable (not used; per-byte write strobes are handled in HDL)
-        .rden_b         ( 1'b1              ));// [I][1] Port B read enable (always enabled; gated by i_bena in HDL)
+        .byteena_b      ( 1'b1              ), // [I][1] Port B byte enable (always enabled)
+        .rden_b         ( i_bena            ));// [I][1] Port B read enable
 
 `elsif XILINX_DUAL_PORT_RAM
     // Instantiate Xilinx RAMB18E1 or similar here

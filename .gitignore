@@ -1,5 +1,7 @@
-IP/CPU/MIPS32_1/units/ALU/ALUCModel.so
-IP/CPU/MIPS32_1/units/ALU/ALUCModel.o
+# Never commit local Wordpress content dumps/artifacts (both casings exist)
+/wordpress/
+/Wordpress/
+
 transcript
 .cnxerr
 qmegawiz_errors_log.txt
@@ -76,3 +78,4 @@ obj_dir_*/
 *.vcd.fst
 *.fst
 *.gtkw.bak
+
