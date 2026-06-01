@@ -161,7 +161,7 @@ module apb_memory
         //------------------------------//-------------------------------------
         .D             ( D             ), // Data path width in bits.
         .N             ( N             ), // Number of elements in the RAM (must be a power of two).
-        .SYNC_READ     ( 1'b0          ), // Combinational read to match the existing APB FSM skeleton.
+        .REGISTERED    ( 1'b0          ), // Combinational read to match the existing APB FSM skeleton.
         .MEM_INIT_FILE ( MEMINIT_FILE  )) // Optional memory initialization file.
     u_simple_dual_port_memory           //-------------------------------------
     (   //------------------------------//-------------------------------------

@@ -10,6 +10,9 @@ TOP_NAME   := mips32_1x2
 # the slang frontend (the native verilog frontend chokes on its newer SV
 # constructs); reuse that here too.
 ORFS_FRONTEND := slang
+# Define SYNTHESIS so the `ifndef SYNTHESIS guard in boot_rom_ahb.sv suppresses
+# $readmemh (unsupported by Yosys) during synthesis while simulation still works.
+ORFS_SLANG_OPTS := -D SYNTHESIS
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
