@@ -11,7 +11,7 @@ module fifo_synchronous
     //----------------------------------//--------------------------------------------------
     parameter int       D = 32,         // Data bus width in bits
     parameter int       N = 1024,       // Number of elements (must be power of 2)
-    parameter bit       SYNC_READ = 1'b1// 0 = combinational read, 1 = registered read
+    parameter bit       REGISTERED = 1'b1 // 1 = registered (1-cycle) read; 0 = combinational read
 )  (//----------------------------------//--------------------------------------------------
     // Global Signals                   // Descriptions
     //----------------------------------//--------------------------------------------------
@@ -79,7 +79,7 @@ module fifo_synchronous
     simple_dual_port_memory
     #(  .D              ( D              ),
         .N              ( N              ),
-        .SYNC_READ      ( SYNC_READ      ))
+        .REGISTERED     ( REGISTERED     ))
     u_simple_dual_port_memory
     (   .i_clk          ( i_clk          ),
         .i_wadr         ( wptr[A-1:0]    ),
