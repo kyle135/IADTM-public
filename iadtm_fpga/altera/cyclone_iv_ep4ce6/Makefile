@@ -1,0 +1,68 @@
+PROJECT     := fpga_top
+PROJECT_DIR := .
+QUARTUS     ?= /NAS/tools/intel/altera/18.0/quartus/bin
+
+QUARTUS_MAP := $(QUARTUS)/quartus_map
+QUARTUS_FIT := $(QUARTUS)/quartus_fit
+QUARTUS_ASM := $(QUARTUS)/quartus_asm
+QUARTUS_STA := $(QUARTUS)/quartus_sta
+QUARTUS_PGM := $(QUARTUS)/quartus_pgm
+
+CABLE       ?= USB-Blaster [5-2]
+SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
+
+PROJECT_FILE := $(PROJECT).qpf
+
+.PHONY: all build synth fit asm sta bit program clean help
+
+all: bit
+
+build: bit
+
+synth: $(PROJECT_FILE)
+	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+
+fit: $(PROJECT_FILE)
+	$(QUARTUS_FIT) --read_settings_files=off --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+
+asm: $(PROJECT_FILE)
+	$(QUARTUS_ASM) --read_settings_files=off --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+
+sta: $(PROJECT_FILE)
+	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+
+bit: $(PROJECT_FILE)
+	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	$(QUARTUS_FIT) --read_settings_files=off --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	$(QUARTUS_ASM) --read_settings_files=off --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+
+program: $(SOF_FILE)
+	$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG \
+	    --operation="p;$(SOF_FILE)"
+
+clean:
+	rm -rf $(PROJECT_DIR)/db
+	rm -rf $(PROJECT_DIR)/incremental_db
+	rm -rf $(PROJECT_DIR)/output_files
+	rm -f  $(PROJECT_DIR)/*.rpt
+	rm -f  $(PROJECT_DIR)/*.smsg
+
+help:
+	@printf '%s\n' \
+	  'Targets:' \
+	  '  make synth  - run Analysis & Synthesis (quartus_map)' \
+	  '  make fit    - run Fitter / place-and-route (quartus_fit)' \
+	  '  make asm    - run Assembler / generate .sof (quartus_asm)' \
+	  '  make sta    - run Static Timing Analysis (quartus_sta)' \
+	  '  make bit    - full compile: synth -> fit -> asm -> sta' \
+	  '  make clean  - remove Quartus-generated build artifacts' \
+	  '' \
+	  'Variables:' \
+	  '  QUARTUS=/path/to/quartus/bin'
