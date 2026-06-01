@@ -4,6 +4,10 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := fifo
 UNIT_NAME  := fifo_asynchronous
+# Memory is inferred inside true_dual_port_memory; keep it as a primitive
+# rather than letting OpenROAD expand every bit to a flip-flop.
+ORFS_PRESERVE_MEMORIES := 1
+ORFS_FRONTEND          := slang
 # TB module is fifo_asynchronous_uvm_tb in hvl/fifo_asynchronous_uvm_tb.sv;
 # DUT remains fifo_asynchronous (instantiated by the TB).
 TOP_NAME   := fifo_asynchronous_uvm
