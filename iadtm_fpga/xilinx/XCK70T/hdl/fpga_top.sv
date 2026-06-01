@@ -66,9 +66,9 @@ module fpga_top
     //--------------------------------------//-------------------------------------------
     // input  wire        sfp_refclk_p,         // 156.25 MHz (H6)
     // input  wire        sfp_refclk_n,         //             (H5)
-    // input  wire [ 3:0] sfp_rxp,
-    // input  wire [ 3:0] sfp_rxn,
-    // output wire [ 3:0] sfp_txp,
+    // input  wire [ 3:0] sfp_rxp,              /
+    // input  wire [ 3:0] sfp_rxn,              //
+    // output wire [ 3:0] sfp_txp,              //
     // output wire [ 3:0] sfp_txn,
     // SFP cage control — upper cage
     // input  wire        sfp_upper_tx_fault,   // A9
@@ -97,7 +97,7 @@ module fpga_top
 );
 
     //-----------------------------------------------------------------------------------
-    // Internal Signals — Clocks
+    // Internal Signals
     //-----------------------------------------------------------------------------------
     // Buffered clocks                      //-------------------------------------------
     wire        clk_50m;                    // 50 MHz buffered
@@ -143,7 +143,7 @@ module fpga_top
     // Configuration interface signals      //-------------------------------------------
     wire         pcie_cfg_interrupt;        // To GTX Quad 116 cfg_interrupt
     wire         pcie_cfg_interrupt_rdy;    // From GTX Quad 116 cfg_interrupt_rdy
-    // BAR0 loopback ↔ ddr_arb interconnect  //-------------------------------------------
+    // BAR0 loopback <-> ddr_arb            //-------------------------------------------
     wire [ 63:0] bar0_fwd_tdata;            // non-BAR0 TLP data forwarded to ddr_arb
     wire [  7:0] bar0_fwd_tkeep;            // non-BAR0 TLP byte enables
     wire         bar0_fwd_tvalid;           // non-BAR0 TLP valid
@@ -154,109 +154,91 @@ module fpga_top
     wire         bar0_ddr_tx_tvalid;        // ddr_arb CplD valid
     wire         bar0_ddr_tx_tready;        // loopback TX backpressure to ddr_arb
     wire         bar0_ddr_tx_tlast;         // ddr_arb CplD last beat
-    // PCIe AXI-S CDC — async FIFO bridge wires
-    // RX: bar0_lb (pcie_user_clk) → ddr_arb (cpu_clk) via u_pcie_rx_cdc
+    // PCIe AXI-S CDC                       //-------------------------------------------
     wire        pcie_rx_fifo_full;          // FIFO full   (pcie_user_clk) → bar0_fwd_tready
     wire        pcie_rx_fifo_empty;         // FIFO empty  (cpu_clk)
     wire [72:0] pcie_rx_fifo_rdat;          // FIFO read data {tdata[63:0], tkeep[7:0], tlast}
-    wire [63:0] cdc_rx_tdata;              // cpu_clk RX data
-    wire [ 7:0] cdc_rx_tkeep;              // cpu_clk RX byte enables
-    wire        cdc_rx_tvalid;             // cpu_clk RX valid (= ~pcie_rx_fifo_empty)
-    wire        cdc_rx_tready;             // cpu_clk RX ready (from ddr_arb)
-    wire        cdc_rx_tlast;              // cpu_clk RX last beat
-    // TX: ddr_arb (cpu_clk) → bar0_lb (pcie_user_clk) via u_pcie_tx_cdc
+    wire [63:0] cdc_rx_tdata;               // cpu_clk RX data
+    wire [ 7:0] cdc_rx_tkeep;               // cpu_clk RX byte enables
+    wire        cdc_rx_tvalid;              // cpu_clk RX valid (= ~pcie_rx_fifo_empty)
+    wire        cdc_rx_tready;              // cpu_clk RX ready (from ddr_arb)
+    wire        cdc_rx_tlast;               // cpu_clk RX last beat
+    // TX: ddr_arb (cpu_clk) -> bar0_lb     //-------------------------------------------
     wire        pcie_tx_fifo_full;          // FIFO full   (cpu_clk) → bar0_ddr_tx_tready
     wire        pcie_tx_fifo_empty;         // FIFO empty  (pcie_user_clk)
     wire [72:0] pcie_tx_fifo_rdat;          // FIFO read data {tdata[63:0], tkeep[7:0], tlast}
-    wire [63:0] cdc_tx_tdata;              // pcie_user_clk TX data
-    wire [ 7:0] cdc_tx_tkeep;              // pcie_user_clk TX byte enables
-    wire        cdc_tx_tvalid;             // pcie_user_clk TX valid (= ~pcie_tx_fifo_empty)
-    wire        cdc_tx_tready;             // pcie_user_clk TX ready (from bar0_lb)
-    wire        cdc_tx_tlast;              // pcie_user_clk TX last beat
+    wire [63:0] cdc_tx_tdata;               // pcie_user_clk TX data
+    wire [ 7:0] cdc_tx_tkeep;               // pcie_user_clk TX byte enables
+    wire        cdc_tx_tvalid;              // pcie_user_clk TX valid (= ~pcie_tx_fifo_empty)
+    wire        cdc_tx_tready;              // pcie_user_clk TX ready (from bar0_lb)
+    wire        cdc_tx_tlast;               // pcie_user_clk TX last beat
     // Internal Signals — SFP               //-------------------------------------------
     wire        sfp_track_data;             // All lanes locked & matched
     wire [  1:0] sfp_led_r;                 // From GTX example: ~LOS
     wire [  1:0] sfp_led_g;                 // From GTX example: track status
     // Heartbeat                            //-------------------------------------------
     reg  [ 26:0] heartbeat_cnt = 0;         // ~0.75 Hz heartbeat for LED status
-    //-----------------------------------------------------------------------------------
-    // Internal Signals — CPU Complex (mips32_1x2, 2 cores)
-    //-----------------------------------------------------------------------------------
+    // CPU Complex (mips32_1x2, 2 cores)    //-------------------------------------------
     wire        cpu_clk;                    // CPU clock (MMCM 100 MHz, independent of MIG)
     wire        cpu_rstn;                   // CPU reset, active low
-    // CPU MMCM (100 MHz, independent of MIG ui_clk) //-----------------------------------
-    wire        cpu_mmcm_clkfb;            // MMCM feedback path
-    wire        cpu_mmcm_clkout0;          // MMCM raw 100 MHz output (pre-BUFG)
-    wire        cpu_mmcm_clk;              // 100 MHz buffered CPU clock
-    wire        cpu_mmcm_locked;           // MMCM PLL lock indicator
-    reg  [ 1:0] cpu_rstn_sync = 2'b00;    // 2-FF reset deassertion synchronizer (cpu_mmcm_clk domain)
+    // CPU MMCM                             //-------------------------------------------
+    wire        cpu_mmcm_clkfb;             // MMCM feedback path
+    wire        cpu_mmcm_clkout0;           // MMCM raw 100 MHz output (pre-BUFG)
+    wire        cpu_mmcm_clk;               // 100 MHz buffered CPU clock
+    wire        cpu_mmcm_locked;            // MMCM PLL lock indicator
+    reg  [ 1:0] cpu_rstn_sync = 2'b00;      // 2-FF reset deassertion synchronizer (cpu_mmcm_clk domain)
     // Instruction-bus AHB master           //-------------------------------------------
-    wire        cpu_i_HSEL;
-    wire        cpu_i_HWRITE;
-    wire [ 1:0] cpu_i_HTRANS;
-    wire [ 2:0] cpu_i_HSIZE;
-    wire [ 3:0] cpu_i_HPROT;
-    wire [31:0] cpu_i_HADDR;
-    wire [31:0] cpu_i_HWDATA;
-    wire [31:0] cpu_i_HRDATA;
-    wire        cpu_i_HREADY;
+    wire        cpu_i_HSEL;                 // HSEL=1 for selected slave, 0 for not selected
+    wire        cpu_i_HWRITE;               // HWRITE=1 for write, 0 for read
+    wire [ 1:0] cpu_i_HTRANS;               // HTRANS[1:0] = 00 IDLE, 01 BUSY, 10 NONSEQ, 11 SEQ
+    wire [ 2:0] cpu_i_HSIZE;                // HSIZE[2:0] = 000=8-bit, 001=16-bit, 010=32-bit, etc. (byte-addressed)
+    wire [ 3:0] cpu_i_HPROT;                // HPROT[3] = 1 for privileged access, 0 for user access (not used in this design, tied to 0)
+    wire [31:0] cpu_i_HADDR;                // HADDR[31:0] byte address
+    wire [31:0] cpu_i_HWDATA;               // HWDATA[31:0] write data (from CPU to slave)
+    wire [31:0] cpu_i_HRDATA;               // HRDATA[31:0] read data (from slave to CPU)
+    wire        cpu_i_HREADY;               // HREADY=1 indicates previous transfer complete and bus ready for next transfer
     // Data DDR AHB master                  //-------------------------------------------
-    wire        cpu_d_HSEL;
-    wire        cpu_d_HWRITE;
-    wire [ 1:0] cpu_d_HTRANS;
-    wire [ 2:0] cpu_d_HSIZE;
-    wire [31:0] cpu_d_HADDR;
-    wire [31:0] cpu_d_HWDATA;
-    wire [31:0] cpu_d_HRDATA;
-    wire        cpu_d_HREADY;
+    wire        cpu_d_HSEL;                 // HSEL=1 for selected slave, 0 for not selected
+    wire        cpu_d_HWRITE;               // HWRITE=1 for write, 0 for read
+    wire [ 1:0] cpu_d_HTRANS;               // HTRANS[1:0] = 00 IDLE, 01 BUSY, 10 NONSEQ, 11 SEQ
+    wire [ 2:0] cpu_d_HSIZE;                // HSIZE[2:0] = 000=8-bit, 001=16-bit, 010=32-bit, etc. (byte-addressed)
+    wire [31:0] cpu_d_HADDR;                // HADDR[31:0] byte address
+    wire [31:0] cpu_d_HWDATA;               // HWDATA[31:0] write data (from CPU to slave)
+    wire [31:0] cpu_d_HRDATA;               // HRDATA[31:0] read data (from slave to CPU)
+    wire        cpu_d_HREADY;               // HREADY=1 indicates previous transfer complete and bus ready for next transfer
     // Peripheral AHB master                //-------------------------------------------
-    wire        cpu_p_HSEL;
-    wire        cpu_p_HWRITE;
-    wire [ 1:0] cpu_p_HTRANS;
-    wire [ 2:0] cpu_p_HSIZE;
-    wire [31:0] cpu_p_HADDR;
-    wire [31:0] cpu_p_HWDATA;
-    wire [31:0] cpu_p_HRDATA;
-    wire        cpu_p_HREADY;
-    // Peripheral external I/O
-    wire [31:0] gpio_out;                       // GPIO output data (unrouted)
-    wire [31:0] gpio_oe;                        // GPIO output enable (unrouted)
-    wire [31:0] gpio_in;                        // GPIO input data
-    wire        timer0_irq;                     // Timer0 interrupt → cpu_irq → CPU CP0
-    wire        uart0_irq;                      // UART0 RX interrupt → cpu_irq → CPU CP0
-    wire [  5:0] cpu_irq;                       // hw_irq bus from periph_top to mips32_1x2
-    assign gpio_in = {31'd0, sw1};              // gpio_in[0] = sw1 (D19); read via periph_top GPIO offset 0x08
-    // uart0_txd and uart0_rxd are top-level ports — see port list above
+    wire        cpu_p_HSEL;                 // HSEL=1 for selected slave, 0 for not selected
+    wire        cpu_p_HWRITE;               // HWRITE=1 for write, 0 for read
+    wire [ 1:0] cpu_p_HTRANS;               // HTRANS[1:0] = 00 IDLE, 01 BUSY, 10 NONSEQ, 11 SEQ
+    wire [ 2:0] cpu_p_HSIZE;                // HSIZE[2:0] = 000=8-bit, 001=16-bit, 010=32-bit, etc. (byte-addressed)
+    wire [31:0] cpu_p_HADDR;                // HADDR[31:0] byte address
+    wire [31:0] cpu_p_HWDATA;               // HWDATA[31:0] write data (from CPU to slave)
+    wire [31:0] cpu_p_HRDATA;               // HRDATA[31:0] read data (from slave to CPU)
+    wire        cpu_p_HREADY;               // HREADY=1 indicates previous transfer complete and bus ready for next transfer
+    // Peripheral external I/O              //-------------------------------------------
+    wire [31:0] gpio_out;                   // GPIO output data (unrouted)
+    wire [31:0] gpio_oe;                    // GPIO output enable (unrouted)
+    wire [31:0] gpio_in;                    // GPIO input data
+    wire        timer0_irq;                 // Timer0 interrupt → cpu_irq → CPU CP0
+    wire        uart0_irq;                  // UART0 RX interrupt → cpu_irq → CPU CP0
+    wire [  5:0] cpu_irq;                   // hw_irq bus from periph_top to mips32_1x2
+    // Instruction-bus Boot ROM mux         //-------------------------------------------
+    wire [31:0] ddr_instr_HRDATA;           // DDR arbiter instruction read data
+    wire        ddr_instr_HREADY;           // DDR arbiter instruction ready
+    wire [31:0] boot_instr_HRDATA;          // Boot ROM instruction read data
+    wire        i_boot_live;                // Address phase: boot ROM selected
+    reg         i_boot_dp = 1'b0;           // Data phase:   boot ROM was selected
+    // PCIe reset synchronizer              //-------------------------------------------
+    reg  [1:0] pcie_rstn_sync = 2'b00;      // 2-FF synchronizer for PCIe reset, in pcie_user_clk domain
+    wire pcie_rstn;                         // Synchronized active-low reset for PCIe user logic (deasserted after 2 cycles in pcie_user_clk domain)
 
-    //-----------------------------------------------------------------------------------
-    // Instruction-bus Boot ROM mux
-    //   Accesses to 0x1FC0_0000..0x1FC0_FFFF → boot_rom_ahb (single-cycle, HREADY=1)
-    //   All other instruction fetches        → ddr_arb Port 0 (DDR)
-    //-----------------------------------------------------------------------------------
-    wire [31:0] ddr_instr_HRDATA;               // DDR arbiter instruction read data
-    wire        ddr_instr_HREADY;               // DDR arbiter instruction ready
-    wire [31:0] boot_instr_HRDATA;              // Boot ROM instruction read data
-    wire        i_boot_live;                    // Address phase: boot ROM selected
-    reg         i_boot_dp = 1'b0;              // Data phase:   boot ROM was selected
-    assign i_boot_live = cpu_i_HSEL && cpu_i_HTRANS[1] && (cpu_i_HADDR[31:16] == 16'h1FC0);
-    always @(posedge cpu_clk or negedge cpu_rstn) begin
-        if (!cpu_rstn)         i_boot_dp <= 1'b0;
-        else if (cpu_i_HREADY) i_boot_dp <= i_boot_live;
-    end
-    assign cpu_i_HRDATA = i_boot_dp ? boot_instr_HRDATA : ddr_instr_HRDATA;
-    assign cpu_i_HREADY = i_boot_dp ? 1'b1              : ddr_instr_HREADY;
+    reg [26:0] ddr_calib_wdog = 27'd0;
+    reg        ddr_calib_fail_r = 1'b0;
 
-    //-----------------------------------------------------------------------------------
-    // PCIe clock-domain reset synchronizer (2-FF, synchronised to pcie_user_clk)
-    // CDC: pcie_user_reset (async assert, async deassert from PCIe IP)
-    //      → pcie_rstn_sync → pcie_rstn (synchronous deassert in pcie_user_clk domain)
-    //-----------------------------------------------------------------------------------
-    reg  [1:0] pcie_rstn_sync = 2'b00;
-    always @(posedge pcie_user_clk or posedge pcie_user_reset) begin
-        if (pcie_user_reset) pcie_rstn_sync <= 2'b00;
-        else                 pcie_rstn_sync <= {pcie_rstn_sync[0], 1'b1};
-    end
-    wire pcie_rstn = pcie_rstn_sync[1];         // Synchronised active-low PCIe reset
+
+
+
+    
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -282,7 +264,11 @@ module fpga_top
     assign led_red2    = ~sfp_track_data;           // red2    (E17) SFP track data
     assign led_yellow2 = ~heartbeat_cnt[26];        // yellow2 (E18) Heartbeat
 
-
+    assign gpio_in = {31'd0, sw1};              // gpio_in[0] = sw1 (D19); read via periph_top GPIO offset 0x08
+    assign i_boot_live = cpu_i_HSEL && cpu_i_HTRANS[1] && (cpu_i_HADDR[31:16] == 16'h1FC0);
+    assign cpu_i_HRDATA = i_boot_dp ? boot_instr_HRDATA : ddr_instr_HRDATA;
+    assign cpu_i_HREADY = i_boot_dp ? 1'b1              : ddr_instr_HREADY;
+    assign pcie_rstn = pcie_rstn_sync[1];         // Synchronised active-low PCIe reset
     // CPU clock / reset — MMCM-derived 100 MHz, independent of MIG ui_clk //------------
     // cpu_rstn asserts asynchronously when MMCM loses lock; deasserts synchronously
     // (2-FF) after MMCM re-locks AND MIG calibration is complete.
@@ -294,6 +280,12 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
+    // PCIe clock-domain reset synchronizer    
+    always @(posedge pcie_user_clk or posedge pcie_user_reset) begin
+        if (pcie_user_reset) pcie_rstn_sync <= 2'b00;
+        else                 pcie_rstn_sync <= {pcie_rstn_sync[0], 1'b1};
+    end
+
     // Heartbeat counter — runs in cpu_mmcm_clk domain (100 MHz).
     // Resets asynchronously when MMCM loses lock (~1.34 s rollover at 100 MHz).
     always @(posedge cpu_mmcm_clk or negedge cpu_mmcm_locked) begin
@@ -301,6 +293,11 @@ module fpga_top
             heartbeat_cnt <= 27'd0;
         else
             heartbeat_cnt <= heartbeat_cnt + 27'd1;
+    end
+
+    always @(posedge cpu_clk or negedge cpu_rstn) begin
+        if (!cpu_rstn)         i_boot_dp <= 1'b0;
+        else if (cpu_i_HREADY) i_boot_dp <= i_boot_live;
     end
 
     // 2-FF reset deassertion synchronizer — assert when MMCM loses lock,
@@ -317,8 +314,7 @@ module fpga_top
     // DDR calibration watchdog — cpu_mmcm_clk domain (100 MHz)
     // If mig_init_calib_complete does not assert within ~1.34 s (2^27 cycles),
     // ddr_calib_fail_r latches and drives led_smd[4] to indicate a silent DDR failure.
-    reg [26:0] ddr_calib_wdog = 27'd0;
-    reg        ddr_calib_fail_r = 1'b0;
+
     always @(posedge cpu_mmcm_clk or negedge cpu_mmcm_locked) begin
         if (!cpu_mmcm_locked) begin
             ddr_calib_wdog   <= 27'd0;
@@ -384,11 +380,11 @@ module fpga_top
     (   //------------------------------------------------//----------------------------
         //
         //------------------------------------------------//----------------------------
-        .O     ( pcie_refclk        ),
-        .ODIV2 (                    ),
-        .I     ( pcie_refclk_p      ),
-        .IB    ( pcie_refclk_n      ),
-        .CEB   ( 1'b0               ));
+        .O     ( pcie_refclk        ), // [O][1] Buffered output clock
+        .ODIV2 (                    ), // [O][1] Buffered output clock divided by 2 (unused)
+        .I     ( pcie_refclk_p      ), // [I][1] Differential clock positive (D6)
+        .IB    ( pcie_refclk_n      ), // [I][1] Differential clock negative (D5)
+        .CEB   ( 1'b0               ));// [I][1] Clock enable (active low, tied to 0)
 
     // 200 MHz differential DDR reference clock.
     // MIG's IDELAYCTRL REFCLK must be driven from a clock buffer (BUFG),
@@ -397,14 +393,13 @@ module fpga_top
     (   //------------------------------------------------//----------------------------
         // 
         //------------------------------------------------//----------------------------
-
-        .I     ( sys_clk_200m_p      ),
-        .IB    ( sys_clk_200m_n      ),
-        .O     ( sys_clk_200m_ibuf   ));
+        .I     ( sys_clk_200m_p      ), // [I][1] Differential clock positive (E6)
+        .IB    ( sys_clk_200m_n      ), // [I][1] Differential clock negative (E5)
+        .O     ( sys_clk_200m_ibuf   )); // [O][1] Buffered output clock
 
     BUFG u_ddr2_refclk_bufg
-    (   .I     ( sys_clk_200m_ibuf   ),
-        .O     ( sys_clk_200m        ));
+    (   .I     ( sys_clk_200m_ibuf   ), // [I][1] Buffered clock from IBUFDS
+        .O     ( sys_clk_200m        ));// [O][1] Global clock for MIG and MMCM
 
     // CPU MMCM — 200 MHz board clock → 100.000 MHz CPU clock (independent of MIG ui_clk)
     // VCO = 200 MHz × CLKFBOUT_MULT_F(5) / DIVCLK_DIVIDE(1) = 1000 MHz (Kintex-7 max 1200 MHz)
@@ -672,25 +667,25 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         .clk            ( pcie_user_clk         ), // [I][ 1] PCIe user clock
         .rstn           ( pcie_rstn             ), // [I][ 1] PCIe domain reset (active-low)
-        //----------------------------------------------//-------------------------------
-        // PCIe IP RX                                  // Direction, Size and Description
-        //----------------------------------------------//-------------------------------
+        //-----------------------------------------//------------------------------------
+        // PCIe IP RX                              // Direction, Size and Description
+        //-----------------------------------------//------------------------------------
         .rx_tdata       ( s_axis_rx_tdata       ), // [I][64] TLP data from PCIe core
         .rx_tkeep       ( s_axis_rx_tkeep       ), // [I][ 8] TLP byte enables
         .rx_tvalid      ( s_axis_rx_tvalid      ), // [I][ 1] TLP valid
         .rx_tready      ( s_axis_rx_tready      ), // [O][ 1] Ready (back-pressure to PCIe IP)
         .rx_tlast       ( s_axis_rx_tlast       ), // [I][ 1] End-of-TLP
-        //----------------------------------------------//-------------------------------
-        // PCIe IP TX                                  // Direction, Size and Description
-        //----------------------------------------------//-------------------------------
+        //-----------------------------------------//-------------------------------
+        // PCIe IP TX                              // Direction, Size and Description
+        //-----------------------------------------//-------------------------------
         .tx_tdata       ( m_axis_tx_tdata       ), // [O][64] Completion / pass-through TX data
         .tx_tkeep       ( m_axis_tx_tkeep       ), // [O][ 8] TX byte enables
         .tx_tvalid      ( m_axis_tx_tvalid      ), // [O][ 1] TX valid
         .tx_tready      ( m_axis_tx_tready      ), // [I][ 1] PCIe IP TX ready
         .tx_tlast       ( m_axis_tx_tlast       ), // [O][ 1] End-of-TX
-        //----------------------------------------------//-------------------------------
-        // Forward RX to ddr_arb Port 2                // Direction, Size and Description
-        //----------------------------------------------//-------------------------------
+        //-----------------------------------------//-------------------------------
+        // Forward RX to ddr_arb Port 2            // Direction, Size and Description
+        //-----------------------------------------//-------------------------------
         .fwd_tdata      ( bar0_fwd_tdata        ), // [O][64] Non-BAR0 TLP data
         .fwd_tkeep      ( bar0_fwd_tkeep        ), // [O][ 8] Non-BAR0 TLP byte enables
         .fwd_tvalid     ( bar0_fwd_tvalid       ), // [O][ 1] Non-BAR0 TLP valid
@@ -713,8 +708,18 @@ module fpga_top
     assign cdc_rx_tvalid     = ~pcie_rx_fifo_empty;
     assign {cdc_rx_tdata, cdc_rx_tkeep, cdc_rx_tlast} = pcie_rx_fifo_rdat;
 
-    fifo_asynchronous #(.D(73), .N(32), .SYNC_READ(1'b0)) u_pcie_rx_cdc
-    (   .i_wclk  ( pcie_user_clk                                           ), // Write clock (pcie_user_clk)
+    fifo_asynchronous
+    #(  //---------------------------------------
+        // Parameters                         // Descriptions
+        //----------------------------------------//-------------------------------
+        .D          ( 73            ), 
+        .N          ( 32            ), 
+        .SYNC_READ  ( 1'b0          )) 
+    u_pcie_rx_cdc
+    (   //-------------------------------------//----------------------------------
+        // Write side (pcie_user_clk domain)   // Direction, Size and Description
+        //-------------------------------------//------------------------------
+        .i_wclk     ( pcie_user_clk                                           ), // Write clock (pcie_user_clk)
         .i_wrst_n( pcie_rstn                                                ), // Write reset (active-low)
         .i_wena  ( bar0_fwd_tvalid & ~pcie_rx_fifo_full                    ), // Push when valid and not full
         .i_wdat  ( {bar0_fwd_tdata, bar0_fwd_tkeep, bar0_fwd_tlast}       ), // Pack TLP word
