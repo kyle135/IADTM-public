@@ -1,4 +1,5 @@
 .uvm-run-logs/
+.orfs-run-logs/
 
 # Recipe timestamps from inc/tools.mk (.questa.simulate.timestamp,
 # .vcs.compile.timestamp, .verilator.lint.timestamp, etc.). All flows
