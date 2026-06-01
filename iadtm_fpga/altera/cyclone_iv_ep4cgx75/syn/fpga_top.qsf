@@ -454,6 +454,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/f
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/compare/hdl/compare.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/fp_sqrt.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_ones.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_zeros.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv
@@ -481,7 +482,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/f
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/floating_point/hdl/floating_point.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/packages/direct_mapped_cache_controller_pkg.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/hdl/ahb_direct_mapped_cache.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/ahb/ahb_direct_mapped_cache/hdl/ahb_direct_mapped_cache.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/multiply/hdl/multiply.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/program_counter/hdl/program_counter.sv
