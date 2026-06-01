@@ -60,7 +60,7 @@ module simple_dual_port_memory_tb;
     wire [D-1:0]    o_rdat_i;
 
     simple_dual_port_memory #(
-        .D(D), .N(N), .SYNC_READ(0)
+        .D(D), .N(N), .REGISTERED(0)
     ) u_dut_comb (
         .i_clk   ( clk      ),
         .i_rstn  ( 1'b1     ),     // unused (SYNC_READ=0 ignores it)
@@ -74,7 +74,7 @@ module simple_dual_port_memory_tb;
     );
 
     simple_dual_port_memory #(
-        .D(D), .N(N), .SYNC_READ(1)
+        .D(D), .N(N), .REGISTERED(1)
     ) u_dut (
         .i_clk   ( clk    ),
         .i_rstn  ( 1'b1   ),       // unused (RESET_RDAT=0 default)
@@ -88,7 +88,7 @@ module simple_dual_port_memory_tb;
     );
 
     simple_dual_port_memory #(
-        .D(D), .N(N), .SYNC_READ(1), .RESET_RDAT(1)
+        .D(D), .N(N), .REGISTERED(1), .RESET_RDAT(1)
     ) u_dut_rst (
         .i_clk   ( clk      ),
         .i_rstn  ( rstn_r   ),
@@ -102,7 +102,7 @@ module simple_dual_port_memory_tb;
     );
 
     simple_dual_port_memory #(
-        .D(D), .N(N), .SYNC_READ(1),
+        .D(D), .N(N), .REGISTERED(1),
         .MEM_INIT_FILE("hvl/simple_dual_port_memory_init.hex")
     ) u_dut_init (
         .i_clk   ( clk      ),
