@@ -46,6 +46,19 @@
 //          part of the d_ port address space.
 //        - 5 new IP units (ps2, ir, buzzer, sdram, lcd1602).
 //        - top_tb.sv rewrite.
+//
+// ┴┬
+//        5.0V 3.3V 11   7    2    144  142
+//         ●
+//         │    │    │    │    │    │    │
+//     ┌───┴────┴────┴────┴────┴────┴────┴────┴────┴────┴─┐
+//     │   ■    ■     ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■
+//  P1 │   ■    ■     ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ ■ 
+//     └────────────┘
+//             ●
+//       ├─●────────●  A3  
+
+
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module fpga_top (
@@ -75,18 +88,15 @@ module fpga_top (
     // Buzzer                          // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
     output wire         beep,          // Piezo buzzer (toggle for tone)       | PIN_110
-
     //---------------------------------//------------------------------------------------
     // IR receiver                     // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
     input  wire         ir,            // 38 kHz IR receiver active-low output | PIN_100
-
     //---------------------------------//------------------------------------------------
     // I2C bus 0 (main)                // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
     inout  wire         i2c_scl,       // Open-drain serial clock              | PIN_99
     inout  wire         i2c_sda,       // Open-drain serial data               | PIN_98
-
     //---------------------------------//------------------------------------------------
     // I2C bus 1                       // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
@@ -113,7 +123,6 @@ module fpga_top (
     output wire         vga_r,         // Red                                  | PIN_106
     output wire         vga_g,         // Green                                | PIN_105
     output wire         vga_b,         // Blue                                 | PIN_104
-
     //---------------------------------//------------------------------------------------
     // 16x2 character LCD (HD44780)    // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
@@ -121,7 +130,6 @@ module fpga_top (
     output wire         lcd_rs,        // Register select (1=data, 0=cmd)      | PIN_141
     output wire         lcd_en,        // Enable strobe                        | PIN_143
     output wire [ 7:0]  lcd_d,         // 8-bit parallel data                  | PIN_142/1/144/3/2/10/7/11
-
     //---------------------------------//------------------------------------------------
     // SDRAM (HY57V641620, 64 Mbit)    // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
@@ -141,8 +149,13 @@ module fpga_top (
     //=================================================================================
     // Clock / reset
     //=================================================================================
-    // TODO: replace clk passthrough with an Altera PLL megafunction.
-    wire        w_cpu_clk = clk;
+    // Divide the 50 MHz board clock down to 25 MHz to give the retained CPU
+    // design realistic timing margin on EP4CE6 without introducing a PLL.
+    reg         r_cpu_clk_div = 1'b0;
+    always_ff @(posedge clk or negedge rst_n)
+        if (!rst_n) r_cpu_clk_div <= 1'b0;
+        else        r_cpu_clk_div <= ~r_cpu_clk_div;
+    wire        w_cpu_clk = r_cpu_clk_div;
 
     reg  [1:0]  r_rst_n_sync = 2'b00;
     always_ff @(posedge w_cpu_clk or negedge rst_n)
@@ -170,6 +183,7 @@ module fpga_top (
     wire [ 3:0] w_cpu_i_HPROT,  w_cpu_d_HPROT;
     wire [31:0] w_cpu_i_HADDR,  w_cpu_d_HADDR;
     wire [31:0] w_cpu_i_HWDATA, w_cpu_d_HWDATA;
+    wire [31:0] w_cpu_i_HRDATA;
     wire [31:0] w_d_HRDATA;     // driven by mux below
     wire        w_d_HREADY;     // driven by mux below
 
@@ -190,7 +204,7 @@ module fpga_top (
         .i_HPROT  ( w_cpu_i_HPROT  ),
         .i_HADDR  ( w_cpu_i_HADDR  ),
         .i_HWDATA ( w_cpu_i_HWDATA ),
-        .i_HRDATA ( 32'd0          ),  // TODO: boot_rom_ahb on i_ port
+        .i_HRDATA ( w_cpu_i_HRDATA ),
         .i_HREADY ( 1'b1           ),
         // Data AHB-Lite (peripherals + SDRAM stub via d_HRDATA/d_HREADY mux below)
         .d_HSEL   ( w_cpu_d_HSEL   ),
@@ -204,6 +218,11 @@ module fpga_top (
         .d_HREADY ( w_d_HREADY     ),
         // Interrupts
         .hw_irq   ( w_cpu_irq      )
+    );
+
+    boot_rom_ahb u_boot_rom (
+        .i_addr  ( w_cpu_i_HADDR  ),
+        .o_rdata ( w_cpu_i_HRDATA )
     );
 
     //=================================================================================
@@ -360,9 +379,10 @@ module fpga_top (
     // AXD overridden 64 -> 32 to match the bridge data width. CLK_FREQ
     // overridden 100 MHz -> 50 MHz (current cpu_clk is the raw oscillator).
     //=================================================================================
-/*
+    wire w_uart_rlast_unused;
+
     axim_uart #(
-        .CLK_FREQ ( 50_000_000 ),
+        .CLK_FREQ ( 25_000_000 ),
         .AXA      ( 32         ),
         .AXD      ( 32         )
     ) u_axim_uart (
@@ -396,13 +416,13 @@ module fpga_top (
         .s_axim_rdata   ( w_s_rdata[1]      ),
         .s_axim_rresp   ( w_s_rresp[1]      ),
         .s_axim_rvalid  ( w_s_rvalid[1]     ),
-        .s_axim_rlast   (  ),
+        .s_axim_rlast   ( w_uart_rlast_unused ),
         .s_axim_rready  ( w_s_rready[1]     ),
         // UART pads
         .TxD            ( uart_txd          ),
         .RxD            ( uart_rxd          )
     );
-*/
+
     //=================================================================================
     // SLAVE 2 — axim_i2c bus 0 (main; i2c_scl @ PIN_99 / i2c_sda @ PIN_98)
     //=================================================================================
@@ -411,7 +431,7 @@ module fpga_top (
     axim_i2c #(
         .A            ( 32 ),
         .D            ( 32 ),
-        .SCL_DIV      ( 250 ),  // 50 MHz / (2 * 250) = 100 kHz standard mode
+        .SCL_DIV      ( 125 ),  // 25 MHz / (2 * 125) = 100 kHz standard mode
         .STRETCH_TO   ( 1024 ),
         .FIFO_DEPTH   ( 16 )
     ) u_axim_i2c0 (
@@ -454,7 +474,7 @@ module fpga_top (
     axim_i2c #(
         .A            ( 32 ),
         .D            ( 32 ),
-        .SCL_DIV      ( 250 ),
+        .SCL_DIV      ( 125 ),
         .STRETCH_TO   ( 1024 ),
         .FIFO_DEPTH   ( 16 )
     ) u_axim_i2c1 (
@@ -495,23 +515,25 @@ module fpga_top (
     assign w_cpu_irq = { 4'd0, w_i2c1_irq, w_i2c0_irq };
 
     //=================================================================================
-    // LEDs — active-low. LED[0] = heartbeat; LED[3:1] = axim_gpio outputs.
+    // LEDs — active-low. Heartbeat proves the clock is alive while the upper
+    // LEDs expose CPU fetch/data bus activity.
     //=================================================================================
     assign leds[0]   = ~r_heartbeat[24];
-    assign leds[3:1] = ~w_gpio_out[3:1];
+    assign leds[1]   = ~w_cpu_i_HADDR[2];
+    assign leds[2]   = ~w_cpu_i_HADDR[3];
+    assign leds[3]   = ~w_periph_hsel;
 
     //=================================================================================
-    // 7-segment display — driven by the heartbeat counter slice for a visual
-    // "alive" indicator. value[15:0] = r_heartbeat[24:9] so the lower digits
-    // race (LSB toggles ~49 kHz) and the upper digit counts at ~1.5 Hz.
+    // 7-segment display — show the low address bits of the CPU fetch address so
+    // the instruction stream is directly observable on hardware.
     //=================================================================================
     seven_segment #(
-        .CLK_HZ     ( 50_000_000          ),
+        .CLK_HZ     ( 25_000_000          ),
         .REFRESH_HZ ( 200                 )
     ) u_seven_segment (
         .clk        ( w_cpu_clk           ),
         .rstn       ( w_cpu_rstn          ),
-        .value      ( r_heartbeat[24:9]   ),
+        .value      ( w_cpu_i_HADDR[17:2] ),
         .dp         ( 4'b0000             ),
         .dig        ( dig                 ),
         .seg        ( seg                 )
