@@ -17,8 +17,7 @@ BASE=/mnt/c/Users/KyleGilsdorf/Downloads/IADTM/iadtm_ip/units
 #   3. Explicit cpu + ahb modules (ordered packages → leaves → top)
 #   Excludes:
 #   - hvl/ (testbench), interface/ dirs
-#   - Fragment/non-module files: alu_unsorted.sv, cause.sv, tlb.sv,
-#     processor_id.sv, processor_status.sv
+#   - Fragment/non-module files: tlb.sv, processor_status.sv
 # ---------------------------------------------------------------------------
 MATH_FILES=$(find $BASE/math/fixed_point -path "*/hdl/*.sv" \
     ! -path "*/hvl/*" ! -path "*/interface/*" | sort)
