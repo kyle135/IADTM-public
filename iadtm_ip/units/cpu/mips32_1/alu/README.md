@@ -122,7 +122,6 @@ flowchart TD
     HDL --> MD[alu_multiply_divide.sv]
     HDL --> SH[alu_shift.sv]
     HDL --> HP[alu_hdl_pkg.sv]
-    HDL --> US[alu_unsorted.sv]
 
     HVL --> PKG[alu_hvl_pkg.sv]
     HVL --> TB[alu_tb.sv]
@@ -189,7 +188,6 @@ The Makefile sources file lists from `inc/alu_filelist.mk` and tool recipes from
 ## Known Limitations
 
 - **I-type result routing**: I-type instructions (ADDI, ADDIU, ANDI, ORI, SLTI, SLTIU, XORI) compute their result into the sub-block's `gpr_b` output, but the top-level alu only routes `gpr_c` to `ex_c_dat`. As a result, these instructions execute internally but `ex_c_val` is not asserted. This must be addressed in the pipeline integration or alu top-level mux.
-- **alu_unsorted.sv** contains stub implementations of SEB, SEH, LW, SW, LUI, branch, and jump instructions that are not yet integrated into the sub-block architecture.
 
 ## License
 
