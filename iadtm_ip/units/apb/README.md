@@ -5,7 +5,7 @@
 ## Overview
 
 Top-level APB (Advanced Peripheral Bus) library. Provides shared HDL and HVL packages plus
-two sub-units: `apb_memory` and `apb_memory_interface`. Both sub-units already have `README.md`
+three sub-units: `apb_memory`, `apb_memory_interface`, and `apb_ps2_controller`. Sub-units have `README.md`
 files; see those for per-unit detail.
 
 ---
@@ -22,6 +22,7 @@ apb/
 │       └── apb_interface.sv    — APB SystemVerilog interface
 ├── apb_memory/                 — APB slave memory sub-unit (has README)
 └── apb_memory_interface/       — APB memory interface sub-unit (has README)
+└── apb_ps2_controller/         — APB PS/2 controller sub-unit (has README)
 ```
 
 ---
@@ -45,6 +46,7 @@ apb/
 | APB interface | Present |
 | `apb_memory` sub-unit | See sub-unit README |
 | `apb_memory_interface` sub-unit | See sub-unit README |
+| `apb_ps2_controller` sub-unit | See sub-unit README |
 
 ---
 

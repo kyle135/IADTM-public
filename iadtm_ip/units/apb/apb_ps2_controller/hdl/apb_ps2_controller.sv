@@ -1,0 +1,228 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        apb_ps2_controller.sv
+//  Module:      apb_ps2_controller
+//  Description:
+//      APB slave PS/2 receive controller. Captures PS/2 frames (start, 8 data,
+//      odd parity, stop), exposes DATA/STATUS/CONTROL registers, and raises an
+//      optional interrupt when a valid byte is received.
+//
+//  Date:        2026-06-03
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module apb_ps2_controller
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter integer      D = 32,              // APB data width in bits
+    parameter integer      A = 8,               // APB address width in bits
+    parameter integer      O = 1,               // APB slave-select bus width
+    parameter integer      I = 0                // Slave index in i_pselx
+)  (//------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_pclk,              // APB clock
+    input  wire            i_presetn,           // Active-low asynchronous reset
+    //------------------------------------------//---------------------------------------
+    // APB interface                            // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire [A-1:0]    i_paddr,             // APB address
+    input  wire [2:0]      i_pprot,             // APB protection bits (unused)
+    input  wire [O-1:0]    i_pselx,             // APB select bus
+    input  wire            i_penable,           // APB enable (access phase)
+    input  wire            i_pwrite,            // APB direction (1=write)
+    input  wire [D-1:0]    i_pwdata,            // APB write data
+    input  wire [(D/8)-1:0] i_pstrb,            // APB write strobes (unused)
+    output logic           o_pready,            // APB ready
+    output logic [D-1:0]   o_prdata,            // APB read data
+    output logic           o_pslverr,           // APB slave error
+    //------------------------------------------//---------------------------------------
+    // PS/2 interface                           // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_ps2_clk,           // PS/2 clock input
+    input  wire            i_ps2_data,          // PS/2 data input
+    output logic           o_irq                // Interrupt request output
+);
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
+    localparam integer      B            = D / 8;
+    localparam logic [A-1:0] ADDR_DATA    = 'h00;
+    localparam logic [A-1:0] ADDR_STATUS  = 'h04;
+    localparam logic [A-1:0] ADDR_CONTROL = 'h08;
+
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    logic         w_selected;
+    logic         w_access_phase;
+    logic         w_apb_write_en;
+    logic         w_apb_read_en;
+    logic         w_ps2_fall;
+
+    logic [10:0]  c_frame_shift;
+    logic [7:0]   c_frame_data;
+    logic         c_frame_start_ok;
+    logic         c_frame_stop_ok;
+    logic         c_frame_parity_ok;
+
+    logic         r_irq_enable;
+    logic         r_irq_pending;
+    logic [7:0]   r_rx_data;
+    logic         r_rx_valid;
+    logic         r_rx_overflow;
+    logic         r_rx_parity_error;
+    logic         r_rx_framing_error;
+    logic [10:0]  r_ps2_shift;
+    logic [3:0]   r_ps2_bit_count;
+    logic         r_ps2_clk_meta;
+    logic         r_ps2_clk_sync;
+    logic         r_ps2_clk_sync_d;
+    logic         r_ps2_data_meta;
+    logic         r_ps2_data_sync;
+
+    logic         w_unused_pprot;
+    logic         w_unused_pstrb;
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
+    assign w_selected     = i_pselx[I];
+    assign w_access_phase = w_selected & i_penable;
+    assign w_apb_write_en = w_access_phase & i_pwrite;
+    assign w_apb_read_en  = w_access_phase & ~i_pwrite;
+    assign w_ps2_fall     = r_ps2_clk_sync_d & ~r_ps2_clk_sync;
+
+    assign o_irq = r_irq_enable & r_irq_pending;
+
+    assign w_unused_pprot = ^i_pprot;
+    assign w_unused_pstrb = ^i_pstrb;
+
+    always_comb begin : APB_READ_MUX
+        o_pready  = 1'b1;
+        o_pslverr = 1'b0;
+        o_prdata  = '0;
+
+        if (w_selected) begin
+            unique case (i_paddr)
+                ADDR_DATA: begin
+                    o_prdata[7:0] = r_rx_data;
+                end
+
+                ADDR_STATUS: begin
+                    o_prdata[0] = r_rx_valid;
+                    o_prdata[1] = r_rx_parity_error;
+                    o_prdata[2] = r_rx_framing_error;
+                    o_prdata[3] = r_rx_overflow;
+                    o_prdata[4] = r_irq_pending;
+                    o_prdata[5] = (r_ps2_bit_count != 4'd0);
+                end
+
+                ADDR_CONTROL: begin
+                    o_prdata[0] = r_irq_enable;
+                end
+
+                default: begin
+                    o_pslverr = w_access_phase;
+                end
+            endcase
+        end
+    end : APB_READ_MUX
+
+    always_comb begin : FRAME_DECODE
+        c_frame_shift                   = r_ps2_shift;
+        c_frame_shift[r_ps2_bit_count]  = r_ps2_data_sync;
+        c_frame_data                    = c_frame_shift[8:1];
+        c_frame_start_ok                = (c_frame_shift[0]  == 1'b0);
+        c_frame_stop_ok                 = (c_frame_shift[10] == 1'b1);
+        c_frame_parity_ok               = (^({c_frame_data, c_frame_shift[9]})) == 1'b1;
+    end : FRAME_DECODE
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_pclk or negedge i_presetn) begin : PS2_SYNC
+        if (!i_presetn) begin
+            r_ps2_clk_meta   <= 1'b1;
+            r_ps2_clk_sync   <= 1'b1;
+            r_ps2_clk_sync_d <= 1'b1;
+            r_ps2_data_meta  <= 1'b1;
+            r_ps2_data_sync  <= 1'b1;
+        end
+        else begin
+            r_ps2_clk_meta   <= i_ps2_clk;
+            r_ps2_clk_sync   <= r_ps2_clk_meta;
+            r_ps2_clk_sync_d <= r_ps2_clk_sync;
+            r_ps2_data_meta  <= i_ps2_data;
+            r_ps2_data_sync  <= r_ps2_data_meta;
+        end
+    end : PS2_SYNC
+
+    always_ff @(posedge i_pclk or negedge i_presetn) begin : REG_CONTROL_RX
+        if (!i_presetn) begin
+            r_irq_enable       <= 1'b0;
+            r_irq_pending      <= 1'b0;
+            r_rx_data          <= 8'h00;
+            r_rx_valid         <= 1'b0;
+            r_rx_overflow      <= 1'b0;
+            r_rx_parity_error  <= 1'b0;
+            r_rx_framing_error <= 1'b0;
+            r_ps2_shift        <= 11'h000;
+            r_ps2_bit_count    <= 4'd0;
+        end
+        else begin
+            if (w_apb_write_en && (i_paddr == ADDR_CONTROL)) begin
+                r_irq_enable <= i_pwdata[0];
+
+                if (i_pwdata[1]) begin
+                    r_rx_parity_error  <= 1'b0;
+                    r_rx_framing_error <= 1'b0;
+                    r_rx_overflow      <= 1'b0;
+                end
+
+                if (i_pwdata[2]) begin
+                    r_rx_valid      <= 1'b0;
+                    r_irq_pending   <= 1'b0;
+                    r_ps2_bit_count <= 4'd0;
+                end
+            end
+
+            if (w_apb_read_en && (i_paddr == ADDR_DATA)) begin
+                r_rx_valid    <= 1'b0;
+                r_irq_pending <= 1'b0;
+            end
+
+            if (w_ps2_fall) begin
+                r_ps2_shift <= c_frame_shift;
+
+                if (r_ps2_bit_count == 4'd10) begin
+                    if (c_frame_start_ok && c_frame_parity_ok && c_frame_stop_ok) begin
+                        if (r_rx_valid) begin
+                            r_rx_overflow <= 1'b1;
+                        end
+                        else begin
+                            r_rx_data     <= c_frame_data;
+                            r_rx_valid    <= 1'b1;
+                            r_irq_pending <= 1'b1;
+                        end
+                    end
+                    else begin
+                        if (!c_frame_parity_ok)
+                            r_rx_parity_error <= 1'b1;
+                        if (!c_frame_start_ok || !c_frame_stop_ok)
+                            r_rx_framing_error <= 1'b1;
+                    end
+
+                    r_ps2_bit_count <= 4'd0;
+                end
+                else begin
+                    r_ps2_bit_count <= r_ps2_bit_count + 4'd1;
+                end
+            end
+        end
+    end : REG_CONTROL_RX
+
+endmodule : apb_ps2_controller
+`default_nettype wire
