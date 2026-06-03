@@ -59,6 +59,7 @@ clean:
 	-rm -f *.wlf
 	@# Clean submodules
 	-$(MAKE) -C apb_memory_interface clean
+	-$(MAKE) -C apb_ps2_controller clean
 
 # Simulate
 questa_all: .questa.simulate.timestamp

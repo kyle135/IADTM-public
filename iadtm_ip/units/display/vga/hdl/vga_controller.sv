@@ -1,100 +1,199 @@
-
-
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        vga_controller.sv
+//  Module:      vga_controller
+//  Description:
+//      VGA controller top. Integrates sync counter generation and a framebuffer
+//      read path. Provides either framebuffer-driven pixel output or passthrough
+//      RGB input output, selected by USE_FRAMEBUFFER.
+//
+//  Date:        2026-06-03
+//---------------------------------------------------------------------------------------
 `default_nettype none
 module vga_controller
-#(  //----------------------------------//-------------------------------------
-    // Parameter(s)                     // Description(s)
-    //----------------------------------//-------------------------------------
-    parameter int H_ACTIVE  = 640,      // Horizontal active pixels
-    parameter int H_FP      = 16,       // Horizontal front porch
-    parameter int H_SYNC    = 96,       // Horizontal sync pulse width
-    parameter int H_BP      = 48,       // Horizontal back porch
-    parameter int V_ACTIVE  = 480,      // Vertical active lines
-    parameter int V_FP      = 10,       // Vertical front porch
-    parameter int V_SYNC    = 2,        // Vertical sync pulse width
-    parameter int V_BP      = 33,       // Vertical back porch
-    parameter bit H_POL     = 1'b0,     // HSync polarity (0=active-low)
-    parameter bit V_POL     = 1'b0      // VSync polarity (0=active-low)
-)  (//----------------------------------//-------------------------------------
-    // Global Signals                   // Description(s)
-    //----------------------------------//-------------------------------------
-    input  wire clk,    
-    input  wire rstn,
-    //----------------------------------//-------------------------------------
-    // Control Logic                    //
-    //----------------------------------//-------------------------------------
-    input  wire [9:0] iRed,
-    input  wire [9:0] iGreen,
-    input  wire [9:0] iBlue,
-    output wire [9:0] oCoord_X,
-    output wire [9:0] oCoord_Y,
-    //----------------------------------//-------------------------------------
-    // External vga Interface           // Description(s)
-    //----------------------------------//-------------------------------------
-    //	vga Side
-    output wire [9:0] oVGA_R,
-    output wire [9:0] oVGA_G,
-    output wire [9:0] oVGA_B,
-    output wire       HSync,            // Tells the monitor to refressh another row of pixes.
-    output wire       VSync,            // Tell the monitor to start displaying a new image or frame.
-    output wire oVGA_SYNC,
-    output wire oVGA_BLANK,
-    output wire oVGA_CLOCK
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter integer H_ACTIVE        = 640,    // Horizontal active pixels
+    parameter integer H_FP            = 16,     // Horizontal front porch
+    parameter integer H_SYNC          = 96,     // Horizontal sync pulse width
+    parameter integer H_BP            = 48,     // Horizontal back porch
+    parameter integer V_ACTIVE        = 480,    // Vertical active lines
+    parameter integer V_FP            = 10,     // Vertical front porch
+    parameter integer V_SYNC          = 2,      // Vertical sync pulse width
+    parameter integer V_BP            = 33,     // Vertical back porch
+    parameter integer MAX_WIDTH       = 640,    // Framebuffer width in pixels
+    parameter integer MAX_HEIGHT      = 480,    // Framebuffer height in pixels
+    parameter bit     USE_FRAMEBUFFER = 1'b1,   // 1: RAM source, 0: RGB passthrough
+    parameter bit     H_POL           = 1'b0,   // HSync polarity (0=active-low)
+    parameter bit     V_POL           = 1'b0    // VSync polarity (0=active-low)
+)  (//------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire                     i_clk,      // Pixel clock
+    input  wire                     i_rstn,     // Active-low asynchronous reset
+    //------------------------------------------//---------------------------------------
+    // RGB passthrough input                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire [9:0]               i_red,      // Passthrough red channel
+    input  wire [9:0]               i_green,    // Passthrough green channel
+    input  wire [9:0]               i_blue,     // Passthrough blue channel
+    output wire [9:0]               o_coord_x,  // Active pixel X coordinate
+    output wire [9:0]               o_coord_y,  // Active pixel Y coordinate
+    //------------------------------------------//---------------------------------------
+    // Framebuffer write interface              // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire                     i_fb_wr_en,   // Framebuffer write enable
+    input  wire [$clog2(MAX_WIDTH*MAX_HEIGHT)-1:0] i_fb_wr_addr, // Write address
+    input  wire [29:0]              i_fb_wr_data, // Write data {R,G,B}
+    //------------------------------------------//---------------------------------------
+    // VGA interface                            // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire [9:0]               o_vga_r,    // VGA red output
+    output wire [9:0]               o_vga_g,    // VGA green output
+    output wire [9:0]               o_vga_b,    // VGA blue output
+    output wire                     o_hsync,    // Horizontal sync
+    output wire                     o_vsync,    // Vertical sync
+    output wire                     o_vga_sync, // Composite sync
+    output wire                     o_vga_blank,// Active video qualifier
+    output wire                     o_vga_clock // Pixel clock output
 );
 
     //-----------------------------------------------------------------------------------
-    // Internal signals
+    //  Local parameters
     //-----------------------------------------------------------------------------------
-    wire [10:0] h_count;
-    wire [10:0] v_count;
-    wire        h_blank;
-    wire        v_blank;
-    wire        active_video;
+    localparam integer FB_ADDR_W = $clog2(MAX_WIDTH * MAX_HEIGHT);
 
     //-----------------------------------------------------------------------------------
-    // Sync counter instance
+    // Type definitions
     //-----------------------------------------------------------------------------------
-    vga_syn_counters #(
-        .H_ACTIVE (H_ACTIVE),
-        .H_FP     (H_FP    ),
-        .H_SYNC   (H_SYNC  ),
-        .H_BP     (H_BP    ),
-        .V_ACTIVE (V_ACTIVE),
-        .V_FP     (V_FP    ),
-        .V_SYNC   (V_SYNC  ),
-        .V_BP     (V_BP    ),
-        .H_POL    (H_POL   ),
-        .V_POL    (V_POL   )
-    ) u_vga_syn_counters (
-        .clk         (clk        ),
-        .rstn        (rstn       ),
-        .h_count     (h_count    ),
-        .v_count     (v_count    ),
-        .h_sync      (HSync      ),
-        .v_sync      (VSync      ),
-        .h_blank     (h_blank    ),
-        .v_blank     (v_blank    ),
-        .active_video(active_video)
-    );
 
     //-----------------------------------------------------------------------------------
-    // Pixel coordinate outputs (truncated to 10-bit for downstream)
+    // Local nets
     //-----------------------------------------------------------------------------------
-    assign oCoord_X = active_video ? h_count[9:0] : '0;
-    assign oCoord_Y = active_video ? v_count[9:0] : '0;
+    logic [10:0] w_h_count;
+    logic [10:0] w_v_count;
+    logic        w_h_sync_raw;
+    logic        w_v_sync_raw;
+    logic        w_h_blank;
+    logic        w_v_blank;
+    logic        w_active_video;
+
+    logic        w_fb_in_bounds;
+    logic        w_fb_fetch_en;
+    logic [FB_ADDR_W-1:0] w_fb_rd_addr;
+    logic [FB_ADDR_W-1:0] c_fb_rd_addr_calc;
+    logic [29:0] w_fb_rd_data;
+
+    logic        r_h_sync_d;
+    logic        r_v_sync_d;
+    logic        r_active_video_d;
+    logic [9:0]  r_coord_x_d;
+    logic [9:0]  r_coord_y_d;
 
     //-----------------------------------------------------------------------------------
-    // Pixel data — pass through when in active region, blank otherwise
+    // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign oVGA_R = active_video ? iRed   : '0;
-    assign oVGA_G = active_video ? iGreen : '0;
-    assign oVGA_B = active_video ? iBlue  : '0;
+    assign w_fb_in_bounds   = (w_h_count < MAX_WIDTH) && (w_v_count < MAX_HEIGHT);
+    assign w_fb_fetch_en    = w_active_video && w_fb_in_bounds;
+    assign c_fb_rd_addr_calc = (w_v_count * MAX_WIDTH) + w_h_count;
+    assign w_fb_rd_addr      = w_fb_fetch_en ? c_fb_rd_addr_calc : '0;
+
+    assign o_coord_x = USE_FRAMEBUFFER ? r_coord_x_d
+                                       : (w_active_video ? w_h_count[9:0] : '0);
+    assign o_coord_y = USE_FRAMEBUFFER ? r_coord_y_d
+                                       : (w_active_video ? w_v_count[9:0] : '0);
+
+    assign o_hsync = USE_FRAMEBUFFER ? r_h_sync_d : w_h_sync_raw;
+    assign o_vsync = USE_FRAMEBUFFER ? r_v_sync_d : w_v_sync_raw;
+
+    generate
+        if (USE_FRAMEBUFFER) begin : G_FB_PIXELS
+            assign o_vga_r = r_active_video_d ? w_fb_rd_data[29:20] : '0;
+            assign o_vga_g = r_active_video_d ? w_fb_rd_data[19:10] : '0;
+            assign o_vga_b = r_active_video_d ? w_fb_rd_data[ 9: 0] : '0;
+        end
+        else begin : G_PASSTHRU_PIXELS
+            assign o_vga_r = w_active_video ? i_red   : '0;
+            assign o_vga_g = w_active_video ? i_green : '0;
+            assign o_vga_b = w_active_video ? i_blue  : '0;
+        end
+    endgenerate
+
+    assign o_vga_sync  = o_hsync & o_vsync;
+    assign o_vga_blank = USE_FRAMEBUFFER ? r_active_video_d : w_active_video;
+    assign o_vga_clock = i_clk;
 
     //-----------------------------------------------------------------------------------
-    // Composite SYNC / BLANK / CLOCK (for ADV7123-style DAC)
+    // Sequential logic
     //-----------------------------------------------------------------------------------
-    assign oVGA_SYNC  = HSync & VSync;  // composite sync
-    assign oVGA_BLANK = active_video;   // asserted during active video
-    assign oVGA_CLOCK = clk;            // pixel clock pass-through
+    always_ff @(posedge i_clk or negedge i_rstn) begin : VGA_ALIGN
+        if (!i_rstn) begin
+            r_h_sync_d       <= ~H_POL;
+            r_v_sync_d       <= ~V_POL;
+            r_active_video_d <= 1'b0;
+            r_coord_x_d      <= '0;
+            r_coord_y_d      <= '0;
+        end
+        else begin
+            r_h_sync_d       <= w_h_sync_raw;
+            r_v_sync_d       <= w_v_sync_raw;
+            r_active_video_d <= w_fb_fetch_en;
+            r_coord_x_d      <= w_fb_fetch_en ? w_h_count[9:0] : '0;
+            r_coord_y_d      <= w_fb_fetch_en ? w_v_count[9:0] : '0;
+        end
+    end : VGA_ALIGN
+
+    //-----------------------------------------------------------------------------------
+    // Module instances
+    //-----------------------------------------------------------------------------------
+    vga_syn_counters
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .H_ACTIVE            ( H_ACTIVE          ), // Horizontal active pixels
+        .H_FP                ( H_FP              ), // Horizontal front porch
+        .H_SYNC              ( H_SYNC            ), // Horizontal sync pulse width
+        .H_BP                ( H_BP              ), // Horizontal back porch
+        .V_ACTIVE            ( V_ACTIVE          ), // Vertical active lines
+        .V_FP                ( V_FP              ), // Vertical front porch
+        .V_SYNC              ( V_SYNC            ), // Vertical sync pulse width
+        .V_BP                ( V_BP              ), // Vertical back porch
+        .H_POL               ( H_POL             ), // HSync polarity
+        .V_POL               ( V_POL             )) // VSync polarity
+    u_vga_syn_counters
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .clk                 ( i_clk             ), // [I][1]   Pixel clock
+        .rstn                ( i_rstn            ), // [I][1]   Active-low reset
+        .h_count             ( w_h_count         ), // [O][11]  Horizontal count
+        .v_count             ( w_v_count         ), // [O][11]  Vertical count
+        .h_sync              ( w_h_sync_raw      ), // [O][1]   Raw HSync
+        .v_sync              ( w_v_sync_raw      ), // [O][1]   Raw VSync
+        .h_blank             ( w_h_blank         ), // [O][1]   Horizontal blank
+        .v_blank             ( w_v_blank         ), // [O][1]   Vertical blank
+        .active_video        ( w_active_video    )); // [O][1]   Active video window
+
+    vga_pixel_ram
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .MAX_WIDTH           ( MAX_WIDTH         ), // Framebuffer width
+        .MAX_HEIGHT          ( MAX_HEIGHT        )) // Framebuffer height
+    u_vga_pixel_ram
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .clk                 ( i_clk             ), // [I][1]   RAM clock
+        .rstn                ( i_rstn            ), // [I][1]   Reset
+        .wr_en               ( i_fb_wr_en        ), // [I][1]   Write enable
+        .wr_addr             ( i_fb_wr_addr      ), // [I][A]   Write address
+        .wr_data             ( i_fb_wr_data      ), // [I][30]  Write RGB data
+        .rd_addr             ( w_fb_rd_addr      ), // [I][A]   Read address
+        .rd_data             ( w_fb_rd_data      )); // [O][30]  Registered read data
 
 endmodule : vga_controller
+`default_nettype wire
