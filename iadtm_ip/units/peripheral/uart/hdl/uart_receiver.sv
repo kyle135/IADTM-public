@@ -1,6 +1,6 @@
 
 `default_nettype none
-module axim_uart_receiver
+module uart_receiver
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -168,7 +168,7 @@ module axim_uart_receiver
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------    
-    axim_uart_serial_to_parallel
+    uart_serial_to_parallel
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
@@ -194,6 +194,6 @@ module axim_uart_receiver
 
 
 
-endmodule : axim_uart_receiver
+endmodule : uart_receiver
 `default_nettype wire
 
