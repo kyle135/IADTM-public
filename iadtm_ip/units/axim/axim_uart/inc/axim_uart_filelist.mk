@@ -15,6 +15,8 @@ export AXIM_UART_HDL_DIRECTORY := $(abspath $(AXIM_UART_DIRECTORY)/hdl)
 export AXIM_UART_HVL_DIRECTORY := $(abspath $(AXIM_UART_DIRECTORY)/hvl)
 export AXIM_UART_INC_DIRECTORY := $(abspath $(AXIM_UART_DIRECTORY)/inc)
 
+include $(IADTM_DIRECTORY)/units/peripheral/uart/inc/uart_filelist.mk
+
 AXIM_UART_MODELS := \
     Behavioral \
     DataFlow \
@@ -36,11 +38,6 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 ALL_VERILOG_HDL_FILES     += \
-	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_parallel_to_serial.sv \
-	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_serial_to_parallel.sv \
-	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_timing_generator.sv \
-	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_transmitter.sv \
-	$(AXIM_UART_HDL_DIRECTORY)/axim_uart_receiver.sv \
     $(AXIM_UART_HDL_DIRECTORY)/axim_uart.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
