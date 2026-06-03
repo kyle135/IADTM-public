@@ -150,7 +150,7 @@ The project successfully converted to snake_case across ~90 HDL/HVL files (Rev 2
 
 ### LUI Instruction Not Implemented
 
-The LUI (Load Upper Immediate) instruction has stub code in `alu_unsorted.sv` but is not integrated into the active ALU hierarchy. This is documented in the README as a MEDIUM-priority limitation but should be considered for future work, as LUI is one of the most frequently used MIPS instructions in real programs.
+The LUI (Load Upper Immediate) instruction is not integrated into the active ALU hierarchy. This remains a MEDIUM-priority limitation and should be considered for future work, as LUI is one of the most frequently used MIPS instructions in real programs.
 
 ### Documentation Quality
 
@@ -180,7 +180,7 @@ The README.md maintains excellent revision history and issue documentation pract
 1. **Immediate:** Fix the compilation-blocking instance name (CRITICAL)
 2. **Short-term:** Fix ADD zero-flag bug and add unit tests (HIGH)
 3. **Medium-term:** Implement comprehensive ALU operation regression tests
-4. **Long-term:** Consider implementing LUI instruction integration from alu_unsorted.sv
+4. **Long-term:** Consider implementing LUI instruction integration in the active ALU hierarchy
 
 ---
 
