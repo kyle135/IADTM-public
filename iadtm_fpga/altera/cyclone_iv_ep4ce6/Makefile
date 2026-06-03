@@ -2,6 +2,49 @@ PROJECT     := fpga_top
 PROJECT_DIR := .
 QUARTUS     ?= /NAS/tools/altera/18.0/quartus/bin
 
+THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
+IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
+IADTM_IP_DIRECTORY      := $(abspath $(IADTM_ROOT)/iadtm_ip)
+IADTM_FPGA_DIRECTORY    := $(abspath $(IADTM_ROOT)/iadtm_fpga)
+
+VERILATOR_USE_UVM       := 0
+
+include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
+
+verilator_pkg_first = $(filter %_pkg.sv,$(1)) $(filter-out %_pkg.sv,$(1))
+
+FPGA_VERILATOR_SRCS := $(shell find \
+	$(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6/hdl \
+	$(IADTM_IP_DIRECTORY)/units/ahb \
+	$(IADTM_IP_DIRECTORY)/units/apb \
+	$(IADTM_IP_DIRECTORY)/units/axim \
+	$(IADTM_IP_DIRECTORY)/units/basic_combinational_logic \
+	$(IADTM_IP_DIRECTORY)/units/cpu/mips32_1 \
+	$(IADTM_IP_DIRECTORY)/units/display \
+	$(IADTM_IP_DIRECTORY)/units/math \
+	$(IADTM_IP_DIRECTORY)/units/peripheral \
+	-type f -path '*/hdl/*.sv' | sort; \
+	echo $(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6/hvl/fpga_top_tb.sv)
+FPGA_VERILATOR_HDL_SRCS := $(filter-out %/hvl/%,$(FPGA_VERILATOR_SRCS))
+FPGA_VERILATOR_HDL_SRCS := $(filter-out \
+	%/units/cpu/mips32_1/alu/hdl/alu_unsorted.sv \
+	%/units/cpu/mips32_1/coprocessor_0/hdl/cause.sv \
+	%/units/cpu/mips32_1/coprocessor_0/hdl/processor_id.sv, \
+	$(FPGA_VERILATOR_HDL_SRCS))
+FPGA_VERILATOR_HVL_SRCS := $(filter %/hvl/%,$(FPGA_VERILATOR_SRCS))
+
+TOPS              := top
+VERILOG_HDL_FILES := $(call verilator_pkg_first,$(FPGA_VERILATOR_HDL_SRCS))
+VERILOG_HVL_FILES := $(call verilator_pkg_first,$(FPGA_VERILATOR_HVL_SRCS))
+VERILOG_INCLUDE   := $(sort $(dir $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES)))
+
+VERILATOR_BIN     := $(VERILATOR)
+VERILATOR         := env CXX=clang++ LINK=clang++ CXXFLAGS=-std=c++20 $(VERILATOR_BIN) --compiler clang -MAKEFLAGS 'CXX=clang++ LINK=clang++ CXXFLAGS=-std=c++20'
+VERILATOR_CFLAGS  := -std=c++20
+VERILATOR_UVM_INC :=
+VERILATOR_UVM_PKG :=
+
 QUARTUS_MAP := $(QUARTUS)/quartus_map
 QUARTUS_FIT := $(QUARTUS)/quartus_fit
 QUARTUS_ASM := $(QUARTUS)/quartus_asm
@@ -13,7 +56,8 @@ SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
 
 PROJECT_FILE := $(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program clean help
+.PHONY: all build synth fit asm sta bit program clean help \
+	verilator_lint verilator_compile verilator_sim verilator_all verilator_smoke
 
 all: bit
 
@@ -47,22 +91,55 @@ program: $(SOF_FILE)
 	$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG \
 	    --operation="p;$(SOF_FILE)"
 
+verilator_lint: .verilator_fpga.lint.timestamp
+
+.verilator_fpga.lint.timestamp: display_design_information
+	set -o pipefail; \
+	$(VERILATOR) \
+		--lint-only \
+		--Wall \
+		-Wno-fatal \
+		-sv \
+		$(VERILATOR_TIMING) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		$(VERILATOR_DEFINES) \
+		--top-module top_tb \
+		$(VERILOG_HDL_FILES) \
+		$(VERILOG_HVL_FILES) \
+		2>&1 | tee top_verilator_lint.log
+	touch $@
+
+verilator_compile: .verilator.compile.timestamp
+
+verilator_sim: .verilator.simulate.timestamp
+
+verilator_all: .verilator.simulate.timestamp
+
+verilator_smoke: verilator_lint verilator_sim
+
 clean:
 	rm -rf $(PROJECT_DIR)/db
 	rm -rf $(PROJECT_DIR)/incremental_db
 	rm -rf $(PROJECT_DIR)/output_files
 	rm -f  $(PROJECT_DIR)/*.rpt
 	rm -f  $(PROJECT_DIR)/*.smsg
+	rm -f  *.log *.timestamp
+	rm -rf obj_dir obj_dir_*
+	rm -f  V*_tb V*_tb.exe
 
 help:
 	@printf '%s\n' \
 	  'Targets:' \
-	  '  make synth  - run Analysis & Synthesis (quartus_map)' \
-	  '  make fit    - run Fitter / place-and-route (quartus_fit)' \
-	  '  make asm    - run Assembler / generate .sof (quartus_asm)' \
-	  '  make sta    - run Static Timing Analysis (quartus_sta)' \
-	  '  make bit    - full compile: synth -> fit -> asm -> sta' \
-	  '  make clean  - remove Quartus-generated build artifacts' \
+	  '  make synth            - run Analysis & Synthesis (quartus_map)' \
+	  '  make fit              - run Fitter / place-and-route (quartus_fit)' \
+	  '  make asm              - run Assembler / generate .sof (quartus_asm)' \
+	  '  make sta              - run Static Timing Analysis (quartus_sta)' \
+	  '  make bit              - full compile: synth -> fit -> asm -> sta' \
+	  '  make verilator_lint   - run Verilator lint over top_tb' \
+	  '  make verilator_compile- build Verilator simulation binary' \
+	  '  make verilator_sim    - compile and run Verilator simulation' \
+	  '  make verilator_smoke  - lint then compile+run simulation' \
+	  '  make clean            - remove Quartus and Verilator artifacts' \
 	  '' \
 	  'Variables:' \
 	  '  QUARTUS=/path/to/quartus/bin'
