@@ -53,11 +53,21 @@ module vga_syn_counters
     localparam int V_SYNC_START  = V_ACTIVE + V_FP;
     localparam int V_SYNC_END    = V_SYNC_START + V_SYNC;
 
+    // Hold counters for one clock after reset deassertion so the first visible
+    // cycle is deterministic at (h_count,v_count)=(0,0).
+    reg startup_hold;
+
+    always_ff @(posedge clk, negedge rstn) begin : STARTUP_HOLD_BLOCK
+        if (!rstn) startup_hold <= 1'b1;
+        else       startup_hold <= 1'b0;
+    end : STARTUP_HOLD_BLOCK
+
     //-----------------------------------------------------------------------------------
     // Horizontal counter
     //-----------------------------------------------------------------------------------
     always_ff @(posedge clk, negedge rstn) begin : H_COUNT_BLOCK
         if      (!rstn                      ) h_count <= '0;
+        else if (startup_hold               ) h_count <= '0;
         else if (h_count == H_TOTAL - 1     ) h_count <= '0;
         else                                  h_count <= h_count + 1'b1;
     end : H_COUNT_BLOCK
@@ -67,6 +77,8 @@ module vga_syn_counters
     //-----------------------------------------------------------------------------------
     always_ff @(posedge clk, negedge rstn) begin : V_COUNT_BLOCK
         if (!rstn) begin
+            v_count <= '0;
+        end else if (startup_hold) begin
             v_count <= '0;
         end else if (h_count == H_TOTAL - 1) begin
             if (v_count == V_TOTAL - 1) v_count <= '0;
