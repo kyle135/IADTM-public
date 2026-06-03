@@ -27,12 +27,13 @@
 //      Current state:
 //        - Port list and pin mapping FINAL.
 //        - Reset synchronizer real; LED[0] heartbeat real.
-//        - mips32_1 single-core instance - i_ port tied off (HRDATA=0,
-//          HREADY=1); d_ port shared between (a) the peripheral subsystem
-//          via ahb_to_apb_bridge for HADDR[31:16]==0x1000, and (b) a
-//          tie-off stub for everything else (TODO: SDRAM controller).
-//        - Bridge feeds a 4-way APB slot decode for the peripheral
-//          window (0x1000_0000..0x1000_00FF).
+//        - mips32_1 single-core instance - i_ port uses boot ROM at
+//          0x1FC0_0000..0x1FC0_0FFF, otherwise both i_ and d_ ports share SDRAM via a
+//          simple fixed-priority arbiter (i_ priority over d_).
+//        - d_ port still routes peripheral window transactions to
+//          ahb_to_apb_bridge for HADDR[31:16]==0x1000.
+//        - Bridge feeds an 8-way APB slot decode for the peripheral
+//          window (0x1000_0000..0x1000_01FF).
 //
 //      Peripheral window map (64-byte slots, on d_ port):
 //          0x1000_0000 .. 0x1000_003F   apb_vga            (slot 0)
@@ -40,12 +41,13 @@
 //          0x1000_0080 .. 0x1000_00BF   apb_uart           (slot 2)
 //          0x1000_00C0 .. 0x1000_00FF   apb_i2c bus 0      (slot 3)
 //          0x1000_0100 .. 0x1000_013F   apb_i2c bus 1      (slot 4)
+//          0x1000_0140 .. 0x1000_017F   apb_sdram          (slot 5)
 //
 //      Still TODO:
 //        - PLL megafunction (cpu currently runs from raw 50 MHz pin).
 //        - Boot ROM on i_ port; SDRAM controller for the non-peripheral
 //          part of the d_ port address space.
-//        - 5 new IP units (ps2, ir, buzzer, sdram, lcd1602).
+//        - 4 new IP units (ps2, ir, buzzer, lcd1602).
 //        - top_tb.sv rewrite.
 //
 //  Date:        2026-06-03
@@ -148,6 +150,14 @@ module fpga_top (
     wire        w_cpu_clk;
     wire        w_cpu_rstn;
     wire        w_periph_hsel;
+    wire        w_i_bootrom_sel;
+    wire        w_i_sdram_req;
+    wire        w_d_sdram_req;
+    wire        w_i_HREADY;
+    wire        w_i_win;
+    wire        w_d_win;
+    wire [31:0] w_i_HRDATA_mux;
+    wire [31:0] w_d_HRDATA_mux;
     wire        w_bridge_HREADY;
     wire [31:0] w_bridge_HRDATA;
 
@@ -178,6 +188,49 @@ module fpga_top (
     wire [31:0] w_d_HRDATA;
     wire        w_d_HREADY;
 
+    wire        w_sdram_cmd_ready;
+    wire        w_sdram_rsp_valid;
+    wire [15:0] w_sdram_rsp_rdata;
+    wire        w_sdram_init_done;
+    wire        w_sdram_busy;
+
+    reg         r_sdram_cmd_valid = 1'b0;
+    reg         r_sdram_cmd_write = 1'b0;
+    reg  [23:0] r_sdram_cmd_addr  = 24'd0;
+    reg  [15:0] r_sdram_cmd_wdata = 16'd0;
+    reg  [1:0]  r_sdram_cmd_wstrb = 2'b11;
+
+    reg         r_sdram_owner_is_i = 1'b0;
+    reg         r_sdram_xact_write = 1'b0;
+    reg  [ 2:0] r_sdram_xact_hsize = 3'b010;
+    reg  [31:0] r_sdram_xact_addr  = 32'd0;
+    reg  [31:0] r_sdram_xact_wdata = 32'd0;
+    reg  [23:0] r_sdram_cmd0_addr  = 24'd0;
+    reg  [23:0] r_sdram_cmd1_addr  = 24'd0;
+    reg  [15:0] r_sdram_cmd0_wdata = 16'd0;
+    reg  [15:0] r_sdram_cmd1_wdata = 16'd0;
+    reg  [ 1:0] r_sdram_cmd0_wstrb = 2'b11;
+    reg  [ 1:0] r_sdram_cmd1_wstrb = 2'b11;
+    reg         r_sdram_cmd0_upper = 1'b0;
+    reg         r_sdram_cmd1_upper = 1'b1;
+    reg         r_sdram_need_cmd1  = 1'b1;
+    reg  [31:0] r_sdram_read_accum = 32'd0;
+    reg  [31:0] r_sdram_read_mask  = 32'hFFFF_FFFF;
+    reg  [31:0] r_sdram_i_rdata    = 32'd0;
+    reg  [31:0] r_sdram_d_rdata    = 32'd0;
+    reg         r_sdram_done_i     = 1'b0;
+    reg         r_sdram_done_d     = 1'b0;
+
+    typedef enum logic [2:0] {
+        ST_SDRAM_IDLE     = 3'd0,
+        ST_SDRAM_ISSUE_LO = 3'd1,
+        ST_SDRAM_WAIT_LO  = 3'd2,
+        ST_SDRAM_ISSUE_HI = 3'd3,
+        ST_SDRAM_WAIT_HI  = 3'd4
+    } sdram_arb_state_t;
+
+    sdram_arb_state_t r_sdram_state = ST_SDRAM_IDLE;
+
     wire [ 5:0] w_cpu_irq;
     wire [ 2:0] w_periph_irq;
 
@@ -185,13 +238,25 @@ module fpga_top (
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     // Clock/reset generation and peripheral window select.
-    assign w_cpu_clk    = r_cpu_clk_div;
-    assign w_cpu_rstn   = r_rst_n_sync[1];
+    assign w_cpu_clk     = r_cpu_clk_div;
+    assign w_cpu_rstn    = r_rst_n_sync[1];
     assign w_periph_hsel = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
+    assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:12] == 20'h1FC00);
+    assign w_i_sdram_req = w_cpu_i_HSEL & w_cpu_i_HTRANS[1] & ~w_i_bootrom_sel;
+    assign w_d_sdram_req = w_cpu_d_HSEL & w_cpu_d_HTRANS[1] & ~w_periph_hsel;
+
+    assign w_i_HRDATA_mux = w_i_bootrom_sel ? w_cpu_i_HRDATA : r_sdram_i_rdata;
+    assign w_d_HRDATA_mux = w_periph_hsel ? w_bridge_HRDATA : r_sdram_d_rdata;
+
+    assign w_i_win = w_i_sdram_req & (r_sdram_state == ST_SDRAM_IDLE);
+    assign w_d_win = w_d_sdram_req & (r_sdram_state == ST_SDRAM_IDLE) & ~w_i_sdram_req;
 
     // d_ port HRDATA / HREADY mux: peripheral window -> bridge; else stub.
-    assign w_d_HRDATA = w_periph_hsel ? w_bridge_HRDATA : 32'd0;
-    assign w_d_HREADY = w_periph_hsel ? w_bridge_HREADY : 1'b1;
+    assign w_d_HRDATA = w_d_HRDATA_mux;
+    assign w_d_HREADY = w_periph_hsel ? w_bridge_HREADY
+                                      : (~w_d_sdram_req ? 1'b1 : r_sdram_done_d);
+    assign w_i_HREADY = w_i_bootrom_sel ? 1'b1
+                                        : (~w_i_sdram_req ? 1'b1 : r_sdram_done_i);
 
     // CPU interrupt assembly: HW0=ps2, HW1=i2c0, HW2=i2c1, others=0.
     assign w_cpu_irq = {3'd0, w_periph_irq[2], w_periph_irq[1], w_periph_irq[0]};
@@ -209,18 +274,6 @@ module fpga_top (
     assign lcd_rs  = 1'b0;
     assign lcd_en  = 1'b0;
     assign lcd_d   = 8'h00;
-
-    assign sd_clk   = 1'b0;
-    assign sd_cke   = 1'b0;
-    assign sd_cs_n  = 1'b1;
-    assign sd_ras_n = 1'b1;
-    assign sd_cas_n = 1'b1;
-    assign sd_we_n  = 1'b1;
-    assign sd_ldqm  = 1'b1;
-    assign sd_udqm  = 1'b1;
-    assign sd_bs    = 2'd0;
-    assign sd_a     = 12'd0;
-    assign sd_dq    = 16'hzzzz;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -254,6 +307,205 @@ module fpga_top (
         end
     end : HEARTBEAT_COUNTER
 
+    // Shared i_/d_ to SDRAM sequencer: HSIZE-aware byte/halfword/word transfers.
+    always_ff @(posedge w_cpu_clk or negedge w_cpu_rstn) begin : SDRAM_ARB
+        if (!w_cpu_rstn) begin
+            r_sdram_state      <= ST_SDRAM_IDLE;
+            r_sdram_cmd_valid  <= 1'b0;
+            r_sdram_cmd_write  <= 1'b0;
+            r_sdram_cmd_addr   <= 24'd0;
+            r_sdram_cmd_wdata  <= 16'd0;
+            r_sdram_cmd_wstrb  <= 2'b11;
+            r_sdram_owner_is_i <= 1'b0;
+            r_sdram_xact_write <= 1'b0;
+            r_sdram_xact_hsize <= 3'b010;
+            r_sdram_xact_addr  <= 32'd0;
+            r_sdram_xact_wdata <= 32'd0;
+            r_sdram_cmd0_addr  <= 24'd0;
+            r_sdram_cmd1_addr  <= 24'd0;
+            r_sdram_cmd0_wdata <= 16'd0;
+            r_sdram_cmd1_wdata <= 16'd0;
+            r_sdram_cmd0_wstrb <= 2'b11;
+            r_sdram_cmd1_wstrb <= 2'b11;
+            r_sdram_cmd0_upper <= 1'b0;
+            r_sdram_cmd1_upper <= 1'b1;
+            r_sdram_need_cmd1  <= 1'b1;
+            r_sdram_read_accum <= 32'd0;
+            r_sdram_read_mask  <= 32'hFFFF_FFFF;
+            r_sdram_i_rdata    <= 32'd0;
+            r_sdram_d_rdata    <= 32'd0;
+            r_sdram_done_i     <= 1'b0;
+            r_sdram_done_d     <= 1'b0;
+        end
+        else begin
+            r_sdram_cmd_valid <= 1'b0;
+            r_sdram_done_i    <= 1'b0;
+            r_sdram_done_d    <= 1'b0;
+
+            unique case (r_sdram_state)
+                ST_SDRAM_IDLE: begin
+                    if (w_i_win || w_d_win) begin
+                        logic [31:0] v_addr;
+                        logic [31:0] v_wdata;
+                        logic [2:0]  v_hsize;
+                        logic [23:0] v_word_base_half;
+                        logic [1:0]  v_byte_lane;
+                        logic [7:0]  v_byte_data;
+
+                        r_sdram_owner_is_i <= w_i_win;
+                        r_sdram_xact_write <= w_i_win ? w_cpu_i_HWRITE : w_cpu_d_HWRITE;
+                        r_sdram_xact_hsize <= w_i_win ? w_cpu_i_HSIZE  : w_cpu_d_HSIZE;
+                        r_sdram_xact_addr  <= w_i_win ? w_cpu_i_HADDR  : w_cpu_d_HADDR;
+                        r_sdram_xact_wdata <= w_i_win ? w_cpu_i_HWDATA : w_cpu_d_HWDATA;
+
+                        r_sdram_read_accum <= 32'd0;
+                        r_sdram_read_mask  <= 32'hFFFF_FFFF;
+
+                        v_addr           = w_i_win ? w_cpu_i_HADDR  : w_cpu_d_HADDR;
+                        v_wdata          = w_i_win ? w_cpu_i_HWDATA : w_cpu_d_HWDATA;
+                        v_hsize          = w_i_win ? w_cpu_i_HSIZE  : w_cpu_d_HSIZE;
+                        v_word_base_half = {v_addr[24:2], 1'b0};
+                        v_byte_lane      = v_addr[1:0];
+                        v_byte_data      = v_wdata[(8*v_byte_lane) +: 8];
+
+                        // Defaults for 32-bit word transfer (2x16-bit SDRAM commands).
+                        r_sdram_cmd0_addr  <= v_word_base_half;
+                        r_sdram_cmd0_wdata <= v_wdata[15:0];
+                        r_sdram_cmd0_wstrb <= 2'b11;
+                        r_sdram_cmd0_upper <= 1'b0;
+                        r_sdram_cmd1_addr  <= v_word_base_half + 24'd1;
+                        r_sdram_cmd1_wdata <= v_wdata[31:16];
+                        r_sdram_cmd1_wstrb <= 2'b11;
+                        r_sdram_cmd1_upper <= 1'b1;
+                        r_sdram_need_cmd1  <= 1'b1;
+
+                        unique case (v_hsize)
+                            3'b000: begin
+                                // Byte access -> one SDRAM halfword command with lane strobes.
+                                r_sdram_cmd0_addr  <= v_addr[24:1];
+                                r_sdram_cmd0_wstrb <= v_addr[0] ? 2'b10 : 2'b01;
+                                r_sdram_cmd0_wdata <= v_addr[0] ? {v_byte_data, 8'h00}
+                                                               : {8'h00, v_byte_data};
+                                r_sdram_cmd0_upper <= v_addr[1];
+                                r_sdram_need_cmd1  <= 1'b0;
+                                r_sdram_read_mask  <= (32'h0000_00FF << (8*v_byte_lane));
+                            end
+
+                            3'b001: begin
+                                // Halfword access -> one SDRAM halfword command.
+                                r_sdram_cmd0_addr  <= v_addr[24:1];
+                                r_sdram_cmd0_wdata <= v_addr[1] ? v_wdata[31:16] : v_wdata[15:0];
+                                r_sdram_cmd0_wstrb <= 2'b11;
+                                r_sdram_cmd0_upper <= v_addr[1];
+                                r_sdram_need_cmd1  <= 1'b0;
+                                r_sdram_read_mask  <= v_addr[1] ? 32'hFFFF_0000 : 32'h0000_FFFF;
+                            end
+
+                            default: begin
+                                // Word access (or larger encodings) -> two halfword commands.
+                                r_sdram_read_mask  <= 32'hFFFF_FFFF;
+                            end
+                        endcase
+
+                        r_sdram_state      <= ST_SDRAM_ISSUE_LO;
+                    end
+                end
+
+                ST_SDRAM_ISSUE_LO: begin
+                    if (w_sdram_cmd_ready) begin
+                        r_sdram_cmd_valid <= 1'b1;
+                        r_sdram_cmd_write <= r_sdram_xact_write;
+                        r_sdram_cmd_addr  <= r_sdram_cmd0_addr;
+                        r_sdram_cmd_wdata <= r_sdram_cmd0_wdata;
+                        r_sdram_cmd_wstrb <= r_sdram_cmd0_wstrb;
+                        r_sdram_state     <= ST_SDRAM_WAIT_LO;
+                    end
+                end
+
+                ST_SDRAM_WAIT_LO: begin
+                    if (w_sdram_rsp_valid) begin
+                        if (!r_sdram_xact_write) begin
+                            if (r_sdram_cmd0_upper)
+                                r_sdram_read_accum[31:16] <= w_sdram_rsp_rdata;
+                            else
+                                r_sdram_read_accum[15:0] <= w_sdram_rsp_rdata;
+                        end
+
+                        if (r_sdram_need_cmd1) begin
+                            r_sdram_state <= ST_SDRAM_ISSUE_HI;
+                        end
+                        else begin
+                            logic [31:0] v_read_data;
+
+                            v_read_data = 32'd0;
+                            if (!r_sdram_xact_write) begin
+                                if (r_sdram_cmd0_upper)
+                                    v_read_data[31:16] = w_sdram_rsp_rdata;
+                                else
+                                    v_read_data[15:0]  = w_sdram_rsp_rdata;
+                            end
+
+                            if (!r_sdram_xact_write) begin
+                                if (r_sdram_owner_is_i)
+                                    r_sdram_i_rdata <= (v_read_data & r_sdram_read_mask);
+                                else
+                                    r_sdram_d_rdata <= (v_read_data & r_sdram_read_mask);
+                            end
+
+                            if (r_sdram_owner_is_i)
+                                r_sdram_done_i <= 1'b1;
+                            else
+                                r_sdram_done_d <= 1'b1;
+
+                            r_sdram_state <= ST_SDRAM_IDLE;
+                        end
+                    end
+                end
+
+                ST_SDRAM_ISSUE_HI: begin
+                    if (w_sdram_cmd_ready) begin
+                        r_sdram_cmd_valid <= 1'b1;
+                        r_sdram_cmd_write <= r_sdram_xact_write;
+                        r_sdram_cmd_addr  <= r_sdram_cmd1_addr;
+                        r_sdram_cmd_wdata <= r_sdram_cmd1_wdata;
+                        r_sdram_cmd_wstrb <= r_sdram_cmd1_wstrb;
+                        r_sdram_state     <= ST_SDRAM_WAIT_HI;
+                    end
+                end
+
+                ST_SDRAM_WAIT_HI: begin
+                    if (w_sdram_rsp_valid) begin
+                        if (!r_sdram_xact_write) begin
+                            logic [31:0] v_read_data;
+
+                            v_read_data = r_sdram_read_accum;
+                            if (r_sdram_cmd1_upper)
+                                v_read_data[31:16] = w_sdram_rsp_rdata;
+                            else
+                                v_read_data[15:0]  = w_sdram_rsp_rdata;
+
+                            if (r_sdram_owner_is_i)
+                                r_sdram_i_rdata <= (v_read_data & r_sdram_read_mask);
+                            else
+                                r_sdram_d_rdata <= (v_read_data & r_sdram_read_mask);
+                        end
+
+                        if (r_sdram_owner_is_i)
+                            r_sdram_done_i <= 1'b1;
+                        else
+                            r_sdram_done_d <= 1'b1;
+
+                        r_sdram_state <= ST_SDRAM_IDLE;
+                    end
+                end
+
+                default: begin
+                    r_sdram_state <= ST_SDRAM_IDLE;
+                end
+            endcase
+        end
+    end : SDRAM_ARB
+
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
@@ -272,8 +524,8 @@ module fpga_top (
         .i_HPROT  ( w_cpu_i_HPROT  ),
         .i_HADDR  ( w_cpu_i_HADDR  ),
         .i_HWDATA ( w_cpu_i_HWDATA ),
-        .i_HRDATA ( w_cpu_i_HRDATA ),
-        .i_HREADY ( 1'b1           ),
+        .i_HRDATA ( w_i_HRDATA_mux ),
+        .i_HREADY ( w_i_HREADY     ),
         .d_HSEL   ( w_cpu_d_HSEL   ),
         .d_HWRITE ( w_cpu_d_HWRITE ),
         .d_HTRANS ( w_cpu_d_HTRANS ),
@@ -340,6 +592,34 @@ module fpga_top (
         .o_vga_g       ( vga_g          ),
         .o_vga_b       ( vga_b          ),
         .o_irq         ( w_periph_irq   )
+    );
+
+    sdram_hy57v641620_controller #(
+        .CLK_HZ       ( 25_000_000      )
+    ) u_sdram_controller (
+        .i_clk        ( w_cpu_clk       ),
+        .i_rstn       ( w_cpu_rstn      ),
+        .i_cmd_valid  ( r_sdram_cmd_valid ),
+        .i_cmd_write  ( r_sdram_cmd_write ),
+        .i_cmd_addr   ( r_sdram_cmd_addr ),
+        .i_cmd_wdata  ( r_sdram_cmd_wdata ),
+        .i_cmd_wstrb  ( r_sdram_cmd_wstrb ),
+        .o_cmd_ready  ( w_sdram_cmd_ready ),
+        .o_rsp_valid  ( w_sdram_rsp_valid ),
+        .o_rsp_rdata  ( w_sdram_rsp_rdata ),
+        .o_init_done  ( w_sdram_init_done ),
+        .o_busy       ( w_sdram_busy    ),
+        .o_sd_clk     ( sd_clk          ),
+        .o_sd_cke     ( sd_cke          ),
+        .o_sd_cs_n    ( sd_cs_n         ),
+        .o_sd_ras_n   ( sd_ras_n        ),
+        .o_sd_cas_n   ( sd_cas_n        ),
+        .o_sd_we_n    ( sd_we_n         ),
+        .o_sd_ldqm    ( sd_ldqm         ),
+        .o_sd_udqm    ( sd_udqm         ),
+        .o_sd_bs      ( sd_bs           ),
+        .o_sd_a       ( sd_a            ),
+        .io_sd_dq     ( sd_dq           )
     );
 
     // Show low fetch-address bits on the 7-segment display.
