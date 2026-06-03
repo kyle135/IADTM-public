@@ -630,7 +630,7 @@ module fpga_top (
         .clk        ( w_cpu_clk           ),
         .rstn       ( w_cpu_rstn          ),
         .value      ( w_cpu_i_HADDR[17:2] ),
-        .dp         ( 4'b0000             ),
+        .dp         ( {4{r_heartbeat[24]} }),
         .dig        ( dig                 ),
         .seg        ( seg                 )
     );
