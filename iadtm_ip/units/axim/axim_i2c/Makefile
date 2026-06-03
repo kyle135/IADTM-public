@@ -22,8 +22,8 @@ ORFS_FRONTEND          := slang
 #----------------------------------------------------------------------------------------
 # Yosys generic-synth needs both the master and slave submodules alongside
 # the top wrapper.
-SYN_SRC_SV_DEPS := $(THIS_MAKEFILE_DIRECTORY)hdl/axim_i2c_master.sv \
-                   $(THIS_MAKEFILE_DIRECTORY)hdl/axim_i2c_slave.sv
+SYN_SRC_SV_DEPS := $(IADTM_IP_DIRECTORY)/units/peripheral/i2c/hdl/i2c_master.sv \
+				   $(IADTM_IP_DIRECTORY)/units/peripheral/i2c/hdl/i2c_slave.sv
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
