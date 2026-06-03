@@ -2,7 +2,7 @@
 
 
 `default_nettype none
-module axim_uart_timing_generator
+module uart_timing_generator
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//---------------------------------
@@ -73,6 +73,6 @@ module axim_uart_timing_generator
 
     
 
-endmodule : axim_uart_timing_generator
+endmodule : uart_timing_generator
 `default_nettype wire
 
