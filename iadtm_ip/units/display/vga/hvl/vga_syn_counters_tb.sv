@@ -211,10 +211,10 @@ module vga_syn_counters_tb;
         $display("--- T4: v_count increments ---");
         begin
             logic [10:0] v_before;
+            v_before = v_count;
             // Finish current line (advance to end of this h_count cycle)
             // h_count is now at H_SYNC_END, advance remainder of line
             pclk(H_TOTAL - H_SYNC_END);
-            v_before = v_count;
             // Now at start of a new line; v_count should be v_before + 1
             check11("T4_v_count_stepped", 11'(v_before + 1), v_count);
         end
@@ -271,7 +271,7 @@ module vga_syn_counters_tb;
             pclk(1);
             check1("T6_active_video_in_hblank", 1'b0, active_video);
             // Run to (0, V_ACTIVE - 1) last active line, first pixel
-            pclk(H_TOTAL - H_ACTIVE - 1 + (V_ACTIVE - 1) * H_TOTAL);
+            pclk((H_TOTAL - H_ACTIVE) + ((V_ACTIVE - 2) * H_TOTAL));
             check1("T6_active_video_last_line_first_px", 1'b1, active_video);
             // Advance to (0, V_ACTIVE): v_blank → no active_video
             pclk(H_ACTIVE + (H_FP + H_SYNC + H_BP));
