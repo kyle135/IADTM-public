@@ -6,8 +6,8 @@
 //  Module:      apb_peripherals
 //  Description:
 //      APB peripheral cluster wrapper for the Cyclone IV fpga_top. Decodes APB
-//      slots and integrates VGA, PS/2, UART, and dual I2C APB slaves behind a
-//      single APB response mux.
+//      slots and integrates VGA, PS/2, UART, dual I2C, and SDRAM APB slaves
+//      behind a single APB response mux.
 //
 //  Date:        2026-06-03
 //---------------------------------------------------------------------------------------
@@ -49,6 +49,17 @@ module apb_peripherals
     output wire            o_vga_r,             // VGA red pin
     output wire            o_vga_g,             // VGA green pin
     output wire            o_vga_b,             // VGA blue pin
+    output wire            o_sd_clk,            // SDRAM clock pin
+    output wire            o_sd_cke,            // SDRAM CKE pin
+    output wire            o_sd_cs_n,           // SDRAM CS# pin
+    output wire            o_sd_ras_n,          // SDRAM RAS# pin
+    output wire            o_sd_cas_n,          // SDRAM CAS# pin
+    output wire            o_sd_we_n,           // SDRAM WE# pin
+    output wire            o_sd_ldqm,           // SDRAM LDQM pin
+    output wire            o_sd_udqm,           // SDRAM UDQM pin
+    output wire [1:0]      o_sd_bs,             // SDRAM BA[1:0] pins
+    output wire [11:0]     o_sd_a,              // SDRAM A[11:0] pins
+    inout  wire [15:0]     io_sd_dq,            // SDRAM DQ[15:0] pins
     output wire [2:0]      o_irq                // {i2c1, i2c0, ps2} IRQ outputs
 );
 
@@ -88,13 +99,10 @@ module apb_peripherals
     assign o_apb_prdata  = w_s_prdata[w_apb_slv_idx];
     assign o_apb_pslverr = w_s_pslverr[w_apb_slv_idx];
 
-    assign w_s_pready[5]  = 1'b1;
     assign w_s_pready[6]  = 1'b1;
     assign w_s_pready[7]  = 1'b1;
-    assign w_s_prdata[5]  = D'(32'd0);
     assign w_s_prdata[6]  = D'(32'd0);
     assign w_s_prdata[7]  = D'(32'd0);
-    assign w_s_pslverr[5] = w_apb_pselx[5] & i_apb_penable;
     assign w_s_pslverr[6] = w_apb_pselx[6] & i_apb_penable;
     assign w_s_pslverr[7] = w_apb_pselx[7] & i_apb_penable;
 
@@ -239,6 +247,38 @@ module apb_peripherals
         .io_scl             ( t_i2c1_scl      ),
         .io_sda             ( t_i2c1_sda      ),
         .o_irq              ( w_i2c1_irq      )
+    );
+
+    apb_sdram #(
+        .CLK_HZ             ( 25_000_000      ),
+        .D                  ( D               ),
+        .A                  ( 8               ),
+        .O                  ( 8               ),
+        .I                  ( 5               )
+    ) u_apb_sdram (
+        .i_pclk             ( i_clk           ),
+        .i_presetn          ( i_rstn          ),
+        .i_paddr            ( i_apb_paddr[7:0] ),
+        .i_pprot            ( 3'b000          ),
+        .i_pselx            ( w_apb_pselx     ),
+        .i_penable          ( i_apb_penable   ),
+        .i_pwrite           ( i_apb_pwrite    ),
+        .i_pwdata           ( i_apb_pwdata    ),
+        .i_pstrb            ( 4'hF            ),
+        .o_pready           ( w_s_pready[5]   ),
+        .o_prdata           ( w_s_prdata[5]   ),
+        .o_pslverr          ( w_s_pslverr[5]  ),
+        .o_sd_clk           ( o_sd_clk        ),
+        .o_sd_cke           ( o_sd_cke        ),
+        .o_sd_cs_n          ( o_sd_cs_n       ),
+        .o_sd_ras_n         ( o_sd_ras_n      ),
+        .o_sd_cas_n         ( o_sd_cas_n      ),
+        .o_sd_we_n          ( o_sd_we_n       ),
+        .o_sd_ldqm          ( o_sd_ldqm       ),
+        .o_sd_udqm          ( o_sd_udqm       ),
+        .o_sd_bs            ( o_sd_bs         ),
+        .o_sd_a             ( o_sd_a          ),
+        .io_sd_dq           ( io_sd_dq        )
     );
 
 endmodule : apb_peripherals
