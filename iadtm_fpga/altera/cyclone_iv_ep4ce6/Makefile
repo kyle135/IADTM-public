@@ -27,11 +27,6 @@ FPGA_VERILATOR_SRCS := $(shell find \
 	-type f -path '*/hdl/*.sv' | sort; \
 	echo $(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6/hvl/fpga_top_tb.sv)
 FPGA_VERILATOR_HDL_SRCS := $(filter-out %/hvl/%,$(FPGA_VERILATOR_SRCS))
-FPGA_VERILATOR_HDL_SRCS := $(filter-out \
-	%/units/cpu/mips32_1/alu/hdl/alu_unsorted.sv \
-	%/units/cpu/mips32_1/coprocessor_0/hdl/cause.sv \
-	%/units/cpu/mips32_1/coprocessor_0/hdl/processor_id.sv, \
-	$(FPGA_VERILATOR_HDL_SRCS))
 FPGA_VERILATOR_HVL_SRCS := $(filter %/hvl/%,$(FPGA_VERILATOR_SRCS))
 
 TOPS              := top

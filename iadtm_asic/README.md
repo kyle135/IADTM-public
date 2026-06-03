@@ -196,8 +196,7 @@ Hierarchy cell count (including submodules):
 
 | File / Directory | Reason |
 |------------------|--------|
-| `alu_unsorted.sv` | Raw code fragment (no module declaration) |
-| `coprocessor_0/hdl/{cause,processor_id,tlb}.sv` | Raw code fragments |
+| `coprocessor_0/hdl/{tlb}.sv` | Raw code fragment |
 | `axim_uart_registers.sv` | Uninstantiated WIP (ADC/DAC copy-paste bugs) |
 | `axim/{i2c,spi,bram,axis_dma,fifo,gpio}/` | Not instantiated in SoC hierarchy; contain source-level issues |
 
