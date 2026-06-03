@@ -51,13 +51,9 @@ PKG_FILES   := $(shell find $(IADTM_IP)/units/cpu  -path "*/hdl/*_pkg.sv" ! -nam
                $(shell find $(IADTM_IP)/units/axim -path "*/hdl/*_pkg.sv" ! -name "*_tb.sv")
 
 # All HDL files from iadtm_ip RTL sub-units (exclude hvl/, tb files, pkgs already listed)
-# alu_unsorted.sv, cause.sv, processor_id.sv, tlb.sv are raw code fragments
-# (no module/package declaration) — exclude from synthesis
+# tlb.sv is a raw code fragment (no module/package declaration) — exclude from synthesis
 IP_CPU_HDL  := $(shell find $(IADTM_IP)/units/cpu  -path "*/hdl/*.sv" ! -name "*_tb.sv" \
                   ! -name "*_pkg.sv" \
-                  ! -name "alu_unsorted.sv" \
-                  ! -name "cause.sv" \
-                  ! -name "processor_id.sv" \
                   ! -name "tlb.sv")
 IP_AHB_HDL  := $(shell find $(IADTM_IP)/units/ahb  -path "*/hdl/*.sv" ! -name "*_tb.sv" \
                   ! -name "*_pkg.sv")
