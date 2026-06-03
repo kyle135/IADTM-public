@@ -5,8 +5,8 @@
 ## Overview
 
 VGA display controller. Contains a VGA sync counter module and a pixel RAM, plus a UVM
-testbench package with a BMP sequence item. The core `vga_controller` and `vga_syn_counters`
-modules are skeleton/incomplete; `vga_pixel_ram` has a port list but no body.
+testbench package with a BMP sequence item. Core RTL is now implemented for
+`vga_controller`, `vga_syn_counters`, and `vga_pixel_ram`.
 
 ---
 
@@ -14,20 +14,20 @@ modules are skeleton/incomplete; `vga_pixel_ram` has a port list but no body.
 
 | File | Module | Status | Notes |
 |------|--------|--------|-------|
-| `hdl/vga_controller.sv` | `vga_controller` | **Empty skeleton** | Empty parameter/port lists and no body |
-| `hdl/vga_syn_counters.sv` | — | **Incomplete** | Declares `HCount`/`VCount` registers but has no module wrapper or sync logic |
-| `hdl/vga_pixel_ram.sv` | `vga_pixel_ram` | **Skeleton** | Port list present (640×480 default), empty body |
+| `hdl/vga_controller.sv` | `vga_controller` | **Implemented** | Instantiates sync counters + framebuffer RAM, outputs timed VGA signals |
+| `hdl/vga_syn_counters.sv` | `vga_syn_counters` | **Implemented** | H/V counters with sync, blanking, and active-video outputs |
+| `hdl/vga_pixel_ram.sv` | `vga_pixel_ram` | **Implemented** | Dual-port pixel RAM with write port and registered read port |
 
 ---
 
-## Module: `vga_pixel_ram` (partial)
+## Module: `vga_pixel_ram`
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `MAX_WIDTH` | 640 | Frame width in pixels |
 | `MAX_HEIGHT` | 480 | Frame height in pixels |
 
-Ports: `clk`, `rstn` (global); read/write address, data, enable signals (not yet declared).
+Ports: `clk`, `rstn`, `wr_en`, `wr_addr`, `wr_data`, `rd_addr`, `rd_data`.
 
 ---
 
@@ -78,8 +78,9 @@ A PLL wrapper for each board target is to be instantiated at the top level, not 
 
 ## Known Issues / TODO
 
-- [ ] **`vga_controller.sv`**: Implement parameter list, port list, and instantiate `vga_syn_counters` + `vga_pixel_ram`.
-- [ ] **`vga_syn_counters.sv`**: Wrap in a proper module declaration; implement H/V counter logic with sync pulse generation.
-- [ ] **`vga_pixel_ram.sv`**: Complete port list and implement dual-port RAM body.
+- [x] **`vga_controller.sv`**: Parameter/port list and submodule integration completed.
+- [x] **`vga_syn_counters.sv`**: Module wrapper and H/V timing logic implemented.
+- [x] **`vga_pixel_ram.sv`**: Dual-port RAM body implemented.
+- [ ] Add dedicated controller-level testbench coverage for framebuffer path.
 - [ ] Verify `bit_map_sequence_item.svh` integrates correctly with the rest of the UVM environment.
 - [x] Pixel clock source strategy documented above.
