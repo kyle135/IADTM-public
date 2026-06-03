@@ -2,8 +2,8 @@
 // Copyright (c) 2025 It's All Digital to Me
 // Company:     It's All Digital to Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// File:        axim_spi_master.sv
-// Module:      axim_spi_master
+// File:        spi_master.sv
+// Module:      spi_master
 // Description: AXI-Lite to SPI master bridge.  7-state Mealy FSM:
 //              IDLE -> START -> OUT_COMMAND -> [OUT_ADDRESS] ->
 //              [OUT_DATA|IN_DATA] -> STOP -> IDLE.
@@ -24,7 +24,7 @@
 // Date:        2025-07-24 (revised 2026-05-15)
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module axim_spi_master
+module spi_master
 #(  //----------------------------------//---------------------------------------------
     // Parameter(s)                     // Description(s)
     //----------------------------------//---------------------------------------------
@@ -331,5 +331,5 @@ module axim_spi_master
         end
     end : SEQ_LOGIC
 
-endmodule : axim_spi_master
+endmodule : spi_master
 `default_nettype wire
