@@ -79,3 +79,8 @@ obj_dir_*/
 *.fst
 *.gtkw.bak
 
+# Quartus generated build artifacts (Cyclone IV EP4CE6)
+iadtm_fpga/altera/cyclone_iv_ep4ce6/db/
+iadtm_fpga/altera/cyclone_iv_ep4ce6/incremental_db/
+iadtm_fpga/altera/cyclone_iv_ep4ce6/output_files/
+
