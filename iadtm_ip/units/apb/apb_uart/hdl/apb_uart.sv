@@ -50,6 +50,7 @@ module apb_uart
     localparam logic [A-1:0] ADDR_BAUD   = 'h04;
     localparam logic [A-1:0] ADDR_CTRL   = 'h08;
     localparam logic [A-1:0] ADDR_STATUS = 'h0C;
+    localparam logic [A-1:0] ADDR_RXDATA = 'h10;
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -60,6 +61,9 @@ module apb_uart
     logic [1:0]  r_data_count;
     logic [7:0]  r_tx_data;
     logic        r_tx_start_pulse;
+    logic [7:0]  r_rx_data;
+    logic        r_rx_valid;
+    logic        r_rx_overrun;
 
     logic        w_selected;
     logic        w_access_phase;
@@ -75,6 +79,8 @@ module apb_uart
     logic        w_unused_rxd;
     logic        w_uart_capture;
     logic        w_uart_rts;
+    logic [7:0]  w_rx_data;
+    logic        w_rx_valid;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -87,10 +93,10 @@ module apb_uart
     assign w_addr_valid = (i_paddr == ADDR_TXDATA) ||
                           (i_paddr == ADDR_BAUD)   ||
                           (i_paddr == ADDR_CTRL)   ||
-                          (i_paddr == ADDR_STATUS);
+                          (i_paddr == ADDR_STATUS) ||
+                          (i_paddr == ADDR_RXDATA);
 
     assign w_unused_pprot  = ^i_pprot;
-    assign w_unused_rxd    = i_rxd;
 
     assign w_uart_capture = 1'b0;
     assign w_uart_rts     = 1'b0;
@@ -121,8 +127,13 @@ module apb_uart
                     end
 
                     ADDR_STATUS: begin
-                        o_prdata[0] = 1'b0;
+                        o_prdata[0] = r_rx_valid;
                         o_prdata[1] = w_clk_en;
+                        o_prdata[2] = r_rx_overrun;
+                    end
+
+                    ADDR_RXDATA: begin
+                        o_prdata[7:0] = r_rx_data;
                     end
 
                     default: begin
@@ -143,9 +154,22 @@ module apb_uart
             r_data_count        <= 2'b11;
             r_tx_data           <= 8'h00;
             r_tx_start_pulse    <= 1'b0;
+            r_rx_data           <= 8'h00;
+            r_rx_valid          <= 1'b0;
+            r_rx_overrun        <= 1'b0;
         end
         else begin
             r_tx_start_pulse <= 1'b0;
+
+            if (w_rx_valid) begin
+                if (r_rx_valid)
+                    r_rx_overrun <= 1'b1;
+                r_rx_data  <= w_rx_data;
+                r_rx_valid <= 1'b1;
+            end
+
+            if (w_apb_read_en && (i_paddr == ADDR_RXDATA))
+                r_rx_valid <= 1'b0;
 
             if (w_apb_write_en) begin
                 unique case (i_paddr)
@@ -166,6 +190,8 @@ module apb_uart
                             r_data_count        <= i_pwdata[3:2];
                             if (i_pwdata[8])
                                 r_tx_start_pulse <= 1'b1;
+                            if (i_pwdata[9])
+                                r_rx_overrun <= 1'b0;
                         end
                     end
 
@@ -221,6 +247,19 @@ module apb_uart
         .RTS               ( w_uart_rts         ),
         .CTS               (                   ),
         .RxD               ( i_rxd              ));
+
+    uart_rx_simple #(
+        .CLK_FREQ          ( CLK_FREQ           ),
+        .BAUD              ( 9_600              )
+    ) u_uart_rx_simple (
+        .i_clk             ( i_pclk             ),
+        .i_rstn            ( i_presetn          ),
+        .i_rxd             ( i_rxd              ),
+        .o_data            ( w_rx_data          ),
+        .o_valid           ( w_rx_valid         )
+    );
+
+    assign w_unused_rxd = 1'b0;
 
 endmodule : apb_uart
 `default_nettype wire
