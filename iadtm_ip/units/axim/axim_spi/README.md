@@ -3,13 +3,19 @@
 **Unit path:** `iadtm_ip/units/axim/axim_spi`
 
 AXI4-Lite slave SPI master controller. Wraps an embedded SPI-master FSM
-(`axim_spi_master`) behind a small register file: software programs
+(`spi_master`) behind a small register file: software programs
 command/address/data, optionally selects a chip-select and phase mask,
 writes a single start bit, polls a busy flag (or services an interrupt),
 and reads back the captured MISO data. The SPI clock is derived from the
 AXI clock by integer division (`AXI_CLK_IN_MHZ / SPI_CLK_IN_MHZ`).
 Clock polarity (`CPOL`), shift-edge phase (`CPHA`), and the chip-select
 vector width (`NUM_CS`) are compile-time parameters.
+
+Shared core architecture:
+
+- Generic SPI protocol core lives at `iadtm_ip/units/peripheral/spi/hdl/spi_master.sv`.
+- `axim_spi` provides the AXI4-Lite register-map front end around that core.
+- `apb_spi` provides the APB register-map front end around the same core.
 
 ---
 
@@ -82,7 +88,7 @@ poll  STATUS until bit 0 = 0  // wait for idle
 read  RDATA                   // captured MISO data
 ```
 
-The embedded `axim_spi_master` FSM runs the seven-state sequence
+The embedded `spi_master` FSM runs the seven-state sequence
 `IDLE → START → OUT_COMMAND → OUT_ADDRESS → {OUT_DATA | IN_DATA} → STOP →
 IDLE`, transmitting MSB-first. The CMD opcode chosen by software selects the
 write (`0x01`) or read (`0x05`) data-phase direction.
@@ -94,7 +100,7 @@ write (`0x01`) or read (`0x05`) data-phase direction.
 | File | Module | Status |
 |------|--------|--------|
 | `hdl/axim_spi.sv`         | `axim_spi`        | **Complete** — AXI4-Lite slave register-file wrapper |
-| `hdl/axim_spi_master.sv`  | `axim_spi_master` | **Complete** — SPI-master FSM with controller (cmd/adr/data/start/done) interface |
+| `../../peripheral/spi/hdl/spi_master.sv`  | `spi_master` | **Complete** — SPI-master FSM with controller (cmd/adr/data/start/done) interface |
 
 ---
 
@@ -429,7 +435,7 @@ master accepts the read data.
 Once software writes `CTRL[0] = 1`, the wrapper latches the request and
 holds the master's `i_spi_start` high for exactly one cycle on the next
 edge where the master is in `S_IDLE`. The master then walks through the
-seven-state FSM (see `axim_spi_master.sv`):
+seven-state FSM (see `spi_master.sv`):
 
 ```wavedrom
 { "signal": [
@@ -576,7 +582,7 @@ technology-independent and catches inferred latches / memories; the **ORFS**
 path (§9.3) maps the same RTL against the sky130hd PDK liberty for a
 foundry-realistic FF / area baseline.
 
-`hdl/axim_spi_master.sv` and `hdl/axim_spi.sv` are converted to plain
+`hdl/spi_master.sv` and `hdl/axim_spi.sv` are converted to plain
 Verilog with [`sv2v`](https://github.com/zachjs/sv2v), then driven through
 Yosys with the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
@@ -599,7 +605,7 @@ Default parameters: `AXI_CLK_IN_MHZ=300`, `SPI_CLK_IN_MHZ=10`, `SC=8`,
 
 Technology-independent cell counts from the default `synth` pass:
 
-| Metric                          | Wrapper (`axim_spi`) | FSM (`axim_spi_master`) | Hierarchical total |
+| Metric                          | Wrapper (`axim_spi`) | FSM (`spi_master`) | Hierarchical total |
 |---------------------------------|----------------------|--------------------------|--------------------|
 | Total cells                     | 682                  | 686                      | 1367               |
 | Latches                         | **0**                | **0**                    | **0**              |
@@ -680,10 +686,10 @@ after `git commit`.
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
 | _pending_  | _TBD_     | **Feature work: items 1-4 of the TODO list.** Added `CPOL` / `CPHA` parameters (XOR on output SCLK; shift edge selected by `CPHA`). Added `NUM_CS` parameter; vectorised `o_spi_cs[NUM_CS-1:0]` with `CS_SEL` register selecting which line asserts. Added `PHASE_EN` register (independent `adr_en` / `dat_en` enables) and FSM transitions for ADR-skip and DATA-skip, supporting CMD-only / CMD+ADR / CMD+DATA / full transactions. Added `o_irq` output plus `IRQ` register (sticky `pending` W1C set on busy → idle, separate `enable` mask). Extended testbench to 19 directed tests / 36 checks (`NUM_CS=4`); renamed internal SCLK to `r_sclk_int`. RDL / README §3 / §4 / §5 / §6.3 / §7 / §10 updated. | • Item 1: CPOL/CPHA <br>• Item 2: Variable-length (phase-skip) <br>• Item 3: Multi-slave chip-select <br>• Item 4: Interrupt output |
-| _pending_  | _TBD_     | **Bring unit up to axim_gpio parity.** Added AXI4-Lite slave wrapper `axim_spi` around the existing `axim_spi_master` FSM, with a six-register file (CMD/ADR/WDATA/RDATA/CTRL/STATUS) and `AXI_RESP_SLVERR` on unmapped offsets. Added `rdl/axim_spi.rdl` as the register-map source of truth and the `make rdl-*` PeakRDL projection targets. Added `syn/synth.ys` and the `make yosys-synth` flow. Renamed TB and filelist (`*_master_tb.sv` → `*_tb.sv`, `*_master_filelist.mk` → `*_filelist.mk`) to match the unit directory name; rewrote the testbench as a 12-step directed self-checking AXI4-Lite TB with MOSI snoop + MISO injection. Rewrote README to follow the axim_gpio template (port-map / register-map / WaveDrom timing / synth results). | • Unit had no AXI4-Lite slave port — could not be integrated as a peripheral on the AXI bus <br>• No register map, no PeakRDL source-of-truth, no IP-XACT projection <br>• File names did not match the unit directory (broke filelist / find / grep assumptions per the unit-naming convention) <br>• TB tested the controller interface only — no AXI-slave coverage <br>• README claimed "Write/read operations are not fully implemented" — out of date |
-| _pending_  | _TBD_     | **`inside`-operator portability** in `axim_spi_master.sv`: replaced `r_state inside { … }` with an explicit OR comparison so the unit elaborates under Icarus Verilog 11.x; also split the `c_state = (i_spi_cmd == WRITE_CMD) ? S_OUT_DATA : S_IN_DATA` ternary into an if/else to avoid iverilog's "assignment requires an explicit cast" error on enum-typed ternary results. | • iverilog failed to elaborate `axim_spi_master.sv` (`sorry: "inside" expressions not supported yet`) <br>• iverilog rejected the ternary-into-enum assignment without an explicit cast |
-| 2026-05-01 | `25bc523` | Last revision of standalone `axim_spi_master` (no AXI wrapper). FSM fixes for address-phase counter compare, read-data shift-register loading, and final-MISO-bit capture. Added a directed `axim_spi_master_tb.sv` that snoops MOSI and injects MISO. | _n/a_ |
-| 2025-07-24 | _initial_ | Initial `axim_spi_master.sv` SPI master implementation (no testbench, controller-interface only). | _n/a_ |
+| _pending_  | _TBD_     | **Bring unit up to axim_gpio parity.** Added AXI4-Lite slave wrapper `axim_spi` around the existing `spi_master` FSM, with a six-register file (CMD/ADR/WDATA/RDATA/CTRL/STATUS) and `AXI_RESP_SLVERR` on unmapped offsets. Added `rdl/axim_spi.rdl` as the register-map source of truth and the `make rdl-*` PeakRDL projection targets. Added `syn/synth.ys` and the `make yosys-synth` flow. Renamed TB and filelist (`*_master_tb.sv` → `*_tb.sv`, `*_master_filelist.mk` → `*_filelist.mk`) to match the unit directory name; rewrote the testbench as a 12-step directed self-checking AXI4-Lite TB with MOSI snoop + MISO injection. Rewrote README to follow the axim_gpio template (port-map / register-map / WaveDrom timing / synth results). | • Unit had no AXI4-Lite slave port — could not be integrated as a peripheral on the AXI bus <br>• No register map, no PeakRDL source-of-truth, no IP-XACT projection <br>• File names did not match the unit directory (broke filelist / find / grep assumptions per the unit-naming convention) <br>• TB tested the controller interface only — no AXI-slave coverage <br>• README claimed "Write/read operations are not fully implemented" — out of date |
+| _pending_  | _TBD_     | **`inside`-operator portability** in `spi_master.sv`: replaced `r_state inside { … }` with an explicit OR comparison so the unit elaborates under Icarus Verilog 11.x; also split the `c_state = (i_spi_cmd == WRITE_CMD) ? S_OUT_DATA : S_IN_DATA` ternary into an if/else to avoid iverilog's "assignment requires an explicit cast" error on enum-typed ternary results. | • iverilog failed to elaborate `spi_master.sv` (`sorry: "inside" expressions not supported yet`) <br>• iverilog rejected the ternary-into-enum assignment without an explicit cast |
+| 2026-05-01 | `25bc523` | Last revision of standalone `spi_master` (no AXI wrapper). FSM fixes for address-phase counter compare, read-data shift-register loading, and final-MISO-bit capture. Added a directed `axim_spi_master_tb.sv` that snoops MOSI and injects MISO. | _n/a_ |
+| 2025-07-24 | _initial_ | Initial `spi_master.sv` SPI master implementation (no testbench, controller-interface only). | _n/a_ |
 
 ---
 
