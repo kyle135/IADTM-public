@@ -2,8 +2,8 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        axim_i2c_slave.sv
-//  Module:      axim_i2c_slave
+//  File:        i2c_slave.sv
+//  Module:      i2c_slave
 //  Description:
 //      Minimal 7-bit I2C slave. Listens on a shared open-drain SCL / SDA
 //      bus, matches a compile-time 7-bit address, ACKs the address
@@ -38,7 +38,7 @@
 //  Date:        2026-05-18
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module axim_i2c_slave
+module i2c_slave
    (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -350,5 +350,5 @@ module axim_i2c_slave
         end
     end : SLAVE_FSM
 
-endmodule : axim_i2c_slave
+endmodule : i2c_slave
 `default_nettype wire
