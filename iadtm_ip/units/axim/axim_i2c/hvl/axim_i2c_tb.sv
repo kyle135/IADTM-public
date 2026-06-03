@@ -293,7 +293,7 @@ module axim_i2c_tb;
     assign fm_scl = fm_scl_oen ? 1'bz : 1'b0;
     assign fm_sda = fm_sda_oen ? 1'bz : 1'b0;
 
-    axim_i2c_master
+    i2c_master
     #(  .SCL_DIV_LOW  ( FM_DIV_LOW  ),
         .SCL_DIV_HIGH ( FM_DIV_HIGH ),
         .STRETCH_TO   ( 1024        ))
@@ -347,7 +347,7 @@ module axim_i2c_tb;
         else if (slv_tx_pop)  slv_tx_rd_idx <= slv_tx_rd_idx + 1;
     end
 
-    axim_i2c_slave
+    i2c_slave
     u_slave
     (   .i_clk         ( clk             ),
         .i_rstn        ( rstn            ),
@@ -378,7 +378,7 @@ module axim_i2c_tb;
     wire        gc_gen_call;
     assign fm_sda = gc_sda_oen ? 1'bz : 1'b0;
 
-    axim_i2c_slave
+    i2c_slave
     u_slave_gc
     (   .i_clk         ( clk             ),
         .i_rstn        ( rstn            ),
@@ -1308,7 +1308,7 @@ module axim_i2c_tb;
 
         // ------------------------------------------------------------------
         // T28: Slave-mode starter. Drive a 1-byte WRITE to 0x55 using the
-        // FM master on its private bus; verify the companion axim_i2c_slave
+        // FM master on its private bus; verify the companion i2c_slave
         // catches its own address (o_addr_match) and emits the byte via
         // o_rx_valid / o_rx_data. Demonstrates a master + slave coexisting
         // on a shared open-drain bus.
