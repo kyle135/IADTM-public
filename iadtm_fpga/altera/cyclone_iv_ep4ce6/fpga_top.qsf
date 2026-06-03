@@ -167,8 +167,24 @@ set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
 set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
 set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
 set_global_assignment -name SYSTEMVERILOG_FILE hdl/boot_rom_ahb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE hdl/apb_peripherals.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/display/seven_segment/hdl/seven_segment.sv
 set_global_assignment -name VERILOG_FILE ../../../iadtm_ip/units/display/seven_segment/hdl/led_display.v
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/apb/hdl/ahb_to_apb_bridge.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/apb/apb_ps2_controller/hdl/apb_ps2_controller.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/apb/apb_vga/hdl/apb_vga.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/apb/apb_uart/hdl/apb_uart.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/apb/apb_i2c/hdl/apb_i2c.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/peripheral/uart/hdl/uart_parallel_to_serial.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/peripheral/uart/hdl/uart_serial_to_parallel.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/peripheral/uart/hdl/uart_timing_generator.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/peripheral/uart/hdl/uart_transmitter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/peripheral/uart/hdl/uart_receiver.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/peripheral/i2c/hdl/i2c_master.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/peripheral/i2c/hdl/i2c_slave.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/display/vga/hdl/vga_pixel_ram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/display/vga/hdl/vga_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/axim/axim_i2c/hdl/axim_i2c_slave.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/axim/axim_i2c/hdl/axim_i2c_master.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/axim/axim_i2c/hdl/axim_i2c.sv
