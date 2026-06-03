@@ -129,7 +129,7 @@ module axim_i2c
     localparam logic [A-1:0] ADDR_LEN      = 'h18;  // TX_LEN[7:0], RX_LEN[15:8]
     localparam logic [A-1:0] ADDR_ADDR_CFG = 'h1C;  // [0]=addr10 mode (0=7-bit, 1=10-bit)
 
-    // Slave-side (axim_i2c_slave) register file. The slave shares the io_scl /
+    // Slave-side (i2c_slave) register file. The slave shares the io_scl /
     // io_sda boundary with the master via wired-AND of their open-drain oens,
     // so a host can either drive the master and watch its own slave (loopback)
     // or speak to a remote master / slave on the same bus.
@@ -547,7 +547,7 @@ module axim_i2c
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    axim_i2c_master
+    i2c_master
     #(  .SCL_DIV      ( SCL_DIV      ),
         .SCL_DIV_LOW  ( SCL_DIV_LOW  ),
         .SCL_DIV_HIGH ( SCL_DIV_HIGH ),
@@ -575,7 +575,7 @@ module axim_i2c
         .o_sda_oen       ( w_sda_oen      ),
         .i_sda_in        ( w_sda_in       ));
 
-    axim_i2c_slave
+    i2c_slave
     u_slave
     (   .i_clk         ( i_clk             ),
         .i_rstn        ( i_rstn            ),

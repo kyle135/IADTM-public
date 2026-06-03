@@ -2,8 +2,8 @@
 //  Copyright (c) 2026 It's All Digital to Me
 //  Company:     It's All Digital to Me
 //  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-//  File:        axim_i2c_master.sv
-//  Module:      axim_i2c_master
+//  File:        i2c_master.sv
+//  Module:      i2c_master
 //  Description:
 //      Multi-byte I2C master FSM with optional repeated-START. A launched
 //      transaction consists of up to two phases:
@@ -34,7 +34,7 @@
 //  Date:        2026-05-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module axim_i2c_master
+module i2c_master
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -721,5 +721,5 @@ module axim_i2c_master
         end
     end : I2C_FSM
 
-endmodule : axim_i2c_master
+endmodule : i2c_master
 `default_nettype wire
