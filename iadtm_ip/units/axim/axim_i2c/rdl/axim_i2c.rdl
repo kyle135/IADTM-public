@@ -8,7 +8,7 @@
 
 addrmap axim_i2c {
     name = "AXI-Lite I2C Master Controller";
-    desc = "Memory-mapped wrapper around axim_i2c_master. Seven 32-bit
+    desc = "Memory-mapped wrapper around i2c_master. Seven 32-bit
             registers program a multi-byte I2C transaction with optional
             repeated-START, push/pop byte FIFOs, expose busy / ACK / bus_err
             status, and provide a sticky busy->idle interrupt. SCL and
