@@ -19,9 +19,11 @@ export APB_INC_HVL_DIRECTORY      := $(abspath $(APB_INC_MAKEFILE_DIRECTORY)/../
 export APB_DIRECTORY              := $(abspath $(APB_INC_MAKEFILE_DIRECTORY)/..)
 
 include $(abspath $(APB_DIRECTORY)/apb_memory_interface/inc/apb_memory_interface_filelist.mk)
+include $(abspath $(APB_DIRECTORY)/apb_ps2_controller/inc/apb_ps2_controller_filelist.mk)
 
 export APB_TOPS                   := \
-	apb_memory_interface
+	apb_memory_interface \
+	apb_ps2_controller
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog Include Directories
