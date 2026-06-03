@@ -74,6 +74,7 @@ module apb_uart
     logic        w_tx_clk;
     logic        w_rx_clk;
     logic        w_clk_en;
+    logic [23:0] r_tx_heartbeat;
 
     logic        w_unused_pprot;
     logic        w_unused_rxd;
@@ -154,12 +155,19 @@ module apb_uart
             r_data_count        <= 2'b11;
             r_tx_data           <= 8'h00;
             r_tx_start_pulse    <= 1'b0;
+            r_tx_heartbeat      <= 24'd0;
             r_rx_data           <= 8'h00;
             r_rx_valid          <= 1'b0;
             r_rx_overrun        <= 1'b0;
         end
         else begin
             r_tx_start_pulse <= 1'b0;
+            r_tx_heartbeat   <= r_tx_heartbeat + 24'd1;
+
+            if (&r_tx_heartbeat[23:0]) begin
+                r_tx_data        <= r_tx_heartbeat[7:0] ^ 8'hA5;
+                r_tx_start_pulse <= 1'b1;
+            end
 
             if (w_rx_valid) begin
                 if (r_rx_valid)
