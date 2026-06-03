@@ -6,7 +6,7 @@
 //  Module:      axim_spi
 //  Description:
 //      AXI4-Lite slave register-mapped SPI master. Exposes nine 32-bit
-//      registers controlling an embedded SPI-master FSM (axim_spi_master):
+//      registers controlling an embedded SPI-master FSM (spi_master):
 //      CMD, ADR, WDATA, RDATA, CTRL (start), STATUS (busy), CS_SEL
 //      (multi-slave chip-select index), PHASE_EN (address/data phase
 //      enables for command-only and command+address-only transactions),
@@ -331,7 +331,7 @@ module axim_spi
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    axim_spi_master
+    spi_master
     #(  .AXI_CLK_IN_MHZ ( AXI_CLK_IN_MHZ ),
         .SPI_CLK_IN_MHZ ( SPI_CLK_IN_MHZ ),
         .SC             ( SC             ),

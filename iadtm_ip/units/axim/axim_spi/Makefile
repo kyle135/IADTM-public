@@ -21,7 +21,7 @@ ORFS_FRONTEND          := slang
 # so rule prereqs pick them up at read time).
 #----------------------------------------------------------------------------------------
 # Yosys generic-synth needs the master submodule alongside the top wrapper.
-SYN_SRC_SV_DEPS := $(THIS_MAKEFILE_DIRECTORY)hdl/axim_spi_master.sv
+SYN_SRC_SV_DEPS := $(THIS_MAKEFILE_DIRECTORY)hdl/spi_master.sv
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
