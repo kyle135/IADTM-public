@@ -49,6 +49,7 @@ module apb_vga
     reg                      r_ctl_bg_force;
     reg [29:0]               r_bg_color;
     reg [FB_ADDR_W-1:0]      r_last_fb_wr_addr;
+    reg [29:0]               r_vga_beat;
 
     reg [29:0]               r_fb_shadow [0:FB_WORDS-1];
 
@@ -88,6 +89,13 @@ module apb_vga
                 o_pslverr = 1'b1;
             end
         end
+    end
+
+    always @(posedge i_pclk or negedge i_presetn) begin
+        if (!i_presetn)
+            r_vga_beat <= 30'd0;
+        else
+            r_vga_beat <= r_vga_beat + 30'd1;
     end
 
     always @(posedge i_pclk or negedge i_presetn) begin
@@ -131,13 +139,13 @@ module apb_vga
         .V_ACTIVE        (V_ACTIVE),
         .MAX_WIDTH       (MAX_WIDTH),
         .MAX_HEIGHT      (MAX_HEIGHT),
-        .USE_FRAMEBUFFER (1'b1)
+        .USE_FRAMEBUFFER (1'b0)
     ) u_vga_controller (
         .i_clk       (i_pclk),
         .i_rstn      (i_presetn),
-        .i_red       (i_red),
-        .i_green     (i_green),
-        .i_blue      (i_blue),
+        .i_red       (r_vga_beat[ 9: 0]),
+        .i_green     (r_vga_beat[19:10]),
+        .i_blue      (r_vga_beat[29:20]),
         .o_coord_x   (),
         .o_coord_y   (),
         .i_fb_wr_en  (r_fb_wr_en),
