@@ -120,7 +120,7 @@ module sdram_hy57v641620_controller
             r_dq_oe           <= 1'b0;
 
             o_sd_cke          <= 1'b0;
-            o_sd_cs_n         <= 1'b0;
+            o_sd_cs_n         <= 1'b1;
             o_sd_ras_n        <= 1'b1;
             o_sd_cas_n        <= 1'b1;
             o_sd_we_n         <= 1'b1;
@@ -134,7 +134,7 @@ module sdram_hy57v641620_controller
 
             // Default command on each cycle is NOP.
             o_sd_cke   <= 1'b1;
-            o_sd_cs_n  <= 1'b0;
+            o_sd_cs_n  <= 1'b1;
             o_sd_ras_n <= 1'b1;
             o_sd_cas_n <= 1'b1;
             o_sd_we_n  <= 1'b1;
@@ -159,6 +159,7 @@ module sdram_hy57v641620_controller
                 end
 
                 ST_INIT_PRE: begin
+                    o_sd_cs_n  <= 1'b0;
                     o_sd_ras_n <= 1'b0;
                     o_sd_we_n  <= 1'b0;
                     o_sd_a[10] <= 1'b1;
@@ -166,18 +167,21 @@ module sdram_hy57v641620_controller
                 end
 
                 ST_INIT_REF1: begin
+                    o_sd_cs_n  <= 1'b0;
                     o_sd_ras_n <= 1'b0;
                     o_sd_cas_n <= 1'b0;
                     r_state    <= ST_INIT_REF2;
                 end
 
                 ST_INIT_REF2: begin
+                    o_sd_cs_n  <= 1'b0;
                     o_sd_ras_n <= 1'b0;
                     o_sd_cas_n <= 1'b0;
                     r_state    <= ST_INIT_MRS;
                 end
 
                 ST_INIT_MRS: begin
+                    o_sd_cs_n  <= 1'b0;
                     o_sd_ras_n <= 1'b0;
                     o_sd_cas_n <= 1'b0;
                     o_sd_we_n  <= 1'b0;
@@ -203,12 +207,14 @@ module sdram_hy57v641620_controller
                 end
 
                 ST_REFRESH: begin
+                    o_sd_cs_n  <= 1'b0;
                     o_sd_ras_n <= 1'b0;
                     o_sd_cas_n <= 1'b0;
                     r_state    <= ST_IDLE;
                 end
 
                 ST_ACTIVATE: begin
+                    o_sd_cs_n  <= 1'b0;
                     o_sd_ras_n <= 1'b0;
                     o_sd_bs    <= w_bank_addr;
                     o_sd_a     <= w_row_addr;
@@ -229,6 +235,7 @@ module sdram_hy57v641620_controller
                 end
 
                 ST_READ_CMD: begin
+                    o_sd_cs_n  <= 1'b0;
                     o_sd_cas_n <= 1'b0;
                     o_sd_bs    <= w_bank_addr;
                     o_sd_a[10] <= 1'b1;
@@ -253,6 +260,7 @@ module sdram_hy57v641620_controller
                 end
 
                 ST_WRITE_CMD: begin
+                    o_sd_cs_n  <= 1'b0;
                     o_sd_cas_n <= 1'b0;
                     o_sd_we_n  <= 1'b0;
                     o_sd_bs    <= w_bank_addr;
