@@ -1,0 +1,367 @@
+#=======================================================================================
+# Quartus Settings File (.qsf)
+# fpga_top  --  EP4CGX150 GX core board + custom I/O daughterboard
+#=======================================================================================
+#
+# System    : Custom MIPS (mips32_1) SoC.
+#   Core board : "XU" Cyclone IV GX core board (AliExpress), sch Rev 1.0 / 2010-06.
+#                Carries the FPGA, 50 MHz oscillator, 256 Mbit SDR SDRAM (bank 6),
+#                EPCS config flash, and the J4/J5 (HDR_32x2) expansion headers.
+#   I/O board  : Rigid stacked daughterboard on J4/J5. Carries 12-bit VGA (resistor
+#                ladder), dual PS/2 (keyboard + mouse, 5 V via BSS138 shifters),
+#                UART, LEDs, buttons, 2x I2C, SPI-NOR (BIOS) and microSD (disk),
+#                plus provisioned footprints for 7-seg, buzzer, IR, HD44780 LCD.
+#
+# Device    : EP4CGX150DF27I7  (Cyclone IV GX, 149,760 LE, 672-FBGA, ind, -7).
+#
+# Pin map status:
+#   - CORE-BOARD pins (clock, reset button, on-board LEDs, 256 Mbit SDRAM) are
+#     transcribed from cyclone4gx_board.qsf -- real, but inherit its >>VERIFY<<
+#     items (SDRAM BA/clock ball, bank VCCIO, EPCS density).
+#   - I/O-BOARD pins (everything on J4/J5) are >>TODO<< placeholders. They cannot
+#     be assigned until the J4/J5 ball<->header-pin<->bank<->VCCIO map is extracted
+#     from the full-resolution core-board schematic sheets. Each I/O-board signal
+#     is listed below with a set_location_assignment line commented out, ready to
+#     fill in once that map exists.
+#
+#---------------------------------------------------------------------------------------
+# REVISION HISTORY
+#   Rev   Date         Notes
+#   ----  -----------  ----------------------------------------------------------------
+#   0.1   2026-06-04   Initial. Core-board pins real; I/O-board pins placeheld pending
+#                      the J4/J5 map. SoC top = fpga_top.sv.
+#=======================================================================================
+
+#=======================================================================================
+# GLOBAL / DEVICE
+#=======================================================================================
+set_global_assignment -name FAMILY "Cyclone IV GX"
+set_global_assignment -name DEVICE EP4CGX150DF27I7
+set_global_assignment -name TOP_LEVEL_ENTITY fpga_top
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 13.1
+set_global_assignment -name LAST_QUARTUS_VERSION 13.1
+set_global_assignment -name DEVICE_FILTER_PACKAGE FBGA
+set_global_assignment -name DEVICE_FILTER_PIN_COUNT 672
+set_global_assignment -name DEVICE_FILTER_SPEED_GRADE 7
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+set_global_assignment -name NOMINAL_CORE_SUPPLY_VOLTAGE 1.2V
+
+#=======================================================================================
+# CONFIGURATION  (Active Serial via on-board EPCS; MSEL[3:0]=1001)
+#=======================================================================================
+set_global_assignment -name USE_CONFIGURATION_DEVICE ON
+set_global_assignment -name CONFIGURATION_DEVICE EPCS16          ;# >>VERIFY<< actual EPCS density
+set_global_assignment -name CRC_ERROR_OPEN_DRAIN OFF
+set_global_assignment -name ERROR_CHECK_FREQUENCY_DIVISOR 1
+set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "3.3-V LVTTL"
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS_NO_OUTPUT_GND "AS INPUT TRI-STATED"
+
+#=======================================================================================
+# SOURCE FILES   (point these at your actual RTL tree)
+#=======================================================================================
+set_global_assignment -name SYSTEMVERILOG_FILE fpga_top.sv
+# set_global_assignment -name SYSTEMVERILOG_FILE mips32_1.sv
+# set_global_assignment -name SYSTEMVERILOG_FILE boot_rom_ahb.sv
+# set_global_assignment -name SYSTEMVERILOG_FILE ahb_to_apb_bridge.sv
+# set_global_assignment -name SYSTEMVERILOG_FILE apb_peripherals.sv
+# set_global_assignment -name SYSTEMVERILOG_FILE sdram_256m16_controller.sv  ;# 256Mb re-param of the controller engine
+# set_global_assignment -name SDC_FILE fpga_top.sdc
+
+#=======================================================================================
+# ============================ CORE-BOARD PINS (real silicon) ==========================
+#=======================================================================================
+
+#--- 50 MHz oscillator (Y1) ------------------------------------------------------------
+set_location_assignment PIN_B14 -to clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk
+
+#--- Reset push-button: KEY0 (bank 4, active-low) --------------------------------------
+set_location_assignment PIN_AD23 -to rst_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to rst_n
+
+#--- On-board user LEDs (bank 7, active-low) -> mapped to leds[1:0] for headerless
+#    bring-up. leds[3:2] live on the I/O board (see below).
+set_location_assignment PIN_A25 -to leds[0]                      ;# D1
+set_location_assignment PIN_A24 -to leds[1]                      ;# D2
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[1]
+
+#--- 256 Mbit SDR SDRAM (bank 6, 3.3 V).  Naming follows fpga_top.sv (sd_*).
+#    Transcribed from cyclone4gx_board.qsf; inherits its >>VERIFY<< items.
+#    Data bus DQ[15:0]
+set_location_assignment PIN_B25 -to sd_dq[0]
+set_location_assignment PIN_B26 -to sd_dq[1]
+set_location_assignment PIN_C25 -to sd_dq[2]
+set_location_assignment PIN_C26 -to sd_dq[3]
+set_location_assignment PIN_D25 -to sd_dq[4]
+set_location_assignment PIN_D26 -to sd_dq[5]
+set_location_assignment PIN_E25 -to sd_dq[6]
+set_location_assignment PIN_E26 -to sd_dq[7]
+set_location_assignment PIN_H23 -to sd_dq[8]
+set_location_assignment PIN_G24 -to sd_dq[9]
+set_location_assignment PIN_G22 -to sd_dq[10]
+set_location_assignment PIN_F24 -to sd_dq[11]
+set_location_assignment PIN_F23 -to sd_dq[12]
+set_location_assignment PIN_E24 -to sd_dq[13]
+set_location_assignment PIN_D24 -to sd_dq[14]
+set_location_assignment PIN_C24 -to sd_dq[15]
+#    Address A[12:0]
+set_location_assignment PIN_L25 -to sd_a[0]
+set_location_assignment PIN_L26 -to sd_a[1]
+set_location_assignment PIN_M25 -to sd_a[2]
+set_location_assignment PIN_M26 -to sd_a[3]
+set_location_assignment PIN_N22 -to sd_a[4]
+set_location_assignment PIN_N23 -to sd_a[5]
+set_location_assignment PIN_N24 -to sd_a[6]
+set_location_assignment PIN_M22 -to sd_a[7]
+set_location_assignment PIN_M24 -to sd_a[8]
+set_location_assignment PIN_L23 -to sd_a[9]
+set_location_assignment PIN_K26 -to sd_a[10]
+set_location_assignment PIN_L24 -to sd_a[11]
+set_location_assignment PIN_K23 -to sd_a[12]
+#    Bank select BS[1:0]   (confirmed vs QMTECH vendor QSF: DRAM_BA0/BA1)
+set_location_assignment PIN_J25 -to sd_bs[0]
+set_location_assignment PIN_J26 -to sd_bs[1]
+#    Control
+set_location_assignment PIN_E22 -to sd_clk                       ;# DRAM_CLK (confirmed vs vendor QSF; was J20 -- WRONG)
+set_location_assignment PIN_K24 -to sd_cke
+set_location_assignment PIN_H26 -to sd_cs_n
+set_location_assignment PIN_H25 -to sd_ras_n
+set_location_assignment PIN_G26 -to sd_cas_n
+set_location_assignment PIN_G25 -to sd_we_n
+set_location_assignment PIN_F26 -to sd_ldqm
+set_location_assignment PIN_H24 -to sd_udqm
+#    SDRAM I/O standard (whole interface, 3.3-V LVTTL)
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[13]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[14]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_dq[15]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_a[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_bs[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_bs[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_cke
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_cs_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_ras_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_cas_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_we_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_ldqm
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sd_udqm
+
+#=======================================================================================
+# ===================== I/O-DAUGHTERBOARD PINS  (J4/J5) -- ASSIGNED =====================
+#=======================================================================================
+# Filled from the verified J4/J5 map (j4j5_pinout.md), extracted from the QMTECH
+# schematic. ALL header banks are 3.3 V (per QMTECH user manual), so every signal is
+# 3.3-V LVTTL. Split: peripherals on CONN A (J4, banks 7/8); 4-wide HyperRAM on CONN B
+# (J5, banks 3/4) so all 39 of its pins sit on one connector.
+#
+# HyperRAM SI: derate the controller clock to 50-83 MHz DDR. On the daughterboard,
+# length-match hr_clk to all four lanes, keep each lane (8x DQ + RWDS) grouped, and
+# carry a solid ground plane up to the J5 crossing (the header has GND only at pins
+# 59-62, so the return path across the connector is the SI-limiting segment).
+#
+# Provisioned 7-seg + HD44780 LCD are NOT on direct FPGA pins -- drive them via an
+# I2C I/O expander (PCF8574/MCP23017) on i2c0/i2c1 to save ~23 header pins. buzzer/ir
+# are direct (above). CONN A pins 50-58 and CONN B pins 44-58 are spare.
+#=======================================================================================
+
+#--- CONN A (J4, banks 7/8): VGA / PS2 / UART / I2C / SPI-NOR / microSD / LEDs / buttons / buzzer / IR ---
+set_location_assignment PIN_C21 -to vga_r[0]
+set_location_assignment PIN_B22 -to vga_r[1]
+set_location_assignment PIN_B23 -to vga_r[2]
+set_location_assignment PIN_A23 -to vga_r[3]
+set_location_assignment PIN_B21 -to vga_g[0]
+set_location_assignment PIN_A22 -to vga_g[1]
+set_location_assignment PIN_C19 -to vga_g[2]
+set_location_assignment PIN_B19 -to vga_g[3]
+set_location_assignment PIN_A21 -to vga_b[0]
+set_location_assignment PIN_A20 -to vga_b[1]
+set_location_assignment PIN_A19 -to vga_b[2]
+set_location_assignment PIN_A18 -to vga_b[3]
+set_location_assignment PIN_C17 -to vga_hsync
+set_location_assignment PIN_B18 -to vga_vsync
+set_location_assignment PIN_C16 -to ps2_kbd_clk
+set_location_assignment PIN_B17 -to ps2_kbd_data
+set_location_assignment PIN_A17 -to ps2_mouse_clk
+set_location_assignment PIN_A16 -to ps2_mouse_data
+set_location_assignment PIN_B15 -to uart_rxd
+set_location_assignment PIN_A15 -to uart_txd
+set_location_assignment PIN_C15 -to i2c0_scl
+set_location_assignment PIN_C14 -to i2c0_sda
+set_location_assignment PIN_C13 -to i2c1_scl
+set_location_assignment PIN_B13 -to i2c1_sda
+set_location_assignment PIN_C12 -to flash_cs_n
+set_location_assignment PIN_C11 -to flash_clk
+set_location_assignment PIN_A13 -to flash_io[0]
+set_location_assignment PIN_A12 -to flash_io[1]
+set_location_assignment PIN_B11 -to flash_io[2]
+set_location_assignment PIN_A11 -to flash_io[3]
+set_location_assignment PIN_B10 -to sdcard_clk
+set_location_assignment PIN_A10 -to sdcard_cmd
+set_location_assignment PIN_C10 -to sdcard_dat[0]
+set_location_assignment PIN_B9 -to sdcard_dat[1]
+set_location_assignment PIN_A9 -to sdcard_dat[2]
+set_location_assignment PIN_A8 -to sdcard_dat[3]
+set_location_assignment PIN_A7 -to sdcard_cd
+set_location_assignment PIN_A6 -to leds[2]
+set_location_assignment PIN_B7 -to leds[3]
+set_location_assignment PIN_B6 -to ckey[0]
+set_location_assignment PIN_B5 -to ckey[1]
+set_location_assignment PIN_A5 -to ckey[2]
+set_location_assignment PIN_B4 -to ckey[3]
+set_location_assignment PIN_A4 -to beep
+set_location_assignment PIN_C5 -to ir
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_r[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_r[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_r[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_r[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_g[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_g[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_g[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_g[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_b[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_b[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_b[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_b[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_hsync
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_vsync
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ps2_kbd_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ps2_kbd_data
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ps2_mouse_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ps2_mouse_data
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to uart_rxd
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to uart_txd
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i2c0_scl
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i2c0_sda
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i2c1_scl
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i2c1_sda
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to flash_cs_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to flash_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to flash_io[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to flash_io[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to flash_io[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to flash_io[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sdcard_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sdcard_cmd
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sdcard_dat[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sdcard_dat[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sdcard_dat[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sdcard_dat[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to sdcard_cd
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ckey[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ckey[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ckey[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ckey[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to beep
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ir
+#--- CONN B (J5, banks 3/4): 4-wide HyperRAM (DQ length-match CK across all lanes; derate 50-83MHz) ---
+set_location_assignment PIN_AF24 -to hr_clk
+set_location_assignment PIN_AF25 -to hr_cs_n
+set_location_assignment PIN_AC21 -to hr_rstn
+set_location_assignment PIN_AD21 -to hr_rwds[0]
+set_location_assignment PIN_AE23 -to hr_dq[0]
+set_location_assignment PIN_AF23 -to hr_dq[1]
+set_location_assignment PIN_AE22 -to hr_dq[2]
+set_location_assignment PIN_AF22 -to hr_dq[3]
+set_location_assignment PIN_AD20 -to hr_dq[4]
+set_location_assignment PIN_AE21 -to hr_dq[5]
+set_location_assignment PIN_AF20 -to hr_dq[6]
+set_location_assignment PIN_AF21 -to hr_dq[7]
+set_location_assignment PIN_AE19 -to hr_rwds[1]
+set_location_assignment PIN_AF19 -to hr_dq[8]
+set_location_assignment PIN_AC19 -to hr_dq[9]
+set_location_assignment PIN_AD19 -to hr_dq[10]
+set_location_assignment PIN_AE18 -to hr_dq[11]
+set_location_assignment PIN_AF18 -to hr_dq[12]
+set_location_assignment PIN_AC18 -to hr_dq[13]
+set_location_assignment PIN_AD18 -to hr_dq[14]
+set_location_assignment PIN_AE17 -to hr_dq[15]
+set_location_assignment PIN_AF17 -to hr_rwds[2]
+set_location_assignment PIN_AC17 -to hr_dq[16]
+set_location_assignment PIN_AD17 -to hr_dq[17]
+set_location_assignment PIN_AF15 -to hr_dq[18]
+set_location_assignment PIN_AF16 -to hr_dq[19]
+set_location_assignment PIN_AC16 -to hr_dq[20]
+set_location_assignment PIN_AD16 -to hr_dq[21]
+set_location_assignment PIN_AE14 -to hr_dq[22]
+set_location_assignment PIN_AE15 -to hr_dq[23]
+set_location_assignment PIN_AC15 -to hr_rwds[3]
+set_location_assignment PIN_AD15 -to hr_dq[24]
+set_location_assignment PIN_AC14 -to hr_dq[25]
+set_location_assignment PIN_AD14 -to hr_dq[26]
+set_location_assignment PIN_AF11 -to hr_dq[27]
+set_location_assignment PIN_AF12 -to hr_dq[28]
+set_location_assignment PIN_AC10 -to hr_dq[29]
+set_location_assignment PIN_AD10 -to hr_dq[30]
+set_location_assignment PIN_AE9 -to hr_dq[31]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_cs_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_rstn
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_rwds[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_rwds[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[13]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[14]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[15]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_rwds[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[16]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[17]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[18]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[19]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[20]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[21]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[22]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[23]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_rwds[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[24]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[25]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[26]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[27]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[28]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[29]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[30]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to hr_dq[31]
+
+#=======================================================================================
+
