@@ -9,7 +9,7 @@
 //----------------------------------------------------------------------------
 `ifndef __ALU_SEQUENCEITEM__SVH
    `define __ALU_SEQUENCEITEM__SVH
-import mips32_1_hdl_pkg::*;
+
 class  alu_sequence_item extends uvm_sequence_item;
     typedef alu_sequence_item this_type_t;
     
@@ -189,7 +189,7 @@ class  alu_sequence_item extends uvm_sequence_item;
         returnString = {returnString, $sformatf("\n")};
         returnString = {returnString, $sformatf("%s\n", get_full_name())};
         returnString = {returnString, $sformatf(".----------------------------------.\n")};
-        casez({instruction[`OP_LOC], instruction[`FUNC_LOC]})
+        casez({instruction[OpCodeSiz + OpCodeLoc - 1:OpCodeLoc], instruction[FunctionCodeSiz + FunctionCodeLoc -1:FunctionCodeLoc]})
             {SPECIAL_OP,  ADD_FUNC}:  returnString = {returnString, $sformatf("|               ADD                |\n")};
             {ADDI_OP,     6'b??????}: returnString = {returnString, $sformatf("|               ADDI               |\n")};
             {ADDIU_OP,    6'b??????}: returnString = {returnString, $sformatf("|               ADDIU              |\n")};
