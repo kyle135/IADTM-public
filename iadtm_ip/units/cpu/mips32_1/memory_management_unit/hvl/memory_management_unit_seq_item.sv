@@ -42,6 +42,32 @@
 //     └────────────────────────────────────────────────────────────────────────┘
 //---------------------------------------------------------------------------------------
 class memory_management_unit_seq_item extends uvm_sequence_item;
+    //-----------------------------------------------------------------------------------
+    // Randomisable stimulus fields
+    //-----------------------------------------------------------------------------------
+    rand mmu_trans_type_e trans_type;
+
+    // TLB_WRITE fields
+    rand bit [ 4:0] wr_index;      // Entry index to write (0 .. N-1)
+    rand bit [31:0] wr_entry_hi;   // CP0.EntryHi format: VPN[31:12] + ASID[11:6]
+    rand bit [31:0] wr_entry_lo;   // CP0.EntryLo format: PFN[31:12] + N[11] + D[10] + V[9] + G[8]
+
+    // TRANSLATE fields
+    rand bit [31:0] vaddr;         // Virtual address
+    rand bit        is_store;      // 0 = load, 1 = store
+    rand bit [ 5:0] asid;          // Address Space ID
+
+
+
+    //-----------------------------------------------------------------------------------
+    // Non-randomisable response fields (written by monitor / scoreboard)
+    //-----------------------------------------------------------------------------------
+    bit [31:0] paddr;
+    bit        paddr_valid;
+    bit        tlb_miss;
+    bit        tlb_invalid;
+    bit        tlb_modified;    
+
     `uvm_object_utils_begin(memory_management_unit_seq_item)
         `uvm_field_enum (mmu_trans_type_e, trans_type,   UVM_ALL_ON)
         `uvm_field_int  (wr_index,                       UVM_ALL_ON)
@@ -61,29 +87,7 @@ class memory_management_unit_seq_item extends uvm_sequence_item;
         `uvm_field_int  (tlb_modified, UVM_ALL_ON)
     `uvm_object_utils_end
 
-    //-----------------------------------------------------------------------------------
-    // Randomisable stimulus fields
-    //-----------------------------------------------------------------------------------
-    rand mmu_trans_type_e trans_type;
 
-    // TLB_WRITE fields
-    rand bit [ 4:0] wr_index;      // Entry index to write (0 .. N-1)
-    rand bit [31:0] wr_entry_hi;   // CP0.EntryHi format: VPN[31:12] + ASID[11:6]
-    rand bit [31:0] wr_entry_lo;   // CP0.EntryLo format: PFN[31:12] + N[11] + D[10] + V[9] + G[8]
-
-    // TRANSLATE fields
-    rand bit [31:0] vaddr;         // Virtual address
-    rand bit        is_store;      // 0 = load, 1 = store
-    rand bit [ 5:0] asid;          // Address Space ID
-
-    //-----------------------------------------------------------------------------------
-    // Non-randomisable response fields (written by monitor / scoreboard)
-    //-----------------------------------------------------------------------------------
-    bit [31:0] paddr;
-    bit        paddr_valid;
-    bit        tlb_miss;
-    bit        tlb_invalid;
-    bit        tlb_modified;
 
     //-----------------------------------------------------------------------------------
     // Constraints
