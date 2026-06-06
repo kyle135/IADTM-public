@@ -4,7 +4,6 @@
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Descriptions: 
-//  ┌ ┐└ ┘  ┤ ┬ ┴ ┼ ┴
 //-----------------------------------------------------------------------------
 import mips32_1_hdl_pkg::*;
 `default_nettype wire
@@ -59,14 +58,14 @@ module instruction_decoder
     //-----------------------------------------------------------------------------------
     // Local Signals
     //-----------------------------------------------------------------------------------
-    logic [5:0] if_op;
-    logic [5:0] if_func;
+    logic [OpCodeSiz-1:0] if_op;
+    logic [FunctionCodeSiz-1:0] if_func;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    assign if_op    = if_instruction[31:26];
-    assign if_func  = if_instruction[ 5: 0];
+    assign if_op    = if_instruction[OpCodeLoc + OpCodeSiz - 1:OpCodeLoc];
+    assign if_func  = if_instruction[FunctionCodeLoc + FunctionCodeSiz - 1:FunctionCodeLoc];
     assign if_flush = rd_flush;
     assign if_stall = rd_stall;
 
@@ -229,14 +228,14 @@ module instruction_decoder
                 // Normal operation, transfer inputs to outputs.
                 id_instruction <= if_instruction;
                 id_instruction_valid <= if_instruction_valid;
-                id_immediate <= if_instruction[`IMMEDIATE_LOC];
-                id_a_adr <= if_instruction[`A_LOC];
-                id_b_adr <= if_instruction[`B_LOC];
+                id_immediate <= if_instruction[ImmediateLoc + ImmediateSiz - 1:ImmediateLoc];
+                id_a_adr <= if_instruction[A_Loc + A_Siz - 1:A_Loc];
+                id_b_adr <= if_instruction[B_Loc + B_Siz - 1:B_Loc];
                 // RegDst mux: R-type writes to rd [15:11]; I-type writes to rt [20:16]; JAL writes to $ra
                 case (if_op)
-                    SPECIAL, SPECIAL2: id_c_adr <= if_instruction[`C_LOC];  // rd field
+                    SPECIAL, SPECIAL2: id_c_adr <= if_instruction[C_Loc + C_Siz - 1:C_Loc];  // rd field
                     JAL:               id_c_adr <= 5'd31;                   // $ra
-                    default:           id_c_adr <= if_instruction[`B_LOC];  // rt field (I-type)
+                    default:           id_c_adr <= if_instruction[B_Loc + B_Siz - 1:B_Loc];  // rt field (I-type)
                 endcase
                 id_program_counter   <= if_program_counter;
                 id_zero <= if_instruction == 32'b0 ? 1'b1 : 1'b0;
@@ -244,7 +243,7 @@ module instruction_decoder
                            (if_op == JAL) ||
                            ((if_op == SPECIAL) && (if_func == JR)) ||
                            ((if_op == SPECIAL) && (if_func == JALR)) ? 1'b1 : 1'b0;
-                id_target <= if_instruction[`TARGET_LOC];
+                id_target <= if_instruction[TargetLoc + TargetSiz - 1:TargetLoc];
                 id_branch <= (if_op == BEQ)   ||
                              (if_op == BNE)   ||
                              (if_op == BLEZ)  ||
