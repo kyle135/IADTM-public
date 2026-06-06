@@ -52,9 +52,9 @@ module multiply_tb;
 
     // UVM pass/fail summary
     final begin : UVM_FINAL_REPORT
-        uvm_report_server svr = uvm_report_server::get_server();
-        int unsigned n_err = svr.get_severity_count(UVM_ERROR);
-        int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
+        automatic uvm_report_server svr = uvm_report_server::get_server();
+        automatic int unsigned n_err = svr.get_severity_count(UVM_ERROR);
+        automatic int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
         $display("[multiply_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
         if (n_err + n_fat == 0)
             $display("[multiply_tb] SIMULATION PASS");
