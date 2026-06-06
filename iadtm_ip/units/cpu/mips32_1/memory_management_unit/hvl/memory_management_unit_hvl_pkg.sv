@@ -28,7 +28,7 @@ package memory_management_unit_hvl_pkg;
 
     // ── Shared enumeration types ──────────────────────────────────────────────
     // trans_type used by seq_item, driver, monitor, scoreboard, and coverage.
-    typedef enum bit [0:0] {
+    typedef enum bit {
         MMU_TLB_WRITE = 1'b0,
         MMU_TRANSLATE = 1'b1
     } mmu_trans_type_e;

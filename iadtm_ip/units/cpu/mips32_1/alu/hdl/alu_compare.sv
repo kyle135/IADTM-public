@@ -54,7 +54,7 @@ module alu_compare
     //-------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-------------------------------------------------------------------------
-    assign signed_extended_immediate =  {{16{instruction[15]}}, instruction[`IMMEDIATE_LOC]};
+    assign signed_extended_immediate =  {{16{instruction[ImmediateSiz-1]}}, instruction[ImmediateSiz-1:0]};
     
     always_comb
         if (instruction == {D{1'b0}}) begin
