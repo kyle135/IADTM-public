@@ -101,7 +101,7 @@ module alu_shift
                 // amount is specified by sa.
                 a = gpr_b;
                 shift_direction = 1'b0;
-                shift_amount = instruction[`SHAMT_LOC];
+                shift_amount = instruction[ShiftAmountLoc + ShiftAmountSiz - 1:ShiftAmountLoc];
                 shift_type = SHIFT_LOGICAL;
                 {gpr_c_val, gpr_c_dat} = {1'b1, c};
             end : SHIFT_LEFT_LOGICAL_INSTRUCTION
@@ -140,7 +140,7 @@ module alu_shift
                 // is placed in GPR[c].
                 a = gpr_b;
                 shift_direction = SHIFT_RIGHT;
-                shift_amount = instruction[`SHAMT_LOC];
+                shift_amount = instruction[ShiftAmountLoc + ShiftAmountSiz - 1:ShiftAmountLoc];
                 shift_type = SHIFT_ARITHMETIC;
                 {gpr_c_val, gpr_c_dat} = {1'b1, c };
             end : SHIFT_RIGHT_ARITHMETIC_INSTRUCTION
@@ -178,7 +178,7 @@ module alu_shift
                 // rd. The bit shift count is specified by sa.
                 a = gpr_b;
                 shift_direction = SHIFT_RIGHT;
-                shift_amount = instruction[`SHAMT_LOC];
+                shift_amount = instruction[ShiftAmountLoc + ShiftAmountSiz - 1:ShiftAmountLoc];
                 shift_type = SHIFT_LOGICAL;
                 {gpr_c_val, gpr_c_dat} = {1'b1, c};
             end : SHIFT_RIGHT_LOGICAL_INSTRUCTION
