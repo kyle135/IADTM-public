@@ -314,21 +314,6 @@ display_design_information: display_files
 	$(XVLOG) \
 		-uvm_version 1.2 \
 		-log xvlog_$(TOP_NAME)_tb.log \
-		--relax \
-		-d YEAR=12\'d$(YEAR) \
-		-d MONTH=4\'d$(MONTH) \
-		-d DAY=5\'d$(DAY) \
-		-d HOUR=5\'d$(HOUR) \
-		-d MINUTE=6\'d$(MINUTE) \
-		-d SECOND=6\'d$(SECOND) \
-		-sv \
-		-L xil_defaultlib \
-		-L uvm \
-		-L xilinx_vip \
-		-L unisims_ver \
-		-L unimacro_ver \
-		-L secureip \
-		-L xpm \
 		$(addprefix +incdir+,$(filter $(wildcard %),$(VERILOG_INCLUDE))) \
 		$(XILINX_VIVADO_HOME)/ids_lite/ISE/verilog/src/glbl.v \
 		$(VERILOG_HDL_FILES) \
@@ -410,12 +395,18 @@ display_design_information: display_files
 
 .questa.comp_sv.timestamp: .questa.map_libraries.timestamp
 	$(VLOG) \
-		-sv \
 		-64 \
+		-sv \
 		-suppress 12110 \
 		-L mtiUvm \
 		+incdir+$(QUESTA_UVM_SRC_WIN) \
-		$(addprefix +incdir+,$(QUESTA_VERILOG_INCLUDE)) \
+		-L xil_defaultlib \
+		-L uvm \
+		-L xilinx_vip \
+		-L unisims_ver \
+		-L unimacro_ver \
+		-L secureip \
+		-L xpm \
 		+define+YEAR=$(YEAR) \
 		+define+MONTH=$(MONTH) \
 		+define+DAY=$(DAY) \
