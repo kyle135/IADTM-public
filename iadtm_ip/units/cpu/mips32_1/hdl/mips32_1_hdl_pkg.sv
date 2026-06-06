@@ -74,13 +74,27 @@ package mips32_1_hdl_pkg;
     // R-Type instructions
     // .---------.-------.-------.-------.-------.----------.
     // |Opcode(6)|   a   |   b   |   c   | shamt | funct(6) |
-    // | [31-26] |[25-21]|[20-16]|[15:11]|[10: 6]| [ 5: 0]  |
+    // | [31-26] |[25-21]|[20-16]|[15-11]|[10: 6]| [ 5: 0]  |
     // '---------'-------'-------'-------'-------'----------'
+    parameter int OpCodeLoc = 26; // Op code field location (LSB) in bits
+    parameter int OpCodeSiz = 6; // Op code field width in bits
     `define OP_LOC        31:26
+
+    parameter int A_Loc = 21; // Register a field location (LSB) in bits
+    parameter int A_Siz = 5; // Register a field width in bits
     `define A_LOC         25:21
+
+    parameter int B_Loc = 16; // Register b field location (LSB) in bits
+    parameter int B_Siz = 5; // Register b field width in bits
     `define B_LOC         20:16
+    parameter int C_Loc = 11; // Register c field location (LSB) in bits
+    parameter int C_Siz = 5; // Register c field width in bits
     `define C_LOC         15:11
+    parameter int ShiftAmountLoc = 6; // Shift amount field location (LSB) in bits
+    parameter int ShiftAmountSiz = 5; // Shift amount field width in bits
     `define SHAMT_LOC     10: 6
+    parameter int FunctionCodeLoc = 0; // Function code field location (LSB) in bits
+    parameter int FunctionCodeSiz = 6; // Function code field width in bits
     `define FUNC_LOC       5: 0
 
     // I-Type instructions (Transfer, branch, immediate)
@@ -89,12 +103,16 @@ package mips32_1_hdl_pkg;
     // | [31-26] |[25-21]|[20-16]|        [15:00]           |
     // '---------'-------'-------'--------------------------'
     `define IMMEDIATE_LOC 15: 0
+    parameter int ImmediateLoc = 0; // Immediate field location (LSB) in bits
+    parameter int ImmediateSiz = 16; // Immediate field width in bits
     // J-Type instructions (jump)
     // .---------.------------------------------------------.
     // |Opcode(6)|                 Target                   |
     // | [31-26] |                 [25-00]                  |
     // '---------'------------------------------------------'
     `define TARGET_LOC    25: 0
+    parameter int TargetLoc = 0; // Target field location (LSB) in bits
+    parameter int TargetSiz = 26; // Target field width in bits
 
 
 
