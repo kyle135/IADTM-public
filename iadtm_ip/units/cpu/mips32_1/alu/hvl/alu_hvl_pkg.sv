@@ -9,6 +9,8 @@ package alu_hvl_pkg;
     import uvm_pkg::*;
     `include "uvm_macros.svh"
 
+    import mips32_1_hdl_pkg::*;
+
     typedef byte unsigned       uint8_t;
     typedef byte signed         int8_t;
     typedef shortint unsigned   uint16_t;
