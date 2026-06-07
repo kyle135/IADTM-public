@@ -246,14 +246,12 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/displa
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/display/vga/hdl/vga_pixel_ram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/display/vga/hdl/vga_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/apb/apb_vga/hdl/apb_vga.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../cyclone_iv_ep4ce6/hdl/apb_peripherals.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/apb_peripherals.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/sdram_hy57v641620_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/sdram_256m16_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/apb/hdl/ahb_to_apb_bridge.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/apb/hdl/apb_hdl_pkg.sv
-set_global_assignment -name QSYS_FILE ../ip/PLL/AlteraPLL.qsys
-set_global_assignment -name QIP_FILE ../ip/pcie/pcie.qip
-set_global_assignment -name QIP_FILE ../ip/ddr2/ddr2_controller.qip
+set_global_assignment -name QIP_FILE ../ip/sys_pll.qip
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_encode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_decode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/fpga_top.sv
