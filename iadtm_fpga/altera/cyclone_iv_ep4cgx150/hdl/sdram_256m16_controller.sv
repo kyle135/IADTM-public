@@ -94,7 +94,7 @@ module sdram_256m16_controller #(
     output reg                        o_sd_udqm,    // DQ8..15 mask (1 = masked)
     output reg  [BANK_BITS-1:0]       o_sd_bs,      // bank select
     output reg  [SA_BITS-1:0]         o_sd_a,       // address / mode-register bus
-    inout  wire [DATA_BITS-1:0]       io_sd_dq      // bidirectional data bus
+    inout  wire [DATA_BITS-1:0]       t_sd_dq       // bidirectional data bus
 );
 
     //-----------------------------------------------------------------------------------
@@ -175,7 +175,7 @@ module sdram_256m16_controller #(
 
     assign o_sd_clk = ~i_clk;
 
-    assign io_sd_dq = r_dq_oe ? r_dq_out : {DATA_BITS{1'bz}};
+    assign t_sd_dq = r_dq_oe ? r_dq_out : {DATA_BITS{1'bz}};
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -246,7 +246,7 @@ module sdram_256m16_controller #(
             o_sd_udqm   <= 1'b0;
             o_rsp_valid <= 1'b0;
             r_dq_oe     <= 1'b0;
-            r_dq_in     <= io_sd_dq;
+            r_dq_in     <= t_sd_dq;
 
             if (r_wait != '0) begin
                 r_wait <= r_wait - 1'b1;
