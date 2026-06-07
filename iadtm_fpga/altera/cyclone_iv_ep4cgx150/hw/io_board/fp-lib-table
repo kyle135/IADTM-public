@@ -1,0 +1,3 @@
+(fp_lib_table
+	(lib (name "iolib")(type "KiCad")(uri "${KIPRJMOD}/iolib.pretty")(options "")(descr "Project footprints for the IADTM I/O daughterboard"))
+)
