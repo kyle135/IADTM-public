@@ -61,23 +61,19 @@ module fpga_top (
     //---------------------------------//------------------------------------------------
     input  wire         clk,           // 50 MHz on-board oscillator           | PIN_23
     input  wire         rst_n,         // Active-low reset push-button         | PIN_25
-
     //---------------------------------//------------------------------------------------
     // User LEDs (active-low)          // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
     output wire [ 3:0]  leds,          // 4x user LED (low = lit)              | PIN_87..84
-
     //---------------------------------//------------------------------------------------
     // Push-button keys (active-low)   // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
     input  wire [ 3:0]  ckey,          // 4x push-button (low = pressed)       | PIN_88..91
-
     //---------------------------------//------------------------------------------------
     // 4-digit 7-segment display       // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
     output wire [ 3:0]  dig,           // Digit select (multiplex)             | PIN_133/135/136/137
     output wire [ 7:0]  seg,           // Segment cathodes a..g + dp           | PIN_128/121/125/129/132/126/124/127
-
     //---------------------------------//------------------------------------------------
     // Buzzer                          // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
@@ -96,19 +92,16 @@ module fpga_top (
     //---------------------------------//------------------------------------------------
     inout  wire         scl,           // Open-drain serial clock              | PIN_112
     inout  wire         sda,           // Open-drain serial data               | PIN_113
-
     //---------------------------------//------------------------------------------------
     // UART (via MAX3232)              // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
     output wire         uart_txd,      // FPGA TX -> MAX3232 -> PC RX          | PIN_114
     input  wire         uart_rxd,      // PC TX -> MAX3232 -> FPGA RX          | PIN_115
-
     //---------------------------------//------------------------------------------------
     // PS/2 keyboard / mouse           // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
     input  wire         ps_clock,      // PS/2 clock (open-drain, pulled up)   | PIN_119
     input  wire         ps_data,       // PS/2 data  (open-drain, pulled up)   | PIN_120
-
     //---------------------------------//------------------------------------------------
     // VGA (3-bit RGB, 8 colors)       // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
@@ -560,16 +553,21 @@ module fpga_top (
         .PSEL     ( w_apb_psel      ),
         .PENABLE  ( w_apb_penable   ),
         .PWRITE   ( w_apb_pwrite    ),
-        .PADDR    ( w_apb_paddr     ),
-        .PWDATA   ( w_apb_pwdata    ),
-        .PRDATA   ( w_apb_prdata    ),
-        .PREADY   ( w_apb_pready    ),
-        .PSLVERR  ( w_apb_pslverr   )
-    );
+        .PADDR         ( w_apb_paddr     ),
+        .PWDATA        ( w_apb_pwdata    ),
+        .PRDATA        ( w_apb_prdata    ),
+        .PREADY        ( w_apb_pready    ),
+        .PSLVERR       ( w_apb_pslverr   ));
 
-    apb_peripherals u_apb_peripherals (
-        .i_clk         ( w_cpu_clk      ),
-        .i_rstn        ( w_cpu_rstn     ),
+    apb_peripherals u_apb_peripherals
+    (	//---------------------------------//--------------------------------------------
+        // Global Signals                  // Size & Descriptions
+	//---------------------------------//--------------------------------------------
+        .i_clk         ( w_cpu_clk      ), // [ 1]
+        .i_rstn        ( w_cpu_rstn     ), //
+	//---------------------------------//--------------------------------------------
+	// APB Slave Interface             //
+	//---------------------------------//--------------------------------------------
         .i_apb_psel    ( w_apb_psel     ),
         .i_apb_penable ( w_apb_penable  ),
         .i_apb_pwrite  ( w_apb_pwrite   ),
@@ -586,54 +584,29 @@ module fpga_top (
         .t_i2c0_sda    ( i2c_sda        ),
         .t_i2c1_scl    ( scl            ),
         .t_i2c1_sda    ( sda            ),
-        .o_vga_hsync   ( vga_hsync      ),
-        .o_vga_vsync   ( vga_vsync      ),
-        .o_vga_r       ( vga_r          ),
-        .o_vga_g       ( vga_g          ),
-        .o_vga_b       ( vga_b          ),
-        .o_irq         ( w_periph_irq   )
-    );
+        .o_vga_hsync   ( vga_hsync      ), 
+        .o_vga_vsync   ( vga_vsync           ),
+        .o_vga_r       ( vga_r               ),
+        .o_vga_g       ( vga_g               ),
+        .o_vga_b       ( vga_b               ),
+        .o_irq         ( w_periph_irq        ));
 
-    sdram_hy57v641620_controller #(
-        .CLK_HZ       ( 25_000_000      )
-    ) u_sdram_controller (
-        .i_clk        ( w_cpu_clk       ),
-        .i_rstn       ( w_cpu_rstn      ),
-        .i_cmd_valid  ( r_sdram_cmd_valid ),
-        .i_cmd_write  ( r_sdram_cmd_write ),
-        .i_cmd_addr   ( r_sdram_cmd_addr ),
-        .i_cmd_wdata  ( r_sdram_cmd_wdata ),
-        .i_cmd_wstrb  ( r_sdram_cmd_wstrb ),
-        .o_cmd_ready  ( w_sdram_cmd_ready ),
-        .o_rsp_valid  ( w_sdram_rsp_valid ),
-        .o_rsp_rdata  ( w_sdram_rsp_rdata ),
-        .o_init_done  ( w_sdram_init_done ),
-        .o_busy       ( w_sdram_busy    ),
-        .o_sd_clk     ( sd_clk          ),
-        .o_sd_cke     ( sd_cke          ),
-        .o_sd_cs_n    ( sd_cs_n         ),
-        .o_sd_ras_n   ( sd_ras_n        ),
-        .o_sd_cas_n   ( sd_cas_n        ),
-        .o_sd_we_n    ( sd_we_n         ),
-        .o_sd_ldqm    ( sd_ldqm         ),
-        .o_sd_udqm    ( sd_udqm         ),
-        .o_sd_bs      ( sd_bs           ),
-        .o_sd_a       ( sd_a            ),
-        .io_sd_dq     ( sd_dq           )
-    );
-
-    // Show low fetch-address bits on the 7-segment display.
-    seven_segment #(
-        .CLK_HZ     ( 25_000_000          ),
-        .REFRESH_HZ ( 200                 )
-    ) u_seven_segment (
-        .clk        ( w_cpu_clk           ),
-        .rstn       ( w_cpu_rstn          ),
-        .value      ( w_cpu_i_HADDR[17:2] ),
-        .dp         ( {4{r_heartbeat[24]} }),
-        .dig        ( dig                 ),
-        .seg        ( seg                 )
-    );
+    seven_segment 
+    #(	//--------------------------------------//---------------------------------------
+        // Parameters                           // Descriptions
+	//--------------------------------------//---------------------------------------
+        .CLK_HZ        ( 25_000_000          ), //
+        .REFRESH_HZ    ( 200                 )) //
+    u_seven_segment                             //
+    (   //--------------------------------------//---------------------------------------
+        // Global Signals                       // Size & Descriptions
+	//--------------------------------------//---------------------------------------
+        .clk           ( w_cpu_clk           ), // [ 1]
+        .rstn          ( w_cpu_rstn          ), // [ 1]
+        .value         ( w_cpu_i_HADDR[17:2] ), // [16]
+        .dp            ( {4{r_heartbeat[24]}}), // [ 4]
+        .dig           ( dig                 ), // 
+        .seg           ( seg                 ));//
 
 endmodule : fpga_top
 `default_nettype wire
