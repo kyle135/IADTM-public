@@ -113,6 +113,64 @@ TESTS: list[TestCase] = [
         check_addr=0x00F7, check_val=0x40,
     ),
 
+    TestCase(
+        name="adc_decimal_imm",
+        description="ADC in decimal mode performs BCD add ($15 + $27 = $42)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xF8,              # SED
+            0x18,              # CLC
+            0xA9, 0x15,        # LDA #$15
+            0x69, 0x27,        # ADC #$27
+            0x8D, 0x4B, 0x01,  # STA $014B
+        ]))],
+        check_addr=0x014B, check_val=0x42,
+    ),
+
+    TestCase(
+        name="adc_decimal_carry",
+        description="ADC decimal sets carry on BCD overflow ($58 + $75 = $33, C=1)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xF8,              # SED
+            0x18,              # CLC
+            0xA9, 0x58,        # LDA #$58
+            0x69, 0x75,        # ADC #$75 => $33 with carry
+            0xB0, 0x02,        # BCS +2 (must branch)
+            0xA9, 0x00,        # LDA #$00 (skipped)
+            0xA9, 0x33,        # LDA #$33
+            0x8D, 0x4C, 0x01,  # STA $014C
+        ]))],
+        check_addr=0x014C, check_val=0x33,
+    ),
+
+    TestCase(
+        name="sbc_decimal_imm",
+        description="SBC in decimal mode performs BCD subtract ($50 - $29 = $21)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xF8,              # SED
+            0x38,              # SEC
+            0xA9, 0x50,        # LDA #$50
+            0xE9, 0x29,        # SBC #$29
+            0x8D, 0x4D, 0x01,  # STA $014D
+        ]))],
+        check_addr=0x014D, check_val=0x21,
+    ),
+
+    TestCase(
+        name="sbc_decimal_borrow",
+        description="SBC decimal clears carry on borrow ($10 - $11 = $99, C=0)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xF8,              # SED
+            0x38,              # SEC
+            0xA9, 0x10,        # LDA #$10
+            0xE9, 0x11,        # SBC #$11 => $99 with borrow
+            0x90, 0x02,        # BCC +2 (must branch)
+            0xA9, 0x00,        # LDA #$00 (skipped)
+            0xA9, 0x99,        # LDA #$99
+            0x8D, 0x4E, 0x01,  # STA $014E
+        ]))],
+        check_addr=0x014E, check_val=0x99,
+    ),
+
     # ------------------------------------------------------------------
     # Logic
     # ------------------------------------------------------------------
