@@ -38,4 +38,7 @@ ALL_VERILOG_HDL_FILES += \
 # Verilog HVL files
 #------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
+	$(APB_PS2_CONTROLLER_HVL_DIRECTORY)/apb_ps2_controller_interface.sv \
+	$(APB_PS2_CONTROLLER_HVL_DIRECTORY)/apb_ps2_controller_hvl_pkg.sv \
+	$(APB_PS2_CONTROLLER_HVL_DIRECTORY)/apb_ps2_controller_uvm_tb.sv \
 	$(APB_PS2_CONTROLLER_HVL_DIRECTORY)/apb_ps2_controller_tb.sv
