@@ -522,4 +522,54 @@ TESTS: list[TestCase] = [
         ],
         check_addr=0x010C, check_val=0x7C,
     ),
+
+    TestCase(
+        name="cli_clears_irq_disable",
+        description="CLI clears I flag (verified via BRK-pushed status byte)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x58,              # CLI
+                0x00,              # BRK
+            ])),
+        ],
+        check_addr=0x01FB, check_val=0x30,
+    ),
+
+    TestCase(
+        name="sei_sets_irq_disable",
+        description="SEI sets I flag (verified via BRK-pushed status byte)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x58,              # CLI
+                0x78,              # SEI
+                0x00,              # BRK
+            ])),
+        ],
+        check_addr=0x01FB, check_val=0x34,
+    ),
+
+    TestCase(
+        name="sed_sets_decimal",
+        description="SED sets D flag (verified via BRK-pushed status byte)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xF8,              # SED
+                0x00,              # BRK
+            ])),
+        ],
+        check_addr=0x01FB, check_val=0x3C,
+    ),
+
+    TestCase(
+        name="cld_clears_decimal",
+        description="CLD clears D flag after SED (verified via BRK-pushed status byte)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xF8,              # SED
+                0xD8,              # CLD
+                0x00,              # BRK
+            ])),
+        ],
+        check_addr=0x01FB, check_val=0x34,
+    ),
 ]
