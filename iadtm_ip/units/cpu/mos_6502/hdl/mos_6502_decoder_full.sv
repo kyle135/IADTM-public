@@ -263,6 +263,24 @@ module mos_6502_decoder_full
             8'hD8: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // CLD
             8'hF8: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // SED
 
+            // ===== Stack Push/Pull (P register) =====
+            8'h08: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // PHP
+            8'h28: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // PLP
+
+            // ===== Register Transfers =====
+            8'hAA: begin o_alu_op = ALU_A;   o_addr_mode = AM_IMP; o_reg_dest = REG_X; end // TAX
+            8'h8A: begin o_alu_op = ALU_A;   o_addr_mode = AM_IMP; o_reg_dest = REG_A; end // TXA
+            8'hA8: begin o_alu_op = ALU_A;   o_addr_mode = AM_IMP; o_reg_dest = REG_Y; end // TAY
+            8'h98: begin o_alu_op = ALU_A;   o_addr_mode = AM_IMP; o_reg_dest = REG_A; end // TYA
+            8'hBA: begin o_alu_op = ALU_A;   o_addr_mode = AM_IMP; o_reg_dest = REG_X; end // TSX
+            8'h9A: begin o_alu_op = ALU_A;   o_addr_mode = AM_IMP; o_reg_dest = REG_SP; end // TXS
+
+            // ===== Register Increment/Decrement =====
+            8'hE8: begin o_alu_op = ALU_INC; o_addr_mode = AM_IMP; o_reg_dest = REG_X; end // INX
+            8'hC8: begin o_alu_op = ALU_INC; o_addr_mode = AM_IMP; o_reg_dest = REG_Y; end // INY
+            8'hCA: begin o_alu_op = ALU_DEC; o_addr_mode = AM_IMP; o_reg_dest = REG_X; end // DEX
+            8'h88: begin o_alu_op = ALU_DEC; o_addr_mode = AM_IMP; o_reg_dest = REG_Y; end // DEY
+
             // ===== Branch Instructions =====
             8'h10: begin o_is_branch = 1'b1; o_addr_mode = AM_IMM; end // BPL
             8'h30: begin o_is_branch = 1'b1; o_addr_mode = AM_IMM; end // BMI
