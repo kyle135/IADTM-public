@@ -314,6 +314,7 @@ display_design_information: display_files
 .xilinx.comp_sv.timestamp: display_design_information
 	set -o pipefail; \
 	$(XVLOG) \
+		-sv \
 		-uvm_version 1.2 \
 		-log xvlog_$(TOP_NAME)_tb.log \
 		$(addprefix +incdir+,$(filter $(wildcard %),$(VERILOG_INCLUDE))) \
