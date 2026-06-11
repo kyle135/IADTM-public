@@ -17,16 +17,19 @@ module mos_6502_tb;
 
     localparam int A = 16;
     localparam int D = 8;
+    localparam int TIMEOUT_CYCLES = 64;
 
     reg          clk;
     reg          rst_n;
     reg          m2;
     reg          irq_n;
     reg          nmi_n;
-    reg  [D-1:0] dat_i;
+    wire [D-1:0] dat_i;
     wire [D-1:0] dat_o;
     wire [A-1:0] adr_o;
     wire         rd_wr_n_o;
+    integer      cycle_count;
+    bit          test_done;
 
     reg [7:0] mem [0:65535];
 
@@ -35,21 +38,24 @@ module mos_6502_tb;
         .A (A),
         .D (D)
     ) dut (
-        .i_clk    ( clk      ),
-        .i_rst_n  ( rst_n    ),
-        .i_m2     ( m2       ),
-        .i_irq_n  ( irq_n    ),
-        .i_nmi_n  ( nmi_n    ),
-        .i_dat    ( dat_i    ),
-        .o_dat    ( dat_o    ),
-        .o_adr    ( adr_o    ),
-        .o_rd_wr_n( rd_wr_n_o)
+        .i_clk       ( clk      ),
+        .i_rstn      ( rst_n    ),
+        .i_phi1      ( 1'b0     ),  // Phase 1 clock (Item 5)
+        .i_m2_ext    ( m2       ),  // External M2 before bus controller
+        .i_ready_n   ( 1'b1     ),  // Ready signal (pulled high = always ready)
+        .i_so_n      ( 1'b1     ),  // SO_N (pulled high = no SO condition)
+        .i_irq_n     ( irq_n    ),
+        .i_nmi_n     ( nmi_n    ),
+        .i_dat       ( dat_i    ),
+        .o_dat       ( dat_o    ),
+        .o_adr       ( adr_o    ),
+        .o_rd_wr_n   ( rd_wr_n_o),
+        .o_sync      ( ),        // Sync signal (not used in TB)
+        .o_phi2_stopped()        // Clock stopped flag (not used in TB)
     );
 
     // Simple memory model.
-    always @* begin
-        dat_i = mem[adr_o];
-    end
+    assign dat_i = mem[adr_o];
 
     always @(posedge clk) begin
         if (!rd_wr_n_o)
@@ -74,6 +80,8 @@ module mos_6502_tb;
         rst_n = 1'b0;
         irq_n = 1'b1;
         nmi_n = 1'b1;
+        cycle_count = 0;
+        test_done = 1'b0;
 
         for (i = 0; i < 65536; i = i + 1)
             mem[i] = 8'hEA; // NOP fill
@@ -87,16 +95,20 @@ module mos_6502_tb;
         mem[16'hFFFF] = 8'hFF;
         mem[16'h0000] = 8'h00;
 
-        $dumpfile("mos_6502_tb.vcd");
-        $dumpvars(0, mos_6502_tb);
+        if ($test$plusargs("DUMP")) begin
+            $dumpfile("mos_6502_tb.vcd");
+            $dumpvars(0, mos_6502_tb);
+        end
 
         // Release reset.
         #20;
         rst_n = 1'b1;
+        $display("[mos_6502_tb] reset released at t=%0t", $time);
 
         // 1) After reset release, first fetch should point at FFFC.
         @(posedge clk);
         #1;
+        $display("[mos_6502_tb] first fetch adr=%h pc=%h a=%h", adr_o, dut.w_pc_q, dut.r_reg_a_q);
         if (adr_o !== 16'hFFFC) begin
             $error("Reset vector fetch address mismatch. Expected FFFC, got %h", adr_o);
             $finish;
@@ -106,8 +118,8 @@ module mos_6502_tb;
         repeat (20) @(posedge clk);
 
         // 2) LDA #$42 should update accumulator in this skeleton flow.
-        if (dut.reg_a_q !== 8'h42) begin
-            $error("Accumulator mismatch. Expected 42, got %h", dut.reg_a_q);
+        if (dut.r_reg_a_q !== 8'h42) begin
+            $error("Accumulator mismatch. Expected 42, got %h", dut.r_reg_a_q);
             $finish;
         end
 
@@ -117,8 +129,23 @@ module mos_6502_tb;
             $finish;
         end
 
+        test_done = 1'b1;
         $display("[mos_6502_tb] SMOKE TEST PASS");
         $finish;
+    end
+
+    always @(posedge clk) begin
+        if (rst_n) begin
+            cycle_count <= cycle_count + 1;
+            if (cycle_count < 8) begin
+                $display("[mos_6502_tb] cycle=%0d adr=%h rd_wr_n=%b dat_i=%h dat_o=%h a=%h",
+                         cycle_count, adr_o, rd_wr_n_o, dat_i, dat_o, dut.r_reg_a_q);
+            end
+            if (cycle_count >= TIMEOUT_CYCLES) begin
+                if (!test_done)
+                    $fatal(1, "mos_6502_tb timeout after %0d cycles", TIMEOUT_CYCLES);
+            end
+        end
     end
 
 endmodule : mos_6502_tb
