@@ -65,6 +65,7 @@ module apb_uart
     logic        r_rx_valid;
     logic        r_rx_overrun;
 
+    logic [5:0]  w_reg_addr;
     logic        w_selected;
     logic        w_access_phase;
     logic        w_apb_write_en;
@@ -90,12 +91,13 @@ module apb_uart
     assign w_access_phase  = w_selected & i_penable;
     assign w_apb_write_en  = w_access_phase & i_pwrite;
     assign w_apb_read_en   = w_access_phase & ~i_pwrite;
+    assign w_reg_addr      = i_paddr[5:0];
 
-    assign w_addr_valid = (i_paddr == ADDR_TXDATA) ||
-                          (i_paddr == ADDR_BAUD)   ||
-                          (i_paddr == ADDR_CTRL)   ||
-                          (i_paddr == ADDR_STATUS) ||
-                          (i_paddr == ADDR_RXDATA);
+    assign w_addr_valid = (w_reg_addr == ADDR_TXDATA[5:0]) ||
+                          (w_reg_addr == ADDR_BAUD[5:0])   ||
+                          (w_reg_addr == ADDR_CTRL[5:0])   ||
+                          (w_reg_addr == ADDR_STATUS[5:0]) ||
+                          (w_reg_addr == ADDR_RXDATA[5:0]);
 
     assign w_unused_pprot  = ^i_pprot;
 
@@ -112,7 +114,7 @@ module apb_uart
                 o_pslverr = 1'b1;
 
             if (w_apb_read_en) begin
-                unique case (i_paddr)
+                unique case (w_reg_addr)
                     ADDR_TXDATA: begin
                         o_prdata[7:0] = r_tx_data;
                     end
@@ -176,11 +178,11 @@ module apb_uart
                 r_rx_valid <= 1'b1;
             end
 
-            if (w_apb_read_en && (i_paddr == ADDR_RXDATA))
+            if (w_apb_read_en && (w_reg_addr == ADDR_RXDATA[5:0]))
                 r_rx_valid <= 1'b0;
 
             if (w_apb_write_en) begin
-                unique case (i_paddr)
+                unique case (w_reg_addr)
                     ADDR_TXDATA: begin
                         if (i_pstrb[0])
                             r_tx_data <= i_pwdata[7:0];
