@@ -23,7 +23,16 @@ set_global_assignment -name LAST_QUARTUS_VERSION       "20.1.1 Lite Edition"
 # ----- Source files (relative to project dir = syn/) -------------------------
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/apb_peripherals.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_program_counter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_instruction_register.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_decoder.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_control_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_register_file.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_alu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_address_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_interrupt_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_bus_interface.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/apb/hdl/ahb_to_apb_bridge.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/apb/apb_ps2_controller/hdl/apb_ps2_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/apb/apb_vga/hdl/apb_vga.sv
