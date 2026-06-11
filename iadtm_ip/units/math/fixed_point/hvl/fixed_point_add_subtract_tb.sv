@@ -21,7 +21,7 @@ module fixed_point_add_subtract_tb;
 
     fixed_point_add_subtract #(
         .D   (D),
-        .TOP ("ripple_carry_add")
+        .TOP ("block_carry_look_ahead_add")
     ) u_dut (
         .subtract        (intf.subtract),
         .a               (intf.a),
