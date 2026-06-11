@@ -70,9 +70,9 @@ module mos_6502_bus_interface_full
     // RW_N control: low for write, high for read
     assign o_rw_n = ~i_mem_write;
 
-    // Data output: drive when writing, float (Hi-Z) when reading
-    // In simulation, we assume tri-state model; in synthesis, this becomes open-drain or 3-state
-    assign o_data = i_mem_write ? i_write_data : {D{1'bZ}};
+    // Data output: drive write data on writes, hold zero on reads.
+    // External bus ownership is indicated by o_rw_n, avoiding internal tri-state logic.
+    assign o_data = i_mem_write ? i_write_data : {D{1'b0}};
 
     // Data mux: select between external data (read) or written data loopback (write)
     // In a real system, the write data would be seen on the bus due to tri-state pull
