@@ -852,7 +852,6 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 
 | # | Item | Notes |
 |---|------|-------|
-| OI-8 | Decimal-mode ADC/SBC | D flag is stored and pushed/pulled correctly; BCD arithmetic not implemented |
 | OI-9 | Undocumented opcodes | Out of scope unless a specific use-case requires them |
 
 ### Verification — Tests Not Yet Written
@@ -860,7 +859,7 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 | # | Item | Notes |
 |---|------|-------|
 | OI-V1 | `BIT zp/abs` directed test | Instruction wired; N, V, Z flag path needs a regression test |
-| OI-V4 | Klaus Dormann 6502 functional test ROM | Long-form ISA compatibility check; requires OI-8 closure first |
+| OI-V4 | Klaus Dormann 6502 functional test ROM | Long-form ISA compatibility check; core OI-4 through OI-8 path is now closed |
 
 ### Design Quality
 
@@ -876,7 +875,8 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 
 | Date | Commit | Description |
 |------|--------|-------------|
-| 2026-06-11 | (pending) | Closed OI-4/OI-5/OI-6 by adding indexed absolute writeback and `(zp,X)` / `(zp),Y` pointer sequencing; added 7 directed tests (`lda_abs_x`, `lda_abs_y`, `sta_abs_x`, `lda_izx`, `sta_izx`, `lda_izy`, `sta_izy`); all 70 regression tests passing |
+| 2026-06-11 | (pending) | Closed OI-8 by implementing BCD decimal-mode ADC/SBC in ALU; added directed tests (`adc_decimal_imm`, `adc_decimal_carry`, `sbc_decimal_imm`, `sbc_decimal_borrow`); all 74 regression tests passing |
+| 2026-06-11 | `103caffc` | Closed OI-4/OI-5/OI-6 by adding indexed absolute writeback and `(zp,X)` / `(zp),Y` pointer sequencing; added 7 directed tests (`lda_abs_x`, `lda_abs_y`, `sta_abs_x`, `lda_izx`, `sta_izx`, `lda_izy`, `sta_izy`); all 70 regression tests passing |
 | 2026-06-11 | `7f0e7312` | Implemented OI-7 `JMP (abs)` indirect with dedicated control states and indirect target latches; added `jmp_ind` and `jmp_ind_page_wrap` regression tests; all 63 regression tests passing |
 | 2026-06-11 | `a163d4a5` | Integrated fixed-point math library (adder, shifter); implemented CPX/CPY/ASL/LSR/ROL/ROR/INC/DEC with memory RMW support; fixed STA/STX/STY store paths; all 61 regression tests passing |
 | 2026-06-11 | `e38b4c` | Expanded README into full architecture and learning guide (1057 lines) |
