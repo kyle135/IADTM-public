@@ -254,6 +254,15 @@ module mos_6502_decoder_full
             // ===== NOP — No Operation =====
             8'hEA: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end
 
+            // ===== Processor Status Control =====
+            8'h18: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // CLC
+            8'h38: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // SEC
+            8'h58: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // CLI
+            8'h78: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // SEI
+            8'hB8: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // CLV
+            8'hD8: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // CLD
+            8'hF8: begin o_alu_op = ALU_NOP; o_addr_mode = AM_IMP; end // SED
+
             // ===== Branch Instructions =====
             8'h10: begin o_is_branch = 1'b1; o_addr_mode = AM_IMM; end // BPL
             8'h30: begin o_is_branch = 1'b1; o_addr_mode = AM_IMM; end // BMI
