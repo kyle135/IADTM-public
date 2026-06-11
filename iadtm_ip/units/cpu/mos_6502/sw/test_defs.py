@@ -167,6 +167,48 @@ TESTS: list[TestCase] = [
         check_addr=0x00F9, check_val=0x55,
     ),
 
+    TestCase(
+        name="jmp_ind",
+        description="JMP (abs) loads PC from pointer target address",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x6C, 0x34, 0x12,  # JMP ($1234)
+            ])),
+            MemBlock(0x1234, bytes([
+                0x00, 0x02,        # Pointer target = $0200
+            ])),
+            MemBlock(0x0200, bytes([
+                0xA9, 0x77,        # LDA #$77
+                0x8D, 0xF8, 0x00,  # STA $00F8
+            ])),
+        ],
+        check_addr=0x00F8, check_val=0x77,
+    ),
+
+    TestCase(
+        name="jmp_ind_page_wrap",
+        description="JMP (abs) wraps high-byte pointer read within page at xxFF",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x6C, 0xFF, 0x12,  # JMP ($12FF)
+            ])),
+            MemBlock(0x12FF, bytes([
+                0x00,              # Low target byte from $12FF
+            ])),
+            MemBlock(0x1200, bytes([
+                0x03,              # High target byte from $1200 (6502 wrap behavior)
+            ])),
+            MemBlock(0x1300, bytes([
+                0x04,              # Guard byte: should not be used as high target byte
+            ])),
+            MemBlock(0x0300, bytes([
+                0xA9, 0x5A,        # LDA #$5A
+                0x8D, 0xF7, 0x00,  # STA $00F7
+            ])),
+        ],
+        check_addr=0x00F7, check_val=0x5A,
+    ),
+
     # ------------------------------------------------------------------
     # Stack
     # ------------------------------------------------------------------
