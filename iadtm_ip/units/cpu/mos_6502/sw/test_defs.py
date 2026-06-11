@@ -414,4 +414,62 @@ TESTS: list[TestCase] = [
         ],
         check_addr=0x0105, check_val=0x44,
     ),
+
+    TestCase(
+        name="bne_backward_taken",
+        description="BNE supports negative relative offset (backward taken loop)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x01,        # LDA #$01   (Z=0)
+                0xD0, 0xFE,        # BNE -$02   (taken forever at branch)
+                0xA9, 0xAA,        # LDA #$AA   (must never execute)
+                0x8D, 0x06, 0x01,  # STA $0106
+            ])),
+        ],
+        check_addr=0x0106, check_val=0xEA,
+        cycle_budget=80,
+    ),
+
+    TestCase(
+        name="beq_page_cross_taken",
+        description="BEQ branches correctly when target crosses 0xFFFF->0x0000 boundary",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x00,        # LDA #$00   (Z=1)
+                0xF0, 0x02,        # BEQ +$02   (taken across page boundary)
+                0xA9, 0x11,        # LDA #$11   (skipped)
+                0x8D, 0x07, 0x01,  # STA $0107
+            ])),
+        ],
+        check_addr=0x0107, check_val=0x00,
+    ),
+
+    TestCase(
+        name="beq_page_cross_not_taken",
+        description="BEQ fall-through works at page boundary when condition is false",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x01,        # LDA #$01   (Z=0)
+                0xF0, 0x02,        # BEQ +$02   (not taken)
+                0xA9, 0x22,        # LDA #$22   (executed)
+                0x8D, 0x08, 0x01,  # STA $0108
+            ])),
+        ],
+        check_addr=0x0108, check_val=0x22,
+    ),
+
+    TestCase(
+        name="bne_wrap_backward_taken",
+        description="BNE backward branch wraps from 0x0000 region back into 0xFFxx",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x01,        # LDA #$01   (Z=0)
+                0xD0, 0xFC,        # BNE -$04   (target wraps to $FFFC)
+                0xA9, 0x77,        # LDA #$77   (must never execute)
+                0x8D, 0x09, 0x01,  # STA $0109
+            ])),
+        ],
+        check_addr=0x0109, check_val=0xEA,
+        cycle_budget=80,
+    ),
 ]
