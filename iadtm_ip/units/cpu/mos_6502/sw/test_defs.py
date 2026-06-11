@@ -713,4 +713,97 @@ TESTS: list[TestCase] = [
         ]))],
         check_addr=0x011A, check_val=0x0F,
     ),
+
+    # ------------------------------------------------------------------
+    # Non-immediate memory loads (writeback path)
+    # ------------------------------------------------------------------
+    TestCase(
+        name="lda_zp",
+        description="LDA zp loads accumulator from zero-page address",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA5, 0x30,        # LDA $30   (zero-page)
+                0x8D, 0x1B, 0x01,  # STA $011B
+            ])),
+            MemBlock(0x0030, bytes([0xD5])),   # mem[$30] = $D5
+        ],
+        check_addr=0x011B, check_val=0xD5,
+    ),
+
+    TestCase(
+        name="lda_abs",
+        description="LDA abs loads accumulator from absolute address",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xAD, 0x00, 0x03,  # LDA $0300
+                0x8D, 0x1C, 0x01,  # STA $011C
+            ])),
+            MemBlock(0x0300, bytes([0xE7])),   # mem[$0300] = $E7
+        ],
+        check_addr=0x011C, check_val=0xE7,
+    ),
+
+    TestCase(
+        name="adc_abs",
+        description="ADC abs adds memory byte to accumulator",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x18,              # CLC
+                0xA9, 0x10,        # LDA #$10
+                0x6D, 0x00, 0x04,  # ADC $0400
+                0x8D, 0x1D, 0x01,  # STA $011D
+            ])),
+            MemBlock(0x0400, bytes([0x25])),   # mem[$0400] = $25; $10+$25=$35
+        ],
+        check_addr=0x011D, check_val=0x35,
+    ),
+
+    # ------------------------------------------------------------------
+    # Accumulator shift / rotate (implied mode)
+    # ------------------------------------------------------------------
+    TestCase(
+        name="asl_a",
+        description="ASL A shifts accumulator left one bit",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x41,        # LDA #$41   (0b01000001)
+            0x0A,              # ASL A      (0b10000010 = $82)
+            0x8D, 0x1E, 0x01,  # STA $011E
+        ]))],
+        check_addr=0x011E, check_val=0x82,
+    ),
+
+    TestCase(
+        name="lsr_a",
+        description="LSR A shifts accumulator right one bit",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x82,        # LDA #$82   (0b10000010)
+            0x4A,              # LSR A      (0b01000001 = $41)
+            0x8D, 0x1F, 0x01,  # STA $011F
+        ]))],
+        check_addr=0x011F, check_val=0x41,
+    ),
+
+    TestCase(
+        name="rol_a",
+        description="ROL A rotates accumulator left through carry",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0x38,              # SEC        (C=1)
+            0xA9, 0x40,        # LDA #$40   (0b01000000)
+            0x2A,              # ROL A      (0b10000001 = $81, C was 1)
+            0x8D, 0x20, 0x01,  # STA $0120
+        ]))],
+        check_addr=0x0120, check_val=0x81,
+    ),
+
+    TestCase(
+        name="ror_a",
+        description="ROR A rotates accumulator right through carry",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0x38,              # SEC        (C=1)
+            0xA9, 0x02,        # LDA #$02   (0b00000010)
+            0x6A,              # ROR A      (0b10000001 = $81, C was 1)
+            0x8D, 0x21, 0x01,  # STA $0121
+        ]))],
+        check_addr=0x0121, check_val=0x81,
+    ),
 ]
