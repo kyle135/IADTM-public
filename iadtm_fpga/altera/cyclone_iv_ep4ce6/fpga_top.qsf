@@ -51,6 +51,8 @@ set_global_assignment -name NOMINAL_CORE_SUPPLY_VOLTAGE 1.2V
 set_global_assignment -name EDA_SIMULATION_TOOL "QuestaSim (Verilog)"
 set_global_assignment -name EDA_TIME_SCALE "1 ps" -section_id eda_simulation
 set_global_assignment -name EDA_OUTPUT_DATA_FORMAT "VERILOG HDL" -section_id eda_simulation
+set_location_assignment PIN_23 -to clk
+set_location_assignment PIN_25 -to rst_n
 set_instance_assignment -name IO_STANDARD "2.5 V" -to clk
 set_instance_assignment -name IO_STANDARD "2.5 V" -to rst_n
 set_location_assignment PIN_87 -to leds[0]
@@ -95,15 +97,20 @@ set_location_assignment PIN_119 -to ps_clock
 set_location_assignment PIN_120 -to ps_data
 set_instance_assignment -name IO_STANDARD "2.5 V" -to ps_clock
 set_instance_assignment -name IO_STANDARD "2.5 V" -to ps_data
+set_location_assignment PIN_101 -to vga_hsync
 set_location_assignment PIN_103 -to vga_vsync
 set_location_assignment PIN_104 -to vga_b
-set_location_assignment PIN_101 -to vga_g
+set_location_assignment PIN_105 -to vga_g
 set_location_assignment PIN_106 -to vga_r
+set_location_assignment PIN_114 -to uart_txd
+set_location_assignment PIN_115 -to uart_rxd
 set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_hsync
 set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_vsync
 set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_r
 set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_g
 set_instance_assignment -name IO_STANDARD "2.5 V" -to vga_b
+set_instance_assignment -name IO_STANDARD "2.5 V" -to uart_txd
+set_instance_assignment -name IO_STANDARD "2.5 V" -to uart_rxd
 set_location_assignment PIN_138 -to lcd_rw
 set_location_assignment PIN_141 -to lcd_rs
 set_location_assignment PIN_143 -to lcd_en
@@ -285,10 +292,12 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/math/fixe
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_program_counter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_instruction_register.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_decoder.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_decoder_full.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_control_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_register_file.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_alu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_address_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_branch_resolver.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_interrupt_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_bus_interface.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502.sv
