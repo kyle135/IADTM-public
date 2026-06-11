@@ -258,6 +258,32 @@ module top_tb;
         end
     endtask
 
+    task automatic uart_wait_for_data(
+        input logic [7:0] expected,
+        input int         timeout_cycles = 8000
+    );
+        int c;
+        begin
+            for (c = 0; c < timeout_cycles; c = c + 1) begin
+                @(posedge dut.w_cpu_clk);
+                if (dut.u_apb_peripherals.u_apb_uart.r_rx_valid)
+                    break;
+            end
+
+            if (!dut.u_apb_peripherals.u_apb_uart.r_rx_valid)
+                $fatal(1, "UART traffic timeout: expected 0x%02h", expected);
+
+            if (dut.u_apb_peripherals.u_apb_uart.r_rx_data !== expected)
+                $fatal(1, "UART traffic mismatch: expected 0x%02h got 0x%02h",
+                       expected, dut.u_apb_peripherals.u_apb_uart.r_rx_data);
+
+            // Emulate software consuming RXDATA so the next frame is not counted as overrun-only behavior.
+            force dut.u_apb_peripherals.u_apb_uart.r_rx_valid = 1'b0;
+            @(posedge dut.w_cpu_clk);
+            release dut.u_apb_peripherals.u_apb_uart.r_rx_valid;
+        end
+    endtask
+
     always_ff @(posedge dut.w_cpu_clk or negedge rst_n) begin : SMOKE_MONITOR
         if (!rst_n) begin
             seen_vec_fffc  <= 1'b0;
@@ -356,6 +382,28 @@ module top_tb;
             $display("INFO: seen UART_RX_VALID=%0b RX_DATA=0x%02h",
                      seen_uart_rx_valid, dut.u_apb_peripherals.u_apb_uart.r_rx_data);
 
+            begin : UART_ARTIFICIAL_TRAFFIC
+                int idx;
+                logic [7:0] uart_payload [0:7];
+
+                uart_payload[0] = 8'h55;
+                uart_payload[1] = 8'hAA;
+                uart_payload[2] = 8'h00;
+                uart_payload[3] = 8'hFF;
+                uart_payload[4] = 8'h1C;
+                uart_payload[5] = 8'hE0;
+                uart_payload[6] = 8'hF0;
+                uart_payload[7] = 8'h7F;
+
+                for (idx = 0; idx < 8; idx = idx + 1) begin
+                    uart_send_byte(uart_payload[idx]);
+                    uart_wait_for_data(uart_payload[idx]);
+                    repeat ($urandom_range(50, 300)) @(posedge dut.w_cpu_clk);
+                end
+
+                $display("PASS: UART artificial traffic burst complete (8 frames)");
+            end
+
             ps2_send_byte(8'h5A, 1'b0, 1'b0);
             repeat (200) @(posedge dut.w_cpu_clk);
 
@@ -371,6 +419,57 @@ module top_tb;
             $display("PASS: PS/2 smoke complete (rx_valid, data, irq)");
             $display("INFO: seen PS2_IRQ=%0b PS2_RX_VALID=%0b RX_DATA=0x%02h",
                      seen_ps2_irq, seen_ps2_rx_valid, dut.u_apb_peripherals.u_apb_ps2.r_rx_data);
+
+            begin : PS2_ARTIFICIAL_TRAFFIC
+                // Typical keyboard make/break-like stream plus error injections.
+                // This controller keeps one latched byte and flags overflow on additional
+                // valid frames until software pops DATA, so we check overflow semantics.
+                force dut.u_apb_peripherals.u_apb_ps2.r_rx_valid = 1'b0;
+                force dut.u_apb_peripherals.u_apb_ps2.r_irq_pending = 1'b0;
+                force dut.u_apb_peripherals.u_apb_ps2.r_rx_overflow = 1'b0;
+                force dut.u_apb_peripherals.u_apb_ps2.r_rx_parity_error = 1'b0;
+                force dut.u_apb_peripherals.u_apb_ps2.r_rx_framing_error = 1'b0;
+                @(posedge dut.w_cpu_clk);
+                release dut.u_apb_peripherals.u_apb_ps2.r_rx_valid;
+                release dut.u_apb_peripherals.u_apb_ps2.r_irq_pending;
+                release dut.u_apb_peripherals.u_apb_ps2.r_rx_overflow;
+                release dut.u_apb_peripherals.u_apb_ps2.r_rx_parity_error;
+                release dut.u_apb_peripherals.u_apb_ps2.r_rx_framing_error;
+
+                ps2_send_byte(8'h1C, 1'b0, 1'b0);
+                repeat (200) @(posedge dut.w_cpu_clk);
+                if (dut.u_apb_peripherals.u_apb_ps2.r_rx_data !== 8'h1C)
+                    $fatal(1, "PS/2 stream mismatch at make code: got 0x%02h",
+                           dut.u_apb_peripherals.u_apb_ps2.r_rx_data);
+
+                ps2_send_byte(8'hF0, 1'b0, 1'b0);
+                repeat (200) @(posedge dut.w_cpu_clk);
+                if (!dut.u_apb_peripherals.u_apb_ps2.r_rx_overflow)
+                    $fatal(1, "PS/2 stream mismatch: overflow not set after second frame");
+
+                ps2_send_byte(8'h1C, 1'b0, 1'b0);
+                repeat (200) @(posedge dut.w_cpu_clk);
+                if (!dut.u_apb_peripherals.u_apb_ps2.r_rx_overflow)
+                    $fatal(1, "PS/2 stream mismatch: overflow unexpectedly cleared");
+
+                if (dut.u_apb_peripherals.u_apb_ps2.r_rx_data !== 8'h1C)
+                    $fatal(1, "PS/2 stream mismatch: first latched byte changed to 0x%02h",
+                           dut.u_apb_peripherals.u_apb_ps2.r_rx_data);
+
+                // Bad parity should raise parity error.
+                ps2_send_byte(8'h33, 1'b1, 1'b0);
+                repeat (200) @(posedge dut.w_cpu_clk);
+                if (!dut.u_apb_peripherals.u_apb_ps2.r_rx_parity_error)
+                    $fatal(1, "PS/2 error traffic mismatch: parity error not set");
+
+                // Bad stop should raise framing error.
+                ps2_send_byte(8'h77, 1'b0, 1'b1);
+                repeat (200) @(posedge dut.w_cpu_clk);
+                if (!dut.u_apb_peripherals.u_apb_ps2.r_rx_framing_error)
+                    $fatal(1, "PS/2 error traffic mismatch: framing error not set");
+
+                $display("PASS: PS/2 artificial traffic complete (stream + error injection)");
+            end
 
             #100;
             $finish;
