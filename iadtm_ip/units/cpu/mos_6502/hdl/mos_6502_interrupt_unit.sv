@@ -1,30 +1,55 @@
-//------------------------------------------------------------------------------
-// Module: mos_6502_interrupt_unit
-// Description: IRQ/NMI edge and level detect stub.
-//------------------------------------------------------------------------------
-`default_nettype wire
-module mos_6502_interrupt_unit (
-    input  wire i_clk,
-    input  wire i_rst_n,
-    input  wire i_irq_n,
-    input  wire i_nmi_n,
-    input  wire i_irq_enable,
-    output reg  o_irq_pending,
-    output reg  o_nmi_pending
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        mos_6502_interrupt_unit.sv
+//  Module:      mos_6502_interrupt_unit
+//  Description:
+//      IRQ and NMI pending detector for the MOS 6502 skeleton. IRQ is level-
+//      sensitive and masked by interrupt-enable state. NMI is edge-detected.
+//
+//  Date:        2026-06-10
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module mos_6502_interrupt_unit
+(   //------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  logic i_clk,                         // System clock
+    input  logic i_rstn,                        // Active-low asynchronous reset
+    //------------------------------------------//---------------------------------------
+    // Interrupt inputs                         // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  logic i_irq_n,                       // Active-low IRQ input
+    input  logic i_nmi_n,                       // Active-low NMI input
+    input  logic i_irq_enable,                  // IRQ mask control
+    //------------------------------------------//---------------------------------------
+    // Outputs                                  // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic o_irq_pending,                 // Latched IRQ pending
+    output logic o_nmi_pending                  // Latched NMI edge pending
 );
 
-    reg nmi_q;
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    logic r_nmi_q;
 
-    always @(posedge i_clk or negedge i_rst_n)
-        if (!i_rst_n) begin
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk, negedge i_rstn) begin : IRQ_NMI_TRACK
+        if (!i_rstn) begin
             o_irq_pending <= 1'b0;
             o_nmi_pending <= 1'b0;
-            nmi_q         <= 1'b1;
-        end else begin
-            o_irq_pending <= (~i_irq_n) && i_irq_enable;
-            o_nmi_pending <= nmi_q && (~i_nmi_n);
-            nmi_q         <= i_nmi_n;
+            r_nmi_q       <= 1'b1;
         end
+        else begin
+            o_irq_pending <= (~i_irq_n) && i_irq_enable;
+            o_nmi_pending <= r_nmi_q && (~i_nmi_n);
+            r_nmi_q       <= i_nmi_n;
+        end
+    end : IRQ_NMI_TRACK
 
 endmodule : mos_6502_interrupt_unit
 `default_nettype wire
