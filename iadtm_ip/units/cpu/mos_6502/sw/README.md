@@ -36,12 +36,37 @@ From this directory:
 make alu_test
 make baseline_unit_tests
 make integration_test
+make klaus_compile
 ```
 
 - `alu_test` runs exhaustive ALU functional checks.
 - `baseline_unit_tests` runs ALU + IR + address + bus + control unit tests.
 - `integration_test` runs a focused top-level CPU integration sequence check
   for `LDA #$42` followed by `STA $00FF` across the `0xFFFF -> 0x0000` wrap.
+- `klaus_compile` builds a long-run compatibility testbench binary for
+  Klaus-style functional ROMs.
+
+## Klaus Functional ROM (OI-V4)
+
+Use `run_klaus.py` with a raw binary ROM image. The script injects a reset
+trampoline at `0xFFFC` (`JMP start_pc`) and monitors for a stable pass-loop PC.
+
+Example:
+
+```bash
+python3 run_klaus.py \
+  --rom-bin /path/to/6502_functional_test.bin \
+  --load-addr 0x0000 \
+  --start-pc 0x0400 \
+  --pass-pc 0x3469 \
+  --cycles 2000000
+```
+
+Notes:
+- `--pass-pc` defaults to `0x3469` (common Klaus success loop), but can be
+  overridden for variant ROMs.
+- `--fail-pc` can be provided if your ROM documents a specific fail-loop
+  address.
 
 ## Notes
 
