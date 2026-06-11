@@ -1,28 +1,51 @@
-//------------------------------------------------------------------------------
-// Module: mos_6502_instruction_register
-// Description: Latches current opcode.
-//------------------------------------------------------------------------------
-`default_nettype wire
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        mos_6502_instruction_register.sv
+//  Module:      mos_6502_instruction_register
+//  Description:
+//      Instruction register that captures the current opcode and tracks whether
+//      the opcode output is valid after reset.
+//
+//  Date:        2026-06-10
+//---------------------------------------------------------------------------------------
+`default_nettype none
 module mos_6502_instruction_register
-#(
-    parameter int D = 8
-) (
-    input  wire         i_clk,
-    input  wire         i_rst_n,
-    input  wire         i_load,
-    input  wire [D-1:0] i_data,
-    output reg  [D-1:0] o_opcode,
-    output reg          o_ir_valid
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter integer D = 8                     // Data bus width in bits
+)  (//------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  logic         i_clk,                 // System clock
+    input  logic         i_rstn,                // Active-low asynchronous reset
+    //------------------------------------------//---------------------------------------
+    // Inputs                                   // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  logic         i_load,                // Latch enable for opcode
+    input  logic [D-1:0] i_data,                // Opcode byte from bus
+    //------------------------------------------//---------------------------------------
+    // Outputs                                  // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [D-1:0] o_opcode,              // Latched opcode
+    output logic         o_ir_valid             // High after first successful load
 );
 
-    always @(posedge i_clk or negedge i_rst_n)
-        if (!i_rst_n) begin
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk, negedge i_rstn) begin : IR_REG
+        if (!i_rstn) begin
             o_opcode   <= '0;
             o_ir_valid <= 1'b0;
-        end else if (i_load) begin
+        end
+        else if (i_load) begin
             o_opcode   <= i_data;
             o_ir_valid <= 1'b1;
         end
+    end : IR_REG
 
 endmodule : mos_6502_instruction_register
 `default_nettype wire
