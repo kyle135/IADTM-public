@@ -26,10 +26,12 @@ set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/apb_peripherals.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_program_counter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_instruction_register.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_decoder.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_decoder_full.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_control_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_register_file.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_alu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_address_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_branch_resolver.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_interrupt_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_bus_interface.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502.sv
