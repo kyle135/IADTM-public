@@ -1,6 +1,22 @@
 ================================================================
   Yosys Synthesis Summary — Nangate45 45nm — D=32 bits
-  Wed Jun 10 17:42:23 PDT 2026
+  Thu Jun 11 13:11:45 PDT 2026
 ================================================================
-Module (TOP)                 Cells  Area(µm²)  Timing (ps) Note
-----------------------------------------------------------------
+Module                       Cells  Area(um^2)   Timing(ps)  Status
+---------------------------------------------------------------------
+restoring_divide                   -            -           -  FAIL
+non_restoring_divide               -            -           -  FAIL
+radix4_srt_divide                  -            -           -  FAIL
+newton_raphson_divide              -            -           -  FAIL
+goldschmidt_divide                 -            -           -  FAIL
+digit_recurrence_divide            -            -           -  FAIL
+divide                             -            -           -  FAIL
+
+Notes:
+  TIMEOUT limit : 180s (override with YOSYS_TIMEOUT_SEC=<sec>)
+  Library : Nangate45 NangateOpenCellLibrary_typical.lib
+  Tool    : ./synth_all_divides.sh: line 102: /NAS/tools/openroad/tools/install/yosys/bin/yosys: No such file or directory
+  D       : 32 bits
+  Cells   : total standard cells after ABC technology mapping
+  Area    : chip area in um^2 (Nangate45 45nm node)
+  Delay   : critical-path arrival time in ps via ABC stime

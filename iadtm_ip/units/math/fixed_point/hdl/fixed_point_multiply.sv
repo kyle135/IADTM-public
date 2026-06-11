@@ -13,7 +13,7 @@
 // Parameters:
 //   D   — Operand width in bits (default 32).
 //   R   — Result width in bits (default 2*D).
-//   TOP — Modeling technique selector (default "RTL").
+//   TOP — Architecture selector (default "behavioral").
 //
 // Ports:
 //   a [D-1:0]        — Multiplicand
@@ -30,7 +30,7 @@ module fixed_point_multiply
     //------------------------------------------//---------------------------------------
     parameter int    D   = 32,                  // Data path width in bits
     parameter int    R   = 2 * D,               // Result width in bits
-    parameter TOP = "RTL"                // Modeling technique selector
+    parameter TOP = "behavioral"         // Architecture selector
 )  (//------------------------------------------//---------------------------------------
     // Input(s)                                 // Descriptions
     //------------------------------------------//---------------------------------------
