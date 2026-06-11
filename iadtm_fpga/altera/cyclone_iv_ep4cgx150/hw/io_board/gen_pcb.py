@@ -6,8 +6,9 @@ Create the mechanical foundation for the I/O daughterboard PCB:
 
 Dimensions from the QMTECH EP4CGX150 core-board mechanical drawing (mm):
   overall 84.1 (W) x 67.1 (H); the two HDR_32x2 rows are 61 mm centre-to-centre;
-  2.54 mm pitch. The daughterboard uses FEMALE sockets (opposite gender to the
-  core board's male pins).
+  2.54 mm pitch. This daughterboard stacks on TOP of the core board and uses MALE
+  pin headers mounted on the BOTTOM side, pins pointing down into the core board's
+  female receptacles. (>>VERIFY pin-1 / mirror against the physical core board.<<)
 
 Only J4/J5 are placed here (the mechanically-constrained parts). Open
 'iadtm_io_board.kicad_pcb' and run Tools > Update PCB from Schematic to pull in
@@ -19,20 +20,31 @@ Run with KiCad's bundled python:
 import os, re, pcbnew
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FPROOT = r"C:\Program Files\KiCad\9.0\share\kicad\footprints"
-FPLIB = FPROOT + r"\Connector_PinSocket_2.54mm.pretty"
-FPNAME = "PinSocket_2x32_P2.54mm_Vertical"
-HR_LIB = FPROOT + r"\Package_BGA.pretty"
+# OS-aware tool/footprint locations so this runs under both Windows and Linux KiCad 9.
+if os.name == "nt":
+    FPROOT    = r"C:\Program Files\KiCad\9.0\share\kicad\footprints"
+    KICAD_CLI = r"C:\Program Files\KiCad\9.0\bin\kicad-cli.exe"
+else:
+    FPROOT    = next((p for p in ("/usr/share/kicad/footprints",
+                                  "/usr/local/share/kicad/footprints")
+                      if os.path.isdir(p)), "/usr/share/kicad/footprints")
+    KICAD_CLI = "kicad-cli"
+# J4/J5 are MALE pin headers on the BOTTOM of this board: it stacks on TOP of the
+# Cyclone IV core board, pins pointing down into the core board's female receptacles.
+FPLIB = os.path.join(FPROOT, "Connector_PinHeader_2.54mm.pretty")
+FPNAME = "PinHeader_2x32_P2.54mm_Vertical"
+HR_LIB = os.path.join(FPROOT, "Package_BGA.pretty")
 HR_FP  = "BGA-24_6x8mm_Layout5x5_P1.0mm"
 
 CORE_W, CORE_H   = 84.1, 67.1          # core-board mating rectangle (fixed)
 BOARD_W, BOARD_H = 150.0, 120.0        # enlarged daughterboard outline
 HDR_SPACING      = 61.0                # J4<->J5 centreline distance
+COPPER_LAYERS    = 6                   # F(sig)/In1 GND/In2(sig)/In3(sig)/In4 +3V3/B(sig)
 def MM(v): return pcbnew.FromMM(v)
 def fp_path(lib):
     """Resolve a footprint library name to its .pretty path (project lib or global)."""
     return os.path.join(HERE, "iolib.pretty") if lib == "iolib" \
-        else FPROOT + "\\" + lib + ".pretty"
+        else os.path.join(FPROOT, lib + ".pretty")
 
 def _poly(board, pts, layer, width):
     for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
@@ -63,6 +75,7 @@ def place_socket(board, ref, cx, cy):
     ys = [p.GetPosition().y for p in fp.Pads()]
     ccx, ccy = sum(xs) // len(xs), sum(ys) // len(ys)
     fp.Move(pcbnew.VECTOR2I(MM(cx) - ccx, MM(cy) - ccy))
+    fp.Flip(pcbnew.VECTOR2I(MM(cx), MM(cy)), False)   # mount on BOTTOM, pins face down
     return fp
 
 def place_die(board, ref, cx, cy):
@@ -70,6 +83,7 @@ def place_die(board, ref, cx, cy):
     fp.SetReference(ref)
     board.Add(fp)
     fp.SetPosition(pcbnew.VECTOR2I(MM(cx), MM(cy)))
+    fp.Flip(pcbnew.VECTOR2I(MM(cx), MM(cy)), False)   # dies on BOTTOM, hugging J5 (SI)
     return fp
 
 def add_note(board, txt, x, y, size=2.0):
@@ -85,7 +99,7 @@ def add_note(board, txt, x, y, size=2.0):
 # --------------------------------------------------------------------------- #
 def export_netlist():
     import subprocess
-    cli = r"C:\Program Files\KiCad\9.0\bin\kicad-cli.exe"
+    cli = KICAD_CLI
     sch = os.path.join(HERE, "iadtm_io_board.kicad_sch")
     out = os.path.join(HERE, "net.net")
     subprocess.run([cli, "sch", "export", "netlist", "--output", out, sch],
@@ -128,12 +142,9 @@ def populate(board, fixed_pos):
     GAP = 1.6
 
     # --- bulky I/O parts: edge-mounted along the free RIGHT edge ----------------
-    # (the DSUB VGA/UART connectors, microSD, and the LCD header). The 4-digit
-    # 7-seg is an external display module -> staged off-board, not edge-mounted.
+    # (the DSUB VGA/UART connectors, microSD, and the LCD header).
     def is_edge(fp):
         return any(k in fp for k in ("Dsub", "microSD", "PinHeader_1x16", "MiniDIN"))
-    def is_offboard(fp):
-        return "7Segment" in fp
     edge_parts = [(r, f, v) for (r, f, v, s) in comps
                   if r not in fixed_pos and ":" in f and is_edge(f)]
     add_note(board, "RIGHT-EDGE I/O CONNECTORS", BOARD_W - 26.0, 2.0, size=1.6)
@@ -155,25 +166,9 @@ def populate(board, fixed_pos):
         if ey > BOARD_H - 4:                         # wrap inward to a 2nd column
             ey = 5.0; ex -= ecol_w + GAP; ecol_w = 0.0
 
-    # off-board display modules: staged right of the outline (connect via header)
-    oy = 6.0
-    for ref, fp, val, _ in comps:
-        if ref in fps or ":" not in fp or not is_offboard(fp):
-            continue
-        lib, name = fp.split(":", 1)
-        f = pcbnew.FootprintLoad(fp_path(lib), name)
-        if f is None:
-            continue
-        f.SetReference(ref); f.SetValue(val); board.Add(f); fps[ref] = f
-        f.SetPosition(pcbnew.VECTOR2I(MM(BOARD_W + 12.0), MM(oy)))
-        bb = f.GetBoundingBox(False, False)
-        f.Move(pcbnew.VECTOR2I(MM(BOARD_W + 12.0) - bb.GetLeft(), MM(oy) - bb.GetTop()))
-        oy += MMtoo(bb.GetHeight()) + GAP
-    add_note(board, "7-SEG = off-board module", BOARD_W + 12.0, 3.0, size=1.5)
-
     # interior zones spread across the enlarged board: core-region band (between
     # the dies and J4), a right-inner column, and the wide bottom strip. The big
-    # connectors (above) are on the right edge; the 7-seg is off-board.
+    # connectors (above) are on the right edge.
     ZONES = {                       # sheet: (x0, y0, y_max)
         "hyperram":    (52.0, 7.0,  26.0),    # support beside the dies (top)
         "io_expander": (4.0,  30.0, 60.0),    # core band between dies and J4
@@ -187,7 +182,7 @@ def populate(board, fixed_pos):
     for sheet, (x0, y0, ymax) in ZONES.items():
         items = [c for c in by_sheet.get(sheet, [])
                  if c[0] not in fixed_pos and ":" in c[1]
-                 and not is_edge(c[1]) and not is_offboard(c[1])]
+                 and not is_edge(c[1])]
         if not items:
             continue
         add_note(board, sheet.upper(), x0, y0 - 2.2, size=1.2)
@@ -229,6 +224,7 @@ def populate(board, fixed_pos):
 
 def main():
     board = pcbnew.NewBoard(os.path.join(HERE, "iadtm_io_board.kicad_pcb"))
+    board.SetCopperLayerCount(COPPER_LAYERS)   # 6-layer: 4 signal + GND(In1) + +3V3(In4) planes
     add_outline(board)
     cx = CORE_W / 2.0                          # sockets fixed to the core-board mate
     top_y = (CORE_H - HDR_SPACING) / 2.0       # 3.05
