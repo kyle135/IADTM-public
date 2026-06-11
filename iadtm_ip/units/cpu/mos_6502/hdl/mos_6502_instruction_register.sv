@@ -19,13 +19,13 @@ module mos_6502_instruction_register
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_clk,                 // System clock
-    input  logic         i_rstn,                // Active-low asynchronous reset
+    input  wire          i_clk,                 // System clock
+    input  wire          i_rstn,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_load,                // Latch enable for opcode
-    input  logic [D-1:0] i_data,                // Opcode byte from bus
+    input  wire          i_load,                // Latch enable for opcode
+    input  wire  [D-1:0] i_data,                // Opcode byte from bus
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
