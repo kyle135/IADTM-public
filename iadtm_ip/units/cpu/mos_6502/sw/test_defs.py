@@ -472,4 +472,54 @@ TESTS: list[TestCase] = [
         check_addr=0x0109, check_val=0xEA,
         cycle_budget=80,
     ),
+
+    TestCase(
+        name="sec_sets_carry",
+        description="SEC sets carry and enables BCS taken path",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x18,              # CLC
+                0x38,              # SEC
+                0xB0, 0x02,        # BCS +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0xA9, 0x5A,        # LDA #$5A
+                0x8D, 0x0A, 0x01,  # STA $010A
+            ])),
+        ],
+        check_addr=0x010A, check_val=0x5A,
+    ),
+
+    TestCase(
+        name="clc_clears_carry",
+        description="CLC clears carry and enables BCC taken path",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x38,              # SEC
+                0x18,              # CLC
+                0x90, 0x02,        # BCC +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0xA9, 0x6B,        # LDA #$6B
+                0x8D, 0x0B, 0x01,  # STA $010B
+            ])),
+        ],
+        check_addr=0x010B, check_val=0x6B,
+    ),
+
+    TestCase(
+        name="clv_clears_overflow",
+        description="CLV clears V after overflow so BVC takes branch",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x18,              # CLC
+                0xA9, 0x50,        # LDA #$50
+                0x69, 0x50,        # ADC #$50   (V=1)
+                0xB8,              # CLV        (V=0)
+                0x50, 0x02,        # BVC +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0xA9, 0x7C,        # LDA #$7C
+                0x8D, 0x0C, 0x01,  # STA $010C
+            ])),
+        ],
+        check_addr=0x010C, check_val=0x7C,
+    ),
 ]
