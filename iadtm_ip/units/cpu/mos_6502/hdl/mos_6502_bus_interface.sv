@@ -20,11 +20,11 @@ module mos_6502_bus_interface
 )  (//------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic [A-1:0] i_addr,                // Effective address to drive
-    input  logic [D-1:0] i_write_data,          // Data to write during store
-    input  logic         i_mem_read,            // Read request (currently unused)
-    input  logic         i_mem_write,           // Write request
-    input  logic [D-1:0] i_read_data,           // Data returned from memory
+    input  wire  [A-1:0] i_addr,                // Effective address to drive
+    input  wire  [D-1:0] i_write_data,          // Data to write during store
+    input  wire          i_mem_read,            // Read request (currently unused)
+    input  wire          i_mem_write,           // Write request
+    input  wire  [D-1:0] i_read_data,           // Data returned from memory
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -37,7 +37,8 @@ module mos_6502_bus_interface
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic w_mem_read_unused;
+    // Wire / connectivity signals (pass-through assigns)
+    logic w_mem_read_unused;            // Sink for unused read-request input
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
