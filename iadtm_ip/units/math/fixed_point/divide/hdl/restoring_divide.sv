@@ -33,7 +33,7 @@ module restoring_divide
     assign abs_dividend = dividend_sign ? (~dividend + 1'b1) : dividend;
     assign abs_divisor  = divisor_sign  ? (~divisor  + 1'b1) : divisor;
 
-    always_comb begin
+    always @(*) begin
         logic [D:0] trial_remainder;
         logic [D:0] temp_remainder;
         logic [D-1:0] temp_quotient;
