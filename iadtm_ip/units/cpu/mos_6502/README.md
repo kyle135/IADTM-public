@@ -880,8 +880,8 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 
 | Date | Commit | Description |
 |------|--------|-------------|
-| 2026-06-11 | (pending) | Implemented OI-7 `JMP (abs)` indirect with dedicated control states and indirect target latches; added `jmp_ind` and `jmp_ind_page_wrap` regression tests; all 63 regression tests passing |
-| 2026-06-11 | (pending) | Integrated fixed-point math library (adder, shifter); implemented CPX/CPY/ASL/LSR/ROL/ROR/INC/DEC with memory RMW support; fixed STA/STX/STY store paths; all 61 regression tests passing |
+| 2026-06-11 | `7f0e7312` | Implemented OI-7 `JMP (abs)` indirect with dedicated control states and indirect target latches; added `jmp_ind` and `jmp_ind_page_wrap` regression tests; all 63 regression tests passing |
+| 2026-06-11 | `a163d4a5` | Integrated fixed-point math library (adder, shifter); implemented CPX/CPY/ASL/LSR/ROL/ROR/INC/DEC with memory RMW support; fixed STA/STX/STY store paths; all 61 regression tests passing |
 | 2026-06-11 | `e38b4c` | Expanded README into full architecture and learning guide (1057 lines) |
 | 2026-06-11 | `ac0e9a` | Fixed memory load writeback (S_WRITEBACK path); added ASL/LSR/ROL/ROR A; created README; 54 tests |
 | 2026-06-11 | `0f09c8` | Added PHP/PLP, TAX/TXA/TAY/TYA/TSX/TXS, INX/INY/DEX/DEY; ALU OP_INC/OP_DEC; 47 tests |
