@@ -7,6 +7,7 @@ module mos_6502_alu_tb;
     logic [D-1:0] a;
     logic [D-1:0] b;
     logic         carry;
+    logic         decimal;
     logic [3:0]   op;
 
     logic [D-1:0] y;
@@ -22,6 +23,7 @@ module mos_6502_alu_tb;
         .i_a(a),
         .i_b(b),
         .i_carry(carry),
+        .i_decimal(decimal),
         .i_op(op),
         .o_y(y),
         .o_n(n),
@@ -68,6 +70,7 @@ module mos_6502_alu_tb;
 
         checks = 0;
         fails = 0;
+        decimal = 1'b0;
 
         // PASS_A
         for (ai = 0; ai < 256; ai = ai + 1) begin
@@ -114,11 +117,11 @@ module mos_6502_alu_tb;
             end
         end
 
-        // CMP exhaustive (same subtract datapath, only carry checked)
+        // CMP exhaustive (a - b with no borrow; 6502 CMP ignores carry-in)
         for (ci = 0; ci < 2; ci = ci + 1) begin
             for (ai = 0; ai < 256; ai = ai + 1) begin
                 for (bi = 0; bi < 256; bi = bi + 1) begin
-                    ext = {1'b0, ai[7:0]} - {1'b0, bi[7:0]} - (ci ? 9'd0 : 9'd1);
+                    ext = {1'b0, ai[7:0]} - {1'b0, bi[7:0]};
                     exp_y = ext[7:0];
                     exp_c = ~ext[8];
                     check_case(4'h7, ai[7:0], bi[7:0], ci[0], exp_y, exp_c, 1'b0);
@@ -140,10 +143,20 @@ module mos_6502_alu_tb;
             end
         end
 
+        // INC (0xC): y = a + 1, flags from result only
+        for (ai = 0; ai < 256; ai = ai + 1) begin
+            exp_y = ai[7:0] + 8'h01;
+            check_case(4'hC, ai[7:0], 8'hAA, 1'b1, exp_y, 1'b0, 1'b0);
+        end
+
+        // DEC (0xD): y = a - 1, flags from result only
+        for (ai = 0; ai < 256; ai = ai + 1) begin
+            exp_y = ai[7:0] - 8'h01;
+            check_case(4'hD, ai[7:0], 8'h55, 1'b0, exp_y, 1'b0, 1'b0);
+        end
+
         // Unused ops should default to PASS_A behavior.
         for (ai = 0; ai < 256; ai = ai + 1) begin
-            check_case(4'hC, ai[7:0], 8'hAA, 1'b1, ai[7:0], 1'b0, 1'b0);
-            check_case(4'hD, ai[7:0], 8'h55, 1'b0, ai[7:0], 1'b0, 1'b0);
             check_case(4'hE, ai[7:0], 8'hFF, 1'b1, ai[7:0], 1'b0, 1'b0);
             check_case(4'hF, ai[7:0], 8'h00, 1'b0, ai[7:0], 1'b0, 1'b0);
         end
