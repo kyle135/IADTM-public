@@ -1,0 +1,15 @@
+Modules list:
+-------------
+iadtm_mon.o:
+    CODE              Offs=000000  Size=002825  Align=00001  Fill=0000
+    MONITOR           Offs=000000  Size=00008E  Align=00001  Fill=0000
+    VECTORS           Offs=000000  Size=000006  Align=00001  Fill=0000
+
+
+Segment list:
+-------------
+Name                   Start     End    Size  Align
+----------------------------------------------------
+CODE                  00C000  00E824  002825  00001
+MONITOR               00FF80  01000D  00008E  00001
+VECTORS               00FFFA  00FFFF  000006  00001
