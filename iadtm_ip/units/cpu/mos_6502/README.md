@@ -852,9 +852,6 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 
 | # | Item | Notes |
 |---|------|-------|
-| OI-1 | `CPX`, `CPY` | Decoder entries exist; control unit wiring pending |
-| OI-2 | Memory-operand shifts — `ASL/LSR/ROL/ROR zp/abs` | Accumulator variants done; memory RMW cycle not wired |
-| OI-3 | Memory inc/dec — `INC/DEC zp/abs` | Same RMW gap as OI-2 |
 | OI-4 | Indexed addressing writeback — `zp+X`, `abs+X`, `abs+Y` etc. | Address calc exists; S_WRITEBACK path not extended for these modes |
 | OI-5 | Indexed indirect `(zp,X)` | Two-cycle pointer fetch not wired |
 | OI-6 | Indirect indexed `(zp),Y` | Two-cycle pointer fetch not wired |
@@ -867,9 +864,8 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 | # | Item | Notes |
 |---|------|-------|
 | OI-V1 | `BIT zp/abs` directed test | Instruction wired; N, V, Z flag path needs a regression test |
-| OI-V2 | `CPX`, `CPY` tests | Blocked on OI-1 |
 | OI-V3 | LDX/LDY abs, LDA/ADC with indexed modes | Writeback path blocked on OI-4 |
-| OI-V4 | Klaus Dormann 6502 functional test ROM | Long-form ISA compatibility check; requires most OI-1 through OI-8 to be closed first |
+| OI-V4 | Klaus Dormann 6502 functional test ROM | Long-form ISA compatibility check; requires most OI-4 through OI-8 to be closed first |
 
 ### Design Quality
 
@@ -885,9 +881,10 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 
 | Date | Commit | Description |
 |------|--------|-------------|
-| 2026-06-11 | `99b495` | Added branch edge-case tests (backward offset, page-cross, wrap-adjacent) |
-| 2026-06-11 | `42af37` | Added CLV, CLI/SEI, CLD/SED; auto-compile regression runner; 33 tests |
-| 2026-06-11 | `db069a` | Implemented CLI/SEI/CLD/SED with BRK-stack regression coverage; 37 tests |
-| 2026-06-11 | `0f09c8` | Added PHP/PLP, TAX/TXA/TAY/TYA/TSX/TXS, INX/INY/DEX/DEY; ALU OP_INC/OP_DEC; 47 tests |
-| 2026-06-11 | `ac0e9a` | Fixed memory load writeback (S_WRITEBACK path); added ASL/LSR/ROL/ROR A; created README; 54 tests |
+| 2026-06-11 | (pending) | Integrated fixed-point math library (adder, shifter); implemented CPX/CPY/ASL/LSR/ROL/ROR/INC/DEC with memory RMW support; fixed STA/STX/STY store paths; all 61 regression tests passing |
 | 2026-06-11 | `e38b4c` | Expanded README into full architecture and learning guide (1057 lines) |
+| 2026-06-11 | `ac0e9a` | Fixed memory load writeback (S_WRITEBACK path); added ASL/LSR/ROL/ROR A; created README; 54 tests |
+| 2026-06-11 | `0f09c8` | Added PHP/PLP, TAX/TXA/TAY/TYA/TSX/TXS, INX/INY/DEX/DEY; ALU OP_INC/OP_DEC; 47 tests |
+| 2026-06-11 | `db069a` | Implemented CLI/SEI/CLD/SED with BRK-stack regression coverage; 37 tests |
+| 2026-06-11 | `42af37` | Added CLV, CLI/SEI, CLD/SED; auto-compile regression runner; 33 tests |
+| 2026-06-11 | `99b495` | Added branch edge-case tests (backward offset, page-cross, wrap-adjacent) |
