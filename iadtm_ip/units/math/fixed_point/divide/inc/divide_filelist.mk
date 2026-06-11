@@ -40,12 +40,16 @@ ALL_VERILOG_INCLUDE += \
 # Specify Verilog RTL Files
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HDL_FILES     += \
-    $(DIVIDE_HDL_DIRECTORY)/divide.sv
+    $(DIVIDE_HDL_DIRECTORY)/divide.sv \
+    $(DIVIDE_HDL_DIRECTORY)/restoring_divide.sv \
+    $(DIVIDE_HDL_DIRECTORY)/non_restoring_divide.sv \
+    $(DIVIDE_HDL_DIRECTORY)/radix4_srt_divide.sv \
+    $(DIVIDE_HDL_DIRECTORY)/newton_raphson_divide.sv \
+    $(DIVIDE_HDL_DIRECTORY)/goldschmidt_divide.sv \
+    $(DIVIDE_HDL_DIRECTORY)/digit_recurrence_divide.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES      += \
-    $(DIVIDE_HVL_DIRECTORY)/interface/src/divide_interface.sv \
-    $(DIVIDE_HVL_DIRECTORY)/divide_hdl_pkg.sv \
-    $(DIVIDE_HVL_DIRECTORY)/divide_tb.sv
+    $(DIVIDE_HVL_DIRECTORY)/divide_sim_tb.sv
 #----------------------------------------------------------------------------------------
