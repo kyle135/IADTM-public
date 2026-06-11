@@ -34,6 +34,9 @@ ALL_VERILOG_INCLUDE += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 ALL_VERILOG_HDL_FILES += \
+    $(COMPARE_HDL_DIRECTORY)/behavioral_compare.sv \
+    $(COMPARE_HDL_DIRECTORY)/parallel_prefix_compare.sv \
+    $(COMPARE_HDL_DIRECTORY)/subtraction_compare.sv \
     $(COMPARE_HDL_DIRECTORY)/compare.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)

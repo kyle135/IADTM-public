@@ -5,73 +5,78 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     fixed_point_arithmetic
 // Unit Name:   compare
-// Modeling:    Dataflow
-// Description: Parameterised D-bit comparator. Compares two D-bit input
-//              vectors and outputs three mutually-exclusive flags:
-//                gt — 1 when a > b
-//                eq — 1 when a == b
-//                lt — 1 when a < b
+// Top:         compare (wrapper)
+// Modeling:    Structural (generate-based topology selection)
+// Description: Top-level comparator wrapper. The TOP string parameter selects
+//              which comparator micro-architecture is instantiated:
 //
-//              The `signed_unsigned` input selects interpretation:
-//                0 → unsigned comparison
-//                1 → signed (two's-complement) comparison
+//                TOP Value                | Module
+//                -------------------------+---------------------------
+//                "behavioral"             | behavioral_compare
+//                "subtraction"            | subtraction_compare
+//                "parallel_prefix"        | parallel_prefix_compare  ★ default
 //
-// Parameters:
-//   D — Input width in bits (default 32).
+//              All three produce gt/eq/lt for unsigned (signed_unsigned=0)
+//              and signed two's-complement (signed_unsigned=1) modes.
 //
-// Ports:
-//   a [D-1:0]        — First  input operand
-//   b [D-1:0]        — Second input operand
-//   signed_unsigned   — 0 = unsigned, 1 = signed comparison
-//   gt                — Greater-than flag
-//   eq                — Equal flag
-//   lt                — Less-than flag
-//
-// Date:        2025-08-08
+//              Default is "parallel_prefix" — O(log₂ D) critical-path depth.
 //-----------------------------------------------------------------------------
-
 `default_nettype wire
 module compare
-#(  //----------------------------------//-------------------------------------
-    // Parameters                       // Descriptions
-    //----------------------------------//-------------------------------------
-    parameter int D = 32                // Input width in bits
-)  (//----------------------------------//-------------------------------------
-    // Inputs                           // Descriptions
-    //----------------------------------//-------------------------------------
-    input  wire [D-1:0] a,              // Input vector
-    input  wire [D-1:0] b,              // Input vector
-    input  wire         signed_unsigned,// Signed comparison
-    //----------------------------------//-------------------------------------
-    // Outputs                          // Descriptions
-    //----------------------------------//-------------------------------------
-    output wire         gt,             // Greater than
-    output wire         eq,             // Equal
-    output wire         lt              // Less than 
+#(  //-------------------------------------------//----------------------------
+    // Parameters                                // Descriptions
+    //-------------------------------------------//----------------------------
+    parameter integer   D   = 32,               // Datapath width in bits
+    parameter TOP = "parallel_prefix"            // Architecture selector
+)  (//-------------------------------------------//----------------------------
+    // Inputs                                    // Descriptions
+    //-------------------------------------------//----------------------------
+    input  wire [D-1:0] a,                       // First  input operand
+    input  wire [D-1:0] b,                       // Second input operand
+    input  wire         signed_unsigned,         // 0 = unsigned, 1 = signed
+    //-------------------------------------------//----------------------------
+    // Outputs                                   // Descriptions
+    //-------------------------------------------//----------------------------
+    output wire         gt,                      // Greater-than flag
+    output wire         eq,                      // Equal flag
+    output wire         lt                       // Less-than flag
 );
 
-    //-------------------------------------------------------------------------
-    // Local Parameters
-    //-------------------------------------------------------------------------
-
-    //-------------------------------------------------------------------------
-    // Type defintions
-    //-------------------------------------------------------------------------
-
-    //-------------------------------------------------------------------------
-    // Continuous assignment and combinational logic
-    //-------------------------------------------------------------------------
-    assign gt = signed_unsigned ? $signed(a) > $signed(b) : a > b;
-    assign eq = signed_unsigned ? $signed(a) == $signed(b) : a == b;
-    assign lt = signed_unsigned ? $signed(a) < $signed(b) : a < b;
-
-    //-------------------------------------------------------------------------
-    // Sequential Logic
-    //-------------------------------------------------------------------------
-
-    //-------------------------------------------------------------------------
-    // Module Instantiation
-    //-------------------------------------------------------------------------
+    generate
+        if (TOP == "behavioral") begin : BEHAVIORAL_INSTANTIATION
+            behavioral_compare
+            #(  .D  ( D  ))
+            u_BehavioralCompare
+            (   .a               ( a               ),
+                .b               ( b               ),
+                .signed_unsigned ( signed_unsigned ),
+                .gt              ( gt              ),
+                .eq              ( eq              ),
+                .lt              ( lt              ));
+        end : BEHAVIORAL_INSTANTIATION
+        else if (TOP == "subtraction") begin : SUBTRACTION_INSTANTIATION
+            subtraction_compare
+            #(  .D  ( D  ))
+            u_SubtractionCompare
+            (   .a               ( a               ),
+                .b               ( b               ),
+                .signed_unsigned ( signed_unsigned ),
+                .gt              ( gt              ),
+                .eq              ( eq              ),
+                .lt              ( lt              ));
+        end : SUBTRACTION_INSTANTIATION
+        else if (TOP == "parallel_prefix") begin : PARALLELPREFIX_INSTANTIATION
+            parallel_prefix_compare
+            #(  .D  ( D  ))
+            u_ParallelPrefixCompare
+            (   .a               ( a               ),
+                .b               ( b               ),
+                .signed_unsigned ( signed_unsigned ),
+                .gt              ( gt              ),
+                .eq              ( eq              ),
+                .lt              ( lt              ));
+        end : PARALLELPREFIX_INSTANTIATION
+    endgenerate
 
 endmodule : compare
 `default_nettype wire
