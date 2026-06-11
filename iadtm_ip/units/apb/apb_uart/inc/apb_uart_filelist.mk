@@ -33,4 +33,7 @@ ALL_VERILOG_HDL_FILES += \
 # Verilog HVL files
 #------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES += \
+	$(APB_UART_HVL_DIRECTORY)/apb_uart_interface.sv \
+	$(APB_UART_HVL_DIRECTORY)/apb_uart_hvl_pkg.sv \
+	$(APB_UART_HVL_DIRECTORY)/apb_uart_uvm_tb.sv \
 	$(APB_UART_HVL_DIRECTORY)/apb_uart_tb.sv
