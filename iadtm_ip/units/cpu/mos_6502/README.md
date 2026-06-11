@@ -737,17 +737,7 @@ Simple pass-through mux: routes external read data to `w_bus_rdata`, and routes
 | `BIT zp/abs` | Wired; flag path exists; no dedicated test |
 | `CPX`, `CPY` | Decode present; control wiring pending |
 
-### Not Yet Implemented
-| Category | Notes |
-|----------|-------|
-| Memory shifts/RMW | `ASL zp/abs`, `LSR zp/abs`, `ROL zp/abs`, `ROR zp/abs` |
-| Memory inc/dec | `INC zp/abs`, `DEC zp/abs` |
-| All indexed modes | Address calc wired; writeback path not yet extended |
-| Indexed indirect `(zp,X)` | Pointer-fetch step not yet wired |
-| Indirect indexed `(zp),Y` | Pointer-fetch step not yet wired |
-| Decimal-mode ADC/SBC | D flag stored; BCD arithmetic not implemented |
-| `JMP (abs)` indirect | Indirect read not yet wired |
-| Undocumented opcodes | Out of scope |
+See [Open Items](#open-items) for the full list of incomplete work.
 
 ---
 
@@ -850,6 +840,57 @@ TestCase(
    path for non-immediate addressing modes.
 6. **Compatibility ROM** *(planned)* — Klaus Dormann's 6502 functional test ROM
    as a long-form ISA coverage check.
+
+---
+
+## Open Items
+
+All known gaps, pending features, and planned verification work are tracked here.
+Items are removed when closed and recorded in [Revision History](#revision-history).
+
+### RTL — Instructions Not Yet Implemented
+
+| # | Item | Notes |
+|---|------|-------|
+| OI-1 | `CPX`, `CPY` | Decoder entries exist; control unit wiring pending |
+| OI-2 | Memory-operand shifts — `ASL/LSR/ROL/ROR zp/abs` | Accumulator variants done; memory RMW cycle not wired |
+| OI-3 | Memory inc/dec — `INC/DEC zp/abs` | Same RMW gap as OI-2 |
+| OI-4 | Indexed addressing writeback — `zp+X`, `abs+X`, `abs+Y` etc. | Address calc exists; S_WRITEBACK path not extended for these modes |
+| OI-5 | Indexed indirect `(zp,X)` | Two-cycle pointer fetch not wired |
+| OI-6 | Indirect indexed `(zp),Y` | Two-cycle pointer fetch not wired |
+| OI-7 | `JMP (abs)` indirect | Jump-target path exists; indirect memory read not wired |
+| OI-8 | Decimal-mode ADC/SBC | D flag is stored and pushed/pulled correctly; BCD arithmetic not implemented |
+| OI-9 | Undocumented opcodes | Out of scope unless a specific use-case requires them |
+
+### Verification — Tests Not Yet Written
+
+| # | Item | Notes |
+|---|------|-------|
+| OI-V1 | `BIT zp/abs` directed test | Instruction wired; N, V, Z flag path needs a regression test |
+| OI-V2 | `CPX`, `CPY` tests | Blocked on OI-1 |
+| OI-V3 | LDX/LDY abs, LDA/ADC with indexed modes | Writeback path blocked on OI-4 |
+| OI-V4 | Klaus Dormann 6502 functional test ROM | Long-form ISA compatibility check; requires most OI-1 through OI-8 to be closed first |
+
+### Design Quality
+
+| # | Item | Notes |
+|---|------|-------|
+| OI-D1 | `i_ready_n` wait-state support | Pin exists; no stall logic implemented |
+| OI-D2 | `i_so_n` Set-Overflow pin | Pin exists; not wired into V flag |
+| OI-D3 | Cycle-accurate bus timing | Currently one cycle per state; real 6502 has specific read/write overlap timing |
+
+---
+
+## Revision History
+
+| Date | Commit | Description |
+|------|--------|-------------|
+| 2026-06-11 | `99b495` | Added branch edge-case tests (backward offset, page-cross, wrap-adjacent) |
+| 2026-06-11 | `42af37` | Added CLV, CLI/SEI, CLD/SED; auto-compile regression runner; 33 tests |
+| 2026-06-11 | `db069a` | Implemented CLI/SEI/CLD/SED with BRK-stack regression coverage; 37 tests |
+| 2026-06-11 | `0f09c8` | Added PHP/PLP, TAX/TXA/TAY/TYA/TSX/TXS, INX/INY/DEX/DEY; ALU OP_INC/OP_DEC; 47 tests |
+| 2026-06-11 | `ac0e9a` | Fixed memory load writeback (S_WRITEBACK path); added ASL/LSR/ROL/ROR A; created README; 54 tests |
+| 2026-06-11 | `e38b4c` | Expanded README into full architecture and learning guide (1057 lines) |
 
 
 ```
