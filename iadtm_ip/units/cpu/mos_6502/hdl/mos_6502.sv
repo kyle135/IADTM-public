@@ -1,249 +1,433 @@
 //---------------------------------------------------------------------------------------
-// Licensing:    It's All Digital To Me © 2026 by Kyle D. Gilsdorf is licensed
-//               under Creative Commons Attribution 4.0 International.
-// Company:      It's All Digital To Me
-// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// Module Name:  mos_6502
-// Description:
-//   Top-level structural skeleton for a MOS 6502-compatible CPU core.
-//   This file wires architectural units and intentionally leaves full
-//   instruction/microcycle behavior for subsequent implementation.
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        mos_6502.sv
+//  Module:      mos_6502
+//  Description:
+//      Minimal baseline top-level structural skeleton for a MOS 6502-compatible
+//      CPU core. This isolates fetch/decode/load/store behavior from vector,
+//      branch, and bus-protocol scaffolding while baseline execution is being
+//      stabilized.
+//
+//  Date:        2026-06-10
 //---------------------------------------------------------------------------------------
-`default_nettype wire
+`default_nettype none
 module mos_6502
-#(
-    parameter int A = 16,
-    parameter int D = 8
-) (
-    //---------------------------------
-    // Global Signals
-    //---------------------------------
-    input  wire         i_clk,
-    input  wire         i_rst_n,
-    input  wire         i_m2,
-    //---------------------------------
-    // External Interrupts (active-low)
-    //---------------------------------
-    input  wire         i_irq_n,
-    input  wire         i_nmi_n,
-    //---------------------------------
-    // External Data Bus
-    //---------------------------------
-    input  wire [D-1:0] i_dat,
-    output wire [D-1:0] o_dat,
-    output wire [A-1:0] o_adr,
-    output wire         o_rd_wr_n
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter integer A = 16,                   // Address bus width in bits
+    parameter integer D = 8                     // Data bus width in bits
+)  (//------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  logic         i_clk,                 // System clock (phi2)
+    input  logic         i_rstn,                // Active-low asynchronous reset
+    input  logic         i_phi1,                // Phase one clock (unused in baseline)
+    input  logic         i_m2_ext,              // External M2 phase gate
+    //------------------------------------------//---------------------------------------
+    // External interrupts                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  logic         i_irq_n,               // Active-low IRQ input
+    input  logic         i_nmi_n,               // Active-low NMI input
+    //------------------------------------------//---------------------------------------
+    // Bus protocol signals                     // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  logic         i_ready_n,             // Ready signal (unused in baseline)
+    input  logic         i_so_n,                // Set overflow flag (unused in baseline)
+    //------------------------------------------//---------------------------------------
+    // External data bus                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  logic [D-1:0] i_dat,                 // Read data bus
+    output logic [D-1:0] o_dat,                 // Write data bus
+    output logic [A-1:0] o_adr,                 // Address bus
+    output logic         o_rd_wr_n,             // Read/write pin (active-low write)
+    output logic         o_sync,                // Sync signal (opcode fetch)
+    output logic         o_phi2_stopped         // Clock stopped (wait-state)
 );
 
-    //-----------------------------------------------------------------------------------
-    // Local interconnect
-    //-----------------------------------------------------------------------------------
-    wire [A-1:0] pc_q;
-    wire [A-1:0] pc_next;
-    wire         pc_inc;
-    wire         pc_load;
+    logic [A-1:0] w_pc_q;
+    logic [A-1:0] w_pc_next;
+    logic         w_pc_inc;
+    logic         w_pc_load;
 
-    wire [D-1:0] ir_opcode;
-    wire         ir_valid;
-    wire         ir_load;
+    logic [D-1:0] w_ir_opcode;
+    logic         w_ir_valid;
+    logic         w_ir_load;
 
-    wire [3:0]   dec_alu_op;
-    wire [2:0]   dec_addr_mode;
-    wire         dec_is_branch;
-    wire         dec_is_jump;
-    wire         dec_is_store;
+    logic [3:0]   w_dec_alu_op;
+    logic [2:0]   w_dec_addr_mode;
+    logic [3:0]   w_dec_instr_class;
+    logic [2:0]   w_dec_reg_dest;
+    logic         w_dec_is_write;
+    logic         w_dec_is_rmw;
+    logic         w_dec_is_branch;
+    logic         w_dec_is_jump;
+    logic         w_dec_is_indirect_jump;
 
-    wire         ctrl_mem_read;
-    wire         ctrl_mem_write;
-    wire         ctrl_we_a;
-    wire         ctrl_we_x;
-    wire         ctrl_we_y;
-    wire         ctrl_we_sp;
-    wire         ctrl_we_p;
-    wire         ctrl_op_lo_load;
-    wire         ctrl_op_hi_load;
-    wire [3:0]   ctrl_alu_op;
-    wire [2:0]   ctrl_addr_mode;
+    logic         w_ctrl_mem_read;
+    logic         w_ctrl_mem_write;
+    logic         w_ctrl_we_a;
+    logic         w_ctrl_we_x;
+    logic         w_ctrl_we_y;
+    logic         w_ctrl_we_sp;
+    logic         w_ctrl_we_p;
+    logic         w_ctrl_op_lo_load;
+    logic         w_ctrl_op_hi_load;
+    logic [3:0]   w_ctrl_alu_op;
+    logic [2:0]   w_ctrl_addr_mode;
+    logic [4:0]   w_ctrl_state;
 
-    wire [D-1:0] reg_a_q;
-    wire [D-1:0] reg_x_q;
-    wire [D-1:0] reg_y_q;
-    wire [D-1:0] reg_sp_q;
-    wire [D-1:0] reg_p_q;
+    logic [D-1:0] r_reg_a_q;
+    logic [D-1:0] w_reg_x_q;
+    logic [D-1:0] w_reg_y_q;
+    logic [D-1:0] w_reg_sp_q;
+    logic [D-1:0] w_reg_p_q;
 
-    wire [D-1:0] alu_y;
-    wire         alu_n;
-    wire         alu_z;
-    wire         alu_c;
-    wire         alu_v;
+    logic [D-1:0] w_alu_y;
+    logic         w_alu_n;
+    logic         w_alu_z;
+    logic [D-1:0] w_p_next_carry;
+    logic         w_alu_c;
+    logic         w_alu_v;
+    logic         w_is_clc;
+    logic         w_is_sec;
 
-    wire [A-1:0] eff_addr;
-    wire [D-1:0] bus_rdata;
+    logic [A-1:0] w_eff_addr;
+    logic [D-1:0] w_bus_rdata;
+    logic         w_is_jsr;
+    logic         w_is_rts;
+    logic         w_is_brk;
+    logic         w_is_rti;
+    logic         w_irq_pending;
+    logic         w_nmi_pending;
+    logic [D-1:0] w_alu_rhs;
+    logic [D-1:0] w_reg_a_d;
+    logic [D-1:0] w_bus_wdata;
+    logic [A-1:0] w_pc_stack_base;
+    logic [A-1:0] w_pc_return;
+    logic [D-1:0] w_p_next;
+    logic [D-1:0] r_op_lo_q;
+    logic [D-1:0] r_op_hi_q;
+    logic         w_unused_phi1;
+    logic         w_unused_ready_n;
+    logic         w_unused_so_n;
+    logic         w_is_pha;
+    logic         w_is_pla;
+    logic [D-1:0] w_flag_source;
+    logic [A-1:0] w_stack_addr;
+    logic [A-1:0] w_bus_addr;
+    logic [D-1:0] w_sp_next;
+    logic [A-1:0] w_branch_target;
+    logic         w_branch_taken;
 
-    wire         irq_pending;
-    wire         nmi_pending;
+    assign w_alu_rhs      = r_op_lo_q;
+    assign w_is_pha       = (w_ir_opcode == 8'h48);
+    assign w_is_pla       = (w_ir_opcode == 8'h68);
+    assign w_is_jsr       = (w_ir_opcode == 8'h20);
+    assign w_is_rts       = (w_ir_opcode == 8'h60);
+    assign w_is_brk       = (w_ir_opcode == 8'h00);
+    assign w_is_rti       = (w_ir_opcode == 8'h40);
+    assign w_flag_source  = w_is_pla ? w_bus_rdata : w_alu_y;
+    assign w_reg_a_d      = w_is_pla ? w_bus_rdata : w_alu_y;
+    assign w_is_clc       = (w_ir_opcode == 8'h18);
+    assign w_is_sec       = (w_ir_opcode == 8'h38);
+    assign w_pc_next      = ((w_ctrl_state == 5'd5) && w_dec_is_jump) ? w_eff_addr
+                           : ((w_ctrl_state == 5'd6) && w_dec_is_branch) ? (w_branch_taken ? w_branch_target : w_pc_q)
+                           : (w_ctrl_state == 5'd9)  ? w_eff_addr
+                           : (w_ctrl_state == 5'd12) ? w_pc_return
+                           : (w_ctrl_state == 5'd18) ? {r_op_hi_q, r_op_lo_q}
+                           : (w_ctrl_state == 5'd22) ? {r_op_hi_q, r_op_lo_q}
+                           : (w_pc_q + A'(16'd1));
+    assign w_pc_stack_base = (w_is_brk ? (w_pc_q + A'(16'd1)) : (w_pc_q - A'(16'd1)));
+    assign w_pc_return     = (w_is_rts ? ({r_op_hi_q, r_op_lo_q} + A'(16'd1))
+                             : ({r_op_hi_q, r_op_lo_q}));
+    assign w_bus_addr      = ((w_ctrl_state == 5'd5) && w_is_pha)
+                            ? {8'h01, w_reg_sp_q}
+                            : ((w_ctrl_state == 5'd5) && w_is_pla)
+                            ? {8'h01, (w_reg_sp_q + D'(8'd1))}
+                            : (w_ctrl_state == 5'd7 || w_ctrl_state == 5'd8 ||
+                               w_ctrl_state == 5'd13 || w_ctrl_state == 5'd14 ||
+                               w_ctrl_state == 5'd15)
+                            ? {8'h01, w_reg_sp_q}
+                            : (w_ctrl_state == 5'd10 || w_ctrl_state == 5'd11 ||
+                               w_ctrl_state == 5'd19 || w_ctrl_state == 5'd20 ||
+                               w_ctrl_state == 5'd21)
+                            ? {8'h01, (w_reg_sp_q + D'(8'd1))}
+                            : (w_ctrl_state == 5'd16)
+                            ? 16'hFFFE
+                            : (w_ctrl_state == 5'd17)
+                            ? 16'hFFFF
+                            : w_eff_addr;
+    assign w_bus_wdata    = ((w_ctrl_state == 5'd5) && w_is_pha)
+                            ? r_reg_a_q
+                            : (w_ctrl_state == 5'd7)
+                            ? w_pc_stack_base[15:8]
+                            : (w_ctrl_state == 5'd8)
+                            ? w_pc_stack_base[7:0]
+                            : (w_ctrl_state == 5'd13)
+                            ? w_pc_stack_base[15:8]
+                            : (w_ctrl_state == 5'd14)
+                            ? w_pc_stack_base[7:0]
+                            : (w_ctrl_state == 5'd15)
+                            ? (w_reg_p_q | 8'h30)
+                            : r_reg_a_q;
+    assign w_sp_next      = (((w_ctrl_state == 5'd5) && (w_is_pha || w_is_pla)) ||
+                             w_ctrl_state == 5'd7 || w_ctrl_state == 5'd8 ||
+                             w_ctrl_state == 5'd13 || w_ctrl_state == 5'd14 ||
+                             w_ctrl_state == 5'd15 || w_ctrl_state == 5'd10 ||
+                             w_ctrl_state == 5'd11 || w_ctrl_state == 5'd19 ||
+                             w_ctrl_state == 5'd20 || w_ctrl_state == 5'd21)
+                            ? (((w_ctrl_state == 5'd5) && w_is_pla) ||
+                               w_ctrl_state == 5'd10 || w_ctrl_state == 5'd11 ||
+                               w_ctrl_state == 5'd19 || w_ctrl_state == 5'd20 ||
+                               w_ctrl_state == 5'd21)
+                               ? (w_reg_sp_q + D'(8'd1))
+                               : (w_reg_sp_q - D'(8'd1))
+                            : w_reg_sp_q;
+    always @* begin
+        w_p_next_carry = w_reg_p_q;
 
-    wire [D-1:0] alu_rhs;
-    wire [D-1:0] reg_a_d;
-    reg  [D-1:0] op_lo_q;
-    reg  [D-1:0] op_hi_q;
+        w_p_next_carry[7] = w_flag_source[7];
+        w_p_next_carry[5] = 1'b1;
+        w_p_next_carry[1] = (w_is_pla ? (w_bus_rdata == '0) : w_alu_z);
+        w_p_next_carry[6] = w_reg_p_q[6];
 
-    //-----------------------------------------------------------------------------------
-    // Datapath glue
-    //-----------------------------------------------------------------------------------
-    assign alu_rhs = op_lo_q;
-    assign reg_a_d = op_lo_q;
-    assign pc_next = pc_q + A'(16'd1);
+        case (w_dec_instr_class)
+            4'd6, 4'd7: begin
+                // ADC/SBC are the arithmetic ops that drive V from ALU overflow.
+                w_p_next_carry[6] = w_alu_v;
+            end
 
-    always @(posedge i_clk or negedge i_rst_n)
-        if (!i_rst_n) begin
-            op_lo_q <= '0;
-            op_hi_q <= '0;
+            4'd12: begin
+                // BIT copies operand bit 6 into V.
+                w_p_next_carry[6] = w_flag_source[6];
+            end
+
+            default: begin
+                w_p_next_carry[6] = w_reg_p_q[6];
+            end
+        endcase
+
+        case (w_dec_instr_class)
+            4'd6, 4'd7, 4'd11, 4'd13, 4'd14, 4'd15: begin
+                w_p_next_carry[0] = w_alu_c;
+            end
+
+            default: begin
+                w_p_next_carry[0] = w_reg_p_q[0];
+            end
+        endcase
+
+        if (w_is_clc)
+            w_p_next_carry[0] = 1'b0;
+        else if (w_is_sec)
+            w_p_next_carry[0] = 1'b1;
+
+        if (w_ctrl_state == 5'd19)
+            w_p_next_carry = w_bus_rdata;
+    end
+
+    assign w_p_next       = w_p_next_carry;
+    assign o_sync         = w_ir_load;
+    assign o_phi2_stopped = 1'b0;
+    assign w_unused_phi1    = i_phi1;
+    assign w_unused_ready_n = i_ready_n;
+    assign w_unused_so_n    = i_so_n;
+
+    always_ff @(posedge i_clk, negedge i_rstn) begin : OPERAND_REGS
+        if (!i_rstn) begin
+            r_op_lo_q <= '0;
+            r_op_hi_q <= '0;
         end else begin
-            if (ctrl_op_lo_load)
-                op_lo_q <= bus_rdata;
-            if (ctrl_op_hi_load)
-                op_hi_q <= bus_rdata;
+            if (w_ctrl_op_lo_load)
+                r_op_lo_q <= w_bus_rdata;
+            if (w_ctrl_op_hi_load)
+                r_op_hi_q <= w_bus_rdata;
         end
+    end : OPERAND_REGS
 
-    //-----------------------------------------------------------------------------------
-    // Unit instances
-    //-----------------------------------------------------------------------------------
-    mos_6502_program_counter #(
-        .A (A)
-    ) u_program_counter (
-        .i_clk     ( i_clk   ),
-        .i_rst_n   ( i_rst_n ),
-        .i_inc     ( pc_inc  ),
-        .i_load    ( pc_load ),
-        .i_next_pc ( pc_next ),
-        .o_pc      ( pc_q    )
+    mos_6502_program_counter
+    #(
+        .A              ( A                 )
+    ) u_program_counter
+    (
+        .i_clk          ( i_clk             ),
+        .i_rstn         ( i_rstn            ),
+        .i_inc          ( w_pc_inc          ),
+        .i_load         ( w_pc_load         ),
+        .i_next_pc      ( w_pc_next         ),
+        .o_pc           ( w_pc_q            )
     );
 
-    mos_6502_instruction_register #(
-        .D (D)
-    ) u_instruction_register (
-        .i_clk      ( i_clk     ),
-        .i_rst_n    ( i_rst_n   ),
-        .i_load     ( ir_load   ),
-        .i_data     ( bus_rdata ),
-        .o_opcode   ( ir_opcode ),
-        .o_ir_valid ( ir_valid  )
+    mos_6502_instruction_register
+    #(
+        .D              ( D                 )
+    ) u_instruction_register
+    (
+        .i_clk          ( i_clk             ),
+        .i_rstn         ( i_rstn            ),
+        .i_load         ( w_ir_load         ),
+        .i_data         ( w_bus_rdata       ),
+        .o_opcode       ( w_ir_opcode       ),
+        .o_ir_valid     ( w_ir_valid        )
     );
 
-    mos_6502_decoder #(
-        .D (D)
-    ) u_decoder (
-        .i_opcode    ( ir_opcode     ),
-        .o_alu_op    ( dec_alu_op    ),
-        .o_addr_mode ( dec_addr_mode ),
-        .o_is_branch ( dec_is_branch ),
-        .o_is_jump   ( dec_is_jump   ),
-        .o_is_store  ( dec_is_store  )
+    mos_6502_decoder_full
+    #(
+        .D              ( D                 )
+    ) u_decoder
+    (
+        .i_opcode       ( w_ir_opcode       ),
+        .o_alu_op       ( w_dec_alu_op      ),
+        .o_addr_mode    ( w_dec_addr_mode   ),
+        .o_instr_class  ( w_dec_instr_class ),
+        .o_reg_dest     ( w_dec_reg_dest    ),
+        .o_is_write     ( w_dec_is_write    ),
+        .o_is_rmw       ( w_dec_is_rmw      ),
+        .o_is_branch    ( w_dec_is_branch   ),
+        .o_is_jump      ( w_dec_is_jump     ),
+        .o_is_indirect_jump( w_dec_is_indirect_jump )
     );
 
-    mos_6502_control_unit u_control_unit (
-        .i_clk         ( i_clk          ),
-        .i_rst_n       ( i_rst_n        ),
-        .i_m2          ( i_m2           ),
-        .i_ir_valid    ( ir_valid       ),
-        .i_irq_pending ( irq_pending    ),
-        .i_nmi_pending ( nmi_pending    ),
-        .i_is_branch   ( dec_is_branch  ),
-        .i_is_jump     ( dec_is_jump    ),
-        .i_is_store    ( dec_is_store   ),
-        .i_dec_alu_op  ( dec_alu_op     ),
-        .i_addr_mode   ( dec_addr_mode  ),
-        .o_pc_inc      ( pc_inc         ),
-        .o_pc_load     ( pc_load        ),
-        .o_ir_load     ( ir_load        ),
-        .o_mem_read    ( ctrl_mem_read  ),
-        .o_mem_write   ( ctrl_mem_write ),
-        .o_we_a        ( ctrl_we_a      ),
-        .o_we_x        ( ctrl_we_x      ),
-        .o_we_y        ( ctrl_we_y      ),
-        .o_we_sp       ( ctrl_we_sp     ),
-        .o_we_p        ( ctrl_we_p      ),
-        .o_op_lo_load  ( ctrl_op_lo_load),
-        .o_op_hi_load  ( ctrl_op_hi_load),
-        .o_alu_op      ( ctrl_alu_op    ),
-        .o_addr_mode   ( ctrl_addr_mode )
+    mos_6502_control_unit u_control_unit
+    (
+        .i_clk          ( i_clk             ),
+        .i_rstn         ( i_rstn            ),
+        .i_m2           ( i_m2_ext          ),
+        .i_ir_valid     ( w_ir_valid        ),
+        .i_irq_pending  ( w_irq_pending     ),
+        .i_nmi_pending  ( w_nmi_pending     ),
+        .i_opcode       ( w_ir_opcode       ),
+        .i_is_branch    ( w_dec_is_branch   ),
+        .i_is_jump      ( w_dec_is_jump     ),
+        .i_is_store     ( w_dec_is_write    ),
+        .i_dec_alu_op   ( w_dec_alu_op      ),
+        .i_addr_mode    ( w_dec_addr_mode   ),
+        .o_pc_inc       ( w_pc_inc          ),
+        .o_pc_load      ( w_pc_load         ),
+        .o_ir_load      ( w_ir_load         ),
+        .o_mem_read     ( w_ctrl_mem_read   ),
+        .o_mem_write    ( w_ctrl_mem_write  ),
+        .o_we_a         ( w_ctrl_we_a       ),
+        .o_we_x         ( w_ctrl_we_x       ),
+        .o_we_y         ( w_ctrl_we_y       ),
+        .o_we_sp        ( w_ctrl_we_sp      ),
+        .o_we_p         ( w_ctrl_we_p       ),
+        .o_op_lo_load   ( w_ctrl_op_lo_load ),
+        .o_op_hi_load   ( w_ctrl_op_hi_load ),
+        .o_alu_op       ( w_ctrl_alu_op     ),
+        .o_addr_mode    ( w_ctrl_addr_mode  ),
+        .o_state        ( w_ctrl_state      )
     );
 
-    mos_6502_register_file #(
-        .D (D)
-    ) u_register_file (
-        .i_clk   ( i_clk      ),
-        .i_rst_n ( i_rst_n    ),
-        .i_we_a  ( ctrl_we_a  ),
-        .i_we_x  ( ctrl_we_x  ),
-        .i_we_y  ( ctrl_we_y  ),
-        .i_we_sp ( ctrl_we_sp ),
-        .i_we_p  ( ctrl_we_p  ),
-        .i_a     ( reg_a_d    ),
-        .i_x     ( alu_y      ),
-        .i_y     ( alu_y      ),
-        .i_sp    ( alu_y      ),
-        .i_p     ( {alu_n, alu_v, 1'b1, reg_p_q[4:2], alu_z, alu_c} ),
-        .o_a     ( reg_a_q    ),
-        .o_x     ( reg_x_q    ),
-        .o_y     ( reg_y_q    ),
-        .o_sp    ( reg_sp_q   ),
-        .o_p     ( reg_p_q    )
+    mos_6502_register_file
+    #(
+        .D              ( D                 )
+    ) u_register_file
+    (
+        .i_clk          ( i_clk             ),
+        .i_rstn         ( i_rstn            ),
+        .i_we_a         ( w_ctrl_we_a       ),
+        .i_we_x         ( w_ctrl_we_x       ),
+        .i_we_y         ( w_ctrl_we_y       ),
+        .i_we_sp        ( w_ctrl_we_sp      ),
+        .i_we_p         ( w_ctrl_we_p       ),
+        .i_a            ( w_reg_a_d         ),
+        .i_x            ( w_alu_y           ),
+        .i_y            ( w_alu_y           ),
+        .i_sp           ( w_sp_next         ),
+        .i_p            ( w_p_next          ),
+        .o_a            ( r_reg_a_q         ),
+        .o_x            ( w_reg_x_q         ),
+        .o_y            ( w_reg_y_q         ),
+        .o_sp           ( w_reg_sp_q        ),
+        .o_p            ( w_reg_p_q         )
     );
 
-    mos_6502_alu #(
-        .D (D)
-    ) u_alu (
-        .i_a     ( reg_a_q     ),
-        .i_b     ( alu_rhs     ),
-        .i_carry ( reg_p_q[0]  ),
-        .i_op    ( ctrl_alu_op ),
-        .o_y     ( alu_y       ),
-        .o_n     ( alu_n       ),
-        .o_z     ( alu_z       ),
-        .o_c     ( alu_c       ),
-        .o_v     ( alu_v       )
+    mos_6502_alu
+    #(
+        .D              ( D                 )
+    ) u_alu
+    (
+        .i_a            ( r_reg_a_q         ),
+        .i_b            ( w_alu_rhs         ),
+        .i_carry        ( w_reg_p_q[0]      ),
+        .i_op           ( w_ctrl_alu_op     ),
+        .o_y            ( w_alu_y           ),
+        .o_n            ( w_alu_n           ),
+        .o_z            ( w_alu_z           ),
+        .o_c            ( w_alu_c           ),
+        .o_v            ( w_alu_v           )
     );
 
-    mos_6502_address_unit #(
-        .A (A),
-        .D (D)
-    ) u_address_unit (
-        .i_pc        ( pc_q           ),
-        .i_a         ( reg_a_q        ),
-        .i_x         ( reg_x_q        ),
-        .i_y         ( reg_y_q        ),
-        .i_sp        ( reg_sp_q       ),
-        .i_addr_mode ( ctrl_addr_mode ),
-        .i_op_lo     ( op_lo_q        ),
-        .i_op_hi     ( op_hi_q        ),
-        .o_addr      ( eff_addr       )
+    mos_6502_address_unit
+    #(
+        .A              ( A                 ),
+        .D              ( D                 )
+    ) u_address_unit
+    (
+        .i_pc           ( w_pc_q            ),
+        .i_a            ( r_reg_a_q         ),
+        .i_x            ( w_reg_x_q         ),
+        .i_y            ( w_reg_y_q         ),
+        .i_sp           ( w_reg_sp_q        ),
+        .i_addr_mode    ( w_ctrl_addr_mode  ),
+        .i_op_lo        ( r_op_lo_q         ),
+        .i_op_hi        ( r_op_hi_q         ),
+        .o_addr         ( w_eff_addr        )
     );
 
-    mos_6502_interrupt_unit u_interrupt_unit (
-        .i_clk         ( i_clk       ),
-        .i_rst_n       ( i_rst_n     ),
-        .i_irq_n       ( i_irq_n     ),
-        .i_nmi_n       ( i_nmi_n     ),
-        .i_irq_enable  ( ~reg_p_q[2] ),
-        .o_irq_pending ( irq_pending ),
-        .o_nmi_pending ( nmi_pending )
+    mos_6502_branch_resolver
+    #(
+        .A              ( A                 ),
+        .D              ( D                 )
+    ) u_branch_resolver
+    (
+        .i_pc               ( w_pc_q            ),
+        .i_opcode           ( w_ir_opcode       ),
+        .i_op_lo            ( r_op_lo_q         ),
+        .i_op_hi            ( r_op_hi_q         ),
+        .i_ind_lo           ( 8'h00             ),
+        .i_ind_hi           ( 8'h00             ),
+        .i_instr_class      ( w_dec_instr_class ),
+        .i_addr_mode        ( w_dec_addr_mode   ),
+        .i_p                ( w_reg_p_q         ),
+        .i_is_jump          ( w_dec_is_jump     ),
+        .i_is_indirect_jump ( w_dec_is_indirect_jump ),
+        .i_is_branch        ( w_dec_is_branch   ),
+        .o_target_pc        ( w_branch_target   ),
+        .o_is_branch_taken  ( w_branch_taken    ),
+        .o_is_jump          ( )
     );
 
-    mos_6502_bus_interface #(
-        .A (A),
-        .D (D)
-    ) u_bus_interface (
-        .i_addr       ( eff_addr       ),
-        .i_write_data ( reg_a_q        ),
-        .i_mem_read   ( ctrl_mem_read  ),
-        .i_mem_write  ( ctrl_mem_write ),
-        .i_read_data  ( i_dat          ),
-        .o_addr       ( o_adr          ),
-        .o_write_data ( o_dat          ),
-        .o_rd_wr_n    ( o_rd_wr_n      ),
-        .o_data_to_cpu( bus_rdata      )
+    mos_6502_interrupt_unit u_interrupt_unit
+    (
+        .i_clk          ( i_clk             ),
+        .i_rstn         ( i_rstn            ),
+        .i_irq_n        ( i_irq_n           ),
+        .i_nmi_n        ( i_nmi_n           ),
+        .i_irq_enable   ( ~w_reg_p_q[2]     ),
+        .o_irq_pending  ( w_irq_pending     ),
+        .o_nmi_pending  ( w_nmi_pending     )
+    );
+
+    mos_6502_bus_interface
+    #(
+        .A              ( A                 ),
+        .D              ( D                 )
+    ) u_bus_interface
+    (
+        .i_addr         ( w_bus_addr        ),
+        .i_write_data   ( w_bus_wdata       ),
+        .i_mem_read     ( w_ctrl_mem_read   ),
+        .i_mem_write    ( w_ctrl_mem_write  ),
+        .i_read_data    ( i_dat             ),
+        .o_addr         ( o_adr             ),
+        .o_write_data   ( o_dat             ),
+        .o_rd_wr_n      ( o_rd_wr_n         ),
+        .o_data_to_cpu  ( w_bus_rdata       )
     );
 
 endmodule : mos_6502
