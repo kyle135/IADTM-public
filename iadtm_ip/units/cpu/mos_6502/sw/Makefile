@@ -3,6 +3,7 @@ OUT_DIR  ?= out
 HEX_OUT  ?= $(OUT_DIR)/test_rom.hex
 BIN_OUT  ?= $(OUT_DIR)/test_rom.bin
 REG_BIN  ?= /tmp/mos6502_regression_tb.out
+KLAUS_BIN ?= /tmp/mos6502_klaus_tb.out
 ALU_BIN  ?= /tmp/mos6502_alu_tb.out
 IR_BIN   ?= /tmp/mos6502_ir_tb.out
 ADDR_BIN ?= /tmp/mos6502_addr_tb.out
@@ -15,7 +16,7 @@ MATH_HDL  := $(abspath $(THIS_DIR)../../../math/fixed_point)
 CPU_HDL   := $(abspath $(THIS_DIR)../hdl)
 CPU_HVL   := $(abspath $(THIS_DIR)../hvl)
 
-.PHONY: all rom regression_compile regression alu_test_compile alu_test \
+.PHONY: all rom regression_compile regression klaus_compile klaus_test alu_test_compile alu_test \
 	ir_test_compile ir_test addr_test_compile addr_test bus_test_compile bus_test \
 	control_test_compile control_test integration_test_compile integration_test \
 	baseline_unit_tests clean
@@ -39,6 +40,21 @@ regression_compile:
 
 regression: regression_compile
 	$(PYTHON) run_regression.py
+
+klaus_compile:
+	iverilog -g2012 \
+	  $(MATH_HDL)/add/hdl/*.sv \
+	  $(MATH_HDL)/compare/hdl/*.sv \
+	  $(MATH_HDL)/shift_rotate/hdl/*.sv \
+	  $(MATH_HDL)/hdl/fixed_point_add_subtract.sv \
+	  $(MATH_HDL)/hdl/fixed_point_compare.sv \
+	  $(MATH_HDL)/hdl/fixed_point_shift_rotate.sv \
+	  $(CPU_HDL)/*.sv \
+	  $(CPU_HVL)/mos_6502_klaus_tb.sv \
+	  -o $(KLAUS_BIN)
+
+klaus_test: klaus_compile
+	@echo "Usage: $(PYTHON) run_klaus.py --rom-bin /path/to/6502_functional_test.bin"
 
 alu_test_compile:
 	iverilog -g2012 \
