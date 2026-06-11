@@ -22,16 +22,16 @@ module mos_6502_vector_sequencer
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_clk,                 // System clock
-    input  logic         i_rstn,                // Active-low asynchronous reset
+    input  wire          i_clk,                 // System clock
+    input  wire          i_rstn,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_irq_pending,         // IRQ pending qualifier
-    input  logic         i_nmi_pending,         // NMI pending qualifier
-    input  logic         i_vector_fetch_done,   // Two-byte vector fetch complete
-    input  logic [D-1:0] i_vector_lo,           // Vector low byte (fetched from vector address)
-    input  logic [D-1:0] i_vector_hi,           // Vector high byte (fetched from vector address + 1)
+    input  wire          i_irq_pending,         // IRQ pending qualifier
+    input  wire          i_nmi_pending,         // NMI pending qualifier
+    input  wire          i_vector_fetch_done,   // Two-byte vector fetch complete
+    input  wire  [D-1:0] i_vector_lo,           // Vector low byte (fetched from vector address)
+    input  wire  [D-1:0] i_vector_hi,           // Vector high byte (fetched from vector address + 1)
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -44,11 +44,17 @@ module mos_6502_vector_sequencer
     output logic         o_vector_valid         // Vector data is valid for PC load
 );
 
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
     // Vector ROM addresses (6502 standard)
     localparam logic [A-1:0] VECTOR_RESET   = 16'hFFFC;  // Reset vector at 0xFFFC/0xFFFD
     localparam logic [A-1:0] VECTOR_IRQ     = 16'hFFFE;  // IRQ/BRK vector at 0xFFFE/0xFFFF
     localparam logic [A-1:0] VECTOR_NMI     = 16'hFFFA;  // NMI vector at 0xFFFA/0xFFFB
 
+    //-----------------------------------------------------------------------------------
+    // Type definitions
+    //-----------------------------------------------------------------------------------
     // Vector sequencer states
     typedef enum logic [1:0] {
         S_NORMAL      = 2'd0,     // Normal instruction fetch
@@ -56,24 +62,13 @@ module mos_6502_vector_sequencer
         S_VECTOR_DONE = 2'd2      // Vector fetch complete, PC ready
     } vec_state_t;
 
-    vec_state_t r_vec_state;
-    vec_state_t c_vec_state_nxt;
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    vec_state_t   r_vec_state;
+    vec_state_t   c_vec_state_nxt;
     logic [A-1:0] r_vector_base;
     logic [A-1:0] c_vector_base_nxt;
-
-    //-----------------------------------------------------------------------------------
-    // Sequential logic
-    //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : VECTOR_STATE_REG
-        if (!i_rstn) begin
-            r_vec_state  <= S_NORMAL;          // Start executing directly after reset
-            r_vector_base <= VECTOR_RESET;     // Preserve reset base for debug/compat
-        end
-        else begin
-            r_vec_state  <= c_vec_state_nxt;
-            r_vector_base <= c_vector_base_nxt;
-        end
-    end : VECTOR_STATE_REG
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -125,6 +120,20 @@ module mos_6502_vector_sequencer
     assign o_in_irq_vector  = (r_vec_state == S_VECTOR) && (r_vector_base == VECTOR_IRQ);
     assign o_in_nmi_vector  = (r_vec_state == S_VECTOR) && (r_vector_base == VECTOR_NMI);
     assign o_vector_valid   = (r_vec_state == S_VECTOR_DONE);
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk, negedge i_rstn) begin : VECTOR_STATE_REG
+        if (!i_rstn) begin
+            r_vec_state   <= S_NORMAL;         // Start executing directly after reset
+            r_vector_base <= VECTOR_RESET;     // Preserve reset base for debug/compat
+        end
+        else begin
+            r_vec_state   <= c_vec_state_nxt;
+            r_vector_base <= c_vector_base_nxt;
+        end
+    end : VECTOR_STATE_REG
 
 endmodule : mos_6502_vector_sequencer
 `default_nettype wire

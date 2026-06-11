@@ -21,26 +21,26 @@ module mos_6502_control_unit_with_vectors
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_clk,                 // System clock
-    input  logic         i_rstn,                // Active-low asynchronous reset
+    input  wire          i_clk,                 // System clock
+    input  wire          i_rstn,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_m2,                  // 6502 phase-two gate
-    input  logic         i_ir_valid,            // Instruction register valid
-    input  logic         i_irq_pending,         // IRQ pending qualifier
-    input  logic         i_nmi_pending,         // NMI pending qualifier
-    input  logic [3:0]   i_instr_class,         // Instruction class from decoder
-    input  logic [2:0]   i_addr_mode,           // Addressing mode from decoder
-    input  logic [2:0]   i_reg_dest,            // Destination register
-    input  logic         i_is_write,            // Memory write cycle needed
-    input  logic         i_is_rmw,              // Read-modify-write cycle needed
-    input  logic [3:0]   i_alu_op,              // ALU operation from decoder
-    input  logic         i_is_branch,           // Branch instruction detected
-    input  logic         i_branch_taken,        // Branch condition true
-    input  logic [A-1:0] i_branch_target,       // Branch target PC
-    input  logic         i_is_jump,             // Jump instruction detected
-    input  logic         i_is_indirect_jump,    // JMP ($xxxx) instruction
+    input  wire          i_m2,                  // 6502 phase-two gate
+    input  wire          i_ir_valid,            // Instruction register valid
+    input  wire          i_irq_pending,         // IRQ pending qualifier
+    input  wire          i_nmi_pending,         // NMI pending qualifier
+    input  wire  [3:0]   i_instr_class,         // Instruction class from decoder
+    input  wire  [2:0]   i_addr_mode,           // Addressing mode from decoder
+    input  wire  [2:0]   i_reg_dest,            // Destination register
+    input  wire          i_is_write,            // Memory write cycle needed
+    input  wire          i_is_rmw,              // Read-modify-write cycle needed
+    input  wire  [3:0]   i_alu_op,              // ALU operation from decoder
+    input  wire          i_is_branch,           // Branch instruction detected
+    input  wire          i_branch_taken,        // Branch condition true
+    input  wire  [A-1:0] i_branch_target,       // Branch target PC
+    input  wire          i_is_jump,             // Jump instruction detected
+    input  wire          i_is_indirect_jump,    // JMP ($xxxx) instruction
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -67,6 +67,9 @@ module mos_6502_control_unit_with_vectors
     output logic [A-1:0] o_branch_target        // Branch target for PC load
 );
 
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
     // Instruction classes
     localparam logic [3:0] CLS_LDA = 4'd0;
     localparam logic [3:0] CLS_LDX = 4'd1;
@@ -104,6 +107,9 @@ module mos_6502_control_unit_with_vectors
     localparam logic [2:0] REG_PC = 3'd5;
     localparam logic [2:0] REG_NONE = 3'd7;
 
+    //-----------------------------------------------------------------------------------
+    // Type definitions
+    //-----------------------------------------------------------------------------------
     // FSM States — extended for vector fetch
     typedef enum logic [4:0] {
         S_RESET       = 5'd0,     // Reset state
@@ -124,33 +130,19 @@ module mos_6502_control_unit_with_vectors
         S_DONE        = 5'd15     // Instruction complete, return to fetch
     } state_t;
 
-    state_t r_state;
-    state_t c_state_nxt;
-    logic   c_is_load;
-    logic   c_is_store;
-    logic   c_is_rmw;
-    logic   c_is_implied;
-    logic   c_reset_just_released;
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    state_t r_state;                    // FSM current state
+    state_t c_state_nxt;                // FSM next state
+    logic   c_is_load;                  // Load-class instruction
+    logic   c_is_store;                 // Store-class instruction
+    logic   c_is_rmw;                   // Read-modify-write instruction
+    logic   c_is_implied;               // Implied addressing mode
+    logic   c_reset_just_released;      // One-shot reset release strobe
 
     // One-shot reset release detector
-    logic r_rstn_prev;
-
-    //-----------------------------------------------------------------------------------
-    // Sequential logic
-    //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : STATE_REG
-        if (!i_rstn)
-            r_state <= S_RESET;
-        else
-            r_state <= c_state_nxt;
-    end : STATE_REG
-
-    always_ff @(posedge i_clk, negedge i_rstn) begin : RESET_DETECTOR
-        if (!i_rstn)
-            r_rstn_prev <= 1'b0;
-        else
-            r_rstn_prev <= i_rstn;
-    end : RESET_DETECTOR
+    logic   r_rstn_prev;                // Registered previous i_rstn value
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -476,6 +468,23 @@ module mos_6502_control_unit_with_vectors
         // Drive branch target output for use in PC mux
         o_branch_target = i_branch_target;
     end : OUTPUT_DECODE
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk, negedge i_rstn) begin : STATE_REG
+        if (!i_rstn)
+            r_state <= S_RESET;
+        else
+            r_state <= c_state_nxt;
+    end : STATE_REG
+
+    always_ff @(posedge i_clk, negedge i_rstn) begin : RESET_DETECTOR
+        if (!i_rstn)
+            r_rstn_prev <= 1'b0;
+        else
+            r_rstn_prev <= i_rstn;
+    end : RESET_DETECTOR
 
 endmodule : mos_6502_control_unit_with_vectors
 `default_nettype wire
