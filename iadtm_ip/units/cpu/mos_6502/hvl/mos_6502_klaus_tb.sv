@@ -1,0 +1,137 @@
+//------------------------------------------------------------------------------
+// Licensing:    It's All Digital To Me © 2026 by Kyle D. Gilsdorf is licensed
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Module:       mos_6502_klaus_tb
+// Description:
+//   Long-run compatibility testbench for running Klaus Dormann style 6502 ROMs.
+//   PASS is detected when PC holds at PASS_PC for LOOP_HOLD consecutive cycles.
+//
+//   Plusargs:
+//     +ROM_HEX=<path>       Sparse hex ROM image (required)
+//     +PASS_PC=<HHHH>       Pass loop PC address (required)
+//     +FAIL_PC=<HHHH>       Optional known fail-loop address
+//     +CYCLES=<N>           Cycle budget (default: 2000000)
+//     +LOOP_HOLD=<N>        Consecutive PASS_PC cycles needed (default: 64)
+//     +TEST_NAME=<string>   Label for output (default: klaus)
+//     +DUMP                 Enable VCD dump
+//------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype wire
+module mos_6502_klaus_tb;
+
+    localparam int A = 16;
+    localparam int D = 8;
+
+    reg          clk;
+    reg          rst_n;
+    reg          m2;
+    reg          irq_n;
+    reg          nmi_n;
+    wire [D-1:0] dat_i;
+    wire [D-1:0] dat_o;
+    wire [A-1:0] adr_o;
+    wire         rd_wr_n_o;
+
+    reg  [7:0]  mem [0:65535];
+    integer     cycle_count;
+    integer     max_cycles;
+    integer     loop_hold;
+    integer     pass_pc_int;
+    integer     fail_pc_int;
+    integer     pass_hits;
+    integer     i;
+    bit         have_fail_pc;
+    string      rom_hex_path;
+    string      test_name;
+
+    mos_6502 #(
+        .A (A),
+        .D (D)
+    ) dut (
+        .i_clk         (clk),
+        .i_rstn        (rst_n),
+        .i_phi1        (1'b0),
+        .i_m2_ext      (m2),
+        .i_ready_n     (1'b1),
+        .i_so_n        (1'b1),
+        .i_irq_n       (irq_n),
+        .i_nmi_n       (nmi_n),
+        .i_dat         (dat_i),
+        .o_dat         (dat_o),
+        .o_adr         (adr_o),
+        .o_rd_wr_n     (rd_wr_n_o),
+        .o_sync        (),
+        .o_phi2_stopped()
+    );
+
+    assign dat_i = mem[adr_o];
+
+    always @(posedge clk) begin
+        if (!rd_wr_n_o)
+            mem[adr_o] <= dat_o;
+    end
+
+    initial begin
+        clk = 1'b0;
+        forever #5 clk = ~clk;
+    end
+
+    initial begin
+        rst_n = 1'b0;
+        m2    = 1'b1;
+        irq_n = 1'b1;
+        nmi_n = 1'b1;
+        cycle_count = 0;
+        pass_hits = 0;
+
+        if (!$value$plusargs("ROM_HEX=%s", rom_hex_path))
+            $fatal(1, "ROM_HEX plusarg required");
+        if (!$value$plusargs("PASS_PC=%h", pass_pc_int))
+            $fatal(1, "PASS_PC plusarg required");
+        have_fail_pc = $value$plusargs("FAIL_PC=%h", fail_pc_int);
+        if (!$value$plusargs("CYCLES=%d", max_cycles))
+            max_cycles = 2000000;
+        if (!$value$plusargs("LOOP_HOLD=%d", loop_hold))
+            loop_hold = 64;
+        if (!$value$plusargs("TEST_NAME=%s", test_name))
+            test_name = "klaus";
+
+        for (i = 0; i < 65536; i = i + 1)
+            mem[i] = 8'hEA;
+
+        $readmemh(rom_hex_path, mem);
+
+        if ($test$plusargs("DUMP")) begin
+            $dumpfile("mos_6502_klaus_tb.vcd");
+            $dumpvars(0, mos_6502_klaus_tb);
+        end
+
+        repeat (4) @(posedge clk);
+        rst_n = 1'b1;
+
+        repeat (max_cycles) begin
+            @(posedge clk);
+            cycle_count = cycle_count + 1;
+
+            if (dut.w_pc_q == pass_pc_int[A-1:0])
+                pass_hits = pass_hits + 1;
+
+            if (pass_hits >= loop_hold) begin
+                $display("[PASS] %s: PC visited %04h at least %0d times", test_name, pass_pc_int[15:0], loop_hold);
+                $finish;
+            end
+
+            if (have_fail_pc && (dut.w_pc_q == fail_pc_int[A-1:0])) begin
+                $display("[FAIL] %s: PC reached fail loop at %04h", test_name, fail_pc_int[15:0]);
+                $finish;
+            end
+        end
+
+        $display("[FAIL] %s: timeout after %0d cycles (last PC=%04h)", test_name, max_cycles, dut.w_pc_q);
+        $finish;
+    end
+
+endmodule : mos_6502_klaus_tb
+`default_nettype wire
