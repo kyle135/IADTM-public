@@ -37,6 +37,10 @@ interface add_interface;
     logic [D-1:0] c_csla;    logic co_csla;
     // [6] carry_look_ahead_generator
     logic [D-1:0] c_clag;    logic co_clag;
+    // [7] kogge_stone_add
+    logic [D-1:0] c_ksa;     logic co_ksa;
+    // [8] brent_kung_add
+    logic [D-1:0] c_bka;     logic co_bka;
 
     //-------------------------------------------------------------------------
     // Interface Tasks
