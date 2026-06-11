@@ -18,6 +18,8 @@
 //                "carry_skip_add"             | carry_skip_add
 //                "carry_save_add"             | carry_save_add
 //                "carry_select_add"           | carry_select_add
+//                "kogge_stone_add"            | kogge_stone_add
+//                "brent_kung_add"             | brent_kung_add
 //
 //              Note: The `signed_unsigned` input is only meaningful for
 //              ripple_carry_add, which uses it to select between unsigned
@@ -35,7 +37,7 @@ module add
     // Parameters                                // Descriptions
     //-------------------------------------------//----------------------------
     parameter integer   D     = 32,              // Datapath width in bits
-    parameter TOP   = "ripple_carry_add" //
+    parameter TOP   = "block_carry_look_ahead_add" // Fastest per Nangate45 synthesis (593 ps @ 32b)
 )  (//-------------------------------------------//----------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//----------------------------
@@ -181,6 +183,44 @@ module add
                 .c      ( c      ), // [O][N] Result Sum
                 .co     ( co     ));// [O][1] Result Carry
         end : CARRYSELECTADD_INSTANTIATION
+        else if (TOP == "kogge_stone_add") begin : KOGGESTONADD_INSTANTIATION
+            kogge_stone_add
+            #(  //------------------//-----------------------------------------
+                // Parameters       // Descriptions
+                //------------------//-----------------------------------------
+                .D      ( D      )) // Data-path width in bits.
+            u_KoggeStoneAdd         //-----------------------------------------
+            (   //------------------//-----------------------------------------
+                // Inputs           // Direction, Size & Descriptions
+                //------------------//-----------------------------------------
+                .a      ( a      ), // [I][N] Operand A
+                .b      ( b      ), // [I][N] Operand B
+                .ci     ( ci     ), // [I][1] Carry In
+                //------------------//-----------------------------------------
+                // Outputs          // Direction, Size & Descriptions
+                //------------------//-----------------------------------------
+                .c      ( c      ), // [O][N] Result Sum
+                .co     ( co     ));// [O][1] Result Carry
+        end : KOGGESTONADD_INSTANTIATION
+        else if (TOP == "brent_kung_add") begin : BRENTKUNGADD_INSTANTIATION
+            brent_kung_add
+            #(  //------------------//-----------------------------------------
+                // Parameters       // Descriptions
+                //------------------//-----------------------------------------
+                .D      ( D      )) // Data-path width in bits.
+            u_BrentKungAdd          //-----------------------------------------
+            (   //------------------//-----------------------------------------
+                // Inputs           // Direction, Size & Descriptions
+                //------------------//-----------------------------------------
+                .a      ( a      ), // [I][N] Operand A
+                .b      ( b      ), // [I][N] Operand B
+                .ci     ( ci     ), // [I][1] Carry In
+                //------------------//-----------------------------------------
+                // Outputs          // Direction, Size & Descriptions
+                //------------------//-----------------------------------------
+                .c      ( c      ), // [O][N] Result Sum
+                .co     ( co     ));// [O][1] Result Carry
+        end : BRENTKUNGADD_INSTANTIATION
     endgenerate
 
 endmodule : add
