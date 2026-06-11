@@ -88,6 +88,8 @@ module mos_6502
     logic         w_ctrl_we_p;
     logic         w_ctrl_op_lo_load;
     logic         w_ctrl_op_hi_load;
+    logic         w_ctrl_ind_lo_load;
+    logic         w_ctrl_ind_hi_load;
     logic [3:0]   w_ctrl_alu_op;
     logic [2:0]   w_ctrl_addr_mode;
     logic [4:0]   w_ctrl_state;
@@ -139,6 +141,8 @@ module mos_6502
     logic [D-1:0] w_p_next;
     logic [D-1:0] r_op_lo_q;
     logic [D-1:0] r_op_hi_q;
+    logic [D-1:0] r_ind_lo_q;
+    logic [D-1:0] r_ind_hi_q;
     logic [D-1:0] r_rmw_q;          // Latched RMW ALU result for S_RMW_WRITE
     logic         w_unused_phi1;
     logic         w_unused_ready_n;
@@ -208,6 +212,7 @@ module mos_6502
                            : (w_ctrl_state == 5'd12) ? w_pc_return
                            : (w_ctrl_state == 5'd18) ? {r_op_hi_q, r_op_lo_q}
                            : (w_ctrl_state == 5'd22) ? {r_op_hi_q, r_op_lo_q}
+                           : (w_ctrl_state == 5'd27) ? {r_ind_hi_q, r_ind_lo_q}
                            : (w_pc_q + A'(16'd1));
     assign w_pc_stack_base = (w_is_brk ? (w_pc_q + A'(16'd1)) : (w_pc_q - A'(16'd1)));
     assign w_pc_return     = (w_is_rts ? ({r_op_hi_q, r_op_lo_q} + A'(16'd1))
@@ -228,6 +233,10 @@ module mos_6502
                             ? 16'hFFFE
                             : (w_ctrl_state == 5'd17)
                             ? 16'hFFFF
+                            : (w_ctrl_state == 5'd25)
+                            ? {r_op_hi_q, r_op_lo_q}
+                            : (w_ctrl_state == 5'd26)
+                            ? {r_op_hi_q, (r_op_lo_q + D'(8'd1))}
                             : w_eff_addr;
     assign w_bus_wdata    = ((w_ctrl_state == 5'd5) && w_is_php)
                             ? (w_reg_p_q | 8'h30)
@@ -336,12 +345,18 @@ module mos_6502
         if (!i_rstn) begin
             r_op_lo_q    <= '0;
             r_op_hi_q    <= '0;
+            r_ind_lo_q   <= '0;
+            r_ind_hi_q   <= '0;
             r_rmw_q      <= '0;
         end else begin
             if (w_ctrl_op_lo_load)
                 r_op_lo_q <= w_bus_rdata;
             if (w_ctrl_op_hi_load)
                 r_op_hi_q <= w_bus_rdata;
+            if (w_ctrl_ind_lo_load)
+                r_ind_lo_q <= w_bus_rdata;
+            if (w_ctrl_ind_hi_load)
+                r_ind_hi_q <= w_bus_rdata;
             // Latch ALU result at end of S_RMW_EXECUTE so S_RMW_WRITE can write it back
             if (w_ctrl_state == 5'd23)
                 r_rmw_q <= w_alu_y;
@@ -419,6 +434,8 @@ module mos_6502
         .o_we_p         ( w_ctrl_we_p       ),
         .o_op_lo_load   ( w_ctrl_op_lo_load ),
         .o_op_hi_load   ( w_ctrl_op_hi_load ),
+        .o_ind_lo_load  ( w_ctrl_ind_lo_load ),
+        .o_ind_hi_load  ( w_ctrl_ind_hi_load ),
         .o_alu_op       ( w_ctrl_alu_op     ),
         .o_addr_mode    ( w_ctrl_addr_mode  ),
         .o_state        ( w_ctrl_state      )
@@ -491,8 +508,8 @@ module mos_6502
         .i_opcode           ( w_ir_opcode       ),
         .i_op_lo            ( r_op_lo_q         ),
         .i_op_hi            ( r_op_hi_q         ),
-        .i_ind_lo           ( 8'h00             ),
-        .i_ind_hi           ( 8'h00             ),
+        .i_ind_lo           ( r_ind_lo_q        ),
+        .i_ind_hi           ( r_ind_hi_q        ),
         .i_instr_class      ( w_dec_instr_class ),
         .i_addr_mode        ( w_dec_addr_mode   ),
         .i_p                ( w_reg_p_q         ),
