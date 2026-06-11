@@ -15,14 +15,14 @@ module mos_6502_interrupt_unit
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic i_clk,                         // System clock
-    input  logic i_rstn,                        // Active-low asynchronous reset
+    input  wire  i_clk,                         // System clock
+    input  wire  i_rstn,                        // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Interrupt inputs                         // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic i_irq_n,                       // Active-low IRQ input
-    input  logic i_nmi_n,                       // Active-low NMI input
-    input  logic i_irq_enable,                  // IRQ mask control
+    input  wire  i_irq_n,                       // Active-low IRQ input
+    input  wire  i_nmi_n,                       // Active-low NMI input
+    input  wire  i_irq_enable,                  // IRQ mask control
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -33,7 +33,8 @@ module mos_6502_interrupt_unit
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic r_nmi_q;
+    // Registered signals (flip-flop outputs)
+    logic r_nmi_q;                      // Previous-cycle NMI level for edge detect
 
     //-----------------------------------------------------------------------------------
     // Sequential logic

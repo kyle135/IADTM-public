@@ -20,14 +20,14 @@ module mos_6502_address_unit
 )  (//------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic [A-1:0] i_pc,                  // Program counter value
-    input  logic [D-1:0] i_a,                   // Accumulator register
-    input  logic [D-1:0] i_x,                   // X index register
-    input  logic [D-1:0] i_y,                   // Y index register
-    input  logic [D-1:0] i_sp,                  // Stack pointer register
-    input  logic [2:0]   i_addr_mode,           // Address mode selector
-    input  logic [D-1:0] i_op_lo,               // Low operand byte
-    input  logic [D-1:0] i_op_hi,               // High operand byte
+    input  wire  [A-1:0] i_pc,                  // Program counter value
+    input  wire  [D-1:0] i_a,                   // Accumulator register
+    input  wire  [D-1:0] i_x,                   // X index register
+    input  wire  [D-1:0] i_y,                   // Y index register
+    input  wire  [D-1:0] i_sp,                  // Stack pointer register
+    input  wire  [2:0]   i_addr_mode,           // Address mode selector
+    input  wire  [D-1:0] i_op_lo,               // Low operand byte
+    input  wire  [D-1:0] i_op_hi,               // High operand byte
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
