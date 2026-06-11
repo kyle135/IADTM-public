@@ -66,6 +66,19 @@ module mos_6502
     logic         w_dec_is_jump;
     logic         w_dec_is_indirect_jump;
 
+    // Store instruction detection
+    logic         w_dec_is_sta;
+    logic         w_dec_is_stx;
+    logic         w_dec_is_sty;
+
+    localparam logic [3:0] CLS_STA = 4'd3;
+    localparam logic [3:0] CLS_STX = 4'd4;
+    localparam logic [3:0] CLS_STY = 4'd5;
+
+    assign w_dec_is_sta = (w_dec_instr_class == CLS_STA);
+    assign w_dec_is_stx = (w_dec_instr_class == CLS_STX);
+    assign w_dec_is_sty = (w_dec_instr_class == CLS_STY);
+
     logic         w_ctrl_mem_read;
     logic         w_ctrl_mem_write;
     logic         w_ctrl_we_a;
@@ -92,10 +105,15 @@ module mos_6502
     logic         w_alu_v;
     logic [D-1:0] w_p_next_carry;
     // ALU input A: for implied register ops the source comes from rhs; otherwise use accumulator.
+    // CPX uses X; CPY uses Y as the compare source — only when ALU op is CMP (4'h7).
+    // For RMW, input A is the memory operand from the bus.
     logic [D-1:0] w_alu_a;
-    assign w_alu_a = (w_is_tax || w_is_tay || w_is_txa || w_is_tya || w_is_tsx ||
-                      w_is_inx || w_is_iny || w_is_dex || w_is_dey)
-                     ? w_alu_rhs : r_reg_a_q;
+    assign w_alu_a = (w_ctrl_state == 5'd23)                              ? w_bus_rdata  // RMW: memory operand
+                   : (w_is_tax || w_is_tay || w_is_txa || w_is_tya || w_is_tsx ||
+                      w_is_inx || w_is_iny || w_is_dex || w_is_dey)       ? w_alu_rhs
+                   : (w_ctrl_alu_op == 4'h7 && w_dec_reg_dest == 3'd1)    ? w_reg_x_q   // CPX
+                   : (w_ctrl_alu_op == 4'h7 && w_dec_reg_dest == 3'd2)    ? w_reg_y_q   // CPY
+                   : r_reg_a_q;
     logic         w_is_clc;
     logic         w_is_sec;
     logic         w_is_clv;
@@ -121,6 +139,7 @@ module mos_6502
     logic [D-1:0] w_p_next;
     logic [D-1:0] r_op_lo_q;
     logic [D-1:0] r_op_hi_q;
+    logic [D-1:0] r_rmw_q;          // Latched RMW ALU result for S_RMW_WRITE
     logic         w_unused_phi1;
     logic         w_unused_ready_n;
     logic         w_unused_so_n;
@@ -145,10 +164,10 @@ module mos_6502
     logic [A-1:0] w_branch_target;
     logic         w_branch_taken;
 
-    // For register transfers/increments the ALU needs the source register, not operand.
-    // TAX/TAY use A as source; TXA/TSX/TXS use X; TYA uses Y.
-    // In S_WRITEBACK after a memory read, ALU B must receive the fetched data.
-    assign w_alu_rhs      = ((w_ctrl_state == 5'd6) && !w_dec_is_branch) ? w_bus_rdata
+    // For RMW instructions (S_RMW_EXECUTE=23) the ALU operand is the bus data just read.
+    // For CPX/CPY the compare source is X or Y, not the accumulator.
+    assign w_alu_rhs      = ((w_ctrl_state == 5'd6) && !w_dec_is_branch) ? w_bus_rdata  // load writeback
+                          : (w_ctrl_state == 5'd23)                      ? w_bus_rdata  // RMW execute
                           : (w_is_tax || w_is_tay)                           ? r_reg_a_q
                           : (w_is_txa || w_is_txs || w_is_inx || w_is_dex)  ? w_reg_x_q
                           : (w_is_tya || w_is_iny || w_is_dey)               ? w_reg_y_q
@@ -214,6 +233,10 @@ module mos_6502
                             ? (w_reg_p_q | 8'h30)
                             : ((w_ctrl_state == 5'd5) && w_is_pha)
                             ? r_reg_a_q
+                            : ((w_ctrl_state == 5'd5) && w_dec_is_stx)
+                            ? w_reg_x_q        // STX: write X register
+                            : ((w_ctrl_state == 5'd5) && w_dec_is_sty)
+                            ? w_reg_y_q        // STY: write Y register
                             : (w_ctrl_state == 5'd7)
                             ? w_pc_stack_base[15:8]
                             : (w_ctrl_state == 5'd8)
@@ -224,6 +247,8 @@ module mos_6502
                             ? w_pc_stack_base[7:0]
                             : (w_ctrl_state == 5'd15)
                             ? (w_reg_p_q | 8'h30)
+                            : (w_ctrl_state == 5'd24)
+                            ? r_rmw_q         // RMW write-back: latched ALU result
                             : r_reg_a_q;
     assign w_sp_next      = w_is_txs ? w_alu_y
                           : (((w_ctrl_state == 5'd5) && (w_is_pha || w_is_pla || w_is_php || w_is_plp)) ||
@@ -309,13 +334,17 @@ module mos_6502
 
     always_ff @(posedge i_clk, negedge i_rstn) begin : OPERAND_REGS
         if (!i_rstn) begin
-            r_op_lo_q <= '0;
-            r_op_hi_q <= '0;
+            r_op_lo_q    <= '0;
+            r_op_hi_q    <= '0;
+            r_rmw_q      <= '0;
         end else begin
             if (w_ctrl_op_lo_load)
                 r_op_lo_q <= w_bus_rdata;
             if (w_ctrl_op_hi_load)
                 r_op_hi_q <= w_bus_rdata;
+            // Latch ALU result at end of S_RMW_EXECUTE so S_RMW_WRITE can write it back
+            if (w_ctrl_state == 5'd23)
+                r_rmw_q <= w_alu_y;
         end
     end : OPERAND_REGS
 
@@ -374,6 +403,7 @@ module mos_6502
         .i_is_branch    ( w_dec_is_branch   ),
         .i_is_jump      ( w_dec_is_jump     ),
         .i_is_store     ( w_dec_is_write    ),
+        .i_is_rmw       ( w_dec_is_rmw      ),
         .i_dec_alu_op   ( w_dec_alu_op      ),
         .i_addr_mode    ( w_dec_addr_mode   ),
         .i_reg_dest     ( w_dec_reg_dest    ),
