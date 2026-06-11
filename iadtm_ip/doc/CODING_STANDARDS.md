@@ -91,7 +91,8 @@ Clocks and resets follow the same rule: `i_clk`, `i_rstn`, etc.
 ```
 
 - Port direction: `input wire`, `output wire`, `output reg`, `inout wire`.
-- Prefer `logic` for new ports; `wire`/`reg` is acceptable in existing files.
+- **Inputs are always `input wire` — never `input logic` or `input reg`.**
+- Prefer `logic` for new **output** ports; `wire`/`reg` is acceptable in existing files.
 - Column-align: direction (12), type (10), width (14), name+comma (28), comment.
 - No blank line between the closing `)` of `#()` and the opening `(` of the port list.
 - Last port has **no trailing comma**.
@@ -365,6 +366,7 @@ combinational expressions that appear across multiple statements use `c_`:
 | Plain `wire foo` for internal connectivity | Prefix `w_foo` |
 | Unprefixed port `data_in` | `i_data_in` (input), `o_data_out` (output), `t_name` (inout) |
 | Unprefixed `clk` or `rstn` port | Use `i_clk`, `i_rstn` — no exceptions |
+| `input logic` port | `input wire` — inputs are always wires |
 
 ---
 
@@ -373,5 +375,5 @@ combinational expressions that appear across multiple statements use `c_`:
 | Item | Status | Notes |
 |------|--------|-------|
 | Mass-reindent legacy files to 4-space | Deferred | High churn; tackle per-unit as files are touched |
-| Migrate all `wire`/`reg` ports to `logic` | Deferred | New files use `logic`; existing files unchanged until rework |
+| Migrate all `wire`/`reg` ports to `logic` | Deferred | Outputs only — inputs stay `wire` (§3.2). New files use `logic` for outputs; existing files unchanged until rework |
 | Enforce 90-column limit on legacy files | Soft / gradual | Apply to new and heavily-modified files only |
