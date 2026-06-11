@@ -75,6 +75,5 @@ xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 # Synthesize
-synthesize_design: clean_global
 
 .PHONY: clean compile_c_code program.hex xilinx_all synthesize_design
