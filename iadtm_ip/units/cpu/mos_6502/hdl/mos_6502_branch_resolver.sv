@@ -21,18 +21,18 @@ module mos_6502_branch_resolver
 )  (//------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic [A-1:0] i_pc,                  // Current program counter
-    input  logic [D-1:0] i_opcode,              // Opcode byte (for branch condition bits)
-    input  logic [D-1:0] i_op_lo,               // Operand low byte (branch offset)
-    input  logic [D-1:0] i_op_hi,               // Operand high byte
-    input  logic [D-1:0] i_ind_lo,              // Indirect target low byte
-    input  logic [D-1:0] i_ind_hi,              // Indirect target high byte
-    input  logic [3:0]   i_instr_class,         // Instruction class
-    input  logic [2:0]   i_addr_mode,           // Addressing mode
-    input  logic [D-1:0] i_p,                   // Processor status flags
-    input  logic         i_is_jump,             // Jump instruction detected
-    input  logic         i_is_indirect_jump,    // JMP ($xxxx) instruction
-    input  logic         i_is_branch,           // Branch instruction detected
+    input  wire  [A-1:0] i_pc,                  // Current program counter
+    input  wire  [D-1:0] i_opcode,              // Opcode byte (for branch condition bits)
+    input  wire  [D-1:0] i_op_lo,               // Operand low byte (branch offset)
+    input  wire  [D-1:0] i_op_hi,               // Operand high byte
+    input  wire  [D-1:0] i_ind_lo,              // Indirect target low byte
+    input  wire  [D-1:0] i_ind_hi,              // Indirect target high byte
+    input  wire  [3:0]   i_instr_class,         // Instruction class
+    input  wire  [2:0]   i_addr_mode,           // Addressing mode
+    input  wire  [D-1:0] i_p,                   // Processor status flags
+    input  wire          i_is_jump,             // Jump instruction detected
+    input  wire          i_is_indirect_jump,    // JMP ($xxxx) instruction
+    input  wire          i_is_branch,           // Branch instruction detected
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -41,6 +41,9 @@ module mos_6502_branch_resolver
     output logic         o_is_jump              // Jump instruction detected
 );
 
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
     // Instruction classes
     localparam logic [3:0] CLS_LDA = 4'd0;
     localparam logic [3:0] CLS_LDX = 4'd1;
@@ -77,13 +80,18 @@ module mos_6502_branch_resolver
     localparam logic [2:0] FLAG_V = 3'd6;       // Overflow
     localparam logic [2:0] FLAG_N = 3'd7;       // Negative
 
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
     logic         c_is_branch;
     logic         c_is_jump;
     logic [A-1:0] c_branch_target;
     logic [A-1:0] c_jump_target;
+    logic         c_branch_n;                   // N flag branch
+    logic         c_branch_v;                   // V flag branch
+    logic         c_branch_c;                   // C flag branch
+    logic         c_branch_z;                   // Z flag branch
 
-    //-----------------------------------------------------------------------------------
-    // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
@@ -104,11 +112,6 @@ module mos_6502_branch_resolver
     // 6502 branch instructions encode condition in opcode bits [7:6] and [5]
     // Opcodes: 10=BPL, 30=BMI, 50=BVC, 70=BVS, 90=BCC, B0=BCS, D0=BNE, F0=BEQ
     // Condition selected by bits [7:6] (flag choice) and bit [5] (polarity)
-    logic c_branch_n;       // N flag branch
-    logic c_branch_v;       // V flag branch
-    logic c_branch_c;       // C flag branch
-    logic c_branch_z;       // Z flag branch
-
     // Extract individual flag values with polarity (bit 5 of opcode = invert)
     assign c_branch_n = i_opcode[5] ? i_p[FLAG_N] : ~i_p[FLAG_N];   // BPL/BMI
     assign c_branch_v = i_opcode[5] ? i_p[FLAG_V] : ~i_p[FLAG_V];   // BVC/BVS

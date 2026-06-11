@@ -108,7 +108,7 @@ module mos_6502_tb;
         // 1) After reset release, first fetch should point at FFFC.
         @(posedge clk);
         #1;
-        $display("[mos_6502_tb] first fetch adr=%h pc=%h a=%h", adr_o, dut.w_pc_q, dut.r_reg_a_q);
+        $display("[mos_6502_tb] first fetch adr=%h pc=%h a=%h", adr_o, dut.w_pc_q, dut.w_reg_a_q);
         if (adr_o !== 16'hFFFC) begin
             $error("Reset vector fetch address mismatch. Expected FFFC, got %h", adr_o);
             $finish;
@@ -118,8 +118,8 @@ module mos_6502_tb;
         repeat (20) @(posedge clk);
 
         // 2) LDA #$42 should update accumulator in this skeleton flow.
-        if (dut.r_reg_a_q !== 8'h42) begin
-            $error("Accumulator mismatch. Expected 42, got %h", dut.r_reg_a_q);
+        if (dut.w_reg_a_q !== 8'h42) begin
+            $error("Accumulator mismatch. Expected 42, got %h", dut.w_reg_a_q);
             $finish;
         end
 
@@ -139,7 +139,7 @@ module mos_6502_tb;
             cycle_count <= cycle_count + 1;
             if (cycle_count < 8) begin
                 $display("[mos_6502_tb] cycle=%0d adr=%h rd_wr_n=%b dat_i=%h dat_o=%h a=%h",
-                         cycle_count, adr_o, rd_wr_n_o, dat_i, dat_o, dut.r_reg_a_q);
+                         cycle_count, adr_o, rd_wr_n_o, dat_i, dat_o, dut.w_reg_a_q);
             end
             if (cycle_count >= TIMEOUT_CYCLES) begin
                 if (!test_done)

@@ -15,23 +15,23 @@ module mos_6502_control_unit
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic       i_clk,                   // System clock
-    input  logic       i_rstn,                  // Active-low asynchronous reset
+    input  wire        i_clk,                   // System clock
+    input  wire        i_rstn,                  // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic       i_m2,                    // 6502 phase-two gate
-    input  logic       i_ir_valid,              // Instruction register valid
-    input  logic       i_irq_pending,           // IRQ pending qualifier
-    input  logic       i_nmi_pending,           // NMI pending qualifier
-    input  logic [7:0] i_opcode,                // Current instruction opcode
-    input  logic       i_is_branch,             // Branch-class instruction
-    input  logic       i_is_jump,               // Jump-class instruction
-    input  logic       i_is_store,              // Store-class instruction
-    input  logic       i_is_rmw,               // Read-modify-write class instruction
-    input  logic [3:0] i_dec_alu_op,            // Decoder-selected ALU opcode
-    input  logic [2:0] i_addr_mode,             // Decoder-selected address mode
-    input  logic [2:0] i_reg_dest,              // Destination register from decoder
+    input  wire        i_m2,                    // 6502 phase-two gate
+    input  wire        i_ir_valid,              // Instruction register valid
+    input  wire        i_irq_pending,           // IRQ pending qualifier
+    input  wire        i_nmi_pending,           // NMI pending qualifier
+    input  wire  [7:0] i_opcode,                // Current instruction opcode
+    input  wire        i_is_branch,             // Branch-class instruction
+    input  wire        i_is_jump,               // Jump-class instruction
+    input  wire        i_is_store,              // Store-class instruction
+    input  wire        i_is_rmw,               // Read-modify-write class instruction
+    input  wire  [3:0] i_dec_alu_op,            // Decoder-selected ALU opcode
+    input  wire  [2:0] i_addr_mode,             // Decoder-selected address mode
+    input  wire  [2:0] i_reg_dest,              // Destination register from decoder
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -54,6 +54,9 @@ module mos_6502_control_unit
     output logic [4:0] o_state                  // Current control state
 );
 
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
     localparam logic [2:0] AM_IMPLIED   = 3'd0;
     localparam logic [2:0] AM_IMMEDIATE = 3'd1;
 
@@ -69,6 +72,9 @@ module mos_6502_control_unit
     localparam logic [2:0] AM_IZY       = 3'd6;
     localparam logic [2:0] AM_ABSOLUTE  = 3'd7;
 
+    //-----------------------------------------------------------------------------------
+    // Type definitions
+    //-----------------------------------------------------------------------------------
     typedef enum logic [4:0] {
         S_RESET       = 5'd0,
         S_FETCH       = 5'd1,
@@ -103,25 +109,18 @@ module mos_6502_control_unit
         S_IZ_DATA     = 5'd30    // (zp,X)/(zp),Y: final data read/write
     } state_t;
 
-    state_t r_state;
-    state_t c_state_nxt;
-
     //-----------------------------------------------------------------------------------
-    // Sequential logic
+    // Local nets
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : STATE_REG
-        if (!i_rstn)
-            r_state <= S_RESET;
-        else
-            r_state <= c_state_nxt;
-    end : STATE_REG
-
-    assign o_state = r_state;
+    state_t r_state;                    // FSM current state
+    state_t c_state_nxt;                // FSM next state
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    always @* begin : NEXT_STATE_DECODE
+    assign o_state = r_state;
+
+    always_comb begin : NEXT_STATE_DECODE
         c_state_nxt = r_state;
 
         case (r_state)
@@ -213,7 +212,7 @@ module mos_6502_control_unit
         endcase
     end : NEXT_STATE_DECODE
 
-    always @* begin : OUTPUT_DECODE
+    always_comb begin : OUTPUT_DECODE
         o_pc_inc      = 1'b0;
         o_pc_load     = 1'b0;
         o_ir_load     = 1'b0;
@@ -418,6 +417,16 @@ module mos_6502_control_unit
             o_ir_load = 1'b0;
         end
     end : OUTPUT_DECODE
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk, negedge i_rstn) begin : STATE_REG
+        if (!i_rstn)
+            r_state <= S_RESET;
+        else
+            r_state <= c_state_nxt;
+    end : STATE_REG
 
 endmodule : mos_6502_control_unit
 `default_nettype wire

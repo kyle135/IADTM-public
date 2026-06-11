@@ -16,6 +16,13 @@ MATH_HDL  := $(abspath $(THIS_DIR)../../../math/fixed_point)
 CPU_HDL   := $(abspath $(THIS_DIR)../hdl)
 CPU_HVL   := $(abspath $(THIS_DIR)../hvl)
 
+# Math sub-blocks required by mos_6502_alu.sv
+MATH_HDL_FILES := \
+	$(MATH_HDL)/add/hdl/*.sv \
+	$(MATH_HDL)/shift_rotate/hdl/*.sv \
+	$(MATH_HDL)/hdl/fixed_point_add_subtract.sv \
+	$(MATH_HDL)/hdl/fixed_point_shift_rotate.sv
+
 .PHONY: all rom regression_compile regression klaus_compile klaus_test alu_test_compile alu_test \
 	ir_test_compile ir_test addr_test_compile addr_test bus_test_compile bus_test \
 	control_test_compile control_test integration_test_compile integration_test \
@@ -58,6 +65,7 @@ klaus_test: klaus_compile
 
 alu_test_compile:
 	iverilog -g2012 \
+	  $(MATH_HDL_FILES) \
 	  $(CPU_HDL)/mos_6502_alu.sv \
 	  $(CPU_HVL)/mos_6502_alu_tb.sv \
 	  -o $(ALU_BIN)
@@ -104,6 +112,7 @@ control_test: control_test_compile
 integration_test_compile:
 	iverilog -g2012 \
 	  -s mos_6502_integration_tb \
+	  $(MATH_HDL_FILES) \
 	  $(CPU_HDL)/*.sv \
 	  $(CPU_HVL)/mos_6502_integration_tb.sv \
 	  -o $(INT_BIN)

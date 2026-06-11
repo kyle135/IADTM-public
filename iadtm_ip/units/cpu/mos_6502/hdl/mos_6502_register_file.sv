@@ -19,24 +19,24 @@ module mos_6502_register_file
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_clk,                 // System clock
-    input  logic         i_rstn,                // Active-low asynchronous reset
+    input  wire          i_clk,                 // System clock
+    input  wire          i_rstn,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Controls                                 // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_we_a,                // Write enable for accumulator
-    input  logic         i_we_x,                // Write enable for X register
-    input  logic         i_we_y,                // Write enable for Y register
-    input  logic         i_we_sp,               // Write enable for stack pointer
-    input  logic         i_we_p,                // Write enable for processor status
+    input  wire          i_we_a,                // Write enable for accumulator
+    input  wire          i_we_x,                // Write enable for X register
+    input  wire          i_we_y,                // Write enable for Y register
+    input  wire          i_we_sp,               // Write enable for stack pointer
+    input  wire          i_we_p,                // Write enable for processor status
     //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic [D-1:0] i_a,                   // Next accumulator value
-    input  logic [D-1:0] i_x,                   // Next X value
-    input  logic [D-1:0] i_y,                   // Next Y value
-    input  logic [D-1:0] i_sp,                  // Next SP value
-    input  logic [D-1:0] i_p,                   // Next P value
+    input  wire  [D-1:0] i_a,                   // Next accumulator value
+    input  wire  [D-1:0] i_x,                   // Next X value
+    input  wire  [D-1:0] i_y,                   // Next Y value
+    input  wire  [D-1:0] i_sp,                  // Next SP value
+    input  wire  [D-1:0] i_p,                   // Next P value
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------

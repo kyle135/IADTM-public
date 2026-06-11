@@ -21,16 +21,16 @@ module mos_6502_bus_interface_full
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_clk,                 // System clock (φ2)
-    input  logic         i_rstn,                // Active-low asynchronous reset
-    input  logic         i_m2,                  // M2 phase gate output
+    input  wire          i_clk,                 // System clock (φ2)
+    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_m2,                  // M2 phase gate output
     //------------------------------------------//---------------------------------------
     // Internal bus signals                     // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic [A-1:0] i_addr,                // Address from CPU
-    input  logic [D-1:0] i_write_data,          // Data to write from CPU
-    input  logic         i_mem_read,            // Memory read strobe
-    input  logic         i_mem_write,           // Memory write strobe
+    input  wire  [A-1:0] i_addr,                // Address from CPU
+    input  wire  [D-1:0] i_write_data,          // Data to write from CPU
+    input  wire          i_mem_read,            // Memory read strobe
+    input  wire          i_mem_write,           // Memory write strobe
     //------------------------------------------//---------------------------------------
     // External bus signals                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -41,11 +41,11 @@ module mos_6502_bus_interface_full
     //------------------------------------------//---------------------------------------
     // External device inputs                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic [D-1:0] i_data_ext,            // Data bus from external (read)
-    input  logic         i_ready_n,             // Ready signal (active-low)
-    input  logic         i_irq_n,               // IRQ input (active-low)
-    input  logic         i_nmi_n,               // NMI input (active-low)
-    input  logic         i_so_n,                // Set overflow flag input (active-low)
+    input  wire  [D-1:0] i_data_ext,            // Data bus from external (read)
+    input  wire          i_ready_n,             // Ready signal (active-low)
+    input  wire          i_irq_n,               // IRQ input (active-low)
+    input  wire          i_nmi_n,               // NMI input (active-low)
+    input  wire          i_so_n,                // Set overflow flag input (active-low)
     //------------------------------------------//---------------------------------------
     // Outputs to CPU                           // Descriptions
     //------------------------------------------//---------------------------------------
@@ -57,8 +57,9 @@ module mos_6502_bus_interface_full
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic [D-1:0] w_data_mux;
-    logic         w_bus_valid;
+    // Combinational signals (simple assign expressions)
+    logic [D-1:0] c_data_mux;           // Read/write data mux toward CPU
+    logic         c_bus_valid;          // Read data qualified by M2 phase
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -76,11 +77,11 @@ module mos_6502_bus_interface_full
 
     // Data mux: select between external data (read) or written data loopback (write)
     // In a real system, the write data would be seen on the bus due to tri-state pull
-    assign w_data_mux = i_mem_write ? i_write_data : i_data_ext;
+    assign c_data_mux = i_mem_write ? i_write_data : i_data_ext;
 
     // Data to CPU valid only when M2 is high and read strobe is active
-    assign w_bus_valid = i_m2 && i_mem_read;
-    assign o_data_to_cpu = w_bus_valid ? w_data_mux : {D{1'b0}};
+    assign c_bus_valid = i_m2 && i_mem_read;
+    assign o_data_to_cpu = c_bus_valid ? c_data_mux : {D{1'b0}};
 
     // Sync signal: high during opcode fetch (needs decoder qualifier)
     // For now, hardwired low (TODO: integrate with control unit opcode_fetch signal)
