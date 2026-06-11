@@ -23,11 +23,11 @@ module mos_6502_alu
 )  (//------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic [D-1:0] i_a,                   // ALU input A
-    input  logic [D-1:0] i_b,                   // ALU input B
-    input  logic         i_carry,               // Carry-in / borrow-not
-    input  logic         i_decimal,             // Decimal mode (BCD) enable for ADC/SBC
-    input  logic [3:0]   i_op,                  // ALU operation selector
+    input  wire  [D-1:0] i_a,                   // ALU input A
+    input  wire  [D-1:0] i_b,                   // ALU input B
+    input  wire          i_carry,               // Carry-in / borrow-not
+    input  wire          i_decimal,             // Decimal mode (BCD) enable for ADC/SBC
+    input  wire  [3:0]   i_op,                  // ALU operation selector
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -38,6 +38,9 @@ module mos_6502_alu
     output logic         o_v                    // Overflow flag
 );
 
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
     localparam logic [3:0] OP_PASS_A = 4'h0;
     localparam logic [3:0] OP_ADD    = 4'h1;
     localparam logic [3:0] OP_SUB    = 4'h2;
@@ -53,147 +56,39 @@ module mos_6502_alu
     localparam logic [3:0] OP_INC    = 4'hC;
     localparam logic [3:0] OP_DEC    = 4'hD;
 
-    // -----------------------------------------------------------------------
-    // Library module outputs
-    // -----------------------------------------------------------------------
-    wire [D-1:0] w_add_result;
-    wire         w_add_co;
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    // Wire / connectivity signals (library module outputs)
+    wire  [D-1:0] w_add_result;         // ADC binary sum
+    wire          w_add_co;             // ADC binary carry-out
 
-    wire [D-1:0] w_sub_result;
-    wire         w_sub_co;
+    wire  [D-1:0] w_sub_result;         // SBC binary difference
+    wire          w_sub_co;             // SBC binary carry-out (borrow-not)
 
-    wire [D-1:0] w_cmp_result;
-    wire         w_cmp_co;
+    wire  [D-1:0] w_cmp_result;         // CMP difference (a - b)
+    wire          w_cmp_co;             // CMP carry-out
 
-    wire [D-1:0] w_inc_result;
-    wire         w_inc_co;
+    wire  [D-1:0] w_inc_result;         // INC result (a + 1)
+    wire          w_inc_co;             // INC carry-out
 
-    wire [D-1:0] w_dec_result;
-    wire         w_dec_co;
+    wire  [D-1:0] w_dec_result;         // DEC result (a - 1)
+    wire          w_dec_co;             // DEC carry-out
 
-    wire [D-1:0] w_asl_result;
-    wire [D-1:0] w_lsr_result;
+    wire  [D-1:0] w_asl_result;         // ASL shifted result
+    wire  [D-1:0] w_lsr_result;         // LSR shifted result
 
-    logic [D-1:0] w_add_decimal_result;
-    logic [D-1:0] w_sub_decimal_result;
-    logic         w_add_decimal_co;
-    logic         w_sub_decimal_co;
+    // Combinational signals (driven in always_comb)
+    logic [D-1:0] c_add_decimal_result; // ADC decimal-adjusted sum
+    logic [D-1:0] c_sub_decimal_result; // SBC decimal-adjusted difference
+    logic         c_add_decimal_co;     // ADC decimal carry-out
+    logic         c_sub_decimal_co;     // SBC decimal carry-out
 
-    // -----------------------------------------------------------------------
-    // fixed_point_add_subtract: ADD  (subtract=0, ci=i_carry)
-    // -----------------------------------------------------------------------
-    fixed_point_add_subtract
-    #(  .D   ( D                          ),
-        .TOP ( "block_carry_look_ahead_add"))
-    u_add (
-        .subtract       ( 1'b0       ),
-        .a              ( i_a        ),
-        .b              ( i_b        ),
-        .ci             ( i_carry    ),
-        .signed_unsigned( 1'b0       ),
-        .c              ( w_add_result ),
-        .co             ( w_add_co   )
-    );
-
-    // -----------------------------------------------------------------------
-    // fixed_point_add_subtract: SUB  (subtract=1)
-    //   library: ci_internal = subtract ^ ci = 1 ^ ci
-    //   6502 SBC needs: a + ~b + carry  so pass ci=~i_carry -> 1 ^ ~carry = carry
-    // -----------------------------------------------------------------------
-    fixed_point_add_subtract
-    #(  .D   ( D                          ),
-        .TOP ( "block_carry_look_ahead_add"))
-    u_sub (
-        .subtract       ( 1'b1        ),
-        .a              ( i_a         ),
-        .b              ( i_b         ),
-        .ci             ( ~i_carry    ),   // polarity correction
-        .signed_unsigned( 1'b0        ),
-        .c              ( w_sub_result ),
-        .co             ( w_sub_co    )
-    );
-
-    // -----------------------------------------------------------------------
-    // fixed_point_add_subtract: CMP  (subtract=1, ci=1 — no borrow input)
-    // -----------------------------------------------------------------------
-    fixed_point_add_subtract
-    #(  .D   ( D                          ),
-        .TOP ( "block_carry_look_ahead_add"))
-    u_cmp (
-        .subtract       ( 1'b1       ),
-        .a              ( i_a        ),
-        .b              ( i_b        ),
-        .ci             ( 1'b1       ),
-        .signed_unsigned( 1'b0       ),
-        .c              ( w_cmp_result ),
-        .co             ( w_cmp_co   )
-    );
-
-    // -----------------------------------------------------------------------
-    // fixed_point_add_subtract: INC  (a + 1)
-    // -----------------------------------------------------------------------
-    fixed_point_add_subtract
-    #(  .D   ( D                          ),
-        .TOP ( "block_carry_look_ahead_add"))
-    u_inc (
-        .subtract       ( 1'b0       ),
-        .a              ( i_a        ),
-        .b              ( {{(D-1){1'b0}}, 1'b1} ),
-        .ci             ( 1'b0       ),
-        .signed_unsigned( 1'b0       ),
-        .c              ( w_inc_result ),
-        .co             ( w_inc_co   )
-    );
-
-    // -----------------------------------------------------------------------
-    // fixed_point_add_subtract: DEC  (a - 1)
-    //   ci=0 -> ci_internal = 1^0 = 1 -> a + ~1 + 1 = a - 1  correct
-    // -----------------------------------------------------------------------
-    fixed_point_add_subtract
-    #(  .D   ( D                          ),
-        .TOP ( "block_carry_look_ahead_add"))
-    u_dec (
-        .subtract       ( 1'b1        ),
-        .a              ( i_a         ),
-        .b              ( {{(D-1){1'b0}}, 1'b1} ),
-        .ci             ( 1'b0        ),   // ci_internal = 1^0 = 1 -> a-1
-        .signed_unsigned( 1'b0        ),
-        .c              ( w_dec_result ),
-        .co             ( w_dec_co    )
-    );
-
-    // -----------------------------------------------------------------------
-    // fixed_point_shift_rotate: ASL  (logical left shift by 1)
-    // -----------------------------------------------------------------------
-    fixed_point_shift_rotate
-    #(  .D   ( D     ),
-        .S   ( 1     ))
-    u_asl (
-        .a              ( i_a        ),
-        .shift_direction( 1'b0       ),   // left
-        .shift_amount   ( 1'b1       ),   // by 1
-        .shift_type     ( 2'b00      ),   // logical
-        .c              ( w_asl_result )
-    );
-
-    // -----------------------------------------------------------------------
-    // fixed_point_shift_rotate: LSR  (logical right shift by 1)
-    // -----------------------------------------------------------------------
-    fixed_point_shift_rotate
-    #(  .D   ( D     ),
-        .S   ( 1     ))
-    u_lsr (
-        .a              ( i_a        ),
-        .shift_direction( 1'b1       ),   // right
-        .shift_amount   ( 1'b1       ),   // by 1
-        .shift_type     ( 2'b00      ),   // logical
-        .c              ( w_lsr_result )
-    );
-
-    // -----------------------------------------------------------------------
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
     // Decimal (BCD) adjust path for ADC/SBC
-    // -----------------------------------------------------------------------
-    always @* begin : DECIMAL_COMB
+    always_comb begin : DECIMAL_COMB
         logic [4:0] l_add;
         logic [4:0] l_add_adj;
         logic [4:0] h_add;
@@ -209,8 +104,8 @@ module mos_6502_alu
         h_add = {1'b0, i_a[7:4]} + {1'b0, i_b[7:4]} + {4'b0000, l_add_adj[4]};
         h_add_adj = (h_add > 5'd9) ? (h_add + 5'd6) : h_add;
 
-        w_add_decimal_result = {h_add_adj[3:0], l_add_adj[3:0]};
-        w_add_decimal_co = h_add_adj[4];
+        c_add_decimal_result = {h_add_adj[3:0], l_add_adj[3:0]};
+        c_add_decimal_co = h_add_adj[4];
 
         l_sub = $signed({1'b0, i_a[3:0]}) - $signed({1'b0, i_b[3:0]}) -
                 $signed({5'd0, ~i_carry});
@@ -230,14 +125,12 @@ module mos_6502_alu
             h_sub_borrow = 1'b0;
         end
 
-        w_sub_decimal_result = {h_sub[3:0], l_sub[3:0]};
-        w_sub_decimal_co = ~h_sub_borrow;
+        c_sub_decimal_result = {h_sub[3:0], l_sub[3:0]};
+        c_sub_decimal_co = ~h_sub_borrow;
     end : DECIMAL_COMB
 
-    // -----------------------------------------------------------------------
     // Result mux
-    // -----------------------------------------------------------------------
-    always @* begin : ALU_COMB
+    always_comb begin : ALU_COMB
         o_y = i_a;
         o_c = 1'b0;
         o_v = 1'b0;
@@ -248,14 +141,14 @@ module mos_6502_alu
             end
 
             OP_ADD: begin
-                o_y = i_decimal ? w_add_decimal_result : w_add_result;
-                o_c = i_decimal ? w_add_decimal_co     : w_add_co;
+                o_y = i_decimal ? c_add_decimal_result : w_add_result;
+                o_c = i_decimal ? c_add_decimal_co     : w_add_co;
                 o_v = (~(i_a[D-1] ^ i_b[D-1])) & (i_a[D-1] ^ w_add_result[D-1]);
             end
 
             OP_SUB: begin
-                o_y = i_decimal ? w_sub_decimal_result : w_sub_result;
-                o_c = i_decimal ? w_sub_decimal_co     : w_sub_co;
+                o_y = i_decimal ? c_sub_decimal_result : w_sub_result;
+                o_c = i_decimal ? c_sub_decimal_co     : w_sub_co;
                 o_v = (i_a[D-1] ^ i_b[D-1]) & (i_a[D-1] ^ w_sub_result[D-1]);
             end
 
@@ -317,6 +210,142 @@ module mos_6502_alu
 
     assign o_n = o_y[D-1];
     assign o_z = (o_y == '0);
+
+    //-----------------------------------------------------------------------------------
+    // Module instances
+    //-----------------------------------------------------------------------------------
+    // fixed_point_add_subtract: ADD  (subtract=0, ci=i_carry)
+    fixed_point_add_subtract
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D               ( D                    ), // Datapath width in bits
+        .TOP             ( "block_carry_look_ahead_add" )) // Adder architecture
+    u_add                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Adder ports                             // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .subtract        ( 1'b0                 ), // [I][1]   0 = add
+        .a               ( i_a                  ), // [I][D]   Operand A
+        .b               ( i_b                  ), // [I][D]   Operand B
+        .ci              ( i_carry              ), // [I][1]   Carry-in
+        .signed_unsigned ( 1'b0                 ), // [I][1]   Unsigned arithmetic
+        .c               ( w_add_result         ), // [O][D]   Sum
+        .co              ( w_add_co             )); // [O][1]   Carry-out
+
+    // fixed_point_add_subtract: SUB  (subtract=1)
+    //   library: ci_internal = subtract ^ ci = 1 ^ ci
+    //   6502 SBC needs: a + ~b + carry  so pass ci=~i_carry -> 1 ^ ~carry = carry
+    fixed_point_add_subtract
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D               ( D                    ), // Datapath width in bits
+        .TOP             ( "block_carry_look_ahead_add" )) // Adder architecture
+    u_sub                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Adder ports                             // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .subtract        ( 1'b1                 ), // [I][1]   1 = subtract
+        .a               ( i_a                  ), // [I][D]   Operand A
+        .b               ( i_b                  ), // [I][D]   Operand B
+        .ci              ( ~i_carry             ), // [I][1]   Carry-in (polarity correction)
+        .signed_unsigned ( 1'b0                 ), // [I][1]   Unsigned arithmetic
+        .c               ( w_sub_result         ), // [O][D]   Difference
+        .co              ( w_sub_co             )); // [O][1]   Carry-out
+
+    // fixed_point_add_subtract: CMP  (subtract=1, no borrow: a - b)
+    //   library: ci_internal = subtract ^ ci = 1 ^ 0 = 1 -> a + ~b + 1 = a - b
+    fixed_point_add_subtract
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D               ( D                    ), // Datapath width in bits
+        .TOP             ( "block_carry_look_ahead_add" )) // Adder architecture
+    u_cmp                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Adder ports                             // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .subtract        ( 1'b1                 ), // [I][1]   1 = subtract
+        .a               ( i_a                  ), // [I][D]   Operand A
+        .b               ( i_b                  ), // [I][D]   Operand B
+        .ci              ( 1'b0                 ), // [I][1]   No borrow
+        .signed_unsigned ( 1'b0                 ), // [I][1]   Unsigned arithmetic
+        .c               ( w_cmp_result         ), // [O][D]   Difference
+        .co              ( w_cmp_co             )); // [O][1]   Carry-out
+
+    // fixed_point_add_subtract: INC  (a + 1)
+    fixed_point_add_subtract
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D               ( D                    ), // Datapath width in bits
+        .TOP             ( "block_carry_look_ahead_add" )) // Adder architecture
+    u_inc                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Adder ports                             // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .subtract        ( 1'b0                 ), // [I][1]   0 = add
+        .a               ( i_a                  ), // [I][D]   Operand A
+        .b               ( {{(D-1){1'b0}}, 1'b1} ), // [I][D]   Constant one
+        .ci              ( 1'b0                 ), // [I][1]   No carry-in
+        .signed_unsigned ( 1'b0                 ), // [I][1]   Unsigned arithmetic
+        .c               ( w_inc_result         ), // [O][D]   Sum
+        .co              ( w_inc_co             )); // [O][1]   Carry-out
+
+    // fixed_point_add_subtract: DEC  (a - 1)
+    //   ci=0 -> ci_internal = 1^0 = 1 -> a + ~1 + 1 = a - 1  correct
+    fixed_point_add_subtract
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D               ( D                    ), // Datapath width in bits
+        .TOP             ( "block_carry_look_ahead_add" )) // Adder architecture
+    u_dec                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Adder ports                             // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .subtract        ( 1'b1                 ), // [I][1]   1 = subtract
+        .a               ( i_a                  ), // [I][D]   Operand A
+        .b               ( {{(D-1){1'b0}}, 1'b1} ), // [I][D]   Constant one
+        .ci              ( 1'b0                 ), // [I][1]   ci_internal = 1^0 = 1 -> a-1
+        .signed_unsigned ( 1'b0                 ), // [I][1]   Unsigned arithmetic
+        .c               ( w_dec_result         ), // [O][D]   Difference
+        .co              ( w_dec_co             )); // [O][1]   Carry-out
+
+    // fixed_point_shift_rotate: ASL  (logical left shift by 1)
+    fixed_point_shift_rotate
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D               ( D                    ), // Datapath width in bits
+        .S               ( 1                    )) // Shift-amount width in bits
+    u_asl                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Shifter ports                           // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .a               ( i_a                  ), // [I][D]   Operand
+        .shift_direction ( 1'b0                 ), // [I][1]   0 = left
+        .shift_amount    ( 1'b1                 ), // [I][S]   Shift by 1
+        .shift_type      ( 2'b00                ), // [I][2]   Logical shift
+        .c               ( w_asl_result         )); // [O][D]   Shifted result
+
+    // fixed_point_shift_rotate: LSR  (logical right shift by 1)
+    fixed_point_shift_rotate
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D               ( D                    ), // Datapath width in bits
+        .S               ( 1                    )) // Shift-amount width in bits
+    u_lsr                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Shifter ports                           // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .a               ( i_a                  ), // [I][D]   Operand
+        .shift_direction ( 1'b1                 ), // [I][1]   1 = right
+        .shift_amount    ( 1'b1                 ), // [I][S]   Shift by 1
+        .shift_type      ( 2'b00                ), // [I][2]   Logical shift
+        .c               ( w_lsr_result         )); // [O][D]   Shifted result
 
 endmodule : mos_6502_alu
 `default_nettype wire

@@ -90,7 +90,7 @@ module mos_6502_regression_tb;
                      dut.w_ctrl_we_p,
                      dut.w_ctrl_mem_read,
                      dut.w_ctrl_mem_write,
-                     dut.r_reg_a_q,
+                     dut.w_reg_a_q,
                      dut.w_reg_p_q,
                      dut.w_p_next,
                      dut.r_op_lo_q,

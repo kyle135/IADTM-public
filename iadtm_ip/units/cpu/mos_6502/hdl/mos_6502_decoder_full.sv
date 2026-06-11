@@ -19,7 +19,7 @@ module mos_6502_decoder_full
 )  (//------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic [D-1:0] i_opcode,              // Instruction opcode
+    input  wire  [D-1:0] i_opcode,              // Instruction opcode
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -34,6 +34,9 @@ module mos_6502_decoder_full
     output logic         o_is_indirect_jump     // JMP ($xxxx) instruction
 );
 
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
     // Instruction classes
     localparam logic [3:0] CLS_LDA = 4'd0;     // Load A
     localparam logic [3:0] CLS_LDX = 4'd1;     // Load X
@@ -92,7 +95,7 @@ module mos_6502_decoder_full
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    always @* begin : OPCODE_DECODE
+    always_comb begin : OPCODE_DECODE
         o_alu_op     = ALU_NOP;
         o_addr_mode  = AM_IMP;
         o_instr_class = 4'h0;
@@ -304,7 +307,7 @@ module mos_6502_decoder_full
             // ===== Jump Instructions =====
             8'h4C: begin o_is_jump = 1'b1; o_addr_mode = AM_ABS; end     // JMP absolute
             8'h6C: begin o_is_jump = 1'b1; o_is_indirect_jump = 1'b1; o_addr_mode = AM_ABS; end // JMP indirect
-            
+
             // ===== Jump to Subroutine =====
             8'h20: begin o_is_jump = 1'b1; o_addr_mode = AM_ABS; end     // JSR
 
