@@ -19,17 +19,17 @@ module mos_6502_program_counter
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_clk,                 // System clock
-    input  logic         i_rstn,                // Active-low asynchronous reset
+    input  wire          i_clk,                 // System clock
+    input  wire          i_rstn,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Controls                                 // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_inc,                 // Program counter increment enable
-    input  logic         i_load,                // Program counter load enable
+    input  wire          i_inc,                 // Program counter increment enable
+    input  wire          i_load,                // Program counter load enable
     //------------------------------------------//---------------------------------------
     // Inputs and outputs                       // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic [A-1:0] i_next_pc,             // Next PC value when load enabled
+    input  wire  [A-1:0] i_next_pc,             // Next PC value when load enabled
     output logic [A-1:0] o_pc                   // Current program counter
 );
 

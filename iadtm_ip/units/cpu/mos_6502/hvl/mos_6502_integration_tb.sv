@@ -125,7 +125,7 @@ module mos_6502_integration_tb;
 
         fails = fails + 1;
         $display("FAIL: timeout after %0d cycles (milestone=%0d, adr=%04h a=%02h)",
-                 MAX_CYCLES, milestone, adr_o, dut.r_reg_a_q);
+                 MAX_CYCLES, milestone, adr_o, dut.w_reg_a_q);
         $display("[FAIL] mos_6502_integration_tb: %0d failures", fails);
         done = 1;
         $finish(1);
