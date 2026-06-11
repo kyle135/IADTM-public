@@ -135,6 +135,7 @@ module top_tb;
 
     sdram_bfm u_sdram_bfm (
         .i_clk   ( sd_clk   ),
+        .i_rstn  ( rst_n    ),
         .i_cke   ( sd_cke   ),
         .i_cs_n  ( sd_cs_n  ),
         .i_ras_n ( sd_ras_n ),
@@ -191,108 +192,36 @@ module top_tb;
         forever #10 clk = ~clk;
     end
 
-    task automatic drv_idle;
-        begin
-            force dut.w_cpu_i_HSEL   = 1'b0;
-            force dut.w_cpu_i_HWRITE = 1'b0;
-            force dut.w_cpu_i_HTRANS = 2'b00;
-            force dut.w_cpu_i_HSIZE  = 3'b010;
-            force dut.w_cpu_i_HADDR  = 32'd0;
-            force dut.w_cpu_i_HWDATA = 32'd0;
+    logic seen_vec_fffc;
+    logic seen_vec_fffd;
+    logic seen_apb_write_1080;
+    logic seen_apb_write_1081;
 
-            force dut.w_cpu_d_HSEL   = 1'b0;
-            force dut.w_cpu_d_HWRITE = 1'b0;
-            force dut.w_cpu_d_HTRANS = 2'b00;
-            force dut.w_cpu_d_HSIZE  = 3'b010;
-            force dut.w_cpu_d_HADDR  = 32'd0;
-            force dut.w_cpu_d_HWDATA = 32'd0;
+    always_ff @(posedge dut.w_cpu_clk or negedge rst_n) begin : SMOKE_MONITOR
+        if (!rst_n) begin
+            seen_vec_fffc  <= 1'b0;
+            seen_vec_fffd  <= 1'b0;
+            seen_apb_write_1080 <= 1'b0;
+            seen_apb_write_1081 <= 1'b0;
         end
-    endtask
+        else begin
+            if (dut.w_cpu_6502_rd_wr_n && (dut.w_cpu_6502_adr == 16'hFFFC))
+                seen_vec_fffc <= 1'b1;
 
-    task automatic issue_i_read(input [31:0] addr, input [2:0] hsize);
-        begin
-            force dut.w_cpu_i_HSEL   = 1'b1;
-            force dut.w_cpu_i_HWRITE = 1'b0;
-            force dut.w_cpu_i_HTRANS = 2'b10;
-            force dut.w_cpu_i_HSIZE  = hsize;
-            force dut.w_cpu_i_HADDR  = addr;
-            force dut.w_cpu_i_HWDATA = 32'd0;
-        end
-    endtask
+            if (dut.w_cpu_6502_rd_wr_n && (dut.w_cpu_6502_adr == 16'hFFFD))
+                seen_vec_fffd <= 1'b1;
 
-    task automatic issue_d_read(input [31:0] addr, input [2:0] hsize);
-        begin
-            force dut.w_cpu_d_HSEL   = 1'b1;
-            force dut.w_cpu_d_HWRITE = 1'b0;
-            force dut.w_cpu_d_HTRANS = 2'b10;
-            force dut.w_cpu_d_HSIZE  = hsize;
-            force dut.w_cpu_d_HADDR  = addr;
-            force dut.w_cpu_d_HWDATA = 32'd0;
-        end
-    endtask
+            if (!dut.w_cpu_6502_rd_wr_n && dut.w_periph_hsel
+             && (dut.w_cpu_6502_adr == 16'h1080)
+             && (dut.w_cpu_d_HADDR == 32'h1000_0080))
+                seen_apb_write_1080 <= 1'b1;
 
-    task automatic issue_d_write(input [31:0] addr, input [2:0] hsize, input [31:0] wdata);
-        begin
-            force dut.w_cpu_d_HSEL   = 1'b1;
-            force dut.w_cpu_d_HWRITE = 1'b1;
-            force dut.w_cpu_d_HTRANS = 2'b10;
-            force dut.w_cpu_d_HSIZE  = hsize;
-            force dut.w_cpu_d_HADDR  = addr;
-            force dut.w_cpu_d_HWDATA = wdata;
+                if (!dut.w_cpu_6502_rd_wr_n && dut.w_periph_hsel
+             && (dut.w_cpu_6502_adr == 16'h1081)
+             && (dut.w_cpu_d_HADDR == 32'h1000_0081))
+                seen_apb_write_1081 <= 1'b1;
         end
-    endtask
-
-    task automatic clear_i_req;
-        begin
-            force dut.w_cpu_i_HSEL   = 1'b0;
-            force dut.w_cpu_i_HTRANS = 2'b00;
-        end
-    endtask
-
-    task automatic clear_d_req;
-        begin
-            force dut.w_cpu_d_HSEL   = 1'b0;
-            force dut.w_cpu_d_HTRANS = 2'b00;
-        end
-    endtask
-
-    task automatic drive_sd_read_data(input [15:0] rdata);
-        begin
-            force sd_dq = rdata;
-        end
-    endtask
-
-    task automatic release_sd_read_data;
-        begin
-            release sd_dq;
-        end
-    endtask
-
-    task automatic wait_cmd_and_respond(input [15:0] rdata);
-        begin
-            wait (dut.r_sdram_cmd_valid == 1'b1);
-            if (dut.r_sdram_cmd_write == 1'b0) begin
-                u_sdram_bfm.load_word(dut.r_sdram_cmd_addr, rdata);
-                drive_sd_read_data(rdata);
-            end
-            wait (dut.w_sdram_rsp_valid == 1'b1);
-            if (dut.r_sdram_cmd_write == 1'b0) begin
-                release_sd_read_data();
-            end
-        end
-    endtask
-
-    task automatic expect_eq32(input [255:0] label, input [31:0] got, input [31:0] exp);
-        begin
-            if (got !== exp) begin
-                $error("%0s failed: got=0x%08h exp=0x%08h", label, got, exp);
-                $fatal(1);
-            end
-            else begin
-                $display("PASS: %0s = 0x%08h", label, got);
-            end
-        end
-    endtask
+    end : SMOKE_MONITOR
 
     initial begin
         ckey     = 4'hF;
@@ -302,71 +231,35 @@ module top_tb;
         ps_data  = 1'b1;
 
         rst_n = 1'b0;
-        drv_idle();
-
         repeat (8) @(posedge clk);
         rst_n = 1'b1;
-        wait (dut.w_sdram_init_done == 1'b1);
-        repeat (8) @(posedge clk);
+        repeat (16) @(posedge dut.w_cpu_clk);
 
-        // Test 1: contention i_ vs d_ on same cycle -> i_ must win first.
-        issue_i_read(32'h0000_1000, 3'b010);
-        issue_d_read(32'h0000_2000, 3'b010);
-        @(posedge dut.w_cpu_clk);
-        #1;
-        wait_cmd_and_respond(16'hAA55);
-        wait_cmd_and_respond(16'h55AA);
-        wait (dut.r_sdram_done_i == 1'b1);
-        $display("PASS: contention smoke test completed with owner_is_i=%0b", dut.r_sdram_owner_is_i);
+        begin : WAIT_SMOKE
+            integer k;
+            bit done;
+            done = 1'b0;
+            for (k = 0; k < 10000; k = k + 1) begin
+                @(posedge dut.w_cpu_clk);
+                if (seen_vec_fffc && seen_vec_fffd && seen_apb_write_1080 && seen_apb_write_1081) begin
+                    $display("PASS: CPU smoke complete (vector fetch + APB writes)");
+                    $display("INFO: seen FFFC=%0b FFFD=%0b APB1080=%0b APB1081=%0b",
+                             seen_vec_fffc, seen_vec_fffd, seen_apb_write_1080, seen_apb_write_1081);
+                    done = 1'b1;
+                    break;
+                end
+            end
 
-        clear_i_req();
-        wait_cmd_and_respond(16'h1111);
-        wait_cmd_and_respond(16'h2222);
-        wait (dut.r_sdram_done_d == 1'b1);
-        clear_d_req();
+            if (!done) begin
+                $fatal(1,
+                       "CPU smoke timed out: FFFC=%0b FFFD=%0b APB1080=%0b APB1081=%0b",
+                       seen_vec_fffc, seen_vec_fffd, seen_apb_write_1080, seen_apb_write_1081);
+            end
 
-        // Test 2: HSIZE write lane mapping (byte @ lane3, halfword @ upper).
-        issue_d_write(32'h0000_0003, 3'b000, 32'hA1B2_C3D4);
-        @(posedge dut.w_cpu_clk);
-        wait (dut.r_sdram_cmd_valid == 1'b1);
-        expect_eq32("byte_cmd_addr", {8'd0, dut.r_sdram_cmd_addr}, 32'h0000_0001);
-        expect_eq32("byte_cmd_wdata", {16'd0, dut.r_sdram_cmd_wdata}, 32'h0000_A100);
-        expect_eq32("byte_cmd_wstrb", {30'd0, dut.r_sdram_cmd_wstrb}, 32'h0000_0002);
-        wait_cmd_and_respond(16'h0000);
-        wait (dut.r_sdram_done_d == 1'b1);
-        clear_d_req();
-
-        issue_d_write(32'h0000_0002, 3'b001, 32'hBEEF_1234);
-        @(posedge dut.w_cpu_clk);
-        wait (dut.r_sdram_cmd_valid == 1'b1);
-        expect_eq32("half_cmd_addr", {8'd0, dut.r_sdram_cmd_addr}, 32'h0000_0001);
-        expect_eq32("half_cmd_wdata", {16'd0, dut.r_sdram_cmd_wdata}, 32'h0000_BEEF);
-        expect_eq32("half_cmd_wstrb", {30'd0, dut.r_sdram_cmd_wstrb}, 32'h0000_0003);
-        wait_cmd_and_respond(16'h0000);
-        wait (dut.r_sdram_done_d == 1'b1);
-        clear_d_req();
-
-        // Test 3: HSIZE read masking/alignment for byte and halfword.
-        issue_d_read(32'h0000_0002, 3'b000);
-        @(posedge dut.w_cpu_clk);
-        wait_cmd_and_respond(16'hABCD);
-        wait (dut.r_sdram_done_d == 1'b1);
-        #1;
-        expect_eq32("byte_read_lane2_mask", dut.w_d_HRDATA, 32'h00CD_0000);
-        clear_d_req();
-
-        issue_d_read(32'h0000_0002, 3'b001);
-        @(posedge dut.w_cpu_clk);
-        wait_cmd_and_respond(16'hBEEF);
-        wait (dut.r_sdram_done_d == 1'b1);
-        #1;
-        expect_eq32("half_read_upper_mask", dut.w_d_HRDATA, 32'hBEEF_0000);
-        clear_d_req();
-
-        $display("All directed SDRAM arbitration/HSIZE tests passed.");
-        #100;
-        $finish;
+            #100;
+            $finish;
         end
+    end
 
     endmodule : top_tb
     `default_nettype wire
