@@ -159,7 +159,7 @@ module apb_peripherals
     ) u_apb_ps2 (
         .i_pclk             ( i_clk           ),
         .i_presetn          ( i_rstn          ),
-        .i_paddr            ( i_apb_paddr[7:0] ),
+        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
         .i_penable          ( i_apb_penable   ),
@@ -183,7 +183,7 @@ module apb_peripherals
     ) u_apb_uart (
         .i_pclk             ( i_clk           ),
         .i_presetn          ( i_rstn          ),
-        .i_paddr            ( i_apb_paddr[7:0] ),
+        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
         .i_penable          ( i_apb_penable   ),
@@ -208,7 +208,7 @@ module apb_peripherals
     ) u_apb_i2c0 (
         .i_pclk             ( i_clk           ),
         .i_presetn          ( i_rstn          ),
-        .i_paddr            ( i_apb_paddr[7:0] ),
+        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
         .i_penable          ( i_apb_penable   ),
@@ -234,7 +234,7 @@ module apb_peripherals
     ) u_apb_i2c1 (
         .i_pclk             ( i_clk           ),
         .i_presetn          ( i_rstn          ),
-        .i_paddr            ( i_apb_paddr[7:0] ),
+        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
         .i_penable          ( i_apb_penable   ),
@@ -258,7 +258,7 @@ module apb_peripherals
     ) u_apb_sdram (
         .i_pclk             ( i_clk           ),
         .i_presetn          ( i_rstn          ),
-        .i_paddr            ( i_apb_paddr[7:0] ),
+        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
         .i_penable          ( i_apb_penable   ),

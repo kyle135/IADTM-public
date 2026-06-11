@@ -282,32 +282,137 @@ module fpga_top (
     assign w_d_sdram_req = w_cpu_d_HSEL & w_cpu_d_HTRANS[1] & ~w_periph_hsel & ~w_cpu_6502_bootrom_sel;
 
     always_comb begin : CPU_BOOT_ROM
-        // Minimal deterministic bring-up image:
-        // FFFC: JMP $F000  (current skeleton starts executing at FFFC)
-        // F000: LDA #$42
-        // F002: STA $1080  (APB UART slot write)
-        // F005: LDA #$24
-        // F007: STA $1081  (APB UART slot write)
-        // F00A: JMP $F00A  (hold)
-        // NOTE: Keep FFFC/FFFD executable bytes until full reset-vector sequencing lands.
-        w_cpu_6502_bootrom_data = 8'hEA; // NOP fill
+        // EhBASIC IADTM boot ROM image ($F000-$FFFF)
+        // Generated from sw/ehbasic/ehbasic_full.bin
+        w_cpu_6502_bootrom_data = 8'hEA; // NOP fill (default)
         unique case (w_cpu_6502_adr)
-            16'hF000: w_cpu_6502_bootrom_data = 8'hA9;
-            16'hF001: w_cpu_6502_bootrom_data = 8'h42;
-            16'hF002: w_cpu_6502_bootrom_data = 8'h8D;
-            16'hF003: w_cpu_6502_bootrom_data = 8'h80;
-            16'hF004: w_cpu_6502_bootrom_data = 8'h10;
-            16'hF005: w_cpu_6502_bootrom_data = 8'hA9;
-            16'hF006: w_cpu_6502_bootrom_data = 8'h24;
-            16'hF007: w_cpu_6502_bootrom_data = 8'h8D;
-            16'hF008: w_cpu_6502_bootrom_data = 8'h81;
-            16'hF009: w_cpu_6502_bootrom_data = 8'h10;
-            16'hF00A: w_cpu_6502_bootrom_data = 8'h4C;
-            16'hF00B: w_cpu_6502_bootrom_data = 8'h0A;
-            16'hF00C: w_cpu_6502_bootrom_data = 8'hF0;
-            16'hFFFC: w_cpu_6502_bootrom_data = 8'h4C;
-            16'hFFFD: w_cpu_6502_bootrom_data = 8'h00;
-            16'hFFFE: w_cpu_6502_bootrom_data = 8'hF0;
+            16'hFF80: w_cpu_6502_bootrom_data = 8'hD8;
+            16'hFF81: w_cpu_6502_bootrom_data = 8'hA2;
+            16'hFF82: w_cpu_6502_bootrom_data = 8'hFF;
+            16'hFF83: w_cpu_6502_bootrom_data = 8'h9A;
+            16'hFF84: w_cpu_6502_bootrom_data = 8'hA9;
+            16'hFF85: w_cpu_6502_bootrom_data = 8'h01;
+            16'hFF86: w_cpu_6502_bootrom_data = 8'h8D;
+            16'hFF87: w_cpu_6502_bootrom_data = 8'h48;
+            16'hFF88: w_cpu_6502_bootrom_data = 8'h10;
+            16'hFF89: w_cpu_6502_bootrom_data = 8'hA0;
+            16'hFF8A: w_cpu_6502_bootrom_data = 8'h1C;
+            16'hFF8B: w_cpu_6502_bootrom_data = 8'hB9;
+            16'hFF8C: w_cpu_6502_bootrom_data = 8'hD1;
+            16'hFF8D: w_cpu_6502_bootrom_data = 8'hFF;
+            16'hFF8E: w_cpu_6502_bootrom_data = 8'h99;
+            16'hFF8F: w_cpu_6502_bootrom_data = 8'h04;
+            16'hFF90: w_cpu_6502_bootrom_data = 8'h02;
+            16'hFF91: w_cpu_6502_bootrom_data = 8'h88;
+            16'hFF92: w_cpu_6502_bootrom_data = 8'hD0;
+            16'hFF93: w_cpu_6502_bootrom_data = 8'hF7;
+            16'hFF94: w_cpu_6502_bootrom_data = 8'hB9;
+            16'hFF95: w_cpu_6502_bootrom_data = 8'hEE;
+            16'hFF96: w_cpu_6502_bootrom_data = 8'hFF;
+            16'hFF97: w_cpu_6502_bootrom_data = 8'hF0;
+            16'hFF98: w_cpu_6502_bootrom_data = 8'h06;
+            16'hFF99: w_cpu_6502_bootrom_data = 8'h20;
+            16'hFF9A: w_cpu_6502_bootrom_data = 8'hED;
+            16'hFF9B: w_cpu_6502_bootrom_data = 8'hE0;
+            16'hFF9C: w_cpu_6502_bootrom_data = 8'hC8;
+            16'hFF9D: w_cpu_6502_bootrom_data = 8'hD0;
+            16'hFF9E: w_cpu_6502_bootrom_data = 8'hF5;
+            16'hFF9F: w_cpu_6502_bootrom_data = 8'h20;
+            16'hFFA1: w_cpu_6502_bootrom_data = 8'hE0;
+            16'hFFA2: w_cpu_6502_bootrom_data = 8'h90;
+            16'hFFA3: w_cpu_6502_bootrom_data = 8'hFB;
+            16'hFFA4: w_cpu_6502_bootrom_data = 8'h29;
+            16'hFFA5: w_cpu_6502_bootrom_data = 8'hDF;
+            16'hFFA6: w_cpu_6502_bootrom_data = 8'hC9;
+            16'hFFA7: w_cpu_6502_bootrom_data = 8'h57;
+            16'hFFA8: w_cpu_6502_bootrom_data = 8'hF0;
+            16'hFFA9: w_cpu_6502_bootrom_data = 8'h07;
+            16'hFFAA: w_cpu_6502_bootrom_data = 8'hC9;
+            16'hFFAB: w_cpu_6502_bootrom_data = 8'h43;
+            16'hFFAC: w_cpu_6502_bootrom_data = 8'hD0;
+            16'hFFAD: w_cpu_6502_bootrom_data = 8'hD2;
+            16'hFFAE: w_cpu_6502_bootrom_data = 8'h4C;
+            16'hFFAF: w_cpu_6502_bootrom_data = 8'h00;
+            16'hFFB0: w_cpu_6502_bootrom_data = 8'hC0;
+            16'hFFB1: w_cpu_6502_bootrom_data = 8'h4C;
+            16'hFFB2: w_cpu_6502_bootrom_data = 8'h00;
+            16'hFFB3: w_cpu_6502_bootrom_data = 8'h00;
+            16'hFFB4: w_cpu_6502_bootrom_data = 8'h8D;
+            16'hFFB5: w_cpu_6502_bootrom_data = 8'h80;
+            16'hFFB6: w_cpu_6502_bootrom_data = 8'h10;
+            16'hFFB7: w_cpu_6502_bootrom_data = 8'h60;
+            16'hFFB8: w_cpu_6502_bootrom_data = 8'hAD;
+            16'hFFB9: w_cpu_6502_bootrom_data = 8'h44;
+            16'hFFBA: w_cpu_6502_bootrom_data = 8'h10;
+            16'hFFBB: w_cpu_6502_bootrom_data = 8'h29;
+            16'hFFBC: w_cpu_6502_bootrom_data = 8'h01;
+            16'hFFBD: w_cpu_6502_bootrom_data = 8'hF0;
+            16'hFFBE: w_cpu_6502_bootrom_data = 8'h05;
+            16'hFFBF: w_cpu_6502_bootrom_data = 8'hAD;
+            16'hFFC0: w_cpu_6502_bootrom_data = 8'h40;
+            16'hFFC1: w_cpu_6502_bootrom_data = 8'h10;
+            16'hFFC2: w_cpu_6502_bootrom_data = 8'h38;
+            16'hFFC3: w_cpu_6502_bootrom_data = 8'h60;
+            16'hFFC4: w_cpu_6502_bootrom_data = 8'hAD;
+            16'hFFC5: w_cpu_6502_bootrom_data = 8'h8C;
+            16'hFFC6: w_cpu_6502_bootrom_data = 8'h10;
+            16'hFFC7: w_cpu_6502_bootrom_data = 8'h29;
+            16'hFFC8: w_cpu_6502_bootrom_data = 8'h01;
+            16'hFFC9: w_cpu_6502_bootrom_data = 8'hF0;
+            16'hFFCA: w_cpu_6502_bootrom_data = 8'h05;
+            16'hFFCB: w_cpu_6502_bootrom_data = 8'hAD;
+            16'hFFCC: w_cpu_6502_bootrom_data = 8'h90;
+            16'hFFCD: w_cpu_6502_bootrom_data = 8'h10;
+            16'hFFCE: w_cpu_6502_bootrom_data = 8'h38;
+            16'hFFCF: w_cpu_6502_bootrom_data = 8'h60;
+            16'hFFD0: w_cpu_6502_bootrom_data = 8'h18;
+            16'hFFD1: w_cpu_6502_bootrom_data = 8'h60;
+            16'hFFD2: w_cpu_6502_bootrom_data = 8'hB8;
+            16'hFFD3: w_cpu_6502_bootrom_data = 8'hFF;
+            16'hFFD4: w_cpu_6502_bootrom_data = 8'hB4;
+            16'hFFD5: w_cpu_6502_bootrom_data = 8'hFF;
+            16'hFFD6: w_cpu_6502_bootrom_data = 8'hD0;
+            16'hFFD7: w_cpu_6502_bootrom_data = 8'hFF;
+            16'hFFD8: w_cpu_6502_bootrom_data = 8'hD0;
+            16'hFFD9: w_cpu_6502_bootrom_data = 8'hFF;
+            16'hFFDA: w_cpu_6502_bootrom_data = 8'h48;
+            16'hFFDB: w_cpu_6502_bootrom_data = 8'hA5;
+            16'hFFDC: w_cpu_6502_bootrom_data = 8'hDF;
+            16'hFFDD: w_cpu_6502_bootrom_data = 8'h4A;
+            16'hFFDE: w_cpu_6502_bootrom_data = 8'h05;
+            16'hFFDF: w_cpu_6502_bootrom_data = 8'hDF;
+            16'hFFE0: w_cpu_6502_bootrom_data = 8'h85;
+            16'hFFE1: w_cpu_6502_bootrom_data = 8'hDF;
+            16'hFFE2: w_cpu_6502_bootrom_data = 8'h68;
+            16'hFFE3: w_cpu_6502_bootrom_data = 8'h40;
+            16'hFFE4: w_cpu_6502_bootrom_data = 8'h48;
+            16'hFFE5: w_cpu_6502_bootrom_data = 8'hA5;
+            16'hFFE6: w_cpu_6502_bootrom_data = 8'hDC;
+            16'hFFE7: w_cpu_6502_bootrom_data = 8'h4A;
+            16'hFFE8: w_cpu_6502_bootrom_data = 8'h05;
+            16'hFFE9: w_cpu_6502_bootrom_data = 8'hDC;
+            16'hFFEA: w_cpu_6502_bootrom_data = 8'h85;
+            16'hFFEB: w_cpu_6502_bootrom_data = 8'hDC;
+            16'hFFEC: w_cpu_6502_bootrom_data = 8'h68;
+            16'hFFED: w_cpu_6502_bootrom_data = 8'h40;
+            16'hFFEE: w_cpu_6502_bootrom_data = 8'h0D;
+            16'hFFEF: w_cpu_6502_bootrom_data = 8'h0A;
+            16'hFFF0: w_cpu_6502_bootrom_data = 8'h49;
+            16'hFFF1: w_cpu_6502_bootrom_data = 8'h41;
+            16'hFFF2: w_cpu_6502_bootrom_data = 8'h44;
+            16'hFFF3: w_cpu_6502_bootrom_data = 8'h54;
+            16'hFFF4: w_cpu_6502_bootrom_data = 8'h4D;
+            16'hFFF5: w_cpu_6502_bootrom_data = 8'h20;
+            16'hFFF6: w_cpu_6502_bootrom_data = 8'h45;
+            16'hFFF7: w_cpu_6502_bootrom_data = 8'h68;
+            16'hFFF8: w_cpu_6502_bootrom_data = 8'h42;
+            16'hFFF9: w_cpu_6502_bootrom_data = 8'h41;
+            16'hFFFA: w_cpu_6502_bootrom_data = 8'h17;
+            16'hFFFB: w_cpu_6502_bootrom_data = 8'h02;
+            16'hFFFC: w_cpu_6502_bootrom_data = 8'h80;
+            16'hFFFD: w_cpu_6502_bootrom_data = 8'hFF;
+            16'hFFFE: w_cpu_6502_bootrom_data = 8'h0D;
+            16'hFFFF: w_cpu_6502_bootrom_data = 8'h02;
             default: begin
             end
         endcase

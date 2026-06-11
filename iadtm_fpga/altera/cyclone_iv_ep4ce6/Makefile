@@ -52,11 +52,16 @@ SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
 PROJECT_FILE := $(PROJECT).qpf
 
 .PHONY: all build synth fit asm sta bit program clean help \
+	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_all verilator_smoke
 
-all: bit
+all: quartus_all
 
-build: bit
+build: quartus_all
+
+quartus_all: bit
+
+quartus_smoke: synth fit asm sta
 
 synth: $(PROJECT_FILE)
 	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
@@ -125,6 +130,8 @@ clean:
 help:
 	@printf '%s\n' \
 	  'Targets:' \
+	  '  make quartus_all      - run the full Quartus compile pipeline' \
+	  '  make quartus_smoke    - run Quartus synth -> fit -> asm -> sta' \
 	  '  make synth            - run Analysis & Synthesis (quartus_map)' \
 	  '  make fit              - run Fitter / place-and-route (quartus_fit)' \
 	  '  make asm              - run Assembler / generate .sof (quartus_asm)' \
