@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Run the MOS 6502 instruction-level regression suite.
+
+Usage
+-----
+    python3 run_regression.py                  # run all tests
+    python3 run_regression.py lda_imm jmp_abs  # run named tests only
+    python3 run_regression.py --verbose        # print all sim output
+    python3 run_regression.py --dump           # enable VCD dumps
+
+The simulation binary /tmp/mos6502_regression_tb.out must already exist.
+Build it with:
+    make regression_compile
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_defs import TESTS, MemBlock
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+SIM_BIN = Path("/tmp/mos6502_regression_tb.out")
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def write_hex(path: Path, blocks: list[MemBlock]) -> None:
+    """Write a sparse $readmemh-compatible hex file from a list of MemBlocks.
+
+    Each block is written as an @ADDR header followed by one byte per line.
+    Bytes that cross 0xFFFF are placed at the wrapped address (0x0000+).
+    """
+    assignments: dict[int, int] = {}
+    for block in blocks:
+        for offset, byte in enumerate(block.data):
+            addr = (block.start + offset) & 0xFFFF
+            assignments[addr] = byte
+
+    # Emit in a single contiguous run; use @ADDR markers only where needed
+    with path.open("w", encoding="ascii") as fh:
+        prev_addr = None
+        for addr in sorted(assignments):
+            if prev_addr is None or addr != prev_addr + 1:
+                fh.write(f"@{addr:04X}\n")
+            fh.write(f"{assignments[addr]:02X}\n")
+            prev_addr = addr
+
+
+def run_test(test, sim_bin: Path, hex_path: Path,
+             verbose: bool, dump: bool) -> bool:
+    """Build the ROM, invoke the simulation, return True on PASS."""
+    hex_path.parent.mkdir(parents=True, exist_ok=True)
+    write_hex(hex_path, test.blocks)
+
+    cmd = [
+        "vvp", str(sim_bin),
+        f"+ROM_HEX={hex_path}",
+        f"+CHECK_ADDR={test.check_addr:04X}",
+        f"+CHECK_VAL={test.check_val:02X}",
+        f"+CYCLES={test.cycle_budget}",
+        f"+TEST_NAME={test.name}",
+    ]
+    if dump:
+        cmd.append("+DUMP")
+
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=60
+        )
+    except subprocess.TimeoutExpired:
+        print(f"  [TIMEOUT] {test.name}")
+        return False
+
+    combined = result.stdout + result.stderr
+    passed = "[PASS]" in combined
+
+    if verbose or not passed:
+        for line in combined.splitlines():
+            print(f"    {line}")
+
+    return passed
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("tests", nargs="*",
+                        help="Test names to run (default: all)")
+    parser.add_argument("--sim-bin", type=Path, default=SIM_BIN,
+                        metavar="PATH", help="Pre-compiled simulation binary")
+    parser.add_argument("--verbose", "-v", action="store_true",
+                        help="Print all simulator output")
+    parser.add_argument("--dump", action="store_true",
+                        help="Enable VCD dump per test")
+    args = parser.parse_args()
+
+    if not args.sim_bin.exists():
+        print(f"ERROR: simulation binary not found: {args.sim_bin}")
+        print("Build it with:  make regression_compile")
+        return 1
+
+    selected = [t for t in TESTS
+                if not args.tests or t.name in args.tests]
+    if not selected:
+        print(f"ERROR: no tests matched {args.tests}")
+        return 1
+
+    print(f"Running {len(selected)} test(s)\n")
+
+    results: dict[str, bool] = {}
+    with tempfile.TemporaryDirectory(prefix="mos6502_reg_") as tmpdir:
+        for test in selected:
+            hex_path = Path(tmpdir) / f"{test.name}.hex"
+            passed = run_test(test, args.sim_bin, hex_path,
+                              args.verbose, args.dump)
+            results[test.name] = passed
+            label = "PASS" if passed else "FAIL"
+            print(f"  [{label:4s}]  {test.name:<22s}  {test.description}")
+
+    n_pass = sum(results.values())
+    n_fail = len(results) - n_pass
+    print(f"\n{'='*60}")
+    print(f"  {n_pass}/{len(results)} passed"
+          + (f"   ({n_fail} failed)" if n_fail else ""))
+    print(f"{'='*60}")
+    return 0 if n_fail == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
