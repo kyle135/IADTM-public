@@ -30,6 +30,7 @@ module mos_6502_control_unit
     input  logic       i_is_store,              // Store-class instruction
     input  logic [3:0] i_dec_alu_op,            // Decoder-selected ALU opcode
     input  logic [2:0] i_addr_mode,             // Decoder-selected address mode
+    input  logic [2:0] i_reg_dest,              // Destination register from decoder
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -52,6 +53,12 @@ module mos_6502_control_unit
 
     localparam logic [2:0] AM_IMPLIED   = 3'd0;
     localparam logic [2:0] AM_IMMEDIATE = 3'd1;
+
+    localparam logic [2:0] REG_A    = 3'd0;
+    localparam logic [2:0] REG_X    = 3'd1;
+    localparam logic [2:0] REG_Y    = 3'd2;
+    localparam logic [2:0] REG_SP   = 3'd3;
+    localparam logic [2:0] REG_NONE = 3'd7;
     localparam logic [2:0] AM_ZP        = 3'd2;
     localparam logic [2:0] AM_ZPX       = 3'd3;
     localparam logic [2:0] AM_ZPY       = 3'd4;
@@ -161,7 +168,8 @@ module mos_6502_control_unit
                     c_state_nxt = S_BRK_PUSH_HI;
                 end else if (i_opcode == 8'h40) begin
                     c_state_nxt = S_RTI_POP_P;
-                end else if (i_is_store || ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch))
+                end else if (i_is_store || ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch)
+                             || (i_addr_mode == AM_IMPLIED))
                     c_state_nxt = S_FETCH;
                 else
                     c_state_nxt = S_WRITEBACK;
@@ -329,6 +337,11 @@ module mos_6502_control_unit
                     o_we_x  = (i_opcode == 8'hE8) || (i_opcode == 8'hCA);
                     o_we_y  = (i_opcode == 8'hC8) || (i_opcode == 8'h88);
                     o_we_p  = 1'b1;
+                end else if ((i_opcode == 8'h0A) || (i_opcode == 8'h4A) ||
+                             (i_opcode == 8'h2A) || (i_opcode == 8'h6A)) begin
+                    // ASL A / LSR A / ROL A / ROR A — accumulator shift/rotate
+                    o_we_a  = 1'b1;
+                    o_we_p  = 1'b1;
                 end else if (i_addr_mode == AM_IMMEDIATE) begin
                     o_we_a = (i_dec_alu_op != 4'h7);
                     o_we_p = 1'b1;
@@ -338,7 +351,15 @@ module mos_6502_control_unit
             end
 
             S_WRITEBACK: begin
-                o_pc_load   = i_ir_valid && i_is_branch;
+                if (i_is_branch) begin
+                    o_pc_load = i_ir_valid;
+                end else begin
+                    // Memory-read result writeback
+                    o_we_a  = (i_reg_dest == REG_A);
+                    o_we_x  = (i_reg_dest == REG_X);
+                    o_we_y  = (i_reg_dest == REG_Y);
+                    o_we_p  = 1'b1;
+                end
             end
 
             S_JSR_PUSH_HI: begin
