@@ -33,14 +33,23 @@ export XSIM  := $(XILINX_VIVADO_BIN)/xsim
 #----------------------------------------------------------------------------------------
 # Mentor Graphics Questa Simulator
 #----------------------------------------------------------------------------------------
-export QUESTA_HOME      := /mnt/c/questasim64_2021.1/
-export QUESTA_HOME_BIN  := $(QUESTA_HOME)/win64
-export PATH             := $(PATH):$(QUESTA_HOME_BIN)
+# Libero-only Questa configuration.
+# If QUESTA_HOME is not provided by the caller, default to the known Libero path.
+# Fail fast when Linux-native vsim is not available there.
+QUESTA_HOME ?= /NAS/tools/microchip/Libero_SoC_2025.1/Libero_SoC/QuestaSim_Pro
+QUESTA_HOME_BIN := $(QUESTA_HOME)/linux_x86_64
+QUESTA_EXE      :=
 
-export VLIB := $(QUESTA_HOME_BIN)/vlib.exe
-export VMAP := $(QUESTA_HOME_BIN)/vmap.exe
-export VLOG := $(QUESTA_HOME_BIN)/vlog.exe
-export VSIM := $(QUESTA_HOME_BIN)/vsim.exe
+ifeq ($(wildcard $(QUESTA_HOME_BIN)/vsim),)
+$(error Libero QuestaSim not found at $(QUESTA_HOME_BIN). Set QUESTA_HOME to a valid Libero QuestaSim_Pro root)
+endif
+
+export PATH := $(PATH):$(QUESTA_HOME_BIN)
+
+export VLIB := $(QUESTA_HOME_BIN)/vlib$(QUESTA_EXE)
+export VMAP := $(QUESTA_HOME_BIN)/vmap$(QUESTA_EXE)
+export VLOG := $(QUESTA_HOME_BIN)/vlog$(QUESTA_EXE)
+export VSIM := $(QUESTA_HOME_BIN)/vsim$(QUESTA_EXE)
 
 # Path translation: Microchip's QuestaSim_Pro/win64 binaries are native
 # Windows .exe's launched via WSL2 binfmt interop. CWD is auto-translated,
