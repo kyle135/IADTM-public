@@ -55,8 +55,8 @@ module goldschmidt_divide
     //-------------------------------------------------------------------------
     wire signed [D-1:0] abs_dividend;
     wire signed [D-1:0] abs_divisor;
-    wire [D-1:0]        u_quotient;
-    wire [D-1:0]        u_remainder;
+    logic [D-1:0]        u_quotient;
+    logic [D-1:0]        u_remainder;
     wire                dividend_sign;
     wire                divisor_sign;
     wire                quotient_sign;
@@ -79,17 +79,17 @@ module goldschmidt_divide
         integer           iter, shift_amt;
         reg               denom_is_zero;
 
-        numerator   = {{D{1'b0}}, dividend};
-        denominator = {{D{1'b0}}, divisor};
+        numerator   = {{D{1'b0}}, abs_dividend};
+        denominator = {{D{1'b0}}, abs_divisor};
         temp_rem    = {2*D{1'b0}};
 
         // Check for zero divisor
-        denom_is_zero = (divisor == 0);
+        denom_is_zero = (abs_divisor == 0);
 
         // Step 1: Normalize denominator to [0.5, 1.0) range
         shift_amt = 0;
         for (iter = D - 1; iter >= 0; iter = iter - 1) begin
-            if (iter >= 0 && !divisor[iter] && shift_amt < D) begin
+            if (iter >= 0 && !abs_divisor[iter] && shift_amt < D) begin
                 shift_amt = shift_amt + 1;
             end
         end
@@ -114,11 +114,11 @@ module goldschmidt_divide
         // Result: numerator ≈ quotient (when denominator converges to 1)
         if (denom_is_zero) begin
             u_quotient = {D{1'b1}};  // Max value on divide-by-zero
-            u_remainder = dividend;
+            u_remainder = abs_dividend;
         end else begin
             u_quotient = numerator[D-1:0];
             // Remainder = dividend - quotient * divisor
-            temp_rem = dividend - (u_quotient * divisor);
+            temp_rem = abs_dividend - (u_quotient * abs_divisor);
             u_remainder = temp_rem[D-1:0];
         end
     end
