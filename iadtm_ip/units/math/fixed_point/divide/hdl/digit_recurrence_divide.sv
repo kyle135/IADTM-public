@@ -62,8 +62,8 @@ module digit_recurrence_divide
     //-------------------------------------------------------------------------
     wire [D-1:0] abs_dividend;
     wire [D-1:0] abs_divisor;
-    wire [D-1:0] u_quotient;
-    wire [D-1:0] u_remainder_raw;
+    logic [D-1:0] u_quotient;
+    logic [D-1:0] u_remainder_raw;
     wire [D-1:0] u_remainder;
     wire         dividend_sign;
     wire         divisor_sign;
@@ -92,31 +92,33 @@ module digit_recurrence_divide
                               ((D % BITS_PER_ITER == 0) ? BITS_PER_ITER : (D % BITS_PER_ITER)) :
                               BITS_PER_ITER;
 
-            for (bit_idx = 0; bit_idx < bits_to_process; bit_idx = bit_idx + 1) begin
-                if (D - 1 - (iter * BITS_PER_ITER + bit_idx) >= 0) begin
-                    temp_remainder = {temp_remainder[D+2:0], dividend[D - 1 - (iter * BITS_PER_ITER + bit_idx)]};
-                end else begin
-                    temp_remainder = {temp_remainder[D+2:0], 1'b0};
+            for (bit_idx = 0; bit_idx < BITS_PER_ITER; bit_idx = bit_idx + 1) begin
+                if (bit_idx < bits_to_process) begin
+                    if (D - 1 - (iter * BITS_PER_ITER + bit_idx) >= 0) begin
+                        temp_remainder = {temp_remainder[D+2:0], abs_dividend[D - 1 - (iter * BITS_PER_ITER + bit_idx)]};
+                    end else begin
+                        temp_remainder = {temp_remainder[D+2:0], 1'b0};
+                    end
                 end
             end
 
             // Digit selection based on radix
             // Simplified: use signed comparison with thresholds
             digit = 0;
-            if (temp_remainder >= (RADIX - 1) / 2 * divisor) begin
+            if (temp_remainder >= (RADIX - 1) / 2 * abs_divisor) begin
                 digit = (RADIX - 1) / 2;
-                temp_remainder = temp_remainder - ((RADIX - 1) / 2) * divisor;
-            end else if (temp_remainder >= divisor) begin
+                temp_remainder = temp_remainder - ((RADIX - 1) / 2) * abs_divisor;
+            end else if (temp_remainder >= abs_divisor) begin
                 digit = 1;
-                temp_remainder = temp_remainder - divisor;
-            end else if (temp_remainder >= -divisor) begin
+                temp_remainder = temp_remainder - abs_divisor;
+            end else if (temp_remainder >= -abs_divisor) begin
                 digit = 0;
-            end else if (temp_remainder >= -((RADIX - 1) / 2) * divisor) begin
+            end else if (temp_remainder >= -((RADIX - 1) / 2) * abs_divisor) begin
                 digit = -1;
-                temp_remainder = temp_remainder + divisor;
+                temp_remainder = temp_remainder + abs_divisor;
             end else begin
                 digit = -((RADIX - 1) / 2);
-                temp_remainder = temp_remainder + ((RADIX - 1) / 2) * divisor;
+                temp_remainder = temp_remainder + ((RADIX - 1) / 2) * abs_divisor;
             end
 
             // Shift quotient left and append digit
