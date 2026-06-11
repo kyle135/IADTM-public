@@ -12,7 +12,7 @@
 //
 // Parameters:
 //   D   — Operand width in bits (default 32)
-//   TOP — Architecture selector: "radix4_srt", "restoring", etc. (default "radix4_srt")
+//   TOP — Architecture selector: "behavioral", "radix4_srt", "restoring", etc. (default "behavioral")
 //   RADIX — Radix for digit_recurrence (default 4, ignored for other TOP values)
 //
 // Ports:
@@ -30,7 +30,7 @@ module fixed_point_divide
     // Parameter(s)                          // Descriptions
     //---------------------------------------//------------------------------------------
     parameter integer D     = 32,            // Data Path width in bits
-    parameter TOP = "radix4_srt",            // Architecture selector
+    parameter TOP = "behavioral",            // Architecture selector
     parameter integer RADIX = 4              // Radix for digit_recurrence
 )  (//---------------------------------------//------------------------------------------
     // Inputs                                // Descriptions

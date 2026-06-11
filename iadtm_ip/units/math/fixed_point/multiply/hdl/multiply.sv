@@ -1,14 +1,6 @@
 //-----------------------------------------------------------------------------
 // multiply.sv
-// Parameterized multiplier module supporting signed and unsigned operations.
-// - N: Data path width in bits
-// - R: Result width in bits (default 2*N)
-// - TOP: Modeling technique (default "RTL")
-// Inputs:
-//   a, b: Operands (N bits)
-//   signed_unsigned: 1 for signed, 0 for unsigned multiplication
-// Output:
-//   c: Result (R bits)
+// Top-level wrapper for multiplier micro-architectures.
 //-----------------------------------------------------------------------------
 
 `default_nettype wire
@@ -18,7 +10,7 @@ module multiply
     //-----------------------------//------------------------------------------
     parameter integer D   = 32,    // Data path width in bits
     parameter integer R   = 2*D,   // Result width in bits
-    parameter TOP = "RTL"  // Modeling Technique
+    parameter TOP = "behavioral"   // Architecture selector
 )  (//-----------------------------//------------------------------------------
     // Inputs                      // Description(s)
     //-----------------------------//------------------------------------------
@@ -28,39 +20,44 @@ module multiply
     //-----------------------------//------------------------------------------
     // Outputs                     // Description(s)
     //-----------------------------//------------------------------------------
-    output reg  [R-1:0] c          // Result output
+    output wire [R-1:0] c          // Result output
 );
 
-    //-------------------------------------------------------------------------
-    // Local Parameters
-    //-------------------------------------------------------------------------
-
-    //-------------------------------------------------------------------------
-    // Type Definitions
-    //-------------------------------------------------------------------------
-
-    //-------------------------------------------------------------------------
-    // Local Nets
-    //-------------------------------------------------------------------------
-
-    //-------------------------------------------------------------------------
-    // Continuous assignments and combinational logic
-    //-------------------------------------------------------------------------
-    always_comb
-        if (signed_unsigned) begin : SIGNED_MULTIPLICATION
-            c = $signed(a) * $signed(b);
-        end : SIGNED_MULTIPLICATION
-        else begin : UNSIGNED_MULTIPLICATION
-            c = a * b;
-        end : UNSIGNED_MULTIPLICATION
-    
-    //-------------------------------------------------------------------------
-    // Sequential Logic
-    //-------------------------------------------------------------------------
-
-    //-------------------------------------------------------------------------
-    // Module Instances
-    //-------------------------------------------------------------------------
+    generate
+        if (TOP == "behavioral") begin : G_BEHAVIORAL
+            behavioral_multiply
+            #(.D(D), .R(R)) u_m
+            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+        end else if (TOP == "array") begin : G_ARRAY
+            array_multiplier
+            #(.D(D), .R(R)) u_m
+            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+        end else if (TOP == "shift_add") begin : G_SHIFT_ADD
+            shift_add_multiplier
+            #(.D(D), .R(R)) u_m
+            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+        end else if (TOP == "booth") begin : G_BOOTH
+            booth_multiplier
+            #(.D(D), .R(R)) u_m
+            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+        end else if (TOP == "wallace") begin : G_WALLACE
+            wallace_multiplier
+            #(.D(D), .R(R)) u_m
+            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+        end else if (TOP == "dadda") begin : G_DADDA
+            dadda_multiplier
+            #(.D(D), .R(R)) u_m
+            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+        end else if (TOP == "karatsuba") begin : G_KARATSUBA
+            karatsuba_multiplier
+            #(.D(D), .R(R)) u_m
+            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+        end else begin : G_FALLBACK
+            behavioral_multiply
+            #(.D(D), .R(R)) u_m
+            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+        end
+    endgenerate
 
 endmodule : multiply
 `default_nettype wire
