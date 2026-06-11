@@ -56,12 +56,13 @@ module radix4_srt_divide
     //-------------------------------------------------------------------------
     wire [D-1:0] abs_dividend;
     wire [D-1:0] abs_divisor;
-    wire [D-1:0] u_quotient;
-    wire [D-1:0] u_remainder_raw;
+    logic [D-1:0] u_quotient;
+    logic [D-1:0] u_remainder_raw;
     wire [D-1:0] u_remainder;
     wire         dividend_sign;
     wire         divisor_sign;
     wire         quotient_sign;
+    localparam integer ITER_COUNT = (D + 1) / 2;
 
     //-------------------------------------------------------------------------
     // Radix-4 SRT Division
@@ -73,38 +74,36 @@ module radix4_srt_divide
         reg [D-1:0]        temp_quotient;
         reg [1:0]          digit;
         integer            j, k;
-        integer            iter_count;
 
         temp_quotient  = '0;
         temp_remainder = {{(D+3-1){1'b0}}, 1'b0};
-        iter_count = (D + 1) / 2;  // Number of radix-4 iterations
 
-        for (j = 0; j < iter_count; j = j + 1) begin
+        for (j = 0; j < ITER_COUNT; j = j + 1) begin
             // Shift left by 2 (radix-4), bring in 2 dividend bits
             temp_remainder = temp_remainder << 2;
             for (k = 0; k < 2; k = k + 1) begin
                 if (D - 1 - (2 * j + k) >= 0) begin
-                    temp_remainder = {temp_remainder[D+1:0], dividend[D - 1 - (2 * j + k)]};
+                    temp_remainder = {temp_remainder[D+1:0], abs_dividend[D - 1 - (2 * j + k)]};
                 end
             end
 
             // SRT digit selection: choose digit from {-2, -1, 0, 1, 2}
             // Based on high bits of remainder and divisor
             // Simplified: use comparison thresholds
-            if (temp_remainder >= 3 * divisor) begin
+            if (temp_remainder >= 3 * abs_divisor) begin
                 digit = 2'b10;  // digit = 2
-                temp_remainder = temp_remainder - 2 * divisor;
-            end else if (temp_remainder >= divisor) begin
+                temp_remainder = temp_remainder - 2 * abs_divisor;
+            end else if (temp_remainder >= abs_divisor) begin
                 digit = 2'b01;  // digit = 1
-                temp_remainder = temp_remainder - divisor;
-            end else if (temp_remainder >= -divisor) begin
+                temp_remainder = temp_remainder - abs_divisor;
+            end else if (temp_remainder >= -abs_divisor) begin
                 digit = 2'b00;  // digit = 0
-            end else if (temp_remainder >= -3 * divisor) begin
+            end else if (temp_remainder >= -3 * abs_divisor) begin
                 digit = 2'b11;  // digit = -1 (represented as 3 in 2-bit)
-                temp_remainder = temp_remainder + divisor;
+                temp_remainder = temp_remainder + abs_divisor;
             end else begin
                 digit = 2'b10;  // digit = -2 (represented as 2 in 2-bit, interpreted as -2)
-                temp_remainder = temp_remainder + 2 * divisor;
+                temp_remainder = temp_remainder + 2 * abs_divisor;
             end
 
             // Shift quotient left and insert new digit

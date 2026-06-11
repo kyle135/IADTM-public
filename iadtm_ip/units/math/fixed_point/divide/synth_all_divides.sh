@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # synth_all_divides.sh
 #
-# Synthesises divide module (behavioral reference) targeting Nangate45
-# with different configuration parameters (D bits, TOP architecture selector)
+# Synthesises all divider architectures targeting Nangate45
+# and reports per-module area and critical-path delay.
 #
 # Usage:  bash synth_all_divides.sh [D=32]
 #
@@ -16,11 +16,34 @@ YOSYS=/NAS/tools/openroad/tools/install/yosys/bin/yosys
 LIB=/NAS/tools/openroad/flow/platforms/nangate45/lib/NangateOpenCellLibrary_typical.lib
 HDL=/NAS/users/kgilsdorf/IADTM/iadtm_ip/units/math/fixed_point/divide/hdl
 D=${1:-32}
+YOSYS_TIMEOUT_SEC=${YOSYS_TIMEOUT_SEC:-180}
 
 mkdir -p synth_results
 
+# ------------------------------------------------------------------
+# Divider definitions
+# ------------------------------------------------------------------
+declare -a NAMES=(
+  "restoring_divide"
+  "non_restoring_divide"
+  "radix4_srt_divide"
+  "newton_raphson_divide"
+  "goldschmidt_divide"
+  "digit_recurrence_divide"
+  "divide"
+)
+
+declare -A FILES
+FILES[restoring_divide]="restoring_divide.sv"
+FILES[non_restoring_divide]="non_restoring_divide.sv"
+FILES[radix4_srt_divide]="radix4_srt_divide.sv"
+FILES[newton_raphson_divide]="newton_raphson_divide.sv"
+FILES[goldschmidt_divide]="goldschmidt_divide.sv"
+FILES[digit_recurrence_divide]="digit_recurrence_divide.sv"
+FILES[divide]="divide.sv"
+
 echo "================================================================"
-echo "  Yosys Synthesis — Nangate45 — D=${D}-bit divider"
+echo "  Yosys Synthesis — Nangate45 — D=${D}-bit dividers"
 echo "================================================================"
 
 SUMMARY_FILE="synth_results/synth_summary.txt"
@@ -29,53 +52,57 @@ cat > "$SUMMARY_FILE" <<EOF
   Yosys Synthesis Summary — Nangate45 45nm — D=${D} bits
   $(date)
 ================================================================
-Module (TOP)                 Cells  Area(µm²)  Timing (ps) Note
-----------------------------------------------------------------
+Module                       Cells  Area(um^2)   Timing(ps)  Status
+---------------------------------------------------------------------
 EOF
 
-# Synthesize the reference behavioral divide module
-LOG="synth_results/divide_behavioral.log"
+for MOD in "${NAMES[@]}"; do
+  LOG="synth_results/${MOD}.log"
+  RTL_FILE="${FILES[$MOD]}"
 
-$YOSYS -p "
-    read_verilog -sv ${HDL}/divide.sv;
-    chparam -set D ${D} divide;
-    synth -top divide -flatten;
+  set +e
+  timeout "${YOSYS_TIMEOUT_SEC}" "$YOSYS" -p "
+    read_verilog -sv ${HDL}/${RTL_FILE};
+    chparam -set D ${D} ${MOD};
+    synth -top ${MOD} -flatten;
     dfflibmap -liberty ${LIB};
     abc -liberty ${LIB} -script +strash;dc2;map;topo;stime;
     stat -liberty ${LIB};
-" > "$LOG" 2>&1
+  " > "$LOG" 2>&1
+  RC=$?
+  set -e
 
-# Parse area from stat output
-AREA=$(grep "Chip area for module" "$LOG" | awk '{print $NF}')
-CELLS=$(grep -E "^ +[0-9]+ +[0-9.]+ +cells$" "$LOG" | awk '{print $1}' | head -1)
-if [[ -z "$CELLS" ]]; then
-    CELLS=$(grep "ABC RESULTS:.*cells:" "$LOG" | grep -o '[0-9]*' | head -1)
-fi
-DELAY=$(grep "WireLoad" "$LOG" | grep "Delay =" | grep -o 'Delay = *[0-9.]*' | awk '{print $NF}' | head -1)
-[[ -z "$DELAY" ]] && DELAY="N/A"
+  if [[ $RC -eq 0 ]]; then
+    AREA=$(grep "Chip area for module" "$LOG" | awk '{print $NF}' | tail -1 || true)
+    CELLS=$(grep -E "^ +[0-9]+ +[0-9.]+ +cells$" "$LOG" | awk '{print $1}' | head -1 || true)
+    if [[ -z "$CELLS" ]]; then
+      CELLS=$(grep "ABC RESULTS:.*cells:" "$LOG" | awk '{sum += $NF} END {print sum}' || true)
+    fi
+    DELAY=$(grep "WireLoad" "$LOG" | grep "Delay =" | grep -o 'Delay = *[0-9.]*' | awk '{print $NF}' | head -1 || true)
 
-printf "  divide (behavioral reference)    %6s  %9s  %9s\n" "$CELLS" "$AREA" "$DELAY"
-printf "%-28s  %6s  %9s  %9s\n" "divide (behavioral)" "$CELLS" "$AREA" "$DELAY" >> "$SUMMARY_FILE"
+    [[ -z "$AREA" ]] && AREA="N/A"
+    [[ -z "$CELLS" ]] && CELLS="N/A"
+    [[ -z "$DELAY" ]] && DELAY="N/A"
+
+    printf "  %-24s %6s  %11s  %10s  %s\n" "$MOD" "$CELLS" "$AREA" "$DELAY" "OK"
+    printf "%-28s  %6s  %11s  %10s  %s\n" "$MOD" "$CELLS" "$AREA" "$DELAY" "OK" >> "$SUMMARY_FILE"
+  elif [[ $RC -eq 124 ]]; then
+    printf "  %-24s %6s  %11s  %10s  %s\n" "$MOD" "-" "-" "-" "TIMEOUT"
+    printf "%-28s  %6s  %11s  %10s  %s\n" "$MOD" "-" "-" "-" "TIMEOUT" >> "$SUMMARY_FILE"
+  else
+    printf "  %-24s %6s  %11s  %10s  %s\n" "$MOD" "-" "-" "-" "FAIL"
+    printf "%-28s  %6s  %11s  %10s  %s\n" "$MOD" "-" "-" "-" "FAIL" >> "$SUMMARY_FILE"
+  fi
+done
 
 echo "" >> "$SUMMARY_FILE"
-echo "Architecture Notes:" >> "$SUMMARY_FILE"
-echo "  divide.sv is a behavioral reference using SystemVerilog division operators." >> "$SUMMARY_FILE"
-echo "  The TOP parameter selector allows choosing from 6 architectural options:" >> "$SUMMARY_FILE"
-echo "    - restoring (sequential, area-optimized)" >> "$SUMMARY_FILE"
-echo "    - non_restoring (sequential, faster than restoring)" >> "$SUMMARY_FILE"
-echo "    - radix4_srt (2 bits/cycle, balanced)" >> "$SUMMARY_FILE"
-echo "    - newton_raphson (5-6 iterations, low latency)" >> "$SUMMARY_FILE"
-echo "    - goldschmidt (parallel reciprocal, similar to NR)" >> "$SUMMARY_FILE"
-echo "    - digit_recurrence (configurable radix)" >> "$SUMMARY_FILE"
-echo "" >> "$SUMMARY_FILE"
-echo "For production synthesis, instantiate specific architectural modules directly." >> "$SUMMARY_FILE"
-echo "" >> "$SUMMARY_FILE"
-echo "Synthesis Environment:" >> "$SUMMARY_FILE"
+echo "Notes:" >> "$SUMMARY_FILE"
+echo "  TIMEOUT limit : ${YOSYS_TIMEOUT_SEC}s (override with YOSYS_TIMEOUT_SEC=<sec>)" >> "$SUMMARY_FILE"
 echo "  Library : Nangate45 NangateOpenCellLibrary_typical.lib" >> "$SUMMARY_FILE"
 echo "  Tool    : $(${YOSYS} --version 2>&1 | head -1)" >> "$SUMMARY_FILE"
 echo "  D       : ${D} bits" >> "$SUMMARY_FILE"
 echo "  Cells   : total standard cells after ABC technology mapping" >> "$SUMMARY_FILE"
-echo "  Area    : chip area in µm² (Nangate45 45nm node)" >> "$SUMMARY_FILE"
+echo "  Area    : chip area in um^2 (Nangate45 45nm node)" >> "$SUMMARY_FILE"
 echo "  Delay   : critical-path arrival time in ps via ABC stime" >> "$SUMMARY_FILE"
 
 echo ""
