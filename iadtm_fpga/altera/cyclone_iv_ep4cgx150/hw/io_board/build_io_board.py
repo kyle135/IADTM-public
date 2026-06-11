@@ -124,29 +124,39 @@ def sheet_power(uid):
 def sheet_hyperram(uid):
     sh = Sheet("hyperram", "hyperram.kicad_sch", uid)
     p = Placer(sh, colw=95.0)
-    hr = box("HYPERRAM_x8", "U",
-             [("1", "CK"), ("2", "CK#"), ("3", "CS#"), ("4", "RST#"),
-              ("5", "RWDS"), ("6", "VCC"), ("7", "VCCQ"), ("8", "VSS")],
-             [("9", "DQ0"), ("10", "DQ1"), ("11", "DQ2"), ("12", "DQ3"),
-              ("13", "DQ4"), ("14", "DQ5"), ("15", "DQ6"), ("16", "DQ7")],
-             width=28.0)
+    # Real part: ISSI IS66WVH16M8BLL (== Cypress/Infineon S27KL0641 HyperBus), 24-ball
+    # FBGA (5x5, A1 depopulated), 3.0 V. Pin NUMBER == BGA ball, NAME == HyperBus signal,
+    # so the generic Package_BGA:BGA-24_6x8mm footprint (pads A2..E5) maps 1:1 and the bus
+    # actually connects. Ballout per S27KL0641 datasheet Fig.26 (3.0 V: B1 = RFU, single-
+    # ended clock; CK# only exists on 1.8 V parts).
+    left = [("A3", "CS#"), ("A4", "RST#"), ("B2", "CK"), ("C3", "RWDS"),
+            ("B4", "VCC"), ("D1", "VCCQ"), ("E3", "VCCQ"),
+            ("B3", "VSS"), ("C1", "VSSQ"), ("E5", "VSSQ"), ("A2", "RFU"), ("A5", "RFU")]
+    right = [("D3", "DQ0"), ("D2", "DQ1"), ("C4", "DQ2"), ("D4", "DQ3"),
+             ("D5", "DQ4"), ("E1", "DQ5"), ("E2", "DQ6"), ("E4", "DQ7"),
+             ("B1", "RFU"), ("B5", "RFU"), ("C2", "RFU"), ("C5", "RFU")]
+    hr = box("HYPERRAM_x8", "U", left, right, width=30.0)
     for lane in range(4):
         ckn = f"HR_CK_L{lane}"
-        netmap = {"1": ckn, "2": "GND", "3": "HR_CS_N", "4": "HR_RSTN",
-                  "5": f"HR_RWDS{lane}", "6": "+3V3", "7": "+3V3", "8": "GND"}
-        for b in range(8):
-            netmap[str(9 + b)] = f"HR_DQ{lane*8 + b}"
+        # power: VCC+VCCQ -> +3V3, VSS+VSSQ -> GND; RFU balls left unconnected (datasheet)
+        netmap = {"A3": "HR_CS_N", "A4": "HR_RSTN", "B2": ckn, "C3": f"HR_RWDS{lane}",
+                  "B4": "+3V3", "D1": "+3V3", "E3": "+3V3",
+                  "B3": "GND", "C1": "GND", "E5": "GND"}
+        dq_ball = {0: "D3", 1: "D2", 2: "C4", 3: "D4", 4: "D5", 5: "E1", 6: "E2", 7: "E4"}
+        for b, ball in dq_ball.items():
+            netmap[ball] = f"HR_DQ{lane*8 + b}"
         p.add(hr, f"IS66WVH16M8 L{lane}", netmap, prefix="U",
               fp="Package_BGA:BGA-24_6x8mm_Layout5x5_P1.0mm")
-        # series R on CK for length-match / SI; per-die decoupling
+        # series R on CK for length-match / SI; per-die VCC + VCCQ decoupling
         p.add(R(), "22R", {"1": "HR_CLK", "2": ckn}, fp="Resistor_SMD:R_0402_1005Metric")
+        p.add(C(), "0.1uF", {"1": "+3V3", "2": "GND"}, fp="Capacitor_SMD:C_0402_1005Metric")
         p.add(C(), "0.1uF", {"1": "+3V3", "2": "GND"}, fp="Capacitor_SMD:C_0402_1005Metric")
     p.add(C(), "10uF", {"1": "+3V3", "2": "GND"}, fp="Capacitor_SMD:C_0805_2012Metric")
     p.add(C(), "10uF", {"1": "+3V3", "2": "GND"}, fp="Capacitor_SMD:C_0805_2012Metric")
-    sh.text("HYPERRAM x4 (lockstep -> 32-bit, 64MB) on CONN B / J5. CK single-ended over "
-            "headers, derate 50-83MHz DDR. Length-match HR_CLK to all 4 lanes; keep each "
-            "lane (8 DQ + RWDS) grouped; solid ground plane to the J5 crossing (header GND "
-            "only at 59-62). >>VERIFY<< 3.0V 16MB die sourcing (open item #1).",
+    sh.text("HYPERRAM x4 (lockstep -> 32-bit, 64MB) on CONN B / J5. Part: ISSI IS66WVH16M8BLL "
+            "(3.0V, 16MB x8, 24-ball FBGA). Single-ended CK, derate 50-83MHz DDR. Length-match "
+            "HR_CLK to all 4 lanes; keep each lane (8 DQ + RWDS) grouped; solid ground to the "
+            "J5 crossing. RFU balls (A2/A5/B1/B5/C2/C5) left unconnected per datasheet.",
             (35.0, 285.0), size=2.2)
     return sh
 
@@ -296,48 +306,10 @@ def sheet_storage(uid):
 def sheet_ioexp(uid):
     sh = Sheet("io_expander", "io_expander.kicad_sch", uid)
     p = Placer(sh, colw=95.0)
-    # MCP23017 -> 4-digit 7-seg
-    mcp = box("MCP23017", "U",
-              [("9", "VDD"), ("10", "VSS"), ("12", "SCL"), ("13", "SDA"),
-               ("15", "A0"), ("16", "A1"), ("17", "A2"), ("18", "RST#")],
-              [("21", "GPA0"), ("22", "GPA1"), ("23", "GPA2"), ("24", "GPA3"),
-               ("25", "GPA4"), ("26", "GPA5"), ("27", "GPA6"), ("28", "GPA7"),
-               ("1", "GPB0"), ("2", "GPB1"), ("3", "GPB2"), ("4", "GPB3")],
-              width=30.0)
-    segs = ["SEG_A", "SEG_B", "SEG_C", "SEG_D", "SEG_E", "SEG_F", "SEG_G", "SEG_DP"]
-    mcpmap = {"9": "+3V3", "10": "GND", "12": "I2C1_SCL", "13": "I2C1_SDA",
-              "15": "GND", "16": "GND", "17": "GND", "18": "+3V3"}
-    for i, s in enumerate(segs):
-        mcpmap[str(21 + i)] = s
-    for d in range(4):
-        mcpmap[str(1 + d)] = f"DIG{d}_SEL"
-    p.add(mcp, "MCP23017 (7-seg)", mcpmap, prefix="U",
-          fp="Package_DIP:DIP-28_W7.62mm")
-    # I2C1 bus pull-ups (shared bus also feeds PCF8574 below)
+    # I2C1 bus pull-ups (the i2c1 expander bus -> PCF8574 LCD below).
+    # (The 4-digit 7-seg + its MCP23017 driver were removed -- not needed.)
     p.add(R(), "4k7", {"1": "+3V3", "2": "I2C1_SCL"}, fp="Resistor_SMD:R_0402_1005Metric")
     p.add(R(), "4k7", {"1": "+3V3", "2": "I2C1_SDA"}, fp="Resistor_SMD:R_0402_1005Metric")
-    # segment series resistors
-    seg_r = {}
-    for s in segs:
-        sr = s + "_R"; seg_r[s] = sr
-        p.add(R(), "220R", {"1": s, "2": sr}, fp="Resistor_SMD:R_0603_1608Metric")
-    # digit drive transistors (common-cathode digits to GND)
-    dig_c = {}
-    for d in range(4):
-        base = f"DIG{d}_B"; comc = f"DIG{d}_C"; dig_c[d] = comc
-        p.add(R(), "1k", {"1": f"DIG{d}_SEL", "2": base}, fp="Resistor_SMD:R_0402_1005Metric")
-        p.add(FET(), "BSS138", {"1": base, "2": "GND", "3": comc}, prefix="Q",
-              fp="Package_TO_SOT_SMD:SOT-23")
-    disp = box("SEG7_4DIG", "U",
-               [("11", "a"), ("7", "b"), ("4", "c"), ("2", "d"),
-                ("1", "e"), ("10", "f"), ("5", "g"), ("3", "dp")],
-               [("12", "D0"), ("9", "D1"), ("8", "D2"), ("6", "D3")], width=24.0)
-    p.add(disp, "4-digit 7-seg (CC)",
-          {"11": seg_r["SEG_A"], "7": seg_r["SEG_B"], "4": seg_r["SEG_C"],
-           "2": seg_r["SEG_D"], "1": seg_r["SEG_E"], "10": seg_r["SEG_F"],
-           "5": seg_r["SEG_G"], "3": seg_r["SEG_DP"],
-           "12": dig_c[0], "9": dig_c[1], "8": dig_c[2], "6": dig_c[3]},
-          prefix="U", fp="Display_7Segment:CA56-12SRWA")
     # PCF8574 -> HD44780 LCD (4-bit mode)
     pcf = box("PCF8574", "U",
               [("16", "VDD"), ("8", "VSS"), ("14", "SCL"), ("15", "SDA"),
@@ -365,9 +337,8 @@ def sheet_ioexp(uid):
     # backlight switched by PCF P3 (LCD_BL) via a low-side FET
     p.add(FET(), "BSS138", {"1": "LCD_BL", "2": "GND", "3": "LCD_BL_K"}, prefix="Q",
           fp="Package_TO_SOT_SMD:SOT-23")
-    sh.text("IO-EXPANDER: 7-seg + HD44780 LCD via I2C (bus i2c1) -> ~0 extra FPGA pins "
-            "instead of 23. MCP23017 (16 GPIO) drives the 7-seg; PCF8574 drives the LCD "
-            "in 4-bit mode. Set A0 differently so the two share the bus.",
+    sh.text("IO-EXPANDER: HD44780 LCD via I2C (bus i2c1) -> ~0 extra FPGA pins instead "
+            "of 7. PCF8574 (8 GPIO) drives the LCD in 4-bit mode + backlight FET.",
             (35.0, 285.0), size=2.2)
     return sh
 
