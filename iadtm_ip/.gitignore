@@ -75,5 +75,9 @@ obj_dir_*/
 **/.orfs.synth.timestamp
 orfs_survey.csv
 
+# Generated STA helper scripts emitted by shared tools.mk STA targets
+**/*_sta_opensta.tcl
+**/*_sta_openroad.tcl
+
 # PeakRDL generated artifacts (regenerable via `make rdl-*`)
 **/rdl/gen/

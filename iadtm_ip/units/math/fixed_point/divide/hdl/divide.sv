@@ -13,8 +13,9 @@
 //
 // Parameters:
 //   D   — Input/output width in bits (default 32)
-//   TOP — Architecture selector: "restoring", "non_restoring", "radix4_srt",
-//         "newton_raphson", "goldschmidt", "digit_recurrence" (default "radix4_srt")
+//   TOP — Architecture selector: "behavioral", "restoring", "non_restoring",
+//         "radix4_srt", "newton_raphson", "goldschmidt", "digit_recurrence"
+//         (default "behavioral")
 //   RADIX — Radix for digit_recurrence only (default 4)
 //
 // Ports:
@@ -32,7 +33,7 @@ module divide
     // Parameters                                // Descriptions
     //-------------------------------------------//----------------------------
     parameter integer   D     = 32,              // Datapath width in bits
-    parameter TOP = "radix4_srt",                // Architecture selector
+    parameter TOP = "behavioral",                // Architecture selector
     parameter integer   RADIX = 4                // Radix for digit_recurrence
 )  (//-------------------------------------------//----------------------------
     // Inputs                                    // Descriptions
@@ -47,24 +48,74 @@ module divide
     output wire [D-1:0] remainder               // Remainder
 );
 
-    //-------------------------------------------------------------------------
-    // Behavioral Reference Implementation
-    // All architectures map to the same interface via synthesis operators
-    //-------------------------------------------------------------------------
+    generate
+        if (TOP == "restoring") begin : gen_restoring
+            restoring_divide #(.D(D)) u_divide (
+                .dividend(dividend),
+                .divisor(divisor),
+                .signed_unsigned(signed_unsigned),
+                .quotient(quotient),
+                .remainder(remainder)
+            );
+        end else if (TOP == "non_restoring") begin : gen_non_restoring
+            non_restoring_divide #(.D(D)) u_divide (
+                .dividend(dividend),
+                .divisor(divisor),
+                .signed_unsigned(signed_unsigned),
+                .quotient(quotient),
+                .remainder(remainder)
+            );
+        end else if (TOP == "radix4_srt") begin : gen_radix4_srt
+            radix4_srt_divide #(.D(D)) u_divide (
+                .dividend(dividend),
+                .divisor(divisor),
+                .signed_unsigned(signed_unsigned),
+                .quotient(quotient),
+                .remainder(remainder)
+            );
+        end else if (TOP == "newton_raphson") begin : gen_newton_raphson
+            newton_raphson_divide #(.D(D)) u_divide (
+                .dividend(dividend),
+                .divisor(divisor),
+                .signed_unsigned(signed_unsigned),
+                .quotient(quotient),
+                .remainder(remainder)
+            );
+        end else if (TOP == "goldschmidt") begin : gen_goldschmidt
+            goldschmidt_divide #(.D(D)) u_divide (
+                .dividend(dividend),
+                .divisor(divisor),
+                .signed_unsigned(signed_unsigned),
+                .quotient(quotient),
+                .remainder(remainder)
+            );
+        end else if (TOP == "digit_recurrence") begin : gen_digit_recurrence
+            digit_recurrence_divide #(.D(D), .RADIX(RADIX)) u_divide (
+                .dividend(dividend),
+                .divisor(divisor),
+                .signed_unsigned(signed_unsigned),
+                .quotient(quotient),
+                .remainder(remainder)
+            );
+        end else begin : gen_behavioral
+            wire [D-1:0] q_unsigned, r_unsigned;
+            wire [D-1:0] q_signed,   r_signed;
+            wire         signed_overflow;
 
-    wire [D-1:0] q_unsigned, r_unsigned;
-    wire [D-1:0] q_signed,   r_signed;
+            assign signed_overflow = (dividend == {1'b1, {(D-1){1'b0}}}) && (divisor == {D{1'b1}});
 
-    // Unsigned division (reference)
-    assign q_unsigned = (divisor == 0) ? {D{1'b1}} : (dividend / divisor);
-    assign r_unsigned = (divisor == 0) ? dividend  : (dividend % divisor);
+            assign q_unsigned = (divisor == 0) ? {D{1'b1}} : (dividend / divisor);
+            assign r_unsigned = (divisor == 0) ? dividend  : (dividend % divisor);
+            assign q_signed = (divisor == 0) ? {D{1'b1}} :
+                              signed_overflow ? {1'b1, {(D-1){1'b0}}} :
+                              ($signed(dividend) / $signed(divisor));
+            assign r_signed = (divisor == 0) ? dividend  :
+                              signed_overflow ? {D{1'b0}} :
+                              ($signed(dividend) % $signed(divisor));
 
-    // Signed division (reference) - uses two's complement semantics
-    assign q_signed = (divisor == 0) ? {D{1'b1}} : ($signed(dividend) / $signed(divisor));
-    assign r_signed = (divisor == 0) ? dividend  : ($signed(dividend) % $signed(divisor));
-
-    // Mux result based on mode
-    assign quotient  = signed_unsigned ? q_signed  : q_unsigned;
-    assign remainder = signed_unsigned ? r_signed  : r_unsigned;
+            assign quotient  = signed_unsigned ? q_signed  : q_unsigned;
+            assign remainder = signed_unsigned ? r_signed  : r_unsigned;
+        end
+    endgenerate
 
 endmodule
