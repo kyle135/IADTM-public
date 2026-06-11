@@ -290,20 +290,45 @@ module mos_6502_control_unit
                     c_state_nxt = S_RTI_POP_P;
                 end else if (i_opcode == 8'h4C) begin
                     o_pc_load   = 1'b1;
-                end else if (i_opcode == 8'h48) begin
+                end else if ((i_opcode == 8'h48) || (i_opcode == 8'h08)) begin
+                    // PHA / PHP — push A or P to stack
                     o_mem_write = i_m2;
                     o_we_sp     = i_m2;
-                end else if (i_opcode == 8'h68) begin
+                end else if ((i_opcode == 8'h68) || (i_opcode == 8'h28)) begin
+                    // PLA / PLP — pull from stack into A or P
                     o_mem_read  = i_m2;
-                    o_we_a      = i_m2;
-                    o_we_sp     = i_m2;
+                    o_we_a      = i_m2 && (i_opcode == 8'h68);
                     o_we_p      = i_m2;
+                    o_we_sp     = i_m2;
                 end else if (i_is_store) begin
                     o_mem_write = i_m2;
                 end else if ((i_opcode == 8'h18) || (i_opcode == 8'h38) || (i_opcode == 8'h58) ||
                              (i_opcode == 8'h78) || (i_opcode == 8'hB8) || (i_opcode == 8'hD8) ||
                              (i_opcode == 8'hF8)) begin
+                    // CLC/SEC/CLI/SEI/CLV/CLD/SED — status-only writes
                     o_we_p = 1'b1;
+                end else if ((i_opcode == 8'hAA) || (i_opcode == 8'hA8)) begin
+                    // TAX / TAY — copy A into X or Y, update flags
+                    o_we_x  = (i_opcode == 8'hAA);
+                    o_we_y  = (i_opcode == 8'hA8);
+                    o_we_p  = 1'b1;
+                end else if ((i_opcode == 8'h8A) || (i_opcode == 8'h98)) begin
+                    // TXA / TYA — copy X or Y into A, update flags
+                    o_we_a  = 1'b1;
+                    o_we_p  = 1'b1;
+                end else if (i_opcode == 8'hBA) begin
+                    // TSX — copy SP into X, update flags
+                    o_we_x  = 1'b1;
+                    o_we_p  = 1'b1;
+                end else if (i_opcode == 8'h9A) begin
+                    // TXS — copy X into SP, no flags
+                    o_we_sp = 1'b1;
+                end else if ((i_opcode == 8'hE8) || (i_opcode == 8'hC8) ||
+                             (i_opcode == 8'hCA) || (i_opcode == 8'h88)) begin
+                    // INX / INY / DEX / DEY — inc/dec X or Y, update flags
+                    o_we_x  = (i_opcode == 8'hE8) || (i_opcode == 8'hCA);
+                    o_we_y  = (i_opcode == 8'hC8) || (i_opcode == 8'h88);
+                    o_we_p  = 1'b1;
                 end else if (i_addr_mode == AM_IMMEDIATE) begin
                     o_we_a = (i_dec_alu_op != 4'h7);
                     o_we_p = 1'b1;
