@@ -51,6 +51,28 @@ module divide_sim_tb;
     string arch_names [0:5] = '{"restoring", "non_restoring", "radix4_srt", 
                                  "newton_raphson", "goldschmidt", "digit_recurrence"};
 
+    task automatic compute_expected(
+        input  logic [D-1:0] dvd,
+        input  logic [D-1:0] dvs,
+        input  logic         su,
+        output logic [D-1:0] q_exp,
+        output logic [D-1:0] r_exp
+    );
+        if (dvs == 0) begin
+            q_exp = {D{1'b1}};
+            r_exp = dvd;
+        end else if (su && dvd == {1'b1, {(D-1){1'b0}}} && dvs == {D{1'b1}}) begin
+            q_exp = {1'b1, {(D-1){1'b0}}};
+            r_exp = {D{1'b0}};
+        end else if (su) begin
+            q_exp = $signed(dvd) / $signed(dvs);
+            r_exp = $signed(dvd) % $signed(dvs);
+        end else begin
+            q_exp = dvd / dvs;
+            r_exp = dvd % dvs;
+        end
+    endtask
+
     //-------------------------------------------------------------------------
     // DUT Instantiations (all 6 architectures)
     //-------------------------------------------------------------------------
@@ -71,18 +93,7 @@ module divide_sim_tb;
     // Reference Model (using SV operators)
     //-------------------------------------------------------------------------
     always_comb begin
-        if (divisor == 0) begin
-            expected_quotient  = {D{1'b1}};  // Saturate on divide-by-zero
-            expected_remainder = dividend;
-        end else if (signed_unsigned) begin
-            // Signed division
-            expected_quotient  = $signed(dividend) / $signed(divisor);
-            expected_remainder = $signed(dividend) % $signed(divisor);
-        end else begin
-            // Unsigned division
-            expected_quotient  = dividend / divisor;
-            expected_remainder = dividend % divisor;
-        end
+        compute_expected(dividend, divisor, signed_unsigned, expected_quotient, expected_remainder);
     end
 
     //-------------------------------------------------------------------------
@@ -224,16 +235,7 @@ module divide_sim_tb;
         #0;  // Let combinational logic settle
 
         // Compute expected values
-        if (dvs == 0) begin
-            q_exp = {D{1'b1}};
-            r_exp = dvd;
-        end else if (su) begin
-            q_exp = $signed(dvd) / $signed(dvs);
-            r_exp = $signed(dvd) % $signed(dvs);
-        end else begin
-            q_exp = dvd / dvs;
-            r_exp = dvd % dvs;
-        end
+        compute_expected(dvd, dvs, su, q_exp, r_exp);
 
         // Check all 6 architectures
         failed = 1'b0;

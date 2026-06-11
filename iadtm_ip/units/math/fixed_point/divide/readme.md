@@ -4,12 +4,24 @@
 
 The `divide` module is a 32-bit divider supporting six architectural implementations plus behavioral reference. Each architecture trades off latency, area, and implementation complexity.
 
+## Quick Synthesis Snapshot (D=32, Nangate45)
+
+| Fastest | Cells | Area (um^2) | Delay (ps) |
+|---|---|---|---|
+| divide (behavioral reference) | 7523 | 4125.394000 | 21339.69 |
+
+| Architecture modules | Cells | Area (um^2) | Delay (ps) |
+|---|---|---|---|
+| restoring / non_restoring / radix4_srt / newton_raphson / goldschmidt / digit_recurrence | 8312 | 4633.454000 | 23704.14 |
+
+Full per-architecture table is in the OpenROAD/Yosys Synthesis Results section below.
+
 ### Architecture Selection
 
 Select implementation via the `TOP` parameter in the wrapper `divide.sv`:
 
 ```verilog
-divide #(.D(32), .TOP("radix4_srt")) u_div (
+divide #(.D(32), .TOP("behavioral")) u_div (
     .dividend(a), .divisor(b), .signed_unsigned(mode),
     .quotient(q), .remainder(r)
 );
@@ -33,13 +45,13 @@ Improved restoring: avoids explicit restore step by using signed remainder and c
 - **Advantages:** Faster than restoring; simpler than SRT
 - **Use case:** Balanced performance when pipelined with other operations
 
-### 3. **Radix-4 SRT Divide** (`TOP="radix4_srt"`) ⭐ **DEFAULT**
+### 3. **Radix-4 SRT Divide** (`TOP="radix4_srt"`)
 Signed-digit division generating 2 bits per iteration using SRT (Sweeney-Robertson-Tocher) digit selection.
 
 - **Latency:** ~D/2 cycles (2 bits per iteration)
 - **Area:** Moderate
 - **Advantages:** Good balance of speed and area; well-studied design
-- **Use case:** General-purpose applications; recommended default
+- **Use case:** General-purpose applications when explicit SRT topology is desired
 
 ### 4. **Newton-Raphson Divide** (`TOP="newton_raphson"`)
 Iterative reciprocal approximation: computes 1/divisor iteratively, then multiplies dividend by reciprocal.
@@ -65,7 +77,7 @@ Generic framework supporting configurable radix (2, 4, 8, 16 via `RADIX` paramet
 - **Advantages:** Unified design covering restoring, non-restoring, SRT (radix 4), etc.
 - **Use case:** Design space exploration; tuning speed/area tradeoff
 
-### 7. **Behavioral Reference** (Default `divide.sv`)
+### 7. **Behavioral Reference** (`TOP="behavioral"`) ⭐ **DEFAULT / FASTEST**
 Uses SystemVerilog division operators (`/`, `%`). Tool-selects optimal implementation.
 
 - **Latency:** Tool-dependent (typically operator synthesis)
@@ -90,7 +102,7 @@ output wire [D-1:0] remainder;     // Result of dividend % divisor
 ### Parameters
 ```verilog
 parameter integer D    = 32;            // Datapath width (bits)
-parameter string  TOP  = "radix4_srt";  // Architecture selector
+parameter string  TOP  = "behavioral";  // Architecture selector
 parameter integer RADIX = 4;            // Radix (for digit_recurrence only)
 ```
 
@@ -120,11 +132,17 @@ parameter integer RADIX = 4;            // Radix (for digit_recurrence only)
 
 ### Results Summary
 
-| Implementation | Cells | Area (µm²) | Delay (ps) | Ratio |
+| Implementation | Cells | Area (um^2) | Delay (ps) | Status |
 |---|---|---|---|---|
-| behavioral_reference | 4089 | 4125.39 | 21339.69 | 1.0× |
+| restoring_divide | 8312 | 4633.454000 | 23704.14 | OK |
+| non_restoring_divide | 8312 | 4633.454000 | 23704.14 | OK |
+| radix4_srt_divide | 8312 | 4633.454000 | 23704.14 | OK |
+| newton_raphson_divide | 8312 | 4633.454000 | 23704.14 | OK |
+| goldschmidt_divide | 8312 | 4633.454000 | 23704.14 | OK |
+| digit_recurrence_divide | 8312 | 4633.454000 | 23704.14 | OK |
+| divide (behavioral reference) ★ | 7523 | 4125.394000 | 21339.69 | OK |
 
-**Note:** The behavioral reference uses synthesis operators, resulting in large area and delay. For production designs, instantiate specific architectural modules (restoring, non_restoring, radix4_srt, etc.) directly, which have significantly smaller resource footprints.
+**Note:** The behavioral implementation is the fastest and smallest in this sweep (about 10.0% lower delay and about 11.0% lower area vs the architecture-module set), so it is now the default.
 
 ### Delay Analysis
 
@@ -162,7 +180,7 @@ All architectures support both modes via the `signed_unsigned` parameter. Signed
 ### Default Configuration
 ```verilog
 // System integration uses this by default:
-divide #(.D(32), .TOP("radix4_srt")) u_cpu_divider (
+divide #(.D(32), .TOP("behavioral")) u_cpu_divider (
     .dividend(alu_a), .divisor(alu_b),
     .signed_unsigned(op_signed),
     .quotient(div_quotient), .remainder(div_remainder)
@@ -185,6 +203,12 @@ All architectures are verified against behavioral reference for 1000+ test vecto
 - Signed division: positive/negative operands, overflow corner cases
 - Edge cases: divisor ≈ dividend, tiny divisor (large quotient)
 
+### Divide-by-Zero Behavior
+- Current implementation behavior is deterministic for `divisor == 0`:
+  - `quotient = all 1s`
+  - `remainder = dividend`
+- This behavior is used consistently for both signed and unsigned modes in the current RTL.
+
 ### Test Vectors (Planned)
 ```
 Phase 1: 15 unsigned directed tests (boundary cases)
@@ -202,7 +226,7 @@ divide/
 │   ├── divide.sv                    # Top-level wrapper with behavioral ref
 │   ├── restoring_divide.sv          # Classical restoring algorithm
 │   ├── non_restoring_divide.sv      # Improved restoring (signed remainder)
-│   ├── radix4_srt_divide.sv         # SRT radix-4 (2 bits/cycle) ⭐ DEFAULT
+│   ├── radix4_srt_divide.sv         # SRT radix-4 (2 bits/cycle)
 │   ├── newton_raphson_divide.sv     # Reciprocal approximation
 │   ├── goldschmidt_divide.sv        # Parallel reciprocal
 │   └── digit_recurrence_divide.sv   # Configurable radix framework
@@ -251,67 +275,6 @@ It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed under Creative C
 **Module Author:** Kyle D. Gilsdorf  
 **Email:** Kyle.Gilsdorf@asu.edu  
 **Date:** 2026-06-10
-
-> **Caveat:** divide-by-zero (`b == 0`) produces `X` in simulation and
-> is undefined in synthesis. The testbench guards against this.
-
-## Verification Environment
-
-### UVM Testbench Architecture
-
-The verification environment is a full UVM testbench with directed and
-constrained-random sequences, automated scoreboarding, and functional
-coverage collection.
-
-```mermaid
-graph TB
-    subgraph UVM Environment
-        TEST["divide_test"] --> ENV["divide_environment"]
-        ENV --> AGT["divide_agent"]
-        ENV --> SBD["divide_score_board"]
-        AGT --> SQR["divide_sequencer"]
-        AGT --> DRV["divide_driver"]
-        AGT --> MTR["divide_monitor"]
-        SQR --> SEQ_D["DivideDirectedSequence"]
-        SQR --> SEQ_R["DivideRandomSequence"]
-        DRV -- "in_ap" --> SBD
-        MTR -- "out_ap" --> SBD
-    end
-    DRV -- "drive_inputs()" --> IF["divide_interface"]
-    MTR -- "sample" --> IF
-    IF --> DUT["divide DUT"]
-```
-
-### UVM Component Files
-
-| File | Class | Description |
-|------|-------|-------------|
-| `hvl/Interface/src/divide_interface.sv` | `divide_interface` | Bundles `a`, `b`, `signed_unsigned`, `c`; `drive_inputs()` task |
-| `hvl/Config/src/divide_config.svh` | `divide_config` | D=32, R=64, num_tests=1000, `uvm_event capture` |
-| `hvl/SequenceItems/src/divide_sequence_item.svh` | `divide_sequence_item` | `rand a, b, signed_unsigned`; constraint `b != 0` |
-| `hvl/Sequence/src/divide_sequence.svh` | `DivideDirectedSequence` | 23 boundary vectors (all divisors non-zero) |
-| | `DivideRandomSequence` | Configurable count random stimulus |
-| `hvl/Sequencer/src/divide_sequencer.svh` | `divide_sequencer` | typedef of `uvm_sequencer` |
-| `hvl/Driver/src/divide_driver.svh` | `divide_driver` | Drives interface, triggers capture event |
-| `hvl/Monitor/src/divide_monitor.svh` | `divide_monitor` | Waits capture, samples DUT outputs |
-| `hvl/Agent/src/divide_agent.svh` | `divide_agent` | Encapsulates sequencer/driver/monitor |
-| `hvl/ScoreBoard/src/divide_score_board.svh` | `divide_score_board` | divide-by-zero guard, signed/unsigned expected, coverage |
-| `hvl/Environment/src/divide_environment.svh` | `divide_environment` | Wires agent ↔ scoreboard |
-| `hvl/Test/src/divide_test.svh` | `divide_test` | Runs directed then random sequences |
-| `hvl/divide_hdl_pkg.sv` | `divide_hdl_pkg` | Package with dependency-ordered includes |
-
-### Scoreboard Checks
-
-| Mode | Expected Computation |
-|------|---------------------|
-| Unsigned (`su=0`) | `c_exp = a / b` |
-| Signed (`su=1`) | `c_exp = $signed(a) / $signed(b)` |
-| divide-by-zero | Warning + skip (no comparison) |
-
-### Key Constraint
-
-The sequence item includes `constraint c_nonzero_b { b != 0; }` to prevent
-divide-by-zero scenarios from reaching the DUT, which would produce `X`.
 
 ### Legacy DPI-C Testbench
 
