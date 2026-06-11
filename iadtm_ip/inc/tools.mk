@@ -229,6 +229,7 @@ VERILATOR_UVM_SMOKE_USE_GDB ?= 0
 # explicitly rather than relying on PATH ordering.
 ORFS_ROOT ?= /NAS/tools/openroad/OpenROAD-flow-scripts
 export OPENROAD := $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad)
+OPENSTA := $(firstword $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/sta) $(shell which sta 2>/dev/null))
 _ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
 ifneq ($(_ORFS_YOSYS),)
 export YOSYS := $(_ORFS_YOSYS)
@@ -266,7 +267,7 @@ C_FILES           ?= $(ALL_C_FILES)
         display_design_information open_waveforms \
         iverilog_compile_for_simulation iverilog_command_line_simulation \
 	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
-	verilator_uvm_smoke \
+	verilator_uvm_smoke sta sta_openroad sta_opensta \
         orfs_synth \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
@@ -278,6 +279,7 @@ clean_global : clean
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
 	@rm -rf obj_dir*
 	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles
+	@rm -f *_sta.sdc *_sta_openroad.tcl *_sta_opensta.tcl *_sta_openroad.log *_sta_opensta.log
 
 display_tools : clean_global
 	@echo "[iVerilog]            $(IVERILOG)"
@@ -730,6 +732,18 @@ ORFS_TOP      ?= $(UNIT_NAME)
 # Yosys cannot elaborate (they import uvm_pkg and have relative .svh includes).
 ORFS_HDL_FILES = $(filter-out %_hvl_pkg.sv %_tb.sv,$(VERILOG_HDL_FILES))
 
+# Generic STA defaults. Override STA_SDC with a custom constraints file when
+# the unit needs more than the auto-generated clock or virtual-clock setup.
+STA_CLOCK_PORT        ?= clk
+STA_CLOCK_PERIOD      ?= 10
+STA_REPORT_PATH_COUNT ?= 3
+STA_REPORT_FIELDS     ?= slew cap input_pins fanout
+STA_SDC               ?=
+
+synthesize_design:
+	@$(MAKE) clean_global
+	@$(MAKE) orfs_synth
+
 .orfs.synth.timestamp: display_design_information
 	@if [ -z "$(ORFS_LIBERTY)" ]; then \
 		echo "[orfs_synth] ERROR: no .lib found under $(ORFS_PLATFORM_DIR)/lib" 1>&2; \
@@ -769,6 +783,98 @@ ORFS_HDL_FILES = $(filter-out %_hvl_pkg.sv %_tb.sv,$(VERILOG_HDL_FILES))
 	touch $@
 
 orfs_synth: .orfs.synth.timestamp
+
+sta: sta_opensta
+
+sta_openroad: orfs_synth
+	@if [ -z "$(OPENROAD)" ]; then \
+		echo "[sta_openroad] ERROR: openroad not found under $(ORFS_ROOT)" 1>&2; \
+		exit 1; \
+	fi
+	@set -e; \
+	for top in $(ORFS_TOP); do \
+		netlist="$${top}_orfs_netlist.v"; \
+		sdc_file="$${top}_sta.sdc"; \
+		tcl_file="$${top}_sta_openroad.tcl"; \
+		log_file="$${top}_sta_openroad.log"; \
+		if [ ! -f "$$netlist" ]; then \
+			echo "[sta_openroad] ERROR: synth netlist $$netlist not found. Run make orfs_synth first." 1>&2; \
+			exit 1; \
+		fi; \
+		if [ -n "$(STA_SDC)" ]; then \
+			sta_sdc="$(STA_SDC)"; \
+		else \
+			printf '%s\n' \
+				'set clk_port [get_ports -quiet $(STA_CLOCK_PORT)]' \
+				'if {[llength $$clk_port] > 0} {' \
+				'  create_clock -name core_clk -period $(STA_CLOCK_PERIOD) $$clk_port' \
+				'} else {' \
+				'  create_clock -name virtual_clk -period $(STA_CLOCK_PERIOD)' \
+				'  set_input_delay 0 -clock virtual_clk [all_inputs]' \
+				'  set_output_delay 0 -clock virtual_clk [all_outputs]' \
+				'}' > "$$sdc_file"; \
+			sta_sdc="$$sdc_file"; \
+		fi; \
+		printf '%s\n' \
+			'read_liberty $(ORFS_LIBERTY)' \
+			"read_verilog $$netlist" \
+			"link_design $$top" \
+			"read_sdc $$sta_sdc" \
+			'report_worst_slack -max' \
+			'report_worst_slack -min' \
+			'report_tns' \
+			'report_checks -path_delay max -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
+			'report_checks -path_delay min -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
+			'exit' > "$$tcl_file"; \
+		echo "[sta_openroad] TOP = $$top"; \
+		echo "[sta_openroad] SDC = $$sta_sdc"; \
+		$(OPENROAD) "$$tcl_file" | tee "$$log_file"; \
+	done
+
+sta_opensta: orfs_synth
+	@if [ -z "$(OPENSTA)" ]; then \
+		echo "[sta_opensta] ERROR: sta binary not found in PATH" 1>&2; \
+		exit 1; \
+	fi
+	@set -e; \
+	for top in $(ORFS_TOP); do \
+		netlist="$${top}_orfs_netlist.v"; \
+		sdc_file="$${top}_sta.sdc"; \
+		tcl_file="$${top}_sta_opensta.tcl"; \
+		log_file="$${top}_sta_opensta.log"; \
+		if [ ! -f "$$netlist" ]; then \
+			echo "[sta_opensta] ERROR: synth netlist $$netlist not found. Run make orfs_synth first." 1>&2; \
+			exit 1; \
+		fi; \
+		if [ -n "$(STA_SDC)" ]; then \
+			sta_sdc="$(STA_SDC)"; \
+		else \
+			printf '%s\n' \
+				'set clk_port [get_ports -quiet $(STA_CLOCK_PORT)]' \
+				'if {[llength $$clk_port] > 0} {' \
+				'  create_clock -name core_clk -period $(STA_CLOCK_PERIOD) $$clk_port' \
+				'} else {' \
+				'  create_clock -name virtual_clk -period $(STA_CLOCK_PERIOD)' \
+				'  set_input_delay 0 -clock virtual_clk [all_inputs]' \
+				'  set_output_delay 0 -clock virtual_clk [all_outputs]' \
+				'}' > "$$sdc_file"; \
+			sta_sdc="$$sdc_file"; \
+		fi; \
+		printf '%s\n' \
+			'read_liberty $(ORFS_LIBERTY)' \
+			"read_verilog $$netlist" \
+			"link_design $$top" \
+			"read_sdc $$sta_sdc" \
+			'report_worst_slack -max' \
+			'report_worst_slack -min' \
+			'report_tns' \
+			'report_checks -path_delay max -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
+			'report_checks -path_delay min -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
+			'exit' > "$$tcl_file"; \
+		echo "[sta_opensta] TOP = $$top"; \
+		echo "[sta_opensta] SDC = $$sta_sdc"; \
+		$(OPENSTA) -exit "$$tcl_file" | tee "$$log_file"; \
+	done
 
 #----------------------------------------------------------------------------------------
 # Register-map / memory-map generation (PeakRDL)
