@@ -48,6 +48,8 @@ module mos_6502_control_unit
     output logic       o_op_lo_load,            // Operand low-byte latch enable
     output logic       o_op_hi_load,            // Operand high-byte latch enable
     output logic [3:0] o_alu_op,                // ALU opcode to datapath
+    output logic       o_ind_lo_load,           // Indirect target low-byte latch enable
+    output logic       o_ind_hi_load,           // Indirect target high-byte latch enable
     output logic [2:0] o_addr_mode,             // Address mode to address unit
     output logic [4:0] o_state                  // Current control state
 );
@@ -92,7 +94,10 @@ module mos_6502_control_unit
         S_RTI_POP_HI  = 5'd21,
         S_RTI_LOAD    = 5'd22,
         S_RMW_EXECUTE = 5'd23,   // RMW: ALU op on bus data
-        S_RMW_WRITE   = 5'd24    // RMW: write result back to memory
+        S_RMW_WRITE   = 5'd24,   // RMW: write result back to memory
+        S_IND_READ_LO = 5'd25,   // JMP indirect: read low byte of target
+        S_IND_READ_HI = 5'd26,   // JMP indirect: read high byte of target
+        S_IND_LOAD    = 5'd27    // JMP indirect: load PC with target
     } state_t;
 
     state_t r_state;
@@ -117,37 +122,24 @@ module mos_6502_control_unit
         c_state_nxt = r_state;
 
         case (r_state)
-            S_RESET: begin
-                c_state_nxt = S_FETCH;
-            end
-
+            S_RESET:      c_state_nxt = S_FETCH;
             S_FETCH: begin
                 if (i_m2)
                     c_state_nxt = S_DECODE;
+                else
+                    c_state_nxt = S_FETCH;
             end
 
             S_DECODE: begin
                 case (i_addr_mode)
-                    AM_IMPLIED: begin
-                        c_state_nxt = S_EXECUTE_0;
-                    end
-
                     AM_IMMEDIATE,
                     AM_ZP,
                     AM_ZPX,
                     AM_ZPY,
                     AM_IZX,
-                    AM_IZY: begin
-                        c_state_nxt = S_OP_LO;
-                    end
-
-                    AM_ABSOLUTE: begin
-                        c_state_nxt = S_OP_LO;
-                    end
-
-                    default: begin
-                        c_state_nxt = S_EXECUTE_0;
-                    end
+                    AM_IZY,
+                    AM_ABSOLUTE: c_state_nxt = S_OP_LO;
+                    default:     c_state_nxt = S_EXECUTE_0;
                 endcase
             end
 
@@ -157,22 +149,20 @@ module mos_6502_control_unit
                 else
                     c_state_nxt = S_EXECUTE_0;
             end
-
-            S_OP_HI: begin
-                c_state_nxt = S_EXECUTE_0;
-            end
+            S_OP_HI:      c_state_nxt = S_EXECUTE_0;
 
             S_EXECUTE_0: begin
-                if (i_opcode == 8'h20) begin
+                if (i_opcode == 8'h20)
                     c_state_nxt = S_JSR_PUSH_HI;
-                end else if (i_opcode == 8'h60) begin
+                else if (i_opcode == 8'h60)
                     c_state_nxt = S_RTS_POP_LO;
-                end else if (i_opcode == 8'h00) begin
+                else if (i_opcode == 8'h00)
                     c_state_nxt = S_BRK_PUSH_HI;
-                end else if (i_opcode == 8'h40) begin
+                else if (i_opcode == 8'h40)
                     c_state_nxt = S_RTI_POP_P;
-                end else if (i_is_store || ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch)
-                             || (i_addr_mode == AM_IMPLIED))
+                else if (i_opcode == 8'h6C)
+                    c_state_nxt = S_IND_READ_LO;
+                else if (i_is_store || ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch) || (i_addr_mode == AM_IMPLIED))
                     c_state_nxt = S_FETCH;
                 else if (i_is_rmw)
                     c_state_nxt = S_RMW_EXECUTE;
@@ -180,103 +170,50 @@ module mos_6502_control_unit
                     c_state_nxt = S_WRITEBACK;
             end
 
-            S_WRITEBACK: begin
-                c_state_nxt = S_FETCH;
-            end
+            S_WRITEBACK:   c_state_nxt = S_FETCH;
+            S_JSR_PUSH_HI: c_state_nxt = S_JSR_PUSH_LO;
+            S_JSR_PUSH_LO: c_state_nxt = S_JSR_LOAD;
+            S_JSR_LOAD:    c_state_nxt = S_FETCH;
+            S_RTS_POP_LO:  c_state_nxt = S_RTS_POP_HI;
+            S_RTS_POP_HI:  c_state_nxt = S_RTS_LOAD;
+            S_RTS_LOAD:    c_state_nxt = S_FETCH;
+            S_BRK_PUSH_HI: c_state_nxt = S_BRK_PUSH_LO;
+            S_BRK_PUSH_LO: c_state_nxt = S_BRK_PUSH_P;
+            S_BRK_PUSH_P:  c_state_nxt = S_BRK_VEC_LO;
+            S_BRK_VEC_LO:  c_state_nxt = S_BRK_VEC_HI;
+            S_BRK_VEC_HI:  c_state_nxt = S_BRK_LOAD;
+            S_BRK_LOAD:    c_state_nxt = S_FETCH;
+            S_RTI_POP_P:   c_state_nxt = S_RTI_POP_LO;
+            S_RTI_POP_LO:  c_state_nxt = S_RTI_POP_HI;
+            S_RTI_POP_HI:  c_state_nxt = S_RTI_LOAD;
+            S_RTI_LOAD:    c_state_nxt = S_FETCH;
+            S_RMW_EXECUTE: c_state_nxt = S_RMW_WRITE;
+            S_RMW_WRITE:   c_state_nxt = S_FETCH;
+            S_IND_READ_LO: c_state_nxt = S_IND_READ_HI;
+            S_IND_READ_HI: c_state_nxt = S_IND_LOAD;
+            S_IND_LOAD:    c_state_nxt = S_FETCH;
 
-            S_JSR_PUSH_HI: begin
-                c_state_nxt = S_JSR_PUSH_LO;
-            end
-
-            S_JSR_PUSH_LO: begin
-                c_state_nxt = S_JSR_LOAD;
-            end
-
-            S_JSR_LOAD: begin
-                c_state_nxt = S_FETCH;
-            end
-
-            S_RTS_POP_LO: begin
-                c_state_nxt = S_RTS_POP_HI;
-            end
-
-            S_RTS_POP_HI: begin
-                c_state_nxt = S_RTS_LOAD;
-            end
-
-            S_RTS_LOAD: begin
-                c_state_nxt = S_FETCH;
-            end
-
-            S_BRK_PUSH_HI: begin
-                c_state_nxt = S_BRK_PUSH_LO;
-            end
-
-            S_BRK_PUSH_LO: begin
-                c_state_nxt = S_BRK_PUSH_P;
-            end
-
-            S_BRK_PUSH_P: begin
-                c_state_nxt = S_BRK_VEC_LO;
-            end
-
-            S_BRK_VEC_LO: begin
-                c_state_nxt = S_BRK_VEC_HI;
-            end
-
-            S_BRK_VEC_HI: begin
-                c_state_nxt = S_BRK_LOAD;
-            end
-
-            S_BRK_LOAD: begin
-                c_state_nxt = S_FETCH;
-            end
-
-            S_RTI_POP_P: begin
-                c_state_nxt = S_RTI_POP_LO;
-            end
-
-            S_RTI_POP_LO: begin
-                c_state_nxt = S_RTI_POP_HI;
-            end
-
-            S_RTI_POP_HI: begin
-                c_state_nxt = S_RTI_LOAD;
-            end
-
-            S_RTI_LOAD: begin
-                c_state_nxt = S_FETCH;
-            end
-
-            S_RMW_EXECUTE: begin
-                c_state_nxt = S_RMW_WRITE;
-            end
-
-            S_RMW_WRITE: begin
-                c_state_nxt = S_FETCH;
-            end
-
-            default: begin
-                c_state_nxt = S_FETCH;
-            end
+            default:       c_state_nxt = S_FETCH;
         endcase
     end : NEXT_STATE_DECODE
 
     always @* begin : OUTPUT_DECODE
-        o_pc_inc    = 1'b0;
-        o_pc_load   = 1'b0;
-        o_ir_load   = 1'b0;
-        o_mem_read  = 1'b0;
-        o_mem_write = 1'b0;
-        o_we_a      = 1'b0;
-        o_we_x      = 1'b0;
-        o_we_y      = 1'b0;
-        o_we_sp     = 1'b0;
-        o_we_p      = 1'b0;
-        o_op_lo_load = 1'b0;
-        o_op_hi_load = 1'b0;
-        o_alu_op    = i_dec_alu_op;
-        o_addr_mode = i_addr_mode;
+        o_pc_inc      = 1'b0;
+        o_pc_load     = 1'b0;
+        o_ir_load     = 1'b0;
+        o_mem_read    = 1'b0;
+        o_mem_write   = 1'b0;
+        o_we_a        = 1'b0;
+        o_we_x        = 1'b0;
+        o_we_y        = 1'b0;
+        o_we_sp       = 1'b0;
+        o_we_p        = 1'b0;
+        o_op_lo_load  = 1'b0;
+        o_op_hi_load  = 1'b0;
+        o_ind_lo_load = 1'b0;
+        o_ind_hi_load = 1'b0;
+        o_alu_op      = i_dec_alu_op;
+        o_addr_mode   = i_addr_mode;
 
         case (r_state)
             S_FETCH: begin
@@ -301,22 +238,16 @@ module mos_6502_control_unit
             end
 
             S_EXECUTE_0: begin
-                if (i_opcode == 8'h20) begin
-                    c_state_nxt = S_JSR_PUSH_HI;
-                end else if (i_opcode == 8'h60) begin
-                    c_state_nxt = S_RTS_POP_LO;
-                end else if (i_opcode == 8'h00) begin
-                    c_state_nxt = S_BRK_PUSH_HI;
-                end else if (i_opcode == 8'h40) begin
-                    c_state_nxt = S_RTI_POP_P;
-                end else if (i_opcode == 8'h4C) begin
+                if (i_opcode == 8'h4C) begin
                     o_pc_load   = 1'b1;
+                end else if (i_opcode == 8'h6C) begin
+                    // JMP (abs) indirect loads PC in S_IND_LOAD after pointer reads.
                 end else if ((i_opcode == 8'h48) || (i_opcode == 8'h08)) begin
-                    // PHA / PHP — push A or P to stack
+                    // PHA / PHP - push A or P to stack
                     o_mem_write = i_m2;
                     o_we_sp     = i_m2;
                 end else if ((i_opcode == 8'h68) || (i_opcode == 8'h28)) begin
-                    // PLA / PLP — pull from stack into A or P
+                    // PLA / PLP - pull from stack into A or P
                     o_mem_read  = i_m2;
                     o_we_a      = i_m2 && (i_opcode == 8'h68);
                     o_we_p      = i_m2;
@@ -326,38 +257,38 @@ module mos_6502_control_unit
                 end else if ((i_opcode == 8'h18) || (i_opcode == 8'h38) || (i_opcode == 8'h58) ||
                              (i_opcode == 8'h78) || (i_opcode == 8'hB8) || (i_opcode == 8'hD8) ||
                              (i_opcode == 8'hF8)) begin
-                    // CLC/SEC/CLI/SEI/CLV/CLD/SED — status-only writes
+                    // CLC/SEC/CLI/SEI/CLV/CLD/SED - status-only writes
                     o_we_p = 1'b1;
                 end else if ((i_opcode == 8'hAA) || (i_opcode == 8'hA8)) begin
-                    // TAX / TAY — copy A into X or Y, update flags
-                    o_we_x  = (i_opcode == 8'hAA);
-                    o_we_y  = (i_opcode == 8'hA8);
-                    o_we_p  = 1'b1;
+                    // TAX / TAY - copy A into X or Y, update flags
+                    o_we_x = (i_opcode == 8'hAA);
+                    o_we_y = (i_opcode == 8'hA8);
+                    o_we_p = 1'b1;
                 end else if ((i_opcode == 8'h8A) || (i_opcode == 8'h98)) begin
-                    // TXA / TYA — copy X or Y into A, update flags
-                    o_we_a  = 1'b1;
-                    o_we_p  = 1'b1;
+                    // TXA / TYA - copy X or Y into A, update flags
+                    o_we_a = 1'b1;
+                    o_we_p = 1'b1;
                 end else if (i_opcode == 8'hBA) begin
-                    // TSX — copy SP into X, update flags
-                    o_we_x  = 1'b1;
-                    o_we_p  = 1'b1;
+                    // TSX - copy SP into X, update flags
+                    o_we_x = 1'b1;
+                    o_we_p = 1'b1;
                 end else if (i_opcode == 8'h9A) begin
-                    // TXS — copy X into SP, no flags
+                    // TXS - copy X into SP, no flags
                     o_we_sp = 1'b1;
                 end else if ((i_opcode == 8'hE8) || (i_opcode == 8'hC8) ||
                              (i_opcode == 8'hCA) || (i_opcode == 8'h88)) begin
-                    // INX / INY / DEX / DEY — inc/dec X or Y, update flags
-                    o_we_x  = (i_opcode == 8'hE8) || (i_opcode == 8'hCA);
-                    o_we_y  = (i_opcode == 8'hC8) || (i_opcode == 8'h88);
-                    o_we_p  = 1'b1;
+                    // INX / INY / DEX / DEY - inc/dec X or Y, update flags
+                    o_we_x = (i_opcode == 8'hE8) || (i_opcode == 8'hCA);
+                    o_we_y = (i_opcode == 8'hC8) || (i_opcode == 8'h88);
+                    o_we_p = 1'b1;
                 end else if ((i_opcode == 8'h0A) || (i_opcode == 8'h4A) ||
                              (i_opcode == 8'h2A) || (i_opcode == 8'h6A)) begin
-                    // ASL A / LSR A / ROL A / ROR A — accumulator shift/rotate
-                    o_we_a  = 1'b1;
-                    o_we_p  = 1'b1;
+                    // ASL A / LSR A / ROL A / ROR A - accumulator shift/rotate
+                    o_we_a = 1'b1;
+                    o_we_p = 1'b1;
                 end else if (i_addr_mode == AM_IMMEDIATE) begin
-                    // CMP/CPX/CPY (alu_op 4'h7) update flags only; all other
-                    // immediate ops write their destination register.
+                    // CMP/CPX/CPY (alu_op 4'h7) update flags only; all others
+                    // write the destination register.
                     o_we_a = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_A);
                     o_we_x = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_X);
                     o_we_y = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_Y);
@@ -371,57 +302,48 @@ module mos_6502_control_unit
                 if (i_is_branch) begin
                     o_pc_load = i_ir_valid;
                 end else begin
-                    // Memory-read result writeback
-                    o_we_a  = (i_reg_dest == REG_A);
-                    o_we_x  = (i_reg_dest == REG_X);
-                    o_we_y  = (i_reg_dest == REG_Y);
-                    o_we_p  = 1'b1;
+                    o_we_a = (i_reg_dest == REG_A);
+                    o_we_x = (i_reg_dest == REG_X);
+                    o_we_y = (i_reg_dest == REG_Y);
+                    o_we_p = 1'b1;
                 end
             end
 
-            S_JSR_PUSH_HI: begin
+            S_JSR_PUSH_HI,
+            S_JSR_PUSH_LO,
+            S_BRK_PUSH_HI,
+            S_BRK_PUSH_LO,
+            S_BRK_PUSH_P: begin
                 o_mem_write = i_m2;
                 o_we_sp     = i_m2;
             end
 
-            S_JSR_PUSH_LO: begin
-                o_mem_write = i_m2;
-                o_we_sp     = i_m2;
-            end
-
-            S_JSR_LOAD: begin
+            S_JSR_LOAD,
+            S_RTS_LOAD,
+            S_BRK_LOAD,
+            S_RTI_LOAD,
+            S_IND_LOAD: begin
                 o_pc_load = 1'b1;
             end
 
-            S_RTS_POP_LO: begin
+            S_RTS_POP_LO,
+            S_RTI_POP_LO: begin
                 o_mem_read   = i_m2;
                 o_we_sp      = i_m2;
                 o_op_lo_load = i_m2;
             end
 
-            S_RTS_POP_HI: begin
+            S_RTS_POP_HI,
+            S_RTI_POP_HI: begin
                 o_mem_read   = i_m2;
                 o_we_sp      = i_m2;
                 o_op_hi_load = i_m2;
             end
 
-            S_RTS_LOAD: begin
-                o_pc_load = 1'b1;
-            end
-
-            S_BRK_PUSH_HI: begin
-                o_mem_write = i_m2;
-                o_we_sp     = i_m2;
-            end
-
-            S_BRK_PUSH_LO: begin
-                o_mem_write = i_m2;
-                o_we_sp     = i_m2;
-            end
-
-            S_BRK_PUSH_P: begin
-                o_mem_write = i_m2;
-                o_we_sp     = i_m2;
+            S_RTI_POP_P: begin
+                o_mem_read = i_m2;
+                o_we_sp    = i_m2;
+                o_we_p     = i_m2;
             end
 
             S_BRK_VEC_LO: begin
@@ -434,39 +356,23 @@ module mos_6502_control_unit
                 o_op_hi_load = i_m2;
             end
 
-            S_BRK_LOAD: begin
-                o_pc_load = 1'b1;
-            end
-
-            S_RTI_POP_P: begin
-                o_mem_read = i_m2;
-                o_we_sp    = i_m2;
-                o_we_p     = i_m2;
-            end
-
-            S_RTI_POP_LO: begin
-                o_mem_read   = i_m2;
-                o_we_sp      = i_m2;
-                o_op_lo_load = i_m2;
-            end
-
-            S_RTI_POP_HI: begin
-                o_mem_read   = i_m2;
-                o_we_sp      = i_m2;
-                o_op_hi_load = i_m2;
-            end
-
-            S_RTI_LOAD: begin
-                o_pc_load = 1'b1;
-            end
-
             S_RMW_EXECUTE: begin
                 o_mem_read = i_m2;
-                o_we_p = 1'b1;
+                o_we_p     = 1'b1;
             end
 
             S_RMW_WRITE: begin
                 o_mem_write = i_m2;
+            end
+
+            S_IND_READ_LO: begin
+                o_mem_read    = i_m2;
+                o_ind_lo_load = i_m2;
+            end
+
+            S_IND_READ_HI: begin
+                o_mem_read    = i_m2;
+                o_ind_hi_load = i_m2;
             end
 
             default: begin
