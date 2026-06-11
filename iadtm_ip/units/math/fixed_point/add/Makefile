@@ -26,4 +26,32 @@ clean:
 iverilog_all: .iverilog.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
-.PHONY: clean iverilog_all xilinx_all questa_all
+
+#------------------------------------------------------------------------------
+# Standalone (non-UVM) simulation — no external library dependencies.
+# Compiles all 7 adder HDL files plus the simple testbench and runs vvp.
+#------------------------------------------------------------------------------
+SIM_HDL_FILES := \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/half_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/full_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/reduced_full_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/ripple_carry_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/carry_look_ahead_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/carry_look_ahead_generator.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/block_carry_look_ahead_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/carry_skip_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/carry_save_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/carry_select_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/kogge_stone_add.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/brent_kung_add.sv)
+
+SIM_TB_FILE  := $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/add_sim_tb.sv)
+SIM_VVP      := add_sim_tb.vvp
+
+sim: $(SIM_VVP)
+	$(VVP) -n $(SIM_VVP)
+
+$(SIM_VVP): $(SIM_HDL_FILES) $(SIM_TB_FILE)
+	$(IVERILOG) -g2012 -Wall -s add_sim_tb -o $@ $(SIM_HDL_FILES) $(SIM_TB_FILE)
+
+.PHONY: clean iverilog_all xilinx_all questa_all sim
