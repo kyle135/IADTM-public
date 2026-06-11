@@ -28,6 +28,7 @@ module mos_6502_control_unit
     input  logic       i_is_branch,             // Branch-class instruction
     input  logic       i_is_jump,               // Jump-class instruction
     input  logic       i_is_store,              // Store-class instruction
+    input  logic       i_is_rmw,               // Read-modify-write class instruction
     input  logic [3:0] i_dec_alu_op,            // Decoder-selected ALU opcode
     input  logic [2:0] i_addr_mode,             // Decoder-selected address mode
     input  logic [2:0] i_reg_dest,              // Destination register from decoder
@@ -89,7 +90,9 @@ module mos_6502_control_unit
         S_RTI_POP_P   = 5'd19,
         S_RTI_POP_LO  = 5'd20,
         S_RTI_POP_HI  = 5'd21,
-        S_RTI_LOAD    = 5'd22
+        S_RTI_LOAD    = 5'd22,
+        S_RMW_EXECUTE = 5'd23,   // RMW: ALU op on bus data
+        S_RMW_WRITE   = 5'd24    // RMW: write result back to memory
     } state_t;
 
     state_t r_state;
@@ -171,6 +174,8 @@ module mos_6502_control_unit
                 end else if (i_is_store || ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch)
                              || (i_addr_mode == AM_IMPLIED))
                     c_state_nxt = S_FETCH;
+                else if (i_is_rmw)
+                    c_state_nxt = S_RMW_EXECUTE;
                 else
                     c_state_nxt = S_WRITEBACK;
             end
@@ -240,6 +245,14 @@ module mos_6502_control_unit
             end
 
             S_RTI_LOAD: begin
+                c_state_nxt = S_FETCH;
+            end
+
+            S_RMW_EXECUTE: begin
+                c_state_nxt = S_RMW_WRITE;
+            end
+
+            S_RMW_WRITE: begin
                 c_state_nxt = S_FETCH;
             end
 
@@ -343,7 +356,11 @@ module mos_6502_control_unit
                     o_we_a  = 1'b1;
                     o_we_p  = 1'b1;
                 end else if (i_addr_mode == AM_IMMEDIATE) begin
-                    o_we_a = (i_dec_alu_op != 4'h7);
+                    // CMP/CPX/CPY (alu_op 4'h7) update flags only; all other
+                    // immediate ops write their destination register.
+                    o_we_a = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_A);
+                    o_we_x = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_X);
+                    o_we_y = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_Y);
                     o_we_p = 1'b1;
                 end else begin
                     o_mem_read = i_m2;
@@ -441,6 +458,15 @@ module mos_6502_control_unit
 
             S_RTI_LOAD: begin
                 o_pc_load = 1'b1;
+            end
+
+            S_RMW_EXECUTE: begin
+                o_mem_read = i_m2;
+                o_we_p = 1'b1;
+            end
+
+            S_RMW_WRITE: begin
+                o_mem_write = i_m2;
             end
 
             default: begin

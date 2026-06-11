@@ -207,6 +207,16 @@ module mos_6502_decoder_full
             8'hC1: begin o_alu_op = ALU_CMP; o_addr_mode = AM_IZX; o_instr_class = CLS_CMP; end
             8'hD1: begin o_alu_op = ALU_CMP; o_addr_mode = AM_IZY; o_instr_class = CLS_CMP; end
 
+            // ===== CPX — Compare X Register =====
+            8'hE0: begin o_alu_op = ALU_CMP; o_addr_mode = AM_IMM; o_instr_class = CLS_CMP; o_reg_dest = REG_X; end
+            8'hE4: begin o_alu_op = ALU_CMP; o_addr_mode = AM_ZP;  o_instr_class = CLS_CMP; o_reg_dest = REG_X; end
+            8'hEC: begin o_alu_op = ALU_CMP; o_addr_mode = AM_ABS; o_instr_class = CLS_CMP; o_reg_dest = REG_X; end
+
+            // ===== CPY — Compare Y Register =====
+            8'hC0: begin o_alu_op = ALU_CMP; o_addr_mode = AM_IMM; o_instr_class = CLS_CMP; o_reg_dest = REG_Y; end
+            8'hC4: begin o_alu_op = ALU_CMP; o_addr_mode = AM_ZP;  o_instr_class = CLS_CMP; o_reg_dest = REG_Y; end
+            8'hCC: begin o_alu_op = ALU_CMP; o_addr_mode = AM_ABS; o_instr_class = CLS_CMP; o_reg_dest = REG_Y; end
+
             // ===== BIT — Bit Test =====
             8'h24: begin o_alu_op = ALU_BIT; o_addr_mode = AM_ZP;  o_instr_class = CLS_BIT; end
             8'h2C: begin o_alu_op = ALU_BIT; o_addr_mode = AM_ABS; o_instr_class = CLS_BIT; end
