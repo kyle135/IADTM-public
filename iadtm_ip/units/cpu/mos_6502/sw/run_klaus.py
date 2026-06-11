@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Run a Klaus Dormann style 6502 functional ROM against this core.
+
+This runner converts a raw ROM binary into a sparse hex image and injects a
+reset-entry trampoline at 0xFFFC:
+    JMP <start_pc>
+
+That matches the current core's reset-entry behavior used by the directed
+regression flow.
+"""
+
+from __future__ import annotations
+
+import argparse
+import subprocess
+import tempfile
+from pathlib import Path
+
+SIM_BIN_DEFAULT = Path("/tmp/mos6502_klaus_tb.out")
+SW_DIR = Path(__file__).resolve().parent
+
+
+def write_sparse_hex_with_trampoline(
+    rom_bin: Path,
+    hex_out: Path,
+    load_addr: int,
+    start_pc: int,
+) -> None:
+    data = rom_bin.read_bytes()
+    assignments: dict[int, int] = {}
+
+    for offset, byte in enumerate(data):
+        assignments[(load_addr + offset) & 0xFFFF] = byte
+
+    # Reset-entry trampoline for current core model.
+    assignments[0xFFFC] = 0x4C  # JMP abs
+    assignments[0xFFFD] = start_pc & 0xFF
+    assignments[0xFFFE] = (start_pc >> 8) & 0xFF
+
+    with hex_out.open("w", encoding="ascii") as fh:
+        prev_addr = None
+        for addr in sorted(assignments):
+            if prev_addr is None or addr != prev_addr + 1:
+                fh.write(f"@{addr:04X}\n")
+            fh.write(f"{assignments[addr]:02X}\n")
+            prev_addr = addr
+
+
+def compile_klaus_binary(sim_bin: Path, verbose: bool) -> bool:
+    cmd = ["make", "klaus_compile", f"KLAUS_BIN={sim_bin}"]
+    result = subprocess.run(cmd, cwd=SW_DIR, capture_output=True, text=True)
+
+    if result.returncode == 0:
+        if verbose and result.stdout:
+            print(result.stdout, end="")
+        return True
+
+    print("ERROR: klaus compile failed")
+    if result.stdout:
+        print(result.stdout, end="")
+    if result.stderr:
+        print(result.stderr, end="")
+    return False
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rom-bin", type=Path, required=True,
+                        help="Path to raw Klaus ROM binary")
+    parser.add_argument("--load-addr", type=lambda x: int(x, 0), default=0x0000,
+                        help="Address where ROM binary is loaded (default: 0x0000)")
+    parser.add_argument("--start-pc", type=lambda x: int(x, 0), default=0x0400,
+                        help="Entry PC for trampoline at 0xFFFC (default: 0x0400)")
+    parser.add_argument("--pass-pc", type=lambda x: int(x, 0), default=0x3469,
+                        help="Known pass-loop PC (default: 0x3469)")
+    parser.add_argument("--fail-pc", type=lambda x: int(x, 0),
+                        help="Optional known fail-loop PC")
+    parser.add_argument("--cycles", type=int, default=2_000_000,
+                        help="Cycle budget (default: 2000000)")
+    parser.add_argument("--loop-hold", type=int, default=64,
+                        help="Consecutive pass-PC cycles needed (default: 64)")
+    parser.add_argument("--sim-bin", type=Path, default=SIM_BIN_DEFAULT,
+                        help="Compiled simulation binary path")
+    parser.add_argument("--no-compile", action="store_true",
+                        help="Skip compile; use existing sim binary")
+    parser.add_argument("--dump", action="store_true",
+                        help="Enable VCD dump")
+    parser.add_argument("--verbose", "-v", action="store_true",
+                        help="Verbose compile output")
+    args = parser.parse_args()
+
+    if not args.rom_bin.exists():
+        print(f"ERROR: ROM binary not found: {args.rom_bin}")
+        return 1
+
+    if not args.no_compile:
+        if not compile_klaus_binary(args.sim_bin, args.verbose):
+            return 1
+
+    if not args.sim_bin.exists():
+        print(f"ERROR: simulation binary not found: {args.sim_bin}")
+        print("Build it with: make klaus_compile")
+        return 1
+
+    with tempfile.TemporaryDirectory(prefix="mos6502_klaus_") as tmpdir:
+        hex_path = Path(tmpdir) / "klaus_test.hex"
+        write_sparse_hex_with_trampoline(
+            rom_bin=args.rom_bin,
+            hex_out=hex_path,
+            load_addr=args.load_addr,
+            start_pc=args.start_pc,
+        )
+
+        cmd = [
+            "vvp", str(args.sim_bin),
+            f"+ROM_HEX={hex_path}",
+            f"+PASS_PC={args.pass_pc:04X}",
+            f"+CYCLES={args.cycles}",
+            f"+LOOP_HOLD={args.loop_hold}",
+            "+TEST_NAME=klaus_functional",
+        ]
+        if args.fail_pc is not None:
+            cmd.append(f"+FAIL_PC={args.fail_pc:04X}")
+        if args.dump:
+            cmd.append("+DUMP")
+
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        output = result.stdout + result.stderr
+        print(output, end="")
+
+        return 0 if "[PASS]" in output else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
