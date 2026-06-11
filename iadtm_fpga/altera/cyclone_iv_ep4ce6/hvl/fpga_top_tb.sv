@@ -196,6 +196,8 @@ module top_tb;
     logic seen_vec_fffd;
     logic seen_apb_write_1080;
     logic seen_apb_write_1081;
+    logic seen_led_fetch_low;
+    logic seen_led_periph_low;
 
     always_ff @(posedge dut.w_cpu_clk or negedge rst_n) begin : SMOKE_MONITOR
         if (!rst_n) begin
@@ -203,6 +205,8 @@ module top_tb;
             seen_vec_fffd  <= 1'b0;
             seen_apb_write_1080 <= 1'b0;
             seen_apb_write_1081 <= 1'b0;
+            seen_led_fetch_low <= 1'b0;
+            seen_led_periph_low <= 1'b0;
         end
         else begin
             if (dut.w_cpu_6502_rd_wr_n && (dut.w_cpu_6502_adr == 16'hFFFC))
@@ -220,6 +224,12 @@ module top_tb;
              && (dut.w_cpu_6502_adr == 16'h1081)
              && (dut.w_cpu_d_HADDR == 32'h1000_0081))
                 seen_apb_write_1081 <= 1'b1;
+
+            if (!leds[1])
+                seen_led_fetch_low <= 1'b1;
+
+            if (!leds[3])
+                seen_led_periph_low <= 1'b1;
         end
     end : SMOKE_MONITOR
 
@@ -241,10 +251,12 @@ module top_tb;
             done = 1'b0;
             for (k = 0; k < 10000; k = k + 1) begin
                 @(posedge dut.w_cpu_clk);
-                if (seen_vec_fffc && seen_vec_fffd && seen_apb_write_1080 && seen_apb_write_1081) begin
-                    $display("PASS: CPU smoke complete (vector fetch + APB writes)");
-                    $display("INFO: seen FFFC=%0b FFFD=%0b APB1080=%0b APB1081=%0b",
-                             seen_vec_fffc, seen_vec_fffd, seen_apb_write_1080, seen_apb_write_1081);
+                if (seen_vec_fffc && seen_vec_fffd && seen_apb_write_1080 && seen_apb_write_1081
+                 && seen_led_fetch_low && seen_led_periph_low) begin
+                    $display("PASS: CPU I/O smoke complete (fetch, APB writes, LED activity)");
+                    $display("INFO: seen FFFC=%0b FFFD=%0b APB1080=%0b APB1081=%0b LED_FETCH=%0b LED_PERIPH=%0b",
+                             seen_vec_fffc, seen_vec_fffd, seen_apb_write_1080, seen_apb_write_1081,
+                             seen_led_fetch_low, seen_led_periph_low);
                     done = 1'b1;
                     break;
                 end
@@ -252,8 +264,9 @@ module top_tb;
 
             if (!done) begin
                 $fatal(1,
-                       "CPU smoke timed out: FFFC=%0b FFFD=%0b APB1080=%0b APB1081=%0b",
-                       seen_vec_fffc, seen_vec_fffd, seen_apb_write_1080, seen_apb_write_1081);
+                       "CPU smoke timed out: FFFC=%0b FFFD=%0b APB1080=%0b APB1081=%0b LED_FETCH=%0b LED_PERIPH=%0b",
+                       seen_vec_fffc, seen_vec_fffd, seen_apb_write_1080, seen_apb_write_1081,
+                       seen_led_fetch_low, seen_led_periph_low);
             end
 
             #100;
