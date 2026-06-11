@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""Instruction-level regression test definitions for the MOS 6502 CPU.
+
+Protocol
+--------
+Each test writes an expected byte to a fixed check address after the program
+runs.  The regression testbench reads +CHECK_ADDR and +CHECK_VAL plusargs and
+reports PASS/FAIL based on whether mem[check_addr] == check_val after the
+cycle budget expires.
+
+Programs are placed at 0xFFFC (the CPU skeleton reset entry point) and wrap
+around to 0x0000 for bytes that cross 0xFFFF.  Check results land at
+0x00F0..0x00FF so they never overlap the program.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class MemBlock:
+    """A contiguous byte block placed at a specific address."""
+    start: int
+    data: bytes
+
+
+@dataclass
+class TestCase:
+    name:         str
+    description:  str
+    blocks:       list[MemBlock]
+    check_addr:   int           # Address to inspect after simulation
+    check_val:    int           # Expected byte value at check_addr
+    cycle_budget: int = 200     # Generous; trim once CPU timing is verified
+
+
+# ---------------------------------------------------------------------------
+# Test catalogue
+# ---------------------------------------------------------------------------
+TESTS: list[TestCase] = [
+
+    # ------------------------------------------------------------------
+    # Loads (immediate)
+    # ------------------------------------------------------------------
+    TestCase(
+        name="lda_imm",
+        description="LDA #imm loads accumulator",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x42,        # LDA #$42
+            0x8D, 0xF0, 0x00,  # STA $00F0
+        ]))],
+        check_addr=0x00F0, check_val=0x42,
+    ),
+
+    TestCase(
+        name="ldx_imm",
+        description="LDX #imm loads X register",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA2, 0x7F,        # LDX #$7F
+            0x86, 0xF1,        # STX $F1  (zero-page)
+        ]))],
+        check_addr=0x00F1, check_val=0x7F,
+    ),
+
+    TestCase(
+        name="ldy_imm",
+        description="LDY #imm loads Y register",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA0, 0xCC,        # LDY #$CC
+            0x84, 0xF2,        # STY $F2  (zero-page)
+        ]))],
+        check_addr=0x00F2, check_val=0xCC,
+    ),
+
+    # ------------------------------------------------------------------
+    # Store absolute
+    # ------------------------------------------------------------------
+    TestCase(
+        name="sta_abs",
+        description="STA abs stores accumulator to absolute address",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0xAB,        # LDA #$AB
+            0x8D, 0x00, 0x02,  # STA $0200
+        ]))],
+        check_addr=0x0200, check_val=0xAB,
+    ),
+
+    # ------------------------------------------------------------------
+    # Arithmetic
+    # ------------------------------------------------------------------
+    TestCase(
+        name="adc_imm",
+        description="ADC #imm adds without carry ($10 + $20 = $30)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0x18,              # CLC
+            0xA9, 0x10,        # LDA #$10
+            0x69, 0x20,        # ADC #$20
+            0x8D, 0xF3, 0x00,  # STA $00F3
+        ]))],
+        check_addr=0x00F3, check_val=0x30,
+    ),
+
+    TestCase(
+        name="sbc_imm",
+        description="SBC #imm subtracts with borrow ($50 - $10 = $40)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0x38,              # SEC
+            0xA9, 0x50,        # LDA #$50
+            0xE9, 0x10,        # SBC #$10
+            0x8D, 0xF7, 0x00,  # STA $00F7
+        ]))],
+        check_addr=0x00F7, check_val=0x40,
+    ),
+
+    # ------------------------------------------------------------------
+    # Logic
+    # ------------------------------------------------------------------
+    TestCase(
+        name="and_imm",
+        description="AND #imm masks accumulator ($FF & $0F = $0F)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0xFF,        # LDA #$FF
+            0x29, 0x0F,        # AND #$0F
+            0x8D, 0xF4, 0x00,  # STA $00F4
+        ]))],
+        check_addr=0x00F4, check_val=0x0F,
+    ),
+
+    TestCase(
+        name="ora_imm",
+        description="ORA #imm sets accumulator bits ($F0 | $0F = $FF)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0xF0,        # LDA #$F0
+            0x09, 0x0F,        # ORA #$0F
+            0x8D, 0xF5, 0x00,  # STA $00F5
+        ]))],
+        check_addr=0x00F5, check_val=0xFF,
+    ),
+
+    TestCase(
+        name="eor_imm",
+        description="EOR #imm XORs accumulator ($FF ^ $55 = $AA)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0xFF,        # LDA #$FF
+            0x49, 0x55,        # EOR #$55
+            0x8D, 0xF6, 0x00,  # STA $00F6
+        ]))],
+        check_addr=0x00F6, check_val=0xAA,
+    ),
+
+    # ------------------------------------------------------------------
+    # Control flow
+    # ------------------------------------------------------------------
+    TestCase(
+        name="jmp_abs",
+        description="JMP abs transfers control to target address",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x4C, 0x00, 0x02,  # JMP $0200
+            ])),
+            MemBlock(0x0200, bytes([
+                0xA9, 0x55,        # LDA #$55
+                0x8D, 0xF9, 0x00,  # STA $00F9
+            ])),
+        ],
+        check_addr=0x00F9, check_val=0x55,
+    ),
+
+    # ------------------------------------------------------------------
+    # Stack
+    # ------------------------------------------------------------------
+    TestCase(
+        name="pha_pla",
+        description="PHA/PLA push and pull the accumulator through the stack",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x55,        # LDA #$55
+            0x48,              # PHA
+            0xA9, 0x00,        # LDA #$00
+            0x68,              # PLA
+            0x8D, 0xFA, 0x00,  # STA $00FA
+        ]))],
+        check_addr=0x00FA, check_val=0x55,
+    ),
+
+    TestCase(
+        name="jsr_rts",
+        description="JSR/RTS transfer control through a subroutine",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x10,        # LDA #$10
+                0x20, 0x00, 0x02,  # JSR $0200
+                0x8D, 0xFB, 0x00,  # STA $00FB
+            ])),
+            MemBlock(0x0200, bytes([
+                0xA9, 0x77,        # LDA #$77
+                0x60,              # RTS
+            ])),
+        ],
+        check_addr=0x00FB, check_val=0x77,
+    ),
+
+    TestCase(
+        name="brk_rti",
+        description="BRK/RTI vector through an interrupt handler and return",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x11,        # LDA #$11
+                0x8D, 0xFC, 0x00,  # STA $00FC
+                0x00,              # BRK
+                0xAD, 0xFC, 0x00,  # LDA $00FC
+                0x8D, 0xFD, 0x00,  # STA $00FD
+            ])),
+            MemBlock(0xFFFE, bytes([
+                0x00, 0x03,        # BRK vector -> $0300
+            ])),
+            MemBlock(0x0300, bytes([
+                0xA9, 0x66,        # LDA #$66
+                0x8D, 0xFC, 0x00,  # STA $00FC
+                0x40,              # RTI
+            ])),
+        ],
+        check_addr=0x00FD, check_val=0x66,
+    ),
+
+    # ------------------------------------------------------------------
+    # Branch Instructions
+    # ------------------------------------------------------------------
+    TestCase(
+        name="bne_taken",
+        description="BNE branches when Z=0 (not equal)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x55,        # LDA #$55   (Z=0, not equal to anything yet)
+                0xD0, 0x02,        # BNE +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0x8D, 0xF9, 0x00,  # STA $00F9
+            ])),
+        ],
+        check_addr=0x00F9, check_val=0x55,
+    ),
+
+    TestCase(
+        name="bne_not_taken",
+        description="BNE does not branch when Z=1 (equal)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x55,        # LDA #$55
+                0x29, 0x00,        # AND #$00   (Z=1)
+                0xD0, 0x02,        # BNE +$02   (should NOT branch)
+                0xA9, 0x66,        # LDA #$66   (executed)
+                0x8D, 0xFA, 0x00,  # STA $00FA
+            ])),
+        ],
+        check_addr=0x00FA, check_val=0x66,
+    ),
+
+    TestCase(
+        name="beq_taken",
+        description="BEQ branches when Z=1 (equal)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x00,        # LDA #$00   (Z=1)
+                0xF0, 0x02,        # BEQ +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0x8D, 0xFB, 0x00,  # STA $00FB
+            ])),
+        ],
+        check_addr=0x00FB, check_val=0x00,
+    ),
+
+    TestCase(
+        name="bcs_taken",
+        description="BCS branches when C=1 (carry set)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0xFF,        # LDA #$FF
+                0x69, 0x01,        # ADC #$01   (C=1)
+                0xB0, 0x02,        # BCS +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0x8D, 0xFC, 0x00,  # STA $00FC
+            ])),
+        ],
+        check_addr=0x00FC, check_val=0x00,
+    ),
+
+    TestCase(
+        name="bcc_taken",
+        description="BCC branches when C=0 (carry clear)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x50,        # LDA #$50
+                0x69, 0x30,        # ADC #$30   (C=0)
+                0x90, 0x02,        # BCC +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0x8D, 0xFD, 0x00,  # STA $00FD
+            ])),
+        ],
+        check_addr=0x00FD, check_val=0x80,
+    ),
+
+    TestCase(
+        name="bmi_taken",
+        description="BMI branches when N=1 (minus/negative)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0xFF,        # LDA #$FF   (N=1, negative)
+                0x30, 0x02,        # BMI +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0x8D, 0xFE, 0x00,  # STA $00FE
+            ])),
+        ],
+        check_addr=0x00FE, check_val=0xFF,
+    ),
+
+    TestCase(
+        name="bpl_taken",
+        description="BPL branches when N=0 (plus/positive)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x55,        # LDA #$55   (N=0, positive)
+                0x10, 0x02,        # BPL +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0x8D, 0xFF, 0x00,  # STA $00FF
+            ])),
+        ],
+        check_addr=0x00FF, check_val=0x55,
+    ),
+
+    TestCase(
+        name="bvc_taken",
+        description="BVC branches when V=0 (overflow clear)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x50,        # LDA #$50   (positive)
+                0x69, 0x10,        # ADC #$10   (positive + positive = positive, V=0)
+                0x50, 0x02,        # BVC +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0x8D, 0x00, 0x01,  # STA $0100
+            ])),
+        ],
+        check_addr=0x0100, check_val=0x60,  # 0x50 + 0x10 = 0x60
+    ),
+
+    TestCase(
+        name="bvs_taken",
+        description="BVS branches when V=1 (overflow set)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x50,        # LDA #$50   (positive)
+                0x69, 0x50,        # ADC #$50   (positive + positive = negative, V=1 overflow)
+                0x70, 0x02,        # BVS +$02   (should branch)
+                0xA9, 0x00,        # LDA #$00   (skipped)
+                0x8D, 0x01, 0x01,  # STA $0101
+            ])),
+        ],
+        check_addr=0x0101, check_val=0xA0,  # 0x50 + 0x50 = 0xA0 with overflow
+    ),
+
+    TestCase(
+        name="bmi_not_taken",
+        description="BMI does not branch when N=0 (plus/positive)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x01,        # LDA #$01   (N=0, positive)
+                0x30, 0x02,        # BMI +$02   (should NOT branch)
+                0xA9, 0x11,        # LDA #$11   (executed)
+                0x8D, 0x02, 0x01,  # STA $0102
+            ])),
+        ],
+        check_addr=0x0102, check_val=0x11,
+    ),
+
+    TestCase(
+        name="bpl_not_taken",
+        description="BPL does not branch when N=1 (minus/negative)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x80,        # LDA #$80   (N=1, negative)
+                0x10, 0x02,        # BPL +$02   (should NOT branch)
+                0xA9, 0x22,        # LDA #$22   (executed)
+                0x8D, 0x03, 0x01,  # STA $0103
+            ])),
+        ],
+        check_addr=0x0103, check_val=0x22,
+    ),
+
+    TestCase(
+        name="bvc_not_taken",
+        description="BVC does not branch when V=1 (overflow set)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x50,        # LDA #$50   (positive)
+                0x69, 0x50,        # ADC #$50   (overflow, V=1)
+                0x50, 0x02,        # BVC +$02   (should NOT branch)
+                0xA9, 0x33,        # LDA #$33   (executed)
+                0x8D, 0x04, 0x01,  # STA $0104
+            ])),
+        ],
+        check_addr=0x0104, check_val=0x33,
+    ),
+
+    TestCase(
+        name="bvs_not_taken",
+        description="BVS does not branch when V=0 (overflow clear)",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA9, 0x10,        # LDA #$10   (positive)
+                0x69, 0x10,        # ADC #$10   (no overflow, V=0)
+                0x70, 0x02,        # BVS +$02   (should NOT branch)
+                0xA9, 0x44,        # LDA #$44   (executed)
+                0x8D, 0x05, 0x01,  # STA $0105
+            ])),
+        ],
+        check_addr=0x0105, check_val=0x44,
+    ),
+]
