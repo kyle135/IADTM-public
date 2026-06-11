@@ -506,6 +506,7 @@ module mos_6502
         .i_a            ( w_alu_a           ),
         .i_b            ( w_alu_rhs         ),
         .i_carry        ( w_reg_p_q[0]      ),
+        .i_decimal      ( w_reg_p_q[3]      ),
         .i_op           ( w_ctrl_alu_op     ),
         .o_y            ( w_alu_y           ),
         .o_n            ( w_alu_n           ),
