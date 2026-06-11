@@ -955,4 +955,122 @@ TESTS: list[TestCase] = [
         ],
         check_addr=0x0128, check_val=0x04,
     ),
+
+    # ------------------------------------------------------------------
+    # Indexed / Indirect Addressing (OI-4/5/6)
+    # ------------------------------------------------------------------
+    TestCase(
+        name="lda_abs_x",
+        description="LDA abs,X reads from absolute base plus X offset",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA2, 0x03,        # LDX #$03
+                0xBD, 0x00, 0x02,  # LDA $0200,X -> $0203
+                0x8D, 0x47, 0x01,  # STA $0147
+            ])),
+            MemBlock(0x0203, bytes([
+                0x6B,
+            ])),
+        ],
+        check_addr=0x0147, check_val=0x6B,
+    ),
+
+    TestCase(
+        name="lda_abs_y",
+        description="LDA abs,Y reads from absolute base plus Y offset",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA0, 0x04,        # LDY #$04
+                0xB9, 0x10, 0x02,  # LDA $0210,Y -> $0214
+                0x8D, 0x48, 0x01,  # STA $0148
+            ])),
+            MemBlock(0x0214, bytes([
+                0x9C,
+            ])),
+        ],
+        check_addr=0x0148, check_val=0x9C,
+    ),
+
+    TestCase(
+        name="sta_abs_x",
+        description="STA abs,X writes accumulator to absolute base plus X offset",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA2, 0x05,        # LDX #$05
+                0xA9, 0xA6,        # LDA #$A6
+                0x9D, 0x20, 0x02,  # STA $0220,X -> $0225
+            ])),
+        ],
+        check_addr=0x0225, check_val=0xA6,
+    ),
+
+    TestCase(
+        name="lda_izx",
+        description="LDA (zp,X) uses indexed zero-page pointer",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA2, 0x04,        # LDX #$04
+                0xA1, 0x20,        # LDA ($20,X) -> pointer at $24/$25
+                0x8D, 0x49, 0x01,  # STA $0149
+            ])),
+            MemBlock(0x0024, bytes([
+                0x00, 0x03,        # pointer -> $0300
+            ])),
+            MemBlock(0x0300, bytes([
+                0x5C,
+            ])),
+        ],
+        check_addr=0x0149, check_val=0x5C,
+    ),
+
+    TestCase(
+        name="sta_izx",
+        description="STA (zp,X) writes through indexed zero-page pointer",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA2, 0x02,        # LDX #$02
+                0xA9, 0xD3,        # LDA #$D3
+                0x81, 0x30,        # STA ($30,X) -> pointer at $32/$33
+            ])),
+            MemBlock(0x0032, bytes([
+                0x10, 0x03,        # pointer -> $0310
+            ])),
+        ],
+        check_addr=0x0310, check_val=0xD3,
+    ),
+
+    TestCase(
+        name="lda_izy",
+        description="LDA (zp),Y adds Y to zero-page pointer target",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA0, 0x03,        # LDY #$03
+                0xB1, 0x40,        # LDA ($40),Y -> ($40/$41)+3
+                0x8D, 0x4A, 0x01,  # STA $014A
+            ])),
+            MemBlock(0x0040, bytes([
+                0x20, 0x03,        # pointer -> $0320
+            ])),
+            MemBlock(0x0323, bytes([
+                0x7E,
+            ])),
+        ],
+        check_addr=0x014A, check_val=0x7E,
+    ),
+
+    TestCase(
+        name="sta_izy",
+        description="STA (zp),Y writes through zero-page pointer plus Y",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xA0, 0x06,        # LDY #$06
+                0xA9, 0xE1,        # LDA #$E1
+                0x91, 0x50,        # STA ($50),Y
+            ])),
+            MemBlock(0x0050, bytes([
+                0x30, 0x03,        # pointer -> $0330
+            ])),
+        ],
+        check_addr=0x0336, check_val=0xE1,
+    ),
 ]
