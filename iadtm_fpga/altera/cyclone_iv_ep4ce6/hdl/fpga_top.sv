@@ -43,6 +43,11 @@
 //          0x1100 .. 0x113F   apb_i2c bus 1      (slot 4)
 //          0x1140 .. 0x117F   apb_sdram          (slot 5)
 //
+//      6502 map summary:
+//          0x1000 .. 0x11FF   APB peripheral window
+//          0xF000 .. 0xFFFF   Local boot ROM (reset vector @ 0xFFFC/0xFFFD)
+//          everything else    SDRAM-backed
+//
 //      Still TODO:
 //        - PLL megafunction (cpu currently runs from raw 50 MHz pin).
 //        - Boot ROM on i_ port; SDRAM controller for the non-peripheral
@@ -188,6 +193,8 @@ module fpga_top (
     wire        w_cpu_6502_sync;
     wire        w_cpu_6502_phi2_stopped;
     wire        w_cpu_6502_periph_hit;
+    wire        w_cpu_6502_bootrom_sel;
+    logic [ 7:0] w_cpu_6502_bootrom_data;
     wire [ 7:0] w_cpu_6502_dat_sdram;
 
     wire        w_sdram_cmd_ready;
@@ -268,13 +275,48 @@ module fpga_top (
                                  :                                   w_d_HRDATA[31:24];
     assign w_cpu_6502_dat_i = w_periph_hsel ? w_d_HRDATA[7:0] : w_cpu_6502_dat_sdram;
 
+    assign w_cpu_6502_bootrom_sel = w_cpu_d_HSEL & (w_cpu_6502_adr[15:12] == 4'hF);
     assign w_periph_hsel = w_cpu_d_HSEL & w_cpu_6502_periph_hit;
     assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:12] == 20'h1FC00);
     assign w_i_sdram_req = w_cpu_i_HSEL & w_cpu_i_HTRANS[1] & ~w_i_bootrom_sel;
-    assign w_d_sdram_req = w_cpu_d_HSEL & w_cpu_d_HTRANS[1] & ~w_periph_hsel;
+    assign w_d_sdram_req = w_cpu_d_HSEL & w_cpu_d_HTRANS[1] & ~w_periph_hsel & ~w_cpu_6502_bootrom_sel;
+
+    always_comb begin : CPU_BOOT_ROM
+        // Minimal deterministic bring-up image:
+        // FFFC: JMP $F000  (current skeleton starts executing at FFFC)
+        // F000: LDA #$42
+        // F002: STA $1080  (APB UART slot write)
+        // F005: LDA #$24
+        // F007: STA $1081  (APB UART slot write)
+        // F00A: JMP $F00A  (hold)
+        // NOTE: Keep FFFC/FFFD executable bytes until full reset-vector sequencing lands.
+        w_cpu_6502_bootrom_data = 8'hEA; // NOP fill
+        unique case (w_cpu_6502_adr)
+            16'hF000: w_cpu_6502_bootrom_data = 8'hA9;
+            16'hF001: w_cpu_6502_bootrom_data = 8'h42;
+            16'hF002: w_cpu_6502_bootrom_data = 8'h8D;
+            16'hF003: w_cpu_6502_bootrom_data = 8'h80;
+            16'hF004: w_cpu_6502_bootrom_data = 8'h10;
+            16'hF005: w_cpu_6502_bootrom_data = 8'hA9;
+            16'hF006: w_cpu_6502_bootrom_data = 8'h24;
+            16'hF007: w_cpu_6502_bootrom_data = 8'h8D;
+            16'hF008: w_cpu_6502_bootrom_data = 8'h81;
+            16'hF009: w_cpu_6502_bootrom_data = 8'h10;
+            16'hF00A: w_cpu_6502_bootrom_data = 8'h4C;
+            16'hF00B: w_cpu_6502_bootrom_data = 8'h0A;
+            16'hF00C: w_cpu_6502_bootrom_data = 8'hF0;
+            16'hFFFC: w_cpu_6502_bootrom_data = 8'h4C;
+            16'hFFFD: w_cpu_6502_bootrom_data = 8'h00;
+            16'hFFFE: w_cpu_6502_bootrom_data = 8'hF0;
+            default: begin
+            end
+        endcase
+    end : CPU_BOOT_ROM
 
     assign w_i_HRDATA_mux = w_i_bootrom_sel ? w_cpu_i_HRDATA : r_sdram_i_rdata;
-    assign w_d_HRDATA_mux = w_periph_hsel ? w_bridge_HRDATA : r_sdram_d_rdata;
+    assign w_d_HRDATA_mux = w_periph_hsel ? w_bridge_HRDATA
+                         : w_cpu_6502_bootrom_sel ? {4{w_cpu_6502_bootrom_data}}
+                         : r_sdram_d_rdata;
 
     assign w_i_win = w_i_sdram_req & (r_sdram_state == ST_SDRAM_IDLE);
     assign w_d_win = w_d_sdram_req & (r_sdram_state == ST_SDRAM_IDLE) & ~w_i_sdram_req;
