@@ -44,6 +44,8 @@ module mos_6502_alu
     localparam logic [3:0] OP_LSR    = 4'h9;
     localparam logic [3:0] OP_ROL    = 4'hA;
     localparam logic [3:0] OP_ROR    = 4'hB;
+    localparam logic [3:0] OP_INC    = 4'hC;
+    localparam logic [3:0] OP_DEC    = 4'hD;
 
     logic [D:0] c_add_ext;
     logic [D:0] c_sub_ext;
@@ -112,6 +114,14 @@ module mos_6502_alu
             OP_ROR: begin
                 o_y = {i_carry, i_a[D-1:1]};
                 o_c = i_a[0];
+            end
+
+            OP_INC: begin
+                o_y = i_a + D'(1);
+            end
+
+            OP_DEC: begin
+                o_y = i_a - D'(1);
             end
 
             default: begin
