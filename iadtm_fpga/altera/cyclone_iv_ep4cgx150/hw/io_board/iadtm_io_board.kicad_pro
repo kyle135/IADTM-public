@@ -3,8 +3,6 @@
     "3dviewports": [],
     "design_settings": {
       "defaults": {
-        "apply_defaults_to_fp_barcodes": false,
-        "apply_defaults_to_fp_dimensions": false,
         "apply_defaults_to_fp_fields": false,
         "apply_defaults_to_fp_shapes": false,
         "apply_defaults_to_fp_text": false,
@@ -50,23 +48,7 @@
         "silk_text_thickness": 0.1,
         "silk_text_upright": false,
         "zones": {
-          "border_display_style": 2,
-          "border_hatch_pitch": 0.5,
-          "corner_radius": 0.0,
-          "corner_smoothing": 0,
-          "fill_mode": 0,
-          "hatch_gap": 1.5,
-          "hatch_orientation": 0.0,
-          "hatch_smoothing_level": 0,
-          "hatch_smoothing_value": 0.1,
-          "hatch_thickness": 1.0,
-          "min_clearance": 0.5,
-          "min_island_area": 10.0,
-          "min_thickness": 0.25,
-          "pad_connection": 1,
-          "remove_islands": 0,
-          "thermal_relief_gap": 0.5,
-          "thermal_relief_spoke_width": 0.5
+          "min_clearance": 0.5
         }
       },
       "diff_pair_dimensions": [],
@@ -89,7 +71,6 @@
         "extra_footprint": "warning",
         "footprint": "error",
         "footprint_filters_mismatch": "ignore",
-        "footprint_symbol_field_mismatch": "warning",
         "footprint_symbol_mismatch": "warning",
         "footprint_type_mismatch": "ignore",
         "hole_clearance": "error",
@@ -107,7 +88,6 @@
         "mirrored_text_on_front_layer": "warning",
         "missing_courtyard": "ignore",
         "missing_footprint": "warning",
-        "missing_tuning_profile": "warning",
         "net_conflict": "warning",
         "nonmirrored_text_on_back_layer": "warning",
         "npth_inside_courtyard": "ignore",
@@ -127,12 +107,9 @@
         "too_many_vias": "error",
         "track_angle": "error",
         "track_dangling": "warning",
-        "track_not_centered_on_via": "ignore",
-        "track_on_post_machined_layer": "error",
         "track_segment_length": "error",
         "track_width": "error",
         "tracks_crossing": "error",
-        "tuning_profile_track_geometries": "ignore",
         "unconnected_items": "error",
         "unresolved_variable": "error",
         "via_dangling": "warning",
@@ -142,7 +119,7 @@
         "max_error": 0.005,
         "min_clearance": 0.0,
         "min_connection": 0.0,
-        "min_copper_edge_clearance": 0.5,
+        "min_copper_edge_clearance": 0.4,
         "min_groove_width": 0.0,
         "min_hole_clearance": 0.25,
         "min_hole_to_hole": 0.25,
@@ -152,10 +129,10 @@
         "min_silk_clearance": 0.0,
         "min_text_height": 0.8,
         "min_text_thickness": 0.08,
-        "min_through_hole_diameter": 0.3,
+        "min_through_hole_diameter": 0.2,
         "min_track_width": 0.0,
-        "min_via_annular_width": 0.1,
-        "min_via_diameter": 0.5,
+        "min_via_annular_width": 0.08,
+        "min_via_diameter": 0.4,
         "solder_mask_to_copper_clearance": 0.0,
         "use_height_for_length_calcs": true
       },
@@ -234,28 +211,17 @@
       "zones_allow_external_fillets": false
     },
     "ipc2581": {
-      "bom_rev": "",
       "dist": "",
       "distpn": "",
       "internal_id": "",
       "mfg": "",
-      "mpn": "",
-      "sch_revision": ""
+      "mpn": ""
     },
     "layer_pairs": [],
     "layer_presets": [],
     "viewports": []
   },
   "boards": [],
-  "component_class_settings": {
-    "assignments": [],
-    "meta": {
-      "version": 0
-    },
-    "sheet_component_classes": {
-      "enabled": false
-    }
-  },
   "cvpcb": {
     "equivalence_files": []
   },
@@ -294,7 +260,6 @@
         "priority": 2147483647,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
         "track_width": 0.25,
-        "tuning_profile": "",
         "via_diameter": 0.8,
         "via_drill": 0.4,
         "wire_width": 6
@@ -313,7 +278,6 @@
         "priority": 0,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
         "track_width": 0.2,
-        "tuning_profile": "",
         "via_diameter": 0.6,
         "via_drill": 0.3,
         "wire_width": 6
@@ -332,14 +296,13 @@
         "priority": 1,
         "schematic_color": "rgba(0, 0, 0, 0.000)",
         "track_width": 0.6,
-        "tuning_profile": "",
         "via_diameter": 0.9,
         "via_drill": 0.45,
         "wire_width": 6
       }
     ],
     "meta": {
-      "version": 5
+      "version": 4
     },
     "net_colors": null,
     "netclass_assignments": null,
@@ -382,7 +345,6 @@
   },
   "schematic": {
     "annotate_start_num": 0,
-    "bus_aliases": {},
     "drawing": {},
     "legacy_lib_dir": "",
     "legacy_lib_list": [],
@@ -390,58 +352,45 @@
       "version": 1
     },
     "net_format_name": "",
-    "ngspice": {},
-    "top_level_sheets": [
-      {
-        "filename": "iadtm_io_board.kicad_sch",
-        "name": "iadtm_io_board",
-        "uuid": "00000000-0000-0000-0000-000000000000"
-      }
-    ]
+    "ngspice": {}
   },
   "sheets": [
     [
-      "dd98005f-146d-4755-a9df-86fb4f2b70d8",
+      "449ff8ff-6c96-409d-b949-fc028ecdad37",
       "Root"
     ],
     [
-      "c0f5fe39-aa38-4a77-a40b-c1400b8793c8",
+      "5e8b3b10-adeb-495a-8aff-7da83e512191",
       "power"
     ],
     [
-      "b6c1e0b6-1e83-4d3e-bcd8-b974623991fb",
+      "d9110caa-5b37-4f9c-8eec-96ed5367a6a3",
       "hyperram"
     ],
     [
-      "6002fbc6-0d83-40ce-9f43-743a773b8925",
+      "c32d6094-586e-4754-b68b-292e23fa660d",
       "vga"
     ],
     [
-      "d8224c85-f0ec-455b-b098-a9a2ca239cb8",
+      "bf081c0f-dd72-4e7d-ac66-eb84f5b8b922",
       "ps2"
     ],
     [
-      "2b3e8a37-e3ca-42d4-b722-285a05c82db1",
+      "8a87c1b9-1368-49d9-80ea-650721403f7b",
       "uart"
     ],
     [
-      "1355ac0f-6b77-450a-ab47-65e7c143f31a",
+      "5c4944b7-87e7-41d5-8131-0c11f8180cd2",
       "controls"
     ],
     [
-      "183c12e6-7f5c-40f6-8e2d-c46c0b8be167",
+      "8cb59659-7c57-48f2-8293-bf0700fdd5a6",
       "storage"
     ],
     [
-      "9e9d4859-9eb3-4a67-8db8-a9765294ac39",
+      "ce6298bf-4fde-42e6-af40-5eeede7571b0",
       "io_expander"
     ]
   ],
-  "text_variables": {},
-  "tuning_profiles": {
-    "meta": {
-      "version": 0
-    },
-    "tuning_profiles_impedance_geometric": []
-  }
+  "text_variables": {}
 }
