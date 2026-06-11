@@ -31,17 +31,17 @@
 //        - mos_6502 single-core instance via a lightweight shim to the
 //          existing d_ memory path.
 //        - d_ path routes peripheral window transactions to
-//          ahb_to_apb_bridge for HADDR[31:16]==0x1000.
+//          ahb_to_apb_bridge for 6502 address range 0x1000..0x11FF.
 //        - Bridge feeds an 8-way APB slot decode for the peripheral
-//          window (0x1000_0000..0x1000_01FF).
+//          window (translated to 0x1000_0000..0x1000_01FF on APB).
 //
 //      Peripheral window map (64-byte slots, on d_ port):
-//          0x1000_0000 .. 0x1000_003F   apb_vga            (slot 0)
-//          0x1000_0040 .. 0x1000_007F   apb_ps2_controller (slot 1)
-//          0x1000_0080 .. 0x1000_00BF   apb_uart           (slot 2)
-//          0x1000_00C0 .. 0x1000_00FF   apb_i2c bus 0      (slot 3)
-//          0x1000_0100 .. 0x1000_013F   apb_i2c bus 1      (slot 4)
-//          0x1000_0140 .. 0x1000_017F   apb_sdram          (slot 5)
+//          0x1000 .. 0x103F   apb_vga            (slot 0)
+//          0x1040 .. 0x107F   apb_ps2_controller (slot 1)
+//          0x1080 .. 0x10BF   apb_uart           (slot 2)
+//          0x10C0 .. 0x10FF   apb_i2c bus 0      (slot 3)
+//          0x1100 .. 0x113F   apb_i2c bus 1      (slot 4)
+//          0x1140 .. 0x117F   apb_sdram          (slot 5)
 //
 //      Still TODO:
 //        - PLL megafunction (cpu currently runs from raw 50 MHz pin).
@@ -185,6 +185,10 @@ module fpga_top (
     wire [ 7:0] w_cpu_6502_dat_o;
     wire [15:0] w_cpu_6502_adr;
     wire        w_cpu_6502_rd_wr_n;
+    wire        w_cpu_6502_sync;
+    wire        w_cpu_6502_phi2_stopped;
+    wire        w_cpu_6502_periph_hit;
+    wire [ 7:0] w_cpu_6502_dat_sdram;
 
     wire        w_sdram_cmd_ready;
     wire        w_sdram_rsp_valid;
@@ -253,11 +257,18 @@ module fpga_top (
     assign w_cpu_d_HTRANS = 2'b10;
     assign w_cpu_d_HSIZE  = 3'b000;
     assign w_cpu_d_HPROT  = 4'b0011;
-    assign w_cpu_d_HADDR  = {16'h0000, w_cpu_6502_adr};
+    assign w_cpu_6502_periph_hit = (w_cpu_6502_adr[15:9] == 7'h08);
+    assign w_cpu_d_HADDR  = w_cpu_6502_periph_hit
+                          ? {16'h1000, 7'd0, w_cpu_6502_adr[8:0]}
+                          : {16'h0000, w_cpu_6502_adr};
     assign w_cpu_d_HWDATA = {4{w_cpu_6502_dat_o}};
-    assign w_cpu_6502_dat_i = w_d_HRDATA[7:0];
+    assign w_cpu_6502_dat_sdram = (w_cpu_6502_adr[1:0] == 2'b00) ? w_d_HRDATA[7:0]
+                                 : (w_cpu_6502_adr[1:0] == 2'b01) ? w_d_HRDATA[15:8]
+                                 : (w_cpu_6502_adr[1:0] == 2'b10) ? w_d_HRDATA[23:16]
+                                 :                                   w_d_HRDATA[31:24];
+    assign w_cpu_6502_dat_i = w_periph_hsel ? w_d_HRDATA[7:0] : w_cpu_6502_dat_sdram;
 
-    assign w_periph_hsel = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
+    assign w_periph_hsel = w_cpu_d_HSEL & w_cpu_6502_periph_hit;
     assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:12] == 20'h1FC00);
     assign w_i_sdram_req = w_cpu_i_HSEL & w_cpu_i_HTRANS[1] & ~w_i_bootrom_sel;
     assign w_d_sdram_req = w_cpu_d_HSEL & w_cpu_d_HTRANS[1] & ~w_periph_hsel;
@@ -280,8 +291,8 @@ module fpga_top (
 
     // LEDs are active-low and expose heartbeat/fetch/peripheral activity.
     assign leds[0] = ~r_heartbeat[24];
-    assign leds[1] = ~w_cpu_d_HADDR[2];
-    assign leds[2] = ~w_cpu_d_HADDR[3];
+    assign leds[1] = ~w_cpu_6502_sync;
+    assign leds[2] = ~w_cpu_6502_phi2_stopped;
     assign leds[3] = ~w_periph_hsel;
 
     // Safe tie-offs for peripherals still pending IP (see TODO list at top).
@@ -533,13 +544,18 @@ module fpga_top (
     ) u_cpu (
         .i_clk    ( w_cpu_clk          ),
         .i_rstn   ( w_cpu_rstn         ),
+        .i_phi1   ( 1'b0               ),
         .i_m2_ext ( 1'b1               ),
         .i_irq_n  ( ~(|w_periph_irq)   ),
         .i_nmi_n  ( 1'b1               ),
+        .i_ready_n( 1'b0               ),
+        .i_so_n   ( 1'b1               ),
         .i_dat    ( w_cpu_6502_dat_i   ),
         .o_dat    ( w_cpu_6502_dat_o   ),
         .o_adr    ( w_cpu_6502_adr     ),
-        .o_rd_wr_n( w_cpu_6502_rd_wr_n )
+        .o_rd_wr_n( w_cpu_6502_rd_wr_n ),
+        .o_sync   ( w_cpu_6502_sync    ),
+        .o_phi2_stopped( w_cpu_6502_phi2_stopped )
     );
 
     boot_rom_ahb u_boot_rom (
@@ -614,7 +630,7 @@ module fpga_top (
 	//--------------------------------------//---------------------------------------
         .clk           ( w_cpu_clk           ), // [ 1]
         .rstn          ( w_cpu_rstn          ), // [ 1]
-        .value         ( w_cpu_d_HADDR[17:2] ), // [16]
+        .value         ( w_cpu_6502_adr      ), // [16]
         .dp            ( {4{r_heartbeat[24]}}), // [ 4]
         .dig           ( dig                 ), // 
         .seg           ( seg                 ));//
