@@ -16,7 +16,8 @@
 //        Global clocks .. 10
 //
 //      SIZE NOTE: This target does NOT physically fit a full mips32_1
-//      complex (CP0 + CP1/FPU + MMU/TLB). The intent here is compile-clean
+//      complex (CP0 + CP1/FPU + MMU/TLB). The current integration uses a
+//      compact mos_6502 core for board bring-up. The intent remains compile-clean
 //      through the Quartus front-end so the design is portable to a larger
 //      Cyclone IV E (EP4CE15/EP4CE22) or back to EP4CGX75 without rework.
 //      Quartus place-and-route will fail on EP4CE6 - that is expected.
@@ -27,10 +28,9 @@
 //      Current state:
 //        - Port list and pin mapping FINAL.
 //        - Reset synchronizer real; LED[0] heartbeat real.
-//        - mips32_1 single-core instance - i_ port uses boot ROM at
-//          0x1FC0_0000..0x1FC0_0FFF, otherwise both i_ and d_ ports share SDRAM via a
-//          simple fixed-priority arbiter (i_ priority over d_).
-//        - d_ port still routes peripheral window transactions to
+//        - mos_6502 single-core instance via a lightweight shim to the
+//          existing d_ memory path.
+//        - d_ path routes peripheral window transactions to
 //          ahb_to_apb_bridge for HADDR[31:16]==0x1000.
 //        - Bridge feeds an 8-way APB slot decode for the peripheral
 //          window (0x1000_0000..0x1000_01FF).
@@ -181,6 +181,11 @@ module fpga_top (
     wire [31:0] w_d_HRDATA;
     wire        w_d_HREADY;
 
+    wire [ 7:0] w_cpu_6502_dat_i;
+    wire [ 7:0] w_cpu_6502_dat_o;
+    wire [15:0] w_cpu_6502_adr;
+    wire        w_cpu_6502_rd_wr_n;
+
     wire        w_sdram_cmd_ready;
     wire        w_sdram_rsp_valid;
     wire [15:0] w_sdram_rsp_rdata;
@@ -233,6 +238,25 @@ module fpga_top (
     // Clock/reset generation and peripheral window select.
     assign w_cpu_clk     = r_cpu_clk_div;
     assign w_cpu_rstn    = r_rst_n_sync[1];
+
+    // 6502 shim to legacy internal AHB-like buses.
+    assign w_cpu_i_HSEL   = 1'b0;
+    assign w_cpu_i_HWRITE = 1'b0;
+    assign w_cpu_i_HTRANS = 2'b00;
+    assign w_cpu_i_HSIZE  = 3'b000;
+    assign w_cpu_i_HPROT  = 4'b0000;
+    assign w_cpu_i_HADDR  = 32'd0;
+    assign w_cpu_i_HWDATA = 32'd0;
+
+    assign w_cpu_d_HSEL   = 1'b1;
+    assign w_cpu_d_HWRITE = ~w_cpu_6502_rd_wr_n;
+    assign w_cpu_d_HTRANS = 2'b10;
+    assign w_cpu_d_HSIZE  = 3'b000;
+    assign w_cpu_d_HPROT  = 4'b0011;
+    assign w_cpu_d_HADDR  = {16'h0000, w_cpu_6502_adr};
+    assign w_cpu_d_HWDATA = {4{w_cpu_6502_dat_o}};
+    assign w_cpu_6502_dat_i = w_d_HRDATA[7:0];
+
     assign w_periph_hsel = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
     assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:12] == 20'h1FC00);
     assign w_i_sdram_req = w_cpu_i_HSEL & w_cpu_i_HTRANS[1] & ~w_i_bootrom_sel;
@@ -256,8 +280,8 @@ module fpga_top (
 
     // LEDs are active-low and expose heartbeat/fetch/peripheral activity.
     assign leds[0] = ~r_heartbeat[24];
-    assign leds[1] = ~w_cpu_i_HADDR[2];
-    assign leds[2] = ~w_cpu_i_HADDR[3];
+    assign leds[1] = ~w_cpu_d_HADDR[2];
+    assign leds[2] = ~w_cpu_d_HADDR[3];
     assign leds[3] = ~w_periph_hsel;
 
     // Safe tie-offs for peripherals still pending IP (see TODO list at top).
@@ -502,33 +526,20 @@ module fpga_top (
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    // mips32_1 CPU (single core). i_ uses boot ROM; d_ uses APB bridge + stub.
-    mips32_1 #(
-        .A       ( 32 ),
-        .D       ( 32 ),
-        .CORE_ID ( 0  )
+    // MOS 6502 CPU. The existing fabric path is adapted through a lightweight shim.
+    mos_6502 #(
+        .A ( 16 ),
+        .D (  8 )
     ) u_cpu (
-        .clk      ( w_cpu_clk      ),
-        .rstn     ( w_cpu_rstn     ),
-        .i_HSEL   ( w_cpu_i_HSEL   ),
-        .i_HWRITE ( w_cpu_i_HWRITE ),
-        .i_HTRANS ( w_cpu_i_HTRANS ),
-        .i_HSIZE  ( w_cpu_i_HSIZE  ),
-        .i_HPROT  ( w_cpu_i_HPROT  ),
-        .i_HADDR  ( w_cpu_i_HADDR  ),
-        .i_HWDATA ( w_cpu_i_HWDATA ),
-        .i_HRDATA ( w_i_HRDATA_mux ),
-        .i_HREADY ( w_i_HREADY     ),
-        .d_HSEL   ( w_cpu_d_HSEL   ),
-        .d_HWRITE ( w_cpu_d_HWRITE ),
-        .d_HTRANS ( w_cpu_d_HTRANS ),
-        .d_HSIZE  ( w_cpu_d_HSIZE  ),
-        .d_HPROT  ( w_cpu_d_HPROT  ),
-        .d_HADDR  ( w_cpu_d_HADDR  ),
-        .d_HWDATA ( w_cpu_d_HWDATA ),
-        .d_HRDATA ( w_d_HRDATA     ),
-        .d_HREADY ( w_d_HREADY     ),
-        .hw_irq   ( w_cpu_irq      )
+        .i_clk    ( w_cpu_clk          ),
+        .i_rstn   ( w_cpu_rstn         ),
+        .i_m2_ext ( 1'b1               ),
+        .i_irq_n  ( ~(|w_periph_irq)   ),
+        .i_nmi_n  ( 1'b1               ),
+        .i_dat    ( w_cpu_6502_dat_i   ),
+        .o_dat    ( w_cpu_6502_dat_o   ),
+        .o_adr    ( w_cpu_6502_adr     ),
+        .o_rd_wr_n( w_cpu_6502_rd_wr_n )
     );
 
     boot_rom_ahb u_boot_rom (
@@ -603,7 +614,7 @@ module fpga_top (
 	//--------------------------------------//---------------------------------------
         .clk           ( w_cpu_clk           ), // [ 1]
         .rstn          ( w_cpu_rstn          ), // [ 1]
-        .value         ( w_cpu_i_HADDR[17:2] ), // [16]
+        .value         ( w_cpu_d_HADDR[17:2] ), // [16]
         .dp            ( {4{r_heartbeat[24]}}), // [ 4]
         .dig           ( dig                 ), // 
         .seg           ( seg                 ));//
