@@ -1,0 +1,25 @@
+================================================================
+  Yosys Synthesis Summary — Nangate45 45nm — D=32 bits
+  Wed Jun 10 17:07:07 PDT 2026
+================================================================
+Module                       Cells  Area(µm²)  Timing Note
+----------------------------------------------------------------
+half_add                           2   2.660000
+full_add                           7   5.586000
+reduced_full_add                   6   6.384000
+ripple_carry_add                 258  189.924000
+carry_look_ahead_add             163  195.510000
+carry_look_ahead_generator       160  195.776000
+block_carry_look_ahead_add       198  231.420000
+carry_skip_add                   256  195.776000
+carry_save_add                   192  195.776000
+carry_select_add                 352  188.860000
+kogge_stone_add                  190  222.642000
+brent_kung_add                   159  195.776000
+
+Notes:
+  Library : Nangate45 NangateOpenCellLibrary_typical.lib
+  Tool    : Yosys 0.64 (git sha1 8449dd470, g++ 11.4.0-1ubuntu1~22.04.3 -fPIC -O3) [the-openroad-project/yosys]
+  D       : 32 bits
+  Cells   : total standard cells after ABC technology mapping
+  Area    : chip area in µm² (Nangate45 45nm node)
