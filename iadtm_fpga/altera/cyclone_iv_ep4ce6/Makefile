@@ -20,7 +20,7 @@ FPGA_VERILATOR_SRCS := $(shell find \
 	$(IADTM_IP_DIRECTORY)/units/apb \
 	$(IADTM_IP_DIRECTORY)/units/axim \
 	$(IADTM_IP_DIRECTORY)/units/basic_combinational_logic \
-	$(IADTM_IP_DIRECTORY)/units/cpu/mips32_1 \
+	$(IADTM_IP_DIRECTORY)/units/cpu/mos_6502 \
 	$(IADTM_IP_DIRECTORY)/units/display \
 	$(IADTM_IP_DIRECTORY)/units/math \
 	$(IADTM_IP_DIRECTORY)/units/peripheral \
