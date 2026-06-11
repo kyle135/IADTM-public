@@ -3,14 +3,14 @@
 
 Usage
 -----
-    python3 run_regression.py                  # run all tests
+    python3 run_regression.py                  # compile + run all tests
     python3 run_regression.py lda_imm jmp_abs  # run named tests only
     python3 run_regression.py --verbose        # print all sim output
     python3 run_regression.py --dump           # enable VCD dumps
+    python3 run_regression.py --no-compile     # skip compile step
 
-The simulation binary /tmp/mos6502_regression_tb.out must already exist.
-Build it with:
-    make regression_compile
+By default this script runs `make regression_compile` in the `sw` directory
+before executing tests.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from test_defs import TESTS, MemBlock
 # Paths
 # ---------------------------------------------------------------------------
 SIM_BIN = Path("/tmp/mos6502_regression_tb.out")
+SW_DIR = Path(__file__).resolve().parent
 
 
 # ---------------------------------------------------------------------------
@@ -91,6 +92,23 @@ def run_test(test, sim_bin: Path, hex_path: Path,
     return passed
 
 
+def compile_regression_binary(sw_dir: Path, verbose: bool) -> bool:
+    """Compile regression simulation binary via Makefile target."""
+    cmd = ["make", "regression_compile"]
+    result = subprocess.run(cmd, cwd=sw_dir, capture_output=True, text=True)
+    if result.returncode == 0:
+        if verbose and result.stdout:
+            print(result.stdout, end="")
+        return True
+
+    print("ERROR: regression compile failed")
+    if result.stdout:
+        print(result.stdout, end="")
+    if result.stderr:
+        print(result.stderr, end="")
+    return False
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -106,7 +124,13 @@ def main() -> int:
                         help="Print all simulator output")
     parser.add_argument("--dump", action="store_true",
                         help="Enable VCD dump per test")
+    parser.add_argument("--no-compile", action="store_true",
+                        help="Skip make regression_compile step")
     args = parser.parse_args()
+
+    if not args.no_compile:
+        if not compile_regression_binary(SW_DIR, args.verbose):
+            return 1
 
     if not args.sim_bin.exists():
         print(f"ERROR: simulation binary not found: {args.sim_bin}")
