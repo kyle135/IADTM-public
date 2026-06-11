@@ -5,45 +5,45 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // IP Name:     fixed_point_arithmetic
 // Unit Name:   fixed_point_divide
-// Modeling:    Structural
+// Modeling:    Structural (wrapper for divide.sv)
 // Description: Integration wrapper for the divide IP. Performs D-bit
-//              signed or unsigned integer division, producing an R-bit
-//              quotient.
+//              signed or unsigned integer division, producing quotient
+//              and remainder.
 //
 // Parameters:
-//   D   — Operand width in bits (default 32).
-//   R   — Result width in bits (default 2*D).
-//   TOP — Modeling technique selector (default "RTL").
+//   D   — Operand width in bits (default 32)
+//   TOP — Architecture selector: "radix4_srt", "restoring", etc. (default "radix4_srt")
+//   RADIX — Radix for digit_recurrence (default 4, ignored for other TOP values)
 //
 // Ports:
-//   a [D-1:0]        — Dividend
-//   b [D-1:0]        — Divisor
-//   signed_unsigned   — 0 = unsigned, 1 = signed division
-//   c [R-1:0]        — Quotient
+//   dividend [D-1:0]    — Numerator
+//   divisor [D-1:0]     — Denominator
+//   signed_unsigned     — 0 = unsigned, 1 = signed division
+//   quotient [D-1:0]    — Quotient
+//   remainder [D-1:0]   — Remainder
 //
-// Date:        2025-08-08
+// Date:        2026-06-10
 //-----------------------------------------------------------------------------
 `default_nettype wire
 module fixed_point_divide
 #(  //---------------------------------------//------------------------------------------
     // Parameter(s)                          // Descriptions
     //---------------------------------------//------------------------------------------
-    parameter integer D   = 32,              // Data Path width in bits.
-    parameter integer R   = 2*D,              // Result width for division
-    parameter TOP = "RTL"            // Modeling Technique
+    parameter integer D     = 32,            // Data Path width in bits
+    parameter TOP = "radix4_srt",            // Architecture selector
+    parameter integer RADIX = 4              // Radix for digit_recurrence
 )  (//---------------------------------------//------------------------------------------
     // Inputs                                // Descriptions
     //---------------------------------------//------------------------------------------
-    input  wire [D-1:0] a,                   // Operand A
-    input  wire [D-1:0] b,                   // Operand B
-    input  wire         signed_unsigned,     // Signed/Unsigned flag
+    input  wire [D-1:0] dividend,            // Numerator
+    input  wire [D-1:0] divisor,             // Denominator
+    input  wire         signed_unsigned,     // 0 = unsigned, 1 = signed
     //---------------------------------------//------------------------------------------
     // Outputs                               // Descriptions
     //---------------------------------------//------------------------------------------
-    output wire [R-1:0] c                    // Result
+    output wire [D-1:0] quotient,            // Quotient
+    output wire [D-1:0] remainder            // Remainder
 );
-
-
 
     //-----------------------------------------------------------------------------------
     // Module Instances
@@ -52,21 +52,21 @@ module fixed_point_divide
     #(  //-----------------------------------//------------------------------------------
         // Parameter(s)                      // Description(s)
         //-----------------------------------//------------------------------------------
-        .D              ( D               ), // Data Path width in bits.
-        .R              ( R               ), // Result width for division
-        .TOP            ( TOP             )) // Modeling Technique
+        .D              ( D               ), // Data Path width in bits
+        .TOP            ( TOP             ), // Architecture selector
+        .RADIX          ( RADIX           )) // Radix for digit_recurrence
     u_Divide                                 //------------------------------------------
     (   //-----------------------------------//------------------------------------------
         // Inputs                            // Direction, Size & Descriptions
         //-----------------------------------//------------------------------------------
-        .a              ( a               ), // [I][N] Operand A
-        .b              ( b               ), // [I][N] Operand B
+        .dividend       ( dividend        ), // [I][D] Numerator
+        .divisor        ( divisor         ), // [I][D] Denominator
         .signed_unsigned( signed_unsigned ), // [I][1] Signed/Unsigned flag
         //----------------------------------//-------------------------------------------
         // Outputs                           // Direction, Size & Descriptions
         //-----------------------------------//------------------------------------------
-        .c              ( c               ));// [O][R] Result of division
-
+        .quotient       ( quotient        ), // [O][D] Quotient
+        .remainder      ( remainder       ));// [O][D] Remainder
 
 endmodule : fixed_point_divide
 `default_nettype wire
