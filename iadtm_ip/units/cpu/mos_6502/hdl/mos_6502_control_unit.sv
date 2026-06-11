@@ -97,7 +97,10 @@ module mos_6502_control_unit
         S_RMW_WRITE   = 5'd24,   // RMW: write result back to memory
         S_IND_READ_LO = 5'd25,   // JMP indirect: read low byte of target
         S_IND_READ_HI = 5'd26,   // JMP indirect: read high byte of target
-        S_IND_LOAD    = 5'd27    // JMP indirect: load PC with target
+        S_IND_LOAD    = 5'd27,   // JMP indirect: load PC with target
+        S_IZ_PTR_LO   = 5'd28,   // (zp,X)/(zp),Y: read pointer low
+        S_IZ_PTR_HI   = 5'd29,   // (zp,X)/(zp),Y: read pointer high
+        S_IZ_DATA     = 5'd30    // (zp,X)/(zp),Y: final data read/write
     } state_t;
 
     state_t r_state;
@@ -162,6 +165,8 @@ module mos_6502_control_unit
                     c_state_nxt = S_RTI_POP_P;
                 else if (i_opcode == 8'h6C)
                     c_state_nxt = S_IND_READ_LO;
+                else if ((i_addr_mode == AM_IZX) || (i_addr_mode == AM_IZY))
+                    c_state_nxt = S_IZ_PTR_LO;
                 else if (i_is_store || ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch) || (i_addr_mode == AM_IMPLIED))
                     c_state_nxt = S_FETCH;
                 else if (i_is_rmw)
@@ -192,6 +197,17 @@ module mos_6502_control_unit
             S_IND_READ_LO: c_state_nxt = S_IND_READ_HI;
             S_IND_READ_HI: c_state_nxt = S_IND_LOAD;
             S_IND_LOAD:    c_state_nxt = S_FETCH;
+            S_IZ_PTR_LO:   c_state_nxt = S_IZ_PTR_HI;
+            S_IZ_PTR_HI:   c_state_nxt = S_IZ_DATA;
+
+            S_IZ_DATA: begin
+                if (i_is_store)
+                    c_state_nxt = S_FETCH;
+                else if (i_is_rmw)
+                    c_state_nxt = S_RMW_EXECUTE;
+                else
+                    c_state_nxt = S_WRITEBACK;
+            end
 
             default:       c_state_nxt = S_FETCH;
         endcase
@@ -373,6 +389,23 @@ module mos_6502_control_unit
             S_IND_READ_HI: begin
                 o_mem_read    = i_m2;
                 o_ind_hi_load = i_m2;
+            end
+
+            S_IZ_PTR_LO: begin
+                o_mem_read    = i_m2;
+                o_ind_lo_load = i_m2;
+            end
+
+            S_IZ_PTR_HI: begin
+                o_mem_read    = i_m2;
+                o_ind_hi_load = i_m2;
+            end
+
+            S_IZ_DATA: begin
+                if (i_is_store)
+                    o_mem_write = i_m2;
+                else
+                    o_mem_read  = i_m2;
             end
 
             default: begin
