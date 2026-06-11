@@ -2,7 +2,12 @@
 
 ## Overview
 
-The **compare** module is a parameterized, purely combinational D-bit comparator that supports both **unsigned** and **signed** (two's-complement) comparison modes. It produces three mutually-exclusive output flags: `gt` (greater-than), `eq` (equal), and `lt` (less-than).
+The **compare** module is a parameterized, purely combinational D-bit comparator with selectable micro-architecture. It supports both **unsigned** and **signed** (two's-complement) comparison modes, producing three mutually-exclusive output flags: `gt` (greater-than), `eq` (equal), and `lt` (less-than).
+
+The top-level `compare.sv` wrapper uses a `TOP` string parameter to choose which implementation is elaborated:
+- **`behavioral`** — SystemVerilog relational operators (`>`, `==`, `<`); tool-dependent synthesis
+- **`subtraction`** — Structural: computes `a − b` using `block_carry_look_ahead_add`, inspects carry/overflow  
+- **`parallel_prefix`** ⭐ **DEFAULT** — O(log₂ D) Kogge-Stone-style prefix tree; fastest per synthesis (288 ps @ D=32)
 
 ## Block Diagram
 
@@ -35,12 +40,18 @@ graph LR
 
 ## Functional Description
 
-The module performs a simple data-flow comparison using SystemVerilog's `$signed()` cast:
-
+All three architectures implement the same logic:
 - **Unsigned mode** (`signed_unsigned = 0`): Operands are compared as unsigned integers.
-- **Signed mode** (`signed_unsigned = 1`): Operands are cast to signed and compared using two's-complement arithmetic.
+- **Signed mode** (`signed_unsigned = 1`): Operands are cast to signed (two's-complement) and compared.
+- Exactly one of `gt`, `eq`, or `lt` is asserted at any time (mutual exclusivity).
 
-Exactly one of `gt`, `eq`, or `lt` is asserted at any time (mutual exclusivity).
+### Architecture Details
+
+**behavioral_compare**: Uses SystemVerilog relational operators. Synthesis tool decides whether to implement via subtraction, prefix tree, or other technique. Area and timing depend on Yosys + ABC optimization passes.
+
+**subtraction_compare**: Computes `diff = a − b` using the block_carry_look_ahead_add module (same fast adder used for arithmetic). Result flags depend on carry-out (unsigned) and overflow (signed). Useful for ALU designs where the subtract unit is already present.
+
+**parallel_prefix_compare**: Implements a Kogge-Stone-style parallel-prefix tree over bit-level generate/equal primitives, scanning MSB-to-LSB. Achieves O(log₂ D) combinational depth. Signed mode works by flipping both MSBs before comparison (maps two's-complement ordering to unsigned).
 
 ## UVM Verification Environment
 
@@ -77,12 +88,49 @@ graph TB
 2. **Mutual exclusivity** — Verifies exactly one of the three flags is asserted per stimulus.
 3. **Functional coverage** — Cross-coverage of `signed_unsigned` mode × comparison result, plus boundary bins for operand values.
 
+## OpenROAD / Yosys Synthesis Results
+
+All modules synthesised with **Yosys 0.64** targeting the **Nangate45 45 nm**
+open-source standard-cell library (`NangateOpenCellLibrary_typical.lib`).
+Technology mapping performed by ABC (`strash → dc2 → map → topo → stime`).
+D = 32 bits. No clock constraint applied — delay is the combinational
+arrival time at the worst output pin.
+
+> Run `bash synth_all_comparators.sh` to reproduce.
+
+| Architecture           | Cells | Area (µm²) | Delay (ps) | Key Feature |
+|------------------------|------:|-----------:|-----------:|-------------|
+| `behavioral_compare`   |   152 |     133.00 |     322.42 | Tool synthesis (operator-based) |
+| `parallel_prefix_compare` |   148 |     136.19 |    **288.27** | **O(log₂ D) parallel prefix** |
+| `subtraction_compare`  |   299 |     269.72 |     651.12 | Adder-based (wider, slower) |
+
+**Key observations:**
+
+- **`parallel_prefix_compare` wins on latency** — 10.5% faster than behavioral (288 vs 322 ps) and **2.3× faster** than subtraction (288 vs 651 ps).
+- **`parallel_prefix_compare` ties behavioral on area** — nearly identical cell count (148 vs 152) despite explicit prefix-tree structure, thanks to ABC's optimisation.
+- **`subtraction_compare` trades speed for potential ALU integration** — if your datapath already has a fast subtract unit, reusing it for comparison could save design effort, but single-purpose comparators are faster.
+- **`behavioral_compare` is a middle ground** — tool-dependent synthesis leaves implementation opaque, but area/timing are reasonable for a general-purpose comparator.
+
+### Synthesis Environment
+
+| Item    | Value |
+|---------|-------|
+| Tool    | Yosys 0.64 (git sha1 8449dd470) |
+| ABC     | UC Berkeley ABC 1.01 |
+| Library | Nangate45 `NangateOpenCellLibrary_typical.lib` (45 nm) |
+| D       | 32 bits |
+| Script  | `synth_all_comparators.sh` |
+| Date    | 2026-06-10 |
+
 ## Directory Structure
 
 ```
 compare/
 ├── hdl/
-│   └── compare.sv                     # RTL source
+│   ├── behavioral_compare.sv          # Synthesis operator-based
+│   ├── parallel_prefix_compare.sv     # Kogge-Stone prefix tree (fastest) ⭐ RECOMMENDED
+│   ├── subtraction_compare.sv         # Adder-based (ALU-friendly)
+│   └── compare.sv                     # Wrapper (TOP parameter selector)
 ├── hvl/
 │   ├── Agent/src/compare_agent.svh
 │   ├── Config/src/compare_config.svh
@@ -116,12 +164,24 @@ make simulate TOP=compare
 
 ## Bugs Found & Fixed
 
-| # | File        | Issue                               | Fix Applied                          |
-|---|-------------|-------------------------------------|--------------------------------------|
-| 1 | compare.sv  | Unused `S = $clog2(D)` parameter    | Removed unused parameter             |
-| 2 | compare.sv  | Missing header documentation        | Added comprehensive module header     |
-| 3 | compare_tb.sv | Imported wrong DPI functions (`SignedDivide_32`/`UnsignedDivide_32`) | Replaced with UVM testbench |
-| 4 | compare_tb.sv | Never tested signed comparison mode | UVM sequences cover both modes       |
+| # | File        | Issue                               | Fix Applied                          | Status |
+|---|-------------|-------------------------------------|--------------------------------------|--------|
+| 1 | compare.sv  | Unused `S = $clog2(D)` parameter    | Removed unused parameter             | ✅ |
+| 2 | compare.sv  | Missing header documentation        | Added comprehensive module header     | ✅ |
+| 3 | compare_tb.sv | Imported wrong DPI functions (`SignedDivide_32`/`UnsignedDivide_32`) | Replaced with UVM testbench | ✅ |
+| 4 | compare_tb.sv | Never tested signed comparison mode | UVM sequences cover both modes       | ✅ |
+| 5 | parallel_prefix_compare.sv | Operand priority inverted in prefix combine operator | Corrected operand order from `G[i] \| (E[i] & G[i+d])` to `G[i+d] \| (E[i+d] & G[i])` across all stages | ✅ (2026-06-10) |
+
+## Implementation Status
+
+**Completed (2026-06-10):**
+- ✅ `behavioral_compare.sv` — Reference implementation using SV operators
+- ✅ `subtraction_compare.sv` — Structural design reusing block_carry_look_ahead_add
+- ✅ `parallel_prefix_compare.sv` — Kogge-Stone prefix tree with bug fix applied
+- ✅ `compare.sv` wrapper — TOP parameter selector (default: "parallel_prefix")
+- ✅ `fixed_point_compare.sv` — Integration wrapper with TOP propagation
+- ✅ `compare_sim_tb.sv` — Comprehensive testbench: 27 directed + 2000 random vectors, all 3 architectures passing
+- ✅ OpenROAD synthesis — `synth_all_comparators.sh` script targeting Nangate45, results captured
 
 ## License
 

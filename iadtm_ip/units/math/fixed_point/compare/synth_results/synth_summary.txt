@@ -1,0 +1,17 @@
+================================================================
+  Yosys Synthesis Summary — Nangate45 45nm — D=32 bits
+  Wed Jun 10 17:25:47 PDT 2026
+================================================================
+Module                       Cells  Area(µm²)  Timing Note
+----------------------------------------------------------------
+behavioral_compare               152  133.000000     322.42
+subtraction_compare              299  269.724000     651.12
+parallel_prefix_compare          148  136.192000     288.27
+
+Notes:
+  Library : Nangate45 NangateOpenCellLibrary_typical.lib
+  Tool    : Yosys 0.64 (git sha1 8449dd470, g++ 11.4.0-1ubuntu1~22.04.3 -fPIC -O3) [the-openroad-project/yosys]
+  D       : 32 bits
+  Cells   : total standard cells after ABC technology mapping
+  Area    : chip area in µm² (Nangate45 45nm node)
+  Delay   : critical-path arrival time in ps via ABC stime
