@@ -572,4 +572,145 @@ TESTS: list[TestCase] = [
         ],
         check_addr=0x01FB, check_val=0x34,
     ),
+
+    # ------------------------------------------------------------------
+    # PHP / PLP — Push/Pull Processor Status
+    # ------------------------------------------------------------------
+    TestCase(
+        name="php_plp",
+        description="PHP pushes P then PLP restores it (round-trip)",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0x38,              # SEC  (set C so we have a known flag)
+            0x08,              # PHP  (push P)
+            0x18,              # CLC  (clear C)
+            0x28,              # PLP  (restore — C should be 1 again)
+            0xB0, 0x02,        # BCS +$02   (should branch if C=1)
+            0xA9, 0x00,        # LDA #$00   (skipped)
+            0xA9, 0x5E,        # LDA #$5E
+            0x8D, 0x11, 0x01,  # STA $0111
+        ]))],
+        check_addr=0x0111, check_val=0x5E,
+    ),
+
+    # ------------------------------------------------------------------
+    # Register transfers
+    # ------------------------------------------------------------------
+    TestCase(
+        name="tax",
+        description="TAX copies accumulator to X",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x42,        # LDA #$42
+            0xAA,              # TAX
+            0x86, 0x12,        # STX $12  (zero-page)
+        ]))],
+        check_addr=0x0012, check_val=0x42,
+    ),
+
+    TestCase(
+        name="txa",
+        description="TXA copies X to accumulator",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x7F,        # LDA #$7F
+            0xAA,              # TAX  (X = 0x7F)
+            0xA9, 0x00,        # LDA #$00  (clear A)
+            0x8A,              # TXA  (A = X = 0x7F)
+            0x8D, 0x13, 0x01,  # STA $0113
+        ]))],
+        check_addr=0x0113, check_val=0x7F,
+    ),
+
+    TestCase(
+        name="tay",
+        description="TAY copies accumulator to Y",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x33,        # LDA #$33
+            0xA8,              # TAY
+            0x84, 0x14,        # STY $14  (zero-page)
+        ]))],
+        check_addr=0x0014, check_val=0x33,
+    ),
+
+    TestCase(
+        name="tya",
+        description="TYA copies Y to accumulator",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0xCC,        # LDA #$CC
+            0xA8,              # TAY  (Y = 0xCC)
+            0xA9, 0x00,        # LDA #$00  (clear A)
+            0x98,              # TYA  (A = Y = 0xCC)
+            0x8D, 0x15, 0x01,  # STA $0115
+        ]))],
+        check_addr=0x0115, check_val=0xCC,
+    ),
+
+    TestCase(
+        name="txs_tsx",
+        description="TXS copies X to SP, TSX copies SP back to X",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0xBB,        # LDA #$BB
+            0xAA,              # TAX  (X = 0xBB)
+            0x9A,              # TXS  (SP = 0xBB)
+            0xA9, 0x00,        # LDA #$00
+            0xAA,              # TAX  (X = 0x00)
+            0xBA,              # TSX  (X = SP = 0xBB)
+            0x8A,              # TXA  (A = X = 0xBB)
+            0x8D, 0x16, 0x01,  # STA $0116 (note: zero-page $16 already used)
+        ]))],
+        check_addr=0x0116, check_val=0xBB,
+    ),
+
+    # ------------------------------------------------------------------
+    # INX / INY / DEX / DEY
+    # ------------------------------------------------------------------
+    TestCase(
+        name="inx",
+        description="INX increments X register",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x09,        # LDA #$09
+            0xAA,              # TAX  (X = 0x09)
+            0xE8,              # INX  (X = 0x0A)
+            0x8A,              # TXA  (A = X = 0x0A)
+            0x8D, 0x17, 0x01,  # STA $0117
+        ]))],
+        check_addr=0x0117, check_val=0x0A,
+    ),
+
+    TestCase(
+        name="iny",
+        description="INY increments Y register",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x3F,        # LDA #$3F
+            0xA8,              # TAY  (Y = 0x3F)
+            0xC8,              # INY  (Y = 0x40)
+            0x98,              # TYA  (A = Y = 0x40)
+            0x8D, 0x18, 0x01,  # STA $0118
+        ]))],
+        check_addr=0x0118, check_val=0x40,
+    ),
+
+    TestCase(
+        name="dex",
+        description="DEX decrements X register",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x05,        # LDA #$05
+            0xAA,              # TAX  (X = 0x05)
+            0xCA,              # DEX  (X = 0x04)
+            0x8A,              # TXA  (A = X = 0x04)
+            0x8D, 0x19, 0x01,  # STA $0119
+        ]))],
+        check_addr=0x0119, check_val=0x04,
+    ),
+
+    TestCase(
+        name="dey",
+        description="DEY decrements Y register",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x10,        # LDA #$10
+            0xA8,              # TAY  (Y = 0x10)
+            0x88,              # DEY  (Y = 0x0F)
+            0x98,              # TYA  (A = Y = 0x0F)
+            0x8D, 0x1A, 0x01,  # STA $011A
+        ]))],
+        check_addr=0x011A, check_val=0x0F,
+    ),
 ]

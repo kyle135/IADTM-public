@@ -88,9 +88,14 @@ module mos_6502
     logic [D-1:0] w_alu_y;
     logic         w_alu_n;
     logic         w_alu_z;
-    logic [D-1:0] w_p_next_carry;
     logic         w_alu_c;
     logic         w_alu_v;
+    logic [D-1:0] w_p_next_carry;
+    // ALU input A: for implied register ops the source comes from rhs; otherwise use accumulator.
+    logic [D-1:0] w_alu_a;
+    assign w_alu_a = (w_is_tax || w_is_tay || w_is_txa || w_is_tya || w_is_tsx ||
+                      w_is_inx || w_is_iny || w_is_dex || w_is_dey)
+                     ? w_alu_rhs : r_reg_a_q;
     logic         w_is_clc;
     logic         w_is_sec;
     logic         w_is_clv;
@@ -121,6 +126,18 @@ module mos_6502
     logic         w_unused_so_n;
     logic         w_is_pha;
     logic         w_is_pla;
+    logic         w_is_php;
+    logic         w_is_plp;
+    logic         w_is_tax;
+    logic         w_is_txa;
+    logic         w_is_tay;
+    logic         w_is_tya;
+    logic         w_is_tsx;
+    logic         w_is_txs;
+    logic         w_is_inx;
+    logic         w_is_iny;
+    logic         w_is_dex;
+    logic         w_is_dey;
     logic [D-1:0] w_flag_source;
     logic [A-1:0] w_stack_addr;
     logic [A-1:0] w_bus_addr;
@@ -128,15 +145,34 @@ module mos_6502
     logic [A-1:0] w_branch_target;
     logic         w_branch_taken;
 
-    assign w_alu_rhs      = r_op_lo_q;
+    // For register transfers/increments the ALU needs the source register, not operand.
+    // TAX/TAY use A as source; TXA/TSX/TXS use X; TYA uses Y.
+    // For stack push of P the wdata needs to be P, not A.
+    assign w_alu_rhs      = (w_is_tax || w_is_tay)                           ? r_reg_a_q
+                          : (w_is_txa || w_is_txs || w_is_inx || w_is_dex)  ? w_reg_x_q
+                          : (w_is_tya || w_is_iny || w_is_dey)               ? w_reg_y_q
+                          : (w_is_tsx)                                        ? w_reg_sp_q
+                          : r_op_lo_q;
     assign w_is_pha       = (w_ir_opcode == 8'h48);
     assign w_is_pla       = (w_ir_opcode == 8'h68);
+    assign w_is_php       = (w_ir_opcode == 8'h08);
+    assign w_is_plp       = (w_ir_opcode == 8'h28);
+    assign w_is_tax       = (w_ir_opcode == 8'hAA);
+    assign w_is_txa       = (w_ir_opcode == 8'h8A);
+    assign w_is_tay       = (w_ir_opcode == 8'hA8);
+    assign w_is_tya       = (w_ir_opcode == 8'h98);
+    assign w_is_tsx       = (w_ir_opcode == 8'hBA);
+    assign w_is_txs       = (w_ir_opcode == 8'h9A);
+    assign w_is_inx       = (w_ir_opcode == 8'hE8);
+    assign w_is_iny       = (w_ir_opcode == 8'hC8);
+    assign w_is_dex       = (w_ir_opcode == 8'hCA);
+    assign w_is_dey       = (w_ir_opcode == 8'h88);
     assign w_is_jsr       = (w_ir_opcode == 8'h20);
     assign w_is_rts       = (w_ir_opcode == 8'h60);
     assign w_is_brk       = (w_ir_opcode == 8'h00);
     assign w_is_rti       = (w_ir_opcode == 8'h40);
-    assign w_flag_source  = w_is_pla ? w_bus_rdata : w_alu_y;
-    assign w_reg_a_d      = w_is_pla ? w_bus_rdata : w_alu_y;
+    assign w_flag_source  = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
+    assign w_reg_a_d      = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
     assign w_is_clc       = (w_ir_opcode == 8'h18);
     assign w_is_sec       = (w_ir_opcode == 8'h38);
     assign w_is_clv       = (w_ir_opcode == 8'hB8);
@@ -156,9 +192,9 @@ module mos_6502
     assign w_pc_stack_base = (w_is_brk ? (w_pc_q + A'(16'd1)) : (w_pc_q - A'(16'd1)));
     assign w_pc_return     = (w_is_rts ? ({r_op_hi_q, r_op_lo_q} + A'(16'd1))
                              : ({r_op_hi_q, r_op_lo_q}));
-    assign w_bus_addr      = ((w_ctrl_state == 5'd5) && w_is_pha)
+    assign w_bus_addr      = ((w_ctrl_state == 5'd5) && (w_is_pha || w_is_php))
                             ? {8'h01, w_reg_sp_q}
-                            : ((w_ctrl_state == 5'd5) && w_is_pla)
+                            : ((w_ctrl_state == 5'd5) && (w_is_pla || w_is_plp))
                             ? {8'h01, (w_reg_sp_q + D'(8'd1))}
                             : (w_ctrl_state == 5'd7 || w_ctrl_state == 5'd8 ||
                                w_ctrl_state == 5'd13 || w_ctrl_state == 5'd14 ||
@@ -173,7 +209,9 @@ module mos_6502
                             : (w_ctrl_state == 5'd17)
                             ? 16'hFFFF
                             : w_eff_addr;
-    assign w_bus_wdata    = ((w_ctrl_state == 5'd5) && w_is_pha)
+    assign w_bus_wdata    = ((w_ctrl_state == 5'd5) && w_is_php)
+                            ? (w_reg_p_q | 8'h30)
+                            : ((w_ctrl_state == 5'd5) && w_is_pha)
                             ? r_reg_a_q
                             : (w_ctrl_state == 5'd7)
                             ? w_pc_stack_base[15:8]
@@ -186,13 +224,14 @@ module mos_6502
                             : (w_ctrl_state == 5'd15)
                             ? (w_reg_p_q | 8'h30)
                             : r_reg_a_q;
-    assign w_sp_next      = (((w_ctrl_state == 5'd5) && (w_is_pha || w_is_pla)) ||
+    assign w_sp_next      = w_is_txs ? w_alu_y
+                          : (((w_ctrl_state == 5'd5) && (w_is_pha || w_is_pla || w_is_php || w_is_plp)) ||
                              w_ctrl_state == 5'd7 || w_ctrl_state == 5'd8 ||
                              w_ctrl_state == 5'd13 || w_ctrl_state == 5'd14 ||
                              w_ctrl_state == 5'd15 || w_ctrl_state == 5'd10 ||
                              w_ctrl_state == 5'd11 || w_ctrl_state == 5'd19 ||
                              w_ctrl_state == 5'd20 || w_ctrl_state == 5'd21)
-                            ? (((w_ctrl_state == 5'd5) && w_is_pla) ||
+                            ? (((w_ctrl_state == 5'd5) && (w_is_pla || w_is_plp)) ||
                                w_ctrl_state == 5'd10 || w_ctrl_state == 5'd11 ||
                                w_ctrl_state == 5'd19 || w_ctrl_state == 5'd20 ||
                                w_ctrl_state == 5'd21)
@@ -204,7 +243,7 @@ module mos_6502
 
         w_p_next_carry[7] = w_flag_source[7];
         w_p_next_carry[5] = 1'b1;
-        w_p_next_carry[1] = (w_is_pla ? (w_bus_rdata == '0) : w_alu_z);
+        w_p_next_carry[1] = ((w_is_pla || w_is_plp) ? (w_bus_rdata == '0) : w_alu_z);
         w_p_next_carry[6] = w_reg_p_q[6];
 
         case (w_dec_instr_class)
@@ -256,7 +295,7 @@ module mos_6502
             w_p_next_carry[1] = w_reg_p_q[1];
         end
 
-        if (w_ctrl_state == 5'd19)
+        if (w_ctrl_state == 5'd19 || w_is_plp)
             w_p_next_carry = w_bus_rdata;
     end
 
@@ -382,7 +421,7 @@ module mos_6502
         .D              ( D                 )
     ) u_alu
     (
-        .i_a            ( r_reg_a_q         ),
+        .i_a            ( w_alu_a           ),
         .i_b            ( w_alu_rhs         ),
         .i_carry        ( w_reg_p_q[0]      ),
         .i_op           ( w_ctrl_alu_op     ),
