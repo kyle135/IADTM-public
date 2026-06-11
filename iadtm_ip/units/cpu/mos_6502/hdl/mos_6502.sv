@@ -147,8 +147,9 @@ module mos_6502
 
     // For register transfers/increments the ALU needs the source register, not operand.
     // TAX/TAY use A as source; TXA/TSX/TXS use X; TYA uses Y.
-    // For stack push of P the wdata needs to be P, not A.
-    assign w_alu_rhs      = (w_is_tax || w_is_tay)                           ? r_reg_a_q
+    // In S_WRITEBACK after a memory read, ALU B must receive the fetched data.
+    assign w_alu_rhs      = ((w_ctrl_state == 5'd6) && !w_dec_is_branch) ? w_bus_rdata
+                          : (w_is_tax || w_is_tay)                           ? r_reg_a_q
                           : (w_is_txa || w_is_txs || w_is_inx || w_is_dex)  ? w_reg_x_q
                           : (w_is_tya || w_is_iny || w_is_dey)               ? w_reg_y_q
                           : (w_is_tsx)                                        ? w_reg_sp_q
@@ -375,6 +376,7 @@ module mos_6502
         .i_is_store     ( w_dec_is_write    ),
         .i_dec_alu_op   ( w_dec_alu_op      ),
         .i_addr_mode    ( w_dec_addr_mode   ),
+        .i_reg_dest     ( w_dec_reg_dest    ),
         .o_pc_inc       ( w_pc_inc          ),
         .o_pc_load      ( w_pc_load         ),
         .o_ir_load      ( w_ir_load         ),
