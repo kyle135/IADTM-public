@@ -20,18 +20,18 @@ module mos_6502_bus_controller
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_clk,                 // System clock (φ2)
-    input  logic         i_rstn,                // Active-low asynchronous reset
-    input  logic         i_phi1,                // Phase one clock (φ1)
-    input  logic         i_m2_ext,              // External M2 phase gate
-    input  logic         i_ir_load,             // Instruction register load (opcode fetch)
+    input  wire          i_clk,                 // System clock (φ2)
+    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_phi1,                // Phase one clock (φ1)
+    input  wire          i_m2_ext,              // External M2 phase gate
+    input  wire          i_ir_load,             // Instruction register load (opcode fetch)
     //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  logic         i_ready_n,             // External ready signal (active-low)
-    input  logic         i_mem_read,            // Memory read strobe
-    input  logic         i_mem_write,           // Memory write strobe
-    input  logic         i_so_n,                // Set overflow flag input (active-low)
+    input  wire          i_ready_n,             // External ready signal (active-low)
+    input  wire          i_mem_read,            // Memory read strobe
+    input  wire          i_mem_write,           // Memory write strobe
+    input  wire          i_so_n,                // Set overflow flag input (active-low)
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -58,28 +58,6 @@ module mos_6502_bus_controller
     wait_state_t c_wait_state_nxt;
     logic        r_ready_sync;
     logic        r_so_sync;
-
-    //-----------------------------------------------------------------------------------
-    // Sequential logic
-    //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : WAIT_STATE_REG
-        if (!i_rstn)
-            r_wait_state <= S_NORMAL;
-        else
-            r_wait_state <= c_wait_state_nxt;
-    end : WAIT_STATE_REG
-
-    // Synchronize external async signals
-    always_ff @(posedge i_clk, negedge i_rstn) begin : READY_SYNC
-        if (!i_rstn) begin
-            r_ready_sync <= 1'b1;  // Ready by default
-            r_so_sync    <= 1'b1;  // SO inactive
-        end
-        else begin
-            r_ready_sync <= i_ready_n;
-            r_so_sync    <= i_so_n;
-        end
-    end : READY_SYNC
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -126,6 +104,28 @@ module mos_6502_bus_controller
             end
         endcase
     end : WAIT_STATE_FSM
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk, negedge i_rstn) begin : WAIT_STATE_REG
+        if (!i_rstn)
+            r_wait_state <= S_NORMAL;
+        else
+            r_wait_state <= c_wait_state_nxt;
+    end : WAIT_STATE_REG
+
+    // Synchronize external async signals
+    always_ff @(posedge i_clk, negedge i_rstn) begin : READY_SYNC
+        if (!i_rstn) begin
+            r_ready_sync <= 1'b1;  // Ready by default
+            r_so_sync    <= 1'b1;  // SO inactive
+        end
+        else begin
+            r_ready_sync <= i_ready_n;
+            r_so_sync    <= i_so_n;
+        end
+    end : READY_SYNC
 
 endmodule : mos_6502_bus_controller
 `default_nettype wire

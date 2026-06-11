@@ -16,7 +16,7 @@ IP_NAME        := cpu
 UNIT_NAME      := mos_6502
 TOP_NAME       := mos_6502
 ORFS_FRONTEND  := slang
-STA_SDC        := $(abspath $(THIS_MAKEFILE_DIRECTORY)/synth_results/mos6502_sta.sdc)
+STA_SDC        := $(abspath $(THIS_MAKEFILE_DIRECTORY)/inc/mos_6502_sta.sdc)
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
