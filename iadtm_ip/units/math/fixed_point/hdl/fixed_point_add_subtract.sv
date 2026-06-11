@@ -16,7 +16,7 @@
 //
 // Parameters:
 //   D   — Operand width in bits (default 32).
-//   TOP — Adder architecture selector (default "ripple_carry_add").
+//   TOP — Adder architecture selector (default "block_carry_look_ahead_add").
 //
 // Ports:
 //   subtract         — 0 = add, 1 = subtract
@@ -35,7 +35,7 @@ module fixed_point_add_subtract
     // Parameter(s)                             // Descriptions
     //------------------------------------------//----------------------------------------
     parameter int    D   = 32,                  // Datapath width in bits
-    parameter TOP = "ripple_carry_add"     // Adder architecture selector
+    parameter TOP = "block_carry_look_ahead_add" // Adder architecture selector (fastest per synth)
 )  (//----------------------------------//-----------------------------------------------
     // Controls                         // Direction, Size & Descriptions
     //----------------------------------//-----------------------------------------------
