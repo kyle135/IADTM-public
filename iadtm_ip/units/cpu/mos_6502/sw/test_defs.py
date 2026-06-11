@@ -806,4 +806,111 @@ TESTS: list[TestCase] = [
         ]))],
         check_addr=0x0121, check_val=0x81,
     ),
+
+    # ------------------------------------------------------------------
+    # CPX / CPY (OI-1 closed)
+    # ------------------------------------------------------------------
+    TestCase(
+        name="cpx_equal",
+        description="CPX sets Z=1 when X == operand; BEQ branches",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x42,        # LDA #$42
+            0xAA,              # TAX        (X = $42)
+            0xE0, 0x42,        # CPX #$42   (X == operand, Z=1)
+            0xF0, 0x02,        # BEQ +$02   (taken)
+            0xA9, 0x00,        # LDA #$00   (skipped)
+            0xA9, 0x55,        # LDA #$55
+            0x8D, 0x22, 0x01,  # STA $0122
+        ]))],
+        check_addr=0x0122, check_val=0x55,
+    ),
+
+    TestCase(
+        name="cpy_equal",
+        description="CPY sets Z=1 when Y == operand; BEQ branches",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x77,        # LDA #$77
+            0xA8,              # TAY        (Y = $77)
+            0xC0, 0x77,        # CPY #$77   (Y == operand, Z=1)
+            0xF0, 0x02,        # BEQ +$02   (taken)
+            0xA9, 0x00,        # LDA #$00   (skipped)
+            0xA9, 0x66,        # LDA #$66
+            0x8D, 0x23, 0x01,  # STA $0123
+        ]))],
+        check_addr=0x0123, check_val=0x66,
+    ),
+
+    TestCase(
+        name="cpx_carry",
+        description="CPX sets C=1 when X > operand; BCS branches",
+        blocks=[MemBlock(0xFFFC, bytes([
+            0xA9, 0x10,        # LDA #$10
+            0xAA,              # TAX        (X = $10)
+            0xE0, 0x05,        # CPX #$05   (X > operand, C=1)
+            0xB0, 0x02,        # BCS +$02   (taken)
+            0xA9, 0x00,        # LDA #$00   (skipped)
+            0xA9, 0x88,        # LDA #$88
+            0x8D, 0x24, 0x01,  # STA $0124
+        ]))],
+        check_addr=0x0124, check_val=0x88,
+    ),
+
+    # ------------------------------------------------------------------
+    # Memory RMW: ASL zp / LSR zp / INC zp / DEC zp (OI-2 closed)
+    # ------------------------------------------------------------------
+    TestCase(
+        name="asl_zp",
+        description="ASL zp shifts zero-page byte left one bit",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x06, 0x40,        # ASL $40
+                0xA5, 0x40,        # LDA $40    (read result back)
+                0x8D, 0x25, 0x01,  # STA $0125
+            ])),
+            MemBlock(0x0040, bytes([0x21])),  # mem[$40] = $21 → ASL → $42
+        ],
+        check_addr=0x0125, check_val=0x42,
+    ),
+
+    TestCase(
+        name="lsr_zp",
+        description="LSR zp shifts zero-page byte right one bit",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0x46, 0x41,        # LSR $41
+                0xA5, 0x41,        # LDA $41
+                0x8D, 0x26, 0x01,  # STA $0126
+            ])),
+            MemBlock(0x0041, bytes([0x82])),  # $82 → LSR → $41
+        ],
+        check_addr=0x0126, check_val=0x41,
+    ),
+
+    TestCase(
+        name="inc_zp",
+        description="INC zp increments zero-page memory byte",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xE6, 0x42,        # INC $42
+                0xA5, 0x42,        # LDA $42
+                0x8D, 0x27, 0x01,  # STA $0127
+            ])),
+            MemBlock(0x0042, bytes([0x0F])),  # $0F + 1 = $10
+        ],
+        check_addr=0x0127, check_val=0x10,
+    ),
+
+    TestCase(
+        name="dec_zp",
+        description="DEC zp decrements zero-page memory byte",
+        blocks=[
+            MemBlock(0xFFFC, bytes([
+                0xC6, 0x43,        # DEC $43
+                0xA5, 0x43,        # LDA $43
+                0x8D, 0x28, 0x01,  # STA $0128
+            ])),
+            MemBlock(0x0043, bytes([0x05])),  # $05 - 1 = $04
+        ],
+        check_addr=0x0128, check_val=0x04,
+    ),
 ]
