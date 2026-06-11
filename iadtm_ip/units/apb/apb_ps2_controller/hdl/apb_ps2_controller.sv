@@ -67,6 +67,7 @@ module apb_ps2_controller
     logic         c_frame_start_ok;
     logic         c_frame_stop_ok;
     logic         c_frame_parity_ok;
+    logic [5:0]   w_reg_addr;
 
     logic         r_irq_enable;
     logic         r_irq_pending;
@@ -93,6 +94,7 @@ module apb_ps2_controller
     assign w_access_phase = w_selected & i_penable;
     assign w_apb_write_en = w_access_phase & i_pwrite;
     assign w_apb_read_en  = w_access_phase & ~i_pwrite;
+    assign w_reg_addr     = i_paddr[5:0];
     assign w_ps2_fall     = r_ps2_clk_sync_d & ~r_ps2_clk_sync;
 
     assign o_irq = r_irq_enable & r_irq_pending;
@@ -106,7 +108,7 @@ module apb_ps2_controller
         o_prdata  = '0;
 
         if (w_selected) begin
-            unique case (i_paddr)
+            unique case (w_reg_addr)
                 ADDR_DATA: begin
                     o_prdata[7:0] = r_rx_data;
                 end
@@ -173,7 +175,7 @@ module apb_ps2_controller
             r_ps2_bit_count    <= 4'd0;
         end
         else begin
-            if (w_apb_write_en && (i_paddr == ADDR_CONTROL)) begin
+            if (w_apb_write_en && (w_reg_addr == ADDR_CONTROL[5:0])) begin
                 r_irq_enable <= i_pwdata[0];
 
                 if (i_pwdata[1]) begin
@@ -189,7 +191,7 @@ module apb_ps2_controller
                 end
             end
 
-            if (w_apb_read_en && (i_paddr == ADDR_DATA)) begin
+            if (w_apb_read_en && (w_reg_addr == ADDR_DATA[5:0])) begin
                 r_rx_valid    <= 1'b0;
                 r_irq_pending <= 1'b0;
             end
