@@ -58,8 +58,8 @@ module newton_raphson_divide
     //-------------------------------------------------------------------------
     wire signed [D-1:0] abs_dividend;
     wire signed [D-1:0] abs_divisor;
-    wire [D-1:0]        u_quotient;
-    wire [D-1:0]        u_remainder;
+    logic [D-1:0]        u_quotient;
+    logic [D-1:0]        u_remainder;
     wire                dividend_sign;
     wire                divisor_sign;
     wire                quotient_sign;
@@ -79,7 +79,7 @@ module newton_raphson_divide
         integer           iter, shift_amt;
         reg signed [2*D-1:0] temp_quo, temp_rem;
         
-        divisor_u = divisor;
+        divisor_u = abs_divisor;
 
         // Step 1: Normalization - shift divisor into [0.5, 1.0) range
         shift_amt = 0;
@@ -105,11 +105,11 @@ module newton_raphson_divide
         end
 
         // Step 4: Denormalization and final quotient
-        temp_quo = dividend * x;
+        temp_quo = abs_dividend * x;
         u_quotient = temp_quo >> D;
 
         // Step 5: Remainder = dividend - quotient * divisor
-        temp_rem = dividend - (u_quotient * divisor);
+        temp_rem = abs_dividend - (u_quotient * abs_divisor);
         u_remainder = temp_rem[D-1:0];
     end
 
