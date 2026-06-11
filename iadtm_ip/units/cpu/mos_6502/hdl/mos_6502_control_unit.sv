@@ -300,7 +300,9 @@ module mos_6502_control_unit
                     o_we_p      = i_m2;
                 end else if (i_is_store) begin
                     o_mem_write = i_m2;
-                end else if ((i_opcode == 8'h18) || (i_opcode == 8'h38) || (i_opcode == 8'hB8)) begin
+                end else if ((i_opcode == 8'h18) || (i_opcode == 8'h38) || (i_opcode == 8'h58) ||
+                             (i_opcode == 8'h78) || (i_opcode == 8'hB8) || (i_opcode == 8'hD8) ||
+                             (i_opcode == 8'hF8)) begin
                     o_we_p = 1'b1;
                 end else if (i_addr_mode == AM_IMMEDIATE) begin
                     o_we_a = (i_dec_alu_op != 4'h7);
