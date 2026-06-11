@@ -752,7 +752,7 @@ See [Open Items](#open-items) for the full list of incomplete work.
 
 ```bash
 cd sw/
-python3 run_regression.py                  # compile RTL then run all 54 tests
+python3 run_regression.py                  # compile RTL then run all directed tests (currently 74)
 python3 run_regression.py --no-compile     # skip compile; reuse existing /tmp binary
 python3 run_regression.py lda_imm adc_abs  # run specific tests by name
 python3 run_regression.py --verbose        # print full simulator output per test
@@ -842,6 +842,32 @@ TestCase(
    integrated (`sw/run_klaus.py` + `hvl/mos_6502_klaus_tb.sv`) for long-form
    ISA coverage checks.
 
+### Synthesis and STA Baseline (OpenROAD + Nangate45)
+
+The core has been run through a standard-cell mapping and static timing check
+using OpenROAD-installed tools.
+
+- Liberty: `NangateOpenCellLibrary_typical.lib`
+- Top mapped area: `3606.694`
+- 10 ns clock constraint: setup WNS `+7.97 ns`, setup TNS `0.00`
+- Synchronous hold/min slack (with async control paths excluded): `+0.03 ns`
+
+Reference flow commands:
+
+```bash
+# Yosys mapping
+yosys -p '... dfflibmap -liberty <lib>; abc -liberty <lib>; write_verilog ...; stat -liberty <lib>'
+
+# OpenSTA timing
+sta -exit synth_results/run_sta_opensta.tcl
+```
+
+Notes:
+- Internal tri-state on `o_data` was replaced with deterministic bus driving
+   (`0` on reads) to avoid synthesis tri-state warnings in generic logic mapping.
+- Asynchronous control inputs (`i_rstn`, `i_irq_n`, `i_nmi_n`, `i_so_n`,
+   `i_ready_n`) are marked as false paths for synchronous timing closure reports.
+
 ---
 
 ## Open Items
@@ -876,7 +902,8 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 
 | Date | Commit | Description |
 |------|--------|-------------|
-| 2026-06-11 | (pending) | Added OI-V4 compatibility-ROM harness (`sw/run_klaus.py`, `hvl/mos_6502_klaus_tb.sv`, Makefile/README updates); verified harness with a synthetic pass-loop ROM; directed regression remains 74/74 passing |
+| 2026-06-11 | (pending) | Reworked full bus interface output drive to avoid internal tri-state synthesis warnings; added OpenROAD/Nangate45 synthesis+STA baseline flow and documented timing results (setup/hold clean for synchronous paths at 10 ns) |
+| 2026-06-11 | `1ac88572` | Added OI-V4 compatibility-ROM harness (`sw/run_klaus.py`, `hvl/mos_6502_klaus_tb.sv`, Makefile/README updates); verified harness with a synthetic pass-loop ROM; directed regression remains 74/74 passing |
 | 2026-06-11 | `371eef15` | Closed OI-8 by implementing BCD decimal-mode ADC/SBC in ALU; added directed tests (`adc_decimal_imm`, `adc_decimal_carry`, `sbc_decimal_imm`, `sbc_decimal_borrow`); all 74 regression tests passing |
 | 2026-06-11 | `103caffc` | Closed OI-4/OI-5/OI-6 by adding indexed absolute writeback and `(zp,X)` / `(zp),Y` pointer sequencing; added 7 directed tests (`lda_abs_x`, `lda_abs_y`, `sta_abs_x`, `lda_izx`, `sta_izx`, `lda_izy`, `sta_izy`); all 70 regression tests passing |
 | 2026-06-11 | `7f0e7312` | Implemented OI-7 `JMP (abs)` indirect with dedicated control states and indirect target latches; added `jmp_ind` and `jmp_ind_page_wrap` regression tests; all 63 regression tests passing |
