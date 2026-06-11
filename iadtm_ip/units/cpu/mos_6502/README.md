@@ -855,7 +855,6 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 | OI-4 | Indexed addressing writeback — `zp+X`, `abs+X`, `abs+Y` etc. | Address calc exists; S_WRITEBACK path not extended for these modes |
 | OI-5 | Indexed indirect `(zp,X)` | Two-cycle pointer fetch not wired |
 | OI-6 | Indirect indexed `(zp),Y` | Two-cycle pointer fetch not wired |
-| OI-7 | `JMP (abs)` indirect | Jump-target path exists; indirect memory read not wired |
 | OI-8 | Decimal-mode ADC/SBC | D flag is stored and pushed/pulled correctly; BCD arithmetic not implemented |
 | OI-9 | Undocumented opcodes | Out of scope unless a specific use-case requires them |
 
@@ -865,7 +864,7 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 |---|------|-------|
 | OI-V1 | `BIT zp/abs` directed test | Instruction wired; N, V, Z flag path needs a regression test |
 | OI-V3 | LDX/LDY abs, LDA/ADC with indexed modes | Writeback path blocked on OI-4 |
-| OI-V4 | Klaus Dormann 6502 functional test ROM | Long-form ISA compatibility check; requires most OI-4 through OI-8 to be closed first |
+| OI-V4 | Klaus Dormann 6502 functional test ROM | Long-form ISA compatibility check; requires most OI-4 through OI-6 and OI-8 to be closed first |
 
 ### Design Quality
 
@@ -881,6 +880,7 @@ Items are removed when closed and recorded in [Revision History](#revision-histo
 
 | Date | Commit | Description |
 |------|--------|-------------|
+| 2026-06-11 | (pending) | Implemented OI-7 `JMP (abs)` indirect with dedicated control states and indirect target latches; added `jmp_ind` and `jmp_ind_page_wrap` regression tests; all 63 regression tests passing |
 | 2026-06-11 | (pending) | Integrated fixed-point math library (adder, shifter); implemented CPX/CPY/ASL/LSR/ROL/ROR/INC/DEC with memory RMW support; fixed STA/STX/STY store paths; all 61 regression tests passing |
 | 2026-06-11 | `e38b4c` | Expanded README into full architecture and learning guide (1057 lines) |
 | 2026-06-11 | `ac0e9a` | Fixed memory load writeback (S_WRITEBACK path); added ASL/LSR/ROL/ROR A; created README; 54 tests |
