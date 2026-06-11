@@ -198,6 +198,65 @@ module top_tb;
     logic seen_apb_write_1081;
     logic seen_led_fetch_low;
     logic seen_led_periph_low;
+    logic seen_ps2_irq;
+    logic seen_ps2_rx_valid;
+    logic seen_uart_rx_valid;
+
+    task automatic ps2_send_bit(input logic b);
+        begin
+            ps_data = b;
+            #60ns;
+            ps_clock = 1'b0;
+            #60ns;
+            ps_clock = 1'b1;
+            #60ns;
+        end
+    endtask
+
+    task automatic ps2_send_byte(
+        input logic [7:0] data,
+        input logic       force_bad_parity = 1'b0,
+        input logic       force_bad_stop = 1'b0
+    );
+        logic parity;
+        int bit_idx;
+        begin
+            parity = ~(^data);
+            if (force_bad_parity)
+                parity = ~parity;
+
+            ps2_send_bit(1'b0);
+
+            for (bit_idx = 0; bit_idx < 8; bit_idx++)
+                ps2_send_bit(data[bit_idx]);
+
+            ps2_send_bit(parity);
+            ps2_send_bit(force_bad_stop ? 1'b0 : 1'b1);
+
+            ps_clock = 1'b1;
+            ps_data  = 1'b1;
+            #100ns;
+        end
+    endtask
+
+    task automatic uart_send_byte(input logic [7:0] data);
+        localparam int UART_BIT_TIME_NS = 104_167;
+        int bit_idx;
+        begin
+            uart_rxd = 1'b1;
+            #(UART_BIT_TIME_NS);
+            uart_rxd = 1'b0;
+            #(UART_BIT_TIME_NS);
+
+            for (bit_idx = 0; bit_idx < 8; bit_idx++) begin
+                uart_rxd = data[bit_idx];
+                #(UART_BIT_TIME_NS);
+            end
+
+            uart_rxd = 1'b1;
+            #(UART_BIT_TIME_NS);
+        end
+    endtask
 
     always_ff @(posedge dut.w_cpu_clk or negedge rst_n) begin : SMOKE_MONITOR
         if (!rst_n) begin
@@ -207,6 +266,9 @@ module top_tb;
             seen_apb_write_1081 <= 1'b0;
             seen_led_fetch_low <= 1'b0;
             seen_led_periph_low <= 1'b0;
+            seen_ps2_irq <= 1'b0;
+            seen_ps2_rx_valid <= 1'b0;
+            seen_uart_rx_valid <= 1'b0;
         end
         else begin
             if (dut.w_cpu_6502_rd_wr_n && (dut.w_cpu_6502_adr == 16'hFFFC))
@@ -230,6 +292,15 @@ module top_tb;
 
             if (!leds[3])
                 seen_led_periph_low <= 1'b1;
+
+            if (dut.w_periph_irq[0])
+                seen_ps2_irq <= 1'b1;
+
+            if (dut.u_apb_peripherals.u_apb_ps2.r_rx_valid)
+                seen_ps2_rx_valid <= 1'b1;
+
+            if (dut.u_apb_peripherals.u_apb_uart.r_rx_valid)
+                seen_uart_rx_valid <= 1'b1;
         end
     end : SMOKE_MONITOR
 
@@ -268,6 +339,38 @@ module top_tb;
                        seen_vec_fffc, seen_vec_fffd, seen_apb_write_1080, seen_apb_write_1081,
                        seen_led_fetch_low, seen_led_periph_low);
             end
+
+            force dut.u_apb_peripherals.u_apb_ps2.r_irq_enable = 1'b1;
+
+            uart_send_byte(8'hA5);
+            repeat (5000) @(posedge dut.w_cpu_clk);
+
+            if (!dut.u_apb_peripherals.u_apb_uart.r_rx_valid)
+                $fatal(1, "UART smoke timed out: rx_valid never asserted");
+
+            if (dut.u_apb_peripherals.u_apb_uart.r_rx_data !== 8'hA5)
+                $fatal(1, "UART smoke mismatch: expected 0xA5 got 0x%02h", dut.u_apb_peripherals.u_apb_uart.r_rx_data);
+
+            seen_uart_rx_valid = 1'b1;
+            $display("PASS: UART smoke complete (rx_valid, data)");
+            $display("INFO: seen UART_RX_VALID=%0b RX_DATA=0x%02h",
+                     seen_uart_rx_valid, dut.u_apb_peripherals.u_apb_uart.r_rx_data);
+
+            ps2_send_byte(8'h5A, 1'b0, 1'b0);
+            repeat (200) @(posedge dut.w_cpu_clk);
+
+            if (!dut.u_apb_peripherals.u_apb_ps2.r_rx_valid)
+                $fatal(1, "PS/2 smoke timed out: rx_valid never asserted");
+
+            if (dut.u_apb_peripherals.u_apb_ps2.r_rx_data !== 8'h5A)
+                $fatal(1, "PS/2 smoke mismatch: expected 0x5A got 0x%02h", dut.u_apb_peripherals.u_apb_ps2.r_rx_data);
+
+            if (!dut.w_periph_irq[0])
+                $fatal(1, "PS/2 smoke mismatch: IRQ did not assert");
+
+            $display("PASS: PS/2 smoke complete (rx_valid, data, irq)");
+            $display("INFO: seen PS2_IRQ=%0b PS2_RX_VALID=%0b RX_DATA=0x%02h",
+                     seen_ps2_irq, seen_ps2_rx_valid, dut.u_apb_peripherals.u_apb_ps2.r_rx_data);
 
             #100;
             $finish;
