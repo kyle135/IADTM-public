@@ -167,6 +167,12 @@ module mos_6502
     logic [D-1:0] w_sp_next;
     logic [A-1:0] w_branch_target;
     logic         w_branch_taken;
+    logic         w_abs_x_mode;
+    logic         w_abs_y_mode;
+    logic         w_izx_mode;
+    logic         w_izy_mode;
+    logic         w_use_indexed_eff;
+    logic [A-1:0] w_eff_addr_final;
 
     // For RMW instructions (S_RMW_EXECUTE=23) the ALU operand is the bus data just read.
     // For CPX/CPY the compare source is X or Y, not the accumulator.
@@ -195,6 +201,27 @@ module mos_6502
     assign w_is_rts       = (w_ir_opcode == 8'h60);
     assign w_is_brk       = (w_ir_opcode == 8'h00);
     assign w_is_rti       = (w_ir_opcode == 8'h40);
+    assign w_abs_x_mode   = (w_ir_opcode == 8'h1E) || (w_ir_opcode == 8'h3E) || (w_ir_opcode == 8'h5E) ||
+                            (w_ir_opcode == 8'h7D) || (w_ir_opcode == 8'h9D) || (w_ir_opcode == 8'hBC) ||
+                            (w_ir_opcode == 8'hBD) || (w_ir_opcode == 8'hDD) || (w_ir_opcode == 8'hFE);
+    assign w_abs_y_mode   = (w_ir_opcode == 8'h19) || (w_ir_opcode == 8'h39) || (w_ir_opcode == 8'h59) ||
+                            (w_ir_opcode == 8'h79) || (w_ir_opcode == 8'h99) || (w_ir_opcode == 8'hB9) ||
+                            (w_ir_opcode == 8'hBE) || (w_ir_opcode == 8'hD9) || (w_ir_opcode == 8'hF9);
+    assign w_izx_mode     = (w_ir_opcode == 8'h01) || (w_ir_opcode == 8'h21) || (w_ir_opcode == 8'h41) ||
+                            (w_ir_opcode == 8'h61) || (w_ir_opcode == 8'h81) || (w_ir_opcode == 8'hA1) ||
+                            (w_ir_opcode == 8'hC1) || (w_ir_opcode == 8'hE1);
+    assign w_izy_mode     = (w_ir_opcode == 8'h11) || (w_ir_opcode == 8'h31) || (w_ir_opcode == 8'h51) ||
+                            (w_ir_opcode == 8'h71) || (w_ir_opcode == 8'h91) || (w_ir_opcode == 8'hB1) ||
+                            (w_ir_opcode == 8'hD1) || (w_ir_opcode == 8'hF1);
+    // Only apply indexed/indirect final addressing in execute/read/writeback phases;
+    // operand-fetch phases must keep using PC-driven addressing.
+    assign w_use_indexed_eff = (w_ctrl_state == 5'd5) || (w_ctrl_state == 5'd6) ||
+                               (w_ctrl_state == 5'd23) || (w_ctrl_state == 5'd24) ||
+                               (w_ctrl_state == 5'd30);
+    assign w_eff_addr_final = (w_use_indexed_eff && (w_izx_mode || w_izy_mode)) ? ({r_ind_hi_q, r_ind_lo_q} + (w_izy_mode ? A'(w_reg_y_q) : A'(16'd0)))
+                            : (w_use_indexed_eff && (w_dec_addr_mode == 3'd7) && w_abs_x_mode) ? ({r_op_hi_q, r_op_lo_q} + A'(w_reg_x_q))
+                            : (w_use_indexed_eff && (w_dec_addr_mode == 3'd7) && w_abs_y_mode) ? ({r_op_hi_q, r_op_lo_q} + A'(w_reg_y_q))
+                            : w_eff_addr;
     assign w_flag_source  = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
     assign w_reg_a_d      = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
     assign w_is_clc       = (w_ir_opcode == 8'h18);
@@ -206,9 +233,9 @@ module mos_6502
     assign w_is_sed       = (w_ir_opcode == 8'hF8);
     assign w_is_status_ctl = w_is_clc || w_is_sec || w_is_clv || w_is_cli ||
                              w_is_sei || w_is_cld || w_is_sed;
-    assign w_pc_next      = ((w_ctrl_state == 5'd5) && w_dec_is_jump) ? w_eff_addr
+    assign w_pc_next      = ((w_ctrl_state == 5'd5) && w_dec_is_jump) ? w_eff_addr_final
                            : ((w_ctrl_state == 5'd6) && w_dec_is_branch) ? (w_branch_taken ? w_branch_target : w_pc_q)
-                           : (w_ctrl_state == 5'd9)  ? w_eff_addr
+                           : (w_ctrl_state == 5'd9)  ? w_eff_addr_final
                            : (w_ctrl_state == 5'd12) ? w_pc_return
                            : (w_ctrl_state == 5'd18) ? {r_op_hi_q, r_op_lo_q}
                            : (w_ctrl_state == 5'd22) ? {r_op_hi_q, r_op_lo_q}
@@ -237,7 +264,13 @@ module mos_6502
                             ? {r_op_hi_q, r_op_lo_q}
                             : (w_ctrl_state == 5'd26)
                             ? {r_op_hi_q, (r_op_lo_q + D'(8'd1))}
-                            : w_eff_addr;
+                            : (w_ctrl_state == 5'd28)
+                            ? (w_izx_mode ? {8'h00, (r_op_lo_q + w_reg_x_q)}
+                                          : {8'h00, r_op_lo_q})
+                            : (w_ctrl_state == 5'd29)
+                            ? (w_izx_mode ? {8'h00, (r_op_lo_q + w_reg_x_q + D'(8'd1))}
+                                          : {8'h00, (r_op_lo_q + D'(8'd1))})
+                            : w_eff_addr_final;
     assign w_bus_wdata    = ((w_ctrl_state == 5'd5) && w_is_php)
                             ? (w_reg_p_q | 8'h30)
                             : ((w_ctrl_state == 5'd5) && w_is_pha)
