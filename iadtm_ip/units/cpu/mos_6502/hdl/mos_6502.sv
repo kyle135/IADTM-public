@@ -94,6 +94,11 @@ module mos_6502
     logic         w_is_clc;
     logic         w_is_sec;
     logic         w_is_clv;
+    logic         w_is_cli;
+    logic         w_is_sei;
+    logic         w_is_cld;
+    logic         w_is_sed;
+    logic         w_is_status_ctl;
 
     logic [A-1:0] w_eff_addr;
     logic [D-1:0] w_bus_rdata;
@@ -135,6 +140,12 @@ module mos_6502
     assign w_is_clc       = (w_ir_opcode == 8'h18);
     assign w_is_sec       = (w_ir_opcode == 8'h38);
     assign w_is_clv       = (w_ir_opcode == 8'hB8);
+    assign w_is_cli       = (w_ir_opcode == 8'h58);
+    assign w_is_sei       = (w_ir_opcode == 8'h78);
+    assign w_is_cld       = (w_ir_opcode == 8'hD8);
+    assign w_is_sed       = (w_ir_opcode == 8'hF8);
+    assign w_is_status_ctl = w_is_clc || w_is_sec || w_is_clv || w_is_cli ||
+                             w_is_sei || w_is_cld || w_is_sed;
     assign w_pc_next      = ((w_ctrl_state == 5'd5) && w_dec_is_jump) ? w_eff_addr
                            : ((w_ctrl_state == 5'd6) && w_dec_is_branch) ? (w_branch_taken ? w_branch_target : w_pc_q)
                            : (w_ctrl_state == 5'd9)  ? w_eff_addr
@@ -229,6 +240,21 @@ module mos_6502
 
         if (w_is_clv)
             w_p_next_carry[6] = 1'b0;
+
+        if (w_is_cli)
+            w_p_next_carry[2] = 1'b0;
+        else if (w_is_sei)
+            w_p_next_carry[2] = 1'b1;
+
+        if (w_is_cld)
+            w_p_next_carry[3] = 1'b0;
+        else if (w_is_sed)
+            w_p_next_carry[3] = 1'b1;
+
+        if (w_is_status_ctl) begin
+            w_p_next_carry[7] = w_reg_p_q[7];
+            w_p_next_carry[1] = w_reg_p_q[1];
+        end
 
         if (w_ctrl_state == 5'd19)
             w_p_next_carry = w_bus_rdata;
