@@ -11,7 +11,8 @@
 //              less-than flags.
 //
 // Parameters:
-//   D — Input width in bits (default 32).
+//   D   — Input width in bits (default 32).
+//   TOP — Comparator architecture selector (default "parallel_prefix").
 //
 // Ports:
 //   a [D-1:0]        — First operand
@@ -28,7 +29,8 @@ module fixed_point_compare
 #(  //----------------------------------//-------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-------------------------------------
-    parameter int D = 32                // Input width in bits
+    parameter int D   = 32,             // Input width in bits
+    parameter TOP = "parallel_prefix"   // Comparator architecture selector
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Descriptions
     //--------------------- -------------//-------------------------------------
@@ -66,7 +68,8 @@ module fixed_point_compare
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
-        .D              ( D                 )) // Input width in bits
+        .D              ( D                 ), // Input width in bits
+        .TOP            ( TOP               )) // Architecture selector
     u_Compare                                  //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Inputs                              // Direction, Size & Descriptions

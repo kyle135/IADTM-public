@@ -18,4 +18,27 @@ clean:
 iverilog_all: .iverilog.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
-.PHONY: clean iverilog_all xilinx_all questa_all
+
+#------------------------------------------------------------------------------
+# Standalone (non-UVM) simulation — no external library dependencies.
+# subtraction_compare instantiates block_carry_look_ahead_add, so the adder
+# HDL files are included in the compile list.
+#------------------------------------------------------------------------------
+ADD_HDL := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../add/hdl)
+
+SIM_HDL_FILES := \
+	$(ADD_HDL)/block_carry_look_ahead_add.sv \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/behavioral_compare.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/subtraction_compare.sv) \
+	$(abspath $(THIS_MAKEFILE_DIRECTORY)/hdl/parallel_prefix_compare.sv)
+
+SIM_TB_FILE := $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/compare_sim_tb.sv)
+SIM_VVP     := compare_sim_tb.vvp
+
+sim: $(SIM_VVP)
+	$(VVP) -n $(SIM_VVP)
+
+$(SIM_VVP): $(SIM_HDL_FILES) $(SIM_TB_FILE)
+	$(IVERILOG) -g2012 -Wall -s compare_sim_tb -o $@ $(SIM_HDL_FILES) $(SIM_TB_FILE)
+
+.PHONY: clean iverilog_all xilinx_all questa_all sim
