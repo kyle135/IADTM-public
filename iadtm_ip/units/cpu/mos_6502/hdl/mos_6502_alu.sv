@@ -26,6 +26,7 @@ module mos_6502_alu
     input  logic [D-1:0] i_a,                   // ALU input A
     input  logic [D-1:0] i_b,                   // ALU input B
     input  logic         i_carry,               // Carry-in / borrow-not
+    input  logic         i_decimal,             // Decimal mode (BCD) enable for ADC/SBC
     input  logic [3:0]   i_op,                  // ALU operation selector
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
@@ -72,6 +73,11 @@ module mos_6502_alu
 
     wire [D-1:0] w_asl_result;
     wire [D-1:0] w_lsr_result;
+
+    logic [D-1:0] w_add_decimal_result;
+    logic [D-1:0] w_sub_decimal_result;
+    logic         w_add_decimal_co;
+    logic         w_sub_decimal_co;
 
     // -----------------------------------------------------------------------
     // fixed_point_add_subtract: ADD  (subtract=0, ci=i_carry)
@@ -185,6 +191,50 @@ module mos_6502_alu
     );
 
     // -----------------------------------------------------------------------
+    // Decimal (BCD) adjust path for ADC/SBC
+    // -----------------------------------------------------------------------
+    always @* begin : DECIMAL_COMB
+        logic [4:0] l_add;
+        logic [4:0] l_add_adj;
+        logic [4:0] h_add;
+        logic [4:0] h_add_adj;
+
+        logic signed [5:0] l_sub;
+        logic signed [5:0] h_sub;
+        logic              l_sub_borrow;
+        logic              h_sub_borrow;
+
+        l_add = {1'b0, i_a[3:0]} + {1'b0, i_b[3:0]} + {4'b0000, i_carry};
+        l_add_adj = (l_add > 5'd9) ? (l_add + 5'd6) : l_add;
+        h_add = {1'b0, i_a[7:4]} + {1'b0, i_b[7:4]} + {4'b0000, l_add_adj[4]};
+        h_add_adj = (h_add > 5'd9) ? (h_add + 5'd6) : h_add;
+
+        w_add_decimal_result = {h_add_adj[3:0], l_add_adj[3:0]};
+        w_add_decimal_co = h_add_adj[4];
+
+        l_sub = $signed({1'b0, i_a[3:0]}) - $signed({1'b0, i_b[3:0]}) -
+                $signed({5'd0, ~i_carry});
+        if (l_sub < 0) begin
+            l_sub = l_sub - 6;
+            l_sub_borrow = 1'b1;
+        end else begin
+            l_sub_borrow = 1'b0;
+        end
+
+        h_sub = $signed({1'b0, i_a[7:4]}) - $signed({1'b0, i_b[7:4]}) -
+                $signed({5'd0, l_sub_borrow});
+        if (h_sub < 0) begin
+            h_sub = h_sub - 6;
+            h_sub_borrow = 1'b1;
+        end else begin
+            h_sub_borrow = 1'b0;
+        end
+
+        w_sub_decimal_result = {h_sub[3:0], l_sub[3:0]};
+        w_sub_decimal_co = ~h_sub_borrow;
+    end : DECIMAL_COMB
+
+    // -----------------------------------------------------------------------
     // Result mux
     // -----------------------------------------------------------------------
     always @* begin : ALU_COMB
@@ -198,14 +248,14 @@ module mos_6502_alu
             end
 
             OP_ADD: begin
-                o_y = w_add_result;
-                o_c = w_add_co;
+                o_y = i_decimal ? w_add_decimal_result : w_add_result;
+                o_c = i_decimal ? w_add_decimal_co     : w_add_co;
                 o_v = (~(i_a[D-1] ^ i_b[D-1])) & (i_a[D-1] ^ w_add_result[D-1]);
             end
 
             OP_SUB: begin
-                o_y = w_sub_result;
-                o_c = w_sub_co;
+                o_y = i_decimal ? w_sub_decimal_result : w_sub_result;
+                o_c = i_decimal ? w_sub_decimal_co     : w_sub_co;
                 o_v = (i_a[D-1] ^ i_b[D-1]) & (i_a[D-1] ^ w_sub_result[D-1]);
             end
 
