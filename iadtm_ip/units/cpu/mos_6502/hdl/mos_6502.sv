@@ -93,6 +93,7 @@ module mos_6502
     logic         w_alu_v;
     logic         w_is_clc;
     logic         w_is_sec;
+    logic         w_is_clv;
 
     logic [A-1:0] w_eff_addr;
     logic [D-1:0] w_bus_rdata;
@@ -133,6 +134,7 @@ module mos_6502
     assign w_reg_a_d      = w_is_pla ? w_bus_rdata : w_alu_y;
     assign w_is_clc       = (w_ir_opcode == 8'h18);
     assign w_is_sec       = (w_ir_opcode == 8'h38);
+    assign w_is_clv       = (w_ir_opcode == 8'hB8);
     assign w_pc_next      = ((w_ctrl_state == 5'd5) && w_dec_is_jump) ? w_eff_addr
                            : ((w_ctrl_state == 5'd6) && w_dec_is_branch) ? (w_branch_taken ? w_branch_target : w_pc_q)
                            : (w_ctrl_state == 5'd9)  ? w_eff_addr
@@ -224,6 +226,9 @@ module mos_6502
             w_p_next_carry[0] = 1'b0;
         else if (w_is_sec)
             w_p_next_carry[0] = 1'b1;
+
+        if (w_is_clv)
+            w_p_next_carry[6] = 1'b0;
 
         if (w_ctrl_state == 5'd19)
             w_p_next_carry = w_bus_rdata;
