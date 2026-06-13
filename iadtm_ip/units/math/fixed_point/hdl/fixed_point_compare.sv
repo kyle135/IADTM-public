@@ -12,7 +12,7 @@
 //
 // Parameters:
 //   D   — Input width in bits (default 32).
-//   TOP — Comparator architecture selector (default "parallel_prefix").
+//   TOP — Comparator architecture selector (default "behavioral").
 //
 // Ports:
 //   a [D-1:0]        — First operand
@@ -30,7 +30,7 @@ module fixed_point_compare
     // Parameters                       // Descriptions
     //----------------------------------//-------------------------------------
     parameter int D   = 32,             // Input width in bits
-    parameter TOP = "parallel_prefix"   // Comparator architecture selector
+    parameter TOP = "behavioral"        // Comparator architecture selector (fastest per Quartus sweep)
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Descriptions
     //--------------------- -------------//-------------------------------------

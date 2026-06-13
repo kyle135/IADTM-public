@@ -16,7 +16,7 @@
 //
 // Parameters:
 //   D   — Operand width in bits (default 32).
-//   TOP — Adder architecture selector (default "block_carry_look_ahead_add").
+//   TOP — Adder architecture selector (default "brent_kung_add").
 //
 // Ports:
 //   subtract         — 0 = add, 1 = subtract
@@ -35,7 +35,7 @@ module fixed_point_add_subtract
     // Parameter(s)                             // Descriptions
     //------------------------------------------//----------------------------------------
     parameter int    D   = 32,                  // Datapath width in bits
-    parameter TOP = "block_carry_look_ahead_add" // Adder architecture selector (fastest per synth)
+    parameter TOP = "brent_kung_add"           // Adder architecture selector (fastest per Quartus sweep)
 )  (//----------------------------------//-----------------------------------------------
     // Controls                         // Direction, Size & Descriptions
     //----------------------------------//-----------------------------------------------
