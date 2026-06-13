@@ -279,28 +279,75 @@ fixed_point/
 └── README.md                                 ← This file
 ```
 
-## Bugs Found & Fixed
+## Quartus Combined Utilization + Timing Snapshot
 
-| # | File | Issue | Fix Applied |
-|---|------|-------|-------------|
-| 1 | `fixed_point_add_subtract.sv` | `.D(32)` hardcoded — wrapper's `D` parameter ignored | Changed to `.D(D)` |
-| 2 | `fixed_point_add_subtract.sv` | `.TOP("ripple_carry_add")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` |
-| 3 | `fixed_point_add_subtract.sv` | `.ci(subtract)` — wrapper's `ci` port unused; external carry ignored | Changed to `.ci(subtract ^ ci)` for proper carry/borrow chaining |
-| 4 | `fixed_point_add_subtract.sv` | Typo: "Paramter" in comment | Corrected to "Parameter" |
-| 5 | `fixed_point_add_subtract.sv` | Missing file header documentation | Added comprehensive header |
-| 6 | `fixed_point_compare.sv` | Typo: "defintions" in comment | Corrected to "definitions" |
-| 7 | `fixed_point_compare.sv` | Missing file header documentation | Added comprehensive header |
-| 8 | `fixed_point_count_leading_ones.sv` | Output comment said "Count of Leading Zeros" (copy-paste) | Corrected to "Count of Leading Ones" |
-| 9 | `fixed_point_count_leading_ones.sv` | Missing file header documentation | Added comprehensive header |
-| 10 | `fixed_point_count_leading_zeros.sv` | Instance output comment said "Count Leading Ones" | Corrected to "Count Leading Zeros" |
-| 11 | `fixed_point_count_leading_zeros.sv` | Missing file header documentation | Added comprehensive header |
-| 12 | `fixed_point_divide.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` |
-| 13 | `fixed_point_divide.sv` | Missing file header documentation | Added comprehensive header |
-| 14 | `fixed_point_multiply.sv` | No `TOP` parameter exposed (inconsistent with divide/shift_rotate) | Added `TOP` parameter with passthrough |
-| 15 | `fixed_point_multiply.sv` | `.TOP("RTL")` hardcoded on inner instantiation | Changed to `.TOP(TOP)` |
-| 16 | `fixed_point_multiply.sv` | Missing file header documentation | Added comprehensive header |
-| 17 | `fixed_point_shift_rotate.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` |
-| 18 | `fixed_point_shift_rotate.sv` | Missing file header documentation | Added comprehensive header |
+This section combines map-only utilization and virtual-pin timing sweeps,
+organized by operation. FASTEST markings are based on max frequency among
+implementations that reached successful STA. SMALLEST markings are based on
+LE (Map-Only).
+
+### Operation: add_subtract (D=32)
+
+| Implementation | Map-Only Status | LE (Map-Only) | Map | Fit | STA | Max Frequency (MHz) | Note |
+|---|---|---:|---|---|---|---:|---|
+| `ripple_carry_add` | OK | 65 | OK | OK | OK | 77.006 |  |
+| `carry_look_ahead_add` | OK | 64 | OK | OK | OK | 56.035 | SMALLEST (TIE) |
+| `block_carry_look_ahead_add` | OK | 130 | OK | OK | OK | 104.004 |  |
+| `carry_skip_add` | OK | 122 | OK | OK | OK | 66.089 |  |
+| `carry_save_add` | OK | 64 | OK | OK | OK | 77.936 | SMALLEST (TIE) |
+| `carry_select_add` | OK | 146 | OK | OK | OK | 101.564 |  |
+| `kogge_stone_add` | OK | 251 | OK | OK | OK | 105.731 |  |
+| `brent_kung_add` | OK | 137 | OK | OK | OK | 105.787 | FASTEST |
+
+### Operation: compare (D=32)
+
+| Implementation | Map-Only Status | LE (Map-Only) | Map | Fit | STA | Max Frequency (MHz) | Note |
+|---|---|---:|---|---|---|---:|---|
+| `behavioral` | OK | 151 | OK | OK | OK | 110.412 | FASTEST |
+| `subtraction` | OK | 77 | OK | OK | OK | 82.311 |  |
+| `parallel_prefix` | OK | 56 | OK | OK | OK | 109.445 | SMALLEST |
+
+### Operation: count_leading_zeros (D=32)
+
+| Implementation | Map-Only Status | LE (Map-Only) | Map | Fit | STA | Max Frequency (MHz) | Note |
+|---|---|---:|---|---|---|---:|---|
+| `fixed_point_count_leading_zeros` | OK | 70 | OK | OK | OK | 113.779 | FASTEST/SMALLEST (SINGLE IMPLEMENTATION) |
+
+### Operation: count_leading_ones (D=32)
+
+| Implementation | Map-Only Status | LE (Map-Only) | Map | Fit | STA | Max Frequency (MHz) | Note |
+|---|---|---:|---|---|---|---:|---|
+| `fixed_point_count_leading_ones` | OK | 70 | OK | OK | OK | 114.600 | FASTEST/SMALLEST (SINGLE IMPLEMENTATION) |
+
+### Operation: shift_rotate (D=32)
+
+| Implementation | Map-Only Status | LE (Map-Only) | Map | Fit | STA | Max Frequency (MHz) | Note |
+|---|---|---:|---|---|---|---:|---|
+| `fixed_point_shift_rotate` | OK | 708 | OK | OK | OK | 108.814 | FASTEST/SMALLEST (SINGLE IMPLEMENTATION) |
+
+### Operation: divide (D=32)
+
+| Implementation | Map-Only Status | LE (Map-Only) | Map | Fit | STA | Max Frequency (MHz) | Note |
+|---|---|---:|---|---|---|---:|---|
+| `divide` | OK | 2252 | OK | OK | OK | 6.717 | SMALLEST |
+| `restoring_divide` | OK | 3251 | OK | OK | OK | 5.046 |  |
+| `non_restoring_divide` | OK | 3375 | OK | OK | OK | 8.166 |  |
+| `digit_recurrence_divide` | OK | 3534 | OK | OK | OK | 8.345 | FASTEST |
+| `radix4_srt_divide` | OK | 6133 | OK | FAIL | SKIP | NA | FIT FAILED |
+| `goldschmidt_divide` | OK (long-timeout run) | 16978 | OK | FAIL | SKIP | NA | FIT FAILED |
+| `newton_raphson_divide` | OK (long-timeout run) | 19245 | OK | FAIL | SKIP | NA | FIT FAILED |
+
+### Operation: multiply (D=32)
+
+| Implementation | Map-Only Status | LE (Map-Only) | Map | Fit | STA | Max Frequency (MHz) | Note |
+|---|---|---:|---|---|---|---:|---|
+| `behavioral_multiply` | OK | 235 | OK | OK | OK | 67.953 | FASTEST/SMALLEST |
+| `karatsuba_multiplier` | OK | 3915 | OK | OK | OK | 15.199 |  |
+| `array_multiplier` | OK | 4441 | OK | OK | OK | 7.724 |  |
+| `shift_add_multiplier` | OK | 4441 | OK | OK | OK | 7.724 |  |
+| `dadda_multiplier` | OK | 5538 | OK | OK | OK | 25.812 |  |
+| `wallace_multiplier` | OK | 6094 | OK | FAIL | SKIP | NA | FIT FAILED |
+| `booth_multiplier` | OK | 8979 | OK | FAIL | SKIP | NA | FIT FAILED |
 
 ## Build
 
@@ -317,3 +364,26 @@ make simulate TOP=fixed_point_shift_rotate
 ## License
 
 Creative Commons Attribution 4.0 International — Kyle D. Gilsdorf
+
+## Revision History
+
+| # | File | Issue | Fix Applied | Fixed Date | Git Hash |
+|---|------|-------|-------------|------------|----------|
+| 1 | `fixed_point_add_subtract.sv` | `.D(32)` hardcoded — wrapper's `D` parameter ignored | Changed to `.D(D)` | 2026-06-10 | `00ed3dc8` |
+| 2 | `fixed_point_add_subtract.sv` | `.TOP("ripple_carry_add")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-06-10 | `00ed3dc8` |
+| 3 | `fixed_point_add_subtract.sv` | `.ci(subtract)` — wrapper's `ci` port unused; external carry ignored | Changed to `.ci(subtract ^ ci)` for proper carry/borrow chaining | 2026-06-10 | `00ed3dc8` |
+| 4 | `fixed_point_add_subtract.sv` | Typo: "Paramter" in comment | Corrected to "Parameter" | 2026-06-10 | `00ed3dc8` |
+| 5 | `fixed_point_add_subtract.sv` | Missing file header documentation | Added comprehensive header | 2026-06-10 | `00ed3dc8` |
+| 6 | `fixed_point_compare.sv` | Typo: "defintions" in comment | Corrected to "definitions" | 2026-06-10 | `14436224` |
+| 7 | `fixed_point_compare.sv` | Missing file header documentation | Added comprehensive header | 2026-06-10 | `14436224` |
+| 8 | `fixed_point_count_leading_ones.sv` | Output comment said "Count of Leading Zeros" (copy-paste) | Corrected to "Count of Leading Ones" | 2026-05-08 | `addaad13` |
+| 9 | `fixed_point_count_leading_ones.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `addaad13` |
+| 10 | `fixed_point_count_leading_zeros.sv` | Instance output comment said "Count Leading Ones" | Corrected to "Count Leading Zeros" | 2026-05-08 | `addaad13` |
+| 11 | `fixed_point_count_leading_zeros.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `addaad13` |
+| 12 | `fixed_point_divide.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-06-11 | `b623189c` |
+| 13 | `fixed_point_divide.sv` | Missing file header documentation | Added comprehensive header | 2026-06-11 | `b623189c` |
+| 14 | `fixed_point_multiply.sv` | No `TOP` parameter exposed (inconsistent with divide/shift_rotate) | Added `TOP` parameter with passthrough | 2026-06-11 | `b623189c` |
+| 15 | `fixed_point_multiply.sv` | `.TOP("RTL")` hardcoded on inner instantiation | Changed to `.TOP(TOP)` | 2026-06-11 | `b623189c` |
+| 16 | `fixed_point_multiply.sv` | Missing file header documentation | Added comprehensive header | 2026-06-11 | `b623189c` |
+| 17 | `fixed_point_shift_rotate.sv` | `.TOP("RTL")` hardcoded — wrapper's `TOP` parameter ignored | Changed to `.TOP(TOP)` | 2026-05-08 | `addaad13` |
+| 18 | `fixed_point_shift_rotate.sv` | Missing file header documentation | Added comprehensive header | 2026-05-08 | `addaad13` |
