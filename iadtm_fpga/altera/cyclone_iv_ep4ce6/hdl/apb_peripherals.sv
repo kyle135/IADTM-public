@@ -11,6 +11,7 @@
 //
 //  Date:        2026-06-03
 //---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
 `default_nettype none
 module apb_peripherals
 #(  //------------------------------------------//---------------------------------------
@@ -83,6 +84,9 @@ module apb_peripherals
     wire [9:0]             w_vga_r10;
     wire [9:0]             w_vga_g10;
     wire [9:0]             w_vga_b10;
+    wire                   w_unused_vga_sync;
+    wire                   w_unused_vga_blank;
+    wire                   w_unused_vga_clock;
 
     wire                   w_ps2_irq;
     wire                   w_i2c0_irq;
@@ -146,9 +150,9 @@ module apb_peripherals
         .o_vga_b            ( w_vga_b10       ),
         .o_hsync            ( o_vga_hsync     ),
         .o_vsync            ( o_vga_vsync     ),
-        .o_vga_sync         (                 ),
-        .o_vga_blank        (                 ),
-        .o_vga_clock        (                 )
+        .o_vga_sync         ( w_unused_vga_sync ),
+        .o_vga_blank        ( w_unused_vga_blank ),
+        .o_vga_clock        ( w_unused_vga_clock )
     );
 
     apb_ps2_controller #(
