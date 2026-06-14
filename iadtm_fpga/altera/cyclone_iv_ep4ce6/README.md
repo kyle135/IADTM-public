@@ -226,6 +226,11 @@ After generating ROM data, rebuild as usual:
 make bit
 ```
 
+Current NES visual test path:
+
+- `hdl/nes_vga_bg_test.sv` generates a deterministic 640x480 color-bar pattern
+  on VGA to validate raster output plumbing before full PPU rendering.
+
 Reference details for tool usage live in [sw/nes_tools/README.md](sw/nes_tools/README.md).
 
 ## Simulation Notes
@@ -267,3 +272,9 @@ and regenerate as needed.
 	- https://www.intel.com/content/www/us/en/collections/products/fpga/software/downloads.html
 - USB-Blaster Linux permissions discussion:
 	- https://community.intel.com/t5/Intel-Quartus-Prime-Software/Quartus-II-JTAG-Server-Error-Code-89/td-p/162221
+
+## NES Bring-Up Docs
+
+- [doc/NES_TEST_ROMS_AND_PLAN.md](doc/NES_TEST_ROMS_AND_PLAN.md)
+- [doc/NES_BRINGUP_CHECKLIST.md](doc/NES_BRINGUP_CHECKLIST.md)
+- [doc/NES_PPU_PHASE1_PLAN.md](doc/NES_PPU_PHASE1_PLAN.md)
