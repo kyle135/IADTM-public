@@ -6,6 +6,7 @@
 //      Buttons are active-high in i_buttons with bit order:
 //      [0]=A [1]=B [2]=Select [3]=Start [4]=Up [5]=Down [6]=Left [7]=Right
 //---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
 `default_nettype none
 module nes_joypad (
     input  wire       i_clk,
