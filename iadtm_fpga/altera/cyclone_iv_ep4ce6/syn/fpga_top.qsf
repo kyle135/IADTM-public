@@ -23,7 +23,7 @@ set_global_assignment -name SDC_FILE            fpga_top.sdc
 
 # ----- Source files (relative to project dir = syn/) -------------------------
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top_nes.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_fpga_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/apb_peripherals.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_cpu_map.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_ppu_regs.sv
