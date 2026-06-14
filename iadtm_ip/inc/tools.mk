@@ -223,6 +223,10 @@ VERILATOR_EXTRA_SRCS ?= $(C_FILES) $(VERILATOR_UVM_DPI_SRCS)
 # Default keeps smoke runs non-debug for deterministic pass/fail behavior.
 VERILATOR_UVM_SMOKE_USE_GDB ?= 0
 
+# Route known clockless UVM benches through Questa when invoking
+# `verilator_uvm_smoke_stable` to avoid Verilator/UVM_NO_DPI runtime deadlocks.
+VERILATOR_UVM_QUESTA_FALLBACK_UNITS ?= logical unary
+
 #----------------------------------------------------------------------------------------
 # OpenROAD Synthesis Tools
 # Primary synthesis flow: OpenROAD Flow Scripts (ORFS)
@@ -263,6 +267,8 @@ ALL_VERILOG_HVL_FILES   +=
 # `ALL_VERILOG_HDL_INCLUDE` is a legacy alias kept for older filelists that
 # distinguished HDL and HVL include paths.  Concatenate both so a unit that
 # only adds to one still gets a usable +incdir+ list.
+ALL_VERILOG_HVL_DIRS = $(sort $(patsubst %/,%,$(dir $(ALL_VERILOG_HVL_FILES))))
+ALL_VERILOG_INCLUDE += $(ALL_VERILOG_HVL_DIRS)
 VERILOG_INCLUDE   ?= $(ALL_VERILOG_INCLUDE) $(ALL_VERILOG_HDL_INCLUDE)
 VERILOG_HDL_FILES ?= $(ALL_VERILOG_HDL_FILES)
 VERILOG_HVL_FILES ?= $(ALL_VERILOG_HVL_FILES)
@@ -299,7 +305,9 @@ display_tools : clean_global
 	@echo "[OpenROAD Yosys]      $(YOSYS)"
 	@echo "[GTKWave]             $(shell which gtkwave  2>/dev/null)"
 	@echo "[Vivado]              $(shell which vivado   2>/dev/null)"
-	@echo "[QuestaSim]           $(shell which vsim     2>/dev/null)"
+	@echo "[QuestaSim Home]      $(QUESTA_HOME)"
+	@echo "[QuestaSim VSIM]      $(VSIM)"
+	@echo "[QuestaSim VLOG]      $(VLOG)"
 	@echo "[VCS]                 $(VCS)"
 
 display_directories: display_tools
@@ -567,6 +575,9 @@ vcs_gui: .vcs.gui_simulate.timestamp
 iverilog_compile_for_simulation: .iverilog.compile.timestamp
 iverilog_command_line_simulation: .iverilog.simulate.timestamp
 
+# Treat these log signatures as smoke failures even when simulator exits 0.
+VERILATOR_UVM_SMOKE_FAIL_REGEX ?= UVM_FATAL|\[PH_TIMEOUT\]|RUNPHSTIME|SIMULATION FAIL
+
 #----------------------------------------------------------------------------------------
 # Verilator (https://www.veripool.org/verilator/)
 #----------------------------------------------------------------------------------------
@@ -640,6 +651,10 @@ iverilog_command_line_simulation: .iverilog.simulate.timestamp
 			./obj_dir_$(top)/V$(top)_tb \
 				| tee $(top)_verilator_uvm_smoke.log; \
 		fi; \
+		if grep -E -q "$(VERILATOR_UVM_SMOKE_FAIL_REGEX)" $(top)_verilator_uvm_smoke.log; then \
+			echo "[FAIL] $(top): detected UVM smoke failure signature in $(top)_verilator_uvm_smoke.log" 1>&2; \
+			exit 1; \
+		fi; \
 	)
 	touch $@
 
@@ -652,6 +667,11 @@ verilator_uvm_smoke: .verilator.uvm_smoke.timestamp
 # - warn early if fallback compiler likely lacks coroutine support
 verilator_uvm_smoke_stable:
 	@set -e; \
+	if [[ " $(VERILATOR_UVM_QUESTA_FALLBACK_UNITS) " == *" $(UNIT_NAME) "* ]]; then \
+		echo "[INFO] UNIT_NAME=$(UNIT_NAME): using Questa fallback for stable UVM smoke."; \
+		$(MAKE) .questa.simulate.timestamp; \
+		exit $$?; \
+	fi; \
 	run_compile() { \
 		if command -v scl >/dev/null 2>&1; then \
 			CCACHE_DISABLE=1 scl enable gcc-toolset-14 -- $(MAKE) .verilator.compile.timestamp; \
@@ -672,6 +692,10 @@ verilator_uvm_smoke_stable:
 			else \
 				./obj_dir_$$top/V$$top\_tb \
 					| tee $$top\_verilator_uvm_smoke.log; \
+			fi; \
+			if grep -E -q "$(VERILATOR_UVM_SMOKE_FAIL_REGEX)" $$top\_verilator_uvm_smoke.log; then \
+				echo "[FAIL] $$top: detected UVM smoke failure signature in $$top\_verilator_uvm_smoke.log" 1>&2; \
+				return 1; \
 			fi; \
 		done; \
 		touch .verilator.uvm_smoke.timestamp; \
