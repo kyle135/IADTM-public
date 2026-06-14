@@ -1,0 +1,22 @@
+{
+	"system" : {
+		"platform" : "linux64",
+		"os_name" : "AlmaLinux release",
+		"os_version" : ""
+	},
+	"error" : {
+		"executable" : "quartus_sim",
+		"comment" : "not_applicable",
+		"error_message" : "Sorry but Quartus_sim is no more..",
+		"source_file" : "/quartus/tsm/sim/sim_cmd.h",
+		"line" : "118",
+		"stack_trace" : "\t   0x414653: quartus_sim + 0x14653\n\t0x7f1c359fe75b: comp_qexe + 0x1c75b (_Z18qexe_standard_mainP14QEXE_FRAMEWORKPPK22QEXE_OPTION_DEFINITIONiPPKc + 0x888)\n\t   0x403120: quartus_sim + 0x3120 (_Z8sim_mainiPPKc + 0x90)\n\t0x7f1c325b6720: ccl_msg + 0x40720 (_Z15msg_main_threadPv + 0x10)\n\t0x7f1c2f90e02c: ccl_thr + 0x602c (thr_final_wrapper + 0xc)\n\t0x7f1c325b67df: ccl_msg + 0x407df (_Z18msg_thread_wrapperPFPvS_ES_ + 0x62)\n\t0x7f1c2ff7f559: ccl_mem + 0xa559 (_Z18mem_thread_wrapperPFPvS_ES_ + 0x99)\n\t0x7f1c2fd4cf92: ccl_err + 0x8f92 (_Z18err_thread_wrapperPFPvS_ES_ + 0x27)\n\t0x7f1c2f90e3f2: ccl_thr + 0x63f2 (thr_thread_wrapper + 0x15)\n\t0x7f1c325b87e2: ccl_msg + 0x427e2 (_Z12msg_exe_mainiPPKcPFiiS1_E + 0xa3)\n\t0x7f1c2ae39865: c.so.6 + 0x3a865 (__libc_start_main + 0xe5)\n\t   0x402f45: quartus_sim + 0x2f45\n",
+		"subsystem" : "QUARTUS_SIM"
+	},
+	"quartus" : {
+		"quartus_bits" : "64",
+		"version" : "18.0.0",
+		"build" : "614",
+		"edition" : "Standard Edition"
+	}
+}
