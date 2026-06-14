@@ -22,7 +22,11 @@ set_global_assignment -name LAST_QUARTUS_VERSION       "20.1.1 Lite Edition"
 
 # ----- Source files (relative to project dir = syn/) -------------------------
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top_nes.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/apb_peripherals.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_cpu_map.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_ppu_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_joypad.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_program_counter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_instruction_register.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_decoder.sv
