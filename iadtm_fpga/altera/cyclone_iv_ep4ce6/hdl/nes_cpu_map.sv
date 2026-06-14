@@ -20,7 +20,15 @@ module nes_cpu_map (
     input  wire [7:0]  i_joypad1_buttons,
     input  wire [7:0]  i_joypad2_buttons,
     input  wire        i_ppu_vblank,
-    output wire        o_cpu_nmi_n
+    output wire        o_cpu_nmi_n,
+    output logic [7:0] o_ppu_ctrl,
+    output logic [7:0] o_ppu_mask,
+    output logic [7:0] o_ppu_scroll_x,
+    output logic [7:0] o_ppu_scroll_y,
+    output logic [7:0] o_ppu_addr_hi,
+    output logic [7:0] o_ppu_addr_lo,
+    output logic [7:0] o_ppu_data_out,
+    output logic       o_ppu_data_wr
 );
 
     logic [7:0] r_ram [0:2047];
@@ -40,16 +48,8 @@ module nes_cpu_map (
     logic       w_joy1_data;
     logic       w_joy2_data;
 
-    logic [7:0] w_unused_ppu_ctrl;
-    logic [7:0] w_unused_ppu_mask;
     logic [7:0] w_unused_oam_addr;
     logic [7:0] w_unused_oam_data;
-    logic [7:0] w_unused_scroll_x;
-    logic [7:0] w_unused_scroll_y;
-    logic [7:0] w_unused_addr_hi;
-    logic [7:0] w_unused_addr_lo;
-    logic [7:0] w_unused_data_out;
-    logic       w_unused_data_wr;
 
     assign w_cpu_rd = i_cpu_rd_wr_n;
     assign w_cpu_wr = ~i_cpu_rd_wr_n;
@@ -119,16 +119,16 @@ module nes_cpu_map (
         .i_ppu_data_in  (8'h00),
         .o_cpu_rdata    (w_ppu_rdata),
         .o_nmi_n        (o_cpu_nmi_n),
-        .o_ppu_ctrl     (w_unused_ppu_ctrl),
-        .o_ppu_mask     (w_unused_ppu_mask),
+        .o_ppu_ctrl     (o_ppu_ctrl),
+        .o_ppu_mask     (o_ppu_mask),
         .o_oam_addr     (w_unused_oam_addr),
         .o_oam_data     (w_unused_oam_data),
-        .o_ppu_scroll_x (w_unused_scroll_x),
-        .o_ppu_scroll_y (w_unused_scroll_y),
-        .o_ppu_addr_hi  (w_unused_addr_hi),
-        .o_ppu_addr_lo  (w_unused_addr_lo),
-        .o_ppu_data_out (w_unused_data_out),
-        .o_ppu_data_wr  (w_unused_data_wr)
+        .o_ppu_scroll_x (o_ppu_scroll_x),
+        .o_ppu_scroll_y (o_ppu_scroll_y),
+        .o_ppu_addr_hi  (o_ppu_addr_hi),
+        .o_ppu_addr_lo  (o_ppu_addr_lo),
+        .o_ppu_data_out (o_ppu_data_out),
+        .o_ppu_data_wr  (o_ppu_data_wr)
     );
 
     nes_joypad u_nes_joypad_p1 (
