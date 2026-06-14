@@ -10,7 +10,7 @@ without sprites or APU dependencies.
 Current status:
 
 - A deterministic VGA color-bar bring-up path is implemented in
-   `hdl/nes_vga_bg_test.sv` and wired through `fpga_top_nes.sv`.
+   `hdl/nes_vga_bg_test.sv` and wired through `nes_fpga_top.sv`.
 - This validates raster timing/output plumbing before full PPU pixel logic.
 
 ## Scope
