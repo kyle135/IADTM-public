@@ -85,3 +85,18 @@ pixel pipeline work is in progress.
 Known-good baseline run is documented in:
 
 - `doc/NES_BRINGUP_CHECKLIST.md`
+
+## Frozen Legal Baseline
+
+This repository now includes a self-authored public-domain mapper-0 smoke ROM:
+
+- `syn/public_domain_smoke.nes`
+
+To regenerate the embedded PRG include and manifest from that ROM:
+
+```bash
+make nes_ci NES_ROM=syn/public_domain_smoke.nes
+```
+
+This keeps the committed NES baseline redistributable while preserving a
+repeatable Quartus map/fit/asm/sta validation path.
