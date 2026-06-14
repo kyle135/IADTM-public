@@ -48,3 +48,9 @@ This emits:
 
 Manifest includes mapper and bank metadata, SHA-256 of the expanded 32 KB PRG
 image, and NMI/RESET/IRQ vectors extracted from ROM bytes `$FFFA-$FFFF`.
+
+To run conversion + Quartus map/fit/asm/sta with manifest checks in one step:
+
+```bash
+make nes_ci NES_ROM=/absolute/path/to/rom.nes
+```

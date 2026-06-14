@@ -66,6 +66,11 @@ module fpga_top_nes (
 
     wire [7:0]  w_joypad1_buttons;
     wire [7:0]  w_joypad2_buttons;
+    wire        w_vga_hsync;
+    wire        w_vga_vsync;
+    wire        w_vga_r;
+    wire        w_vga_g;
+    wire        w_vga_b;
 
     assign w_cpu_clk  = r_cpu_clk_div;
     assign w_cpu_rstn = r_rst_n_sync[1];
@@ -83,15 +88,16 @@ module fpga_top_nes (
 
     // Tie off non-NES interfaces for now.
     assign dig      = 4'hF;
-    assign seg      = 8'hFF;
+    // seg[3:0] show A/B/Select/Start button state (active-low segments).
+    assign seg      = {4'hF, ~w_joypad1_buttons[3:0]};
     assign beep     = 1'b0;
     assign uart_txd = 1'b1;
 
-    assign vga_hsync = 1'b1;
-    assign vga_vsync = 1'b1;
-    assign vga_r     = 1'b0;
-    assign vga_g     = 1'b0;
-    assign vga_b     = 1'b0;
+    assign vga_hsync = w_vga_hsync;
+    assign vga_vsync = w_vga_vsync;
+    assign vga_r     = w_vga_r;
+    assign vga_g     = w_vga_g;
+    assign vga_b     = w_vga_b;
 
     assign lcd_rw = 1'b1;
     assign lcd_rs = 1'b0;
@@ -170,6 +176,16 @@ module fpga_top_nes (
         .i_joypad2_buttons (w_joypad2_buttons),
         .i_ppu_vblank      (1'b0),
         .o_cpu_nmi_n       (w_cpu_nmi_n)
+    );
+
+    nes_vga_bg_test u_nes_vga_bg_test (
+        .i_pix_clk (w_cpu_clk),
+        .i_rstn    (w_cpu_rstn),
+        .o_hsync   (w_vga_hsync),
+        .o_vsync   (w_vga_vsync),
+        .o_r       (w_vga_r),
+        .o_g       (w_vga_g),
+        .o_b       (w_vga_b)
     );
 
 endmodule

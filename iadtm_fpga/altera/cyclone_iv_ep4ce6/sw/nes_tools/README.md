@@ -47,3 +47,11 @@ make nes_rom NES_ROM=/path/to/rom.nes
 ```
 
 This updates both generated outputs in one step.
+
+For an end-to-end validation build:
+
+```bash
+make nes_ci NES_ROM=/path/to/rom.nes
+```
+
+This runs ROM conversion, manifest sanity checks, and Quartus map/fit/asm/sta.
