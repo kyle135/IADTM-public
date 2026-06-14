@@ -15,6 +15,7 @@
 //     +CHECK_VAL=<HH>       Expected byte value at CHECK_ADDR (required)
 //     +CYCLES=<N>           Cycle budget (default: 200)
 //     +TEST_NAME=<string>   Label printed in result line (default: unnamed)
+//     +CHECK_SO             Pulse SO_N and verify V flag set after run
 //     +DUMP                 Enable VCD dump
 //------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -30,6 +31,7 @@ module mos_6502_regression_tb;
     reg          clk;
     reg          rst_n;
     reg          m2;
+    reg          so_n;
     reg          irq_n;
     reg          nmi_n;
     wire [D-1:0] dat_i;
@@ -45,6 +47,7 @@ module mos_6502_regression_tb;
     string      rom_hex_path;
     string      test_name;
     bit         trace_enable;
+    bit         check_so;
 
     //--------------------------------------------------------------------------
     // DUT
@@ -58,7 +61,7 @@ module mos_6502_regression_tb;
         .i_phi1        (1'b0),
         .i_m2_ext      (m2),
         .i_ready_n     (1'b1),
-        .i_so_n        (1'b1),
+        .i_so_n        (so_n),
         .i_irq_n       (irq_n),
         .i_nmi_n       (nmi_n),
         .i_dat         (dat_i),
@@ -79,7 +82,7 @@ module mos_6502_regression_tb;
             mem[adr_o] <= dat_o;
 
         if (trace_enable && rst_n) begin
-            $display("TRACE t=%0t st=%0d pc=%04h ir=%02h am=%0d alu=%0h we_a=%0b we_p=%0b mrd=%0b mwr=%0b a=%02h p=%02h p_next=%02h op_lo=%02h op_hi=%02h adr=%04h rd_wr_n=%0b",
+            $display("TRACE t=%0t st=%0d pc=%04h ir=%02h am=%0d alu=%0h we_a=%0b we_p=%0b mrd=%0b mwr=%0b a=%02h p=%02h p_next=%02h op_lo=%02h op_hi=%02h adr=%04h rd_wr_n=%0b so_n=%0b r_so_n_q=%0b so_fall=%0b we_p_merge=%0b",
                      $time,
                      dut.u_control_unit.r_state,
                      dut.w_pc_q,
@@ -96,7 +99,11 @@ module mos_6502_regression_tb;
                      dut.r_op_lo_q,
                      dut.r_op_hi_q,
                      adr_o,
-                     rd_wr_n_o);
+                     rd_wr_n_o,
+                     so_n,
+                     dut.r_so_n_q,
+                     dut.w_so_fall,
+                     dut.w_we_p);
         end
     end
 
@@ -115,6 +122,7 @@ module mos_6502_regression_tb;
     initial begin
         rst_n = 1'b0;
         m2    = 1'b1;
+        so_n  = 1'b1;
         irq_n = 1'b1;
         nmi_n = 1'b1;
         cycle_count = 0;
@@ -126,6 +134,7 @@ module mos_6502_regression_tb;
         if (!$value$plusargs("CYCLES=%d",     max_cycles))      max_cycles = 200;
         if (!$value$plusargs("TEST_NAME=%s",  test_name))       test_name  = "unnamed";
         trace_enable = $test$plusargs("TRACE");
+        check_so     = $test$plusargs("CHECK_SO");
 
         // Initialise memory with NOP fill
         for (i = 0; i < 65536; i = i + 1)
@@ -154,6 +163,24 @@ module mos_6502_regression_tb;
             $display("[FAIL] %s: mem[%04h]=%02h  expected=%02h",
                      test_name, check_addr_int, mem[check_addr_int],
                      check_val_int[7:0]);
+
+        if (check_so) begin
+            @(negedge clk);
+            so_n = 1'b0;
+            @(posedge clk);
+            #1;
+            if (dut.w_reg_p_q[6] === 1'b1)
+                $display("[PASS] %s: SO check set V flag", test_name);
+            else begin
+                $display("[FAIL] %s: SO check did not set V flag", test_name);
+                $display("       debug: so_n=%0b i_so_n=%0b r_so_n_q=%0b w_so_fall=%0b w_we_p=%0b p=%02h p_next=%02h",
+                         so_n, dut.i_so_n, dut.r_so_n_q, dut.w_so_fall, dut.w_we_p,
+                         dut.w_reg_p_q, dut.w_p_next);
+            end
+            @(negedge clk);
+            so_n = 1'b1;
+            @(posedge clk);
+        end
 
         $finish;
     end

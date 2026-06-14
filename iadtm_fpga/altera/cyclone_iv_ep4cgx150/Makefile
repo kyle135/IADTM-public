@@ -7,13 +7,14 @@ QUARTUS_FIT := $(QUARTUS)/quartus_fit
 QUARTUS_ASM := $(QUARTUS)/quartus_asm
 QUARTUS_STA := $(QUARTUS)/quartus_sta
 QUARTUS_PGM := $(QUARTUS)/quartus_pgm
+QUARTUS_EDA := $(QUARTUS)/quartus_eda
 
 CABLE       ?= USB-Blaster [5-2]
 SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program clean help
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help
 
 all: bit
 
@@ -47,6 +48,13 @@ program: $(SOF_FILE)
 	$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG \
 	    --operation="p;$(SOF_FILE)"
 
+sim: quartus_sim
+
+quartus_sim: bit
+	$(QUARTUS_EDA) --read_settings_files=on --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT) \
+	    --simulation --tool=modelsim --format=verilog
+
 clean:
 	rm -rf $(PROJECT_DIR)/db
 	rm -rf $(PROJECT_DIR)/incremental_db
@@ -62,6 +70,8 @@ help:
 	  '  make asm    - run Assembler / generate .sof (quartus_asm)' \
 	  '  make sta    - run Static Timing Analysis (quartus_sta)' \
 	  '  make bit    - full compile: synth -> fit -> asm -> sta' \
+		  '  make sim    - generate Quartus simulation files for Questa/ModelSim' \
+		  '  make quartus_sim - alias of sim' \
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
 	  'Variables:' \
