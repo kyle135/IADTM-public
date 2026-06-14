@@ -1,6 +1,6 @@
 //---------------------------------------------------------------------------------------
-//  File:        fpga_top_nes.sv
-//  Module:      fpga_top_nes
+//  File:        nes_fpga_top.sv
+//  Module:      nes_fpga_top
 //  Target:      rzrd Altera Cyclone IV E starter board V3.0 (EP4CE6E22C8)
 //  Description:
 //      Dedicated NES-focused top-level wrapper for staged EP4CE6 bring-up.
@@ -10,7 +10,7 @@
 //        - joypad serial register interface
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module fpga_top_nes (
+module nes_fpga_top (
     input  wire         clk,
     input  wire         rst_n,
     output wire [3:0]   leds,
@@ -71,6 +71,16 @@ module fpga_top_nes (
     wire        w_vga_r;
     wire        w_vga_g;
     wire        w_vga_b;
+    wire        w_ppu_vblank;
+
+    wire [7:0]  w_ppu_ctrl;
+    wire [7:0]  w_ppu_mask;
+    wire [7:0]  w_ppu_scroll_x;
+    wire [7:0]  w_ppu_scroll_y;
+    wire [7:0]  w_ppu_addr_hi;
+    wire [7:0]  w_ppu_addr_lo;
+    wire [7:0]  w_ppu_data_out;
+    wire        w_ppu_data_wr;
 
     assign w_cpu_clk  = r_cpu_clk_div;
     assign w_cpu_rstn = r_rst_n_sync[1];
@@ -174,18 +184,35 @@ module fpga_top_nes (
         .o_cpu_rdata       (w_cpu_dat_i),
         .i_joypad1_buttons (w_joypad1_buttons),
         .i_joypad2_buttons (w_joypad2_buttons),
-        .i_ppu_vblank      (1'b0),
-        .o_cpu_nmi_n       (w_cpu_nmi_n)
+        .i_ppu_vblank      (w_ppu_vblank),
+        .o_cpu_nmi_n       (w_cpu_nmi_n),
+        .o_ppu_ctrl        (w_ppu_ctrl),
+        .o_ppu_mask        (w_ppu_mask),
+        .o_ppu_scroll_x    (w_ppu_scroll_x),
+        .o_ppu_scroll_y    (w_ppu_scroll_y),
+        .o_ppu_addr_hi     (w_ppu_addr_hi),
+        .o_ppu_addr_lo     (w_ppu_addr_lo),
+        .o_ppu_data_out    (w_ppu_data_out),
+        .o_ppu_data_wr     (w_ppu_data_wr)
     );
 
     nes_vga_bg_test u_nes_vga_bg_test (
-        .i_pix_clk (w_cpu_clk),
-        .i_rstn    (w_cpu_rstn),
-        .o_hsync   (w_vga_hsync),
-        .o_vsync   (w_vga_vsync),
-        .o_r       (w_vga_r),
-        .o_g       (w_vga_g),
-        .o_b       (w_vga_b)
+        .i_pix_clk      (w_cpu_clk),
+        .i_rstn         (w_cpu_rstn),
+        .i_ppu_ctrl     (w_ppu_ctrl),
+        .i_ppu_mask     (w_ppu_mask),
+        .i_ppu_scroll_x (w_ppu_scroll_x),
+        .i_ppu_scroll_y (w_ppu_scroll_y),
+        .i_ppu_addr_hi  (w_ppu_addr_hi),
+        .i_ppu_addr_lo  (w_ppu_addr_lo),
+        .i_ppu_data_out (w_ppu_data_out),
+        .i_ppu_data_wr  (w_ppu_data_wr),
+        .o_hsync        (w_vga_hsync),
+        .o_vsync        (w_vga_vsync),
+        .o_r            (w_vga_r),
+        .o_g            (w_vga_g),
+        .o_b            (w_vga_b),
+        .o_ppu_vblank   (w_ppu_vblank)
     );
 
 endmodule

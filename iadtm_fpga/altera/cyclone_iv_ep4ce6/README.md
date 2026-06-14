@@ -204,7 +204,7 @@ Reference details are documented in [sw/README.md](sw/README.md).
 
 ## NES Mapper-0 ROM Workflow
 
-For the NES bring-up path (`fpga_top_nes` + `nes_cpu_map`), a mapper-0 iNES ROM
+For the NES bring-up path (`nes_fpga_top` + `nes_cpu_map`), a mapper-0 iNES ROM
 can be embedded directly into RTL PRG storage via generated include data.
 
 Generate ROM artifacts:
