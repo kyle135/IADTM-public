@@ -202,6 +202,32 @@ make gen
 
 Reference details are documented in [sw/README.md](sw/README.md).
 
+## NES Mapper-0 ROM Workflow
+
+For the NES bring-up path (`fpga_top_nes` + `nes_cpu_map`), a mapper-0 iNES ROM
+can be embedded directly into RTL PRG storage via generated include data.
+
+Generate ROM artifacts:
+
+```bash
+make nes_rom NES_ROM=/absolute/path/to/rom.nes
+```
+
+Generated outputs:
+
+- `hdl/nes_prg_rom_data.svh`
+  - Macro-expanded PRG case items consumed by `nes_cpu_map.sv`.
+- `sw/out/nes_rom_manifest.txt`
+  - Manifest with ROM metadata, SHA-256, and NMI/RESET/IRQ vectors.
+
+After generating ROM data, rebuild as usual:
+
+```bash
+make bit
+```
+
+Reference details for tool usage live in [sw/nes_tools/README.md](sw/nes_tools/README.md).
+
 ## Simulation Notes
 
 - Testbench module remains `top_tb` in [hvl/fpga_top_tb.sv](hvl/fpga_top_tb.sv) to match existing flow conventions.

@@ -38,7 +38,7 @@
 
 set_global_assignment -name FAMILY "Cyclone IV E"
 set_global_assignment -name DEVICE EP4CE6E22C8
-set_global_assignment -name TOP_LEVEL_ENTITY fpga_top
+set_global_assignment -name TOP_LEVEL_ENTITY fpga_top_nes
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION 18.0.0
 set_global_assignment -name PROJECT_CREATION_TIME_DATE "11:22:05  MAY 23, 2026"
 set_global_assignment -name LAST_QUARTUS_VERSION "18.0.0 Standard Edition"
@@ -301,6 +301,10 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_interrupt_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_bus_interface.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502.sv
+set_global_assignment -name SYSTEMVERILOG_FILE hdl/nes_joypad.sv
+set_global_assignment -name SYSTEMVERILOG_FILE hdl/nes_ppu_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE hdl/nes_cpu_map.sv
+set_global_assignment -name SYSTEMVERILOG_FILE hdl/fpga_top_nes.sv
 set_global_assignment -name SYSTEMVERILOG_FILE hdl/fpga_top.sv
 set_global_assignment -name SOURCE_FILE db/fpga_top.cmp.rdb
 set_global_assignment -name ENABLE_OCT_DONE OFF
