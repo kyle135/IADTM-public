@@ -96,6 +96,10 @@ endmodule : sdram_bfm
 
 module top_tb;
 
+    string vcd_path;
+    int    vcd_depth;
+    bit    vcd_enable;
+
     reg         clk;
     reg         rst_n;
     wire [3:0]  leds;
@@ -186,6 +190,22 @@ module top_tb;
         .sd_a      ( sd_a      ),
         .sd_dq     ( sd_dq     )
     );
+
+    initial begin : VCD_SETUP
+        vcd_enable = $test$plusargs("vcd");
+        if ($value$plusargs("vcdfile=%s", vcd_path))
+            vcd_enable = 1'b1;
+
+        if (vcd_enable) begin
+            if (vcd_path == "")
+                vcd_path = "top_tb.vcd";
+            if (!$value$plusargs("vcddepth=%d", vcd_depth))
+                vcd_depth = 0;
+            $display("INFO: VCD enabled file=%0s depth=%0d", vcd_path, vcd_depth);
+            $dumpfile(vcd_path);
+            $dumpvars(vcd_depth, top_tb);
+        end
+    end
 
     initial begin
         clk = 1'b0;
