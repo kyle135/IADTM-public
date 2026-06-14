@@ -3,6 +3,7 @@
 //  Stage-1 in boot ROM: copies stage-2 monitor into SDRAM and jumps to 0x0000_0000.
 //  Stage-2 in SDRAM: UART banner, SDRAM memtest, command loop (R/W/J/L).
 //---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
 `default_nettype none
 module boot_rom_ahb (
     input  wire [31:0] i_addr,
