@@ -34,8 +34,8 @@ module mos_6502
     //------------------------------------------//---------------------------------------
     // Bus protocol signals                     // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire          i_ready_n,             // Ready signal (unused in baseline)
-    input  wire          i_so_n,                // Set overflow flag (unused in baseline)
+    input  wire          i_ready_n,             // Active-low wait-state request
+    input  wire          i_so_n,                // Active-low overflow-set input (SO)
     //------------------------------------------//---------------------------------------
     // External data bus                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -141,8 +141,9 @@ module mos_6502
     logic [D-1:0] r_ind_hi_q;
     logic [D-1:0] r_rmw_q;          // Latched RMW ALU result for S_RMW_WRITE
     logic         w_unused_phi1;
-    logic         w_unused_ready_n;
-    logic         w_unused_so_n;
+    logic         r_so_n_q;
+    logic         w_so_fall;
+    logic         w_we_p;
     logic         w_is_pha;
     logic         w_is_pla;
     logic         w_is_php;
@@ -377,12 +378,13 @@ module mos_6502
             c_p_next_carry = w_bus_rdata;
     end : P_NEXT_DECODE
 
-    assign w_p_next       = c_p_next_carry;
+    assign w_so_fall      = r_so_n_q && ~i_so_n;
+    assign w_we_p         = w_ctrl_we_p || w_so_fall;
+    assign w_p_next       = w_so_fall ? {c_p_next_carry[7], 1'b1, c_p_next_carry[5:0]}
+                                     : c_p_next_carry;
     assign o_sync         = w_ir_load;
-    assign o_phi2_stopped = 1'b0;
+    assign o_phi2_stopped = ~i_ready_n;
     assign w_unused_phi1    = i_phi1;
-    assign w_unused_ready_n = i_ready_n;
-    assign w_unused_so_n    = i_so_n;
 
     //---------------------------------------------------------------------------------------
     // Sequential logic
@@ -394,7 +396,9 @@ module mos_6502
             r_ind_lo_q   <= '0;
             r_ind_hi_q   <= '0;
             r_rmw_q      <= '0;
+            r_so_n_q     <= 1'b1;
         end else begin
+            r_so_n_q <= i_so_n;
             if (w_ctrl_op_lo_load)
                 r_op_lo_q <= w_bus_rdata;
             if (w_ctrl_op_hi_load)
@@ -472,6 +476,7 @@ module mos_6502
         .i_clk              ( i_clk                  ), // [I][1]   System clock
         .i_rstn             ( i_rstn                 ), // [I][1]   Active-low asynchronous reset
         .i_m2               ( i_m2_ext               ), // [I][1]   External M2 phase gate
+        .i_ready_n          ( i_ready_n              ), // [I][1]   Active-low wait-state request
         .i_ir_valid         ( w_ir_valid             ), // [I][1]   Instruction register valid
         .i_irq_pending      ( w_irq_pending          ), // [I][1]   IRQ pending
         .i_nmi_pending      ( w_nmi_pending          ), // [I][1]   NMI pending
@@ -516,7 +521,7 @@ module mos_6502
         .i_we_x             ( w_ctrl_we_x            ), // [I][1]   Write-enable X register
         .i_we_y             ( w_ctrl_we_y            ), // [I][1]   Write-enable Y register
         .i_we_sp            ( w_ctrl_we_sp           ), // [I][1]   Write-enable stack pointer
-        .i_we_p             ( w_ctrl_we_p            ), // [I][1]   Write-enable status register
+        .i_we_p             ( w_we_p                 ), // [I][1]   Write-enable status register
         .i_a                ( w_reg_a_d              ), // [I][D]   Accumulator write data
         .i_x                ( w_alu_y                ), // [I][D]   X register write data
         .i_y                ( w_alu_y                ), // [I][D]   Y register write data

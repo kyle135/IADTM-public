@@ -22,6 +22,8 @@ module mos_6502_tb;
     reg          clk;
     reg          rst_n;
     reg          m2;
+    reg          ready_n;
+    reg          so_n;
     reg          irq_n;
     reg          nmi_n;
     wire [D-1:0] dat_i;
@@ -42,8 +44,8 @@ module mos_6502_tb;
         .i_rstn      ( rst_n    ),
         .i_phi1      ( 1'b0     ),  // Phase 1 clock (Item 5)
         .i_m2_ext    ( m2       ),  // External M2 before bus controller
-        .i_ready_n   ( 1'b1     ),  // Ready signal (pulled high = always ready)
-        .i_so_n      ( 1'b1     ),  // SO_N (pulled high = no SO condition)
+        .i_ready_n   ( ready_n   ),  // Ready signal (active-low stall request)
+        .i_so_n      ( so_n      ),  // SO_N (active-low overflow-set input)
         .i_irq_n     ( irq_n    ),
         .i_nmi_n     ( nmi_n    ),
         .i_dat       ( dat_i    ),
@@ -78,6 +80,8 @@ module mos_6502_tb;
 
         // Default setup.
         rst_n = 1'b0;
+        ready_n = 1'b1;
+        so_n = 1'b1;
         irq_n = 1'b1;
         nmi_n = 1'b1;
         cycle_count = 0;
@@ -112,6 +116,61 @@ module mos_6502_tb;
         if (adr_o !== 16'hFFFC) begin
             $error("Reset vector fetch address mismatch. Expected FFFC, got %h", adr_o);
             $finish;
+        end
+
+        // READY stall check: force wait-state and ensure PC/outputs hold.
+        begin
+            reg [A-1:0] pc_before_stall;
+            reg [A-1:0] adr_before_stall;
+
+            pc_before_stall  = dut.w_pc_q;
+            adr_before_stall = adr_o;
+            ready_n = 1'b0;
+            @(posedge clk);
+            #1;
+
+            if (dut.o_phi2_stopped !== 1'b1) begin
+                $error("READY stall mismatch. Expected o_phi2_stopped=1 while READY_N=0");
+                $finish;
+            end
+
+            if (dut.w_pc_q !== pc_before_stall) begin
+                $error("PC changed during READY stall. Before=%h After=%h", pc_before_stall, dut.w_pc_q);
+                $finish;
+            end
+
+            if (adr_o !== adr_before_stall) begin
+                $error("Address changed during READY stall. Before=%h After=%h", adr_before_stall, adr_o);
+                $finish;
+            end
+
+            ready_n = 1'b1;
+            @(posedge clk);
+            #1;
+            if (dut.o_phi2_stopped !== 1'b0) begin
+                $error("READY release mismatch. Expected o_phi2_stopped=0 while READY_N=1");
+                $finish;
+            end
+        end
+
+        // SO check: a high->low transition on SO_N must set V flag (P[6]).
+        begin
+            reg v_before_so;
+            v_before_so = dut.w_reg_p_q[6];
+
+            so_n = 1'b0;
+            @(posedge clk);
+            #1;
+
+            if (dut.w_reg_p_q[6] !== 1'b1) begin
+                $error("SO mismatch. Expected V flag set after SO_N falling edge. Before=%0b After=%0b",
+                       v_before_so, dut.w_reg_p_q[6]);
+                $finish;
+            end
+
+            so_n = 1'b1;
+            @(posedge clk);
+            #1;
         end
 
         // Allow cycles for opcode + operand-low + operand-high microstates.
