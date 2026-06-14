@@ -52,7 +52,7 @@
 //        - PLL megafunction (cpu currently runs from raw 50 MHz pin).
 //        - Boot ROM on i_ port; SDRAM controller for the non-peripheral
 //          part of the d_ port address space.
-//        - 4 new IP units (ps2, ir, buzzer, lcd1602).
+//        - 4 new IP units (ps2, i_ir, buzzer, lcd1602).
 //        - top_tb.sv rewrite.
 //
 //  Date:        2026-06-03
@@ -64,78 +64,78 @@ module fpga_top (
     //---------------------------------//------------------------------------------------
     // Clocks and reset                // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    input  wire         clk,           // 50 MHz on-board oscillator           | PIN_23
-    input  wire         rst_n,         // Active-low reset push-button         | PIN_25
+    input  wire         i_clk,           // 50 MHz on-board oscillator           | PIN_23
+    input  wire         i_rstn,         // Active-low reset push-button         | PIN_25
     //---------------------------------//------------------------------------------------
     // User LEDs (active-low)          // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    output wire [ 3:0]  leds,          // 4x user LED (low = lit)              | PIN_87..84
+    output wire [ 3:0]  o_leds,          // 4x user LED (low = lit)              | PIN_87..84
     //---------------------------------//------------------------------------------------
     // Push-button keys (active-low)   // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    input  wire [ 3:0]  ckey,          // 4x push-button (low = pressed)       | PIN_88..91
+    input  wire [ 3:0]  i_ckey,          // 4x push-button (low = pressed)       | PIN_88..91
     //---------------------------------//------------------------------------------------
     // 4-digit 7-segment display       // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    output wire [ 3:0]  dig,           // Digit select (multiplex)             | PIN_133/135/136/137
-    output wire [ 7:0]  seg,           // Segment cathodes a..g + dp           | PIN_128/121/125/129/132/126/124/127
+    output wire [ 3:0]  o_dig,           // Digit select (multiplex)             | PIN_133/135/136/137
+    output wire [ 7:0]  o_seg,           // Segment cathodes a..g + dp           | PIN_128/121/125/129/132/126/124/127
     //---------------------------------//------------------------------------------------
     // Buzzer                          // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    output wire         beep,          // Piezo buzzer (toggle for tone)       | PIN_110
+    output wire         o_beep,          // Piezo buzzer (toggle for tone)       | PIN_110
     //---------------------------------//------------------------------------------------
     // IR receiver                     // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    input  wire         ir,            // 38 kHz IR receiver active-low output | PIN_100
+    input  wire         i_ir,            // 38 kHz IR receiver active-low output | PIN_100
     //---------------------------------//------------------------------------------------
     // I2C bus 0 (main)                // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    inout  wire         i2c_scl,       // Open-drain serial clock              | PIN_99
-    inout  wire         i2c_sda,       // Open-drain serial data               | PIN_98
+    inout  wire         t_i2c_scl,       // Open-drain serial clock              | PIN_99
+    inout  wire         t_i2c_sda,       // Open-drain serial data               | PIN_98
     //---------------------------------//------------------------------------------------
     // I2C bus 1                       // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    inout  wire         scl,           // Open-drain serial clock              | PIN_112
-    inout  wire         sda,           // Open-drain serial data               | PIN_113
+    inout  wire         t_scl,           // Open-drain serial clock              | PIN_112
+    inout  wire         t_sda,           // Open-drain serial data               | PIN_113
     //---------------------------------//------------------------------------------------
     // UART (via MAX3232)              // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    output wire         uart_txd,      // FPGA TX -> MAX3232 -> PC RX          | PIN_114
-    input  wire         uart_rxd,      // PC TX -> MAX3232 -> FPGA RX          | PIN_115
+    output wire         o_uart_txd,      // FPGA TX -> MAX3232 -> PC RX          | PIN_114
+    input  wire         i_uart_rxd,      // PC TX -> MAX3232 -> FPGA RX          | PIN_115
     //---------------------------------//------------------------------------------------
     // PS/2 keyboard / mouse           // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    input  wire         ps_clock,      // PS/2 clock (open-drain, pulled up)   | PIN_119
-    input  wire         ps_data,       // PS/2 data  (open-drain, pulled up)   | PIN_120
+    input  wire         i_ps_clock,      // PS/2 clock (open-drain, pulled up)   | PIN_119
+    input  wire         i_ps_data,       // PS/2 data  (open-drain, pulled up)   | PIN_120
     //---------------------------------//------------------------------------------------
     // VGA (3-bit RGB, 8 colors)       // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    output wire         vga_hsync,     // Horizontal sync (active-low default) | PIN_101
-    output wire         vga_vsync,     // Vertical sync   (active-low default) | PIN_103
-    output wire         vga_r,         // Red                                  | PIN_106
-    output wire         vga_g,         // Green                                | PIN_105
-    output wire         vga_b,         // Blue                                 | PIN_104
+    output wire         o_vga_hsync,     // Horizontal sync (active-low default) | PIN_101
+    output wire         o_vga_vsync,     // Vertical sync   (active-low default) | PIN_103
+    output wire         o_vga_r,         // Red                                  | PIN_106
+    output wire         o_vga_g,         // Green                                | PIN_105
+    output wire         o_vga_b,         // Blue                                 | PIN_104
     //---------------------------------//------------------------------------------------
     // 16x2 character LCD (HD44780)    // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    output wire         lcd_rw,        // Read(1) / Write(0)                   | PIN_138
-    output wire         lcd_rs,        // Register select (1=data, 0=cmd)      | PIN_141
-    output wire         lcd_en,        // Enable strobe                        | PIN_143
-    output wire [ 7:0]  lcd_d,         // 8-bit parallel data                  | PIN_142/1/144/3/2/10/7/11
+    output wire         o_lcd_rw,        // Read(1) / Write(0)                   | PIN_138
+    output wire         o_lcd_rs,        // Register select (1=data, 0=cmd)      | PIN_141
+    output wire         o_lcd_en,        // Enable strobe                        | PIN_143
+    output wire [ 7:0]  o_lcd_d,         // 8-bit parallel data                  | PIN_142/1/144/3/2/10/7/11
     //---------------------------------//------------------------------------------------
     // SDRAM (HY57V641620, 64 Mbit)    // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
-    output wire         sd_clk,        // SDRAM clock                          | PIN_43
-    output wire         sd_cke,        // Clock enable                         | PIN_58
-    output wire         sd_cs_n,       // Chip select (active-low)             | PIN_72
-    output wire         sd_ras_n,      // Row address strobe (active-low)      | PIN_71
-    output wire         sd_cas_n,      // Column address strobe (active-low)   | PIN_70
-    output wire         sd_we_n,       // Write enable (active-low)            | PIN_69
-    output wire         sd_ldqm,       // DQ0..7  mask                         | PIN_42
-    output wire         sd_udqm,       // DQ8..15 mask                         | PIN_55
-    output wire [ 1:0]  sd_bs,         // Bank select                          | PIN_73/74
-    output wire [11:0]  sd_a,          // Row/column address                   | PIN_76/77/80/83/68/67/66/65/64/60/75/59
-    inout  wire [15:0]  sd_dq          // 16-bit data bus                      | PIN_28/30/31/32/33/34/38/39/54/53/52/51/50/49/46/44
+    output wire         o_sd_clk,        // SDRAM clock                          | PIN_43
+    output wire         o_sd_cke,        // Clock enable                         | PIN_58
+    output wire         o_sd_cs_n,       // Chip select (active-low)             | PIN_72
+    output wire         o_sd_ras_n,      // Row address strobe (active-low)      | PIN_71
+    output wire         o_sd_cas_n,      // Column address strobe (active-low)   | PIN_70
+    output wire         o_sd_we_n,       // Write enable (active-low)            | PIN_69
+    output wire         o_sd_ldqm,       // DQ0..7  mask                         | PIN_42
+    output wire         o_sd_udqm,       // DQ8..15 mask                         | PIN_55
+    output wire [ 1:0]  o_sd_bs,         // Bank select                          | PIN_73/74
+    output wire [11:0]  o_sd_a,          // Row/column address                   | PIN_76/77/80/83/68/67/66/65/64/60/75/59
+    inout  wire [15:0]  t_sd_dq          // 16-bit data bus                      | PIN_28/30/31/32/33/34/38/39/54/53/52/51/50/49/46/44
 );
 
     //-----------------------------------------------------------------------------------
@@ -437,25 +437,25 @@ module fpga_top (
     assign w_cpu_irq = {3'd0, w_periph_irq[2], w_periph_irq[1], w_periph_irq[0]};
 
     // LEDs are active-low and expose heartbeat/fetch/peripheral activity.
-    assign leds[0] = ~r_heartbeat[24];
-    assign leds[1] = ~w_cpu_6502_sync;
-    assign leds[2] = ~w_cpu_6502_phi2_stopped;
-    assign leds[3] = ~w_periph_hsel;
+    assign o_leds[0] = ~r_heartbeat[24];
+    assign o_leds[1] = ~w_cpu_6502_sync;
+    assign o_leds[2] = ~w_cpu_6502_phi2_stopped;
+    assign o_leds[3] = ~w_periph_hsel;
 
     // Safe tie-offs for peripherals still pending IP (see TODO list at top).
-    assign beep    = 1'b0;
+    assign o_beep    = 1'b0;
 
-    assign lcd_rw  = 1'b1;
-    assign lcd_rs  = 1'b0;
-    assign lcd_en  = 1'b0;
-    assign lcd_d   = 8'h00;
+    assign o_lcd_rw  = 1'b1;
+    assign o_lcd_rs  = 1'b0;
+    assign o_lcd_en  = 1'b0;
+    assign o_lcd_d   = 8'h00;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
     // Divide the 50 MHz board clock to 25 MHz to keep timing margin on EP4CE6.
-    always_ff @(posedge clk or negedge rst_n) begin : CPU_CLK_DIVIDER
-        if (!rst_n) begin
+    always_ff @(posedge i_clk or negedge i_rstn) begin : CPU_CLK_DIVIDER
+        if (!i_rstn) begin
             r_cpu_clk_div <= 1'b0;
         end
         else begin
@@ -463,8 +463,8 @@ module fpga_top (
         end
     end : CPU_CLK_DIVIDER
 
-    always_ff @(posedge w_cpu_clk or negedge rst_n) begin : RESET_SYNCHRONIZER
-        if (!rst_n) begin
+    always_ff @(posedge w_cpu_clk or negedge i_rstn) begin : RESET_SYNCHRONIZER
+        if (!i_rstn) begin
             r_rst_n_sync <= 2'b00;
         end
         else begin
@@ -750,19 +750,19 @@ module fpga_top (
         .o_apb_prdata  ( w_apb_prdata   ),
         .o_apb_pready  ( w_apb_pready   ),
         .o_apb_pslverr ( w_apb_pslverr  ),
-        .i_ps2_clock   ( ps_clock       ),
-        .i_ps2_data    ( ps_data        ),
-        .i_uart_rxd    ( uart_rxd       ),
-        .o_uart_txd    ( uart_txd       ),
-        .t_i2c0_scl    ( i2c_scl        ),
-        .t_i2c0_sda    ( i2c_sda        ),
-        .t_i2c1_scl    ( scl            ),
-        .t_i2c1_sda    ( sda            ),
-        .o_vga_hsync   ( vga_hsync      ), 
-        .o_vga_vsync   ( vga_vsync           ),
-        .o_vga_r       ( vga_r               ),
-        .o_vga_g       ( vga_g               ),
-        .o_vga_b       ( vga_b               ),
+        .i_ps2_clock   ( i_ps_clock       ),
+        .i_ps2_data    ( i_ps_data        ),
+        .i_uart_rxd    ( i_uart_rxd       ),
+        .o_uart_txd    ( o_uart_txd       ),
+        .t_i2c0_scl    ( t_i2c_scl        ),
+        .t_i2c0_sda    ( t_i2c_sda        ),
+        .t_i2c1_scl    ( t_scl            ),
+        .t_i2c1_sda    ( t_sda            ),
+        .o_vga_hsync   ( o_vga_hsync      ), 
+        .o_vga_vsync   ( o_vga_vsync           ),
+        .o_vga_r       ( o_vga_r               ),
+        .o_vga_g       ( o_vga_g               ),
+        .o_vga_b       ( o_vga_b               ),
         .o_irq         ( w_periph_irq        ));
 
     seven_segment 
@@ -779,8 +779,8 @@ module fpga_top (
         .rstn          ( w_cpu_rstn          ), // [ 1]
         .value         ( w_cpu_6502_adr      ), // [16]
         .dp            ( {4{r_heartbeat[24]}}), // [ 4]
-        .dig           ( dig                 ), // 
-        .seg           ( seg                 ));//
+        .dig           ( o_dig                 ), // 
+        .seg           ( o_seg                 ));//
 
 endmodule : fpga_top
 `default_nettype wire
