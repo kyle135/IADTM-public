@@ -69,5 +69,19 @@ Generate it with:
 make nes_rom NES_ROM=/absolute/path/to/rom.nes
 ```
 
+For end-to-end ROM validation and compile checks:
+
+```bash
+make nes_ci NES_ROM=/absolute/path/to/rom.nes
+```
+
 The manifest records mapper/bank metadata, PRG SHA-256, and vector addresses
 used by the embedded PRG image.
+
+Current visual phase-1 path uses `hdl/nes_vga_bg_test.sv` (wired in
+`fpga_top_nes.sv`) to generate a deterministic VGA background pattern while PPU
+pixel pipeline work is in progress.
+
+Known-good baseline run is documented in:
+
+- `doc/NES_BRINGUP_CHECKLIST.md`
