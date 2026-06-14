@@ -21,6 +21,7 @@ module mos_6502_control_unit
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire        i_m2,                    // 6502 phase-two gate
+    input  wire        i_ready_n,               // Active-low wait-state request
     input  wire        i_ir_valid,              // Instruction register valid
     input  wire        i_irq_pending,           // IRQ pending qualifier
     input  wire        i_nmi_pending,           // NMI pending qualifier
@@ -114,102 +115,109 @@ module mos_6502_control_unit
     //-----------------------------------------------------------------------------------
     state_t r_state;                    // FSM current state
     state_t c_state_nxt;                // FSM next state
+    logic   w_ready_stall;              // READY-driven core stall qualifier
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign o_state = r_state;
+    assign w_ready_stall = ~i_ready_n;
 
     always_comb begin : NEXT_STATE_DECODE
         c_state_nxt = r_state;
 
-        case (r_state)
-            S_RESET:      c_state_nxt = S_FETCH;
-            S_FETCH: begin
-                if (i_m2)
-                    c_state_nxt = S_DECODE;
-                else
-                    c_state_nxt = S_FETCH;
-            end
+        if (w_ready_stall) begin
+            c_state_nxt = r_state;
+        end else begin
 
-            S_DECODE: begin
-                case (i_addr_mode)
-                    AM_IMMEDIATE,
-                    AM_ZP,
-                    AM_ZPX,
-                    AM_ZPY,
-                    AM_IZX,
-                    AM_IZY,
-                    AM_ABSOLUTE: c_state_nxt = S_OP_LO;
-                    default:     c_state_nxt = S_EXECUTE_0;
-                endcase
-            end
+            case (r_state)
+                S_RESET:      c_state_nxt = S_FETCH;
+                S_FETCH: begin
+                    if (i_m2)
+                        c_state_nxt = S_DECODE;
+                    else
+                        c_state_nxt = S_FETCH;
+                end
 
-            S_OP_LO: begin
-                if (i_addr_mode == AM_ABSOLUTE)
-                    c_state_nxt = S_OP_HI;
-                else
-                    c_state_nxt = S_EXECUTE_0;
-            end
-            S_OP_HI:      c_state_nxt = S_EXECUTE_0;
+                S_DECODE: begin
+                    case (i_addr_mode)
+                        AM_IMMEDIATE,
+                        AM_ZP,
+                        AM_ZPX,
+                        AM_ZPY,
+                        AM_IZX,
+                        AM_IZY,
+                        AM_ABSOLUTE: c_state_nxt = S_OP_LO;
+                        default:     c_state_nxt = S_EXECUTE_0;
+                    endcase
+                end
 
-            S_EXECUTE_0: begin
-                if (i_opcode == 8'h20)
-                    c_state_nxt = S_JSR_PUSH_HI;
-                else if (i_opcode == 8'h60)
-                    c_state_nxt = S_RTS_POP_LO;
-                else if (i_opcode == 8'h00)
-                    c_state_nxt = S_BRK_PUSH_HI;
-                else if (i_opcode == 8'h40)
-                    c_state_nxt = S_RTI_POP_P;
-                else if (i_opcode == 8'h6C)
-                    c_state_nxt = S_IND_READ_LO;
-                else if ((i_addr_mode == AM_IZX) || (i_addr_mode == AM_IZY))
-                    c_state_nxt = S_IZ_PTR_LO;
-                else if (i_is_store || ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch) || (i_addr_mode == AM_IMPLIED))
-                    c_state_nxt = S_FETCH;
-                else if (i_is_rmw)
-                    c_state_nxt = S_RMW_EXECUTE;
-                else
-                    c_state_nxt = S_WRITEBACK;
-            end
+                S_OP_LO: begin
+                    if (i_addr_mode == AM_ABSOLUTE)
+                        c_state_nxt = S_OP_HI;
+                    else
+                        c_state_nxt = S_EXECUTE_0;
+                end
+                S_OP_HI:      c_state_nxt = S_EXECUTE_0;
 
-            S_WRITEBACK:   c_state_nxt = S_FETCH;
-            S_JSR_PUSH_HI: c_state_nxt = S_JSR_PUSH_LO;
-            S_JSR_PUSH_LO: c_state_nxt = S_JSR_LOAD;
-            S_JSR_LOAD:    c_state_nxt = S_FETCH;
-            S_RTS_POP_LO:  c_state_nxt = S_RTS_POP_HI;
-            S_RTS_POP_HI:  c_state_nxt = S_RTS_LOAD;
-            S_RTS_LOAD:    c_state_nxt = S_FETCH;
-            S_BRK_PUSH_HI: c_state_nxt = S_BRK_PUSH_LO;
-            S_BRK_PUSH_LO: c_state_nxt = S_BRK_PUSH_P;
-            S_BRK_PUSH_P:  c_state_nxt = S_BRK_VEC_LO;
-            S_BRK_VEC_LO:  c_state_nxt = S_BRK_VEC_HI;
-            S_BRK_VEC_HI:  c_state_nxt = S_BRK_LOAD;
-            S_BRK_LOAD:    c_state_nxt = S_FETCH;
-            S_RTI_POP_P:   c_state_nxt = S_RTI_POP_LO;
-            S_RTI_POP_LO:  c_state_nxt = S_RTI_POP_HI;
-            S_RTI_POP_HI:  c_state_nxt = S_RTI_LOAD;
-            S_RTI_LOAD:    c_state_nxt = S_FETCH;
-            S_RMW_EXECUTE: c_state_nxt = S_RMW_WRITE;
-            S_RMW_WRITE:   c_state_nxt = S_FETCH;
-            S_IND_READ_LO: c_state_nxt = S_IND_READ_HI;
-            S_IND_READ_HI: c_state_nxt = S_IND_LOAD;
-            S_IND_LOAD:    c_state_nxt = S_FETCH;
-            S_IZ_PTR_LO:   c_state_nxt = S_IZ_PTR_HI;
-            S_IZ_PTR_HI:   c_state_nxt = S_IZ_DATA;
+                S_EXECUTE_0: begin
+                    if (i_opcode == 8'h20)
+                        c_state_nxt = S_JSR_PUSH_HI;
+                    else if (i_opcode == 8'h60)
+                        c_state_nxt = S_RTS_POP_LO;
+                    else if (i_opcode == 8'h00)
+                        c_state_nxt = S_BRK_PUSH_HI;
+                    else if (i_opcode == 8'h40)
+                        c_state_nxt = S_RTI_POP_P;
+                    else if (i_opcode == 8'h6C)
+                        c_state_nxt = S_IND_READ_LO;
+                    else if ((i_addr_mode == AM_IZX) || (i_addr_mode == AM_IZY))
+                        c_state_nxt = S_IZ_PTR_LO;
+                    else if (i_is_store || ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch) || (i_addr_mode == AM_IMPLIED))
+                        c_state_nxt = S_FETCH;
+                    else if (i_is_rmw)
+                        c_state_nxt = S_RMW_EXECUTE;
+                    else
+                        c_state_nxt = S_WRITEBACK;
+                end
 
-            S_IZ_DATA: begin
-                if (i_is_store)
-                    c_state_nxt = S_FETCH;
-                else if (i_is_rmw)
-                    c_state_nxt = S_RMW_EXECUTE;
-                else
-                    c_state_nxt = S_WRITEBACK;
-            end
+                S_WRITEBACK:   c_state_nxt = S_FETCH;
+                S_JSR_PUSH_HI: c_state_nxt = S_JSR_PUSH_LO;
+                S_JSR_PUSH_LO: c_state_nxt = S_JSR_LOAD;
+                S_JSR_LOAD:    c_state_nxt = S_FETCH;
+                S_RTS_POP_LO:  c_state_nxt = S_RTS_POP_HI;
+                S_RTS_POP_HI:  c_state_nxt = S_RTS_LOAD;
+                S_RTS_LOAD:    c_state_nxt = S_FETCH;
+                S_BRK_PUSH_HI: c_state_nxt = S_BRK_PUSH_LO;
+                S_BRK_PUSH_LO: c_state_nxt = S_BRK_PUSH_P;
+                S_BRK_PUSH_P:  c_state_nxt = S_BRK_VEC_LO;
+                S_BRK_VEC_LO:  c_state_nxt = S_BRK_VEC_HI;
+                S_BRK_VEC_HI:  c_state_nxt = S_BRK_LOAD;
+                S_BRK_LOAD:    c_state_nxt = S_FETCH;
+                S_RTI_POP_P:   c_state_nxt = S_RTI_POP_LO;
+                S_RTI_POP_LO:  c_state_nxt = S_RTI_POP_HI;
+                S_RTI_POP_HI:  c_state_nxt = S_RTI_LOAD;
+                S_RTI_LOAD:    c_state_nxt = S_FETCH;
+                S_RMW_EXECUTE: c_state_nxt = S_RMW_WRITE;
+                S_RMW_WRITE:   c_state_nxt = S_FETCH;
+                S_IND_READ_LO: c_state_nxt = S_IND_READ_HI;
+                S_IND_READ_HI: c_state_nxt = S_IND_LOAD;
+                S_IND_LOAD:    c_state_nxt = S_FETCH;
+                S_IZ_PTR_LO:   c_state_nxt = S_IZ_PTR_HI;
+                S_IZ_PTR_HI:   c_state_nxt = S_IZ_DATA;
 
-            default:       c_state_nxt = S_FETCH;
-        endcase
+                S_IZ_DATA: begin
+                    if (i_is_store)
+                        c_state_nxt = S_FETCH;
+                    else if (i_is_rmw)
+                        c_state_nxt = S_RMW_EXECUTE;
+                    else
+                        c_state_nxt = S_WRITEBACK;
+                end
+
+                default:       c_state_nxt = S_FETCH;
+            endcase
+        end
     end : NEXT_STATE_DECODE
 
     always_comb begin : OUTPUT_DECODE
@@ -415,6 +423,23 @@ module mos_6502_control_unit
         if (i_irq_pending || i_nmi_pending) begin
             o_pc_inc  = 1'b0;
             o_ir_load = 1'b0;
+        end
+
+        if (w_ready_stall) begin
+            o_pc_inc      = 1'b0;
+            o_pc_load     = 1'b0;
+            o_ir_load     = 1'b0;
+            o_mem_read    = 1'b0;
+            o_mem_write   = 1'b0;
+            o_we_a        = 1'b0;
+            o_we_x        = 1'b0;
+            o_we_y        = 1'b0;
+            o_we_sp       = 1'b0;
+            o_we_p        = 1'b0;
+            o_op_lo_load  = 1'b0;
+            o_op_hi_load  = 1'b0;
+            o_ind_lo_load = 1'b0;
+            o_ind_hi_load = 1'b0;
         end
     end : OUTPUT_DECODE
 
