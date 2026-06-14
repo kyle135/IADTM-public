@@ -19,6 +19,7 @@ set_global_assignment -name DEVICE_FILTER_SPEED_GRADE 8
 set_global_assignment -name TOP_LEVEL_ENTITY    fpga_top
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION   "20.1.1"
 set_global_assignment -name LAST_QUARTUS_VERSION       "20.1.1 Lite Edition"
+set_global_assignment -name SDC_FILE            fpga_top.sdc
 
 # ----- Source files (relative to project dir = syn/) -------------------------
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
