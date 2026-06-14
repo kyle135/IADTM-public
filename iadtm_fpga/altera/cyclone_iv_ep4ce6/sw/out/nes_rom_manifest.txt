@@ -1,0 +1,15 @@
+NES ROM Manifest
+================
+source_file=/NAS/users/kgilsdorf/IADTM/iadtm_fpga/altera/cyclone_iv_ep4ce6/syn/public_domain_smoke.nes
+mapper=0
+prg_banks=2
+chr_banks=1
+trainer_present=0
+mirroring_vertical=0
+four_screen_vram=0
+prg_image_bytes=32768
+prg_sha256=5523483251a6e61542045af90741c59eb5d003ddade112bac4ac143ddec3408d
+nmi_vector=0x8000
+reset_vector=0x8000
+irq_vector=0x8000
+svh_output=/NAS/users/kgilsdorf/IADTM/iadtm_fpga/altera/cyclone_iv_ep4ce6/hdl/nes_prg_rom_data.svh
