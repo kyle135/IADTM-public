@@ -9,6 +9,7 @@
 //        - Joypad I/O at $4016/$4017
 //        - NROM PRG ROM at $8000-$FFFF
 //---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
 `default_nettype none
 module nes_cpu_map (
     input  wire        i_clk,
@@ -31,6 +32,19 @@ module nes_cpu_map (
     output logic       o_ppu_data_wr
 );
 
+    // -------------------------------------------------------------------------
+    // Architecture Note:
+    // This module is the CPU-facing interconnect for the NES memory map.
+    // The 6502 core only drives address, read/write direction, and write data.
+    // Here we decode those signals and route each access to one logical region:
+    //   1) $0000-$1FFF : 2KB internal RAM mirrored repeatedly
+    //   2) $2000-$3FFF : PPU register window (8 registers mirrored)
+    //   3) $4016/$4017 : joypad serial interfaces
+    //   4) $8000-$FFFF : PRG ROM bytes (mapper-0 style in this phase)
+    //
+    // Think of this as a hardware equivalent of an OS memory map table.
+    // -------------------------------------------------------------------------
+
     logic [7:0] r_ram [0:2047];
 
     logic       w_cpu_rd;
@@ -51,21 +65,29 @@ module nes_cpu_map (
     logic [7:0] w_unused_oam_addr;
     logic [7:0] w_unused_oam_data;
 
+    // Read/write split from R/W# pin convention used by this 6502 core:
+    //   1 -> read cycle, 0 -> write cycle.
     assign w_cpu_rd = i_cpu_rd_wr_n;
     assign w_cpu_wr = ~i_cpu_rd_wr_n;
 
+    // PPU register space selection and mirrored sub-register index extraction.
+    // i_cpu_addr[2:0] maps to $2000..$2007 regardless of upper mirrored bits.
     assign w_ppu_sel = (i_cpu_addr >= 16'h2000) && (i_cpu_addr <= 16'h3FFF);
     assign w_ppu_reg = i_cpu_addr[2:0];
     assign w_ppu_rd  = w_ppu_sel & w_cpu_rd;
     assign w_ppu_wr  = w_ppu_sel & w_cpu_wr;
 
+    // Joypad ports are read-driven shift interfaces.
     assign w_joy1_read_pulse = w_cpu_rd & (i_cpu_addr == 16'h4016);
     assign w_joy2_read_pulse = w_cpu_rd & (i_cpu_addr == 16'h4017);
 
     function automatic [7:0] f_prg_rom_byte;
         input [14:0] i_prg_addr;
         begin
-            // ROM defaults to 0xEA NOP; explicit bytes are supplied by generated include.
+            // PRG-ROM lookup path:
+            // - explicit bytes come from generated case items
+            // - unspecified bytes default to 0xEA (NOP), keeping execution safe
+            //   for sparse ROM payloads during bring-up.
             f_prg_rom_byte = 8'hEA; // NOP default
             unique case (i_prg_addr)
 `include "nes_prg_rom_data.svh"
@@ -80,10 +102,14 @@ module nes_cpu_map (
         if (!i_rstn) begin
             w_joy_strobe <= 1'b0;
         end else begin
+            // CPU writes to internal RAM. Using [10:0] intentionally applies
+            // hardware mirroring of 2KB across $0000-$1FFF.
             if (w_cpu_wr && (i_cpu_addr <= 16'h1FFF)) begin
                 r_ram[i_cpu_addr[10:0]] <= i_cpu_wdata;
             end
 
+            // Joypad strobe control at $4016 bit0.
+            // When software toggles this bit, nes_joypad modules handle load/shift.
             if (w_cpu_wr && (i_cpu_addr == 16'h4016)) begin
                 w_joy_strobe <= i_cpu_wdata[0];
             end
@@ -91,8 +117,11 @@ module nes_cpu_map (
     end
 
     always_comb begin
+        // Open-bus-like default for unmapped reads in this simplified stage.
         o_cpu_rdata = 8'h00;
 
+        // Priority-ordered read mux. This deterministic order is part of the
+        // software-visible contract and should be changed only intentionally.
         if (i_cpu_addr <= 16'h1FFF) begin
             o_cpu_rdata = r_ram[i_cpu_addr[10:0]];
         end else if (w_ppu_sel) begin
@@ -108,6 +137,9 @@ module nes_cpu_map (
         end
     end
 
+    // PPU register bank is a separate control-plane module.
+    // It owns register semantics (latches, status side-effects, NMI policy),
+    // while this module owns decode/routing.
     nes_ppu_regs u_nes_ppu_regs (
         .i_clk          (i_clk),
         .i_rstn         (i_rstn),
@@ -131,6 +163,7 @@ module nes_cpu_map (
         .o_ppu_data_wr  (o_ppu_data_wr)
     );
 
+    // Joypad modules implement serial button read protocol.
     nes_joypad u_nes_joypad_p1 (
         .i_clk         (i_clk),
         .i_rstn        (i_rstn),
