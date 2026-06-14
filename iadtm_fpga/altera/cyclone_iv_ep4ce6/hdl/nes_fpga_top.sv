@@ -9,6 +9,7 @@
 //        - basic PPU register interface
 //        - joypad serial register interface
 //---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
 `default_nettype none
 module nes_fpga_top (
     input  wire         clk,

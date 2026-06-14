@@ -59,6 +59,7 @@
 
 
 //---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
 `default_nettype none
 module fpga_top (
     //---------------------------------//------------------------------------------------
@@ -763,6 +764,17 @@ module fpga_top (
         .o_vga_r       ( o_vga_r               ),
         .o_vga_g       ( o_vga_g               ),
         .o_vga_b       ( o_vga_b               ),
+        .o_sd_clk      ( o_sd_clk              ),
+        .o_sd_cke      ( o_sd_cke              ),
+        .o_sd_cs_n     ( o_sd_cs_n             ),
+        .o_sd_ras_n    ( o_sd_ras_n            ),
+        .o_sd_cas_n    ( o_sd_cas_n            ),
+        .o_sd_we_n     ( o_sd_we_n             ),
+        .o_sd_ldqm     ( o_sd_ldqm             ),
+        .o_sd_udqm     ( o_sd_udqm             ),
+        .o_sd_bs       ( o_sd_bs               ),
+        .o_sd_a        ( o_sd_a                ),
+        .io_sd_dq      ( t_sd_dq               ),
         .o_irq         ( w_periph_irq        ));
 
     seven_segment 
