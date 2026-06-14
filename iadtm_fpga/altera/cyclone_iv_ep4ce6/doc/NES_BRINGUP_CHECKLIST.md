@@ -4,7 +4,7 @@ Use this checklist for repeatable hardware bring-up runs.
 
 ## Pre-Run
 
-- [ ] Active top-level is `fpga_top_nes` in `fpga_top.qsf`.
+- [ ] Active top-level is `nes_fpga_top` in `fpga_top.qsf`.
 - [ ] ROM is mapper 0 (NROM) and passes converter checks.
 - [ ] `sw/out/nes_rom_manifest.txt` has expected vectors.
 

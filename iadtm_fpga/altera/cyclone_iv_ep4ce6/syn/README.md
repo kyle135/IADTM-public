@@ -25,18 +25,18 @@ an integration foundation, not full cycle-accurate NES compatibility.
 ## Current Integration State
 
 - Existing top-level remains `fpga_top.sv`.
-- Dedicated NES wrapper now exists as `fpga_top_nes.sv` and wires
+- Dedicated NES wrapper now exists as `nes_fpga_top.sv` and wires
   `mos_6502` directly into `nes_cpu_map` (including NMI).
-- Quartus top-level in `fpga_top.qsf` is now `TOP_LEVEL_ENTITY fpga_top_nes`.
+- Quartus top-level in `fpga_top.qsf` can be set to `TOP_LEVEL_ENTITY nes_fpga_top`.
 - The legacy platform top-level (`fpga_top`) is still available in the source
   list for fallback and comparison.
 
 ## Next Wiring Step
 
-To activate this path, switch the QSF top-level assignment to `fpga_top_nes`:
+To activate this path, switch the QSF top-level assignment to `nes_fpga_top`:
 
 ```tcl
-set_global_assignment -name TOP_LEVEL_ENTITY fpga_top_nes
+set_global_assignment -name TOP_LEVEL_ENTITY nes_fpga_top
 ```
 
 The wrapper already connects:
@@ -79,7 +79,7 @@ The manifest records mapper/bank metadata, PRG SHA-256, and vector addresses
 used by the embedded PRG image.
 
 Current visual phase-1 path uses `hdl/nes_vga_bg_test.sv` (wired in
-`fpga_top_nes.sv`) to generate a deterministic VGA background pattern while PPU
+`nes_fpga_top.sv`) to generate a deterministic VGA background pattern while PPU
 pixel pipeline work is in progress.
 
 Known-good baseline run is documented in:
