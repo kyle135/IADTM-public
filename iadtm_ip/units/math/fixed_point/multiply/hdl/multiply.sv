@@ -26,36 +26,148 @@ module multiply
     generate
         if (TOP == "behavioral") begin : G_BEHAVIORAL
             behavioral_multiply
-            #(.D(D), .R(R)) u_m
-            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+            #(  //-----------------------------------//----------------------------------
+	        	// Parameters                        // Descriptions
+				//-----------------------------------//----------------------------------
+                .D               ( D              ), // Data path width in bits
+                .R               ( R              )) // Result width in bits
+            u_m                                      //----------------------------------
+            (   //-----------------------------------//----------------------------------
+                // Operands                          // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .a               ( a              ), // [D] Operand A
+                .b               ( b              ), // [D] Operand B
+                .signed_unsigned ( signed_unsigned), // [1] Sign or Un-Signed
+                //-----------------------------------//----------------------------------
+                // Result                            // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .c               ( c              ));// [R] Result
         end else if (TOP == "array") begin : G_ARRAY
             array_multiplier
-            #(.D(D), .R(R)) u_m
-            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+            #(  //-----------------------------------//----------------------------------
+                // Parameters                        // Descriptions
+                //-----------------------------------//----------------------------------
+                .D               ( D              ), // Data path width in bits
+                .R               ( R              )) // Result width in bits
+            u_m                                      //----------------------------------
+            (   //-----------------------------------//----------------------------------
+                // Operands                          // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .a               ( a              ), // [D] Operand A
+                .b               ( b              ), // [D] Operand B
+                .signed_unsigned ( signed_unsigned), // [1] Sign or Unsigned
+                //-----------------------------------//----------------------------------
+                // Result                            // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .c               ( c              ));// [R] Result
         end else if (TOP == "shift_add") begin : G_SHIFT_ADD
             shift_add_multiplier
-            #(.D(D), .R(R)) u_m
-            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+            #(  //-----------------------------------//----------------------------------
+                // Parameters                        // Descriptions
+                //-----------------------------------//----------------------------------
+                .D               ( D              ), // Data path width in bits
+                .R               ( R              )) // Result width in bits
+            u_m                                      //----------------------------------
+            (   //-----------------------------------//----------------------------------
+                // Operands                          // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .a               ( a              ), // [D] Operand A
+                .b               ( b              ), // [D] Operand B
+                .signed_unsigned ( signed_unsigned), // [1] Sign or Un-Signed
+                //-----------------------------------//----------------------------------
+                // Result                            // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .c               ( c              ));// [R] Result
         end else if (TOP == "booth") begin : G_BOOTH
             booth_multiplier
-            #(.D(D), .R(R)) u_m
-            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+            #(  //-----------------------------------//----------------------------------
+                // Parameters                        // Descriptions
+                //-----------------------------------//----------------------------------
+                .D               ( D              ), // Data path width in bits
+                .R               ( R              )) // Result width in bits
+            u_m                                      //----------------------------------
+            (   //-----------------------------------//----------------------------------
+                // Operands                          // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .a               ( a              ), // [D] Operand A
+                .b               ( b              ), // [D] Operand B
+                .signed_unsigned ( signed_unsigned), // [1] Sign or Unsigned
+                //-----------------------------------//----------------------------------
+                // Result                            // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .c               ( c              ));// [R] Result
         end else if (TOP == "wallace") begin : G_WALLACE
             wallace_multiplier
-            #(.D(D), .R(R)) u_m
-            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+            #(  //-----------------------------------//----------------------------------
+                // Parameters                        // Descriptions
+                //-----------------------------------//----------------------------------
+                .D               ( D              ), // Data path width in bits
+                .R               ( R              )) // Result width in bits
+                u_m
+            (   //-----------------------------------//----------------------------------
+                // Operands                          // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .a               ( a              ), // [D] Operand A
+                .b               ( b              ), // [D] Operand B
+                .signed_unsigned ( signed_unsigned), // [1] Sign or Unsigned
+                //-----------------------------------//----------------------------------
+                // Result                            // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .c               ( c              ));// [R] Result
         end else if (TOP == "dadda") begin : G_DADDA
             dadda_multiplier
-            #(.D(D), .R(R)) u_m
-            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+            #(  //-----------------------------------//----------------------------------
+                // Parameters                        // Descriptions
+                //-----------------------------------//----------------------------------
+                .D               ( D              ), // Data path width in bits
+                .R               ( R              )) // Result width in bits
+            u_m
+            (   //-----------------------------------//----------------------------------
+                // Operands                          // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .a               ( a              ), // [D] Operand A
+                .b               ( b              ), // [D] Operand B
+                .signed_unsigned ( signed_unsigned), // [1] Sign or Unsigned
+                //-----------------------------------//----------------------------------
+                // Result                            // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .c               ( c              ));// [R] Result
         end else if (TOP == "karatsuba") begin : G_KARATSUBA
             karatsuba_multiplier
-            #(.D(D), .R(R)) u_m
-            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+            #(  //-----------------------------------//----------------------------------
+                // Parameters                        // Descriptions
+                //-----------------------------------//----------------------------------
+                .D               ( D              ), // Data path width in bits
+                .R               ( R              )) // Result width in bits
+            u_m
+            (   //-----------------------------------//----------------------------------
+                // Operands                          // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .a               ( a              ), // [D] Operand A
+                .b               ( b              ), // [D] Operand B
+                .signed_unsigned ( signed_unsigned), // [1] Sign or Unsigned
+                //-----------------------------------//----------------------------------
+                // Result                            // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .c               ( c              ));// [R] Result
         end else begin : G_FALLBACK
             behavioral_multiply
-            #(.D(D), .R(R)) u_m
-            (.a(a), .b(b), .signed_unsigned(signed_unsigned), .c(c));
+            #(  //-----------------------------------//----------------------------------
+                // Parameters                        // Descriptions
+                //-----------------------------------//----------------------------------
+                .D               ( D              ), // Data path width in bits
+                .R               ( R              )) // Result width in bits
+            u_m
+            (   //-----------------------------------//----------------------------------
+                // Operands                          // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .a               ( a              ), // [D] Operand A
+                .b               ( b              ), // [D] Operand B
+                .signed_unsigned ( signed_unsigned), // [1] Sign or Unsigned
+                //-----------------------------------//----------------------------------
+                // Result                            // Size & Descriptions
+                //-----------------------------------//----------------------------------
+                .c               ( c              ));// [R] Result
         end
     endgenerate
 
