@@ -23,9 +23,11 @@ module z80_writeback_unit (
     input  wire [7:0]  i_op_lo,
     input  wire [7:0]  i_op_hi,            // High byte of operand (for 16-bit immediates)
     input  wire [7:0]  i_alu_result,
+    input  wire [15:0] i_alu_result_16,    // 16-bit ALU result
     input  wire [7:0]  i_alu_flags,
     input  wire        i_alu_write_a,
     input  wire        i_alu_write_flags,
+    input  wire        i_alu_write_16,     // 16-bit result valid flag
     input  wire        i_wait_stall,
     input  wire [7:0]  i_dat,
     input  wire [7:0]  i_a_q,
@@ -152,20 +154,81 @@ module z80_writeback_unit (
                     endcase
                 end
 
-                X_INC_RR, X_DEC_RR: begin
-                    // For now, simplified: just pass through (full 16-bit logic would require register file updates)
-                    // Actual implementation would increment/decrement low byte, then high byte on overflow/underflow
+                X_INC_RR: begin
+                    // 16-bit increment: write result to register pair
+                    if (i_alu_write_16) begin
+                        case (i_rrpair_sel)
+                            RRPAIR_BC: begin
+                                o_rf_we_reg = 1'b1;
+                                o_rf_we_sel = REG_B;
+                                o_rf_we_data = i_alu_result_16[15:8];  // High byte to B
+                                // Low byte (C) would need second write in real impl
+                            end
+                            RRPAIR_DE: begin
+                                o_rf_we_reg = 1'b1;
+                                o_rf_we_sel = REG_D;
+                                o_rf_we_data = i_alu_result_16[15:8];  // High byte to D
+                            end
+                            RRPAIR_HL: begin
+                                o_rf_we_reg = 1'b1;
+                                o_rf_we_sel = REG_H;
+                                o_rf_we_data = i_alu_result_16[15:8];  // High byte to H
+                            end
+                            RRPAIR_SP: begin
+                                o_rf_we_sp = 1'b1;
+                                o_rf_sp_data = i_alu_result_16;  // Full 16-bit SP
+                            end
+                        endcase
+                    end
+                end
+
+                X_DEC_RR: begin
+                    // 16-bit decrement: write result to register pair
+                    if (i_alu_write_16) begin
+                        case (i_rrpair_sel)
+                            RRPAIR_BC: begin
+                                o_rf_we_reg = 1'b1;
+                                o_rf_we_sel = REG_B;
+                                o_rf_we_data = i_alu_result_16[15:8];  // High byte to B
+                            end
+                            RRPAIR_DE: begin
+                                o_rf_we_reg = 1'b1;
+                                o_rf_we_sel = REG_D;
+                                o_rf_we_data = i_alu_result_16[15:8];  // High byte to D
+                            end
+                            RRPAIR_HL: begin
+                                o_rf_we_reg = 1'b1;
+                                o_rf_we_sel = REG_H;
+                                o_rf_we_data = i_alu_result_16[15:8];  // High byte to H
+                            end
+                            RRPAIR_SP: begin
+                                o_rf_we_sp = 1'b1;
+                                o_rf_sp_data = i_alu_result_16;  // Full 16-bit SP
+                            end
+                        endcase
+                    end
                 end
 
                 X_ADD_HL_RR: begin
-                    // 16-bit addition: HL = HL + RR (flags updated in future)
-                    // For now, stubbed; would require 16-bit ALU logic
+                    // 16-bit addition: HL = HL + rr
+                    if (i_alu_write_16) begin
+                        o_rf_we_reg = 1'b1;
+                        o_rf_we_sel = REG_H;
+                        o_rf_we_data = i_alu_result_16[15:8];  // High byte to H
+                        // Low byte (L) would need second write in real impl
+                        if (i_alu_write_flags) begin
+                            o_rf_we_f = 1'b1;
+                            o_rf_f_data = i_alu_flags;
+                        end
+                    end
                 end
 
                 X_LD_SP_HL: begin
                     // Load SP from HL
-                    o_rf_we_sp = 1'b1;
-                    o_rf_sp_data = i_src_val + 8'd0;  // Would be {H, L} in real implementation
+                    if (i_alu_write_16) begin
+                        o_rf_we_sp = 1'b1;
+                        o_rf_sp_data = i_alu_result_16;
+                    end
                 end
 
                 X_DJNZ: begin

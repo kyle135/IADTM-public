@@ -96,24 +96,24 @@ package z80_pkg;
     localparam z80_exec_t X_EX_DE_HL       = 6'd51;     // EX DE, HL (EB) - Exchange DE and HL register values
     localparam z80_exec_t X_EXX            = 6'd52;     // Exchange AF, AF' and BC, DE, HL with their shadow registers (with or without prefix)
     // Restart/I/O                                      //-------------------------------
-    localparam z80_exec_t X_RST            = 6'd53;
-    localparam z80_exec_t X_IN             = 6'd54;
-    localparam z80_exec_t X_OUT            = 6'd55;
-
-    localparam z80_reg_sel_t REG_B  = 3'd0;
-    localparam z80_reg_sel_t REG_C  = 3'd1;
-    localparam z80_reg_sel_t REG_D  = 3'd2;
-    localparam z80_reg_sel_t REG_E  = 3'd3;
-    localparam z80_reg_sel_t REG_H  = 3'd4;
-    localparam z80_reg_sel_t REG_L  = 3'd5;
-    localparam z80_reg_sel_t REG_HL = 3'd6;
-    localparam z80_reg_sel_t REG_A  = 3'd7;
+    localparam z80_exec_t X_RST            = 6'd53;     // RST (C7, CF, D7, DF, E7, EF, F7, FF) - Restart
+    localparam z80_exec_t X_IN             = 6'd54;     // IN (DB, ED 40-7F) - Input from Port
+    localparam z80_exec_t X_OUT            = 6'd55;     // OUT (D3, ED 41-7F) - Output to Port
+    // 8-bit register selectors                         //-------------------------------
+    localparam z80_reg_sel_t REG_B  = 3'd0;             // B register
+    localparam z80_reg_sel_t REG_C  = 3'd1;             // C register
+    localparam z80_reg_sel_t REG_D  = 3'd2;             // D register
+    localparam z80_reg_sel_t REG_E  = 3'd3;             // E register
+    localparam z80_reg_sel_t REG_H  = 3'd4;             // H register
+    localparam z80_reg_sel_t REG_L  = 3'd5;             // L register
+    localparam z80_reg_sel_t REG_HL = 3'd6;             // (HL) indirect register (used for certain instructions that operate on memory at address in HL)
+    localparam z80_reg_sel_t REG_A  = 3'd7;             // A register (accumulator)
 
     // 16-bit register-pair selectors
-    localparam z80_rrpair_sel_t RRPAIR_BC = 2'd0;
-    localparam z80_rrpair_sel_t RRPAIR_DE = 2'd1;
-    localparam z80_rrpair_sel_t RRPAIR_HL = 2'd2;
-    localparam z80_rrpair_sel_t RRPAIR_SP = 2'd3;
+    localparam z80_rrpair_sel_t RRPAIR_BC = 2'd0;       // BC register pair
+    localparam z80_rrpair_sel_t RRPAIR_DE = 2'd1;       // HL and SP pairs defined in z80_control_unit for special handling
+    localparam z80_rrpair_sel_t RRPAIR_HL = 2'd2;       // RRPAIR_SP = 2'd3 defined in z80_control_unit for special handling of SP in LD RR, nn
+    localparam z80_rrpair_sel_t RRPAIR_SP = 2'd3;       // SP register pair (for LD SP, HL and LD RR, nn when RR=SP)
 
 endpackage : z80_pkg
 `default_nettype wire
