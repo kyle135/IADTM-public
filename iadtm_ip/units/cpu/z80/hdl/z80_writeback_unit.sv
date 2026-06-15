@@ -15,7 +15,7 @@ import z80_pkg::*;
 
 module z80_writeback_unit (
     input  wire [3:0]  i_state,
-    input  wire [4:0]  i_exec,
+    input  wire [5:0]  i_exec,             // 6-bit execution class
     input  wire [2:0]  i_dst_sel,
     input  wire [2:0]  i_src_sel,
     input  wire [7:0]  i_src_val,

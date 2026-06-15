@@ -7,7 +7,7 @@
 `default_nettype none
 import z80_pkg::*;
 module z80_alu (
-    input  wire [4:0] i_exec,
+    input  wire [5:0] i_exec,
     input  wire [7:0] i_a,
     input  wire [7:0] i_src,
     input  wire [7:0] i_dst,

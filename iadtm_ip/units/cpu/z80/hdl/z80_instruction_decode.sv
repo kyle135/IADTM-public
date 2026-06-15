@@ -14,11 +14,12 @@ import z80_pkg::*;
 module z80_instruction_decode (
     input  wire [7:0] i_opcode,
     input  wire [7:0] i_prefix,
-    output logic [4:0] o_exec,
+    output logic [5:0] o_exec,       // Expanded to 6 bits
     output logic [2:0] o_dst_sel,
     output logic [2:0] o_src_sel,
     output logic [1:0] o_op_bytes,
-    output logic [3:0] o_next_state
+    output logic [3:0] o_next_state,
+    output logic [1:0] o_rrpair_sel  // 16-bit register pair selector
 );
 
     logic w_is_prefix_opcode;
@@ -32,6 +33,7 @@ module z80_instruction_decode (
         o_dst_sel = i_opcode[5:3];
         o_src_sel = i_opcode[2:0];
         o_next_state = S_EXEC;
+        o_rrpair_sel = i_opcode[5:4];  // Default for 16-bit ops
 
         // Prefix bytes chain until non-prefix opcode arrives.
         if (w_is_prefix_opcode) begin
@@ -81,14 +83,18 @@ module z80_instruction_decode (
             o_exec = X_XOR_R;
             o_src_sel = 3'd6;
             o_next_state = S_MEM_RD;
-        end else if ((i_opcode >= 8'hB0) && (i_opcode <= 8'hB7) && (i_opcode[2:0] != 3'd6)) begin
+        end else if ((i_opcode >= 8'hB0) &&             // OR R (B0-B7, excluding B6) - Logical OR with Accumulator and Register
+                     (i_opcode <= 8'hB7) && 
+                     (i_opcode[2:0] != 3'd6)) begin
             o_exec = X_OR_R;
             o_next_state = S_EXEC;
-        end else if (i_opcode == 8'hB6) begin
+        end else if (i_opcode == 8'hB6) begin           // OR (HL) (B6) - Logical OR with Accumulator and Memory at Address in HL
             o_exec = X_OR_R;
             o_src_sel = 3'd6;
             o_next_state = S_MEM_RD;
-        end else if ((i_opcode >= 8'hB8) && (i_opcode <= 8'hBF) && (i_opcode[2:0] != 3'd6)) begin
+        end else if ((i_opcode >= 8'hB8) &&             // CP R (B8-BF, excluding BE) - Compare Register with Accumulator
+                     (i_opcode <= 8'hBF) &&             // and CP (HL) (BE) - Compare Memory at Address in HL with Accumulator
+                     (i_opcode[2:0] != 3'd6)) begin     // CP R (B8-BF, excluding BE) - Compare Register with Accumulator
             o_exec = X_CP_R;
             o_next_state = S_EXEC;
         end else if (i_opcode == 8'hBE) begin
@@ -203,6 +209,82 @@ module z80_instruction_decode (
             o_exec = X_LD_MEM_HL_A;
             o_src_sel = i_opcode[2:0];
             o_next_state = S_MEM_WR;
+        
+        // 16-bit register operations
+        end else if ((i_opcode == 8'h03) || (i_opcode == 8'h13) ||  // INC BC (03), INC DE (13)
+                     (i_opcode == 8'h23) || (i_opcode == 8'h33)) begin // INC HL (23), INC SP (33)
+            o_exec = X_INC_RR;
+            o_rrpair_sel = i_opcode[5:4];
+            o_next_state = S_EXEC;
+        end else if ((i_opcode == 8'h0B) || (i_opcode == 8'h1B) ||  // DEC BC (0B), DEC DE (1B)
+                     (i_opcode == 8'h2B) || (i_opcode == 8'h3B)) begin // DEC HL (2B), DEC SP (3B)
+            o_exec = X_DEC_RR;
+            o_rrpair_sel = i_opcode[5:4];
+            o_next_state = S_EXEC;
+        end else if ((i_opcode == 8'h01) || (i_opcode == 8'h11) ||  // LD BC,nn (01), LD DE,nn (11)
+                     (i_opcode == 8'h21) || (i_opcode == 8'h31)) begin // LD HL,nn (21), LD SP,nn (31)
+            o_exec = X_LD_RR_IMM16;
+            o_rrpair_sel = i_opcode[5:4];
+            o_op_bytes = 2'd2;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hF9) begin                        // LD SP,HL (F9)
+            o_exec = X_LD_SP_HL;
+            o_next_state = S_EXEC;
+        end else if ((i_opcode == 8'h09) || (i_opcode == 8'h19) ||  // ADD HL,BC (09), ADD HL,DE (19)
+                     (i_opcode == 8'h29) || (i_opcode == 8'h39)) begin // ADD HL,HL (29), ADD HL,SP (39)
+            o_exec = X_ADD_HL_RR;
+            o_rrpair_sel = i_opcode[5:4];
+            o_next_state = S_EXEC;
+        
+        // Stack operations
+        end else if ((i_opcode == 8'hC5) || (i_opcode == 8'hD5) ||  // PUSH BC (C5), PUSH DE (D5)
+                     (i_opcode == 8'hE5) || (i_opcode == 8'hF5)) begin // PUSH HL (E5), PUSH AF (F5)
+            o_exec = X_PUSH_RR;
+            o_rrpair_sel = i_opcode[5:4];
+            o_next_state = S_EXEC;
+        end else if ((i_opcode == 8'hC1) || (i_opcode == 8'hD1) ||  // POP BC (C1), POP DE (D1)
+                     (i_opcode == 8'hE1) || (i_opcode == 8'hF1)) begin // POP HL (E1), POP AF (F1)
+            o_exec = X_POP_RR;
+            o_rrpair_sel = i_opcode[5:4];
+            o_next_state = S_EXEC;
+        end else if (i_opcode == 8'hCD) begin                        // CALL nn (CD)
+            o_exec = X_CALL;
+            o_op_bytes = 2'd2;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hC9) begin                        // RET (C9)
+            o_exec = X_RET;
+            o_next_state = S_EXEC;
+        
+        // Shift/Rotate operations (no prefix)
+        end else if (i_opcode == 8'h07) begin                        // RLCA (07)
+            o_exec = X_RLCA;
+            o_next_state = S_EXEC;
+        end else if (i_opcode == 8'h0F) begin                        // RRCA (0F)
+            o_exec = X_RRCA;
+            o_next_state = S_EXEC;
+        end else if (i_opcode == 8'h17) begin                        // RLA (17)
+            o_exec = X_RLA;
+            o_next_state = S_EXEC;
+        end else if (i_opcode == 8'h1F) begin                        // RRA (1F)
+            o_exec = X_RRA;
+            o_next_state = S_EXEC;
+        
+        // Register exchange
+        end else if (i_opcode == 8'hEB) begin                        // EX DE,HL (EB)
+            o_exec = X_EX_DE_HL;
+            o_next_state = S_EXEC;
+        end else if (i_opcode == 8'hD9) begin                        // EXX (D9)
+            o_exec = X_EXX;
+            o_next_state = S_EXEC;
+        
+        // RST (restart) instructions
+        end else if ((i_opcode == 8'hC7) || (i_opcode == 8'hCF) ||  // RST 00h (C7), RST 08h (CF)
+                     (i_opcode == 8'hD7) || (i_opcode == 8'hDF) ||  // RST 10h (D7), RST 18h (DF)
+                     (i_opcode == 8'hE7) || (i_opcode == 8'hEF) ||  // RST 20h (E7), RST 28h (EF)
+                     (i_opcode == 8'hF7) || (i_opcode == 8'hFF)) begin // RST 30h (F7), RST 38h (FF)
+            o_exec = X_RST;
+            o_op_bytes = 2'd0;  // Address encoded in opcode
+            o_next_state = S_EXEC;
         end
 
         // For Phase-1, prefixed families default to NOP-equivalent behavior.

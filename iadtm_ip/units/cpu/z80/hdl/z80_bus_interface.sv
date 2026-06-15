@@ -14,7 +14,7 @@ module z80_bus_interface
     // External bus interface signals       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire  [ 3:0] i_state,            // Current control state
-    input  wire  [ 4:0] i_exec,             // Current execution class
+    input  wire  [ 5:0] i_exec,             // Current execution class (6 bits)
     input  wire  [ 2:0] i_src_sel,          // Latched source select value (for memory-read address generation)
     input  wire  [15:0] i_pc,               // Latched program counter value (for instruction fetches and control-flow instructions)
     input  wire  [15:0] i_hl,               // Latched HL register value (for memory-read/write instructions with (HL) operand)
