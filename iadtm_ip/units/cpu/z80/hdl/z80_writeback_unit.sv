@@ -248,6 +248,52 @@ module z80_writeback_unit (
                     end
                 end
 
+                // CB-prefix rotate/shift operations
+                X_RLC_R, X_RRC_R, X_RL_R, X_RR_R,
+                X_SLA_R, X_SRA_R, X_SRL_R,
+                X_SLA, X_SRA, X_SRL: begin
+                    // For registers (not (HL)), write result back
+                    if (i_dst_sel != REG_HL) begin
+                        o_rf_we_reg = 1'b1;
+                        o_rf_we_sel = i_dst_sel;
+                        o_rf_we_data = i_alu_result;
+                    end
+                    // For (HL), would require memory write (deferred)
+                    if (i_alu_write_flags) begin
+                        o_rf_we_f = 1'b1;
+                        o_rf_f_data = i_alu_flags;
+                    end
+                end
+
+                // CB-prefix bit operations
+                X_BIT: begin
+                    // BIT only affects flags, doesn't write register
+                    if (i_alu_write_flags) begin
+                        o_rf_we_f = 1'b1;
+                        o_rf_f_data = i_alu_flags;
+                    end
+                end
+
+                X_SET: begin
+                    // SET writes result to register or memory
+                    if (i_dst_sel != REG_HL) begin
+                        o_rf_we_reg = 1'b1;
+                        o_rf_we_sel = i_dst_sel;
+                        o_rf_we_data = i_alu_result;
+                    end
+                    // For (HL), would require memory write (deferred)
+                end
+
+                X_RES: begin
+                    // RES writes result to register or memory
+                    if (i_dst_sel != REG_HL) begin
+                        o_rf_we_reg = 1'b1;
+                        o_rf_we_sel = i_dst_sel;
+                        o_rf_we_data = i_alu_result;
+                    end
+                    // For (HL), would require memory write (deferred)
+                end
+
                 // Stack and control operations (stubs for now)
                 X_PUSH_RR, X_POP_RR, X_CALL, X_RET: begin
                     // Full multi-cycle stack management deferred to next phase

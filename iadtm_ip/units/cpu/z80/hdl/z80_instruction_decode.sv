@@ -289,10 +289,49 @@ module z80_instruction_decode (
 
         // For Phase-1, prefixed families default to NOP-equivalent behavior.
         if ((i_prefix == 8'hCB) || (i_prefix == 8'hED) || (i_prefix == 8'hDD) || (i_prefix == 8'hFD)) begin
-            if (!w_is_prefix_opcode &&
+            if (i_prefix == 8'hCB && !w_is_prefix_opcode) begin
+                // CB-prefix: extended shift/rotate/bit operations
+                // opcode[7:6] = operation type, opcode[5:3] = bit/shift amount, opcode[2:0] = register
+                o_dst_sel = i_opcode[2:0];  // Register select
+                case (i_opcode[7:6])
+                    2'b00: begin
+                        // Rotate/shift operations
+                        case (i_opcode[5:3])
+                            3'b000: o_exec = X_RLC_R;   // RLC R (CB 00-07)
+                            3'b001: o_exec = X_RRC_R;   // RRC R (CB 08-0F)
+                            3'b010: o_exec = X_RL_R;    // RL R (CB 10-17)
+                            3'b011: o_exec = X_RR_R;    // RR R (CB 18-1F)
+                            3'b100: o_exec = X_SLA_R;   // SLA R (CB 20-27)
+                            3'b101: o_exec = X_SRA_R;   // SRA R (CB 28-2F)
+                            3'b110: o_exec = X_NOP;     // (CB 30-37) - Undocumented, default to NOP
+                            3'b111: o_exec = X_SRL_R;   // SRL R (CB 38-3F)
+                        endcase
+                        o_next_state = (i_opcode[2:0] == 3'd6) ? S_MEM_RD : S_EXEC;  // S_MEM_RD if (HL)
+                    end
+                    2'b01: begin
+                        // BIT b, R (CB 40-7F)
+                        o_exec = X_BIT;
+                        o_src_sel = i_opcode[5:3];  // Bit position
+                        o_next_state = (i_opcode[2:0] == 3'd6) ? S_MEM_RD : S_EXEC;
+                    end
+                    2'b10: begin
+                        // RES b, R (CB 80-BF)
+                        o_exec = X_RES;
+                        o_src_sel = i_opcode[5:3];  // Bit position
+                        o_next_state = (i_opcode[2:0] == 3'd6) ? S_MEM_RD : S_EXEC;
+                    end
+                    2'b11: begin
+                        // SET b, R (CB C0-FF)
+                        o_exec = X_SET;
+                        o_src_sel = i_opcode[5:3];  // Bit position
+                        o_next_state = (i_opcode[2:0] == 3'd6) ? S_MEM_RD : S_EXEC;
+                    end
+                endcase
+            end else if (!w_is_prefix_opcode &&
                 (o_exec == X_NOP) &&
                 (i_opcode != 8'h00) &&
                 (i_opcode != 8'h76)) begin
+                // Other prefixes (ED, DD, FD) default to NOP for Phase-1
                 o_exec = X_NOP;
                 o_next_state = S_EXEC;
             end
