@@ -5,6 +5,7 @@
 //      Phase-1 ALU/flag helper for Z80 scaffold execution classes.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+import z80_pkg::*;
 module z80_alu (
     input  wire [4:0] i_exec,
     input  wire [7:0] i_a,
@@ -16,21 +17,6 @@ module z80_alu (
     output logic       o_write_a,
     output logic       o_write_flags
 );
-
-    localparam logic [4:0] X_ADD_A_R = 5'd4;
-    localparam logic [4:0] X_SUB_R   = 5'd5;
-    localparam logic [4:0] X_AND_R   = 5'd6;
-    localparam logic [4:0] X_XOR_R   = 5'd7;
-    localparam logic [4:0] X_OR_R    = 5'd8;
-    localparam logic [4:0] X_CP_R    = 5'd9;
-    localparam logic [4:0] X_INC_R   = 5'd10;
-    localparam logic [4:0] X_DEC_R   = 5'd11;
-    localparam logic [4:0] X_ADD_A_IMM8 = 5'd16;
-    localparam logic [4:0] X_SUB_IMM8   = 5'd17;
-    localparam logic [4:0] X_AND_IMM8   = 5'd18;
-    localparam logic [4:0] X_XOR_IMM8   = 5'd19;
-    localparam logic [4:0] X_OR_IMM8    = 5'd20;
-    localparam logic [4:0] X_CP_IMM8    = 5'd21;
 
     function automatic logic f_parity_even(input logic [7:0] value);
         f_parity_even = ~^value;
