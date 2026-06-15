@@ -69,39 +69,33 @@ package z80_pkg;
     localparam z80_exec_t X_LD_MEM_NN_A    = 6'd29;     // LD (nn), A (32) - Load Memory at Address nn from Accumulator
     localparam z80_exec_t X_JP_HL          = 6'd30;     // JP (HL) (E9) - Jump to Address in HL
     localparam z80_exec_t X_DJNZ           = 6'd31;     // DJNZ e (10) - Decrement B and Jump if Not Zero
-
-    // 16-bit register operations
-    localparam z80_exec_t X_INC_RR         = 6'd32;
-    localparam z80_exec_t X_DEC_RR         = 6'd33;
-    localparam z80_exec_t X_LD_RR_IMM16    = 6'd34;
-    localparam z80_exec_t X_LD_SP_HL       = 6'd35;
-    localparam z80_exec_t X_ADD_HL_RR      = 6'd36;
-
-    // Stack operations
-    localparam z80_exec_t X_PUSH_RR        = 6'd37;
-    localparam z80_exec_t X_POP_RR         = 6'd38;
-    localparam z80_exec_t X_CALL           = 6'd39;
-    localparam z80_exec_t X_RET            = 6'd40;
-
-    // Shift/Rotate operations
-    localparam z80_exec_t X_RLCA           = 6'd41;
-    localparam z80_exec_t X_RRCA           = 6'd42;
-    localparam z80_exec_t X_RLA            = 6'd43;
-    localparam z80_exec_t X_RRA            = 6'd44;
-    localparam z80_exec_t X_SLA            = 6'd45;
-    localparam z80_exec_t X_SRA            = 6'd46;
-    localparam z80_exec_t X_SRL            = 6'd47;
-
-    // Bit operations (with CB prefix)
-    localparam z80_exec_t X_BIT            = 6'd48;
-    localparam z80_exec_t X_SET            = 6'd49;
-    localparam z80_exec_t X_RES            = 6'd50;
-
-    // Register exchange
-    localparam z80_exec_t X_EX_DE_HL       = 6'd51;
-    localparam z80_exec_t X_EXX            = 6'd52;
-
-    // Restart/I/O
+    // 16-bit register operations                       //-------------------------------
+    localparam z80_exec_t X_INC_RR         = 6'd32;     // INC RR (03, 0B, 13, 1B) - Increment Register Pair
+    localparam z80_exec_t X_DEC_RR         = 6'd33;     // DEC RR (0B, 1B, 2B, 3B) - Decrement Register Pair
+    localparam z80_exec_t X_LD_RR_IMM16    = 6'd34;     // LD RR, nn (01, 11, 21, 31) - Load Register Pair from Immediate 16-bit Value
+    localparam z80_exec_t X_LD_SP_HL       = 6'd35;     // LD SP, HL (F9) - Load Stack Pointer from HL
+    localparam z80_exec_t X_ADD_HL_RR      = 6'd36;     // ADD HL, RR (09, 19, 29, 39) - Add Register Pair to HL
+    // Stack operations                                 //--------------------------------
+    localparam z80_exec_t X_PUSH_RR        = 6'd37;     // PUSH RR (C5, D5, E5, F5) - Push Register Pair onto Stack
+    localparam z80_exec_t X_POP_RR         = 6'd38;     // POP RR (C1, D1, E1, F1) - Pop Register Pair from Stack
+    localparam z80_exec_t X_CALL           = 6'd39;     // CALL nn (CD) - Call Subroutine at Immediate 16-bit Address
+    localparam z80_exec_t X_RET            = 6'd40;     // RET (C9) - Return from Subroutine
+    // Shift/Rotate operations                          //-------------------------------
+    localparam z80_exec_t X_RLCA           = 6'd41;     // RLCA (07) - Rotate Accumulator Left Circular
+    localparam z80_exec_t X_RRCA           = 6'd42;     // RRCA (0F) - Rotate Accumulator Right Circular
+    localparam z80_exec_t X_RLA            = 6'd43;     // RLA (17) - Rotate Accumulator Left
+    localparam z80_exec_t X_RRA            = 6'd44;     // RRA (1F) - Rotate Accumulator Right
+    localparam z80_exec_t X_SLA            = 6'd45;     // SLA (CB 20-27, 2F, 30-37, 3F) - Shift Left Arithmetic
+    localparam z80_exec_t X_SRA            = 6'd46;     // SRA (CB 28-2F, 38-3F) - Shift Right Arithmetic
+    localparam z80_exec_t X_SRL            = 6'd47;     // SRL (CB 38-3F) - Shift Right Logical
+    // Bit operations (with CB prefix)                  //-------------------------------
+    localparam z80_exec_t X_BIT            = 6'd48;     // Bit set/reset operations (with CB prefix)
+    localparam z80_exec_t X_SET            = 6'd49;     // Bit reset operations (with CB prefix)
+    localparam z80_exec_t X_RES            = 6'd50;     // Exchange operations 
+    // Register exchange                                //-------------------------------
+    localparam z80_exec_t X_EX_DE_HL       = 6'd51;     // EX DE, HL (EB) - Exchange DE and HL register values
+    localparam z80_exec_t X_EXX            = 6'd52;     // Exchange AF, AF' and BC, DE, HL with their shadow registers (with or without prefix)
+    // Restart/I/O                                      //-------------------------------
     localparam z80_exec_t X_RST            = 6'd53;
     localparam z80_exec_t X_IN             = 6'd54;
     localparam z80_exec_t X_OUT            = 6'd55;

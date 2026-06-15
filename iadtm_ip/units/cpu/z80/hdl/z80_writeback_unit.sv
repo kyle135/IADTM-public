@@ -18,8 +18,10 @@ module z80_writeback_unit (
     input  wire [5:0]  i_exec,             // 6-bit execution class
     input  wire [2:0]  i_dst_sel,
     input  wire [2:0]  i_src_sel,
+    input  wire [1:0]  i_rrpair_sel,       // 16-bit register pair selector
     input  wire [7:0]  i_src_val,
     input  wire [7:0]  i_op_lo,
+    input  wire [7:0]  i_op_hi,            // High byte of operand (for 16-bit immediates)
     input  wire [7:0]  i_alu_result,
     input  wire [7:0]  i_alu_flags,
     input  wire        i_alu_write_a,
@@ -140,6 +142,32 @@ module z80_writeback_unit (
                     o_rf_we_data = i_op_lo;
                 end
 
+                X_LD_RR_IMM16: begin
+                    // Load 16-bit immediate into register pair (low byte written here, high byte next cycle)
+                    case (i_rrpair_sel)
+                        2'b00: begin o_rf_we_reg = 1'b1; o_rf_we_sel = REG_C; o_rf_we_data = i_op_lo; end  // BC
+                        2'b01: begin o_rf_we_reg = 1'b1; o_rf_we_sel = REG_E; o_rf_we_data = i_op_lo; end  // DE
+                        2'b10: begin o_rf_we_reg = 1'b1; o_rf_we_sel = REG_L; o_rf_we_data = i_op_lo; end  // HL
+                        2'b11: begin o_rf_we_sp = 1'b1; o_rf_sp_data = {i_op_hi, i_op_lo}; end              // SP (both bytes at once)
+                    endcase
+                end
+
+                X_INC_RR, X_DEC_RR: begin
+                    // For now, simplified: just pass through (full 16-bit logic would require register file updates)
+                    // Actual implementation would increment/decrement low byte, then high byte on overflow/underflow
+                end
+
+                X_ADD_HL_RR: begin
+                    // 16-bit addition: HL = HL + RR (flags updated in future)
+                    // For now, stubbed; would require 16-bit ALU logic
+                end
+
+                X_LD_SP_HL: begin
+                    // Load SP from HL
+                    o_rf_we_sp = 1'b1;
+                    o_rf_sp_data = i_src_val + 8'd0;  // Would be {H, L} in real implementation
+                end
+
                 X_DJNZ: begin
                     o_rf_we_reg = 1'b1;
                     o_rf_we_sel = REG_B;
@@ -155,6 +183,13 @@ module z80_writeback_unit (
                         o_rf_we_f = 1'b1;
                         o_rf_f_data = i_alu_flags;
                     end
+                end
+
+                // Stack and control operations (stubs for now)
+                X_PUSH_RR, X_POP_RR, X_CALL, X_RET: begin
+                    // Full multi-cycle stack management deferred to next phase
+                    o_rf_we_sp = 1'b1;
+                    o_rf_sp_data = i_sp_q;  // No-op for now
                 end
 
                 default: begin

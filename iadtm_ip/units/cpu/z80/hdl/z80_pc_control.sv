@@ -92,6 +92,13 @@ module z80_pc_control
                 end
             end
 
+            X_RST: begin
+                // RST encodes target address in opcode bits [5:3]
+                // Target = (opcode[5:3] << 3) = one of: 0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38
+                o_pc_we = 1'b1;
+                o_pc_next = {13'b0, i_ir[5:3], 3'b0};
+            end
+
             default: begin
             end
         endcase
