@@ -16,10 +16,10 @@ package z80_pkg;
     //-----------------------------------------------------------------------------------
     //  Type definitions
     //-----------------------------------------------------------------------------------
-    typedef logic [3:0] z80_state_t;
-    typedef logic [5:0] z80_exec_t;        // Expanded to 6 bits for more exec classes
-    typedef logic [2:0] z80_reg_sel_t;
-    typedef logic [1:0] z80_rrpair_sel_t;  // 16-bit register pair selector
+    typedef logic [3:0] z80_state_t;                    // Expanded to 4 bits for more control states
+    typedef logic [5:0] z80_exec_t;                     // Expanded to 6 bits for more exec classes
+    typedef logic [2:0] z80_reg_sel_t;                  // 3-bit register selector (for 8 registers: A, B, C, D, E, H, L, and (HL))
+    typedef logic [1:0] z80_rrpair_sel_t;               // 16-bit register pair selector
 
     //-----------------------------------------------------------------------------------
     //  Local parameters
@@ -99,6 +99,15 @@ package z80_pkg;
     localparam z80_exec_t X_RST            = 6'd53;     // RST (C7, CF, D7, DF, E7, EF, F7, FF) - Restart
     localparam z80_exec_t X_IN             = 6'd54;     // IN (DB, ED 40-7F) - Input from Port
     localparam z80_exec_t X_OUT            = 6'd55;     // OUT (D3, ED 41-7F) - Output to Port
+    // CB-prefix extended rotate operations (all registers)  //--------------------
+    localparam z80_exec_t X_RLC_R          = 6'd56;     // RLC R (CB 00-07) - Rotate Left Circular (register)
+    localparam z80_exec_t X_RRC_R          = 6'd57;     // RRC R (CB 08-0F) - Rotate Right Circular (register)
+    localparam z80_exec_t X_RL_R           = 6'd58;     // RL R (CB 10-17) - Rotate Left through Carry (register)
+    localparam z80_exec_t X_RR_R           = 6'd59;     // RR R (CB 18-1F) - Rotate Right through Carry (register)
+    localparam z80_exec_t X_SLA_R          = 6'd60;     // SLA R (CB 20-27) - Shift Left Arithmetic (register) [duplicate of X_SLA]
+    localparam z80_exec_t X_SRA_R          = 6'd61;     // SRA R (CB 28-2F) - Shift Right Arithmetic (register) [duplicate of X_SRA]
+    localparam z80_exec_t X_SRL_R          = 6'd62;     // SRL R (CB 38-3F) - Shift Right Logical (register) [duplicate of X_SRL]
+    localparam z80_exec_t X_RES_BIT        = 6'd63;     // RES b,R (CB 80-BF) - Reset Bit (alias for X_RES to distinguish from BIT)
     // 8-bit register selectors                         //-------------------------------
     localparam z80_reg_sel_t REG_B  = 3'd0;             // B register
     localparam z80_reg_sel_t REG_C  = 3'd1;             // C register
@@ -108,8 +117,7 @@ package z80_pkg;
     localparam z80_reg_sel_t REG_L  = 3'd5;             // L register
     localparam z80_reg_sel_t REG_HL = 3'd6;             // (HL) indirect register (used for certain instructions that operate on memory at address in HL)
     localparam z80_reg_sel_t REG_A  = 3'd7;             // A register (accumulator)
-
-    // 16-bit register-pair selectors
+    // 16-bit register-pair selectors                   //-------------------------------
     localparam z80_rrpair_sel_t RRPAIR_BC = 2'd0;       // BC register pair
     localparam z80_rrpair_sel_t RRPAIR_DE = 2'd1;       // HL and SP pairs defined in z80_control_unit for special handling
     localparam z80_rrpair_sel_t RRPAIR_HL = 2'd2;       // RRPAIR_SP = 2'd3 defined in z80_control_unit for special handling of SP in LD RR, nn

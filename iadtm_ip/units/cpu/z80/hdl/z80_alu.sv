@@ -170,6 +170,142 @@ module z80_alu (
                 o_flags = i_f;
             end
 
+            // CB-prefix rotate operations on registers
+            X_RLC_R: begin
+                // Rotate Left Circular: bit7 -> carry, bit0 <- bit7
+                o_result = {i_dst[6:0], i_dst[7]};
+                o_write_a = 1'b0;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];           // S flag = result bit 7
+                o_flags[6] = (o_result == 8'h00);   // Z flag
+                o_flags[5] = o_result[5];           // Undocumented
+                o_flags[4] = 1'b0;                  // H flag = 0
+                o_flags[3] = o_result[3];           // Undocumented
+                o_flags[2] = f_parity_even(o_result); // P/V flag
+                o_flags[1] = 1'b0;                  // N flag = 0
+                o_flags[0] = i_dst[7];              // C flag = old bit 7
+            end
+
+            X_RRC_R: begin
+                // Rotate Right Circular: bit0 -> carry, bit7 <- bit0
+                o_result = {i_dst[0], i_dst[7:1]};
+                o_write_a = 1'b0;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = o_result[3];
+                o_flags[2] = f_parity_even(o_result);
+                o_flags[1] = 1'b0;
+                o_flags[0] = i_dst[0];              // C flag = old bit 0
+            end
+
+            X_RL_R: begin
+                // Rotate Left through Carry: bit7 -> carry, carry -> bit0
+                o_result = {i_dst[6:0], i_f[0]};
+                o_write_a = 1'b0;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = o_result[3];
+                o_flags[2] = f_parity_even(o_result);
+                o_flags[1] = 1'b0;
+                o_flags[0] = i_dst[7];              // C flag = old bit 7
+            end
+
+            X_RR_R: begin
+                // Rotate Right through Carry: bit0 -> carry, carry -> bit7
+                o_result = {i_f[0], i_dst[7:1]};
+                o_write_a = 1'b0;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = o_result[3];
+                o_flags[2] = f_parity_even(o_result);
+                o_flags[1] = 1'b0;
+                o_flags[0] = i_dst[0];              // C flag = old bit 0
+            end
+
+            X_SLA_R, X_SLA: begin
+                // Shift Left Arithmetic: bit0 <- 0, bit7 -> carry
+                o_result = {i_dst[6:0], 1'b0};
+                o_write_a = 1'b0;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = o_result[3];
+                o_flags[2] = f_parity_even(o_result);
+                o_flags[1] = 1'b0;
+                o_flags[0] = i_dst[7];              // C flag = old bit 7
+            end
+
+            X_SRA_R, X_SRA: begin
+                // Shift Right Arithmetic: bit7 unchanged, bit0 -> carry
+                o_result = {i_dst[7], i_dst[7:1]};
+                o_write_a = 1'b0;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = o_result[3];
+                o_flags[2] = f_parity_even(o_result);
+                o_flags[1] = 1'b0;
+                o_flags[0] = i_dst[0];              // C flag = old bit 0
+            end
+
+            X_SRL_R, X_SRL: begin
+                // Shift Right Logical: bit7 <- 0, bit0 -> carry
+                o_result = {1'b0, i_dst[7:1]};
+                o_write_a = 1'b0;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = o_result[3];
+                o_flags[2] = f_parity_even(o_result);
+                o_flags[1] = 1'b0;
+                o_flags[0] = i_dst[0];              // C flag = old bit 0
+            end
+
+            X_BIT: begin
+                // Test bit: Z flag = NOT(bit_value), other flags affected
+                o_result = i_a;                    // Result not used
+                o_write_a = 1'b0;
+                o_write_flags = 1'b1;
+                o_flags[6] = ~i_dst[i_src[2:0]];  // Z flag = NOT(tested bit)
+                o_flags[5] = i_dst[5];             // Undocumented
+                o_flags[4] = 1'b0;                 // H flag = 1 (set for BIT)
+                o_flags[3] = i_dst[3];             // Undocumented
+                o_flags[2] = ~i_dst[i_src[2:0]];  // P/V flag = NOT(tested bit) [simplified]
+                o_flags[1] = 1'b0;                 // N flag = 0
+                // S and C flags preserved
+                o_flags[7] = i_f[7];
+                o_flags[0] = i_f[0];
+            end
+
+            X_SET: begin
+                // Set bit: result[bit_pos] = 1
+                o_result = i_dst | (8'd1 << i_src[2:0]);
+                o_write_a = 1'b0;
+                o_write_flags = 1'b0;              // SET doesn't affect flags
+            end
+
+            X_RES: begin
+                // Reset bit: result[bit_pos] = 0
+                o_result = i_dst & ~(8'd1 << i_src[2:0]);
+                o_write_a = 1'b0;
+                o_write_flags = 1'b0;              // RES doesn't affect flags
+            end
+
             // Register exchange and other ops (stubs)
             X_EX_DE_HL, X_EXX, X_RST, X_IN, X_OUT: begin
                 o_result = i_a;
