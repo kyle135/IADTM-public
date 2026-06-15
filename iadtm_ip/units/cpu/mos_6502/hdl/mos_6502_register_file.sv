@@ -52,28 +52,18 @@ module mos_6502_register_file
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk, negedge i_rstn) begin : REG_FILE
         if (!i_rstn) begin
-            o_a  <= '0;
-            o_x  <= '0;
-            o_y  <= '0;
-            o_sp <= 8'hFD;
-            o_p  <= 8'h24;
+            o_a  <= '0;                             // On reset, initialize A to 0
+            o_x  <= '0;                             // On reset, initialize X to 0
+            o_y  <= '0;                             // On reset, initialize Y to 0
+            o_sp <= 8'hFD;                          // On reset, initialize SP to 0xFD (as per 6502 reset behavior)
+            o_p  <= 8'h24;                          // On reset, initialize P to 0x24 (IRQ disabled, bit 5 set, other bits clear)
         end
         else begin
-            if (i_we_a) begin
-                o_a <= i_a;
-            end
-            if (i_we_x) begin
-                o_x <= i_x;
-            end
-            if (i_we_y) begin
-                o_y <= i_y;
-            end
-            if (i_we_sp) begin
-                o_sp <= i_sp;
-            end
-            if (i_we_p) begin
-                o_p <= i_p;
-            end
+            if (i_we_a ) o_a <= i_a;                // Only update A if write-enable is asserted
+            if (i_we_x ) o_x <= i_x;                // Only update X if write-enable is asserted
+            if (i_we_y ) o_y <= i_y;                // Only update Y if write-enable is asserted
+            if (i_we_sp) o_sp <= i_sp;              // Only update SP if write-enable is asserted
+            if (i_we_p ) o_p <= i_p;                // Only update P if write-enable is asserted
         end
     end : REG_FILE
 
