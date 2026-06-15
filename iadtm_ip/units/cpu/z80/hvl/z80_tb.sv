@@ -17,7 +17,7 @@ module z80_tb;
 
     localparam int A = 16;
     localparam int D = 8;
-    localparam int TIMEOUT_CYCLES = 64;
+    localparam int TIMEOUT_CYCLES = 256;
 
     reg          clk;
     reg          rst_n;
@@ -67,7 +67,7 @@ module z80_tb;
     assign dat_i = mem[adr_o];
 
     always @(posedge clk) begin
-        if (!rd_n_o || !wr_n_o)
+        if (!wr_n_o)
             mem[adr_o] <= dat_o;
     end
 
@@ -87,8 +87,9 @@ module z80_tb;
         cycle_count = 0;
         test_done = 1'b0;
 
-        for (i = 0; i < 65536; i = i + 1)
+        for (i = 0; i < 32; i = i + 1)
             mem[i] = 8'h00;
+        mem[16'h2000] = 8'h00;
 
         // Prefix chain followed by HALT.
         mem[16'h0000] = 8'hDD;
@@ -106,7 +107,6 @@ module z80_tb;
         rst_n = 1'b1;
         $display("[z80_tb] reset released at t=%0t", $time);
 
-        @(posedge clk);
         #1;
         if (adr_o !== 16'h0000) begin
             $error("Reset fetch address mismatch. Expected 0000, got %h", adr_o);
@@ -117,11 +117,10 @@ module z80_tb;
         begin
             int idx;
             reg [7:0] expected_opcode;
-            reg [7:0] expected_prefix;
+            reg [7:0] latched_prefix;
 
             for (idx = 0; idx < 5; idx = idx + 1) begin
                 expected_opcode = mem[idx];
-                expected_prefix = (idx < 4) ? mem[idx] : 8'h00;
 
                 #1;
                 if (adr_o !== idx[15:0]) begin
@@ -141,19 +140,23 @@ module z80_tb;
                                idx, m1_n_o, mreq_n_o, rd_n_o, wr_n_o, iorq_n_o, rfsh_n_o);
                         $finish;
                     end
+                end
 
-                    if (dut.r_prefix_q !== expected_prefix) begin
-                        $error("Prefix latch mismatch at step %0d. Expected %h, got %h", idx, expected_prefix, dut.r_prefix_q);
+                @(posedge clk);
+                #1;
+
+                latched_prefix = (idx < 4) ? mem[idx] : 8'h00;
+                if (idx < 4) begin
+                    if (dut.r_prefix_q !== latched_prefix) begin
+                        $error("Prefix latch mismatch after step %0d. Expected %h, got %h", idx, latched_prefix, dut.r_prefix_q);
                         $finish;
                     end
                 end else begin
                     if (dut.r_prefix_q !== 8'h00) begin
-                        $error("Prefix latch should clear before decode. Got %h", dut.r_prefix_q);
+                        $error("Prefix latch should clear after decode. Got %h", dut.r_prefix_q);
                         $finish;
                     end
                 end
-
-                @(posedge clk);
             end
         end
 
@@ -169,8 +172,76 @@ module z80_tb;
                      m1_n_o, mreq_n_o, iorq_n_o, rd_n_o, wr_n_o, rfsh_n_o, busak_n_o);
         end
 
+        $display("[z80_tb] prefix/halt smoke pass");
+
+        //-------------------------------------------------------------------------
+        // Directed arithmetic + memory-immediate program
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 64; i = i + 1)
+            mem[i] = 8'h00;
+        mem[16'h2000] = 8'h00;
+
+        // 0000: 3E 12    LD A,12
+        // 0002: C6 05    ADD A,05  -> 17
+        // 0004: D6 02    SUB 02    -> 15
+        // 0006: E6 0F    AND 0F    -> 05
+        // 0008: F6 10    OR 10     -> 15
+        // 000A: EE 05    XOR 05    -> 10
+        // 000C: FE 10    CP 10     -> Z=1
+        // 000E: 26 20    LD H,20
+        // 0010: 2E 00    LD L,00
+        // 0012: 36 5A    LD (HL),5A
+        // 0014: 7E       LD A,(HL)
+        // 0015: 76       HALT
+        mem[16'h0000] = 8'h3E; mem[16'h0001] = 8'h12;
+        mem[16'h0002] = 8'hC6; mem[16'h0003] = 8'h05;
+        mem[16'h0004] = 8'hD6; mem[16'h0005] = 8'h02;
+        mem[16'h0006] = 8'hE6; mem[16'h0007] = 8'h0F;
+        mem[16'h0008] = 8'hF6; mem[16'h0009] = 8'h10;
+        mem[16'h000A] = 8'hEE; mem[16'h000B] = 8'h05;
+        mem[16'h000C] = 8'hFE; mem[16'h000D] = 8'h10;
+        mem[16'h000E] = 8'h26; mem[16'h000F] = 8'h20;
+        mem[16'h0010] = 8'h2E; mem[16'h0011] = 8'h00;
+        mem[16'h0012] = 8'h36; mem[16'h0013] = 8'h5A;
+        mem[16'h0014] = 8'h7E;
+        mem[16'h0015] = 8'h76;
+
+        #20;
+        rst_n = 1'b1;
+
+        repeat (120) @(posedge clk);
+        #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("Directed program did not reach HALT");
+            $finish;
+        end
+
+        if (dut.w_a_q !== 8'h5A) begin
+            $error("Accumulator mismatch. Expected 5A, got %h", dut.w_a_q);
+            $finish;
+        end
+
+        if (dut.w_h_q !== 8'h20 || dut.w_l_q !== 8'h00) begin
+            $error("HL mismatch. Expected 2000, got %h%h", dut.w_h_q, dut.w_l_q);
+            $finish;
+        end
+
+        if (mem[16'h2000] !== 8'h5A) begin
+            $error("Memory write mismatch. Expected mem[2000]=5A, got %h", mem[16'h2000]);
+            $finish;
+        end
+
+        if (dut.w_f_q[6] !== 1'b0) begin
+            $display("[z80_tb] note: Z flag after final LD A,(HL) is %b", dut.w_f_q[6]);
+        end
+
         test_done = 1'b1;
-        $display("[z80_tb] SMOKE TEST PASS");
+        $display("[z80_tb] DIRECTED TEST PASS");
         $finish;
     end
 
