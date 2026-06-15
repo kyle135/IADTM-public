@@ -5,10 +5,11 @@
 //  File:        mos_6502_program_counter.sv
 //  Module:      mos_6502_program_counter
 //  Description:
-//      Program counter for the MOS 6502 core skeleton. Supports increment and
-//      explicit load, with reset to the 6502 reset vector address.
+//      Program counter for the MOS 6502 core. Computes the next PC value based
+//      on control state, jump/branch targets, and return addresses. Also handles
+//      increment and explicit load with reset to the 6502 reset vector address.
 //
-//  Date:        2026-06-10
+//  Date:        2026-06-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module mos_6502_program_counter
@@ -22,30 +23,67 @@ module mos_6502_program_counter
     input  wire          i_clk,                 // System clock
     input  wire          i_rstn,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
-    // Controls                                 // Descriptions
+    // Control signals                          // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_inc,                 // Program counter increment enable
     input  wire          i_load,                // Program counter load enable
+    input  wire  [4:0]   i_ctrl_state,          // Control FSM state
+    input  wire          i_is_jump,             // Jump instruction flag
+    input  wire          i_is_branch,           // Branch instruction flag
+    input  wire          i_is_rts,              // RTS instruction flag
+    //------------------------------------------//---------------------------------------
+    // Branch and jump targets                  // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire          i_branch_taken,        // Branch taken flag
+    input  wire  [A-1:0] i_branch_target,       // Computed branch target address
+    input  wire  [A-1:0] i_eff_addr_final,      // Indexed effective address (jump target)
+    input  wire  [A-1:0] i_pc_return,           // Return address (from RTS/RTI stack read)
+    //------------------------------------------//---------------------------------------
+    // Operand and vector latches               // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [7:0]   i_op_lo,               // Latched operand low byte
+    input  wire  [7:0]   i_op_hi,               // Latched operand high byte
+    input  wire  [7:0]   i_ind_lo,              // Latched indirect low byte
+    input  wire  [7:0]   i_ind_hi,              // Latched indirect high byte
     //------------------------------------------//---------------------------------------
     // Inputs and outputs                       // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire  [A-1:0] i_next_pc,             // Next PC value when load enabled
+    input  wire  [A-1:0] i_next_pc,             // External next PC (for compatibility)
     output logic [A-1:0] o_pc                   // Current program counter
 );
 
     //-----------------------------------------------------------------------------------
+    // PC next-value computation
+    //-----------------------------------------------------------------------------------
+    logic [A-1:0] w_pc_next;                    // Computed next PC value
+
+    always_comb begin : PC_NEXT_COMPUTE
+        // Default: increment PC by 1
+        w_pc_next = o_pc + A'(16'd1);
+
+        case (i_ctrl_state)
+            5'd5:  begin
+                if      (i_is_jump)   w_pc_next = i_eff_addr_final;  // Jump execute
+                else if (i_is_branch) w_pc_next = i_branch_taken ? i_branch_target : o_pc;  // Branch
+            end
+            5'd6:  begin
+                if (i_is_branch) w_pc_next = i_branch_taken ? i_branch_target : o_pc;
+            end
+            5'd9:  w_pc_next = i_eff_addr_final;  // JSR target
+            5'd12: w_pc_next = i_pc_return;       // RTS/RTI return
+            5'd18, 5'd22: w_pc_next = {i_op_hi, i_op_lo};  // Vector/indirect read
+            5'd27: w_pc_next = {i_ind_hi, i_ind_lo};       // Indirect jump pointer
+            default: w_pc_next = o_pc + A'(16'd1);
+        endcase
+    end : PC_NEXT_COMPUTE
+
+    //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : PC_REG
-        if (!i_rstn) begin
-            o_pc <= A'(16'hFFFC);
-        end
-        else if (i_load) begin
-            o_pc <= i_next_pc;
-        end
-        else if (i_inc) begin
-            o_pc <= o_pc + A'(16'd1);
-        end
+    always_ff @(posedge i_clk) begin : PC_REG
+        if      (!i_rstn) o_pc <= A'(16'hFFFC);     // Initialize PC to 0xFFFC (6502 reset vector address)
+        else if (i_load ) o_pc <= w_pc_next;        // Load computed next PC
+        else if (i_inc  ) o_pc <= o_pc + A'(16'd1); // If increment is enabled, increment PC by 1
     end : PC_REG
 
 endmodule : mos_6502_program_counter

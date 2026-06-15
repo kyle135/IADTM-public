@@ -21,10 +21,33 @@ module mos_6502_alu
     //------------------------------------------//---------------------------------------
     parameter integer D = 8                     // Datapath width in bits
 )  (//------------------------------------------//---------------------------------------
-    // Inputs                                   // Descriptions
+    // Operand mux control                      // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire  [D-1:0] i_a,                   // ALU input A
-    input  wire  [D-1:0] i_b,                   // ALU input B
+    input  wire  [4:0]   i_ctrl_state,          // Control FSM state
+    input  wire          i_dec_is_branch,       // Branch instruction flag
+    input  wire  [2:0]   i_dec_reg_dest,        // Decoded register destination
+    input  wire          i_is_tax,              // TAX instruction
+    input  wire          i_is_tay,              // TAY instruction
+    input  wire          i_is_txa,              // TXA instruction
+    input  wire          i_is_tya,              // TYA instruction
+    input  wire          i_is_tsx,              // TSX instruction
+    input  wire          i_is_txs,              // TXS instruction
+    input  wire          i_is_inx,              // INX instruction
+    input  wire          i_is_iny,              // INY instruction
+    input  wire          i_is_dex,              // DEX instruction
+    input  wire          i_is_dey,              // DEY instruction
+    //------------------------------------------//---------------------------------------
+    // Register values for operand mux          // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [D-1:0] i_reg_a,              // Accumulator
+    input  wire  [D-1:0] i_reg_x,              // X register
+    input  wire  [D-1:0] i_reg_y,              // Y register
+    input  wire  [D-1:0] i_reg_sp,             // Stack pointer
+    input  wire  [D-1:0] i_op_lo,              // Latched operand low byte
+    input  wire  [D-1:0] i_bus_rdata,          // Latched bus read data
+    //------------------------------------------//---------------------------------------
+    // ALU control                              // Descriptions
+    //------------------------------------------//---------------------------------------
     input  wire          i_carry,               // Carry-in / borrow-not
     input  wire          i_decimal,             // Decimal mode (BCD) enable for ADC/SBC
     input  wire  [3:0]   i_op,                  // ALU operation selector
@@ -55,6 +78,34 @@ module mos_6502_alu
     localparam logic [3:0] OP_ROR    = 4'hB;
     localparam logic [3:0] OP_INC    = 4'hC;
     localparam logic [3:0] OP_DEC    = 4'hD;
+
+    //-----------------------------------------------------------------------------------
+    // Internal operand mux signals
+    //-----------------------------------------------------------------------------------
+    logic [D-1:0] i_a;                  // ALU A operand (muxed)
+    logic [D-1:0] i_b;                  // ALU B operand (muxed)
+
+    // RHS (B operand) mux
+    always_comb begin : RHS_MUX
+        if      ((i_ctrl_state == 5'd6) && !i_dec_is_branch) i_b = i_bus_rdata;  // load writeback
+        else if (i_ctrl_state == 5'd23)                      i_b = i_bus_rdata;  // RMW execute
+        else if (i_is_tax || i_is_tay)                       i_b = i_reg_a;
+        else if (i_is_txa || i_is_txs || i_is_inx || i_is_dex) i_b = i_reg_x;
+        else if (i_is_tya || i_is_iny || i_is_dey)           i_b = i_reg_y;
+        else if (i_is_tsx)                                    i_b = i_reg_sp;
+        else                                                  i_b = i_op_lo;
+    end : RHS_MUX
+
+    // LHS (A operand) mux
+    always_comb begin : LHS_MUX
+        if      (i_ctrl_state == 5'd23)                              i_a = i_bus_rdata;  // RMW
+        else if (i_is_tax || i_is_tay || i_is_txa || i_is_tya ||
+                 i_is_tsx || i_is_inx || i_is_iny || i_is_dex || i_is_dey)
+                                                                     i_a = i_b;
+        else if (i_op == 4'h7 && i_dec_reg_dest == 3'd1)            i_a = i_reg_x;  // CPX
+        else if (i_op == 4'h7 && i_dec_reg_dest == 3'd2)            i_a = i_reg_y;  // CPY
+        else                                                         i_a = i_reg_a;
+    end : LHS_MUX
 
     //-----------------------------------------------------------------------------------
     // Local nets

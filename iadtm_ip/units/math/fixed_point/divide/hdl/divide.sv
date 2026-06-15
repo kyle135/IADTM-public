@@ -50,52 +50,111 @@ module divide
 
     generate
         if (TOP == "restoring") begin : gen_restoring
-            restoring_divide #(.D(D)) u_divide (
-                .dividend(dividend),
-                .divisor(divisor),
-                .signed_unsigned(signed_unsigned),
-                .quotient(quotient),
-                .remainder(remainder)
-            );
+            restoring_divide
+            #(  //------------------------------------//---------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//---------------------------------
+                .D               ( D               )) // Datapath width in bits
+            u_divide
+            (   //------------------------------------//---------------------------------
+                // Operands and control               // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .dividend        ( dividend        ), // [D] Dividend (numerator)
+                .divisor         ( divisor         ), // [D] Divisor (denominator)
+                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
+                //------------------------------------//---------------------------------
+                // Results                            // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .quotient        ( quotient        ), // [D] Quotient
+                .remainder       ( remainder       ));// [D] Remainder
         end else if (TOP == "non_restoring") begin : gen_non_restoring
-            non_restoring_divide #(.D(D)) u_divide (
-                .dividend(dividend),
-                .divisor(divisor),
-                .signed_unsigned(signed_unsigned),
-                .quotient(quotient),
-                .remainder(remainder)
-            );
+            non_restoring_divide
+            #(  //------------------------------------//---------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//---------------------------------
+                .D               ( D               )) // Datapath width in bits
+            u_divide
+            (   //------------------------------------//---------------------------------
+                // Operands and control               // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .dividend        ( dividend        ), // [D] Dividend (numerator)
+                .divisor         ( divisor         ), // [D] Divisor (denominator)
+                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
+                //------------------------------------//---------------------------------
+                // Results                            // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .quotient        ( quotient        ), // [D] Quotient
+                .remainder       ( remainder       ));// [D] Remainder
         end else if (TOP == "radix4_srt") begin : gen_radix4_srt
-            radix4_srt_divide #(.D(D)) u_divide (
-                .dividend(dividend),
-                .divisor(divisor),
-                .signed_unsigned(signed_unsigned),
-                .quotient(quotient),
-                .remainder(remainder)
-            );
+            radix4_srt_divide
+            #(  //------------------------------------//---------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//---------------------------------
+                .D               ( D               )) // Datapath width in bits
+            u_divide
+            (   //------------------------------------//---------------------------------
+                // Operands and control               // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .dividend        ( dividend        ), // [D] Dividend (numerator)
+                .divisor         ( divisor         ), // [D] Divisor (denominator)
+                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
+                //------------------------------------//---------------------------------
+                // Results                            // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .quotient        ( quotient        ), // [D] Quotient
+                .remainder       ( remainder       ));// [D] Remainder
         end else if (TOP == "newton_raphson") begin : gen_newton_raphson
-            newton_raphson_divide #(.D(D)) u_divide (
-                .dividend(dividend),
-                .divisor(divisor),
-                .signed_unsigned(signed_unsigned),
-                .quotient(quotient),
-                .remainder(remainder)
-            );
+            newton_raphson_divide 
+            #(  //------------------------------------//---------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//---------------------------------
+                .D               ( D               )) // Datapath width in bits
+            u_divide
+            (   //------------------------------------//---------------------------------
+                // Operands and control               // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .dividend        ( dividend        ), // [D] Dividend (numerator)
+                .divisor         ( divisor         ), // [D] Divisor (denominator)
+                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
+                //------------------------------------//---------------------------------
+                // Results                            // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .quotient        ( quotient        ), // [D] Quotient
+                .remainder       ( remainder       ));// [D] Remainder
         end else if (TOP == "goldschmidt") begin : gen_goldschmidt
-            goldschmidt_divide #(.D(D)) u_divide (
-                .dividend(dividend),
-                .divisor(divisor),
-                .signed_unsigned(signed_unsigned),
-                .quotient(quotient),
-                .remainder(remainder)
-            );
+            goldschmidt_divide
+            #(  //------------------------------------//---------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//---------------------------------
+                .D               ( D               )) // Datapath width in bits
+            u_divide
+            (   //------------------------------------//---------------------------------
+                // Operands and control               // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .dividend        ( dividend        ), // [D] Dividend (numerator)
+                .divisor         ( divisor         ), // [D] Divisor (denominator)
+                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
+                //------------------------------------//---------------------------------
+                // Results                            // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .quotient        ( quotient        ), // [D] Quotient
+                .remainder       ( remainder       ));// [D] Remainder
         end else if (TOP == "digit_recurrence") begin : gen_digit_recurrence
-            digit_recurrence_divide #(.D(D), .RADIX(RADIX)) u_divide (
-                .dividend(dividend),
-                .divisor(divisor),
-                .signed_unsigned(signed_unsigned),
-                .quotient(quotient),
-                .remainder(remainder)
+            digit_recurrence_divide
+            #(  //------------------------------------//---------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//---------------------------------
+                .D                ( D              ), // Datapath width in bits
+                .RADIX            ( RADIX          )) // Radix for digit recurrence (e.g., 2, 4, 8)
+            u_divide
+            (   //------------------------------------//---------------------------------
+                // Operands and control               // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .dividend         ( dividend       ), // [D] Dividend (numerator)
+                .divisor          ( divisor        ), // [D] Divisor (denominator)
+                .signed_unsigned  ( signed_unsigned), // [1] 0 = unsigned, 1 = signed
+                .quotient         ( quotient       ), // [D] Quotient
+                .remainder        ( remainder      )  // [D] Remainder
             );
         end else begin : gen_behavioral
             wire [D-1:0] q_unsigned, r_unsigned;
