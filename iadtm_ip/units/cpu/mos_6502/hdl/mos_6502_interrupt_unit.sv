@@ -40,15 +40,15 @@ module mos_6502_interrupt_unit
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk, negedge i_rstn) begin : IRQ_NMI_TRACK
-        if (!i_rstn) begin
-            o_irq_pending <= 1'b0;
-            o_nmi_pending <= 1'b0;
-            r_nmi_q       <= 1'b1;
+        if (!i_rstn) begin                              // On reset
+            o_irq_pending <= 1'b0;                      // Clear IRQ pending flag on reset
+            o_nmi_pending <= 1'b0;                      // Clear NMI pending flag on reset
+            r_nmi_q       <= 1'b1;                      // Initialize NMI tracking flip-flop 
         end
         else begin
-            o_irq_pending <= (~i_irq_n) && i_irq_enable;
-            o_nmi_pending <= r_nmi_q && (~i_nmi_n);
-            r_nmi_q       <= i_nmi_n;
+            o_irq_pending <= (~i_irq_n) && i_irq_enable;// IRQ is pending if i_irq_n is low and interrupts are enabled
+            o_nmi_pending <= r_nmi_q && (~i_nmi_n);     // NMI is pending if previous NMI level was high and current i_nmi_n is low (falling edge)
+            r_nmi_q       <= i_nmi_n;                   // Update NMI tracking flip-flop with current NMI level for next cycle's edge detection
         end
     end : IRQ_NMI_TRACK
 
