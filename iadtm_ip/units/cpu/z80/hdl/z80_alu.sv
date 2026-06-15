@@ -6,32 +6,47 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 import z80_pkg::*;
-module z80_alu (
-    input  wire [5:0] i_exec,
-    input  wire [7:0] i_a,
-    input  wire [7:0] i_src,
-    input  wire [7:0] i_dst,
-    input  wire [7:0] i_f,
-    // 16-bit operands for 16-bit operations
-    input  wire [15:0] i_hl,                // Current HL value for 16-bit ops
-    input  wire [15:0] i_rr,                // 16-bit register pair (BC/DE/HL/SP source)
-    output logic [7:0] o_result,
+module z80_alu
+(   //--------------------------------------//-------------------------------------------
+    // Execution context inputs             // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire  [ 5:0] i_exec,             // Current execution class (6 bits)
+    input  wire  [ 7:0] i_a,                // Current A register value (for ALU operations)
+    input  wire  [ 7:0] i_src,              // Current source operand value (for ALU operations with register or immediate source)
+    input  wire  [ 7:0] i_dst,              // Current destination operand value (for ALU operations with register destination, and for flag calculations in INC/DEC)
+    input  wire  [ 7:0] i_f,                // Current F register value (for flag calculations in certain operations like INC/DEC where some flags are preserved)
+    //--------------------------------------//-------------------------------------------
+    // 16-bit operands for 16-bit operations// Descriptions
+    //--------------------------------------//------------------------------------------
+    input  wire  [15:0] i_hl,               // Current HL value for 16-bit ops
+    input  wire  [15:0] i_rr,               // 16-bit register pair (BC/DE/HL/SP source)
+    output logic [ 7:0] o_result,           // 8-bit ALU result (for operations that write to A or 8-bit registers)
     output logic [15:0] o_result_16,        // 16-bit result
-    output logic [7:0] o_flags,
-    output logic       o_write_a,
-    output logic       o_write_flags,
-    output logic       o_write_16           // Flag indicating 16-bit result valid
+    output logic [ 7:0] o_flags,            // ALU flags result
+    output logic        o_write_a,          // Flag indicating A register write enable
+    output logic        o_write_flags,      // Flag indicating flags register write enable
+    output logic        o_write_16          // Flag indicating 16-bit result valid
 );
 
+
+    //-----------------------------------------------------------------------------------
+    // Tasks and Functions
+    //-----------------------------------------------------------------------------------
     function automatic logic f_parity_even(input logic [7:0] value);
         f_parity_even = ~^value;
     endfunction
 
-    logic [8:0] v_sum;
-    logic [8:0] v_sub;
-    logic [16:0] v_sum_16;
-    logic [16:0] v_sub_16;
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    logic [ 8:0] v_sum;                     // 9-bit value to capture carry out for addition
+    logic [ 8:0] v_sub;                     // 9-bit value to capture carry out for subtraction 
+    logic [16:0] v_sum_16;                  // 17-bit value to capture carry out for 16-bit addition
+    logic [16:0] v_sub_16;                  // 17-bit value to capture carry out for 16-bit subtraction
 
+    //-----------------------------------------------------------------------------------
+    // Contiuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
     always @* begin
         o_result = i_a;
         o_result_16 = 16'h0000;

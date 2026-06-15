@@ -105,9 +105,10 @@ module z80_control_unit
                 S_EXEC: begin
                     if (i_exec == X_HALT)
                         o_state_next = S_HALT;
-                    else if ((i_exec == X_PUSH_RR) || (i_exec == X_POP_RR) ||
-                             (i_exec == X_CALL) || (i_exec == X_RET))
-                        o_state_next = S_FETCH;  // Simplified: writeback handles stack updates
+                    else if ((i_exec == X_PUSH_RR) || (i_exec == X_CALL))
+                        o_state_next = S_STACK_WR1;   // Multi-cycle stack push
+                    else if ((i_exec == X_POP_RR) || (i_exec == X_RET))
+                        o_state_next = S_STACK_RD1;   // Multi-cycle stack pop
                     else
                         o_state_next = S_FETCH;
                     o_prefix_next = 8'h00;
@@ -161,6 +162,32 @@ module z80_control_unit
                 S_IO_WR: begin
                     if (!i_wait_stall)
                         o_state_next = S_EXEC;
+                end
+
+                S_STACK_WR1: begin
+                    // Write high byte to (SP-1); address driven by bus_interface
+                    if (!i_wait_stall)
+                        o_state_next = S_STACK_WR2;
+                end
+
+                S_STACK_WR2: begin
+                    // Write low byte to (SP-2); writeback updates SP to SP-2
+                    if (!i_wait_stall) begin
+                        o_state_next = S_FETCH;
+                        o_prefix_next = 8'h00;
+                    end
+                end
+
+                S_STACK_RD1: begin
+                    // Read low byte from (SP); latch into r_op_lo_q via z80.sv
+                    if (!i_wait_stall)
+                        o_state_next = S_STACK_RD2;
+                end
+
+                S_STACK_RD2: begin
+                    // Read high byte from (SP+1); writeback updates SP to SP+2
+                    if (!i_wait_stall)
+                        o_state_next = S_FETCH;
                 end
 
                 S_HALT: begin

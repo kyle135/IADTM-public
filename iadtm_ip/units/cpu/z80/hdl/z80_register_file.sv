@@ -34,6 +34,9 @@ module z80_register_file (
     input  wire        i_iff2_data,
     input  wire        i_we_im,
     input  wire [1:0]  i_im_data,
+    input  wire        i_we_reg2,      // Second general register write port (for 16-bit pair low byte)
+    input  wire [2:0]  i_we_sel2,
+    input  wire [7:0]  i_we_data2,
     output logic [7:0] o_a,
     output logic [7:0] o_f,
     output logic [7:0] o_b,
@@ -115,6 +118,19 @@ module z80_register_file (
                     3'd4: r_h_q <= i_we_data;
                     3'd5: r_l_q <= i_we_data;
                     3'd7: r_a_q <= i_we_data;
+                    default: begin end
+                endcase
+            end
+
+            if (i_we_reg2) begin
+                case (i_we_sel2)
+                    3'd0: r_b_q <= i_we_data2;
+                    3'd1: r_c_q <= i_we_data2;
+                    3'd2: r_d_q <= i_we_data2;
+                    3'd3: r_e_q <= i_we_data2;
+                    3'd4: r_h_q <= i_we_data2;
+                    3'd5: r_l_q <= i_we_data2;
+                    3'd7: r_a_q <= i_we_data2;
                     default: begin end
                 endcase
             end

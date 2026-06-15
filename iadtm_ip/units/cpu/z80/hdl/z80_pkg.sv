@@ -34,8 +34,12 @@ package z80_pkg;
     localparam z80_state_t S_IO_RD     = 4'd6;          // I/O read state (for I/O-read instructions and I/O-read phases of instruction execution)
     localparam z80_state_t S_IO_WR     = 4'd7;          // I/O write state (for I/O-write instructions and I/O-write phases of instruction execution)
     localparam z80_state_t S_HALT      = 4'd8;          // Halt state (for halted condition, waiting for interrupt or reset)
-    localparam z80_state_t S_OP_FETCH1 = 4'd9;          // First opcode fetch state (for multi-byte opcode fetches, such as for prefixed opcodes)
-    localparam z80_state_t S_OP_FETCH2 = 4'd10;         // Second opcode fetch state (for multi-byte opcode fetches, such as for prefixed opcodes)
+    localparam z80_state_t S_OP_FETCH1  = 4'd9;          // First opcode fetch state (for multi-byte opcode fetches, such as for prefixed opcodes)
+    localparam z80_state_t S_OP_FETCH2  = 4'd10;         // Second opcode fetch state (for multi-byte opcode fetches, such as for prefixed opcodes)
+    localparam z80_state_t S_STACK_WR1  = 4'd11;         // Stack write cycle 1: high byte -> (SP-1); address driven on bus
+    localparam z80_state_t S_STACK_WR2  = 4'd12;         // Stack write cycle 2: low byte  -> (SP-2); SP updated to SP-2
+    localparam z80_state_t S_STACK_RD1  = 4'd13;         // Stack read  cycle 1: low byte  <- (SP);   latch low byte
+    localparam z80_state_t S_STACK_RD2  = 4'd14;         // Stack read  cycle 2: high byte <- (SP+1); SP updated to SP+2
     // Instruction execution classes                    //-------------------------------
     localparam z80_exec_t X_NOP            = 6'd0;      // No operation (for unrecognized opcodes or as default)
     localparam z80_exec_t X_HALT           = 6'd1;      // 8-bit register operations
