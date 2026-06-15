@@ -8,6 +8,7 @@
 //      Maps control state to external Z80 bus pins.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+import z80_pkg::*;
 module z80_bus_interface (
     input  wire [3:0]  i_state,
     input  wire [4:0]  i_exec,
@@ -28,20 +29,6 @@ module z80_bus_interface (
     output logic        o_halt_n,
     output logic        o_busak_n
 );
-
-    localparam logic [3:0] S_FETCH     = 4'd0;
-    localparam logic [3:0] S_PREFIX    = 4'd1;
-    localparam logic [3:0] S_MEM_RD    = 4'd4;
-    localparam logic [3:0] S_MEM_WR    = 4'd5;
-    localparam logic [3:0] S_IO_RD     = 4'd6;
-    localparam logic [3:0] S_IO_WR     = 4'd7;
-    localparam logic [3:0] S_HALT      = 4'd8;
-    localparam logic [3:0] S_OP_FETCH1 = 4'd9;
-    localparam logic [3:0] S_OP_FETCH2 = 4'd10;
-
-    localparam logic [4:0] X_LD_A_MEM_HL = 5'd14;
-    localparam logic [4:0] X_LD_MEM_HL_A = 5'd15;
-    localparam logic [4:0] X_LD_MEM_HL_IMM8 = 5'd22;
 
     always @* begin
         o_dat = 8'h00;

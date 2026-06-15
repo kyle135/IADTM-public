@@ -10,6 +10,7 @@
 //      and decode-next-state control.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+import z80_pkg::*;
 module z80_instruction_decode (
     input  wire [7:0] i_opcode,
     input  wire [7:0] i_prefix,
@@ -19,37 +20,6 @@ module z80_instruction_decode (
     output logic [1:0] o_op_bytes,
     output logic [3:0] o_next_state
 );
-
-    // Keep these encodings aligned with z80.sv typedef values.
-    localparam logic [3:0] S_PREFIX    = 4'd1;
-    localparam logic [3:0] S_EXEC      = 4'd3;
-    localparam logic [3:0] S_MEM_RD    = 4'd4;
-    localparam logic [3:0] S_MEM_WR    = 4'd5;
-    localparam logic [3:0] S_OP_FETCH1 = 4'd9;
-
-    localparam logic [4:0] X_NOP          = 5'd0;
-    localparam logic [4:0] X_HALT         = 5'd1;
-    localparam logic [4:0] X_LD_R_R       = 5'd2;
-    localparam logic [4:0] X_LD_R_IMM8    = 5'd3;
-    localparam logic [4:0] X_ADD_A_R      = 5'd4;
-    localparam logic [4:0] X_SUB_R        = 5'd5;
-    localparam logic [4:0] X_AND_R        = 5'd6;
-    localparam logic [4:0] X_XOR_R        = 5'd7;
-    localparam logic [4:0] X_OR_R         = 5'd8;
-    localparam logic [4:0] X_CP_R         = 5'd9;
-    localparam logic [4:0] X_INC_R        = 5'd10;
-    localparam logic [4:0] X_DEC_R        = 5'd11;
-    localparam logic [4:0] X_JP           = 5'd12;
-    localparam logic [4:0] X_JR           = 5'd13;
-    localparam logic [4:0] X_LD_A_MEM_HL  = 5'd14;
-    localparam logic [4:0] X_LD_MEM_HL_A  = 5'd15;
-    localparam logic [4:0] X_ADD_A_IMM8   = 5'd16;
-    localparam logic [4:0] X_SUB_IMM8     = 5'd17;
-    localparam logic [4:0] X_AND_IMM8     = 5'd18;
-    localparam logic [4:0] X_XOR_IMM8     = 5'd19;
-    localparam logic [4:0] X_OR_IMM8      = 5'd20;
-    localparam logic [4:0] X_CP_IMM8      = 5'd21;
-    localparam logic [4:0] X_LD_MEM_HL_IMM8 = 5'd22;
 
     logic w_is_prefix_opcode;
 
