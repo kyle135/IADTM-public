@@ -17,7 +17,7 @@ module z80_pc_control (
     localparam logic [4:0] X_JP = 5'd12;
     localparam logic [4:0] X_JR = 5'd13;
 
-    always_comb begin
+    always @* begin
         o_pc_we = 1'b0;
         o_pc_next = i_pc;
 

@@ -82,7 +82,14 @@ module z80
             X_JP = 5'd12,
             X_JR = 5'd13,
             X_LD_A_MEM_HL = 5'd14,
-            X_LD_MEM_HL_A = 5'd15
+            X_LD_MEM_HL_A = 5'd15,
+            X_ADD_A_IMM8 = 5'd16,
+            X_SUB_IMM8 = 5'd17,
+            X_AND_IMM8 = 5'd18,
+            X_XOR_IMM8 = 5'd19,
+            X_OR_IMM8 = 5'd20,
+            X_CP_IMM8 = 5'd21,
+            X_LD_MEM_HL_IMM8 = 5'd22
         } exec_t;
 
         //-----------------------------------------------------------------------------------
@@ -138,6 +145,7 @@ module z80
     logic         w_is_cb_prefixed;
     logic         w_is_ed_prefixed;
     logic [7:0]   w_src_val;
+    logic [7:0]   w_alu_src;
     logic [7:0]   w_dst_val;
     logic [15:0]  w_hl;
     logic [4:0]   w_dec_exec;
@@ -238,6 +246,10 @@ module z80
                                   (r_ir_q == 8'hEA) || (r_ir_q == 8'hF2) ||
                                   (r_ir_q == 8'hFA);
     assign w_hl = {w_h_q, w_l_q};
+    assign w_alu_src = ((r_exec_q == X_ADD_A_IMM8) || (r_exec_q == X_SUB_IMM8) ||
+                        (r_exec_q == X_AND_IMM8) || (r_exec_q == X_XOR_IMM8) ||
+                        (r_exec_q == X_OR_IMM8) || (r_exec_q == X_CP_IMM8)) ?
+                        r_op_lo_q : w_src_val;
 
     z80_instruction_decode u_instruction_decode (
         .i_opcode     ( r_ir_q          ),
@@ -326,6 +338,7 @@ module z80
         .i_pc            ( r_pc_q          ),
         .i_hl            ( w_hl            ),
         .i_a             ( w_a_q           ),
+        .i_op_lo         ( r_op_lo_q       ),
         .i_dat           ( i_dat           ),
         .i_busrq_request ( w_busrq_request ),
         .o_dat           ( w_bus_dat       ),
@@ -343,9 +356,9 @@ module z80
     z80_alu u_alu (
         .i_exec   ( r_exec_q     ),
         .i_a      ( w_a_q        ),
-        .i_src    ( w_src_val    ),
+        .i_src    ( w_alu_src    ),
         .i_dst    ( w_dst_val    ),
-        .i_f_in   ( w_f_q        ),
+        .i_f      ( w_f_q        ),
         .o_result ( w_alu_result ),
         .o_flags  ( w_alu_flags  )
     );
@@ -359,12 +372,52 @@ module z80
         .o_pc_next ( w_pc_exec_next)
     );
 
-    always_comb begin : Z80_CONTROL
-        r_state_next = state_t'(w_ctrl_state_next);
+    always @* begin : Z80_CONTROL
+        r_state_next = S_FETCH;
+        unique case (w_ctrl_state_next)
+            4'd0: r_state_next = S_FETCH;
+            4'd1: r_state_next = S_PREFIX;
+            4'd2: r_state_next = S_DECODE;
+            4'd3: r_state_next = S_EXEC;
+            4'd4: r_state_next = S_MEM_RD;
+            4'd5: r_state_next = S_MEM_WR;
+            4'd6: r_state_next = S_IO_RD;
+            4'd7: r_state_next = S_IO_WR;
+            4'd8: r_state_next = S_HALT;
+            4'd9: r_state_next = S_OP_FETCH1;
+            4'd10: r_state_next = S_OP_FETCH2;
+            default: r_state_next = S_FETCH;
+        endcase
         r_pc_next = w_ctrl_pc_next;
         r_ir_next = w_ctrl_ir_next;
         r_prefix_next = w_ctrl_prefix_next;
-        r_exec_next = exec_t'(w_ctrl_exec_next);
+        r_exec_next = X_NOP;
+        unique case (w_ctrl_exec_next)
+            5'd0:  r_exec_next = X_NOP;
+            5'd1:  r_exec_next = X_HALT;
+            5'd2:  r_exec_next = X_LD_R_R;
+            5'd3:  r_exec_next = X_LD_R_IMM8;
+            5'd4:  r_exec_next = X_ADD_A_R;
+            5'd5:  r_exec_next = X_SUB_R;
+            5'd6:  r_exec_next = X_AND_R;
+            5'd7:  r_exec_next = X_XOR_R;
+            5'd8:  r_exec_next = X_OR_R;
+            5'd9:  r_exec_next = X_CP_R;
+            5'd10: r_exec_next = X_INC_R;
+            5'd11: r_exec_next = X_DEC_R;
+            5'd12: r_exec_next = X_JP;
+            5'd13: r_exec_next = X_JR;
+            5'd14: r_exec_next = X_LD_A_MEM_HL;
+            5'd15: r_exec_next = X_LD_MEM_HL_A;
+            5'd16: r_exec_next = X_ADD_A_IMM8;
+            5'd17: r_exec_next = X_SUB_IMM8;
+            5'd18: r_exec_next = X_AND_IMM8;
+            5'd19: r_exec_next = X_XOR_IMM8;
+            5'd20: r_exec_next = X_OR_IMM8;
+            5'd21: r_exec_next = X_CP_IMM8;
+            5'd22: r_exec_next = X_LD_MEM_HL_IMM8;
+            default: r_exec_next = X_NOP;
+        endcase
         r_dst_sel_next = w_ctrl_dst_sel_next;
         r_src_sel_next = w_ctrl_src_sel_next;
         r_op_bytes_next = w_ctrl_op_bytes_next;
@@ -426,7 +479,19 @@ module z80
                     w_rf_f_data = w_alu_flags;
                 end
 
+                X_ADD_A_IMM8, X_SUB_IMM8, X_AND_IMM8, X_XOR_IMM8, X_OR_IMM8: begin
+                    w_rf_we_a = 1'b1;
+                    w_rf_a_data = w_alu_result;
+                    w_rf_we_f = 1'b1;
+                    w_rf_f_data = w_alu_flags;
+                end
+
                 X_CP_R: begin
+                    w_rf_we_f = 1'b1;
+                    w_rf_f_data = w_alu_flags;
+                end
+
+                X_CP_IMM8: begin
                     w_rf_we_f = 1'b1;
                     w_rf_f_data = w_alu_flags;
                 end
