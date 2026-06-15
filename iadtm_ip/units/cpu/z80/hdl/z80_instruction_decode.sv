@@ -43,13 +43,20 @@ module z80_instruction_decode (
     localparam logic [4:0] X_JR           = 5'd13;
     localparam logic [4:0] X_LD_A_MEM_HL  = 5'd14;
     localparam logic [4:0] X_LD_MEM_HL_A  = 5'd15;
+    localparam logic [4:0] X_ADD_A_IMM8   = 5'd16;
+    localparam logic [4:0] X_SUB_IMM8     = 5'd17;
+    localparam logic [4:0] X_AND_IMM8     = 5'd18;
+    localparam logic [4:0] X_XOR_IMM8     = 5'd19;
+    localparam logic [4:0] X_OR_IMM8      = 5'd20;
+    localparam logic [4:0] X_CP_IMM8      = 5'd21;
+    localparam logic [4:0] X_LD_MEM_HL_IMM8 = 5'd22;
 
     logic w_is_prefix_opcode;
 
     assign w_is_prefix_opcode = (i_opcode == 8'hDD) || (i_opcode == 8'hFD) ||
                                 (i_opcode == 8'hED) || (i_opcode == 8'hCB);
 
-    always_comb begin
+    always @* begin
         o_exec = X_NOP;
         o_op_bytes = 2'd0;
         o_dst_sel = i_opcode[5:3];
@@ -112,6 +119,34 @@ module z80_instruction_decode (
             o_next_state = S_OP_FETCH1;
         end else if (i_opcode == 8'h18) begin
             o_exec = X_JR;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hC6) begin
+            o_exec = X_ADD_A_IMM8;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hD6) begin
+            o_exec = X_SUB_IMM8;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hE6) begin
+            o_exec = X_AND_IMM8;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hEE) begin
+            o_exec = X_XOR_IMM8;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hF6) begin
+            o_exec = X_OR_IMM8;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hFE) begin
+            o_exec = X_CP_IMM8;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'h36) begin
+            o_exec = X_LD_MEM_HL_IMM8;
             o_op_bytes = 2'd1;
             o_next_state = S_OP_FETCH1;
         end else if (i_opcode == 8'h7E) begin

@@ -65,7 +65,7 @@ module z80_register_file (
     logic        r_iff2_q;
     logic [1:0]  r_im_q;
 
-    always_comb begin
+    always @* begin
         case (i_read_sel_a)
             3'd0: o_read_a = r_b_q;
             3'd1: o_read_a = r_c_q;
