@@ -100,6 +100,36 @@ module z80_alu (
                 o_flags[0] = i_f[0];
             end
 
+            // 16-bit register operations (handled in writeback; ALU is pass-through)
+            X_INC_RR, X_DEC_RR, X_LD_RR_IMM16, X_LD_SP_HL, X_ADD_HL_RR: begin
+                o_result = i_dst;  // Pass through for now; writeback handles updates
+                o_write_a = 1'b0;
+                o_write_flags = 1'b0;
+            end
+
+            // Stack and control operations (handled in writeback/pc_control)
+            X_PUSH_RR, X_POP_RR, X_CALL, X_RET: begin
+                o_result = i_a;
+                o_write_a = 1'b0;
+                o_write_flags = 1'b0;
+            end
+
+            // Shift/Rotate operations (to be implemented)
+            X_RLCA, X_RRCA, X_RLA, X_RRA: begin
+                o_result = i_a;
+                o_write_a = 1'b1;
+                o_write_flags = 1'b1;
+                // Simplified: preserve flags for now
+                o_flags = i_f;
+            end
+
+            // Register exchange and other ops (stubs)
+            X_EX_DE_HL, X_EXX, X_RST, X_IN, X_OUT: begin
+                o_result = i_a;
+                o_write_a = 1'b0;
+                o_write_flags = 1'b0;
+            end
+
             default: begin
             end
         endcase

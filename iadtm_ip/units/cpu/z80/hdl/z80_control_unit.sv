@@ -105,6 +105,9 @@ module z80_control_unit
                 S_EXEC: begin
                     if (i_exec == X_HALT)
                         o_state_next = S_HALT;
+                    else if ((i_exec == X_PUSH_RR) || (i_exec == X_POP_RR) ||
+                             (i_exec == X_CALL) || (i_exec == X_RET))
+                        o_state_next = S_FETCH;  // Simplified: writeback handles stack updates
                     else
                         o_state_next = S_FETCH;
                     o_prefix_next = 8'h00;
@@ -129,6 +132,8 @@ module z80_control_unit
                             o_state_next = S_MEM_RD;
                         else if (i_exec == X_LD_MEM_NN_A)
                             o_state_next = S_MEM_WR;
+                        else if ((i_exec == X_LD_RR_IMM16) || (i_exec == X_CALL))
+                            o_state_next = S_EXEC;
                         else
                             o_state_next = S_EXEC;
                     end
