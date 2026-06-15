@@ -10,37 +10,47 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 import z80_pkg::*;
-module z80_control_unit (
-    input  wire [3:0] i_state,
-    input  wire [4:0] i_exec,
-    input  wire [7:0] i_ir,
-    input  wire [7:0] i_prefix,
-    input  wire [15:0] i_pc,
-    input  wire [7:0] i_dat,
-    input  wire [2:0] i_dst_sel,
-    input  wire [2:0] i_src_sel,
-    input  wire [1:0] i_op_bytes,
-    input  wire        i_wait_stall,
-    input  wire        i_busrq_request,
-    input  wire        i_int_request,
-    input  wire        i_nmi_request,
-    input  wire [4:0]  i_dec_exec,
-    input  wire [2:0]  i_dec_dst_sel,
-    input  wire [2:0]  i_dec_src_sel,
-    input  wire [1:0]  i_dec_op_bytes,
-    input  wire [3:0]  i_dec_next_state,
-    output logic [3:0] o_state_next,
-    output logic [4:0] o_exec_next,
-    output logic [7:0] o_ir_next,
-    output logic [7:0] o_prefix_next,
-    output logic [15:0] o_pc_next,
-    output logic [2:0] o_dst_sel_next,
-    output logic [2:0] o_src_sel_next,
-    output logic [1:0] o_op_bytes_next
+module z80_control_unit
+(
+    input  wire  [3 :0] i_state,            // Current control state
+    input  wire  [ 4:0] i_exec,             // Current execution class
+    input  wire  [ 7:0] i_ir,               // Latched instruction register value
+    input  wire  [ 7:0] i_prefix,           // Latched prefix register value
+    input  wire  [15:0] i_pc,               // Latched program counter value
+    input  wire  [ 7:0] i_dat,              // Latched data bus value
+    input  wire  [ 2:0] i_dst_sel,          // Latched destination select value
+    input  wire  [ 2:0] i_src_sel,          // Latched source select value 
+    input  wire  [ 1:0] i_op_bytes,         // Latched operand byte count
+    input  wire         i_wait_stall,       // Current wait/stall condition
+    input  wire         i_busrq_request,    // Current bus request condition
+    input  wire         i_int_request,      // Current interrupt request condition
+    input  wire         i_nmi_request,      // Output control and context values for next cycle
+    input  wire  [ 4:0] i_dec_exec,         // Phase-1 decode execution class
+    input  wire  [ 2:0] i_dec_dst_sel,      // Phase-1 decode destination select
+    input  wire  [ 2:0] i_dec_src_sel,      // Phase-1 decode source select
+    input  wire  [ 1:0] i_dec_op_bytes,     // Phase-1 decode operand byte count
+    input  wire  [ 3:0] i_dec_next_state,   // Phase-1 decode next state
+    //--------------------------------------//-------------------------------------------
+    // 
+    //--------------------------------------//-------------------------------------------
+    output logic [ 3:0] o_state_next,       // Next control state
+    output logic [ 4:0] o_exec_next,        // Next execution class
+    output logic [ 7:0] o_ir_next,          // Next instruction register value
+    output logic [ 7:0] o_prefix_next,      // Next prefix register value (for prefix opcode chaining)
+    output logic [15:0] o_pc_next,          // Next program counter value (for control-flow instructions)
+    output logic [ 2:0] o_dst_sel_next,     // Next destination select value
+    output logic [ 2:0] o_src_sel_next,     // Next source select value (for operand fetches and control-flow instructions)
+    output logic [ 1:0] o_op_bytes_next     // Next operand byte count (for operand fetches)
 );
 
+    //-----------------------------------------------------------------------------------
+    // Internal signals
+    //-----------------------------------------------------------------------------------
     logic w_is_prefix_opcode;
 
+    //-----------------------------------------------------------------------------------
+    // Contiuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
     assign w_is_prefix_opcode = (i_dat == 8'hDD) || (i_dat == 8'hFD) ||
                                 (i_dat == 8'hED) || (i_dat == 8'hCB);
 
@@ -115,13 +125,22 @@ module z80_control_unit (
                 S_OP_FETCH2: begin
                     if (!i_wait_stall) begin
                         o_pc_next = i_pc + 16'd1;
-                        o_state_next = S_EXEC;
+                        if (i_exec == X_LD_A_MEM_NN)
+                            o_state_next = S_MEM_RD;
+                        else if (i_exec == X_LD_MEM_NN_A)
+                            o_state_next = S_MEM_WR;
+                        else
+                            o_state_next = S_EXEC;
                     end
                 end
 
                 S_MEM_RD: begin
-                    if (!i_wait_stall)
-                        o_state_next = S_FETCH;
+                    if (!i_wait_stall) begin
+                        if ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL))
+                            o_state_next = S_MEM_WR;
+                        else
+                            o_state_next = S_FETCH;
+                    end
                 end
 
                 S_MEM_WR: begin

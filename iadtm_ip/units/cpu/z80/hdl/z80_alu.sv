@@ -82,19 +82,20 @@ module z80_alu (
                 o_flags[0] = 1'b0;
             end
 
-            X_INC_R, X_DEC_R: begin
-                o_result = (i_exec == X_INC_R) ? (i_dst + 8'd1) : (i_dst - 8'd1);
+            X_INC_R, X_DEC_R, X_INC_MEM_HL, X_DEC_MEM_HL: begin
+                o_result = ((i_exec == X_INC_R) || (i_exec == X_INC_MEM_HL)) ? (i_dst + 8'd1)
+                                                                             : (i_dst - 8'd1);
                 o_write_a = 1'b0;
                 o_write_flags = 1'b1;
                 o_flags[7] = o_result[7];
                 o_flags[6] = (o_result == 8'h00);
                 o_flags[5] = o_result[5];
-                o_flags[4] = (i_exec == X_INC_R) ? ((i_dst[3:0] + 4'd1) > 4'hF)
-                                                 : (i_dst[3:0] == 4'h0);
+                o_flags[4] = ((i_exec == X_INC_R) || (i_exec == X_INC_MEM_HL)) ? ((i_dst[3:0] + 4'd1) > 4'hF)
+                                                                                  : (i_dst[3:0] == 4'h0);
                 o_flags[3] = o_result[3];
-                o_flags[2] = (i_exec == X_INC_R) ? (i_dst == 8'h7F)
-                                                 : (i_dst == 8'h80);
-                o_flags[1] = (i_exec == X_DEC_R);
+                o_flags[2] = ((i_exec == X_INC_R) || (i_exec == X_INC_MEM_HL)) ? (i_dst == 8'h7F)
+                                                                                  : (i_dst == 8'h80);
+                o_flags[1] = (i_exec == X_DEC_R) || (i_exec == X_DEC_MEM_HL);
                 // Carry preserved on INC/DEC.
                 o_flags[0] = i_f[0];
             end

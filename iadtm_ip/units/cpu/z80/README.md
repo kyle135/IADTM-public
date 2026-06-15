@@ -6,7 +6,7 @@ Synthesizable phase-1 Z80-compatible CPU scaffold in SystemVerilog, organized as
 
 - RTL: present and compiling
 - HVL: present (`hvl/z80_tb.sv`)
-- Current verification: smoke + directed instruction sequence (Icarus)
+- Current verification: smoke + multi-program directed regression (Icarus)
 - Maturity: phase-1 subset, not full Z80 ISA/timing coverage yet
 
 ## Directory Layout
@@ -23,6 +23,15 @@ Synthesizable phase-1 Z80-compatible CPU scaffold in SystemVerilog, organized as
   - `z80_writeback_unit.sv`
 - `hvl/`
   - `z80_tb.sv`
+- `sw/`
+  - `Makefile`
+  - `src/main.c`
+  - `src/branch_load_store.c`
+  - `src/branch_flags.c`
+  - `src/branch_corner_cases.c`
+  - `startup/crt0.s`
+  - `tools/run_sw_regression.sh`
+  - `tools/bin_to_meminit.py`
 
 ## Module Reference
 
@@ -94,6 +103,11 @@ Covers:
 - prefix chain handling
 - HALT behavior
 - directed phase-1 ALU/immediate/memory flow
+- absolute-address `LD (nn),A` / `LD A,(nn)` flow
+- indirect jump `JP (HL)` control-flow behavior
+- counted branch `DJNZ e` behavior
+- conditional JR/JP branch behavior
+- LD transfer matrix with table-driven `LD r,r'` coverage plus `(HL)` read/write interactions
 
 ## Implemented Instruction Subset (Phase-1)
 
@@ -102,7 +116,7 @@ Covers:
 - `HALT` (`76`)
 
 ### 8-bit register transfer/load
-- `LD r,r'` (register-to-register, excluding `(HL)` forms)
+- `LD r,r'` (register-to-register forms where both src/dst are CPU registers)
 - `LD r,n` for `A/B/C/D/E/H/L`
 
 ### ALU register forms
@@ -112,6 +126,7 @@ Covers:
 - `XOR r`
 - `OR r`
 - `CP r`
+- `(HL)` source forms: `ADD A,(HL)` (`86`), `SUB (HL)` (`96`), `AND (HL)` (`A6`), `XOR (HL)` (`AE`), `OR (HL)` (`B6`), `CP (HL)` (`BE`)
 
 ### ALU immediate forms
 - `ADD A,n` (`C6`)
@@ -124,15 +139,25 @@ Covers:
 ### INC/DEC
 - `INC r` for `A/B/C/D/E/H/L`
 - `DEC r` for `A/B/C/D/E/H/L`
+- `INC (HL)` (`34`)
+- `DEC (HL)` (`35`)
 
 ### Control-flow
 - `JP nn` (`C3`)
+- `JP (HL)` (`E9`)
 - `JR e` (`18`)
+- `DJNZ e` (`10`)
+- `JP cc,nn` (`C2`, `CA`, `D2`, `DA`, `E2`, `EA`, `F2`, `FA`)
+- `JR cc,e` (`20`, `28`, `30`, `38`)
 
 ### Memory via HL
-- `LD A,(HL)` (`7E`)
-- `LD (HL),A` (`77`)
+- `LD r,(HL)` (`46`, `4E`, `56`, `5E`, `66`, `6E`, `7E`)
+- `LD (HL),r` (`70`, `71`, `72`, `73`, `74`, `75`, `77`)
 - `LD (HL),n` (`36`)
+
+### Absolute memory (nn)
+- `LD (nn),A` (`32`)
+- `LD A,(nn)` (`3A`)
 
 ### Prefix behavior
 - Prefix bytes (`DD`, `FD`, `ED`, `CB`) chain in fetch/decode flow.
@@ -168,7 +193,90 @@ vvp /tmp/z80_tb.vvp
 
 Expected terminal markers:
 - `[z80_tb] prefix/halt smoke pass`
+- `[z80_tb] ABSOLUTE LD TEST PASS`
+- `[z80_tb] JP_HL TEST PASS`
+- `[z80_tb] DJNZ TEST PASS`
+- `[z80_tb] CONDITIONAL BRANCH TEST PASS`
+- `[z80_tb] LD MATRIX TEST PASS`
 - `[z80_tb] DIRECTED TEST PASS`
+
+## Software Harness (C)
+
+The `sw/` folder provides a bare-metal Z80 C build flow to generate software
+images you can use to exercise implemented ISA in simulation.
+
+### Toolchain
+
+- `sdcc`
+- `sdasz80`
+- `makebin`
+- `python3`
+
+### Build
+
+From `iadtm_ip/units/cpu/z80`:
+
+```bash
+make sw_all
+```
+
+Or directly:
+
+```bash
+make -C sw all
+```
+
+Build all software images:
+
+```bash
+make sw_all_images
+```
+
+Outputs are placed in `sw/out/`:
+
+- `z80_<program>.ihx` (Intel HEX)
+- `z80_<program>.bin` (raw binary)
+- `z80_<program>_mem_init.svh` (memory assignment include)
+
+The generated `*_mem_init.svh` file contains lines like
+`mem[16'h0000] = 8'hXX;` for easy inclusion in HVL memory preload blocks.
+
+### Run testbench with software image
+
+After `make sw_all`, run Icarus directly with plusargs:
+
+```bash
+iverilog -g2012 -o z80_tb.vvp \
+  hdl/z80_pkg.sv \
+  hdl/z80_instruction_decode.sv \
+  hdl/z80_control_unit.sv \
+  hdl/z80_bus_interface.sv \
+  hdl/z80_alu.sv \
+  hdl/z80_pc_control.sv \
+  hdl/z80_register_file.sv \
+  hdl/z80_writeback_unit.sv \
+  hdl/z80.sv \
+  hvl/z80_tb.sv
+
+vvp z80_tb.vvp +USE_SW_IMAGE +SW_MEM_INIT=sw/out/z80_main_mem_init.svh
+```
+
+Expected marker:
+
+- `[z80_tb] SW IMAGE TEST PASS`
+
+### Run software image regression matrix
+
+```bash
+bash sw/tools/run_sw_regression.sh
+```
+
+This builds and runs the testbench against all configured software programs:
+
+- `main`
+- `branch_load_store`
+- `branch_flags`
+- `branch_corner_cases`
 
 ## ORFS Size and Speed (sky130hd)
 
@@ -230,7 +338,7 @@ Notes:
 ## Open Items
 
 ### ISA Coverage
-- Add full base opcode coverage, including `(HL)` ALU forms and additional load/store variants.
+- Expand remaining base opcode coverage (beyond current ALU, load/store, INC/DEC, and branch subset).
 - Implement full prefixed instruction families (`CB`, `ED`, `DD`, `FD`) with non-NOP behavior.
 - Extend branch/call/return/restart/condition-code instruction support.
 

@@ -17,6 +17,7 @@ module z80_writeback_unit (
     input  wire [3:0]  i_state,
     input  wire [4:0]  i_exec,
     input  wire [2:0]  i_dst_sel,
+    input  wire [2:0]  i_src_sel,
     input  wire [7:0]  i_src_val,
     input  wire [7:0]  i_op_lo,
     input  wire [7:0]  i_alu_result,
@@ -75,9 +76,54 @@ module z80_writeback_unit (
         o_rf_we_im = 1'b0;
         o_rf_im_data = i_im_q;
 
-        if ((i_state == S_MEM_RD) && !i_wait_stall && (i_exec == X_LD_A_MEM_HL)) begin
+        if ((i_state == S_MEM_RD) && !i_wait_stall &&
+            ((i_exec == X_LD_A_MEM_HL) || (i_exec == X_LD_A_MEM_NN))) begin
             o_rf_we_a = 1'b1;
             o_rf_a_data = i_dat;
+        end
+
+        if ((i_state == S_MEM_RD) && !i_wait_stall && (i_exec == X_LD_R_MEM_HL)) begin
+            o_rf_we_reg = 1'b1;
+            o_rf_we_sel = i_dst_sel;
+            o_rf_we_data = i_dat;
+        end
+
+        if ((i_state == S_MEM_RD) && !i_wait_stall && (i_src_sel == 3'd6)) begin
+            case (i_exec)
+                X_ADD_A_R,
+                X_SUB_R,
+                X_AND_R,
+                X_XOR_R,
+                X_OR_R: begin
+                    if (i_alu_write_a) begin
+                        o_rf_we_a = 1'b1;
+                        o_rf_a_data = i_alu_result;
+                    end
+
+                    if (i_alu_write_flags) begin
+                        o_rf_we_f = 1'b1;
+                        o_rf_f_data = i_alu_flags;
+                    end
+                end
+
+                X_CP_R: begin
+                    if (i_alu_write_flags) begin
+                        o_rf_we_f = 1'b1;
+                        o_rf_f_data = i_alu_flags;
+                    end
+                end
+
+                X_INC_MEM_HL,
+                X_DEC_MEM_HL: begin
+                    if (i_alu_write_flags) begin
+                        o_rf_we_f = 1'b1;
+                        o_rf_f_data = i_alu_flags;
+                    end
+                end
+
+                default: begin
+                end
+            endcase
         end
 
         if (i_state == S_EXEC) begin
@@ -92,6 +138,12 @@ module z80_writeback_unit (
                     o_rf_we_reg = 1'b1;
                     o_rf_we_sel = i_dst_sel;
                     o_rf_we_data = i_op_lo;
+                end
+
+                X_DJNZ: begin
+                    o_rf_we_reg = 1'b1;
+                    o_rf_we_sel = REG_B;
+                    o_rf_we_data = i_src_val - 8'd1;
                 end
 
                 X_INC_R,

@@ -27,15 +27,23 @@ VERILOG_HVL_FILES := $(ALL_VERILOG_HVL_FILES)
 
 IVERILOG_OUT := $(TB_NAME).vvp
 
-.PHONY: help clean iverilog_compile_for_simulation iverilog_all orfs_synth sta_openroad
+.PHONY: help clean iverilog_compile_for_simulation iverilog_all orfs_synth sta_openroad sw_all sw_all_images
 
 help:
 	@echo "Targets:"
 	@echo "  iverilog_compile_for_simulation  - Compile z80_tb with Icarus"
 	@echo "  iverilog_all                     - Compile + run z80_tb"
+	@echo "  sw_all                           - Build Z80 software harness outputs"
+	@echo "  sw_all_images                    - Build all software harness images"
 	@echo "  orfs_synth                       - ORFS-backed Yosys synthesis"
 	@echo "  sta_openroad                     - OpenSTA timing on synthesized netlist"
 	@echo "  clean                            - Remove generated build artifacts"
+
+sw_all:
+	$(MAKE) -C sw all
+
+sw_all_images:
+	$(MAKE) -C sw all_images
 
 iverilog_compile_for_simulation:
 	iverilog -g2012 -o $(IVERILOG_OUT) $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES)

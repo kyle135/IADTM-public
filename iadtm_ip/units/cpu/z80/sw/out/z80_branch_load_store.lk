@@ -1,0 +1,11 @@
+-mjwx
+-i out/z80_branch_load_store.ihx
+-b _CODE = 0x0000
+-b _DATA = 0xc000
+-k /usr/bin/../share/sdcc/lib/z80
+-k /usr/share/sdcc/lib/z80
+-l z80
+out/z80_branch_load_store.rel
+out/crt0.rel
+
+-e

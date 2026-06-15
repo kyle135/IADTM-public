@@ -78,6 +78,7 @@ module z80
     logic [1:0]   w_im_q;
     logic [D-1:0] r_op_lo_q;
     logic [D-1:0] r_op_hi_q;
+    logic [D-1:0] r_mem_wr_data_q;
     z80_exec_t    r_exec_q;
     z80_exec_t    r_exec_next;
     logic [2:0]   r_dst_sel_q;
@@ -92,6 +93,7 @@ module z80
     logic         w_busrq_request;              // Bus request request
     logic [7:0]   w_src_val;
     logic [7:0]   w_alu_src;
+    logic [7:0]   w_alu_dst;
     logic [7:0]   w_dst_val;
     logic [15:0]  w_hl;
     logic [4:0]   w_dec_exec;
@@ -148,10 +150,16 @@ module z80
     assign w_nmi_request = ~i_nmi_n;
     assign w_busrq_request = ~i_busrq_n;
     assign w_hl = {w_h_q, w_l_q};
-    assign w_alu_src = ((r_exec_q == X_ADD_A_IMM8) || (r_exec_q == X_SUB_IMM8) ||
+    assign w_alu_src = (((r_exec_q == X_ADD_A_R) || (r_exec_q == X_SUB_R) ||
+                         (r_exec_q == X_AND_R) || (r_exec_q == X_XOR_R) ||
+                         (r_exec_q == X_OR_R) || (r_exec_q == X_CP_R)) &&
+                        (r_src_sel_q == 3'd6) && (r_state_q == S_MEM_RD)) ? i_dat :
+                       ((r_exec_q == X_ADD_A_IMM8) || (r_exec_q == X_SUB_IMM8) ||
                         (r_exec_q == X_AND_IMM8) || (r_exec_q == X_XOR_IMM8) ||
                         (r_exec_q == X_OR_IMM8) || (r_exec_q == X_CP_IMM8)) ?
                         r_op_lo_q : w_src_val;
+    assign w_alu_dst = (((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL)) &&
+                        (r_state_q == S_MEM_RD)) ? i_dat : w_dst_val;
 
     z80_instruction_decode u_instruction_decode (
         .i_opcode     ( r_ir_q          ),
@@ -237,10 +245,13 @@ module z80
     z80_bus_interface u_bus_interface (
         .i_state         ( r_state_q       ),
         .i_exec          ( r_exec_q        ),
+        .i_src_sel       ( r_src_sel_q     ),
         .i_pc            ( r_pc_q          ),
         .i_hl            ( w_hl            ),
-        .i_a             ( w_a_q           ),
+        .i_src_val       ( w_src_val       ),
         .i_op_lo         ( r_op_lo_q       ),
+        .i_op_hi         ( r_op_hi_q       ),
+        .i_mem_wr_data   ( r_mem_wr_data_q ),
         .i_dat           ( i_dat           ),
         .i_busrq_request ( w_busrq_request ),
         .o_dat           ( w_bus_dat       ),
@@ -259,7 +270,7 @@ module z80
         .i_exec   ( r_exec_q     ),
         .i_a      ( w_a_q        ),
         .i_src    ( w_alu_src    ),
-        .i_dst    ( w_dst_val    ),
+        .i_dst    ( w_alu_dst    ),
         .i_f      ( w_f_q        ),
         .o_result ( w_alu_result ),
         .o_flags  ( w_alu_flags  ),
@@ -269,6 +280,10 @@ module z80
 
     z80_pc_control u_pc_control (
         .i_exec    ( r_exec_q      ),
+        .i_ir      ( r_ir_q        ),
+        .i_hl      ( w_hl          ),
+        .i_b       ( w_b_q         ),
+        .i_f       ( w_f_q         ),
         .i_pc      ( r_pc_q        ),
         .i_op_lo   ( r_op_lo_q     ),
         .i_op_hi   ( r_op_hi_q     ),
@@ -280,6 +295,7 @@ module z80
         .i_state         ( r_state_q         ),
         .i_exec          ( r_exec_q          ),
         .i_dst_sel       ( r_dst_sel_q       ),
+        .i_src_sel       ( r_src_sel_q       ),
         .i_src_val       ( w_src_val         ),
         .i_op_lo         ( r_op_lo_q         ),
         .i_alu_result    ( w_alu_result      ),
@@ -348,6 +364,7 @@ module z80
             r_prefix_q <= '0;
             r_op_lo_q <= '0;
             r_op_hi_q <= '0;
+            r_mem_wr_data_q <= '0;
             r_exec_q <= X_NOP;
             r_dst_sel_q <= 3'd0;
             r_src_sel_q <= 3'd0;
@@ -367,6 +384,10 @@ module z80
 
             if ((r_state_q == S_OP_FETCH2) && !w_wait_stall)
                 r_op_hi_q <= i_dat;
+
+            if ((r_state_q == S_MEM_RD) && !w_wait_stall &&
+                ((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL)))
+                r_mem_wr_data_q <= w_alu_result;
 
             if (r_state_q == S_EXEC) begin
                 unique case (r_exec_q)
@@ -391,7 +412,7 @@ module z80
                     X_INC_R, X_DEC_R: begin
                     end
 
-                    X_JP, X_JR: begin
+                    X_JP, X_JR, X_JP_CC, X_JR_CC, X_JP_HL, X_DJNZ: begin
                         if (w_pc_we)
                             r_pc_q <= w_pc_exec_next;
                     end
