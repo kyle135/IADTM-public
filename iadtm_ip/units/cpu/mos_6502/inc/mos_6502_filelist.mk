@@ -37,17 +37,15 @@ ALL_VERILOG_HDL_FILES += \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_register_file.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_program_counter.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_instruction_register.sv \
+	$(MOS_6502_HDL_DIRECTORY)/mos_6502_operand_latch.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_decoder.sv \
-	$(MOS_6502_HDL_DIRECTORY)/mos_6502_decoder_full.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_address_unit.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_branch_resolver.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_bus_interface.sv \
-	$(MOS_6502_HDL_DIRECTORY)/mos_6502_bus_interface_full.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_bus_controller.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_control_unit.sv \
-	$(MOS_6502_HDL_DIRECTORY)/mos_6502_control_unit_full.sv \
-	$(MOS_6502_HDL_DIRECTORY)/mos_6502_control_unit_with_vectors.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_interrupt_unit.sv \
+	$(MOS_6502_HDL_DIRECTORY)/mos_6502_status_register.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_vector_sequencer.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502.sv
 #------------------------------------------------------------------------------
