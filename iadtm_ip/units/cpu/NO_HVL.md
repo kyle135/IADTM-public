@@ -1,5 +1,5 @@
 # No HVL
 
-This unit currently has no HVL testbench directory.
+This note is now stale for `units/cpu/z80`, which has an HVL smoke testbench at `units/cpu/z80/hvl/z80_tb.sv`.
 
-Status is intentional for now and tracked by the unit-contract checker.
+The remaining CPU units without HVL coverage are tracked separately by the unit-contract checker.
