@@ -45,36 +45,63 @@ module compare
     generate
         if (TOP == "behavioral") begin : BEHAVIORAL_INSTANTIATION
             behavioral_compare
-            #(  .D  ( D  ))
+            #(  //------------------------------------//---------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//---------------------------------
+                .D               ( D               )) // Datapath width in bits
             u_BehavioralCompare
-            (   .a               ( a               ),
-                .b               ( b               ),
-                .signed_unsigned ( signed_unsigned ),
-                .gt              ( gt              ),
-                .eq              ( eq              ),
-                .lt              ( lt              ));
+            (   //------------------------------------//---------------------------------
+                // Operands and control               // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .a               ( a               ), // [D] First  input operand
+                .b               ( b               ), // [D] Second input operand
+                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
+                //------------------------------------//---------------------------------
+                // Results                            // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .gt              ( gt              ), // [1] Greater-than flag
+                .eq              ( eq              ), // [1] Equal flag
+                .lt              ( lt              ));// [1] Less-than flag
         end : BEHAVIORAL_INSTANTIATION
         else if (TOP == "subtraction") begin : SUBTRACTION_INSTANTIATION
             subtraction_compare
-            #(  .D  ( D  ))
+            #(  //------------------------------------//---------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//---------------------------------
+                .D               ( D               )) // Datapath width in bits
             u_SubtractionCompare
-            (   .a               ( a               ),
-                .b               ( b               ),
-                .signed_unsigned ( signed_unsigned ),
-                .gt              ( gt              ),
-                .eq              ( eq              ),
-                .lt              ( lt              ));
+            (   //------------------------------------//---------------------------------
+                // Operands and control               // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .a               ( a               ), // [D] First  input operand
+                .b               ( b               ), // [D] Second input operand
+                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
+                //------------------------------------//---------------------------------
+                // Results                            // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .gt              ( gt              ), // [1] Greater-than flag
+                .eq              ( eq              ), // [1] Equal flag
+                .lt              ( lt              ));// [1] Less-than flag
         end : SUBTRACTION_INSTANTIATION
         else if (TOP == "parallel_prefix") begin : PARALLELPREFIX_INSTANTIATION
             parallel_prefix_compare
-            #(  .D  ( D  ))
+            #(  //------------------------------------//---------------------------------
+                // Parameters                         // Descriptions
+                //------------------------------------//---------------------------------
+                .D               ( D               )) // Datapath width in bits
             u_ParallelPrefixCompare
-            (   .a               ( a               ),
-                .b               ( b               ),
-                .signed_unsigned ( signed_unsigned ),
-                .gt              ( gt              ),
-                .eq              ( eq              ),
-                .lt              ( lt              ));
+            (   //------------------------------------//---------------------------------
+                // Operands and control               // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .a               ( a               ), // [D] First  input operand
+                .b               ( b               ), // [D] Second input operand
+                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
+                //------------------------------------//---------------------------------
+                // Results                            // Size & Descriptions
+                //------------------------------------//---------------------------------
+                .gt              ( gt              ), // [1] Greater-than flag
+                .eq              ( eq              ), // [1] Equal flag
+                .lt              ( lt              ));// [1] Less-than flag
         end : PARALLELPREFIX_INSTANTIATION
     endgenerate
 

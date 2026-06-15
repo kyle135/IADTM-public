@@ -1,0 +1,8 @@
+# Generated ModelSim/Questa simulation artifacts
+*.vo
+*.sdo
+*.sft
+*.xrf
+*.wlf
+*.vcd
+*.log
