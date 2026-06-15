@@ -58,6 +58,15 @@ package z80_pkg;
     localparam z80_exec_t X_OR_IMM8        = 5'd20;
     localparam z80_exec_t X_CP_IMM8        = 5'd21;
     localparam z80_exec_t X_LD_MEM_HL_IMM8 = 5'd22;
+    localparam z80_exec_t X_JP_CC          = 5'd23;
+    localparam z80_exec_t X_JR_CC          = 5'd24;
+    localparam z80_exec_t X_LD_R_MEM_HL    = 5'd25;
+    localparam z80_exec_t X_INC_MEM_HL     = 5'd26;
+    localparam z80_exec_t X_DEC_MEM_HL     = 5'd27;
+    localparam z80_exec_t X_LD_A_MEM_NN    = 5'd28;
+    localparam z80_exec_t X_LD_MEM_NN_A    = 5'd29;
+    localparam z80_exec_t X_JP_HL          = 5'd30;
+    localparam z80_exec_t X_DJNZ           = 5'd31;
 
     localparam z80_reg_sel_t REG_B  = 3'd0;
     localparam z80_reg_sel_t REG_C  = 3'd1;

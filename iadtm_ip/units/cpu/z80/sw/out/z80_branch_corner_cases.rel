@@ -1,0 +1,47 @@
+XL2
+H 9 areas 2 global symbols
+M branch_corner_cases
+O -mz80
+S .__.ABS. Def0000
+A _CODE size 23 flags 0 addr 0
+S _main Def0000
+A _DATA size 0 flags 0 addr 0
+A _INITIALIZED size 0 flags 0 addr 0
+A _DABS size 0 flags 8 addr 0
+A _HOME size 0 flags 0 addr 0
+A _GSINIT size 0 flags 0 addr 0
+A _GSFINAL size 0 flags 0 addr 0
+A _INITIALIZER size 0 flags 0 addr 0
+A _CABS size 0 flags 8 addr 0
+T 00 00
+R 00 00 00 00
+T 00 00 06 05
+R 00 00 00 00
+T 02 00
+R 00 00 00 00
+T 02 00 05 20 FD AF FE 00 28 02 18 02
+R 00 00 00 00
+T 0C 00
+R 00 00 00 00
+T 0C 00 3E 33
+R 00 00 00 00
+T 0E 00
+R 00 00 00 00
+T 0E 00 FE 33 20 0C 0E 03 06 06
+R 00 00 00 00
+T 16 00
+R 00 00 00 00
+T 16 00 0D 20 02 0E 03
+R 00 00 00 00
+T 1B 00
+R 00 00 00 00
+T 1B 00 10 F9 76
+R 00 00 00 00
+T 1E 00
+R 00 00 00 00
+T 1E 00 18 FE
+R 00 00 00 00
+T 20 00
+R 00 00 00 00
+T 20 00 76 18 FD
+R 00 00 00 00

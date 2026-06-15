@@ -9,27 +9,40 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 import z80_pkg::*;
-module z80_bus_interface (
-    input  wire [3:0]  i_state,
-    input  wire [4:0]  i_exec,
-    input  wire [15:0] i_pc,
-    input  wire [15:0] i_hl,
-    input  wire [7:0]  i_a,
-    input  wire [7:0]  i_op_lo,
-    input  wire [7:0]  i_dat,
-    input  wire        i_busrq_request,
-    output logic [7:0]  o_dat,
-    output logic [15:0] o_adr,
-    output logic        o_m1_n,
-    output logic        o_mreq_n,
-    output logic        o_iorq_n,
-    output logic        o_rd_n,
-    output logic        o_wr_n,
-    output logic        o_rfsh_n,
-    output logic        o_halt_n,
-    output logic        o_busak_n
+module z80_bus_interface
+(   //--------------------------------------//-------------------------------------------
+    // External bus interface signals       // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire  [ 3:0] i_state,            // Current control state
+    input  wire  [ 4:0] i_exec,             // Current execution class
+    input  wire  [ 2:0] i_src_sel,          // Latched source select value (for memory-read address generation)
+    input  wire  [15:0] i_pc,               // Latched program counter value (for instruction fetches and control-flow instructions)
+    input  wire  [15:0] i_hl,               // Latched HL register value (for memory-read/write instructions with (HL) operand)
+    input  wire  [ 7:0] i_src_val,          // Latched source register value (for memory-write instructions with register source)
+    input  wire  [ 7:0] i_op_lo,            // Latched low byte of instruction operand (for memory-read/write instructions with immediate 8-bit operand or 16-bit operand low byte)
+    input  wire  [ 7:0] i_op_hi,            // Latched high byte of instruction operand (for memory-read/write instructions with 16-bit operand high byte)
+    input  wire  [ 7:0] i_mem_wr_data,      // Latched data to be written to memory (for memory-write instructions with (HL) operand)
+    input  wire  [ 7:0] i_dat,              // Latched data bus value (for I/O write instructions and memory-write instructions with immediate operand)
+    input  wire         i_busrq_request,    // Current bus request condition (for bus acknowledge generation)
+    //--------------------------------------//-------------------------------------------
+    // Output bus control signals           // Descriptions
+    //--------------------------------------//-------------------------------------------
+    output logic [ 7:0] o_dat,              // Data bus output value (for memory-write instructions with immediate operand or register source, and I/O write instructions)
+    output logic [15:0] o_adr,              // Address bus output value (for instruction fetches, memory-read/write instructions, and I/O instructions)
+    output logic        o_m1_n,             // M1# control signal (active low, for instruction fetches)
+    output logic        o_mreq_n,           // MREQ# control signal (active low, for memory access)
+    output logic        o_iorq_n,           // IORQ# control signal (active low, for I/O access)
+    output logic        o_rd_n,             // RD# control signal (active low, for read operations)
+    output logic        o_wr_n,             // WR# control signal (active low, for write operations)
+    output logic        o_rfsh_n,           // RFSH# control signal (active low, for refresh operations)
+    output logic        o_halt_n,           // HALT# control signal (active low, for halt state)
+    output logic        o_busak_n           // BUSAK# control signal (active low, for bus acknowledge)
 );
 
+
+    //-----------------------------------------------------------------------------------
+    // Contiuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
     always @* begin
         o_dat = 8'h00;
         o_adr = i_pc;
@@ -64,15 +77,28 @@ module z80_bus_interface (
                 S_MEM_RD: begin
                     o_mreq_n = 1'b0;
                     o_rd_n = 1'b0;
-                    o_adr = (i_exec == X_LD_A_MEM_HL) ? i_hl : i_pc;
+                                        o_adr = ((i_exec == X_LD_A_MEM_HL) ||
+                                                         (i_exec == X_LD_R_MEM_HL) ||
+                                                         (i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL) ||
+                                                         (((i_exec == X_ADD_A_R) || (i_exec == X_SUB_R) ||
+                                                             (i_exec == X_AND_R) || (i_exec == X_XOR_R) ||
+                                                             (i_exec == X_OR_R) || (i_exec == X_CP_R)) &&
+                                                            (i_src_sel == 3'd6))) ? i_hl
+                                                        : (i_exec == X_LD_A_MEM_NN) ? {i_op_hi, i_op_lo}
+                                                        : i_pc;
                 end
 
                 S_MEM_WR: begin
                     o_mreq_n = 1'b0;
                     o_wr_n = 1'b0;
-                    o_adr = ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_HL_IMM8)) ? i_hl : i_pc;
-                    o_dat = (i_exec == X_LD_MEM_HL_A) ? i_a
+                    o_adr = ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_HL_IMM8) ||
+                             (i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL)) ? i_hl : i_pc;
+                    if (i_exec == X_LD_MEM_NN_A)
+                        o_adr = {i_op_hi, i_op_lo};
+
+                    o_dat = ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_NN_A)) ? i_src_val
                             : (i_exec == X_LD_MEM_HL_IMM8) ? i_op_lo
+                            : ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL)) ? i_mem_wr_data
                             : i_dat;
                 end
 
