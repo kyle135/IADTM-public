@@ -14,6 +14,7 @@ module z80_bus_interface (
     input  wire [15:0] i_pc,
     input  wire [15:0] i_hl,
     input  wire [7:0]  i_a,
+    input  wire [7:0]  i_op_lo,
     input  wire [7:0]  i_dat,
     input  wire        i_busrq_request,
     output logic [7:0]  o_dat,
@@ -40,8 +41,9 @@ module z80_bus_interface (
 
     localparam logic [4:0] X_LD_A_MEM_HL = 5'd14;
     localparam logic [4:0] X_LD_MEM_HL_A = 5'd15;
+    localparam logic [4:0] X_LD_MEM_HL_IMM8 = 5'd22;
 
-    always_comb begin
+    always @* begin
         o_dat = 8'h00;
         o_adr = i_pc;
         o_m1_n = 1'b1;
@@ -81,8 +83,10 @@ module z80_bus_interface (
                 S_MEM_WR: begin
                     o_mreq_n = 1'b0;
                     o_wr_n = 1'b0;
-                    o_adr = (i_exec == X_LD_MEM_HL_A) ? i_hl : i_pc;
-                    o_dat = (i_exec == X_LD_MEM_HL_A) ? i_a : i_dat;
+                    o_adr = ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_HL_IMM8)) ? i_hl : i_pc;
+                    o_dat = (i_exec == X_LD_MEM_HL_A) ? i_a
+                            : (i_exec == X_LD_MEM_HL_IMM8) ? i_op_lo
+                            : i_dat;
                 end
 
                 S_IO_RD: begin
