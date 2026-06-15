@@ -24,6 +24,8 @@ module z80_bus_interface
     input  wire  [ 7:0] i_mem_wr_data,      // Latched data to be written to memory (for memory-write instructions with (HL) operand)
     input  wire  [ 7:0] i_dat,              // Latched data bus value (for I/O write instructions and memory-write instructions with immediate operand)
     input  wire         i_busrq_request,    // Current bus request condition (for bus acknowledge generation)
+    input  wire  [15:0] i_sp,               // Stack pointer (for stack-access address generation)
+    input  wire  [15:0] i_push_data,        // 16-bit data to push: return PC (CALL) or register pair (PUSH)
     //--------------------------------------//-------------------------------------------
     // Output bus control signals           // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -77,14 +79,15 @@ module z80_bus_interface
                 S_MEM_RD: begin
                     o_mreq_n = 1'b0;
                     o_rd_n = 1'b0;
-                                        o_adr = ((i_exec == X_LD_A_MEM_HL) ||
-                                                         (i_exec == X_LD_R_MEM_HL) ||
-                                                         (i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL) ||
-                                                         (((i_exec == X_ADD_A_R) || (i_exec == X_SUB_R) ||
-                                                             (i_exec == X_AND_R) || (i_exec == X_XOR_R) ||
-                                                             (i_exec == X_OR_R) || (i_exec == X_CP_R)) &&
-                                                            (i_src_sel == 3'd6))) ? i_hl
-                                                        : (i_exec == X_LD_A_MEM_NN) ? {i_op_hi, i_op_lo}
+                    o_adr = ((i_exec == X_LD_A_MEM_HL) ||
+                             (i_exec == X_LD_R_MEM_HL) ||
+                             (i_exec == X_INC_MEM_HL) || 
+                             (i_exec == X_DEC_MEM_HL) ||
+                            (((i_exec == X_ADD_A_R) || (i_exec == X_SUB_R) ||
+                              (i_exec == X_AND_R)   || (i_exec == X_XOR_R) ||
+                              (i_exec == X_OR_R)    || (i_exec == X_CP_R)) &&
+                              (i_src_sel == 3'd6))) ? i_hl
+                              : (i_exec == X_LD_A_MEM_NN) ? {i_op_hi, i_op_lo}
                                                         : i_pc;
                 end
 
@@ -100,6 +103,36 @@ module z80_bus_interface
                             : (i_exec == X_LD_MEM_HL_IMM8) ? i_op_lo
                             : ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL)) ? i_mem_wr_data
                             : i_dat;
+                end
+
+                S_STACK_WR1: begin
+                    // Push high byte to (SP-1)
+                    o_mreq_n = 1'b0;
+                    o_wr_n   = 1'b0;
+                    o_adr    = i_sp - 16'd1;
+                    o_dat    = i_push_data[15:8];
+                end
+
+                S_STACK_WR2: begin
+                    // Push low byte to (SP-2)
+                    o_mreq_n = 1'b0;
+                    o_wr_n   = 1'b0;
+                    o_adr    = i_sp - 16'd2;
+                    o_dat    = i_push_data[7:0];
+                end
+
+                S_STACK_RD1: begin
+                    // Read low byte from (SP)
+                    o_mreq_n = 1'b0;
+                    o_rd_n   = 1'b0;
+                    o_adr    = i_sp;
+                end
+
+                S_STACK_RD2: begin
+                    // Read high byte from (SP+1)
+                    o_mreq_n = 1'b0;
+                    o_rd_n   = 1'b0;
+                    o_adr    = i_sp + 16'd1;
                 end
 
                 S_IO_RD: begin

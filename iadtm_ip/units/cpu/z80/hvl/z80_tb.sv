@@ -658,6 +658,67 @@ module z80_tb;
 
         $display("[z80_tb] LD MATRIX TEST PASS");
 
+        //-------------------------------------------------------------------------
+        // Stack operations: PUSH/POP/CALL/RET
+        //
+        // Program layout:
+        //   0x0000: 31 FE 3F    LD SP, 0x3FFE
+        //   0x0003: 01 34 12    LD BC, 0x1234  (B=0x12, C=0x34)
+        //   0x0006: C5          PUSH BC
+        //   0x0007: 01 00 00    LD BC, 0x0000  (clear BC to prove POP restores)
+        //   0x000A: C1          POP BC         (expect B=0x12, C=0x34)
+        //   0x000B: CD 0F 00    CALL 0x000F    (return addr = 0x000E)
+        //   0x000E: 76          HALT
+        //   0x000F: 3E BB       LD A, 0xBB
+        //   0x0011: C9          RET            (jumps to 0x000E)
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 64; i = i + 1)
+            mem[i] = 8'h00;
+
+        mem[16'h0000] = 8'h31; mem[16'h0001] = 8'hFE; mem[16'h0002] = 8'h3F; // LD SP,0x3FFE
+        mem[16'h0003] = 8'h01; mem[16'h0004] = 8'h34; mem[16'h0005] = 8'h12; // LD BC,0x1234
+        mem[16'h0006] = 8'hC5;                                                 // PUSH BC
+        mem[16'h0007] = 8'h01; mem[16'h0008] = 8'h00; mem[16'h0009] = 8'h00; // LD BC,0x0000
+        mem[16'h000A] = 8'hC1;                                                 // POP BC
+        mem[16'h000B] = 8'hCD; mem[16'h000C] = 8'h0F; mem[16'h000D] = 8'h00; // CALL 0x000F
+        mem[16'h000E] = 8'h76;                                                 // HALT
+        mem[16'h000F] = 8'h3E; mem[16'h0010] = 8'hBB;                         // LD A,0xBB
+        mem[16'h0011] = 8'hC9;                                                 // RET
+
+        #20;
+        rst_n = 1'b1;
+
+        repeat (120) @(posedge clk);
+        #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("Stack test: did not reach HALT (A=%h B=%h C=%h SP=%h PC=%h)",
+                   dut.w_a_q, dut.w_b_q, dut.w_c_q, dut.w_sp_q, dut.r_pc_q);
+            $finish;
+        end
+
+        if (dut.w_a_q !== 8'hBB) begin
+            $error("Stack test: A mismatch after CALL/RET. Expected BB, got %h", dut.w_a_q);
+            $finish;
+        end
+
+        if (dut.w_b_q !== 8'h12 || dut.w_c_q !== 8'h34) begin
+            $error("Stack test: BC mismatch after PUSH/POP. Expected B=12 C=34, got B=%h C=%h",
+                   dut.w_b_q, dut.w_c_q);
+            $finish;
+        end
+
+        if (dut.w_sp_q !== 16'h3FFE) begin
+            $error("Stack test: SP not balanced after CALL/RET. Expected 3FFE, got %h", dut.w_sp_q);
+            $finish;
+        end
+
+        $display("[z80_tb] STACK TEST PASS");
+
         test_done = 1'b1;
         $display("[z80_tb] DIRECTED TEST PASS");
         $finish;

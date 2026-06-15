@@ -130,6 +130,10 @@ module z80
     logic         w_alu_write_flags;
     logic         w_alu_write_16;         // 16-bit result valid flag
     logic [15:0]  w_rr_pair;              // Currently selected 16-bit register pair
+    logic [15:0]  w_push_data;            // 16-bit data to push on stack (rr pair or return PC)
+    logic         w_rf_we_reg2;           // Second register write enable (for 16-bit pair low byte)
+    logic [2:0]   w_rf_we_sel2;
+    logic [7:0]   w_rf_we_data2;
     logic         w_pc_we;
     logic [15:0]  w_pc_exec_next;
     logic         w_rf_we_reg;
@@ -162,14 +166,21 @@ module z80
                        (r_rrpair_sel_q == RRPAIR_DE) ? {w_d_q, w_e_q} :
                        (r_rrpair_sel_q == RRPAIR_HL) ? w_hl :
                        w_sp_q;  // RRPAIR_SP
-    assign w_alu_src = (((r_exec_q == X_ADD_A_R) || (r_exec_q == X_SUB_R) ||
-                         (r_exec_q == X_AND_R) || (r_exec_q == X_XOR_R) ||
-                         (r_exec_q == X_OR_R) || (r_exec_q == X_CP_R)) &&
-                        (r_src_sel_q == 3'd6) && (r_state_q == S_MEM_RD)) ? i_dat :
-                       ((r_exec_q == X_ADD_A_IMM8) || (r_exec_q == X_SUB_IMM8) ||
-                        (r_exec_q == X_AND_IMM8) || (r_exec_q == X_XOR_IMM8) ||
-                        (r_exec_q == X_OR_IMM8) || (r_exec_q == X_CP_IMM8)) ?
-                        r_op_lo_q : w_src_val;
+        // For CB BIT/SET/RES: src_sel encodes the bit position (0-7), not a register index
+        assign w_alu_src = ((r_exec_q == X_BIT) || (r_exec_q == X_SET) || (r_exec_q == X_RES)) ?
+                                             {5'b0, r_src_sel_q} :
+                                             (((r_exec_q == X_ADD_A_R) || (r_exec_q == X_SUB_R) ||
+                                                 (r_exec_q == X_AND_R) || (r_exec_q == X_XOR_R) ||
+                                                 (r_exec_q == X_OR_R) || (r_exec_q == X_CP_R)) &&
+                                                (r_src_sel_q == 3'd6) && (r_state_q == S_MEM_RD)) ? i_dat :
+                                             ((r_exec_q == X_ADD_A_IMM8) || (r_exec_q == X_SUB_IMM8) ||
+                                                (r_exec_q == X_AND_IMM8) || (r_exec_q == X_XOR_IMM8) ||
+                                                (r_exec_q == X_OR_IMM8) || (r_exec_q == X_CP_IMM8)) ?
+                                                r_op_lo_q : w_src_val;
+        // Data to push: return address for CALL; {A,F} for PUSH AF (rrpair=11); register pair otherwise
+        assign w_push_data = (r_exec_q == X_CALL)         ? r_pc_q         :
+                                                 (r_rrpair_sel_q == RRPAIR_SP) ? {w_a_q, w_f_q} :
+                                                 w_rr_pair;
     assign w_alu_dst = (((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL)) &&
                         (r_state_q == S_MEM_RD)) ? i_dat : w_dst_val;
 
@@ -210,6 +221,9 @@ module z80
         .i_iff2_data ( w_rf_iff2_data ),
         .i_we_im     ( w_rf_we_im     ),
         .i_im_data   ( w_rf_im_data   ),
+        .i_we_reg2   ( w_rf_we_reg2   ),
+        .i_we_sel2   ( w_rf_we_sel2   ),
+        .i_we_data2  ( w_rf_we_data2  ),
         .o_a         ( w_a_q          ),
         .o_f         ( w_f_q          ),
         .o_b         ( w_b_q          ),
@@ -267,6 +281,8 @@ module z80
         .i_mem_wr_data   ( r_mem_wr_data_q ),
         .i_dat           ( i_dat           ),
         .i_busrq_request ( w_busrq_request ),
+        .i_sp            ( w_sp_q          ),
+        .i_push_data     ( w_push_data     ),
         .o_dat           ( w_bus_dat       ),
         .o_adr           ( w_bus_adr       ),
         .o_m1_n          ( w_bus_m1_n      ),
@@ -351,7 +367,10 @@ module z80
         .o_rf_we_iff2    ( w_rf_we_iff2      ),
         .o_rf_iff2_data  ( w_rf_iff2_data    ),
         .o_rf_we_im      ( w_rf_we_im        ),
-        .o_rf_im_data    ( w_rf_im_data      )
+        .o_rf_im_data    ( w_rf_im_data      ),
+        .o_rf_we_reg2    ( w_rf_we_reg2      ),
+        .o_rf_we_sel2    ( w_rf_we_sel2      ),
+        .o_rf_we_data2   ( w_rf_we_data2     )
     );
 
     always @* begin : Z80_CONTROL
@@ -363,7 +382,10 @@ module z80
         r_dst_sel_next = w_ctrl_dst_sel_next;
         r_src_sel_next = w_ctrl_src_sel_next;
         r_op_bytes_next = w_ctrl_op_bytes_next;
-        r_rrpair_sel_next = w_ctrl_rrpair_sel_next;
+        // rrpair_sel is decoded combinationally from the opcode; latch it when
+        // transitioning through S_DECODE (where all other decoded fields are latched).
+        // On all other states preserve the current value.
+        r_rrpair_sel_next = (r_state_q == S_DECODE) ? w_dec_rrpair_sel : r_rrpair_sel_q;
 
         o_dat = w_bus_dat;
         o_adr = w_bus_adr;
@@ -409,6 +431,10 @@ module z80
             if ((r_state_q == S_OP_FETCH2) && !w_wait_stall)
                 r_op_hi_q <= i_dat;
 
+            // Stack pop: latch low byte (at SP) during first read cycle
+            if ((r_state_q == S_STACK_RD1) && !w_wait_stall)
+                r_op_lo_q <= i_dat;
+
             if ((r_state_q == S_MEM_RD) && !w_wait_stall &&
                 ((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL)))
                 r_mem_wr_data_q <= w_alu_result;
@@ -445,6 +471,14 @@ module z80
                     end
                 endcase
             end
+
+            // CALL: after both stack writes, jump PC to call target {op_hi, op_lo}
+            if ((r_state_q == S_STACK_WR2) && !w_wait_stall && (r_exec_q == X_CALL))
+                r_pc_q <= {r_op_hi_q, r_op_lo_q};
+
+            // RET: after both stack reads, restore PC from {high_byte_on_bus, latched_low_byte}
+            if ((r_state_q == S_STACK_RD2) && !w_wait_stall && (r_exec_q == X_RET))
+                r_pc_q <= {i_dat, r_op_lo_q};
         end
     end : Z80_TOP_LEVEL
 
