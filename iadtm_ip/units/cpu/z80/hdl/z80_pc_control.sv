@@ -8,7 +8,7 @@
 import z80_pkg::*;
 module z80_pc_control
 (
-    input  wire  [ 4:0] i_exec,              // Execution class from instruction decode
+    input  wire  [ 5:0] i_exec,              // Execution class from instruction decode (6 bits)
     input  wire  [ 7:0] i_ir,                // Latched instruction opcode
     input  wire  [15:0] i_hl,                // Current HL register value (for JP (HL))
     input  wire  [ 7:0] i_b,                 // Current B register value (for DJNZ)

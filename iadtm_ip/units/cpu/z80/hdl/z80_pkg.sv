@@ -17,56 +17,94 @@ package z80_pkg;
     //  Type definitions
     //-----------------------------------------------------------------------------------
     typedef logic [3:0] z80_state_t;
-    typedef logic [4:0] z80_exec_t;
+    typedef logic [5:0] z80_exec_t;        // Expanded to 6 bits for more exec classes
     typedef logic [2:0] z80_reg_sel_t;
+    typedef logic [1:0] z80_rrpair_sel_t;  // 16-bit register pair selector
 
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam z80_state_t S_FETCH     = 4'd0;
-    localparam z80_state_t S_PREFIX    = 4'd1;
-    localparam z80_state_t S_DECODE    = 4'd2;
-    localparam z80_state_t S_EXEC      = 4'd3;
-    localparam z80_state_t S_MEM_RD    = 4'd4;
-    localparam z80_state_t S_MEM_WR    = 4'd5;
-    localparam z80_state_t S_IO_RD     = 4'd6;
-    localparam z80_state_t S_IO_WR     = 4'd7;
-    localparam z80_state_t S_HALT      = 4'd8;
-    localparam z80_state_t S_OP_FETCH1 = 4'd9;
-    localparam z80_state_t S_OP_FETCH2 = 4'd10;
+    // CPU control states                               //-------------------------------
+    localparam z80_state_t S_FETCH     = 4'd0;          // Instruction fetch state
+    localparam z80_state_t S_PREFIX    = 4'd1;          // Prefix processing state (for multi-byte opcode prefixes)
+    localparam z80_state_t S_DECODE    = 4'd2;          // Instruction decode state (for opcode decoding and control signal generation)
+    localparam z80_state_t S_EXEC      = 4'd3;          // Execution state (for instruction execution and memory access)
+    localparam z80_state_t S_MEM_RD    = 4'd4;          // Memory read state (for memory-read instructions and memory-read phases of instruction execution)
+    localparam z80_state_t S_MEM_WR    = 4'd5;          // Memory write state (for memory-write instructions and memory-write phases of instruction execution)
+    localparam z80_state_t S_IO_RD     = 4'd6;          // I/O read state (for I/O-read instructions and I/O-read phases of instruction execution)
+    localparam z80_state_t S_IO_WR     = 4'd7;          // I/O write state (for I/O-write instructions and I/O-write phases of instruction execution)
+    localparam z80_state_t S_HALT      = 4'd8;          // Halt state (for halted condition, waiting for interrupt or reset)
+    localparam z80_state_t S_OP_FETCH1 = 4'd9;          // First opcode fetch state (for multi-byte opcode fetches, such as for prefixed opcodes)
+    localparam z80_state_t S_OP_FETCH2 = 4'd10;         // Second opcode fetch state (for multi-byte opcode fetches, such as for prefixed opcodes)
+    // Instruction execution classes                    //-------------------------------
+    localparam z80_exec_t X_NOP            = 6'd0;      // No operation (for unrecognized opcodes or as default)
+    localparam z80_exec_t X_HALT           = 6'd1;      // 8-bit register operations
+    localparam z80_exec_t X_LD_R_R         = 6'd2;      // LD R, R' (40-7F, excluding 76) - Load Register from Register
+    localparam z80_exec_t X_LD_R_IMM8      = 6'd3;      // LD R, n (06, 0E, 16, 1E, 26, 2E, 3E) - Load Register from Immediate 8-bit Value
+    localparam z80_exec_t X_ADD_A_R        = 6'd4;      // ADD A, R (80-87, excluding 86) - Add Register to Accumulator
+    localparam z80_exec_t X_SUB_R          = 6'd5;      // SUB R (90-97, excluding 96) - Subtract Register from Accumulator
+    localparam z80_exec_t X_AND_R          = 6'd6;      // AND Register with Accumulator
+    localparam z80_exec_t X_XOR_R          = 6'd7;      // XOR Register with Accumulator
+    localparam z80_exec_t X_OR_R           = 6'd8;      // OR Register with Accumulator
+    localparam z80_exec_t X_CP_R           = 6'd9;      // Compare Register with Accumulator
+    localparam z80_exec_t X_INC_R          = 6'd10;     // INC R (04, 0C, 14, 1C, 24, 2C, 3C) - Increment Register
+    localparam z80_exec_t X_DEC_R          = 6'd11;     // DEC R (05, 0D, 15, 1D, 25, 2D, 3D) - Decrement Register
+    localparam z80_exec_t X_JP             = 6'd12;     // JP nn (C3) - Jump to Immediate 16-bit Address
+    localparam z80_exec_t X_JR             = 6'd13;     // JR e (18) - Relative Jump by Signed Immediate 8-bit Offset
+    localparam z80_exec_t X_LD_A_MEM_HL    = 6'd14;     // LD A, (HL) (7E) - Load Accumulator from Memory at Address in HL
+    localparam z80_exec_t X_LD_MEM_HL_A    = 6'd15;     // LD (HL), A (77) - Load Memory at Address in HL from Accumulator
+    localparam z80_exec_t X_ADD_A_IMM8     = 6'd16;     // ADD A, n (C6) - Add Immediate 8-bit Value to Accumulator
+    localparam z80_exec_t X_SUB_IMM8       = 6'd17;     // SUB n (D6) - Subtract Immediate 8-bit Value from Accumulator
+    localparam z80_exec_t X_AND_IMM8       = 6'd18;     // AND Immediate 8-bit Value with Accumulator
+    localparam z80_exec_t X_XOR_IMM8       = 6'd19;     // XOR Immediate 8-bit Value with Accumulator
+    localparam z80_exec_t X_OR_IMM8        = 6'd20;     // OR Immediate 8-bit Value with Accumulator
+    localparam z80_exec_t X_CP_IMM8        = 6'd21;     // CP n (FE) - Compare Immediate 8-bit Value with Accumulator
+    localparam z80_exec_t X_LD_MEM_HL_IMM8 = 6'd22;     // LD (HL), n (36) - Load Memory at Address in HL from Immediate 8-bit Value
+    localparam z80_exec_t X_JP_CC          = 6'd23;     // Conditional jump operations (with relative or absolute addressing)
+    localparam z80_exec_t X_JR_CC          = 6'd24;     // Conditional jump operations (with relative addressing)
+    localparam z80_exec_t X_LD_R_MEM_HL    = 6'd25;     // LD R, (HL) (46-7E, excluding 76) - Load Register from Memory at Address in HL
+    localparam z80_exec_t X_INC_MEM_HL     = 6'd26;     // INC (HL) (34) - Increment Memory at Address in HL`
+    localparam z80_exec_t X_DEC_MEM_HL     = 6'd27;     // DEC (HL) (35) - Decrement Memory at Address in HL
+    localparam z80_exec_t X_LD_A_MEM_NN    = 6'd28;     // LD A, (nn) (3A) - Load Accumulator from Memory at Address nn
+    localparam z80_exec_t X_LD_MEM_NN_A    = 6'd29;     // LD (nn), A (32) - Load Memory at Address nn from Accumulator
+    localparam z80_exec_t X_JP_HL          = 6'd30;     // JP (HL) (E9) - Jump to Address in HL
+    localparam z80_exec_t X_DJNZ           = 6'd31;     // DJNZ e (10) - Decrement B and Jump if Not Zero
 
-    localparam z80_exec_t X_NOP            = 5'd0;
-    localparam z80_exec_t X_HALT           = 5'd1;
-    localparam z80_exec_t X_LD_R_R         = 5'd2;
-    localparam z80_exec_t X_LD_R_IMM8      = 5'd3;
-    localparam z80_exec_t X_ADD_A_R        = 5'd4;
-    localparam z80_exec_t X_SUB_R          = 5'd5;
-    localparam z80_exec_t X_AND_R          = 5'd6;
-    localparam z80_exec_t X_XOR_R          = 5'd7;
-    localparam z80_exec_t X_OR_R           = 5'd8;
-    localparam z80_exec_t X_CP_R           = 5'd9;
-    localparam z80_exec_t X_INC_R          = 5'd10;
-    localparam z80_exec_t X_DEC_R          = 5'd11;
-    localparam z80_exec_t X_JP             = 5'd12;
-    localparam z80_exec_t X_JR             = 5'd13;
-    localparam z80_exec_t X_LD_A_MEM_HL    = 5'd14;
-    localparam z80_exec_t X_LD_MEM_HL_A    = 5'd15;
-    localparam z80_exec_t X_ADD_A_IMM8     = 5'd16;
-    localparam z80_exec_t X_SUB_IMM8       = 5'd17;
-    localparam z80_exec_t X_AND_IMM8       = 5'd18;
-    localparam z80_exec_t X_XOR_IMM8       = 5'd19;
-    localparam z80_exec_t X_OR_IMM8        = 5'd20;
-    localparam z80_exec_t X_CP_IMM8        = 5'd21;
-    localparam z80_exec_t X_LD_MEM_HL_IMM8 = 5'd22;
-    localparam z80_exec_t X_JP_CC          = 5'd23;
-    localparam z80_exec_t X_JR_CC          = 5'd24;
-    localparam z80_exec_t X_LD_R_MEM_HL    = 5'd25;
-    localparam z80_exec_t X_INC_MEM_HL     = 5'd26;
-    localparam z80_exec_t X_DEC_MEM_HL     = 5'd27;
-    localparam z80_exec_t X_LD_A_MEM_NN    = 5'd28;
-    localparam z80_exec_t X_LD_MEM_NN_A    = 5'd29;
-    localparam z80_exec_t X_JP_HL          = 5'd30;
-    localparam z80_exec_t X_DJNZ           = 5'd31;
+    // 16-bit register operations
+    localparam z80_exec_t X_INC_RR         = 6'd32;
+    localparam z80_exec_t X_DEC_RR         = 6'd33;
+    localparam z80_exec_t X_LD_RR_IMM16    = 6'd34;
+    localparam z80_exec_t X_LD_SP_HL       = 6'd35;
+    localparam z80_exec_t X_ADD_HL_RR      = 6'd36;
+
+    // Stack operations
+    localparam z80_exec_t X_PUSH_RR        = 6'd37;
+    localparam z80_exec_t X_POP_RR         = 6'd38;
+    localparam z80_exec_t X_CALL           = 6'd39;
+    localparam z80_exec_t X_RET            = 6'd40;
+
+    // Shift/Rotate operations
+    localparam z80_exec_t X_RLCA           = 6'd41;
+    localparam z80_exec_t X_RRCA           = 6'd42;
+    localparam z80_exec_t X_RLA            = 6'd43;
+    localparam z80_exec_t X_RRA            = 6'd44;
+    localparam z80_exec_t X_SLA            = 6'd45;
+    localparam z80_exec_t X_SRA            = 6'd46;
+    localparam z80_exec_t X_SRL            = 6'd47;
+
+    // Bit operations (with CB prefix)
+    localparam z80_exec_t X_BIT            = 6'd48;
+    localparam z80_exec_t X_SET            = 6'd49;
+    localparam z80_exec_t X_RES            = 6'd50;
+
+    // Register exchange
+    localparam z80_exec_t X_EX_DE_HL       = 6'd51;
+    localparam z80_exec_t X_EXX            = 6'd52;
+
+    // Restart/I/O
+    localparam z80_exec_t X_RST            = 6'd53;
+    localparam z80_exec_t X_IN             = 6'd54;
+    localparam z80_exec_t X_OUT            = 6'd55;
 
     localparam z80_reg_sel_t REG_B  = 3'd0;
     localparam z80_reg_sel_t REG_C  = 3'd1;
@@ -76,6 +114,12 @@ package z80_pkg;
     localparam z80_reg_sel_t REG_L  = 3'd5;
     localparam z80_reg_sel_t REG_HL = 3'd6;
     localparam z80_reg_sel_t REG_A  = 3'd7;
+
+    // 16-bit register-pair selectors
+    localparam z80_rrpair_sel_t RRPAIR_BC = 2'd0;
+    localparam z80_rrpair_sel_t RRPAIR_DE = 2'd1;
+    localparam z80_rrpair_sel_t RRPAIR_HL = 2'd2;
+    localparam z80_rrpair_sel_t RRPAIR_SP = 2'd3;
 
 endpackage : z80_pkg
 `default_nettype wire

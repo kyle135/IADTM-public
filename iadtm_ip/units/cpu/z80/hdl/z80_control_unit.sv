@@ -13,7 +13,7 @@ import z80_pkg::*;
 module z80_control_unit
 (
     input  wire  [3 :0] i_state,            // Current control state
-    input  wire  [ 4:0] i_exec,             // Current execution class
+    input  wire  [ 5:0] i_exec,             // Current execution class (6 bits)
     input  wire  [ 7:0] i_ir,               // Latched instruction register value
     input  wire  [ 7:0] i_prefix,           // Latched prefix register value
     input  wire  [15:0] i_pc,               // Latched program counter value
@@ -25,7 +25,7 @@ module z80_control_unit
     input  wire         i_busrq_request,    // Current bus request condition
     input  wire         i_int_request,      // Current interrupt request condition
     input  wire         i_nmi_request,      // Output control and context values for next cycle
-    input  wire  [ 4:0] i_dec_exec,         // Phase-1 decode execution class
+    input  wire  [ 5:0] i_dec_exec,         // Phase-1 decode execution class (6 bits)
     input  wire  [ 2:0] i_dec_dst_sel,      // Phase-1 decode destination select
     input  wire  [ 2:0] i_dec_src_sel,      // Phase-1 decode source select
     input  wire  [ 1:0] i_dec_op_bytes,     // Phase-1 decode operand byte count
@@ -34,7 +34,7 @@ module z80_control_unit
     // 
     //--------------------------------------//-------------------------------------------
     output logic [ 3:0] o_state_next,       // Next control state
-    output logic [ 4:0] o_exec_next,        // Next execution class
+    output logic [ 5:0] o_exec_next,        // Next execution class (6 bits)
     output logic [ 7:0] o_ir_next,          // Next instruction register value
     output logic [ 7:0] o_prefix_next,      // Next prefix register value (for prefix opcode chaining)
     output logic [15:0] o_pc_next,          // Next program counter value (for control-flow instructions)

@@ -84,9 +84,11 @@ module z80
     logic [2:0]   r_dst_sel_q;
     logic [2:0]   r_src_sel_q;
     logic [1:0]   r_op_bytes_q;
+    z80_rrpair_sel_t r_rrpair_sel_q;      // 16-bit register pair selector
     logic [2:0]   r_dst_sel_next;
     logic [2:0]   r_src_sel_next;
     logic [1:0]   r_op_bytes_next;
+    z80_rrpair_sel_t r_rrpair_sel_next;    // Next register pair selector
     logic         w_wait_stall;                 // Wait-state request (active when low)
     logic         w_int_request;                // Maskable interrupt request
     logic         w_nmi_request;                // Non-maskable interrupt request
@@ -96,19 +98,21 @@ module z80
     logic [7:0]   w_alu_dst;
     logic [7:0]   w_dst_val;
     logic [15:0]  w_hl;
-    logic [4:0]   w_dec_exec;
+    z80_exec_t    w_dec_exec;
     logic [2:0]   w_dec_dst_sel;
     logic [2:0]   w_dec_src_sel;
     logic [1:0]   w_dec_op_bytes;
+    z80_rrpair_sel_t w_dec_rrpair_sel;     // Decoded register pair selector
     logic [3:0]   w_dec_next_state;
     logic [3:0]   w_ctrl_state_next;
-    logic [4:0]   w_ctrl_exec_next;
+    z80_exec_t    w_ctrl_exec_next;
     logic [7:0]   w_ctrl_ir_next;
     logic [7:0]   w_ctrl_prefix_next;
     logic [15:0]  w_ctrl_pc_next;
     logic [2:0]   w_ctrl_dst_sel_next;
     logic [2:0]   w_ctrl_src_sel_next;
     logic [1:0]   w_ctrl_op_bytes_next;
+    z80_rrpair_sel_t w_ctrl_rrpair_sel_next; // Control unit register pair selector
     logic [7:0]   w_bus_dat;
     logic [15:0]  w_bus_adr;
     logic         w_bus_m1_n;
@@ -162,13 +166,14 @@ module z80
                         (r_state_q == S_MEM_RD)) ? i_dat : w_dst_val;
 
     z80_instruction_decode u_instruction_decode (
-        .i_opcode     ( r_ir_q          ),
-        .i_prefix     ( r_prefix_q      ),
-        .o_exec       ( w_dec_exec      ),
-        .o_dst_sel    ( w_dec_dst_sel   ),
-        .o_src_sel    ( w_dec_src_sel   ),
-        .o_op_bytes   ( w_dec_op_bytes  ),
-        .o_next_state ( w_dec_next_state)
+        .i_opcode     ( r_ir_q           ),
+        .i_prefix     ( r_prefix_q       ),
+        .o_exec       ( w_dec_exec       ),
+        .o_dst_sel    ( w_dec_dst_sel    ),
+        .o_src_sel    ( w_dec_src_sel    ),
+        .o_op_bytes   ( w_dec_op_bytes   ),
+        .o_next_state ( w_dec_next_state ),
+        .o_rrpair_sel ( w_dec_rrpair_sel )
     );
 
     z80_register_file u_register_file (
@@ -342,6 +347,7 @@ module z80
         r_dst_sel_next = w_ctrl_dst_sel_next;
         r_src_sel_next = w_ctrl_src_sel_next;
         r_op_bytes_next = w_ctrl_op_bytes_next;
+        r_rrpair_sel_next = w_ctrl_rrpair_sel_next;
 
         o_dat = w_bus_dat;
         o_adr = w_bus_adr;
@@ -369,6 +375,7 @@ module z80
             r_dst_sel_q <= 3'd0;
             r_src_sel_q <= 3'd0;
             r_op_bytes_q <= 2'd0;
+            r_rrpair_sel_q <= RRPAIR_BC;
         end else begin
             r_state_q <= r_state_next;
             r_pc_q <= r_pc_next;
@@ -378,6 +385,7 @@ module z80
             r_dst_sel_q <= r_dst_sel_next;
             r_src_sel_q <= r_src_sel_next;
             r_op_bytes_q <= r_op_bytes_next;
+            r_rrpair_sel_q <= r_rrpair_sel_next;
 
             if ((r_state_q == S_OP_FETCH1) && !w_wait_stall)
                 r_op_lo_q <= i_dat;
