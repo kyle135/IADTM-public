@@ -9,6 +9,7 @@
 //      next-latched control/context values.
 //---------------------------------------------------------------------------------------
 `default_nettype none
+import z80_pkg::*;
 module z80_control_unit (
     input  wire [3:0] i_state,
     input  wire [4:0] i_exec,
@@ -37,21 +38,6 @@ module z80_control_unit (
     output logic [2:0] o_src_sel_next,
     output logic [1:0] o_op_bytes_next
 );
-
-    localparam logic [3:0] S_FETCH     = 4'd0;
-    localparam logic [3:0] S_PREFIX    = 4'd1;
-    localparam logic [3:0] S_DECODE    = 4'd2;
-    localparam logic [3:0] S_EXEC      = 4'd3;
-    localparam logic [3:0] S_MEM_RD    = 4'd4;
-    localparam logic [3:0] S_MEM_WR    = 4'd5;
-    localparam logic [3:0] S_IO_RD     = 4'd6;
-    localparam logic [3:0] S_IO_WR     = 4'd7;
-    localparam logic [3:0] S_HALT      = 4'd8;
-    localparam logic [3:0] S_OP_FETCH1 = 4'd9;
-    localparam logic [3:0] S_OP_FETCH2 = 4'd10;
-
-    localparam logic [4:0] X_HALT = 5'd1;
-    localparam logic [4:0] X_LD_MEM_HL_IMM8 = 5'd22;
 
     logic w_is_prefix_opcode;
 
