@@ -124,9 +124,12 @@ module z80
     logic         w_bus_halt_n;
     logic         w_bus_busak_n;
     logic [7:0]   w_alu_result;
+    logic [15:0]  w_alu_result_16;        // 16-bit ALU result
     logic [7:0]   w_alu_flags;
     logic         w_alu_write_a;
     logic         w_alu_write_flags;
+    logic         w_alu_write_16;         // 16-bit result valid flag
+    logic [15:0]  w_rr_pair;              // Currently selected 16-bit register pair
     logic         w_pc_we;
     logic [15:0]  w_pc_exec_next;
     logic         w_rf_we_reg;
@@ -154,6 +157,11 @@ module z80
     assign w_nmi_request = ~i_nmi_n;
     assign w_busrq_request = ~i_busrq_n;
     assign w_hl = {w_h_q, w_l_q};
+    // Select current 16-bit register pair for ALU operations
+    assign w_rr_pair = (r_rrpair_sel_q == RRPAIR_BC) ? {w_b_q, w_c_q} :
+                       (r_rrpair_sel_q == RRPAIR_DE) ? {w_d_q, w_e_q} :
+                       (r_rrpair_sel_q == RRPAIR_HL) ? w_hl :
+                       w_sp_q;  // RRPAIR_SP
     assign w_alu_src = (((r_exec_q == X_ADD_A_R) || (r_exec_q == X_SUB_R) ||
                          (r_exec_q == X_AND_R) || (r_exec_q == X_XOR_R) ||
                          (r_exec_q == X_OR_R) || (r_exec_q == X_CP_R)) &&
@@ -272,15 +280,19 @@ module z80
     );
 
     z80_alu u_alu (
-        .i_exec   ( r_exec_q     ),
-        .i_a      ( w_a_q        ),
-        .i_src    ( w_alu_src    ),
-        .i_dst    ( w_alu_dst    ),
-        .i_f      ( w_f_q        ),
-        .o_result ( w_alu_result ),
-        .o_flags  ( w_alu_flags  ),
-        .o_write_a( w_alu_write_a),
-        .o_write_flags( w_alu_write_flags)
+        .i_exec        ( r_exec_q          ),
+        .i_a           ( w_a_q             ),
+        .i_src         ( w_alu_src         ),
+        .i_dst         ( w_alu_dst         ),
+        .i_f           ( w_f_q             ),
+        .i_hl          ( w_hl              ),
+        .i_rr          ( w_rr_pair         ),
+        .o_result      ( w_alu_result      ),
+        .o_result_16   ( w_alu_result_16   ),
+        .o_flags       ( w_alu_flags       ),
+        .o_write_a     ( w_alu_write_a     ),
+        .o_write_flags ( w_alu_write_flags ),
+        .o_write_16    ( w_alu_write_16    )
     );
 
     z80_pc_control u_pc_control (
@@ -306,9 +318,11 @@ module z80
         .i_op_lo         ( r_op_lo_q         ),
         .i_op_hi         ( r_op_hi_q         ),
         .i_alu_result    ( w_alu_result      ),
+        .i_alu_result_16 ( w_alu_result_16   ),
         .i_alu_flags     ( w_alu_flags       ),
         .i_alu_write_a   ( w_alu_write_a     ),
         .i_alu_write_flags( w_alu_write_flags),
+        .i_alu_write_16  ( w_alu_write_16    ),
         .i_wait_stall    ( w_wait_stall      ),
         .i_dat           ( i_dat             ),
         .i_a_q           ( w_a_q             ),

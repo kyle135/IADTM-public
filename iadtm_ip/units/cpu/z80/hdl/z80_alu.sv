@@ -12,10 +12,15 @@ module z80_alu (
     input  wire [7:0] i_src,
     input  wire [7:0] i_dst,
     input  wire [7:0] i_f,
+    // 16-bit operands for 16-bit operations
+    input  wire [15:0] i_hl,                // Current HL value for 16-bit ops
+    input  wire [15:0] i_rr,                // 16-bit register pair (BC/DE/HL/SP source)
     output logic [7:0] o_result,
+    output logic [15:0] o_result_16,        // 16-bit result
     output logic [7:0] o_flags,
     output logic       o_write_a,
-    output logic       o_write_flags
+    output logic       o_write_flags,
+    output logic       o_write_16           // Flag indicating 16-bit result valid
 );
 
     function automatic logic f_parity_even(input logic [7:0] value);
@@ -24,12 +29,16 @@ module z80_alu (
 
     logic [8:0] v_sum;
     logic [8:0] v_sub;
+    logic [16:0] v_sum_16;
+    logic [16:0] v_sub_16;
 
     always @* begin
         o_result = i_a;
+        o_result_16 = 16'h0000;
         o_flags = i_f;
         o_write_a = 1'b0;
         o_write_flags = 1'b0;
+        o_write_16 = 1'b0;
 
         case (i_exec)
             X_ADD_A_R, X_ADD_A_IMM8: begin
@@ -100,11 +109,49 @@ module z80_alu (
                 o_flags[0] = i_f[0];
             end
 
-            // 16-bit register operations (handled in writeback; ALU is pass-through)
-            X_INC_RR, X_DEC_RR, X_LD_RR_IMM16, X_LD_SP_HL, X_ADD_HL_RR: begin
-                o_result = i_dst;  // Pass through for now; writeback handles updates
-                o_write_a = 1'b0;
-                o_write_flags = 1'b0;
+            // 16-bit register operations
+            X_INC_RR: begin
+                // 16-bit increment: rr += 1
+                o_result_16 = i_rr + 16'd1;
+                o_write_16 = 1'b1;
+                o_write_flags = 1'b0;  // INC rr doesn't affect flags in real Z80
+            end
+
+            X_DEC_RR: begin
+                // 16-bit decrement: rr -= 1
+                o_result_16 = i_rr - 16'd1;
+                o_write_16 = 1'b1;
+                o_write_flags = 1'b0;  // DEC rr doesn't affect flags in real Z80
+            end
+
+            X_ADD_HL_RR: begin
+                // 16-bit addition: HL += rr
+                v_sum_16 = {1'b0, i_hl} + {1'b0, i_rr};
+                o_result_16 = v_sum_16[15:0];
+                o_write_16 = 1'b1;
+                o_write_flags = 1'b1;
+                // Z80 ADD HL only updates: C (carry), H (half-carry at bit 11), N=0
+                o_flags[1] = 1'b0;      // N flag (subtract) = 0 for ADD
+                o_flags[0] = v_sum_16[16];  // C flag = carry out from bit 15
+                o_flags[4] = ((i_hl[11:0] + i_rr[11:0]) > 12'hFFF);  // H flag = half-carry at bit 11
+                // Preserve other flags
+                o_flags[7] = i_f[7];    // S flag preserved
+                o_flags[6] = i_f[6];    // Z flag preserved
+                o_flags[5] = i_f[5];    // undocumented bit preserved
+                o_flags[3] = i_f[3];    // undocumented bit preserved
+                o_flags[2] = i_f[2];    // P/V flag preserved
+            end
+
+            X_LD_RR_IMM16: begin
+                // LD rr, nn: Just pass through for writeback to handle
+                o_write_16 = 1'b1;
+                o_result_16 = {i_src, i_dst};  // Combine high/low bytes (simplified)
+            end
+
+            X_LD_SP_HL: begin
+                // LD SP, HL: Load SP from HL
+                o_result_16 = i_hl;
+                o_write_16 = 1'b1;
             end
 
             // Stack and control operations (handled in writeback/pc_control)
