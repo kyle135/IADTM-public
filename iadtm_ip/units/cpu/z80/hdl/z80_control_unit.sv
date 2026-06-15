@@ -51,13 +51,14 @@ module z80_control_unit (
     localparam logic [3:0] S_OP_FETCH2 = 4'd10;
 
     localparam logic [4:0] X_HALT = 5'd1;
+    localparam logic [4:0] X_LD_MEM_HL_IMM8 = 5'd22;
 
     logic w_is_prefix_opcode;
 
     assign w_is_prefix_opcode = (i_dat == 8'hDD) || (i_dat == 8'hFD) ||
                                 (i_dat == 8'hED) || (i_dat == 8'hCB);
 
-    always_comb begin
+    always @* begin
         o_state_next = i_state;
         o_exec_next = i_exec;
         o_ir_next = i_ir;
@@ -118,6 +119,8 @@ module z80_control_unit (
                         o_pc_next = i_pc + 16'd1;
                         if (i_op_bytes == 2'd2)
                             o_state_next = S_OP_FETCH2;
+                        else if (i_exec == X_LD_MEM_HL_IMM8)
+                            o_state_next = S_MEM_WR;
                         else
                             o_state_next = S_EXEC;
                     end
