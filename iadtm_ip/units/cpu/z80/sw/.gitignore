@@ -1,0 +1,6 @@
+# Generated software build artifacts
+out/
+
+# Python cache files
+__pycache__/
+*.pyc

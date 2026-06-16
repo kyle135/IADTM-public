@@ -22,6 +22,7 @@ module z80_writeback_unit (
     input  wire [7:0]  i_src_val,
     input  wire [7:0]  i_op_lo,
     input  wire [7:0]  i_op_hi,
+    input  wire [7:0]  i_mem_lo,
     input  wire [7:0]  i_alu_result,
     input  wire [15:0] i_alu_result_16,
     input  wire [7:0]  i_alu_flags,
@@ -274,6 +275,10 @@ module z80_writeback_unit (
                     // Register updates handled in S_STACK_WR2 / S_STACK_RD2 blocks below
                 end
 
+                X_LD_HL_MEM_NN: begin
+                    // Register updates handled in S_STACK_RD2 block below
+                end
+
                 default: begin
                     if (i_alu_write_a) begin
                         o_rf_we_a   = 1'b1;
@@ -289,16 +294,24 @@ module z80_writeback_unit (
 
         // Stack write completion (PUSH/CALL): SP -= 2
         if ((i_state == S_STACK_WR2) && !i_wait_stall) begin
-            o_rf_we_sp   = 1'b1;
-            o_rf_sp_data = i_sp_q - 16'd2;
+            if ((i_exec == X_PUSH_RR) || (i_exec == X_CALL)) begin
+                o_rf_we_sp   = 1'b1;
+                o_rf_sp_data = i_sp_q - 16'd2;
+            end
         end
 
         // Stack read completion (POP/RET): SP += 2; write register pair for POP
         // i_dat   = high byte currently on bus (from SP+1, during S_STACK_RD2)
         // i_op_lo = low byte latched from S_STACK_RD1 (from SP)
         if ((i_state == S_STACK_RD2) && !i_wait_stall) begin
-            o_rf_we_sp   = 1'b1;
-            o_rf_sp_data = i_sp_q + 16'd2;
+            if ((i_exec == X_POP_RR) || (i_exec == X_RET)) begin
+                o_rf_we_sp   = 1'b1;
+                o_rf_sp_data = i_sp_q + 16'd2;
+            end
+            if (i_exec == X_LD_HL_MEM_NN) begin
+                o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_H; o_rf_we_data  = i_dat;
+                o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_L; o_rf_we_data2 = i_mem_lo;
+            end
             if (i_exec == X_POP_RR) begin
                 case (i_rrpair_sel)
                     2'd0: begin  // POP BC

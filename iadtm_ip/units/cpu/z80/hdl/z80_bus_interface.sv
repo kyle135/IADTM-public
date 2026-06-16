@@ -15,7 +15,10 @@ module z80_bus_interface
     //--------------------------------------//-------------------------------------------
     input  wire  [ 3:0] i_state,            // Current control state
     input  wire  [ 5:0] i_exec,             // Current execution class (6 bits)
+    input  wire  [ 7:0] i_ir,               // Latched instruction opcode
+    input  wire  [ 2:0] i_dst_sel,          // Latched destination select value
     input  wire  [ 2:0] i_src_sel,          // Latched source select value (for memory-read address generation)
+    input  wire  [ 1:0] i_rrpair_sel,       // Latched register-pair selector
     input  wire  [15:0] i_pc,               // Latched program counter value (for instruction fetches and control-flow instructions)
     input  wire  [15:0] i_hl,               // Latched HL register value (for memory-read/write instructions with (HL) operand)
     input  wire  [ 7:0] i_src_val,          // Latched source register value (for memory-write instructions with register source)
@@ -87,8 +90,8 @@ module z80_bus_interface
                               (i_exec == X_AND_R)   || (i_exec == X_XOR_R) ||
                               (i_exec == X_OR_R)    || (i_exec == X_CP_R)) &&
                               (i_src_sel == 3'd6))) ? i_hl
-                              : (i_exec == X_LD_A_MEM_NN) ? {i_op_hi, i_op_lo}
-                                                        : i_pc;
+                              : ((i_exec == X_LD_A_MEM_NN) || (i_exec == X_LD_HL_MEM_NN)) ? {i_op_hi, i_op_lo}
+                                                                                            : i_pc;
                 end
 
                 S_MEM_WR: begin
@@ -106,33 +109,49 @@ module z80_bus_interface
                 end
 
                 S_STACK_WR1: begin
-                    // Push high byte to (SP-1)
                     o_mreq_n = 1'b0;
                     o_wr_n   = 1'b0;
-                    o_adr    = i_sp - 16'd1;
-                    o_dat    = i_push_data[15:8];
+                    if (i_exec == X_LD_MEM_NN_A) begin
+                        // LD (nn),HL cycle 1: write low byte to nn
+                        o_adr = {i_op_hi, i_op_lo};
+                        o_dat = i_hl[7:0];
+                    end else begin
+                        // Push high byte to (SP-1)
+                        o_adr = i_sp - 16'd1;
+                        o_dat = i_push_data[15:8];
+                    end
                 end
 
                 S_STACK_WR2: begin
-                    // Push low byte to (SP-2)
                     o_mreq_n = 1'b0;
                     o_wr_n   = 1'b0;
-                    o_adr    = i_sp - 16'd2;
-                    o_dat    = i_push_data[7:0];
+                    if (i_exec == X_LD_MEM_NN_A) begin
+                        // LD (nn),HL cycle 2: write high byte to nn+1
+                        o_adr = {i_op_hi, i_op_lo} + 16'd1;
+                        o_dat = i_hl[15:8];
+                    end else begin
+                        // Push low byte to (SP-2)
+                        o_adr = i_sp - 16'd2;
+                        o_dat = i_push_data[7:0];
+                    end
                 end
 
                 S_STACK_RD1: begin
-                    // Read low byte from (SP)
                     o_mreq_n = 1'b0;
                     o_rd_n   = 1'b0;
-                    o_adr    = i_sp;
+                    // Read low byte from (SP)
+                    o_adr = i_sp;
                 end
 
                 S_STACK_RD2: begin
-                    // Read high byte from (SP+1)
                     o_mreq_n = 1'b0;
                     o_rd_n   = 1'b0;
-                    o_adr    = i_sp + 16'd1;
+                    if (i_exec == X_LD_HL_MEM_NN)
+                        // LD HL,(nn) cycle 2: read high byte from nn+1
+                        o_adr = {i_op_hi, i_op_lo} + 16'd1;
+                    else
+                        // Read high byte from (SP+1)
+                        o_adr = i_sp + 16'd1;
                 end
 
                 S_IO_RD: begin
