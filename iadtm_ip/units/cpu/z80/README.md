@@ -7,7 +7,7 @@ Synthesizable phase-1 Z80-compatible CPU scaffold in SystemVerilog, organized as
 - RTL: present and compiling
 - HVL: present (`hvl/z80_tb.sv`)
 - Verification: smoke + multi-program directed regression (Icarus) + software workloads
-- Maturity: phase-1 subset including CB-prefix (rotate/shift/bit), CALL/RET/RST, PUSH/POP; not full Z80 ISA/timing coverage yet
+- Maturity: phase-1 subset including CB-prefix (rotate/shift/bit), CALL/RET/RST, PUSH/POP, and absolute 16-bit HL load/store via `(nn)`; not full Z80 ISA/timing coverage yet
 
 ## Directory Layout
 
@@ -154,6 +154,8 @@ A dash (`—`) in the Flags column means the instruction leaves all flags unchan
 | Mnemonic | Opcode | Operation | Flags |
 |----------|--------|-----------|-------|
 | `LD rr, nn` | `01` `11` `21` `31` | Load register pair `rr` (BC, DE, HL, or SP) with the following immediate 16-bit value `nn`. | — |
+| `LD (nn), HL` | `22` | Store HL to absolute 16-bit address `nn` in little-endian order: low byte to `(nn)`, high byte to `(nn+1)`. | — |
+| `LD HL, (nn)` | `2A` | Load HL from absolute 16-bit address `nn` in little-endian order: low byte from `(nn)`, high byte from `(nn+1)`. | — |
 | `LD SP, HL` | `F9` | Copy the value of HL directly into the Stack Pointer. | — |
 
 ---
@@ -360,6 +362,8 @@ Covers:
 ### Absolute memory (nn)
 - `LD (nn),A` (`32`)
 - `LD A,(nn)` (`3A`)
+- `LD (nn),HL` (`22`)
+- `LD HL,(nn)` (`2A`)
 
 ### Prefix behavior
 - Prefix bytes (`DD`, `FD`, `ED`, `CB`) chain in fetch/decode flow.
@@ -439,6 +443,8 @@ Outputs are placed in `sw/out/`:
 - `z80_<program>.ihx` (Intel HEX)
 - `z80_<program>.bin` (raw binary)
 - `z80_<program>_mem_init.svh` (memory assignment include)
+
+`sw/out/` is generated collateral and is intentionally git-ignored.
 
 The generated `*_mem_init.svh` file contains lines like
 `mem[16'h0000] = 8'hXX;` for easy inclusion in HVL memory preload blocks.
@@ -561,7 +567,6 @@ Notes:
 ### ISA Coverage
 - Expand remaining base opcode coverage (beyond current ALU, load/store, INC/DEC, and branch subset).
 - Implement full prefixed instruction families (`CB`, `ED`, `DD`, `FD`) with non-NOP behavior.
-- Extend branch/call/return/restart/condition-code instruction support.
 
 ### Interrupt/Exception Model
 - Complete Z80 interrupt semantics (IM0/IM1/IM2 behavior details).
