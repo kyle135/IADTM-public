@@ -41,14 +41,20 @@ QUESTA_HOME ?= /mnt/c/Microchip/Libero_SoC_2025.1/QuestaSim_Pro
 ifneq ($(wildcard $(QUESTA_HOME)/linux_x86_64/vsim),)
 QUESTA_HOME_BIN := $(QUESTA_HOME)/linux_x86_64
 QUESTA_EXE      :=
+QUESTA_AVAILABLE := 1
 else ifneq ($(wildcard $(QUESTA_HOME)/win64/vsim.exe),)
 QUESTA_HOME_BIN := $(QUESTA_HOME)/win64
 QUESTA_EXE      :=.exe
+QUESTA_AVAILABLE := 1
 else
-$(error Libero QuestaSim not found under $(QUESTA_HOME). Expected linux_x86_64/vsim or win64/vsim.exe. Set QUESTA_HOME to a valid Libero QuestaSim_Pro root)
+QUESTA_HOME_BIN :=
+QUESTA_EXE      :=
+QUESTA_AVAILABLE := 0
 endif
 
+ifneq ($(QUESTA_AVAILABLE),0)
 export PATH := $(PATH):$(QUESTA_HOME_BIN)
+endif
 
 export VLIB := $(QUESTA_HOME_BIN)/vlib$(QUESTA_EXE)
 export VMAP := $(QUESTA_HOME_BIN)/vmap$(QUESTA_EXE)
@@ -407,6 +413,10 @@ display_design_information: display_files
 # Questa Simulator (https://www.questasim.com/)
 #----------------------------------------------------------------------------------------
 .questa.create_libraries.timestamp: display_design_information
+	@if [ "$(QUESTA_AVAILABLE)" = "0" ]; then \
+		echo "[questa] ERROR: QuestaSim not found. Set QUESTA_HOME to a valid install root." 1>&2; \
+		exit 1; \
+	fi
 	touch modelsim.ini
 	$(VLIB) \
 		$(IP_NAME)_$(UNIT_NAME)_work
