@@ -112,6 +112,7 @@ package z80_pkg;
     localparam z80_exec_t X_SRA_R          = 6'd61;     // SRA R (CB 28-2F) - Shift Right Arithmetic (register) [duplicate of X_SRA]
     localparam z80_exec_t X_SRL_R          = 6'd62;     // SRL R (CB 38-3F) - Shift Right Logical (register) [duplicate of X_SRL]
     localparam z80_exec_t X_RES_BIT        = 6'd63;     // RES b,R (CB 80-BF) - Reset Bit (alias for X_RES to distinguish from BIT)
+    localparam z80_exec_t X_LD_HL_MEM_NN   = 6'd63;     // LD HL,(nn) (2A) - Load HL from absolute memory address nn
     // 8-bit register selectors                         //-------------------------------
     localparam z80_reg_sel_t REG_B  = 3'd0;             // B register
     localparam z80_reg_sel_t REG_C  = 3'd1;             // C register

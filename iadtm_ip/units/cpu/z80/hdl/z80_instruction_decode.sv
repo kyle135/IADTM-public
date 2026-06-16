@@ -43,7 +43,11 @@ module z80_instruction_decode (
             o_next_state = S_EXEC;
         end else if (i_opcode == 8'h76) begin
             o_exec = X_HALT;
-            o_next_state = S_EXEC;
+        end else if (i_opcode == 8'h2A) begin
+            o_exec = X_LD_HL_MEM_NN;
+            o_rrpair_sel = RRPAIR_HL;
+            o_op_bytes = 2'd2;
+            o_next_state = S_OP_FETCH1;
         end else if ((i_opcode[7:6] == 2'b01) && (i_opcode != 8'h76) &&
                      (i_opcode[5:3] != 3'd6) && (i_opcode[2:0] != 3'd6)) begin
             o_exec = X_LD_R_R;
@@ -196,6 +200,12 @@ module z80_instruction_decode (
         end else if (i_opcode == 8'h32) begin
             o_exec = X_LD_MEM_NN_A;
             o_src_sel = REG_A;
+            o_op_bytes = 2'd2;
+            o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'h22) begin
+            // LD (nn), HL - reuse X_LD_MEM_NN_A exec class, distinguished by rrpair=HL
+            o_exec = X_LD_MEM_NN_A;
+            o_rrpair_sel = RRPAIR_HL;
             o_op_bytes = 2'd2;
             o_next_state = S_OP_FETCH1;
         end else if ((i_opcode == 8'h46) || (i_opcode == 8'h4E) ||

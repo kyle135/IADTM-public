@@ -21,6 +21,7 @@ module z80_control_unit
     input  wire  [ 2:0] i_dst_sel,          // Latched destination select value
     input  wire  [ 2:0] i_src_sel,          // Latched source select value 
     input  wire  [ 1:0] i_op_bytes,         // Latched operand byte count
+    input  wire  [ 1:0] i_rrpair_sel,       // Latched register-pair selector
     input  wire         i_wait_stall,       // Current wait/stall condition
     input  wire         i_busrq_request,    // Current bus request condition
     input  wire         i_int_request,      // Current interrupt request condition
@@ -88,7 +89,9 @@ module z80_control_unit
                             o_prefix_next = i_dat;
                             o_state_next = S_PREFIX;
                         end else begin
-                            o_prefix_next = 8'h00;
+                            // Keep the previously latched prefix so S_DECODE can
+                            // decode the just-fetched opcode in prefixed context.
+                            o_prefix_next = i_prefix;
                             o_state_next = S_DECODE;
                         end
                     end
@@ -99,6 +102,8 @@ module z80_control_unit
                     o_dst_sel_next = i_dec_dst_sel;
                     o_src_sel_next = i_dec_src_sel;
                     o_op_bytes_next = i_dec_op_bytes;
+                    // Prefix has now been consumed by decode for this opcode.
+                    o_prefix_next = 8'h00;
                     o_state_next = i_dec_next_state;
                 end
 
@@ -129,11 +134,14 @@ module z80_control_unit
                 S_OP_FETCH2: begin
                     if (!i_wait_stall) begin
                         o_pc_next = i_pc + 16'd1;
-                        if (i_exec == X_LD_A_MEM_NN)
+                        if ((i_exec == X_LD_A_MEM_NN) || (i_exec == X_LD_HL_MEM_NN))
                             o_state_next = S_MEM_RD;
-                        else if (i_exec == X_LD_MEM_NN_A)
-                            o_state_next = S_MEM_WR;
-                        else if ((i_exec == X_LD_RR_IMM16) || (i_exec == X_CALL))
+                        else if (i_exec == X_LD_MEM_NN_A) begin
+                            if (i_ir == 8'h22)
+                                o_state_next = S_STACK_WR1;
+                            else
+                                o_state_next = S_MEM_WR;
+                        end else if ((i_exec == X_LD_RR_IMM16) || (i_exec == X_CALL))
                             o_state_next = S_EXEC;
                         else
                             o_state_next = S_EXEC;
@@ -142,7 +150,9 @@ module z80_control_unit
 
                 S_MEM_RD: begin
                     if (!i_wait_stall) begin
-                        if ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL))
+                        if (i_exec == X_LD_HL_MEM_NN)
+                            o_state_next = S_STACK_RD2;
+                        else if ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL))
                             o_state_next = S_MEM_WR;
                         else
                             o_state_next = S_FETCH;

@@ -121,12 +121,13 @@ module z80_tb;
             mem[i] = 8'h00;
         mem[16'h2000] = 8'h00;
 
-        // Prefix chain followed by HALT.
+        // Prefix chain followed by a CB payload byte, then HALT.
         mem[16'h0000] = 8'hDD;
         mem[16'h0001] = 8'hFD;
         mem[16'h0002] = 8'hED;
         mem[16'h0003] = 8'hCB;
         mem[16'h0004] = 8'h76;
+        mem[16'h0005] = 8'h76;
 
         if ($test$plusargs("DUMP")) begin
             $dumpfile("z80_tb.vcd");
@@ -149,7 +150,7 @@ module z80_tb;
             reg [7:0] expected_opcode;
             reg [7:0] latched_prefix;
 
-            for (idx = 0; idx < 5; idx = idx + 1) begin
+            for (idx = 0; idx < 6; idx = idx + 1) begin
                 expected_opcode = mem[idx];
 
                 #1;
@@ -175,15 +176,18 @@ module z80_tb;
                 @(posedge clk);
                 #1;
 
-                latched_prefix = (idx < 4) ? mem[idx] : 8'h00;
-                if (idx < 4) begin
+                // Prefix is retained through decode of the post-prefix opcode and
+                // cleared before fetching the following instruction.
+                if (idx < 4)
+                    latched_prefix = mem[idx];
+                else if (idx == 4)
+                    latched_prefix = mem[3];
+                else
+                    latched_prefix = 8'h00;
+
+                if (idx <= 5) begin
                     if (dut.r_prefix_q !== latched_prefix) begin
                         $error("Prefix latch mismatch after step %0d. Expected %h, got %h", idx, latched_prefix, dut.r_prefix_q);
-                        $finish;
-                    end
-                end else begin
-                    if (dut.r_prefix_q !== 8'h00) begin
-                        $error("Prefix latch should clear after decode. Got %h", dut.r_prefix_q);
                         $finish;
                     end
                 end
