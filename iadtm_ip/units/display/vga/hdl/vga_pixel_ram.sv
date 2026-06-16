@@ -1,56 +1,74 @@
 
 //---------------------------------------------------------------------------------------
-// Copyright (c) 2025 It's All Digital To Me (IADTM)
-// Company:     It's All Digital To Me
-// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
-// File:        vga_pixel_ram.sv
-// Module:      vga_pixel_ram
-// Description: Dual-port pixel framebuffer.
-//              Port A (write): CPU-side write interface.
-//              Port B (read):  VGA controller read interface (read-only).
-//              Data width is 30 bits (10R + 10G + 10B).
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        vga_pixel_ram.sv
+//  Module:      vga_pixel_ram
+//  Description:
+//      Dual-port pixel framebuffer. Port A (write): CPU-side write interface.
+//      Port B (read): VGA controller read interface (read-only). Data width is 30 bits
+//      (10R + 10G + 10B).
+//
+//  Date:        2026-06-15
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module vga_pixel_ram
-#(  //--------------------------------------//---------------------------------
-    // Parameters                           // Description(s)
-    //--------------------------------------//---------------------------------
-    parameter integer MAX_WIDTH  = 640,     // Frame width  in pixels
-    parameter integer MAX_HEIGHT = 480      // Frame height in pixels
-)  (//--------------------------------------//
-    // Global Signals
-    //--------------------------------------//---------------------------------
-    input  wire clk,                        // Clock
-    input  wire rstn,                       // Reset (active-low)
-    //--------------------------------------//---------------------------------
-    // Write port (CPU / DMA side)          // Description(s)
-    //--------------------------------------//---------------------------------
-    input  wire                          wr_en,    // Write enable
-    input  wire [$clog2(MAX_WIDTH*MAX_HEIGHT)-1:0] wr_addr, // Write address
-    input  wire [29:0]                   wr_data,  // {R[9:0], G[9:0], B[9:0]}
-    //--------------------------------------//---------------------------------
-    // Read port (VGA controller side)      // Description(s)
-    //--------------------------------------//---------------------------------
-    input  wire [$clog2(MAX_WIDTH*MAX_HEIGHT)-1:0] rd_addr, // Read address
-    output reg  [29:0]                   rd_data   // Registered read data
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter int MAX_W = 640,                  // Frame width in pixels
+    parameter int MAX_H = 480,                  // Frame height in pixels
+    parameter int MAX_WxH = MAX_W * MAX_H,      // Total pixels in frame
+    parameter int ADR_W = $clog2(MAX_WxH),      // Address width for full frame
+    parameter int DAT_W = 30                    // Data width (10 bits per color channel)
+)  (//------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire              i_clk,             // Clock
+    input  wire              i_rstn,            // Active-low asynchronous reset
+    //------------------------------------------//---------------------------------------
+    // Write port (CPU / DMA side)              // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire              i_wr_en,           // Write enable
+    input  wire [ADR_W-1:0]  i_wr_addr,         // Write address
+    input  wire [DAT_W-1:0]  i_wr_data,         // {R[9:0], G[9:0], B[9:0]}
+    //------------------------------------------//---------------------------------------
+    // Read port (VGA controller side)          // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire [ADR_W-1:0]  i_rd_addr,         // Read address
+    output wire [DAT_W-1:0]  o_rd_data          // Registered read data
 );
 
     //-----------------------------------------------------------------------------------
-    // Framebuffer memory
+    //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int DEPTH = MAX_WIDTH * MAX_HEIGHT;
+    localparam int DEPTH = MAX_W * MAX_H;
 
-    reg [29:0] mem [0:DEPTH-1];
+    //-----------------------------------------------------------------------------------
+    // Type definitions
+    //-----------------------------------------------------------------------------------
 
-    // Write port
-    always_ff @(posedge clk) begin : WRITE_PORT
-        if (wr_en) mem[wr_addr] <= wr_data;
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    reg [DAT_W-1:0] r_mem [0:DEPTH-1];
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk, negedge i_rstn) begin : WRITE_PORT
+        if (!i_rstn) begin
+            // Memory cleared on reset (optional; some tools infer to 0 anyway)
+        end
+        else if (i_wr_en) begin
+            r_mem[i_wr_addr] <= i_wr_data;
+        end
     end : WRITE_PORT
 
-    // Read port — registered (1-cycle latency, safe for BRAM inference)
-    always_ff @(posedge clk, negedge rstn) begin : READ_PORT
-        if (!rstn) rd_data <= '0;
-        else       rd_data <= mem[rd_addr];
+    always_ff @(posedge i_clk, negedge i_rstn) begin : READ_PORT
+        if (!i_rstn) o_rd_data <= '0;
+        else         o_rd_data <= r_mem[i_rd_addr];
     end : READ_PORT
 
 endmodule : vga_pixel_ram
