@@ -1,13 +1,16 @@
 name: z80_ci_gate
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'iadtm_ip/units/cpu/z80/**'
+      - 'iadtm_ip/inc/tools.mk'
       - '.github/workflows/z80_ci_gate.yml'
   pull_request:
     paths:
       - 'iadtm_ip/units/cpu/z80/**'
+      - 'iadtm_ip/inc/tools.mk'
       - '.github/workflows/z80_ci_gate.yml'
 
 jobs:
