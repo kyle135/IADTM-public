@@ -97,8 +97,7 @@ module floating_point_divide
     localparam int EXP_W  = 8;          // Exponent field width
     localparam int MAN_W  = 23;         // Mantissa fraction field width
     localparam int SIG_W  = 24;         // Significand width (1 implicit + 23 fraction)
-    localparam int DIV_D  = 48;         // Fixed-point divide input width
-    localparam int DIV_R  = 96;         // Fixed-point divide result width (2 × DIV_D)
+    localparam int DIV_D  = 48;         // Fixed-point divide input / output width
     localparam int EXP9   = 9;          // 9-bit extended exponent for over/underflow detect
 
     //-----------------------------------------------------------------------------------
@@ -194,25 +193,26 @@ module floating_point_divide
     //   Divisor:  {24'h0, sig_b}  — sig_b zero-extended to 48 bits
     //   Result:   quotient[95:0]  — use [24:0] (25-bit normalised quotient)
     //-----------------------------------------------------------------------------------
-    wire [DIV_R-1:0] quotient_raw;
+    wire [DIV_D-1:0] quotient_raw;
+    wire [DIV_D-1:0] remainder_raw;
 
     fixed_point_divide
     #(  //------------------------------------//----------------------------------------
         // Parameters                         // Descriptions
         //------------------------------------//----------------------------------------
-        .D              ( DIV_D             ), // 48-bit input width
-        .R              ( DIV_R             )) // 96-bit result width
+        .D              ( DIV_D             )) // 48-bit input/output width
     u_sig_div                                  //----------------------------------------
     (   //------------------------------------//----------------------------------------
         // Inputs                             // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .a              ( {sig_a, 24'h0}    ), // [I][48]  sig_a × 2^24 (scaled dividend)
-        .b              ( {24'h0, sig_b}    ), // [I][48]  sig_b (zero-extended divisor)
+        .dividend       ( {sig_a, 24'h0}    ), // [I][48]  sig_a × 2^24 (scaled dividend)
+        .divisor        ( {24'h0, sig_b}    ), // [I][48]  sig_b (zero-extended divisor)
         .signed_unsigned( 1'b0              ), // [I][1]   Unsigned division
         //------------------------------------//----------------------------------------
         // Outputs                            // Direction, Size & Descriptions
         //------------------------------------//----------------------------------------
-        .c              ( quotient_raw      ));// [O][96]  Full-width quotient
+        .quotient       ( quotient_raw      ), // [O][48]  Quotient
+        .remainder      ( remainder_raw     ));// [O][48]  Remainder (unused)
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — Normalise, Round (nearest-even), Pack
