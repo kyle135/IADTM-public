@@ -6,8 +6,8 @@ Synthesizable phase-1 Z80-compatible CPU scaffold in SystemVerilog, organized as
 
 - RTL: present and compiling
 - HVL: present (`hvl/z80_tb.sv`)
-- Current verification: smoke + multi-program directed regression (Icarus)
-- Maturity: phase-1 subset, not full Z80 ISA/timing coverage yet
+- Verification: smoke + multi-program directed regression (Icarus) + software workloads
+- Maturity: phase-1 subset including CB-prefix (rotate/shift/bit), CALL/RET/RST, PUSH/POP; not full Z80 ISA/timing coverage yet
 
 ## Directory Layout
 
@@ -29,6 +29,11 @@ Synthesizable phase-1 Z80-compatible CPU scaffold in SystemVerilog, organized as
   - `src/branch_load_store.c`
   - `src/branch_flags.c`
   - `src/branch_corner_cases.c`
+  - `src/alu_16bit.c`
+  - `src/stack_ops.c`
+  - `src/cb_rotates_shifts.c` — CB-prefix rotate/shift test workload
+  - `src/cb_bit_ops.c` — CB-prefix bit manipulation test workload
+  - `src/subroutines.c` — CALL/RET/RST subroutine test workload
   - `startup/crt0.s`
   - `tools/run_sw_regression.sh`
   - `tools/bin_to_meminit.py`
@@ -98,6 +103,190 @@ Applies execute/memory-read outcomes to register file write ports and keeps `R` 
 ### `z80_tb.sv`
 HVL smoke + directed testbench.
 
+---
+
+## Instruction Set
+
+Phase-1 subset of the Z80 ISA implemented in this scaffold. Opcodes are in hexadecimal.
+
+### Notation
+
+| Symbol | Meaning |
+|--------|---------|
+| `r` | Any 8-bit register: B, C, D, E, H, L, or A |
+| `rr` | Any 16-bit register pair: BC, DE, HL, or SP |
+| `n` | Immediate 8-bit value (one byte follows the opcode) |
+| `nn` | Immediate 16-bit address (two bytes follow the opcode, little-endian) |
+| `e` | Signed 8-bit offset (one byte follows the opcode) |
+| `(HL)` | Memory byte at the address held in register pair HL |
+| `(nn)` | Memory byte at absolute 16-bit address nn |
+| **S Z H P/V N C** | Flag columns: Sign, Zero, Half-carry, Parity/Overflow, Subtract, Carry |
+
+A dash (`—`) in the Flags column means the instruction leaves all flags unchanged.
+
+---
+
+### Misc / Control
+
+| Mnemonic | Opcode | Operation | Flags |
+|----------|--------|-----------|-------|
+| `NOP` | `00` | No operation; PC advances to the next instruction. | — |
+| `HALT` | `76` | Suspend execution. The CPU repeatedly executes NOPs until an interrupt or reset occurs. | — |
+
+---
+
+### 8-bit Loads
+
+| Mnemonic | Opcode | Operation | Flags |
+|----------|--------|-----------|-------|
+| `LD r, r'` | `40`–`7F` (excl. `76`) | Copy the value of source register `r'` into destination register `r`. Encoding: bits [5:3] select destination, bits [2:0] select source. | — |
+| `LD r, n` | `06` `0E` `16` `1E` `26` `2E` `3E` | Load register `r` with the following immediate byte `n`. | — |
+| `LD r, (HL)` | `46` `4E` `56` `5E` `66` `6E` `7E` | Load register `r` from the memory byte at the address held in HL. | — |
+| `LD (HL), r` | `70`–`75`, `77` | Write register `r` to the memory byte at the address held in HL. | — |
+| `LD (HL), n` | `36` | Write immediate byte `n` to the memory byte at the address held in HL. | — |
+| `LD A, (nn)` | `3A` | Load accumulator A from the memory byte at absolute 16-bit address `nn`. | — |
+| `LD (nn), A` | `32` | Write accumulator A to the memory byte at absolute 16-bit address `nn`. | — |
+
+---
+
+### 16-bit Loads
+
+| Mnemonic | Opcode | Operation | Flags |
+|----------|--------|-----------|-------|
+| `LD rr, nn` | `01` `11` `21` `31` | Load register pair `rr` (BC, DE, HL, or SP) with the following immediate 16-bit value `nn`. | — |
+| `LD SP, HL` | `F9` | Copy the value of HL directly into the Stack Pointer. | — |
+
+---
+
+### 8-bit Arithmetic
+
+| Mnemonic | Opcode | Operation | Flags affected |
+|----------|--------|-----------|----------------|
+| `ADD A, r` | `80`–`87` (excl. `86`) | Add register `r` to A; result in A. | S Z H P/V N=0 C |
+| `ADD A, (HL)` | `86` | Add the memory byte at (HL) to A; result in A. | S Z H P/V N=0 C |
+| `ADD A, n` | `C6` | Add immediate byte `n` to A; result in A. | S Z H P/V N=0 C |
+| `SUB r` | `90`–`97` (excl. `96`) | Subtract register `r` from A; result in A. | S Z H P/V N=1 C |
+| `SUB (HL)` | `96` | Subtract the memory byte at (HL) from A; result in A. | S Z H P/V N=1 C |
+| `SUB n` | `D6` | Subtract immediate byte `n` from A; result in A. | S Z H P/V N=1 C |
+| `INC r` | `04` `0C` `14` `1C` `24` `2C` `3C` | Increment register `r` by 1. Carry flag is preserved. | S Z H P/V N=0 |
+| `INC (HL)` | `34` | Increment the memory byte at (HL) by 1. Carry flag is preserved. | S Z H P/V N=0 |
+| `DEC r` | `05` `0D` `15` `1D` `25` `2D` `3D` | Decrement register `r` by 1. Carry flag is preserved. | S Z H P/V N=1 |
+| `DEC (HL)` | `35` | Decrement the memory byte at (HL) by 1. Carry flag is preserved. | S Z H P/V N=1 |
+
+---
+
+### 8-bit Logic
+
+| Mnemonic | Opcode | Operation | Flags affected |
+|----------|--------|-----------|----------------|
+| `AND r` | `A0`–`A7` (excl. `A6`) | Bitwise AND of A and `r`; result in A. H is set, N and C are cleared. | S Z H=1 P/V N=0 C=0 |
+| `AND (HL)` | `A6` | Bitwise AND of A and the memory byte at (HL); result in A. | S Z H=1 P/V N=0 C=0 |
+| `AND n` | `E6` | Bitwise AND of A and immediate byte `n`; result in A. | S Z H=1 P/V N=0 C=0 |
+| `XOR r` | `A8`–`AF` (excl. `AE`) | Bitwise XOR of A and `r`; result in A. H, N, and C are cleared. | S Z H=0 P/V N=0 C=0 |
+| `XOR (HL)` | `AE` | Bitwise XOR of A and the memory byte at (HL); result in A. | S Z H=0 P/V N=0 C=0 |
+| `XOR n` | `EE` | Bitwise XOR of A and immediate byte `n`; result in A. | S Z H=0 P/V N=0 C=0 |
+| `OR r` | `B0`–`B7` (excl. `B6`) | Bitwise OR of A and `r`; result in A. H, N, and C are cleared. | S Z H=0 P/V N=0 C=0 |
+| `OR (HL)` | `B6` | Bitwise OR of A and the memory byte at (HL); result in A. | S Z H=0 P/V N=0 C=0 |
+| `OR n` | `F6` | Bitwise OR of A and immediate byte `n`; result in A. | S Z H=0 P/V N=0 C=0 |
+| `CP r` | `B8`–`BF` (excl. `BE`) | Compare A with `r`: flags are set as if `A - r` were computed, but A is not modified. | S Z H P/V N=1 C |
+| `CP (HL)` | `BE` | Compare A with the memory byte at (HL); flags set as for SUB, result discarded. | S Z H P/V N=1 C |
+| `CP n` | `FE` | Compare A with immediate byte `n`; flags set as for SUB, result discarded. | S Z H P/V N=1 C |
+
+---
+
+### 16-bit Arithmetic
+
+| Mnemonic | Opcode | Operation | Flags affected |
+|----------|--------|-----------|----------------|
+| `INC rr` | `03` `13` `23` `33` | Increment register pair `rr` (BC, DE, HL, or SP) by 1. No flags are affected. | — |
+| `DEC rr` | `0B` `1B` `2B` `3B` | Decrement register pair `rr` (BC, DE, HL, or SP) by 1. No flags are affected. | — |
+| `ADD HL, rr` | `09` `19` `29` `39` | Add register pair `rr` to HL; 16-bit result in HL. S and Z are preserved; H reflects half-carry at bit 11; N is cleared; C reflects carry out of bit 15. | H N=0 C |
+
+---
+
+### Jumps and Branches
+
+| Mnemonic | Opcode | Operation | Flags |
+|----------|--------|-----------|-------|
+| `JP nn` | `C3` | Unconditional absolute jump: PC ← `nn`. | — |
+| `JP (HL)` | `E9` | Jump to the address held in HL: PC ← HL. | — |
+| `JR e` | `18` | Unconditional relative jump: PC ← PC + `e` (signed), effective range −126 to +129 from the instruction start. | — |
+| `DJNZ e` | `10` | Decrement B; if B ≠ 0, relative jump by signed offset `e`. Commonly used for counted loops. | — |
+| `JR NZ, e` | `20` | Relative jump by `e` if the Zero flag is **clear** (last result was non-zero). | — |
+| `JR Z, e` | `28` | Relative jump by `e` if the Zero flag is **set** (last result was zero). | — |
+| `JR NC, e` | `30` | Relative jump by `e` if the Carry flag is **clear** (no carry/borrow). | — |
+| `JR C, e` | `38` | Relative jump by `e` if the Carry flag is **set** (carry/borrow occurred). | — |
+| `JP NZ, nn` | `C2` | Absolute jump to `nn` if the Zero flag is clear. | — |
+| `JP Z, nn` | `CA` | Absolute jump to `nn` if the Zero flag is set. | — |
+| `JP NC, nn` | `D2` | Absolute jump to `nn` if the Carry flag is clear. | — |
+| `JP C, nn` | `DA` | Absolute jump to `nn` if the Carry flag is set. | — |
+| `JP PO, nn` | `E2` | Absolute jump to `nn` if P/V indicates odd parity (or no overflow). | — |
+| `JP PE, nn` | `EA` | Absolute jump to `nn` if P/V indicates even parity (or overflow). | — |
+| `JP P, nn` | `F2` | Absolute jump to `nn` if the Sign flag is clear (result was positive). | — |
+| `JP M, nn` | `FA` | Absolute jump to `nn` if the Sign flag is set (result was negative / minus). | — |
+
+---
+
+### Stack and Subroutines
+
+| Mnemonic | Opcode | Operation | Flags |
+|----------|--------|-----------|-------|
+| `PUSH rr` | `C5` `D5` `E5` `F5` | Push register pair `rr` (BC, DE, HL, or AF) onto the stack. SP is decremented by 2; the high byte is written to `(SP-1)`, the low byte to `(SP-2)`. | — |
+| `POP rr` | `C1` `D1` `E1` `F1` | Pop a 16-bit value from the stack into register pair `rr` (BC, DE, HL, or AF). The low byte is read from `(SP)`, the high byte from `(SP+1)`; SP is incremented by 2. | — |
+| `CALL nn` | `CD` | Call subroutine: push the return address (PC of the next instruction) onto the stack, then jump to absolute address `nn`. | — |
+| `RET` | `C9` | Return from subroutine: pop the 16-bit return address from the stack into PC. | — |
+| `RST p` | `C7` `CF` `D7` `DF` `E7` `EF` `F7` `FF` | Restart: push PC and jump to one of eight fixed page-0 addresses (`00h`, `08h`, `10h`, `18h`, `20h`, `28h`, `30h`, `38h`). The target address is encoded in bits [5:3] of the opcode. Used for interrupt vectors and compact system calls. | — |
+
+---
+
+### Rotates — Accumulator (No Prefix)
+
+Single-byte instructions that act directly on A. They only update H, N, and C; S, Z, and P/V are never changed.
+
+| Mnemonic | Opcode | Operation | Flags affected |
+|----------|--------|-----------|----------------|
+| `RLCA` | `07` | Rotate A left circular: bit 7 wraps to bit 0; bit 7 also goes to C. | H=0 N=0 C |
+| `RRCA` | `0F` | Rotate A right circular: bit 0 wraps to bit 7; bit 0 also goes to C. | H=0 N=0 C |
+| `RLA` | `17` | Rotate A left through Carry: bit 7 → C, old C → bit 0. | H=0 N=0 C |
+| `RRA` | `1F` | Rotate A right through Carry: bit 0 → C, old C → bit 7. | H=0 N=0 C |
+
+---
+
+### CB-Prefix: Rotate, Shift, and Bit Operations
+
+Two-byte instructions (prefix byte `CB` followed by the operation byte). They work on any 8-bit register or on `(HL)` (register encoding `110`).
+
+#### Rotates and Shifts (CB `00`–`3F`)
+
+| Mnemonic | CB opcode | Operation | Flags affected |
+|----------|-----------|-----------|----------------|
+| `RLC r` | `00`–`07` | Rotate `r` left circular: bit 7 → bit 0 and → C. | S Z H=0 P/V N=0 C |
+| `RRC r` | `08`–`0F` | Rotate `r` right circular: bit 0 → bit 7 and → C. | S Z H=0 P/V N=0 C |
+| `RL r` | `10`–`17` | Rotate `r` left through Carry: bit 7 → C, old C → bit 0. | S Z H=0 P/V N=0 C |
+| `RR r` | `18`–`1F` | Rotate `r` right through Carry: bit 0 → C, old C → bit 7. | S Z H=0 P/V N=0 C |
+| `SLA r` | `20`–`27` | Shift `r` left arithmetic: bit 7 → C, bit 0 ← 0. Equivalent to a signed multiply by 2. | S Z H=0 P/V N=0 C |
+| `SRA r` | `28`–`2F` | Shift `r` right arithmetic: bit 0 → C, bit 7 preserved (sign-extends). Equivalent to a signed divide by 2. | S Z H=0 P/V N=0 C |
+| `SRL r` | `38`–`3F` | Shift `r` right logical: bit 0 → C, bit 7 ← 0. Unsigned divide by 2. | S Z H=0 P/V N=0 C |
+
+#### Bit Test / Set / Reset (CB `40`–`FF`)
+
+Bits [5:3] of the CB opcode select the bit position (0–7); bits [2:0] select the register.
+
+| Mnemonic | CB opcode | Operation | Flags affected |
+|----------|-----------|-----------|----------------|
+| `BIT b, r` | `40`–`7F` | Test bit `b` of `r`: Z is set if the bit is 0, cleared if the bit is 1. Register unchanged. | Z H=1 N=0 |
+| `RES b, r` | `80`–`BF` | Reset (clear) bit `b` of `r`; result written back to `r`. | — |
+| `SET b, r` | `C0`–`FF` | Set bit `b` of `r`; result written back to `r`. | — |
+
+---
+
+### Register Exchange
+
+| Mnemonic | Opcode | Operation | Flags |
+|----------|--------|-----------|-------|
+| `EX DE, HL` | `EB` | Swap the contents of DE and HL. | — |
+| `EXX` | `D9` | Exchange BC, DE, and HL with their respective shadow registers BC′, DE′, HL′. Useful for saving/restoring register state without using the stack. | — |
+
 Covers:
 - reset fetch behavior
 - prefix chain handling
@@ -149,11 +338,24 @@ Covers:
 - `DJNZ e` (`10`)
 - `JP cc,nn` (`C2`, `CA`, `D2`, `DA`, `E2`, `EA`, `F2`, `FA`)
 - `JR cc,e` (`20`, `28`, `30`, `38`)
+- `CALL nn` (`CD`)
+- `RET` (`C9`)
+- `RST p` (`C7`, `CF`, `D7`, `DF`, `E7`, `EF`, `F7`, `FF`)
 
 ### Memory via HL
 - `LD r,(HL)` (`46`, `4E`, `56`, `5E`, `66`, `6E`, `7E`)
 - `LD (HL),r` (`70`, `71`, `72`, `73`, `74`, `75`, `77`)
 - `LD (HL),n` (`36`)
+
+### Stack operations
+- `PUSH rr` for `BC`, `DE`, `HL`, `AF` (`C5`, `D5`, `E5`, `F5`)
+- `POP rr` for `BC`, `DE`, `HL`, `AF` (`C1`, `D1`, `E1`, `F1`)
+
+### CB-Prefix operations
+- `RLC r`, `RRC r`, `RL r`, `RR r` (rotates: `00`–`1F`)
+- `SLA r`, `SRA r`, `SRL r` (shifts: `20`–`3F`)
+- `BIT b, r`, `RES b, r`, `SET b, r` (bit ops: `40`–`FF`)
+- All operations work on registers `B`–`L` and `(HL)` (register encoding `110`)
 
 ### Absolute memory (nn)
 - `LD (nn),A` (`32`)
@@ -265,6 +467,20 @@ Expected marker:
 
 - `[z80_tb] SW IMAGE TEST PASS`
 
+### Software Test Workloads
+
+The `sw/src/` directory contains comprehensive test programs:
+
+- **`main.c`** — Basic sanity check (NOP, HALT)
+- **`branch_load_store.c`** — 8/16-bit load/store operations
+- **`branch_flags.c`** — Flag update semantics (S, Z, P/V, C)
+- **`branch_corner_cases.c`** — Boundary conditions and edge cases
+- **`alu_16bit.c`** — 16-bit arithmetic (ADD HL, INC/DEC rr)
+- **`stack_ops.c`** — Stack operations (PUSH/POP on all register pairs)
+- **`cb_rotates_shifts.c`** — CB-prefix rotate/shift operations (RLC/RRC/RL/RR/SLA/SRA/SRL) on all registers and (HL)
+- **`cb_bit_ops.c`** — CB-prefix bit manipulation (BIT/RES/SET) on all bit positions
+- **`subroutines.c`** — CALL/RET/RST subroutine execution with nested calls
+
 ### Run software image regression matrix
 
 ```bash
@@ -277,6 +493,11 @@ This builds and runs the testbench against all configured software programs:
 - `branch_load_store`
 - `branch_flags`
 - `branch_corner_cases`
+- `alu_16bit`
+- `stack_ops`
+- `cb_rotates_shifts`
+- `cb_bit_ops`
+- `subroutines`
 
 ## ORFS Size and Speed (sky130hd)
 

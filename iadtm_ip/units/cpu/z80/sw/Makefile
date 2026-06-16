@@ -15,7 +15,7 @@ TOOLS_DIR := tools
 
 PROGRAM   ?= main
 TARGET    := z80_$(PROGRAM)
-PROGRAMS  := main branch_load_store branch_flags branch_corner_cases
+PROGRAMS  := main branch_load_store branch_flags branch_corner_cases alu_16bit stack_ops cb_rotates_shifts cb_bit_ops subroutines
 IHX       := $(OUT_DIR)/$(TARGET).ihx
 BIN       := $(OUT_DIR)/$(TARGET).bin
 MAP       := $(OUT_DIR)/$(TARGET).map
@@ -55,11 +55,8 @@ toolcheck:
 $(OUT_DIR):
 	@mkdir -p $(OUT_DIR)
 
-$(CRT0_REL): $(CRT0_SRC) | $(OUT_DIR)
-	$(ASZ80) -plosgff $(CRT0_REL) $(CRT0_SRC)
-
-$(IHX): $(CRT0_REL) $(C_SRCS) | $(OUT_DIR)
-	$(SDCC) $(SDCC_FLAGS) -o $(IHX) $(CRT0_REL) $(C_SRCS)
+$(IHX): $(C_SRCS) | $(OUT_DIR)
+	$(SDCC) $(SDCC_FLAGS) -o $(IHX) $(C_SRCS)
 
 $(BIN): $(IHX)
 	$(MAKEBIN) -s 65536 $(IHX) $(BIN)

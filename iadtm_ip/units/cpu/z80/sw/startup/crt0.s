@@ -5,7 +5,7 @@
 
     .globl _main
 
-    .area _CODE
+    .area _HOME
 
 _start:
     jp _main
