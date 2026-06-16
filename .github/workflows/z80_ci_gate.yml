@@ -1,0 +1,26 @@
+name: z80_ci_gate
+
+on:
+  push:
+    paths:
+      - 'iadtm_ip/units/cpu/z80/**'
+      - '.github/workflows/z80_ci_gate.yml'
+  pull_request:
+    paths:
+      - 'iadtm_ip/units/cpu/z80/**'
+      - '.github/workflows/z80_ci_gate.yml'
+
+jobs:
+  z80-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog sdcc
+
+      - name: Run Z80 software CI gate
+        run: make -C iadtm_ip/units/cpu/z80 sw_ci_gate
