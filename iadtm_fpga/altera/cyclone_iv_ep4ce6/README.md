@@ -202,6 +202,37 @@ make gen
 
 Reference details are documented in [sw/README.md](sw/README.md).
 
+## NES Mapper-0 ROM Workflow
+
+For the NES bring-up path (`nes_fpga_top` + `nes_cpu_map`), a mapper-0 iNES ROM
+can be embedded directly into RTL PRG storage via generated include data.
+
+Generate ROM artifacts:
+
+```bash
+make nes_rom NES_ROM=/absolute/path/to/rom.nes
+```
+
+Generated outputs:
+
+- `hdl/nes_prg_rom_data.svh`
+  - Macro-expanded PRG case items consumed by `nes_cpu_map.sv`.
+- `sw/out/nes_rom_manifest.txt`
+  - Manifest with ROM metadata, SHA-256, and NMI/RESET/IRQ vectors.
+
+After generating ROM data, rebuild as usual:
+
+```bash
+make bit
+```
+
+Current NES visual test path:
+
+- `hdl/nes_vga_bg_test.sv` generates a deterministic 640x480 color-bar pattern
+  on VGA to validate raster output plumbing before full PPU rendering.
+
+Reference details for tool usage live in [sw/nes_tools/README.md](sw/nes_tools/README.md).
+
 ## Simulation Notes
 
 - Testbench module remains `top_tb` in [hvl/fpga_top_tb.sv](hvl/fpga_top_tb.sv) to match existing flow conventions.
@@ -241,3 +272,13 @@ and regenerate as needed.
 	- https://www.intel.com/content/www/us/en/collections/products/fpga/software/downloads.html
 - USB-Blaster Linux permissions discussion:
 	- https://community.intel.com/t5/Intel-Quartus-Prime-Software/Quartus-II-JTAG-Server-Error-Code-89/td-p/162221
+
+## NES Bring-Up Docs
+
+- [doc/NES_TEST_ROMS_AND_PLAN.md](doc/NES_TEST_ROMS_AND_PLAN.md)
+- [doc/NES_BRINGUP_CHECKLIST.md](doc/NES_BRINGUP_CHECKLIST.md)
+- [doc/NES_PPU_PHASE1_PLAN.md](doc/NES_PPU_PHASE1_PLAN.md)
+- [doc/NES_UNDERGRAD_LESSON.md](doc/NES_UNDERGRAD_LESSON.md)
+- [doc/NES_CPU_MAP_UNDERGRAD_WALKTHROUGH.md](doc/NES_CPU_MAP_UNDERGRAD_WALKTHROUGH.md)
+- [doc/NES_BACKGROUND_PIPELINE_ACADEMIC_NOTES.md](doc/NES_BACKGROUND_PIPELINE_ACADEMIC_NOTES.md)
+- [doc/NES_RTL_SIGNAL_FLOW_DIAGRAMS.md](doc/NES_RTL_SIGNAL_FLOW_DIAGRAMS.md)
