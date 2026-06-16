@@ -19,3 +19,11 @@ jobs:
 
       - name: Run iadtm_ip sanity checks
         run: bash iadtm_ip/tools/check_sanity.sh
+
+      - name: Install Z80 CI gate dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog sdcc
+
+      - name: Run Z80 software CI gate
+        run: make -C iadtm_ip/units/cpu/z80 sw_ci_gate
