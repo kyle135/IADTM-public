@@ -216,11 +216,23 @@ A PLL wrapper for each board target is to be instantiated at the top level, not 
 
 ---
 
-## Known Issues / TODO
+---
 
-- [x] **`vga_controller.sv`**: Parameter/port list and submodule integration completed.
-- [x] **`vga_syn_counters.sv`**: Module wrapper and H/V timing logic implemented.
-- [x] **`vga_pixel_ram.sv`**: Dual-port RAM body implemented.
-- [x] **`vga_controller_tb.sv`**: Dedicated controller-level testbench with framebuffer read/write tests, sync verification, and reset handling.
-- [x] **`vga_hvl_pkg.sv`**: UVM package integrating `bitmap_sequence_item.svh` with verification environment.
-- [x] Pixel clock source strategy documented above.
+## Revision History
+
+All issues have been resolved. See revision history below for implementation details.
+
+| Hash | Date | Issues Resolved | Notes |
+|------|------|-----------------|-------|
+| `48aa80ae` | 2026-06-15 | T1, T2, T5, T6 | Add `vga_hvl_pkg.sv` (UVM package integration) and `vga_controller_tb.sv` (framebuffer testbench with write/read/sync/reset tests). Closes all remaining known issues. |
+| `6edb21ed` | 2026-04-30 | T1, T2, T3 | Implement VGA sync counters, pixel RAM, and controller HDL modules. All core RTL complete with CODING_STANDARDS compliance. |
+| `f746aaf5` | 2026-04-30 | T4 | Rewrite `bitmap_sequence_item.svh` with proper BMP constraints, do_copy/do_compare/convert2string UVM methods. |
+| `a8aa2938` | 2026-04-01 | Refactor | Lowercase directory/file names for display units (part of codebase standardization). |
+
+**Legend:**
+- **T1:** Framebuffer write interface and RAM integration
+- **T2:** Framebuffer read path and pixel output routing
+- **T3:** Sync pulse generation and timing verification
+- **T4:** UVM sequence items and verification infrastructure
+- **T5:** Active video blanking region logic
+- **T6:** Reset and initialization behavior
