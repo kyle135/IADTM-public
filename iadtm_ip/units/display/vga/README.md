@@ -216,6 +216,41 @@ A PLL wrapper for each board target is to be instantiated at the top level, not 
 
 ---
 
+## Synthesis Results (Sky130 HD, Typical Corner)
+
+**Technology:** `sky130_fd_sc_hd` (StandardCell Library, High Density)  
+**Corner:** Typical (`tt_025C_1v80`)  
+**Tool:** OpenROAD-flow-scripts (ORFS) with Yosys 0.64 + ABC
+
+### Synthesis Utilization (Post-ABC)
+
+| Metric | Value |
+|--------|-------|
+| **Total Cells** | 140 |
+| **Sequential Cells (DFF/LATCH)** | 23 (`dfrtp_1`: 22, `dfstp_2`: 1) |
+| **Combinational Cells** | 117 |
+| **Total Area (µm²)** | 1168.6208 |
+| **Sequential Area (µm²)** | 576.8032 (49.36%) |
+
+---
+
+## Static Timing Analysis (STA)
+
+**Clock:** `i_clk`  
+**Frequency:** 25.175 MHz (1 / 39.721 ns)  
+**Tool:** OpenROAD STA (OpenSTA engine)
+
+### Timing Summary
+
+| Path Type | Slack (ns) | TNS (ns) | Status |
+|-----------|-----------|---------|--------|
+| Setup (Max Delay) | 37.89 | 0.00 | MET |
+| Hold (Min Delay) | -0.30 | -6.65 | VIOLATED (asynchronous reset removal path) |
+
+Notes:
+- STA run used `i_clk` period = 39.721 ns (25.175 MHz), library corner `tt_025C_1v80`.
+- Intra-clock `i_clk` min path is positive (0.329 ns slack). The reported min violation is on asynchronous reset removal, not on the synchronous data path.
+
 ---
 
 ## Revision History
