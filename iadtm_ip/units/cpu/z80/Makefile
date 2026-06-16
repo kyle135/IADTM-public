@@ -33,7 +33,7 @@ VERILATOR_INC_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
 VERILATOR_BIN := $(shell command -v verilator 2>/dev/null)
 VERILATOR_HAS_BINARY := $(shell [ -n "$(VERILATOR_BIN)" ] && $(VERILATOR_BIN) --help 2>&1 | grep -q -- --binary && echo 1 || echo 0)
 
-.PHONY: help clean iverilog_compile_for_simulation iverilog_all verilator_compile_for_simulation verilator_all orfs_synth sta_openroad
+.PHONY: help clean iverilog_compile_for_simulation iverilog_all verilator_compile_for_simulation verilator_all sw_ci_gate orfs_synth sta_openroad
 
 help:
 	@echo "Targets:"
@@ -41,6 +41,7 @@ help:
 	@echo "  iverilog_all                     - Compile + run z80_tb"
 	@echo "  verilator_compile_for_simulation - Compile z80_tb with Verilator"
 	@echo "  verilator_all                    - Compile + run z80_tb with Verilator"
+	@echo "  sw_ci_gate                       - Run fast software-image CI gate (3 workloads)"
 	@echo "  orfs_synth                       - ORFS-backed Yosys synthesis"
 	@echo "  sta_openroad                     - OpenSTA timing on synthesized netlist"
 	@echo "  clean                            - Remove generated build artifacts"
@@ -69,6 +70,9 @@ verilator_all: verilator_compile_for_simulation
 	else \
 		echo "[verilator] INFO: run skipped (no --binary support in this Verilator version)"; \
 	fi
+
+sw_ci_gate:
+	bash sw/tools/run_sw_ci_gate.sh
 
 orfs_synth:
 	@if [ ! -f "$(YOSYS_BIN)" ]; then \
