@@ -1,5 +1,5 @@
 PROJECT     := fpga_top
-PROJECT_DIR := .
+PROJECT_DIR := syn
 QUARTUS     ?= /NAS/tools/altera/18.0/quartus/bin
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
@@ -50,11 +50,16 @@ QUARTUS_EDA := $(QUARTUS)/quartus_eda
 CABLE       ?= USB-Blaster [5-2]
 SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
 
-PROJECT_FILE := $(PROJECT).qpf
+PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
+NES_ROM ?=
+NES_ROM_GEN := sw/nes_tools/nes_nrom_to_svh.py
+NES_ROM_OUT := hdl/nes_prg_rom_data.svh
+NES_ROM_MANIFEST := sw/out/nes_rom_manifest.txt
 
 .PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
-	verilator_lint verilator_compile verilator_sim verilator_all verilator_smoke
+	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
+	nes_rom nes_ci
 
 all: quartus_all
 
@@ -95,6 +100,8 @@ program: $(SOF_FILE)
 sim: quartus_sim
 
 quartus_sim: bit
+	@echo "Quartus 18 native simulator is not usable in this install (quartus_sim internal error)."
+	@echo "Generating simulation collateral for external simulators (ModelSim/Questa)."
 	$(QUARTUS_EDA) --read_settings_files=on --write_settings_files=off \
 	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT) \
 	    --simulation --tool=modelsim --format=verilog
@@ -121,9 +128,38 @@ verilator_compile: .verilator.compile.timestamp
 
 verilator_sim: .verilator.simulate.timestamp
 
+verilator_vcd: .verilator.compile.timestamp
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		./obj_dir_$(top)/V$(top)_tb +vcd +vcdfile=$(top)_tb.vcd | tee $(top)_verilator_vcd.log; \
+		echo "INFO: wrote $(top)_tb.vcd"; \
+	)
+
 verilator_all: .verilator.simulate.timestamp
 
 verilator_smoke: verilator_lint verilator_sim
+
+nes_rom:
+	@if [[ -z "$(NES_ROM)" ]]; then \
+		echo "ERROR: set NES_ROM=/path/to/rom.nes"; \
+		exit 2; \
+	fi
+	python3 $(NES_ROM_GEN) "$(NES_ROM)" \
+		--output "$(NES_ROM_OUT)" \
+		--manifest "$(NES_ROM_MANIFEST)"
+
+nes_ci: nes_rom
+	@grep -q '^mapper=0$$' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest mapper is not 0"; exit 2; }
+	@grep -q '^reset_vector=0x' "$(NES_ROM_MANIFEST)" || { echo "ERROR: manifest missing reset vector"; exit 2; }
+	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	$(QUARTUS_FIT) --read_settings_files=off --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	$(QUARTUS_ASM) --read_settings_files=off --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+	@echo "NES CI summary:"
+	@grep -E '^(source_file|mapper|prg_banks|chr_banks|prg_sha256|nmi_vector|reset_vector|irq_vector)=' "$(NES_ROM_MANIFEST)"
 
 clean:
 	rm -rf $(PROJECT_DIR)/db
@@ -146,11 +182,14 @@ help:
 	  '  make sta              - run Static Timing Analysis (quartus_sta)' \
 	  '  make bit              - full compile: synth -> fit -> asm -> sta' \
 		  '  make sim              - generate Quartus simulation files for Questa/ModelSim' \
-		  '  make quartus_sim      - alias of sim' \
+		  '  make quartus_sim      - generate external simulator collateral (no native Quartus sim run)' \
 	  '  make verilator_lint   - run Verilator lint over top_tb' \
 	  '  make verilator_compile- build Verilator simulation binary' \
 	  '  make verilator_sim    - compile and run Verilator simulation' \
+	  '  make verilator_vcd    - run Verilator simulation and dump VCD (top_tb.vcd)' \
 	  '  make verilator_smoke  - lint then compile+run simulation' \
+	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
+	  '  make nes_ci NES_ROM=/path/to/rom.nes - nes_rom + quartus map/fit/asm/sta + manifest checks' \
 	  '  make clean            - remove Quartus and Verilator artifacts' \
 	  '' \
 	  'Variables:' \

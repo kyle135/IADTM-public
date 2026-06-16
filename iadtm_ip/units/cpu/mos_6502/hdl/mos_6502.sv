@@ -168,6 +168,7 @@ module mos_6502
     // Store instruction flags now come directly from decoder
     assign w_flag_source  = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
     assign w_reg_a_d      = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
+    assign w_pc_stack_base = w_pc_q;
     assign w_sp_next      = w_is_txs ? w_alu_y
                           : (((w_ctrl_state == 5'd5) && (w_is_pha || w_is_pla || w_is_php || w_is_plp)) ||
                              w_ctrl_state == 5'd7  || w_ctrl_state == 5'd8  ||
@@ -251,7 +252,7 @@ module mos_6502
         .i_ind_lo           ( w_ind_lo               ), // [D] Indirect low byte
         .i_ind_hi           ( w_ind_hi               ), // [D] Indirect high byte
         .i_next_pc          ( A'(16'd0)              ), // [A] Not used (for compatibility)
-        .o_pc               ( w_pc_q                 )) // [A] Current program counter
+        .o_pc               ( w_pc_q                 )); // [A] Current program counter
 
     mos_6502_instruction_register
     #(  //----------------------------------------------//-------------------------------
@@ -424,7 +425,7 @@ module mos_6502
         .i_reg_x            ( w_reg_x_q              ), // [D] X register
         .i_reg_y            ( w_reg_y_q              ), // [D] Y register
         .i_reg_sp           ( w_reg_sp_q             ), // [D] Stack pointer
-        .i_op_lo            ( r_op_lo_q              ), // [D] Latched operand low byte
+        .i_op_lo            ( w_op_lo                ), // [D] Latched operand low byte
         .i_bus_rdata        ( w_bus_rdata            ), // [D] Latched bus read data
         //----------------------------------------------//-------------------------------
         // ALU control                                  // Size & Descriptions
@@ -457,8 +458,8 @@ module mos_6502
         .i_y                ( w_reg_y_q              ), // [D] Y register value
         .i_sp               ( w_reg_sp_q             ), // [D] Stack pointer value
         .i_addr_mode        ( w_ctrl_addr_mode       ), // [3] Control addressing mode
-        .i_op_lo            ( r_op_lo_q              ), // [D] Operand low byte
-        .i_op_hi            ( r_op_hi_q              ), // [D] Operand high byte
+        .i_op_lo            ( w_op_lo                ), // [D] Operand low byte
+        .i_op_hi            ( w_op_hi                ), // [D] Operand high byte
         //----------------------------------------------//-------------------------------
         // Indexed final address inputs                 // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -468,8 +469,8 @@ module mos_6502
         .i_abs_y_mode       ( w_abs_y_mode           ), // [1] Absolute,Y mode flag
         .i_izx_mode         ( w_izx_mode             ), // [1] IZX mode flag
         .i_izy_mode         ( w_izy_mode             ), // [1] IZY mode flag
-        .i_ind_lo           ( r_ind_lo_q             ), // [D] Indirect pointer low byte
-        .i_ind_hi           ( r_ind_hi_q             ), // [D] Indirect pointer high byte
+        .i_ind_lo           ( w_ind_lo               ), // [D] Indirect pointer low byte
+        .i_ind_hi           ( w_ind_hi               ), // [D] Indirect pointer high byte
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -488,10 +489,10 @@ module mos_6502
         //----------------------------------------------//-------------------------------
         .i_pc               ( w_pc_q                 ), // [A] Program counter value
         .i_opcode           ( w_ir_opcode            ), // [D] Current opcode
-        .i_op_lo            ( r_op_lo_q              ), // [D] Operand low byte
-        .i_op_hi            ( r_op_hi_q              ), // [D] Operand high byte
-        .i_ind_lo           ( r_ind_lo_q             ), // [D] Indirect low byte
-        .i_ind_hi           ( r_ind_hi_q             ), // [D] Indirect high byte
+        .i_op_lo            ( w_op_lo                ), // [D] Operand low byte
+        .i_op_hi            ( w_op_hi                ), // [D] Operand high byte
+        .i_ind_lo           ( w_ind_lo               ), // [D] Indirect low byte
+        .i_ind_hi           ( w_ind_hi               ), // [D] Indirect high byte
         .i_instr_class      ( w_dec_instr_class      ), // [4] Decoded instruction class
         .i_addr_mode        ( w_dec_addr_mode        ), // [3] Decoded addressing mode
         .i_p                ( w_reg_p_q              ), // [D] Status register value
@@ -549,11 +550,11 @@ module mos_6502
         //----------------------------------------------//-------------------------------
         // Operand and address inputs                   // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_op_lo            ( r_op_lo_q              ), // [D] Latched operand low byte
-        .i_op_hi            ( r_op_hi_q              ), // [D] Latched operand high byte
+        .i_op_lo            ( w_op_lo                ), // [D] Latched operand low byte
+        .i_op_hi            ( w_op_hi                ), // [D] Latched operand high byte
         .i_eff_addr_final   ( w_eff_addr_final       ), // [A] Indexed effective address
         .i_pc_stack_base    ( w_pc_stack_base        ), // [A] PC for stack push
-        .i_rmw_q            ( r_rmw_q                ), // [D] Latched RMW result
+        .i_rmw_q            ( w_rmw_q                ), // [D] Latched RMW result
         //----------------------------------------------//-------------------------------
         // Memory strobes and external bus              // Size & Descriptions
         //----------------------------------------------//-------------------------------

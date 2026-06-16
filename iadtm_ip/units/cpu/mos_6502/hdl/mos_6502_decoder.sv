@@ -401,5 +401,5 @@ module mos_6502_decoder
     assign o_is_stx = (o_instr_class == CLS_STX);
     assign o_is_sty = (o_instr_class == CLS_STY);
 
-endmodule : mos_6502_decoder_full
+endmodule : mos_6502_decoder
 `default_nettype wire

@@ -16,55 +16,57 @@ module vga_controller
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer H_ACTIVE        = 640,    // Horizontal active pixels
-    parameter integer H_FP            = 16,     // Horizontal front porch
-    parameter integer H_SYNC          = 96,     // Horizontal sync pulse width
-    parameter integer H_BP            = 48,     // Horizontal back porch
-    parameter integer V_ACTIVE        = 480,    // Vertical active lines
-    parameter integer V_FP            = 10,     // Vertical front porch
-    parameter integer V_SYNC          = 2,      // Vertical sync pulse width
-    parameter integer V_BP            = 33,     // Vertical back porch
-    parameter integer MAX_WIDTH       = 640,    // Framebuffer width in pixels
-    parameter integer MAX_HEIGHT      = 480,    // Framebuffer height in pixels
-    parameter bit     USE_FRAMEBUFFER = 1'b1,   // 1: RAM source, 0: RGB passthrough
-    parameter bit     H_POL           = 1'b0,   // HSync polarity (0=active-low)
-    parameter bit     V_POL           = 1'b0    // VSync polarity (0=active-low)
+    parameter int H_ACTIVE = 640,               // Horizontal active pixels
+    parameter int H_FP = 16,                    // Horizontal front porch
+    parameter int H_SYNC = 96,                  // Horizontal sync pulse width
+    parameter int H_BP = 48,                    // Horizontal back porch
+    parameter int V_ACTIVE = 480,               // Vertical active lines
+    parameter int V_FP = 10,                    // Vertical front porch
+    parameter int V_SYNC = 2,                   // Vertical sync pulse width
+    parameter int V_BP = 33,                    // Vertical back porch
+    parameter int MAX_W = 640,                  // Framebuffer width in pixels
+    parameter int MAX_H = 480,                  // Framebuffer height in pixels
+    parameter int MAX_WxH = MAX_W * MAX_H,      // Total pixels in frame
+    parameter int FB_ADDR_W = $clog2(MAX_WxH),  // Framebuffer address width
+    parameter int FB_DATA_W = 30,              // Framebuffer data width (10 bits per color)
+    parameter bit USE_FRAMEBUFFER = 1'b1,       // 1: RAM source, 0: RGB passthrough
+    parameter bit H_POL           = 1'b0,       // HSync polarity (0=active-low)
+    parameter bit V_POL           = 1'b0        // VSync polarity (0=active-low)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire                     i_clk,      // Pixel clock
-    input  wire                     i_rstn,     // Active-low asynchronous reset
+    input  wire                 i_clk,          // Pixel clock
+    input  wire                 i_rstn,         // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // RGB passthrough input                    // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire [9:0]               i_red,      // Passthrough red channel
-    input  wire [9:0]               i_green,    // Passthrough green channel
-    input  wire [9:0]               i_blue,     // Passthrough blue channel
-    output wire [9:0]               o_coord_x,  // Active pixel X coordinate
-    output wire [9:0]               o_coord_y,  // Active pixel Y coordinate
+    input  wire [          9:0] i_red,          // Passthrough red channel
+    input  wire [          9:0] i_green,        // Passthrough green channel
+    input  wire [          9:0] i_blue,         // Passthrough blue channel
+    output wire [          9:0] o_coord_x,      // Active pixel X coordinate
+    output wire [          9:0] o_coord_y,      // Active pixel Y coordinate
     //------------------------------------------//---------------------------------------
     // Framebuffer write interface              // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire                     i_fb_wr_en,   // Framebuffer write enable
-    input  wire [$clog2(MAX_WIDTH*MAX_HEIGHT)-1:0] i_fb_wr_addr, // Write address
-    input  wire [29:0]              i_fb_wr_data, // Write data {R,G,B}
+    input  wire                 i_fb_wr_en,     // Framebuffer write enable
+    input  wire [FB_ADDR_W-1:0] i_fb_wr_addr,   // Write address
+    input  wire [FB_DATA_W-1:0] i_fb_wr_data,   // Write data {R,G,B}
     //------------------------------------------//---------------------------------------
     // VGA interface                            // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire [9:0]               o_vga_r,    // VGA red output
-    output wire [9:0]               o_vga_g,    // VGA green output
-    output wire [9:0]               o_vga_b,    // VGA blue output
-    output wire                     o_hsync,    // Horizontal sync
-    output wire                     o_vsync,    // Vertical sync
-    output wire                     o_vga_sync, // Composite sync
-    output wire                     o_vga_blank,// Active video qualifier
-    output wire                     o_vga_clock // Pixel clock output
+    output wire [          9:0] o_vga_r,        // VGA red output
+    output wire [          9:0] o_vga_g,        // VGA green output
+    output wire [          9:0] o_vga_b,        // VGA blue output
+    output wire                 o_hsync,        // Horizontal sync
+    output wire                 o_vsync,        // Vertical sync
+    output wire                 o_vga_sync,     // Composite sync
+    output wire                 o_vga_blank,    // Active video qualifier
+    output wire                 o_vga_clock     // Pixel clock output
 );
 
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam integer FB_ADDR_W = $clog2(MAX_WIDTH * MAX_HEIGHT);
 
     //-----------------------------------------------------------------------------------
     // Type definitions
@@ -96,9 +98,9 @@ module vga_controller
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_fb_in_bounds   = (w_h_count < MAX_WIDTH) && (w_v_count < MAX_HEIGHT);
+    assign w_fb_in_bounds   = (w_h_count < MAX_W) && (w_v_count < MAX_H);
     assign w_fb_fetch_en    = w_active_video && w_fb_in_bounds;
-    assign c_fb_rd_addr_calc = (w_v_count * MAX_WIDTH) + w_h_count;
+    assign c_fb_rd_addr_calc = (w_v_count * MAX_W) + w_h_count;
     assign w_fb_rd_addr      = w_fb_fetch_en ? c_fb_rd_addr_calc : '0;
 
     assign o_coord_x = USE_FRAMEBUFFER ? r_coord_x_d
@@ -129,7 +131,7 @@ module vga_controller
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin : VGA_ALIGN
+    always_ff @(posedge i_clk, negedge i_rstn) begin : VGA_ALIGN
         if (!i_rstn) begin
             r_h_sync_d       <= ~H_POL;
             r_v_sync_d       <= ~V_POL;
@@ -181,8 +183,8 @@ module vga_controller
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .MAX_WIDTH           ( MAX_WIDTH         ), // Framebuffer width
-        .MAX_HEIGHT          ( MAX_HEIGHT        )) // Framebuffer height
+        .MAX_W           ( MAX_W         ), // Framebuffer width
+        .MAX_H          ( MAX_H        )) // Framebuffer height
     u_vga_pixel_ram
     (   //-----------------------------------------//------------------------------------
         // Ports                                   // Direction, width, description

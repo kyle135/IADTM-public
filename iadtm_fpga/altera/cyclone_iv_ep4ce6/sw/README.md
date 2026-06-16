@@ -16,6 +16,9 @@ The SDRAM boot monitor (small BIOS/OS layer) is now managed as source code in th
   - Host helper for UART monitor commands (`R`, `W`, `J`, `L`).
 - `out/`
   - Generated outputs (`boot_rom_ahb.sv`, stage word dump files).
+- `nes_tools/`
+  - `nes_nrom_to_svh.py` converter for mapper-0 iNES ROMs.
+  - Generates PRG include data for RTL and a ROM manifest file.
 
 ## Regeneration
 
@@ -28,3 +31,26 @@ python3 sdram_os/monitor_generator.py \
 ```
 
 That command refreshes `hdl/boot_rom_ahb.sv` from source and writes debug artifacts to `sw/out`.
+
+## NES ROM Generation
+
+To feed mapper-0 homebrew/test ROMs into the EP4CE6 NES flow:
+
+```bash
+cd ..
+make nes_rom NES_ROM=/absolute/path/to/rom.nes
+```
+
+This emits:
+
+- `../hdl/nes_prg_rom_data.svh`
+- `out/nes_rom_manifest.txt`
+
+Manifest includes mapper and bank metadata, SHA-256 of the expanded 32 KB PRG
+image, and NMI/RESET/IRQ vectors extracted from ROM bytes `$FFFA-$FFFF`.
+
+To run conversion + Quartus map/fit/asm/sta with manifest checks in one step:
+
+```bash
+make nes_ci NES_ROM=/absolute/path/to/rom.nes
+```

@@ -96,6 +96,10 @@ endmodule : sdram_bfm
 
 module top_tb;
 
+    string vcd_path;
+    int    vcd_depth;
+    bit    vcd_enable;
+
     reg         clk;
     reg         rst_n;
     wire [3:0]  leds;
@@ -149,43 +153,59 @@ module top_tb;
     );
 
     fpga_top dut (
-        .clk       ( clk       ),
-        .rst_n     ( rst_n     ),
-        .leds      ( leds      ),
-        .ckey      ( ckey      ),
-        .dig       ( dig       ),
-        .seg       ( seg       ),
-        .beep      ( beep      ),
-        .ir        ( ir        ),
-        .i2c_scl   ( i2c_scl   ),
-        .i2c_sda   ( i2c_sda   ),
-        .scl       ( scl       ),
-        .sda       ( sda       ),
-        .uart_txd  ( uart_txd  ),
-        .uart_rxd  ( uart_rxd  ),
-        .ps_clock  ( ps_clock  ),
-        .ps_data   ( ps_data   ),
-        .vga_hsync ( vga_hsync ),
-        .vga_vsync ( vga_vsync ),
-        .vga_r     ( vga_r     ),
-        .vga_g     ( vga_g     ),
-        .vga_b     ( vga_b     ),
-        .lcd_rw    ( lcd_rw    ),
-        .lcd_rs    ( lcd_rs    ),
-        .lcd_en    ( lcd_en    ),
-        .lcd_d     ( lcd_d     ),
-        .sd_clk    ( sd_clk    ),
-        .sd_cke    ( sd_cke    ),
-        .sd_cs_n   ( sd_cs_n   ),
-        .sd_ras_n  ( sd_ras_n  ),
-        .sd_cas_n  ( sd_cas_n  ),
-        .sd_we_n   ( sd_we_n   ),
-        .sd_ldqm   ( sd_ldqm   ),
-        .sd_udqm   ( sd_udqm   ),
-        .sd_bs     ( sd_bs     ),
-        .sd_a      ( sd_a      ),
-        .sd_dq     ( sd_dq     )
+        .i_clk      ( clk       ),
+        .i_rstn     ( rst_n     ),
+        .o_leds     ( leds      ),
+        .i_ckey     ( ckey      ),
+        .o_dig      ( dig       ),
+        .o_seg      ( seg       ),
+        .o_beep     ( beep      ),
+        .i_ir       ( ir        ),
+        .t_i2c_scl  ( i2c_scl   ),
+        .t_i2c_sda  ( i2c_sda   ),
+        .t_scl      ( scl       ),
+        .t_sda      ( sda       ),
+        .o_uart_txd ( uart_txd  ),
+        .i_uart_rxd ( uart_rxd  ),
+        .i_ps_clock ( ps_clock  ),
+        .i_ps_data  ( ps_data   ),
+        .o_vga_hsync( vga_hsync ),
+        .o_vga_vsync( vga_vsync ),
+        .o_vga_r    ( vga_r     ),
+        .o_vga_g    ( vga_g     ),
+        .o_vga_b    ( vga_b     ),
+        .o_lcd_rw   ( lcd_rw    ),
+        .o_lcd_rs   ( lcd_rs    ),
+        .o_lcd_en   ( lcd_en    ),
+        .o_lcd_d    ( lcd_d     ),
+        .o_sd_clk   ( sd_clk    ),
+        .o_sd_cke   ( sd_cke    ),
+        .o_sd_cs_n  ( sd_cs_n   ),
+        .o_sd_ras_n ( sd_ras_n  ),
+        .o_sd_cas_n ( sd_cas_n  ),
+        .o_sd_we_n  ( sd_we_n   ),
+        .o_sd_ldqm  ( sd_ldqm   ),
+        .o_sd_udqm  ( sd_udqm   ),
+        .o_sd_bs    ( sd_bs     ),
+        .o_sd_a     ( sd_a      ),
+        .t_sd_dq    ( sd_dq     )
     );
+
+    initial begin : VCD_SETUP
+        vcd_enable = $test$plusargs("vcd");
+        if ($value$plusargs("vcdfile=%s", vcd_path))
+            vcd_enable = 1'b1;
+
+        if (vcd_enable) begin
+            if (vcd_path == "")
+                vcd_path = "top_tb.vcd";
+            if (!$value$plusargs("vcddepth=%d", vcd_depth))
+                vcd_depth = 0;
+            $display("INFO: VCD enabled file=%0s depth=%0d", vcd_path, vcd_depth);
+            $dumpfile(vcd_path);
+            $dumpvars(vcd_depth, top_tb);
+        end
+    end
 
     initial begin
         clk = 1'b0;
