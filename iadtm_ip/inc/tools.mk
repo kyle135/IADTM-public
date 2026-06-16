@@ -34,14 +34,18 @@ export XSIM  := $(XILINX_VIVADO_BIN)/xsim
 # Mentor Graphics Questa Simulator
 #----------------------------------------------------------------------------------------
 # Libero-only Questa configuration.
-# If QUESTA_HOME is not provided by the caller, default to the known Libero path.
-# Fail fast when Linux-native vsim is not available there.
-QUESTA_HOME ?= /NAS/tools/microchip/Libero_SoC_2025.1/Libero_SoC/QuestaSim_Pro
+# If QUESTA_HOME is not provided by the caller, default to a common WSL-visible
+# Windows install root. Support both Linux-native and Windows (.exe) binaries.
+QUESTA_HOME ?= /mnt/c/Microchip/Libero_SoC_2025.1/QuestaSim_Pro
+
+ifneq ($(wildcard $(QUESTA_HOME)/linux_x86_64/vsim),)
 QUESTA_HOME_BIN := $(QUESTA_HOME)/linux_x86_64
 QUESTA_EXE      :=
-
-ifeq ($(wildcard $(QUESTA_HOME_BIN)/vsim),)
-$(error Libero QuestaSim not found at $(QUESTA_HOME_BIN). Set QUESTA_HOME to a valid Libero QuestaSim_Pro root)
+else ifneq ($(wildcard $(QUESTA_HOME)/win64/vsim.exe),)
+QUESTA_HOME_BIN := $(QUESTA_HOME)/win64
+QUESTA_EXE      :=.exe
+else
+$(error Libero QuestaSim not found under $(QUESTA_HOME). Expected linux_x86_64/vsim or win64/vsim.exe. Set QUESTA_HOME to a valid Libero QuestaSim_Pro root)
 endif
 
 export PATH := $(PATH):$(QUESTA_HOME_BIN)
@@ -720,6 +724,14 @@ verilator_uvm_smoke_stable:
 # Override ORFS_PLATFORM to retarget:
 #   sky130hd, nangate45, asap7, gf180, ihp-sg13g2
 ORFS_ROOT         ?= /NAS/tools/openroad/OpenROAD-flow-scripts
+# Support both common ORFS layouts:
+# 1) /NAS/tools/openroad/OpenROAD-flow-scripts/flow/platforms
+# 2) /NAS/tools/openroad/flow/platforms
+ifeq ($(wildcard $(ORFS_ROOT)/flow/platforms),)
+ifneq ($(wildcard /NAS/tools/openroad/flow/platforms),)
+ORFS_ROOT := /NAS/tools/openroad
+endif
+endif
 ORFS_PLATFORM     ?= sky130hd
 ORFS_PLATFORM_DIR := $(ORFS_ROOT)/flow/platforms/$(ORFS_PLATFORM)
 # Pick the typical-corner .lib by convention (tt_* for sky130, *typical* for nangate45).
@@ -764,7 +776,12 @@ ORFS_FRONTEND ?= verilog
 ORFS_TOP      ?= $(UNIT_NAME)
 # Source files for synthesis: strip UVM/HVL packages and testbench tops that
 # Yosys cannot elaborate (they import uvm_pkg and have relative .svh includes).
-ORFS_HDL_FILES = $(filter-out %_hvl_pkg.sv %_tb.sv,$(VERILOG_HDL_FILES))
+ORFS_HDL_FILES = $(strip $(foreach f,$(VERILOG_HDL_FILES),$(if $(findstring /hvl/,$(f)),,$(if $(filter %_hvl_pkg.sv %_tb.sv,$(f)),,$(f)))))
+# Also keep synthesis include dirs HDL-only. Some unit filelists append HVL/UVM
+# include paths to VERILOG_INCLUDE; passing those into read_slang can pull in
+# verification-only headers and break synthesis parsing.
+ORFS_VERILOG_INCLUDE = $(strip $(foreach inc,$(VERILOG_INCLUDE),$(if $(findstring /hvl/,$(inc)),,$(if $(filter %/hvl,$(inc)),,$(inc)))))
+ORFS_INCLUDE_FLAGS   = $(addprefix -I,$(ORFS_VERILOG_INCLUDE))
 
 # Generic STA defaults. Override STA_SDC with a custom constraints file when
 # the unit needs more than the auto-generated clock or virtual-clock setup.
@@ -795,8 +812,8 @@ synthesize_design:
 			-q \
 			$(if $(filter slang,$(ORFS_FRONTEND)),\
 			-p "plugin -i slang" \
-			-p "read_slang --top $(top) --single-unit -j $(shell nproc) $(ORFS_SLANG_OPTS) $(addprefix -I,$(VERILOG_INCLUDE)) $(ORFS_HDL_FILES)",\
-			-p "read_verilog -sv $(addprefix -I,$(VERILOG_INCLUDE)) $(ORFS_HDL_FILES)") \
+			-p "read_slang --top $(top) --single-unit -j $(shell nproc) $(ORFS_SLANG_OPTS) $(ORFS_INCLUDE_FLAGS) $(ORFS_HDL_FILES)",\
+			-p "read_verilog -sv $(ORFS_INCLUDE_FLAGS) $(ORFS_HDL_FILES)") \
 			-p "hierarchy -check -top $(top)" \
 			$(if $(filter 1,$(ORFS_PRESERVE_MEMORIES)),\
 			-p "synth -top $(top) -flatten -run :fine" \

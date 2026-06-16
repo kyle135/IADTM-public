@@ -51,6 +51,8 @@ module alu_multiply_divide
     // Local Net Declarations.
     //---------------------------------------------------------------------------------------------
     reg  [  D-1:0] DIV_a, DIV_b;
+    wire [  D-1:0] DIV_q;
+    wire [  D-1:0] DIV_r;
     wire [2*D-1:0] DIV_c;
     reg  [  D-1:0] MUL_a, MUL_b;
     wire [2*D-1:0] MUL_c;
@@ -313,6 +315,8 @@ module alu_multiply_divide
         //-------------------------------//--------------------------------------------------------
         .c          ( MUL_c           ));// [O][2N] C for c = a * b operation.
 
+    assign DIV_c = {DIV_r, DIV_q};
+
     fixed_point_divide
     #(  //-------------------------------//--------------------------------------------------------
         // Parameter(s)                  // Description(s)
@@ -323,13 +327,14 @@ module alu_multiply_divide
     (   //-------------------------------//--------------------------------------------------------
         // Arithmetic Inputs             // Direction, Size & Description(s)
         //-------------------------------//--------------------------------------------------------
-        .a          ( DIV_a           ), // [I][N] Operand A for c = a / b operation.
-        .b          ( DIV_b           ), // [I][N] Operand B for c = a / b operation.
+        .dividend   ( DIV_a           ), // [I][N] Operand A for c = a / b operation.
+        .divisor    ( DIV_b           ), // [I][N] Operand B for c = a / b operation.
         .signed_unsigned( signed_unsigned ), // [I][1] Signed indicator
         //-------------------------------//-------------------------------------------------------
         // Arithmetic Outputs            // Direction, Size & Description(s)
         //-------------------------------//-------------------------------------------------------
-        .c          ( DIV_c           )  // [I][2N] Result C for c = a / b operation.
+        .quotient   ( DIV_q           ), // [O][N] Quotient
+        .remainder  ( DIV_r           )  // [O][N] Remainder
     );
 
 endmodule : alu_multiply_divide

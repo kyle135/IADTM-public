@@ -30,6 +30,12 @@ C_FILES := $(call uniq, $(ALL_C_FILES))
 VERILOG_INCLUDE := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
+TB_NAME := mips32_1_tb
+VERILATOR_OUT_DIR := obj_dir
+VERILATOR_BIN_OUT := $(VERILATOR_OUT_DIR)/V$(TB_NAME)
+VERILATOR_INC_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
+VERILATOR_BIN := $(shell command -v verilator 2>/dev/null)
+VERILATOR_HAS_BINARY := $(shell [ -n "$(VERILATOR_BIN)" ] && $(VERILATOR_BIN) --help 2>&1 | grep -q -- --binary && echo 1 || echo 0)
 
 #------------------------------------------------------------------------------
 # Recipes
@@ -52,6 +58,26 @@ clean:
 	-rm -f *.hex
 	-rm -f *.o
 	-rm -f program
+	-rm -rf $(VERILATOR_OUT_DIR)
+
+verilator_compile_for_simulation:
+	@if [ -z "$(VERILATOR_BIN)" ]; then \
+		echo "[verilator] ERROR: verilator not found in PATH" 1>&2; \
+		exit 1; \
+	fi
+	@if [ "$(VERILATOR_HAS_BINARY)" = "1" ]; then \
+		$(VERILATOR_BIN) --binary --sv --timing --top-module $(TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(VERILATOR_INC_FLAGS) $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES); \
+	else \
+		echo "[verilator] INFO: this Verilator does not support --binary; running HDL lint-only compatibility mode"; \
+		$(VERILATOR_BIN) --sv --lint-only --top-module $(TOP_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(VERILATOR_INC_FLAGS) $(VERILOG_HDL_FILES); \
+	fi
+
+verilator_all: verilator_compile_for_simulation
+	@if [ "$(VERILATOR_HAS_BINARY)" = "1" ]; then \
+		$(VERILATOR_BIN_OUT); \
+	else \
+		echo "[verilator] INFO: run skipped (no --binary support in this Verilator version)"; \
+	fi
 
 # Compile MIPS Code
 compile_c_code:
@@ -76,4 +102,4 @@ questa_all: .questa.simulate.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex xilinx_all synthesize_design
+.PHONY: clean compile_c_code program.hex xilinx_all questa_all verilator_compile_for_simulation verilator_all synthesize_design
