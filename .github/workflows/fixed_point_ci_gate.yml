@@ -1,0 +1,26 @@
+name: fixed_point_ci_gate
+
+on:
+  push:
+    paths:
+      - 'iadtm_ip/units/math/fixed_point/**'
+      - '.github/workflows/fixed_point_ci_gate.yml'
+  pull_request:
+    paths:
+      - 'iadtm_ip/units/math/fixed_point/**'
+      - '.github/workflows/fixed_point_ci_gate.yml'
+
+jobs:
+  fixed-point-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+
+      - name: Run fixed-point iVerilog gate
+        run: make -C iadtm_ip/units/math/fixed_point iverilog_all
