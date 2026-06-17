@@ -250,7 +250,7 @@ VERILATOR_UVM_QUESTA_FALLBACK_UNITS ?= logical unary
 # ORFS's env.sh also prepends dependencies/bin/yosys (for python3.11), and
 # that one wins `which yosys` but lacks slang — so we probe the install path
 # explicitly rather than relying on PATH ordering.
-ORFS_ROOT ?= /NAS/tools/openroad/OpenROAD-flow-scripts
+ORFS_ROOT ?=  /NAS/tools/openroad
 export OPENROAD := $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad)
 OPENSTA := $(firstword $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/sta) $(shell which sta 2>/dev/null))
 _ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
