@@ -1,457 +1,553 @@
-# z80
+# z80 — Z80-Compatible CPU
 
-Synthesizable phase-1 Z80-compatible CPU scaffold in SystemVerilog, organized as a modular top-level plus focused helper blocks.
+**Company:** It's All Digital To Me
+**Engineer:** Kyle D. Gilsdorf
+**License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
 
-## Status
+---
 
-- RTL: present and compiling
-- HVL: present (`hvl/z80_tb.sv`)
-- Verification: smoke + multi-program directed regression (Icarus) + software workloads
-- Maturity: phase-1 subset including CB-prefix (rotate/shift/bit), CALL/RET/RST, PUSH/POP, and absolute 16-bit HL load/store via `(nn)`; not full Z80 ISA/timing coverage yet
+The `z80` core is a synthesizable, phase-1 Z80-compatible 8-bit CPU written in
+SystemVerilog, organized as a modular top-level integration plus focused helper blocks
+(decode, control, bus interface, ALU, PC control, register file, writeback). It is a
+multi-cycle FSM microarchitecture that masters a classic Z80 external bus (M1/MREQ/IORQ/
+RD/WR/RFSH strobes over a parameterized address/data bus). Maturity is a phase-1 subset:
+it implements CB-prefix (rotate/shift/bit), `CALL`/`RET`/`RST`, `PUSH`/`POP`, and absolute
+16-bit `HL` load/store via `(nn)`, but is not yet full-ISA or cycle-accurate-timing
+complete.
 
-## Directory Layout
+---
 
-- `hdl/`
-  - `z80_pkg.sv`
-  - `z80.sv`
-  - `z80_instruction_decode.sv`
-  - `z80_control_unit.sv`
-  - `z80_bus_interface.sv`
-  - `z80_alu.sv`
-  - `z80_pc_control.sv`
-  - `z80_register_file.sv`
-  - `z80_writeback_unit.sv`
-- `hvl/`
-  - `z80_tb.sv`
-- `sw/`
-  - `Makefile`
-  - `src/main.c`
-  - `src/branch_load_store.c`
-  - `src/branch_flags.c`
-  - `src/branch_corner_cases.c`
-  - `src/alu_16bit.c`
-  - `src/stack_ops.c`
-  - `src/cb_rotates_shifts.c` — CB-prefix rotate/shift test workload
-  - `src/cb_bit_ops.c` — CB-prefix bit manipulation test workload
-  - `src/subroutines.c` — CALL/RET/RST subroutine test workload
-  - `startup/crt0.s`
-  - `tools/run_sw_regression.sh`
-  - `tools/bin_to_meminit.py`
+## Table of Contents
 
-## Module Reference
+1. [Overview](#1-overview)
+2. [Programmer's Model](#2-programmers-model)
+   - 2.1 [Architectural Registers](#21-architectural-registers)
+   - 2.2 [Status / Flags Register](#22-status--flags-register)
+   - 2.3 [Memory Model & Address Space](#23-memory-model--address-space)
+3. [Architecture](#3-architecture)
+   - 3.1 [Pipeline / Datapath](#31-pipeline--datapath)
+   - 3.2 [Submodule Hierarchy](#32-submodule-hierarchy)
+4. [Module / File Reference](#4-module--file-reference)
+5. [Parameters](#5-parameters)
+6. [External Interface](#6-external-interface)
+   - 6.1 [Clocks and Resets](#61-clocks-and-resets)
+   - 6.2 [Z80 Bus and Control](#62-z80-bus-and-control)
+7. [Instruction Set Coverage](#7-instruction-set-coverage)
+   - 7.1 [Instruction Families](#71-instruction-families)
+   - 7.2 [Per-Mnemonic Detail](#72-per-mnemonic-detail)
+   - 7.3 [Decoded But Not Tested](#73-decoded-but-not-tested)
+   - 7.4 [Notes](#74-notes)
+8. [Verification](#8-verification)
+   - 8.1 [Files / Components](#81-files--components)
+   - 8.2 [Test Cases / Workloads](#82-test-cases--workloads)
+   - 8.3 [How to Run](#83-how-to-run)
+9. [Synthesis Results](#9-synthesis-results)
+   - 9.1 [Flow](#91-flow)
+   - 9.2 [Generic Mapping](#92-generic-mapping)
+   - 9.3 [Mapped Synthesis (sky130hd)](#93-mapped-synthesis-sky130hd)
+10. [Open Items](#10-open-items)
+11. [Revision History](#11-revision-history)
 
-### `z80_pkg.sv`
-Shared constants and typedefs for control state and execution classes.
+---
 
-### `z80.sv`
-Top-level integration shell.
+## 1. Overview
 
-Responsibilities:
-- Exposes Z80-style external bus/control pins
-- Instantiates decode, control, bus, ALU, PC, register file, and writeback units
-- Owns architectural control/context registers (state, PC, IR, prefix, operand latches)
+`z80` is a Z80-compatible 8-bit CPU core. It implements a multi-cycle finite-state-machine
+microarchitecture (one bus transaction per FSM state), not a pipeline: instructions are
+fetched, decoded, executed, and written back across a sequence of states driven by the
+control unit. The core masters a classic Z80 external bus — a parameterized address bus
+(`o_adr`), bidirectional data path (`i_dat`/`o_dat`), and the standard active-low control
+strobes (`o_m1_n`, `o_mreq_n`, `o_iorq_n`, `o_rd_n`, `o_wr_n`, `o_rfsh_n`, `o_halt_n`,
+`o_busak_n`). Address and data widths are parameterized (`A`, `D`; see [§5](#5-parameters)),
+defaulting to the canonical 16-bit address / 8-bit data Z80 shape.
 
-### `z80_instruction_decode.sv`
-Phase-1 decode/classification.
+The implemented ISA is a documented phase-1 subset: the base 8-bit load/store, 8- and
+16-bit arithmetic/logic, jumps/branches, stack/subroutine, and the full CB-prefix
+rotate/shift/bit families. It is **not** yet a complete Z80: the `ED`/`DD`/`FD` prefix
+families, the interrupt/exception model (IM0/IM1/IM2, `IFF1`/`IFF2`, `RETI`/`RETN`), and
+cycle-accurate M-cycle/T-state bus timing are not implemented (see
+[§10 Open Items](#10-open-items)). The software-visible state, ISA coverage, and external
+interface are detailed in [§2](#2-programmers-model), [§7](#7-instruction-set-coverage), and
+[§6](#6-external-interface) respectively.
 
-Outputs:
-- execution class (`o_exec`)
-- register selectors (`o_dst_sel`, `o_src_sel`)
-- operand byte count (`o_op_bytes`)
-- decode next state (`o_next_state`)
+The core is verified by a directed HVL testbench (`hvl/z80_tb.sv`) plus a bare-metal C
+software-image regression. Directed Icarus regression and the software CI gate pass; the
+`main` software image is the one remaining runtime gap (it does not reach HALT within the
+simulation timeout).
 
-### `z80_control_unit.sv`
-Phase-1 sequencing state machine.
+**Last verification result (2026-06-16):** iverilog_all PASS; sw_ci_gate PASS; sw main FAIL (timeout)
 
-Handles:
-- fetch/prefix/decode/execute flow
-- operand-byte fetch states
-- memory/io state transitions
-- HALT exit on interrupt request
+---
 
-### `z80_bus_interface.sv`
-Maps internal state/exec context to external pins:
-- `o_m1_n`, `o_mreq_n`, `o_iorq_n`, `o_rd_n`, `o_wr_n`, `o_rfsh_n`, `o_halt_n`, `o_busak_n`
-- address/data bus source selection by state
+## 2. Programmer's Model
 
-### `z80_alu.sv`
-ALU and flag helper for phase-1 arithmetic/logic operations.
+### 2.1 Architectural Registers
 
-Produces:
+The architectural register/state storage lives in `hdl/z80_register_file.sv`. All state
+resets to `$0000` (the top-level FSM and PC reset to `'0`; see
+[§6 Reset Behaviour](#6-external-interface)).
+
+| Register | Width | Reset | Role |
+|----------|-------|-------|------|
+| `A`    | 8  | `$00`   | Accumulator — primary ALU operand/result. |
+| `F`    | 8  | `$00`   | Flag register (see [§2.2](#22-status--flags-register)). |
+| `B`    | 8  | `$00`   | General-purpose register; high byte of `BC` pair. |
+| `C`    | 8  | `$00`   | General-purpose register; low byte of `BC` pair. |
+| `D`    | 8  | `$00`   | General-purpose register; high byte of `DE` pair. |
+| `E`    | 8  | `$00`   | General-purpose register; low byte of `DE` pair. |
+| `H`    | 8  | `$00`   | General-purpose register; high byte of `HL` pair. |
+| `L`    | 8  | `$00`   | General-purpose register; low byte of `HL` pair. |
+| `I`    | 8  | `$00`   | Interrupt vector register. |
+| `R`    | 8  | `$00`   | Memory-refresh register; incremented by the writeback unit. |
+| `SP`   | 16 | `$0000` | Stack pointer. |
+| `PC`   | 16 | `$0000` | Program counter; reset/boot vector is `$0000`. |
+| `IFF1` | 1  | `0`     | Interrupt-enable flip-flop 1 (interrupt state). |
+| `IFF2` | 1  | `0`     | Interrupt-enable flip-flop 2 (interrupt state). |
+| `IM`   | 2  | `0`     | Interrupt mode register (interrupt state). |
+
+The 8-bit registers `A F B C D E H L` form the four register pairs `AF`, `BC`, `DE`, `HL`;
+`I` and `R` are the interrupt-vector and refresh registers. The interrupt state (`IFF1`,
+`IFF2`, `IM`) is storage-present but the interrupt model behind it is not yet implemented —
+see [OI-R2](#high--interrupt-and-exception-model-not-implemented).
+
+### 2.2 Status / Flags Register
+
+The Z80 flag register `F` carries six architectural flags exposed per-mnemonic in
+[§7](#7-instruction-set-coverage): `S` (sign), `Z` (zero), `H` (half-carry), `P/V`
+(parity/overflow), `N` (add/subtract), and `C` (carry).
+
+```text
+Bit:  7   6   5   4   3   2   1   0
+      S   Z   x   H   x   P/V N   C
+```
+
+Bits 5 and 3 (`x`) are the undocumented "XF"/"YF" copy bits; the implemented flag semantics
+are `S, Z, H, P/V, N, C` as listed per-mnemonic in [§7.2](#72-per-mnemonic-detail).
+
+### 2.3 Memory Model & Address Space
+
+The core presents a flat, byte-addressable memory space over the external Z80 bus. The
+address bus `o_adr` is `A` bits wide (`A = 16` by default → a `$0000`–`$FFFF` 64 KiB space)
+and the data bus is `D` bits wide (`D = 8` by default). Memory and I/O are distinguished by
+the `o_mreq_n` and `o_iorq_n` strobes. There is no MMU or address translation. The reset /
+boot vector is `$0000`: on reset the program counter `r_pc_q` and the FSM state load `'0`,
+so the first instruction fetch is from address `$0000`.
+
+---
+
+## 3. Architecture
+
+`z80` is a multi-cycle, FSM-controlled microarchitecture: there is no instruction pipeline.
+The control unit advances a state machine that issues exactly one external bus transaction
+per state (fetch → operand fetch → execute → memory/writeback), so each instruction takes a
+sequence of cycles rather than one cycle per stage. The datapath is split across focused
+helper modules integrated by the top-level `z80.sv`.
+
+### 3.1 Pipeline / Datapath
+
+The top-level `z80.sv` connects the decode, control, bus, ALU, PC, register file, and
+writeback helpers into a single phase-1 core. The control FSM (in
+`hdl/z80_control_unit.sv`, sequenced by the `r_state_q` register in `z80.sv`) walks states
+such as fetch, operand fetch, execute, and memory access, driving one bus transaction per
+state. Cycles-per-instruction is therefore variable and instruction-dependent. The current
+implementation issues flat 1-cycle memory accesses (one transaction per FSM state) rather
+than cycle-accurate M-cycle/T-state timing — see
+[OI-D1](#medium--bus-and-refresh-timing-not-cycle-accurate).
+
+The principal datapath blocks are:
+
+- **Instruction decode** (`hdl/z80_instruction_decode.sv`) — phase-1 decode/classification.
+- **ALU** (`hdl/z80_alu.sv`) — produces the result byte, updated flags, and writeback intent
+  bits (`o_write_a`, `o_write_flags`) for phase-1 arithmetic/logic operations.
+- **PC control** (`hdl/z80_pc_control.sv`) — PC update helper for control-flow instructions.
+- **Register file** (`hdl/z80_register_file.sv`) — architectural register/state storage (see
+  [§2.1](#21-architectural-registers)).
+- **Writeback unit** (`hdl/z80_writeback_unit.sv`) — centralized writeback policy; applies
+  execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior
+  in one place.
+- **Bus interface** (`hdl/z80_bus_interface.sv`) — drives the external Z80 bus strobes.
+
+### 3.2 Submodule Hierarchy
+
+```mermaid
+graph TD
+  TOP["z80 (z80.sv)"]
+  TOP --> DEC["z80_instruction_decode"]
+  TOP --> CTRL["z80_control_unit"]
+  TOP --> BUS["z80_bus_interface"]
+  TOP --> ALU["z80_alu"]
+  TOP --> PC["z80_pc_control"]
+  TOP --> RF["z80_register_file"]
+  TOP --> WB["z80_writeback_unit"]
+  TOP --> PKG["z80_pkg (shared defs)"]
+```
+
+---
+
+## 4. Module / File Reference
+
+```text
+hdl/
+  z80_pkg.sv
+  z80.sv
+  z80_instruction_decode.sv
+  z80_control_unit.sv
+  z80_bus_interface.sv
+  z80_alu.sv
+  z80_pc_control.sv
+  z80_register_file.sv
+  z80_writeback_unit.sv
+hvl/
+  z80_tb.sv
+sw/
+  Makefile
+  src/main.c
+  src/branch_load_store.c
+  src/branch_flags.c
+  src/branch_corner_cases.c
+  src/alu_16bit.c
+  src/stack_ops.c
+  src/cb_rotates_shifts.c
+  src/cb_bit_ops.c
+  src/subroutines.c
+```
+
+| File | Module | Role | Status |
+|------|--------|------|--------|
+| `hdl/z80.sv`                     | `z80`                     | Top-level CPU integration — connects decode, control, bus, ALU, PC, register file, and writeback helpers into a single phase-1 core. | **Scaffold** |
+| `hdl/z80_pkg.sv`                 | —                         | Shared opcode/field/type definitions.                                  | **Scaffold** |
+| `hdl/z80_instruction_decode.sv`  | `z80_instruction_decode`  | Phase-1 decode/classification.                                        | **Scaffold** |
+| `hdl/z80_control_unit.sv`        | `z80_control_unit`        | Control FSM sequencing fetch/execute/memory states.                   | **Scaffold** |
+| `hdl/z80_bus_interface.sv`       | `z80_bus_interface`       | External Z80 bus strobe generation and bus transactions.             | **Scaffold** |
+| `hdl/z80_alu.sv`                 | `z80_alu`                 | ALU and flag helper for phase-1 arithmetic/logic; produces result byte, updated flags, and writeback intent bits (`o_write_a`, `o_write_flags`). | **Scaffold** |
+| `hdl/z80_pc_control.sv`          | `z80_pc_control`          | PC update helper for control-flow instructions.                      | **Scaffold** |
+| `hdl/z80_register_file.sv`       | `z80_register_file`       | Architectural register/state storage: 8-bit `A F B C D E H L I R`; 16-bit `SP`; interrupt state `IFF1 IFF2 IM`. | **Scaffold** |
+| `hdl/z80_writeback_unit.sv`      | `z80_writeback_unit`      | Centralized writeback policy; applies execute/memory-read outcomes to register-file write ports and keeps `R`-increment behavior in one place. | **Scaffold** |
+| `hvl/z80_tb.sv`                  | `z80_tb`                  | Directed HVL testbench (smoke + multi-program directed regression, SW-image runner). | **Scaffold** |
+
+#### `z80.sv`
+
+Top-level CPU integration. Connects the decode, control, bus, ALU, PC, register file, and
+writeback helpers into a single phase-1 core.
+
+#### `z80_instruction_decode.sv`
+
+Phase-1 decode/classification. Current scope:
+
+- `JP nn`
+- `JR e`
+
+#### `z80_alu.sv`
+
+ALU and flag helper for phase-1 arithmetic/logic operations. Produces:
+
 - result byte
 - updated flags
 - writeback intent bits (`o_write_a`, `o_write_flags`)
 
-### `z80_pc_control.sv`
+#### `z80_pc_control.sv`
+
 PC update helper for control-flow instructions.
 
-Current scope:
-- `JP nn`
-- `JR e`
+#### `z80_register_file.sv`
 
-### `z80_register_file.sv`
 Architectural register/state storage:
+
 - 8-bit: `A F B C D E H L I R`
 - 16-bit: `SP`
 - interrupt state: `IFF1 IFF2 IM`
 
-### `z80_writeback_unit.sv`
-Centralized writeback policy.
+#### `z80_writeback_unit.sv`
 
-Applies execute/memory-read outcomes to register file write ports and keeps `R` increment behavior in one place.
-
-### `z80_tb.sv`
-HVL smoke + directed testbench.
+Centralized writeback policy. Applies execute/memory-read outcomes to register file write
+ports and keeps `R` increment behavior in one place.
 
 ---
 
-## Instruction Set
+## 5. Parameters
 
-Phase-1 subset of the Z80 ISA implemented in this scaffold. Opcodes are in hexadecimal.
+One row per `parameter` in the top module `z80` (`hdl/z80.sv`); defaults match the SV source.
 
-### Notation
-
-| Symbol | Meaning |
-|--------|---------|
-| `r` | Any 8-bit register: B, C, D, E, H, L, or A |
-| `rr` | Any 16-bit register pair: BC, DE, HL, or SP |
-| `n` | Immediate 8-bit value (one byte follows the opcode) |
-| `nn` | Immediate 16-bit address (two bytes follow the opcode, little-endian) |
-| `e` | Signed 8-bit offset (one byte follows the opcode) |
-| `(HL)` | Memory byte at the address held in register pair HL |
-| `(nn)` | Memory byte at absolute 16-bit address nn |
-| **S Z H P/V N C** | Flag columns: Sign, Zero, Half-carry, Parity/Overflow, Subtract, Carry |
-
-A dash (`—`) in the Flags column means the instruction leaves all flags unchanged.
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `A` | `16` | Address bus width in bits. |
+| `D` | `8`  | Data bus width in bits. |
 
 ---
 
-### Misc / Control
+## 6. External Interface
 
-| Mnemonic | Opcode | Operation | Flags |
-|----------|--------|-----------|-------|
-| `NOP` | `00` | No operation; PC advances to the next instruction. | — |
-| `HALT` | `76` | Suspend execution. The CPU repeatedly executes NOPs until an interrupt or reset occurs. | — |
+The top-level interface of `z80` (`hdl/z80.sv`). Port names carry the `i_`/`o_`/`t_` prefix
+exactly as declared, per [`../../../doc/CODING_STANDARDS.md` §3.2](../../../doc/CODING_STANDARDS.md).
+All control strobes are active-low (the `_n` suffix). `Width` uses the parameter range
+expressions from the SV source.
 
----
+### 6.1 Clocks and Resets
 
-### 8-bit Loads
+| Port      | Dir | Width | Description |
+|-----------|-----|-------|-------------|
+| `i_clk`   | in  | 1     | System clock, rising-edge. |
+| `i_rstn`  | in  | 1     | Active-low asynchronous reset. |
 
-| Mnemonic | Opcode | Operation | Flags |
-|----------|--------|-----------|-------|
-| `LD r, r'` | `40`–`7F` (excl. `76`) | Copy the value of source register `r'` into destination register `r`. Encoding: bits [5:3] select destination, bits [2:0] select source. | — |
-| `LD r, n` | `06` `0E` `16` `1E` `26` `2E` `3E` | Load register `r` with the following immediate byte `n`. | — |
-| `LD r, (HL)` | `46` `4E` `56` `5E` `66` `6E` `7E` | Load register `r` from the memory byte at the address held in HL. | — |
-| `LD (HL), r` | `70`–`75`, `77` | Write register `r` to the memory byte at the address held in HL. | — |
-| `LD (HL), n` | `36` | Write immediate byte `n` to the memory byte at the address held in HL. | — |
-| `LD A, (nn)` | `3A` | Load accumulator A from the memory byte at absolute 16-bit address `nn`. | — |
-| `LD (nn), A` | `32` | Write accumulator A to the memory byte at absolute 16-bit address `nn`. | — |
+### 6.2 Z80 Bus and Control
 
----
+| Port        | Dir | Width     | Description |
+|-------------|-----|-----------|-------------|
+| `i_wait_n`  | in  | 1         | Active-low wait request. |
+| `i_int_n`   | in  | 1         | Active-low maskable interrupt request. |
+| `i_nmi_n`   | in  | 1         | Active-low non-maskable interrupt request. |
+| `i_busrq_n` | in  | 1         | Active-low bus request. |
+| `i_dat`     | in  | `[D-1:0]` | Read data bus. |
+| `o_dat`     | out | `[D-1:0]` | Write data bus. |
+| `o_adr`     | out | `[A-1:0]` | Address bus. |
+| `o_m1_n`    | out | 1         | Machine cycle 1 status (active-low). |
+| `o_mreq_n`  | out | 1         | Memory request (active-low). |
+| `o_iorq_n`  | out | 1         | I/O request (active-low). |
+| `o_rd_n`    | out | 1         | Read strobe (active-low). |
+| `o_wr_n`    | out | 1         | Write strobe (active-low). |
+| `o_rfsh_n`  | out | 1         | Refresh strobe (active-low). |
+| `o_halt_n`  | out | 1         | HALT status (active-low). |
+| `o_busak_n` | out | 1         | Bus acknowledge (active-low). |
 
-### 16-bit Loads
-
-| Mnemonic | Opcode | Operation | Flags |
-|----------|--------|-----------|-------|
-| `LD rr, nn` | `01` `11` `21` `31` | Load register pair `rr` (BC, DE, HL, or SP) with the following immediate 16-bit value `nn`. | — |
-| `LD (nn), HL` | `22` | Store HL to absolute 16-bit address `nn` in little-endian order: low byte to `(nn)`, high byte to `(nn+1)`. | — |
-| `LD HL, (nn)` | `2A` | Load HL from absolute 16-bit address `nn` in little-endian order: low byte from `(nn)`, high byte from `(nn+1)`. | — |
-| `LD SP, HL` | `F9` | Copy the value of HL directly into the Stack Pointer. | — |
-
----
-
-### 8-bit Arithmetic
-
-| Mnemonic | Opcode | Operation | Flags affected |
-|----------|--------|-----------|----------------|
-| `ADD A, r` | `80`–`87` (excl. `86`) | Add register `r` to A; result in A. | S Z H P/V N=0 C |
-| `ADD A, (HL)` | `86` | Add the memory byte at (HL) to A; result in A. | S Z H P/V N=0 C |
-| `ADD A, n` | `C6` | Add immediate byte `n` to A; result in A. | S Z H P/V N=0 C |
-| `SUB r` | `90`–`97` (excl. `96`) | Subtract register `r` from A; result in A. | S Z H P/V N=1 C |
-| `SUB (HL)` | `96` | Subtract the memory byte at (HL) from A; result in A. | S Z H P/V N=1 C |
-| `SUB n` | `D6` | Subtract immediate byte `n` from A; result in A. | S Z H P/V N=1 C |
-| `INC r` | `04` `0C` `14` `1C` `24` `2C` `3C` | Increment register `r` by 1. Carry flag is preserved. | S Z H P/V N=0 |
-| `INC (HL)` | `34` | Increment the memory byte at (HL) by 1. Carry flag is preserved. | S Z H P/V N=0 |
-| `DEC r` | `05` `0D` `15` `1D` `25` `2D` `3D` | Decrement register `r` by 1. Carry flag is preserved. | S Z H P/V N=1 |
-| `DEC (HL)` | `35` | Decrement the memory byte at (HL) by 1. Carry flag is preserved. | S Z H P/V N=1 |
+**Reset Behaviour.** Reset is active-low and asynchronous (`i_rstn`). The top-level state
+register is clocked `always_ff @(posedge i_clk, negedge i_rstn)`, matching the coding
+standard's reset sensitivity. On the falling edge of `i_rstn`, the FSM enters its fetch
+state and the program counter `r_pc_q` loads `'0`, so execution begins from the reset/boot
+vector `$0000` (see [§2.3](#23-memory-model--address-space)).
 
 ---
 
-### 8-bit Logic
+## 7. Instruction Set Coverage
 
-| Mnemonic | Opcode | Operation | Flags affected |
-|----------|--------|-----------|----------------|
-| `AND r` | `A0`–`A7` (excl. `A6`) | Bitwise AND of A and `r`; result in A. H is set, N and C are cleared. | S Z H=1 P/V N=0 C=0 |
-| `AND (HL)` | `A6` | Bitwise AND of A and the memory byte at (HL); result in A. | S Z H=1 P/V N=0 C=0 |
-| `AND n` | `E6` | Bitwise AND of A and immediate byte `n`; result in A. | S Z H=1 P/V N=0 C=0 |
-| `XOR r` | `A8`–`AF` (excl. `AE`) | Bitwise XOR of A and `r`; result in A. H, N, and C are cleared. | S Z H=0 P/V N=0 C=0 |
-| `XOR (HL)` | `AE` | Bitwise XOR of A and the memory byte at (HL); result in A. | S Z H=0 P/V N=0 C=0 |
-| `XOR n` | `EE` | Bitwise XOR of A and immediate byte `n`; result in A. | S Z H=0 P/V N=0 C=0 |
-| `OR r` | `B0`–`B7` (excl. `B6`) | Bitwise OR of A and `r`; result in A. H, N, and C are cleared. | S Z H=0 P/V N=0 C=0 |
-| `OR (HL)` | `B6` | Bitwise OR of A and the memory byte at (HL); result in A. | S Z H=0 P/V N=0 C=0 |
-| `OR n` | `F6` | Bitwise OR of A and immediate byte `n`; result in A. | S Z H=0 P/V N=0 C=0 |
-| `CP r` | `B8`–`BF` (excl. `BE`) | Compare A with `r`: flags are set as if `A - r` were computed, but A is not modified. | S Z H P/V N=1 C |
-| `CP (HL)` | `BE` | Compare A with the memory byte at (HL); flags set as for SUB, result discarded. | S Z H P/V N=1 C |
-| `CP n` | `FE` | Compare A with immediate byte `n`; flags set as for SUB, result discarded. | S Z H P/V N=1 C |
+This section separates:
+- **Implemented**: opcode is decoded in `hdl/z80_instruction_decode.sv` and has
+  execute/writeback plumbing.
+- **Tested**: exercised by automated tests that currently pass in this workspace.
+
+Validation run summary (2026-06-16):
+- `make iverilog_all`: **PASS** (directed HVL tests in `hvl/z80_tb.sv`)
+- `make sw_ci_gate`: **PASS** (`cb_rotates_shifts`, `alu_16bit`, `ld_nn_hl_roundtrip`)
+- software-image workloads (`sw/src/*.c`): **PASS** for all listed below except `main`
+- `sw/src/main.c`: **FAIL** in SW-image mode (did not reach HALT within timeout)
+
+### 7.1 Instruction Families
+
+| Family | What it does | Implemented | Tested | Evidence |
+|--------|--------------|-------------|--------|----------|
+| Control | No-op and CPU halt. | Yes | Yes | `NOP`, `HALT` |
+| Load / Store | 8-bit reg/imm/memory loads and stores, 16-bit register-pair and absolute-address loads/stores. | Yes | Yes | `LD r,r'`, `LD r,(HL)`, `LD A,(nn)`, `LD (nn),HL` |
+| 8-bit Arithmetic and Logic | Add/subtract/AND/XOR/OR/compare and 8-bit INC/DEC on register or `(HL)`. | Yes | Yes | `ADD A,r`, `SUB r`, `AND r`, `INC r`, `DEC (HL)` |
+| 16-bit Arithmetic | 16-bit register-pair INC/DEC and `ADD HL,rr`. | Yes | Yes | `INC rr`, `DEC rr`, `ADD HL,rr` |
+| Jumps and Branches | Absolute/relative, conditional, indirect jumps, and `DJNZ`. | Yes | Yes | `JP nn`, `JP (HL)`, `JR cc,e`, `DJNZ e` |
+| Stack and Subroutine | Register-pair push/pop and call/return. | Yes | Yes | `PUSH rr`, `POP rr`, `CALL nn`, `RET` |
+| CB Prefix — Rotate and Shift | Rotate/shift of a register or `(HL)` byte. | Yes | Yes | `RLC`, `RR`, `SLA`, `SRL` |
+| CB Prefix — Bit Operations | Test/clear/set of an addressed bit. | Yes | Yes | `BIT b,r`, `RES b,r`, `SET b,r` |
+| Accumulator Rotates / Restart / Exchange | Single-accumulator rotates, restart vectors, register-pair exchange. | Yes | Indirect | `RLCA`, `RST p`, `EX DE,HL`, `EXX` (see [§7.3](#73-decoded-but-not-tested)) |
+
+### 7.2 Per-Mnemonic Detail
+
+#### Control
+
+| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
+|----------|-----------|-------|--------------|------|--------|----------|
+| `NOP` | — | — | Does nothing for one cycle. | Yes | Yes | `hvl/z80_tb.sv` smoke path |
+| `HALT` | halts CPU until interrupt | — | Stops the CPU until an interrupt occurs. | Yes | Yes | `hvl/z80_tb.sv` smoke path |
+
+#### Load / Store
+
+| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
+|----------|-----------|-------|--------------|------|--------|----------|
+| `LD r,r'` | r ← r' | — | Copies one 8-bit register into another. | Yes | Yes | `hvl/z80_tb.sv` LD matrix program |
+| `LD r,n` | r ← n | — | Loads an 8-bit immediate value into a register. | Yes | Yes | `hvl/z80_tb.sv` directed program |
+| `LD r,(HL)` | r ← mem[HL] | — | Loads the memory byte at (HL) into a register. | Yes | Yes | `hvl/z80_tb.sv` directed program |
+| `LD (HL),r` | mem[HL] ← r | — | Stores a register into the memory byte at (HL). | Yes | Yes | `hvl/z80_tb.sv` directed program |
+| `LD (HL),n` | mem[HL] ← n | — | Stores an immediate into the memory byte at (HL). | Yes | Yes | `hvl/z80_tb.sv` directed program |
+| `LD A,(nn)` | A ← mem[nn] | — | Loads A from a 16-bit absolute address. | Yes | Yes | `hvl/z80_tb.sv` absolute-address program |
+| `LD (nn),A` | mem[nn] ← A | — | Stores A to a 16-bit absolute address. | Yes | Yes | `hvl/z80_tb.sv` absolute-address program |
+| `LD rr,nn` | rr ← nn | — | Loads a 16-bit immediate into a register pair. | Yes | Yes | `hvl/z80_tb.sv` stack setup |
+| `LD SP,HL` | SP ← HL | — | Copies HL into the stack pointer. | Yes | Yes | `hvl/z80_tb.sv` stack setup |
+| `LD (nn),HL` | mem[nn] ← HL | — | Stores HL at a 16-bit absolute address. | Yes | Yes | `sw/src/ld_nn_hl_roundtrip.c` |
+| `LD HL,(nn)` | HL ← mem[nn] | — | Loads HL from a 16-bit absolute address. | Yes | Yes | `sw/src/ld_nn_hl_roundtrip.c` |
+
+#### 8-bit Arithmetic and Logic
+
+| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
+|----------|-----------|-------|--------------|------|--------|----------|
+| `ADD A,r/n/(HL)` | A ← A + r | S,Z,H,P/V,N,C | Adds a register, immediate, or memory byte to A. | Yes | Yes | `hvl/z80_tb.sv` directed ALU program |
+| `SUB r/n/(HL)` | A ← A − r | S,Z,H,P/V,N,C | Subtracts a register, immediate, or memory byte from A. | Yes | Yes | `hvl/z80_tb.sv` directed ALU program |
+| `AND r/n/(HL)` | A ← A & r | S,Z,H,P,N | ANDs A with a register, immediate, or memory byte. | Yes | Yes | `sw/src/branch_flags.c` |
+| `XOR r/n/(HL)` | A ← A ^ r | S,Z,H,P,N | XORs A with a register, immediate, or memory byte. | Yes | Yes | `hvl/z80_tb.sv` directed ALU program |
+| `OR r/n/(HL)` | A ← A \| r | S,Z,H,P,N | ORs A with a register, immediate, or memory byte. | Yes | Yes | `hvl/z80_tb.sv` directed ALU program |
+| `CP r/n/(HL)` | A − r (no store) | S,Z,H,P/V,N,C | Compares A against a register, immediate, or memory byte. | Yes | Yes | `sw/src/branch_flags.c` |
+| `INC r` | r ← r + 1 | S,Z,H,P/V,N | Increments an 8-bit register by one. | Yes | Yes | `hvl/z80_tb.sv` directed program |
+| `DEC r` | r ← r − 1 | S,Z,H,P/V,N | Decrements an 8-bit register by one. | Yes | Yes | `sw/src/branch_corner_cases.c` |
+| `INC (HL)` | mem[HL] ← mem[HL] + 1 | S,Z,H,P/V,N | Increments the memory byte at (HL) by one. | Yes | Yes | `hvl/z80_tb.sv` directed program |
+| `DEC (HL)` | mem[HL] ← mem[HL] − 1 | S,Z,H,P/V,N | Decrements the memory byte at (HL) by one. | Yes | Yes | `hvl/z80_tb.sv` directed program |
+
+#### 16-bit Arithmetic
+
+| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
+|----------|-----------|-------|--------------|------|--------|----------|
+| `INC rr` | rr ← rr + 1 | — | Increments a 16-bit register pair by one. | Yes | Yes | `sw/src/alu_16bit.c` |
+| `DEC rr` | rr ← rr − 1 | — | Decrements a 16-bit register pair by one. | Yes | Yes | `sw/src/alu_16bit.c` |
+| `ADD HL,rr` | HL ← HL + rr | H,N,C | Adds a 16-bit register pair into HL. | Yes | Yes | `sw/src/alu_16bit.c` |
+
+#### Jumps and Branches
+
+| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
+|----------|-----------|-------|--------------|------|--------|----------|
+| `JP nn` | PC ← nn | — | Jumps to a 16-bit absolute address unconditionally. | Yes | Yes | `hvl/z80_tb.sv` |
+| `JP (HL)` | PC ← HL | — | Jumps to the address held in HL. | Yes | Yes | `hvl/z80_tb.sv` JP_HL test |
+| `JP cc,nn` | if cc, PC ← nn | — | Jumps to nn if the specified flag condition is met. | Yes | Yes | `hvl/z80_tb.sv` conditional branch tests |
+| `JR e` | PC ← PC + e | — | Jumps to a signed 8-bit relative offset unconditionally. | Yes | Yes | `sw/src/branch_*.c` |
+| `JR cc,e` | if cc (NZ/Z/C/NC), PC ← PC + e | — | Jumps relative if the flag condition is met. | Yes | Yes | `hvl/z80_tb.sv` conditional branch tests; `sw/src/branch_*.c` |
+| `DJNZ e` | B ← B − 1; if B≠0, PC ← PC + e | — | Decrements B and branches if non-zero. | Yes | Yes | `hvl/z80_tb.sv` DJNZ test |
+
+#### Stack and Subroutine
+
+| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
+|----------|-----------|-------|--------------|------|--------|----------|
+| `PUSH rr` | SP ← SP−2; mem[SP] ← rr | — | Pushes a 16-bit register pair onto the stack. | Yes | Yes | `hvl/z80_tb.sv` stack test; `sw/src/stack_ops.c` |
+| `POP rr` | rr ← mem[SP]; SP ← SP+2 | — | Pops a 16-bit value from the stack into a register pair. | Yes | Yes | `hvl/z80_tb.sv` stack test; `sw/src/stack_ops.c` |
+| `CALL nn` | Push PC; PC ← nn | — | Saves the return address and calls a subroutine. | Yes | Yes | `sw/src/subroutines.c` |
+| `RET` | PC ← Pop | — | Returns from a subroutine by restoring the saved address. | Yes | Yes | `sw/src/subroutines.c` |
+
+#### CB Prefix — Rotate and Shift
+
+| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
+|----------|-----------|-------|--------------|------|--------|----------|
+| `RLC r/(HL)` | C ← [7..0] ← old-bit7 | S,Z,H,P,N,C | Rotates a byte left; old bit 7 goes to carry and bit 0. | Yes | Yes | `sw/src/cb_rotates_shifts.c` |
+| `RRC r/(HL)` | old-bit0 → [7..0] → C | S,Z,H,P,N,C | Rotates a byte right; old bit 0 goes to carry and bit 7. | Yes | Yes | `sw/src/cb_rotates_shifts.c` |
+| `RL r/(HL)` | C ← [7..0] ← old-C | S,Z,H,P,N,C | Rotates a byte left through carry. | Yes | Yes | `sw/src/cb_rotates_shifts.c` |
+| `RR r/(HL)` | old-C → [7..0] → C | S,Z,H,P,N,C | Rotates a byte right through carry. | Yes | Yes | `sw/src/cb_rotates_shifts.c` |
+| `SLA r/(HL)` | C ← [7..0] ← 0 | S,Z,H,P,N,C | Shifts a byte left; zero fills bit 0. | Yes | Yes | `sw/src/cb_rotates_shifts.c` |
+| `SRA r/(HL)` | bit7 → [7..0] → C | S,Z,H,P,N,C | Shifts a byte right; sign bit preserved in bit 7. | Yes | Yes | `sw/src/cb_rotates_shifts.c` |
+| `SRL r/(HL)` | 0 → [7..0] → C | S,Z,H,P,N,C | Shifts a byte right; zero fills bit 7. | Yes | Yes | `sw/src/cb_rotates_shifts.c` |
+
+#### CB Prefix — Bit Operations
+
+| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
+|----------|-----------|-------|--------------|------|--------|----------|
+| `BIT b,r/(HL)` | Z ← ~bit b | Z,H,N | Tests whether bit b of a register or memory byte is zero. | Yes | Yes | `sw/src/cb_bit_ops.c` |
+| `RES b,r/(HL)` | bit b ← 0 | — | Clears bit b in a register or memory byte. | Yes | Yes | `sw/src/cb_bit_ops.c` |
+| `SET b,r/(HL)` | bit b ← 1 | — | Sets bit b in a register or memory byte. | Yes | Yes | `sw/src/cb_bit_ops.c` |
+
+### 7.3 Decoded But Not Tested
+
+Decoded with execute/writeback plumbing, but exercised only inside mixed workloads — no
+dedicated regression (`Tested: Indirect`).
+
+| Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
+|----------|-----------|-------|--------------|------|--------|----------|
+| `RST p` | Push PC; PC ← p | — | Calls a restart vector at a fixed page-zero address. | Yes | Indirect | No dedicated workload; fires in mixed test paths |
+| `RLCA` | A ← (A<<1)\|(A>>7); C ← old-bit7 | H,N,C | Rotates A left; old bit 7 goes to carry and bit 0. | Yes | Indirect | Covered indirectly by mixed workloads |
+| `RRCA` | A ← (A>>1)\|(A<<7); C ← old-bit0 | H,N,C | Rotates A right; old bit 0 goes to carry and bit 7. | Yes | Indirect | Covered indirectly by mixed workloads |
+| `RLA` | C ← A ← old-C | H,N,C | Rotates A left through carry. | Yes | Indirect | Covered indirectly by mixed workloads |
+| `RRA` | old-C → A → C | H,N,C | Rotates A right through carry. | Yes | Indirect | Covered indirectly by mixed workloads |
+| `EX DE,HL` | DE ↔ HL | — | Swaps the DE and HL register pairs. | Yes | Indirect | No dedicated workload |
+| `EXX` | BC/DE/HL ↔ BC'/DE'/HL' | — | Swaps BC, DE, and HL with their shadow register set. | Yes | Indirect | No dedicated workload |
+
+### 7.4 Notes
+
+- The RTL decoder currently enumerates the documented phase-1 instruction families used by
+  the software workloads and directed TB.
+- The software suite currently includes the workloads listed in `sw/src/` (see
+  [§8.2](#82-test-cases--workloads)).
+- See [§10 Open Items](#10-open-items) for tracked incomplete work.
 
 ---
 
-### 16-bit Arithmetic
+## 8. Verification
 
-| Mnemonic | Opcode | Operation | Flags affected |
-|----------|--------|-----------|----------------|
-| `INC rr` | `03` `13` `23` `33` | Increment register pair `rr` (BC, DE, HL, or SP) by 1. No flags are affected. | — |
-| `DEC rr` | `0B` `1B` `2B` `3B` | Decrement register pair `rr` (BC, DE, HL, or SP) by 1. No flags are affected. | — |
-| `ADD HL, rr` | `09` `19` `29` `39` | Add register pair `rr` to HL; 16-bit result in HL. S and Z are preserved; H reflects half-carry at bit 11; N is cleared; C reflects carry out of bit 15. | H N=0 C |
+The Z80 verification flow is split between directed HVL regression (`hvl/z80_tb.sv`, run
+under Icarus Verilog) and a bare-metal C software-image regression that builds program
+images and runs them through the same testbench. There is no UVM environment.
 
----
+[`../NO_HVL.md`](../NO_HVL.md) is **stale** for `z80`: that note explicitly records that `z80` now
+has an HVL smoke testbench at `hvl/z80_tb.sv`, and that the live source of HVL-coverage truth
+is the unit-contract checker (`../../../tools/check_unit_contract.sh`), not `NO_HVL.md`.
 
-### Jumps and Branches
+### 8.1 Files / Components
 
-| Mnemonic | Opcode | Operation | Flags |
-|----------|--------|-----------|-------|
-| `JP nn` | `C3` | Unconditional absolute jump: PC ← `nn`. | — |
-| `JP (HL)` | `E9` | Jump to the address held in HL: PC ← HL. | — |
-| `JR e` | `18` | Unconditional relative jump: PC ← PC + `e` (signed), effective range −126 to +129 from the instruction start. | — |
-| `DJNZ e` | `10` | Decrement B; if B ≠ 0, relative jump by signed offset `e`. Commonly used for counted loops. | — |
-| `JR NZ, e` | `20` | Relative jump by `e` if the Zero flag is **clear** (last result was non-zero). | — |
-| `JR Z, e` | `28` | Relative jump by `e` if the Zero flag is **set** (last result was zero). | — |
-| `JR NC, e` | `30` | Relative jump by `e` if the Carry flag is **clear** (no carry/borrow). | — |
-| `JR C, e` | `38` | Relative jump by `e` if the Carry flag is **set** (carry/borrow occurred). | — |
-| `JP NZ, nn` | `C2` | Absolute jump to `nn` if the Zero flag is clear. | — |
-| `JP Z, nn` | `CA` | Absolute jump to `nn` if the Zero flag is set. | — |
-| `JP NC, nn` | `D2` | Absolute jump to `nn` if the Carry flag is clear. | — |
-| `JP C, nn` | `DA` | Absolute jump to `nn` if the Carry flag is set. | — |
-| `JP PO, nn` | `E2` | Absolute jump to `nn` if P/V indicates odd parity (or no overflow). | — |
-| `JP PE, nn` | `EA` | Absolute jump to `nn` if P/V indicates even parity (or overflow). | — |
-| `JP P, nn` | `F2` | Absolute jump to `nn` if the Sign flag is clear (result was positive). | — |
-| `JP M, nn` | `FA` | Absolute jump to `nn` if the Sign flag is set (result was negative / minus). | — |
+| File | Status | Description |
+|------|--------|-------------|
+| `hvl/z80_tb.sv`            | Scaffold | Directed HVL testbench: smoke path, LD matrix, directed ALU/branch/stack programs, and the `+USE_SW_IMAGE`/`+SW_MEM_INIT` software-image runner. |
+| `sw/Makefile`              | Scaffold | Bare-metal Z80 C build flow (`sdcc`/`sdasz80`/`makebin`) producing `.ihx`/`.bin`/`_mem_init.svh`. |
+| `sw/src/main.c`            | Scaffold | Basic sanity check (NOP, HALT). Does **not** reach HALT within timeout — see [OI-V2](#low--swsrcmainc-does-not-reach-halt). |
+| `sw/src/branch_load_store.c` | Scaffold | 8/16-bit load/store operations. |
+| `sw/src/branch_flags.c`    | Scaffold | Flag update semantics (S, Z, P/V, C). |
+| `sw/src/branch_corner_cases.c` | Scaffold | Boundary conditions and edge cases. |
+| `sw/src/alu_16bit.c`       | Scaffold | 16-bit arithmetic (ADD HL, INC/DEC rr). |
+| `sw/src/stack_ops.c`       | Scaffold | Stack operations (PUSH/POP on all register pairs). |
+| `sw/src/cb_rotates_shifts.c` | Scaffold | CB-prefix rotate/shift (RLC/RRC/RL/RR/SLA/SRA/SRL) on all registers and `(HL)`. |
+| `sw/src/cb_bit_ops.c`      | Scaffold | CB-prefix bit manipulation (BIT/RES/SET) on all bit positions. |
+| `sw/src/subroutines.c`     | Scaffold | CALL/RET/RST subroutine execution with nested calls. |
 
----
+**Toolchain / prerequisites.** [Icarus Verilog](https://github.com/steveicarus/iverilog)
+≥ 11 (`iverilog`, `vvp`); Python ≥ 3.9. The software harness additionally requires `sdcc`,
+`sdasz80`, `makebin`, and `python3`.
 
-### Stack and Subroutines
+The `sw/` folder provides a bare-metal Z80 C build flow to generate software images that
+exercise the implemented ISA in simulation. Build outputs are placed in `sw/out/`
+(`z80_<program>.ihx` Intel HEX, `z80_<program>.bin` raw binary, and
+`z80_<program>_mem_init.svh` memory-assignment include). `sw/out/` is generated collateral
+and is intentionally git-ignored. The generated `*_mem_init.svh` file contains lines like
+`mem[16'h0000] = 8'hXX;` for easy inclusion in HVL memory-preload blocks.
 
-| Mnemonic | Opcode | Operation | Flags |
-|----------|--------|-----------|-------|
-| `PUSH rr` | `C5` `D5` `E5` `F5` | Push register pair `rr` (BC, DE, HL, or AF) onto the stack. SP is decremented by 2; the high byte is written to `(SP-1)`, the low byte to `(SP-2)`. | — |
-| `POP rr` | `C1` `D1` `E1` `F1` | Pop a 16-bit value from the stack into register pair `rr` (BC, DE, HL, or AF). The low byte is read from `(SP)`, the high byte from `(SP+1)`; SP is incremented by 2. | — |
-| `CALL nn` | `CD` | Call subroutine: push the return address (PC of the next instruction) onto the stack, then jump to absolute address `nn`. | — |
-| `RET` | `C9` | Return from subroutine: pop the 16-bit return address from the stack into PC. | — |
-| `RST p` | `C7` `CF` `D7` `DF` `E7` `EF` `F7` `FF` | Restart: push PC and jump to one of eight fixed page-0 addresses (`00h`, `08h`, `10h`, `18h`, `20h`, `28h`, `30h`, `38h`). The target address is encoded in bits [5:3] of the opcode. Used for interrupt vectors and compact system calls. | — |
+### 8.2 Test Cases / Workloads
 
----
+One row per software-image workload run through `hvl/z80_tb.sv` (the directed HVL programs
+inside the testbench are listed by name in the [§7.2](#72-per-mnemonic-detail) Evidence
+columns).
 
-### Rotates — Accumulator (No Prefix)
+| Test | Description | Status |
+|------|-------------|--------|
+| `main`              | Basic sanity check (NOP, HALT). | FAIL (does not reach HALT within timeout) |
+| `branch_load_store` | 8/16-bit load/store operations. | PASS |
+| `branch_flags`      | Flag update semantics (S, Z, P/V, C). | PASS |
+| `branch_corner_cases` | Boundary conditions and edge cases. | PASS |
+| `alu_16bit`         | 16-bit arithmetic (ADD HL, INC/DEC rr). | PASS |
+| `stack_ops`         | Stack operations (PUSH/POP on all register pairs). | PASS |
+| `cb_rotates_shifts` | CB-prefix rotate/shift (RLC/RRC/RL/RR/SLA/SRA/SRL) on all registers and `(HL)`. | PASS |
+| `cb_bit_ops`        | CB-prefix bit manipulation (BIT/RES/SET) on all bit positions. | PASS |
+| `subroutines`       | CALL/RET/RST subroutine execution with nested calls. | PASS |
+| `ld_nn_hl_roundtrip` | `LD (nn),HL` / `LD HL,(nn)` absolute-address roundtrip (CI gate). | PASS |
 
-Single-byte instructions that act directly on A. They only update H, N, and C; S, Z, and P/V are never changed.
+**Current Harness Status.**
 
-| Mnemonic | Opcode | Operation | Flags affected |
-|----------|--------|-----------|----------------|
-| `RLCA` | `07` | Rotate A left circular: bit 7 wraps to bit 0; bit 7 also goes to C. | H=0 N=0 C |
-| `RRCA` | `0F` | Rotate A right circular: bit 0 wraps to bit 7; bit 0 also goes to C. | H=0 N=0 C |
-| `RLA` | `17` | Rotate A left through Carry: bit 7 → C, old C → bit 0. | H=0 N=0 C |
-| `RRA` | `1F` | Rotate A right through Carry: bit 0 → C, old C → bit 7. | H=0 N=0 C |
+- Directed HVL regression is passing for the current checked-in Z80 slice.
+- `make iverilog_all` passes.
+- `make sw_ci_gate` passes for the current software workloads (`cb_rotates_shifts`,
+  `alu_16bit`, `ld_nn_hl_roundtrip`).
+- The `main` software image still does not reach HALT within the timeout and is the
+  remaining runtime gap — tracked as [OI-V2](#low--swsrcmainc-does-not-reach-halt).
+- Keep the Z80 README aligned with the actual `hvl/z80_tb.sv` pass markers and software
+  workload names when coverage grows.
 
----
-
-### CB-Prefix: Rotate, Shift, and Bit Operations
-
-Two-byte instructions (prefix byte `CB` followed by the operation byte). They work on any 8-bit register or on `(HL)` (register encoding `110`).
-
-#### Rotates and Shifts (CB `00`–`3F`)
-
-| Mnemonic | CB opcode | Operation | Flags affected |
-|----------|-----------|-----------|----------------|
-| `RLC r` | `00`–`07` | Rotate `r` left circular: bit 7 → bit 0 and → C. | S Z H=0 P/V N=0 C |
-| `RRC r` | `08`–`0F` | Rotate `r` right circular: bit 0 → bit 7 and → C. | S Z H=0 P/V N=0 C |
-| `RL r` | `10`–`17` | Rotate `r` left through Carry: bit 7 → C, old C → bit 0. | S Z H=0 P/V N=0 C |
-| `RR r` | `18`–`1F` | Rotate `r` right through Carry: bit 0 → C, old C → bit 7. | S Z H=0 P/V N=0 C |
-| `SLA r` | `20`–`27` | Shift `r` left arithmetic: bit 7 → C, bit 0 ← 0. Equivalent to a signed multiply by 2. | S Z H=0 P/V N=0 C |
-| `SRA r` | `28`–`2F` | Shift `r` right arithmetic: bit 0 → C, bit 7 preserved (sign-extends). Equivalent to a signed divide by 2. | S Z H=0 P/V N=0 C |
-| `SRL r` | `38`–`3F` | Shift `r` right logical: bit 0 → C, bit 7 ← 0. Unsigned divide by 2. | S Z H=0 P/V N=0 C |
-
-#### Bit Test / Set / Reset (CB `40`–`FF`)
-
-Bits [5:3] of the CB opcode select the bit position (0–7); bits [2:0] select the register.
-
-| Mnemonic | CB opcode | Operation | Flags affected |
-|----------|-----------|-----------|----------------|
-| `BIT b, r` | `40`–`7F` | Test bit `b` of `r`: Z is set if the bit is 0, cleared if the bit is 1. Register unchanged. | Z H=1 N=0 |
-| `RES b, r` | `80`–`BF` | Reset (clear) bit `b` of `r`; result written back to `r`. | — |
-| `SET b, r` | `C0`–`FF` | Set bit `b` of `r`; result written back to `r`. | — |
-
----
-
-### Register Exchange
-
-| Mnemonic | Opcode | Operation | Flags |
-|----------|--------|-----------|-------|
-| `EX DE, HL` | `EB` | Swap the contents of DE and HL. | — |
-| `EXX` | `D9` | Exchange BC, DE, and HL with their respective shadow registers BC′, DE′, HL′. Useful for saving/restoring register state without using the stack. | — |
-
-Covers:
-- reset fetch behavior
-- prefix chain handling
-- HALT behavior
-- directed phase-1 ALU/immediate/memory flow
-- absolute-address `LD (nn),A` / `LD A,(nn)` flow
-- indirect jump `JP (HL)` control-flow behavior
-- counted branch `DJNZ e` behavior
-- conditional JR/JP branch behavior
-- LD transfer matrix with table-driven `LD r,r'` coverage plus `(HL)` read/write interactions
-
-## Implemented Instruction Subset (Phase-1)
-
-### Control
-- `NOP` (`00`)
-- `HALT` (`76`)
-
-### 8-bit register transfer/load
-- `LD r,r'` (register-to-register forms where both src/dst are CPU registers)
-- `LD r,n` for `A/B/C/D/E/H/L`
-
-### ALU register forms
-- `ADD A,r`
-- `SUB r`
-- `AND r`
-- `XOR r`
-- `OR r`
-- `CP r`
-- `(HL)` source forms: `ADD A,(HL)` (`86`), `SUB (HL)` (`96`), `AND (HL)` (`A6`), `XOR (HL)` (`AE`), `OR (HL)` (`B6`), `CP (HL)` (`BE`)
-
-### ALU immediate forms
-- `ADD A,n` (`C6`)
-- `SUB n` (`D6`)
-- `AND n` (`E6`)
-- `XOR n` (`EE`)
-- `OR n` (`F6`)
-- `CP n` (`FE`)
-
-### INC/DEC
-- `INC r` for `A/B/C/D/E/H/L`
-- `DEC r` for `A/B/C/D/E/H/L`
-- `INC (HL)` (`34`)
-- `DEC (HL)` (`35`)
-
-### Control-flow
-- `JP nn` (`C3`)
-- `JP (HL)` (`E9`)
-- `JR e` (`18`)
-- `DJNZ e` (`10`)
-- `JP cc,nn` (`C2`, `CA`, `D2`, `DA`, `E2`, `EA`, `F2`, `FA`)
-- `JR cc,e` (`20`, `28`, `30`, `38`)
-- `CALL nn` (`CD`)
-- `RET` (`C9`)
-- `RST p` (`C7`, `CF`, `D7`, `DF`, `E7`, `EF`, `F7`, `FF`)
-
-### Memory via HL
-- `LD r,(HL)` (`46`, `4E`, `56`, `5E`, `66`, `6E`, `7E`)
-- `LD (HL),r` (`70`, `71`, `72`, `73`, `74`, `75`, `77`)
-- `LD (HL),n` (`36`)
-
-### Stack operations
-- `PUSH rr` for `BC`, `DE`, `HL`, `AF` (`C5`, `D5`, `E5`, `F5`)
-- `POP rr` for `BC`, `DE`, `HL`, `AF` (`C1`, `D1`, `E1`, `F1`)
-
-### CB-Prefix operations
-- `RLC r`, `RRC r`, `RL r`, `RR r` (rotates: `00`–`1F`)
-- `SLA r`, `SRA r`, `SRL r` (shifts: `20`–`3F`)
-- `BIT b, r`, `RES b, r`, `SET b, r` (bit ops: `40`–`FF`)
-- All operations work on registers `B`–`L` and `(HL)` (register encoding `110`)
-
-### Absolute memory (nn)
-- `LD (nn),A` (`32`)
-- `LD A,(nn)` (`3A`)
-- `LD (nn),HL` (`22`)
-- `LD HL,(nn)` (`2A`)
-
-### Prefix behavior
-- Prefix bytes (`DD`, `FD`, `ED`, `CB`) chain in fetch/decode flow.
-- For phase-1, most prefixed families default to NOP-equivalent decode behavior.
-
-## External Interface Notes
-
-Top-level signal groups in `z80.sv`:
-- Clock/reset: `i_clk`, `i_rstn`
-- Control inputs: `i_wait_n`, `i_int_n`, `i_nmi_n`, `i_busrq_n`
-- Data/address bus: `i_dat`, `o_dat`, `o_adr`
-- Control outputs: `o_m1_n`, `o_mreq_n`, `o_iorq_n`, `o_rd_n`, `o_wr_n`, `o_rfsh_n`, `o_halt_n`, `o_busak_n`
-
-## Simulation Instructions
-
-From repository root (`iadtm_ip`), run:
+### 8.3 How to Run
 
 ```bash
-iverilog -g2012 -o /tmp/z80_tb.vvp \
-  units/cpu/z80/hdl/z80_pkg.sv \
-  units/cpu/z80/hdl/z80_instruction_decode.sv \
-  units/cpu/z80/hdl/z80_control_unit.sv \
-  units/cpu/z80/hdl/z80_bus_interface.sv \
-  units/cpu/z80/hdl/z80_alu.sv \
-  units/cpu/z80/hdl/z80_pc_control.sv \
-  units/cpu/z80/hdl/z80_register_file.sv \
-  units/cpu/z80/hdl/z80_writeback_unit.sv \
-  units/cpu/z80/hdl/z80.sv \
-  units/cpu/z80/hvl/z80_tb.sv
-
-vvp /tmp/z80_tb.vvp
+cd iadtm_ip/units/cpu/z80
+make iverilog_all     # Icarus Verilog directed HVL regression
+make sw_all           # build C software images
+make sw_ci_gate       # software CI gate (cb_rotates_shifts, alu_16bit, ld_nn_hl_roundtrip)
+bash sw/tools/run_sw_regression.sh   # full software-image regression matrix
+make clean
 ```
 
-Expected terminal markers:
-- `[z80_tb] prefix/halt smoke pass`
-- `[z80_tb] ABSOLUTE LD TEST PASS`
-- `[z80_tb] JP_HL TEST PASS`
-- `[z80_tb] DJNZ TEST PASS`
-- `[z80_tb] CONDITIONAL BRANCH TEST PASS`
-- `[z80_tb] LD MATRIX TEST PASS`
-- `[z80_tb] DIRECTED TEST PASS`
+The software-image regression matrix (`bash sw/tools/run_sw_regression.sh`) builds and runs
+the testbench against all configured software programs: `main`, `branch_load_store`,
+`branch_flags`, `branch_corner_cases`, `alu_16bit`, `stack_ops`, `cb_rotates_shifts`,
+`cb_bit_ops`, `subroutines`.
 
-## Software Harness (C)
-
-The `sw/` folder provides a bare-metal Z80 C build flow to generate software
-images you can use to exercise implemented ISA in simulation.
-
-### Toolchain
-
-- `sdcc`
-- `sdasz80`
-- `makebin`
-- `python3`
-
-### Build
-
-From `iadtm_ip/units/cpu/z80`:
+Build targets in detail (from `iadtm_ip/units/cpu/z80`):
 
 ```bash
-make sw_all
+make sw_all           # build software images (or: make -C sw all)
+make sw_all_images    # build all software images
 ```
 
-Or directly:
-
-```bash
-make -C sw all
-```
-
-Build all software images:
-
-```bash
-make sw_all_images
-```
-
-Outputs are placed in `sw/out/`:
-
-- `z80_<program>.ihx` (Intel HEX)
-- `z80_<program>.bin` (raw binary)
-- `z80_<program>_mem_init.svh` (memory assignment include)
-
-`sw/out/` is generated collateral and is intentionally git-ignored.
-
-The generated `*_mem_init.svh` file contains lines like
-`mem[16'h0000] = 8'hXX;` for easy inclusion in HVL memory preload blocks.
-
-### Run testbench with software image
-
-After `make sw_all`, run Icarus directly with plusargs:
+To run the testbench directly against a software image with plusargs (after `make sw_all`):
 
 ```bash
 iverilog -g2012 -o z80_tb.vvp \
@@ -469,47 +565,20 @@ iverilog -g2012 -o z80_tb.vvp \
 vvp z80_tb.vvp +USE_SW_IMAGE +SW_MEM_INIT=sw/out/z80_main_mem_init.svh
 ```
 
-Expected marker:
+Expected pass marker:
 
 - `[z80_tb] SW IMAGE TEST PASS`
 
-### Software Test Workloads
+---
 
-The `sw/src/` directory contains comprehensive test programs:
+## 9. Synthesis Results
 
-- **`main.c`** — Basic sanity check (NOP, HALT)
-- **`branch_load_store.c`** — 8/16-bit load/store operations
-- **`branch_flags.c`** — Flag update semantics (S, Z, P/V, C)
-- **`branch_corner_cases.c`** — Boundary conditions and edge cases
-- **`alu_16bit.c`** — 16-bit arithmetic (ADD HL, INC/DEC rr)
-- **`stack_ops.c`** — Stack operations (PUSH/POP on all register pairs)
-- **`cb_rotates_shifts.c`** — CB-prefix rotate/shift operations (RLC/RRC/RL/RR/SLA/SRA/SRL) on all registers and (HL)
-- **`cb_bit_ops.c`** — CB-prefix bit manipulation (BIT/RES/SET) on all bit positions
-- **`subroutines.c`** — CALL/RET/RST subroutine execution with nested calls
+### 9.1 Flow
 
-### Run software image regression matrix
-
-```bash
-bash sw/tools/run_sw_regression.sh
-```
-
-This builds and runs the testbench against all configured software programs:
-
-- `main`
-- `branch_load_store`
-- `branch_flags`
-- `branch_corner_cases`
-- `alu_16bit`
-- `stack_ops`
-- `cb_rotates_shifts`
-- `cb_bit_ops`
-- `subroutines`
-
-## ORFS Size and Speed (sky130hd)
-
-Measured on 2026-06-15 with ORFS tools rooted at `/NAS/tools/openroad`.
-
-### Synthesis/STA flow used
+The `z80` core is characterized with a hand-rolled yosys (slang front-end) synthesis flow
+plus OpenSTA ideal-clock static timing analysis, using the ORFS sky130hd platform. Measured
+on **2026-06-15** with ORFS tools rooted at `/NAS/tools/openroad`; liberty file
+`sky130_fd_sc_hd__tt_025C_1v80.lib` (corner `tt_025C_1v80`).
 
 From `iadtm_ip/units/cpu/z80`:
 
@@ -548,41 +617,152 @@ EOF
 "$OPENSTA_BIN" z80_sta_openroad.tcl > z80_sta_openroad.log 2>&1
 ```
 
-### Results
-
-- Library: `sky130_fd_sc_hd__tt_025C_1v80.lib`
-- Synthesized cell area: `9096.224 um^2`
-- Sequential area: `3479.5872 um^2` (`38.25%`)
-- Setup worst slack at `10.0 ns` clock: `+6.5802 ns` (MET)
-- Hold worst slack: `+0.44 ns` (MET)
-- Estimated critical path delay: `3.4198 ns`
-- Estimated max frequency from setup slack: `292.41 MHz`
-
 Notes:
 - This is synthesis + ideal-clock STA only (no placement/routing parasitics).
-- Frequency above is an optimistic pre-layout estimate.
+- The frequency figure in [§9.3](#93-mapped-synthesis-sky130hd) is an optimistic pre-layout
+  estimate.
 
-## Open Items
+### 9.2 Generic Mapping
 
-### ISA Coverage
-- Expand remaining base opcode coverage (beyond current ALU, load/store, INC/DEC, and branch subset).
-- Implement full prefixed instruction families (`CB`, `ED`, `DD`, `FD`) with non-NOP behavior.
+A separate technology-independent Yosys-generic mapping run (the `$_DFF_*` / `$_MUX_` /
+latch / inferred-memory regression guard) was **not** run separately for `z80`; the
+characterization above is the mapped (`abc -liberty`) path only.
 
-### Interrupt/Exception Model
-- Complete Z80 interrupt semantics (IM0/IM1/IM2 behavior details).
-- Add proper `EI` delay semantics and `DI`/interrupt mask edge cases.
-- Add `RETI`/`RETN` behavior and `IFF1`/`IFF2` transition coverage.
+| Metric | Value |
+|--------|-------|
+| `Total cells` | _not yet characterized_ |
+| `Flip-flops (`\``$_DFF_PN0_`\``)` | _not yet characterized_ |
+| `Flip-flops (`\``$_DFF_PN1_`\``)` | _not yet characterized_ |
+| `Multiplexers (`\``$_MUX_`\``)` | _not yet characterized_ |
+| `Latches` | _not yet characterized_ |
+| `Inferred memories` | _not yet characterized_ |
+| `` `check` problems reported`` | _not yet characterized_ |
 
-### Timing and Bus Accuracy
-- Improve cycle accuracy versus real Z80 machine-cycle timing.
-- Refine refresh and wait-state interactions under all state transitions.
-- Expand bus request/acknowledge timing validation.
+A dedicated `make yosys-synth` generic pass is the target flow; tracked as
+[OI-D2](#low--generic-mapping-synthesis-pass-not-run).
 
-### Verification
-- Add opcode-level directed regressions and randomized instruction streams.
-- Add prefixed-op focused tests once decode/execute support lands.
-- Add assertions for state machine legality and bus protocol invariants.
+### 9.3 Mapped Synthesis (sky130hd)
 
-### Documentation
-- Keep this README synchronized when opcode support grows.
-- Add per-opcode status table (implemented/tested/pending) once coverage expands.
+From the final post-`abc -liberty` stat block of `z80_orfs_synth.log` plus the OpenSTA
+ideal-clock run. STA rows are included because STA was actually run (OpenSTA, 10 ns clock).
+
+| Metric | Value |
+|--------|-------|
+| `Platform` | `sky130hd` |
+| `Liberty corner` | `sky130_fd_sc_hd__tt_025C_1v80.lib` (`tt_025C_1v80`) |
+| `Total cells` | _not yet characterized_ |
+| `Chip / cell area (µm²)` | `9096.224` (synthesized cell area) |
+| `Sequential area (µm² / %)` | `3479.5872` (`38.25%`) |
+| `sky130_fd_sc_hd__dfrtp_*` (async-reset posedge DFF) | _not yet characterized_ |
+| `sky130_fd_sc_hd__dfxtp_*` (plain posedge DFF) | _not yet characterized_ |
+| `Total FFs` | _not yet characterized_ |
+| `Setup WNS @ 10.0 ns` | `+6.5802 ns` (MET) |
+| `Hold WNS` | `+0.44 ns` (MET) |
+| `Fmax estimate` | `292.41 MHz` (from setup slack; critical-path delay `3.4198 ns`) |
+
+The individual FF cell-type counts and the `Total cells` line were not captured into this
+README from the run; `Total FFs` and per-FF-cell rows are left `_not yet characterized_`
+pending a re-read of `z80_orfs_synth.log` (tracked as
+[OI-D2](#low--generic-mapping-synthesis-pass-not-run)). The sequential-area figure
+(`3479.5872 µm²`, 38.25% of the `9096.224 µm²` synthesized cell area) confirms the register
+file and FSM state dominate sequential resources, as expected for an 8-bit CPU with a
+multi-register architectural state.
+
+---
+
+## 10. Open Items
+
+All known gaps are tracked here. Items are removed when closed and recorded in
+[§11 Revision History](#11-revision-history).
+
+### HIGH — Prefixed Instruction Families Not Yet Implemented
+
+**ID:** OI-R1  **File:** `hdl/z80_instruction_decode.sv`
+
+The `ED`, `DD`, and `FD` prefix families (extended ops, IX-indexed, IY-indexed) are decoded
+as prefix tokens but the indexed addressing and extended mnemonics behind them have no
+execute/writeback plumbing. Any workload using IX, IY, or `ED`-extended instructions will
+silently mis-execute.
+
+- **Recommendation:** Implement `ED` extended ops (16-bit loads, block moves, I/O) and
+  `DD`/`FD` IX/IY index variants as the next phase of ISA expansion.
+
+### HIGH — Interrupt and Exception Model Not Implemented
+
+**ID:** OI-R2  **Scope:** `hdl/z80_control_unit.sv`, `hdl/z80.sv`
+
+The Z80 interrupt modes IM0, IM1, and IM2 are not implemented. The `IFF1`/`IFF2` flip-flops
+are not modeled. `EI`/`DI` decode exists but the one-instruction `EI` delay before masking
+takes effect is not enforced. `RETI` and `RETN` do not restore `IFF1` from `IFF2`.
+
+- **Recommendation:** Add IFF1/IFF2 state to the control unit, implement IM1 (fixed vector
+  `$0038`) as the first interrupt mode, then layer IM0 and IM2 once the basic vector dispatch
+  is working.
+
+### MEDIUM — Bus and Refresh Timing Not Cycle-Accurate
+
+**ID:** OI-D1  **Scope:** `hdl/z80_bus_interface.sv`
+
+The implementation issues one bus transaction per FSM state, giving flat 1-cycle memory
+accesses. The real Z80 uses M-cycle timing with distinct T-states, WAIT insertion, and a
+dedicated refresh cycle (RFSH) after every instruction fetch. Any DRAM or cycle-sensitive
+peripheral will see incorrect timing.
+
+- **Recommendation:** Document the timing simplification clearly in the bus interface module,
+  then assess whether T-state accuracy is required before the next tapeout or FPGA
+  integration milestone.
+
+### MEDIUM — Directed Regression Coverage Is Sparse
+
+**ID:** OI-V1  **Scope:** `hvl/z80_tb.sv`, `sw/src/`
+
+Current regression covers smoke, LD matrix, ALU, CB-prefix rotate/shift/bit, stack,
+subroutine, and branch corner cases via software workloads. No opcode-level directed tests
+exist for the full base ISA (e.g., ADC/SBC with carry, DAA, CPL, NEG, all conditional
+CALL/RET variants), and there are no randomized instruction streams.
+
+- **Recommendation:** Add one directed test per unverified base mnemonic group using the
+  existing `hvl/z80_tb.sv` program-ROM infrastructure, then add a constrained-random
+  generator once the base ISA coverage gap closes.
+
+### LOW — `sw/src/main.c` Does Not Reach HALT
+
+**ID:** OI-V2  **File:** `sw/src/main.c`
+
+The `main.c` workload does not reach the HALT instruction within the simulation timeout. All
+other software workloads pass. The root cause has not been isolated.
+
+- **Recommendation:** Add `$display` trace points to `hvl/z80_tb.sv` to log PC and
+  instruction at each fetch, run `main` with `+TRACE`, and identify the first divergent fetch
+  address.
+
+### LOW — Generic-Mapping Synthesis Pass Not Run
+
+**ID:** OI-D2  **Scope:** `hdl/`
+
+The technology-independent Yosys-generic mapping pass ([§9.2](#92-generic-mapping)) has not
+been run, and the per-FF-cell counts / `Total cells` / `Total FFs` rows in
+[§9.3](#93-mapped-synthesis-sky130hd) were not captured from `z80_orfs_synth.log`. The area
+and STA figures are present, but cell/FF inventories are `_not yet characterized_`.
+
+- **Recommendation:** Run a `make yosys-synth` generic pass and re-read `z80_orfs_synth.log`
+  to populate the §9.2 cell-type table and the §9.3 `Total cells` / `Total FFs` rows; never
+  fabricate the missing counts.
+
+Closed items and the changes that resolved them are recorded in
+[§11 Revision History](#11-revision-history).
+
+---
+
+## 11. Revision History
+
+Newest entries on top. Update each _pending_ / _TBD_ row with the real date and commit
+hash after `git commit`.
+
+| Rev | Date | Commit | Summary | Resolved Issues |
+|-----|------|--------|---------|-----------------|
+| 0.1 | _pending_ | _TBD_ | **Phase-1 Z80 scaffold.** Synthesizable phase-1 Z80-compatible CPU: modular top-level (`hdl/z80.sv`) plus decode, control, bus-interface, ALU, PC-control, register-file, and writeback helpers; directed HVL testbench (`hvl/z80_tb.sv`) and bare-metal C software-image regression (`sw/`); CB-prefix rotate/shift/bit, `CALL`/`RET`/`RST`, `PUSH`/`POP`, and absolute 16-bit `HL` load/store via `(nn)` implemented and tested; sky130hd synthesis + OpenSTA characterization. README reformatted to the CPU README standard. | _n/a_ |
+
+---
+
+It's All Digital To Me © 2026 Kyle D. Gilsdorf — CC BY 4.0
