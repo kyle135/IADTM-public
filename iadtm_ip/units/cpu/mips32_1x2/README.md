@@ -1,57 +1,68 @@
 # mips32_1x2 — Quad-Core MIPS32r2 CPU Complex
 
-**Company:** It's All Digital To Me  
-**Engineer:** Kyle D. Gilsdorf  
+**Company:** It's All Digital To Me
+**Engineer:** Kyle D. Gilsdorf
 **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
 
 ---
 
-# Table of Contents
-
-1. Overview
-2. Current Status
-3. Architectural Goals
-4. Top-Level Architecture
-5. CPU Core Architecture (`mips32_1`)
-   5.1 Pipeline Stages
-   5.2 Implemented Features
-6. MMU Architecture
-   6.1 Design Philosophy
-   6.2 Address Segments
-   6.3 TLB
-   6.4 Current Limitations
-7. CP0 — System Control Coprocessor
-   7.1 Implemented Registers
-   7.2 Architectural Goals
-   7.3 Major Remaining Work
-8. CP1 — Floating Point Unit
-   8.1 Implemented Features
-   8.2 Design Notes
-   8.3 Current Limitations
-9. AHB Architecture
-   9.1 Instruction Bus
-   9.2 Data Bus
-   9.3 Arbitration Policy
-10. Memory Map
-   10.1 Planned Peripheral Layout
-11. SMP Status
-   11.1 Current SMP Limitations
-   11.2 Recommended Bring-Up Strategy
-12. Boot Strategy
-   12.1 Phase 1 — ROM Bring-Up
-   12.2 Phase 2 — MMU Validation
-   12.3 Phase 3 — Minimal Kernel Runtime
-   12.4 Phase 4 — Linux
-13. Known Critical Risks
-14. FPGA Bring-Up Recommendations
-15. Verification Priorities
-16. Build Flow
-17. Long-Term Goals
-18. Project Assessment
+`mips32_1x2` is a synthesizable quad-core MIPS32r2-compatible CPU complex that aggregates
+four `mips32_1` scalar 5-stage in-order pipelines behind shared AHB-Lite instruction and
+data interconnects, a software-managed MMU/TLB, per-core CP0/CP1 coprocessors, and an
+upstream DDR/peripheral fabric. It masters dual AHB-Lite buses (instruction + data) and is
+targeted at FPGA and experimental Linux-capable SoC research. This README is an
+architecture / bring-up-plan document: the individual core is UVM-verified, while
+complex-level integration and bring-up are still in progress.
 
 ---
 
-# 1. Overview
+## Table of Contents
+
+1. [Overview](#1-overview)
+2. [Programmer's Model](#2-programmers-model)
+   - 2.1 [Architectural Registers (per-core state)](#21-architectural-registers-per-core-state)
+   - 2.2 [Memory Model & Address Space](#22-memory-model--address-space)
+3. [Architecture](#3-architecture)
+   - 3.1 [Pipeline / Datapath](#31-pipeline--datapath)
+   - 3.2 [Hazards & Control](#32-hazards--control)
+   - 3.3 [Implemented Core Features](#33-implemented-core-features)
+   - 3.4 [Top-Level Architecture](#34-top-level-architecture)
+   - 3.5 [MMU Architecture](#35-mmu-architecture)
+   - 3.6 [CP0 — System Control Coprocessor](#36-cp0--system-control-coprocessor)
+   - 3.7 [CP1 — Floating Point Unit](#37-cp1--floating-point-unit)
+   - 3.8 [AHB Architecture](#38-ahb-architecture)
+4. [Module / File Reference](#4-module--file-reference)
+5. [Parameters](#5-parameters)
+6. [External Interface](#6-external-interface)
+   - 6.1 [Clocks and Resets](#61-clocks-and-resets)
+   - 6.2 [Instruction AHB Master Group](#62-instruction-ahb-master-group)
+   - 6.3 [Data AHB / Peripheral / DDR Group](#63-data-ahb--peripheral--ddr-group)
+7. [Instruction Set Coverage](#7-instruction-set-coverage)
+   - 7.1 [Instruction Families](#71-instruction-families)
+8. [Verification](#8-verification)
+   - 8.1 [Files / Components](#81-files--components)
+   - 8.2 [Test Cases / Workloads](#82-test-cases--workloads)
+   - 8.3 [How to Run](#83-how-to-run)
+9. [Synthesis Results](#9-synthesis-results)
+   - 9.1 [Flow](#91-flow)
+   - 9.2 [Generic Mapping](#92-generic-mapping)
+   - 9.3 [Mapped Synthesis (sky130hd / Nangate45)](#93-mapped-synthesis-sky130hd--nangate45)
+10. [Bring-Up / Integration Plan](#10-bring-up--integration-plan)
+    - 10.1 [Memory Map](#101-memory-map)
+    - 10.2 [SMP Status](#102-smp-status)
+    - 10.3 [Boot Strategy](#103-boot-strategy)
+    - 10.4 [Exception Flow](#104-exception-flow)
+    - 10.5 [TLB Refill Flow](#105-tlb-refill-flow)
+    - 10.6 [FPGA Bring-Up Recommendations](#106-fpga-bring-up-recommendations)
+    - 10.7 [Verification Priorities](#107-verification-priorities)
+    - 10.8 [Long-Term Goals](#108-long-term-goals)
+11. [Open Items](#11-open-items)
+12. [Revision History](#12-revision-history)
+13. [Project Assessment](#13-project-assessment)
+
+---
+
+## 1. Overview
 
 `mips32_1x2` is a synthesizable quad-core MIPS32r2-compatible CPU complex targeting FPGA and experimental Linux-capable SoC research. The complex integrates four `mips32_1` scalar in-order pipelines, shared AHB-Lite instruction and data interconnects, a software-managed MMU/TLB subsystem, CP0 system control coprocessors, CP1 floating-point units, and an upstream-facing DDR/peripheral architecture.
 
@@ -74,35 +85,6 @@ Single-core Linux bring-up first
 → cache coherency and scalability afterward
 ```
 
----
-
-# 2. Current Status
-
-The following table summarizes the implementation maturity of the major architectural subsystems within the current RTL revision.
-
-The current multicore/SMP support level is summarized below.
-
-| Area | Status |
-|---|---|
-| Scalar pipeline | Functional |
-| MMU/TLB | Implemented |
-| CP0 | Implemented (partial architectural semantics pending) |
-| CP1 | Implemented (single-precision IEEE754 subset) |
-| AHB arbitration | Functional |
-| Multi-core topology | Functional |
-| Boot ROM | Stub only |
-| DDR integration | External |
-| UART integration | Planned upstream |
-| Interrupt controller | Partial |
-| Linux boot | Not attempted |
-| SMP coherency | Not implemented |
-| Complex-level simulation | Not completed |
-| Core-level UVM regression | 288/288 pass |
-
----
-
-# 3. Architectural Goals
-
 The long-term architecture goal is:
 
 ```text
@@ -120,48 +102,87 @@ single-core ROM firmware
 → Linux early printk
 ```
 
+The programmer's model is summarized in [§2](#2-programmers-model), the microarchitecture in
+[§3](#3-architecture), the top-level interface in [§6](#6-external-interface), and the ISA in
+[§7](#7-instruction-set-coverage). Forward-looking bring-up and integration content (memory
+map, boot phases, exception/TLB-refill flows, FPGA bring-up, SMP, long-term goals) lives in
+[§10](#10-bring-up--integration-plan).
+
+**Last verification result (2026-06-16):** core-level 288/288 pass; complex-level sim not yet run
+
+The following table summarizes the implementation maturity of the major architectural subsystems within the current RTL revision. The current multicore/SMP support level is summarized below.
+
+| Area | What it does | Status | Notes |
+|---|---|---|---|
+| Scalar pipeline | Executes one scalar `mips32_1` core with five-stage in-order behavior. | Functional | Core-level UVM regression is passing. |
+| MMU/TLB | Translates virtual addresses and manages software-loaded TLB state. | Implemented | Shared by all cores through the complex wrapper. |
+| CP0 | Provides privileged state, exception control, and TLB management. | Implemented (partial architectural semantics pending) | Exception and interrupt semantics still need completion. |
+| CP1 | Provides single-precision floating-point execution and control. | Implemented (single-precision IEEE754 subset) | Full architectural FP coverage is still incomplete. |
+| AHB arbitration | Arbitrates instruction and data bus access across the four cores. | Functional | Keeps shared interconnect traffic ordered. |
+| Multi-core topology | Aggregates four scalar cores into one SMP-style complex. | Functional | Topology is present; coherency is not. |
+| Boot ROM | Supplies reset/bring-up code for early firmware execution. | Stub only | Intended for ROM bring-up and early console boot. |
+| DDR integration | Connects the complex to external memory. | External | Upstream board / controller dependent. |
+| UART integration | Provides early serial console support. | Planned upstream | Needed for ROM banner and bring-up diagnostics. |
+| Interrupt controller | Collects and routes interrupt sources to the cores. | Partial | Required for timer and peripheral interrupts. |
+| Linux boot | Runs the full OS bring-up path. | Not attempted | Deferred until MMU/exception flow stabilizes. |
+| SMP coherency | Keeps core caches and memory views coherent. | Not implemented | Future cache-coherent SMP work. |
+| Complex-level simulation | Exercises the full quad-core SoC as a system. | Not completed | Top-level integration still under bring-up. |
+| Core-level UVM regression | Validates the core pipeline and architectural behavior. | 288/288 pass | Current checked-in core regression result. |
+
 ---
 
-# 4. Top-Level Architecture
+## 2. Programmer's Model
 
-```text
-                      mips32_1x2
+The software-visible architectural state of `mips32_1x2` is the union of four identical
+`mips32_1` per-core states: a MIPS32r2 general-purpose register file plus the per-core CP0
+control plane and per-core CP1 floating-point state. The CP0 control registers (the
+exception/interrupt/TLB control plane) are documented as an architectural subsystem in
+[§3.6](#36-cp0--system-control-coprocessor); CP1 floating-point state in
+[§3.7](#37-cp1--floating-point-unit).
 
-    ┌──────────────────────────────────────────────┐
-    │                                              │
-    │   4× mips32_1 scalar pipelines               │
-    │                                              │
-    │   Shared instruction AHB arbiter             │
-    │   Shared data AHB arbiter                    │
-    │                                              │
-    │   ahb_decoder                                │
-    │     ├── boot ROM window                      │
-    │     ├── peripheral bus                       │
-    │     └── DDR window                           │
-    │                                              │
-    │   Per-core CP0                               │
-    │   Per-core CP1                               │
-    │                                              │
-    │   Shared software-managed TLB                │
-    │                                              │
-    └──────────────────────────────────────────────┘
-```
+### 2.1 Architectural Registers (per-core state)
+
+Each `mips32_1` core presents a classic MIPS32r2 architectural register set: a `32 × 32-bit`
+general-purpose register file plus the `Hi`/`Lo` multiply/divide accumulators and the program
+counter, supplemented by the CP0 system-control registers and the CP1 floating-point register
+file. The per-core CP0 register set (`Status`, `Cause`, `EPC`, `EntryHi`, `EntryLo0`, `Index`,
+`Random`, `Wired`, `Compare`, `Count`, `EBase`, `CORE_ID`/`CPUNum`) is tabulated in
+[§3.6](#36-cp0--system-control-coprocessor); the CP1 floating-point register file (`FPR`,
+`FCSR`) in [§3.7](#37-cp1--floating-point-unit). For full per-mnemonic GPR ISA detail see the
+referenced `mips32_1` README ([§7](#7-instruction-set-coverage)).
+
+### 2.2 Memory Model & Address Space
+
+The complex masters 32-bit AHB-Lite instruction and data buses. Virtual addressing follows
+the standard MIPS-style segmented virtual-address model; the segment of a virtual address
+selects TLB-translated vs. direct-mapped access and the cache mode (see
+[§3.5](#35-mmu-architecture) for the full segment table). The physical memory map exposed by
+the AHB decoder, and the planned peripheral layout, are documented as plan content in
+[§10.1 Memory Map](#101-memory-map). The reset vector is `0xBFC0_0000` (boot ROM at physical
+`0x1FC0_0000`, reached uncached through `kseg1`); the recommended exception-vector layout is
+in [§10.4 Exception Flow](#104-exception-flow).
 
 ---
 
-# 5. CPU Core Architecture (`mips32_1`)
+## 3. Architecture
 
-Each `mips32_1` core is a scalar 5-stage in-order MIPS32r2-style pipeline.
+`mips32_1x2` is a quad-core complex of scalar 5-stage in-order MIPS32r2-style pipelines
+sharing AHB-Lite interconnects, a software-managed MMU/TLB, and per-core CP0/CP1
+coprocessors. This section documents the microarchitecture as-built; *plan* material
+(memory map, boot strategy, exception/TLB-refill bring-up flows, FPGA bring-up, SMP roadmap)
+lives in [§10](#10-bring-up--integration-plan).
 
-## 5.1 Pipeline Stages
+### 3.1 Pipeline / Datapath
 
-Each `mips32_1` core uses a classic scalar five-stage in-order pipeline.
+Each `mips32_1` core is a scalar 5-stage in-order MIPS32r2-style pipeline. Each core uses a
+classic scalar five-stage in-order pipeline (one instruction in flight per stage; nominally
+one instruction per cycle absent hazards):
 
 ```text
 IF → ID → EX → MEM → WB
 ```
 
-### 5.1.1 Pipeline Block Diagram
+#### 3.1.1 Pipeline Block Diagram
 
 ```mermaid
 flowchart LR
@@ -187,7 +208,18 @@ Floating Point Unit] <--> EX
     IFMMU[I-MMU / TLB] <--> IF
 ```
 
-### 5.1.2 Pipeline Control Points
+#### 3.1.2 Exception Flush Concept
+
+```text
+older instructions       faulting instruction       younger instructions
+      commit        →        capture EPC        →        flushed
+```
+
+The faulting instruction must either complete architecturally or be precisely restartable through `EPC` and `ERET`.
+
+### 3.2 Hazards & Control
+
+The per-stage control points and their bring-up importance:
 
 | Pipeline Point | Function | Bring-Up Importance |
 |---|---|---|
@@ -197,43 +229,55 @@ Floating Point Unit] <--> EX
 | MEM fault detect | Detects address, TLB, load/store, and bus faults. | Required for MMU and Linux paging. |
 | WB commit | Commits architectural register state. | Must be suppressed on killed/flushed instructions. |
 
-### 5.1.3 Exception Flush Concept
-
-```text
-older instructions       faulting instruction       younger instructions
-      commit        →        capture EPC        →        flushed
-```
-
-The faulting instruction must either complete architecturally or be precisely restartable through `EPC` and `ERET`.
-
-## 5.2 Implemented Features
+### 3.3 Implemented Core Features
 
 The table below summarizes the major architectural capabilities currently implemented inside each `mips32_1` processing core.
 
-The CP1 floating-point subsystem currently supports the following architectural features.
+| Feature | What it does | Status |
+|---|---|---|
+| Integer ALU | Performs integer arithmetic and logic on GPR operands. | yes |
+| Branch delay slots | Executes the architectural delay-slot instruction before branch redirection. | yes |
+| Forwarding network | Reuses in-flight results to avoid unnecessary pipeline stalls. | yes |
+| Load-use hazard detection | Detects cases where a just-loaded value is not yet ready. | partial |
+| CP0 interface | Exposes privileged register access and exception control. | yes |
+| CP1 interface | Exposes floating-point register and control access. | yes |
+| MMU translation | Converts virtual addresses to physical addresses through the TLB. | yes |
+| AHB instruction bus | Fetches instructions from the shared memory fabric. | yes |
+| AHB data bus | Reads and writes data memory and peripherals. | yes |
+| Exceptions | Captures synchronous faults and redirects control flow. | partial |
+| Interrupts | Accepts asynchronous interrupt requests from the system. | partial |
+| TLB refill support | Supports software-driven refill handling through CP0. | partial |
 
-| Feature | Status |
-|---|---|
-| Integer ALU | yes |
-| Branch delay slots | yes |
-| Forwarding network | yes |
-| Load-use hazard detection | partial |
-| CP0 interface | yes |
-| CP1 interface | yes |
-| MMU translation | yes |
-| AHB instruction bus | yes |
-| AHB data bus | yes |
-| Exceptions | partial |
-| Interrupts | partial |
-| TLB refill support | partial |
+### 3.4 Top-Level Architecture
 
----
+```text
+                      mips32_1x2
 
-# 6. MMU Architecture
+    ┌──────────────────────────────────────────────┐
+    │                                              │
+    │   4× mips32_1 scalar pipelines               │
+    │                                              │
+    │   Shared instruction AHB arbiter             │
+    │   Shared data AHB arbiter                    │
+    │                                              │
+    │   ahb_decoder                                │
+    │     ├── boot ROM window                      │
+    │     ├── peripheral bus                       │
+    │     └── DDR window                           │
+    │                                              │
+    │   Per-core CP0                               │
+    │   Per-core CP1                               │
+    │                                              │
+    │   Shared software-managed TLB                │
+    │                                              │
+    └──────────────────────────────────────────────┘
+```
+
+### 3.5 MMU Architecture
 
 The MMU implements a software-managed MIPS-style translation architecture.
 
-## 6.1 Design Philosophy
+#### 3.5.1 Design Philosophy
 
 The MMU intentionally avoids hardware page walking.
 
@@ -249,7 +293,7 @@ TLB miss
 
 This matches classic MIPS operating-system expectations and significantly simplifies FPGA implementation.
 
-## 6.2 Address Segments
+#### 3.5.2 Address Segments
 
 The MMU implements a MIPS-style segmented virtual address model. Segment decode determines whether an access is translated through the TLB or directly mapped to physical memory.
 
@@ -263,7 +307,7 @@ The MMU implements the standard MIPS virtual-memory segmentation model shown bel
 | `kseg2` | `0xC000_0000`–`0xDFFF_FFFF` | TLB translated | From TLB entry | Kernel only | Kernel mapped virtual region. Useful for vmalloc-style mappings, device mappings, and high kernel virtual memory. |
 | `kseg3` | `0xE000_0000`–`0xFFFF_FFFF` | TLB translated | From TLB entry | Kernel only | Kernel mapped region often reserved for privileged/debug mappings depending on the operating-system port. |
 
-### 6.2.1 Direct-Mapped Translation
+##### 3.5.2.1 Direct-Mapped Translation
 
 For early bring-up, `kseg1` is the most important segment because it bypasses the TLB and caches.
 
@@ -285,7 +329,7 @@ kseg1 VA 0xA000_0000 → PA 0x0000_0000
 
 This lets firmware run before page tables, TLB entries, and exception handlers are fully validated.
 
-### 6.2.2 TLB-Translated Regions
+##### 3.5.2.2 TLB-Translated Regions
 
 The following segments require a valid TLB entry:
 
@@ -314,7 +358,7 @@ TLB modified
 
 These faults must be converted into precise CP0 exceptions before Linux can rely on the MMU.
 
-### 6.2.3 Bring-Up Recommendation
+##### 3.5.2.3 Bring-Up Recommendation
 
 Initial software should avoid translated addresses until exception entry and `ERET` are known-good.
 
@@ -330,7 +374,7 @@ Recommended sequence:
 7. Move toward normal mapped kernel execution
 ```
 
-## 6.3 TLB
+#### 3.5.3 TLB
 
 The Translation Lookaside Buffer is a small, fully-associative, software-managed structure used to translate virtual pages into physical frames. It is shared by instruction and data translation paths through the MMU control interface.
 
@@ -348,7 +392,7 @@ The current TLB implementation parameters are summarized below.
 | Cacheability / `N` bit | partial | Encodes whether a mapping should be treated as cacheable or non-cacheable. Full cache behavior is future work. |
 | EntryLo1 support | not yet | Current implementation uses a simplified single-page mapping model rather than paired even/odd pages. |
 
-### 6.3.1 TLB Entry Model
+##### 3.5.3.1 TLB Entry Model
 
 A conceptual TLB entry contains:
 
@@ -362,7 +406,7 @@ A conceptual TLB entry contains:
 | `D` | Dirty/write-enable bit. | Required to distinguish read-only and writable mappings. |
 | `N` | Non-cacheable/cache-control bit. | Important for MMIO, UART, timer, and uncached device mappings. |
 
-### 6.3.2 Lookup Behavior
+##### 3.5.3.2 Lookup Behavior
 
 The lookup key is:
 
@@ -388,7 +432,7 @@ D == 1
 
 If `D == 0`, the MMU should raise a TLB modified exception.
 
-### 6.3.3 Fault Behavior
+##### 3.5.3.3 Fault Behavior
 
 | Condition | Fault Type | Expected CP0 Side Effects |
 |---|---|---|
@@ -398,7 +442,7 @@ If `D == 0`, the MMU should raise a TLB modified exception.
 
 The MMU should not permanently halt the CPU on these faults. The fault must become a precise architectural exception handled through CP0.
 
-### 6.3.4 CP0 TLB Operations
+##### 3.5.3.4 CP0 TLB Operations
 
 The CP0/TLB interface should support the following operations:
 
@@ -409,7 +453,7 @@ The CP0/TLB interface should support the following operations:
 | `TLBWI` | Write indexed TLB entry. | Writes CP0 `EntryHi`/`EntryLo0` into entry selected by `Index`. |
 | `TLBWR` | Write random TLB entry. | Writes CP0 state into entry selected by `Random`, respecting `Wired`. |
 
-### 6.3.5 Recommended Early Wired Entries
+##### 3.5.3.5 Recommended Early Wired Entries
 
 For early bring-up, reserve several wired entries for deterministic mappings:
 
@@ -422,7 +466,7 @@ For early bring-up, reserve several wired entries for deterministic mappings:
 
 This avoids random replacement during the earliest and most fragile stage of firmware execution.
 
-### 6.3.6 Linux Bring-Up Notes
+##### 3.5.3.6 Linux Bring-Up Notes
 
 A 16-entry TLB is enough to begin Linux experiments, but refill pressure will be high. Early Linux bring-up should use:
 
@@ -436,20 +480,18 @@ wired kernel/device mappings
 
 Performance optimization should wait until correctness of TLB refill, exception restart, and interrupt handling is proven.
 
-## 6.4 Current Limitations
+#### 3.5.4 Current Limitations
 
 - No dual-page EntryLo0/EntryLo1 pairing
 - No cache implementation yet
 - No hardware refill walker
 - TLB exception orchestration incomplete
 
----
-
-# 7. CP0 — System Control Coprocessor
+### 3.6 CP0 — System Control Coprocessor
 
 The CP0 subsystem implements the architectural control state required for privilege management, exceptions, interrupts, and TLB management.
 
-## 7.1 Implemented Registers
+#### 3.6.1 Implemented Control Registers
 
 The following CP0 architectural registers are currently implemented or partially implemented. These registers form the control plane for exceptions, interrupts, virtual memory, and operating-system privilege management.
 
@@ -468,7 +510,12 @@ The following CP0 architectural registers are currently implemented or partially
 | `EBase` | yes | Exception base register. Provides the base address for vectored exceptions and includes CPU number support. | Required for exception-vector relocation and SMP CPU identification. |
 | `CORE_ID` / `CPUNum` | yes | Per-core identity value exposed through CP0 state. | Required for multicore boot, secondary-core identification, and future SMP initialization. |
 
-## 7.2 Architectural Goals
+The above mirrors the unit standard's `Bits | Name | Access | Reset | Description` register
+discipline at the architectural-register granularity available today; per-field bit layouts
+(`Status.EXL`, `Cause.BD`, `Cause.ExcCode`, etc.) are exercised through the exception flow in
+[§10.4](#104-exception-flow).
+
+#### 3.6.2 Architectural Goals
 
 The CP0 implementation targets compatibility with:
 
@@ -483,9 +530,9 @@ with particular focus on:
 - SMP-capable CPU numbering
 - interrupt masking and dispatch
 
-## 7.3 Major Remaining Work
+#### 3.6.3 Major Remaining Work
 
-### Exception Engine
+##### Exception Engine
 
 Still required:
 
@@ -499,7 +546,7 @@ nested exception behavior
 ERET flow
 ```
 
-### Timer Interrupt
+##### Timer Interrupt
 
 Still required:
 
@@ -510,13 +557,11 @@ Cause.TI behavior
 interrupt assertion
 ```
 
----
+### 3.7 CP1 — Floating Point Unit
 
-# 8. CP1 — Floating Point Unit
+Each core instantiates a CP1 floating-point coprocessor implementing a single-precision IEEE754-oriented execution model. The CP1 floating-point subsystem currently supports the following architectural features.
 
-Each core instantiates a CP1 floating-point coprocessor implementing a single-precision IEEE754-oriented execution model.
-
-## 8.1 Implemented Features
+#### 3.7.1 Implemented Features
 
 | Feature | Status |
 |---|---|
@@ -530,7 +575,7 @@ Each core instantiates a CP1 floating-point coprocessor implementing a single-pr
 | Compare instructions | partial |
 | Condition codes | partial |
 
-## 8.2 Design Notes
+#### 3.7.2 Design Notes
 
 Current implementation prioritizes:
 
@@ -549,7 +594,7 @@ Future revisions may pipeline:
 - rounding
 - denormal handling
 
-## 8.3 Current Limitations
+#### 3.7.3 Current Limitations
 
 The following limitations currently affect floating-point architectural compatibility and Linux-readiness.
 
@@ -560,13 +605,11 @@ The following limitations currently affect floating-point architectural compatib
 | Software-managed interlocks | compiler sensitivity |
 | Incomplete NaN handling | libm risk |
 
----
-
-# 9. AHB Architecture
+### 3.8 AHB Architecture
 
 The complex uses AHB-Lite style buses internally. Each core exposes separate instruction and data AHB master interfaces. The quad-core wrapper arbitrates these into shared upstream ports.
 
-## 9.0 AHB Arbitration Topology Diagram
+#### 3.8.1 AHB Arbitration Topology Diagram
 
 ```mermaid
 flowchart LR
@@ -605,7 +648,7 @@ Round-robin N=4]
     SYSARB --> MEM[MIG / DDR controller]
 ```
 
-## 9.0.1 Transaction Ownership
+#### 3.8.2 Transaction Ownership
 
 | Path | Owner | Notes |
 |---|---|---|
@@ -615,7 +658,7 @@ Round-robin N=4]
 | Decoder `p_*` | Data transaction targeting peripheral window | Used for UART, timer, interrupt controller, mailbox, and spinlock blocks. |
 | Decoder `d_*` | Data transaction targeting DDR window | Used for RAM and kernel/userspace memory. |
 
-## 9.1 Instruction Bus
+#### 3.8.3 Instruction Bus
 
 ```text
 4 instruction masters
@@ -623,7 +666,7 @@ Round-robin N=4]
  → upstream DDR path
 ```
 
-## 9.2 Data Bus
+#### 3.8.4 Data Bus
 
 ```text
 4 data masters
@@ -634,7 +677,7 @@ Round-robin N=4]
      └── DDR
 ```
 
-## 9.3 Arbitration Policy
+#### 3.8.5 Arbitration Policy
 
 Round-robin arbitration with backpressure:
 
@@ -646,7 +689,235 @@ No burst optimization is currently implemented.
 
 ---
 
-# 10. Memory Map
+## 4. Module / File Reference
+
+The module/file inventory of the `mips32_1x2` complex is _not yet characterized_ in this
+README: the original architecture document does not enumerate the constituent `.sv` /
+`.svh` files. The complex is built from four `mips32_1` core instances plus the shared
+arbiters and AHB decoder named throughout [§3.8](#38-ahb-architecture).
+
+| File | Module | Role | Status |
+|------|--------|------|--------|
+| _not yet characterized_ | `mips32_1x2` | Top-level quad-core complex integration | **WIP** |
+| _not yet characterized_ | `mips32_1` (×4) | Scalar 5-stage in-order core instance | **Complete** (core-level) |
+| _not yet characterized_ | instruction AHB arbiter | Round-robin (N=4) instruction-fetch arbitration | **WIP** |
+| _not yet characterized_ | data AHB arbiter | Round-robin (N=4) data-bus arbitration | **WIP** |
+| _not yet characterized_ | `ahb_decoder` | Boot ROM / peripheral / DDR window decode | **WIP** |
+
+See [§11 OI-D1](#11-open-items) for the tracked file-enumeration gap.
+
+---
+
+## 5. Parameters
+
+The top-level `mips32_1x2` complex parameterizes its constituent cores by a per-instance
+core identity. The per-instance override convention is: each `mips32_1` instance is
+instantiated with a distinct `CORE_ID(ci)` value (`ci` = `0..3`), which propagates into that
+core's CP0 `CORE_ID` / `CPUNum` / `EBase` CPU-number fields used for multicore boot and SMP
+CPU identification (see [§3.6](#36-cp0--system-control-coprocessor)). The remaining top-level
+parameter set (bus widths, TLB entry count, arbiter `N`) is _not yet characterized_ in this
+README; the values stated in [§3](#3-architecture) prose (e.g. 16 TLB entries, round-robin
+`N=4`) are the as-described defaults.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `CORE_ID(ci)` | `0..3` (per instance) | Per-core identity override; drives CP0 `CORE_ID`/`CPUNum`/`EBase` CPU-number fields. |
+| _not yet characterized_ | _not yet characterized_ | Remaining top-level parameters (bus widths, TLB depth, arbiter N) not enumerated in source doc; see [§11 OI-D1](#11-open-items). |
+
+---
+
+## 6. External Interface
+
+The `mips32_1x2` top-level interface masters dual AHB-Lite buses upstream (an arbitrated
+instruction port and an arbitrated data port that fans out through the AHB decoder to boot
+ROM, peripheral, and DDR windows). Port-direction prefixes follow
+[`CODING_STANDARDS.md` §3.2](../../../doc/CODING_STANDARDS.md): inputs `i_`, outputs `o_`,
+bidirectional `t_`. The exact port-level signal table is _not yet characterized_ in the
+source architecture document; the signal *groups* below are reconstructed from
+[§3.8](#38-ahb-architecture) and tracked in [§11 OI-D1](#11-open-items).
+
+### 6.1 Clocks and Resets
+
+| Port | Dir | Width | Description |
+|------|-----|-------|-------------|
+| _not yet characterized_ | in | 1 | System clock (`cpu_clk` domain). |
+| _not yet characterized_ | in | 1 | Active-low asynchronous reset. |
+
+Clock-domain crossing between `cpu_clk`, `mig_ui_clk`, and `pcie_user_clk` is handled
+externally; no CDC logic exists inside `mips32_1x2` (see [§11 OI-R5](#11-open-items)).
+
+### 6.2 Instruction AHB Master Group
+
+The upstream instruction port (`i_*`) is the round-robin instruction-arbiter winner; it
+exits the complex and is expected to reach DDR or boot memory upstream (see
+[§3.8.2](#382-transaction-ownership)).
+
+| Port | Dir | Width | Description |
+|------|-----|-------|-------------|
+| _not yet characterized_ | out | _not yet characterized_ | Upstream `i_*` AHB-Lite instruction master (arbitrated). |
+
+### 6.3 Data AHB / Peripheral / DDR Group
+
+The data path is arbitrated round-robin, then split by the AHB decoder into the boot ROM
+window, the peripheral port (`p_*`), and the DDR port (`d_*`).
+
+| Port | Dir | Width | Description |
+|------|-----|-------|-------------|
+| _not yet characterized_ | out | _not yet characterized_ | `p_*` AHB-Lite peripheral port (UART, timer, interrupt controller, mailbox, spinlock). |
+| _not yet characterized_ | out | _not yet characterized_ | `d_*` AHB-Lite DDR port (RAM, kernel/userspace memory). |
+
+**Reset Behaviour.** Reset is active-low and asynchronous, sampled per the coding standard
+(`@(posedge i_clk, negedge i_rstn)`). On reset, each core's program counter is set to the
+MIPS reset vector `0xBFC0_0000` (boot ROM at physical `0x1FC0_0000`, fetched uncached through
+`kseg1`). Exact reset polarity/sensitivity at the top-level port boundary is _not yet
+characterized_ pending the port-table enumeration in [§11 OI-D1](#11-open-items).
+
+---
+
+## 7. Instruction Set Coverage
+
+This section separates:
+- **Implemented**: decoded and wired into execute/writeback paths in RTL.
+- **Tested**: confirmed by automation that currently runs clean in this workspace.
+
+Each core is a MIPS32r2-style scalar pipeline; the per-mnemonic ISA-coverage tables are owned
+by the `mips32_1` core README and are not duplicated here. The complex inherits its
+integer/coprocessor ISA coverage from that document — see the `mips32_1` README §7 for the
+authoritative Implemented/Tested/Evidence family and per-mnemonic tables. The
+floating-point (CP1) subset implemented per-core is summarized in
+[§3.7.1](#371-implemented-features); the integer/CP0 capability summary is in
+[§3.3](#33-implemented-core-features).
+
+Validation run summary (2026-06-16):
+- core-level UVM regression: **PASS** (`288/288 pass` — current checked-in core result)
+- complex-level (top-level quad-core) simulation: **BLOCKED** (not yet run; top-level integration under bring-up)
+
+### 7.1 Instruction Families
+
+| Family | What it does | Implemented | Tested | Evidence |
+|--------|--------------|-------------|--------|----------|
+| Integer / coprocessor ISA (per `mips32_1`) | Full MIPS32r2-style integer + CP0/CP1 instruction set as decoded by each core. | Yes (per core) | Yes (core-level) | `mips32_1` README §7; core-level UVM 288/288 pass. |
+| Floating point (CP1, single-precision) | `MFC1`/`MTC1`, `ADD.S`, `SUB.S`, `MUL.S`, `DIV.S`; compares/condition codes partial. | Partial (single-precision subset) | Indirect | [§3.7.1](#371-implemented-features) feature table; combinational FP datapaths. |
+| TLB / CP0 operations | `TLBP`, `TLBR`, `TLBWI`, `TLBWR`, `ERET` and CP0 move ops. | Partial | No | [§3.5.3.4](#3534-cp0-tlb-operations); exception orchestration incomplete. |
+
+See [§11 Open Items](#11-open-items) for tracked incomplete work.
+
+---
+
+## 8. Verification
+
+Core-level verification uses the `mips32_1` UVM environment (288/288 pass). Complex-level
+(top-level quad-core SoC) simulation has not yet been run — top-level integration is still
+under bring-up. The dedicated complex-level testbench/harness is _not yet characterized_ in
+this README; see [§11 OI-V1](#11-open-items).
+
+### 8.1 Files / Components
+
+| File | Status | Description |
+|------|--------|-------------|
+| `mips32_1` UVM environment | **Complete** | Core-level UVM regression (owned by the `mips32_1` core); current result 288/288 pass. |
+| _not yet characterized_ | **Scaffold** | Complex-level (quad-core SoC) testbench / harness; not yet built (see [§11 OI-V1](#11-open-items)). |
+
+### 8.2 Test Cases / Workloads
+
+| Test | Description | Status |
+|------|-------------|--------|
+| Core-level UVM regression | Validates the `mips32_1` core pipeline and architectural behavior. | 288/288 pass |
+| Complex-level system simulation | Exercises the full quad-core SoC as a system. | Not completed (top-level integration under bring-up) |
+
+### 8.3 How to Run
+
+```bash
+cd iadtm_ip/units/cpu/mips32_1x2
+# Core-level UVM regression is run from the mips32_1 core directory;
+# complex-level make targets are not yet characterized (see §11 OI-V1).
+```
+
+Core-level expected pass marker (from the `mips32_1` UVM flow):
+`Total=288 Pass=288 Fail=0 — UVM_ERROR=0`. The complex-level runner, make targets, and
+expected pass marker are _not yet characterized_ pending the complex-level testbench
+([§11 OI-V1](#11-open-items)).
+
+---
+
+## 9. Synthesis Results
+
+Synthesis of the `mips32_1x2` complex has **not yet been characterized**. Only a hand-rolled
+`run_synth.sh` flow exists today; no cell counts, area, flip-flop counts, Fmax, or STA slack
+have been measured for this complex. Per the never-fabricate rule, every metric below is the
+explicit `_not yet characterized_` placeholder rather than a guessed number; the gap is
+tracked as [§11 OI-D2](#11-open-items).
+
+### 9.1 Flow
+
+Current synthesis flow:
+
+```text
+sv2v
+ → Verilog 2005 flattening
+ → Yosys synthesis
+ → JSON/netlist generation
+```
+
+Commands:
+
+```bash
+cd syn
+bash run_synth.sh
+```
+
+The technology-independent (`make yosys-synth`-equivalent) and ORFS/sky130hd
+(`make orfs_synth`-equivalent) regression-guard paths described by the unit/CPU standards are
+not yet wired for this complex; tool versions, liberty/platform, and measurement date are
+_not yet characterized_.
+
+| Path | Make target / script | Source flow | Stat block to read |
+|------|----------------------|-------------|--------------------|
+| Generic | _not yet characterized_ | sv2v → Yosys (technology-independent `synth`) via `run_synth.sh` | _not yet characterized_ |
+| ORFS | _not yet characterized_ | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib` | _not yet characterized_ |
+
+### 9.2 Generic Mapping
+
+| Row label | mips32_1x2 (complex) |
+|-----------|----------------------|
+| `Total cells` | _not yet characterized_ |
+| Flip-flops (`$_DFF_PN0_`) | _not yet characterized_ |
+| Flip-flops (`$_DFF_PN1_`) | _not yet characterized_ |
+| Multiplexers (`$_MUX_`) | _not yet characterized_ |
+| `Latches` | _not yet characterized_ |
+| `Inferred memories` | _not yet characterized_ |
+| `check` problems reported | _not yet characterized_ |
+
+No technology-independent stat block has been captured for the complex; see
+[§11 OI-D2](#11-open-items).
+
+### 9.3 Mapped Synthesis (sky130hd / Nangate45)
+
+| Row label | mips32_1x2 (complex) |
+|-----------|----------------------|
+| `Platform` | _not yet characterized_ |
+| `Liberty corner` | _not yet characterized_ |
+| `Total cells` | _not yet characterized_ |
+| `Chip / cell area (µm²)` | _not yet characterized_ |
+| `Sequential area (µm² / %)` | _not yet characterized_ |
+| `sky130_fd_sc_hd__dfrtp_*` | _not yet characterized_ |
+| `sky130_fd_sc_hd__dfxtp_*` | _not yet characterized_ |
+| `Total FFs` | _not yet characterized_ |
+
+No mapped (post-`abc -liberty`) stat block and no STA run exist for the complex; Setup WNS,
+Hold WNS, and Fmax are therefore omitted (STA not run). All metrics resolve via the live
+`*synth.log` / STA log once the flow is run — tracked as [§11 OI-D2](#11-open-items).
+
+---
+
+## 10. Bring-Up / Integration Plan
+
+This section collects all *plan* (not as-built) content for the complex: the planned physical
+memory map, SMP roadmap, boot phases, exception/TLB-refill bring-up flows, FPGA bring-up
+recommendations, verification priorities, and long-term goals. Tables here describe
+*recommended/planned* state and must not be read as as-built register maps.
+
+### 10.1 Memory Map
 
 The current physical memory map exposed by the AHB decoder is shown below.
 
@@ -656,7 +927,7 @@ The current physical memory map exposed by the AHB decoder is shown below.
 | 0x8000_0000 | DDR / RAM |
 | 0x1000_0000 | Peripherals |
 
-## 10.1 Planned Peripheral Layout
+#### 10.1.1 Planned Peripheral Layout
 
 The following peripheral allocations are planned for the low-speed peripheral bus.
 
@@ -667,13 +938,11 @@ The following peripheral allocations are planned for the low-speed peripheral bu
 | 0x1000_2000 | Mailbox / Spinlock |
 | 0x1000_3000 | Interrupt controller |
 
----
-
-# 11. SMP Status
+### 10.2 SMP Status
 
 The architecture is physically multicore but not yet architecturally coherent.
 
-## 11.1 Current SMP Limitations
+#### 10.2.1 Current SMP Limitations
 
 | Area | Status |
 |---|---|
@@ -685,7 +954,7 @@ The architecture is physically multicore but not yet architecturally coherent.
 | Spinlock hardware | no |
 | Memory ordering model | incomplete |
 
-## 11.2 Recommended Bring-Up Strategy
+#### 10.2.2 Recommended Bring-Up Strategy
 
 ```text
 single-core Linux first
@@ -694,11 +963,9 @@ single-core Linux first
 → coherency later
 ```
 
----
+### 10.3 Boot Strategy
 
-# 12. Boot Strategy
-
-## Full Bring-Up Flow
+#### 10.3.1 Full Bring-Up Flow
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
@@ -764,9 +1031,9 @@ single-core Linux first
 │  - scheduler init                                            │
 │  - initramfs                                                  │
 └─────────────────────────────────────────────────────────────┘
+```
 
-
-## 12.1 Phase 1 — ROM Bring-Up
+#### 10.3.2 Phase 1 — ROM Bring-Up
 
 ```text
 Reset
@@ -775,7 +1042,7 @@ Reset
  → exception vectors
 ```
 
-## 12.2 Phase 2 — MMU Validation
+#### 10.3.3 Phase 2 — MMU Validation
 
 ```text
 TLB refill
@@ -784,7 +1051,7 @@ ASID switching
 ERET
 ```
 
-## 12.3 Phase 3 — Minimal Kernel Runtime
+#### 10.3.4 Phase 3 — Minimal Kernel Runtime
 
 ```text
 interrupts
@@ -792,7 +1059,7 @@ syscalls
 ELF loading
 ```
 
-## 12.4 Phase 4 — Linux
+#### 10.3.5 Phase 4 — Linux
 
 ```text
 early printk
@@ -801,77 +1068,9 @@ initramfs
 userspace
 ```
 
----
+### 10.4 Exception Flow
 
-# 13. Known Critical Risks
-
-## Exception Precision
-
-The architecture still requires precise exception sequencing for:
-
-- delay-slot exceptions
-- nested exceptions
-- TLB refill flow
-- interrupt restart
-- ERET semantics
-
-This is currently the highest architectural risk.
-
----
-
-## No Cache Coherency
-
-The multicore design currently shares memory without coherency support.
-
-Software-visible ordering between cores is undefined.
-
-Linux SMP is not currently possible.
-
----
-
-## No Cache Subsystem
-
-The architecture currently operates effectively uncached.
-
-This is acceptable for:
-
-- FPGA bring-up
-- firmware
-- Linux early boot
-
-but not for performance.
-
----
-
-## Boot ROM Stub
-
-Current boot ROM returns:
-
-```systemverilog
-32'h0000_0000
-```
-
-for all accesses.
-
-A BRAM-backed ROM controller is still required.
-
----
-
-## CDC Responsibility External
-
-Clock-domain crossing between:
-
-- cpu_clk
-- mig_ui_clk
-- pcie_user_clk
-
-is handled externally.
-
-No CDC logic exists inside `mips32_1x2`.
-
----
-
-# 13.1 Exception Pipeline Goals
+#### 10.4.1 Exception Pipeline Goals
 
 The exception subsystem should eventually implement the following architectural flow:
 
@@ -888,7 +1087,7 @@ instruction executes
  → ERET restores execution
 ```
 
-## 13.1.1 CP0 Exception Flow Diagram
+#### 10.4.2 CP0 Exception Flow Diagram
 
 ```mermaid
 flowchart TD
@@ -911,7 +1110,7 @@ EPC = faulting PC]
     N --> O[Clear EXL and resume at EPC]
 ```
 
-## 13.1.2 Exception State Updates
+#### 10.4.3 Exception State Updates
 
 | CP0 State | Updated When | Notes |
 |---|---|---|
@@ -921,7 +1120,7 @@ EPC = faulting PC]
 | `BadVAddr` | Address, TLB, or alignment fault | Must contain the faulting virtual address. |
 | `Status.EXL` | Exception entry | Prevents normal interrupt nesting until cleared by `ERET`. |
 
-## Recommended Exception Vectors
+#### 10.4.4 Recommended Exception Vectors
 
 The recommended exception vector layout for firmware and Linux bring-up is shown below.
 
@@ -932,7 +1131,7 @@ The recommended exception vector layout for firmware and Linux bring-up is shown
 | General exception | 0x8000_0180 |
 | Interrupt | 0x8000_0200 |
 
-## Recommended Early Exception Tests
+#### 10.4.5 Recommended Early Exception Tests
 
 ```text
 syscall
@@ -944,9 +1143,7 @@ interrupt nesting
 ERET restart
 ```
 
----
-
-# 13.2 TLB Refill Flow
+### 10.5 TLB Refill Flow
 
 Recommended refill flow:
 
@@ -962,7 +1159,7 @@ virtual access
  → instruction restart
 ```
 
-## 13.2.1 TLB Refill Flow Diagram
+#### 10.5.1 TLB Refill Flow Diagram
 
 ```mermaid
 flowchart TD
@@ -989,7 +1186,7 @@ flowchart TD
     N -- no --> S[Kernel page fault handler]
 ```
 
-## 13.2.2 Refill Handler Pseudocode
+#### 10.5.2 Refill Handler Pseudocode
 
 ```text
 on_tlb_miss:
@@ -1008,11 +1205,9 @@ on_tlb_miss:
 
 For early FPGA bring-up, fixed wired mappings are recommended before implementing dynamic page allocation.
 
----
+### 10.6 FPGA Bring-Up Recommendations
 
-# 14. FPGA Bring-Up Recommendations
-
-## Minimal FPGA Bring-Up Platform
+#### 10.6.1 Minimal FPGA Bring-Up Platform
 
 Recommended first hardware platform:
 
@@ -1042,7 +1237,7 @@ Recommended first hardware platform:
        └──────────────┘           └──────────────┘
 ```
 
-## Recommended Initial Constraints
+#### 10.6.2 Recommended Initial Constraints
 
 ```text
 single-core
@@ -1062,9 +1257,7 @@ Avoid initially:
 
 until exception and MMU correctness are validated.
 
----
-
-## Recommended FPGA Bring-Up Sequence
+#### 10.6.3 Recommended FPGA Bring-Up Sequence
 
 The recommended FPGA and simulation bring-up progression is summarized below.
 
@@ -1081,7 +1274,7 @@ The recommended FPGA and simulation bring-up progression is summarized below.
 | 9 | Boot Linux decompressor |
 | 10 | Reach early printk |
 
-## Suggested Debug Visibility
+#### 10.6.4 Suggested Debug Visibility
 
 Strongly recommended debug probes:
 
@@ -1099,11 +1292,9 @@ HADDR/HWRITE/HTRANS
 
 Integrated Logic Analyzer (ILA) visibility for these signals will dramatically reduce bring-up time.
 
----
+### 10.7 Verification Priorities
 
-# 15. Verification Priorities
-
-## Highest Priority
+#### 10.7.1 Highest Priority
 
 ```text
 TLB refill correctness
@@ -1113,7 +1304,7 @@ ERET sequencing
 interrupt masking
 ```
 
-## Recommended Test Programs
+#### 10.7.2 Recommended Test Programs
 
 ```text
 TLB torture tests
@@ -1123,37 +1314,15 @@ FP corner-case tests
 ELF loader tests
 ```
 
----
+### 10.8 Long-Term Goals
 
-# 16. Build Flow
-
-Current synthesis flow:
-
-```text
-sv2v
- → Verilog 2005 flattening
- → Yosys synthesis
- → JSON/netlist generation
-```
-
-## Commands
-
-```bash
-cd syn
-bash run_synth.sh
-```
-
----
-
-# 17. Long-Term Goals
-
-## Near-Term
+#### 10.8.1 Near-Term
 
 ```text
 single-core Linux boot
 ```
 
-## Mid-Term
+#### 10.8.2 Mid-Term
 
 ```text
 interrupt controller
@@ -1161,7 +1330,7 @@ mailboxes
 SMP startup
 ```
 
-## Long-Term
+#### 10.8.3 Long-Term
 
 ```text
 cache subsystem
@@ -1172,7 +1341,120 @@ full SMP Linux
 
 ---
 
-# 18. Project Assessment
+## 11. Open Items
+
+All known gaps and forward-looking risks are tracked here. Items are removed when closed and
+recorded in [§12 Revision History](#12-revision-history).
+
+### HIGH — Risk: Exception precision (delay-slot / nested / restart)
+
+**ID:** OI-R1  **Scope:** architecture, CP0 exception engine
+
+The architecture still requires precise exception sequencing for delay-slot exceptions,
+nested exceptions, TLB refill flow, interrupt restart, and `ERET` semantics. The faulting
+instruction must either complete architecturally or be precisely restartable through `EPC`
+and `ERET`. This is currently the highest architectural risk; the CP0 exception engine still
+needs `ExcCode` generation, `BadVAddr` updates, `BD`-bit handling, `EXL` semantics, vector
+selection, nested-exception behavior, and the full `ERET` flow.
+
+- **Recommendation:** Implement and directed-test the [§10.4](#104-exception-flow) flow
+  (precise `EPC` capture, `Cause.BD`/`Cause.ExcCode`/`Status.EXL` updates, vector selection,
+  `ERET` restore) before any TLB-translated or interrupt-driven code is run.
+
+### HIGH — Risk: No cache coherency
+
+**ID:** OI-R2  **Scope:** architecture (multi-core topology)
+
+The multicore design currently shares memory without coherency support. Software-visible
+ordering between cores is undefined. Linux SMP is not currently possible.
+
+- **Recommendation:** Keep bring-up single-core (secondary cores in a park loop) per
+  [§10.2.2](#1022-recommended-bring-up-strategy); defer SMP coherency until the cache
+  subsystem and a defined memory-ordering model exist.
+
+### HIGH — Risk: No cache subsystem
+
+**ID:** OI-R3  **Scope:** architecture
+
+The architecture currently operates effectively uncached. This is acceptable for FPGA
+bring-up, firmware, and Linux early boot, but not for performance.
+
+- **Recommendation:** Proceed uncached through bring-up; schedule the cache subsystem as
+  mid/long-term work (see [§10.8](#108-long-term-goals)) once correctness is proven.
+
+### HIGH — Risk: Boot ROM stub
+
+**ID:** OI-R4  **File:** boot ROM controller (_not yet characterized_)
+
+The current boot ROM returns `32'h0000_0000` for all accesses. A BRAM-backed ROM controller
+is still required for any real reset/bring-up code at `0x1FC0_0000`.
+
+- **Recommendation:** Implement a BRAM-backed boot ROM controller mapped at the reset vector
+  before attempting [§10.3 Phase 1](#1032-phase-1--rom-bring-up).
+
+### HIGH — Risk: CDC responsibility external
+
+**ID:** OI-R5  **Scope:** architecture (clock domains)
+
+Clock-domain crossing between `cpu_clk`, `mig_ui_clk`, and `pcie_user_clk` is handled
+externally. No CDC logic exists inside `mips32_1x2`.
+
+- **Recommendation:** Document and verify the external CDC contract at the integration
+  boundary; confirm no internal multi-clock paths are introduced as the complex grows.
+
+### MEDIUM — Complex-level testbench not yet built
+
+**ID:** OI-V1  **Scope:** complex-level verification
+
+Core-level UVM verification passes 288/288, but complex-level (top-level quad-core SoC)
+simulation has not yet been run and the dedicated complex-level testbench/harness is not yet
+characterized. Top-level integration is still under bring-up.
+
+- **Recommendation:** Build a complex-level testbench (and document make targets / runner /
+  expected pass marker in [§8.3](#83-how-to-run)) exercising arbitration, AHB decode, and
+  multi-core boot.
+
+### MEDIUM — Synthesis not yet characterized
+
+**ID:** OI-D2  **Scope:** `syn/`, synthesis flow
+
+Only a hand-rolled `run_synth.sh` (sv2v → Yosys → netlist) exists; no generic-mapping or
+mapped (sky130hd/Nangate45) stat blocks, no FF/area counts, and no STA have been captured for
+the complex. Every [§9](#9-synthesis-results) metric is `_not yet characterized_`.
+
+- **Recommendation:** Wire the technology-independent and ORFS/sky130hd regression-guard
+  paths and populate [§9.2](#92-generic-mapping) / [§9.3](#93-mapped-synthesis-sky130hd--nangate45)
+  from the live `*synth.log`; refresh on every RTL-touching commit.
+
+### LOW — Module/file and port enumeration incomplete
+
+**ID:** OI-D1  **Scope:** `hdl/` (file list), top-level port list
+
+The constituent `.sv` / `.svh` files of the complex are not enumerated ([§4](#4-module--file-reference)),
+and the top-level port table ([§6](#6-external-interface)) and remaining parameter set
+([§5](#5-parameters)) are not fully characterized in this README.
+
+- **Recommendation:** Populate [§4](#4-module--file-reference), [§5](#5-parameters), and
+  [§6](#6-external-interface) directly from the SV source, matching signal/module names per
+  [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
+
+Closed items and the changes that resolved them are recorded in
+[§12 Revision History](#12-revision-history).
+
+---
+
+## 12. Revision History
+
+Newest entries on top. Update each _pending_ / _TBD_ row with the real date and commit
+hash after `git commit`.
+
+| Rev | Date | Commit | Summary | Resolved Issues |
+|-----|------------|------------|---------|-----------------|
+| 0.1 | 2026-06-16 | `6d463fa3` | **Documentation update for the mips32_1x2 CPU complex README.** Reformatted to the CPU README standard; folded the flat §1–§18 layout into the canonical §1–§13 scheme (planning content moved to §10, risks to §11 OI-R items), added the mandatory §1 status line, §9 synthesis skeleton, and identity/footer frame. | _n/a_ |
+
+---
+
+## 13. Project Assessment
 
 The architecture has evolved beyond a simple educational CPU.
 
@@ -1191,4 +1473,3 @@ These are the same classes of problems encountered in real operating-system-capa
 ---
 
 It's All Digital To Me © 2018–2026 Kyle D. Gilsdorf — CC BY 4.0
-

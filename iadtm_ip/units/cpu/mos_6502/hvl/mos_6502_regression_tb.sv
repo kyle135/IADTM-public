@@ -96,13 +96,13 @@ module mos_6502_regression_tb;
                      dut.w_reg_a_q,
                      dut.w_reg_p_q,
                      dut.w_p_next,
-                     dut.r_op_lo_q,
-                     dut.r_op_hi_q,
+                     dut.w_op_lo,
+                     dut.w_op_hi,
                      adr_o,
                      rd_wr_n_o,
                      so_n,
-                     dut.r_so_n_q,
-                     dut.w_so_fall,
+                     dut.u_status_register.r_so_n_q,
+                     dut.u_status_register.w_so_fall,
                      dut.w_we_p);
         end
     end
@@ -174,7 +174,7 @@ module mos_6502_regression_tb;
             else begin
                 $display("[FAIL] %s: SO check did not set V flag", test_name);
                 $display("       debug: so_n=%0b i_so_n=%0b r_so_n_q=%0b w_so_fall=%0b w_we_p=%0b p=%02h p_next=%02h",
-                         so_n, dut.i_so_n, dut.r_so_n_q, dut.w_so_fall, dut.w_we_p,
+                         so_n, dut.i_so_n, dut.u_status_register.r_so_n_q, dut.u_status_register.w_so_fall, dut.w_we_p,
                          dut.w_reg_p_q, dut.w_p_next);
             end
             @(negedge clk);
