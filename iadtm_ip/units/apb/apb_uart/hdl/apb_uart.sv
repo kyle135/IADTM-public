@@ -5,9 +5,26 @@
 //  File:        apb_uart.sv
 //  Module:      apb_uart
 //  Description:
-//      APB slave register-mapped UART TX wrapper using shared UART core blocks.
+//      APB slave register-mapped UART. TX + RX for a CPU-driven console.
 //
-//  Date:        2026-06-03
+//  REWORK (2026-06-18) - TX made usable from the 6502:
+//    1. A write to TXDATA ($00) now TRANSMITS the byte (pulses `transmit`),
+//       instead of only loading a register. (Data is registered one cycle, then
+//       the trigger fires, so the P2S latches the correct byte.)
+//    2. STATUS bit 3 = TX-ready (= ~tx_busy), driven from the transmitter's new
+//       o_busy plus a wrapper "in-flight" latch that asserts immediately on the
+//       write (so software polling right after a write sees BUSY, not READY).
+//    3. The free-running TX heartbeat is gated behind TX_HEARTBEAT (default 0).
+//    4. Dropped the CTRL bit-8 self-trigger (TXDATA write is the trigger now).
+//  RX is unchanged (uart_rx_simple @ fixed 9600; rx_valid clears on RXDATA read).
+//
+//  STATUS register ($0C) bit map (read):
+//      [0] rx_valid   - a received byte is waiting   (UART_RXRDY = $01)
+//      [1] clk_en     - UART timing enable state
+//      [2] rx_overrun - RX overran (clear via CTRL[9])
+//      [3] tx_ready   - OK to write TXDATA           (UART_TXRDY = $08)
+//
+//  Date:        2026-06-03 (reworked 2026-06-18)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module apb_uart
@@ -18,7 +35,8 @@ module apb_uart
     parameter integer D              = 32,
     parameter integer A              = 8,
     parameter integer O              = 1,
-    parameter integer I              = 0
+    parameter integer I              = 0,
+    parameter bit     TX_HEARTBEAT   = 1'b0      // 1: legacy free-running TX ping (debug)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -60,10 +78,14 @@ module apb_uart
     logic        r_stop_count;
     logic [1:0]  r_data_count;
     logic [7:0]  r_tx_data;
-    logic        r_tx_start_pulse;
+    logic        r_tx_go;          // single-cycle transmit trigger to the FSM
+    logic        r_tx_pending;     // stage: data registered, fire trigger next cycle
+    logic        r_tx_busy;        // wrapper in-flight latch (set on write, clear on done)
+    logic        r_tx_seen_active; // observed the transmitter actually start the frame
     logic [7:0]  r_rx_data;
     logic        r_rx_valid;
     logic        r_rx_overrun;
+    logic [23:0] r_tx_heartbeat;
 
     logic [5:0]  w_reg_addr;
     logic        w_selected;
@@ -71,14 +93,14 @@ module apb_uart
     logic        w_apb_write_en;
     logic        w_apb_read_en;
     logic        w_addr_valid;
+    logic        w_txdata_write;
 
     logic        w_tx_clk;
     logic        w_rx_clk;
     logic        w_clk_en;
-    logic [23:0] r_tx_heartbeat;
+    logic        w_tx_busy;        // transmitter FSM busy (state != IDLE)
 
     logic        w_unused_pprot;
-    logic        w_unused_rxd;
     logic        w_uart_capture;
     logic        w_uart_rts;
     logic [7:0]  w_rx_data;
@@ -92,6 +114,7 @@ module apb_uart
     assign w_apb_write_en  = w_access_phase & i_pwrite;
     assign w_apb_read_en   = w_access_phase & ~i_pwrite;
     assign w_reg_addr      = i_paddr[5:0];
+    assign w_txdata_write  = w_apb_write_en & (w_reg_addr == ADDR_TXDATA[5:0]);
 
     assign w_addr_valid = (w_reg_addr == ADDR_TXDATA[5:0]) ||
                           (w_reg_addr == ADDR_BAUD[5:0])   ||
@@ -133,6 +156,7 @@ module apb_uart
                         o_prdata[0] = r_rx_valid;
                         o_prdata[1] = w_clk_en;
                         o_prdata[2] = r_rx_overrun;
+                        o_prdata[3] = ~r_tx_busy;   // TX-ready (UART_TXRDY = $08)
                     end
 
                     ADDR_RXDATA: begin
@@ -156,21 +180,44 @@ module apb_uart
             r_stop_count        <= 1'b0;
             r_data_count        <= 2'b11;
             r_tx_data           <= 8'h00;
-            r_tx_start_pulse    <= 1'b0;
+            r_tx_go             <= 1'b0;
+            r_tx_pending        <= 1'b0;
+            r_tx_busy           <= 1'b0;
+            r_tx_seen_active    <= 1'b0;
             r_tx_heartbeat      <= 24'd0;
             r_rx_data           <= 8'h00;
             r_rx_valid          <= 1'b0;
             r_rx_overrun        <= 1'b0;
         end
         else begin
-            r_tx_start_pulse <= 1'b0;
-            r_tx_heartbeat   <= r_tx_heartbeat + 24'd1;
+            r_tx_go <= 1'b0;
 
-            if (&r_tx_heartbeat[23:0]) begin
-                r_tx_data        <= r_tx_heartbeat[7:0] ^ 8'hA5;
-                r_tx_start_pulse <= 1'b1;
+            // ---- Stage the trigger one cycle behind the data load ----
+            if (r_tx_pending) begin
+                r_tx_go      <= 1'b1;
+                r_tx_pending <= 1'b0;
             end
 
+            // ---- TX in-flight tracking: set on write, clear when FSM done ----
+            if (r_tx_busy) begin
+                if (w_tx_busy)
+                    r_tx_seen_active <= 1'b1;
+                if (r_tx_seen_active && !w_tx_busy)
+                    r_tx_busy <= 1'b0;
+            end
+
+            // ---- Optional legacy heartbeat (debug only) ----
+            if (TX_HEARTBEAT) begin
+                r_tx_heartbeat <= r_tx_heartbeat + 24'd1;
+                if (&r_tx_heartbeat[23:0] && !r_tx_busy) begin
+                    r_tx_data        <= r_tx_heartbeat[7:0] ^ 8'hA5;
+                    r_tx_busy        <= 1'b1;
+                    r_tx_pending     <= 1'b1;
+                    r_tx_seen_active <= 1'b0;
+                end
+            end
+
+            // ---- RX capture ----
             if (w_rx_valid) begin
                 if (r_rx_valid)
                     r_rx_overrun <= 1'b1;
@@ -181,11 +228,17 @@ module apb_uart
             if (w_apb_read_en && (w_reg_addr == ADDR_RXDATA[5:0]))
                 r_rx_valid <= 1'b0;
 
+            // ---- APB writes ----
             if (w_apb_write_en) begin
                 unique case (w_reg_addr)
                     ADDR_TXDATA: begin
-                        if (i_pstrb[0])
-                            r_tx_data <= i_pwdata[7:0];
+                        // Transmit-on-write: load data, arm the staged trigger.
+                        if (i_pstrb[0] && !r_tx_busy) begin
+                            r_tx_data        <= i_pwdata[7:0];
+                            r_tx_busy        <= 1'b1;
+                            r_tx_pending     <= 1'b1;
+                            r_tx_seen_active <= 1'b0;
+                        end
                     end
 
                     ADDR_BAUD: begin
@@ -198,8 +251,6 @@ module apb_uart
                             r_oversampling_mode <= i_pwdata[0];
                             r_stop_count        <= i_pwdata[1];
                             r_data_count        <= i_pwdata[3:2];
-                            if (i_pwdata[8])
-                                r_tx_start_pulse <= 1'b1;
                             if (i_pwdata[9])
                                 r_rx_overrun <= 1'b0;
                         end
@@ -236,11 +287,12 @@ module apb_uart
         .baud_rate         ( r_baud_rate        ),
         .stop_count        ( r_stop_count       ),
         .data_count        ( r_data_count       ),
-        .transmit          ( r_tx_start_pulse   ),
+        .transmit          ( r_tx_go            ),
         .parallel_in       ( r_tx_data          ),
-        .parallel_in_valid ( r_tx_start_pulse   ),
+        .parallel_in_valid ( r_tx_go            ),
         .tx_clk            ( w_tx_clk           ),
-        .TxD               ( o_txd              ));
+        .TxD               ( o_txd              ),
+        .o_busy            ( w_tx_busy          ));
 
     uart_receiver
     #(  .CLK_FREQ ( CLK_FREQ ),
@@ -268,8 +320,6 @@ module apb_uart
         .o_data            ( w_rx_data          ),
         .o_valid           ( w_rx_valid         )
     );
-
-    assign w_unused_rxd = 1'b0;
 
 endmodule : apb_uart
 `default_nettype wire

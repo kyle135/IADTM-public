@@ -75,25 +75,26 @@ module vga_controller
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic [10:0] w_h_count;
-    logic [10:0] w_v_count;
-    logic        w_h_sync_raw;
-    logic        w_v_sync_raw;
-    logic        w_h_blank;
-    logic        w_v_blank;
-    logic        w_active_video;
-
-    logic        w_fb_in_bounds;
-    logic        w_fb_fetch_en;
-    logic [FB_ADDR_W-1:0] w_fb_rd_addr;
-    logic [FB_ADDR_W-1:0] c_fb_rd_addr_calc;
-    logic [29:0] w_fb_rd_data;
-
-    logic        r_h_sync_d;
-    logic        r_v_sync_d;
-    logic        r_active_video_d;
-    logic [9:0]  r_coord_x_d;
-    logic [9:0]  r_coord_y_d;
+    // 
+    logic [10:0] w_h_count;                     // Horizontal pixel counter
+    logic [10:0] w_v_count;                     // Vertical line counter
+    logic        w_h_sync_raw;                  // Raw horizontal sync from counters
+    logic        w_v_sync_raw;                  // Raw vertical sync from counters
+    logic        w_h_blank;                     // Horizontal blanking signal
+    logic        w_v_blank;                     // Vertical blanking signal
+    logic        w_active_video;                // High during active video region
+    //
+    logic        w_fb_in_bounds;                // Framebuffer in-bounds signal
+    logic        w_fb_fetch_en;                 // Framebuffer fetch enable
+    logic [FB_ADDR_W-1:0] w_fb_rd_addr;         // Framebuffer read address
+    logic [FB_ADDR_W-1:0] c_fb_rd_addr_calc;    // Calculated framebuffer read address
+    logic [29:0] w_fb_rd_data;                  // Framebuffer read data
+    //
+    logic        r_h_sync_d;                    // Delayed HSync for alignment with pixel data
+    logic        r_v_sync_d;                    // Delayed VSync for alignment with pixel data
+    logic        r_active_video_d;              // Delayed active video for alignment with pixel data
+    logic [9:0]  r_coord_x_d;                   // Delayed X coordinate for alignment with pixel data
+    logic [9:0]  r_coord_y_d;                   // Delayed Y coordinate for alignment with pixel data
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -158,44 +159,44 @@ module vga_controller
         .H_ACTIVE            ( H_ACTIVE          ), // Horizontal active pixels
         .H_FP                ( H_FP              ), // Horizontal front porch
         .H_SYNC              ( H_SYNC            ), // Horizontal sync pulse width
-        .H_BP                ( H_BP              ), // Horizontal back porch
-        .V_ACTIVE            ( V_ACTIVE          ), // Vertical active lines
-        .V_FP                ( V_FP              ), // Vertical front porch
-        .V_SYNC              ( V_SYNC            ), // Vertical sync pulse width
-        .V_BP                ( V_BP              ), // Vertical back porch
-        .H_POL               ( H_POL             ), // HSync polarity
-        .V_POL               ( V_POL             )) // VSync polarity
+        .H_BP                ( H_BP             ), // Horizontal back porch
+        .V_ACTIVE            ( V_ACTIVE         ), // Vertical active lines
+        .V_FP                ( V_FP             ), // Vertical front porch
+        .V_SYNC              ( V_SYNC           ), // Vertical sync pulse width
+        .V_BP                ( V_BP             ), // Vertical back porch
+        .H_POL               ( H_POL            ), // HSync polarity
+        .V_POL               ( V_POL            )) // VSync polarity
     u_vga_syn_counters
     (   //-----------------------------------------//------------------------------------
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
-        .clk                 ( i_clk             ), // [I][1]   Pixel clock
-        .rstn                ( i_rstn            ), // [I][1]   Active-low reset
-        .h_count             ( w_h_count         ), // [O][11]  Horizontal count
-        .v_count             ( w_v_count         ), // [O][11]  Vertical count
-        .h_sync              ( w_h_sync_raw      ), // [O][1]   Raw HSync
-        .v_sync              ( w_v_sync_raw      ), // [O][1]   Raw VSync
-        .h_blank             ( w_h_blank         ), // [O][1]   Horizontal blank
-        .v_blank             ( w_v_blank         ), // [O][1]   Vertical blank
-        .active_video        ( w_active_video    )); // [O][1]   Active video window
+        .i_clk               ( i_clk            ), // [ 1] Pixel clock
+        .i_rstn              ( i_rstn           ), // [ 1] Active-low reset
+        .o_h_count           ( w_h_count        ), // [11] Horizontal count
+        .o_v_count           ( w_v_count        ), // [11] Vertical count
+        .o_h_sync            ( w_h_sync_raw     ), // [ 1] Raw HSync
+        .o_v_sync            ( w_v_sync_raw     ), // [ 1] Raw VSync
+        .o_h_blank           ( w_h_blank        ), // [ 1] Horizontal blank
+        .o_v_blank           ( w_v_blank        ), // [ 1] Vertical blank
+        .o_active_video      ( w_active_video   ));// [ 1] Active video window
 
     vga_pixel_ram
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .MAX_W           ( MAX_W         ), // Framebuffer width
-        .MAX_H          ( MAX_H        )) // Framebuffer height
-    u_vga_pixel_ram
+        .MAX_W               ( MAX_W            ), // Framebuffer width
+        .MAX_H               ( MAX_H            )) // Framebuffer height
+    u_vga_pixel_ram                                //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
-        .clk                 ( i_clk             ), // [I][1]   RAM clock
-        .rstn                ( i_rstn            ), // [I][1]   Reset
-        .wr_en               ( i_fb_wr_en        ), // [I][1]   Write enable
-        .wr_addr             ( i_fb_wr_addr      ), // [I][A]   Write address
-        .wr_data             ( i_fb_wr_data      ), // [I][30]  Write RGB data
-        .rd_addr             ( w_fb_rd_addr      ), // [I][A]   Read address
-        .rd_data             ( w_fb_rd_data      )); // [O][30]  Registered read data
+        .i_clk               ( i_clk            ), // [ 1] RAM clock
+        .i_rstn              ( i_rstn           ), // [ 1] Reset
+        .i_wr_en             ( i_fb_wr_en       ), // [ 1] Write enable
+        .i_wr_addr           ( i_fb_wr_addr     ), // [ A] Write address
+        .i_wr_data           ( i_fb_wr_data     ), // [30] Write RGB data
+        .i_rd_addr           ( w_fb_rd_addr     ), // [ A] Read address
+        .o_rd_data           ( w_fb_rd_data     ));// [30] Registered read data
 
 endmodule : vga_controller
 `default_nettype wire

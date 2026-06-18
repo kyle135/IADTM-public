@@ -1,4 +1,22 @@
-
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        uart_transmitter.sv
+//  Module:      uart_transmitter
+//  Description:
+//      UART transmitter FSM. Serialises an 8-bit word with start/stop framing.
+//
+//  REWORK (2026-06-18) - two surgical changes so a single-cycle `transmit`
+//  trigger reliably sends a whole frame, and so the wrapper can see TX status:
+//    1. Frame advance no longer requires `transmit` to be held high. Previously
+//       `enable_tx = clk_positive_edge_detect & transmit`, so a 1-cycle trigger
+//       left the FSM stuck in START (TxD jammed low). Now it advances on the
+//       tx_clk edge once out of IDLE; `transmit` only needs to pulse to start.
+//    2. Added `o_busy` (= state_r != IDLE) so apb_uart can expose TX-ready and
+//       throttle back-to-back writes.
+//  Everything else is unchanged from the baseline.
+//---------------------------------------------------------------------------------------
 `default_nettype none
 module uart_transmitter
 #(  //--------------------------------------//-------------------------------------------
@@ -18,33 +36,20 @@ module uart_transmitter
     input  wire [ 15:0] baud_rate,          // Baud rate
     input  wire         stop_count,         // Stop bit count
     input  wire [  1:0] data_count,         // Data bit count
-    input  wire         transmit,           // Enable Serial Transmission
+    input  wire         transmit,           // Start trigger (single-cycle pulse is OK)
     input  wire [D-1:0] parallel_in,        // Parallel input data
     input  wire         parallel_in_valid,  // Parallel input data valid
     input  wire         tx_clk,             // uart Transmit clock signal
     //--------------------------------------//-------------------------------------------
     // External uart Signals                // Descriptions
     //--------------------------------------//-------------------------------------------
-    output reg          TxD                 // uart Serial Transmit Data
+    output reg          TxD,                // uart Serial Transmit Data
+    output wire         o_busy              // High while a frame is in flight (state != IDLE)
 );
-
-    //-----------------------------------------------------------------------------------
-    // Local Parameters
-    //-----------------------------------------------------------------------------------
 
     //-----------------------------------------------------------------------------------
     // Type definitions
     //-----------------------------------------------------------------------------------
-    // The state machine for the uart Transmitter requires a start state for the start-bit 
-    // and a data state for receiving the data along with a stop state for terminating
-    // the transfer.
-    //                                P
-    // ________ S D D D D D D D D D D A S S _______________ S . . .
-    // ////////|T|A|A|A|A|A|A|A|A|A|A|R|T|T|///////////////|T|.|.|.
-    // ////////|A|T|T|T|T|T|T|T|T|T|T|I|O|O|///////////////|A|.|.|.
-    // ////////|R|A|A|A|A|A|A|A|A|A|A|T|P|P|///////////////|R|.|.|.
-    // ////////|T|0|1|2|3|4|5|6|7|7|8|Y|0|1|///////////////|T|.|.|.
-    // '-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-'-
     typedef enum int {
         IDLE,                   // Idle state
         START,                  // Start bit state
@@ -74,7 +79,13 @@ module uart_transmitter
     //-----------------------------------------------------------------------------------
     assign clk_positive_edge_detect = tx_clk & ~tx_clk_r; // Rising edge detect
     assign clk_negative_edge_detect = ~tx_clk & tx_clk_r; // Falling edge detect
-    assign enable_tx = clk_positive_edge_detect & transmit;
+
+    // REWORK #1: advance on the tx_clk edge once started (do not require `transmit`
+    // to stay high through the frame). IDLE entry below still gates on `transmit`.
+    assign enable_tx = clk_positive_edge_detect & (state_r != IDLE);
+
+    // REWORK #2: expose busy.
+    assign o_busy = (state_r != IDLE);
 
     always @* begin
         // Defaults — UART line idles HIGH (mark); no P2S shift
@@ -163,7 +174,7 @@ module uart_transmitter
 
     //-----------------------------------------------------------------------------------
     // Module Instances
-    //-----------------------------------------------------------------------------------    
+    //-----------------------------------------------------------------------------------
     uart_parallel_to_serial
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
@@ -187,8 +198,6 @@ module uart_transmitter
         .serial_out_ready  ( enable_posi        ), // [I][1] Parallel data is ready
         .serial_out_valid  (                    ), // [O][1] Parallel data is valid
         .serial_out        ( serial_out         ));// [O][I] Parallel data
-
-
 
 endmodule : uart_transmitter
 `default_nettype wire

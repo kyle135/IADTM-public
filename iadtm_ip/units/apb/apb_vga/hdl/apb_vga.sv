@@ -7,8 +7,8 @@ module apb_vga
     parameter integer I = 0,
     parameter integer H_ACTIVE = 640,
     parameter integer V_ACTIVE = 480,
-    parameter integer MAX_WIDTH = 640,
-    parameter integer MAX_HEIGHT = 480
+    parameter integer MAX_W = 640,
+    parameter integer MAX_H = 480
 ) (
     input  wire                     i_pclk,
     input  wire                     i_presetn,
@@ -34,7 +34,7 @@ module apb_vga
     output wire                     o_vga_blank,
     output wire                     o_vga_clock
 );
-    localparam integer FB_WORDS = MAX_WIDTH * MAX_HEIGHT;
+    localparam integer FB_WORDS = MAX_W * MAX_H;
     localparam integer FB_ADDR_W = $clog2(FB_WORDS);
     localparam logic [A-1:0] ADDR_ID      = 'h0000;
     localparam logic [A-1:0] ADDR_STATUS  = 'h0004;
@@ -134,11 +134,13 @@ module apb_vga
     assign o_vga_b = r_ctl_bg_force ? r_bg_color[ 9: 0] : w_core_vga_b;
 
     vga_controller
-    #(
+    #(  //-------------------------------
+        // Parameters
+        //---------------------------
         .H_ACTIVE        (H_ACTIVE),
         .V_ACTIVE        (V_ACTIVE),
-        .MAX_WIDTH       (MAX_WIDTH),
-        .MAX_HEIGHT      (MAX_HEIGHT),
+        .MAX_W          ( MAX_W),
+        .MAX_H          ( MAX_H),
         .USE_FRAMEBUFFER (1'b0)
     ) u_vga_controller (
         .i_clk       (i_pclk),
