@@ -1,0 +1,9 @@
+db/
+incremental_db/
+*.rpt
+*.smsg
+*.sld
+*.summary
+*.sof
+*.jdi
+*.timestamp

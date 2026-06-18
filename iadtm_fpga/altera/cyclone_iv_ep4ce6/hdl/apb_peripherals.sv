@@ -75,22 +75,23 @@ module apb_peripherals
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    wire [2:0]             w_apb_slv_idx;
-    wire [7:0]             w_apb_pselx;
-    wire [7:0]             w_s_pready;
-    wire [7:0]             w_s_pslverr;
-    wire [D-1:0]           w_s_prdata [7:0];
-
-    wire [9:0]             w_vga_r10;
-    wire [9:0]             w_vga_g10;
-    wire [9:0]             w_vga_b10;
-    wire                   w_unused_vga_sync;
-    wire                   w_unused_vga_blank;
-    wire                   w_unused_vga_clock;
-
-    wire                   w_ps2_irq;
-    wire                   w_i2c0_irq;
-    wire                   w_i2c1_irq;
+    // APB slave interface signals              //---------------------------------------
+    wire [  2:0] w_apb_slv_idx;                 // APB slave index decoded from address
+    wire [  7:0] w_apb_pselx;                   // APB slave select (one-hot encoded) 
+    wire [  7:0] w_s_pready;                    // APB ready from each slave
+    wire [  7:0] w_s_pslverr;                   // APB error from each slave
+    wire [D-1:0] w_s_prdata [7:0];              // APB read data from each slave
+    // VGA output signals                       //---------------------------------------
+    wire [  9:0] w_vga_r10;                     // VGA red pixel output
+    wire [  9:0] w_vga_g10;                     // VGA green pixel output
+    wire [  9:0] w_vga_b10;                     // VGA blue pixel output  
+    wire         w_unused_vga_sync;             // VGA sync output (not used, tied to 0)
+    wire         w_unused_vga_blank;            // VGA blank output (not used, tied to 0)
+    wire         w_unused_vga_clock;            // VGA clock output (not used, tied to 0)
+    // Internal IRQs from peripherals           //---------------------------------------
+    wire                   w_ps2_irq;           // PS/2 controller IRQ
+    wire                   w_i2c0_irq;          // I2C0 controller IRQ
+    wire                   w_i2c1_irq;          // I2C1 controller IRQ
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -122,168 +123,225 @@ module apb_peripherals
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    apb_vga #(
-        .D                  ( D               ),
-        .A                  ( 24              ),
-        .O                  ( 8               ),
-        .I                  ( 0               ),
-        .MAX_WIDTH          ( 320             ),
-        .MAX_HEIGHT         ( 240             )
-    ) u_apb_vga (
-        .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
-        .i_paddr            ( i_apb_paddr[23:0] ),
-        .i_pprot            ( 3'b000          ),
-        .i_pselx            ( w_apb_pselx     ),
-        .i_penable          ( i_apb_penable   ),
-        .i_pwrite           ( i_apb_pwrite    ),
-        .i_pwdata           ( i_apb_pwdata    ),
-        .i_pstrb            ( 4'hF            ),
-        .o_pready           ( w_s_pready[0]   ),
-        .o_prdata           ( w_s_prdata[0]   ),
-        .o_pslverr          ( w_s_pslverr[0]  ),
-        .i_red              ( 10'd0           ),
-        .i_green            ( 10'd0           ),
-        .i_blue             ( 10'd0           ),
-        .o_vga_r            ( w_vga_r10       ),
-        .o_vga_g            ( w_vga_g10       ),
-        .o_vga_b            ( w_vga_b10       ),
-        .o_hsync            ( o_vga_hsync     ),
-        .o_vsync            ( o_vga_vsync     ),
-        .o_vga_sync         ( w_unused_vga_sync ),
-        .o_vga_blank        ( w_unused_vga_blank ),
-        .o_vga_clock        ( w_unused_vga_clock )
-    );
+    apb_vga
+    #(  //---------------------------------//--------------------------------------------
+        // Parameters                      // Descriptions
+        //---------------------------------//--------------------------------------------
+        .D          ( D                 ), // APB data width in bits
+        .A          ( 24                ), // APB address width in bits (not including byte offset bits)
+        .O          ( 8                 ), // Number of APB slave select lines (i.e. number of APB slaves)
+        .I          ( 0                 ), // APB slave index for this module (0-based)
+        .MAX_W      ( 320               ), // Maximum supported horizontal resolution (in pixels) for framebuffer allocation
+        .MAX_H      ( 240               )) // Maximum supported vertical resolution (in pixels) for framebuffer allocation
+    u_apb_vga                              //--------------------------------------------
+    (   //---------------------------------//--------------------------------------------
+        // Global signals                  // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_pclk     ( i_clk             ), // [ 1] Peripheral clock
+        .i_presetn  ( i_rstn            ), // [ 1] Active-low asynchronous reset
+        //---------------------------------//--------------------------------------------
+        // APB slave interface             // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_paddr    ( i_apb_paddr[23:0] ), // [24] APB address (not including byte offset bits)
+        .i_pprot    ( 3'b000            ), // [ 3] APB protection (not used, tied to 0)
+        .i_pselx    ( w_apb_pselx       ), // [ 8] APB slave select (one-hot encoded)
+        .i_penable  ( i_apb_penable     ), // [ 1] APB enable
+        .i_pwrite   ( i_apb_pwrite      ), // [ 1] APB write enable
+        .i_pwdata   ( i_apb_pwdata      ), // [32] APB write data
+        .i_pstrb    ( 4'hF              ), // [ 4] APB write strobe (tied to all 1's since peripheral registers are word-aligned)
+        .o_pready   ( w_s_pready[0]     ), // [ 1] APB ready
+        .o_prdata   ( w_s_prdata[0]     ), // [32] APB read data
+        .o_pslverr  ( w_s_pslverr[0]    ), // [ 1] APB error
+        .i_red      ( 10'd0             ), // [10] VGA red pixel input 
+        .i_green    ( 10'd0             ), // [10] VGA green pixel input
+        .i_blue     ( 10'd0             ), // [10] VGA blue pixel input
+        .o_vga_r    ( w_vga_r10         ), // [10] VGA red pixel output
+        .o_vga_g    ( w_vga_g10         ), // [10] VGA green pixel output
+        .o_vga_b    ( w_vga_b10         ), // [10] VGA blue pixel output
+        .o_hsync    ( o_vga_hsync       ), // [1] VGA horizontal sync output
+        .o_vsync    ( o_vga_vsync       ), // [1] VGA vertical sync output
+        .o_vga_sync ( w_unused_vga_sync ), // [1] VGA sync output
+        .o_vga_blank( w_unused_vga_blank), // [1] VGA blank output
+        .o_vga_clock( w_unused_vga_clock));//[1] VGA clock output (pixel clock)
 
-    apb_ps2_controller #(
-        .D                  ( D               ),
-        .A                  ( 8               ),
-        .O                  ( 8               ),
-        .I                  ( 1               )
-    ) u_apb_ps2 (
-        .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
-        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
-        .i_pprot            ( 3'b000          ),
-        .i_pselx            ( w_apb_pselx     ),
-        .i_penable          ( i_apb_penable   ),
-        .i_pwrite           ( i_apb_pwrite    ),
-        .i_pwdata           ( i_apb_pwdata    ),
-        .i_pstrb            ( 4'hF            ),
-        .o_pready           ( w_s_pready[1]   ),
-        .o_prdata           ( w_s_prdata[1]   ),
-        .o_pslverr          ( w_s_pslverr[1]  ),
-        .i_ps2_clk          ( i_ps2_clock     ),
-        .i_ps2_data         ( i_ps2_data      ),
-        .o_irq              ( w_ps2_irq       )
-    );
+    apb_ps2_controller
+    #(  //---------------------------------//--------------------------------------------
+        // Parameters                      // Descriptions
+        //---------------------------------//-------------------------------------------
+        .D          ( D                 ), // APB data width in bits
+        .A          ( 8                 ), // APB address width in bits (not including byte offset bits)
+        .O          ( 8                 ), // Number of APB slave select lines (i.e. number of APB slaves)
+        .I          ( 1                 )) // APB slave index for this module (0-based)
+    u_apb_ps2                              //--------------------------------------------
+    (   //---------------------------------//--------------------------------------
+        // Global signals                  // Size & Descriptions
+        //---------------------------------//--------------------------------------
+        .i_pclk     ( i_clk             ), // [ 1] Peripheral clock
+        .i_presetn  ( i_rstn            ), // [ 1] Active-low asynchronous reset
+        //---------------------------------//--------------------------------------------
+        // APB slave interface             // Size & Descriptions
+        //---------------------------------//-----------------------------------------
+        .i_paddr    ( {2'b00, i_apb_paddr[5:0]} ),
+        .i_pprot    ( 3'b000            ), // [ 3] APB protection (not used, tied to 0) 
+        .i_pselx    ( w_apb_pselx       ), // [ 8] APB slave select (one-hot encoded)
+        .i_penable  ( i_apb_penable     ), // [ 1] APB enable
+        .i_pwrite   ( i_apb_pwrite      ), // [ 1] APB write enable
+        .i_pwdata   ( i_apb_pwdata      ), // [32] APB write data
+        .i_pstrb    ( 4'hF              ), // [ 4] APB write strobe (tied to all 1's since peripheral registers are word-aligned)
+        .o_pready   ( w_s_pready[1]     ), // [ 1] APB ready
+        .o_prdata   ( w_s_prdata[1]     ), // [32] APB read data
+        .o_pslverr  ( w_s_pslverr[1]    ), // [ 1] APB error
+        //---------------------------------//--------------------------------------------
+        // PS/2 interface                  // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_ps2_clk  ( i_ps2_clock       ), // [ 1] PS/2 clock pin
+        .i_ps2_data ( i_ps2_data        ), // [ 1] PS/2 data pin
+        .o_irq      ( w_ps2_irq         ));// [ 1] PS/2 IRQ output
 
-    apb_uart #(
-        .CLK_FREQ           ( 25_000_000      ),
-        .D                  ( D               ),
-        .A                  ( 8               ),
-        .O                  ( 8               ),
-        .I                  ( 2               )
-    ) u_apb_uart (
-        .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
-        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
-        .i_pprot            ( 3'b000          ),
-        .i_pselx            ( w_apb_pselx     ),
-        .i_penable          ( i_apb_penable   ),
-        .i_pwrite           ( i_apb_pwrite    ),
-        .i_pwdata           ( i_apb_pwdata    ),
-        .i_pstrb            ( 4'hF            ),
-        .o_pready           ( w_s_pready[2]   ),
-        .o_prdata           ( w_s_prdata[2]   ),
-        .o_pslverr          ( w_s_pslverr[2]  ),
-        .o_txd              ( o_uart_txd      ),
-        .i_rxd              ( i_uart_rxd      )
-    );
+    apb_uart
+    #(  //---------------------------------//--------------------------------------------
+        // Parameters                      // Descriptions
+        //---------------------------------//--------------------------------------------
+        .CLK_FREQ   ( 25_000_000        ), // [32] UART clock frequency in Hz (used for baud rate generation)
+        .D          ( D                 ), // [32] APB data width in bits
+        .A          ( 8                 ), // [ 8] APB address width in bits (not including byte offset bits)
+        .O          ( 8                 ), // [ 8] Number of APB slave select lines (i.e. number of APB slaves)
+        .I          ( 2                 )) // [ 3] APB slave index for this module (0-based)
+    u_apb_uart                             //--------------------------------------------
+    (   //---------------------------------//--------------------------------------------
+        // Global signals                  // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_pclk     ( i_clk             ), // [ 1] Peripheral clock
+        .i_presetn  ( i_rstn            ), // [ 1] Active-low asynchronous reset
+        //---------------------------------//--------------------------------------------
+        // APB slave interface             // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_paddr    ( {2'b00, i_apb_paddr[5:0]} ),
+        .i_pprot    ( 3'b000            ), // [ 3] APB protection (not used, tied to 0)
+        .i_pselx    ( w_apb_pselx       ), // [ 8] APB slave select (one-hot encoded)
+        .i_penable  ( i_apb_penable     ), // [ 1] APB enable
+        .i_pwrite   ( i_apb_pwrite      ), // [ 1] APB write enable
+        .i_pwdata   ( i_apb_pwdata      ), // [32] APB write data
+        .i_pstrb    ( 4'hF              ), // [ 4] APB write strobe (tied to all 1's since peripheral registers are word-aligned)
+        .o_pready   ( w_s_pready[2]     ), // [ 1] APB ready
+        .o_prdata   ( w_s_prdata[2]     ), // [32] APB read data
+        .o_pslverr  ( w_s_pslverr[2]    ), // [ 1] APB error
+        //---------------------------------//--------------------------------------------
+        // UART interface                  // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .o_txd      ( o_uart_txd        ), // [ 1] UART TX pin
+        .i_rxd      ( i_uart_rxd        ));// [ 1] UART RX pin
 
-    apb_i2c #(
-        .D                  ( D               ),
-        .A                  ( 8               ),
-        .O                  ( 8               ),
-        .I                  ( 3               ),
-        .SCL_DIV            ( 125             ),
-        .STRETCH_TO         ( 1024            ),
-        .FIFO_DEPTH         ( 16              )
-    ) u_apb_i2c0 (
-        .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
-        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
-        .i_pprot            ( 3'b000          ),
-        .i_pselx            ( w_apb_pselx     ),
-        .i_penable          ( i_apb_penable   ),
-        .i_pwrite           ( i_apb_pwrite    ),
-        .i_pwdata           ( i_apb_pwdata    ),
-        .i_pstrb            ( 4'hF            ),
-        .o_pready           ( w_s_pready[3]   ),
-        .o_prdata           ( w_s_prdata[3]   ),
-        .o_pslverr          ( w_s_pslverr[3]  ),
-        .io_scl             ( t_i2c0_scl      ),
-        .io_sda             ( t_i2c0_sda      ),
-        .o_irq              ( w_i2c0_irq      )
-    );
+    apb_i2c
+    #(  //---------------------------------//--------------------------------------------
+        // Parameters                      // Descriptions
+        //---------------------------------//--------------------------------------------
+        .D          ( D                 ), // APB data width in bits
+        .A          ( 8                 ), // APB address width in bits (not including byte offset bits)
+        .O          ( 8                 ), // Number of APB slave select lines (i.e. number of APB slaves)
+        .I          ( 3                 ), // APB slave index for this module (0-based)
+        .SCL_DIV    ( 125               ), // I2C clock divider
+        .STRETCH_TO ( 1024              ), // I2C clock stretch timeout
+        .FIFO_DEPTH ( 16                )) // I2C FIFO depth
+    u_apb_i2c0                             //--------------------------------------------
+    (   //---------------------------------//--------------------------------------------
+        // Global signals                  // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_pclk     ( i_clk             ), // [ 1] Peripheral clock
+        .i_presetn  ( i_rstn            ), // [ 1] Active-low asynchronous reset
+        //---------------------------------//--------------------------------------------
+        // APB slave interface             // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_paddr    ( {2'b00, i_apb_paddr[5:0]} ),
+        .i_pprot    ( 3'b000            ), // [ 3] APB protection (not used, tied to 0)
+        .i_pselx    ( w_apb_pselx       ), // [ 8] APB slave select (one-hot encoded)
+        .i_penable  ( i_apb_penable     ), // [ 1] APB enable
+        .i_pwrite   ( i_apb_pwrite      ), // [ 1] APB write enable
+        .i_pwdata   ( i_apb_pwdata      ), // [32] APB write data
+        .i_pstrb    ( 4'hF              ), // [ 4] APB write strobe (tied to all 1's since peripheral registers are word-aligned)
+        .o_pready   ( w_s_pready[3]     ), // [ 1] APB ready
+        .o_prdata   ( w_s_prdata[3]     ), // [32] APB read data
+        .o_pslverr  ( w_s_pslverr[3]    ), // [ 1] APB error
+        //---------------------------------//--------------------------------------------
+        // I2C interface                   // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .io_scl     ( t_i2c0_scl        ), // [ 1] I2C clock line
+        .io_sda     ( t_i2c0_sda        ), // [ 1] I2C data line
+        .o_irq      ( w_i2c0_irq        ));// [ 1] I2C interrupt
 
-    apb_i2c #(
-        .D                  ( D               ),
-        .A                  ( 8               ),
-        .O                  ( 8               ),
-        .I                  ( 4               ),
-        .SCL_DIV            ( 125             ),
-        .STRETCH_TO         ( 1024            ),
-        .FIFO_DEPTH         ( 16              )
-    ) u_apb_i2c1 (
-        .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
-        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
-        .i_pprot            ( 3'b000          ),
-        .i_pselx            ( w_apb_pselx     ),
-        .i_penable          ( i_apb_penable   ),
-        .i_pwrite           ( i_apb_pwrite    ),
-        .i_pwdata           ( i_apb_pwdata    ),
-        .i_pstrb            ( 4'hF            ),
-        .o_pready           ( w_s_pready[4]   ),
-        .o_prdata           ( w_s_prdata[4]   ),
-        .o_pslverr          ( w_s_pslverr[4]  ),
-        .io_scl             ( t_i2c1_scl      ),
-        .io_sda             ( t_i2c1_sda      ),
-        .o_irq              ( w_i2c1_irq      )
-    );
+    apb_i2c
+    #(  //---------------------------------//--------------------------------------------
+        // Parameters                      // Descriptions
+        //---------------------------------//--------------------------------------------
+        .D          ( D                 ), // APB data width in bits
+        .A          ( 8                 ), // APB address width in bits (not including byte offset bits)
+        .O          ( 8                 ), // Number of APB slave select lines (i.e. number of APB slaves)
+        .I          ( 4                 ), // APB slave index for this module (0-based)
+        .SCL_DIV    ( 125               ), // I2C clock divider
+        .STRETCH_TO ( 1024              ), // I2C clock stretch timeout
+        .FIFO_DEPTH ( 16                )) // I2C FIFO depth
+    u_apb_i2c1                             //--------------------------------------------
+    (   //---------------------------------//--------------------------------------------
+        // Global signals                  // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_pclk     ( i_clk             ), // [ 1] Peripheral clock
+        .i_presetn  ( i_rstn            ), // [ 1] Active-low asynchronous reset
+        .i_paddr    ( {2'b00, i_apb_paddr[5:0]} ),
+        .i_pprot    ( 3'b000            ), // [ 3] APB protection (not used, tied to 0)
+        .i_pselx    ( w_apb_pselx       ), // [ 8] APB slave select (one-hot encoded)
+        .i_penable  ( i_apb_penable     ), // [ 1] APB enable
+        .i_pwrite   ( i_apb_pwrite      ), // [ 1] APB write enable
+        .i_pwdata   ( i_apb_pwdata      ), // [32] APB write data
+        .i_pstrb    ( 4'hF              ), // [ 4] APB write strobe (tied to all 1's since peripheral registers are word-aligned)
+        .o_pready   ( w_s_pready[4]     ), // [ 1] APB ready
+        .o_prdata   ( w_s_prdata[4]     ), // [32] APB read data
+        .o_pslverr  ( w_s_pslverr[4]    ), // [ 1] APB error
+        .io_scl     ( t_i2c1_scl        ), // [ 1] I2C clock line
+        .io_sda     ( t_i2c1_sda        ), // [ 1] I2C data line
+        .o_irq      ( w_i2c1_irq        ));// [ 1] I2C interrupt
 
-    apb_sdram #(
-        .CLK_HZ             ( 25_000_000      ),
-        .D                  ( D               ),
-        .A                  ( 8               ),
-        .O                  ( 8               ),
-        .I                  ( 5               )
-    ) u_apb_sdram (
-        .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
-        .i_paddr            ( {2'b00, i_apb_paddr[5:0]} ),
-        .i_pprot            ( 3'b000          ),
-        .i_pselx            ( w_apb_pselx     ),
-        .i_penable          ( i_apb_penable   ),
-        .i_pwrite           ( i_apb_pwrite    ),
-        .i_pwdata           ( i_apb_pwdata    ),
-        .i_pstrb            ( 4'hF            ),
-        .o_pready           ( w_s_pready[5]   ),
-        .o_prdata           ( w_s_prdata[5]   ),
-        .o_pslverr          ( w_s_pslverr[5]  ),
-        .o_sd_clk           ( o_sd_clk        ),
-        .o_sd_cke           ( o_sd_cke        ),
-        .o_sd_cs_n          ( o_sd_cs_n       ),
-        .o_sd_ras_n         ( o_sd_ras_n      ),
-        .o_sd_cas_n         ( o_sd_cas_n      ),
-        .o_sd_we_n          ( o_sd_we_n       ),
-        .o_sd_ldqm          ( o_sd_ldqm       ),
-        .o_sd_udqm          ( o_sd_udqm       ),
-        .o_sd_bs            ( o_sd_bs         ),
-        .o_sd_a             ( o_sd_a          ),
-        .io_sd_dq           ( io_sd_dq        )
-    );
+    apb_sdram
+    #(  //---------------------------------//--------------------------------------------
+        // Parameters                      // Descriptions
+        //---------------------------------//--------------------------------------------
+        .CLK_HZ     ( 25_000_000        ), // [32] Clock frequency in Hz
+        .D          ( D                 ), // [32] Data width
+        .A          ( 8                 ), // [ 8] Address width
+        .O          ( 8                 ), // [ 8] Output width
+        .I          ( 5                 )) // [ 5] Input width
+    u_apb_sdram                            //--------------------------------------------
+    (   //---------------------------------//--------------------------------------------
+        // Global signals                  // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_pclk     ( i_clk             ), // [ 1] Peripheral clock
+        .i_presetn  ( i_rstn            ), // [ 1] Active-low asynchronous reset
+        //---------------------------------//--------------------------------------------
+        // APB slave interface             // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .i_paddr    ( {2'b00, i_apb_paddr[5:0]} ),
+        .i_pprot    ( 3'b000            ), // [ 3] APB protection (not used, tied to 0)
+        .i_pselx    ( w_apb_pselx       ), // [ 8] APB slave select (one-hot encoded)
+        .i_penable  ( i_apb_penable     ), // [ 1] APB enable
+        .i_pwrite   ( i_apb_pwrite      ), // [ 1] APB write enable 
+        .i_pwdata   ( i_apb_pwdata      ), // [32] APB write data
+        .i_pstrb    ( 4'hF              ), // [ 4] APB write strobe (tied to all 1's since peripheral registers are word-aligned)
+        .o_pready   ( w_s_pready[5]     ), // [ 1] APB ready
+        .o_prdata   ( w_s_prdata[5]     ), // [32] APB read data
+        .o_pslverr  ( w_s_pslverr[5]    ), // [ 1] APB error
+        //---------------------------------//--------------------------------------------
+        // SDRAM interface                 // Size & Descriptions
+        //---------------------------------//--------------------------------------------
+        .o_sd_clk   ( o_sd_clk          ), // [ 1] SDRAM clock pin
+        .o_sd_cke   ( o_sd_cke          ), // [ 1] SDRAM clock enable pin
+        .o_sd_cs_n  ( o_sd_cs_n         ), // [ 1] SDRAM chip select pin
+        .o_sd_ras_n ( o_sd_ras_n        ), // [ 1] SDRAM row address strobe pin
+        .o_sd_cas_n ( o_sd_cas_n        ), // [ 1] SDRAM column address strobe pin
+        .o_sd_we_n  ( o_sd_we_n         ), // [ 1] SDRAM write enable pin
+        .o_sd_ldqm  ( o_sd_ldqm         ), // [ 1] SDRAM lower byte data mask pin
+        .o_sd_udqm  ( o_sd_udqm         ), // [ 1] SDRAM upper byte data mask pin
+        .o_sd_bs    ( o_sd_bs           ), // [ 2] SDRAM bank select pins
+        .o_sd_a     ( o_sd_a            ), // [12] SDRAM address pins
+        .io_sd_dq   ( io_sd_dq          ));// [16] SDRAM data pins (bidirectional)
 
 endmodule : apb_peripherals
 `default_nettype wire

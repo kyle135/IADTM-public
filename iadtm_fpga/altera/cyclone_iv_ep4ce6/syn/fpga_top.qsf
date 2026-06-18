@@ -22,17 +22,22 @@ set_global_assignment -name LAST_QUARTUS_VERSION       "20.1.1 Lite Edition"
 set_global_assignment -name SDC_FILE            fpga_top.sdc
 
 # ----- Source files (relative to project dir = syn/) -------------------------
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_fpga_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/apb_peripherals.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_cpu_map.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_ppu_regs.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_joypad.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_vga_bg_test.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/block_carry_look_ahead_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_add_subtract.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_count_leading_ones.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_count_leading_zeros.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/shift_rotate/hdl/shift_rotate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_shift_rotate.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_program_counter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_instruction_register.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_status_register.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_decoder.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_control_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_operand_latch.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_register_file.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_alu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_address_unit.sv
@@ -59,15 +64,23 @@ set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/displ
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/display/vga/hdl/vga_pixel_ram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/display/vga/hdl/vga_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/display/seven_segment/hdl/seven_segment.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/boot_rom_ahb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/boot_rom.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/apb_peripherals.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
 
 # ----- Safety / unused pins --------------------------------------------------
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
 set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "2.5 V"
 
+
+set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
+
 # =============================================================================
 # Pin assignments
 # =============================================================================
-
+set_global_assignment -name VERILOG_MACRO "ALTERA_DUAL_PORT_RAM"
 # ----- Clocks and reset ------------------------------------------------------
 set_location_assignment PIN_23  -to i_clk         # 50 MHz on-board oscillator
 set_location_assignment PIN_25  -to i_rstn       # Active-low push-button reset
