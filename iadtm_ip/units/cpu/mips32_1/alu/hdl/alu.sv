@@ -30,8 +30,8 @@ module alu
 )  (//--------------------------------------//--------------------------------------------
     // Global Signals                       // Description(s)
     //--------------------------------------//--------------------------------------------
-    input  wire         clk,                // Core Clock
-    input  wire         rstn,               // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire         i_clk,                // Core Clock
+    input  wire         i_rstn,               // Asynchronous Reset, Synchronous Set (Active-Low)
     //--------------------------------------//--------------------------------------------
     // instruction Decode                   // Description(s)
     //--------------------------------------//--------------------------------------------
@@ -100,8 +100,8 @@ module alu
     // Synchronous Logic
     //-----------------------------------------------------------------------------------
 
-    always @(posedge clk) begin : gpr_c_block
-        if (!rstn) begin
+    always @(posedge i_clk) begin : gpr_c_block
+        if (!i_rstn) begin
             ex_c_adr <= {O{1'b0}};
             ex_c_val <= 1'b0;
             ex_c_dat <= {D{1'b0}};
@@ -120,8 +120,8 @@ module alu
         end
     end : gpr_c_block
 
-    always @(posedge clk) begin : gpr_h_block
-        if (!rstn) begin
+    always @(posedge i_clk) begin : gpr_h_block
+        if (!i_rstn) begin
             ex_h_val <= 1'b0;
             ex_h_dat <= {D{1'b0}};
         end
@@ -139,8 +139,8 @@ module alu
         end
     end : gpr_h_block
 
-    always @(posedge clk) begin : gpr_l_block
-        if (!rstn) begin
+    always @(posedge i_clk) begin : gpr_l_block
+        if (!i_rstn) begin
             ex_l_val <= 1'b0;
             ex_l_dat <= {D{1'b0}};
         end
@@ -158,8 +158,8 @@ module alu
         end
     end : gpr_l_block
 
-    always @(posedge clk) begin
-        if (!rstn) begin
+    always @(posedge i_clk) begin
+        if (!i_rstn) begin
             ex_o_val <= 1'b0;
             ex_z_val <= 1'b0;
         end

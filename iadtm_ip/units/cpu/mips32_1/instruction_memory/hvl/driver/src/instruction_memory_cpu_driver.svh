@@ -44,8 +44,8 @@ class instruction_memory_cpu_driver extends uvm_driver #(instruction_memory_cpu_
         intf.reset_cpu_inputs();
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
-        @(posedge intf.clk);
+        @(posedge intf.i_rstn);
+        @(posedge intf.i_clk);
 
         forever begin
             seq_item_port.get_next_item(item);
@@ -59,7 +59,7 @@ class instruction_memory_cpu_driver extends uvm_driver #(instruction_memory_cpu_
             );
 
             // Hold for one clock cycle
-            @(posedge intf.clk);
+            @(posedge intf.i_clk);
 
             // If not stalling or flushing, wait for fetch to complete
             // (FSM goes S_IDLE → S_ADDR → S_DATA → S_IDLE)
@@ -68,10 +68,10 @@ class instruction_memory_cpu_driver extends uvm_driver #(instruction_memory_cpu_
                 // The DUT will be stalling internally during the fetch
                 // We need to keep the PC stable but let the fetch finish
                 // by not requesting another fetch (keep Stall=0, Flush=0)
-                repeat (2) @(posedge intf.clk);  // S_ADDR, S_DATA
+                repeat (2) @(posedge intf.i_clk);  // S_ADDR, S_DATA
                 // Wait for HREADY (may have wait states)
-                while (!intf.HREADY) @(posedge intf.clk);
-                @(posedge intf.clk);  // One more for data capture
+                while (!intf.HREADY) @(posedge intf.i_clk);
+                @(posedge intf.i_clk);  // One more for data capture
             end
 
             `uvm_info("instruction_memory_cpu_driver", $sformatf("Drove: %s", item.convert2string()), UVM_HIGH)

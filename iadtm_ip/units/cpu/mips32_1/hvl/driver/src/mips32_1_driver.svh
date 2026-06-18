@@ -61,8 +61,8 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
         mips_intf.d_HRDATA = {D{1'b0}};
         mips_intf.d_HREADY = 1'b1;
 
-        wait(mips_intf.rstn === 1'b1);
-        @(posedge mips_intf.clk);
+        wait(mips_intf.i_rstn === 1'b1);
+        @(posedge mips_intf.i_clk);
 
         fork
             process_seq_items();
@@ -97,7 +97,7 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
                         $sformatf("RUN for %0d cycles", item.run_cycles),
                         UVM_MEDIUM)
                     executing = 1'b1;
-                    repeat (item.run_cycles) @(posedge mips_intf.clk);
+                    repeat (item.run_cycles) @(posedge mips_intf.i_clk);
                     executing = 1'b0;
                 end
             endcase
@@ -114,7 +114,7 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
     logic [A-1:0] addr;
     begin
         forever begin
-            @(posedge mips_intf.clk);
+            @(posedge mips_intf.i_clk);
             #1ns;
             // Always ready
             mips_intf.i_HREADY = 1'b1;
@@ -135,7 +135,7 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
     logic [A-1:0] addr;
     begin
         forever begin
-            @(posedge mips_intf.clk);
+            @(posedge mips_intf.i_clk);
             #1ns;
             mips_intf.d_HREADY = 1'b1;
             addr = mips_intf.d_HADDR;

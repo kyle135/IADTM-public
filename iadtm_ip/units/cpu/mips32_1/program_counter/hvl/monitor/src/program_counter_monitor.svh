@@ -41,8 +41,8 @@ class program_counter_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(pc_intf.rstn === 1'b1);
-        @(posedge pc_intf.clk);
+        wait(pc_intf.i_rstn === 1'b1);
+        @(posedge pc_intf.i_clk);
         fork
             monitor_inputs();
             monitor_outputs();
@@ -62,7 +62,7 @@ class program_counter_monitor extends uvm_monitor;
                 .o_jump_target(item.jump_target)
             );
             drv_ap.write(item);
-            @(posedge pc_intf.clk);
+            @(posedge pc_intf.i_clk);
         end
     end
     endtask : monitor_inputs
@@ -72,7 +72,7 @@ class program_counter_monitor extends uvm_monitor;
     begin
         item = program_counter_sequence_item::type_id::create("output_item");
         forever begin
-            @(posedge pc_intf.clk);
+            @(posedge pc_intf.i_clk);
             #1ns;
             pc_intf.capture_outputs(
                 .o_program_counter(item.pc_out)

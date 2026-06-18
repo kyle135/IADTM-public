@@ -11,9 +11,9 @@ interface coprocessor_0_interface
 #(  parameter integer D = 32,
     // CP0 cp0_addr is the MIPS32r2 {rd[4:0], sel[2:0]} composite — 8 bits.
     parameter integer O = 8  )
-(   input  wire       clk     );
+(   input  wire       i_clk     );
 
-    logic          rstn;
+    logic          i_rstn;
 
     // Inputs (driven to DUT)
     logic          cp0_en;

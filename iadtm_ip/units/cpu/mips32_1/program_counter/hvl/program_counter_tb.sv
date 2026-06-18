@@ -19,7 +19,7 @@ module program_counter_tb
     //-------------------------------------------------------------------------
     // Local TestBench Signals
     //-------------------------------------------------------------------------
-    bit clk = 1'b1;
+    bit i_clk = 1'b1;
 
     //-------------------------------------------------------------------------
     // UVM Test Bench Components
@@ -27,7 +27,7 @@ module program_counter_tb
     program_counter_config    pc_cfg;
     program_counter_interface #(
         .A(A)
-    ) pc_intf(clk);
+    ) pc_intf(i_clk);
 
     //-------------------------------------------------------------------------
     // Module Instantiation
@@ -41,8 +41,8 @@ module program_counter_tb
     (   //-----------------------------------------//----------------------------
         // Global Signals                          // Direction, Size
         //-----------------------------------------//----------------------------
-        .clk            ( pc_intf.clk              ), // [I][1]
-        .rstn           ( pc_intf.rstn             ), // [I][1]
+        .i_clk            ( pc_intf.i_clk              ), // [I][1]
+        .i_rstn           ( pc_intf.i_rstn             ), // [I][1]
         //-----------------------------------------//----------------------------
         // Control Signals                         //
         //-----------------------------------------//----------------------------
@@ -59,11 +59,11 @@ module program_counter_tb
     //-------------------------------------------------------------------------
     // Clock & Reset
     //-------------------------------------------------------------------------
-    initial forever #5ns clk <= ~clk;
+    initial forever #5ns i_clk <= ~i_clk;
     initial begin
-        pc_intf.rstn = 1'b0;
+        pc_intf.i_rstn = 1'b0;
         #10ns;
-        pc_intf.rstn = 1'b1;
+        pc_intf.i_rstn = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -75,7 +75,7 @@ module program_counter_tb
         $dumpvars(0, program_counter_tb);
         $dumpon;
         // Initial Signals
-        clk = 1'b1;
+        i_clk = 1'b1;
         // Create UVM Components
         pc_cfg = new("pc_cfg");
         uvm_config_db#(virtual program_counter_interface)::set(uvm_root::get(), "*", "pc_intf", pc_intf);

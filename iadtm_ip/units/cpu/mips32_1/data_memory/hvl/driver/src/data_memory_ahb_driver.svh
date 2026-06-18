@@ -66,10 +66,10 @@ class data_memory_ahb_driver extends uvm_driver #(data_memory_ahb_sequence_item)
         intf.reset_ahb_inputs();
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
+        @(posedge intf.i_rstn);
 
         forever begin
-            @(posedge intf.clk);
+            @(posedge intf.i_clk);
 
             // Detect address phase: HSEL=1 and HTRANS=NONSEQ (2'b10)
             if (intf.HSEL && intf.HTRANS == 2'b10) begin
@@ -83,13 +83,13 @@ class data_memory_ahb_driver extends uvm_driver #(data_memory_ahb_sequence_item)
                 wait_cyc = $urandom_range(0, cfg.max_ahb_wait_cycles);
 
                 // Wait one cycle for data phase (AHB-Lite protocol)
-                @(posedge intf.clk);
+                @(posedge intf.i_clk);
 
                 // Insert wait states
                 if (wait_cyc > 0) begin
                     #1;
                     intf.HREADY = 1'b0;
-                    repeat (wait_cyc) @(posedge intf.clk);
+                    repeat (wait_cyc) @(posedge intf.i_clk);
                 end
 
                 if (txn_write) begin

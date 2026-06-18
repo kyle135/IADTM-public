@@ -26,18 +26,18 @@ module registers_tb;
     //-------------------------------------------------------------------------
     // Clock & Reset
     //-------------------------------------------------------------------------
-    logic clk;
-    logic rstn;
+    logic i_clk;
+    logic i_rstn;
 
     initial begin
-        clk = 1'b0;
-        forever #5ns clk = ~clk; // 100 MHz
+        i_clk = 1'b0;
+        forever #5ns i_clk = ~i_clk; // 100 MHz
     end
 
     initial begin
-        rstn = 1'b0;
+        i_rstn = 1'b0;
         #20ns;
-        rstn = 1'b1;
+        i_rstn = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -51,10 +51,10 @@ module registers_tb;
         .R ( R ),
         .O ( O )
     ) reg_intf (
-        .clk ( clk )
+        .i_clk ( i_clk )
     );
 
-    assign reg_intf.rstn = rstn;
+    assign reg_intf.i_rstn = i_rstn;
 
     //-------------------------------------------------------------------------
     // DUT Instantiation
@@ -68,8 +68,8 @@ module registers_tb;
         .O ( O )
     ) DUT (
         // Global
-        .clk                 ( clk                         ),
-        .rstn                ( rstn                        ),
+        .i_clk                 ( i_clk                         ),
+        .i_rstn                ( i_rstn                        ),
         // Pipeline Control
         .id_stall            ( reg_intf.id_stall            ),
         .id_flush            ( reg_intf.id_flush            ),

@@ -40,8 +40,8 @@ class  alu_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(alu_intf.rstn === 1'b1);
-        @(posedge alu_intf.clk);
+        wait(alu_intf.i_rstn === 1'b1);
+        @(posedge alu_intf.i_clk);
         fork
             monitor_inputs();
             monitor_outputs();
@@ -69,7 +69,7 @@ class  alu_monitor extends uvm_monitor;
             if (valid === 1'b1) begin
                 drv_ap.write(item); // Write into scoreboard
             end
-            @(posedge alu_intf.clk);
+            @(posedge alu_intf.i_clk);
         end
     end
     endtask : monitor_inputs
@@ -81,7 +81,7 @@ class  alu_monitor extends uvm_monitor;
         item = alu_sequence_item::type_id::create("output_item");
         forever begin
             valid = 1'b0;
-            @(posedge alu_intf.clk);
+            @(posedge alu_intf.i_clk);
             #1ns;
             alu_intf.capture_outputs(
                 .o_c_adr(item.ex_c_adr),

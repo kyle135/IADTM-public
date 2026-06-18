@@ -37,8 +37,8 @@ class coprocessor_1_driver extends uvm_driver #(coprocessor_1_sequence_item);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(cp1_intf.rstn === 1'b1);
-        @(posedge cp1_intf.clk);
+        wait(cp1_intf.i_rstn === 1'b1);
+        @(posedge cp1_intf.i_clk);
         drive();
     endtask : run_phase
 
@@ -57,7 +57,7 @@ class coprocessor_1_driver extends uvm_driver #(coprocessor_1_sequence_item);
             );
             seq_item_port.item_done();
             drv_ap.write(item);
-            @(posedge cp1_intf.clk);
+            @(posedge cp1_intf.i_clk);
         end
     endtask : drive
 

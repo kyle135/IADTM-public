@@ -46,11 +46,11 @@ class instruction_memory_ahb_monitor extends uvm_monitor;
         int unsigned wait_count;
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
-        @(posedge intf.clk);
+        @(posedge intf.i_rstn);
+        @(posedge intf.i_clk);
 
         forever begin
-            @(posedge intf.clk);
+            @(posedge intf.i_clk);
 
             // Detect address phase: HSEL=1 and HTRANS=NONSEQ (2'b10)
             if (intf.HSEL && intf.HTRANS == 2'b10) begin
@@ -64,10 +64,10 @@ class instruction_memory_ahb_monitor extends uvm_monitor;
 
                 // Wait for data phase completion (HREADY=1)
                 wait_count = 0;
-                @(posedge intf.clk);  // Move to data phase
+                @(posedge intf.i_clk);  // Move to data phase
                 while (!intf.HREADY) begin
                     wait_count++;
-                    @(posedge intf.clk);
+                    @(posedge intf.i_clk);
                 end
                 item.hrdata      = intf.HRDATA;
                 item.wait_cycles = wait_count;

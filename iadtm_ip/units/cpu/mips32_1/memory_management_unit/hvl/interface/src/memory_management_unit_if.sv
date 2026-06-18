@@ -47,7 +47,7 @@
 interface memory_management_unit_if
 #(  parameter int A = 32   // Address width — must match DUT parameter
 )
-(   input logic clk         // Core clock (driven by testbench)
+(   input logic i_clk         // Core clock (driven by testbench)
 );
 
     // Route protocol-assertion failures through the UVM reporting path so they
@@ -62,7 +62,7 @@ interface memory_management_unit_if
     // Reset (driven through driver_cb by the UVM test). Internal so it can
     // appear as a clocking-block output; if it were an `input` port, modport
     // / clocking-block access from the test would be illegal (XMRE).
-    logic         rstn;
+    logic         i_rstn;
 
     // Translation request
     logic [A-1:0] vaddr;
@@ -89,10 +89,10 @@ interface memory_management_unit_if
     // The MMU translation is combinational, so outputs settle shortly after inputs
     // are driven.  #1step sampling avoids races with the clock edge itself.
     //-----------------------------------------------------------------------------------
-    clocking driver_cb @(posedge clk);
+    clocking driver_cb @(posedge i_clk);
         default input #1step output #0;
         // Reset (driven by UVM reset_phase in mmu_*_test)
-        output rstn;
+        output i_rstn;
         // Stimulus — driven by the UVM driver
         output vaddr, vaddr_valid, is_store, asid;
         output tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo;
@@ -105,7 +105,7 @@ interface memory_management_unit_if
     // Monitor Clocking Block
     // All signals are inputs (observe only).  Sampled #1step before rising edge.
     //-----------------------------------------------------------------------------------
-    clocking monitor_cb @(posedge clk);
+    clocking monitor_cb @(posedge i_clk);
         default input #1step;
         input vaddr, vaddr_valid, is_store, asid;
         input tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo;
@@ -116,12 +116,12 @@ interface memory_management_unit_if
     //-----------------------------------------------------------------------------------
     // Modports
     //-----------------------------------------------------------------------------------
-    modport driver_mp  (clocking driver_cb,  input clk, rstn);
-    modport monitor_mp (clocking monitor_cb, input clk, rstn);
+    modport driver_mp  (clocking driver_cb,  input i_clk, i_rstn);
+    modport monitor_mp (clocking monitor_cb, input i_clk, i_rstn);
 
     // Plain wire modport for connecting to the DUT in the testbench top
     modport dut_mp (
-        input  clk, rstn,
+        input  i_clk, i_rstn,
         input  vaddr, vaddr_valid, is_store, asid,
         output paddr, paddr_valid, tlb_miss, tlb_invalid, tlb_modified,
         input  tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo
@@ -134,7 +134,7 @@ interface memory_management_unit_if
     // tlb_we should be a single-cycle pulse — two consecutive write-enables to the
     // same index would be unusual and likely a driver bug.
     property p_tlb_we_single_cycle;
-        @(posedge clk) disable iff (!rstn)
+        @(posedge i_clk) disable iff (!i_rstn)
         tlb_we |=> !tlb_we;
     endproperty
     a_tlb_we_single_cycle: assert property (p_tlb_we_single_cycle)
@@ -142,7 +142,7 @@ interface memory_management_unit_if
 
     // At most one exception output should be asserted per cycle.
     property p_one_exception;
-        @(posedge clk) disable iff (!rstn)
+        @(posedge i_clk) disable iff (!i_rstn)
         $onehot0({tlb_miss, tlb_invalid, tlb_modified});
     endproperty
     a_one_exception: assert property (p_one_exception)
@@ -150,7 +150,7 @@ interface memory_management_unit_if
 
     // paddr_valid must be 0 whenever an exception is raised.
     property p_no_paddr_on_exception;
-        @(posedge clk) disable iff (!rstn)
+        @(posedge i_clk) disable iff (!i_rstn)
         (tlb_miss || tlb_invalid || tlb_modified) |-> !paddr_valid;
     endproperty
     a_no_paddr_on_exception: assert property (p_no_paddr_on_exception)
@@ -158,7 +158,7 @@ interface memory_management_unit_if
 
     // Exceptions should only fire when a valid address is presented.
     property p_exception_requires_valid;
-        @(posedge clk) disable iff (!rstn)
+        @(posedge i_clk) disable iff (!i_rstn)
         (tlb_miss || tlb_invalid || tlb_modified) |-> vaddr_valid;
     endproperty
     a_exception_requires_valid: assert property (p_exception_requires_valid)

@@ -43,8 +43,8 @@ class mips32_1_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(mips_intf.rstn === 1'b1);
-        @(posedge mips_intf.clk);
+        wait(mips_intf.i_rstn === 1'b1);
+        @(posedge mips_intf.i_clk);
         fork
             monitor_imem_bus();
             monitor_dmem_bus();
@@ -58,7 +58,7 @@ class mips32_1_monitor extends uvm_monitor;
     mips32_1_sequence_item item;
     begin
         forever begin
-            @(posedge mips_intf.clk);
+            @(posedge mips_intf.i_clk);
             #1ns;
             // Capture when instruction bus is active
             if (mips_intf.i_HSEL === 1'b1 && mips_intf.i_HTRANS[1] === 1'b1) begin
@@ -82,7 +82,7 @@ class mips32_1_monitor extends uvm_monitor;
     mips32_1_sequence_item item;
     begin
         forever begin
-            @(posedge mips_intf.clk);
+            @(posedge mips_intf.i_clk);
             #1ns;
             // Capture when data bus is active
             if (mips_intf.d_HSEL === 1'b1 && mips_intf.d_HTRANS[1] === 1'b1) begin

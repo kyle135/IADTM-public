@@ -45,10 +45,10 @@ class data_memory_ahb_monitor extends uvm_monitor;
         data_memory_ahb_sequence_item item;
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
+        @(posedge intf.i_rstn);
 
         forever begin
-            @(posedge intf.clk);
+            @(posedge intf.i_clk);
 
             // Detect address phase: HSEL=1 and HTRANS=NONSEQ
             if (intf.HSEL && intf.HTRANS == 2'b10) begin
@@ -62,7 +62,7 @@ class data_memory_ahb_monitor extends uvm_monitor;
 
                 // Wait for data phase to complete (HREADY)
                 do begin
-                    @(posedge intf.clk);
+                    @(posedge intf.i_clk);
                 end while (!intf.HREADY);
 
                 // Capture data phase

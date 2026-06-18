@@ -22,8 +22,8 @@ module instruction_decoder
 )  (//----------------------------------------//-------------------------------
     // Global Signals                         // Description(s)
     //----------------------------------------//-------------------------------
-    input  wire          clk,                 // Core Clock
-    input  wire          rstn,                // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire          i_clk,                 // Core Clock
+    input  wire          i_rstn,                // Asynchronous Reset, Synchronous Set (Active-Low)
     //----------------------------------------//-------------------------------
     // Pipeline Control                       // Description(s)
     //----------------------------------------//-------------------------------
@@ -196,8 +196,8 @@ module instruction_decoder
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge i_clk or negedge i_rstn) begin
+        if (!i_rstn) begin
             // Reset state
             id_instruction <= {D{1'b0}};
             id_instruction_valid <= 1'b0;

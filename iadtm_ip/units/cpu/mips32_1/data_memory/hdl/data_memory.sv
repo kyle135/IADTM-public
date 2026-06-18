@@ -32,8 +32,8 @@ module data_memory
 )  (//-------------------------------------//--------------------------------------------
     // Global Signals                      // Description(s)
     //-------------------------------------//--------------------------------------------
-    input  wire         clk,               // Core Clock
-    input  wire         rstn,              // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire         i_clk,               // Core Clock
+    input  wire         i_rstn,              // Asynchronous Reset, Synchronous Set (Active-Low)
     //-------------------------------------//--------------------------------------------
     // CPU Pipeline Interface              // Description(s)
     //-------------------------------------//--------------------------------------------
@@ -231,8 +231,8 @@ module data_memory
         endcase
     end : p_fsm_next
 
-    always_ff @(posedge clk or negedge rstn) begin : p_fsm_state
-        if (~rstn)
+    always_ff @(posedge i_clk or negedge i_rstn) begin : p_fsm_state
+        if (~i_rstn)
             state_r <= S_IDLE;
         else
             state_r <= state_next;
@@ -241,8 +241,8 @@ module data_memory
     //-----------------------------------------------------------------------------------
     // Capture request parameters at IDLE -> ADDR transition
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin : p_capture
-        if (~rstn) begin
+    always_ff @(posedge i_clk or negedge i_rstn) begin : p_capture
+        if (~i_rstn) begin
             op_r          <= 6'b0;
             byte_offset_r <= 2'b0;
             addr_r        <= {A{1'b0}};
@@ -370,8 +370,8 @@ module data_memory
     //-----------------------------------------------------------------------------------
     // LL/SC linked-address tracking
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin : p_ll_sc
-        if (~rstn) begin
+    always_ff @(posedge i_clk or negedge i_rstn) begin : p_ll_sc
+        if (~i_rstn) begin
             ll_valid_r <= 1'b0;
             ll_addr_r  <= {(A-2){1'b0}};
         end

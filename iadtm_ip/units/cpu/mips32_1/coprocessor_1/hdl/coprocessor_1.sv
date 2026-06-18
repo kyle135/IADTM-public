@@ -125,8 +125,8 @@ module coprocessor_1
 )  (//---------------------------------------//------------------------------------------
     // Global Signals                        // Description(s)
     //---------------------------------------//------------------------------------------
-    input  wire          clk,                // Core clock
-    input  wire          rstn,               // Async reset, active-low
+    input  wire          i_clk,                // Core clock
+    input  wire          i_rstn,               // Async reset, active-low
     //---------------------------------------//------------------------------------------
     // FPR Interface (MFC1 / MTC1)           // Description(s)
     //---------------------------------------//------------------------------------------
@@ -453,8 +453,8 @@ module coprocessor_1
     //     MTC1 (cp1_we) and FP result (fp_is_arith) target independent registers in
     //     the common case (same-cycle writes to the same FPR are a software hazard).
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin : cp1_state
-        if (!rstn) begin
+    always_ff @(posedge i_clk or negedge i_rstn) begin : cp1_state
+        if (!i_rstn) begin
             for (int i = 0; i < FPR_COUNT; i = i + 1)
                 fpr[i]     <= '0;
             fcsr       <= '0;

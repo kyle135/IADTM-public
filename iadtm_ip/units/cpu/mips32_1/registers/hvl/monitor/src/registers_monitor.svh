@@ -42,8 +42,8 @@ class registers_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(reg_intf.rstn === 1'b1);
-        @(posedge reg_intf.clk);
+        wait(reg_intf.i_rstn === 1'b1);
+        @(posedge reg_intf.i_clk);
         fork
             monitor_inputs();
             monitor_outputs();
@@ -79,7 +79,7 @@ class registers_monitor extends uvm_monitor;
                 .o_wb_l_val            (item.wb_l_val)
             );
             drv_ap.write(item);
-            @(posedge reg_intf.clk);
+            @(posedge reg_intf.i_clk);
         end
     end
     endtask : monitor_inputs
@@ -89,7 +89,7 @@ class registers_monitor extends uvm_monitor;
     begin
         item = registers_sequence_item::type_id::create("output_item");
         forever begin
-            @(posedge reg_intf.clk);
+            @(posedge reg_intf.i_clk);
             #1ns;
             reg_intf.capture_outputs(
                 .o_id_stall            (item.out_id_stall),
