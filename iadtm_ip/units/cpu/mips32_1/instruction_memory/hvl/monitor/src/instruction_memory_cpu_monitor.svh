@@ -46,11 +46,11 @@ class instruction_memory_cpu_monitor extends uvm_monitor;
         instruction_memory_cpu_sequence_item item;
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
-        @(posedge intf.clk);
+        @(posedge intf.i_rstn);
+        @(posedge intf.i_clk);
 
         forever begin
-            @(posedge intf.clk);
+            @(posedge intf.i_clk);
 
             // Observe when instructionValid is asserted (successful fetch delivery)
             if (intf.instructionValid) begin

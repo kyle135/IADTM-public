@@ -43,14 +43,14 @@ class data_memory_cpu_driver extends uvm_driver #(data_memory_cpu_sequence_item)
         intf.reset_cpu_inputs();
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
-        @(posedge intf.clk);
+        @(posedge intf.i_rstn);
+        @(posedge intf.i_clk);
 
         forever begin
             seq_item_port.get_next_item(item);
 
             // Wait until DUT is not stalling (FSM is idle)
-            while (intf.memory_stall) @(posedge intf.clk);
+            while (intf.memory_stall) @(posedge intf.i_clk);
 
             // Drive the request
             #1;
@@ -64,10 +64,10 @@ class data_memory_cpu_driver extends uvm_driver #(data_memory_cpu_sequence_item)
             );
 
             // Hold for one clock cycle (DUT samples)
-            @(posedge intf.clk);
+            @(posedge intf.i_clk);
 
             // Wait for the transaction to complete (stall goes low)
-            while (intf.memory_stall) @(posedge intf.clk);
+            while (intf.memory_stall) @(posedge intf.i_clk);
 
             // Deassert request
             #1;

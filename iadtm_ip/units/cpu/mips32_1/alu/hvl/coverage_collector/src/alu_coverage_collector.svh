@@ -93,9 +93,16 @@ class alu_coverage_collector extends uvm_subscriber #(alu_sequence_item);
     endfunction : write
 
     function void report_phase(uvm_phase phase);
+`ifdef VERILATOR
+        // $get_coverage() is unsupported in Verilator; covergroups are not modeled.
+        `uvm_info("ALU_COV",
+            "ALU functional coverage: (covergroups not modeled under Verilator)",
+            UVM_LOW)
+`else
         `uvm_info("ALU_COV",
             $sformatf("ALU functional coverage: %.1f%%", $get_coverage()),
             UVM_LOW)
+`endif
     endfunction : report_phase
 
 endclass : alu_coverage_collector

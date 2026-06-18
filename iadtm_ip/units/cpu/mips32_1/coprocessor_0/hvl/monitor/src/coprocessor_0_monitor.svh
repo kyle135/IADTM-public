@@ -32,8 +32,8 @@ class coprocessor_0_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(cp0_intf.rstn === 1'b1);
-        @(posedge cp0_intf.clk);
+        wait(cp0_intf.i_rstn === 1'b1);
+        @(posedge cp0_intf.i_clk);
         fork
             monitor_inputs();
             monitor_outputs();
@@ -53,7 +53,7 @@ class coprocessor_0_monitor extends uvm_monitor;
                 .o_cp0_tlbop(item.cp0_tlbop)
             );
             drv_ap.write(item);
-            @(posedge cp0_intf.clk);
+            @(posedge cp0_intf.i_clk);
         end
     end
     endtask : monitor_inputs
@@ -63,7 +63,7 @@ class coprocessor_0_monitor extends uvm_monitor;
     begin
         item = coprocessor_0_sequence_item::type_id::create("output_item");
         forever begin
-            @(posedge cp0_intf.clk);
+            @(posedge cp0_intf.i_clk);
             #1ns;
             cp0_intf.capture_outputs(
                 .o_cp0_rdata   (item.cp0_rdata),

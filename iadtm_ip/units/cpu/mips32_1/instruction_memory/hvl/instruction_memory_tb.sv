@@ -28,16 +28,16 @@ module instruction_memory_tb;
     //-------------------------------------------------------------------------
     // Clock Generation
     //-------------------------------------------------------------------------
-    initial intf.clk = 1'b0;
-    always #5 intf.clk = ~intf.clk;      // 100 MHz (10 ns period)
+    initial intf.i_clk = 1'b0;
+    always #5 intf.i_clk = ~intf.i_clk;      // 100 MHz (10 ns period)
 
     //-------------------------------------------------------------------------
     // Reset Generation
     //-------------------------------------------------------------------------
     initial begin
-        intf.rstn = 1'b0;
-        repeat (10) @(posedge intf.clk);
-        intf.rstn = 1'b1;
+        intf.i_rstn = 1'b0;
+        repeat (10) @(posedge intf.i_clk);
+        intf.i_rstn = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -48,8 +48,8 @@ module instruction_memory_tb;
         .D ( D )
     ) u_dut (
         // Global Signals
-        .clk              ( intf.clk              ),
-        .rstn             ( intf.rstn             ),
+        .i_clk              ( intf.i_clk              ),
+        .i_rstn             ( intf.i_rstn             ),
         // Pipeline Control
         .Stall            ( intf.Stall            ),
         .Flush            ( intf.Flush            ),

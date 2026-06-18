@@ -54,7 +54,7 @@ class memory_management_unit_driver
         idle_outputs();
 
         // Wait for reset release.
-        @(posedge vif.clk iff vif.rstn === 1'b1);
+        @(posedge vif.i_clk iff vif.i_rstn === 1'b1);
         @(vif.driver_cb);
 
         forever begin

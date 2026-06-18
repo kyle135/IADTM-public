@@ -14,13 +14,13 @@ interface coprocessor_1_interface
     parameter integer D = 32,           // Data width in bits
     parameter integer O = 5             // Address width in bits
 )  (//----------------------------------//-----------------------------------------
-    input  wire       clk               // Core Clock
+    input  wire       i_clk               // Core Clock
 );
 
     //-------------------------------------------------------------------------
     // Local Variables
     //-------------------------------------------------------------------------
-    logic         rstn;
+    logic         i_rstn;
     // FPR interface inputs
     logic         cp1_en;
     logic         cp1_we;

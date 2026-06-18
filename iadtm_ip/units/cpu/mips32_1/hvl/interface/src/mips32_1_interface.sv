@@ -16,13 +16,13 @@ interface mips32_1_interface
     parameter integer D = 32,           // Data path width in bits
     parameter integer A = 32            // Address width in bits
 )  (//----------------------------------//-----------------------------------------
-    input  wire       clk               // Core Clock
+    input  wire       i_clk               // Core Clock
 );
 
     //-------------------------------------------------------------------------
     // Global
     //-------------------------------------------------------------------------
-    logic         rstn;                 // Active-Low Reset
+    logic         i_rstn;                 // Active-Low Reset
 
     //-------------------------------------------------------------------------
     // AHB-Lite instruction Interface (CPU is master, TB is slave)

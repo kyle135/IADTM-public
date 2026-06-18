@@ -92,6 +92,11 @@ class memory_management_unit_coverage
         cx_op_x_result: cross cp_op, cp_result;
 
         // Cross: kseg segments × miss-vs-hit — 4 bins.
+`ifdef VERILATOR
+        // NOTE: covergroup crosses are ignored under this tool, which also rejects
+        // bins-with guards; model the cross without ignore_bins in that flow only.
+        cx_seg_x_result: cross cp_segment, cp_result;
+`else
         cx_seg_x_result: cross cp_segment, cp_result {
             // Direct-mapped segments can only produce RESULT_OK.
             ignore_bins kseg0_non_ok = cx_seg_x_result
@@ -99,6 +104,7 @@ class memory_management_unit_coverage
             ignore_bins kseg1_non_ok = cx_seg_x_result
                 with (cp_segment == 4'b0011 && cp_result != RESULT_OK);
         }
+`endif
 
     endgroup : cg_mmu
 
@@ -122,9 +128,16 @@ class memory_management_unit_coverage
     endfunction
 
     function void report_phase(uvm_phase phase);
+`ifdef VERILATOR
+        // $get_coverage() is unsupported in Verilator; covergroups are not modeled.
+        `uvm_info("MMU_COV",
+            "MMU functional coverage: (covergroups not modeled under Verilator)",
+            UVM_LOW)
+`else
         `uvm_info("MMU_COV",
             $sformatf("MMU functional coverage: %.1f%%", $get_coverage()),
             UVM_LOW)
+`endif
     endfunction
 
 endclass : memory_management_unit_coverage

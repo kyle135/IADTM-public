@@ -18,13 +18,13 @@ interface registers_interface
     parameter integer R = 32,           // Number of GPR registers
     parameter integer O = $clog2(R)     // GPR address width in bits
 )  (//----------------------------------//-----------------------------------------
-    input  wire       clk               // Core Clock
+    input  wire       i_clk               // Core Clock
 );
 
     //-------------------------------------------------------------------------
     // Global
     //-------------------------------------------------------------------------
-    logic         rstn;
+    logic         i_rstn;
 
     //-------------------------------------------------------------------------
     // Pipeline Control

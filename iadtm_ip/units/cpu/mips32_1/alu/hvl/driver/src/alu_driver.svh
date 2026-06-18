@@ -42,15 +42,15 @@ class  alu_driver extends uvm_driver #(alu_sequence_item);
     // /// Reset Phase Task, reset is Active LOW
     // task reset_phase(uvm_phase phase);
     //     phase.raise_objection(this);
-    //     alu_intf.rstn = 1'b0;
+    //     alu_intf.i_rstn = 1'b0;
     //     #13;
-    //     alu_intf.rstn = 1'b1;
+    //     alu_intf.i_rstn = 1'b1;
     //     phase.drop_objection(this);
     //   endtask: reset_phase 
 
     task run_phase ( uvm_phase phase );
-        wait(alu_intf.rstn === 1'b1);
-        @(posedge alu_intf.clk);
+        wait(alu_intf.i_rstn === 1'b1);
+        @(posedge alu_intf.i_clk);
         drive( );
     endtask : run_phase
  
@@ -75,7 +75,7 @@ class  alu_driver extends uvm_driver #(alu_sequence_item);
             seq_item_port.item_done();
 
             drv_ap.write(item);
-            @(posedge alu_intf.clk);
+            @(posedge alu_intf.i_clk);
         end
     endtask : drive
  endclass :  alu_driver

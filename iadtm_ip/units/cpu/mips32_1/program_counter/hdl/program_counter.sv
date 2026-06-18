@@ -18,8 +18,8 @@ module program_counter
 )  (//--------------------------------------//-------------------------------------------
     // Global Signals                       // Direction, Size & Description(s)
     //--------------------------------------//-------------------------------------------
-    input  wire         clk,                // [I][1] Core Clock
-    input  wire         rstn,               // [I][1] Active-Low Asynchronous Reset
+    input  wire         i_clk,                // [I][1] Core Clock
+    input  wire         i_rstn,               // [I][1] Active-Low Asynchronous Reset
     //--------------------------------------//-------------------------------------------
     // Control Signals                      // Direction, Size & Description(s)
     //--------------------------------------//-------------------------------------------
@@ -94,8 +94,8 @@ module program_counter
     // Exception redirects override the stall hold so the vector is fetched the cycle
     // it is signalled — even if the IF FSM was holding PC for an in-flight fetch, that
     // fetch is being discarded anyway by the accompanying full-pipeline flush.
-    always @(posedge clk, negedge rstn)
-        if (~rstn)
+    always @(posedge i_clk, negedge i_rstn)
+        if (~i_rstn)
             // MIPS boot vector at physical address 0x1FC00000
             program_counter <= RESET_VECTOR;
         else if (exception_taken || !stall)

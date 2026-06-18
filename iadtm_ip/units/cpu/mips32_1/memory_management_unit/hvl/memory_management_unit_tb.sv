@@ -33,21 +33,21 @@ import memory_management_unit_hvl_pkg::*;
 module memory_management_unit_tb;
 
     // ── Clock generation ──────────────────────────────────────────────────────
-    logic clk  = 1'b0;
-    always #5 clk = ~clk;   // 100 MHz, 10 ns period
+    logic i_clk  = 1'b0;
+    always #5 i_clk = ~i_clk;   // 100 MHz, 10 ns period
 
     // ── Interface instance ────────────────────────────────────────────────────
-    // rstn lives inside the interface (driven via driver_cb by mmu_*_test's
+    // i_rstn lives inside the interface (driven via driver_cb by mmu_*_test's
     // reset_phase). See interface header for rationale.
-    memory_management_unit_if #(.A(32)) dut_if (.clk(clk));
+    memory_management_unit_if #(.A(32)) dut_if (.i_clk(i_clk));
 
     // ── DUT ───────────────────────────────────────────────────────────────────
     memory_management_unit #(
         .A (32),
         .N (16)
     ) u_dut (
-        .clk            ( clk                        ),
-        .rstn           ( dut_if.rstn         ),
+        .i_clk            ( i_clk                        ),
+        .i_rstn           ( dut_if.i_rstn         ),
         .vaddr          ( dut_if.vaddr        ),
         .vaddr_valid    ( dut_if.vaddr_valid  ),
         .is_store       ( dut_if.is_store     ),

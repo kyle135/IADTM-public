@@ -55,8 +55,8 @@ module coprocessor_0
 )  (//------------------------------------------//------------------------------------
     // Global Signals                           //
     //------------------------------------------//------------------------------------
-    input  wire          clk,                    // Clock signal
-    input  wire          rstn,                   // Active-low reset
+    input  wire          i_clk,                    // Clock signal
+    input  wire          i_rstn,                   // Active-low reset
     //------------------------------------------//------------------------------------
     // Coprocessor 0 Register Interface         // Descriptions
     //------------------------------------------//------------------------------------
@@ -168,8 +168,8 @@ module coprocessor_0
     //-----------------------------------------------------------------------------------
     // Register Write and Random Counter
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge i_clk or negedge i_rstn) begin
+        if (!i_rstn) begin
             // Zero all architectural state, then apply reset-value overrides
             r_cp0           <= '0;
             // Random initialises to N-1 so TLBWR starts at the top of the wired range
@@ -360,7 +360,7 @@ module coprocessor_0
     // wrapper will trip immediately on the first read.
     //-----------------------------------------------------------------------------------
     property p_ebase_cpunum_readonly;
-        @(posedge clk) disable iff (!rstn)
+        @(posedge i_clk) disable iff (!i_rstn)
         (cp0_en && !cp0_we && cp0_addr == CP0_EBASE)
             |-> (cp0_rdata[9:0] == CORE_ID[9:0]);
     endproperty

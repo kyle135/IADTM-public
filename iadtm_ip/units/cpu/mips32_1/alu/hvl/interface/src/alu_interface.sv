@@ -19,14 +19,14 @@ interface  alu_interface
 )  (//----------------------------------//---------------------------------------------------------
     //                                  // Description(s)
     //----------------------------------//---------------------------------------------------------
-    input  wire       clk               // Core Clock
+    input  wire       i_clk               // Core Clock
 );
 
 
     //-----------------------------------------------------------------------------------
     // Local Variables
     //-----------------------------------------------------------------------------------
-    logic         rstn;                 // Active-Low Reset
+    logic         i_rstn;                 // Active-Low Reset
     // instruction Decode Inputs        //-----------------------------------------------
     logic [D-1:0] rd_instruction;       // The instruction being decoded
     logic         rd_instruction_valid;  // Indicates that the instruction is valid

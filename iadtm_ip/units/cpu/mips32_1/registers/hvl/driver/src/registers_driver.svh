@@ -37,8 +37,8 @@ class registers_driver extends uvm_driver #(registers_sequence_item);
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(reg_intf.rstn === 1'b1);
-        @(posedge reg_intf.clk);
+        wait(reg_intf.i_rstn === 1'b1);
+        @(posedge reg_intf.i_clk);
         drive();
     endtask : run_phase
 
@@ -71,7 +71,7 @@ class registers_driver extends uvm_driver #(registers_sequence_item);
             );
             seq_item_port.item_done();
             drv_ap.write(item);
-            @(posedge reg_intf.clk);
+            @(posedge reg_intf.i_clk);
         end
     endtask : drive
 

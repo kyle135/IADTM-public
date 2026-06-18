@@ -24,7 +24,7 @@ module coprocessor_0_tb
     //-------------------------------------------------------------------------
     // Local TestBench Signals
     //-------------------------------------------------------------------------
-    bit clk = 1'b1;
+    bit i_clk = 1'b1;
 
     //-------------------------------------------------------------------------
     // UVM TestBench Components
@@ -33,7 +33,7 @@ module coprocessor_0_tb
     coprocessor_0_interface #(
         .D(D),
         .O(O)
-    ) cp0_intf(.clk(clk));
+    ) cp0_intf(.i_clk(i_clk));
 
     //-------------------------------------------------------------------------
     // Module Instantiation
@@ -49,8 +49,8 @@ module coprocessor_0_tb
     (   //-----------------------------------------//----------------------------
         // Global Signals                          // Direction, Size
         //-----------------------------------------//----------------------------
-        .clk            ( cp0_intf.clk         ),   // [I][1]
-        .rstn           ( cp0_intf.rstn        ),   // [I][1]
+        .i_clk            ( cp0_intf.i_clk         ),   // [I][1]
+        .i_rstn           ( cp0_intf.i_rstn        ),   // [I][1]
         //-----------------------------------------//----------------------------
         // Control / Data Inputs                   //
         //-----------------------------------------//----------------------------
@@ -77,11 +77,11 @@ module coprocessor_0_tb
     //-------------------------------------------------------------------------
     // Clock & Reset
     //-------------------------------------------------------------------------
-    initial forever #5ns clk <= ~clk;
+    initial forever #5ns i_clk <= ~i_clk;
     initial begin
-        cp0_intf.rstn = 1'b0;
-        repeat(5) @(posedge clk);
-        cp0_intf.rstn = 1'b1;
+        cp0_intf.i_rstn = 1'b0;
+        repeat(5) @(posedge i_clk);
+        cp0_intf.i_rstn = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -91,7 +91,7 @@ module coprocessor_0_tb
         $dumpfile("coprocessor_0.vcd");
         $dumpvars(0, coprocessor_0_tb);
         $dumpon;
-        clk    = 1'b1;
+        i_clk    = 1'b1;
         cp0_cfg = new("cp0_cfg");
         uvm_config_db#(virtual coprocessor_0_interface)::set(uvm_root::get(), "*", "cp0_intf", cp0_intf);
         uvm_config_db#(coprocessor_0_config)::set(uvm_root::get(), "*", "cp0_cfg", cp0_cfg);

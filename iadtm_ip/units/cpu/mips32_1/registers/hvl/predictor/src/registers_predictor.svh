@@ -82,8 +82,8 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
     // write — computes expected outputs from inputs and internal state
     //
     // Timing model:
-    //   Monitor captures inputs before posedge clk.
-    //   This function models what happens at posedge clk:
+    //   Monitor captures inputs before posedge i_clk.
+    //   This function models what happens at posedge i_clk:
     //   1. Compute pipeline register outputs (flush overrides stall)
     //   2. Compute read data outputs (from current register state)
     //   3. Update register state (write-back for next cycle)
@@ -103,10 +103,10 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
 
             //-------------------------------------------------------------
             // 2. Pipeline Register Outputs
-            //    RTL: if (~rstn || rd_flush) clear
+            //    RTL: if (~i_rstn || rd_flush) clear
             //         else if (~rd_stall) latch
             //         else hold
-            //    (predictor runs after reset, so rstn is always 1)
+            //    (predictor runs after reset, so i_rstn is always 1)
             //-------------------------------------------------------------
             if (t.rd_flush) begin
                 pipe_instruction      = {D{1'b0}};

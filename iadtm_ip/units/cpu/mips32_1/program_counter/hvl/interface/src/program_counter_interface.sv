@@ -13,13 +13,13 @@ interface program_counter_interface
     //----------------------------------//-----------------------------------------
     parameter integer A  = 32           // Address width in bits
 )  (//----------------------------------//-----------------------------------------
-    input  wire       clk               // Core Clock
+    input  wire       i_clk               // Core Clock
 );
 
     //-------------------------------------------------------------------------
     // Local Variables
     //-------------------------------------------------------------------------
-    logic         rstn;                 // Active-Low Reset
+    logic         i_rstn;                 // Active-Low Reset
     // Control Inputs                   //-------------------------------------
     logic [A-1:0] instruction;          // Current instruction Word
     logic         zero;                 // alu zero Flag

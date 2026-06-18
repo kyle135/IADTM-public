@@ -70,11 +70,11 @@ class instruction_memory_ahb_driver extends uvm_driver;
         intf.reset_ahb_inputs();
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
-        @(posedge intf.clk);
+        @(posedge intf.i_rstn);
+        @(posedge intf.i_clk);
 
         forever begin
-            @(posedge intf.clk);
+            @(posedge intf.i_clk);
 
             // Detect address phase: HSEL=1 and HTRANS=NONSEQ
             if (intf.HSEL && intf.HTRANS == 2'b10) begin
@@ -82,7 +82,7 @@ class instruction_memory_ahb_driver extends uvm_driver;
                 captured_addr = intf.HADDR;
 
                 // Move to data phase — next clock cycle
-                @(posedge intf.clk);
+                @(posedge intf.i_clk);
 
                 // Inject random wait states
                 wait_count = $urandom_range(0, cfg.max_ahb_wait_cycles);
@@ -90,7 +90,7 @@ class instruction_memory_ahb_driver extends uvm_driver;
                     #1;
                     intf.HREADY = 1'b0;
                     intf.HRDATA = 32'hxxxx_xxxx;
-                    @(posedge intf.clk);
+                    @(posedge intf.i_clk);
                 end
 
                 // Present instruction data and assert HREADY

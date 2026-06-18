@@ -44,8 +44,8 @@ module mips32_1_tb;
     //-------------------------------------------------------------------------
     // Clock Generation
     //-------------------------------------------------------------------------
-    bit clk;
-    initial forever #5 clk = ~clk;
+    bit i_clk;
+    initial forever #5 i_clk = ~i_clk;
 
     //=========================================================================
     // Interface Instantiations
@@ -58,7 +58,7 @@ module mips32_1_tb;
         .D ( D ),
         .A ( A )
     ) mips_intf (
-        .clk ( clk )
+        .i_clk ( i_clk )
     );
 
     //-------------------------------------------------------------------------
@@ -72,7 +72,7 @@ module mips32_1_tb;
         .R ( R ),
         .O ( O )
     ) alu_intf (
-        .clk ( clk )
+        .i_clk ( i_clk )
     );
 
     //-------------------------------------------------------------------------
@@ -81,7 +81,7 @@ module mips32_1_tb;
     program_counter_interface #(
         .A ( A )
     ) pc_intf (
-        .clk ( clk )
+        .i_clk ( i_clk )
     );
 
     //-------------------------------------------------------------------------
@@ -95,7 +95,7 @@ module mips32_1_tb;
         .R ( R ),
         .O ( O )
     ) idec_intf (
-        .clk ( clk )
+        .i_clk ( i_clk )
     );
 
     //-------------------------------------------------------------------------
@@ -109,7 +109,7 @@ module mips32_1_tb;
         .R ( R ),
         .O ( O )
     ) reg_intf (
-        .clk ( clk )
+        .i_clk ( i_clk )
     );
 
     //-------------------------------------------------------------------------
@@ -135,7 +135,7 @@ module mips32_1_tb;
         .D ( D ),
         .O ( OC )
     ) cp0_intf (
-        .clk ( clk )
+        .i_clk ( i_clk )
     );
 
     //-------------------------------------------------------------------------
@@ -145,20 +145,20 @@ module mips32_1_tb;
         .D ( D ),
         .O ( O )
     ) cp1_intf (
-        .clk ( clk )
+        .i_clk ( i_clk )
     );
 
     //-------------------------------------------------------------------------
     // Instruction MMU Passive Interface (u_immu — IF stage address translation)
     //-------------------------------------------------------------------------
-    // memory_management_unit_if's rstn lives internally (driven via driver_cb
+    // memory_management_unit_if's i_rstn lives internally (driven via driver_cb
     // in standalone mode). Here it's only a passive observer of u_immu/u_dmmu,
-    // so we mirror the parent CPU's rstn onto dut_if.rstn via an always_comb
-    // below; no `.rstn` port connection at instance time.
+    // so we mirror the parent CPU's i_rstn onto dut_if.i_rstn via an always_comb
+    // below; no `.i_rstn` port connection at instance time.
     memory_management_unit_if #(
         .A ( A )
     ) immu_intf (
-        .clk  ( clk            )
+        .i_clk  ( i_clk            )
     );
 
     //-------------------------------------------------------------------------
@@ -167,21 +167,21 @@ module mips32_1_tb;
     memory_management_unit_if #(
         .A ( A )
     ) dmmu_intf (
-        .clk  ( clk            )
+        .i_clk  ( i_clk            )
     );
 
-    // Mirror the parent CPU's reset into the (now internally-declared) rstn
+    // Mirror the parent CPU's reset into the (now internally-declared) i_rstn
     // of each MMU interface so passive monitors / assertions see the same
     // reset event the DUT sees.
     always_comb begin
-        immu_intf.rstn = mips_intf.rstn;
-        dmmu_intf.rstn = mips_intf.rstn;
+        immu_intf.i_rstn = mips_intf.i_rstn;
+        dmmu_intf.i_rstn = mips_intf.i_rstn;
     end
 
-    // Interface variants without ports keep clk as an internal signal.
+    // Interface variants without ports keep i_clk as an internal signal.
     always_comb begin
-        datamem_intf.clk = clk;
-        instrmem_intf.clk = clk;
+        datamem_intf.i_clk = i_clk;
+        instrmem_intf.i_clk = i_clk;
     end
 
     // Bridge top-level UVM interface signals to the split memory interfaces
@@ -219,8 +219,8 @@ module mips32_1_tb;
         //---------------------------------------------------------------------
         // Global Signals
         //---------------------------------------------------------------------
-        .clk                ( clk                   ),
-        .rstn               ( mips_intf.rstn        ),
+        .i_clk                ( i_clk                   ),
+        .i_rstn               ( mips_intf.i_rstn        ),
         //---------------------------------------------------------------------
         // AHB-Lite instruction Interface
         //---------------------------------------------------------------------
@@ -251,7 +251,7 @@ module mips32_1_tb;
     // Passive Interface Connections — coprocessor_0
     // Observes the EX-stage CP0 pipeline registers and the CP0 output signals.
     //=========================================================================
-    assign cp0_intf.rstn         = mips_intf.rstn;
+    assign cp0_intf.i_rstn         = mips_intf.i_rstn;
     assign cp0_intf.cp0_en       = u_dut.ex_cp0_en;
     assign cp0_intf.cp0_we       = u_dut.ex_cp0_we;
     assign cp0_intf.cp0_addr     = u_dut.ex_cp0_adr;
@@ -271,7 +271,7 @@ module mips32_1_tb;
     // Observes the EX-stage CP1 pipeline registers, FPR outputs, and CP1
     // control-register interface (CFC1/CTC1 path).
     //=========================================================================
-    assign cp1_intf.rstn           = mips_intf.rstn;
+    assign cp1_intf.i_rstn           = mips_intf.i_rstn;
     assign cp1_intf.cp1_en         = u_dut.ex_cp1_en;
     assign cp1_intf.cp1_we         = u_dut.ex_cp1_we;
     assign cp1_intf.cp1_addr       = u_dut.ex_cp1_adr;
@@ -323,7 +323,7 @@ module mips32_1_tb;
     assign dmmu_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
 
     //=========================================================================
-    assign alu_intf.rstn                = mips_intf.rstn;
+    assign alu_intf.i_rstn                = mips_intf.i_rstn;
     // alu Inputs (from RD stage → alu)
     assign alu_intf.rd_instruction      = u_dut.rd_instruction;
     assign alu_intf.rd_instruction_valid = u_dut.rd_instruction_valid;
@@ -347,14 +347,14 @@ module mips32_1_tb;
     // Passive Interface Connections — program_counter
     // Connects program_counter_interface signals to DUT internal PC signals.
     //=========================================================================
-    assign pc_intf.rstn                 = mips_intf.rstn;
+    assign pc_intf.i_rstn                 = mips_intf.i_rstn;
     // PC Inputs (control signals from RD stage)
     assign pc_intf.instruction          = u_dut.rd_instruction;
     assign pc_intf.zero                 = u_dut.rd_zero;  // Branch comparator output from DUT
     assign pc_intf.jump                 = u_dut.rd_jump;
     assign pc_intf.branch               = u_dut.rd_branch;
     assign pc_intf.jump_target          = u_dut.rd_a_dat;
-    assign idec_intf.rstn               = mips_intf.rstn;
+    assign idec_intf.i_rstn               = mips_intf.i_rstn;
     // Pipeline Control
     assign idec_intf.if_stall           = u_dut.if_stall;
     assign idec_intf.if_flush           = u_dut.if_flush;
@@ -381,7 +381,7 @@ module mips32_1_tb;
     // Passive Interface Connections — registers
     // Connects registers_interface to DUT internal register file signals.
     //=========================================================================
-    assign reg_intf.rstn                = mips_intf.rstn;
+    assign reg_intf.i_rstn                = mips_intf.i_rstn;
     // Pipeline Control (registers outputs: id_stall/id_flush → DUT: rd_stall/rd_flush)
     assign reg_intf.id_stall            = u_dut.rd_stall;
     assign reg_intf.id_flush            = u_dut.rd_flush;
@@ -432,9 +432,9 @@ module mips32_1_tb;
     // Reset Generation
     //=========================================================================
     initial begin
-        mips_intf.rstn = 1'b0;
-        repeat(20) @(posedge clk);
-        mips_intf.rstn = 1'b1;
+        mips_intf.i_rstn = 1'b0;
+        repeat(20) @(posedge i_clk);
+        mips_intf.i_rstn = 1'b1;
     end
 
     //=========================================================================

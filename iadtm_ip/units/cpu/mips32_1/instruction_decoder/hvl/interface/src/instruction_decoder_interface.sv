@@ -17,13 +17,13 @@ interface instruction_decoder_interface
     parameter integer R  = 32,          // Number of GPR registers
     parameter integer O  = $clog2(R)    // GPR Address width in bits
 )  (//----------------------------------//-----------------------------------------
-    input  wire       clk               // Core Clock
+    input  wire       i_clk               // Core Clock
 );
 
     //-------------------------------------------------------------------------
     // Local Variables
     //-------------------------------------------------------------------------
-    logic         rstn;                 // Active-Low Reset
+    logic         i_rstn;                 // Active-Low Reset
     // Pipeline Control                 //-------------------------------------
     logic         if_stall;             // Stall IF/ID Pipeline (DUT output)
     logic         if_flush;             // Flush IF/ID Pipeline (DUT output)

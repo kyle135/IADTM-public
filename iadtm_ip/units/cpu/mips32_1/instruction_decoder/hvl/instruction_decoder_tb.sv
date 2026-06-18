@@ -26,7 +26,7 @@ module instruction_decoder_tb
     //-------------------------------------------------------------------------
     // Local TestBench Signals
     //-------------------------------------------------------------------------
-    bit clk = 1'b1;
+    bit i_clk = 1'b1;
 
     //-------------------------------------------------------------------------
     // UVM Test Bench Components
@@ -34,7 +34,7 @@ module instruction_decoder_tb
     instruction_decoder_config    idec_cfg;
     instruction_decoder_interface #(
         .D(D), .A(A), .I(I), .T(T), .R(R), .O(O)
-    ) idec_intf(clk);
+    ) idec_intf(i_clk);
 
     //-------------------------------------------------------------------------
     // Module Instantiation
@@ -55,8 +55,8 @@ module instruction_decoder_tb
     (   //-----------------------------------------//----------------------------
         // Global Signals                          // Direction, Size
         //-----------------------------------------//----------------------------
-        .clk                ( idec_intf.clk                ), // [I][1]
-        .rstn               ( idec_intf.rstn               ), // [I][1]
+        .i_clk                ( idec_intf.i_clk                ), // [I][1]
+        .i_rstn               ( idec_intf.i_rstn               ), // [I][1]
         //-----------------------------------------//----------------------------
         // Pipeline Control                        //
         //-----------------------------------------//----------------------------
@@ -91,11 +91,11 @@ module instruction_decoder_tb
     //-------------------------------------------------------------------------
     // Clock & Reset
     //-------------------------------------------------------------------------
-    initial forever #5ns clk <= ~clk;
+    initial forever #5ns i_clk <= ~i_clk;
     initial begin
-        idec_intf.rstn = 1'b0;
+        idec_intf.i_rstn = 1'b0;
         #10ns;
-        idec_intf.rstn = 1'b1;
+        idec_intf.i_rstn = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -107,7 +107,7 @@ module instruction_decoder_tb
         $dumpvars(0, instruction_decoder_tb);
         $dumpon;
         // Initial Signals
-        clk = 1'b1;
+        i_clk = 1'b1;
         // Create UVM Components
         idec_cfg = new("idec_cfg");
         uvm_config_db#(virtual instruction_decoder_interface)::set(uvm_root::get(), "*", "idec_intf", idec_intf);

@@ -29,8 +29,8 @@ module instruction_memory
 )  (//--------------------------------------//---------------------------------------
     // Global Signals                       // Direction, Size & Description(s)
     //--------------------------------------//---------------------------------------
-    input  wire         clk,                // Core Clock
-    input  wire         rstn,               // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire         i_clk,                // Core Clock
+    input  wire         i_rstn,               // Asynchronous Reset, Synchronous Set (Active-Low)
     //--------------------------------------//----------------------------------------
     // Pipeline Control                     // Direction, Size & Description(s)
     //--------------------------------------//----------------------------------------
@@ -121,8 +121,8 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     // FSM — state register
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin : p_fsm_state
-        if (~rstn)
+    always_ff @(posedge i_clk or negedge i_rstn) begin : p_fsm_state
+        if (~i_rstn)
             state_r <= S_IDLE;
         else
             state_r <= state_next;
@@ -136,8 +136,8 @@ module instruction_memory
     // register the AHB bus would drive 0 during the data phase, causing the slave to
     // return the wrong data (address 0x0 / NOP) instead of the real instruction.
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin : p_capture
-        if (~rstn) begin
+    always_ff @(posedge i_clk or negedge i_rstn) begin : p_capture
+        if (~i_rstn) begin
             flush_pending_r <= 1'b0;
             fetch_addr_r    <= {A{1'b0}};
         end
@@ -205,8 +205,8 @@ module instruction_memory
     // When the pipeline is stalled, hold the previous instruction.
     // When the pipeline is flushed (or flush was pending during fetch), invalidate.
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin : p_instr_hold
-        if (~rstn) begin
+    always_ff @(posedge i_clk or negedge i_rstn) begin : p_instr_hold
+        if (~i_rstn) begin
             instr_r       <= {D{1'b0}};
             instr_valid_r <= 1'b0;
         end

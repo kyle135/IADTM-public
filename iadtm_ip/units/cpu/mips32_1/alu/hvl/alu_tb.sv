@@ -23,7 +23,7 @@ module alu_tb
     //-------------------------------------------------------------------------
     // Local TestBench Signals
     //-------------------------------------------------------------------------
-    bit clk  = 1'b1;
+    bit i_clk  = 1'b1;
 
     //-----------------------------------------------------------------------------------
     // UVM Test Bench Components
@@ -31,7 +31,7 @@ module alu_tb
     alu_config    alu_cfg;                  // The alu Configuration Object.
     alu_interface #(                        // Interface to connect DUT to UVM test
         .D(D), .A(A), .I(I), .T(T), .R(R), .O(O)
-    ) alu_intf(clk);
+    ) alu_intf(i_clk);
 
     //-----------------------------------------------------------------------------------
     // Module Instantiation
@@ -50,8 +50,8 @@ module alu_tb
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Direction, Size & Description(s) 
         //-----------------------------------------//------------------------------------
-        .clk                ( alu_intf.clk             ), // [I][1]   Core Clock
-        .rstn               ( alu_intf.rstn            ), // [I][1]   Active-Low Reset
+        .i_clk                ( alu_intf.i_clk             ), // [I][1]   Core Clock
+        .i_rstn               ( alu_intf.i_rstn            ), // [I][1]   Active-Low Reset
         //-----------------------------------------//------------------------------------
         // instruction Decode                      // Direction, Size & Description(s)
         //-----------------------------------------//------------------------------------
@@ -90,12 +90,12 @@ module alu_tb
     //-----------------------------------------------------------------------------------
     // UVM Test Start
     //-----------------------------------------------------------------------------------
-    initial forever  #5ns clk <= ~clk;
+    initial forever  #5ns i_clk <= ~i_clk;
     initial begin
         // Reset the alu
-        alu_intf.rstn = 1'b0;
+        alu_intf.i_rstn = 1'b0;
         #10ns;
-        alu_intf.rstn = 1'b1;
+        alu_intf.i_rstn = 1'b1;
     end
 
     initial begin
@@ -104,7 +104,7 @@ module alu_tb
         $dumpvars(0, alu_tb);               // Dump all variables in alu_tb
         $dumpon;                            // Turn on dumping
         // Initial Signals                  //-------------------------------------------
-        clk = 1'b1;                         // Initialize clock
+        i_clk = 1'b1;                         // Initialize clock
         // Create UVM Components            //
         alu_cfg = new ("alu_cfg");          // Create the configuration object
         uvm_config_db#(virtual alu_interface)::set(uvm_root::get( ), "*", "alu_intf", alu_intf );

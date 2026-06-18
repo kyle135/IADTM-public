@@ -46,11 +46,11 @@ class data_memory_cpu_monitor extends uvm_monitor;
         data_memory_cpu_sequence_item item;
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
-        @(posedge intf.clk);
+        @(posedge intf.i_rstn);
+        @(posedge intf.i_clk);
 
         forever begin
-            @(posedge intf.clk);
+            @(posedge intf.i_clk);
 
             // Detect a new request: Read or Write is asserted
             if (intf.memory_read || intf.memory_write) begin
@@ -76,11 +76,11 @@ class data_memory_cpu_monitor extends uvm_monitor;
                 else begin
                     // Normal transaction: wait for stall to deassert
                     // (transaction completes when FSM returns to IDLE)
-                    @(posedge intf.clk);  // S_IDLE -> S_ADDR
-                    @(posedge intf.clk);  // S_ADDR -> S_DATA
+                    @(posedge intf.i_clk);  // S_IDLE -> S_ADDR
+                    @(posedge intf.i_clk);  // S_ADDR -> S_DATA
 
                     // Wait for HREADY (may have wait states)
-                    while (intf.memory_stall) @(posedge intf.clk);
+                    while (intf.memory_stall) @(posedge intf.i_clk);
 
                     // Capture response on the cycle stall goes low
                     item.read_data = intf.memory_read_data;

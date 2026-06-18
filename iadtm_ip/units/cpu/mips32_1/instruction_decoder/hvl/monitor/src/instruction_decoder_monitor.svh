@@ -39,8 +39,8 @@ class instruction_decoder_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(id_intf.rstn === 1'b1);
-        @(posedge id_intf.clk);
+        wait(id_intf.i_rstn === 1'b1);
+        @(posedge id_intf.i_clk);
         fork
             monitor_inputs();
             monitor_outputs();
@@ -65,7 +65,7 @@ class instruction_decoder_monitor extends uvm_monitor;
             if (valid === 1'b1) begin
                 drv_ap.write(item);
             end
-            @(posedge id_intf.clk);
+            @(posedge id_intf.i_clk);
         end
     end
     endtask : monitor_inputs
@@ -77,7 +77,7 @@ class instruction_decoder_monitor extends uvm_monitor;
         item = instruction_decoder_sequence_item::type_id::create("output_item");
         forever begin
             valid = 1'b0;
-            @(posedge id_intf.clk);
+            @(posedge id_intf.i_clk);
             #1ns;
             id_intf.capture_outputs(
                 .o_instruction(item.id_instruction),

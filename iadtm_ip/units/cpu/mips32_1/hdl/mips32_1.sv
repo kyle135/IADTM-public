@@ -161,8 +161,8 @@ module mips32_1
 )  (//---------------------------------//------------------------------------------------
     // Global Signals                  // Description(s)
     //---------------------------------//------------------------------------------------
-    input  wire         clk,           // Core Clock
-    input  wire         rstn,          // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire         i_clk,           // Core Clock
+    input  wire         i_rstn,          // Asynchronous Reset, Synchronous Set (Active-Low)
     // --------------------------------//------------------------------------------------
     // AHB-Lite instruction Interface  // Descriptions(s)
     // --------------------------------//------------------------------------------------
@@ -541,8 +541,8 @@ module mips32_1
     //   ex_cp1_adr      → O  bits (fs only)
     //   ex_cp1_ctrl_adr → O  bits (fs only)
     //   ex_cp_gpr_adr   → O  bits (GPR rt)
-    always @(posedge clk) begin
-        if (!rstn || ex_flush) begin
+    always @(posedge i_clk) begin
+        if (!i_rstn || ex_flush) begin
             ex_mem_op_code    <= 6'b0;
             ex_mem_address    <= {A{1'b0}};
             ex_mem_write_data <= {D{1'b0}};
@@ -682,8 +682,8 @@ module mips32_1
     //   - Block the flush until the delay slot has entered the EX stage
     //   - After the delay slot is in EX, flush the incorrectly-prefetched instruction in IF/ID
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge i_clk or negedge i_rstn) begin
+        if (!i_rstn) begin
             delay_slot_active      <= 1'b0;
             delay_slot_will_branch <= 1'b0;
         end
@@ -762,8 +762,8 @@ module mips32_1
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .clk                 ( clk                 ), // [I][1] Core Clock
-        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+        .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
         //--------------------------------------------//---------------------------------
         // Pipeline Control                           // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -798,8 +798,8 @@ module mips32_1
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .clk                 ( clk                 ), // [I][1] Core Clock
-        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Active-Low
+        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+        .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Active-Low
         //--------------------------------------------//---------------------------------
         // Control Signals                            // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -831,8 +831,8 @@ module mips32_1
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .clk                 ( clk                 ), // [I][1] Core Clock
-        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+        .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
         //--------------------------------------------//---------------------------------
         // Pipeline Control                           // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -875,8 +875,8 @@ module mips32_1
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .clk                 ( clk                 ), // [I][1] Core Clock
-        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+        .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
         //--------------------------------------------//---------------------------------
         // Pipeline Control                           // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -946,8 +946,8 @@ module mips32_1
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .clk                 ( clk                 ), // [I][1] Core Clock
-        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+        .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
         //--------------------------------------------//---------------------------------
         // Decoded instruction Inputs                 // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -993,8 +993,8 @@ module mips32_1
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .clk                 ( clk                 ), // [I][1] Core Clock
-        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+        .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
         //--------------------------------------------//---------------------------------
         // CPU Pipeline Interface                     // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -1033,8 +1033,8 @@ module mips32_1
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .clk                 ( clk                 ), // [I][1] Core Clock
-        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Active-Low
+        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+        .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Active-Low
         //--------------------------------------------//---------------------------------
         // CP0 Register Interface (MFC0 / MTC0)       // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -1079,8 +1079,8 @@ module mips32_1
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .clk                 ( clk                 ), // [I][1] Core Clock
-        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Active-Low
+        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+        .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Active-Low
         //--------------------------------------------//---------------------------------
         // FPR Interface (MFC1 / MTC1)                // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -1128,8 +1128,8 @@ module mips32_1
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .clk                 ( clk                 ), // [I][1] Core Clock
-        .rstn                ( rstn                ), // [I][1] Asynchronous Reset, Active-Low
+        .i_clk                 ( i_clk                 ), // [I][1] Core Clock
+        .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Active-Low
         //--------------------------------------------//-----------------------------------
         // Translation Request                        // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
@@ -1167,8 +1167,8 @@ module mips32_1
     (   //------------------------------------------//-----------------------------------
         // Global Signals                           // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------
-        .clk                ( clk                ), // [I][1] Core Clock
-        .rstn               ( rstn               ), // [I][1] Asynchronous Reset, Active-Low
+        .i_clk                ( i_clk                ), // [I][1] Core Clock
+        .i_rstn               ( i_rstn               ), // [I][1] Asynchronous Reset, Active-Low
         //------------------------------------------//-----------------------------------
         // Translation Request                      // Direction, Size & Description(s)
         //------------------------------------------//-----------------------------------

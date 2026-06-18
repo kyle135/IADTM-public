@@ -68,7 +68,7 @@
 //                              │                                             │
 //   tlb_we ────────────────────┼──┐                                          │
 //   tlb_index[4:0] ────────────┼──┤  synchronous write to TLB array          │
-//   tlb_entry_hi[31:0] ────────┼──┤  on posedge clk when tlb_we=1            │
+//   tlb_entry_hi[31:0] ────────┼──┤  on posedge i_clk when tlb_we=1            │
 //   tlb_entry_lo[31:0] ────────┼──┘                                          │
 //                              │                                             │
 //                              └─────────────────────────────────────────────┘
@@ -279,7 +279,7 @@
 //
 //   Assembly:           MTC0 t0, EntryHi    MTC0 t1, EntryLo0    TLBWI
 //                       ─────────────────   ──────────────────   ─────
-//              clk   ─┐ ┌─┐ ┌─┐ ┌─┐ ┌─┐    ┌─┐ ┌─┐ ┌─┐ ┌─┐   ┌─┐ ┌─┐
+//              i_clk   ─┐ ┌─┐ ┌─┐ ┌─┐ ┌─┐    ┌─┐ ┌─┐ ┌─┐ ┌─┐   ┌─┐ ┌─┐
 //                     └─┘ └─┘ └─┘ └─┘ └─   ┘ └─┘ └─┘ └─┘ └─  ┘ └─┘ └
 //
 //    EX stage:         [  MTC0 EntryHi  ]   [ MTC0 EntryLo0 ]   [  TLBWI  ]
@@ -329,8 +329,8 @@ module memory_management_unit
 )  (//-----------------------------------//----------------------------------------------
     // Global Signals                    // Descriptions
     //-----------------------------------//----------------------------------------------
-    input  wire          clk,            // Core clock
-    input  wire          rstn,           // Active-low asynchronous reset
+    input  wire          i_clk,            // Core clock
+    input  wire          i_rstn,           // Active-low asynchronous reset
     //-----------------------------------//----------------------------------------------
     // Translation Request               // Descriptions
     //-----------------------------------//----------------------------------------------
@@ -579,8 +579,8 @@ module memory_management_unit
     //
     //   Reset:  all tlb_valid[i] = 0, all fields = 0.
     //   Write:  fields for entry tlb_index are updated from tlb_entry_hi/lo.
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge i_clk or negedge i_rstn) begin
+        if (!i_rstn) begin
             for (int i = 0; i < N; i++) begin
                 tlb_vpn  [i] <= '0;
                 tlb_pid  [i] <= '0;
