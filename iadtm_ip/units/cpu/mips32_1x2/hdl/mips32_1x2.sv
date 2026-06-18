@@ -176,8 +176,8 @@ module mips32_1x2
 				// Global Signals
 				//--------------------------------------//-------------------------------
                 
-                .clk      ( cpu_clk                  ), // [  1] CPU clock
-                .rstn     ( cpu_rstn                 ), // [  1] Active-low reset
+                .i_clk    ( cpu_clk                  ), // [  1] CPU clock
+                .i_rstn   ( cpu_rstn                 ), // [  1] Active-low reset
                 //-------------------------------// Instruction AHB port (→ I-bus arbiter)
                 .i_HSEL   ( w_ci_HSEL  [ci]          ),  // [  1]
                 .i_HWRITE ( w_ci_HWRITE[ci]          ),  // [  1]
