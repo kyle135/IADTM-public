@@ -1,105 +1,283 @@
 
-Sega Master System
+# EP4CE6 Sega Master System Top-Level Spec
 
+This document defines a practical, staged top-level architecture for a Sega Master System (SMS) target using existing IADTM IP first, then adding SMS-specific glue and cores.
 
+Target board and style match the existing Cyclone IV EP4CE6 flows used in:
 
+- `iadtm_fpga/altera/cyclone_iv_ep4ce6`
+- `iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`
 
-Compatible with the Intel 8080 instruction set but with expanded features The Copetti site.
+## Goals
 
-Handles 8‑bit data and addresses up to 64 KB of memory.
+1. Build a compile-clean SMS top-level wrapper for EP4CE6.
+2. Reuse existing CPU, memory, display, and peripheral IP where possible.
+3. Keep timing and interfaces deterministic enough for incremental bring-up.
+4. Decompose work into phases so software-visible behavior can be validated early.
 
-CPU
+## Quick Start
 
-Zilog Z80A running at ~3.58 MHz (3,579,545 Hz NTSC / 3,546,895 Hz PAL) wiki.retrotechcollection.com.
+1. Install dependencies (Ubuntu/Debian):
 
-Compatible with the Intel 8080 instruction set but with expanded features The Copetti site.
+```bash
+sudo apt-get update && sudo apt-get install -y \
+	build-essential make git python3 python3-pip python3-venv \
+	verilator clang lld ccache
+```
 
-Handles 8‑bit data and addresses up to 64 KB of memory.
+2. Run map-level simulation smoke test:
 
-Memory
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+make verilator_sim_map
+```
 
-8 KB work RAM for general processing.
+3. Run full Quartus build:
 
-16 KB video RAM for graphics wiki.retrotechcollection.com.
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+make bit
+```
 
-ROM cartridges (up to 4 Mbit) and optional Sega Cards (256 Kbit) for storage wiki.retrotechcollection.com.
-Graphics
+If Quartus is not installed at the default location, override the tool path:
 
-Video Display Processor (VDP): 315‑5124/5246 series, producing a 256×192 resolution with up to 32 colors on‑screen from a 64‑color palette wiki.retrotechcollection.com.
+```bash
+make QUARTUS=/path/to/quartus/bin bit
+```
 
-Graphics organization:
+## Reuse Inventory
 
-Background layer (tile map + tile data)
+### Existing IP we can use now
 
-Sprites (up to 8–16 per scanline, depending on mode)
+- CPU:
+	- `iadtm_ip/units/cpu/z80/hdl/z80.sv`
+- Memory primitives:
+	- `iadtm_ip/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv`
+	- `iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv`
+- Video output path:
+	- `iadtm_ip/units/display/vga/hdl/vga_controller.sv`
+	- `iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv`
+	- `iadtm_ip/units/display/vga/hdl/vga_pixel_ram.sv`
+- Basic I/O and debug options:
+	- `iadtm_ip/units/peripheral/uart/hdl/*.sv`
+	- `iadtm_ip/units/peripheral/spi/hdl/spi_master.sv`
 
-Collision detection via hardware registers cesarmiquel.github.io.
+### New SMS-specific modules required
 
-Modularity: Supports multiple graphics modes and tile-based rendering.
+- `sms_cpu_map.sv`
+	- Z80 memory and I/O decode.
+	- Cartridge mapper control registers.
+	- Work RAM + mirror behavior.
+- `sms_vdp_regs.sv`
+	- CPU-facing VDP data/control ports.
+	- Internal VDP register file and status behavior.
+- `sms_vdp_render.sv`
+	- Tile/sprite fetch and line/pixel generation.
+	- VRAM + CRAM path.
+- `sms_psg_stub.sv` (phase-1 stub) and later `sms_psg.sv`
+	- Start with write-capture/no audio, then add tone/noise generation.
+- `sms_joypad.sv`
+	- Mapping from board keys to SMS input bits.
+- `sms_rom_loader.py` (optional utility)
+	- Convert `.sms` ROM to SV include/case form similar to NES flow.
 
+## Proposed Top Module
 
+- Module name: `sms_fpga_top`
+- File: `hdl/sms_fpga_top.sv`
+- Board interface: keep the same pin list pattern used by existing EP4CE6 tops.
 
-## Memory Map
+High-level dataflow:
 
-### Introduction
-This page gives a fast reference to the memory maps of Sega 8-bit consoles. See other pages for more detailed information.
+```mermaid
+flowchart LR
+		CLK[50 MHz board clk/reset] --> DIV[Clock enables / divisors]
+		DIV --> CPUCLK[CPU enable ~3.58 MHz]
+		DIV --> PIXCLK[Pixel enable path]
 
-###
-Master System/Mark III/Game Gear
+		CPU[Z80 core] --> MAP[sms_cpu_map]
+		MAP --> ROM[Cart ROM + mapper]
+		MAP --> WRAM[8 KB work RAM]
+		MAP --> VDPREG[sms_vdp_regs]
+		MAP --> PSG[sms_psg_stub/sms_psg]
+		MAP --> JOY[sms_joypad]
 
-| Region        | Maps to                      |
-| ------------- | ---------------------------- |
-| \$0000-\$03ff | ROM (unpaged)                |
-| \$0400-\$3fff | ROM mapper slot 0            |
-| \$4000-\$7fff | ROM mapper slot 1            |
-| \$8000-\$bfff | ROM/RAM mapper slot 2        |
-| \$c000-\$dfff | System RAM                   |
-| \$e000-\$fff7 | System RAM (mirror)          |
-| \$fff8        | 3D glasses control           |       
-| \$fff9-\$fffb | 3D glasses control (mirrors) |
-| \$fffc	    | Cartridge RAM mapper control |
-| \$fffd	    | Mapper slot 0 control        |
-| \$fffe	    | Mapper slot 1 control        |   
-| \$ffff	    | Mapper slot 2 control        |
+		VDPREG --> VDPR[sms_vdp_render]
+		VDPR --> VRAM[16 KB VRAM]
+		VDPR --> CRAM[SMS palette RAM]
+		VDPR --> VGA[vga_controller input RGB]
 
+		VGA --> VGAPINS[VGA pins]
+		PSG --> BEEP[buzzer PWM/DAC path]
+		CPU --> DBG[LEDs/7seg/UART optional debug]
+```
 
-# Registers
+## Clocking Strategy
 
-Registers are fast memory areas inside the CPU which are used to temporarily store data. In most cases, you must copy data from memory into a register before performing an operation on it, or use a register as an index into memory.
+Initial bring-up should avoid PLL dependency where possible and use clock-enable strobes.
 
-The Z80 has 26 accessible bytes of this kind of internal memory, whose bytes (sometimes words) all have their own names. Some internal registers also exist. The registers (with their number of bits in parentheses) are:
+- `i_clk`: 50 MHz board clock.
+- CPU effective rate:
+	- target SMS-compatible rate around 3.58 MHz using a cycle-enable divider.
+	- keep Z80 itself in one clock domain if possible and gate state progression with CE.
+- Video path:
+	- Phase 1: drive existing VGA test path and verify stable sync.
+	- Phase 2: connect SMS VDP renderer output into VGA pipeline.
 
-|  Register  | Width | Description   |
-| ---------- | ----- | ------------- |
-| A          | 8     | General purpose register A |
-| B          | 8     | General purpose register B |
-| C          | 8     | General purpose register C |
-| D          | 8     | General purpose register D |
-| E          | 8     | General purpose register E |
-| F          | 8     | Flags register; its bits give information about the results of the operation carried out by the preceding instruction(s). It cannot be accessed directly either. |
-| A'         | 8     | Alternate General Purpose register A |
-| B'         | 8     | Alternate General Purpose register B |
-| C'         | 8     | Alternate General Purpose register C |
-| D'         | 8     | Alternate General Purpose register D |
-| E'         | 8     | Alternate General Purpose register E |
-| F'         | 8     | Alternate General Purpose register F |
-| H          | 8     |               |
-| L          | 8     |               |
-| H'         | 8     |               |
-| L'         | 8     |               |
-| IX         | 16    |               |
-| IY         | 16    |               |
-| SP         | 16    | Stack pointer. The stack is a place where the values of 16-bit register pairs can be saved for later retrieval. |
-| I          | 8     | Interrupt Vector              | 
-| R          | 8      |Refresh register, whose value is incremented by the Z80 as it reads instructions from memory (only affecting the low seven bits). The value read from the R register can be used as a (not very) random number, or used as part of a more complex random number generator.|
-| PC         | 16    | Program Counter. Always contains the address of the next instruction to be executed. It cannot be accessed directly by any of the instructions, but can be manipulated using the stack. |
+## SMS CPU Memory Map Contract
 
+Implement this contract in `sms_cpu_map.sv`.
 
-A, B, C, D, E, H, and L can be directly accessed by the instructions of the CPU, and the pairs BC, DE and HL can be treated together as if they were 16-bit registers. In this case B, D and H are the more significant bytes (holding the greater powers) of these words, respectively. A and F are actually independent of each other, but they are sometimes paired.
+| Region | Function |
+|---|---|
+| `0x0000-0x03FF` | ROM fixed/unpaged area |
+| `0x0400-0x3FFF` | ROM mapper slot 0 |
+| `0x4000-0x7FFF` | ROM mapper slot 1 |
+| `0x8000-0xBFFF` | ROM/RAM mapper slot 2 |
+| `0xC000-0xDFFF` | 8 KB work RAM |
+| `0xE000-0xFFF7` | RAM mirror |
+| `0xFFF8-0xFFFB` | 3D/glasses control mirror window (stub-safe) |
+| `0xFFFC` | cart RAM mapper control |
+| `0xFFFD` | mapper slot 0 control |
+| `0xFFFE` | mapper slot 1 control |
+| `0xFFFF` | mapper slot 2 control |
 
-IX and IY are 16 bits long, and they are very similar to HL in functionality. These three are often used to address the memory, i.e. to determine which byte of the memory we are referring to. IX and IY are only divisible into 8-bit parts using undocumented instructions. These instructions are actually officially defined in later versions of the CPU, and they work on every Z80, even on the older ones. The term 'undocumented' is rather traditional. IX is divided into IXH and IXL, while the two halves of IY can be referred to as IYH and IYL.
+### Z80 I/O port decode (initial)
 
-The registers denoted by apostrophes are the shadow registers. They always come in pairs. There are special instructions that exchange the values of the shadow registers with their corresponding pairs, and neither of the other instructions can access them. They are normally used for saving data, but in a different manner than that of the stack.
+Start with minimal I/O decode required for boot software progress:
 
-All the registers have some kind of special role. These roles are connected to certain instructions, and will be explained by the documentation for those instructions. Besides these special roles, most of the registers can be used for general purpose data storage. The exceptions are F, PC, R and I; SP can be used for storing data temporarily, but this usage is not recommended.
+- VDP data/control ports.
+- PSG write port.
+- joypad read ports.
+- unmapped ports return safe default (`0xFF` recommended for bring-up).
+
+Exact port aliases for SMS variants should be parameterized once software tests lock expected behavior.
+
+## VDP/VGA Integration Plan
+
+### Phase 1 (smoke video)
+
+- Keep a deterministic test pattern path to VGA (like NES staged approach).
+- Confirm hsync/vsync stability and visible activity on monitor.
+
+### Phase 2 (register-visible VDP)
+
+- Implement CPU-visible VDP control/data behavior.
+- Track status flags and basic interrupt source points.
+
+### Phase 3 (tile/sprite renderer)
+
+- Backdrop + tile map rendering first.
+- Sprite overlay second.
+- Output reduced RGB (board is 1-bit per color externally), with internal expanded color depth allowed.
+
+## Audio Plan
+
+- Phase 1: `sms_psg_stub.sv`
+	- capture writes and expose debug state.
+	- optional heartbeat/beep output so software activity is observable.
+- Phase 2: implement SN76489-like tone/noise channels and downmix to buzzer/PWM output.
+
+## Bring-Up Phases and Deliverables
+
+### P0: Skeleton top and decode
+
+- `hdl/sms_fpga_top.sv`
+- `hdl/sms_cpu_map.sv`
+- ROM include path and fixed reset vector behavior.
+- LEDs show CPU bus activity and heartbeat.
+
+Exit criteria:
+
+- Quartus map/fit passes for EP4CE6.
+- predictable ROM fetch bus waveforms in simulation.
+
+### P1: Input + VDP register shell + video smoke
+
+- `hdl/sms_joypad.sv`
+- `hdl/sms_vdp_regs.sv`
+- VGA test output under VDP register control bits.
+
+Exit criteria:
+
+- CPU can write/read selected VDP-facing registers and observe expected status transitions.
+
+### P2: Basic playable graphics path
+
+- `hdl/sms_vdp_render.sv`
+- VRAM/CRAM integration and tile fetch path.
+
+Exit criteria:
+
+- tile background visible from ROM-driven initialization code.
+
+### P3: Audio and mapper hardening
+
+- `hdl/sms_psg.sv`
+- mapper compatibility passes for selected test ROM set.
+
+Exit criteria:
+
+- basic game/demo ROM reaches steady loop with correct video and audible output.
+
+## Suggested Directory Layout
+
+Create these subdirs under this target:
+
+- `hdl/`
+	- `sms_fpga_top.sv`
+	- `sms_cpu_map.sv`
+	- `sms_vdp_regs.sv`
+	- `sms_vdp_render.sv`
+	- `sms_psg_stub.sv`
+	- `sms_joypad.sv`
+	- `sms_prg_rom_data.svh` (generated)
+- `hvl/`
+	- `sms_fpga_top_tb.sv`
+	- focused decode and VDP register tests
+- `sw/`
+	- ROM conversion tooling
+	- compiler and simulator setup notes (`sw/README.md`)
+- `syn/`
+	- `fpga_top.qpf`, `fpga_top.qsf`, `fpga_top.sdc`
+
+## Software Setup
+
+Software-side setup now has a dedicated guide:
+
+- `sw/README.md`
+
+It covers:
+
+- base Linux build dependencies,
+- Verilator + clang/C++20 requirements,
+- Quartus path override usage, and
+- optional Z80 cross-compiler options for homebrew ROM builds.
+
+## Verification Strategy
+
+1. Unit-level:
+	 - `sms_cpu_map` decode assertions and mirror behavior tests.
+	 - VDP register side-effect tests.
+2. Top-level simulation:
+	 - reset vector fetch, ROM read, RAM read/write, I/O write traces.
+3. FPGA smoke:
+	 - heartbeat, key-to-joypad mapping, VGA sync stability.
+
+## Risks and Mitigations
+
+- Z80 completeness risk:
+	- Mitigate with a CPU self-test ROM and instruction subset progression checks.
+- EP4CE6 resource pressure:
+	- Start with reduced sprite limits and simplified renderer pipeline.
+- clocking/timing risk:
+	- keep single-domain with CE where practical before introducing additional PLL domains.
+
+## Immediate Next Actions
+
+1. Add a generated ROM include flow (`sms_rom -> sms_prg_rom_data.svh`) in target Makefile.
+2. Implement `sw/sms_tools/sms_rom_to_svh.py` and `sw/out` manifest generation.
+3. Add top-level `sms_fpga_top` smoke testbench and wire it into Make targets.
+
+This spec is intentionally implementation-first: it defines concrete module boundaries and phase exits so we can move directly into RTL bring-up while still reusing as much existing repository IP as possible.
 
