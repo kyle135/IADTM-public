@@ -1,0 +1,165 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+//  File:        sms_cpu_map.sv
+//  Module:      sms_cpu_map
+//  Description:
+//      Staged Sega Master System CPU-facing map for Z80 integration. This module
+//      provides memory decode skeleton logic, WRAM and mirror behavior, mapper
+//      control registers, and initial VDP/PSG/Joypad I/O decode hooks.
+//
+//  Date:        2026-06-20
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module sms_cpu_map
+(//------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire        i_clk,                  // System clock
+    input  wire        i_rstn,                 // Active-low asynchronous reset
+    //------------------------------------------//---------------------------------------
+    // CPU memory and I/O bus                   // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire [15:0] i_cpu_addr,             // CPU address bus
+    input  wire [7:0]  i_cpu_wdata,            // CPU write data bus
+    input  wire        i_cpu_mreq_n,           // Memory request (active-low)
+    input  wire        i_cpu_iorq_n,           // I/O request (active-low)
+    input  wire        i_cpu_rd_n,             // Read strobe (active-low)
+    input  wire        i_cpu_wr_n,             // Write strobe (active-low)
+    output logic [7:0] o_cpu_rdata,            // CPU read data bus
+    //------------------------------------------//---------------------------------------
+    // Joypad and VDP sideband                  // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire [7:0]  i_joypad1_state,        // Joypad 1 sampled state
+    input  wire [7:0]  i_joypad2_state,        // Joypad 2 sampled state
+    input  wire [7:0]  i_vdp_data_rdata,       // VDP data port read data
+    input  wire [7:0]  i_vdp_ctrl_rdata,       // VDP control port read data
+    input  wire        i_vdp_int_n,            // VDP interrupt (active-low)
+    //------------------------------------------//---------------------------------------
+    // VDP/PSG outgoing control                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire        o_vdp_data_wr,          // VDP data port write pulse
+    output wire        o_vdp_ctrl_wr,          // VDP control port write pulse
+    output wire [7:0]  o_vdp_wdata,            // VDP write data
+    output wire        o_psg_wr,               // PSG write pulse
+    output wire [7:0]  o_psg_wdata,            // PSG write data
+    output wire        o_cpu_int_n             // CPU interrupt output (active-low)
+);
+
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
+    localparam int WRAM_DEPTH = 8192;
+
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    logic [7:0] r_wram [0:WRAM_DEPTH-1];
+
+    logic [7:0] r_mapper_ram_ctrl;
+    logic [7:0] r_mapper_slot0;
+    logic [7:0] r_mapper_slot1;
+    logic [7:0] r_mapper_slot2;
+
+    wire        w_mem_rd;
+    wire        w_mem_wr;
+    wire        w_io_rd;
+    wire        w_io_wr;
+    wire [7:0]  w_io_port;
+    wire        w_wram_sel;
+    wire [12:0] w_wram_addr;
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
+    assign w_mem_rd = (~i_cpu_mreq_n) & (~i_cpu_rd_n);
+    assign w_mem_wr = (~i_cpu_mreq_n) & (~i_cpu_wr_n);
+    assign w_io_rd  = (~i_cpu_iorq_n) & (~i_cpu_rd_n);
+    assign w_io_wr  = (~i_cpu_iorq_n) & (~i_cpu_wr_n);
+
+    assign w_io_port   = i_cpu_addr[7:0];
+    assign w_wram_sel  = (i_cpu_addr >= 16'hC000) && (i_cpu_addr <= 16'hFFF7);
+    assign w_wram_addr = i_cpu_addr[12:0];
+
+    assign o_vdp_data_wr = w_io_wr && (w_io_port == 8'hBE);
+    assign o_vdp_ctrl_wr = w_io_wr && (w_io_port == 8'hBF);
+    assign o_vdp_wdata   = i_cpu_wdata;
+
+    assign o_psg_wr    = w_io_wr && (w_io_port == 8'h7F);
+    assign o_psg_wdata = i_cpu_wdata;
+
+    assign o_cpu_int_n = i_vdp_int_n;
+
+    function automatic [7:0] f_cart_rom_byte;
+        input [15:0] i_addr;
+        begin
+            // Minimal in-module stub ROM for staged bring-up:
+            // 0x0000: JP 0x0000 keeps fetch path active without loaded ROM data.
+            unique case (i_addr)
+                16'h0000: f_cart_rom_byte = 8'hC3;
+                16'h0001: f_cart_rom_byte = 8'h00;
+                16'h0002: f_cart_rom_byte = 8'h00;
+                default:  f_cart_rom_byte = 8'h00;
+            endcase
+        end
+    endfunction
+
+    always_comb begin : CPU_READ_MUX
+        o_cpu_rdata = 8'hFF;
+
+        if (w_mem_rd) begin
+            if (w_wram_sel) begin
+                o_cpu_rdata = r_wram[w_wram_addr];
+            end
+            else begin
+                unique case (i_cpu_addr)
+                    16'hFFFC: o_cpu_rdata = r_mapper_ram_ctrl;
+                    16'hFFFD: o_cpu_rdata = r_mapper_slot0;
+                    16'hFFFE: o_cpu_rdata = r_mapper_slot1;
+                    16'hFFFF: o_cpu_rdata = r_mapper_slot2;
+                    default:  o_cpu_rdata = f_cart_rom_byte(i_cpu_addr);
+                endcase
+            end
+        end
+        else if (w_io_rd) begin
+            unique case (w_io_port)
+                8'hBE:   o_cpu_rdata = i_vdp_data_rdata;
+                8'hBF:   o_cpu_rdata = i_vdp_ctrl_rdata;
+                8'hDC:   o_cpu_rdata = i_joypad1_state;
+                8'hDD:   o_cpu_rdata = i_joypad2_state;
+                default: o_cpu_rdata = 8'hFF;
+            endcase
+        end
+    end : CPU_READ_MUX
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk, negedge i_rstn) begin : CPU_WRITE_PATH
+        if (!i_rstn) begin
+            r_mapper_ram_ctrl <= 8'h00;
+            r_mapper_slot0    <= 8'h00;
+            r_mapper_slot1    <= 8'h01;
+            r_mapper_slot2    <= 8'h02;
+        end
+        else begin
+            if (w_mem_wr && w_wram_sel) begin
+                r_wram[w_wram_addr] <= i_cpu_wdata;
+            end
+
+            if (w_mem_wr) begin
+                unique case (i_cpu_addr)
+                    16'hFFFC: r_mapper_ram_ctrl <= i_cpu_wdata;
+                    16'hFFFD: r_mapper_slot0    <= i_cpu_wdata;
+                    16'hFFFE: r_mapper_slot1    <= i_cpu_wdata;
+                    16'hFFFF: r_mapper_slot2    <= i_cpu_wdata;
+                    default: begin
+                    end
+                endcase
+            end
+        end
+    end : CPU_WRITE_PATH
+
+endmodule : sms_cpu_map
+`default_nettype wire

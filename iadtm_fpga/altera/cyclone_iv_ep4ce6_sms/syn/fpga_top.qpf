@@ -1,0 +1,4 @@
+QUARTUS_VERSION = "18.0"
+DATE = "00:00:00  Jun 20, 2026"
+
+PROJECT_REVISION = "fpga_top"
