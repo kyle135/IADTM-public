@@ -84,8 +84,7 @@ sub-section. Update it whenever a section is added/removed/renumbered.
 8. [Register-Map Generation (PeakRDL)](#8-register-map-generation-peakrdl)   <!-- omit if no RDL -->
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
-   - 9.3 [ORFS-Mapped Synthesis (sky130hd)](#93-orfs-mapped-synthesis-sky130hd)
+  - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 - [Appendix: Recommended VS Code Extensions for This README](#appendix-recommended-vs-code-extensions-for-this-readme)
@@ -312,59 +311,24 @@ the regblock target.
 
 ### 4.9 §9 Synthesis Results (Yosys)
 
-**Exactly three sub-sections** — Flow (§9.1), Generic Mapping (§9.2), and
-ORFS-Mapped Synthesis (§9.3). The two mapping tables capture the same design
-under two different synth paths: §9.2 verifies the technology-independent
-intent (catches inferred latches / memories); §9.3 reports FF and area counts
-against a real PDK liberty (sky130hd) so the numbers are foundry-realistic.
-Both are pre-place-and-route regression guards, not vendor P&R results.
+**Exactly two sub-sections** — Flow (§9.1) and ORFS-Mapped Synthesis (§9.2).
+The synthesis section should show one mapped-results table only, based on the
+real PDK liberty flow (sky130hd by default). These numbers are pre-place-and-
+route regression guards, not vendor P&R results.
 
 - **§9.1 Flow** — describes both synthesis pipelines, lists the make targets,
   and records the tool versions and per-unit parameter overrides:
 
   | Path     | Make target        | Source flow                                                | Stat block to read       |
   |----------|--------------------|------------------------------------------------------------|--------------------------|
-  | Generic  | `make yosys-synth` | sv2v → yosys (technology-independent `synth`)              | `<top>_synth.log`        |
   | ORFS     | `make orfs_synth`  | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib` | `<top>_orfs_synth.log` |
 
   Whole-tree sweep: `make -C iadtm_ip orfs-survey` writes `orfs_survey.csv`
   with one row per unit (`unit, status, top, platform, chip_area_um2,
   ff_cells, total_cells, duration_s, error`). Record tool versions used
-  (`sv2v vX.Y.Z`, `yosys X.Y` generic; ORFS-bundled yosys version) and the
-  platform (sky130hd unless overridden via `ORFS_PLATFORM`).
-- **§9.2 Generic Mapping** — a summary metric table with one row per metric
-  and one column per scope (each sub-module + a hierarchical total). The
-  required rows are:
-
-  | Row label                               | What it counts |
-  |-----------------------------------------|----------------|
-  | `Total cells`                           | yosys's `Number of cells` |
-  | `Flip-flops (`\``$_DFF_PN0_`\``)`         | posedge-clock, async-reset-to-0 FFs |
-  | `Flip-flops (`\``$_DFF_PN1_`\``)`         | posedge-clock, async-reset-to-1 FFs (typically the idle-high outputs — AXI `*ready`, open-drain `oen`s) |
-  | `Multiplexers (`\``$_MUX_`\``)`           | combinational selects, including register-array write decoders |
-  | `Latches`                               | must be **0** — non-zero indicates an `always_comb`/`@*` block that doesn't fully assign |
-  | `Inferred memories`                     | must be **0** — non-zero means yosys saw an implicit memory the source didn't declare |
-  | `` `check` problems reported``          | must be **0** — `synth`'s `check` pass output |
-
-  Use the literal yosys cell-type names (`$_DFF_PN0_`, `$_DFF_PN1_`,
-  `$_MUX_`) in the row labels so the table is greppable against the
-  `synth.log`. If `$_DFF_PN1_` is zero, keep the row anyway (the
-  zero-row carries information: "no idle-high registers in this scope").
-  If the module uses different FF cell types (e.g. positive-reset
-  `$_DFF_PP0_`), add rows for those as well — every non-zero FF cell
-  type yosys reports must appear in the table.
-
-  Follow the table with a short paragraph (1–3 sentences) explaining
-  any non-obvious counts: where the `$_DFF_PN1_` flops live, what
-  dominates the `$_MUX_` count, why total cells changed from the
-  previous revision, etc. Without this, the numbers are noise.
-
-  A cell-type breakdown table is optional; if the synth.log has many
-  small-count cells (e.g. `$_AOI3_`, `$_OAI4_`) they can be aggregated
-  into a "Combinational gates" row in the summary rather than carried
-  through.
-
-- **§9.3 ORFS-Mapped Synthesis (sky130hd)** — a summary metric table with
+  (ORFS-bundled yosys version) and the platform (sky130hd unless overridden
+  via `ORFS_PLATFORM`).
+- **§9.2 ORFS-Mapped Synthesis (sky130hd)** — a summary metric table with
   one row per metric and one column per scope (each sub-module + a
   hierarchical total). The numbers come from the **final** `=== <top> ===`
   stat block in `<top>_orfs_synth.log` (the post-`abc -liberty` mapping
@@ -396,14 +360,9 @@ Both are pre-place-and-route regression guards, not vendor P&R results.
   When `ORFS_PRESERVE_MEMORIES := 0` (the default — no inferred memories),
   omit both rows entirely.
 
-  Follow the table with 1–3 sentences explaining anomalies:
-  - A `Total FFs = 0` row when the unit logically has state means the synth
-    top is wrong, the storage primitive is external to this scope, or the
-    flow lost the RTL (e.g. `axim_uart` reduced to `$scopeinfo` cells —
-    call that out).
-  - `Total FFs` should reconcile against `$_DFF_PN0_ + $_DFF_PN1_ + …` from
-    §9.2. A large divergence means the two flows disagree on what they
-    elaborated — usually a missing module in one path.
+  Follow the table with 1–3 sentences explaining anomalies, especially when
+  `Total FFs = 0` for a unit that logically has state, or when the mapped area
+  is unexpectedly tiny/huge for the function being documented.
 
   **Refresh procedure.** `make orfs_synth` regenerates
   `<top>_orfs_synth.log` for the unit; `make -C iadtm_ip orfs-survey`
@@ -413,12 +372,11 @@ Both are pre-place-and-route regression guards, not vendor P&R results.
   the table loses its regression-guard value.
 
 §9's numbers are pre-place-and-route (not vendor P&R) and are intended as
-regression guards. §9.2 is technology-independent — it catches unintended
-latches or inferred memories. §9.3 is mapped against sky130hd liberty but is
-still pre-routing — it gives a foundry-realistic FF / area baseline.
+regression guards. The mapped table is against sky130hd liberty but is still
+pre-routing — it gives a foundry-realistic FF / area baseline.
 
-§9 has exactly three sub-sections. Do **not** add timing, coverage, FF
-reconciliation, or vendor-target sub-sections — those belong in dedicated
+§9 has exactly two sub-sections. Do **not** add generic-mapping, coverage,
+FF-reconciliation, or vendor-target sub-sections — those belong in dedicated
 follow-up sections or other documents.
 
 ### 4.10 §10 Known Issues / TODO
@@ -536,14 +494,13 @@ README — both extensions, marketplace IDs, and the
 | Multiple titles, taglines, or "version" lines under the H1 | H1 = unit name only. |
 | Embedding the port map or register map inside §1 Overview | Link to §4 / §5 from §1. |
 | ASCII-art timing diagrams under WaveDrom blocks | WaveDrom only; link to the online editor in §6 banner and Appendix. |
-| `## 9.4` / `## 9.5` sub-sections in Synthesis | §9 is three sub-sections (Flow + Generic Mapping + ORFS-Mapped Synthesis) only. |
+| `## 9.3` / `## 9.4` sub-sections in Synthesis | §9 is two sub-sections (Flow + ORFS-Mapped Synthesis) only. |
 | Recording resolved issues inside §10 (either as prose, or as a `- [x]` checked bullet) | Delete the §10 bullet entirely; describe the resolution in §11's *Summary* + *Resolved Issues* columns, paired with the commit. See [§4.10](#410-§10-known-issues--todo) closing-the-loop procedure. |
 | Restructuring §11 as nested H3 headings per revision | §11 is a flat four-column table. |
 | Mixing bullet-list and table forms inside §11 cells | Cells use plain prose for *Summary*; bullets with `<br>` separators for *Resolved Issues*. |
-| Coverage metrics, FF reconciliation tables, ltp output in §9 | §9 is yosys cell counts only — technology-independent (§9.2) and sky130-mapped (§9.3). Coverage / timing / vendor P&R results belong elsewhere. |
-| Omitting flip-flop counts in §9.2 | Show `$_DFF_PN0_` / `$_DFF_PN1_` (and any other FF cell types yosys reports) as explicit rows in the summary table. Without them, the "0 latches" claim is unverifiable — a reader can't tell whether storage was correctly inferred as edge-triggered. See [§4.9](#49-9-synthesis-results-yosys). |
-| Omitting `sky130_fd_sc_hd__df*` cell rows in §9.3, or quoting the stale pre-`abc -liberty` stat block | Show every `df*` cell that appears in the **final** stat block of `<top>_orfs_synth.log` (post-`abc -liberty`). A missing §9.3 table, or one that quotes pre-mapping counts, defeats the regression guard — `axim_uart`-style broken synth (all `$scopeinfo`, zero real cells) is exactly what §9.3 is meant to catch. See [§4.9](#49-9-synthesis-results-yosys). |
-| Letting §9.2 / §9.3 numbers drift from the live `<top>_synth.log` / `<top>_orfs_synth.log` | Every commit that touches `hdl/*.sv` (or a dependency the unit pulls into synth) must refresh the relevant table. Run `make yosys-synth` / `make orfs_synth` in the unit dir, or `make -C iadtm_ip orfs-survey` for the whole tree. Stale numbers are worse than no numbers — they look authoritative. |
+| Coverage metrics, FF reconciliation tables, ltp output in §9 | §9 is a mapped yosys/ORFS summary table only. Coverage / vendor P&R results belong elsewhere. |
+| Omitting `sky130_fd_sc_hd__df*` cell rows in §9.2, or quoting the stale pre-`abc -liberty` stat block | Show every `df*` cell that appears in the **final** stat block of `<top>_orfs_synth.log` (post-`abc -liberty`). A missing mapped table, or one that quotes pre-mapping counts, defeats the regression guard — `axim_uart`-style broken synth (all `$scopeinfo`, zero real cells) is exactly what §9.2 is meant to catch. See [§4.9](#49-9-synthesis-results-yosys). |
+| Letting §9.2 numbers drift from the live `<top>_orfs_synth.log` | Every commit that touches `hdl/*.sv` (or a dependency the unit pulls into synth) must refresh the mapped table. Run `make orfs_synth` in the unit dir, or `make -C iadtm_ip orfs-survey` for the whole tree. Stale numbers are worse than no numbers — they look authoritative. |
 | Auto-generated TOCs | TOC is maintained by hand. Out-of-sync TOC is a documentation bug. |
 | README at any path other than the unit root | One README per unit, named `README.md`, at the unit's top-level directory. |
 

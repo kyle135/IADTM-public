@@ -48,8 +48,7 @@ tracked as open items.
    - 8.4 [UVM Environment](#84-uvm-environment)
 9. [Synthesis Results](#9-synthesis-results)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
-   - 9.3 [Mapped Synthesis (sky130hd)](#93-mapped-synthesis-sky130hd)
+  - 9.2 [Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
 10. [Open Items](#10-open-items)
 11. [Revision History](#11-revision-history)
 
@@ -1028,46 +1027,55 @@ The `mips32_1_tb` top-level UVM testbench runs four sub-sequences in order:
 
 ## 9. Synthesis Results
 
-`mips32_1` has not yet been characterized through any synthesis flow. All three sub-sections
-below are present per the standard's never-fabricate rule, with every metric set to the
-explicit `_not yet characterized_` placeholder. See [§10 Open Items](#10-open-items), OI-D4,
-for the tracking item.
+`mips32_1` has now been characterized through the ORFS sky130hd flow, and the mapped results
+in §9.2 are current from the checked-in synthesis and STA artifacts.
 
 ### 9.1 Flow
 
-The intended flow is the Yosys-generic (§9.2) plus ORFS-sky130hd (§9.3) baseline used
-tree-wide. Once run, populate the Path table below from the produced logs; no flow has been
-executed against this core to date.
+This section records the ORFS-mapped sky130hd synthesis baseline for this
+core. The mapped results come from the current artifacts in this unit
+directory.
 
-| Path     | Make target / script | Source flow                                                   | Stat block to read       |
-|----------|----------------------|---------------------------------------------------------------|--------------------------|
-| Generic  | `make yosys-synth`   | sv2v / read_slang → yosys (technology-independent `synth`)     | `mips32_1_synth.log`     |
-| ORFS     | `make orfs_synth`    | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib`  | `mips32_1_orfs_synth.log` |
+| Path | Make target / script | Source flow | Stat block to read |
+|------|----------------------|-------------|--------------------|
+| ORFS | `make orfs_synth` | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib` | `mips32_1_orfs_synth.log` |
 
-Tool versions, liberty/platform, and date measured: _not yet characterized_.
+Current measured mapped flow:
 
-### 9.2 Generic Mapping
+| Item | Value |
+|------|-------|
+| Date measured | 2026-06-21 |
+| Platform | `sky130hd` |
+| Liberty corner | `sky130_fd_sc_hd__tt_025C_1v80.lib` |
+| Yosys | `0.64` |
+| OpenSTA | `3.1.0` |
+| Clock constraint | `create_clock -name core_clk -period 10 [get_ports i_clk]` |
 
-| Row label | mips32_1 |
-|-----------|----------|
-| `Total cells` | _not yet characterized_ |
-| `Flip-flops (`\``$_DFF_PN0_`\``)` | _not yet characterized_ |
-| `Flip-flops (`\``$_DFF_PN1_`\``)` | _not yet characterized_ |
-| `Multiplexers (`\``$_MUX_`\``)` | _not yet characterized_ |
-| `Latches` | _not yet characterized_ |
-| `Inferred memories` | _not yet characterized_ |
-| `` `check` problems reported`` | _not yet characterized_ |
-
-### 9.3 Mapped Synthesis (sky130hd)
+### 9.2 Mapped Synthesis (sky130hd)
 
 | Row label | mips32_1 |
 |-----------|----------|
-| `Platform` | _not yet characterized_ |
-| `Liberty corner` | _not yet characterized_ |
-| `Total cells` | _not yet characterized_ |
-| `Chip / cell area (µm²)` | _not yet characterized_ |
-| `Sequential area (µm² / %)` | _not yet characterized_ |
-| `Total FFs` | _not yet characterized_ |
+| `Platform` | `sky130hd` |
+| `Liberty corner` | `sky130_fd_sc_hd__tt_025C_1v80.lib` |
+| `Total cells` | `46,297` |
+| `Chip / cell area (µm²)` | `314,492.8736` |
+| `Sequential area (µm² / %)` | `96,979.2608 / 30.84%` |
+| `Total FFs` | `3,926` |
+| `Ports / port bits` | `21 / 224` |
+| `Wires / wire bits` | `42,906 / 54,015` |
+| `Worst max slack @ 10 ns` | `-83.22 ns` |
+| `Worst min slack` | `0.42 ns` |
+| `TNS max` | `-74,566.59 ns` |
+| `Equivalent critical path delay` | `93.22 ns` |
+| `Equivalent single-cycle Fmax` | `~10.73 MHz` |
+
+Interpretation:
+- The mapped ORFS netlist is very large for a simple single-cycle timing target because the
+  core includes substantial sequential state, dual AHB masters, CP0/CP1 control, MMU/TLB, and
+  fixed-point-backed execution logic.
+- The current STA result does not meet a 10 ns target; the equivalent single-cycle rate from
+  the worst path is about 10.73 MHz.
+- Hold timing is currently clean in this netlist-level STA (`worst slack min = 0.42 ns`).
 
 ---
 
@@ -1213,17 +1221,16 @@ between EX and WB, requiring corresponding changes to the writeback mux.
 - **Recommendation:** Document the single-cycle read assumption in both coprocessor stubs and
   add an assertion that `cp0_ready` is always 1 (as the stub currently guarantees).
 
-### LOW — Synthesis Not Yet Characterized
+### LOW — No Vendor P&R Characterization Yet
 
 **ID:** OI-D4  **Scope:** `hdl/`, `syn/`
 
-No synthesis flow (Yosys-generic or ORFS-sky130hd) has been run against `mips32_1`, so §9
-carries `_not yet characterized_` in every metric cell. There are no FF / area / Fmax / STA
-figures for the core.
+The ORFS sky130hd mapped flow is now documented in §9.2, but the README still has no vendor
+post-place-and-route FPGA or ASIC timing characterization. The current numbers are netlist-level
+pre-route estimates only.
 
-- **Recommendation:** Run `make yosys-synth` and `make orfs_synth` and populate §9.1–§9.3 from
-  the produced `mips32_1_synth.log` / `mips32_1_orfs_synth.log`; refresh on every commit that
-  touches the core's RTL.
+- **Recommendation:** When the core is stable enough for implementation work, add a separate
+  device-specific timing note or companion implementation report rather than expanding §9.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).

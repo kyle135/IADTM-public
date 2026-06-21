@@ -37,7 +37,6 @@ AXI address/data widths are parameterizable.
 8. [Register-Map Generation (PeakRDL)](#8-register-map-generation-peakrdl)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 - [Appendix: Recommended VS Code Extensions for This README](#appendix-recommended-vs-code-extensions-for-this-readme)
@@ -349,18 +348,14 @@ resource estimate.
 
 ### 9.1 Flow
 
-Two synth paths feed the tables below. The **generic** path (§9.2) is
-technology-independent and catches inferred latches / memories; the **ORFS**
-path (§9.3) maps the same RTL against the sky130hd PDK liberty for a
-foundry-realistic FF / area baseline.
+This section records the ORFS-mapped sky130hd synthesis baseline for this
+unit.
 
 `hdl/axim_gpio.sv` is converted to plain Verilog with
 [`sv2v`](https://github.com/zachjs/sv2v), then driven through Yosys with the
 script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
-make yosys-clean      # remove generated artifacts
 source /NAS/tools/openroad/env.sh && make orfs_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → axim_gpio_orfs_synth.log
@@ -368,40 +363,11 @@ source /NAS/tools/openroad/env.sh && make orfs_synth
 
 Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
 
-Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner. Default
+Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
+`tt_025C_1v80` corner. Default
 parameters: `N=8`, `A=32`, `D=32`.
 
-### 9.2 Generic Mapping
-
-Technology-independent cell counts from the default `synth` pass:
-
-| Metric                     | Value |
-|----------------------------|-------|
-| Total cells                | 691   |
-| Flip-flops (`$_DFF_PN0_`)  | 188   |
-| Flip-flops (`$_DFF_PN1_`)  | 3     |
-| Multiplexers (`$_MUX_`)    | 298   |
-| Combinational gates        | 202   |
-| Latches                    | **0** |
-| Inferred memories          | **0** |
-| `check` problems reported  | **0** |
-
-Cell-type breakdown:
-
-| Cell        | Count | Purpose |
-|-------------|-------|---------|
-| `$_MUX_`    | 298   | Register-address decode + byte-strobe write muxing |
-| `$_DFF_PN0_`| 188   | Posedge-clock, negedge-async-reset, reset-to-`0` flops |
-| `$_DFF_PN1_`| 3     | Same, but reset-to-`1` (the three `*ready` outputs) |
-| `$_OR_`     | 75    | Full-width address compare for SLVERR detection |
-| `$_NOT_`    | 52    | Combinational glue |
-| `$_OAI4_`   | 24    | AND-OR-Invert glue |
-| `$_ANDNOT_`, `$_ORNOT_` | 26 | Combinational glue |
-| `$_AOI3_`, `$_AOI4_`    | 18 | AND-OR-Invert glue |
-| `$_AND_`, `$_NOR_`, `$_OR_` (small) | 7 | Misc. boolean glue |
-
-### 9.3 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 ORFS-Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 (post-`abc -liberty`). Numbers come from the final `=== axim_gpio ===` stat
@@ -419,11 +385,7 @@ with `make orfs_synth` after any HDL change.
 | `sky130_fd_sc_hd__dfstp_2` (posedge, async set-low)     | 3 |
 | **Total FFs**                                           | **189** |
 
-ORFS reports 189 FFs vs §9.2's `$_DFF_PN0_` (188) + `$_DFF_PN1_` (3) = 191
-— a 2-FF delta. Likely the extra `opt` after `dfflibmap` in the ORFS path
-collapses two redundant flops the generic pre-mapping pass leaves alone;
-worth confirming if §9.2 / §9.3 ever diverge by more than a handful. 66% of
-chip area is sequential; the remaining 34% is the address decode +
+66% of chip area is sequential; the remaining 34% is the address decode +
 byte-strobe mux fabric.
 
 ---
