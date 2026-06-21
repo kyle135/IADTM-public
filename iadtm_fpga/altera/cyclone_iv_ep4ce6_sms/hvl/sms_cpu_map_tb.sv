@@ -3,34 +3,45 @@
 
 module sms_cpu_map_tb;
 
-    logic        clk;
-    logic        rstn;
+    //-----------------------------------------------------------------------------------
+    // Local signals
+    //-----------------------------------------------------------------------------------
+    // Global signals                           //---------------------------------------
+    logic        clk;                           // System clock
+    logic        rstn;                          // Active-low asynchronous reset
+    // CPU memory and I/O bus                   //---------------------------------------
+    logic [15:0] cpu_addr;                      // CPU address bus
+    logic [ 7:0] cpu_wdata;                     // CPU write data bus
+    logic        cpu_mreq_n;                    // Memory request (active-low)
+    logic        cpu_iorq_n;                    // I/O request (active-low)
+    logic        cpu_rd_n;                      // Read strobe (active-low)
+    logic        cpu_wr_n;                      // Write strobe (active-low)
+    logic [7:0]  cpu_rdata;                     // CPU read data bus
+    // Joypad and VDP sideband                  //---------------------------------------
+    logic [7:0]  joypad1_state;                 // Joypad 1 sampled state
+    logic [7:0]  joypad2_state;                 // Joypad 2 sampled state
+    // VDP read data and interrupt inputs       //---------------------------------------
+    logic [7:0]  vdp_data_rdata;                // VDP data read bus
+    logic [7:0]  vdp_ctrl_rdata;                // VDP control read bus
+    logic        vdp_int_n;                     // VDP interrupt (active-low)
+    // VDP/PSG outgoing control                 //---------------------------------------
+    logic        vdp_data_wr;                   // VDP data port write pulse
+    logic        vdp_ctrl_wr;                   // VDP control port write pulse
+    logic [7:0]  vdp_wdata;                     // VDP write data
+    // PSG control                              //---------------------------------------
+    logic        psg_wr;                        // PSG write pulse
+    logic [7:0]  psg_wdata;                     // PSG write data
+    // CPU interrupt output                     //---------------------------------------
+    logic        cpu_int_n;                     // CPU interrupt (active-low)
 
-    logic [15:0] cpu_addr;
-    logic [7:0]  cpu_wdata;
-    logic        cpu_mreq_n;
-    logic        cpu_iorq_n;
-    logic        cpu_rd_n;
-    logic        cpu_wr_n;
-    logic [7:0]  cpu_rdata;
+    int failures;                               // Count of failed checks
 
-    logic [7:0]  joypad1_state;
-    logic [7:0]  joypad2_state;
 
-    logic [7:0]  vdp_data_rdata;
-    logic [7:0]  vdp_ctrl_rdata;
-    logic        vdp_int_n;
-
-    logic        vdp_data_wr;
-    logic        vdp_ctrl_wr;
-    logic [7:0]  vdp_wdata;
-    logic        psg_wr;
-    logic [7:0]  psg_wdata;
-    logic        cpu_int_n;
-
-    int failures;
-
-    sms_cpu_map dut (
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
+    sms_cpu_map dut
+    (
         .i_clk           (clk),
         .i_rstn          (rstn),
         .i_cpu_addr      (cpu_addr),
