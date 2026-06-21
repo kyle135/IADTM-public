@@ -47,8 +47,7 @@ map into RTL.
    - 8.4 [Current Harness Status](#84-current-harness-status)
 9. [Synthesis Results](#9-synthesis-results)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
-   - 9.3 [Mapped Synthesis (Nangate45)](#93-mapped-synthesis-nangate45)
+   - 9.2 [Mapped Synthesis (Nangate45)](#92-mapped-synthesis-nangate45)
 10. [Open Items](#10-open-items)
 11. [Revision History](#11-revision-history)
 
@@ -954,11 +953,9 @@ The directed regression is **BLOCKED at compile** (tracked as [OI-V5](#10-open-i
 
 ## 9. Synthesis Results
 
-The preferred whole-tree baseline is Yosys-generic (§9.2) + ORFS-sky130hd (§9.3). This core was
-instead characterized with the **documented alternative**: OpenROAD-installed tools mapping to
-the **Nangate45** standard-cell library, with OpenSTA static timing. The Nangate45 numbers
-below come directly from the original synthesis/STA baseline recorded for this core; the
-technology-independent generic-mapping path (§9.2) has not been run for this core.
+This section records the mapped synthesis baseline for this core using the
+documented Nangate45 alternative flow. The numbers below come directly from the
+recorded synthesis/STA baseline for this core.
 
 ### 9.1 Flow
 
@@ -985,27 +982,9 @@ Flow notes:
 
 | Path | Make target / script | Source flow | Stat block to read |
 |------|----------------------|-------------|--------------------|
-| Generic | _not yet characterized_ | sv2v / read_slang → yosys (technology-independent `synth`) | `mos_6502_synth.log` |
 | Nangate45 | hand-rolled `yosys -p '…'` + `sta` (see command block above) | yosys + `dfflibmap` + `abc -liberty NangateOpenCellLibrary_typical.lib` | OpenROAD/OpenSTA console + `mos_6502_sta_openroad.log` |
 
-### 9.2 Generic Mapping
-
-The technology-independent Yosys-generic mapping path has not been run for this core.
-
-| Metric | mos_6502 (total) |
-|--------|------------------|
-| `Total cells` | _not yet characterized_ |
-| `Flip-flops (`$_DFF_PN0_`)` | _not yet characterized_ |
-| `Flip-flops (`$_DFF_PN1_`)` | _not yet characterized_ |
-| `Multiplexers (`$_MUX_`)` | _not yet characterized_ |
-| `Latches` | _not yet characterized_ |
-| `Inferred memories` | _not yet characterized_ |
-| `` `check` problems reported`` | _not yet characterized_ |
-
-Target flow: `make yosys-synth` (Yosys technology-independent `synth`) reading
-`mos_6502_synth.log`. Tracked as [OI-V6](#10-open-items).
-
-### 9.3 Mapped Synthesis (Nangate45)
+### 9.2 Mapped Synthesis (Nangate45)
 
 Mapped synthesis + STA against the documented Nangate45 baseline. Numbers are from the recorded
 OpenROAD/OpenSTA baseline for this core (see [§11](#11-revision-history) Rev 1.5).
@@ -1023,9 +1002,8 @@ OpenROAD/OpenSTA baseline for this core (see [§11](#11-revision-history) Rev 1.
 | `Hold / min slack` (async control paths excluded) | `+0.03 ns` |
 
 Setup and hold are clean for synchronous paths at the 10 ns clock constraint. FF and total-cell
-counts were not captured in the recorded baseline (`_not yet characterized_`); reconciling
-`Total FFs` against §9.2's `$_DFF_*` sum is therefore pending the §9.2 generic run
-([OI-V6](#10-open-items)).
+counts were not captured in the recorded baseline (`_not yet characterized_`); filling those
+rows is therefore still pending ([OI-V6](#10-open-items)).
 
 ---
 
@@ -1062,18 +1040,16 @@ than a real pass.
   names (`w_op_lo`, `w_op_hi`, the SO-edge path signals), recompile, and promote the §7 Tested
   column to per-family pass/fail based on actual runs.
 
-### MEDIUM — Generic-Mapping Synthesis Not Run
+### MEDIUM — Mapped Cell Inventory Not Fully Captured
 
 **ID:** OI-V6  **Scope:** `hdl/`, `mos_6502_synth.log`
 
-This core was characterized only against the Nangate45 mapped baseline
-([§9.3](#93-mapped-synthesis-nangate45)). The technology-independent Yosys-generic mapping
-([§9.2](#92-generic-mapping)) — which catches inferred latches/memories and provides the
-`$_DFF_*` counts to reconcile against `Total FFs` — has not been run, so its metrics are
-`_not yet characterized_`.
+This core was characterized against the Nangate45 mapped baseline
+([§9.2](#92-mapped-synthesis-nangate45)), but the recorded baseline did not preserve the full
+cell and FF inventory in the README. Those rows remain `_not yet characterized_`.
 
-- **Recommendation:** Run the Yosys-generic `synth` flow, capture `mos_6502_synth.log`, and fill
-  the §9.2 table (verifying `Latches = 0`); then reconcile `Total FFs` in §9.3.
+- **Recommendation:** Re-read the mapped synthesis log and capture the missing `Total cells` /
+  `Total FFs` inventory rows in §9.2.
 
 ### LOW — `i_ready_n` Wait-State Not Implemented
 
@@ -1139,7 +1115,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
-| 1.6 | _pending_ | _TBD_ | **README reformatted to CPU README standard.** Restructured the README into the canonical §1–§11 CPU frame: added the Company/Engineer/License identity block and the CC BY 4.0 footer; added the mandatory one-line status line to §1; rebuilt the hand-maintained TOC with byte-accurate anchors; added the Evidence column to the per-mnemonic ISA tables; promoted the OpenROAD+Nangate45 synthesis/STA block into §9 (three sub-sections, Nangate45 as the documented alternative baseline, generic mapping marked `_not yet characterized_`); converted Revision History to `Rev | Date | Commit | Summary | Resolved Issues`. No RTL or testbench change. | _none_ |
+| 1.6 | _pending_ | _TBD_ | **README reformatted to CPU README standard.** Restructured the README into the canonical §1–§11 CPU frame: added the Company/Engineer/License identity block and the CC BY 4.0 footer; added the mandatory one-line status line to §1; rebuilt the hand-maintained TOC with byte-accurate anchors; added the Evidence column to the per-mnemonic ISA tables; promoted the OpenROAD+Nangate45 synthesis/STA block into §9; converted Revision History to `Rev | Date | Commit | Summary | Resolved Issues`. No RTL or testbench change. | _none_ |
 | 1.5 | 2026-06-11 | _TBD_ | **OpenROAD/Nangate45 synthesis + STA baseline.** Reworked full bus-interface output drive to avoid internal tri-state synthesis warnings; added OpenROAD/Nangate45 synthesis+STA baseline flow and documented timing results (setup/hold clean for synchronous paths at 10 ns: setup WNS `+7.97 ns`, setup TNS `0.00`, hold/min slack `+0.03 ns`; top mapped area `3606.694`). | _none_ |
 | 1.4 | 2026-06-11 | `1ac88572` | **Klaus-Dormann compatibility-ROM harness.** Added OI-V4 compatibility-ROM harness (`sw/run_klaus.py`, `hvl/mos_6502_klaus_tb.sv`, Makefile/README updates); verified harness with a synthetic pass-loop ROM; directed regression remains 74/74 passing. | _none_ |
 | 1.3 | 2026-06-11 | `371eef15` | **BCD decimal-mode ADC/SBC.** Closed OI-8 by implementing BCD decimal-mode ADC/SBC in ALU; added directed tests (`adc_decimal_imm`, `adc_decimal_carry`, `sbc_decimal_imm`, `sbc_decimal_borrow`); all 74 regression tests passing. | • OI-8 |

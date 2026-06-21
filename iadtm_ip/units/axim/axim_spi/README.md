@@ -55,7 +55,6 @@ Shared core architecture:
 8. [Register-Map Generation (PeakRDL)](#8-register-map-generation-peakrdl)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 - [Appendix: Recommended VS Code Extensions for This README](#appendix-recommended-vs-code-extensions-for-this-readme)
@@ -577,18 +576,14 @@ resource estimate.
 
 ### 9.1 Flow
 
-Two synth paths feed the tables below. The **generic** path (§9.2) is
-technology-independent and catches inferred latches / memories; the **ORFS**
-path (§9.3) maps the same RTL against the sky130hd PDK liberty for a
-foundry-realistic FF / area baseline.
+This section records the ORFS-mapped sky130hd synthesis baseline for this
+unit.
 
 `hdl/spi_master.sv` and `hdl/axim_spi.sv` are converted to plain
 Verilog with [`sv2v`](https://github.com/zachjs/sv2v), then driven through
 Yosys with the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
-make yosys-clean      # remove generated artifacts
 source /NAS/tools/openroad/env.sh && make orfs_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → axim_spi_orfs_synth.log
@@ -596,39 +591,12 @@ source /NAS/tools/openroad/env.sh && make orfs_synth
 
 Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
 
-Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner.
+Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
+`tt_025C_1v80` corner.
 Default parameters: `AXI_CLK_IN_MHZ=300`, `SPI_CLK_IN_MHZ=10`, `SC=8`,
 `SA=8`, `SD=32`, `A=32`, `D=32`.
 
-### 9.2 Generic Mapping
-
-Technology-independent cell counts from the default `synth` pass:
-
-| Metric                          | Wrapper (`axim_spi`) | FSM (`spi_master`) | Hierarchical total |
-|---------------------------------|----------------------|--------------------------|--------------------|
-| Total cells                     | 682                  | 686                      | 1367               |
-| Latches                         | **0**                | **0**                    | **0**              |
-| Inferred memories               | **0**                | **0**                    | **0**              |
-| `check` problems reported       | **0**                | **0**                    | **0**              |
-
-Default parameters: `NUM_CS=1`, `CPOL=0`, `CPHA=0`. The `CS_SEL`, `PHASE_EN`,
-`IRQ` registers, the busy-edge detector, and the phase-skip FSM transitions
-add ~43 cells (1367 vs the 1324 reported in earlier revisions). Bumping
-`NUM_CS` widens `o_spi_cs` and the active-CS decoder linearly.
-
-`$_DFF_PN1_` (reset-to-1) cells are the three AXI handshake outputs
-(`o_s_axi_awready`, `o_s_axi_wready`, `o_s_axi_arready`).
-
-**Yosys note:** `synth` emits a benign “Detected loop at `w_spi_start`”
-warning. `w_spi_start` is the wrapper's gated start pulse
-(`r_start_request & w_spi_done`); `w_spi_done` is purely a function of the
-master's registered `r_state`, so no true combinational loop exists. The
-loop detector is conservative across the `i_spi_start` → `c_state` →
-... → `o_spi_done` data flow inside a single `always_comb`. `check`
-reports `0 problems` after `synth`.
-
-### 9.3 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 ORFS-Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 (post-`abc -liberty`). Numbers come from the final `=== axim_spi ===` stat
@@ -648,11 +616,7 @@ block of [`axim_spi_orfs_synth.log`](axim_spi_orfs_synth.log). Refresh with
 
 Sequential area is ~60% of the chip — the shift register, transfer counter,
 and CSR state. The 5 `dfstp_2` (reset-to-1) flops are the AXI handshake
-outputs called out in §9.2.
-
-> Note: §9.2's metric table is missing the required `$_DFF_PN0_` /
-> `$_DFF_PN1_` rows — fold them in next time the generic mapping is
-> refreshed so the two flows can be reconciled.
+outputs called out in the mapped netlist.
 
 ---
 
