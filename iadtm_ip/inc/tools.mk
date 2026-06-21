@@ -310,7 +310,8 @@ clean_global : clean
 	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .vcs* .yosys* *.log *.timestamp
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
 	@rm -rf obj_dir*
-	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles
+	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles modelsim.ini .sv_lib_dpi.flag dpi.so
+	@rm -f .orfs.synth.timestamp *_orfs.json *_orfs_netlist.v *_orfs_synth.log
 	@rm -f *_sta.sdc *_sta_openroad.tcl *_sta_opensta.tcl *_sta_openroad.log *_sta_opensta.log
 
 display_tools : clean_global
