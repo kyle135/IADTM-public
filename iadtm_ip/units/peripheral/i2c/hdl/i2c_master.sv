@@ -156,6 +156,10 @@ module i2c_master
     // Done = idle. Combinational so the wrapper can gate i_i2c_start with it.
     assign o_i2c_done = (r_state == S_IDLE);
 
+    // 7-bit mode uses r_dev_addr[6:0]; 10-bit mode uses [9:0] but never bit [7]
+    // (the second address byte is sourced from r_addr_low). Sink the unused bit.
+    wire w_unused = &{1'b0, r_dev_addr[7]};
+
     //-----------------------------------------------------------------------------------
     // SCL divider - free-runs while the FSM is in an active state, paused when the
     // slave is stretching SCL low.
@@ -650,7 +654,7 @@ module i2c_master
                         r_state <= S_DONE;
                     end
                     else if (o_sda_oen && !i_sda_in) begin
-                        if (r_stretch_cnt == STRETCH_TO - 1) begin
+                        if (r_stretch_cnt == 16'(STRETCH_TO - 1)) begin
                             o_i2c_bus_err <= 1'b1;
                             r_state       <= S_IDLE;
                         end
