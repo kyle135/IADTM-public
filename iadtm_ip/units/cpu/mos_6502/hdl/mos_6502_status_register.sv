@@ -75,6 +75,7 @@ module mos_6502_status_register
     logic         w_so_fall;           // SO falling edge detected
     logic [D-1:0] w_flag_source;       // N/V/Z source: bus data on PLA/PLP, ALU result otherwise
     logic [D-1:0] c_p_next;            // Combinational next-P before SO override
+    logic         w_unused;            // Sink for unused flag-source bits
 
     //-----------------------------------------------------------------------------------
     // SO edge detection
@@ -91,6 +92,9 @@ module mos_6502_status_register
     // Flag source mux: PLA/PLP load from bus, all others from ALU result
     //-----------------------------------------------------------------------------------
     assign w_flag_source = (i_is_pla || i_is_plp) ? i_bus_rdata : i_alu_y;
+
+    // Sink unread flag-source bits (only [7] and [6] are used) to silence UNUSED lint
+    assign w_unused = &{1'b0, w_flag_source[5:0]};
 
     //-----------------------------------------------------------------------------------
     // P next-value computation

@@ -91,10 +91,13 @@ module mos_6502_branch_resolver
     logic         c_branch_v;                   // V flag branch
     logic         c_branch_c;                   // C flag branch
     logic         c_branch_z;                   // Z flag branch
+    logic         w_unused;                     // Sink for unused inputs / opcode bits
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
+    // Sink unused inputs / opcode bits to silence UNUSED lint (no functional effect)
+    assign w_unused = &{1'b0, i_opcode[4:0], i_instr_class, i_addr_mode};
 
     // Detect branch vs. jump vs. other instructions
     assign c_is_branch = i_is_branch;
