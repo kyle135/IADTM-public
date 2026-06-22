@@ -60,6 +60,7 @@ module uart_receiver
     wire        parallel_out_ready;                 // Parallel output ready signal
     wire        parallel_out_valid;                 // Parallel output valid signal
     wire        parallel_out;                       // Parallel output data
+    wire        w_unused_inputs;                    // Sink for unused config/handshake nets
     wire        clk_positive_edge_detect;           // Receive clock edge detect signal
     wire        clk_negative_edge_detect;           // Receive clock edge detect signal
     wire        enable_rx;                          // Enable receive
@@ -76,6 +77,16 @@ module uart_receiver
     //-----------------------------------------------------------------------------------
     assign clk_positive_edge_detect = rx_clk & ~rx_clk_r; // Rising edge detect
     assign clk_negative_edge_detect = ~rx_clk & rx_clk_r; // Falling edge detect
+
+    // The serial-to-parallel back end is not consumed by this receiver: its
+    // parallel_out_ready handshake input was always left undriven (the S2P's
+    // PARALLEL_OUT branch is unreachable, so this does not affect behavior), and
+    // its parallel_out / parallel_out_valid outputs are not read. Tie the ready
+    // input low and sink the unused config inputs + back-end outputs so that the
+    // observable behavior is unchanged.
+    assign parallel_out_ready = 1'b0;
+    assign w_unused_inputs    = &{1'b0, oversampling_mode, baud_rate,
+                                  parallel_out_valid, parallel_out};
     assign enable_rx = clk_positive_edge_detect & capture & RTS & serial_in_ready;
     assign enable_sipo = clk_negative_edge_detect & capture & RTS & serial_in_ready & (state_r == DATA);
 
@@ -144,21 +155,28 @@ module uart_receiver
     always@(posedge rx_clk, negedge rstn)
         if (~rstn) begin
             rx_clk_r <= 1'b0;
-            data_count_r <= 3'b0;
-            stop_count_r <= 3'b0;
+            data_count_r <= 1'b0;
+            stop_count_r <= 1'b0;
             state_r <= IDLE;
 
         end
         else begin
             rx_clk_r <= rx_clk;
 
-            if (state_r == IDLE) begin                
-                data_count_r <= data_count;
+            if (state_r == IDLE) begin
+                // NOTE (lint/behavior-preserving): data_count_r is a 1-bit reg
+                // while data_count is 2 bits, so only the LSB is retained. This
+                // matches the pre-existing (truncating) behavior; the explicit
+                // bit-select just makes the truncation visible to Verilator.
+                // SUSPECTED LATENT BUG: a data-bit counter almost certainly needs
+                // to be wider (cf. the 3-bit data_count_r in uart_transmitter).
+                // Left functionally unchanged per instructions; flag for review.
+                data_count_r <= data_count[0];
                 stop_count_r <= stop_count;
             end else if (state_r == DATA) begin
-                data_count_r <= data_count - 1;
+                data_count_r <= 1'(data_count - 2'd1); // truncate to 1-bit LSB (behavior preserved)
             end else if (state_r == STOP) begin
-                stop_count_r <= stop_count - 1;
+                stop_count_r <= 1'(stop_count - 1'b1); // truncate to 1-bit LSB (behavior preserved)
             end
 
             state_r <= state_c;

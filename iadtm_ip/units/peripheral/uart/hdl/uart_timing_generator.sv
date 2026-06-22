@@ -45,7 +45,7 @@ module uart_timing_generator
     // Sequential Logic
     //-------------------------------------------------------------------------
     always@(posedge clk) begin
-        baud_period <= CLK_FREQ / (baud_rate * ((oversampling_mode == 1) ? 13 : 16));
+        baud_period <= 16'(CLK_FREQ / (baud_rate * ((oversampling_mode == 1) ? 13 : 16)));
         baud_duty    <= baud_period / 2;
     end
 
