@@ -51,7 +51,6 @@ provides a bus-recovery sequence (9 SCL pulses + STOP).
 8. [Register-Map Generation (PeakRDL)](#8-register-map-generation-peakrdl)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 - [Appendix: Recommended VS Code Extensions for This README](#appendix-recommended-vs-code-extensions-for-this-readme)
@@ -592,10 +591,8 @@ as a regression baseline. Not a sign-off resource estimate.
 
 ### 9.1 Flow
 
-Two synth paths feed the tables below. The **generic** path (§9.2) is
-technology-independent and catches inferred latches / memories; the **ORFS**
-path (§9.3) maps the same RTL against the sky130hd PDK liberty for a
-foundry-realistic FF / area baseline.
+This section records the ORFS-mapped sky130hd synthesis baseline for this
+unit.
 
 `hdl/i2c_master.sv` and `hdl/axim_i2c.sv` are converted to plain
 Verilog with [`sv2v`](https://github.com/zachjs/sv2v), then driven
@@ -603,8 +600,6 @@ through Yosys with the script in [`syn/synth.ys`](syn/synth.ys).
 Reproduce locally:
 
 ```bash
-make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
-make yosys-clean      # remove generated artifacts
 source /NAS/tools/openroad/env.sh && make orfs_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → axim_i2c_orfs_synth.log
@@ -612,50 +607,12 @@ source /NAS/tools/openroad/env.sh && make orfs_synth
 
 Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
 
-Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner.
+Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
+`tt_025C_1v80` corner.
 Default parameters: `A=32`, `D=32`, `SCL_DIV=4`, `STRETCH_TO=1024`,
 `FIFO_DEPTH=16`.
 
-### 9.2 Generic Mapping
-
-Technology-independent cell counts from the default `synth` pass:
-
-| Metric                            | Wrapper (`axim_i2c`) | FSM (`i2c_master`) | Hierarchical total |
-|-----------------------------------|----------------------|--------------------------|--------------------|
-| Total cells                       | 2439                 | 1208                     | 3646               |
-| Flip-flops (`$_DFF_PN0_`)         | 402                  | 93                       | 495                |
-| Flip-flops (`$_DFF_PN1_`)         | 3                    | 2                        | 5                  |
-| Multiplexers (`$_MUX_`)           | 1154                 | 339                      | 1493               |
-| Latches                           | **0**                | **0**                    | **0**              |
-| Inferred memories                 | **0**                | **0**                    | **0**              |
-| `check` problems reported         | **0**                | **0**                    | **0**              |
-
-`$_DFF_PN1_` (posedge-clock, async-reset-to-1) cells are the AXI handshake
-outputs that idle high out of reset (`o_s_axi_awready`, `o_s_axi_wready`,
-`o_s_axi_arready` in the wrapper; `o_scl_oen`, `o_sda_oen` in the master).
-The big MUX count in the wrapper (1154) is mostly the per-slot write-enable
-decoders for the two 16x8 FIFO register arrays.
-
-The wrapper's cell count is dominated by the two 16x8 register-array
-FIFOs (`r_tx_buf`, `r_rx_buf`) which yosys flattens into 128 individual
-flip-flops apiece plus their per-slot write-enable decoders. Shrinking
-`FIFO_DEPTH` reduces this linearly. The master is dominated by its
-27-state FSM, bit/byte counters, and the stretch-timeout register.
-
-**Yosys notes:**
-
-- `synth` emits a benign “Detected loop at `w_i2c_start`” warning. The
-  gate `r_start_request & w_i2c_done` looks like a loop through the
-  master's `o_i2c_done` even though `w_i2c_done` is purely a function
-  of registered state. No real combinational loop; `check` reports
-  `0 problems`.
-- `synth` also warns that it has “limited support for tri-state
-  logic” for the `io_sda` driver. Generic synthesis flattens the
-  tri-state; on a real target the open-drain pad would resolve at the
-  I/O cell.
-
-### 9.3 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 ORFS-Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 (post-`abc -liberty`). Numbers come from the final `=== axim_i2c ===` stat
@@ -674,11 +631,6 @@ block of [`axim_i2c_orfs_synth.log`](axim_i2c_orfs_synth.log). Refresh with
 | **Total FFs**                                           | **467** |
 
 Sequential area dominates at ~56% — the FIFO and timing-counter state.
-ORFS reports 467 FFs vs §9.2's `$_DFF_PN0_` (495) + `$_DFF_PN1_` (5) = 500
-— a 33-FF delta. The ORFS path runs `opt` after `dfflibmap` and absorbs
-flops the generic flow leaves alone; the deltas are concentrated in the
-FIFO pointers and counter shadow regs. Both numbers should track together
-across future commits — a sudden divergence is a red flag.
 
 ---
 

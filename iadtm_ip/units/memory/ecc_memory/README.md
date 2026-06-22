@@ -55,8 +55,7 @@ smallest integer satisfying `2^P >= N + P + 1`.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
-   - 9.3 [ORFS-Mapped Synthesis (sky130hd)](#93-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -353,7 +352,7 @@ make questa_all        # vlib + vlog + vsim
 ## 9. Synthesis Results (Yosys)
 
 This unit's storage is the inferred `mem[0:D-1]` array; the encoder and
-decoder are combinational glue. §9.3 reports one `$mem_v2` cell of
+decoder are combinational glue. §9.2 reports one `$mem_v2` cell of
 width `C = N + P + 1 = 13` and depth `D = 1024`, plus the XOR / mux
 fabric. All optional features default OFF for the standalone synth so
 yosys strips the optional flop stages, the inject XOR, and the scrubber
@@ -361,9 +360,8 @@ FSM.
 
 ### 9.1 Flow
 
-Two synth paths feed the tables below. The **generic** path (§9.2) is
-technology-independent; the **ORFS** path (§9.3) maps the same RTL
-against the sky130hd PDK liberty. This unit sets
+This section records the ORFS-mapped sky130hd synthesis baseline for this
+unit. This unit sets
 `ORFS_PRESERVE_MEMORIES := 1` so both flows preserve the codeword
 storage as a `$mem_v2` cell.
 
@@ -372,8 +370,6 @@ storage as a `$mem_v2` cell.
 the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
-make yosys-clean      # remove generated artifacts
 source /NAS/tools/openroad/env.sh && make orfs_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → ecc_memory_orfs_synth.log
@@ -381,23 +377,12 @@ source /NAS/tools/openroad/env.sh && make orfs_synth
 
 Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
 
-Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner.
+Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
+`tt_025C_1v80` corner.
 Default parameters: `N=8`, `D=1024`, `SYNC_STATUS=0`, `INJECT_PORT=0`,
 `SCRUB_ENABLE=0`.
 
-### 9.2 Generic Mapping
-
-| Metric                          | Value |
-|---------------------------------|-------|
-| Total cells                     | ~85 (combinational only — all optional features off) |
-| Flip-flops (`$_DFF_PN0_`)       | 0 *(read register absorbed into `$mem_v2` synchronous port)* |
-| Multiplexers (`$_MUX_`)         | a handful — corrector position-select |
-| Latches                         | **0** |
-| Inferred memories (`$mem_v2`)   | **1** *(intended — the SECDED codeword array)* |
-| `check` problems reported       | **0** |
-
-### 9.3 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 ORFS-Mapped Synthesis (sky130hd)
 
 Numbers come from the final `=== ecc_memory ===` stat block of
 [`ecc_memory_orfs_synth.log`](ecc_memory_orfs_synth.log); RAM-block
@@ -459,5 +444,5 @@ No known functional issues. Optional enhancements parked for later:
 | Date       | Author         | Summary | Resolved Issues |
 |------------|----------------|---------|-----------------|
 | 2026-02-25 | GitHub Copilot | Complete rewrite of an earlier draft: converted pseudocode/notes into synthesisable parameterised RTL with a working SECDED encoder, dual-clock memory, decoder, and `sec` / `ded` status outputs. | • Declared module name didn't match `endmodule` line<br>• Body was uncompilable pseudocode<br>• No memory array instantiated<br>• Hardcoded for N=8<br>• `rdata` output was a wire and never driven<br>• No `sec` / `ded` outputs existed<br>• `bram_wdata` referenced without declaration |
-| 2026-05-18 | Kyle Gilsdorf  | First standardisation pass. Added Makefile, `inc/ecc_memory_filelist.mk`, `syn/synth.ys`, `ipxact/component.xml`. Rewrote README to README_STANDARD §1–§11 form with §9.1/§9.2/§9.3 synthesis results (1× `$mem_v2`, 13,312 stored bits, 82 combinational cells in sky130hd). Reformulated `calc_parity_bits` in Verilog-2001 style so yosys's native frontend accepts it as a constant function (orfs_synth path); behaviour unchanged. | • Missing Makefile + filelist<br>• Missing `syn/synth.ys`<br>• Missing IP-XACT<br>• Non-conforming README layout<br>• SV `return` / empty-loop syntax rejected by yosys's constant-function evaluator |
+| 2026-05-18 | Kyle Gilsdorf  | First standardisation pass. Added Makefile, `inc/ecc_memory_filelist.mk`, `syn/synth.ys`, `ipxact/component.xml`. Rewrote README to README_STANDARD §1–§11 form with §9.1/§9.2/§9.2 synthesis results (1× `$mem_v2`, 13,312 stored bits, 82 combinational cells in sky130hd). Reformulated `calc_parity_bits` in Verilog-2001 style so yosys's native frontend accepts it as a constant function (orfs_synth path); behaviour unchanged. | • Missing Makefile + filelist<br>• Missing `syn/synth.ys`<br>• Missing IP-XACT<br>• Non-conforming README layout<br>• SV `return` / empty-loop syntax rejected by yosys's constant-function evaluator |
 | 2026-05-18 | Kyle Gilsdorf  | Closed all three §10 TODOs. Added the **`SYNC_STATUS`** parameter (extra `rclk` flop stage on `rdata` / `sec` / `ded`), the **`INJECT_PORT`** parameter + `i_inject_mask` port (XOR'd into the decoder path between memory and corrector), and the **`SCRUB_ENABLE`** parameter (single-clock idle-time read-modify-write scrubber with `o_scrub_busy` / `o_scrub_addr` / `o_scrub_correct` telemetry outputs). New tests T9 (inject), T10 (latched outputs), T11 (scrubber refresh) all PASS; fixed a pre-existing T8 stress-test bug where post-clear ref_mem checks tripped on residue from T1–T7 (now only addresses T8 actually wrote are verified). Total: **886 PASS, 0 FAIL**. Standalone synth: 89 cells (was 82), 0 FFs, 1 `$mem_v2` (13,312 bits) — all three optional features default off so the standalone numbers reflect only the new effective-port mux fabric. | • [closed] **Latched ECC-status outputs** — `SYNC_STATUS` parameter<br>• [closed] **Error-injection port for production diagnostics** — `INJECT_PORT` + `i_inject_mask`<br>• [closed] **Scrubbing counter** — `SCRUB_ENABLE` + `o_scrub_*` telemetry<br>• [closed] Pre-existing T8 stress-test ref/DUT-memory mismatch |

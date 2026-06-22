@@ -43,8 +43,7 @@ complete.
    - 8.3 [How to Run](#83-how-to-run)
 9. [Synthesis Results](#9-synthesis-results)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
-   - 9.3 [Mapped Synthesis (sky130hd)](#93-mapped-synthesis-sky130hd)
+   - 9.2 [Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
 10. [Open Items](#10-open-items)
 11. [Revision History](#11-revision-history)
 
@@ -619,29 +618,10 @@ EOF
 
 Notes:
 - This is synthesis + ideal-clock STA only (no placement/routing parasitics).
-- The frequency figure in [§9.3](#93-mapped-synthesis-sky130hd) is an optimistic pre-layout
+- The frequency figure in [§9.2](#92-mapped-synthesis-sky130hd) is an optimistic pre-layout
   estimate.
 
-### 9.2 Generic Mapping
-
-A separate technology-independent Yosys-generic mapping run (the `$_DFF_*` / `$_MUX_` /
-latch / inferred-memory regression guard) was **not** run separately for `z80`; the
-characterization above is the mapped (`abc -liberty`) path only.
-
-| Metric | Value |
-|--------|-------|
-| `Total cells` | _not yet characterized_ |
-| `Flip-flops (`\``$_DFF_PN0_`\``)` | _not yet characterized_ |
-| `Flip-flops (`\``$_DFF_PN1_`\``)` | _not yet characterized_ |
-| `Multiplexers (`\``$_MUX_`\``)` | _not yet characterized_ |
-| `Latches` | _not yet characterized_ |
-| `Inferred memories` | _not yet characterized_ |
-| `` `check` problems reported`` | _not yet characterized_ |
-
-A dedicated `make yosys-synth` generic pass is the target flow; tracked as
-[OI-D2](#low--generic-mapping-synthesis-pass-not-run).
-
-### 9.3 Mapped Synthesis (sky130hd)
+### 9.2 Mapped Synthesis (sky130hd)
 
 From the final post-`abc -liberty` stat block of `z80_orfs_synth.log` plus the OpenSTA
 ideal-clock run. STA rows are included because STA was actually run (OpenSTA, 10 ns clock).
@@ -736,18 +716,16 @@ other software workloads pass. The root cause has not been isolated.
   instruction at each fetch, run `main` with `+TRACE`, and identify the first divergent fetch
   address.
 
-### LOW — Generic-Mapping Synthesis Pass Not Run
+### LOW — Mapped Cell Inventory Not Fully Captured
 
 **ID:** OI-D2  **Scope:** `hdl/`
 
-The technology-independent Yosys-generic mapping pass ([§9.2](#92-generic-mapping)) has not
-been run, and the per-FF-cell counts / `Total cells` / `Total FFs` rows in
-[§9.3](#93-mapped-synthesis-sky130hd) were not captured from `z80_orfs_synth.log`. The area
+The per-FF-cell counts / `Total cells` / `Total FFs` rows in
+[§9.2](#92-mapped-synthesis-sky130hd) were not captured from `z80_orfs_synth.log`. The area
 and STA figures are present, but cell/FF inventories are `_not yet characterized_`.
 
-- **Recommendation:** Run a `make yosys-synth` generic pass and re-read `z80_orfs_synth.log`
-  to populate the §9.2 cell-type table and the §9.3 `Total cells` / `Total FFs` rows; never
-  fabricate the missing counts.
+- **Recommendation:** Re-read `z80_orfs_synth.log` and populate the §9.2 cell-type table and
+  the §9.2 `Total cells` / `Total FFs` rows; never fabricate the missing counts.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).

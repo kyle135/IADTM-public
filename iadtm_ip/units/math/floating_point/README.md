@@ -232,6 +232,49 @@ make questa_all
 
 ---
 
+## ORFS Synthesis / STA Snapshot
+
+The following numbers were captured from the current ORFS-generated netlist and
+the corresponding `make sta_openroad` timing run against the `sky130hd`
+typical-corner liberty.
+
+### Synthesis Summary
+
+| Metric | Value |
+|--------|-------|
+| Top module | `floating_point` |
+| Wires | `9629` |
+| Wire bits | `13480` |
+| Public wires | `9629` |
+| Public wire bits | `13480` |
+| Ports | `12` |
+| Port bits | `107` |
+| Total mapped cells | `9278` |
+| Chip area | `50179.376` |
+| Sequential area | `0.000` |
+
+### STA Summary
+
+| Metric | Value |
+|--------|-------|
+| Constraint style | auto-generated virtual clock |
+| Clock period | `10 ns` |
+| Worst max slack | `-58.27 ns` |
+| Worst min slack | `0.03 ns` |
+| Total negative slack | `-552.10 ns` |
+| Worst max path | `b[0]` -> `result[12]` |
+
+### Timing Interpretation
+
+- The top-level `floating_point` wrapper is fully combinational, so the STA
+  flow uses a virtual clock rather than a real design clock port.
+- The current mapped design is not close to meeting a `10 ns` combinational
+  timing budget in `sky130hd`; the reported worst negative slack implies a
+  longest path on the order of roughly `68.27 ns`.
+- Min timing is currently clean in this run (`0.03 ns` slack).
+
+---
+
 ## HDL Types Package
 
 `hdl/floating_point_hdl_pkg.sv` defines packed structs for SP, DP, and QP:

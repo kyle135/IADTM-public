@@ -36,24 +36,24 @@
 //    a[31:0] ─────────┤                              │  │
 //    b[31:0] ─────────┤  floating_point_multiply     ├──┤  mul_result[31:0]
 //                     └──────────────────────────────┘  │  mul_overflow
-//                                                        │  mul_underflow
+//                                                       │  mul_underflow
 //                     ┌──────────────────────────────┐  │  mul_invalid
 //    a[31:0] ─────────┤                              │  │
 //    b[31:0] ─────────┤  floating_point_divide       ├──┤  div_result[31:0]
 //                     └──────────────────────────────┘  │  div_overflow
-//                                                        │  div_underflow
+//                                                       │  div_underflow
 //                     ┌──────────────────────────────┐  │  div_invalid
 //    a[31:0] ─────────┤                              │  │  div_by_zero
 //    b[31:0] ─────────┤  floating_point_compare      ├──┤
 //                     └──────────────────────────────┘  │  ─── gt / eq / lt / unordered
-//                                                        │       (always valid)
+//                                                       │       (always valid)
 //                                          op[2:0] ──►  │
-//                                                     ┌──▼──────────────────────┐
-//                                                     │  Result / Flag Mux       │
-//                                                     └─┬───┬───┬───────────────┘
-//                                                       │   │   │
-//                                                 result│   │   │ overflow/underflow
-//                                                       ▼   ▼   ▼  invalid/div_by_zero
+//                                                    ┌──▼──────────────────────┐
+//                                                    │  Result / Flag Mux      │
+//                                                    └─┬───┬───┬───────────────┘
+//                                                      │   │   │
+//                                                result│   │   │ overflow/underflow
+//                                                      ▼   ▼   ▼  invalid/div_by_zero
 //
 // ── Exception Flag Semantics ─────────────────────────────────────────────────────────
 //
