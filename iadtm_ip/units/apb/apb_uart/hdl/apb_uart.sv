@@ -93,7 +93,6 @@ module apb_uart
     logic        w_apb_write_en;
     logic        w_apb_read_en;
     logic        w_addr_valid;
-    logic        w_txdata_write;
 
     logic        w_tx_clk;
     logic        w_rx_clk;
@@ -101,6 +100,7 @@ module apb_uart
     logic        w_tx_busy;        // transmitter FSM busy (state != IDLE)
 
     logic        w_unused_pprot;
+    logic        w_unused_inputs;
     logic        w_uart_capture;
     logic        w_uart_rts;
     logic [7:0]  w_rx_data;
@@ -114,7 +114,6 @@ module apb_uart
     assign w_apb_write_en  = w_access_phase & i_pwrite;
     assign w_apb_read_en   = w_access_phase & ~i_pwrite;
     assign w_reg_addr      = i_paddr[5:0];
-    assign w_txdata_write  = w_apb_write_en & (w_reg_addr == ADDR_TXDATA[5:0]);
 
     assign w_addr_valid = (w_reg_addr == ADDR_TXDATA[5:0]) ||
                           (w_reg_addr == ADDR_BAUD[5:0])   ||
@@ -123,6 +122,8 @@ module apb_uart
                           (w_reg_addr == ADDR_RXDATA[5:0]);
 
     assign w_unused_pprot  = ^i_pprot;
+    // Sink unused APB input bits (upper address, upper write-data, upper byte strobes).
+    assign w_unused_inputs = &{1'b0, i_paddr[7:6], i_pwdata[31:16], i_pstrb[3:2]};
 
     assign w_uart_capture = 1'b0;
     assign w_uart_rts     = 1'b0;
@@ -138,28 +139,28 @@ module apb_uart
 
             if (w_apb_read_en) begin
                 unique case (w_reg_addr)
-                    ADDR_TXDATA: begin
+                    ADDR_TXDATA[5:0]: begin
                         o_prdata[7:0] = r_tx_data;
                     end
 
-                    ADDR_BAUD: begin
+                    ADDR_BAUD[5:0]: begin
                         o_prdata[15:0] = r_baud_rate;
                     end
 
-                    ADDR_CTRL: begin
+                    ADDR_CTRL[5:0]: begin
                         o_prdata[0]   = r_oversampling_mode;
                         o_prdata[1]   = r_stop_count;
                         o_prdata[3:2] = r_data_count;
                     end
 
-                    ADDR_STATUS: begin
+                    ADDR_STATUS[5:0]: begin
                         o_prdata[0] = r_rx_valid;
                         o_prdata[1] = w_clk_en;
                         o_prdata[2] = r_rx_overrun;
                         o_prdata[3] = ~r_tx_busy;   // TX-ready (UART_TXRDY = $08)
                     end
 
-                    ADDR_RXDATA: begin
+                    ADDR_RXDATA[5:0]: begin
                         o_prdata[7:0] = r_rx_data;
                     end
 
@@ -231,7 +232,7 @@ module apb_uart
             // ---- APB writes ----
             if (w_apb_write_en) begin
                 unique case (w_reg_addr)
-                    ADDR_TXDATA: begin
+                    ADDR_TXDATA[5:0]: begin
                         // Transmit-on-write: load data, arm the staged trigger.
                         if (i_pstrb[0] && !r_tx_busy) begin
                             r_tx_data        <= i_pwdata[7:0];
@@ -241,12 +242,12 @@ module apb_uart
                         end
                     end
 
-                    ADDR_BAUD: begin
+                    ADDR_BAUD[5:0]: begin
                         if (i_pstrb[0] || i_pstrb[1])
                             r_baud_rate <= i_pwdata[15:0];
                     end
 
-                    ADDR_CTRL: begin
+                    ADDR_CTRL[5:0]: begin
                         if (i_pstrb[0]) begin
                             r_oversampling_mode <= i_pwdata[0];
                             r_stop_count        <= i_pwdata[1];
@@ -307,7 +308,9 @@ module apb_uart
         .capture           ( w_uart_capture     ),
         .rx_clk            ( w_rx_clk           ),
         .RTS               ( w_uart_rts         ),
+        /* verilator lint_off PINCONNECTEMPTY */
         .CTS               (                   ),
+        /* verilator lint_on PINCONNECTEMPTY */
         .RxD               ( i_rxd              ));
 
     uart_rx_simple #(
