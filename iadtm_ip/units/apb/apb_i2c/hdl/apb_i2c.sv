@@ -125,6 +125,7 @@ module apb_i2c
     logic              w_rx_apb_pop;
 
     logic              w_unused_pprot;
+    logic              w_unused_pstrb;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -168,6 +169,7 @@ module apb_i2c
 
     assign o_irq = r_irq_pending & r_irq_enable;
     assign w_unused_pprot = ^i_pprot;
+    assign w_unused_pstrb = ^i_pstrb[(D/8)-1:1]; // only pstrb[0] gates the WDATA push
 
     always_comb begin : APB_READ_MUX
         o_pready  = 1'b1;
