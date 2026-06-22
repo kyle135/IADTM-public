@@ -60,10 +60,12 @@ module apb_vga
     wire w_selected = i_pselx[I];
     wire w_access = w_selected && i_penable;
     wire [A-1:0] w_fb_off = i_paddr - ADDR_FB_BASE;
-    wire w_fb_hit = (i_paddr >= ADDR_FB_BASE) && (w_fb_off[A-1:2] < FB_WORDS);
+    wire w_fb_hit = (i_paddr >= ADDR_FB_BASE) && (w_fb_off[A-1:2] < (A-2)'(FB_WORDS));
     wire w_reg_hit = (i_paddr == ADDR_CONTROL) || (i_paddr == ADDR_BGCOLOR);
 
     wire w_unused_pprot = ^i_pprot;
+    wire w_unused_misc  = &{1'b0, i_pwdata[31:30], i_red, i_green, i_blue,
+                            w_fb_off[1:0]};
 
     always @(*) begin
         o_pready  = 1'b1;
@@ -148,8 +150,10 @@ module apb_vga
         .i_red       (r_vga_beat[ 9: 0]),
         .i_green     (r_vga_beat[19:10]),
         .i_blue      (r_vga_beat[29:20]),
+        /* verilator lint_off PINCONNECTEMPTY */
         .o_coord_x   (),
         .o_coord_y   (),
+        /* verilator lint_on PINCONNECTEMPTY */
         .i_fb_wr_en  (r_fb_wr_en),
         .i_fb_wr_addr(r_fb_wr_addr),
         .i_fb_wr_data(r_fb_wr_data),
