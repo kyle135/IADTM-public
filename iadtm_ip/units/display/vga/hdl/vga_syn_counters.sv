@@ -82,7 +82,7 @@ module vga_syn_counters
         else if (r_startup_hold) begin
             r_h_count <= '0;
         end
-        else if (r_h_count == H_TOTAL - 1) begin
+        else if (r_h_count == 11'(H_TOTAL - 1)) begin
             r_h_count <= '0;
         end
         else begin
@@ -97,8 +97,8 @@ module vga_syn_counters
         else if (r_startup_hold) begin
             r_v_count <= '0;
         end
-        else if (r_h_count == H_TOTAL - 1) begin
-            if (r_v_count == V_TOTAL - 1) begin
+        else if (r_h_count == 11'(H_TOTAL - 1)) begin
+            if (r_v_count == 11'(V_TOTAL - 1)) begin
                 r_v_count <= '0;
             end
             else begin
@@ -110,13 +110,13 @@ module vga_syn_counters
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_h_sync_raw = (r_h_count >= H_SYNC_START) && (r_h_count < H_SYNC_END);
-    assign w_v_sync_raw = (r_v_count >= V_SYNC_START) && (r_v_count < V_SYNC_END);
+    assign w_h_sync_raw = (r_h_count >= 11'(H_SYNC_START)) && (r_h_count < 11'(H_SYNC_END));
+    assign w_v_sync_raw = (r_v_count >= 11'(V_SYNC_START)) && (r_v_count < 11'(V_SYNC_END));
 
     assign o_h_sync = H_POL ? w_h_sync_raw : ~w_h_sync_raw;
     assign o_v_sync = V_POL ? w_v_sync_raw : ~w_v_sync_raw;
-    assign o_h_blank = (r_h_count >= H_ACTIVE);
-    assign o_v_blank = (r_v_count >= V_ACTIVE);
+    assign o_h_blank = (r_h_count >= 11'(H_ACTIVE));
+    assign o_v_blank = (r_v_count >= 11'(V_ACTIVE));
     assign o_active_video = ~o_h_blank & ~o_v_blank;
 
     assign o_h_count = r_h_count;

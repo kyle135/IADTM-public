@@ -37,7 +37,7 @@ module vga_pixel_ram
     // Read port (VGA controller side)          // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire [ADR_W-1:0]  i_rd_addr,         // Read address
-    output wire [DAT_W-1:0]  o_rd_data          // Registered read data
+    output logic [DAT_W-1:0] o_rd_data          // Registered read data
 );
 
     //-----------------------------------------------------------------------------------
