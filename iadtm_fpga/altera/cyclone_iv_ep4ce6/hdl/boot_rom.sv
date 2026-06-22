@@ -42,7 +42,10 @@ module boot_rom
     reg [7:0] r_rom [0:(1<<AW)-1];
 
     initial begin
-        if (INIT_FILE != "")
+        // Size the empty-string constant to the parameter width so the compare is
+        // well-defined: $bits(INIT_FILE)'(0) is the zero-extension of "", giving the
+        // same truth value (false only when INIT_FILE is the empty string).
+        if (INIT_FILE != $bits(INIT_FILE)'(0))
             $readmemh(INIT_FILE, r_rom);
     end
 
