@@ -95,6 +95,9 @@ module sdram_hy57v641620_controller
     assign w_bank_addr = r_cmd_addr[9:8];
     assign w_row_addr  = r_cmd_addr[21:10];
 
+    // Only addr[21:0] feed the row/bank/column; the upper bits are unused here.
+    wire w_unused = &{1'b0, r_cmd_addr[23:22]};
+
     assign io_sd_dq = r_dq_oe ? r_dq_out : 16'hzzzz;
 
     assign o_sd_clk   = i_clk;
