@@ -33,8 +33,7 @@ absorbed by stalling the BRAM read pipeline without dropping data.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
-   - 9.3 [ORFS-Mapped Synthesis (sky130hd)](#93-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -301,13 +300,10 @@ internal storage to preserve.
 
 ### 9.1 Flow
 
-`hdl/bram_to_fifo.sv` is converted to plain Verilog with
-[`sv2v`](https://github.com/zachjs/sv2v), then driven through Yosys with
-the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
+This section records the ORFS-mapped sky130hd synthesis baseline for this
+unit. Reproduce locally:
 
 ```bash
-make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
-make yosys-clean      # remove generated artifacts
 source /NAS/tools/openroad/env.sh && make orfs_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → bram_to_fifo_orfs_synth.log
@@ -315,32 +311,11 @@ source /NAS/tools/openroad/env.sh && make orfs_synth
 
 Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
 
-Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner.
+Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
+`tt_025C_1v80` corner.
 Default parameters: `D=32`, `A=32`, `B=4`, `N=4096`.
 
-### 9.2 Generic Mapping
-
-Technology-independent cell counts from the modified `synth` pass:
-
-| Metric                          | Value |
-|---------------------------------|-------|
-| Total cells                     | 273   |
-| Flip-flops (`$_DFFE_PN0P_`)     | 35    |
-| Multiplexers (`$_MUX_`)         | 68    |
-| Combinational gates (`$_AND_`, `$_OR_`, `$_XOR_`, `$_NOT_`) | 170 |
-| Latches                         | **0** |
-| Inferred memories (`$mem_v2`)   | **0** |
-| `check` problems reported       | **0** |
-
-The 35 flops live in the small read-pipeline FSM: `r_state` (3 bits),
-`r_bram_addr` (`A` bits = 32, but yosys reduces unused upper bits given
-the `N=4096` static bound), `r_pipeline_valid`, and the 32-bit `r_data`
-staging register. Yosys's generic pass keeps the address-decode and
-state-transition selects as discrete `$_MUX_` cells; the combinational
-glue is mostly `$_AND_` / `$_OR_` / `$_XOR_` / `$_NOT_`.
-
-### 9.3 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 ORFS-Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 (post-`abc -liberty`). Numbers come from the final
@@ -357,12 +332,10 @@ Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 | `sky130_fd_sc_hd__dfrtp_1` (posedge, async reset-low)   | 35 |
 | **Total FFs**                                           | **35** |
 
-Both flows agree on the **35**-FF count exactly — the FSM, address
-counter, pipeline-valid bit, and the data staging register. ORFS
-collapses the `$_MUX_` cells in §9.2 into denser combinational chains
-(`mux2_1` + `o21ai` + `nand`), which is why the total cell count drops
-from 273 → 212 while the FF count stays put. Refresh both tables with
-`make yosys-synth orfs_synth` after any HDL change.
+The **35** FFs are the FSM, address counter, pipeline-valid bit, and the data
+staging register. ORFS collapses mux-heavy control logic into denser
+combinational chains, which is why the total cell count is modest. Refresh the
+table with `make orfs_synth` after any HDL change.
 
 ---
 
@@ -388,4 +361,4 @@ No known functional issues. Optional enhancements parked for later:
 | Date       | Author         | Summary | Resolved Issues |
 |------------|----------------|---------|-----------------|
 | 2026-02-25 | GitHub Copilot | Initial cleanup pass on a draft FSM bridge: 6 bugs cleared. | • Wrong data source on the FIFO write port<br>• Incorrect pipeline latency<br>• Backpressure data loss on `fifo_full`<br>• Latch inferred in the state register<br>• Undriven `bram_wdata` port<br>• Width mismatch on the address counter |
-| 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.3 with the ORFS-mapped 35-FF / 212-cell results and confirmed both flows agree (no internal `$mem_v2`). | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
+| 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.2 with the ORFS-mapped 35-FF / 212-cell results and confirmed both flows agree (no internal `$mem_v2`). | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |

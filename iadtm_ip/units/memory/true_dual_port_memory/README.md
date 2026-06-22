@@ -40,8 +40,7 @@ ports attach to `i_aclk` and `i_bclk`.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
-   - 9.3 [ORFS-Mapped Synthesis (sky130hd)](#93-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -296,9 +295,8 @@ synth keeps them since none of those inputs are constant.
 
 ### 9.1 Flow
 
-Two synth paths feed the tables below. The **generic** path (§9.2) is
-technology-independent; the **ORFS** path (§9.3) maps the same RTL
-against the sky130hd PDK liberty. This unit sets
+This section records the ORFS-mapped sky130hd synthesis baseline for this
+unit. This unit sets
 `ORFS_PRESERVE_MEMORIES := 1` and uses a `synth -run :fine` pipeline in
 [`syn/synth.ys`](syn/synth.ys) so both flows preserve the storage as a
 `$mem_v2` cell.
@@ -308,8 +306,6 @@ against the sky130hd PDK liberty. This unit sets
 the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
-make yosys-clean      # remove generated artifacts
 source /NAS/tools/openroad/env.sh && make orfs_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → true_dual_port_memory_orfs_synth.log
@@ -317,31 +313,11 @@ source /NAS/tools/openroad/env.sh && make orfs_synth
 
 Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
 
-Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner.
+Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
+`tt_025C_1v80` corner.
 Default parameters: `D=32`, `N=1024`, `RESET_RDAT=0`, `MEM_INIT_FILE=""`.
 
-### 9.2 Generic Mapping
-
-Technology-independent cell counts from the modified `synth` pass:
-
-| Metric                          | Value |
-|---------------------------------|-------|
-| Total cells                     | ~9 (1 `$mem_v2` + 8 byte-strobe AND gates) |
-| Flip-flops (`$_DFF_PN0_`)       | 0     |
-| Flip-flops (`$_DFF_PN1_`)       | 0     |
-| Multiplexers (`$_MUX_`)         | 0     |
-| Combinational gates             | 8 (4 per port: `i_xena & i_xwena & i_xwstrb[b]` per byte) |
-| Latches                         | **0** |
-| Inferred memories (`$mem_v2`)   | **1** *(intended — see prose)* |
-| `check` problems reported       | **0** |
-
-The single `$mem_v2` cell has two synchronous write ports (one per
-clock) and two synchronous read ports — visible in the JSON output's
-`parameters` block on the cell. With strobes tied all-ones in the
-caller, the 8 AND gates collapse during the parent's optimisation pass.
-
-### 9.3 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 ORFS-Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty
 mapping. Numbers come from the final `=== true_dual_port_memory ===`
@@ -397,6 +373,6 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-02-25 | GitHub Copilot | Complete rewrite as true dual-port with two symmetric R/W ports + `WRITE_FIRST`; cleared 8 bugs. | • Asymmetric port behaviour<br>• Missing collision rules<br>• Stale BRAM-inference style |
 | 2026-05-08 | GitHub Copilot | README aligned to actual HDL (write-only write port + read-only read port, dual-clock); fixed port names, added `SYNC_READ`. | • Stale dual-R/W prose<br>• Wrong port names<br>• Missing `SYNC_READ` |
 | 2026-05-08 | GitHub Copilot | Testbench extended with `u_dut_comb` (`SYNC_READ=0`) instance and tests T5/T6. | • Coverage gap on `SYNC_READ=0` |
-| 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.3 ORFS-preserve-memories synthesis flow. | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
+| 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.2 ORFS-preserve-memories synthesis flow. | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
 | 2026-05-18 | Kyle Gilsdorf  | First feature pass: added `i_wstrb`, `RESET_RDAT` + `i_rrstn`, `MEM_INIT_FILE`. Trimmed Port A/B prose to match the then-dual-clock simple-dual-port HDL. | • [closed] Byte-enable write port<br>• [closed] Initial-contents support<br>• [closed] Reconcile architectural prose vs HDL (partial — see next entry) |
 | 2026-05-18 | Kyle Gilsdorf  | **Upgrade to a real symmetric true dual-port.** Port A and Port B are now independent R/W ports — each with its own clock, sync reset, address, chip-enable, write-enable, byte-strobes, write-data, and read-data. READ_FIRST read-during-write semantics. Dropped `SYNC_READ` (true dual-port is always registered). Updated [`fifo_asynchronous`](../../fifo/fifo_asynchronous/hdl/fifo_asynchronous.sv) to wire its write-side onto Port A and its read-side onto Port B (`o_ardat` left unused, `i_bwena` tied 0); the FIFO TB was updated to drop the now-removed `SYNC_READ` parameter. TB rewritten end-to-end (33 PASS) — every test exercises both ports concurrently, including a direct READ_FIRST proof on Port A and symmetric byte-strobe coverage on both ports. | • [closed] **True symmetric dual-port upgrade** — the module name now matches the behaviour |

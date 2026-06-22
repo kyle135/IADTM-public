@@ -34,8 +34,7 @@ single function so there is no read-during-write hazard to manage.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
-   - 9.3 [ORFS-Mapped Synthesis (sky130hd)](#93-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -292,10 +291,8 @@ are the per-byte write-enable AND gates that gate `i_wena` with each
 
 ### 9.1 Flow
 
-Two synth paths feed the tables below. The **generic** path (§9.2) is
-technology-independent and catches inferred latches / memories; the **ORFS**
-path (§9.3) maps the same RTL against the sky130hd PDK liberty for a
-foundry-realistic FF / area baseline. This unit sets
+This section records the ORFS-mapped sky130hd synthesis baseline for this
+unit. This unit sets
 `ORFS_PRESERVE_MEMORIES := 1` and uses a `synth -run :fine` pipeline in
 [`syn/synth.ys`](syn/synth.ys) so both flows preserve the SDPRAM as a
 `$mem_v2` cell — without that, `synth`'s `memory_map` pass would expand
@@ -306,8 +303,6 @@ the array into `N × D = 1024 × 32 = 32,768` discrete flip-flops.
 the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-make yosys-synth      # generic: sv2v + yosys, log → syn/synth.log
-make yosys-clean      # remove generated artifacts
 source /NAS/tools/openroad/env.sh && make orfs_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → simple_dual_port_memory_orfs_synth.log
@@ -315,39 +310,12 @@ source /NAS/tools/openroad/env.sh && make orfs_synth
 
 Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
 
-Tool versions used for the numbers below: `sv2v v0.0.13`, `yosys 0.9`
-(generic); ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80` corner.
+Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
+`tt_025C_1v80` corner.
 Default parameters: `D=32`, `N=1024`, `SYNC_READ=1`, `RESET_RDAT=0`,
 `MEM_INIT_FILE=""`.
 
-### 9.2 Generic Mapping
-
-Technology-independent cell counts from the modified `synth` pass:
-
-| Metric                          | Value |
-|---------------------------------|-------|
-| Total cells                     | 5     |
-| Flip-flops (`$_DFF_PN0_`)       | 0     |
-| Flip-flops (`$_DFF_PN1_`)       | 0     |
-| Multiplexers (`$_MUX_`)         | 0     |
-| Combinational gates (`$_AND_`)  | 4     |
-| Latches                         | **0** |
-| Inferred memories (`$mem_v2`)   | **1** *(intended — see prose)* |
-| `check` problems reported       | **0** |
-
-The 4 `$_AND_` cells are the per-byte write-enable demux:
-`mem[i_wadr][b*8 +: 8]` only updates when both `i_wena = 1` and
-`i_wstrb[b] = 1`. With `i_wstrb` tied to all-ones in a parent module,
-those ANDs collapse to wires during optimisation in the parent's synth
-context (visible in axim_bram's §9.3 where 4 SDPRAM lanes contribute 0
-extra combinational cells). The single `$mem_v2` cell is the design
-intent — the `reg [D-1:0] mem [0:N-1]` declaration in
-[`hdl/simple_dual_port_memory.sv`](hdl/simple_dual_port_memory.sv). The
-read-port hold register (`o_rdat`) is folded into the memory's
-synchronous read port by Yosys's `memory_dff` pass — that is why no
-discrete `$_DFF_*` cells appear.
-
-### 9.3 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 ORFS-Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping.
 Numbers come from the final `=== simple_dual_port_memory ===` stat block
@@ -367,8 +335,8 @@ RAM-block parameters come from
 | Inferred RAM blocks (`$mem_v2`)          | 1 |
 | RAM bits stored                          | 32,768 (4 KiB) |
 
-The 4× `sky130_fd_sc_hd__and2_0` cells are the per-byte
-`i_wena & i_wstrb[b]` gates from §9.2 mapped to a standard-cell AND.
+The 4× `sky130_fd_sc_hd__and2_0` cells are the per-byte `i_wena & i_wstrb[b]`
+gates mapped to standard-cell AND logic.
 Sky130hd has no native SRAM macro, so the ORFS flow reports the array's
 liberty area as "unknown" — in a real ASIC flow this `$mem_v2` would be
 replaced by an OpenRAM-generated macro of the requested geometry.
@@ -404,5 +372,5 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-02-25 | GitHub Copilot | Fix-up pass on the HDL: 8 bugs cleared. | • Wrong `$clog2` argument<br>• Port-name mismatch with TB<br>• `negedge` read clock<br>• Unused `rena` signal<br>• Blocking assign in clocked block<br>• Dead reset port<br>• `synthesis translate_off` pragma typo<br>• Misleading WRITE_FIRST description |
 | 2026-05-08 | GitHub Copilot | README aligned to actual HDL: single-clock design (`i_clk`), correct port names, added `SYNC_READ` parameter; removed incorrect dual-clock/CDC description. | • Stale port names in README<br>• Missing `SYNC_READ` description<br>• Stale dual-clock prose |
 | 2026-05-08 | GitHub Copilot | Testbench extended with `u_dut_comb` (`SYNC_READ=0`) instance and tests T5/T6 (combinational read, immediate address switch). | • Coverage gap on `SYNC_READ=0` |
-| 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.3 ORFS-preserve-memories synthesis flow and memory-block accounting. | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
+| 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.2 ORFS-preserve-memories synthesis flow and memory-block accounting. | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
 | 2026-05-18 | Kyle Gilsdorf  | Closed all three §10 enhancements: added per-byte write strobes (`i_wstrb`), optional synchronous reset of `o_rdat` (`RESET_RDAT` + `i_rstn`), and `$readmemh` preload (`MEM_INIT_FILE`). Extended testbench from 6 → 24 directed PASS cases (T7 byte-enable, T8 RESET_RDAT, T9 MEM_INIT_FILE). axim_bram lane instantiations updated to pass the new ports; foundry-realistic FF / area unchanged because byte-strobe is tied all-ones inside the per-lane wrapper. | • [closed] Byte-enable write port — `i_wstrb`<br>• [closed] Optional reset on `o_rdat` — `RESET_RDAT` + `i_rstn`<br>• [closed] Initial-contents support — `MEM_INIT_FILE` |

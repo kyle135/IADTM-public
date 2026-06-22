@@ -16,6 +16,8 @@ TIME_STAMP      := $(CALENDAR_DATE)_$(CLOCK_TIME)
 # Macros
 #----------------------------------------------------------------------------------------
 uniq = $(eval _uniq := $1)$(strip $(foreach _,$(_uniq),$(if $(filter $_,$(_uniq)),$(eval _uniq := $(filter-out $_,$(_uniq)))$_)))
+empty :=
+space := $(empty) $(empty)
 
 #----------------------------------------------------------------------------------------
 # Xilinx Tools
@@ -254,6 +256,10 @@ ORFS_ROOT ?=  /NAS/tools/openroad
 export OPENROAD := $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad)
 OPENSTA := $(firstword $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/sta) $(shell which sta 2>/dev/null))
 _ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
+ORFS_RUNTIME_LIB_DIRS := $(strip \
+	$(wildcard $(ORFS_ROOT)/dependencies/lib64) \
+	$(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/lib))
+ORFS_RUNTIME_ENV = LD_LIBRARY_PATH=$(subst $(space),:,$(strip $(ORFS_RUNTIME_LIB_DIRS))):$$LD_LIBRARY_PATH
 ifneq ($(_ORFS_YOSYS),)
 export YOSYS := $(_ORFS_YOSYS)
 else
@@ -292,7 +298,8 @@ C_FILES           ?= $(ALL_C_FILES)
         display_design_information open_waveforms \
         iverilog_compile_for_simulation iverilog_command_line_simulation \
 	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
-	verilator_uvm_smoke sta sta_openroad sta_opensta \
+		verilator_uvm_smoke sta sta_openroad sta_opensta \
+		sta_openroad_fresh sta_opensta_fresh \
         orfs_synth \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
@@ -303,7 +310,8 @@ clean_global : clean
 	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .vcs* .yosys* *.log *.timestamp
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
 	@rm -rf obj_dir*
-	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles
+	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles modelsim.ini .sv_lib_dpi.flag dpi.so
+	@rm -f .orfs.synth.timestamp *_orfs.json *_orfs_netlist.v *_orfs_synth.log
 	@rm -f *_sta.sdc *_sta_openroad.tcl *_sta_opensta.tcl *_sta_openroad.log *_sta_opensta.log
 
 display_tools : clean_global
@@ -847,9 +855,16 @@ orfs_synth: .orfs.synth.timestamp
 
 sta: sta_opensta
 
-sta_openroad: orfs_synth
-	@if [ -z "$(OPENROAD)" ]; then \
-		echo "[sta_openroad] ERROR: openroad not found under $(ORFS_ROOT)" 1>&2; \
+# STA behavior:
+# - sta_openroad / sta_opensta reuse an existing <top>_orfs_netlist.v.
+# - sta_openroad_fresh / sta_opensta_fresh force a fresh ORFS synthesis first.
+
+sta_openroad_fresh: orfs_synth
+	@$(MAKE) sta_openroad
+
+sta_openroad:
+	@if [ -z "$(OPENSTA)" ]; then \
+		echo "[sta_openroad] ERROR: sta binary not found under $(ORFS_ROOT) or in PATH" 1>&2; \
 		exit 1; \
 	fi
 	@set -e; \
@@ -889,10 +904,11 @@ sta_openroad: orfs_synth
 			'exit' > "$$tcl_file"; \
 		echo "[sta_openroad] TOP = $$top"; \
 		echo "[sta_openroad] SDC = $$sta_sdc"; \
-		$(OPENROAD) "$$tcl_file" | tee "$$log_file"; \
+		echo "[sta_openroad] ENGINE = $(OPENSTA)"; \
+		$(ORFS_RUNTIME_ENV) $(OPENSTA) -exit "$$tcl_file" | tee "$$log_file"; \
 	done
 
-sta_opensta: orfs_synth
+sta_opensta:
 	@if [ -z "$(OPENSTA)" ]; then \
 		echo "[sta_opensta] ERROR: sta binary not found in PATH" 1>&2; \
 		exit 1; \
@@ -934,8 +950,11 @@ sta_opensta: orfs_synth
 			'exit' > "$$tcl_file"; \
 		echo "[sta_opensta] TOP = $$top"; \
 		echo "[sta_opensta] SDC = $$sta_sdc"; \
-		$(OPENSTA) -exit "$$tcl_file" | tee "$$log_file"; \
+		$(ORFS_RUNTIME_ENV) $(OPENSTA) -exit "$$tcl_file" | tee "$$log_file"; \
 	done
+
+sta_opensta_fresh: orfs_synth
+	@$(MAKE) sta_opensta
 
 #----------------------------------------------------------------------------------------
 # Register-map / memory-map generation (PeakRDL)

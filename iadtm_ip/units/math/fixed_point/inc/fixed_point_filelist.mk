@@ -37,6 +37,7 @@ ALL_VERILOG_INCLUDE += $(FIXEDPOINT_DIRECTORY)
 #----------------------------------------------------------------------------------------
 # Specify Verilog RTL Files
 ALL_VERILOG_HDL_FILES += \
+	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_alu.sv \
 	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_add_subtract.sv \
 	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_compare.sv \
 	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_count_leading_ones.sv \

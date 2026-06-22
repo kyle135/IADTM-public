@@ -45,8 +45,7 @@ complex-level integration and bring-up are still in progress.
    - 8.3 [How to Run](#83-how-to-run)
 9. [Synthesis Results](#9-synthesis-results)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Generic Mapping](#92-generic-mapping)
-   - 9.3 [Mapped Synthesis (sky130hd / Nangate45)](#93-mapped-synthesis-sky130hd--nangate45)
+   - 9.2 [Mapped Synthesis (sky130hd / Nangate45)](#92-mapped-synthesis-sky130hd--nangate45)
 10. [Bring-Up / Integration Plan](#10-bring-up--integration-plan)
     - 10.1 [Memory Map](#101-memory-map)
     - 10.2 [SMP Status](#102-smp-status)
@@ -866,32 +865,15 @@ cd syn
 bash run_synth.sh
 ```
 
-The technology-independent (`make yosys-synth`-equivalent) and ORFS/sky130hd
-(`make orfs_synth`-equivalent) regression-guard paths described by the unit/CPU standards are
-not yet wired for this complex; tool versions, liberty/platform, and measurement date are
-_not yet characterized_.
+This section is reserved for the ORFS-mapped sky130hd synthesis baseline for
+this complex. The flow has not yet been run, so tool versions,
+liberty/platform, and measurement date are still _not yet characterized_.
 
 | Path | Make target / script | Source flow | Stat block to read |
 |------|----------------------|-------------|--------------------|
-| Generic | _not yet characterized_ | sv2v → Yosys (technology-independent `synth`) via `run_synth.sh` | _not yet characterized_ |
 | ORFS | _not yet characterized_ | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib` | _not yet characterized_ |
 
-### 9.2 Generic Mapping
-
-| Row label | mips32_1x2 (complex) |
-|-----------|----------------------|
-| `Total cells` | _not yet characterized_ |
-| Flip-flops (`$_DFF_PN0_`) | _not yet characterized_ |
-| Flip-flops (`$_DFF_PN1_`) | _not yet characterized_ |
-| Multiplexers (`$_MUX_`) | _not yet characterized_ |
-| `Latches` | _not yet characterized_ |
-| `Inferred memories` | _not yet characterized_ |
-| `check` problems reported | _not yet characterized_ |
-
-No technology-independent stat block has been captured for the complex; see
-[§11 OI-D2](#11-open-items).
-
-### 9.3 Mapped Synthesis (sky130hd / Nangate45)
+### 9.2 Mapped Synthesis (sky130hd / Nangate45)
 
 | Row label | mips32_1x2 (complex) |
 |-----------|----------------------|
@@ -1422,9 +1404,9 @@ Only a hand-rolled `run_synth.sh` (sv2v → Yosys → netlist) exists; no generi
 mapped (sky130hd/Nangate45) stat blocks, no FF/area counts, and no STA have been captured for
 the complex. Every [§9](#9-synthesis-results) metric is `_not yet characterized_`.
 
-- **Recommendation:** Wire the technology-independent and ORFS/sky130hd regression-guard
-  paths and populate [§9.2](#92-generic-mapping) / [§9.3](#93-mapped-synthesis-sky130hd--nangate45)
-  from the live `*synth.log`; refresh on every RTL-touching commit.
+- **Recommendation:** Wire the ORFS/sky130hd regression-guard path and populate
+    [§9.2](#92-mapped-synthesis-sky130hd--nangate45) from the live `*synth.log`;
+    refresh on every RTL-touching commit.
 
 ### LOW — Module/file and port enumeration incomplete
 

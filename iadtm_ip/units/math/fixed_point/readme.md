@@ -54,6 +54,28 @@ graph TB
 | `fixed_point_multiply` | `multiply` | Pass-through | `D`, `R`, `TOP` |
 | `fixed_point_shift_rotate` | `shift_rotate` | Pass-through | `D`, `S`, `TOP` |
 
+## ORFS Synthesis Snapshot (fixed_point_alu, D=32)
+
+Measured from the generated ALU netlist with:
+
+```bash
+make orfs_synth ORFS_TOP=fixed_point_alu
+/NAS/tools/openroad/tools/install/yosys/bin/yosys -p 'read_verilog fixed_point_alu_orfs_netlist.v; hierarchy -top fixed_point_alu; stat -liberty /NAS/tools/openroad/flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib'
+```
+
+| Metric | Value |
+|---|---:|
+| Datapath width `D` | 32 |
+| Ports | 20 |
+| Port bits | 289 |
+| Cells | 16,360 |
+| Chip area | 92,911.6096 |
+| Sequential area | 0.0 (0.00%) |
+
+Notes:
+- This is a purely combinational ALU composition of all fixed_point wrappers.
+- Area/cell counts are from sky130hd liberty mapping (`tt_025C_1v80`).
+
 ## fixed_point_add_subtract
 
 The only wrapper with added logic. Implements combined add/subtract using
