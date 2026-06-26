@@ -23,6 +23,7 @@ module mos_6502_bus_interface
     // Control FSM state                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [4:0]   i_ctrl_state,          // Control FSM state
+    input  wire          i_reset_vector_active, // Use reset vector addresses in vector states
     //------------------------------------------//---------------------------------------
     // Instruction decode flags                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -97,10 +98,12 @@ module mos_6502_bus_interface
             o_addr = {8'h01, (i_reg_sp + D'(8'd1))};
         // BRK/IRQ vector low
         else if (i_ctrl_state == 5'd16)
-            o_addr = A'(16'hFFFE);
+            o_addr = i_reset_vector_active ? A'(16'hFFFC) : A'(16'hFFFE);
+        // Vector low byte: reset uses FFFC, BRK/IRQ uses FFFE.
         // BRK/IRQ vector high
         else if (i_ctrl_state == 5'd17)
-            o_addr = A'(16'hFFFF);
+            o_addr = i_reset_vector_active ? A'(16'hFFFD) : A'(16'hFFFF);
+        // Vector high byte: reset uses FFFD, BRK/IRQ uses FFFF.
         // JMP indirect: pointer low byte
         else if (i_ctrl_state == 5'd25)
             o_addr = {i_op_hi, i_op_lo};

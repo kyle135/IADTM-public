@@ -95,6 +95,7 @@ module mos_6502
     logic [3:0]   w_ctrl_alu_op;                // ALU operation select from control unit
     logic [2:0]   w_ctrl_addr_mode;             // Addressing mode select from control unit
     logic [4:0]   w_ctrl_state;                 // Control FSM state from control unit
+    logic         w_ctrl_reset_vector_active;   // High while control unit fetches reset vector
     // Register file outputs                    //---------------------------------------
     logic [D-1:0] w_reg_a_q;                    // Accumulator register
     logic [D-1:0] w_reg_x_q;                    // X register
@@ -356,6 +357,7 @@ module mos_6502
         .o_op_hi_load       ( w_ctrl_op_hi_load      ), // [1] Load operand high byte
         .o_ind_lo_load      ( w_ctrl_ind_lo_load     ), // [1] Load indirect low byte
         .o_ind_hi_load      ( w_ctrl_ind_hi_load     ), // [1] Load indirect high byte
+        .o_reset_vector_active( w_ctrl_reset_vector_active ), // [1] Reset vector mode
         .o_alu_op           ( w_ctrl_alu_op          ), // [4] ALU operation select
         .o_addr_mode        ( w_ctrl_addr_mode       ), // [3] Addressing mode select
         .o_state            ( w_ctrl_state           ));// [5] Control FSM state
@@ -532,6 +534,7 @@ module mos_6502
         // Control and decode                           // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_ctrl_state       ( w_ctrl_state           ), // [5] Control FSM state
+        .i_reset_vector_active( w_ctrl_reset_vector_active ), // [1] Reset vector mode
         .i_is_pha           ( w_is_pha               ), // [1] PHA instruction
         .i_is_php           ( w_is_php               ), // [1] PHP instruction
         .i_is_pla           ( w_is_pla               ), // [1] PLA instruction
