@@ -4,7 +4,8 @@
             "name": "Linux",
             "includePath": [
                 "${workspaceFolder}/**",
-                "/NAS/tools/Xilinx/Vivado/./2024.2/data/xsim/include/"
+                "/NAS/tools/xilinx/Vivado/2023.2/data/xsim/include/",
+                "/NAS/tools/Xilinx/Vivado/2023.2/data/xsim/include/"
             ],
             "defines": [],
             "cStandard": "c17",

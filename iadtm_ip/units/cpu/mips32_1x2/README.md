@@ -826,6 +826,47 @@ this README; see [§11 OI-V1](#11-open-items).
 
 ### 8.3 How to Run
 
+#### Software Tools Installation
+
+Install the required host tools before running this flow.
+
+```bash
+# Ubuntu / Debian
+sudo apt-get update
+sudo apt-get install -y make python3 iverilog sdcc
+
+# If this flow uses Xilinx simulators (xvlog/xelab/xsim), add Vivado 2023.2:
+export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
+```
+
+Check tool availability:
+
+```bash
+make --version
+python3 --version
+iverilog -V
+sdcc --version
+xvlog -version || true
+xelab --version || true
+xsim --version || true
+```
+# Ubuntu / Debian
+sudo apt-get update
+sudo apt-get install -y make
+
+# Vivado 2023.2 is required for the core-level mips32_1 flow.
+export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
+```
+
+Check tool availability:
+
+```bash
+make --version
+xvlog -version
+xelab --version
+xsim --version
+```
+
 ```bash
 cd iadtm_ip/units/cpu/mips32_1x2
 # Core-level UVM regression is run from the mips32_1 core directory;

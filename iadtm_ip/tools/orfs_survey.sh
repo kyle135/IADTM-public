@@ -6,7 +6,7 @@
 #   ./tools/orfs_survey.sh [out.csv]
 #
 # Env overrides:
-#   ORFS_ROOT             default: /NAS/tools/openroad/OpenROAD-flow-scripts
+#   ORFS_ROOT             default: ${OPENROAD_HOME:-/NAS/tools/openroad}/OpenROAD-flow-scripts
 #   ORFS_PLATFORM         default: sky130hd
 #   ORFS_SURVEY_TIMEOUT   default: 600 (seconds, per unit)
 #   ORFS_SURVEY_JOBS      default: $(nproc) (concurrent units; 1 = sequential)
@@ -14,7 +14,7 @@
 set -uo pipefail
 
 IADTM_IP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-ORFS_ROOT="${ORFS_ROOT:-/NAS/tools/openroad/OpenROAD-flow-scripts}"
+ORFS_ROOT="${ORFS_ROOT:-${OPENROAD_HOME:-/NAS/tools/openroad}/OpenROAD-flow-scripts}"
 ORFS_ENV="$ORFS_ROOT/env.sh"
 if [[ -f "$ORFS_ENV" ]]; then
     # shellcheck disable=SC1090

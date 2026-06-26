@@ -966,6 +966,48 @@ The aggregate result is `Total=288 Pass=288 Fail=0 Pending=0` with `UVM_ERROR=0`
 
 ### 8.3 How to Run
 
+#### Software Tools Installation
+
+Install the required host tools before running this flow.
+
+```bash
+# Ubuntu / Debian
+sudo apt-get update
+sudo apt-get install -y make python3 iverilog sdcc
+
+# If this flow uses Xilinx simulators (xvlog/xelab/xsim), add Vivado 2023.2:
+export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
+```
+
+Check tool availability:
+
+```bash
+make --version
+python3 --version
+iverilog -V
+sdcc --version
+xvlog -version || true
+xelab --version || true
+xsim --version || true
+```
+# Ubuntu / Debian
+sudo apt-get update
+sudo apt-get install -y make
+
+# Vivado 2023.2 is required for xvlog/xelab/xsim.
+# Install from AMD/Xilinx installer, then ensure this is on PATH:
+export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
+```
+
+Check tool availability:
+
+```bash
+make --version
+xvlog -version
+xelab --version
+xsim --version
+```
+
 Requirements: Vivado 2023.2 (xvlog / xelab / xsim), GNU Make, and `gcc-toolset-14` (for the
 DPI-C stub, if used).
 
