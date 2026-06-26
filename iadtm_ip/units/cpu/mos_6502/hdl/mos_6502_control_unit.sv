@@ -51,6 +51,7 @@ module mos_6502_control_unit
     output logic [3:0] o_alu_op,                // ALU opcode to datapath
     output logic       o_ind_lo_load,           // Indirect target low-byte latch enable
     output logic       o_ind_hi_load,           // Indirect target high-byte latch enable
+    output logic       o_reset_vector_active,   // High while startup is fetching reset vector
     output logic [2:0] o_addr_mode,             // Address mode to address unit
     output logic [4:0] o_state                  // Current control state
 );
@@ -116,12 +117,14 @@ module mos_6502_control_unit
     state_t r_state;                    // FSM current state
     state_t c_state_nxt;                // FSM next state
     logic   w_ready_stall;              // READY-driven core stall qualifier
+    logic   r_reset_vector_active;      // Startup reset-vector sequencing flag
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign o_state = r_state;
     assign w_ready_stall = ~i_ready_n;
+    assign o_reset_vector_active = r_reset_vector_active;
 
     always_comb begin : NEXT_STATE_DECODE
         c_state_nxt = r_state;
@@ -131,7 +134,8 @@ module mos_6502_control_unit
         end else begin
 
             case (r_state)
-                S_RESET:      c_state_nxt = S_FETCH;
+                // On reset, fetch reset vector bytes first and then load PC.
+                S_RESET:      c_state_nxt = S_BRK_VEC_LO;
                 S_FETCH: begin
                     if (i_m2)
                         c_state_nxt = S_DECODE;
@@ -452,6 +456,14 @@ module mos_6502_control_unit
         else
             r_state <= c_state_nxt;
     end : STATE_REG
+
+    always_ff @(posedge i_clk, negedge i_rstn) begin : RESET_VECTOR_MODE_REG
+        if (!i_rstn) begin
+            r_reset_vector_active <= 1'b1;
+        end else if (r_reset_vector_active && (r_state == S_BRK_LOAD)) begin
+            r_reset_vector_active <= 1'b0;
+        end
+    end : RESET_VECTOR_MODE_REG
 
 endmodule : mos_6502_control_unit
 `default_nettype wire
