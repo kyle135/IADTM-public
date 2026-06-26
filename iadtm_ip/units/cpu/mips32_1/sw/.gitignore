@@ -4,3 +4,5 @@ out/
 *.hex
 *.map
 *.o
+__pycache__/
+*.pyc
