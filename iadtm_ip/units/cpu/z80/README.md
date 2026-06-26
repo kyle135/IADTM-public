@@ -527,31 +527,20 @@ columns).
 
 #### Software Tools Installation
 
-Install the required host tools before running this flow.
+Install the Z80 software compiler/simulation chain used by this flow.
 
 ```bash
 # Ubuntu / Debian
 sudo apt-get update
 sudo apt-get install -y make python3 iverilog sdcc
-
-# If this flow uses Xilinx simulators (xvlog/xelab/xsim), add Vivado 2023.2:
-export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
 ```
 
-Check tool availability:
+Software build scripts for this CPU are in `sw/`:
 
 ```bash
-make --version
-python3 --version
-iverilog -V
-sdcc --version
-xvlog -version || true
-xelab --version || true
-xsim --version || true
-```
-# Ubuntu / Debian
-sudo apt-get update
-sudo apt-get install -y make python3 iverilog sdcc
+cd iadtm_ip/units/cpu/z80/sw
+make toolcheck
+make all
 ```
 
 Check tool availability:

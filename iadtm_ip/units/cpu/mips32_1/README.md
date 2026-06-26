@@ -18,36 +18,75 @@ tracked as open items.
 
 ## Table of Contents
 
-1. [Overview](#1-overview)
-2. [Programmer's Model](#2-programmers-model)
-   - 2.1 [Architectural Registers](#21-architectural-registers)
-   - 2.2 [CP0 / CP1 Control State](#22-cp0--cp1-control-state)
-   - 2.3 [Memory Model & Address Space](#23-memory-model--address-space)
-3. [Architecture](#3-architecture)
-   - 3.1 [Pipeline / Datapath](#31-pipeline--datapath)
-   - 3.2 [Hazards & Control](#32-hazards--control)
-   - 3.3 [Branch and Jump Delay Slot](#33-branch-and-jump-delay-slot)
-   - 3.4 [Coprocessor Interface](#34-coprocessor-interface)
-   - 3.5 [Memory Management Unit](#35-memory-management-unit)
-   - 3.6 [Submodule Hierarchy](#36-submodule-hierarchy)
-4. [Module / File Reference](#4-module--file-reference)
-5. [Parameters](#5-parameters)
-6. [External Interface](#6-external-interface)
-   - 6.1 [Clocks and Resets](#61-clocks-and-resets)
-   - 6.2 [AHB-Lite Instruction Master](#62-ahb-lite-instruction-master)
-   - 6.3 [AHB-Lite Data Master](#63-ahb-lite-data-master)
-7. [Instruction Set Coverage](#7-instruction-set-coverage)
-   - 7.1 [Instruction Families](#71-instruction-families)
-   - 7.2 [Per-Mnemonic Detail](#72-per-mnemonic-detail)
-   - 7.3 [Decoded But Not Tested](#73-decoded-but-not-tested)
-   - 7.4 [Notes](#74-notes)
-8. [Verification](#8-verification)
-   - 8.1 [Files / Components](#81-files--components)
-   - 8.2 [Test Cases / Workloads](#82-test-cases--workloads)
-   - 8.3 [How to Run](#83-how-to-run)
-   - 8.4 [UVM Environment](#84-uvm-environment)
-9. [Synthesis Results](#9-synthesis-results)
-   - 9.1 [Flow](#91-flow)
+- [mips32\_1 — 5-stage pipelined MIPS32 integer CPU](#mips32_1--5-stage-pipelined-mips32-integer-cpu)
+  - [Table of Contents](#table-of-contents)
+  - [1. Overview](#1-overview)
+  - [2. Programmer's Model](#2-programmers-model)
+    - [2.1 Architectural Registers](#21-architectural-registers)
+    - [2.2 CP0 / CP1 Control State](#22-cp0--cp1-control-state)
+    - [2.3 Memory Model \& Address Space](#23-memory-model--address-space)
+  - [3. Architecture](#3-architecture)
+    - [3.1 Pipeline / Datapath](#31-pipeline--datapath)
+    - [3.2 Hazards \& Control](#32-hazards--control)
+    - [3.3 Branch and Jump Delay Slot](#33-branch-and-jump-delay-slot)
+    - [3.4 Coprocessor Interface](#34-coprocessor-interface)
+    - [3.5 Memory Management Unit](#35-memory-management-unit)
+    - [3.6 Submodule Hierarchy](#36-submodule-hierarchy)
+  - [4. Module / File Reference](#4-module--file-reference)
+      - [`instruction_memory`](#instruction_memory)
+      - [`program_counter`](#program_counter)
+      - [`instruction_decoder`](#instruction_decoder)
+      - [`registers`](#registers)
+      - [`alu`](#alu)
+      - [`data_memory`](#data_memory)
+      - [`coprocessor_0`](#coprocessor_0)
+      - [`coprocessor_1`](#coprocessor_1)
+  - [5. Parameters](#5-parameters)
+  - [6. External Interface](#6-external-interface)
+    - [6.1 Clocks and Resets](#61-clocks-and-resets)
+    - [6.2 AHB-Lite Instruction Master](#62-ahb-lite-instruction-master)
+    - [6.3 AHB-Lite Data Master](#63-ahb-lite-data-master)
+  - [7. Instruction Set Coverage](#7-instruction-set-coverage)
+    - [7.1 Instruction Families](#71-instruction-families)
+    - [7.2 Per-Mnemonic Detail](#72-per-mnemonic-detail)
+      - [Arithmetic](#arithmetic)
+      - [Immediate Load](#immediate-load)
+      - [Logical](#logical)
+      - [Shift](#shift)
+      - [Multiply / Divide](#multiply--divide)
+      - [Multiply-Accumulate](#multiply-accumulate)
+      - [Hi/Lo Move](#hilo-move)
+      - [Compare](#compare)
+      - [Count Leading](#count-leading)
+      - [Jump](#jump)
+      - [Branch](#branch)
+      - [Load](#load)
+      - [Store](#store)
+      - [Coprocessor Move](#coprocessor-move)
+      - [TLB Management](#tlb-management)
+    - [7.3 Decoded But Not Tested](#73-decoded-but-not-tested)
+    - [7.4 Notes](#74-notes)
+  - [8. Verification](#8-verification)
+    - [8.1 Files / Components](#81-files--components)
+    - [8.2 Test Cases / Workloads](#82-test-cases--workloads)
+    - [8.3 How to Run](#83-how-to-run)
+      - [Software Tools Installation](#software-tools-installation)
+    - [8.4 UVM Environment](#84-uvm-environment)
+  - [9. Synthesis Results](#9-synthesis-results)
+    - [9.1 Flow](#91-flow)
+    - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
+  - [10. Open Items](#10-open-items)
+    - [HIGH — Exception Infrastructure Partially Implemented (Phase 1 of 7)](#high--exception-infrastructure-partially-implemented-phase-1-of-7)
+    - [HIGH — Load-Use Hazard at Zero Distance Not Fully Guarded](#high--load-use-hazard-at-zero-distance-not-fully-guarded)
+    - [MEDIUM — `delay_slot_will_branch` Clear Condition Is Imprecise](#medium--delay_slot_will_branch-clear-condition-is-imprecise)
+    - [MEDIUM — `LUI` Has No Execute Path (Decoded Only)](#medium--lui-has-no-execute-path-decoded-only)
+    - [MEDIUM — Scoreboard Compares Only AHB Handshake Fields, Not Register State](#medium--scoreboard-compares-only-ahb-handshake-fields-not-register-state)
+    - [MEDIUM — `coprocessor_0_predictor` Does Not Model Random Auto-Decrement](#medium--coprocessor_0_predictor-does-not-model-random-auto-decrement)
+    - [LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access](#low--no-arbitration-for-shared-ahb-bus-between-i-fetch-and-d-access)
+    - [LOW — No Write-Combining or Burst Support on AHB Ports](#low--no-write-combining-or-burst-support-on-ahb-ports)
+    - [LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency](#low--coprocessor_0coprocessor_1-registered-output-has-1-cycle-read-latency)
+    - [LOW — No Vendor P\&R Characterization Yet](#low--no-vendor-pr-characterization-yet)
+  - [11. Revision History](#11-revision-history)
   - 9.2 [Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
 10. [Open Items](#10-open-items)
 11. [Revision History](#11-revision-history)
@@ -968,15 +1007,24 @@ The aggregate result is `Total=288 Pass=288 Fail=0 Pending=0` with `UVM_ERROR=0`
 
 #### Software Tools Installation
 
-Install the required host tools before running this flow.
+Install the MIPS32_1 simulation/compiler chain used by this flow.
 
 ```bash
-# Ubuntu / Debian
+# Ubuntu / Debian host utilities
 sudo apt-get update
-sudo apt-get install -y make python3 iverilog sdcc
+sudo apt-get install -y make python3 gcc-mips-linux-gnu binutils-mips-linux-gnu
 
-# If this flow uses Xilinx simulators (xvlog/xelab/xsim), add Vivado 2023.2:
+# Vivado 2023.2 simulator chain (xvlog/xelab/xsim)
 export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
+```
+
+Software build scripts for this CPU are kept in `sw/`:
+
+```bash
+cd iadtm_ip/units/cpu/mips32_1/sw
+./tools/install_toolchain.sh        # print install guidance
+./tools/check_toolchain.sh          # verify cross-compiler chain
+make all                            # build C program -> out/main.hex and program.hex
 ```
 
 Check tool availability:
@@ -984,41 +1032,28 @@ Check tool availability:
 ```bash
 make --version
 python3 --version
-iverilog -V
-sdcc --version
-xvlog -version || true
-xelab --version || true
-xsim --version || true
-```
-# Ubuntu / Debian
-sudo apt-get update
-sudo apt-get install -y make
-
-# Vivado 2023.2 is required for xvlog/xelab/xsim.
-# Install from AMD/Xilinx installer, then ensure this is on PATH:
-export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
-```
-
-Check tool availability:
-
-```bash
-make --version
+mips-linux-gnu-gcc --version
+mips-linux-gnu-objcopy --version
 xvlog -version
 xelab --version
 xsim --version
 ```
 
-Requirements: Vivado 2023.2 (xvlog / xelab / xsim), GNU Make, and `gcc-toolset-14` (for the
-DPI-C stub, if used).
+Requirements: Vivado 2023.2 (xvlog / xelab / xsim), GNU Make, Python 3, and a MIPS cross-compiler (`mips-linux-gnu-*`).
 
 ```bash
 cd iadtm_ip/units/cpu/mips32_1
+make compile_c_code      # delegates to sw/Makefile and refreshes sw/program.hex
 make xilinx_all          # Full compile + elaborate + simulate
 
 # Individual steps
 make xilinx_compile_sv   # xvlog
 make xilinx_elaborate    # xelab
 make xilinx_simulate     # xsim
+
+# Software-only build from the CPU sw/ directory
+cd sw
+make all
 
 make clean_global        # Clean all generated artifacts
 ```

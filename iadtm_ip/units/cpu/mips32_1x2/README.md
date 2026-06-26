@@ -828,15 +828,23 @@ this README; see [§11 OI-V1](#11-open-items).
 
 #### Software Tools Installation
 
-Install the required host tools before running this flow.
+Install the MIPS32_1x2 simulation/compiler chain used by this flow.
 
 ```bash
-# Ubuntu / Debian
+# Ubuntu / Debian host utilities
 sudo apt-get update
-sudo apt-get install -y make python3 iverilog sdcc
+sudo apt-get install -y make python3 gcc-mips-linux-gnu binutils-mips-linux-gnu
 
-# If this flow uses Xilinx simulators (xvlog/xelab/xsim), add Vivado 2023.2:
+# Vivado 2023.2 simulator chain (xvlog/xelab/xsim)
 export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
+```
+
+Software build scripts for this CPU family are in `../mips32_1/sw`:
+
+```bash
+cd iadtm_ip/units/cpu/mips32_1/sw
+./tools/check_toolchain.sh
+make all
 ```
 
 Check tool availability:
@@ -844,24 +852,8 @@ Check tool availability:
 ```bash
 make --version
 python3 --version
-iverilog -V
-sdcc --version
-xvlog -version || true
-xelab --version || true
-xsim --version || true
-```
-# Ubuntu / Debian
-sudo apt-get update
-sudo apt-get install -y make
-
-# Vivado 2023.2 is required for the core-level mips32_1 flow.
-export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
-```
-
-Check tool availability:
-
-```bash
-make --version
+mips-linux-gnu-gcc --version
+mips-linux-gnu-objcopy --version
 xvlog -version
 xelab --version
 xsim --version
