@@ -1,8 +1,13 @@
 # IADTM — SystemVerilog Coding Standards
 
 **Reference file:** `iadtm_ip/units/axis/axis_to_axim_dma/hdl/axis_to_axim_dma.sv`  
-**Last updated:** 2026-05-01  
+**Last updated:** 2026-06-19  
 **Status:** Active — all new and modified RTL must conform.
+
+> **Reset policy (2026-06-19):** All resets are now **synchronous, active-low**
+> (`i_rstn`, sampled on the clock edge). Asynchronous resets are no longer
+> permitted in new or modified RTL. See §6 and §11. Existing async-reset RTL is
+> migrated as files are touched (§15).
 
 ---
 
@@ -75,7 +80,7 @@ Clocks and resets follow the same rule: `i_clk`, `i_rstn`, etc.
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_clk,                // System clock
-    input  wire           i_rstn,               // Active-low asynchronous reset
+    input  wire           i_rstn,               // Active-low synchronous reset
     //------------------------------------------//---------------------------------------
     // AXI-Stream slave                         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -173,11 +178,11 @@ Use `always_comb` (not `always @*`). Combinational signals driven inside
 
 ## 6. Sequential Logic
 
-Use `always_ff`. Active-low asynchronous reset is standard.
+Use `always_ff`. Active-low **synchronous** reset is standard.
 All flip-flop outputs carry the `r_` prefix:
 
 ```systemverilog
-    always_ff @(posedge i_clk, negedge i_rstn) begin : STATE_REG
+    always_ff @(posedge i_clk) begin : STATE_REG
         if (!i_rstn) begin
             r_state <= S_IDLE;
             r_addr  <= '0;
@@ -189,9 +194,16 @@ All flip-flop outputs carry the `r_` prefix:
     end : STATE_REG
 ```
 
+- **Sensitivity list is `@(posedge i_clk)` only** — the reset is *not* in the
+  sensitivity list. `i_rstn` is sampled synchronously on the clock edge.
+- **No asynchronous resets.** Do not write `@(posedge i_clk, negedge i_rstn)`
+  (or any `negedge`/`posedge` reset in the sensitivity list) in new or modified RTL.
 - Named `begin…end` blocks: `UPPER_CASE`.
-- One reset branch (`if (!i_rstn)`) with explicit assignments for every register driven by that block.
+- The reset branch (`if (!i_rstn)`) is the first branch and gives explicit
+  assignments for every register driven by that block.
 - Default assignments at the top of the `else` branch where multiple conditions override.
+- A valid clock is required for reset to take effect; ensure the clock is free-running
+  before/while reset is asserted (true for all on-chip PLL/oscillator clocks here).
 
 ---
 
@@ -271,16 +283,24 @@ All flip-flop outputs carry the `r_` prefix:
 
 ---
 
-## 11. Active-Low Reset Convention
+## 11. Reset Convention — Synchronous, Active-Low
 
-| Signal | Port name | Polarity |
-|--------|-----------|----------|
-| System clock | `i_clk` | rising-edge |
-| Asynchronous reset (active-low) | `i_rstn` | active-low |
-| Synchronous reset (active-high) | `i_rst` | active-high |
+| Signal | Port name | Polarity | Timing |
+|--------|-----------|----------|--------|
+| System clock | `i_clk` | rising-edge | — |
+| Reset | `i_rstn` | active-low | **synchronous** (sampled on `posedge i_clk`) |
 
-Prefer `i_rstn` (active-low async) for synthesisable flip-flops.
-Use `@(posedge i_clk, negedge i_rstn)` sensitivity.
+- **All synthesisable flip-flops use the single canonical reset `i_rstn`:
+  active-low, synchronous.**
+- Sensitivity list is `@(posedge i_clk)` only — the reset is sampled on the
+  clock edge, never in the sensitivity list.
+- The active-high `i_rst` and the active-low *asynchronous* `i_rstn` forms used by
+  older RTL are **deprecated**. Keep the `i_rstn` port name (active-low); convert
+  the *timing* to synchronous.
+- If a block genuinely needs an asynchronous reset (e.g. a reset synchroniser that
+  generates `i_rstn` itself, or a power-on path), it is the documented exception:
+  add a `// async reset: <reason>` comment and a localized lint waiver. Everything
+  downstream of the synchroniser uses the synchronous `i_rstn`.
 
 ---
 
@@ -349,7 +369,10 @@ combinational expressions that appear across multiple statements use `c_`:
 | Anti-pattern | Preferred alternative |
 |---|---|
 | `always @(*)` | `always_comb` |
-| `always @(posedge i_clk)` (no reset sensitivity) | `always_ff @(posedge i_clk, negedge i_rstn)` |
+| `always @(posedge i_clk)` (bare procedural block) | `always_ff @(posedge i_clk)` with a synchronous `if (!i_rstn)` reset branch |
+| `always_ff @(posedge i_clk, negedge i_rstn)` (async reset) | `always_ff @(posedge i_clk)` + synchronous `if (!i_rstn)` (§6, §11) |
+| Asynchronous reset in sensitivity list (`negedge i_rstn`) | Synchronous reset sampled on the clock edge |
+| Active-high reset `i_rst` | Active-low synchronous `i_rstn` |
 | `wire` driven by procedural block | `reg` or `logic` |
 | `integer` loop variable outside function | `genvar` in generate; `int` inside always |
 | VHDL preamble in `.sv` file | Delete and replace with proper SV |
@@ -374,6 +397,7 @@ combinational expressions that appear across multiple statements use `c_`:
 
 | Item | Status | Notes |
 |------|--------|-------|
+| Migrate async resets to synchronous active-low | In progress | All `always_ff @(posedge i_clk, negedge i_rstn)` → `@(posedge i_clk)` with synchronous `if (!i_rstn)`. Most existing RTL still uses async reset; convert per-unit as files are touched. Reset-synchroniser blocks that *generate* `i_rstn` are the documented exception (§11) |
 | Mass-reindent legacy files to 4-space | Deferred | High churn; tackle per-unit as files are touched |
 | Migrate all `wire`/`reg` ports to `logic` | Deferred | Outputs only — inputs stay `wire` (§3.2). New files use `logic` for outputs; existing files unchanged until rework |
 | Enforce 90-column limit on legacy files | Soft / gradual | Apply to new and heavily-modified files only |

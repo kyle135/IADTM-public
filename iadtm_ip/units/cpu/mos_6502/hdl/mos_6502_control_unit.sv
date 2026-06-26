@@ -118,6 +118,7 @@ module mos_6502_control_unit
     state_t c_state_nxt;                // FSM next state
     logic   w_ready_stall;              // READY-driven core stall qualifier
     logic   r_reset_vector_active;      // Startup reset-vector sequencing flag
+    logic   w_unused;                   // Sink for unused input ports
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -125,6 +126,8 @@ module mos_6502_control_unit
     assign o_state = r_state;
     assign w_ready_stall = ~i_ready_n;
     assign o_reset_vector_active = r_reset_vector_active;
+    // Sink unused input port to silence UNUSED lint (no functional effect)
+    assign w_unused = &{1'b0, i_is_jump};
 
     always_comb begin : NEXT_STATE_DECODE
         c_state_nxt = r_state;

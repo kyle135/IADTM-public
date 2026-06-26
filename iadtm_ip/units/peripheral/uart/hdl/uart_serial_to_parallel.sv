@@ -45,13 +45,16 @@ module uart_serial_to_parallel
     state_t     state_r;
     state_t     state_c;
     reg [C-1:0] serial_count;
-    reg [D-1:0] parallel_out_r;
     reg [D-1:0] serial_in_r;
-    reg         serial_in_c;
+    wire        w_unused_serial_in_r;   // Sink for the unused MSB of serial_in_r
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
+    // Sink the unused MSB of the shift register (parallel_out is only 1 bit wide,
+    // so the top bit of serial_in_r is never observed). Behavior unchanged.
+    assign w_unused_serial_in_r = &{1'b0, serial_in_r[D-1]};
+
     always@*
         case(IDLE)
             IDLE: begin
@@ -66,7 +69,7 @@ module uart_serial_to_parallel
             SERIAL_IN: begin
                 serial_in_ready = 1'b1;
                 parallel_out_valid = 1'b0;                
-                if (serial_count == (D-1)) begin
+                if (serial_count == C'(D-1)) begin
 
                     state_c = PARALLEL_OUT;
                 end else begin
@@ -99,7 +102,14 @@ module uart_serial_to_parallel
             end
             else if (state_r == PARALLEL_OUT) begin
                 serial_count <= {C{1'b0}};
-                parallel_out <= serial_in_r;
+                // NOTE (lint/behavior-preserving): parallel_out is a 1-bit reg
+                // while serial_in_r is D bits, so only the LSB is retained. The
+                // explicit bit-select preserves the pre-existing truncating
+                // behavior and makes it visible to Verilator.
+                // SUSPECTED LATENT BUG: parallel_out almost certainly should be
+                // [D-1:0] to deliver the assembled byte. Left functionally
+                // unchanged per instructions; flag for review.
+                parallel_out <= serial_in_r[0];
             end
             state_r <= state_c;
         end

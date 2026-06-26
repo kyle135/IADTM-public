@@ -86,6 +86,8 @@ module apb_ps2_controller
 
     logic         w_unused_pprot;
     logic         w_unused_pstrb;
+    logic         w_unused_paddr;
+    logic         w_unused_pwdata;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -101,6 +103,8 @@ module apb_ps2_controller
 
     assign w_unused_pprot = ^i_pprot;
     assign w_unused_pstrb = ^i_pstrb;
+    assign w_unused_paddr = ^i_paddr[A-1:6];   // only paddr[5:0] selects a register
+    assign w_unused_pwdata = ^i_pwdata[D-1:3]; // only pwdata[2:0] are written
 
     always_comb begin : APB_READ_MUX
         o_pready  = 1'b1;
@@ -109,11 +113,11 @@ module apb_ps2_controller
 
         if (w_selected) begin
             unique case (w_reg_addr)
-                ADDR_DATA: begin
+                ADDR_DATA[5:0]: begin
                     o_prdata[7:0] = r_rx_data;
                 end
 
-                ADDR_STATUS: begin
+                ADDR_STATUS[5:0]: begin
                     o_prdata[0] = r_rx_valid;
                     o_prdata[1] = r_rx_parity_error;
                     o_prdata[2] = r_rx_framing_error;
@@ -122,7 +126,7 @@ module apb_ps2_controller
                     o_prdata[5] = (r_ps2_bit_count != 4'd0);
                 end
 
-                ADDR_CONTROL: begin
+                ADDR_CONTROL[5:0]: begin
                     o_prdata[0] = r_irq_enable;
                 end
 

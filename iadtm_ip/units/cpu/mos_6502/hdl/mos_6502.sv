@@ -59,7 +59,6 @@ module mos_6502
     //-----------------------------------------------------------------------------------
     // Program counter and instruction register //---------------------------------------
     logic [A-1:0] w_pc_q;                       // Program counter
-    logic [A-1:0] w_pc_next;                    // Next program counter value from control unit
     logic         w_pc_inc;                     // Program counter increment signal from control unit
     logic         w_pc_load;                    // Program counter load signal from control unit
     // Instruction register and decoder outputs //---------------------------------------
@@ -128,7 +127,6 @@ module mos_6502
     logic         w_nmi_pending;                // NMI pending flag
     logic [D-1:0] w_reg_a_d;                    // Data to write to accumulator (from ALU or bus for PLA)
     logic [A-1:0] w_pc_stack_base;              // PC value for stack push (JSR/BRK)
-    logic [A-1:0] w_pc_return;                  // Return address for RTS/RTI
     logic [D-1:0] w_p_next;                     // Next P value from status register
     logic         w_we_p;                       // P write-enable from status register
     // Operand latch outputs                     //---------------------------------------
@@ -138,6 +136,7 @@ module mos_6502
     logic [D-1:0] w_ind_hi;                     // Latched indirect high byte
     logic [D-1:0] w_rmw_q;                      // Latched RMW ALU result
     logic         w_unused_phi1;                // Unused phi1 signal
+    logic         w_unused;                      // Sink for driven-but-unread nets
     logic         w_is_pha;                     // PHA instruction flag
     logic         w_is_pla;                     // PLA instruction flag
     logic         w_is_php;                     // PHP instruction flag
@@ -153,8 +152,6 @@ module mos_6502
     logic         w_is_dex;                     // DEX instruction flag
     logic         w_is_dey;                     // DEY instruction flag
     logic [D-1:0] w_flag_source;                // N/V/Z source mux (bus or ALU)
-    logic [A-1:0] w_stack_addr;                 // Stack address
-    logic [A-1:0] w_bus_addr;                   // Bus address (unused — now in bus_interface)
     logic [D-1:0] w_sp_next;                    // Next SP value
     logic [A-1:0] w_branch_target;              // Branch target address
     logic         w_branch_taken;               // Branch taken flag
@@ -187,6 +184,9 @@ module mos_6502
     assign o_sync         = w_ir_load;
     assign o_phi2_stopped = ~i_ready_n;
     assign w_unused_phi1  = i_phi1;
+    // Sink driven-but-unread nets to silence UNUSED lint (no functional effect)
+    assign w_unused       = &{1'b0, w_alu_n, w_eff_addr, w_is_jsr, w_is_brk,
+                              w_is_rti, w_flag_source, w_dec_is_sta};
 
     //---------------------------------------------------------------------------------------
     // Operand latch module instantiation
@@ -503,7 +503,9 @@ module mos_6502
         .i_is_branch        ( w_dec_is_branch        ), // [1] Branch instruction flag
         .o_target_pc        ( w_branch_target        ), // [A] Branch/jump target address
         .o_is_branch_taken  ( w_branch_taken         ), // [1] Branch taken flag
+        /* verilator lint_off PINCONNECTEMPTY */
         .o_is_jump          (                        ));// [1] Jump flag (unconnected)
+        /* verilator lint_on PINCONNECTEMPTY */
 
     mos_6502_interrupt_unit u_interrupt_unit
     (   //----------------------------------------------//-------------------------------

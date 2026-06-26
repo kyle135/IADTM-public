@@ -9,39 +9,56 @@
 //
 //  Description:
 //      Top-level wrapper for the rzrd EP4CE6 starter board, integrating a MOS 6502
-//      core with on-chip RAM, a boot ROM, and the APB peripheral cluster.
+//      core with low on-chip RAM, an SDRAM-backed user-RAM window, a boot ROM, and
+//      the APB peripheral cluster.
 //
 //      Memory map (unified 6502 bus, 64 KB):
-//          $0000 .. $3FFF   On-chip RAM (16 KB, true-dual-port block RAM)
-//          $4000 .. $BDFF   Unmapped (reads $00 - room to grow / SDRAM later)
-//          $BE00 .. $BFFF   APB peripheral window (512 B, 8 x 64 B slots)
-//          $C000 .. $FFFF   Boot ROM (EhBASIC + SoC monitor, or smoke image)
+//          $0000 .. $02FF   Low RAM    (block RAM): zero page, stack, page-2 vectors
+//          $0300 .. $0FFF   User RAM   (SDRAM-backed, wait-stated)
+//          $1000 .. $11FF   APB peripheral window (512 B, 8 x 64 B slots)
+//          $1200 .. $BFFF   User RAM   (SDRAM-backed, wait-stated)
+//          $C000 .. $FFFF   Boot ROM   (EhBASIC + SoC monitor, or smoke image)
 //
-//      Peripheral window slots ($BE00 base, 64 B each, decoded on APB paddr[8:6]):
-//          $BE00  slot 0  apb_vga
-//          $BE40  slot 1  apb_ps2_controller
-//          $BE80  slot 2  apb_uart            <- EhBASIC console I/O lives here
-//          $BEC0  slot 3  apb_i2c bus 0
-//          $BF00  slot 4  apb_i2c bus 1
-//          $BF40  slot 5  apb_sdram           <- SDRAM as an APB peripheral
+//      Peripheral window slots ($1000 base, 64 B each, decoded on APB paddr[8:6]):
+//          $1000  slot 0  apb_vga
+//          $1040  slot 1  apb_ps2_controller
+//          $1080  slot 2  apb_uart            <- EhBASIC console I/O lives here
+//          $10C0  slot 3  apb_i2c bus 0
+//          $1100  slot 4  apb_i2c bus 1
+//          $1140  slot 5  (unused, was apb_sdram)
+//
+//      Why the split RAM: EhBASIC/the monitor want a contiguous user RAM of
+//      $0300..$BFFF (~47 KB). That does not fit in the EP4CE6's ~30 KB of block
+//      RAM (the 16 KB boot ROM already takes half), so only page 0/1/2 stay
+//      on-chip for single-cycle zero-page/stack access; the bulk is served by the
+//      on-board HY57V641620 SDRAM. The $1000..$11FF peripheral window overlays the
+//      SDRAM range and wins the decode, matching the software memory map exactly.
 //
 //      Bus timing:
 //        - CPU runs on w_cpu_clk = i_clk / 2 (25 MHz).
-//        - On-chip RAM and ROM read ports are clocked at i_clk (50 MHz, 2x) so a
+//        - Low RAM and ROM read ports are clocked at i_clk (50 MHz, 2x) so a
 //          registered block-RAM read presents as same-cycle data to the core,
-//          which consumes i_dat combinationally. RAM writes commit on w_cpu_clk
-//          (one clean write per CPU cycle) via the RAM's second port.
-//        - Peripheral (APB) accesses are multi-cycle: w_cpu_ready / i_ready_n
-//          stalls the core until the bridge asserts HREADY (set WAITSTATE_EN=0
-//          to disable if the core's wait-state path is not yet trusted).
+//          which consumes i_dat combinationally. Low-RAM writes commit on
+//          w_cpu_clk (one clean write per CPU cycle) via the RAM's second port.
+//        - SDRAM and peripheral (APB) accesses are multi-cycle: w_cpu_ready /
+//          i_ready_n stalls the core until the SDRAM adapter (resp. the APB
+//          bridge) reports completion. WAITSTATE_EN must be 1 for SDRAM RAM to
+//          work - the SDRAM path has no single-cycle mode.
+//
+//      SDRAM datapath: sdram_ram_adapter turns each 6502 byte access into a single
+//      16-bit-word command for sdram_hy57v641620_controller (word addr = byte addr
+//      >> 1; addr bit 0 selects the lane; byte writes use LDQM/UDQM). The CPU is
+//      stalled until the controller responds; an early access before SDRAM init
+//      simply stalls until the RAM is ready.
 //
 //      History: replaces the earlier MIPS-skeleton scaffold. The dead instruction
-//      port, the MIPS boot_rom_ahb, the unconnected SDRAM command/response arbiter,
-//      and the inline $FF80 boot-ROM case block have all been removed.
+//      port, the MIPS boot_rom_ahb, and the inline $FF80 boot-ROM case block have
+//      all been removed. The SDRAM moved from an APB register slot to a flat,
+//      wait-stated RAM window driven directly here.
 //
 //      Pinout: see syn/fpga_top.qsf (unchanged - port list is final).
 //
-//  Date:        2026-06-18
+//  Date:        2026-06-19
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -49,9 +66,9 @@ module fpga_top
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer RAM_AW        = 13,        // On-chip RAM address width (14 => 16 KB)
+    parameter integer RAM_AW        = 10,        // Low block-RAM addr width (10 => 1 KB, covers $0000-$03FF)
     parameter integer ROM_AW        = 14,        // Boot ROM address width   (14 => 16 KB)
-    parameter         ROM_INIT_FILE = "../sw/ehbasic/ehbasic_sdram.hex", // $readmemh ROM image (index 0 == $C000)
+    parameter         ROM_INIT_FILE = "../sw/ehbasic/ehbasic_rom.hex",  // $readmemh BYTE image, index 0 == $C000 (ehbasic_sdram.hex is a 16-bit word image - wrong for this byte-wide block ROM)
     parameter bit     WAITSTATE_EN  = 1'b1       // 1: stall CPU on peripheral access via i_ready_n
 )  (
     //---------------------------------//------------------------------------------------
@@ -132,57 +149,67 @@ module fpga_top
 );
 
     //-----------------------------------------------------------------------------------
-    // Clock / reset generation
+    // Internal signals
     //-----------------------------------------------------------------------------------
-    reg         r_cpu_clk_div = 1'b0;
-    reg  [1:0]  r_rst_n_sync  = 2'b00;
-    reg  [24:0] r_heartbeat   = 25'd0;
-
-    wire        w_cpu_clk;
-    wire        w_cpu_rstn;
-
-    //-----------------------------------------------------------------------------------
-    // 6502 core bus
-    //-----------------------------------------------------------------------------------
-    wire [ 7:0] w_cpu_dat_i;          // read data to core
-    wire [ 7:0] w_cpu_dat_o;          // write data from core
-    wire [15:0] w_cpu_adr;            // address bus
-    wire        w_cpu_rd_wr_n;        // 1 = read, 0 = write
-    wire        w_cpu_sync;           // opcode-fetch strobe
-    wire        w_cpu_phi2_stopped;   // wait-state indicator (placeholder in core)
-    wire        w_cpu_ready;          // 1 = bus access complete this cycle
-    wire        w_cpu_ready_n;        // -> core i_ready_n (1 = insert wait)
-
-    //-----------------------------------------------------------------------------------
-    // Address decode (unified bus)
-    //-----------------------------------------------------------------------------------
-    wire        w_ram_sel;            // $0000-$3FFF
-    wire        w_periph_sel;         // $BE00-$BFFF
-    wire        w_rom_sel;            // $C000-$FFFF
-    wire [ 7:0] w_ram_rdata;          // RAM read data (registered, 2x clock)
-    wire [ 7:0] w_rom_rdata;          // ROM read data (registered, 2x clock)
-
-    //-----------------------------------------------------------------------------------
+    // Clock / reset generation         //-----------------------------------------------
+    reg         r_cpu_clk_div = 1'b0;   // 50 MHz board clock divided to 25 MHz CPU clock
+    reg  [1:0]  r_rst_n_sync  = 2'b00;  // Reset synchroniser in the CPU clock domain
+    reg  [24:0] r_heartbeat   = 25'd0;  // 25 MHz / 2^25 -> ~0.75 Hz visible blink on LED0
+    // CPU core interface               //-----------------------------------------------
+    wire        w_cpu_clk;              // CPU clock (25 MHz, i_clk / 2)
+    /* verilator lint_off SYNCASYNCNET */
+    // Deliberate reset-synchroniser pattern: w_cpu_rstn is the synchronised reset
+    // used as an async reset by the always_ff blocks and also read synchronously.
+    wire        w_cpu_rstn;             // CPU reset (active-low, synchronised to w_cpu_clk)
+    /* verilator lint_on SYNCASYNCNET */
+    // 6502 core bus                    //-----------------------------------------------
+    wire [ 7:0] w_cpu_dat_i;            // read data to core
+    wire [ 7:0] w_cpu_dat_o;            // write data from core
+    wire [15:0] w_cpu_adr;              // address bus
+    wire        w_cpu_rd_wr_n;          // 1 = read, 0 = write
+    wire        w_cpu_sync;             // opcode-fetch strobe
+    wire        w_cpu_phi2_stopped;     // wait-state indicator (placeholder in core)
+    wire        w_cpu_ready;            // 1 = bus access complete this cycle
+    wire        w_cpu_ready_n;          // -> core i_ready_n (1 = insert wait)
+    // Address decode (unified bus)     //-----------------------------------------------
+    wire        w_ram_sel;              // $0000-$02FF (low block RAM)
+    wire        w_periph_sel;           // $1000-$11FF (APB window)
+    wire        w_rom_sel;              // $C000-$FFFF (boot ROM)
+    wire        w_sdram_sel;            // $0300-$BFFF minus the APB window (SDRAM user RAM)
+    wire [ 7:0] w_ram_rdata;            // Low RAM read data (registered, 2x clock)
+    wire [ 7:0] w_rom_rdata;            // ROM read data (registered, 2x clock)
+    // SDRAM flat-RAM datapath          //-----------------------------------------------
+    wire [ 7:0] w_sdram_rdata;          // SDRAM read byte to the CPU (valid with w_sdram_ready)
+    wire        w_sdram_ready;          // SDRAM access complete this cycle (release stall)
+    wire        w_sd_cmd_valid;         // adapter -> controller: command valid
+    wire        w_sd_cmd_write;         // adapter -> controller: 1 = write, 0 = read
+    wire [23:0] w_sd_cmd_addr;          // adapter -> controller: 16-bit-word address
+    wire [15:0] w_sd_cmd_wdata;         // adapter -> controller: write data (byte replicated)
+    wire [ 1:0] w_sd_cmd_wstrb;         // adapter -> controller: per-lane write strobe
+    wire        w_sd_cmd_ready;         // controller -> adapter: ready for a command (status)
+    wire        w_sd_rsp_valid;         // controller -> adapter: completion pulse
+    wire [15:0] w_sd_rsp_rdata;         // controller -> adapter: read data word
+    wire        w_sd_init_done;         // controller: SDRAM init complete (status)
+    wire        w_sd_busy;              // controller: transaction in flight (status)
     // AHB-lite shim -> APB bridge -> peripheral cluster
-    //-----------------------------------------------------------------------------------
-    wire        w_d_HWRITE;
-    wire [ 1:0] w_d_HTRANS;
-    wire [ 2:0] w_d_HSIZE;
-    wire [31:0] w_d_HADDR;
-    wire [31:0] w_d_HWDATA;
-    wire [31:0] w_bridge_HRDATA;
-    wire        w_bridge_HREADY;
-
-    wire        w_apb_psel;
-    wire        w_apb_penable;
-    wire        w_apb_pwrite;
-    wire [31:0] w_apb_paddr;
-    wire [31:0] w_apb_pwdata;
-    wire [31:0] w_apb_prdata;
-    wire        w_apb_pready;
-    wire        w_apb_pslverr;
-
-    wire [ 2:0] w_periph_irq;         // {i2c1, i2c0, ps2}
+    wire        w_d_HWRITE;             // 1 = write, 0 = read
+    wire [ 1:0] w_d_HTRANS;             // 2'b00 = IDLE, 2'b10 = NONSEQ
+    wire [ 2:0] w_d_HSIZE;              // 3'b000 = byte, 3'b001 = halfword, 3'b010 = word
+    wire [31:0] w_d_HADDR;              // AHB address bus (peripheral window only, low 9 bits matter)
+    wire [31:0] w_d_HWDATA;             // AHB write data bus (replicated byte across lanes)
+    wire [31:0] w_bridge_HRDATA;        // AHB read data bus (peripheral window only, low 8 bits matter)
+    wire        w_bridge_HREADY;        // AHB ready signal (peripheral window only)
+    // APB interface to the peripheral cluster
+    wire        w_apb_psel;             // APB select signal
+    wire        w_apb_penable;          // APB enable signal
+    wire        w_apb_pwrite;           // APB write signal
+    wire [31:0] w_apb_paddr;            // APB address bus
+    wire [31:0] w_apb_pwdata;           // APB write data bus
+    wire [31:0] w_apb_prdata;           // APB read data bus
+    wire        w_apb_pready;           // APB ready signal
+    wire        w_apb_pslverr;          // APB slave error response
+    // Peripheral interrupts (active-high)  //-----------------------------------------------
+    wire [ 2:0] w_periph_irq;           // {i2c1, i2c0, ps2}
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -190,10 +217,14 @@ module fpga_top
     assign w_cpu_clk  = r_cpu_clk_div;
     assign w_cpu_rstn = r_rst_n_sync[1];
 
-    // Region decode off the 6502 address bus.
-    assign w_ram_sel    = (w_cpu_adr[15:14] == 2'b00);   // $0000-$3FFF
-    assign w_periph_sel = (w_cpu_adr[15: 9] == 7'h5F);   // $BE00-$BFFF
-    assign w_rom_sel    = (w_cpu_adr[15:14] == 2'b11);   // $C000-$FFFF
+    // Region decode off the 6502 address bus. The peripheral window overlays the
+    // SDRAM range and takes priority, so w_sdram_sel explicitly excludes it.
+    assign w_ram_sel    = (w_cpu_adr < 16'h0300);        // $0000-$02FF  low block RAM
+    assign w_periph_sel = (w_cpu_adr[15:9] == 7'h08);    // $1000-$11FF  APB window
+    assign w_rom_sel    = (w_cpu_adr[15:14] == 2'b11);   // $C000-$FFFF  boot ROM
+    assign w_sdram_sel  = (w_cpu_adr >= 16'h0300) &&     // $0300-$BFFF  SDRAM user RAM,
+                          (w_cpu_adr <  16'hC000) &&      //              with the APB
+                          (w_cpu_adr[15:9] != 7'h08);     //              window punched out
 
     // AHB-lite shim driving the bridge for the peripheral window only. The APB
     // slot decode uses paddr[8:6] and per-slave paddr[5:0], so only the low 9
@@ -208,11 +239,20 @@ module fpga_top
     assign w_cpu_dat_i = w_periph_sel ? w_bridge_HRDATA[7:0]
                        : w_rom_sel    ? w_rom_rdata
                        : w_ram_sel    ? w_ram_rdata
+                       : w_sdram_sel  ? w_sdram_rdata
                        :                8'h00;
 
-    // Wait-states: RAM/ROM are same-cycle (2x clock); peripherals stall until HREADY.
-    assign w_cpu_ready   = w_periph_sel ? w_bridge_HREADY : 1'b1;
-    assign w_cpu_ready_n = WAITSTATE_EN ? ~w_cpu_ready : 1'b0;
+    // Wait-states: low RAM/ROM are same-cycle (2x clock); peripherals stall until
+    // HREADY; SDRAM stalls until the adapter reports the access complete.
+    assign w_cpu_ready   = w_periph_sel ? w_bridge_HREADY
+                         : w_sdram_sel  ? w_sdram_ready
+                         :                1'b1;
+    // NOTE: mos_6502 i_ready_n is effectively ACTIVE-HIGH "advance" despite the
+    // _n suffix: the core stalls only when i_ready_n == 0 (internally
+    // w_ready_stall = ~i_ready_n, and o_phi2_stopped = ~i_ready_n). So feed it
+    // the bus-ready level directly - 1 = advance this cycle, 0 = insert a wait.
+    // (Driving ~w_cpu_ready here froze the core permanently - it never ran.)
+    assign w_cpu_ready_n = WAITSTATE_EN ? w_cpu_ready : 1'b1;
 
     // LEDs (active-low): heartbeat / opcode fetch / wait-state / peripheral activity.
     assign o_leds[0] = ~r_heartbeat[24];
@@ -226,6 +266,11 @@ module fpga_top
     assign o_lcd_rs  = 1'b0;
     assign o_lcd_en  = 1'b0;
     assign o_lcd_d   = 8'h00;
+    // Unused inputs (kept for the fixed board pinout) and SDRAM status outputs.
+    // Only byte lane 0 of the APB read word feeds the CPU; sink the upper lanes.
+    wire w_unused = &{1'b0, i_ckey, i_ir, w_apb_pslverr, w_cpu_ready,
+                      w_sd_cmd_ready, w_sd_init_done, w_sd_busy,
+                      w_bridge_HRDATA[31:8]};
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -251,143 +296,259 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    // MOS 6502 CPU core.
-    mos_6502 #(
-        .A ( 16 ),
-        .D (  8 )
-    ) u_cpu (
-        .i_clk          ( w_cpu_clk          ),
-        .i_rstn         ( w_cpu_rstn         ),
-        .i_phi1         ( 1'b0               ),
-        .i_m2_ext       ( 1'b1               ),
-        .i_irq_n        ( ~(|w_periph_irq)   ),
-        .i_nmi_n        ( 1'b1               ),
-        .i_ready_n      ( w_cpu_ready_n      ),
-        .i_so_n         ( 1'b1               ),
-        .i_dat          ( w_cpu_dat_i        ),
-        .o_dat          ( w_cpu_dat_o        ),
-        .o_adr          ( w_cpu_adr          ),
-        .o_rd_wr_n      ( w_cpu_rd_wr_n      ),
-        .o_sync         ( w_cpu_sync         ),
-        .o_phi2_stopped ( w_cpu_phi2_stopped )
-    );
+    mos_6502
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .A               ( 16                   ), // Address width (bits)
+        .D               (  8                   )) // Data width (bits)
+    u_cpu                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global Signals                          // Size & Descriptions  
+        //-----------------------------------------//------------------------------------
+        .i_clk           ( w_cpu_clk            ), // [ 1] Clock signal (25 MHz)
+        .i_rstn          ( w_cpu_rstn           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU bus interface                       // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_phi1          ( 1'b0                 ), // [ 1] Phase-1 clock (unused, phi2 only)
+        .i_m2_ext        ( 1'b1                 ), // [ 1] M2 external (unused, phi2 only)
+        .i_irq_n         ( ~(|w_periph_irq)     ), // [ 1] Interrupt request (active-low)
+        .i_nmi_n         ( 1'b1                 ), // [ 1] Non-maskable interrupt (active-low)
+        .i_ready_n       ( w_cpu_ready_n        ), // [ 1] Ready signal (active-low)
+        .i_so_n          ( 1'b1                 ), // [ 1] Set overflow (unused, tied high)
+        .i_dat           ( w_cpu_dat_i          ), // [ 8] Read data from memory / peripherals
+        .o_dat           ( w_cpu_dat_o          ), // [ 8] Write data to memory / peripherals
+        .o_adr           ( w_cpu_adr            ), // [16] Address bus
+        .o_rd_wr_n       ( w_cpu_rd_wr_n        ), // [ 1] Read/write indicator (1=read, 0=write)
+        .o_sync          ( w_cpu_sync           ), // [ 1] Opcode fetch strobe
+        .o_phi2_stopped  ( w_cpu_phi2_stopped   ));// [ 1] Wait-state indicator (placeholder in core)
 
     // Boot ROM ($C000-$FFFF), read port at 2x clock.
-    boot_rom #(
-        .AW        ( ROM_AW        ),
-        .INIT_FILE ( ROM_INIT_FILE )
-    ) u_boot_rom (
-        .i_clk  ( i_clk                 ),
-        .i_adr  ( w_cpu_adr[ROM_AW-1:0] ),
-        .o_dat  ( w_rom_rdata           )
-    );
+    boot_rom
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .AW              ( ROM_AW               ), // Address width (depth = 2^AW)
+        .INIT_FILE       ( ROM_INIT_FILE        )) // $readmemh ROM image (index 0 == $C000)
+    u_boot_rom                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk           ( i_clk                ), // [ 1] Clock signal (2x CPU clock)
+        //-----------------------------------------//------------------------------------
+        // Address / data bus                      // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_adr           ( w_cpu_adr[ROM_AW-1:0]), // [13] Address bus (CPU address)
+        .o_dat           ( w_rom_rdata          ));// [ 8] Read data to the CPU
 
     // On-chip RAM ($0000-$3FFF): port A = CPU read @ i_clk (2x), port B = CPU write @ CPU clk.
-    true_dual_port_memory #(
-        .D ( 8           ),
-        .N ( 1 << RAM_AW )
-    ) u_ram (
-        // Port A - read (2x clock, presents as same-cycle to the core)
-        .i_aclk   ( i_clk                                ),
-        .i_arstn  ( 1'b1                                 ),
-        .i_aadr   ( w_cpu_adr[RAM_AW-1:0]                ),
-        .i_aena   ( 1'b1                                 ),
-        .i_awena  ( 1'b0                                 ),
-        .i_awstrb ( 1'b0                                 ),
-        .i_awdat  ( 8'h00                                ),
-        .o_ardat  ( w_ram_rdata                          ),
-        // Port B - write (CPU clock, one clean write per CPU cycle)
-        .i_bclk   ( w_cpu_clk                            ),
-        .i_brstn  ( 1'b1                                 ),
-        .i_badr   ( w_cpu_adr[RAM_AW-1:0]                ),
-        .i_bena   ( w_ram_sel & ~w_cpu_rd_wr_n           ),
-        .i_bwena  ( 1'b1                                 ),
-        .i_bwstrb ( 1'b1                                 ),
-        .i_bwdat  ( w_cpu_dat_o                          ),
-        .o_brdat  (                                      )
-    );
+    true_dual_port_memory
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D               ( 8                    ), // Data width (bits)
+        .N               ( 1 << RAM_AW          )) // Number of words (depth = 2^AW, where AW is the address width)
+    u_ram                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Port A - read                           // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_aclk          ( i_clk                ), // [ 1] Clock signal (2x CPU clock)
+        .i_arstn         ( 1'b1                 ), // [ 1] Active-low reset (unused)
+        .i_aadr          ( w_cpu_adr[RAM_AW-1:0]), // [13] Address bus (CPU address)
+        .i_aena          ( 1'b1                 ), // [ 1] Always enable on port A
+        .i_awena         ( 1'b0                 ), // [ 1] Always write-disable on port A
+        .i_awstrb        ( 1'b0                 ), // [ 1] Always write-disable on port A
+        .i_awdat         ( 8'h00                ), // [ 8] Unused write data
+        .o_ardat         ( w_ram_rdata          ), // [ 8] Read data to the CPU
+        //-----------------------------------------//------------------------------------
+        // Port B - write (CPU clock)              // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_bclk          ( w_cpu_clk            ), // [ 1] Clock signal (same as CPU clock)
+        .i_brstn         ( 1'b1                 ), // [ 1] Active-low reset (unused)
+        .i_badr          ( w_cpu_adr[RAM_AW-1:0]), // [13] Address bus (CPU address)
+        .i_bena          ( w_ram_sel &             // [ 1] Enable on port B when CPU accesses RAM
+                          ~w_cpu_rd_wr_n        ), // 
+        .i_bwena         ( 1'b1                 ), // [ 1] Always write-enable on port B
+        .i_bwstrb        ( 1'b1                 ), // [ 1] Byte write strobe 
+        .i_bwdat         ( w_cpu_dat_o          ), // [ 8] Write data from the CPU
+        /* verilator lint_off PINCONNECTEMPTY */
+        .o_brdat         (                      ));// [ 8] Unused read port (write-only port B)
+        /* verilator lint_on PINCONNECTEMPTY */
+
+    // On-board SDRAM as the flat $0300-$BFFF user-RAM window. The adapter turns
+    // each 6502 byte access into one 16-bit-word command and wait-states the CPU;
+    // the controller owns the SDRAM pins (single physical device => single driver).
+    sdram_ram_adapter u_sdram_adapter
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk           ( w_cpu_clk            ), // [ 1] CPU/controller clock (25 MHz)
+        .i_rstn          ( w_cpu_rstn           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // 6502 bus side                           // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel           ( w_sdram_sel          ), // [ 1] CPU access targets the SDRAM window
+        .i_rd_wr_n       ( w_cpu_rd_wr_n        ), // [ 1] 1 = read, 0 = write
+        .i_adr           ( w_cpu_adr            ), // [16] CPU byte address
+        .i_wdata         ( w_cpu_dat_o          ), // [ 8] CPU write data
+        .o_rdata         ( w_sdram_rdata        ), // [ 8] Read byte to the CPU
+        .o_ready         ( w_sdram_ready        ), // [ 1] Access complete (release stall)
+        //-----------------------------------------//------------------------------------
+        // SDRAM controller command/response       // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_cmd_valid     ( w_sd_cmd_valid       ), // [ 1] Command valid (held until rsp)
+        .o_cmd_write     ( w_sd_cmd_write       ), // [ 1] 1 = write, 0 = read
+        .o_cmd_addr      ( w_sd_cmd_addr        ), // [24] 16-bit-word address
+        .o_cmd_wdata     ( w_sd_cmd_wdata       ), // [16] Write data (byte replicated)
+        .o_cmd_wstrb     ( w_sd_cmd_wstrb       ), // [ 2] Per-lane write strobe
+        .i_rsp_valid     ( w_sd_rsp_valid       ), // [ 1] Completion pulse
+        .i_rsp_rdata     ( w_sd_rsp_rdata       ));// [16] Read data word
+
+    sdram_hy57v641620_controller
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .CLK_HZ          ( 25_000_000           )) // Controller clock (matches w_cpu_clk)
+    u_sdram_ctrl                                   //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk           ( w_cpu_clk            ), // [ 1] Controller clock (25 MHz)
+        .i_rstn          ( w_cpu_rstn           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // Command / response interface            // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_cmd_valid     ( w_sd_cmd_valid       ), // [ 1] Command valid
+        .i_cmd_write     ( w_sd_cmd_write       ), // [ 1] 1 = write, 0 = read
+        .i_cmd_addr      ( w_sd_cmd_addr        ), // [24] 16-bit-word address
+        .i_cmd_wdata     ( w_sd_cmd_wdata       ), // [16] Write data
+        .i_cmd_wstrb     ( w_sd_cmd_wstrb       ), // [ 2] Per-lane write strobe
+        .o_cmd_ready     ( w_sd_cmd_ready       ), // [ 1] Ready for a command (status)
+        .o_rsp_valid     ( w_sd_rsp_valid       ), // [ 1] Completion pulse
+        .o_rsp_rdata     ( w_sd_rsp_rdata       ), // [16] Read data word
+        .o_init_done     ( w_sd_init_done       ), // [ 1] SDRAM init complete (status)
+        .o_busy          ( w_sd_busy            ), // [ 1] Transaction in flight (status)
+        //-----------------------------------------//------------------------------------
+        // SDRAM device pins                       // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_sd_clk        ( o_sd_clk             ), // [ 1] SDRAM clock (forwarded to chip)
+        .o_sd_cke        ( o_sd_cke             ), // [ 1] Clock enable (active-high)
+        .o_sd_cs_n       ( o_sd_cs_n            ), // [ 1] Chip select (active-low)
+        .o_sd_ras_n      ( o_sd_ras_n           ), // [ 1] Row address strobe (active-low)
+        .o_sd_cas_n      ( o_sd_cas_n           ), // [ 1] Column address strobe (active-low)
+        .o_sd_we_n       ( o_sd_we_n            ), // [ 1] Write enable (active-low)
+        .o_sd_ldqm       ( o_sd_ldqm            ), // [ 1] Lower byte data mask
+        .o_sd_udqm       ( o_sd_udqm            ), // [ 1] Upper byte data mask
+        .o_sd_bs         ( o_sd_bs              ), // [ 2] Bank select
+        .o_sd_a          ( o_sd_a               ), // [12] Row/column address
+        .io_sd_dq        ( t_sd_dq              ));// [16] Bidirectional data bus
 
     // AHB-lite -> APB bridge (peripheral window).
-    ahb_to_apb_bridge #(
-        .ADDR_BITS ( 32 ),
-        .DATA_BITS ( 32 )
-    ) u_d_bridge (
-        .clk      ( w_cpu_clk       ),
-        .rstn     ( w_cpu_rstn      ),
-        .HSEL     ( w_periph_sel    ),
-        .HWRITE   ( w_d_HWRITE      ),
-        .HTRANS   ( w_d_HTRANS      ),
-        .HSIZE    ( w_d_HSIZE       ),
-        .HADDR    ( w_d_HADDR       ),
-        .HWDATA   ( w_d_HWDATA      ),
-        .HRDATA   ( w_bridge_HRDATA ),
-        .HREADY   ( w_bridge_HREADY ),
-        .PSEL     ( w_apb_psel      ),
-        .PENABLE  ( w_apb_penable   ),
-        .PWRITE   ( w_apb_pwrite    ),
-        .PADDR    ( w_apb_paddr     ),
-        .PWDATA   ( w_apb_pwdata    ),
-        .PRDATA   ( w_apb_prdata    ),
-        .PREADY   ( w_apb_pready    ),
-        .PSLVERR  ( w_apb_pslverr   )
-    );
+    ahb_to_apb_bridge
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .ADDR_BITS       ( 32                   ), // Address bus width (core -> bridge)
+        .DATA_BITS       ( 32                   )) // Data bus width (core -> bridge)
+    u_d_bridge                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .clk            ( w_cpu_clk             ), // [ 1] Clock signal (same as CPU clock)
+        .rstn           ( w_cpu_rstn            ), // [ 1] Active-low reset (same as CPU reset)
+        //-----------------------------------------//------------------------------------
+        // AHB interface                           // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .HSEL           ( w_periph_sel          ), // [ 1] AHB slave select
+        .HWRITE         ( w_d_HWRITE            ), // [ 1] AHB write enable
+        .HTRANS         ( w_d_HTRANS            ), // [ 2] AHB transfer type
+        .HSIZE          ( w_d_HSIZE             ), // [ 3] AHB transfer size
+        .HADDR          ( w_d_HADDR             ), // [32] AHB address bus 
+        .HWDATA         ( w_d_HWDATA            ), // [32] AHB write data bus
+        .HRDATA         ( w_bridge_HRDATA       ), // [32] AHB read data bus
+        .HREADY         ( w_bridge_HREADY       ), // [ 1] AHB ready signal 
+        //-----------------------------------------//------------------------------------
+        // APB interface                           // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .PSEL           ( w_apb_psel            ), // [ 1] APB peripheral select
+        .PENABLE        ( w_apb_penable         ), // [ 1] APB transfer stage indicator
+        .PWRITE         ( w_apb_pwrite          ), // [ 1] APB write enable
+        .PADDR          ( w_apb_paddr           ), // [32] APB address bus 
+        .PWDATA         ( w_apb_pwdata          ), // [32] APB write data bus
+        .PRDATA         ( w_apb_prdata          ), // [32] APB read data bus
+        .PREADY         ( w_apb_pready          ), // [ 1] APB ready signal
+        .PSLVERR        ( w_apb_pslverr         ));// [ 1] APB slave error response
 
     // APB peripheral cluster (VGA, PS/2, UART, dual I2C, SDRAM).
-    apb_peripherals u_apb_peripherals (
-        .i_clk         ( w_cpu_clk      ),
-        .i_rstn        ( w_cpu_rstn     ),
-        .i_apb_psel    ( w_apb_psel     ),
-        .i_apb_penable ( w_apb_penable  ),
-        .i_apb_pwrite  ( w_apb_pwrite   ),
-        .i_apb_paddr   ( w_apb_paddr    ),
-        .i_apb_pwdata  ( w_apb_pwdata   ),
-        .o_apb_prdata  ( w_apb_prdata   ),
-        .o_apb_pready  ( w_apb_pready   ),
-        .o_apb_pslverr ( w_apb_pslverr  ),
-        .i_ps2_clock   ( i_ps_clock     ),
-        .i_ps2_data    ( i_ps_data      ),
-        .i_uart_rxd    ( i_uart_rxd     ),
-        .o_uart_txd    ( o_uart_txd     ),
-        .t_i2c0_scl    ( t_i2c_scl      ),
-        .t_i2c0_sda    ( t_i2c_sda      ),
-        .t_i2c1_scl    ( t_scl          ),
-        .t_i2c1_sda    ( t_sda          ),
-        .o_vga_hsync   ( o_vga_hsync    ),
-        .o_vga_vsync   ( o_vga_vsync    ),
-        .o_vga_r       ( o_vga_r        ),
-        .o_vga_g       ( o_vga_g        ),
-        .o_vga_b       ( o_vga_b        ),
-        .o_sd_clk      ( o_sd_clk       ),
-        .o_sd_cke      ( o_sd_cke       ),
-        .o_sd_cs_n     ( o_sd_cs_n      ),
-        .o_sd_ras_n    ( o_sd_ras_n     ),
-        .o_sd_cas_n    ( o_sd_cas_n     ),
-        .o_sd_we_n     ( o_sd_we_n      ),
-        .o_sd_ldqm     ( o_sd_ldqm      ),
-        .o_sd_udqm     ( o_sd_udqm      ),
-        .o_sd_bs       ( o_sd_bs        ),
-        .o_sd_a        ( o_sd_a         ),
-        .io_sd_dq      ( t_sd_dq        ),
-        .o_irq         ( w_periph_irq   )
-    );
+    apb_peripherals u_apb_peripherals
+    (   //-----------------------------------------//------------------------------------
+        //Global Signals                           // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk          ( w_cpu_clk             ), // [ 1] Clock signal
+        .i_rstn         ( w_cpu_rstn            ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // APB interface                           // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_apb_psel     ( w_apb_psel            ), // [ 1] Peripheral select (active-high)
+        .i_apb_penable  ( w_apb_penable         ), // [ 1] Transfer stage indicator
+        .i_apb_pwrite   ( w_apb_pwrite          ), // [ 1] Write enable
+        .i_apb_paddr    ( w_apb_paddr           ), // [32] Address bus
+        .i_apb_pwdata   ( w_apb_pwdata          ), // [32] Write data bus
+        .o_apb_prdata   ( w_apb_prdata          ), // [32] Read data bus
+        .o_apb_pready   ( w_apb_pready          ), // [ 1] Ready signal for peripheral accesses
+        .o_apb_pslverr  ( w_apb_pslverr         ), // [ 1] Peripheral error response
+        //-----------------------------------------//------------------------------------
+        // PS2 controller (keyboard + mouse)       // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_ps2_clock    ( i_ps_clock            ), // [ 1] PS/2 clock (open-drain, pulled up)
+        .i_ps2_data     ( i_ps_data             ), // [ 1] PS/2 data  (open-drain, pulled up)
+        //-----------------------------------------//------------------------------------
+        // UART (EhBASIC console I/O)              // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_uart_rxd     ( i_uart_rxd            ), // [ 1] UART receive data
+        .o_uart_txd     ( o_uart_txd            ), // [ 1] UART transmit data
+        //-----------------------------------------//------------------------------------
+        // I2C buses                               // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .t_i2c0_scl     ( t_i2c_scl             ), // [ 1] I2C0 serial clock
+        .t_i2c0_sda     ( t_i2c_sda             ), // [ 1] I2C0 serial data
+        .t_i2c1_scl     ( t_scl                 ), // [ 1] I2C1 serial clock
+        .t_i2c1_sda     ( t_sda                 ), // [ 1] I2C1 serial data
+        //-----------------------------------------//------------------------------------
+        // VGA outputs (3-bit RGB, 8 colors)       // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_vga_hsync    ( o_vga_hsync           ), // [ 1] Horizontal sync (active-high)
+        .o_vga_vsync    ( o_vga_vsync           ), // [ 1] Vertical sync (active-high)
+        .o_vga_r        ( o_vga_r               ), // [ 3] Red color component
+        .o_vga_g        ( o_vga_g               ), // [ 3] Green color component
+        .o_vga_b        ( o_vga_b               ), // [ 3] Blue color component
+        //-----------------------------------------//------------------------------------
+        // Peripheral interrupts                   // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        // NOTE: SDRAM is no longer an APB peripheral - it backs the flat user-RAM
+        // window and is driven by u_sdram_ctrl / u_sdram_adapter below.
+        .o_irq          ( w_periph_irq          ));// [ 3] {i2c1, i2c0, ps2} (active-high)
 
-    // 7-segment display shows the live 6502 address bus.
-    seven_segment #(
-        .CLK_HZ     ( 25_000_000          ),
-        .REFRESH_HZ ( 200                 )
-    ) u_seven_segment (
-        .clk        ( w_cpu_clk           ),
-        .rstn       ( w_cpu_rstn          ),
-        .value      ( w_cpu_adr           ),
-        .dp         ( {4{r_heartbeat[24]}}),
-        .dig        ( o_dig               ),
-        .seg        ( o_seg               )
-    );
-
-    //-----------------------------------------------------------------------------------
-    // Unused inputs (kept for the fixed board pinout)
-    //-----------------------------------------------------------------------------------
-    wire w_unused = &{1'b0, i_ckey, i_ir, w_apb_pslverr, w_cpu_ready};
+    seven_segment                                // 7-segment display shows the live 6502 address bus.
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .CLK_HZ         ( 25_000_000            ), // Input clock frequency (for refresh timing)
+        .REFRESH_HZ     ( 200                   )) // Refresh rate (too fast = flicker, too slow = visible)
+    u_seven_segment                                //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        //Global Signals                           // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .clk            ( w_cpu_clk             ), // [ 1] Input clock
+        .rstn           ( w_cpu_rstn            ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // User I/O                                // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .value          ( w_cpu_adr             ), // [16] Value to display (hex)
+        .dp             ( {4{r_heartbeat[24]}}  ), // [ 4] Decimal points (heartbeat blink)
+        .dig            ( o_dig                 ), // [ 4] Digit select (multiplex)
+        .seg            ( o_seg                 ));// [ 8] Segment cathodes a..g + dp
 
 endmodule : fpga_top
 `default_nettype wire

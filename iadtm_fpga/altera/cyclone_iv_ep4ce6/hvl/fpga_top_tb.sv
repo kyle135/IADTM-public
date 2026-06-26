@@ -152,7 +152,12 @@ module top_tb;
         .io_sd_dq ( sd_dq   )
     );
 
-    fpga_top dut (
+    // Boot ROM ($C000-$FFFF) is block RAM, loaded by u_boot_rom via $readmemh.
+    // Path is relative to the sim cwd (board dir); the RTL default "../sw/..."
+    // is relative to syn/ for the Quartus flow.
+    fpga_top #(
+        .ROM_INIT_FILE ( "sw/ehbasic/ehbasic_rom.hex" )
+    ) dut (
         .i_clk      ( clk       ),
         .i_rstn     ( rst_n     ),
         .o_leds     ( leds      ),
@@ -212,23 +217,17 @@ module top_tb;
         forever #10 clk = ~clk;
     end
 
-    // Preload EhBASIC ($C000-$EFFF) into SDRAM BFM at simulation start.
-    // hex file contains one 16-bit word per line in CPU address order.
-    // SDRAM word address = {row[11:0], col[7:0]} where row=cpu_adr[15:9], col=cpu_adr[7:0]
-    logic [15:0] ehbasic_rom [0:6143];
-    logic         ehbasic_preload_done;
+    // No SDRAM preload: in this design the SDRAM backs only the flat user-RAM
+    // window $0300-$BFFF, which starts empty (the BFM returns 0 for unwritten
+    // words) and is initialised by EhBASIC's cold-start RAM test. The boot ROM
+    // ($C000-$FFFF) lives in block RAM and is loaded by u_boot_rom (see the
+    // ROM_INIT_FILE override on the dut instance above). The #1 delay guarantees
+    // the reset sequencer's @(posedge ehbasic_preload_done) is already waiting.
+    logic ehbasic_preload_done;
     initial ehbasic_preload_done = 1'b0;
-    initial begin : EHBASIC_SDRAM_PRELOAD
-        integer i;
-        int unsigned cpu_adr;
-        int unsigned sdram_addr;
-        $readmemh("/NAS/users/kgilsdorf/IADTM/iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/ehbasic_sdram.hex", ehbasic_rom);
-        for (i = 0; i < 6144; i = i + 1) begin
-            cpu_adr    = 32'hC000 + (i * 2);
-            sdram_addr = ((cpu_adr >> 9) & 24'hFFF) << 8 | (cpu_adr & 8'hFF);
-            u_sdram_bfm.load_word(sdram_addr[23:0], ehbasic_rom[i]);
-        end
-        $display("INFO: EhBASIC SDRAM preload complete (6144 words at $C000-$EFFF)");
+    initial begin : SDRAM_RAM_INIT
+        #1;
+        $display("INFO: SDRAM RAM window $0300-$BFFF starts empty; boot ROM in block RAM");
         ehbasic_preload_done = 1'b1;
     end
 
@@ -343,32 +342,32 @@ module top_tb;
             cpu_uart_tx_write_count <= 0;
         end
         else begin
-            if (dut.w_cpu_6502_rd_wr_n && (dut.w_cpu_6502_adr == 16'hFFFC))
+            if (dut.w_cpu_rd_wr_n && (dut.w_cpu_adr == 16'hFFFC))
                 seen_vec_fffc <= 1'b1;
 
-            if (dut.w_cpu_6502_rd_wr_n && (dut.w_cpu_6502_adr == 16'hFFFD))
+            if (dut.w_cpu_rd_wr_n && (dut.w_cpu_adr == 16'hFFFD))
                 seen_vec_fffd <= 1'b1;
 
-                if (!dut.w_cpu_6502_rd_wr_n && dut.w_periph_hsel
-                 && (dut.w_cpu_6502_adr == 16'h1080))
+                if (!dut.w_cpu_rd_wr_n && dut.w_periph_sel
+                 && (dut.w_cpu_adr == 16'h1080))
                 seen_apb_write_1080 <= 1'b1;
 
-                if (!dut.w_cpu_6502_rd_wr_n && dut.w_periph_hsel
-                 && (dut.w_cpu_6502_adr == 16'h1080))
+                if (!dut.w_cpu_rd_wr_n && dut.w_periph_sel
+                 && (dut.w_cpu_adr == 16'h1080))
                      cpu_uart_tx_write_count <= cpu_uart_tx_write_count + 1;
 
-                if (!dut.w_cpu_6502_rd_wr_n && dut.w_periph_hsel
-                 && (dut.w_cpu_6502_adr == 16'h1080)
-                 && (dut.w_cpu_6502_dat_o == 8'h5A))
+                if (!dut.w_cpu_rd_wr_n && dut.w_periph_sel
+                 && (dut.w_cpu_adr == 16'h1080)
+                 && (dut.w_cpu_dat_o == 8'h5A))
                      seen_cpu_ps2_uart_echo_5a <= 1'b1;
 
-                if (dut.w_cpu_6502_rd_wr_n && dut.w_periph_hsel
-                 && (dut.w_cpu_6502_adr == 16'h1040))
+                if (dut.w_cpu_rd_wr_n && dut.w_periph_sel
+                 && (dut.w_cpu_adr == 16'h1040))
                      seen_cpu_ps2_data_read <= 1'b1;
 
-                if (!dut.w_cpu_6502_rd_wr_n && dut.w_periph_hsel
-                 && (dut.w_cpu_6502_adr == 16'h1048)
-                 && dut.w_cpu_6502_dat_o[0])
+                if (!dut.w_cpu_rd_wr_n && dut.w_periph_sel
+                 && (dut.w_cpu_adr == 16'h1048)
+                 && dut.w_cpu_dat_o[0])
                 seen_apb_write_1048 <= 1'b1;
 
             if (!leds[1])
