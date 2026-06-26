@@ -65,9 +65,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/displ
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/display/vga/hdl/vga_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/display/seven_segment/hdl/seven_segment.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/boot_rom_ahb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/boot_rom.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/apb_peripherals.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sdram_ram_adapter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
 
 # ----- Safety / unused pins --------------------------------------------------

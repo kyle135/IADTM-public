@@ -11,81 +11,111 @@
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
-module nes_fpga_top (
-    input  wire         clk,
-    input  wire         rst_n,
-    output wire [3:0]   leds,
-    input  wire [3:0]   ckey,
-    output wire [3:0]   dig,
-    output wire [7:0]   seg,
-    output wire         beep,
-    input  wire         ir,
-    inout  wire         i2c_scl,
-    inout  wire         i2c_sda,
-    inout  wire         scl,
-    inout  wire         sda,
-    output wire         uart_txd,
-    input  wire         uart_rxd,
-    input  wire         ps_clock,
-    input  wire         ps_data,
-    output wire         vga_hsync,
-    output wire         vga_vsync,
-    output wire         vga_r,
-    output wire         vga_g,
-    output wire         vga_b,
-    output wire         lcd_rw,
-    output wire         lcd_rs,
-    output wire         lcd_en,
-    output wire [7:0]   lcd_d,
-    output wire         sd_clk,
-    output wire         sd_cke,
-    output wire         sd_cs_n,
-    output wire         sd_ras_n,
-    output wire         sd_cas_n,
-    output wire         sd_we_n,
-    output wire         sd_ldqm,
-    output wire         sd_udqm,
-    output wire [1:0]   sd_bs,
-    output wire [11:0]  sd_a,
-    inout  wire [15:0]  sd_dq
+module nes_fpga_top
+(   //----------------------------------//-----------------------------------------------
+    // Global signals                   // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire         clk,            // 50 MHz board clock
+    input  wire         rst_n,          // Active-low reset
+    //----------------------------------//-----------------------------------------------
+    // Board-specific I/O               // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire [ 3:0] leds,            // 4 active-low LEDs
+    input  wire [ 3:0] ckey,            // 4 active-low pushbuttons (centered in a diamond shape)
+    output wire [ 3:0] dig,             // 4 active-low 7-segment digit enables
+    output wire [ 7:0] seg,             // 8 active-low 7-segment segments
+    output wire        beep,            // Active-high beep output
+    input  wire        ir,              // IR receiver input 
+    //----------------------------------//-----------------------------------------------
+    // I2C                              // Descriptions
+    //----------------------------------//-----------------------------------------------
+    inout  wire        i2c_scl,         // I2C clock line (open-drain)
+    inout  wire        i2c_sda,         // I2C data line (open-drain)
+    inout  wire        scl,             // Additional I2C clock line (open-drain)
+    inout  wire        sda,             // Additional I2C data line (open-drain)
+    //----------------------------------//-----------------------------------------------
+    // UART                             // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire        uart_txd,        // UART transmit line (idle high)
+    input  wire        uart_rxd,        // UART receive line
+    //----------------------------------//-----------------------------------------------
+    // PS/2                             // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire        ps_clock,        // PS/2 clock line (open-drain, typically 10-16 kHz)
+    input  wire        ps_data,         // PS/2 data line (open-drain)
+    //----------------------------------//-----------------------------------------------
+    // VGA                              // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire        vga_hsync,       // VGA horizontal sync (active high)
+    output wire        vga_vsync,       // VGA vertical sync (active high)
+    output wire        vga_r,           // VGA red signal (active high)
+    output wire        vga_g,           // VGA green signal (active high)
+    output wire        vga_b,           // VGA blue signal (active high)
+    //----------------------------------//-----------------------------------------------
+    // LCD interface                    // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire        lcd_rw,          // LCD read/write (tied to write mode)
+    output wire        lcd_rs,          // LCD register select (tied to instruction mode)
+    output wire        lcd_en,          // LCD enable (tied low for now, as we're not using the LCD)
+    output wire [ 7:0] lcd_d,           // LCD data bus (tied to 0, as we're not using the LCD)
+    //----------------------------------//-----------------------------------------------
+    // SD card interface                // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire        sd_clk,          // SD card clock
+    output wire        sd_cke,          // SD card clock enable
+    output wire        sd_cs_n,         // SD card chip select
+    output wire        sd_ras_n,        // SD card row address strobe
+    output wire        sd_cas_n,        // SD card column address strobe
+    output wire        sd_we_n,         // SD card write enable
+    output wire        sd_ldqm,         // SD card lower byte data mask
+    output wire        sd_udqm,         // SD card upper byte data mask
+    output wire [ 1:0] sd_bs,           // SD card bank select
+    output wire [11:0] sd_a,            // SD card address bus
+    inout  wire [15:0] sd_dq            // SD card data bus
 );
 
-    reg         r_cpu_clk_div = 1'b0;
-    reg  [1:0]  r_rst_n_sync  = 2'b00;
-    reg  [24:0] r_heartbeat   = 25'd0;
+    //-----------------------------------------------------------------------------------
+    // Internal signals
+    //-----------------------------------------------------------------------------------
+    reg         r_cpu_clk_div = 1'b0;   // Simple clock divider to generate CPU clock from board clock (25 MHz)
+    reg  [ 1:0] r_rst_n_sync  = 2'b00;  // Reset synchronizer shift register (active low)
+    reg  [24:0] r_heartbeat   = 25'd0;  // Free-running counter to indicate system heartbeat (for LED blinking)
+    // Global signals for CPU           //-----------------------------------------------
+    wire        w_cpu_clk;              // CPU clock signal (derived from board clock)
+    wire        w_cpu_rstn;             // CPU reset signal (synchronized to CPU clock, active low)
+    // CPU register interface           //-----------------------------------------------
+    wire [ 7:0] w_cpu_dat_i;            // CPU data bus input (to CPU)
+    wire [ 7:0] w_cpu_dat_o;            // CPU data bus output (from CPU)
+    wire [15:0] w_cpu_adr;              // CPU address bus output (from CPU)
+    wire        w_cpu_rd_wr_n;          // CPU read/write signal (active low for write)
+    wire        w_cpu_sync;             // CPU sync signal (indicates opcode fetch cycles)
+    wire        w_cpu_phi2_stopped;     // Indicates when the CPU is stoppe
+    wire        w_cpu_nmi_n;            //  CPU NMI signal (active low)
+    // Joypad register interface        //----------------------------- ------------------
+    wire [7:0]  w_joypad1_buttons;      // Joypad 1 button states (active high for pressed)
+    wire [7:0]  w_joypad2_buttons;      // Joypad 2 button states (active high for pressed)
+    // VGA output signals               //-----------------------------------------------
+    wire        w_vga_hsync;            // VGA horizontal sync signal (active high)
+    wire        w_vga_vsync;            // VGA vertical sync signal (active high)
+    wire        w_vga_r;                // VGA red signal (active high)
+    wire        w_vga_g;                // VGA green signal (active high)
+    wire        w_vga_b;                // VGA blue signal (active high)
+    // PPU register interface           //-----------------------------------------------
+    wire        w_ppu_vblank;           // PPU vertical blank signal (active high)
+    wire [7:0]  w_ppu_ctrl;             // PPU control register (latched on writes to $2000)
+    wire [7:0]  w_ppu_mask;             // PPU mask register (latched on writes to $2001)
+    wire [7:0]  w_ppu_scroll_x;         // PPU scroll X register (latched on writes to $2005, first write)
+    wire [7:0]  w_ppu_scroll_y;         // PPU scroll Y register (latched on writes to $2005, second write)
+    wire [7:0]  w_ppu_addr_hi;          // PPU address high byte (latched on writes to $2006, first write)
+    wire [7:0]  w_ppu_addr_lo;          // PPU address low byte (latched on writes to $2006, second write)
+    wire [7:0]  w_ppu_data_out;         // PPU data bus output (from CPU writes to $2007)
+    wire        w_ppu_data_wr;          // PPU data write strobe (active high on CPU writes to $2007)
 
-    wire        w_cpu_clk;
-    wire        w_cpu_rstn;
-
-    wire [7:0]  w_cpu_dat_i;
-    wire [7:0]  w_cpu_dat_o;
-    wire [15:0] w_cpu_adr;
-    wire        w_cpu_rd_wr_n;
-    wire        w_cpu_sync;
-    wire        w_cpu_phi2_stopped;
-    wire        w_cpu_nmi_n;
-
-    wire [7:0]  w_joypad1_buttons;
-    wire [7:0]  w_joypad2_buttons;
-    wire        w_vga_hsync;
-    wire        w_vga_vsync;
-    wire        w_vga_r;
-    wire        w_vga_g;
-    wire        w_vga_b;
-    wire        w_ppu_vblank;
-
-    wire [7:0]  w_ppu_ctrl;
-    wire [7:0]  w_ppu_mask;
-    wire [7:0]  w_ppu_scroll_x;
-    wire [7:0]  w_ppu_scroll_y;
-    wire [7:0]  w_ppu_addr_hi;
-    wire [7:0]  w_ppu_addr_lo;
-    wire [7:0]  w_ppu_data_out;
-    wire        w_ppu_data_wr;
-
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
     assign w_cpu_clk  = r_cpu_clk_div;
     assign w_cpu_rstn = r_rst_n_sync[1];
-
     // Map active-low pushbuttons to a minimal controller shape.
     // ckey[0..3] -> A/B/Select/Start for player 1.
     assign w_joypad1_buttons = {4'b0000, ~ckey[3], ~ckey[2], ~ckey[1], ~ckey[0]};
@@ -132,6 +162,10 @@ module nes_fpga_top (
     assign sd_a     = 12'h000;
     assign sd_dq    = 16'hzzzz;
 
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             r_cpu_clk_div <= 1'b0;
@@ -156,64 +190,91 @@ module nes_fpga_top (
         end
     end
 
-    mos_6502 #(
-        .A (16),
-        .D (8)
-    ) u_cpu (
-        .i_clk           (w_cpu_clk),
-        .i_rstn          (w_cpu_rstn),
-        .i_phi1          (1'b0),
-        .i_m2_ext        (1'b1),
-        .i_irq_n         (1'b1),
-        .i_nmi_n         (w_cpu_nmi_n),
-        .i_ready_n       (1'b0),
-        .i_so_n          (1'b1),
-        .i_dat           (w_cpu_dat_i),
-        .o_dat           (w_cpu_dat_o),
-        .o_adr           (w_cpu_adr),
-        .o_rd_wr_n       (w_cpu_rd_wr_n),
-        .o_sync          (w_cpu_sync),
-        .o_phi2_stopped  (w_cpu_phi2_stopped)
-    );
+    //-----------------------------------------------------------------------------------
+    // Module instantiations
+    //-----------------------------------------------------------------------------------
+    mos_6502
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .A                  ( 16                ), // Address bus width (bits)
+        .D                  ( 8                 )) // Data bus width (bits)
+    u_cpu                                          //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Global Signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( w_cpu_clk         ), // [ 1] CPU clock signal
+        .i_rstn             ( w_cpu_rstn        ), // [ 1] CPU reset signal (active low)
+        .i_phi1             ( 1'b0              ), // [ 1] CPU phase 1 clock
+        .i_m2_ext           ( 1'b1              ), // [ 1] CPU M2 external signal
+        .i_irq_n            ( 1'b1              ), // [ 1] CPU IRQ signal 
+        .i_nmi_n            ( w_cpu_nmi_n       ), // [ 1] CPU NMI signal 
+        .i_ready_n          ( 1'b0              ), // [ 1] CPU ready signal 
+        .i_so_n             ( 1'b1              ), // [ 1] CPU Set Overflow signal
+        .i_dat              ( w_cpu_dat_i       ), // [ 8] CPU data bus input
+        .o_dat              ( w_cpu_dat_o       ), // [ 8] CPU data bus output
+        .o_adr              ( w_cpu_adr         ), // [16] CPU address bus output
+        .o_rd_wr_n          ( w_cpu_rd_wr_n     ), // [ 1] CPU read/write signal
+        .o_sync             ( w_cpu_sync        ), // [ 1] CPU sync signal
+        .o_phi2_stopped     ( w_cpu_phi2_stopped));// [ 1] Indicates when the CPU is stopped
 
-    nes_cpu_map u_nes_cpu_map (
-        .i_clk             (w_cpu_clk),
-        .i_rstn            (w_cpu_rstn),
-        .i_cpu_addr        (w_cpu_adr),
-        .i_cpu_rd_wr_n     (w_cpu_rd_wr_n),
-        .i_cpu_wdata       (w_cpu_dat_o),
-        .o_cpu_rdata       (w_cpu_dat_i),
-        .i_joypad1_buttons (w_joypad1_buttons),
-        .i_joypad2_buttons (w_joypad2_buttons),
-        .i_ppu_vblank      (w_ppu_vblank),
-        .o_cpu_nmi_n       (w_cpu_nmi_n),
-        .o_ppu_ctrl        (w_ppu_ctrl),
-        .o_ppu_mask        (w_ppu_mask),
-        .o_ppu_scroll_x    (w_ppu_scroll_x),
-        .o_ppu_scroll_y    (w_ppu_scroll_y),
-        .o_ppu_addr_hi     (w_ppu_addr_hi),
-        .o_ppu_addr_lo     (w_ppu_addr_lo),
-        .o_ppu_data_out    (w_ppu_data_out),
-        .o_ppu_data_wr     (w_ppu_data_wr)
-    );
+    nes_cpu_map u_nes_cpu_map
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( w_cpu_clk         ), // [ 1] CPU clock (derived from board clock)
+        .i_rstn             ( w_cpu_rstn        ), // [ 1] CPU reset (active low)
+        //-----------------------------------------//------------------------------------
+        // CPU register interface                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_cpu_addr         ( w_cpu_adr         ), // [16] CPU address bus
+        .i_cpu_rd_wr_n      ( w_cpu_rd_wr_n     ), // [ 1] CPU read/write signal (active low for write)
+        .i_cpu_wdata        ( w_cpu_dat_o       ), // [ 8] CPU write data
+        .o_cpu_rdata        ( w_cpu_dat_i       ), // [ 8] CPU read data
+        .o_cpu_nmi_n        ( w_cpu_nmi_n       ), // [ 1] CPU NMI signal        
+        //-----------------------------------------//------------------------------------
+        // Joypad register interface               // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_joypad1_buttons  ( w_joypad1_buttons ), // [ 8] Joypad 1 button states
+        .i_joypad2_buttons  ( w_joypad2_buttons ), // [ 8] Joypad 2 button states
+        //-----------------------------------------//------------------------------------
+        // PPU register interface                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_ppu_vblank       ( w_ppu_vblank      ), // [ 1] PPU vertical blank signal
+        .o_ppu_ctrl         ( w_ppu_ctrl        ), // [ 8] PPU control register
+        .o_ppu_mask         ( w_ppu_mask        ), // [ 8] PPU mask register
+        .o_ppu_scroll_x     ( w_ppu_scroll_x    ), // [ 8] PPU scroll X register
+        .o_ppu_scroll_y     ( w_ppu_scroll_y    ), // [ 8] PPU scroll Y register
+        .o_ppu_addr_hi      ( w_ppu_addr_hi     ), // [ 8] PPU address high byte
+        .o_ppu_addr_lo      ( w_ppu_addr_lo     ), // [ 8] PPU address low byte
+        .o_ppu_data_out     ( w_ppu_data_out    ), // [ 8] PPU data bus output      
+        .o_ppu_data_wr      ( w_ppu_data_wr     ));// [ 1] PPU data write strobe 
 
-    nes_vga_bg_test u_nes_vga_bg_test (
-        .i_pix_clk      (w_cpu_clk),
-        .i_rstn         (w_cpu_rstn),
-        .i_ppu_ctrl     (w_ppu_ctrl),
-        .i_ppu_mask     (w_ppu_mask),
-        .i_ppu_scroll_x (w_ppu_scroll_x),
-        .i_ppu_scroll_y (w_ppu_scroll_y),
-        .i_ppu_addr_hi  (w_ppu_addr_hi),
-        .i_ppu_addr_lo  (w_ppu_addr_lo),
-        .i_ppu_data_out (w_ppu_data_out),
-        .i_ppu_data_wr  (w_ppu_data_wr),
-        .o_hsync        (w_vga_hsync),
-        .o_vsync        (w_vga_vsync),
-        .o_r            (w_vga_r),
-        .o_g            (w_vga_g),
-        .o_b            (w_vga_b),
-        .o_ppu_vblank   (w_ppu_vblank)
-    );
+    nes_vga_bg_test u_nes_vga_bg_test
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_pix_clk          ( w_cpu_clk         ), // Using CPU clock for pixel timing in this test module, since it doesn't need to run at full VGA rates.
+        .i_rstn             ( w_cpu_rstn        ), // Global reset signal (active low)
+        //-----------------------------------------//------------------------------------
+        // PPU register interface                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_ppu_ctrl         ( w_ppu_ctrl        ), // [ 8] PPU control register (latched on writes to $2000)
+        .i_ppu_mask         ( w_ppu_mask        ), // [ 8] PPU mask register (latched on writes to $2001)
+        .i_ppu_scroll_x     ( w_ppu_scroll_x    ), // [ 8] PPU scroll X register (latched on writes to $2005, first write)
+        .i_ppu_scroll_y     ( w_ppu_scroll_y    ), // [ 8] PPU scroll Y register (latched on writes to $2005, second write)
+        .i_ppu_addr_hi      ( w_ppu_addr_hi     ), // [ 8] PPU address high byte (latched on writes to $2006, first write)
+        .i_ppu_addr_lo      ( w_ppu_addr_lo     ), // [ 8] PPU address low byte (latched on writes to $2006, second write)
+        .i_ppu_data_out     ( w_ppu_data_out    ), // [ 8] PPU data bus output (from CPU writes to $2007)
+        .i_ppu_data_wr      ( w_ppu_data_wr     ), // [ 1] PPU data write strobe (active high on CPU writes to $2007)
+        //-----------------------------------------//------------------------------------
+        // VGA output signals                      // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_hsync            ( w_vga_hsync       ), // [ 1] VGA horizontal sync (active high)
+        .o_vsync            ( w_vga_vsync       ), // [ 1] VGA vertical sync (active high)
+        .o_r                ( w_vga_r           ), // [ 1] VGA red signal (active high)
+        .o_g                ( w_vga_g           ), // [ 1] VGA green signal (active high)
+        .o_b                ( w_vga_b           ), // [ 1] VGA blue signal (active high)
+        .o_ppu_vblank       ( w_ppu_vblank      ));// [ 1] PPU vertical blank signal (active high)
 
-endmodule
+endmodule : fpga_top_nes

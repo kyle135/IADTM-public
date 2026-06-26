@@ -262,6 +262,9 @@ module mos_6502_alu
     assign o_n = o_y[D-1];
     assign o_z = (o_y == '0);
 
+    // Sink unread library carry-outs to silence UNUSED lint (no functional effect)
+    wire w_unused = &{1'b0, w_inc_co, w_dec_co};
+
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------

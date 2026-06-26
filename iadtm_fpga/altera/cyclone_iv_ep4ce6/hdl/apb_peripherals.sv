@@ -50,19 +50,12 @@ module apb_peripherals
     output wire            o_vga_r,             // VGA red pin
     output wire            o_vga_g,             // VGA green pin
     output wire            o_vga_b,             // VGA blue pin
-    output wire            o_sd_clk,            // SDRAM clock pin
-    output wire            o_sd_cke,            // SDRAM CKE pin
-    output wire            o_sd_cs_n,           // SDRAM CS# pin
-    output wire            o_sd_ras_n,          // SDRAM RAS# pin
-    output wire            o_sd_cas_n,          // SDRAM CAS# pin
-    output wire            o_sd_we_n,           // SDRAM WE# pin
-    output wire            o_sd_ldqm,           // SDRAM LDQM pin
-    output wire            o_sd_udqm,           // SDRAM UDQM pin
-    output wire [1:0]      o_sd_bs,             // SDRAM BA[1:0] pins
-    output wire [11:0]     o_sd_a,              // SDRAM A[11:0] pins
-    inout  wire [15:0]     io_sd_dq,            // SDRAM DQ[15:0] pins
     output wire [2:0]      o_irq                // {i2c1, i2c0, ps2} IRQ outputs
 );
+    // NOTE: The on-board SDRAM is no longer an APB peripheral. It now backs the
+    // flat 6502 user-RAM window ($0300..$BFFF) and is driven directly from
+    // fpga_top via sdram_ram_adapter + sdram_hy57v641620_controller. APB slot 5
+    // (formerly apb_sdram) is therefore unused and tied off below.
 
     //-----------------------------------------------------------------------------------
     //  Local parameters
@@ -104,10 +97,13 @@ module apb_peripherals
     assign o_apb_prdata  = w_s_prdata[w_apb_slv_idx];
     assign o_apb_pslverr = w_s_pslverr[w_apb_slv_idx];
 
+    assign w_s_pready[5]  = 1'b1;                       // slot 5 unused (was apb_sdram)
     assign w_s_pready[6]  = 1'b1;
     assign w_s_pready[7]  = 1'b1;
+    assign w_s_prdata[5]  = D'(32'd0);
     assign w_s_prdata[6]  = D'(32'd0);
     assign w_s_prdata[7]  = D'(32'd0);
+    assign w_s_pslverr[5] = w_apb_pselx[5] & i_apb_penable;
     assign w_s_pslverr[6] = w_apb_pselx[6] & i_apb_penable;
     assign w_s_pslverr[7] = w_apb_pselx[7] & i_apb_penable;
 
@@ -115,6 +111,11 @@ module apb_peripherals
     assign o_vga_g = w_vga_g10[9];
     assign o_vga_b = w_vga_b10[9];
     assign o_irq   = {w_i2c1_irq, w_i2c0_irq, w_ps2_irq};
+
+    // Unused signal bits: only paddr[8:0] is decoded (slot + per-slave offset),
+    // and only bit [9] (the MSB) of each 10-bit VGA channel drives the 1-bit pin.
+    wire w_unused = &{1'b0, i_apb_paddr[31:24],
+                      w_vga_r10[8:0], w_vga_g10[8:0], w_vga_b10[8:0]};
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -300,48 +301,8 @@ module apb_peripherals
         .io_sda     ( t_i2c1_sda        ), // [ 1] I2C data line
         .o_irq      ( w_i2c1_irq        ));// [ 1] I2C interrupt
 
-    apb_sdram
-    #(  //---------------------------------//--------------------------------------------
-        // Parameters                      // Descriptions
-        //---------------------------------//--------------------------------------------
-        .CLK_HZ     ( 25_000_000        ), // [32] Clock frequency in Hz
-        .D          ( D                 ), // [32] Data width
-        .A          ( 8                 ), // [ 8] Address width
-        .O          ( 8                 ), // [ 8] Output width
-        .I          ( 5                 )) // [ 5] Input width
-    u_apb_sdram                            //--------------------------------------------
-    (   //---------------------------------//--------------------------------------------
-        // Global signals                  // Size & Descriptions
-        //---------------------------------//--------------------------------------------
-        .i_pclk     ( i_clk             ), // [ 1] Peripheral clock
-        .i_presetn  ( i_rstn            ), // [ 1] Active-low asynchronous reset
-        //---------------------------------//--------------------------------------------
-        // APB slave interface             // Size & Descriptions
-        //---------------------------------//--------------------------------------------
-        .i_paddr    ( {2'b00, i_apb_paddr[5:0]} ),
-        .i_pprot    ( 3'b000            ), // [ 3] APB protection (not used, tied to 0)
-        .i_pselx    ( w_apb_pselx       ), // [ 8] APB slave select (one-hot encoded)
-        .i_penable  ( i_apb_penable     ), // [ 1] APB enable
-        .i_pwrite   ( i_apb_pwrite      ), // [ 1] APB write enable 
-        .i_pwdata   ( i_apb_pwdata      ), // [32] APB write data
-        .i_pstrb    ( 4'hF              ), // [ 4] APB write strobe (tied to all 1's since peripheral registers are word-aligned)
-        .o_pready   ( w_s_pready[5]     ), // [ 1] APB ready
-        .o_prdata   ( w_s_prdata[5]     ), // [32] APB read data
-        .o_pslverr  ( w_s_pslverr[5]    ), // [ 1] APB error
-        //---------------------------------//--------------------------------------------
-        // SDRAM interface                 // Size & Descriptions
-        //---------------------------------//--------------------------------------------
-        .o_sd_clk   ( o_sd_clk          ), // [ 1] SDRAM clock pin
-        .o_sd_cke   ( o_sd_cke          ), // [ 1] SDRAM clock enable pin
-        .o_sd_cs_n  ( o_sd_cs_n         ), // [ 1] SDRAM chip select pin
-        .o_sd_ras_n ( o_sd_ras_n        ), // [ 1] SDRAM row address strobe pin
-        .o_sd_cas_n ( o_sd_cas_n        ), // [ 1] SDRAM column address strobe pin
-        .o_sd_we_n  ( o_sd_we_n         ), // [ 1] SDRAM write enable pin
-        .o_sd_ldqm  ( o_sd_ldqm         ), // [ 1] SDRAM lower byte data mask pin
-        .o_sd_udqm  ( o_sd_udqm         ), // [ 1] SDRAM upper byte data mask pin
-        .o_sd_bs    ( o_sd_bs           ), // [ 2] SDRAM bank select pins
-        .o_sd_a     ( o_sd_a            ), // [12] SDRAM address pins
-        .io_sd_dq   ( io_sd_dq          ));// [16] SDRAM data pins (bidirectional)
+    // APB slot 5 (formerly apb_sdram) is intentionally absent: the SDRAM is now a
+    // flat 6502 RAM window owned by fpga_top. The slot is tied off above.
 
 endmodule : apb_peripherals
 `default_nettype wire

@@ -273,12 +273,4 @@ and regenerate as needed.
 - USB-Blaster Linux permissions discussion:
 	- https://community.intel.com/t5/Intel-Quartus-Prime-Software/Quartus-II-JTAG-Server-Error-Code-89/td-p/162221
 
-## NES Bring-Up Docs
 
-- [doc/NES_TEST_ROMS_AND_PLAN.md](doc/NES_TEST_ROMS_AND_PLAN.md)
-- [doc/NES_BRINGUP_CHECKLIST.md](doc/NES_BRINGUP_CHECKLIST.md)
-- [doc/NES_PPU_PHASE1_PLAN.md](doc/NES_PPU_PHASE1_PLAN.md)
-- [doc/NES_UNDERGRAD_LESSON.md](doc/NES_UNDERGRAD_LESSON.md)
-- [doc/NES_CPU_MAP_UNDERGRAD_WALKTHROUGH.md](doc/NES_CPU_MAP_UNDERGRAD_WALKTHROUGH.md)
-- [doc/NES_BACKGROUND_PIPELINE_ACADEMIC_NOTES.md](doc/NES_BACKGROUND_PIPELINE_ACADEMIC_NOTES.md)
-- [doc/NES_RTL_SIGNAL_FLOW_DIAGRAMS.md](doc/NES_RTL_SIGNAL_FLOW_DIAGRAMS.md)

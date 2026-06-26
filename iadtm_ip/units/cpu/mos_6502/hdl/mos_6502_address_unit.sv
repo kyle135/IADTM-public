@@ -52,6 +52,12 @@ module mos_6502_address_unit
     // Local nets
     //-----------------------------------------------------------------------------------
     logic w_use_indexed_eff;            // High during execute/read/writeback phases
+    logic w_unused;                     // Sink for unused input ports
+
+    //-----------------------------------------------------------------------------------
+    // Sink unused input ports to silence UNUSED lint (no functional effect)
+    //-----------------------------------------------------------------------------------
+    assign w_unused = &{1'b0, i_a, i_sp};
 
     //-----------------------------------------------------------------------------------
     // Base effective address

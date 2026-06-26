@@ -24,6 +24,7 @@ FPGA_VERILATOR_SRCS := $(shell find \
 	$(IADTM_IP_DIRECTORY)/units/display \
 	$(IADTM_IP_DIRECTORY)/units/math \
 	$(IADTM_IP_DIRECTORY)/units/peripheral \
+	$(IADTM_IP_DIRECTORY)/units/memory \
 	-type f -path '*/hdl/*.sv' | sort; \
 	echo $(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6/hvl/fpga_top_tb.sv)
 FPGA_VERILATOR_HDL_SRCS := $(filter-out %/hvl/%,$(FPGA_VERILATOR_SRCS))

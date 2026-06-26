@@ -56,6 +56,10 @@ module mos_6502_program_counter
     // PC next-value computation
     //-----------------------------------------------------------------------------------
     logic [A-1:0] w_pc_next;                    // Computed next PC value
+    logic         w_unused;                     // Sink for unused input ports
+
+    // Sink unused input ports to silence UNUSED lint (no functional effect)
+    assign w_unused = &{1'b0, i_is_rts, i_next_pc};
 
     always_comb begin : PC_NEXT_COMPUTE
         // Default: increment PC by 1

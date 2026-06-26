@@ -141,4 +141,10 @@ module ahb_to_apb_bridge #(
     assign PADDR   = r_paddr;
     assign PWDATA  = r_pwdata;
 
+    //==========================================================================
+    // Unused inputs: only HTRANS[1] qualifies a transfer; HSIZE is a pass-through
+    // that is not used here, and PSLVERR is logged-not-forwarded (HRESP omitted).
+    //==========================================================================
+    wire unused = &{1'b0, HTRANS[0], HSIZE, PSLVERR};
+
 endmodule

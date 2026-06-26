@@ -64,7 +64,6 @@ module uart_transmitter
     //-----------------------------------------------------------------------------------
     reg         tx_clk_r;                           // Transmit clock signal
     wire        clk_positive_edge_detect;           // Receive clock edge detect signal
-    wire        clk_negative_edge_detect;           // Receive clock edge detect signal
     wire        enable_tx;                          // Enable transmit
     reg         enable_posi;                        // Enable Parallel to serial conversion
     state_t     state_c;                            // Next state
@@ -73,12 +72,15 @@ module uart_transmitter
     reg         stop_count_r;                       // Stop bit counter
     wire        parallel_in_ready;                  // Parallel input data ready
     wire        serial_out;
+    wire        w_unused_inputs;                    // Sink for unused config inputs
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic and Contiunous Assignments
     //-----------------------------------------------------------------------------------
     assign clk_positive_edge_detect = tx_clk & ~tx_clk_r; // Rising edge detect
-    assign clk_negative_edge_detect = ~tx_clk & tx_clk_r; // Falling edge detect
+
+    // Sink unused configuration inputs (oversampling_mode / baud_rate).
+    assign w_unused_inputs = &{1'b0, oversampling_mode, baud_rate};
 
     // REWORK #1: advance on the tx_clk edge once started (do not require `transmit`
     // to stay high through the frame). IDLE entry below still gates on `transmit`.
@@ -150,7 +152,7 @@ module uart_transmitter
         if (~rstn) begin
             tx_clk_r <= 1'b0;
             data_count_r <= 3'b0;
-            stop_count_r <= 3'b0;
+            stop_count_r <= 1'b0;
             state_r <= IDLE;
 
         end
@@ -196,7 +198,9 @@ module uart_transmitter
         // Serialized Data                         // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------
         .serial_out_ready  ( enable_posi        ), // [I][1] Parallel data is ready
+        /* verilator lint_off PINCONNECTEMPTY */
         .serial_out_valid  (                    ), // [O][1] Parallel data is valid
+        /* verilator lint_on PINCONNECTEMPTY */
         .serial_out        ( serial_out         ));// [O][I] Parallel data
 
 endmodule : uart_transmitter

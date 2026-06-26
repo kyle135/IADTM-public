@@ -99,9 +99,9 @@ module vga_controller
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_fb_in_bounds   = (w_h_count < MAX_W) && (w_v_count < MAX_H);
+    assign w_fb_in_bounds   = (w_h_count < 11'(MAX_W)) && (w_v_count < 11'(MAX_H));
     assign w_fb_fetch_en    = w_active_video && w_fb_in_bounds;
-    assign c_fb_rd_addr_calc = (w_v_count * MAX_W) + w_h_count;
+    assign c_fb_rd_addr_calc = FB_ADDR_W'((w_v_count * MAX_W) + 32'(w_h_count));
     assign w_fb_rd_addr      = w_fb_fetch_en ? c_fb_rd_addr_calc : '0;
 
     assign o_coord_x = USE_FRAMEBUFFER ? r_coord_x_d
@@ -128,6 +128,10 @@ module vga_controller
     assign o_vga_sync  = o_hsync & o_vsync;
     assign o_vga_blank = USE_FRAMEBUFFER ? r_active_video_d : w_active_video;
     assign o_vga_clock = i_clk;
+
+    // Sink signals unused in some configurations (blanking taps, FB read data
+    // when USE_FRAMEBUFFER=0) to keep lint clean without altering behavior.
+    wire w_unused_vga = &{1'b0, w_h_blank, w_v_blank, w_fb_rd_data};
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
