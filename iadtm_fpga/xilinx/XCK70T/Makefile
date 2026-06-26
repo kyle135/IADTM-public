@@ -1,6 +1,6 @@
 PROJECT := XCK70T
 PROJECT_FILE := $(PROJECT).xpr
-VIVADO ?= /NAS/tools/Xilinx/Vivado/2023.2/bin/vivado
+VIVADO ?= $(firstword $(wildcard /NAS/tools/xilinx/Vivado/2023.2/bin/vivado) $(wildcard /NAS/tools/Xilinx/Vivado/2023.2/bin/vivado))
 VIVADO_BATCH := $(VIVADO) -mode batch -nojournal -nolog -notrace -source build.tcl
 
 .PHONY: all build synth pnr bit sta clean help

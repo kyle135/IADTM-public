@@ -19,7 +19,7 @@ continue_on_error=1
 limit=""
 log_root="$root_dir/.orfs-run-logs"
 jobs=1
-orfs_root="${ORFS_ROOT:-/NAS/tools/openroad/OpenROAD-flow-scripts}"
+orfs_root="${ORFS_ROOT:-${OPENROAD_HOME:-/NAS/tools/openroad}/OpenROAD-flow-scripts}"
 platform="${ORFS_PLATFORM:-sky130hd}"
 per_unit_timeout="${ORFS_SURVEY_TIMEOUT:-600}"   # seconds; 0 = no timeout
 forced_target=""
@@ -50,7 +50,7 @@ Options:
   --limit <N>              Run only the first N discovered units
   -j, --jobs <N>           Number of units to run in parallel (default: 1)
   --platform <name>        ORFS_PLATFORM override (default: sky130hd)
-  --orfs-root <path>        ORFS_ROOT override (default: /NAS/tools/openroad/OpenROAD-flow-scripts)
+    --orfs-root <path>       ORFS_ROOT override (default: ${OPENROAD_HOME:-/NAS/tools/openroad}/OpenROAD-flow-scripts)
   --timeout <seconds>      Per-unit synthesis timeout; 0 = unlimited
                              (default: 600)
   --stop-on-error          Stop after first failing unit

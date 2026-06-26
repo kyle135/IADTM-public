@@ -23,7 +23,9 @@ space := $(empty) $(empty)
 # Xilinx Tools
 #----------------------------------------------------------------------------------------
 export XILINX_VERSION     := 2023.2
-export XILINX_HOME        := /NAS/tools/Xilinx
+XILINX_HOME_CANDIDATES    := /NAS/tools/xilinx /NAS/tools/Xilinx
+XILINX_HOME_FOUND         := $(firstword $(foreach _d,$(XILINX_HOME_CANDIDATES),$(if $(wildcard $(_d)),$(_d))))
+export XILINX_HOME        := $(if $(XILINX_HOME_FOUND),$(XILINX_HOME_FOUND),/NAS/tools/xilinx)
 export XILINX_VIVADO_HOME := $(XILINX_HOME)/Vivado/$(XILINX_VERSION)
 export XILINX_VIVADO_BIN  := $(XILINX_VIVADO_HOME)/bin
 export PATH               := $(PATH):$(XILINX_VIVADO_BIN)
@@ -194,7 +196,13 @@ export VVP      := $(shell which vvp     2>/dev/null)
 #----------------------------------------------------------------------------------------
 # Verilator Tools
 #----------------------------------------------------------------------------------------
-export VERILATOR := $(shell which verilator 2>/dev/null)
+VERILATOR_HOME ?= /NAS/tools/verilator/5.048
+SV2V_HOME      ?= /NAS/tools/sv2v-linux
+SURFER_HOME    ?= /NAS/tools/surfer
+
+export VERILATOR := $(firstword $(wildcard $(VERILATOR_HOME)/bin/verilator) $(shell which verilator 2>/dev/null))
+export SV2V      := $(firstword $(wildcard $(SV2V_HOME)/sv2v) $(shell which sv2v 2>/dev/null))
+export SURFER    := $(firstword $(wildcard $(SURFER_HOME)/bin/surfer) $(shell which surfer 2>/dev/null))
 export GDB       := $(shell which gdb 2>/dev/null)
 
 # Optional UVM source tree for Verilator flows.
@@ -252,7 +260,9 @@ VERILATOR_UVM_QUESTA_FALLBACK_UNITS ?= logical unary
 # ORFS's env.sh also prepends dependencies/bin/yosys (for python3.11), and
 # that one wins `which yosys` but lacks slang — so we probe the install path
 # explicitly rather than relying on PATH ordering.
-ORFS_ROOT ?=  /NAS/tools/openroad
+OPENSOURCE_HOME ?= /NAS/tools/opensource
+OPENROAD_HOME   ?= /NAS/tools/openroad
+ORFS_ROOT       ?= $(OPENROAD_HOME)
 export OPENROAD := $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad)
 OPENSTA := $(firstword $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/sta) $(shell which sta 2>/dev/null))
 _ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
@@ -741,13 +751,13 @@ verilator_uvm_smoke_stable:
 #
 # Override ORFS_PLATFORM to retarget:
 #   sky130hd, nangate45, asap7, gf180, ihp-sg13g2
-ORFS_ROOT         ?= /NAS/tools/openroad/OpenROAD-flow-scripts
+ORFS_ROOT         ?= $(OPENROAD_HOME)/OpenROAD-flow-scripts
 # Support both common ORFS layouts:
 # 1) /NAS/tools/openroad/OpenROAD-flow-scripts/flow/platforms
 # 2) /NAS/tools/openroad/flow/platforms
 ifeq ($(wildcard $(ORFS_ROOT)/flow/platforms),)
-ifneq ($(wildcard /NAS/tools/openroad/flow/platforms),)
-ORFS_ROOT := /NAS/tools/openroad
+ifneq ($(wildcard $(OPENROAD_HOME)/flow/platforms),)
+ORFS_ROOT := $(OPENROAD_HOME)
 endif
 endif
 ORFS_PLATFORM     ?= sky130hd

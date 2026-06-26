@@ -525,6 +525,46 @@ columns).
 
 ### 8.3 How to Run
 
+#### Software Tools Installation
+
+Install the required host tools before running this flow.
+
+```bash
+# Ubuntu / Debian
+sudo apt-get update
+sudo apt-get install -y make python3 iverilog sdcc
+
+# If this flow uses Xilinx simulators (xvlog/xelab/xsim), add Vivado 2023.2:
+export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
+```
+
+Check tool availability:
+
+```bash
+make --version
+python3 --version
+iverilog -V
+sdcc --version
+xvlog -version || true
+xelab --version || true
+xsim --version || true
+```
+# Ubuntu / Debian
+sudo apt-get update
+sudo apt-get install -y make python3 iverilog sdcc
+```
+
+Check tool availability:
+
+```bash
+make --version
+python3 --version
+iverilog -V
+sdcc --version
+sdasz80 --help
+makebin --help
+```
+
 ```bash
 cd iadtm_ip/units/cpu/z80
 make iverilog_all     # Icarus Verilog directed HVL regression
