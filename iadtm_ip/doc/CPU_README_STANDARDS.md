@@ -6,19 +6,21 @@ This document defines de-facto required sections for CPU documentation under `ia
 
 Required (must comply):
 
-- All CPU README files under `iadtm_ip/units/cpu/**/README.md`, including:
+- All CPU README files under `iadtm_ip/units/cpu/**/README.md`.
 
-- Top-level CPU README files:
+Special rule for software toolchain documentation:
+
+- Top-level CPU README files must contain compiler-chain install and availability guidance:
 	- `iadtm_ip/units/cpu/mips32_1/README.md`
 	- `iadtm_ip/units/cpu/mips32_1x2/README.md`
 	- `iadtm_ip/units/cpu/mos_6502/README.md`
 	- `iadtm_ip/units/cpu/z80/README.md`
 
-- Submodule CPU README files (for example `.../instruction_memory/README.md`, `.../coprocessor_0/README.md`, `.../sw/README.md`).
+- Submodule CPU README files (for example `.../instruction_memory/README.md`, `.../coprocessor_0/README.md`, `.../sw/README.md`) must not duplicate install/availability sections.
 
 ## De-Facto Required Section: Software Tools Installation
 
-Every CPU README shall include a **Software Tools Installation** subsection under:
+Only top-level CPU README files shall include a **Software Tools Installation** subsection under:
 
 - `## 8. Verification`
 - `### 8.3 How to Run`
@@ -32,7 +34,7 @@ Required content for that subsection:
 
 ## Minimum Pattern
 
-Use this structure in each CPU README:
+Use this structure in each top-level CPU README:
 
 ```markdown
 ### 8.3 How to Run
@@ -49,8 +51,10 @@ Use this structure in each CPU README:
 ## Notes
 
 - Keep installation steps specific to the CPU flow (for example Vivado vs Icarus vs SDCC).
+- Keep installation steps specific to the CPU's software compiler chain and runtime tooling.
 - Keep commands copy/paste ready.
 - If multiple host OSes are supported, include one primary path and clearly label alternatives.
+- In submodule README files, replace duplicated installation text with a short reference to the top-level CPU README when needed.
 
 ## Baseline Scan (2026-06-26)
 
@@ -63,4 +67,4 @@ Top-level CPU README compliance:
 
 Submodule README compliance:
 
-- compliant for all current CPU submodule README files.
+- compliant for all current CPU submodule README files (no duplicated software install/availability sections).

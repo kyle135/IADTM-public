@@ -919,31 +919,20 @@ workloads (one named program per row; status currently gated by the compile bloc
 
 #### Software Tools Installation
 
-Install the required host tools before running this flow.
+Install the MOS 6502 verification/build toolchain used by this flow.
 
 ```bash
-# Ubuntu / Debian
-sudo apt-get update
-sudo apt-get install -y make python3 iverilog sdcc
-
-# If this flow uses Xilinx simulators (xvlog/xelab/xsim), add Vivado 2023.2:
-export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
-```
-
-Check tool availability:
-
-```bash
-make --version
-python3 --version
-iverilog -V
-sdcc --version
-xvlog -version || true
-xelab --version || true
-xsim --version || true
-```
 # Ubuntu / Debian
 sudo apt-get update
 sudo apt-get install -y make python3 iverilog
+```
+
+Software build/regression scripts for this CPU are in `sw/`:
+
+```bash
+cd iadtm_ip/units/cpu/mos_6502/sw
+python3 run_regression.py --no-compile
+python3 run_regression.py lda_imm adc_abs
 ```
 
 Check tool availability:

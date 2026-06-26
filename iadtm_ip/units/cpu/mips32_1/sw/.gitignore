@@ -1,0 +1,6 @@
+out/
+*.bin
+*.elf
+*.hex
+*.map
+*.o

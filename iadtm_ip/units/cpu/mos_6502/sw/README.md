@@ -72,39 +72,3 @@ Notes:
 
 The current CPU skeleton does not yet use a real 6502 reset-vector fetch flow, so the ROM image is shaped to the current smoke-test expectations rather than a fully compliant 6502 cartridge layout.
 
-## Software Tools Installation
-
-Install the required host tools before running this flow.
-
-```bash
-# Ubuntu / Debian
-sudo apt-get update
-sudo apt-get install -y make python3 iverilog sdcc
-
-# If this flow uses Xilinx simulators (xvlog/xelab/xsim), add Vivado 2023.2:
-export PATH=/NAS/tools/xilinx/Vivado/2023.2/bin:$PATH
-```
-
-Check tool availability:
-
-```bash
-make --version
-python3 --version
-iverilog -V
-sdcc --version
-xvlog -version || true
-xelab --version || true
-xsim --version || true
-```
-# Ubuntu / Debian
-sudo apt-get update
-sudo apt-get install -y make python3 iverilog
-```
-
-Check tool availability:
-
-```bash
-make --version
-python3 --version
-iverilog -V
-```

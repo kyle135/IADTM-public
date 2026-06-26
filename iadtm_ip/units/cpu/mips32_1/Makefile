@@ -83,16 +83,8 @@ verilator_all: verilator_compile_for_simulation
 
 # Compile MIPS Code
 compile_c_code:
-	mips-linux-gnu-gcc \
-		-g \
-		-c \
-		sw/program.S \
-		-o program.o
-	# Extract only .text (instructions) into a flat binary
-	mips-linux-gnu-objcopy -j .text -O binary program.o program.bin
-	# Emit 32-bit instruction words in hex, one per line
-	hexdump -v -e '1/4 "%08x\n"' program.bin > sw/program.hex
-	@echo "program.hex ready (raw machine code)"
+	$(MAKE) -C sw all
+	@echo "[mips32_1] sw/program.hex ready"
 
 # Convenience target to just ensure hex exists
 program.hex: compile_c_code
