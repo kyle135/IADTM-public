@@ -55,11 +55,15 @@ NES_ROM ?=
 NES_ROM_GEN := sw/nes_tools/nes_nrom_to_svh.py
 NES_ROM_OUT := hdl/nes_prg_rom_data.svh
 NES_ROM_MANIFEST := sw/out/nes_rom_manifest.txt
+NES_SRC ?=
+NES_SRC_OUT ?= sw/out/compiled.nes
+NES_HELLO_SRC := sw/nes_examples/hello_nes.c
+NES_HELLO_ROM := sw/out/hello_nes.nes
 
 .PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_rom nes_ci
+	nes_build nes_from_src nes_hello nes_rom nes_ci
 
 all: quartus_all
 
@@ -139,6 +143,21 @@ verilator_all: .verilator.simulate.timestamp
 
 verilator_smoke: verilator_lint verilator_sim
 
+nes_build:
+	@if [[ -z "$(NES_SRC)" ]]; then \
+		echo "ERROR: set NES_SRC=/path/to/program.c or /path/to/program.s"; \
+		exit 2; \
+	fi
+	@mkdir -p "$(dir $(NES_SRC_OUT))"
+	cl65 -t nes -O -o "$(NES_SRC_OUT)" "$(NES_SRC)"
+	@echo "Built NES ROM: $(NES_SRC_OUT)"
+
+nes_from_src: nes_build
+	$(MAKE) nes_rom NES_ROM="$(abspath $(NES_SRC_OUT))"
+
+nes_hello:
+	$(MAKE) nes_from_src NES_SRC="$(NES_HELLO_SRC)" NES_SRC_OUT="$(NES_HELLO_ROM)"
+
 nes_rom:
 	@if [[ -z "$(NES_ROM)" ]]; then \
 		echo "ERROR: set NES_ROM=/path/to/rom.nes"; \
@@ -188,9 +207,14 @@ help:
 	  '  make verilator_sim    - compile and run Verilator simulation' \
 	  '  make verilator_vcd    - run Verilator simulation and dump VCD (top_tb.vcd)' \
 	  '  make verilator_smoke  - lint then compile+run simulation' \
+	  '  make nes_build NES_SRC=/path/to/src.[c|s] [NES_SRC_OUT=sw/out/compiled.nes] - build NES ROM with cc65' \
+	  '  make nes_from_src NES_SRC=/path/to/src.[c|s] - build NES ROM then generate hdl/nes_prg_rom_data.svh' \
+	  '  make nes_hello        - build sw/nes_examples/hello_nes.c and generate hdl/nes_prg_rom_data.svh' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
 	  '  make nes_ci NES_ROM=/path/to/rom.nes - nes_rom + quartus map/fit/asm/sta + manifest checks' \
 	  '  make clean            - remove Quartus and Verilator artifacts' \
 	  '' \
 	  'Variables:' \
-	  '  QUARTUS=/path/to/quartus/bin'
+	  '  QUARTUS=/path/to/quartus/bin' \
+	  '  NES_SRC=/path/to/src.[c|s]' \
+	  '  NES_SRC_OUT=sw/out/compiled.nes'
