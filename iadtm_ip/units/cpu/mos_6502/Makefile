@@ -33,11 +33,13 @@ VERILATOR_INC_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
 VERILATOR_BIN := $(shell command -v verilator 2>/dev/null)
 VERILATOR_HAS_BINARY := $(shell [ -n "$(VERILATOR_BIN)" ] && $(VERILATOR_BIN) --help 2>&1 | grep -q -- --binary && echo 1 || echo 0)
 
-.PHONY: help clean compile_sw iverilog_compile_for_simulation iverilog_all verilator_compile_for_simulation verilator_all orfs_synth sta_openroad
+.PHONY: help clean compile_sw iverilog_syntax_hdl iverilog_null_compile iverilog_compile_for_simulation iverilog_all verilator_compile_for_simulation verilator_all orfs_synth sta_openroad
 
 help:
 	@echo "Targets:"
 	@echo "  compile_sw                      - Build ROM/software artifacts in sw/"
+	@echo "  iverilog_syntax_hdl            - HDL-only syntax check (includes fixed-point deps)"
+	@echo "  iverilog_null_compile          - Alias for HDL-only syntax check"
 	@echo "  iverilog_compile_for_simulation - Compile mos_6502_tb with Icarus"
 	@echo "  iverilog_all                    - Compile + run mos_6502_tb"
 	@echo "  verilator_compile_for_simulation - Compile mos_6502_tb with Verilator"
@@ -48,6 +50,11 @@ help:
 
 compile_sw:
 	$(MAKE) -C sw rom
+
+iverilog_syntax_hdl:
+	iverilog -g2012 -t null $(VERILOG_HDL_FILES)
+
+iverilog_null_compile: iverilog_syntax_hdl
 
 iverilog_compile_for_simulation:
 	iverilog -g2012 -o $(IVERILOG_OUT) $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES)
