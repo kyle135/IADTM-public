@@ -59,14 +59,14 @@ module uart_receiver
     //-----------------------------------------------------------------------------------
     wire        parallel_out_ready;                 // Parallel output ready signal
     wire        parallel_out_valid;                 // Parallel output valid signal
-    wire        parallel_out;                       // Parallel output data
+    wire [D-1:0] parallel_out;                      // Parallel output data
     wire        clk_positive_edge_detect;           // Receive clock edge detect signal
     wire        clk_negative_edge_detect;           // Receive clock edge detect signal
     wire        enable_rx;                          // Enable receive
     wire        enable_sipo;                        // Enable Serial to Parallel conversion
     state_t     state_c;                            // Current state
     state_t     state_r;                            // Next state
-    reg         data_count_r;                       // Data bit counter
+    reg  [2:0]  data_count_r;                       // Data bit counter
     reg         stop_count_r;                       // Stop bit counter
     reg         rx_clk_r;                           // Registered Receive clock 
     wire        serial_in_ready;                    // Serial input ready signal

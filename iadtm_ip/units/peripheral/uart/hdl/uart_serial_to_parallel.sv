@@ -22,7 +22,7 @@ module uart_serial_to_parallel
     //--------------------------------------//-------------------------------------------
     input  wire         parallel_out_ready, // 
     output reg          parallel_out_valid, // 
-    output reg          parallel_out        // 
+    output reg [D-1:0]  parallel_out        // 
 );
 
 
