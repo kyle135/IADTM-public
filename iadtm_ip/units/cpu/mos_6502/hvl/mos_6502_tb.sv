@@ -90,14 +90,17 @@ module mos_6502_tb;
         for (i = 0; i < 65536; i = i + 1)
             mem[i] = 8'hEA; // NOP fill
 
-        // Program at reset vector location.
-        // FFFC: A9 42   ; LDA #$42
-        // FFFE: 8D FF 00; STA $00FF
-        mem[16'hFFFC] = 8'hA9;
-        mem[16'hFFFD] = 8'h42;
-        mem[16'hFFFE] = 8'h8D;
-        mem[16'hFFFF] = 8'hFF;
-        mem[16'h0000] = 8'h00;
+        // Reset vector points to program start at 0x8000.
+        // FFFC/FFFD: 00 80 ; reset vector -> 0x8000
+        // 8000: A9 42       ; LDA #$42
+        // 8002: 8D FF 00    ; STA $00FF
+        mem[16'hFFFC] = 8'h00;
+        mem[16'hFFFD] = 8'h80;
+        mem[16'h8000] = 8'hA9;
+        mem[16'h8001] = 8'h42;
+        mem[16'h8002] = 8'h8D;
+        mem[16'h8003] = 8'hFF;
+        mem[16'h8004] = 8'h00;
 
         if ($test$plusargs("DUMP")) begin
             $dumpfile("mos_6502_tb.vcd");
