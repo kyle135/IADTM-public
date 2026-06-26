@@ -34,6 +34,36 @@ That command refreshes `hdl/boot_rom_ahb.sv` from source and writes debug artifa
 
 ## NES ROM Generation
 
+The repository supports direct source compilation to iNES ROM via cc65 (`cl65`).
+`cc65`, `ca65`, and `ld65` are required on `PATH`.
+
+Build a ROM from a C or 6502 assembly source file:
+
+```bash
+make nes_build NES_SRC=/absolute/path/to/program.c
+```
+
+or
+
+```bash
+make nes_build NES_SRC=/absolute/path/to/program.s NES_SRC_OUT=sw/out/my_game.nes
+```
+
+Build from source and immediately generate FPGA PRG include data:
+
+```bash
+make nes_from_src NES_SRC=/absolute/path/to/program.c
+```
+
+Build the included minimal hello-world example:
+
+```bash
+make nes_hello
+```
+
+This compiles `sw/nes_examples/hello_nes.c` into `sw/out/hello_nes.nes`, then
+generates `hdl/nes_prg_rom_data.svh` and `sw/out/nes_rom_manifest.txt`.
+
 To feed mapper-0 homebrew/test ROMs into the EP4CE6 NES flow:
 
 ```bash

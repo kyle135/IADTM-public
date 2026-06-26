@@ -23,8 +23,6 @@ set_global_assignment -name SDC_FILE            fpga_top.sdc
 
 # ----- Source files (relative to project dir = syn/) -------------------------
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_fpga_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/apb_peripherals.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_cpu_map.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_ppu_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_joypad.sv
@@ -34,12 +32,30 @@ set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/m
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_decoder.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_control_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_register_file.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_operand_latch.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_status_register.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_alu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_address_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_branch_resolver.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_interrupt_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_bus_interface.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_add_subtract.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_shift_rotate.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/brent_kung_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/block_carry_look_ahead_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_look_ahead_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_look_ahead_generator.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_save_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_select_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_skip_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/full_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/half_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/kogge_stone_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/reduced_full_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/add/hdl/ripple_carry_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/math/fixed_point/shift_rotate/hdl/shift_rotate.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/apb/hdl/ahb_to_apb_bridge.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/apb/apb_ps2_controller/hdl/apb_ps2_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/apb/apb_vga/hdl/apb_vga.sv

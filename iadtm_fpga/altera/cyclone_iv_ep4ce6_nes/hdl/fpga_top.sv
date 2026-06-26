@@ -11,7 +11,7 @@
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
-module nes_fpga_top
+module fpga_top
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -277,4 +277,4 @@ module nes_fpga_top
         .o_b                ( w_vga_b           ), // [ 1] VGA blue signal (active high)
         .o_ppu_vblank       ( w_ppu_vblank      ));// [ 1] PPU vertical blank signal (active high)
 
-endmodule : fpga_top_nes
+endmodule : fpga_top

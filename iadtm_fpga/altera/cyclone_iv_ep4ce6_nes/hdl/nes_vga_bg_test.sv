@@ -212,9 +212,14 @@ module nes_vga_bg_test (
         if (!i_rstn) begin
             r_h <= 10'd0;
             r_v <= 10'd0;
-            for (idx = 0; idx < 8192; idx = idx + 1)
-                r_chr[idx] <= 8'h00;
+            // Quartus requires compile-time loop termination under 5000 iterations.
             for (idx = 0; idx < 4096; idx = idx + 1)
+                r_chr[idx] <= 8'h00;
+            for (idx = 4096; idx < 8192; idx = idx + 1)
+                r_chr[idx] <= 8'h00;
+            for (idx = 0; idx < 2048; idx = idx + 1)
+                r_nt[idx] <= 8'h00;
+            for (idx = 2048; idx < 4096; idx = idx + 1)
                 r_nt[idx] <= 8'h00;
             for (idx = 0; idx < 32; idx = idx + 1)
                 r_pal[idx] <= idx[7:0];
