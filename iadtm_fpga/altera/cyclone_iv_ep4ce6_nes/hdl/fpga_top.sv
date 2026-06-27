@@ -94,6 +94,14 @@ module fpga_top
     // Joypad register interface        //----------------------------- ------------------
     wire [7:0]  w_joypad1_buttons;      // Joypad 1 button states (active high for pressed)
     wire [7:0]  w_joypad2_buttons;      // Joypad 2 button states (active high for pressed)
+    wire        w_btn_a;
+    wire        w_btn_b;
+    wire        w_btn_select;
+    wire        w_btn_start;
+    wire        w_btn_up;
+    wire        w_btn_down;
+    wire        w_btn_left;
+    wire        w_btn_right;
     // VGA output signals               //-----------------------------------------------
     wire        w_vga_hsync;            // VGA horizontal sync signal (active high)
     wire        w_vga_vsync;            // VGA vertical sync signal (active high)
@@ -110,15 +118,35 @@ module fpga_top
     wire [7:0]  w_ppu_addr_lo;          // PPU address low byte (latched on writes to $2006, second write)
     wire [7:0]  w_ppu_data_out;         // PPU data bus output (from CPU writes to $2007)
     wire        w_ppu_data_wr;          // PPU data write strobe (active high on CPU writes to $2007)
+    wire [7:0]  w_ppu_data_in;          // PPU data read bus (to CPU reads from $2007)
+    wire [7:0]  w_ppu_data_underlay;    // PPU underlay read bus (palette-read buffer source)
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign w_cpu_clk  = r_cpu_clk_div;
     assign w_cpu_rstn = r_rst_n_sync[1];
-    // Map active-low pushbuttons to a minimal controller shape.
-    // ckey[0..3] -> A/B/Select/Start for player 1.
-    assign w_joypad1_buttons = {4'b0000, ~ckey[3], ~ckey[2], ~ckey[1], ~ckey[0]};
+    // Map board-visible inputs into the full 8-button NES controller shape.
+    // Buttons are active-high in the joypad block.
+    assign w_btn_a      = ~ckey[0];
+    assign w_btn_b      = ~ckey[1];
+    assign w_btn_select = ~ckey[2];
+    assign w_btn_start  = ~ckey[3];
+    assign w_btn_up     = ~ps_clock;
+    assign w_btn_down   = ~ps_data;
+    assign w_btn_left   = ~ir;
+    assign w_btn_right  = ~uart_rxd;
+
+    assign w_joypad1_buttons = {
+        w_btn_right,
+        w_btn_left,
+        w_btn_down,
+        w_btn_up,
+        w_btn_start,
+        w_btn_select,
+        w_btn_b,
+        w_btn_a
+    };
     assign w_joypad2_buttons = 8'h00;
 
     // LEDs are active-low on this board.
