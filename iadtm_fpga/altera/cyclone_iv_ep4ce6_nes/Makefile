@@ -103,7 +103,7 @@ program: $(SOF_FILE)
 
 sim: quartus_sim
 
-quartus_sim: bit
+quartus_sim:
 	@echo "Quartus 18 native simulator is not usable in this install (quartus_sim internal error)."
 	@echo "Generating simulation collateral for external simulators (ModelSim/Questa)."
 	$(QUARTUS_EDA) --read_settings_files=on --write_settings_files=off \
