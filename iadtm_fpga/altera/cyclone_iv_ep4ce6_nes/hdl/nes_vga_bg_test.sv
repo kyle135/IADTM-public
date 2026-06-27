@@ -27,6 +27,8 @@ module nes_vga_bg_test (
     input  wire [7:0] i_ppu_addr_lo,
     input  wire [7:0] i_ppu_data_out,
     input  wire       i_ppu_data_wr,
+    output logic [7:0] o_ppu_data_in,
+    output logic [7:0] o_ppu_data_underlay,
     output wire o_hsync,
     output wire o_vsync,
     output wire o_r,
@@ -90,6 +92,7 @@ module nes_vga_bg_test (
     wire w_in_nes_view;
     wire w_bg_enable;
     wire [13:0] w_ppu_addr;
+    wire [13:0] w_ppu_underlay_addr;
 
     wire [9:0] w_src_x;
     wire [9:0] w_src_y;
@@ -129,10 +132,39 @@ module nes_vga_bg_test (
     wire [7:0] w_pal_data;
     wire [2:0] w_rgb;
 
+    function automatic [4:0] f_pal_addr;
+        input [4:0] i_raw;
+        begin
+            unique case (i_raw)
+                5'h10: f_pal_addr = 5'h00;
+                5'h14: f_pal_addr = 5'h04;
+                5'h18: f_pal_addr = 5'h08;
+                5'h1C: f_pal_addr = 5'h0C;
+                default: f_pal_addr = i_raw;
+            endcase
+        end
+    endfunction
+
+    function automatic [7:0] f_ppu_read_byte;
+        input [13:0] i_addr;
+        begin
+            if (i_addr <= 14'h1FFF) begin
+                f_ppu_read_byte = r_chr[i_addr[12:0]];
+            end else if ((i_addr >= 14'h2000) && (i_addr <= 14'h3EFF)) begin
+                f_ppu_read_byte = r_nt[i_addr[11:0]];
+            end else if ((i_addr >= 14'h3F00) && (i_addr <= 14'h3FFF)) begin
+                f_ppu_read_byte = r_pal[f_pal_addr(i_addr[4:0])];
+            end else begin
+                f_ppu_read_byte = 8'h00;
+            end
+        end
+    endfunction
+
     assign w_visible = (r_h < H_VISIBLE) && (r_v < V_VISIBLE);
     assign w_vblank  = (r_v >= V_VISIBLE);
     assign w_bg_enable = i_ppu_mask[3] | i_ppu_mask[4];
     assign w_ppu_addr = {i_ppu_addr_hi[5:0], i_ppu_addr_lo};
+    assign w_ppu_underlay_addr = {2'b10, w_ppu_addr[11:0]};
 
     // Active-low VGA sync pulses.
     assign w_sync_h = ~((r_h >= (H_VISIBLE + H_FRONT)) && (r_h < (H_VISIBLE + H_FRONT + H_SYNC)));
@@ -208,6 +240,11 @@ module nes_vga_bg_test (
     assign o_b     = w_visible ? w_rgb[0] : 1'b0;
     assign o_ppu_vblank = w_vblank;
 
+    always_comb begin
+        o_ppu_data_in = f_ppu_read_byte(w_ppu_addr);
+        o_ppu_data_underlay = f_ppu_read_byte(w_ppu_underlay_addr);
+    end
+
     always_ff @(posedge i_pix_clk or negedge i_rstn) begin
         if (!i_rstn) begin
             r_h <= 10'd0;
@@ -231,8 +268,8 @@ module nes_vga_bg_test (
                     r_chr[w_ppu_addr[12:0]] <= i_ppu_data_out;
                 end else if ((w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h2FFF)) begin
                     r_nt[w_ppu_addr[11:0]] <= i_ppu_data_out;
-                end else if ((w_ppu_addr >= 14'h3F00) && (w_ppu_addr <= 14'h3F1F)) begin
-                    r_pal[w_ppu_addr[4:0]] <= i_ppu_data_out;
+                end else if ((w_ppu_addr >= 14'h3F00) && (w_ppu_addr <= 14'h3FFF)) begin
+                    r_pal[f_pal_addr(w_ppu_addr[4:0])] <= i_ppu_data_out;
                 end
             end
 
