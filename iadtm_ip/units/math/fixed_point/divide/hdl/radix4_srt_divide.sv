@@ -31,7 +31,7 @@
 //
 // Date:        2026-06-10
 //-----------------------------------------------------------------------------
-`default_nettype wire
+`default_nettype none
 module radix4_srt_divide
 #(  //-------------------------------------------//----------------------------
     // Parameters                                // Descriptions
@@ -136,4 +136,5 @@ module radix4_srt_divide
     assign quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
     assign remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
 
-endmodule
+endmodule : radix4_srt_divide
+`default_nettype wire

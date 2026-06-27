@@ -1,31 +1,67 @@
-`default_nettype wire
+//-----------------------------------------------------------------------------
+// Licensing:   It's All Digital To Me (c) 2018 by Kyle D. Gilsdorf is licensed
+//              under Creative Commons Attribution 4.0 International.
+// Company:     It's All Digital To Me
+// Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// IP Name:     non_restoring_divide
+// File:        non_restoring_divide.sv
+// Version:     1.0
+//
+// Description: Non-Restoring Division
+// Algorithm:
+// 1. Initialize the remainder to 0 and the quotient to 0.
+// 2. For each bit position from the most significant to the least significant:
+//    a. Shift the remainder left by 1 bit and bring down the next bit of the dividend.
+//    b. If the remainder is non-negative, subtract the divisor from the remainder and set the corresponding bit of the quotient to 1.
+//    c. If the remainder is negative, add the divisor to the remainder and set the corresponding bit of the quotient to 0.
+// 3. After processing all bits, if the remainder is negative, add the divisor to the remainder to obtain the final remainder.
+// 4. The quotient and remainder are now available as outputs.
+//
+// Let = N 0 0.5 (0.100) and D = 0.75 (0.110)
+//
+// r0 = N          = 0.100
+//    = 2 * r0     = 1.000
+//    = 2 * r0 - D = 1.000 - 0.110 = 0.010
+// ───────────────────────────────────────────
+// r1 = 
+//
+// ───────────────────────────────────────────
+//
+//---------------------------------------------------------------------------------------
+`default_nettype none
 module non_restoring_divide
-#(  //-------------------------------------------//----------------------------
+#(  //-------------------------------------------//--------------------------------------
     // Parameters                                // Descriptions
-    //-------------------------------------------//----------------------------
-    parameter integer   D   = 32,               // Datapath width in bits
-    parameter integer   S   = $clog2(D)         // Shift amount width
-)  (//-------------------------------------------//----------------------------
+    //-------------------------------------------//--------------------------------------
+    parameter integer   D   = 32,                // Datapath width in bits
+    parameter integer   S   = $clog2(D)          // Shift amount width
+)  (//-------------------------------------------//--------------------------------------
     // Inputs                                    // Descriptions
-    //-------------------------------------------//----------------------------
-    input  wire [D-1:0] dividend,               // Dividend (numerator)
-    input  wire [D-1:0] divisor,                // Divisor (denominator)
-    input  wire         signed_unsigned,        // 0 = unsigned, 1 = signed
-    //-------------------------------------------//----------------------------
+    //-------------------------------------------//--------------------------------------
+    input  wire [D-1:0] dividend,                // Dividend (numerator)
+    input  wire [D-1:0] divisor,                 // Divisor (denominator)
+    input  wire         signed_unsigned,         // 0 = unsigned, 1 = signed
+    //-------------------------------------------//--------------------------------------
     // Outputs                                   // Descriptions
-    //-------------------------------------------//----------------------------
-    output wire [D-1:0] quotient,               // Quotient
-    output wire [D-1:0] remainder               // Remainder
+    //-------------------------------------------//--------------------------------------
+    output wire [D-1:0] quotient,                // Quotient
+    output wire [D-1:0] remainder                // Remainder
 );
 
-    wire [D-1:0] abs_dividend;
-    wire [D-1:0] abs_divisor;
-    logic [D-1:0] u_quotient;
-    logic [D-1:0] u_remainder;
-    wire         dividend_sign;
-    wire         divisor_sign;
-    wire         quotient_sign;
+    //-----------------------------------------------------------------------------------
+    // Internal signals
+    //-----------------------------------------------------------------------------------
+    wire  [D-1:0] abs_dividend;                 // Absolute value of the dividend
+    wire  [D-1:0] abs_divisor;                  // Absolute value of the divisor
+    logic [D-1:0] u_quotient;                   // Un-signed quotient
+    logic [D-1:0] u_remainder;                  // Un-signed remainder
+    wire          dividend_sign;                // Sign of the dividend
+    wire          divisor_sign;                 // Sign of the divisor
+    wire          quotient_sign;                // Sign of the quotient
 
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
     assign dividend_sign = signed_unsigned & dividend[D-1];
     assign divisor_sign  = signed_unsigned & divisor[D-1];
     assign quotient_sign = dividend_sign ^ divisor_sign;
@@ -69,4 +105,5 @@ module non_restoring_divide
     assign quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
     assign remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
 
-endmodule
+endmodule : non_restoring_divide
+`default_nettype wire
