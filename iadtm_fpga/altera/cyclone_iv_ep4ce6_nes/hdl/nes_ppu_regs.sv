@@ -17,6 +17,7 @@ module nes_ppu_regs (
     input  wire [7:0] i_cpu_wdata,
     input  wire       i_ppu_vblank,
     input  wire [7:0] i_ppu_data_in,
+    input  wire [7:0] i_ppu_data_underlay,
     output logic [7:0] o_cpu_rdata,
     output logic      o_nmi_n,
     output logic [7:0] o_ppu_ctrl,
@@ -46,6 +47,18 @@ module nes_ppu_regs (
     logic [7:0] r_status;
     logic       r_scroll_latch;
     logic       r_addr_latch;
+    logic [13:0] r_ppu_addr;
+    logic       r_ppu_inc_pending;
+    logic [7:0] r_ppu_data_read_buf;
+    logic [7:0] r_ppu_read_data;
+
+    function automatic [13:0] f_ppu_addr_next;
+        input [13:0] i_addr;
+        input        i_inc32;
+        begin
+            f_ppu_addr_next = i_inc32 ? (i_addr + 14'd32) : (i_addr + 14'd1);
+        end
+    endfunction
 
     always_ff @(posedge i_clk or negedge i_rstn) begin
         if (!i_rstn) begin
@@ -58,6 +71,10 @@ module nes_ppu_regs (
             o_ppu_addr_hi <= 8'h00;
             o_ppu_addr_lo <= 8'h00;
             o_ppu_data_out <= 8'h00;
+            r_ppu_addr     <= 14'h0000;
+            r_ppu_inc_pending <= 1'b0;
+            r_ppu_data_read_buf <= 8'h00;
+            r_ppu_read_data <= 8'h00;
             r_status      <= 8'h00;
             r_scroll_latch <= 1'b0;
             r_addr_latch  <= 1'b0;
@@ -66,6 +83,15 @@ module nes_ppu_regs (
         end else begin
             // PPUDATA write strobe is a one-cycle pulse when CPU writes $2007.
             o_ppu_data_wr <= 1'b0;
+
+            // Defer PPUDATA-driven address increment by one cycle so downstream
+            // memory sees the current address during the write/read pulse cycle.
+            if (r_ppu_inc_pending) begin
+                r_ppu_addr  <= f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2]);
+                o_ppu_addr_hi <= {2'b00, f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2])[13:8]};
+                o_ppu_addr_lo <= f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2])[7:0];
+                r_ppu_inc_pending <= 1'b0;
+            end
 
             // Video domain reports frame vblank. We latch this in status[7],
             // then software can observe/clear it through PPUSTATUS reads.
@@ -78,7 +104,10 @@ module nes_ppu_regs (
                     3'd0: o_ppu_ctrl <= i_cpu_wdata; // $2000 PPUCTRL
                     3'd1: o_ppu_mask <= i_cpu_wdata; // $2001 PPUMASK
                     3'd3: o_oam_addr <= i_cpu_wdata; // $2003 OAMADDR
-                    3'd4: o_oam_data <= i_cpu_wdata; // $2004 OAMDATA (stub)
+                    3'd4: begin                     // $2004 OAMDATA (stub)
+                        o_oam_data <= i_cpu_wdata;
+                        o_oam_addr <= o_oam_addr + 8'd1;
+                    end
                     3'd5: begin                    // $2005 PPUSCROLL
                         // First write targets X scroll, second write targets Y.
                         // Read of PPUSTATUS resets this write-pair state.
@@ -94,8 +123,10 @@ module nes_ppu_regs (
                         // This forms the effective PPU address consumed by PPUDATA.
                         if (!r_addr_latch) begin
                             o_ppu_addr_hi <= i_cpu_wdata;
+                            r_ppu_addr[13:8] <= i_cpu_wdata[5:0];
                         end else begin
                             o_ppu_addr_lo <= i_cpu_wdata;
+                            r_ppu_addr[7:0] <= i_cpu_wdata;
                         end
                         r_addr_latch <= ~r_addr_latch;
                     end
@@ -104,6 +135,7 @@ module nes_ppu_regs (
                         // downstream memory model performs the actual memory update.
                         o_ppu_data_out <= i_cpu_wdata;
                         o_ppu_data_wr  <= 1'b1;
+                        r_ppu_inc_pending <= 1'b1;
                     end
                     default: begin
                     end
@@ -115,6 +147,25 @@ module nes_ppu_regs (
                 r_status[7]    <= 1'b0;
                 r_scroll_latch <= 1'b0;
                 r_addr_latch   <= 1'b0;
+            end
+
+            if (i_cpu_rd && (i_cpu_reg_addr == 3'd4)) begin
+                // OAMDATA reads auto-increment OAMADDR.
+                o_oam_addr <= o_oam_addr + 8'd1;
+            end
+
+            if (i_cpu_rd && (i_cpu_reg_addr == 3'd7)) begin
+                // PPUDATA reads use delayed-buffer semantics for non-palette reads.
+                if ((r_ppu_addr >= 14'h3F00) && (r_ppu_addr <= 14'h3FFF)) begin
+                    r_ppu_read_data <= i_ppu_data_in;
+                    r_ppu_data_read_buf <= i_ppu_data_underlay;
+                end else begin
+                    r_ppu_read_data <= r_ppu_data_read_buf;
+                    r_ppu_data_read_buf <= i_ppu_data_in;
+                end
+
+                // PPUDATA reads also advance VRAM address per PPUCTRL increment mode.
+                r_ppu_inc_pending <= 1'b1;
             end
 
             // NMI is active-low to match CPU pin convention in this design.
@@ -129,7 +180,7 @@ module nes_ppu_regs (
         unique case (i_cpu_reg_addr)
             3'd2: o_cpu_rdata = r_status;      // PPUSTATUS
             3'd4: o_cpu_rdata = o_oam_data;    // OAMDATA (stub)
-            3'd7: o_cpu_rdata = i_ppu_data_in; // PPUDATA read proxy
+            3'd7: o_cpu_rdata = r_ppu_read_data; // PPUDATA read with internal buffering
             default: begin
                 o_cpu_rdata = 8'h00;
             end
