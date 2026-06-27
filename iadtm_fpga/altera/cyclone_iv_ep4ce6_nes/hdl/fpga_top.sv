@@ -269,6 +269,8 @@ module fpga_top
         // PPU register interface                  // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_ppu_vblank       ( w_ppu_vblank      ), // [ 1] PPU vertical blank signal
+        .i_ppu_data_in      ( w_ppu_data_in     ), // [ 8] PPUDATA read input from video memory model
+        .i_ppu_data_underlay( w_ppu_data_underlay), // [ 8] Palette-underlay byte for PPUDATA read buffering
         .o_ppu_ctrl         ( w_ppu_ctrl        ), // [ 8] PPU control register
         .o_ppu_mask         ( w_ppu_mask        ), // [ 8] PPU mask register
         .o_ppu_scroll_x     ( w_ppu_scroll_x    ), // [ 8] PPU scroll X register
@@ -295,6 +297,8 @@ module fpga_top
         .i_ppu_addr_lo      ( w_ppu_addr_lo     ), // [ 8] PPU address low byte (latched on writes to $2006, second write)
         .i_ppu_data_out     ( w_ppu_data_out    ), // [ 8] PPU data bus output (from CPU writes to $2007)
         .i_ppu_data_wr      ( w_ppu_data_wr     ), // [ 1] PPU data write strobe (active high on CPU writes to $2007)
+        .o_ppu_data_in      ( w_ppu_data_in     ), // [ 8] PPU data read bus for $2007 accesses
+        .o_ppu_data_underlay( w_ppu_data_underlay), // [ 8] Underlay read bus for palette-read buffering
         //-----------------------------------------//------------------------------------
         // VGA output signals                      // Size & Descriptions
         //-----------------------------------------//------------------------------------
