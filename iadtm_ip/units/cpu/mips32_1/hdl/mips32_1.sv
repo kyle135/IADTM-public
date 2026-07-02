@@ -900,7 +900,7 @@ module mips32_1
     // Implemented sources, highest priority first (MIPS32r2 PRA §6.3 ordering):
     //   INT, MOD, TLBS, TLBL, AdEL, AdES, SYSCALL, BREAK, OV, TRAP, FPE, RI.
     // Remaining exception work is concentrated in source-generation fidelity
-    // (for example trap/FPE producers) and CP0 TLBR/TLBP management behavior.
+    // (for example FPE producers) and CP0 TLBR/TLBP management behavior.
     //
     // Semantics:
     //   • exception_req fires for exactly the cycle the offending instruction is in EX
