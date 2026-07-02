@@ -1,0 +1,11 @@
+# Verilator build artifacts
+obj_dir/
+*.timestamp
+*.log
+
+# Simulation waveform dumps
+*.vcd
+*.fst
+
+# Generated ROM hex outputs
+sw/out/

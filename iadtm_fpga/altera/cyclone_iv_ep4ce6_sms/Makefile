@@ -25,7 +25,8 @@ PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
 .PHONY: all synth fit asm sta bit program clean help \
 	verilator_lint_map verilator_sim_map verilator_sim_top_rom \
-	sms_rom_hex verilator_sim_top_sms
+	sms_rom_hex verilator_sim_top_sms \
+	verilator_sim_top_vcd verilator_sim_top_sms_vcd
 
 all: bit
 
@@ -103,6 +104,33 @@ sms_rom_hex:
 verilator_sim_top_sms: sms_rom_hex
 	$(MAKE) verilator_sim_top_rom ROM_HEX="$(SMS_ROM_HEX)"
 
+verilator_sim_top_vcd:
+	$(VERILATOR) \
+		--binary \
+		--trace \
+		--Wall \
+		-Wno-fatal \
+		-sv \
+		--top-module sms_fpga_top_tb \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_pkg.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_alu.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_bus_interface.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_control_unit.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_instruction_decode.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_pc_control.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_register_file.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_writeback_unit.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
+		hdl/sms_cpu_map.sv \
+		hdl/sms_fpga_top.sv \
+		hvl/sms_fpga_top_tb.sv
+	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX) +vcd +vcdfile=sms_fpga_top_tb.vcd +sim_cycles=1500000
+
+
+verilator_sim_top_sms_vcd: sms_rom_hex
+	$(MAKE) verilator_sim_top_vcd ROM_HEX="$(SMS_ROM_HEX)"
+
 clean:
 	rm -rf $(PROJECT_DIR)/db
 	rm -rf $(PROJECT_DIR)/incremental_db
@@ -122,4 +150,6 @@ help:
 	  '  make verilator_sim_top_rom ROM_HEX=sw/smoke_halt.hex - run sms_fpga_top_tb with ROM preload' \
 	  '  make sms_rom_hex SMS_ROM=/path/to/rom.sms - convert .sms to sw/out/sms_rom.hex' \
 	  '  make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms - convert .sms and run sms_fpga_top_tb' \
+	  '  make verilator_sim_top_vcd ROM_HEX=... - build with --trace and dump sms_fpga_top_tb.vcd' \
+	  '  make verilator_sim_top_sms_vcd SMS_ROM=/path/to/rom.sms - .sms convert + VCD dump' \
 	  '  make clean              - remove Quartus and Verilator artifacts'
