@@ -166,7 +166,9 @@ module mos_6502
     // Store instruction flags now come directly from decoder
     assign w_flag_source  = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
     assign w_reg_a_d      = (w_is_pla || w_is_plp) ? w_bus_rdata : w_alu_y;
-    assign w_pc_stack_base = w_is_jsr ? (w_pc_q - A'(16'd1)) : w_pc_q;
+    assign w_pc_stack_base = w_is_jsr ? (w_pc_q - A'(16'd1))
+                           : w_is_brk ? (w_pc_q + A'(16'd1))
+                           : w_pc_q;
     assign w_sp_next      = w_is_txs ? w_alu_y
                           : (((w_ctrl_state == 5'd5) && (w_is_pha || w_is_pla || w_is_php || w_is_plp)) ||
                              w_ctrl_state == 5'd7  || w_ctrl_state == 5'd8  ||

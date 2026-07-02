@@ -12,6 +12,7 @@
 //     +ROM_HEX=<path>       Sparse hex ROM image (required)
 //     +PASS_PC=<HHHH>       Pass loop PC address (required)
 //     +FAIL_PC=<HHHH>       Optional known fail-loop address
+//     +RESTORE_FFFE=<HH>    Optional byte to restore at $FFFE after reset
 //     +CYCLES=<N>           Cycle budget (default: 2000000)
 //     +LOOP_HOLD=<N>        Consecutive PASS_PC cycles needed (default: 64)
 //     +TEST_NAME=<string>   Label for output (default: klaus)
@@ -42,7 +43,9 @@ module mos_6502_klaus_tb;
     integer     fail_pc_int;
     integer     pass_hits;
     integer     i;
+    integer     restore_fffe_int;
     bit         have_fail_pc;
+    bit         have_restore_fffe;
     string      rom_hex_path;
     string      test_name;
 
@@ -91,6 +94,7 @@ module mos_6502_klaus_tb;
         if (!$value$plusargs("PASS_PC=%h", pass_pc_int))
             $fatal(1, "PASS_PC plusarg required");
         have_fail_pc = $value$plusargs("FAIL_PC=%h", fail_pc_int);
+        have_restore_fffe = $value$plusargs("RESTORE_FFFE=%h", restore_fffe_int);
         if (!$value$plusargs("CYCLES=%d", max_cycles))
             max_cycles = 2000000;
         if (!$value$plusargs("LOOP_HOLD=%d", loop_hold))
@@ -110,6 +114,14 @@ module mos_6502_klaus_tb;
 
         repeat (4) @(posedge clk);
         rst_n = 1'b1;
+
+        // The Klaus runner injects a reset trampoline at $FFFC using 3 bytes,
+        // which temporarily overwrites $FFFE. Restore the original IRQ vector
+        // low byte once the initial JMP has consumed its operand bytes.
+        if (have_restore_fffe) begin
+            repeat (8) @(posedge clk);
+            mem[16'hFFFE] = restore_fffe_int[7:0];
+        end
 
         repeat (max_cycles) begin
             @(posedge clk);

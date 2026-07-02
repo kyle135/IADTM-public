@@ -25,12 +25,15 @@ def write_sparse_hex_with_trampoline(
     hex_out: Path,
     load_addr: int,
     start_pc: int,
-) -> None:
+) -> int:
     data = rom_bin.read_bytes()
     assignments: dict[int, int] = {}
 
     for offset, byte in enumerate(data):
         assignments[(load_addr + offset) & 0xFFFF] = byte
+
+    # Save original IRQ/BRK vector low byte before trampoline injection.
+    orig_fffe = assignments.get(0xFFFE, 0)
 
     # Reset-entry trampoline for current core model.
     assignments[0xFFFC] = 0x4C  # JMP abs
@@ -44,6 +47,8 @@ def write_sparse_hex_with_trampoline(
                 fh.write(f"@{addr:04X}\n")
             fh.write(f"{assignments[addr]:02X}\n")
             prev_addr = addr
+
+    return orig_fffe
 
 
 def compile_klaus_binary(sim_bin: Path, verbose: bool) -> bool:
@@ -104,7 +109,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="mos6502_klaus_") as tmpdir:
         hex_path = Path(tmpdir) / "klaus_test.hex"
-        write_sparse_hex_with_trampoline(
+        orig_fffe = write_sparse_hex_with_trampoline(
             rom_bin=args.rom_bin,
             hex_out=hex_path,
             load_addr=args.load_addr,
@@ -117,6 +122,7 @@ def main() -> int:
             f"+PASS_PC={args.pass_pc:04X}",
             f"+CYCLES={args.cycles}",
             f"+LOOP_HOLD={args.loop_hold}",
+            f"+RESTORE_FFFE={orig_fffe:02X}",
             "+TEST_NAME=klaus_functional",
         ]
         if args.fail_pc is not None:

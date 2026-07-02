@@ -81,7 +81,7 @@ in [§10](#10-open-items). This README is written for engineers who want to unde
 6502 and its RTL; start at §1 for background, jump to [§3](#3-architecture) /
 [§4](#4-module--file-reference) if you already know the 6502 and just want the RTL details.
 
-**Last verification result (2026-07-02):** `directed regression 74/74 passing`
+**Last verification result (2026-07-02):** `directed regression 74/74 passing`; Klaus Dormann functional ROM runs but is not yet passing (latest bounded fail-check around `0x380E`).
 
 ---
 
@@ -1034,18 +1034,18 @@ rows is therefore still pending ([OI-V6](#10-open-items)).
 All known gaps, pending features, and planned verification work are tracked here. Items are
 removed when closed and recorded in [§11 Revision History](#11-revision-history).
 
-### MEDIUM — Klaus Dormann Functional Test ROM Not Yet Executed
+### MEDIUM — Klaus Dormann Functional ROM Not Yet Passing
 
-**ID:** OI-V4  **Scope:** `sw/run_klaus.py`
+**ID:** OI-V4  **Scope:** `sw/run_klaus.py`, `hvl/mos_6502_klaus_tb.sv`
 
-The Klaus Dormann 6502 functional test harness is integrated and the runner script accepts a
-`--rom-bin` argument, but no official ROM artifact has been supplied or executed in this
-workspace. Until the ROM runs clean, there is no external golden-model coverage to validate the
-full instruction set against.
+The Klaus Dormann 6502 functional ROM is now integrated and executing in this workspace. Recent
+debug work fixed multiple blockers (absolute-`JMP` flag clobber path, `TXS` SP source, JSR/BRK
+stack push-base semantics, BRK vector/trampoline interaction, and BRK I-flag entry behavior),
+but the ROM still does not complete to pass-loop under the current core.
 
-- **Recommendation:** Obtain the Klaus Dormann `6502_functional_test.bin` artifact, run
-  `python3 sw/run_klaus.py --rom-bin <path>`, and record the pass/fail address in Revision
-  History.
+- **Recommendation:** Continue narrowing from the current BRK pass-2 region checkpoints,
+  re-run `python3 sw/run_klaus.py --rom-bin <path>`, and record the first fully passing run in
+  Revision History.
 
 ### MEDIUM — Directed Regression Status Needs Refresh
 
@@ -1068,16 +1068,6 @@ cell and FF inventory in the README. Those rows remain `_not yet characterized_`
 
 - **Recommendation:** Re-read the mapped synthesis log and capture the missing `Total cells` /
   `Total FFs` inventory rows in §9.2.
-
-### LOW — `i_so_n` Set-Overflow Pin Not Wired
-
-**ID:** OI-D2  **File:** `hdl/mos_6502_status_register.sv`
-
-The `i_so_n` (Set Overflow) pin exists on the top-level interface but is not connected through
-to the V flag. A falling edge on `i_so_n` should unconditionally set V.
-
-- **Recommendation:** Add an edge detector on `i_so_n` inside `mos_6502_status_register.sv` and
-  OR it into the V flag update path.
 
 ### LOW — `BIT zp/abs` Regression Test Missing
 
@@ -1122,6 +1112,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
+| 1.7 | 2026-07-02 | _TBD_ | **Klaus BRK/vector narrowing fixes.** Preserved/restored original IRQ vector low byte (`FFFE`) after reset trampoline injection in Klaus flow; fixed BRK stack push-base to use `PC+1` while retaining JSR `PC-1`; forced BRK entry to latch `I=1` without clobbering unrelated status bits; asserted BRK push-P state `P` write-enable. Directed regression remains 74/74 passing; Klaus progressed substantially but is not yet passing. | _none_ |
 | 1.6 | _pending_ | _TBD_ | **README reformatted to CPU README standard.** Restructured the README into the canonical §1–§11 CPU frame: added the Company/Engineer/License identity block and the CC BY 4.0 footer; added the mandatory one-line status line to §1; rebuilt the hand-maintained TOC with byte-accurate anchors; added the Evidence column to the per-mnemonic ISA tables; promoted the OpenROAD+Nangate45 synthesis/STA block into §9; converted Revision History to `Rev | Date | Commit | Summary | Resolved Issues`. No RTL or testbench change. | _none_ |
 | 1.5 | 2026-06-11 | _TBD_ | **OpenROAD/Nangate45 synthesis + STA baseline.** Reworked full bus-interface output drive to avoid internal tri-state synthesis warnings; added OpenROAD/Nangate45 synthesis+STA baseline flow and documented timing results (setup/hold clean for synchronous paths at 10 ns: setup WNS `+7.97 ns`, setup TNS `0.00`, hold/min slack `+0.03 ns`; top mapped area `3606.694`). | _none_ |
 | 1.4 | 2026-06-11 | `1ac88572` | **Klaus-Dormann compatibility-ROM harness.** Added OI-V4 compatibility-ROM harness (`sw/run_klaus.py`, `hvl/mos_6502_klaus_tb.sv`, Makefile/README updates); verified harness with a synthetic pass-loop ROM; directed regression remains 74/74 passing. | _none_ |

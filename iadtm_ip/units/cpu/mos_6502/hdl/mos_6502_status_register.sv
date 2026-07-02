@@ -147,6 +147,13 @@ module mos_6502_status_register
         // RTI (state 19) or PLP: load all bits directly from bus
         if (i_ctrl_state == 5'd19 || i_is_plp)
             c_p_next = i_bus_rdata;
+
+        // BRK entry: preserve current status and force interrupt-disable.
+        if (i_ctrl_state == 5'd15) begin
+            c_p_next    = i_reg_p;
+            c_p_next[5] = 1'b1;
+            c_p_next[2] = 1'b1;
+        end
     end : P_NEXT_DECODE
 
     // SO falling edge forces B-flag set in pushed P

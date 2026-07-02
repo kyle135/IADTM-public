@@ -348,6 +348,7 @@ module mos_6502_control_unit
             S_BRK_PUSH_P: begin
                 o_mem_write = i_m2;
                 o_we_sp     = i_m2;
+                o_we_p      = (r_state == S_BRK_PUSH_P) ? i_m2 : 1'b0;
             end
 
             S_JSR_LOAD,
