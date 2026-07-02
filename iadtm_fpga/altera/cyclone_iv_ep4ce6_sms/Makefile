@@ -94,7 +94,7 @@ verilator_sim_top_rom:
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX)
 
 sms_rom_hex:
-	@if [[ -z "$(SMS_ROM)" ]]; then \
+	@if [ -z "$(SMS_ROM)" ]; then \
 		echo "ERROR: set SMS_ROM=/path/to/rom.sms"; \
 		exit 2; \
 	fi
