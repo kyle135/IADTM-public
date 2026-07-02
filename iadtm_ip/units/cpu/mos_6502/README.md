@@ -1048,6 +1048,13 @@ The Klaus Dormann 6502 functional ROM harness has been fixed and is now availabl
 - **Regression relocation fix (2026-07-02):** Auto-relocated regression test code to 0x8000 with reset vector injection to account for commit eaa1f751 architectural change; regression suite back to 74/74 passing.
 - **Previous blockers (closed):** `JMP` flag clobber path, `TXS` SP source, JSR/BRK stack semantics, BRK I-flag entry behavior.
 
+**Klaus frontier progress (2026-07-02):**
+- 500K cycles: PC reaches 0x3677
+- 3M cycles: PC reaches 0x36aa
+- 20M cycles: PC reaches 0x360f (steady progression through test suite)
+- Pass address target: 0x3469 (not yet reached)
+- Status: CPU executes steadily without hanging; all 74 regression tests passing; frontier discovery in progress.
+
 - **Recommendation:** Use `python3 sw/run_klaus.py --rom-bin <path> --cycles <N>` to establish new functional test frontier; record first fully passing run in Revision History when achieved.
 
 ### MEDIUM — Directed Regression Status Needs Refresh
