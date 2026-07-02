@@ -211,9 +211,12 @@ module z80
     // When BUSRQ is asserted, wait for end of current M-cycle (tstate_last), then
     // assert BUSAK and hold it until BUSRQ is released.  This gives external device
     // (DMA, etc.) clean bus control after the CPU completes its current operation.
-    logic w_busak_assert = w_busrq_request & w_tstate_last;  // Assert at cycle end
-    logic w_busak_hold   = r_busak_q & w_busrq_request;      // Hold while BUSRQ asserted
-    logic w_busak_next   = w_busak_assert | w_busak_hold;    // Next BUSAK state
+    logic w_busak_assert;
+    logic w_busak_hold;
+    logic w_busak_next;
+    assign w_busak_assert = w_busrq_request & w_tstate_last;  // Assert at cycle end
+    assign w_busak_hold   = r_busak_q & w_busrq_request;      // Hold while BUSRQ asserted
+    assign w_busak_next   = w_busak_assert | w_busak_hold;    // Next BUSAK state
     
     assign w_hl = {w_h_q, w_l_q};
     assign w_de = {w_d_q, w_e_q};
