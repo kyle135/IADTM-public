@@ -268,6 +268,7 @@ OPENSTA := $(firstword $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/sta) $
 _ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
 ORFS_RUNTIME_LIB_DIRS := $(strip \
 	$(wildcard $(ORFS_ROOT)/dependencies/lib64) \
+	$(wildcard $(ORFS_ROOT)/dependencies/lib) \
 	$(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/lib))
 ORFS_RUNTIME_ENV = LD_LIBRARY_PATH=$(subst $(space),:,$(strip $(ORFS_RUNTIME_LIB_DIRS))):$$LD_LIBRARY_PATH
 ifneq ($(_ORFS_YOSYS),)

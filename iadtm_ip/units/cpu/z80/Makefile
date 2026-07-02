@@ -81,7 +81,7 @@ pnr_openroad: orfs_synth
 	@echo "[pnr_openroad] Die size: 150 µm × 150 µm (22,500 µm²)"
 	@echo "[pnr_openroad] Core area: 140 µm × 140 µm (19,600 µm²)"
 	@echo "[pnr_openroad] This may take 2-5 minutes..."
-	$(OPENROAD) < $(TOP_NAME)_pnr.tcl > $(TOP_NAME)_pnr.log 2>&1 || \
+	$(ORFS_RUNTIME_ENV) $(OPENROAD) < $(TOP_NAME)_pnr.tcl > $(TOP_NAME)_pnr.log 2>&1 || \
 		(echo "[pnr_openroad] ERROR: P&R failed. Check $(TOP_NAME)_pnr.log" 1>&2; exit 1)
 	@echo "[pnr_openroad] SUCCESS! Generated:"
 	@echo "  - $(TOP_NAME)_pnr.def  (circuit definition)"
