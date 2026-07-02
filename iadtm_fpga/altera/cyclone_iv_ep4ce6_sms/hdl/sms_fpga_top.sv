@@ -107,6 +107,12 @@ module sms_fpga_top
     wire [7:0]  w_psg_wdata;
     wire        w_cpu_int_n;
 
+    wire [7:0]  w_vdp_data_rdata;
+    wire [7:0]  w_vdp_ctrl_rdata;
+    wire        w_vdp_int_n;
+    wire [7:0]  w_vdp_reg0;
+    wire [7:0]  w_vdp_reg1;
+
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
@@ -247,15 +253,52 @@ module sms_fpga_top
         //-------------------------------------//----------------------------------------
         // VDP/PSG outgoing control            // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .i_vdp_data_rdata( 8'h00            ), // [ 8] VDP read data (not implemented)
-        .i_vdp_ctrl_rdata( 8'h00            ), // [ 8] VDP read data (not implemented)
-        .i_vdp_int_n     ( 1'b1             ), // [ 1] VDP interrupt (active-low, not implemented)
+        .i_vdp_data_rdata( w_vdp_data_rdata ), // [ 8] VDP data port read data
+        .i_vdp_ctrl_rdata( w_vdp_ctrl_rdata ), // [ 8] VDP ctrl port read data (status)
+        .i_vdp_int_n     ( w_vdp_int_n      ), // [ 1] VDP interrupt (active-low)
         .o_vdp_data_wr   ( w_vdp_data_wr    ), // [ 1] VDP data port write pulse
         .o_vdp_ctrl_wr   ( w_vdp_ctrl_wr    ), // [ 1] VDP control port write pulse
         .o_vdp_wdata     ( w_vdp_wdata      ), // [ 8] VDP write data
         .o_psg_wr        ( w_psg_wr         ), // [ 1] PSG write pulse
         .o_psg_wdata     ( w_psg_wdata      ), // [ 8] PSG write data
         .o_cpu_int_n     ( w_cpu_int_n      ));// [ 1] CPU interrupt output (active-low, not implemented)
+
+    sms_vdp_regs u_sms_vdp_regs
+    (   //-------------------------------------//----------------------------------------
+        // Global Signals                      // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_clk            ( r_cpu_clk         ), // [I][1]  CPU clock
+        .i_rstn           ( w_cpu_rstn        ), // [I][1]  CPU reset
+        //-------------------------------------//----------------------------------------
+        // CPU-side VDP port strobes           // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_vdp_data_wr    ( w_vdp_data_wr     ), // [ 1] Data port write pulse
+        .i_vdp_ctrl_wr    ( w_vdp_ctrl_wr     ), // [ 1] Ctrl port write pulse
+        .i_vdp_wdata      ( w_vdp_wdata       ), // [ 8] Write data
+        .o_vdp_data_rdata ( w_vdp_data_rdata  ), // [ 8] Data port read data
+        .o_vdp_ctrl_rdata ( w_vdp_ctrl_rdata  ), // [ 8] Ctrl port read data (status)
+        //-------------------------------------//----------------------------------------
+        // VSYNC from VGA timing              // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_vsync_n        ( o_vga_vsync       ), // [ 1] VGA vsync (active-low)
+        //-------------------------------------//----------------------------------------
+        // Interrupt output                   // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .o_vdp_int_n      ( w_vdp_int_n       ), // [ 1] VDP interrupt (active-low)
+        //-------------------------------------//----------------------------------------
+        // Exposed register file              // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .o_reg0           ( w_vdp_reg0        ), // [ 8] Mode control 1
+        .o_reg1           ( w_vdp_reg1        ), // [ 8] Mode control 2
+        .o_reg2           (                   ), // [ 8] Name table base (unused P1)
+        .o_reg3           (                   ), // [ 8] Color table base (unused P1)
+        .o_reg4           (                   ), // [ 8] Pattern gen base (unused P1)
+        .o_reg5           (                   ), // [ 8] Sprite attr table (unused P1)
+        .o_reg6           (                   ), // [ 8] Sprite pattern base (unused P1)
+        .o_reg7           (                   ), // [ 8] Backdrop color (unused P1)
+        .o_reg8           (                   ), // [ 8] Horiz scroll (unused P1)
+        .o_reg9           (                   ), // [ 8] Vert scroll (unused P1)
+        .o_reg10          (                   ));// [ 8] Line counter (unused P1)
 
     vga_syn_counters u_vga_syn_counters
     (   //-------------------------------------//----------------------------------------
