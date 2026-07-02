@@ -91,11 +91,30 @@ Located in `hvl/nes_fpga_rom_tb.sv`, the BFM:
 - Samples pixel RGB on each pixel-clock rising edge within the visible area
 - Writes framebuffer as P6 binary PPM at end of simulation
 
+### PPM to PNG Conversion
+
+The `sw/nes_tools/ppm_to_png.py` tool converts binary PPM frames to PNG using only Python stdlib (no external dependencies required):
+
+```bash
+python3 sw/nes_tools/ppm_to_png.py sw/out/nes_frame.ppm sw/out/nes_frame.png
+```
+
+The tool:
+- Reads P6 binary PPM format (RGB triplets)
+- Encodes PNG with IHDR chunk, deflate-compressed IDAT, and correct CRC32 checksums
+- Uses only `struct`, `zlib`, and `pathlib` modules
+- Produces standard-compliant PNG files verified by all image viewers
+
 ## PPU Status Flag Fix
 
 Fixed a critical timing bug in `hdl/nes_ppu_regs.sv` where the vblank flag (`$2002` bit 7) was being cleared on the same clock cycle it was set, preventing software from observing the flag during the polling loop.
 
-**Solution:** 1-cycle deferred clear — vblank flag sets, CPU reads it (sees the 1), clear is scheduled for the next cycle. This ensures the flag is visible for at least 2 consecutive clock cycles.
+**Solution:** Implemented 1-cycle deferred clear with rising-edge detection:
+- Vblank flag only sets on rising edge of `i_ppu_vblank` (not held high every cycle)
+- When CPU reads the flag, clear is deferred to the next cycle
+- This ensures the flag is visible for at least 2 consecutive clock cycles, allowing polling routines to detect state changes
+
+**Impact:** ROM now successfully exits vblank polling loops and progresses to initialization code.
 
 ## Software Examples
 

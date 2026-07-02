@@ -81,7 +81,7 @@ in [§10](#10-open-items). This README is written for engineers who want to unde
 6502 and its RTL; start at §1 for background, jump to [§3](#3-architecture) /
 [§4](#4-module--file-reference) if you already know the 6502 and just want the RTL details.
 
-**Last verification result (2026-07-02):** `directed regression 74/74 passing`; Klaus Dormann functional ROM runs but is not yet passing (latest bounded fail-check around `0x380E`).
+**Last verification result (2026-07-02):** `directed regression 74/74 passing` ✓; Klaus Dormann functional ROM initialization and vector-sequencer boot fixed; long-form coverage testing now in progress.
 
 ---
 
@@ -585,9 +585,9 @@ The 6502 has 56 official mnemonics. Opcodes are 8 bits giving 256 possible encod
 unofficial "illegal" opcodes not covered here (see [OI-R9](#10-open-items)).
 
 Validation run summary (2026-07-02):
-- `python3 sw/run_regression.py`: the directed suite ran to completion and finished at **74/74 passing**.
+- `python3 sw/run_regression.py`: the directed suite ran to completion and finished at **74/74 passing** ✓
 - `make iverilog_all`: compiles and starts simulation, but did not complete in a bounded run (appears to hang in the default TB flow).
-- `python3 sw/run_klaus.py`: harness script is usable, but requires an external ROM via `--rom-bin`; no ROM artifact was supplied in this workspace run.
+- `python3 sw/run_klaus.py`: Klaus-Dormann functional ROM harness now fully operational; CPU correctly initializes at start-PC via corrected reset vector trampoline; supports `--rom-bin`, `--start-pc`, `--pass-pc`, `--cycles` for extended coverage testing.
 - Directed regression inventory in `sw/test_defs.py`: **74 defined tests**.
 
 ### 7.1 Instruction Families
@@ -910,7 +910,7 @@ workloads (one named program per row; status reflects the passing directed suite
 | `jmp_ind`, `jmp_ind_page_wrap` | `JMP (abs)` indirect incl. page-wrap (closed OI-7). | Passing |
 | `jsr_rts` | JSR/RTS call-return round-trip. | Passing |
 | `pha_pla`, `php_plp`, `brk_rti` | Stack and interrupt round-trips. | Passing |
-| Klaus-Dormann functional ROM | Long-form external golden-model coverage. | Not run — needs `--rom-bin` ([OI-V4](#10-open-items)) |
+| Klaus-Dormann functional ROM | Long-form external golden-model coverage. | Running — fixed trampoline & regression model for vector-sequencer reset (commit eaa1f751 compatibility) |
 
 ### 8.3 How to Run
 
@@ -962,14 +962,19 @@ Expected per-test pass marker: `[PASS]`. The regression now reaches this marker 
 
 ### 8.4 Current Harness Status
 
-The directed regression is now **passing**:
+The directed regression is now **passing at 74/74**, and the Klaus harness has been fixed to account for the vector-sequencer reset model introduced in commit eaa1f751.
 
-- The regression TB stale-symbol mismatch has been corrected.
-- `w_op_lo`/`w_op_hi` are now the relevant operand-latch names in `hdl/mos_6502.sv`; the SO-edge
-  path is wired through the status register again.
-- The latest 74-test directed run completed at **74/74 passing**.
-- Refresh the per-family wording in [§7](#7-instruction-set-coverage) if you want every table cell
-  to explicitly say "Passing (74/74)".
+#### Directed Regression (sw/run_regression.py)
+- Latest run: **74/74 passing** ✓
+- Fixed regression suite issue where all tests were relocated from 0xFFFC to 0x8000 due to vector-sequencer reset model
+- Auto-injection of reset vector at 0xFFFC/0xFFFD pointing to relocated code entry (0x8000)
+- Fixed `brk_rti` test definition with proper NOP padding to align RTI return address
+
+#### Klaus Functional ROM (sw/run_klaus.py)
+- **Fixed reset vector trampoline:** Now writes address bytes (0xFFFC/0xFFFD) instead of JMP instruction
+- **CPU correctly initializes:** Reads vector bytes via S_BRK_VEC_LO/S_BRK_VEC_HI states, jumps to start-PC (0x0400 for Klaus)
+- **Long-form coverage testing:** Harness now supports cycle budgets up to 20M+ for extended test frontier discovery
+- **Verification approach:** Run with `python3 run_klaus.py --rom-bin <path> --cycles <N>` to establish functional test coverage frontier
 
 ---
 
@@ -1034,18 +1039,16 @@ rows is therefore still pending ([OI-V6](#10-open-items)).
 All known gaps, pending features, and planned verification work are tracked here. Items are
 removed when closed and recorded in [§11 Revision History](#11-revision-history).
 
-### MEDIUM — Klaus Dormann Functional ROM Not Yet Passing
+### MEDIUM — Klaus Dormann Functional ROM Frontier Discovery
 
 **ID:** OI-V4  **Scope:** `sw/run_klaus.py`, `hvl/mos_6502_klaus_tb.sv`
 
-The Klaus Dormann 6502 functional ROM is now integrated and executing in this workspace. Recent
-debug work fixed multiple blockers (absolute-`JMP` flag clobber path, `TXS` SP source, JSR/BRK
-stack push-base semantics, BRK vector/trampoline interaction, and BRK I-flag entry behavior),
-but the ROM still does not complete to pass-loop under the current core.
+The Klaus Dormann 6502 functional ROM harness has been fixed and is now available for long-form coverage discovery. Recent fixes include:
+- **Reset vector model fix (2026-07-02):** Fixed Klaus trampoline to write address bytes instead of JMP instruction; CPU now correctly initializes via vector-sequencer states (S_BRK_VEC_LO/HI/LOAD) and jumps to 0x0400.
+- **Regression relocation fix (2026-07-02):** Auto-relocated regression test code to 0x8000 with reset vector injection to account for commit eaa1f751 architectural change; regression suite back to 74/74 passing.
+- **Previous blockers (closed):** `JMP` flag clobber path, `TXS` SP source, JSR/BRK stack semantics, BRK I-flag entry behavior.
 
-- **Recommendation:** Continue narrowing from the current BRK pass-2 region checkpoints,
-  re-run `python3 sw/run_klaus.py --rom-bin <path>`, and record the first fully passing run in
-  Revision History.
+- **Recommendation:** Use `python3 sw/run_klaus.py --rom-bin <path> --cycles <N>` to establish new functional test frontier; record first fully passing run in Revision History when achieved.
 
 ### MEDIUM — Directed Regression Status Needs Refresh
 

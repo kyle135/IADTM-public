@@ -1,3 +1,22 @@
 *.timestamp
 *.json
 *.qws
+
+# Build artifacts
+obj_dir/
+*.o
+*.a
+
+# Generated simulation files
+.nes_sim_tmp/
+V*_tb
+V*_tb.exe
+
+# Generated ROM and image outputs
+sw/out/*.nes
+sw/out/*.ppm
+sw/out/*.png
+sw/out/nes_rom_manifest.txt
+
+# Generated HDL data files (rebuilt via make nes_rom)
+hdl/nes_prg_rom_data.svh
