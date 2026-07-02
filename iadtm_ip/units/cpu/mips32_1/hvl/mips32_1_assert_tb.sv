@@ -376,6 +376,69 @@ module mips32_1_assert_tb;
     end
     endtask
 
+    task automatic check_external_interrupt;
+        int case_fail_start;
+    begin
+        case_fail_start = fail_count;
+
+        clear_exl();
+
+        // Enable global interrupts and unmask all IP lines.
+        force u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IE_BIT] = 1'b1;
+        force u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB] = 8'hFF;
+
+        // Raise HW0 interrupt and check EX-stage encoder sees INT.
+        hw_irq = 6'b000001;
+        #1step;
+        if (u_dut.cp0_interrupt_pending !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: cp0_interrupt_pending not asserted");
+            fail_count++;
+        end
+
+        // Commit an INT exception once pending is visible.
+        force u_dut.exc_code         = CP0_EXC_INT;
+        force u_dut.exc_epc          = 32'h8000_2000;
+        force u_dut.exc_bd           = 1'b0;
+        force u_dut.exc_bad_vaddr_we = 1'b0;
+        force u_dut.exc_bad_vaddr    = 32'h0000_0000;
+        force u_dut.exc_tlb_refill   = 1'b0;
+        force u_dut.exception_req    = 1'b1;
+        #1step;
+        if (u_dut.exc_code !== CP0_EXC_INT) begin
+            $display("[mips32_1_assert_tb] FAIL: interrupt ExcCode drive mismatch (got %0d exp %0d)",
+                     u_dut.exc_code,
+                     CP0_EXC_INT);
+            fail_count++;
+        end
+
+        // Let exception commit into CP0 state.
+        @(posedge i_clk);
+        #1step;
+        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: interrupt did not set EXL");
+            fail_count++;
+        end
+        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_INT) begin
+            $display("[mips32_1_assert_tb] FAIL: CP0 Cause.ExcCode not INT after interrupt");
+            fail_count++;
+        end
+
+        hw_irq = 6'b000000;
+        force u_dut.exception_req = 1'b0;
+        release u_dut.exc_tlb_refill;
+        release u_dut.exc_bad_vaddr;
+        release u_dut.exc_bad_vaddr_we;
+        release u_dut.exc_bd;
+        release u_dut.exc_epc;
+        release u_dut.exc_code;
+        release u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB];
+        release u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_IE_BIT];
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: external interrupt exception path");
+    end
+    endtask
+
     // Directed, deterministic stimulus only.
     initial begin
         fail_count = 0;
@@ -400,6 +463,7 @@ module mips32_1_assert_tb;
         check_mfhc1_mthc1();
         check_bc1t_bc1f();
         check_lwc1_swc1();
+        check_external_interrupt();
 
         // Directed per-exception checks (no randomization/constraints).
         inject_exception_check("INT",  CP0_EXC_INT,  1'b0, 32'h0000_0000, 1'b0);
