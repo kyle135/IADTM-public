@@ -327,7 +327,7 @@ This section separates:
 - **Tested**: exercised by automated tests that currently pass in this workspace.
 
 Validation run summary (2026-07-02):
-- `make iverilog_all`: **PASS** (directed HVL tests in `hvl/z80_tb.sv`, 16 test programs)
+- `make iverilog_all`: **PASS** (directed HVL tests in `hvl/z80_tb.sv`, 19 test programs)
 - `make sw_ci_gate`: **PASS** (`cb_rotates_shifts`, `alu_16bit`, `ld_nn_hl_roundtrip`)
 - software-image workloads (`sw/src/*.c`): **PASS** for all listed below except `main`
 - `sw/src/main.c`: **FAIL** in SW-image mode (did not reach HALT within timeout)
@@ -352,7 +352,8 @@ Validation run summary (2026-07-02):
 | ED Prefix — 16-bit Memory | `LD (nn),rr`, `LD rr,(nn)` for all register pairs. | Yes | Yes | ED_LD_NN_RR test |
 | ED Prefix — Block Moves | `LDI`, `LDD`, `LDIR`, `LDDR`. | Yes | Yes | LDI, LDIR tests |
 | ED Prefix — I/O | `IN r,(C)`, `OUT (C),r`. | Yes | Yes | IN_OUT test |
-| ED Prefix — Interrupt Mode | `IM 0`, `IM 1`, `IM 2` (set mode; interrupt service not implemented). | Yes | No | See §7.3 |
+| ED Prefix — Interrupt Mode | `IM 0`, `IM 1`, `IM 2` (set mode; dispatch simplified to 0x0038 for IM0/IM2). | Yes | Yes | DI_EI, INT_RETI tests |
+| Interrupt Control | `EI`, `DI` (enable/disable maskable interrupts); `RETI`, `RETN` (return from ISR/NMI, restoring IFF1). | Yes | Yes | DI_EI, INT_RETI, NMI_RETN tests |
 
 ### 7.2 Per-Mnemonic Detail
 
@@ -362,6 +363,13 @@ Validation run summary (2026-07-02):
 |----------|-----------|-------|--------------|------|--------|----------|
 | `NOP` | — | — | Does nothing for one cycle. | Yes | Yes | `hvl/z80_tb.sv` smoke path |
 | `HALT` | halts CPU until interrupt | — | Stops the CPU until an interrupt occurs. | Yes | Yes | `hvl/z80_tb.sv` smoke path |
+| `EI` | IFF1←1, IFF2←1 | — | Enable maskable interrupts (takes effect after next instruction). | Yes | Yes | DI_EI test |
+| `DI` | IFF1←0, IFF2←0 | — | Disable maskable interrupts immediately. | Yes | Yes | DI_EI test |
+| `RETI` | PC←stack; IFF1←IFF2 | — | Return from maskable interrupt service routine; restore interrupt state. | Yes | Yes | INT_RETI test |
+| `RETN` | PC←stack; IFF1←IFF2 | — | Return from NMI service routine; restore pre-NMI interrupt state. | Yes | Yes | NMI_RETN test |
+| `IM 0` | mode←0 | — | Set interrupt mode 0 (dispatches to 0x0038 in this scaffold). | Yes | Yes | INT_RETI test |
+| `IM 1` | mode←1 | — | Set interrupt mode 1; vectors to fixed address 0x0038. | Yes | Yes | INT_RETI test |
+| `IM 2` | mode←2 | — | Set interrupt mode 2 (dispatches to 0x0038 in this scaffold; full vector-table fetch not implemented). | Yes | Indirect | Mode stored; dispatch simplified |
 
 #### Load / Store
 
@@ -497,7 +505,7 @@ yet targeted by any automated test (`Tested: Indirect` or `Tested: No`).
 | `LDDR` | LDD repeated until BC=0 | H=0,N=0,P/V=0 | Reverse block copy; repeats until BC=0. | Yes | Indirect | Covered by block-move cleanup state |
 | `IN r,(C)` | r ← port[BC] | S,Z,H,P/V,N | Reads a byte from port (BC) into register r. | Yes | Yes | IN_OUT test |
 | `OUT (C),r` | port[BC] ← r | — | Writes register r to port (BC). | Yes | Yes | IN_OUT test |
-| `IM 0/1/2` | interrupt mode ← 0/1/2 | — | Sets the interrupt mode; service not yet implemented (OI-R2). | Yes | No | No regression yet (OI-V1)
+| `IM 0/1/2` | interrupt mode ← 0/1/2 | — | Sets interrupt mode; IM1 dispatches to 0x0038, NMI to 0x0066; IM0/IM2 dispatch simplified to 0x0038 (OI-D1). | Yes | Yes | DI_EI, INT_RETI, NMI_RETN tests
 
 ### 7.4 Notes
 
@@ -741,17 +749,21 @@ multi-register architectural state.
 All known gaps are tracked here. Items are removed when closed and recorded in
 [§11 Revision History](#11-revision-history).
 
-### HIGH — Interrupt and Exception Model Not Implemented
+### HIGH — Interrupt and Exception Model Implemented
 
-**ID:** OI-R2  **Scope:** `hdl/z80_control_unit.sv`, `hdl/z80.sv`
+**ID:** OI-R2  **Scope:** `hdl/z80_control_unit.sv`, `hdl/z80.sv` — **RESOLVED 2026-07-02**
 
-The Z80 interrupt modes IM0, IM1, and IM2 are not implemented. The `IFF1`/`IFF2` flip-flops
-are not modeled. `EI`/`DI` decode exists but the one-instruction `EI` delay before masking
-takes effect is not enforced. `RETI` and `RETN` do not restore `IFF1` from `IFF2`.
+_This issue is now closed._ See [§11 Revision History](#11-revision-history) rev 0.4.
 
-- **Recommendation:** Add IFF1/IFF2 state to the control unit, implement IM1 (fixed vector
-  `$0038`) as the first interrupt mode, then layer IM0 and IM2 once the basic vector dispatch
-  is working.
+_Resolution:_ Implemented full interrupt model: `EI` (0xFB) / `DI` (0xF3) with `IFF1`/`IFF2`
+writeback; EI one-instruction delay via `r_ei_delay_q`; NMI falling-edge latch via
+`r_nmi_edge_q`; `RETI` (ED 4D) and `RETN` (ED 45) that restore `IFF1←IFF2`; maskable INT
+dispatch (S_FETCH intercept → push PC → vector `0x0038`); NMI dispatch (push PC → vector
+`0x0066`, save `IFF1` into `IFF2`). Three new directed tests verify DI/EI, INT+RETI, and
+NMI+RETN.
+
+_Known simplifications (OI-D1 scope):_ IM0/IM2 dispatch to `0x0038` (IM1 behavior); interrupt
+acknowledge cycle outputs `MREQ+M1` instead of Z80-correct `IORQ+M1`.
 
 ### MEDIUM — Bus and Refresh Timing Not Cycle-Accurate
 
@@ -828,9 +840,10 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
-| 0.3 | 2026-07-02 | _TBD_ | **OI-V1: Directed regression coverage — DD/FD/ED prefix families verified.** Implemented S_LDI_WB state for block-op cleanup; fixed INC/DEC (IX+d)/(IY+d) ALU path; fixed LD rr,(nn) byte sequencing with low-byte latching; added 9 new directed test programs covering IX/IY register ops, (IX+d)/(IY+d) indexed addressing, ED block moves, ED 16-bit ops, and ED I/O; 16/16 tests passing (7 original + 9 new). | OI-V1 |
-| 0.2 | _pending_ | _TBD_ | **OI-R1: ED/DD/FD prefix families plumbed.** `z80_exec_t` widened to 7 bits; IX and IY registers added to register file; `z80_instruction_decode` gains full DD/FD (IX/IY register ops, (IX/IY+d) displacement, ALU-indexed) and ED (NEG, LD I/R/A, ADC/SBC HL, LD (nn)/rr, LDI/LDD/LDIR/LDDR, IN r,(C), OUT (C),r, IM) decode; all seven HDL submodules updated; PINMISSING/WIDTHTRUNC/CMPCONST/LATCH Verilator warnings eliminated; existing regression passes. | OI-R1 |
-| 0.1 | _pending_ | _TBD_ | **Phase-1 Z80 scaffold.** Synthesizable phase-1 Z80-compatible CPU: modular top-level (`hdl/z80.sv`) plus decode, control, bus-interface, ALU, PC-control, register-file, and writeback helpers; directed HVL testbench (`hvl/z80_tb.sv`) and bare-metal C software-image regression (`sw/`); CB-prefix rotate/shift/bit, `CALL`/`RET`/`RST`, `PUSH`/`POP`, and absolute 16-bit `HL` load/store via `(nn)` implemented and tested; sky130hd synthesis + OpenSTA characterization. README reformatted to the CPU README standard. | _n/a_ |
+| 0.4 | 2026-07-02 | `c8f54744` | **OI-R2: Interrupt and exception model.** EI/DI with IFF1/IFF2 writeback and one-instruction EI delay; NMI falling-edge latch; maskable INT dispatch (S_FETCH intercept → push PC → 0x0038); NMI dispatch (push PC → 0x0066, IFF2←IFF1); RETI/RETN (pop PC, IFF1←IFF2); 6 new exec classes (X_EI/DI/RETI/RETN/INT_IM1/INT_NMI); 3 new directed tests (DI_EI, INT_RETI, NMI_RETN); 19/19 tests passing. IM0/IM2 simplified to 0x0038; IORQ+M1 ack cycle not yet cycle-accurate. | OI-R2 |
+| 0.3 | 2026-07-02 | `74019241` | **OI-V1: Directed regression coverage — DD/FD/ED prefix families verified.** Implemented S_LDI_WB state for block-op cleanup; fixed INC/DEC (IX+d)/(IY+d) ALU path; fixed LD rr,(nn) byte sequencing with low-byte latching; added 9 new directed test programs covering IX/IY register ops, (IX+d)/(IY+d) indexed addressing, ED block moves, ED 16-bit ops, and ED I/O; 16/16 tests passing (7 original + 9 new). | OI-V1 |
+| 0.2 | 2026-07-02 | `3ec42b1d` | **OI-R1: ED/DD/FD prefix families plumbed.** `z80_exec_t` widened to 7 bits; IX and IY registers added to register file; `z80_instruction_decode` gains full DD/FD (IX/IY register ops, (IX/IY+d) displacement, ALU-indexed) and ED (NEG, LD I/R/A, ADC/SBC HL, LD (nn)/rr, LDI/LDD/LDIR/LDDR, IN r,(C), OUT (C),r, IM) decode; all seven HDL submodules updated; PINMISSING/WIDTHTRUNC/CMPCONST/LATCH Verilator warnings eliminated; existing regression passes. | OI-R1 |
+| 0.1 | 2026-06-15 | `e407c600` | **Phase-1 Z80 scaffold.** Synthesizable phase-1 Z80-compatible CPU: modular top-level (`hdl/z80.sv`) plus decode, control, bus-interface, ALU, PC-control, register-file, and writeback helpers; directed HVL testbench (`hvl/z80_tb.sv`) and bare-metal C software-image regression (`sw/`); CB-prefix rotate/shift/bit, `CALL`/`RET`/`RST`, `PUSH`/`POP`, and absolute 16-bit `HL` load/store via `(nn)` implemented and tested; sky130hd synthesis + OpenSTA characterization. README reformatted to the CPU README standard. | _n/a_ |
 
 ---
 
