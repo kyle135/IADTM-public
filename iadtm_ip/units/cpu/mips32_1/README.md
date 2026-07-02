@@ -1053,12 +1053,13 @@ make --version
 python3 --version
 mips-linux-gnu-gcc --version
 mips-linux-gnu-objcopy --version
+verilator --version
 xvlog -version
 xelab --version
 xsim --version
 ```
 
-Requirements: Vivado 2023.2 (xvlog / xelab / xsim), GNU Make, Python 3, and a MIPS cross-compiler (`mips-linux-gnu-*`).
+Requirements: Vivado 2023.2 (xvlog / xelab / xsim), Verilator (for `verilator_os_smoke`), GNU Make, Python 3, and a MIPS cross-compiler (`mips-linux-gnu-*`).
 
 Directed OS smoke (Verilator, no UVM) with bundled ROM image:
 
