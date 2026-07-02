@@ -2,7 +2,7 @@ VERSION 5.8 ;
 DIVIDERCHAR "/" ;
 BUSBITCHARS "[]" ;
 DESIGN z80 ;
-UNITS DISTANCE MICRONS 0 ;
+UNITS DISTANCE MICRONS 1000 ;
 COMPONENTS 6195 ;
     - _05931_ sky130_fd_sc_hd__clkinv_1 ;
     - _05932_ sky130_fd_sc_hd__nor2_1 ;
