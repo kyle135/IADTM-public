@@ -137,8 +137,8 @@ module mos_6502_control_unit
         end else begin
 
             case (r_state)
-                // On reset, fetch reset vector bytes first and then load PC.
-                S_RESET:      c_state_nxt = S_BRK_VEC_LO;
+                // On reset, begin normal instruction fetch at the PC reset value.
+                S_RESET:      c_state_nxt = S_FETCH;
                 S_FETCH: begin
                     if (i_m2)
                         c_state_nxt = S_DECODE;
@@ -168,7 +168,9 @@ module mos_6502_control_unit
                 S_OP_HI:      c_state_nxt = S_EXECUTE_0;
 
                 S_EXECUTE_0: begin
-                    if (i_opcode == 8'h20)
+                    if (i_opcode == 8'h4C)
+                        c_state_nxt = S_FETCH;
+                    else if (i_opcode == 8'h20)
                         c_state_nxt = S_JSR_PUSH_HI;
                     else if (i_opcode == 8'h60)
                         c_state_nxt = S_RTS_POP_LO;
@@ -316,7 +318,7 @@ module mos_6502_control_unit
                     // ASL A / LSR A / ROL A / ROR A - accumulator shift/rotate
                     o_we_a = 1'b1;
                     o_we_p = 1'b1;
-                end else if (i_addr_mode == AM_IMMEDIATE) begin
+                end else if ((i_addr_mode == AM_IMMEDIATE) && !i_is_branch) begin
                     // CMP/CPX/CPY (alu_op 4'h7) update flags only; all others
                     // write the destination register.
                     o_we_a = (i_dec_alu_op != 4'h7) && (i_reg_dest == REG_A);
@@ -462,7 +464,7 @@ module mos_6502_control_unit
 
     always_ff @(posedge i_clk, negedge i_rstn) begin : RESET_VECTOR_MODE_REG
         if (!i_rstn) begin
-            r_reset_vector_active <= 1'b1;
+            r_reset_vector_active <= 1'b0;
         end else if (r_reset_vector_active && (r_state == S_BRK_LOAD)) begin
             r_reset_vector_active <= 1'b0;
         end

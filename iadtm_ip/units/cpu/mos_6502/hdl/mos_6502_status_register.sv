@@ -104,7 +104,7 @@ module mos_6502_status_register
 
         c_p_next[7] = w_flag_source[7];            // N: result bit 7
         c_p_next[5] = 1'b1;                        // bit 5 always 1
-        c_p_next[1] = (i_is_pla || i_is_plp) ? (i_bus_rdata == '0) : i_alu_z; // Z
+        c_p_next[1] = (i_is_pla || i_is_plp) ? (i_bus_rdata == '0) : (w_flag_source == '0); // Z
         c_p_next[6] = i_reg_p[6];                  // V: default unchanged
 
         case (i_instr_class)

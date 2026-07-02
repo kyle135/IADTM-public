@@ -247,7 +247,7 @@ module mos_6502
         .i_branch_taken     ( w_branch_taken         ), // [1] Branch taken flag
         .i_branch_target    ( w_branch_target        ), // [A] Branch target address
         .i_eff_addr_final   ( w_eff_addr_final       ), // [A] Indexed effective address
-        .i_pc_return        ( w_is_rts ? ({w_op_hi, w_op_lo} + A'(16'd1)) : {w_op_hi, w_op_lo} ), // [A] Return address
+        .i_pc_return        ( {w_op_hi, w_op_lo} ), // [A] Return address from stack (RTS/RTI)
         .i_op_lo            ( w_op_lo                ), // [D] Operand low byte
         .i_op_hi            ( w_op_hi                ), // [D] Operand high byte
         .i_ind_lo           ( w_ind_lo               ), // [D] Indirect low byte
