@@ -137,8 +137,9 @@ module mos_6502_control_unit
         end else begin
 
             case (r_state)
-                // On reset, begin normal instruction fetch at the PC reset value.
-                S_RESET:      c_state_nxt = S_FETCH;
+                // On reset, fetch reset vector bytes at FFFC/FFFD via BRK vector
+                // microstates, then load PC and continue with normal fetch.
+                S_RESET:      c_state_nxt = S_BRK_VEC_LO;
                 S_FETCH: begin
                     if (i_m2)
                         c_state_nxt = S_DECODE;
@@ -470,7 +471,8 @@ module mos_6502_control_unit
 
     always_ff @(posedge i_clk, negedge i_rstn) begin : RESET_VECTOR_MODE_REG
         if (!i_rstn) begin
-            r_reset_vector_active <= 1'b0;
+            // Enable reset-vector address override (FFFC/FFFD) at startup.
+            r_reset_vector_active <= 1'b1;
         end else if (r_reset_vector_active && (r_state == S_BRK_LOAD)) begin
             r_reset_vector_active <= 1'b0;
         end

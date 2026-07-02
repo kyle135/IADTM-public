@@ -1,6 +1,7 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
 QUARTUS     ?= /NAS/tools/altera/18.0/quartus/bin
+SHELL       := /bin/bash
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
@@ -59,11 +60,16 @@ NES_SRC ?=
 NES_SRC_OUT ?= sw/out/compiled.nes
 NES_HELLO_SRC := sw/nes_examples/hello_nes.c
 NES_HELLO_ROM := sw/out/hello_nes.nes
+NES_SIM_TB := hvl/nes_fpga_rom_tb.sv
+NES_SIM_WORKDIR := .nes_sim_tmp
+NES_PREPARE_SIM_SRCS := sw/nes_tools/prepare_nes_verilator_sources.py
+NES_CPU_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502 -type f -path '*/hdl/*.sv' | sort)
+NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -type f -path '*/hdl/*.sv' | sort)
 
 .PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_rom nes_ci
+	nes_build nes_from_src nes_hello nes_rom nes_ci nes_sim
 
 all: quartus_all
 
@@ -180,6 +186,34 @@ nes_ci: nes_rom
 	@echo "NES CI summary:"
 	@grep -E '^(source_file|mapper|prg_banks|chr_banks|prg_sha256|nmi_vector|reset_vector|irq_vector)=' "$(NES_ROM_MANIFEST)"
 
+nes_sim:
+	@if [[ -n "$(NES_ROM)" ]]; then \
+		$(MAKE) nes_rom NES_ROM="$(NES_ROM)"; \
+	else \
+		$(MAKE) nes_hello; \
+	fi
+	@mkdir -p "$(NES_SIM_WORKDIR)"
+	python3 "$(NES_PREPARE_SIM_SRCS)" \
+		--src-root "$(CURDIR)" \
+		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
+	verilator -sv --timing -Wno-fatal --top-module nes_fpga_rom_tb -Ihdl --binary \
+		"$(NES_SIM_TB)" \
+		hdl/fpga_top.sv \
+		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
+		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
+		hdl/nes_joypad.sv \
+		"$(NES_SIM_WORKDIR)/nes_vga_bg_test.sv" \
+		$(NES_CPU_HDL_SRCS) \
+		$(NES_MATH_HDL_SRCS)
+	@NES_RESET_VEC=$$(sed -n 's/^reset_vector=0x//p' "$(NES_ROM_MANIFEST)" | head -n1); \
+	if [[ -z "$$NES_RESET_VEC" ]]; then \
+		echo "ERROR: could not parse reset_vector from $(NES_ROM_MANIFEST)"; \
+		exit 2; \
+	fi; \
+	echo "INFO: expected reset vector 0x$$NES_RESET_VEC"; \
+	./obj_dir/Vnes_fpga_rom_tb +expected_reset_vector=$$NES_RESET_VEC
+
 clean:
 	rm -rf $(PROJECT_DIR)/db
 	rm -rf $(PROJECT_DIR)/incremental_db
@@ -188,6 +222,7 @@ clean:
 	rm -f  $(PROJECT_DIR)/*.smsg
 	rm -f  *.log *.timestamp
 	rm -rf obj_dir obj_dir_*
+	 rm -rf $(NES_SIM_WORKDIR)
 	rm -f  V*_tb V*_tb.exe
 
 help:
@@ -211,6 +246,7 @@ help:
 	  '  make nes_from_src NES_SRC=/path/to/src.[c|s] - build NES ROM then generate hdl/nes_prg_rom_data.svh' \
 	  '  make nes_hello        - build sw/nes_examples/hello_nes.c and generate hdl/nes_prg_rom_data.svh' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
+	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \
 	  '  make nes_ci NES_ROM=/path/to/rom.nes - nes_rom + quartus map/fit/asm/sta + manifest checks' \
 	  '  make clean            - remove Quartus and Verilator artifacts' \
 	  '' \

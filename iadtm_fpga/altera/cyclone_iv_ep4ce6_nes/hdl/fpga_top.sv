@@ -237,7 +237,7 @@ module fpga_top
         .i_m2_ext           ( 1'b1              ), // [ 1] CPU M2 external signal
         .i_irq_n            ( 1'b1              ), // [ 1] CPU IRQ signal 
         .i_nmi_n            ( w_cpu_nmi_n       ), // [ 1] CPU NMI signal 
-        .i_ready_n          ( 1'b0              ), // [ 1] CPU ready signal 
+        .i_ready_n          ( 1'b1              ), // [ 1] CPU ready_n deasserted: run core (low would stall)
         .i_so_n             ( 1'b1              ), // [ 1] CPU Set Overflow signal
         .i_dat              ( w_cpu_dat_i       ), // [ 8] CPU data bus input
         .o_dat              ( w_cpu_dat_o       ), // [ 8] CPU data bus output
