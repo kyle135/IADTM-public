@@ -45,10 +45,12 @@ module z80_tb;
 
     task automatic load_mem_init_file(input string init_path);
         integer fd;
-        integer r;
         integer addr;
         integer data;
-        reg [8*256-1:0] line;
+        string line;
+        integer line_count;
+        integer total_lines;
+        integer scan_result;
 
         fd = $fopen(init_path, "r");
         if (fd == 0) begin
@@ -56,15 +58,37 @@ module z80_tb;
             $finish;
         end
 
+        line_count = 0;
+        total_lines = 0;
         while (!$feof(fd)) begin
-            line = '0;
-            r = $fgets(line, fd);
-            if (r != 0) begin
-                if ($sscanf(line, "mem[16'h%h] = 8'h%h;", addr, data) == 2)
-                    mem[addr[15:0]] = data[7:0];
+            line = "";
+            if ($fgets(line, fd) == 0) break;
+            if (line == "") break;
+            
+            total_lines = total_lines + 1;
+            
+            // Parse "mem[16'hXXXX] = 8'hXX;" 
+            // Try straightforward $sscanf first
+            scan_result = $sscanf(line, "mem[16'h%h] = 8'h%h;", addr, data);
+            
+            // If that didn't work, try alternative: skip leading/trailing whitespace
+            if (scan_result != 2) begin
+                // Alternative: look for just the hex patterns
+                scan_result = $sscanf(line, "%*s %*s %*s %*s %h%*s %h", addr, data);
+            end
+            
+            // If still no luck, try very loose matching
+            if (scan_result != 2) begin
+                scan_result = $sscanf(line, "%h%*s %h", addr, data);
+            end
+            
+            if (scan_result == 2) begin
+                mem[addr[15:0]] = data[7:0];
+                line_count = line_count + 1;
             end
         end
 
+        $display("[z80_tb] loaded %0d memory lines from %s (total lines read: %0d)", line_count, init_path, total_lines);
         $fclose(fd);
     endtask
 
@@ -184,7 +208,10 @@ module z80_tb;
                 mem[i] = 8'h00;
 
             sw_mem_init_path = "sw/out/z80_prog_mem_init.svh";
-            if (!$value$plusargs("SW_MEM_INIT=%s", sw_mem_init_path)) begin
+            if ($value$plusargs("SW_MEM_INIT=%s", sw_mem_init_path)) begin
+                $display("[z80_tb] SW_MEM_INIT plusarg found: %s", sw_mem_init_path);
+            end else begin
+                $display("[z80_tb] SW_MEM_INIT plusarg NOT found, using default: %s", sw_mem_init_path);
             end
             $display("[z80_tb] loading software image from %s", sw_mem_init_path);
             load_mem_init_file(sw_mem_init_path);
@@ -196,13 +223,19 @@ module z80_tb;
             while ((sw_cycles < SW_TIMEOUT_CYCLES) && (halt_n_o !== 1'b0)) begin
                 @(posedge clk);
                 #1;
+                // Trace every 100 cycles at M1 fetch (m1_n=0)
+                if ((sw_cycles % 100 == 0) || (sw_cycles < 20)) begin
+                    $display("[z80_tb] sw_cycle=%0d PC=%h A=%h B=%h C=%h m1_n=%b state=%0d tstate=%0d halt_n=%b",
+                             sw_cycles, dut.r_pc_q, dut.w_a_q, dut.w_b_q, dut.w_c_q, 
+                             m1_n_o, dut.r_state_q, dut.r_tstate_q, halt_n_o);
+                end
                 sw_cycles = sw_cycles + 1;
             end
 
             if (halt_n_o !== 1'b0)
                 $fatal(1,
-                       "Software image did not reach HALT within %0d cycles (PC=%h A=%h B=%h C=%h)",
-                       SW_TIMEOUT_CYCLES, dut.r_pc_q, dut.w_a_q, dut.w_b_q, dut.w_c_q);
+                       "Software image did not reach HALT within %0d cycles (PC=%h A=%h B=%h C=%h state=%0d)",
+                       SW_TIMEOUT_CYCLES, dut.r_pc_q, dut.w_a_q, dut.w_b_q, dut.w_c_q, dut.r_state_q);
 
             $display("[z80_tb] SW IMAGE TEST PASS (A=%h PC=%h)", dut.w_a_q, dut.r_pc_q);
             test_done = 1'b1;

@@ -42,6 +42,8 @@ module mos_6502_klaus_tb;
     integer     pass_pc_int;
     integer     fail_pc_int;
     integer     pass_hits;
+    integer     fail_hold;
+    integer     fail_hits;
     integer     i;
     integer     restore_fffe_int;
     bit         have_fail_pc;
@@ -94,12 +96,15 @@ module mos_6502_klaus_tb;
         nmi_n = 1'b1;
         cycle_count = 0;
         pass_hits = 0;
+        fail_hits = 0;
 
         if (!$value$plusargs("ROM_HEX=%s", rom_hex_path))
             $fatal(1, "ROM_HEX plusarg required");
         if (!$value$plusargs("PASS_PC=%h", pass_pc_int))
             $fatal(1, "PASS_PC plusarg required");
         have_fail_pc = $value$plusargs("FAIL_PC=%h", fail_pc_int);
+        if (!$value$plusargs("FAIL_HOLD=%d", fail_hold))
+            fail_hold = 1;
         have_restore_fffe = $value$plusargs("RESTORE_FFFE=%h", restore_fffe_int);
         dbg_1754 = $test$plusargs("DBG_1754");
         dbg_1b82 = $test$plusargs("DBG_1B82");
@@ -192,7 +197,7 @@ module mos_6502_klaus_tb;
                          dut.w_ctrl_we_a, dut.w_ctrl_we_p);
             end
 
-            if (dbg_35d4 && (dut.w_pc_q >= 16'h35CB) && (dut.w_pc_q <= 16'h3603)) begin
+            if (dbg_35d4 && (dut.w_pc_q >= 16'h35CB) && (dut.w_pc_q <= 16'h3670)) begin
                 $display("[DBG35D4] pc=%04h st=%02h ir=%02h decop=%01h a=%02h p=%02h sp=%02h C=%0d D=%0d ad1=%02h sb2=%02h adrl=%02h adrf=%02h adr=%04h rw=%0d din=%02h bus=%02h alu=%02h wea=%0d wep=%0d",
                          dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode, dut.w_dec_alu_op,
                          dut.w_reg_a_q, dut.w_reg_p_q, dut.w_reg_sp_q,
@@ -207,9 +212,17 @@ module mos_6502_klaus_tb;
                 $finish;
             end
 
-            if (have_fail_pc && (dut.w_pc_q == fail_pc_int[A-1:0])) begin
-                $display("[FAIL] %s: PC reached fail loop at %04h", test_name, fail_pc_int[15:0]);
-                $finish;
+            if (have_fail_pc) begin
+                if (dut.w_pc_q == fail_pc_int[A-1:0])
+                    fail_hits = fail_hits + 1;
+                else
+                    fail_hits = 0;
+
+                if (fail_hits >= fail_hold) begin
+                    $display("[FAIL] %s: PC reached fail loop at %04h for %0d consecutive cycles",
+                             test_name, fail_pc_int[15:0], fail_hold);
+                    $finish;
+                end
             end
         end
 

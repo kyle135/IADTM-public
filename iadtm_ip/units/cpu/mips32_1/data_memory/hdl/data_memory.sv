@@ -98,6 +98,7 @@ module data_memory
     logic         burst_active_r;
     logic [A-3:0] burst_next_addr_r;
     logic         burst_is_write_r;
+    logic         holdoff_accept_r;
 
     //-----------------------------------------------------------------------------------
     // LL/SC linked-address register
@@ -230,7 +231,7 @@ module data_memory
 
         case (state_r)
             S_IDLE: begin
-                if (is_active_c & ~suppress_store_c)
+                if (is_active_c & ~suppress_store_c & ~holdoff_accept_r)
                     state_next = S_ADDR;
             end
             S_ADDR: begin
@@ -253,6 +254,20 @@ module data_memory
         else
             state_r <= state_next;
     end : p_fsm_state
+
+    // After a completed beat, ignore one IDLE-cycle request sample so EX can advance
+    // off the held memory op while stall is dropped.
+    always_ff @(posedge i_clk or negedge i_rstn) begin : p_accept_holdoff
+        if (~i_rstn) begin
+            holdoff_accept_r <= 1'b0;
+        end
+        else if (state_r == S_DATA && HREADY) begin
+            holdoff_accept_r <= 1'b1;
+        end
+        else begin
+            holdoff_accept_r <= 1'b0;
+        end
+    end : p_accept_holdoff
 
     //-----------------------------------------------------------------------------------
     // Capture request parameters at IDLE -> ADDR transition
@@ -292,7 +307,7 @@ module data_memory
         case (state_r)
             // Present address phase when starting a new transaction
             S_IDLE: begin
-                if (is_active_c & ~suppress_store_c) begin
+                if (is_active_c & ~suppress_store_c & ~holdoff_accept_r) begin
                     HSEL   = 1'b1;
                     HTRANS = seq_transfer_c ? HTRANS_SEQ : HTRANS_NONSEQ;
                     HWRITE = memory_write;
@@ -438,7 +453,7 @@ module data_memory
     //-----------------------------------------------------------------------------------
     // Stall while a transaction is in progress or being initiated
     assign memory_stall     = (state_r != S_IDLE) |
-                             (is_active_c & ~suppress_store_c);
+                             (is_active_c & ~suppress_store_c & ~holdoff_accept_r);
 
     // Alignment fault — asserted combinationally for one cycle on request
     assign memory_align_fault = is_active_c & align_fault_c;

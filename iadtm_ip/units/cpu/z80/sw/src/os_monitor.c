@@ -165,6 +165,14 @@ int main(void) {
         while (i < 50) { i++; }
     }
     
-    // HALT: Return from main
+    // Signal final completion
+    io_write_port(4, 0xFF);
+    
+    // HALT: Explicit Z80 HALT instruction
+    __asm
+        halt
+    __endasm;
+    
+    // Unreachable, but for completeness
     return 0;
 }

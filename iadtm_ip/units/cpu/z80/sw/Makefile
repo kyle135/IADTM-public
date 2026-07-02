@@ -15,7 +15,7 @@ TOOLS_DIR := tools
 
 PROGRAM   ?= main
 TARGET    := z80_$(PROGRAM)
-PROGRAMS  := main os_monitor branch_load_store branch_flags branch_corner_cases alu_16bit stack_ops cb_rotates_shifts cb_bit_ops subroutines
+PROGRAMS  := main os_monitor os_simple halt_test branch_load_store branch_flags branch_corner_cases alu_16bit stack_ops cb_rotates_shifts cb_bit_ops subroutines
 IHX       := $(OUT_DIR)/$(TARGET).ihx
 BIN       := $(OUT_DIR)/$(TARGET).bin
 MAP       := $(OUT_DIR)/$(TARGET).map

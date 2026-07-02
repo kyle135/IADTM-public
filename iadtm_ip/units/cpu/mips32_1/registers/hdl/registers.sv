@@ -130,16 +130,19 @@ module registers
             rd_h_dat <= {D{1'b0}};
             rd_l_dat <= {D{1'b0}};
         end
-        else if (~rd_stall) begin
-            // Write-before-read bypass: when WB is writing the same GPR that the incoming
-            // instruction reads at this clock edge, return the write data directly.
-            // Resolves the 2-instruction-distance RAW hazard and load-use hazards.
-            rd_a_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == id_a_adr))
-                        ? wb_c_dat : gpr[id_a_adr];
-            rd_b_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == id_b_adr))
-                        ? wb_c_dat : gpr[id_b_adr];
-            rd_c_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == id_c_adr))
-                        ? wb_c_dat : gpr[id_c_adr];
+        else begin
+            // Capture operand values for the instruction entering RD this cycle
+            // (use ID addresses), but keep operands aligned to held RD control
+            // while stalled (use latched RD addresses).
+            rd_a_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}})
+                        && (wb_c_adr == (rd_stall ? rd_a_adr : id_a_adr)))
+                        ? wb_c_dat : gpr[rd_stall ? rd_a_adr : id_a_adr];
+            rd_b_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}})
+                        && (wb_c_adr == (rd_stall ? rd_b_adr : id_b_adr)))
+                        ? wb_c_dat : gpr[rd_stall ? rd_b_adr : id_b_adr];
+            rd_c_dat <= (wb_c_val && (wb_c_adr != {O{1'b0}})
+                        && (wb_c_adr == (rd_stall ? rd_c_adr : id_c_adr)))
+                        ? wb_c_dat : gpr[rd_stall ? rd_c_adr : id_c_adr];
             rd_h_dat <= wb_h_val ? wb_h_dat : h;
             rd_l_dat <= wb_l_val ? wb_l_dat : l;
         end
@@ -153,14 +156,16 @@ module registers
             l <= {D{1'b0}};
         end
         else begin
-            if (wb_c_val & ~rd_stall & (wb_c_adr != {O{1'b0}})) begin
+            // WB commits must not be blocked by RD-stage stalls; older pipeline
+            // results still need to retire while front-end is held.
+            if (wb_c_val & (wb_c_adr != {O{1'b0}})) begin
                 if (wb_c_sel[0]) gpr[wb_c_adr][ 7: 0] <= wb_c_dat[ 7: 0];
                 if (wb_c_sel[1]) gpr[wb_c_adr][15: 8] <= wb_c_dat[15: 8];
                 if (wb_c_sel[2]) gpr[wb_c_adr][23:16] <= wb_c_dat[23:16];
                 if (wb_c_sel[3]) gpr[wb_c_adr][31:24] <= wb_c_dat[31:24];
             end
-            if (wb_h_val & ~rd_stall) h <= wb_h_dat;
-            if (wb_l_val & ~rd_stall) l <= wb_l_dat;
+            if (wb_h_val) h <= wb_h_dat;
+            if (wb_l_val) l <= wb_l_dat;
         end
     end : WRITE_BLOCK
 
