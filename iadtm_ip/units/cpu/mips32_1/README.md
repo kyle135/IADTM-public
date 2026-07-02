@@ -1060,6 +1060,16 @@ xsim --version
 
 Requirements: Vivado 2023.2 (xvlog / xelab / xsim), GNU Make, Python 3, and a MIPS cross-compiler (`mips-linux-gnu-*`).
 
+Directed OS smoke (Verilator, no UVM) with bundled ROM image:
+
+```bash
+cd iadtm_ip/units/cpu/mips32_1
+make verilator_os_smoke
+
+# Optional: override ROM image
+make verilator_os_smoke OS_SMOKE_ROM=/absolute/path/to/rom.hex
+```
+
 ```bash
 cd iadtm_ip/units/cpu/mips32_1
 make compile_c_code      # delegates to sw/Makefile and refreshes sw/program.hex

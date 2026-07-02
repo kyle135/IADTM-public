@@ -36,8 +36,12 @@ TB_NAME := mips32_1_tb
 ASSERT_TB_NAME := mips32_1_assert_tb
 ASSERT_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(ASSERT_TB_NAME).sv
 QUESTA_ASSERT_TB_FILE := $(call to_win,$(ASSERT_TB_FILE))
+OS_SMOKE_TB_NAME := mips32_1_os_smoke_tb
+OS_SMOKE_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(OS_SMOKE_TB_NAME).sv
+OS_SMOKE_ROM ?= $(MIPS32_1_HVL_DIRECTORY)/rom/mips32_os_min.hex
 VERILATOR_OUT_DIR := obj_dir
 VERILATOR_BIN_OUT := $(VERILATOR_OUT_DIR)/V$(TB_NAME)
+VERILATOR_OS_SMOKE_BIN := $(VERILATOR_OUT_DIR)/V$(OS_SMOKE_TB_NAME)
 VERILATOR_INC_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
 VERILATOR_BIN := $(shell command -v verilator 2>/dev/null)
 VERILATOR_HAS_BINARY := $(shell [ -n "$(VERILATOR_BIN)" ] && $(VERILATOR_BIN) --help 2>&1 | grep -q -- --binary && echo 1 || echo 0)
@@ -84,6 +88,19 @@ verilator_all: verilator_compile_for_simulation
 		echo "[verilator] INFO: run skipped (no --binary support in this Verilator version)"; \
 	fi
 
+# Directed OS smoke without UVM dependencies.
+verilator_os_smoke:
+	@if [ -z "$(VERILATOR_BIN)" ]; then \
+		echo "[verilator] ERROR: verilator not found in PATH" 1>&2; \
+		exit 1; \
+	fi
+	@if [ "$(VERILATOR_HAS_BINARY)" != "1" ]; then \
+		echo "[verilator] ERROR: this Verilator does not support --binary" 1>&2; \
+		exit 1; \
+	fi
+	$(VERILATOR_BIN) --binary --sv --timing --top-module $(OS_SMOKE_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(VERILATOR_INC_FLAGS) $(VERILOG_HDL_FILES) $(OS_SMOKE_TB_FILE)
+	$(VERILATOR_OS_SMOKE_BIN) +HEX_FILE=$(OS_SMOKE_ROM)
+
 # Focused lint target for CPU RTL only; avoids unrelated HVL package parsing.
 verilator_core_lint:
 	@if [ -z "$(VERILATOR_BIN)" ]; then \
@@ -129,4 +146,4 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex xilinx_all questa_all questa_assert_smoke verilator_compile_for_simulation verilator_all verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex xilinx_all questa_all questa_assert_smoke verilator_compile_for_simulation verilator_all verilator_os_smoke verilator_core_lint synthesize_design
