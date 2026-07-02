@@ -76,7 +76,7 @@ tracked as open items.
     - [9.1 Flow](#91-flow)
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
   - [10. Open Items](#10-open-items)
-    - [LOW — No Write-Combining or Burst Support on AHB Ports](#low--no-write-combining-or-burst-support-on-ahb-ports)
+    - [LOW — Data AHB Port Still Single-Beat (No Write-Combining/Burst)](#low--data-ahb-port-still-single-beat-no-write-combiningburst)
     - [LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency](#low--coprocessor_0coprocessor_1-registered-output-has-1-cycle-read-latency)
     - [LOW — No Vendor P\&R Characterization Yet](#low--no-vendor-pr-characterization-yet)
   - [11. Revision History](#11-revision-history)
@@ -1184,18 +1184,17 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 No high-severity open items are currently tracked for `mips32_1`.
 
-### LOW — No Write-Combining or Burst Support on AHB Ports
+### LOW — Data AHB Port Still Single-Beat (No Write-Combining/Burst)
 
-**ID:** OI-D2  **Scope:** `hdl/instruction_memory.sv`, `hdl/data_memory.sv`
+**ID:** OI-D2  **Scope:** `hdl/data_memory.sv`
 
-Both AHB masters (`instruction_memory`, `data_memory`) issue single-beat NONSEQ transfers only
-(`HTRANS = 2'b10`). Burst transfers (`INCR`, `WRAP4`, etc.) and write-combining are not used. On
-a DDR2 controller that benefits from row-open burst cycles, this results in suboptimal
-throughput.
+The instruction-side gap is now addressed: `instruction_memory` implements a 4-word line buffer
+with sequential refill beats (`NONSEQ` then `SEQ`) and miss-detect against 16-byte PC line
+alignment. The remaining gap is on `data_memory`, which still performs single-beat accesses and
+does not implement write-combining.
 
-- **Recommendation:** Extend `instruction_memory` to issue INCR4 or INCR8 bursts on sequential
-  PC advances (cache-line fill model), returning the relevant 32-bit word from the burst data.
-  This requires a small line buffer and miss-detect logic.
+- **Recommendation:** Add optional burst/write-combining policy in `data_memory` for sequential
+  store/load traffic so DDR-backed systems can benefit from longer row-open transactions.
 
 ### LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency
 
@@ -1234,7 +1233,8 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 5.5 | _pending_ | _pending_ | **Closed OI-D1 (shared-fabric arbitration availability).** Confirmed integration path via `mips32_1x2` includes dedicated instruction/data AHB round-robin arbiters and an address decoder (`ahb_arbiter`, `ahb_decoder`) for shared downstream fabrics. Updated README to remove stale OI-D1 risk wording and align reset/integration notes. | • OI-D1 |
+| 5.6 | _pending_ | _pending_ | **OI-D2 advanced (instruction-side burst refill).** `instruction_memory` now uses a 4-word line buffer and miss-triggered sequential refill (`HTRANS: NONSEQ` then `SEQ`) with requested-word extraction on refill completion. Instruction-memory HVL AHB monitor/driver/scoreboard were updated to treat active transfers as `HTRANS[1]=1` (NONSEQ or SEQ). OI-D2 now tracks only remaining data-port write-combining/burst work. | _none_ |
+| 5.5 | 2026-07-02 | `8cde841d` | **Closed OI-D1 (shared-fabric arbitration availability).** Confirmed integration path via `mips32_1x2` includes dedicated instruction/data AHB round-robin arbiters and an address decoder (`ahb_arbiter`, `ahb_decoder`) for shared downstream fabrics. Updated README to remove stale OI-D1 risk wording and align reset/integration notes. | • OI-D1 |
 | 5.4 | 2026-07-02 | `612fc482` | **Closed OI-V2 (CP0 predictor Random/Wired modeling).** Updated `coprocessor_0_predictor` to model per-cycle `CP0.Random[13:8]` auto-decrement and Wired-boundary wrap (`Random<=Wired ? N-1 : Random-1`) using pre-state semantics aligned to DUT behavior. This removes Random-read drift between predictor and DUT when Random/Wired are exercised. | • OI-V2 |
 | 5.3 | 2026-07-02 | `5e5235b3` | **Closed OI-V1 (top-level scoreboard architectural writeback checks).** Extended top-level UVM monitor/predictor/scoreboard transaction flow to include `wb_c_val`, `wb_c_adr`, and `wb_c_dat`. The scoreboard now compares expected vs actual GPR writeback metadata in addition to instruction-fetch handshake fields. | • OI-V1 |
 | 5.2 | 2026-07-02 | `5fa17d5e` | **Closed OI-R3 (delay-slot FSM hardening).** Replaced ad-hoc delay-slot flag clear logic with explicit 3-state control (`IDLE → DELAY → FLUSH`) in `mips32_1.sv`, including exception/ERET override reset of branch-delay bookkeeping. This removes branch-target race risk while preserving one-cycle delayed flush semantics. | • OI-R3 |

@@ -6,7 +6,7 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM monitor for the AHB-Lite side of the instruction_memory.
-//              Captures the address phase (HSEL=1, HTRANS=NONSEQ) and then
+//              Captures active address phases (HSEL=1, HTRANS[1]=1) and then
 //              the data phase (HREADY=1, HRDATA valid). Publishes observed
 //              AHB transactions to the scoreboard via ahb_ap.
 //-----------------------------------------------------------------------------
@@ -52,8 +52,8 @@ class instruction_memory_ahb_monitor extends uvm_monitor;
         forever begin
             @(posedge intf.i_clk);
 
-            // Detect address phase: HSEL=1 and HTRANS=NONSEQ (2'b10)
-            if (intf.HSEL && intf.HTRANS == 2'b10) begin
+            // Detect active address phase: HSEL=1 and HTRANS is NONSEQ/SEQ.
+            if (intf.HSEL && intf.HTRANS[1]) begin
                 item = instruction_memory_ahb_sequence_item::type_id::create("ahb_item");
                 item.hsel   = intf.HSEL;
                 item.hwrite = intf.HWRITE;

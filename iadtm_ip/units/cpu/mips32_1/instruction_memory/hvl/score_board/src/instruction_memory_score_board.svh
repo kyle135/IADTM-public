@@ -203,10 +203,10 @@ class instruction_memory_score_board extends uvm_scoreboard;
             fail_count++;
         end
 
-        // Protocol check: HTRANS should be NONSEQ
-        if (item.htrans != 2'b10) begin
+        // Protocol check: HTRANS should be an active transfer (NONSEQ/SEQ)
+        if (item.htrans[1] != 1'b1) begin
             `uvm_error(get_name(), $sformatf(
-                "AHB TXN HTRANS=0x%01h (expected NONSEQ=0x2)", item.htrans))
+                "AHB TXN HTRANS=0x%01h (expected active transfer: NONSEQ/SEQ)", item.htrans))
             fail_count++;
         end
 
