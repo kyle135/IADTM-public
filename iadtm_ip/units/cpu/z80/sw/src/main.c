@@ -9,17 +9,8 @@ volatile unsigned char g_acc;
 volatile unsigned char g_sum;
 volatile unsigned char g_mem_sink;
 
-static unsigned char accumulate(unsigned char n)
-{
-    unsigned char i;
-    unsigned char acc = 0;
-
-    for (i = 0; i < n; i++) {
-        acc += i;
-    }
-
-    return acc;
-}
+// Forward declaration
+static unsigned char accumulate(unsigned char n);
 
 int main(void)
 {
@@ -46,4 +37,16 @@ int main(void)
     }
 
     return 0;
+}
+
+static unsigned char accumulate(unsigned char n)
+{
+    unsigned char i;
+    unsigned char acc = 0;
+
+    for (i = 0; i < n; i++) {
+        acc += i;
+    }
+
+    return acc;
 }
