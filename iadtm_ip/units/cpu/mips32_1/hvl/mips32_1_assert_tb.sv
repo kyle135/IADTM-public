@@ -439,6 +439,177 @@ module mips32_1_assert_tb;
     end
     endtask
 
+    task automatic check_mmu_exception_wiring;
+        int case_fail_start;
+    begin
+        case_fail_start = fail_count;
+
+        // Scenario 1: instruction-side TLB miss drives TLBL + refill + IF BadVAddr.
+        clear_exl();
+        force u_dut.i_tlb_miss     = 1'b1;
+        force u_dut.i_tlb_invalid  = 1'b0;
+        force u_dut.d_tlb_miss     = 1'b0;
+        force u_dut.d_tlb_invalid  = 1'b0;
+        force u_dut.d_tlb_modified = 1'b0;
+        force u_dut.ex_mem_read    = 1'b0;
+        force u_dut.ex_mem_write   = 1'b0;
+        force u_dut.if_program_counter = 32'h0040_1234;
+        #1step;
+
+        if (u_dut.exc_code !== CP0_EXC_TLBL) begin
+            $display("[mips32_1_assert_tb] FAIL: IMMU miss did not encode TLBL");
+            fail_count++;
+        end
+        if (u_dut.exc_bad_vaddr !== 32'h0040_1234) begin
+            $display("[mips32_1_assert_tb] FAIL: IMMU miss BadVAddr not sourced from IF PC");
+            fail_count++;
+        end
+        if (u_dut.exc_tlb_refill !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: IMMU miss did not assert refill");
+            fail_count++;
+        end
+
+        force u_dut.exc_epc       = 32'h8000_3000;
+        force u_dut.exc_bd        = 1'b0;
+        force u_dut.exception_req = 1'b1;
+        @(posedge i_clk);
+        #1step;
+        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_TLBL) begin
+            $display("[mips32_1_assert_tb] FAIL: CP0 Cause not TLBL for IMMU miss");
+            fail_count++;
+        end
+        if (u_dut.u_coprocessor_0.r_cp0.r_badvaddr !== 32'h0040_1234) begin
+            $display("[mips32_1_assert_tb] FAIL: CP0 BadVAddr mismatch for IMMU miss");
+            fail_count++;
+        end
+
+        // Scenario 2: data-side store to D=0 page drives MOD without refill.
+        force u_dut.exception_req = 1'b0;
+        clear_exl();
+        force u_dut.i_tlb_miss      = 1'b0;
+        force u_dut.i_tlb_invalid   = 1'b0;
+        force u_dut.d_tlb_miss      = 1'b0;
+        force u_dut.d_tlb_invalid   = 1'b0;
+        force u_dut.d_tlb_modified  = 1'b1;
+        force u_dut.ex_mem_read     = 1'b0;
+        force u_dut.ex_mem_write    = 1'b1;
+        force u_dut.ex_mem_address  = 32'h1000_0008;
+        #1step;
+
+        if (u_dut.exc_code !== CP0_EXC_MOD) begin
+            $display("[mips32_1_assert_tb] FAIL: DMMU modified fault did not encode MOD");
+            fail_count++;
+        end
+        if (u_dut.exc_bad_vaddr !== 32'h1000_0008) begin
+            $display("[mips32_1_assert_tb] FAIL: DMMU modified BadVAddr not sourced from EX address");
+            fail_count++;
+        end
+        if (u_dut.exc_tlb_refill !== 1'b0) begin
+            $display("[mips32_1_assert_tb] FAIL: MOD incorrectly asserted refill");
+            fail_count++;
+        end
+
+        force u_dut.exc_epc       = 32'h8000_3004;
+        force u_dut.exc_bd        = 1'b0;
+        force u_dut.exception_req = 1'b1;
+        @(posedge i_clk);
+        #1step;
+        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_MOD) begin
+            $display("[mips32_1_assert_tb] FAIL: CP0 Cause not MOD for DMMU modified fault");
+            fail_count++;
+        end
+        if (u_dut.u_coprocessor_0.r_cp0.r_badvaddr !== 32'h1000_0008) begin
+            $display("[mips32_1_assert_tb] FAIL: CP0 BadVAddr mismatch for DMMU modified fault");
+            fail_count++;
+        end
+
+        force u_dut.exception_req = 1'b0;
+        release u_dut.exc_bd;
+        release u_dut.exc_epc;
+        release u_dut.ex_mem_address;
+        release u_dut.ex_mem_write;
+        release u_dut.ex_mem_read;
+        release u_dut.d_tlb_modified;
+        release u_dut.d_tlb_invalid;
+        release u_dut.d_tlb_miss;
+        release u_dut.i_tlb_invalid;
+        release u_dut.i_tlb_miss;
+        release u_dut.if_program_counter;
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: MMU exception wiring (TLBL/MOD)");
+    end
+    endtask
+
+    task automatic check_overflow_exception_source;
+        int case_fail_start;
+    begin
+        case_fail_start = fail_count;
+
+        clear_exl();
+
+        // Isolate the overflow source so OV is the selected exception code.
+        force u_dut.cp0_interrupt_pending = 1'b0;
+        force u_dut.i_tlb_miss            = 1'b0;
+        force u_dut.i_tlb_invalid         = 1'b0;
+        force u_dut.d_tlb_miss            = 1'b0;
+        force u_dut.d_tlb_invalid         = 1'b0;
+        force u_dut.d_tlb_modified        = 1'b0;
+        force u_dut.ex_mem_read           = 1'b0;
+        force u_dut.ex_mem_write          = 1'b0;
+        force u_dut.memory_align_fault    = 1'b0;
+        force u_dut.ex_syscall            = 1'b0;
+        force u_dut.ex_break              = 1'b0;
+        force u_dut.ex_trap               = 1'b0;
+        force u_dut.cp1_fp_except         = 1'b0;
+        force u_dut.ex_reserved_instr     = 1'b0;
+        force u_dut.ex_o_val              = 1'b1;
+        #1step;
+
+        if (u_dut.exc_code !== CP0_EXC_OV) begin
+            $display("[mips32_1_assert_tb] FAIL: ALU overflow did not encode OV");
+            fail_count++;
+        end
+
+        force u_dut.exc_epc       = 32'h8000_3010;
+        force u_dut.exc_bd        = 1'b0;
+        force u_dut.exception_req = 1'b1;
+        @(posedge i_clk);
+        #1step;
+
+        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: ALU overflow did not set EXL");
+            fail_count++;
+        end
+        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_OV) begin
+            $display("[mips32_1_assert_tb] FAIL: CP0 Cause not OV for ALU overflow");
+            fail_count++;
+        end
+
+        force u_dut.exception_req = 1'b0;
+        release u_dut.exc_bd;
+        release u_dut.exc_epc;
+        release u_dut.ex_o_val;
+        release u_dut.ex_reserved_instr;
+        release u_dut.cp1_fp_except;
+        release u_dut.ex_trap;
+        release u_dut.ex_break;
+        release u_dut.ex_syscall;
+        release u_dut.memory_align_fault;
+        release u_dut.ex_mem_write;
+        release u_dut.ex_mem_read;
+        release u_dut.d_tlb_modified;
+        release u_dut.d_tlb_invalid;
+        release u_dut.d_tlb_miss;
+        release u_dut.i_tlb_invalid;
+        release u_dut.i_tlb_miss;
+        release u_dut.cp0_interrupt_pending;
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: ALU overflow exception source");
+    end
+    endtask
+
     // Directed, deterministic stimulus only.
     initial begin
         fail_count = 0;
@@ -464,6 +635,8 @@ module mips32_1_assert_tb;
         check_bc1t_bc1f();
         check_lwc1_swc1();
         check_external_interrupt();
+        check_mmu_exception_wiring();
+        check_overflow_exception_source();
 
         // Directed per-exception checks (no randomization/constraints).
         inject_exception_check("INT",  CP0_EXC_INT,  1'b0, 32'h0000_0000, 1'b0);

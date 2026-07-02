@@ -897,13 +897,10 @@ module mips32_1
     end
 
     // ── Exception Priority Encoder (EX stage) ──────────────────────────────────────────
-    // Phase 1 sources, highest priority first (MIPS32r2 PRA §6.3 ordering):
-    //   1. AdEL on data load  — memory_align_fault while ex_mem_read
-    //   2. AdES on data store — memory_align_fault while ex_mem_write
-    //   3. SYSCALL
-    //   4. BREAK
-    // Future phases will insert TLB exceptions (above AdEL/AdES), ALU overflow (between
-    // BREAK and the address-error pair), traps, FPE, RI, and external interrupts.
+    // Implemented sources, highest priority first (MIPS32r2 PRA §6.3 ordering):
+    //   INT, MOD, TLBS, TLBL, AdEL, AdES, SYSCALL, BREAK, OV, TRAP, FPE, RI.
+    // Remaining exception work is concentrated in source-generation fidelity
+    // (for example trap/FPE producers) and CP0 TLBR/TLBP management behavior.
     //
     // Semantics:
     //   • exception_req fires for exactly the cycle the offending instruction is in EX
@@ -1439,11 +1436,8 @@ module mips32_1
     //       assign above.  A registered WB stage would be needed if wb_c_sel needs
     //       to be narrowed per load width (LB/LH) or if forwarding paths are added.
 
-    // NOTE: TLB exception signals (i_tlb_miss, i_tlb_invalid, d_tlb_miss,
-    //       d_tlb_invalid, d_tlb_modified) are generated but not yet wired into
-    //       the exception vector jump infrastructure.  When the exception handler
-    //       is built, these should set CP0.Cause, CP0.BadVAddr, CP0.EPC and
-    //       redirect the PC to the TLB refill vector (0x8000_0100 / 0xBFC0_0200).
+    // NOTE: TLB exception signals are wired into the EX-stage priority encoder and
+    //       feed CP0.Cause/BadVAddr/EPC with refill selection for miss classes.
 
 endmodule : mips32_1
 `default_nettype wire
