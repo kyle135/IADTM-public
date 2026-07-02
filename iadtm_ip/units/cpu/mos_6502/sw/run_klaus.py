@@ -3,10 +3,10 @@
 
 This runner converts a raw ROM binary into a sparse hex image and injects a
 reset-entry trampoline at 0xFFFC:
-    JMP <start_pc>
+    vector address bytes {hi, lo}
 
-That matches the current core's reset-entry behavior used by the directed
-regression flow.
+The CPU's reset sequencer (S_BRK_VEC_LO/HI/LOAD states) reads the 16-bit vector
+from 0xFFFC/0xFFFD as little-endian {lo, hi} and jumps to that address.
 """
 
 from __future__ import annotations
