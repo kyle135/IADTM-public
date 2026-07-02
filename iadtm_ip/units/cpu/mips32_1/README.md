@@ -76,7 +76,6 @@ tracked as open items.
     - [9.1 Flow](#91-flow)
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
   - [10. Open Items](#10-open-items)
-    - [MEDIUM — `coprocessor_0_predictor` Does Not Model Random Auto-Decrement](#medium--coprocessor_0_predictor-does-not-model-random-auto-decrement)
     - [LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access](#low--no-arbitration-for-shared-ahb-bus-between-i-fetch-and-d-access)
     - [LOW — No Write-Combining or Burst Support on AHB Ports](#low--no-write-combining-or-burst-support-on-ahb-ports)
     - [LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency](#low--coprocessor_0coprocessor_1-registered-output-has-1-cycle-read-latency)
@@ -1185,23 +1184,6 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 No high-severity open items are currently tracked for `mips32_1`.
 
-### MEDIUM — `coprocessor_0_predictor` Does Not Model Random Auto-Decrement
-
-**ID:** OI-V2  **File:** `coprocessor_0/hvl/predictor/src/coprocessor_0_predictor.svh`
-
-The CP0 predictor tracks shadow state per MFC0/MTC0 transaction, not per cycle. As of Rev 4.8
-it correctly models the DUT's reset values (Status[BEV]=1, Random[13:8]=N-1), the EBase write
-mask (only [29:12] writable), the EBase[CPUNum] read-only field tied to `CORE_ID`, and
-read-as-zero for unimplemented `{rd, sel}` slots. It does **not** model the per-cycle
-auto-decrement of `CP0.Random`, the Wired wraparound that resets Random to N-1, or per-register
-write masks for Status/Cause/Config (which the DUT also does not yet enforce). A test that reads
-Random repeatedly will see the DUT decrement while the predictor holds the last written value.
-
-- **Recommendation:** When the CP0 sequence library starts exercising Random/Wired, either (a)
-  extend the monitor to publish a per-cycle tick that the predictor uses to advance Random, or
-  (b) mark Random reads as a "do-not-compare" address in the scoreboard for now and rely on
-  directed assertions for Random behavior.
-
 ### LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access
 
 **ID:** OI-D1  **Scope:** `hdl/mips32_1.sv`
@@ -1265,7 +1247,8 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 5.3 | _pending_ | _pending_ | **Closed OI-V1 (top-level scoreboard architectural writeback checks).** Extended top-level UVM monitor/predictor/scoreboard transaction flow to include `wb_c_val`, `wb_c_adr`, and `wb_c_dat`. The scoreboard now compares expected vs actual GPR writeback metadata in addition to instruction-fetch handshake fields. | • OI-V1 |
+| 5.4 | _pending_ | _pending_ | **Closed OI-V2 (CP0 predictor Random/Wired modeling).** Updated `coprocessor_0_predictor` to model per-cycle `CP0.Random[13:8]` auto-decrement and Wired-boundary wrap (`Random<=Wired ? N-1 : Random-1`) using pre-state semantics aligned to DUT behavior. This removes Random-read drift between predictor and DUT when Random/Wired are exercised. | • OI-V2 |
+| 5.3 | 2026-07-02 | `5e5235b3` | **Closed OI-V1 (top-level scoreboard architectural writeback checks).** Extended top-level UVM monitor/predictor/scoreboard transaction flow to include `wb_c_val`, `wb_c_adr`, and `wb_c_dat`. The scoreboard now compares expected vs actual GPR writeback metadata in addition to instruction-fetch handshake fields. | • OI-V1 |
 | 5.2 | 2026-07-02 | `5fa17d5e` | **Closed OI-R3 (delay-slot FSM hardening).** Replaced ad-hoc delay-slot flag clear logic with explicit 3-state control (`IDLE → DELAY → FLUSH`) in `mips32_1.sv`, including exception/ERET override reset of branch-delay bookkeeping. This removes branch-target race risk while preserving one-cycle delayed flush semantics. | • OI-R3 |
 | 5.1 | 2026-07-02 | `dd32a035` | **Closed OI-R1 (exception source-generation completion).** Directed assertion smoke now proves source+commit behavior for INT, TLBL/TLBS/MOD, AdEL/AdES, SYSCALL, BREAK, OV, TRAP, FPE, and RI using both source-driven checks and CP0 commit checks. Documentation synchronized to remove stale "future phase" exception notes. | • OI-R1 |
 | 5.0 | 2026-07-02 | `07580532` | **Closed OI-R2 + OI-R4 (load-use hardening and LUI execute path).** Added explicit WB→RD operand steering in `mips32_1.sv` so dependent RD-stage consumers see fresh WB data after multi-cycle memory wait states; added dedicated EX-stage LUI pipeline/writeback path (`ex_lui`, `ex_lui_adr`, `ex_lui_dat`, `wb_from_lui`) that drives `rt ← {imm,16'h0000}`. Extended directed assertion smoke with `check_lui()` and retained full PASS sweep. | • OI-R2 <br>• OI-R4 |

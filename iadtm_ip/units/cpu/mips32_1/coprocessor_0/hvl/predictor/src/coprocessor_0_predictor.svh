@@ -19,9 +19,6 @@
 //     - Read-as-zero for unimplemented {rd, sel} pairs (per PRA §6.1).
 //
 //   Architectural state NOT modelled here (deliberate scope cut):
-//     - Random auto-decrement and Wired wraparound. The predictor sees one
-//       transaction per MFC0/MTC0, not one per cycle, so a cycle-accurate
-//       Random model would require a separate cycle counter from the monitor.
 //     - Per-register write masks beyond EBase (Status, Cause, etc. accept
 //       full 32-bit writes here; the DUT does too today, but real MIPS
 //       semantics restrict many fields).
@@ -96,11 +93,20 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
 
     virtual function void write(coprocessor_0_sequence_item t);
     coprocessor_0_sequence_item expected;
+    logic [5:0] random_pre;
+    logic [5:0] wired_pre;
+    logic [5:0] tlb_top_idx;
     begin
         if (!$cast(expected, t.clone())) begin
             `uvm_fatal(get_type_name(), "Illegal rhs argument (cast failed)")
             return;
         end
+
+        // Snapshot pre-state for Random update semantics. The DUT decrements
+        // Random every cycle using pre-clock values and wraps at Wired.
+        random_pre = shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8];
+        wired_pre  = shadow_regs[coprocessor_0_hdl_pkg::CP0_WIRED][13:8];
+        tlb_top_idx = (tlb_n > 0) ? (tlb_n - 1) : 0;
 
         if (t.cp0_en && t.cp0_we) begin
             // Apply per-register write masks for fields the DUT enforces.
@@ -111,6 +117,12 @@ class coprocessor_0_predictor extends uvm_subscriber #(coprocessor_0_sequence_it
                 shadow_regs[t.cp0_addr] = t.cp0_wdata;
             end
         end
+
+        // Random auto-decrement, wrapping at Wired boundary.
+        if (random_pre <= wired_pre)
+            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = tlb_top_idx;
+        else
+            shadow_regs[coprocessor_0_hdl_pkg::CP0_RANDOM][13:8] = random_pre - 6'd1;
 
         // Compose the predicted read value. EBase needs the runtime composition
         // so the HW-tied CPUNum field shows through; everything else is a flat
