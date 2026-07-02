@@ -99,8 +99,8 @@ module mos_6502_alu
     // LHS (A operand) mux
     always_comb begin : LHS_MUX
         if      (i_ctrl_state == 5'd23)                              i_a = i_bus_rdata;  // RMW
-        else if (i_is_tax || i_is_tay || i_is_txa || i_is_tya ||
-                 i_is_tsx || i_is_inx || i_is_iny || i_is_dex || i_is_dey)
+        else if (i_is_tax || i_is_tay || i_is_txa || i_is_tya || i_is_txs ||
+             i_is_tsx || i_is_inx || i_is_iny || i_is_dex || i_is_dey)
                                                                      i_a = i_b;
         else if (i_op == 4'h7 && i_dec_reg_dest == 3'd1)            i_a = i_reg_x;  // CPX
         else if (i_op == 4'h7 && i_dec_reg_dest == 3'd2)            i_a = i_reg_y;  // CPY
