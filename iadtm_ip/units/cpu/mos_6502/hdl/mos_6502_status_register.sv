@@ -112,7 +112,8 @@ module mos_6502_status_register
                 c_p_next[6] = i_alu_v;             // ADC/SBC: V from ALU overflow
             end
             4'd12: begin
-                c_p_next[6] = w_flag_source[6];    // BIT: V from operand bit 6
+                c_p_next[7] = i_bus_rdata[7];      // BIT: N from operand bit 7
+                c_p_next[6] = i_bus_rdata[6];      // BIT: V from operand bit 6
             end
             default: begin
                 c_p_next[6] = i_reg_p[6];

@@ -78,6 +78,8 @@ module mos_6502_alu
     localparam logic [3:0] OP_ROR    = 4'hB;
     localparam logic [3:0] OP_INC    = 4'hC;
     localparam logic [3:0] OP_DEC    = 4'hD;
+    localparam logic [3:0] OP_BIT    = 4'hE;
+    localparam logic [3:0] OP_NOP    = 4'hF;
 
     //-----------------------------------------------------------------------------------
     // Internal operand mux signals
@@ -251,6 +253,14 @@ module mos_6502_alu
 
             OP_DEC: begin
                 o_y = w_dec_result;
+            end
+
+            OP_BIT: begin
+                o_y = i_a & i_b;
+            end
+
+            OP_NOP: begin
+                o_y = i_a;
             end
 
             default: begin

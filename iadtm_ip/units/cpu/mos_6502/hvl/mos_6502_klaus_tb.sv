@@ -46,6 +46,9 @@ module mos_6502_klaus_tb;
     integer     restore_fffe_int;
     bit         have_fail_pc;
     bit         have_restore_fffe;
+    bit         dbg_1754;
+    bit         dbg_1b82;
+    bit         dbg_29d8;
     string      rom_hex_path;
     string      test_name;
 
@@ -95,6 +98,9 @@ module mos_6502_klaus_tb;
             $fatal(1, "PASS_PC plusarg required");
         have_fail_pc = $value$plusargs("FAIL_PC=%h", fail_pc_int);
         have_restore_fffe = $value$plusargs("RESTORE_FFFE=%h", restore_fffe_int);
+        dbg_1754 = $test$plusargs("DBG_1754");
+        dbg_1b82 = $test$plusargs("DBG_1B82");
+        dbg_29d8 = $test$plusargs("DBG_29D8");
         if (!$value$plusargs("CYCLES=%d", max_cycles))
             max_cycles = 2000000;
         if (!$value$plusargs("LOOP_HOLD=%d", loop_hold))
@@ -129,6 +135,39 @@ module mos_6502_klaus_tb;
 
             if (dut.w_pc_q == pass_pc_int[A-1:0])
                 pass_hits = pass_hits + 1;
+
+            if (dbg_1754 && (dut.w_pc_q >= 16'h1748) && (dut.w_pc_q <= 16'h1756)) begin
+                $display("[DBG1754] pc=%04h st=%02h ir=%02h a=%02h x=%02h y=%02h p=%02h sp=%02h adr=%04h rw=%0d din=%02h dout=%02h op=%02h%02h ind=%02h%02h eff=%04h",
+                         dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode,
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_y_q,
+                         dut.w_reg_p_q, dut.w_reg_sp_q,
+                         adr_o, rd_wr_n_o, dat_i, dat_o,
+                         dut.w_op_hi, dut.w_op_lo,
+                         dut.w_ind_hi, dut.w_ind_lo,
+                         dut.w_eff_addr_final);
+            end
+
+            if (dbg_1b82 && (dut.w_pc_q >= 16'h1B70) && (dut.w_pc_q <= 16'h1B86)) begin
+                $display("[DBG1B82] pc=%04h st=%02h ir=%02h decop=%01h decam=%01h decdst=%01h a=%02h x=%02h y=%02h p=%02h sp=%02h adr=%04h rw=%0d din=%02h dout=%02h bus=%02h alu=%02h wea=%0d wep=%0d",
+                         dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode,
+                         dut.w_dec_alu_op, dut.w_dec_addr_mode, dut.w_dec_reg_dest,
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_y_q,
+                         dut.w_reg_p_q, dut.w_reg_sp_q,
+                         adr_o, rd_wr_n_o, dat_i, dat_o,
+                         dut.w_bus_rdata, dut.w_alu_y,
+                         dut.w_ctrl_we_a, dut.w_ctrl_we_p);
+            end
+
+            if (dbg_29d8 && (dut.w_pc_q >= 16'h29BC) && (dut.w_pc_q <= 16'h29DD)) begin
+                $display("[DBG29D8] pc=%04h st=%02h ir=%02h decop=%01h a=%02h x=%02h y=%02h p=%02h sp=%02h adr=%04h rw=%0d din=%02h dout=%02h bus=%02h alu=%02h wea=%0d wep=%0d",
+                         dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode,
+                         dut.w_dec_alu_op,
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_y_q,
+                         dut.w_reg_p_q, dut.w_reg_sp_q,
+                         adr_o, rd_wr_n_o, dat_i, dat_o,
+                         dut.w_bus_rdata, dut.w_alu_y,
+                         dut.w_ctrl_we_a, dut.w_ctrl_we_p);
+            end
 
             if (pass_hits >= loop_hold) begin
                 $display("[PASS] %s: PC visited %04h at least %0d times", test_name, pass_pc_int[15:0], loop_hold);

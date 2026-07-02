@@ -375,8 +375,9 @@ module mos_6502_decoder
     assign o_is_brk        = (i_opcode == 8'h00);
     assign o_is_rti        = (i_opcode == 8'h40);
     assign o_abs_x_mode    = (i_opcode == 8'h1E) || (i_opcode == 8'h3E) || (i_opcode == 8'h5E) ||
-                             (i_opcode == 8'h7D) || (i_opcode == 8'h9D) || (i_opcode == 8'hBC) ||
-                             (i_opcode == 8'hBD) || (i_opcode == 8'hDD) || (i_opcode == 8'hFE);
+                             (i_opcode == 8'h7E) || (i_opcode == 8'h7D) || (i_opcode == 8'h9D) ||
+                             (i_opcode == 8'hBC) || (i_opcode == 8'hBD) || (i_opcode == 8'hDD) ||
+                             (i_opcode == 8'hDE) || (i_opcode == 8'hFE);
     assign o_abs_y_mode    = (i_opcode == 8'h19) || (i_opcode == 8'h39) || (i_opcode == 8'h59) ||
                              (i_opcode == 8'h79) || (i_opcode == 8'h99) || (i_opcode == 8'hB9) ||
                              (i_opcode == 8'hBE) || (i_opcode == 8'hD9) || (i_opcode == 8'hF9);
