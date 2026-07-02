@@ -76,8 +76,6 @@ tracked as open items.
     - [9.1 Flow](#91-flow)
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
   - [10. Open Items](#10-open-items)
-    - [HIGH — Exception Infrastructure Partially Implemented (Phase 1 of 7)](#high--exception-infrastructure-partially-implemented-phase-1-of-7)
-    - [MEDIUM — `delay_slot_will_branch` Clear Condition Is Imprecise](#medium--delay_slot_will_branch-clear-condition-is-imprecise)
     - [MEDIUM — Scoreboard Compares Only AHB Handshake Fields, Not Register State](#medium--scoreboard-compares-only-ahb-handshake-fields-not-register-state)
     - [MEDIUM — `coprocessor_0_predictor` Does Not Model Random Auto-Decrement](#medium--coprocessor_0_predictor-does-not-model-random-auto-decrement)
     - [LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access](#low--no-arbitration-for-shared-ahb-bus-between-i-fetch-and-d-access)
@@ -1188,20 +1186,6 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 No high-severity open items are currently tracked for `mips32_1`.
 
-### MEDIUM — `delay_slot_will_branch` Clear Condition Is Imprecise
-
-**ID:** OI-R3  **File:** `hdl/mips32_1.sv`
-
-The branch delay-slot FSM clears `delay_slot_will_branch` in the
-`else if (!rd_branch && !rd_jump)` branch. This fires one cycle *after* the flush has already
-been applied (since `ex_flush` checks both bits). The FSM arms, waits one cycle, flushes, and
-then clears on the next instruction (which is the branch target). This is functionally correct
-for non-nested branches, but if a branch target instruction is itself a branch, the
-`delay_slot_will_branch` clear may race with the new branch detection arm.
-
-- **Recommendation:** Refactor the FSM into a proper 3-state machine (IDLE → DELAY_SLOT →
-  FLUSH) with explicit state encoding to make the transition conditions unambiguous.
-
 ### MEDIUM — Scoreboard Compares Only AHB Handshake Fields, Not Register State
 
 **ID:** OI-V1  **File:** `hvl/score_board/src/mips32_1_score_board.svh`
@@ -1295,6 +1279,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 5.2 | _pending_ | _pending_ | **Closed OI-R3 (delay-slot FSM hardening).** Replaced ad-hoc delay-slot flag clear logic with explicit 3-state control (`IDLE → DELAY → FLUSH`) in `mips32_1.sv`, including exception/ERET override reset of branch-delay bookkeeping. This removes branch-target race risk while preserving one-cycle delayed flush semantics. | • OI-R3 |
 | 5.1 | _pending_ | _pending_ | **Closed OI-R1 (exception source-generation completion).** Directed assertion smoke now proves source+commit behavior for INT, TLBL/TLBS/MOD, AdEL/AdES, SYSCALL, BREAK, OV, TRAP, FPE, and RI using both source-driven checks and CP0 commit checks. Documentation synchronized to remove stale "future phase" exception notes. | • OI-R1 |
 | 5.0 | 2026-07-02 | `07580532` | **Closed OI-R2 + OI-R4 (load-use hardening and LUI execute path).** Added explicit WB→RD operand steering in `mips32_1.sv` so dependent RD-stage consumers see fresh WB data after multi-cycle memory wait states; added dedicated EX-stage LUI pipeline/writeback path (`ex_lui`, `ex_lui_adr`, `ex_lui_dat`, `wb_from_lui`) that drives `rt ← {imm,16'h0000}`. Extended directed assertion smoke with `check_lui()` and retained full PASS sweep. | • OI-R2 <br>• OI-R4 |
 | 4.9 | _pending_ | `70acbade` | **Exception infrastructure Phase 1 (synchronous exceptions + ERET).** `coprocessor_0` extended with an exception entry/exit interface (`exception_req`, `exc_code`, `exc_epc`, `exc_bd`, `exc_bad_vaddr{_we}`, `exc_tlb_refill`, `eret_req`, `exception_vector`, `exception_taken`). On `exception_req`, CP0 updates EPC/Cause.BD only if `Status.EXL` was clear, always installs `Cause.ExcCode`, sets `Status.EXL`, and conditionally captures `BadVAddr`. ERET clears Status.EXL (or ERL if set) and drives the vector output back to EPC. BadVAddr register added to the sparse regfile (both HW-write on AdEL/AdES/TLB and MTC0 SW-write paths). Vector composition follows MIPS32r2 §6.4: `Status.BEV` selects between `0xBFC0_0200`-relative and `EBase`-relative; offset is `0x000` (TLB refill), `0x200` (vectored interrupt when `Cause.IV=1`), or `0x180` (general). `program_counter` gains `exception_taken`/`exception_vector` as the highest-priority next-PC source (overrides stall hold). `mips32_1` adds RD-stage decode of SYSCALL/BREAK/ERET (matching the `rd_is_cop0/mfc0/…` pattern), an EX-stage pipeline register set for `ex_pc`/`ex_in_delay_slot`/`ex_syscall`/`ex_break`/`ex_eret`, and a priority encoder over AdEL/AdES/SYS/BP. `ex_flush` OR'd with `exception_taken` for full IF/ID/RD/EX squash; `wb_c_val` masked by `!exception_taken` so an AdEL load can't write garbage to its destination GPR before the flush lands. `memory_align_fault` from `data_memory` now wired (was floating). `coprocessor_0_hdl_pkg` extended with `CP0_BADVADDR`, `CP0_EXC_MOD/TLBL/TLBS/IBE/DBE/CPU`, and the vector-base/offset constants. Phase 2 (interrupts), Phase 3 (TLB exceptions), Phase 4 (overflow), Phase 5 (traps), Phase 6 (FPE), Phase 7 (RI) remain. | _none_ |

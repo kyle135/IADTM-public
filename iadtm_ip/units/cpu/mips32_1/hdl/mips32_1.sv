@@ -378,6 +378,10 @@ module mips32_1
     reg  [O-1:0] ex_lui_adr;            // EX: LUI destination register (rt)
     reg  [D-1:0] ex_lui_dat;            // EX: LUI result {imm, 16'h0000}
     // Branch Delay Slot Tracking       //-----------------------------------------------
+    localparam logic [1:0] DS_IDLE  = 2'b00;
+    localparam logic [1:0] DS_DELAY = 2'b01;
+    localparam logic [1:0] DS_FLUSH = 2'b10;
+    reg  [1:0]   delay_slot_state;      // Delay-slot FSM state
     reg          delay_slot_active;     // Delay slot instruction is in RD stage
     reg          delay_slot_will_branch;// Branch will be taken after delay slot completes
     // Exception Pipeline State         //-----------------------------------------------
@@ -866,33 +870,59 @@ module mips32_1
     assign wb_l_val = ex_l_val;
 
     // ── Branch Delay Slot Control ───────────────────────────────────────────────────────
-    // MIPS32 requires that the instruction immediately following a branch or jump (delay slot)
-    // is always executed before the branch/jump takes effect.
-    //
-    // When a branch/jump in RD stage is taken:
-    //   - The delay slot instruction (currently in IF/ID) must be allowed to proceed
-    //   - Set delay_slot_active to track that we're executing a delay slot
-    //   - Block the flush until the delay slot has entered the EX stage
-    //   - After the delay slot is in EX, flush the incorrectly-prefetched instruction in IF/ID
+    // Three-state FSM: IDLE -> DELAY -> FLUSH -> IDLE.
+    //   IDLE : wait for a taken branch/jump in RD.
+    //   DELAY: hold while the architectural delay-slot instruction remains in RD
+    //          (or pipeline is stalled), then advance once it enters EX.
+    //   FLUSH: issue one cycle of delayed flush for the shadow fetch in IF/ID.
+    wire rd_take_branch_or_jump = ((rd_branch_any && rd_branch_zero) || rd_jump);
 
     always @(posedge i_clk or negedge i_rstn) begin
         if (!i_rstn) begin
+            delay_slot_state       <= DS_IDLE;
             delay_slot_active      <= 1'b0;
             delay_slot_will_branch <= 1'b0;
         end
-        else if (((rd_branch_any && rd_branch_zero) || rd_jump) && !delay_slot_active) begin
-            // Branch/jump is taken and we're not already in a delay slot
-            delay_slot_active      <= 1'b1;
-            delay_slot_will_branch <= 1'b1;
-        end
-        else if (delay_slot_active && !ex_stall) begin
-            // Delay slot instruction has moved from RD to EX stage
+        else if (exception_taken) begin
+            // Exception/ERET redirect owns control flow; clear branch-delay bookkeeping.
+            delay_slot_state       <= DS_IDLE;
             delay_slot_active      <= 1'b0;
-            // Keep delay_slot_will_branch=1 to flush next cycle
-        end
-        else if (!rd_branch_any && !rd_jump) begin
-            // Clear the branch flag once we're past the delay slot
             delay_slot_will_branch <= 1'b0;
+        end
+        else begin
+            case (delay_slot_state)
+                DS_IDLE: begin
+                    delay_slot_active      <= 1'b0;
+                    delay_slot_will_branch <= 1'b0;
+                    if (rd_take_branch_or_jump) begin
+                        delay_slot_state       <= DS_DELAY;
+                        delay_slot_active      <= 1'b1;
+                        delay_slot_will_branch <= 1'b1;
+                    end
+                end
+
+                DS_DELAY: begin
+                    delay_slot_active      <= 1'b1;
+                    delay_slot_will_branch <= 1'b1;
+                    if (!ex_stall) begin
+                        delay_slot_state       <= DS_FLUSH;
+                        delay_slot_active      <= 1'b0;
+                        delay_slot_will_branch <= 1'b1;
+                    end
+                end
+
+                DS_FLUSH: begin
+                    delay_slot_state       <= DS_IDLE;
+                    delay_slot_active      <= 1'b0;
+                    delay_slot_will_branch <= 1'b0;
+                end
+
+                default: begin
+                    delay_slot_state       <= DS_IDLE;
+                    delay_slot_active      <= 1'b0;
+                    delay_slot_will_branch <= 1'b0;
+                end
+            endcase
         end
     end
 
