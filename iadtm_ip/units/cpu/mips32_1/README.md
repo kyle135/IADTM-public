@@ -1186,18 +1186,17 @@ Interpretation:
 All known gaps are tracked here. Items are removed when closed and the closure is recorded in
 [§11 Revision History](#11-revision-history).
 
-### HIGH — Exception Infrastructure Partially Implemented (Phase 1 of 7)
+### HIGH — Exception Infrastructure Follow-Up Coverage
 
-**ID:** OI-R1  **Scope:** `hdl/mips32_1.sv`, `coprocessor_0/`, `exception_unit/`
+**ID:** OI-R1  **Scope:** `hvl/mips32_1_assert_tb.sv`, `hvl/score_board/`, `coprocessor_0/hvl/`
 
-OS trap model is partially functional. SYSCALL, BREAK, ERET, and data-side address-error
-exceptions work end-to-end as of Rev 4.9. The following sources still bypass the exception
-system entirely: Reserved Instruction (Phase 7) — no catch for unimplemented opcodes;
-TLBR/TLBP — read/probe path not implemented in CP0.
+Directed assertion smoke now covers source/commit behavior for INT, TLBL/TLBS/MOD,
+AdEL/AdES, SYSCALL, BREAK, OV, TRAP, FPE, and RI. The remaining high-value exception
+work is verification depth rather than missing RTL exception sources.
 
-- **Recommendation:** Continue with Phase 7 (reserved-instruction source generation) next. Phase 7 follows the same pattern: add an exception
-  source to the priority encoder, add its exception code to the package, and wire the source
-  signal into the EX-stage commit.
+- **Recommendation:** Add sequence-level coverage that executes real instruction streams
+  (not force/release-only stimulus) for exception entry/ERET return ordering, and extend
+  scoreboard comparisons to include architected state effects around exception boundaries.
 
 ### MEDIUM — `delay_slot_will_branch` Clear Condition Is Imprecise
 
