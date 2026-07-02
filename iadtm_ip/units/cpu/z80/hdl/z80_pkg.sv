@@ -167,6 +167,13 @@ package z80_pkg;
     localparam z80_exec_t X_XOR_IDX_D      = 7'd111;    // XOR (IX/IY+d)    (DD/FD AE dd)
     localparam z80_exec_t X_OR_IDX_D       = 7'd112;    // OR (IX/IY+d)     (DD/FD B6 dd)
     localparam z80_exec_t X_CP_IDX_D       = 7'd113;    // CP (IX/IY+d)     (DD/FD BE dd)
+    // Interrupt / exception exec classes               //-------------------------------
+    localparam z80_exec_t X_EI             = 7'd114;    // EI (FB) - Enable Interrupts: IFF1=1, IFF2=1 (one-instruction delay)
+    localparam z80_exec_t X_DI             = 7'd115;    // DI (F3) - Disable Interrupts: IFF1=0, IFF2=0
+    localparam z80_exec_t X_RETI           = 7'd116;    // RETI (ED 4D) - Return from Interrupt: pop PC, IFF1←IFF2
+    localparam z80_exec_t X_RETN           = 7'd117;    // RETN (ED 45) - Return from NMI: pop PC, IFF1←IFF2
+    localparam z80_exec_t X_INT_IM1        = 7'd118;    // Maskable INT acknowledge (IM0/1): push PC, jump 0x0038, IFF1=0
+    localparam z80_exec_t X_INT_NMI        = 7'd119;    // NMI acknowledge: push PC, jump 0x0066, IFF2←IFF1, IFF1=0
     // 8-bit register selectors                         //-------------------------------
     localparam z80_reg_sel_t REG_B  = 3'd0;             // B register
     localparam z80_reg_sel_t REG_C  = 3'd1;             // C register

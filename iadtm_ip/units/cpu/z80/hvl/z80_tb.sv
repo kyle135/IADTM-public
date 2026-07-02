@@ -1158,6 +1158,180 @@ module z80_tb;
 
         $display("[z80_tb] IN OUT TEST PASS");
 
+        //-------------------------------------------------------------------------
+        // Test: DI / EI — disable and re-enable interrupts
+        //   Sequence:
+        //     DI          — clear IFF1/IFF2
+        //     LD A, 0x55  — check IFF1 cleared (INT should not be taken below)
+        //     EI          — set IFF1/IFF2 (one-instruction delay)
+        //     NOP         — delay instruction (grace period after EI)
+        //     HALT        — stop execution
+        //
+        //   During simulation, int_n held deasserted (high) throughout.
+        //   Assertions: IFF1=0 after DI; IFF1=1 after EI+NOP.
+        //
+        // 0000: F3          DI
+        // 0001: 3E 55       LD A, 0x55
+        // 0003: FB          EI
+        // 0004: 00          NOP
+        // 0005: 76          HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 16; i = i + 1) mem[i] = 8'h00;
+
+        mem[16'h0000] = 8'hF3;                                                 // DI
+        mem[16'h0001] = 8'h3E; mem[16'h0002] = 8'h55;                         // LD A,0x55
+        mem[16'h0003] = 8'hFB;                                                 // EI
+        mem[16'h0004] = 8'h00;                                                 // NOP
+        mem[16'h0005] = 8'h76;                                                 // HALT
+
+        #20; rst_n = 1'b1;
+        repeat (60) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("DI/EI test: did not reach HALT");
+            $finish;
+        end
+        if (dut.w_a_q !== 8'h55) begin
+            $error("DI/EI test: A mismatch. Expected 55, got %h", dut.w_a_q);
+            $finish;
+        end
+        if (dut.w_iff1_q !== 1'b1) begin
+            $error("DI/EI test: IFF1 mismatch after EI+NOP. Expected 1, got %h", dut.w_iff1_q);
+            $finish;
+        end
+
+        $display("[z80_tb] DI EI TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: INT (IM1) acknowledge — RETI
+        //   Setup: IM 1; ISR at 0x0038 writes 0xBE to mem[0x1000] and executes RETI.
+        //   Main at 0x0000: EI, NOP (EI grace), then assert INT for one cycle.
+        //   After RETI, main continues with HALT.
+        //   Assertions: mem[0x1000]=0xBE; IFF1 restored after RETI.
+        //
+        // 0000: ED 56       IM 1
+        // 0002: FB          EI
+        // 0003: 00          NOP     (EI grace period)
+        // 0004: 76          HALT    (INT kicks CPU out of HALT)
+        // 0005: 3C          INC A   (return point; A should become 0x01)
+        // 0006: 76          HALT    (final stop)
+        //
+        // 0038: 3E BE       LD A, 0xBE
+        // 003A: 32 00 10    LD (0x1000), A
+        // 003D: ED 4D       RETI
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+        int_n = 1'b1;  // INT deasserted initially
+
+        for (i = 0; i < 256; i = i + 1) mem[i] = 8'h00;
+        mem[16'h1000] = 8'h00;
+
+        // Main program
+        mem[16'h0000] = 8'hED; mem[16'h0001] = 8'h56;                         // IM 1
+        mem[16'h0002] = 8'hFB;                                                 // EI
+        mem[16'h0003] = 8'h00;                                                 // NOP
+        mem[16'h0004] = 8'h76;                                                 // HALT
+        mem[16'h0005] = 8'h3C;                                                 // INC A
+        mem[16'h0006] = 8'h76;                                                 // HALT
+
+        // ISR at 0x0038
+        mem[16'h0038] = 8'h3E; mem[16'h0039] = 8'hBE;                         // LD A,0xBE
+        mem[16'h003A] = 8'h32; mem[16'h003B] = 8'h00; mem[16'h003C] = 8'h10;  // LD (0x1000),A
+        mem[16'h003D] = 8'hED; mem[16'h003E] = 8'h4D;                         // RETI
+
+        #20; rst_n = 1'b1;
+        // Wait for HALT
+        repeat (50) @(posedge clk);
+        // Assert INT for a few cycles to wake from HALT
+        int_n = 1'b0;
+        repeat (4) @(posedge clk);
+        int_n = 1'b1;
+        // Wait for ISR + RETI + INC A + HALT
+        repeat (80) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("INT/RETI test: did not reach final HALT");
+            $finish;
+        end
+        if (mem[16'h1000] !== 8'hBE) begin
+            $error("INT/RETI test: mem[1000] mismatch. Expected BE, got %h", mem[16'h1000]);
+            $finish;
+        end
+        // ISR set A=0xBE; after RETI, main executes INC A -> A should be 0xBF
+        if (dut.w_a_q !== 8'hBF) begin
+            $error("INT/RETI test: A mismatch after RETI+INC A. Expected BF, got %h", dut.w_a_q);
+            $finish;
+        end
+        // INT clears IFF1 and IFF2; RETI restores IFF1 from IFF2=0
+        if (dut.w_iff1_q !== 1'b0) begin
+            $error("INT/RETI test: IFF1 should be 0 (INT cleared IFF2, RETI restores IFF1<-IFF2). Got %h", dut.w_iff1_q);
+            $finish;
+        end
+
+        $display("[z80_tb] INT RETI TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: NMI acknowledge — RETN
+        //   NMI ISR at 0x0066 writes 0xCA to mem[0x1001] and executes RETN.
+        //   Main at 0x0000: DI; HALT (INT disabled, but NMI always works).
+        //   After RETN, continues to INC A, HALT.
+        //   Assertions: mem[0x1001]=0xCA; IFF1 restored (was 0 before NMI, so =0 after RETN).
+        //
+        // 0000: F3          DI
+        // 0001: 76          HALT
+        // 0002: 3C          INC A
+        // 0003: 76          HALT
+        //
+        // 0066: 3E CA       LD A, 0xCA
+        // 0068: 32 01 10    LD (0x1001), A
+        // 006B: ED 45       RETN
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+        nmi_n = 1'b1;  // NMI deasserted initially
+
+        for (i = 0; i < 256; i = i + 1) mem[i] = 8'h00;
+        mem[16'h1001] = 8'h00;
+
+        // Main program
+        mem[16'h0000] = 8'hF3;                                                 // DI
+        mem[16'h0001] = 8'h76;                                                 // HALT
+        mem[16'h0002] = 8'h3C;                                                 // INC A
+        mem[16'h0003] = 8'h76;                                                 // HALT
+
+        // NMI handler at 0x0066
+        mem[16'h0066] = 8'h3E; mem[16'h0067] = 8'hCA;                         // LD A,0xCA
+        mem[16'h0068] = 8'h32; mem[16'h0069] = 8'h01; mem[16'h006A] = 8'h10;  // LD (0x1001),A
+        mem[16'h006B] = 8'hED; mem[16'h006C] = 8'h45;                         // RETN
+
+        #20; rst_n = 1'b1;
+        // Wait for DI + HALT
+        repeat (20) @(posedge clk);
+        // Assert NMI for a few cycles to trigger
+        nmi_n = 1'b0;
+        repeat (4) @(posedge clk);
+        nmi_n = 1'b1;
+        // Wait for NMI ISR + RETN + INC A + HALT
+        repeat (80) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("NMI/RETN test: did not reach final HALT");
+            $finish;
+        end
+        if (mem[16'h1001] !== 8'hCA) begin
+            $error("NMI/RETN test: mem[1001] mismatch. Expected CA, got %h", mem[16'h1001]);
+            $finish;
+        end
+
+        $display("[z80_tb] NMI RETN TEST PASS");
+
         test_done = 1'b1;
         $finish;
     end

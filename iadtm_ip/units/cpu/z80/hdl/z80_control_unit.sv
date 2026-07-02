@@ -69,14 +69,25 @@ module z80_control_unit
             unique case (i_state)
                 S_FETCH: begin
                     if (!i_wait_stall) begin
-                        o_ir_next = i_dat;
-                        o_pc_next = i_pc + 16'd1;
-                        if (w_is_prefix_opcode) begin
-                            o_prefix_next = i_dat;
-                            o_state_next = S_PREFIX;
+                        // NMI has highest priority; maskable INT second.
+                        // i_int_request is pre-gated (IFF1 && !EI_delay) in z80.sv.
+                        if (i_nmi_request) begin
+                            o_exec_next  = X_INT_NMI;
+                            o_state_next = S_STACK_WR1;  // Push PC, then jump 0x0066
+                            // PC not incremented: return address = interrupted fetch address
+                        end else if (i_int_request) begin
+                            o_exec_next  = X_INT_IM1;
+                            o_state_next = S_STACK_WR1;  // Push PC, then jump 0x0038
                         end else begin
-                            o_prefix_next = 8'h00;
-                            o_state_next = S_DECODE;
+                            o_ir_next = i_dat;
+                            o_pc_next = i_pc + 16'd1;
+                            if (w_is_prefix_opcode) begin
+                                o_prefix_next = i_dat;
+                                o_state_next = S_PREFIX;
+                            end else begin
+                                o_prefix_next = 8'h00;
+                                o_state_next = S_DECODE;
+                            end
                         end
                     end
                 end
@@ -113,7 +124,8 @@ module z80_control_unit
                     else if ((i_exec == X_PUSH_RR) || (i_exec == X_CALL) ||
                              (i_exec == X_PUSH_IX)  || (i_exec == X_PUSH_IY))
                         o_state_next = S_STACK_WR1;   // Multi-cycle stack push
-                    else if ((i_exec == X_POP_RR)  || (i_exec == X_RET) ||
+                    else if ((i_exec == X_POP_RR)  || (i_exec == X_RET)  ||
+                             (i_exec == X_RETI)     || (i_exec == X_RETN) ||
                              (i_exec == X_POP_IX)   || (i_exec == X_POP_IY))
                         o_state_next = S_STACK_RD1;   // Multi-cycle stack pop
                     else if ((i_exec == X_LDI) || (i_exec == X_LDD) ||

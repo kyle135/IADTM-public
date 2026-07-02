@@ -286,7 +286,15 @@ module z80_instruction_decode (
         end else if (i_opcode == 8'hD9) begin                        // EXX (D9)
             o_exec = X_EXX;
             o_next_state = S_EXEC;
-        
+
+        // Interrupt enable / disable
+        end else if (i_opcode == 8'hFB) begin                        // EI (FB)
+            o_exec = X_EI;
+            o_next_state = S_EXEC;
+        end else if (i_opcode == 8'hF3) begin                        // DI (F3)
+            o_exec = X_DI;
+            o_next_state = S_EXEC;
+
         // RST (restart) instructions
         end else if ((i_opcode == 8'hC7) || (i_opcode == 8'hCF) ||  // RST 00h (C7), RST 08h (CF)
                      (i_opcode == 8'hD7) || (i_opcode == 8'hDF) ||  // RST 10h (D7), RST 18h (DF)
@@ -350,6 +358,9 @@ module z80_instruction_decode (
                     8'h5F: begin o_exec = X_LD_A_R;  o_next_state = S_EXEC; end  // LD A,R
                     // NEG
                     8'h44: begin o_exec = X_NEG;     o_next_state = S_EXEC; end  // NEG
+                    // Return from interrupt / NMI
+                    8'h45: begin o_exec = X_RETN;    o_next_state = S_EXEC; end  // RETN (ED 45)
+                    8'h4D: begin o_exec = X_RETI;    o_next_state = S_EXEC; end  // RETI (ED 4D)
                     // Interrupt mode
                     8'h46: begin o_exec = X_IM; o_src_sel = 3'd0; o_next_state = S_EXEC; end  // IM 0
                     8'h56: begin o_exec = X_IM; o_src_sel = 3'd1; o_next_state = S_EXEC; end  // IM 1

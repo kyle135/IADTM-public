@@ -428,6 +428,19 @@ module z80_writeback_unit (
                     o_rf_we_im   = 1'b1;
                     o_rf_im_data = i_src_sel[1:0];  // src_sel encodes mode (0/1/2)
                 end
+                X_EI: begin
+                    // Enable interrupts; actual gate opens after the NEXT instruction
+                    // (EI delay enforced in z80.sv via r_ei_delay_q)
+                    o_rf_we_iff1 = 1'b1; o_rf_iff1_data = 1'b1;
+                    o_rf_we_iff2 = 1'b1; o_rf_iff2_data = 1'b1;
+                end
+                X_DI: begin
+                    // Disable interrupts immediately
+                    o_rf_we_iff1 = 1'b1; o_rf_iff1_data = 1'b0;
+                    o_rf_we_iff2 = 1'b1; o_rf_iff2_data = 1'b0;
+                end
+                // RETI/RETN: PC and SP handled in S_STACK_RD2 block; nothing at S_EXEC
+                X_RETI, X_RETN: begin end
                 X_LD_MEM_NN_RR, X_LD_MEM_NN_IX, X_LD_MEM_NN_IY: begin
                     // Writeback complete via S_STACK_WR1/2; no register update needed here
                 end
@@ -453,10 +466,21 @@ module z80_writeback_unit (
 
         // Stack write completion (PUSH/CALL/LD(nn)IX/IY): SP -= 2 for stack pushes
         if ((i_state == S_STACK_WR2) && !i_wait_stall) begin
-            if ((i_exec == X_PUSH_RR)  || (i_exec == X_CALL) ||
-                (i_exec == X_PUSH_IX) || (i_exec == X_PUSH_IY)) begin
+            if ((i_exec == X_PUSH_RR)  || (i_exec == X_CALL)    ||
+                (i_exec == X_PUSH_IX)  || (i_exec == X_PUSH_IY) ||
+                (i_exec == X_INT_IM1)  || (i_exec == X_INT_NMI)) begin
                 o_rf_we_sp   = 1'b1;
                 o_rf_sp_data = i_sp_q - 16'd2;
+            end
+            // INT (IM1): clear IFF1 and IFF2 to block further interrupts during ISR
+            if (i_exec == X_INT_IM1) begin
+                o_rf_we_iff1 = 1'b1; o_rf_iff1_data = 1'b0;
+                o_rf_we_iff2 = 1'b1; o_rf_iff2_data = 1'b0;
+            end
+            // NMI: save IFF1 into IFF2, clear IFF1 (RETN restores via IFF1←IFF2)
+            if (i_exec == X_INT_NMI) begin
+                o_rf_we_iff1 = 1'b1; o_rf_iff1_data = 1'b0;
+                o_rf_we_iff2 = 1'b1; o_rf_iff2_data = i_iff1_q;
             end
         end
 
@@ -498,10 +522,15 @@ module z80_writeback_unit (
         // i_dat   = high byte currently on bus (from SP+1, during S_STACK_RD2)
         // i_op_lo = low byte latched from S_STACK_RD1 (from SP) / i_mem_lo
         if ((i_state == S_STACK_RD2) && !i_wait_stall) begin
-            if ((i_exec == X_POP_RR)  || (i_exec == X_RET) ||
-                (i_exec == X_POP_IX) || (i_exec == X_POP_IY)) begin
+            if ((i_exec == X_POP_RR)  || (i_exec == X_RET)  ||
+                (i_exec == X_RETI)    || (i_exec == X_RETN)  ||
+                (i_exec == X_POP_IX)  || (i_exec == X_POP_IY)) begin
                 o_rf_we_sp   = 1'b1;
                 o_rf_sp_data = i_sp_q + 16'd2;
+            end
+            // RETI/RETN: restore IFF1 from saved IFF2
+            if ((i_exec == X_RETI) || (i_exec == X_RETN)) begin
+                o_rf_we_iff1 = 1'b1; o_rf_iff1_data = i_iff2_q;
             end
             if (i_exec == X_LD_HL_MEM_NN) begin
                 o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_H; o_rf_we_data  = i_dat;
