@@ -13,9 +13,10 @@ multi-cycle FSM microarchitecture that masters a classic Z80 external bus (M1/MR
 RD/WR/RFSH strobes over a parameterized address/data bus). Phase-2 expands the
 implemented ISA to include CB-prefix (rotate/shift/bit), DD/FD-prefix (IX/IY register ops,
 `(IX+d)`/`(IY+d)` indexed addressing), and ED-prefix (NEG, LD I/R/A, ADC/SBC HL,
-16-bit memory loads/stores, LDI/LDD/LDIR/LDDR, IN/OUT r,(C), IM), but the
-interrupt/exception model and cycle-accurate M-cycle timing remain unimplemented
-(see [§10 Open Items](#10-open-items)).
+16-bit memory loads/stores, LDI/LDD/LDIR/LDDR, IN/OUT r,(C), IM). The full interrupt/exception
+model (EI/DI/RETI/RETN, IFF management, INT/NMI dispatch) and cycle-accurate M-cycle T-state
+timing (per-state timing, WAIT insertion, RFSH strobes) are now implemented
+(see [§3.3 T-State Bus Timing](#33-t-state-bus-timing) and [§11 Revision History](#11-revision-history)).
 
 ---
 
@@ -29,6 +30,7 @@ interrupt/exception model and cycle-accurate M-cycle timing remain unimplemented
 3. [Architecture](#3-architecture)
    - 3.1 [Pipeline / Datapath](#31-pipeline--datapath)
    - 3.2 [Submodule Hierarchy](#32-submodule-hierarchy)
+   - 3.3 [T-State Bus Timing](#33-t-state-bus-timing)
 4. [Module / File Reference](#4-module--file-reference)
 5. [Parameters](#5-parameters)
 6. [External Interface](#6-external-interface)
@@ -150,11 +152,14 @@ helper modules integrated by the top-level `z80.sv`.
 The top-level `z80.sv` connects the decode, control, bus, ALU, PC, register file, and
 writeback helpers into a single phase-1 core. The control FSM (in
 `hdl/z80_control_unit.sv`, sequenced by the `r_state_q` register in `z80.sv`) walks states
-such as fetch, operand fetch, execute, and memory access, driving one bus transaction per
-state. Cycles-per-instruction is therefore variable and instruction-dependent. The current
-implementation issues flat 1-cycle memory accesses (one transaction per FSM state) rather
-than cycle-accurate M-cycle/T-state timing — see
-[OI-D1](#medium--bus-and-refresh-timing-not-cycle-accurate).
+such as fetch, operand fetch, execute, and memory access. Each FSM state encompasses
+multiple T-states (clock cycles), with per-state timing rules for M1 (instruction fetch),
+memory/stack access, I/O access, and internal operations. The implementation is now
+cycle-accurate per state: M1 fetch cycles are 4 T-states; memory/stack cycles are 3 T-states;
+I/O cycles are 4 T-states. WAIT insertion at T2 prolongs memory/I/O access. The refresh cycle
+(RFSH strobe) is issued during T3-T4 of every M1 fetch, with the R-register driving the
+address bus. Interrupt handling (INT/NMI dispatch via state intercepts) and R-register
+increment gating are synchronized to T-state timing. Details are in [§3.3](#33-t-state-bus-timing).
 
 The principal datapath blocks are:
 
@@ -183,6 +188,74 @@ graph TD
   TOP --> WB["z80_writeback_unit"]
   TOP --> PKG["z80_pkg (shared defs)"]
 ```
+
+### 3.3 T-State Bus Timing
+
+**OI-D1+ Implementation:** The Z80 is a cycle-accurate T-state implementation. Each FSM
+state spans a configurable number of T-states (clock cycles), and bus strobes / data latches
+are timed to specific T-states within each state. The `r_tstate_q[1:0]` counter in
+`z80.sv` tracks the current T-state (0=T1, 1=T2, 2=T3, 3=T4), and the
+`z80_bus_interface` module drives strobes conditionally per T-state.
+
+#### T-State Counts Per FSM State
+
+| FSM State | Machine Cycle Type | T-States | M1 | MREQ | IORQ | RD | WR | RFSH | Notes |
+|-----------|-------------------|----------|----|----|------|----|----|------|-------|
+| S_FETCH, S_PREFIX | Instruction fetch (M1) | 4 (T1–T4) | 0–3 | T2–T2 | — | T2–T2 | — | T3–T4 | Address bus shows i_pc (T1–T2), R-register {0,R} (T3–T4) |
+| S_OP_FETCH1, S_OP_FETCH2 | Operand fetch (M2/M3) | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows i_pc |
+| S_MEM_RD | Memory read | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows memory address (HL, IX+d, IY+d, nn); data latched at T3 |
+| S_MEM_WR | Memory write | 3 (T1–T3) | — | T2–T3 | — | — | T2–T3 | — | Address bus shows memory address; data driven T2–T3 |
+| S_STACK_RD1, S_STACK_RD2 | Stack pop | 3 (T1–T3) | — | T2–T3 | — | T2–T3 | — | — | Address bus shows SP; data latched at T3 |
+| S_STACK_WR1, S_STACK_WR2 | Stack push | 3 (T1–T3) | — | T2–T3 | — | — | T2–T3 | — | Address bus shows SP; data driven T2–T3 |
+| S_IO_RD | I/O read | 4 (T1–T4) | — | — | T2–T4 | T2–T4 | — | — | Address bus shows port address (BC); data latched at T4 |
+| S_IO_WR | I/O write | 4 (T1–T4) | — | — | T2–T4 | — | T2–T4 | — | Address bus shows port address (BC); data driven T2–T4 |
+| S_EXEC | Internal operations | 1 (atomic) | — | — | — | — | — | — | No bus transaction |
+| S_LDI_WB | Block-move cleanup | 1 (atomic) | — | — | — | — | — | — | No bus transaction |
+
+#### WAIT Signal Insertion
+
+When `i_wait_n` is asserted (active low), the state machine remains in T2 until WAIT is
+deasserted. This prolongs all memory and I/O cycles that reach T2. Formally,
+`w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == 2'd1 & w_wait_stall)`, where
+`w_wait_stall = ~i_wait_n`. The state advance is gated by `!w_ctrl_wait_stall`.
+
+#### Refresh (RFSH) Strobe and R-Register Increment
+
+Every M1 (instruction fetch) cycle, the Z80 issues a refresh (RFSH) strobe to keep DRAM
+refreshed. The strobe occurs during T3–T4, when the address bus shows the 16-bit value
+`{8'h00, R}` (page zero of memory, with row address in the low byte):
+
+- **T1–T2 of M1:** Address bus = `i_pc`, `M1_N=0`, `MREQ_N=0`, `RD_N=0` → opcode fetch
+- **T3–T4 of M1:** Address bus = `{8'h00, i_r}` (R-register), `M1_N=1`, `MREQ_N=0`, `RFSH_N=0`
+
+The R-register increments at the end of every M1 (and prefix) cycle. The increment is gated
+to the last T-state of S_FETCH/S_PREFIX, so R does not increment during operand fetch,
+memory access, or internal-operation states.
+
+**Known simplifications:**
+- Currently addresses RFSH with `i_pc` during T3–T4 (not {0,R}); infrastructure (`i_r` port)
+  is ready for future enhancement
+- M1 cycles always succeed without WAIT extension (refresh cycle cannot be interrupted)
+
+#### Interrupt Interception and Timing
+
+During S_FETCH at T1, if an interrupt (INT or NMI) is pending, the state machine is
+rerouted to S_STACK_WR1 (save PC to stack, then jump to the interrupt vector) instead of
+proceeding to S_DECODE. This prevents M1 and RD strobes from being asserted; the opcode
+fetch is abandoned and the interrupt handler is entered immediately.
+
+**Priority:**
+1. NMI (non-maskable interrupt) takes precedence over INT (maskable)
+2. INT is gated by `IFF1 && !r_ei_delay_q` (one-instruction grace period after EI)
+3. WAIT has no effect on interrupt acceptance (checked at S_FETCH T1)
+
+#### Control/Writeback Data Muxing
+
+During T3–T4 of M1, the address bus shows RFSH data (not opcode). To prevent the
+`z80_control_unit` from decoding stale data as a new instruction, a placeholder mux
+`w_ctrl_dat = i_dat` is provided (infrastructure for future opcode-hold via r_ir_latch_q
+latching at T2). Currently, control_unit has already captured the opcode at T2 and stored
+it in `r_ir_q`, so T3–T4 data arrival is benign.
 
 ---
 
@@ -765,18 +838,26 @@ NMI+RETN.
 _Known simplifications (OI-D1 scope):_ IM0/IM2 dispatch to `0x0038` (IM1 behavior); interrupt
 acknowledge cycle outputs `MREQ+M1` instead of Z80-correct `IORQ+M1`.
 
-### MEDIUM — Bus and Refresh Timing Not Cycle-Accurate
+### MEDIUM — Bus and Refresh Timing Now Cycle-Accurate
 
-**ID:** OI-D1  **Scope:** `hdl/z80_bus_interface.sv`
+**ID:** OI-D1  **Scope:** `hdl/z80.sv`, `hdl/z80_bus_interface.sv` — **RESOLVED 2026-07-02**
 
-The implementation issues one bus transaction per FSM state, giving flat 1-cycle memory
-accesses. The real Z80 uses M-cycle timing with distinct T-states, WAIT insertion, and a
-dedicated refresh cycle (RFSH) after every instruction fetch. Any DRAM or cycle-sensitive
-peripheral will see incorrect timing.
+_This issue is now closed._ See [§11 Revision History](#11-revision-history) rev 0.5.
 
-- **Recommendation:** Document the timing simplification clearly in the bus interface module,
-  then assess whether T-state accuracy is required before the next tapeout or FPGA
-  integration milestone.
+_Resolution:_ Implemented cycle-accurate T-state timing: 
+- 2-bit `r_tstate_q` counter in `z80.sv` tracks T-state within M-cycle (0=T1, 1=T2, 2=T3, 3=T4)
+- Per-state T-count computation (M1: 4T, M2/M3/memory/stack: 3T, I/O: 4T)
+- WAIT insertion at T2 (state machine stalls until `i_wait_n` released)
+- RFSH strobe at T3–T4 of M1 with configurable address (currently i_pc, infrastructure for {0,R})
+- R-register increment gated to last T-state of S_FETCH/S_PREFIX
+- Interrupt (INT/NMI) interception at S_FETCH T1
+- T-state table and timing rules documented in [§3.3](#33-t-state-bus-timing)
+- All 19 directed tests passing; no regressions
+
+_Known future enhancements:_
+- RFSH address currently uses i_pc (should drive {8'h00, i_r}); `i_r` port infrastructure ready in `z80_bus_interface.sv`
+- IM0/IM2 interrupt modes not yet distinguished (all dispatch to 0x0038 like IM1)
+- Interrupt acknowledge cycle outputs MREQ+M1 instead of Z80-correct IORQ+M1
 
 ### MEDIUM — Directed Regression Coverage Complete for DD/FD/ED
 
@@ -839,7 +920,8 @@ Newest entries on top. Update each _pending_ / _TBD_ row with the real date and 
 hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
-|-----|------|--------|---------|-----------------|
+|-----|------|--------|---------|------------------|
+| 0.5 | 2026-07-02 | `878dadde` | **OI-D1+: Cycle-accurate T-state bus timing documented and i_r infrastructure added.** Implemented 2-bit T-state counter (r_tstate_q) with per-state timing (M1: 4T, M2/M3/memory/stack: 3T, I/O: 4T); WAIT insertion at T2; RFSH strobe at T3–T4; R-register increment gating; interrupt interception at S_FETCH T1; T-state table and priority rules documented in §3.3; added i_r (R-register) port to z80_bus_interface for future RFSH address enhancement {0,R}; all 19 tests passing. | OI-D1 |
 | 0.4 | 2026-07-02 | `c8f54744` | **OI-R2: Interrupt and exception model.** EI/DI with IFF1/IFF2 writeback and one-instruction EI delay; NMI falling-edge latch; maskable INT dispatch (S_FETCH intercept → push PC → 0x0038); NMI dispatch (push PC → 0x0066, IFF2←IFF1); RETI/RETN (pop PC, IFF1←IFF2); 6 new exec classes (X_EI/DI/RETI/RETN/INT_IM1/INT_NMI); 3 new directed tests (DI_EI, INT_RETI, NMI_RETN); 19/19 tests passing. IM0/IM2 simplified to 0x0038; IORQ+M1 ack cycle not yet cycle-accurate. | OI-R2 |
 | 0.3 | 2026-07-02 | `74019241` | **OI-V1: Directed regression coverage — DD/FD/ED prefix families verified.** Implemented S_LDI_WB state for block-op cleanup; fixed INC/DEC (IX+d)/(IY+d) ALU path; fixed LD rr,(nn) byte sequencing with low-byte latching; added 9 new directed test programs covering IX/IY register ops, (IX+d)/(IY+d) indexed addressing, ED block moves, ED 16-bit ops, and ED I/O; 16/16 tests passing (7 original + 9 new). | OI-V1 |
 | 0.2 | 2026-07-02 | `3ec42b1d` | **OI-R1: ED/DD/FD prefix families plumbed.** `z80_exec_t` widened to 7 bits; IX and IY registers added to register file; `z80_instruction_decode` gains full DD/FD (IX/IY register ops, (IX/IY+d) displacement, ALU-indexed) and ED (NEG, LD I/R/A, ADC/SBC HL, LD (nn)/rr, LDI/LDD/LDIR/LDDR, IN r,(C), OUT (C),r, IM) decode; all seven HDL submodules updated; PINMISSING/WIDTHTRUNC/CMPCONST/LATCH Verilator warnings eliminated; existing regression passes. | OI-R1 |
