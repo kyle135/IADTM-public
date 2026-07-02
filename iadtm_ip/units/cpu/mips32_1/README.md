@@ -76,7 +76,6 @@ tracked as open items.
     - [9.1 Flow](#91-flow)
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
   - [10. Open Items](#10-open-items)
-    - [LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access](#low--no-arbitration-for-shared-ahb-bus-between-i-fetch-and-d-access)
     - [LOW — No Write-Combining or Burst Support on AHB Ports](#low--no-write-combining-or-burst-support-on-ahb-ports)
     - [LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency](#low--coprocessor_0coprocessor_1-registered-output-has-1-cycle-read-latency)
     - [LOW — No Vendor P\&R Characterization Yet](#low--no-vendor-pr-characterization-yet)
@@ -725,7 +724,8 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 the coding standard). On reset, `program_counter` loads the MIPS boot vector `0x1FC00000`, the
 CP0 `Status.BEV` bit is set to 1, and `CP0.Random[13:8]` initializes to N-1; the AHB masters
 return to their `S_IDLE` FSM state. The two masters are logically independent and have no
-internal arbitration between them (see [§10 Open Items](#10-open-items), OI-D1).
+internal arbitration between them in standalone `mips32_1`; system integration uses
+`mips32_1x2` instruction/data AHB arbiters plus address decode for shared fabrics.
 
 ---
 
@@ -1184,19 +1184,6 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 No high-severity open items are currently tracked for `mips32_1`.
 
-### LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access
-
-**ID:** OI-D1  **Scope:** `hdl/mips32_1.sv`
-
-The `mips32_1` module exposes two separate AHB ports: `i_*` and `d_*`. These are logically
-independent, meaning the surrounding system must ensure that the two ports are never routed to
-the same single-ported slave (e.g., a single-ported BRAM) without an arbiter. The instruction
-fetch port is always active; if both share the same DDR path without arbitration, structural
-hazards will occur.
-
-- **Recommendation:** Always route `i_*` and `d_*` through the `mips32_1x2` complex which
-  provides per-CPU arbiters and a decoder that separates the boot ROM from DDR from peripherals.
-
 ### LOW — No Write-Combining or Burst Support on AHB Ports
 
 **ID:** OI-D2  **Scope:** `hdl/instruction_memory.sv`, `hdl/data_memory.sv`
@@ -1247,7 +1234,8 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 5.4 | _pending_ | _pending_ | **Closed OI-V2 (CP0 predictor Random/Wired modeling).** Updated `coprocessor_0_predictor` to model per-cycle `CP0.Random[13:8]` auto-decrement and Wired-boundary wrap (`Random<=Wired ? N-1 : Random-1`) using pre-state semantics aligned to DUT behavior. This removes Random-read drift between predictor and DUT when Random/Wired are exercised. | • OI-V2 |
+| 5.5 | _pending_ | _pending_ | **Closed OI-D1 (shared-fabric arbitration availability).** Confirmed integration path via `mips32_1x2` includes dedicated instruction/data AHB round-robin arbiters and an address decoder (`ahb_arbiter`, `ahb_decoder`) for shared downstream fabrics. Updated README to remove stale OI-D1 risk wording and align reset/integration notes. | • OI-D1 |
+| 5.4 | 2026-07-02 | `612fc482` | **Closed OI-V2 (CP0 predictor Random/Wired modeling).** Updated `coprocessor_0_predictor` to model per-cycle `CP0.Random[13:8]` auto-decrement and Wired-boundary wrap (`Random<=Wired ? N-1 : Random-1`) using pre-state semantics aligned to DUT behavior. This removes Random-read drift between predictor and DUT when Random/Wired are exercised. | • OI-V2 |
 | 5.3 | 2026-07-02 | `5e5235b3` | **Closed OI-V1 (top-level scoreboard architectural writeback checks).** Extended top-level UVM monitor/predictor/scoreboard transaction flow to include `wb_c_val`, `wb_c_adr`, and `wb_c_dat`. The scoreboard now compares expected vs actual GPR writeback metadata in addition to instruction-fetch handshake fields. | • OI-V1 |
 | 5.2 | 2026-07-02 | `5fa17d5e` | **Closed OI-R3 (delay-slot FSM hardening).** Replaced ad-hoc delay-slot flag clear logic with explicit 3-state control (`IDLE → DELAY → FLUSH`) in `mips32_1.sv`, including exception/ERET override reset of branch-delay bookkeeping. This removes branch-target race risk while preserving one-cycle delayed flush semantics. | • OI-R3 |
 | 5.1 | 2026-07-02 | `dd32a035` | **Closed OI-R1 (exception source-generation completion).** Directed assertion smoke now proves source+commit behavior for INT, TLBL/TLBS/MOD, AdEL/AdES, SYSCALL, BREAK, OV, TRAP, FPE, and RI using both source-driven checks and CP0 commit checks. Documentation synchronized to remove stale "future phase" exception notes. | • OI-R1 |
