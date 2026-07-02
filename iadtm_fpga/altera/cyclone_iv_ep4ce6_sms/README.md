@@ -42,7 +42,15 @@ make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
 This converts `.sms` to `sw/out/sms_rom.hex` and runs `sms_fpga_top_tb` with
 `+rom_hex=sw/out/sms_rom.hex`.
 
-4. Run full Quartus build:
+5. Run top-level simulation with VCD waveform capture:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+make verilator_sim_top_sms_vcd SMS_ROM=/path/to/rom.sms
+gtkwave sms_fpga_top_tb.vcd
+```
+
+6. Run full Quartus build:
 
 ```bash
 cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
@@ -72,24 +80,34 @@ make QUARTUS=/path/to/quartus/bin bit
 	- `iadtm_ip/units/peripheral/uart/hdl/*.sv`
 	- `iadtm_ip/units/peripheral/spi/hdl/spi_master.sv`
 
-### New SMS-specific modules required
+### Implemented SMS-specific modules
 
-- `sms_cpu_map.sv`
+- `sms_cpu_map.sv` ✓
 	- Z80 memory and I/O decode.
-	- Cartridge mapper control registers.
-	- Work RAM + mirror behavior.
-- `sms_vdp_regs.sv`
-	- CPU-facing VDP data/control ports.
-	- Internal VDP register file and status behavior.
-- `sms_vdp_render.sv`
-	- Tile/sprite fetch and line/pixel generation.
-	- VRAM + CRAM path.
-- `sms_psg_stub.sv` (phase-1 stub) and later `sms_psg.sv`
-	- Start with write-capture/no audio, then add tone/noise generation.
-- `sms_joypad.sv`
-	- Mapping from board keys to SMS input bits.
-- `sms_rom_loader.py` (optional utility)
-	- Convert `.sms` ROM to SV include/case form similar to NES flow.
+	- Sega mapper (512 KB, 3 slots, 16 KB pages).
+	- Work RAM (8 KB) + mirror behavior.
+	- `o_vdp_data_rd` / `o_vdp_ctrl_rd` read-pulse outputs.
+- `sms_vdp_regs.sv` ✓
+	- CPU-facing VDP data/control ports (I/O 0xBE / 0xBF).
+	- 11-register file with power-on defaults.
+	- VRAM/CRAM address register with auto-increment and all 4 access modes.
+	- VSYNC-edge interrupt (IE gated by reg1 bit 5); status cleared on ctrl read.
+- `sms_vdp_render.sv` ✓
+	- 16 KB VRAM + 32-byte CRAM with CPU write ports.
+	- Combinational Mode 4 tile renderer (name table + 4 bit-planes + palette).
+	- H/V tile flip support.
+	- SMS 256×192 scaled 2× (512×384) and centered in 640×480 VGA active area.
+- `sms_psg.sv` ✓
+	- Full SN76489: 3 tone channels + 1 LFSR noise channel.
+	- 4-bit attenuation per channel; volume-weighted 6-bit PWM mix → `o_beep`.
+- `sw/sms_tools/sms_rom_to_hex.py` ✓
+	- Converts `.sms` binary to `$readmemh`-compatible hex.
+	- Auto-detects image size (next power of 2, clamped [64 KB, 512 KB]).
+
+### Remaining SMS-specific modules
+
+- `sms_joypad.sv` — dedicated joypad module (currently board keys mapped inline in top).
+- Sprite renderer — P2 covers background tiles only; sprite overlay is future work.
 
 ## Proposed Top Module
 
@@ -165,89 +183,77 @@ Exact port aliases for SMS variants should be parameterized once software tests 
 
 ## VDP/VGA Integration Plan
 
-### Phase 1 (smoke video)
+### Phase 1 (smoke video) ✓ — complete
 
-- Keep a deterministic test pattern path to VGA (like NES staged approach).
-- Confirm hsync/vsync stability and visible activity on monitor.
+- VGA test pattern path confirmed working; hsync/vsync stable.
 
-### Phase 2 (register-visible VDP)
+### Phase 2 (tile renderer) ✓ — complete
 
-- Implement CPU-visible VDP control/data behavior.
-- Track status flags and basic interrupt source points.
+- `sms_vdp_render.sv` implements full Mode 4 BG tile renderer.
+- CPU can write VRAM/CRAM via VDP ports; tile pixels output to VGA RGB.
+- Test pattern replaced by actual tile-map output.
 
-### Phase 3 (tile/sprite renderer)
+### Phase 3 (audio + mapper) ✓ — complete
 
-- Backdrop + tile map rendering first.
-- Sprite overlay second.
-- Output reduced RGB (board is 1-bit per color externally), with internal expanded color depth allowed.
+- `sms_psg.sv` implements SN76489; audio live on `o_beep` via PWM.
+- Sega mapper slots active; supports up to 512 KB banked ROMs.
 
-## Audio Plan
+### Remaining video work
 
-- Phase 1: `sms_psg_stub.sv`
-	- capture writes and expose debug state.
-	- optional heartbeat/beep output so software activity is observable.
-- Phase 2: implement SN76489-like tone/noise channels and downmix to buzzer/PWM output.
+- Sprite overlay (64 sprites, 8×8/8×16).
+- Line interrupt (reg10 counter).
+- Horizontal/vertical scroll (reg8/reg9).
 
 ## Bring-Up Phases and Deliverables
 
-### P0: Skeleton top and decode
+### P0: Skeleton top and decode ✓
 
-- `hdl/sms_fpga_top.sv`
-- `hdl/sms_cpu_map.sv`
-- ROM include path and fixed reset vector behavior.
+- `hdl/sms_fpga_top.sv`, `hdl/sms_cpu_map.sv`
+- ROM load via `$readmemh` (`+rom_hex=`), JP 0x0000 stub default.
 - LEDs show CPU bus activity and heartbeat.
 
-Exit criteria:
+### P1: VDP register shell + interrupt ✓
 
-- Quartus map/fit passes for EP4CE6.
-- predictable ROM fetch bus waveforms in simulation.
-
-### P1: Input + VDP register shell + video smoke
-
-- `hdl/sms_joypad.sv`
 - `hdl/sms_vdp_regs.sv`
-- VGA test output under VDP register control bits.
+- Full 11-register file, VRAM/CRAM address counter, all 4 access modes.
+- VSYNC interrupt live; status byte clears on ctrl-port read.
 
-Exit criteria:
-
-- CPU can write/read selected VDP-facing registers and observe expected status transitions.
-
-### P2: Basic playable graphics path
+### P2: Tile renderer + VRAM/CRAM ✓
 
 - `hdl/sms_vdp_render.sv`
-- VRAM/CRAM integration and tile fetch path.
+- 16 KB VRAM + 32-byte CRAM; CPU write path through VDP data port.
+- Mode 4 BG tile fetch: name table → 4-plane pattern → CRAM palette → 1-bit RGB.
+- 2× scaled, centered 256×192 in 640×480 VGA; H/V flip support.
 
-Exit criteria:
-
-- tile background visible from ROM-driven initialization code.
-
-### P3: Audio and mapper hardening
+### P3: SN76489 PSG + Sega mapper ✓
 
 - `hdl/sms_psg.sv`
-- mapper compatibility passes for selected test ROM set.
+- 3 tone + 1 noise, 4-bit attenuation, volume-weighted 6-bit PWM → `o_beep`.
+- `sms_cpu_map` expanded to 512 KB with full Sega slot mapper (16 KB pages).
+- `sw/sms_tools/sms_rom_to_hex.py` auto-detects ROM size (min 64 KB, max 512 KB).
 
-Exit criteria:
+### P4: Sprites + scroll + line interrupt (next)
 
-- basic game/demo ROM reaches steady loop with correct video and audible output.
+- Sprite attribute table fetch and 8×8/8×16 overlay.
+- Horizontal (reg8) and vertical (reg9) fine scroll.
+- Line counter interrupt (reg10).
 
-## Suggested Directory Layout
-
-Create these subdirs under this target:
+## Directory Layout
 
 - `hdl/`
-	- `sms_fpga_top.sv`
-	- `sms_cpu_map.sv`
-	- `sms_vdp_regs.sv`
-	- `sms_vdp_render.sv`
-	- `sms_psg_stub.sv`
-	- `sms_joypad.sv`
-	- `sms_prg_rom_data.svh` (generated)
+	- `sms_fpga_top.sv` ✓
+	- `sms_cpu_map.sv` ✓
+	- `sms_vdp_regs.sv` ✓
+	- `sms_vdp_render.sv` ✓
+	- `sms_psg.sv` ✓
 - `hvl/`
-	- `sms_fpga_top_tb.sv`
-	- focused decode and VDP register tests
+	- `sms_cpu_map_tb.sv` ✓
+	- `sms_fpga_top_tb.sv` ✓ (ROM fetch + hsync/vsync edge checks; VCD-capable)
 - `sw/`
-	- ROM conversion tooling
-	- compiler and simulator setup notes (`sw/README.md`)
+	- `sms_tools/sms_rom_to_hex.py` ✓
+	- `smoke_halt.sms` / `smoke_halt.hex` — minimal local test ROM
+	- `out/` — generated hex and VCD output (gitignored)
+	- `README.md` ✓
 - `syn/`
 	- `fpga_top.qpf`, `fpga_top.qsf`, `fpga_top.sdc`
 
@@ -290,9 +296,10 @@ For `.sms` ROM simulation details, see `sw/README.md` and the targets below:
 
 ## Immediate Next Actions
 
-1. Add a ROM metadata manifest flow (mapper/banks/vectors) during `.sms -> .hex` conversion.
-2. Expand `sms_fpga_top_tb` checks from fetch smoke to mapper/IO behavioral checks.
-3. Add optional ROM conversion support for larger banked images beyond the current 64 KiB flat map.
+1. P4: implement sprite overlay (`sms_vdp_render.sv` extension — SAT fetch, 8×8/8×16 rendering).
+2. P4: wire horizontal/vertical scroll from reg8/reg9 into the tile renderer.
+3. P4: line counter interrupt from reg10.
+4. Write a minimal Z80 homebrew ROM (SDCC/z88dk) that initialises VDP, writes tiles, and plays a tone — provides a closed-loop bring-up test without a commercial ROM.
 
 This spec is intentionally implementation-first: it defines concrete module boundaries and phase exits so we can move directly into RTL bring-up while still reusing as much existing repository IP as possible.
 
