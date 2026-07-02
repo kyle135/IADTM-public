@@ -83,6 +83,22 @@ class mips32_1_score_board extends uvm_scoreboard;
             return 1'b0;
         end
 
+        if (actual.wb_c_val !== expected.wb_c_val) begin
+            mismatch_detail = $sformatf("wb_c_val exp=%0b act=%0b", expected.wb_c_val, actual.wb_c_val);
+            return 1'b0;
+        end
+
+        if (expected.wb_c_val) begin
+            if (actual.wb_c_adr !== expected.wb_c_adr) begin
+                mismatch_detail = $sformatf("wb_c_adr exp=%0d act=%0d", expected.wb_c_adr, actual.wb_c_adr);
+                return 1'b0;
+            end
+            if (actual.wb_c_dat !== expected.wb_c_dat) begin
+                mismatch_detail = $sformatf("wb_c_dat exp=%08X act=%08X", expected.wb_c_dat, actual.wb_c_dat);
+                return 1'b0;
+            end
+        end
+
         return 1'b1;
     end
     endfunction : compare_instruction_effects

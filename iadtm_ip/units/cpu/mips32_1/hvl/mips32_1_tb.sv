@@ -205,6 +205,10 @@ module mips32_1_tb;
         mips_intf.d_HWDATA   = datamem_intf.HWDATA;
         datamem_intf.HRDATA  = mips_intf.d_HRDATA;
         datamem_intf.HREADY  = mips_intf.d_HREADY;
+
+        mips_intf.wb_c_adr   = u_dut.wb_c_adr;
+        mips_intf.wb_c_dat   = u_dut.wb_c_dat;
+        mips_intf.wb_c_val   = u_dut.wb_c_val;
     end
 
     //=========================================================================

@@ -76,7 +76,6 @@ tracked as open items.
     - [9.1 Flow](#91-flow)
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
   - [10. Open Items](#10-open-items)
-    - [MEDIUM — Scoreboard Compares Only AHB Handshake Fields, Not Register State](#medium--scoreboard-compares-only-ahb-handshake-fields-not-register-state)
     - [MEDIUM — `coprocessor_0_predictor` Does Not Model Random Auto-Decrement](#medium--coprocessor_0_predictor-does-not-model-random-auto-decrement)
     - [LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access](#low--no-arbitration-for-shared-ahb-bus-between-i-fetch-and-d-access)
     - [LOW — No Write-Combining or Burst Support on AHB Ports](#low--no-write-combining-or-burst-support-on-ahb-ports)
@@ -792,7 +791,7 @@ sequence drives the exact encoding; `Indirect` means coverage comes only from
 > (5) `TLBWI`/`TLBWR` are implemented via the CP0 TLB-write path but **no UVM sequence** drives
 > them, so they are `Tested: No` here. (6) `LUI` now has a dedicated top-level EX writeback path
 > (`ex_lui`) that drives `rt ← {imm,16'h0000}` and is validated by directed assertion smoke; the
-> remaining verification gap is UVM scoreboard depth (see [OI-V1](#10-open-items)).
+> remaining verification gap is broader sequence-level architectural coverage depth.
 
 #### Arithmetic
 Signed forms suppress the GPR write on overflow and raise the Integer-Overflow trap;
@@ -977,7 +976,7 @@ CP0 software-managed TLB writes. The TLB-write path exists but no UVM sequence d
 
 | Category | What it does | Instructions | Gap |
 | -------- | ------------- | ------------ | --- |
-| Immediate load | Loads a 16-bit immediate into the upper half of a GPR. | LUI | Implemented via EX-stage `ex_lui` writeback path and covered by directed assertion smoke; UVM scoreboard still does not compare GPR writeback state (OI-V1). |
+| Immediate load | Loads a 16-bit immediate into the upper half of a GPR. | LUI | Implemented via EX-stage `ex_lui` writeback path and covered by directed assertion smoke; top-level UVM scoreboard compares expected vs actual GPR writeback metadata. |
 | Coprocessor control | Branches on CP0 state for kernel exception handling. | BC0F, BC0T | Not decoded; treated as NOP |
 | Coprocessor FP | Executes scalar floating-point arithmetic and conversion operations. | ADD.S, MUL.D, CVT.* | No FPU execution unit |
 | Exception/Trap | Raises synchronous exceptions or trap conditions from the instruction stream. | SYSCALL, BREAK, TEQ, TNE, TGEU, TLTU | Decoded (partially); no exception dispatch |
@@ -1012,7 +1011,7 @@ versus observed transactions.
 | `hvl/Sequence/` | **Complete** | UVM sequences (alu / branch / load_store / random) |
 | `hvl/SequenceItems/` | **Complete** | Sequence items |
 | `hvl/Predictor/` | **Complete** | ISA golden reference model |
-| `hvl/score_board/src/mips32_1_score_board.svh` | **Complete** | Scoreboard (AHB handshake compare; see OI-V1) |
+| `hvl/score_board/src/mips32_1_score_board.svh` | **Complete** | Scoreboard (instruction-fetch handshake + GPR writeback metadata compare) |
 | `hvl/Test/` | **Complete** | UVM test |
 
 ### 8.2 Test Cases / Workloads
@@ -1186,19 +1185,6 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 No high-severity open items are currently tracked for `mips32_1`.
 
-### MEDIUM — Scoreboard Compares Only AHB Handshake Fields, Not Register State
-
-**ID:** OI-V1  **File:** `hvl/score_board/src/mips32_1_score_board.svh`
-
-The scoreboard compares `i_HSEL`, `i_HTRANS`, and `i_HRDATA` between the predictor's expected
-transaction and the monitor's observed transaction. General-purpose register state (what values
-are written to which GPRs), data memory contents, Hi/Lo registers, and the program counter
-model are **not** compared in the scoreboard.
-
-- **Recommendation:** Extend the monitor and scoreboard to observe GPR write-back (`wb_c_adr`,
-  `wb_c_dat`, `wb_c_val`) and compare against the predictor's model GPR state. This would catch
-  ALU result bugs that the current fetch-only comparison cannot detect.
-
 ### MEDIUM — `coprocessor_0_predictor` Does Not Model Random Auto-Decrement
 
 **ID:** OI-V2  **File:** `coprocessor_0/hvl/predictor/src/coprocessor_0_predictor.svh`
@@ -1279,8 +1265,9 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 5.2 | _pending_ | _pending_ | **Closed OI-R3 (delay-slot FSM hardening).** Replaced ad-hoc delay-slot flag clear logic with explicit 3-state control (`IDLE → DELAY → FLUSH`) in `mips32_1.sv`, including exception/ERET override reset of branch-delay bookkeeping. This removes branch-target race risk while preserving one-cycle delayed flush semantics. | • OI-R3 |
-| 5.1 | _pending_ | _pending_ | **Closed OI-R1 (exception source-generation completion).** Directed assertion smoke now proves source+commit behavior for INT, TLBL/TLBS/MOD, AdEL/AdES, SYSCALL, BREAK, OV, TRAP, FPE, and RI using both source-driven checks and CP0 commit checks. Documentation synchronized to remove stale "future phase" exception notes. | • OI-R1 |
+| 5.3 | _pending_ | _pending_ | **Closed OI-V1 (top-level scoreboard architectural writeback checks).** Extended top-level UVM monitor/predictor/scoreboard transaction flow to include `wb_c_val`, `wb_c_adr`, and `wb_c_dat`. The scoreboard now compares expected vs actual GPR writeback metadata in addition to instruction-fetch handshake fields. | • OI-V1 |
+| 5.2 | 2026-07-02 | `5fa17d5e` | **Closed OI-R3 (delay-slot FSM hardening).** Replaced ad-hoc delay-slot flag clear logic with explicit 3-state control (`IDLE → DELAY → FLUSH`) in `mips32_1.sv`, including exception/ERET override reset of branch-delay bookkeeping. This removes branch-target race risk while preserving one-cycle delayed flush semantics. | • OI-R3 |
+| 5.1 | 2026-07-02 | `dd32a035` | **Closed OI-R1 (exception source-generation completion).** Directed assertion smoke now proves source+commit behavior for INT, TLBL/TLBS/MOD, AdEL/AdES, SYSCALL, BREAK, OV, TRAP, FPE, and RI using both source-driven checks and CP0 commit checks. Documentation synchronized to remove stale "future phase" exception notes. | • OI-R1 |
 | 5.0 | 2026-07-02 | `07580532` | **Closed OI-R2 + OI-R4 (load-use hardening and LUI execute path).** Added explicit WB→RD operand steering in `mips32_1.sv` so dependent RD-stage consumers see fresh WB data after multi-cycle memory wait states; added dedicated EX-stage LUI pipeline/writeback path (`ex_lui`, `ex_lui_adr`, `ex_lui_dat`, `wb_from_lui`) that drives `rt ← {imm,16'h0000}`. Extended directed assertion smoke with `check_lui()` and retained full PASS sweep. | • OI-R2 <br>• OI-R4 |
 | 4.9 | _pending_ | `70acbade` | **Exception infrastructure Phase 1 (synchronous exceptions + ERET).** `coprocessor_0` extended with an exception entry/exit interface (`exception_req`, `exc_code`, `exc_epc`, `exc_bd`, `exc_bad_vaddr{_we}`, `exc_tlb_refill`, `eret_req`, `exception_vector`, `exception_taken`). On `exception_req`, CP0 updates EPC/Cause.BD only if `Status.EXL` was clear, always installs `Cause.ExcCode`, sets `Status.EXL`, and conditionally captures `BadVAddr`. ERET clears Status.EXL (or ERL if set) and drives the vector output back to EPC. BadVAddr register added to the sparse regfile (both HW-write on AdEL/AdES/TLB and MTC0 SW-write paths). Vector composition follows MIPS32r2 §6.4: `Status.BEV` selects between `0xBFC0_0200`-relative and `EBase`-relative; offset is `0x000` (TLB refill), `0x200` (vectored interrupt when `Cause.IV=1`), or `0x180` (general). `program_counter` gains `exception_taken`/`exception_vector` as the highest-priority next-PC source (overrides stall hold). `mips32_1` adds RD-stage decode of SYSCALL/BREAK/ERET (matching the `rd_is_cop0/mfc0/…` pattern), an EX-stage pipeline register set for `ex_pc`/`ex_in_delay_slot`/`ex_syscall`/`ex_break`/`ex_eret`, and a priority encoder over AdEL/AdES/SYS/BP. `ex_flush` OR'd with `exception_taken` for full IF/ID/RD/EX squash; `wb_c_val` masked by `!exception_taken` so an AdEL load can't write garbage to its destination GPR before the flush lands. `memory_align_fault` from `data_memory` now wired (was floating). `coprocessor_0_hdl_pkg` extended with `CP0_BADVADDR`, `CP0_EXC_MOD/TLBL/TLBS/IBE/DBE/CPU`, and the vector-base/offset constants. Phase 2 (interrupts), Phase 3 (TLB exceptions), Phase 4 (overflow), Phase 5 (traps), Phase 6 (FPE), Phase 7 (RI) remain. | _none_ |
 | 4.8 | 2026-05-06 | _n/a_ | **CP0 migrated to MIPS32r2 `{rd[4:0], sel[2:0]}` 8-bit addressing.** `coprocessor_0` now decodes the composite address, exposes a sparse named-field register file, and gains a `CORE_ID` parameter wired to the read-only EBase[CPUNum] field. `mips32_1` adds local `OC=8` and propagates `CORE_ID`; `mips32_1x2` SoC overrides `CORE_ID(ci)` per core (0..3) so SMP boot code can identify itself. `coprocessor_0_hdl_pkg` register constants converted to 8-bit composites (`CP0_INTCTL`, `CP0_EBASE` added). Inline SVA `a_ebase_cpunum_readonly` checks every MFC0 of EBase returns CORE_ID in [9:0]. CP0 HVL stack widened end-to-end (interface, tb, sequence_item, hvl_pkg, config, predictor shadow `[0:255]`); predictor now models DUT reset values (Status[BEV]=1, Random[13:8]=N-1), EBase write mask (only [29:12] writable), and EBase read composition with HW-tied CPUNum. | _n/a_ |

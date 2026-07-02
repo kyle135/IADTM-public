@@ -53,6 +53,10 @@ class mips32_1_sequence_item extends uvm_sequence_item;
     logic [A-1:0] d_HADDR;
     logic [D-1:0] d_HWDATA;
     logic [D-1:0] d_HRDATA;
+    // Architectural GPR writeback
+    logic [  4:0] wb_c_adr;
+    logic [D-1:0] wb_c_dat;
+    logic         wb_c_val;
 
     `uvm_object_utils_begin(mips32_1_sequence_item)
         `uvm_field_enum(mips_op_e, op,    UVM_ALL_ON)
@@ -72,6 +76,9 @@ class mips32_1_sequence_item extends uvm_sequence_item;
         `uvm_field_int(d_HADDR,           UVM_ALL_ON)
         `uvm_field_int(d_HWDATA,          UVM_ALL_ON)
         `uvm_field_int(d_HRDATA,          UVM_ALL_ON)
+        `uvm_field_int(wb_c_adr,          UVM_ALL_ON)
+        `uvm_field_int(wb_c_dat,          UVM_ALL_ON)
+        `uvm_field_int(wb_c_val,          UVM_ALL_ON)
     `uvm_object_utils_end
 
     //-------------------------------------------------------------------------
@@ -115,6 +122,9 @@ class mips32_1_sequence_item extends uvm_sequence_item;
         this.d_HADDR    = item.d_HADDR;
         this.d_HWDATA   = item.d_HWDATA;
         this.d_HRDATA   = item.d_HRDATA;
+        this.wb_c_adr   = item.wb_c_adr;
+        this.wb_c_dat   = item.wb_c_dat;
+        this.wb_c_val   = item.wb_c_val;
     end
     endfunction : do_copy
 

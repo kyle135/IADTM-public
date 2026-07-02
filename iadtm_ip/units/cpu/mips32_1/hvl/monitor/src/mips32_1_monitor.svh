@@ -69,6 +69,9 @@ class mips32_1_monitor extends uvm_monitor;
                 item.i_HADDR  = mips_intf.i_HADDR;
                 item.i_HWDATA = mips_intf.i_HWDATA;
                 item.i_HRDATA = mips_intf.i_HRDATA;
+                item.wb_c_adr = mips_intf.wb_c_adr;
+                item.wb_c_dat = mips_intf.wb_c_dat;
+                item.wb_c_val = mips_intf.wb_c_val;
                 drv_ap.write(item);
             end
         end

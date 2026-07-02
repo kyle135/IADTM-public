@@ -52,6 +52,13 @@ interface mips32_1_interface
     logic         d_HREADY;             // AHB Ready           (TB drives)
 
     //-------------------------------------------------------------------------
+    // Architectural Writeback Observation (DUT output mirrored by TB)
+    //-------------------------------------------------------------------------
+    logic [  4:0] wb_c_adr;             // GPR write address
+    logic [D-1:0] wb_c_dat;             // GPR write data
+    logic         wb_c_val;             // GPR write enable
+
+    //-------------------------------------------------------------------------
     // Interface Tasks
     //-------------------------------------------------------------------------
 

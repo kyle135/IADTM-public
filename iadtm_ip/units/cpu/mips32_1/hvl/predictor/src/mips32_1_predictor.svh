@@ -36,6 +36,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     int unsigned instr_count;
     int unsigned pass_count;
     int unsigned fail_count;
+    logic        pred_wb_c_val;
+    logic [4:0]  pred_wb_c_adr;
+    logic [D-1:0] pred_wb_c_dat;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -65,6 +68,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         pass_count  = 0;
         fail_count  = 0;
         pred_dmem.delete();
+        pred_wb_c_val = 1'b0;
+        pred_wb_c_adr = 5'd0;
+        pred_wb_c_dat = '0;
     end
     endfunction : reset_state
 
@@ -103,6 +109,9 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         expected.i_HWDATA = t.i_HWDATA;
         expected.i_HRDATA = t.i_HRDATA;
         expected.i_HADDR  = this_pc;
+        pred_wb_c_val = 1'b0;
+        pred_wb_c_adr = 5'd0;
+        pred_wb_c_dat = '0;
 
         pc_plus4 = this_pc + 32'd4;
 
@@ -250,6 +259,10 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             end
         endcase
 
+        expected.wb_c_val = pred_wb_c_val;
+        expected.wb_c_adr = pred_wb_c_adr;
+        expected.wb_c_dat = pred_wb_c_dat;
+
         // Publish expected state
         expected_port.write(expected);
     end
@@ -260,8 +273,12 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     //-------------------------------------------------------------------------
     function void write_gpr(input logic [4:0] addr, input logic [D-1:0] data);
     begin
-        if (addr != 5'd0)
+        if (addr != 5'd0) begin
             gpr[addr] = data;
+            pred_wb_c_val = 1'b1;
+            pred_wb_c_adr = addr;
+            pred_wb_c_dat = data;
+        end
     end
     endfunction : write_gpr
 
