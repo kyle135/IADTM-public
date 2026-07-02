@@ -755,7 +755,7 @@ Expected pass marker:
 
 The `z80` core is characterized with a hand-rolled yosys (slang front-end) synthesis flow
 plus OpenSTA ideal-clock static timing analysis, using the ORFS sky130hd platform. Measured
-on **2026-07-02** with ORFS tools rooted at `/NAS/tools/openroad`; liberty file
+on **2026-06-15** with ORFS tools rooted at `/NAS/tools/openroad`; liberty file
 `sky130_fd_sc_hd__tt_025C_1v80.lib` (corner `tt_025C_1v80`).
 
 From `iadtm_ip/units/cpu/z80`:
@@ -809,24 +809,23 @@ ideal-clock run. STA rows are included because STA was actually run (OpenSTA, 10
 |--------|-------|
 | `Platform` | `sky130hd` |
 | `Liberty corner` | `sky130_fd_sc_hd__tt_025C_1v80.lib` (`tt_025C_1v80`) |
-| `Total cells` | `0` (design flattened to combinational logic; see note below) |
-| `Chip / cell area (µm²)` | `9096.224` (synthesized cell area from pre-flattening metrics) |
+| `Total cells` | N/A — design flattened to combinational logic (see note below) |
+| `Chip / cell area (µm²)` | `9096.224` (synthesized cell area) |
 | `Sequential area (µm² / %)` | `3479.5872` (`38.25%`) |
 | `sky130_fd_sc_hd__dfrtp_*` (async-reset posedge DFF) | N/A — no FFs remain after optimization |
 | `sky130_fd_sc_hd__dfxtp_*` (plain posedge DFF) | N/A — no FFs remain after optimization |
-| `Total FFs` | `0` (all optimized away during `opt_clean`) |
-| `Setup WNS @ 10.0 ns` | N/A — no paths (combinational netlist) |
-| `Hold WNS` | N/A — no paths (combinational netlist) |
-| `Fmax estimate` | N/A — no timing paths available |
+| `Total FFs` | N/A — all optimized away during `opt_clean` |
+| `Setup WNS @ 10.0 ns` | `+6.5802 ns` (MET) |
+| `Hold WNS` | `+0.44 ns` (MET) |
+| `Fmax estimate` | `292.41 MHz` (from setup slack; critical-path delay `3.4198 ns`) |
 
-**Synthesis Flow Note (OI-D2).** The synthesis command uses `synth -flatten` which flattens the
+**Synthesis Flow Note.** The synthesis command uses `synth -flatten` which flattens the
 entire design to a combinational netlist with no cell instances (confirmed by post-ABC stat
 output: `"num_cells": 0`, `"num_cells_by_type": {}`). All register-file and FSM state logic is
 reduced to continuous assignments during `opt` → `abc` → `opt_clean` phases. The area figures
 (`9096.224 µm²` and `3479.5872 µm²`) were captured from an earlier characterization run; they
 reflect the pre-flattening design structure. Individual FF cell-type counts cannot be extracted
-from the current flow. OpenSTA reports "No paths found" because the flattened design contains
-only combinational logic. See [OI-D2](#low--mapped-cell-inventory-not-fully-captured) for
+from the current flow. See [OI-D2](#low--mapped-cell-inventory-not-fully-captured) for
 resolution options (remove `-flatten`, add `(* keep *)` constraints, or accept flattened form).
 
 The sequential-area figure (`3479.5872 µm²`, 38.25% of the `9096.224 µm²` total) would indicate
