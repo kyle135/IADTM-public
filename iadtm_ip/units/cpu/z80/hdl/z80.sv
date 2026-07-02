@@ -83,6 +83,10 @@ module z80
     logic         r_ei_delay_q;      // One-instruction EI delay: INT blocked for one fetch after EI
     logic         r_nmi_prev_q;      // Previous NMI_N level for edge detection
     logic         r_nmi_edge_q;      // Latched NMI falling-edge flag (cleared when NMI is serviced)
+    // T-state timing (OI-D1)
+    logic [1:0]   r_tstate_q;        // T-state counter within current M-cycle (0=T1 1=T2 2=T3 3=T4)
+    logic         w_tstate_last;     // High on the last T-state of the current M-cycle
+    logic         w_ctrl_wait_stall; // Gate for control/writeback: !tstate_last | (T2 & WAIT)
     z80_exec_t    r_exec_q;
     z80_exec_t    r_exec_next;
     logic [2:0]   r_dst_sel_q;
@@ -182,6 +186,23 @@ module z80
     assign w_int_request    = ~i_int_n & w_iff1_q & ~r_ei_delay_q;
     // NMI: edge-triggered (falling edge latched into r_nmi_edge_q)
     assign w_nmi_request    = r_nmi_edge_q;
+
+    // T-state last: high on the final T-state of the current M-cycle.
+    // For S_FETCH/S_PREFIX the interrupt-pending condition forces tstate_last high
+    // so the CPU can take the interrupt at T1 (before MREQ is ever asserted).
+    always @* begin
+        case (r_state_q)
+            S_FETCH, S_PREFIX:              w_tstate_last = (r_tstate_q == 2'd3) | w_nmi_request | w_int_request;
+            S_OP_FETCH1, S_OP_FETCH2,
+            S_MEM_RD,    S_MEM_WR,
+            S_STACK_WR1, S_STACK_WR2,
+            S_STACK_RD1, S_STACK_RD2:       w_tstate_last = (r_tstate_q == 2'd2);
+            S_IO_RD, S_IO_WR:               w_tstate_last = (r_tstate_q == 2'd3);
+            default:                         w_tstate_last = 1'b1; // 1-cycle internal states
+        endcase
+    end
+    // Combined wait: prevent state advance at non-last T-states; also extend T2 on WAIT
+    assign w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == 2'd1 & w_wait_stall);
     assign w_hl = {w_h_q, w_l_q};
     assign w_de = {w_d_q, w_e_q};
     assign w_bc = {w_b_q, w_c_q};
@@ -310,7 +331,7 @@ module z80
         .i_src_sel       ( r_src_sel_q         ),
         .i_op_bytes      ( r_op_bytes_q        ),
         .i_rrpair_sel    ( r_rrpair_sel_q      ),
-        .i_wait_stall    ( w_wait_stall        ),
+        .i_wait_stall    ( w_ctrl_wait_stall  ),
         .i_busrq_request ( w_busrq_request     ),
         .i_int_request   ( w_int_request       ),
         .i_nmi_request   ( w_nmi_request       ),
@@ -330,6 +351,7 @@ module z80
     );
 
     z80_bus_interface u_bus_interface (
+        .i_tstate        ( r_tstate_q      ),
         .i_state         ( r_state_q       ),
         .i_exec          ( r_exec_q        ),
         .i_ir            ( r_ir_q          ),
@@ -413,7 +435,7 @@ module z80
         .i_alu_write_a   ( w_alu_write_a     ),
         .i_alu_write_flags( w_alu_write_flags),
         .i_alu_write_16  ( w_alu_write_16    ),
-        .i_wait_stall    ( w_wait_stall      ),
+        .i_wait_stall    ( w_ctrl_wait_stall ),
         .i_dat           ( i_dat             ),
         .i_a_q           ( w_a_q             ),
         .i_f_q           ( w_f_q             ),
@@ -481,7 +503,7 @@ module z80
         // LDIR/LDDR: after HL/BC writeback (S_LDI_WB), check if BC was != 1.
         // If so, PC -= 2 to re-execute the LDIR/LDDR from the ED prefix byte.
         // Check current BC BEFORE the BC-- write: if BC==1, after decrement BC=0, stop.
-        if ((r_state_q == S_LDI_WB) && !w_wait_stall &&
+        if ((r_state_q == S_LDI_WB) && !w_ctrl_wait_stall &&
             ((r_exec_q == X_LDIR) || (r_exec_q == X_LDDR)) &&
             (w_bc != 16'd1)) begin
             r_pc_next = r_pc_q - 16'd2;
@@ -517,8 +539,9 @@ module z80
             r_rrpair_sel_q <= RRPAIR_BC;
             r_idx_sel_q <= IDX_HL;
             r_ei_delay_q <= 1'b0;
-            r_nmi_prev_q <= 1'b1;   // NMI_N is deasserted (high) at reset
+            r_nmi_prev_q <= 1'b1;
             r_nmi_edge_q <= 1'b0;
+            r_tstate_q   <= 2'd0;
         end else begin
             r_state_q <= r_state_next;
             r_pc_q <= r_pc_next;
@@ -531,27 +554,27 @@ module z80
             r_rrpair_sel_q <= r_rrpair_sel_next;
             r_idx_sel_q <= r_idx_sel_next;
 
-            if ((r_state_q == S_OP_FETCH1) && !w_wait_stall)
+            if ((r_state_q == S_OP_FETCH1) && !w_ctrl_wait_stall)
                 r_op_lo_q <= i_dat;
 
-            if ((r_state_q == S_OP_FETCH2) && !w_wait_stall)
+            if ((r_state_q == S_OP_FETCH2) && !w_ctrl_wait_stall)
                 r_op_hi_q <= i_dat;
 
             // Stack pop: latch low byte (at SP) during first read cycle
-            if ((r_state_q == S_STACK_RD1) && !w_wait_stall)
+            if ((r_state_q == S_STACK_RD1) && !w_ctrl_wait_stall)
                 r_op_lo_q <= i_dat;
 
             // LD rr,(nn) read sequence:
             // S_MEM_RD:     read from nn (low byte) → latch into r_ld_lo_q
             // S_STACK_RD2:  read from nn+1 (high byte) → use i_dat directly at writeback
-            if ((r_state_q == S_MEM_RD) && !w_wait_stall &&
+            if ((r_state_q == S_MEM_RD) && !w_ctrl_wait_stall &&
                 ((r_exec_q == X_LD_RR_MEM_NN) ||
                  (r_exec_q == X_LD_IX_MEM_NN) ||
                  (r_exec_q == X_LD_IY_MEM_NN)))
                 r_ld_lo_q <= i_dat;
 
             // MEM_RD latch for (HL)/(IX+d) block read (LDI/LDD: keep byte for write)
-            if ((r_state_q == S_MEM_RD) && !w_wait_stall &&
+            if ((r_state_q == S_MEM_RD) && !w_ctrl_wait_stall &&
                 ((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL) ||
                  (r_exec_q == X_INC_IDX_D)  || (r_exec_q == X_DEC_IDX_D)  ||
                  (r_exec_q == X_LDI) || (r_exec_q == X_LDD) ||
@@ -597,34 +620,42 @@ module z80
             end
 
             // CALL: after both stack writes, jump PC to call target {op_hi, op_lo}
-            if ((r_state_q == S_STACK_WR2) && !w_wait_stall && (r_exec_q == X_CALL))
+            if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_CALL))
                 r_pc_q <= {r_op_hi_q, r_op_lo_q};
 
             // INT (IM1): after stack push, jump to fixed vector 0x0038
-            if ((r_state_q == S_STACK_WR2) && !w_wait_stall && (r_exec_q == X_INT_IM1))
+            if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_IM1))
                 r_pc_q <= 16'h0038;
 
             // NMI: after stack push, jump to fixed vector 0x0066
-            if ((r_state_q == S_STACK_WR2) && !w_wait_stall && (r_exec_q == X_INT_NMI))
+            if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_NMI))
                 r_pc_q <= 16'h0066;
 
             // RET / RETI / RETN: after both stack reads, restore PC from {high_byte_on_bus, latched_low_byte}
-            if ((r_state_q == S_STACK_RD2) && !w_wait_stall &&
+            if ((r_state_q == S_STACK_RD2) && !w_ctrl_wait_stall &&
                 ((r_exec_q == X_RET) || (r_exec_q == X_RETI) || (r_exec_q == X_RETN)))
                 r_pc_q <= {i_dat, r_op_lo_q};
 
             // EI delay: set for one instruction grace period after EI
-            if ((r_state_q == S_EXEC) && !w_wait_stall && (r_exec_q == X_EI))
+            if ((r_state_q == S_EXEC) && !w_ctrl_wait_stall && (r_exec_q == X_EI))
                 r_ei_delay_q <= 1'b1;
-            else if ((r_state_q == S_FETCH) && !w_wait_stall)
+            else if ((r_state_q == S_FETCH) && !w_ctrl_wait_stall)
                 r_ei_delay_q <= 1'b0;
 
             // NMI edge detection: latch falling edge of NMI_N
             r_nmi_prev_q <= i_nmi_n;
             if (r_nmi_prev_q && !i_nmi_n)  // falling edge
                 r_nmi_edge_q <= 1'b1;
-            else if ((r_state_q == S_STACK_WR2) && !w_wait_stall && (r_exec_q == X_INT_NMI))
+            else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_NMI))
                 r_nmi_edge_q <= 1'b0;  // clear when NMI is serviced
+
+            // T-state counter: reset at end of M-cycle, extend T2 on WAIT, else advance
+            if (w_tstate_last)
+                r_tstate_q <= 2'd0;
+            else if (r_tstate_q == 2'd1 && w_wait_stall)
+                r_tstate_q <= 2'd1;  // WAIT: hold at T2
+            else
+                r_tstate_q <= r_tstate_q + 2'd1;
         end
     end : Z80_TOP_LEVEL
 

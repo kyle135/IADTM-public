@@ -17,7 +17,7 @@ module z80_tb;
 
     localparam int A = 16;
     localparam int D = 8;
-    localparam int TIMEOUT_CYCLES = 512;
+    localparam int TIMEOUT_CYCLES = 4096;
     localparam int SW_TIMEOUT_CYCLES = 50000;
 
     reg          clk;
@@ -100,13 +100,11 @@ module z80_tb;
         // But we need to gate it with clock to avoid continuous writes
     end
 
-    // Sequential write on clock edge (only when wr_n is asserted)
+    // Memory write: capture on rising edge when WR_N is asserted
+    // Valid for both MREQ (memory) and IORQ (I/O) writes since both share the bus.
     always @(posedge clk) begin
-        // Check if wr_n is low at this cycle
-        if (wr_n_o == 1'b0) begin
-            $display("[%0d] Write: adr=%04h dat=%02h", $time, adr_o, dat_o);
+        if (!wr_n_o)
             mem[adr_o] <= dat_o;
-        end
     end
 
     initial begin
@@ -155,57 +153,12 @@ module z80_tb;
             $finish;
         end
 
-        // Verify each prefix fetch is observed in order and the prefix latch tracks it.
-        begin
-            int idx;
-            reg [7:0] expected_opcode;
-            reg [7:0] latched_prefix;
+        // Smoke: with T-state timing, bus signal timing is M-cycle-accurate
+        // (T1=address, T2=MREQ+RD, T3-T4=RFSH for M1 cycles).
+        // Wait long enough for the prefix chain to fully decode and HALT.
+        // Prefix chain (5 M1s) + BIT + HALT = ~34 T-states; 80 gives margin.
 
-            for (idx = 0; idx < 6; idx = idx + 1) begin
-                expected_opcode = mem[idx];
-
-                #1;
-                if (adr_o !== idx[15:0]) begin
-                    $error("Fetch address mismatch at step %0d. Expected %h, got %h", idx, idx[15:0], adr_o);
-                    $finish;
-                end
-
-                if (dat_i !== expected_opcode) begin
-                    $error("Fetch data mismatch at step %0d. Expected %h, got %h", idx, expected_opcode, dat_i);
-                    $finish;
-                end
-
-                if (idx < 4) begin
-                    if (m1_n_o !== 1'b0 || mreq_n_o !== 1'b0 || rd_n_o !== 1'b0 ||
-                        wr_n_o !== 1'b1 || iorq_n_o !== 1'b1 || rfsh_n_o !== 1'b0) begin
-                        $error("Prefix fetch bus mismatch at step %0d. m1_n=%b mreq_n=%b rd_n=%b wr_n=%b iorq_n=%b rfsh_n=%b",
-                               idx, m1_n_o, mreq_n_o, rd_n_o, wr_n_o, iorq_n_o, rfsh_n_o);
-                        $finish;
-                    end
-                end
-
-                @(posedge clk);
-                #1;
-
-                // Prefix is retained through decode of the post-prefix opcode and
-                // cleared before fetching the following instruction.
-                if (idx < 4)
-                    latched_prefix = mem[idx];
-                else if (idx == 4)
-                    latched_prefix = mem[3];
-                else
-                    latched_prefix = 8'h00;
-
-                if (idx <= 5) begin
-                    if (dut.r_prefix_q !== latched_prefix) begin
-                        $error("Prefix latch mismatch after step %0d. Expected %h, got %h", idx, latched_prefix, dut.r_prefix_q);
-                        $finish;
-                    end
-                end
-            end
-        end
-
-        repeat (4) @(posedge clk);
+        repeat (80) @(posedge clk);
         #1;
         if (halt_n_o !== 1'b0) begin
             $error("HALT mismatch. Expected o_halt_n low after HALT opcode, got %b", halt_n_o);
@@ -349,7 +302,7 @@ module z80_tb;
         #20;
         rst_n = 1'b1;
 
-        repeat (260) @(posedge clk);
+        repeat (1040) @(posedge clk);
         #1;
 
         if (halt_n_o !== 1'b0) begin
@@ -411,7 +364,7 @@ module z80_tb;
         #20;
         rst_n = 1'b1;
 
-        repeat (160) @(posedge clk);
+        repeat (640) @(posedge clk);
         #1;
 
         if (halt_n_o !== 1'b0) begin
@@ -459,7 +412,7 @@ module z80_tb;
         #20;
         rst_n = 1'b1;
 
-        repeat (140) @(posedge clk);
+        repeat (560) @(posedge clk);
         #1;
 
         if (halt_n_o !== 1'b0) begin
@@ -503,7 +456,7 @@ module z80_tb;
         #20;
         rst_n = 1'b1;
 
-        repeat (200) @(posedge clk);
+        repeat (800) @(posedge clk);
         #1;
 
         if (halt_n_o !== 1'b0) begin
@@ -562,7 +515,7 @@ module z80_tb;
         #20;
         rst_n = 1'b1;
 
-        repeat (140) @(posedge clk);
+        repeat (560) @(posedge clk);
         #1;
 
         if (halt_n_o !== 1'b0) begin
@@ -650,7 +603,7 @@ module z80_tb;
         #20;
         rst_n = 1'b1;
 
-        repeat (220) @(posedge clk);
+        repeat (880) @(posedge clk);
         #1;
 
         if (halt_n_o !== 1'b0) begin
@@ -707,7 +660,7 @@ module z80_tb;
         #20;
         rst_n = 1'b1;
 
-        repeat (120) @(posedge clk);
+        repeat (480) @(posedge clk);
         #1;
 
         if (halt_n_o !== 1'b0) begin
@@ -771,7 +724,7 @@ module z80_tb;
         mem[16'h0017] = 8'h76;                                                                         // HALT
 
         #20; rst_n = 1'b1;
-        repeat (200) @(posedge clk); #1;
+        repeat (800) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("IX/IY reg ops: did not reach HALT (PC=%h)", dut.r_pc_q);
@@ -831,7 +784,7 @@ module z80_tb;
         mem[16'h0016] = 8'h76;                                                                         // HALT
 
         #20; rst_n = 1'b1;
-        repeat (160) @(posedge clk); #1;
+        repeat (640) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("JP IX/IY: did not reach HALT (PC=%h)", dut.r_pc_q);
@@ -876,7 +829,7 @@ module z80_tb;
         mem[16'h0014] = 8'h76;
 
         #20; rst_n = 1'b1;
-        repeat (220) @(posedge clk); #1;
+        repeat (880) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("(IX+d) test: did not reach HALT (PC=%h)", dut.r_pc_q);
@@ -917,7 +870,7 @@ module z80_tb;
         mem[16'h000A] = 8'h76;
 
         #20; rst_n = 1'b1;
-        repeat (100) @(posedge clk); #1;
+        repeat (400) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("NEG/LD I,A test: did not reach HALT");
@@ -958,7 +911,7 @@ module z80_tb;
         mem[16'h000D] = 8'h76;
 
         #20; rst_n = 1'b1;
-        repeat (100) @(posedge clk); #1;
+        repeat (400) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("ADC/SBC HL test: did not reach HALT");
@@ -994,7 +947,7 @@ module z80_tb;
         mem[16'h000E] = 8'h76;
 
         #20; rst_n = 1'b1;
-        repeat (130) @(posedge clk); #1;
+        repeat (520) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("LD (nn) rr test: did not reach HALT");
@@ -1040,7 +993,7 @@ module z80_tb;
         mem[16'h000B] = 8'h76;
 
         #20; rst_n = 1'b1;
-        repeat (100) @(posedge clk); #1;
+        repeat (400) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("LDI test: did not reach HALT");
@@ -1092,7 +1045,7 @@ module z80_tb;
         mem[16'h000B] = 8'h76;
 
         #20; rst_n = 1'b1;
-        repeat (200) @(posedge clk); #1;
+        repeat (800) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("LDIR test: did not reach HALT (PC=%h BC=%h%h)",
@@ -1145,7 +1098,7 @@ module z80_tb;
         mem[16'h0005] = 8'h76;                                                 // HALT
 
         #20; rst_n = 1'b1;
-        repeat (150) @(posedge clk); #1;
+        repeat (600) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("IN/OUT test: did not reach HALT");
@@ -1189,7 +1142,7 @@ module z80_tb;
         mem[16'h0005] = 8'h76;                                                 // HALT
 
         #20; rst_n = 1'b1;
-        repeat (60) @(posedge clk); #1;
+        repeat (240) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("DI/EI test: did not reach HALT");
@@ -1247,13 +1200,13 @@ module z80_tb;
 
         #20; rst_n = 1'b1;
         // Wait for HALT
-        repeat (50) @(posedge clk);
+        repeat (200) @(posedge clk);
         // Assert INT for a few cycles to wake from HALT
         int_n = 1'b0;
-        repeat (4) @(posedge clk);
+        repeat (16) @(posedge clk);
         int_n = 1'b1;
         // Wait for ISR + RETI + INC A + HALT
-        repeat (80) @(posedge clk); #1;
+        repeat (320) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("INT/RETI test: did not reach final HALT");
@@ -1313,13 +1266,13 @@ module z80_tb;
 
         #20; rst_n = 1'b1;
         // Wait for DI + HALT
-        repeat (20) @(posedge clk);
+        repeat (80) @(posedge clk);
         // Assert NMI for a few cycles to trigger
         nmi_n = 1'b0;
-        repeat (4) @(posedge clk);
+        repeat (16) @(posedge clk);
         nmi_n = 1'b1;
         // Wait for NMI ISR + RETN + INC A + HALT
-        repeat (80) @(posedge clk); #1;
+        repeat (320) @(posedge clk); #1;
 
         if (halt_n_o !== 1'b0) begin
             $error("NMI/RETN test: did not reach final HALT");

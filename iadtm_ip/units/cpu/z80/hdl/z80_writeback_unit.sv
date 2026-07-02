@@ -93,8 +93,11 @@ module z80_writeback_unit (
         o_rf_f_data   = i_f_q;
         o_rf_we_i     = 1'b0;
         o_rf_i_data   = i_i_q;
-        o_rf_we_r     = 1'b1;
-        o_rf_r_data   = i_r_q + 8'd1;
+        // R increments once per M1 opcode-fetch cycle (S_FETCH and S_PREFIX).
+        // With T-state gating, !i_wait_stall is true only at the last T-state
+        // of those states, so R increments exactly once per M1 cycle.
+        o_rf_we_r    = ((i_state == S_FETCH) || (i_state == S_PREFIX)) && !i_wait_stall;
+        o_rf_r_data  = i_r_q + 8'd1;
         o_rf_we_sp    = 1'b0;
         o_rf_sp_data  = i_sp_q;
         o_rf_we_iff1  = 1'b0;
