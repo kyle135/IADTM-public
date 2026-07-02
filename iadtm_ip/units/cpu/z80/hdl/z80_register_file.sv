@@ -37,6 +37,10 @@ module z80_register_file (
     input  wire        i_we_reg2,      // Second general register write port (for 16-bit pair low byte)
     input  wire [2:0]  i_we_sel2,
     input  wire [7:0]  i_we_data2,
+    input  wire        i_we_ix,        // IX register write enable
+    input  wire [15:0] i_ix_data,      // IX register write data
+    input  wire        i_we_iy,        // IY register write enable
+    input  wire [15:0] i_iy_data,      // IY register write data
     output logic [7:0] o_a,
     output logic [7:0] o_f,
     output logic [7:0] o_b,
@@ -50,7 +54,9 @@ module z80_register_file (
     output logic [15:0] o_sp,
     output logic        o_iff1,
     output logic        o_iff2,
-    output logic [1:0]  o_im
+    output logic [1:0]  o_im,
+    output logic [15:0] o_ix,          // IX register
+    output logic [15:0] o_iy           // IY register
 );
 
     logic [7:0] r_a_q;
@@ -67,6 +73,8 @@ module z80_register_file (
     logic        r_iff1_q;
     logic        r_iff2_q;
     logic [1:0]  r_im_q;
+    logic [15:0] r_ix_q;
+    logic [15:0] r_iy_q;
 
     always @* begin
         case (i_read_sel_a)
@@ -108,6 +116,8 @@ module z80_register_file (
             r_iff1_q <= 1'b0;
             r_iff2_q <= 1'b0;
             r_im_q <= 2'b00;
+            r_ix_q <= 16'h0000;
+            r_iy_q <= 16'h0000;
         end else begin
             if (i_we_reg) begin
                 case (i_we_sel)
@@ -158,6 +168,12 @@ module z80_register_file (
 
             if (i_we_im)
                 r_im_q <= i_im_data;
+
+            if (i_we_ix)
+                r_ix_q <= i_ix_data;
+
+            if (i_we_iy)
+                r_iy_q <= i_iy_data;
         end
     end
 
@@ -175,6 +191,8 @@ module z80_register_file (
     assign o_iff1 = r_iff1_q;
     assign o_iff2 = r_iff2_q;
     assign o_im = r_im_q;
+    assign o_ix = r_ix_q;
+    assign o_iy = r_iy_q;
 
 endmodule : z80_register_file
 `default_nettype wire

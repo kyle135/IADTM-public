@@ -10,7 +10,7 @@ module z80_alu
 (   //--------------------------------------//-------------------------------------------
     // Execution context inputs             // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire  [ 5:0] i_exec,             // Current execution class (6 bits)
+    input  wire  [ 6:0] i_exec,             // Current execution class (7 bits)
     input  wire  [ 7:0] i_a,                // Current A register value (for ALU operations)
     input  wire  [ 7:0] i_src,              // Current source operand value (for ALU operations with register or immediate source)
     input  wire  [ 7:0] i_dst,              // Current destination operand value (for ALU operations with register destination, and for flag calculations in INC/DEC)
@@ -19,6 +19,8 @@ module z80_alu
     // 16-bit operands for 16-bit operations// Descriptions
     //--------------------------------------//------------------------------------------
     input  wire  [15:0] i_hl,               // Current HL value for 16-bit ops
+    input  wire  [15:0] i_ix,               // Current IX value
+    input  wire  [15:0] i_iy,               // Current IY value
     input  wire  [15:0] i_rr,               // 16-bit register pair (BC/DE/HL/SP source)
     output logic [ 7:0] o_result,           // 8-bit ALU result (for operations that write to A or 8-bit registers)
     output logic [15:0] o_result_16,        // 16-bit result
@@ -328,10 +330,190 @@ module z80_alu
                 o_write_flags = 1'b0;
             end
 
+            // -----------------------------------------------------------------------
+            // ED prefix operations
+            // -----------------------------------------------------------------------
+            X_NEG: begin
+                // NEG: A = 0 - A
+                v_sub = 9'h00 - {1'b0, i_a};
+                o_result = v_sub[7:0];
+                o_write_a = 1'b1;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result[7];
+                o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = (4'h0 < i_a[3:0]);       // H: borrow from bit 4
+                o_flags[3] = o_result[3];
+                o_flags[2] = (i_a == 8'h80);           // V: overflow if was 0x80
+                o_flags[1] = 1'b1;                     // N: always set
+                o_flags[0] = (i_a != 8'h00);           // C: set unless A was 0
+            end
+
+            X_ADC_HL_RR: begin
+                // ADC HL, rr: HL = HL + rr + C
+                v_sum_16 = {1'b0, i_hl} + {1'b0, i_rr} + {16'h0000, i_f[0]};
+                o_result_16 = v_sum_16[15:0];
+                o_write_16 = 1'b1;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result_16[15];
+                o_flags[6] = (o_result_16 == 16'h0000);
+                o_flags[5] = o_result_16[13];          // Undocumented
+                o_flags[4] = ((i_hl[11:0] + i_rr[11:0] + {11'h000, i_f[0]}) > 12'hFFF);
+                o_flags[3] = o_result_16[11];          // Undocumented
+                o_flags[2] = (~(i_hl[15] ^ i_rr[15]) & (i_hl[15] ^ o_result_16[15]));
+                o_flags[1] = 1'b0;
+                o_flags[0] = v_sum_16[16];
+            end
+
+            X_SBC_HL_RR: begin
+                // SBC HL, rr: HL = HL - rr - C
+                v_sub_16 = {1'b0, i_hl} - {1'b0, i_rr} - {16'h0000, i_f[0]};
+                o_result_16 = v_sub_16[15:0];
+                o_write_16 = 1'b1;
+                o_write_flags = 1'b1;
+                o_flags[7] = o_result_16[15];
+                o_flags[6] = (o_result_16 == 16'h0000);
+                o_flags[5] = o_result_16[13];          // Undocumented
+                o_flags[4] = ({1'b0, i_hl[11:0]} < ({1'b0, i_rr[11:0]} + {12'h000, i_f[0]}));
+                o_flags[3] = o_result_16[11];          // Undocumented
+                o_flags[2] = ((i_hl[15] ^ i_rr[15]) & (i_hl[15] ^ o_result_16[15]));
+                o_flags[1] = 1'b1;
+                o_flags[0] = v_sub_16[16];
+            end
+
+            X_LD_A_I, X_LD_A_R: begin
+                // LD A,I / LD A,R: A = I or R, flags updated
+                o_result = i_src;  // i_src carries I or R value
+                o_write_a = 1'b1;
+                o_write_flags = 1'b1;
+                o_flags[7] = i_src[7];
+                o_flags[6] = (i_src == 8'h00);
+                o_flags[5] = i_src[5];
+                o_flags[4] = 1'b0;
+                o_flags[3] = i_src[3];
+                o_flags[2] = 1'b0;  // IFF2 would go here; simplified
+                o_flags[1] = 1'b0;
+                o_flags[0] = i_f[0];  // C preserved
+            end
+
+            // -----------------------------------------------------------------------
+            // DD/FD IX/IY 16-bit operations
+            // -----------------------------------------------------------------------
+            X_INC_IX: begin o_result_16 = i_ix + 16'd1; o_write_16 = 1'b1; end
+            X_DEC_IX: begin o_result_16 = i_ix - 16'd1; o_write_16 = 1'b1; end
+            X_INC_IY: begin o_result_16 = i_iy + 16'd1; o_write_16 = 1'b1; end
+            X_DEC_IY: begin o_result_16 = i_iy - 16'd1; o_write_16 = 1'b1; end
+
+            X_ADD_IX_RR: begin
+                v_sum_16 = {1'b0, i_ix} + {1'b0, i_rr};
+                o_result_16 = v_sum_16[15:0];
+                o_write_16 = 1'b1;
+                o_write_flags = 1'b1;
+                o_flags[1] = 1'b0;
+                o_flags[0] = v_sum_16[16];
+                o_flags[4] = ((i_ix[11:0] + i_rr[11:0]) > 12'hFFF);
+                o_flags[7] = i_f[7]; o_flags[6] = i_f[6];
+                o_flags[5] = i_f[5]; o_flags[3] = i_f[3]; o_flags[2] = i_f[2];
+            end
+
+            X_ADD_IY_RR: begin
+                v_sum_16 = {1'b0, i_iy} + {1'b0, i_rr};
+                o_result_16 = v_sum_16[15:0];
+                o_write_16 = 1'b1;
+                o_write_flags = 1'b1;
+                o_flags[1] = 1'b0;
+                o_flags[0] = v_sum_16[16];
+                o_flags[4] = ((i_iy[11:0] + i_rr[11:0]) > 12'hFFF);
+                o_flags[7] = i_f[7]; o_flags[6] = i_f[6];
+                o_flags[5] = i_f[5]; o_flags[3] = i_f[3]; o_flags[2] = i_f[2];
+            end
+
+            X_LD_SP_IX: begin o_result_16 = i_ix; o_write_16 = 1'b1; end
+            X_LD_SP_IY: begin o_result_16 = i_iy; o_write_16 = 1'b1; end
+
+            // -----------------------------------------------------------------------
+            // Indexed (IX/IY+d) ALU operations: same as register variants
+            // i_src carries the byte read from (IX/IY+d) via S_MEM_RD path
+            // -----------------------------------------------------------------------
+            X_ADD_A_IDX_D: begin
+                v_sum = {1'b0, i_a} + {1'b0, i_src};
+                o_result = v_sum[7:0];
+                o_write_a = 1'b1; o_write_flags = 1'b1;
+                o_flags[7] = o_result[7]; o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = ((i_a[3:0] + i_src[3:0]) > 4'hF);
+                o_flags[3] = o_result[3];
+                o_flags[2] = (~(i_a[7] ^ i_src[7]) & (i_a[7] ^ o_result[7]));
+                o_flags[1] = 1'b0; o_flags[0] = v_sum[8];
+            end
+
+            X_ADC_A_IDX_D: begin
+                v_sum = {1'b0, i_a} + {1'b0, i_src} + {8'h00, i_f[0]};
+                o_result = v_sum[7:0];
+                o_write_a = 1'b1; o_write_flags = 1'b1;
+                o_flags[7] = o_result[7]; o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = ((i_a[3:0] + i_src[3:0] + {3'b0, i_f[0]}) > 4'hF);
+                o_flags[3] = o_result[3];
+                o_flags[2] = (~(i_a[7] ^ i_src[7]) & (i_a[7] ^ o_result[7]));
+                o_flags[1] = 1'b0; o_flags[0] = v_sum[8];
+            end
+
+            X_SUB_IDX_D: begin
+                v_sub = {1'b0, i_a} - {1'b0, i_src};
+                o_result = v_sub[7:0];
+                o_write_a = 1'b1; o_write_flags = 1'b1;
+                o_flags[7] = o_result[7]; o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5]; o_flags[4] = (i_a[3:0] < i_src[3:0]);
+                o_flags[3] = o_result[3];
+                o_flags[2] = ((i_a[7] ^ i_src[7]) & (i_a[7] ^ o_result[7]));
+                o_flags[1] = 1'b1; o_flags[0] = v_sub[8];
+            end
+
+            X_SBC_A_IDX_D: begin
+                v_sub = {1'b0, i_a} - {1'b0, i_src} - {8'h00, i_f[0]};
+                o_result = v_sub[7:0];
+                o_write_a = 1'b1; o_write_flags = 1'b1;
+                o_flags[7] = o_result[7]; o_flags[6] = (o_result == 8'h00);
+                o_flags[5] = o_result[5];
+                o_flags[4] = ({1'b0, i_a[3:0]} < ({1'b0, i_src[3:0]} + {4'h0, i_f[0]}));
+                o_flags[3] = o_result[3];
+                o_flags[2] = ((i_a[7] ^ i_src[7]) & (i_a[7] ^ o_result[7]));
+                o_flags[1] = 1'b1; o_flags[0] = v_sub[8];
+            end
+
+            X_AND_IDX_D: begin
+                o_result = i_a & i_src; o_write_a = 1'b1; o_write_flags = 1'b1;
+                o_flags[7]=o_result[7]; o_flags[6]=(o_result==8'h00); o_flags[5]=o_result[5];
+                o_flags[4]=1'b1; o_flags[3]=o_result[3]; o_flags[2]=f_parity_even(o_result);
+                o_flags[1]=1'b0; o_flags[0]=1'b0;
+            end
+            X_XOR_IDX_D: begin
+                o_result = i_a ^ i_src; o_write_a = 1'b1; o_write_flags = 1'b1;
+                o_flags[7]=o_result[7]; o_flags[6]=(o_result==8'h00); o_flags[5]=o_result[5];
+                o_flags[4]=1'b0; o_flags[3]=o_result[3]; o_flags[2]=f_parity_even(o_result);
+                o_flags[1]=1'b0; o_flags[0]=1'b0;
+            end
+            X_OR_IDX_D: begin
+                o_result = i_a | i_src; o_write_a = 1'b1; o_write_flags = 1'b1;
+                o_flags[7]=o_result[7]; o_flags[6]=(o_result==8'h00); o_flags[5]=o_result[5];
+                o_flags[4]=1'b0; o_flags[3]=o_result[3]; o_flags[2]=f_parity_even(o_result);
+                o_flags[1]=1'b0; o_flags[0]=1'b0;
+            end
+            X_CP_IDX_D: begin
+                v_sub = {1'b0, i_a} - {1'b0, i_src};
+                o_result = v_sub[7:0]; o_write_a = 1'b0; o_write_flags = 1'b1;
+                o_flags[7]=o_result[7]; o_flags[6]=(o_result==8'h00); o_flags[5]=o_result[5];
+                o_flags[4]=(i_a[3:0] < i_src[3:0]); o_flags[3]=o_result[3];
+                o_flags[2]=((i_a[7]^i_src[7])&(i_a[7]^o_result[7]));
+                o_flags[1]=1'b1; o_flags[0]=v_sub[8];
+            end
+
             default: begin
             end
         endcase
     end
 
 endmodule : z80_alu
+`default_nettype wire
 `default_nettype wire

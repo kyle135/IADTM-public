@@ -8,9 +8,11 @@
 import z80_pkg::*;
 module z80_pc_control
 (
-    input  wire  [ 5:0] i_exec,              // Execution class from instruction decode (6 bits)
+    input  wire  [ 6:0] i_exec,              // Execution class from instruction decode (7 bits)
     input  wire  [ 7:0] i_ir,                // Latched instruction opcode
     input  wire  [15:0] i_hl,                // Current HL register value (for JP (HL))
+    input  wire  [15:0] i_ix,                // Current IX register value (for JP (IX))
+    input  wire  [15:0] i_iy,                // Current IY register value (for JP (IY))
     input  wire  [ 7:0] i_b,                 // Current B register value (for DJNZ)
     input  wire  [ 7:0] i_f,                 // Current F register value (for conditional jumps)
     input  wire  [15:0] i_pc,                // Current PC value (for relative jumps)
@@ -78,6 +80,16 @@ module z80_pc_control
                 o_pc_next = i_hl;
             end
 
+            X_JP_IX: begin
+                o_pc_we = 1'b1;
+                o_pc_next = i_ix;
+            end
+
+            X_JP_IY: begin
+                o_pc_we = 1'b1;
+                o_pc_next = i_iy;
+            end
+
             X_JP_CC: begin
                 if (w_cond_true) begin
                     o_pc_we = 1'b1;
@@ -96,7 +108,7 @@ module z80_pc_control
                 // RST encodes target address in opcode bits [5:3]
                 // Target = (opcode[5:3] << 3) = one of: 0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38
                 o_pc_we = 1'b1;
-                o_pc_next = {13'b0, i_ir[5:3], 3'b0};
+                o_pc_next = {10'b0, i_ir[5:3], 3'b0};
             end
 
             default: begin

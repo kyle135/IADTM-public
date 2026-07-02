@@ -14,7 +14,7 @@ import z80_pkg::*;
 module z80_instruction_decode (
     input  wire [7:0] i_opcode,
     input  wire [7:0] i_prefix,
-    output logic [5:0] o_exec,       // Expanded to 6 bits
+    output logic [6:0] o_exec,       // Expanded to 7 bits for ED/DD/FD prefix classes
     output logic [2:0] o_dst_sel,
     output logic [2:0] o_src_sel,
     output logic [1:0] o_op_bytes,
@@ -337,11 +337,161 @@ module z80_instruction_decode (
                         o_next_state = (i_opcode[2:0] == 3'd6) ? S_MEM_RD : S_EXEC;
                     end
                 endcase
+
+            end else if (i_prefix == 8'hED && !w_is_prefix_opcode) begin
+                // -----------------------------------------------------------------------
+                // ED prefix: extended instruction set
+                // -----------------------------------------------------------------------
+                case (i_opcode)
+                    // 8-bit special loads
+                    8'h47: begin o_exec = X_LD_I_A;  o_next_state = S_EXEC; end  // LD I,A
+                    8'h4F: begin o_exec = X_LD_R_A;  o_next_state = S_EXEC; end  // LD R,A
+                    8'h57: begin o_exec = X_LD_A_I;  o_next_state = S_EXEC; end  // LD A,I
+                    8'h5F: begin o_exec = X_LD_A_R;  o_next_state = S_EXEC; end  // LD A,R
+                    // NEG
+                    8'h44: begin o_exec = X_NEG;     o_next_state = S_EXEC; end  // NEG
+                    // Interrupt mode
+                    8'h46: begin o_exec = X_IM; o_src_sel = 3'd0; o_next_state = S_EXEC; end  // IM 0
+                    8'h56: begin o_exec = X_IM; o_src_sel = 3'd1; o_next_state = S_EXEC; end  // IM 1
+                    8'h5E: begin o_exec = X_IM; o_src_sel = 3'd2; o_next_state = S_EXEC; end  // IM 2
+                    // ADC HL,rr (ED 4A/5A/6A/7A)
+                    8'h4A: begin o_exec = X_ADC_HL_RR; o_rrpair_sel = RRPAIR_BC; o_next_state = S_EXEC; end
+                    8'h5A: begin o_exec = X_ADC_HL_RR; o_rrpair_sel = RRPAIR_DE; o_next_state = S_EXEC; end
+                    8'h6A: begin o_exec = X_ADC_HL_RR; o_rrpair_sel = RRPAIR_HL; o_next_state = S_EXEC; end
+                    8'h7A: begin o_exec = X_ADC_HL_RR; o_rrpair_sel = RRPAIR_SP; o_next_state = S_EXEC; end
+                    // SBC HL,rr (ED 42/52/62/72)
+                    8'h42: begin o_exec = X_SBC_HL_RR; o_rrpair_sel = RRPAIR_BC; o_next_state = S_EXEC; end
+                    8'h52: begin o_exec = X_SBC_HL_RR; o_rrpair_sel = RRPAIR_DE; o_next_state = S_EXEC; end
+                    8'h62: begin o_exec = X_SBC_HL_RR; o_rrpair_sel = RRPAIR_HL; o_next_state = S_EXEC; end
+                    8'h72: begin o_exec = X_SBC_HL_RR; o_rrpair_sel = RRPAIR_SP; o_next_state = S_EXEC; end
+                    // LD (nn),rr (ED 43/53/63/73)
+                    8'h43: begin o_exec = X_LD_MEM_NN_RR; o_rrpair_sel = RRPAIR_BC; o_op_bytes = 2'd2; o_next_state = S_OP_FETCH1; end
+                    8'h53: begin o_exec = X_LD_MEM_NN_RR; o_rrpair_sel = RRPAIR_DE; o_op_bytes = 2'd2; o_next_state = S_OP_FETCH1; end
+                    8'h63: begin o_exec = X_LD_MEM_NN_RR; o_rrpair_sel = RRPAIR_HL; o_op_bytes = 2'd2; o_next_state = S_OP_FETCH1; end
+                    8'h73: begin o_exec = X_LD_MEM_NN_RR; o_rrpair_sel = RRPAIR_SP; o_op_bytes = 2'd2; o_next_state = S_OP_FETCH1; end
+                    // LD rr,(nn) (ED 4B/5B/6B/7B)
+                    8'h4B: begin o_exec = X_LD_RR_MEM_NN; o_rrpair_sel = RRPAIR_BC; o_op_bytes = 2'd2; o_next_state = S_OP_FETCH1; end
+                    8'h5B: begin o_exec = X_LD_RR_MEM_NN; o_rrpair_sel = RRPAIR_DE; o_op_bytes = 2'd2; o_next_state = S_OP_FETCH1; end
+                    8'h6B: begin o_exec = X_LD_RR_MEM_NN; o_rrpair_sel = RRPAIR_HL; o_op_bytes = 2'd2; o_next_state = S_OP_FETCH1; end
+                    8'h7B: begin o_exec = X_LD_RR_MEM_NN; o_rrpair_sel = RRPAIR_SP; o_op_bytes = 2'd2; o_next_state = S_OP_FETCH1; end
+                    // Block ops
+                    8'hA0: begin o_exec = X_LDI;  o_next_state = S_EXEC; end  // LDI
+                    8'hA8: begin o_exec = X_LDD;  o_next_state = S_EXEC; end  // LDD
+                    8'hB0: begin o_exec = X_LDIR; o_next_state = S_EXEC; end  // LDIR
+                    8'hB8: begin o_exec = X_LDDR; o_next_state = S_EXEC; end  // LDDR
+                    // IN r,(C)  (ED 40/48/50/58/60/68/78)
+                    8'h40: begin o_exec = X_IN_R_C; o_dst_sel = REG_B; o_next_state = S_EXEC; end
+                    8'h48: begin o_exec = X_IN_R_C; o_dst_sel = REG_C; o_next_state = S_EXEC; end
+                    8'h50: begin o_exec = X_IN_R_C; o_dst_sel = REG_D; o_next_state = S_EXEC; end
+                    8'h58: begin o_exec = X_IN_R_C; o_dst_sel = REG_E; o_next_state = S_EXEC; end
+                    8'h60: begin o_exec = X_IN_R_C; o_dst_sel = REG_H; o_next_state = S_EXEC; end
+                    8'h68: begin o_exec = X_IN_R_C; o_dst_sel = REG_L; o_next_state = S_EXEC; end
+                    8'h78: begin o_exec = X_IN_R_C; o_dst_sel = REG_A; o_next_state = S_EXEC; end
+                    // OUT (C),r (ED 41/49/51/59/61/69/79)
+                    8'h41: begin o_exec = X_OUT_C_R; o_src_sel = REG_B; o_next_state = S_EXEC; end
+                    8'h49: begin o_exec = X_OUT_C_R; o_src_sel = REG_C; o_next_state = S_EXEC; end
+                    8'h51: begin o_exec = X_OUT_C_R; o_src_sel = REG_D; o_next_state = S_EXEC; end
+                    8'h59: begin o_exec = X_OUT_C_R; o_src_sel = REG_E; o_next_state = S_EXEC; end
+                    8'h61: begin o_exec = X_OUT_C_R; o_src_sel = REG_H; o_next_state = S_EXEC; end
+                    8'h69: begin o_exec = X_OUT_C_R; o_src_sel = REG_L; o_next_state = S_EXEC; end
+                    8'h79: begin o_exec = X_OUT_C_R; o_src_sel = REG_A; o_next_state = S_EXEC; end
+                    default: begin o_exec = X_NOP; o_next_state = S_EXEC; end
+                endcase
+
+            end else if ((i_prefix == 8'hDD || i_prefix == 8'hFD) && !w_is_prefix_opcode) begin
+                // -----------------------------------------------------------------------
+                // DD prefix = IX, FD prefix = IY variants
+                // -----------------------------------------------------------------------
+                case (i_opcode)
+                    // LD IX/IY, nn  (DD/FD 21)
+                    8'h21: begin
+                        o_exec       = (i_prefix == 8'hDD) ? X_LD_IX_IMM16 : X_LD_IY_IMM16;
+                        o_op_bytes   = 2'd2;
+                        o_next_state = S_OP_FETCH1;
+                    end
+                    // LD (nn),IX/IY  (DD/FD 22)
+                    8'h22: begin
+                        o_exec       = (i_prefix == 8'hDD) ? X_LD_MEM_NN_IX : X_LD_MEM_NN_IY;
+                        o_op_bytes   = 2'd2;
+                        o_next_state = S_OP_FETCH1;
+                    end
+                    // INC IX/IY  (DD/FD 23)
+                    8'h23: begin
+                        o_exec       = (i_prefix == 8'hDD) ? X_INC_IX : X_INC_IY;
+                        o_next_state = S_EXEC;
+                    end
+                    // LD IX/IY,(nn)  (DD/FD 2A)
+                    8'h2A: begin
+                        o_exec       = (i_prefix == 8'hDD) ? X_LD_IX_MEM_NN : X_LD_IY_MEM_NN;
+                        o_op_bytes   = 2'd2;
+                        o_next_state = S_OP_FETCH1;
+                    end
+                    // DEC IX/IY  (DD/FD 2B)
+                    8'h2B: begin
+                        o_exec       = (i_prefix == 8'hDD) ? X_DEC_IX : X_DEC_IY;
+                        o_next_state = S_EXEC;
+                    end
+                    // INC (IX/IY+d)  (DD/FD 34)
+                    8'h34: begin
+                        o_exec       = X_INC_IDX_D;
+                        o_op_bytes   = 2'd1;    // displacement byte
+                        o_next_state = S_OP_FETCH1;
+                    end
+                    // DEC (IX/IY+d)  (DD/FD 35)
+                    8'h35: begin
+                        o_exec       = X_DEC_IDX_D;
+                        o_op_bytes   = 2'd1;
+                        o_next_state = S_OP_FETCH1;
+                    end
+                    // LD (IX/IY+d),n  (DD/FD 36)
+                    8'h36: begin
+                        o_exec       = X_LD_IDX_D_IMM8;
+                        o_op_bytes   = 2'd2;    // displacement + immediate
+                        o_next_state = S_OP_FETCH1;
+                    end
+                    // ADD IX/IY,rr  (DD/FD 09/19/29/39)
+                    8'h09: begin o_exec = (i_prefix==8'hDD)?X_ADD_IX_RR:X_ADD_IY_RR; o_rrpair_sel=RRPAIR_BC; o_next_state=S_EXEC; end
+                    8'h19: begin o_exec = (i_prefix==8'hDD)?X_ADD_IX_RR:X_ADD_IY_RR; o_rrpair_sel=RRPAIR_DE; o_next_state=S_EXEC; end
+                    8'h29: begin o_exec = (i_prefix==8'hDD)?X_ADD_IX_RR:X_ADD_IY_RR; o_rrpair_sel=RRPAIR_HL; o_next_state=S_EXEC; end
+                    8'h39: begin o_exec = (i_prefix==8'hDD)?X_ADD_IX_RR:X_ADD_IY_RR; o_rrpair_sel=RRPAIR_SP; o_next_state=S_EXEC; end
+                    // LD r,(IX/IY+d)  (DD/FD 46/4E/56/5E/66/6E/7E)
+                    8'h46, 8'h4E, 8'h56, 8'h5E, 8'h66, 8'h6E, 8'h7E: begin
+                        o_exec       = X_LD_R_IDX_D;
+                        o_dst_sel    = i_opcode[5:3];
+                        o_op_bytes   = 2'd1;
+                        o_next_state = S_OP_FETCH1;
+                    end
+                    // LD (IX/IY+d),r  (DD/FD 70-77, excluding 76 = HALT)
+                    8'h70, 8'h71, 8'h72, 8'h73, 8'h74, 8'h75, 8'h77: begin
+                        o_exec       = X_LD_IDX_D_R;
+                        o_src_sel    = i_opcode[2:0];
+                        o_op_bytes   = 2'd1;
+                        o_next_state = S_OP_FETCH1;
+                    end
+                    // PUSH/POP IX/IY  (DD/FD E5/E1)
+                    8'hE5: begin o_exec = (i_prefix==8'hDD)?X_PUSH_IX:X_PUSH_IY; o_next_state=S_EXEC; end
+                    8'hE1: begin o_exec = (i_prefix==8'hDD)?X_POP_IX: X_POP_IY;  o_next_state=S_EXEC; end
+                    // JP (IX/IY)  (DD/FD E9)
+                    8'hE9: begin o_exec = (i_prefix==8'hDD)?X_JP_IX:X_JP_IY; o_next_state=S_EXEC; end
+                    // LD SP,IX/IY  (DD/FD F9)
+                    8'hF9: begin o_exec = (i_prefix==8'hDD)?X_LD_SP_IX:X_LD_SP_IY; o_next_state=S_EXEC; end
+                    // ALU A,(IX/IY+d)  (DD/FD 86/8E/96/9E/A6/AE/B6/BE)
+                    8'h86: begin o_exec = X_ADD_A_IDX_D; o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
+                    8'h8E: begin o_exec = X_ADC_A_IDX_D; o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
+                    8'h96: begin o_exec = X_SUB_IDX_D;   o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
+                    8'h9E: begin o_exec = X_SBC_A_IDX_D; o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
+                    8'hA6: begin o_exec = X_AND_IDX_D;   o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
+                    8'hAE: begin o_exec = X_XOR_IDX_D;   o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
+                    8'hB6: begin o_exec = X_OR_IDX_D;    o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
+                    8'hBE: begin o_exec = X_CP_IDX_D;    o_op_bytes = 2'd1; o_next_state = S_OP_FETCH1; end
+                    default: begin o_exec = X_NOP; o_next_state = S_EXEC; end
+                endcase
+
             end else if (!w_is_prefix_opcode &&
                 (o_exec == X_NOP) &&
                 (i_opcode != 8'h00) &&
                 (i_opcode != 8'h76)) begin
-                // Other prefixes (ED, DD, FD) default to NOP for Phase-1
+                // Other prefixes default to NOP
                 o_exec = X_NOP;
                 o_next_state = S_EXEC;
             end

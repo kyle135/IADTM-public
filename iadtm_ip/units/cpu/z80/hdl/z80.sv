@@ -155,33 +155,74 @@ module z80
     logic         w_rf_iff2_data;
     logic         w_rf_we_im;
     logic [1:0]   w_rf_im_data;
+    // IX / IY register wires
+    logic [15:0]  w_ix_q;
+    logic [15:0]  w_iy_q;
+    logic         w_rf_we_ix;
+    logic [15:0]  w_rf_ix_data;
+    logic         w_rf_we_iy;
+    logic [15:0]  w_rf_iy_data;
+    // Index register select (set from prefix at S_DECODE)
+    z80_idx_sel_t r_idx_sel_q;
+    z80_idx_sel_t r_idx_sel_next;
+    // Effective address for (HL) / (IX+d) / (IY+d) indirect addressing
+    logic [15:0]  w_idx_ea;
+    logic [15:0]  w_de;
+    logic [15:0]  w_bc;
 
     assign w_wait_stall  = ~i_wait_n;
     assign w_int_request = ~i_int_n;
     assign w_nmi_request = ~i_nmi_n;
     assign w_busrq_request = ~i_busrq_n;
     assign w_hl = {w_h_q, w_l_q};
+    assign w_de = {w_d_q, w_e_q};
+    assign w_bc = {w_b_q, w_c_q};
+    // Effective address: HL normally, IX+d or IY+d when indexed prefix active
+    assign w_idx_ea = (r_idx_sel_q == IDX_IX) ? (w_ix_q + {{8{r_op_lo_q[7]}}, r_op_lo_q}) :
+                      (r_idx_sel_q == IDX_IY) ? (w_iy_q + {{8{r_op_lo_q[7]}}, r_op_lo_q}) :
+                      w_hl;
     // Select current 16-bit register pair for ALU operations
-    assign w_rr_pair = (r_rrpair_sel_q == RRPAIR_BC) ? {w_b_q, w_c_q} :
-                       (r_rrpair_sel_q == RRPAIR_DE) ? {w_d_q, w_e_q} :
-                       (r_rrpair_sel_q == RRPAIR_HL) ? w_hl :
+    // For ADD IX,rr / ADD IY,rr the rrpair_sel=HL (opcode[5:4]=2'b10 = DD 29/FD 29) means IX/IY
+    assign w_rr_pair = (r_rrpair_sel_q == RRPAIR_BC) ? w_bc :
+                       (r_rrpair_sel_q == RRPAIR_DE) ? w_de :
+                       (r_rrpair_sel_q == RRPAIR_HL) ?
+                           (((r_exec_q == X_ADD_IX_RR) || (r_exec_q == X_ADC_HL_RR) ||
+                             (r_exec_q == X_SBC_HL_RR)) ? w_hl :
+                            (r_exec_q == X_ADD_IY_RR) ? w_iy_q :
+                            w_hl) :
                        w_sp_q;  // RRPAIR_SP
-        // For CB BIT/SET/RES: src_sel encodes the bit position (0-7), not a register index
-        assign w_alu_src = ((r_exec_q == X_BIT) || (r_exec_q == X_SET) || (r_exec_q == X_RES)) ?
-                                             {5'b0, r_src_sel_q} :
-                                             (((r_exec_q == X_ADD_A_R) || (r_exec_q == X_SUB_R) ||
-                                                 (r_exec_q == X_AND_R) || (r_exec_q == X_XOR_R) ||
-                                                 (r_exec_q == X_OR_R) || (r_exec_q == X_CP_R)) &&
-                                                (r_src_sel_q == 3'd6) && (r_state_q == S_MEM_RD)) ? i_dat :
-                                             ((r_exec_q == X_ADD_A_IMM8) || (r_exec_q == X_SUB_IMM8) ||
-                                                (r_exec_q == X_AND_IMM8) || (r_exec_q == X_XOR_IMM8) ||
-                                                (r_exec_q == X_OR_IMM8) || (r_exec_q == X_CP_IMM8)) ?
-                                                r_op_lo_q : w_src_val;
-        // Data to push: return address for CALL; {A,F} for PUSH AF (rrpair=11); register pair otherwise
-        assign w_push_data = (r_exec_q == X_CALL)         ? r_pc_q         :
-                                                 (r_rrpair_sel_q == RRPAIR_SP) ? {w_a_q, w_f_q} :
-                                                 w_rr_pair;
-    assign w_alu_dst = (((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL)) &&
+    // For CB BIT/SET/RES: src_sel encodes the bit position (0-7), not a register index
+    assign w_alu_src = ((r_exec_q == X_BIT) || (r_exec_q == X_SET) || (r_exec_q == X_RES)) ?
+                                         {5'b0, r_src_sel_q} :
+                                         (((r_exec_q == X_ADD_A_R) || (r_exec_q == X_SUB_R) ||
+                                             (r_exec_q == X_AND_R) || (r_exec_q == X_XOR_R) ||
+                                             (r_exec_q == X_OR_R) || (r_exec_q == X_CP_R)) &&
+                                            (r_src_sel_q == 3'd6) && (r_state_q == S_MEM_RD)) ? i_dat :
+                                         // Indexed ALU ops: source is the mem byte read via (IX/IY+d)
+                                         ((r_exec_q == X_ADD_A_IDX_D) || (r_exec_q == X_ADC_A_IDX_D) ||
+                                          (r_exec_q == X_SUB_IDX_D)   || (r_exec_q == X_SBC_A_IDX_D) ||
+                                          (r_exec_q == X_AND_IDX_D)   || (r_exec_q == X_XOR_IDX_D)   ||
+                                          (r_exec_q == X_OR_IDX_D)    || (r_exec_q == X_CP_IDX_D))
+                                             ? ((r_state_q == S_MEM_RD) ? i_dat : w_src_val) :
+                                         ((r_exec_q == X_ADD_A_IMM8) || (r_exec_q == X_SUB_IMM8) ||
+                                            (r_exec_q == X_AND_IMM8) || (r_exec_q == X_XOR_IMM8) ||
+                                            (r_exec_q == X_OR_IMM8) || (r_exec_q == X_CP_IMM8)) ?
+                                            r_op_lo_q :
+                                         // LD A,I / LD A,R: source is I or R
+                                         (r_exec_q == X_LD_A_I) ? w_i_q :
+                                         (r_exec_q == X_LD_A_R) ? w_r_q :
+                                         w_src_val;
+    // Data to push: return address for CALL; {A,F} for PUSH AF (rrpair=11); IX/IY for PUSH IX/IY; register pair otherwise
+    assign w_push_data = (r_exec_q == X_CALL)         ? r_pc_q           :
+                         (r_exec_q == X_PUSH_IX)      ? w_ix_q           :
+                         (r_exec_q == X_PUSH_IY)      ? w_iy_q           :
+                         (r_exec_q == X_LD_MEM_NN_IX) ? w_ix_q           :
+                         (r_exec_q == X_LD_MEM_NN_IY) ? w_iy_q           :
+                         (r_exec_q == X_LD_MEM_NN_RR) ? w_rr_pair        :
+                         (r_rrpair_sel_q == RRPAIR_SP) ? {w_a_q, w_f_q} :
+                         w_rr_pair;
+    assign w_alu_dst = (((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL) ||
+                          (r_exec_q == X_INC_IDX_D)  || (r_exec_q == X_DEC_IDX_D)) &&
                         (r_state_q == S_MEM_RD)) ? i_dat : w_dst_val;
 
     z80_instruction_decode u_instruction_decode (
@@ -224,6 +265,10 @@ module z80
         .i_we_reg2   ( w_rf_we_reg2   ),
         .i_we_sel2   ( w_rf_we_sel2   ),
         .i_we_data2  ( w_rf_we_data2  ),
+        .i_we_ix     ( w_rf_we_ix     ),
+        .i_ix_data   ( w_rf_ix_data   ),
+        .i_we_iy     ( w_rf_we_iy     ),
+        .i_iy_data   ( w_rf_iy_data   ),
         .o_a         ( w_a_q          ),
         .o_f         ( w_f_q          ),
         .o_b         ( w_b_q          ),
@@ -237,7 +282,9 @@ module z80
         .o_sp        ( w_sp_q         ),
         .o_iff1      ( w_iff1_q       ),
         .o_iff2      ( w_iff2_q       ),
-        .o_im        ( w_im_q         )
+        .o_im        ( w_im_q         ),
+        .o_ix        ( w_ix_q         ),
+        .o_iy        ( w_iy_q         )
     );
 
     z80_control_unit u_control_unit (
@@ -250,6 +297,7 @@ module z80
         .i_dst_sel       ( r_dst_sel_q         ),
         .i_src_sel       ( r_src_sel_q         ),
         .i_op_bytes      ( r_op_bytes_q        ),
+        .i_rrpair_sel    ( r_rrpair_sel_q      ),
         .i_wait_stall    ( w_wait_stall        ),
         .i_busrq_request ( w_busrq_request     ),
         .i_int_request   ( w_int_request       ),
@@ -272,9 +320,16 @@ module z80
     z80_bus_interface u_bus_interface (
         .i_state         ( r_state_q       ),
         .i_exec          ( r_exec_q        ),
+        .i_ir            ( r_ir_q          ),
+        .i_dst_sel       ( r_dst_sel_q     ),
         .i_src_sel       ( r_src_sel_q     ),
+        .i_rrpair_sel    ( r_rrpair_sel_q  ),
         .i_pc            ( r_pc_q          ),
         .i_hl            ( w_hl            ),
+        .i_de            ( w_de            ),
+        .i_idx_ea        ( w_idx_ea        ),
+        .i_ix            ( w_ix_q          ),
+        .i_iy            ( w_iy_q          ),
         .i_src_val       ( w_src_val       ),
         .i_op_lo         ( r_op_lo_q       ),
         .i_op_hi         ( r_op_hi_q       ),
@@ -283,6 +338,7 @@ module z80
         .i_busrq_request ( w_busrq_request ),
         .i_sp            ( w_sp_q          ),
         .i_push_data     ( w_push_data     ),
+        .i_bc            ( w_bc            ),
         .o_dat           ( w_bus_dat       ),
         .o_adr           ( w_bus_adr       ),
         .o_m1_n          ( w_bus_m1_n      ),
@@ -302,6 +358,8 @@ module z80
         .i_dst         ( w_alu_dst         ),
         .i_f           ( w_f_q             ),
         .i_hl          ( w_hl              ),
+        .i_ix          ( w_ix_q            ),
+        .i_iy          ( w_iy_q            ),
         .i_rr          ( w_rr_pair         ),
         .o_result      ( w_alu_result      ),
         .o_result_16   ( w_alu_result_16   ),
@@ -315,6 +373,8 @@ module z80
         .i_exec    ( r_exec_q      ),
         .i_ir      ( r_ir_q        ),
         .i_hl      ( w_hl          ),
+        .i_ix      ( w_ix_q        ),
+        .i_iy      ( w_iy_q        ),
         .i_b       ( w_b_q         ),
         .i_f       ( w_f_q         ),
         .i_pc      ( r_pc_q        ),
@@ -333,6 +393,7 @@ module z80
         .i_src_val       ( w_src_val         ),
         .i_op_lo         ( r_op_lo_q         ),
         .i_op_hi         ( r_op_hi_q         ),
+        .i_mem_lo        ( r_op_lo_q         ),
         .i_alu_result    ( w_alu_result      ),
         .i_alu_result_16 ( w_alu_result_16   ),
         .i_alu_flags     ( w_alu_flags       ),
@@ -346,6 +407,11 @@ module z80
         .i_i_q           ( w_i_q             ),
         .i_r_q           ( w_r_q             ),
         .i_sp_q          ( w_sp_q            ),
+        .i_hl_q          ( w_hl              ),
+        .i_de_q          ( w_de              ),
+        .i_bc_q          ( w_bc              ),
+        .i_ix_q          ( w_ix_q            ),
+        .i_iy_q          ( w_iy_q            ),
         .i_iff1_q        ( w_iff1_q          ),
         .i_iff2_q        ( w_iff2_q          ),
         .i_im_q          ( w_im_q            ),
@@ -368,6 +434,10 @@ module z80
         .o_rf_iff2_data  ( w_rf_iff2_data    ),
         .o_rf_we_im      ( w_rf_we_im        ),
         .o_rf_im_data    ( w_rf_im_data      ),
+        .o_rf_we_ix      ( w_rf_we_ix        ),
+        .o_rf_ix_data    ( w_rf_ix_data      ),
+        .o_rf_we_iy      ( w_rf_we_iy        ),
+        .o_rf_iy_data    ( w_rf_iy_data      ),
         .o_rf_we_reg2    ( w_rf_we_reg2      ),
         .o_rf_we_sel2    ( w_rf_we_sel2      ),
         .o_rf_we_data2   ( w_rf_we_data2     )
@@ -386,6 +456,20 @@ module z80
         // transitioning through S_DECODE (where all other decoded fields are latched).
         // On all other states preserve the current value.
         r_rrpair_sel_next = (r_state_q == S_DECODE) ? w_dec_rrpair_sel : r_rrpair_sel_q;
+        // Index register select: set from prefix at S_DECODE, cleared at S_FETCH
+        r_idx_sel_next = (r_state_q == S_DECODE) ?
+                             ((r_prefix_q == 8'hDD) ? IDX_IX :
+                              (r_prefix_q == 8'hFD) ? IDX_IY :
+                              IDX_HL) :
+                         (r_state_q == S_FETCH) ? IDX_HL :
+                         r_idx_sel_q;
+        // LDIR/LDDR: if BC will not become 0 after this transfer, repeat by
+        // pointing PC back to the LDIR/LDDR instruction (PC advanced 2 for ED+opcode).
+        if ((r_state_q == S_MEM_WR) && !w_wait_stall &&
+            ((r_exec_q == X_LDIR) || (r_exec_q == X_LDDR)) &&
+            (w_bc != 16'd1)) begin
+            r_pc_next = r_pc_q - 16'd2;
+        end
 
         o_dat = w_bus_dat;
         o_adr = w_bus_adr;
@@ -414,6 +498,7 @@ module z80
             r_src_sel_q <= 3'd0;
             r_op_bytes_q <= 2'd0;
             r_rrpair_sel_q <= RRPAIR_BC;
+            r_idx_sel_q <= IDX_HL;
         end else begin
             r_state_q <= r_state_next;
             r_pc_q <= r_pc_next;
@@ -424,6 +509,7 @@ module z80
             r_src_sel_q <= r_src_sel_next;
             r_op_bytes_q <= r_op_bytes_next;
             r_rrpair_sel_q <= r_rrpair_sel_next;
+            r_idx_sel_q <= r_idx_sel_next;
 
             if ((r_state_q == S_OP_FETCH1) && !w_wait_stall)
                 r_op_lo_q <= i_dat;
@@ -435,9 +521,17 @@ module z80
             if ((r_state_q == S_STACK_RD1) && !w_wait_stall)
                 r_op_lo_q <= i_dat;
 
+            // MEM_RD latch for (HL)/(IX+d) block read (LDI/LDD: keep byte for write)
             if ((r_state_q == S_MEM_RD) && !w_wait_stall &&
-                ((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL)))
-                r_mem_wr_data_q <= w_alu_result;
+                ((r_exec_q == X_INC_MEM_HL) || (r_exec_q == X_DEC_MEM_HL) ||
+                 (r_exec_q == X_INC_IDX_D)  || (r_exec_q == X_DEC_IDX_D)  ||
+                 (r_exec_q == X_LDI) || (r_exec_q == X_LDD) ||
+                 (r_exec_q == X_LDIR) || (r_exec_q == X_LDDR)))
+                r_mem_wr_data_q <= (((r_exec_q == X_INC_MEM_HL) ||
+                                     (r_exec_q == X_INC_IDX_D))) ? w_alu_result :
+                                   (((r_exec_q == X_DEC_MEM_HL) ||
+                                     (r_exec_q == X_DEC_IDX_D))) ? w_alu_result :
+                                   i_dat;  // LDI/LDD: pass-through the source byte
 
             if (r_state_q == S_EXEC) begin
                 unique case (r_exec_q)
@@ -462,7 +556,8 @@ module z80
                     X_INC_R, X_DEC_R: begin
                     end
 
-                    X_JP, X_JR, X_JP_CC, X_JR_CC, X_JP_HL, X_DJNZ: begin
+                    X_JP, X_JR, X_JP_CC, X_JR_CC, X_JP_HL, X_DJNZ,
+                    X_JP_IX, X_JP_IY: begin
                         if (w_pc_we)
                             r_pc_q <= w_pc_exec_next;
                     end

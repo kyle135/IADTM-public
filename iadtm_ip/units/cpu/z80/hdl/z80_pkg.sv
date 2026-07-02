@@ -17,9 +17,10 @@ package z80_pkg;
     //  Type definitions
     //-----------------------------------------------------------------------------------
     typedef logic [3:0] z80_state_t;                    // Expanded to 4 bits for more control states
-    typedef logic [5:0] z80_exec_t;                     // Expanded to 6 bits for more exec classes
+    typedef logic [6:0] z80_exec_t;                     // Expanded to 7 bits for ED/DD/FD prefix exec classes
     typedef logic [2:0] z80_reg_sel_t;                  // 3-bit register selector (for 8 registers: A, B, C, D, E, H, L, and (HL))
     typedef logic [1:0] z80_rrpair_sel_t;               // 16-bit register pair selector
+    typedef logic [1:0] z80_idx_sel_t;                  // Index register selector: IDX_HL / IDX_IX / IDX_IY
 
     //-----------------------------------------------------------------------------------
     //  Local parameters
@@ -111,8 +112,60 @@ package z80_pkg;
     localparam z80_exec_t X_SLA_R          = 6'd60;     // SLA R (CB 20-27) - Shift Left Arithmetic (register) [duplicate of X_SLA]
     localparam z80_exec_t X_SRA_R          = 6'd61;     // SRA R (CB 28-2F) - Shift Right Arithmetic (register) [duplicate of X_SRA]
     localparam z80_exec_t X_SRL_R          = 6'd62;     // SRL R (CB 38-3F) - Shift Right Logical (register) [duplicate of X_SRL]
-    localparam z80_exec_t X_RES_BIT        = 6'd63;     // RES b,R (CB 80-BF) - Reset Bit (alias for X_RES to distinguish from BIT)
-    localparam z80_exec_t X_LD_HL_MEM_NN   = 6'd63;     // LD HL,(nn) (2A) - Load HL from absolute memory address nn
+    localparam z80_exec_t X_RES_BIT        = 7'd63;     // RES b,R (CB 80-BF) - alias for X_RES (legacy; kept for compat)
+    localparam z80_exec_t X_LD_HL_MEM_NN   = 7'd64;     // LD HL,(nn) (2A) - Load HL from absolute memory address nn
+    // ED prefix exec classes                           //-------------------------------
+    localparam z80_exec_t X_NEG            = 7'd65;     // NEG (ED 44) - Negate Accumulator (A = 0 - A)
+    localparam z80_exec_t X_LD_I_A         = 7'd66;     // LD I,A (ED 47) - Load I from A
+    localparam z80_exec_t X_LD_R_A         = 7'd67;     // LD R,A (ED 4F) - Load R from A
+    localparam z80_exec_t X_LD_A_I         = 7'd68;     // LD A,I (ED 57) - Load A from I
+    localparam z80_exec_t X_LD_A_R         = 7'd69;     // LD A,R (ED 5F) - Load A from R
+    localparam z80_exec_t X_ADC_HL_RR      = 7'd70;     // ADC HL,rr (ED 4A/5A/6A/7A) - 16-bit Add with Carry
+    localparam z80_exec_t X_SBC_HL_RR      = 7'd71;     // SBC HL,rr (ED 42/52/62/72) - 16-bit Subtract with Carry
+    localparam z80_exec_t X_LD_MEM_NN_RR   = 7'd72;     // LD (nn),rr (ED 43/53/63/73) - Store register pair to memory
+    localparam z80_exec_t X_LD_RR_MEM_NN   = 7'd73;     // LD rr,(nn) (ED 4B/5B/6B/7B) - Load register pair from memory
+    localparam z80_exec_t X_LDI            = 7'd74;     // LDI (ED A0) - Load and Increment (DE)←(HL), HL++, DE++, BC--
+    localparam z80_exec_t X_LDD            = 7'd75;     // LDD (ED A8) - Load and Decrement (DE)←(HL), HL--, DE--, BC--
+    localparam z80_exec_t X_LDIR           = 7'd76;     // LDIR (ED B0) - LDI repeated until BC == 0
+    localparam z80_exec_t X_LDDR           = 7'd77;     // LDDR (ED B8) - LDD repeated until BC == 0
+    localparam z80_exec_t X_IN_R_C         = 7'd78;     // IN r,(C) (ED 40/48/50/58/60/68/78) - Input register from port
+    localparam z80_exec_t X_OUT_C_R        = 7'd79;     // OUT (C),r (ED 41/49/51/59/61/69/79) - Output register to port
+    localparam z80_exec_t X_IM             = 7'd80;     // IM n (ED 46/56/5E) - Set interrupt mode
+    // DD/FD IX/IY register (non-displacement) exec classes //----------------------------
+    localparam z80_exec_t X_LD_IX_IMM16    = 7'd81;     // LD IX,nn (DD 21 nn nn)
+    localparam z80_exec_t X_LD_IY_IMM16    = 7'd82;     // LD IY,nn (FD 21 nn nn)
+    localparam z80_exec_t X_LD_IX_MEM_NN   = 7'd83;     // LD IX,(nn) (DD 2A nn nn)
+    localparam z80_exec_t X_LD_IY_MEM_NN   = 7'd84;     // LD IY,(nn) (FD 2A nn nn)
+    localparam z80_exec_t X_LD_MEM_NN_IX   = 7'd85;     // LD (nn),IX (DD 22 nn nn)
+    localparam z80_exec_t X_LD_MEM_NN_IY   = 7'd86;     // LD (nn),IY (FD 22 nn nn)
+    localparam z80_exec_t X_INC_IX         = 7'd87;     // INC IX (DD 23)
+    localparam z80_exec_t X_INC_IY         = 7'd88;     // INC IY (FD 23)
+    localparam z80_exec_t X_DEC_IX         = 7'd89;     // DEC IX (DD 2B)
+    localparam z80_exec_t X_DEC_IY         = 7'd90;     // DEC IY (FD 2B)
+    localparam z80_exec_t X_ADD_IX_RR      = 7'd91;     // ADD IX,rr (DD 09/19/29/39)
+    localparam z80_exec_t X_ADD_IY_RR      = 7'd92;     // ADD IY,rr (FD 09/19/29/39)
+    localparam z80_exec_t X_LD_SP_IX       = 7'd93;     // LD SP,IX (DD F9)
+    localparam z80_exec_t X_LD_SP_IY       = 7'd94;     // LD SP,IY (FD F9)
+    localparam z80_exec_t X_PUSH_IX        = 7'd95;     // PUSH IX (DD E5)
+    localparam z80_exec_t X_PUSH_IY        = 7'd96;     // PUSH IY (FD E5)
+    localparam z80_exec_t X_POP_IX         = 7'd97;     // POP IX (DD E1)
+    localparam z80_exec_t X_POP_IY         = 7'd98;     // POP IY (FD E1)
+    localparam z80_exec_t X_JP_IX          = 7'd99;     // JP (IX) (DD E9)
+    localparam z80_exec_t X_JP_IY          = 7'd100;    // JP (IY) (FD E9)
+    // Displacement (IX/IY+d) exec classes             //-------------------------------
+    localparam z80_exec_t X_LD_R_IDX_D     = 7'd101;    // LD r,(IX/IY+d)   (DD/FD 46/4E/56/5E/66/6E/7E dd)
+    localparam z80_exec_t X_LD_IDX_D_R     = 7'd102;    // LD (IX/IY+d),r   (DD/FD 70-77 dd)
+    localparam z80_exec_t X_LD_IDX_D_IMM8  = 7'd103;    // LD (IX/IY+d),n   (DD/FD 36 dd n)
+    localparam z80_exec_t X_INC_IDX_D      = 7'd104;    // INC (IX/IY+d)    (DD/FD 34 dd)
+    localparam z80_exec_t X_DEC_IDX_D      = 7'd105;    // DEC (IX/IY+d)    (DD/FD 35 dd)
+    localparam z80_exec_t X_ADD_A_IDX_D    = 7'd106;    // ADD A,(IX/IY+d)  (DD/FD 86 dd)
+    localparam z80_exec_t X_ADC_A_IDX_D    = 7'd107;    // ADC A,(IX/IY+d)  (DD/FD 8E dd)
+    localparam z80_exec_t X_SUB_IDX_D      = 7'd108;    // SUB (IX/IY+d)    (DD/FD 96 dd)
+    localparam z80_exec_t X_SBC_A_IDX_D    = 7'd109;    // SBC A,(IX/IY+d)  (DD/FD 9E dd)
+    localparam z80_exec_t X_AND_IDX_D      = 7'd110;    // AND (IX/IY+d)    (DD/FD A6 dd)
+    localparam z80_exec_t X_XOR_IDX_D      = 7'd111;    // XOR (IX/IY+d)    (DD/FD AE dd)
+    localparam z80_exec_t X_OR_IDX_D       = 7'd112;    // OR (IX/IY+d)     (DD/FD B6 dd)
+    localparam z80_exec_t X_CP_IDX_D       = 7'd113;    // CP (IX/IY+d)     (DD/FD BE dd)
     // 8-bit register selectors                         //-------------------------------
     localparam z80_reg_sel_t REG_B  = 3'd0;             // B register
     localparam z80_reg_sel_t REG_C  = 3'd1;             // C register
@@ -127,6 +180,10 @@ package z80_pkg;
     localparam z80_rrpair_sel_t RRPAIR_DE = 2'd1;       // HL and SP pairs defined in z80_control_unit for special handling
     localparam z80_rrpair_sel_t RRPAIR_HL = 2'd2;       // RRPAIR_SP = 2'd3 defined in z80_control_unit for special handling of SP in LD RR, nn
     localparam z80_rrpair_sel_t RRPAIR_SP = 2'd3;       // SP register pair (for LD SP, HL and LD RR, nn when RR=SP)
+    // Index register selector                          //-------------------------------
+    localparam z80_idx_sel_t IDX_HL = 2'd0;             // Use HL (no DD/FD prefix active)
+    localparam z80_idx_sel_t IDX_IX = 2'd1;             // Use IX (DD prefix was active)
+    localparam z80_idx_sel_t IDX_IY = 2'd2;             // Use IY (FD prefix was active)
 
 endpackage : z80_pkg
 `default_nettype wire

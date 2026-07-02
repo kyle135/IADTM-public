@@ -6,14 +6,16 @@
 
 ---
 
-The `z80` core is a synthesizable, phase-1 Z80-compatible 8-bit CPU written in
+The `z80` core is a synthesizable, phase-2 Z80-compatible 8-bit CPU written in
 SystemVerilog, organized as a modular top-level integration plus focused helper blocks
 (decode, control, bus interface, ALU, PC control, register file, writeback). It is a
 multi-cycle FSM microarchitecture that masters a classic Z80 external bus (M1/MREQ/IORQ/
-RD/WR/RFSH strobes over a parameterized address/data bus). Maturity is a phase-1 subset:
-it implements CB-prefix (rotate/shift/bit), `CALL`/`RET`/`RST`, `PUSH`/`POP`, and absolute
-16-bit `HL` load/store via `(nn)`, but is not yet full-ISA or cycle-accurate-timing
-complete.
+RD/WR/RFSH strobes over a parameterized address/data bus). Phase-2 expands the
+implemented ISA to include CB-prefix (rotate/shift/bit), DD/FD-prefix (IX/IY register ops,
+`(IX+d)`/`(IY+d)` indexed addressing), and ED-prefix (NEG, LD I/R/A, ADC/SBC HL,
+16-bit memory loads/stores, LDI/LDD/LDIR/LDDR, IN/OUT r,(C), IM), but the
+interrupt/exception model and cycle-accurate M-cycle timing remain unimplemented
+(see [§10 Open Items](#10-open-items)).
 
 ---
 
@@ -60,11 +62,12 @@ strobes (`o_m1_n`, `o_mreq_n`, `o_iorq_n`, `o_rd_n`, `o_wr_n`, `o_rfsh_n`, `o_ha
 `o_busak_n`). Address and data widths are parameterized (`A`, `D`; see [§5](#5-parameters)),
 defaulting to the canonical 16-bit address / 8-bit data Z80 shape.
 
-The implemented ISA is a documented phase-1 subset: the base 8-bit load/store, 8- and
-16-bit arithmetic/logic, jumps/branches, stack/subroutine, and the full CB-prefix
-rotate/shift/bit families. It is **not** yet a complete Z80: the `ED`/`DD`/`FD` prefix
-families, the interrupt/exception model (IM0/IM1/IM2, `IFF1`/`IFF2`, `RETI`/`RETN`), and
-cycle-accurate M-cycle/T-state bus timing are not implemented (see
+The implemented ISA now covers the base 8-bit load/store, 8- and 16-bit arithmetic/logic,
+jumps/branches, stack/subroutine, the full CB-prefix rotate/shift/bit families, the
+DD/FD-prefix IX/IY register and indexed-displacement families, and the ED-prefix extended
+family (NEG, special loads, 16-bit ADC/SBC, block moves, I/O). It is **not** yet a
+complete Z80: the interrupt/exception model (IM0/IM1/IM2, `IFF1`/`IFF2`, `RETI`/`RETN`)
+and cycle-accurate M-cycle/T-state bus timing are not implemented (see
 [§10 Open Items](#10-open-items)). The software-visible state, ISA coverage, and external
 interface are detailed in [§2](#2-programmers-model), [§7](#7-instruction-set-coverage), and
 [§6](#6-external-interface) respectively.
@@ -74,7 +77,7 @@ software-image regression. Directed Icarus regression and the software CI gate p
 `main` software image is the one remaining runtime gap (it does not reach HALT within the
 simulation timeout).
 
-**Last verification result (2026-06-16):** iverilog_all PASS; sw_ci_gate PASS; sw main FAIL (timeout)
+**Last verification result (2026-07-02):** iverilog_all PASS; sw_ci_gate PASS; sw main FAIL (timeout — OI-V2)
 
 ---
 
@@ -342,6 +345,14 @@ Validation run summary (2026-06-16):
 | CB Prefix — Rotate and Shift | Rotate/shift of a register or `(HL)` byte. | Yes | Yes | `RLC`, `RR`, `SLA`, `SRL` |
 | CB Prefix — Bit Operations | Test/clear/set of an addressed bit. | Yes | Yes | `BIT b,r`, `RES b,r`, `SET b,r` |
 | Accumulator Rotates / Restart / Exchange | Single-accumulator rotates, restart vectors, register-pair exchange. | Yes | Indirect | `RLCA`, `RST p`, `EX DE,HL`, `EXX` (see [§7.3](#73-decoded-but-not-tested)) |
+| DD/FD Prefix — IX/IY Register Ops | Load IX/IY with immediate or absolute address; INC/DEC/ADD IX/IY; PUSH/POP IX/IY; JP (IX)/(IY); LD SP,IX/IY. | Yes | No | See §7.3 — no dedicated regression yet |
+| DD/FD Prefix — Indexed (IX/IY+d) | All 8-bit loads/stores, INC/DEC, and ALU ops via displacement-addressed `(IX+d)`/`(IY+d)`. | Yes | No | See §7.3 — no dedicated regression yet |
+| ED Prefix — Special Loads | `NEG`, `LD I/R,A`, `LD A,I/R`. | Yes | No | See §7.3 |
+| ED Prefix — 16-bit Arithmetic | `ADC HL,rr`, `SBC HL,rr`. | Yes | No | See §7.3 |
+| ED Prefix — 16-bit Memory | `LD (nn),rr`, `LD rr,(nn)` for all register pairs. | Yes | No | See §7.3 |
+| ED Prefix — Block Moves | `LDI`, `LDD`, `LDIR`, `LDDR`. | Yes | No | See §7.3 |
+| ED Prefix — I/O | `IN r,(C)`, `OUT (C),r`. | Yes | No | See §7.3 |
+| ED Prefix — Interrupt Mode | `IM 0`, `IM 1`, `IM 2` (set mode; interrupt service not implemented). | Yes | No | See §7.3 |
 
 ### 7.2 Per-Mnemonic Detail
 
@@ -433,8 +444,8 @@ Validation run summary (2026-06-16):
 
 ### 7.3 Decoded But Not Tested
 
-Decoded with execute/writeback plumbing, but exercised only inside mixed workloads — no
-dedicated regression (`Tested: Indirect`).
+Decoded with execute/writeback plumbing, but exercised only inside mixed workloads or not
+yet targeted by any automated test (`Tested: Indirect` or `Tested: No`).
 
 | Mnemonic | Operation | Flags | What it does | Impl | Tested | Evidence |
 |----------|-----------|-------|--------------|------|--------|----------|
@@ -445,11 +456,57 @@ dedicated regression (`Tested: Indirect`).
 | `RRA` | old-C → A → C | H,N,C | Rotates A right through carry. | Yes | Indirect | Covered indirectly by mixed workloads |
 | `EX DE,HL` | DE ↔ HL | — | Swaps the DE and HL register pairs. | Yes | Indirect | No dedicated workload |
 | `EXX` | BC/DE/HL ↔ BC'/DE'/HL' | — | Swaps BC, DE, and HL with their shadow register set. | Yes | Indirect | No dedicated workload |
+| `LD IX,nn` | IX ← nn | — | Loads a 16-bit immediate into IX. | Yes | No | No regression yet (OI-V1) |
+| `LD IY,nn` | IY ← nn | — | Loads a 16-bit immediate into IY. | Yes | No | No regression yet (OI-V1) |
+| `LD IX,(nn)` | IX ← mem[nn] | — | Loads IX from a 16-bit absolute address. | Yes | No | No regression yet (OI-V1) |
+| `LD IY,(nn)` | IY ← mem[nn] | — | Loads IY from a 16-bit absolute address. | Yes | No | No regression yet (OI-V1) |
+| `LD (nn),IX` | mem[nn] ← IX | — | Stores IX to a 16-bit absolute address. | Yes | No | No regression yet (OI-V1) |
+| `LD (nn),IY` | mem[nn] ← IY | — | Stores IY to a 16-bit absolute address. | Yes | No | No regression yet (OI-V1) |
+| `INC/DEC IX` | IX ± 1 | — | 16-bit increment/decrement of IX. | Yes | No | No regression yet (OI-V1) |
+| `INC/DEC IY` | IY ± 1 | — | 16-bit increment/decrement of IY. | Yes | No | No regression yet (OI-V1) |
+| `ADD IX,rr` | IX ← IX + rr | H,N,C | Adds a register pair into IX. | Yes | No | No regression yet (OI-V1) |
+| `ADD IY,rr` | IY ← IY + rr | H,N,C | Adds a register pair into IY. | Yes | No | No regression yet (OI-V1) |
+| `PUSH/POP IX` | Stack ← IX / IX ← Stack | — | Pushes or pops IX. | Yes | No | No regression yet (OI-V1) |
+| `PUSH/POP IY` | Stack ← IY / IY ← Stack | — | Pushes or pops IY. | Yes | No | No regression yet (OI-V1) |
+| `JP (IX)` | PC ← IX | — | Indirect jump through IX. | Yes | No | No regression yet (OI-V1) |
+| `JP (IY)` | PC ← IY | — | Indirect jump through IY. | Yes | No | No regression yet (OI-V1) |
+| `LD SP,IX` | SP ← IX | — | Loads the stack pointer from IX. | Yes | No | No regression yet (OI-V1) |
+| `LD SP,IY` | SP ← IY | — | Loads the stack pointer from IY. | Yes | No | No regression yet (OI-V1) |
+| `LD r,(IX+d)` | r ← mem[IX+d] | — | Loads a register from a displacement-addressed IX byte. | Yes | No | No regression yet (OI-V1) |
+| `LD r,(IY+d)` | r ← mem[IY+d] | — | Loads a register from a displacement-addressed IY byte. | Yes | No | No regression yet (OI-V1) |
+| `LD (IX+d),r` | mem[IX+d] ← r | — | Stores a register to a displacement-addressed IX byte. | Yes | No | No regression yet (OI-V1) |
+| `LD (IY+d),r` | mem[IY+d] ← r | — | Stores a register to a displacement-addressed IY byte. | Yes | No | No regression yet (OI-V1) |
+| `LD (IX+d),n` | mem[IX+d] ← n | — | Stores an immediate to a displacement-addressed IX byte. | Yes | No | No regression yet (OI-V1) |
+| `LD (IY+d),n` | mem[IY+d] ← n | — | Stores an immediate to a displacement-addressed IY byte. | Yes | No | No regression yet (OI-V1) |
+| `INC/DEC (IX+d)` | mem[IX+d] ± 1 | S,Z,H,P/V,N | Increment/decrement at (IX+d). | Yes | No | No regression yet (OI-V1) |
+| `INC/DEC (IY+d)` | mem[IY+d] ± 1 | S,Z,H,P/V,N | Increment/decrement at (IY+d). | Yes | No | No regression yet (OI-V1) |
+| `ADD/ADC/SUB/SBC/AND/XOR/OR/CP (IX+d)` | ALU A,(IX+d) | S,Z,H,P/V,N,C | All 8 ALU ops with (IX+d) as source. | Yes | No | No regression yet (OI-V1) |
+| `ADD/ADC/SUB/SBC/AND/XOR/OR/CP (IY+d)` | ALU A,(IY+d) | S,Z,H,P/V,N,C | All 8 ALU ops with (IY+d) as source. | Yes | No | No regression yet (OI-V1) |
+| `NEG` | A ← 0 − A | S,Z,H,P/V,N,C | Two's-complement negation of A. | Yes | No | No regression yet (OI-V1) |
+| `LD I,A` | I ← A | — | Copies A into the interrupt vector register I. | Yes | No | No regression yet (OI-V1) |
+| `LD R,A` | R ← A | — | Copies A into the memory refresh register R. | Yes | No | No regression yet (OI-V1) |
+| `LD A,I` | A ← I | S,Z,H,P/V,N | Loads A from I; flags reflect I value. | Yes | No | No regression yet (OI-V1) |
+| `LD A,R` | A ← R | S,Z,H,P/V,N | Loads A from R; flags reflect R value. | Yes | No | No regression yet (OI-V1) |
+| `ADC HL,rr` | HL ← HL + rr + C | S,Z,H,P/V,N,C | 16-bit add HL plus register pair plus carry. | Yes | No | No regression yet (OI-V1) |
+| `SBC HL,rr` | HL ← HL − rr − C | S,Z,H,P/V,N,C | 16-bit subtract HL minus register pair minus carry. | Yes | No | No regression yet (OI-V1) |
+| `LD (nn),rr` | mem[nn] ← rr | — | Stores a 16-bit register pair to an absolute address. | Yes | No | No regression yet (OI-V1) |
+| `LD rr,(nn)` | rr ← mem[nn] | — | Loads a 16-bit register pair from an absolute address. | Yes | No | No regression yet (OI-V1) |
+| `LDI` | (DE)←(HL); HL++; DE++; BC-- | H=0,N=0,P/V | Single block-copy step; P/V set if BC−1≠0. | Yes | No | No regression yet (OI-V1) |
+| `LDD` | (DE)←(HL); HL--; DE--; BC-- | H=0,N=0,P/V | Single reverse block-copy step. | Yes | No | No regression yet (OI-V1) |
+| `LDIR` | LDI repeated until BC=0 | H=0,N=0,P/V=0 | Block copy from (HL) to (DE); repeats until BC=0. | Yes | No | No regression yet (OI-V1) |
+| `LDDR` | LDD repeated until BC=0 | H=0,N=0,P/V=0 | Reverse block copy; repeats until BC=0. | Yes | No | No regression yet (OI-V1) |
+| `IN r,(C)` | r ← port[BC] | S,Z,H,P/V,N | Reads a byte from port (BC) into register r. | Yes | No | No regression yet (OI-V1) |
+| `OUT (C),r` | port[BC] ← r | — | Writes register r to port (BC). | Yes | No | No regression yet (OI-V1) |
+| `IM 0/1/2` | interrupt mode ← 0/1/2 | — | Sets the interrupt mode; service not yet implemented (OI-R2). | Yes | No | No regression yet (OI-V1) |
 
 ### 7.4 Notes
 
-- The RTL decoder currently enumerates the documented phase-1 instruction families used by
-  the software workloads and directed TB.
+- The RTL decoder covers the base ISA, full CB-prefix, DD/FD IX/IY register and
+  displacement-indexed families, and the ED extended family.
+- All new DD/FD/ED instructions are implemented but lack dedicated regression tests
+  (tracked under OI-V1). The existing regression suite (7 directed tests) continues to pass.
+- Shadow registers (BC'/DE'/HL'/AF') are not yet modeled; `EXX`/`EX AF,AF'` decode but
+  do not swap (tracked as a future enhancement).
 - The software suite currently includes the workloads listed in `sw/src/` (see
   [§8.2](#82-test-cases--workloads)).
 - See [§10 Open Items](#10-open-items) for tracked incomplete work.
@@ -684,18 +741,6 @@ multi-register architectural state.
 All known gaps are tracked here. Items are removed when closed and recorded in
 [§11 Revision History](#11-revision-history).
 
-### HIGH — Prefixed Instruction Families Not Yet Implemented
-
-**ID:** OI-R1  **File:** `hdl/z80_instruction_decode.sv`
-
-The `ED`, `DD`, and `FD` prefix families (extended ops, IX-indexed, IY-indexed) are decoded
-as prefix tokens but the indexed addressing and extended mnemonics behind them have no
-execute/writeback plumbing. Any workload using IX, IY, or `ED`-extended instructions will
-silently mis-execute.
-
-- **Recommendation:** Implement `ED` extended ops (16-bit loads, block moves, I/O) and
-  `DD`/`FD` IX/IY index variants as the next phase of ISA expansion.
-
 ### HIGH — Interrupt and Exception Model Not Implemented
 
 **ID:** OI-R2  **Scope:** `hdl/z80_control_unit.sv`, `hdl/z80.sv`
@@ -768,6 +813,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|-----------------|
+| 0.2 | _pending_ | _TBD_ | **OI-R1: ED/DD/FD prefix families plumbed.** `z80_exec_t` widened to 7 bits; IX and IY registers added to register file; `z80_instruction_decode` gains full DD/FD (IX/IY register ops, (IX/IY+d) displacement, ALU-indexed) and ED (NEG, LD I/R/A, ADC/SBC HL, LD (nn)/rr, LDI/LDD/LDIR/LDDR, IN r,(C), OUT (C),r, IM) decode; all seven HDL submodules updated; PINMISSING/WIDTHTRUNC/CMPCONST/LATCH Verilator warnings eliminated; existing regression passes. | OI-R1 |
 | 0.1 | _pending_ | _TBD_ | **Phase-1 Z80 scaffold.** Synthesizable phase-1 Z80-compatible CPU: modular top-level (`hdl/z80.sv`) plus decode, control, bus-interface, ALU, PC-control, register-file, and writeback helpers; directed HVL testbench (`hvl/z80_tb.sv`) and bare-metal C software-image regression (`sw/`); CB-prefix rotate/shift/bit, `CALL`/`RET`/`RST`, `PUSH`/`POP`, and absolute 16-bit `HL` load/store via `(nn)` implemented and tested; sky130hd synthesis + OpenSTA characterization. README reformatted to the CPU README standard. | _n/a_ |
 
 ---
