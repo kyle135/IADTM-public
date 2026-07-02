@@ -52,6 +52,8 @@ module coprocessor_1_tb
         //-----------------------------------------//----------------------------
         .cp1_en         ( cp1_intf.cp1_en          ), // [I][1]
         .cp1_we         ( cp1_intf.cp1_we          ), // [I][1]
+        .cp1_hi_we      ( 1'b0                     ), // [I][1] MFHC1/MTHC1 upper-half path unused in this TB
+        .cp1_hi_read    ( 1'b0                     ), // [I][1] MFHC1 read-select unused in this TB
         .cp1_addr       ( cp1_intf.cp1_addr        ), // [I][O]
         .cp1_wdata      ( cp1_intf.cp1_wdata       ), // [I][D]
         .cp1_rdata      ( cp1_intf.cp1_rdata       ), // [O][D]

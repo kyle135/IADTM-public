@@ -126,7 +126,7 @@
 //   · cp1_fp_except → CP0.Cause.FPE exception dispatch.
 //   · Load-use stall for MFC0/MFC1 (currently relies on software NOP padding).
 //   · Privileged-mode gating via CP0 Status (KSU, CU0/CU1 bits).
-//   · MFHC1 / MTHC1 decode for upper-32-bit FPR access in FR=1 mode (TODO).
+//   · [DONE] MFHC1 / MTHC1 upper-32-bit access path in CP1 (fpr_hi bank).
 //
 //
 // ── Revision History ─────────────────────────────────────────────────────────
@@ -298,10 +298,12 @@ module mips32_1
     reg  [  2:0]  ex_cp0_tlbop;         // EX: TLB op (001=TLBWI,010=TLBWR,011=TLBR,100=TLBP)
 
     reg           ex_cp1_en;            // EX: CP1 instruction enable
-    reg           ex_cp1_we;            // EX: FPR write enable (MTC1)
+    reg           ex_cp1_we;            // EX: FPR low-half write enable (MTC1)
+    reg           ex_cp1_hi_we;         // EX: FPR upper-half write enable (MTHC1)
+    reg           ex_cp1_hi_read;       // EX: FPR upper-half read select (MFHC1)
     reg  [O-1:0]  ex_cp1_adr;           // EX: FPR address — 5 bits
     reg  [D-1:0]  ex_cp1_wdata;         // EX: FPR write data
-    reg           ex_cp1_mfc;           // EX: MFC1 — drives WB mux select
+    reg           ex_cp1_mfc;           // EX: MFC1/MFHC1 — drives WB mux select
 
     reg           ex_cp1_ctrl_we;       // EX: CP1 ctrl reg write enable (CTC1)
     reg  [O-1:0]  ex_cp1_ctrl_adr;      // EX: CP1 ctrl reg address — 5 bits
@@ -459,6 +461,11 @@ module mips32_1
     assign rd_is_mtc0    = rd_is_cop0 && (rd_cop_rs == 5'b00100);
     assign rd_is_mfc1    = rd_is_cop1 && (rd_cop_rs == 5'b00000);
     assign rd_is_mtc1    = rd_is_cop1 && (rd_cop_rs == 5'b00100);
+    // MFHC1/MTHC1 (rs=00011/00111) target CP1's upper 32-bit lane.
+    // CP1 exposes this through a dedicated fpr_hi bank, selected by
+    // ex_cp1_hi_read / ex_cp1_hi_we in EX.
+    wire rd_is_mfhc1     = rd_is_cop1 && (rd_cop_rs == 5'b00011);
+    wire rd_is_mthc1     = rd_is_cop1 && (rd_cop_rs == 5'b00111);
 
     // ── CP0/CP1 address-field extraction ───────────────────────────────────────────────
     // CP0 uses the 8-bit MIPS32r2 {rd, sel} composite — Release 2 reclaimed bits [2:0]
@@ -467,9 +474,8 @@ module mips32_1
     // addressed by the 5-bit fs field alone, and CFC1/CTC1 control registers occupy
     // a small handful of fixed indices (FIR=0, FCSR=31, etc.) in the same fs space.
     //
-    // TODO: MFHC1 / MTHC1 (rs == 5'b00011 / 5'b00111) for FR=1 64-bit FPR upper-half
-    //       access.  Required if the toolchain emits MIPS32r2 FP code with 64-bit
-    //       FPU enabled (default for most modern Linux kernels).
+    // MFHC1 / MTHC1 (rs == 5'b00011 / 5'b00111) are decoded above and carried
+    // through EX as cp1_hi_read / cp1_hi_we controls.
     assign rd_cp_gpr_adr = rd_instruction[20:16];                        // rt — GPR target/source
     assign rd_cp0_adr    = {rd_instruction[15:11], rd_instruction[2:0]}; // {rd, sel} — 8 bits
     assign rd_cp1_adr    = rd_instruction[15:11];                        // fs — 5 bits
@@ -617,6 +623,7 @@ module mips32_1
                 end
                 COP1: begin
                     if ((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)
+                        || (rd_cop_rs == 5'b00011) || (rd_cop_rs == 5'b00111)
                         || (rd_cop_rs == 5'b00010) || (rd_cop_rs == 5'b00110)
                         || (rd_cop_rs == 5'b10000) || (rd_cop_rs == 5'b10100)) begin
                         rd_is_reserved_instr = 1'b0;
@@ -694,6 +701,8 @@ module mips32_1
 
             ex_cp1_en         <= 1'b0;
             ex_cp1_we         <= 1'b0;
+            ex_cp1_hi_we      <= 1'b0;
+            ex_cp1_hi_read    <= 1'b0;
             ex_cp1_adr        <= {O{1'b0}};       // 5-bit fs field — unchanged
             ex_cp1_wdata      <= {D{1'b0}};
             ex_cp1_mfc        <= 1'b0;
@@ -739,9 +748,11 @@ module mips32_1
 
             ex_cp1_en         <= rd_is_cop1;
             ex_cp1_we         <= rd_is_mtc1;
+            ex_cp1_hi_we      <= rd_is_mthc1;
+            ex_cp1_hi_read    <= rd_is_mfhc1;
             ex_cp1_adr        <= rd_cp1_adr;        // 5-bit fs field
             ex_cp1_wdata      <= fwd_b_dat;
-            ex_cp1_mfc        <= rd_is_mfc1;
+            ex_cp1_mfc        <= rd_is_mfc1 || rd_is_mfhc1;
 
             ex_cp1_ctrl_we    <= rd_is_ctc1;
             ex_cp1_ctrl_adr   <= rd_cp1_adr;        // 5-bit fs field
@@ -1256,7 +1267,9 @@ module mips32_1
         // FPR Interface (MFC1 / MTC1)                // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
         .cp1_en              ( ex_cp1_en           ), // [I][1] CP1 instruction enable
-        .cp1_we              ( ex_cp1_we           ), // [I][1] FPR write enable (MTC1)
+        .cp1_we              ( ex_cp1_we           ), // [I][1] FPR low-half write enable (MTC1)
+        .cp1_hi_we           ( ex_cp1_hi_we        ), // [I][1] FPR upper-half write enable (MTHC1)
+        .cp1_hi_read         ( ex_cp1_hi_read      ), // [I][1] FPR upper-half read select (MFHC1)
         .cp1_addr            ( ex_cp1_adr          ), // [I][O] FPR address: instr[15:11] (fs)
         .cp1_wdata           ( ex_cp1_wdata        ), // [I][D] FPR write data (GPR[rt] forwarded)
         .cp1_rdata           ( cp1_rdata           ), // [O][D] FPR read data → write-back mux (MFC1)

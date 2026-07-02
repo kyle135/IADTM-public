@@ -139,6 +139,72 @@ module mips32_1_assert_tb;
     end
     endtask
 
+    task automatic check_mfhc1_mthc1;
+        int case_fail_start;
+    begin
+        case_fail_start = fail_count;
+
+        // Hold EX-stage CP1 controls while we drive directed writes/reads.
+        force u_dut.ex_cp1_en      = 1'b1;
+        force u_dut.ex_cp1_we      = 1'b0;
+        force u_dut.ex_cp1_hi_we   = 1'b0;
+        force u_dut.ex_cp1_hi_read = 1'b0;
+        force u_dut.ex_cp1_adr     = 5'd7;
+        force u_dut.ex_cp1_wdata   = 32'h0000_0000;
+
+        // MTC1 low-half write.
+        force u_dut.ex_cp1_wdata = 32'h1122_3344;
+        force u_dut.ex_cp1_we    = 1'b1;
+        @(posedge i_clk);
+        #1step;
+
+        // MTHC1 upper-half write.
+        force u_dut.ex_cp1_we    = 1'b0;
+        force u_dut.ex_cp1_hi_we = 1'b1;
+        force u_dut.ex_cp1_wdata = 32'hAABB_CCDD;
+        @(posedge i_clk);
+        #1step;
+
+        // MFC1 read (low half).
+        force u_dut.ex_cp1_hi_we   = 1'b0;
+        force u_dut.ex_cp1_hi_read = 1'b0;
+        #1step;
+        if (u_dut.cp1_rdata !== 32'h1122_3344) begin
+            $display("[mips32_1_assert_tb] FAIL: MFC1 low-half read mismatch (got 0x%08x exp 0x11223344)",
+                     u_dut.cp1_rdata);
+            fail_count++;
+        end
+
+        // MFHC1 read (upper half).
+        force u_dut.ex_cp1_hi_read = 1'b1;
+        #1step;
+        if (u_dut.cp1_rdata !== 32'hAABB_CCDD) begin
+            $display("[mips32_1_assert_tb] FAIL: MFHC1 upper-half read mismatch (got 0x%08x exp 0xAABBCCDD)",
+                     u_dut.cp1_rdata);
+            fail_count++;
+        end
+
+        // Return to low-half read and verify low-half remained intact.
+        force u_dut.ex_cp1_hi_read = 1'b0;
+        #1step;
+        if (u_dut.cp1_rdata !== 32'h1122_3344) begin
+            $display("[mips32_1_assert_tb] FAIL: MTHC1 clobbered low half (got 0x%08x exp 0x11223344)",
+                     u_dut.cp1_rdata);
+            fail_count++;
+        end
+
+        release u_dut.ex_cp1_wdata;
+        release u_dut.ex_cp1_adr;
+        release u_dut.ex_cp1_hi_read;
+        release u_dut.ex_cp1_hi_we;
+        release u_dut.ex_cp1_we;
+        release u_dut.ex_cp1_en;
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: MFHC1/MTHC1 upper-half semantics");
+    end
+    endtask
+
     // Directed, deterministic stimulus only.
     initial begin
         fail_count = 0;
@@ -157,6 +223,9 @@ module mips32_1_assert_tb;
         force u_dut.exception_req = 1'b0;
         force u_dut.eret_req      = 1'b0;
         repeat (2) @(posedge i_clk);
+
+        // Directed CP1 upper-half move checks (MFHC1/MTHC1).
+        check_mfhc1_mthc1();
 
         // Directed per-exception checks (no randomization/constraints).
         inject_exception_check("INT",  CP0_EXC_INT,  1'b0, 32'h0000_0000, 1'b0);

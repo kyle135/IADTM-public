@@ -131,6 +131,9 @@ make questa_assert_smoke
 | TRAP            | 13      | PASS   |
 | FPE             | 15      | PASS   |
 
+**Directed CP1 Upper-Half Move Verification (2026-07-02):** PASS (MFHC1/MTHC1)
+via the same assertion-only flow (`make questa_assert_smoke`).
+
 **Current Status (Rev 4.9):** Arithmetic, logic, shift, compare, multiply, divide,
 multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all
 variants including REGIMM), and load/store memory operations are fully implemented and
@@ -144,10 +147,12 @@ Status.EXL/ERL clear, and PC redirect through a new `exception_taken`/`exception
 port on `program_counter`. CP1 integrates a fixed-point floating-point IP for SP arithmetic.
 The MIPS32 MMU is a 16-entry fully-associative TLB with kseg0/kseg1 direct mapping and
 TLBWI/TLBWR via CP0. Multi-core aggregation through `mips32_1x2` provides per-CPU AHB
-arbiters and a decoder. **Exception Phase 2+ remaining**: external interrupts, TLB
+arbiters and a decoder. **Exception Phase 2+ status**: external interrupts, TLB
 miss/invalid/modified dispatch, ALU overflow → OV, TEQ/TNE/TGE/TGEU/TLT/TLTU trap class,
-`cp1_fp_except` → FPE, Reserved Instruction (RI) for unimplemented opcodes, MFHC1/MTHC1,
-TLBR/TLBP. UVM exception sequences and scoreboard extensions for `wb_c_*` are pending.
+`cp1_fp_except` → FPE, Reserved Instruction (RI), and TLBR/TLBP are implemented and
+validated in directed assertion flow. Remaining exception-adjacent work is primarily
+verification depth and ISA completeness (UVM scoreboard extensions for `wb_c_*`, plus
+BC1T/BC1F and LWC1/SWC1 completion).
 See **Directed Exception Verification (2026-07-02)** above for per-exception directed results.
 
 ---
