@@ -49,6 +49,9 @@ module mos_6502_klaus_tb;
     bit         dbg_1754;
     bit         dbg_1b82;
     bit         dbg_29d8;
+    bit         dbg_2ab8;
+    bit         dbg_2e2f;
+    bit         dbg_35d4;
     string      rom_hex_path;
     string      test_name;
 
@@ -101,6 +104,9 @@ module mos_6502_klaus_tb;
         dbg_1754 = $test$plusargs("DBG_1754");
         dbg_1b82 = $test$plusargs("DBG_1B82");
         dbg_29d8 = $test$plusargs("DBG_29D8");
+        dbg_2ab8 = $test$plusargs("DBG_2AB8");
+        dbg_2e2f = $test$plusargs("DBG_2E2F");
+        dbg_35d4 = $test$plusargs("DBG_35D4");
         if (!$value$plusargs("CYCLES=%d", max_cycles))
             max_cycles = 2000000;
         if (!$value$plusargs("LOOP_HOLD=%d", loop_hold))
@@ -166,6 +172,33 @@ module mos_6502_klaus_tb;
                          dut.w_reg_p_q, dut.w_reg_sp_q,
                          adr_o, rd_wr_n_o, dat_i, dat_o,
                          dut.w_bus_rdata, dut.w_alu_y,
+                         dut.w_ctrl_we_a, dut.w_ctrl_we_p);
+            end
+
+            if (dbg_2ab8 && (dut.w_pc_q >= 16'h2AA4) && (dut.w_pc_q <= 16'h2AB8)) begin
+                $display("[DBG2AB8] pc=%04h st=%02h ir=%02h decop=%01h a=%02h x=%02h p=%02h sp=%02h adr=%04h rw=%0d din=%02h dout=%02h bus=%02h alu=%02h wep=%0d",
+                         dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode, dut.w_dec_alu_op,
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_p_q, dut.w_reg_sp_q,
+                         adr_o, rd_wr_n_o, dat_i, dat_o,
+                         dut.w_bus_rdata, dut.w_alu_y, dut.w_ctrl_we_p);
+            end
+
+            if (dbg_2e2f && (dut.w_pc_q >= 16'h2E21) && (dut.w_pc_q <= 16'h2E39)) begin
+                $display("[DBG2E2F] pc=%04h st=%02h ir=%02h decop=%01h a=%02h x=%02h p=%02h sp=%02h adr=%04h rw=%0d din=%02h dout=%02h bus=%02h alu=%02h wea=%0d wep=%0d",
+                         dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode, dut.w_dec_alu_op,
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_p_q, dut.w_reg_sp_q,
+                         adr_o, rd_wr_n_o, dat_i, dat_o,
+                         dut.w_bus_rdata, dut.w_alu_y,
+                         dut.w_ctrl_we_a, dut.w_ctrl_we_p);
+            end
+
+            if (dbg_35d4 && (dut.w_pc_q >= 16'h35CB) && (dut.w_pc_q <= 16'h3603)) begin
+                $display("[DBG35D4] pc=%04h st=%02h ir=%02h decop=%01h a=%02h p=%02h sp=%02h C=%0d D=%0d ad1=%02h sb2=%02h adrl=%02h adrf=%02h adr=%04h rw=%0d din=%02h bus=%02h alu=%02h wea=%0d wep=%0d",
+                         dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode, dut.w_dec_alu_op,
+                         dut.w_reg_a_q, dut.w_reg_p_q, dut.w_reg_sp_q,
+                         dut.w_reg_p_q[0], dut.w_reg_p_q[3],
+                         mem[16'h000D], mem[16'h0012], mem[16'h000F], mem[16'h0011],
+                         adr_o, rd_wr_n_o, dat_i, dut.w_bus_rdata, dut.w_alu_y,
                          dut.w_ctrl_we_a, dut.w_ctrl_we_p);
             end
 

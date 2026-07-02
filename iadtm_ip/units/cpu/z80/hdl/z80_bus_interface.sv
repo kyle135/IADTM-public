@@ -34,6 +34,7 @@ module z80_bus_interface
     input  wire  [15:0] i_sp,               // Stack pointer (for stack-access address generation)
     input  wire  [15:0] i_push_data,        // 16-bit data to push: return PC (CALL) or register pair (PUSH)
     input  wire  [15:0] i_bc,               // BC register pair (port address for IN r,(C) / OUT (C),r)
+    input  wire  [ 7:0] i_r,                // Memory-refresh register (address presented on bus during RFSH T3-T4)
     input  wire  [ 1:0] i_tstate,           // Current T-state within M-cycle (0=T1 1=T2 2=T3 3=T4)
     //--------------------------------------//-------------------------------------------
     // Output bus control signals           // Descriptions
@@ -84,15 +85,15 @@ module z80_bus_interface
                 S_FETCH, S_PREFIX: begin
                     o_adr = i_pc;
                     case (i_tstate)
-                        2'd0: begin  // T1 — address/M1 setup
+                        2'd0: begin  // T1
                             o_m1_n = 1'b0;
                         end
-                        2'd1: begin  // T2 — opcode access
+                        2'd1: begin  // T2
                             o_m1_n   = 1'b0;
                             o_mreq_n = 1'b0;
                             o_rd_n   = 1'b0;
                         end
-                        default: begin  // T3, T4 — RFSH
+                        default: begin  // T3, T4
                             o_mreq_n = 1'b0;
                             o_rfsh_n = 1'b0;
                         end

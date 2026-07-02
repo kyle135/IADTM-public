@@ -87,6 +87,7 @@ module z80
     logic [1:0]   r_tstate_q;        // T-state counter within current M-cycle (0=T1 1=T2 2=T3 3=T4)
     logic         w_tstate_last;     // High on the last T-state of the current M-cycle
     logic         w_ctrl_wait_stall; // Gate for control/writeback: !tstate_last | (T2 & WAIT)
+    logic [D-1:0] w_ctrl_dat;        // i_dat pass-through
     z80_exec_t    r_exec_q;
     z80_exec_t    r_exec_next;
     logic [2:0]   r_dst_sel_q;
@@ -203,6 +204,7 @@ module z80
     end
     // Combined wait: prevent state advance at non-last T-states; also extend T2 on WAIT
     assign w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == 2'd1 & w_wait_stall);
+    assign w_ctrl_dat = i_dat;  // Pass through for now (RFSH address not yet implemented)
     assign w_hl = {w_h_q, w_l_q};
     assign w_de = {w_d_q, w_e_q};
     assign w_bc = {w_b_q, w_c_q};
@@ -326,7 +328,7 @@ module z80
         .i_ir            ( r_ir_q              ),
         .i_prefix        ( r_prefix_q          ),
         .i_pc            ( r_pc_q              ),
-        .i_dat           ( i_dat               ),
+        .i_dat           ( w_ctrl_dat          ),
         .i_dst_sel       ( r_dst_sel_q         ),
         .i_src_sel       ( r_src_sel_q         ),
         .i_op_bytes      ( r_op_bytes_q        ),
@@ -373,6 +375,7 @@ module z80
         .i_sp            ( w_sp_q          ),
         .i_push_data     ( w_push_data     ),
         .i_bc            ( w_bc            ),
+        .i_r             ( w_r_q           ),
         .o_dat           ( w_bus_dat       ),
         .o_adr           ( w_bus_adr       ),
         .o_m1_n          ( w_bus_m1_n      ),

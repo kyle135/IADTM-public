@@ -121,8 +121,8 @@ module mos_6502_status_register
         endcase
 
         case (i_instr_class)
-            4'd6, 4'd7, 4'd11, 4'd13, 4'd14, 4'd15: begin
-                c_p_next[0] = i_alu_c;             // ADC/SBC/CMP/INC/DEC/ASL: C from ALU
+            4'd6, 4'd7, 4'd11, 4'd15: begin
+                c_p_next[0] = i_alu_c;             // ADC/SBC/CMP/ASL-class ops: C from ALU
             end
             default: begin
                 c_p_next[0] = i_reg_p[0];
