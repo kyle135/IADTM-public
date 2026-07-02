@@ -225,6 +225,10 @@ module z80_bus_interface
                     o_adr = i_pc;
                 end
 
+                S_LDI_WB: begin
+                    // No bus activity during block-op writeback cycle
+                end
+
                 default: begin
                 end
             endcase

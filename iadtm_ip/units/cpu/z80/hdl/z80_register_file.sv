@@ -41,6 +41,8 @@ module z80_register_file (
     input  wire [15:0] i_ix_data,      // IX register write data
     input  wire        i_we_iy,        // IY register write enable
     input  wire [15:0] i_iy_data,      // IY register write data
+    input  wire        i_we_hl,        // HL 16-bit atomic write (for LDI/LDD block ops)
+    input  wire [15:0] i_hl_data,      // HL write data
     output logic [7:0] o_a,
     output logic [7:0] o_f,
     output logic [7:0] o_b,
@@ -174,6 +176,11 @@ module z80_register_file (
 
             if (i_we_iy)
                 r_iy_q <= i_iy_data;
+
+            if (i_we_hl) begin
+                r_h_q <= i_hl_data[15:8];
+                r_l_q <= i_hl_data[7:0];
+            end
         end
     end
 

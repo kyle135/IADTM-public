@@ -41,6 +41,7 @@ package z80_pkg;
     localparam z80_state_t S_STACK_WR2  = 4'd12;         // Stack write cycle 2: low byte  -> (SP-2); SP updated to SP-2
     localparam z80_state_t S_STACK_RD1  = 4'd13;         // Stack read  cycle 1: low byte  <- (SP);   latch low byte
     localparam z80_state_t S_STACK_RD2  = 4'd14;         // Stack read  cycle 2: high byte <- (SP+1); SP updated to SP+2
+    localparam z80_state_t S_LDI_WB     = 4'd15;         // LDI/LDD/LDIR/LDDR writeback: write HL± and BC-- after S_MEM_WR
     // Instruction execution classes                    //-------------------------------
     localparam z80_exec_t X_NOP            = 6'd0;      // No operation (for unrecognized opcodes or as default)
     localparam z80_exec_t X_HALT           = 6'd1;      // 8-bit register operations

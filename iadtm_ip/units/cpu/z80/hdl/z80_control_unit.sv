@@ -199,6 +199,18 @@ module z80_control_unit
                 end
 
                 S_MEM_WR: begin
+                    if (!i_wait_stall) begin
+                        if ((i_exec == X_LDI) || (i_exec == X_LDD) ||
+                            (i_exec == X_LDIR) || (i_exec == X_LDDR))
+                            o_state_next = S_LDI_WB;  // Block-op writeback state
+                        else
+                            o_state_next = S_FETCH;
+                    end
+                end
+
+                S_LDI_WB: begin
+                    // HL±1 and BC-- written by writeback; go back to FETCH
+                    // LDIR/LDDR PC-repeat handled in z80.sv Z80_CONTROL
                     if (!i_wait_stall)
                         o_state_next = S_FETCH;
                 end

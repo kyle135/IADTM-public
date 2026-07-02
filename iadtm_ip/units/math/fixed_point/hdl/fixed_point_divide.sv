@@ -59,14 +59,14 @@ module fixed_point_divide
     (   //-----------------------------------//------------------------------------------
         // Inputs                            // Direction, Size & Descriptions
         //-----------------------------------//------------------------------------------
-        .dividend       ( dividend        ), // [I][D] Numerator
-        .divisor        ( divisor         ), // [I][D] Denominator
-        .signed_unsigned( signed_unsigned ), // [I][1] Signed/Unsigned flag
+        .i_dividend     ( dividend        ), // [I][D] Numerator
+        .i_divisor      ( divisor         ), // [I][D] Denominator
+        .i_signed_unsigned ( signed_unsigned ), // [I][1] Signed/Unsigned flag
         //----------------------------------//-------------------------------------------
         // Outputs                           // Direction, Size & Descriptions
         //-----------------------------------//------------------------------------------
-        .quotient       ( quotient        ), // [O][D] Quotient
-        .remainder      ( remainder       ));// [O][D] Remainder
+        .o_quotient     ( quotient        ), // [O][D] Quotient
+        .o_remainder    ( remainder       ));// [O][D] Remainder
 
 endmodule : fixed_point_divide
 `default_nettype wire

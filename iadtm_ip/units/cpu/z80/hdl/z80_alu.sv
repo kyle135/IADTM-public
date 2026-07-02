@@ -108,9 +108,10 @@ module z80_alu
                 o_flags[0] = 1'b0;
             end
 
-            X_INC_R, X_DEC_R, X_INC_MEM_HL, X_DEC_MEM_HL: begin
-                o_result = ((i_exec == X_INC_R) || (i_exec == X_INC_MEM_HL)) ? (i_dst + 8'd1)
-                                                                             : (i_dst - 8'd1);
+            X_INC_R, X_DEC_R, X_INC_MEM_HL, X_DEC_MEM_HL,
+            X_INC_IDX_D, X_DEC_IDX_D: begin
+                o_result = ((i_exec == X_INC_R) || (i_exec == X_INC_MEM_HL) ||
+                            (i_exec == X_INC_IDX_D)) ? (i_dst + 8'd1) : (i_dst - 8'd1);
                 o_write_a = 1'b0;
                 o_write_flags = 1'b1;
                 o_flags[7] = o_result[7];

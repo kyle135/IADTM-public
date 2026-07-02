@@ -51,5 +51,5 @@ ALL_VERILOG_HDL_FILES     += \
 # Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
 #----------------------------------------------------------------------------------------
 ALL_VERILOG_HVL_FILES      += \
-    $(DIVIDE_HVL_DIRECTORY)/divide_sim_tb.sv
+    $(DIVIDE_HVL_DIRECTORY)/divide_tb.sv
 #----------------------------------------------------------------------------------------

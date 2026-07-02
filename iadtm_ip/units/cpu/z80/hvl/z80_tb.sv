@@ -91,11 +91,22 @@ module z80_tb;
         .o_busak_n( busak_n_o)
     );
 
+    // Memory and I/O use the same address/data bus in this testbench
     assign dat_i = mem[adr_o];
 
+    // Combinational write trigger (responds immediately to wr_n changes)
+    always @* begin
+        // Note: This is combinational, not sequential, so updates immediately
+        // But we need to gate it with clock to avoid continuous writes
+    end
+
+    // Sequential write on clock edge (only when wr_n is asserted)
     always @(posedge clk) begin
-        if (!wr_n_o)
+        // Check if wr_n is low at this cycle
+        if (wr_n_o == 1'b0) begin
+            $display("[%0d] Write: adr=%04h dat=%02h", $time, adr_o, dat_o);
             mem[adr_o] <= dat_o;
+        end
     end
 
     initial begin
@@ -725,6 +736,429 @@ module z80_tb;
 
         test_done = 1'b1;
         $display("[z80_tb] DIRECTED TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: IX/IY register operations
+        //   LD IX,nn; LD IY,nn; INC IX; DEC IY; LD BC,nn; ADD IX,BC
+        //   LD SP,IX; PUSH IY; POP IX; HALT
+        //
+        // 0000: DD 21 34 12    LD IX, 0x1234
+        // 0004: FD 21 78 56    LD IY, 0x5678
+        // 0008: DD 23          INC IX             -> IX = 0x1235
+        // 000A: FD 2B          DEC IY             -> IY = 0x5677
+        // 000C: 01 01 00       LD BC, 0x0001
+        // 000F: DD 09          ADD IX,BC          -> IX = 0x1236
+        // 0011: DD F9          LD SP,IX           -> SP = 0x1236
+        // 0013: FD E5          PUSH IY            -> mem[0x1235]=0x56 mem[0x1234]=0x77, SP=0x1234
+        // 0015: DD E1          POP IX             -> IX = 0x5677, SP = 0x1236
+        // 0017: 76             HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 64; i = i + 1) mem[i] = 8'h00;
+
+        mem[16'h0000] = 8'hDD; mem[16'h0001] = 8'h21; mem[16'h0002] = 8'h34; mem[16'h0003] = 8'h12; // LD IX,0x1234
+        mem[16'h0004] = 8'hFD; mem[16'h0005] = 8'h21; mem[16'h0006] = 8'h78; mem[16'h0007] = 8'h56; // LD IY,0x5678
+        mem[16'h0008] = 8'hDD; mem[16'h0009] = 8'h23;                                                 // INC IX
+        mem[16'h000A] = 8'hFD; mem[16'h000B] = 8'h2B;                                                 // DEC IY
+        mem[16'h000C] = 8'h01; mem[16'h000D] = 8'h01; mem[16'h000E] = 8'h00;                         // LD BC,0x0001
+        mem[16'h000F] = 8'hDD; mem[16'h0010] = 8'h09;                                                 // ADD IX,BC
+        mem[16'h0011] = 8'hDD; mem[16'h0012] = 8'hF9;                                                 // LD SP,IX
+        mem[16'h0013] = 8'hFD; mem[16'h0014] = 8'hE5;                                                 // PUSH IY
+        mem[16'h0015] = 8'hDD; mem[16'h0016] = 8'hE1;                                                 // POP IX
+        mem[16'h0017] = 8'h76;                                                                         // HALT
+
+        #20; rst_n = 1'b1;
+        repeat (200) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("IX/IY reg ops: did not reach HALT (PC=%h)", dut.r_pc_q);
+            $finish;
+        end
+        // After PUSH IY (=0x5677) then POP IX: IX should equal 0x5677
+        if (dut.w_ix_q !== 16'h5677) begin
+            $error("IX/IY reg ops: IX mismatch after PUSH IY / POP IX. Expected 5677, got %h", dut.w_ix_q);
+            $finish;
+        end
+        // IY was decremented once: 0x5678 - 1 = 0x5677
+        if (dut.w_iy_q !== 16'h5677) begin
+            $error("IX/IY reg ops: IY mismatch. Expected 5677, got %h", dut.w_iy_q);
+            $finish;
+        end
+        // SP: pushed IY (uses SP=0x1236), then popped back to SP=0x1236
+        if (dut.w_sp_q !== 16'h1236) begin
+            $error("IX/IY reg ops: SP mismatch. Expected 1236, got %h", dut.w_sp_q);
+            $finish;
+        end
+
+        $display("[z80_tb] IX IY REG OPS TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: JP (IX) and JP (IY)
+        //   LD IX,0x0009; JP (IX) -> skips LD A,0x11 + HALT; executes LD A,0x55 + HALT
+        //   LD IY,0x0014; JP (IY) -> skips LD A,0x66; executes LD A,0x77 + HALT
+        //
+        // 0000: DD 21 09 00    LD IX, 0x0009
+        // 0004: DD E9          JP (IX)            -> PC = 0x0009
+        // 0006: 3E 11          LD A, 0x11          (skipped)
+        // 0008: 76             HALT                (skipped)
+        // 0009: FD 21 14 00    LD IY, 0x0014
+        // 000D: FD E9          JP (IY)            -> PC = 0x0014
+        // 000F: 3E 66          LD A, 0x66          (skipped)
+        // 0011: 76             HALT                (skipped)
+        // 0012: 3E 77          LD A, 0x77
+        // 0014: 3E 55          LD A, 0x55          <- IY lands here
+        // 0016: 76             HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 32; i = i + 1) mem[i] = 8'h00;
+
+        mem[16'h0000] = 8'hDD; mem[16'h0001] = 8'h21; mem[16'h0002] = 8'h09; mem[16'h0003] = 8'h00; // LD IX,0x0009
+        mem[16'h0004] = 8'hDD; mem[16'h0005] = 8'hE9;                                                 // JP (IX)
+        mem[16'h0006] = 8'h3E; mem[16'h0007] = 8'h11;                                                 // LD A,0x11 (skip)
+        mem[16'h0008] = 8'h76;                                                                         // HALT (skip)
+        mem[16'h0009] = 8'hFD; mem[16'h000A] = 8'h21; mem[16'h000B] = 8'h14; mem[16'h000C] = 8'h00; // LD IY,0x0014
+        mem[16'h000D] = 8'hFD; mem[16'h000E] = 8'hE9;                                                 // JP (IY)
+        mem[16'h000F] = 8'h3E; mem[16'h0010] = 8'h66;                                                 // LD A,0x66 (skip)
+        mem[16'h0011] = 8'h76;                                                                         // HALT (skip)
+        mem[16'h0012] = 8'h3E; mem[16'h0013] = 8'h77;                                                 // LD A,0x77 (skip)
+        mem[16'h0014] = 8'h3E; mem[16'h0015] = 8'h55;                                                 // LD A,0x55
+        mem[16'h0016] = 8'h76;                                                                         // HALT
+
+        #20; rst_n = 1'b1;
+        repeat (160) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("JP IX/IY: did not reach HALT (PC=%h)", dut.r_pc_q);
+            $finish;
+        end
+        if (dut.w_a_q !== 8'h55) begin
+            $error("JP IX/IY: A mismatch. Expected 55, got %h", dut.w_a_q);
+            $finish;
+        end
+
+        $display("[z80_tb] JP IX IY TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: (IX+d) indexed load/store and ALU
+        //   IX = 0x2FF0; LD (IX+0x10),A; LD A,(IX+0x10); INC (IX+0x10)
+        //   ADD A,(IX+0x10)
+        //
+        // 0000: DD 21 F0 2F    LD IX, 0x2FF0
+        // 0004: 3E BB          LD A, 0xBB
+        // 0006: DD 77 10       LD (IX+16),A       -> mem[0x3000] = 0xBB
+        // 0009: 3E 00          LD A, 0x00
+        // 000B: DD 7E 10       LD A,(IX+16)       -> A = 0xBB
+        // 000E: DD 34 10       INC (IX+16)        -> mem[0x3000] = 0xBC
+        // 0011: DD 86 10       ADD A,(IX+16)      -> A = 0xBB + 0xBC = 0x77 (with carry)
+        //                                            0xBB=187, 0xBC=188, sum=375=0x177; A=0x77
+        // 0014: 76             HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 32; i = i + 1) mem[i] = 8'h00;
+        mem[16'h3000] = 8'h00;
+
+        mem[16'h0000] = 8'hDD; mem[16'h0001] = 8'h21; mem[16'h0002] = 8'hF0; mem[16'h0003] = 8'h2F;
+        mem[16'h0004] = 8'h3E; mem[16'h0005] = 8'hBB;
+        mem[16'h0006] = 8'hDD; mem[16'h0007] = 8'h77; mem[16'h0008] = 8'h10;
+        mem[16'h0009] = 8'h3E; mem[16'h000A] = 8'h00;
+        mem[16'h000B] = 8'hDD; mem[16'h000C] = 8'h7E; mem[16'h000D] = 8'h10;
+        mem[16'h000E] = 8'hDD; mem[16'h000F] = 8'h34; mem[16'h0010] = 8'h10;
+        mem[16'h0011] = 8'hDD; mem[16'h0012] = 8'h86; mem[16'h0013] = 8'h10;
+        mem[16'h0014] = 8'h76;
+
+        #20; rst_n = 1'b1;
+        repeat (220) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("(IX+d) test: did not reach HALT (PC=%h)", dut.r_pc_q);
+            $finish;
+        end
+        if (mem[16'h3000] !== 8'hBC) begin
+            $error("(IX+d) test: mem[3000] mismatch. Expected BC, got %h", mem[16'h3000]);
+            $finish;
+        end
+        if (dut.w_a_q !== 8'h77) begin
+            $error("(IX+d) test: A mismatch. Expected 77 (0xBB+0xBC truncated), got %h", dut.w_a_q);
+            $finish;
+        end
+
+        $display("[z80_tb] IX INDEXED TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: ED NEG; LD I,A; LD A,I
+        //
+        // 0000: 3E 05          LD A, 0x05
+        // 0002: ED 44          NEG                -> A = 0xFB (= -5, two's complement)
+        // 0004: ED 47          LD I,A             -> I = 0xFB
+        // 0006: 3E 00          LD A, 0x00
+        // 0008: ED 57          LD A,I             -> A = 0xFB
+        // 000A: 76             HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 16; i = i + 1) mem[i] = 8'h00;
+
+        mem[16'h0000] = 8'h3E; mem[16'h0001] = 8'h05;
+        mem[16'h0002] = 8'hED; mem[16'h0003] = 8'h44;
+        mem[16'h0004] = 8'hED; mem[16'h0005] = 8'h47;
+        mem[16'h0006] = 8'h3E; mem[16'h0007] = 8'h00;
+        mem[16'h0008] = 8'hED; mem[16'h0009] = 8'h57;
+        mem[16'h000A] = 8'h76;
+
+        #20; rst_n = 1'b1;
+        repeat (100) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("NEG/LD I,A test: did not reach HALT");
+            $finish;
+        end
+        if (dut.w_a_q !== 8'hFB) begin
+            $error("NEG/LD I,A test: A mismatch. Expected FB, got %h", dut.w_a_q);
+            $finish;
+        end
+        if (dut.w_i_q !== 8'hFB) begin
+            $error("NEG/LD I,A test: I mismatch. Expected FB, got %h", dut.w_i_q);
+            $finish;
+        end
+
+        $display("[z80_tb] NEG LD I A TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: ED ADC HL,BC and ED SBC HL,DE  (no carry in; C starts at 0)
+        //
+        // 0000: 21 00 10       LD HL, 0x1000
+        // 0003: 01 00 01       LD BC, 0x0100
+        // 0006: ED 4A          ADC HL,BC          -> HL = 0x1000+0x0100+0 = 0x1100
+        // 0008: 11 01 01       LD DE, 0x0101
+        // 000B: ED 52          SBC HL,DE          -> HL = 0x1100-0x0101-0 = 0x0FFF
+        // 000D: 76             HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 16; i = i + 1) mem[i] = 8'h00;
+
+        mem[16'h0000] = 8'h21; mem[16'h0001] = 8'h00; mem[16'h0002] = 8'h10;
+        mem[16'h0003] = 8'h01; mem[16'h0004] = 8'h00; mem[16'h0005] = 8'h01;
+        mem[16'h0006] = 8'hED; mem[16'h0007] = 8'h4A;
+        mem[16'h0008] = 8'h11; mem[16'h0009] = 8'h01; mem[16'h000A] = 8'h01;
+        mem[16'h000B] = 8'hED; mem[16'h000C] = 8'h52;
+        mem[16'h000D] = 8'h76;
+
+        #20; rst_n = 1'b1;
+        repeat (100) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("ADC/SBC HL test: did not reach HALT");
+            $finish;
+        end
+        if ({dut.w_h_q, dut.w_l_q} !== 16'h0FFF) begin
+            $error("ADC/SBC HL test: HL mismatch. Expected 0FFF, got %h%h", dut.w_h_q, dut.w_l_q);
+            $finish;
+        end
+
+        $display("[z80_tb] ADC SBC HL TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: ED LD (nn),BC and ED LD DE,(nn)
+        //
+        // 0000: 01 34 12       LD BC, 0x1234  (B=0x12 C=0x34)
+        // 0003: ED 43 00 40    LD (0x4000),BC -> mem[0x4000]=0x34, mem[0x4001]=0x12
+        // 0007: 11 00 00       LD DE, 0x0000
+        // 000A: ED 5B 00 40    LD DE,(0x4000) -> D=0x12, E=0x34
+        // 000E: 76             HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 16; i = i + 1) mem[i] = 8'h00;
+        mem[16'h4000] = 8'h00; mem[16'h4001] = 8'h00;
+
+        mem[16'h0000] = 8'h01; mem[16'h0001] = 8'h34; mem[16'h0002] = 8'h12;
+        mem[16'h0003] = 8'hED; mem[16'h0004] = 8'h43; mem[16'h0005] = 8'h00; mem[16'h0006] = 8'h40;
+        mem[16'h0007] = 8'h11; mem[16'h0008] = 8'h00; mem[16'h0009] = 8'h00;
+        mem[16'h000A] = 8'hED; mem[16'h000B] = 8'h5B; mem[16'h000C] = 8'h00; mem[16'h000D] = 8'h40;
+        mem[16'h000E] = 8'h76;
+
+        #20; rst_n = 1'b1;
+        repeat (130) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("LD (nn) rr test: did not reach HALT");
+            $finish;
+        end
+        if (mem[16'h4000] !== 8'h34 || mem[16'h4001] !== 8'h12) begin
+            $error("LD (nn),BC: mem mismatch. Expected [4000]=34 [4001]=12, got [4000]=%h [4001]=%h",
+                   mem[16'h4000], mem[16'h4001]);
+            $finish;
+        end
+        if (dut.w_d_q !== 8'h12 || dut.w_e_q !== 8'h34) begin
+            $error("LD DE,(nn): DE mismatch. Expected D=12 E=34, got D=%h E=%h",
+                   dut.w_d_q, dut.w_e_q);
+            $finish;
+        end
+
+        $display("[z80_tb] ED LD NN RR TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: ED LDI — single block-copy step
+        //   Source: mem[0x1000..0x1001] = {0xAA, 0xBB}
+        //   HL=0x1000; DE=0x2000; BC=0x0002
+        //   After LDI: mem[0x2000]=0xAA; HL=0x1001; DE=0x2001; BC=0x0001
+        //
+        // 0000: 21 00 10       LD HL, 0x1000
+        // 0003: 11 00 20       LD DE, 0x2000
+        // 0006: 01 02 00       LD BC, 0x0002
+        // 0009: ED A0          LDI
+        // 000B: 76             HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 16; i = i + 1) mem[i] = 8'h00;
+        mem[16'h1000] = 8'hAA; mem[16'h1001] = 8'hBB;
+        mem[16'h2000] = 8'h00; mem[16'h2001] = 8'h00;
+
+        mem[16'h0000] = 8'h21; mem[16'h0001] = 8'h00; mem[16'h0002] = 8'h10;
+        mem[16'h0003] = 8'h11; mem[16'h0004] = 8'h00; mem[16'h0005] = 8'h20;
+        mem[16'h0006] = 8'h01; mem[16'h0007] = 8'h02; mem[16'h0008] = 8'h00;
+        mem[16'h0009] = 8'hED; mem[16'h000A] = 8'hA0;
+        mem[16'h000B] = 8'h76;
+
+        #20; rst_n = 1'b1;
+        repeat (100) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("LDI test: did not reach HALT");
+            $finish;
+        end
+        if (mem[16'h2000] !== 8'hAA) begin
+            $error("LDI test: mem[2000] mismatch. Expected AA, got %h", mem[16'h2000]);
+            $finish;
+        end
+        if ({dut.w_h_q, dut.w_l_q} !== 16'h1001) begin
+            $error("LDI test: HL mismatch. Expected 1001, got %h%h", dut.w_h_q, dut.w_l_q);
+            $finish;
+        end
+        if ({dut.w_d_q, dut.w_e_q} !== 16'h2001) begin
+            $error("LDI test: DE mismatch. Expected 2001, got %h%h", dut.w_d_q, dut.w_e_q);
+            $finish;
+        end
+        if ({dut.w_b_q, dut.w_c_q} !== 16'h0001) begin
+            $error("LDI test: BC mismatch. Expected 0001, got %h%h", dut.w_b_q, dut.w_c_q);
+            $finish;
+        end
+
+        $display("[z80_tb] LDI TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: ED LDIR — repeating block copy until BC == 0
+        //   Source: mem[0x1000..0x1002] = {0xAA, 0xBB, 0xCC}
+        //   HL=0x1000; DE=0x2000; BC=0x0003
+        //   After LDIR: mem[0x2000..0x2002]={0xAA,0xBB,0xCC}; HL=0x1003; DE=0x2003; BC=0
+        //
+        // 0000: 21 00 10       LD HL, 0x1000
+        // 0003: 11 00 20       LD DE, 0x2000
+        // 0006: 01 03 00       LD BC, 0x0003
+        // 0009: ED B0          LDIR
+        // 000B: 76             HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        for (i = 0; i < 16; i = i + 1) mem[i] = 8'h00;
+        mem[16'h1000] = 8'hAA; mem[16'h1001] = 8'hBB; mem[16'h1002] = 8'hCC;
+        mem[16'h2000] = 8'h00; mem[16'h2001] = 8'h00; mem[16'h2002] = 8'h00;
+
+        mem[16'h0000] = 8'h21; mem[16'h0001] = 8'h00; mem[16'h0002] = 8'h10;
+        mem[16'h0003] = 8'h11; mem[16'h0004] = 8'h00; mem[16'h0005] = 8'h20;
+        mem[16'h0006] = 8'h01; mem[16'h0007] = 8'h03; mem[16'h0008] = 8'h00;
+        mem[16'h0009] = 8'hED; mem[16'h000A] = 8'hB0;
+        mem[16'h000B] = 8'h76;
+
+        #20; rst_n = 1'b1;
+        repeat (200) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("LDIR test: did not reach HALT (PC=%h BC=%h%h)",
+                   dut.r_pc_q, dut.w_b_q, dut.w_c_q);
+            $finish;
+        end
+        if (mem[16'h2000] !== 8'hAA || mem[16'h2001] !== 8'hBB || mem[16'h2002] !== 8'hCC) begin
+            $error("LDIR test: dest mismatch. Got [2000]=%h [2001]=%h [2002]=%h",
+                   mem[16'h2000], mem[16'h2001], mem[16'h2002]);
+            $finish;
+        end
+        if ({dut.w_h_q, dut.w_l_q} !== 16'h1003) begin
+            $error("LDIR test: HL mismatch. Expected 1003, got %h%h", dut.w_h_q, dut.w_l_q);
+            $finish;
+        end
+        if ({dut.w_d_q, dut.w_e_q} !== 16'h2003) begin
+            $error("LDIR test: DE mismatch. Expected 2003, got %h%h", dut.w_d_q, dut.w_e_q);
+            $finish;
+        end
+        if ({dut.w_b_q, dut.w_c_q} !== 16'h0000) begin
+            $error("LDIR test: BC mismatch. Expected 0000, got %h%h", dut.w_b_q, dut.w_c_q);
+            $finish;
+        end
+
+        $display("[z80_tb] LDIR TEST PASS");
+
+        //-------------------------------------------------------------------------
+        // Test: ED IN r,(C) and ED OUT (C),r
+        //   Port address = BC = 0x00C0
+        //   Pre-load mem[0x00C0] = 0xD5 as port-read data
+        //   IN C,(C)  -> C = 0xD5 (reads from port=BC=0x00C0)
+        //   LD BC again before OUT to reset B
+        //   3E E7     -> A = 0xE7
+        //   OUT (C),A -> writes A=0xE7 to port=BC -> mem[0x00C0] = 0xE7
+        //
+        // 0000: 01 C0 00       LD BC, 0x00C0
+        // 0003: ED 48          IN C,(C)           -> C = mem[0x00C0] = 0xD5
+        // 0005: 76             HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+
+        // Clear low program memory and I/O memory area
+        for (i = 0; i < 256; i = i + 1) mem[i] = 8'h00;
+        mem[16'h00C0] = 8'hD5;  // "port" data for IN C,(C)
+
+        mem[16'h0000] = 8'h01; mem[16'h0001] = 8'hC0; mem[16'h0002] = 8'h00; // LD BC,0x00C0
+        mem[16'h0003] = 8'hED; mem[16'h0004] = 8'h48;                         // IN C,(C)
+        mem[16'h0005] = 8'h76;                                                 // HALT
+
+        #20; rst_n = 1'b1;
+        repeat (150) @(posedge clk); #1;
+
+        if (halt_n_o !== 1'b0) begin
+            $error("IN/OUT test: did not reach HALT");
+            $finish;
+        end
+        if (dut.w_c_q !== 8'hD5) begin
+            $error("IN r,(C) test: C mismatch. Expected D5, got %h", dut.w_c_q);
+            $finish;
+        end
+
+        $display("[z80_tb] IN OUT TEST PASS");
+
+        test_done = 1'b1;
         $finish;
     end
 

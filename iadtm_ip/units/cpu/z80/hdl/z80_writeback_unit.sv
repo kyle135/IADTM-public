@@ -22,7 +22,8 @@ module z80_writeback_unit (
     input  wire [7:0]  i_src_val,
     input  wire [7:0]  i_op_lo,
     input  wire [7:0]  i_op_hi,
-    input  wire [7:0]  i_mem_lo,
+    input  wire [7:0]  i_ld_lo,         // Latched low byte from S_MEM_RD (for LD rr,(nn))
+    input  wire [7:0]  i_mem_lo,         // Latched low byte from S_STACK_RD1 (for POP)
     input  wire [7:0]  i_alu_result,
     input  wire [15:0] i_alu_result_16,
     input  wire [7:0]  i_alu_flags,
@@ -67,6 +68,8 @@ module z80_writeback_unit (
     output logic [15:0] o_rf_ix_data,     // IX write data
     output logic       o_rf_we_iy,        // IY write enable
     output logic [15:0] o_rf_iy_data,     // IY write data
+    output logic       o_rf_we_hl,        // HL atomic write enable (LDI/LDD block ops)
+    output logic [15:0] o_rf_hl_data,     // HL write data
     output logic       o_rf_we_reg2,
     output logic [2:0] o_rf_we_sel2,
     output logic [7:0] o_rf_we_data2
@@ -104,6 +107,8 @@ module z80_writeback_unit (
         o_rf_ix_data  = i_ix_q;
         o_rf_we_iy    = 1'b0;
         o_rf_iy_data  = i_iy_q;
+        o_rf_we_hl    = 1'b0;
+        o_rf_hl_data  = 16'h0000;
         o_rf_we_reg2  = 1'b0;
         o_rf_we_sel2  = 3'd0;
         o_rf_we_data2 = 8'h00;
@@ -453,12 +458,6 @@ module z80_writeback_unit (
                 o_rf_we_sp   = 1'b1;
                 o_rf_sp_data = i_sp_q - 16'd2;
             end
-            // LDI/LDD/LDIR/LDDR: update HL, DE, BC at MEM_WR completion
-            if ((i_exec == X_LDI) || (i_exec == X_LDIR)) begin
-                // HL++, DE++, BC-- (partial: HL in STACK_WR2, DE here)
-                o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_H; o_rf_we_data  = v_hl_inc[15:8];
-                o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_L; o_rf_we_data2 = v_hl_inc[7:0];
-            end
         end
 
         // LDI/LDD/LDIR/LDDR: update DE and set flags at S_MEM_WR
@@ -485,6 +484,16 @@ module z80_writeback_unit (
             end
         end
 
+        // S_LDI_WB: write HL±1 and BC-- for block move ops
+        if ((i_state == S_LDI_WB) && !i_wait_stall) begin
+            // HL++ for LDI/LDIR; HL-- for LDD/LDDR
+            o_rf_we_hl   = 1'b1;
+            o_rf_hl_data = ((i_exec == X_LDI) || (i_exec == X_LDIR)) ? v_hl_inc : v_hl_dec;
+            // BC-- for all block ops
+            o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_B; o_rf_we_data  = v_bc_dec[15:8];
+            o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_C; o_rf_we_data2 = v_bc_dec[7:0];
+        end
+
         // Stack read completion (POP/RET/POP IX/IY): SP += 2; write register pair for POP
         // i_dat   = high byte currently on bus (from SP+1, during S_STACK_RD2)
         // i_op_lo = low byte latched from S_STACK_RD1 (from SP) / i_mem_lo
@@ -499,34 +508,34 @@ module z80_writeback_unit (
                 o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_L; o_rf_we_data2 = i_mem_lo;
             end
             if (i_exec == X_LD_RR_MEM_NN) begin
-                // ED LD rr,(nn): high byte in i_dat, low byte in i_mem_lo
+                // ED LD rr,(nn): high byte in i_dat (from S_STACK_RD2), low byte in i_ld_lo (from S_MEM_RD)
                 case (i_rrpair_sel)
                     2'd0: begin  // LD BC,(nn)
                         o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_B; o_rf_we_data  = i_dat;
-                        o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_C; o_rf_we_data2 = i_mem_lo;
+                        o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_C; o_rf_we_data2 = i_ld_lo;
                     end
                     2'd1: begin  // LD DE,(nn)
                         o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_D; o_rf_we_data  = i_dat;
-                        o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_E; o_rf_we_data2 = i_mem_lo;
+                        o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_E; o_rf_we_data2 = i_ld_lo;
                     end
                     2'd2: begin  // LD HL,(nn)
                         o_rf_we_reg  = 1'b1; o_rf_we_sel  = REG_H; o_rf_we_data  = i_dat;
-                        o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_L; o_rf_we_data2 = i_mem_lo;
+                        o_rf_we_reg2 = 1'b1; o_rf_we_sel2 = REG_L; o_rf_we_data2 = i_ld_lo;
                     end
                     2'd3: begin  // LD SP,(nn)
-                        o_rf_we_sp = 1'b1; o_rf_sp_data = {i_dat, i_mem_lo};
+                        o_rf_we_sp = 1'b1; o_rf_sp_data = {i_dat, i_ld_lo};
                     end
                 endcase
             end
             if (i_exec == X_LD_IX_MEM_NN) begin
-                // DD 2A: high byte in i_dat, low byte in i_mem_lo
+                // DD 2A: high byte in i_dat (from S_STACK_RD2), low byte in i_ld_lo (from S_MEM_RD)
                 o_rf_we_ix   = 1'b1;
-                o_rf_ix_data = {i_dat, i_mem_lo};
+                o_rf_ix_data = {i_dat, i_ld_lo};
             end
             if (i_exec == X_LD_IY_MEM_NN) begin
-                // FD 2A: high byte in i_dat, low byte in i_mem_lo
+                // FD 2A: high byte in i_dat (from S_STACK_RD2), low byte in i_ld_lo (from S_MEM_RD)
                 o_rf_we_iy   = 1'b1;
-                o_rf_iy_data = {i_dat, i_mem_lo};
+                o_rf_iy_data = {i_dat, i_ld_lo};
             end
             if (i_exec == X_POP_IX) begin
                 // POP IX: high=i_dat, low=i_mem_lo (= r_op_lo_q from S_STACK_RD1)

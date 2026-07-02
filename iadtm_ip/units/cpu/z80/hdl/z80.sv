@@ -78,6 +78,7 @@ module z80
     logic [1:0]   w_im_q;
     logic [D-1:0] r_op_lo_q;
     logic [D-1:0] r_op_hi_q;
+    logic [D-1:0] r_ld_lo_q;         // Latched low byte from S_MEM_RD for LD rr,(nn)
     logic [D-1:0] r_mem_wr_data_q;
     z80_exec_t    r_exec_q;
     z80_exec_t    r_exec_next;
@@ -162,6 +163,8 @@ module z80
     logic [15:0]  w_rf_ix_data;
     logic         w_rf_we_iy;
     logic [15:0]  w_rf_iy_data;
+    logic         w_rf_we_hl;       // HL atomic write for LDI/LDD block ops
+    logic [15:0]  w_rf_hl_data;
     // Index register select (set from prefix at S_DECODE)
     z80_idx_sel_t r_idx_sel_q;
     z80_idx_sel_t r_idx_sel_next;
@@ -269,6 +272,8 @@ module z80
         .i_ix_data   ( w_rf_ix_data   ),
         .i_we_iy     ( w_rf_we_iy     ),
         .i_iy_data   ( w_rf_iy_data   ),
+        .i_we_hl     ( w_rf_we_hl     ),
+        .i_hl_data   ( w_rf_hl_data   ),
         .o_a         ( w_a_q          ),
         .o_f         ( w_f_q          ),
         .o_b         ( w_b_q          ),
@@ -393,6 +398,7 @@ module z80
         .i_src_val       ( w_src_val         ),
         .i_op_lo         ( r_op_lo_q         ),
         .i_op_hi         ( r_op_hi_q         ),
+        .i_ld_lo         ( r_ld_lo_q         ),
         .i_mem_lo        ( r_op_lo_q         ),
         .i_alu_result    ( w_alu_result      ),
         .i_alu_result_16 ( w_alu_result_16   ),
@@ -438,6 +444,8 @@ module z80
         .o_rf_ix_data    ( w_rf_ix_data      ),
         .o_rf_we_iy      ( w_rf_we_iy        ),
         .o_rf_iy_data    ( w_rf_iy_data      ),
+        .o_rf_we_hl      ( w_rf_we_hl        ),
+        .o_rf_hl_data    ( w_rf_hl_data      ),
         .o_rf_we_reg2    ( w_rf_we_reg2      ),
         .o_rf_we_sel2    ( w_rf_we_sel2      ),
         .o_rf_we_data2   ( w_rf_we_data2     )
@@ -463,9 +471,10 @@ module z80
                               IDX_HL) :
                          (r_state_q == S_FETCH) ? IDX_HL :
                          r_idx_sel_q;
-        // LDIR/LDDR: if BC will not become 0 after this transfer, repeat by
-        // pointing PC back to the LDIR/LDDR instruction (PC advanced 2 for ED+opcode).
-        if ((r_state_q == S_MEM_WR) && !w_wait_stall &&
+        // LDIR/LDDR: after HL/BC writeback (S_LDI_WB), check if BC was != 1.
+        // If so, PC -= 2 to re-execute the LDIR/LDDR from the ED prefix byte.
+        // Check current BC BEFORE the BC-- write: if BC==1, after decrement BC=0, stop.
+        if ((r_state_q == S_LDI_WB) && !w_wait_stall &&
             ((r_exec_q == X_LDIR) || (r_exec_q == X_LDDR)) &&
             (w_bc != 16'd1)) begin
             r_pc_next = r_pc_q - 16'd2;
@@ -492,6 +501,7 @@ module z80
             r_prefix_q <= '0;
             r_op_lo_q <= '0;
             r_op_hi_q <= '0;
+            r_ld_lo_q <= '0;
             r_mem_wr_data_q <= '0;
             r_exec_q <= X_NOP;
             r_dst_sel_q <= 3'd0;
@@ -520,6 +530,15 @@ module z80
             // Stack pop: latch low byte (at SP) during first read cycle
             if ((r_state_q == S_STACK_RD1) && !w_wait_stall)
                 r_op_lo_q <= i_dat;
+
+            // LD rr,(nn) read sequence:
+            // S_MEM_RD:     read from nn (low byte) → latch into r_ld_lo_q
+            // S_STACK_RD2:  read from nn+1 (high byte) → use i_dat directly at writeback
+            if ((r_state_q == S_MEM_RD) && !w_wait_stall &&
+                ((r_exec_q == X_LD_RR_MEM_NN) ||
+                 (r_exec_q == X_LD_IX_MEM_NN) ||
+                 (r_exec_q == X_LD_IY_MEM_NN)))
+                r_ld_lo_q <= i_dat;
 
             // MEM_RD latch for (HL)/(IX+d) block read (LDI/LDD: keep byte for write)
             if ((r_state_q == S_MEM_RD) && !w_wait_stall &&
