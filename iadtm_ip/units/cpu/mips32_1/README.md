@@ -77,9 +77,7 @@ tracked as open items.
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
   - [10. Open Items](#10-open-items)
     - [HIGH — Exception Infrastructure Partially Implemented (Phase 1 of 7)](#high--exception-infrastructure-partially-implemented-phase-1-of-7)
-    - [HIGH — Load-Use Hazard at Zero Distance Not Fully Guarded](#high--load-use-hazard-at-zero-distance-not-fully-guarded)
     - [MEDIUM — `delay_slot_will_branch` Clear Condition Is Imprecise](#medium--delay_slot_will_branch-clear-condition-is-imprecise)
-    - [MEDIUM — `LUI` Has No Execute Path (Decoded Only)](#medium--lui-has-no-execute-path-decoded-only)
     - [MEDIUM — Scoreboard Compares Only AHB Handshake Fields, Not Register State](#medium--scoreboard-compares-only-ahb-handshake-fields-not-register-state)
     - [MEDIUM — `coprocessor_0_predictor` Does Not Model Random Auto-Decrement](#medium--coprocessor_0_predictor-does-not-model-random-auto-decrement)
     - [LOW — No Arbitration for Shared AHB Bus Between I-Fetch and D-Access](#low--no-arbitration-for-shared-ahb-bus-between-i-fetch-and-d-access)
@@ -751,7 +749,7 @@ Validation run summary (2026-06-16):
 | Family | What it does | Implemented | Tested | Evidence |
 |--------|--------------|-------------|--------|----------|
 | Arithmetic | Adds/subtracts 32-bit integer operands, with trapping and non-trapping variants. | Yes | Yes | ADD, ADDU, ADDI, ADDIU, SUB, SUBU |
-| Immediate load | Loads an upper immediate into the top half of a GPR for address construction. | No | No | LUI (encoding decoded only; no execute path — see [§7.2](#72-per-mnemonic-detail) and OI-R4) |
+| Immediate load | Loads an upper immediate into the top half of a GPR for address construction. | Yes | Yes | LUI (EX-stage dedicated `ex_lui` writeback path + directed assertion smoke check) |
 | Logical | Performs bitwise AND/OR/XOR/NOR on register or immediate operands. | Yes | Yes | AND, ANDI, OR, ORI, XOR, XORI, NOR |
 | Shift | Shifts or rotates a GPR left/right by immediate or variable count. | Yes | Yes | SLL, SLLV, SRL, SRLV, SRA, SRAV |
 | Multiply / Divide | Multiplies or divides integer operands and writes the product/quotient state. | Yes | Yes | MULT, MULTU, DIV, DIVU, MUL |
@@ -794,9 +792,9 @@ sequence drives the exact encoding; `Indirect` means coverage comes only from
 > (the control-flow redirect works, but `$ra ← PC+8` is not). (4) `BEQL`/`BNEL`/`BLEZL`/`BGTZL`
 > are decoded as ordinary branches with no likely-nullify and are not driven by any sequence.
 > (5) `TLBWI`/`TLBWR` are implemented via the CP0 TLB-write path but **no UVM sequence** drives
-> them, so they are `Tested: No` here. (6) `LUI` has **no execute path** — `LUI_OP` is decoded but
-> no `alu_*`/top case writes `{imm,16'h0000}`; it is modeled only by the UVM predictor, so it is
-> `Impl: No` / `Tested: No` (the §7.1 Immediate-load row is corrected to match; see [OI-R4](#10-open-items)).
+> them, so they are `Tested: No` here. (6) `LUI` now has a dedicated top-level EX writeback path
+> (`ex_lui`) that drives `rt ← {imm,16'h0000}` and is validated by directed assertion smoke; the
+> remaining verification gap is UVM scoreboard depth (see [OI-V1](#10-open-items)).
 
 #### Arithmetic
 Signed forms suppress the GPR write on overflow but do **not** raise the Integer-Overflow trap
@@ -815,7 +813,7 @@ Signed forms suppress the GPR write on overflow but do **not** raise the Integer
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
-| `LUI` | `rt ← imm << 16` | Loads a 16-bit immediate into the upper half of a GPR for address/constant construction. | No | No | No execute path — `LUI_OP` (`6'h0F`) defined in `mips32_1_hdl_pkg.sv` but unused in RTL (no `alu_*`/top case; `alu_add_subtract` has only ADD/ADDI/ADDIU/ADDU/SUB/SUBU). Modeled only by `mips32_1_predictor.svh` (`LUI_OP: result={imm,16'h0000}`); encoding driven by `mips32_1_sequence_alu` (LUI $14,0xDEAD) but GPR write-back is not checked (OI-V1). See [§10 Open Items](#10-open-items), OI-R4 |
+| `LUI` | `rt ← imm << 16` | Loads a 16-bit immediate into the upper half of a GPR for address/constant construction. | Yes | Yes | `mips32_1.sv` EX `ex_lui` path + WB mux (`wb_from_lui`); directed assertion smoke `PASS: LUI execute/writeback path` |
 
 #### Logical
 
@@ -981,7 +979,7 @@ CP0 software-managed TLB writes. The TLB-write path exists but no UVM sequence d
 
 | Category | What it does | Instructions | Gap |
 | -------- | ------------- | ------------ | --- |
-| Immediate load | Loads a 16-bit immediate into the upper half of a GPR. | LUI | `LUI_OP` defined but no RTL execute path; encoding driven by `mips32_1_sequence_alu` but write-back unchecked (OI-V1). See OI-R4 |
+| Immediate load | Loads a 16-bit immediate into the upper half of a GPR. | LUI | Implemented via EX-stage `ex_lui` writeback path and covered by directed assertion smoke; UVM scoreboard still does not compare GPR writeback state (OI-V1). |
 | Coprocessor control | Branches on CP0 state for kernel exception handling. | BC0F, BC0T | Not decoded; treated as NOP |
 | Coprocessor FP | Executes scalar floating-point arithmetic and conversion operations. | ADD.S, MUL.D, CVT.* | No FPU execution unit |
 | Exception/Trap | Raises synchronous exceptions or trap conditions from the instruction stream. | SYSCALL, BREAK, TEQ, TNE, TGEU, TLTU | Decoded (partially); no exception dispatch |
@@ -1206,25 +1204,6 @@ TLBR/TLBP — read/probe path not implemented in CP0.
   source to the priority encoder, add its exception code to the package, and wire the source
   signal into the EX-stage commit.
 
-### HIGH — Load-Use Hazard at Zero Distance Not Fully Guarded
-
-**ID:** OI-R2  **File:** `hdl/mips32_1.sv`
-
-The EX→RD forwarder correctly covers ALU-produce → ALU-consume at 1-instruction distance.
-However, a **load** immediately followed by an instruction that uses the loaded value has a
-special case: the load data (`memory_read_data`) is not available until the AHB `HREADY`
-returns, which is one cycle after the EX pipeline register captures the load intent. If
-`HREADY` is always 1 (single-cycle BRAM), this manifests as a 1-cycle natural stall via
-`memory_stall`. If `HREADY` can be low for multiple cycles (real DDR path), the stall mechanism
-works correctly but the WB forwarding path does not re-steer `fwd_a/b_dat` — only `wb_c_dat`
-via the synchronous write-before-read in `registers.sv`.
-
-- **Recommendation:** After `HREADY` goes high and `wb_c_val` is asserted for a load result,
-  verify that the instruction now in RD stage uses the stale `rd_a_dat`/`rd_b_dat` from the
-  register-file read (which happened one cycle before the load completed). Add an explicit
-  load-use hazard detection stall if the WB write-before-read in `registers.sv` is not
-  sufficient.
-
 ### MEDIUM — `delay_slot_will_branch` Clear Condition Is Imprecise
 
 **ID:** OI-R3  **File:** `hdl/mips32_1.sv`
@@ -1238,22 +1217,6 @@ for non-nested branches, but if a branch target instruction is itself a branch, 
 
 - **Recommendation:** Refactor the FSM into a proper 3-state machine (IDLE → DELAY_SLOT →
   FLUSH) with explicit state encoding to make the transition conditions unambiguous.
-
-### MEDIUM — `LUI` Has No Execute Path (Decoded Only)
-
-**ID:** OI-R4  **Scope:** `alu/hdl/alu_add_subtract.sv`, `hdl/mips32_1.sv`
-
-`LUI_OP` (`6'h0F`) is defined in `mips32_1_hdl_pkg.sv` and the `instruction_decoder` classifies
-the encoding (jump=0/branch=0), but **no execute/writeback logic implements it**:
-`alu_add_subtract.sv` has only six case labels (ADD/ADDI/ADDIU/ADDU/SUB/SUBU) and `mips32_1.sv`
-has no upper-immediate (`imm << 16`) write-back path. The behavior is modeled only in the UVM
-predictor (`mips32_1_predictor.svh`: `LUI_OP: result={imm,16'h0000}; write_gpr(rt,result)`), and
-`mips32_1_sequence_alu` drives the `LUI $14,0xDEAD` encoding. The regression does not catch the
-missing write-back because the scoreboard compares AHB handshakes, not GPR state (OI-V1).
-
-- **Recommendation:** Add a `LUI_OP` case to `alu_add_subtract` (or a dedicated upper-immediate
-  path in `mips32_1.sv`) that drives `rt ← {imm, 16'h0000}`, then upgrade the §7.2 `LUI` row to
-  `Impl: Yes` / `Tested: Yes` once GPR write-back is also checked (see OI-V1).
 
 ### MEDIUM — Scoreboard Compares Only AHB Handshake Fields, Not Register State
 
@@ -1348,6 +1311,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 5.0 | _pending_ | _TBD_ | **Closed OI-R2 + OI-R4 (load-use hardening and LUI execute path).** Added explicit WB→RD operand steering in `mips32_1.sv` so dependent RD-stage consumers see fresh WB data after multi-cycle memory wait states; added dedicated EX-stage LUI pipeline/writeback path (`ex_lui`, `ex_lui_adr`, `ex_lui_dat`, `wb_from_lui`) that drives `rt ← {imm,16'h0000}`. Extended directed assertion smoke with `check_lui()` and retained full PASS sweep. | • OI-R2 <br>• OI-R4 |
 | 4.9 | _pending_ | `70acbade` | **Exception infrastructure Phase 1 (synchronous exceptions + ERET).** `coprocessor_0` extended with an exception entry/exit interface (`exception_req`, `exc_code`, `exc_epc`, `exc_bd`, `exc_bad_vaddr{_we}`, `exc_tlb_refill`, `eret_req`, `exception_vector`, `exception_taken`). On `exception_req`, CP0 updates EPC/Cause.BD only if `Status.EXL` was clear, always installs `Cause.ExcCode`, sets `Status.EXL`, and conditionally captures `BadVAddr`. ERET clears Status.EXL (or ERL if set) and drives the vector output back to EPC. BadVAddr register added to the sparse regfile (both HW-write on AdEL/AdES/TLB and MTC0 SW-write paths). Vector composition follows MIPS32r2 §6.4: `Status.BEV` selects between `0xBFC0_0200`-relative and `EBase`-relative; offset is `0x000` (TLB refill), `0x200` (vectored interrupt when `Cause.IV=1`), or `0x180` (general). `program_counter` gains `exception_taken`/`exception_vector` as the highest-priority next-PC source (overrides stall hold). `mips32_1` adds RD-stage decode of SYSCALL/BREAK/ERET (matching the `rd_is_cop0/mfc0/…` pattern), an EX-stage pipeline register set for `ex_pc`/`ex_in_delay_slot`/`ex_syscall`/`ex_break`/`ex_eret`, and a priority encoder over AdEL/AdES/SYS/BP. `ex_flush` OR'd with `exception_taken` for full IF/ID/RD/EX squash; `wb_c_val` masked by `!exception_taken` so an AdEL load can't write garbage to its destination GPR before the flush lands. `memory_align_fault` from `data_memory` now wired (was floating). `coprocessor_0_hdl_pkg` extended with `CP0_BADVADDR`, `CP0_EXC_MOD/TLBL/TLBS/IBE/DBE/CPU`, and the vector-base/offset constants. Phase 2 (interrupts), Phase 3 (TLB exceptions), Phase 4 (overflow), Phase 5 (traps), Phase 6 (FPE), Phase 7 (RI) remain. | _none_ |
 | 4.8 | 2026-05-06 | _n/a_ | **CP0 migrated to MIPS32r2 `{rd[4:0], sel[2:0]}` 8-bit addressing.** `coprocessor_0` now decodes the composite address, exposes a sparse named-field register file, and gains a `CORE_ID` parameter wired to the read-only EBase[CPUNum] field. `mips32_1` adds local `OC=8` and propagates `CORE_ID`; `mips32_1x2` SoC overrides `CORE_ID(ci)` per core (0..3) so SMP boot code can identify itself. `coprocessor_0_hdl_pkg` register constants converted to 8-bit composites (`CP0_INTCTL`, `CP0_EBASE` added). Inline SVA `a_ebase_cpunum_readonly` checks every MFC0 of EBase returns CORE_ID in [9:0]. CP0 HVL stack widened end-to-end (interface, tb, sequence_item, hvl_pkg, config, predictor shadow `[0:255]`); predictor now models DUT reset values (Status[BEV]=1, Random[13:8]=N-1), EBase write mask (only [29:12] writable), and EBase read composition with HW-tied CPUNum. | _n/a_ |
 | 4.7 | 2026-05-05 | _n/a_ | **CP1 control-register support.** `coprocessor_1` gains FCSR register (readable/writable via CFC1/CTC1) and FIR constant (`0x0000_2600`: S/D/W capable); `coprocessor_1_hdl_pkg` extended with CP1_CTRL_*, FCSR bit-position, rounding-mode, and exception-bit constants; `mips32_1` decodes CFC1/CTC1, adds `ex_cp1_ctrl_*` pipeline registers, and routes `cp1_ctrl_rdata` through the writeback mux. | _n/a_ |

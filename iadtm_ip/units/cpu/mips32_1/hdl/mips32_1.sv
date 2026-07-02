@@ -374,6 +374,9 @@ module mips32_1
     reg          ex_mem_read;           // EX: load enable
     reg          ex_mem_write;          // EX: store enable
     reg  [O-1:0] ex_mem_c_adr;          // EX: destination register for loads (rt)
+    reg          ex_lui;                // EX: LUI in flight
+    reg  [O-1:0] ex_lui_adr;            // EX: LUI destination register (rt)
+    reg  [D-1:0] ex_lui_dat;            // EX: LUI result {imm, 16'h0000}
     // Branch Delay Slot Tracking       //-----------------------------------------------
     reg          delay_slot_active;     // Delay slot instruction is in RD stage
     reg          delay_slot_will_branch;// Branch will be taken after delay slot completes
@@ -412,6 +415,8 @@ module mips32_1
     // on the same clock edge that the dependent instruction reads the register file).
     wire         ex_fwd_a;             // EX→RD forward enable for operand A
     wire         ex_fwd_b;             // EX→RD forward enable for operand B
+    wire         wb_fwd_a;             // WB→RD forward enable for operand A
+    wire         wb_fwd_b;             // WB→RD forward enable for operand B
     wire [D-1:0] fwd_a_dat;            // Forwarded operand A (ALU, PC jump target, mem base)
     wire [D-1:0] fwd_b_dat;            // Forwarded operand B (ALU, mem store data)
     wire         ex_fwd_h;             // EX→RD forward enable for Hi
@@ -421,8 +426,13 @@ module mips32_1
 
     assign ex_fwd_a  = ex_c_val && (ex_c_adr != {O{1'b0}}) && (ex_c_adr == rd_a_adr);
     assign ex_fwd_b  = ex_c_val && (ex_c_adr != {O{1'b0}}) && (ex_c_adr == rd_b_adr);
-    assign fwd_a_dat = ex_fwd_a ? ex_c_dat : rd_a_dat;
-    assign fwd_b_dat = ex_fwd_b ? ex_c_dat : rd_b_dat;
+    // WB steering hardens load-use when a load returns after multi-cycle AHB wait states.
+    // registers.sv write-before-read handles many cases, but explicit WB muxing here ensures
+    // RD-stage ALU/branch/memory-address logic sees the freshest value this cycle.
+    assign wb_fwd_a  = wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == rd_a_adr);
+    assign wb_fwd_b  = wb_c_val && (wb_c_adr != {O{1'b0}}) && (wb_c_adr == rd_b_adr);
+    assign fwd_a_dat = ex_fwd_a ? ex_c_dat : (wb_fwd_a ? wb_c_dat : rd_a_dat);
+    assign fwd_b_dat = ex_fwd_b ? ex_c_dat : (wb_fwd_b ? wb_c_dat : rd_b_dat);
 
     assign ex_fwd_h  = ex_h_val;
     assign ex_fwd_l  = ex_l_val;
@@ -496,6 +506,7 @@ module mips32_1
     wire rd_is_ctc1 = rd_is_cop1 && (rd_cop_rs == 5'b00110);  // CTC1: write GPR → CP1 ctrl reg
     wire rd_is_lwc1 = rd_instruction_valid && (rd_op == LWC1);
     wire rd_is_swc1 = rd_instruction_valid && (rd_op == SWC1);
+    wire rd_is_lui  = rd_instruction_valid && (rd_op == LUI);
 
     // CO-format COP1: source-format is encoded in rs.
     //   rs=5'b10000 = fmt S (single)  — ADD/SUB/MUL/DIV/SQRT/ABS/NEG/MOV/CVT.W.S, C.cond.S
@@ -708,6 +719,9 @@ module mips32_1
             ex_mem_read       <= 1'b0;
             ex_mem_write      <= 1'b0;
             ex_mem_c_adr      <= {O{1'b0}};
+            ex_lui            <= 1'b0;
+            ex_lui_adr        <= {O{1'b0}};
+            ex_lui_dat        <= {D{1'b0}};
 
             ex_cp0_en         <= 1'b0;
             ex_cp0_we         <= 1'b0;
@@ -757,6 +771,9 @@ module mips32_1
             ex_mem_read       <= rd_mem_read;       //
             ex_mem_write      <= rd_mem_write;      //
             ex_mem_c_adr      <= rd_c_adr;          // destination register (rt for loads)
+            ex_lui            <= rd_is_lui;
+            ex_lui_adr        <= rd_c_adr;
+            ex_lui_dat        <= {rd_immediate, 16'h0000};
 
             ex_cp0_en         <= rd_is_cop0;
             ex_cp0_we         <= rd_is_mtc0;
@@ -809,6 +826,7 @@ module mips32_1
 
     assign wb_from_cp0 = ex_cp0_mfc;
     assign wb_from_cp1 = ex_cp1_mfc | ex_cp1_ctrl_mfc;
+    wire wb_from_lui = ex_lui;
 
     // ── Memory interface connections ────────────────────────────────────────────────────
     assign memory_op_code    = ex_mem_op_code;
@@ -822,16 +840,18 @@ module mips32_1
     // Loads: write memory_read_data to the destination register (rt).
     // All other instructions: write the ALU result directly.
     assign wb_c_adr = (wb_from_cp0 || wb_from_cp1) ? ex_cp_gpr_adr :
-                      (ex_mem_read ? ex_mem_c_adr : ex_c_adr);
+                      (wb_from_lui ? ex_lui_adr :
+                      (ex_mem_read ? ex_mem_c_adr : ex_c_adr));
     wire [D-1:0] cp1_wb_dat = ex_cp1_ctrl_mfc ? cp1_ctrl_rdata : cp1_rdata;
     assign wb_c_dat = wb_from_cp0 ? cp0_rdata :
                       (wb_from_cp1 ? cp1_wb_dat :
-                      (ex_mem_read ? memory_read_data : ex_c_dat));
+                      (wb_from_lui ? ex_lui_dat :
+                      (ex_mem_read ? memory_read_data : ex_c_dat)));
     // The exception/ERET path squashes the EX-stage instruction.  ex_flush will clear
     // the pipeline regs on the NEXT edge, but this cycle's writeback decision is made
     // combinationally from the values they still hold — so we explicitly gate them
     // here to prevent (e.g.) an AdEL on a load from latching garbage into the GPR.
-    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | (ex_mem_read && !ex_cp1_lwc1) | ex_c_val) && !exception_taken;
+    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | wb_from_lui | (ex_mem_read && !ex_cp1_lwc1) | ex_c_val) && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
     //   LH/LHU  → {{16{sign/0}}, half}  in [15:0] regardless of halfword address
