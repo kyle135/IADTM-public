@@ -107,7 +107,8 @@ module sms_fpga_top
     wire [7:0]  w_vdp_wdata;
     wire        w_psg_wr;
     wire [7:0]  w_psg_wdata;
-    wire        w_cpu_int_n;
+    wire        w_map_int_n;    // sms_cpu_map INT passthrough (VDP int_n via map)
+    wire        w_cpu_int_n;    // combined Z80 INT (active-low AND of all sources)
     wire        w_psg_audio;
 
     wire [7:0]  w_vdp_data_rdata;
@@ -116,6 +117,12 @@ module sms_fpga_top
     wire [7:0]  w_vdp_reg0;
     wire [7:0]  w_vdp_reg1;
     wire [7:0]  w_vdp_reg2;
+    wire [7:0]  w_vdp_reg5;
+    wire [7:0]  w_vdp_reg6;
+    wire [7:0]  w_vdp_reg8;
+    wire [7:0]  w_vdp_reg9;
+    wire [7:0]  w_vdp_reg10;
+    wire        w_line_int_n;
 
     wire        w_vram_wr;
     wire [13:0] w_vram_addr;
@@ -134,6 +141,8 @@ module sms_fpga_top
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign w_cpu_rstn = r_rst_n_sync[1];
+    // CPU INT is active-low AND of all interrupt sources
+    assign w_cpu_int_n = w_map_int_n & w_vdp_int_n & w_line_int_n;
 
     // Keys are active-low on this board; map to active-high SMS logical inputs.
     assign w_joypad1_state = {4'b1111, ~i_ckey[3], ~i_ckey[2], ~i_ckey[1], ~i_ckey[0]};
@@ -280,7 +289,7 @@ module sms_fpga_top
         .o_vdp_wdata     ( w_vdp_wdata      ), // [ 8] VDP write data
         .o_psg_wr        ( w_psg_wr         ), // [ 1] PSG write pulse
         .o_psg_wdata     ( w_psg_wdata      ), // [ 8] PSG write data
-        .o_cpu_int_n     ( w_cpu_int_n      ));// [ 1] CPU interrupt output (active-low)
+        .o_cpu_int_n     ( w_map_int_n      ));// [ 1] INT passthrough from VDP int_n
 
     sms_psg u_sms_psg
     (   //-------------------------------------//----------------------------------------
@@ -336,17 +345,17 @@ module sms_fpga_top
         //-------------------------------------//----------------------------------------
         // Exposed register file              // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .o_reg0           ( w_vdp_reg0        ), // [ 8] Mode control 1
-        .o_reg1           ( w_vdp_reg1        ), // [ 8] Mode control 2
-        .o_reg2           ( w_vdp_reg2        ), // [ 8] Name table base
+        .o_reg0           ( w_vdp_reg0        ),
+        .o_reg1           ( w_vdp_reg1        ),
+        .o_reg2           ( w_vdp_reg2        ),
         .o_reg3           (                   ),
         .o_reg4           (                   ),
-        .o_reg5           (                   ),
-        .o_reg6           (                   ),
+        .o_reg5           ( w_vdp_reg5        ),
+        .o_reg6           ( w_vdp_reg6        ),
         .o_reg7           (                   ),
-        .o_reg8           (                   ),
-        .o_reg9           (                   ),
-        .o_reg10          (                   ));
+        .o_reg8           ( w_vdp_reg8        ),
+        .o_reg9           ( w_vdp_reg9        ),
+        .o_reg10          ( w_vdp_reg10       ));
 
     sms_vdp_render u_sms_vdp_render
     (   //-------------------------------------//----------------------------------------
@@ -371,7 +380,13 @@ module sms_fpga_top
         //-------------------------------------//----------------------------------------
         // VDP register inputs                 // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .i_reg2             ( w_vdp_reg2         ), // [ 8] Name table base register
+        .i_reg1             ( w_vdp_reg1         ),
+        .i_reg2             ( w_vdp_reg2         ),
+        .i_reg5             ( w_vdp_reg5         ),
+        .i_reg6             ( w_vdp_reg6         ),
+        .i_reg8             ( w_vdp_reg8         ),
+        .i_reg9             ( w_vdp_reg9         ),
+        .i_reg10            ( w_vdp_reg10        ),
         //-------------------------------------//----------------------------------------
         // VGA timing inputs                   // Size & Descriptions
         //-------------------------------------//----------------------------------------
@@ -381,9 +396,10 @@ module sms_fpga_top
         //-------------------------------------//----------------------------------------
         // Pixel output                        // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .o_r                ( w_pixel_r          ), // [ 1] Red output
-        .o_g                ( w_pixel_g          ), // [ 1] Green output
-        .o_b                ( w_pixel_b          ));// [ 1] Blue output
+        .o_r                ( w_pixel_r          ),
+        .o_g                ( w_pixel_g          ),
+        .o_b                ( w_pixel_b          ),
+        .o_line_int_n       ( w_line_int_n       ));
 
     vga_syn_counters u_vga_syn_counters
     (   //-------------------------------------//----------------------------------------
