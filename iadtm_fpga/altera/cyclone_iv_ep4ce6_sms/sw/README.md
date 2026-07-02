@@ -113,3 +113,22 @@ make verilator_sim_map
 ```
 
 This should pass the directed `sms_cpu_map_tb` checks.
+
+## Simulate With .sms ROM
+
+From `iadtm_fpga/altera/cyclone_iv_ep4ce6_sms`:
+
+```bash
+make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
+```
+
+What this does:
+
+- Converts the `.sms` binary into `sw/out/sms_rom.hex` using `sw/sms_tools/sms_rom_to_hex.py`.
+- Runs `sms_fpga_top_tb` with `+rom_hex=sw/out/sms_rom.hex` so `sms_cpu_map` preloads ROM bytes via `$readmemh`.
+
+You can also run conversion only:
+
+```bash
+make sms_rom_hex SMS_ROM=/path/to/rom.sms
+```

@@ -56,11 +56,17 @@ module sms_cpu_map
     // Local nets
     //-----------------------------------------------------------------------------------
     logic [7:0] r_wram [0:WRAM_DEPTH-1];
+    logic [7:0] r_cart_rom [0:16'hFFFF];
 
     logic [7:0] r_mapper_ram_ctrl;
     logic [7:0] r_mapper_slot0;
     logic [7:0] r_mapper_slot1;
     logic [7:0] r_mapper_slot2;
+
+`ifndef SYNTHESIS
+    string      r_rom_hex_path;
+`endif
+    integer     r_rom_idx;
 
     wire        w_mem_rd;
     wire        w_mem_wr;
@@ -94,16 +100,27 @@ module sms_cpu_map
     function automatic [7:0] f_cart_rom_byte;
         input [15:0] i_addr;
         begin
-            // Minimal in-module stub ROM for staged bring-up:
-            // 0x0000: JP 0x0000 keeps fetch path active without loaded ROM data.
-            unique case (i_addr)
-                16'h0000: f_cart_rom_byte = 8'hC3;
-                16'h0001: f_cart_rom_byte = 8'h00;
-                16'h0002: f_cart_rom_byte = 8'h00;
-                default:  f_cart_rom_byte = 8'h00;
-            endcase
+            f_cart_rom_byte = r_cart_rom[i_addr];
         end
     endfunction
+
+    initial begin : CART_ROM_INIT
+        for (r_rom_idx = 0; r_rom_idx < 65536; r_rom_idx = r_rom_idx + 1) begin
+            r_cart_rom[r_rom_idx] = 8'h00;
+        end
+
+        // Default staged bring-up stub: JP 0x0000.
+        r_cart_rom[16'h0000] = 8'hC3;
+        r_cart_rom[16'h0001] = 8'h00;
+        r_cart_rom[16'h0002] = 8'h00;
+
+`ifndef SYNTHESIS
+        if ($value$plusargs("rom_hex=%s", r_rom_hex_path)) begin
+            $display("INFO: sms_cpu_map loading ROM image from %0s", r_rom_hex_path);
+            $readmemh(r_rom_hex_path, r_cart_rom);
+        end
+`endif
+    end : CART_ROM_INIT
 
     always_comb begin : CPU_READ_MUX
         o_cpu_rdata = 8'hFF;

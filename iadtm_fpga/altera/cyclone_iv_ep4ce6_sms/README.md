@@ -32,7 +32,17 @@ cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
 make verilator_sim_map
 ```
 
-3. Run full Quartus build:
+3. Run top-level simulation with a Sega Master System ROM:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
+```
+
+This converts `.sms` to `sw/out/sms_rom.hex` and runs `sms_fpga_top_tb` with
+`+rom_hex=sw/out/sms_rom.hex`.
+
+4. Run full Quartus build:
 
 ```bash
 cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
@@ -254,6 +264,11 @@ It covers:
 - Quartus path override usage, and
 - optional Z80 cross-compiler options for homebrew ROM builds.
 
+For `.sms` ROM simulation details, see `sw/README.md` and the targets below:
+
+- `make sms_rom_hex SMS_ROM=/path/to/rom.sms`
+- `make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms`
+
 ## Verification Strategy
 
 1. Unit-level:
@@ -275,9 +290,9 @@ It covers:
 
 ## Immediate Next Actions
 
-1. Add a generated ROM include flow (`sms_rom -> sms_prg_rom_data.svh`) in target Makefile.
-2. Implement `sw/sms_tools/sms_rom_to_svh.py` and `sw/out` manifest generation.
-3. Add top-level `sms_fpga_top` smoke testbench and wire it into Make targets.
+1. Add a ROM metadata manifest flow (mapper/banks/vectors) during `.sms -> .hex` conversion.
+2. Expand `sms_fpga_top_tb` checks from fetch smoke to mapper/IO behavioral checks.
+3. Add optional ROM conversion support for larger banked images beyond the current 64 KiB flat map.
 
 This spec is intentionally implementation-first: it defines concrete module boundaries and phase exits so we can move directly into RTL bring-up while still reusing as much existing repository IP as possible.
 
