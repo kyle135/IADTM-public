@@ -14,7 +14,8 @@
 typedef enum logic [1:0] {
     MIPS_OP_LOAD_IMEM = 2'b00,   // Load instruction into driver's IMEM
     MIPS_OP_LOAD_DMEM = 2'b01,   // Load data into driver's DMEM
-    MIPS_OP_RUN       = 2'b10    // Execute for run_cycles clock cycles
+    MIPS_OP_RUN       = 2'b10,   // Execute for run_cycles clock cycles
+    MIPS_OP_SET_IRQ   = 2'b11    // Drive top-level hardware interrupt lines
 } mips_op_e;
 
 class mips32_1_sequence_item extends uvm_sequence_item;
@@ -33,6 +34,7 @@ class mips32_1_sequence_item extends uvm_sequence_item;
     rand logic [A-1:0]     address;       // Memory address for LOAD_IMEM/LOAD_DMEM
     rand logic [D-1:0]     data;          // Data word (instruction or memory data)
     rand int unsigned      run_cycles;    // Cycles to execute (for RUN op)
+    rand logic [5:0]       hw_irq;        // Hardware interrupt lines (for SET_IRQ)
 
     //-------------------------------------------------------------------------
     // Captured Fields (from monitor)
@@ -57,6 +59,7 @@ class mips32_1_sequence_item extends uvm_sequence_item;
         `uvm_field_int(address,           UVM_ALL_ON)
         `uvm_field_int(data,              UVM_ALL_ON)
         `uvm_field_int(run_cycles,        UVM_ALL_ON)
+        `uvm_field_int(hw_irq,            UVM_ALL_ON)
         `uvm_field_int(i_HSEL,            UVM_ALL_ON)
         `uvm_field_int(i_HWRITE,          UVM_ALL_ON)
         `uvm_field_int(i_HTRANS,          UVM_ALL_ON)
@@ -99,6 +102,7 @@ class mips32_1_sequence_item extends uvm_sequence_item;
         this.address    = item.address;
         this.data       = item.data;
         this.run_cycles = item.run_cycles;
+        this.hw_irq     = item.hw_irq;
         this.i_HSEL     = item.i_HSEL;
         this.i_HWRITE   = item.i_HWRITE;
         this.i_HTRANS   = item.i_HTRANS;
@@ -122,6 +126,7 @@ class mips32_1_sequence_item extends uvm_sequence_item;
             MIPS_OP_LOAD_IMEM: s = {s, $sformatf("\nLOAD_IMEM: addr=%08X data=%08X", address, data)};
             MIPS_OP_LOAD_DMEM: s = {s, $sformatf("\nLOAD_DMEM: addr=%08X data=%08X", address, data)};
             MIPS_OP_RUN:       s = {s, $sformatf("\nRUN: cycles=%0d", run_cycles)};
+            MIPS_OP_SET_IRQ:   s = {s, $sformatf("\nSET_IRQ: hw_irq=%02b", hw_irq)};
         endcase
         return s;
     end

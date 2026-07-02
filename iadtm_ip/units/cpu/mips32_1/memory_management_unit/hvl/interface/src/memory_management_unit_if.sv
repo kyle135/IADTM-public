@@ -82,6 +82,12 @@ interface memory_management_unit_if
     logic [  4:0] tlb_index;
     logic [31:0]  tlb_entry_hi;
     logic [31:0]  tlb_entry_lo;
+    logic         tlb_re;
+    logic         tlb_probe;
+    logic [31:0]  tlb_read_entry_hi;
+    logic [31:0]  tlb_read_entry_lo;
+    logic         tlb_probe_hit;
+    logic [  4:0] tlb_probe_index;
 
     //-----------------------------------------------------------------------------------
     // Driver Clocking Block
@@ -95,10 +101,11 @@ interface memory_management_unit_if
         output i_rstn;
         // Stimulus — driven by the UVM driver
         output vaddr, vaddr_valid, is_store, asid;
-        output tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo;
+        output tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo, tlb_re, tlb_probe;
         // Response — sampled by the UVM driver after driving inputs
         input  paddr, paddr_valid;
         input  tlb_miss, tlb_invalid, tlb_modified;
+        input  tlb_read_entry_hi, tlb_read_entry_lo, tlb_probe_hit, tlb_probe_index;
     endclocking
 
     //-----------------------------------------------------------------------------------
@@ -108,9 +115,10 @@ interface memory_management_unit_if
     clocking monitor_cb @(posedge i_clk);
         default input #1step;
         input vaddr, vaddr_valid, is_store, asid;
-        input tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo;
+        input tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo, tlb_re, tlb_probe;
         input paddr, paddr_valid;
         input tlb_miss, tlb_invalid, tlb_modified;
+        input tlb_read_entry_hi, tlb_read_entry_lo, tlb_probe_hit, tlb_probe_index;
     endclocking
 
     //-----------------------------------------------------------------------------------
@@ -124,7 +132,8 @@ interface memory_management_unit_if
         input  i_clk, i_rstn,
         input  vaddr, vaddr_valid, is_store, asid,
         output paddr, paddr_valid, tlb_miss, tlb_invalid, tlb_modified,
-        input  tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo
+        input  tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo, tlb_re, tlb_probe,
+        output tlb_read_entry_hi, tlb_read_entry_lo, tlb_probe_hit, tlb_probe_index
     );
 
     //-----------------------------------------------------------------------------------

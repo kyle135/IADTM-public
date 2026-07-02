@@ -110,23 +110,45 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 
 **Last verification result (2026-06-16):** Total=288 Pass=288 Fail=0 Pending=0 — UVM_ERROR=0
 
-> **Current Status (Rev 4.9):** Arithmetic, logic, shift, compare, multiply, divide,
-> multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all
-> variants including REGIMM), and load/store memory operations are fully implemented and
-> passing UVM regression. CP0 has been migrated to MIPS32r2 `{rd, sel}` 8-bit addressing with
-> a sparse named-field register file, CFC1/CTC1 access to CP1's FCSR/FIR, and a per-core
-> `CORE_ID` parameter feeding EBase[CPUNum] for SMP. **Exception infrastructure Phase 1 is in
-> place**: synchronous exceptions (AdEL, AdES, SYSCALL, BREAK) commit at EX with
-> delay-slot-corrected EPC, BadVAddr capture for address errors, MIPS32r2 vector dispatch
-> (BEV / IV / TLB-refill aware), full IF/ID/RD/EX flush on exception, ERET with
-> Status.EXL/ERL clear, and PC redirect through a new `exception_taken`/`exception_vector`
-> port on `program_counter`. CP1 integrates a fixed-point floating-point IP for SP arithmetic.
-> The MIPS32 MMU is a 16-entry fully-associative TLB with kseg0/kseg1 direct mapping and
-> TLBWI/TLBWR via CP0. Multi-core aggregation through `mips32_1x2` provides per-CPU AHB
-> arbiters and a decoder. **Exception Phase 2+ remaining**: external interrupts, TLB
-> miss/invalid/modified dispatch, ALU overflow → OV, TEQ/TNE/TGE/TGEU/TLT/TLTU trap class,
-> `cp1_fp_except` → FPE, Reserved Instruction (RI) for unimplemented opcodes, MFHC1/MTHC1,
-> TLBR/TLBP. UVM exception sequences and scoreboard extensions for `wb_c_*` are pending.
+**Directed Exception Verification (2026-07-02):** PASS (12/12) using assertion-only, no-random flow:
+
+```bash
+make questa_assert_smoke
+```
+
+| Exception Class | ExcCode | Result |
+|-----------------|---------|--------|
+| INT             | 0       | PASS   |
+| TLBL            | 2       | PASS   |
+| TLBS            | 3       | PASS   |
+| MOD             | 1       | PASS   |
+| ADEL            | 4       | PASS   |
+| ADES            | 5       | PASS   |
+| SYS             | 8       | PASS   |
+| BP              | 9       | PASS   |
+| RI              | 10      | PASS   |
+| OV              | 12      | PASS   |
+| TRAP            | 13      | PASS   |
+| FPE             | 15      | PASS   |
+
+**Current Status (Rev 4.9):** Arithmetic, logic, shift, compare, multiply, divide,
+multiply-accumulate (MADD/MADDU/MSUB/MSUBU), unconditional jumps, conditional branches (all
+variants including REGIMM), and load/store memory operations are fully implemented and
+passing UVM regression. CP0 has been migrated to MIPS32r2 `{rd, sel}` 8-bit addressing with
+a sparse named-field register file, CFC1/CTC1 access to CP1's FCSR/FIR, and a per-core
+`CORE_ID` parameter feeding EBase[CPUNum] for SMP. **Exception infrastructure Phase 1 is in
+place**: synchronous exceptions (AdEL, AdES, SYSCALL, BREAK) commit at EX with
+delay-slot-corrected EPC, BadVAddr capture for address errors, MIPS32r2 vector dispatch
+(BEV / IV / TLB-refill aware), full IF/ID/RD/EX flush on exception, ERET with
+Status.EXL/ERL clear, and PC redirect through a new `exception_taken`/`exception_vector`
+port on `program_counter`. CP1 integrates a fixed-point floating-point IP for SP arithmetic.
+The MIPS32 MMU is a 16-entry fully-associative TLB with kseg0/kseg1 direct mapping and
+TLBWI/TLBWR via CP0. Multi-core aggregation through `mips32_1x2` provides per-CPU AHB
+arbiters and a decoder. **Exception Phase 2+ remaining**: external interrupts, TLB
+miss/invalid/modified dispatch, ALU overflow → OV, TEQ/TNE/TGE/TGEU/TLT/TLTU trap class,
+`cp1_fp_except` → FPE, Reserved Instruction (RI) for unimplemented opcodes, MFHC1/MTHC1,
+TLBR/TLBP. UVM exception sequences and scoreboard extensions for `wb_c_*` are pending.
+See **Directed Exception Verification (2026-07-02)** above for per-exception directed results.
 
 ---
 

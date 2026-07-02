@@ -20,7 +20,7 @@ interface coprocessor_0_interface
     logic          cp0_we;
     logic [O-1:0]  cp0_addr;
     logic [D-1:0]  cp0_wdata;
-    logic [  1:0]  cp0_tlbop;
+    logic [  2:0]  cp0_tlbop;
 
     // Outputs (from DUT)
     logic [D-1:0]  cp0_rdata;
@@ -37,7 +37,7 @@ interface coprocessor_0_interface
     input logic          i_cp0_we;
     input logic [O-1:0]  i_cp0_addr;
     input logic [D-1:0]  i_cp0_wdata;
-    input logic [  1:0]  i_cp0_tlbop;
+    input logic [  2:0]  i_cp0_tlbop;
     begin
         cp0_en    = i_cp0_en;
         cp0_we    = i_cp0_we;
@@ -52,7 +52,7 @@ interface coprocessor_0_interface
     output logic          o_cp0_we;
     output logic [O-1:0]  o_cp0_addr;
     output logic [D-1:0]  o_cp0_wdata;
-    output logic [  1:0]  o_cp0_tlbop;
+    output logic [  2:0]  o_cp0_tlbop;
     begin
         #1ns;
         o_cp0_en    = cp0_en;

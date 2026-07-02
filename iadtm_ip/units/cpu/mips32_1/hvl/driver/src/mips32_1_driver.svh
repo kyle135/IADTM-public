@@ -60,6 +60,7 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
         mips_intf.i_HREADY = 1'b1;
         mips_intf.d_HRDATA = {D{1'b0}};
         mips_intf.d_HREADY = 1'b1;
+        mips_intf.hw_irq   = 6'b000000;
 
         wait(mips_intf.i_rstn === 1'b1);
         @(posedge mips_intf.i_clk);
@@ -99,6 +100,12 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
                     executing = 1'b1;
                     repeat (item.run_cycles) @(posedge mips_intf.i_clk);
                     executing = 1'b0;
+                end
+                MIPS_OP_SET_IRQ: begin
+                    mips_intf.hw_irq = item.hw_irq;
+                    `uvm_info("mips32_1_driver",
+                        $sformatf("SET_IRQ = %06b", item.hw_irq),
+                        UVM_MEDIUM)
                 end
             endcase
             drv_ap.write(item);

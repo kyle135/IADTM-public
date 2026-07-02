@@ -70,10 +70,11 @@ module coprocessor_0
     //-------------------------------------------//------------------------------------
     // TLB Operation                             // Descriptions
     //-------------------------------------------//--------------------------------------
-    input  wire  [  1:0] cp0_tlbop,              // 2'b01=TLBWI  2'b10=TLBWR  2'b00=none    //-------------------------------------------//--------------------------------------
+    input  wire  [  2:0] cp0_tlbop,              // 001=TLBWI 010=TLBWR 011=TLBR 100=TLBP
     // Hardware Interrupt Lines                   // Descriptions
     //-------------------------------------------//--------------------------------------
     input  wire  [  5:0] hw_irq,                 // HW5..HW0 → Cause.IP[7:2] (level-sensitive)
+    output logic         interrupt_pending,      // Enabled interrupt is pending and can be taken
     //-------------------------------------------//--------------------------------------
     // Exception Entry / Exit Interface          // Descriptions
     //-------------------------------------------//--------------------------------------
@@ -91,6 +92,10 @@ module coprocessor_0
     input  wire          eret_req,               // [I][1] ERET instruction commits this cycle
     output logic [D-1:0] exception_vector,       // [O][D] Target PC for exception / ERET
     output logic         exception_taken,        // [O][1] One-clock pulse: redirect PC now
+    input  wire [31:0]   tlb_read_entry_hi,      // [I][32] MMU readback for TLBR
+    input  wire [31:0]   tlb_read_entry_lo,      // [I][32] MMU readback for TLBR
+    input  wire          tlb_probe_hit,          // [I][1] MMU probe hit flag for TLBP
+    input  wire [ 4:0]   tlb_probe_index,        // [I][5] MMU probe index for TLBP
     //-------------------------------------------//--------------------------------------
     // TLB Management Outputs → mmu instances    // Descriptions
     //-------------------------------------------//--------------------------------------
@@ -106,6 +111,11 @@ module coprocessor_0
     //-----------------------------------------------------------------------------------
     // TLB entry count as 6-bit value for Random arithmetic
     localparam logic [5:0] TLB_N_MINUS_1 = N[5:0] - 6'd1;
+    localparam logic [2:0] TLBOP_NONE = 3'b000;
+    localparam logic [2:0] TLBOP_WI   = 3'b001;
+    localparam logic [2:0] TLBOP_WR   = 3'b010;
+    localparam logic [2:0] TLBOP_R    = 3'b011;
+    localparam logic [2:0] TLBOP_P    = 3'b100;
 
     // Composite-address shorthand: build an 8-bit literal from rd and sel
     `define CP0(rd, sel) {5'd``rd, 3'd``sel}
@@ -248,6 +258,17 @@ module coprocessor_0
                     default:     /* unimplemented — write-ignored */ ;
                 endcase
             end
+            else if (cp0_en && !cp0_we) begin
+                if (cp0_tlbop == TLBOP_R) begin
+                    // TLBR: copy indexed TLB entry into EntryHi / EntryLo0.
+                    r_cp0.r_entryhi  <= tlb_read_entry_hi;
+                    r_cp0.r_entrylo0 <= tlb_read_entry_lo;
+                end else if (cp0_tlbop == TLBOP_P) begin
+                    // TLBP: update Index.P and Index[13:8] from probe result.
+                    r_cp0.r_index[31]   <= !tlb_probe_hit;
+                    r_cp0.r_index[13:8] <= tlb_probe_index;
+                end
+            end
 
             //---------------------------------------------------------------------------
             // Random auto-decrement, wrapping at the Wired boundary
@@ -301,8 +322,15 @@ module coprocessor_0
     logic [11:0]  w_exc_offset;
     logic [D-1:0] w_exc_base;
     logic         w_use_iv;
+    logic [7:0]   w_pending_ip;
 
     always_comb begin
+        w_pending_ip = {hw_irq[5:0], r_cp0.r_cause[9:8]};
+        interrupt_pending = r_cp0.r_status[CP0_STATUS_IE_BIT]
+                            && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
+                            && !r_cp0.r_status[CP0_STATUS_ERL_BIT]
+                            && (|(w_pending_ip & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB]));
+
         w_use_iv = r_cp0.r_cause[CP0_CAUSE_IV_BIT] && (exc_code == CP0_EXC_INT);
         if (exc_tlb_refill)
             w_exc_offset = CP0_OFFSET_TLBREFILL;
@@ -335,21 +363,100 @@ module coprocessor_0
     // time TLBWI/TLBWR reaches EX, the preceding MTC0s have already written the regs.
     //-----------------------------------------------------------------------------------
     always_comb begin
-        tlb_we       = cp0_en && (cp0_tlbop != 2'b00);
+        tlb_we       = cp0_en && ((cp0_tlbop == TLBOP_WI) || (cp0_tlbop == TLBOP_WR));
         tlb_entry_hi = r_cp0.r_entryhi;
         tlb_entry_lo = r_cp0.r_entrylo0;
         tlb_asid     = r_cp0.r_entryhi[11:6];
 
-        // TLBWI uses CP0.Index[13:8]; TLBWR uses CP0.Random[13:8]
-        if (cp0_tlbop == 2'b10)
-            tlb_index = {1'b0, r_cp0.r_random[13:8]};   // TLBWR
+        // TLBWI uses CP0.Index[13:8]; TLBWR uses CP0.Random[13:8].
+        // This output is 5 bits wide, so pass the low 5 bits of the CP0 field.
+        if (cp0_tlbop == TLBOP_WR)
+            tlb_index = r_cp0.r_random[12:8];           // TLBWR
         else
-            tlb_index = {1'b0, r_cp0.r_index[13:8]};    // TLBWI (or default)
+            tlb_index = r_cp0.r_index[12:8];            // TLBWI (or default)
     end
 
     `undef CP0
 
 `ifndef SYNTHESIS
+    //-----------------------------------------------------------------------------------
+    // SVA — Exception and TLB-operation hardening checks
+    //-----------------------------------------------------------------------------------
+    property p_exception_sets_exl;
+        @(posedge i_clk) disable iff (!i_rstn)
+        exception_req |=> r_cp0.r_status[CP0_STATUS_EXL_BIT];
+    endproperty
+    a_exception_sets_exl: assert property (p_exception_sets_exl)
+        else $error("coprocessor_0: exception_req did not set Status.EXL");
+
+    property p_exception_latches_exc_code;
+        @(posedge i_clk) disable iff (!i_rstn)
+        exception_req |=> (r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] == $past(exc_code));
+    endproperty
+    a_exception_latches_exc_code: assert property (p_exception_latches_exc_code)
+        else $error("coprocessor_0: Cause.ExcCode mismatch after exception_req");
+
+    property p_exception_latches_epc_when_exl_clear;
+        @(posedge i_clk) disable iff (!i_rstn)
+        (exception_req && !$past(r_cp0.r_status[CP0_STATUS_EXL_BIT]))
+            |=> (r_cp0.r_epc == $past(exc_epc));
+    endproperty
+    a_exception_latches_epc_when_exl_clear: assert property (p_exception_latches_epc_when_exl_clear)
+        else $error("coprocessor_0: EPC not updated on first-level exception");
+
+    property p_exception_latches_badvaddr_when_enabled;
+        @(posedge i_clk) disable iff (!i_rstn)
+        (exception_req && exc_bad_vaddr_we) |=> (r_cp0.r_badvaddr == $past(exc_bad_vaddr));
+    endproperty
+    a_exception_latches_badvaddr_when_enabled: assert property (p_exception_latches_badvaddr_when_enabled)
+        else $error("coprocessor_0: BadVAddr mismatch after exception capture");
+
+    property p_eret_clears_erl;
+        @(posedge i_clk) disable iff (!i_rstn)
+        (eret_req && !exception_req && $past(r_cp0.r_status[CP0_STATUS_ERL_BIT]))
+            |=> !r_cp0.r_status[CP0_STATUS_ERL_BIT];
+    endproperty
+    a_eret_clears_erl: assert property (p_eret_clears_erl)
+        else $error("coprocessor_0: ERET did not clear Status.ERL");
+
+    property p_eret_clears_exl;
+        @(posedge i_clk) disable iff (!i_rstn)
+        (eret_req && !exception_req && !$past(r_cp0.r_status[CP0_STATUS_ERL_BIT]))
+            |=> !r_cp0.r_status[CP0_STATUS_EXL_BIT];
+    endproperty
+    a_eret_clears_exl: assert property (p_eret_clears_exl)
+        else $error("coprocessor_0: ERET did not clear Status.EXL");
+
+    property p_tlbr_updates_entry_regs;
+        @(posedge i_clk) disable iff (!i_rstn)
+        (cp0_en && !cp0_we && (cp0_tlbop == TLBOP_R))
+            |=> ((r_cp0.r_entryhi == $past(tlb_read_entry_hi))
+                 && (r_cp0.r_entrylo0 == $past(tlb_read_entry_lo)));
+    endproperty
+    a_tlbr_updates_entry_regs: assert property (p_tlbr_updates_entry_regs)
+        else $error("coprocessor_0: TLBR did not latch MMU readback entry");
+
+    property p_tlbp_updates_index;
+        @(posedge i_clk) disable iff (!i_rstn)
+        (cp0_en && !cp0_we && (cp0_tlbop == TLBOP_P))
+            |=> ((r_cp0.r_index[31] == !$past(tlb_probe_hit))
+                 && (r_cp0.r_index[13:8] == $past(tlb_probe_index)));
+    endproperty
+    a_tlbp_updates_index: assert property (p_tlbp_updates_index)
+        else $error("coprocessor_0: TLBP did not update Index.P/index field correctly");
+
+    property p_interrupt_pending_formula;
+        @(posedge i_clk) disable iff (!i_rstn)
+        (interrupt_pending
+            == (r_cp0.r_status[CP0_STATUS_IE_BIT]
+                && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
+                && !r_cp0.r_status[CP0_STATUS_ERL_BIT]
+                && (|(({hw_irq[5:0], r_cp0.r_cause[9:8]})
+                       & r_cp0.r_status[CP0_STATUS_IM_MSB:CP0_STATUS_IM_LSB]))));
+    endproperty
+    a_interrupt_pending_formula: assert property (p_interrupt_pending_formula)
+        else $error("coprocessor_0: interrupt_pending formula mismatch");
+
     //-----------------------------------------------------------------------------------
     // SVA — EBase[CPUNum] read-only smoke test
     // Per MIPS32r2 PRA §9.42, EBase[9:0] = CPUNum is hardware-tied and read-only.

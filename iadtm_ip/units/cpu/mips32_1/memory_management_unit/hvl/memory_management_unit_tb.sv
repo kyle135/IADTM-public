@@ -57,11 +57,22 @@ module memory_management_unit_tb;
         .tlb_miss       ( dut_if.tlb_miss     ),
         .tlb_invalid    ( dut_if.tlb_invalid  ),
         .tlb_modified   ( dut_if.tlb_modified ),
+        .tlb_re         ( dut_if.tlb_re       ),
+        .tlb_probe      ( dut_if.tlb_probe    ),
+        .tlb_read_entry_hi( dut_if.tlb_read_entry_hi ),
+        .tlb_read_entry_lo( dut_if.tlb_read_entry_lo ),
+        .tlb_probe_hit  ( dut_if.tlb_probe_hit ),
+        .tlb_probe_index( dut_if.tlb_probe_index ),
         .tlb_we         ( dut_if.tlb_we       ),
         .tlb_index      ( dut_if.tlb_index    ),
         .tlb_entry_hi   ( dut_if.tlb_entry_hi ),
         .tlb_entry_lo   ( dut_if.tlb_entry_lo )
     );
+
+    initial begin
+        dut_if.tlb_re    = 1'b0;
+        dut_if.tlb_probe = 1'b0;
+    end
 
     // ── Push the virtual interface into config_db ─────────────────────────────
     // Every UVM component fetches it with:

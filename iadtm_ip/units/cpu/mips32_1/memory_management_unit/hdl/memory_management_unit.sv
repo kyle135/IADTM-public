@@ -362,6 +362,12 @@ module memory_management_unit
     output logic        tlb_miss,        // No matching TLB entry (VPN+ASID not found)
     output logic        tlb_invalid,     // Entry found but V=0 (page not present)
     output logic        tlb_modified,    // Store to page with D=0 (write-protected)
+    input  wire         tlb_re,          // TLBR read request for tlb_index
+    input  wire         tlb_probe,       // TLBP probe request using tlb_entry_hi as key
+    output logic [31:0] tlb_read_entry_hi,// Readback entry-hi for TLBR
+    output logic [31:0] tlb_read_entry_lo,// Readback entry-lo for TLBR
+    output logic        tlb_probe_hit,   // Probe hit flag
+    output logic [ 4:0] tlb_probe_index, // Probe matched index
     //-----------------------------------//----------------------------------------------
     // TLB Management from CP0           // Descriptions
     //-----------------------------------//----------------------------------------------
@@ -393,6 +399,8 @@ module memory_management_unit
     logic [19:0] hit_pfn;                       // PFN from the matching entry
     logic        hit_v;                         // Valid bit from the matching entry
     logic        hit_d;                         // Dirty bit from the matching entry
+    localparam int TLB_IW = (N <= 1) ? 1 : $clog2(N);
+    logic [TLB_IW-1:0] tlb_index_narrow;
 
 
     //-----------------------------------------------------------------------------------
@@ -552,6 +560,32 @@ module memory_management_unit
         end
     end
 
+    // TLBR/TLBP sideband for CP0 privileged operations.
+    always_comb begin
+        tlb_index_narrow = tlb_index[TLB_IW-1:0];
+
+        tlb_read_entry_hi = 32'h0000_0000;
+        tlb_read_entry_lo = 32'h0000_0000;
+        tlb_probe_hit     = 1'b0;
+        tlb_probe_index   = 5'd0;
+
+        if (tlb_re && (tlb_index < N[4:0]) && tlb_valid[tlb_index_narrow]) begin
+            tlb_read_entry_hi = {tlb_vpn[tlb_index_narrow], tlb_pid[tlb_index_narrow], 6'b0};
+            tlb_read_entry_lo = {tlb_pfn[tlb_index_narrow], 1'b0, tlb_d[tlb_index_narrow], tlb_v[tlb_index_narrow], tlb_g[tlb_index_narrow], 8'b0};
+        end
+
+        if (tlb_probe) begin
+            for (int i = 0; i < N; i++) begin
+                if (tlb_valid[i]
+                    && (tlb_vpn[i] == tlb_entry_hi[31:12])
+                    && (tlb_g[i] || (tlb_pid[i] == tlb_entry_hi[11:6]))) begin
+                    tlb_probe_hit   = 1'b1;
+                    tlb_probe_index = i[4:0];
+                end
+            end
+        end
+    end
+
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
@@ -597,13 +631,13 @@ module memory_management_unit
             //  EntryHi layout:   [31:12]=VPN  [11:6]=ASID  [5:0]=reserved
             //  EntryLo layout:   [31:12]=PFN  [11]=N  [10]=D  [9]=V  [8]=G
             //------------------------------------------------------------------
-            tlb_vpn  [tlb_index] <= tlb_entry_hi[31:12];  // VPN
-            tlb_pid  [tlb_index] <= tlb_entry_hi[11: 6];  // ASID
-            tlb_pfn  [tlb_index] <= tlb_entry_lo[31:12];  // PFN
-            tlb_d    [tlb_index] <= tlb_entry_lo[10];     // Dirty
-            tlb_v    [tlb_index] <= tlb_entry_lo[ 9];     // Valid
-            tlb_g    [tlb_index] <= tlb_entry_lo[ 8];     // Global
-            tlb_valid[tlb_index] <= 1'b1;
+            tlb_vpn  [tlb_index_narrow] <= tlb_entry_hi[31:12];  // VPN
+            tlb_pid  [tlb_index_narrow] <= tlb_entry_hi[11: 6];  // ASID
+            tlb_pfn  [tlb_index_narrow] <= tlb_entry_lo[31:12];  // PFN
+            tlb_d    [tlb_index_narrow] <= tlb_entry_lo[10];     // Dirty
+            tlb_v    [tlb_index_narrow] <= tlb_entry_lo[ 9];     // Valid
+            tlb_g    [tlb_index_narrow] <= tlb_entry_lo[ 8];     // Global
+            tlb_valid[tlb_index_narrow] <= 1'b1;
         end
     end
 

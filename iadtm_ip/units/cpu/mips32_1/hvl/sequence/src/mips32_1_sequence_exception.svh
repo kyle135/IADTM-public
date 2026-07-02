@@ -4,12 +4,15 @@
 // Company:      It's All Digital To Me
 // Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Module Name:  mips32_1_sequence_exception
-// Description:  Tests synchronous exception-triggering instructions:
-//               SYSCALL and BREAK.
+// Description:  Tests exception-triggering behaviors used in Milestone 1.
 //
-//               Instructions exercised:
-//                 SYSCALL (code=0)  — System Call exception (ExcCode=8 / Sys)
-//                 BREAK   (code=0)  — Breakpoint exception  (ExcCode=9 / Bp)
+//               Instructions / events exercised:
+//                 SYSCALL (ExcCode=8 / Sys)
+//                 BREAK   (ExcCode=9 / Bp)
+//                 ADD overflow (ExcCode=12 / Ov)
+//                 TEQ trap (ExcCode=13 / Trap)
+//                 Reserved opcode (ExcCode=10 / RI)
+//                 External interrupt line assertion (ExcCode=0 / Int)
 //
 //               Instruction encodings (SPECIAL opcode, 32-bit):
 //                 SYSCALL: {SPECIAL_OP(6), code[19:0]=20'd0, SYSCALL_FUNC(6)}
@@ -150,6 +153,136 @@ class mips32_1_sequence_exception extends uvm_sequence #(mips32_1_sequence_item)
         start_item(item);
         item.op         = MIPS_OP_RUN;
         item.run_cycles = program_mem.size() * 4 + EXC_NOPS * 4 + 40;
+        finish_item(item);
+
+        //=================================================================
+        // Program C — Arithmetic overflow (ADD) test
+        //=================================================================
+        // Seed DMEM with 0x7FFF_FFFF and execute:
+        //   addiu $4,$0,0
+        //   lw    $1,0($4)
+        //   addiu $2,$0,1
+        //   add   $3,$1,$2      // signed overflow => OV exception
+        item = mips32_1_sequence_item::type_id::create("dmem_ov_seed");
+        start_item(item);
+        item.op      = MIPS_OP_LOAD_DMEM;
+        item.address = 32'h0000_0000;
+        item.data    = 32'h7FFF_FFFF;
+        finish_item(item);
+
+        program_mem.delete();
+        program_mem.push_back({ADDIU_OP, 5'd0, 5'd4, 16'd0});
+        program_mem.push_back({LW_OP,    5'd4, 5'd1, 16'd0});
+        program_mem.push_back({ADDIU_OP, 5'd0, 5'd2, 16'd1});
+        program_mem.push_back({SPECIAL_OP, 5'd1, 5'd2, 5'd3, 5'd0, ADD_FUNC});
+        program_mem.push_back(32'h0000_0000);
+        program_mem.push_back(32'h0000_0000);
+
+        addr = BASE_ADDR;
+        foreach (program_mem[i]) begin
+            item = mips32_1_sequence_item::type_id::create("item_c");
+            start_item(item);
+            item.op      = MIPS_OP_LOAD_IMEM;
+            item.address = addr;
+            item.data    = program_mem[i];
+            finish_item(item);
+            addr = addr + 4;
+        end
+
+        item = mips32_1_sequence_item::type_id::create("run_c");
+        start_item(item);
+        item.op         = MIPS_OP_RUN;
+        item.run_cycles = program_mem.size() * 4 + EXC_NOPS * 4 + 40;
+        finish_item(item);
+
+        //=================================================================
+        // Program D — Trap-class (TEQ) test
+        //=================================================================
+        program_mem.delete();
+        program_mem.push_back({ADDIU_OP, 5'd0, 5'd1, 16'd5});
+        program_mem.push_back({ADDIU_OP, 5'd0, 5'd2, 16'd5});
+        program_mem.push_back({SPECIAL_OP, 5'd1, 5'd2, 5'd0, 5'd0, TEQ});
+        program_mem.push_back(32'h0000_0000);
+        program_mem.push_back(32'h0000_0000);
+
+        addr = BASE_ADDR;
+        foreach (program_mem[i]) begin
+            item = mips32_1_sequence_item::type_id::create("item_d");
+            start_item(item);
+            item.op      = MIPS_OP_LOAD_IMEM;
+            item.address = addr;
+            item.data    = program_mem[i];
+            finish_item(item);
+            addr = addr + 4;
+        end
+
+        item = mips32_1_sequence_item::type_id::create("run_d");
+        start_item(item);
+        item.op         = MIPS_OP_RUN;
+        item.run_cycles = program_mem.size() * 4 + EXC_NOPS * 4 + 40;
+        finish_item(item);
+
+        //=================================================================
+        // Program E — Reserved instruction test
+        //=================================================================
+        program_mem.delete();
+        program_mem.push_back(32'hFC00_0000); // opcode 6'b111111 => RI
+        program_mem.push_back(32'h0000_0000);
+
+        addr = BASE_ADDR;
+        foreach (program_mem[i]) begin
+            item = mips32_1_sequence_item::type_id::create("item_e");
+            start_item(item);
+            item.op      = MIPS_OP_LOAD_IMEM;
+            item.address = addr;
+            item.data    = program_mem[i];
+            finish_item(item);
+            addr = addr + 4;
+        end
+
+        item = mips32_1_sequence_item::type_id::create("run_e");
+        start_item(item);
+        item.op         = MIPS_OP_RUN;
+        item.run_cycles = program_mem.size() * 4 + EXC_NOPS * 4 + 40;
+        finish_item(item);
+
+        //=================================================================
+        // Program F — External interrupt dispatch test
+        //=================================================================
+        // Assert HW0, run enough cycles for EX-stage exception arbitration,
+        // then deassert interrupts.
+        program_mem.delete();
+        program_mem.push_back(32'h0000_0000);
+        program_mem.push_back(32'h0000_0000);
+        program_mem.push_back(32'h0000_0000);
+
+        addr = BASE_ADDR;
+        foreach (program_mem[i]) begin
+            item = mips32_1_sequence_item::type_id::create("item_f");
+            start_item(item);
+            item.op      = MIPS_OP_LOAD_IMEM;
+            item.address = addr;
+            item.data    = program_mem[i];
+            finish_item(item);
+            addr = addr + 4;
+        end
+
+        item = mips32_1_sequence_item::type_id::create("set_irq_hi");
+        start_item(item);
+        item.op     = MIPS_OP_SET_IRQ;
+        item.hw_irq = 6'b000001;
+        finish_item(item);
+
+        item = mips32_1_sequence_item::type_id::create("run_f");
+        start_item(item);
+        item.op         = MIPS_OP_RUN;
+        item.run_cycles = program_mem.size() * 4 + EXC_NOPS * 4 + 40;
+        finish_item(item);
+
+        item = mips32_1_sequence_item::type_id::create("set_irq_lo");
+        start_item(item);
+        item.op     = MIPS_OP_SET_IRQ;
+        item.hw_irq = 6'b000000;
         finish_item(item);
     end
     endtask : body

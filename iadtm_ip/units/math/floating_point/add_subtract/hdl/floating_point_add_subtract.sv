@@ -327,7 +327,7 @@ module floating_point_add_subtract
         // Right-shift sum by 1 and increment exponent
         if (sum_co && !eff_sub) begin
             // Include the carry bit as the implicit 1
-            man_result  = {sum_co, mantissa_sum[25:24], mantissa_sum[22:2]}; // [22:0]
+            man_result  = {sum_co, mantissa_sum[25:24], mantissa_sum[22:3]}; // [22:0]
             exp_result  = {1'b0, exp_large} + 9'd1;
         end else begin
             // Normalised: use sum_norm[24:2] as the 23-bit mantissa fraction

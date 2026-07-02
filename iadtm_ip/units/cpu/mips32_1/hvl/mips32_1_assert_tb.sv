@@ -1,0 +1,237 @@
+//---------------------------------------------------------------------------------------
+// Licensing:    It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed
+//               under Creative Commons Attribution 4.0 International.
+// Company:      It's All Digital To Me
+// Engineer:     Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
+// Module Name:  mips32_1_assert_tb
+// Description:  Assertion-oriented directed smoke testbench for environments
+//               without SV verification randomization/constraint features.
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ns
+`default_nettype wire
+
+module mips32_1_assert_tb;
+    import coprocessor_0_hdl_pkg::*;
+
+    localparam int A = 32;
+    localparam int D = 32;
+
+    logic         i_clk;
+    logic         i_rstn;
+
+    logic         i_HSEL;
+    logic         i_HWRITE;
+    logic [  1:0] i_HTRANS;
+    logic [  2:0] i_HSIZE;
+    logic [  3:0] i_HPROT;
+    logic [A-1:0] i_HADDR;
+    logic [D-1:0] i_HWDATA;
+    logic [D-1:0] i_HRDATA;
+    logic         i_HREADY;
+
+    logic         d_HSEL;
+    logic         d_HWRITE;
+    logic [  1:0] d_HTRANS;
+    logic [  2:0] d_HSIZE;
+    logic [  3:0] d_HPROT;
+    logic [A-1:0] d_HADDR;
+    logic [D-1:0] d_HWDATA;
+    logic [D-1:0] d_HRDATA;
+    logic         d_HREADY;
+
+    logic [  5:0] hw_irq;
+    int           fail_count;
+    logic [4:0]   f_exc_code;
+    logic [A-1:0] f_exc_epc;
+    logic         f_exc_bd;
+    logic         f_exc_bad_vaddr_we;
+    logic [A-1:0] f_exc_bad_vaddr;
+    logic         f_exc_tlb_refill;
+
+    // 100 MHz equivalent clock.
+    initial i_clk = 1'b0;
+    always #5ns i_clk = ~i_clk;
+
+    task automatic clear_exl;
+    begin
+        force u_dut.eret_req      = 1'b1;
+        @(posedge i_clk);
+        #1step;
+        force u_dut.eret_req      = 1'b0;
+        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b0) begin
+            $display("[mips32_1_assert_tb] FAIL: EXL clear after ERET");
+            fail_count++;
+        end
+    end
+    endtask
+
+    task automatic inject_exception_check(
+        input string      name,
+        input logic [4:0] code,
+        input logic       badv_we,
+        input logic [A-1:0] badv,
+        input logic       tlb_refill
+    );
+        logic [A-1:0] epc;
+        int           case_fail_start;
+    begin
+        epc = 32'h8000_1000 + {27'h0, code};
+        case_fail_start = fail_count;
+
+        clear_exl();
+
+        f_exc_code         = code;
+        f_exc_epc          = epc;
+        f_exc_bd           = 1'b0;
+        f_exc_bad_vaddr_we = badv_we;
+        f_exc_bad_vaddr    = badv;
+        f_exc_tlb_refill   = tlb_refill;
+
+        force u_dut.exc_code         = f_exc_code;
+        force u_dut.exc_epc          = f_exc_epc;
+        force u_dut.exc_bd           = f_exc_bd;
+        force u_dut.exc_bad_vaddr_we = f_exc_bad_vaddr_we;
+        force u_dut.exc_bad_vaddr    = f_exc_bad_vaddr;
+        force u_dut.exc_tlb_refill   = f_exc_tlb_refill;
+        force u_dut.exception_req    = 1'b1;
+
+        @(posedge i_clk);
+        #1step;
+
+        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: %s EXL not set", name);
+            fail_count++;
+        end
+        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== code) begin
+            $display("[mips32_1_assert_tb] FAIL: %s ExcCode mismatch (got %0d exp %0d)",
+                     name,
+                     u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB],
+                     code);
+            fail_count++;
+        end
+        if (u_dut.u_coprocessor_0.r_cp0.r_epc !== epc) begin
+            $display("[mips32_1_assert_tb] FAIL: %s EPC mismatch (got 0x%08x exp 0x%08x)",
+                     name,
+                     u_dut.u_coprocessor_0.r_cp0.r_epc,
+                     epc);
+            fail_count++;
+        end
+        if (badv_we && (u_dut.u_coprocessor_0.r_cp0.r_badvaddr !== badv)) begin
+            $display("[mips32_1_assert_tb] FAIL: %s BadVAddr mismatch (got 0x%08x exp 0x%08x)",
+                     name,
+                     u_dut.u_coprocessor_0.r_cp0.r_badvaddr,
+                     badv);
+            fail_count++;
+        end
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: %s", name);
+
+        force u_dut.exception_req    = 1'b0;
+        release u_dut.exc_tlb_refill;
+        release u_dut.exc_bad_vaddr;
+        release u_dut.exc_bad_vaddr_we;
+        release u_dut.exc_bd;
+        release u_dut.exc_epc;
+        release u_dut.exc_code;
+
+        @(posedge i_clk);
+    end
+    endtask
+
+    // Directed, deterministic stimulus only.
+    initial begin
+        fail_count = 0;
+        i_rstn   = 1'b0;
+        i_HRDATA = 32'h0000_0000; // NOP stream on instruction bus
+        i_HREADY = 1'b1;
+        d_HRDATA = 32'h0000_0000;
+        d_HREADY = 1'b1;
+        hw_irq   = 6'b0;
+
+        repeat (20) @(posedge i_clk);
+        @(negedge i_clk);
+        i_rstn = 1'b1;
+
+        // Quiesce background control so only directed exception pulses drive CP0.
+        force u_dut.exception_req = 1'b0;
+        force u_dut.eret_req      = 1'b0;
+        repeat (2) @(posedge i_clk);
+
+        // Directed per-exception checks (no randomization/constraints).
+        inject_exception_check("INT",  CP0_EXC_INT,  1'b0, 32'h0000_0000, 1'b0);
+        inject_exception_check("TLBL", CP0_EXC_TLBL, 1'b1, 32'h1000_0000, 1'b1);
+        inject_exception_check("TLBS", CP0_EXC_TLBS, 1'b1, 32'h1000_0004, 1'b1);
+        inject_exception_check("MOD",  CP0_EXC_MOD,  1'b1, 32'h1000_0008, 1'b0);
+        inject_exception_check("ADEL", CP0_EXC_ADEL, 1'b1, 32'h8000_0001, 1'b0);
+        inject_exception_check("ADES", CP0_EXC_ADES, 1'b1, 32'h8000_0002, 1'b0);
+        inject_exception_check("SYS",  CP0_EXC_SYS,  1'b0, 32'h0000_0000, 1'b0);
+        inject_exception_check("BP",   CP0_EXC_BP,   1'b0, 32'h0000_0000, 1'b0);
+        inject_exception_check("RI",   CP0_EXC_RI,   1'b0, 32'h0000_0000, 1'b0);
+        inject_exception_check("OV",   CP0_EXC_OV,   1'b0, 32'h0000_0000, 1'b0);
+        inject_exception_check("TRAP", CP0_EXC_TRAP, 1'b0, 32'h0000_0000, 1'b0);
+        inject_exception_check("FPE",  CP0_EXC_FPE,  1'b0, 32'h0000_0000, 1'b0);
+
+        if (fail_count == 0) begin
+            $display("[mips32_1_assert_tb] PASS: all directed exception checks completed");
+            release u_dut.eret_req;
+            release u_dut.exception_req;
+            $finish;
+        end else begin
+            release u_dut.eret_req;
+            release u_dut.exception_req;
+            $fatal(1, "[mips32_1_assert_tb] FAIL: %0d directed exception checks failed", fail_count);
+        end
+    end
+
+    // Simple protocol sanity checks for driven AHB outputs.
+    always_ff @(posedge i_clk) begin
+        if (i_rstn) begin
+            if (i_HSEL) begin
+                assert (^i_HADDR !== 1'bx)
+                    else $fatal(1, "i_HADDR contains X while i_HSEL=1");
+                assert (^i_HTRANS !== 1'bx)
+                    else $fatal(1, "i_HTRANS contains X while i_HSEL=1");
+            end
+            if (d_HSEL) begin
+                assert (^d_HADDR !== 1'bx)
+                    else $fatal(1, "d_HADDR contains X while d_HSEL=1");
+                assert (^d_HTRANS !== 1'bx)
+                    else $fatal(1, "d_HTRANS contains X while d_HSEL=1");
+            end
+        end
+    end
+
+    mips32_1 #(
+        .A ( A ),
+        .D ( D )
+    ) u_dut (
+        .i_clk    ( i_clk ),
+        .i_rstn   ( i_rstn ),
+
+        .i_HSEL   ( i_HSEL ),
+        .i_HWRITE ( i_HWRITE ),
+        .i_HTRANS ( i_HTRANS ),
+        .i_HSIZE  ( i_HSIZE ),
+        .i_HPROT  ( i_HPROT ),
+        .i_HADDR  ( i_HADDR ),
+        .i_HWDATA ( i_HWDATA ),
+        .i_HRDATA ( i_HRDATA ),
+        .i_HREADY ( i_HREADY ),
+
+        .d_HSEL   ( d_HSEL ),
+        .d_HWRITE ( d_HWRITE ),
+        .d_HTRANS ( d_HTRANS ),
+        .d_HSIZE  ( d_HSIZE ),
+        .d_HPROT  ( d_HPROT ),
+        .d_HADDR  ( d_HADDR ),
+        .d_HWDATA ( d_HWDATA ),
+        .d_HRDATA ( d_HRDATA ),
+        .d_HREADY ( d_HREADY ),
+
+        .hw_irq   ( hw_irq )
+    );
+
+endmodule : mips32_1_assert_tb
+
+`default_nettype wire

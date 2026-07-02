@@ -33,6 +33,9 @@ VERILOG_INCLUDE := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 TB_NAME := mips32_1_tb
+ASSERT_TB_NAME := mips32_1_assert_tb
+ASSERT_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(ASSERT_TB_NAME).sv
+QUESTA_ASSERT_TB_FILE := $(call to_win,$(ASSERT_TB_FILE))
 VERILATOR_OUT_DIR := obj_dir
 VERILATOR_BIN_OUT := $(VERILATOR_OUT_DIR)/V$(TB_NAME)
 VERILATOR_INC_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
@@ -81,6 +84,14 @@ verilator_all: verilator_compile_for_simulation
 		echo "[verilator] INFO: run skipped (no --binary support in this Verilator version)"; \
 	fi
 
+# Focused lint target for CPU RTL only; avoids unrelated HVL package parsing.
+verilator_core_lint:
+	@if [ -z "$(VERILATOR_BIN)" ]; then \
+		echo "[verilator] ERROR: verilator not found in PATH" 1>&2; \
+		exit 1; \
+	fi
+	$(VERILATOR_BIN) --sv --lint-only --top-module $(TOP_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(VERILATOR_INC_FLAGS) $(VERILOG_HDL_FILES)
+
 # Compile MIPS Code
 compile_c_code:
 	$(MAKE) -C sw all
@@ -94,6 +105,28 @@ program.hex: compile_c_code
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
+# Questa assertion smoke (no constrained-random / no covergroups / no UVM)
+questa_assert_smoke: .questa.comp_sv.timestamp
+	@if [ "$(QUESTA_AVAILABLE)" = "0" ]; then \
+		echo "[questa] ERROR: QuestaSim not found. Set QUESTA_HOME to a valid install root." 1>&2; \
+		exit 1; \
+	fi
+	$(VLOG) \
+		-64 \
+		-sv \
+		-suppress 12110 \
+		$(QUESTA_ASSERT_TB_FILE)
+	set -o pipefail; \
+	$(VSIM) \
+		-work $(IP_NAME)_$(UNIT_NAME)_work \
+		-c \
+		-title "$(IP_NAME)_$(ASSERT_TB_NAME)" \
+		-do "run -all; quit -f" \
+		-voptargs=+acc \
+		-t ns \
+		$(ASSERT_TB_NAME) \
+		| tee $(IP_NAME)_$(ASSERT_TB_NAME)_vsim.log
+
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex xilinx_all questa_all verilator_compile_for_simulation verilator_all synthesize_design
+.PHONY: clean compile_c_code program.hex xilinx_all questa_all questa_assert_smoke verilator_compile_for_simulation verilator_all verilator_core_lint synthesize_design

@@ -23,6 +23,7 @@ interface mips32_1_interface
     // Global
     //-------------------------------------------------------------------------
     logic         i_rstn;                 // Active-Low Reset
+    logic [  5:0] hw_irq;                 // Hardware interrupt inputs to DUT
 
     //-------------------------------------------------------------------------
     // AHB-Lite instruction Interface (CPU is master, TB is slave)
