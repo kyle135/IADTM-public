@@ -66,6 +66,7 @@ module data_memory
     //-----------------------------------------------------------------------------------
     localparam logic [1:0] HTRANS_IDLE   = 2'b00;
     localparam logic [1:0] HTRANS_NONSEQ = 2'b10;
+    localparam logic [1:0] HTRANS_SEQ    = 2'b11;
 
     //-----------------------------------------------------------------------------------
     // FSM States — AHB-Lite 2-phase protocol
@@ -93,6 +94,11 @@ module data_memory
     logic [D-1:0] reg_data_r;          // Latched register value for LWL/LWR merge
     logic         is_write_r;          // Latched write indicator
 
+    // Burst-tracking state for contiguous aligned word traffic.
+    logic         burst_active_r;
+    logic [A-3:0] burst_next_addr_r;
+    logic         burst_is_write_r;
+
     //-----------------------------------------------------------------------------------
     // LL/SC linked-address register
     //-----------------------------------------------------------------------------------
@@ -108,6 +114,8 @@ module data_memory
     logic         is_active_c;         // A real load or store is requested
     logic         sc_fail_c;           // SC will fail (no valid link or address mismatch)
     logic         suppress_store_c;    // Suppress AHB store (SC fail or align fault)
+    logic         word_burst_candidate_c; // Operation can participate in linear bursts
+    logic         seq_transfer_c;      // Current address phase should be SEQ
 
     //-----------------------------------------------------------------------------------
     // Determine HSIZE and check alignment based on opcode
@@ -158,6 +166,14 @@ module data_memory
 
     assign is_active_c      = memory_read | memory_write;
     assign suppress_store_c = (memory_write & sc_fail_c) | align_fault_c;
+    assign word_burst_candidate_c = (memory_op_code == LW_OP) ||
+                                    (memory_op_code == SW_OP) ||
+                                    (memory_op_code == LWC1)  ||
+                                    (memory_op_code == SWC1);
+    assign seq_transfer_c = burst_active_r && word_burst_candidate_c &&
+                            (memory_address[1:0] == 2'b00) &&
+                            (memory_write == burst_is_write_r) &&
+                            (memory_address[A-1:2] == burst_next_addr_r);
 
     //-----------------------------------------------------------------------------------
     // Byte-lane steering for store operations (little-endian)
@@ -278,7 +294,7 @@ module data_memory
             S_IDLE: begin
                 if (is_active_c & ~suppress_store_c) begin
                     HSEL   = 1'b1;
-                    HTRANS = HTRANS_NONSEQ;
+                    HTRANS = seq_transfer_c ? HTRANS_SEQ : HTRANS_NONSEQ;
                     HWRITE = memory_write;
                     HSIZE  = hsize_c;
                     HADDR  = memory_address;
@@ -366,6 +382,34 @@ module data_memory
             endcase
         end
     end : p_load_extract
+
+    //-----------------------------------------------------------------------------------
+    // Simple sequential burst tracking
+    //-----------------------------------------------------------------------------------
+    // A completed aligned full-word LW/SW/LWC1/SWC1 advertises the next address as
+    // a potential continuation beat. The subsequent matching transfer is emitted as SEQ.
+    // Any non-participating access, suppressed request, or idle cycle terminates the burst.
+    always_ff @(posedge i_clk or negedge i_rstn) begin : p_burst_track
+        if (~i_rstn) begin
+            burst_active_r    <= 1'b0;
+            burst_next_addr_r <= {(A-2){1'b0}};
+            burst_is_write_r  <= 1'b0;
+        end
+        else if (state_r == S_DATA && HREADY) begin
+            if (((op_r == LW_OP) || (op_r == SW_OP) || (op_r == LWC1) || (op_r == SWC1)) &&
+                (addr_r[1:0] == 2'b00)) begin
+                burst_active_r    <= 1'b1;
+                burst_next_addr_r <= addr_r[A-1:2] + 1'b1;
+                burst_is_write_r  <= is_write_r;
+            end
+            else begin
+                burst_active_r <= 1'b0;
+            end
+        end
+        else if (state_r == S_IDLE && (!is_active_c || suppress_store_c)) begin
+            burst_active_r <= 1'b0;
+        end
+    end : p_burst_track
 
     //-----------------------------------------------------------------------------------
     // LL/SC linked-address tracking
