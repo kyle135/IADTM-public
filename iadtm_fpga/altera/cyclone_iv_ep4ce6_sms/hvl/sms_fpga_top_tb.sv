@@ -86,6 +86,78 @@ module sms_fpga_top_tb;
 
     always #10 clk = ~clk;
 
+    // Shared flag: FRAME_CAPTURE sets this when all frames are written
+    bit g_frames_done = 1'b0;
+
+    //-----------------------------------------------------------------------------------
+    // VGA frame capture BFM
+    //   Activated by +cap_frames=N  (0 = disabled, default)
+    //   Output directory:  +frame_dir=path  (default sw/out)
+    //   PPM files: {frame_dir}/sms_frame_0.ppm ... sms_frame_N-1.ppm
+    //-----------------------------------------------------------------------------------
+    initial begin : FRAME_CAPTURE
+        integer      fd;
+        integer      max_frames;
+        integer      frame_cnt;
+        integer      px_written;
+        string       frame_dir;
+        string       fname;
+        logic        prev_vsync;
+
+        max_frames = 0;
+        void'($value$plusargs("cap_frames=%0d", max_frames));
+        frame_dir  = "sw/out";
+        void'($value$plusargs("frame_dir=%s", frame_dir));
+
+        if (max_frames > 0) begin
+            fd         = 0;
+            frame_cnt  = 0;
+            px_written = 0;
+            prev_vsync = 1'b1;
+
+            @(posedge rstn);
+
+            forever begin
+                @(posedge clk);
+
+                // Rising edge of vsync (active-low, so rise = end of sync pulse)
+                // → start accumulating a new frame
+                if (vga_vsync === 1'b1 && prev_vsync === 1'b0 && frame_cnt < max_frames) begin
+                    fname = $sformatf("%s/sms_frame_%0d.ppm", frame_dir, frame_cnt);
+                    fd = $fopen(fname, "w");
+                    if (fd == 0) $fatal(1, "FRAME_CAPTURE: cannot open %0s", fname);
+                    $fwrite(fd, "P3\n640 480\n255\n");
+                    px_written = 0;
+                end
+
+                // Active pixel: write R G B to PPM
+                if (dut.w_active_video === 1'b1 && fd != 0) begin
+                    $fwrite(fd, "%0d %0d %0d ",
+                            (vga_r === 1'b1) ? 8'd255 : 8'd0,
+                            (vga_g === 1'b1) ? 8'd255 : 8'd0,
+                            (vga_b === 1'b1) ? 8'd255 : 8'd0);
+                    px_written = px_written + 1;
+                    if (px_written % 640 == 0) $fwrite(fd, "\n");
+                end
+
+                // Falling edge of vsync → frame data done, close file
+                if (vga_vsync === 1'b0 && prev_vsync === 1'b1 && fd != 0) begin
+                    $fclose(fd);
+                    fd = 0;
+                    $display("INFO: wrote %s (%0d px)", fname, px_written);
+                    frame_cnt = frame_cnt + 1;
+                    if (frame_cnt >= max_frames) break;
+                end
+
+                prev_vsync = vga_vsync;
+            end
+
+            $display("INFO: FRAME_CAPTURE done (%0d frames)", frame_cnt);
+            g_frames_done = 1'b1;
+            $finish;
+        end
+    end : FRAME_CAPTURE
+
     initial begin : VCD_SETUP
         vcd_enable = $test$plusargs("vcd");
         if ($value$plusargs("vcdfile=%s", vcd_path))
@@ -136,6 +208,8 @@ module sms_fpga_top_tb;
 
         for (cyc = 0; cyc < sim_cycles; cyc = cyc + 1) begin
             @(posedge clk);
+
+            if (g_frames_done) break;  // frame capture completed
 
             if (vga_hsync != prev_hsync) begin
                 hsync_edges = hsync_edges + 1;
