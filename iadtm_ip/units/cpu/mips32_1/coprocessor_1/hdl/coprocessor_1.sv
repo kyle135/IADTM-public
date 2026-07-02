@@ -109,8 +109,8 @@
 //   1. COP1 unusable trap: assert exception when cp1_usable=0 (CP0 Status.CU1).
 //   2. [DONE] FP arithmetic pipeline: ADD.S/SUB.S/MUL.S/DIV.S/C.cond.S.
 //   3. [DONE] CVT.W.S, CVT.S.W, ABS.S, NEG.S, MOV.S, SQRT.S (this commit).
-//   4. LWC1/SWC1: load/store FPR via data_memory — needs FPR write from MEM.
-//   5. BC1T/BC1F: branch on cp1_fcc[cc] in the RD-stage branch decoder.
+//   4. [DONE] LWC1/SWC1: load/store FPR via data_memory.
+//   5. [DONE] BC1T/BC1F: branch on cp1_fcc[cc] in RD-stage branch decoder.
 //   6. Full IEEE 754 rounding: guard/round/sticky in floating_point sub-units
 //      and round-to-nearest-even / etc. in fp_sqrt and CVT.W.S.
 //   7. Exception propagation: cp1_fp_except → CP0.Cause.FPE → exception PC.
@@ -160,7 +160,7 @@ module coprocessor_1
     input  wire [O-1:0]  cp1_fp_fd,          // Dest FPR fd (instr[10:6]); unused for C.cond.S
     input  wire [2:0]    cp1_fp_cc,          // Condition code index (C.cond.S instr[10:8])
     input  wire [3:0]    cp1_fp_cond,        // Condition type (C.cond.S func[3:0])
-    output wire [7:0]    cp1_fcc,            // FCC[7:0] for BC1T/BC1F (future branch decode)
+    output wire [7:0]    cp1_fcc,            // FCC[7:0] consumed by BC1T/BC1F branch decode
     output wire          cp1_fp_except       // Enabled FP exception raised → CP0.Cause.FPE (future)
 );
 

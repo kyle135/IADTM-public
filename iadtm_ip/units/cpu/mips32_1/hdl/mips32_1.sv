@@ -122,7 +122,7 @@
 //     to CP0 Cause/BadVAddr/EPC and redirect PC to TLB refill vector.
 //   · TLBR / TLBP instructions in CP0.
 //   · [DONE] CP1 FP arithmetic pipeline (ADD.S/SUB.S/MUL.S/DIV.S/C.cond.S).
-//   · CP1 LWC1/SWC1 load-store path; BC1T/BC1F branch on cp1_fcc[cc].
+//   · [DONE] CP1 LWC1/SWC1 load-store path and BC1T/BC1F branch decode.
 //   · cp1_fp_except → CP0.Cause.FPE exception dispatch.
 //   · Load-use stall for MFC0/MFC1 (currently relies on software NOP padding).
 //   · Privileged-mode gating via CP0 Status (KSU, CU0/CU1 bits).
@@ -304,6 +304,8 @@ module mips32_1
     reg  [O-1:0]  ex_cp1_adr;           // EX: FPR address — 5 bits
     reg  [D-1:0]  ex_cp1_wdata;         // EX: FPR write data
     reg           ex_cp1_mfc;           // EX: MFC1/MFHC1 — drives WB mux select
+    reg           ex_cp1_lwc1;          // EX: LWC1 in flight (memory -> CP1 low half)
+    reg           ex_cp1_swc1;          // EX: SWC1 in flight (CP1 low half -> memory)
 
     reg           ex_cp1_ctrl_we;       // EX: CP1 ctrl reg write enable (CTC1)
     reg  [O-1:0]  ex_cp1_ctrl_adr;      // EX: CP1 ctrl reg address — 5 bits
@@ -328,7 +330,7 @@ module mips32_1
     wire         cp1_ready;             // CP1 result ready
     wire         cp1_usable;            // CP1 available (Status.CU1)
     wire [D-1:0] cp1_ctrl_rdata;        // CP1 ctrl reg read data → WB mux
-    wire [7:0]   cp1_fcc;               // FCC[7:0] for BC1T/BC1F (future)
+    wire [7:0]   cp1_fcc;               // FCC[7:0] consumed by BC1T/BC1F branch decode
     wire         cp1_fp_except;         // Enabled FP exception → CP0.Cause.FPE (future)
     wire         wb_from_cp0;           // WB mux: source is CP0
     wire         wb_from_cp1;           // WB mux: source is CP1 (FPR or ctrl)
@@ -435,19 +437,9 @@ module mips32_1
     // REGIMM (op=6'b000001) encodes multiple branch variants in the rt field [20:16]:
     //   rt[0]=0 → BLTZ/BLTZL/BLTZAL/BLTZALL  (branch if rs <  0)
     //   rt[0]=1 → BGEZ/BGEZL/BGEZAL/BGEZALL  (branch if rs >= 0)
+    // COP1 BC1T/BC1F (op=010001, rs=01000, bit17=0):
+    //   bit16 selects T/F, bits[20:18] select FCC[cc].
     logic rd_branch_zero;
-
-    always_comb begin
-        case (rd_instruction[31:26])
-            BEQ,  BEQL:  rd_branch_zero = (fwd_a_dat == fwd_b_dat);
-            BNE,  BNEL:  rd_branch_zero = (fwd_a_dat != fwd_b_dat);
-            BLEZ, BLEZL: rd_branch_zero = ($signed(fwd_a_dat) <= 0);
-            BGTZ, BGTZL: rd_branch_zero = ($signed(fwd_a_dat) >  0);
-            REGIMM:      rd_branch_zero = rd_instruction[16] ? ($signed(fwd_a_dat) >= 0)
-                                                              : ($signed(fwd_a_dat) <  0);
-            default:     rd_branch_zero = 1'b0;
-        endcase
-    end
 
     // ── RD-stage memory decode ─────────────────────────────────────────────────────────
     // Opcode of the instruction currently in the RD stage.
@@ -466,6 +458,26 @@ module mips32_1
     // ex_cp1_hi_read / ex_cp1_hi_we in EX.
     wire rd_is_mfhc1     = rd_is_cop1 && (rd_cop_rs == 5'b00011);
     wire rd_is_mthc1     = rd_is_cop1 && (rd_cop_rs == 5'b00111);
+    wire rd_is_bc1       = rd_is_cop1 && (rd_cop_rs == 5'b01000) && (rd_instruction[17] == 1'b0);
+    wire rd_bc1_tf       = rd_instruction[16];
+    wire [2:0] rd_bc1_cc = rd_instruction[20:18];
+    wire rd_branch_any   = rd_branch || rd_is_bc1;
+
+    always_comb begin
+        if (rd_is_bc1)
+            rd_branch_zero = rd_bc1_tf ? cp1_fcc[rd_bc1_cc] : ~cp1_fcc[rd_bc1_cc];
+        else begin
+            case (rd_instruction[31:26])
+                BEQ,  BEQL:  rd_branch_zero = (fwd_a_dat == fwd_b_dat);
+                BNE,  BNEL:  rd_branch_zero = (fwd_a_dat != fwd_b_dat);
+                BLEZ, BLEZL: rd_branch_zero = ($signed(fwd_a_dat) <= 0);
+                BGTZ, BGTZL: rd_branch_zero = ($signed(fwd_a_dat) >  0);
+                REGIMM:      rd_branch_zero = rd_instruction[16] ? ($signed(fwd_a_dat) >= 0)
+                                                                  : ($signed(fwd_a_dat) <  0);
+                default:     rd_branch_zero = 1'b0;
+            endcase
+        end
+    end
 
     // ── CP0/CP1 address-field extraction ───────────────────────────────────────────────
     // CP0 uses the 8-bit MIPS32r2 {rd, sel} composite — Release 2 reclaimed bits [2:0]
@@ -482,6 +494,8 @@ module mips32_1
 
     wire rd_is_cfc1 = rd_is_cop1 && (rd_cop_rs == 5'b00010);  // CFC1: read CP1 ctrl reg → GPR
     wire rd_is_ctc1 = rd_is_cop1 && (rd_cop_rs == 5'b00110);  // CTC1: write GPR → CP1 ctrl reg
+    wire rd_is_lwc1 = rd_instruction_valid && (rd_op == LWC1);
+    wire rd_is_swc1 = rd_instruction_valid && (rd_op == SWC1);
 
     // CO-format COP1: source-format is encoded in rs.
     //   rs=5'b10000 = fmt S (single)  — ADD/SUB/MUL/DIV/SQRT/ABS/NEG/MOV/CVT.W.S, C.cond.S
@@ -625,7 +639,8 @@ module mips32_1
                     if ((rd_cop_rs == 5'b00000) || (rd_cop_rs == 5'b00100)
                         || (rd_cop_rs == 5'b00011) || (rd_cop_rs == 5'b00111)
                         || (rd_cop_rs == 5'b00010) || (rd_cop_rs == 5'b00110)
-                        || (rd_cop_rs == 5'b10000) || (rd_cop_rs == 5'b10100)) begin
+                        || (rd_cop_rs == 5'b10000) || (rd_cop_rs == 5'b10100)
+                        || ((rd_cop_rs == 5'b01000) && (rd_instruction[17] == 1'b0))) begin
                         rd_is_reserved_instr = 1'b0;
                     end else begin
                         rd_is_reserved_instr = 1'b1;
@@ -660,13 +675,15 @@ module mips32_1
         (rd_op == LB_OP)  || (rd_op == LBU_OP) ||
         (rd_op == LH_OP)  || (rd_op == LHU_OP) ||
         (rd_op == LW_OP)  || (rd_op == LWL_OP) ||
-        (rd_op == LWR_OP) || (rd_op == LL_OP));
+        (rd_op == LWR_OP) || (rd_op == LL_OP)  ||
+        (rd_op == LWC1));
 
     // Store decode: I-type opcodes that initiate a data-memory write.
     wire rd_mem_write = rd_instruction_valid && (
         (rd_op == SB_OP)  || (rd_op == SH_OP)  ||
         (rd_op == SW_OP)  || (rd_op == SWL_OP) ||
-        (rd_op == SWR_OP) || (rd_op == SC_OP));
+        (rd_op == SWR_OP) || (rd_op == SC_OP)  ||
+        (rd_op == SWC1));
 
     // Effective address: GPR[rs] + sign_extend(offset[15:0]).
     // Uses forwarded operand A so a load/store immediately after a producing instruction
@@ -706,6 +723,8 @@ module mips32_1
             ex_cp1_adr        <= {O{1'b0}};       // 5-bit fs field — unchanged
             ex_cp1_wdata      <= {D{1'b0}};
             ex_cp1_mfc        <= 1'b0;
+            ex_cp1_lwc1       <= 1'b0;
+            ex_cp1_swc1       <= 1'b0;
 
             ex_cp1_ctrl_we    <= 1'b0;
             ex_cp1_ctrl_adr   <= {O{1'b0}};       // 5-bit fs field — unchanged
@@ -750,9 +769,11 @@ module mips32_1
             ex_cp1_we         <= rd_is_mtc1;
             ex_cp1_hi_we      <= rd_is_mthc1;
             ex_cp1_hi_read    <= rd_is_mfhc1;
-            ex_cp1_adr        <= rd_cp1_adr;        // 5-bit fs field
+            ex_cp1_adr        <= (rd_is_lwc1 || rd_is_swc1) ? rd_instruction[20:16] : rd_cp1_adr;
             ex_cp1_wdata      <= fwd_b_dat;
             ex_cp1_mfc        <= rd_is_mfc1 || rd_is_mfhc1;
+            ex_cp1_lwc1       <= rd_is_lwc1;
+            ex_cp1_swc1       <= rd_is_swc1;
 
             ex_cp1_ctrl_we    <= rd_is_ctc1;
             ex_cp1_ctrl_adr   <= rd_cp1_adr;        // 5-bit fs field
@@ -792,7 +813,7 @@ module mips32_1
     // ── Memory interface connections ────────────────────────────────────────────────────
     assign memory_op_code    = ex_mem_op_code;
     assign memory_address    = ex_mem_address;    // virtual — fed to u_dmmu
-    assign memory_write_data = ex_mem_write_data;
+    assign memory_write_data = (ex_cp1_swc1 && ex_mem_write) ? cp1_rdata : ex_mem_write_data;
     assign memory_reg_data   = ex_mem_reg_data;
     assign memory_read       = ex_mem_read;
     assign memory_write      = ex_mem_write;
@@ -810,7 +831,7 @@ module mips32_1
     // the pipeline regs on the NEXT edge, but this cycle's writeback decision is made
     // combinationally from the values they still hold — so we explicitly gate them
     // here to prevent (e.g.) an AdEL on a load from latching garbage into the GPR.
-    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | ex_mem_read | ex_c_val) && !exception_taken;
+    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | (ex_mem_read && !ex_cp1_lwc1) | ex_c_val) && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
     //   LH/LHU  → {{16{sign/0}}, half}  in [15:0] regardless of halfword address
@@ -839,7 +860,7 @@ module mips32_1
             delay_slot_active      <= 1'b0;
             delay_slot_will_branch <= 1'b0;
         end
-        else if (((rd_branch && rd_branch_zero) || rd_jump) && !delay_slot_active) begin
+        else if (((rd_branch_any && rd_branch_zero) || rd_jump) && !delay_slot_active) begin
             // Branch/jump is taken and we're not already in a delay slot
             delay_slot_active      <= 1'b1;
             delay_slot_will_branch <= 1'b1;
@@ -849,7 +870,7 @@ module mips32_1
             delay_slot_active      <= 1'b0;
             // Keep delay_slot_will_branch=1 to flush next cycle
         end
-        else if (!rd_branch && !rd_jump) begin
+        else if (!rd_branch_any && !rd_jump) begin
             // Clear the branch flag once we're past the delay slot
             delay_slot_will_branch <= 1'b0;
         end
@@ -983,7 +1004,7 @@ module mips32_1
         .instruction         ( rd_instruction      ), // [I][A] RD-stage instruction (branch offset / jump target)
         .zero                ( rd_branch_zero      ), // [I][1] RD-stage branch-taken condition
         .jump                ( rd_jump             ), // [I][1] jump instruction Flag
-        .branch              ( rd_branch           ), // [I][1] branch instruction Flag
+        .branch              ( rd_branch_any       ), // [I][1] branch instruction Flag (incl. BC1T/BC1F)
         .delay_slot_active   ( delay_slot_active   ), // [I][1] Delay slot instruction is in RD stage
         .jump_target         ( fwd_a_dat           ), // [I][A] Register-based jump target (JR/JALR: GPR[rs])
         .stall               ( if_pc_hold          ), // [I][1] Hold PC while fetch in-flight or stalled
@@ -1251,6 +1272,11 @@ module mips32_1
         .tlb_entry_lo        ( tlb_entry_lo        ), // [O][32] CP0.EntryLo: PFN + V/D/G
         .tlb_asid            ( tlb_asid            ));// [O][6]  Current ASID (CP0.EntryHi[11:6])
 
+    wire         cp1_lwc1_we    = ex_cp1_lwc1 && ex_mem_read && !memory_stall && !exception_taken;
+    wire         cp1_core_en    = ex_cp1_en || ex_cp1_lwc1;
+    wire         cp1_core_we    = ex_cp1_we || cp1_lwc1_we;
+    wire [D-1:0] cp1_core_wdata = cp1_lwc1_we ? memory_read_data : ex_cp1_wdata;
+
     coprocessor_1
     #(  //--------------------------------------------//---------------------------------
         // Parameters                                 // Description(s)
@@ -1266,12 +1292,12 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // FPR Interface (MFC1 / MTC1)                // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .cp1_en              ( ex_cp1_en           ), // [I][1] CP1 instruction enable
-        .cp1_we              ( ex_cp1_we           ), // [I][1] FPR low-half write enable (MTC1)
+        .cp1_en              ( cp1_core_en         ), // [I][1] CP1 enable (COP1 + LWC1 writeback)
+        .cp1_we              ( cp1_core_we         ), // [I][1] FPR low-half write enable (MTC1/LWC1)
         .cp1_hi_we           ( ex_cp1_hi_we        ), // [I][1] FPR upper-half write enable (MTHC1)
         .cp1_hi_read         ( ex_cp1_hi_read      ), // [I][1] FPR upper-half read select (MFHC1)
         .cp1_addr            ( ex_cp1_adr          ), // [I][O] FPR address: instr[15:11] (fs)
-        .cp1_wdata           ( ex_cp1_wdata        ), // [I][D] FPR write data (GPR[rt] forwarded)
+        .cp1_wdata           ( cp1_core_wdata      ), // [I][D] FPR write data (GPR[rt] or memory)
         .cp1_rdata           ( cp1_rdata           ), // [O][D] FPR read data → write-back mux (MFC1)
         .cp1_ready           ( cp1_ready           ), // [O][1] CP1 result ready
         .cp1_usable          ( cp1_usable          ), // [O][1] CP1 available (Status.CU1)

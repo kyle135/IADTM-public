@@ -151,8 +151,8 @@ arbiters and a decoder. **Exception Phase 2+ status**: external interrupts, TLB
 miss/invalid/modified dispatch, ALU overflow → OV, TEQ/TNE/TGE/TGEU/TLT/TLTU trap class,
 `cp1_fp_except` → FPE, Reserved Instruction (RI), and TLBR/TLBP are implemented and
 validated in directed assertion flow. Remaining exception-adjacent work is primarily
-verification depth and ISA completeness (UVM scoreboard extensions for `wb_c_*`, plus
-BC1T/BC1F and LWC1/SWC1 completion).
+verification depth and scoreboard completeness (UVM scoreboard extensions for `wb_c_*`
+and deeper CP1 branch/load-store scenario coverage).
 See **Directed Exception Verification (2026-07-02)** above for per-exception directed results.
 
 ---

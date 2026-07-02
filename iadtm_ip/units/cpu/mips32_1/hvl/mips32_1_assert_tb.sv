@@ -205,6 +205,129 @@ module mips32_1_assert_tb;
     end
     endtask
 
+    task automatic check_bc1t_bc1f;
+        int case_fail_start;
+    begin
+        case_fail_start = fail_count;
+
+        // Drive RD-stage COP1 BC format directly to validate branch condition logic.
+        force u_dut.rd_jump              = 1'b0;
+        force u_dut.rd_instruction_valid = 1'b1;
+
+        // BC1T cc=0, FCC0=1 -> taken.
+        force u_dut.cp1_fcc         = 8'b0000_0001;
+        force u_dut.rd_instruction   = {6'b010001, 5'b01000, 5'b00001, 16'h0004};
+        #1step;
+        if (u_dut.rd_branch_zero !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: BC1T condition eval expected taken");
+            fail_count++;
+        end
+
+        // BC1F cc=0, FCC0=0 -> taken.
+        force u_dut.cp1_fcc         = 8'b0000_0000;
+        force u_dut.rd_instruction   = {6'b010001, 5'b01000, 5'b00000, 16'h0004};
+        #1step;
+        if (u_dut.rd_branch_zero !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: BC1F condition eval expected taken");
+            fail_count++;
+        end
+
+        // BC1T cc=0, FCC0=0 -> not taken.
+        force u_dut.cp1_fcc         = 8'b0000_0000;
+        force u_dut.rd_instruction   = {6'b010001, 5'b01000, 5'b00001, 16'h0004};
+        #1step;
+        if (u_dut.rd_branch_zero !== 1'b0) begin
+            $display("[mips32_1_assert_tb] FAIL: BC1T condition eval expected not taken");
+            fail_count++;
+        end
+
+        release u_dut.rd_instruction;
+        release u_dut.cp1_fcc;
+        release u_dut.rd_instruction_valid;
+        release u_dut.rd_jump;
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: BC1T/BC1F branch condition decode");
+    end
+    endtask
+
+    task automatic check_lwc1_swc1;
+        int case_fail_start;
+    begin
+        case_fail_start = fail_count;
+
+        // Prime CP1 register 9 low half with a known value.
+        force u_dut.ex_cp1_en      = 1'b1;
+        force u_dut.ex_cp1_we      = 1'b1;
+        force u_dut.ex_cp1_hi_we   = 1'b0;
+        force u_dut.ex_cp1_hi_read = 1'b0;
+        force u_dut.ex_cp1_adr     = 5'd9;
+        force u_dut.ex_cp1_wdata   = 32'hCAFE_BABE;
+        force u_dut.ex_cp1_lwc1    = 1'b0;
+        force u_dut.ex_cp1_swc1    = 1'b0;
+        @(posedge i_clk);
+        #1step;
+
+        // LWC1 path: memory_read_data should be written into CP1 register 9.
+        force u_dut.ex_cp1_we      = 1'b0;
+        force u_dut.ex_cp1_lwc1    = 1'b1;
+        force u_dut.ex_mem_read    = 1'b1;
+        force u_dut.memory_stall   = 1'b0;
+        force u_dut.exception_taken = 1'b0;
+        force u_dut.memory_read_data = 32'hDEAD_BEEF;
+        force u_dut.ex_cp0_mfc     = 1'b0;
+        force u_dut.ex_cp1_mfc     = 1'b0;
+        force u_dut.ex_cp1_ctrl_mfc = 1'b0;
+        force u_dut.ex_c_val       = 1'b0;
+        #1step;
+        if (u_dut.wb_c_val !== 1'b0) begin
+            $display("[mips32_1_assert_tb] FAIL: LWC1 should not assert GPR writeback");
+            fail_count++;
+        end
+        @(posedge i_clk);
+        #1step;
+        force u_dut.ex_cp1_lwc1    = 1'b0;
+        force u_dut.ex_cp1_hi_read = 1'b0;
+        #1step;
+        if (u_dut.cp1_rdata !== 32'hDEAD_BEEF) begin
+            $display("[mips32_1_assert_tb] FAIL: LWC1 writeback mismatch (got 0x%08x exp 0xDEADBEEF)",
+                     u_dut.cp1_rdata);
+            fail_count++;
+        end
+
+        // SWC1 path: memory write data should source from CP1 register 9.
+        force u_dut.ex_cp1_swc1    = 1'b1;
+        force u_dut.ex_mem_write   = 1'b1;
+        #1step;
+        if (u_dut.memory_write_data !== 32'hDEAD_BEEF) begin
+            $display("[mips32_1_assert_tb] FAIL: SWC1 store data mismatch (got 0x%08x exp 0xDEADBEEF)",
+                     u_dut.memory_write_data);
+            fail_count++;
+        end
+
+        release u_dut.ex_mem_write;
+        release u_dut.ex_mem_read;
+        release u_dut.memory_read_data;
+        release u_dut.exception_taken;
+        release u_dut.memory_stall;
+        release u_dut.ex_c_val;
+        release u_dut.ex_cp1_ctrl_mfc;
+        release u_dut.ex_cp1_mfc;
+        release u_dut.ex_cp0_mfc;
+        release u_dut.ex_cp1_swc1;
+        release u_dut.ex_cp1_lwc1;
+        release u_dut.ex_cp1_wdata;
+        release u_dut.ex_cp1_adr;
+        release u_dut.ex_cp1_hi_read;
+        release u_dut.ex_cp1_hi_we;
+        release u_dut.ex_cp1_we;
+        release u_dut.ex_cp1_en;
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: LWC1/SWC1 CP1 memory datapath");
+    end
+    endtask
+
     // Directed, deterministic stimulus only.
     initial begin
         fail_count = 0;
@@ -226,6 +349,8 @@ module mips32_1_assert_tb;
 
         // Directed CP1 upper-half move checks (MFHC1/MTHC1).
         check_mfhc1_mthc1();
+        check_bc1t_bc1f();
+        check_lwc1_swc1();
 
         // Directed per-exception checks (no randomization/constraints).
         inject_exception_check("INT",  CP0_EXC_INT,  1'b0, 32'h0000_0000, 1'b0);

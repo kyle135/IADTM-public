@@ -129,7 +129,7 @@ module data_memory
             end
 
             // ----- Word operations (addr[1:0] must be 00) -----
-            LW_OP, SW_OP: begin
+            LW_OP, SW_OP, LWC1, SWC1: begin
                 hsize_c       = 3'b010;  // 32-bit
                 align_fault_c = |memory_address[1:0];
             end
