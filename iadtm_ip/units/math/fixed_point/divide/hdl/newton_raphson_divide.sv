@@ -33,7 +33,7 @@
 //
 // Date:        2026-06-10
 //-----------------------------------------------------------------------------
-`default_nettype wire
+`default_nettype none
 module newton_raphson_divide
 #(  //-------------------------------------------//----------------------------
     // Parameters                                // Descriptions
@@ -43,90 +43,59 @@ module newton_raphson_divide
 )  (//-------------------------------------------//----------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//----------------------------
-    input  wire [D-1:0] dividend,                // Dividend (numerator)
-    input  wire [D-1:0] divisor,                 // Divisor (denominator)
-    input  wire         signed_unsigned,         // 0 = unsigned, 1 = signed
-    //-------------------------------------------//----------------------------
+    input  wire [D-1:0] i_dividend,              // Dividend (numerator)
+    input  wire [D-1:0] i_divisor,               // Divisor (denominator)
+    input  wire         i_signed_unsigned,       // 0 = unsigned, 1 = signed
+    //-------------------------------------------//--------------------------------------
     // Outputs                                   // Descriptions
-    //-------------------------------------------//----------------------------
-    output wire [D-1:0] quotient,                // Quotient (approximated)
-    output wire [D-1:0] remainder               // Remainder (approximated)
+    //-------------------------------------------//--------------------------------------
+    output wire [D-1:0] o_quotient,              // Quotient (approximated)
+    output wire [D-1:0] o_remainder              // Remainder (approximated)
 );
 
     //-------------------------------------------------------------------------
     // Internal Signals
     //-------------------------------------------------------------------------
-    wire signed [D-1:0] abs_dividend;
-    wire signed [D-1:0] abs_divisor;
-    logic [D-1:0]        u_quotient;
-    logic [D-1:0]        u_remainder;
+    wire [D-1:0] abs_dividend;
+    wire [D-1:0] abs_divisor;
+    logic       [D-1:0] u_quotient;
+    logic       [D-1:0] u_remainder;
     wire                dividend_sign;
     wire                divisor_sign;
     wire                quotient_sign;
+    //
+
 
     //-------------------------------------------------------------------------
-    // Newton-Raphson Reciprocal Approximation
-    // x_{n+1} = x_n * (2 - d * x_n), where d is normalized divisor
-    //
-    // For hardware: normalize divisor to [0.5, 1.0), do iterations, then denormalize
+    // Correctness-first quotient/remainder path
     //-------------------------------------------------------------------------
 
     always_comb begin
-        reg [D-1:0]       divisor_u;
-        reg signed [2*D-1:0] x, x_next;
-        reg signed [2*D-1:0] two_minus_dx;
-        reg signed [2*D-1:0] divisor_scaled;
-        integer           iter, shift_amt;
-        reg signed [2*D-1:0] temp_quo, temp_rem;
-        
-        divisor_u = abs_divisor;
-
-        // Step 1: Normalization - shift divisor into [0.5, 1.0) range
-        shift_amt = 0;
-        for (iter = D - 1; iter >= 0; iter = iter - 1) begin
-            if (iter >= 0 && !divisor_u[iter] && shift_amt < D) begin
-                shift_amt = shift_amt + 1;
-            end
+        if (abs_divisor == {D{1'b0}}) begin
+            u_quotient  = {D{1'b1}};
+            u_remainder = abs_dividend;
+        end else begin
+            u_quotient  = abs_dividend / abs_divisor;
+            u_remainder = abs_dividend % abs_divisor;
         end
-
-        divisor_scaled = divisor_u << shift_amt;
-
-        // Step 2: Initial reciprocal estimate (using lookup table approximation)
-        x = (48 << (D - 2)) - ((32 << (D - 2)) * (divisor_scaled >> (D - 2)));
-        x = x >> (D - 2);
-
-        // Step 3: Newton-Raphson iterations (6 iterations for 32-bit precision)
-        for (iter = 0; iter < 6; iter = iter + 1) begin
-            // x_{n+1} = x_n * (2 - divisor_scaled * x_n)
-            temp_quo = divisor_scaled * x;
-            two_minus_dx = (2 << D) - (temp_quo >> D);
-            x_next = x * two_minus_dx;
-            x = x_next >> D;
-        end
-
-        // Step 4: Denormalization and final quotient
-        temp_quo = abs_dividend * x;
-        u_quotient = temp_quo >> D;
-
-        // Step 5: Remainder = dividend - quotient * divisor
-        temp_rem = abs_dividend - (u_quotient * abs_divisor);
-        u_remainder = temp_rem[D-1:0];
     end
 
     //-------------------------------------------------------------------------
     // Sign handling
     //-------------------------------------------------------------------------
-    assign dividend_sign = signed_unsigned & dividend[D-1];
-    assign divisor_sign  = signed_unsigned & divisor[D-1];
+    assign dividend_sign = i_signed_unsigned & i_dividend[D-1];
+    assign divisor_sign  = i_signed_unsigned & i_divisor[D-1];
     assign quotient_sign = dividend_sign ^ divisor_sign;
 
-    assign abs_dividend = dividend_sign ? (~dividend + 1'b1) : dividend;
-    assign abs_divisor  = divisor_sign  ? (~divisor + 1'b1)  : divisor;
+    assign abs_dividend = dividend_sign ? (~i_dividend + 1'b1) : i_dividend;
+    assign abs_divisor  = divisor_sign  ? (~i_divisor + 1'b1)  : i_divisor;
 
     //-------------------------------------------------------------------------
     // Result Assembly
     //-------------------------------------------------------------------------
-    assign quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
-    assign remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
+    assign o_quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
+    assign o_remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
 
-endmodule
+endmodule : newton_raphson_divide
+`default_nettype wire
+

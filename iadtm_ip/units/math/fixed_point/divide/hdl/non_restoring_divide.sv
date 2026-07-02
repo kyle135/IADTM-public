@@ -38,14 +38,14 @@ module non_restoring_divide
 )  (//-------------------------------------------//--------------------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//--------------------------------------
-    input  wire [D-1:0] dividend,                // Dividend (numerator)
-    input  wire [D-1:0] divisor,                 // Divisor (denominator)
-    input  wire         signed_unsigned,         // 0 = unsigned, 1 = signed
+    input  wire [D-1:0] i_dividend,              // Dividend (numerator)
+    input  wire [D-1:0] i_divisor,               // Divisor (denominator)
+    input  wire         i_signed_unsigned,       // 0 = unsigned, 1 = signed
     //-------------------------------------------//--------------------------------------
     // Outputs                                   // Descriptions
     //-------------------------------------------//--------------------------------------
-    output wire [D-1:0] quotient,                // Quotient
-    output wire [D-1:0] remainder                // Remainder
+    output wire [D-1:0] o_quotient,              // Quotient
+    output wire [D-1:0] o_remainder              // Remainder
 );
 
     //-----------------------------------------------------------------------------------
@@ -62,14 +62,14 @@ module non_restoring_divide
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    assign dividend_sign = signed_unsigned & dividend[D-1];
-    assign divisor_sign  = signed_unsigned & divisor[D-1];
+    assign dividend_sign = i_signed_unsigned & i_dividend[D-1];
+    assign divisor_sign  = i_signed_unsigned & i_divisor[D-1];
     assign quotient_sign = dividend_sign ^ divisor_sign;
 
-    assign abs_dividend = dividend_sign ? (~dividend + 1'b1) : dividend;
-    assign abs_divisor  = divisor_sign  ? (~divisor  + 1'b1) : divisor;
+    assign abs_dividend = dividend_sign ? (~i_dividend + 1'b1) : i_dividend;
+    assign abs_divisor  = divisor_sign  ? (~i_divisor  + 1'b1) : i_divisor;
 
-    always @(*) begin
+    always_comb begin
         logic signed [D:0] temp_remainder;
         logic [D-1:0]      temp_quotient;
         logic signed [D:0] divisor_signed;
@@ -102,8 +102,8 @@ module non_restoring_divide
         end
     end
 
-    assign quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
-    assign remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
+    assign o_quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
+    assign o_remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
 
 endmodule : non_restoring_divide
 `default_nettype wire
