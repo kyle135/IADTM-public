@@ -92,6 +92,7 @@ verilator_sim_top_rom:
 		hdl/sms_cpu_map.sv \
 		hdl/sms_vdp_regs.sv \
 		hdl/sms_vdp_render.sv \
+		hdl/sms_psg.sv \
 		hdl/sms_fpga_top.sv \
 		hvl/sms_fpga_top_tb.sv
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX)
@@ -127,6 +128,7 @@ verilator_sim_top_vcd:
 		hdl/sms_cpu_map.sv \
 		hdl/sms_vdp_regs.sv \
 		hdl/sms_vdp_render.sv \
+		hdl/sms_psg.sv \
 		hdl/sms_fpga_top.sv \
 		hvl/sms_fpga_top_tb.sv
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX) +vcd +vcdfile=sms_fpga_top_tb.vcd +sim_cycles=1500000

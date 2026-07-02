@@ -108,6 +108,7 @@ module sms_fpga_top
     wire        w_psg_wr;
     wire [7:0]  w_psg_wdata;
     wire        w_cpu_int_n;
+    wire        w_psg_audio;
 
     wire [7:0]  w_vdp_data_rdata;
     wire [7:0]  w_vdp_ctrl_rdata;
@@ -148,7 +149,7 @@ module sms_fpga_top
     assign o_dig = 4'hF;
     assign o_seg = {4'hF, ~w_cpu_adr[3:0]};
 
-    assign o_beep     = 1'b0;
+    assign o_beep     = w_psg_audio;
     assign o_uart_txd = 1'b1;
 
     assign o_lcd_rw = 1'b1;
@@ -280,6 +281,22 @@ module sms_fpga_top
         .o_psg_wr        ( w_psg_wr         ), // [ 1] PSG write pulse
         .o_psg_wdata     ( w_psg_wdata      ), // [ 8] PSG write data
         .o_cpu_int_n     ( w_cpu_int_n      ));// [ 1] CPU interrupt output (active-low)
+
+    sms_psg u_sms_psg
+    (   //-------------------------------------//----------------------------------------
+        // Global Signals                      // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_clk   ( r_cpu_clk    ), // [I][1]  CPU clock (~3.58 MHz)
+        .i_rstn  ( w_cpu_rstn   ), // [I][1]  CPU reset
+        //-------------------------------------//----------------------------------------
+        // CPU write interface                 // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_wr    ( w_psg_wr     ), // [ 1] Write strobe
+        .i_data  ( w_psg_wdata  ), // [ 8] Write data
+        //-------------------------------------//----------------------------------------
+        // Audio output                        // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .o_audio ( w_psg_audio  ));// [ 1] PWM audio output
 
     sms_vdp_regs u_sms_vdp_regs
     (   //-------------------------------------//----------------------------------------

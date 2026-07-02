@@ -13,6 +13,11 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sms_cpu_map
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter int ROM_DEPTH = 524288            // Cart ROM depth in bytes (default 512 KB)
+)
 (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -52,13 +57,14 @@ module sms_cpu_map
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int WRAM_DEPTH = 8192;
+    localparam int WRAM_DEPTH    = 8192;
+    localparam int ROM_ADDR_BITS = $clog2(ROM_DEPTH);
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic [7:0] r_wram [0:WRAM_DEPTH-1];
-    logic [7:0] r_cart_rom [0:16'hFFFF];
+    logic [7:0] r_wram     [0:WRAM_DEPTH-1];
+    logic [7:0] r_cart_rom [0:ROM_DEPTH-1];
 
     logic [7:0] r_mapper_ram_ctrl;
     logic [7:0] r_mapper_slot0;
@@ -103,13 +109,23 @@ module sms_cpu_map
 
     function automatic [7:0] f_cart_rom_byte;
         input [15:0] i_addr;
+        // Sega mapper: first 1 KB always from page 0; slots select 16 KB pages
+        reg [18:0] phys;
         begin
-            f_cart_rom_byte = r_cart_rom[i_addr];
+            if (i_addr < 16'h0400)
+                phys = {9'b0, i_addr[9:0]};
+            else if (i_addr < 16'h4000)
+                phys = {4'b0, r_mapper_slot0[4:0], i_addr[13:0]};
+            else if (i_addr < 16'h8000)
+                phys = {4'b0, r_mapper_slot1[4:0], i_addr[13:0]};
+            else
+                phys = {4'b0, r_mapper_slot2[4:0], i_addr[13:0]};
+            f_cart_rom_byte = (phys < ROM_DEPTH) ? r_cart_rom[phys] : 8'hFF;
         end
     endfunction
 
     initial begin : CART_ROM_INIT
-        for (r_rom_idx = 0; r_rom_idx < 65536; r_rom_idx = r_rom_idx + 1) begin
+        for (r_rom_idx = 0; r_rom_idx < ROM_DEPTH; r_rom_idx = r_rom_idx + 1) begin
             r_cart_rom[r_rom_idx] = 8'h00;
         end
 
