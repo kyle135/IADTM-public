@@ -51,6 +51,8 @@ module nes_ppu_regs (
     logic       r_ppu_inc_pending;
     logic [7:0] r_ppu_data_read_buf;
     logic [7:0] r_ppu_read_data;
+    logic       r_prev_ppu_vblank;      // Previous vblank level for rising-edge detect
+    logic       r_status7_clear_pend;   // Deferred clear: r_status[7] clears one cycle after read
 
     function automatic [13:0] f_ppu_addr_next;
         input [13:0] i_addr;
@@ -78,6 +80,8 @@ module nes_ppu_regs (
             r_status      <= 8'h00;
             r_scroll_latch <= 1'b0;
             r_addr_latch  <= 1'b0;
+            r_prev_ppu_vblank <= 1'b0;
+            r_status7_clear_pend <= 1'b0;
             o_nmi_n       <= 1'b1;
             o_ppu_data_wr <= 1'b0;
         end else begin
@@ -93,10 +97,21 @@ module nes_ppu_regs (
                 r_ppu_inc_pending <= 1'b0;
             end
 
-            // Video domain reports frame vblank. We latch this in status[7],
-            // then software can observe/clear it through PPUSTATUS reads.
-            if (i_ppu_vblank) begin
+            // Vblank flag management:
+            //   - Sets on RISING EDGE of i_ppu_vblank (so it stays set until read)
+            //   - Clears one cycle AFTER a CPU read of PPUSTATUS ($2002)
+            //     This 1-cycle delay ensures the CPU LDA always sees the set value.
+            //   - If vblank re-asserts on the same cycle as the deferred clear,
+            //     the new vblank edge takes priority and the flag stays set.
+            r_prev_ppu_vblank    <= i_ppu_vblank;
+            r_status7_clear_pend <= 1'b0;
+
+            if (!r_prev_ppu_vblank && i_ppu_vblank) begin
+                // Vblank rising edge: set flag unconditionally
                 r_status[7] <= 1'b1;
+            end else if (r_status7_clear_pend) begin
+                // Deferred clear from previous CPU read (only if no new vblank)
+                r_status[7] <= 1'b0;
             end
 
             if (i_cpu_wr) begin
@@ -143,8 +158,8 @@ module nes_ppu_regs (
             end
 
             if (i_cpu_rd && (i_cpu_reg_addr == 3'd2)) begin
-                // Reading PPUSTATUS clears vblank and write latches.
-                r_status[7]    <= 1'b0;
+                // Schedule vblank clear for next cycle so the current read sees the set flag.
+                r_status7_clear_pend <= 1'b1;
                 r_scroll_latch <= 1'b0;
                 r_addr_latch   <= 1'b0;
             end

@@ -36,9 +36,11 @@ def write_sparse_hex_with_trampoline(
     orig_fffe = assignments.get(0xFFFE, 0)
 
     # Reset-entry trampoline for current core model.
-    assignments[0xFFFC] = 0x4C  # JMP abs
-    assignments[0xFFFD] = start_pc & 0xFF
-    assignments[0xFFFE] = (start_pc >> 8) & 0xFF
+    # The core uses vector-sequencer states to read 0xFFFC/0xFFFD as a little-endian
+    # 16-bit address then jumps there — write the target address bytes directly.
+    assignments[0xFFFC] = start_pc & 0xFF         # low byte at 0xFFFC
+    assignments[0xFFFD] = (start_pc >> 8) & 0xFF  # high byte at 0xFFFD
+    # 0xFFFE is NOT overwritten; orig_fffe is still read from whatever was there
 
     with hex_out.open("w", encoding="ascii") as fh:
         prev_addr = None

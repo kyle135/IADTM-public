@@ -60,6 +60,12 @@ NES_SRC ?=
 NES_SRC_OUT ?= sw/out/compiled.nes
 NES_HELLO_SRC := sw/nes_examples/hello_nes.c
 NES_HELLO_ROM := sw/out/hello_nes.nes
+NES_COLOR_SRC := sw/nes_examples/color_tiles.s
+NES_COLOR_ROM := sw/out/color_tiles.nes
+NES_SIM_PPM := sw/out/nes_frame.ppm
+NES_SIM_PNG := sw/out/nes_frame.png
+NES_VIDEO_CYCLES ?= 6000000
+NES_PPM_TO_PNG := sw/nes_tools/ppm_to_png.py
 NES_SIM_TB := hvl/nes_fpga_rom_tb.sv
 NES_SIM_WORKDIR := .nes_sim_tmp
 NES_PREPARE_SIM_SRCS := sw/nes_tools/prepare_nes_verilator_sources.py
@@ -69,7 +75,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 .PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_rom nes_ci nes_sim
+	nes_build nes_from_src nes_hello nes_rom nes_ci nes_sim nes_sim_video
 
 all: quartus_all
 
@@ -214,6 +220,41 @@ nes_sim:
 	echo "INFO: expected reset vector 0x$$NES_RESET_VEC"; \
 	./obj_dir/Vnes_fpga_rom_tb +expected_reset_vector=$$NES_RESET_VEC
 
+# nes_sim_video: build the color_tiles demo ROM (or NES_ROM if supplied),
+# run simulation with the direct pixel-capture BFM (no VCD needed),
+# then convert the output PPM to PNG with Python.
+nes_sim_video:
+	@if [[ -n "$(NES_ROM)" ]]; then \
+		$(MAKE) nes_rom NES_ROM="$(NES_ROM)"; \
+	else \
+		mkdir -p sw/out; \
+		cl65 -t nes -O -o "$(NES_COLOR_ROM)" "$(NES_COLOR_SRC)"; \
+		$(MAKE) nes_rom NES_ROM="$(abspath $(NES_COLOR_ROM))"; \
+	fi
+	@mkdir -p "$(NES_SIM_WORKDIR)" "$(dir $(NES_SIM_PPM))"
+	python3 "$(NES_PREPARE_SIM_SRCS)" \
+		--src-root "$(CURDIR)" \
+		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
+	verilator -sv --timing -Wno-fatal --top-module nes_fpga_rom_tb -Ihdl --binary \
+		"$(NES_SIM_TB)" \
+		hdl/fpga_top.sv \
+		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
+		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
+		hdl/nes_joypad.sv \
+		"$(NES_SIM_WORKDIR)/nes_vga_bg_test.sv" \
+		$(NES_CPU_HDL_SRCS) \
+		$(NES_MATH_HDL_SRCS)
+	@NES_RESET_VEC=$$(sed -n 's/^reset_vector=0x//p' "$(NES_ROM_MANIFEST)" | head -n1); \
+	echo "INFO: running NES video sim ($(NES_VIDEO_CYCLES) cycles, BFM capture)"; \
+	./obj_dir/Vnes_fpga_rom_tb \
+		+expected_reset_vector=$$NES_RESET_VEC \
+		+sim_cycles=$(NES_VIDEO_CYCLES) \
+		+bmp_file=$(CURDIR)/$(NES_SIM_PPM) \
+		+capture_frame=1
+	python3 "$(NES_PPM_TO_PNG)" "$(NES_SIM_PPM)" "$(NES_SIM_PNG)"
+	@echo "INFO: frame PNG written to $(NES_SIM_PNG)"
+
 clean:
 	rm -rf $(PROJECT_DIR)/db
 	rm -rf $(PROJECT_DIR)/incremental_db
@@ -222,9 +263,9 @@ clean:
 	rm -f  $(PROJECT_DIR)/*.smsg
 	rm -f  *.log *.timestamp
 	rm -rf obj_dir obj_dir_*
-	 rm -rf $(NES_SIM_WORKDIR)
+	rm -rf $(NES_SIM_WORKDIR)
+	rm -f  $(NES_SIM_PPM) $(NES_SIM_PNG)
 	rm -f  V*_tb V*_tb.exe
-
 help:
 	@printf '%s\n' \
 	  'Targets:' \
@@ -247,6 +288,7 @@ help:
 	  '  make nes_hello        - build sw/nes_examples/hello_nes.c and generate hdl/nes_prg_rom_data.svh' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \
+	  '  make nes_sim_video [NES_ROM=/path/to/rom.nes] [NES_VIDEO_CYCLES=N] - run simulation with VCD capture and render first VGA frame to PNG' \
 	  '  make nes_ci NES_ROM=/path/to/rom.nes - nes_rom + quartus map/fit/asm/sta + manifest checks' \
 	  '  make clean            - remove Quartus and Verilator artifacts' \
 	  '' \

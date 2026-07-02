@@ -303,3 +303,30 @@ For `.sms` ROM simulation details, see `sw/README.md` and the targets below:
 
 This spec is intentionally implementation-first: it defines concrete module boundaries and phase exits so we can move directly into RTL bring-up while still reusing as much existing repository IP as possible.
 
+## Revision History
+
+| Date | Commit | Phase | Summary |
+|------|--------|-------|---------|
+| 2026-07-02 | 75b1415f | P1 | VDP register shell + interrupt — 11-register file (r0–r10), two-byte write protocol, VSYNC-edge interrupt, status byte with vblank flag |
+| 2026-07-02 | 5a43578a | P2 | Tile renderer + VRAM/CRAM — 16 KB VRAM, 32-byte CRAM, Mode 4 background tiles with H/V flip support, 2× scaled 256×192 → 512×384 centered in 640×480 VGA |
+| 2026-07-02 | 501bb4f0 | P3 | SN76489 PSG + Sega mapper — 3-tone + 1-noise channels with PWM audio, 512 KB cartridge support (3 slots × 16 KB pages), ROM auto-size converter |
+| 2026-07-02 | 7cd7e062 | Docs | README update — documented P0–P3 completion, outlined remaining P4 work (sprites, scroll, interrupts) |
+| 2026-07-02 | 1abc6d83 | P4 | Sprites, scroll, line interrupt — sprite SAT fetch (8 slots, 8×8/8×16 mode), background H/V scroll from reg8/reg9, line-counter interrupt from reg10 |
+| 2026-07-02 | aa6f0835 | Tools | Frame capture BFM + PNG converter — PPM frame writer in testbench, Pillow-based PNG upscaler, `make verilator_sim_top_sms_frames` one-shot target |
+
+### Implementation Status
+
+**Complete (P0–P4):**
+- ✅ Z80 CPU integration with full memory/I/O decode
+- ✅ Sega mapper: 512 KB cartridge with 3 slots × 16 KB pages
+- ✅ VDP: 11 control registers, VRAM/CRAM access, VSYNC interrupt
+- ✅ Display: Mode 4 background tiles + 8-sprite overlay, H/V scroll, sprite size modes
+- ✅ Audio: SN76489 PSG with 3 tone + 1 noise, PWM output to buzzer
+- ✅ Interrupts: VSYNC, line counter (reg10 countdown), active-low AND combine logic
+- ✅ Frame capture: PPM writer (no VCD), PNG conversion, early sim exit
+
+**Ready for:**
+- Real SMS game ROM testing
+- Hardware synthesis on EP4CE6 board
+- Extended features: sprite collision, palette animation, UART debug (P5+)
+

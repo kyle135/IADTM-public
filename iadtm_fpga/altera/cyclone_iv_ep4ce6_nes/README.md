@@ -1,86 +1,128 @@
-# EP4CE6 Software Tree
+# EP4CE6 NES Board
 
-This directory contains software/firmware sources for the Cyclone IV EP4CE6 top.
+FPGA implementation of a Nintendo Entertainment System (6502 CPU, custom PPU, game cartridge ROM) on a Cyclone IV EP4CE6 FPGA.
 
-## Purpose
+## Directory Structure
 
-The SDRAM boot monitor (small BIOS/OS layer) is now managed as source code in this `sw` tree rather than only as a generated case table inside `hdl/boot_rom_ahb.sv`.
+- `hdl/`
+  - RTL sources: `fpga_top.sv`, `nes_cpu_map.sv`, `nes_ppu_regs.sv`, `nes_vga_bg_test.sv`, `nes_joypad.sv`
+  - Boot ROM and platform glue logic
+- `hvl/`
+  - `nes_fpga_rom_tb.sv` — simulation testbench with direct pixel-capture BFM
+- `sw/`
+  - `nes_tools/` — ROM conversion and utility scripts
+  - `nes_examples/` — hello-world and demo ROM sources (6502 ASM / C via cc65)
+  - `out/` — generated ROM and build artifacts
+- `syn/`
+  - Quartus synthesis and place-and-route project
 
-## Layout
+## NES ROM Compilation
 
-- `sdram_os/monitor_generator.py`
-  - Builds stage-2 monitor code (runs from SDRAM at `0x0000_0000`).
-  - Builds stage-1 loader code (runs from boot ROM at `0x1FC0_0000`).
-  - Emits generated artifacts into `sw/out`.
-- `sdram_os/host_tool.py`
-  - Host helper for UART monitor commands (`R`, `W`, `J`, `L`).
-- `out/`
-  - Generated outputs (`boot_rom_ahb.sv`, stage word dump files).
-- `nes_tools/`
-  - `nes_nrom_to_svh.py` converter for mapper-0 iNES ROMs.
-  - Generates PRG include data for RTL and a ROM manifest file.
+The repository supports direct source compilation to iNES ROM via cc65.
+Requires `cl65`, `ca65`, and `ld65` on `PATH`.
 
-## Regeneration
+### Build from source
 
-From this directory:
-
-```bash
-python3 sdram_os/monitor_generator.py \
-  --boot-rom-out ../../hdl/boot_rom_ahb.sv \
-  --out-dir ../out
-```
-
-That command refreshes `hdl/boot_rom_ahb.sv` from source and writes debug artifacts to `sw/out`.
-
-## NES ROM Generation
-
-The repository supports direct source compilation to iNES ROM via cc65 (`cl65`).
-`cc65`, `ca65`, and `ld65` are required on `PATH`.
-
-Build a ROM from a C or 6502 assembly source file:
+Compile a 6502 assembly program:
 
 ```bash
-make nes_build NES_SRC=/absolute/path/to/program.c
+make nes_build NES_SRC=sw/nes_examples/color_tiles.s
 ```
 
-or
+Compile C source (with cc65 NES runtime):
 
 ```bash
-make nes_build NES_SRC=/absolute/path/to/program.s NES_SRC_OUT=sw/out/my_game.nes
+make nes_build NES_SRC=sw/nes_examples/hello_nes.c
 ```
 
-Build from source and immediately generate FPGA PRG include data:
+### Convert mapper-0 ROM to FPGA SVH
+
+Inject any iNES mapper-0 ROM into the FPGA design:
 
 ```bash
-make nes_from_src NES_SRC=/absolute/path/to/program.c
+make nes_rom NES_ROM=/path/to/rom.nes
 ```
 
-Build the included minimal hello-world example:
+Outputs:
+- `hdl/nes_prg_rom_data.svh` — RTL-embedded PRG bank data
+- `sw/out/nes_rom_manifest.txt` — ROM metadata (mapper, banks, SHA256, vectors)
+
+### Full CI pipeline
+
+Compile, convert ROM, and run Quartus map/fit/asm/sta with validation:
 
 ```bash
-make nes_hello
+make nes_ci NES_ROM=/path/to/rom.nes
 ```
 
-This compiles `sw/nes_examples/hello_nes.c` into `sw/out/hello_nes.nes`, then
-generates `hdl/nes_prg_rom_data.svh` and `sw/out/nes_rom_manifest.txt`.
+## FPGA Simulation & Video Capture
 
-To feed mapper-0 homebrew/test ROMs into the EP4CE6 NES flow:
+The testbench includes a **direct pixel-capture BFM** that writes VGA output to a PPM bitmap file during simulation.
+No VCD dump is required; the frame buffer is captured in simulation memory and written as binary PPM at the end of the run.
+
+### Run video simulation
+
+Simulate the color_tiles demo ROM with VGA frame capture (default: 6M board clocks):
 
 ```bash
-cd ..
-make nes_rom NES_ROM=/absolute/path/to/rom.nes
+make nes_sim_video
 ```
 
-This emits:
-
-- `../hdl/nes_prg_rom_data.svh`
-- `out/nes_rom_manifest.txt`
-
-Manifest includes mapper and bank metadata, SHA-256 of the expanded 32 KB PRG
-image, and NMI/RESET/IRQ vectors extracted from ROM bytes `$FFFA-$FFFF`.
-
-To run conversion + Quartus map/fit/asm/sta with manifest checks in one step:
+Or with a custom ROM and cycle count:
 
 ```bash
-make nes_ci NES_ROM=/absolute/path/to/rom.nes
+make nes_sim_video NES_ROM=/path/to/rom.nes NES_VIDEO_CYCLES=20000000
 ```
+
+The target:
+1. Builds/converts the ROM
+2. Compiles Verilator RTL (no `--trace` overhead)
+3. Runs the simulation with the pixel-capture BFM
+4. Writes `sw/out/nes_frame.ppm` (binary P6 format, 640×480 1-bit RGB)
+5. Converts to `sw/out/nes_frame.png` using Python (stdlib only, no Pillow required)
+
+Output location: `sw/out/nes_frame.png`
+
+### Pixel-Capture BFM Details
+
+Located in `hvl/nes_fpga_rom_tb.sv`, the BFM:
+- Monitors `vga_hsync`, `vga_vsync`, `vga_r`, `vga_g`, `vga_b` directly
+- Triggers frame capture on **n-th** `vsync` rising edge (configurable with `+capture_frame=N`)
+- Samples pixel RGB on each pixel-clock rising edge within the visible area
+- Writes framebuffer as P6 binary PPM at end of simulation
+
+## PPU Status Flag Fix
+
+Fixed a critical timing bug in `hdl/nes_ppu_regs.sv` where the vblank flag (`$2002` bit 7) was being cleared on the same clock cycle it was set, preventing software from observing the flag during the polling loop.
+
+**Solution:** 1-cycle deferred clear — vblank flag sets, CPU reads it (sees the 1), clear is scheduled for the next cycle. This ensures the flag is visible for at least 2 consecutive clock cycles.
+
+## Software Examples
+
+- `sw/nes_examples/hello_nes.c` — minimal cc65 hello-world (draws text)
+- `sw/nes_examples/color_tiles.s` — raw 6502 ASM demo that fills nametable with a checkerboard pattern (8 distinct colors)
+
+Both compile and run on the FPGA simulation. The color_tiles ROM is used by default in `make nes_sim_video`.
+
+## Legacy SDRAM Monitor
+
+The original SDRAM boot OS layer (now secondary):
+
+```bash
+python3 sw/sdram_os/monitor_generator.py \
+  --boot-rom-out hdl/boot_rom_ahb.sv \
+  --out-dir sw/out
+```
+
+## Make Targets
+
+| Target | Purpose |
+|--------|---------|
+| `make nes_build NES_SRC=...` | Compile ROM source (C or ASM) |
+| `make nes_from_src NES_SRC=...` | Build + convert ROM to SVH |
+| `make nes_hello` | Quick build of hello_nes.c example |
+| `make nes_rom NES_ROM=...` | Convert existing iNES ROM to SVH |
+| `make nes_ci NES_ROM=...` | ROM conversion + full Quartus compile + manifest validation |
+| `make nes_sim` | Run RTL simulation (6502/PPU co-sim) with ROM |
+| `make nes_sim_video` | Run simulation with **VGA frame capture to PNG** |
+| `make clean` | Remove build artifacts, Verilator, and temp files |

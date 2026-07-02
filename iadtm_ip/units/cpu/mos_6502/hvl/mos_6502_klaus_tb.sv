@@ -54,6 +54,11 @@ module mos_6502_klaus_tb;
     bit         dbg_2ab8;
     bit         dbg_2e2f;
     bit         dbg_35d4;
+    bit         dbg_36c8;
+    bit         dbg_brk;
+    bit         dbg_brk_pre;
+    integer     dbg_brk_countdown;
+    bit         dbg_pc0200;
     string      rom_hex_path;
     string      test_name;
 
@@ -112,6 +117,11 @@ module mos_6502_klaus_tb;
         dbg_2ab8 = $test$plusargs("DBG_2AB8");
         dbg_2e2f = $test$plusargs("DBG_2E2F");
         dbg_35d4 = $test$plusargs("DBG_35D4");
+        dbg_36c8 = $test$plusargs("DBG_36C8");
+        dbg_brk  = $test$plusargs("DBG_BRK");
+        dbg_brk_pre = $test$plusargs("DBG_BRK");
+        dbg_brk_countdown = -1;
+        dbg_pc0200 = $test$plusargs("DBG_PC0200");
         if (!$value$plusargs("CYCLES=%d", max_cycles))
             max_cycles = 2000000;
         if (!$value$plusargs("LOOP_HOLD=%d", loop_hold))
@@ -136,7 +146,19 @@ module mos_6502_klaus_tb;
         // which temporarily overwrites $FFFE. Restore the original IRQ vector
         // low byte once the initial JMP has consumed its operand bytes.
         if (have_restore_fffe) begin
-            repeat (8) @(posedge clk);
+            // Trace each preamble cycle individually to see JMP execution
+            begin : preamble_loop
+                integer p;
+                for (p = 0; p < 8; p = p + 1) begin
+                    @(posedge clk);
+                    if (dbg_pc0200) begin
+                        $display("[PREAM%0d] pc=%04h st=%02h ir=%02h a=%02h p=%02h sp=%02h adr=%04h din=%02h",
+                                 p+1, dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode,
+                                 dut.w_reg_a_q, dut.w_reg_p_q, dut.w_reg_sp_q,
+                                 adr_o, dat_i);
+                    end
+                end
+            end
             mem[16'hFFFE] = restore_fffe_int[7:0];
         end
 
@@ -207,6 +229,69 @@ module mos_6502_klaus_tb;
                          dut.w_ctrl_we_a, dut.w_ctrl_we_p);
             end
 
+            if (dbg_36c8 && (dut.w_pc_q >= 16'h36C8) && (dut.w_pc_q <= 16'h36E0)) begin
+                $display("[DBG36C8] pc=%04h st=%02h ir=%02h decop=%01h a=%02h p=%02h sp=%02h C=%0d D=%0d x=%02h y=%02h ad1=%02h adrl=%02h adrf=%02h adr=%04h rw=%0d din=%02h bus=%02h alu=%02h wea=%0d wep=%0d",
+                         dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode, dut.w_dec_alu_op,
+                         dut.w_reg_a_q, dut.w_reg_p_q, dut.w_reg_sp_q,
+                         dut.w_reg_p_q[0], dut.w_reg_p_q[3],
+                         dut.w_reg_x_q, dut.w_reg_y_q,
+                         mem[16'h000D], mem[16'h000F], mem[16'h0011],
+                         adr_o, rd_wr_n_o, dat_i, dut.w_bus_rdata, dut.w_alu_y,
+                         dut.w_ctrl_we_a, dut.w_ctrl_we_p);
+            end
+
+            // BRK test: trace the BRK instruction at 0x09C5-0x09CF and
+            // the irq_trap handler entry at 0x37AB-0x37B6 to check A on arrival.
+            if (dbg_brk && ((dut.w_pc_q >= 16'h09C5 && dut.w_pc_q <= 16'h09D3) ||
+                            (dut.w_pc_q >= 16'h37AB && dut.w_pc_q <= 16'h37B8))) begin
+                $display("[DBGBRK] pc=%04h st=%02h ir=%02h a=%02h x=%02h y=%02h p=%02h sp=%02h adr=%04h rw=%0d din=%02h bus=%02h alu=%02h wea=%0d wep=%0d",
+                         dut.w_pc_q, dut.w_ctrl_state, dut.w_ir_opcode,
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_y_q,
+                         dut.w_reg_p_q, dut.w_reg_sp_q,
+                         adr_o, rd_wr_n_o, dat_i, dut.w_bus_rdata, dut.w_alu_y,
+                         dut.w_ctrl_we_a, dut.w_ctrl_we_p);
+            end
+
+            // On first entry to irq_trap: print BRK return address from stack
+            // to identify which instruction triggered the unexpected dispatch.
+            if (dbg_brk_pre && dut.w_pc_q == 16'h37AB && dbg_brk_countdown < 0) begin
+                dbg_brk_countdown = 0;
+                // BRK pushes PCH@sp+3, PCL@sp+2, P@sp+1 (sp=0xFA -> pushed at 0xFD,0xFC,0xFB)
+                $display("[BRKDISP] irq_trap entered: a=%02h x=%02h y=%02h sp=%02h  stack[sp+3:sp+1]=%02h%02h P=%02h  brk_ret_pc=%04h",
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_y_q, dut.w_reg_sp_q,
+                         mem[16'h0100 + dut.w_reg_sp_q + 8'd3],
+                         mem[16'h0100 + dut.w_reg_sp_q + 8'd2],
+                         mem[16'h0100 + dut.w_reg_sp_q + 8'd1],
+                         {mem[16'h0100 + dut.w_reg_sp_q + 8'd3],
+                          mem[16'h0100 + dut.w_reg_sp_q + 8'd2]});
+            end
+
+            // Watch for fetch in 0x01F0-0x0210 range - catch any entry into the stack page
+            if (dbg_pc0200 && dut.w_pc_q >= 16'h0100 && dut.w_pc_q <= 16'h0210 && dut.w_ctrl_state == 5'd2) begin
+                $display("[PC0200] pc=%04h ir_prev=%02h a=%02h x=%02h y=%02h p=%02h sp=%02h din=%02h cycle=%0d",
+                         dut.w_pc_q, dut.w_ir_opcode,
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_y_q,
+                         dut.w_reg_p_q, dut.w_reg_sp_q, dat_i, cycle_count);
+                if (dut.w_pc_q == 16'h0200) $finish;
+            end
+            // Catch transition into page 1 (0x0100-0x01FF) from any outside address
+            if (dbg_pc0200 && dut.w_pc_q == 16'h0100 && dut.w_ctrl_state == 5'd2) begin
+                $display("[FIRSTP1] FIRST ENTRY to page1: pc=%04h st=%02h a=%02h x=%02h y=%02h p=%02h sp=%02h ir=%02h adr=%04h rw=%0d din=%02h cycle=%0d",
+                         dut.w_pc_q, dut.w_ctrl_state,
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_y_q,
+                         dut.w_reg_p_q, dut.w_reg_sp_q, dut.w_ir_opcode,
+                         adr_o, rd_wr_n_o, dat_i, cycle_count);
+                $finish;
+            end
+
+            // Print all cycles 1-30 to verify reset vector execution
+            if (dbg_pc0200 && cycle_count >= 1 && cycle_count <= 30) begin
+                $display("[PRERUN] pc=%04h st=%02h a=%02h x=%02h y=%02h p=%02h sp=%02h ir=%02h adr=%04h rw=%0d din=%02h cycle=%0d",
+                         dut.w_pc_q, dut.w_ctrl_state,
+                         dut.w_reg_a_q, dut.w_reg_x_q, dut.w_reg_y_q,
+                         dut.w_reg_p_q, dut.w_reg_sp_q, dut.w_ir_opcode,
+                         adr_o, rd_wr_n_o, dat_i, cycle_count);
+            end
             if (pass_hits >= loop_hold) begin
                 $display("[PASS] %s: PC visited %04h at least %0d times", test_name, pass_pc_int[15:0], loop_hold);
                 $finish;
