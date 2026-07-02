@@ -102,6 +102,7 @@ module z80
     logic         w_int_request;                // Maskable interrupt request
     logic         w_nmi_request;                // Non-maskable interrupt request
     logic         w_busrq_request;              // Bus request request
+    logic         r_busak_q;                    // Latched BUSAK state (held while BUSRQ asserted)
     logic [7:0]   w_src_val;
     logic [7:0]   w_alu_src;
     logic [7:0]   w_alu_dst;
@@ -205,6 +206,15 @@ module z80
     // Combined wait: prevent state advance at non-last T-states; also extend T2 on WAIT
     assign w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == 2'd1 & w_wait_stall);
     assign w_ctrl_dat = i_dat;  // Pass through for now (RFSH address not yet implemented)
+    
+    // BUSAK (Bus Acknowledge) protocol:
+    // When BUSRQ is asserted, wait for end of current M-cycle (tstate_last), then
+    // assert BUSAK and hold it until BUSRQ is released.  This gives external device
+    // (DMA, etc.) clean bus control after the CPU completes its current operation.
+    logic w_busak_assert = w_busrq_request & w_tstate_last;  // Assert at cycle end
+    logic w_busak_hold   = r_busak_q & w_busrq_request;      // Hold while BUSRQ asserted
+    logic w_busak_next   = w_busak_assert | w_busak_hold;    // Next BUSAK state
+    
     assign w_hl = {w_h_q, w_l_q};
     assign w_de = {w_d_q, w_e_q};
     assign w_bc = {w_b_q, w_c_q};
@@ -372,6 +382,7 @@ module z80
         .i_mem_wr_data   ( r_mem_wr_data_q ),
         .i_dat           ( i_dat           ),
         .i_busrq_request ( w_busrq_request ),
+        .i_busak_hold    ( w_busak_hold   ),
         .i_sp            ( w_sp_q          ),
         .i_push_data     ( w_push_data     ),
         .i_bc            ( w_bc            ),
@@ -545,6 +556,7 @@ module z80
             r_nmi_prev_q <= 1'b1;
             r_nmi_edge_q <= 1'b0;
             r_tstate_q   <= 2'd0;
+            r_busak_q    <= 1'b0;
         end else begin
             r_state_q <= r_state_next;
             r_pc_q <= r_pc_next;
@@ -651,6 +663,10 @@ module z80
                 r_nmi_edge_q <= 1'b1;
             else if ((r_state_q == S_STACK_WR2) && !w_ctrl_wait_stall && (r_exec_q == X_INT_NMI))
                 r_nmi_edge_q <= 1'b0;  // clear when NMI is serviced
+
+            // BUSAK (Bus Acknowledge): latched when BUSRQ asserted at end of cycle,
+            // held until BUSRQ released. Provides clean bus handoff to external device.
+            r_busak_q <= w_busak_next;
 
             // T-state counter: reset at end of M-cycle, extend T2 on WAIT, else advance
             if (w_tstate_last)

@@ -31,6 +31,7 @@ module z80_bus_interface
     input  wire  [ 7:0] i_mem_wr_data,      // Latched data to be written to memory (for memory-write instructions with (HL) operand)
     input  wire  [ 7:0] i_dat,              // Latched data bus value (for I/O write instructions and memory-write instructions with immediate operand)
     input  wire         i_busrq_request,    // Current bus request condition (for bus acknowledge generation)
+    input  wire         i_busak_hold,       // BUSAK held from previous cycle (for sustained bus acknowledge)
     input  wire  [15:0] i_sp,               // Stack pointer (for stack-access address generation)
     input  wire  [15:0] i_push_data,        // 16-bit data to push: return PC (CALL) or register pair (PUSH)
     input  wire  [15:0] i_bc,               // BC register pair (port address for IN r,(C) / OUT (C),r)
@@ -70,9 +71,11 @@ module z80_bus_interface
         o_halt_n = 1'b1;
         o_busak_n = 1'b1;
 
-        if (i_busrq_request) begin
+        // BUSAK: Assert when BUSRQ is active OR when we're in BUSAK hold state.
+        // Once asserted (after cycle completion), BUSAK is held until BUSRQ is released.
+        if (i_busrq_request | i_busak_hold) begin
             o_busak_n = 1'b0;
-            o_adr = 16'h0000;
+            o_adr = 16'h0000;  // Zero address during BUSAK to release bus
         end else begin
             unique case (i_state)
                 // ------------------------------------------------------------------

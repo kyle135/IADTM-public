@@ -92,6 +92,8 @@ def main() -> int:
                         help="Enable VCD dump")
     parser.add_argument("--verbose", "-v", action="store_true",
                         help="Verbose compile output")
+    parser.add_argument("--timeout-sec", type=int, default=300,
+                        help="Simulator timeout in seconds; <=0 disables timeout (default: 300)")
     args = parser.parse_args()
 
     if not args.rom_bin.exists():
@@ -130,11 +132,20 @@ def main() -> int:
         if args.dump:
             cmd.append("+DUMP")
 
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        output = result.stdout + result.stderr
-        print(output, end="")
-
-        return 0 if "[PASS]" in output else 1
+        timeout_sec = None if args.timeout_sec <= 0 else args.timeout_sec
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec)
+            output = result.stdout + result.stderr
+            print(output, end="")
+            return 0 if "[PASS]" in output else 1
+        except subprocess.TimeoutExpired as exc:
+            if exc.stdout:
+                print(exc.stdout, end="")
+            if exc.stderr:
+                print(exc.stderr, end="")
+            timeout_msg = args.timeout_sec if args.timeout_sec > 0 else "disabled"
+            print(f"[FAIL] klaus_functional: host timeout after {timeout_msg} seconds")
+            return 1
 
 
 if __name__ == "__main__":

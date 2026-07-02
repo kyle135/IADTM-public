@@ -1285,6 +1285,68 @@ module z80_tb;
 
         $display("[z80_tb] NMI RETN TEST PASS");
 
+        //-------------------------------------------------------------------------
+        // Test: BUSRQ/BUSAK — Bus Request/Acknowledge (DMA arbitration)
+        //   Main at 0x0000: LD A, 0x55; HALT
+        //   Mid-execution, assert BUSRQ and verify BUSAK is asserted.
+        //   Release BUSRQ and verify BUSAK is released, CPU resumes.
+        //   Assertions: BUSAK lowered when BUSRQ lowered; CPU continues normally.
+        //
+        // 0000: 3E 55       LD A, 0x55
+        // 0002: 76          HALT
+        //-------------------------------------------------------------------------
+        rst_n = 1'b0;
+        cycle_count = 0;
+        test_done = 1'b0;
+        @(posedge clk); @(posedge clk); @(posedge clk);
+        rst_n = 1'b1;
+
+        // Load program
+        mem[16'h0000] = 8'h3E;  // LD A, 0x55
+        mem[16'h0001] = 8'h55;
+        mem[16'h0002] = 8'h76;  // HALT
+
+        // Wait for M1 fetch of first instruction
+        repeat (8) @(posedge clk); #1;
+
+        // Assert BUSRQ partway through (m1_n should be high by now, in M2 or later state)
+        busrq_n = 1'b0;
+        repeat (16) @(posedge clk); #1;
+
+        // Check BUSAK is asserted (active low)
+        if (busak_n_o !== 1'b0) begin
+            $error("BUSRQ/BUSAK test: BUSAK not asserted when BUSRQ was low. Got busak_n=%b", busak_n_o);
+            $finish;
+        end
+
+        // Hold BUSRQ for a while (simulating DMA access)
+        repeat (32) @(posedge clk); #1;
+
+        // Release BUSRQ
+        busrq_n = 1'b1;
+        repeat (4) @(posedge clk); #1;
+
+        // Check BUSAK is released (active high means inactive)
+        if (busak_n_o !== 1'b1) begin
+            $error("BUSRQ/BUSAK test: BUSAK not released after BUSRQ released. Got busak_n=%b", busak_n_o);
+            $finish;
+        end
+
+        // Wait for CPU to complete LD A, 0x55 and reach HALT
+        repeat (200) @(posedge clk); #1;
+
+        // Verify execution completed: HALT should be asserted and A should be 0x55
+        if (halt_n_o !== 1'b0) begin
+            $error("BUSRQ/BUSAK test: CPU did not reach final HALT");
+            $finish;
+        end
+        if (dut.w_a_q !== 8'h55) begin
+            $error("BUSRQ/BUSAK test: A mismatch. Expected 55, got %h", dut.w_a_q);
+            $finish;
+        end
+
+        $display("[z80_tb] BUSRQ BUSAK TEST PASS");
+
         test_done = 1'b1;
         $finish;
     end
