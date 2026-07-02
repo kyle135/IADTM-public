@@ -1019,17 +1019,16 @@ ORFS_ARCHIVE_FILE  = $(ORFS_ARCHIVE_DIR)/openroad_$(shell \
                        $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad -exit \
                        < /dev/null 2>/dev/null \
                        | grep "^OpenROAD" | awk '{print $$2}' | tr -d ' \\n' \
-                     )_$(shell date +%Y%m%d).tar.zst
+                     )_$(shell date +%Y%m%d).tar.gz
 
 orfs_archive:
-	@which zstd > /dev/null 2>&1 || \
-	  (echo "[orfs_archive] ERROR: zstd not found. Install: apt install zstd" 1>&2; exit 1)
+	@echo "[orfs_archive] Using gzip compression..."
 	@mkdir -p $(ORFS_ARCHIVE_DIR)
 	@echo "[orfs_archive] Archiving $(ORFS_ROOT) ..."
 	@echo "[orfs_archive] Output:   $(ORFS_ARCHIVE_FILE)"
 	@echo "[orfs_archive] Size:     ~13 GB uncompressed; expect ~5 min"
 	@tar -C $(dir $(ORFS_ROOT)) \
-	     --use-compress-program "zstd -T0 -9" \
+	     -z \
 	     -cf $(ORFS_ARCHIVE_FILE) \
 	     $(notdir $(ORFS_ROOT))
 	@ls -lh $(ORFS_ARCHIVE_FILE)

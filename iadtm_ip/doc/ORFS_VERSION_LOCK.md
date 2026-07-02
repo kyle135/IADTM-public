@@ -72,13 +72,13 @@ This is handled automatically by `ORFS_RUNTIME_ENV` in
 A tar snapshot of the full 13 GB install is stored on the NAS:
 
 ```
-/NAS/tools/archives/openroad_26Q2-1164-g08f67ee5ec_$(date +%Y%m%d).tar.zst
+/NAS/tools/archives/openroad_26Q2-1164-g08f67ee5ec_$(date +%Y%m%d).tar.gz
 ```
 
 To restore:
 
 ```bash
-zstd -d openroad_*.tar.zst | tar -xC /NAS/tools/
+tar -xzf openroad_*.tar.gz -C /NAS/tools/
 ```
 
 To recreate the archive (run once, takes ~5 min):
