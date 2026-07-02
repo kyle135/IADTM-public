@@ -76,7 +76,6 @@ tracked as open items.
     - [9.1 Flow](#91-flow)
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
   - [10. Open Items](#10-open-items)
-    - [LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency](#low--coprocessor_0coprocessor_1-registered-output-has-1-cycle-read-latency)
     - [LOW — No Vendor P\&R Characterization Yet](#low--no-vendor-pr-characterization-yet)
   - [11. Revision History](#11-revision-history)
   - 9.2 [Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
@@ -1183,20 +1182,6 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 No high-severity open items are currently tracked for `mips32_1`.
 
-### LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency
-
-**ID:** OI-D3  **File:** `coprocessor_0/hdl/coprocessor_0.sv`, `coprocessor_1/hdl/coprocessor_1.sv`
-
-Both coprocessor stubs use a combinational `always_comb` read from a register array. The
-`cp0_addr` input is the EX-stage registered `ex_cp0_adr`. This is correct for MFC0/MTC0 — the
-address is stable in EX, and the combinational read produces `cp0_rdata` in the same cycle that
-the writeback mux selects it. However, if CP0 is later converted to a proper pipelined
-implementation with registered read outputs, an additional pipeline stage would be needed
-between EX and WB, requiring corresponding changes to the writeback mux.
-
-- **Recommendation:** Document the single-cycle read assumption in both coprocessor stubs and
-  add an assertion that `cp0_ready` is always 1 (as the stub currently guarantees).
-
 ### LOW — No Vendor P&R Characterization Yet
 
 **ID:** OI-D4  **Scope:** `hdl/`, `syn/`
@@ -1220,7 +1205,8 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 5.8 | _pending_ | _pending_ | **Closed OI-D2 (AHB burst/combining path on both masters).** `instruction_memory` and `data_memory` now emit active sequential AHB streams (`NONSEQ` then `SEQ`) for contiguous accesses, and both unit-level AHB HVL environments accept active transfers via `HTRANS[1]=1`. README open-item list updated to remove OI-D2. | • OI-D2 |
+| 5.9 | _pending_ | _pending_ | **Closed OI-D3 (coprocessor read-latency contract documentation + CP0 ready assertion).** Added explicit single-cycle read-path contract notes near CP0/CP1 combinational read muxes and added CP0 SVA that enforces `cp0_ready` remains asserted whenever reset is released. README open-item list updated to remove OI-D3. | • OI-D3 |
+| 5.8 | 2026-07-02 | `c2a9c81d` | **Closed OI-D2 (AHB burst/combining path on both masters).** `instruction_memory` and `data_memory` now emit active sequential AHB streams (`NONSEQ` then `SEQ`) for contiguous accesses, and both unit-level AHB HVL environments accept active transfers via `HTRANS[1]=1`. README open-item list updated to remove OI-D2. | • OI-D2 |
 | 5.7 | 2026-07-02 | `ed9908e0` | **OI-D2 advanced (data-side sequential burst signaling).** `data_memory` now emits `SEQ` for contiguous aligned LW/SW/LWC1/SWC1 traffic after an initial `NONSEQ`, and data-memory HVL AHB monitor/driver/scoreboard now accept active transfers via `HTRANS[1]=1` (NONSEQ or SEQ). OI-D2 now tracks only remaining write-combining policy work. | _none_ |
 | 5.6 | 2026-07-02 | `8923f582` | **OI-D2 advanced (instruction-side burst refill).** `instruction_memory` now uses a 4-word line buffer and miss-triggered sequential refill (`HTRANS: NONSEQ` then `SEQ`) with requested-word extraction on refill completion. Instruction-memory HVL AHB monitor/driver/scoreboard were updated to treat active transfers as `HTRANS[1]=1` (NONSEQ or SEQ). OI-D2 now tracks only remaining data-port write-combining/burst work. | _none_ |
 | 5.5 | 2026-07-02 | `8cde841d` | **Closed OI-D1 (shared-fabric arbitration availability).** Confirmed integration path via `mips32_1x2` includes dedicated instruction/data AHB round-robin arbiters and an address decoder (`ahb_arbiter`, `ahb_decoder`) for shared downstream fabrics. Updated README to remove stale OI-D1 risk wording and align reset/integration notes. | • OI-D1 |

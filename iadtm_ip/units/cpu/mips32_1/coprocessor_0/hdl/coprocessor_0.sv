@@ -282,6 +282,12 @@ module coprocessor_0
 
     //-----------------------------------------------------------------------------------
     // MFC0 Read Mux — sparse case decode, default reads as zero
+    //
+    // Single-cycle read assumption:
+    //   cp0_addr is sourced from the EX-stage registered decode path, so the
+    //   combinational cp0_rdata mux is stable in-cycle for the WB select path.
+    //   If CP0 is later pipelined with registered read outputs, EX/WB staging
+    //   must be updated accordingly.
     //-----------------------------------------------------------------------------------
     always_comb begin
         case (cp0_addr)
@@ -456,6 +462,13 @@ module coprocessor_0
     endproperty
     a_interrupt_pending_formula: assert property (p_interrupt_pending_formula)
         else $error("coprocessor_0: interrupt_pending formula mismatch");
+
+    property p_cp0_ready_always_high;
+        @(posedge i_clk) disable iff (!i_rstn)
+        cp0_ready;
+    endproperty
+    a_cp0_ready_always_high: assert property (p_cp0_ready_always_high)
+        else $error("coprocessor_0: cp0_ready deasserted but stub contract requires always-ready");
 
     //-----------------------------------------------------------------------------------
     // SVA — EBase[CPUNum] read-only smoke test

@@ -533,12 +533,20 @@ module coprocessor_1
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — FPR Read (MFC1)
+    //
+    // Single-cycle read assumption:
+    //   cp1_addr is provided by EX-stage registered decode in the top-level
+    //   pipeline, so this combinational read is consumed in the same cycle by
+    //   the WB mux without additional staging.
     //-----------------------------------------------------------------------------------
     always_comb
         cp1_rdata = cp1_hi_read ? fpr_hi[cp1_addr] : fpr[cp1_addr];
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — Control-Register Read (CFC1)
+    //
+    // Single-cycle read assumption matches the MFC1 path above: cp1_ctrl_addr
+    // is EX-stage stable when CFC1 selects cp1_ctrl_rdata in writeback.
     //-----------------------------------------------------------------------------------
     always_comb begin : ctrl_reg_read
         case (cp1_ctrl_addr)
