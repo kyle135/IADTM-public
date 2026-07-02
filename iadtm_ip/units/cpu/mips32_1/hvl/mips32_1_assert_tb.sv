@@ -763,6 +763,88 @@ module mips32_1_assert_tb;
     end
     endtask
 
+    task automatic check_ri_exception_source;
+        int case_fail_start;
+    begin
+        case_fail_start = fail_count;
+
+        // Let the DUT drive exception_req naturally for this source-generation check.
+        release u_dut.exception_req;
+
+        clear_exl();
+
+        // Isolate RI source, then drive an unsupported major opcode.
+        force u_dut.cp0_interrupt_pending = 1'b0;
+        force u_dut.i_tlb_miss            = 1'b0;
+        force u_dut.i_tlb_invalid         = 1'b0;
+        force u_dut.d_tlb_miss            = 1'b0;
+        force u_dut.d_tlb_invalid         = 1'b0;
+        force u_dut.d_tlb_modified        = 1'b0;
+        force u_dut.ex_mem_read           = 1'b0;
+        force u_dut.ex_mem_write          = 1'b0;
+        force u_dut.memory_align_fault    = 1'b0;
+        force u_dut.ex_syscall            = 1'b0;
+        force u_dut.ex_break              = 1'b0;
+        force u_dut.ex_o_val              = 1'b0;
+        force u_dut.ex_trap               = 1'b0;
+        force u_dut.cp1_fp_except         = 1'b0;
+
+        force u_dut.rd_instruction_valid  = 1'b1;
+        force u_dut.rd_instruction        = 32'hFC00_0000; // opcode[31:26]=6'b111111 => reserved
+        #1step;
+
+        if (u_dut.rd_is_reserved_instr !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: reserved-instruction detect did not assert in RD");
+            fail_count++;
+        end
+
+        // Advance into EX and validate exception selection.
+        @(posedge i_clk);
+        #1step;
+        if (u_dut.ex_reserved_instr !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: reserved-instruction did not propagate to EX");
+            fail_count++;
+        end
+        if (u_dut.exc_code !== CP0_EXC_RI) begin
+            $display("[mips32_1_assert_tb] FAIL: reserved-instruction source did not encode RI");
+            fail_count++;
+        end
+
+        // Hold for commit and verify CP0 captures RI cause.
+        @(posedge i_clk);
+        #1step;
+        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: RI did not set EXL");
+            fail_count++;
+        end
+        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_RI) begin
+            $display("[mips32_1_assert_tb] FAIL: CP0 Cause not RI for reserved-instruction");
+            fail_count++;
+        end
+
+        release u_dut.rd_instruction;
+        release u_dut.rd_instruction_valid;
+        release u_dut.cp1_fp_except;
+        release u_dut.ex_trap;
+        release u_dut.ex_o_val;
+        release u_dut.ex_break;
+        release u_dut.ex_syscall;
+        release u_dut.memory_align_fault;
+        release u_dut.ex_mem_write;
+        release u_dut.ex_mem_read;
+        release u_dut.d_tlb_modified;
+        release u_dut.d_tlb_invalid;
+        release u_dut.d_tlb_miss;
+        release u_dut.i_tlb_invalid;
+        release u_dut.i_tlb_miss;
+        release u_dut.cp0_interrupt_pending;
+        force u_dut.exception_req = 1'b0;
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: RI exception source");
+    end
+    endtask
+
     // Directed, deterministic stimulus only.
     initial begin
         fail_count = 0;
@@ -792,6 +874,7 @@ module mips32_1_assert_tb;
         check_overflow_exception_source();
         check_trap_exception_source();
         check_fpe_exception_source();
+        check_ri_exception_source();
 
         // Directed per-exception checks (no randomization/constraints).
         inject_exception_check("INT",  CP0_EXC_INT,  1'b0, 32'h0000_0000, 1'b0);

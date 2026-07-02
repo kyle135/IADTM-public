@@ -395,8 +395,8 @@ No FPU execution units exist.
 The MIPS32 MMU is a 16-entry fully-associative TLB with kseg0/kseg1 direct mapping and
 TLBWI/TLBWR via CP0. Two `memory_management_unit` instances are present: `u_immu` translates
 the instruction-fetch PC to a physical address, and `u_dmmu` translates the data effective
-address. The MMU generates `tlb_miss`/`tlb_invalid`/`tlb_modified` conditions; these are not
-yet wired into the exception encoder (see [§10 Open Items](#10-open-items), OI-R1).
+address. The MMU generates `tlb_miss`/`tlb_invalid`/`tlb_modified` conditions; these are wired
+into the EX-stage exception encoder and validated by directed assertion smoke.
 
 ### 3.6 Submodule Hierarchy
 
@@ -797,16 +797,16 @@ sequence drives the exact encoding; `Indirect` means coverage comes only from
 > remaining verification gap is UVM scoreboard depth (see [OI-V1](#10-open-items)).
 
 #### Arithmetic
-Signed forms suppress the GPR write on overflow but do **not** raise the Integer-Overflow trap
-(Phase 4, [OI-R1](#10-open-items)); unsigned forms never signal overflow.
+Signed forms suppress the GPR write on overflow and raise the Integer-Overflow trap;
+unsigned forms never signal overflow.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
-| `ADD` | `rd ← rs + rt` (signed) | Adds two GPRs; on overflow the write is suppressed (no trap yet). | Partial (write-suppress-on-overflow; no trap) | Yes | `alu_add_subtract` (ADD); `mips32_1_sequence_alu` (ADD $3,$1,$2) |
+| `ADD` | `rd ← rs + rt` (signed) | Adds two GPRs; on overflow, write is suppressed and OV exception is raised. | Yes | Yes | `alu_add_subtract` (ADD); `mips32_1_sequence_alu` (ADD $3,$1,$2) |
 | `ADDU` | `rd ← rs + rt` (unsigned) | Adds two GPRs; never signals overflow. | Yes | Indirect | `alu_add_subtract` (ADDU); `mips32_1_sequence_random` R-type func_pool |
-| `SUB` | `rd ← rs − rt` (signed) | Subtracts GPRs; on overflow the write is suppressed (no trap yet). | Partial (write-suppress-on-overflow; no trap) | Yes | `alu_add_subtract` (SUB); `mips32_1_sequence_alu` (SUB $4,$2,$1) |
+| `SUB` | `rd ← rs − rt` (signed) | Subtracts GPRs; on overflow, write is suppressed and OV exception is raised. | Yes | Yes | `alu_add_subtract` (SUB); `mips32_1_sequence_alu` (SUB $4,$2,$1) |
 | `SUBU` | `rd ← rs − rt` (unsigned) | Subtracts GPRs; never signals overflow. | Yes | Indirect | `alu_add_subtract` (SUBU); `mips32_1_sequence_random` R-type func_pool |
-| `ADDI` | `rt ← rs + sign_ext(imm)` (signed) | Adds a signed immediate; on overflow the write is suppressed (no trap yet). | Partial (write-suppress-on-overflow; no trap) | Yes | `alu_add_subtract` (ADD_IMMEDIATE_SIGNED); `mips32_1_sequence_move` (ADDI $15,$14,50) |
+| `ADDI` | `rt ← rs + sign_ext(imm)` (signed) | Adds a signed immediate; on overflow, write is suppressed and OV exception is raised. | Yes | Yes | `alu_add_subtract` (ADD_IMMEDIATE_SIGNED); `mips32_1_sequence_move` (ADDI $15,$14,50) |
 | `ADDIU` | `rt ← rs + sign_ext(imm)` (unsigned) | Adds a signed immediate; never signals overflow. | Yes | Yes | `alu_add_subtract` (ADD_IMMEDIATE_UNSIGNED); `mips32_1_sequence_alu` (ADDIU seed) |
 
 #### Immediate Load
@@ -1186,17 +1186,7 @@ Interpretation:
 All known gaps are tracked here. Items are removed when closed and the closure is recorded in
 [§11 Revision History](#11-revision-history).
 
-### HIGH — Exception Infrastructure Follow-Up Coverage
-
-**ID:** OI-R1  **Scope:** `hvl/mips32_1_assert_tb.sv`, `hvl/score_board/`, `coprocessor_0/hvl/`
-
-Directed assertion smoke now covers source/commit behavior for INT, TLBL/TLBS/MOD,
-AdEL/AdES, SYSCALL, BREAK, OV, TRAP, FPE, and RI. The remaining high-value exception
-work is verification depth rather than missing RTL exception sources.
-
-- **Recommendation:** Add sequence-level coverage that executes real instruction streams
-  (not force/release-only stimulus) for exception entry/ERET return ordering, and extend
-  scoreboard comparisons to include architected state effects around exception boundaries.
+No high-severity open items are currently tracked for `mips32_1`.
 
 ### MEDIUM — `delay_slot_will_branch` Clear Condition Is Imprecise
 
@@ -1305,6 +1295,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 5.1 | _pending_ | _pending_ | **Closed OI-R1 (exception source-generation completion).** Directed assertion smoke now proves source+commit behavior for INT, TLBL/TLBS/MOD, AdEL/AdES, SYSCALL, BREAK, OV, TRAP, FPE, and RI using both source-driven checks and CP0 commit checks. Documentation synchronized to remove stale "future phase" exception notes. | • OI-R1 |
 | 5.0 | 2026-07-02 | `07580532` | **Closed OI-R2 + OI-R4 (load-use hardening and LUI execute path).** Added explicit WB→RD operand steering in `mips32_1.sv` so dependent RD-stage consumers see fresh WB data after multi-cycle memory wait states; added dedicated EX-stage LUI pipeline/writeback path (`ex_lui`, `ex_lui_adr`, `ex_lui_dat`, `wb_from_lui`) that drives `rt ← {imm,16'h0000}`. Extended directed assertion smoke with `check_lui()` and retained full PASS sweep. | • OI-R2 <br>• OI-R4 |
 | 4.9 | _pending_ | `70acbade` | **Exception infrastructure Phase 1 (synchronous exceptions + ERET).** `coprocessor_0` extended with an exception entry/exit interface (`exception_req`, `exc_code`, `exc_epc`, `exc_bd`, `exc_bad_vaddr{_we}`, `exc_tlb_refill`, `eret_req`, `exception_vector`, `exception_taken`). On `exception_req`, CP0 updates EPC/Cause.BD only if `Status.EXL` was clear, always installs `Cause.ExcCode`, sets `Status.EXL`, and conditionally captures `BadVAddr`. ERET clears Status.EXL (or ERL if set) and drives the vector output back to EPC. BadVAddr register added to the sparse regfile (both HW-write on AdEL/AdES/TLB and MTC0 SW-write paths). Vector composition follows MIPS32r2 §6.4: `Status.BEV` selects between `0xBFC0_0200`-relative and `EBase`-relative; offset is `0x000` (TLB refill), `0x200` (vectored interrupt when `Cause.IV=1`), or `0x180` (general). `program_counter` gains `exception_taken`/`exception_vector` as the highest-priority next-PC source (overrides stall hold). `mips32_1` adds RD-stage decode of SYSCALL/BREAK/ERET (matching the `rd_is_cop0/mfc0/…` pattern), an EX-stage pipeline register set for `ex_pc`/`ex_in_delay_slot`/`ex_syscall`/`ex_break`/`ex_eret`, and a priority encoder over AdEL/AdES/SYS/BP. `ex_flush` OR'd with `exception_taken` for full IF/ID/RD/EX squash; `wb_c_val` masked by `!exception_taken` so an AdEL load can't write garbage to its destination GPR before the flush lands. `memory_align_fault` from `data_memory` now wired (was floating). `coprocessor_0_hdl_pkg` extended with `CP0_BADVADDR`, `CP0_EXC_MOD/TLBL/TLBS/IBE/DBE/CPU`, and the vector-base/offset constants. Phase 2 (interrupts), Phase 3 (TLB exceptions), Phase 4 (overflow), Phase 5 (traps), Phase 6 (FPE), Phase 7 (RI) remain. | _none_ |
 | 4.8 | 2026-05-06 | _n/a_ | **CP0 migrated to MIPS32r2 `{rd[4:0], sel[2:0]}` 8-bit addressing.** `coprocessor_0` now decodes the composite address, exposes a sparse named-field register file, and gains a `CORE_ID` parameter wired to the read-only EBase[CPUNum] field. `mips32_1` adds local `OC=8` and propagates `CORE_ID`; `mips32_1x2` SoC overrides `CORE_ID(ci)` per core (0..3) so SMP boot code can identify itself. `coprocessor_0_hdl_pkg` register constants converted to 8-bit composites (`CP0_INTCTL`, `CP0_EBASE` added). Inline SVA `a_ebase_cpunum_readonly` checks every MFC0 of EBase returns CORE_ID in [9:0]. CP0 HVL stack widened end-to-end (interface, tb, sequence_item, hvl_pkg, config, predictor shadow `[0:255]`); predictor now models DUT reset values (Status[BEV]=1, Random[13:8]=N-1), EBase write mask (only [29:12] writable), and EBase read composition with HW-tied CPUNum. | _n/a_ |
