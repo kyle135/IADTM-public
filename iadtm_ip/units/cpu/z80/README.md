@@ -14,9 +14,10 @@ RD/WR/RFSH strobes over a parameterized address/data bus). Phase-2 expands the
 implemented ISA to include CB-prefix (rotate/shift/bit), DD/FD-prefix (IX/IY register ops,
 `(IX+d)`/`(IY+d)` indexed addressing), and ED-prefix (NEG, LD I/R/A, ADC/SBC HL,
 16-bit memory loads/stores, LDI/LDD/LDIR/LDDR, IN/OUT r,(C), IM). The full interrupt/exception
-model (EI/DI/RETI/RETN, IFF management, INT/NMI dispatch) and cycle-accurate M-cycle T-state
-timing (per-state timing, WAIT insertion, RFSH strobes) are now implemented
-(see [§3.3 T-State Bus Timing](#33-t-state-bus-timing) and [§11 Revision History](#11-revision-history)).
+model (EI/DI/RETI/RETN, IFF management, INT/NMI dispatch), cycle-accurate M-cycle T-state
+timing (per-state timing, WAIT insertion, RFSH strobes), and bus arbitration protocol
+(BUSRQ/BUSAK for DMA multi-master scenarios) are now implemented
+(see [§3.3 T-State Bus Timing](#33-t-state-bus-timing), [§10 Open Items](#10-open-items), and [§11 Revision History](#11-revision-history)).
 
 ---
 
@@ -822,6 +823,26 @@ multi-register architectural state.
 All known gaps are tracked here. Items are removed when closed and recorded in
 [§11 Revision History](#11-revision-history).
 
+### HIGH — Bus Request/Acknowledge (BUSRQ/BUSAK) Protocol Implemented
+
+**ID:** OI-R3  **Scope:** `hdl/z80.sv`, `hdl/z80_bus_interface.sv`, `hvl/z80_tb.sv` — **RESOLVED 2026-07-02**
+
+_This issue is now closed._ See [§11 Revision History](#11-revision-history) rev 0.6.
+
+_Resolution:_ Implemented BUSRQ/BUSAK bus arbitration protocol for DMA and multi-master scenarios:
+- Added `r_busak_q` register to latch BUSAK state at end of M-cycle
+- Combinational `w_busak_assert` (BUSRQ ∧ tstate_last) pulses to initiate BUSAK
+- Combinational `w_busak_hold` (r_busak_q ∧ BUSRQ) keeps BUSAK asserted until BUSRQ released
+- Control unit gates state advancement during BUSRQ hold via existing `if (!i_busrq_request)` 
+- Bus interface asserts BUSAK output via `(i_busrq_request | i_busak_hold)` and zeros address bus
+- Clean cycle-end handoff: allows external device clean bus access without CPU corruption
+- Added directed test (BUSRQ BUSAK TEST) verifying assertion/release timing and CPU resumption
+- All 20 tests passing (19 existing + 1 new BUSRQ/BUSAK test)
+
+_Z80 Compatibility:_ Follows Z80 BUSAK protocol—BUSAK asserted only after current M-cycle
+completes, allowing clean external bus mastership. Future enhancement: full tri-state control
+and DMA address/data bus for synthesis scenarios.
+
 ### HIGH — Interrupt and Exception Model Implemented
 
 **ID:** OI-R2  **Scope:** `hdl/z80_control_unit.sv`, `hdl/z80.sv` — **RESOLVED 2026-07-02**
@@ -921,6 +942,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------|--------|---------|------------------|
+| 0.6 | 2026-07-02 | `9936d066` | **OI-R3: Bus Request/Acknowledge (BUSRQ/BUSAK) protocol.** Implemented DMA bus arbitration: r_busak_q registers BUSAK state; w_busak_assert pulses at cycle-end when BUSRQ active; w_busak_hold sustains BUSAK until BUSRQ released; control_unit gates state advancement during BUSRQ hold; bus_interface zeros address during BUSAK; clean M-cycle completion before external mastership handoff; added directed test (BUSRQ BUSAK TEST) with BUSAK assertion/release verification and CPU resumption; 20/20 tests passing (19 original + 1 new BUSRQ/BUSAK test). Future: full tri-state control for synthesis. | OI-R3 |
 | 0.5 | 2026-07-02 | `878dadde` | **OI-D1+: Cycle-accurate T-state bus timing documented and i_r infrastructure added.** Implemented 2-bit T-state counter (r_tstate_q) with per-state timing (M1: 4T, M2/M3/memory/stack: 3T, I/O: 4T); WAIT insertion at T2; RFSH strobe at T3–T4; R-register increment gating; interrupt interception at S_FETCH T1; T-state table and priority rules documented in §3.3; added i_r (R-register) port to z80_bus_interface for future RFSH address enhancement {0,R}; all 19 tests passing. | OI-D1 |
 | 0.4 | 2026-07-02 | `c8f54744` | **OI-R2: Interrupt and exception model.** EI/DI with IFF1/IFF2 writeback and one-instruction EI delay; NMI falling-edge latch; maskable INT dispatch (S_FETCH intercept → push PC → 0x0038); NMI dispatch (push PC → 0x0066, IFF2←IFF1); RETI/RETN (pop PC, IFF1←IFF2); 6 new exec classes (X_EI/DI/RETI/RETN/INT_IM1/INT_NMI); 3 new directed tests (DI_EI, INT_RETI, NMI_RETN); 19/19 tests passing. IM0/IM2 simplified to 0x0038; IORQ+M1 ack cycle not yet cycle-accurate. | OI-R2 |
 | 0.3 | 2026-07-02 | `74019241` | **OI-V1: Directed regression coverage — DD/FD/ED prefix families verified.** Implemented S_LDI_WB state for block-op cleanup; fixed INC/DEC (IX+d)/(IY+d) ALU path; fixed LD rr,(nn) byte sequencing with low-byte latching; added 9 new directed test programs covering IX/IY register ops, (IX+d)/(IY+d) indexed addressing, ED block moves, ED 16-bit ops, and ED I/O; 16/16 tests passing (7 original + 9 new). | OI-V1 |
