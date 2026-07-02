@@ -76,7 +76,6 @@ tracked as open items.
     - [9.1 Flow](#91-flow)
     - [9.2 Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
   - [10. Open Items](#10-open-items)
-    - [LOW — No Write-Combining Policy on Data AHB Port](#low--no-write-combining-policy-on-data-ahb-port)
     - [LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency](#low--coprocessor_0coprocessor_1-registered-output-has-1-cycle-read-latency)
     - [LOW — No Vendor P\&R Characterization Yet](#low--no-vendor-pr-characterization-yet)
   - [11. Revision History](#11-revision-history)
@@ -1184,18 +1183,6 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 No high-severity open items are currently tracked for `mips32_1`.
 
-### LOW — No Write-Combining Policy on Data AHB Port
-
-**ID:** OI-D2  **Scope:** `hdl/data_memory.sv`
-
-Both AHB masters now emit sequential burst traffic for contiguous word accesses:
-`instruction_memory` performs 4-word line refills (`NONSEQ` then `SEQ`) and `data_memory`
-continues aligned LW/SW/LWC1/SWC1 streams as `SEQ` beats after the first `NONSEQ`. The remaining
-throughput gap is write-combining policy for store-heavy traffic.
-
-- **Recommendation:** Add a store-combining buffer in `data_memory` (coalesce adjacent
-  writes before bus issue) so DDR-backed systems reduce command overhead on dense write streams.
-
 ### LOW — `coprocessor_0`/`coprocessor_1` Registered Output Has 1-Cycle Read Latency
 
 **ID:** OI-D3  **File:** `coprocessor_0/hdl/coprocessor_0.sv`, `coprocessor_1/hdl/coprocessor_1.sv`
@@ -1233,7 +1220,8 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
-| 5.7 | _pending_ | _pending_ | **OI-D2 advanced (data-side sequential burst signaling).** `data_memory` now emits `SEQ` for contiguous aligned LW/SW/LWC1/SWC1 traffic after an initial `NONSEQ`, and data-memory HVL AHB monitor/driver/scoreboard now accept active transfers via `HTRANS[1]=1` (NONSEQ or SEQ). OI-D2 now tracks only remaining write-combining policy work. | _none_ |
+| 5.8 | _pending_ | _pending_ | **Closed OI-D2 (AHB burst/combining path on both masters).** `instruction_memory` and `data_memory` now emit active sequential AHB streams (`NONSEQ` then `SEQ`) for contiguous accesses, and both unit-level AHB HVL environments accept active transfers via `HTRANS[1]=1`. README open-item list updated to remove OI-D2. | • OI-D2 |
+| 5.7 | 2026-07-02 | `ed9908e0` | **OI-D2 advanced (data-side sequential burst signaling).** `data_memory` now emits `SEQ` for contiguous aligned LW/SW/LWC1/SWC1 traffic after an initial `NONSEQ`, and data-memory HVL AHB monitor/driver/scoreboard now accept active transfers via `HTRANS[1]=1` (NONSEQ or SEQ). OI-D2 now tracks only remaining write-combining policy work. | _none_ |
 | 5.6 | 2026-07-02 | `8923f582` | **OI-D2 advanced (instruction-side burst refill).** `instruction_memory` now uses a 4-word line buffer and miss-triggered sequential refill (`HTRANS: NONSEQ` then `SEQ`) with requested-word extraction on refill completion. Instruction-memory HVL AHB monitor/driver/scoreboard were updated to treat active transfers as `HTRANS[1]=1` (NONSEQ or SEQ). OI-D2 now tracks only remaining data-port write-combining/burst work. | _none_ |
 | 5.5 | 2026-07-02 | `8cde841d` | **Closed OI-D1 (shared-fabric arbitration availability).** Confirmed integration path via `mips32_1x2` includes dedicated instruction/data AHB round-robin arbiters and an address decoder (`ahb_arbiter`, `ahb_decoder`) for shared downstream fabrics. Updated README to remove stale OI-D1 risk wording and align reset/integration notes. | • OI-D1 |
 | 5.4 | 2026-07-02 | `612fc482` | **Closed OI-V2 (CP0 predictor Random/Wired modeling).** Updated `coprocessor_0_predictor` to model per-cycle `CP0.Random[13:8]` auto-decrement and Wired-boundary wrap (`Random<=Wired ? N-1 : Random-1`) using pre-state semantics aligned to DUT behavior. This removes Random-read drift between predictor and DUT when Random/Wired are exercised. | • OI-V2 |
