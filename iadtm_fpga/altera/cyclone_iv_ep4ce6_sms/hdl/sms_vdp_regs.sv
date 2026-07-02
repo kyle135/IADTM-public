@@ -36,10 +36,23 @@ module sms_vdp_regs
     // CPU-side VDP port strobes                // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire        i_vdp_data_wr,          // Pulse: CPU write to data port (0xBE)
+    input  wire        i_vdp_data_rd,          // Pulse: CPU read from data port (0xBE)
     input  wire        i_vdp_ctrl_wr,          // Pulse: CPU write to ctrl port (0xBF)
+    input  wire        i_vdp_ctrl_rd,          // Pulse: CPU read from ctrl port (0xBF)
     input  wire [7:0]  i_vdp_wdata,            // Write data from CPU
     output logic [7:0] o_vdp_data_rdata,       // Read data for data port (0xBE)
-    output logic [7:0] o_vdp_ctrl_rdata,       // Read data for ctrl port (0xBF) = status
+    output wire  [7:0] o_vdp_ctrl_rdata,       // Read data for ctrl port (0xBF) = status
+    //------------------------------------------//---------------------------------------
+    // VRAM CPU access path                     // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire  [13:0] o_vram_cpu_rd_addr,    // VRAM read address for CPU
+    input  wire  [7:0]  i_vram_cpu_rdata,      // VRAM read data for CPU
+    output logic        o_vram_wr,             // VRAM write enable
+    output logic [13:0] o_vram_addr,           // VRAM write address
+    output logic [7:0]  o_vram_wdata,          // VRAM write data
+    output logic        o_cram_wr,             // CRAM write enable
+    output logic [4:0]  o_cram_addr,           // CRAM write address
+    output logic [7:0]  o_cram_wdata,          // CRAM write data
     //------------------------------------------//---------------------------------------
     // VSYNC from VGA timing block              // Descriptions
     //------------------------------------------//---------------------------------------
@@ -69,37 +82,47 @@ module sms_vdp_regs
     //-----------------------------------------------------------------------------------
     localparam int NUM_REGS = 11;
 
+    localparam logic [1:0] MODE_VRAM_RD = 2'b00;
+    localparam logic [1:0] MODE_VRAM_WR = 2'b01;
+    localparam logic [1:0] MODE_REG_WR  = 2'b10;
+    localparam logic [1:0] MODE_CRAM_WR = 2'b11;
+
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
     logic [7:0]  r_vdp_reg [0:NUM_REGS-1];    // VDP register file
+    logic [13:0] r_vdp_addr;                   // VRAM/CRAM address register
+    logic [1:0]  r_vdp_mode;                   // Access mode
 
     logic        r_cmd_first;                  // Waiting for second command byte
     logic [7:0]  r_cmd_lo;                     // Latched first command byte
 
     logic        r_status_vblank;              // Status: vblank flag
-    logic        r_status_ovr;                 // Status: sprite overflow
-    logic        r_status_col;                 // Status: sprite collision
+    logic        r_status_ovr;                 // Status: sprite overflow (stub)
+    logic        r_status_col;                 // Status: sprite collision (stub)
 
     logic        r_int_pending;                // Interrupt pending
-    logic        r_vsync_prev;                 // Previous vsync level (edge detect)
+    logic        r_vsync_prev;                 // Previous vsync level
 
-    wire         w_vsync_rise;                 // VSYNC rising edge (end of vsync pulse)
+    wire         w_vsync_rise;                 // VSYNC rising edge
     wire         w_ie;                         // Interrupt enable (reg1 bit5)
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments
     //-----------------------------------------------------------------------------------
-    assign w_vsync_rise = (~i_vsync_n) & r_vsync_prev;   // low→high transition
+    assign w_vsync_rise = (~i_vsync_n) & r_vsync_prev;
     assign w_ie         = r_vdp_reg[1][5];
 
-    assign o_vdp_int_n  = ~(r_int_pending & w_ie);
+    assign o_vdp_int_n      = ~(r_int_pending & w_ie);
+    assign o_vdp_ctrl_rdata = {r_status_vblank, r_status_ovr, r_status_col, 5'b0};
+    assign o_vram_cpu_rd_addr = r_vdp_addr;
 
-    // Status byte: bit7=vblank, bit6=sprite ovr, bit5=sprite collision
-    // Reading ctrl port (0xBF) returns and clears status + interrupt.
-    // Data port read returns 0xFF for now (no VRAM path yet).
-    assign o_vdp_ctrl_rdata = {r_status_vblank, r_status_ovr, r_status_col, 5'b00000};
-    assign o_vdp_data_rdata = 8'hFF;
+    always_comb begin
+        if (r_vdp_mode == MODE_VRAM_RD)
+            o_vdp_data_rdata = i_vram_cpu_rdata;
+        else
+            o_vdp_data_rdata = 8'hFF;
+    end
 
     // Register file outputs
     assign o_reg0  = r_vdp_reg[0];
@@ -115,83 +138,101 @@ module sms_vdp_regs
     assign o_reg10 = r_vdp_reg[10];
 
     //-----------------------------------------------------------------------------------
-    // Sequential logic
+    // Sequential logic — single always_ff owns all VDP register state
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : VSYNC_EDGE
-        if (!i_rstn)
-            r_vsync_prev <= 1'b0;
-        else
-            r_vsync_prev <= ~i_vsync_n;
-    end : VSYNC_EDGE
-
-    always_ff @(posedge i_clk, negedge i_rstn) begin : INT_CONTROL
+    always_ff @(posedge i_clk, negedge i_rstn) begin : VDP_REGS_FF
         if (!i_rstn) begin
-            r_int_pending    <= 1'b0;
-            r_status_vblank  <= 1'b0;
-            r_status_ovr     <= 1'b0;
-            r_status_col     <= 1'b0;
+            // VDP register power-on defaults
+            r_vdp_reg[0]  <= 8'h36;
+            r_vdp_reg[1]  <= 8'h80;
+            r_vdp_reg[2]  <= 8'hFF;
+            r_vdp_reg[3]  <= 8'hFF;
+            r_vdp_reg[4]  <= 8'hFF;
+            r_vdp_reg[5]  <= 8'hFF;
+            r_vdp_reg[6]  <= 8'hFF;
+            r_vdp_reg[7]  <= 8'h00;
+            r_vdp_reg[8]  <= 8'h00;
+            r_vdp_reg[9]  <= 8'h00;
+            r_vdp_reg[10] <= 8'hFF;
+            // VRAM access state
+            r_vdp_addr   <= 14'd0;
+            r_vdp_mode   <= MODE_VRAM_RD;
+            r_cmd_first  <= 1'b1;
+            r_cmd_lo     <= 8'h00;
+            // Write pulse outputs
+            o_vram_wr    <= 1'b0;
+            o_vram_addr  <= 14'd0;
+            o_vram_wdata <= 8'h00;
+            o_cram_wr    <= 1'b0;
+            o_cram_addr  <= 5'd0;
+            o_cram_wdata <= 8'h00;
+            // Status and interrupt
+            r_status_vblank <= 1'b0;
+            r_status_ovr    <= 1'b0;
+            r_status_col    <= 1'b0;
+            r_int_pending   <= 1'b0;
+            r_vsync_prev    <= 1'b0;
         end
         else begin
-            // Set vblank + interrupt at VSYNC rising edge
+            // Default: clear single-cycle write pulses
+            o_vram_wr <= 1'b0;
+            o_cram_wr <= 1'b0;
+
+            // VSYNC edge detection and vblank interrupt
+            r_vsync_prev <= ~i_vsync_n;
             if (w_vsync_rise) begin
                 r_status_vblank <= 1'b1;
                 r_int_pending   <= 1'b1;
             end
 
-            // Reading status port (ctrl read) clears vblank flag and interrupt
-            // The ctrl port read is decoded externally in sms_cpu_map.
-            // We detect it as: ctrl_wr goes low with a dedicated clear-on-read strobe.
-            // For now, clear on the cycle after any ctrl write while cmd_first is set
-            // (i.e., first byte latch = status read handshake at register 0 address).
-            // A proper clear-on-read path is added when cpu_map exposes a read pulse.
-        end
-    end : INT_CONTROL
-
-    always_ff @(posedge i_clk, negedge i_rstn) begin : CMD_LATCH
-        if (!i_rstn) begin
-            r_cmd_first <= 1'b1;
-            r_cmd_lo    <= 8'h00;
-        end
-        else begin
-            if (i_vdp_data_wr) begin
-                // Data port write resets the command latch
-                r_cmd_first <= 1'b1;
+            // Status + interrupt clear on ctrl port read
+            if (i_vdp_ctrl_rd) begin
+                r_status_vblank <= 1'b0;
+                r_int_pending   <= 1'b0;
             end
+
+            // Data port write
+            if (i_vdp_data_wr) begin
+                r_cmd_first <= 1'b1;    // any data port access resets cmd latch
+                case (r_vdp_mode)
+                    MODE_VRAM_WR: begin
+                        o_vram_wr    <= 1'b1;
+                        o_vram_addr  <= r_vdp_addr;
+                        o_vram_wdata <= i_vdp_wdata;
+                        r_vdp_addr   <= r_vdp_addr + 14'd1;
+                    end
+                    MODE_CRAM_WR: begin
+                        o_cram_wr    <= 1'b1;
+                        o_cram_addr  <= r_vdp_addr[4:0];
+                        o_cram_wdata <= i_vdp_wdata;
+                        r_vdp_addr   <= r_vdp_addr + 14'd1;
+                    end
+                    default: r_vdp_addr <= r_vdp_addr + 14'd1;
+                endcase
+            end
+            // Data port read: auto-increment address
+            else if (i_vdp_data_rd) begin
+                r_cmd_first <= 1'b1;
+                r_vdp_addr  <= r_vdp_addr + 14'd1;
+            end
+            // Ctrl port write: two-byte command protocol
             else if (i_vdp_ctrl_wr) begin
                 if (r_cmd_first) begin
-                    // First byte of two-byte command: latch low byte
                     r_cmd_lo    <= i_vdp_wdata;
                     r_cmd_first <= 1'b0;
                 end
                 else begin
-                    // Second byte: if bits[7:6] == 2'b10 it is a register write
-                    if (i_vdp_wdata[7:6] == 2'b10) begin
-                        if (i_vdp_wdata[3:0] < 4'(NUM_REGS)) begin
-                            r_vdp_reg[i_vdp_wdata[3:0]] <= r_cmd_lo;
-                        end
-                    end
+                    r_vdp_mode  <= i_vdp_wdata[7:6];
+                    r_vdp_addr  <= {i_vdp_wdata[5:0], r_cmd_lo};
                     r_cmd_first <= 1'b1;
+                    if (i_vdp_wdata[7:6] == MODE_REG_WR) begin
+                        if (i_vdp_wdata[3:0] < 4'(NUM_REGS))
+                            r_vdp_reg[i_vdp_wdata[3:0]] <= r_cmd_lo;
+                    end
                 end
             end
         end
-    end : CMD_LATCH
-
-    always_ff @(posedge i_clk, negedge i_rstn) begin : REG_RESET
-        if (!i_rstn) begin
-            // Power-on defaults consistent with SMS BIOS expectations
-            r_vdp_reg[0]  <= 8'h36;   // mode control 1: blank display, mode4
-            r_vdp_reg[1]  <= 8'h80;   // mode control 2: 224-line, IE disabled
-            r_vdp_reg[2]  <= 8'hFF;   // name table base
-            r_vdp_reg[3]  <= 8'hFF;   // color table base
-            r_vdp_reg[4]  <= 8'hFF;   // pattern gen base
-            r_vdp_reg[5]  <= 8'hFF;   // sprite attr table
-            r_vdp_reg[6]  <= 8'hFF;   // sprite pattern base
-            r_vdp_reg[7]  <= 8'h00;   // backdrop color
-            r_vdp_reg[8]  <= 8'h00;   // horiz scroll
-            r_vdp_reg[9]  <= 8'h00;   // vert scroll
-            r_vdp_reg[10] <= 8'hFF;   // line counter
-        end
-    end : REG_RESET
+    end : VDP_REGS_FF
 
 endmodule : sms_vdp_regs
 `default_nettype wire

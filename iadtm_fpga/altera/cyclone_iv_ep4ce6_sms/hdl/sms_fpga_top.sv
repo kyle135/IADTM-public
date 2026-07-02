@@ -101,7 +101,9 @@ module sms_fpga_top
     wire        w_active_video;
 
     wire        w_vdp_data_wr;
+    wire        w_vdp_data_rd;
     wire        w_vdp_ctrl_wr;
+    wire        w_vdp_ctrl_rd;
     wire [7:0]  w_vdp_wdata;
     wire        w_psg_wr;
     wire [7:0]  w_psg_wdata;
@@ -112,6 +114,20 @@ module sms_fpga_top
     wire        w_vdp_int_n;
     wire [7:0]  w_vdp_reg0;
     wire [7:0]  w_vdp_reg1;
+    wire [7:0]  w_vdp_reg2;
+
+    wire        w_vram_wr;
+    wire [13:0] w_vram_addr;
+    wire [7:0]  w_vram_wdata;
+    wire        w_cram_wr;
+    wire [4:0]  w_cram_addr;
+    wire [7:0]  w_cram_wdata;
+    wire [13:0] w_vram_cpu_rd_addr;
+    wire [7:0]  w_vram_cpu_rdata;
+
+    wire        w_pixel_r;
+    wire        w_pixel_g;
+    wire        w_pixel_b;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -157,9 +173,9 @@ module sms_fpga_top
     assign o_sd_a     = 12'h000;
     assign t_sd_dq    = 16'hzzzz;
 
-    assign o_vga_r = w_active_video ? w_h_count[5] : 1'b0;
-    assign o_vga_g = w_active_video ? w_h_count[6] : 1'b0;
-    assign o_vga_b = w_active_video ? w_v_count[5] : 1'b0;
+    assign o_vga_r = w_pixel_r;
+    assign o_vga_g = w_pixel_g;
+    assign o_vga_b = w_pixel_b;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -257,11 +273,13 @@ module sms_fpga_top
         .i_vdp_ctrl_rdata( w_vdp_ctrl_rdata ), // [ 8] VDP ctrl port read data (status)
         .i_vdp_int_n     ( w_vdp_int_n      ), // [ 1] VDP interrupt (active-low)
         .o_vdp_data_wr   ( w_vdp_data_wr    ), // [ 1] VDP data port write pulse
+        .o_vdp_data_rd   ( w_vdp_data_rd    ), // [ 1] VDP data port read pulse
         .o_vdp_ctrl_wr   ( w_vdp_ctrl_wr    ), // [ 1] VDP control port write pulse
+        .o_vdp_ctrl_rd   ( w_vdp_ctrl_rd    ), // [ 1] VDP control port read pulse
         .o_vdp_wdata     ( w_vdp_wdata      ), // [ 8] VDP write data
         .o_psg_wr        ( w_psg_wr         ), // [ 1] PSG write pulse
         .o_psg_wdata     ( w_psg_wdata      ), // [ 8] PSG write data
-        .o_cpu_int_n     ( w_cpu_int_n      ));// [ 1] CPU interrupt output (active-low, not implemented)
+        .o_cpu_int_n     ( w_cpu_int_n      ));// [ 1] CPU interrupt output (active-low)
 
     sms_vdp_regs u_sms_vdp_regs
     (   //-------------------------------------//----------------------------------------
@@ -273,10 +291,23 @@ module sms_fpga_top
         // CPU-side VDP port strobes           // Size & Descriptions
         //-------------------------------------//----------------------------------------
         .i_vdp_data_wr    ( w_vdp_data_wr     ), // [ 1] Data port write pulse
+        .i_vdp_data_rd    ( w_vdp_data_rd     ), // [ 1] Data port read pulse
         .i_vdp_ctrl_wr    ( w_vdp_ctrl_wr     ), // [ 1] Ctrl port write pulse
+        .i_vdp_ctrl_rd    ( w_vdp_ctrl_rd     ), // [ 1] Ctrl port read pulse
         .i_vdp_wdata      ( w_vdp_wdata       ), // [ 8] Write data
         .o_vdp_data_rdata ( w_vdp_data_rdata  ), // [ 8] Data port read data
         .o_vdp_ctrl_rdata ( w_vdp_ctrl_rdata  ), // [ 8] Ctrl port read data (status)
+        //-------------------------------------//----------------------------------------
+        // VRAM CPU access path               // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .o_vram_cpu_rd_addr ( w_vram_cpu_rd_addr ), // [14] VRAM CPU read address
+        .i_vram_cpu_rdata   ( w_vram_cpu_rdata   ), // [ 8] VRAM CPU read data
+        .o_vram_wr          ( w_vram_wr          ), // [ 1] VRAM write enable
+        .o_vram_addr        ( w_vram_addr        ), // [14] VRAM write address
+        .o_vram_wdata       ( w_vram_wdata       ), // [ 8] VRAM write data
+        .o_cram_wr          ( w_cram_wr          ), // [ 1] CRAM write enable
+        .o_cram_addr        ( w_cram_addr        ), // [ 5] CRAM write address
+        .o_cram_wdata       ( w_cram_wdata       ), // [ 8] CRAM write data
         //-------------------------------------//----------------------------------------
         // VSYNC from VGA timing              // Size & Descriptions
         //-------------------------------------//----------------------------------------
@@ -290,15 +321,52 @@ module sms_fpga_top
         //-------------------------------------//----------------------------------------
         .o_reg0           ( w_vdp_reg0        ), // [ 8] Mode control 1
         .o_reg1           ( w_vdp_reg1        ), // [ 8] Mode control 2
-        .o_reg2           (                   ), // [ 8] Name table base (unused P1)
-        .o_reg3           (                   ), // [ 8] Color table base (unused P1)
-        .o_reg4           (                   ), // [ 8] Pattern gen base (unused P1)
-        .o_reg5           (                   ), // [ 8] Sprite attr table (unused P1)
-        .o_reg6           (                   ), // [ 8] Sprite pattern base (unused P1)
-        .o_reg7           (                   ), // [ 8] Backdrop color (unused P1)
-        .o_reg8           (                   ), // [ 8] Horiz scroll (unused P1)
-        .o_reg9           (                   ), // [ 8] Vert scroll (unused P1)
-        .o_reg10          (                   ));// [ 8] Line counter (unused P1)
+        .o_reg2           ( w_vdp_reg2        ), // [ 8] Name table base
+        .o_reg3           (                   ),
+        .o_reg4           (                   ),
+        .o_reg5           (                   ),
+        .o_reg6           (                   ),
+        .o_reg7           (                   ),
+        .o_reg8           (                   ),
+        .o_reg9           (                   ),
+        .o_reg10          (                   ));
+
+    sms_vdp_render u_sms_vdp_render
+    (   //-------------------------------------//----------------------------------------
+        // Global Signals                      // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_clk              ( i_clk              ), // [I][1]  Board pixel clock
+        .i_rstn             ( i_rstn             ), // [I][1]  Reset
+        //-------------------------------------//----------------------------------------
+        // CPU VRAM/CRAM write port            // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_vram_wr          ( w_vram_wr          ), // [ 1] VRAM write enable
+        .i_vram_addr        ( w_vram_addr        ), // [14] VRAM write address
+        .i_vram_wdata       ( w_vram_wdata       ), // [ 8] VRAM write data
+        .i_cram_wr          ( w_cram_wr          ), // [ 1] CRAM write enable
+        .i_cram_addr        ( w_cram_addr        ), // [ 5] CRAM write address
+        .i_cram_wdata       ( w_cram_wdata       ), // [ 8] CRAM write data
+        //-------------------------------------//----------------------------------------
+        // CPU VRAM read port                  // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_vram_cpu_rd_addr ( w_vram_cpu_rd_addr ), // [14] VRAM CPU read address
+        .o_vram_cpu_rdata   ( w_vram_cpu_rdata   ), // [ 8] VRAM CPU read data
+        //-------------------------------------//----------------------------------------
+        // VDP register inputs                 // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_reg2             ( w_vdp_reg2         ), // [ 8] Name table base register
+        //-------------------------------------//----------------------------------------
+        // VGA timing inputs                   // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_h_count          ( w_h_count          ), // [11] Horizontal counter
+        .i_v_count          ( w_v_count          ), // [11] Vertical counter
+        .i_active_video     ( w_active_video      ), // [ 1] Active display area
+        //-------------------------------------//----------------------------------------
+        // Pixel output                        // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .o_r                ( w_pixel_r          ), // [ 1] Red output
+        .o_g                ( w_pixel_g          ), // [ 1] Green output
+        .o_b                ( w_pixel_b          ));// [ 1] Blue output
 
     vga_syn_counters u_vga_syn_counters
     (   //-------------------------------------//----------------------------------------

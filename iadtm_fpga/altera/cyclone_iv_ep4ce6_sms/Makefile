@@ -91,6 +91,7 @@ verilator_sim_top_rom:
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
 		hdl/sms_cpu_map.sv \
 		hdl/sms_vdp_regs.sv \
+		hdl/sms_vdp_render.sv \
 		hdl/sms_fpga_top.sv \
 		hvl/sms_fpga_top_tb.sv
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX)
@@ -125,6 +126,7 @@ verilator_sim_top_vcd:
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
 		hdl/sms_cpu_map.sv \
 		hdl/sms_vdp_regs.sv \
+		hdl/sms_vdp_render.sv \
 		hdl/sms_fpga_top.sv \
 		hvl/sms_fpga_top_tb.sv
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX) +vcd +vcdfile=sms_fpga_top_tb.vcd +sim_cycles=1500000

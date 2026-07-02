@@ -40,7 +40,9 @@ module sms_cpu_map
     // VDP/PSG outgoing control                 // Descriptions
     //------------------------------------------//---------------------------------------
     output wire        o_vdp_data_wr,          // VDP data port write pulse
+    output wire        o_vdp_data_rd,          // VDP data port read pulse
     output wire        o_vdp_ctrl_wr,          // VDP control port write pulse
+    output wire        o_vdp_ctrl_rd,          // VDP control port read pulse
     output wire [7:0]  o_vdp_wdata,            // VDP write data
     output wire        o_psg_wr,               // PSG write pulse
     output wire [7:0]  o_psg_wdata,            // PSG write data
@@ -89,7 +91,9 @@ module sms_cpu_map
     assign w_wram_addr = i_cpu_addr[12:0];
 
     assign o_vdp_data_wr = w_io_wr && (w_io_port == 8'hBE);
+    assign o_vdp_data_rd = w_io_rd && (w_io_port == 8'hBE);
     assign o_vdp_ctrl_wr = w_io_wr && (w_io_port == 8'hBF);
+    assign o_vdp_ctrl_rd = w_io_rd && (w_io_port == 8'hBF);
     assign o_vdp_wdata   = i_cpu_wdata;
 
     assign o_psg_wr    = w_io_wr && (w_io_port == 8'h7F);
