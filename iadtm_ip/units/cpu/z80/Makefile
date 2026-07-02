@@ -30,7 +30,7 @@ VERILATOR_INC_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
 VERILATOR_BIN := $(shell command -v verilator 2>/dev/null)
 VERILATOR_HAS_BINARY := $(shell [ -n "$(VERILATOR_BIN)" ] && $(VERILATOR_BIN) --help 2>&1 | grep -q -- --binary && echo 1 || echo 0)
 
-.PHONY: help clean iverilog_compile_for_simulation iverilog_all verilator_compile_for_simulation verilator_all sw_ci_gate orfs_synth sta_openroad pnr_openroad
+.PHONY: help clean iverilog_compile_for_simulation iverilog_all verilator_compile_for_simulation verilator_all sw_ci_gate orfs_synth sta_openroad pnr_openroad orfs_gds klayout_view orfs_archive
 
 help:
 	@echo "Z80 CPU Targets:"
@@ -42,6 +42,9 @@ help:
 	@echo "  orfs_synth                       - ORFS-backed Yosys synthesis (shared from tools.mk)"
 	@echo "  sta_openroad                     - OpenSTA timing on synthesized netlist (shared)"
 	@echo "  pnr_openroad                     - Full place-and-route (generates DEF)"
+	@echo "  orfs_gds                         - Convert placed DEF → GDS via KLayout def2stream"
+	@echo "  klayout_view                     - Open GDS in KLayout with sky130hd layer colors"
+	@echo "  orfs_archive                     - Snapshot full ORFS install to /NAS/tools/archives/"
 	@echo "  clean                            - Remove generated build artifacts"
 
 iverilog_compile_for_simulation:

@@ -276,6 +276,7 @@ export YOSYS := $(_ORFS_YOSYS)
 else
 export YOSYS := $(shell which yosys 2>/dev/null)
 endif
+export KLAYOUT := $(shell which klayout 2>/dev/null)
 
 #----------------------------------------------------------------------------------------
 # Source Files
@@ -966,6 +967,73 @@ sta_opensta:
 
 sta_opensta_fresh: orfs_synth
 	@$(MAKE) sta_opensta
+
+# ──────────────────────────────────────────────────────────────────────────────
+# GDS generation + KLayout viewer
+# Produces <top>_placed.gds from <top>_placed.def using the ORFS def2stream.py
+# script and the platform standard-cell GDS (merged in automatically).
+#
+# Targets:
+#   orfs_gds        - convert placed DEF → GDS  (requires placed DEF to exist)
+#   klayout_view    - open latest GDS in KLayout with platform layer properties
+# ──────────────────────────────────────────────────────────────────────────────
+ORFS_DEF2STREAM   ?= $(ORFS_ROOT)/flow/util/def2stream.py
+ORFS_STD_GDS      ?= $(ORFS_PLATFORM_DIR)/gds/$(notdir $(ORFS_PLATFORM_DIR))_fd_sc_hd.gds
+ORFS_LYP          ?= $(ORFS_PLATFORM_DIR)/$(ORFS_PLATFORM).lyp
+
+orfs_gds:
+	$(foreach top,$(or $(ORFS_TOP),$(TOP_NAME)),\
+	  $(if $(wildcard $(top)_placed.def),,\
+	    $(error [orfs_gds] $(top)_placed.def not found - run make orfs_pnr first))\
+	  $(if $(KLAYOUT),,$(error [orfs_gds] klayout not found in PATH))\
+	  $(if $(wildcard $(ORFS_DEF2STREAM)),,$(error [orfs_gds] def2stream.py not found at $(ORFS_DEF2STREAM)))\
+	  @echo "[orfs_gds] Converting $(top)_placed.def → $(top)_placed.gds ..."; \
+	  $(KLAYOUT) -zz \
+	    -rd design_name=$(top) \
+	    -rd in_def=$(top)_placed.def \
+	    -rd in_files="$(firstword $(wildcard $(ORFS_PLATFORM_DIR)/gds/*.gds))" \
+	    -rd layer_map="" \
+	    -rd config_file="" \
+	    -rd seal_file="" \
+	    -rd out_file=$(top)_placed.gds \
+	    -rd tech_file=$(ORFS_PLATFORM_DIR)/$(ORFS_PLATFORM).lyt \
+	    -rm $(ORFS_DEF2STREAM) 2>&1 | grep -v "^$$"; \
+	  echo "[orfs_gds] Written: $(top)_placed.gds"; \
+	)
+
+klayout_view:
+	$(foreach top,$(or $(ORFS_TOP),$(TOP_NAME)),\
+	  $(if $(KLAYOUT),,$(error [klayout_view] klayout not found in PATH))\
+	  $(if $(wildcard $(top)_placed.gds),,$(error [klayout_view] $(top)_placed.gds not found - run make orfs_gds first))\
+	  @echo "[klayout_view] Opening $(top)_placed.gds ..."; \
+	  $(KLAYOUT) -l $(ORFS_LYP) $(top)_placed.gds & \
+	)
+
+# orfs_archive ─────────────────────────────────────────────────────────────────
+# Snapshot the full ORFS install as a compressed tar on the NAS.
+# Uses zstd multi-threaded compression (~5 min for a 13 GB install).
+# Archive is written to ORFS_ARCHIVE_DIR (default /NAS/tools/archives).
+ORFS_ARCHIVE_DIR  ?= /NAS/tools/archives
+ORFS_ARCHIVE_FILE  = $(ORFS_ARCHIVE_DIR)/openroad_$(shell \
+                       LD_LIBRARY_PATH=$(ORFS_ROOT)/dependencies/lib:$(ORFS_ROOT)/tools/install/OpenROAD/lib \
+                       $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad -exit \
+                       < /dev/null 2>/dev/null \
+                       | grep "^OpenROAD" | awk '{print $$2}' | tr -d ' \\n' \
+                     )_$(shell date +%Y%m%d).tar.zst
+
+orfs_archive:
+	@which zstd > /dev/null 2>&1 || \
+	  (echo "[orfs_archive] ERROR: zstd not found. Install: apt install zstd" 1>&2; exit 1)
+	@mkdir -p $(ORFS_ARCHIVE_DIR)
+	@echo "[orfs_archive] Archiving $(ORFS_ROOT) ..."
+	@echo "[orfs_archive] Output:   $(ORFS_ARCHIVE_FILE)"
+	@echo "[orfs_archive] Size:     ~13 GB uncompressed; expect ~5 min"
+	@tar -C $(dir $(ORFS_ROOT)) \
+	     --use-compress-program "zstd -T0 -9" \
+	     -cf $(ORFS_ARCHIVE_FILE) \
+	     $(notdir $(ORFS_ROOT))
+	@ls -lh $(ORFS_ARCHIVE_FILE)
+	@echo "[orfs_archive] Done."
 
 #----------------------------------------------------------------------------------------
 # Register-map / memory-map generation (PeakRDL)
