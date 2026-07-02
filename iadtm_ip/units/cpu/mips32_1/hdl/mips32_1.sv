@@ -331,7 +331,7 @@ module mips32_1
     wire         cp1_usable;            // CP1 available (Status.CU1)
     wire [D-1:0] cp1_ctrl_rdata;        // CP1 ctrl reg read data → WB mux
     wire [7:0]   cp1_fcc;               // FCC[7:0] consumed by BC1T/BC1F branch decode
-    wire         cp1_fp_except;         // Enabled FP exception → CP0.Cause.FPE (future)
+    wire         cp1_fp_except;         // Enabled FP exception → CP0.Cause.FPE dispatch
     wire         wb_from_cp0;           // WB mux: source is CP0
     wire         wb_from_cp1;           // WB mux: source is CP1 (FPR or ctrl)
     // TLB management                   //-----------------------------------------------

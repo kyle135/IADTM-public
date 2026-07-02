@@ -696,6 +696,73 @@ module mips32_1_assert_tb;
     end
     endtask
 
+    task automatic check_fpe_exception_source;
+        int case_fail_start;
+    begin
+        case_fail_start = fail_count;
+
+        // Let the DUT drive exception_req naturally for this source-generation check.
+        release u_dut.exception_req;
+
+        clear_exl();
+
+        // Isolate FPE source selection in the EX-stage encoder.
+        force u_dut.cp0_interrupt_pending = 1'b0;
+        force u_dut.i_tlb_miss            = 1'b0;
+        force u_dut.i_tlb_invalid         = 1'b0;
+        force u_dut.d_tlb_miss            = 1'b0;
+        force u_dut.d_tlb_invalid         = 1'b0;
+        force u_dut.d_tlb_modified        = 1'b0;
+        force u_dut.ex_mem_read           = 1'b0;
+        force u_dut.ex_mem_write          = 1'b0;
+        force u_dut.memory_align_fault    = 1'b0;
+        force u_dut.ex_syscall            = 1'b0;
+        force u_dut.ex_break              = 1'b0;
+        force u_dut.ex_o_val              = 1'b0;
+        force u_dut.ex_trap               = 1'b0;
+        force u_dut.ex_reserved_instr     = 1'b0;
+        force u_dut.cp1_fp_except         = 1'b1;
+        #1step;
+
+        if (u_dut.exc_code !== CP0_EXC_FPE) begin
+            $display("[mips32_1_assert_tb] FAIL: cp1_fp_except did not encode FPE");
+            fail_count++;
+        end
+
+        // Commit one cycle and verify CP0 captures FPE cause.
+        @(posedge i_clk);
+        #1step;
+        if (u_dut.u_coprocessor_0.r_cp0.r_status[CP0_STATUS_EXL_BIT] !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: FPE did not set EXL");
+            fail_count++;
+        end
+        if (u_dut.u_coprocessor_0.r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] !== CP0_EXC_FPE) begin
+            $display("[mips32_1_assert_tb] FAIL: CP0 Cause not FPE for cp1_fp_except");
+            fail_count++;
+        end
+
+        release u_dut.cp1_fp_except;
+        release u_dut.ex_reserved_instr;
+        release u_dut.ex_trap;
+        release u_dut.ex_o_val;
+        release u_dut.ex_break;
+        release u_dut.ex_syscall;
+        release u_dut.memory_align_fault;
+        release u_dut.ex_mem_write;
+        release u_dut.ex_mem_read;
+        release u_dut.d_tlb_modified;
+        release u_dut.d_tlb_invalid;
+        release u_dut.d_tlb_miss;
+        release u_dut.i_tlb_invalid;
+        release u_dut.i_tlb_miss;
+        release u_dut.cp0_interrupt_pending;
+        force u_dut.exception_req = 1'b0;
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: FPE exception source");
+    end
+    endtask
+
     // Directed, deterministic stimulus only.
     initial begin
         fail_count = 0;
@@ -724,6 +791,7 @@ module mips32_1_assert_tb;
         check_mmu_exception_wiring();
         check_overflow_exception_source();
         check_trap_exception_source();
+        check_fpe_exception_source();
 
         // Directed per-exception checks (no randomization/constraints).
         inject_exception_check("INT",  CP0_EXC_INT,  1'b0, 32'h0000_0000, 1'b0);

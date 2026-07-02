@@ -1192,11 +1192,10 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 OS trap model is partially functional. SYSCALL, BREAK, ERET, and data-side address-error
 exceptions work end-to-end as of Rev 4.9. The following sources still bypass the exception
-system entirely: FPE (Phase 6) —
-`cp1_fp_except` floats; Reserved Instruction (Phase 7) — no catch for unimplemented opcodes;
+system entirely: Reserved Instruction (Phase 7) — no catch for unimplemented opcodes;
 TLBR/TLBP — read/probe path not implemented in CP0.
 
-- **Recommendation:** Continue with Phase 6 (FPE source generation) next. Phases 6–7 each follow the same pattern: add an exception
+- **Recommendation:** Continue with Phase 7 (reserved-instruction source generation) next. Phase 7 follows the same pattern: add an exception
   source to the priority encoder, add its exception code to the package, and wire the source
   signal into the EX-stage commit.
 
