@@ -66,6 +66,8 @@ module restoring_divide
     always_comb begin
         temp_remainder = '0;
         temp_quotient  = '0;
+        trial_remainder = '0;
+        j = 0;
 
         if (abs_divisor == {D{1'b0}}) begin
             u_quotient  = {D{1'b1}};
