@@ -115,6 +115,12 @@ iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/*.rpt
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/*.summary
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/*.smsg
 
+# Quartus bitstreams and pinout (all Altera boards)
+*.sof
+*.pof
+*.rbf
+*.pin
+
 # Regenerated Quartus IP collateral (EP4CGX75)
 iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/ddr2/DDR2.qip
 iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/ddr2/*.bak.before_restore

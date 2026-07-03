@@ -15,7 +15,11 @@ QUARTUS_PGM := $(QUARTUS)/quartus_pgm
 QUARTUS_EDA := $(QUARTUS)/quartus_eda
 
 CABLE       ?= USB-Blaster [5-2]
+SOF_CANDIDATES := $(PROJECT_DIR)/output_files/$(PROJECT).sof $(PROJECT_DIR)/$(PROJECT).sof
+SOF_FILE    := $(firstword $(wildcard $(SOF_CANDIDATES)))
+ifeq ($(SOF_FILE),)
 SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
+endif
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
