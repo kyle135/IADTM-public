@@ -1,6 +1,5 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
-QUARTUS     ?= /NAS/tools/altera/18.0/quartus/bin
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
@@ -10,7 +9,9 @@ IADTM_FPGA_DIRECTORY    := $(abspath $(IADTM_ROOT)/iadtm_fpga)
 
 VERILATOR_USE_UVM       := 0
 
-include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
+include $(abspath $(IADTM_FPGA_DIRECTORY)/inc/tools.mk)
+
+QUARTUS     ?= $(QUARTUS_BIN)
 
 verilator_pkg_first = $(filter %_pkg.sv,$(1)) $(filter-out %_pkg.sv,$(1))
 

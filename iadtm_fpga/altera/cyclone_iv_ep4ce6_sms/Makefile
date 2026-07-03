@@ -1,12 +1,16 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
-QUARTUS     ?= /NAS/tools/altera/18.0/quartus/bin
 VERILATOR_BIN ?= verilator
 VERILATOR   := env CXX=clang++ LINK=clang++ CXXFLAGS=-std=c++20 $(VERILATOR_BIN) --compiler clang -MAKEFLAGS 'CXX=clang++ LINK=clang++ CXXFLAGS=-std=c++20'
 
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
+IADTM_FPGA_DIRECTORY    := $(abspath $(IADTM_ROOT)/iadtm_fpga)
+
+include $(abspath $(IADTM_FPGA_DIRECTORY)/inc/tools.mk)
+
+QUARTUS     ?= $(QUARTUS_BIN)
 
 ROM_HEX ?= sw/smoke_halt.hex
 SMS_ROM ?=

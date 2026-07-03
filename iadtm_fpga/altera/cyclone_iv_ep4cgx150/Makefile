@@ -1,6 +1,11 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
-QUARTUS     ?= /NAS/tools/altera/18.0/quartus/bin
+
+THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
+include $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../inc/tools.mk)
+
+QUARTUS     ?= $(QUARTUS_BIN)
 
 QUARTUS_MAP := $(QUARTUS)/quartus_map
 QUARTUS_FIT := $(QUARTUS)/quartus_fit

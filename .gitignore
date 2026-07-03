@@ -104,3 +104,25 @@ iadtm_fpga/altera/cyclone_iv_ep4ce6/db/
 iadtm_fpga/altera/cyclone_iv_ep4ce6/incremental_db/
 iadtm_fpga/altera/cyclone_iv_ep4ce6/output_files/
 
+# Quartus generated build artifacts (Cyclone IV EP4CGX150)
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/db/
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/incremental_db/
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/output_files/
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/*.rpt
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/*.summary
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/*.smsg
+
+# Regenerated Quartus IP collateral (EP4CGX75)
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/ddr2/DDR2.qip
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/ddr2/*.bak.before_restore
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/pcie/PCI_Express.qip
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/pcie/PCI_Express.tcl
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/pcie/PCI_Express_examples/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/pcie/*.bak.before_restore
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/pcie/pcie_examples/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/pcie/pcie_examples
+
+# ORFS scratch artifacts (unit-local)
+iadtm_ip/units/cpu/mos_6502/.def
+iadtm_ip/units/cpu/mos_6502/mos_6502_orfs_pnr.tcl
+
