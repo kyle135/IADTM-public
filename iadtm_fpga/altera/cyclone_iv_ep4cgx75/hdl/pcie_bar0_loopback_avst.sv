@@ -71,11 +71,12 @@ module pcie_bar0_loopback_avst #(
     //==========================================================================
     localparam [2:0] S_IDLE    = 3'd0; // idle — rx_ready=1; accept beat 0 (SOP)
     localparam [2:0] S_BEAT1   = 3'd1; // beat 0 buffered; accept beat 1 (decode addr)
-    localparam [2:0] S_SCRATCH = 3'd2; // 1-cycle scratchpad read latency for MRd32
-    localparam [2:0] S_CPL0    = 3'd3; // driving CplD beat 0 to PCIe IP TX
-    localparam [2:0] S_CPL1    = 3'd4; // driving CplD beat 1 to PCIe IP TX
-    localparam [2:0] S_FWD0    = 3'd5; // replaying buffered beat 0 to ddr_arb
-    localparam [2:0] S_FWD1    = 3'd6; // replaying buffered beat 1 to ddr_arb (eop)
+    localparam [2:0] S_DECODE  = 3'd2; // decode from registered beat-1 fields
+    localparam [2:0] S_SCRATCH = 3'd3; // 1-cycle scratchpad read latency for MRd32
+    localparam [2:0] S_CPL0    = 3'd4; // driving CplD beat 0 to PCIe IP TX
+    localparam [2:0] S_CPL1    = 3'd5; // driving CplD beat 1 to PCIe IP TX
+    localparam [2:0] S_FWD0    = 3'd6; // replaying buffered beat 0 to ddr_arb
+    localparam [2:0] S_FWD1    = 3'd7; // replaying buffered beat 1 to ddr_arb (eop)
 
     //==========================================================================
     // Registers
@@ -86,6 +87,7 @@ module pcie_bar0_loopback_avst #(
     reg [15:0] r_req_id;            // DW1[31:16] — requester ID
     reg [ 7:0] r_tag;               // DW1[15:8]  — tag
     reg [31:0] r_addr;              // DW2[31:0]  — byte address
+    reg [ 7:0] r_rd_idx;            // scratchpad read index (addr[9:2])
     reg [31:0] r_rd_data;           // scratchpad read result (registered)
     reg [63:0] r_tx_data;
     reg        r_tx_valid;
@@ -100,8 +102,7 @@ module pcie_bar0_loopback_avst #(
     // Combinational decode helpers
     //==========================================================================
     // BAR0 hit: upper address bits of beat-1 DW2 match BAR0_BASE
-    wire [31:0] w_b1_addr  = rx_data[63:32];
-    wire        w_bar0_hit = (w_b1_addr[31:BAR0_BITS] == BAR0_BASE[31:BAR0_BITS]);
+    wire        w_bar0_hit = (r_addr[31:BAR0_BITS] == BAR0_BASE[31:BAR0_BITS]);
 
     // Loopback TX is active when generating our own CplD
     wire w_lb_tx_active = (state == S_CPL0) || (state == S_CPL1);
@@ -118,6 +119,7 @@ module pcie_bar0_loopback_avst #(
             r_req_id     <= 16'd0;
             r_tag        <= 8'd0;
             r_addr       <= 32'd0;
+            r_rd_idx     <= 8'd0;
             r_rd_data    <= 32'd0;
             r_tx_data    <= 64'd0;
             r_tx_valid   <= 1'b0;
@@ -143,28 +145,34 @@ module pcie_bar0_loopback_avst #(
                 end
 
                 //--------------------------------------------------------------
-                // S_BEAT1 — capture beat 1 (EOP); decode address and route
+                // S_BEAT1 — capture beat 1 (EOP)
                 //--------------------------------------------------------------
                 S_BEAT1: begin
                     if (rx_valid) begin
                         r_b1_data <= rx_data;
                         r_addr    <= rx_data[63:32];    // DW2 — byte address
+                        state     <= S_DECODE;
+                    end
+                end
 
-                        if (w_bar0_hit && (r_fmt_type == 8'h40)) begin
-                            // BAR0 MWr32 — write scratchpad; no completion (posted)
-                            // Word index = addr[9:2] = rx_data[41:34]
-                            r_scratch[rx_data[41:34]] <= rx_data[31:0];
-                            state <= S_IDLE;
+                //--------------------------------------------------------------
+                // S_DECODE — route based on registered beat-1 data
+                //--------------------------------------------------------------
+                S_DECODE: begin
+                    if (w_bar0_hit && (r_fmt_type == 8'h40)) begin
+                        // BAR0 MWr32 — write scratchpad; no completion (posted)
+                        // Word index = addr[9:2]
+                        r_scratch[r_addr[9:2]] <= r_b1_data[31:0];
+                        state <= S_IDLE;
 
-                        end else if (w_bar0_hit && (r_fmt_type == 8'h00)) begin
-                            // BAR0 MRd32 — 1-cycle scratchpad read, then CplD
-                            r_rd_data <= r_scratch[rx_data[41:34]];
-                            state     <= S_SCRATCH;
+                    end else if (w_bar0_hit && (r_fmt_type == 8'h00)) begin
+                        // BAR0 MRd32 — register index first, then read/complete
+                        r_rd_idx <= r_addr[9:2];
+                        state    <= S_SCRATCH;
 
-                        end else begin
-                            // Non-BAR0 TLP — forward to ddr_arb
-                            state <= S_FWD0;
-                        end
+                    end else begin
+                        // Non-BAR0 TLP — forward to ddr_arb
+                        state <= S_FWD0;
                     end
                 end
 
@@ -172,6 +180,7 @@ module pcie_bar0_loopback_avst #(
                 // S_SCRATCH — read data stable; pre-load CplD beat 0
                 //--------------------------------------------------------------
                 S_SCRATCH: begin
+                    r_rd_data <= r_scratch[r_rd_idx];
                     r_tx_data  <= {32'h4A00_0001, 32'h0000_0004};
                     r_tx_sop   <= 1'b1;
                     r_tx_eop   <= 1'b0;

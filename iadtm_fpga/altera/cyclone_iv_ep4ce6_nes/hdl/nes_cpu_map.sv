@@ -48,6 +48,8 @@ module nes_cpu_map (
     // -------------------------------------------------------------------------
 
     logic [7:0] r_ram [0:2047];
+    logic [7:0] r_ram_rdata;
+    logic [7:0] r_prg_rdata;
 
     logic       w_cpu_rd;
     logic       w_cpu_wr;
@@ -91,19 +93,27 @@ module nes_cpu_map (
             // - unspecified bytes default to 0xEA (NOP), keeping execution safe
             //   for sparse ROM payloads during bring-up.
             f_prg_rom_byte = 8'hEA; // NOP default
+            // synthesis translate_off
             unique case (i_prg_addr)
 `include "nes_prg_rom_data.svh"
 `NES_PRG_ROM_CASE_ITEMS
                 default: begin
                 end
             endcase
+            // synthesis translate_on
         end
     endfunction
 
     always_ff @(posedge i_clk or negedge i_rstn) begin
         if (!i_rstn) begin
             w_joy_strobe <= 1'b0;
+            r_ram_rdata  <= 8'h00;
+            r_prg_rdata  <= 8'hEA;
         end else begin
+            // Register RAM/ROM reads so Quartus can infer memory blocks.
+            r_ram_rdata <= r_ram[i_cpu_addr[10:0]];
+            r_prg_rdata <= f_prg_rom_byte(i_cpu_addr[14:0]);
+
             // CPU writes to internal RAM. Using [10:0] intentionally applies
             // hardware mirroring of 2KB across $0000-$1FFF.
             if (w_cpu_wr && (i_cpu_addr <= 16'h1FFF)) begin
@@ -125,7 +135,7 @@ module nes_cpu_map (
         // Priority-ordered read mux. This deterministic order is part of the
         // software-visible contract and should be changed only intentionally.
         if (i_cpu_addr <= 16'h1FFF) begin
-            o_cpu_rdata = r_ram[i_cpu_addr[10:0]];
+            o_cpu_rdata = r_ram_rdata;
         end else if (w_ppu_sel) begin
             o_cpu_rdata = w_ppu_rdata;
         end else if (i_cpu_addr == 16'h4016) begin
@@ -133,7 +143,7 @@ module nes_cpu_map (
         end else if (i_cpu_addr == 16'h4017) begin
             o_cpu_rdata = {7'b0000000, w_joy2_data};
         end else if (i_cpu_addr >= 16'h8000) begin
-            o_cpu_rdata = f_prg_rom_byte(i_cpu_addr[14:0]);
+            o_cpu_rdata = r_prg_rdata;
         end else begin
             o_cpu_rdata = 8'h00;
         end

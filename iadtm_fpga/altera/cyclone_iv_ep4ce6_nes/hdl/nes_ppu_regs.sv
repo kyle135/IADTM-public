@@ -53,6 +53,7 @@ module nes_ppu_regs (
     logic [7:0] r_ppu_read_data;
     logic       r_prev_ppu_vblank;      // Previous vblank level for rising-edge detect
     logic       r_status7_clear_pend;   // Deferred clear: r_status[7] clears one cycle after read
+    wire [13:0] w_ppu_addr_next;
 
     function automatic [13:0] f_ppu_addr_next;
         input [13:0] i_addr;
@@ -61,6 +62,8 @@ module nes_ppu_regs (
             f_ppu_addr_next = i_inc32 ? (i_addr + 14'd32) : (i_addr + 14'd1);
         end
     endfunction
+
+    assign w_ppu_addr_next = f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2]);
 
     always_ff @(posedge i_clk or negedge i_rstn) begin
         if (!i_rstn) begin
@@ -91,9 +94,9 @@ module nes_ppu_regs (
             // Defer PPUDATA-driven address increment by one cycle so downstream
             // memory sees the current address during the write/read pulse cycle.
             if (r_ppu_inc_pending) begin
-                r_ppu_addr  <= f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2]);
-                o_ppu_addr_hi <= {2'b00, f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2])[13:8]};
-                o_ppu_addr_lo <= f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2])[7:0];
+                r_ppu_addr  <= w_ppu_addr_next;
+                o_ppu_addr_hi <= {2'b00, w_ppu_addr_next[13:8]};
+                o_ppu_addr_lo <= w_ppu_addr_next[7:0];
                 r_ppu_inc_pending <= 1'b0;
             end
 

@@ -98,6 +98,61 @@ set_false_path -from [get_clocks {
 	*|pll1|clk\[4\]
 }] -to [get_clocks {*u_cpu_pll*|clk\[0\]}]
 
+# CPU PLL-derived clock and PCIe core clock are asynchronous domains.
+# Crossings are handled via explicit CDC logic, so cut timing between domains.
+set_false_path -from [get_clocks {*u_cpu_pll*|clk\[0\]}] -to [get_clocks {*coreclkout*}]
+set_false_path -from [get_clocks {*coreclkout*}] -to [get_clocks {*u_cpu_pll*|clk\[0\]}]
+
+# CP1 floating-point arithmetic is intentionally multi-cycle.
+# coprocessor_1 holds cp1_ready low for 24 cycles after ADD/SUB/MUL/DIV/SQRT
+# issue, and mips32_1 stalls the EX/RD pipeline while cp1_ready is low. This
+# keeps the FP operand and destination state stable long enough for the fully
+# combinational FP datapath to settle.
+#
+# The RTL documents FPU_LATENCY = 25, so allow 25 setup cycles and the matching
+# 24-cycle hold adjustment for CP1-launched paths inside the stalled CPU core.
+set_multicycle_path -setup 25 \
+	-from [get_registers {
+		*|ex_fp_*
+		*|ex_cp1_*
+		*|ex_mem_address[*]
+		*|coprocessor_1:u_coprocessor_1|fpr[*][*]
+		*|coprocessor_1:u_coprocessor_1|fpr_hi[*][*]
+	}] \
+	-to   [get_registers {mips32_1x2:u_cpu|*}]
+set_multicycle_path -hold 24 \
+	-from [get_registers {
+		*|ex_fp_*
+		*|ex_cp1_*
+		*|ex_mem_address[*]
+		*|coprocessor_1:u_coprocessor_1|fpr[*][*]
+		*|coprocessor_1:u_coprocessor_1|fpr_hi[*][*]
+	}] \
+	-to   [get_registers {mips32_1x2:u_cpu|*}]
+
+# periph_top AHB reads are intentionally two-cycle.
+# The peripheral slave registers the address phase into ahb_*_r, drives HREADY
+# low for one wait state, then returns HRDATA during the following data phase.
+# That protocol gives the registered peripheral decode one additional cycle
+# before the CPU consumes the read result.
+set_multicycle_path -setup 2 \
+	-from [get_registers {periph_top:u_periph|ahb_*_r*}] \
+	-to   [get_registers {mips32_1x2:u_cpu|*}]
+set_multicycle_path -hold 1 \
+	-from [get_registers {periph_top:u_periph|ahb_*_r*}] \
+	-to   [get_registers {mips32_1x2:u_cpu|*}]
+
+# The direct-mapped cache controller latches cpu_addr into req_addr in S_IDLE
+# and only returns cpu_ack/cpu_rdata later in S_RESPOND after TAG_CHECK
+# (and potentially WRITEBACK/FILL). Even a cache hit therefore has at least a
+# two-cycle request-to-response latency.
+set_multicycle_path -setup 2 \
+	-from [get_registers {*|direct_mapped_cache_controller:u_cache|req_addr[*]}] \
+	-to   [get_registers {mips32_1x2:u_cpu|*}]
+set_multicycle_path -hold 1 \
+	-from [get_registers {*|direct_mapped_cache_controller:u_cache|req_addr[*]}] \
+	-to   [get_registers {mips32_1x2:u_cpu|*}]
+
 # reset_phy_clk_1x_n asynchronously asserts the CPU reset synchronizer; cut
 # recovery/removal into the synchronizer flops themselves.
 set_false_path -from [get_pins -hierarchical {*|reset_phy_clk_1x_n}] -to [get_registers {r_cpu_rstn_sync[*]}]

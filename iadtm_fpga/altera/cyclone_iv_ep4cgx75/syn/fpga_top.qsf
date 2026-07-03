@@ -451,7 +451,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/f
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_save_add.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_select_add.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_skip_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/brent_kung_add.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/compare/hdl/compare.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/compare/hdl/behavioral_compare.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/fp_sqrt.sv
@@ -459,6 +461,12 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/f
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_zeros.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/restoring_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/non_restoring_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/radix4_srt_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/newton_raphson_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/goldschmidt_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/digit_recurrence_divide.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_add_subtract.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_compare.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_count_leading_ones.sv
@@ -484,6 +492,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/ahb/ahb_direct_mapped_cache/hdl/ahb_direct_mapped_cache.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/multiply/hdl/multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/multiply/hdl/behavioral_multiply.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/program_counter/hdl/program_counter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/reduced_full_add.sv

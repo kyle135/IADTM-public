@@ -71,9 +71,9 @@ module sms_cpu_map
     logic [7:0] r_mapper_slot1;
     logic [7:0] r_mapper_slot2;
 
-`ifndef SYNTHESIS
+// synthesis translate_off
     string      r_rom_hex_path;
-`endif
+// synthesis translate_on
     integer     r_rom_idx;
 
     wire        w_mem_rd;
@@ -125,21 +125,23 @@ module sms_cpu_map
     endfunction
 
     initial begin : CART_ROM_INIT
+// synthesis translate_off
         for (r_rom_idx = 0; r_rom_idx < ROM_DEPTH; r_rom_idx = r_rom_idx + 1) begin
             r_cart_rom[r_rom_idx] = 8'h00;
         end
+// synthesis translate_on
 
         // Default staged bring-up stub: JP 0x0000.
         r_cart_rom[16'h0000] = 8'hC3;
         r_cart_rom[16'h0001] = 8'h00;
         r_cart_rom[16'h0002] = 8'h00;
 
-`ifndef SYNTHESIS
+// synthesis translate_off
         if ($value$plusargs("rom_hex=%s", r_rom_hex_path)) begin
             $display("INFO: sms_cpu_map loading ROM image from %0s", r_rom_hex_path);
             $readmemh(r_rom_hex_path, r_cart_rom);
         end
-`endif
+// synthesis translate_on
     end : CART_ROM_INIT
 
     always_comb begin : CPU_READ_MUX

@@ -12,9 +12,13 @@ set_global_assignment -name TOP_LEVEL_ENTITY    sms_fpga_top
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION   "20.1.1"
 set_global_assignment -name LAST_QUARTUS_VERSION       "20.1.1 Lite Edition"
 set_global_assignment -name SDC_FILE            fpga_top.sdc
+set_global_assignment -name NUM_PARALLEL_PROCESSORS 2
 
 # SMS target sources
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_cpu_map.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_psg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_render.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_fpga_top.sv
 
 # Z80 core sources

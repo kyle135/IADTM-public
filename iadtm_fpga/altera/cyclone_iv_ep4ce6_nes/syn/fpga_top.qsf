@@ -20,6 +20,7 @@ set_global_assignment -name TOP_LEVEL_ENTITY    fpga_top
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION   "20.1.1"
 set_global_assignment -name LAST_QUARTUS_VERSION "18.0.0 Standard Edition"
 set_global_assignment -name SDC_FILE            fpga_top.sdc
+set_global_assignment -name NUM_PARALLEL_PROCESSORS 2
 
 # ----- Source files (relative to project dir = syn/) -------------------------
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
