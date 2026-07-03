@@ -17,4 +17,16 @@ clean:
 iverilog_all: .iverilog.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
-.PHONY: clean iverilog_all xilinx_all questa_all
+
+iverilog_smoke: display_design_information
+	$(IVERILOG) \
+		-g2012 \
+		-Wall \
+		$(addprefix -I,$(VERILOG_INCLUDE)) \
+		-s floating_point_tb \
+		-o floating_point_tb.vvp \
+		$(VERILOG_HDL_FILES) \
+		$(THIS_MAKEFILE_DIRECTORY)/hvl/floating_point_tb.sv
+	$(VVP) -n floating_point_tb.vvp
+
+.PHONY: clean iverilog_all xilinx_all questa_all iverilog_smoke

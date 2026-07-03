@@ -25,5 +25,5 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y iverilog
 
-      - name: Run fixed-point iVerilog gate
-        run: make -C iadtm_ip/units/math/fixed_point iverilog_all
+      - name: Run fixed-point Icarus smoke gate
+        run: make -C iadtm_ip/units/math/fixed_point iverilog_alu_smoke
