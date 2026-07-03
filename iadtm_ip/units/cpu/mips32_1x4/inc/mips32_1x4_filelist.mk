@@ -28,7 +28,8 @@ ALL_VERILOG_INCLUDE += $(MIPS32_1X4_INCLUDE)
 ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1X4_HDL_DIRECTORY)/ahb_4_to_1_arbiter.sv \
 	$(MIPS32_1X4_HDL_DIRECTORY)/icache_4kb.sv \
-	$(MIPS32_1X4_HDL_DIRECTORY)/mips32_1x4.sv
+	$(MIPS32_1X4_HDL_DIRECTORY)/mips32_1x4.sv \
+	$(MIPS32_1X4_HDL_DIRECTORY)/boot_rom_ahb.sv
 
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (testbenches)
