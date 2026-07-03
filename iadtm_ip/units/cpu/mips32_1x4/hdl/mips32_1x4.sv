@@ -101,8 +101,10 @@ module mips32_1x4 #(
     // CPU Core Instantiation Loop
     //-----------------------------------------------------------------------------------
 
+    genvar core_id;
+    
     generate
-        for (genvar core_id = 0; core_id < NUM_CORES; core_id++) begin : CPU_CORES
+        for (core_id = 0; core_id < NUM_CORES; core_id++) begin : CPU_CORES
 
             // Instantiate mips32_1 core
             mips32_1 #(
@@ -143,7 +145,7 @@ module mips32_1x4 #(
             icache_4kb #(
                 .ADDR_BITS(ADDR_BITS),
                 .DATA_BITS(DATA_BITS),
-                .LINE_SIZE(32),
+                .LINE_BYTES(32),
                 .NUM_LINES(128),
                 .NUM_WAYS(4)
             ) u_icache (

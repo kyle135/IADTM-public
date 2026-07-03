@@ -1,0 +1,87 @@
+//---------------------------------------------------------------------------------------
+//  Module:  mips32_1x1
+//  Description: Single-Core MIPS32 CPU (resource-optimized for EP4CGX150)
+//
+//  Architecture:
+//    - 1× mips32_1 core with AHB instruction and data ports
+//    - Minimal I-cache (passthrough AHB bridge)
+//    - Direct AHB instruction and data masters to system bus
+//    - Boot from 0x1FC0_0000 (shared boot ROM)
+//
+//  Memory Map:
+//    0x0000_0000 .. 0x0FFF_FFFF   256 MB SDRAM (cacheable)
+//    0x1000_0000 .. 0x1000_00FF   Peripherals (system APB)
+//    0x1FC0_0000 .. 0x1FCF_FFFF   Boot ROM (64 KB)
+//    0x1FFE_0000 .. 0x1FFE_000F   CPU Control Regs (unused in single-core)
+//
+//  Date: 2026-07-03
+//---------------------------------------------------------------------------------------
+
+`timescale 1 ps / 1 ps
+`default_nettype none
+
+module mips32_1x1 #(
+    parameter ADDR_BITS = 32,
+    parameter DATA_BITS = 32
+) (
+    // Global signals
+    input  wire                   clk,
+    input  wire                   rstn,
+
+    // Instruction AHB master (to shared instruction bus)
+    output wire                   i_HSEL,
+    output wire [ADDR_BITS-1:0]   i_HADDR,
+    output wire                   i_HWRITE,
+    output wire [2:0]             i_HSIZE,
+    output wire [1:0]             i_HTRANS,
+    output wire [3:0]             i_HPROT,
+    output wire [DATA_BITS-1:0]   i_HWDATA,
+    input  wire [DATA_BITS-1:0]   i_HRDATA,
+    input  wire                   i_HREADY,
+    input  wire [1:0]             i_HRESP,
+
+    // Data AHB master (to shared data bus)
+    output wire                   d_HSEL,
+    output wire [ADDR_BITS-1:0]   d_HADDR,
+    output wire                   d_HWRITE,
+    output wire [2:0]             d_HSIZE,
+    output wire [1:0]             d_HTRANS,
+    output wire [3:0]             d_HPROT,
+    output wire [DATA_BITS-1:0]   d_HWDATA,
+    input  wire [DATA_BITS-1:0]   d_HRDATA,
+    input  wire                   d_HREADY,
+    input  wire [1:0]             d_HRESP
+);
+
+    // Instantiate single MIPS32 core
+    mips32_1 u_cpu (
+        .clk        ( clk         ),
+        .rstn       ( rstn        ),
+        
+        // Instruction bus
+        .i_HSEL     ( i_HSEL      ),
+        .i_HADDR    ( i_HADDR     ),
+        .i_HWRITE   ( i_HWRITE    ),
+        .i_HSIZE    ( i_HSIZE     ),
+        .i_HTRANS   ( i_HTRANS    ),
+        .i_HPROT    ( i_HPROT     ),
+        .i_HWDATA   ( i_HWDATA    ),
+        .i_HRDATA   ( i_HRDATA    ),
+        .i_HREADY   ( i_HREADY    ),
+        .i_HRESP    ( i_HRESP     ),
+        
+        // Data bus
+        .d_HSEL     ( d_HSEL      ),
+        .d_HADDR    ( d_HADDR     ),
+        .d_HWRITE   ( d_HWRITE    ),
+        .d_HSIZE    ( d_HSIZE     ),
+        .d_HTRANS   ( d_HTRANS    ),
+        .d_HPROT    ( d_HPROT     ),
+        .d_HWDATA   ( d_HWDATA    ),
+        .d_HRDATA   ( d_HRDATA    ),
+        .d_HREADY   ( d_HREADY    ),
+        .d_HRESP    ( d_HRESP     )
+    );
+
+endmodule : mips32_1x1
+`default_nettype wire
