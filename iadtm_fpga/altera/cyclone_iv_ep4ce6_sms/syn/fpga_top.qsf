@@ -18,6 +18,7 @@ set_global_assignment -name NUM_PARALLEL_PROCESSORS 2
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_cpu_map.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_psg.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_ram_dp.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_render.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_fpga_top.sv
 
@@ -36,6 +37,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/z
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv
 
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
+# nCEO (PIN_101) is used as user I/O in this board pinout (o_vga_hsync).
+set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
 set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "2.5 V"
 
 # ----- Clocks and reset ------------------------------------------------------

@@ -65,10 +65,9 @@ module sms_psg
     //-----------------------------------------------------------------------------------
     // Write decode
     //-----------------------------------------------------------------------------------
-    integer ii;
     always_ff @(posedge i_clk, negedge i_rstn) begin : WRITE_DECODE
         if (!i_rstn) begin
-            for (ii = 0; ii < 3; ii++) begin
+            for (int ii = 0; ii < 3; ii++) begin
                 r_freq[ii] <= 10'd0;
                 r_att[ii]  <= 4'hF;
             end

@@ -63,8 +63,9 @@ module sms_cpu_map
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic [7:0] r_wram     [0:WRAM_DEPTH-1];
+    (* ramstyle = "M9K" *) logic [7:0] r_wram [0:WRAM_DEPTH-1];
     logic [7:0] r_cart_rom [0:ROM_DEPTH-1];
+    logic [7:0] r_wram_rdata;
 
     logic [7:0] r_mapper_ram_ctrl;
     logic [7:0] r_mapper_slot0;
@@ -115,11 +116,11 @@ module sms_cpu_map
             if (i_addr < 16'h0400)
                 phys = {9'b0, i_addr[9:0]};
             else if (i_addr < 16'h4000)
-                phys = {4'b0, r_mapper_slot0[4:0], i_addr[13:0]};
+                phys = {r_mapper_slot0[4:0], i_addr[13:0]};
             else if (i_addr < 16'h8000)
-                phys = {4'b0, r_mapper_slot1[4:0], i_addr[13:0]};
+                phys = {r_mapper_slot1[4:0], i_addr[13:0]};
             else
-                phys = {4'b0, r_mapper_slot2[4:0], i_addr[13:0]};
+                phys = {r_mapper_slot2[4:0], i_addr[13:0]};
             f_cart_rom_byte = (phys < ROM_DEPTH) ? r_cart_rom[phys] : 8'hFF;
         end
     endfunction
@@ -149,7 +150,7 @@ module sms_cpu_map
 
         if (w_mem_rd) begin
             if (w_wram_sel) begin
-                o_cpu_rdata = r_wram[w_wram_addr];
+                o_cpu_rdata = r_wram_rdata;
             end
             else begin
                 unique case (i_cpu_addr)
@@ -183,6 +184,9 @@ module sms_cpu_map
             r_mapper_slot2    <= 8'h02;
         end
         else begin
+            // Registered read supports RAM inference in Quartus.
+            r_wram_rdata <= r_wram[w_wram_addr];
+
             if (w_mem_wr && w_wram_sel) begin
                 r_wram[w_wram_addr] <= i_cpu_wdata;
             end

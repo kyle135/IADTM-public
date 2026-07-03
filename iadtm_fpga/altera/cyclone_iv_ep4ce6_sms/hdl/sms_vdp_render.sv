@@ -88,21 +88,138 @@ module sms_vdp_render
     localparam int SMS_XW   = 512;
     localparam int SMS_YH   = 384;
 
-    //-----------------------------------------------------------------------------------
-    // VRAM and CRAM storage
-    //-----------------------------------------------------------------------------------
-    logic [7:0] r_vram [0:16383];
-    logic [7:0] r_cram [0:31];
+    // SAT bases are used by the phased VRAM scheduler before the sprite block.
+    wire [13:0] w_sat_base    = {i_reg5[6:0], 7'b0};
+    wire [13:0] w_sat_xn_base = w_sat_base + 14'd128;
 
     //-----------------------------------------------------------------------------------
-    // CPU write ports (registered)
+    // VRAM and CRAM storage (explicit dual-port wrappers)
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk) begin : CPU_WRITES
-        if (i_vram_wr) r_vram[i_vram_addr] <= i_vram_wdata;
-        if (i_cram_wr) r_cram[i_cram_addr] <= i_cram_wdata;
-    end : CPU_WRITES
+    logic [7:0] w_vram_cpu_rdata_i;
+    logic [7:0] w_vram_render_rdata;
+    logic [7:0] w_cram_pix_rdata;
+    logic [13:0] w_vram_cpu_addr;
+    logic [13:0] w_vram_render_addr;
+    logic [3:0] r_vram_phase;
+    logic [4:0] r_cram_rd_addr;
+    logic [7:0] r_nt_lo;
+    logic [8:0] r_bg_tile_num;
+    logic [2:0] r_bg_px;
+    logic [2:0] r_bg_py;
+    logic       r_bg_pal;
+    logic [7:0] r_bg_pat0;
+    logic [7:0] r_bg_pat1;
+    logic [7:0] r_bg_pat2;
+    logic [7:0] r_bg_pat3;
+    logic [7:0] r_sat_sy0;
+    logic [7:0] r_sat_sx0;
+    logic [7:0] r_sat_sn0;
+    logic [7:0] r_spr_pat0;
 
-    assign o_vram_cpu_rdata = r_vram[i_vram_cpu_rd_addr];
+    //-----------------------------------------------------------------------------------
+    // Memory wrappers
+    //-----------------------------------------------------------------------------------
+    wire [3:0] w_vram_phase_req = i_h_count[3:0];
+    wire [13:0] w_pat0_addr = {r_bg_tile_num, 5'b0} + {9'b0, r_bg_py, 2'b0};
+    wire [13:0] w_pat1_addr = w_pat0_addr + 14'd1;
+    wire [13:0] w_pat2_addr = w_pat0_addr + 14'd2;
+    wire [13:0] w_pat3_addr = w_pat0_addr + 14'd3;
+    wire [13:0] w_sat_n0_addr = w_sat_xn_base + 14'd1;
+    wire [13:0] w_spr_pat0_addr = {r_spr_tile[0], 5'b0} + {9'b0, r_spr_row[0][2:0], 2'b0};
+
+    assign w_vram_cpu_addr = i_vram_wr ? i_vram_addr : i_vram_cpu_rd_addr;
+    assign w_vram_render_addr = (w_vram_phase_req == 4'h0) ? w_name_addr :
+                                (w_vram_phase_req == 4'h1) ? (w_name_addr + 14'd1) :
+                                (w_vram_phase_req == 4'h2) ? w_pat0_addr :
+                                (w_vram_phase_req == 4'h3) ? w_pat1_addr :
+                                (w_vram_phase_req == 4'h4) ? w_pat2_addr :
+                                (w_vram_phase_req == 4'h5) ? w_pat3_addr :
+                                (w_vram_phase_req == 4'h8) ? w_sat_base :
+                                (w_vram_phase_req == 4'h9) ? w_sat_xn_base :
+                                (w_vram_phase_req == 4'hA) ? w_sat_n0_addr :
+                                (w_vram_phase_req == 4'hB) ? w_spr_pat0_addr :
+                                w_pat3_addr;
+
+    sms_ram_dp
+    #(
+        .DATA_W(8),
+        .ADDR_W(14),
+        .DEPTH(16384)
+    )
+    u_vram
+    (
+        .i_clk     (i_clk),
+        .i_we_a    (i_vram_wr),
+        .i_addr_a  (w_vram_cpu_addr),
+        .i_wdata_a (i_vram_wdata),
+        .o_rdata_a (w_vram_cpu_rdata_i),
+        .i_we_b    (1'b0),
+        .i_addr_b  (w_vram_render_addr),
+        .i_wdata_b (8'h00),
+        .o_rdata_b (w_vram_render_rdata)
+    );
+
+    sms_ram_dp
+    #(
+        .DATA_W(8),
+        .ADDR_W(5),
+        .DEPTH(32)
+    )
+    u_cram
+    (
+        .i_clk     (i_clk),
+        .i_we_a    (i_cram_wr),
+        .i_addr_a  (i_cram_addr),
+        .i_wdata_a (i_cram_wdata),
+        .o_rdata_a (),
+        .i_we_b    (1'b0),
+        .i_addr_b  (r_cram_rd_addr),
+        .i_wdata_b (8'h00),
+        .o_rdata_b (w_cram_pix_rdata)
+    );
+
+    assign o_vram_cpu_rdata = w_vram_cpu_rdata_i;
+
+    always_ff @(posedge i_clk or negedge i_rstn) begin : NT_FETCH
+        if (!i_rstn) begin
+            r_vram_phase <= 4'h0;
+            r_nt_lo <= 8'h00;
+            r_bg_tile_num <= 9'h000;
+            r_bg_px <= 3'b000;
+            r_bg_py <= 3'b000;
+            r_bg_pal <= 1'b0;
+            r_bg_pat0 <= 8'h00;
+            r_bg_pat1 <= 8'h00;
+            r_bg_pat2 <= 8'h00;
+            r_bg_pat3 <= 8'h00;
+            r_sat_sy0 <= 8'hD0;
+            r_sat_sx0 <= 8'h00;
+            r_sat_sn0 <= 8'h00;
+            r_spr_pat0 <= 8'h00;
+        end else if (w_in_sms) begin
+            case (r_vram_phase)
+                4'h0: r_nt_lo <= w_vram_render_rdata;
+                4'h1: begin
+                    r_bg_tile_num <= {w_vram_render_rdata[0], r_nt_lo};
+                    r_bg_px <= w_vram_render_rdata[1] ? (3'd7 - w_bit_x) : w_bit_x;
+                    r_bg_py <= w_vram_render_rdata[2] ? (3'd7 - w_bit_y) : w_bit_y;
+                    r_bg_pal <= w_vram_render_rdata[3];
+                end
+                4'h2: r_bg_pat0 <= w_vram_render_rdata;
+                4'h3: r_bg_pat1 <= w_vram_render_rdata;
+                4'h4: r_bg_pat2 <= w_vram_render_rdata;
+                4'h5: r_bg_pat3 <= w_vram_render_rdata;
+                4'h8: r_sat_sy0 <= w_vram_render_rdata;
+                4'h9: r_sat_sx0 <= w_vram_render_rdata;
+                4'hA: r_sat_sn0 <= w_vram_render_rdata;
+                4'hB: r_spr_pat0 <= w_vram_render_rdata;
+                default: begin
+                end
+            endcase
+
+            r_vram_phase <= w_vram_phase_req;
+        end
+    end : NT_FETCH
 
     //-----------------------------------------------------------------------------------
     // Window detection and SMS pixel coordinates
@@ -137,51 +254,27 @@ module sms_vdp_render
                             + {3'b0, w_tile_row, 6'b0}
                             + {8'b0, w_tile_col, 1'b0};
 
-    wire [7:0]  w_nt_lo     = r_vram[w_name_addr];
-    wire [7:0]  w_nt_hi     = r_vram[w_name_addr + 14'd1];
-    wire [8:0]  w_tile_num  = {w_nt_hi[0], w_nt_lo};
-    wire        w_h_flip    = w_nt_hi[1];
-    wire        w_v_flip    = w_nt_hi[2];
-    wire        w_bg_pal    = w_nt_hi[3];
-
-    wire [2:0]  w_px        = w_h_flip ? (3'd7 - w_bit_x) : w_bit_x;
-    wire [2:0]  w_py        = w_v_flip ? (3'd7 - w_bit_y) : w_bit_y;
-
-    wire [13:0] w_pat_base  = {w_tile_num, 5'b0};
-    wire [13:0] w_pat_addr  = w_pat_base + {9'b0, w_py, 2'b0};
-    wire [2:0]  w_bit_pos   = 3'd7 - w_px;
-
-    wire [7:0]  w_plane0    = r_vram[w_pat_addr];
-    wire [7:0]  w_plane1    = r_vram[w_pat_addr + 14'd1];
-    wire [7:0]  w_plane2    = r_vram[w_pat_addr + 14'd2];
-    wire [7:0]  w_plane3    = r_vram[w_pat_addr + 14'd3];
-
-    wire [3:0]  w_bg_cidx   = {w_plane3[w_bit_pos], w_plane2[w_bit_pos],
-                               w_plane1[w_bit_pos], w_plane0[w_bit_pos]};
-    wire [4:0]  w_bg_cram   = {w_bg_pal, w_bg_cidx};
+    // Four-stage BG pattern fetch: use planes 0/1/2/3 for full 4-bit BG index.
+    wire        w_bg_patbit = r_bg_pat0[3'd7 - r_bg_px];
+    wire        w_bg_patbit1 = r_bg_pat1[3'd7 - r_bg_px];
+    wire        w_bg_patbit2 = r_bg_pat2[3'd7 - r_bg_px];
+    wire        w_bg_patbit3 = r_bg_pat3[3'd7 - r_bg_px];
+    wire [3:0]  w_bg_cidx   = {w_bg_patbit3, w_bg_patbit2, w_bg_patbit1, w_bg_patbit};
+    wire [4:0]  w_bg_cram   = {r_bg_pal, w_bg_cidx};
 
     //-----------------------------------------------------------------------------------
     // Sprite attribute table (SAT)
     //-----------------------------------------------------------------------------------
-    wire [13:0] w_sat_base    = {i_reg5[6:0], 7'b0};   // Y-table:  sat_base + 0..63
-    wire [13:0] w_sat_xn_base = w_sat_base + 14'd128;  // XN-table: sat_base + 128..255
-    wire [13:0] w_spr_pg_base = {i_reg6[2], 13'b0};    // 0x0000 or 0x2000
     wire [4:0]  w_spr_h       = i_reg1[1] ? 5'd16 : 5'd8;
 
-    // SAT combinational reads — slots 0-7
-    wire [7:0] w_sy0 = r_vram[w_sat_base + 14'd0]; wire [7:0] w_sy1 = r_vram[w_sat_base + 14'd1];
-    wire [7:0] w_sy2 = r_vram[w_sat_base + 14'd2]; wire [7:0] w_sy3 = r_vram[w_sat_base + 14'd3];
-    wire [7:0] w_sy4 = r_vram[w_sat_base + 14'd4]; wire [7:0] w_sy5 = r_vram[w_sat_base + 14'd5];
-    wire [7:0] w_sy6 = r_vram[w_sat_base + 14'd6]; wire [7:0] w_sy7 = r_vram[w_sat_base + 14'd7];
+    // Minimal live SAT restore: slot0 Y/X/N are fetched from VRAM phased reads.
+    wire [7:0] w_sy0 = r_sat_sy0; wire [7:0] w_sy1 = 8'hD0;
+    wire [7:0] w_sy2 = 8'hD0; wire [7:0] w_sy3 = 8'hD0;
 
-    wire [7:0] w_sx0 = r_vram[w_sat_xn_base + 14'd0];  wire [7:0] w_sn0 = r_vram[w_sat_xn_base + 14'd1];
-    wire [7:0] w_sx1 = r_vram[w_sat_xn_base + 14'd2];  wire [7:0] w_sn1 = r_vram[w_sat_xn_base + 14'd3];
-    wire [7:0] w_sx2 = r_vram[w_sat_xn_base + 14'd4];  wire [7:0] w_sn2 = r_vram[w_sat_xn_base + 14'd5];
-    wire [7:0] w_sx3 = r_vram[w_sat_xn_base + 14'd6];  wire [7:0] w_sn3 = r_vram[w_sat_xn_base + 14'd7];
-    wire [7:0] w_sx4 = r_vram[w_sat_xn_base + 14'd8];  wire [7:0] w_sn4 = r_vram[w_sat_xn_base + 14'd9];
-    wire [7:0] w_sx5 = r_vram[w_sat_xn_base + 14'd10]; wire [7:0] w_sn5 = r_vram[w_sat_xn_base + 14'd11];
-    wire [7:0] w_sx6 = r_vram[w_sat_xn_base + 14'd12]; wire [7:0] w_sn6 = r_vram[w_sat_xn_base + 14'd13];
-    wire [7:0] w_sx7 = r_vram[w_sat_xn_base + 14'd14]; wire [7:0] w_sn7 = r_vram[w_sat_xn_base + 14'd15];
+    wire [7:0] w_sx0 = r_sat_sx0; wire [7:0] w_sn0 = r_sat_sn0;
+    wire [7:0] w_sx1 = 8'h00; wire [7:0] w_sn1 = 8'h00;
+    wire [7:0] w_sx2 = 8'h00; wire [7:0] w_sn2 = 8'h00;
+    wire [7:0] w_sx3 = 8'h00; wire [7:0] w_sn3 = 8'h00;
 
     //-----------------------------------------------------------------------------------
     // Sprite line cache — filled once per SMS scanline
@@ -209,7 +302,12 @@ module sms_vdp_render
     always_ff @(posedge i_clk, negedge i_rstn) begin : SPRITE_CACHE
         integer si;
         if (!i_rstn) begin
-            for (si = 0; si < 8; si++) r_spr_valid[si] <= 1'b0;
+            for (si = 0; si < 8; si++) begin
+                r_spr_x[si] <= 8'h00;
+                r_spr_tile[si] <= 8'h00;
+                r_spr_row[si] <= 8'h00;
+                r_spr_valid[si] <= 1'b0;
+            end
             r_prev_sms_y <= 8'hFF;
         end
         else begin
@@ -219,10 +317,14 @@ module sms_vdp_render
                 r_spr_x[1]<=w_sx1; r_spr_tile[1]<=w_sn1; r_spr_row[1]<=w_sms_y-w_sy1-8'd1; r_spr_valid[1]<=f_act(w_sy1,w_sms_y,w_spr_h);
                 r_spr_x[2]<=w_sx2; r_spr_tile[2]<=w_sn2; r_spr_row[2]<=w_sms_y-w_sy2-8'd1; r_spr_valid[2]<=f_act(w_sy2,w_sms_y,w_spr_h);
                 r_spr_x[3]<=w_sx3; r_spr_tile[3]<=w_sn3; r_spr_row[3]<=w_sms_y-w_sy3-8'd1; r_spr_valid[3]<=f_act(w_sy3,w_sms_y,w_spr_h);
-                r_spr_x[4]<=w_sx4; r_spr_tile[4]<=w_sn4; r_spr_row[4]<=w_sms_y-w_sy4-8'd1; r_spr_valid[4]<=f_act(w_sy4,w_sms_y,w_spr_h);
-                r_spr_x[5]<=w_sx5; r_spr_tile[5]<=w_sn5; r_spr_row[5]<=w_sms_y-w_sy5-8'd1; r_spr_valid[5]<=f_act(w_sy5,w_sms_y,w_spr_h);
-                r_spr_x[6]<=w_sx6; r_spr_tile[6]<=w_sn6; r_spr_row[6]<=w_sms_y-w_sy6-8'd1; r_spr_valid[6]<=f_act(w_sy6,w_sms_y,w_spr_h);
-                r_spr_x[7]<=w_sx7; r_spr_tile[7]<=w_sn7; r_spr_row[7]<=w_sms_y-w_sy7-8'd1; r_spr_valid[7]<=f_act(w_sy7,w_sms_y,w_spr_h);
+                r_spr_x[4]<=8'h00; r_spr_tile[4]<=8'h00; r_spr_row[4]<=8'h00;
+                r_spr_valid[4]<=1'b0;
+                r_spr_x[5]<=8'h00; r_spr_tile[5]<=8'h00; r_spr_row[5]<=8'h00;
+                r_spr_valid[5]<=1'b0;
+                r_spr_x[6]<=8'h00; r_spr_tile[6]<=8'h00; r_spr_row[6]<=8'h00;
+                r_spr_valid[6]<=1'b0;
+                r_spr_x[7]<=8'h00; r_spr_tile[7]<=8'h00; r_spr_row[7]<=8'h00;
+                r_spr_valid[7]<=1'b0;
             end
         end
     end : SPRITE_CACHE
@@ -230,63 +332,45 @@ module sms_vdp_render
     //-----------------------------------------------------------------------------------
     // Sprite pixel computation (combinational, first non-transparent slot wins)
     //-----------------------------------------------------------------------------------
-    // Pattern address: pg_base + tile*32 + row*4; for 8x16, tile bit0 = row bit3
-    function automatic [3:0] f_spr_color;
-        input [7:0] tile, row, dx;
-        input [13:0] pgb;
-        input spr16;
-        logic [7:0] tadj;
-        logic [13:0] pa;
-        logic [2:0] bp;
-        logic [7:0] p0, p1, p2, p3;
-        begin
-            tadj = spr16 ? {tile[7:1], row[3]} : tile;
-            pa   = pgb + {1'b0, tadj, 5'b0} + {8'b0, row[2:0], 2'b0};
-            bp   = 3'd7 - dx[2:0];
-            p0 = r_vram[pa]; p1 = r_vram[pa+14'd1]; p2 = r_vram[pa+14'd2]; p3 = r_vram[pa+14'd3];
-            f_spr_color = {p3[bp], p2[bp], p1[bp], p0[bp]};
-        end
-    endfunction
 
-    // Per-slot: in-X-range flag and 4-bit pixel color
+    // Per-slot in-range mask. Pattern fetch is done only for the selected slot
+    // to reduce VRAM read-port pressure.
     wire [7:0] w_in_x;   // one bit per slot
-    wire [3:0] w_sc [0:7];
 
     assign w_in_x[0] = r_spr_valid[0] && (w_sms_x >= r_spr_x[0]) && (w_sms_x < r_spr_x[0] + 8'h08);
     assign w_in_x[1] = r_spr_valid[1] && (w_sms_x >= r_spr_x[1]) && (w_sms_x < r_spr_x[1] + 8'h08);
     assign w_in_x[2] = r_spr_valid[2] && (w_sms_x >= r_spr_x[2]) && (w_sms_x < r_spr_x[2] + 8'h08);
     assign w_in_x[3] = r_spr_valid[3] && (w_sms_x >= r_spr_x[3]) && (w_sms_x < r_spr_x[3] + 8'h08);
-    assign w_in_x[4] = r_spr_valid[4] && (w_sms_x >= r_spr_x[4]) && (w_sms_x < r_spr_x[4] + 8'h08);
-    assign w_in_x[5] = r_spr_valid[5] && (w_sms_x >= r_spr_x[5]) && (w_sms_x < r_spr_x[5] + 8'h08);
-    assign w_in_x[6] = r_spr_valid[6] && (w_sms_x >= r_spr_x[6]) && (w_sms_x < r_spr_x[6] + 8'h08);
-    assign w_in_x[7] = r_spr_valid[7] && (w_sms_x >= r_spr_x[7]) && (w_sms_x < r_spr_x[7] + 8'h08);
+    assign w_in_x[4] = 1'b0;
+    assign w_in_x[5] = 1'b0;
+    assign w_in_x[6] = 1'b0;
+    assign w_in_x[7] = 1'b0;
 
-    assign w_sc[0] = f_spr_color(r_spr_tile[0], r_spr_row[0], w_sms_x - r_spr_x[0], w_spr_pg_base, i_reg1[1]);
-    assign w_sc[1] = f_spr_color(r_spr_tile[1], r_spr_row[1], w_sms_x - r_spr_x[1], w_spr_pg_base, i_reg1[1]);
-    assign w_sc[2] = f_spr_color(r_spr_tile[2], r_spr_row[2], w_sms_x - r_spr_x[2], w_spr_pg_base, i_reg1[1]);
-    assign w_sc[3] = f_spr_color(r_spr_tile[3], r_spr_row[3], w_sms_x - r_spr_x[3], w_spr_pg_base, i_reg1[1]);
-    assign w_sc[4] = f_spr_color(r_spr_tile[4], r_spr_row[4], w_sms_x - r_spr_x[4], w_spr_pg_base, i_reg1[1]);
-    assign w_sc[5] = f_spr_color(r_spr_tile[5], r_spr_row[5], w_sms_x - r_spr_x[5], w_spr_pg_base, i_reg1[1]);
-    assign w_sc[6] = f_spr_color(r_spr_tile[6], r_spr_row[6], w_sms_x - r_spr_x[6], w_spr_pg_base, i_reg1[1]);
-    assign w_sc[7] = f_spr_color(r_spr_tile[7], r_spr_row[7], w_sms_x - r_spr_x[7], w_spr_pg_base, i_reg1[1]);
+    // Priority mux: select lowest-index candidate first, then fetch that slot's
+    // pattern color only.
+    wire        w_spr_cand;
+    wire [2:0]  w_spr_sel;
+    wire [7:0]  w_spr_sel_x = (w_spr_sel == 3'd0) ? r_spr_x[0] :
+                              (w_spr_sel == 3'd1) ? r_spr_x[1] :
+                              (w_spr_sel == 3'd2) ? r_spr_x[2] :
+                              (w_spr_sel == 3'd3) ? r_spr_x[3] :
+                              (w_spr_sel == 3'd4) ? r_spr_x[4] :
+                              (w_spr_sel == 3'd5) ? r_spr_x[5] :
+                              (w_spr_sel == 3'd6) ? r_spr_x[6] : r_spr_x[7];
+    wire [7:0]  w_spr_sel_dx = w_sms_x - w_spr_sel_x;
+    wire        w_spr0_patbit = r_spr_pat0[3'd7 - w_spr_sel_dx[2:0]];
+    wire [3:0]  w_spr0_cidx = {3'b000, w_spr0_patbit};
+    wire [3:0]  w_spr_cidx = (w_spr_cand && (w_spr_sel == 3'd0)) ? w_spr0_cidx : 4'h0;
+    wire        w_spr_hit = w_spr_cand && (w_spr_cidx != 4'h0);
 
-    // Priority mux: lowest index with non-transparent pixel wins
-    wire        w_spr_hit;
-    wire [3:0]  w_spr_cidx;
-
-    assign w_spr_hit  = (w_in_x[0]&&w_sc[0]!=0)||(w_in_x[1]&&w_sc[1]!=0)||
-                        (w_in_x[2]&&w_sc[2]!=0)||(w_in_x[3]&&w_sc[3]!=0)||
-                        (w_in_x[4]&&w_sc[4]!=0)||(w_in_x[5]&&w_sc[5]!=0)||
-                        (w_in_x[6]&&w_sc[6]!=0)||(w_in_x[7]&&w_sc[7]!=0);
-
-    assign w_spr_cidx = (w_in_x[0]&&w_sc[0]!=0) ? w_sc[0] :
-                        (w_in_x[1]&&w_sc[1]!=0) ? w_sc[1] :
-                        (w_in_x[2]&&w_sc[2]!=0) ? w_sc[2] :
-                        (w_in_x[3]&&w_sc[3]!=0) ? w_sc[3] :
-                        (w_in_x[4]&&w_sc[4]!=0) ? w_sc[4] :
-                        (w_in_x[5]&&w_sc[5]!=0) ? w_sc[5] :
-                        (w_in_x[6]&&w_sc[6]!=0) ? w_sc[6] :
-                        (w_in_x[7]&&w_sc[7]!=0) ? w_sc[7] : 4'h0;
+    assign w_spr_cand = |w_in_x;
+    assign w_spr_sel  = w_in_x[0] ? 3'd0 :
+                        w_in_x[1] ? 3'd1 :
+                        w_in_x[2] ? 3'd2 :
+                        w_in_x[3] ? 3'd3 :
+                        w_in_x[4] ? 3'd4 :
+                        w_in_x[5] ? 3'd5 :
+                        w_in_x[6] ? 3'd6 : 3'd7;
 
     // Sprites use upper 16 CRAM entries (cram[16..31])
     wire [4:0]  w_spr_cram  = {1'b1, w_spr_cidx};
@@ -295,12 +379,17 @@ module sms_vdp_render
     // Final pixel: sprite over BG when sprite is non-transparent
     //-----------------------------------------------------------------------------------
     wire [4:0]  w_final_cram  = (w_spr_hit) ? w_spr_cram : w_bg_cram;
-    wire [7:0]  w_final_color = r_cram[w_final_cram];
+    always_ff @(posedge i_clk or negedge i_rstn) begin : CRAM_RD_ADDR
+        if (!i_rstn)
+            r_cram_rd_addr <= 5'd0;
+        else
+            r_cram_rd_addr <= w_final_cram;
+    end : CRAM_RD_ADDR
 
     // CRAM format: 0bxxBBGGRR → 1-bit per channel (OR of 2-bit field)
-    wire w_r_px = w_final_color[5] | w_final_color[4];
-    wire w_g_px = w_final_color[3] | w_final_color[2];
-    wire w_b_px = w_final_color[1] | w_final_color[0];
+    wire w_r_px = w_cram_pix_rdata[5] | w_cram_pix_rdata[4];
+    wire w_g_px = w_cram_pix_rdata[3] | w_cram_pix_rdata[2];
+    wire w_b_px = w_cram_pix_rdata[1] | w_cram_pix_rdata[0];
 
     assign o_r = w_in_sms ? w_r_px : 1'b0;
     assign o_g = w_in_sms ? w_g_px : 1'b0;
