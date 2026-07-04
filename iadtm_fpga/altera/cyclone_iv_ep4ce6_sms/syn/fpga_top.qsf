@@ -13,6 +13,7 @@ set_global_assignment -name ORIGINAL_QUARTUS_VERSION   "20.1.1"
 set_global_assignment -name LAST_QUARTUS_VERSION       "20.1.1 Lite Edition"
 set_global_assignment -name SDC_FILE            fpga_top.sdc
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 2
+set_global_assignment -name VERILOG_MACRO       "ALTERA_DUAL_PORT_RAM=1"
 
 # SMS target sources
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_cpu_map.sv
@@ -21,6 +22,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_ram_dp.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_render.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_fpga_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
 
 # Z80 core sources
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/z80/hdl/z80_pkg.sv

@@ -368,4 +368,5 @@ than a production-accurate console core.
 | 2026-07-03 | d870c948 | Docs | Added SMS bring-up revision history and phase tracking to the README. |
 | 2026-07-04 | 74ebd525 | Status | Wired sprite overflow/collision status from the renderer into the VDP status register path and kept SMS synthesis passing. |
 | 2026-07-04 | 74ebd525 | Sprite Accuracy | Expanded sprite fetch/collision logic from slot0-only behavior toward multi-sprite, non-zero-pixel-based collision detection while preserving `make synth` closure. |
+| 2026-07-04 | working tree | Fit Closure | Reworked SMS VRAM implementation and trimmed sprite-path complexity so `make bit` succeeds on EP4CE6 with Quartus fit and assembler passing. |
 
