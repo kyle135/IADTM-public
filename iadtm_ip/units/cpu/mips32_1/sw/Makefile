@@ -15,7 +15,7 @@ LDSCRIPT   := linker.ld
 
 CROSS_PREFIX ?=
 ifeq ($(strip $(CROSS_PREFIX)),)
-CROSS_PREFIX := $(shell for p in mips-linux-gnu- mipsel-linux-gnu-; do command -v $${p}gcc >/dev/null 2>&1 && { echo $$p; break; }; done)
+CROSS_PREFIX := $(shell for p in mips-linux-gnu- mipsel-linux-gnu- mips64-linux-gnu- mips64el-linux-gnu-; do command -v $${p}gcc >/dev/null 2>&1 && { echo $$p; break; }; done)
 endif
 
 CC       := $(CROSS_PREFIX)gcc
