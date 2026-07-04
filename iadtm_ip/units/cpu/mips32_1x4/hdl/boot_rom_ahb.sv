@@ -51,11 +51,9 @@ module boot_rom_ahb
     //=========================================================================
     reg [D-1:0] rom [0:DEPTH_WORDS-1];
 
-`ifndef SYNTHESIS
     initial begin
         $readmemh(HEX_FILE, rom);
     end
-`endif
 
     //=========================================================================
     // AHB Address-Phase Pipeline

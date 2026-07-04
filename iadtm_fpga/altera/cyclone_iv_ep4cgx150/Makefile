@@ -1,6 +1,11 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
 
+SW_DIR      := ../../../iadtm_ip/units/cpu/mips32_1/sw
+BOOT_ROM_DST := ../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex
+BOOT_ROM_SRC ?= $(SW_DIR)/program.hex
+ROM_PROGRAM  ?= main
+
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 include $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../inc/tools.mk)
@@ -23,11 +28,19 @@ endif
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help
+.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help bootrom_sync
 
 all: bit
 
 build: bit
+
+bootrom_sync:
+	@if [ ! -f "$(BOOT_ROM_SRC)" ]; then \
+		echo "[bootrom] missing $(BOOT_ROM_SRC), building software image"; \
+		$(MAKE) -C $(SW_DIR) all PROGRAM=$(ROM_PROGRAM); \
+	fi
+	@cp -f "$(BOOT_ROM_SRC)" "$(BOOT_ROM_DST)"
+	@echo "[bootrom] synced $(BOOT_ROM_SRC) -> $(BOOT_ROM_DST)"
 
 synth: $(PROJECT_FILE)
 	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
@@ -44,7 +57,7 @@ asm: $(PROJECT_FILE)
 sta: $(PROJECT_FILE)
 	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 
-bit: $(PROJECT_FILE)
+bit: $(PROJECT_FILE) bootrom_sync
 	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
 	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 	$(QUARTUS_FIT) --read_settings_files=off --write_settings_files=off \
