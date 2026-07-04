@@ -134,4 +134,8 @@ iadtm_fpga/altera/cyclone_iv_ep4cgx75/ip/pcie/pcie_examples
 # ORFS scratch artifacts (unit-local)
 iadtm_ip/units/cpu/mos_6502/.def
 iadtm_ip/units/cpu/mos_6502/mos_6502_orfs_pnr.tcl
+iadtm_ip/units/cpu/*/*_placed.def
+iadtm_ip/units/cpu/*/*_sta.sdc
+iadtm_ip/units/cpu/*/*_orfs_pnr.tcl
+iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex
 
