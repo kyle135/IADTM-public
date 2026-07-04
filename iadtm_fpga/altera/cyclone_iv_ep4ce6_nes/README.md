@@ -248,14 +248,20 @@ python3 sw/sdram_os/monitor_generator.py \
 The current EP4CE6 NES path is compile-clean and useful for staged hardware
 bring-up, but it is not yet a production-accurate NES implementation.
 
-### Current Reality
+### Implementation Status
 
+**Implemented and build-proven:**
 - CPU integration, internal RAM, joypad serial reads, PRG ROM embedding, and
   PPU register semantics are present and synthesis-safe.
-- The live video block in `hdl/nes_vga_bg_test.sv` is currently a
-  resource-light VGA test-pattern bridge, not a full NES PPU pixel pipeline.
-- The design now fits and builds on EP4CE6, but functional accuracy is still
-  intentionally limited to keep bring-up practical on this device.
+- The design fits and builds on EP4CE6 with the current bring-up-oriented VGA
+  bridge.
+
+**Not yet production-accurate NES behavior:**
+- `hdl/nes_vga_bg_test.sv` is still a resource-light VGA bridge, not a full PPU
+  background/sprite pipeline.
+- APU, OAM/sprite behavior, mapper breadth, and timing quirks are still missing.
+- Compatibility has not yet been demonstrated broadly enough to treat the core
+  as a production-accurate NES implementation.
 
 ### Open Items
 
@@ -278,16 +284,13 @@ bring-up, but it is not yet a production-accurate NES implementation.
   The project needs directed CPU/PPU/APU test ROM runs and known-game bring-up
   validation before it can be described as production accurate.
 
-### Suggested Milestone Definition
+### Practical Assessment
 
-Treat the current design as a successful bring-up scaffold. A reasonable next
-"production-accurate" milestone would be:
-
-- real background rendering,
-- real sprite path,
-- mapper-0 software compatibility beyond demos,
-- basic APU audio,
-- and repeatable validation against public NES test ROMs.
+- Current state: strong hardware bring-up scaffold with real CPU/PPU register
+  semantics and a reproducible ROM/simulation flow.
+- Missing before "production accurate": real PPU rendering, sprite/OAM path,
+  APU audio, broader cartridge behavior, and compatibility validation on public
+  NES software tests.
 
 ## Revision History
 

@@ -42,7 +42,7 @@ make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
 This converts `.sms` to `sw/out/sms_rom.hex` and runs `sms_fpga_top_tb` with
 `+rom_hex=sw/out/sms_rom.hex`.
 
-5. Run top-level simulation with VCD waveform capture:
+4. Run top-level simulation with VCD waveform capture:
 
 ```bash
 cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
@@ -50,7 +50,7 @@ make verilator_sim_top_sms_vcd SMS_ROM=/path/to/rom.sms
 gtkwave sms_fpga_top_tb.vcd
 ```
 
-6. Run full Quartus build:
+5. Run full Quartus build:
 
 ```bash
 cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
@@ -107,7 +107,6 @@ make QUARTUS=/path/to/quartus/bin bit
 ### Remaining SMS-specific modules
 
 - `sms_joypad.sv` — dedicated joypad module (currently board keys mapped inline in top).
-- Sprite renderer — P2 covers background tiles only; sprite overlay is future work.
 
 ## Proposed Top Module
 
@@ -233,11 +232,11 @@ Exact port aliases for SMS variants should be parameterized once software tests 
 - `sms_cpu_map` expanded to 512 KB with full Sega slot mapper (16 KB pages).
 - `sw/sms_tools/sms_rom_to_hex.py` auto-detects ROM size (min 64 KB, max 512 KB).
 
-### P4: Sprites + scroll + line interrupt (next)
+### P4: Staged sprites + scroll + line interrupt ✓
 
-- Sprite attribute table fetch and 8×8/8×16 overlay.
-- Horizontal (reg8) and vertical (reg9) fine scroll.
-- Line counter interrupt (reg10).
+- Sprite path, scroll path, and line interrupt path are present in the RTL.
+- The implementation is currently fit-safe for EP4CE6, but not yet treated as
+	production-accurate SMS VDP behavior.
 
 ## Directory Layout
 
@@ -297,10 +296,10 @@ For `.sms` ROM simulation details, see `sw/README.md` and the targets below:
 
 ## Immediate Next Actions
 
-1. P4: implement sprite overlay (`sms_vdp_render.sv` extension — SAT fetch, 8×8/8×16 rendering).
-2. P4: wire horizontal/vertical scroll from reg8/reg9 into the tile renderer.
-3. P4: line counter interrupt from reg10.
-4. Write a minimal Z80 homebrew ROM (SDCC/z88dk) that initialises VDP, writes tiles, and plays a tone — provides a closed-loop bring-up test without a commercial ROM.
+1. Validate staged sprite behavior against real SMS software and public test ROMs.
+2. Improve sprite accuracy beyond the current fit-safe implementation.
+3. Prove scroll and interrupt timing against software-visible expectations.
+4. Write a minimal Z80 homebrew ROM (SDCC/z88dk) that initialises VDP, writes tiles, and plays a tone for closed-loop hardware testing.
 
 This spec is intentionally implementation-first: it defines concrete module boundaries and phase exits so we can move directly into RTL bring-up while still reusing as much existing repository IP as possible.
 
@@ -310,13 +309,13 @@ This spec is intentionally implementation-first: it defines concrete module boun
 - ✅ Z80 CPU integration with SMS-oriented memory/I/O decode
 - ✅ Sega mapper path and cartridge ROM embedding flow
 - ✅ VDP register shell with VRAM/CRAM access and VSYNC interrupt path
-- ✅ Mode 4 background rendering path with staged sprite-related restoration work
+- ✅ Mode 4 background rendering path with fit-safe staged sprite-related restoration work
 - ✅ SN76489-compatible PSG path
-- ✅ EP4CE6 synthesis flow with recent RAM-inference closure work
+- ✅ EP4CE6 `make bit` closure on the current fit-safe SMS design
 
 **Not yet proven as production-accurate SMS behavior:**
 - Sprite system completeness and per-line limits need hardware-accurate validation.
-- VDP status edge cases such as sprite overflow/collision remain stubbed or only partially modeled.
+- VDP status edge cases such as sprite overflow/collision are now wired, but still need hardware-accurate validation.
 - Game compatibility and timing accuracy have not yet been demonstrated broadly enough
   to call the design production accurate.
 
@@ -333,8 +332,9 @@ than a production-accurate console core.
 	production-accurate SMS core still needs full sprite evaluation limits,
 	priority rules, masking, overflow behavior, and broad game-level validation.
 2. Implement/validate missing VDP status semantics.
-	`sms_vdp_regs.sv` still documents sprite overflow and collision as stubbed
-	status bits, which means some software-visible VDP behavior is incomplete.
+	Sprite overflow and collision status are now wired through the renderer and
+	VDP status path, but the behavior is still staged rather than proven against
+	real hardware/software expectations.
 3. Prove scroll and interrupt timing against software.
 	Horizontal/vertical scroll and the reg10 line interrupt path need accuracy
 	checks against known-good behavior, not just synthesis success.
