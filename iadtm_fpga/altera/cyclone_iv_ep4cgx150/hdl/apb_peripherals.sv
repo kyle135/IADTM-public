@@ -237,6 +237,7 @@ module apb_peripherals
 
     apb_uart #(
         .CLK_FREQ           ( 25_000_000      ),
+        .TX_HEARTBEAT       ( 1'b1            ),
         .D                  ( D               ),
         .A                  ( 8               ),
         .O                  ( 8               ),

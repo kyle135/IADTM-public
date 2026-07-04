@@ -65,11 +65,13 @@ module uart_transmitter
     reg         tx_clk_r;                           // Transmit clock signal
     wire        clk_positive_edge_detect;           // Receive clock edge detect signal
     wire        enable_tx;                          // Enable transmit
+    wire [4:0]  w_oversample_div;                   // Ticks per bit (13x/16x mode)
     reg         enable_posi;                        // Enable Parallel to serial conversion
     state_t     state_c;                            // Next state
     state_t     state_r;                            // Current state
     reg  [2:0]  data_count_r;                       // Data bit counter (counts down from 4+data_count)
     reg         stop_count_r;                       // Stop bit counter
+    reg  [4:0]  r_bit_tick_count;                   // Oversample tick counter for bit-period pacing
     wire        parallel_in_ready;                  // Parallel input data ready
     wire        serial_out;
     wire        w_unused_inputs;                    // Sink for unused config inputs
@@ -78,13 +80,16 @@ module uart_transmitter
     // Combinational Logic and Contiunous Assignments
     //-----------------------------------------------------------------------------------
     assign clk_positive_edge_detect = tx_clk & ~tx_clk_r; // Rising edge detect
+    assign w_oversample_div         = oversampling_mode ? 5'd13 : 5'd16;
 
     // Sink unused configuration inputs (oversampling_mode / baud_rate).
     assign w_unused_inputs = &{1'b0, oversampling_mode, baud_rate};
 
-    // REWORK #1: advance on the tx_clk edge once started (do not require `transmit`
-    // to stay high through the frame). IDLE entry below still gates on `transmit`.
-    assign enable_tx = clk_positive_edge_detect & (state_r != IDLE);
+    // REWORK #1 + timing fix: tx_clk is an oversample tick; advance one frame step
+    // only once per full bit period (13x or 16x ticks depending on mode).
+    assign enable_tx = clk_positive_edge_detect &
+                       (state_r != IDLE) &
+                       (r_bit_tick_count == (w_oversample_div - 5'd1));
 
     // REWORK #2: expose busy.
     assign o_busy = (state_r != IDLE);
@@ -153,11 +158,22 @@ module uart_transmitter
             tx_clk_r <= 1'b0;
             data_count_r <= 3'b0;
             stop_count_r <= 1'b0;
+            r_bit_tick_count <= 5'd0;
             state_r <= IDLE;
 
         end
         else begin
             tx_clk_r <= tx_clk;
+
+            if (state_r == IDLE) begin
+                r_bit_tick_count <= 5'd0;
+            end
+            else if (clk_positive_edge_detect) begin
+                if (r_bit_tick_count == (w_oversample_div - 5'd1))
+                    r_bit_tick_count <= 5'd0;
+                else
+                    r_bit_tick_count <= r_bit_tick_count + 5'd1;
+            end
 
             if (state_r == IDLE) begin
                 // data_count[1:0] = 0..3 encodes 5..8 data bits; load as

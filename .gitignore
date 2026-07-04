@@ -111,9 +111,20 @@ iadtm_fpga/altera/cyclone_iv_ep4ce6/output_files/
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/db/
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/incremental_db/
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/output_files/
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/simulation/
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/*.rpt
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/*.summary
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/*.smsg
+
+# EP4CGX150 board-local software artifacts
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/sw/out/
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/sw/program.hex
+
+# EP4CGX150 HVL simulation artifacts
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/hvl/work/
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/hvl/transcript
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/hvl/fpga_top_v.sdo
+iadtm_fpga/altera/cyclone_iv_ep4cgx150/hvl/fpga_top_v.sdo_typ.csd
 
 # Quartus bitstreams and pinout (all Altera boards)
 *.sof

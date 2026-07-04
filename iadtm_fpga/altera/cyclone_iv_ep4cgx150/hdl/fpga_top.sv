@@ -574,7 +574,7 @@ module fpga_top
         .HADDR           ( w_cpu_i_HADDR    ), // [32] Address from CPU i_ port
         .HWDATA          ( w_cpu_i_HWDATA   ), // [32] Write data (ignored by ROM)
         .HRDATA          ( w_cpu_i_HRDATA   ), // [32] Read data to CPU i_ port
-        .HREADY          (                 ));// [ 1] Always-ready output (unused)
+        .HREADY          (                  ));// [ 1] Always-ready output (unused)
 
     ahb_to_apb_bridge                          //----------------------------------------
     #(  //-------------------------------------//----------------------------------------

@@ -1,7 +1,7 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
 
-SW_DIR      := ../../../iadtm_ip/units/cpu/mips32_1/sw
+SW_DIR      := sw
 BOOT_ROM_DST := ../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex
 BOOT_ROM_SRC ?= $(SW_DIR)/program.hex
 ROM_PROGRAM  ?= main
@@ -19,7 +19,7 @@ QUARTUS_STA := $(QUARTUS)/quartus_sta
 QUARTUS_PGM := $(QUARTUS)/quartus_pgm
 QUARTUS_EDA := $(QUARTUS)/quartus_eda
 
-CABLE       ?= USB-Blaster [5-2]
+CABLE       ?=
 SOF_CANDIDATES := $(PROJECT_DIR)/output_files/$(PROJECT).sof $(PROJECT_DIR)/$(PROJECT).sof
 SOF_FILE    := $(firstword $(wildcard $(SOF_CANDIDATES)))
 ifeq ($(SOF_FILE),)
@@ -67,8 +67,18 @@ bit: $(PROJECT_FILE) bootrom_sync
 	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 
 program: $(SOF_FILE)
-	$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG \
-	    --operation="p;$(SOF_FILE)"
+	@if [ -n "$(CABLE)" ]; then \
+		echo "[program] using cable: $(CABLE)"; \
+		$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG --operation="p;$(SOF_FILE)"; \
+	else \
+		AUTO_CABLE="$$($(QUARTUS_PGM) --list 2>/dev/null | sed -n 's/^[[:space:]]*[0-9][0-9]*)[[:space:]]*//p' | head -n1)"; \
+		if [ -z "$$AUTO_CABLE" ]; then \
+			echo "[program] ERROR: no programming cable detected"; \
+			exit 1; \
+		fi; \
+		echo "[program] auto-selected cable: $$AUTO_CABLE"; \
+		$(QUARTUS_PGM) --cable="$$AUTO_CABLE" --mode=JTAG --operation="p;$(SOF_FILE)"; \
+	fi
 
 sim: quartus_sim
 
@@ -97,4 +107,5 @@ help:
 	  '  make clean  - remove Quartus-generated build artifacts' \
 	  '' \
 	  'Variables:' \
-	  '  QUARTUS=/path/to/quartus/bin'
+	  '  QUARTUS=/path/to/quartus/bin' \
+	  '  CABLE="USB-Blaster [x-y]"   # optional override; default is Quartus auto-select'
