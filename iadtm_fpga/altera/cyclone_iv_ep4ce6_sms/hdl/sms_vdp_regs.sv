@@ -57,6 +57,8 @@ module sms_vdp_regs
     // VSYNC from VGA timing block              // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire        i_vsync_n,              // VGA vsync (active-low)
+    input  wire        i_sprite_ovr,           // Sticky sprite overflow status from renderer
+    input  wire        i_sprite_col,           // Sticky sprite collision status from renderer
     //------------------------------------------//---------------------------------------
     // Interrupt output                         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -98,8 +100,8 @@ module sms_vdp_regs
     logic [7:0]  r_cmd_lo;                     // Latched first command byte
 
     logic        r_status_vblank;              // Status: vblank flag
-    logic        r_status_ovr;                 // Status: sprite overflow (stub)
-    logic        r_status_col;                 // Status: sprite collision (stub)
+    logic        r_status_ovr;                 // Status: sprite overflow
+    logic        r_status_col;                 // Status: sprite collision
 
     logic        r_int_pending;                // Interrupt pending
     logic        r_vsync_prev;                 // Previous vsync level
@@ -185,9 +187,16 @@ module sms_vdp_regs
                 r_int_pending   <= 1'b1;
             end
 
+            if (i_sprite_ovr)
+                r_status_ovr <= 1'b1;
+            if (i_sprite_col)
+                r_status_col <= 1'b1;
+
             // Status + interrupt clear on ctrl port read
             if (i_vdp_ctrl_rd) begin
                 r_status_vblank <= 1'b0;
+                r_status_ovr    <= 1'b0;
+                r_status_col    <= 1'b0;
                 r_int_pending   <= 1'b0;
             end
 

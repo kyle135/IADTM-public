@@ -200,9 +200,10 @@ Exact port aliases for SMS variants should be parameterized once software tests 
 
 ### Remaining video work
 
-- Sprite overlay (64 sprites, 8×8/8×16).
-- Line interrupt (reg10 counter).
-- Horizontal/vertical scroll (reg8/reg9).
+- Tighten sprite path from staged bring-up behavior to full production-accurate
+	SMS VDP behavior.
+- Validate scroll, priority, and sprite edge cases against software and test ROMs.
+- Confirm line interrupt timing and status side effects against hardware-visible expectations.
 
 ## Bring-Up Phases and Deliverables
 
@@ -303,30 +304,68 @@ For `.sms` ROM simulation details, see `sw/README.md` and the targets below:
 
 This spec is intentionally implementation-first: it defines concrete module boundaries and phase exits so we can move directly into RTL bring-up while still reusing as much existing repository IP as possible.
 
+### Implementation Status
+
+**Implemented and build-proven:**
+- ✅ Z80 CPU integration with SMS-oriented memory/I/O decode
+- ✅ Sega mapper path and cartridge ROM embedding flow
+- ✅ VDP register shell with VRAM/CRAM access and VSYNC interrupt path
+- ✅ Mode 4 background rendering path with staged sprite-related restoration work
+- ✅ SN76489-compatible PSG path
+- ✅ EP4CE6 synthesis flow with recent RAM-inference closure work
+
+**Not yet proven as production-accurate SMS behavior:**
+- Sprite system completeness and per-line limits need hardware-accurate validation.
+- VDP status edge cases such as sprite overflow/collision remain stubbed or only partially modeled.
+- Game compatibility and timing accuracy have not yet been demonstrated broadly enough
+  to call the design production accurate.
+
+## Open Items for Production-Accurate FPGA
+
+The SMS path is substantially further along than the NES path, but the current
+design should still be treated as an advanced bring-up implementation rather
+than a production-accurate console core.
+
+### Open Items
+
+1. Complete and validate sprite behavior.
+	The live renderer contains staged sprite restoration work, but a
+	production-accurate SMS core still needs full sprite evaluation limits,
+	priority rules, masking, overflow behavior, and broad game-level validation.
+2. Implement/validate missing VDP status semantics.
+	`sms_vdp_regs.sv` still documents sprite overflow and collision as stubbed
+	status bits, which means some software-visible VDP behavior is incomplete.
+3. Prove scroll and interrupt timing against software.
+	Horizontal/vertical scroll and the reg10 line interrupt path need accuracy
+	checks against known-good behavior, not just synthesis success.
+4. Expand compatibility testing beyond smoke demos.
+	The project needs a repeatable suite of real SMS ROMs and public tests to
+	establish confidence in mapper, VDP, PSG, and interrupt behavior.
+5. Close remaining hardware-polish items.
+	That includes board-level input handling cleanup, optional debug removal or
+	hardening, and confirmation that timing/resource margins stay safe across
+	real ROM workloads.
+
+### Practical Assessment
+
+- Current state: strong functional bring-up core with meaningful SMS-specific
+  subsystems already present.
+- Missing before "production accurate": hardware-faithful sprite/status/timing
+  behavior plus compatibility proof on real software.
+
 ## Revision History
 
 | Date | Commit | Phase | Summary |
 |------|--------|-------|---------|
-| 2026-07-02 | 75b1415f | P1 | VDP register shell + interrupt — 11-register file (r0–r10), two-byte write protocol, VSYNC-edge interrupt, status byte with vblank flag |
-| 2026-07-02 | 5a43578a | P2 | Tile renderer + VRAM/CRAM — 16 KB VRAM, 32-byte CRAM, Mode 4 background tiles with H/V flip support, 2× scaled 256×192 → 512×384 centered in 640×480 VGA |
-| 2026-07-02 | 501bb4f0 | P3 | SN76489 PSG + Sega mapper — 3-tone + 1-noise channels with PWM audio, 512 KB cartridge support (3 slots × 16 KB pages), ROM auto-size converter |
-| 2026-07-02 | 7cd7e062 | Docs | README update — documented P0–P3 completion, outlined remaining P4 work (sprites, scroll, interrupts) |
-| 2026-07-02 | 1abc6d83 | P4 | Sprites, scroll, line interrupt — sprite SAT fetch (8 slots, 8×8/8×16 mode), background H/V scroll from reg8/reg9, line-counter interrupt from reg10 |
-| 2026-07-02 | aa6f0835 | Tools | Frame capture BFM + PNG converter — PPM frame writer in testbench, Pillow-based PNG upscaler, `make verilator_sim_top_sms_frames` one-shot target |
-
-### Implementation Status
-
-**Complete (P0–P4):**
-- ✅ Z80 CPU integration with full memory/I/O decode
-- ✅ Sega mapper: 512 KB cartridge with 3 slots × 16 KB pages
-- ✅ VDP: 11 control registers, VRAM/CRAM access, VSYNC interrupt
-- ✅ Display: Mode 4 background tiles + 8-sprite overlay, H/V scroll, sprite size modes
-- ✅ Audio: SN76489 PSG with 3 tone + 1 noise, PWM output to buzzer
-- ✅ Interrupts: VSYNC, line counter (reg10 countdown), active-low AND combine logic
-- ✅ Frame capture: PPM writer (no VCD), PNG conversion, early sim exit
-
-**Ready for:**
-- Real SMS game ROM testing
-- Hardware synthesis on EP4CE6 board
-- Extended features: sprite collision, palette animation, UART debug (P5+)
+| 2026-07-02 | 262e1eab | P0 | Initial EP4CE6 SMS scaffold, docs, and standards alignment. |
+| 2026-07-02 | 75b1415f | P1 | VDP register shell + interrupt — 11-register file (r0–r10), two-byte write protocol, VSYNC-edge interrupt, status byte with vblank flag. |
+| 2026-07-02 | 5a43578a | P2 | Tile renderer + VRAM/CRAM — 16 KB VRAM, 32-byte CRAM, Mode 4 background tiles with H/V flip support, 2× scaled 256×192 → 512×384 centered in 640×480 VGA. |
+| 2026-07-02 | 501bb4f0 | P3 | SN76489 PSG + Sega mapper — 3-tone + 1-noise channels with PWM audio, 512 KB cartridge support (3 slots × 16 KB pages), ROM auto-size converter. |
+| 2026-07-02 | 7cd7e062 | Docs | README update documenting P0–P3 completion and remaining P4 work. |
+| 2026-07-02 | 1abc6d83 | P4 | Sprites, scroll, and line interrupt — sprite SAT fetch, background H/V scroll from reg8/reg9, and reg10 line-counter interrupt path. |
+| 2026-07-02 | aa6f0835 | Tools | Frame capture BFM + PNG converter — PPM frame writer in testbench and one-shot frame capture flow. |
+| 2026-07-03 | 92dddfbe | Closure | RAM-wrapper-based staged VRAM/SAT fetch restoration to preserve synthesis closure while restoring renderer behavior. |
+| 2026-07-03 | d870c948 | Docs | Added SMS bring-up revision history and phase tracking to the README. |
+| 2026-07-04 | working tree | Status | Wired sprite overflow/collision status from the renderer into the VDP status register path and kept SMS synthesis passing. |
+| 2026-07-04 | working tree | Sprite Accuracy | Expanded sprite fetch/collision logic from slot0-only behavior toward multi-sprite, non-zero-pixel-based collision detection while preserving `make synth` closure. |
 

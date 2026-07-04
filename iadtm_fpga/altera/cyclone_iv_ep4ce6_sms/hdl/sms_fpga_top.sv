@@ -123,6 +123,8 @@ module sms_fpga_top
     wire [7:0]  w_vdp_reg9;
     wire [7:0]  w_vdp_reg10;
     wire        w_line_int_n;
+    wire        w_sprite_ovr;
+    wire        w_sprite_col;
 
     wire        w_vram_wr;
     wire [13:0] w_vram_addr;
@@ -338,6 +340,8 @@ module sms_fpga_top
         // VSYNC from VGA timing              // Size & Descriptions
         //-------------------------------------//----------------------------------------
         .i_vsync_n        ( o_vga_vsync       ), // [ 1] VGA vsync (active-low)
+        .i_sprite_ovr     ( w_sprite_ovr      ), // [ 1] Sticky sprite overflow status
+        .i_sprite_col     ( w_sprite_col      ), // [ 1] Sticky sprite collision status
         //-------------------------------------//----------------------------------------
         // Interrupt output                   // Size & Descriptions
         //-------------------------------------//----------------------------------------
@@ -387,6 +391,7 @@ module sms_fpga_top
         .i_reg8             ( w_vdp_reg8         ),
         .i_reg9             ( w_vdp_reg9         ),
         .i_reg10            ( w_vdp_reg10        ),
+        .i_status_clr       ( w_vdp_ctrl_rd      ),
         //-------------------------------------//----------------------------------------
         // VGA timing inputs                   // Size & Descriptions
         //-------------------------------------//----------------------------------------
@@ -399,7 +404,9 @@ module sms_fpga_top
         .o_r                ( w_pixel_r          ),
         .o_g                ( w_pixel_g          ),
         .o_b                ( w_pixel_b          ),
-        .o_line_int_n       ( w_line_int_n       ));
+        .o_line_int_n       ( w_line_int_n       ),
+        .o_sprite_ovr       ( w_sprite_ovr       ),
+        .o_sprite_col       ( w_sprite_col       ));
 
     vga_syn_counters u_vga_syn_counters
     (   //-------------------------------------//----------------------------------------

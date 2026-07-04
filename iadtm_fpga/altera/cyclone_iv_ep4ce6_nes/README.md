@@ -1,12 +1,76 @@
-# EP4CE6 NES Board
+# EP4CE6 NES Top-Level Spec
 
-FPGA implementation of a Nintendo Entertainment System (6502 CPU, custom PPU, game cartridge ROM) on a Cyclone IV EP4CE6 FPGA.
+This document defines the current EP4CE6 NES bring-up path in the repository.
+It combines a repository 6502 CPU, a staged NES-oriented CPU/PPU register map,
+embedded mapper-0-style PRG ROM support, and a fit-safe VGA bridge for FPGA
+bring-up on the Cyclone IV EP4CE6 board.
+
+## Goals
+
+1. Keep a compile-clean NES-oriented top-level on EP4CE6.
+2. Preserve software-visible CPU, PRG ROM, joypad, and PPU register semantics
+   needed for staged ROM bring-up.
+3. Support direct ROM compilation/conversion flows for repeatable FPGA and
+   simulation validation.
+4. Leave a clear path from hardware bring-up scaffold to a more
+   production-accurate NES implementation.
+
+## Quick Start
+
+1. Install dependencies (Ubuntu/Debian):
+
+```bash
+sudo apt-get update && sudo apt-get install -y \
+  build-essential make git python3 python3-pip python3-venv \
+  verilator clang lld ccache cc65
+```
+
+2. Build the bundled hello-world NES example:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+make nes_hello
+```
+
+3. Run NES ROM simulation:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+make nes_sim NES_ROM=/path/to/rom.nes
+```
+
+4. Run VGA frame-capture simulation:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+make nes_sim_video NES_ROM=/path/to/rom.nes
+```
+
+5. Run ROM validation plus Quartus compile:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+make nes_ci NES_ROM=/path/to/rom.nes
+```
+
+6. Run a full Quartus build directly:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+make bit
+```
+
+If Quartus is not installed at the default location, override the tool path:
+
+```bash
+make QUARTUS=/path/to/quartus/bin bit
+```
 
 ## Directory Structure
 
 - `hdl/`
-  - RTL sources: `fpga_top.sv`, `nes_cpu_map.sv`, `nes_ppu_regs.sv`, `nes_vga_bg_test.sv`, `nes_joypad.sv`
-  - Boot ROM and platform glue logic
+  - RTL sources: `fpga_top.sv`, `nes_cpu_map.sv`, `nes_ppu_regs.sv`,
+    `nes_vga_bg_test.sv`, `nes_joypad.sv`, `nes_prg_rom.sv`
 - `hvl/`
   - `nes_fpga_rom_tb.sv` — simulation testbench with direct pixel-capture BFM
 - `sw/`
@@ -15,6 +79,58 @@ FPGA implementation of a Nintendo Entertainment System (6502 CPU, custom PPU, ga
   - `out/` — generated ROM and build artifacts
 - `syn/`
   - Quartus synthesis and place-and-route project
+
+## Implemented NES-Specific Modules
+
+- `nes_cpu_map.sv`
+  - 2 KB CPU RAM mirror region, joypad reads, PPU register window, and PRG ROM path.
+- `nes_ppu_regs.sv`
+  - CPU-visible PPU register semantics for `$2000-$2007`, including scroll/address
+    latches, buffered PPUDATA reads, and vblank/NMI behavior.
+- `nes_joypad.sv`
+  - NES serial joypad latch/shift behavior.
+- `nes_prg_rom.sv`
+  - Explicit synchronous PRG ROM wrapper using generated ROM contents.
+- `nes_vga_bg_test.sv`
+  - Resource-light VGA bridge used for EP4CE6 bring-up while a full PPU pixel
+    pipeline is still pending.
+
+## Current Top Module
+
+- Module name: `fpga_top`
+- File: `hdl/fpga_top.sv`
+- Board interface follows the same EP4CE6 top-level pin style used elsewhere in
+  the repository.
+
+Current high-level dataflow:
+
+```mermaid
+flowchart LR
+    CLK[50 MHz board clk/reset] --> DIV[Simple CPU clock divide]
+    DIV --> CPUCLK[6502 clock]
+
+    CPU[mos_6502] --> MAP[nes_cpu_map]
+    MAP --> RAM[2 KB internal RAM]
+    MAP --> PPUREGS[nes_ppu_regs]
+    MAP --> JOY[nes_joypad]
+    MAP --> PRG[nes_prg_rom]
+
+    PPUREGS --> VGA[nes_vga_bg_test]
+    VGA --> VGAPINS[VGA pins]
+    CPU --> DBG[LEDs and simple board debug]
+```
+
+## NES CPU Memory Map Contract
+
+Implemented in `nes_cpu_map.sv`:
+
+| Region | Function |
+|---|---|
+| `0x0000-0x1FFF` | 2 KB internal RAM mirrored |
+| `0x2000-0x3FFF` | PPU register window mirrored |
+| `0x4016` | Joypad 1 serial read |
+| `0x4017` | Joypad 2 serial read |
+| `0x8000-0xFFFF` | Embedded mapper-0-style PRG ROM |
 
 ## NES ROM Compilation
 
@@ -57,8 +173,9 @@ make nes_ci NES_ROM=/path/to/rom.nes
 
 ## FPGA Simulation & Video Capture
 
-The testbench includes a **direct pixel-capture BFM** that writes VGA output to a PPM bitmap file during simulation.
-No VCD dump is required; the frame buffer is captured in simulation memory and written as binary PPM at the end of the run.
+The testbench includes a direct pixel-capture BFM that writes VGA output to a
+PPM bitmap file during simulation. No VCD dump is required; the frame buffer is
+captured in simulation memory and written as binary PPM at the end of the run.
 
 ### Run video simulation
 
@@ -75,57 +192,37 @@ make nes_sim_video NES_ROM=/path/to/rom.nes NES_VIDEO_CYCLES=20000000
 ```
 
 The target:
-1. Builds/converts the ROM
-2. Compiles Verilator RTL (no `--trace` overhead)
-3. Runs the simulation with the pixel-capture BFM
-4. Writes `sw/out/nes_frame.ppm` (binary P6 format, 640×480 1-bit RGB)
-5. Converts to `sw/out/nes_frame.png` using Python (stdlib only, no Pillow required)
-
-Output location: `sw/out/nes_frame.png`
+1. Builds/converts the ROM.
+2. Compiles Verilator RTL.
+3. Runs the simulation with the pixel-capture BFM.
+4. Writes `sw/out/nes_frame.ppm`.
+5. Converts to `sw/out/nes_frame.png` using Python stdlib.
 
 ### Pixel-Capture BFM Details
 
 Located in `hvl/nes_fpga_rom_tb.sv`, the BFM:
-- Monitors `vga_hsync`, `vga_vsync`, `vga_r`, `vga_g`, `vga_b` directly
-- Triggers frame capture on **n-th** `vsync` rising edge (configurable with `+capture_frame=N`)
-- Samples pixel RGB on each pixel-clock rising edge within the visible area
-- Writes framebuffer as P6 binary PPM at end of simulation
+- Monitors `vga_hsync`, `vga_vsync`, `vga_r`, `vga_g`, `vga_b` directly.
+- Triggers frame capture on the selected `vsync` edge.
+- Samples pixel RGB on each pixel-clock rising edge within the visible area.
+- Writes framebuffer as P6 binary PPM at end of simulation.
 
 ### PPM to PNG Conversion
 
-The `sw/nes_tools/ppm_to_png.py` tool converts binary PPM frames to PNG using only Python stdlib (no external dependencies required):
+The `sw/nes_tools/ppm_to_png.py` tool converts binary PPM frames to PNG using
+only Python stdlib:
 
 ```bash
 python3 sw/nes_tools/ppm_to_png.py sw/out/nes_frame.ppm sw/out/nes_frame.png
 ```
 
-The tool:
-- Reads P6 binary PPM format (RGB triplets)
-- Encodes PNG with IHDR chunk, deflate-compressed IDAT, and correct CRC32 checksums
-- Uses only `struct`, `zlib`, and `pathlib` modules
-- Produces standard-compliant PNG files verified by all image viewers
-
-## PPU Status Flag Fix
-
-Fixed a critical timing bug in `hdl/nes_ppu_regs.sv` where the vblank flag (`$2002` bit 7) was being cleared on the same clock cycle it was set, preventing software from observing the flag during the polling loop.
-
-**Solution:** Implemented 1-cycle deferred clear with rising-edge detection:
-- Vblank flag only sets on rising edge of `i_ppu_vblank` (not held high every cycle)
-- When CPU reads the flag, clear is deferred to the next cycle
-- This ensures the flag is visible for at least 2 consecutive clock cycles, allowing polling routines to detect state changes
-
-**Impact:** ROM now successfully exits vblank polling loops and progresses to initialization code.
-
 ## Software Examples
 
-- `sw/nes_examples/hello_nes.c` — minimal cc65 hello-world (draws text)
-- `sw/nes_examples/color_tiles.s` — raw 6502 ASM demo that fills nametable with a checkerboard pattern (8 distinct colors)
-
-Both compile and run on the FPGA simulation. The color_tiles ROM is used by default in `make nes_sim_video`.
+- `sw/nes_examples/hello_nes.c` — minimal cc65 hello-world
+- `sw/nes_examples/color_tiles.s` — 6502 ASM tile/palette demo
 
 ## Legacy SDRAM Monitor
 
-The original SDRAM boot OS layer (now secondary):
+The original SDRAM boot OS layer remains available as a secondary flow:
 
 ```bash
 python3 sw/sdram_os/monitor_generator.py \
@@ -139,9 +236,71 @@ python3 sw/sdram_os/monitor_generator.py \
 |--------|---------|
 | `make nes_build NES_SRC=...` | Compile ROM source (C or ASM) |
 | `make nes_from_src NES_SRC=...` | Build + convert ROM to SVH |
-| `make nes_hello` | Quick build of hello_nes.c example |
+| `make nes_hello` | Quick build of hello-world example |
 | `make nes_rom NES_ROM=...` | Convert existing iNES ROM to SVH |
 | `make nes_ci NES_ROM=...` | ROM conversion + full Quartus compile + manifest validation |
-| `make nes_sim` | Run RTL simulation (6502/PPU co-sim) with ROM |
-| `make nes_sim_video` | Run simulation with **VGA frame capture to PNG** |
+| `make nes_sim` | Run RTL simulation with ROM |
+| `make nes_sim_video` | Run simulation with VGA frame capture to PNG |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
+
+## Open Items for Production-Accurate FPGA
+
+The current EP4CE6 NES path is compile-clean and useful for staged hardware
+bring-up, but it is not yet a production-accurate NES implementation.
+
+### Current Reality
+
+- CPU integration, internal RAM, joypad serial reads, PRG ROM embedding, and
+  PPU register semantics are present and synthesis-safe.
+- The live video block in `hdl/nes_vga_bg_test.sv` is currently a
+  resource-light VGA test-pattern bridge, not a full NES PPU pixel pipeline.
+- The design now fits and builds on EP4CE6, but functional accuracy is still
+  intentionally limited to keep bring-up practical on this device.
+
+### Open Items
+
+1. Replace the current VGA bridge with a real PPU background pipeline:
+  nametable fetch, attribute decode, pattern fetch, palette lookup, and
+  proper buffered PPUDATA interaction at scale.
+2. Implement OAM storage and sprite evaluation/rendering.
+  `OAMDATA` behavior is still stub-level and there is no sprite overflow or
+  sprite-0-hit behavior.
+3. Add an APU implementation.
+  Pulse/triangle/noise/DMC audio generation and CPU-visible APU register
+  behavior are not present.
+4. Extend cartridge support beyond simple embedded NROM-style PRG handling.
+  Real mapper support, CHR ROM/RAM variants, mirroring control, and save RAM
+  behavior are still missing.
+5. Improve timing accuracy and bus-side effects.
+  The design does not yet model cycle-accurate PPU fetch timing, DMA/OAM DMA,
+  open-bus edge cases, or other software-visible hardware quirks.
+6. Add compatibility-focused verification.
+  The project needs directed CPU/PPU/APU test ROM runs and known-game bring-up
+  validation before it can be described as production accurate.
+
+### Suggested Milestone Definition
+
+Treat the current design as a successful bring-up scaffold. A reasonable next
+"production-accurate" milestone would be:
+
+- real background rendering,
+- real sprite path,
+- mapper-0 software compatibility beyond demos,
+- basic APU audio,
+- and repeatable validation against public NES test ROMs.
+
+## Revision History
+
+| Date | Commit | Area | Summary |
+|------|--------|------|---------|
+| 2026-06-26 | 930f1591 | Scaffold | Created the initial NES and SMS FPGA top-level project structure. |
+| 2026-06-26 | 759edae9 | Tooling | Added `nes_hello` flow and fixed EP4CE6 NES Quartus build issues for early bring-up. |
+| 2026-06-26 | f644dfb1 | Build | Updated project build and Quartus configuration for the NES path. |
+| 2026-06-26 | 795ee4cf | Input | Expanded joypad mapping to the full NES controller button set. |
+| 2026-06-26 | 1e27daf0 | PPU | Implemented PPUDATA read buffering and VRAM address auto-increment behavior. |
+| 2026-06-26 | 37b66da0 | PPU | Added palette mirroring behavior in the video memory model. |
+| 2026-06-26 | eaa1f751 | Simulation | Added NES ROM simulation flow and fixed 6502 reset-vector boot behavior. |
+| 2026-06-26 | 13145ece | Simulation | Added direct pixel-capture BFM and fixed vblank timing behavior. |
+| 2026-07-03 | 16bdebad | Closure | Updated FPGA build/timing path and resolved EP4CE6 NES synthesis/fitter integration issues. |
+| 2026-07-03 | e8bcbca4 | Closure | Fixed PRG ROM inference and fit closure on EP4CE6 by adding explicit PRG ROM handling and a fit-safe VGA bring-up path. |
+| 2026-07-04 | working tree | Docs | Restructured the NES README to match the SMS README layout more closely, while keeping all completed items consolidated in revision history. |
