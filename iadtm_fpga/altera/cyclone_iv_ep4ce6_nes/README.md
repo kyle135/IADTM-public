@@ -303,4 +303,4 @@ Treat the current design as a successful bring-up scaffold. A reasonable next
 | 2026-06-26 | 13145ece | Simulation | Added direct pixel-capture BFM and fixed vblank timing behavior. |
 | 2026-07-03 | 16bdebad | Closure | Updated FPGA build/timing path and resolved EP4CE6 NES synthesis/fitter integration issues. |
 | 2026-07-03 | e8bcbca4 | Closure | Fixed PRG ROM inference and fit closure on EP4CE6 by adding explicit PRG ROM handling and a fit-safe VGA bring-up path. |
-| 2026-07-04 | working tree | Docs | Restructured the NES README to match the SMS README layout more closely, while keeping all completed items consolidated in revision history. |
+| 2026-07-04 | 74ebd525 | Docs | Restructured the NES README to match the SMS README layout more closely, while keeping all completed items consolidated in revision history. |
