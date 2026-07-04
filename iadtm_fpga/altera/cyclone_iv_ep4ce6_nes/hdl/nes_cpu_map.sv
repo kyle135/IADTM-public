@@ -47,9 +47,10 @@ module nes_cpu_map (
     // Think of this as a hardware equivalent of an OS memory map table.
     // -------------------------------------------------------------------------
 
-    logic [7:0] r_ram [0:2047];
+    (* ramstyle = "M9K" *) logic [7:0] r_ram [0:2047];
     logic [7:0] r_ram_rdata;
     logic [7:0] r_prg_rdata;
+    logic [10:0] r_ram_addr_q;
 
     logic       w_cpu_rd;
     logic       w_cpu_wr;
@@ -85,34 +86,16 @@ module nes_cpu_map (
     assign w_joy1_read_pulse = w_cpu_rd & (i_cpu_addr == 16'h4016);
     assign w_joy2_read_pulse = w_cpu_rd & (i_cpu_addr == 16'h4017);
 
-    function automatic [7:0] f_prg_rom_byte;
-        input [14:0] i_prg_addr;
-        begin
-            // PRG-ROM lookup path:
-            // - explicit bytes come from generated case items
-            // - unspecified bytes default to 0xEA (NOP), keeping execution safe
-            //   for sparse ROM payloads during bring-up.
-            f_prg_rom_byte = 8'hEA; // NOP default
-            // synthesis translate_off
-            unique case (i_prg_addr)
-`include "nes_prg_rom_data.svh"
-`NES_PRG_ROM_CASE_ITEMS
-                default: begin
-                end
-            endcase
-            // synthesis translate_on
-        end
-    endfunction
-
     always_ff @(posedge i_clk or negedge i_rstn) begin
         if (!i_rstn) begin
             w_joy_strobe <= 1'b0;
+            r_ram_addr_q <= 11'h000;
             r_ram_rdata  <= 8'h00;
-            r_prg_rdata  <= 8'hEA;
         end else begin
-            // Register RAM/ROM reads so Quartus can infer memory blocks.
-            r_ram_rdata <= r_ram[i_cpu_addr[10:0]];
-            r_prg_rdata <= f_prg_rom_byte(i_cpu_addr[14:0]);
+            // Use registered addresses and registered data to keep read access
+            // strictly synchronous for Quartus RAM inference.
+            r_ram_addr_q <= i_cpu_addr[10:0];
+            r_ram_rdata <= r_ram[r_ram_addr_q];
 
             // CPU writes to internal RAM. Using [10:0] intentionally applies
             // hardware mirroring of 2KB across $0000-$1FFF.
@@ -127,6 +110,14 @@ module nes_cpu_map (
             end
         end
     end
+
+    // Dedicated PRG ROM module keeps ROM storage and read path structurally
+    // simple for Quartus block-memory inference.
+    nes_prg_rom u_nes_prg_rom (
+        .i_clk   (i_clk),
+        .i_addr  (i_cpu_addr[13:0]),
+        .o_rdata (r_prg_rdata)
+    );
 
     always_comb begin
         // Open-bus-like default for unmapped reads in this simplified stage.

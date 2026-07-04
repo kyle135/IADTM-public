@@ -44,7 +44,7 @@ module nes_ppu_regs (
     // It is intentionally a register-semantic model, not a full PPU datapath.
     // -------------------------------------------------------------------------
 
-    logic [7:0] r_status;
+    logic       r_status_vblank;
     logic       r_scroll_latch;
     logic       r_addr_latch;
     logic [13:0] r_ppu_addr;
@@ -80,7 +80,7 @@ module nes_ppu_regs (
             r_ppu_inc_pending <= 1'b0;
             r_ppu_data_read_buf <= 8'h00;
             r_ppu_read_data <= 8'h00;
-            r_status      <= 8'h00;
+            r_status_vblank <= 1'b0;
             r_scroll_latch <= 1'b0;
             r_addr_latch  <= 1'b0;
             r_prev_ppu_vblank <= 1'b0;
@@ -111,10 +111,10 @@ module nes_ppu_regs (
 
             if (!r_prev_ppu_vblank && i_ppu_vblank) begin
                 // Vblank rising edge: set flag unconditionally
-                r_status[7] <= 1'b1;
+                r_status_vblank <= 1'b1;
             end else if (r_status7_clear_pend) begin
                 // Deferred clear from previous CPU read (only if no new vblank)
-                r_status[7] <= 1'b0;
+                r_status_vblank <= 1'b0;
             end
 
             if (i_cpu_wr) begin
@@ -188,7 +188,7 @@ module nes_ppu_regs (
 
             // NMI is active-low to match CPU pin convention in this design.
             // Assert (drive low) when both NMI enable and vblank status are high.
-            o_nmi_n <= ~(o_ppu_ctrl[7] & r_status[7]);
+            o_nmi_n <= ~(o_ppu_ctrl[7] & r_status_vblank);
         end
     end
 
@@ -196,7 +196,7 @@ module nes_ppu_regs (
         // Read-data mux for CPU reads into mirrored $2000-$3FFF region.
         o_cpu_rdata = 8'h00;
         unique case (i_cpu_reg_addr)
-            3'd2: o_cpu_rdata = r_status;      // PPUSTATUS
+            3'd2: o_cpu_rdata = {r_status_vblank, 7'h00}; // PPUSTATUS
             3'd4: o_cpu_rdata = o_oam_data;    // OAMDATA (stub)
             3'd7: o_cpu_rdata = r_ppu_read_data; // PPUDATA read with internal buffering
             default: begin

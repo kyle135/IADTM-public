@@ -15,63 +15,63 @@ module fpga_top
 (   //----------------------------------//-----------------------------------------------
     // Global signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire         clk,            // 50 MHz board clock
-    input  wire         rst_n,          // Active-low reset
+    input  wire         i_clk,          // 50 MHz board clock
+    input  wire         i_rstn,         // Active-low reset
     //----------------------------------//-----------------------------------------------
     // Board-specific I/O               // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire [ 3:0] leds,            // 4 active-low LEDs
-    input  wire [ 3:0] ckey,            // 4 active-low pushbuttons (centered in a diamond shape)
-    output wire [ 3:0] dig,             // 4 active-low 7-segment digit enables
-    output wire [ 7:0] seg,             // 8 active-low 7-segment segments
-    output wire        beep,            // Active-high beep output
-    input  wire        ir,              // IR receiver input 
+    output wire [ 3:0] o_leds,          // 4 active-low LEDs
+    input  wire [ 3:0] i_ckey,          // 4 active-low pushbuttons (centered in a diamond shape)
+    output wire [ 3:0] o_dig,           // 4 active-low 7-segment digit enables
+    output wire [ 7:0] o_seg,           // 8 active-low 7-segment segments
+    output wire        o_beep,          // Active-high beep output
+    input  wire        i_ir,            // IR receiver input 
     //----------------------------------//-----------------------------------------------
     // I2C                              // Descriptions
     //----------------------------------//-----------------------------------------------
-    inout  wire        i2c_scl,         // I2C clock line (open-drain)
-    inout  wire        i2c_sda,         // I2C data line (open-drain)
-    inout  wire        scl,             // Additional I2C clock line (open-drain)
-    inout  wire        sda,             // Additional I2C data line (open-drain)
+    inout  wire        t_i2c_scl,       // I2C clock line (open-drain)
+    inout  wire        t_i2c_sda,       // I2C data line (open-drain)
+    inout  wire        t_scl,           // Additional I2C clock line (open-drain)
+    inout  wire        t_sda,           // Additional I2C data line (open-drain)
     //----------------------------------//-----------------------------------------------
     // UART                             // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire        uart_txd,        // UART transmit line (idle high)
-    input  wire        uart_rxd,        // UART receive line
+    output wire        o_uart_txd,      // UART transmit line (idle high)
+    input  wire        i_uart_rxd,      // UART receive line
     //----------------------------------//-----------------------------------------------
     // PS/2                             // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire        ps_clock,        // PS/2 clock line (open-drain, typically 10-16 kHz)
-    input  wire        ps_data,         // PS/2 data line (open-drain)
+    input  wire        i_ps_clock,      // PS/2 clock line (open-drain, typically 10-16 kHz)
+    input  wire        i_ps_data,       // PS/2 data line (open-drain)
     //----------------------------------//-----------------------------------------------
     // VGA                              // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire        vga_hsync,       // VGA horizontal sync (active high)
-    output wire        vga_vsync,       // VGA vertical sync (active high)
-    output wire        vga_r,           // VGA red signal (active high)
-    output wire        vga_g,           // VGA green signal (active high)
-    output wire        vga_b,           // VGA blue signal (active high)
+    output wire        o_vga_hsync,     // VGA horizontal sync (active high)
+    output wire        o_vga_vsync,     // VGA vertical sync (active high)
+    output wire        o_vga_r,         // VGA red signal (active high)
+    output wire        o_vga_g,         // VGA green signal (active high)
+    output wire        o_vga_b,         // VGA blue signal (active high)
     //----------------------------------//-----------------------------------------------
     // LCD interface                    // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire        lcd_rw,          // LCD read/write (tied to write mode)
-    output wire        lcd_rs,          // LCD register select (tied to instruction mode)
-    output wire        lcd_en,          // LCD enable (tied low for now, as we're not using the LCD)
-    output wire [ 7:0] lcd_d,           // LCD data bus (tied to 0, as we're not using the LCD)
+    output wire        o_lcd_rw,        // LCD read/write (tied to write mode)
+    output wire        o_lcd_rs,        // LCD register select (tied to instruction mode)
+    output wire        o_lcd_en,        // LCD enable (tied low for now, as we're not using the LCD)
+    output wire [ 7:0] o_lcd_d,         // LCD data bus (tied to 0, as we're not using the LCD)
     //----------------------------------//-----------------------------------------------
     // SD card interface                // Descriptions
     //----------------------------------//-----------------------------------------------
-    output wire        sd_clk,          // SD card clock
-    output wire        sd_cke,          // SD card clock enable
-    output wire        sd_cs_n,         // SD card chip select
-    output wire        sd_ras_n,        // SD card row address strobe
-    output wire        sd_cas_n,        // SD card column address strobe
-    output wire        sd_we_n,         // SD card write enable
-    output wire        sd_ldqm,         // SD card lower byte data mask
-    output wire        sd_udqm,         // SD card upper byte data mask
-    output wire [ 1:0] sd_bs,           // SD card bank select
-    output wire [11:0] sd_a,            // SD card address bus
-    inout  wire [15:0] sd_dq            // SD card data bus
+    output wire        o_sd_clk,        // SD card clock
+    output wire        o_sd_cke,        // SD card clock enable
+    output wire        o_sd_cs_n,       // SD card chip select
+    output wire        o_sd_ras_n,      // SD card row address strobe
+    output wire        o_sd_cas_n,      // SD card column address strobe
+    output wire        o_sd_we_n,       // SD card write enable
+    output wire        o_sd_ldqm,       // SD card lower byte data mask
+    output wire        o_sd_udqm,       // SD card upper byte data mask
+    output wire [ 1:0] o_sd_bs,         // SD card bank select
+    output wire [11:0] o_sd_a,          // SD card address bus
+    inout  wire [15:0] t_sd_dq          // SD card data bus
 );
 
     //-----------------------------------------------------------------------------------
@@ -120,6 +120,64 @@ module fpga_top
     wire        w_ppu_data_wr;          // PPU data write strobe (active high on CPU writes to $2007)
     wire [7:0]  w_ppu_data_in;          // PPU data read bus (to CPU reads from $2007)
     wire [7:0]  w_ppu_data_underlay;    // PPU underlay read bus (palette-read buffer source)
+
+    // Keep internal naming stable while matching board/QSF top-level names.
+    wire         clk      = i_clk;
+    wire         rst_n    = i_rstn;
+    wire [3:0]   ckey     = i_ckey;
+    wire         ir       = i_ir;
+    wire         uart_rxd = i_uart_rxd;
+    wire         ps_clock = i_ps_clock;
+    wire         ps_data  = i_ps_data;
+    wire [3:0]   leds;
+    wire [3:0]   dig;
+    wire [7:0]   seg;
+    wire         beep;
+    wire         uart_txd;
+    wire         vga_hsync;
+    wire         vga_vsync;
+    wire         vga_r;
+    wire         vga_g;
+    wire         vga_b;
+    wire         lcd_rw;
+    wire         lcd_rs;
+    wire         lcd_en;
+    wire [7:0]   lcd_d;
+    wire         sd_clk;
+    wire         sd_cke;
+    wire         sd_cs_n;
+    wire         sd_ras_n;
+    wire         sd_cas_n;
+    wire         sd_we_n;
+    wire         sd_ldqm;
+    wire         sd_udqm;
+    wire [1:0]   sd_bs;
+    wire [11:0]  sd_a;
+
+    assign o_leds      = leds;
+    assign o_dig       = dig;
+    assign o_seg       = seg;
+    assign o_beep      = beep;
+    assign o_uart_txd  = uart_txd;
+    assign o_vga_hsync = vga_hsync;
+    assign o_vga_vsync = vga_vsync;
+    assign o_vga_r     = vga_r;
+    assign o_vga_g     = vga_g;
+    assign o_vga_b     = vga_b;
+    assign o_lcd_rw    = lcd_rw;
+    assign o_lcd_rs    = lcd_rs;
+    assign o_lcd_en    = lcd_en;
+    assign o_lcd_d     = lcd_d;
+    assign o_sd_clk    = sd_clk;
+    assign o_sd_cke    = sd_cke;
+    assign o_sd_cs_n   = sd_cs_n;
+    assign o_sd_ras_n  = sd_ras_n;
+    assign o_sd_cas_n  = sd_cas_n;
+    assign o_sd_we_n   = sd_we_n;
+    assign o_sd_ldqm   = sd_ldqm;
+    assign o_sd_udqm   = sd_udqm;
+    assign o_sd_bs     = sd_bs;
+    assign o_sd_a      = sd_a;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -173,10 +231,10 @@ module fpga_top
     assign lcd_en = 1'b0;
     assign lcd_d  = 8'h00;
 
-    assign i2c_scl = 1'bz;
-    assign i2c_sda = 1'bz;
-    assign scl     = 1'bz;
-    assign sda     = 1'bz;
+    assign t_i2c_scl = 1'bz;
+    assign t_i2c_sda = 1'bz;
+    assign t_scl     = 1'bz;
+    assign t_sda     = 1'bz;
 
     assign sd_clk   = 1'b0;
     assign sd_cke   = 1'b0;
@@ -188,7 +246,7 @@ module fpga_top
     assign sd_udqm  = 1'b1;
     assign sd_bs    = 2'b00;
     assign sd_a     = 12'h000;
-    assign sd_dq    = 16'hzzzz;
+    assign t_sd_dq  = 16'hzzzz;
 
 
     //-----------------------------------------------------------------------------------
