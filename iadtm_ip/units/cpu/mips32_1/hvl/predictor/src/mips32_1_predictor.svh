@@ -91,6 +91,8 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     logic signed [D-1:0] s_rs, s_rt;
     logic [A-1:0] this_pc;
     logic [A-1:0] pc_plus4;
+    logic [A-1:0] eff_addr;
+    logic [A-1:0] word_addr;
     logic [D-1:0] result;
     longint signed s_mult;
     longint unsigned u_mult;
@@ -126,6 +128,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         target  = instruction[25:0];
         s_rs    = $signed(gpr[rs]);
         s_rt    = $signed(gpr[rt]);
+        eff_addr = gpr[rs] + {{16{imm[15]}}, imm};
 
         instr_count++;
 
@@ -251,8 +254,17 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
             BNE_OP: begin
                 /* PC advance tracked via observation */
             end
-            // LW_OP:    begin // TODO: load word from pred_dmem end
-            // SW_OP:    begin // TODO: store word to pred_dmem end
+            LW_OP: begin
+                word_addr = {eff_addr[A-1:2], 2'b00};
+                if (pred_dmem.exists(word_addr))
+                    write_gpr(rt, pred_dmem[word_addr]);
+                else
+                    write_gpr(rt, '0);
+            end
+            SW_OP: begin
+                word_addr = {eff_addr[A-1:2], 2'b00};
+                pred_dmem[word_addr] = gpr[rt];
+            end
             default: begin
                 `uvm_info("mips32_1_predictor",
                     $sformatf("Unhandled opcode=%06b", opcode), UVM_HIGH)

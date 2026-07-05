@@ -151,7 +151,7 @@ module coprocessor_0
         logic [D-1:0] r_entrylo0;    // {2,  0}
         logic [D-1:0] r_wired;       // {6,  0}
         logic [D-1:0] r_badvaddr;    // {8,  0}  HW-captured on AdEL/AdES/TLB exceptions
-        logic [D-1:0] r_count;       // {9,  0}  HW-incremented every cycle (TODO step 4)
+        logic [D-1:0] r_count;       // {9,  0}  HW-incremented every cycle
         logic [D-1:0] r_entryhi;     // {10, 0}
         logic [D-1:0] r_compare;     // {11, 0}
         logic [D-1:0] r_status;      // {12, 0}
@@ -171,9 +171,11 @@ module coprocessor_0
     //-----------------------------------------------------------------------------------
     logic [17:0] w_ebase_sw;         // Software-writable upper portion of EBase
     logic [D-1:0] w_ebase_read;      // Composed read value of EBase
+    logic         w_mtc0_write_count;// MTC0 write targeting Count this cycle
 
     assign w_ebase_sw   = r_cp0.r_ebase[29:12];
     assign w_ebase_read = {2'b10, w_ebase_sw, 2'b00, CORE_ID[9:0]};
+    assign w_mtc0_write_count = cp0_en && cp0_we && (cp0_addr == `CP0(9, 0));
 
     //-----------------------------------------------------------------------------------
     // Register Write and Random Counter
@@ -269,6 +271,13 @@ module coprocessor_0
                     r_cp0.r_index[13:8] <= tlb_probe_index;
                 end
             end
+
+            //---------------------------------------------------------------------------
+            // Free-running Count register. A same-cycle MTC0 Count write wins so
+            // software can explicitly seed/set Count deterministically.
+            //---------------------------------------------------------------------------
+            if (!w_mtc0_write_count)
+                r_cp0.r_count <= r_cp0.r_count + {{(D-1){1'b0}}, 1'b1};
 
             //---------------------------------------------------------------------------
             // Random auto-decrement, wrapping at the Wired boundary

@@ -35,7 +35,7 @@ module fpga_top_tb;
 
   initial begin
     #200 I_RST_N = 1'b1;
-    #2000000;
+    #50000000;
     $display("[sim] done. O_UART_TXD=%b O_LEDS=%b", O_UART_TXD, O_LEDS);
     $finish;
   end

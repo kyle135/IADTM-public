@@ -7,6 +7,8 @@ SDF         ?= ../syn/simulation/modelsim/fpga_top_v.sdo
 TB          ?= fpga_top_tb.sv
 TOP         ?= fpga_top_tb
 WORK        ?= work
+RUN_TIME    ?= 2 ms
+VCD_FILE    ?= fpga_top.vcd
 
 VLIB ?= vlib
 VLOG ?= vlog
@@ -17,7 +19,7 @@ VSIM ?= vsim
 help:
 	@echo "Targets:"
 	@echo "  make compile - build ModelSim/Questa work library and compile netlist + TB"
-	@echo "  make run     - run headless simulation for 2 ms"
+	@echo "  make run     - run headless simulation and write $(VCD_FILE)"
 	@echo "  make sim     - compile + run"
 	@echo "  make clean   - remove local simulation work library"
 	@echo ""
@@ -27,6 +29,8 @@ help:
 	@echo "  SDF=$(SDF)"
 	@echo "  TB=$(TB)"
 	@echo "  TOP=$(TOP)"
+	@echo "  RUN_TIME=$(RUN_TIME)"
+	@echo "  VCD_FILE=$(VCD_FILE)"
 
 compile:
 	rm -rf $(WORK)
@@ -43,9 +47,9 @@ prep_sdf:
 	ln -sf $(SDF) fpga_top_v.sdo
 
 run: prep_sdf
-	$(VSIM) -c $(WORK).$(TOP) -do "run 2 ms; quit -f"
+	$(VSIM) -c $(WORK).$(TOP) -do "vcd file $(VCD_FILE); vcd add -r /$(TOP)/*; run $(RUN_TIME); vcd flush; quit -f"
 
 sim: compile run
 
 clean:
-	rm -rf $(WORK) transcript vsim.wlf fpga_top_v.sdo fpga_top_v.sdo_typ.csd
+	rm -rf $(WORK) transcript vsim.wlf fpga_top_v.sdo fpga_top_v.sdo_typ.csd $(VCD_FILE)
