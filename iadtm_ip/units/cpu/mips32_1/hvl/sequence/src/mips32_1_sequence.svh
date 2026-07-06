@@ -33,6 +33,7 @@
 `include "mips32_1_sequence_move.svh"
 `include "mips32_1_sequence_coprocessor.svh"
 `include "mips32_1_sequence_exception.svh"
+`include "mips32_1_sequence_opcode_sweep.svh"
 `include "mips32_1_sequence_random.svh"
 
 class mips32_1_sequence extends uvm_sequence #(mips32_1_sequence_item);
@@ -51,6 +52,7 @@ class mips32_1_sequence extends uvm_sequence #(mips32_1_sequence_item);
     mips32_1_sequence_move       move_seq;
     mips32_1_sequence_coprocessor cop_seq;
     mips32_1_sequence_exception  exc_seq;
+    mips32_1_sequence_opcode_sweep opcode_sweep_seq;
     mips32_1_sequence_random     rand_seq;
 
     //-------------------------------------------------------------------------
@@ -97,6 +99,10 @@ class mips32_1_sequence extends uvm_sequence #(mips32_1_sequence_item);
         `uvm_info("mips32_1_sequence", "Starting Exception sub-sequence", UVM_MEDIUM)
         exc_seq = mips32_1_sequence_exception::type_id::create("exc_seq");
         exc_seq.start(m_sequencer);
+
+        `uvm_info("mips32_1_sequence", "Starting OpcodeSweep sub-sequence", UVM_MEDIUM)
+        opcode_sweep_seq = mips32_1_sequence_opcode_sweep::type_id::create("opcode_sweep_seq");
+        opcode_sweep_seq.start(m_sequencer);
 
         `uvm_info("mips32_1_sequence", "Starting Random sub-sequence", UVM_MEDIUM)
         rand_seq = mips32_1_sequence_random::type_id::create("rand_seq");

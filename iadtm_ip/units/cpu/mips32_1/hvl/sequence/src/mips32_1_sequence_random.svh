@@ -17,7 +17,7 @@ class mips32_1_sequence_random extends uvm_sequence #(mips32_1_sequence_item);
     //-------------------------------------------------------------------------
     // Parameters
     //-------------------------------------------------------------------------
-    localparam logic [31:0] BASE_ADDR   = 32'h1FC0_0000; // Reset vector
+    localparam logic [31:0] BASE_ADDR   = 32'h1FC0_0200; // Reset vector
     localparam int          NUM_PROGRAMS = 5;             // Number of random programs
     localparam int          PROG_LENGTH  = 16;            // instructions per program
 

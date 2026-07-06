@@ -81,4 +81,31 @@ class mips32_1_test extends uvm_test;
     endfunction : report_phase
 
 endclass : mips32_1_test
+
+class mips32_1_test_opcode_sweep extends mips32_1_test;
+    typedef mips32_1_test_opcode_sweep this_type_t;
+    `uvm_component_utils(mips32_1_test_opcode_sweep)
+
+    function new(string name = "mips32_1_test_opcode_sweep", uvm_component parent);
+        super.new(name, parent);
+    endfunction : new
+
+    task run_phase(uvm_phase phase);
+        mips32_1_sequence_opcode_sweep sweep_seq;
+    begin
+        phase.raise_objection(.obj(this));
+
+        `uvm_info("mips32_1_test_opcode_sweep", "Starting opcode sweep only sequence", UVM_MEDIUM)
+        sweep_seq = mips32_1_sequence_opcode_sweep::type_id::create("sweep_seq", this);
+        sweep_seq.start(mips_env.mips_agt.mips_sqr);
+
+        // Allow pipeline effects to retire before dropping objection.
+        #200ns;
+
+        `uvm_info("mips32_1_test_opcode_sweep", "Opcode sweep test complete", UVM_MEDIUM)
+        phase.drop_objection(.obj(this));
+    end
+    endtask : run_phase
+
+endclass : mips32_1_test_opcode_sweep
 `endif // __MIPS32_1_TEST__SVH

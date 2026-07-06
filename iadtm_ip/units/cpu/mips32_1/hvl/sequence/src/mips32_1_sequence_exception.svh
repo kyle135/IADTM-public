@@ -49,7 +49,7 @@ class mips32_1_sequence_exception extends uvm_sequence #(mips32_1_sequence_item)
     //-------------------------------------------------------------------------
     // Parameters
     //-------------------------------------------------------------------------
-    localparam logic [31:0] BASE_ADDR    = 32'h1FC0_0000; // Reset / boot vector
+    localparam logic [31:0] BASE_ADDR    = 32'h1FC0_0200; // Reset / boot vector
     // Physical address of the general exception vector (BEV=1):
     //   virtual 0xBFC0_0380 → kseg1 direct map → physical 0x1FC0_0380
     localparam logic [31:0] EXC_VEC     = 32'h1FC0_0380;

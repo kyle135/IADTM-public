@@ -57,6 +57,8 @@ class mips32_1_sequence_item extends uvm_sequence_item;
     logic [  4:0] wb_c_adr;
     logic [D-1:0] wb_c_dat;
     logic         wb_c_val;
+    logic [31:0]  wb_retire_id;
+    logic         wb_retire_valid;
 
     `uvm_object_utils_begin(mips32_1_sequence_item)
         `uvm_field_enum(mips_op_e, op,    UVM_ALL_ON)
@@ -79,6 +81,8 @@ class mips32_1_sequence_item extends uvm_sequence_item;
         `uvm_field_int(wb_c_adr,          UVM_ALL_ON)
         `uvm_field_int(wb_c_dat,          UVM_ALL_ON)
         `uvm_field_int(wb_c_val,          UVM_ALL_ON)
+        `uvm_field_int(wb_retire_id,      UVM_ALL_ON)
+        `uvm_field_int(wb_retire_valid,   UVM_ALL_ON)
     `uvm_object_utils_end
 
     //-------------------------------------------------------------------------
@@ -125,6 +129,8 @@ class mips32_1_sequence_item extends uvm_sequence_item;
         this.wb_c_adr   = item.wb_c_adr;
         this.wb_c_dat   = item.wb_c_dat;
         this.wb_c_val   = item.wb_c_val;
+        this.wb_retire_id    = item.wb_retire_id;
+        this.wb_retire_valid = item.wb_retire_valid;
     end
     endfunction : do_copy
 
@@ -138,6 +144,14 @@ class mips32_1_sequence_item extends uvm_sequence_item;
             MIPS_OP_RUN:       s = {s, $sformatf("\nRUN: cycles=%0d", run_cycles)};
             MIPS_OP_SET_IRQ:   s = {s, $sformatf("\nSET_IRQ: hw_irq=%02b", hw_irq)};
         endcase
+
+        // Include captured architectural/bus observations for scoreboard debug.
+        s = {s, $sformatf(
+            "\nCAPTURE: i_hsel=%0b i_htrans=%02b i_haddr=%08X i_hrdata=%08X wb_val=%0b wb_adr=%0d wb_dat=%08X wb_id=%0d wb_id_v=%0b d_hsel=%0b d_htrans=%02b d_haddr=%08X d_hrdata=%08X",
+            i_HSEL, i_HTRANS, i_HADDR, i_HRDATA,
+            wb_c_val, wb_c_adr, wb_c_dat, wb_retire_id, wb_retire_valid,
+            d_HSEL, d_HTRANS, d_HADDR, d_HRDATA)};
+
         return s;
     end
     endfunction : convert2string

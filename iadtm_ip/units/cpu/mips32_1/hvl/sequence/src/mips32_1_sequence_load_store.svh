@@ -21,7 +21,7 @@ class mips32_1_sequence_load_store extends uvm_sequence #(mips32_1_sequence_item
     //-------------------------------------------------------------------------
     // Parameters
     //-------------------------------------------------------------------------
-    localparam logic [31:0] BASE_ADDR = 32'h1FC0_0000; // Reset vector
+    localparam logic [31:0] BASE_ADDR = 32'h1FC0_0200; // Reset vector
     localparam logic [31:0] DATA_ADDR = 32'h0040_0000; // Data memory base
 
     //-------------------------------------------------------------------------

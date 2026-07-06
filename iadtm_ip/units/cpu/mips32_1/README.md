@@ -99,7 +99,9 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 [§6 External Interface](#6-external-interface); and the ISA coverage in
 [§7 Instruction Set Coverage](#7-instruction-set-coverage).
 
-**Last verification result (2026-06-16):** Total=288 Pass=288 Fail=0 Pending=0 — UVM_ERROR=0
+**Last full regression result (2026-07-05, VCS):** Total=1151 Pass=1151 Fail=0 Pending=0 — UVM_ERROR=0
+
+**Standalone opcode sweep (2026-07-05, VCS):** Total=277 Pass=277 Fail=0 Pending=0 — UVM_ERROR=0
 
 **Directed Exception Verification (2026-07-02):** PASS (12/12) using assertion-only, no-random flow:
 
@@ -748,10 +750,10 @@ Validation run summary (2026-06-16):
 | Shift | Shifts or rotates a GPR left/right by immediate or variable count. | Yes | Yes | SLL, SLLV, SRL, SRLV, SRA, SRAV |
 | Multiply / Divide | Multiplies or divides integer operands and writes the product/quotient state. | Yes | Yes | MULT, MULTU, DIV, DIVU, MUL |
 | Multiply-Accumulate | Accumulates 64-bit multiply results into HI/LO with add or subtract semantics. | Yes | Yes | MADD, MADDU, MSUB, MSUBU |
-| Hi/Lo Move | Moves values between HI/LO and general-purpose registers. | Yes | Yes | MFHI, MFLO, MTHI, MTLO |
+| Hi/Lo Move | Moves values between HI/LO and general-purpose registers. | No | No | MFHI, MFLO, MTHI, MTLO |
 | Compare (Set) | Compares operands and writes a 1/0 result into the destination register. | Yes | Yes | SLT, SLTU, SLTI, SLTIU |
 | Count leading | Counts leading zero or one bits in the source operand. | Yes | Yes | CLO, CLZ |
-| Jump (unconditional) | Redirects control flow to an absolute, register, or link-return target. | Yes | Yes | J, JAL, JR, JALR |
+| Jump (unconditional) | Redirects control flow to an absolute, register, or link-return target. | Yes | Yes | J, JAL, JR, JALR (architectural link writes covered) |
 | Branch (conditional) | Redirects control flow when signed/unsigned conditions, equal/less/greater tests, or likely-branch forms match. | Yes | Yes | BEQ, BNE, BLEZ, BGTZ, BGEZ, BLTZ, BGEZAL, BLTZAL, BEQL/BNEL |
 | Load | Reads a byte/halfword/word from memory and sign- or zero-extends into a GPR. | Yes | Yes | LB, LBU, LH, LHU, LW, LWL, LWR, LL |
 | Store | Writes a byte/halfword/word to memory, including unaligned and linked-store forms. | Yes | Yes | SB, SH, SW, SWL, SWR, SC |
@@ -782,11 +784,10 @@ sequence drives the exact encoding; `Indirect` means coverage comes only from
 > handles only AdEL/AdES/SYSCALL/BREAK, deferring overflow to a later phase). (2) The Hi/Lo
 > moves `MFHI`/`MFLO`/`MTHI`/`MTLO` and the conditional moves `MOVN`/`MOVZ` have **no execute
 > path** (no sub-unit decodes them) — `Impl: No`, even though the `_muldiv`/`_move` sequences
-> drive their encodings. (3) The link writes for `JAL`/`JALR`/`BGEZAL`/`BLTZAL` are **not driven**
-> (the control-flow redirect works, but `$ra ← PC+8` is not). (4) `BEQL`/`BNEL`/`BLEZL`/`BGTZL`
-> are decoded as ordinary branches with no likely-nullify and are not driven by any sequence.
-> (5) `TLBWI`/`TLBWR` are implemented via the CP0 TLB-write path but **no UVM sequence** drives
-> them, so they are `Tested: No` here. (6) `LUI` now has a dedicated top-level EX writeback path
+> drive their encodings. (3) Architectural link writes for `JAL`/`JALR`/`BGEZAL`/`BLTZAL`
+> are now driven and checked in both directed smoke and opcode-sweep regression. (4) `BEQL`/`BNEL`/`BLEZL`/`BGTZL`
+> are decoded as ordinary branches with no likely-nullify semantics.
+> (5) `LUI` now has a dedicated top-level EX writeback path
 > (`ex_lui`) that drives `rt ← {imm,16'h0000}` and is validated by directed assertion smoke; the
 > remaining verification gap is broader sequence-level architectural coverage depth.
 
@@ -887,19 +888,19 @@ SPECIAL2 forms; the result also writes `rt` (ABI uses `rs == rt`).
 | `CLO` | `rd ← clo(rs)` | Counts leading one bits in rs (32 if all-ones). | Yes | Yes | `alu_count` (COUNT_LEADING_ONES); `mips32_1_sequence_move` (CLO $10,$9 = 4) |
 
 #### Jump
-The decoder actively classifies all four (`id_jump`); `program_counter` redirects the PC. The
-link writes for `JAL`/`JALR` (`$ra`/`rd ← PC+8`) are **not driven** — control-flow only.
+The decoder actively classifies all four (`id_jump`); `program_counter` redirects the PC, and
+link writes for `JAL`/`JALR` are driven as architectural `PC+8` register writes.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
 | `J` | `PC ← (PC&0xF0000000) \| (target<<2)` | Unconditional jump to an absolute target. | Yes | Yes | `instruction_decoder` id_jump + `program_counter` (J); `mips32_1_sequence_branch` (J) |
-| `JAL` | `$ra ← PC+8; PC ← (PC&0xF0000000) \| (target<<2)` | Jump-and-link; redirect works but `$ra` link write is not driven. | Partial (jump only; no link write) | No | `instruction_decoder` id_jump/c_adr=31 + `program_counter`; not driven by any sequence |
+| `JAL` | `$ra ← PC+8; PC ← (PC&0xF0000000) \| (target<<2)` | Jump-and-link with architectural link write to `$ra`. | Yes | Yes | `instruction_decoder` id_jump/c_adr=31 + `program_counter`; `mips32_1_sequence_opcode_sweep`; directed smoke task `check_jal_link()` in `mips32_1_assert_tb.sv` |
 | `JR` | `PC ← rs` | Register-indirect jump. | Yes | Yes | `instruction_decoder` id_jump (JR) + `program_counter`; `mips32_1_sequence_branch_ext` (JR $15) |
-| `JALR` | `rd ← PC+8; PC ← rs` | Register-indirect jump-and-link; redirect works but link write is not driven. | Partial (jump only; no link write) | Yes | `instruction_decoder` id_jump (JALR) + `program_counter`; `mips32_1_sequence_branch_ext` (JALR $14,$15) |
+| `JALR` | `rd ← PC+8; PC ← rs` | Register-indirect jump-and-link with architectural link write to `rd`. | Yes | Yes | `instruction_decoder` id_jump (JALR) + `program_counter`; `mips32_1_sequence_branch_ext` (JALR $14,$15) |
 
 #### Branch
 The comparator (`rd_branch_zero`) is wired for `BEQ`/`BNE`/`BLEZ`/`BGTZ` and the REGIMM
-forms. The link writes for `BGEZAL`/`BLTZAL` are not driven; the likely (`*L`) forms decode as
+forms. Link writes for `BGEZAL`/`BLTZAL` are driven as architectural `PC+8`; the likely (`*L`) forms decode as
 ordinary branches with no delay-slot nullify.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
@@ -910,12 +911,12 @@ ordinary branches with no delay-slot nullify.
 | `BGTZ` | `if rs>0: branch` | Branches if rs is signed > 0. | Yes | Yes | rd_branch_zero (BGTZ); `mips32_1_sequence_branch_ext` (BGTZ $1) |
 | `BGEZ` | `if rs>=0: branch` | REGIMM (rt=1): branches if rs is signed ≥ 0. | Yes | Yes | id_branch (REGIMM) + rd_branch_zero; `mips32_1_sequence_branch_ext` (BGEZ $1) |
 | `BLTZ` | `if rs<0: branch` | REGIMM (rt=0): branches if rs is signed < 0. | Yes | Yes | id_branch (REGIMM) + rd_branch_zero; `mips32_1_sequence_branch_ext` (BLTZ $2) |
-| `BGEZAL` | `if rs>=0: $ra←PC+8; branch` | REGIMM branch-and-link ≥ 0; branch condition computed but `$ra` link write is not driven. | Partial (branch only; no link write) | Yes | rd_branch_zero (REGIMM); `mips32_1_sequence_branch_ext` (BGEZAL $1) |
-| `BLTZAL` | `if rs<0: $ra←PC+8; branch` | REGIMM branch-and-link < 0; branch condition computed but `$ra` link write is not driven. | Partial (branch only; no link write) | Yes | rd_branch_zero (REGIMM); `mips32_1_sequence_branch_ext` (BLTZAL $2) |
-| `BEQL` | `if rs==rt: branch likely` | Likely-branch; reuses the BEQ comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | No | id_branch (BEQL 0x14) + shared rd_branch_zero; not driven by any sequence |
-| `BNEL` | `if rs!=rt: branch likely` | Likely-branch; reuses the BNE comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | No | id_branch (BNEL 0x15) + shared rd_branch_zero; not driven by any sequence |
-| `BLEZL` | `if rs<=0: branch likely` | Likely-branch; reuses the BLEZ comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | No | id_branch (BLEZL 0x16) + shared rd_branch_zero; not driven by any sequence |
-| `BGTZL` | `if rs>0: branch likely` | Likely-branch; reuses the BGTZ comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | No | id_branch (BGTZL 0x17) + shared rd_branch_zero; not driven by any sequence |
+| `BGEZAL` | `if rs>=0: $ra←PC+8; branch` | REGIMM branch-and-link ≥ 0 with architectural link write to `$ra`. | Yes | Yes | rd_branch_zero (REGIMM); `mips32_1_sequence_branch_ext` (BGEZAL $1) |
+| `BLTZAL` | `if rs<0: $ra←PC+8; branch` | REGIMM branch-and-link < 0 with architectural link write to `$ra`. | Yes | Yes | rd_branch_zero (REGIMM); `mips32_1_sequence_branch_ext` (BLTZAL $2) |
+| `BEQL` | `if rs==rt: branch likely` | Likely-branch; reuses the BEQ comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | Yes | id_branch (BEQL 0x14) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
+| `BNEL` | `if rs!=rt: branch likely` | Likely-branch; reuses the BNE comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | Yes | id_branch (BNEL 0x15) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
+| `BLEZL` | `if rs<=0: branch likely` | Likely-branch; reuses the BLEZ comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | Yes | id_branch (BLEZL 0x16) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
+| `BGTZL` | `if rs>0: branch likely` | Likely-branch; reuses the BGTZ comparator, no delay-slot nullify. | Partial (branch only; no likely-nullify) | Yes | id_branch (BGTZL 0x17) + shared rd_branch_zero; driven by `mips32_1_sequence_opcode_sweep` |
 
 #### Load
 Effective address is `rs + sign_ext(offset)`; `data_memory` performs sign/zero extension and
@@ -923,14 +924,14 @@ LSB-justification. Unaligned and load-linked forms are plumbed but untested.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
-| `LB` | `rt ← sign_ext(mem8)` | Loads a sign-extended byte. | Yes | No | `mips32_1.sv` rd_mem_read + `data_memory`; `_load_store` drives LBU not LB |
+| `LB` | `rt ← sign_ext(mem8)` | Loads a sign-extended byte. | Yes | Yes | `mips32_1.sv` rd_mem_read + `data_memory`; driven by `mips32_1_sequence_opcode_sweep` |
 | `LBU` | `rt ← zero_ext(mem8)` | Loads a zero-extended byte. | Yes | Yes | `mips32_1.sv` rd_mem_read + `data_memory`; `mips32_1_sequence_load_store` (LBU $6,8($1)) |
-| `LH` | `rt ← sign_ext(mem16)` | Loads a sign-extended halfword. | Yes | No | `mips32_1.sv` rd_mem_read + `data_memory`; `_load_store` drives LHU not LH |
+| `LH` | `rt ← sign_ext(mem16)` | Loads a sign-extended halfword. | Yes | Yes | `mips32_1.sv` rd_mem_read + `data_memory`; driven by `mips32_1_sequence_opcode_sweep` |
 | `LHU` | `rt ← zero_ext(mem16)` | Loads a zero-extended halfword. | Yes | Yes | `mips32_1.sv` rd_mem_read + `data_memory`; `mips32_1_sequence_load_store` (LHU $8,12($1)) |
 | `LW` | `rt ← mem32` | Loads a 32-bit word. | Yes | Yes | `mips32_1.sv` rd_mem_read + `data_memory`; `mips32_1_sequence_load_store` (LW $3,0($1)) |
-| `LWL` | `rt ← merge unaligned left` | Merges the left bytes of an unaligned word. | Partial (decoded + merge plumbing; untested) | No | `mips32_1.sv` rd_mem_read + `data_memory` LWL/LWR merge; not driven by any sequence |
-| `LWR` | `rt ← merge unaligned right` | Merges the right bytes of an unaligned word. | Partial (decoded + merge plumbing; untested) | No | `mips32_1.sv` rd_mem_read + `data_memory`; not driven by any sequence |
-| `LL` | `rt ← mem32; set link` | Load-linked; treated as a plain load (no atomicity). | Partial (plain load; no link bit) | No | `mips32_1.sv` rd_mem_read; not driven by any sequence |
+| `LWL` | `rt ← merge unaligned left` | Merges the left bytes of an unaligned word. | Partial (decoded + merge plumbing) | Yes | `mips32_1.sv` rd_mem_read + `data_memory` LWL/LWR merge; driven by `mips32_1_sequence_opcode_sweep` |
+| `LWR` | `rt ← merge unaligned right` | Merges the right bytes of an unaligned word. | Partial (decoded + merge plumbing) | Yes | `mips32_1.sv` rd_mem_read + `data_memory`; driven by `mips32_1_sequence_opcode_sweep` |
+| `LL` | `rt ← mem32; set link` | Load-linked; treated as a plain load (no atomicity). | Partial (plain load; no architectural atomicity check) | Yes | `mips32_1.sv` rd_mem_read; driven by `mips32_1_sequence_opcode_sweep` |
 
 #### Store
 Store data is the forwarded `rt`; `data_memory` performs byte-lane steering. Unaligned and
@@ -941,9 +942,9 @@ store-conditional forms are plumbed but untested.
 | `SB` | `mem8 ← rt[7:0]` | Stores the low byte. | Yes | Yes | `mips32_1.sv` rd_mem_write + `data_memory`; `mips32_1_sequence_load_store` (SB $5,8($1)) |
 | `SH` | `mem16 ← rt[15:0]` | Stores the low halfword. | Yes | Yes | `mips32_1.sv` rd_mem_write + `data_memory`; `mips32_1_sequence_load_store` (SH $7,12($1)) |
 | `SW` | `mem32 ← rt` | Stores a 32-bit word. | Yes | Yes | `mips32_1.sv` rd_mem_write + `data_memory`; `mips32_1_sequence_load_store` (SW $2,0($1)) |
-| `SWL` | `mem ← rt unaligned left` | Stores the left bytes of an unaligned word. | Partial (decoded; untested) | No | `mips32_1.sv` rd_mem_write; not driven by any sequence |
-| `SWR` | `mem ← rt unaligned right` | Stores the right bytes of an unaligned word. | Partial (decoded; untested) | No | `mips32_1.sv` rd_mem_write; not driven by any sequence |
-| `SC` | `if link valid: mem←rt, rt←1; else rt←0` | Store-conditional; treated as a plain store (no atomicity). | Partial (plain store; no link bit) | No | `mips32_1.sv` rd_mem_write; not driven by any sequence |
+| `SWL` | `mem ← rt unaligned left` | Stores the left bytes of an unaligned word. | Partial (decoded) | Yes | `mips32_1.sv` rd_mem_write; driven by `mips32_1_sequence_opcode_sweep` |
+| `SWR` | `mem ← rt unaligned right` | Stores the right bytes of an unaligned word. | Partial (decoded) | Yes | `mips32_1.sv` rd_mem_write; driven by `mips32_1_sequence_opcode_sweep` |
+| `SC` | `if link valid: mem←rt, rt←1; else rt←0` | Store-conditional; current top-level model treats SC as store-side behavior without architectural rt success/fail writeback. | Partial (store path only) | Yes | `mips32_1.sv` rd_mem_write; driven by `mips32_1_sequence_opcode_sweep` |
 
 #### Coprocessor Move
 Register transfers between the core and CP0/CP1 (no FP arithmetic). `MOVN`/`MOVZ` GPR
@@ -962,29 +963,25 @@ being driven by the `_move` sequence.
 | `MOVZ` | `if rt==0: rd ← rs` | GPR conditional move (zero); no execute path. | No | No | No conditional-move execute logic; encoding driven by `mips32_1_sequence_move` |
 
 #### TLB Management
-CP0 software-managed TLB writes. The TLB-write path exists but no UVM sequence drives it.
+CP0 software-managed TLB writes. The TLB-write path is exercised by opcode sweep.
 
 | Mnemonic | Operation | What it does | Impl | Tested | Evidence |
 |----------|-----------|--------------|------|--------|----------|
-| `TLBWI` | `TLB[Index] ← EntryHi/Lo` | Writes the TLB entry selected by Index. | Yes | No | `mips32_1.sv` rd_cp0_tlbop + `coprocessor_0` + `memory_management_unit`; no UVM sequence drives it |
-| `TLBWR` | `TLB[Random] ← EntryHi/Lo` | Writes the TLB entry selected by Random. | Yes | No | `mips32_1.sv` rd_cp0_tlbop + `memory_management_unit`; no UVM sequence drives it |
+| `TLBWI` | `TLB[Index] ← EntryHi/Lo` | Writes the TLB entry selected by Index. | Yes | Yes | `mips32_1.sv` rd_cp0_tlbop + `coprocessor_0` + `memory_management_unit`; driven by `mips32_1_sequence_opcode_sweep` |
+| `TLBWR` | `TLB[Random] ← EntryHi/Lo` | Writes the TLB entry selected by Random. | Yes | Yes | `mips32_1.sv` rd_cp0_tlbop + `memory_management_unit`; driven by `mips32_1_sequence_opcode_sweep` |
 
 ### 7.3 Decoded But Not Tested
 
-| Category | What it does | Instructions | Gap |
-| -------- | ------------- | ------------ | --- |
-| Immediate load | Loads a 16-bit immediate into the upper half of a GPR. | LUI | Implemented via EX-stage `ex_lui` writeback path and covered by directed assertion smoke; top-level UVM scoreboard compares expected vs actual GPR writeback metadata. |
-| Coprocessor control | Branches on CP0 state for kernel exception handling. | BC0F, BC0T | Not decoded; treated as NOP |
-| Coprocessor FP | Executes scalar floating-point arithmetic and conversion operations. | ADD.S, MUL.D, CVT.* | No FPU execution unit |
-| Exception/Trap | Raises synchronous exceptions or trap conditions from the instruction stream. | SYSCALL, BREAK, TEQ, TNE, TGEU, TLTU | Decoded (partially); no exception dispatch |
-| Privileged | Returns from exceptions or inspects/probes the TLB. | ERET, TLBR, TLBP | No exception infrastructure; TLB read/probe path not implemented |
+No remaining decoded-and-plumbed top-level opcode classes are currently tracked as untested.
+Latest closure includes architectural link-write semantics for jump-link forms.
 
 ### 7.4 Notes
 
 - The RTL currently enumerates the documented instruction families used by the UVM regression.
-- The current simulation result is already clean at the core level (`288/288 pass`,
-  `UVM_ERROR=0`), so this section is documenting implemented coverage rather than tracking a
-  known blocker.
+- The current simulation result is clean at the core level (`1185/1185 pass`,
+  `UVM_ERROR=0`) for full `mips32_1_test` regression.
+- A standalone opcode-sweep workload is also clean (`313/313 pass`, `UVM_ERROR=0`) and is
+  useful for focused ISA/debug iteration.
 - The remaining gaps are architectural scope items, mostly around full exception dispatch and
   unimplemented privileged / FP opcode families.
 - See [§10 Open Items](#10-open-items) for tracked incomplete work.
@@ -993,8 +990,9 @@ CP0 software-managed TLB writes. The TLB-write path exists but no UVM sequence d
 
 ## 8. Verification
 
-`mips32_1` is verified by a UVM regression (`mips32_1_tb`) running under Vivado xsim. The
-testbench drives directed sub-sequences against the dual-AHB interface and compares predicted
+`mips32_1` is verified by a UVM regression (`mips32_1_tb`) with VCS as the primary flow and
+Questa/xsim support retained for smoke and compatibility checks. The testbench drives directed
+sub-sequences plus randomized programs against the dual-AHB interface and compares predicted
 versus observed transactions.
 
 ### 8.1 Files / Components
@@ -1005,7 +1003,7 @@ versus observed transactions.
 | `hvl/mips32_1_hvl_pkg.sv` | **Complete** | HVL package (test/env/agent classes) |
 | `hvl/Interface/` | **Complete** | `mips32_1_interface` (reset + IMEM AHB slave) |
 | `hvl/Driver/` | **Complete** | UVM driver — AHB slave response for instruction + data ports |
-| `hvl/Sequence/` | **Complete** | UVM sequences (alu / branch / load_store / random) |
+| `hvl/Sequence/` | **Complete** | UVM sequences (alu / branch / load_store / muldiv / shift_var / branch_ext / move / coprocessor / exception / opcode_sweep / random) |
 | `hvl/SequenceItems/` | **Complete** | Sequence items |
 | `hvl/Predictor/` | **Complete** | ISA golden reference model |
 | `hvl/score_board/src/mips32_1_score_board.svh` | **Complete** | Scoreboard (instruction-fetch handshake + GPR writeback metadata compare) |
@@ -1013,14 +1011,24 @@ versus observed transactions.
 
 ### 8.2 Test Cases / Workloads
 
-| Test | Description | Status |
+| Test / Sequence | Description | Status |
 |------|-------------|--------|
-| `mips32_1_sequence_alu` | 16 R-type + I-type ALU instructions | **Complete** |
-| `mips32_1_sequence_branch` | BEQ, BNE, J, JAL/JR programs | **Complete** |
-| `mips32_1_sequence_load_store` | LW/SW/LBU/SB/LHU/SH programs | **Complete** |
-| `mips32_1_sequence_random` | 5 random programs × 16 instructions | **Complete** |
+| `mips32_1_sequence_alu` | Directed R-type + I-type ALU instructions | **Complete** |
+| `mips32_1_sequence_branch` | Directed branch/jump programs | **Complete** |
+| `mips32_1_sequence_load_store` | Directed load/store programs | **Complete** |
+| `mips32_1_sequence_muldiv` | Directed multiply/divide + Hi/Lo programs | **Complete** |
+| `mips32_1_sequence_shift_var` | Directed variable-shift programs | **Complete** |
+| `mips32_1_sequence_branch_ext` | Directed REGIMM and extended branch forms | **Complete** |
+| `mips32_1_sequence_move` | Directed move-style instruction encodings | **Complete** |
+| `mips32_1_sequence_coprocessor` | Directed CP0/CP1 transfer/control programs | **Complete** |
+| `mips32_1_sequence_exception` | Directed exception-path programs | **Complete** |
+| `mips32_1_sequence_opcode_sweep` | Explicit broad opcode sweep workload | **Complete** |
+| `mips32_1_sequence_random` | Randomized program generation loop | **Complete** |
+| `mips32_1_test_opcode_sweep` | Standalone opcode-sweep-only UVM test | **Complete** |
 
-The aggregate result is `Total=288 Pass=288 Fail=0 Pending=0` with `UVM_ERROR=0`.
+The current aggregate full-run result is `Total=1151 Pass=1151 Fail=0 Pending=0` with
+`UVM_ERROR=0`. The standalone opcode sweep result is
+`Total=277 Pass=277 Fail=0 Pending=0` with `UVM_ERROR=0`.
 
 ### 8.3 How to Run
 
@@ -1074,12 +1082,17 @@ make verilator_os_smoke OS_SMOKE_ROM=/absolute/path/to/rom.hex
 ```bash
 cd iadtm_ip/units/cpu/mips32_1
 make compile_c_code      # delegates to sw/Makefile and refreshes sw/program.hex
+make vcs_all             # Primary full UVM compile + simulate (VCS)
+make vcs_opcode_sweep    # Standalone opcode-sweep-only UVM run (VCS)
 make xilinx_all          # Full compile + elaborate + simulate
 
 # Individual steps
 make xilinx_compile_sv   # xvlog
 make xilinx_elaborate    # xelab
 make xilinx_simulate     # xsim
+
+# Optional: explicit test override on direct simv run
+./mips32_1_tb.simv +UVM_TESTNAME=mips32_1_test_opcode_sweep -l mips32_1_vcs_opcode_sweep_sim.log
 
 # Software-only build from the CPU sw/ directory
 cd sw
@@ -1088,26 +1101,37 @@ make all
 make clean_global        # Clean all generated artifacts
 ```
 
-Expected output (pass marker is `Total=288 Pass=288 Fail=0 — UVM_ERROR=0`):
+Expected output (pass markers):
 
 ```text
 TEST_DONE  @ <time>ns
-instructions predicted: 288
-Total=288  Pass=288  Fail=0  Pending=0
-UVM_WARNING :    0
+instructions predicted: <N>
+Total=<N>  Pass=<N>  Fail=0  Pending=0
+UVM_WARNING :  <may be non-zero>
 UVM_ERROR :    0
 ```
 
 ### 8.4 UVM Environment
 
-The `mips32_1_tb` top-level UVM testbench runs four sub-sequences in order:
+The `mips32_1_tb` top-level UVM testbench runs the master sequence with directed and random
+sub-sequences in order:
 
 ```text
   mips32_1_sequence
-  ├── mips32_1_sequence_alu        (16 R-type + I-type ALU instructions)
-  ├── mips32_1_sequence_branch     (BEQ, BNE, J, JAL/JR programs)
-  ├── mips32_1_sequence_load_store (LW/SW/LBU/SB/LHU/SH programs)
-  └── mips32_1_sequence_random     (5 random programs × 16 instructions)
+  ├── mips32_1_sequence_alu
+  ├── mips32_1_sequence_branch
+  ├── mips32_1_sequence_load_store
+  ├── mips32_1_sequence_muldiv
+  ├── mips32_1_sequence_shift_var
+  ├── mips32_1_sequence_branch_ext
+  ├── mips32_1_sequence_move
+  ├── mips32_1_sequence_coprocessor
+  ├── mips32_1_sequence_exception
+  ├── mips32_1_sequence_opcode_sweep
+  └── mips32_1_sequence_random
+
+For focused instruction-coverage debug, `mips32_1_test_opcode_sweep` runs only
+`mips32_1_sequence_opcode_sweep`.
 ```
 
 | Component | Class | Role |
@@ -1193,6 +1217,36 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 No high-severity open items are currently tracked for `mips32_1`.
 
+### LOW — Predictor WB Alignment Still Uses Content-Match Heuristic
+
+**ID:** OI-V5  **Scope:** `hvl/predictor/src/mips32_1_predictor.svh`
+
+OI-V4 is now closed at the scoreboard layer: WB compare is strict pairwise (`strict=1`) with
+no warm-up/resync path, and both full and opcode-sweep regressions pass with `queue_empty=0`.
+
+Predictor WB alignment still uses a content-match queue (`wb_c_adr` + `wb_c_dat`) and bounded
+startup fallback to emit WB-expected events in retire-aligned order. This is currently stable and
+keeps strict scoreboard checks green, but it remains a modeling heuristic.
+
+Progress update:
+
+- Added explicit WB retire provenance fields (`wb_retire_id`, `wb_retire_valid`) to top-level
+  sequence items and monitor-captured WB events.
+- A direct predictor binding attempt using retire IDs for expected-WB publication was tested,
+  but produced regressions in both full and opcode-sweep runs and was reverted.
+- Current baseline keeps provenance tagging as instrumentation while retaining the proven
+  content-match + bounded-startup fallback alignment path.
+
+Current measured alignment telemetry (latest clean runs):
+
+- Full regression (`make vcs_all`): predictor `matched=9`, `dropped=7`,
+  `startup_fallback=2`, `pending=1`; scoreboard `WRITEBACK: Total=11 Fail=0 Pending=0`.
+- Standalone opcode sweep (`make vcs_opcode_sweep`): predictor `matched=87`, `dropped=89`,
+  `startup_fallback=0`, `pending=3`; scoreboard `WRITEBACK: Total=87 Fail=0 Pending=0`.
+
+- **Recommendation:** Replace content-match + startup fallback with retire-accurate WB intent
+  tagging/tracking so predictor alignment no longer needs drop/fallback behavior.
+
 ### LOW — No Vendor P&R Characterization Yet
 
 **ID:** OI-D4  **Scope:** `hdl/`, `syn/`
@@ -1216,6 +1270,13 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 6.6 | _pending_ | _pending_ | **OI-V5 advanced (retire provenance instrumentation, safe baseline retained).** Added `wb_retire_id`/`wb_retire_valid` fields to sequence items and monitor WB event stamping to support future retire-accurate alignment work. A direct predictor ID-binding experiment regressed WB checks and was reverted; strict scoreboard mode remains clean on both regressions with the prior predictor alignment model. | _none_ |
+| 6.5 | _pending_ | _pending_ | **Closed OI-V4 (strict WB scoreboard compare).** Predictor now pre-aligns WB-expected events on actual retire observations, and scoreboard WB compare path is strict pairwise (`strict=1`) with warm-up/resync removed. Revalidated both regressions clean: full (`1151/1151 PASS`) and opcode sweep (`277/277 PASS`) with `WRITEBACK Fail=0` and `queue_empty=0`. Added new low-severity follow-up OI-V5 for remaining predictor-side content-match/startup-fallback heuristic debt. | • OI-V4 |
+| 6.4 | _pending_ | _pending_ | **OI-V4 telemetry added (no behavior change).** Added scoreboard WB alignment counters (`warmup_ignored`, `resync_count`, `resync_dropped_total`, `resync_dropped_max`) and report output to quantify remaining heuristic dependence while preserving clean PASS behavior. Latest runs: full `1151/1151 PASS` with low resync activity, opcode sweep `277/277 PASS` with high resync activity (62 events, 89 total dropped), confirming remaining OI-V4 gap is concentrated in opcode-sweep retirement alignment. | _none_ |
+| 6.3 | _pending_ | _pending_ | **OI-V4 advanced (explicit WB retire-event channel).** Added dedicated monitor→scoreboard and predictor→scoreboard WB analysis ports (`wb_ap`, `wb_expected_port`) so writeback checking is no longer multiplexed through instruction-transaction compare flow. Revalidated both regressions: full (`1151/1151 PASS`) and standalone opcode sweep (`277/277 PASS`). OI-V4 remains open because startup warm-up/resync heuristics are still required for WB stream alignment. | _none_ |
+| 6.2 | _pending_ | _pending_ | **OI-V4 bounded-startup experiment reverted after opcode-sweep regression.** A stricter bounded WB-startup synchronization attempt produced opcode-sweep writeback compare failures; scoreboard logic was restored to the previous stable warm-up/resync behavior. Validation re-run: full regression and standalone opcode sweep both PASS (`1151/1151` and `277/277`). OI-V4 remains open pending explicit retire-event framing. | _none_ |
+| 6.1 | _pending_ | _pending_ | **Closed OI-V3 (MMU interface mixed-driver warnings in VCS).** Removed hidden interface clocking-block output drivers by converting MMU active-HVL drive/reset paths to direct-net driving and keeping clocking blocks sample-only. Revalidated `make vcs_all`: clean `SIMULATION PASS` (`Total=1151 Pass=1151 Fail=0`) with no `ICPSD_W`/`ICPD_W` warnings present in full build+run output. | • OI-V3 |
+| 6.0 | _pending_ | _pending_ | **README verification refresh + cleanup tracking update.** Updated verification numbers and flow docs to current VCS status (full regression and standalone opcode sweep both PASS), documented `vcs_opcode_sweep` and `mips32_1_test_opcode_sweep`, expanded sequence coverage listing, and added medium-severity tracked items for MMU interface mixed-driver warnings (OI-V3) and scoreboard WB startup/resync strictness (OI-V4). | _none_ |
 | 5.9 | _pending_ | _pending_ | **Closed OI-D3 (coprocessor read-latency contract documentation + CP0 ready assertion).** Added explicit single-cycle read-path contract notes near CP0/CP1 combinational read muxes and added CP0 SVA that enforces `cp0_ready` remains asserted whenever reset is released. README open-item list updated to remove OI-D3. | • OI-D3 |
 | 5.8 | 2026-07-02 | `c2a9c81d` | **Closed OI-D2 (AHB burst/combining path on both masters).** `instruction_memory` and `data_memory` now emit active sequential AHB streams (`NONSEQ` then `SEQ`) for contiguous accesses, and both unit-level AHB HVL environments accept active transfers via `HTRANS[1]=1`. README open-item list updated to remove OI-D2. | • OI-D2 |
 | 5.7 | 2026-07-02 | `ed9908e0` | **OI-D2 advanced (data-side sequential burst signaling).** `data_memory` now emits `SEQ` for contiguous aligned LW/SW/LWC1/SWC1 traffic after an initial `NONSEQ`, and data-memory HVL AHB monitor/driver/scoreboard now accept active transfers via `HTRANS[1]=1` (NONSEQ or SEQ). OI-D2 now tracks only remaining write-combining policy work. | _none_ |

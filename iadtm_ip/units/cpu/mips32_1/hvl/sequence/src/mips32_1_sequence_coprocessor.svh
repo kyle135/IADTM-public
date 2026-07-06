@@ -51,7 +51,7 @@ class mips32_1_sequence_coprocessor extends uvm_sequence #(mips32_1_sequence_ite
     //-------------------------------------------------------------------------
     // Parameters
     //-------------------------------------------------------------------------
-    localparam logic [31:0] BASE_ADDR = 32'h1FC0_0000; // Reset / boot vector
+    localparam logic [31:0] BASE_ADDR = 32'h1FC0_0200; // Reset / boot vector
 
     // COP0/COP1 sub-opcode encodings  ([25:21] field)
     localparam logic [4:0] MF_SUBOP  = 5'd0;   // Move From (MFC0 / MFC1)

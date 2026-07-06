@@ -20,7 +20,7 @@ class mips32_1_sequence_branch extends uvm_sequence #(mips32_1_sequence_item);
     //-------------------------------------------------------------------------
     // Parameters
     //-------------------------------------------------------------------------
-    localparam logic [31:0] BASE_ADDR = 32'h1FC0_0000;
+    localparam logic [31:0] BASE_ADDR = 32'h1FC0_0200;
 
     //-------------------------------------------------------------------------
     // Class Methods

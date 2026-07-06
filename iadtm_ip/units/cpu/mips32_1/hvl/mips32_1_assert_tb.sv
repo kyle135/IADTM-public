@@ -251,6 +251,74 @@ module mips32_1_assert_tb;
     end
     endtask
 
+    task automatic check_jal_link;
+        int          case_fail_start;
+    begin
+        case_fail_start = fail_count;
+
+        // Drive RD-stage JAL shape directly and verify committed link write semantics.
+        force u_dut.rd_instruction_valid = 1'b1;
+        force u_dut.rd_instruction       = {6'b000011, 26'h0000000};
+        // ALU boundary observes rd_program_counter one word ahead of rd_instruction.
+        force u_dut.rd_program_counter   = 32'hBFC0_0204;
+        force u_dut.rd_c_adr             = 5'd31;
+
+        // Keep higher-priority WB sources idle for deterministic observation.
+        force u_dut.ex_cp0_mfc      = 1'b0;
+        force u_dut.ex_cp1_mfc      = 1'b0;
+        force u_dut.ex_cp1_ctrl_mfc = 1'b0;
+        force u_dut.ex_lui          = 1'b0;
+        force u_dut.ex_mem_read     = 1'b0;
+        force u_dut.exception_taken = 1'b0;
+
+        @(posedge i_clk);
+        #1step;
+
+        if (u_dut.ex_c_val !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: JAL did not assert ex_c_val");
+            fail_count++;
+        end
+        if (u_dut.ex_c_adr !== 5'd31) begin
+            $display("[mips32_1_assert_tb] FAIL: JAL ex_c_adr mismatch (got %0d exp 31)",
+                     u_dut.ex_c_adr);
+            fail_count++;
+        end
+        if (u_dut.ex_c_dat !== 32'hBFC0_0208) begin
+            $display("[mips32_1_assert_tb] FAIL: JAL ex_c_dat mismatch (got 0x%08x exp 0xBFC00208)",
+                     u_dut.ex_c_dat);
+            fail_count++;
+        end
+        if (u_dut.wb_c_val !== 1'b1) begin
+            $display("[mips32_1_assert_tb] FAIL: JAL did not assert wb_c_val");
+            fail_count++;
+        end
+        if (u_dut.wb_c_adr !== 5'd31) begin
+            $display("[mips32_1_assert_tb] FAIL: JAL wb_c_adr mismatch (got %0d exp 31)",
+                     u_dut.wb_c_adr);
+            fail_count++;
+        end
+        if (u_dut.wb_c_dat !== 32'hBFC0_0208) begin
+            $display("[mips32_1_assert_tb] FAIL: JAL wb_c_dat mismatch (got 0x%08x exp 0xBFC00208)",
+                     u_dut.wb_c_dat);
+            fail_count++;
+        end
+
+        release u_dut.exception_taken;
+        release u_dut.ex_mem_read;
+        release u_dut.ex_lui;
+        release u_dut.ex_cp1_ctrl_mfc;
+        release u_dut.ex_cp1_mfc;
+        release u_dut.ex_cp0_mfc;
+        release u_dut.rd_c_adr;
+        release u_dut.rd_program_counter;
+        release u_dut.rd_instruction;
+        release u_dut.rd_instruction_valid;
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: JAL link write semantics ($ra=PC+8)");
+    end
+    endtask
+
     task automatic check_lwc1_swc1;
         int case_fail_start;
     begin
@@ -866,6 +934,7 @@ module mips32_1_assert_tb;
 
         // Directed CP1 upper-half move checks (MFHC1/MTHC1).
         check_lui();
+        check_jal_link();
         check_mfhc1_mthc1();
         check_bc1t_bc1f();
         check_lwc1_swc1();

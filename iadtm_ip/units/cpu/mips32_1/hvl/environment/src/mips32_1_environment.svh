@@ -179,6 +179,9 @@ class mips32_1_environment extends uvm_env;
         mips_agt.mips_mon.drv_ap.connect(mips_pre.analysis_export);
         mips_pre.expected_port.connect(mips_sbd.AnalysisIn);
         mips_agt.mips_mon.drv_ap.connect(mips_sbd.AnalysisOut);
+        mips_agt.mips_mon.wb_ap.connect(mips_pre.wb_actual_imp);
+        mips_pre.wb_expected_port.connect(mips_sbd.AnalysisInWb);
+        mips_agt.mips_mon.wb_ap.connect(mips_sbd.AnalysisOutWb);
 
         //---------------------------------------------------------------------
         // Passive sub-module agent monitors are connected automatically via

@@ -97,6 +97,38 @@ iverilog_all: .iverilog.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
+# Standalone opcode-sweep-only UVM run (without full master-sequence flow).
+vcs_opcode_sweep: .vcs.compile.timestamp
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		./$(top)_tb.simv \
+			+UVM_TESTNAME=mips32_1_test_opcode_sweep \
+			-l $(top)_vcs_opcode_sweep_sim.log; \
+	)
+
+# VCS directed assertion smoke (no UVM dependency)
+vcs_assert_smoke: display_design_information
+	@set -o pipefail; \
+	$(VCS) \
+		-full64 \
+		-sverilog \
+		-timescale=1ns/1ns \
+		+lint=TFIPC-L \
+		$(addprefix +incdir+,$(VERILOG_INCLUDE)) \
+		$(addprefix +incdir+,$(VCS_SOURCE_DIRS)) \
+		+define+YEAR=$(YEAR) \
+		+define+MONTH=$(MONTH) \
+		+define+DAY=$(DAY) \
+		+define+HOUR=$(HOUR) \
+		+define+MINUTE=$(MINUTE) \
+		+define+SECOND=$(SECOND) \
+		-top $(ASSERT_TB_NAME) \
+		-o $(ASSERT_TB_NAME).simv \
+		-l $(ASSERT_TB_NAME)_vcs_compile.log \
+		$(VCS_ORDERED_HDL_FILES) \
+		$(ASSERT_TB_FILE); \
+	./$(ASSERT_TB_NAME).simv -l $(ASSERT_TB_NAME)_vcs_sim.log
+
 # Questa assertion smoke (no constrained-random / no covergroups / no UVM)
 questa_assert_smoke: .questa.comp_sv.timestamp
 	@if [ "$(QUESTA_AVAILABLE)" = "0" ]; then \
@@ -121,4 +153,4 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex iverilog_all xilinx_all questa_all questa_assert_smoke verilator_compile_for_simulation verilator_all verilator_os_smoke verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex iverilog_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_all verilator_os_smoke verilator_core_lint synthesize_design
