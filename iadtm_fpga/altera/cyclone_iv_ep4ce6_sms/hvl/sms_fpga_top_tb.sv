@@ -44,45 +44,7 @@ module sms_fpga_top_tb;
     wire [11:0]  sd_a;
     tri [15:0]   sd_dq;
 
-    sms_fpga_top dut
-    (
-        .i_clk       (clk),
-        .i_rstn      (rstn),
-        .o_leds      (leds),
-        .i_ckey      (ckey),
-        .o_dig       (dig),
-        .o_seg       (seg),
-        .o_beep      (beep),
-        .i_ir        (ir),
-        .t_i2c_scl   (i2c_scl),
-        .t_i2c_sda   (i2c_sda),
-        .t_scl       (scl),
-        .t_sda       (sda),
-        .o_uart_txd  (uart_txd),
-        .i_uart_rxd  (uart_rxd),
-        .i_ps_clock  (ps_clock),
-        .i_ps_data   (ps_data),
-        .o_vga_hsync (vga_hsync),
-        .o_vga_vsync (vga_vsync),
-        .o_vga_r     (vga_r),
-        .o_vga_g     (vga_g),
-        .o_vga_b     (vga_b),
-        .o_lcd_rw    (lcd_rw),
-        .o_lcd_rs    (lcd_rs),
-        .o_lcd_en    (lcd_en),
-        .o_lcd_d     (lcd_d),
-        .o_sd_clk    (sd_clk),
-        .o_sd_cke    (sd_cke),
-        .o_sd_cs_n   (sd_cs_n),
-        .o_sd_ras_n  (sd_ras_n),
-        .o_sd_cas_n  (sd_cas_n),
-        .o_sd_we_n   (sd_we_n),
-        .o_sd_ldqm   (sd_ldqm),
-        .o_sd_udqm   (sd_udqm),
-        .o_sd_bs     (sd_bs),
-        .o_sd_a      (sd_a),
-        .t_sd_dq     (sd_dq)
-    );
+
 
     always #10 clk = ~clk;
 
@@ -246,6 +208,68 @@ module sms_fpga_top_tb;
 
         $finish;
     end
+
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
+    sms_fpga_top dut
+    (   //-----------------------------//------------------------------------------------
+        // Global Signals              // Size & Descriptions
+        //-----------------------------//------------------------------------------------
+        .i_clk       ( clk          ), // [ 1] System clock
+        .i_rstn      ( rstn         ), // [ 1] Active-low asynchronous reset
+        //-----------------------------//------------------------------------------------
+        // Board I/O Signals           // Size & Descriptions
+        //-----------------------------//------------------------------------------------
+        .o_leds      ( leds         ), // [ 4] LEDs
+        .i_ckey      ( ckey         ), // [ 4] Keypad keys
+        .o_dig       ( dig          ), // [ 4] 7-segment display digits
+        .o_seg       ( seg          ), // [ 8] 7-segment display segments
+        .o_beep      ( beep         ), // [ 1] Beep signal
+        .i_ir        ( ir           ), // [ 1] IR input
+        //-----------------------------//------------------------------------------------
+        // I2C signals                 // Size & Descriptions
+        //-----------------------------//------------------------------------------------
+        .t_i2c_scl   ( i2c_scl      ), // [ 1] I2C clock
+        .t_i2c_sda   ( i2c_sda      ), // [ 1] I2C data
+        .t_scl       ( scl          ), // [ 1] I2C clock
+        .t_sda       ( sda          ), // [ 1] I2C data
+        //-----------------------------//------------------------------------------------
+        // UART signals                // Size & Descriptions
+        //-----------------------------//------------------------------------------------
+        .o_uart_txd  ( uart_txd     ), // [ 1] UART transmit data
+        .i_uart_rxd  ( uart_rxd     ), // [ 1] UART receive data
+        //-----------------------------//------------------------------------------------
+        // PS/2 signals                // Size & Descriptions
+        //-----------------------------//------------------------------------------------
+        .i_ps_clock  ( ps_clock     ), // [ 1] PS/2 clock
+        .i_ps_data   ( ps_data      ), // [ 1] PS/2 data
+        //-----------------------------//------------------------------------------------
+        // VGA signals                 // Size & Descriptions
+        //-----------------------------//------------------------------------------------
+        .o_vga_hsync ( vga_hsync    ), // [ 1] VGA horizontal sync (active-low)
+        .o_vga_vsync ( vga_vsync    ), // [ 1] VGA vertical sync (active-low)
+        .o_vga_r     ( vga_r        ), // [ 1] VGA red (active-high)
+        .o_vga_g     ( vga_g        ), // [ 1] VGA green (active-high)
+        .o_vga_b     ( vga_b        ), // [ 1] VGA blue (active-high)
+        //-----------------------------//------------------------------------------------
+        // LCD and SD card signals     // Size & Descriptions
+        //-----------------------------//------------------------------------------------
+        .o_lcd_rw    ( lcd_rw       ), // [ 1] LCD read/write select (1=read, 0=write)
+        .o_lcd_rs    ( lcd_rs       ), // [ 1] LCD register select (1=data, 0=command)
+        .o_lcd_en    ( lcd_en       ), // [ 1] LCD enable
+        .o_lcd_d     ( lcd_d        ), // [ 8] LCD data bus
+        .o_sd_clk    ( sd_clk       ), // [ 1] SD card clock
+        .o_sd_cke    ( sd_cke       ), // [ 1] SD card clock enable
+        .o_sd_cs_n   ( sd_cs_n      ), // [ 1] SD card chip select (active-low)
+        .o_sd_ras_n  ( sd_ras_n     ), // [ 1] SD card row address strobe (active-low)
+        .o_sd_cas_n  ( sd_cas_n     ), // [ 1] SD card column address strobe (active-low)
+        .o_sd_we_n   ( sd_we_n      ), // [ 1] SD card write enable (active-low)
+        .o_sd_ldqm   ( sd_ldqm      ), // [ 1] SD card lower data mask (active-low)
+        .o_sd_udqm   ( sd_udqm      ), // [ 1] SD card upper data mask (active-low)
+        .o_sd_bs     ( sd_bs        ), // [ 1] SD card bank select
+        .o_sd_a      ( sd_a         ), // [ 1] SD card address
+        .t_sd_dq     ( sd_dq        ));// [16] SD card data bus (bidirectional)
 
 endmodule : sms_fpga_top_tb
 
