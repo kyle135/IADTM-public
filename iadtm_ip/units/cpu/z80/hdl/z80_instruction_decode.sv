@@ -169,6 +169,11 @@ module z80_instruction_decode (
             o_exec = X_ADD_A_IMM8;
             o_op_bytes = 2'd1;
             o_next_state = S_OP_FETCH1;
+        end else if (i_opcode == 8'hD3) begin       // OUT (n), A (D3) - Output accumulator to immediate port
+            o_exec = X_OUT;
+            o_src_sel = REG_A;
+            o_op_bytes = 2'd1;
+            o_next_state = S_OP_FETCH1;
         end else if (i_opcode == 8'hD6) begin       // SUB A, n (D6) - Subtract Immediate from Accumulator
             o_exec = X_SUB_IMM8;
             o_op_bytes = 2'd1;

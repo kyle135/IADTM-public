@@ -263,8 +263,8 @@ module z80_bus_interface
                 end
 
                 S_IO_WR: begin
-                    o_adr = (i_exec == X_OUT_C_R) ? i_bc : i_pc;
-                    o_dat = (i_exec == X_OUT_C_R) ? i_src_val : i_dat;
+                    o_adr = (i_exec == X_OUT_C_R) ? i_bc : {i_src_val, i_op_lo};
+                    o_dat = (i_exec == X_OUT_C_R) ? i_src_val : i_src_val;
                     if (i_tstate >= 2'd1) begin
                         o_iorq_n = 1'b0;
                         o_wr_n   = 1'b0;

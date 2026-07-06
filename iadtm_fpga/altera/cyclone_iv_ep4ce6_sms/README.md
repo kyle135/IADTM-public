@@ -204,6 +204,40 @@ Exact port aliases for SMS variants should be parameterized once software tests 
 - Validate scroll, priority, and sprite edge cases against software and test ROMs.
 - Confirm line interrupt timing and status side effects against hardware-visible expectations.
 
+## Known Issue: Ball Demo Renders Black
+
+### Symptom
+
+- The local `ball_bounce` ROM executes and performs VDP setup writes, but captured
+	frames remain fully black and no ball is visible.
+
+### What was confirmed
+
+- ROM fetch and CPU progression are active in simulation.
+- VDP register writes complete (`r0/r1/r2/r5/r6/r7`).
+- CRAM writes complete (`0x00`, `0x11`).
+- VRAM writes for pattern/name/SAT regions are observed (`0x0000`, `0x0020`,
+	`0x0800`, `0x0100`, `0x0180`).
+
+### Root cause fixed during debug
+
+- A startup control-flow bug in `ball_bounce` was found: with `--no-std-crt0`,
+	the stack pointer was not initialized before `call/ret` helper usage.
+- `_start` now initializes `SP` in WRAM (`ld sp, #0xDFF0`) before jumping to
+	`_main`.
+
+### Current status
+
+- CPU/VDP setup traffic now reaches expected addresses, but final pixels are
+	still black.
+- This points to remaining work in the VDP render path (VRAM/CRAM fetch,
+	palette selection, or final pixel gating) rather than ROM control flow.
+
+### Recommended next debug hop
+
+- Instrument `sms_vdp_render.sv` to trace per-pixel `w_bg_cidx`, `w_spr_cidx`,
+	`w_final_cram`, and `w_cram_pix_rdata` for a small scanline window.
+
 ## Bring-Up Phases and Deliverables
 
 ### P0: Skeleton top and decode ✓

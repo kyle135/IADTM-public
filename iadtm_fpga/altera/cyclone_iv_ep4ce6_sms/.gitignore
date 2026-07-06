@@ -9,3 +9,14 @@ obj_dir/
 
 # Generated ROM hex outputs
 sw/out/
+sw/out*/
+sw/*.asm
+sw/*.hex
+sw/*.ihx
+sw/*.lk
+sw/*.lst
+sw/*.map
+sw/*.noi
+sw/*.rel
+sw/*.sms
+sw/*.sym

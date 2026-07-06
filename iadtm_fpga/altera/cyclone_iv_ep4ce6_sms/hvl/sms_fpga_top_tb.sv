@@ -14,35 +14,11 @@ module sms_fpga_top_tb;
     wire [3:0]   dig;
     wire [7:0]   seg;
     wire         beep;
-    logic        ir;
-    tri          i2c_scl;
-    tri          i2c_sda;
-    tri          scl;
-    tri          sda;
-    wire         uart_txd;
-    logic        uart_rxd;
-    logic        ps_clock;
-    logic        ps_data;
     wire         vga_hsync;
     wire         vga_vsync;
-    wire         vga_r;
-    wire         vga_g;
-    wire         vga_b;
-    wire         lcd_rw;
-    wire         lcd_rs;
-    wire         lcd_en;
-    wire [7:0]   lcd_d;
-    wire         sd_clk;
-    wire         sd_cke;
-    wire         sd_cs_n;
-    wire         sd_ras_n;
-    wire         sd_cas_n;
-    wire         sd_we_n;
-    wire         sd_ldqm;
-    wire         sd_udqm;
-    wire [1:0]   sd_bs;
-    wire [11:0]  sd_a;
-    tri [15:0]   sd_dq;
+    wire [7:0]   vga_r;
+    wire [7:0]   vga_g;
+    wire [7:0]   vga_b;
 
 
 
@@ -94,10 +70,7 @@ module sms_fpga_top_tb;
 
                 // Active pixel: write R G B to PPM
                 if (dut.w_active_video === 1'b1 && fd != 0) begin
-                    $fwrite(fd, "%0d %0d %0d ",
-                            (vga_r === 1'b1) ? 8'd255 : 8'd0,
-                            (vga_g === 1'b1) ? 8'd255 : 8'd0,
-                            (vga_b === 1'b1) ? 8'd255 : 8'd0);
+                        $fwrite(fd, "%0d %0d %0d ", vga_r, vga_g, vga_b);
                     px_written = px_written + 1;
                     if (px_written % 640 == 0) $fwrite(fd, "\n");
                 end
@@ -149,10 +122,6 @@ module sms_fpga_top_tb;
         clk      = 1'b0;
         rstn     = 1'b0;
         ckey     = 4'hF;
-        ir       = 1'b0;
-        uart_rxd = 1'b1;
-        ps_clock = 1'b1;
-        ps_data  = 1'b1;
         seen_fetch_0000 = 1'b0;
         seen_fetch_0001 = 1'b0;
         prev_hsync = 1'b0;
@@ -183,16 +152,13 @@ module sms_fpga_top_tb;
             end
 
             if ((dut.w_cpu_mreq_n == 1'b0) && (dut.w_cpu_rd_n == 1'b0)) begin
-                if (dut.w_cpu_adr == 16'h0000) begin
+                if (dut.w_cpu_adr == 16'h0000)
                     seen_fetch_0000 = 1'b1;
-                    $display("INFO: ROM fetch 0x0000 -> 0x%02h", dut.w_cpu_dat_i);
-                end
 
-                if (dut.w_cpu_adr == 16'h0001) begin
+                if (dut.w_cpu_adr == 16'h0001)
                     seen_fetch_0001 = 1'b1;
-                    $display("INFO: ROM fetch 0x0001 -> 0x%02h", dut.w_cpu_dat_i);
-                end
             end
+
         end
 
         if (!(seen_fetch_0000 && seen_fetch_0001)) begin
@@ -226,50 +192,14 @@ module sms_fpga_top_tb;
         .o_dig       ( dig          ), // [ 4] 7-segment display digits
         .o_seg       ( seg          ), // [ 8] 7-segment display segments
         .o_beep      ( beep         ), // [ 1] Beep signal
-        .i_ir        ( ir           ), // [ 1] IR input
-        //-----------------------------//------------------------------------------------
-        // I2C signals                 // Size & Descriptions
-        //-----------------------------//------------------------------------------------
-        .t_i2c_scl   ( i2c_scl      ), // [ 1] I2C clock
-        .t_i2c_sda   ( i2c_sda      ), // [ 1] I2C data
-        .t_scl       ( scl          ), // [ 1] I2C clock
-        .t_sda       ( sda          ), // [ 1] I2C data
-        //-----------------------------//------------------------------------------------
-        // UART signals                // Size & Descriptions
-        //-----------------------------//------------------------------------------------
-        .o_uart_txd  ( uart_txd     ), // [ 1] UART transmit data
-        .i_uart_rxd  ( uart_rxd     ), // [ 1] UART receive data
-        //-----------------------------//------------------------------------------------
-        // PS/2 signals                // Size & Descriptions
-        //-----------------------------//------------------------------------------------
-        .i_ps_clock  ( ps_clock     ), // [ 1] PS/2 clock
-        .i_ps_data   ( ps_data      ), // [ 1] PS/2 data
         //-----------------------------//------------------------------------------------
         // VGA signals                 // Size & Descriptions
         //-----------------------------//------------------------------------------------
         .o_vga_hsync ( vga_hsync    ), // [ 1] VGA horizontal sync (active-low)
         .o_vga_vsync ( vga_vsync    ), // [ 1] VGA vertical sync (active-low)
-        .o_vga_r     ( vga_r        ), // [ 1] VGA red (active-high)
-        .o_vga_g     ( vga_g        ), // [ 1] VGA green (active-high)
-        .o_vga_b     ( vga_b        ), // [ 1] VGA blue (active-high)
-        //-----------------------------//------------------------------------------------
-        // LCD and SD card signals     // Size & Descriptions
-        //-----------------------------//------------------------------------------------
-        .o_lcd_rw    ( lcd_rw       ), // [ 1] LCD read/write select (1=read, 0=write)
-        .o_lcd_rs    ( lcd_rs       ), // [ 1] LCD register select (1=data, 0=command)
-        .o_lcd_en    ( lcd_en       ), // [ 1] LCD enable
-        .o_lcd_d     ( lcd_d        ), // [ 8] LCD data bus
-        .o_sd_clk    ( sd_clk       ), // [ 1] SD card clock
-        .o_sd_cke    ( sd_cke       ), // [ 1] SD card clock enable
-        .o_sd_cs_n   ( sd_cs_n      ), // [ 1] SD card chip select (active-low)
-        .o_sd_ras_n  ( sd_ras_n     ), // [ 1] SD card row address strobe (active-low)
-        .o_sd_cas_n  ( sd_cas_n     ), // [ 1] SD card column address strobe (active-low)
-        .o_sd_we_n   ( sd_we_n      ), // [ 1] SD card write enable (active-low)
-        .o_sd_ldqm   ( sd_ldqm      ), // [ 1] SD card lower data mask (active-low)
-        .o_sd_udqm   ( sd_udqm      ), // [ 1] SD card upper data mask (active-low)
-        .o_sd_bs     ( sd_bs        ), // [ 1] SD card bank select
-        .o_sd_a      ( sd_a         ), // [ 1] SD card address
-        .t_sd_dq     ( sd_dq        ));// [16] SD card data bus (bidirectional)
+        .o_vga_r     ( vga_r        ), // [ 8] VGA red (active-high)
+        .o_vga_g     ( vga_g        ), // [ 8] VGA green (active-high)
+        .o_vga_b     ( vga_b        )); // [ 8] VGA blue (active-high)
 
 endmodule : sms_fpga_top_tb
 

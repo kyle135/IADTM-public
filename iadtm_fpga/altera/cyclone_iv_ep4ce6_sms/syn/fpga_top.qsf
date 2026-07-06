@@ -83,34 +83,6 @@ set_instance_assignment -name IO_STANDARD "2.5 V" -to o_seg[*]
 set_location_assignment PIN_110 -to o_beep
 set_instance_assignment -name IO_STANDARD "2.5 V" -to o_beep
 
-# ----- IR receiver ------------------------------------------------------------
-set_location_assignment PIN_100 -to i_ir
-set_instance_assignment -name IO_STANDARD "2.5 V" -to i_ir
-
-# ----- I2C bus 0 --------------------------------------------------------------
-set_location_assignment PIN_99  -to t_i2c_scl
-set_location_assignment PIN_98  -to t_i2c_sda
-set_instance_assignment -name IO_STANDARD "2.5 V" -to t_i2c_scl
-set_instance_assignment -name IO_STANDARD "2.5 V" -to t_i2c_sda
-
-# ----- I2C bus 1 --------------------------------------------------------------
-set_location_assignment PIN_112 -to t_scl
-set_location_assignment PIN_113 -to t_sda
-set_instance_assignment -name IO_STANDARD "2.5 V" -to t_scl
-set_instance_assignment -name IO_STANDARD "2.5 V" -to t_sda
-
-# ----- UART -------------------------------------------------------------------
-set_location_assignment PIN_114 -to o_uart_txd
-set_location_assignment PIN_115 -to i_uart_rxd
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_uart_txd
-set_instance_assignment -name IO_STANDARD "2.5 V" -to i_uart_rxd
-
-# ----- PS/2 -------------------------------------------------------------------
-set_location_assignment PIN_119 -to i_ps_clock
-set_location_assignment PIN_120 -to i_ps_data
-set_instance_assignment -name IO_STANDARD "2.5 V" -to i_ps_clock
-set_instance_assignment -name IO_STANDARD "2.5 V" -to i_ps_data
-
 # ----- VGA --------------------------------------------------------------------
 set_location_assignment PIN_101 -to o_vga_hsync
 set_location_assignment PIN_103 -to o_vga_vsync
@@ -122,64 +94,3 @@ set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_vsync
 set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_r
 set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_g
 set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_b
-
-# ----- LCD --------------------------------------------------------------------
-set_location_assignment PIN_138 -to o_lcd_rw
-set_location_assignment PIN_141 -to o_lcd_rs
-set_location_assignment PIN_143 -to o_lcd_en
-set_location_assignment PIN_142 -to o_lcd_d[0]
-set_location_assignment PIN_1   -to o_lcd_d[1]
-set_location_assignment PIN_144 -to o_lcd_d[2]
-set_location_assignment PIN_3   -to o_lcd_d[3]
-set_location_assignment PIN_2   -to o_lcd_d[4]
-set_location_assignment PIN_10  -to o_lcd_d[5]
-set_location_assignment PIN_7   -to o_lcd_d[6]
-set_location_assignment PIN_11  -to o_lcd_d[7]
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_lcd_rw
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_lcd_rs
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_lcd_en
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_lcd_d[*]
-
-# ----- SDRAM ------------------------------------------------------------------
-set_location_assignment PIN_43  -to o_sd_clk
-set_location_assignment PIN_58  -to o_sd_cke
-set_location_assignment PIN_72  -to o_sd_cs_n
-set_location_assignment PIN_71  -to o_sd_ras_n
-set_location_assignment PIN_70  -to o_sd_cas_n
-set_location_assignment PIN_69  -to o_sd_we_n
-set_location_assignment PIN_42  -to o_sd_ldqm
-set_location_assignment PIN_55  -to o_sd_udqm
-set_location_assignment PIN_73  -to o_sd_bs[0]
-set_location_assignment PIN_74  -to o_sd_bs[1]
-set_location_assignment PIN_76  -to o_sd_a[0]
-set_location_assignment PIN_77  -to o_sd_a[1]
-set_location_assignment PIN_80  -to o_sd_a[2]
-set_location_assignment PIN_83  -to o_sd_a[3]
-set_location_assignment PIN_68  -to o_sd_a[4]
-set_location_assignment PIN_67  -to o_sd_a[5]
-set_location_assignment PIN_66  -to o_sd_a[6]
-set_location_assignment PIN_65  -to o_sd_a[7]
-set_location_assignment PIN_64  -to o_sd_a[8]
-set_location_assignment PIN_60  -to o_sd_a[9]
-set_location_assignment PIN_75  -to o_sd_a[10]
-set_location_assignment PIN_59  -to o_sd_a[11]
-set_location_assignment PIN_28  -to t_sd_dq[0]
-set_location_assignment PIN_30  -to t_sd_dq[1]
-set_location_assignment PIN_31  -to t_sd_dq[2]
-set_location_assignment PIN_32  -to t_sd_dq[3]
-set_location_assignment PIN_33  -to t_sd_dq[4]
-set_location_assignment PIN_34  -to t_sd_dq[5]
-set_location_assignment PIN_38  -to t_sd_dq[6]
-set_location_assignment PIN_39  -to t_sd_dq[7]
-set_location_assignment PIN_54  -to t_sd_dq[8]
-set_location_assignment PIN_53  -to t_sd_dq[9]
-set_location_assignment PIN_52  -to t_sd_dq[10]
-set_location_assignment PIN_51  -to t_sd_dq[11]
-set_location_assignment PIN_50  -to t_sd_dq[12]
-set_location_assignment PIN_49  -to t_sd_dq[13]
-set_location_assignment PIN_46  -to t_sd_dq[14]
-set_location_assignment PIN_44  -to t_sd_dq[15]
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_sd_*
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_sd_a[*]
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_sd_bs[*]
-set_instance_assignment -name IO_STANDARD "2.5 V" -to t_sd_dq[*]

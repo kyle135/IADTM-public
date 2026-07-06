@@ -60,6 +60,23 @@ module sms_cpu_map
     localparam int WRAM_DEPTH    = 8192;
     localparam int ROM_ADDR_BITS = $clog2(ROM_DEPTH);
 
+    // CPU address-space map (SMS/Z80-facing)
+    // =======================================
+    //
+    //   0000-03FF : fixed ROM window (page 0)
+    //   0400-3FFF : slot0 banked ROM window (16 KB)
+    //   4000-7FFF : slot1 banked ROM window (16 KB)
+    //   8000-BFFF : slot2 banked ROM window (16 KB)
+    //   C000-FFF7 : WRAM (mirrored by 13-bit address)
+    //   FFFC-FFFF : mapper control registers
+    //
+    // I/O map (decoded in this block):
+    //   BE : VDP data
+    //   BF : VDP control/status
+    //   DC : joypad 1
+    //   DD : joypad 2
+    //   7F : PSG write
+
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
@@ -71,6 +88,11 @@ module sms_cpu_map
     logic [7:0] r_mapper_slot0;
     logic [7:0] r_mapper_slot1;
     logic [7:0] r_mapper_slot2;
+    logic       r_vdp_data_wr;
+    logic       r_vdp_ctrl_wr;
+    logic [7:0]  r_vdp_wdata;
+    logic       r_psg_wr;
+    logic [7:0]  r_psg_wdata;
 
 // synthesis translate_off
     string      r_rom_hex_path;
@@ -88,6 +110,14 @@ module sms_cpu_map
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
+    // Bus strobe decode
+    // =================
+    // Active-low Z80 bus strobes are converted into active-high local enables.
+    //
+    //    w_mem_rd = MREQ & RD
+    //    w_mem_wr = MREQ & WR
+    //    w_io_rd  = IORQ & RD
+    //    w_io_wr  = IORQ & WR
     assign w_mem_rd = (~i_cpu_mreq_n) & (~i_cpu_rd_n);
     assign w_mem_wr = (~i_cpu_mreq_n) & (~i_cpu_wr_n);
     assign w_io_rd  = (~i_cpu_iorq_n) & (~i_cpu_rd_n);
@@ -97,21 +127,42 @@ module sms_cpu_map
     assign w_wram_sel  = (i_cpu_addr >= 16'hC000) && (i_cpu_addr <= 16'hFFF7);
     assign w_wram_addr = i_cpu_addr[12:0];
 
-    assign o_vdp_data_wr = w_io_wr && (w_io_port == 8'hBE);
-    assign o_vdp_data_rd = w_io_rd && (w_io_port == 8'hBE);
-    assign o_vdp_ctrl_wr = w_io_wr && (w_io_port == 8'hBF);
-    assign o_vdp_ctrl_rd = w_io_rd && (w_io_port == 8'hBF);
-    assign o_vdp_wdata   = i_cpu_wdata;
+    // Peripheral decode summary
+    // =========================
+    //
+    //   w_io_port == BE --> VDP data read/write pulses
+    //   w_io_port == BF --> VDP control read/write pulses
+    //   w_io_port == 7F --> PSG write pulse
 
-    assign o_psg_wr    = w_io_wr && (w_io_port == 8'h7F);
-    assign o_psg_wdata = i_cpu_wdata;
+    assign o_vdp_data_wr = r_vdp_data_wr;
+    assign o_vdp_data_rd = w_io_rd && (w_io_port == 8'hBE);
+    assign o_vdp_ctrl_wr = r_vdp_ctrl_wr;
+    assign o_vdp_ctrl_rd = w_io_rd && (w_io_port == 8'hBF);
+    assign o_vdp_wdata   = r_vdp_wdata;
+
+    assign o_psg_wr    = r_psg_wr;
+    assign o_psg_wdata = r_psg_wdata;
 
     assign o_cpu_int_n = i_vdp_int_n;
 
+    // Mapper translation helper
+    // =========================
+    // Convert a 16-bit CPU address to a physical ROM byte index using SMS paging.
+    //
+    //              +-------------------------------+
+    // CPU address  | window                        | physical mapping
+    // ------------ +-------------------------------+-----------------------------
+    // 0000-03FF    | fixed bootstrap window        | page 0, addr[9:0]
+    // 0400-3FFF    | slot0                         | {slot0[4:0], addr[13:0]}
+    // 4000-7FFF    | slot1                         | {slot1[4:0], addr[13:0]}
+    // 8000-BFFF    | slot2                         | {slot2[4:0], addr[13:0]}
+    //
+    // Out-of-range physical addresses return 8'hFF.
     function automatic [7:0] f_cart_rom_byte;
         input [15:0] i_addr;
-        // Sega mapper: first 1 KB always from page 0; slots select 16 KB pages
-        reg [18:0] phys;
+        // Sega mapper: first 1 KB always from page 0; slots select 16 KB pages.
+        reg [ROM_ADDR_BITS-1:0] phys;
+        integer unsigned phys_u;
         begin
             if (i_addr < 16'h0400)
                 phys = {9'b0, i_addr[9:0]};
@@ -121,7 +172,8 @@ module sms_cpu_map
                 phys = {r_mapper_slot1[4:0], i_addr[13:0]};
             else
                 phys = {r_mapper_slot2[4:0], i_addr[13:0]};
-            f_cart_rom_byte = (phys < ROM_DEPTH) ? r_cart_rom[phys] : 8'hFF;
+            phys_u = phys;
+            f_cart_rom_byte = (phys_u < ROM_DEPTH) ? r_cart_rom[phys] : 8'hFF;
         end
     endfunction
 
@@ -133,9 +185,9 @@ module sms_cpu_map
 // synthesis translate_on
 
         // Default staged bring-up stub: JP 0x0000.
-        r_cart_rom[16'h0000] = 8'hC3;
-        r_cart_rom[16'h0001] = 8'h00;
-        r_cart_rom[16'h0002] = 8'h00;
+        r_cart_rom[ROM_ADDR_BITS'(16'h0000)] = 8'hC3;
+        r_cart_rom[ROM_ADDR_BITS'(16'h0001)] = 8'h00;
+        r_cart_rom[ROM_ADDR_BITS'(16'h0002)] = 8'h00;
 
 // synthesis translate_off
         if ($value$plusargs("rom_hex=%s", r_rom_hex_path)) begin
@@ -145,6 +197,14 @@ module sms_cpu_map
 // synthesis translate_on
     end : CART_ROM_INIT
 
+    // CPU read mux behavior
+    // =====================
+    // Priority order:
+    //   1) memory read path (WRAM, mapper regs, cart ROM)
+    //   2) I/O read path (VDP, joypads)
+    //   3) default open-bus style value 8'hFF
+    //
+    // Mapper registers are memory-mapped at FFFC-FFFF and readable here.
     always_comb begin : CPU_READ_MUX
         o_cpu_rdata = 8'hFF;
 
@@ -176,16 +236,57 @@ module sms_cpu_map
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
+    // Write path + registered WRAM read
+    // =================================
+    //
+    // This block performs three jobs each cycle:
+    //   1) register WRAM read data (r_wram_rdata) for inference-friendly BRAM timing
+    //   2) handle WRAM writes in C000-FFF7
+    //   3) handle mapper register writes at FFFC-FFFF
+    //
+    // Mapper registers:
+    //   FFFC: RAM/control flags
+    //   FFFD: slot0 bank select
+    //   FFFE: slot1 bank select
+    //   FFFF: slot2 bank select
     always_ff @(posedge i_clk, negedge i_rstn) begin : CPU_WRITE_PATH
         if (!i_rstn) begin
             r_mapper_ram_ctrl <= 8'h00;
             r_mapper_slot0    <= 8'h00;
             r_mapper_slot1    <= 8'h01;
             r_mapper_slot2    <= 8'h02;
+            r_vdp_data_wr     <= 1'b0;
+            r_vdp_ctrl_wr     <= 1'b0;
+            r_vdp_wdata       <= 8'h00;
+            r_psg_wr          <= 1'b0;
+            r_psg_wdata       <= 8'h00;
         end
         else begin
             // Registered read supports RAM inference in Quartus.
             r_wram_rdata <= r_wram[w_wram_addr];
+
+            r_vdp_data_wr <= 1'b0;
+            r_vdp_ctrl_wr <= 1'b0;
+            r_psg_wr      <= 1'b0;
+
+            if (w_io_wr) begin
+                unique case (w_io_port)
+                    8'hBE: begin
+                        r_vdp_data_wr <= 1'b1;
+                        r_vdp_wdata   <= i_cpu_wdata;
+                    end
+                    8'hBF: begin
+                        r_vdp_ctrl_wr <= 1'b1;
+                        r_vdp_wdata   <= i_cpu_wdata;
+                    end
+                    8'h7F: begin
+                        r_psg_wr    <= 1'b1;
+                        r_psg_wdata <= i_cpu_wdata;
+                    end
+                    default: begin
+                    end
+                endcase
+            end
 
             if (w_mem_wr && w_wram_sel) begin
                 r_wram[w_wram_addr] <= i_cpu_wdata;

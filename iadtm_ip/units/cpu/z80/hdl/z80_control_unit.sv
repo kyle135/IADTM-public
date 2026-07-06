@@ -133,7 +133,7 @@ module z80_control_unit
                         o_state_next = S_MEM_RD;      // Block ops: read source (HL) first
                     else if (i_exec == X_IN_R_C)
                         o_state_next = S_IO_RD;       // IN r,(C): I/O read cycle
-                    else if (i_exec == X_OUT_C_R)
+                    else if ((i_exec == X_OUT_C_R) || (i_exec == X_OUT))
                         o_state_next = S_IO_WR;       // OUT (C),r: I/O write cycle
                     else
                         o_state_next = S_FETCH;

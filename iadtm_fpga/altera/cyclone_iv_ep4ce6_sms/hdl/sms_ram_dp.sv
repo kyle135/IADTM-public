@@ -14,7 +14,8 @@ module sms_ram_dp
     //--------------------------------------//-------------------------------------------
     parameter int DATA_W = 8,               // Data width in bits
     parameter int ADDR_W = 14,              // Adress width in bits
-    parameter int DEPTH  = (1 << ADDR_W)    // Number of words in memory
+    parameter int DEPTH  = (1 << ADDR_W),   // Number of words in memory
+    parameter      MEM_INIT_FILE = ""      // Optional simulation-only memory init file
 ) (//---------------------------------------//-------------------------------------------
     // Port A                               // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -48,7 +49,8 @@ module sms_ram_dp
         .N          ( DEPTH             ), // Number of words in memory
         .A          ( ADDR_W            ), // Address width in bits
         .REGISTERED ( 1                 ), // Registered output (1) or combinatorial output (0)
-        .RESET_RDAT ( 0                 )) // Reset read data to zero (1) or leave as-is (0)
+        .RESET_RDAT ( 0                 ), // Reset read data to zero (1) or leave as-is (0)
+        .MEM_INIT_FILE ( MEM_INIT_FILE  )) // Optional simulation-only init file
     u_sms_ram_dp                           //--------------------------------------------
     (   //---------------------------------//-------------------------------------------
         // Port A                          // Size & Descriptions

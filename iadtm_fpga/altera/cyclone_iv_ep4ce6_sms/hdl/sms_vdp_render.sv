@@ -30,6 +30,8 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sms_vdp_render
+#(  parameter string CRAM_INIT_FILE = ""       // Optional simulation-only CRAM init file
+)
 (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -124,6 +126,7 @@ module sms_vdp_render
     logic [7:0] w_vram_cpu_rdata_i;
     logic [7:0] w_vram_render_rdata;
     logic [7:0] w_cram_pix_rdata;
+    logic [7:0] w_cram_cpu_rdata_unused;
     logic [13:0] w_vram_cpu_addr;
     logic [13:0] w_vram_render_addr;
     logic [5:0] r_vram_fetch_sel;
@@ -445,8 +448,10 @@ module sms_vdp_render
                         w_spr_pix[5] ? 3'd5 :
                         w_spr_pix[6] ? 3'd6 : 3'd7;
 
-    wire [3:0] w_spr_cover_count = w_spr_pix[0] + w_spr_pix[1] + w_spr_pix[2] + w_spr_pix[3] +
-                                   w_spr_pix[4] + w_spr_pix[5] + w_spr_pix[6] + w_spr_pix[7];
+    wire [3:0] w_spr_cover_count = {3'b000, w_spr_pix[0]} + {3'b000, w_spr_pix[1]} +
+                                   {3'b000, w_spr_pix[2]} + {3'b000, w_spr_pix[3]} +
+                                   {3'b000, w_spr_pix[4]} + {3'b000, w_spr_pix[5]} +
+                                   {3'b000, w_spr_pix[6]} + {3'b000, w_spr_pix[7]};
 
     assign w_spr_cidx = (w_spr_sel == 3'd0) ? w_spr_cidx0 :
                         w_spr_cidx1;
@@ -590,17 +595,17 @@ module sms_vdp_render
             r_spr_pat3[7] <= 8'h00;
         end else if (w_in_sms || w_preload_sprite_line) begin
             case (r_vram_fetch_sel)
-                4'h0: r_nt_lo <= w_vram_render_rdata;
-                4'h1: begin
+                6'd0: r_nt_lo <= w_vram_render_rdata;
+                6'd1: begin
                     r_bg_tile_num <= {w_vram_render_rdata[0], r_nt_lo};
                     r_bg_px <= w_vram_render_rdata[1] ? (3'd7 - w_bit_x) : w_bit_x;
                     r_bg_py <= w_vram_render_rdata[2] ? (3'd7 - w_bit_y) : w_bit_y;
                     r_bg_pal <= w_vram_render_rdata[3];
                 end
-                4'h2: r_bg_pat0 <= w_vram_render_rdata;
-                4'h3: r_bg_pat1 <= w_vram_render_rdata;
-                4'h4: r_bg_pat2 <= w_vram_render_rdata;
-                4'h5: r_bg_pat3 <= w_vram_render_rdata;
+                6'd2: r_bg_pat0 <= w_vram_render_rdata;
+                6'd3: r_bg_pat1 <= w_vram_render_rdata;
+                6'd4: r_bg_pat2 <= w_vram_render_rdata;
+                6'd5: r_bg_pat3 <= w_vram_render_rdata;
                 6'd32: r_spr_pat0[0] <= w_vram_render_rdata;
                 6'd33: r_spr_pat1[0] <= w_vram_render_rdata;
                 6'd34: r_spr_pat2[0] <= w_vram_render_rdata;
@@ -638,13 +643,13 @@ module sms_vdp_render
 
             if (i_vram_wr) begin
                 if ((i_vram_addr >= w_sat_base) && (i_vram_addr < (w_sat_base + 14'd64))) begin
-                    r_sat_y_shadow[i_vram_addr - w_sat_base] <= i_vram_wdata;
+                    r_sat_y_shadow[(i_vram_addr - w_sat_base) & 14'h003F] <= i_vram_wdata;
                 end
                 if ((i_vram_addr >= w_sat_xn_base) && (i_vram_addr < (w_sat_xn_base + 14'd16))) begin
                     if (((i_vram_addr - w_sat_xn_base) & 14'd1) == 14'd0)
-                        r_sat_x_shadow[(i_vram_addr - w_sat_xn_base) >> 1] <= i_vram_wdata;
+                        r_sat_x_shadow[((i_vram_addr - w_sat_xn_base) >> 1) & 14'h0007] <= i_vram_wdata;
                     else
-                        r_sat_n_shadow[(i_vram_addr - w_sat_xn_base) >> 1] <= i_vram_wdata;
+                        r_sat_n_shadow[((i_vram_addr - w_sat_xn_base) >> 1) & 14'h0007] <= i_vram_wdata;
                 end
             end
 
@@ -761,7 +766,8 @@ module sms_vdp_render
         //-----------------------------------------//------------------------------------
         .DATA_W             ( 8                 ), // Data width in bits
         .ADDR_W             ( 5                 ), // Address width in bits
-        .DEPTH              ( 32                )) // Number of elements in memory
+        .DEPTH              ( 32                ), // Number of elements in memory
+        .MEM_INIT_FILE      ( CRAM_INIT_FILE    )) // Optional simulation-only init file
     u_cram                                         //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Port A (CPU write)                      // Size & Descriptions
@@ -770,7 +776,7 @@ module sms_vdp_render
         .i_we_a             ( i_cram_wr         ), // [ 1] Write enable
         .i_addr_a           ( i_cram_addr       ), // [ 5] Write address
         .i_wdata_a          ( i_cram_wdata      ), // [ 8] Write data
-        .o_rdata_a          (                   ), // [ 8] Read data (unused)
+        .o_rdata_a          ( w_cram_cpu_rdata_unused ), // [ 8] Read data (unused)
         //-----------------------------------------//------------------------------------
         // Port B (VDP read)                       // Size & Descriptions
         //-----------------------------------------//------------------------------------

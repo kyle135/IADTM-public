@@ -78,6 +78,7 @@ module z80
     logic [1:0]   w_im_q;
     logic [D-1:0] r_op_lo_q;
     logic [D-1:0] r_op_hi_q;
+    logic [D-1:0] r_fetch_dat_q;    // Opcode byte sampled at M1 T2 (before refresh)
     logic [D-1:0] r_ld_lo_q;         // Latched low byte from S_MEM_RD for LD rr,(nn)
     logic [D-1:0] r_mem_wr_data_q;
     logic         r_ei_delay_q;      // One-instruction EI delay: INT blocked for one fetch after EI
@@ -205,7 +206,10 @@ module z80
     end
     // Combined wait: prevent state advance at non-last T-states; also extend T2 on WAIT
     assign w_ctrl_wait_stall = !w_tstate_last | (r_tstate_q == 2'd1 & w_wait_stall);
-    assign w_ctrl_dat = i_dat;  // Pass through for now (RFSH address not yet implemented)
+    // During S_FETCH/S_PREFIX the control unit decides decode when the M1 cycle ends
+    // (T3/T4). At that point the external data bus is no longer guaranteed to hold
+    // the opcode byte because M1 has moved into refresh. Use the value sampled at T2.
+    assign w_ctrl_dat = ((r_state_q == S_FETCH) || (r_state_q == S_PREFIX)) ? r_fetch_dat_q : i_dat;
     
     // BUSAK (Bus Acknowledge) protocol:
     // When BUSRQ is asserted, wait for end of current M-cycle (tstate_last), then
@@ -547,6 +551,7 @@ module z80
             r_prefix_q <= '0;
             r_op_lo_q <= '0;
             r_op_hi_q <= '0;
+            r_fetch_dat_q <= '0;
             r_ld_lo_q <= '0;
             r_mem_wr_data_q <= '0;
             r_exec_q <= X_NOP;
@@ -571,6 +576,12 @@ module z80
             r_op_bytes_q <= r_op_bytes_next;
             r_rrpair_sel_q <= r_rrpair_sel_next;
             r_idx_sel_q <= r_idx_sel_next;
+
+            // Sample opcode during M1 T2 (or held T2 while WAIT is asserted) so
+            // decode uses valid data instead of refresh/open-bus values.
+            if (((r_state_q == S_FETCH) || (r_state_q == S_PREFIX)) &&
+                (r_tstate_q == 2'd1) && !w_wait_stall)
+                r_fetch_dat_q <= i_dat;
 
             if ((r_state_q == S_OP_FETCH1) && !w_ctrl_wait_stall)
                 r_op_lo_q <= i_dat;

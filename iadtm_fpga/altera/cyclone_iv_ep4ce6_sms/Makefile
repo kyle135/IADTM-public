@@ -12,7 +12,7 @@ include $(abspath $(IADTM_FPGA_DIRECTORY)/inc/tools.mk)
 
 QUARTUS     ?= $(QUARTUS_BIN)
 
-ROM_HEX ?= sw/smoke_halt.hex
+ROM_HEX ?= sw/smoke_white.hex
 SMS_ROM ?=
 SMS_ROM_HEX ?= sw/out/sms_rom.hex
 SMS_ROM_CONVERTER := sw/sms_tools/sms_rom_to_hex.py
@@ -97,6 +97,8 @@ verilator_sim_top_rom:
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_writeback_unit.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
+		hdl/sms_ram_dp.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 		hdl/sms_cpu_map.sv \
 		hdl/sms_vdp_regs.sv \
 		hdl/sms_vdp_render.sv \
@@ -132,6 +134,8 @@ verilator_sim_top_frames:
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_writeback_unit.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
+		hdl/sms_ram_dp.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 		hdl/sms_cpu_map.sv \
 		hdl/sms_vdp_regs.sv \
 		hdl/sms_vdp_render.sv \
@@ -168,6 +172,8 @@ verilator_sim_top_vcd:
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_writeback_unit.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
+		hdl/sms_ram_dp.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 		hdl/sms_cpu_map.sv \
 		hdl/sms_vdp_regs.sv \
 		hdl/sms_vdp_render.sv \
@@ -196,7 +202,7 @@ help:
 	  '  make program            - program .sof over JTAG cable' \
 	  '  make verilator_lint_map - lint sms_cpu_map_tb' \
 	  '  make verilator_sim_map  - build and run sms_cpu_map_tb' \
-	  '  make verilator_sim_top_rom ROM_HEX=sw/smoke_halt.hex - run sms_fpga_top_tb with ROM preload' \
+	  '  make verilator_sim_top_rom ROM_HEX=sw/smoke_white.hex - run sms_fpga_top_tb with ROM preload' \
 	  '  make sms_rom_hex SMS_ROM=/path/to/rom.sms - convert .sms to sw/out/sms_rom.hex' \
 	  '  make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms - convert .sms and run sms_fpga_top_tb' \
 	  '  make verilator_sim_top_frames ROM_HEX=... CAP_FRAMES=2 - capture N PPM frames and convert to PNG' \

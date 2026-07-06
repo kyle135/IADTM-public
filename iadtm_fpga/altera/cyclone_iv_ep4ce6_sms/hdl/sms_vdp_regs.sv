@@ -16,7 +16,7 @@
 //
 //      Register file: 11 VDP registers (r0-r10), written via two-byte sequence:
 //        1st write to 0xBF: data byte latched as cmd_lo
-//        2nd write to 0xBF: if bits[7:6]==2'b10 → write cmd_lo into VDP reg
+//        2nd write to 0xBF: if bits[7:6]==2'b10 -> write cmd_lo into VDP reg
 //                           indicated by bits[3:0]
 //
 //      Interrupt: asserts o_vdp_int_n (active-low) at each VSYNC rising edge
@@ -89,6 +89,19 @@ module sms_vdp_regs
     localparam logic [1:0] MODE_REG_WR  = 2'b10;
     localparam logic [1:0] MODE_CRAM_WR = 2'b11;
 
+    // VDP control-byte mode decode
+    // ============================
+    // Control port command byte #2 (0xBF write):
+    //
+    //   [7:6] mode
+    //       00 : VRAM read mode
+    //       01 : VRAM write mode
+    //       10 : Register write mode (uses [3:0] as register index)
+    //       11 : CRAM write mode
+    //
+    //   [5:0] high address bits
+    //   cmd_lo latched earlier supplies low address byte.
+
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
@@ -105,19 +118,62 @@ module sms_vdp_regs
 
     logic        r_int_pending;                // Interrupt pending
     logic        r_vsync_prev;                 // Previous vsync level
+    logic        r_ctrl_wr_prev;               // Prior-cycle ctrl write level
 
     wire         w_vsync_rise;                 // VSYNC rising edge
     wire         w_ie;                         // Interrupt enable (reg1 bit5)
+    wire         w_ctrl_wr_pulse;              // De-bounced ctrl write pulse
 
     //-----------------------------------------------------------------------------------
-    // Continuous assignments
+    // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
+    // Protocol overview
+    // =================
+    //
+    // CPU-visible ports:
+    //
+    //   0xBE DATA PORT
+    //     write: sends data to VRAM/CRAM based on current mode, then addr++
+    //     read : returns VRAM byte only in MODE_VRAM_RD, then addr++
+    //
+    //   0xBF CTRL PORT
+    //     write #1: latch cmd_lo
+    //     write #2: decode mode/address, optional register write
+    //     read    : return status and clear sticky status/interrupt bits
+    //
+    // Command-sequence timing sketch:
+    //
+    //   ctrl_wr #1           ctrl_wr #2
+    //      |                     |
+    //      v                     v
+    //   cmd_lo <= data      mode <= data[7:6]
+    //   cmd_first=0         addr <= {data[5:0], cmd_lo}
+    //                       if mode==REG_WR: reg[data[3:0]] <= cmd_lo
+    //
+    // Data-path selection:
+    //
+    //                   r_vdp_mode
+    //                      |
+    //          +-----------+------------+
+    //          |                        |
+    //   MODE_VRAM_RD             other modes
+    //          |                        |
+    //   o_vdp_data_rdata       o_vdp_data_rdata
+    //   = i_vram_cpu_rdata     = 8'hFF
     assign w_vsync_rise = (~i_vsync_n) & r_vsync_prev;
     assign w_ie         = r_vdp_reg[1][5];
+    assign w_ctrl_wr_pulse = i_vdp_ctrl_wr & ~r_ctrl_wr_prev;
 
     assign o_vdp_int_n      = ~(r_int_pending & w_ie);
     assign o_vdp_ctrl_rdata = {r_status_vblank, r_status_ovr, r_status_col, 5'b0};
     assign o_vram_cpu_rd_addr = r_vdp_addr;
+
+    // Status register bit map (returned on ctrl-port read):
+    //
+    //   bit7 : vblank seen since last status read
+    //   bit6 : sprite overflow sticky flag
+    //   bit5 : sprite collision sticky flag
+    //   bit4:0 : zero in this bring-up shell
 
     always_comb begin
         if (r_vdp_mode == MODE_VRAM_RD)
@@ -140,8 +196,31 @@ module sms_vdp_regs
     assign o_reg10 = r_vdp_reg[10];
 
     //-----------------------------------------------------------------------------------
-    // Sequential logic — single always_ff owns all VDP register state
+    // Sequential logic - single always_ff owns all VDP register state
     //-----------------------------------------------------------------------------------
+    // Single-process ownership model
+    // ==============================
+    // A single always_ff block owns all mutable VDP shell state. This keeps
+    // write pulse generation, command decoding, and sticky status behavior
+    // synchronized to one clock domain and avoids split ownership hazards.
+    //
+    // Internal state groups:
+    //
+    //   +----------------------+-------------------------------------------+
+    //   | Group                | Signals                                   |
+    //   +----------------------+-------------------------------------------+
+    //   | register file        | r_vdp_reg[0..10]                          |
+    //   | command/address      | r_cmd_first, r_cmd_lo, r_vdp_mode, addr   |
+    //   | write pulse outputs  | o_vram_wr/addr/wdata, o_cram_wr/addr/wdat |
+    //   | status/interrupt     | r_status_*, r_int_pending, r_vsync_prev   |
+    //   +----------------------+-------------------------------------------+
+    //
+    // VSYNC/status/interrupt flow:
+    //
+    //   VSYNC rising edge --> set vblank status + set interrupt pending
+    //            |
+    //            v
+    //      ctrl-port read --> return status byte + clear sticky flags
     always_ff @(posedge i_clk, negedge i_rstn) begin : VDP_REGS_FF
         if (!i_rstn) begin
             // VDP register power-on defaults
@@ -174,11 +253,13 @@ module sms_vdp_regs
             r_status_col    <= 1'b0;
             r_int_pending   <= 1'b0;
             r_vsync_prev    <= 1'b0;
+            r_ctrl_wr_prev  <= 1'b0;
         end
         else begin
             // Default: clear single-cycle write pulses
             o_vram_wr <= 1'b0;
             o_cram_wr <= 1'b0;
+            r_ctrl_wr_prev <= i_vdp_ctrl_wr;
 
             // VSYNC edge detection and vblank interrupt
             r_vsync_prev <= ~i_vsync_n;
@@ -225,16 +306,27 @@ module sms_vdp_regs
                 r_vdp_addr  <= r_vdp_addr + 14'd1;
             end
             // Ctrl port write: two-byte command protocol
-            else if (i_vdp_ctrl_wr) begin
+            else if (w_ctrl_wr_pulse) begin
                 if (r_cmd_first) begin
+                    // Byte 1/2: latch low byte for addr or register payload.
                     r_cmd_lo    <= i_vdp_wdata;
                     r_cmd_first <= 1'b0;
                 end
                 else begin
+                    // Byte 2/2: commit mode/address and optional register write.
                     r_vdp_mode  <= i_vdp_wdata[7:6];
                     r_vdp_addr  <= {i_vdp_wdata[5:0], r_cmd_lo};
                     r_cmd_first <= 1'b1;
+                    // synthesis translate_off
+                    if (i_vdp_wdata[7:6] == MODE_REG_WR)
+                        $display("INFO: VDP reg write r%0d <= 0x%02h", i_vdp_wdata[3:0], r_cmd_lo);
+                    else if (i_vdp_wdata[7:6] == MODE_VRAM_WR)
+                        $display("INFO: VDP VRAM write addr=0x%04h", {i_vdp_wdata[5:0], r_cmd_lo});
+                    else if (i_vdp_wdata[7:6] == MODE_CRAM_WR)
+                        $display("INFO: VDP CRAM write addr=0x%02h", r_cmd_lo[4:0]);
+                    // synthesis translate_on
                     if (i_vdp_wdata[7:6] == MODE_REG_WR) begin
+                        // Register index is bits[3:0] of command byte #2.
                         if (i_vdp_wdata[3:0] < 4'(NUM_REGS))
                             r_vdp_reg[i_vdp_wdata[3:0]] <= r_cmd_lo;
                     end

@@ -25,47 +25,14 @@ module sms_fpga_top
     output wire [3:0]   o_dig,                  // Seven-segment digit enables
     output wire [7:0]   o_seg,                  // Seven-segment segment outputs
     output wire         o_beep,                 // Buzzer output
-    input  wire         i_ir,                   // IR receiver input
-    //------------------------------------------//---------------------------------------
-    // Board serial/peripheral I/O              // Descriptions
-    //------------------------------------------//---------------------------------------
-    inout  wire         t_i2c_scl,              // I2C bus 0 SCL
-    inout  wire         t_i2c_sda,              // I2C bus 0 SDA
-    inout  wire         t_scl,                  // I2C bus 1 SCL
-    inout  wire         t_sda,                  // I2C bus 1 SDA
-    output wire         o_uart_txd,             // UART TX
-    input  wire         i_uart_rxd,             // UART RX
-    input  wire         i_ps_clock,             // PS/2 clock
-    input  wire         i_ps_data,              // PS/2 data
     //------------------------------------------//---------------------------------------
     // VGA output                               // Descriptions
     //------------------------------------------//---------------------------------------
     output wire         o_vga_hsync,            // VGA horizontal sync
     output wire         o_vga_vsync,            // VGA vertical sync
-    output wire         o_vga_r,                // VGA red (1-bit)
-    output wire         o_vga_g,                // VGA green (1-bit)
-    output wire         o_vga_b,                // VGA blue (1-bit)
-    //------------------------------------------//---------------------------------------
-    // LCD output                               // Descriptions
-    //------------------------------------------//---------------------------------------
-    output wire         o_lcd_rw,               // LCD read/write
-    output wire         o_lcd_rs,               // LCD register select
-    output wire         o_lcd_en,               // LCD enable
-    output wire [7:0]   o_lcd_d,                // LCD data bus
-    //------------------------------------------//---------------------------------------
-    // SDRAM interface                          // Descriptions
-    //------------------------------------------//---------------------------------------
-    output wire         o_sd_clk,               // SDRAM clock
-    output wire         o_sd_cke,               // SDRAM clock enable
-    output wire         o_sd_cs_n,              // SDRAM chip-select (active-low)
-    output wire         o_sd_ras_n,             // SDRAM RAS (active-low)
-    output wire         o_sd_cas_n,             // SDRAM CAS (active-low)
-    output wire         o_sd_we_n,              // SDRAM WE (active-low)
-    output wire         o_sd_ldqm,              // SDRAM low-byte DQM
-    output wire         o_sd_udqm,              // SDRAM high-byte DQM
-    output wire [1:0]   o_sd_bs,                // SDRAM bank select
-    output wire [11:0]  o_sd_a,                 // SDRAM address bus
-    inout  wire [15:0]  t_sd_dq                 // SDRAM data bus
+    output wire [7:0]   o_vga_r,                // VGA red (8-bit)
+    output wire [7:0]   o_vga_g,                // VGA green (8-bit)
+    output wire [7:0]   o_vga_b                 // VGA blue (8-bit)
 );
 
     //-----------------------------------------------------------------------------------
@@ -163,34 +130,11 @@ module sms_fpga_top
     assign o_dig = 4'hF;
     assign o_seg = {4'hF, ~w_cpu_adr[3:0]};
 
-    assign o_beep     = w_psg_audio;
-    assign o_uart_txd = 1'b1;
+    assign o_beep = w_psg_audio;
 
-    assign o_lcd_rw = 1'b1;
-    assign o_lcd_rs = 1'b0;
-    assign o_lcd_en = 1'b0;
-    assign o_lcd_d  = 8'h00;
-
-    assign t_i2c_scl = 1'bz;
-    assign t_i2c_sda = 1'bz;
-    assign t_scl     = 1'bz;
-    assign t_sda     = 1'bz;
-
-    assign o_sd_clk   = 1'b0;
-    assign o_sd_cke   = 1'b0;
-    assign o_sd_cs_n  = 1'b1;
-    assign o_sd_ras_n = 1'b1;
-    assign o_sd_cas_n = 1'b1;
-    assign o_sd_we_n  = 1'b1;
-    assign o_sd_ldqm  = 1'b1;
-    assign o_sd_udqm  = 1'b1;
-    assign o_sd_bs    = 2'b00;
-    assign o_sd_a     = 12'h000;
-    assign t_sd_dq    = 16'hzzzz;
-
-    assign o_vga_r = w_pixel_r;
-    assign o_vga_g = w_pixel_g;
-    assign o_vga_b = w_pixel_b;
+    assign o_vga_r = {8{w_pixel_r}};
+    assign o_vga_g = {8{w_pixel_g}};
+    assign o_vga_b = {8{w_pixel_b}};
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -389,14 +333,10 @@ module sms_fpga_top
         //-----------------------------------------//------------------------------------
         // VDP register inputs                     // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .i_reg0             ( w_vdp_reg0        ), // [ 8] VDP register 0
         .i_reg1             ( w_vdp_reg1        ), // [ 8] VDP register 1
         .i_reg2             ( w_vdp_reg2        ), // [ 8] VDP register 2
-        .i_reg3             ( w_vdp_reg3        ), // [ 8] VDP register 3
-        .i_reg4             ( w_vdp_reg4        ), // [ 8] VDP register 4
         .i_reg5             ( w_vdp_reg5        ), // [ 8] VDP register 5
         .i_reg6             ( w_vdp_reg6        ), // [ 8] VDP register 6
-        .i_reg7             ( w_vdp_reg7        ), // [ 8] VDP register 7
         .i_reg8             ( w_vdp_reg8        ), // [ 8] VDP register 8
         .i_reg9             ( w_vdp_reg9        ), // [ 8] VDP register 9
         .i_reg10            ( w_vdp_reg10       ), // [ 8] VDP register 10
