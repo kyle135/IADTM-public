@@ -150,3 +150,12 @@ iadtm_ip/units/cpu/*/*_sta.sdc
 iadtm_ip/units/cpu/*/*_orfs_pnr.tcl
 iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex
 
+# SDCC toolchain build outputs (keep .asm/.c source, ignore generated)
+iadtm_ip/units/cpu/*/sw/*.ihx
+iadtm_ip/units/cpu/*/sw/*.lk
+iadtm_ip/units/cpu/*/sw/*.lst
+iadtm_ip/units/cpu/*/sw/*.map
+iadtm_ip/units/cpu/*/sw/*.noi
+iadtm_ip/units/cpu/*/sw/*.rel
+iadtm_ip/units/cpu/*/sw/*.sym
+
