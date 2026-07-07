@@ -1,8 +1,0 @@
-<sld_project_info>
-  <project>
-    <hash md5_digest_80b="8dcf1078c4ac9010d1d3"/>
-  </project>
-  <file_info>
-    <file device="EP4CGX150DF27I7" path="fpga_top.sof" usercode="0xFFFFFFFF"/>
-  </file_info>
-</sld_project_info>

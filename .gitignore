@@ -171,3 +171,8 @@ iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/sys/objfre/
 iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/**/*.aps
 iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/**/*.APS
 
+# Compiler object files and Quartus generated GUI/debug artifacts
+*.o
+*.jdi
+*.sld
+
