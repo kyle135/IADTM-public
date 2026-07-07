@@ -159,3 +159,15 @@ iadtm_ip/units/cpu/*/sw/*.noi
 iadtm_ip/units/cpu/*/sw/*.rel
 iadtm_ip/units/cpu/*/sw/*.sym
 
+# MSVC / WDK driver build outputs (cyclone_iv_ep4cgx75 PCIE test app + Pcitio sys driver)
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/PCIE_TEST/Debug/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/PCIE_TEST/Release/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/objchk_win7_amd64/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/objchk_win7_x86/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/sys/Free/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/sys/Checked/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/sys/objchk/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/sys/objfre/
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/**/*.aps
+iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/**/*.APS
+
