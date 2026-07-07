@@ -1,0 +1,54 @@
+#!/bin/sh
+# prepare-commit-msg: auto-prepend an area tag to the commit subject.
+#
+# Tag is derived from the top-level directories of the staged files:
+#     iadtm_asic, Chips                          -> [ASIC]
+#     iadtm_fpga, Boards                         -> [FPGA]
+#     iadtm_ip, iadtm_vip, xilinx_ip, ip, IP     -> [IP]
+#     anything else (docs/config/tooling/merge)  -> [REPO]
+# Commits touching several areas get several tags, ordered [ASIC][FPGA][IP].
+#
+# Messages that already start with a [tag] are left untouched, so this is safe
+# to run repeatedly and never double-tags. POSIX sh; no bashisms.
+
+msg_file="$1"
+source="$2"
+
+# Leave merge / squash messages alone.
+case "$source" in
+	merge|squash) exit 0 ;;
+esac
+
+# If the first real (non-comment, non-blank) line already starts with "[",
+# assume it is already tagged and do nothing.
+first_line=$(grep -vE '^#' "$msg_file" | grep -vE '^[[:space:]]*$' | head -n1)
+case "$first_line" in
+	\[*) exit 0 ;;
+esac
+
+# Top-level dirs of the staged change set.
+dirs=$(git diff --cached --name-only | awk -F/ 'NF{print $1}' | sort -u)
+
+matches() { printf '%s\n' "$dirs" | grep -qxE "$1"; }
+
+tag=""
+matches 'iadtm_asic|Chips'                     && tag="${tag}[ASIC]"
+matches 'iadtm_fpga|Boards'                    && tag="${tag}[FPGA]"
+matches 'iadtm_ip|iadtm_vip|xilinx_ip|ip|IP'   && tag="${tag}[IP]"
+[ -z "$tag" ] && tag="[REPO]"
+
+# Prepend "<tag> " to the first non-comment line (seeding it if empty, e.g. the
+# interactive editor case where the subject has not been typed yet).
+tmp="$msg_file.iadtmtag"
+awk -v tag="$tag" '
+	BEGIN { done = 0 }
+	{
+		if (!done && $0 !~ /^#/) {
+			if ($0 ~ /^[[:space:]]*$/) print tag " "
+			else print tag " " $0
+			done = 1
+		} else {
+			print $0
+		}
+	}
+' "$msg_file" > "$tmp" && mv "$tmp" "$msg_file"
