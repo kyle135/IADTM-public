@@ -176,3 +176,12 @@ iadtm_fpga/altera/cyclone_iv_ep4cgx75/sw/**/*.APS
 *.jdi
 *.sld
 
+# ehbasic generated ROM variants + cc65 linker maps (regenerated from .asm; not loaded by HDL).
+# The referenced fixtures ehbasic_rom.bin/.hex and ehbasic_sdram.hex are intentionally kept.
+iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/ehbasic_full.bin
+iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/ehbasic_iadtm.bin
+iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/ehbasic_sdram_plain.hex
+iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/smoke.hex
+iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/ehbasic_map.txt
+iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/map.txt
+
