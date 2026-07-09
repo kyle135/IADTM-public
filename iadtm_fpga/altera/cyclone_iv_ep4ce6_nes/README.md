@@ -207,6 +207,12 @@ Run the Level B gate (Level A + directed PPU register semantics):
 make nes_level_b
 ```
 
+Run the Level C gate (Level B + directed joypad serial semantics):
+
+```bash
+make nes_level_c
+```
+
 The directed PPU register check validates staged CPU-visible behavior for
 `$2000-$2007` including control/mask writes, scroll/address latch sequencing,
 PPUSTATUS vblank clear semantics, PPUDATA buffered reads, palette reads, and
@@ -214,6 +220,13 @@ NMI enable behavior:
 
 ```bash
 make nes_ppu_regs_check
+```
+
+The directed joypad check validates strobe/latch/shift behavior for `$4016`
+style serial controller reads, including bit order and post-shift high-fill:
+
+```bash
+make nes_joypad_check
 ```
 
 ### Run video simulation
@@ -289,6 +302,8 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_level_a` | Run Level A gate: smoke + color video + bounce video |
 | `make nes_ppu_regs_check` | Run directed unit checks for `$2000-$2007` register semantics |
 | `make nes_level_b` | Run Level B gate: Level A + directed PPU register checks |
+| `make nes_joypad_check` | Run directed joypad serial interface checks (strobe/latch/shift) |
+| `make nes_level_c` | Run Level C gate: Level B + directed joypad behavior checks |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
 
 ## Open Items for Production-Accurate FPGA
