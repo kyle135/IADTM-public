@@ -145,17 +145,21 @@ module sms_vdp_render
     logic [7:0] r_spr_pat2 [0:7];
     logic [7:0] r_spr_pat3 [0:7];
     logic [7:0] r_sat_y_shadow [0:63];
-    logic [7:0] r_sat_x_shadow [0:7];
-    logic [7:0] r_sat_n_shadow [0:7];
+    logic [7:0] r_sat_x_shadow [0:63];
+    logic [7:0] r_sat_n_shadow [0:63];
     logic       r_sprite_ovr;
     logic       r_sprite_col;
 
     //-----------------------------------------------------------------------------------
     // Memory wrappers
     //-----------------------------------------------------------------------------------
-    wire w_preload_sprite_line = w_in_sms_v && i_active_video && (i_h_count >= 11'd32) && (i_h_count < 11'd40);
-    wire [10:0] w_sprite_preload_off = i_h_count - 11'd32;
-    wire [5:0] w_vram_fetch_sel_req = w_preload_sprite_line ? {1'b1, w_sprite_preload_off[4:0]} : {2'b00, i_h_count[3:0]};
+    wire w_preload_sprite_23 = w_in_sms_v && i_active_video && (i_h_count < 11'd24);
+    wire w_preload_sprite_01 = w_in_sms_v && i_active_video && (i_h_count >= 11'd32) && (i_h_count < 11'd40);
+    wire w_preload_sprite_line = w_preload_sprite_23 || w_preload_sprite_01;
+    wire [4:0] w_preload_sprite_01_off = i_h_count[4:0] - 5'd32;
+    wire [5:0] w_vram_fetch_sel_req = w_preload_sprite_23 ? (6'd40 + i_h_count[4:0]) :
+                                      w_preload_sprite_01 ? (6'd32 + w_preload_sprite_01_off) :
+                                      {2'b00, i_h_count[3:0]};
     wire [13:0] w_pat0_addr = {r_bg_tile_num, 5'b0} + {9'b0, r_bg_py, 2'b0};
     wire [13:0] w_pat1_addr = w_pat0_addr + 14'd1;
     wire [13:0] w_pat2_addr = w_pat0_addr + 14'd2;
@@ -183,18 +187,24 @@ module sms_vdp_render
         end
     endfunction
 
-    wire [13:0] w_spr_pat_addr0 = f_spr_pat0_addr(r_spr_tile[0], r_spr_row[0], i_reg1[1], i_reg6[2]);
-    wire [13:0] w_spr_pat_addr1 = f_spr_pat0_addr(r_spr_tile[1], r_spr_row[1], i_reg1[1], i_reg6[2]);
     // Select sprite slot base and append the bit-plane byte offset (0..3).
     // During sprite-preload cycles, this function is used by the VRAM render-address
     // scheduler to convert {slot, plane} into a concrete VRAM byte address.
     function automatic [13:0] f_spr_fetch_addr;
         input [2:0] i_slot;
         input [1:0] i_plane;
+        input       i_sprite_8x16;
+        input       i_pat_page;
         begin
             case (i_slot)
-                3'd0: f_spr_fetch_addr = w_spr_pat_addr0 + {12'd0, i_plane};
-                default: f_spr_fetch_addr = w_spr_pat_addr1 + {12'd0, i_plane};
+                3'd0: f_spr_fetch_addr = f_spr_pat0_addr(r_spr_tile[0], r_spr_row[0], i_sprite_8x16, i_pat_page) + {12'd0, i_plane};
+                3'd1: f_spr_fetch_addr = f_spr_pat0_addr(r_spr_tile[1], r_spr_row[1], i_sprite_8x16, i_pat_page) + {12'd0, i_plane};
+                3'd2: f_spr_fetch_addr = f_spr_pat0_addr(r_spr_tile[2], r_spr_row[2], i_sprite_8x16, i_pat_page) + {12'd0, i_plane};
+                3'd3: f_spr_fetch_addr = f_spr_pat0_addr(r_spr_tile[3], r_spr_row[3], i_sprite_8x16, i_pat_page) + {12'd0, i_plane};
+                3'd4: f_spr_fetch_addr = f_spr_pat0_addr(r_spr_tile[4], r_spr_row[4], i_sprite_8x16, i_pat_page) + {12'd0, i_plane};
+                3'd5: f_spr_fetch_addr = f_spr_pat0_addr(r_spr_tile[5], r_spr_row[5], i_sprite_8x16, i_pat_page) + {12'd0, i_plane};
+                3'd6: f_spr_fetch_addr = f_spr_pat0_addr(r_spr_tile[6], r_spr_row[6], i_sprite_8x16, i_pat_page) + {12'd0, i_plane};
+                default: f_spr_fetch_addr = f_spr_pat0_addr(r_spr_tile[7], r_spr_row[7], i_sprite_8x16, i_pat_page) + {12'd0, i_plane};
             endcase
         end
     endfunction
@@ -215,8 +225,10 @@ module sms_vdp_render
     //       5: pattern plane 3 byte
     //     Other selector values fall back to plane-3 address.
     //
-    //   - Sprite preload window (w_preload_sprite_line=1) repurposes the same
-    //     fetch slots to read sprite pattern planes early in the scanline:
+    //   - Sprite preload windows repurpose early left-border cycles to read sprite
+    //     pattern planes ahead of the SMS active region:
+    //       h_count 0..23   -> slots 2..7 (selectors 40..63)
+    //       h_count 32..39  -> slots 0..1 (selectors 32..39)
     //       fetch_sel_req[4:2] = sprite slot index
     //       fetch_sel_req[1:0] = plane index (0..3)
     //     Address generation is delegated to f_spr_fetch_addr().
@@ -227,7 +239,7 @@ module sms_vdp_render
     //   uses r_vram_fetch_sel (registered selector) to keep decoded phase and
     //   returned data aligned cycle-to-cycle.
     assign w_vram_render_addr = w_preload_sprite_line ?
-                                f_spr_fetch_addr(w_vram_fetch_sel_req[4:2], w_vram_fetch_sel_req[1:0]) :
+                                f_spr_fetch_addr(w_vram_fetch_sel_req[4:2], w_vram_fetch_sel_req[1:0], i_reg1[1], i_reg6[2]) :
                                 (w_vram_fetch_sel_req[3:0] == 4'h0) ? w_name_addr :
                                 (w_vram_fetch_sel_req[3:0] == 4'h1) ? (w_name_addr + 14'd1) :
                                 (w_vram_fetch_sel_req[3:0] == 4'h2) ? w_pat0_addr :
@@ -260,8 +272,10 @@ module sms_vdp_render
     wire w_in_sms_v = (i_v_count >= 11'(SMS_YOFF)) && (i_v_count < 11'(SMS_YOFF + SMS_YH));
     wire w_in_sms   = w_in_sms_h && w_in_sms_v && i_active_video;
 
-    wire [7:0] w_sms_x = 8'(i_h_count - 11'(SMS_XOFF)) >> 1;
-    wire [7:0] w_sms_y = 8'(i_v_count - 11'(SMS_YOFF)) >> 1;
+    wire [8:0] w_sms_x_full = (i_h_count - 11'(SMS_XOFF)) >> 1;
+    wire [8:0] w_sms_y_full = (i_v_count - 11'(SMS_YOFF)) >> 1;
+    wire [7:0] w_sms_x = w_sms_x_full[7:0];
+    wire [7:0] w_sms_y = w_sms_y_full[7:0];
 
     //-----------------------------------------------------------------------------------
     // BG scroll
@@ -312,9 +326,9 @@ module sms_vdp_render
     //         |
     //         +--> [w_sat_base .. w_sat_base+63]   --> r_sat_y_shadow[0..63]
     //         |
-    //         +--> [w_sat_xn_base .. +15] even     --> r_sat_x_shadow[0..7]
+    //         +--> [w_sat_xn_base .. +127] even    --> r_sat_x_shadow[0..63]
     //         |
-    //         +--> [w_sat_xn_base .. +15] odd      --> r_sat_n_shadow[0..7]
+    //         +--> [w_sat_xn_base .. +127] odd     --> r_sat_n_shadow[0..63]
     //
     // 2) On each new SMS scanline (w_new_sms_line), cache 8 sprite candidates
     //
@@ -332,8 +346,8 @@ module sms_vdp_render
     //   SAT shadow arrays                     Per-line cache arrays
     //   -----------------                     ---------------------
     //   r_sat_y_shadow[0..63]       -----+      r_spr_x[0..7]
-    //   r_sat_x_shadow[0..7]        --+  |      r_spr_tile[0..7]
-    //   r_sat_n_shadow[0..7]        -+|  |      r_spr_row[0..7]
+    //   r_sat_x_shadow[0..63]       --+  |      r_spr_tile[0..7]
+    //   r_sat_n_shadow[0..63]       -+|  |      r_spr_row[0..7]
     //                                 || |      r_spr_valid[0..7]
     //   on w_new_sms_line ------------++-+-->  (snapshot for current line)
     //
@@ -347,8 +361,9 @@ module sms_vdp_render
     // Notes:
     //   - sy == 8'hD0 marks sprite-end/inactive in f_act().
     //   - sprite height comes from reg1[1] (8 or 16).
-    //   - current implementation computes pixel candidates from slots 0 and 1;
-    //     cache arrays are kept at 8 entries for straightforward expansion.
+    //   - SAT scan stops at the first 0xD0 terminator, matching SMS list semantics.
+    //   - The first 8 active sprites on the line are cached for rendering.
+    //   - A 9th active sprite raises the overflow flag for the status path.
     logic [7:0] r_spr_x    [0:7];
     logic [7:0] r_spr_tile [0:7];
     logic [7:0] r_spr_row  [0:7];   // pixel row within tile (y - sy - 1)
@@ -403,12 +418,12 @@ module sms_vdp_render
 
     assign w_in_x[0] = r_spr_valid[0] && (w_sms_x >= r_spr_x[0]) && (w_sms_x < r_spr_x[0] + 8'h08);
     assign w_in_x[1] = r_spr_valid[1] && (w_sms_x >= r_spr_x[1]) && (w_sms_x < r_spr_x[1] + 8'h08);
-    assign w_in_x[2] = 1'b0;
-    assign w_in_x[3] = 1'b0;
-    assign w_in_x[4] = 1'b0;
-    assign w_in_x[5] = 1'b0;
-    assign w_in_x[6] = 1'b0;
-    assign w_in_x[7] = 1'b0;
+    assign w_in_x[2] = r_spr_valid[2] && (w_sms_x >= r_spr_x[2]) && (w_sms_x < r_spr_x[2] + 8'h08);
+    assign w_in_x[3] = r_spr_valid[3] && (w_sms_x >= r_spr_x[3]) && (w_sms_x < r_spr_x[3] + 8'h08);
+    assign w_in_x[4] = r_spr_valid[4] && (w_sms_x >= r_spr_x[4]) && (w_sms_x < r_spr_x[4] + 8'h08);
+    assign w_in_x[5] = r_spr_valid[5] && (w_sms_x >= r_spr_x[5]) && (w_sms_x < r_spr_x[5] + 8'h08);
+    assign w_in_x[6] = r_spr_valid[6] && (w_sms_x >= r_spr_x[6]) && (w_sms_x < r_spr_x[6] + 8'h08);
+    assign w_in_x[7] = r_spr_valid[7] && (w_sms_x >= r_spr_x[7]) && (w_sms_x < r_spr_x[7] + 8'h08);
 
     // Priority mux: select lowest-index candidate first, then fetch that slot's
     // pattern color only.
@@ -421,23 +436,34 @@ module sms_vdp_render
                               (w_spr_sel == 3'd4) ? r_spr_x[4] :
                               (w_spr_sel == 3'd5) ? r_spr_x[5] :
                               (w_spr_sel == 3'd6) ? r_spr_x[6] : r_spr_x[7];
-    wire [7:0]  w_spr_sel_dx = w_sms_x - w_spr_sel_x;
     wire [7:0]  w_spr_dx0 = w_sms_x - r_spr_x[0];
     wire [7:0]  w_spr_dx1 = w_sms_x - r_spr_x[1];
+    wire [7:0]  w_spr_dx2 = w_sms_x - r_spr_x[2];
+    wire [7:0]  w_spr_dx3 = w_sms_x - r_spr_x[3];
+    wire [7:0]  w_spr_dx4 = w_sms_x - r_spr_x[4];
+    wire [7:0]  w_spr_dx5 = w_sms_x - r_spr_x[5];
+    wire [7:0]  w_spr_dx6 = w_sms_x - r_spr_x[6];
+    wire [7:0]  w_spr_dx7 = w_sms_x - r_spr_x[7];
     wire [7:0]  w_spr_pix;
     wire [3:0]  w_spr_cidx;
     wire        w_spr_hit = w_spr_cand && (w_spr_cidx != 4'h0);
 
     wire [3:0] w_spr_cidx0 = {r_spr_pat3[0][3'd7 - w_spr_dx0[2:0]], r_spr_pat2[0][3'd7 - w_spr_dx0[2:0]], r_spr_pat1[0][3'd7 - w_spr_dx0[2:0]], r_spr_pat0[0][3'd7 - w_spr_dx0[2:0]]};
     wire [3:0] w_spr_cidx1 = {r_spr_pat3[1][3'd7 - w_spr_dx1[2:0]], r_spr_pat2[1][3'd7 - w_spr_dx1[2:0]], r_spr_pat1[1][3'd7 - w_spr_dx1[2:0]], r_spr_pat0[1][3'd7 - w_spr_dx1[2:0]]};
+    wire [3:0] w_spr_cidx2 = {r_spr_pat3[2][3'd7 - w_spr_dx2[2:0]], r_spr_pat2[2][3'd7 - w_spr_dx2[2:0]], r_spr_pat1[2][3'd7 - w_spr_dx2[2:0]], r_spr_pat0[2][3'd7 - w_spr_dx2[2:0]]};
+    wire [3:0] w_spr_cidx3 = {r_spr_pat3[3][3'd7 - w_spr_dx3[2:0]], r_spr_pat2[3][3'd7 - w_spr_dx3[2:0]], r_spr_pat1[3][3'd7 - w_spr_dx3[2:0]], r_spr_pat0[3][3'd7 - w_spr_dx3[2:0]]};
+    wire [3:0] w_spr_cidx4 = {r_spr_pat3[4][3'd7 - w_spr_dx4[2:0]], r_spr_pat2[4][3'd7 - w_spr_dx4[2:0]], r_spr_pat1[4][3'd7 - w_spr_dx4[2:0]], r_spr_pat0[4][3'd7 - w_spr_dx4[2:0]]};
+    wire [3:0] w_spr_cidx5 = {r_spr_pat3[5][3'd7 - w_spr_dx5[2:0]], r_spr_pat2[5][3'd7 - w_spr_dx5[2:0]], r_spr_pat1[5][3'd7 - w_spr_dx5[2:0]], r_spr_pat0[5][3'd7 - w_spr_dx5[2:0]]};
+    wire [3:0] w_spr_cidx6 = {r_spr_pat3[6][3'd7 - w_spr_dx6[2:0]], r_spr_pat2[6][3'd7 - w_spr_dx6[2:0]], r_spr_pat1[6][3'd7 - w_spr_dx6[2:0]], r_spr_pat0[6][3'd7 - w_spr_dx6[2:0]]};
+    wire [3:0] w_spr_cidx7 = {r_spr_pat3[7][3'd7 - w_spr_dx7[2:0]], r_spr_pat2[7][3'd7 - w_spr_dx7[2:0]], r_spr_pat1[7][3'd7 - w_spr_dx7[2:0]], r_spr_pat0[7][3'd7 - w_spr_dx7[2:0]]};
     assign w_spr_pix[0] = w_in_x[0] && (w_spr_cidx0 != 4'h0);
     assign w_spr_pix[1] = w_in_x[1] && (w_spr_cidx1 != 4'h0);
-    assign w_spr_pix[2] = 1'b0;
-    assign w_spr_pix[3] = 1'b0;
-    assign w_spr_pix[4] = 1'b0;
-    assign w_spr_pix[5] = 1'b0;
-    assign w_spr_pix[6] = 1'b0;
-    assign w_spr_pix[7] = 1'b0;
+    assign w_spr_pix[2] = w_in_x[2] && (w_spr_cidx2 != 4'h0);
+    assign w_spr_pix[3] = w_in_x[3] && (w_spr_cidx3 != 4'h0);
+    assign w_spr_pix[4] = w_in_x[4] && (w_spr_cidx4 != 4'h0);
+    assign w_spr_pix[5] = w_in_x[5] && (w_spr_cidx5 != 4'h0);
+    assign w_spr_pix[6] = w_in_x[6] && (w_spr_cidx6 != 4'h0);
+    assign w_spr_pix[7] = w_in_x[7] && (w_spr_cidx7 != 4'h0);
 
     assign w_spr_cand = |w_spr_pix;
     assign w_spr_sel  = w_spr_pix[0] ? 3'd0 :
@@ -454,7 +480,13 @@ module sms_vdp_render
                                    {3'b000, w_spr_pix[6]} + {3'b000, w_spr_pix[7]};
 
     assign w_spr_cidx = (w_spr_sel == 3'd0) ? w_spr_cidx0 :
-                        w_spr_cidx1;
+                        (w_spr_sel == 3'd1) ? w_spr_cidx1 :
+                        (w_spr_sel == 3'd2) ? w_spr_cidx2 :
+                        (w_spr_sel == 3'd3) ? w_spr_cidx3 :
+                        (w_spr_sel == 3'd4) ? w_spr_cidx4 :
+                        (w_spr_sel == 3'd5) ? w_spr_cidx5 :
+                        (w_spr_sel == 3'd6) ? w_spr_cidx6 :
+                        w_spr_cidx7;
 
     // Sprites use upper 16 CRAM entries (cram[16..31])
     wire [4:0]  w_spr_cram  = {1'b1, w_spr_cidx};
@@ -481,9 +513,9 @@ module sms_vdp_render
     wire [4:0]  w_final_cram  = (w_spr_hit) ? w_spr_cram : w_bg_cram;
 
     // CRAM format: 0bxxBBGGRR -> 1-bit per channel (OR of 2-bit field)
-    wire w_r_px = w_cram_pix_rdata[5] | w_cram_pix_rdata[4];
+    wire w_r_px = w_cram_pix_rdata[1] | w_cram_pix_rdata[0];
     wire w_g_px = w_cram_pix_rdata[3] | w_cram_pix_rdata[2];
-    wire w_b_px = w_cram_pix_rdata[1] | w_cram_pix_rdata[0];
+    wire w_b_px = w_cram_pix_rdata[5] | w_cram_pix_rdata[4];
 
     assign o_r = w_in_sms ? w_r_px : 1'b0;
     assign o_g = w_in_sms ? w_g_px : 1'b0;
@@ -594,42 +626,47 @@ module sms_vdp_render
             r_spr_pat3[6] <= 8'h00;
             r_spr_pat3[7] <= 8'h00;
         end else if (w_in_sms || w_preload_sprite_line) begin
-            case (r_vram_fetch_sel)
-                6'd0: r_nt_lo <= w_vram_render_rdata;
-                6'd1: begin
-                    r_bg_tile_num <= {w_vram_render_rdata[0], r_nt_lo};
-                    r_bg_px <= w_vram_render_rdata[1] ? (3'd7 - w_bit_x) : w_bit_x;
-                    r_bg_py <= w_vram_render_rdata[2] ? (3'd7 - w_bit_y) : w_bit_y;
-                    r_bg_pal <= w_vram_render_rdata[3];
-                end
-                6'd2: r_bg_pat0 <= w_vram_render_rdata;
-                6'd3: r_bg_pat1 <= w_vram_render_rdata;
-                6'd4: r_bg_pat2 <= w_vram_render_rdata;
-                6'd5: r_bg_pat3 <= w_vram_render_rdata;
-                6'd32: r_spr_pat0[0] <= w_vram_render_rdata;
-                6'd33: r_spr_pat1[0] <= w_vram_render_rdata;
-                6'd34: r_spr_pat2[0] <= w_vram_render_rdata;
-                6'd35: r_spr_pat3[0] <= w_vram_render_rdata;
-                6'd36: r_spr_pat0[1] <= w_vram_render_rdata;
-                6'd37: r_spr_pat1[1] <= w_vram_render_rdata;
-                6'd38: r_spr_pat2[1] <= w_vram_render_rdata;
-                6'd39: r_spr_pat3[1] <= w_vram_render_rdata;
-                default: begin
-                end
-            endcase
+            if ((r_vram_fetch_sel >= 6'd32) && (r_vram_fetch_sel <= 6'd63)) begin
+                case (r_vram_fetch_sel[1:0])
+                    2'd0: r_spr_pat0[r_vram_fetch_sel[4:2]] <= w_vram_render_rdata;
+                    2'd1: r_spr_pat1[r_vram_fetch_sel[4:2]] <= w_vram_render_rdata;
+                    2'd2: r_spr_pat2[r_vram_fetch_sel[4:2]] <= w_vram_render_rdata;
+                    default: r_spr_pat3[r_vram_fetch_sel[4:2]] <= w_vram_render_rdata;
+                endcase
+            end else begin
+                case (r_vram_fetch_sel)
+                    6'd0: r_nt_lo <= w_vram_render_rdata;
+                    6'd1: begin
+                        r_bg_tile_num <= {w_vram_render_rdata[0], r_nt_lo};
+                        r_bg_px <= w_vram_render_rdata[1] ? (3'd7 - w_bit_x) : w_bit_x;
+                        r_bg_py <= w_vram_render_rdata[2] ? (3'd7 - w_bit_y) : w_bit_y;
+                        r_bg_pal <= w_vram_render_rdata[3];
+                    end
+                    6'd2: r_bg_pat0 <= w_vram_render_rdata;
+                    6'd3: r_bg_pat1 <= w_vram_render_rdata;
+                    6'd4: r_bg_pat2 <= w_vram_render_rdata;
+                    6'd5: r_bg_pat3 <= w_vram_render_rdata;
+                    default: begin
+                    end
+                endcase
+            end
 
             r_vram_fetch_sel <= w_vram_fetch_sel_req;
         end
     end : NT_FETCH
 
     always_ff @(posedge i_clk, negedge i_rstn) begin : SPRITE_CACHE
+        integer active_count;
+        integer cache_idx;
+        logic scan_stop;
+        logic sprite_active;
         if (!i_rstn) begin
             for (si = 0; si < 64; si++) begin
                 r_sat_y_shadow[si] <= 8'hD0;
-            end
-            for (si = 0; si < 8; si++) begin
                 r_sat_x_shadow[si] <= 8'h00;
                 r_sat_n_shadow[si] <= 8'h00;
+            end
+            for (si = 0; si < 8; si++) begin
                 r_spr_x[si] <= 8'h00;
                 r_spr_tile[si] <= 8'h00;
                 r_spr_row[si] <= 8'h00;
@@ -639,28 +676,53 @@ module sms_vdp_render
             r_sprite_ovr <= 1'b0;
         end
         else begin
-            r_sprite_ovr <= 1'b0;
+            if (i_status_clr)
+                r_sprite_ovr <= 1'b0;
 
             if (i_vram_wr) begin
                 if ((i_vram_addr >= w_sat_base) && (i_vram_addr < (w_sat_base + 14'd64))) begin
                     r_sat_y_shadow[(i_vram_addr - w_sat_base) & 14'h003F] <= i_vram_wdata;
                 end
-                if ((i_vram_addr >= w_sat_xn_base) && (i_vram_addr < (w_sat_xn_base + 14'd16))) begin
+                if ((i_vram_addr >= w_sat_xn_base) && (i_vram_addr < (w_sat_xn_base + 14'd128))) begin
                     if (((i_vram_addr - w_sat_xn_base) & 14'd1) == 14'd0)
-                        r_sat_x_shadow[((i_vram_addr - w_sat_xn_base) >> 1) & 14'h0007] <= i_vram_wdata;
+                        r_sat_x_shadow[((i_vram_addr - w_sat_xn_base) >> 1) & 14'h003F] <= i_vram_wdata;
                     else
-                        r_sat_n_shadow[((i_vram_addr - w_sat_xn_base) >> 1) & 14'h0007] <= i_vram_wdata;
+                        r_sat_n_shadow[((i_vram_addr - w_sat_xn_base) >> 1) & 14'h003F] <= i_vram_wdata;
                 end
             end
 
             r_prev_sms_y <= w_sms_y;
             if (w_new_sms_line) begin
+                active_count = 0;
+                cache_idx = 0;
+                scan_stop = 1'b0;
                 for (si = 0; si < 8; si = si + 1) begin
-                    r_spr_x[si] <= r_sat_x_shadow[si];
-                    r_spr_tile[si] <= r_sat_n_shadow[si];
-                    r_spr_row[si] <= w_sms_y - r_sat_y_shadow[si] - 8'd1;
-                    r_spr_valid[si] <= f_act(r_sat_y_shadow[si], w_sms_y, w_spr_h);
+                    r_spr_x[si] <= 8'h00;
+                    r_spr_tile[si] <= 8'h00;
+                    r_spr_row[si] <= 8'h00;
+                    r_spr_valid[si] <= 1'b0;
                 end
+                for (si = 0; si < 64; si = si + 1) begin
+                    if (!scan_stop) begin
+                        if (r_sat_y_shadow[si] == 8'hD0) begin
+                            scan_stop = 1'b1;
+                        end else begin
+                            sprite_active = f_act(r_sat_y_shadow[si], w_sms_y, w_spr_h);
+                            if (sprite_active) begin
+                                active_count = active_count + 1;
+                                if (cache_idx < 8) begin
+                                    r_spr_x[cache_idx] <= r_sat_x_shadow[si];
+                                    r_spr_tile[cache_idx] <= r_sat_n_shadow[si];
+                                    r_spr_row[cache_idx] <= w_sms_y - r_sat_y_shadow[si] - 8'd1;
+                                    r_spr_valid[cache_idx] <= 1'b1;
+                                    cache_idx = cache_idx + 1;
+                                end
+                            end
+                        end
+                    end
+                end
+                if (active_count > 8)
+                    r_sprite_ovr <= 1'b1;
             end
         end
     end : SPRITE_CACHE

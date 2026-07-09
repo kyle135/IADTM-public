@@ -115,6 +115,7 @@ module sms_vdp_regs
     logic        r_status_vblank;              // Status: vblank flag
     logic        r_status_ovr;                 // Status: sprite overflow
     logic        r_status_col;                 // Status: sprite collision
+    logic [7:0]  r_last_ctrl_status_read;      // Debug/test: latched status byte returned on last ctrl read
 
     logic        r_int_pending;                // Interrupt pending
     logic        r_vsync_prev;                 // Previous vsync level
@@ -251,6 +252,7 @@ module sms_vdp_regs
             r_status_vblank <= 1'b0;
             r_status_ovr    <= 1'b0;
             r_status_col    <= 1'b0;
+            r_last_ctrl_status_read <= 8'h00;
             r_int_pending   <= 1'b0;
             r_vsync_prev    <= 1'b0;
             r_ctrl_wr_prev  <= 1'b0;
@@ -275,6 +277,7 @@ module sms_vdp_regs
 
             // Status + interrupt clear on ctrl port read
             if (i_vdp_ctrl_rd) begin
+                r_last_ctrl_status_read <= {r_status_vblank, r_status_ovr, r_status_col, 5'b0};
                 r_status_vblank <= 1'b0;
                 r_status_ovr    <= 1'b0;
                 r_status_col    <= 1'b0;

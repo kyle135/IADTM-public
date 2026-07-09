@@ -204,39 +204,48 @@ Exact port aliases for SMS variants should be parameterized once software tests 
 - Validate scroll, priority, and sprite edge cases against software and test ROMs.
 - Confirm line interrupt timing and status side effects against hardware-visible expectations.
 
-## Known Issue: Ball Demo Renders Black
+## Ball Demo Verification Status
 
-### Symptom
+The `ball_bounce` ROM path is now validated end-to-end in simulation with
+visible motion and targeted sprite-status correctness checks.
 
-- The local `ball_bounce` ROM executes and performs VDP setup writes, but captured
-	frames remain fully black and no ball is visible.
+### Coverage summary
 
-### What was confirmed
+- Sprite visibility and motion checks pass with frame capture enabled.
+- SAT high-slot rendering has dedicated proofs (active sprites in slots 6/7 and
+	12/13).
+- Sprite overflow status is sticky and verified.
+- Sprite collision status is sticky and clear-on-read behavior is verified.
+- Aggregate regression target includes BG and sprite-oriented checks.
 
-- ROM fetch and CPU progression are active in simulation.
-- VDP register writes complete (`r0/r1/r2/r5/r6/r7`).
-- CRAM writes complete (`0x00`, `0x11`).
-- VRAM writes for pattern/name/SAT regions are observed (`0x0000`, `0x0020`,
-	`0x0800`, `0x0100`, `0x0180`).
+### Main verification targets
 
-### Root cause fixed during debug
+Run from `iadtm_fpga/altera/cyclone_iv_ep4ce6_sms`:
 
-- A startup control-flow bug in `ball_bounce` was found: with `--no-std-crt0`,
-	the stack pointer was not initialized before `call/ret` helper usage.
-- `_start` now initializes `SP` in WRAM (`ld sp, #0xDFF0`) before jumping to
-	`_main`.
+```bash
+make verilator_check_bg
+make verilator_check_sprite
+make verilator_check_sprite_slot67
+make verilator_check_sprite_slot1213
+make verilator_check_sprite_ovr
+make verilator_check_sprite_col
+make verilator_check_sprite_ovr_read
+make verilator_check_all
+```
 
-### Current status
+### Ball demo artifacts
 
-- CPU/VDP setup traffic now reaches expected addresses, but final pixels are
-	still black.
-- This points to remaining work in the VDP render path (VRAM/CRAM fetch,
-	palette selection, or final pixel gating) rather than ROM control flow.
+- Captured sprite frames are written to `sw/out/check_sprite/`.
+- A smooth looping GIF can be produced from captured frames (current checked-in
+	flow writes `sw/out/check_sprite/ball_bounce_smooth.gif`).
 
-### Recommended next debug hop
+### Notes on motion cadence
 
-- Instrument `sms_vdp_render.sv` to trace per-pixel `w_bg_cidx`, `w_spr_cidx`,
-	`w_final_cram`, and `w_cram_pix_rdata` for a small scanline window.
+- The sprite demo build is configured for fast update cadence (`FRAME_HOLD_TICKS=1u`)
+	to avoid visible jumpiness in capture output.
+- Status-semantic ROM variants retain their dedicated compile-time knobs
+	(`SPRITE_ACTIVE_COUNT`, `SPRITE_OVERLAP_MODE`, `STATUS_READ_*`) so targeted
+	assertions remain deterministic.
 
 ## Bring-Up Phases and Deliverables
 

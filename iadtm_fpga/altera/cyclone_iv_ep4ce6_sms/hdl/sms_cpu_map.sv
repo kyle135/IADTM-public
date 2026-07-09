@@ -89,10 +89,14 @@ module sms_cpu_map
     logic [7:0] r_mapper_slot1;
     logic [7:0] r_mapper_slot2;
     logic       r_vdp_data_wr;
+    logic       r_vdp_data_rd;
     logic       r_vdp_ctrl_wr;
+    logic       r_vdp_ctrl_rd;
     logic [7:0]  r_vdp_wdata;
     logic       r_psg_wr;
     logic [7:0]  r_psg_wdata;
+    logic       r_io_wr_prev;
+    logic       r_io_rd_prev;
 
 // synthesis translate_off
     string      r_rom_hex_path;
@@ -106,6 +110,8 @@ module sms_cpu_map
     wire [7:0]  w_io_port;
     wire        w_wram_sel;
     wire [12:0] w_wram_addr;
+    wire        w_io_wr_pulse;
+    wire        w_io_rd_pulse;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -126,6 +132,8 @@ module sms_cpu_map
     assign w_io_port   = i_cpu_addr[7:0];
     assign w_wram_sel  = (i_cpu_addr >= 16'hC000) && (i_cpu_addr <= 16'hFFF7);
     assign w_wram_addr = i_cpu_addr[12:0];
+    assign w_io_wr_pulse = w_io_wr & ~r_io_wr_prev;
+    assign w_io_rd_pulse = w_io_rd & ~r_io_rd_prev;
 
     // Peripheral decode summary
     // =========================
@@ -135,9 +143,9 @@ module sms_cpu_map
     //   w_io_port == 7F --> PSG write pulse
 
     assign o_vdp_data_wr = r_vdp_data_wr;
-    assign o_vdp_data_rd = w_io_rd && (w_io_port == 8'hBE);
+    assign o_vdp_data_rd = r_vdp_data_rd;
     assign o_vdp_ctrl_wr = r_vdp_ctrl_wr;
-    assign o_vdp_ctrl_rd = w_io_rd && (w_io_port == 8'hBF);
+    assign o_vdp_ctrl_rd = r_vdp_ctrl_rd;
     assign o_vdp_wdata   = r_vdp_wdata;
 
     assign o_psg_wr    = r_psg_wr;
@@ -256,20 +264,38 @@ module sms_cpu_map
             r_mapper_slot1    <= 8'h01;
             r_mapper_slot2    <= 8'h02;
             r_vdp_data_wr     <= 1'b0;
+            r_vdp_data_rd     <= 1'b0;
             r_vdp_ctrl_wr     <= 1'b0;
+            r_vdp_ctrl_rd     <= 1'b0;
             r_vdp_wdata       <= 8'h00;
             r_psg_wr          <= 1'b0;
             r_psg_wdata       <= 8'h00;
+            r_io_wr_prev      <= 1'b0;
+            r_io_rd_prev      <= 1'b0;
         end
         else begin
             // Registered read supports RAM inference in Quartus.
             r_wram_rdata <= r_wram[w_wram_addr];
 
             r_vdp_data_wr <= 1'b0;
+            r_vdp_data_rd <= 1'b0;
             r_vdp_ctrl_wr <= 1'b0;
+            r_vdp_ctrl_rd <= 1'b0;
             r_psg_wr      <= 1'b0;
 
-            if (w_io_wr) begin
+            r_io_wr_prev  <= w_io_wr;
+            r_io_rd_prev  <= w_io_rd;
+
+            if (w_io_rd_pulse) begin
+                unique case (w_io_port)
+                    8'hBE: r_vdp_data_rd <= 1'b1;
+                    8'hBF: r_vdp_ctrl_rd <= 1'b1;
+                    default: begin
+                    end
+                endcase
+            end
+
+            if (w_io_wr_pulse) begin
                 unique case (w_io_port)
                     8'hBE: begin
                         r_vdp_data_wr <= 1'b1;

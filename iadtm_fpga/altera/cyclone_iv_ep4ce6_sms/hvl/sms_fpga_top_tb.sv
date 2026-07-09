@@ -38,6 +38,21 @@ module sms_fpga_top_tb;
         integer      max_frames;
         integer      frame_cnt;
         integer      px_written;
+        integer      nonblack_px;
+        integer      check_after_frame;
+        integer      min_motion_px;
+        bit          check_enable;
+        integer      first_nonblack_frame;
+        integer      last_nonblack_frame;
+        real         sum_x;
+        real         sum_y;
+        real         first_cx;
+        real         first_cy;
+        real         last_cx;
+        real         last_cy;
+        real         dx;
+        real         dy;
+        real         dist2;
         string       frame_dir;
         string       fname;
         logic        prev_vsync;
@@ -46,11 +61,25 @@ module sms_fpga_top_tb;
         void'($value$plusargs("cap_frames=%0d", max_frames));
         frame_dir  = "sw/out";
         void'($value$plusargs("frame_dir=%s", frame_dir));
+        check_enable = $test$plusargs("check_frames");
+        check_after_frame = 6;
+        min_motion_px = 2;
+        void'($value$plusargs("check_after_frame=%0d", check_after_frame));
+        void'($value$plusargs("min_motion_px=%0d", min_motion_px));
 
         if (max_frames > 0) begin
             fd         = 0;
             frame_cnt  = 0;
             px_written = 0;
+            nonblack_px = 0;
+            sum_x = 0.0;
+            sum_y = 0.0;
+            first_nonblack_frame = -1;
+            last_nonblack_frame = -1;
+            first_cx = 0.0;
+            first_cy = 0.0;
+            last_cx = 0.0;
+            last_cy = 0.0;
             prev_vsync = 1'b1;
 
             @(posedge rstn);
@@ -66,12 +95,20 @@ module sms_fpga_top_tb;
                     if (fd == 0) $fatal(1, "FRAME_CAPTURE: cannot open %0s", fname);
                     $fwrite(fd, "P3\n640 480\n255\n");
                     px_written = 0;
+                    nonblack_px = 0;
+                    sum_x = 0.0;
+                    sum_y = 0.0;
                 end
 
                 // Active pixel: write R G B to PPM
                 if (dut.w_active_video === 1'b1 && fd != 0) begin
-                        $fwrite(fd, "%0d %0d %0d ", vga_r, vga_g, vga_b);
+                    $fwrite(fd, "%0d %0d %0d ", vga_r, vga_g, vga_b);
                     px_written = px_written + 1;
+                    if ((vga_r != 8'h00) || (vga_g != 8'h00) || (vga_b != 8'h00)) begin
+                        nonblack_px = nonblack_px + 1;
+                        sum_x = sum_x + real'(dut.w_h_count);
+                        sum_y = sum_y + real'(dut.w_v_count);
+                    end
                     if (px_written % 640 == 0) $fwrite(fd, "\n");
                 end
 
@@ -79,7 +116,17 @@ module sms_fpga_top_tb;
                 if (vga_vsync === 1'b0 && prev_vsync === 1'b1 && fd != 0) begin
                     $fclose(fd);
                     fd = 0;
-                    $display("INFO: wrote %s (%0d px)", fname, px_written);
+                    if (nonblack_px > 0) begin
+                        last_nonblack_frame = frame_cnt;
+                        last_cx = sum_x / real'(nonblack_px);
+                        last_cy = sum_y / real'(nonblack_px);
+                        if (first_nonblack_frame < 0) begin
+                            first_nonblack_frame = frame_cnt;
+                            first_cx = last_cx;
+                            first_cy = last_cy;
+                        end
+                    end
+                    $display("INFO: wrote %s (%0d px, nonblack=%0d)", fname, px_written, nonblack_px);
                     frame_cnt = frame_cnt + 1;
                     if (frame_cnt >= max_frames) break;
                 end
@@ -88,6 +135,30 @@ module sms_fpga_top_tb;
             end
 
             $display("INFO: FRAME_CAPTURE done (%0d frames)", frame_cnt);
+            if (check_enable) begin
+                if ((first_nonblack_frame < 0) || (first_nonblack_frame < check_after_frame)) begin
+                    $fatal(1, "FAIL: No visible non-black content found at/after frame %0d", check_after_frame);
+                end
+
+                if (last_nonblack_frame <= first_nonblack_frame) begin
+                    $fatal(1, "FAIL: Non-black content found but no later frame available for motion check");
+                end
+
+                dx = last_cx - first_cx;
+                dy = last_cy - first_cy;
+                dist2 = (dx * dx) + (dy * dy);
+                if (dist2 < real'(min_motion_px * min_motion_px)) begin
+                    $fatal(1,
+                           "FAIL: Visible content does not move enough (dist2=%0f, threshold=%0d^2)",
+                           dist2,
+                           min_motion_px);
+                end
+
+                $display("PASS: Frame checker first_nonblack=%0d last_nonblack=%0d motion_dist2=%0f",
+                         first_nonblack_frame,
+                         last_nonblack_frame,
+                         dist2);
+            end
             g_frames_done = 1'b1;
             $finish;
         end
@@ -114,6 +185,26 @@ module sms_fpga_top_tb;
         int sim_cycles;
         bit seen_fetch_0000;
         bit seen_fetch_0001;
+        bit expect_render_ovr;
+        bit expect_status_ovr;
+        bit expect_status_col;
+        bit expect_status_col_clear;
+        bit expect_status_read;
+        bit expect_status_read_value;
+        bit expect_status_bus_value;
+        bit seen_render_ovr;
+        bit seen_status_ovr;
+        bit seen_status_col;
+        bit seen_status_col_read;
+        bit seen_status_col_cleared;
+        bit seen_any_status_read;
+        bit seen_status_read_value_match;
+        bit seen_status_bus_value_match;
+        int expect_status_read_mask;
+        int expect_status_read_value_bits;
+        int expect_status_bus_mask;
+        int expect_status_bus_value_bits;
+        int last_status_read_value;
         bit prev_hsync;
         bit prev_vsync;
         int hsync_edges;
@@ -124,6 +215,26 @@ module sms_fpga_top_tb;
         ckey     = 4'hF;
         seen_fetch_0000 = 1'b0;
         seen_fetch_0001 = 1'b0;
+        expect_render_ovr = 1'b0;
+        expect_status_ovr = 1'b0;
+        expect_status_col = 1'b0;
+        expect_status_col_clear = 1'b0;
+        expect_status_read = 1'b0;
+        expect_status_read_value = 1'b0;
+        expect_status_bus_value = 1'b0;
+        seen_render_ovr = 1'b0;
+        seen_status_ovr = 1'b0;
+        seen_status_col = 1'b0;
+        seen_status_col_read = 1'b0;
+        seen_status_col_cleared = 1'b0;
+        seen_any_status_read = 1'b0;
+        seen_status_read_value_match = 1'b0;
+        seen_status_bus_value_match = 1'b0;
+        expect_status_read_mask = 0;
+        expect_status_read_value_bits = 0;
+        expect_status_bus_mask = 0;
+        expect_status_bus_value_bits = 0;
+        last_status_read_value = 0;
         prev_hsync = 1'b0;
         prev_vsync = 1'b0;
         hsync_edges = 0;
@@ -131,6 +242,17 @@ module sms_fpga_top_tb;
 
         sim_cycles = 600000;
         void'($value$plusargs("sim_cycles=%d", sim_cycles));
+        expect_render_ovr = $test$plusargs("expect_render_ovr");
+        expect_status_ovr = $test$plusargs("expect_status_ovr");
+        expect_status_col = $test$plusargs("expect_status_col");
+        expect_status_col_clear = $test$plusargs("expect_status_col_clear");
+        expect_status_read = $test$plusargs("expect_status_read");
+        expect_status_read_value = $value$plusargs("expect_status_read_mask=%d", expect_status_read_mask);
+        if (!$value$plusargs("expect_status_read_value=%d", expect_status_read_value_bits))
+            expect_status_read_value = 1'b0;
+        expect_status_bus_value = $value$plusargs("expect_status_bus_mask=%d", expect_status_bus_mask);
+        if (!$value$plusargs("expect_status_bus_value=%d", expect_status_bus_value_bits))
+            expect_status_bus_value = 1'b0;
 
         repeat (20) @(posedge clk);
         rstn = 1'b1;
@@ -159,6 +281,26 @@ module sms_fpga_top_tb;
                     seen_fetch_0001 = 1'b1;
             end
 
+            if (dut.w_sprite_ovr == 1'b1)
+                seen_render_ovr = 1'b1;
+            if (dut.u_sms_vdp_regs.r_status_ovr == 1'b1)
+                seen_status_ovr = 1'b1;
+            if (dut.u_sms_vdp_regs.r_status_col == 1'b1)
+                seen_status_col = 1'b1;
+            if (((dut.w_vdp_ctrl_rdata & expect_status_bus_mask[7:0]) == expect_status_bus_value_bits[7:0]))
+                seen_status_bus_value_match = 1'b1;
+            if (dut.w_vdp_ctrl_rd == 1'b1) begin
+                seen_any_status_read = 1'b1;
+                seen_status_col_read = 1'b1;
+                last_status_read_value = dut.u_sms_vdp_regs.r_last_ctrl_status_read;
+            end
+            if (seen_any_status_read && ((dut.u_sms_vdp_regs.r_last_ctrl_status_read & expect_status_read_mask[7:0]) == expect_status_read_value_bits[7:0]))
+                seen_status_read_value_match = 1'b1;
+            if (seen_any_status_read)
+                last_status_read_value = dut.u_sms_vdp_regs.r_last_ctrl_status_read;
+            if (seen_status_col_read && (dut.u_sms_vdp_regs.r_status_col == 1'b0))
+                seen_status_col_cleared = 1'b1;
+
         end
 
         if (!(seen_fetch_0000 && seen_fetch_0001)) begin
@@ -168,6 +310,37 @@ module sms_fpga_top_tb;
         $display("INFO: sim_cycles=%0d hsync_edges=%0d vsync_edges=%0d", sim_cycles, hsync_edges, vsync_edges);
         if ((hsync_edges == 0) || (vsync_edges == 0)) begin
             $fatal(1, "FAIL: Video outputs did not toggle as expected.");
+        end
+        if (expect_render_ovr && !seen_render_ovr) begin
+            $fatal(1, "FAIL: Expected renderer sprite overflow pulse was never observed.");
+        end
+        if (expect_status_ovr && !seen_status_ovr) begin
+            $fatal(1, "FAIL: Expected sprite overflow status bit was never observed.");
+        end
+        if (expect_status_col && !seen_status_col) begin
+            $fatal(1, "FAIL: Expected sprite collision status bit was never observed.");
+        end
+        if (expect_status_col_clear && !seen_status_col_read) begin
+            $fatal(1, "FAIL: Expected ctrl-port status read after collision was never observed.");
+        end
+        if (expect_status_col_clear && !seen_status_col_cleared) begin
+            $fatal(1, "FAIL: Expected sprite collision status bit to clear after ctrl-port read.");
+        end
+        if (expect_status_read && !seen_any_status_read) begin
+            $fatal(1, "FAIL: Expected ctrl-port status read was never observed.");
+        end
+        if (expect_status_read_value && !seen_status_read_value_match) begin
+            $fatal(1,
+                   "FAIL: Expected ctrl-port status read masked by 0x%02x to equal 0x%02x (last=0x%02x).",
+                   expect_status_read_mask[7:0],
+                   expect_status_read_value_bits[7:0],
+                   last_status_read_value[7:0]);
+        end
+        if (expect_status_bus_value && !seen_status_bus_value_match) begin
+            $fatal(1,
+                   "FAIL: Expected live ctrl-port status byte masked by 0x%02x to equal 0x%02x.",
+                   expect_status_bus_mask[7:0],
+                   expect_status_bus_value_bits[7:0]);
         end
 
         $display("PASS: ROM fetch observed and video outputs toggled.");
