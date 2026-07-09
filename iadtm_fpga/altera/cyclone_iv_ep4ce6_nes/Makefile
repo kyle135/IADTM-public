@@ -81,7 +81,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 .PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_bounce nes_bounce_video nes_level_a nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video
+	nes_build nes_from_src nes_hello nes_bounce nes_bounce_video nes_level_a nes_level_b nes_ppu_regs_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video
 
 all: quartus_all
 
@@ -186,6 +186,16 @@ nes_level_a:
 	$(MAKE) nes_sim_smoke
 	$(MAKE) nes_sim_video
 	$(MAKE) nes_bounce_video
+
+nes_ppu_regs_check:
+	verilator -sv --timing -Wno-fatal --top-module nes_ppu_regs_tb -Ihdl --binary \
+		hdl/nes_ppu_regs.sv \
+		hvl/nes_ppu_regs_tb.sv
+	./obj_dir/Vnes_ppu_regs_tb
+
+nes_level_b:
+	$(MAKE) nes_level_a
+	$(MAKE) nes_ppu_regs_check
 
 nes_rom:
 	@if [[ -z "$(NES_ROM)" ]]; then \
@@ -343,6 +353,8 @@ help:
 	  '  make nes_bounce       - build sw/nes_examples/bounce_ball.s and generate hdl/nes_prg_rom_data.svh' \
 	  '  make nes_bounce_video - run nes_sim_video using the bounce_ball demo ROM' \
 	  '  make nes_level_a      - run Level A gate: smoke + color video + bounce video' \
+	  '  make nes_ppu_regs_check - run directed unit checks for $2000-$2007 register semantics' \
+	  '  make nes_level_b      - run Level A plus directed PPU register behavior checks' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \
 	  '  make nes_sim_smoke    - deterministic smoke ROM: reset vector + PC progress + RAM write checks' \

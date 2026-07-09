@@ -201,6 +201,21 @@ Run the full Level A gate (smoke + color video + bounce video):
 make nes_level_a
 ```
 
+Run the Level B gate (Level A + directed PPU register semantics):
+
+```bash
+make nes_level_b
+```
+
+The directed PPU register check validates staged CPU-visible behavior for
+`$2000-$2007` including control/mask writes, scroll/address latch sequencing,
+PPUSTATUS vblank clear semantics, PPUDATA buffered reads, palette reads, and
+NMI enable behavior:
+
+```bash
+make nes_ppu_regs_check
+```
+
 ### Run video simulation
 
 Simulate the color_tiles demo ROM with VGA frame capture (default: 6M board clocks):
@@ -272,6 +287,8 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_sim_smoke` | Run deterministic smoke ROM with reset-vector/PC-progress/write checks |
 | `make nes_sim_video` | Run simulation with VGA frame capture to PNG |
 | `make nes_level_a` | Run Level A gate: smoke + color video + bounce video |
+| `make nes_ppu_regs_check` | Run directed unit checks for `$2000-$2007` register semantics |
+| `make nes_level_b` | Run Level B gate: Level A + directed PPU register checks |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
 
 ## Open Items for Production-Accurate FPGA
