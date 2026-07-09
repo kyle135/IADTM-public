@@ -41,6 +41,16 @@ def patch_cpu_map(src: Path, out: Path, flat_rom_svh: Path) -> None:
     out.write_text(text, encoding="utf-8")
 
 
+def patch_prg_rom(src: Path, out: Path, flat_rom_svh: Path) -> None:
+    text = src.read_text(encoding="utf-8")
+    text = text.replace('`include "nes_prg_rom_data.svh"\n', "")
+    text = text.replace(
+        "                `NES_PRG_ROM_CASE_ITEMS\n",
+        f'                `include "{flat_rom_svh.as_posix()}"\n',
+    )
+    out.write_text(text, encoding="utf-8")
+
+
 def patch_ppu_regs(src: Path, out: Path) -> None:
     text = src.read_text(encoding="utf-8")
     old = (
@@ -61,9 +71,13 @@ def patch_ppu_regs(src: Path, out: Path) -> None:
         "                r_ppu_inc_pending <= 1'b0;\n"
         "            end\n"
     )
-    if old not in text:
-        raise RuntimeError("Expected PPUDATA increment block not found in nes_ppu_regs.sv")
-    out.write_text(text.replace(old, new), encoding="utf-8")
+    # Older RTL revisions require this transform for Verilator compatibility.
+    # Newer revisions already use a precomputed next-address signal and should
+    # pass through unchanged.
+    if old in text:
+        out.write_text(text.replace(old, new), encoding="utf-8")
+    else:
+        out.write_text(text, encoding="utf-8")
 
 
 def patch_vga_bg(src: Path, out: Path) -> None:
@@ -90,6 +104,7 @@ def main() -> int:
     flatten_rom_macro(rom_svh, flat_rom)
 
     patch_cpu_map(src_root / "hdl/nes_cpu_map.sv", workdir / "nes_cpu_map.sv", flat_rom)
+    patch_prg_rom(src_root / "hdl/nes_prg_rom.sv", workdir / "nes_prg_rom.sv", flat_rom)
     patch_ppu_regs(src_root / "hdl/nes_ppu_regs.sv", workdir / "nes_ppu_regs.sv")
     patch_vga_bg(src_root / "hdl/nes_vga_bg_test.sv", workdir / "nes_vga_bg_test.sv")
 

@@ -23,9 +23,9 @@ module nes_vga_bg_test (
     output logic [7:0] o_ppu_data_underlay,
     output wire        o_hsync,
     output wire        o_vsync,
-    output wire        o_r,
-    output wire        o_g,
-    output wire        o_b,
+    output wire [7:0]  o_r,
+    output wire [7:0]  o_g,
+    output wire [7:0]  o_b,
     output wire        o_ppu_vblank
 );
 
@@ -72,8 +72,11 @@ module nes_vga_bg_test (
     wire [2:0] w_band_sel;
     wire [2:0] w_tile_mix;
     wire [4:0] w_pal_addr;
-    wire [7:0] w_pal_data;
-    wire [2:0] w_rgb;
+    wire [7:0]  w_pal_data;
+    wire [23:0] w_rgb24;
+    wire [7:0]  w_r8;
+    wire [7:0]  w_g8;
+    wire [7:0]  w_b8;
 
     function automatic [4:0] f_pal_addr;
         input [4:0] i_raw;
@@ -84,6 +87,79 @@ module nes_vga_bg_test (
                 5'h18: f_pal_addr = 5'h08;
                 5'h1C: f_pal_addr = 5'h0C;
                 default: f_pal_addr = i_raw;
+            endcase
+        end
+    endfunction
+
+    // Approximate NES 2C02 palette (64 entries) as 24-bit RGB.
+    function automatic [23:0] f_nes_rgb;
+        input [5:0] i_idx;
+        begin
+            case (i_idx)
+                6'h00: f_nes_rgb = 24'h757575;
+                6'h01: f_nes_rgb = 24'h271B8F;
+                6'h02: f_nes_rgb = 24'h0000AB;
+                6'h03: f_nes_rgb = 24'h47009F;
+                6'h04: f_nes_rgb = 24'h8F0077;
+                6'h05: f_nes_rgb = 24'hAB0013;
+                6'h06: f_nes_rgb = 24'hA70000;
+                6'h07: f_nes_rgb = 24'h7F0B00;
+                6'h08: f_nes_rgb = 24'h432F00;
+                6'h09: f_nes_rgb = 24'h004700;
+                6'h0A: f_nes_rgb = 24'h005100;
+                6'h0B: f_nes_rgb = 24'h003F17;
+                6'h0C: f_nes_rgb = 24'h1B3F5F;
+                6'h0D: f_nes_rgb = 24'h000000;
+                6'h0E: f_nes_rgb = 24'h000000;
+                6'h0F: f_nes_rgb = 24'h000000;
+                6'h10: f_nes_rgb = 24'hBCBCBC;
+                6'h11: f_nes_rgb = 24'h0073EF;
+                6'h12: f_nes_rgb = 24'h233BEF;
+                6'h13: f_nes_rgb = 24'h8300F3;
+                6'h14: f_nes_rgb = 24'hBF00BF;
+                6'h15: f_nes_rgb = 24'hE7005B;
+                6'h16: f_nes_rgb = 24'hDB2B00;
+                6'h17: f_nes_rgb = 24'hCB4F0F;
+                6'h18: f_nes_rgb = 24'h8B7300;
+                6'h19: f_nes_rgb = 24'h009700;
+                6'h1A: f_nes_rgb = 24'h00AB00;
+                6'h1B: f_nes_rgb = 24'h00933B;
+                6'h1C: f_nes_rgb = 24'h00838B;
+                6'h1D: f_nes_rgb = 24'h000000;
+                6'h1E: f_nes_rgb = 24'h000000;
+                6'h1F: f_nes_rgb = 24'h000000;
+                6'h20: f_nes_rgb = 24'hFFFFFF;
+                6'h21: f_nes_rgb = 24'h3FBFFF;
+                6'h22: f_nes_rgb = 24'h5F97FF;
+                6'h23: f_nes_rgb = 24'hA78BFD;
+                6'h24: f_nes_rgb = 24'hF77BFF;
+                6'h25: f_nes_rgb = 24'hFF77B7;
+                6'h26: f_nes_rgb = 24'hFF7763;
+                6'h27: f_nes_rgb = 24'hFF9B3B;
+                6'h28: f_nes_rgb = 24'hF3BF3F;
+                6'h29: f_nes_rgb = 24'h83D313;
+                6'h2A: f_nes_rgb = 24'h4FDF4B;
+                6'h2B: f_nes_rgb = 24'h58F898;
+                6'h2C: f_nes_rgb = 24'h00EBDB;
+                6'h2D: f_nes_rgb = 24'h000000;
+                6'h2E: f_nes_rgb = 24'h000000;
+                6'h2F: f_nes_rgb = 24'h000000;
+                6'h30: f_nes_rgb = 24'hFFFFFF;
+                6'h31: f_nes_rgb = 24'hABE7FF;
+                6'h32: f_nes_rgb = 24'hC7D7FF;
+                6'h33: f_nes_rgb = 24'hD7CBFF;
+                6'h34: f_nes_rgb = 24'hFFC7FF;
+                6'h35: f_nes_rgb = 24'hFFC7DB;
+                6'h36: f_nes_rgb = 24'hFFBFB3;
+                6'h37: f_nes_rgb = 24'hFFDBAB;
+                6'h38: f_nes_rgb = 24'hFFE7A3;
+                6'h39: f_nes_rgb = 24'hE3FFA3;
+                6'h3A: f_nes_rgb = 24'hABF3BF;
+                6'h3B: f_nes_rgb = 24'hB3FFCF;
+                6'h3C: f_nes_rgb = 24'h9FFFF3;
+                6'h3D: f_nes_rgb = 24'h000000;
+                6'h3E: f_nes_rgb = 24'h000000;
+                default: f_nes_rgb = 24'h000000;
             endcase
         end
     endfunction
@@ -109,13 +185,16 @@ module nes_vga_bg_test (
     assign w_tile_mix = {w_scroll_y[4], w_scroll_x[4], w_scroll_y[3] ^ w_scroll_x[3]};
     assign w_pal_addr = (w_tile_mix == 3'b000) ? {2'b00, w_band_sel} : {2'b00, w_tile_mix};
     assign w_pal_data = r_pal[w_pal_addr];
-    assign w_rgb = (w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? w_pal_data[2:0] : 3'b000;
+    assign w_rgb24 = f_nes_rgb(w_pal_data[5:0]);
+    assign w_r8 = w_rgb24[23:16];
+    assign w_g8 = w_rgb24[15:8];
+    assign w_b8 = w_rgb24[7:0];
 
     assign o_hsync = w_sync_h;
     assign o_vsync = w_sync_v;
-    assign o_r     = w_visible ? w_rgb[2] : 1'b0;
-    assign o_g     = w_visible ? w_rgb[1] : 1'b0;
-    assign o_b     = w_visible ? w_rgb[0] : 1'b0;
+    assign o_r     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? w_r8 : 8'h00;
+    assign o_g     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? w_g8 : 8'h00;
+    assign o_b     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? w_b8 : 8'h00;
     assign o_ppu_vblank = w_vblank;
 
     always_comb begin

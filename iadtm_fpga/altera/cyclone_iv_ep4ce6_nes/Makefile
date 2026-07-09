@@ -207,6 +207,7 @@ nes_sim:
 	verilator -sv --timing -Wno-fatal --top-module nes_fpga_rom_tb -Ihdl --binary \
 		"$(NES_SIM_TB)" \
 		hdl/fpga_top.sv \
+		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
 		hdl/nes_joypad.sv \
@@ -240,6 +241,7 @@ nes_sim_video:
 	verilator -sv --timing -Wno-fatal --top-module nes_fpga_rom_tb -Ihdl --binary \
 		"$(NES_SIM_TB)" \
 		hdl/fpga_top.sv \
+		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
 		hdl/nes_joypad.sv \

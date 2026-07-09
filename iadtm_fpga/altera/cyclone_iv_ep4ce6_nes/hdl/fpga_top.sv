@@ -48,9 +48,9 @@ module fpga_top
     //----------------------------------//-----------------------------------------------
     output wire        o_vga_hsync,     // VGA horizontal sync (active high)
     output wire        o_vga_vsync,     // VGA vertical sync (active high)
-    output wire        o_vga_r,         // VGA red signal (active high)
-    output wire        o_vga_g,         // VGA green signal (active high)
-    output wire        o_vga_b,         // VGA blue signal (active high)
+    output wire [7:0]  o_vga_r,         // VGA red signal (8-bit)
+    output wire [7:0]  o_vga_g,         // VGA green signal (8-bit)
+    output wire [7:0]  o_vga_b,         // VGA blue signal (8-bit)
     //----------------------------------//-----------------------------------------------
     // LCD interface                    // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -105,9 +105,9 @@ module fpga_top
     // VGA output signals               //-----------------------------------------------
     wire        w_vga_hsync;            // VGA horizontal sync signal (active high)
     wire        w_vga_vsync;            // VGA vertical sync signal (active high)
-    wire        w_vga_r;                // VGA red signal (active high)
-    wire        w_vga_g;                // VGA green signal (active high)
-    wire        w_vga_b;                // VGA blue signal (active high)
+    wire [7:0]  w_vga_r;                // VGA red signal (8-bit)
+    wire [7:0]  w_vga_g;                // VGA green signal (8-bit)
+    wire [7:0]  w_vga_b;                // VGA blue signal (8-bit)
     // PPU register interface           //-----------------------------------------------
     wire        w_ppu_vblank;           // PPU vertical blank signal (active high)
     wire [7:0]  w_ppu_ctrl;             // PPU control register (latched on writes to $2000)
@@ -136,9 +136,9 @@ module fpga_top
     wire         uart_txd;
     wire         vga_hsync;
     wire         vga_vsync;
-    wire         vga_r;
-    wire         vga_g;
-    wire         vga_b;
+    wire [7:0]   vga_r;
+    wire [7:0]   vga_g;
+    wire [7:0]   vga_b;
     wire         lcd_rw;
     wire         lcd_rs;
     wire         lcd_en;
