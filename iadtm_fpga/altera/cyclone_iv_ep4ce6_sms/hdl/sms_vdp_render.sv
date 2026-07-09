@@ -8,7 +8,7 @@
 //      SMS VDP tile + sprite renderer (P4).
 //
 //      BG renderer (P2):
-//        - Mode 4 BG tiles: name table -> 4 bit-planes -> CRAM palette -> 1-bit RGB
+//        - Mode 4 BG tiles: name table -> 4 bit-planes -> CRAM palette -> 8-bit RGB
 //        - H/V tile flip support
 //        - BG horizontal scroll (reg8) and vertical scroll (reg9, wraps at 224)
 //
@@ -74,9 +74,9 @@ module sms_vdp_render
     //------------------------------------------//---------------------------------------
     // Pixel output (1-bit per channel)         // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire        o_r,                    // VGA red output
-    output wire        o_g,                    // VGA green output
-    output wire        o_b,                    // VGA blue output
+    output wire [7:0]  o_r,                    // VGA red output (8-bit)
+    output wire [7:0]  o_g,                    // VGA green output (8-bit)
+    output wire [7:0]  o_b,                    // VGA blue output (8-bit)
     //------------------------------------------//---------------------------------------
     // Line counter interrupt                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -507,19 +507,32 @@ module sms_vdp_render
     //                                      |
     //                                CRAM read returns byte
     //                                      |
-    //                        decode xxBBGGRR to 1-bit RGB (OR pairs)
+    //                        decode xxBBGGRR to 8-bit RGB
     //                                      |
     //                          gate to black outside SMS window
     wire [4:0]  w_final_cram  = (w_spr_hit) ? w_spr_cram : w_bg_cram;
 
-    // CRAM format: 0bxxBBGGRR -> 1-bit per channel (OR of 2-bit field)
-    wire w_r_px = w_cram_pix_rdata[1] | w_cram_pix_rdata[0];
-    wire w_g_px = w_cram_pix_rdata[3] | w_cram_pix_rdata[2];
-    wire w_b_px = w_cram_pix_rdata[5] | w_cram_pix_rdata[4];
+    // CRAM format: 0bxxBBGGRR, where each channel is 2 bits.
+    // Use a slightly perceptual transfer curve instead of linear replication.
+    function automatic [7:0] f_sms_ch2_to_u8;
+        input [1:0] i_ch;
+        begin
+            case (i_ch)
+                2'b00: f_sms_ch2_to_u8 = 8'h00;
+                2'b01: f_sms_ch2_to_u8 = 8'h5B;
+                2'b10: f_sms_ch2_to_u8 = 8'hB2;
+                default: f_sms_ch2_to_u8 = 8'hFF;
+            endcase
+        end
+    endfunction
 
-    assign o_r = w_in_sms ? w_r_px : 1'b0;
-    assign o_g = w_in_sms ? w_g_px : 1'b0;
-    assign o_b = w_in_sms ? w_b_px : 1'b0;
+    wire [7:0] w_r_px = f_sms_ch2_to_u8(w_cram_pix_rdata[1:0]);
+    wire [7:0] w_g_px = f_sms_ch2_to_u8(w_cram_pix_rdata[3:2]);
+    wire [7:0] w_b_px = f_sms_ch2_to_u8(w_cram_pix_rdata[5:4]);
+
+    assign o_r = w_in_sms ? w_r_px : 8'h00;
+    assign o_g = w_in_sms ? w_g_px : 8'h00;
+    assign o_b = w_in_sms ? w_b_px : 8'h00;
 
     //-----------------------------------------------------------------------------------
     // Line counter interrupt

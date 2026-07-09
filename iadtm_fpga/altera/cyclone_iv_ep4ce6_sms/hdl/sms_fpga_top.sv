@@ -65,9 +65,9 @@ module sms_fpga_top
     wire        w_h_blank;                      // Horizontal blanking signal
     wire        w_v_blank;                      // Vertical blanking signal
     wire        w_active_video;                 // Active video signal
-    wire        w_pixel_r;                      // VGA red pixel output
-    wire        w_pixel_g;                      // VGA green pixel output
-    wire        w_pixel_b;                      // VGA blue pixel output
+    wire [7:0]  w_pixel_r;                      // VGA red pixel output (8-bit)
+    wire [7:0]  w_pixel_g;                      // VGA green pixel output (8-bit)
+    wire [7:0]  w_pixel_b;                      // VGA blue pixel output (8-bit)
     // VDP interface                            //---------------------------------------
     wire        w_vdp_data_wr;                  // VDP data port write pulse
     wire        w_vdp_data_rd;                  // VDP data port read pulse
@@ -132,9 +132,9 @@ module sms_fpga_top
 
     assign o_beep = w_psg_audio;
 
-    assign o_vga_r = {8{w_pixel_r}};
-    assign o_vga_g = {8{w_pixel_g}};
-    assign o_vga_b = {8{w_pixel_b}};
+    assign o_vga_r = w_pixel_r;
+    assign o_vga_g = w_pixel_g;
+    assign o_vga_b = w_pixel_b;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -350,9 +350,9 @@ module sms_fpga_top
         //-----------------------------------------//------------------------------------
         // Pixel output                            // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_r                ( w_pixel_r         ), // [ 1] VGA red pixel output
-        .o_g                ( w_pixel_g         ), // [ 1] VGA green pixel output
-        .o_b                ( w_pixel_b         ), // [ 1] VGA blue pixel output
+        .o_r                ( w_pixel_r         ), // [ 8] VGA red pixel output
+        .o_g                ( w_pixel_g         ), // [ 8] VGA green pixel output
+        .o_b                ( w_pixel_b         ), // [ 8] VGA blue pixel output
         .o_line_int_n       ( w_line_int_n      ), // [ 1] Line interrupt (active-low)
         .o_sprite_ovr       ( w_sprite_ovr      ), // [ 1] Sprite overflow flag
         .o_sprite_col       ( w_sprite_col      ));// [ 1] Sprite collision flag
