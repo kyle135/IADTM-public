@@ -213,6 +213,13 @@ Run the Level C gate (Level B + directed joypad serial semantics):
 make nes_level_c
 ```
 
+Define Level D as the next roadmap gate after Level C: directed OAM register
+checks. The executable boundary is CPU-visible OAM semantics (`$2003/$2004`),
+including address writes, data writes, auto-increment behavior, and the basic
+register-side state needed before sprite evaluation/rendering work begins.
+Sprite overflow, sprite-0-hit behavior, and a real sprite renderer remain
+later follow-on items.
+
 The directed PPU register check validates staged CPU-visible behavior for
 `$2000-$2007` including control/mask writes, scroll/address latch sequencing,
 PPUSTATUS vblank clear semantics, PPUDATA buffered reads, palette reads, and
@@ -304,6 +311,8 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_level_b` | Run Level B gate: Level A + directed PPU register checks |
 | `make nes_joypad_check` | Run directed joypad serial interface checks (strobe/latch/shift) |
 | `make nes_level_c` | Run Level C gate: Level B + directed joypad behavior checks |
+| `make nes_oam_check` | Run directed OAMADDR/OAMDATA register checks |
+| `make nes_level_d` | Run Level D gate: Level C + directed OAM register checks |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
 
 ## Open Items for Production-Accurate FPGA
@@ -322,7 +331,8 @@ bring-up, but it is not yet a production-accurate NES implementation.
 **Not yet production-accurate NES behavior:**
 - `hdl/nes_vga_bg_test.sv` is still a resource-light VGA bridge, not a full PPU
   background/sprite pipeline.
-- APU, OAM/sprite behavior, mapper breadth, and timing quirks are still missing.
+- APU, sprite renderer behavior beyond OAM register semantics, mapper breadth,
+  and timing quirks are still missing.
 - Compatibility has not yet been demonstrated broadly enough to treat the core
   as a production-accurate NES implementation.
 
@@ -331,19 +341,22 @@ bring-up, but it is not yet a production-accurate NES implementation.
 1. Replace the current VGA bridge with a real PPU background pipeline:
   nametable fetch, attribute decode, pattern fetch, palette lookup, and
   proper buffered PPUDATA interaction at scale.
-2. Implement OAM storage and sprite evaluation/rendering.
-  `OAMDATA` behavior is still stub-level and there is no sprite overflow or
-  sprite-0-hit behavior.
+2. Implement sprite evaluation/rendering beyond the current OAM register gate.
+  `OAMDATA`/`OAMADDR` semantics are now covered by the Level D gate, but there
+  is still no sprite overflow or sprite-0-hit behavior.
 3. Add an APU implementation.
   Pulse/triangle/noise/DMC audio generation and CPU-visible APU register
   behavior are not present.
-4. Extend cartridge support beyond simple embedded NROM-style PRG handling.
+4. Define and implement Level D around sprite/OAM behavior.
+  OAM storage, sprite evaluation/rendering, and sprite-side register semantics
+  are the next staged accuracy boundary after the current Level C gate.
+5. Extend cartridge support beyond simple embedded NROM-style PRG handling.
   Real mapper support, CHR ROM/RAM variants, mirroring control, and save RAM
   behavior are still missing.
-5. Improve timing accuracy and bus-side effects.
+6. Improve timing accuracy and bus-side effects.
   The design does not yet model cycle-accurate PPU fetch timing, DMA/OAM DMA,
   open-bus edge cases, or other software-visible hardware quirks.
-6. Add compatibility-focused verification.
+7. Add compatibility-focused verification.
   The project needs directed CPU/PPU/APU test ROM runs and known-game bring-up
   validation before it can be described as production accurate.
 
