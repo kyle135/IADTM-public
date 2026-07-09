@@ -118,6 +118,9 @@ module fpga_top
     wire [7:0]  w_ppu_addr_lo;          // PPU address low byte (latched on writes to $2006, second write)
     wire [7:0]  w_ppu_data_out;         // PPU data bus output (from CPU writes to $2007)
     wire        w_ppu_data_wr;          // PPU data write strobe (active high on CPU writes to $2007)
+    wire        w_ppu_oam_wr;           // OAM data write strobe (active high on CPU writes to $2004)
+    wire [7:0]  w_ppu_oam_addr;         // OAM address register (latched on writes to $2003)
+    wire [7:0]  w_ppu_oam_data;         // OAM data register (latched on writes to $2004)
     wire [7:0]  w_ppu_data_in;          // PPU data read bus (to CPU reads from $2007)
     wire [7:0]  w_ppu_data_underlay;    // PPU underlay read bus (palette-read buffer source)
 
@@ -336,7 +339,10 @@ module fpga_top
         .o_ppu_addr_hi      ( w_ppu_addr_hi     ), // [ 8] PPU address high byte
         .o_ppu_addr_lo      ( w_ppu_addr_lo     ), // [ 8] PPU address low byte
         .o_ppu_data_out     ( w_ppu_data_out    ), // [ 8] PPU data bus output      
-        .o_ppu_data_wr      ( w_ppu_data_wr     ));// [ 1] PPU data write strobe 
+        .o_ppu_data_wr      ( w_ppu_data_wr     ), // [ 1] PPU data write strobe
+        .o_ppu_oam_wr       ( w_ppu_oam_wr      ), // [ 1] OAM data write strobe
+        .o_ppu_oam_addr     ( w_ppu_oam_addr    ), // [ 8] OAM address register
+        .o_ppu_oam_data     ( w_ppu_oam_data    ));// [ 8] OAM data register
 
     nes_vga_bg_test u_nes_vga_bg_test
     (   //-----------------------------------------//------------------------------------
@@ -355,6 +361,9 @@ module fpga_top
         .i_ppu_addr_lo      ( w_ppu_addr_lo     ), // [ 8] PPU address low byte (latched on writes to $2006, second write)
         .i_ppu_data_out     ( w_ppu_data_out    ), // [ 8] PPU data bus output (from CPU writes to $2007)
         .i_ppu_data_wr      ( w_ppu_data_wr     ), // [ 1] PPU data write strobe (active high on CPU writes to $2007)
+        .i_oam_addr         ( w_ppu_oam_addr    ), // [ 8] OAM address register
+        .i_oam_data         ( w_ppu_oam_data    ), // [ 8] OAM data register
+        .i_oam_wr           ( w_ppu_oam_wr      ), // [ 1] OAM data write strobe
         .o_ppu_data_in      ( w_ppu_data_in     ), // [ 8] PPU data read bus for $2007 accesses
         .o_ppu_data_underlay( w_ppu_data_underlay), // [ 8] Underlay read bus for palette-read buffering
         //-----------------------------------------//------------------------------------

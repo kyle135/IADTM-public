@@ -19,6 +19,9 @@ module nes_vga_bg_test (
     input  wire [7:0]  i_ppu_addr_lo,
     input  wire [7:0]  i_ppu_data_out,
     input  wire        i_ppu_data_wr,
+    input  wire [7:0]  i_oam_addr,
+    input  wire [7:0]  i_oam_data,
+    input  wire        i_oam_wr,
     output logic [7:0] o_ppu_data_in,
     output logic [7:0] o_ppu_data_underlay,
     output wire        o_hsync,
@@ -55,6 +58,7 @@ module nes_vga_bg_test (
     // Minimal PPU-visible storage for staged demos.
     reg [7:0] r_pal [0:31];
     reg [7:0] r_nametable [0:959];
+    reg [7:0] r_oam [0:255];
 
     wire       w_visible;
     wire       w_vblank;
@@ -82,6 +86,16 @@ module nes_vga_bg_test (
     wire [7:0]  w_r8;
     wire [7:0]  w_g8;
     wire [7:0]  w_b8;
+    wire [7:0]  w_sprite_y;
+    wire [7:0]  w_sprite_tile;
+    wire [7:0]  w_sprite_attr;
+    wire [7:0]  w_sprite_x;
+    wire [8:0]  w_nes_x9;
+    wire [8:0]  w_nes_y9;
+    wire [8:0]  w_sprite_x_end;
+    wire [8:0]  w_sprite_y_end;
+    wire        w_sprite0_visible;
+    wire [23:0] w_sprite_rgb;
 
     function automatic [4:0] f_pal_addr;
         input [4:0] i_raw;
@@ -200,12 +214,24 @@ module nes_vga_bg_test (
     assign w_r8 = w_rgb24[23:16];
     assign w_g8 = w_rgb24[15:8];
     assign w_b8 = w_rgb24[7:0];
+    assign w_sprite_y = r_oam[0];
+    assign w_sprite_tile = r_oam[1];
+    assign w_sprite_attr = r_oam[2];
+    assign w_sprite_x = r_oam[3];
+    assign w_nes_x9 = {1'b0, w_nes_x};
+    assign w_nes_y9 = {1'b0, w_nes_y};
+    assign w_sprite_x_end = {1'b0, w_sprite_x} + 9'd8;
+    assign w_sprite_y_end = {1'b0, w_sprite_y} + 9'd8;
+    assign w_sprite0_visible = (w_sprite_tile != 8'h00) &&
+                               (w_nes_x9 >= {1'b0, w_sprite_x}) && (w_nes_x9 < w_sprite_x_end) &&
+                               (w_nes_y9 >= {1'b0, w_sprite_y}) && (w_nes_y9 < w_sprite_y_end);
+    assign w_sprite_rgb = w_sprite_attr[0] ? 24'h00FF80 : 24'hFF4040;
 
     assign o_hsync = w_sync_h;
     assign o_vsync = w_sync_v;
-    assign o_r     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? w_r8 : 8'h00;
-    assign o_g     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? w_g8 : 8'h00;
-    assign o_b     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? w_b8 : 8'h00;
+    assign o_r     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[23:16] : w_r8) : 8'h00;
+    assign o_g     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[15:8]  : w_g8) : 8'h00;
+    assign o_b     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[7:0]   : w_b8) : 8'h00;
     assign o_ppu_vblank = w_vblank;
 
     always_comb begin
@@ -230,6 +256,8 @@ module nes_vga_bg_test (
                 r_pal[idx] <= idx[7:0];
             for (int idx = 0; idx < 960; idx = idx + 1)
                 r_nametable[idx] = 8'h00;
+            for (int idx = 0; idx < 256; idx = idx + 1)
+                r_oam[idx] = 8'h00;
         end else begin
             if (i_ppu_data_wr && (w_ppu_addr >= 14'h3F00) && (w_ppu_addr <= 14'h3FFF)) begin
                 r_pal[f_pal_addr(w_ppu_addr[4:0])] <= i_ppu_data_out;
@@ -237,6 +265,10 @@ module nes_vga_bg_test (
 
             if (i_ppu_data_wr && (w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h23BF)) begin
                 r_nametable[w_ppu_nt_addr] <= i_ppu_data_out;
+            end
+
+            if (i_oam_wr) begin
+                r_oam[i_oam_addr] <= i_oam_data;
             end
 
             if (r_h == (H_TOTAL - 1)) begin

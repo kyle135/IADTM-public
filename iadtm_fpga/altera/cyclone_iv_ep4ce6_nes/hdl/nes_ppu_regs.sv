@@ -29,7 +29,8 @@ module nes_ppu_regs (
     output logic [7:0] o_ppu_addr_hi,
     output logic [7:0] o_ppu_addr_lo,
     output logic [7:0] o_ppu_data_out,
-    output logic      o_ppu_data_wr
+    output logic      o_ppu_data_wr,
+    output logic      o_oam_wr
 );
 
     // -------------------------------------------------------------------------
@@ -76,6 +77,7 @@ module nes_ppu_regs (
             o_ppu_addr_hi <= 8'h00;
             o_ppu_addr_lo <= 8'h00;
             o_ppu_data_out <= 8'h00;
+            o_oam_wr      <= 1'b0;
             r_ppu_addr     <= 14'h0000;
             r_ppu_inc_pending <= 1'b0;
             r_ppu_data_read_buf <= 8'h00;
@@ -90,6 +92,7 @@ module nes_ppu_regs (
         end else begin
             // PPUDATA write strobe is a one-cycle pulse when CPU writes $2007.
             o_ppu_data_wr <= 1'b0;
+            o_oam_wr      <= 1'b0;
 
             // Defer PPUDATA-driven address increment by one cycle so downstream
             // memory sees the current address during the write/read pulse cycle.
@@ -125,6 +128,7 @@ module nes_ppu_regs (
                     3'd4: begin                     // $2004 OAMDATA (stub)
                         o_oam_data <= i_cpu_wdata;
                         o_oam_addr <= o_oam_addr + 8'd1;
+                        o_oam_wr   <= 1'b1;
                     end
                     3'd5: begin                    // $2005 PPUSCROLL
                         // First write targets X scroll, second write targets Y.

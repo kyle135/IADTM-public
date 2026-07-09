@@ -25,6 +25,7 @@ module nes_ppu_regs_tb;
     wire [7:0] ppu_addr_lo;
     wire [7:0] ppu_data_out;
     wire       ppu_data_wr;
+    wire       oam_wr;
 
     nes_ppu_regs dut (
         .i_clk              (clk),
@@ -47,7 +48,8 @@ module nes_ppu_regs_tb;
         .o_ppu_addr_hi      (ppu_addr_hi),
         .o_ppu_addr_lo      (ppu_addr_lo),
         .o_ppu_data_out     (ppu_data_out),
-        .o_ppu_data_wr      (ppu_data_wr)
+        .o_ppu_data_wr      (ppu_data_wr),
+        .o_oam_wr           (oam_wr)
     );
 
     initial begin

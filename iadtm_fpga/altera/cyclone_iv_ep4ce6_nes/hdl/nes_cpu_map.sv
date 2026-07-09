@@ -31,7 +31,10 @@ module nes_cpu_map (
     output logic [7:0] o_ppu_addr_hi,
     output logic [7:0] o_ppu_addr_lo,
     output logic [7:0] o_ppu_data_out,
-    output logic       o_ppu_data_wr
+    output logic       o_ppu_data_wr,
+    output logic       o_ppu_oam_wr,
+    output logic [7:0] o_ppu_oam_addr,
+    output logic [7:0] o_ppu_oam_data
 );
 
     // -------------------------------------------------------------------------
@@ -66,9 +69,6 @@ module nes_cpu_map (
     logic       w_joy2_read_pulse;
     logic       w_joy1_data;
     logic       w_joy2_data;
-
-    logic [7:0] w_unused_oam_addr;
-    logic [7:0] w_unused_oam_data;
 
     // Read/write split from R/W# pin convention used by this 6502 core:
     //   1 -> read cycle, 0 -> write cycle.
@@ -156,14 +156,15 @@ module nes_cpu_map (
         .o_nmi_n        (o_cpu_nmi_n),
         .o_ppu_ctrl     (o_ppu_ctrl),
         .o_ppu_mask     (o_ppu_mask),
-        .o_oam_addr     (w_unused_oam_addr),
-        .o_oam_data     (w_unused_oam_data),
+        .o_oam_addr     (o_ppu_oam_addr),
+        .o_oam_data     (o_ppu_oam_data),
         .o_ppu_scroll_x (o_ppu_scroll_x),
         .o_ppu_scroll_y (o_ppu_scroll_y),
         .o_ppu_addr_hi  (o_ppu_addr_hi),
         .o_ppu_addr_lo  (o_ppu_addr_lo),
         .o_ppu_data_out (o_ppu_data_out),
-        .o_ppu_data_wr  (o_ppu_data_wr)
+        .o_ppu_data_wr  (o_ppu_data_wr),
+        .o_oam_wr       (o_ppu_oam_wr)
     );
 
     // Joypad modules implement serial button read protocol.

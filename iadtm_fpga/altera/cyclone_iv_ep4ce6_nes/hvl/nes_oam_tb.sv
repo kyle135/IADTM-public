@@ -23,6 +23,7 @@ module nes_oam_tb;
     logic [7:0] ppu_addr_lo;
     logic [7:0] ppu_data_out;
     logic ppu_data_wr;
+    logic oam_wr;
 
     nes_ppu_regs dut (
         .i_clk(clk),
@@ -45,7 +46,8 @@ module nes_oam_tb;
         .o_ppu_addr_hi(ppu_addr_hi),
         .o_ppu_addr_lo(ppu_addr_lo),
         .o_ppu_data_out(ppu_data_out),
-        .o_ppu_data_wr(ppu_data_wr)
+        .o_ppu_data_wr(ppu_data_wr),
+        .o_oam_wr(oam_wr)
     );
 
     initial clk = 1'b0;
@@ -106,10 +108,12 @@ module nes_oam_tb;
         cpu_write_reg(3'd4, 8'h11);
         check_eq8(oam_data, 8'h11, "OAMDATA write stores value");
         check_eq8(oam_addr, 8'h41, "OAMDATA write increments address");
+        check_eq8({7'b0, oam_wr}, 8'h01, "OAMDATA write pulses OAM write strobe");
 
         cpu_write_reg(3'd4, 8'h22);
         check_eq8(oam_data, 8'h22, "second OAMDATA write updates value");
         check_eq8(oam_addr, 8'h42, "second OAMDATA write increments address again");
+        check_eq8({7'b0, oam_wr}, 8'h01, "second OAMDATA write pulses OAM write strobe");
 
         // OAMDATA reads return the last stored value and also increment address.
         begin

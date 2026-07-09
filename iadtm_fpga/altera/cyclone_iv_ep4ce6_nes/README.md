@@ -15,6 +15,38 @@ bring-up on the Cyclone IV EP4CE6 board.
 4. Leave a clear path from hardware bring-up scaffold to a more
    production-accurate NES implementation.
 
+## Current NES State
+
+The NES path in this repository is a staged bring-up implementation, not a
+cycle-accurate NES core.
+
+### Implemented and build-proven
+
+- CPU integration and memory mapping for RAM, joypad reads, PPU register space,
+  and PRG ROM.
+- CPU-visible PPU register semantics for `$2000-$2007`, including scroll and
+  address latches, PPUDATA buffering, vblank handling, and NMI policy.
+- Deterministic ROM conversion and simulation flows for smoke, video, and demo
+  ROMs.
+- A fit-safe VGA bridge that can render staged demos and capture frames.
+
+### Staged validation gates
+
+- Level A: smoke ROM, color video, and bounce demo validation.
+- Level B: Level A plus directed PPU register semantics.
+- Level C: Level B plus directed joypad serial semantics.
+- Level D: Level C plus OAM register semantics.
+- Level E: Level D plus staged sprite visibility in the VGA bridge.
+
+### Still missing for production accuracy
+
+- A real background pipeline with nametable, attribute, and pattern fetch.
+- Full sprite evaluation/rendering, including sprite-0-hit and overflow.
+- APU audio and CPU-visible APU register behavior.
+- Broader mapper support, CHR handling, mirroring control, and save RAM.
+- Cycle-accurate timing quirks, DMA behavior, and broader compatibility
+  validation.
+
 ## Quick Start
 
 1. Install dependencies (Ubuntu/Debian):
@@ -220,6 +252,25 @@ register-side state needed before sprite evaluation/rendering work begins.
 Sprite overflow, sprite-0-hit behavior, and a real sprite renderer remain
 later follow-on items.
 
+Define Level E as the next roadmap gate after Level D: directed sprite
+evaluation/rendering checks. The intended boundary is sprite fetch/evaluation
+behavior, sprite attribute and position handling, sprite-0-hit and overflow
+coverage, and visibility of sprites in the staged renderer. This is the next
+accuracy step after the current OAM-only Level D gate.
+
+Run the Level E gate (Level D + staged sprite visibility):
+
+```bash
+make nes_level_e
+```
+
+The staged sprite visibility check validates that OAM writes can place a
+visible sprite-0 overlay into the renderer output:
+
+```bash
+make nes_sprite_check
+```
+
 The directed PPU register check validates staged CPU-visible behavior for
 `$2000-$2007` including control/mask writes, scroll/address latch sequencing,
 PPUSTATUS vblank clear semantics, PPUDATA buffered reads, palette reads, and
@@ -313,6 +364,8 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_level_c` | Run Level C gate: Level B + directed joypad behavior checks |
 | `make nes_oam_check` | Run directed OAMADDR/OAMDATA register checks |
 | `make nes_level_d` | Run Level D gate: Level C + directed OAM register checks |
+| `make nes_sprite_check` | Run staged sprite visibility checks |
+| `make nes_level_e` | Run Level E gate: Level D + staged sprite visibility checks |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
 
 ## Open Items for Production-Accurate FPGA
@@ -341,22 +394,19 @@ bring-up, but it is not yet a production-accurate NES implementation.
 1. Replace the current VGA bridge with a real PPU background pipeline:
   nametable fetch, attribute decode, pattern fetch, palette lookup, and
   proper buffered PPUDATA interaction at scale.
-2. Implement sprite evaluation/rendering beyond the current OAM register gate.
-  `OAMDATA`/`OAMADDR` semantics are now covered by the Level D gate, but there
-  is still no sprite overflow or sprite-0-hit behavior.
+2. Expand sprite evaluation/rendering beyond the current Level E staging gate.
+  `OAMDATA`/`OAMADDR` semantics and a first sprite overlay are now covered, but
+  there is still no sprite overflow or sprite-0-hit behavior.
 3. Add an APU implementation.
   Pulse/triangle/noise/DMC audio generation and CPU-visible APU register
   behavior are not present.
-4. Define and implement Level D around sprite/OAM behavior.
-  OAM storage, sprite evaluation/rendering, and sprite-side register semantics
-  are the next staged accuracy boundary after the current Level C gate.
-5. Extend cartridge support beyond simple embedded NROM-style PRG handling.
+4. Extend cartridge support beyond simple embedded NROM-style PRG handling.
   Real mapper support, CHR ROM/RAM variants, mirroring control, and save RAM
   behavior are still missing.
-6. Improve timing accuracy and bus-side effects.
+5. Improve timing accuracy and bus-side effects.
   The design does not yet model cycle-accurate PPU fetch timing, DMA/OAM DMA,
   open-bus edge cases, or other software-visible hardware quirks.
-7. Add compatibility-focused verification.
+6. Add compatibility-focused verification.
   The project needs directed CPU/PPU/APU test ROM runs and known-game bring-up
   validation before it can be described as production accurate.
 
@@ -364,9 +414,16 @@ bring-up, but it is not yet a production-accurate NES implementation.
 
 - Current state: strong hardware bring-up scaffold with real CPU/PPU register
   semantics and a reproducible ROM/simulation flow.
-- Missing before "production accurate": real PPU rendering, sprite/OAM path,
-  APU audio, broader cartridge behavior, and compatibility validation on public
-  NES software tests.
+- Missing before "production accurate": real PPU rendering, sprite evaluation
+  and sprite output, APU audio, broader cartridge behavior, and compatibility
+  validation on public NES software tests.
+
+### Recommended Next NES Work
+
+1. Replace the staged VGA bridge with a real background pipeline.
+2. Move from staged sprite visibility to full sprite evaluation/rendering.
+3. Add APU support and broader mapper coverage.
+4. Tighten timing and expand compatibility validation with real ROMs.
 
 ## Revision History
 
