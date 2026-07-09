@@ -90,7 +90,8 @@ make QUARTUS=/path/to/quartus/bin bit
 - `nes_joypad.sv`
   - NES serial joypad latch/shift behavior.
 - `nes_prg_rom.sv`
-  - Explicit synchronous PRG ROM wrapper using generated ROM contents.
+  - PRG ROM wrapper using generated ROM contents with fixed upper-bank mapping
+    for correct reset-vector visibility.
 - `nes_vga_bg_test.sv`
   - Resource-light VGA bridge used for EP4CE6 bring-up while a full PPU pixel
     pipeline is still pending.
@@ -184,6 +185,11 @@ Simulate the color_tiles demo ROM with VGA frame capture (default: 6M board cloc
 ```bash
 make nes_sim_video
 ```
+
+Expected pass indicators include:
+- Reset vector resolved to the ROM entry point (for current demo ROM: `0x8010`).
+- First instruction fetch occurring from that same entry address.
+- Testbench summary reporting pass with frame capture output.
 
 Or with a custom ROM and cycle count:
 

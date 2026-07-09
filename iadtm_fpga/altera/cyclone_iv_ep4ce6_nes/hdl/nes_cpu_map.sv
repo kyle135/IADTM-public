@@ -114,7 +114,6 @@ module nes_cpu_map (
     // Dedicated PRG ROM module keeps ROM storage and read path structurally
     // simple for Quartus block-memory inference.
     nes_prg_rom u_nes_prg_rom (
-        .i_clk   (i_clk),
         .i_addr  (i_cpu_addr[13:0]),
         .o_rdata (r_prg_rdata)
     );

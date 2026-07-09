@@ -2,7 +2,7 @@
 //  File:        nes_prg_rom.sv
 //  Module:      nes_prg_rom
 //  Description:
-//      Synchronous PRG ROM wrapper for NES CPU map.
+//      PRG ROM wrapper for NES CPU map.
 //      The ROM content comes from the auto-generated SVH case table.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -11,7 +11,6 @@
 `include "nes_prg_rom_data.svh"
 
 module nes_prg_rom (
-    input  wire        i_clk,
     input  wire [13:0] i_addr,
     output logic [7:0] o_rdata
 );
@@ -30,18 +29,21 @@ module nes_prg_rom (
 
     initial begin : PRG_ROM_INIT
         // Split loops to avoid Quartus elaboration limits on loop trip counts.
+        // ROM case items are emitted in the 0x4000..0x7FFF CPU-offset space for
+        // the fixed upper PRG bank. Populate 16KB memory from that half so
+        // reset vectors (0x7FFC/0x7FFD) map to mem[16'h3FFC/16'h3FFD].
         for (int idx = 0; idx < 4096; idx = idx + 1)
-            r_prg_mem[idx] = f_prg_rom_byte({1'b0, idx[13:0]});
+            r_prg_mem[idx] = f_prg_rom_byte({1'b1, idx[13:0]});
         for (int idx = 4096; idx < 8192; idx = idx + 1)
-            r_prg_mem[idx] = f_prg_rom_byte({1'b0, idx[13:0]});
+            r_prg_mem[idx] = f_prg_rom_byte({1'b1, idx[13:0]});
         for (int idx = 8192; idx < 12288; idx = idx + 1)
-            r_prg_mem[idx] = f_prg_rom_byte({1'b0, idx[13:0]});
+            r_prg_mem[idx] = f_prg_rom_byte({1'b1, idx[13:0]});
         for (int idx = 12288; idx < 16384; idx = idx + 1)
-            r_prg_mem[idx] = f_prg_rom_byte({1'b0, idx[13:0]});
+            r_prg_mem[idx] = f_prg_rom_byte({1'b1, idx[13:0]});
     end
 
-    always_ff @(posedge i_clk) begin
-        o_rdata <= r_prg_mem[i_addr];
+    always_comb begin
+        o_rdata = r_prg_mem[i_addr];
     end
 
 endmodule
