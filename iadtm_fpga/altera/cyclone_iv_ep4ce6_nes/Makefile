@@ -63,9 +63,14 @@ NES_HELLO_SRC := sw/nes_examples/hello_nes.c
 NES_HELLO_ROM := sw/out/hello_nes.nes
 NES_COLOR_SRC := sw/nes_examples/color_tiles.s
 NES_COLOR_ROM := sw/out/color_tiles.nes
+NES_BOUNCE_SRC := sw/nes_examples/bounce_ball.s
+NES_BOUNCE_ROM := sw/out/bounce_ball.nes
+NES_SMOKE_SRC := sw/nes_examples/smoke_progress.s
+NES_SMOKE_ROM := sw/out/smoke_progress.nes
 NES_SIM_PPM := sw/out/nes_frame.ppm
 NES_SIM_PNG := sw/out/nes_frame.png
 NES_VIDEO_CYCLES ?= 6000000
+NES_SMOKE_CYCLES ?= 1200000
 NES_PPM_TO_PNG := sw/nes_tools/ppm_to_png.py
 NES_SIM_TB := hvl/nes_fpga_rom_tb.sv
 NES_SIM_WORKDIR := .nes_sim_tmp
@@ -76,7 +81,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 .PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_rom nes_ci nes_sim nes_sim_video
+	nes_build nes_from_src nes_hello nes_bounce nes_bounce_video nes_level_a nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video
 
 all: quartus_all
 
@@ -171,6 +176,17 @@ nes_from_src: nes_build
 nes_hello:
 	$(MAKE) nes_from_src NES_SRC="$(NES_HELLO_SRC)" NES_SRC_OUT="$(NES_HELLO_ROM)"
 
+nes_bounce:
+	$(MAKE) nes_from_src NES_SRC="$(NES_BOUNCE_SRC)" NES_SRC_OUT="$(NES_BOUNCE_ROM)"
+
+nes_bounce_video: nes_bounce
+	$(MAKE) nes_sim_video NES_ROM="$(abspath $(NES_BOUNCE_ROM))"
+
+nes_level_a:
+	$(MAKE) nes_sim_smoke
+	$(MAKE) nes_sim_video
+	$(MAKE) nes_bounce_video
+
 nes_rom:
 	@if [[ -z "$(NES_ROM)" ]]; then \
 		echo "ERROR: set NES_ROM=/path/to/rom.nes"; \
@@ -221,6 +237,41 @@ nes_sim:
 	fi; \
 	echo "INFO: expected reset vector 0x$$NES_RESET_VEC"; \
 	./obj_dir/Vnes_fpga_rom_tb +expected_reset_vector=$$NES_RESET_VEC
+
+# nes_sim_smoke: compile deterministic smoke ROM and assert
+# reset-vector fetch, PC progress, and known RAM write behavior.
+nes_sim_smoke:
+	@mkdir -p sw/out "$(NES_SIM_WORKDIR)"
+	cl65 -t nes -O -o "$(NES_SMOKE_ROM)" "$(NES_SMOKE_SRC)"
+	$(MAKE) nes_rom NES_ROM="$(abspath $(NES_SMOKE_ROM))"
+	python3 "$(NES_PREPARE_SIM_SRCS)" \
+		--src-root "$(CURDIR)" \
+		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
+	verilator -sv --timing -Wno-fatal --top-module nes_fpga_rom_tb -Ihdl --binary \
+		"$(NES_SIM_TB)" \
+		hdl/fpga_top.sv \
+		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
+		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
+		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
+		hdl/nes_joypad.sv \
+		"$(NES_SIM_WORKDIR)/nes_vga_bg_test.sv" \
+		$(NES_CPU_HDL_SRCS) \
+		$(NES_MATH_HDL_SRCS)
+	@NES_RESET_VEC=$$(sed -n 's/^reset_vector=0x//p' "$(NES_ROM_MANIFEST)" | head -n1); \
+	if [[ -z "$$NES_RESET_VEC" ]]; then \
+		echo "ERROR: could not parse reset_vector from $(NES_ROM_MANIFEST)"; \
+		exit 2; \
+	fi; \
+	echo "INFO: running NES smoke sim ($(NES_SMOKE_CYCLES) cycles)"; \
+	./obj_dir/Vnes_fpga_rom_tb \
+		+expected_reset_vector=$$NES_RESET_VEC \
+		+sim_cycles=$(NES_SMOKE_CYCLES) \
+		+min_unique_fetches=6 \
+		+require_pc_progress=1 \
+		+require_ram_write_check=1 \
+		+expected_write_addr=0002 \
+		+expected_write_data=5A
 
 # nes_sim_video: build the color_tiles demo ROM (or NES_ROM if supplied),
 # run simulation with the direct pixel-capture BFM (no VCD needed),
@@ -289,8 +340,12 @@ help:
 	  '  make nes_build NES_SRC=/path/to/src.[c|s] [NES_SRC_OUT=sw/out/compiled.nes] - build NES ROM with cc65' \
 	  '  make nes_from_src NES_SRC=/path/to/src.[c|s] - build NES ROM then generate hdl/nes_prg_rom_data.svh' \
 	  '  make nes_hello        - build sw/nes_examples/hello_nes.c and generate hdl/nes_prg_rom_data.svh' \
+	  '  make nes_bounce       - build sw/nes_examples/bounce_ball.s and generate hdl/nes_prg_rom_data.svh' \
+	  '  make nes_bounce_video - run nes_sim_video using the bounce_ball demo ROM' \
+	  '  make nes_level_a      - run Level A gate: smoke + color video + bounce video' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \
+	  '  make nes_sim_smoke    - deterministic smoke ROM: reset vector + PC progress + RAM write checks' \
 	  '  make nes_sim_video [NES_ROM=/path/to/rom.nes] [NES_VIDEO_CYCLES=N] - run simulation with VCD capture and render first VGA frame to PNG' \
 	  '  make nes_ci NES_ROM=/path/to/rom.nes - nes_rom + quartus map/fit/asm/sta + manifest checks' \
 	  '  make clean            - remove Quartus and Verilator artifacts' \

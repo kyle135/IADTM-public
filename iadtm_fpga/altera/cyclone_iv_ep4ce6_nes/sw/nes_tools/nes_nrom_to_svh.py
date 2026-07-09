@@ -53,31 +53,50 @@ def main() -> int:
     if len(data) < prg_end:
         raise SystemExit("ROM file is truncated")
 
-    prg = bytearray(data[prg_start:prg_end])
+    prg_raw = bytearray(data[prg_start:prg_end])
 
-    # NROM-128 mirrors the 16KB bank at $C000-$FFFF.
     if prg_banks == 1:
-        prg = prg + prg
+        bank_lo = bytes(prg_raw)
+        bank_hi = bytes(prg_raw)
+    else:
+        bank_lo = bytes(prg_raw[:PRG_BANK_SIZE])
+        bank_hi = bytes(prg_raw[PRG_BANK_SIZE:2 * PRG_BANK_SIZE])
 
-    if len(prg) != 32 * 1024:
-        raise SystemExit("Internal error: expected 32KB PRG image")
-
-    raw_prg = bytes(prg)
-    reset_lo = prg[0x7FFC]
-    reset_hi = prg[0x7FFD]
-    nmi_lo = prg[0x7FFA]
-    nmi_hi = prg[0x7FFB]
-    irq_lo = prg[0x7FFE]
-    irq_hi = prg[0x7FFF]
+    # CPU vectors are always sourced from $FFFA-$FFFF (upper PRG bank region).
+    nmi_lo = bank_hi[0x3FFA]
+    nmi_hi = bank_hi[0x3FFB]
+    reset_lo = bank_hi[0x3FFC]
+    reset_hi = bank_hi[0x3FFD]
+    irq_lo = bank_hi[0x3FFE]
+    irq_hi = bank_hi[0x3FFF]
 
     reset_vector = (reset_hi << 8) | reset_lo
     nmi_vector = (nmi_hi << 8) | nmi_lo
     irq_vector = (irq_hi << 8) | irq_lo
 
+    # The current FPGA PRG model is a mirrored fixed 16KB window.
+    # Choose the 16KB execution bank based on the reset target range so the
+    # first instructions are visible at CPU $8000.
+    use_upper_exec_bank = reset_vector >= 0xC000
+    exec_bank = bytearray(bank_hi if use_upper_exec_bank else bank_lo)
+
+    # Always patch vectors from the true upper-bank vector table.
+    exec_bank[0x3FFA:0x4000] = bank_hi[0x3FFA:0x4000]
+
+    # Mirror selected execution bank into both halves for SVH generation.
+    prg = exec_bank + exec_bank
+    if len(prg) != 32 * 1024:
+        raise SystemExit("Internal error: expected mirrored 32KB PRG image")
+
+    raw_prg = bytes(prg)
+
     lines = []
     lines.append("// Auto-generated PRG ROM data table for nes_cpu_map::f_prg_rom_byte")
     lines.append(f"// Source ROM: {args.input_nes.name}")
     lines.append(f"// Mapper: {mapper}, PRG: {prg_banks * 16}KB, CHR: {chr_banks * 8}KB")
+    lines.append(
+        f"// Fixed 16KB execution bank selected: {'upper' if use_upper_exec_bank else 'lower'}"
+    )
     lines.append("`define NES_PRG_ROM_CASE_ITEMS \\")
 
     for addr, byte in enumerate(prg):
@@ -114,7 +133,7 @@ def main() -> int:
     args.manifest.parent.mkdir(parents=True, exist_ok=True)
     args.manifest.write_text("\n".join(manifest_lines) + "\n", encoding="ascii")
 
-    print(f"Wrote {args.output} ({len(lines)-3} explicit entries)")
+    print(f"Wrote {args.output} ({len(lines)-4} explicit entries)")
     print(f"Wrote {args.manifest}")
     return 0
 

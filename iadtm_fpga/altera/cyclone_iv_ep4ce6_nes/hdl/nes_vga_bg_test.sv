@@ -52,8 +52,9 @@ module nes_vga_bg_test (
     reg [9:0] r_h = 10'd0;
     reg [9:0] r_v = 10'd0;
 
-    // Keep only palette storage for compact CPU-visible color control.
+    // Minimal PPU-visible storage for staged demos.
     reg [7:0] r_pal [0:31];
+    reg [7:0] r_nametable [0:959];
 
     wire       w_visible;
     wire       w_vblank;
@@ -69,8 +70,12 @@ module nes_vga_bg_test (
     wire [8:0] w_scroll_x;
     wire [8:0] w_scroll_y;
 
-    wire [2:0] w_band_sel;
-    wire [2:0] w_tile_mix;
+    wire [4:0] w_tile_col;
+    wire [5:0] w_tile_row_raw;
+    wire [5:0] w_tile_row;
+    wire [9:0] w_nt_index;
+    wire [9:0] w_ppu_nt_addr;
+    wire [7:0] w_nt_tile;
     wire [4:0] w_pal_addr;
     wire [7:0]  w_pal_data;
     wire [23:0] w_rgb24;
@@ -179,11 +184,17 @@ module nes_vga_bg_test (
 
     assign w_scroll_x = {1'b0, w_nes_x} + {1'b0, i_ppu_scroll_x};
     assign w_scroll_y = {1'b0, w_nes_y} + {1'b0, i_ppu_scroll_y};
+    assign w_ppu_nt_addr = w_ppu_addr[9:0];
 
-    // Low-cost visual pattern: scrolling tile/checker bands using palette entries.
-    assign w_band_sel = w_scroll_y[7:5] ^ w_scroll_x[7:5];
-    assign w_tile_mix = {w_scroll_y[4], w_scroll_x[4], w_scroll_y[3] ^ w_scroll_x[3]};
-    assign w_pal_addr = (w_tile_mix == 3'b000) ? {2'b00, w_band_sel} : {2'b00, w_tile_mix};
+    // Tile-space lookup from nametable 0 ($2000-$23BF).
+    assign w_tile_col = w_scroll_x[7:3];
+    assign w_tile_row_raw = w_scroll_y[8:3];
+    assign w_tile_row = (w_tile_row_raw < 6'd30) ? w_tile_row_raw[4:0]
+                      : (w_tile_row_raw < 6'd60) ? (w_tile_row_raw - 6'd30)
+                      : (w_tile_row_raw - 6'd60);
+    assign w_nt_index = {w_tile_row[4:0], 5'b00000} + {5'b00000, w_tile_col};
+    assign w_nt_tile = r_nametable[w_nt_index];
+    assign w_pal_addr = {2'b00, w_nt_tile[2:0]};
     assign w_pal_data = r_pal[w_pal_addr];
     assign w_rgb24 = f_nes_rgb(w_pal_data[5:0]);
     assign w_r8 = w_rgb24[23:16];
@@ -198,10 +209,13 @@ module nes_vga_bg_test (
     assign o_ppu_vblank = w_vblank;
 
     always_comb begin
-        // Maintain a minimal PPUDATA read contract for palette region only.
+        // Maintain minimal PPUDATA read contract for palette + nametable data.
         if ((w_ppu_addr >= 14'h3F00) && (w_ppu_addr <= 14'h3FFF)) begin
             o_ppu_data_in = r_pal[f_pal_addr(w_ppu_addr[4:0])];
             o_ppu_data_underlay = r_pal[f_pal_addr(w_ppu_addr[4:0])];
+        end else if ((w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h23BF)) begin
+            o_ppu_data_in = r_nametable[w_ppu_nt_addr];
+            o_ppu_data_underlay = r_nametable[w_ppu_nt_addr];
         end else begin
             o_ppu_data_in = 8'h00;
             o_ppu_data_underlay = 8'h00;
@@ -214,9 +228,15 @@ module nes_vga_bg_test (
             r_v <= 10'd0;
             for (int idx = 0; idx < 32; idx = idx + 1)
                 r_pal[idx] <= idx[7:0];
+            for (int idx = 0; idx < 960; idx = idx + 1)
+                r_nametable[idx] = 8'h00;
         end else begin
             if (i_ppu_data_wr && (w_ppu_addr >= 14'h3F00) && (w_ppu_addr <= 14'h3FFF)) begin
                 r_pal[f_pal_addr(w_ppu_addr[4:0])] <= i_ppu_data_out;
+            end
+
+            if (i_ppu_data_wr && (w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h23BF)) begin
+                r_nametable[w_ppu_nt_addr] <= i_ppu_data_out;
             end
 
             if (r_h == (H_TOTAL - 1)) begin

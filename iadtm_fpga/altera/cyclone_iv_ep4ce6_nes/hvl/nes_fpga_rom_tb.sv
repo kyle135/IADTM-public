@@ -179,9 +179,19 @@ module nes_fpga_rom_tb;
     int        fetch_count;
     int        first_fetch_addr_i;
     int        hit_entry_count;
+    int        unique_fetch_count;
+    integer    fetch_idx;
+    reg        seen_this_fetch;
+    reg [15:0] unique_fetch_addrs [0:63];
     reg [15:0] expected_reset_vector;
     reg [7:0]  rom_reset_lo_byte;
     reg [7:0]  rom_reset_hi_byte;
+    reg [15:0] min_unique_fetches;
+    reg        require_pc_progress;
+    reg        require_ram_write_check;
+    reg [15:0] expected_write_addr;
+    reg [7:0]  expected_write_data;
+    int        expected_write_hits;
     int        sim_cycles;
 
     always @(posedge dut.w_cpu_clk) begin
@@ -191,9 +201,25 @@ module nes_fpga_rom_tb;
                 first_fetch_addr_i = int'(dut.w_cpu_adr);
             if (dut.w_cpu_adr == expected_reset_vector)
                 hit_entry_count = hit_entry_count + 1;
+
+            seen_this_fetch = 1'b0;
+            for (fetch_idx = 0; fetch_idx < unique_fetch_count; fetch_idx = fetch_idx + 1)
+                if (unique_fetch_addrs[fetch_idx] == dut.w_cpu_adr)
+                    seen_this_fetch = 1'b1;
+
+            if (!seen_this_fetch && (unique_fetch_count < 64)) begin
+                unique_fetch_addrs[unique_fetch_count] = dut.w_cpu_adr;
+                unique_fetch_count = unique_fetch_count + 1;
+            end
+
             if (fetch_count <= 16)
                 $display("FETCH[%0d] adr=%04h data=%02h",
                          fetch_count, dut.w_cpu_adr, dut.w_cpu_dat_i);
+        end
+
+        if (!dut.w_cpu_rd_wr_n) begin
+            if ((dut.w_cpu_adr == expected_write_addr) && (dut.w_cpu_dat_o == expected_write_data))
+                expected_write_hits = expected_write_hits + 1;
         end
     end
 
@@ -204,9 +230,16 @@ module nes_fpga_rom_tb;
         fetch_count           = 0;
         first_fetch_addr_i    = -1;
         hit_entry_count       = 0;
+        unique_fetch_count    = 0;
         expected_reset_vector = 16'h8000;
         rom_reset_lo_byte     = 8'h00;
         rom_reset_hi_byte     = 8'h00;
+        min_unique_fetches    = 16'd4;
+        require_pc_progress   = 1'b0;
+        require_ram_write_check = 1'b0;
+        expected_write_addr   = 16'h0002;
+        expected_write_data   = 8'h5A;
+        expected_write_hits   = 0;
         sim_cycles            = DEFAULT_CYCLES;
         bmp_path              = "sw/out/nes_frame.ppm";
         capture_frame         = 1;
@@ -218,10 +251,18 @@ module nes_fpga_rom_tb;
         ps_clock = 1'b1;
         ps_data  = 1'b1;
 
+        for (fetch_idx = 0; fetch_idx < 64; fetch_idx = fetch_idx + 1)
+            unique_fetch_addrs[fetch_idx] = 16'h0000;
+
         void'($value$plusargs("expected_reset_vector=%h", expected_reset_vector));
         void'($value$plusargs("sim_cycles=%d",     sim_cycles));
         void'($value$plusargs("bmp_file=%s",       bmp_path));
         void'($value$plusargs("capture_frame=%d",  capture_frame));
+        void'($value$plusargs("min_unique_fetches=%d", min_unique_fetches));
+        void'($value$plusargs("require_pc_progress=%d", require_pc_progress));
+        void'($value$plusargs("require_ram_write_check=%d", require_ram_write_check));
+        void'($value$plusargs("expected_write_addr=%h", expected_write_addr));
+        void'($value$plusargs("expected_write_data=%h", expected_write_data));
 
         rom_reset_lo_byte = dut.u_nes_cpu_map.u_nes_prg_rom.f_prg_rom_byte(15'h7FFC);
         rom_reset_hi_byte = dut.u_nes_cpu_map.u_nes_prg_rom.f_prg_rom_byte(15'h7FFD);
@@ -233,9 +274,9 @@ module nes_fpga_rom_tb;
 
         write_ppm(bmp_path);
 
-        $display("NES ROM sim: fetch=%0d first=%04h hit=%0d vec=%04h vsync=%0d",
-                 fetch_count, first_fetch_addr_i[15:0], hit_entry_count,
-                 {rom_reset_hi_byte, rom_reset_lo_byte}, vsync_count);
+        $display("NES ROM sim: fetch=%0d unique=%0d first=%04h hit=%0d vec=%04h vsync=%0d write_hits=%0d",
+                 fetch_count, unique_fetch_count, first_fetch_addr_i[15:0], hit_entry_count,
+                 {rom_reset_hi_byte, rom_reset_lo_byte}, vsync_count, expected_write_hits);
 
         if (fetch_count == 0 || first_fetch_addr_i < 0)
             $fatal(1, "FAIL: no CPU instruction fetches observed");
@@ -248,10 +289,18 @@ module nes_fpga_rom_tb;
             $fatal(1, "FAIL: first fetch 0x%04h != reset vector 0x%04h",
                    first_fetch_addr_i[15:0], expected_reset_vector);
 
+        if (require_pc_progress && (unique_fetch_count < min_unique_fetches))
+            $fatal(1, "FAIL: PC progress too small (unique_fetch=%0d < min=%0d)",
+                   unique_fetch_count, min_unique_fetches);
+
+        if (require_ram_write_check && (expected_write_hits == 0))
+            $fatal(1, "FAIL: expected write not observed (addr=%04h data=%02h)",
+                   expected_write_addr, expected_write_data);
+
         if (vsync_count == 0)
             $fatal(1, "FAIL: no vsync pulses — VGA output not toggling");
 
-        $display("PASS: entry point reached, VGA active, PPM written");
+        $display("PASS: entry point reached, enabled checks passed, VGA active, PPM written");
         $finish;
     end
 

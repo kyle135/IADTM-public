@@ -178,6 +178,29 @@ The testbench includes a direct pixel-capture BFM that writes VGA output to a
 PPM bitmap file during simulation. No VCD dump is required; the frame buffer is
 captured in simulation memory and written as binary PPM at the end of the run.
 
+## Boot Correctness Criteria
+
+The staged NES bring-up flow is considered boot-correct when all of the
+following are true in simulation:
+
+1. ROM reset vector resolves to the expected entry point.
+2. First instruction fetch occurs at that reset-vector address.
+3. Program counter shows forward progress (minimum unique fetch addresses).
+4. Directed CPU bus-side effect checks pass for deterministic smoke ROMs.
+5. VGA path remains active (at least one `vsync`) during run.
+
+Use the deterministic smoke target to validate criteria 1-4 quickly:
+
+```bash
+make nes_sim_smoke
+```
+
+Run the full Level A gate (smoke + color video + bounce video):
+
+```bash
+make nes_level_a
+```
+
 ### Run video simulation
 
 Simulate the color_tiles demo ROM with VGA frame capture (default: 6M board clocks):
@@ -246,7 +269,9 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_rom NES_ROM=...` | Convert existing iNES ROM to SVH |
 | `make nes_ci NES_ROM=...` | ROM conversion + full Quartus compile + manifest validation |
 | `make nes_sim` | Run RTL simulation with ROM |
+| `make nes_sim_smoke` | Run deterministic smoke ROM with reset-vector/PC-progress/write checks |
 | `make nes_sim_video` | Run simulation with VGA frame capture to PNG |
+| `make nes_level_a` | Run Level A gate: smoke + color video + bounce video |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
 
 ## Open Items for Production-Accurate FPGA
