@@ -81,7 +81,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 .PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_bounce nes_bounce_video nes_level_a nes_level_b nes_level_c nes_level_d nes_level_e nes_joypad_check nes_oam_check nes_ppu_regs_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_p_plus nes_joypad_check nes_oam_check nes_ppu_regs_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check
 
 all: quartus_all
 
@@ -176,6 +176,12 @@ nes_from_src: nes_build
 nes_hello:
 	$(MAKE) nes_from_src NES_SRC="$(NES_HELLO_SRC)" NES_SRC_OUT="$(NES_HELLO_ROM)"
 
+nes_color:
+	$(MAKE) nes_from_src NES_SRC="$(NES_COLOR_SRC)" NES_SRC_OUT="$(NES_COLOR_ROM)"
+
+nes_color_video: nes_color
+	$(MAKE) nes_sim_video NES_ROM="$(abspath $(NES_COLOR_ROM))"
+
 nes_bounce:
 	$(MAKE) nes_from_src NES_SRC="$(NES_BOUNCE_SRC)" NES_SRC_OUT="$(NES_BOUNCE_ROM)"
 
@@ -187,6 +193,10 @@ nes_level_a:
 	$(MAKE) nes_sim_video
 	$(MAKE) nes_bounce_video
 
+nes_level_a_plus:
+	$(MAKE) nes_level_a
+	$(MAKE) nes_ppu_regs_check
+
 nes_ppu_regs_check:
 	verilator -sv --timing -Wno-fatal --top-module nes_ppu_regs_tb -Ihdl --binary \
 		hdl/nes_ppu_regs.sv \
@@ -194,11 +204,15 @@ nes_ppu_regs_check:
 	./obj_dir/Vnes_ppu_regs_tb
 
 nes_level_b:
-	$(MAKE) nes_level_a
-	$(MAKE) nes_ppu_regs_check
+	$(MAKE) nes_level_a_plus
+
+nes_level_f:
+	$(MAKE) nes_level_e
+	$(MAKE) nes_color_video
+	$(MAKE) nes_bounce_video
 
 nes_joypad_check:
-	verilator -sv --timing -Wno-fatal --top-module nes_joypad_tb -Ihdl --binary \
+	$(MAKE) nes_level_f
 		hdl/nes_joypad.sv \
 		hvl/nes_joypad_tb.sv
 	./obj_dir/Vnes_joypad_tb
@@ -207,6 +221,10 @@ nes_level_c:
 	$(MAKE) nes_level_b
 	$(MAKE) nes_joypad_check
 
+nes_level_c_plus:
+	$(MAKE) nes_level_c
+	$(MAKE) nes_oam_check
+
 nes_oam_check:
 	verilator -sv --timing -Wno-fatal --top-module nes_oam_tb -Ihdl --binary \
 		hdl/nes_ppu_regs.sv \
@@ -214,8 +232,11 @@ nes_oam_check:
 	./obj_dir/Vnes_oam_tb
 
 nes_level_d:
-	$(MAKE) nes_level_c
-	$(MAKE) nes_oam_check
+	$(MAKE) nes_level_c_plus
+
+nes_level_d_plus:
+	$(MAKE) nes_level_d
+	$(MAKE) nes_sprite_check
 
 nes_sprite_check:
 	verilator -sv --timing -Wno-fatal --top-module nes_sprite_tb -Ihdl --binary \
@@ -226,6 +247,15 @@ nes_sprite_check:
 nes_level_e:
 	$(MAKE) nes_level_d
 	$(MAKE) nes_sprite_check
+
+nes_level_p_plus:
+	$(MAKE) nes_level_e
+	$(MAKE) nes_bounce
+	@if [[ -x "$(QUARTUS_MAP)" ]]; then \
+		$(MAKE) nes_ci NES_ROM="$(abspath $(NES_BOUNCE_ROM))"; \
+	else \
+		echo "WARN: Quartus not available at $(QUARTUS_MAP); skipping nes_ci"; \
+	fi
 
 nes_rom:
 	@if [[ -z "$(NES_ROM)" ]]; then \
@@ -383,14 +413,18 @@ help:
 	  '  make nes_bounce       - build sw/nes_examples/bounce_ball.s and generate hdl/nes_prg_rom_data.svh' \
 	  '  make nes_bounce_video - run nes_sim_video using the bounce_ball demo ROM' \
 	  '  make nes_level_a      - run Level A gate: smoke + color video + bounce video' \
+	  '  make nes_level_a_plus - run Level A plus directed PPU register behavior checks' \
 	  '  make nes_ppu_regs_check - run directed unit checks for $2000-$2007 register semantics' \
 	  '  make nes_level_b      - run Level A plus directed PPU register behavior checks' \
 	  '  make nes_joypad_check - run directed joypad serial interface checks (strobe/latch/shift)' \
 	  '  make nes_level_c      - run Level B plus directed joypad behavior checks' \
+	  '  make nes_level_c_plus - run Level C plus directed OAM register behavior checks' \
 	  '  make nes_oam_check    - run directed OAMADDR/OAMDATA register checks' \
 	  '  make nes_level_d      - run Level C plus directed OAM register checks' \
+	  '  make nes_level_d_plus - run Level D plus staged sprite visibility checks' \
 	  '  make nes_sprite_check - run staged sprite visibility checks' \
 	  '  make nes_level_e      - run Level D plus staged sprite visibility checks' \
+	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM/Quartus validation' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \
 	  '  make nes_sim_smoke    - deterministic smoke ROM: reset vector + PC progress + RAM write checks' \

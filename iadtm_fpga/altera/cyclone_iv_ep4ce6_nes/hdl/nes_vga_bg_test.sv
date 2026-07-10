@@ -57,7 +57,8 @@ module nes_vga_bg_test (
 
     // Minimal PPU-visible storage for staged demos.
     reg [7:0] r_pal [0:31];
-    reg [7:0] r_nametable [0:959];
+    reg [7:0] r_nametable [0:1023];
+    reg [7:0] r_chr [0:8191];
     reg [7:0] r_oam [0:255];
 
     wire       w_visible;
@@ -96,6 +97,27 @@ module nes_vga_bg_test (
     wire [8:0]  w_sprite_y_end;
     wire        w_sprite0_visible;
     wire [23:0] w_sprite_rgb;
+    wire [7:0]  w_bg_tile_x;
+    wire [7:0]  w_bg_tile_y;
+    wire [2:0]  w_bg_fine_x;
+    wire [2:0]  w_bg_fine_y;
+    wire [9:0]  w_bg_nt_index;
+    wire [9:0]  w_bg_attr_index;
+    wire [7:0]  w_bg_attr_byte;
+    logic [1:0] w_bg_attr_bits;
+    wire [13:0] w_bg_pattern_base;
+    wire [13:0] w_bg_pattern_addr0;
+    wire [13:0] w_bg_pattern_addr1;
+    wire [7:0]  w_bg_pattern_low;
+    wire [7:0]  w_bg_pattern_high;
+    wire [1:0]  w_bg_pixel_bits;
+    wire [3:0]  w_bg_palette_index;
+    wire [4:0]  w_bg_palette_addr;
+    wire [7:0]  w_bg_palette_byte;
+    wire [23:0] w_bg_rgb24;
+    wire [7:0]  w_bg_r8;
+    wire [7:0]  w_bg_g8;
+    wire [7:0]  w_bg_b8;
 
     function automatic [4:0] f_pal_addr;
         input [4:0] i_raw;
@@ -200,20 +222,49 @@ module nes_vga_bg_test (
     assign w_scroll_y = {1'b0, w_nes_y} + {1'b0, i_ppu_scroll_y};
     assign w_ppu_nt_addr = w_ppu_addr[9:0];
 
-    // Tile-space lookup from nametable 0 ($2000-$23BF).
-    assign w_tile_col = w_scroll_x[7:3];
-    assign w_tile_row_raw = w_scroll_y[8:3];
-    assign w_tile_row = (w_tile_row_raw < 6'd30) ? w_tile_row_raw[4:0]
-                      : (w_tile_row_raw < 6'd60) ? (w_tile_row_raw - 6'd30)
-                      : (w_tile_row_raw - 6'd60);
-    assign w_nt_index = {w_tile_row[4:0], 5'b00000} + {5'b00000, w_tile_col};
-    assign w_nt_tile = r_nametable[w_nt_index];
-    assign w_pal_addr = {2'b00, w_nt_tile[2:0]};
-    assign w_pal_data = r_pal[w_pal_addr];
-    assign w_rgb24 = f_nes_rgb(w_pal_data[5:0]);
-    assign w_r8 = w_rgb24[23:16];
-    assign w_g8 = w_rgb24[15:8];
-    assign w_b8 = w_rgb24[7:0];
+    // Background tile-space lookup from the staged nametable + attribute bytes.
+    assign w_bg_tile_x = w_scroll_x[7:3];
+    assign w_bg_tile_y = (w_scroll_y[8:3] < 6'd30) ? w_scroll_y[7:3] : (w_scroll_y[7:3] - 8'd30);
+    assign w_bg_fine_x = w_scroll_x[2:0];
+    assign w_bg_fine_y = w_scroll_y[2:0];
+    assign w_bg_nt_index = {w_bg_tile_y[4:0], 5'b00000} + {5'b00000, w_bg_tile_x[4:0]};
+    assign w_bg_attr_index = 10'd960 + {w_bg_tile_y[4:2], w_bg_tile_x[4:2]};
+    assign w_bg_attr_byte = r_nametable[w_bg_attr_index];
+
+    // NES attribute bytes encode a 2-bit palette selector for each 2x2 tile quadrant.
+    always_comb begin
+        unique case ({w_bg_tile_y[1], w_bg_tile_x[1]})
+            2'b00: w_bg_attr_bits = w_bg_attr_byte[1:0];
+            2'b01: w_bg_attr_bits = w_bg_attr_byte[3:2];
+            2'b10: w_bg_attr_bits = w_bg_attr_byte[5:4];
+            default: w_bg_attr_bits = w_bg_attr_byte[7:6];
+        endcase
+    end
+
+    assign w_bg_pattern_base = i_ppu_ctrl[4] ? 14'h1000 : 14'h0000;
+    assign w_bg_pattern_addr0 = w_bg_pattern_base + {w_nt_tile, 4'b0000} + {11'b0, w_bg_fine_y};
+    assign w_bg_pattern_addr1 = w_bg_pattern_addr0 + 14'd8;
+    assign w_bg_pattern_low   = r_chr[w_bg_pattern_addr0[12:0]];
+    assign w_bg_pattern_high  = r_chr[w_bg_pattern_addr1[12:0]];
+
+    assign w_bg_pixel_bits = {w_bg_pattern_high[7 - w_bg_fine_x], w_bg_pattern_low[7 - w_bg_fine_x]};
+    assign w_bg_palette_index = (w_bg_pixel_bits == 2'b00) ? 4'h00 : {w_bg_attr_bits, w_bg_pixel_bits};
+    assign w_bg_palette_addr  = f_pal_addr({1'b0, w_bg_palette_index});
+    assign w_bg_palette_byte  = r_pal[w_bg_palette_addr];
+    assign w_bg_rgb24 = f_nes_rgb(w_bg_palette_byte[5:0]);
+    assign w_bg_r8 = w_bg_rgb24[23:16];
+    assign w_bg_g8 = w_bg_rgb24[15:8];
+    assign w_bg_b8 = w_bg_rgb24[7:0];
+
+    // Keep the old signal names for the staged sprite overlay path.
+    assign w_nt_index = w_bg_nt_index;
+    assign w_nt_tile = r_nametable[w_bg_nt_index];
+    assign w_pal_addr = w_bg_palette_addr;
+    assign w_pal_data = w_bg_palette_byte;
+    assign w_rgb24 = w_bg_rgb24;
+    assign w_r8 = w_bg_r8;
+    assign w_g8 = w_bg_g8;
+    assign w_b8 = w_bg_b8;
     assign w_sprite_y = r_oam[0];
     assign w_sprite_tile = r_oam[1];
     assign w_sprite_attr = r_oam[2];
@@ -229,17 +280,20 @@ module nes_vga_bg_test (
 
     assign o_hsync = w_sync_h;
     assign o_vsync = w_sync_v;
-    assign o_r     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[23:16] : w_r8) : 8'h00;
-    assign o_g     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[15:8]  : w_g8) : 8'h00;
-    assign o_b     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[7:0]   : w_b8) : 8'h00;
+    assign o_r     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[23:16] : w_bg_r8) : 8'h00;
+    assign o_g     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[15:8]  : w_bg_g8) : 8'h00;
+    assign o_b     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[7:0]   : w_bg_b8) : 8'h00;
     assign o_ppu_vblank = w_vblank;
 
     always_comb begin
         // Maintain minimal PPUDATA read contract for palette + nametable data.
-        if ((w_ppu_addr >= 14'h3F00) && (w_ppu_addr <= 14'h3FFF)) begin
+        if ((w_ppu_addr >= 14'h0000) && (w_ppu_addr <= 14'h1FFF)) begin
+            o_ppu_data_in = r_chr[w_ppu_addr[12:0]];
+            o_ppu_data_underlay = r_chr[w_ppu_addr[12:0]];
+        end else if ((w_ppu_addr >= 14'h3F00) && (w_ppu_addr <= 14'h3FFF)) begin
             o_ppu_data_in = r_pal[f_pal_addr(w_ppu_addr[4:0])];
             o_ppu_data_underlay = r_pal[f_pal_addr(w_ppu_addr[4:0])];
-        end else if ((w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h23BF)) begin
+        end else if ((w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h23FF)) begin
             o_ppu_data_in = r_nametable[w_ppu_nt_addr];
             o_ppu_data_underlay = r_nametable[w_ppu_nt_addr];
         end else begin
@@ -254,16 +308,52 @@ module nes_vga_bg_test (
             r_v <= 10'd0;
             for (int idx = 0; idx < 32; idx = idx + 1)
                 r_pal[idx] <= idx[7:0];
-            for (int idx = 0; idx < 960; idx = idx + 1)
+            for (int idx = 0; idx < 1024; idx = idx + 1)
                 r_nametable[idx] = 8'h00;
+            // Seed a small CHR pattern set so staged demos render through the
+            // tile/pattern fetch path even before a cart provides CHR data.
+            for (int idx = 0; idx < 8192; idx = idx + 1)
+                r_chr[idx] = 8'h00;
+
+            // Tile 0: blank.
+            // Tile 1: solid color-1.
+            // Tile 2: solid color-2.
+            // Tile 3: solid color-3.
+            // Tile 4-7: simple stripe/checker variants.
+            for (int row = 0; row < 8; row = row + 1) begin
+                r_chr[(1 * 16) + row]      = 8'hFF;
+                r_chr[(1 * 16) + row + 8]  = 8'h00;
+
+                r_chr[(2 * 16) + row]      = 8'h00;
+                r_chr[(2 * 16) + row + 8]  = 8'hFF;
+
+                r_chr[(3 * 16) + row]      = 8'hFF;
+                r_chr[(3 * 16) + row + 8]  = 8'hFF;
+
+                r_chr[(4 * 16) + row]      = 8'hAA;
+                r_chr[(4 * 16) + row + 8]  = 8'h00;
+
+                r_chr[(5 * 16) + row]      = 8'h55;
+                r_chr[(5 * 16) + row + 8]  = 8'h00;
+
+                r_chr[(6 * 16) + row]      = 8'hAA;
+                r_chr[(6 * 16) + row + 8]  = 8'hFF;
+
+                r_chr[(7 * 16) + row]      = 8'h55;
+                r_chr[(7 * 16) + row + 8]  = 8'hFF;
+            end
             for (int idx = 0; idx < 256; idx = idx + 1)
                 r_oam[idx] = 8'h00;
         end else begin
+            if (i_ppu_data_wr && (w_ppu_addr >= 14'h0000) && (w_ppu_addr <= 14'h1FFF)) begin
+                r_chr[w_ppu_addr[12:0]] <= i_ppu_data_out;
+            end
+
             if (i_ppu_data_wr && (w_ppu_addr >= 14'h3F00) && (w_ppu_addr <= 14'h3FFF)) begin
                 r_pal[f_pal_addr(w_ppu_addr[4:0])] <= i_ppu_data_out;
             end
 
-            if (i_ppu_data_wr && (w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h23BF)) begin
+            if (i_ppu_data_wr && (w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h23FF)) begin
                 r_nametable[w_ppu_nt_addr] <= i_ppu_data_out;
             end
 

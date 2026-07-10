@@ -33,19 +33,58 @@ cycle-accurate NES core.
 ### Staged validation gates
 
 - Level A: smoke ROM, color video, and bounce demo validation.
+- Level A+: Level A plus directed PPU register semantics.
 - Level B: Level A plus directed PPU register semantics.
 - Level C: Level B plus directed joypad serial semantics.
+- Level C+: Level C plus directed OAM register semantics.
 - Level D: Level C plus OAM register semantics.
+- Level D+: Level D plus staged sprite visibility in the VGA bridge.
 - Level E: Level D plus staged sprite visibility in the VGA bridge.
+- Level F: real background pipeline.
 
 ### Still missing for production accuracy
 
-- A real background pipeline with nametable, attribute, and pattern fetch.
 - Full sprite evaluation/rendering, including sprite-0-hit and overflow.
 - APU audio and CPU-visible APU register behavior.
 - Broader mapper support, CHR handling, mirroring control, and save RAM.
 - Cycle-accurate timing quirks, DMA behavior, and broader compatibility
   validation.
+
+## NES Work Spec
+
+This section documents the current NES implementation and the next work
+boundaries in the order they should be tackled.
+
+| Area | Current State | Next Work | Success Criteria |
+|---|---|---|---|
+| CPU / memory map | CPU integration, internal RAM mirroring, PRG ROM, and joypad reads are in place. | Keep the CPU-facing contract stable while the PPU and renderer become more accurate. | Existing smoke ROMs still boot and progress, and the memory map stays compile-clean. |
+| PPU register path | `$2000-$2007` semantics are modeled with scroll/address latches, PPUDATA buffering, vblank clear, and NMI policy. | Preserve the CPU-visible register contract while the renderer logic becomes closer to NES hardware. | Directed register tests continue to pass unchanged. |
+| Background rendering | The VGA bridge now uses CHR-backed nametable, attribute, pattern, and palette fetch for tile output. | Extend the renderer toward fuller NES PPU behavior, including broader sprite integration and tighter timing. | color_tiles and bounce-style demos render through the real background path. |
+| Sprite rendering | OAM register semantics and a staged sprite-0 overlay exist. | Add sprite evaluation/rendering, including sprite priority, sprite-0-hit, and overflow behavior. | Sprite-focused tests can place, move, and collide sprites with visible results. |
+| Audio | No APU implementation yet. | Add CPU-visible APU registers and audio generation. | Audio-capable ROMs can interact with the APU without stubbing. |
+| Cartridge support | Current support is mapper-0 style PRG handling. | Extend support to additional mappers, CHR handling, mirroring control, and save RAM. | More than NROM-style ROMs can be represented and validated. |
+| Timing / quirks | The design is bring-up-friendly but not cycle-accurate. | Tighten PPU fetch timing, DMA/OAM DMA, open-bus behavior, and other software-visible quirks. | Timing-sensitive ROMs behave consistently and register gates still pass. |
+| Compatibility | Validation exists for staged smoke/video/demo flows and directed register gates. | Add broader CPU/PPU/APU ROM validation and known-game bring-up. | A growing set of public test ROMs and games runs reproducibly. |
+
+### Completed Gates
+
+- Level A: smoke ROM, color video, and bounce demo validation.
+- Level A+: Level A plus directed PPU register semantics.
+- Level B: Level A plus directed PPU register semantics.
+- Level C: Level B plus directed joypad serial semantics.
+- Level C+: Level C plus directed OAM register semantics.
+- Level D: Level C plus OAM register semantics.
+- Level D+: Level D plus staged sprite visibility in the VGA bridge.
+- Level E: Level D plus staged sprite visibility in the VGA bridge.
+- Level F: real background pipeline.
+- Level P+: compatibility-focused regression validation plus ROM/Quartus checks when available.
+
+### Roadmap Ladder
+
+- Level G: sprite evaluation/rendering and sprite-0-hit/overflow behavior.
+- Level H: APU implementation and audio validation.
+- Level I: mapper/CHR/mirroring expansion.
+- Level J: timing/quirk accuracy and compatibility validation.
 
 ## Quick Start
 
@@ -233,6 +272,12 @@ Run the full Level A gate (smoke + color video + bounce video):
 make nes_level_a
 ```
 
+Run the Level A+ gate (Level A + directed PPU register semantics):
+
+```bash
+make nes_level_a_plus
+```
+
 Run the Level B gate (Level A + directed PPU register semantics):
 
 ```bash
@@ -258,10 +303,33 @@ behavior, sprite attribute and position handling, sprite-0-hit and overflow
 coverage, and visibility of sprites in the staged renderer. This is the next
 accuracy step after the current OAM-only Level D gate.
 
+Define Level G as the next roadmap gate after Level F: sprite
+evaluation/rendering checks against the real background pipeline. The intended
+boundary is OAM-based sprite fetch and selection, sprite attribute decoding,
+priority handling, sprite-0-hit detection, overflow behavior, and visible
+sprite output mixed with the background renderer.
+
+Define Level H as the next roadmap gate after Level G: APU bring-up and audio
+validation. The intended boundary is CPU-visible APU register behavior,
+basic pulse/triangle/noise/DMC output plumbing, and enough audio path coverage
+to run ROMs that expect NES sound hardware.
+
 Run the Level E gate (Level D + staged sprite visibility):
 
 ```bash
 make nes_level_e
+```
+
+Run the Level F gate (Level E + real background pipeline checks):
+
+```bash
+make nes_level_f
+```
+
+Use the color-tile video helper directly to exercise the CHR-backed tile path:
+
+```bash
+make nes_color_video
 ```
 
 The staged sprite visibility check validates that OAM writes can place a
@@ -358,14 +426,21 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_sim_smoke` | Run deterministic smoke ROM with reset-vector/PC-progress/write checks |
 | `make nes_sim_video` | Run simulation with VGA frame capture to PNG |
 | `make nes_level_a` | Run Level A gate: smoke + color video + bounce video |
+| `make nes_level_a_plus` | Run Level A+ gate: Level A + directed PPU register checks |
 | `make nes_ppu_regs_check` | Run directed unit checks for `$2000-$2007` register semantics |
 | `make nes_level_b` | Run Level B gate: Level A + directed PPU register checks |
 | `make nes_joypad_check` | Run directed joypad serial interface checks (strobe/latch/shift) |
 | `make nes_level_c` | Run Level C gate: Level B + directed joypad behavior checks |
+| `make nes_level_c_plus` | Run Level C+ gate: Level C + directed OAM register checks |
 | `make nes_oam_check` | Run directed OAMADDR/OAMDATA register checks |
 | `make nes_level_d` | Run Level D gate: Level C + directed OAM register checks |
+| `make nes_level_d_plus` | Run Level D+ gate: Level D + staged sprite visibility checks |
 | `make nes_sprite_check` | Run staged sprite visibility checks |
 | `make nes_level_e` | Run Level E gate: Level D + staged sprite visibility checks |
+| `make nes_color` | Build the color_tiles demo ROM and generate `hdl/nes_prg_rom_data.svh` |
+| `make nes_color_video` | Run `nes_sim_video` using the color_tiles demo ROM |
+| `make nes_level_f` | Run Level F gate: Level E + real background pipeline checks |
+| `make nes_level_p_plus` | Run Level P+ gate: compatibility-focused regression checks plus ROM/Quartus validation when available |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
 
 ## Open Items for Production-Accurate FPGA
@@ -440,3 +515,4 @@ bring-up, but it is not yet a production-accurate NES implementation.
 | 2026-07-03 | 16bdebad | Closure | Updated FPGA build/timing path and resolved EP4CE6 NES synthesis/fitter integration issues. |
 | 2026-07-03 | e8bcbca4 | Closure | Fixed PRG ROM inference and fit closure on EP4CE6 by adding explicit PRG ROM handling and a fit-safe VGA bring-up path. |
 | 2026-07-04 | 74ebd525 | Docs | Restructured the NES README to match the SMS README layout more closely, while keeping all completed items consolidated in revision history. |
+| 2026-07-10 | TBD | Docs | Added Level A+/C+/D+/P+ alias gates and synchronized the README ladder and target table with the current NES validation flow. |
