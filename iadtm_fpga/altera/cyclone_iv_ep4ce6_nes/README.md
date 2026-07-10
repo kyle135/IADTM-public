@@ -60,8 +60,8 @@ boundaries in the order they should be tackled.
 | CPU / memory map | CPU integration, internal RAM mirroring, PRG ROM, and joypad reads are in place. | Keep the CPU-facing contract stable while the PPU and renderer become more accurate. | Existing smoke ROMs still boot and progress, and the memory map stays compile-clean. |
 | PPU register path | `$2000-$2007` semantics are modeled with scroll/address latches, PPUDATA buffering, vblank clear, and NMI policy. | Preserve the CPU-visible register contract while the renderer logic becomes closer to NES hardware. | Directed register tests continue to pass unchanged. |
 | Background rendering | The VGA bridge now uses CHR-backed nametable, attribute, pattern, and palette fetch for tile output. | Extend the renderer toward fuller NES PPU behavior, including broader sprite integration and tighter timing. | color_tiles and bounce-style demos render through the real background path. |
-| Sprite rendering | OAM register semantics and a staged sprite-0 overlay exist. | Add sprite evaluation/rendering, including sprite priority, sprite-0-hit, and overflow behavior. | Sprite-focused tests can place, move, and collide sprites with visible results. |
-| Audio | No APU implementation yet. | Add CPU-visible APU registers and audio generation. | Audio-capable ROMs can interact with the APU without stubbing. |
+| Sprite rendering | OAM register semantics, staged sprite visibility, and bring-up hit/overflow debug outputs exist. | Replace the staged sprite path with fuller sprite evaluation/rendering and tighter NES-style priority rules. | Sprite-focused tests can place, move, and overlap sprites with visible results. |
+| Audio | CPU-visible APU registers and a bring-up audio output path are in place. | Tighten the channel model and grow ROM coverage for NES audio behavior. | Audio-capable ROMs can interact with the APU without stubbing. |
 | Cartridge support | Current support is mapper-0 style PRG handling. | Extend support to additional mappers, CHR handling, mirroring control, and save RAM. | More than NROM-style ROMs can be represented and validated. |
 | Timing / quirks | The design is bring-up-friendly but not cycle-accurate. | Tighten PPU fetch timing, DMA/OAM DMA, open-bus behavior, and other software-visible quirks. | Timing-sensitive ROMs behave consistently and register gates still pass. |
 | Compatibility | Validation exists for staged smoke/video/demo flows and directed register gates. | Add broader CPU/PPU/APU ROM validation and known-game bring-up. | A growing set of public test ROMs and games runs reproducibly. |
@@ -77,14 +77,27 @@ boundaries in the order they should be tackled.
 - Level D+: Level D plus staged sprite visibility in the VGA bridge.
 - Level E: Level D plus staged sprite visibility in the VGA bridge.
 - Level F: real background pipeline.
+- Level G: sprite evaluation/rendering and sprite-0-hit/overflow behavior.
+- Level H: APU implementation and audio validation.
 - Level P+: compatibility-focused regression validation plus ROM/Quartus checks when available.
 
 ### Roadmap Ladder
 
-- Level G: sprite evaluation/rendering and sprite-0-hit/overflow behavior.
-- Level H: APU implementation and audio validation.
 - Level I: mapper/CHR/mirroring expansion.
 - Level J: timing/quirk accuracy and compatibility validation.
+
+### Toward Perfect Emulation
+
+The ladder below describes the remaining accuracy steps after the current bring-up gates. These are the gaps between the staged EP4CE6 implementation and a near-reference NES model.
+
+- Level I: mapper breadth, CHR handling, mirroring control, and save RAM.
+- Level J: dot-accurate PPU fetch cadence, shifters, and scroll increment behavior.
+- Level K: exact sprite evaluation, priority, sprite-0-hit, and overflow timing.
+- Level L: APU envelope, sweep, length, frame-sequencer, and DMC behavior.
+- Level M: DMA, OAM DMA, bus conflicts, and open-bus behavior.
+- Level N: CPU/PPU/APU edge timing, interrupt behavior, and cycle-level parity.
+- Level O: broader compatibility ROMs and known-game bring-up.
+- Level P: hardware/software parity checks against reference traces and long-run regressions.
 
 ## Quick Start
 
@@ -309,7 +322,7 @@ boundary is OAM-based sprite fetch and selection, sprite attribute decoding,
 priority handling, sprite-0-hit detection, overflow behavior, and visible
 sprite output mixed with the background renderer.
 
-Define Level H as the next roadmap gate after Level G: APU bring-up and audio
+Define Level H as the completed gate after Level G: APU bring-up and audio
 validation. The intended boundary is CPU-visible APU register behavior,
 basic pulse/triangle/noise/DMC output plumbing, and enough audio path coverage
 to run ROMs that expect NES sound hardware.
@@ -324,6 +337,12 @@ Run the Level F gate (Level E + real background pipeline checks):
 
 ```bash
 make nes_level_f
+```
+
+Run the Level H gate (Level G + APU/audio checks):
+
+```bash
+make nes_level_h
 ```
 
 Use the color-tile video helper directly to exercise the CHR-backed tile path:

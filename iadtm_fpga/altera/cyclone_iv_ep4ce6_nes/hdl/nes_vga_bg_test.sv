@@ -29,7 +29,9 @@ module nes_vga_bg_test (
     output wire [7:0]  o_r,
     output wire [7:0]  o_g,
     output wire [7:0]  o_b,
-    output wire        o_ppu_vblank
+    output wire        o_ppu_vblank,
+    output logic       o_sprite0_hit,
+    output logic       o_sprite_overflow
 );
 
     localparam integer H_VISIBLE = 640;
@@ -93,10 +95,6 @@ module nes_vga_bg_test (
     wire [7:0]  w_sprite_x;
     wire [8:0]  w_nes_x9;
     wire [8:0]  w_nes_y9;
-    wire [8:0]  w_sprite_x_end;
-    wire [8:0]  w_sprite_y_end;
-    wire        w_sprite0_visible;
-    wire [23:0] w_sprite_rgb;
     wire [7:0]  w_bg_tile_x;
     wire [7:0]  w_bg_tile_y;
     wire [2:0]  w_bg_fine_x;
@@ -118,6 +116,10 @@ module nes_vga_bg_test (
     wire [7:0]  w_bg_r8;
     wire [7:0]  w_bg_g8;
     wire [7:0]  w_bg_b8;
+    logic       w_bg_opaque;
+    logic       w_sprite_visible;
+    logic       w_sprite_behind_bg;
+    logic [23:0] w_sprite_rgb;
 
     function automatic [4:0] f_pal_addr;
         input [4:0] i_raw;
@@ -248,6 +250,7 @@ module nes_vga_bg_test (
     assign w_bg_pattern_high  = r_chr[w_bg_pattern_addr1[12:0]];
 
     assign w_bg_pixel_bits = {w_bg_pattern_high[7 - w_bg_fine_x], w_bg_pattern_low[7 - w_bg_fine_x]};
+    assign w_bg_opaque = (w_bg_pixel_bits != 2'b00);
     assign w_bg_palette_index = (w_bg_pixel_bits == 2'b00) ? 4'h00 : {w_bg_attr_bits, w_bg_pixel_bits};
     assign w_bg_palette_addr  = f_pal_addr({1'b0, w_bg_palette_index});
     assign w_bg_palette_byte  = r_pal[w_bg_palette_addr];
@@ -271,18 +274,60 @@ module nes_vga_bg_test (
     assign w_sprite_x = r_oam[3];
     assign w_nes_x9 = {1'b0, w_nes_x};
     assign w_nes_y9 = {1'b0, w_nes_y};
-    assign w_sprite_x_end = {1'b0, w_sprite_x} + 9'd8;
-    assign w_sprite_y_end = {1'b0, w_sprite_y} + 9'd8;
-    assign w_sprite0_visible = (w_sprite_tile != 8'h00) &&
-                               (w_nes_x9 >= {1'b0, w_sprite_x}) && (w_nes_x9 < w_sprite_x_end) &&
-                               (w_nes_y9 >= {1'b0, w_sprite_y}) && (w_nes_y9 < w_sprite_y_end);
-    assign w_sprite_rgb = w_sprite_attr[0] ? 24'h00FF80 : 24'hFF4040;
+    always_comb begin
+        int sprite_count;
+
+        sprite_count        = 0;
+        w_sprite_visible    = 1'b0;
+        w_sprite_behind_bg  = 1'b0;
+        w_sprite_rgb        = 24'h000000;
+        o_sprite0_hit       = 1'b0;
+        o_sprite_overflow   = 1'b0;
+
+        for (int sprite_idx = 0; sprite_idx < 64; sprite_idx = sprite_idx + 1) begin
+            logic [7:0] sprite_y;
+            logic [7:0] sprite_tile;
+            logic [7:0] sprite_attr;
+            logic [7:0] sprite_x;
+            logic [8:0] sprite_x_end;
+            logic [8:0] sprite_y_end;
+            logic       sprite_visible;
+
+            sprite_y    = r_oam[(sprite_idx * 4) + 0];
+            sprite_tile = r_oam[(sprite_idx * 4) + 1];
+            sprite_attr = r_oam[(sprite_idx * 4) + 2];
+            sprite_x    = r_oam[(sprite_idx * 4) + 3];
+            sprite_x_end = {1'b0, sprite_x} + 9'd8;
+            sprite_y_end = {1'b0, sprite_y} + 9'd8;
+            sprite_visible = (sprite_tile != 8'h00) &&
+                             (w_nes_x9 >= {1'b0, sprite_x}) && (w_nes_x9 < sprite_x_end) &&
+                             (w_nes_y9 >= {1'b0, sprite_y}) && (w_nes_y9 < sprite_y_end);
+
+            if ((w_nes_y9 >= {1'b0, sprite_y}) && (w_nes_y9 < sprite_y_end) && (sprite_tile != 8'h00)) begin
+                sprite_count = sprite_count + 1;
+            end
+
+            if (sprite_visible) begin
+                if (sprite_idx == 0)
+                    o_sprite0_hit = 1'b1;
+
+                if (!w_sprite_visible) begin
+                    w_sprite_visible   = 1'b1;
+                    w_sprite_behind_bg = sprite_attr[5];
+                    w_sprite_rgb       = sprite_attr[0] ? 24'h00FF80 : 24'hFF4040;
+                end
+            end
+        end
+
+        if (sprite_count > 8)
+            o_sprite_overflow = 1'b1;
+    end
 
     assign o_hsync = w_sync_h;
     assign o_vsync = w_sync_v;
-    assign o_r     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[23:16] : w_bg_r8) : 8'h00;
-    assign o_g     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[15:8]  : w_bg_g8) : 8'h00;
-    assign o_b     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? (w_sprite0_visible ? w_sprite_rgb[7:0]   : w_bg_b8) : 8'h00;
+    assign o_r     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? ((w_sprite_visible && (!w_sprite_behind_bg || !w_bg_opaque)) ? w_sprite_rgb[23:16] : w_bg_r8) : 8'h00;
+    assign o_g     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? ((w_sprite_visible && (!w_sprite_behind_bg || !w_bg_opaque)) ? w_sprite_rgb[15:8]  : w_bg_g8) : 8'h00;
+    assign o_b     = (w_visible && w_in_nes_view && (i_ppu_mask[3] | i_ppu_mask[4])) ? ((w_sprite_visible && (!w_sprite_behind_bg || !w_bg_opaque)) ? w_sprite_rgb[7:0]   : w_bg_b8) : 8'h00;
     assign o_ppu_vblank = w_vblank;
 
     always_comb begin

@@ -23,6 +23,9 @@ module nes_sprite_tb;
     logic [7:0] g;
     logic [7:0] b;
     logic ppu_vblank;
+    logic sprite0_hit;
+    logic sprite_overflow;
+    bit seen_hit;
 
     nes_vga_bg_test dut (
         .i_pix_clk(pix_clk),
@@ -45,7 +48,9 @@ module nes_sprite_tb;
         .o_r(r),
         .o_g(g),
         .o_b(b),
-        .o_ppu_vblank(ppu_vblank)
+        .o_ppu_vblank(ppu_vblank),
+        .o_sprite0_hit(sprite0_hit),
+        .o_sprite_overflow(sprite_overflow)
     );
 
     initial pix_clk = 1'b0;
@@ -70,6 +75,51 @@ module nes_sprite_tb;
         end
     endtask
 
+    task automatic seed_background;
+        begin
+            ppu_ctrl = 8'h10;
+            ppu_mask = 8'h18;
+
+            // Make the top-left background pixel opaque and bright so sprite priority can be tested.
+            ppu_addr_hi = 8'h20;
+            ppu_addr_lo = 8'h00;
+            ppu_data_out = 8'h01;
+            ppu_data_wr = 1'b1;
+            @(posedge pix_clk);
+            #1;
+            ppu_data_wr = 1'b0;
+
+            ppu_addr_hi = 8'h20;
+            ppu_addr_lo = 8'h3C;
+            ppu_data_out = 8'h00;
+            ppu_data_wr = 1'b1;
+            @(posedge pix_clk);
+            #1;
+            ppu_data_wr = 1'b0;
+        end
+    endtask
+
+    task automatic wait_visible_pixel(input int cycles);
+        begin
+            repeat (cycles) @(posedge pix_clk);
+            #1;
+        end
+    endtask
+
+    task automatic wait_for_hit(input int max_cycles, output bit seen_hit);
+        begin
+            seen_hit = 1'b0;
+            for (int step = 0; step < max_cycles; step = step + 1) begin
+                @(posedge pix_clk);
+                #1;
+                if (sprite0_hit) begin
+                    seen_hit = 1'b1;
+                    break;
+                end
+            end
+        end
+    endtask
+
     initial begin
         rstn = 1'b0;
         ppu_ctrl = 8'h00;
@@ -89,21 +139,35 @@ module nes_sprite_tb;
         @(posedge pix_clk);
         #1;
 
-        // Sprite 0 at NES pixel coordinates (0,0), solid overlay enabled by tile!=0.
+        seed_background();
+
+        // Sprite 0 at NES pixel coordinates (0,0), forced behind the opaque background.
         oam_write(8'h00, 8'h00); // Y
         oam_write(8'h01, 8'h01); // Tile index non-zero enables the staged sprite
-        oam_write(8'h02, 8'h00); // Attr selects the bright red branch
+        oam_write(8'h02, 8'h20); // Behind background, still visible only on transparent BG
         oam_write(8'h03, 8'h00); // X
 
-        // Walk to the first visible NES pixel inside the sprite box.
-        repeat (65) @(posedge pix_clk);
-        #1;
+        // Let the raster reach the visible NES window, then sweep the sprite box.
+        wait_visible_pixel(70);
+        wait_for_hit(16, seen_hit);
 
-        check_eq8(r, 8'hFF, "sprite pixel red channel at visible sprite position");
-        check_eq8(g, 8'h40, "sprite pixel green channel at visible sprite position");
-        check_eq8(b, 8'h40, "sprite pixel blue channel at visible sprite position");
+        check_eq8(seen_hit ? 8'h01 : 8'h00, 8'h01, "sprite 0 hit asserted while sprite 0 overlaps the background");
+        check_eq8(r, 8'hFF, "sprite pixel red channel at a visible sprite position");
+        check_eq8(g, 8'h40, "sprite pixel green channel at a visible sprite position");
+        check_eq8(b, 8'h40, "sprite pixel blue channel at a visible sprite position");
 
-        $display("PASS: nes_sprite staged visibility checks");
+        // Put nine sprites on the same scanline to force an overflow indication.
+        for (int idx = 0; idx < 9; idx = idx + 1) begin
+            oam_write(idx * 4 + 0, 8'h00);
+            oam_write(idx * 4 + 1, 8'h01);
+            oam_write(idx * 4 + 2, 8'h00);
+            oam_write(idx * 4 + 3, idx[7:0]);
+        end
+
+        wait_visible_pixel(1);
+        check_eq8(sprite_overflow, 8'h01, "sprite overflow asserted with more than eight sprites on a scanline");
+
+        $display("PASS: nes_sprite level g checks");
         $finish;
     end
 

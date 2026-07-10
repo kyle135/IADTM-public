@@ -6,6 +6,7 @@
 //      Implemented regions:
 //        - 2 KB internal RAM mirrored at $0000-$1FFF
 //        - PPU register window mirrored at $2000-$3FFF
+//        - APU register window at $4000-$4015/$4017
 //        - Joypad I/O at $4016/$4017
 //        - NROM PRG ROM at $8000-$FFFF
 //---------------------------------------------------------------------------------------
@@ -34,7 +35,9 @@ module nes_cpu_map (
     output logic       o_ppu_data_wr,
     output logic       o_ppu_oam_wr,
     output logic [7:0] o_ppu_oam_addr,
-    output logic [7:0] o_ppu_oam_data
+    output logic [7:0] o_ppu_oam_data,
+    output logic       o_apu_beep,
+    output logic [7:0] o_apu_level
 );
 
     // -------------------------------------------------------------------------
@@ -64,6 +67,11 @@ module nes_cpu_map (
     logic       w_ppu_wr;
     logic [7:0] w_ppu_rdata;
 
+    logic       w_apu_rd;
+    logic       w_apu_wr;
+    logic [4:0] w_apu_reg;
+    logic [7:0] w_apu_rdata;
+
     logic       w_joy_strobe;
     logic       w_joy1_read_pulse;
     logic       w_joy2_read_pulse;
@@ -81,6 +89,10 @@ module nes_cpu_map (
     assign w_ppu_reg = i_cpu_addr[2:0];
     assign w_ppu_rd  = w_ppu_sel & w_cpu_rd;
     assign w_ppu_wr  = w_ppu_sel & w_cpu_wr;
+
+    assign w_apu_reg = i_cpu_addr[4:0];
+    assign w_apu_rd  = w_cpu_rd & (i_cpu_addr == 16'h4015);
+    assign w_apu_wr  = w_cpu_wr & (((i_cpu_addr >= 16'h4000) && (i_cpu_addr <= 16'h4015)) || (i_cpu_addr == 16'h4017));
 
     // Joypad ports are read-driven shift interfaces.
     assign w_joy1_read_pulse = w_cpu_rd & (i_cpu_addr == 16'h4016);
@@ -132,6 +144,8 @@ module nes_cpu_map (
             o_cpu_rdata = {7'b0000000, w_joy1_data};
         end else if (i_cpu_addr == 16'h4017) begin
             o_cpu_rdata = {7'b0000000, w_joy2_data};
+        end else if (w_apu_rd) begin
+            o_cpu_rdata = w_apu_rdata;
         end else if (i_cpu_addr >= 16'h8000) begin
             o_cpu_rdata = r_prg_rdata;
         end else begin
@@ -184,6 +198,18 @@ module nes_cpu_map (
         .i_read_pulse  (w_joy2_read_pulse),
         .i_buttons     (i_joypad2_buttons),
         .o_serial_data (w_joy2_data)
+    );
+
+    nes_apu u_nes_apu (
+        .i_clk          (i_clk),
+        .i_rstn         (i_rstn),
+        .i_cpu_rd       (w_apu_rd),
+        .i_cpu_wr       (w_apu_wr),
+        .i_cpu_reg_addr (w_apu_reg),
+        .i_cpu_wdata    (i_cpu_wdata),
+        .o_cpu_rdata    (w_apu_rdata),
+        .o_audio_beep   (o_apu_beep),
+        .o_audio_level  (o_apu_level)
     );
 
 endmodule

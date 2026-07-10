@@ -123,6 +123,10 @@ module fpga_top
     wire [7:0]  w_ppu_oam_data;         // OAM data register (latched on writes to $2004)
     wire [7:0]  w_ppu_data_in;          // PPU data read bus (to CPU reads from $2007)
     wire [7:0]  w_ppu_data_underlay;    // PPU underlay read bus (palette-read buffer source)
+    wire        w_apu_beep;
+    wire [7:0]  w_apu_level;
+    wire        w_sprite0_hit;
+    wire        w_sprite_overflow;
 
     // Keep internal naming stable while matching board/QSF top-level names.
     wire         clk      = i_clk;
@@ -135,7 +139,6 @@ module fpga_top
     wire [3:0]   leds;
     wire [3:0]   dig;
     wire [7:0]   seg;
-    wire         beep;
     wire         uart_txd;
     wire         vga_hsync;
     wire         vga_vsync;
@@ -160,7 +163,7 @@ module fpga_top
     assign o_leds      = leds;
     assign o_dig       = dig;
     assign o_seg       = seg;
-    assign o_beep      = beep;
+    assign o_beep      = w_apu_beep;
     assign o_uart_txd  = uart_txd;
     assign o_vga_hsync = vga_hsync;
     assign o_vga_vsync = vga_vsync;
@@ -220,7 +223,6 @@ module fpga_top
     assign dig      = 4'hF;
     // seg[3:0] show A/B/Select/Start button state (active-low segments).
     assign seg      = {4'hF, ~w_joypad1_buttons[3:0]};
-    assign beep     = 1'b0;
     assign uart_txd = 1'b1;
 
     assign vga_hsync = w_vga_hsync;
@@ -342,7 +344,9 @@ module fpga_top
         .o_ppu_data_wr      ( w_ppu_data_wr     ), // [ 1] PPU data write strobe
         .o_ppu_oam_wr       ( w_ppu_oam_wr      ), // [ 1] OAM data write strobe
         .o_ppu_oam_addr     ( w_ppu_oam_addr    ), // [ 8] OAM address register
-        .o_ppu_oam_data     ( w_ppu_oam_data    ));// [ 8] OAM data register
+        .o_ppu_oam_data     ( w_ppu_oam_data    ), // [ 8] OAM data register
+        .o_apu_beep         ( w_apu_beep       ), // [ 1] Audio beep output
+        .o_apu_level        ( w_apu_level      ));// [ 8] Audio level debug output
 
     nes_vga_bg_test u_nes_vga_bg_test
     (   //-----------------------------------------//------------------------------------
@@ -374,6 +378,8 @@ module fpga_top
         .o_r                ( w_vga_r           ), // [ 1] VGA red signal (active high)
         .o_g                ( w_vga_g           ), // [ 1] VGA green signal (active high)
         .o_b                ( w_vga_b           ), // [ 1] VGA blue signal (active high)
-        .o_ppu_vblank       ( w_ppu_vblank      ));// [ 1] PPU vertical blank signal (active high)
+        .o_ppu_vblank       ( w_ppu_vblank      ), // [ 1] PPU vertical blank signal (active high)
+        .o_sprite0_hit      ( w_sprite0_hit     ), // [ 1] Sprite 0 hit indicator
+        .o_sprite_overflow  ( w_sprite_overflow  ));// [ 1] Sprite overflow indicator
 
 endmodule : fpga_top

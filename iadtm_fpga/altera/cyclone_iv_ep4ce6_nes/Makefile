@@ -81,7 +81,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 .PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_p_plus nes_joypad_check nes_oam_check nes_ppu_regs_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_p_plus nes_joypad_check nes_oam_check nes_ppu_regs_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check
 
 all: quartus_all
 
@@ -247,6 +247,29 @@ nes_sprite_check:
 nes_level_e:
 	$(MAKE) nes_level_d
 	$(MAKE) nes_sprite_check
+
+nes_level_g:
+	$(MAKE) nes_level_e
+	$(MAKE) nes_sprite_check
+
+nes_level_h:
+	$(MAKE) nes_level_g
+	$(MAKE) nes_audio_check
+
+nes_audio_check:
+	@mkdir -p "$(NES_SIM_WORKDIR)"
+	python3 "$(NES_PREPARE_SIM_SRCS)" \
+		--src-root "$(CURDIR)" \
+		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
+	verilator -sv --timing -Wno-fatal --top-module nes_apu_tb -Ihdl --binary \
+		hdl/nes_apu.sv \
+		hdl/nes_joypad.sv \
+		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
+		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
+		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
+		hvl/nes_apu_tb.sv
+	./obj_dir/Vnes_apu_tb
 
 nes_level_p_plus:
 	$(MAKE) nes_level_e
