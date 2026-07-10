@@ -8,6 +8,7 @@
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
+`include "nes_chr_rom_data.svh"
 module nes_vga_bg_test (
     input  wire        i_pix_clk,
     input  wire        i_rstn,
@@ -59,7 +60,7 @@ module nes_vga_bg_test (
 
     // Minimal PPU-visible storage for staged demos.
     reg [7:0] r_pal [0:31];
-    reg [7:0] r_nametable [0:1023];
+    reg [7:0] r_nametable [0:4095];
     reg [7:0] r_chr [0:8191];
     reg [7:0] r_oam [0:255];
 
@@ -80,8 +81,8 @@ module nes_vga_bg_test (
     wire [4:0] w_tile_col;
     wire [5:0] w_tile_row_raw;
     wire [5:0] w_tile_row;
-    wire [9:0] w_nt_index;
-    wire [9:0] w_ppu_nt_addr;
+    wire [11:0] w_nt_index;
+    wire [11:0] w_ppu_nt_addr;
     wire [7:0] w_nt_tile;
     wire [4:0] w_pal_addr;
     wire [7:0]  w_pal_data;
@@ -99,8 +100,9 @@ module nes_vga_bg_test (
     wire [7:0]  w_bg_tile_y;
     wire [2:0]  w_bg_fine_x;
     wire [2:0]  w_bg_fine_y;
-    wire [9:0]  w_bg_nt_index;
-    wire [9:0]  w_bg_attr_index;
+    wire [11:0]  w_bg_nt_index;
+    wire [11:0]  w_bg_attr_index;
+    wire [1:0]   w_bg_nt_page;
     wire [7:0]  w_bg_attr_byte;
     logic [1:0] w_bg_attr_bits;
     wire [13:0] w_bg_pattern_base;
@@ -222,15 +224,16 @@ module nes_vga_bg_test (
 
     assign w_scroll_x = {1'b0, w_nes_x} + {1'b0, i_ppu_scroll_x};
     assign w_scroll_y = {1'b0, w_nes_y} + {1'b0, i_ppu_scroll_y};
-    assign w_ppu_nt_addr = w_ppu_addr[9:0];
+    assign w_ppu_nt_addr = w_ppu_addr[11:0];
 
     // Background tile-space lookup from the staged nametable + attribute bytes.
     assign w_bg_tile_x = w_scroll_x[7:3];
     assign w_bg_tile_y = (w_scroll_y[8:3] < 6'd30) ? w_scroll_y[7:3] : (w_scroll_y[7:3] - 8'd30);
     assign w_bg_fine_x = w_scroll_x[2:0];
     assign w_bg_fine_y = w_scroll_y[2:0];
-    assign w_bg_nt_index = {w_bg_tile_y[4:0], 5'b00000} + {5'b00000, w_bg_tile_x[4:0]};
-    assign w_bg_attr_index = 10'd960 + {w_bg_tile_y[4:2], w_bg_tile_x[4:2]};
+    assign w_bg_nt_page = `NES_CART_FOUR_SCREEN ? {w_bg_tile_y[5], w_bg_tile_x[5]} : (`NES_CART_MIRROR_VERTICAL ? {1'b0, w_bg_tile_x[5]} : {w_bg_tile_y[5], 1'b0});
+    assign w_bg_nt_index = {w_bg_nt_page, w_bg_tile_y[4:0], 5'b00000} + {2'b00, 5'b00000, w_bg_tile_x[4:0]};
+    assign w_bg_attr_index = {w_bg_nt_page, 10'd960} + {2'b00, {w_bg_tile_y[4:2], w_bg_tile_x[4:2]}};
     assign w_bg_attr_byte = r_nametable[w_bg_attr_index];
 
     // NES attribute bytes encode a 2-bit palette selector for each 2x2 tile quadrant.
@@ -338,7 +341,7 @@ module nes_vga_bg_test (
         end else if ((w_ppu_addr >= 14'h3F00) && (w_ppu_addr <= 14'h3FFF)) begin
             o_ppu_data_in = r_pal[f_pal_addr(w_ppu_addr[4:0])];
             o_ppu_data_underlay = r_pal[f_pal_addr(w_ppu_addr[4:0])];
-        end else if ((w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h23FF)) begin
+        end else if ((w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h2FFF)) begin
             o_ppu_data_in = r_nametable[w_ppu_nt_addr];
             o_ppu_data_underlay = r_nametable[w_ppu_nt_addr];
         end else begin
@@ -353,39 +356,43 @@ module nes_vga_bg_test (
             r_v <= 10'd0;
             for (int idx = 0; idx < 32; idx = idx + 1)
                 r_pal[idx] <= idx[7:0];
-            for (int idx = 0; idx < 1024; idx = idx + 1)
+            for (int idx = 0; idx < 4096; idx = idx + 1)
                 r_nametable[idx] = 8'h00;
-            // Seed a small CHR pattern set so staged demos render through the
-            // tile/pattern fetch path even before a cart provides CHR data.
             for (int idx = 0; idx < 8192; idx = idx + 1)
                 r_chr[idx] = 8'h00;
 
-            // Tile 0: blank.
-            // Tile 1: solid color-1.
-            // Tile 2: solid color-2.
-            // Tile 3: solid color-3.
-            // Tile 4-7: simple stripe/checker variants.
-            for (int row = 0; row < 8; row = row + 1) begin
-                r_chr[(1 * 16) + row]      = 8'hFF;
-                r_chr[(1 * 16) + row + 8]  = 8'h00;
+            if (`NES_CHR_ROM_HAS_DATA) begin
+                `include `NES_CHR_ROM_INIT_FILE
+            end else begin
+                // Seed a small CHR pattern set so staged demos render through the
+                // tile/pattern fetch path even before a cart provides CHR data.
+                // Tile 0: blank.
+                // Tile 1: solid color-1.
+                // Tile 2: solid color-2.
+                // Tile 3: solid color-3.
+                // Tile 4-7: simple stripe/checker variants.
+                for (int row = 0; row < 8; row = row + 1) begin
+                    r_chr[(1 * 16) + row]      = 8'hFF;
+                    r_chr[(1 * 16) + row + 8]  = 8'h00;
 
-                r_chr[(2 * 16) + row]      = 8'h00;
-                r_chr[(2 * 16) + row + 8]  = 8'hFF;
+                    r_chr[(2 * 16) + row]      = 8'h00;
+                    r_chr[(2 * 16) + row + 8]  = 8'hFF;
 
-                r_chr[(3 * 16) + row]      = 8'hFF;
-                r_chr[(3 * 16) + row + 8]  = 8'hFF;
+                    r_chr[(3 * 16) + row]      = 8'hFF;
+                    r_chr[(3 * 16) + row + 8]  = 8'hFF;
 
-                r_chr[(4 * 16) + row]      = 8'hAA;
-                r_chr[(4 * 16) + row + 8]  = 8'h00;
+                    r_chr[(4 * 16) + row]      = 8'hAA;
+                    r_chr[(4 * 16) + row + 8]  = 8'h00;
 
-                r_chr[(5 * 16) + row]      = 8'h55;
-                r_chr[(5 * 16) + row + 8]  = 8'h00;
+                    r_chr[(5 * 16) + row]      = 8'h55;
+                    r_chr[(5 * 16) + row + 8]  = 8'h00;
 
-                r_chr[(6 * 16) + row]      = 8'hAA;
-                r_chr[(6 * 16) + row + 8]  = 8'hFF;
+                    r_chr[(6 * 16) + row]      = 8'hAA;
+                    r_chr[(6 * 16) + row + 8]  = 8'hFF;
 
-                r_chr[(7 * 16) + row]      = 8'h55;
-                r_chr[(7 * 16) + row + 8]  = 8'hFF;
+                    r_chr[(7 * 16) + row]      = 8'h55;
+                    r_chr[(7 * 16) + row + 8]  = 8'hFF;
+                end
             end
             for (int idx = 0; idx < 256; idx = idx + 1)
                 r_oam[idx] = 8'h00;
@@ -398,7 +405,7 @@ module nes_vga_bg_test (
                 r_pal[f_pal_addr(w_ppu_addr[4:0])] <= i_ppu_data_out;
             end
 
-            if (i_ppu_data_wr && (w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h23FF)) begin
+            if (i_ppu_data_wr && (w_ppu_addr >= 14'h2000) && (w_ppu_addr <= 14'h2FFF)) begin
                 r_nametable[w_ppu_nt_addr] <= i_ppu_data_out;
             end
 

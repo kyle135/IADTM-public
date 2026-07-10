@@ -107,6 +107,14 @@ def main() -> int:
     patch_prg_rom(src_root / "hdl/nes_prg_rom.sv", workdir / "nes_prg_rom.sv", flat_rom)
     patch_ppu_regs(src_root / "hdl/nes_ppu_regs.sv", workdir / "nes_ppu_regs.sv")
     patch_vga_bg(src_root / "hdl/nes_vga_bg_test.sv", workdir / "nes_vga_bg_test.sv")
+    (workdir / "nes_chr_rom_data.svh").write_text(
+        (src_root / "hdl/nes_chr_rom_data.svh").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (workdir / "nes_chr_rom_init.svh").write_text(
+        (src_root / "hdl/nes_chr_rom_init.svh").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
 
     print(f"Prepared Verilator sources in {workdir}")
     return 0

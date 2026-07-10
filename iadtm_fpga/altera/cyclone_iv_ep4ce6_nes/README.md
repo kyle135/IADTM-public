@@ -79,18 +79,17 @@ boundaries in the order they should be tackled.
 - Level F: real background pipeline.
 - Level G: sprite evaluation/rendering and sprite-0-hit/overflow behavior.
 - Level H: APU implementation and audio validation.
+- Level I: CHR-backed cartridge support and mirroring-aware background data handling.
 - Level P+: compatibility-focused regression validation plus ROM/Quartus checks when available.
 
 ### Roadmap Ladder
 
-- Level I: mapper/CHR/mirroring expansion.
 - Level J: timing/quirk accuracy and compatibility validation.
 
 ### Toward Perfect Emulation
 
 The ladder below describes the remaining accuracy steps after the current bring-up gates. These are the gaps between the staged EP4CE6 implementation and a near-reference NES model.
 
-- Level I: mapper breadth, CHR handling, mirroring control, and save RAM.
 - Level J: dot-accurate PPU fetch cadence, shifters, and scroll increment behavior.
 - Level K: exact sprite evaluation, priority, sprite-0-hit, and overflow timing.
 - Level L: APU envelope, sweep, length, frame-sequencer, and DMC behavior.
@@ -476,48 +475,35 @@ bring-up, but it is not yet a production-accurate NES implementation.
   bridge.
 
 **Not yet production-accurate NES behavior:**
-- `hdl/nes_vga_bg_test.sv` is still a resource-light VGA bridge, not a full PPU
-  background/sprite pipeline.
-- APU, sprite renderer behavior beyond OAM register semantics, mapper breadth,
-  and timing quirks are still missing.
+- `hdl/nes_vga_bg_test.sv` is still a bring-up-oriented renderer, not a
+  cycle-accurate PPU background/sprite pipeline.
+- Sprite and audio bring-up paths now exist, but exact NES timing, fuller
+  sprite fidelity, mapper breadth, and bus-side quirks still need work.
 - Compatibility has not yet been demonstrated broadly enough to treat the core
   as a production-accurate NES implementation.
-
-### Open Items
-
-1. Replace the current VGA bridge with a real PPU background pipeline:
-  nametable fetch, attribute decode, pattern fetch, palette lookup, and
-  proper buffered PPUDATA interaction at scale.
-2. Expand sprite evaluation/rendering beyond the current Level E staging gate.
-  `OAMDATA`/`OAMADDR` semantics and a first sprite overlay are now covered, but
-  there is still no sprite overflow or sprite-0-hit behavior.
-3. Add an APU implementation.
-  Pulse/triangle/noise/DMC audio generation and CPU-visible APU register
-  behavior are not present.
-4. Extend cartridge support beyond simple embedded NROM-style PRG handling.
-  Real mapper support, CHR ROM/RAM variants, mirroring control, and save RAM
-  behavior are still missing.
-5. Improve timing accuracy and bus-side effects.
-  The design does not yet model cycle-accurate PPU fetch timing, DMA/OAM DMA,
-  open-bus edge cases, or other software-visible hardware quirks.
-6. Add compatibility-focused verification.
-  The project needs directed CPU/PPU/APU test ROM runs and known-game bring-up
-  validation before it can be described as production accurate.
 
 ### Practical Assessment
 
 - Current state: strong hardware bring-up scaffold with real CPU/PPU register
-  semantics and a reproducible ROM/simulation flow.
-- Missing before "production accurate": real PPU rendering, sprite evaluation
-  and sprite output, APU audio, broader cartridge behavior, and compatibility
+  semantics, staged renderer/audio bring-up, and a reproducible ROM/simulation
+  flow.
+- Missing before "production accurate": exact PPU timing, full sprite fidelity,
+  hardware-accurate APU behavior, broader cartridge behavior, and compatibility
   validation on public NES software tests.
 
-### Recommended Next NES Work
+### Ladder-Driven Backlog
 
-1. Replace the staged VGA bridge with a real background pipeline.
-2. Move from staged sprite visibility to full sprite evaluation/rendering.
-3. Add APU support and broader mapper coverage.
-4. Tighten timing and expand compatibility validation with real ROMs.
+This section replaces the separate open-items and next-work lists with one ordered backlog mapped directly to ladder levels.
+
+| Ladder Level | Backlog Item | Notes |
+|---|---|---|
+| Level J | Tighten PPU timing and shifters | Dot-accurate background fetch cadence, shifters, and scroll increment behavior. |
+| Level K | Finish sprite parity | Sprite evaluation/rendering, sprite-0-hit, overflow timing, and priority rules. |
+| Level L | Tighten the APU model | Envelopes, sweeps, length counters, frame-sequencer timing, and DMC behavior. |
+| Level M | Improve DMA and bus-side effects | DMA, OAM DMA, bus conflicts, and open-bus behavior. |
+| Level N | Close CPU/PPU/APU cycle-level gaps | Edge timing, interrupt behavior, and cycle-level parity. |
+| Level O | Expand compatibility verification | Public ROMs and known-game bring-up. |
+| Level P | Add long-run parity checks | Reference-trace comparison and regression coverage. |
 
 ## Revision History
 
@@ -534,4 +520,4 @@ bring-up, but it is not yet a production-accurate NES implementation.
 | 2026-07-03 | 16bdebad | Closure | Updated FPGA build/timing path and resolved EP4CE6 NES synthesis/fitter integration issues. |
 | 2026-07-03 | e8bcbca4 | Closure | Fixed PRG ROM inference and fit closure on EP4CE6 by adding explicit PRG ROM handling and a fit-safe VGA bring-up path. |
 | 2026-07-04 | 74ebd525 | Docs | Restructured the NES README to match the SMS README layout more closely, while keeping all completed items consolidated in revision history. |
-| 2026-07-10 | TBD | Docs | Added Level A+/C+/D+/P+ alias gates and synchronized the README ladder and target table with the current NES validation flow. |
+| 2026-07-10 | 888054ba | Audio/Docs | Added the Level H APU bring-up gate, CPU-visible audio path, and updated the NES ladder documentation. |

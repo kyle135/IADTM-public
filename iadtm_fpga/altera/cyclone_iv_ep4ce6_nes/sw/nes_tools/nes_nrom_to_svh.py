@@ -8,6 +8,7 @@ import hashlib
 from pathlib import Path
 
 PRG_BANK_SIZE = 16 * 1024
+CHR_BANK_SIZE = 8 * 1024
 
 
 def parse_args() -> argparse.Namespace:
@@ -54,6 +55,11 @@ def main() -> int:
         raise SystemExit("ROM file is truncated")
 
     prg_raw = bytearray(data[prg_start:prg_end])
+    chr_start = prg_end
+    chr_end = chr_start + min(chr_banks, 1) * CHR_BANK_SIZE
+    if len(data) < chr_end:
+        raise SystemExit("ROM file is truncated")
+    chr_raw = bytes(data[chr_start:chr_end]) if chr_banks else b""
 
     if prg_banks == 1:
         bank_lo = bytes(prg_raw)
@@ -112,6 +118,36 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text("\n".join(lines) + "\n", encoding="ascii")
 
+    chr_output = args.output.with_name("nes_chr_rom_data.svh")
+    chr_init_output = args.output.with_name("nes_chr_rom_init.svh")
+    chr_lines = []
+    chr_lines.append("// Auto-generated CHR ROM data table for nes_vga_bg_test")
+    chr_lines.append(f"// Source ROM: {args.input_nes.name}")
+    chr_lines.append(f"// Mapper: {mapper}, PRG: {prg_banks * 16}KB, CHR: {chr_banks * 8}KB")
+    chr_lines.append(f"`define NES_CHR_ROM_HAS_DATA {1 if chr_banks else 0}")
+    chr_lines.append(f"`define NES_CART_MIRROR_VERTICAL {1 if bool(flags6 & 0x01) else 0}")
+    chr_lines.append(f"`define NES_CART_FOUR_SCREEN {1 if bool(flags6 & 0x08) else 0}")
+    if chr_banks:
+        chr_lines.append("`define NES_CHR_ROM_INIT_FILE \"nes_chr_rom_init.svh\"")
+        chr_init_lines = []
+        chr_init_lines.append("// Auto-generated CHR ROM init block for nes_vga_bg_test")
+        chr_init_lines.append(f"// Source ROM: {args.input_nes.name}")
+        chr_init_lines.append("    begin")
+        for addr, byte in enumerate(chr_raw):
+            chr_init_lines.append(f"        r_chr[13'h{addr:04X}] = 8'h{byte:02X};")
+        chr_init_lines.append("    end")
+    else:
+        chr_lines.append("`define NES_CHR_ROM_INIT_FILE \"nes_chr_rom_init.svh\"")
+        chr_init_lines = [
+            "// Auto-generated CHR ROM init block for nes_vga_bg_test",
+            f"// Source ROM: {args.input_nes.name}",
+            "    begin",
+            "    end",
+        ]
+
+    chr_output.write_text("\n".join(chr_lines) + "\n", encoding="ascii")
+    chr_init_output.write_text("\n".join(chr_init_lines) + "\n", encoding="ascii")
+
     manifest_lines = [
         "NES ROM Manifest",
         "================",
@@ -123,17 +159,23 @@ def main() -> int:
         f"mirroring_vertical={int(bool(flags6 & 0x01))}",
         f"four_screen_vram={int(bool(flags6 & 0x08))}",
         f"prg_image_bytes={len(raw_prg)}",
+        f"chr_image_bytes={len(chr_raw)}",
         f"prg_sha256={hashlib.sha256(raw_prg).hexdigest()}",
+        f"chr_sha256={hashlib.sha256(chr_raw).hexdigest()}",
         f"nmi_vector=0x{nmi_vector:04X}",
         f"reset_vector=0x{reset_vector:04X}",
         f"irq_vector=0x{irq_vector:04X}",
         f"svh_output={args.output.resolve()}",
+        f"chr_svh_output={chr_output.resolve()}",
+        f"chr_init_svh_output={chr_init_output.resolve()}",
     ]
 
     args.manifest.parent.mkdir(parents=True, exist_ok=True)
     args.manifest.write_text("\n".join(manifest_lines) + "\n", encoding="ascii")
 
     print(f"Wrote {args.output} ({len(lines)-4} explicit entries)")
+    print(f"Wrote {chr_output} ({len(chr_lines)-4} explicit entries)")
+    print(f"Wrote {chr_init_output} ({len(chr_raw)} explicit entries)")
     print(f"Wrote {args.manifest}")
     return 0
 
