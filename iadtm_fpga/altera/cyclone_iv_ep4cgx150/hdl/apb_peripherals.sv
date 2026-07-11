@@ -102,6 +102,8 @@ module apb_peripherals
     wire [9:0]             w_vga_b10;
 
     wire                   w_ps2_irq;
+    wire                   w_ps2_kbd_irq;
+    wire                   w_ps2_mse_irq;
     wire                   w_i2c0_irq;
     wire                   w_i2c1_irq;
 
@@ -116,16 +118,14 @@ module apb_peripherals
     assign o_apb_prdata  = w_s_prdata[w_apb_slv_idx];
     assign o_apb_pslverr = w_s_pslverr[w_apb_slv_idx];
 
-    assign w_s_pready[6]  = 1'b1;
     assign w_s_pready[7]  = 1'b1;
-    assign w_s_prdata[6]  = D'(32'd0);
     assign w_s_prdata[7]  = D'(32'd0);
-    assign w_s_pslverr[6] = w_apb_pselx[6] & i_apb_penable;
     assign w_s_pslverr[7] = w_apb_pselx[7] & i_apb_penable;
 
     assign o_vga_r = w_vga_r10[9];
     assign o_vga_g = w_vga_g10[9];
     assign o_vga_b = w_vga_b10[9];
+    assign w_ps2_irq = w_ps2_kbd_irq | w_ps2_mse_irq;
     assign o_irq   = {w_i2c1_irq, w_i2c0_irq, w_ps2_irq};
 
     //-----------------------------------------------------------------------------------
@@ -143,8 +143,8 @@ module apb_peripherals
         .A          ( 24                    ), // APB address width in bits (16 MB address space)
         .O          ( 8                     ), // APB read data width in bits
         .I          ( 0                     ), // APB interrupt width in bits (not used, tied to 0)
-        .MAX_WIDTH  ( 320                   ), // Maximum horizontal resolution supported by the VGA controller
-        .MAX_HEIGHT ( 240                   )) // Maximum vertical resolution supported by the VGA controller
+        .MAX_W      ( 320                   ), // Maximum horizontal resolution supported by the VGA controller
+        .MAX_H      ( 240                   )) // Maximum vertical resolution supported by the VGA controller
     u_apb_vga
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions
@@ -208,7 +208,7 @@ module apb_peripherals
         .D          ( D                     ), // APB data width in bits
         .A          ( 8                     ), // APB address width in bits
         .O          ( 8                     ), // APB slave-select bus width
-        .I          ( 1                     )) // Slave index in i_pselx
+        .I          ( 2                     )) // Slave index in i_pselx
     u_apb_ps2_mouse                            //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global Signals                      // Size & Descriptions
@@ -237,10 +237,11 @@ module apb_peripherals
 
     apb_uart #(
         .CLK_FREQ           ( 25_000_000      ),
+        .TX_HEARTBEAT       ( 1'b1            ),
         .D                  ( D               ),
         .A                  ( 8               ),
         .O                  ( 8               ),
-        .I                  ( 2               )
+        .I                  ( 3               )
     ) u_apb_uart (
         .i_pclk             ( i_clk           ),
         .i_presetn          ( i_rstn          ),
@@ -265,7 +266,7 @@ module apb_peripherals
         .D                  ( D               ),
         .A                  ( 8               ),
         .O                  ( 8               ),
-        .I                  ( 3               ),
+        .I                  ( 4               ),
         .SCL_DIV            ( 125             ),
         .STRETCH_TO         ( 1024            ),
         .FIFO_DEPTH         ( 16              )
@@ -282,9 +283,9 @@ module apb_peripherals
         .i_pwrite           ( i_apb_pwrite    ),
         .i_pwdata           ( i_apb_pwdata    ),
         .i_pstrb            ( 4'hF            ),
-        .o_pready           ( w_s_pready[3]   ),
-        .o_prdata           ( w_s_prdata[3]   ),
-        .o_pslverr          ( w_s_pslverr[3]  ),
+        .o_pready           ( w_s_pready[4]   ),
+        .o_prdata           ( w_s_prdata[4]   ),
+        .o_pslverr          ( w_s_pslverr[4]  ),
         .io_scl             ( t_i2c0_scl      ),
         .io_sda             ( t_i2c0_sda      ),
         .o_irq              ( w_i2c0_irq      )
@@ -294,7 +295,7 @@ module apb_peripherals
         .D                  ( D               ),
         .A                  ( 8               ),
         .O                  ( 8               ),
-        .I                  ( 4               ),
+        .I                  ( 5               ),
         .SCL_DIV            ( 125             ),
         .STRETCH_TO         ( 1024            ),
         .FIFO_DEPTH         ( 16              )
@@ -311,9 +312,9 @@ module apb_peripherals
         .i_pwrite           ( i_apb_pwrite    ),
         .i_pwdata           ( i_apb_pwdata    ),
         .i_pstrb            ( 4'hF            ),
-        .o_pready           ( w_s_pready[4]   ),
-        .o_prdata           ( w_s_prdata[4]   ),
-        .o_pslverr          ( w_s_pslverr[4]  ),
+        .o_pready           ( w_s_pready[5]   ),
+        .o_prdata           ( w_s_prdata[5]   ),
+        .o_pslverr          ( w_s_pslverr[5]  ),
         .io_scl             ( t_i2c1_scl      ),
         .io_sda             ( t_i2c1_sda      ),
         .o_irq              ( w_i2c1_irq      )
@@ -325,7 +326,7 @@ module apb_peripherals
         .D                  ( D               ),
         .A                  ( 8               ),
         .O                  ( 8               ),
-        .I                  ( 5               ))
+        .I                  ( 6               ))
     u_apb_sdram
     (
         .i_pclk             ( i_clk           ),
@@ -340,9 +341,9 @@ module apb_peripherals
         .i_pwrite           ( i_apb_pwrite    ),
         .i_pwdata           ( i_apb_pwdata    ),
         .i_pstrb            ( 4'hF            ),
-        .o_pready           ( w_s_pready[5]   ),
-        .o_prdata           ( w_s_prdata[5]   ),
-        .o_pslverr          ( w_s_pslverr[5]  ),
+        .o_pready           ( w_s_pready[6]   ),
+        .o_prdata           ( w_s_prdata[6]   ),
+        .o_pslverr          ( w_s_pslverr[6]  ),
         //-------------------------------------//----------------------------------------
         // SDRAM                 // Size & Descriptions
         //-------------------------------------//----------------------------------------        

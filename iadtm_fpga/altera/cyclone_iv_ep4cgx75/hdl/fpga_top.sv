@@ -174,14 +174,14 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     reg  [26:0] r_heartbeat_cnt = 27'd0;      // ~0.75 Hz heartbeat counter
     //-----------------------------------------------------------------------------------
-    // Internal Signals — CPU PLL (ALTPLL: 27 MHz → 100 MHz)
+    // Internal Signals — CPU PLL (ALTPLL: 27 MHz → 25 MHz)
     //-----------------------------------------------------------------------------------
-    wire        w_cpu_pll_clkout;             // 100 MHz PLL output (c0)
+    wire        w_cpu_pll_clkout;             // 25 MHz PLL output (c0)
     wire        w_cpu_pll_locked;             // PLL lock indicator
     //-----------------------------------------------------------------------------------
     // Internal Signals — CPU Complex (mips32_1x2, 2 cores)
     //-----------------------------------------------------------------------------------
-    wire        w_cpu_clk;                    // CPU clock (100 MHz from ALTPLL, independent of ALTMEMPHY)
+    wire        w_cpu_clk;                    // CPU clock (25 MHz from ALTPLL, independent of ALTMEMPHY)
     wire        w_cpu_rstn;                   // CPU reset, active low (deassert synchronized to CPU clock)
     reg  [ 1:0] r_cpu_rstn_sync = 2'b00;     // Deassertion synchronizer for CPU/reset domain crossing
     // Instruction-bus AHB master           //-------------------------------------------
@@ -267,7 +267,7 @@ module fpga_top
     assign w_pcie_app_int_sts             = 1'b0;     // No legacy interrupts
     assign w_pcie_reconfig_togxb          = 4'd0;     // GXB reconfig bus idle
     // CPU clock / reset (CPU in slower refclk domain; DDR crossing via async bridge) //-
-    assign w_cpu_clk  = w_cpu_pll_clkout;              // CPU/arbiter at 100 MHz (ALTPLL from 27 MHz ref)
+    assign w_cpu_clk  = w_cpu_pll_clkout;              // CPU/arbiter at 25 MHz (ALTPLL from 27 MHz ref)
     assign w_cpu_rstn = r_cpu_rstn_sync[1];            // Synchronized reset release in CPU domain
     // CPU instruction-bus — driven by ddr_arb Port 0 (u_ddr_arb below)
     // CPU peripheral-bus — driven by periph_top instance below
@@ -294,7 +294,7 @@ module fpga_top
             r_cpu_rstn_sync <= {r_cpu_rstn_sync[0], w_ddr2_init_done};
     end
 
-    // DDR calibration watchdog — w_cpu_clk domain (100 MHz)
+    // DDR calibration watchdog — w_cpu_clk domain (25 MHz)
     // If w_ddr2_init_done does not assert within ~1.34 s (2^27 cycles),
     // ddr_calib_fail_r latches to indicate a silent DDR calibration failure.
     // O_LED4 blinks between DDR-OK and watchdog status (see LED assignment below).
@@ -316,15 +316,14 @@ module fpga_top
     // Module Instances
     //-----------------------------------------------------------------------------------
 
-    // CPU PLL — 27 MHz board reference → 100 MHz CPU clock (independent of ALTMEMPHY)
-    // VCO = 27 MHz × M/N: N=3, M=100 → VCO = 900 MHz (Cyclone IV GX: 600–1300 MHz valid)
-    // Output divider C0 = 9 → 900 / 9 = 100 MHz
+    // CPU PLL — 27 MHz board reference → 25 MHz CPU clock (independent of ALTMEMPHY)
+    // Keep VCO in-range and derive a slower core clock for easier timing closure.
     altpll
     #(  .intended_device_family  ( "Cyclone IV GX" ),
         .operation_mode          ( "NORMAL"         ),
         .inclk0_input_frequency  ( 37037            ),  // 27.000 MHz → period = 37037 ps
-        .clk0_multiply_by        ( 100              ),  // } effective ratio 100:27 → 100 MHz
-        .clk0_divide_by          ( 27               ),  // } Quartus derives N=3,M=100,C=9 internally
+        .clk0_multiply_by        ( 25               ),  // } effective ratio 25:27 → 25 MHz
+        .clk0_divide_by          ( 27               ),  // } Quartus derives internal counters
         .clk0_phase_shift        ( "0"              ),  // No phase offset
         .clk0_duty_cycle         ( 50               ),  // 50 % duty cycle
         .lpm_type                ( "altpll"         ),
@@ -348,7 +347,7 @@ module fpga_top
         .phasestep               ( 1'b0                   ),  // [I][1] ] dynamic phase shift
         .phaseupdown             ( 1'b0                   ),  // [I][1] ] (unused)
         .phasecounterselect      ( 4'h0                   ),  // [I][4] ]
-        .clk                     ( {5'b0, w_cpu_pll_clkout}), // [O][6] clk[0] = c0 = 100 MHz
+        .clk                     ( {5'b0, w_cpu_pll_clkout}), // [O][6] clk[0] = c0 = 25 MHz
         .locked                  ( w_cpu_pll_locked       ),  // [O][1] PLL lock indicator
         .activeclock             (                        ),  // [O][1] unused
         .clkbad                  (                        ),  // [O][2] unused
@@ -369,7 +368,7 @@ module fpga_top
 
     // DDR2 SDRAM Controller (Altera ALTMEMPHY — generated via IP Catalog)
     // Link width: 64-bit data, 512 MB, DDR2-667
-    ddr2_controller u_ddr2_controller
+    DDR2 u_ddr2_controller
     (   //----------------------------------------------//-------------------------------
         // Globals                                      // Direction, Size and Description
         //----------------------------------------------//-------------------------------
@@ -427,7 +426,7 @@ module fpga_top
     // :------------+---------------+------------------+-----------+--------------:
     // | x4         | Gen1          | 64-bit           | 125 MHz   | 125 MHz      |
     // '------------'---------------'------------------'-----------'--------------'
-    pcie u_pcie_x4
+    PCI_Express u_pcie_x4
     (   //----------------------------------------------//-------------------------------
         // Physical Clock Signals                       // Direction, Size and Description
         //----------------------------------------------//-------------------------------

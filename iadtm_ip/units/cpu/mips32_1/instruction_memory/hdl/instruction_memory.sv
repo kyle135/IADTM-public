@@ -16,6 +16,7 @@
 //                  6. instructionValid properly qualified by stall/flush state
 //                  7. Registered outputs for improved timing closure
 //                  8. Word-alignment enforcement on program counter
+//                  9. 4-word sequential line buffer refill using NONSEQ/SEQ beats
 //
 // Dependencies:    None
 //---------------------------------------------------------------------------------------
@@ -62,13 +63,14 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     localparam logic [1:0] HTRANS_IDLE   = 2'b00;
     localparam logic [1:0] HTRANS_NONSEQ = 2'b10;
+    localparam logic [1:0] HTRANS_SEQ    = 2'b11;
 
     //-----------------------------------------------------------------------------------
     // FSM States — AHB-Lite 2-phase instruction fetch
     //-----------------------------------------------------------------------------------
-    // S_IDLE:     No fetch in progress. Issue address phase if not stalled/flushed.
-    // S_ADDR:     Address phase presented on bus. Advance to data phase next cycle.
-    // S_DATA:     Data phase — wait for HREADY, then capture HRDATA.
+    // S_IDLE:     No refill in progress. Issue refill address phase on line miss.
+    // S_ADDR:     Address phase for current refill beat.
+    // S_DATA:     Data phase for current refill beat.
     //-----------------------------------------------------------------------------------
     typedef enum logic [1:0] {
         S_IDLE = 2'b00,
@@ -83,13 +85,29 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     logic         flush_pending_r;     // Flush arrived while fetch in-flight
     logic         instr_valid_r;       // Registered instruction-valid
-    logic [D-1:0] instr_r;            // Hold register for fetched instruction
-    logic [A-1:0] fetch_addr_r;       // Address registered at start of fetch; held through S_ADDR/S_DATA
+    logic [D-1:0] instr_r;             // Hold register for fetched instruction
+
+    // 4-word line buffer: line_base_r is 16-byte aligned.
+    logic         line_valid_r;
+    logic [A-1:0] line_base_r;
+    logic [D-1:0] line_data_r [0:3];
+
+    // Refill tracking for sequential beat issue/capture.
+    logic [1:0]   beat_idx_r;          // Current refill beat [0..3]
+    logic [1:0]   req_word_idx_r;      // Requested word offset captured at miss start
 
     //-----------------------------------------------------------------------------------
     // Combinational: should we start a new fetch?
     //-----------------------------------------------------------------------------------
-    wire fetch_request_c = ~Stall & ~Flush;
+    wire fetch_request_c   = ~Stall & ~Flush;
+    wire [A-1:0] pc_word_c = {program_counter[A-1:2], 2'b00};
+    wire [A-1:0] pc_line_c = {program_counter[A-1:4], 4'b0000};
+    wire [1:0]   pc_widx_c = program_counter[3:2];
+
+    wire line_hit_c = line_valid_r && (pc_line_c == line_base_r);
+
+    // Address for current refill beat (16-byte line, 4 words).
+    wire [A-1:0] refill_addr_c = line_base_r + {{(A-4){1'b0}}, beat_idx_r, 2'b00};
 
     //-----------------------------------------------------------------------------------
     // FSM — next-state logic
@@ -99,17 +117,20 @@ module instruction_memory
 
         case (state_r)
             S_IDLE: begin
-                if (fetch_request_c)
+                if (fetch_request_c && !line_hit_c)
                     state_next = S_ADDR;
             end
             S_ADDR: begin
-                // Address phase latched by slave; advance to data phase
+                // Address phase complete; advance to data phase
                 state_next = S_DATA;
             end
             S_DATA: begin
                 if (HREADY) begin
-                    // Fetch complete; go idle (next fetch starts from idle)
-                    state_next = S_IDLE;
+                    // Completed current beat; continue refill until beat 3.
+                    if (beat_idx_r == 2'd3)
+                        state_next = S_IDLE;
+                    else
+                        state_next = S_ADDR;
                 end
                 // else: slave inserting wait states, stay in S_DATA
             end
@@ -129,22 +150,42 @@ module instruction_memory
     end : p_fsm_state
 
     //-----------------------------------------------------------------------------------
-    // Capture fetch address and track flush during in-flight transactions
-    //
-    // fetch_addr_r is registered the cycle we leave S_IDLE so that HADDR stays
-    // stable (= the issued address) through both S_ADDR and S_DATA.  Without this
-    // register the AHB bus would drive 0 during the data phase, causing the slave to
-    // return the wrong data (address 0x0 / NOP) instead of the real instruction.
+    // Track refill control and flush during in-flight transactions.
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk or negedge i_rstn) begin : p_capture
         if (~i_rstn) begin
             flush_pending_r <= 1'b0;
-            fetch_addr_r    <= {A{1'b0}};
+            line_valid_r    <= 1'b0;
+            line_base_r     <= {A{1'b0}};
+            beat_idx_r      <= 2'b00;
+            req_word_idx_r  <= 2'b00;
+            line_data_r[0]  <= {D{1'b0}};
+            line_data_r[1]  <= {D{1'b0}};
+            line_data_r[2]  <= {D{1'b0}};
+            line_data_r[3]  <= {D{1'b0}};
         end
         else begin
-            // Latch the fetch address when the address phase begins
-            if (state_r == S_IDLE && fetch_request_c)
-                fetch_addr_r <= {program_counter[A-1:2], 2'b00};
+            // Miss start: capture requested line base + word index, begin refill at beat 0.
+            if (state_r == S_IDLE && fetch_request_c && !line_hit_c) begin
+                line_base_r    <= pc_line_c;
+                req_word_idx_r <= pc_widx_c;
+                beat_idx_r     <= 2'b00;
+                line_valid_r   <= 1'b0;
+            end
+
+            // Refill data capture per completed beat.
+            if (state_r == S_DATA && HREADY) begin
+                line_data_r[beat_idx_r] <= HRDATA;
+                if (beat_idx_r == 2'd3) begin
+                    // Refill complete. Data remains usable even if flush occurred; flush only
+                    // suppresses immediate pipeline delivery.
+                    line_valid_r <= 1'b1;
+                end
+                else begin
+                    beat_idx_r <= beat_idx_r + 2'd1;
+                end
+            end
+
             // Track flush arriving during in-flight fetch
             if (Flush && (state_r == S_ADDR || state_r == S_DATA))
                 flush_pending_r <= 1'b1;
@@ -174,25 +215,23 @@ module instruction_memory
 
         case (state_r)
             S_IDLE: begin
-                if (fetch_request_c) begin
+                if (fetch_request_c && !line_hit_c) begin
                     HSEL   = 1'b1;
                     HTRANS = HTRANS_NONSEQ;
-                    HADDR  = {program_counter[A-1:2], 2'b00};  // Word-aligned
+                    HADDR  = pc_line_c;
                 end
             end
             S_ADDR: begin
-                // Address phase was latched; hold bus for data phase.
-                // Drive HADDR = fetch_addr_r so the AHB slave continues to see
-                // the correct fetch address through the data phase.
+                // Address phase for current refill beat.
                 HSEL   = 1'b1;
-                HTRANS = HTRANS_IDLE;
-                HADDR  = fetch_addr_r;
+                HTRANS = (beat_idx_r == 2'd0) ? HTRANS_NONSEQ : HTRANS_SEQ;
+                HADDR  = refill_addr_c;
             end
             S_DATA: begin
-                // Data phase; slave driving HRDATA.  Keep HADDR stable.
+                // Data phase; hold current beat context stable.
                 HSEL   = 1'b1;
                 HTRANS = HTRANS_IDLE;
-                HADDR  = fetch_addr_r;
+                HADDR  = refill_addr_c;
             end
             default: ;
         endcase
@@ -215,10 +254,15 @@ module instruction_memory
             instr_valid_r <= 1'b0;
             instr_r       <= {D{1'b0}};
         end
-        else if (state_r == S_DATA && HREADY) begin
-            // Fetch completes — capture instruction (suppress if flushed mid-flight)
+        else if (fetch_request_c && line_hit_c && state_r == S_IDLE) begin
+            // Hit in local line buffer: deliver in one cycle without AHB traffic.
+            instr_r       <= line_data_r[pc_widx_c];
+            instr_valid_r <= 1'b1;
+        end
+        else if (state_r == S_DATA && HREADY && beat_idx_r == 2'd3) begin
+            // Refill completes: return requested word from captured line.
             if (~flush_pending_r) begin
-                instr_r       <= HRDATA;
+                instr_r <= (req_word_idx_r == beat_idx_r) ? HRDATA : line_data_r[req_word_idx_r];
                 instr_valid_r <= 1'b1;
             end
             else begin
@@ -241,11 +285,10 @@ module instruction_memory
     assign instructionValid = instr_valid_r;
 
     // pc_hold: asserted whenever the program counter must not advance.
-    //   (state_r != S_IDLE)  — a fetch is in-flight; issuing a new address would
-    //                           lose the in-progress transaction
-    //   Stall                — downstream pipeline stall; consuming the fetched
-    //                           instruction is not yet possible, so don't get ahead
-    assign pc_hold = (state_r != S_IDLE) || Stall;
+    //   (state_r != S_IDLE)                    — refill in-flight
+    //   (S_IDLE && fetch_request_c && !hit)    — miss accepted this cycle
+    //   Stall                                  — downstream pipeline back-pressure
+    assign pc_hold = (state_r != S_IDLE) || (state_r == S_IDLE && fetch_request_c && !line_hit_c) || Stall;
 
 endmodule : instruction_memory
 `default_nettype wire

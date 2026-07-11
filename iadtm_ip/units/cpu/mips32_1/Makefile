@@ -33,11 +33,12 @@ VERILOG_INCLUDE := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 TB_NAME := mips32_1_tb
-VERILATOR_OUT_DIR := obj_dir
-VERILATOR_BIN_OUT := $(VERILATOR_OUT_DIR)/V$(TB_NAME)
-VERILATOR_INC_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
-VERILATOR_BIN := $(shell command -v verilator 2>/dev/null)
-VERILATOR_HAS_BINARY := $(shell [ -n "$(VERILATOR_BIN)" ] && $(VERILATOR_BIN) --help 2>&1 | grep -q -- --binary && echo 1 || echo 0)
+ASSERT_TB_NAME := mips32_1_assert_tb
+ASSERT_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(ASSERT_TB_NAME).sv
+QUESTA_ASSERT_TB_FILE := $(call to_win,$(ASSERT_TB_FILE))
+OS_SMOKE_TB_NAME := mips32_1_os_smoke_tb
+OS_SMOKE_TB_FILE := $(MIPS32_1_HVL_DIRECTORY)/$(OS_SMOKE_TB_NAME).sv
+OS_SMOKE_ROM ?= $(MIPS32_1_HVL_DIRECTORY)/rom/mips32_os_min.hex
 
 #------------------------------------------------------------------------------
 # Recipes
@@ -60,26 +61,27 @@ clean:
 	-rm -f *.hex
 	-rm -f *.o
 	-rm -f program
-	-rm -rf $(VERILATOR_OUT_DIR)
+	-rm -rf obj_dir obj_dir_*
 
-verilator_compile_for_simulation:
-	@if [ -z "$(VERILATOR_BIN)" ]; then \
+verilator_compile_for_simulation: .verilator.compile.timestamp
+verilator_all: .verilator.simulate.timestamp
+
+# Directed OS smoke without UVM dependencies.
+verilator_os_smoke:
+	@if [ -z "$(VERILATOR)" ]; then \
 		echo "[verilator] ERROR: verilator not found in PATH" 1>&2; \
 		exit 1; \
 	fi
-	@if [ "$(VERILATOR_HAS_BINARY)" = "1" ]; then \
-		$(VERILATOR_BIN) --binary --sv --timing --top-module $(TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(VERILATOR_INC_FLAGS) $(VERILOG_HDL_FILES) $(VERILOG_HVL_FILES); \
-	else \
-		echo "[verilator] INFO: this Verilator does not support --binary; running HDL lint-only compatibility mode"; \
-		$(VERILATOR_BIN) --sv --lint-only --top-module $(TOP_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(VERILATOR_INC_FLAGS) $(VERILOG_HDL_FILES); \
-	fi
+	$(VERILATOR) --binary --sv --timing --top-module $(OS_SMOKE_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(OS_SMOKE_TB_NAME) -o V$(OS_SMOKE_TB_NAME) $(VERILOG_HDL_FILES) $(OS_SMOKE_TB_FILE)
+	./obj_dir_$(OS_SMOKE_TB_NAME)/V$(OS_SMOKE_TB_NAME) +HEX_FILE=$(OS_SMOKE_ROM)
 
-verilator_all: verilator_compile_for_simulation
-	@if [ "$(VERILATOR_HAS_BINARY)" = "1" ]; then \
-		$(VERILATOR_BIN_OUT); \
-	else \
-		echo "[verilator] INFO: run skipped (no --binary support in this Verilator version)"; \
+# Focused lint target for CPU RTL only; avoids unrelated HVL package parsing.
+verilator_core_lint:
+	@if [ -z "$(VERILATOR)" ]; then \
+		echo "[verilator] ERROR: verilator not found in PATH" 1>&2; \
+		exit 1; \
 	fi
+	$(VERILATOR) --sv --lint-only --top-module $(TOP_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)
 
 # Compile MIPS Code
 compile_c_code:
@@ -91,9 +93,64 @@ program.hex: compile_c_code
 	@true
 
 # Simulate
+iverilog_all: .iverilog.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
+# Standalone opcode-sweep-only UVM run (without full master-sequence flow).
+vcs_opcode_sweep: .vcs.compile.timestamp
+	$(foreach top, $(TOPS), \
+		set -o pipefail; \
+		./$(top)_tb.simv \
+			+UVM_TESTNAME=mips32_1_test_opcode_sweep \
+			-l $(top)_vcs_opcode_sweep_sim.log; \
+	)
+
+# VCS directed assertion smoke (no UVM dependency)
+vcs_assert_smoke: display_design_information
+	@set -o pipefail; \
+	$(VCS) \
+		-full64 \
+		-sverilog \
+		-timescale=1ns/1ns \
+		+lint=TFIPC-L \
+		$(addprefix +incdir+,$(VERILOG_INCLUDE)) \
+		$(addprefix +incdir+,$(VCS_SOURCE_DIRS)) \
+		+define+YEAR=$(YEAR) \
+		+define+MONTH=$(MONTH) \
+		+define+DAY=$(DAY) \
+		+define+HOUR=$(HOUR) \
+		+define+MINUTE=$(MINUTE) \
+		+define+SECOND=$(SECOND) \
+		-top $(ASSERT_TB_NAME) \
+		-o $(ASSERT_TB_NAME).simv \
+		-l $(ASSERT_TB_NAME)_vcs_compile.log \
+		$(VCS_ORDERED_HDL_FILES) \
+		$(ASSERT_TB_FILE); \
+	./$(ASSERT_TB_NAME).simv -l $(ASSERT_TB_NAME)_vcs_sim.log
+
+# Questa assertion smoke (no constrained-random / no covergroups / no UVM)
+questa_assert_smoke: .questa.comp_sv.timestamp
+	@if [ "$(QUESTA_AVAILABLE)" = "0" ]; then \
+		echo "[questa] ERROR: QuestaSim not found. Set QUESTA_HOME to a valid install root." 1>&2; \
+		exit 1; \
+	fi
+	$(VLOG) \
+		-64 \
+		-sv \
+		-suppress 12110 \
+		$(QUESTA_ASSERT_TB_FILE)
+	set -o pipefail; \
+	$(VSIM) \
+		-work $(IP_NAME)_$(UNIT_NAME)_work \
+		-c \
+		-title "$(IP_NAME)_$(ASSERT_TB_NAME)" \
+		-do "run -all; quit -f" \
+		-voptargs=+acc \
+		-t ns \
+		$(ASSERT_TB_NAME) \
+		| tee $(IP_NAME)_$(ASSERT_TB_NAME)_vsim.log
+
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex xilinx_all questa_all verilator_compile_for_simulation verilator_all synthesize_design
+.PHONY: clean compile_c_code program.hex iverilog_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_all verilator_os_smoke verilator_core_lint synthesize_design

@@ -1,6 +1,11 @@
 PROJECT := XCK70T
 PROJECT_FILE := $(PROJECT).xpr
-VIVADO ?= $(firstword $(wildcard /NAS/tools/xilinx/Vivado/2023.2/bin/vivado) $(wildcard /NAS/tools/Xilinx/Vivado/2023.2/bin/vivado))
+
+THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
+include $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../inc/tools.mk)
+
+VIVADO ?= $(XILINX_VIVADO_BIN)/vivado
 VIVADO_BATCH := $(VIVADO) -mode batch -nojournal -nolog -notrace -source build.tcl
 
 .PHONY: all build synth pnr bit sta clean help

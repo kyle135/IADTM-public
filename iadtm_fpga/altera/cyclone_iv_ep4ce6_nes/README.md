@@ -1,86 +1,523 @@
-# EP4CE6 Software Tree
+# EP4CE6 NES Top-Level Spec
 
-This directory contains software/firmware sources for the Cyclone IV EP4CE6 top.
+This document defines the current EP4CE6 NES bring-up path in the repository.
+It combines a repository 6502 CPU, a staged NES-oriented CPU/PPU register map,
+embedded mapper-0-style PRG ROM support, and a fit-safe VGA bridge for FPGA
+bring-up on the Cyclone IV EP4CE6 board.
 
-## Purpose
+## Goals
 
-The SDRAM boot monitor (small BIOS/OS layer) is now managed as source code in this `sw` tree rather than only as a generated case table inside `hdl/boot_rom_ahb.sv`.
+1. Keep a compile-clean NES-oriented top-level on EP4CE6.
+2. Preserve software-visible CPU, PRG ROM, joypad, and PPU register semantics
+   needed for staged ROM bring-up.
+3. Support direct ROM compilation/conversion flows for repeatable FPGA and
+   simulation validation.
+4. Leave a clear path from hardware bring-up scaffold to a more
+   production-accurate NES implementation.
 
-## Layout
+## Current NES State
 
-- `sdram_os/monitor_generator.py`
-  - Builds stage-2 monitor code (runs from SDRAM at `0x0000_0000`).
-  - Builds stage-1 loader code (runs from boot ROM at `0x1FC0_0000`).
-  - Emits generated artifacts into `sw/out`.
-- `sdram_os/host_tool.py`
-  - Host helper for UART monitor commands (`R`, `W`, `J`, `L`).
-- `out/`
-  - Generated outputs (`boot_rom_ahb.sv`, stage word dump files).
-- `nes_tools/`
-  - `nes_nrom_to_svh.py` converter for mapper-0 iNES ROMs.
-  - Generates PRG include data for RTL and a ROM manifest file.
+The NES path in this repository is a staged bring-up implementation, not a
+cycle-accurate NES core.
 
-## Regeneration
+### Implemented and build-proven
 
-From this directory:
+- CPU integration and memory mapping for RAM, joypad reads, PPU register space,
+  and PRG ROM.
+- CPU-visible PPU register semantics for `$2000-$2007`, including scroll and
+  address latches, PPUDATA buffering, vblank handling, and NMI policy.
+- Deterministic ROM conversion and simulation flows for smoke, video, and demo
+  ROMs.
+- A fit-safe VGA bridge that can render staged demos and capture frames.
+
+### Staged validation gates
+
+- Level A: smoke ROM, color video, and bounce demo validation.
+- Level A+: Level A plus directed PPU register semantics.
+- Level B: Level A plus directed PPU register semantics.
+- Level C: Level B plus directed joypad serial semantics.
+- Level C+: Level C plus directed OAM register semantics.
+- Level D: Level C plus OAM register semantics.
+- Level D+: Level D plus staged sprite visibility in the VGA bridge.
+- Level E: Level D plus staged sprite visibility in the VGA bridge.
+- Level F: real background pipeline.
+
+### Still missing for production accuracy
+
+- Full sprite evaluation/rendering, including sprite-0-hit and overflow.
+- APU audio and CPU-visible APU register behavior.
+- Broader mapper support, CHR handling, mirroring control, and save RAM.
+- Cycle-accurate timing quirks, DMA behavior, and broader compatibility
+  validation.
+
+## NES Work Spec
+
+This section documents the current NES implementation and the next work
+boundaries in the order they should be tackled.
+
+| Area | Current State | Next Work | Success Criteria |
+|---|---|---|---|
+| CPU / memory map | CPU integration, internal RAM mirroring, PRG ROM, and joypad reads are in place. | Keep the CPU-facing contract stable while the PPU and renderer become more accurate. | Existing smoke ROMs still boot and progress, and the memory map stays compile-clean. |
+| PPU register path | `$2000-$2007` semantics are modeled with scroll/address latches, PPUDATA buffering, vblank clear, and NMI policy. | Preserve the CPU-visible register contract while the renderer logic becomes closer to NES hardware. | Directed register tests continue to pass unchanged. |
+| Background rendering | The VGA bridge now uses CHR-backed nametable, attribute, pattern, and palette fetch for tile output. | Extend the renderer toward fuller NES PPU behavior, including broader sprite integration and tighter timing. | color_tiles and bounce-style demos render through the real background path. |
+| Sprite rendering | OAM register semantics, staged sprite visibility, and bring-up hit/overflow debug outputs exist. | Replace the staged sprite path with fuller sprite evaluation/rendering and tighter NES-style priority rules. | Sprite-focused tests can place, move, and overlap sprites with visible results. |
+| Audio | CPU-visible APU registers and a bring-up audio output path are in place. | Tighten the channel model and grow ROM coverage for NES audio behavior. | Audio-capable ROMs can interact with the APU without stubbing. |
+| Cartridge support | Current support is mapper-0 style PRG handling. | Extend support to additional mappers, CHR handling, mirroring control, and save RAM. | More than NROM-style ROMs can be represented and validated. |
+| Timing / quirks | The design is bring-up-friendly but not cycle-accurate. | Tighten PPU fetch timing, DMA/OAM DMA, open-bus behavior, and other software-visible quirks. | Timing-sensitive ROMs behave consistently and register gates still pass. |
+| Compatibility | Validation exists for staged smoke/video/demo flows and directed register gates. | Add broader CPU/PPU/APU ROM validation and known-game bring-up. | A growing set of public test ROMs and games runs reproducibly. |
+
+### Completed Gates
+
+- Level A: smoke ROM, color video, and bounce demo validation.
+- Level A+: Level A plus directed PPU register semantics.
+- Level B: Level A plus directed PPU register semantics.
+- Level C: Level B plus directed joypad serial semantics.
+- Level C+: Level C plus directed OAM register semantics.
+- Level D: Level C plus OAM register semantics.
+- Level D+: Level D plus staged sprite visibility in the VGA bridge.
+- Level E: Level D plus staged sprite visibility in the VGA bridge.
+- Level F: real background pipeline.
+- Level G: sprite evaluation/rendering and sprite-0-hit/overflow behavior.
+- Level H: APU implementation and audio validation.
+- Level I: CHR-backed cartridge support and mirroring-aware background data handling.
+- Level P+: compatibility-focused regression validation plus ROM/Quartus checks when available.
+
+### Roadmap Ladder
+
+- Level J: timing/quirk accuracy and compatibility validation.
+
+### Toward Perfect Emulation
+
+The ladder below describes the remaining accuracy steps after the current bring-up gates. These are the gaps between the staged EP4CE6 implementation and a near-reference NES model.
+
+- Level J: dot-accurate PPU fetch cadence, shifters, and scroll increment behavior.
+- Level K: exact sprite evaluation, priority, sprite-0-hit, and overflow timing.
+- Level L: APU envelope, sweep, length, frame-sequencer, and DMC behavior.
+- Level M: DMA, OAM DMA, bus conflicts, and open-bus behavior.
+- Level N: CPU/PPU/APU edge timing, interrupt behavior, and cycle-level parity.
+- Level O: broader compatibility ROMs and known-game bring-up.
+- Level P: hardware/software parity checks against reference traces and long-run regressions.
+
+## Quick Start
+
+1. Install dependencies (Ubuntu/Debian):
 
 ```bash
-python3 sdram_os/monitor_generator.py \
-  --boot-rom-out ../../hdl/boot_rom_ahb.sv \
-  --out-dir ../out
+sudo apt-get update && sudo apt-get install -y \
+  build-essential make git python3 python3-pip python3-venv \
+  verilator clang lld ccache cc65
 ```
 
-That command refreshes `hdl/boot_rom_ahb.sv` from source and writes debug artifacts to `sw/out`.
-
-## NES ROM Generation
-
-The repository supports direct source compilation to iNES ROM via cc65 (`cl65`).
-`cc65`, `ca65`, and `ld65` are required on `PATH`.
-
-Build a ROM from a C or 6502 assembly source file:
+2. Build the bundled hello-world NES example:
 
 ```bash
-make nes_build NES_SRC=/absolute/path/to/program.c
-```
-
-or
-
-```bash
-make nes_build NES_SRC=/absolute/path/to/program.s NES_SRC_OUT=sw/out/my_game.nes
-```
-
-Build from source and immediately generate FPGA PRG include data:
-
-```bash
-make nes_from_src NES_SRC=/absolute/path/to/program.c
-```
-
-Build the included minimal hello-world example:
-
-```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
 make nes_hello
 ```
 
-This compiles `sw/nes_examples/hello_nes.c` into `sw/out/hello_nes.nes`, then
-generates `hdl/nes_prg_rom_data.svh` and `sw/out/nes_rom_manifest.txt`.
-
-To feed mapper-0 homebrew/test ROMs into the EP4CE6 NES flow:
+3. Run NES ROM simulation:
 
 ```bash
-cd ..
-make nes_rom NES_ROM=/absolute/path/to/rom.nes
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+make nes_sim NES_ROM=/path/to/rom.nes
 ```
 
-This emits:
-
-- `../hdl/nes_prg_rom_data.svh`
-- `out/nes_rom_manifest.txt`
-
-Manifest includes mapper and bank metadata, SHA-256 of the expanded 32 KB PRG
-image, and NMI/RESET/IRQ vectors extracted from ROM bytes `$FFFA-$FFFF`.
-
-To run conversion + Quartus map/fit/asm/sta with manifest checks in one step:
+4. Run VGA frame-capture simulation:
 
 ```bash
-make nes_ci NES_ROM=/absolute/path/to/rom.nes
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+make nes_sim_video NES_ROM=/path/to/rom.nes
 ```
+
+5. Run ROM validation plus Quartus compile:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+make nes_ci NES_ROM=/path/to/rom.nes
+```
+
+6. Run a full Quartus build directly:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+make bit
+```
+
+If Quartus is not installed at the default location, override the tool path:
+
+```bash
+make QUARTUS=/path/to/quartus/bin bit
+```
+
+## Directory Structure
+
+- `hdl/`
+  - RTL sources: `fpga_top.sv`, `nes_cpu_map.sv`, `nes_ppu_regs.sv`,
+    `nes_vga_bg_test.sv`, `nes_joypad.sv`, `nes_prg_rom.sv`
+- `hvl/`
+  - `nes_fpga_rom_tb.sv` — simulation testbench with direct pixel-capture BFM
+- `sw/`
+  - `nes_tools/` — ROM conversion and utility scripts
+  - `nes_examples/` — hello-world and demo ROM sources (6502 ASM / C via cc65)
+  - `out/` — generated ROM and build artifacts
+- `syn/`
+  - Quartus synthesis and place-and-route project
+
+## Implemented NES-Specific Modules
+
+- `nes_cpu_map.sv`
+  - 2 KB CPU RAM mirror region, joypad reads, PPU register window, and PRG ROM path.
+- `nes_ppu_regs.sv`
+  - CPU-visible PPU register semantics for `$2000-$2007`, including scroll/address
+    latches, buffered PPUDATA reads, and vblank/NMI behavior.
+- `nes_joypad.sv`
+  - NES serial joypad latch/shift behavior.
+- `nes_prg_rom.sv`
+  - PRG ROM wrapper using generated ROM contents with fixed upper-bank mapping
+    for correct reset-vector visibility.
+- `nes_vga_bg_test.sv`
+  - Resource-light VGA bridge used for EP4CE6 bring-up while a full PPU pixel
+    pipeline is still pending.
+
+## Current Top Module
+
+- Module name: `fpga_top`
+- File: `hdl/fpga_top.sv`
+- Board interface follows the same EP4CE6 top-level pin style used elsewhere in
+  the repository.
+
+Current high-level dataflow:
+
+```mermaid
+flowchart LR
+    CLK[50 MHz board clk/reset] --> DIV[Simple CPU clock divide]
+    DIV --> CPUCLK[6502 clock]
+
+    CPU[mos_6502] --> MAP[nes_cpu_map]
+    MAP --> RAM[2 KB internal RAM]
+    MAP --> PPUREGS[nes_ppu_regs]
+    MAP --> JOY[nes_joypad]
+    MAP --> PRG[nes_prg_rom]
+
+    PPUREGS --> VGA[nes_vga_bg_test]
+    VGA --> VGAPINS[VGA pins]
+    CPU --> DBG[LEDs and simple board debug]
+```
+
+## NES CPU Memory Map Contract
+
+Implemented in `nes_cpu_map.sv`:
+
+| Region | Function |
+|---|---|
+| `0x0000-0x1FFF` | 2 KB internal RAM mirrored |
+| `0x2000-0x3FFF` | PPU register window mirrored |
+| `0x4016` | Joypad 1 serial read |
+| `0x4017` | Joypad 2 serial read |
+| `0x8000-0xFFFF` | Embedded mapper-0-style PRG ROM |
+
+## NES ROM Compilation
+
+The repository supports direct source compilation to iNES ROM via cc65.
+Requires `cl65`, `ca65`, and `ld65` on `PATH`.
+
+### Build from source
+
+Compile a 6502 assembly program:
+
+```bash
+make nes_build NES_SRC=sw/nes_examples/color_tiles.s
+```
+
+Compile C source (with cc65 NES runtime):
+
+```bash
+make nes_build NES_SRC=sw/nes_examples/hello_nes.c
+```
+
+### Convert mapper-0 ROM to FPGA SVH
+
+Inject any iNES mapper-0 ROM into the FPGA design:
+
+```bash
+make nes_rom NES_ROM=/path/to/rom.nes
+```
+
+Outputs:
+- `hdl/nes_prg_rom_data.svh` — RTL-embedded PRG bank data
+- `sw/out/nes_rom_manifest.txt` — ROM metadata (mapper, banks, SHA256, vectors)
+
+### Full CI pipeline
+
+Compile, convert ROM, and run Quartus map/fit/asm/sta with validation:
+
+```bash
+make nes_ci NES_ROM=/path/to/rom.nes
+```
+
+## FPGA Simulation & Video Capture
+
+The testbench includes a direct pixel-capture BFM that writes VGA output to a
+PPM bitmap file during simulation. No VCD dump is required; the frame buffer is
+captured in simulation memory and written as binary PPM at the end of the run.
+
+## Boot Correctness Criteria
+
+The staged NES bring-up flow is considered boot-correct when all of the
+following are true in simulation:
+
+1. ROM reset vector resolves to the expected entry point.
+2. First instruction fetch occurs at that reset-vector address.
+3. Program counter shows forward progress (minimum unique fetch addresses).
+4. Directed CPU bus-side effect checks pass for deterministic smoke ROMs.
+5. VGA path remains active (at least one `vsync`) during run.
+
+Use the deterministic smoke target to validate criteria 1-4 quickly:
+
+```bash
+make nes_sim_smoke
+```
+
+Run the full Level A gate (smoke + color video + bounce video):
+
+```bash
+make nes_level_a
+```
+
+Run the Level A+ gate (Level A + directed PPU register semantics):
+
+```bash
+make nes_level_a_plus
+```
+
+Run the Level B gate (Level A + directed PPU register semantics):
+
+```bash
+make nes_level_b
+```
+
+Run the Level C gate (Level B + directed joypad serial semantics):
+
+```bash
+make nes_level_c
+```
+
+Define Level D as the next roadmap gate after Level C: directed OAM register
+checks. The executable boundary is CPU-visible OAM semantics (`$2003/$2004`),
+including address writes, data writes, auto-increment behavior, and the basic
+register-side state needed before sprite evaluation/rendering work begins.
+Sprite overflow, sprite-0-hit behavior, and a real sprite renderer remain
+later follow-on items.
+
+Define Level E as the next roadmap gate after Level D: directed sprite
+evaluation/rendering checks. The intended boundary is sprite fetch/evaluation
+behavior, sprite attribute and position handling, sprite-0-hit and overflow
+coverage, and visibility of sprites in the staged renderer. This is the next
+accuracy step after the current OAM-only Level D gate.
+
+Define Level G as the next roadmap gate after Level F: sprite
+evaluation/rendering checks against the real background pipeline. The intended
+boundary is OAM-based sprite fetch and selection, sprite attribute decoding,
+priority handling, sprite-0-hit detection, overflow behavior, and visible
+sprite output mixed with the background renderer.
+
+Define Level H as the completed gate after Level G: APU bring-up and audio
+validation. The intended boundary is CPU-visible APU register behavior,
+basic pulse/triangle/noise/DMC output plumbing, and enough audio path coverage
+to run ROMs that expect NES sound hardware.
+
+Run the Level E gate (Level D + staged sprite visibility):
+
+```bash
+make nes_level_e
+```
+
+Run the Level F gate (Level E + real background pipeline checks):
+
+```bash
+make nes_level_f
+```
+
+Run the Level H gate (Level G + APU/audio checks):
+
+```bash
+make nes_level_h
+```
+
+Use the color-tile video helper directly to exercise the CHR-backed tile path:
+
+```bash
+make nes_color_video
+```
+
+The staged sprite visibility check validates that OAM writes can place a
+visible sprite-0 overlay into the renderer output:
+
+```bash
+make nes_sprite_check
+```
+
+The directed PPU register check validates staged CPU-visible behavior for
+`$2000-$2007` including control/mask writes, scroll/address latch sequencing,
+PPUSTATUS vblank clear semantics, PPUDATA buffered reads, palette reads, and
+NMI enable behavior:
+
+```bash
+make nes_ppu_regs_check
+```
+
+The directed joypad check validates strobe/latch/shift behavior for `$4016`
+style serial controller reads, including bit order and post-shift high-fill:
+
+```bash
+make nes_joypad_check
+```
+
+### Run video simulation
+
+Simulate the color_tiles demo ROM with VGA frame capture (default: 6M board clocks):
+
+```bash
+make nes_sim_video
+```
+
+Expected pass indicators include:
+- Reset vector resolved to the ROM entry point (for current demo ROM: `0x8010`).
+- First instruction fetch occurring from that same entry address.
+- Testbench summary reporting pass with frame capture output.
+
+Or with a custom ROM and cycle count:
+
+```bash
+make nes_sim_video NES_ROM=/path/to/rom.nes NES_VIDEO_CYCLES=20000000
+```
+
+The target:
+1. Builds/converts the ROM.
+2. Compiles Verilator RTL.
+3. Runs the simulation with the pixel-capture BFM.
+4. Writes `sw/out/nes_frame.ppm`.
+5. Converts to `sw/out/nes_frame.png` using Python stdlib.
+
+### Pixel-Capture BFM Details
+
+Located in `hvl/nes_fpga_rom_tb.sv`, the BFM:
+- Monitors `vga_hsync`, `vga_vsync`, `vga_r`, `vga_g`, `vga_b` directly.
+- Triggers frame capture on the selected `vsync` edge.
+- Samples pixel RGB on each pixel-clock rising edge within the visible area.
+- Writes framebuffer as P6 binary PPM at end of simulation.
+
+### PPM to PNG Conversion
+
+The `sw/nes_tools/ppm_to_png.py` tool converts binary PPM frames to PNG using
+only Python stdlib:
+
+```bash
+python3 sw/nes_tools/ppm_to_png.py sw/out/nes_frame.ppm sw/out/nes_frame.png
+```
+
+## Software Examples
+
+- `sw/nes_examples/hello_nes.c` — minimal cc65 hello-world
+- `sw/nes_examples/color_tiles.s` — 6502 ASM tile/palette demo
+
+## Legacy SDRAM Monitor
+
+The original SDRAM boot OS layer remains available as a secondary flow:
+
+```bash
+python3 sw/sdram_os/monitor_generator.py \
+  --boot-rom-out hdl/boot_rom_ahb.sv \
+  --out-dir sw/out
+```
+
+## Make Targets
+
+| Target | Purpose |
+|--------|---------|
+| `make nes_build NES_SRC=...` | Compile ROM source (C or ASM) |
+| `make nes_from_src NES_SRC=...` | Build + convert ROM to SVH |
+| `make nes_hello` | Quick build of hello-world example |
+| `make nes_rom NES_ROM=...` | Convert existing iNES ROM to SVH |
+| `make nes_ci NES_ROM=...` | ROM conversion + full Quartus compile + manifest validation |
+| `make nes_sim` | Run RTL simulation with ROM |
+| `make nes_sim_smoke` | Run deterministic smoke ROM with reset-vector/PC-progress/write checks |
+| `make nes_sim_video` | Run simulation with VGA frame capture to PNG |
+| `make nes_level_a` | Run Level A gate: smoke + color video + bounce video |
+| `make nes_level_a_plus` | Run Level A+ gate: Level A + directed PPU register checks |
+| `make nes_ppu_regs_check` | Run directed unit checks for `$2000-$2007` register semantics |
+| `make nes_level_b` | Run Level B gate: Level A + directed PPU register checks |
+| `make nes_joypad_check` | Run directed joypad serial interface checks (strobe/latch/shift) |
+| `make nes_level_c` | Run Level C gate: Level B + directed joypad behavior checks |
+| `make nes_level_c_plus` | Run Level C+ gate: Level C + directed OAM register checks |
+| `make nes_oam_check` | Run directed OAMADDR/OAMDATA register checks |
+| `make nes_level_d` | Run Level D gate: Level C + directed OAM register checks |
+| `make nes_level_d_plus` | Run Level D+ gate: Level D + staged sprite visibility checks |
+| `make nes_sprite_check` | Run staged sprite visibility checks |
+| `make nes_level_e` | Run Level E gate: Level D + staged sprite visibility checks |
+| `make nes_color` | Build the color_tiles demo ROM and generate `hdl/nes_prg_rom_data.svh` |
+| `make nes_color_video` | Run `nes_sim_video` using the color_tiles demo ROM |
+| `make nes_level_f` | Run Level F gate: Level E + real background pipeline checks |
+| `make nes_level_p_plus` | Run Level P+ gate: compatibility-focused regression checks plus ROM/Quartus validation when available |
+| `make clean` | Remove build artifacts, Verilator, and temp files |
+
+## Open Items for Production-Accurate FPGA
+
+The current EP4CE6 NES path is compile-clean and useful for staged hardware
+bring-up, but it is not yet a production-accurate NES implementation.
+
+### Implementation Status
+
+**Implemented and build-proven:**
+- CPU integration, internal RAM, joypad serial reads, PRG ROM embedding, and
+  PPU register semantics are present and synthesis-safe.
+- The design fits and builds on EP4CE6 with the current bring-up-oriented VGA
+  bridge.
+
+**Not yet production-accurate NES behavior:**
+- `hdl/nes_vga_bg_test.sv` is still a bring-up-oriented renderer, not a
+  cycle-accurate PPU background/sprite pipeline.
+- Sprite and audio bring-up paths now exist, but exact NES timing, fuller
+  sprite fidelity, mapper breadth, and bus-side quirks still need work.
+- Compatibility has not yet been demonstrated broadly enough to treat the core
+  as a production-accurate NES implementation.
+
+### Practical Assessment
+
+- Current state: strong hardware bring-up scaffold with real CPU/PPU register
+  semantics, staged renderer/audio bring-up, and a reproducible ROM/simulation
+  flow.
+- Missing before "production accurate": exact PPU timing, full sprite fidelity,
+  hardware-accurate APU behavior, broader cartridge behavior, and compatibility
+  validation on public NES software tests.
+
+### Ladder-Driven Backlog
+
+This section replaces the separate open-items and next-work lists with one ordered backlog mapped directly to ladder levels.
+
+| Ladder Level | Backlog Item | Notes |
+|---|---|---|
+| Level J | Tighten PPU timing and shifters | Dot-accurate background fetch cadence, shifters, and scroll increment behavior. |
+| Level K | Finish sprite parity | Sprite evaluation/rendering, sprite-0-hit, overflow timing, and priority rules. |
+| Level L | Tighten the APU model | Envelopes, sweeps, length counters, frame-sequencer timing, and DMC behavior. |
+| Level M | Improve DMA and bus-side effects | DMA, OAM DMA, bus conflicts, and open-bus behavior. |
+| Level N | Close CPU/PPU/APU cycle-level gaps | Edge timing, interrupt behavior, and cycle-level parity. |
+| Level O | Expand compatibility verification | Public ROMs and known-game bring-up. |
+| Level P | Add long-run parity checks | Reference-trace comparison and regression coverage. |
+
+## Revision History
+
+| Date | Commit | Area | Summary |
+|------|--------|------|---------|
+| 2026-06-26 | 930f1591 | Scaffold | Created the initial NES and SMS FPGA top-level project structure. |
+| 2026-06-26 | 759edae9 | Tooling | Added `nes_hello` flow and fixed EP4CE6 NES Quartus build issues for early bring-up. |
+| 2026-06-26 | f644dfb1 | Build | Updated project build and Quartus configuration for the NES path. |
+| 2026-06-26 | 795ee4cf | Input | Expanded joypad mapping to the full NES controller button set. |
+| 2026-06-26 | 1e27daf0 | PPU | Implemented PPUDATA read buffering and VRAM address auto-increment behavior. |
+| 2026-06-26 | 37b66da0 | PPU | Added palette mirroring behavior in the video memory model. |
+| 2026-06-26 | eaa1f751 | Simulation | Added NES ROM simulation flow and fixed 6502 reset-vector boot behavior. |
+| 2026-06-26 | 13145ece | Simulation | Added direct pixel-capture BFM and fixed vblank timing behavior. |
+| 2026-07-03 | 16bdebad | Closure | Updated FPGA build/timing path and resolved EP4CE6 NES synthesis/fitter integration issues. |
+| 2026-07-03 | e8bcbca4 | Closure | Fixed PRG ROM inference and fit closure on EP4CE6 by adding explicit PRG ROM handling and a fit-safe VGA bring-up path. |
+| 2026-07-04 | 74ebd525 | Docs | Restructured the NES README to match the SMS README layout more closely, while keeping all completed items consolidated in revision history. |
+| 2026-07-10 | 888054ba | Audio/Docs | Added the Level H APU bring-up gate, CPU-visible audio path, and updated the NES ladder documentation. |

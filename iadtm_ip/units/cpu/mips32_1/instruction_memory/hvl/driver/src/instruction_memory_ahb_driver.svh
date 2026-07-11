@@ -6,7 +6,7 @@
 // Company:     It's All Digital To Me
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: UVM reactive AHB slave driver for the instruction_memory.
-//              Monitors the AHB bus for fetch requests (HSEL + HTRANS=NONSEQ)
+//              Monitors the AHB bus for fetch requests (HSEL + HTRANS[1]=1)
 //              and responds with instruction data from a word-addressable
 //              instruction memory model. Injects random HREADY wait states
 //              to exercise the DUT's data-phase wait handling.
@@ -76,8 +76,8 @@ class instruction_memory_ahb_driver extends uvm_driver;
         forever begin
             @(posedge intf.i_clk);
 
-            // Detect address phase: HSEL=1 and HTRANS=NONSEQ
-            if (intf.HSEL && intf.HTRANS == 2'b10) begin
+            // Detect active address phase: HSEL=1 and HTRANS is NONSEQ/SEQ.
+            if (intf.HSEL && intf.HTRANS[1]) begin
                 // Capture the address from the address phase
                 captured_addr = intf.HADDR;
 

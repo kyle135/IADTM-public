@@ -104,7 +104,7 @@ module mos_6502_status_register
 
         c_p_next[7] = w_flag_source[7];            // N: result bit 7
         c_p_next[5] = 1'b1;                        // bit 5 always 1
-        c_p_next[1] = (i_is_pla || i_is_plp) ? (i_bus_rdata == '0) : i_alu_z; // Z
+        c_p_next[1] = (i_is_pla || i_is_plp) ? (i_bus_rdata == '0) : (w_flag_source == '0); // Z
         c_p_next[6] = i_reg_p[6];                  // V: default unchanged
 
         case (i_instr_class)
@@ -112,7 +112,8 @@ module mos_6502_status_register
                 c_p_next[6] = i_alu_v;             // ADC/SBC: V from ALU overflow
             end
             4'd12: begin
-                c_p_next[6] = w_flag_source[6];    // BIT: V from operand bit 6
+                c_p_next[7] = i_bus_rdata[7];      // BIT: N from operand bit 7
+                c_p_next[6] = i_bus_rdata[6];      // BIT: V from operand bit 6
             end
             default: begin
                 c_p_next[6] = i_reg_p[6];
@@ -120,8 +121,8 @@ module mos_6502_status_register
         endcase
 
         case (i_instr_class)
-            4'd6, 4'd7, 4'd11, 4'd13, 4'd14, 4'd15: begin
-                c_p_next[0] = i_alu_c;             // ADC/SBC/CMP/INC/DEC/ASL: C from ALU
+            4'd6, 4'd7, 4'd11, 4'd15: begin
+                c_p_next[0] = i_alu_c;             // ADC/SBC/CMP/ASL-class ops: C from ALU
             end
             default: begin
                 c_p_next[0] = i_reg_p[0];
@@ -147,6 +148,13 @@ module mos_6502_status_register
         // RTI (state 19) or PLP: load all bits directly from bus
         if (i_ctrl_state == 5'd19 || i_is_plp)
             c_p_next = i_bus_rdata;
+
+        // BRK entry: preserve current status and force interrupt-disable.
+        if (i_ctrl_state == 5'd15) begin
+            c_p_next    = i_reg_p;
+            c_p_next[5] = 1'b1;
+            c_p_next[2] = 1'b1;
+        end
     end : P_NEXT_DECODE
 
     // SO falling edge forces B-flag set in pushed P

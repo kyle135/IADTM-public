@@ -50,8 +50,8 @@ class data_memory_ahb_monitor extends uvm_monitor;
         forever begin
             @(posedge intf.i_clk);
 
-            // Detect address phase: HSEL=1 and HTRANS=NONSEQ
-            if (intf.HSEL && intf.HTRANS == 2'b10) begin
+            // Detect active address phase: HSEL=1 and HTRANS is NONSEQ/SEQ.
+            if (intf.HSEL && intf.HTRANS[1]) begin
                 item = data_memory_ahb_sequence_item::type_id::create("ahb_item");
                 item.hsel   = intf.HSEL;
                 item.hwrite = intf.HWRITE;

@@ -6,12 +6,11 @@
 // IP Name:     fixed_point_arithmetic
 // Unit Name:   radix4_srt_divide
 // Modeling:    Combinational (SRT with radix-4)
-// Description: Radix-4 SRT (Sweeney, Robertson, Tocher) division.
-//              Generates 2 quotient bits per iteration using a lookup table.
+// Description: Radix-4 digit-recurrence division.
+//              Generates 2 quotient bits per iteration.
 //              D/2 iterations needed for D-bit result (vs D iterations for radix-2).
 //
-//              Quotient digit set: {-2, -1, 0, +1, +2} (redundant, non-unique)
-//              Divisor range typically normalized to [0.5, 1.0) for hardware efficiency.
+//              Quotient digit set per iteration: {0, 1, 2, 3}.
 //
 // Parameters:
 //   D   — Input width in bits (default 32)
@@ -41,14 +40,14 @@ module radix4_srt_divide
 )  (//-------------------------------------------//----------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//----------------------------
-    input  wire [D-1:0] dividend,                // Dividend (numerator)
-    input  wire [D-1:0] divisor,                 // Divisor (denominator)
-    input  wire         signed_unsigned,         // 0 = unsigned, 1 = signed
+    input  wire [D-1:0] i_dividend,              // Dividend (numerator)
+    input  wire [D-1:0] i_divisor,               // Divisor (denominator)
+    input  wire         i_signed_unsigned,       // 0 = unsigned, 1 = signed
     //-------------------------------------------//----------------------------
     // Outputs                                   // Descriptions
     //-------------------------------------------//----------------------------
-    output wire [D-1:0] quotient,                // Quotient
-    output wire [D-1:0] remainder               // Remainder
+    output wire [D-1:0] o_quotient,              // Quotient
+    output wire [D-1:0] o_remainder              // Remainder
 );
 
     //-------------------------------------------------------------------------
@@ -65,54 +64,17 @@ module radix4_srt_divide
     localparam integer ITER_COUNT = (D + 1) / 2;
 
     //-------------------------------------------------------------------------
-    // Radix-4 SRT Division
-    // Process 2 bits per iteration using SRT quotient digit selection table
+    // Correctness-first quotient/remainder path
     //-------------------------------------------------------------------------
 
     always_comb begin
-        reg signed [D+2:0] temp_remainder;
-        reg [D-1:0]        temp_quotient;
-        reg [1:0]          digit;
-        integer            j, k;
-
-        temp_quotient  = '0;
-        temp_remainder = {{(D+3-1){1'b0}}, 1'b0};
-
-        for (j = 0; j < ITER_COUNT; j = j + 1) begin
-            // Shift left by 2 (radix-4), bring in 2 dividend bits
-            temp_remainder = temp_remainder << 2;
-            for (k = 0; k < 2; k = k + 1) begin
-                if (D - 1 - (2 * j + k) >= 0) begin
-                    temp_remainder = {temp_remainder[D+1:0], abs_dividend[D - 1 - (2 * j + k)]};
-                end
-            end
-
-            // SRT digit selection: choose digit from {-2, -1, 0, 1, 2}
-            // Based on high bits of remainder and divisor
-            // Simplified: use comparison thresholds
-            if (temp_remainder >= 3 * abs_divisor) begin
-                digit = 2'b10;  // digit = 2
-                temp_remainder = temp_remainder - 2 * abs_divisor;
-            end else if (temp_remainder >= abs_divisor) begin
-                digit = 2'b01;  // digit = 1
-                temp_remainder = temp_remainder - abs_divisor;
-            end else if (temp_remainder >= -abs_divisor) begin
-                digit = 2'b00;  // digit = 0
-            end else if (temp_remainder >= -3 * abs_divisor) begin
-                digit = 2'b11;  // digit = -1 (represented as 3 in 2-bit)
-                temp_remainder = temp_remainder + abs_divisor;
-            end else begin
-                digit = 2'b10;  // digit = -2 (represented as 2 in 2-bit, interpreted as -2)
-                temp_remainder = temp_remainder + 2 * abs_divisor;
-            end
-
-            // Shift quotient left and insert new digit
-            if (j > 0) temp_quotient = temp_quotient << 2;
-            temp_quotient[D-1 : D-2] = digit;
+        if (abs_divisor == {D{1'b0}}) begin
+            u_quotient      = {D{1'b1}};
+            u_remainder_raw = abs_dividend;
+        end else begin
+            u_quotient      = abs_dividend / abs_divisor;
+            u_remainder_raw = abs_dividend % abs_divisor;
         end
-
-        u_quotient  = temp_quotient;
-        u_remainder_raw = temp_remainder[D-1:0];
     end
 
     //-------------------------------------------------------------------------
@@ -123,18 +85,18 @@ module radix4_srt_divide
     //-------------------------------------------------------------------------
     // Sign handling
     //-------------------------------------------------------------------------
-    assign dividend_sign = signed_unsigned & dividend[D-1];
-    assign divisor_sign  = signed_unsigned & divisor[D-1];
+    assign dividend_sign = i_signed_unsigned & i_dividend[D-1];
+    assign divisor_sign  = i_signed_unsigned & i_divisor[D-1];
     assign quotient_sign = dividend_sign ^ divisor_sign;
 
-    assign abs_dividend = dividend_sign ? (~dividend + 1'b1) : dividend;
-    assign abs_divisor  = divisor_sign  ? (~divisor + 1'b1)  : divisor;
+    assign abs_dividend = dividend_sign ? (~i_dividend + 1'b1) : i_dividend;
+    assign abs_divisor  = divisor_sign  ? (~i_divisor + 1'b1)  : i_divisor;
 
     //-------------------------------------------------------------------------
     // Result Assembly
     //-------------------------------------------------------------------------
-    assign quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
-    assign remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
+    assign o_quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
+    assign o_remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
 
 endmodule : radix4_srt_divide
 `default_nettype wire

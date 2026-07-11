@@ -32,7 +32,25 @@ cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
 make verilator_sim_map
 ```
 
-3. Run full Quartus build:
+3. Run top-level simulation with a Sega Master System ROM:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
+```
+
+This converts `.sms` to `sw/out/sms_rom.hex` and runs `sms_fpga_top_tb` with
+`+rom_hex=sw/out/sms_rom.hex`.
+
+4. Run top-level simulation with VCD waveform capture:
+
+```bash
+cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+make verilator_sim_top_sms_vcd SMS_ROM=/path/to/rom.sms
+gtkwave sms_fpga_top_tb.vcd
+```
+
+5. Run full Quartus build:
 
 ```bash
 cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
@@ -62,24 +80,33 @@ make QUARTUS=/path/to/quartus/bin bit
 	- `iadtm_ip/units/peripheral/uart/hdl/*.sv`
 	- `iadtm_ip/units/peripheral/spi/hdl/spi_master.sv`
 
-### New SMS-specific modules required
+### Implemented SMS-specific modules
 
-- `sms_cpu_map.sv`
+- `sms_cpu_map.sv` ✓
 	- Z80 memory and I/O decode.
-	- Cartridge mapper control registers.
-	- Work RAM + mirror behavior.
-- `sms_vdp_regs.sv`
-	- CPU-facing VDP data/control ports.
-	- Internal VDP register file and status behavior.
-- `sms_vdp_render.sv`
-	- Tile/sprite fetch and line/pixel generation.
-	- VRAM + CRAM path.
-- `sms_psg_stub.sv` (phase-1 stub) and later `sms_psg.sv`
-	- Start with write-capture/no audio, then add tone/noise generation.
-- `sms_joypad.sv`
-	- Mapping from board keys to SMS input bits.
-- `sms_rom_loader.py` (optional utility)
-	- Convert `.sms` ROM to SV include/case form similar to NES flow.
+	- Sega mapper (512 KB, 3 slots, 16 KB pages).
+	- Work RAM (8 KB) + mirror behavior.
+	- `o_vdp_data_rd` / `o_vdp_ctrl_rd` read-pulse outputs.
+- `sms_vdp_regs.sv` ✓
+	- CPU-facing VDP data/control ports (I/O 0xBE / 0xBF).
+	- 11-register file with power-on defaults.
+	- VRAM/CRAM address register with auto-increment and all 4 access modes.
+	- VSYNC-edge interrupt (IE gated by reg1 bit 5); status cleared on ctrl read.
+- `sms_vdp_render.sv` ✓
+	- 16 KB VRAM + 32-byte CRAM with CPU write ports.
+	- Combinational Mode 4 tile renderer (name table + 4 bit-planes + palette).
+	- H/V tile flip support.
+	- SMS 256×192 scaled 2× (512×384) and centered in 640×480 VGA active area.
+- `sms_psg.sv` ✓
+	- Full SN76489: 3 tone channels + 1 LFSR noise channel.
+	- 4-bit attenuation per channel; volume-weighted 6-bit PWM mix → `o_beep`.
+- `sw/sms_tools/sms_rom_to_hex.py` ✓
+	- Converts `.sms` binary to `$readmemh`-compatible hex.
+	- Auto-detects image size (next power of 2, clamped [64 KB, 512 KB]).
+
+### Remaining SMS-specific modules
+
+- `sms_joypad.sv` — dedicated joypad module (currently board keys mapped inline in top).
 
 ## Proposed Top Module
 
@@ -155,89 +182,121 @@ Exact port aliases for SMS variants should be parameterized once software tests 
 
 ## VDP/VGA Integration Plan
 
-### Phase 1 (smoke video)
+### Phase 1 (smoke video) ✓ — complete
 
-- Keep a deterministic test pattern path to VGA (like NES staged approach).
-- Confirm hsync/vsync stability and visible activity on monitor.
+- VGA test pattern path confirmed working; hsync/vsync stable.
 
-### Phase 2 (register-visible VDP)
+### Phase 2 (tile renderer) ✓ — complete
 
-- Implement CPU-visible VDP control/data behavior.
-- Track status flags and basic interrupt source points.
+- `sms_vdp_render.sv` implements full Mode 4 BG tile renderer.
+- CPU can write VRAM/CRAM via VDP ports; tile pixels output to VGA RGB.
+- Test pattern replaced by actual tile-map output.
 
-### Phase 3 (tile/sprite renderer)
+### Phase 3 (audio + mapper) ✓ — complete
 
-- Backdrop + tile map rendering first.
-- Sprite overlay second.
-- Output reduced RGB (board is 1-bit per color externally), with internal expanded color depth allowed.
+- `sms_psg.sv` implements SN76489; audio live on `o_beep` via PWM.
+- Sega mapper slots active; supports up to 512 KB banked ROMs.
 
-## Audio Plan
+### Remaining video work
 
-- Phase 1: `sms_psg_stub.sv`
-	- capture writes and expose debug state.
-	- optional heartbeat/beep output so software activity is observable.
-- Phase 2: implement SN76489-like tone/noise channels and downmix to buzzer/PWM output.
+- Tighten sprite path from staged bring-up behavior to full production-accurate
+	SMS VDP behavior.
+- Validate scroll, priority, and sprite edge cases against software and test ROMs.
+- Confirm line interrupt timing and status side effects against hardware-visible expectations.
+
+## Ball Demo Verification Status
+
+The `ball_bounce` ROM path is now validated end-to-end in simulation with
+visible motion and targeted sprite-status correctness checks.
+
+### Coverage summary
+
+- Sprite visibility and motion checks pass with frame capture enabled.
+- SAT high-slot rendering has dedicated proofs (active sprites in slots 6/7 and
+	12/13).
+- Sprite overflow status is sticky and verified.
+- Sprite collision status is sticky and clear-on-read behavior is verified.
+- Aggregate regression target includes BG and sprite-oriented checks.
+
+### Main verification targets
+
+Run from `iadtm_fpga/altera/cyclone_iv_ep4ce6_sms`:
+
+```bash
+make verilator_check_bg
+make verilator_check_sprite
+make verilator_check_sprite_slot67
+make verilator_check_sprite_slot1213
+make verilator_check_sprite_ovr
+make verilator_check_sprite_col
+make verilator_check_sprite_ovr_read
+make verilator_check_all
+```
+
+### Ball demo artifacts
+
+- Captured sprite frames are written to `sw/out/check_sprite/`.
+- A smooth looping GIF can be produced from captured frames (current checked-in
+	flow writes `sw/out/check_sprite/ball_bounce_smooth.gif`).
+
+### Notes on motion cadence
+
+- The sprite demo build is configured for fast update cadence (`FRAME_HOLD_TICKS=1u`)
+	to avoid visible jumpiness in capture output.
+- Status-semantic ROM variants retain their dedicated compile-time knobs
+	(`SPRITE_ACTIVE_COUNT`, `SPRITE_OVERLAP_MODE`, `STATUS_READ_*`) so targeted
+	assertions remain deterministic.
 
 ## Bring-Up Phases and Deliverables
 
-### P0: Skeleton top and decode
+### P0: Skeleton top and decode ✓
 
-- `hdl/sms_fpga_top.sv`
-- `hdl/sms_cpu_map.sv`
-- ROM include path and fixed reset vector behavior.
+- `hdl/sms_fpga_top.sv`, `hdl/sms_cpu_map.sv`
+- ROM load via `$readmemh` (`+rom_hex=`), JP 0x0000 stub default.
 - LEDs show CPU bus activity and heartbeat.
 
-Exit criteria:
+### P1: VDP register shell + interrupt ✓
 
-- Quartus map/fit passes for EP4CE6.
-- predictable ROM fetch bus waveforms in simulation.
-
-### P1: Input + VDP register shell + video smoke
-
-- `hdl/sms_joypad.sv`
 - `hdl/sms_vdp_regs.sv`
-- VGA test output under VDP register control bits.
+- Full 11-register file, VRAM/CRAM address counter, all 4 access modes.
+- VSYNC interrupt live; status byte clears on ctrl-port read.
 
-Exit criteria:
-
-- CPU can write/read selected VDP-facing registers and observe expected status transitions.
-
-### P2: Basic playable graphics path
+### P2: Tile renderer + VRAM/CRAM ✓
 
 - `hdl/sms_vdp_render.sv`
-- VRAM/CRAM integration and tile fetch path.
+- 16 KB VRAM + 32-byte CRAM; CPU write path through VDP data port.
+- Mode 4 BG tile fetch: name table → 4-plane pattern → CRAM palette → 1-bit RGB.
+- 2× scaled, centered 256×192 in 640×480 VGA; H/V flip support.
 
-Exit criteria:
-
-- tile background visible from ROM-driven initialization code.
-
-### P3: Audio and mapper hardening
+### P3: SN76489 PSG + Sega mapper ✓
 
 - `hdl/sms_psg.sv`
-- mapper compatibility passes for selected test ROM set.
+- 3 tone + 1 noise, 4-bit attenuation, volume-weighted 6-bit PWM → `o_beep`.
+- `sms_cpu_map` expanded to 512 KB with full Sega slot mapper (16 KB pages).
+- `sw/sms_tools/sms_rom_to_hex.py` auto-detects ROM size (min 64 KB, max 512 KB).
 
-Exit criteria:
+### P4: Staged sprites + scroll + line interrupt ✓
 
-- basic game/demo ROM reaches steady loop with correct video and audible output.
+- Sprite path, scroll path, and line interrupt path are present in the RTL.
+- The implementation is currently fit-safe for EP4CE6, but not yet treated as
+	production-accurate SMS VDP behavior.
 
-## Suggested Directory Layout
-
-Create these subdirs under this target:
+## Directory Layout
 
 - `hdl/`
-	- `sms_fpga_top.sv`
-	- `sms_cpu_map.sv`
-	- `sms_vdp_regs.sv`
-	- `sms_vdp_render.sv`
-	- `sms_psg_stub.sv`
-	- `sms_joypad.sv`
-	- `sms_prg_rom_data.svh` (generated)
+	- `sms_fpga_top.sv` ✓
+	- `sms_cpu_map.sv` ✓
+	- `sms_vdp_regs.sv` ✓
+	- `sms_vdp_render.sv` ✓
+	- `sms_psg.sv` ✓
 - `hvl/`
-	- `sms_fpga_top_tb.sv`
-	- focused decode and VDP register tests
+	- `sms_cpu_map_tb.sv` ✓
+	- `sms_fpga_top_tb.sv` ✓ (ROM fetch + hsync/vsync edge checks; VCD-capable)
 - `sw/`
-	- ROM conversion tooling
-	- compiler and simulator setup notes (`sw/README.md`)
+	- `sms_tools/sms_rom_to_hex.py` ✓
+	- `smoke_halt.sms` / `smoke_halt.hex` — minimal local test ROM
+	- `out/` — generated hex and VCD output (gitignored)
+	- `README.md` ✓
 - `syn/`
 	- `fpga_top.qpf`, `fpga_top.qsf`, `fpga_top.sdc`
 
@@ -253,6 +312,11 @@ It covers:
 - Verilator + clang/C++20 requirements,
 - Quartus path override usage, and
 - optional Z80 cross-compiler options for homebrew ROM builds.
+
+For `.sms` ROM simulation details, see `sw/README.md` and the targets below:
+
+- `make sms_rom_hex SMS_ROM=/path/to/rom.sms`
+- `make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms`
 
 ## Verification Strategy
 
@@ -275,9 +339,77 @@ It covers:
 
 ## Immediate Next Actions
 
-1. Add a generated ROM include flow (`sms_rom -> sms_prg_rom_data.svh`) in target Makefile.
-2. Implement `sw/sms_tools/sms_rom_to_svh.py` and `sw/out` manifest generation.
-3. Add top-level `sms_fpga_top` smoke testbench and wire it into Make targets.
+1. Validate staged sprite behavior against real SMS software and public test ROMs.
+2. Improve sprite accuracy beyond the current fit-safe implementation.
+3. Prove scroll and interrupt timing against software-visible expectations.
+4. Write a minimal Z80 homebrew ROM (SDCC/z88dk) that initialises VDP, writes tiles, and plays a tone for closed-loop hardware testing.
 
 This spec is intentionally implementation-first: it defines concrete module boundaries and phase exits so we can move directly into RTL bring-up while still reusing as much existing repository IP as possible.
+
+### Implementation Status
+
+**Implemented and build-proven:**
+- ✅ Z80 CPU integration with SMS-oriented memory/I/O decode
+- ✅ Sega mapper path and cartridge ROM embedding flow
+- ✅ VDP register shell with VRAM/CRAM access and VSYNC interrupt path
+- ✅ Mode 4 background rendering path with fit-safe staged sprite-related restoration work
+- ✅ SN76489-compatible PSG path
+- ✅ EP4CE6 `make bit` closure on the current fit-safe SMS design
+
+**Not yet proven as production-accurate SMS behavior:**
+- Sprite system completeness and per-line limits need hardware-accurate validation.
+- VDP status edge cases such as sprite overflow/collision are now wired, but still need hardware-accurate validation.
+- Game compatibility and timing accuracy have not yet been demonstrated broadly enough
+  to call the design production accurate.
+
+## Open Items for Production-Accurate FPGA
+
+The SMS path is substantially further along than the NES path, but the current
+design should still be treated as an advanced bring-up implementation rather
+than a production-accurate console core.
+
+### Open Items
+
+1. Complete and validate sprite behavior.
+	The live renderer contains staged sprite restoration work, but a
+	production-accurate SMS core still needs full sprite evaluation limits,
+	priority rules, masking, overflow behavior, and broad game-level validation.
+2. Implement/validate missing VDP status semantics.
+	Sprite overflow and collision status are now wired through the renderer and
+	VDP status path, but the behavior is still staged rather than proven against
+	real hardware/software expectations.
+3. Prove scroll and interrupt timing against software.
+	Horizontal/vertical scroll and the reg10 line interrupt path need accuracy
+	checks against known-good behavior, not just synthesis success.
+4. Expand compatibility testing beyond smoke demos.
+	The project needs a repeatable suite of real SMS ROMs and public tests to
+	establish confidence in mapper, VDP, PSG, and interrupt behavior.
+5. Close remaining hardware-polish items.
+	That includes board-level input handling cleanup, optional debug removal or
+	hardening, and confirmation that timing/resource margins stay safe across
+	real ROM workloads.
+
+### Practical Assessment
+
+- Current state: strong functional bring-up core with meaningful SMS-specific
+  subsystems already present.
+- Missing before "production accurate": hardware-faithful sprite/status/timing
+  behavior plus compatibility proof on real software.
+
+## Revision History
+
+| Date | Commit | Phase | Summary |
+|------|--------|-------|---------|
+| 2026-07-02 | 262e1eab | P0 | Initial EP4CE6 SMS scaffold, docs, and standards alignment. |
+| 2026-07-02 | 75b1415f | P1 | VDP register shell + interrupt — 11-register file (r0–r10), two-byte write protocol, VSYNC-edge interrupt, status byte with vblank flag. |
+| 2026-07-02 | 5a43578a | P2 | Tile renderer + VRAM/CRAM — 16 KB VRAM, 32-byte CRAM, Mode 4 background tiles with H/V flip support, 2× scaled 256×192 → 512×384 centered in 640×480 VGA. |
+| 2026-07-02 | 501bb4f0 | P3 | SN76489 PSG + Sega mapper — 3-tone + 1-noise channels with PWM audio, 512 KB cartridge support (3 slots × 16 KB pages), ROM auto-size converter. |
+| 2026-07-02 | 7cd7e062 | Docs | README update documenting P0–P3 completion and remaining P4 work. |
+| 2026-07-02 | 1abc6d83 | P4 | Sprites, scroll, and line interrupt — sprite SAT fetch, background H/V scroll from reg8/reg9, and reg10 line-counter interrupt path. |
+| 2026-07-02 | aa6f0835 | Tools | Frame capture BFM + PNG converter — PPM frame writer in testbench and one-shot frame capture flow. |
+| 2026-07-03 | 92dddfbe | Closure | RAM-wrapper-based staged VRAM/SAT fetch restoration to preserve synthesis closure while restoring renderer behavior. |
+| 2026-07-03 | d870c948 | Docs | Added SMS bring-up revision history and phase tracking to the README. |
+| 2026-07-04 | 74ebd525 | Status | Wired sprite overflow/collision status from the renderer into the VDP status register path and kept SMS synthesis passing. |
+| 2026-07-04 | 74ebd525 | Sprite Accuracy | Expanded sprite fetch/collision logic from slot0-only behavior toward multi-sprite, non-zero-pixel-based collision detection while preserving `make synth` closure. |
+| 2026-07-04 | 7494fa8d | Fit Closure | Reworked SMS VRAM implementation and trimmed sprite-path complexity so `make bit` succeeds on EP4CE6 with Quartus fit and assembler passing. |
 

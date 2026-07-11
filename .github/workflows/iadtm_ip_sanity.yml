@@ -1,6 +1,7 @@
 name: iadtm_ip_sanity
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'iadtm_ip/**'

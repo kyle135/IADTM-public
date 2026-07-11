@@ -71,8 +71,8 @@ class data_memory_ahb_driver extends uvm_driver #(data_memory_ahb_sequence_item)
         forever begin
             @(posedge intf.i_clk);
 
-            // Detect address phase: HSEL=1 and HTRANS=NONSEQ (2'b10)
-            if (intf.HSEL && intf.HTRANS == 2'b10) begin
+            // Detect active address phase: HSEL=1 and HTRANS is NONSEQ/SEQ.
+            if (intf.HSEL && intf.HTRANS[1]) begin
                 // Capture address-phase info
                 automatic bit [31:0] txn_addr  = intf.HADDR;
                 automatic bit        txn_write = intf.HWRITE;

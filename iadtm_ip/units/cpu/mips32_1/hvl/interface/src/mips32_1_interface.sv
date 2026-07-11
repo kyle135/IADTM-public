@@ -23,6 +23,7 @@ interface mips32_1_interface
     // Global
     //-------------------------------------------------------------------------
     logic         i_rstn;                 // Active-Low Reset
+    logic [  5:0] hw_irq;                 // Hardware interrupt inputs to DUT
 
     //-------------------------------------------------------------------------
     // AHB-Lite instruction Interface (CPU is master, TB is slave)
@@ -49,6 +50,13 @@ interface mips32_1_interface
     logic [D-1:0] d_HWDATA;             // AHB Write Data      (DUT output)
     logic [D-1:0] d_HRDATA;             // AHB Read Data       (TB drives)
     logic         d_HREADY;             // AHB Ready           (TB drives)
+
+    //-------------------------------------------------------------------------
+    // Architectural Writeback Observation (DUT output mirrored by TB)
+    //-------------------------------------------------------------------------
+    logic [  4:0] wb_c_adr;             // GPR write address
+    logic [D-1:0] wb_c_dat;             // GPR write data
+    logic         wb_c_val;             // GPR write enable
 
     //-------------------------------------------------------------------------
     // Interface Tasks

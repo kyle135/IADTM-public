@@ -1,5 +1,10 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
+
+THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
+include $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../inc/tools.mk)
+
 QUARTUS     ?= /NAS/tools/intel/altera/intelFPGA_pro/24.1std/quartus/linux64
 
 QUARTUS_MAP := $(QUARTUS)/quartus_map

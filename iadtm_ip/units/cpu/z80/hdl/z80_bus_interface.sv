@@ -14,21 +14,29 @@ module z80_bus_interface
     // External bus interface signals       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire  [ 3:0] i_state,            // Current control state
-    input  wire  [ 5:0] i_exec,             // Current execution class (6 bits)
+    input  wire  [ 6:0] i_exec,             // Current execution class (7 bits)
     input  wire  [ 7:0] i_ir,               // Latched instruction opcode
     input  wire  [ 2:0] i_dst_sel,          // Latched destination select value
     input  wire  [ 2:0] i_src_sel,          // Latched source select value (for memory-read address generation)
     input  wire  [ 1:0] i_rrpair_sel,       // Latched register-pair selector
     input  wire  [15:0] i_pc,               // Latched program counter value (for instruction fetches and control-flow instructions)
     input  wire  [15:0] i_hl,               // Latched HL register value (for memory-read/write instructions with (HL) operand)
+    input  wire  [15:0] i_de,               // Latched DE register value (for LDI/LDD/LDIR/LDDR write destination)
+    input  wire  [15:0] i_idx_ea,           // Effective address for (HL)/(IX+d)/(IY+d) indirect; equals i_hl when no index prefix
+    input  wire  [15:0] i_ix,               // IX register value
+    input  wire  [15:0] i_iy,               // IY register value
     input  wire  [ 7:0] i_src_val,          // Latched source register value (for memory-write instructions with register source)
     input  wire  [ 7:0] i_op_lo,            // Latched low byte of instruction operand (for memory-read/write instructions with immediate 8-bit operand or 16-bit operand low byte)
     input  wire  [ 7:0] i_op_hi,            // Latched high byte of instruction operand (for memory-read/write instructions with 16-bit operand high byte)
     input  wire  [ 7:0] i_mem_wr_data,      // Latched data to be written to memory (for memory-write instructions with (HL) operand)
     input  wire  [ 7:0] i_dat,              // Latched data bus value (for I/O write instructions and memory-write instructions with immediate operand)
     input  wire         i_busrq_request,    // Current bus request condition (for bus acknowledge generation)
+    input  wire         i_busak_hold,       // BUSAK held from previous cycle (for sustained bus acknowledge)
     input  wire  [15:0] i_sp,               // Stack pointer (for stack-access address generation)
     input  wire  [15:0] i_push_data,        // 16-bit data to push: return PC (CALL) or register pair (PUSH)
+    input  wire  [15:0] i_bc,               // BC register pair (port address for IN r,(C) / OUT (C),r)
+    input  wire  [ 7:0] i_r,                // Memory-refresh register (address presented on bus during RFSH T3-T4)
+    input  wire  [ 1:0] i_tstate,           // Current T-state within M-cycle (0=T1 1=T2 2=T3 3=T4)
     //--------------------------------------//-------------------------------------------
     // Output bus control signals           // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -48,6 +56,9 @@ module z80_bus_interface
     //-----------------------------------------------------------------------------------
     // Contiuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
+    // T2+ gate: bus strobes (MREQ/IORQ/RD/WR) are asserted starting at T2
+    // T1 is address-setup only.  Address and write-data are driven every T-state.
+    //-----------------------------------------------------------------------------------
     always @* begin
         o_dat = 8'h00;
         o_adr = i_pc;
@@ -60,116 +71,213 @@ module z80_bus_interface
         o_halt_n = 1'b1;
         o_busak_n = 1'b1;
 
-        if (i_busrq_request) begin
+        // BUSAK: Assert when BUSRQ is active OR when we're in BUSAK hold state.
+        // Once asserted (after cycle completion), BUSAK is held until BUSRQ is released.
+        if (i_busrq_request | i_busak_hold) begin
             o_busak_n = 1'b0;
-            o_adr = 16'h0000;
+            o_adr = 16'h0000;  // Zero address during BUSAK to release bus
         end else begin
             unique case (i_state)
+                // ------------------------------------------------------------------
+                // M1 opcode-fetch cycle (4 T-states)
+                //   T1 (i_tstate=0): M1_N=0, address on bus, no MREQ yet
+                //   T2 (i_tstate=1): M1_N=0, MREQ_N=0, RD_N=0 — data valid (WAIT sampled here)
+                //   T3 (i_tstate=2): RFSH_N=0, MREQ_N=0 — refresh strobe; M1/RD deasserted
+                //   T4 (i_tstate=3): RFSH_N=0, MREQ_N=0 — refresh continues; state advances
+                // ------------------------------------------------------------------
                 S_FETCH, S_PREFIX: begin
-                    o_m1_n = 1'b0;
-                    o_mreq_n = 1'b0;
-                    o_rd_n = 1'b0;
-                    o_rfsh_n = 1'b0;
                     o_adr = i_pc;
+                    case (i_tstate)
+                        2'd0: begin  // T1
+                            o_m1_n = 1'b0;
+                        end
+                        2'd1: begin  // T2
+                            o_m1_n   = 1'b0;
+                            o_mreq_n = 1'b0;
+                            o_rd_n   = 1'b0;
+                        end
+                        default: begin  // T3, T4
+                            o_mreq_n = 1'b0;
+                            o_rfsh_n = 1'b0;
+                        end
+                    endcase
                 end
 
+                // ------------------------------------------------------------------
+                // Operand-fetch cycles (3 T-states, M2/M3 memory read)
+                //   T1: address setup; T2-T3: MREQ+RD
+                // ------------------------------------------------------------------
                 S_OP_FETCH1, S_OP_FETCH2: begin
-                    o_mreq_n = 1'b0;
-                    o_rd_n = 1'b0;
                     o_adr = i_pc;
+                    if (i_tstate >= 2'd1) begin
+                        o_mreq_n = 1'b0;
+                        o_rd_n   = 1'b0;
+                    end
                 end
 
+                // ------------------------------------------------------------------
+                // Memory read (3 T-states)
+                // ------------------------------------------------------------------
                 S_MEM_RD: begin
-                    o_mreq_n = 1'b0;
-                    o_rd_n = 1'b0;
+                    // Address — same complex mux as before
                     o_adr = ((i_exec == X_LD_A_MEM_HL) ||
                              (i_exec == X_LD_R_MEM_HL) ||
-                             (i_exec == X_INC_MEM_HL) || 
+                             (i_exec == X_INC_MEM_HL) ||
                              (i_exec == X_DEC_MEM_HL) ||
+                             (i_exec == X_LDI) || (i_exec == X_LDD) ||
+                             (i_exec == X_LDIR) || (i_exec == X_LDDR) ||
                             (((i_exec == X_ADD_A_R) || (i_exec == X_SUB_R) ||
                               (i_exec == X_AND_R)   || (i_exec == X_XOR_R) ||
                               (i_exec == X_OR_R)    || (i_exec == X_CP_R)) &&
-                              (i_src_sel == 3'd6))) ? i_hl
-                              : ((i_exec == X_LD_A_MEM_NN) || (i_exec == X_LD_HL_MEM_NN)) ? {i_op_hi, i_op_lo}
-                                                                                            : i_pc;
+                              (i_src_sel == 3'd6)))
+                                ? i_idx_ea
+                          : ((i_exec == X_INC_IDX_D) || (i_exec == X_DEC_IDX_D) ||
+                             (i_exec == X_LD_R_IDX_D) ||
+                             (i_exec == X_ADD_A_IDX_D) || (i_exec == X_ADC_A_IDX_D) ||
+                             (i_exec == X_SUB_IDX_D)   || (i_exec == X_SBC_A_IDX_D) ||
+                             (i_exec == X_AND_IDX_D)   || (i_exec == X_XOR_IDX_D)   ||
+                             (i_exec == X_OR_IDX_D)    || (i_exec == X_CP_IDX_D))
+                                ? i_idx_ea
+                          : ((i_exec == X_LD_A_MEM_NN) || (i_exec == X_LD_HL_MEM_NN) ||
+                             (i_exec == X_LD_RR_MEM_NN) ||
+                             (i_exec == X_LD_IX_MEM_NN) || (i_exec == X_LD_IY_MEM_NN))
+                                ? {i_op_hi, i_op_lo}
+                          : i_pc;
+                    if (i_tstate >= 2'd1) begin
+                        o_mreq_n = 1'b0;
+                        o_rd_n   = 1'b0;
+                    end
                 end
 
+                // ------------------------------------------------------------------
+                // Memory write (3 T-states)
+                // ------------------------------------------------------------------
                 S_MEM_WR: begin
-                    o_mreq_n = 1'b0;
-                    o_wr_n = 1'b0;
-                    o_adr = ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_HL_IMM8) ||
-                             (i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL)) ? i_hl : i_pc;
-                    if (i_exec == X_LD_MEM_NN_A)
+                    // Address selection
+                    if ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_HL_IMM8) ||
+                        (i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL))
+                        o_adr = i_idx_ea;
+                    else if (i_exec == X_LD_MEM_NN_A)
                         o_adr = {i_op_hi, i_op_lo};
-
+                    else if ((i_exec == X_LD_IDX_D_R) || (i_exec == X_LD_IDX_D_IMM8) ||
+                             (i_exec == X_INC_IDX_D)  || (i_exec == X_DEC_IDX_D))
+                        o_adr = i_idx_ea;
+                    else if ((i_exec == X_LDI) || (i_exec == X_LDIR))
+                        o_adr = i_de;
+                    else if ((i_exec == X_LDD) || (i_exec == X_LDDR))
+                        o_adr = i_de;
+                    else
+                        o_adr = i_pc;
+                    // Data selection (driven all T-states)
                     o_dat = ((i_exec == X_LD_MEM_HL_A) || (i_exec == X_LD_MEM_NN_A)) ? i_src_val
                             : (i_exec == X_LD_MEM_HL_IMM8) ? i_op_lo
-                            : ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL)) ? i_mem_wr_data
+                            : ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL) ||
+                               (i_exec == X_INC_IDX_D)  || (i_exec == X_DEC_IDX_D)) ? i_mem_wr_data
+                            : ((i_exec == X_LD_IDX_D_R)) ? i_src_val
+                            : ((i_exec == X_LD_IDX_D_IMM8)) ? i_op_hi
+                            : ((i_exec == X_LDI) || (i_exec == X_LDD) ||
+                               (i_exec == X_LDIR) || (i_exec == X_LDDR)) ? i_mem_wr_data
                             : i_dat;
+                    if (i_tstate >= 2'd1) begin
+                        o_mreq_n = 1'b0;
+                        o_wr_n   = 1'b0;
+                    end
                 end
 
+                // ------------------------------------------------------------------
+                // Stack write cycles (3 T-states each)
+                // ------------------------------------------------------------------
                 S_STACK_WR1: begin
-                    o_mreq_n = 1'b0;
-                    o_wr_n   = 1'b0;
-                    if (i_exec == X_LD_MEM_NN_A) begin
-                        // LD (nn),HL cycle 1: write low byte to nn
+                    if ((i_exec == X_LD_MEM_NN_A) && (i_ir == 8'h22)) begin
                         o_adr = {i_op_hi, i_op_lo};
                         o_dat = i_hl[7:0];
+                    end else if ((i_exec == X_LD_MEM_NN_RR) ||
+                                 (i_exec == X_LD_MEM_NN_IX) ||
+                                 (i_exec == X_LD_MEM_NN_IY)) begin
+                        o_adr = {i_op_hi, i_op_lo};
+                        o_dat = i_push_data[7:0];
                     end else begin
-                        // Push high byte to (SP-1)
                         o_adr = i_sp - 16'd1;
                         o_dat = i_push_data[15:8];
+                    end
+                    if (i_tstate >= 2'd1) begin
+                        o_mreq_n = 1'b0;
+                        o_wr_n   = 1'b0;
                     end
                 end
 
                 S_STACK_WR2: begin
-                    o_mreq_n = 1'b0;
-                    o_wr_n   = 1'b0;
-                    if (i_exec == X_LD_MEM_NN_A) begin
-                        // LD (nn),HL cycle 2: write high byte to nn+1
+                    if ((i_exec == X_LD_MEM_NN_A) && (i_ir == 8'h22)) begin
                         o_adr = {i_op_hi, i_op_lo} + 16'd1;
                         o_dat = i_hl[15:8];
+                    end else if ((i_exec == X_LD_MEM_NN_RR) ||
+                                 (i_exec == X_LD_MEM_NN_IX) ||
+                                 (i_exec == X_LD_MEM_NN_IY)) begin
+                        o_adr = {i_op_hi, i_op_lo} + 16'd1;
+                        o_dat = i_push_data[15:8];
                     end else begin
-                        // Push low byte to (SP-2)
                         o_adr = i_sp - 16'd2;
                         o_dat = i_push_data[7:0];
                     end
+                    if (i_tstate >= 2'd1) begin
+                        o_mreq_n = 1'b0;
+                        o_wr_n   = 1'b0;
+                    end
                 end
 
+                // ------------------------------------------------------------------
+                // Stack read cycles (3 T-states each)
+                // ------------------------------------------------------------------
                 S_STACK_RD1: begin
-                    o_mreq_n = 1'b0;
-                    o_rd_n   = 1'b0;
-                    // Read low byte from (SP)
                     o_adr = i_sp;
+                    if (i_tstate >= 2'd1) begin
+                        o_mreq_n = 1'b0;
+                        o_rd_n   = 1'b0;
+                    end
                 end
 
                 S_STACK_RD2: begin
-                    o_mreq_n = 1'b0;
-                    o_rd_n   = 1'b0;
-                    if (i_exec == X_LD_HL_MEM_NN)
-                        // LD HL,(nn) cycle 2: read high byte from nn+1
+                    if ((i_exec == X_LD_HL_MEM_NN) ||
+                        (i_exec == X_LD_RR_MEM_NN) ||
+                        (i_exec == X_LD_IX_MEM_NN) ||
+                        (i_exec == X_LD_IY_MEM_NN))
                         o_adr = {i_op_hi, i_op_lo} + 16'd1;
                     else
-                        // Read high byte from (SP+1)
                         o_adr = i_sp + 16'd1;
+                    if (i_tstate >= 2'd1) begin
+                        o_mreq_n = 1'b0;
+                        o_rd_n   = 1'b0;
+                    end
                 end
 
+                // ------------------------------------------------------------------
+                // I/O cycles (4 T-states; 2 built-in wait states per Z80 spec)
+                //   T1: address setup; T2-T4: IORQ + RD/WR
+                // ------------------------------------------------------------------
                 S_IO_RD: begin
-                    o_iorq_n = 1'b0;
-                    o_rd_n = 1'b0;
-                    o_adr = i_pc;
+                    o_adr = (i_exec == X_IN_R_C) ? i_bc : i_pc;
+                    if (i_tstate >= 2'd1) begin
+                        o_iorq_n = 1'b0;
+                        o_rd_n   = 1'b0;
+                    end
                 end
 
                 S_IO_WR: begin
-                    o_iorq_n = 1'b0;
-                    o_wr_n = 1'b0;
-                    o_adr = i_pc;
-                    o_dat = i_dat;
+                    o_adr = (i_exec == X_OUT_C_R) ? i_bc : {i_src_val, i_op_lo};
+                    o_dat = (i_exec == X_OUT_C_R) ? i_src_val : i_src_val;
+                    if (i_tstate >= 2'd1) begin
+                        o_iorq_n = 1'b0;
+                        o_wr_n   = 1'b0;
+                    end
                 end
 
                 S_HALT: begin
                     o_halt_n = 1'b0;
                     o_adr = i_pc;
+                end
+
+                S_LDI_WB: begin
+                    // No bus activity during block-op writeback cycle
                 end
 
                 default: begin

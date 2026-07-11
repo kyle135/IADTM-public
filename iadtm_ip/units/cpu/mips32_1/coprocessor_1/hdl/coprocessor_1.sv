@@ -9,10 +9,10 @@
 //   Implements the MIPS32 CP1 architectural state and the IEEE 754 single-precision
 //   arithmetic pipeline.  The module contains three functional sections:
 //
-//   1. FPR File — 32 × 32-bit floating-point registers (F0..F31).
-//      Written by MTC1 (cp1_we + cp1_addr + cp1_wdata).
-//      Read by MFC1 (cp1_addr → cp1_rdata).
-//      Also written by FP arithmetic results (cp1_fp_fd ← fp_result).
+//   1. FPR File — split low/high 32-bit lanes per architectural register.
+//      Low lane:  written by MTC1 (cp1_we), read by MFC1.
+//      High lane: written by MTHC1 (cp1_hi_we), read by MFHC1 (cp1_hi_read).
+//      Arithmetic writes target the low lane (cp1_fp_fd ← fp_result).
 //
 //   2. Control Registers
 //      ┌──────┬──────────────────────────────────────────────────────────┐
@@ -30,13 +30,15 @@
 //      evaluate combinationally every cycle; the op selector (cp1_fp_op)
 //      chooses which result is written back.
 //
-// ── MTC1 / MFC1 Datapath ────────────────────────────────────────────────────
+// ── MTC1/MFC1 and MTHC1/MFHC1 Datapath ──────────────────────────────────────
 //
 //   Decode/RD stage                    EX stage (this module)
 //   ┌────────────────────────┐         ┌────────────────────────────────┐
 //   │  Instr[25:21] = COP1   │         │  ┌──────────────────────────┐  │
 //   │  rs = 5'b00000 (MFC1)  ├──en─────►  │                          │  │
-//   │  rs = 5'b00100 (MTC1)  ├──we─────►  │  FPR File 32×32          │  │
+//   │  rs = 5'b00100 (MTC1)  ├──we─────►  │  FPR Low  32×32          │  │
+//   │  rs = 5'b00011 (MFHC1) ├─hi_rd──►  │  FPR High 32×32          │  │
+//   │  rs = 5'b00111 (MTHC1) ├─hi_we──►  │                          │  │
 //   │  fd = instr[15:11]     ├──addr───►  │  fpr[0..31]              │  │
 //   │  GPR[rt]               ├──wdata──►  │                          │  │
 //   └────────────────────────┘         │  └──────────────────────────┘  │
@@ -107,12 +109,12 @@
 //   1. COP1 unusable trap: assert exception when cp1_usable=0 (CP0 Status.CU1).
 //   2. [DONE] FP arithmetic pipeline: ADD.S/SUB.S/MUL.S/DIV.S/C.cond.S.
 //   3. [DONE] CVT.W.S, CVT.S.W, ABS.S, NEG.S, MOV.S, SQRT.S (this commit).
-//   4. LWC1/SWC1: load/store FPR via data_memory — needs FPR write from MEM.
-//   5. BC1T/BC1F: branch on cp1_fcc[cc] in the RD-stage branch decoder.
+//   4. [DONE] LWC1/SWC1: load/store FPR via data_memory.
+//   5. [DONE] BC1T/BC1F: branch on cp1_fcc[cc] in RD-stage branch decoder.
 //   6. Full IEEE 754 rounding: guard/round/sticky in floating_point sub-units
 //      and round-to-nearest-even / etc. in fp_sqrt and CVT.W.S.
 //   7. Exception propagation: cp1_fp_except → CP0.Cause.FPE → exception PC.
-//   8. 64-bit FR=0 pair semantics (F0/F1 = 64-bit double register).
+//   8. [DONE] MFHC1/MTHC1 upper-half move path (fpr_hi bank).
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
 `default_nettype wire
@@ -131,7 +133,9 @@ module coprocessor_1
     // FPR Interface (MFC1 / MTC1)           // Description(s)
     //---------------------------------------//------------------------------------------
     input  wire          cp1_en,             // CP1 operation enable (COP1 instruction)
-    input  wire          cp1_we,             // FPR write enable (MTC1)
+    input  wire          cp1_we,             // FPR low-half write enable (MTC1)
+    input  wire          cp1_hi_we,          // FPR upper-half write enable (MTHC1)
+    input  wire          cp1_hi_read,        // FPR upper-half read select (MFHC1)
     input  wire [O-1:0]  cp1_addr,           // FPR address (instr[15:11], 5 bits)
     input  wire [D-1:0]  cp1_wdata,          // FPR write data (GPR[rt] forwarded)
     output logic [D-1:0] cp1_rdata,          // FPR read data → write-back mux (MFC1)
@@ -156,7 +160,7 @@ module coprocessor_1
     input  wire [O-1:0]  cp1_fp_fd,          // Dest FPR fd (instr[10:6]); unused for C.cond.S
     input  wire [2:0]    cp1_fp_cc,          // Condition code index (C.cond.S instr[10:8])
     input  wire [3:0]    cp1_fp_cond,        // Condition type (C.cond.S func[3:0])
-    output wire [7:0]    cp1_fcc,            // FCC[7:0] for BC1T/BC1F (future branch decode)
+    output wire [7:0]    cp1_fcc,            // FCC[7:0] consumed by BC1T/BC1F branch decode
     output wire          cp1_fp_except       // Enabled FP exception raised → CP0.Cause.FPE (future)
 );
 
@@ -183,7 +187,8 @@ module coprocessor_1
     //-----------------------------------------------------------------------------------
     // Internal Storage
     //-----------------------------------------------------------------------------------
-    logic [D-1:0] fpr  [0:FPR_COUNT-1];      // 32 × 32-bit floating-point register file
+    logic [D-1:0] fpr    [0:FPR_COUNT-1];    // 32 × 32-bit FPR low halves
+    logic [D-1:0] fpr_hi [0:FPR_COUNT-1];    // 32 × 32-bit FPR upper halves (MFHC1/MTHC1)
     logic [D-1:0] fcsr;                       // FPU Control/Status Register (ctrl reg 31)
 
     //-----------------------------------------------------------------------------------
@@ -456,7 +461,10 @@ module coprocessor_1
     always_ff @(posedge i_clk or negedge i_rstn) begin : cp1_state
         if (!i_rstn) begin
             for (int i = 0; i < FPR_COUNT; i = i + 1)
-                fpr[i]     <= '0;
+                begin
+                    fpr[i]    <= '0;
+                    fpr_hi[i] <= '0;
+                end
             fcsr       <= '0;
             cp1_ready  <= 1'b1;
             cp1_usable <= 1'b1;
@@ -477,6 +485,10 @@ module coprocessor_1
             // ── MTC1: GPR → FPR ────────────────────────────────────────────────
             if (cp1_en && cp1_we)
                 fpr[cp1_addr] <= cp1_wdata;
+
+            // ── MTHC1: GPR → FPR upper half (FR=1 style high word access) ──────
+            if (cp1_en && cp1_hi_we)
+                fpr_hi[cp1_addr] <= cp1_wdata;
 
             // ── FP result writeback: FPR[fd] ← arith / unary result ────────────
             if (fp_is_arith || fp_is_unary)
@@ -521,12 +533,20 @@ module coprocessor_1
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — FPR Read (MFC1)
+    //
+    // Single-cycle read assumption:
+    //   cp1_addr is provided by EX-stage registered decode in the top-level
+    //   pipeline, so this combinational read is consumed in the same cycle by
+    //   the WB mux without additional staging.
     //-----------------------------------------------------------------------------------
     always_comb
-        cp1_rdata = fpr[cp1_addr];
+        cp1_rdata = cp1_hi_read ? fpr_hi[cp1_addr] : fpr[cp1_addr];
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — Control-Register Read (CFC1)
+    //
+    // Single-cycle read assumption matches the MFC1 path above: cp1_ctrl_addr
+    // is EX-stage stable when CFC1 selects cp1_ctrl_rdata in writeback.
     //-----------------------------------------------------------------------------------
     always_comb begin : ctrl_reg_read
         case (cp1_ctrl_addr)

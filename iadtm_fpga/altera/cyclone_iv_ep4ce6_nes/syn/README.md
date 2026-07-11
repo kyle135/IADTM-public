@@ -44,7 +44,7 @@ The wrapper already connects:
 - `mos_6502` bus signals (`o_adr`, `o_rd_wr_n`, `o_dat`, `i_dat`)
 - NMI path (`i_nmi_n`) from `nes_cpu_map`
 - Joypad button sources from board inputs
-- VGA/audio are currently tied off pending PPU/APU raster/audio engines
+- VGA is driven by the staged renderer, and audio is now wired through the APU bring-up path
 
 ## Verification
 

@@ -63,8 +63,8 @@ module fp_sqrt
     //-----------------------------------------------------------------------------------
     wire signed [9:0] a_exp_unbiased = $signed({2'b00, a_exp}) - 10'sd127;
     wire        exp_odd              = a_exp_unbiased[0];
-    wire [24:0] sig                  = exp_odd ? {1'b0, 1'b1, a_frac, 1'b0}
-                                               : {1'b1, a_frac, 1'b0, 1'b0};
+    wire [24:0] sig                  = exp_odd ? {1'b1, a_frac, 1'b0}
+                                               : {1'b0, 1'b1, a_frac};
 
     //-----------------------------------------------------------------------------------
     // Bit-by-bit non-restoring sqrt of `sig`.

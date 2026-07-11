@@ -24,157 +24,222 @@
 //   signed_unsigned       — 0 = unsigned, 1 = signed two's complement
 //   quotient [D-1:0]      — Quotient output
 //   remainder [D-1:0]     — Remainder output
-//
-// Date:        2026-06-10
-//-----------------------------------------------------------------------------
-`default_nettype wire
+//---------------------------------------------------------------------------------------
+`default_nettype none
 module divide
-#(  //-------------------------------------------//----------------------------
+#(  //-------------------------------------------//--------------------------------------
     // Parameters                                // Descriptions
-    //-------------------------------------------//----------------------------
-    parameter integer   D     = 32,              // Datapath width in bits
-    parameter TOP = "behavioral",                // Architecture selector
-    parameter integer   RADIX = 4                // Radix for digit_recurrence
-)  (//-------------------------------------------//----------------------------
+    //-------------------------------------------//--------------------------------------
+    parameter integer     D     = 32,            // Datapath width in bits
+    parameter [8*20-1:0] TOP   = "behavioral",  // Architecture selector
+    parameter integer     RADIX = 4              // Radix for digit_recurrence
+)  (//-------------------------------------------//--------------------------------------
     // Inputs                                    // Descriptions
-    //-------------------------------------------//----------------------------
-    input  wire [D-1:0] dividend,                // Dividend (numerator)
-    input  wire [D-1:0] divisor,                 // Divisor (denominator)
-    input  wire         signed_unsigned,         // 0 = unsigned, 1 = signed
-    //-------------------------------------------//----------------------------
+    //-------------------------------------------//--------------------------------------
+    input  wire [D-1:0] i_dividend,              // Dividend (numerator)
+    input  wire [D-1:0] i_divisor,               // Divisor (denominator)
+    input  wire         i_signed_unsigned,       // 0 = unsigned, 1 = signed
+    //-------------------------------------------//--------------------------------------
     // Outputs                                   // Descriptions
-    //-------------------------------------------//----------------------------
-    output wire [D-1:0] quotient,                // Quotient
-    output wire [D-1:0] remainder               // Remainder
+    //-------------------------------------------//--------------------------------------
+    output wire [D-1:0] o_quotient,              // Quotient
+    output wire [D-1:0] o_remainder              // Remainder
 );
 
-    generate
-        if (TOP == "restoring") begin : gen_restoring
-            restoring_divide
-            #(  //------------------------------------//---------------------------------
-                // Parameters                         // Descriptions
-                //------------------------------------//---------------------------------
-                .D               ( D               )) // Datapath width in bits
-            u_divide
-            (   //------------------------------------//---------------------------------
-                // Operands and control               // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .dividend        ( dividend        ), // [D] Dividend (numerator)
-                .divisor         ( divisor         ), // [D] Divisor (denominator)
-                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
-                //------------------------------------//---------------------------------
-                // Results                            // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .quotient        ( quotient        ), // [D] Quotient
-                .remainder       ( remainder       ));// [D] Remainder
-        end else if (TOP == "non_restoring") begin : gen_non_restoring
-            non_restoring_divide
-            #(  //------------------------------------//---------------------------------
-                // Parameters                         // Descriptions
-                //------------------------------------//---------------------------------
-                .D               ( D               )) // Datapath width in bits
-            u_divide
-            (   //------------------------------------//---------------------------------
-                // Operands and control               // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .dividend        ( dividend        ), // [D] Dividend (numerator)
-                .divisor         ( divisor         ), // [D] Divisor (denominator)
-                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
-                //------------------------------------//---------------------------------
-                // Results                            // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .quotient        ( quotient        ), // [D] Quotient
-                .remainder       ( remainder       ));// [D] Remainder
-        end else if (TOP == "radix4_srt") begin : gen_radix4_srt
-            radix4_srt_divide
-            #(  //------------------------------------//---------------------------------
-                // Parameters                         // Descriptions
-                //------------------------------------//---------------------------------
-                .D               ( D               )) // Datapath width in bits
-            u_divide
-            (   //------------------------------------//---------------------------------
-                // Operands and control               // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .dividend        ( dividend        ), // [D] Dividend (numerator)
-                .divisor         ( divisor         ), // [D] Divisor (denominator)
-                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
-                //------------------------------------//---------------------------------
-                // Results                            // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .quotient        ( quotient        ), // [D] Quotient
-                .remainder       ( remainder       ));// [D] Remainder
-        end else if (TOP == "newton_raphson") begin : gen_newton_raphson
-            newton_raphson_divide 
-            #(  //------------------------------------//---------------------------------
-                // Parameters                         // Descriptions
-                //------------------------------------//---------------------------------
-                .D               ( D               )) // Datapath width in bits
-            u_divide
-            (   //------------------------------------//---------------------------------
-                // Operands and control               // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .dividend        ( dividend        ), // [D] Dividend (numerator)
-                .divisor         ( divisor         ), // [D] Divisor (denominator)
-                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
-                //------------------------------------//---------------------------------
-                // Results                            // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .quotient        ( quotient        ), // [D] Quotient
-                .remainder       ( remainder       ));// [D] Remainder
-        end else if (TOP == "goldschmidt") begin : gen_goldschmidt
-            goldschmidt_divide
-            #(  //------------------------------------//---------------------------------
-                // Parameters                         // Descriptions
-                //------------------------------------//---------------------------------
-                .D               ( D               )) // Datapath width in bits
-            u_divide
-            (   //------------------------------------//---------------------------------
-                // Operands and control               // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .dividend        ( dividend        ), // [D] Dividend (numerator)
-                .divisor         ( divisor         ), // [D] Divisor (denominator)
-                .signed_unsigned ( signed_unsigned ), // [1] 0 = unsigned, 1 = signed
-                //------------------------------------//---------------------------------
-                // Results                            // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .quotient        ( quotient        ), // [D] Quotient
-                .remainder       ( remainder       ));// [D] Remainder
-        end else if (TOP == "digit_recurrence") begin : gen_digit_recurrence
-            digit_recurrence_divide
-            #(  //------------------------------------//---------------------------------
-                // Parameters                         // Descriptions
-                //------------------------------------//---------------------------------
-                .D                ( D              ), // Datapath width in bits
-                .RADIX            ( RADIX          )) // Radix for digit recurrence (e.g., 2, 4, 8)
-            u_divide
-            (   //------------------------------------//---------------------------------
-                // Operands and control               // Size & Descriptions
-                //------------------------------------//---------------------------------
-                .dividend         ( dividend       ), // [D] Dividend (numerator)
-                .divisor          ( divisor        ), // [D] Divisor (denominator)
-                .signed_unsigned  ( signed_unsigned), // [1] 0 = unsigned, 1 = signed
-                .quotient         ( quotient       ), // [D] Quotient
-                .remainder        ( remainder      )  // [D] Remainder
-            );
-        end else begin : gen_behavioral
-            wire [D-1:0] q_unsigned, r_unsigned;
-            wire [D-1:0] q_signed,   r_signed;
-            wire         signed_overflow;
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    localparam [8*20-1:0] TOP_RESTORING       = "restoring";
+    localparam [8*20-1:0] TOP_NON_RESTORING   = "non_restoring";
+    localparam [8*20-1:0] TOP_RADIX4_SRT      = "radix4_srt";
+    localparam [8*20-1:0] TOP_NEWTON_RAPHSON  = "newton_raphson";
+    localparam [8*20-1:0] TOP_GOLDSCHMIDT     = "goldschmidt";
+    localparam [8*20-1:0] TOP_DIGIT_RECURRENCE= "digit_recurrence";
 
-            assign signed_overflow = (dividend == {1'b1, {(D-1){1'b0}}}) && (divisor == {D{1'b1}});
+    wire [D-1:0] w_restoring_q;
+    wire [D-1:0] w_restoring_r;
+    wire [D-1:0] w_non_restoring_q;
+    wire [D-1:0] w_non_restoring_r;
+    wire [D-1:0] w_radix4_srt_q;
+    wire [D-1:0] w_radix4_srt_r;
+    wire [D-1:0] w_newton_raphson_q;
+    wire [D-1:0] w_newton_raphson_r;
+    wire [D-1:0] w_goldschmidt_q;
+    wire [D-1:0] w_goldschmidt_r;
+    wire [D-1:0] w_digit_recurrence_q;
+    wire [D-1:0] w_digit_recurrence_r;
+    logic [D-1:0] c_q_unsigned;
+    logic [D-1:0] c_r_unsigned;
+    wire [D-1:0] w_abs_dividend;
+    wire [D-1:0] w_abs_divisor;
+    wire [D-1:0] w_q_signed;
+    wire [D-1:0] w_r_signed;
+    wire         w_dividend_sign;
+    wire         w_divisor_sign;
+    wire         w_quotient_sign;
+    wire         w_signed_overflow;
 
-            assign q_unsigned = (divisor == 0) ? {D{1'b1}} : (dividend / divisor);
-            assign r_unsigned = (divisor == 0) ? dividend  : (dividend % divisor);
-            assign q_signed = (divisor == 0) ? {D{1'b1}} :
-                              signed_overflow ? {1'b1, {(D-1){1'b0}}} :
-                              ($signed(dividend) / $signed(divisor));
-            assign r_signed = (divisor == 0) ? dividend  :
-                              signed_overflow ? {D{1'b0}} :
-                              ($signed(dividend) % $signed(divisor));
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+    assign w_dividend_sign = i_signed_unsigned & i_dividend[D-1];
+    assign w_divisor_sign  = i_signed_unsigned & i_divisor[D-1];
+    assign w_quotient_sign = w_dividend_sign ^ w_divisor_sign;
 
-            assign quotient  = signed_unsigned ? q_signed  : q_unsigned;
-            assign remainder = signed_unsigned ? r_signed  : r_unsigned;
+    assign w_abs_dividend = w_dividend_sign ? (~i_dividend + 1'b1) : i_dividend;
+    assign w_abs_divisor  = w_divisor_sign  ? (~i_divisor  + 1'b1) : i_divisor;
+
+    assign w_signed_overflow = i_signed_unsigned &&
+                               (i_dividend == {1'b1, {(D-1){1'b0}}}) &&
+                               (i_divisor  == {D{1'b1}});
+
+    assign w_q_signed = w_signed_overflow ? {1'b1, {(D-1){1'b0}}} :
+                        (w_quotient_sign ? (~c_q_unsigned + 1'b1) : c_q_unsigned);
+
+    assign w_r_signed = w_signed_overflow ? {D{1'b0}} :
+                        (w_dividend_sign ? (~c_r_unsigned + 1'b1) : c_r_unsigned);
+
+    assign o_quotient = (i_divisor == 0) ? {D{1'b1}} :
+                        (i_dividend == 0) ? {D{1'b0}} :
+                        (i_signed_unsigned ? w_q_signed : c_q_unsigned);
+
+    assign o_remainder = (i_divisor == 0) ? i_dividend :
+                         (i_dividend == 0) ? {D{1'b0}} :
+                         (i_signed_unsigned ? w_r_signed : c_r_unsigned);
+
+    restoring_divide
+    #(  //--------------------------------------//---------------------------------------
+        // Parameters                           // Descriptions
+        //--------------------------------------//---------------------------------------
+        .D                ( D                )) // Datapath width in bits
+    u_restoring                                  //---------------------------------------
+    (   //--------------------------------------//---------------------------------------
+        // Operands and control                 // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .i_dividend       ( w_abs_dividend   ), // [D] Dividend magnitude
+        .i_divisor        ( w_abs_divisor    ), // [D] Divisor magnitude
+        .i_signed_unsigned( 1'b0             ), // [1] Force unsigned in leaf
+        //--------------------------------------//---------------------------------------
+        // Results                              // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .o_quotient       ( w_restoring_q    ), // [D] Quotient
+        .o_remainder      ( w_restoring_r    ));// [D] Remainder
+
+    non_restoring_divide
+    #(  //--------------------------------------//---------------------------------------
+        // Parameters                           // Descriptions
+        //--------------------------------------//---------------------------------------
+        .D                ( D                )) // Datapath width in bits
+    u_non_restoring                              //---------------------------------------
+    (   //--------------------------------------//---------------------------------------
+        // Operands and control                 // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .i_dividend       ( w_abs_dividend   ), // [D] Dividend magnitude
+        .i_divisor        ( w_abs_divisor    ), // [D] Divisor magnitude
+        .i_signed_unsigned( 1'b0             ), // [1] Force unsigned in leaf
+        //--------------------------------------//---------------------------------------
+        // Results                              // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .o_quotient       ( w_non_restoring_q), // [D] Quotient
+        .o_remainder      ( w_non_restoring_r));// [D] Remainder
+
+    radix4_srt_divide
+    #(  //--------------------------------------//---------------------------------------
+        // Parameters                           // Descriptions
+        //--------------------------------------//---------------------------------------
+        .D                ( D                )) // Datapath width in bits
+    u_radix4_srt                                 //---------------------------------------
+    (   //--------------------------------------//---------------------------------------
+        // Operands and control                 // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .i_dividend       ( w_abs_dividend   ), // [D] Dividend magnitude
+        .i_divisor        ( w_abs_divisor    ), // [D] Divisor magnitude
+        .i_signed_unsigned( 1'b0             ), // [1] Force unsigned in leaf
+        //--------------------------------------//---------------------------------------
+        // Results                              // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .o_quotient       ( w_radix4_srt_q   ), // [D] Quotient
+        .o_remainder      ( w_radix4_srt_r   ));// [D] Remainder
+
+    newton_raphson_divide
+    #(  //--------------------------------------//---------------------------------------
+        // Parameters                           // Descriptions
+        //--------------------------------------//---------------------------------------
+        .D                ( D                )) // Datapath width in bits
+    u_newton_raphson                             //---------------------------------------
+    (   //--------------------------------------//---------------------------------------
+        // Operands and control                 // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .i_dividend       ( w_abs_dividend   ), // [D] Dividend magnitude
+        .i_divisor        ( w_abs_divisor    ), // [D] Divisor magnitude
+        .i_signed_unsigned( 1'b0             ), // [1] Force unsigned in leaf
+        //--------------------------------------//---------------------------------------
+        // Results                              // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .o_quotient       ( w_newton_raphson_q),// [D] Quotient
+        .o_remainder      ( w_newton_raphson_r));// [D] Remainder
+
+    goldschmidt_divide
+    #(  //--------------------------------------//---------------------------------------
+        // Parameters                           // Descriptions
+        //--------------------------------------//---------------------------------------
+        .D                ( D                )) // Datapath width in bits
+    u_goldschmidt                                //---------------------------------------
+    (   //--------------------------------------//---------------------------------------
+        // Operands and control                 // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .i_dividend       ( w_abs_dividend   ), // [D] Dividend magnitude
+        .i_divisor        ( w_abs_divisor    ), // [D] Divisor magnitude
+        .i_signed_unsigned( 1'b0             ), // [1] Force unsigned in leaf
+        //--------------------------------------//---------------------------------------
+        // Results                              // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .o_quotient       ( w_goldschmidt_q  ), // [D] Quotient
+        .o_remainder      ( w_goldschmidt_r  ));// [D] Remainder
+
+    digit_recurrence_divide
+    #(  //--------------------------------------//---------------------------------------
+        // Parameters                           // Descriptions
+        //--------------------------------------//---------------------------------------
+        .D                ( D                ), // Datapath width in bits
+        .RADIX            ( RADIX            )) // Radix for digit recurrence
+    u_digit_recurrence                            //---------------------------------------
+    (   //--------------------------------------//---------------------------------------
+        // Operands and control                 // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .i_dividend       ( w_abs_dividend   ), // [D] Dividend magnitude
+        .i_divisor        ( w_abs_divisor    ), // [D] Divisor magnitude
+        .i_signed_unsigned( 1'b0             ), // [1] Force unsigned in leaf
+        //--------------------------------------//---------------------------------------
+        // Results                              // Size & Descriptions
+        //--------------------------------------//---------------------------------------
+        .o_quotient       ( w_digit_recurrence_q),// [D] Quotient
+        .o_remainder      ( w_digit_recurrence_r));// [D] Remainder
+
+    always_comb begin
+        c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : (w_abs_dividend / w_abs_divisor);
+        c_r_unsigned = (w_abs_divisor == 0) ? w_abs_dividend : (w_abs_dividend % w_abs_divisor);
+
+        if (TOP == TOP_RESTORING) begin
+            c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : w_restoring_q;
+            c_r_unsigned = (w_abs_divisor == 0) ? w_abs_dividend : w_restoring_r;
+        end else if (TOP == TOP_NON_RESTORING) begin
+            c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : w_non_restoring_q;
+            c_r_unsigned = (w_abs_divisor == 0) ? w_abs_dividend : w_non_restoring_r;
+        end else if (TOP == TOP_RADIX4_SRT) begin
+            c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : w_radix4_srt_q;
+            c_r_unsigned = (w_abs_divisor == 0) ? w_abs_dividend : w_radix4_srt_r;
+        end else if (TOP == TOP_NEWTON_RAPHSON) begin
+            c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : w_newton_raphson_q;
+            c_r_unsigned = (w_abs_divisor == 0) ? w_abs_dividend : w_newton_raphson_r;
+        end else if (TOP == TOP_GOLDSCHMIDT) begin
+            c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : w_goldschmidt_q;
+            c_r_unsigned = (w_abs_divisor == 0) ? w_abs_dividend : w_goldschmidt_r;
+        end else if (TOP == TOP_DIGIT_RECURRENCE) begin
+            c_q_unsigned = (w_abs_divisor == 0) ? {D{1'b1}} : w_digit_recurrence_q;
+            c_r_unsigned = (w_abs_divisor == 0) ? w_abs_dividend : w_digit_recurrence_r;
         end
-    endgenerate
+    end
 
-endmodule
+endmodule : divide
+`default_nettype wire

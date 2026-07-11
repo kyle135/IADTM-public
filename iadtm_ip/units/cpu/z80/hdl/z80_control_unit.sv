@@ -13,7 +13,7 @@ import z80_pkg::*;
 module z80_control_unit
 (
     input  wire  [3 :0] i_state,            // Current control state
-    input  wire  [ 5:0] i_exec,             // Current execution class (6 bits)
+    input  wire  [ 6:0] i_exec,             // Current execution class (7 bits)
     input  wire  [ 7:0] i_ir,               // Latched instruction register value
     input  wire  [ 7:0] i_prefix,           // Latched prefix register value
     input  wire  [15:0] i_pc,               // Latched program counter value
@@ -26,7 +26,7 @@ module z80_control_unit
     input  wire         i_busrq_request,    // Current bus request condition
     input  wire         i_int_request,      // Current interrupt request condition
     input  wire         i_nmi_request,      // Output control and context values for next cycle
-    input  wire  [ 5:0] i_dec_exec,         // Phase-1 decode execution class (6 bits)
+    input  wire  [ 6:0] i_dec_exec,         // Phase-1 decode execution class (7 bits)
     input  wire  [ 2:0] i_dec_dst_sel,      // Phase-1 decode destination select
     input  wire  [ 2:0] i_dec_src_sel,      // Phase-1 decode source select
     input  wire  [ 1:0] i_dec_op_bytes,     // Phase-1 decode operand byte count
@@ -35,7 +35,7 @@ module z80_control_unit
     // 
     //--------------------------------------//-------------------------------------------
     output logic [ 3:0] o_state_next,       // Next control state
-    output logic [ 5:0] o_exec_next,        // Next execution class (6 bits)
+    output logic [ 6:0] o_exec_next,        // Next execution class (7 bits)
     output logic [ 7:0] o_ir_next,          // Next instruction register value
     output logic [ 7:0] o_prefix_next,      // Next prefix register value (for prefix opcode chaining)
     output logic [15:0] o_pc_next,          // Next program counter value (for control-flow instructions)
@@ -69,14 +69,25 @@ module z80_control_unit
             unique case (i_state)
                 S_FETCH: begin
                     if (!i_wait_stall) begin
-                        o_ir_next = i_dat;
-                        o_pc_next = i_pc + 16'd1;
-                        if (w_is_prefix_opcode) begin
-                            o_prefix_next = i_dat;
-                            o_state_next = S_PREFIX;
+                        // NMI has highest priority; maskable INT second.
+                        // i_int_request is pre-gated (IFF1 && !EI_delay) in z80.sv.
+                        if (i_nmi_request) begin
+                            o_exec_next  = X_INT_NMI;
+                            o_state_next = S_STACK_WR1;  // Push PC, then jump 0x0066
+                            // PC not incremented: return address = interrupted fetch address
+                        end else if (i_int_request) begin
+                            o_exec_next  = X_INT_IM1;
+                            o_state_next = S_STACK_WR1;  // Push PC, then jump 0x0038
                         end else begin
-                            o_prefix_next = 8'h00;
-                            o_state_next = S_DECODE;
+                            o_ir_next = i_dat;
+                            o_pc_next = i_pc + 16'd1;
+                            if (w_is_prefix_opcode) begin
+                                o_prefix_next = i_dat;
+                                o_state_next = S_PREFIX;
+                            end else begin
+                                o_prefix_next = 8'h00;
+                                o_state_next = S_DECODE;
+                            end
                         end
                     end
                 end
@@ -110,10 +121,20 @@ module z80_control_unit
                 S_EXEC: begin
                     if (i_exec == X_HALT)
                         o_state_next = S_HALT;
-                    else if ((i_exec == X_PUSH_RR) || (i_exec == X_CALL))
+                    else if ((i_exec == X_PUSH_RR) || (i_exec == X_CALL) ||
+                             (i_exec == X_PUSH_IX)  || (i_exec == X_PUSH_IY))
                         o_state_next = S_STACK_WR1;   // Multi-cycle stack push
-                    else if ((i_exec == X_POP_RR) || (i_exec == X_RET))
+                    else if ((i_exec == X_POP_RR)  || (i_exec == X_RET)  ||
+                             (i_exec == X_RETI)     || (i_exec == X_RETN) ||
+                             (i_exec == X_POP_IX)   || (i_exec == X_POP_IY))
                         o_state_next = S_STACK_RD1;   // Multi-cycle stack pop
+                    else if ((i_exec == X_LDI) || (i_exec == X_LDD) ||
+                             (i_exec == X_LDIR) || (i_exec == X_LDDR))
+                        o_state_next = S_MEM_RD;      // Block ops: read source (HL) first
+                    else if (i_exec == X_IN_R_C)
+                        o_state_next = S_IO_RD;       // IN r,(C): I/O read cycle
+                    else if ((i_exec == X_OUT_C_R) || (i_exec == X_OUT))
+                        o_state_next = S_IO_WR;       // OUT (C),r: I/O write cycle
                     else
                         o_state_next = S_FETCH;
                     o_prefix_next = 8'h00;
@@ -126,6 +147,21 @@ module z80_control_unit
                             o_state_next = S_OP_FETCH2;
                         else if (i_exec == X_LD_MEM_HL_IMM8)
                             o_state_next = S_MEM_WR;
+                        // Displacement ops: after fetching displacement → memory access
+                        else if ((i_exec == X_LD_R_IDX_D)   ||
+                                 (i_exec == X_INC_IDX_D)     ||
+                                 (i_exec == X_DEC_IDX_D)     ||
+                                 (i_exec == X_ADD_A_IDX_D)   ||
+                                 (i_exec == X_ADC_A_IDX_D)   ||
+                                 (i_exec == X_SUB_IDX_D)     ||
+                                 (i_exec == X_SBC_A_IDX_D)   ||
+                                 (i_exec == X_AND_IDX_D)     ||
+                                 (i_exec == X_XOR_IDX_D)     ||
+                                 (i_exec == X_OR_IDX_D)      ||
+                                 (i_exec == X_CP_IDX_D))
+                            o_state_next = S_MEM_RD;
+                        else if (i_exec == X_LD_IDX_D_R)
+                            o_state_next = S_MEM_WR;
                         else
                             o_state_next = S_EXEC;
                     end
@@ -134,14 +170,23 @@ module z80_control_unit
                 S_OP_FETCH2: begin
                     if (!i_wait_stall) begin
                         o_pc_next = i_pc + 16'd1;
-                        if ((i_exec == X_LD_A_MEM_NN) || (i_exec == X_LD_HL_MEM_NN))
+                        if ((i_exec == X_LD_A_MEM_NN) || (i_exec == X_LD_HL_MEM_NN) ||
+                            (i_exec == X_LD_RR_MEM_NN))
                             o_state_next = S_MEM_RD;
                         else if (i_exec == X_LD_MEM_NN_A) begin
                             if (i_ir == 8'h22)
                                 o_state_next = S_STACK_WR1;
                             else
                                 o_state_next = S_MEM_WR;
-                        end else if ((i_exec == X_LD_RR_IMM16) || (i_exec == X_CALL))
+                        end else if ((i_exec == X_LD_MEM_NN_RR) ||
+                                     (i_exec == X_LD_MEM_NN_IX) ||
+                                     (i_exec == X_LD_MEM_NN_IY))
+                            o_state_next = S_STACK_WR1;  // 2-byte write via stack write states
+                        else if (i_exec == X_LD_IDX_D_IMM8)
+                            o_state_next = S_MEM_WR;
+                        else if ((i_exec == X_LD_IX_MEM_NN) || (i_exec == X_LD_IY_MEM_NN))
+                            o_state_next = S_MEM_RD;
+                        else if ((i_exec == X_LD_RR_IMM16) || (i_exec == X_CALL))
                             o_state_next = S_EXEC;
                         else
                             o_state_next = S_EXEC;
@@ -150,9 +195,15 @@ module z80_control_unit
 
                 S_MEM_RD: begin
                     if (!i_wait_stall) begin
-                        if (i_exec == X_LD_HL_MEM_NN)
+                        if ((i_exec == X_LD_HL_MEM_NN) ||
+                            (i_exec == X_LD_RR_MEM_NN) ||
+                            (i_exec == X_LD_IX_MEM_NN) ||
+                            (i_exec == X_LD_IY_MEM_NN))
                             o_state_next = S_STACK_RD2;
-                        else if ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL))
+                        else if ((i_exec == X_INC_MEM_HL) || (i_exec == X_DEC_MEM_HL) ||
+                                 (i_exec == X_INC_IDX_D)  || (i_exec == X_DEC_IDX_D)  ||
+                                 (i_exec == X_LDI) || (i_exec == X_LDD) ||
+                                 (i_exec == X_LDIR) || (i_exec == X_LDDR))
                             o_state_next = S_MEM_WR;
                         else
                             o_state_next = S_FETCH;
@@ -160,18 +211,30 @@ module z80_control_unit
                 end
 
                 S_MEM_WR: begin
+                    if (!i_wait_stall) begin
+                        if ((i_exec == X_LDI) || (i_exec == X_LDD) ||
+                            (i_exec == X_LDIR) || (i_exec == X_LDDR))
+                            o_state_next = S_LDI_WB;  // Block-op writeback state
+                        else
+                            o_state_next = S_FETCH;
+                    end
+                end
+
+                S_LDI_WB: begin
+                    // HL±1 and BC-- written by writeback; go back to FETCH
+                    // LDIR/LDDR PC-repeat handled in z80.sv Z80_CONTROL
                     if (!i_wait_stall)
                         o_state_next = S_FETCH;
                 end
 
                 S_IO_RD: begin
                     if (!i_wait_stall)
-                        o_state_next = S_EXEC;
+                        o_state_next = S_FETCH;  // Writeback happens at S_IO_RD completion
                 end
 
                 S_IO_WR: begin
                     if (!i_wait_stall)
-                        o_state_next = S_EXEC;
+                        o_state_next = S_FETCH;  // Writeback happens at S_IO_WR completion
                 end
 
                 S_STACK_WR1: begin

@@ -307,12 +307,13 @@ TESTS: list[TestCase] = [
             MemBlock(0xFFFC, bytes([
                 0xA9, 0x11,        # LDA #$11
                 0x8D, 0xFC, 0x00,  # STA $00FC
-                0x00,              # BRK
-                0xAD, 0xFC, 0x00,  # LDA $00FC
+                0x00,              # BRK (signature byte follows; RTI returns to BRK+2)
+                0xEA,              # NOP (BRK signature/padding byte — consumed by BRK, skipped)
+                0xAD, 0xFC, 0x00,  # LDA $00FC  ← RTI returns here (BRK+2)
                 0x8D, 0xFD, 0x00,  # STA $00FD
             ])),
             MemBlock(0xFFFE, bytes([
-                0x00, 0x03,        # BRK vector -> $0300
+                0x00, 0x03,        # BRK/IRQ vector -> $0300
             ])),
             MemBlock(0x0300, bytes([
                 0xA9, 0x66,        # LDA #$66

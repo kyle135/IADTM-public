@@ -9,11 +9,10 @@
 //  Source:      Core board: AliExpress Cyclone IV GX core board, sch Rev 1.0 / 2010-06
 //
 //  Description:
-//      Top-level wrapper for the custom MIPS (mips32_1) SoC on the EP4CGX150 GX
-//      core board with the custom I/O daughterboard. Ported from the rzrd EP4CE6
-//      bring-up top (same SoC); the deltas are the larger core board's 256 Mbit
-//      SDRAM, a 12-bit resistor-ladder VGA, dual PS/2 (keyboard + mouse), and the
-//      new SPI-NOR (BIOS) + microSD (disk) memory tier.
+//      Top-level wrapper for the quad-core MIPS32 (4× mips32_1x4) SoC on the EP4CGX150 GX
+//      core board with the custom I/O daughterboard. Multi-core variant with per-core
+//      4KB I-caches and shared AHB arbiters. All cores share 256 Mbit SDRAM, 12-bit VGA,
+//      dual PS/2 (keyboard + mouse), and SPI-NOR (BIOS) + microSD (disk) memory tier.
 //
 //      Memory hierarchy:
 //        Block RAM (M9K) - boot ROM @ 0x1FC0_0000, caches/scratch (fastest).
@@ -34,23 +33,24 @@
 //      Current state:
 //        - Port list and structure FINAL for the board hardware + I/O-board decisions
 //          (12-bit VGA, dual PS/2, SPI-NOR + microSD).
-//        - Reset synchronizer + LED[0] heartbeat real. CPU runs from the 50 MHz pin
-//          divided by 2 (25 MHz) -- a PLL is the intended upgrade (see TODO).
-//        - SDRAM arbiter (i_ priority over d_; HSIZE-aware halfword splitting) carried
-//          over verbatim; addresses index the 32 MB / 16M-halfword 256 Mbit space.
+//        - Reset synchronizer + LED[0] heartbeat real. All CPUs run from the PLL-derived 20 MHz
+//          clock (50 MHz input × 2 ÷ 5).
+//        - Multi-core (4×) architecture with per-core 4KB I-caches and shared AHB arbiters
+//          (priority: CPU0 > CPU1 > CPU2 > CPU3 for deterministic boot).
+//        - SDRAM arbiter updated to handle 4-core contention (still i_ priority over d_).
 //        - >>PORT-MAP RECONCILIATION<<: the apb_peripherals / sdram / new-IP instances
 //          below assume the updated module interfaces for this board (12-bit VGA buses,
 //          dual PS/2, SPI-NOR + microSD slots, 256 Mbit controller). Reconcile every
 //          line tagged >>VERIFY<< against your actual module port lists.
 //
 //      Still TODO:
-//        - PLL megafunction (replace the /2 clock divider).
+//        - CPU core wake-up register @ 0x1FFE_0000 (CPU0 releases CPU1-3 after boot)
 //        - 256 Mbit SDRAM controller = sdram_256m16_controller (re-param of the
 //          controller engine: ROW_BITS=13, COL_BITS=9, T_REFI_NS=7800).
 //        - New IP: 2nd PS/2 (mouse), 12-bit VGA, apb_spi_nor, apb_sdcard.
 //        - Provisioned-but-unpopulated footprints (7-seg, buzzer, IR, LCD) tied off.
 //        - fpga_top.qsf I/O-board pin locations (blocked on the J4/J5 map).
-//        - top_tb.sv.
+//        - top_tb.sv (multi-core variant).
 //
 //  Date:        2026-06-04
 //---------------------------------------------------------------------------------------
@@ -60,8 +60,8 @@ module fpga_top
 #(  //--------------------------------------//-------------------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
-    parameter SYS_CLK_HZ = 50_000_000,      // System clock frequency in Hz (from the on-board oscillator; the actual clock signal used for the CPU and peripherals is generated from this by the PLL or clock divider, and should be a clean 25 MHz clock ideally)
-    parameter CPU_CLK_HZ = SYS_CLK_HZ/2     // CPU clock frequency in Hz (currently the system clock divided by 2; intended PLL upgrade
+    parameter SYS_CLK_HZ = 50_000_000,      // System clock frequency in Hz (from the on-board oscillator)
+    parameter CPU_CLK_HZ = 20_000_000       // CPU clock frequency in Hz (PLL-derived: 50 MHz × 2 ÷ 5 = 20 MHz for all 4 cores)
 )  (//--------------------------------------//-------------------------------------------
     // Clocks and reset                     // DescriptionS
     //--------------------------------------//-------------------------------------------
@@ -248,7 +248,7 @@ module fpga_top
     reg         r_sdram_done_d     = 1'b0;          // Done signal for the CPU d_ port
     sdram_arb_state_t r_sdram_state = ST_SDRAM_IDLE;// State register for the shared i_/d_ to SDRAM arbiter/sequencer.
     wire [ 7:0] w_cpu_irq;                          // CPU interrupt request lines
-    wire [ 4:0] w_periph_irq;                       // [0]kbd [1]i2c0 [2]i2c1 [3]mouse [4]uart/etc .
+    wire [ 2:0] w_periph_irq;                       // {i2c1, i2c0, ps2}
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -289,8 +289,8 @@ module fpga_top
     assign w_d_HRDATA = w_d_HRDATA_mux;
     assign w_d_HREADY = w_periph_hsel ? w_bridge_HREADY : (~w_d_sdram_req ? 1'b1 : r_sdram_done_d);
     assign w_i_HREADY = w_i_bootrom_sel ? 1'b1 : (~w_i_sdram_req ? 1'b1 : r_sdram_done_i);
-    // CPU interrupt assembly: HW0=kbd, HW1=i2c0, HW2=i2c1, HW3=mouse, HW4=uart.
-    assign w_cpu_irq = {3'd0, w_periph_irq};
+    // CPU interrupt assembly from available APB peripheral IRQ sources.
+    assign w_cpu_irq = {5'd0, w_periph_irq};
     // LEDs (active-low): heartbeat + activity.
     assign O_LEDS[0] = ~r_heartbeat[24];
     assign O_LEDS[1] = ~w_cpu_i_HADDR[2];
@@ -511,54 +511,70 @@ module fpga_top
 	    .c2              ( w_clk_25mhz      ), // [ 1] PLL output clock 2
 	    .locked          ( w_pll_locked     ));// [ 1] PLL locked indicator
 
-    mips32_1                                   //----------------------------------------
+    mips32_1x4                                 //----------------------------------------
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
-        .A               ( 32               ), // Address width of the AHB master interfaces
-        .D               ( 32               ), // Data width of the AHB master interfaces
-        .CORE_ID         ( 0                )) // Core ID (for multi-core configurations)
+        .ADDR_BITS       ( 32               ), // Address width of AHB interfaces
+        .DATA_BITS       ( 32               ), // Data width of AHB interfaces
+        .NUM_CORES       ( 4                )) // Number of CPU cores (quad-core)
     u_cpu                                      //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .clk             ( w_clk_25mhz      ), // [ 1] CPU clock (25 MHz)
-        .rstn            ( w_rst_n_25mhz    ), // [ 1] CPU reset (synchronous, active-high)
+        .clk             ( w_clk_25mhz      ), // [ 1] Unified CPU clock (20 MHz)
+        .rstn            ( w_rst_n_25mhz    ), // [ 1] Active-low reset (for all 4 cores)
         //-------------------------------------//----------------------------------------
-        // AHB master i_ port (boot ROM/SDRAM) // Size & Descriptions
+        // AHB instruction bus (i_* port)      // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .i_HSEL          ( w_cpu_i_HSEL     ), // [ 1] HSEL for CPU i_ port
-        .i_HWRITE        ( w_cpu_i_HWRITE   ), // [ 1] HWRITE from CPU i_ port
-        .i_HTRANS        ( w_cpu_i_HTRANS   ), // [ 2] HTRANS from CPU i_ port
-        .i_HSIZE         ( w_cpu_i_HSIZE    ), // [ 3] HSIZE from CPU i_ port
-        .i_HPROT         ( w_cpu_i_HPROT    ), // [ 4] HPROT from CPU i_ port
-        .i_HADDR         ( w_cpu_i_HADDR    ), // [32] HADDR from CPU i_ port
-        .i_HWDATA        ( w_cpu_i_HWDATA   ), // [32] HWDATA from CPU i_ port
-        .i_HRDATA        ( w_i_HRDATA_mux   ), // [32] HRDATA to CPU i_ port
-        .i_HREADY        ( w_i_HREADY       ), // [ 1] HREADY to CPU i_ port
+        .i_HSEL          ( w_cpu_i_HSEL     ), // [ 1] HSEL for I-bus arbiter output
+        .i_HWRITE        ( w_cpu_i_HWRITE   ), // [ 1] HWRITE from I-bus arbiter
+        .i_HTRANS        ( w_cpu_i_HTRANS   ), // [ 2] HTRANS from I-bus arbiter
+        .i_HSIZE         ( w_cpu_i_HSIZE    ), // [ 3] HSIZE from I-bus arbiter
+        .i_HPROT         ( w_cpu_i_HPROT    ), // [ 4] HPROT from I-bus arbiter
+        .i_HADDR         ( w_cpu_i_HADDR    ), // [32] HADDR from I-bus arbiter
+        .i_HWDATA        ( w_cpu_i_HWDATA   ), // [32] HWDATA from I-bus arbiter
+        .i_HRDATA        ( w_i_HRDATA_mux   ), // [32] HRDATA to I-bus arbiter
+        .i_HREADY        ( w_i_HREADY       ), // [ 1] HREADY to I-bus arbiter
         //-------------------------------------//----------------------------------------
-        // AHB master d_ port (periphe/SDRAM)  // Size & Descriptions
+        // AHB data bus (d_* port)             // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .d_HSEL          ( w_cpu_d_HSEL     ), // [ 1] HSEL for CPU d_ port
-        .d_HWRITE        ( w_cpu_d_HWRITE   ), // [ 1] HWRITE from CPU d_ port
-        .d_HTRANS        ( w_cpu_d_HTRANS   ), // [ 2] HTRANS from CPU d_ port
-        .d_HSIZE         ( w_cpu_d_HSIZE    ), // [ 3] HSIZE from CPU d_ port
-        .d_HPROT         ( w_cpu_d_HPROT    ), // [ 4] HPROT from CPU d_ port
-        .d_HADDR         ( w_cpu_d_HADDR    ), // [32] HADDR from CPU d_ port
-        .d_HWDATA        ( w_cpu_d_HWDATA   ), // [32] HWDATA from CPU d_ port
-        .d_HRDATA        ( w_d_HRDATA       ), // [32] HRDATA to CPU d_ port
-        .d_HREADY        ( w_d_HREADY       ), // [ 1] HREADY to CPU d_ port
+        .d_HSEL          ( w_cpu_d_HSEL     ), // [ 1] HSEL for D-bus arbiter output
+        .d_HWRITE        ( w_cpu_d_HWRITE   ), // [ 1] HWRITE from D-bus arbiter
+        .d_HTRANS        ( w_cpu_d_HTRANS   ), // [ 2] HTRANS from D-bus arbiter
+        .d_HSIZE         ( w_cpu_d_HSIZE    ), // [ 3] HSIZE from D-bus arbiter
+        .d_HPROT         ( w_cpu_d_HPROT    ), // [ 4] HPROT from D-bus arbiter
+        .d_HADDR         ( w_cpu_d_HADDR    ), // [32] HADDR from D-bus arbiter
+        .d_HWDATA        ( w_cpu_d_HWDATA   ), // [32] HWDATA from D-bus arbiter
+        .d_HRDATA        ( w_d_HRDATA       ), // [32] HRDATA to D-bus arbiter
+        .d_HREADY        ( w_d_HREADY       ), // [ 1] HREADY to D-bus arbiter
         //-------------------------------------//----------------------------------------
         // Interrupts                          // Size & Descriptions
         // ------------------------------------//----------------------------------------
-        .hw_irq          ( w_cpu_irq        ));// [ 8] Hardware interrupt request lines (HW0..HW7)
+        .hw_irq          ( w_cpu_irq[5:0]   ));// [ 6] Broadcast to all 4 cores
 
-    boot_rom_ahb u_boot_rom                    //----------------------------------------
+    boot_rom_ahb                               //----------------------------------------
+    #(  //-------------------------------------//----------------------------------------
+        // Parameters                          // Descriptions
+        //-------------------------------------//----------------------------------------
+        .HEX_FILE        ("../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom.hex"))
+    u_boot_rom                                 //----------------------------------------
     (   //-------------------------------------//----------------------------------------
+        // Global signals                      // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .clk             ( w_clk_25mhz      ), // [ 1] Clock
+        .rstn            ( w_rst_n_25mhz    ), // [ 1] Active-low reset
+        //-------------------------------------//----------------------------------------
         // AHB slave interface                 // Size & Descriptions
         //-------------------------------------//----------------------------------------
-        .i_addr          ( w_cpu_i_HADDR    ), // [32] Address from CPU i_ port
-        .o_rdata         ( w_cpu_i_HRDATA   ));// [32] Read data to CPU i_ port
+        .HSEL            ( w_i_bootrom_sel  ), // [ 1] Boot ROM select
+        .HWRITE          ( w_cpu_i_HWRITE   ), // [ 1] Write enable (ignored by ROM)
+        .HTRANS          ( w_cpu_i_HTRANS   ), // [ 2] Transfer type
+        .HSIZE           ( w_cpu_i_HSIZE    ), // [ 3] Transfer size
+        .HADDR           ( w_cpu_i_HADDR    ), // [32] Address from CPU i_ port
+        .HWDATA          ( w_cpu_i_HWDATA   ), // [32] Write data (ignored by ROM)
+        .HRDATA          ( w_cpu_i_HRDATA   ), // [32] Read data to CPU i_ port
+        .HREADY          (                  ));// [ 1] Always-ready output (unused)
 
     ahb_to_apb_bridge                          //----------------------------------------
     #(  //-------------------------------------//----------------------------------------
@@ -616,9 +632,9 @@ module fpga_top
         // PS/2 keyboard + mouse               // Size & Descriptions
         //-------------------------------------//---------------------------------------
         .i_ps2_kbd_clk   ( I_PS2_KBD_CLK    ), // [ 1] Keyboard clock (bidir, BSS138 to 5V)
-        .i_ps2_kbd_data  ( I_PS2_KBD_DATA   ), // [ 1] Keyboard data
-        .i_ps2_mouse_clk ( I_PS2_MOUSE_CLK  ), // [ 1] Mouse clock
-        .i_ps2_mouse_data( I_PS2_MOUSE_DATA ), // [ 1] Mouse data
+        .i_ps2_kbd_dat   ( I_PS2_KBD_DATA   ), // [ 1] Keyboard data
+        .i_ps2_mse_clk   ( I_PS2_MOUSE_CLK  ), // [ 1] Mouse clock
+        .i_ps2_mse_dat   ( I_PS2_MOUSE_DATA ), // [ 1] Mouse data
         //-------------------------------------//---------------------------------------
         // UART                                // Size & Descriptions
         //-------------------------------------//---------------------------------------
@@ -640,19 +656,23 @@ module fpga_top
         .o_vga_g         ( O_VGA_G          ), // [ 4] Green (MSB..LSB into the ladder)
         .o_vga_b         ( O_VGA_B          ), // [ 4] Blue  (MSB..LSB into the ladder)
         //-------------------------------------//---------------------------------------
-        // SPI-NOR (BIOS) + microSD (disk)     // Size & Descriptions
+        // SDRAM/APB bridge pins (unused here; dedicated SDRAM controller drives board pins)
         //-------------------------------------//---------------------------------------
-        .o_flash_cs_n    ( O_FLASH_CS_N     ), // [ 1] Flash chip select (active-low)
-        .o_flash_clk     ( O_FLASH_CLK      ), // [ 1] Flash clock
-        .t_flash_io      ( T_FLASH_IO       ), // [ 4] Flash I/O
-        .o_sd_card_clk   ( O_SD_CARD_CLK    ), // [ 1] SD card clock
-        .t_sd_card_cmd   ( T_SD_CARD_CMD    ), // [ 1] SD card command
-        .t_sd_card_dat   ( T_SD_CARD_DAT    ), // [ 4] SD card data
-        .i_sd_card_cd    ( I_SD_CARD_CD     ), // [ 1] SD card card detect
+        .o_sd_clk        (                  ), // [ 1]
+        .o_sd_cke        (                  ), // [ 1]
+        .o_sd_cs_n       (                  ), // [ 1]
+        .o_sd_ras_n      (                  ), // [ 1]
+        .o_sd_cas_n      (                  ), // [ 1]
+        .o_sd_we_n       (                  ), // [ 1]
+        .o_sd_ldqm       (                  ), // [ 1]
+        .o_sd_udqm       (                  ), // [ 1]
+        .o_sd_bs         (                  ), // [ 2]
+        .o_sd_a          (                  ), // [12]
+        .io_sd_dq        (                  ), // [16]
         //-------------------------------------//---------------------------------------
         // Interrupts                          // Size & Descriptions
         //-------------------------------------//---------------------------------------
-        .o_irq           ( w_periph_irq     ));// [ 5] Peripheral interrupt requests
+        .o_irq           ( w_periph_irq     ));// [ 3] Peripheral interrupt requests
 
     // 256 Mbit SDR SDRAM controller. >>VERIFY<< this is the 256Mb re-param of the
     // controller engine (ROW_BITS=13, COL_BITS=9, T_REFI_NS=7800); same cmd/rsp

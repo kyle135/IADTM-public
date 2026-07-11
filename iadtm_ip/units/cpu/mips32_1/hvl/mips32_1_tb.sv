@@ -60,6 +60,7 @@ module mips32_1_tb;
     ) mips_intf (
         .i_clk ( i_clk )
     );
+    initial mips_intf.hw_irq = 6'b000000;
 
     //-------------------------------------------------------------------------
     // alu Passive Interface (observes alu input/output signals)
@@ -173,10 +174,8 @@ module mips32_1_tb;
     // Mirror the parent CPU's reset into the (now internally-declared) i_rstn
     // of each MMU interface so passive monitors / assertions see the same
     // reset event the DUT sees.
-    always_comb begin
-        immu_intf.i_rstn = mips_intf.i_rstn;
-        dmmu_intf.i_rstn = mips_intf.i_rstn;
-    end
+    assign immu_intf.i_rstn = mips_intf.i_rstn;
+    assign dmmu_intf.i_rstn = mips_intf.i_rstn;
 
     // Interface variants without ports keep i_clk as an internal signal.
     always_comb begin
@@ -186,25 +185,31 @@ module mips32_1_tb;
 
     // Bridge top-level UVM interface signals to the split memory interfaces
     // connected to the DUT.
-    assign mips_intf.i_HSEL   = instrmem_intf.HSEL;
-    assign mips_intf.i_HWRITE = instrmem_intf.HWRITE;
-    assign mips_intf.i_HTRANS = instrmem_intf.HTRANS;
-    assign mips_intf.i_HSIZE  = instrmem_intf.HSIZE;
-    assign mips_intf.i_HPROT  = instrmem_intf.HPROT;
-    assign mips_intf.i_HADDR  = instrmem_intf.HADDR;
-    assign mips_intf.i_HWDATA = instrmem_intf.HWDATA;
-    assign instrmem_intf.HRDATA = mips_intf.i_HRDATA;
-    assign instrmem_intf.HREADY = mips_intf.i_HREADY;
+    always_comb begin
+        mips_intf.i_HSEL     = instrmem_intf.HSEL;
+        mips_intf.i_HWRITE   = instrmem_intf.HWRITE;
+        mips_intf.i_HTRANS   = instrmem_intf.HTRANS;
+        mips_intf.i_HSIZE    = instrmem_intf.HSIZE;
+        mips_intf.i_HPROT    = instrmem_intf.HPROT;
+        mips_intf.i_HADDR    = instrmem_intf.HADDR;
+        mips_intf.i_HWDATA   = instrmem_intf.HWDATA;
+        instrmem_intf.HRDATA = mips_intf.i_HRDATA;
+        instrmem_intf.HREADY = mips_intf.i_HREADY;
 
-    assign mips_intf.d_HSEL   = datamem_intf.HSEL;
-    assign mips_intf.d_HWRITE = datamem_intf.HWRITE;
-    assign mips_intf.d_HTRANS = datamem_intf.HTRANS;
-    assign mips_intf.d_HSIZE  = datamem_intf.HSIZE;
-    assign mips_intf.d_HPROT  = datamem_intf.HPROT;
-    assign mips_intf.d_HADDR  = datamem_intf.HADDR;
-    assign mips_intf.d_HWDATA = datamem_intf.HWDATA;
-    assign datamem_intf.HRDATA = mips_intf.d_HRDATA;
-    assign datamem_intf.HREADY = mips_intf.d_HREADY;
+        mips_intf.d_HSEL     = datamem_intf.HSEL;
+        mips_intf.d_HWRITE   = datamem_intf.HWRITE;
+        mips_intf.d_HTRANS   = datamem_intf.HTRANS;
+        mips_intf.d_HSIZE    = datamem_intf.HSIZE;
+        mips_intf.d_HPROT    = datamem_intf.HPROT;
+        mips_intf.d_HADDR    = datamem_intf.HADDR;
+        mips_intf.d_HWDATA   = datamem_intf.HWDATA;
+        datamem_intf.HRDATA  = mips_intf.d_HRDATA;
+        datamem_intf.HREADY  = mips_intf.d_HREADY;
+
+        mips_intf.wb_c_adr   = u_dut.wb_c_adr;
+        mips_intf.wb_c_dat   = u_dut.wb_c_dat;
+        mips_intf.wb_c_val   = u_dut.wb_c_val;
+    end
 
     //=========================================================================
     // DUT Instantiation
@@ -244,189 +249,200 @@ module mips32_1_tb;
         .d_HADDR            ( datamem_intf.HADDR    ),
         .d_HWDATA           ( datamem_intf.HWDATA   ),
         .d_HRDATA           ( datamem_intf.HRDATA   ),
-        .d_HREADY           ( datamem_intf.HREADY   )
+        .d_HREADY           ( datamem_intf.HREADY  ),
+        .hw_irq             ( mips_intf.hw_irq     )
     );
 
     //=========================================================================
     // Passive Interface Connections — coprocessor_0
     // Observes the EX-stage CP0 pipeline registers and the CP0 output signals.
     //=========================================================================
-    assign cp0_intf.i_rstn         = mips_intf.i_rstn;
-    assign cp0_intf.cp0_en       = u_dut.ex_cp0_en;
-    assign cp0_intf.cp0_we       = u_dut.ex_cp0_we;
-    assign cp0_intf.cp0_addr     = u_dut.ex_cp0_adr;
-    assign cp0_intf.cp0_wdata    = u_dut.ex_cp0_wdata;
-    assign cp0_intf.cp0_tlbop   = u_dut.ex_cp0_tlbop;
-    assign cp0_intf.cp0_rdata    = u_dut.cp0_rdata;
-    assign cp0_intf.cp0_ready    = u_dut.cp0_ready;
-    assign cp0_intf.cp0_usable   = u_dut.cp0_usable;
-    assign cp0_intf.tlb_we       = u_dut.tlb_we;
-    assign cp0_intf.tlb_index    = u_dut.tlb_index;
-    assign cp0_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
-    assign cp0_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
-    assign cp0_intf.tlb_asid     = u_dut.tlb_asid;
+    always_comb begin
+        cp0_intf.i_rstn         = mips_intf.i_rstn;
+        cp0_intf.cp0_en         = u_dut.ex_cp0_en;
+        cp0_intf.cp0_we         = u_dut.ex_cp0_we;
+        cp0_intf.cp0_addr       = u_dut.ex_cp0_adr;
+        cp0_intf.cp0_wdata      = u_dut.ex_cp0_wdata;
+        cp0_intf.cp0_tlbop      = u_dut.ex_cp0_tlbop;
+        cp0_intf.cp0_rdata      = u_dut.cp0_rdata;
+        cp0_intf.cp0_ready      = u_dut.cp0_ready;
+        cp0_intf.cp0_usable     = u_dut.cp0_usable;
+        cp0_intf.tlb_we         = u_dut.tlb_we;
+        cp0_intf.tlb_index      = u_dut.tlb_index;
+        cp0_intf.tlb_entry_hi   = u_dut.tlb_entry_hi;
+        cp0_intf.tlb_entry_lo   = u_dut.tlb_entry_lo;
+        cp0_intf.tlb_asid       = u_dut.tlb_asid;
+    end
 
     //=========================================================================
     // Passive Interface Connections — coprocessor_1
     // Observes the EX-stage CP1 pipeline registers, FPR outputs, and CP1
     // control-register interface (CFC1/CTC1 path).
     //=========================================================================
-    assign cp1_intf.i_rstn           = mips_intf.i_rstn;
-    assign cp1_intf.cp1_en         = u_dut.ex_cp1_en;
-    assign cp1_intf.cp1_we         = u_dut.ex_cp1_we;
-    assign cp1_intf.cp1_addr       = u_dut.ex_cp1_adr;
-    assign cp1_intf.cp1_wdata      = u_dut.ex_cp1_wdata;
-    assign cp1_intf.cp1_rdata      = u_dut.cp1_rdata;
-    assign cp1_intf.cp1_ready      = u_dut.cp1_ready;
-    assign cp1_intf.cp1_usable     = u_dut.cp1_usable;
-    assign cp1_intf.cp1_ctrl_we    = u_dut.ex_cp1_ctrl_we;
-    assign cp1_intf.cp1_ctrl_addr  = u_dut.ex_cp1_ctrl_adr;
-    assign cp1_intf.cp1_ctrl_wdata = u_dut.ex_cp1_ctrl_wdata;
-    assign cp1_intf.cp1_ctrl_rdata = u_dut.cp1_ctrl_rdata;
+    always_comb begin
+        cp1_intf.i_rstn           = mips_intf.i_rstn;
+        cp1_intf.cp1_en           = u_dut.ex_cp1_en;
+        cp1_intf.cp1_we           = u_dut.ex_cp1_we;
+        cp1_intf.cp1_addr         = u_dut.ex_cp1_adr;
+        cp1_intf.cp1_wdata        = u_dut.ex_cp1_wdata;
+        cp1_intf.cp1_rdata        = u_dut.cp1_rdata;
+        cp1_intf.cp1_ready        = u_dut.cp1_ready;
+        cp1_intf.cp1_usable       = u_dut.cp1_usable;
+        cp1_intf.cp1_ctrl_we      = u_dut.ex_cp1_ctrl_we;
+        cp1_intf.cp1_ctrl_addr    = u_dut.ex_cp1_ctrl_adr;
+        cp1_intf.cp1_ctrl_wdata   = u_dut.ex_cp1_ctrl_wdata;
+        cp1_intf.cp1_ctrl_rdata   = u_dut.cp1_ctrl_rdata;
+    end
 
     //=========================================================================
-    // Passive Interface Connections — Instruction MMU (u_immu)
-    // The IMMU always receives a valid request (vaddr_valid=1) and is never
-    // a store (is_store=0).  tlb_modified is not generated by the IMMU.
+    // Passive Interface Connections — MMUs (u_immu/u_dmmu)
+    // Drive via always_comb (not continuous assign) to avoid structural+
+    // procedural mixed-driver warnings with interface clocking-block outputs.
     //=========================================================================
-    assign immu_intf.vaddr        = u_dut.if_program_counter;
-    assign immu_intf.vaddr_valid  = 1'b1;
-    assign immu_intf.is_store     = 1'b0;
-    assign immu_intf.asid         = u_dut.tlb_asid;
-    assign immu_intf.paddr        = u_dut.if_phys_pc;
-    assign immu_intf.paddr_valid  = u_dut.i_paddr_valid;
-    assign immu_intf.tlb_miss     = u_dut.i_tlb_miss;
-    assign immu_intf.tlb_invalid  = u_dut.i_tlb_invalid;
-    assign immu_intf.tlb_modified = 1'b0;
-    assign immu_intf.tlb_we       = u_dut.tlb_we;
-    assign immu_intf.tlb_index    = u_dut.tlb_index;
-    assign immu_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
-    assign immu_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
+    always_comb begin
+        // Instruction MMU mirror
+        immu_intf.vaddr        = u_dut.if_program_counter;
+        immu_intf.vaddr_valid  = 1'b1;
+        immu_intf.is_store     = 1'b0;
+        immu_intf.asid         = u_dut.tlb_asid;
+        immu_intf.paddr        = u_dut.if_phys_pc;
+        immu_intf.paddr_valid  = u_dut.i_paddr_valid;
+        immu_intf.tlb_miss     = u_dut.i_tlb_miss;
+        immu_intf.tlb_invalid  = u_dut.i_tlb_invalid;
+        immu_intf.tlb_modified = 1'b0;
+        immu_intf.tlb_we       = u_dut.tlb_we;
+        immu_intf.tlb_index    = u_dut.tlb_index;
+        immu_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
+        immu_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
+
+        // Data MMU mirror
+        dmmu_intf.vaddr        = u_dut.memory_address;
+        dmmu_intf.vaddr_valid  = u_dut.memory_read | u_dut.memory_write;
+        dmmu_intf.is_store     = u_dut.memory_write;
+        dmmu_intf.asid         = u_dut.tlb_asid;
+        dmmu_intf.paddr        = u_dut.memory_phys_address;
+        dmmu_intf.paddr_valid  = u_dut.d_paddr_valid;
+        dmmu_intf.tlb_miss     = u_dut.d_tlb_miss;
+        dmmu_intf.tlb_invalid  = u_dut.d_tlb_invalid;
+        dmmu_intf.tlb_modified = u_dut.d_tlb_modified;
+        dmmu_intf.tlb_we       = u_dut.tlb_we;
+        dmmu_intf.tlb_index    = u_dut.tlb_index;
+        dmmu_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
+        dmmu_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
+    end
 
     //=========================================================================
-    // Passive Interface Connections — Data MMU (u_dmmu)
-    // vaddr_valid mirrors the OR of memory_read/memory_write; is_store mirrors
-    // memory_write.  TLB management wires are shared with IMMU.
-    //=========================================================================
-    assign dmmu_intf.vaddr        = u_dut.memory_address;
-    assign dmmu_intf.vaddr_valid  = u_dut.memory_read | u_dut.memory_write;
-    assign dmmu_intf.is_store     = u_dut.memory_write;
-    assign dmmu_intf.asid         = u_dut.tlb_asid;
-    assign dmmu_intf.paddr        = u_dut.memory_phys_address;
-    assign dmmu_intf.paddr_valid  = u_dut.d_paddr_valid;
-    assign dmmu_intf.tlb_miss     = u_dut.d_tlb_miss;
-    assign dmmu_intf.tlb_invalid  = u_dut.d_tlb_invalid;
-    assign dmmu_intf.tlb_modified = u_dut.d_tlb_modified;
-    assign dmmu_intf.tlb_we       = u_dut.tlb_we;
-    assign dmmu_intf.tlb_index    = u_dut.tlb_index;
-    assign dmmu_intf.tlb_entry_hi = u_dut.tlb_entry_hi;
-    assign dmmu_intf.tlb_entry_lo = u_dut.tlb_entry_lo;
-
-    //=========================================================================
-    assign alu_intf.i_rstn                = mips_intf.i_rstn;
-    // alu Inputs (from RD stage → alu)
-    assign alu_intf.rd_instruction      = u_dut.rd_instruction;
-    assign alu_intf.rd_instruction_valid = u_dut.rd_instruction_valid;
-    assign alu_intf.rd_a_adr            = u_dut.rd_a_adr;
-    assign alu_intf.rd_b_adr            = u_dut.rd_b_adr;
-    assign alu_intf.rd_c_adr            = u_dut.rd_c_adr;
-    assign alu_intf.rd_immediate        = u_dut.rd_immediate;
-    assign alu_intf.rd_program_counter   = u_dut.rd_program_counter;
-    assign alu_intf.rd_zero             = u_dut.rd_zero;
-    assign alu_intf.rd_jump             = u_dut.rd_jump;
-    assign alu_intf.rd_target           = u_dut.rd_target;
-    assign alu_intf.rd_branch           = u_dut.rd_branch;
-    assign alu_intf.rd_a_dat            = u_dut.rd_a_dat;
-    assign alu_intf.rd_b_dat            = u_dut.rd_b_dat;
-    assign alu_intf.rd_c_dat            = u_dut.rd_c_dat;
-    assign alu_intf.rd_h_dat            = u_dut.rd_h_dat;
-    assign alu_intf.ex_o_val            = u_dut.ex_o_val;
-    assign alu_intf.ex_z_val            = u_dut.ex_z_val;
+    always_comb begin
+        alu_intf.i_rstn                 = mips_intf.i_rstn;
+        // alu Inputs (from RD stage → alu)
+        alu_intf.rd_instruction         = u_dut.rd_instruction;
+        alu_intf.rd_instruction_valid   = u_dut.rd_instruction_valid;
+        alu_intf.rd_a_adr               = u_dut.rd_a_adr;
+        alu_intf.rd_b_adr               = u_dut.rd_b_adr;
+        alu_intf.rd_c_adr               = u_dut.rd_c_adr;
+        alu_intf.rd_immediate           = u_dut.rd_immediate;
+        alu_intf.rd_program_counter     = u_dut.rd_program_counter;
+        alu_intf.rd_zero                = u_dut.rd_zero;
+        alu_intf.rd_jump                = u_dut.rd_jump;
+        alu_intf.rd_target              = u_dut.rd_target;
+        alu_intf.rd_branch              = u_dut.rd_branch;
+        alu_intf.rd_a_dat               = u_dut.rd_a_dat;
+        alu_intf.rd_b_dat               = u_dut.rd_b_dat;
+        alu_intf.rd_c_dat               = u_dut.rd_c_dat;
+        alu_intf.rd_h_dat               = u_dut.rd_h_dat;
+        alu_intf.ex_o_val               = u_dut.ex_o_val;
+        alu_intf.ex_z_val               = u_dut.ex_z_val;
+    end
 
     //=========================================================================
     // Passive Interface Connections — program_counter
     // Connects program_counter_interface signals to DUT internal PC signals.
     //=========================================================================
-    assign pc_intf.i_rstn                 = mips_intf.i_rstn;
-    // PC Inputs (control signals from RD stage)
-    assign pc_intf.instruction          = u_dut.rd_instruction;
-    assign pc_intf.zero                 = u_dut.rd_zero;  // Branch comparator output from DUT
-    assign pc_intf.jump                 = u_dut.rd_jump;
-    assign pc_intf.branch               = u_dut.rd_branch;
-    assign pc_intf.jump_target          = u_dut.rd_a_dat;
-    assign idec_intf.i_rstn               = mips_intf.i_rstn;
-    // Pipeline Control
-    assign idec_intf.if_stall           = u_dut.if_stall;
-    assign idec_intf.if_flush           = u_dut.if_flush;
-    assign idec_intf.rd_stall           = u_dut.rd_stall;
-    assign idec_intf.rd_flush           = u_dut.rd_flush;
-    // IF Stage Inputs
-    assign idec_intf.if_instruction     = u_dut.if_instruction;
-    assign idec_intf.if_instruction_valid= u_dut.if_instruction_valid;
-    assign idec_intf.if_program_counter  = u_dut.if_program_counter;
-    // ID Stage Decoded Outputs
-    assign idec_intf.id_instruction     = u_dut.id_instruction;
-    assign idec_intf.id_instruction_valid= u_dut.id_instruction_valid;
-    assign idec_intf.id_a_adr           = u_dut.id_a_adr;
-    assign idec_intf.id_b_adr           = u_dut.id_b_adr;
-    assign idec_intf.id_c_adr           = u_dut.id_c_adr;
-    assign idec_intf.id_immediate       = u_dut.id_immediate;
-    assign idec_intf.id_program_counter  = u_dut.id_program_counter;
-    assign idec_intf.id_zero            = u_dut.id_zero;
-    assign idec_intf.id_jump            = u_dut.id_jump;
-    assign idec_intf.id_target          = u_dut.id_target;
-    assign idec_intf.id_branch          = u_dut.id_branch;
+    always_comb begin
+        pc_intf.i_rstn                 = mips_intf.i_rstn;
+        // PC Inputs (control signals from RD stage)
+        pc_intf.instruction            = u_dut.rd_instruction;
+        pc_intf.zero                   = u_dut.rd_zero;  // Branch comparator output from DUT
+        pc_intf.jump                   = u_dut.rd_jump;
+        pc_intf.branch                 = u_dut.rd_branch;
+        pc_intf.jump_target            = u_dut.rd_a_dat;
+
+        idec_intf.i_rstn              = mips_intf.i_rstn;
+        // Pipeline Control
+        idec_intf.if_stall            = u_dut.if_stall;
+        idec_intf.if_flush            = u_dut.if_flush;
+        idec_intf.rd_stall            = u_dut.rd_stall;
+        idec_intf.rd_flush            = u_dut.rd_flush;
+        // IF Stage Inputs
+        idec_intf.if_instruction      = u_dut.if_instruction;
+        idec_intf.if_instruction_valid= u_dut.if_instruction_valid;
+        idec_intf.if_program_counter  = u_dut.if_program_counter;
+        // ID Stage Decoded Outputs
+        idec_intf.id_instruction      = u_dut.id_instruction;
+        idec_intf.id_instruction_valid= u_dut.id_instruction_valid;
+        idec_intf.id_a_adr            = u_dut.id_a_adr;
+        idec_intf.id_b_adr            = u_dut.id_b_adr;
+        idec_intf.id_c_adr            = u_dut.id_c_adr;
+        idec_intf.id_immediate        = u_dut.id_immediate;
+        idec_intf.id_program_counter  = u_dut.id_program_counter;
+        idec_intf.id_zero             = u_dut.id_zero;
+        idec_intf.id_jump             = u_dut.id_jump;
+        idec_intf.id_target           = u_dut.id_target;
+        idec_intf.id_branch           = u_dut.id_branch;
+    end
 
     //=========================================================================
     // Passive Interface Connections — registers
     // Connects registers_interface to DUT internal register file signals.
     //=========================================================================
-    assign reg_intf.i_rstn                = mips_intf.i_rstn;
-    // Pipeline Control (registers outputs: id_stall/id_flush → DUT: rd_stall/rd_flush)
-    assign reg_intf.id_stall            = u_dut.rd_stall;
-    assign reg_intf.id_flush            = u_dut.rd_flush;
-    // Pipeline Control (registers inputs: rd_stall/rd_flush ← DUT: ex_stall/ex_flush)
-    assign reg_intf.rd_stall            = u_dut.ex_stall;
-    assign reg_intf.rd_flush            = u_dut.ex_flush;
-    // Decoded instruction Inputs (from instruction_decoder → registers)
-    assign reg_intf.id_instruction      = u_dut.id_instruction;
-    assign reg_intf.id_instruction_valid = u_dut.id_instruction_valid;
-    assign reg_intf.id_a_adr            = u_dut.id_a_adr;
-    assign reg_intf.id_b_adr            = u_dut.id_b_adr;
-    assign reg_intf.id_c_adr            = u_dut.id_c_adr;
-    assign reg_intf.id_immediate        = u_dut.id_immediate;
-    assign reg_intf.id_program_counter   = u_dut.id_program_counter;
-    assign reg_intf.id_zero             = u_dut.id_zero;
-    assign reg_intf.id_jump             = u_dut.id_jump;
-    assign reg_intf.id_target           = u_dut.id_target;
-    assign reg_intf.id_branch           = u_dut.id_branch;
-    // Pipeline Register Outputs (registers → RD stage)
-    assign reg_intf.rd_instruction      = u_dut.rd_instruction;
-    assign reg_intf.rd_instruction_valid = u_dut.rd_instruction_valid;
-    assign reg_intf.rd_a_adr            = u_dut.rd_a_adr;
-    assign reg_intf.rd_b_adr            = u_dut.rd_b_adr;
-    assign reg_intf.rd_c_adr            = u_dut.rd_c_adr;
-    assign reg_intf.rd_immediate        = u_dut.rd_immediate;
-    assign reg_intf.rd_program_counter   = u_dut.rd_program_counter;
-    assign reg_intf.rd_zero             = u_dut.rd_zero;
-    assign reg_intf.rd_jump             = u_dut.rd_jump;
-    assign reg_intf.rd_target           = u_dut.rd_target;
-    assign reg_intf.rd_branch           = u_dut.rd_branch;
-    // Register Read Data Outputs
-    assign reg_intf.rd_a_dat            = u_dut.rd_a_dat;
-    assign reg_intf.rd_b_dat            = u_dut.rd_b_dat;
-    assign reg_intf.rd_c_dat            = u_dut.rd_c_dat;
-    assign reg_intf.rd_h_dat            = u_dut.rd_h_dat;
-    assign reg_intf.rd_l_dat            = u_dut.rd_l_dat;
-    // Write-Back Inputs (EX/WB stage → registers)
-    assign reg_intf.wb_c_adr            = u_dut.wb_c_adr;
-    assign reg_intf.wb_c_dat            = u_dut.wb_c_dat;
-    assign reg_intf.wb_c_val            = u_dut.wb_c_val;
-    assign reg_intf.wb_c_sel            = u_dut.wb_c_sel;
-    assign reg_intf.wb_h_dat            = u_dut.wb_h_dat;
-    assign reg_intf.wb_h_val            = u_dut.wb_h_val;
-    assign reg_intf.wb_l_dat            = u_dut.wb_l_dat;
-    assign reg_intf.wb_l_val            = u_dut.wb_l_val;
+    always_comb begin
+        reg_intf.i_rstn                 = mips_intf.i_rstn;
+        // Pipeline Control (registers outputs: id_stall/id_flush → DUT: rd_stall/rd_flush)
+        reg_intf.id_stall               = u_dut.rd_stall;
+        reg_intf.id_flush               = u_dut.rd_flush;
+        // Pipeline Control (registers inputs: rd_stall/rd_flush ← DUT: ex_stall/ex_flush)
+        reg_intf.rd_stall               = u_dut.ex_stall;
+        reg_intf.rd_flush               = u_dut.ex_flush;
+        // Decoded instruction Inputs (from instruction_decoder → registers)
+        reg_intf.id_instruction         = u_dut.id_instruction;
+        reg_intf.id_instruction_valid   = u_dut.id_instruction_valid;
+        reg_intf.id_a_adr               = u_dut.id_a_adr;
+        reg_intf.id_b_adr               = u_dut.id_b_adr;
+        reg_intf.id_c_adr               = u_dut.id_c_adr;
+        reg_intf.id_immediate           = u_dut.id_immediate;
+        reg_intf.id_program_counter     = u_dut.id_program_counter;
+        reg_intf.id_zero                = u_dut.id_zero;
+        reg_intf.id_jump                = u_dut.id_jump;
+        reg_intf.id_target              = u_dut.id_target;
+        reg_intf.id_branch              = u_dut.id_branch;
+        // Pipeline Register Outputs (registers → RD stage)
+        reg_intf.rd_instruction         = u_dut.rd_instruction;
+        reg_intf.rd_instruction_valid   = u_dut.rd_instruction_valid;
+        reg_intf.rd_a_adr               = u_dut.rd_a_adr;
+        reg_intf.rd_b_adr               = u_dut.rd_b_adr;
+        reg_intf.rd_c_adr               = u_dut.rd_c_adr;
+        reg_intf.rd_immediate           = u_dut.rd_immediate;
+        reg_intf.rd_program_counter     = u_dut.rd_program_counter;
+        reg_intf.rd_zero                = u_dut.rd_zero;
+        reg_intf.rd_jump                = u_dut.rd_jump;
+        reg_intf.rd_target              = u_dut.rd_target;
+        reg_intf.rd_branch              = u_dut.rd_branch;
+        // Register Read Data Outputs
+        reg_intf.rd_a_dat               = u_dut.rd_a_dat;
+        reg_intf.rd_b_dat               = u_dut.rd_b_dat;
+        reg_intf.rd_c_dat               = u_dut.rd_c_dat;
+        reg_intf.rd_h_dat               = u_dut.rd_h_dat;
+        reg_intf.rd_l_dat               = u_dut.rd_l_dat;
+        // Write-Back Inputs (EX/WB stage → registers)
+        reg_intf.wb_c_adr               = u_dut.wb_c_adr;
+        reg_intf.wb_c_dat               = u_dut.wb_c_dat;
+        reg_intf.wb_c_val               = u_dut.wb_c_val;
+        reg_intf.wb_c_sel               = u_dut.wb_c_sel;
+        reg_intf.wb_h_dat               = u_dut.wb_h_dat;
+        reg_intf.wb_h_val               = u_dut.wb_h_val;
+        reg_intf.wb_l_dat               = u_dut.wb_l_dat;
+        reg_intf.wb_l_val               = u_dut.wb_l_val;
+    end
 
     //=========================================================================
     // Reset Generation
@@ -441,6 +457,7 @@ module mips32_1_tb;
     // UVM Configuration and Test Launch
     //=========================================================================
     initial begin : UVM_LAUNCH
+        string test_name;
         //---------------------------------------------------------------------
         // Waveform Dump
         //---------------------------------------------------------------------
@@ -483,7 +500,10 @@ module mips32_1_tb;
         //---------------------------------------------------------------------
         // Launch UVM Test
         //---------------------------------------------------------------------
-        run_test("mips32_1_test");
+        if (!$value$plusargs("UVM_TESTNAME=%s", test_name)) begin
+            test_name = "mips32_1_test";
+        end
+        run_test(test_name);
     end : UVM_LAUNCH
 
     // Pass/fail verdict is emitted by mips32_1_test::report_phase (a real UVM

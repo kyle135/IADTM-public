@@ -29,7 +29,8 @@ module nes_ppu_regs (
     output logic [7:0] o_ppu_addr_hi,
     output logic [7:0] o_ppu_addr_lo,
     output logic [7:0] o_ppu_data_out,
-    output logic      o_ppu_data_wr
+    output logic      o_ppu_data_wr,
+    output logic      o_oam_wr
 );
 
     // -------------------------------------------------------------------------
@@ -44,13 +45,16 @@ module nes_ppu_regs (
     // It is intentionally a register-semantic model, not a full PPU datapath.
     // -------------------------------------------------------------------------
 
-    logic [7:0] r_status;
+    logic       r_status_vblank;
     logic       r_scroll_latch;
     logic       r_addr_latch;
     logic [13:0] r_ppu_addr;
     logic       r_ppu_inc_pending;
     logic [7:0] r_ppu_data_read_buf;
     logic [7:0] r_ppu_read_data;
+    logic       r_prev_ppu_vblank;      // Previous vblank level for rising-edge detect
+    logic       r_status7_clear_pend;   // Deferred clear: r_status[7] clears one cycle after read
+    wire [13:0] w_ppu_addr_next;
 
     function automatic [13:0] f_ppu_addr_next;
         input [13:0] i_addr;
@@ -59,6 +63,8 @@ module nes_ppu_regs (
             f_ppu_addr_next = i_inc32 ? (i_addr + 14'd32) : (i_addr + 14'd1);
         end
     endfunction
+
+    assign w_ppu_addr_next = f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2]);
 
     always_ff @(posedge i_clk or negedge i_rstn) begin
         if (!i_rstn) begin
@@ -71,32 +77,47 @@ module nes_ppu_regs (
             o_ppu_addr_hi <= 8'h00;
             o_ppu_addr_lo <= 8'h00;
             o_ppu_data_out <= 8'h00;
+            o_oam_wr      <= 1'b0;
             r_ppu_addr     <= 14'h0000;
             r_ppu_inc_pending <= 1'b0;
             r_ppu_data_read_buf <= 8'h00;
             r_ppu_read_data <= 8'h00;
-            r_status      <= 8'h00;
+            r_status_vblank <= 1'b0;
             r_scroll_latch <= 1'b0;
             r_addr_latch  <= 1'b0;
+            r_prev_ppu_vblank <= 1'b0;
+            r_status7_clear_pend <= 1'b0;
             o_nmi_n       <= 1'b1;
             o_ppu_data_wr <= 1'b0;
         end else begin
             // PPUDATA write strobe is a one-cycle pulse when CPU writes $2007.
             o_ppu_data_wr <= 1'b0;
+            o_oam_wr      <= 1'b0;
 
             // Defer PPUDATA-driven address increment by one cycle so downstream
             // memory sees the current address during the write/read pulse cycle.
             if (r_ppu_inc_pending) begin
-                r_ppu_addr  <= f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2]);
-                o_ppu_addr_hi <= {2'b00, f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2])[13:8]};
-                o_ppu_addr_lo <= f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2])[7:0];
+                r_ppu_addr  <= w_ppu_addr_next;
+                o_ppu_addr_hi <= {2'b00, w_ppu_addr_next[13:8]};
+                o_ppu_addr_lo <= w_ppu_addr_next[7:0];
                 r_ppu_inc_pending <= 1'b0;
             end
 
-            // Video domain reports frame vblank. We latch this in status[7],
-            // then software can observe/clear it through PPUSTATUS reads.
-            if (i_ppu_vblank) begin
-                r_status[7] <= 1'b1;
+            // Vblank flag management:
+            //   - Sets on RISING EDGE of i_ppu_vblank (so it stays set until read)
+            //   - Clears one cycle AFTER a CPU read of PPUSTATUS ($2002)
+            //     This 1-cycle delay ensures the CPU LDA always sees the set value.
+            //   - If vblank re-asserts on the same cycle as the deferred clear,
+            //     the new vblank edge takes priority and the flag stays set.
+            r_prev_ppu_vblank    <= i_ppu_vblank;
+            r_status7_clear_pend <= 1'b0;
+
+            if (!r_prev_ppu_vblank && i_ppu_vblank) begin
+                // Vblank rising edge: set flag unconditionally
+                r_status_vblank <= 1'b1;
+            end else if (r_status7_clear_pend) begin
+                // Deferred clear from previous CPU read (only if no new vblank)
+                r_status_vblank <= 1'b0;
             end
 
             if (i_cpu_wr) begin
@@ -107,6 +128,7 @@ module nes_ppu_regs (
                     3'd4: begin                     // $2004 OAMDATA (stub)
                         o_oam_data <= i_cpu_wdata;
                         o_oam_addr <= o_oam_addr + 8'd1;
+                        o_oam_wr   <= 1'b1;
                     end
                     3'd5: begin                    // $2005 PPUSCROLL
                         // First write targets X scroll, second write targets Y.
@@ -143,8 +165,8 @@ module nes_ppu_regs (
             end
 
             if (i_cpu_rd && (i_cpu_reg_addr == 3'd2)) begin
-                // Reading PPUSTATUS clears vblank and write latches.
-                r_status[7]    <= 1'b0;
+                // Schedule vblank clear for next cycle so the current read sees the set flag.
+                r_status7_clear_pend <= 1'b1;
                 r_scroll_latch <= 1'b0;
                 r_addr_latch   <= 1'b0;
             end
@@ -170,7 +192,7 @@ module nes_ppu_regs (
 
             // NMI is active-low to match CPU pin convention in this design.
             // Assert (drive low) when both NMI enable and vblank status are high.
-            o_nmi_n <= ~(o_ppu_ctrl[7] & r_status[7]);
+            o_nmi_n <= ~(o_ppu_ctrl[7] & r_status_vblank);
         end
     end
 
@@ -178,7 +200,7 @@ module nes_ppu_regs (
         // Read-data mux for CPU reads into mirrored $2000-$3FFF region.
         o_cpu_rdata = 8'h00;
         unique case (i_cpu_reg_addr)
-            3'd2: o_cpu_rdata = r_status;      // PPUSTATUS
+            3'd2: o_cpu_rdata = {r_status_vblank, 7'h00}; // PPUSTATUS
             3'd4: o_cpu_rdata = o_oam_data;    // OAMDATA (stub)
             3'd7: o_cpu_rdata = r_ppu_read_data; // PPUDATA read with internal buffering
             default: begin

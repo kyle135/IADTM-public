@@ -1,6 +1,11 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
-QUARTUS     ?= /NAS/tools/intel/altera/18.0/quartus/bin
+
+THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
+include $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../inc/tools.mk)
+
+QUARTUS     ?= $(QUARTUS_BIN)
 
 QUARTUS_MAP := $(QUARTUS)/quartus_map
 QUARTUS_FIT := $(QUARTUS)/quartus_fit
@@ -9,7 +14,7 @@ QUARTUS_STA := $(QUARTUS)/quartus_sta
 QUARTUS_PGM := $(QUARTUS)/quartus_pgm
 QUARTUS_EDA := $(QUARTUS)/quartus_eda
 
-CABLE       ?= USB-Blaster [5-2]
+CABLE       ?= USB-Blaster [3-4]
 SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf

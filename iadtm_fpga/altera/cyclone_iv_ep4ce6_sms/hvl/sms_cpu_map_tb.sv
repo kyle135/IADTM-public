@@ -37,32 +37,7 @@ module sms_cpu_map_tb;
     int failures;                               // Count of failed checks
 
 
-    //-----------------------------------------------------------------------------------
-    // Module Instances
-    //-----------------------------------------------------------------------------------
-    sms_cpu_map dut
-    (
-        .i_clk           (clk),
-        .i_rstn          (rstn),
-        .i_cpu_addr      (cpu_addr),
-        .i_cpu_wdata     (cpu_wdata),
-        .i_cpu_mreq_n    (cpu_mreq_n),
-        .i_cpu_iorq_n    (cpu_iorq_n),
-        .i_cpu_rd_n      (cpu_rd_n),
-        .i_cpu_wr_n      (cpu_wr_n),
-        .o_cpu_rdata     (cpu_rdata),
-        .i_joypad1_state (joypad1_state),
-        .i_joypad2_state (joypad2_state),
-        .i_vdp_data_rdata(vdp_data_rdata),
-        .i_vdp_ctrl_rdata(vdp_ctrl_rdata),
-        .i_vdp_int_n     (vdp_int_n),
-        .o_vdp_data_wr   (vdp_data_wr),
-        .o_vdp_ctrl_wr   (vdp_ctrl_wr),
-        .o_vdp_wdata     (vdp_wdata),
-        .o_psg_wr        (psg_wr),
-        .o_psg_wdata     (psg_wdata),
-        .o_cpu_int_n     (cpu_int_n)
-    );
+
 
     always #5 clk = ~clk;
 
@@ -243,6 +218,31 @@ module sms_cpu_map_tb;
         $finish;
     end
 
-endmodule
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
+    sms_cpu_map dut
+    (
+        .i_clk           (clk),
+        .i_rstn          (rstn),
+        .i_cpu_addr      (cpu_addr),
+        .i_cpu_wdata     (cpu_wdata),
+        .i_cpu_mreq_n    (cpu_mreq_n),
+        .i_cpu_iorq_n    (cpu_iorq_n),
+        .i_cpu_rd_n      (cpu_rd_n),
+        .i_cpu_wr_n      (cpu_wr_n),
+        .o_cpu_rdata     (cpu_rdata),
+        .i_joypad1_state (joypad1_state),
+        .i_joypad2_state (joypad2_state),
+        .i_vdp_data_rdata(vdp_data_rdata),
+        .i_vdp_ctrl_rdata(vdp_ctrl_rdata),
+        .i_vdp_int_n     (vdp_int_n),
+        .o_vdp_data_wr   (vdp_data_wr),
+        .o_vdp_ctrl_wr   (vdp_ctrl_wr),
+        .o_vdp_wdata     (vdp_wdata),
+        .o_psg_wr        (psg_wr),
+        .o_psg_wdata     (psg_wdata),
+        .o_cpu_int_n     (cpu_int_n));
 
+endmodule
 `default_nettype wire

@@ -3,10 +3,10 @@
 
 This runner converts a raw ROM binary into a sparse hex image and injects a
 reset-entry trampoline at 0xFFFC:
-    JMP <start_pc>
+    vector address bytes {hi, lo}
 
-That matches the current core's reset-entry behavior used by the directed
-regression flow.
+The CPU's reset sequencer (S_BRK_VEC_LO/HI/LOAD states) reads the 16-bit vector
+from 0xFFFC/0xFFFD as little-endian {lo, hi} and jumps to that address.
 """
 
 from __future__ import annotations
@@ -25,17 +25,22 @@ def write_sparse_hex_with_trampoline(
     hex_out: Path,
     load_addr: int,
     start_pc: int,
-) -> None:
+) -> int:
     data = rom_bin.read_bytes()
     assignments: dict[int, int] = {}
 
     for offset, byte in enumerate(data):
         assignments[(load_addr + offset) & 0xFFFF] = byte
 
+    # Save original IRQ/BRK vector low byte before trampoline injection.
+    orig_fffe = assignments.get(0xFFFE, 0)
+
     # Reset-entry trampoline for current core model.
-    assignments[0xFFFC] = 0x4C  # JMP abs
-    assignments[0xFFFD] = start_pc & 0xFF
-    assignments[0xFFFE] = (start_pc >> 8) & 0xFF
+    # The core uses vector-sequencer states to read 0xFFFC/0xFFFD as a little-endian
+    # 16-bit address then jumps there — write the target address bytes directly.
+    assignments[0xFFFC] = start_pc & 0xFF         # low byte at 0xFFFC
+    assignments[0xFFFD] = (start_pc >> 8) & 0xFF  # high byte at 0xFFFD
+    # 0xFFFE is NOT overwritten; orig_fffe is still read from whatever was there
 
     with hex_out.open("w", encoding="ascii") as fh:
         prev_addr = None
@@ -44,6 +49,8 @@ def write_sparse_hex_with_trampoline(
                 fh.write(f"@{addr:04X}\n")
             fh.write(f"{assignments[addr]:02X}\n")
             prev_addr = addr
+
+    return orig_fffe
 
 
 def compile_klaus_binary(sim_bin: Path, verbose: bool) -> bool:
@@ -87,6 +94,8 @@ def main() -> int:
                         help="Enable VCD dump")
     parser.add_argument("--verbose", "-v", action="store_true",
                         help="Verbose compile output")
+    parser.add_argument("--timeout-sec", type=int, default=300,
+                        help="Simulator timeout in seconds; <=0 disables timeout (default: 300)")
     args = parser.parse_args()
 
     if not args.rom_bin.exists():
@@ -104,7 +113,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix="mos6502_klaus_") as tmpdir:
         hex_path = Path(tmpdir) / "klaus_test.hex"
-        write_sparse_hex_with_trampoline(
+        orig_fffe = write_sparse_hex_with_trampoline(
             rom_bin=args.rom_bin,
             hex_out=hex_path,
             load_addr=args.load_addr,
@@ -117,6 +126,7 @@ def main() -> int:
             f"+PASS_PC={args.pass_pc:04X}",
             f"+CYCLES={args.cycles}",
             f"+LOOP_HOLD={args.loop_hold}",
+            f"+RESTORE_FFFE={orig_fffe:02X}",
             "+TEST_NAME=klaus_functional",
         ]
         if args.fail_pc is not None:
@@ -124,11 +134,20 @@ def main() -> int:
         if args.dump:
             cmd.append("+DUMP")
 
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-        output = result.stdout + result.stderr
-        print(output, end="")
-
-        return 0 if "[PASS]" in output else 1
+        timeout_sec = None if args.timeout_sec <= 0 else args.timeout_sec
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec)
+            output = result.stdout + result.stderr
+            print(output, end="")
+            return 0 if "[PASS]" in output else 1
+        except subprocess.TimeoutExpired as exc:
+            if exc.stdout:
+                print(exc.stdout, end="")
+            if exc.stderr:
+                print(exc.stderr, end="")
+            timeout_msg = args.timeout_sec if args.timeout_sec > 0 else "disabled"
+            print(f"[FAIL] klaus_functional: host timeout after {timeout_msg} seconds")
+            return 1
 
 
 if __name__ == "__main__":

@@ -40,12 +40,33 @@ def write_hex(path: Path, blocks: list[MemBlock]) -> None:
 
     Each block is written as an @ADDR header followed by one byte per line.
     Bytes that cross 0xFFFF are placed at the wrapped address (0x0000+).
+
+    Legacy test definitions place code at 0xFFFC.  The CPU now uses a vector-read
+    reset: it reads the 16-bit little-endian address at 0xFFFC/0xFFFD and jumps
+    there.  To bridge the old and new models, code placed at 0xFFFC is relocated
+    to 0x8000, and the reset vector at 0xFFFC/0xFFFD is set to point there.
+    All other blocks are placed as-is.
     """
+    LEGACY_ENTRY   = 0xFFFC
+    RELOCATED_ENTRY = 0x8000
+    RESET_VEC_LO   = 0xFFFC
+    RESET_VEC_HI   = 0xFFFD
+
     assignments: dict[int, int] = {}
+    entry_addr = RELOCATED_ENTRY  # default relocation
+
     for block in blocks:
+        base = block.start & 0xFFFF
+        dest = RELOCATED_ENTRY if base == LEGACY_ENTRY else base
+        if base == LEGACY_ENTRY:
+            entry_addr = RELOCATED_ENTRY
         for offset, byte in enumerate(block.data):
-            addr = (block.start + offset) & 0xFFFF
+            addr = (dest + offset) & 0xFFFF
             assignments[addr] = byte
+
+    # Inject reset vector (little-endian) pointing to the entry
+    assignments[RESET_VEC_LO] = entry_addr & 0xFF
+    assignments[RESET_VEC_HI] = (entry_addr >> 8) & 0xFF
 
     # Emit in a single contiguous run; use @ADDR markers only where needed
     with path.open("w", encoding="ascii") as fh:

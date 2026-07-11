@@ -25,7 +25,7 @@ class coprocessor_0_sequence_item extends uvm_sequence_item;
     rand logic          cp0_we;
     rand logic [O-1:0]  cp0_addr;
     rand logic [D-1:0]  cp0_wdata;
-    rand logic [  1:0]  cp0_tlbop;
+    rand logic [  2:0]  cp0_tlbop;
 
     //-------------------------------------------------------------------------
     // Output Fields (captured from DUT)
@@ -61,7 +61,7 @@ class coprocessor_0_sequence_item extends uvm_sequence_item;
     constraint c_valid_op {
         soft cp0_en    == 1'b0;
         soft cp0_we    == 1'b0;
-        soft cp0_tlbop == 2'b00;
+        soft cp0_tlbop == 3'b000;
     }
 
     //-------------------------------------------------------------------------
@@ -75,7 +75,7 @@ class coprocessor_0_sequence_item extends uvm_sequence_item;
     string s;
     begin
         s = $sformatf(
-            "cp0_en=%0b cp0_we=%0b cp0_addr=%02Xh cp0_wdata=%08Xh cp0_tlbop=%02b | cp0_rdata=%08Xh cp0_ready=%0b cp0_usable=%0b tlb_we=%0b tlb_index=%02Xh tlb_entry_hi=%08Xh tlb_entry_lo=%08Xh tlb_asid=%02Xh",
+            "cp0_en=%0b cp0_we=%0b cp0_addr=%02Xh cp0_wdata=%08Xh cp0_tlbop=%03b | cp0_rdata=%08Xh cp0_ready=%0b cp0_usable=%0b tlb_we=%0b tlb_index=%02Xh tlb_entry_hi=%08Xh tlb_entry_lo=%08Xh tlb_asid=%02Xh",
             cp0_en, cp0_we, cp0_addr, cp0_wdata, cp0_tlbop,
             cp0_rdata, cp0_ready, cp0_usable, tlb_we, tlb_index,
             tlb_entry_hi, tlb_entry_lo, tlb_asid);

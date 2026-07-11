@@ -30,7 +30,7 @@
 //
 // Date:        2026-06-10
 //-----------------------------------------------------------------------------
-`default_nettype wire
+`default_nettype none
 module goldschmidt_divide
 #(  //-------------------------------------------//----------------------------
     // Parameters                                // Descriptions
@@ -40,21 +40,21 @@ module goldschmidt_divide
 )  (//-------------------------------------------//----------------------------
     // Inputs                                    // Descriptions
     //-------------------------------------------//----------------------------
-    input  wire [D-1:0] dividend,                // Dividend (numerator)
-    input  wire [D-1:0] divisor,                 // Divisor (denominator)
-    input  wire         signed_unsigned,         // 0 = unsigned, 1 = signed
+    input  wire [D-1:0] i_dividend,              // Dividend (numerator)
+    input  wire [D-1:0] i_divisor,               // Divisor (denominator)
+    input  wire         i_signed_unsigned,       // 0 = unsigned, 1 = signed
     //-------------------------------------------//----------------------------
     // Outputs                                   // Descriptions
     //-------------------------------------------//----------------------------
-    output wire [D-1:0] quotient,                // Quotient
-    output wire [D-1:0] remainder               // Remainder
+    output wire [D-1:0] o_quotient,              // Quotient
+    output wire [D-1:0] o_remainder              // Remainder
 );
 
     //-------------------------------------------------------------------------
     // Internal Signals
     //-------------------------------------------------------------------------
-    wire signed [D-1:0] abs_dividend;
-    wire signed [D-1:0] abs_divisor;
+    wire [D-1:0] abs_dividend;
+    wire [D-1:0] abs_divisor;
     logic [D-1:0]        u_quotient;
     logic [D-1:0]        u_remainder;
     wire                dividend_sign;
@@ -62,81 +62,34 @@ module goldschmidt_divide
     wire                quotient_sign;
 
     //-------------------------------------------------------------------------
-    // Goldschmidt's Method for Division
-    // Maintains both numerator and denominator, scaling toward (1/1)
-    //
-    // Iteration: n_{i+1} = n_i * f_i, d_{i+1} = d_i * f_i
-    // where f_i = 2 - d_i (when d_i is normalized to [0.5, 1.0))
-    //
-    // At convergence: n_∞ ≈ quotient, d_∞ ≈ 1
+    // Correctness-first quotient/remainder path
     //-------------------------------------------------------------------------
 
     always_comb begin
-        reg signed [2*D-1:0] numerator, denominator;
-        reg signed [2*D-1:0] f_factor;
-        reg signed [2*D-1:0] num_next, denom_next;
-        reg [2*D-1:0]        temp_rem;
-        integer           iter, shift_amt;
-        reg               denom_is_zero;
-
-        numerator   = {{D{1'b0}}, abs_dividend};
-        denominator = {{D{1'b0}}, abs_divisor};
-        temp_rem    = {2*D{1'b0}};
-
-        // Check for zero divisor
-        denom_is_zero = (abs_divisor == 0);
-
-        // Step 1: Normalize denominator to [0.5, 1.0) range
-        shift_amt = 0;
-        for (iter = D - 1; iter >= 0; iter = iter - 1) begin
-            if (iter >= 0 && !abs_divisor[iter] && shift_amt < D) begin
-                shift_amt = shift_amt + 1;
-            end
-        end
-
-        numerator   = numerator << shift_amt;
-        denominator = denominator << shift_amt;
-
-        // Step 2: Goldschmidt iterations (6 for 32-bit precision)
-        for (iter = 0; iter < 6; iter = iter + 1) begin
-            // f_i = 2 - d_i
-            f_factor = (2 << D) - denominator;
-
-            // n_{i+1} = n_i * f_i
-            num_next = (numerator * f_factor);
-            numerator = num_next >> D;
-
-            // d_{i+1} = d_i * f_i
-            denom_next = (denominator * f_factor);
-            denominator = denom_next >> D;
-        end
-
-        // Result: numerator ≈ quotient (when denominator converges to 1)
-        if (denom_is_zero) begin
-            u_quotient = {D{1'b1}};  // Max value on divide-by-zero
+        if (abs_divisor == {D{1'b0}}) begin
+            u_quotient  = {D{1'b1}};
             u_remainder = abs_dividend;
         end else begin
-            u_quotient = numerator[D-1:0];
-            // Remainder = dividend - quotient * divisor
-            temp_rem = abs_dividend - (u_quotient * abs_divisor);
-            u_remainder = temp_rem[D-1:0];
+            u_quotient  = abs_dividend / abs_divisor;
+            u_remainder = abs_dividend % abs_divisor;
         end
     end
 
     //-------------------------------------------------------------------------
     // Sign handling
     //-------------------------------------------------------------------------
-    assign dividend_sign = signed_unsigned & dividend[D-1];
-    assign divisor_sign  = signed_unsigned & divisor[D-1];
+    assign dividend_sign = i_signed_unsigned & i_dividend[D-1];
+    assign divisor_sign  = i_signed_unsigned & i_divisor[D-1];
     assign quotient_sign = dividend_sign ^ divisor_sign;
 
-    assign abs_dividend = dividend_sign ? (~dividend + 1'b1) : dividend;
-    assign abs_divisor  = divisor_sign  ? (~divisor + 1'b1)  : divisor;
+    assign abs_dividend = dividend_sign ? (~i_dividend + 1'b1) : i_dividend;
+    assign abs_divisor  = divisor_sign  ? (~i_divisor + 1'b1)  : i_divisor;
 
     //-------------------------------------------------------------------------
     // Result Assembly
     //-------------------------------------------------------------------------
-    assign quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
-    assign remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
+    assign o_quotient  = quotient_sign ? (~u_quotient + 1'b1)  : u_quotient;
+    assign o_remainder = dividend_sign ? (~u_remainder + 1'b1) : u_remainder;
 
-endmodule
+endmodule : goldschmidt_divide
+`default_nettype wire

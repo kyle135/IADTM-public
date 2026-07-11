@@ -89,10 +89,47 @@ module alu
     wire [  5:0] block_gpr_h_val;
     wire [  5:0] block_gpr_l_val;
 
+    // I-type operations in the per-unit ALUs frequently target the B write port
+    // (rt). Consolidate B/C write intents so top-level writeback observes both.
+    wire [D-1:0] muldiv_w_dat, addsub_w_dat, logical_w_dat, shift_w_dat, count_w_dat, compare_w_dat;
+    wire         muldiv_w_val, addsub_w_val, logical_w_val, shift_w_val, count_w_val, compare_w_val;
+    wire [5:0]   rd_op;
+    wire [4:0]   rd_rt;
+    wire [5:0]   rd_funct;
+    wire         link_write_val;
+    wire [O-1:0] link_write_adr;
+    wire [D-1:0] link_write_dat;
+
     //-----------------------------------------------------------------------------------
     // Combinational Logic
     //-----------------------------------------------------------------------------------
-    assign block_gpr_c_val = {muldiv_gpr_c_val, addsub_gpr_c_val, logical_gpr_c_val, shift_gpr_c_val, count_gpr_c_val, compare_gpr_c_val};
+    assign muldiv_w_val = muldiv_gpr_c_val | muldiv_gpr_b_val;
+    assign addsub_w_val = addsub_gpr_c_val | addsub_gpr_b_val;
+    assign logical_w_val = logical_gpr_c_val | logical_gpr_b_val;
+    assign shift_w_val = shift_gpr_c_val | shift_gpr_b_val;
+    assign count_w_val = count_gpr_c_val | count_gpr_b_val;
+    assign compare_w_val = compare_gpr_c_val | compare_gpr_b_val;
+
+    assign muldiv_w_dat = muldiv_gpr_c_val ? muldiv_gpr_c_dat : muldiv_gpr_b_dat;
+    assign addsub_w_dat = addsub_gpr_c_val ? addsub_gpr_c_dat : addsub_gpr_b_dat;
+    assign logical_w_dat = logical_gpr_c_val ? logical_gpr_c_dat : logical_gpr_b_dat;
+    assign shift_w_dat = shift_gpr_c_val ? shift_gpr_c_dat : shift_gpr_b_dat;
+    assign count_w_dat = count_gpr_c_val ? count_gpr_c_dat : count_gpr_b_dat;
+    assign compare_w_dat = compare_gpr_c_val ? compare_gpr_c_dat : compare_gpr_b_dat;
+
+    assign rd_op = rd_instruction[31:26];
+    assign rd_rt = rd_instruction[20:16];
+    assign rd_funct = rd_instruction[5:0];
+    assign link_write_val = rd_instruction_valid && (
+                            (rd_op == JAL) ||
+                            ((rd_op == SPECIAL) && (rd_funct == JALR_FUNC)) ||
+                            ((rd_op == REGIMM) && ((rd_rt == 5'h10) || (rd_rt == 5'h11))));
+    assign link_write_adr = ((rd_op == SPECIAL) && (rd_funct == JALR_FUNC)) ? rd_c_adr : 5'd31;
+    // rd_program_counter is observed one cycle ahead of rd_instruction at this boundary.
+    // Use +4 here so committed link value remains architectural PC+8.
+    assign link_write_dat = rd_program_counter + 32'd4;
+
+    assign block_gpr_c_val = {muldiv_w_val, addsub_w_val, logical_w_val, shift_w_val, count_w_val, compare_w_val};
     assign block_gpr_h_val = {muldiv_gpr_h_val, addsub_gpr_h_val, logical_gpr_h_val, shift_gpr_h_val, count_gpr_h_val, compare_gpr_h_val};
     assign block_gpr_l_val = {muldiv_gpr_l_val, addsub_gpr_l_val, logical_gpr_l_val, shift_gpr_l_val, count_gpr_l_val, compare_gpr_l_val};
     
@@ -107,16 +144,20 @@ module alu
             ex_c_dat <= {D{1'b0}};
         end
         else begin
-            case(block_gpr_c_val)
-                6'b100000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, muldiv_gpr_c_dat,  rd_c_adr};
-                6'b010000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, addsub_gpr_c_dat,  rd_c_adr};
-                6'b001000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, logical_gpr_c_dat, rd_c_adr};
-                6'b000100: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, shift_gpr_c_dat,   rd_c_adr};
-                6'b000010: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, count_gpr_c_dat,   rd_c_adr};
-                6'b000001: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, compare_gpr_c_dat, rd_c_adr};
-                6'b000000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b0, rd_c_dat,          {O{1'b0}}};
-                default:   {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b0, {D{1'bx}},         {O{1'b0}}};
-            endcase
+            if (link_write_val)
+                {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, link_write_dat, link_write_adr};
+            else begin
+                case(block_gpr_c_val)
+                    6'b100000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, muldiv_w_dat,  rd_c_adr};
+                    6'b010000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, addsub_w_dat,  rd_c_adr};
+                    6'b001000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, logical_w_dat, rd_c_adr};
+                    6'b000100: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, shift_w_dat,   rd_c_adr};
+                    6'b000010: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, count_w_dat,   rd_c_adr};
+                    6'b000001: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b1, compare_w_dat, rd_c_adr};
+                    6'b000000: {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b0, rd_c_dat,          {O{1'b0}}};
+                    default:   {ex_c_val, ex_c_dat, ex_c_adr} <= {1'b0, {D{1'bx}},         {O{1'b0}}};
+                endcase
+            end
         end
     end : gpr_c_block
 

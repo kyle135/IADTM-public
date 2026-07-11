@@ -22,6 +22,7 @@ class mips32_1_monitor extends uvm_monitor;
     mips32_1_config                                  mips_cfg;
     uvm_analysis_port #(mips32_1_sequence_item)       drv_ap;     // Input transactions (to Predictor)
     uvm_analysis_port #(mips32_1_sequence_item)       mon_ap;     // Output transactions (to ScoreBoard)
+    uvm_analysis_port #(mips32_1_sequence_item)       wb_ap;      // WB retire events (to ScoreBoard)
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -30,6 +31,7 @@ class mips32_1_monitor extends uvm_monitor;
         super.new(name, parent);
         mon_ap = new("mon_ap", this);
         drv_ap = new("drv_ap", this);
+        wb_ap  = new("wb_ap",  this);
     endfunction : new
 
     function void build_phase(uvm_phase phase);
@@ -43,8 +45,6 @@ class mips32_1_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(mips_intf.i_rstn === 1'b1);
-        @(posedge mips_intf.i_clk);
         fork
             monitor_imem_bus();
             monitor_dmem_bus();
@@ -56,20 +56,95 @@ class mips32_1_monitor extends uvm_monitor;
     //-------------------------------------------------------------------------
     virtual task monitor_imem_bus();
     mips32_1_sequence_item item;
+    logic pending_valid;
+    logic pending_i_HSEL;
+    logic pending_i_HWRITE;
+    logic [1:0] pending_i_HTRANS;
+    logic [A-1:0] pending_i_HADDR;
+    logic [D-1:0] pending_i_HWDATA;
+    logic prev_wb_valid;
+    logic [4:0] prev_wb_adr;
+    logic [D-1:0] prev_wb_dat;
+    int unsigned wb_retire_counter;
+    mips32_1_sequence_item wb_item;
     begin
+        pending_valid = 1'b0;
+        prev_wb_valid = 1'b0;
+        prev_wb_adr   = '0;
+        prev_wb_dat   = '0;
+        wb_retire_counter = 0;
+
         forever begin
             @(posedge mips_intf.i_clk);
-            #1ns;
-            // Capture when instruction bus is active
-            if (mips_intf.i_HSEL === 1'b1 && mips_intf.i_HTRANS[1] === 1'b1) begin
+
+            if (mips_intf.i_rstn !== 1'b1) begin
+                pending_valid = 1'b0;
+                prev_wb_valid = 1'b0;
+                continue;
+            end
+
+            // Emit response for the previously accepted fetch request.
+            if (pending_valid && mips_intf.i_HREADY === 1'b1) begin
                 item = mips32_1_sequence_item::type_id::create("imem_item");
-                item.i_HSEL   = mips_intf.i_HSEL;
-                item.i_HWRITE = mips_intf.i_HWRITE;
-                item.i_HTRANS = mips_intf.i_HTRANS;
-                item.i_HADDR  = mips_intf.i_HADDR;
-                item.i_HWDATA = mips_intf.i_HWDATA;
+                item.i_HSEL   = pending_i_HSEL;
+                item.i_HWRITE = pending_i_HWRITE;
+                item.i_HTRANS = pending_i_HTRANS;
+                item.i_HADDR  = pending_i_HADDR;
+                item.i_HWDATA = pending_i_HWDATA;
                 item.i_HRDATA = mips_intf.i_HRDATA;
+                item.wb_c_adr = mips_intf.wb_c_adr;
+                item.wb_c_dat = mips_intf.wb_c_dat;
+                item.wb_c_val = mips_intf.wb_c_val;
+                item.wb_retire_id = '0;
+                item.wb_retire_valid = 1'b0;
+
+                // Some DUT implementations keep wb_c_val asserted across
+                // multiple cycles for a single retirement. Collapse repeated
+                // identical samples so downstream compare logic sees one event.
+                if (item.wb_c_val && item.wb_c_adr != 5'd0) begin
+                    if (prev_wb_valid &&
+                        item.wb_c_adr == prev_wb_adr &&
+                        item.wb_c_dat == prev_wb_dat)
+                        item.wb_c_val = 1'b0;
+                    else begin
+                        wb_retire_counter++;
+                        prev_wb_valid = 1'b1;
+                        prev_wb_adr   = item.wb_c_adr;
+                        prev_wb_dat   = item.wb_c_dat;
+                        item.wb_retire_id = wb_retire_counter;
+                        item.wb_retire_valid = 1'b1;
+                    end
+                end else begin
+                    prev_wb_valid = 1'b0;
+                end
+
                 drv_ap.write(item);
+
+                // Publish explicit WB retire events on a dedicated channel.
+                if (item.wb_c_val && item.wb_c_adr != 5'd0) begin
+                    wb_item = mips32_1_sequence_item::type_id::create("wb_item");
+                    wb_item.wb_c_val = 1'b1;
+                    wb_item.wb_c_adr = item.wb_c_adr;
+                    wb_item.wb_c_dat = item.wb_c_dat;
+                    wb_item.wb_retire_id = item.wb_retire_id;
+                    wb_item.wb_retire_valid = item.wb_retire_valid;
+                    wb_item.i_HADDR  = item.i_HADDR;
+                    wb_item.i_HRDATA = item.i_HRDATA;
+                    wb_ap.write(wb_item);
+                end
+            end
+
+            #2ns;
+            // Latch next accepted fetch request for response matching.
+            pending_valid = (mips_intf.i_HSEL === 1'b1 &&
+                             mips_intf.i_HTRANS[1] === 1'b1 &&
+                             mips_intf.i_HREADY === 1'b1);
+            if (pending_valid) begin
+                pending_i_HSEL   = mips_intf.i_HSEL;
+                pending_i_HWRITE = mips_intf.i_HWRITE;
+                pending_i_HTRANS = mips_intf.i_HTRANS;
+                pending_i_HADDR  = mips_intf.i_HADDR;
+                pending_i_HWDATA = mips_intf.i_HWDATA;
             end
         end
     end
@@ -83,9 +158,14 @@ class mips32_1_monitor extends uvm_monitor;
     begin
         forever begin
             @(posedge mips_intf.i_clk);
-            #1ns;
+
+            if (mips_intf.i_rstn !== 1'b1)
+                continue;
+
+            #2ns;
             // Capture when data bus is active
-            if (mips_intf.d_HSEL === 1'b1 && mips_intf.d_HTRANS[1] === 1'b1) begin
+            if (mips_intf.d_HSEL === 1'b1 && mips_intf.d_HTRANS[1] === 1'b1 &&
+                mips_intf.d_HREADY === 1'b1) begin
                 item = mips32_1_sequence_item::type_id::create("dmem_item");
                 item.d_HSEL   = mips_intf.d_HSEL;
                 item.d_HWRITE = mips_intf.d_HWRITE;

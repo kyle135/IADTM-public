@@ -268,6 +268,7 @@ OPENSTA := $(firstword $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/sta) $
 _ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
 ORFS_RUNTIME_LIB_DIRS := $(strip \
 	$(wildcard $(ORFS_ROOT)/dependencies/lib64) \
+	$(wildcard $(ORFS_ROOT)/dependencies/lib) \
 	$(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/lib))
 ORFS_RUNTIME_ENV = LD_LIBRARY_PATH=$(subst $(space),:,$(strip $(ORFS_RUNTIME_LIB_DIRS))):$$LD_LIBRARY_PATH
 ifneq ($(_ORFS_YOSYS),)
@@ -275,6 +276,7 @@ export YOSYS := $(_ORFS_YOSYS)
 else
 export YOSYS := $(shell which yosys 2>/dev/null)
 endif
+export KLAYOUT := $(shell which klayout 2>/dev/null)
 
 #----------------------------------------------------------------------------------------
 # Source Files
@@ -308,9 +310,8 @@ C_FILES           ?= $(ALL_C_FILES)
         display_design_information open_waveforms \
         iverilog_compile_for_simulation iverilog_command_line_simulation \
 	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
-		verilator_uvm_smoke sta sta_openroad sta_opensta \
-		sta_openroad_fresh sta_opensta_fresh \
-        orfs_synth \
+		verilator_uvm_smoke \
+		orfs_synth orfs_pnr orfs_sta orfs_sta_fresh orfs_gds orfs_layout \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
 #----------------------------------------------------------------------------------------
@@ -863,28 +864,29 @@ synthesize_design:
 
 orfs_synth: .orfs.synth.timestamp
 
-sta: sta_opensta
+# ORFS timing behavior:
+# - orfs_sta reuses an existing <top>_orfs_netlist.v after PNR.
+# - orfs_sta_fresh forces a fresh ORFS synthesis first.
 
-# STA behavior:
-# - sta_openroad / sta_opensta reuse an existing <top>_orfs_netlist.v.
-# - sta_openroad_fresh / sta_opensta_fresh force a fresh ORFS synthesis first.
+orfs_sta_fresh: orfs_synth
+	@$(MAKE) orfs_sta
 
-sta_openroad_fresh: orfs_synth
-	@$(MAKE) sta_openroad
+orfs_sta: orfs_pnr
+	@$(MAKE) .sta.run STA_MODE=orfs_sta
 
-sta_openroad:
+.sta.run:
 	@if [ -z "$(OPENSTA)" ]; then \
-		echo "[sta_openroad] ERROR: sta binary not found under $(ORFS_ROOT) or in PATH" 1>&2; \
+		echo "[$(STA_MODE)] ERROR: sta binary not found under $(ORFS_ROOT) or in PATH" 1>&2; \
 		exit 1; \
 	fi
 	@set -e; \
 	for top in $(ORFS_TOP); do \
 		netlist="$${top}_orfs_netlist.v"; \
 		sdc_file="$${top}_sta.sdc"; \
-		tcl_file="$${top}_sta_openroad.tcl"; \
-		log_file="$${top}_sta_openroad.log"; \
+		tcl_file="$${top}_$(STA_MODE).tcl"; \
+		log_file="$${top}_$(STA_MODE).log"; \
 		if [ ! -f "$$netlist" ]; then \
-			echo "[sta_openroad] ERROR: synth netlist $$netlist not found. Run make orfs_synth first." 1>&2; \
+			echo "[$(STA_MODE)] ERROR: synth netlist $$netlist not found. Run make orfs_synth first." 1>&2; \
 			exit 1; \
 		fi; \
 		if [ -n "$(STA_SDC)" ]; then \
@@ -912,59 +914,162 @@ sta_openroad:
 			'report_checks -path_delay max -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
 			'report_checks -path_delay min -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
 			'exit' > "$$tcl_file"; \
-		echo "[sta_openroad] TOP = $$top"; \
-		echo "[sta_openroad] SDC = $$sta_sdc"; \
-		echo "[sta_openroad] ENGINE = $(OPENSTA)"; \
+		echo "[$(STA_MODE)] TOP = $$top"; \
+		echo "[$(STA_MODE)] SDC = $$sta_sdc"; \
+		echo "[$(STA_MODE)] ENGINE = $(OPENSTA)"; \
 		$(ORFS_RUNTIME_ENV) $(OPENSTA) -exit "$$tcl_file" | tee "$$log_file"; \
 	done
 
-sta_opensta:
-	@if [ -z "$(OPENSTA)" ]; then \
-		echo "[sta_opensta] ERROR: sta binary not found in PATH" 1>&2; \
+#----------------------------------------------------------------------------------------
+# OpenROAD place-and-route (layout)
+#----------------------------------------------------------------------------------------
+# Optional unit-specific TCL hook:
+# - If <top>_pnr.tcl exists in the unit directory, run it directly.
+# - Otherwise use the generic flow below and emit <top>_placed.def.
+
+ORFS_TLEF      ?= $(firstword $(wildcard $(ORFS_PLATFORM_DIR)/lef/*.tlef))
+ORFS_LEF       ?= $(firstword $(wildcard $(ORFS_PLATFORM_DIR)/lef/*merged*.lef) $(wildcard $(ORFS_PLATFORM_DIR)/lef/*.lef))
+ORFS_GDS_MERGE ?= $(firstword $(wildcard $(ORFS_PLATFORM_DIR)/gds/*.gds))
+ORFS_PNR_SITE  ?= unithd
+ORFS_PNR_DIE_LX  ?= 0.0
+ORFS_PNR_DIE_LY  ?= 0.0
+ORFS_PNR_DIE_UX  ?= 200.0
+ORFS_PNR_DIE_UY  ?= 200.0
+ORFS_PNR_CORE_LX ?= 10.0
+ORFS_PNR_CORE_LY ?= 10.0
+ORFS_PNR_CORE_UX ?= 190.0
+ORFS_PNR_CORE_UY ?= 190.0
+ORFS_PNR_DENSITY ?= 0.60
+ORFS_PNR_SIGNAL_LAYERS ?= met1 met2 met3 met4
+ORFS_PNR_CLOCK_LAYERS  ?= met3 met4
+
+.orfs.pnr.timestamp: orfs_synth
+	@if [ -z "$(OPENROAD)" ] || [ ! -x "$(OPENROAD)" ]; then \
+		echo "[orfs_pnr] ERROR: openroad binary not found at $(OPENROAD)" 1>&2; \
+		exit 1; \
+	fi
+	@if [ -z "$(ORFS_TLEF)" ] || [ -z "$(ORFS_LEF)" ]; then \
+		echo "[orfs_pnr] ERROR: missing LEF files under $(ORFS_PLATFORM_DIR)/lef" 1>&2; \
 		exit 1; \
 	fi
 	@set -e; \
 	for top in $(ORFS_TOP); do \
 		netlist="$${top}_orfs_netlist.v"; \
-		sdc_file="$${top}_sta.sdc"; \
-		tcl_file="$${top}_sta_opensta.tcl"; \
-		log_file="$${top}_sta_opensta.log"; \
+		pnr_tcl="$${top}_orfs_pnr.tcl"; \
+		custom_tcl="$${top}_pnr.tcl"; \
 		if [ ! -f "$$netlist" ]; then \
-			echo "[sta_opensta] ERROR: synth netlist $$netlist not found. Run make orfs_synth first." 1>&2; \
+			echo "[orfs_pnr] ERROR: missing $$netlist (run make orfs_synth)" 1>&2; \
 			exit 1; \
 		fi; \
-		if [ -n "$(STA_SDC)" ]; then \
-			sta_sdc="$(STA_SDC)"; \
+		if [ -f "$$custom_tcl" ]; then \
+			echo "[orfs_pnr] TOP=$$top using custom $$custom_tcl"; \
+			$(ORFS_RUNTIME_ENV) $(OPENROAD) < "$$custom_tcl" > "$${top}_pnr.log" 2>&1; \
 		else \
+			echo "[orfs_pnr] TOP=$$top using generic PNR flow"; \
 			printf '%s\n' \
-				'set clk_port [get_ports -quiet $(STA_CLOCK_PORT)]' \
-				'if {[llength $$clk_port] > 0} {' \
-				'  create_clock -name core_clk -period $(STA_CLOCK_PERIOD) $$clk_port' \
-				'} else {' \
-				'  create_clock -name virtual_clk -period $(STA_CLOCK_PERIOD)' \
-				'  set_input_delay 0 -clock virtual_clk [all_inputs]' \
-				'  set_output_delay 0 -clock virtual_clk [all_outputs]' \
-				'}' > "$$sdc_file"; \
-			sta_sdc="$$sdc_file"; \
+				"read_lef $(ORFS_TLEF)" \
+				"read_lef $(ORFS_LEF)" \
+				"read_liberty $(ORFS_LIBERTY)" \
+				"read_verilog $$netlist" \
+				"link_design $$top" \
+				"set clk_port [get_ports -quiet $(STA_CLOCK_PORT)]" \
+				"if {[llength \$$clk_port] > 0} { create_clock -name core_clk -period $(STA_CLOCK_PERIOD) \$$clk_port }" \
+				"initialize_floorplan -site $(ORFS_PNR_SITE) -die_area \"$(ORFS_PNR_DIE_LX) $(ORFS_PNR_DIE_LY) $(ORFS_PNR_DIE_UX) $(ORFS_PNR_DIE_UY)\" -core_area \"$(ORFS_PNR_CORE_LX) $(ORFS_PNR_CORE_LY) $(ORFS_PNR_CORE_UX) $(ORFS_PNR_CORE_UY)\"" \
+				"make_tracks" \
+				"place_pins -hor_layers met3 -ver_layers met2" \
+				"global_placement -density $(ORFS_PNR_DENSITY)" \
+				"detailed_placement" \
+				"set_routing_layers -signal met1-met4 -clock met3-met4" \
+				"global_route -guide_file $${top}_route.guide" \
+				"detailed_route -output_drc $${top}_drc.rpt -verbose 0" \
+				"write_def $${top}_placed.def" \
+				"exit" > "$$pnr_tcl"; \
+			$(ORFS_RUNTIME_ENV) $(OPENROAD) < "$$pnr_tcl" > "$${top}_pnr.log" 2>&1; \
 		fi; \
-		printf '%s\n' \
-			'read_liberty $(ORFS_LIBERTY)' \
-			"read_verilog $$netlist" \
-			"link_design $$top" \
-			"read_sdc $$sta_sdc" \
-			'report_worst_slack -max' \
-			'report_worst_slack -min' \
-			'report_tns' \
-			'report_checks -path_delay max -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
-			'report_checks -path_delay min -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
-			'exit' > "$$tcl_file"; \
-		echo "[sta_opensta] TOP = $$top"; \
-		echo "[sta_opensta] SDC = $$sta_sdc"; \
-		$(ORFS_RUNTIME_ENV) $(OPENSTA) -exit "$$tcl_file" | tee "$$log_file"; \
+		if [ -f "$${top}_pnr.def" ] && [ ! -f "$${top}_placed.def" ]; then \
+			cp -f "$${top}_pnr.def" "$${top}_placed.def"; \
+		fi; \
+		if [ -f "$${top}_pnr.gds" ] && [ ! -f "$${top}_placed.gds" ]; then \
+			cp -f "$${top}_pnr.gds" "$${top}_placed.gds"; \
+		fi; \
+		if [ ! -f "$${top}_placed.def" ]; then \
+			echo "[orfs_pnr] ERROR: expected $${top}_placed.def was not generated" 1>&2; \
+			exit 1; \
+		fi; \
+		echo "[orfs_pnr] TOP=$$top done: $${top}_placed.def"; \
 	done
+	@touch $@
 
-sta_opensta_fresh: orfs_synth
-	@$(MAKE) sta_opensta
+orfs_pnr: .orfs.pnr.timestamp
+orfs_layout:
+	@$(MAKE) orfs_sta_fresh
+	@$(MAKE) orfs_gds
+
+# ──────────────────────────────────────────────────────────────────────────────
+# GDS generation + KLayout viewer
+# Produces <top>_placed.gds from <top>_placed.def using the ORFS def2stream.py
+# script and the platform standard-cell GDS (merged in automatically).
+#
+# Targets:
+#   orfs_gds        - convert placed DEF → GDS  (requires placed DEF to exist)
+#   klayout_view    - open latest GDS in KLayout with platform layer properties
+# ──────────────────────────────────────────────────────────────────────────────
+ORFS_DEF2STREAM   ?= $(ORFS_ROOT)/flow/util/def2stream.py
+ORFS_STD_GDS      ?= $(ORFS_PLATFORM_DIR)/gds/$(notdir $(ORFS_PLATFORM_DIR))_fd_sc_hd.gds
+ORFS_LYP          ?= $(ORFS_PLATFORM_DIR)/$(ORFS_PLATFORM).lyp
+
+orfs_gds: orfs_sta
+	$(foreach top,$(or $(ORFS_TOP),$(TOP_NAME)),\
+	  $(if $(wildcard $(top)_placed.def),,\
+	    $(error [orfs_gds] $(top)_placed.def not found - run make orfs_pnr first))\
+	  $(if $(KLAYOUT),,$(error [orfs_gds] klayout not found in PATH))\
+	  $(if $(wildcard $(ORFS_DEF2STREAM)),,$(error [orfs_gds] def2stream.py not found at $(ORFS_DEF2STREAM)))\
+	  @echo "[orfs_gds] Converting $(top)_placed.def → $(top)_placed.gds ..."; \
+	  $(KLAYOUT) -zz \
+	    -rd design_name=$(top) \
+	    -rd in_def=$(top)_placed.def \
+	    -rd in_files="$(firstword $(wildcard $(ORFS_PLATFORM_DIR)/gds/*.gds))" \
+	    -rd layer_map="" \
+	    -rd config_file="" \
+	    -rd seal_file="" \
+	    -rd out_file=$(top)_placed.gds \
+	    -rd tech_file=$(ORFS_PLATFORM_DIR)/$(ORFS_PLATFORM).lyt \
+	    -rm $(ORFS_DEF2STREAM) 2>&1 | grep -v "^$$"; \
+	  echo "[orfs_gds] Written: $(top)_placed.gds"; \
+	)
+
+klayout_view:
+	$(foreach top,$(or $(ORFS_TOP),$(TOP_NAME)),\
+	  $(if $(KLAYOUT),,$(error [klayout_view] klayout not found in PATH))\
+	  $(if $(wildcard $(top)_placed.gds),,$(error [klayout_view] $(top)_placed.gds not found - run make orfs_gds first))\
+	  @echo "[klayout_view] Opening $(top)_placed.gds ..."; \
+	  $(KLAYOUT) -l $(ORFS_LYP) $(top)_placed.gds & \
+	)
+
+# orfs_archive ─────────────────────────────────────────────────────────────────
+# Snapshot the full ORFS install as a compressed tar on the NAS.
+# Uses zstd multi-threaded compression (~5 min for a 13 GB install).
+# Archive is written to ORFS_ARCHIVE_DIR (default /NAS/tools/archives).
+ORFS_ARCHIVE_DIR  ?= /NAS/tools/archives
+ORFS_ARCHIVE_FILE  = $(ORFS_ARCHIVE_DIR)/openroad_$(shell \
+                       LD_LIBRARY_PATH=$(ORFS_ROOT)/dependencies/lib:$(ORFS_ROOT)/tools/install/OpenROAD/lib \
+                       $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad -exit \
+                       < /dev/null 2>/dev/null \
+                       | grep "^OpenROAD" | awk '{print $$2}' | tr -d ' \\n' \
+                     )_$(shell date +%Y%m%d).tar.gz
+
+orfs_archive:
+	@echo "[orfs_archive] Using gzip compression..."
+	@mkdir -p $(ORFS_ARCHIVE_DIR)
+	@echo "[orfs_archive] Archiving $(ORFS_ROOT) ..."
+	@echo "[orfs_archive] Output:   $(ORFS_ARCHIVE_FILE)"
+	@echo "[orfs_archive] Size:     ~13 GB uncompressed; expect ~5 min"
+	@tar -C $(dir $(ORFS_ROOT)) \
+	     -z \
+	     -cf $(ORFS_ARCHIVE_FILE) \
+	     $(notdir $(ORFS_ROOT))
+	@ls -lh $(ORFS_ARCHIVE_FILE)
+	@echo "[orfs_archive] Done."
 
 #----------------------------------------------------------------------------------------
 # Register-map / memory-map generation (PeakRDL)

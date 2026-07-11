@@ -13,10 +13,10 @@
 //
 //   Two clocking blocks are provided:
 //
-//     driver_cb  — used by the UVM driver to drive stimulus synchronously.
-//                  Inputs to the DUT are driven at the clock edge (#0 skew).
-//                  Outputs from the DUT are sampled one step before the edge
-//                  (#1step) to avoid hold-time races.
+//     driver_cb  — used by active MMU UVM tests for cycle synchronization
+//                  and output sampling. Stimulus is driven through direct
+//                  interface nets to avoid implicit clocking-block drivers in
+//                  passive-observer integrations.
 //
 //     monitor_cb — used by the UVM monitor to observe all activity.
 //                  All signals sampled #1step before the clock edge.
@@ -82,23 +82,29 @@ interface memory_management_unit_if
     logic [  4:0] tlb_index;
     logic [31:0]  tlb_entry_hi;
     logic [31:0]  tlb_entry_lo;
+    logic         tlb_re;
+    logic         tlb_probe;
+    logic [31:0]  tlb_read_entry_hi;
+    logic [31:0]  tlb_read_entry_lo;
+    logic         tlb_probe_hit;
+    logic [  4:0] tlb_probe_index;
 
     //-----------------------------------------------------------------------------------
     // Driver Clocking Block
-    // Drives DUT inputs at the rising edge; samples DUT outputs just before the edge.
-    // The MMU translation is combinational, so outputs settle shortly after inputs
-    // are driven.  #1step sampling avoids races with the clock edge itself.
+    // Samples DUT outputs just before the edge and provides a cycle event for
+    // active MMU standalone tests. DUT inputs are intentionally not declared as
+    // clocking outputs to prevent hidden drivers when this interface is mirrored
+    // passively from a higher-level DUT testbench.
     //-----------------------------------------------------------------------------------
     clocking driver_cb @(posedge i_clk);
-        default input #1step output #0;
-        // Reset (driven by UVM reset_phase in mmu_*_test)
-        output i_rstn;
-        // Stimulus — driven by the UVM driver
-        output vaddr, vaddr_valid, is_store, asid;
-        output tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo;
-        // Response — sampled by the UVM driver after driving inputs
+        default input #1step;
+        // Response — sampled by the UVM driver after driving direct nets
+        input  i_rstn;
+        input  vaddr, vaddr_valid, is_store, asid;
+        input  tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo, tlb_re, tlb_probe;
         input  paddr, paddr_valid;
         input  tlb_miss, tlb_invalid, tlb_modified;
+        input  tlb_read_entry_hi, tlb_read_entry_lo, tlb_probe_hit, tlb_probe_index;
     endclocking
 
     //-----------------------------------------------------------------------------------
@@ -108,9 +114,10 @@ interface memory_management_unit_if
     clocking monitor_cb @(posedge i_clk);
         default input #1step;
         input vaddr, vaddr_valid, is_store, asid;
-        input tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo;
+        input tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo, tlb_re, tlb_probe;
         input paddr, paddr_valid;
         input tlb_miss, tlb_invalid, tlb_modified;
+        input tlb_read_entry_hi, tlb_read_entry_lo, tlb_probe_hit, tlb_probe_index;
     endclocking
 
     //-----------------------------------------------------------------------------------
@@ -124,7 +131,8 @@ interface memory_management_unit_if
         input  i_clk, i_rstn,
         input  vaddr, vaddr_valid, is_store, asid,
         output paddr, paddr_valid, tlb_miss, tlb_invalid, tlb_modified,
-        input  tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo
+        input  tlb_we, tlb_index, tlb_entry_hi, tlb_entry_lo, tlb_re, tlb_probe,
+        output tlb_read_entry_hi, tlb_read_entry_lo, tlb_probe_hit, tlb_probe_index
     );
 
     //-----------------------------------------------------------------------------------

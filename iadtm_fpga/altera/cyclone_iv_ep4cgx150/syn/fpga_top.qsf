@@ -99,6 +99,9 @@ set_global_assignment -name RESERVE_ALL_UNUSED_PINS_NO_OUTPUT_GND "AS INPUT TRI-
 set_location_assignment PIN_B14 -to i_clk_50m
 # 3.3 V CMOS oscillator output
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_clk_50m
+# Current top-level port names
+set_location_assignment PIN_B14 -to I_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_CLK
 
 #==============================================================================
 # USER BUTTONS  (bank 4; active-low, 4.7k pull-up to 3V3 -> pressed = 0)
@@ -109,6 +112,17 @@ set_location_assignment PIN_AD23 -to i_key[0]
 set_location_assignment PIN_AD24 -to i_key[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_key[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_key[1]
+# Current top-level reset and key ports
+set_location_assignment PIN_AD23 -to I_RST_N
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_RST_N
+set_location_assignment PIN_A8 -to I_CKEY[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_CKEY[0]
+set_location_assignment PIN_A7 -to I_CKEY[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_CKEY[1]
+set_location_assignment PIN_A6 -to I_CKEY[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_CKEY[2]
+set_location_assignment PIN_B7 -to I_CKEY[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_CKEY[3]
 # Note: SW3 is the dedicated nCONFIG (reconfigure) button -- not a GPIO.
 
 #==============================================================================
@@ -120,6 +134,11 @@ set_location_assignment PIN_A25 -to o_led[0]
 set_location_assignment PIN_A24 -to o_led[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to o_led[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to o_led[1]
+# Current top-level LED ports
+set_location_assignment PIN_A25 -to O_LEDS[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[0]
+set_location_assignment PIN_A24 -to O_LEDS[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[1]
 # Note: D3 is a hardwired power indicator (no FPGA pin).
 
 #==============================================================================
@@ -217,7 +236,7 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to o_sdram_dqm[1]
 # (optional) SOURCE FILES  -- add your HDL here, e.g.:
 # set_global_assignment -name VERILOG_FILE top.v
 # set_global_assignment -name SYSTEMVERILOG_FILE sdram_ctrl.sv
-# set_global_assignment -name SDC_FILE timing.sdc
+set_global_assignment -name SDC_FILE fpga_top.sdc
 #==============================================================================
 
 
@@ -263,7 +282,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/f
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/add.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/ahb/ahb_arbiter/hdl/ahb_arbiter.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x2/hdl/ahb_decoder.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/ahb_4_to_1_arbiter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/icache_4kb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_add_subtract.sv
@@ -281,6 +301,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/f
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_save_add.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_select_add.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/carry_skip_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/brent_kung_add.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/compare/hdl/behavioral_compare.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/compare/hdl/compare.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv
@@ -289,6 +311,12 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/f
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/count_leading/hdl/count_leading_zeros.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/data_memory/hdl/data_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/digit_recurrence_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/goldschmidt_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/newton_raphson_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/non_restoring_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/radix4_srt_divide.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/divide/hdl/restoring_divide.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_add_subtract.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_compare.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/hdl/fixed_point_count_leading_ones.sv
@@ -301,9 +329,9 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/f
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/instruction_decoder/hdl/instruction_decoder.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x2/hdl/mips32_1x2.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/pcie_bar0_loopback_avst.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x2/hdl/boot_rom_ahb.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom_ahb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/floating_point/add_subtract/hdl/floating_point_add_subtract.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/floating_point/compare/hdl/floating_point_compare.sv
@@ -314,6 +342,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/ahb/ahb_direct_mapped_cache/hdl/ahb_direct_mapped_cache.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/multiply/hdl/multiply.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/multiply/hdl/behavioral_multiply.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/ahb/periph_top/hdl/periph_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/program_counter/hdl/program_counter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/fixed_point/add/hdl/reduced_full_add.sv
@@ -499,10 +528,15 @@ set_location_assignment PIN_C17 -to vga_hsync
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_hsync
 set_location_assignment PIN_B18 -to vga_vsync
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to vga_vsync
-set_location_assignment PIN_C16 -to uart_txd
+set_location_assignment PIN_AB12 -to uart_txd
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to uart_txd
-set_location_assignment PIN_B17 -to uart_rxd
+set_location_assignment PIN_AD22 -to uart_rxd
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to uart_rxd
+# Current top-level UART ports
+set_location_assignment PIN_C16 -to O_UART_TXD
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_UART_TXD
+set_location_assignment PIN_B17 -to I_UART_RXD
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to I_UART_RXD
 set_location_assignment PIN_A17 -to ps2_kbd_clk
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ps2_kbd_clk
 set_location_assignment PIN_A16 -to ps2_kbd_data
@@ -541,6 +575,11 @@ set_location_assignment PIN_B9 -to leds[2]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[2]
 set_location_assignment PIN_A9 -to leds[3]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[3]
+# Current top-level LED ports [3:2]
+set_location_assignment PIN_B9 -to O_LEDS[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[2]
+set_location_assignment PIN_A9 -to O_LEDS[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to O_LEDS[3]
 set_location_assignment PIN_A8 -to ckey[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ckey[0]
 set_location_assignment PIN_A7 -to ckey[1]

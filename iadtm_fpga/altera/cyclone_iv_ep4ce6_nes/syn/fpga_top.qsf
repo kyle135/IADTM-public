@@ -20,10 +20,14 @@ set_global_assignment -name TOP_LEVEL_ENTITY    fpga_top
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION   "20.1.1"
 set_global_assignment -name LAST_QUARTUS_VERSION "18.0.0 Standard Edition"
 set_global_assignment -name SDC_FILE            fpga_top.sdc
+set_global_assignment -name NUM_PARALLEL_PROCESSORS 2
+set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
+set_global_assignment -name RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
 
 # ----- Source files (relative to project dir = syn/) -------------------------
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_cpu_map.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_prg_rom.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_ppu_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_joypad.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_vga_bg_test.sv

@@ -1,0 +1,195 @@
+`timescale 1ns/1ps
+`default_nettype none
+
+module nes_ppu_regs_tb;
+
+    reg        clk;
+    reg        rstn;
+    reg        cpu_rd;
+    reg        cpu_wr;
+    reg  [2:0] cpu_reg_addr;
+    reg  [7:0] cpu_wdata;
+    reg        ppu_vblank;
+    reg  [7:0] ppu_data_in;
+    reg  [7:0] ppu_data_underlay;
+
+    wire [7:0] cpu_rdata;
+    wire       nmi_n;
+    wire [7:0] ppu_ctrl;
+    wire [7:0] ppu_mask;
+    wire [7:0] oam_addr;
+    wire [7:0] oam_data;
+    wire [7:0] ppu_scroll_x;
+    wire [7:0] ppu_scroll_y;
+    wire [7:0] ppu_addr_hi;
+    wire [7:0] ppu_addr_lo;
+    wire [7:0] ppu_data_out;
+    wire       ppu_data_wr;
+    wire       oam_wr;
+
+    nes_ppu_regs dut (
+        .i_clk              (clk),
+        .i_rstn             (rstn),
+        .i_cpu_rd           (cpu_rd),
+        .i_cpu_wr           (cpu_wr),
+        .i_cpu_reg_addr     (cpu_reg_addr),
+        .i_cpu_wdata        (cpu_wdata),
+        .i_ppu_vblank       (ppu_vblank),
+        .i_ppu_data_in      (ppu_data_in),
+        .i_ppu_data_underlay(ppu_data_underlay),
+        .o_cpu_rdata        (cpu_rdata),
+        .o_nmi_n            (nmi_n),
+        .o_ppu_ctrl         (ppu_ctrl),
+        .o_ppu_mask         (ppu_mask),
+        .o_oam_addr         (oam_addr),
+        .o_oam_data         (oam_data),
+        .o_ppu_scroll_x     (ppu_scroll_x),
+        .o_ppu_scroll_y     (ppu_scroll_y),
+        .o_ppu_addr_hi      (ppu_addr_hi),
+        .o_ppu_addr_lo      (ppu_addr_lo),
+        .o_ppu_data_out     (ppu_data_out),
+        .o_ppu_data_wr      (ppu_data_wr),
+        .o_oam_wr           (oam_wr)
+    );
+
+    initial begin
+        clk = 1'b0;
+        forever #5 clk = ~clk;
+    end
+
+    task automatic cpu_write_reg(input [2:0] reg_addr, input [7:0] value);
+        begin
+            cpu_reg_addr = reg_addr;
+            cpu_wdata    = value;
+            cpu_wr       = 1'b1;
+            cpu_rd       = 1'b0;
+            @(posedge clk);
+            #1;
+            cpu_wr = 1'b0;
+        end
+    endtask
+
+    task automatic cpu_read_reg(input [2:0] reg_addr, output [7:0] value);
+        begin
+            cpu_reg_addr = reg_addr;
+            cpu_wr       = 1'b0;
+            cpu_rd       = 1'b1;
+            @(posedge clk);
+            #1;
+            value = cpu_rdata;
+            cpu_rd = 1'b0;
+        end
+    endtask
+
+    task automatic check_eq8(input [7:0] got, input [7:0] exp, input [511:0] msg);
+        begin
+            if (got !== exp)
+                $fatal(1, "FAIL: %0s got=%02h exp=%02h", msg, got, exp);
+        end
+    endtask
+
+    task automatic check_eq1(input got, input exp, input [511:0] msg);
+        begin
+            if (got !== exp)
+                $fatal(1, "FAIL: %0s got=%0d exp=%0d", msg, got, exp);
+        end
+    endtask
+
+    reg [7:0] read_val;
+    initial begin
+        cpu_rd           = 1'b0;
+        cpu_wr           = 1'b0;
+        cpu_reg_addr     = 3'd0;
+        cpu_wdata        = 8'h00;
+        ppu_vblank       = 1'b0;
+        ppu_data_in      = 8'h00;
+        ppu_data_underlay= 8'h00;
+        rstn             = 1'b0;
+
+        repeat (4) @(posedge clk);
+        rstn = 1'b1;
+        repeat (2) @(posedge clk);
+
+        // $2000/$2001 write path
+        cpu_write_reg(3'd0, 8'h84);
+        cpu_write_reg(3'd1, 8'h1E);
+        check_eq8(ppu_ctrl, 8'h84, "PPUCTRL write");
+        check_eq8(ppu_mask, 8'h1E, "PPUMASK write");
+
+        // $2005 scroll latch pair + latch reset on $2002 read.
+        cpu_write_reg(3'd5, 8'h12);
+        cpu_write_reg(3'd5, 8'h34);
+        check_eq8(ppu_scroll_x, 8'h12, "PPUSCROLL X first write");
+        check_eq8(ppu_scroll_y, 8'h34, "PPUSCROLL Y second write");
+
+        cpu_write_reg(3'd5, 8'h56); // would normally be X if latch reset
+        cpu_read_reg(3'd2, read_val); // reset latches
+        cpu_write_reg(3'd5, 8'h78);
+        check_eq8(ppu_scroll_x, 8'h78, "PPUSCROLL latch reset on PPUSTATUS read");
+
+        // $2006 address latch pair.
+        cpu_write_reg(3'd6, 8'h3F);
+        cpu_write_reg(3'd6, 8'h10);
+        check_eq8(ppu_addr_hi, 8'h3F, "PPUADDR high write");
+        check_eq8(ppu_addr_lo, 8'h10, "PPUADDR low write");
+
+        // $2007 write pulse and +1 increment when PPUCTRL[2]=0.
+        cpu_write_reg(3'd0, 8'h00);
+        cpu_write_reg(3'd6, 8'h20);
+        cpu_write_reg(3'd6, 8'h00);
+        cpu_write_reg(3'd7, 8'hAA);
+        check_eq8(ppu_data_out, 8'hAA, "PPUDATA write data");
+        check_eq1(ppu_data_wr, 1'b1, "PPUDATA write pulse asserted");
+        @(posedge clk);
+        #1;
+        check_eq8(ppu_addr_hi, 8'h20, "PPUDATA +1 increment high");
+        check_eq8(ppu_addr_lo, 8'h01, "PPUDATA +1 increment low");
+
+        // +32 increment when PPUCTRL[2]=1.
+        cpu_write_reg(3'd0, 8'h04);
+        cpu_write_reg(3'd7, 8'hBB);
+        @(posedge clk);
+        #1;
+        check_eq8(ppu_addr_hi, 8'h20, "PPUDATA +32 increment high");
+        check_eq8(ppu_addr_lo, 8'h21, "PPUDATA +32 increment low");
+
+        // VBLANK status behavior and NMI policy.
+        cpu_write_reg(3'd0, 8'h80);
+        ppu_vblank = 1'b1;
+        @(posedge clk);
+        #1;
+        cpu_read_reg(3'd2, read_val);
+        check_eq8(read_val, 8'h80, "PPUSTATUS shows vblank set");
+        check_eq1(nmi_n, 1'b0, "NMI active when ctrl[7]=1 and vblank set");
+        @(posedge clk);
+        #1;
+        cpu_read_reg(3'd2, read_val);
+        check_eq8(read_val, 8'h00, "PPUSTATUS clears after read");
+
+        // PPUDATA read buffering (non-palette): first read returns old buffer.
+        ppu_vblank = 1'b0;
+        cpu_write_reg(3'd0, 8'h00);
+        cpu_write_reg(3'd6, 8'h20);
+        cpu_write_reg(3'd6, 8'h00);
+        ppu_data_in = 8'h11;
+        cpu_read_reg(3'd7, read_val);
+        check_eq8(read_val, 8'h00, "PPUDATA first non-palette read is buffered");
+        ppu_data_in = 8'h22;
+        cpu_read_reg(3'd7, read_val);
+        check_eq8(read_val, 8'h11, "PPUDATA second non-palette read returns prior data");
+
+        // Palette read bypasses buffer and returns direct value.
+        cpu_write_reg(3'd6, 8'h3F);
+        cpu_write_reg(3'd6, 8'h00);
+        ppu_data_in = 8'h33;
+        ppu_data_underlay = 8'h44;
+        cpu_read_reg(3'd7, read_val);
+        check_eq8(read_val, 8'h33, "PPUDATA palette read returns direct value");
+
+        $display("PASS: nes_ppu_regs directed semantics checks");
+        $finish;
+    end
+
+endmodule
+
+`default_nettype wire

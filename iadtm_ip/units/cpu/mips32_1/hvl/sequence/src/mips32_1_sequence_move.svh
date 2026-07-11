@@ -40,7 +40,7 @@ class mips32_1_sequence_move extends uvm_sequence #(mips32_1_sequence_item);
     //-------------------------------------------------------------------------
     // Parameters
     //-------------------------------------------------------------------------
-    localparam logic [31:0] BASE_ADDR = 32'h1FC0_0000; // Reset / boot vector
+    localparam logic [31:0] BASE_ADDR = 32'h1FC0_0200; // Reset / boot vector
 
     //-------------------------------------------------------------------------
     // Class Methods

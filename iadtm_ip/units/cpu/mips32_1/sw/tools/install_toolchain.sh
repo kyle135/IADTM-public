@@ -14,12 +14,12 @@ Ubuntu/Debian:
   sudo apt-get install -y make python3 gcc-mips-linux-gnu binutils-mips-linux-gnu
 
 RHEL/CentOS/Fedora:
-  sudo dnf install -y make python3 gcc binutils
-  # If your distro packages a MIPS cross toolchain, install its mips*-linux-gnu gcc/binutils package.
+  sudo dnf install -y make python3 gcc-mips64-linux-gnu binutils-mips64-linux-gnu
+  # If your distro provides different package names, install any mips*-linux-gnu gcc/binutils toolchain pair.
 
 Verify:
-  mips-linux-gnu-gcc --version
-  mips-linux-gnu-objcopy --version
+  mips-linux-gnu-gcc --version || mips64-linux-gnu-gcc --version
+  mips-linux-gnu-objcopy --version || mips64-linux-gnu-objcopy --version
 MSG
 
 if [[ "$RUN" -eq 1 ]]; then
