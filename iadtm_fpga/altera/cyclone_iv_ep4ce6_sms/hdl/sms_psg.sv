@@ -44,18 +44,15 @@ module sms_psg
     logic [3:0] r_att   [0:2];   // Tone channel attenuation (0=max, 15=mute)
     logic [1:0] r_noise_rate;    // Noise shift rate
     logic       r_noise_type;    // 0=periodic, 1=white (tapped LFSR)
-    logic [3:0] r_noise_att;     // Noise attenuation
-
-    // Write latch state
-    logic [1:0] r_latch_ch;      // Last latched channel
-    logic       r_latch_type;    // 0=frequency, 1=attenuation
-
-    // Tone counters and output states
-    logic [9:0] r_cnt [0:2];
-    logic       r_out [0:2];
-
-    // Noise LFSR
-    logic [6:0]  r_noise_cnt;
+    logic [3:0] r_noise_att;                    // Noise attenuation
+    // Write latch state                        //---------------------------------------
+    logic [1:0] r_latch_ch;                     // Last latched channel
+    logic       r_latch_type;                   // 0=frequency, 1=attenuation
+    // Tone counters and output states          //---------------------------------------
+    logic [9:0] r_cnt [0:2];                    // 
+    logic       r_out [0:2];                    // 
+    // Noise LFSR                               //---------------------------------------
+    logic [6:0]  r_noise_cnt;                   // 
     logic [15:0] r_noise_lfsr;
     logic        r_noise_out;
 

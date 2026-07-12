@@ -9,7 +9,75 @@
 //      provides memory decode skeleton logic, WRAM and mirror behavior, mapper
 //      control registers, and initial VDP/PSG/Joypad I/O decode hooks.
 //
-//  Date:        2026-06-20
+// CPU address-space map (SMS/Z80-facing)
+// =======================================
+//
+//   0000-03FF : fixed ROM window (page 0)
+//   0400-3FFF : slot0 banked ROM window (16 KB)
+//   4000-7FFF : slot1 banked ROM window (16 KB)
+//   8000-BFFF : slot2 banked ROM window (16 KB)
+//   C000-FFF7 : WRAM (mirrored by 13-bit address)
+//   FFFC-FFFF : mapper control registers
+//
+//
+//   BIOS Entry Points (v1.3)
+// .---------.----------------------------------------------------.
+// | Address | Routine                                            |
+// :---------+----------------------------------------------------:
+// | $0000   | Soft reset → Sega splash & checksum                |
+// | $00A8   | PSG mute / init                                    |
+// | $0150   | Card detect loop                                   |
+// | $0200   | Hidden game “Snail Maze” (activate ↑+1+2 at logo)  |
+// '---------'----------------------------------------------------'
+//            
+//      ┌───────────┐         ┌───────────┐
+//      ├───────────┤         ├───────────┤ ◄── $FFFF sets bank ────┐
+//      │ Duplicate │         │ Duplicate │                         │
+//      │ 8K RAM    │         │ 8K RAM    │                         ▼
+// E000 ├───────────┤         ├───────────┤              ┌───────────┐
+//      ├───────────┤         ├───────────┤              │         07│
+//      │           │         │           │             ┌┴──────────┐│
+//      │ 8K RAM    │         │ 8K RAM    │             │         06││
+//      │           │         │           │            ┌┴──────────┐││
+// C000 ├───────────┤         └───────────┘            │         05│││
+//      │           │                                 ┌┴──────────┐││┘
+//      │           │                                 │         04│││
+//      │           │                                ┌┴──────────┐││┘
+//      │           │                                │         03│││
+//      │           │                               ┌┴──────────┐││┘
+//      │           │                               │         02│││
+//      │           │                               │           ││┘
+//      │           │                               │ six       ││
+//      │           │                               │ 16K Byte  │┘
+//      │           │                               │ Banks     │
+//      │           │                               │           │
+//      │           │                               └───────────┘
+// 8000 ├───────────┤         ┌───────────┐         ┌───────────┐                                  
+//      │           │         │           │         │           │
+//      │           │         │           │         │           │
+//      │           │         │           │         │           │
+//      │           │         │           │         │           │
+//      │           │         │           │         │           │
+// 4000 ├───────────┤         │ 32K Byte  │         │ 32K Byte  │
+//      │           │         │ CARD      │         │ FIXED     │
+//      │           │         │           │         │           │
+//      │           │         │           │         │           │
+//      ├───────────┤         │           │         │           │
+//      │           │         │           │         │           │
+//      │ O.S.      │         │           │         │           │
+//      │ ROM       │         │           │         │           │
+//      │ 8K        │         │           │         │           │
+//      │           │         │           │         │           │
+// 0000 └───────────┘    0000 └───────────┘    0000 └───────────┘
+//
+//            
+//      ┌───────────┐         ┌───────────┐         ┌───────────┐
+//      │  PWR ON   │         │ CARD (32K)│         │ CARTRIDGE │
+//      │           │         │           │         │ (128K)    │
+//      └───────────┘         └───────────┘         └───────────┘
+//      PORT $3E=$E0          PORT $3E=$C0          PORT $3E=$A8
+//        Figure M-1            Figure M-2             1Megabit
+//                                                    Figure M-3
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sms_cpu_map
@@ -60,15 +128,7 @@ module sms_cpu_map
     localparam int WRAM_DEPTH    = 8192;
     localparam int ROM_ADDR_BITS = $clog2(ROM_DEPTH);
 
-    // CPU address-space map (SMS/Z80-facing)
-    // =======================================
-    //
-    //   0000-03FF : fixed ROM window (page 0)
-    //   0400-3FFF : slot0 banked ROM window (16 KB)
-    //   4000-7FFF : slot1 banked ROM window (16 KB)
-    //   8000-BFFF : slot2 banked ROM window (16 KB)
-    //   C000-FFF7 : WRAM (mirrored by 13-bit address)
-    //   FFFC-FFFF : mapper control registers
+
     //
     // I/O map (decoded in this block):
     //   BE : VDP data
