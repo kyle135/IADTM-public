@@ -23,6 +23,10 @@ include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 #------------------------------------------------------------------------------
 # HDL/HVL ingredients
+# The core testbench (with a functional SDRAM model) lives in this unit only
+# (added here, not in the shared sdram_filelist.mk, so the apb_sdram wrapper that
+# includes that filelist pulls in the core RTL without dragging in the TB).
+ALL_VERILOG_HVL_FILES += $(abspath $(THIS_MAKEFILE_DIRECTORY)/hvl/sdram_hy57v641620_controller_tb.sv)
 TOPS              := $(TOP_NAME)
 C_INCLUDE         := $(call uniq, $(ALL_C_INCLUDE))
 C_FILES           := $(call uniq, $(ALL_C_FILES))
@@ -33,16 +37,17 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 #------------------------------------------------------------------------------
 # Recipes
 #
-# HY57V641620 SDR SDRAM controller core with real RTL but no testbench of its
-# own yet (it is exercised through the apb_sdram wrapper). The synthesis flow
-# (`make synthesize_design` / `make orfs_synth`, defined in inc/tools.mk) is the
-# meaningful entry point here; the simulate flows need a <top>_tb and are wired
-# up once this core grows its own HVL.
+# HY57V641620 SDR SDRAM controller core: real RTL plus a directed self-checking
+# testbench (hvl/sdram_hy57v641620_controller_tb.sv, with a functional SDRAM
+# model). `make iverilog_all` runs the TB; `make synthesize_design` /
+# `make orfs_synth` (inc/tools.mk) run synthesis. The core is also exercised
+# through the apb_sdram wrapper.
 #------------------------------------------------------------------------------
 clean:
 	-rm -f .*.timestamp
 	-rm -rf work
 	-rm -f *.vcd
+	-rm -f *.vvp
 	-rm -f *.jou
 	-rm -f *.log
 	-rm -f *.pb
@@ -50,4 +55,6 @@ clean:
 	-rm -rf xsim.dir
 	-rm -f *.so
 
-.PHONY: clean synthesize_design orfs_synth
+iverilog_all: .iverilog.simulate.timestamp
+
+.PHONY: clean iverilog_all synthesize_design orfs_synth
