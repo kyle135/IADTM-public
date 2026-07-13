@@ -6,6 +6,12 @@ transcript
 .cnxerr
 qmegawiz_errors_log.txt
 
+# Merge / diff-tool sidecar artifacts (e.g. foo.tcl~HEAD, foo.sdc~MERGE_HEAD)
+*~HEAD
+*~MERGE_HEAD
+*.orig
+*.rej
+
 # iVerilog / VVP simulator artifacts
 *.vvp
 *.vcd
