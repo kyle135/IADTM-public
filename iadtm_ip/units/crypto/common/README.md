@@ -1,6 +1,6 @@
 # Crypto — Common Primitives
 
-**Unit path:** `iadtm_ip/units/crypto/units/common`
+**Unit path:** `iadtm_ip/units/crypto/common`
 
 ## Overview
 
@@ -35,11 +35,14 @@ All modules are purely combinational (no clocks, no state). These include the `c
 
 ## Verification
 
-No dedicated testbench found for the common primitives.
+| File | Style | Description |
+|------|-------|-------------|
+| `hvl/common_tb.sv` | Directed, self-checking | Instantiates all five primitives (`ch`, `maj`, `ror`, `shl`, `shr`) and compares each actual output against a golden reference, raising `$error` on any mismatch |
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] Write a combined testbench for `ch`, `maj`, `ror`, `shl`, `shr` — use reference C functions or known SHA-256 test vectors to verify.
+- [x] Combined testbench for `ch`, `maj`, `ror`, `shl`, `shr` — `hvl/common_tb.sv` checks each against a golden reference.
+- [ ] Extend the testbench to use known SHA-256 test vectors (in addition to the golden-model self-check).
 - [ ] Verify `ror` rotation amount is parameterised correctly (static or dynamic shift?).

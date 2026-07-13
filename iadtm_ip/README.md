@@ -17,56 +17,60 @@ Primary intent:
 
 ## Objective Snapshot
 
-Counts are taken against the [Unit Maturity Summary](#unit-maturity-summary) table — that table is the canonical "what is a unit" list.
+The structural counts below are current against the filesystem. The **ORFS-synth and VCS-sweep numbers are the last measured survey results and predate the mid-2026 expansion** — the new `peripheral` cores, the six new `apb` wrappers, `axim_vga`, `crypto/common`, and the `huc6280` / `mips32_1x4` / `mos_6502` / `z80` CPU cores have not yet been run through either survey. See the [Unit Maturity Summary](#unit-maturity-summary) for the canonical unit list.
 
 | Metric | Count |
 | --- | ---: |
-| Total units | 66 |
-| Units with Makefile | 63 |
+| Total units | 84 |
+| Units with Makefile | 81 |
 | Units missing Makefile | 3 |
-| Units with README | 65 |
+| Units with README | 83 |
 | Units missing README | 1 |
-| Units passing ORFS synth (sky130hd) | 42 |
-| Units passing `make vcs_all` sweep | 67 / 79 |
+| Units with placeholder-only Makefile (no `TOP_NAME`) | 1 |
+| Units passing ORFS synth (sky130hd) — *last survey, pre-expansion* | 42 |
+| Units passing `make vcs_all` sweep — *last survey, pre-expansion* | 67 / 79 |
 | Empty source files | 0 |
 | `units/*/units/` nesting violations | 0 |
 
-The VCS sweep counts all `Makefile`s under `units/` (79; includes container/umbrella Makefiles and sub-units the unit-maturity table folds together). Current scoreboard (2026-05-28, `vcs X-2025.06-SP2-1`, `JOBS=4`): 67 PASS / 6 FAIL / 1 TIMEOUT / 5 SKIP. Remaining FAILs are `SFCOR` on `avalon_memory_mapped_traffic_generator` (missing `rtl_common.vh`), `DPI-DIFNF` on `cpu/mips32_1/alu` (C model needs snake_case rename + headers moved to declarations), `SV-LCM-PND` on `display/hdmi` (package-order in filelist), `ICPD_INIT` on `wishbone/wishbone_generic_master` (multi-driver TB bug), and watchdog-bounded hangs on `cpu/mips32_1/data_memory` + `fifo/fifo_synchronous` (driver/DUT protocol issues that elaborate clean but never reach item_done — capped at 100 µs sim-time by `$fatal` in the TB final block). SKIPs are leaf-only directories with no `_tb.sv` (`ahb_direct_mapped_cache`, `cache`, `cache/direct_mapped_cache_controller`, `memory`) plus `display/seven_segment` (TB targets the removed `seg_display` module — needs rewrite).
+The VCS sweep figure (67 / 79) is the last recorded scoreboard (2026-05-28, `vcs X-2025.06-SP2-1`, `JOBS=4`): 67 PASS / 6 FAIL / 1 TIMEOUT / 5 SKIP, counted over the 79 `Makefile`s present at that time. The inventory has since grown to ~97 `Makefile`s, so the sweep needs a re-run to cover the new units. FAILs at the last run were `SFCOR` on `avalon_memory_mapped_traffic_generator` (missing `rtl_common.vh` — **this header has since been added under the unit's `inc/`, so the blocker is expected to clear on re-run**), `DPI-DIFNF` on `cpu/mips32_1/alu` (C model needs snake_case rename + headers moved to declarations), `SV-LCM-PND` on `display/hdmi` (package-order in filelist — hdmi now has a Makefile and elaborates its UVM smoke TB, so re-check), `ICPD_INIT` on `wishbone/wishbone_generic_master` (multi-driver TB bug; the RTL itself is now a full B4 master, not a stub), and watchdog-bounded hangs on `cpu/mips32_1/data_memory` + `fifo/fifo_synchronous` (driver/DUT protocol issues that elaborate clean but never reach item_done — capped at 100 µs sim-time by `$fatal` in the TB final block). SKIPs were leaf-only directories with no `_tb.sv` (`ahb_direct_mapped_cache`, `cache`, `cache/direct_mapped_cache_controller`, `memory`) plus `display/seven_segment` (TB targeted the removed `seg_display` module).
 
-The three units without a Makefile are all intentional gaps: `axim/axim_master_bfm` (HVL-only BFM, no synth top), `crypto/ecc_math_engine` (design docs only — no HDL yet), `display/display_port` (port skeleton; link training deferred).
+The three units without a Makefile are all intentional gaps: `axim/axim_master_bfm` (HVL-only BFM, no synth top), `crypto/ecc_math_engine` (design docs only — no HDL yet), and `display/display_port` (real link-training HDL now present, but no build flow yet — the serializer/AUX stubs and link training are still deferred). The five real-RTL cores that previously shipped placeholder Makefiles — `peripheral/{i2c,sdram,spi,uart}` and `apb/apb_sdram` — now have synthesis-ready Makefiles (correct `TOP_NAME`/`ORFS_TOP` and filelists; each top verified to elaborate + synthesize under yosys), so they are ready for the ORFS/VCS surveys. One unit still ships a **placeholder Makefile** (only `help` / `clean`, no `TOP_NAME`): `cpu/huc6280`, whose HDL is itself a port-only stub.
 
 ## Category Maturity
 
-Counts in this table are derived from the [Unit Maturity Summary](#unit-maturity-summary) (one row per unit). The **ORFS synth** column shows how many units in each family currently pass `tools/orfs_survey.sh` (sky130hd, Yosys 0.64 + slang). "—" means no unit in that family has a synthesizable top yet.
+Counts in this table are derived from the [Unit Maturity Summary](#unit-maturity-summary) (one row per unit). The **ORFS synth** column shows how many units in each family passed `tools/orfs_survey.sh` (sky130hd, Yosys 0.64 + slang) at the **last survey**; a `†` marks families with units added since that survey that have not yet been run. "—" means no unit in that family has a surveyable synthesizable top yet.
 
 | Category | Units | Makefile | README | ORFS synth | Assessment |
 | --- | ---: | ---: | ---: | :---: | --- |
-| ahb | 2 | 2/2 | 2/2 | 2/2 | `ahb_arbiter` and `periph_top` both ship clean |
-| apb | 2 | 2/2 | 2/2 | 2/2 | `apb_memory` (with `simple_dual_port_memory` storage) and `apb_memory_interface` both synth pass |
-| avalon | 3 | 3/3 | 3/3 | 2/3 | `avalon_memory_mapped` + `avalon_stream` synth pass; `traffic_generator` Makefile shipped but blocked on missing `rtl_common.vh` |
-| axim | 9 | 8/9 | 9/9 | 8/8 | All eight functional units synth pass; `axim_master_bfm` is HVL-only (no synth top) |
+| ahb | 4 | 4/4 | 4/4 | 4/4 | `ahb_arbiter`, `periph_top`, and `ahb_to_axim` are functional; `ahb_direct_mapped_cache` is an HDL+build placeholder with no TB |
+| apb | 8 | 8/8 | 8/8 | 2† | `apb_memory` + `apb_memory_interface` synth-passed; six new wrappers (`apb_i2c/ps2_controller/sdram/spi/uart/vga`) wrap shared `peripheral/*` cores and await survey (all now have real Makefiles) |
+| avalon | 3 | 3/3 | 3/3 | 2/3† | `avalon_memory_mapped` + `avalon_stream` synth pass; `traffic_generator` was blocked on a missing `rtl_common.vh` — that header now exists under its `inc/`, so it is expected to build on re-survey |
+| axim | 10 | 9/10 | 10/10 | 8† | The eight functional bridges synth-passed; `axim_vga` (new, wraps the `display/vga` core) awaits survey; `axim_master_bfm` is HVL-only (no synth top) |
 | axis | 3 | 3/3 | 3/3 | 3/3 | Build-ready and documented; `axis_to_axim_dma` area is memory-flatten-dominated |
 | basic_combinational_logic | 4 | 4/4 | 4/4 | skip | `bit_wise/logical/unary` are leaf-gate libraries (no single top) — skipped in survey; `code/gray_code` rolls into consumers |
 | basic_synchronous_logic | 7 | 7/7 | 7/7 | 5/5 | Five units have synth tops (`counter`, `dff`, `edge_detect`, `shift_register`, `toggle_dff`); the two synchronizer entries are integrated by upstream consumers (CDC primitives) |
 | cache | 1 | 1/1 | 1/1 | 1/1 | `direct_mapped_cache_controller` synthesizes |
-| cpu | 2 | 2/2 | 2/2 | 0/2\* | `mips32_1` and `mips32_1x2` Makefiles present; both are slow long-runners — bump `ORFS_SURVEY_TIMEOUT` |
-| crypto | 3 | 2/3 | 2/3 | 2/2 | `crc` (slang) + `sha256_hmac` synth pass; `ecc_math_engine` is design-docs only |
-| display | 4 | 3/4 | 4/4 | 3/3 | `seven_segment`, `vga`, and `hdmi` synth pass; `display_port` still HDL-less |
+| cpu | 6 | 6/6 | 6/6 | 0/2\*† | `mips32_1` + `mips32_1x2` are slow long-runners (bump `ORFS_SURVEY_TIMEOUT`); new `mos_6502` and `z80` cores are functional with passing directed regressions; `mips32_1x4` is RTL-complete with a stub TB; `huc6280` is a port-only stub |
+| crypto | 4 | 3/4 | 3/4 | 2/2 | `crc` (slang) + `sha256_hmac` synth pass; `common` is the shared SHA-256 primitive leaf library (ch/maj/ror/shl/shr); `ecc_math_engine` is design-docs only |
+| display | 4 | 3/4 | 4/4 | 3/3 | `seven_segment`, `vga`, and `hdmi` synth pass; `display_port` now has real link-training HDL but no Makefile yet |
 | dsp | 1 | 1/1 | 1/1 | 1/1 | `dds` synthesizes after swapping legacy `AsynchronousFIFO` and `axis_register` for in-tree `fifo_asynchronous` + `axis_buffer` |
 | ethernet | 1 | 1/1 | 1/1 | 0/0 | `ethernet_mac.sv` synth blocked on iverilog-style mixed-mode code that yosys rejects (separate cleanup) |
 | fifo | 5 | 5/5 | 5/5 | 5/5 | All five FIFO units synthesize; `fifo_asynchronous` now ships almost-full/almost-empty watermarks |
 | graphics | 1 | 1/1 | 1/1 | 1/1 | `sprite_engine` stub synthesizes to zero gates (port-only skeleton) |
-| math | 12 | 12/12 | 12/12 | — | All Makefiles are lowercase `makefile` — outside the survey's `Makefile` glob today |
+| math | 12 | 12/12 | 12/12 | — | Build files are uppercase `Makefile` (READMEs are mixed case: `fixed_point*` use `readme.md`, `floating_point*` use `README.md`); per-unit `TOP_NAME`/filelist survey contracts still pending |
 | memory | 4 | 4/4 | 4/4 | 4/4 | `true_dual_port_memory` now supports `D < 8` (byte-strobe fix) |
-| wishbone | 2 | 2/2 | 2/2 | 2/2 | `wishbone_arbiter` (combinational, 2 cells) and `wishbone_generic_master` synth pass |
+| peripheral | 4 | 4/4 | 4/4 | —† | **New family.** Reusable protocol cores (`i2c`, `spi`, `uart`, `sdram`) extracted as the shared engines behind the `apb_*` / `axim_*` wrappers; real RTL, now with synthesis-ready Makefiles (each top verified under yosys); standalone TBs and the ORFS area survey are still pending |
+| wishbone | 2 | 2/2 | 2/2 | 2/2 | `wishbone_arbiter` (combinational, 2 cells) and `wishbone_generic_master` (full B4 pipelined master, 4-state FSM) synth pass |
 
-\* In-flight bug — see [Unit Maturity Summary](#unit-maturity-summary) below for the current blocker.
+\* Long-running synth (not a bug) — `mips32_1` / `mips32_1x2` need a raised `ORFS_SURVEY_TIMEOUT`. &nbsp; `†` Family contains units added since the last survey that have not yet been run.
 
 ## Synthesized Size (OpenROAD / sky130hd)
 
 Per-unit area numbers come from `tools/orfs_survey.sh`, which runs `make orfs_synth` against the ORFS-bundled Yosys 0.64 + slang plugin and the sky130hd standard-cell library. Area is reported by `stat -liberty` after `dfflibmap` + `abc`. Memory cells are flattened to discrete flip-flops by default (`ORFS_PRESERVE_MEMORIES` is off); units that infer real SRAM blocks show the flattened size with a note.
 
 For context: a sky130hd NAND2 is `5.0 µm²` and the smallest D-FF is `~20 µm²`.
+
+> **Not yet surveyed** (added since the last survey run, so no area row below): all six new `apb` wrappers (`apb_i2c`, `apb_ps2_controller`, `apb_sdram`, `apb_spi`, `apb_uart`, `apb_vga`), the four `peripheral/*` cores, `axim_vga`, `crypto/common`, `display/display_port`, and the `huc6280` / `mips32_1x4` / `mos_6502` / `z80` CPU cores. Re-run `tools/orfs_survey.sh` to populate their rows.
 
 ### ahb
 
@@ -89,7 +93,7 @@ For context: a sky130hd NAND2 is `5.0 µm²` and the smallest D-FF is `~20 µm²
 | Unit | Area (µm²) | FFs | Total cells | RAM | Notes |
 | --- | ---: | ---: | ---: | --- | --- |
 | `avalon_memory_mapped` | 24,091 | 545 | 1,527 | — | |
-| `avalon_memory_mapped_traffic_generator` | _blocked_ | — | — | — | Makefile present, but `\`include "rtl_common.vh"\`` references a header that doesn't exist in the repo |
+| `avalon_memory_mapped_traffic_generator` | _not yet surveyed_ | — | — | — | Was blocked on the missing `\`include "rtl_common.vh"\`` header — but that header now exists under the unit's `inc/`, so it should build on re-survey |
 | `avalon_stream` | 4,237 | 130 | 392 | — | |
 
 ### axim
@@ -174,7 +178,7 @@ For context: a sky130hd NAND2 is `5.0 µm²` and the smallest D-FF is `~20 µm²
 
 ### math
 
-The math units pre-date the current `Makefile` / `TOP_NAME` convention (their build files are lowercase `makefile`, with capitalized `TOP_NAME` values like `Add` or `FixedPoint` that don't match any module). `tools/orfs_survey.sh` now globs both `Makefile` and `makefile`, so once the per-unit `TOP_NAME` / filelist contracts are aligned with the rest of the IP library, these units will land here automatically. Listed below by table position so the family is visible:
+The math build files are now uppercase `Makefile` (matching the rest of the library — the earlier lowercase `makefile` note is stale), but they pre-date the current `TOP_NAME` / filelist survey convention: several still carry capitalized `TOP_NAME` values like `Add` or `FixedPoint` that don't match a module name. Once the per-unit `TOP_NAME` / filelist contracts are aligned with the rest of the IP library, these units will land here automatically. (READMEs in this family are mixed case: `fixed_point*` use `readme.md`, `floating_point*` use `README.md`.) Listed below by table position so the family is visible:
 
 | Unit | Area (µm²) | FFs | Total cells | RAM | Notes |
 | --- | ---: | ---: | ---: | --- | --- |
@@ -223,9 +227,17 @@ Status key: ✅ Functional, TB complete &nbsp;|&nbsp; 🔧 Functional, TB presen
 | St | Unit | TB Style | Testbench | Tests | Description |
 |----|------|----------|-----------|-------|-------------|
 | ✅ | [ahb/ahb_arbiter](units/ahb/ahb_arbiter/README.md) | Directed | `ahb_arbiter_tb.sv` | SIMULATION PASS | Parameterized AHB-Lite arbiter; multiplexes multiple AHB masters onto a shared slave bus with round-robin priority |
+| 🚧 | [ahb/ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md) | None | — (`NO_HVL.md`) | — | Direct-mapped cache controller; real RTL (synths to ~36.7k µm²) with build scaffolding, but README is minimal and there is no TB yet |
+| ✅ | [ahb/ahb_to_axim](units/ahb/ahb_to_axim/README.md) | Directed | `ahb_to_axim_tb.sv` | T1–T6 | AHB-Lite slave to AXI4-Lite master 1-to-1 protocol bridge |
 | ✅ | [ahb/periph_top](units/ahb/periph_top/README.md) | Directed | `periph_top_tb.sv` | T1–T6, SIMULATION PASS | AHB peripheral decoder; routes CPU AHB master port to UART, timer, and GPIO slaves |
+| 🚧 | [apb/apb_i2c](units/apb/apb_i2c/README.md) | None | — (`NO_HVL.md`) | — | APB-Lite register-mapped I²C master; wraps the shared `peripheral/i2c` `i2c_master` core; real RTL, no TB yet |
 | ✅ | [apb/apb_memory](units/apb/apb_memory/README.md) | Directed | 2 × `*_tb.sv` | SIMULATION PASS | Parameterizable AMBA APB slave memory with full UVM verification environment |
 | ✅ | [apb/apb_memory_interface](units/apb/apb_memory_interface/README.md) | Directed | `apb_memory_interface_tb.sv` | SIMULATION PASS | APB slave memory interface; proper APB FSM (IDLE → SETUP → ACCESS) per AMBA spec |
+| ✅ | [apb/apb_ps2_controller](units/apb/apb_ps2_controller/README.md) | Directed + UVM | `apb_ps2_controller_tb.sv` + `apb_ps2_controller_uvm_tb.sv` | self-checking directed + UVM | APB slave PS/2 receiver; frame capture with parity/framing checks and IRQ |
+| 🚧 | [apb/apb_sdram](units/apb/apb_sdram/README.md) | None | — (`NO_HVL.md`) | — | APB wrapper for the `peripheral/sdram` HY57V641620 SDR SDRAM controller; real RTL, synth-ready Makefile, no TB yet |
+| ✅ | [apb/apb_spi](units/apb/apb_spi/README.md) | Directed | `apb_spi_tb.sv` | directed | APB wrapper around the shared `peripheral/spi` `spi_master` core; register map mirrors `axim_spi` |
+| ✅ | [apb/apb_uart](units/apb/apb_uart/README.md) | Directed + UVM | `apb_uart_tb.sv` + `apb_uart_uvm_tb.sv` | directed + UVM | APB wrapper for the shared `peripheral/uart` engine (timing gen, TX, RX) |
+| ✅ | [apb/apb_vga](units/apb/apb_vga/README.md) | Directed | `apb_vga_tb.sv` | self-checking smoke test | APB memory-mapped VGA wrapper reusing the `display/vga` core; framebuffer aperture at 0x1000 |
 | ✅ | [avalon/avalon_memory_mapped](units/avalon/avalon_memory_mapped/README.md) | Directed | `avalon_memory_mapped_tb.sv` | T1–T6, 11 PASS | Avalon-MM slave interface; read/write register map with waitrequest back-pressure |
 | ✅ | [avalon/avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md) | Directed | `*_tb.sv` | T1–T6, SIMULATION PASS | Configurable traffic generator for Avalon-MM protocol; generates read/write bursts for stress testing |
 | ✅ | [avalon/avalon_stream](units/avalon/avalon_stream/README.md) | Directed | `avalon_stream_tb.sv` | T1–T5, 12 PASS | Avalon-ST source/sink adapter; valid/ready handshaking with channel and error sideband |
@@ -238,13 +250,14 @@ Status key: ✅ Functional, TB complete &nbsp;|&nbsp; 🔧 Functional, TB presen
 | ✅ | [axim/axim_spi](units/axim/axim_spi/README.md) | Directed | `axim_spi_master_tb.sv` | T1–T3, 3 PASS | AXI4-Lite to SPI master bridge; command/address/data phase state machine; CPOL/CPHA configurable |
 | ✅ | [axim/axim_sram](units/axim/axim_sram/README.md) | Directed | `sram_memory_interface_tb.sv` | T1–T5, SIMULATION PASS | AXI4 to async SRAM interface; handles OE#/WE#/CE# timing with configurable wait states |
 | ✅ | [axim/axim_uart](units/axim/axim_uart/README.md) | Directed | `axim_uart_tb.sv` | T0–T5, 6 PASS | AXI4-MM to UART bridge; full TX path: timing_gen → parallel-to-serial → transmitter |
+| ✅ | [axim/axim_vga](units/axim/axim_vga/README.md) | Directed | `axim_vga_tb.sv` | 7 self-checks | AXI4-Lite memory-mapped VGA framebuffer wrapper reusing the `display/vga` core; ID register reads "VGAX" |
 | ✅ | [axis/axis_buffer](units/axis/axis_buffer/README.md) | Directed | `axis_buffer_tb.sv` | T1–T4, SIMULATION PASS | 1-deep AXI-Stream register slice; breaks combinational tready path to improve timing |
 | ✅ | [axis/axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md) | Directed | `axis_to_axim_dma_tb.sv` | SIMULATION PASS | AXI-Stream to AXI4-MM DMA bridge; accumulates stream beats into AXI4 burst write transactions |
 | ✅ | [axis/axis_to_fifo](units/axis/axis_to_fifo/README.md) | Directed | `axis_to_fifo_tb.sv` | T1–T4 | AXI-Stream to FIFO adapter; deasserts tready when FIFO full; single-beat and burst tested |
 | ✅ | [basic_combinational_logic/bit_wise](units/basic_combinational_logic/bit_wise/README.md) | UVM | `bit_wise_tb.sv` | SIMULATION PASS | 33 parameterized bitwise operator modules: AND, OR, XOR, NOT, NAND, NOR, XNOR |
 | ✅ | [basic_combinational_logic/code/gray_code](units/basic_combinational_logic/code/gray_code/README.md) | Directed | `gray_code_tb.sv` | 4096 checks, SIMULATION PASS | Parameterized combinational Gray-code encoder and decoder; used by `fifo_asynchronous` pointer sync |
-| ✅ | [basic_combinational_logic/logical](units/basic_combinational_logic/logical/README.md) | UVM | `Logical_tb.sv` | SIMULATION PASS | 36 parameterized logical and relational operator modules |
-| 🚧 | [basic_combinational_logic/unary](units/basic_combinational_logic/unary/README.md) | None | — | — | 7 parameterized unary reduction operators (AND, OR, XOR, etc.); no testbench |
+| ✅ | [basic_combinational_logic/logical](units/basic_combinational_logic/logical/README.md) | UVM | `logical_tb.sv` | SIMULATION PASS | 36 parameterized logical and relational operator modules |
+| ✅ | [basic_combinational_logic/unary](units/basic_combinational_logic/unary/README.md) | UVM | `unary_tb.sv` | SIMULATION PASS | 7 parameterized unary reduction operators (AND, OR, XOR, etc.) |
 | ✅ | [basic_synchronous_logic/counter](units/basic_synchronous_logic/counter/README.md) | Directed | `counter_tb.sv` | 10 checks, SIMULATION PASS | 5 counter implementations: binary, Gray, up/down, saturating, ring counter |
 | ✅ | [basic_synchronous_logic/dff](units/basic_synchronous_logic/dff/README.md) | Directed | `dff_tb.sv` | 1 check, SIMULATION PASS | 3 D flip-flop variants: plain, clock-enable, async-reset |
 | ✅ | [basic_synchronous_logic/edge_detect](units/basic_synchronous_logic/edge_detect/README.md) | Directed | `edge_detect_tb.sv` | 10 checks, SIMULATION PASS | Rising-edge and falling-edge detectors; outputs a single-cycle pulse |
@@ -253,22 +266,27 @@ Status key: ✅ Functional, TB complete &nbsp;|&nbsp; 🔧 Functional, TB presen
 | ✅ | [basic_synchronous_logic/synchronizer/two_stage_synchronizer](units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/README.md) | Directed | `two_stage_synchronizer_tb.sv` | 4 checks, SIMULATION PASS | Parameterized 2-FF CDC synchronizer; standalone copy — `i_drst_n` async reset fix pending |
 | ✅ | [basic_synchronous_logic/toggle_dff](units/basic_synchronous_logic/toggle_dff/README.md) | Directed | `toggle_dff_tb.sv` | T1–T5, SIMULATION PASS | Toggle (T) flip-flop; behavioural and structural variants |
 | ✅ | [cache/direct_mapped_cache_controller](units/cache/direct_mapped_cache_controller/README.md) | UVM | `tb_top.sv` | SIMULATION PASS | Direct-mapped cache controller with tag/data arrays; hit/miss FSM; UVM env with directed and random sequences |
-| ✅ | [cpu/mips32_1](units/cpu/mips32_1/README.md) | Directed | `mips32_1_tb.sv` | SIMULATION PASS | MIPS32 single-core processor; 5-stage pipeline; AHB master; CP0 exception infrastructure |
-| ✅ | [cpu/mips32_1x2](units/cpu/mips32_1x2/README.md) | Directed | `mips32_1x2_tb.sv` | T1–T4, SIMULATION PASS | 4-core MIPS32 cluster on shared AHB bus; `cpu_clk` independent of DDR `mig_ui_clk` |
+| ❌ | [cpu/huc6280](units/cpu/huc6280/README.md) | None | — (`NO_HVL.md`) | — | Placeholder HuC6280 CPU (PC-Engine/Genesis-style bus, chip selects, IRQ1/IRQ2/NMI); port-only stub, placeholder Makefile |
+| ✅ | [cpu/mips32_1](units/cpu/mips32_1/README.md) | UVM + directed | `mips32_1_tb.sv` (+ assert / os_smoke) | UVM regression 1151/1151 PASS | MIPS32r2 single core; 5-stage pipeline, dual AHB-Lite masters (I+D), CP0 exceptions, CP1 control (FP exec WIP), 16-entry TLB MMU; reference core for the x2/x4 clusters |
+| 🔧 | [cpu/mips32_1x2](units/cpu/mips32_1x2/README.md) | Directed | `mips32_1x2_tb.sv` | cores UVM-verified; complex TB (T1–T4) not yet run | Quad-core MIPS32 cluster on shared AHB-Lite bus (arbiters + boot ROM); `cpu_clk` independent of DDR `mig_ui_clk` |
+| 🚧 | [cpu/mips32_1x4](units/cpu/mips32_1x4/README.md) | Stub | `mips32_1x4_tb.sv` (stub) | — | Quad-core MIPS32 with per-core 4 KB 4-way I-caches + dual 4-to-1 AHB arbiters; RTL complete, TB is an 11-line placeholder |
+| ✅ | [cpu/mos_6502](units/cpu/mos_6502/README.md) | Directed | `mos_6502_tb.sv` + 8 more (integration/regression/Klaus/per-block) | 74/74 directed PASS (2026-07-02) | MOS 6502 core (multi-cycle microcoded FSM, 16-bit addr / 8-bit data, 64 KB flat space); Klaus functional-ROM harness operational |
+| ✅ | [cpu/z80](units/cpu/z80/README.md) | Directed | `z80_tb.sv` | iverilog 20/20 PASS, SW CI 3/3 (2026-07-02) | Zilog Z80 core (multi-cycle FSM, classic M1/MREQ/IORQ/RD/WR bus); phase-2; new DD/FD/ED instructions implemented but lack dedicated tests |
+| 🔧 | [crypto/common](units/crypto/common/README.md) | Directed | `common_tb.sv` | TB present | Shared combinational SHA-256 primitive leaf library (ch, maj, ror, shl, shr) consumed by `sha256_hmac` |
 | ✅ | [crypto/crc](units/crypto/crc/README.md) | Directed | `crc_tb.sv` | T1–T5, SIMULATION PASS | CRC-32 computation engine; parallel combinational implementation |
 | ❌ | crypto/ecc_math_engine | None | — | — | Elliptic-curve (NIST P-256) math engine; design documentation only — no HDL yet |
 | ✅ | [crypto/sha256_hmac](units/crypto/sha256_hmac/README.md) | Directed | `sha256_hmac_tb.sv` | T1–T4, SIMULATION PASS | SHA-256 hash and HMAC-SHA-256; 6 sub-modules: round, schedule, padding, compression, HMAC wrapper |
-| ❌ | [display/display_port](units/display/display_port/README.md) | None | TB stub only | — | DisplayPort output controller; no HDL body; link training deferred to Phase 4 |
-| 🚧 | [display/hdmi](units/display/hdmi/README.md) | None | TB stub only | — | HDMI output controller; HDL present but TMDS 10:1 serializer blocked on vendor OSERDESE2 / ALTLVDS_TX |
+| 🚧 | [display/display_port](units/display/display_port/README.md) | UVM (skeleton) | `display_port_tb.sv` | elaboration only | DisplayPort controller with a real link-training FSM + behavioral 8b/10b; serializer/AUX are stubs; no Makefile yet and the TB is an elaboration-level skeleton |
+| 🚧 | [display/hdmi](units/display/hdmi/README.md) | UVM (smoke) | `hdmi_tb.sv` | elaborates | HDMI/DVI TMDS transmitter (real DVI-1.0 encode + `vga_syn_counters`); 10:1 serializer is a technology stub; UVM TB compiles/elaborates but has no functional stimulus/scoreboard yet |
 | ✅ | [display/seven_segment](units/display/seven_segment/README.md) | Directed | `seven_segment_tb.sv` | T1–T6, SIMULATION PASS | 7-segment LED display controller; traffic-signal and hex-digit display variants |
 | ✅ | [display/vga](units/display/vga/README.md) | Directed (partial) | `vga_syn_counters_tb.sv` | T1–T7, SIMULATION PASS | VGA sync counters, pixel RAM, and controller; `vga_controller` and `vga_pixel_ram` TBs missing |
 | ✅ | [dsp/dds](units/dsp/dds/README.md) | Directed | `dds_tb.sv` | SIMULATION PASS | Direct Digital Synthesis engine; non-commensurate sample mapper for GPS signal generation |
 | ✅ | [ethernet](units/ethernet/README.md) | Directed | `ethernet_mac_tb.sv` | T1–T5, 12 PASS | Ethernet MAC with CRC-32 TX path; RX path deferred; rewritten for iverilog compatibility |
 | ✅ | [fifo/fifo_asynchronous](units/fifo/fifo_asynchronous/README.md) | Directed + UVM | `fifo_asynchronous_tb.sv` + `asynchronous_fifo_tb.sv` | SIMULATION PASS | Dual-clock async FIFO; Gray-code pointer synchronization; `o_almost_full` / `o_almost_empty` outputs added; WL/RL watermark params |
-| ✅ | [fifo/fifo_synchronous](units/fifo/fifo_synchronous/README.md) | UVM | `synchronous_fifo_uvm_tb.sv` | SIMULATION PASS | Single-clock FIFO; Cummings-style full/empty pointer arithmetic |
+| ✅ | [fifo/fifo_synchronous](units/fifo/fifo_synchronous/README.md) | UVM | `fifo_synchronous_uvm_tb.sv` | SIMULATION PASS | Single-clock FIFO; Cummings-style full/empty pointer arithmetic |
 | ✅ | [fifo/fifo_to_axim](units/fifo/fifo_to_axim/README.md) | Directed | `fifo_to_axim_tb.sv` | T1–T4, SIMULATION PASS | DMA bridge; reads FIFO and issues AXI4-MM burst write transactions |
 | ✅ | [fifo/fifo_to_axis](units/fifo/fifo_to_axis/README.md) | UVM | `fifo_to_axis_uvm_tb.sv` | T1–T3 | Bridge from FIFO read interface to AXI-Stream; write/read UVM agents, scoreboard; module and port names fixed |
-| ✅ | [fifo/fifo_to_bram](units/fifo/fifo_to_bram/README.md) | Directed | `fifo_to_bram_tb.sv` | T1–T5, 15 PASS | Bridge that drains a FIFO into BRAM at sequential addresses; handles empty-FIFO stall |
+| ✅ | [fifo/fifo_to_bram](units/fifo/fifo_to_bram/README.md) | Directed + UVM | `fifo_to_bram_tb.sv` + `fifo_to_bram_uvm_tb.sv` | T1–T5, 15 PASS | Bridge that drains a FIFO into BRAM at sequential addresses; handles empty-FIFO stall |
 | ❌ | [graphics/sprite_engine](units/graphics/sprite_engine/README.md) | None | TB stub only | — | Sprite engine; 29-line skeleton stub; no real logic implemented |
 | ✅ | [math/fixed_point](units/math/fixed_point/readme.md) | Directed | 6 × `fixed_point_*_tb.sv` | 6 directed TBs, SIMULATION PASS | Top-level fixed-point wrappers: add/subtract, compare, CLZ/CLO, divide, multiply, shift-rotate |
 | ✅ | [math/fixed_point/add](units/math/fixed_point/add/readme.md) | UVM | `add_tb.sv` | UVM (constrained random), SIMULATION PASS | Parameterized D-bit adder; 11 micro-architectures: RCA, CLA, CSA, carry-select, carry-skip, etc. |
@@ -286,6 +304,10 @@ Status key: ✅ Functional, TB complete &nbsp;|&nbsp; 🔧 Functional, TB presen
 | ✅ | [memory/ecc_memory](units/memory/ecc_memory/README.md) | Directed | `ecc_memory_tb.sv` | 3 checks, SIMULATION PASS | Dual-clock dual-port RAM with SECDED ECC (single-error correction, double-error detection) |
 | ✅ | [memory/simple_dual_port_memory](units/memory/simple_dual_port_memory/README.md) | Directed | `simple_dual_port_memory_tb.sv` | T1–T6 | Single-clock simple dual-port RAM; one write-only and one read-only port; `SYNC_READ` parameter |
 | ✅ | [memory/true_dual_port_memory](units/memory/true_dual_port_memory/README.md) | Directed | `true_dual_port_memory_tb.sv` | T1–T6 | Dual-clock memory; independent write port (`i_wclk`) and read-only port (`i_rclk`); byte-strobe now supports `D < 8` |
+| 🚧 | [peripheral/i2c](units/peripheral/i2c/README.md) | None | — | — | Reusable I²C protocol core (`i2c_master` + `i2c_slave`), the shared engine behind `apb_i2c` / `axim_i2c`; real RTL, synth-ready Makefile (top `i2c_master`), no standalone TB yet |
+| 🚧 | [peripheral/sdram](units/peripheral/sdram/README.md) | None | — | — | HY57V641620 SDR SDRAM controller core (real FSM RTL) behind `apb_sdram`; synth-ready Makefile + filelist added, no standalone TB yet |
+| 🚧 | [peripheral/spi](units/peripheral/spi/README.md) | None | — | — | Reusable SPI master core (`spi_master`) behind `apb_spi` / `axim_spi`; real RTL, synth-ready Makefile (top `spi_master`), no standalone TB yet |
+| 🚧 | [peripheral/uart](units/peripheral/uart/README.md) | None | — | — | Reusable UART components (TX/RX, timing generator, ser/deser) behind `apb_uart` / `axim_uart`; real RTL, synth-ready Makefile (top `uart_receiver`), no standalone TB yet |
 | ✅ | [wishbone/wishbone_arbiter](units/wishbone/wishbone_arbiter/README.md) | Directed | `wishbone_arbiter_tb.sv` | T1–T4, SIMULATION PASS | Wishbone address-space arbiter; decodes 32-bit address to peripheral chip-selects |
 | ✅ | [wishbone/wishbone_generic_master](units/wishbone/wishbone_generic_master/README.md) | Directed | `wishbone_generic_master_tb.sv` | T1–T8 | Wishbone B4 pipelined master with AXI4-Lite slave request interface; 4-state FSM, auto-retry on `rty_i`, `err_i` → SLVERR; TB includes programmable WB slave model |
 
@@ -300,15 +322,22 @@ Level definitions:
 
 #### Verification Status: open items
 
-| Family | Unit | HDL state | HVL file | Current level | Target |
+These are the units whose RTL is present but whose verification is behind the rest of the library:
+
+| Family | Unit(s) | HDL state | HVL state | Current level | Target |
 | --- | --- | --- | --- | --- | --- |
-| wishbone | `wishbone_generic_master` | empty port-only stub, no logic | N/A — stub has no logic | L0 | deferred |
-| avalon | `avalon_memory_mapped_traffic_generator` | depends on missing `rtl_common.vh` | N/A — unresolvable dependency | L0 | blocked |
+| peripheral | `i2c`, `spi`, `uart`, `sdram` | real RTL cores; synth-ready Makefiles now in place | no standalone TB (exercised only through the `apb_*` wrappers) | L0 | standalone L1 TBs |
+| apb | `apb_i2c`, `apb_sdram` | real RTL wrappers; both now have real Makefiles | `NO_HVL.md` — no TB yet | L0 | wrapper L1 TBs |
+| cpu | `huc6280` | port-only stub | `NO_HVL.md` | L0 | implement RTL, then TB |
+| cpu | `mips32_1x4` | RTL complete (per-core I-caches + arbiters) | 11-line placeholder TB | L0 | real complex-level TB + synth/PR scripts |
+| cpu | `mips32_1x2` | RTL complete; cores individually UVM-verified | directed complex TB present but not yet run at complex level | L1 (partial) | run the complex-level TB to completion |
+| display | `display_port` | real link-training HDL (serializer/AUX stubbed) | UVM skeleton TB (elaboration only); **no Makefile** | L0 | add Makefile + real UVM stimulus/scoreboard |
+| display | `hdmi` | real TMDS encode (10:1 serializer stubbed) | UVM TB elaborates but drives no stimulus | L0/L1 | add functional stimulus + scoreboard |
 
-#### Open items
+#### Resolved since the last revision
 
-- **avalon_memory_mapped_traffic_generator** (blocked): Resolve or inline the missing `rtl_common.vh` definitions before the unit can synth or simulate.
-- **wishbone_generic_master** (deferred): Decide whether the port-only stub gets a real implementation before scheduling verification work.
+- **avalon_memory_mapped_traffic_generator** — the previously-missing `rtl_common.vh` header now exists under the unit's `inc/` (it defines the transaction-type enum plus `ENABLE`/`TRUE`/`FALSE`). The unit is no longer blocked and is expected to build/simulate on a survey re-run.
+- **wishbone_generic_master** — no longer a stub. The RTL is now a full Wishbone B4 pipelined master (v2.0: 4-state FSM, out-of-order AW/W capture, auto-retry on `rty_i`, `err_i`→AXI `SLVERR`) with a directed T1–T8 TB. Any residual `ICPD_INIT` sweep failure is a multi-driver TB issue, not missing logic.
 
 ### Priority 5: CPU subsystem completion
 

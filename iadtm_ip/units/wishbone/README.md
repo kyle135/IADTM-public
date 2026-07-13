@@ -4,9 +4,10 @@
 
 ## Overview
 
-Top-level Wishbone B3 library. Provides a shared SystemVerilog interface (`WishBone_if`)
-used by the Wishbone sub-units. Two sub-units are present: a simple address-space arbiter
-and a generic master BFM.
+Top-level Wishbone library. Provides a shared SystemVerilog interface (`WishBone_if`)
+used by the Wishbone sub-units. Two sub-units are present: `wishbone_arbiter` (a simple
+address-space chip-select decoder) and `wishbone_generic_master` (a full Wishbone B4
+pipelined master with an AXI4-Lite slave request interface — real RTL, not a stub).
 
 ---
 
@@ -15,11 +16,10 @@ and a generic master BFM.
 ```
 wishbone/
 ├── hvl/
-│   └── Interfaces/
+│   └── interfaces/
 │       └── wish_bone_interface.sv   — Shared WishBone_if interface definition
-└── units/
-    ├── WhisboneArbiter/             — Address-based chip-select decoder
-    └── WishboneGenericMaster/       — Parameterised Wishbone B3 master
+├── wishbone_arbiter/                — Address-based chip-select decoder (has README + TB)
+└── wishbone_generic_master/         — Wishbone B4 pipelined master, AXI4-Lite slave request IF (has README + TB)
 ```
 
 ---

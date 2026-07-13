@@ -4,8 +4,10 @@
 
 ## Overview
 
-Placeholder directory for an APB-attached I2C peripheral block. RTL and basic
-build scaffolding exist, but the unit README was missing.
+APB-attached I²C master peripheral: an APB register front-end wrapping the shared
+`peripheral/i2c` `i2c_master` core. The RTL is complete (register map, FIFOs, SCL clock
+divider) and buildable through its Makefile; a dedicated testbench is still pending
+(tracked by the `NO_HVL.md` marker).
 
 ## Verification
 
