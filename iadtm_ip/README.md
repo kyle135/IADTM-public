@@ -59,7 +59,7 @@ Counts in this table are derived from the [Unit Maturity Summary](#unit-maturity
 | graphics | 1 | 1/1 | 1/1 | 1/1 | `sprite_engine` stub synthesizes to zero gates (port-only skeleton) |
 | math | 12 | 12/12 | 12/12 | — | Build files are uppercase `Makefile` (READMEs are mixed case: `fixed_point*` use `readme.md`, `floating_point*` use `README.md`); per-unit `TOP_NAME`/filelist survey contracts still pending |
 | memory | 4 | 4/4 | 4/4 | 4/4 | `true_dual_port_memory` now supports `D < 8` (byte-strobe fix) |
-| peripheral | 4 | 4/4 | 4/4 | —† | **New family.** Reusable protocol cores (`i2c`, `spi`, `uart`, `sdram`) extracted as the shared engines behind the `apb_*` / `axim_*` wrappers; real RTL, now with synthesis-ready Makefiles (each top verified under yosys); standalone TBs and the ORFS area survey are still pending |
+| peripheral | 4 | 4/4 | 4/4 | —† | **New family.** Reusable protocol cores (`i2c`, `spi`, `uart`, `sdram`) extracted as the shared engines behind the `apb_*` / `axim_*` wrappers; real RTL with synthesis-ready Makefiles (each top verified under yosys). All four now have directed self-checking iverilog TBs (`spi`/`i2c`/`sdram` cores + `uart` TX); the ORFS area survey is still pending |
 | wishbone | 2 | 2/2 | 2/2 | 2/2 | `wishbone_arbiter` (combinational, 2 cells) and `wishbone_generic_master` (full B4 pipelined master, 4-state FSM) synth pass |
 
 \* Long-running synth (not a bug) — `mips32_1` / `mips32_1x2` need a raised `ORFS_SURVEY_TIMEOUT`. &nbsp; `†` Family contains units added since the last survey that have not yet been run.
@@ -304,10 +304,10 @@ Status key: ✅ Functional, TB complete &nbsp;|&nbsp; 🔧 Functional, TB presen
 | ✅ | [memory/ecc_memory](units/memory/ecc_memory/README.md) | Directed | `ecc_memory_tb.sv` | 3 checks, SIMULATION PASS | Dual-clock dual-port RAM with SECDED ECC (single-error correction, double-error detection) |
 | ✅ | [memory/simple_dual_port_memory](units/memory/simple_dual_port_memory/README.md) | Directed | `simple_dual_port_memory_tb.sv` | T1–T6 | Single-clock simple dual-port RAM; one write-only and one read-only port; `SYNC_READ` parameter |
 | ✅ | [memory/true_dual_port_memory](units/memory/true_dual_port_memory/README.md) | Directed | `true_dual_port_memory_tb.sv` | T1–T6 | Dual-clock memory; independent write port (`i_wclk`) and read-only port (`i_rclk`); byte-strobe now supports `D < 8` |
-| 🚧 | [peripheral/i2c](units/peripheral/i2c/README.md) | None | — | — | Reusable I²C protocol core (`i2c_master` + `i2c_slave`), the shared engine behind `apb_i2c` / `axim_i2c`; real RTL, synth-ready Makefile (top `i2c_master`), no standalone TB yet |
-| 🚧 | [peripheral/sdram](units/peripheral/sdram/README.md) | None | — | — | HY57V641620 SDR SDRAM controller core (real FSM RTL) behind `apb_sdram`; synth-ready Makefile + filelist added, no standalone TB yet |
-| 🚧 | [peripheral/spi](units/peripheral/spi/README.md) | None | — | — | Reusable SPI master core (`spi_master`) behind `apb_spi` / `axim_spi`; real RTL, synth-ready Makefile (top `spi_master`), no standalone TB yet |
-| 🚧 | [peripheral/uart](units/peripheral/uart/README.md) | None | — | — | Reusable UART components (TX/RX, timing generator, ser/deser) behind `apb_uart` / `axim_uart`; real RTL, synth-ready Makefile (top `uart_receiver`), no standalone TB yet |
+| ✅ | [peripheral/i2c](units/peripheral/i2c/README.md) | Directed | `i2c_master_tb.sv` | 13 checks, iverilog PASS | Reusable I²C master core (`i2c_master` + `i2c_slave`) behind `apb_i2c` / `axim_i2c`; directed TB with a behavioral I2C-slave model (write / read / wrong-addr NACK) |
+| ✅ | [peripheral/sdram](units/peripheral/sdram/README.md) | Directed | `sdram_hy57v641620_controller_tb.sv` | 7 checks, iverilog PASS | HY57V641620 SDR SDRAM controller behind `apb_sdram`; directed TB with a functional SDRAM model (word write/read, two banks, byte-masked write) |
+| ✅ | [peripheral/spi](units/peripheral/spi/README.md) | Directed | `spi_master_tb.sv` | 9 checks, iverilog PASS | Reusable SPI master core (`spi_master`) behind `apb_spi` / `axim_spi`; directed self-checking TB (write / read / command-only) |
+| 🔧 | [peripheral/uart](units/peripheral/uart/README.md) | Directed | `uart_transmitter_tb.sv` | 9 checks, iverilog PASS | Reusable UART components (TX/RX, timing generator, ser/deser) behind `apb_uart` / `axim_uart`; directed TB covers the TX path (`uart_transmitter`); synth top is `uart_receiver` |
 | ✅ | [wishbone/wishbone_arbiter](units/wishbone/wishbone_arbiter/README.md) | Directed | `wishbone_arbiter_tb.sv` | T1–T4, SIMULATION PASS | Wishbone address-space arbiter; decodes 32-bit address to peripheral chip-selects |
 | ✅ | [wishbone/wishbone_generic_master](units/wishbone/wishbone_generic_master/README.md) | Directed | `wishbone_generic_master_tb.sv` | T1–T8 | Wishbone B4 pipelined master with AXI4-Lite slave request interface; 4-state FSM, auto-retry on `rty_i`, `err_i` → SLVERR; TB includes programmable WB slave model |
 
@@ -326,7 +326,6 @@ These are the units whose RTL is present but whose verification is behind the re
 
 | Family | Unit(s) | HDL state | HVL state | Current level | Target |
 | --- | --- | --- | --- | --- | --- |
-| peripheral | `i2c`, `spi`, `uart`, `sdram` | real RTL cores; synth-ready Makefiles now in place | no standalone TB (exercised only through the `apb_*` wrappers) | L0 | standalone L1 TBs |
 | apb | `apb_i2c`, `apb_sdram` | real RTL wrappers; both now have real Makefiles | `NO_HVL.md` — no TB yet | L0 | wrapper L1 TBs |
 | cpu | `huc6280` | port-only stub | `NO_HVL.md` | L0 | implement RTL, then TB |
 | cpu | `mips32_1x4` | RTL complete (per-core I-caches + arbiters) | 11-line placeholder TB | L0 | real complex-level TB + synth/PR scripts |
@@ -336,6 +335,7 @@ These are the units whose RTL is present but whose verification is behind the re
 
 #### Resolved since the last revision
 
+- **peripheral cores (`spi`, `i2c`, `uart`, `sdram`)** — all four now have directed, self-checking iverilog testbenches (`make iverilog_all`), raising them from L0 to L1: `spi_master` (write/read/command-only, 9 checks), `i2c_master` (write/read/NACK against a behavioral I2C-slave model, 13 checks), `uart_transmitter` (serial frame reconstruction, 9 checks), and `sdram_hy57v641620_controller` (word/masked write-read against a functional SDRAM model, 7 checks).
 - **avalon_memory_mapped_traffic_generator** — the previously-missing `rtl_common.vh` header now exists under the unit's `inc/` (it defines the transaction-type enum plus `ENABLE`/`TRUE`/`FALSE`). The unit is no longer blocked and is expected to build/simulate on a survey re-run.
 - **wishbone_generic_master** — no longer a stub. The RTL is now a full Wishbone B4 pipelined master (v2.0: 4-state FSM, out-of-order AW/W capture, auto-retry on `rty_i`, `err_i`→AXI `SLVERR`) with a directed T1–T8 TB. Any residual `ICPD_INIT` sweep failure is a multi-driver TB issue, not missing logic.
 
