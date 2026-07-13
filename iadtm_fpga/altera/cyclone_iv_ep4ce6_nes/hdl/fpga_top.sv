@@ -94,7 +94,7 @@ module fpga_top
     // Joypad register interface        //----------------------------- ------------------
     wire [7:0]  w_joypad1_buttons;      // Joypad 1 button states (active high for pressed)
     wire [7:0]  w_joypad2_buttons;      // Joypad 2 button states (active high for pressed)
-    wire        w_btn_a;
+    wire        w_btn_a;                // 
     wire        w_btn_b;
     wire        w_btn_select;
     wire        w_btn_start;
