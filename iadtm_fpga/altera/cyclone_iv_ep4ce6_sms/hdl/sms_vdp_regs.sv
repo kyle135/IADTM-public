@@ -27,14 +27,14 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sms_vdp_regs
-(//------------------------------------------//---------------------------------------
-    // Clocks and resets                        // Descriptions
-    //------------------------------------------//---------------------------------------
+(//--------------------------------------------//----------------------------------------
+    // Clocks and resets                       // Descriptions
+    //-----------------------------------------//----------------------------------------
     input  wire        i_clk,                  // CPU clock (~3.58 MHz)
     input  wire        i_rstn,                 // Active-low asynchronous reset
-    //------------------------------------------//---------------------------------------
-    // CPU-side VDP port strobes                // Descriptions
-    //------------------------------------------//---------------------------------------
+    //-----------------------------------------//---------------------------------------
+    // CPU-side VDP port strobes               // Descriptions
+    //-----------------------------------------//---------------------------------------
     input  wire        i_vdp_data_wr,          // Pulse: CPU write to data port (0xBE)
     input  wire        i_vdp_data_rd,          // Pulse: CPU read from data port (0xBE)
     input  wire        i_vdp_ctrl_wr,          // Pulse: CPU write to ctrl port (0xBF)
@@ -42,9 +42,9 @@ module sms_vdp_regs
     input  wire [7:0]  i_vdp_wdata,            // Write data from CPU
     output logic [7:0] o_vdp_data_rdata,       // Read data for data port (0xBE)
     output wire  [7:0] o_vdp_ctrl_rdata,       // Read data for ctrl port (0xBF) = status
-    //------------------------------------------//---------------------------------------
-    // VRAM CPU access path                     // Descriptions
-    //------------------------------------------//---------------------------------------
+    //-----------------------------------------//---------------------------------------
+    // VRAM CPU access path                    // Descriptions
+    //-----------------------------------------//---------------------------------------
     output wire  [13:0] o_vram_cpu_rd_addr,    // VRAM read address for CPU
     input  wire  [7:0]  i_vram_cpu_rdata,      // VRAM read data for CPU
     output logic        o_vram_wr,             // VRAM write enable
@@ -53,19 +53,19 @@ module sms_vdp_regs
     output logic        o_cram_wr,             // CRAM write enable
     output logic [4:0]  o_cram_addr,           // CRAM write address
     output logic [7:0]  o_cram_wdata,          // CRAM write data
-    //------------------------------------------//---------------------------------------
-    // VSYNC from VGA timing block              // Descriptions
-    //------------------------------------------//---------------------------------------
+    //-----------------------------------------//----------------------------------------
+    // VSYNC from VGA timing block             // Descriptions
+    //-----------------------------------------//----------------------------------------
     input  wire        i_vsync_n,              // VGA vsync (active-low)
     input  wire        i_sprite_ovr,           // Sticky sprite overflow status from renderer
     input  wire        i_sprite_col,           // Sticky sprite collision status from renderer
-    //------------------------------------------//---------------------------------------
-    // Interrupt output                         // Descriptions
-    //------------------------------------------//---------------------------------------
+    //-----------------------------------------//----------------------------------------
+    // Interrupt output                        // Descriptions
+    //-----------------------------------------//----------------------------------------
     output wire        o_vdp_int_n,            // VDP interrupt request (active-low)
-    //------------------------------------------//---------------------------------------
-    // Exposed register file (to renderer)      // Descriptions
-    //------------------------------------------//---------------------------------------
+    //-----------------------------------------//----------------------------------------
+    // Exposed register file (to renderer)     // Descriptions
+    //-----------------------------------------//----------------------------------------
     output wire [7:0]  o_reg0,                 // VDP register 0  (mode control 1)
     output wire [7:0]  o_reg1,                 // VDP register 1  (mode control 2)
     output wire [7:0]  o_reg2,                 // VDP register 2  (name table base addr)
@@ -183,18 +183,74 @@ module sms_vdp_regs
             o_vdp_data_rdata = 8'hFF;
     end
 
-    // Register file outputs
+
+    // VDP Registers
+    //      +-------+-------+-------+-------+-------+-------+-------+-------+
+    //      |VScroll|HScroll| LEFT  |       |Sprite |       |       |       |
+    //  R0  |Inhibit|Inhibit| Col   |  IE1  |Shift  |   1   |   1   |   0   |
+    //      |Bit    |Bit    | Blank |       |Bit    |       |  (M1) |       |
+    //      +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg0  = r_vdp_reg[0];
+    //      +-------+-------+-------+-------+-------+-------+-------+-------+
+    //      |       |Screen |       |       |       |       |Sprite |Sprite |
+    //  R1  |   1   |Enable |  IE   |   0   |   0   |   0   | Size  |Mag Bit|
+    //      |       |Bit    |       |  (M1) |  (M2) |       | 8/16  |       |
+    //      +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg1  = r_vdp_reg[1];
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |       |       |       | SCRN  | SCRN  | SCRN  |       |
+    // R2  |   1   |   1   |   1   |   1   | BASE  | BASE  | BASE  |   1   | $FF(Screen Base at $3800)
+    //     |       |       |       |       | 2     | 1     | 0     |       |
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+    
     assign o_reg2  = r_vdp_reg[2];
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |       |       |       |       |       |       |       |
+    // R3  |   1   |   1   |   1   |   1   |   1   |   1   |   1   |   1   | $FF
+    //     |       |       |       |       |       |       |       |       |
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg3  = r_vdp_reg[3];
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |       |       |       |       |       |       |       |
+    // R4  |   1   |   1   |   1   |   1   |   1   |   1   |   1   |   1   | $FF
+    //     |       |       |       |       |       |       |       |       |
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg4  = r_vdp_reg[4];
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |  SAT  |  SAT  |  SAT  |  SAT  |  SAT  |  SAT  |       | $FF (SAT at $3F00)
+    // R5  |   1   |  BASE |  BASE |  BASE |  BASE |  BASE |  BASE |   1   | SAT=Sprite Attribute
+    //     |       |5      |4      |3      |2      |1      |0      |       |     Table
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg5  = r_vdp_reg[5];
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |       |       |       |       |  CGEN |       |       | $FB (CG at $0000)
+    // R6  |   1   |   1   |   1   |   1   |   1   |  BANK |   1   |   1   | CGEN=Character
+    //     |       |       |       |       |       |   0   |       |       |      Generataor
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg6  = r_vdp_reg[6];
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |       |       |       |       |       |       |       |
+    // R7  |   1   |   1   |   1   |   1   |BORDER |BORDER |BORSER |BORDER |   Border Color
+    //     |       |       |       |       |3      |2      |1      |0      |
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg7  = r_vdp_reg[7];
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |       |       |       |       |       |       |       | $00 Horizontal
+    // R8  |HSCROLL|HSCROLL|HSCROLL|HSCROLL|HSCROLL|HSCROLL|HSCROLL|HSCROLL|     Scroll
+    //     |7      |6      |5      |4      |3      |2      |1      |0      |     <-----
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg8  = r_vdp_reg[8];
+    //               +-------+-------+-------+-------+-------+-------+-------+-------+
+    //               |       |       |       |       |       |       |       |       | $00 Vertival
+    //           R9  |VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|     Scroll
+    //               |7      |6      |5      |4      |3      |2      |1      |0      |              
+    //               +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg9  = r_vdp_reg[9];
-    assign o_reg10 = r_vdp_reg[10];
+    //               +-------+-------+-------+-------+-------+-------+-------+-------+
+    //               |       |       |       |       |       |       |       |       | $FF Horizontal
+    //           R10 |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |     Line Interrupt
+    //               |7      |6      |5      |4      |3      |2      |1      |0      | ($C1-$FF=Disable)
+    //               +-------+-------+-------+-------+-------+-------+-------+-------+
+    assign o_reg10 = r_vdp_reg[10];    
 
     //-----------------------------------------------------------------------------------
     // Sequential logic - single always_ff owns all VDP register state
