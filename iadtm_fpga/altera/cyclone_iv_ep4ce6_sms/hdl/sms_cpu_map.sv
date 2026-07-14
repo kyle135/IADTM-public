@@ -225,6 +225,8 @@ module sms_cpu_map
     // 4000-7FFF    | slot1                         | {slot1[4:0], addr[13:0]}
     // 8000-BFFF    | slot2                         | {slot2[4:0], addr[13:0]}
     //
+
+    
     // Out-of-range physical addresses return 8'hFF.
     function automatic [7:0] f_cart_rom_byte;
         input [15:0] i_addr;
@@ -380,9 +382,44 @@ module sms_cpu_map
 
             if (w_mem_wr) begin
                 unique case (i_cpu_addr)
+                    // *  $FFFC - Frame 2 RAM Control Register                    
+                    //  msb  7           4   3   2   1   0  lsb
+                    //     +---+---+---+---+---+---+---+---+
+                    //     |   | 0 | 0 |   |   |   |   |   |
+                    //     +---+---+---+---+---+---+---+---+
+                    //       |           |   |   | \___ ___/
+                    //       |           |   |   |     +---- Bank Number Shift
+                    //       |           |   |   +---------- Ext RAM Bank Number
+                    //       |           |   +-------------- ROM/RAM SW. 0=ROM, 1=RAM
+                    //       |           +------------------ RAM Write Protect Sw.?
+                    //       +------------------------------ Dev Brd Write Protect Sw.?                    
                     16'hFFFC: r_mapper_ram_ctrl <= i_cpu_wdata;
+                    // *  $FFFD - Frame 0 Control Register
+                    //  msb                               lsb
+                    //    +---+---+---+---+---+---+---+---+
+                    //    | 0 | 0 | 0 |   |   |   |   |   |
+                    //    +---+---+---+---+---+---+---+---+
+                    //                |___________________|
+                    //                          |
+                    //               ROM Page Number for Frame 0   
                     16'hFFFD: r_mapper_slot0    <= i_cpu_wdata;
+                    // *  $FFFE - Frame 1 Control Register
+                    // msb                         lsb
+                    //   +---+---+---+---+---+---+---+---+
+                    //   | 0 | 0 | 0 |   |   |   |   |   |
+                    //   +---+---+---+---+---+---+---+---+
+                    //               |___________________|
+                    //                        |
+                    //            ROM Page Number for Frame 1                      
                     16'hFFFE: r_mapper_slot1    <= i_cpu_wdata;
+                    // *  $FFFF - Frame 2 Control Register
+                    // msb                         lsb
+                    //   +---+---+---+---+---+---+---+---+
+                    //   | 0 | 0 | 0 |   |   |   |   |   |
+                    //   +---+---+---+---+---+---+---+---+
+                    //               |___________________|
+                    //                        |
+                    //            ROM Page Number for Frame 2                      
                     16'hFFFF: r_mapper_slot2    <= i_cpu_wdata;
                     default: begin
                     end
@@ -393,3 +430,27 @@ module sms_cpu_map
 
 endmodule : sms_cpu_map
 `default_nettype wire
+
+// (2)   Memory Control Registers
+
+
+ 
+
+ 
+
+
+
+
+// NOTE:  When power is applied, the following data is set
+//        by the system ROM program:
+
+//            $FFFF = 2
+//            $FFFE = 1
+//            $FFFD = 0
+//            $FFFC = 0
+
+//        Bit 7 of $FFFC is write protect bit for ROM Board
+//        (Just for development board only)
+           
+//            0 = R/W
+//            1 = Read Only

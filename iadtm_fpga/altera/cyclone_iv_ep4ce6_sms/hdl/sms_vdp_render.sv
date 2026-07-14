@@ -178,57 +178,91 @@ module sms_vdp_render
     //                    RGB decode / output gate (in SMS window only)
 
     //-----------------------------------------------------------------------------------
-    // Local nets
+    // Internal Signals
     //-----------------------------------------------------------------------------------
+    // SAT bases                                //---------------------------------------
+    wire [13:0] w_sat_base;                     // 
+    wire [13:0] w_sat_xn_base;                  // 
+    // VRAM and CRAM storage                    //---------------------------------------
+    wire        w_preload_sprite_23;            // 
+    wire        w_preload_sprite_01;
+    wire        w_preload_sprite_line;
+    wire [ 4:0] w_preload_sprite_01_off;
+    wire [ 5:0] w_vram_fetch_sel_req;
+    wire [13:0] w_pat0_addr;
+    wire [13:0] w_pat1_addr;
+    wire [13:0] w_pat2_addr;
+    wire [13:0] w_pat3_addr;
 
-    // SAT bases are used by the phased VRAM scheduler before the sprite block.
-    wire [13:0] w_sat_base    = {i_reg5[6:0], 7'b0};
-    wire [13:0] w_sat_xn_base = w_sat_base + 14'd128;
-
-    //-----------------------------------------------------------------------------------
-    // VRAM and CRAM storage (explicit dual-port wrappers)
-    //-----------------------------------------------------------------------------------
-    logic [7:0] w_vram_cpu_rdata_i;
-    logic [7:0] w_vram_render_rdata;
-    logic [7:0] w_cram_pix_rdata;
-    logic [7:0] w_cram_cpu_rdata_unused;
+    logic [ 7:0] w_vram_cpu_rdata_i;
+    logic [ 7:0] w_vram_render_rdata;
+    logic [ 7:0] w_cram_pix_rdata;
+    logic [ 7:0] w_cram_cpu_rdata_unused;
     logic [13:0] w_vram_cpu_addr;
     logic [13:0] w_vram_render_addr;
-    logic [5:0] r_vram_fetch_sel;
-    logic [4:0] r_cram_rd_addr;
-    logic [7:0] r_nt_lo;
-    logic [8:0] r_bg_tile_num;
-    logic [2:0] r_bg_px;
-    logic [2:0] r_bg_py;
-    logic       r_bg_pal;
-    logic [7:0] r_bg_pat0;
-    logic [7:0] r_bg_pat1;
-    logic [7:0] r_bg_pat2;
-    logic [7:0] r_bg_pat3;
-    logic [7:0] r_spr_pat0 [0:7];
-    logic [7:0] r_spr_pat1 [0:7];
-    logic [7:0] r_spr_pat2 [0:7];
-    logic [7:0] r_spr_pat3 [0:7];
-    logic [7:0] r_sat_y_shadow [0:63];
-    logic [7:0] r_sat_x_shadow [0:63];
-    logic [7:0] r_sat_n_shadow [0:63];
-    logic       r_sprite_ovr;
-    logic       r_sprite_col;
+    logic [ 5:0] r_vram_fetch_sel;
+    logic [ 4:0] r_cram_rd_addr;
+    logic [ 7:0] r_nt_lo;
+    logic [ 8:0] r_bg_tile_num;
+    logic [ 2:0] r_bg_px;
+    logic [ 2:0] r_bg_py;
+    logic        r_bg_pal;
+    logic [ 7:0] r_bg_pat0;
+    logic [ 7:0] r_bg_pat1;
+    logic [ 7:0] r_bg_pat2;
+    logic [ 7:0] r_bg_pat3;
+    logic [ 7:0] r_spr_pat0 [0:7];
+    logic [ 7:0] r_spr_pat1 [0:7];
+    logic [ 7:0] r_spr_pat2 [0:7];
+    logic [ 7:0] r_spr_pat3 [0:7];
+    logic [ 7:0] r_sat_y_shadow [0:63];
+    logic [ 7:0] r_sat_x_shadow [0:63];
+    logic [7 :0] r_sat_n_shadow [0:63];
+    logic        r_sprite_ovr;
+    logic        r_sprite_col;
 
+    // BG tile renderer (scrolled coordinates)
+    wire [4:0]  w_tile_col;
+    wire [4:0]  w_tile_row;
+    wire [2:0]  w_bit_x;
+    wire [2:0]  w_bit_y;
+    wire [13:0] w_name_base;
+    wire [13:0] w_name_addr;
+
+    wire w_in_sms_v;
+    wire w_in_sms_h;
+    wire w_in_sms;
+
+    wire [8:0] w_sms_x_full;
+    wire [8:0] w_sms_y_full;
+    wire [7:0] w_sms_x;
+    wire [7:0] w_sms_y;
+    // Sprite Cache                     //-----------------
+    logic [7:0] r_spr_x    [0:7];       // 
+    logic [7:0] r_spr_tile [0:7];       // 
+    logic [7:0] r_spr_row  [0:7];       // pixel row within tile (y - sy - 1)
+    logic       r_spr_valid[0:7];       // 
+    logic [7:0] r_prev_sms_y;           //
+    integer     si;                     //
+    // Sprite pixel computation         //-------------------------------
+    wire [7:0] w_in_x;                  // one bit per slot    
+    
     //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+    
     // Memory wrappers
-    //-----------------------------------------------------------------------------------
-    wire w_preload_sprite_23 = w_in_sms_v && i_active_video && (i_h_count < 11'd24);
-    wire w_preload_sprite_01 = w_in_sms_v && i_active_video && (i_h_count >= 11'd32) && (i_h_count < 11'd40);
-    wire w_preload_sprite_line = w_preload_sprite_23 || w_preload_sprite_01;
-    wire [4:0] w_preload_sprite_01_off = i_h_count[4:0] - 5'd32;
-    wire [5:0] w_vram_fetch_sel_req = w_preload_sprite_23 ? (6'd40 + i_h_count[4:0]) :
+    assign w_preload_sprite_23 = w_in_sms_v && i_active_video && (i_h_count < 11'd24);
+    assign w_preload_sprite_01 = w_in_sms_v && i_active_video && (i_h_count >= 11'd32) && (i_h_count < 11'd40);
+    assign w_preload_sprite_line = w_preload_sprite_23 || w_preload_sprite_01;
+    assign w_preload_sprite_01_off = 5'(i_h_count[4:0] - 6'd32);
+    assign w_vram_fetch_sel_req = w_preload_sprite_23 ? (6'd40 + i_h_count[4:0]) :
                                       w_preload_sprite_01 ? (6'd32 + w_preload_sprite_01_off) :
                                       {2'b00, i_h_count[3:0]};
-    wire [13:0] w_pat0_addr = {r_bg_tile_num, 5'b0} + {9'b0, r_bg_py, 2'b0};
-    wire [13:0] w_pat1_addr = w_pat0_addr + 14'd1;
-    wire [13:0] w_pat2_addr = w_pat0_addr + 14'd2;
-    wire [13:0] w_pat3_addr = w_pat0_addr + 14'd3;
+    assign w_pat0_addr = {r_bg_tile_num, 5'b0} + {9'b0, r_bg_py, 2'b0};
+    assign w_pat1_addr = w_pat0_addr + 14'd1;
+    assign w_pat2_addr = w_pat0_addr + 14'd2;
+    assign w_pat3_addr = w_pat0_addr + 14'd3;
     // Build the base sprite pattern address (plane 0) for the current sprite row.
     // Address layout:
     //   {pattern_page, tile_index, row_within_tile[2:0], plane_select[1:0]}
@@ -274,11 +308,8 @@ module sms_vdp_render
         end
     endfunction
 
-    //-----------------------------------------------------------------------------------
-    // Continuous assignments and combinational logic
-    //-----------------------------------------------------------------------------------
-
     assign w_vram_cpu_addr = i_vram_wr ? i_vram_addr : i_vram_cpu_rd_addr;
+
     // VRAM render-address scheduler (drives Port-B read address):
     //   - Normal BG path (w_preload_sprite_line=0) uses a 6-step micro-sequence
     //     selected by w_vram_fetch_sel_req[3:0]:
@@ -317,9 +348,7 @@ module sms_vdp_render
 
     assign o_vram_cpu_rdata = w_vram_cpu_rdata_i;
 
-    //-----------------------------------------------------------------------------------
     // Window detection and SMS pixel coordinates
-    //-----------------------------------------------------------------------------------
     // VGA-to-SMS coordinate mapping.
     // VGA active area is 640x480. SMS image is 256x192, doubled to 512x384 and
     // centered at (SMS_XOFF, SMS_YOFF) = (64, 48).
@@ -333,14 +362,14 @@ module sms_vdp_render
     //           |<--------------- 384 pixels ------------------->|
     //   SMS Y:       0                ...                     191
     //                 ^ divide-by-2 after subtracting YOFF
-    wire w_in_sms_h = (i_h_count >= 11'(SMS_XOFF)) && (i_h_count < 11'(SMS_XOFF + SMS_XW));
-    wire w_in_sms_v = (i_v_count >= 11'(SMS_YOFF)) && (i_v_count < 11'(SMS_YOFF + SMS_YH));
-    wire w_in_sms   = w_in_sms_h && w_in_sms_v && i_active_video;
+    assign w_in_sms_h = (i_h_count >= 11'(SMS_XOFF)) && (i_h_count < 11'(SMS_XOFF + SMS_XW));
+    assign w_in_sms_v = (i_v_count >= 11'(SMS_YOFF)) && (i_v_count < 11'(SMS_YOFF + SMS_YH));
+    assign w_in_sms   = w_in_sms_h && w_in_sms_v && i_active_video;
 
-    wire [8:0] w_sms_x_full = (i_h_count - 11'(SMS_XOFF)) >> 1;
-    wire [8:0] w_sms_y_full = (i_v_count - 11'(SMS_YOFF)) >> 1;
-    wire [7:0] w_sms_x = w_sms_x_full[7:0];
-    wire [7:0] w_sms_y = w_sms_y_full[7:0];
+    assign w_sms_x_full = (i_h_count - 11'(SMS_XOFF)) >> 1;
+    assign w_sms_y_full = (i_v_count - 11'(SMS_YOFF)) >> 1;
+    assign w_sms_x = w_sms_x_full[7:0];
+    assign w_sms_y = w_sms_y_full[7:0];
 
     //-----------------------------------------------------------------------------------
     // BG scroll
@@ -352,16 +381,14 @@ module sms_vdp_render
     wire [8:0] w_raw_y = {1'b0, w_sms_y} + {1'b0, i_reg9};
     wire [7:0] w_scr_y = (w_raw_y >= 9'd224) ? w_raw_y[7:0] - 8'd224 : w_raw_y[7:0];
 
-    //-----------------------------------------------------------------------------------
-    // BG tile renderer (scrolled coordinates)
-    //-----------------------------------------------------------------------------------
-    wire [4:0]  w_tile_col  = w_scr_x[7:3];
-    wire [4:0]  w_tile_row  = w_scr_y[7:3];
-    wire [2:0]  w_bit_x     = w_scr_x[2:0];
-    wire [2:0]  w_bit_y     = w_scr_y[2:0];
 
-    wire [13:0] w_name_base = {i_reg2[3:1], 11'b0};
-    wire [13:0] w_name_addr = w_name_base
+    // BG tile renderer (scrolled coordinates)
+    assign w_tile_col  = w_scr_x[7:3];
+    assign w_tile_row  = w_scr_y[7:3];
+    assign w_bit_x     = w_scr_x[2:0];
+    assign w_bit_y     = w_scr_y[2:0];
+    assign w_name_base = {i_reg2[3:1], 11'b0};
+    assign w_name_addr = w_name_base
                             + {3'b0, w_tile_row, 6'b0}
                             + {8'b0, w_tile_col, 1'b0};
 
@@ -429,12 +456,7 @@ module sms_vdp_render
     //   - SAT scan stops at the first 0xD0 terminator, matching SMS list semantics.
     //   - The first 8 active sprites on the line are cached for rendering.
     //   - A 9th active sprite raises the overflow flag for the status path.
-    logic [7:0] r_spr_x    [0:7];
-    logic [7:0] r_spr_tile [0:7];
-    logic [7:0] r_spr_row  [0:7];   // pixel row within tile (y - sy - 1)
-    logic       r_spr_valid[0:7];
-    logic [7:0] r_prev_sms_y;
-    integer     si;
+
     // Return whether sprite Y entry `sy` is active on the current SMS scanline.
     // SMS SAT semantics:
     //   - sy == 8'hD0 is treated as an end marker (inactive).
@@ -556,9 +578,7 @@ module sms_vdp_render
     // Sprites use upper 16 CRAM entries (cram[16..31])
     wire [4:0]  w_spr_cram  = {1'b1, w_spr_cidx};
 
-    //-----------------------------------------------------------------------------------
     // Final pixel: sprite over BG when sprite is non-transparent
-    //-----------------------------------------------------------------------------------
     // Final palette path.
     //
     //   BG path:      pattern planes -> bg_cidx -> bg_cram_index
@@ -633,6 +653,9 @@ module sms_vdp_render
     assign o_line_int_n = ~r_line_int;
     assign o_sprite_ovr = r_sprite_ovr;
     assign o_sprite_col = r_sprite_col;
+
+    assign w_sat_base    = {i_reg5[6:0], 7'b0};
+    assign w_sat_xn_base = w_sat_base + 14'd128;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
