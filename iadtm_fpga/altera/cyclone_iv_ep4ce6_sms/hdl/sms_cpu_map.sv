@@ -5,19 +5,23 @@
 //  File:        sms_cpu_map.sv
 //  Module:      sms_cpu_map
 //  Description:
-//      Staged Sega Master System CPU-facing map for Z80 integration. This module
-//      provides memory decode skeleton logic, WRAM and mirror behavior, mapper
-//      control registers, and initial VDP/PSG/Joypad I/O decode hooks.
+//      Sega Master System CPU-facing map for Z80 integration. Provides the memory
+//      decode, 8 KB mirrored WRAM, the three-slot Sega paging mapper, and the
+//      VDP/PSG/joypad I/O port decode with single-cycle strobe generation.
 //
 // CPU address-space map (SMS/Z80-facing)
 // =======================================
 //
-//   0000-03FF : fixed ROM window (page 0)
-//   0400-3FFF : slot0 banked ROM window (16 KB)
-//   4000-7FFF : slot1 banked ROM window (16 KB)
-//   8000-BFFF : slot2 banked ROM window (16 KB)
+//   0000-03FF : fixed ROM  -- always page 0 (keeps the reset/IRQ vectors mapped)
+//   0400-3FFF : slot0 window -- remainder of the 16 KB page selected by $FFFD
+//   4000-7FFF : slot1 window -- 16 KB page selected by $FFFE
+//   8000-BFFF : slot2 window -- 16 KB page selected by $FFFF
 //   C000-FFF7 : WRAM (mirrored by 13-bit address)
 //   FFFC-FFFF : mapper control registers
+//
+//   The BIOS table and figures below reproduce the Sega Mk3 manual for reference
+//   only. This module implements no BIOS/OS ROM and no port $3E memory control;
+//   the real behavior is the address map above (first 1 KB fixed; slots banked).
 //
 //
 //   BIOS Entry Points (v1.3)
@@ -104,8 +108,8 @@ module sms_cpu_map
     //------------------------------------------//---------------------------------------
     // Joypad and VDP sideband                  // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire [7:0]  i_joypad1_state,        // Joypad 1 sampled state
-    input  wire [7:0]  i_joypad2_state,        // Joypad 2 sampled state
+    input  wire [7:0]  i_joypad1_state,        // $DC port byte (P1 + P2 up/down), pre-packed by caller
+    input  wire [7:0]  i_joypad2_state,        // $DD port byte (P2 rest + reset/TH), pre-packed by caller
     input  wire [7:0]  i_vdp_data_rdata,       // VDP data port read data
     input  wire [7:0]  i_vdp_ctrl_rdata,       // VDP control port read data
     input  wire        i_vdp_int_n,            // VDP interrupt (active-low)
@@ -128,36 +132,26 @@ module sms_cpu_map
     localparam int WRAM_DEPTH    = 8192;
     localparam int ROM_ADDR_BITS = $clog2(ROM_DEPTH);
 
-
-    //
-    // I/O map (decoded in this block):
-    //   BE : VDP data
-    //   BF : VDP control/status
-    //   DC : joypad 1
-    //   DD : joypad 2
-    //   7F : PSG write
-
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
     (* ramstyle = "M9K" *) logic [7:0] r_wram [0:WRAM_DEPTH-1];
-    logic [7:0] r_cart_rom [0:ROM_DEPTH-1];
-    logic [7:0] r_wram_rdata;
+    logic [ 7:0] r_cart_rom [0:ROM_DEPTH-1];            // Cartridge ROM image
+    logic [ 7:0] r_wram_rdata;                          // Registered WRAM read data
 
-    logic [7:0] r_mapper_ram_ctrl;
-    logic [7:0] r_mapper_slot0;
-    logic [7:0] r_mapper_slot1;
-    logic [7:0] r_mapper_slot2;
-    logic       r_vdp_data_wr;
-    logic       r_vdp_data_rd;
-    logic       r_vdp_ctrl_wr;
-    logic       r_vdp_ctrl_rd;
-    logic [7:0]  r_vdp_wdata;
-    logic       r_psg_wr;
-    logic [7:0]  r_psg_wdata;
-    logic       r_io_wr_prev;
-    logic       r_io_rd_prev;
-
+    logic [ 7:0] r_mapper_ram_ctrl;
+    logic [ 7:0] r_mapper_slot0;
+    logic [ 7:0] r_mapper_slot1;
+    logic [ 7:0] r_mapper_slot2;
+    logic        r_vdp_data_wr;
+    logic        r_vdp_data_rd;
+    logic        r_vdp_ctrl_wr;
+    logic        r_vdp_ctrl_rd;
+    logic [ 7:0] r_vdp_wdata;
+    logic        r_psg_wr;
+    logic [ 7:0] r_psg_wdata;
+    logic        r_io_wr_prev;
+    logic        r_io_rd_prev;
 // synthesis translate_off
     string      r_rom_hex_path;
 // synthesis translate_on
@@ -167,7 +161,7 @@ module sms_cpu_map
     wire        w_mem_wr;
     wire        w_io_rd;
     wire        w_io_wr;
-    wire [7:0]  w_io_port;
+    wire [ 7:0] w_io_port;
     wire        w_wram_sel;
     wire [12:0] w_wram_addr;
     wire        w_io_wr_pulse;
@@ -189,18 +183,25 @@ module sms_cpu_map
     assign w_io_rd  = (~i_cpu_iorq_n) & (~i_cpu_rd_n);
     assign w_io_wr  = (~i_cpu_iorq_n) & (~i_cpu_wr_n);
 
+    // Z80 I/O port number is carried in the low byte of the address.
     assign w_io_port   = i_cpu_addr[7:0];
+    // 8 KB WRAM at C000-DFFF, mirrored at E000-FFxx: addr[12:0] drops bit 13 so
+    // E000 aliases C000. Select stops at FFF7 so the mapper regs FFFC-FFFF (and the
+    // FFF8-FFFB gap, which falls through to slot2 ROM) are not shadowed by the mirror.
     assign w_wram_sel  = (i_cpu_addr >= 16'hC000) && (i_cpu_addr <= 16'hFFF7);
     assign w_wram_addr = i_cpu_addr[12:0];
+    // Edge-detect the I/O strobes: one clock-wide pulse per Z80 I/O cycle, so a
+    // level-held IORQ writes the VDP/PSG once rather than on every cycle it is high.
     assign w_io_wr_pulse = w_io_wr & ~r_io_wr_prev;
     assign w_io_rd_pulse = w_io_rd & ~r_io_rd_prev;
 
-    // Peripheral decode summary
-    // =========================
-    //
-    //   w_io_port == BE --> VDP data read/write pulses
-    //   w_io_port == BF --> VDP control read/write pulses
-    //   w_io_port == 7F --> PSG write pulse
+    // I/O port decode summary
+    // =======================
+    //   $7F : PSG          -- write
+    //   $BE : VDP data     -- read / write
+    //   $BF : VDP control  -- read = status, write = command
+    //   $DC : joypad 1     -- read
+    //   $DD : joypad 2     -- read
 
     assign o_vdp_data_wr = r_vdp_data_wr;
     assign o_vdp_data_rd = r_vdp_data_rd;
@@ -211,7 +212,23 @@ module sms_cpu_map
     assign o_psg_wr    = r_psg_wr;
     assign o_psg_wdata = r_psg_wdata;
 
+    // Interrupts
+    // ==========
+    // The VDP VBLANK and H-Line interrupts are gated by the IE (R1 bit 5)
+    // and IE1 (R0 bit 4) enable bits:
+    //
+    //   IE  IE1   Interrupt source
+    //   --  ---   -----------------
+    //    0   1    H-Line only
+    //    1   1    H-Line and VBLANK
+    //
+    // Accepting an INT disables further interrupts (as if a DI executed), so
+    // an interrupt handler must restore registers, execute EI, and return.
+    // This module only forwards the VDP interrupt line to the CPU.
+
     assign o_cpu_int_n = i_vdp_int_n;
+
+
 
     // Mapper translation helper
     // =========================
@@ -227,6 +244,11 @@ module sms_cpu_map
     //
 
     
+    // Physical byte = (page << 14) | (addr & 0x3FFF): the slot register's low 5
+    // bits are the 16 KB page number and addr[13:0] is the offset within the page.
+    // The first 1 KB bypasses paging (always page 0) so the reset/IRQ vectors can
+    // never be banked out. The page field is 5 bits, so at most 32 x 16 KB = 512 KB
+    // of ROM is reachable regardless of ROM_DEPTH.
     // Out-of-range physical addresses return 8'hFF.
     function automatic [7:0] f_cart_rom_byte;
         input [15:0] i_addr;
@@ -283,7 +305,7 @@ module sms_cpu_map
                 o_cpu_rdata = r_wram_rdata;
             end
             else begin
-                unique case (i_cpu_addr)
+                unique case (i_cpu_addr)                    
                     16'hFFFC: o_cpu_rdata = r_mapper_ram_ctrl;
                     16'hFFFD: o_cpu_rdata = r_mapper_slot0;
                     16'hFFFE: o_cpu_rdata = r_mapper_slot1;
@@ -294,8 +316,35 @@ module sms_cpu_map
         end
         else if (w_io_rd) begin
             unique case (w_io_port)
+                //      +-------┬-------┬-------┬-------┬-------┬-------┬-------┬-------┐
+                //      │       │       │       │       │       │       │       |       │
+                // $BE  │   -   │   -   │   -   │   -   │   -   │   -   │   -   |   -   │ Read: VDP Data
+                //      │       │       │       │       │       │       │       |       │
+                //      └-------┴-------┴-------┴-------┴-------┴-------┴-------┴-------┘
                 8'hBE:   o_cpu_rdata = i_vdp_data_rdata;
+
+                //      +-------┬-------┬-------┬-------┬-------┬-------┬-------┬-------┐
+                //      │INTER- │SPRITE │SPRITE │       │       │       │       │       │
+                // $BF  │RUPT   │OVER-  │COLLIS-│   X   │   X   │   X   │   X   │   X   │  Read:  VDP Status
+                //      │SOURCE │FLOW   │ION    │       │       │       │       │       │
+                //      └-------┴-------┴-------┴-------┴-------┴-------+-------+-------┘
+                //          |       |       |
+                //          |       |       └______ 1: Two sprites touched.        -┐
+                //          |       └______________ 1: Too many sprites on a line.  |_____ Latched at HBlank time,
+                //          └______________________ 0: Line interrupt.              |      cleared by reading $BF.
+                //                                      1: Vertical interrupt.     -+                            
                 8'hBF:   o_cpu_rdata = i_vdp_ctrl_rdata;
+                //      +-------┬-------┬-------┬-------┬-------┬-------┬-------┬-------┐
+                //      |       |       |       |       |       |       |       |       |
+                // $DC  | P2 DN | P2 UP | P1 S2 | P1 S1 | P1 RT | P1 LF | P1 DN | P1 UP | -┐
+                //      |       |       |       | (TRG) |       |       |       |       |  |
+                //      +-------+-------+-------+-------+-------+-------+-------+-------+  |
+                //                                                                             +--- Read: Joystick Ports
+                //      +-------+-------+-------+-------+-------+-------+-------+-------┐  |
+                //      | P2 TH | P1 TH |       | _____ |       |       |       |       |  |
+                // $DD  |(L.Gun |(L.Gun |   X   | RESET | P2 S2 | P2 S1 | P2 RT | P2 LF | -+
+                //      | Synch)| Synch)|       |       |       | (TRG) |       |       |
+                //      +-------+-------+-------+-------+-------+-------+-------+-------+
                 8'hDC:   o_cpu_rdata = i_joypad1_state;
                 8'hDD:   o_cpu_rdata = i_joypad2_state;
                 default: o_cpu_rdata = 8'hFF;
@@ -309,16 +358,20 @@ module sms_cpu_map
     // Write path + registered WRAM read
     // =================================
     //
-    // This block performs three jobs each cycle:
+    // This block performs five jobs each cycle:
     //   1) register WRAM read data (r_wram_rdata) for inference-friendly BRAM timing
     //   2) handle WRAM writes in C000-FFF7
     //   3) handle mapper register writes at FFFC-FFFF
+    //   4) edge-detect the I/O strobes (r_io_wr_prev / r_io_rd_prev)
+    //   5) emit the one-cycle VDP data/ctrl + PSG read/write pulses and latch write data
     //
-    // Mapper registers:
-    //   FFFC: RAM/control flags
-    //   FFFD: slot0 bank select
-    //   FFFE: slot1 bank select
-    //   FFFF: slot2 bank select
+    // Mapper registers (reset values match the system-ROM power-on defaults):
+    //   FFFC: RAM/control flags  (= 0)
+    //   FFFD: slot0 bank select  (= 0)
+    //   FFFE: slot1 bank select  (= 1)
+    //   FFFF: slot2 bank select  (= 2)
+    // FFFC bit 7 is the ROM-board write-protect bit, development board only
+    // (0 = read/write, 1 = read-only).
     always_ff @(posedge i_clk, negedge i_rstn) begin : CPU_WRITE_PATH
         if (!i_rstn) begin
             r_mapper_ram_ctrl <= 8'h00;

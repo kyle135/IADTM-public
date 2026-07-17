@@ -1,3 +1,14 @@
+//---------------------------------------------------------------------------------------
+//  Self-checking testbench for sms_cpu_map.
+//  Drives synthetic Z80 bus cycles and verifies:
+//    - cart ROM bring-up stub read (JP $0000 -> C3 00 00 at address 0)
+//    - WRAM readback and the C000/E000 mirror (addr[12:0] aliasing)
+//    - mapper control registers FFFC-FFFF write/readback
+//    - I/O read decode (VDP $BE/$BF, joypads $DC/$DD, unmapped = $FF)
+//    - I/O write-pulse decode (VDP $BE/$BF, PSG $7F)
+//    - VDP -> CPU interrupt passthrough
+//  Failures accumulate in 'failures'; a nonzero count $fatal()s at the end.
+//---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
 
@@ -41,6 +52,7 @@ module sms_cpu_map_tb;
 
     always #5 clk = ~clk;
 
+    // Deassert all Z80 bus strobes (bus idle).
     task automatic idle_bus;
         begin
             cpu_mreq_n = 1'b1;
@@ -50,6 +62,8 @@ module sms_cpu_map_tb;
         end
     endtask
 
+    // Z80 memory write: drive addr/data + MREQ + WR at negedge, clock one posedge to
+    // commit the registered write, then return the bus to idle.
     task automatic mem_write(input [15:0] adr, input [7:0] dat);
         begin
             @(negedge clk);
@@ -65,6 +79,8 @@ module sms_cpu_map_tb;
         end
     endtask
 
+    // Z80 memory read: drive addr + MREQ + RD, sample the combinational o_cpu_rdata
+    // after #1, and compare to exp (WRAM rdata was registered by the prior idle posedge).
     task automatic mem_read_check(input [15:0] adr, input [7:0] exp, input [255:0] name);
         begin
             @(negedge clk);
@@ -85,6 +101,8 @@ module sms_cpu_map_tb;
         end
     endtask
 
+    // Z80 I/O read on port {00,port}: drive IORQ + RD and sample the combinational read
+    // data (VDP data/ctrl, joypads, or $FF for an unmapped port).
     task automatic io_read_check(input [7:0] port, input [7:0] exp, input [255:0] name);
         begin
             @(negedge clk);
@@ -105,10 +123,13 @@ module sms_cpu_map_tb;
         end
     endtask
 
+    // Z80 I/O write on port {00,port}: predict which write pulse should fire from the
+    // port number and check the DUT's decode.
     task automatic io_write_check(input [7:0] port, input [7:0] dat, input [255:0] name);
         logic exp_vdp_data_wr;
         logic exp_vdp_ctrl_wr;
         logic exp_psg_wr;
+        logic data_ok;
         begin
             exp_vdp_data_wr = (port == 8'hBE);
             exp_vdp_ctrl_wr = (port == 8'hBF);
@@ -121,12 +142,18 @@ module sms_cpu_map_tb;
             cpu_iorq_n = 1'b0;
             cpu_rd_n   = 1'b1;
             cpu_wr_n   = 1'b0;
+            // The DUT's write pulses are registered, so clock the posedge where the
+            // one-cycle pulse fires, then sample. Only the targeted peripheral latches
+            // the write data, so check that peripheral's data only.
+            @(posedge clk);
             #1;
+            data_ok = exp_vdp_data_wr ? (vdp_wdata === dat) :
+                      exp_vdp_ctrl_wr ? (vdp_wdata === dat) :
+                      exp_psg_wr      ? (psg_wdata === dat) : 1'b1;
             if ((vdp_data_wr !== exp_vdp_data_wr) ||
                 (vdp_ctrl_wr !== exp_vdp_ctrl_wr) ||
                 (psg_wr !== exp_psg_wr) ||
-                (vdp_wdata !== dat) ||
-                (psg_wdata !== dat)) begin
+                !data_ok) begin
                 failures = failures + 1;
                 $display("FAIL %-28s port=%h dat=%h", name, port, dat);
             end else begin
@@ -142,6 +169,8 @@ module sms_cpu_map_tb;
         rstn          = 1'b0;
         cpu_addr      = 16'h0000;
         cpu_wdata     = 8'h00;
+        // Sideband inputs the checks below expect to read back: joypad1=A5, joypad2=5A,
+        // vdp_data=12, vdp_ctrl=34 (returned at $DC/$DD/$BE/$BF respectively).
         joypad1_state = 8'hA5;
         joypad2_state = 8'h5A;
         vdp_data_rdata = 8'h12;
@@ -190,6 +219,8 @@ module sms_cpu_map_tb;
         io_write_check(8'h7F, 8'h66, "io_psg_write");
 
         // Interrupt passthrough check.
+        // Interrupt passthrough: o_cpu_int_n just follows i_vdp_int_n; drive it both ways
+        // and confirm the CPU INT line tracks it.
         vdp_int_n = 1'b0;
         #1;
         if (cpu_int_n !== 1'b0) begin

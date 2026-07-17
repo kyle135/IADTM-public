@@ -13,7 +13,7 @@ module sms_ram_dp
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
     parameter int DATA_W = 8,               // Data width in bits
-    parameter int ADDR_W = 14,              // Adress width in bits
+    parameter int ADDR_W = 14,              // Address width in bits
     parameter int DEPTH  = (1 << ADDR_W),   // Number of words in memory
     parameter      MEM_INIT_FILE = ""      // Optional simulation-only memory init file
 ) (//---------------------------------------//-------------------------------------------

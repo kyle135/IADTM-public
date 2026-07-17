@@ -405,8 +405,8 @@ This section separates:
 Validation run summary (2026-07-02):
 - `make iverilog_all`: **PASS** (directed HVL tests in `hvl/z80_tb.sv`, 19 test programs)
 - `make sw_ci_gate`: **PASS** (`cb_rotates_shifts`, `alu_16bit`, `ld_nn_hl_roundtrip`)
-- software-image workloads (`sw/src/*.c`): **PASS** for all listed below except `main`
-- `sw/src/main.c`: **FAIL** in SW-image mode (did not reach HALT within timeout)
+- software-image workloads (`sw/src/*.c`): **PASS** for all listed below
+- `sw/src/main.c`: **PASS** — now reaches HALT successfully (OI-V2 resolved in rev 0.7; see the revision history)
 
 ### 7.1 Instruction Families
 

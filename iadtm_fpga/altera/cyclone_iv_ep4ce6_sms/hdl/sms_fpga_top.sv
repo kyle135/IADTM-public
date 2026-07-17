@@ -9,7 +9,6 @@
 //      wires the repository Z80 core to sms_cpu_map and exports board-facing I/O
 //      with standards-compliant i_/o_/t_ naming.
 //
-//
 // .---------------.--------------------------------------------------------------------.
 // | Sub-system    | Specification (Master System Model 1)                              |
 // :---------------+--------------------------------------------------------------------:
@@ -29,6 +28,26 @@
 // | I/O           | 2× DE-9 game-pad, RF-UHF & 8-pin AV, Card slot (36-pin), 50-pin    |
 // |               | cart, 35-pin EXT                                                   |
 // '--------------'---------------------------------------------------------------------'
+//
+// SYSTEM OVERVIEW (how the pieces fit together)
+// ---------------------------------------------
+//   z80 <-> sms_cpu_map : the Z80 runs cartridge code; sms_cpu_map decodes its
+//        memory bus (ROM via the Sega mapper + 8 KB WRAM) and its I/O bus, turning
+//        $BE/$BF/$7F/$DC/$DD accesses into VDP/PSG/joypad strobes.
+//   sms_cpu_map -> sms_vdp_regs : $BE/$BF command+data drive the VDP register file,
+//        VRAM/CRAM writes, and the frame interrupt.
+//   sms_vdp_regs -> sms_vdp_render : register values + VRAM/CRAM feed the pixel
+//        renderer, which draws background + sprites to the VGA output.
+//   sms_cpu_map -> sms_psg : $7F writes drive the SN76489-style sound (o_beep).
+//   vga_syn_counters : generates the 640x480 VGA timing the renderer draws into.
+//
+// CLOCK / RESET DOMAINS
+// ---------------------
+//   i_clk      50 MHz   : vga_syn_counters, sms_vdp_render (pixel domain), and the
+//                         clock-divider / reset-sync flops.
+//   r_cpu_clk ~3.58 MHz : z80, sms_cpu_map, sms_vdp_regs, sms_psg, heartbeat.
+//   Crossings: CPU-domain VRAM/CRAM writes + register values feed the 50 MHz
+//   renderer; VGA-domain vsync + sprite status feed back into sms_vdp_regs.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sms_fpga_top
@@ -75,10 +94,10 @@ module sms_fpga_top
     wire        w_cpu_wr_n;                     // CPU write strobe (active-low)
     wire        w_cpu_rfsh_n;                   // CPU refresh strobe (active-low)
     wire        w_cpu_halt_n;                   // CPU halt status (active-low)
-    wire        w_cpu_busak_n;                  //  CPU bus acknowledge (active-low)
+    wire        w_cpu_busak_n;                  // CPU bus acknowledge (active-low)
     // Joypad state                             //---------------------------------------
-    wire [ 7:0] w_joypad1_state;                // SMS joypad 1 state (active-high)
-    wire [ 7:0] w_joypad2_state;                // SMS joypad 2 state (active-high)
+    wire [ 7:0] w_joypad1_state;                // Joypad 1 byte for $DC (board keys; pressed = 1, see note)
+    wire [ 7:0] w_joypad2_state;                // Joypad 2 byte for $DD (idle = 0xFF)
     // VGA timing and video output              //---------------------------------------
     wire [10:0] w_h_count;                      // Horizontal pixel counter
     wire [10:0] w_v_count;                      // Vertical pixel counter
@@ -95,7 +114,7 @@ module sms_fpga_top
     wire        w_vdp_ctrl_rd;                  // VDP control port read pulse
     wire [ 7:0] w_vdp_wdata;                    // VDP write data
     wire        w_psg_wr;                       // PSG write pulse
-    wire [ 7:0] w_psg_wdata;                    // PSG write data   
+    wire [ 7:0] w_psg_wdata;                    // PSG write data
     wire        w_map_int_n;                    // sms_cpu_map INT passthrough (VDP int_n via map)
     wire        w_cpu_int_n;                    // combined Z80 INT (active-low AND of all sources)
     // PSG audio output                         //---------------------------------------
@@ -127,26 +146,27 @@ module sms_fpga_top
     wire [7:0]  w_cram_wdata;                   // CRAM write data bus
     wire [13:0] w_vram_cpu_rd_addr;             // VRAM CPU read address
     wire [7:0]  w_vram_cpu_rdata;               // VRAM CPU read data
-    // 
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign w_cpu_rstn = r_rst_n_sync[1];
-    // CPU INT is active-low AND of all interrupt sources
+    // CPU INT = active-low AND of the interrupt sources. Two are distinct: the VDP
+    // frame/vblank int (w_vdp_int_n) and the line int (w_line_int_n). w_map_int_n is
+    // a redundant copy of w_vdp_int_n routed back out through sms_cpu_map.
     assign w_cpu_int_n = w_map_int_n & w_vdp_int_n & w_line_int_n;
-
-    // Keys are active-low on this board; map to active-high SMS logical inputs.
-    assign w_joypad1_state = {4'b1111, ~i_ckey[3], ~i_ckey[2], ~i_ckey[1], ~i_ckey[0]};
+    // Board keys are active-low (0 = pressed) -- the same convention as real SMS
+    // $DC/$DD -- so pass them straight through. Low nibble = P1 up/down/left/right;
+    // upper nibble (P1 buttons, P2 up/down) tied to 1 = released.
+    assign w_joypad1_state = {4'b1111, i_ckey[3], i_ckey[2], i_ckey[1], i_ckey[0]};
     assign w_joypad2_state = 8'hFF;
-
-    // Board LEDs are active-low.
-    assign o_leds[0] = ~r_heartbeat[24];
-    assign o_leds[1] = ~w_cpu_mreq_n;
-    assign o_leds[2] = ~w_cpu_iorq_n;
-    assign o_leds[3] = ~w_cpu_halt_n;
-
-    // Seven-segment display debug: lower nibble mirrors current address low nibble.
+    // Board LEDs are active-low.                       //-------------------------------
+    assign o_leds[0] = ~r_heartbeat[24];                // LED0: heartbeat blink (~0.1 Hz)
+    assign o_leds[1] = w_cpu_mreq_n;                    // LED1: lit during MREQ (memory access)
+    assign o_leds[2] = w_cpu_iorq_n;                    // LED2: lit during IORQ (I/O access)
+    assign o_leds[3] = w_cpu_halt_n;                    // LED3: lit while CPU halted
+    // 7-seg debug: o_seg low nibble = inverted low nibble of the CPU address (raw
+    // segment lines, not hex-decoded); o_dig ties all four digit-enables to $F.
     assign o_dig = 4'hF;
     assign o_seg = {4'hF, ~w_cpu_adr[3:0]};
 
@@ -159,7 +179,8 @@ module sms_fpga_top
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    // 50 MHz / (2*7) ~= 3.571 MHz CPU clock.
+    // CPU clock: divide 50 MHz by 14 (toggle r_cpu_clk every 7 counts) = 3.571 MHz,
+    // the closest integer division to the 3.579545 MHz NTSC Z80A rate.
     always_ff @(posedge i_clk, negedge i_rstn) begin : CLK_DIVIDER
         if (!i_rstn) begin
             r_div_cnt <= 3'd0;
@@ -174,6 +195,8 @@ module sms_fpga_top
         end
     end : CLK_DIVIDER
 
+    // 2-FF reset bridge: assert reset asynchronously from i_rstn, release it
+    // synchronously into the r_cpu_clk domain (avoids reset-recovery metastability).
     always_ff @(posedge r_cpu_clk, negedge i_rstn) begin : RST_SYNC
         if (!i_rstn) begin
             r_rst_n_sync <= 2'b00;
@@ -183,6 +206,7 @@ module sms_fpga_top
         end
     end : RST_SYNC
 
+    // Free-running counter for the LED0 heartbeat; bit 24 at 3.571 MHz blinks ~0.1 Hz.
     always_ff @(posedge r_cpu_clk, negedge w_cpu_rstn) begin : HEARTBEAT_COUNTER
         if (!w_cpu_rstn) begin
             r_heartbeat <= 25'd0;
@@ -195,6 +219,7 @@ module sms_fpga_top
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
+    // The Mk3 uses a Z80A microprocessor, clocked at 3.58 MHz.
     z80
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
@@ -203,7 +228,7 @@ module sms_fpga_top
         .D                  ( 8                 )) // Data bus width
     u_z80                                          //------------------------------------
     (   //-----------------------------------------//------------------------------------
-        // GLobal Signals                          // Size & Descriptions
+        // Global Signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_clk              ( r_cpu_clk         ), // [ 1] CPU clock
         .i_rstn             ( w_cpu_rstn        ), // [ 1] CPU reset
@@ -396,600 +421,3 @@ module sms_fpga_top
 
 endmodule : sms_fpga_top
 `default_nettype wire
-
-
-
-
-
-//               +-------+-------+-------+-------+-------+-------+-------+-------+
-// Read Port $BF | INTR  | NINE  |SPRITES|       |       |       |       |       |
-// (VDP STATUS)  |SOURCE |SPRITES|COLLIDE|   X   |   X   |   X   |   X   |   X   |
-//               | (VBL) | FLAG  | FLAG  |       |       |       |       |       |
-//               +-------+-------+-------+-------+-------+-------+-------+-------+
-
-// Write Port $BF                                +--+--+--+--+--+--+--+--+
-// (VDP CONTROL)                     First Byte: |     Register Data     |
-// To write VDP Register                         +--+--+--+--+--+--+--+--+
-// r3:r2:r1:r0 = Reg. No.           Second Byte: |1 |0 |X |X |r3|r2|r1|r0|
-//                                               +--+--+--+--+--+--+--+--+
-
-// NOTE: First disable interrupts since VDP command register must be written to twice always.
-//       (interrupts read the status register and VDP register accesses are sequence sensitive)
-
-
-
-//                        APPENDIX B - INPUT/OUTPUT SYSTEM
-
-
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-//          |  ___  | ____  | ____  |  ___  | _____ |  ___  |       |       |
-//     $3E  |  EXT  | CART  | CARD  |  RAM  | OSROM |  JOY  |   X   |   X   | MEMORY ENABLES
-//          |       |       |       |       |       |       |       |       |
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-//          |P2 TRIG| P2 TH |P1 TRIG| P1 TH |P2 TRIG| P2 TH |P1 TRIG| P1 TH | DATA DIRECTION REGISTERS
-//     $3F  |OUTPUT |OUTPUT |OUTPUT |OUTPUT | DATA  | DATA  | DATA  | DATA  | AND OUTPUT DATA LEVELS
-//          |LEVEL  |LEVEL  |LEVEL  |LEVEL  |DIRECTN|DIRECTN|DIRECTN|DIRECTN| 1 = Input, 0 = Output
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-
-
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-//          |       |       |       |       |       |       |       |       |
-//     $7E  |  V7   |  V6   |  V5   |  V4   |  V3   |  V2   |  V1   |  V0   | --+
-//          |       |       |       |       |       |       |       |       |   |
-//          +-------+-------+-------+-------+-------+-------+-------+-------+   |
-//                                                                              +--- Read: Gun Position
-//          +-------+-------+-------+-------+-------+-------+-------+-------+   |
-//          |       |       |       |       |       |       |       |       |   |
-//     $7F  |  H7   |  H6   |  H5   |  H4   |  H3   |  H2   |  H1   |  H0   | --+
-//          |       |       |       |       |       |       |       |       |
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-//          |       |       |       |       |       |       |       |       |  Write: Programmable
-//     $7F  |   -   |   -   |   -   |   -   |   -   |   -   |   -   |   -   |         Sound Generator
-//          |       |       |       |       |       |       |       |       |         (PSG) control.
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-
-
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-//          |       |       |       |       |       |       |       |       |  Read:  VDP Data
-//     $BE  |   -   |   -   |   -   |   -   |   -   |   -   |   -   |   -   |
-//          |       |       |       |       |       |       |       |       |  Write: VDP Data
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-//          |       |       |       |       |       |       |       |       |
-//     $BF  |   -   |   -   |   -   |   -   |   -   |   -   |   -   |   -   |  Write: VDP Command
-//          |       |       |       |       |       |       |       |       |
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-//          |INTER- |SPRITE |SPRITE |       |       |       |       |       |
-//     $BF  |RUPT   |OVER-  |COLLIS-|   X   |   X   |   X   |   X   |   X   |  Read:  VDP Status
-//          |SOURCE |FLOW   |ION    |       |       |       |       |       |
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-//              |       |       |
-//              |       |       |______ 1: Two sprites touched.        -+
-//              |       |______________ 1: Too many sprites on a line.  |_____ Latched at HBlank time,
-//              |______________________ 0: Line interrupt.              |      cleared by reading $BF.
-//                                      1: Vertical interrupt.         -+
-
-
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-//          |       |       |       |       |       |       |       |       |
-//     $DC  | P2 DN | P2 UP | P1 S2 | P1 S1 | P1 RT | P1 LF | P1 DN | P1 UP | -+
-//          |       |       |       | (TRG) |       |       |       |       |  |
-//          +-------+-------+-------+-------+-------+-------+-------+-------+  |
-//                                                                             +--- Read: Joystick Ports
-//          +-------+-------+-------+-------+-------+-------+-------+-------+  |
-//          | P2 TH | P1 TH |       | _____ |       |       |       |       |  |
-//     $DD  |(L.Gun |(L.Gun |   X   | RESET | P2 S2 | P2 S1 | P2 RT | P2 LF | -+
-//          | Synch)| Synch)|       |       |       | (TRG) |       |       |
-//          +-------+-------+-------+-------+-------+-------+-------+-------+
-
-
-
-//    1:
-//    2:
-//    3:         CDATA   EQU     0C100H          ; Gun Status Work (1)
-//    4:         HVCNT   EQU     CDATA+1         ; RAM Save Counter (1)
-//    5:         HVDATA  EQU     HVCNT+1         ; V.H Counter Save Work (40H)
-//    6:         GCHKCT  EQU     HVDATA+040H     ; (1)
-//    7:         GCHKWK  EQU     GCHKCT+1        ; (10)
-//    8:         SHOOTF  EQU     GCHKWK+10       ; Gun Shot Flag (1)
-//    9:         HPOSI   EQU     SHOOTF+1        ; H.Position Data (1)
-//   10:         VPOSI   EQU     HPOSI+1         ; V.Position Data (1)
-//   11:         SWDATA  EQU     VPOSI+1         ; Switch Data (2)
-//   12:
-//   13:
-//   14:
-//   15:
-//   16:
-//   17: ;=======================================================;
-//   18: ;                                                       ;
-//   19: ;       ******   GUN SHOOT ADDRESS SEARCH   *****       ;
-//   20: ;                                                       ;
-//   21: ;=======================================================;
-//   22:
-//   23: GUNS::
-//   24:         LD      HL,HVCNT
-//   25:         LD      DE,HVDATA
-//   26:         LD      C,32
-//   27: GUNS1::
-//   28:         LD      A,(CDATA)        ; Color Data Flag Work
-//   29:         DEC     A
-//   30:         RET     NZ
-//   31: GUNSPP:
-//   32:         IN      A,(0DDH)
-//   33:         AND     040H             ; bit 6, a Player 1 Pulse
-//   34:         JP      NZ,GUNSPP        ; wait for low
-//   35:         LD      A,(HL)
-//   36:         CP      C
-//   37:         JR      NC,GUNSPP
-//   38:         INC     (HL)             ; Counter Up
-//   39:         IN      A,(07FH)         ; H.Counter Read
-//   40:         LD      (DE),A           ; RAM Save
-//   41:         INC     DE
-//   42:         IN      A,(07EH)         ; V.Counter Read
-//   43:         LD      (DE),A           ; RAM Save
-//   44:         INC     DE
-//   45: GUNS2:
-//   46:         IN      A,(0DDH)
-//   47:         AND     040H             ; bit 6
-//   48:         JP      Z,GUNS2
-//   49:         JP      GUNSPP
-//   50:
-//   51: ;=======================================================;
-//   52: ;       *****   V & H DATA CHECK   *****                ;
-//   53: ;=======================================================;
-//   54: GUNCHK::
-//   55:         LD      A,(SHOOTF)       ; Gun Shoot Flag
-//   56:         OR      A
-//   57:         RET     Z
-//   58:         XOR     A
-//   59:         LD      (SHOOTF),A
-//   60: GUNCHKTI:
-//   61:         LD      A,(HVCNT)        ; V & H Counter
-//   62:         CP      5
-//   63:         RET     C
-//   64: ;
-//   65:         DEC     A
-//   66:         LD      B,A
-//   67:         LD      HL,HVDATA+1
-//   68:         LD      E,0H
-//   69: GUNNCH:
-//   70:         LD      A,(HL)           ; V.Counter
-//   71:         INC     E
-//   72:         LD      C,A
-//   73:         INC     HL
-//   74:         INC     HL
-//   75:         XOR     A
-//   76:         LD      A,(HL)
-//   77:         SUB     C
-//   78:         CP      3
-//   79:         CALL    NC,GCWKL2
-//   80:         DJNZ    GUNNCH
-//   81:         CALL    GCHKL2
-//   82: ;
-//   83:         CALL    CHGN
-//   84:         ;
-//   85:         LD      A,(HL)            ; H-COUNTER READ
-//   86:         CP      0A0H
-//   87:         RET     NC
-//   88:         AND     A,A               ; CARRY FLAG = CLEAR
-//   89:         SUB     016H              ; A=A-14H
-//   90: ;
-//   91: ;SUB    016H-004H :Right ?? ?????
-//   92: ;SUB    016H+004H :Left ?? ?????
-//   93: ;
-//   94:         SLA     A                 ; A=A*2
-//   95:         LD      B,A
-//   96:         REPT    5
-//   97:         RRA
-//   98:         ENDM
-//   99:         AND     A,07H             ; CARRY FLAG = CLEAR
-//  100:         ADD     B                 ; A=A+A/16
-//  101:         LD      (HPOSI),A
-//  102:         INC     HL
-//  103:         LD      A,(HL)            ; V.Counter Read
-//  104:         AND     A,A               ; CARRY FLAG = CLEAR
-//  105: ;SUB    018H              ; A=A-18H
-//  106:         SUB     001H
-//  107:         LD      (VPOSI),A
-//  108: ;       * Color Data Set *        ;
-//  109:         XOR     A
-//  110:         OUT     (0BFH),A
-//  111:         LD      A,0C0H
-//  112:         OUT     (0BFH),A
-//  113:         LD      BC,020BEH
-//  114:         LD      HL,COLORTBL       ; Color Data Table
-//  115:         OTIR
-//  116:         RET
-//  117: COLORTBL:
-//  118:         DEFB    000H,000H,000H,000H,000H,000H,000H,000H
-//  119:         DEFB    000H,000H,000H,000H,000H,000H,000H,000H
-//  120:         DEFB    000H,000H,000H,000H,000H,000H,000H,000H
-//  121:         DEFB    000H,000H,000H,000H,000H,000H,000H,000H
-//  122:
-//  123:
-//  124:
-//  125: ;
-//  126: ;
-//  127: GCHKL2:
-//  128:         PUSH    HL
-//  129:         LD      HL,GCHKCT
-//  130:         LD      A,(HL)
-//  131:         CP      5
-//  132:         JP      NC,GCHL1
-//  133:         INC     (HL)
-//  134:         LD      HL,GCHKWK
-//  135:         PUSH    DE
-//  136:         LD      D,0
-//  137:         LD      E,A
-//  138:         ADD     HL,DE
-//  139:         POP     DE
-//  140:         LD      (HL),E
-//  141: GCHL1:
-//  142:         POP     HL
-//  143:         LD      E,0H
-//  144:         RET
-//  145: ;
-//  146:
-//  147: CHGGN:
-//  148:         LD      A,(HL)
-//  149:         JP      CHGN4
-//  150: ;
-//  151: CHGN:
-//  152:         LD      HL,GCHKWK
-//  153:         LD      C,0
-//  154:         LD      A,(GCHKCT)
-//  155:         CP      1
-//  156:         JP      Z,CHGGN
-//  157:         LD      B,A
-//  158: CHGN1:
-//  159:         LD      A,(HL)
-//  160: CHGN2:
-//  161:         INC     HL
-//  162:         CP      (HL)
-//  163:         JP      C,CHGN3
-//  164:         DJNZ    CHGN2
-//  165:         JP      CHGN4
-//  166: CHGN3:
-//  167:         INC     C
-//  168:         DJNZ    CHGN1
-//  169: CHGN4:
-//  170:         RRCA
-//  171:         AND     07FH
-//  172:         LD      B,C
-//  173:         LD      C,A
-//  174:         LD      A,B
-//  175:         OR      A
-//  176:         JP      Z,CHGN6
-//  177:         LD      HL,GCHKWK
-//  178:         XOR     A
-//  179: CHGN5:
-//  180:         ADD     A,(HL)
-//  181:         DJNZ    CHGN5
-//  182:         ADD     A,C
-//  183: CHGN7:
-//  184:         ADD     A,A
-//  185:         LD      C,A
-//  186:         LD      B,0
-//  187:         LD      HL,HVDATA
-//  188:         ADD     HL,BC
-//  189:         RET
-//  190: CHGN6:
-//  191:         LD      A,C
-//  192:         JP      CHGN7
-//  193:
-//  194:
-//  195:
-//  196:
-//  197: ;=======================================================;
-//  198: ;                                                       ;
-//  199: ;                *****   GUN CHECK   *****              ;
-//  200: ;                                                       ;
-//  201: ;=======================================================;
-//  202: GUNINT::
-//  203:         LD      HL,CDATA           ; Flash States Work
-//  204:         LD      A,(HL)
-//  205:         LD      (HL),2             ;
-//  206:         DEC     A                  ; CP 1
-//  207:         RET     Z                  ;(CDATA) = 1 ---> (CDATA) = 2 , RET
-//  208:         LD      (HL),0             ;
-//  209:         DEC     A                  ; CP 2
-//  210:         RET     Z                  ;(CDATA) = 2 ---> (CDATA) = 0 , RET
-//  211:         ;
-//  212:         CALL    SWSET
-//  213:         AND     010H               ; bit 4
-//  214:         RET     Z                  ;(CDATA) = 0 , TRI. = OFF ---> RET
-//  215:         ;
-//  216:         XOR     A
-//  217:         LD      (HVCNT),A
-//  218:         LD      A,1                ; A.res = 1
-//  219:         LD      (CDATA),A          ;(CDATA) = 0 , TRI. = ON ---> (CDATA) = 1 , RET
-//  220:         LD      (SHOOTF),A         ; Gun Shoot Flag Set
-//  221: ;       * Screen Flash *
-//  222:         XOR     A
-//  223:         OUT     (0BFH),A
-//  224:         LD      A,0C0H
-//  225:         OUT     (0BFH),A
-//  226:         LD      A,03FH
-//  227:         OUT     (0BEH),A
-//  228: ;       * RAM Clear *
-//  229:         LD      HL,HVCNT
-//  230:         LD      DE,HVCNT+1
-//  231:         LD      BC,001H+040H+001H+10
-//  232:         LD      (HL),0
-//  233:         LDIR
-//  234:         RET
-//  235:
-//  236:
-//  237:
-//  238:
-//  239: ;=======================================================;
-//  240: ;                                                       ;
-//  241: ;                                                       ;
-//  242: ;                                                       ;
-//  243: ;=======================================================;
-//  244: ;                                                       ;
-//  245: ;               1.0.1.0       now                       ;
-//  246: ;               ------- CPL                             ;
-//  247: ;               0.1.0.1       now                       ;
-//  248: ;               1.1.0.0       old                       ;
-//  249: ;               ------- AND                             ;
-//  250: ;               0.1.0.0                                 ;
-//  251: ;               ------- CPL                             ;
-//  252: ;               1.0.1.1                                 ;
-//  253: ;=======================================================;
-//  254: SWSET:
-//  255:         IN      A,(0DCH)           ;
-//  256:         AND     010H               ; bit 4
-//  257:         LD      HL,SWDATA          ; Switch data save area
-//  258:         CPL
-//  259:         LD      C,A                ; Data save
-//  260:         XOR     (HL)
-//  261:         LD      (HL),C             ; New SW.data save
-//  262:         INC     HL
-//  263:         AND     C                  ; ACC : '0' --> '1' change but data
-//  264:         LD      (HL),A             ; Data save
-//  265:         RET
-//  266:
-//  267:
-//  268:
-//  269:
-//  270:
-//  271:
-//  272: ;=======================================================;
-//  273: ;       *** Interrupt Jump Check ***                    ;
-//  274: ;=======================================================;
-//  275: :ORG    038H
-//  276:         PUSH    AF
-//  277:         LD      A,(CDATA)          ; Gun Set ?
-//  278:         DEC     A
-//  279:         JR      NZ,INSS
-//  280:         EX      (SP),HL            ; Stack Pointer Change
-//  281:         POP     HL                 ;
-//  282:         LD      HL,GUNS1           ;
-//  283:         EX      (SP),HL            ;
-//  284:         PUSH    AF
-//  285: INSS:
-//  286:         POP     AF
-//  287:         JP      INT38
-
-
- 
-//    1:
-//    2:           ;~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~;
-//    3:           ;       TRACK BALL SWITCH READ                                          ;
-//    4:           ;               RET     P1_TRX ~ PLAYER 1 CONDITION (-7FH ~ 7FH)        ;
-//    5:           ;                       P1_TRY ~ PLAYER 1 CONDITION (-7FH ~ 7FH)        ;
-//    6:           ;                       P2_TRX ~ PLAYER 2 CONDITION (-7FH ~ 7FH)        ;
-//    7:           ;                       P2_TRY ~ PLAYER 2 CONDITION (-7FH ~ 7FH)        ;
-//    8:           ;~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~;
-//    9:   01D0'               T_BALL::
-//   10:   01D0'               TRACK_X1:
-//   11:   01D0'   3E 0D               LD      A,00001101B
-//   12:   01D2'   D3 3F               OUT     (PSWC),A
-//   13:   01D4'   06 19               LD      B,25
-//   14:   01D6'   10 FE               DJNZ    $
-//   15:   01D8'   DB DC               IN      A,(P1_SWPT)
-//   16:
-//   17:           MACRO-80 3.43       27-JUL-81       PAGE    1-13
-//   18:
-//   19:   01DA'   E6 0F               AND     0FH
-//   20:                               REPT    4
-//   21:                               RRCA
-//   22:                               ENDM
-//   23:   01DC'   0F          *       RRCA
-//   24:   01DD'   0F          *       RRCA
-//   25:   01DE'   0F          *       RRCA
-//   26:   01DF'   0F          *       RRCA
-//   27:   01E0'   57                  LD      D,A
-//   28:   01E1'   3E 2D               LD      A,00101101B
-//   29:   01E3'   D3 3F               OUT     (PSWC),A
-//   30:   01E5'   06 0D               LD      B,13
-//   31:   01E7'   10 FE               DJNZ    $
-//   32:   01E9'   DB DC               IN      A,(P1_SWPT)
-//   33:   01EB'   E6 0F               AND     0FH
-//   34:   01ED'   B2                  OR      D
-//   35:   01EE'   ED 44               NEG
-//   36:   01F0'   32 C018             LD      (P1_TRX),A
-//   37:   01F3'               TRACK_Y1:
-//   38:   01F3'   3E 0D               LD      A,00001101B
-//   39:   01F5'   D3 3F               OUT     (PSWC),A
-//   40:   01F7'   06 0D               LD      B,13
-//   41:   01F9'   10 FE               DJNZ    $
-//   42:   01FB'   DB DC               IN      A,(P1_SWPT)
-//   43:   01FD'   E6 0F               AND     0FH
-//   44:                               REPT    4
-//   45:                               RRCA
-//   46:                               ENDM
-//   47:   01FF'   0F          *       RRCA
-//   48:   0200'   0F          *       RRCA
-//   49:   0201'   0F          *       RRCA
-//   50:   0202'   0F          *       RRCA
-//   51:   0203'   57                  LD      D,A
-//   52:   0204'   3E 2D               LD      A,00101101B
-//   53:   0206'   D3 3F               OUT     (PSWC),A
-//   54:   0208'   06 0D               LD      B,13
-//   55:   020A'   10 FE               DJNZ    $
-//   56:   020C'   DB DC               IN      A,(P1_SWPT)
-//   57:   020E'   E6 0F               AND     0FH
-//   58:   0210'   B2                  OR      D
-//   59:   0211'   ED 44               NEG
-//   60:   0213'   32 C019             LD      (P1_TRY),A
-//   61:   0216'               TRACK_X2:
-//   62:   0216'   3E 07               LD      A,00000111B
-//   63:   0218'   D3 3F               OUT     (PSWC),A
-//   64:   021A'   06 19               LD      B,25
-//   65:   021C'   10 FE               DJNZ    $
-//   66:   021E'   DB DC               IN      A,(P1_SWPT)
-//   67:   0220'   E6 C0               AND     11000000B
-//   68:   0222'   0F                  RRCA
-//   69:   0223'   0F                  RRCA
-//   70:   0224'   5F                  LD      E,A
-//   71:   0225'   DB DD               IN      A,(P2_SWPT)
-//   72:   0227'   E6 03               AND     11B
-//   73:   0229'   0F                  RRCA
-//   74:   022A'   0F                  RRCA
-//   75:
-//   76:           MACRO-80 3.43       27-JUL-81       PAGE    1-14
-//   77:
-//   78:   022B'   83                  OR      E
-//   79:   022C'   57                  LD      D,A
-//   80:   022D'   3E 87               LD      A,10000111B
-//   81:   022F'   D3 3F               OUT     (PSWC),A
-//   82:   0231'   06 0D               LD      B,13
-//   83:   0233'   10 FE               DJNZ    $
-//   84:   0235'   DB DC               IN      A,(P1_SWPT)
-//   85:   0237'   E6 C0               AND     11000000B
-//   86:   0239'   5F                  LD      E,A
-//   87:   023A'   DB DD               IN      A,(P2_SWPT)
-//   88:   023C'   E6 03               AND     11B
-//   89:   023E'   B3                  OR      E
-//   90:   023F'   07                  RLCA
-//   91:   0240'   07                  RLCA
-//   92:   0241'   B2                  OR      D
-//   93:   0242'   ED 44               NEG
-//   94:   0244'   32 C01A             LD      (P2_TRX),A
-//   95:   0247'               TRACK_Y2:
-//   96:   0247'   3E 07               LD      A,00000111B
-//   97:   0249'   D3 3F               OUT     (PSWC),A
-//   98:   024B'   06 19               LD      B,25
-//   99:   024D'   10 FE               DJNZ    $
-//  100:   024F'   DB DC               IN      A,(P1_SWPT)
-//  101:   0251'   E6 C0               AND     11000000B
-//  102:   0253'   0F                  RRCA
-//  103:   0254'   0F                  RRCA
-//  104:   0255'   5F                  LD      E,A
-//  105:   0256'   DB DD               IN      A,(P2_SWPT)
-//  106:   0258'   E6 03               AND     11B
-//  107:   025A'   0F                  RRCA
-//  108:   025B'   0F                  RRCA
-//  109:   025C'   B3                  OR      E
-//  110:   025D'   57                  LD      D,A
-//  111:   025E'   3E 87               LD      A,10000111B
-//  112:   0260'   D3 3F               OUT     (PSWC),A
-//  113:   0262'   06 0D               LD      B,13
-//  114:   0264'   10 FE               DJNZ    $
-//  115:   0266'   DB DC               IN      A,(P1_SWPT)
-//  116:   0268'   E6 C0               AND     11000000B
-//  117:   026A'   5E                  LD      E,A
-//  118:   026B'   DB DD               IN      A,(P2_SWPT)
-//  119:   026D'   E6 03               AND     11B
-//  120:   026F'   B3                  OR      E
-//  121:   0270'   07                  RLCA
-//  122:   0271'   07                  RLCA
-//  123:   0272'   B2                  OR      D
-//  124:   0273'   ED 44               NEG
-//  125:   0275'   32 C01B             LD      (P2_TRY),A
-//  126:   0278'   C9                  RET
-//  127:
-
-
-
-// (1)    Z80 - Memory Map
-
-//        +---------------+  $FFFF
-//        |               |
-//        |    Frame 3    |
-//        |               |
-//        +---------------+  $C000
-//        |               |
-//        |    Frame 2    |       ------ $FFFF
-//        |               |
-//        +---------------+  $8000
-//        |               |
-//        |    Frame 1    |       ------ $FFFE
-//        |               |
-//        +---------------+  $4000
-//        |               |
-//        |    Frame 0    |       ------ $FFFD
-//        |               |
-//        +---------------+  $0000
-
-
-
-
-// * (4M Bit ROM)
-
-//  $80000 ----+-----+--+-----+--+-----+--+-----+
-//             | $1F |  | $17 |  | $0F |  | $07 |  <-- Bank Number
-//             +-----+  +-----+  +-----+  +-----+
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             |  .  |  |  .  |  |  .  |  |  .  |  The address which is
-//             |  .  |  |  .  |  |  .  |  |  .  |  set by Bank Shift 00
-//             +-----+  +-----+  +-----+  +-----+  and Bank Number 09 can
-//             | $19 |  | $11 |  | $09 |  | $01 |  also be accessed by
-//             +-----+  +-----+  +-----+  +-----+  Bank Shift 01 and
-//             | $18 |  | $10 |  | $08 |  | $00 |  Bank Number 1.
-//  $60000 ----+-----+--+-----+--+-----+--+-----+
-//             | $17 |  | $0F |  | $07 |  | $1F |
-//             +-----+  +-----+  +-----+  +-----+
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             +-----+  +-----+  +-----+  +-----+
-//             | $11 |  | $09 |  | $01 |  | $19 |
-//             +-----+  +-----+  +-----+  +-----+
-//             | $10 |  | $08 |  | $00 |  | $18 |
-//  $40000 ----+-----+--+-----+--+-----+--+-----+
-//             | $0F |  | $07 |  | $1F |  | $17 |
-//             +-----+  +-----+  +-----+  +-----+
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             +-----+  +-----+  +-----+  +-----+
-//             | $09 |  | $01 |  | $19 |  | $11 |
-//             +-----+  +-----+  +-----+  +-----+
-//             | $08 |  | $00 |  | $18 |  | $10 |
-//  $20000 ----+-----+--+-----+--+-----+--+-----+
-//             | $07 |  | $1F |  | $17 |  | $0F |
-//             +-----+  +-----+  +-----+  +-----+
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             |  .  |  |  .  |  |  .  |  |  .  |
-//             +-----+  +-----+  +-----+  +-----+
-//             | $01 |  | $19 |  | $11 |  | $09 |
-//             +-----+  +-----+  +-----+  +-----+
-//             | $00 |  | $18 |  | $10 |  | $08 |
-//  $00000 ----+-----+--+-----+--+-----+--+-----+
-
-//                00	01       10       11    <-- Bits 0 & 1 of $FFFC 
-//                                                     (Bank Number Shift)
-
-
-// * Z80 Address $0000 - $03FF
-
-//   The lower 1K (1024 bytes) of the Z80 address range is always mapped to
-//   the lower 1K (1024 bytes) of ROM to ensure that the reset and interrupt 
-//   vectors are always available. 
-
-//   For example, if Bank #8 (ROM Address $20000 - $24000) were assigned to 
-//   Frame 0 (Z80 Address $0000 - $4000) then ROM Address $20000 - $203FF
-//   cannot be accessed as Z80 Address $0000 - $03FF remains mapped to ROM
-//   Address $00000 - $003FF.
-

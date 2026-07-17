@@ -1,1 +1,0 @@
-DDR2_pin_assignments.tcl

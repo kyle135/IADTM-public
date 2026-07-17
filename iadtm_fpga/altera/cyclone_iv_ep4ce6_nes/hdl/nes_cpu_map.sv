@@ -12,19 +12,31 @@
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
-module nes_cpu_map (
-    input  wire        i_clk,
-    input  wire        i_rstn,
-    input  wire [15:0] i_cpu_addr,
-    input  wire        i_cpu_rd_wr_n,
-    input  wire [7:0]  i_cpu_wdata,
-    output logic [7:0] o_cpu_rdata,
+module nes_cpu_map
+(   //----------------------------------------------//-----------------------------------
+    // Global Signals                               // Descriptions
+    //----------------------------------------------//-----------------------------------
+    input  wire        i_clk,                       //
+    input  wire        i_rstn,                      //
+    //----------------------------------------------//-----------------------------------
+    // CPU Interface                                // Descriptions
+    //----------------------------------------------//-----------------------------------
+    input  wire [15:0] i_cpu_addr,                  //
+    input  wire        i_cpu_rd_wr_n,               //
+    input  wire [7:0]  i_cpu_wdata,                 //
+    output logic [7:0] o_cpu_rdata,                 //
+    //----------------------------------------------//-----------------------------------
+    // Joy Pad                                      // Descriptions
+    //----------------------------------------------//-----------------------------------
     input  wire [7:0]  i_joypad1_buttons,
     input  wire [7:0]  i_joypad2_buttons,
     input  wire        i_ppu_vblank,
     input  wire [7:0]  i_ppu_data_in,
     input  wire [7:0]  i_ppu_data_underlay,
     output wire        o_cpu_nmi_n,
+    //----------------------------------------------//-----------------------------------
+    //
+    //----------------------------------------------//-----------------------------------
     output logic [7:0] o_ppu_ctrl,
     output logic [7:0] o_ppu_mask,
     output logic [7:0] o_ppu_scroll_x,
@@ -36,6 +48,9 @@ module nes_cpu_map (
     output logic       o_ppu_oam_wr,
     output logic [7:0] o_ppu_oam_addr,
     output logic [7:0] o_ppu_oam_data,
+    //----------------------------------------------//-----------------------------------
+    //
+    //----------------------------------------------//-----------------------------------
     output logic       o_apu_beep,
     output logic [7:0] o_apu_level
 );
@@ -153,6 +168,10 @@ module nes_cpu_map (
         end
     end
 
+
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
     // PPU register bank is a separate control-plane module.
     // It owns register semantics (latches, status side-effects, NMI policy),
     // while this module owns decode/routing.
@@ -163,53 +182,66 @@ module nes_cpu_map (
         .i_cpu_wr       (w_ppu_wr),
         .i_cpu_reg_addr (w_ppu_reg),
         .i_cpu_wdata    (i_cpu_wdata),
-        .i_ppu_vblank   (i_ppu_vblank),
-        .i_ppu_data_in  (i_ppu_data_in),
-        .i_ppu_data_underlay(i_ppu_data_underlay),
-        .o_cpu_rdata    (w_ppu_rdata),
-        .o_nmi_n        (o_cpu_nmi_n),
-        .o_ppu_ctrl     (o_ppu_ctrl),
-        .o_ppu_mask     (o_ppu_mask),
-        .o_oam_addr     (o_ppu_oam_addr),
-        .o_oam_data     (o_ppu_oam_data),
-        .o_ppu_scroll_x (o_ppu_scroll_x),
-        .o_ppu_scroll_y (o_ppu_scroll_y),
-        .o_ppu_addr_hi  (o_ppu_addr_hi),
-        .o_ppu_addr_lo  (o_ppu_addr_lo),
-        .o_ppu_data_out (o_ppu_data_out),
-        .o_ppu_data_wr  (o_ppu_data_wr),
-        .o_oam_wr       (o_ppu_oam_wr)
-    );
+        .i_ppu_vblank       ( i_ppu_vblank),
+        .i_ppu_data_in      ( i_ppu_data_in),
+        .i_ppu_data_underlay( i_ppu_data_underlay),
+        .o_cpu_rdata        ( w_ppu_rdata        ), // [8]
+        .o_nmi_n            ( o_cpu_nmi_n        ),
+        .o_ppu_ctrl         ( o_ppu_ctrl         ),
+        .o_ppu_mask         ( o_ppu_mask         ),
+        .o_oam_addr         ( o_ppu_oam_addr     ),
+        .o_oam_data         ( o_ppu_oam_data     ),
+        .o_ppu_scroll_x     ( o_ppu_scroll_x     ),
+        .o_ppu_scroll_y     ( o_ppu_scroll_y     ),
+        .o_ppu_addr_hi      ( o_ppu_addr_hi      ),
+        .o_ppu_addr_lo      ( o_ppu_addr_lo      ),
+        .o_ppu_data_out     ( o_ppu_data_out     ),
+        .o_ppu_data_wr      ( o_ppu_data_wr      ), //
+        .o_oam_wr           ( o_ppu_oam_wr       ));//
 
     // Joypad modules implement serial button read protocol.
-    nes_joypad u_nes_joypad_p1 (
-        .i_clk         (i_clk),
-        .i_rstn        (i_rstn),
-        .i_strobe      (w_joy_strobe),
-        .i_read_pulse  (w_joy1_read_pulse),
-        .i_buttons     (i_joypad1_buttons),
-        .o_serial_data (w_joy1_data)
-    );
+    nes_joypad u_nes_joypad_p1
+    (   //------------------------------------------//-----------------------------------
+        // Globals Signals                          // Size & Descriptions
+        //------------------------------------------//-----------------------------------
+        .i_clk              ( i_clk              ), // [1]
+        .i_rstn             ( i_rstn             ), //
+        .i_strobe           ( w_joy_strobe       ), //
+        .i_read_pulse       ( w_joy1_read_pulse  ), //
+        .i_buttons          ( i_joypad1_buttons  ), //
+        .o_serial_data      ( w_joy1_data        ));//
 
-    nes_joypad u_nes_joypad_p2 (
-        .i_clk         (i_clk),
-        .i_rstn        (i_rstn),
-        .i_strobe      (w_joy_strobe),
-        .i_read_pulse  (w_joy2_read_pulse),
-        .i_buttons     (i_joypad2_buttons),
-        .o_serial_data (w_joy2_data)
-    );
+    nes_joypad u_nes_joypad_p2
+    (   //------------------------------------------//-----------------------------------
+        // Globals Signals                          // Size & Descriptions
+        //------------------------------------------//-----------------------------------
+        .i_clk              ( i_clk              ), // [1]
+        .i_rstn             ( i_rstn             ), // [1]
+        //------------------------------------------//-----------------------------------
+        // Joy Pad                                  // Size & Descriptions
+        //------------------------------------------//-----------------------------------
+        .i_strobe           ( w_joy_strobe       ), // [ ]
+        .i_read_pulse       ( w_joy2_read_pulse  ), //
+        .i_buttons          ( i_joypad2_buttons  ), //
+        .o_serial_data      ( w_joy2_data        ));//
 
-    nes_apu u_nes_apu (
-        .i_clk          (i_clk),
-        .i_rstn         (i_rstn),
-        .i_cpu_rd       (w_apu_rd),
-        .i_cpu_wr       (w_apu_wr),
-        .i_cpu_reg_addr (w_apu_reg),
-        .i_cpu_wdata    (i_cpu_wdata),
-        .o_cpu_rdata    (w_apu_rdata),
-        .o_audio_beep   (o_apu_beep),
-        .o_audio_level  (o_apu_level)
-    );
+    nes_apu u_nes_apu
+    (   //------------------------------------------//-----------------------------------
+        // Global Signals                           // Size & Descriptions
+        //------------------------------------------//-----------------------------------
+        .i_clk              ( i_clk              ), // [1]
+        .i_rstn             ( i_rstn             ), //
+        //------------------------------------------//-----------------------------------
+        // CPU Interface
+        //------------------------------------------//-----------------------------------
+        .i_cpu_rd           ( w_apu_rd),
+        .i_cpu_wr           ( w_apu_wr),
+        .i_cpu_reg_addr     ( w_apu_reg),
+        .i_cpu_wdata        ( i_cpu_wdata),
+        .o_cpu_rdata        ( w_apu_rdata       ),
+        //------------------------------------------//-----------------------------------
+        //------------------------------------------//-----------------------------------
+        .o_audio_beep       ( o_apu_beep            ),
+        .o_audio_level      ( o_apu_level           ));
 
 endmodule
