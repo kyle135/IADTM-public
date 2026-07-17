@@ -8,11 +8,12 @@
 //      SMS VDP CPU-facing register shell (P1 bring-up).
 //
 //      Implements the two CPU-visible VDP ports as seen on the Z80 I/O bus:
-//        - Data port   (I/O 0xBE): read/write data FIFO byte; write goes into
-//          a 2-byte command latch for register-write decoding.
-//        - Control port (I/O 0xBF): write second byte of register command;
-//          read returns status byte (vblank flag + sprite overflow + sprite
-//          collision, all cleared on read).
+//        - Data port    (I/O 0xBE): read/write one VRAM/CRAM byte at the current
+//          auto-incrementing address (per the last command's mode). Any data-port
+//          access re-arms the command sequencer to expect a fresh command byte 1.
+//        - Control port (I/O 0xBF): write the two command bytes (byte 1 latched as
+//          cmd_lo, byte 2 = mode/index/high-addr); read returns the status byte
+//          (vblank + sprite overflow + sprite collision), cleared on read.
 //
 //      Register file: 11 VDP registers (r0-r10), written via two-byte sequence:
 //        1st write to 0xBF: data byte latched as cmd_lo
@@ -89,18 +90,44 @@ module sms_vdp_regs
     localparam logic [1:0] MODE_REG_WR  = 2'b10;
     localparam logic [1:0] MODE_CRAM_WR = 2'b11;
 
-    // VDP control-byte mode decode
-    // ============================
-    // Control port command byte #2 (0xBF write):
+    // VDP command-register protocol (Sega Mk3 manual, VDP section)
+    // ===========================================================
+    // The Z80 sees the VDP through two I/O ports:
+    //   $BE : DATA    -- read/write a VRAM or CRAM byte (address auto-incs)
+    //   $BF : COMMAND on write; STATUS on read (a read also clears the
+    //         pending VDP interrupt)
     //
-    //   [7:6] mode
-    //       00 : VRAM read mode
-    //       01 : VRAM write mode
-    //       10 : Register write mode (uses [3:0] as register index)
-    //       11 : CRAM write mode
+    // Every command is two bytes written in succession to $BF. Bits [7:6] of
+    // the second byte pick the operation, [5:0] supply the high address bits,
+    // and the first byte (cmd_lo) supplies the low address byte:
     //
-    //   [5:0] high address bits
-    //   cmd_lo latched earlier supplies low address byte.
+    //   [7:6]  Operation
+    //   -----  --------------------------------
+    //    00    Read  16 KB VRAM
+    //    01    Write 16 KB VRAM
+    //    10    Write VDP register (index = [3:0])
+    //    11    Write Color RAM (CRAM)
+    //
+    // Command-byte formats (bit 7 .. bit 0):
+    //
+    //   Read  VRAM   byte1: A7 A6  A5  A4  A3  A2 A1 A0
+    //                byte2:  0  0 A13 A12 A11 A10 A9 A8
+    //   Write VRAM   byte1: A7 A6  A5  A4  A3  A2 A1 A0
+    //                byte2:  0  1 A13 A12 A11 A10 A9 A8
+    //   Write reg    byte1: d7 d6  d5  d4  d3  d2 d1 d0   (register data)
+    //                byte2:  1  0   0   0  r3  r2 r1 r0   (register 0..10)
+    //   Write CRAM   byte1:  0  0   0  A4  A3  A2 A1 A0
+    //                byte2:  1  1   0   0   0   0  0  0
+    //
+    // A register write carries its data in byte1 (cmd_lo) - there is no
+    // following $BE write. For VRAM/CRAM the data bytes then move through $BE
+    // and the address auto-increments; switching read<->write needs a fresh
+    // command pair. CRAM data byte at $BE is 0 0 b1 b0 g1 g0 r1 r0 (2-bit BGR).
+    //
+    // Bus timing: the VDP needs >=16 Z80 T-states (VBLANK) / 29 (active video)
+    // between accesses, so back-to-back IN/OUT must be spaced (e.g. a NOP), and
+    // a DI should bracket the command pair so an interrupt's $BF status read
+    // cannot break the two-byte sequence.
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -123,7 +150,7 @@ module sms_vdp_regs
 
     wire         w_vsync_rise;                 // VSYNC rising edge
     wire         w_ie;                         // Interrupt enable (reg1 bit5)
-    wire         w_ctrl_wr_pulse;              // De-bounced ctrl write pulse
+    wire         w_ctrl_wr_pulse;              // Ctrl write edge-qualified to one pulse per command byte
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -161,7 +188,8 @@ module sms_vdp_regs
     //          |                        |
     //   o_vdp_data_rdata       o_vdp_data_rdata
     //   = i_vram_cpu_rdata     = 8'hFF
-    assign w_vsync_rise = (~i_vsync_n) & r_vsync_prev;
+    // VSYNC rising edge: vblank active this cycle and inactive last cycle.
+    assign w_vsync_rise = (~i_vsync_n) & ~r_vsync_prev;
     assign w_ie         = r_vdp_reg[1][5];
     assign w_ctrl_wr_pulse = i_vdp_ctrl_wr & ~r_ctrl_wr_prev;
 
@@ -176,6 +204,9 @@ module sms_vdp_regs
     //   bit5 : sprite collision sticky flag
     //   bit4:0 : zero in this bring-up shell
 
+    // Data-port read has no read-ahead buffer: it returns VRAM at the current
+    // address combinationally (external VRAM must present rdata the same cycle);
+    // the sequential block then increments the address for the next access.
     always_comb begin
         if (r_vdp_mode == MODE_VRAM_RD)
             o_vdp_data_rdata = i_vram_cpu_rdata;
@@ -185,23 +216,23 @@ module sms_vdp_regs
 
 
     // VDP Registers
-    //      +-------+-------+-------+-------+-------+-------+-------+-------+
-    //      |VScroll|HScroll| LEFT  |       |Sprite |       |       |       |
-    //  R0  |Inhibit|Inhibit| Col   |  IE1  |Shift  |   1   |   1   |   0   |
-    //      |Bit    |Bit    | Blank |       |Bit    |       |  (M1) |       |
-    //      +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |VScroll|HScroll| LEFT  |       |Sprite |       |       |       |
+    // R0  |Inhibit|Inhibit| Col   |  IE1  |Shift  |   1   |   1   |   0   |
+    //     |Bit    |Bit    | Blank |       |Bit    |       |  (M3) |       |
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg0  = r_vdp_reg[0];
-    //      +-------+-------+-------+-------+-------+-------+-------+-------+
-    //      |       |Screen |       |       |       |       |Sprite |Sprite |
-    //  R1  |   1   |Enable |  IE   |   0   |   0   |   0   | Size  |Mag Bit|
-    //      |       |Bit    |       |  (M1) |  (M2) |       | 8/16  |       |
-    //      +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |Screen |       |       |       |       |Sprite |Sprite |
+    // R1  |   1   |Enable |  IE   |   0   |   0   |   0   | Size  |Mag Bit|
+    //     |       |Bit    |       |  (M1) |  (M2) |       | 8/16  |       |
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg1  = r_vdp_reg[1];
     //     +-------+-------+-------+-------+-------+-------+-------+-------+
     //     |       |       |       |       | SCRN  | SCRN  | SCRN  |       |
     // R2  |   1   |   1   |   1   |   1   | BASE  | BASE  | BASE  |   1   | $FF(Screen Base at $3800)
     //     |       |       |       |       | 2     | 1     | 0     |       |
-    //     +-------+-------+-------+-------+-------+-------+-------+-------+    
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg2  = r_vdp_reg[2];
     //     +-------+-------+-------+-------+-------+-------+-------+-------+
     //     |       |       |       |       |       |       |       |       |
@@ -224,12 +255,12 @@ module sms_vdp_regs
     //     +-------+-------+-------+-------+-------+-------+-------+-------+
     //     |       |       |       |       |       |  CGEN |       |       | $FB (CG at $0000)
     // R6  |   1   |   1   |   1   |   1   |   1   |  BANK |   1   |   1   | CGEN=Character
-    //     |       |       |       |       |       |   0   |       |       |      Generataor
+    //     |       |       |       |       |       |   0   |       |       |      Generator
     //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg6  = r_vdp_reg[6];
     //     +-------+-------+-------+-------+-------+-------+-------+-------+
     //     |       |       |       |       |       |       |       |       |
-    // R7  |   1   |   1   |   1   |   1   |BORDER |BORDER |BORSER |BORDER |   Border Color
+    // R7  |   1   |   1   |   1   |   1   |BORDER |BORDER |BORDER |BORDER |   Border Color
     //     |       |       |       |       |3      |2      |1      |0      |
     //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg7  = r_vdp_reg[7];
@@ -239,18 +270,18 @@ module sms_vdp_regs
     //     |7      |6      |5      |4      |3      |2      |1      |0      |     <-----
     //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg8  = r_vdp_reg[8];
-    //               +-------+-------+-------+-------+-------+-------+-------+-------+
-    //               |       |       |       |       |       |       |       |       | $00 Vertival
-    //           R9  |VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|     Scroll
-    //               |7      |6      |5      |4      |3      |2      |1      |0      |              
-    //               +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |       |       |       |       |       |       |       | $00 Vertical
+    // R9  |VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|VSCROLL|     Scroll
+    //     |7      |6      |5      |4      |3      |2      |1      |0      |
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
     assign o_reg9  = r_vdp_reg[9];
-    //               +-------+-------+-------+-------+-------+-------+-------+-------+
-    //               |       |       |       |       |       |       |       |       | $FF Horizontal
-    //           R10 |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |     Line Interrupt
-    //               |7      |6      |5      |4      |3      |2      |1      |0      | ($C1-$FF=Disable)
-    //               +-------+-------+-------+-------+-------+-------+-------+-------+
-    assign o_reg10 = r_vdp_reg[10];    
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    //     |       |       |       |       |       |       |       |       | $FF Horizontal
+    // R10 |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |  HLI  |     Line Interrupt
+    //     |7      |6      |5      |4      |3      |2      |1      |0      | ($C1-$FF=Disable)
+    //     +-------+-------+-------+-------+-------+-------+-------+-------+
+    assign o_reg10 = r_vdp_reg[10];
 
     //-----------------------------------------------------------------------------------
     // Sequential logic - single always_ff owns all VDP register state
@@ -277,17 +308,24 @@ module sms_vdp_regs
     //   VSYNC rising edge --> set vblank status + set interrupt pending
     //            |
     //            v
-    //      ctrl-port read --> return status byte + clear sticky flags
+    //      ctrl-port read --> return status, clear sticky flags + r_int_pending
+    //                         (so reading status also deasserts o_vdp_int_n)
     always_ff @(posedge i_clk, negedge i_rstn) begin : VDP_REGS_FF
         if (!i_rstn) begin
-            // VDP register power-on defaults
+            // VDP register power-on defaults (Sega Mk3 manual values):
+            //   R0=$36 mode1    R1=$A0 mode2*   R2=$FF screen-map base
+            //   R3=$FF (always) R4=$FF (always) R5=$FF sprite-attr base
+            //   R6=$FB sprite-pattern base      R7=$00 border color
+            //   R8=$00 h-scroll R9=$00 v-scroll R10=$FF H-line int (off)
+            // *manual lists R1=$A0 (VBLANK interrupt enabled); this shell resets R1 to
+            //  $80 (interrupts disabled) so nothing fires until software sets the IE bit.
             r_vdp_reg[0]  <= 8'h36;
             r_vdp_reg[1]  <= 8'h80;
             r_vdp_reg[2]  <= 8'hFF;
             r_vdp_reg[3]  <= 8'hFF;
             r_vdp_reg[4]  <= 8'hFF;
             r_vdp_reg[5]  <= 8'hFF;
-            r_vdp_reg[6]  <= 8'hFF;
+            r_vdp_reg[6]  <= 8'hFB;
             r_vdp_reg[7]  <= 8'h00;
             r_vdp_reg[8]  <= 8'h00;
             r_vdp_reg[9]  <= 8'h00;
@@ -340,6 +378,9 @@ module sms_vdp_regs
                 r_int_pending   <= 1'b0;
             end
 
+            // A $BE access means the CPU has left the command phase, so re-arm the $BF
+            // sequencer to treat its next write as command byte 1. Priority: a data-port
+            // access in the same cycle takes precedence over a ctrl-port write.
             // Data port write
             if (i_vdp_data_wr) begin
                 r_cmd_first <= 1'b1;    // any data port access resets cmd latch

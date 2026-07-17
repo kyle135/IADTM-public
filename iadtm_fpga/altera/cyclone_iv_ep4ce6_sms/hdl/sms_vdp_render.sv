@@ -65,7 +65,7 @@ module sms_vdp_render
     input  wire [10:0] i_v_count,              // Vertical line counter
     input  wire        i_active_video,         // High during active display area
     //------------------------------------------//---------------------------------------
-    // Pixel output (1-bit per channel)         // Descriptions
+    // Pixel output (8-bit per channel)         // Descriptions
     //------------------------------------------//---------------------------------------
     output wire [7:0]  o_r,                    // VGA red output (8-bit)
     output wire [7:0]  o_g,                    // VGA green output (8-bit)
@@ -133,7 +133,7 @@ module sms_vdp_render
     // SAT bases                                //---------------------------------------
     logic [13:0] c_sat_base;                 // Sprite attribute table base address
     logic [13:0] c_sat_xn_base;              // SAT X/tile sub-table base address
-    // VRAM and CRAM storage                    //---------------------------------------
+    // Sprite preload / VRAM fetch / BG addrs   //---------------------------------------
     logic        c_preload_sprite_23;        // Sprite preload window for slots 2..7
     logic        c_preload_sprite_01;        // Sprite preload window for slots 0..1
     logic        c_preload_sprite_line;      // Asserted during any sprite preload window
@@ -334,7 +334,11 @@ module sms_vdp_render
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
 
-    // Memory wrappers
+    // VRAM/CRAM address generation and fetch scheduling.
+    // (The actual memory instances are near the bottom of the file.)
+    // Sprite pattern preload runs in the LEFT VGA border (h_count 0..39), before the
+    // SMS image window that starts at SMS_XOFF=64, so all 8 slots x 4 planes are read
+    // ahead of time: slots 2..7 during h_count 0..23, slots 0..1 during 32..39.
     assign c_preload_sprite_23 = c_in_sms_v && i_active_video && (i_h_count < 11'd24);
     assign c_preload_sprite_01 = c_in_sms_v && i_active_video && (i_h_count >= 11'd32) && (i_h_count < 11'd40);
     assign c_preload_sprite_line = c_preload_sprite_23 || c_preload_sprite_01;
@@ -342,6 +346,8 @@ module sms_vdp_render
     assign c_vram_fetch_sel_req = c_preload_sprite_23 ? (6'd40 + i_h_count[4:0]) :
                                       c_preload_sprite_01 ? (6'd32 + c_preload_sprite_01_off) :
                                       {2'b00, i_h_count[3:0]};
+    // Pattern byte address = tile*32 + row*4: {tile,5'b0}=tile*32 (32 bytes/char),
+    // {row,2'b0}=row*4 (4 bytes per pixel row); planes 0..3 are the +0..+3 bytes.
     assign c_pat0_addr = {r_bg_tile_num, 5'b0} + {9'b0, r_bg_py, 2'b0};
     assign c_pat1_addr = c_pat0_addr + 14'd1;
     assign c_pat2_addr = c_pat0_addr + 14'd2;
@@ -358,6 +364,8 @@ module sms_vdp_render
     //       4: pattern plane 2 byte
     //       5: pattern plane 3 byte
     //     Other selector values fall back to plane-3 address.
+    //     A BG tile spans 16 VGA pixels (8 SMS px x 2x scale), so h_count[3:0] indexes
+    //     this 6-of-16 sequence; selectors 6..15 idle on the plane-3 address.
     //
     //   - Sprite preload windows repurpose early left-border cycles to read sprite
     //     pattern planes ahead of the SMS active region:
@@ -552,6 +560,8 @@ module sms_vdp_render
     assign c_tile_row  = c_scr_y[7:3];
     assign c_bit_x     = c_scr_x[2:0];
     assign c_bit_y     = c_scr_y[2:0];
+    // Name-table address: base = reg2[3:1]*2048 (2 KB boundary; reg2=$FF -> $3800)
+    // + tile_row*64 (row = 32 tiles * 2 bytes) + tile_col*2 (2 bytes per name entry).
     assign c_name_base = {i_reg2[3:1], 11'b0};
     assign c_name_addr = c_name_base
                             + {3'b0, c_tile_row, 6'b0}
@@ -801,6 +811,11 @@ module sms_vdp_render
     //     b0   0    [Always set this to 0].
 
     // Sega Mk3 Hardware Reference Manual (Rev1) Page 19
+    //
+    // SCOPE NOTE: this renderer receives only reg1,2,5,6,8,9,10 (no reg0, no reg7).
+    // So Sprite-Shift, Left-Column-Blank, and H/V Scroll-Inhibit (all reg0) and the
+    // reg7 border color are NOT implemented; pixels outside the SMS window are forced
+    // to black rather than to a border color.
 
     // The two bit interrupt control field is defined as follows:
 
@@ -1000,8 +1015,9 @@ module sms_vdp_render
     //   If more than one sprite is opaque at the current pixel,
     //   r_sprite_col is set and remains set until i_status_clr.
 
-    // Per-slot in-range mask. Pattern fetch is done only for the selected slot
-    // to reduce VRAM read-port pressure.
+    // Per-slot in-range mask. All 8 cached slots' pattern planes were preloaded in the
+    // left border, so each slot's color index is decoded in parallel (below); VRAM read
+    // pressure is reduced by spreading those reads across idle border cycles.
     // c_in_x is declared in Local nets; assignments below drive per-slot in-range bits.
 
     assign c_in_x = {r_spr_valid[7] && (c_sms_x >= r_spr_x[7]) && (c_sms_x < r_spr_x[7] + 8'h08),
@@ -1013,8 +1029,10 @@ module sms_vdp_render
                      r_spr_valid[1] && (c_sms_x >= r_spr_x[1]) && (c_sms_x < r_spr_x[1] + 8'h08),
                      r_spr_valid[0] && (c_sms_x >= r_spr_x[0]) && (c_sms_x < r_spr_x[0] + 8'h08)};
 
-    // Priority mux: select lowest-index candidate first, then fetch that slot's
-    // pattern color only.
+    // Priority mux: the lowest-index visible slot wins. Per-slot color indices
+    // (c_spr_cidx0..7) are already computed from the pre-cached pattern bytes.
+    // NOTE: c_spr_sel_x is currently unused downstream (the per-slot c_spr_dxN feed
+    // the pixel path); kept for readback/debug.
     assign c_spr_sel_x = (c_spr_sel == 3'd0) ? r_spr_x[0] : // X coordinate of selected sprite slot
                          (c_spr_sel == 3'd1) ? r_spr_x[1] :
                          (c_spr_sel == 3'd2) ? r_spr_x[2] :
@@ -1120,6 +1138,8 @@ module sms_vdp_render
     //                        decode xxBBGGRR to 8-bit RGB
     //                                      |
     //                          gate to black outside SMS window
+    // NOTE: BG-over-sprite priority (name-table word bit 12) is not implemented; an
+    // opaque sprite pixel always wins over background here.
     assign c_final_cram = (c_spr_hit) ? c_spr_cram : c_bg_cram;
 
     // COLOR
@@ -1265,7 +1285,7 @@ module sms_vdp_render
     //   counter:   03 -> 02 -> 01 -> 00 -> reload(reg10)
     //   line_int:  0     0     0     1      0
 
-    // Trigger at first pixel of each even-numbered VGA line inside active SMS area
+    // Trigger once per SMS scanline at h_count==1 (second VGA pixel) on even VGA lines
     assign c_line_tick = (i_h_count == 11'd1) && c_in_sms_v && (i_v_count[0] == 1'b0);
     // VBlank reload: just after SMS active area ends
     assign c_vblank = (i_v_count >= 11'(SMS_YOFF + SMS_YH)) && (i_h_count == 11'd0);
@@ -1516,140 +1536,6 @@ module sms_vdp_render
     //
     // Sega Mk3 Hardware Reference Manual (Rev1) Page 6
 
-    //
-    //
-
-    // VDP REGISTERS
-
-    // The VDP is controlled by eleven internal 8-bit registers. This 
-    // section describes the method by which the Z80A acesses these 
-    // registers, and then discusses the function of the individual 
-    // registers.
-
-    // The Z80 "sees" the VDP chip through two I/O port locations, $BE 
-    // and $BF. I/O location $BF is the COMMAND register for a write, 
-    // and the STATUS register for a read.
-
-    // I/O port $BE is the read/write DATA register.
-
-    // The Command Register is written twice in succession for all 
-    // command operations; the data register may be read or written any 
-    // number of times in succession, depending on the operation.
-
-    // Because the command register is sequence sensitive, requiring a 
-    // _pair_ of outout bytes per operation, a DI instrucion should 
-    // precede command register updates. This prevents, for example, an 
-    // interrupt service routine that reads the VDP status register 
-    // from disrupting the two byte synchronization.
-
-    // _There is a timing constraint for accessing the VDP chip._
-
-    // The VDP chip cannot process data any faster than the following 
-    // rates:
-
-    // 16 Z80A T-States during VBLANK
-    // 29 Z80A T-States during active video.
-
-    // This means that you should never issue two consecutive OUT or IN 
-    // instructions to the VDP; they should be separated by at least a 
-    // NOP instruction.
-
-    // This constraint applies to Video RAM and Color RAM as well as 
-    // the internal registers.
-
-    // A two bit mode field in bits 7 and 6 of the second COMMAND byte 
-    // determines one of four operations:
-
-    // b7   b6   Operation
-    // ----------------------------------
-    // 0    0    Read 16 Kbyte VDP RAM
-    // 0    1    Write 16 Kbyte VDP RAM
-    // 1    0    Write VDP Register
-    // 1    1    Write Color RAM
-
-    // To set up for the first two operations, read/write Video RAM
-    // the two COMMAND bytes have the following format:
-
-    // Sega Mk3 Hardware Reference Manual (Rev1) Page 15
-
-    // Read VDP RAM
-    // ------------
-
-    // First byte      +----+----+----+----+----+----+----+----+
-    // written to $BF  | A7 | A6 | A5 | A4 | A3 | A2 | A1 | A0 |
-    //                 +----+----+----+----+----+----+----+----+
-    // Second byte     | 0  | 0  | A13| A12| A11| A10| A9 | A8 |
-    // writen to $BF   +----+----+----+----+----+----+----+----+
-
-    // Write VDP RAM
-    // -------------
-
-    // First byte      +----+----+----+----+----+----+----+----+
-    // written to $BF  | A7 | A6 | A5 | A4 | A3 | A2 | A1 | A0 |
-    //                 +----+----+----+----+----+----+----+----+
-    // Second byte     | 0  | 1  | A13| A12| A11| A10| A9 | A8 |
-    // writen to $BF   +----+----+----+----+----+----+----+----+
-
-    // After the COMMAND bytes have been output, data can be read at 
-    // Input Port $BE or written at Output Port $BE.
-
-    // The VDP has an address auto-increment feature.  Once the Video 
-    // RAM starting address has been loaded, the data (I/O port $BE) 
-    // may be repeatedly accessed, and the address will automatically 
-    // increase by one byte for every access.
-
-    // NOTE: The autoincrement feature works only with all reads or all 
-    // writes.  Changing from read to write or vice versa requires two 
-    // writes to the command register to reselect the mode.
-
-    // The COMMAND register format for writing a VDP register (they are 
-    // write-only) is shown below:
-
-    // Write VDP Register
-    // ------------------
-
-    // First byte      +----+----+----+----+----+----+----+----+
-    // written to $BF  | d7 | d6 | d5 | d4 | d3 | d2 | d1 | d0 |
-    //                 +----+----+----+----+----+----+----+----+
-    // Second byte     | 1  | 0  | 0  | 0  | r3 | r2 | r1 | r0 |
-    // writen to $BF   +----+----+----+----+----+----+----+----+
-
-    // The register number is r3-r0, and ranges from 0 through 10 ($00 
-    // through $0A).  The data to be written to the register is d7-d0.
-
-    // For the "write register" operation only, there is no write to 
-    // the DATA register at $BE, since the data (d7-d0) is contained in 
-    // the first byte of the COMMAND byte pair.
-
-    // The final command mode allows writing color values to the 
-    // write-only VDP Color RAM.
-
-    // Sega Mk3 Hardware Reference Manual (Rev1) Page 16
-
-    // Write VDP Color RAM
-    // -------------------
-
-    // First byte      +----+----+----+----+----+----+----+----+
-    // written to $BF  | 0  | 0  | 0  | A4 | A3 | A2 | A1 | A0 |
-    //                 +----+----+----+----+----+----+----+----+
-    // Second byte     | 1  | 1  | 0  | 0  | 0  | 0  | 0  | 0  |
-    // writen to $BF   +----+----+----+----+----+----+----+----+
-
-    // After loading this pair of bytes to the COMMAND register, the 
-    // color RAM data is written to Output Port $BE in the following 
-    // format:
-
-    //                 +----+----+----+----+----+----+----+----+
-    // Color RAM Data  | 0  | 0  | b1 | b0 | g1 | g0 | r1 | r0 |
-    // written to $BE  +----+----+----+----+----+----+----+----+
-
-    // Where b1-b0 set four intensities for blue, g1-g0 set four 
-    // intensities for green, and r1-r0 set four intensities for red.
-
-    // As with the Video RAM, repeated writes to Output Port $BE 
-    // automatically increment the Color RAM address.  Color RAM 
-    // addresses are mapped as shown on the next page.
-
     // Sega Mk3 Hardware Reference Manual (Rev1) Page 17
 
     // Color RAM Address      Color Number
@@ -1688,11 +1574,6 @@ module sms_vdp_render
     //      11110  ($1E)      Bank2, Color 14
     //      11111  ($1F)      Bank2, Color 15
 
-    // The command register has one additional function.  When it is 
-    // read with an IN ($BF) instruction, it functions as an interupt 
-    // status register, and also clears interrupt requests from the VDP 
-    // chip.
-
     // VDP REGISTER DESCRIPTION
 
     // _Register 3_
@@ -1714,21 +1595,6 @@ module sms_vdp_render
     // R7: | 1 | 1 | 1 | 1 | C3 | C2 | C1 | C0 |
     //     +---+---+---+---+----+----+----+----+
 
-    // The VDP registers are initialized at power on to the following 
-    // values:
-
-    // R0     $36     ; mode
-    // R1     $A0     ; mode
-    // R2     $FF     ; Screen Map Table Base
-    // R3     $FF     ; (Always $FF)
-    // R4     $FF     ; (Always $FF)
-    // R5     $FF     ; Sprite Table Base
-    // R6     $FB     ; Sprite Pattern Table Base
-    // R7     $00     ; Border color #0
-    // R8     $00     ; Scroll-H
-    // R9     $00     ; Scroll-V
-    // R10    $FF     ; H-line interrupt ($FF=OFF)
-
     // Sega Mk3 Hardware Reference Manual (Rev1) Page 23
     // 16 Kilobytes of RAM are dedicated to the video system. This RAM (called the video 
     // RAM) is attached directly to the VDP chip, and does not appear in the Z80 memory 
@@ -1736,13 +1602,6 @@ module sms_vdp_render
     //
     // Memory interface summary:
     //
-//                 2 ┌─────┐ 1
-//    A2  ●────────●─┤ ■ ■ ├─●────────●  A3
-//    D3  ●────────●─┤ ■ ■ ├─●─────  C4
-//    C3  ●────────●─┤ ■ ■ ├─●────────●  D4
-//                   └─────┘
-// ─ │  ├ ┤ ┬ ┴ ┼║
-
     //                ┌────────────────────────────────┐
     // CPU interface  │ VRAM Port A                    │
     // i_vram_* ─────►┤ write/read for host accesses   │

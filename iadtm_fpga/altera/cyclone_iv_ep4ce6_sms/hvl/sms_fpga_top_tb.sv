@@ -1,3 +1,12 @@
+//---------------------------------------------------------------------------------------
+//  Integration testbench for sms_fpga_top. Boots the real Z80 against the sms_cpu_map
+//  JP-$0000 ROM stub and checks:
+//    - Z80 opcode/operand fetch at 0x0000 and 0x0001 (proof the CPU is running)
+//    - VGA hsync/vsync actually toggle
+//    - optional, plusarg-gated: VDP sprite overflow/collision status, status-clear-
+//      on-read, masked status values, and PPM frame capture with a motion check
+//  Default run needs no plusargs; the extra checks are opt-in (see the table below).
+//---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
 
@@ -22,13 +31,13 @@ module sms_fpga_top_tb;
 
 
 
-    always #10 clk = ~clk;
+    always #10 clk = ~clk;   // 20 ns period = 50 MHz board clock
 
     // Shared flag: FRAME_CAPTURE sets this when all frames are written
     bit g_frames_done = 1'b0;
 
     //-----------------------------------------------------------------------------------
-    // VGA frame capture BFM
+    // VGA frame capture + motion-check monitor
     //   Activated by +cap_frames=N  (0 = disabled, default)
     //   Output directory:  +frame_dir=path  (default sw/out)
     //   PPM files: {frame_dir}/sms_frame_0.ppm ... sms_frame_N-1.ppm
@@ -240,13 +249,25 @@ module sms_fpga_top_tb;
         hsync_edges = 0;
         vsync_edges = 0;
 
-        sim_cycles = 600000;
+        // Opt-in check plusargs (a default run needs none):
+        //   +sim_cycles=N              board clocks to run (default 600000)
+        //   +cap_frames=N +frame_dir=  capture N PPM frames (see FRAME_CAPTURE above)
+        //   +expect_render_ovr         require a renderer w_sprite_ovr pulse
+        //   +expect_status_ovr         require VDP r_status_ovr set
+        //   +expect_status_col         require VDP r_status_col set
+        //   +expect_status_col_clear   require a ctrl read AND r_status_col clearing after it
+        //   +expect_status_read        require any ctrl-port status read
+        //   +expect_status_read_mask=M +expect_status_read_value=V : (last status & M)==V
+        //   +expect_status_bus_mask=M  +expect_status_bus_value=V  : (live ctrl rdata & M)==V
+        sim_cycles = 600000;  // default watchdog length, in 50 MHz board clocks
         void'($value$plusargs("sim_cycles=%d", sim_cycles));
         expect_render_ovr = $test$plusargs("expect_render_ovr");
         expect_status_ovr = $test$plusargs("expect_status_ovr");
         expect_status_col = $test$plusargs("expect_status_col");
         expect_status_col_clear = $test$plusargs("expect_status_col_clear");
         expect_status_read = $test$plusargs("expect_status_read");
+        // Masked status-read/bus checks enable only when BOTH the mask and value plusargs
+        // are given (seed from the mask, then clear unless the value plusarg is present).
         expect_status_read_value = $value$plusargs("expect_status_read_mask=%d", expect_status_read_mask);
         if (!$value$plusargs("expect_status_read_value=%d", expect_status_read_value_bits))
             expect_status_read_value = 1'b0;
@@ -273,6 +294,8 @@ module sms_fpga_top_tb;
                 prev_vsync = vga_vsync;
             end
 
+            // Watch the Z80 fetch the bring-up stub bytes at 0x0000/0x0001 (JP $0000):
+            // proof the core is fetching from cart ROM.
             if ((dut.w_cpu_mreq_n == 1'b0) && (dut.w_cpu_rd_n == 1'b0)) begin
                 if (dut.w_cpu_adr == 16'h0000)
                     seen_fetch_0000 = 1'b1;
@@ -321,7 +344,7 @@ module sms_fpga_top_tb;
             $fatal(1, "FAIL: Expected sprite collision status bit was never observed.");
         end
         if (expect_status_col_clear && !seen_status_col_read) begin
-            $fatal(1, "FAIL: Expected ctrl-port status read after collision was never observed.");
+                   "FAIL: Expected a ctrl-port status read (needed to clear collision) was never observed.");
         end
         if (expect_status_col_clear && !seen_status_col_cleared) begin
             $fatal(1, "FAIL: Expected sprite collision status bit to clear after ctrl-port read.");
