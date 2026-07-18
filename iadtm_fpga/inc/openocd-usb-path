@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+OPENOCD=/NAS/tools/oss-cad-suite/bin/openocd
+
+usage()
+{
+    echo "Usage: $0 USB_PATH [OpenOCD arguments...]" >&2
+    echo "Example:" >&2
+    echo "  $0 5-2.4 -f interface/altera-usb-blaster.cfg ..." >&2
+    exit 2
+}
+
+[[ $# -ge 2 ]] || usage
+
+usb_path="$1"
+shift
+
+sysfs_path="/sys/bus/usb/devices/${usb_path}"
+
+for field in idVendor idProduct busnum devnum; do
+    if [[ ! -r "${sysfs_path}/${field}" ]]; then
+        echo "ERROR: USB path ${usb_path} is unavailable." >&2
+        echo "Missing: ${sysfs_path}/${field}" >&2
+        exit 1
+    fi
+done
+
+vendor=$(<"${sysfs_path}/idVendor")
+product=$(<"${sysfs_path}/idProduct")
+
+vendor="${vendor,,}"
+product="${product,,}"
+
+if [[ "${vendor}:${product}" != "09fb:6001" ]]; then
+    echo "ERROR: USB device ${usb_path} is ${vendor}:${product}." >&2
+    echo "Expected an Altera USB-Blaster with ID 09fb:6001." >&2
+    exit 1
+fi
+
+if [[ -r "${sysfs_path}/authorized" ]]; then
+    authorized=$(<"${sysfs_path}/authorized")
+
+    if [[ "${authorized}" != "1" ]]; then
+        echo "ERROR: USB device ${usb_path} is not authorized." >&2
+        exit 1
+    fi
+fi
+
+bus_raw=$(<"${sysfs_path}/busnum")
+device_raw=$(<"${sysfs_path}/devnum")
+
+bus=$((10#${bus_raw}))
+device=$((10#${device_raw}))
+
+printf -v selector 'd:%03d/%03d' "${bus}" "${device}"
+
+script_directory=$(
+    CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+    pwd -P
+)
+
+selector_library="${script_directory}/libusbblaster_select.so"
+
+if [[ ! -r "${selector_library}" ]]; then
+    echo "ERROR: Selector library was not found:" >&2
+    echo "  ${selector_library}" >&2
+    exit 1
+fi
+
+if [[ ! -x "${OPENOCD}" ]]; then
+    echo "ERROR: OpenOCD wrapper was not found or is not executable:" >&2
+    echo "  ${OPENOCD}" >&2
+    exit 1
+fi
+
+# Quartus jtagd cannot share the USB-Blaster with OpenOCD.
+pkill -x jtagd 2>/dev/null || true
+
+preload="${selector_library}"
+
+if [[ -n "${LD_PRELOAD:-}" ]]; then
+    preload="${preload}:${LD_PRELOAD}"
+fi
+
+echo "Selecting USB-Blaster ${usb_path} as ${selector}"
+
+exec env \
+    OPENOCD_USB_BLASTER_DEVICE="${selector}" \
+    LD_PRELOAD="${preload}" \
+    "${OPENOCD}" "$@"

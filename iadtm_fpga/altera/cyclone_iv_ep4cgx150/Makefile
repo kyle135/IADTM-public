@@ -19,7 +19,14 @@ QUARTUS_STA := $(QUARTUS)/quartus_sta
 QUARTUS_PGM := $(QUARTUS)/quartus_pgm
 QUARTUS_EDA := $(QUARTUS)/quartus_eda
 
-CABLE       ?=
+# ----------------------------------------------------------------------
+# EP4CGX150 OpenOCD programming
+# ----------------------------------------------------------------------
+EP4CGX150_USB_PATH := 5-2.4
+EP4CGX150_ID       := 0x028040dd
+OPENOCD_PATH       := ../../inc/openocd-usb-path
+EP4CGX150_SVF      ?= output_files/ep4cgx150.svf
+
 SOF_CANDIDATES := $(PROJECT_DIR)/output_files/$(PROJECT).sof $(PROJECT_DIR)/$(PROJECT).sof
 SOF_FILE    := $(firstword $(wildcard $(SOF_CANDIDATES)))
 ifeq ($(SOF_FILE),)
@@ -66,19 +73,58 @@ bit: $(PROJECT_FILE) bootrom_sync
 	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 
-program: $(SOF_FILE)
-	@if [ -n "$(CABLE)" ]; then \
-		echo "[program] using cable: $(CABLE)"; \
-		$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG --operation="p;$(SOF_FILE)"; \
-	else \
-		AUTO_CABLE="$$($(QUARTUS_PGM) --list 2>/dev/null | sed -n 's/^[[:space:]]*[0-9][0-9]*)[[:space:]]*//p' | head -n1)"; \
-		if [ -z "$$AUTO_CABLE" ]; then \
-			echo "[program] ERROR: no programming cable detected"; \
-			exit 1; \
-		fi; \
-		echo "[program] auto-selected cable: $$AUTO_CABLE"; \
-		$(QUARTUS_PGM) --cable="$$AUTO_CABLE" --mode=JTAG --operation="p;$(SOF_FILE)"; \
-	fi
+
+
+
+
+.PHONY: ocd_check_ep4cgx150
+ocd_check_ep4cgx150:
+	@log=$$(mktemp); \
+	rc=0; \
+	$(OPENOCD_PATH) $(EP4CGX150_USB_PATH) \
+		-f interface/altera-usb-blaster.cfg \
+		-c "jtag newtap ep4cgx150 tap -irlen 10 -expected-id $(EP4CGX150_ID) -ignore-version" \
+		-c "init" \
+		-c "scan_chain" \
+		-c "shutdown" >"$$log" 2>&1 || rc=$$?; \
+	cat "$$log"; \
+	if [ "$$rc" -ne 0 ] || \
+	   ! grep -Fqi "tap/device found: $(EP4CGX150_ID)" "$$log" || \
+	   grep -Eqi "UNEXPECTED|Unexpected idcode after end of chain|TAP auto[0-9]+\.tap|^Error:" "$$log"; then \
+		echo "ERROR: EP4CGX150 JTAG check failed at $(EP4CGX150_USB_PATH)."; \
+		rm -f "$$log"; \
+		exit 1; \
+	fi; \
+	rm -f "$$log"; \
+	echo "EP4CGX150 detected successfully at $(EP4CGX150_USB_PATH)."
+
+
+.PHONY: program_ep4cgx150
+program_ep4cgx150: ocd_check_ep4cgx150
+	@test -s "$(EP4CGX150_SVF)" || { \
+		echo "ERROR: SVF file not found or empty: $(EP4CGX150_SVF)"; \
+		echo "Specify it with:"; \
+		echo "  make program_ep4cgx150 EP4CGX150_SVF=/path/to/design.svf"; \
+		exit 1; \
+	}
+	@log=$$(mktemp); \
+	rc=0; \
+	$(OPENOCD_PATH) $(EP4CGX150_USB_PATH) \
+		-f interface/altera-usb-blaster.cfg \
+		-c "jtag newtap ep4cgx150 tap -irlen 10 -expected-id $(EP4CGX150_ID) -ignore-version" \
+		-c "init" \
+		-c "svf {$(abspath $(EP4CGX150_SVF))} -tap ep4cgx150.tap -quiet -progress" \
+		-c "shutdown" >"$$log" 2>&1 || rc=$$?; \
+	cat "$$log"; \
+	if [ "$$rc" -ne 0 ] || \
+	   grep -Eqi "UNEXPECTED|^Error:" "$$log" || \
+	   ! grep -Fqi "svf file programmed successfully" "$$log"; then \
+		echo "ERROR: EP4CGX150 programming failed."; \
+		rm -f "$$log"; \
+		exit 1; \
+	fi; \
+	rm -f "$$log"; \
+	echo "EP4CGX150 programmed successfully from $(EP4CGX150_SVF)."
 
 sim: quartus_sim
 

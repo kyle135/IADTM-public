@@ -1,5 +1,18 @@
 PROJECT     := fpga_top
 PROJECT_DIR := syn
+
+# ----------------------------------------------------------------------
+# EP4CE6 OpenOCD programming
+# ----------------------------------------------------------------------
+EP4CE6_USB_PATH := 5-2.3
+EP4CE6_ID        := 0x020f10dd
+OPENOCD_PATH     := ../../inc/openocd-usb-path
+SVF              ?= output_files/cyclone_iv_ep4ce6_sms.svf
+
+
+#---------------------------------------------------------------------
+# Verilator
+#--
 VERILATOR_BIN ?= verilator
 VERILATOR   := env CXX=clang++ LINK=clang++ CXXFLAGS=-std=c++20 $(VERILATOR_BIN) --compiler clang -MAKEFLAGS 'CXX=clang++ LINK=clang++ CXXFLAGS=-std=c++20'
 
@@ -56,8 +69,8 @@ PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 	verilator_sim_top_vcd verilator_sim_top_sms_vcd \
 	verilator_sim_top_frames verilator_sim_top_sms_frames \
 	ball_bounce_bg_hex ball_bounce_sprite_hex ball_bounce_sprite_slot67_hex ball_bounce_sprite_slot1213_hex ball_bounce_sprite_ovr_hex ball_bounce_sprite_col_hex ball_bounce_sprite_ovr_read_hex \
-	verilator_check_bg verilator_check_sprite verilator_check_sprite_slot67 verilator_check_sprite_slot1213 verilator_check_sprite_ovr verilator_check_sprite_col verilator_check_sprite_ovr_read verilator_check_all
-
+	verilator_check_bg verilator_check_sprite verilator_check_sprite_slot67 verilator_check_sprite_slot1213 verilator_check_sprite_ovr verilator_check_sprite_col verilator_check_sprite_ovr_read verilator_check_all \
+	ocd_check_ep4ce6
 all: bit
 
 synth: $(PROJECT_FILE)
@@ -75,11 +88,57 @@ asm: $(PROJECT_FILE)
 sta: $(PROJECT_FILE)
 	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 
-bit: synth fit asm sta
 
-program: $(SOF_FILE)
-	$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG \
-	    --operation="p;$(SOF_FILE)"
+ocd_check_ep4ce6:
+	@log=$$(mktemp); \
+	rc=0; \
+	$(OPENOCD_PATH) $(EP4CE6_USB_PATH) \
+		-f interface/altera-usb-blaster.cfg \
+		-c "jtag newtap ep4ce6 tap -irlen 10 -expected-id $(EP4CE6_ID) -ignore-version" \
+		-c "init" \
+		-c "scan_chain" \
+		-c "shutdown" >"$$log" 2>&1 || rc=$$?; \
+	cat "$$log"; \
+	if ! grep -Fqi "tap/device found: $(EP4CE6_ID)" "$$log"; then \
+		echo "ERROR: EP4CE6 was not detected at $(EP4CE6_USB_PATH)."; \
+		rm -f "$$log"; \
+		exit 1; \
+	fi; \
+	if [ "$$rc" -ne 0 ] || \
+	   grep -Eq '^Error:|TAP auto[0-9]+\.tap|Unexpected idcode after end of chain|UNEXPECTED' "$$log"; then \
+		echo "ERROR: EP4CE6 IDCODE was detected, but JTAG chain integrity failed."; \
+		echo "Check the TDI path before programming."; \
+		rm -f "$$log"; \
+		exit 1; \
+	fi; \
+	rm -f "$$log"; \
+	echo "EP4CE6 JTAG chain is ready."
+
+
+program: ocd_check_ep4ce6
+	@test -s "$(SVF)" || { \
+		echo "ERROR: SVF file not found or empty: $(SVF)"; \
+		echo "Specify it with: make program SVF=/path/to/design.svf"; \
+		exit 1; \
+	}
+	@log=$$(mktemp); \
+	rc=0; \
+	$(OPENOCD_PATH) $(EP4CE6_USB_PATH) \
+		-f interface/altera-usb-blaster.cfg \
+		-c "jtag newtap ep4ce6 tap -irlen 10 -expected-id $(EP4CE6_ID) -ignore-version" \
+		-c "init" \
+		-c "svf {$(abspath $(SVF))} -quiet -progress" \
+		-c "shutdown" >"$$log" 2>&1 || rc=$$?; \
+	cat "$$log"; \
+	if [ "$$rc" -ne 0 ] || \
+	   grep -Eq '^Error:|UNEXPECTED' "$$log" || \
+	   ! grep -Fqi "svf file programmed successfully" "$$log"; then \
+		echo "ERROR: EP4CE6 programming failed."; \
+		rm -f "$$log"; \
+		exit 1; \
+	fi; \
+	rm -f "$$log"; \
+	echo "EP4CE6 programmed successfully from $(SVF)."
 
 verilator_lint_map:
 	$(VERILATOR) \
