@@ -1,6 +1,15 @@
 
 # EP4CE6 Sega Master System Top-Level Spec
 
+![Sega Master System on FPGA — Top-Level Block Diagram](doc/sms_fpga_top.png)
+
+*Top-level block diagram of `sms_fpga_top` on the Cyclone IV EP4CE6: the Z80 core and
+`sms_cpu_map` (Sega mapper + 8 KB WRAM) run in the ~3.58 MHz CPU clock domain alongside
+`sms_vdp_regs` and the `sms_psg` SN76489; the `sms_vdp_render` Mode-4 renderer (VRAM/CRAM)
+and `vga_syn_counters` run in the 50 MHz pixel domain, with the register/VRAM/CRAM writes and
+vsync/sprite status crossing between domains. Board I/O is annotated with its actual EP4CE6
+pin assignments (see `syn/fpga_top.qsf`). Source: [`doc/sms_fpga_top.svg`](doc/sms_fpga_top.svg).*
+
 This document defines a practical, staged top-level architecture for a Sega Master System (SMS) target using existing IADTM IP first, then adding SMS-specific glue and cores.
 
 Target board and style match the existing Cyclone IV EP4CE6 flows used in:
