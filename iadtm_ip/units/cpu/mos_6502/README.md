@@ -6,6 +6,17 @@
 
 ---
 
+![MOS 6502 8-bit CPU — Top-Level Block Diagram](doc/mos_6502_top_level.png)
+
+*Top-level block diagram of the `mos_6502` core: the Moore-FSM control unit sequences the
+fetch/decode front-end (program counter, instruction register, decoder, interrupt/vector
+logic) and the execute datapath (ALU, address unit, branch resolver, operand latch, status
+register) over the top-level operand path, with the register file holding architectural
+state and the bus interface/controller mastering the external bus. Source:
+[`doc/mos_6502_top_level.svg`](doc/mos_6502_top_level.svg).*
+
+---
+
 `mos_6502` is a behavioural, synthesisable MOS 6502-compatible 8-bit CPU core written in
 SystemVerilog. It is a multi-cycle microcoded FSM (one bus transaction per clock) mastering a
 single 16-bit address / 8-bit data memory bus over a 64 KB flat, memory-mapped address space.
