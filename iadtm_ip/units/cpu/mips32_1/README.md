@@ -6,6 +6,16 @@
 
 ---
 
+![MIPS32 5-Stage Pipelined CPU — Top-Level Block Diagram](doc/mips32_1_top_level.png)
+
+*Top-level block diagram of the `mips32_1` core: the classic IF / ID / RD / EX / WB pipeline
+(program counter, instruction memory, decoder, register file, 6-unit ALU, data memory,
+write-back mux) with EX→RD / WB→RD forwarding, branch/jump PC redirect, the instruction and
+data MMUs, the CP0/CP1 coprocessors, and the two independent AHB-Lite bus masters. Source:
+[`doc/mips32_1_top_level.svg`](doc/mips32_1_top_level.svg).*
+
+---
+
 `mips32_1` is a 5-stage pipelined MIPS32 integer CPU in SystemVerilog that masters two
 independent AHB-Lite buses (one for instruction fetch, one for data) so several cores can be
 aggregated behind an AHB arbiter. It carries a MIPS32r2 programmer's model (32 × 32-bit GPR
