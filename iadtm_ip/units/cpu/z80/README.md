@@ -6,6 +6,14 @@
 
 ---
 
+![Z80-Compatible CPU — Top-Level Block Diagram](doc/z80_top_level.png)
+
+*Top-level block diagram of the `z80` core: the control FSM sequences the decode, ALU, PC,
+writeback, and register-file datapath blocks, while the bus interface masters the external
+Z80 bus. Source: [`doc/z80_top_level.svg`](doc/z80_top_level.svg).*
+
+---
+
 The `z80` core is a synthesizable, phase-2 Z80-compatible 8-bit CPU written in
 SystemVerilog, organized as a modular top-level integration plus focused helper blocks
 (decode, control, bus interface, ALU, PC control, register file, writeback). It is a
