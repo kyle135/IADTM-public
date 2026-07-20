@@ -15,6 +15,34 @@ Primary intent:
 
 **Simulator policy:** Only QuestaSim Pro or ModelSim Pro from Microchip Libero SoC 2025.1 are supported (`C:\Microchip\Libero_SoC_2025.1\`). Verilator, iVerilog, and Xsim are not used.
 
+
+## TO-BUILD
+
+- basic combinational logic
+  - parallel in/serial out
+  - serial in/parallel out
+  - encoder
+  - decode
+
+- basic synchronous logic
+  - even counter
+  - odd counter
+  - clock divider
+  - ring counter
+
+- cordic
+  - rotation
+  - vectoring
+
+- dsp
+  - phase generator
+
+- fixed point
+  - square root
+  - sin wave
+  - cos wave
+
+
 ## Objective Snapshot
 
 The structural counts below are current against the filesystem. The **ORFS-synth and VCS-sweep numbers are the last measured survey results and predate the mid-2026 expansion** — the new `peripheral` cores, the six new `apb` wrappers, `axim_vga`, `crypto/common`, and the `huc6280` / `mips32_1x4` / `mos_6502` / `z80` CPU cores have not yet been run through either survey. See the [Unit Maturity Summary](#unit-maturity-summary) for the canonical unit list.
