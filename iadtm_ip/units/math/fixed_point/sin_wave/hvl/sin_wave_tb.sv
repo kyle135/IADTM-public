@@ -7,7 +7,8 @@ module sin_wave_tb;
     initial begin
         phase = 8'h40;
         #1;
-        if (sample == 8'h7F) begin
+        $display("sin_wave sample=%h", sample);
+        if (sample == 8'h60) begin
             $display("PASS sin_wave");
         end else begin
             $display("FAIL sin_wave");

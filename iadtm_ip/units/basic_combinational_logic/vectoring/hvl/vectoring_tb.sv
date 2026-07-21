@@ -9,6 +9,7 @@ module vectoring_tb;
 
     initial begin
         #1;
+        $display("vectoring sum=%0d", sum);
         if (sum == 10'd10) begin
             $display("PASS vectoring");
         end else begin

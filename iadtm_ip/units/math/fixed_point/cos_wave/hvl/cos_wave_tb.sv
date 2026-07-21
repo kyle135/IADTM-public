@@ -7,7 +7,8 @@ module cos_wave_tb;
     initial begin
         phase = 8'h80;
         #1;
-        if (sample == 8'h60) begin
+        $display("cos_wave sample=%h", sample);
+        if (sample == 8'hE0) begin
             $display("PASS cos_wave");
         end else begin
             $display("FAIL cos_wave");

@@ -6,7 +6,8 @@ module square_root_tb;
 
     initial begin
         #1;
-        if (root == 5'd7) begin
+        $display("square_root root=%0d", root);
+        if (root == 4'd7) begin
             $display("PASS square_root");
         end else begin
             $display("FAIL square_root");
