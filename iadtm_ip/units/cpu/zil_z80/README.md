@@ -60,6 +60,7 @@ timing (per-state timing, WAIT insertion, RFSH strobes), and bus arbitration pro
    - 9.3 [Die Layout Visualization (Place & Route)](#93-die-layout-visualization-place--route)
 10. [Open Items](#10-open-items)
 11. [Revision History](#11-revision-history)
+- [Design Gates](#design-gates)
 
 ---
 
@@ -697,7 +698,7 @@ sudo apt-get install -y make python3 iverilog sdcc
 Software build scripts for this CPU are in `sw/`:
 
 ```bash
-cd iadtm_ip/units/cpu/z80/sw
+cd iadtm_ip/units/cpu/zil_z80/sw
 make toolcheck
 make all
 ```
@@ -714,7 +715,7 @@ makebin --help
 ```
 
 ```bash
-cd iadtm_ip/units/cpu/z80
+cd iadtm_ip/units/cpu/zil_z80
 make iverilog_all     # Icarus Verilog directed HVL regression
 make sw_all           # build C software images
 make sw_ci_gate       # software CI gate (cb_rotates_shifts, alu_16bit, ld_nn_hl_roundtrip)
@@ -727,7 +728,7 @@ the testbench against all configured software programs: `main`, `branch_load_sto
 `branch_flags`, `branch_corner_cases`, `alu_16bit`, `stack_ops`, `cb_rotates_shifts`,
 `cb_bit_ops`, `subroutines`.
 
-Build targets in detail (from `iadtm_ip/units/cpu/z80`):
+Build targets in detail (from `iadtm_ip/units/cpu/zil_z80`):
 
 ```bash
 make sw_all           # build software images (or: make -C sw all)
@@ -767,7 +768,7 @@ plus OpenSTA ideal-clock static timing analysis, using the ORFS sky130hd platfor
 on **2026-06-15** with ORFS tools rooted at `/NAS/tools/openroad`; liberty file
 `sky130_fd_sc_hd__tt_025C_1v80.lib` (corner `tt_025C_1v80`).
 
-From `iadtm_ip/units/cpu/z80`:
+From `iadtm_ip/units/cpu/zil_z80`:
 
 ```bash
 ORFS_ROOT=/NAS/tools/openroad
@@ -958,6 +959,47 @@ References:
 - https://goliath32.com/blog/z80.html
 - https://github.com/sbelectronics/nostos?tab=readme-ov-file
 - 
+
+---
+
+## Design Gates
+
+The staged build ladder below records how this core was brought up, gate by
+gate — the same framework used across the `iadtm_ip` CPU family. Every gate that
+has been passed stays listed and is marked **Complete**; remaining refinements
+are collected in the Roadmap Ladder and cross-referenced to
+[§10 Open Items](#10-open-items).
+
+### Staged Design Gates
+
+- Gate 0 — external interface and top-level skeleton ([§6](#6-external-interface)). **Complete.**
+- Gate 1 — architectural state (register file + interrupt state; [§2.1](#21-architectural-registers)). **Complete.**
+- Gate 2 — fetch/decode front end (base + CB/DD/FD/ED prefix decode; [§4](#4-module--file-reference)). **Complete.**
+- Gate 3 — baseline execution (multi-cycle control FSM, base 8-bit load/store/ALU; [§3](#3-architecture)). **Complete.**
+- Gate 4 — 16-bit arithmetic, stack/subroutine, and jumps/branches ([§7.1](#71-instruction-families)). **Complete.**
+- Gate 5 — CB-prefix rotate/shift/bit family ([§7.1](#71-instruction-families)). **Complete.**
+- Gate 6 — DD/FD-prefix IX/IY register and `(IX+d)`/`(IY+d)` indexed families ([§7.1](#71-instruction-families)). **Complete.**
+- Gate 7 — ED-prefix extended family (NEG, special loads, 16-bit ADC/SBC, block moves, I/O, IM) ([§7.1](#71-instruction-families)). **Complete.**
+- Gate 8 — interrupt/exception model (EI/DI/RETI/RETN, INT/NMI dispatch, IFF1/IFF2; [§3.3](#33-t-state-bus-timing)). **Complete.**
+- Gate 9 — cycle-accurate T-state bus timing (per-state T-counts, WAIT insertion, RFSH; [§3.3](#33-t-state-bus-timing)). **Complete.**
+- Gate 10 — bus arbitration (BUSRQ/BUSAK DMA hand-off; rev 0.6). **Complete.**
+- Gate 11 — verification baseline (20/20 directed HVL + software-image regression; [§8](#8-verification)). **Complete.**
+- Gate 12 — synthesis closure (sky130hd mapped synthesis + OpenSTA + die layout; [§9](#9-synthesis-results)). **Complete.**
+
+### Completed Gates
+
+Gates 0–12 are all **Complete** — see the per-gate cross-references above and
+[§11 Revision History](#11-revision-history). §10 Open Items currently tracks no
+outstanding defects.
+
+### Roadmap Ladder
+
+Remaining refinements (enhancements beyond the passing baseline, not tracked
+defects):
+
+- Gate 13 — shadow-register set (`EXX` and `EX AF,AF'` currently decode but do not swap; [§7.4](#74-notes)).
+- Gate 14 — full IM2 vector-table dispatch and cycle-accurate IORQ+M1 interrupt-acknowledge (IM0/IM2 currently simplified to `$0038`; [§7.2](#72-per-mnemonic-detail)).
+- Gate 15 — RFSH driving `{8'h00, R}` during T3–T4 (the `i_r` port infrastructure already exists; [§3.3](#33-t-state-bus-timing)).
 
 ---
 

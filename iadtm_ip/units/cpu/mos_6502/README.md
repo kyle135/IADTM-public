@@ -60,6 +60,7 @@ MOS 6502 hardware concepts map into RTL.
    - 9.2 [Mapped Synthesis (Nangate45)](#92-mapped-synthesis-nangate45)
 10. [Open Items](#10-open-items)
 11. [Revision History](#11-revision-history)
+- [Design Gates](#design-gates)
 
 ---
 
@@ -1123,6 +1124,44 @@ The 256-entry opcode space contains unofficial "illegal" opcodes (e.g., LAX, SRE
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
+
+---
+
+## Design Gates
+
+The staged build ladder below records how this core was brought up, gate by
+gate — the same framework used across the `iadtm_ip` CPU family. Every gate that
+has been passed stays listed and is marked **Complete**; remaining work is
+collected in the Roadmap Ladder, with each item tied to a tracked
+[§10 Open Item](#10-open-items).
+
+### Staged Design Gates
+
+- Gate 0 — external interface and top-level skeleton ([§6](#6-external-interface)). **Complete.**
+- Gate 1 — architectural state (A/X/Y/SP/P register file, PC; [§2.1](#21-architectural-registers), [§4](#4-module--file-reference)). **Complete.**
+- Gate 2 — fetch/decode front end (instruction register + 256-entry decoder; [§4](#4-module--file-reference)). **Complete.**
+- Gate 3 — baseline execution (23-state Moore control FSM, load/store core; [§3.2](#32-fsm-control-plane)). **Complete.**
+- Gate 4 — addressing modes (zp, zp,X/Y, abs, abs,X/Y, `(zp,X)`, `(zp),Y`, indirect; [§3.3](#33-addressing-modes)). **Complete.**
+- Gate 5 — full official ALU ISA (arithmetic incl. BCD, logic, shifts/rotates with memory RMW, compare, INC/DEC, transfers, BIT; [§7](#7-instruction-set-coverage)). **Complete.**
+- Gate 6 — control flow, stack, and software interrupt (branches, JMP/JSR/RTS, PHA/PLA/PHP/PLP, BRK/RTI; [§7](#7-instruction-set-coverage)). **Complete.**
+- Gate 7 — hardware interrupts and vectors (IRQ/NMI unit, vector sequencer, reset; [§4](#4-module--file-reference)). **Complete.**
+- Gate 8 — verification baseline (directed regression 74/74 + Klaus-Dormann functional-ROM harness; [§8](#8-verification)). **Complete.**
+- Gate 9 — synthesis closure (lint + OpenROAD/Nangate45 mapped synthesis and STA; [§9](#9-synthesis-results)). **Complete.**
+
+### Completed Gates
+
+Gates 0–9 are all **Complete** — see the per-gate cross-references above and
+[§11 Revision History](#11-revision-history). The core is feature-complete for
+the official instruction set with the directed regression passing 74/74.
+
+### Roadmap Ladder
+
+Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
+
+- Gate 10 — verification hardening: full Klaus-Dormann functional-ROM pass-frontier, directed-regression status refresh, and the missing `BIT zp/abs` directed test (§10 MEDIUM / LOW; OI-V5/OI-V6/OI-V1).
+- Gate 11 — cycle-accurate bus timing (currently one bus transaction per FSM state, not dead-cycle accurate; §10 LOW, OI-D3).
+- Gate 12 — mapped cell-inventory capture (flattened-netlist limitation blocks per-cell counts; §10 MEDIUM, OI-D2).
+- Gate 13 — undocumented/illegal opcode coverage (LAX/SRE/RLA/…, currently out of scope; §10 LOW, OI-R9).
 
 ---
 

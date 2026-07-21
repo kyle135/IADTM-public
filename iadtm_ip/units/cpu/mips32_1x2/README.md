@@ -1,4 +1,4 @@
-# mips32_1x2 — Quad-Core MIPS32r2 CPU Complex
+# mips32_1x2 — Dual-Core MIPS32r2 CPU Complex
 
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
@@ -6,8 +6,8 @@
 
 ---
 
-`mips32_1x2` is a synthesizable quad-core MIPS32r2-compatible CPU complex that aggregates
-four `mips32_1` scalar 5-stage in-order pipelines behind shared AHB-Lite instruction and
+`mips32_1x2` is a synthesizable dual-core MIPS32r2-compatible CPU complex that aggregates
+two `mips32_1` scalar 5-stage in-order pipelines behind shared AHB-Lite instruction and
 data interconnects, a software-managed MMU/TLB, per-core CP0/CP1 coprocessors, and an
 upstream DDR/peripheral fabric. It masters dual AHB-Lite buses (instruction + data) and is
 targeted at FPGA and experimental Linux-capable SoC research. This README is an
@@ -58,12 +58,13 @@ complex-level integration and bring-up are still in progress.
 11. [Open Items](#11-open-items)
 12. [Revision History](#12-revision-history)
 13. [Project Assessment](#13-project-assessment)
+- [Design Gates](#design-gates)
 
 ---
 
 ## 1. Overview
 
-`mips32_1x2` is a synthesizable quad-core MIPS32r2-compatible CPU complex targeting FPGA and experimental Linux-capable SoC research. The complex integrates four `mips32_1` scalar in-order pipelines, shared AHB-Lite instruction and data interconnects, a software-managed MMU/TLB subsystem, CP0 system control coprocessors, CP1 floating-point units, and an upstream-facing DDR/peripheral architecture.
+`mips32_1x2` is a synthesizable dual-core MIPS32r2-compatible CPU complex targeting FPGA and experimental Linux-capable SoC research. The complex integrates two `mips32_1` scalar in-order pipelines, shared AHB-Lite instruction and data interconnects, a software-managed MMU/TLB subsystem, CP0 system control coprocessors, CP1 floating-point units, and an upstream-facing DDR/peripheral architecture.
 
 The project is currently in RTL bring-up stage with individual-core UVM validation complete and subsystem-level integration in progress.
 
@@ -117,7 +118,7 @@ The following table summarizes the implementation maturity of the major architec
 | MMU/TLB | Translates virtual addresses and manages software-loaded TLB state. | Implemented | Shared by all cores through the complex wrapper. |
 | CP0 | Provides privileged state, exception control, and TLB management. | Implemented (partial architectural semantics pending) | Exception and interrupt semantics still need completion. |
 | CP1 | Provides single-precision floating-point execution and control. | Implemented (single-precision IEEE754 subset) | Full architectural FP coverage is still incomplete. |
-| AHB arbitration | Arbitrates instruction and data bus access across the four cores. | Functional | Keeps shared interconnect traffic ordered. |
+| AHB arbitration | Arbitrates instruction and data bus access across the two cores. | Functional | Keeps shared interconnect traffic ordered. |
 | Multi-core topology | Aggregates four scalar cores into one SMP-style complex. | Functional | Topology is present; coherency is not. |
 | Boot ROM | Supplies reset/bring-up code for early firmware execution. | Stub only | Intended for ROM bring-up and early console boot. |
 | DDR integration | Connects the complex to external memory. | External | Upstream board / controller dependent. |
@@ -125,7 +126,7 @@ The following table summarizes the implementation maturity of the major architec
 | Interrupt controller | Collects and routes interrupt sources to the cores. | Partial | Required for timer and peripheral interrupts. |
 | Linux boot | Runs the full OS bring-up path. | Not attempted | Deferred until MMU/exception flow stabilizes. |
 | SMP coherency | Keeps core caches and memory views coherent. | Not implemented | Future cache-coherent SMP work. |
-| Complex-level simulation | Exercises the full quad-core SoC as a system. | Not completed | Top-level integration still under bring-up. |
+| Complex-level simulation | Exercises the full dual-core SoC as a system. | Not completed | Top-level integration still under bring-up. |
 | Core-level UVM regression | Validates the core pipeline and architectural behavior. | 288/288 pass | Current checked-in core regression result. |
 
 ---
@@ -165,7 +166,7 @@ in [§10.4 Exception Flow](#104-exception-flow).
 
 ## 3. Architecture
 
-`mips32_1x2` is a quad-core complex of scalar 5-stage in-order MIPS32r2-style pipelines
+`mips32_1x2` is a dual-core complex of scalar 5-stage in-order MIPS32r2-style pipelines
 sharing AHB-Lite interconnects, a software-managed MMU/TLB, and per-core CP0/CP1
 coprocessors. This section documents the microarchitecture as-built; *plan* material
 (memory map, boot strategy, exception/TLB-refill bring-up flows, FPGA bring-up, SMP roadmap)
@@ -606,7 +607,7 @@ The following limitations currently affect floating-point architectural compatib
 
 ### 3.8 AHB Architecture
 
-The complex uses AHB-Lite style buses internally. Each core exposes separate instruction and data AHB master interfaces. The quad-core wrapper arbitrates these into shared upstream ports.
+The complex uses AHB-Lite style buses internally. Each core exposes separate instruction and data AHB master interfaces. The dual-core wrapper arbitrates these into shared upstream ports.
 
 #### 3.8.1 AHB Arbitration Topology Diagram
 
@@ -692,12 +693,12 @@ No burst optimization is currently implemented.
 
 The module/file inventory of the `mips32_1x2` complex is _not yet characterized_ in this
 README: the original architecture document does not enumerate the constituent `.sv` /
-`.svh` files. The complex is built from four `mips32_1` core instances plus the shared
+`.svh` files. The complex is built from two `mips32_1` core instances plus the shared
 arbiters and AHB decoder named throughout [§3.8](#38-ahb-architecture).
 
 | File | Module | Role | Status |
 |------|--------|------|--------|
-| _not yet characterized_ | `mips32_1x2` | Top-level quad-core complex integration | **WIP** |
+| _not yet characterized_ | `mips32_1x2` | Top-level dual-core complex integration | **WIP** |
 | _not yet characterized_ | `mips32_1` (×4) | Scalar 5-stage in-order core instance | **Complete** (core-level) |
 | _not yet characterized_ | instruction AHB arbiter | Round-robin (N=4) instruction-fetch arbitration | **WIP** |
 | _not yet characterized_ | data AHB arbiter | Round-robin (N=4) data-bus arbitration | **WIP** |
@@ -789,7 +790,7 @@ floating-point (CP1) subset implemented per-core is summarized in
 
 Validation run summary (2026-06-16):
 - core-level UVM regression: **PASS** (`288/288 pass` — current checked-in core result)
-- complex-level (top-level quad-core) simulation: **BLOCKED** (not yet run; top-level integration under bring-up)
+- complex-level (top-level dual-core) simulation: **BLOCKED** (not yet run; top-level integration under bring-up)
 
 ### 7.1 Instruction Families
 
@@ -806,7 +807,7 @@ See [§11 Open Items](#11-open-items) for tracked incomplete work.
 ## 8. Verification
 
 Core-level verification uses the `mips32_1` UVM environment (288/288 pass). Complex-level
-(top-level quad-core SoC) simulation has not yet been run — top-level integration is still
+(top-level dual-core SoC) simulation has not yet been run — top-level integration is still
 under bring-up. The dedicated complex-level testbench/harness is _not yet characterized_ in
 this README; see [§11 OI-V1](#11-open-items).
 
@@ -815,14 +816,14 @@ this README; see [§11 OI-V1](#11-open-items).
 | File | Status | Description |
 |------|--------|-------------|
 | `mips32_1` UVM environment | **Complete** | Core-level UVM regression (owned by the `mips32_1` core); current result 288/288 pass. |
-| _not yet characterized_ | **Scaffold** | Complex-level (quad-core SoC) testbench / harness; not yet built (see [§11 OI-V1](#11-open-items)). |
+| _not yet characterized_ | **Scaffold** | Complex-level (dual-core SoC) testbench / harness; not yet built (see [§11 OI-V1](#11-open-items)). |
 
 ### 8.2 Test Cases / Workloads
 
 | Test | Description | Status |
 |------|-------------|--------|
 | Core-level UVM regression | Validates the `mips32_1` core pipeline and architectural behavior. | 288/288 pass |
-| Complex-level system simulation | Exercises the full quad-core SoC as a system. | Not completed (top-level integration under bring-up) |
+| Complex-level system simulation | Exercises the full dual-core SoC as a system. | Not completed (top-level integration under bring-up) |
 
 ### 8.3 How to Run
 
@@ -1421,7 +1422,7 @@ externally. No CDC logic exists inside `mips32_1x2`.
 
 **ID:** OI-V1  **Scope:** complex-level verification
 
-Core-level UVM verification passes 288/288, but complex-level (top-level quad-core SoC)
+Core-level UVM verification passes 288/288, but complex-level (top-level dual-core SoC)
 simulation has not yet been run and the dedicated complex-level testbench/harness is not yet
 characterized. Top-level integration is still under bring-up.
 
@@ -1455,6 +1456,50 @@ and the top-level port table ([§6](#6-external-interface)) and remaining parame
 
 Closed items and the changes that resolved them are recorded in
 [§12 Revision History](#12-revision-history).
+
+---
+
+## Design Gates
+
+The staged build ladder below records how this multi-core complex is brought up,
+gate by gate — the same framework used across the `iadtm_ip` CPU family. The
+per-core ISA is inherited from the fully-verified [`mips32_1`](../mips32_1/README.md)
+core; the gates here track *integration* work. Every passed gate stays listed and
+is marked **Complete**; pending gates map to the [§10 Bring-Up Plan](#10-bring-up--integration-plan)
+and the tracked [§11 Open Items](#11-open-items).
+
+### Staged Design Gates
+
+- Gate 0 — complex top-level and external interface (instruction / data / peripheral / DDR AHB groups; [§6](#6-external-interface)). **Complete.**
+- Gate 1 — multi-core aggregation (per-CPU AHB arbiters + AHB decoder around the `mips32_1` cores; [§3.4](#34-top-level-architecture), [§3.8](#38-ahb-architecture)). **Complete.**
+- Gate 2 — per-core subsystems inherited from `mips32_1` (CP0 / CP1 / MMU; core-level UVM 288/288; [§3.5](#35-mmu-architecture)–[§3.7](#37-cp1--floating-point-unit)). **Complete.**
+- Gate 3 — BRAM-backed boot ROM controller at `0x1FC0_0000` (currently a stub returning zero; [§10.3](#103-boot-strategy)). **Pending** (OI-R4).
+- Gate 4 — precise complex-level exception/interrupt sequencing (delay-slot / nested / restart / `ERET`; [§10.4](#104-exception-flow)). **Pending** (OI-R1).
+- Gate 5 — cache subsystem (per-core L1, then shared L2; [§10.8](#108-long-term-goals)). **Pending** (OI-R3).
+- Gate 6 — cache coherency and an SMP memory-ordering model ([§10.2](#102-smp-status)). **Pending** (OI-R2).
+- Gate 7 — clock-domain-crossing contract (`cpu_clk` / `mig_ui_clk` / `pcie_user_clk`; [§10.6](#106-fpga-bring-up-recommendations)). **Pending** (OI-R5).
+- Gate 8 — complex-level verification testbench (arbitration, AHB decode, multi-core boot; [§8.3](#83-how-to-run)). **Pending** (OI-V1).
+- Gate 9 — synthesis closure for the complex (mapped stat, FF/area, STA; [§9](#9-synthesis-results)). **Pending** (OI-D2).
+- Gate 10 — FPGA / system bring-up (memory map, ROM bring-up, staged SMP; [§10](#10-bring-up--integration-plan)). **Pending**.
+- Gate 11 — documentation completeness (module/file, port, and parameter enumeration; [§4](#4-module--file-reference)–[§6](#6-external-interface)). **Pending** (OI-D1).
+
+### Completed Gates
+
+- Gate 0 — complex top-level and external interface. **Complete.**
+- Gate 1 — multi-core aggregation (arbiters + decoder). **Complete.**
+- Gate 2 — inherited per-core CP0/CP1/MMU subsystems (core-level UVM 288/288). **Complete.**
+
+### Roadmap Ladder
+
+- Gate 3 — boot ROM controller (OI-R4).
+- Gate 4 — precise exception/interrupt sequencing (OI-R1).
+- Gate 5 — cache subsystem (OI-R3).
+- Gate 6 — cache coherency / SMP memory ordering (OI-R2).
+- Gate 7 — CDC contract (OI-R5).
+- Gate 8 — complex-level verification testbench (OI-V1).
+- Gate 9 — synthesis closure (OI-D2).
+- Gate 10 — FPGA / system bring-up.
+- Gate 11 — documentation completeness (OI-D1).
 
 ---
 
