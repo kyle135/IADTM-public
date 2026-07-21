@@ -1,8 +1,10 @@
 # FPGA vendor tool roots
 export ALTERA_HOME           := /NAS/tools/altera/18.0
+export LM_LICENSE_FILE       := $(ALTERA_HOME)/Lic_Q18+IP.dat
 export MICROCHIP_COMMON_HOME := /NAS/tools/microchip/Common
 export LIBERO_HOME           := /NAS/tools/microchip/Libero_SoC_2025.1
 export XILINX_HOME           := /NAS/tools/xilinx
+
 
 # Open-source tool roots
 export OPENSOURCE_HOME       := /NAS/tools/opensource
