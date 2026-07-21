@@ -1,0 +1,19 @@
+module vectoring_tb;
+    reg [7:0] a = 8'd1;
+    reg [7:0] b = 8'd2;
+    reg [7:0] c = 8'd3;
+    reg [7:0] d = 8'd4;
+    wire [9:0] sum;
+
+    vectoring #(.WIDTH(8)) dut (.a(a), .b(b), .c(c), .d(d), .sum(sum));
+
+    initial begin
+        #1;
+        if (sum == 10'd10) begin
+            $display("PASS vectoring");
+        end else begin
+            $display("FAIL vectoring");
+        end
+        $finish;
+    end
+endmodule
