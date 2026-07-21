@@ -109,15 +109,15 @@ verilator_sim_top_rom:
 		-Wno-fatal \
 		-sv \
 		--top-module sms_fpga_top_tb \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_pkg.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_alu.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_bus_interface.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_control_unit.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_instruction_decode.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_pc_control.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_register_file.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_writeback_unit.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_pkg.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_alu.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_bus_interface.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_control_unit.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_instruction_decode.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_pc_control.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_register_file.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_writeback_unit.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
 		hdl/sms_ram_dp.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
@@ -146,15 +146,15 @@ verilator_sim_top_frames:
 		-Wno-fatal \
 		-sv \
 		--top-module sms_fpga_top_tb \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_pkg.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_alu.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_bus_interface.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_control_unit.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_instruction_decode.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_pc_control.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_register_file.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_writeback_unit.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_pkg.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_alu.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_bus_interface.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_control_unit.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_instruction_decode.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_pc_control.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_register_file.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_writeback_unit.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
 		hdl/sms_ram_dp.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
@@ -267,15 +267,15 @@ verilator_sim_top_vcd:
 		-Wno-fatal \
 		-sv \
 		--top-module sms_fpga_top_tb \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_pkg.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_alu.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_bus_interface.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_control_unit.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_instruction_decode.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_pc_control.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_register_file.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80_writeback_unit.sv \
-		$(IADTM_ROOT)/iadtm_ip/units/cpu/z80/hdl/z80.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_pkg.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_alu.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_bus_interface.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_control_unit.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_instruction_decode.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_pc_control.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_register_file.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_writeback_unit.sv \
+		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
 		hdl/sms_ram_dp.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
