@@ -5,6 +5,7 @@ module square_root_tb;
     square_root #(.WIDTH(8)) dut (.value(value), .root(root));
 
     initial begin
+        value = 8'd49;
         #1;
         $display("square_root root=%0d", root);
         if (root == 4'd7) begin

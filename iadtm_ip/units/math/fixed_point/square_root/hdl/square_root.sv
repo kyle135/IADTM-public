@@ -1,15 +1,18 @@
 module square_root #(parameter integer WIDTH = 8) (
     input  wire [WIDTH-1:0] value,
-    output reg  [($clog2(WIDTH)+1)-1:0] root
+    output wire [($clog2(WIDTH)+1)-1:0] root
 );
     integer i;
+    reg [($clog2(WIDTH)+1)-1:0] r;
 
     always @(*) begin
-        root = 0;
+        r = 0;
         for (i = 0; i < 16; i = i + 1) begin
-            if ((root + 1) * (root + 1) <= value) begin
-                root = root + 1;
+            if ((r + 1) * (r + 1) <= value) begin
+                r = r + 1;
             end
         end
     end
+
+    assign root = r;
 endmodule
