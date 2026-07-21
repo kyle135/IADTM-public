@@ -953,6 +953,12 @@ All known gaps are tracked here. Items are removed when closed and recorded in
 
 _Currently all tracked issues are resolved. See [§11 Revision History](#11-revision-history) for details._
 
+
+References:
+- https://goliath32.com/blog/z80.html
+- https://github.com/sbelectronics/nostos?tab=readme-ov-file
+- 
+
 ---
 
 ## 11. Revision History
