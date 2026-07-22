@@ -1052,25 +1052,9 @@ Flow notes:
    and signoff remain future work.
 
 Layout render note:
-- [doc/mos_6502_layout.png](doc/mos_6502_layout.png): default alias to the latest placement/class
-   view for quick README embedding.
-- [doc/mos_6502_layout_place.png](doc/mos_6502_layout_place.png): colorized placement/class map
-   (combinational, sequential, inverter/buffer, utility).
-- [doc/mos_6502_layout_connectivity.png](doc/mos_6502_layout_connectivity.png): sampled
-   connectivity flylines with clock-net emphasis for visualizing long fanout structure.
-- [doc/mos_6502_layout_density.png](doc/mos_6502_layout_density.png): density heatmap using
-   footprint-overlap binning (not just cell centers), plus contour hints.
-- [doc/mos_6502_layout_congestion.png](doc/mos_6502_layout_congestion.png): congestion-proxy map
-   from net fanout and endpoint distribution.
-- [doc/mos_6502_layout_pinring.png](doc/mos_6502_layout_pinring.png): IO pin-ring map with
-   direction colors and edge stems.
-- [doc/mos_6502_layout_panel.png](doc/mos_6502_layout_panel.png): composite panel combining the
-   key placement, connectivity, density, congestion, and pin views.
-- Observed IO distribution for the current DEF: right-heavy pad assignment (`R=42`, `B=1`,
-   `L=0`, `T=0`), which is reflected in the pin-ring view.
+- [doc/mos_6502_layout_panel.png](doc/mos_6502_layout_panel.png): the single retained layout
+   visualization artifact.
 - Rendering is post-processing only; it does not alter LibreLane implementation flow outputs.
-
-![mos_6502 layout](doc/mos_6502_layout.png)
 
 ![mos_6502 layout panel](doc/mos_6502_layout_panel.png)
 

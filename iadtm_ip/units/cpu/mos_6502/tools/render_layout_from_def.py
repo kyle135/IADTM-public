@@ -343,7 +343,22 @@ def draw_congestion_proxy(
     draw = ImageDraw.Draw(img)
     add_grid(draw, w_px, h_px)
 
-    bins_x, bins_y = 70, 70
+    bins_x, bins_y, demand, max_d = build_congestion_demand(mapper, nets, centers, pin_centers)
+    paint_congestion_heat(draw, demand, max_d, bins_x, bins_y, w_px, h_px, min_v=0.02, alpha_base=70, alpha_scale=120)
+
+    draw.rectangle([0, 0, w_px - 1, h_px - 1], outline=(41, 54, 74, 255), width=3)
+    draw.text((24, 20), "Congestion Proxy (Net Crossing Demand)", fill=(30, 40, 55, 255))
+    return img
+
+
+def build_congestion_demand(
+    mapper: Mapper,
+    nets: list[tuple[str, list[tuple[str, str]]]],
+    centers: dict[str, tuple[int, int]],
+    pin_centers: dict[str, tuple[int, int]],
+    bins_x: int = 70,
+    bins_y: int = 70,
+) -> tuple[int, int, list[list[float]], float]:
     demand = [[0.0 for _ in range(bins_x)] for _ in range(bins_y)]
 
     def add_line_demand(x0: int, y0: int, x1: int, y1: int, weight: float) -> None:
@@ -378,25 +393,103 @@ def draw_congestion_proxy(
     max_d = max(max(r) for r in demand) if demand else 1.0
     if max_d <= 0:
         max_d = 1.0
+    return bins_x, bins_y, demand, max_d
+
+
+def paint_congestion_heat(
+    draw: ImageDraw.ImageDraw,
+    demand: list[list[float]],
+    max_d: float,
+    bins_x: int,
+    bins_y: int,
+    w_px: int,
+    h_px: int,
+    min_v: float,
+    alpha_base: int,
+    alpha_scale: int,
+) -> None:
 
     for by in range(bins_y):
         for bx in range(bins_x):
             v = demand[by][bx] / max_d
-            if v <= 0.02:
+            if v <= min_v:
                 continue
             # warm intensity map
             r = int(220 + 35 * min(1.0, v))
             g = int(220 - 180 * min(1.0, v))
             b = int(220 - 210 * min(1.0, v))
-            a = int(70 + 120 * min(1.0, v))
+            a = int(alpha_base + alpha_scale * min(1.0, v))
             x0 = int(bx * w_px / bins_x)
             x1 = int((bx + 1) * w_px / bins_x)
             y0 = h_px - int((by + 1) * h_px / bins_y)
             y1 = h_px - int(by * h_px / bins_y)
             draw.rectangle([x0, y0, x1, y1], fill=(r, g, b, a))
 
+
+def draw_connectivity_congestion_overlay(
+    base: Image.Image,
+    mapper: Mapper,
+    nets: list[tuple[str, list[tuple[str, str]]]],
+    centers: dict[str, tuple[int, int]],
+    pin_centers: dict[str, tuple[int, int]],
+    w_px: int,
+    h_px: int,
+) -> Image.Image:
+    img = base.copy().convert("RGBA")
+    draw = ImageDraw.Draw(img)
+
+    bins_x, bins_y, demand, max_d = build_congestion_demand(mapper, nets, centers, pin_centers)
+    # Keep congestion visible but not dominant so connectivity stays readable.
+    paint_congestion_heat(draw, demand, max_d, bins_x, bins_y, w_px, h_px, min_v=0.03, alpha_base=45, alpha_scale=75)
+
+    conn_color = (70, 58, 36, 70)
+    clk_color = (210, 35, 35, 175)
+    nets_sorted = sorted(nets, key=lambda t: len(t[1]), reverse=True)
+    nets_to_draw = nets_sorted[:130]
+
+    def downsample_points(pts: list[tuple[int, int]], max_pts: int) -> list[tuple[int, int]]:
+        if len(pts) <= max_pts:
+            return pts
+        step = max(1, len(pts) // max_pts)
+        picked = [pts[i] for i in range(0, len(pts), step)]
+        return picked[:max_pts]
+
+    for net_name, conns in nets_to_draw:
+        pts = []
+        pin_names = []
+        for obj, pin in conns:
+            if obj == "PIN":
+                p = pin_centers.get(pin)
+                if p is not None:
+                    pts.append(p)
+                    pin_names.append(pin)
+            else:
+                p = centers.get(obj)
+                if p is not None:
+                    pts.append(p)
+
+        if len(pts) < 2:
+            continue
+
+        pts = downsample_points(pts, max_pts=14)
+
+        is_clk = ("clk" in net_name.lower()) or any("clk" in p.lower() for p in pin_names)
+        this_color = clk_color if is_clk else conn_color
+
+        cxi = sum(p[0] for p in pts) // len(pts)
+        cyi = sum(p[1] for p in pts) // len(pts)
+        cpx = mapper.x(cxi)
+        cpy = mapper.y(cyi)
+        for x_db, y_db in pts:
+            px = mapper.x(x_db)
+            py = mapper.y(y_db)
+            draw.line([(cpx, cpy), (px, py)], fill=this_color, width=2 if is_clk else 1)
+
     draw.rectangle([0, 0, w_px - 1, h_px - 1], outline=(41, 54, 74, 255), width=3)
-    draw.text((24, 20), "Congestion Proxy (Net Crossing Demand)", fill=(30, 40, 55, 255))
+    draw.rectangle([20, 20, 980, 116], fill=(255, 255, 255, 215), outline=(155, 165, 180, 255), width=2)
+    draw.text((30, 32), "Connectivity + Congestion Overlay", fill=(30, 40, 55, 255))
+    draw.text((30, 62), "Congestion=warm bins, signal nets=dark spokes, clock nets=red spokes", fill=(55, 65, 80, 255))
+    draw.text((30, 88), "High-fanout nets are decimated for readability", fill=(55, 65, 80, 255))
     return img
 
 
@@ -453,11 +546,12 @@ def draw_pin_map(
     return img
 
 
-def compose_panel(images: list[tuple[str, Image.Image]], panel_w: int = 3000, panel_h: int = 4200) -> Image.Image:
+def compose_panel(images: list[tuple[str, Image.Image]], panel_w: int = 3000, panel_h: int = 3200) -> Image.Image:
     panel = Image.new("RGB", (panel_w, panel_h), (239, 243, 250))
     draw = ImageDraw.Draw(panel)
 
-    cols, rows = 2, 3
+    cols = 2
+    rows = max(1, math.ceil(len(images) / cols))
     pad = 30
     cell_w = (panel_w - (cols + 1) * pad) // cols
     cell_h = (panel_h - (rows + 1) * pad) // rows
@@ -473,8 +567,9 @@ def compose_panel(images: list[tuple[str, Image.Image]], panel_w: int = 3000, pa
         tile = img.convert("RGB").resize((cell_w, cell_h), Image.Resampling.BILINEAR)
         panel.paste(tile, (x0, y0))
         draw.rectangle([x0, y0, x1, y1], outline=(80, 90, 110), width=2)
-        draw.rectangle([x0 + 8, y0 + 8, x0 + 560, y0 + 42], fill=(255, 255, 255))
-        draw.text((x0 + 14, y0 + 14), title, fill=(25, 35, 50))
+        if title.strip():
+            draw.rectangle([x0 + 8, y0 + 8, x0 + 560, y0 + 42], fill=(255, 255, 255))
+            draw.text((x0 + 14, y0 + 14), title, fill=(25, 35, 50))
 
     return panel
 
@@ -660,47 +755,35 @@ def main() -> int:
         w_px=w_px,
         h_px=h_px,
     )
-    pinmap = draw_pin_map(mapper=mapper, die=die, pins=pins, w_px=w_px, h_px=h_px)
-
+    conn_cong = draw_connectivity_congestion_overlay(
+        base=placement,
+        mapper=mapper,
+        nets=nets,
+        centers=centers,
+        pin_centers=pin_centers,
+        w_px=w_px,
+        h_px=h_px,
+    )
     panel = compose_panel(
         [
-            ("Placement + Class Colors", placement),
+            ("Congestion Proxy", congestion),
+            ("Connectivity + Congestion", conn_cong),
             ("Connectivity (Clock Emphasis)", connectivity),
             ("Density Heatmap", density),
-            ("Congestion Proxy", congestion),
-            ("Pin Ring", pinmap),
-            ("Presentation", placement),
         ]
     )
 
-    output = args.output.resolve() if args.output else (design_dir / "doc" / "mos_6502_layout_color.png")
-    alias = design_dir / "doc" / "mos_6502_layout.png"
-    placement_out = design_dir / "doc" / "mos_6502_layout_place.png"
-    conn_out = design_dir / "doc" / "mos_6502_layout_connectivity.png"
-    density_out = design_dir / "doc" / "mos_6502_layout_density.png"
-    congestion_out = design_dir / "doc" / "mos_6502_layout_congestion.png"
-    pin_out = design_dir / "doc" / "mos_6502_layout_pinring.png"
     panel_out = design_dir / "doc" / "mos_6502_layout_panel.png"
+    output = args.output.resolve() if args.output else panel_out
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    placement.convert("RGB").save(placement_out)
-    connectivity.convert("RGB").save(conn_out)
-    density.convert("RGB").save(density_out)
-    congestion.convert("RGB").save(congestion_out)
-    pinmap.convert("RGB").save(pin_out)
-    panel.convert("RGB").save(panel_out)
-
     panel.convert("RGB").save(output)
-    panel.convert("RGB").save(alias)
+    if output != panel_out:
+        panel.convert("RGB").save(panel_out)
 
     print(f"Wrote {output}")
-    print(f"Wrote {panel_out}")
-    print(f"Wrote {placement_out}")
-    print(f"Wrote {conn_out}")
-    print(f"Wrote {density_out}")
-    print(f"Wrote {congestion_out}")
-    print(f"Wrote {pin_out}")
-    print(f"Alias updated {alias}")
+    if output != panel_out:
+        print(f"Wrote {panel_out}")
     print(f"Instances parsed: {len(components)} | drawn: {n_drawn} | missing macro size: {n_missing}")
     for k in ["sequential", "inv_buf", "combinational", "utility", "other"]:
         print(f"{k}: {counts[k]}")
