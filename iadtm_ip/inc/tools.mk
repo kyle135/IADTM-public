@@ -200,6 +200,15 @@ VERILATOR_HOME ?= /NAS/tools/verilator/5.048
 SV2V_HOME      ?= /NAS/tools/sv2v-linux
 SURFER_HOME    ?= /NAS/tools/surfer
 
+#----------------------------------------------------------------------------------------
+# LibreLane compatibility
+#----------------------------------------------------------------------------------------
+# LibreLane is the preferred ASIC implementation flow going forward.
+# Keep the local install path explicit so users can migrate off ORFS without Docker.
+LIBRELANE_HOME   ?= /NAS/tools/librelane
+LIBRELANE_PYTHON ?= $(LIBRELANE_HOME)/venv/bin/python
+LIBRELANE_CMD    ?= $(LIBRELANE_PYTHON) -m librelane
+
 export VERILATOR := $(firstword $(wildcard $(VERILATOR_HOME)/bin/verilator) $(shell which verilator 2>/dev/null))
 export SV2V      := $(firstword $(wildcard $(SV2V_HOME)/sv2v) $(shell which sv2v 2>/dev/null))
 export SURFER    := $(firstword $(wildcard $(SURFER_HOME)/bin/surfer) $(shell which surfer 2>/dev/null))
@@ -329,9 +338,11 @@ display_tools : clean_global
 	@echo "[iVerilog]            $(IVERILOG)"
 	@echo "[VVP]                 $(VVP)"
 	@echo "[Verilator]           $(VERILATOR)"
+	@echo "[LibreLane]           $(LIBRELANE_CMD)"
 	@echo "[OpenROAD Root]       $(ORFS_ROOT)"
 	@echo "[OpenROAD Binary]     $(OPENROAD)"
 	@echo "[OpenROAD Yosys]      $(YOSYS)"
+	@echo "[ORFS]                deprecated compatibility flow; prefer LibreLane"
 	@echo "[GTKWave]             $(shell which gtkwave  2>/dev/null)"
 	@echo "[Vivado]              $(shell which vivado   2>/dev/null)"
 	@echo "[QuestaSim Home]      $(QUESTA_HOME)"
@@ -741,16 +752,15 @@ verilator_uvm_smoke_stable:
 	fi
 
 #----------------------------------------------------------------------------------------
-# OpenROAD-flow-scripts ASIC sanity synthesis
+# Deprecated OpenROAD-flow-scripts compatibility layer
 # (https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts)
 #----------------------------------------------------------------------------------------
-# PRIMARY synthesis flow for all units. Drives the ORFS-bundled Yosys with a
-# real PDK liberty so we can read cell count / area / FF count against a
-# foundry-realistic target. Synth-only — no P&R.
-# Source /NAS/tools/openroad/env.sh before invoking so $(YOSYS) resolves to
-# the ORFS build rather than any system-installed Yosys.
+# LibreLane is now the preferred ASIC implementation flow; keep ORFS as a
+# compatibility path for existing unit Makefiles until they are migrated.
+# This layer still drives the ORFS-bundled Yosys/OpenROAD binaries so existing
+# `make synthesize_design` / `make orfs_*` call sites continue to work.
 #
-# Override ORFS_PLATFORM to retarget:
+# Override ORFS_PLATFORM to retarget the compatibility flow:
 #   sky130hd, nangate45, asap7, gf180, ihp-sg13g2
 ORFS_ROOT         ?= $(OPENROAD_HOME)/OpenROAD-flow-scripts
 # Support both common ORFS layouts:
@@ -825,6 +835,7 @@ synthesize_design:
 	@$(MAKE) orfs_synth
 
 .orfs.synth.timestamp: display_design_information
+	@echo "[orfs_synth] DEPRECATED: use LibreLane via $(LIBRELANE_CMD) for new ASIC work."
 	@if [ -z "$(ORFS_LIBERTY)" ]; then \
 		echo "[orfs_synth] ERROR: no .lib found under $(ORFS_PLATFORM_DIR)/lib" 1>&2; \
 		echo "[orfs_synth] Source /NAS/tools/openroad/env.sh or set ORFS_PLATFORM." 1>&2; \
