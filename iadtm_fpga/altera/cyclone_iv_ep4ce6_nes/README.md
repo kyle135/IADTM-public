@@ -1,5 +1,14 @@
 # EP4CE6 NES Top-Level Spec
 
+![NES on FPGA — Top-Level Block Diagram](doc/nes_fpga_top.png)
+
+*Top-level block diagram of `fpga_top` on the Cyclone IV EP4CE6: the `mos_6502` CPU drives
+`nes_cpu_map` (2 KB RAM, `nes_prg_rom`, `nes_ppu_regs`, two `nes_joypad`s, and `nes_apu`),
+and the PPU register state feeds `nes_vga_bg_test` — a bring-up VGA bridge standing in until a
+full PPU pixel pipeline lands. Everything runs in a single 25 MHz clock domain (50 MHz ÷2, a
+bring-up simplification vs. the ~1.79 MHz real NES CPU). Board I/O is annotated with its
+actual EP4CE6 pin assignments (see `syn/*.qsf`). Source: [`doc/nes_fpga_top.svg`](doc/nes_fpga_top.svg).*
+
 This document defines the current EP4CE6 NES bring-up path in the repository.
 It combines a repository 6502 CPU, a staged NES-oriented CPU/PPU register map,
 embedded mapper-0-style PRG ROM support, and a fit-safe VGA bridge for FPGA

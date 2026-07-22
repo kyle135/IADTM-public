@@ -1,0 +1,201 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="810" viewBox="0 0 1300 810" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <marker id="ar" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L9,5 L0,9.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arS" markerWidth="10" markerHeight="10" refX="1.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M9,0.5 L0,5 L9,9.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arC" markerWidth="9" markerHeight="9" refX="6.5" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L8,4.5 L0,8.5 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arB" markerWidth="9" markerHeight="9" refX="6.5" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L8,4.5 L0,8.5 z" fill="#64748b"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <style>
+      .blk      { rx:11; stroke-width:1.8; filter:url(#shadow); }
+      .lbl      { font-size:15px; font-weight:700; fill:#0f172a; text-anchor:middle; }
+      .sub      { font-size:10.5px; fill:#475569; text-anchor:middle; }
+      .port     { font-size:12px; font-family:'Consolas','Courier New',monospace; fill:#1e293b; }
+      .grp      { font-size:11px; font-weight:700; letter-spacing:1.2px; fill:#334155; text-anchor:middle; }
+      .data     { stroke:#334155; stroke-width:1.8; fill:none; }
+      .ctrl     { stroke:#f59e0b; stroke-width:1.6; fill:none; stroke-dasharray:5 3; }
+      .busln    { stroke:#64748b; stroke-width:1.5; fill:none; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1300" height="810" fill="#f8fafc"/>
+
+  <!-- title -->
+  <text x="650" y="44" text-anchor="middle" font-size="27" font-weight="800" fill="#0f172a">Z80-Compatible CPU — Top-Level Block Diagram</text>
+  <text x="650" y="70" text-anchor="middle" font-size="13.5" fill="#64748b">iadtm_ip/units/cpu/z80 · multi-cycle FSM microarchitecture · module z80 (z80.sv)</text>
+
+  <!-- chip boundary -->
+  <rect x="255" y="95" width="790" height="635" rx="16" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
+  <text x="650" y="120" text-anchor="middle" font-size="12.5" font-weight="700" letter-spacing="1.5" fill="#0f172a">z80  ·  TOP-LEVEL INTEGRATION</text>
+
+  <!-- ============ LEFT: CPU control inputs ============ -->
+  <text x="150" y="150" class="grp">CLOCK / RESET</text>
+  <g class="port" text-anchor="start">
+    <text x="40" y="177">i_clk</text>
+    <text x="40" y="199">i_rstn</text>
+  </g>
+  <text x="150" y="240" class="grp">CPU CONTROL IN</text>
+  <g class="port" text-anchor="start">
+    <text x="40" y="267">i_wait_n</text>
+    <text x="40" y="289">i_int_n</text>
+    <text x="40" y="311">i_nmi_n</text>
+    <text x="40" y="333">i_busrq_n</text>
+  </g>
+  <g class="data" marker-end="url(#ar)">
+    <path d="M158 172 H285"/>
+    <path d="M158 194 H285"/>
+    <path d="M158 262 H285"/>
+    <path d="M158 284 H285"/>
+    <path d="M158 306 H285"/>
+    <path d="M158 328 H285"/>
+  </g>
+
+  <!-- ============ RIGHT: external Z80 bus (owned by bus interface) ============ -->
+  <!-- i_dat in (arrow points left into the chip) -->
+  <path class="data" marker-end="url(#ar)" d="M1150 333 H1020"/>
+  <!-- o_dat, o_adr, strobes out (arrows point right out of the chip) -->
+  <g class="data" marker-end="url(#ar)">
+    <path d="M1020 355 H1150"/>
+    <path d="M1020 377 H1150"/>
+    <path d="M1020 421 H1150"/>
+    <path d="M1020 443 H1150"/>
+    <path d="M1020 465 H1150"/>
+    <path d="M1020 487 H1150"/>
+    <path d="M1020 509 H1150"/>
+    <path d="M1020 531 H1150"/>
+    <path d="M1020 553 H1150"/>
+    <path d="M1020 575 H1150"/>
+  </g>
+  <!-- pin labels: outboard of the arrowheads -->
+  <text x="1205" y="315" class="grp">DATA BUS</text>
+  <g class="port" text-anchor="start">
+    <text x="1160" y="337">i_dat[D-1:0]</text>
+    <text x="1160" y="359">o_dat[D-1:0]</text>
+    <text x="1160" y="381">o_adr[A-1:0]</text>
+  </g>
+  <text x="1205" y="405" class="grp">BUS STROBES</text>
+  <g class="port" text-anchor="start">
+    <text x="1160" y="425">o_m1_n</text>
+    <text x="1160" y="447">o_mreq_n</text>
+    <text x="1160" y="469">o_iorq_n</text>
+    <text x="1160" y="491">o_rd_n</text>
+    <text x="1160" y="513">o_wr_n</text>
+    <text x="1160" y="535">o_rfsh_n</text>
+    <text x="1160" y="557">o_halt_n</text>
+    <text x="1160" y="579">o_busak_n</text>
+  </g>
+
+  <!-- ============ CONTROL UNIT (FSM) ============ -->
+  <rect class="blk" x="285" y="150" width="520" height="92" fill="#fff7ed" stroke="#f97316"/>
+  <text x="545" y="182" class="lbl">z80_control_unit  —  sequencing FSM</text>
+  <text x="545" y="203" class="sub">M-cycle / T-state sequencer (r_state_q, r_tstate_q) · WAIT stall</text>
+  <text x="545" y="220" class="sub">INT / NMI intercept · BUSRQ/BUSAK arbitration · EI grace</text>
+
+  <!-- control bus: dashed spine feeding each datapath block -->
+  <path class="ctrl" d="M545 242 V268 M320 268 H770"/>
+  <g class="ctrl" marker-end="url(#arC)">
+    <path d="M343 268 V300"/>
+    <path d="M478 268 V300"/>
+    <path d="M613 268 V300"/>
+    <path d="M748 268 V300"/>
+    <path d="M770 268 V300"/>
+  </g>
+  <text x="330" y="262" font-size="10" fill="#b45309" font-style="italic" text-anchor="start">control / strobe enables</text>
+
+  <!-- ============ DATAPATH BLOCKS row ============ -->
+  <rect class="blk" x="285" y="300" width="116" height="84" fill="#fff7ed" stroke="#f97316"/>
+  <text x="343" y="332" class="lbl" font-size="13">instruction_</text>
+  <text x="343" y="348" class="lbl" font-size="13">decode</text>
+  <text x="343" y="368" class="sub">opcode / prefix</text>
+
+  <rect class="blk" x="420" y="300" width="116" height="84" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="478" y="340" class="lbl">alu</text>
+  <text x="478" y="360" class="sub">result · flags</text>
+  <text x="478" y="374" class="sub">write intent</text>
+
+  <rect class="blk" x="555" y="300" width="116" height="84" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="613" y="340" class="lbl">pc_control</text>
+  <text x="613" y="360" class="sub">PC update</text>
+  <text x="613" y="374" class="sub">control flow</text>
+
+  <rect class="blk" x="690" y="300" width="116" height="84" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="748" y="332" class="lbl" font-size="13">writeback_</text>
+  <text x="748" y="348" class="lbl" font-size="13">unit</text>
+  <text x="748" y="368" class="sub">write policy · R++</text>
+
+  <!-- ============ BUS INTERFACE (bridges internal path <-> external pins) ============ -->
+  <rect class="blk" x="820" y="300" width="200" height="288" fill="#faf5ff" stroke="#a855f7"/>
+  <text x="920" y="336" class="lbl" font-size="14">bus_interface</text>
+  <text x="920" y="358" class="sub">external Z80 bus master</text>
+  <line x1="840" y1="372" x2="1000" y2="372" stroke="#e9d5ff" stroke-width="1.2"/>
+  <text x="920" y="394" class="sub">per-T-state strobe generation</text>
+  <text x="920" y="414" class="sub">M1 · MREQ · IORQ</text>
+  <text x="920" y="432" class="sub">RD · WR · RFSH</text>
+  <text x="920" y="450" class="sub">HALT · BUSAK</text>
+  <line x1="840" y1="466" x2="1000" y2="466" stroke="#e9d5ff" stroke-width="1.2"/>
+  <text x="920" y="488" class="sub">drives o_adr / o_dat</text>
+  <text x="920" y="506" class="sub">latches i_dat @ T3 / T4</text>
+  <text x="920" y="530" class="sub">RFSH shows {0, R} on adr</text>
+
+  <!-- ============ INTERNAL DATA / OPERAND PATH (spine) ============ -->
+  <rect x="285" y="430" width="520" height="26" rx="6" fill="#475569"/>
+  <text x="545" y="448" text-anchor="middle" font-size="12.5" font-weight="700" letter-spacing="0.8" fill="#ffffff">INTERNAL DATA / OPERAND PATH</text>
+
+  <!-- datapath block <-> spine (bidirectional) -->
+  <g class="data" marker-end="url(#ar)" marker-start="url(#arS)">
+    <path d="M343 384 V430"/>
+    <path d="M478 384 V430"/>
+    <path d="M613 384 V430"/>
+    <path d="M748 384 V430"/>
+  </g>
+  <!-- spine <-> bus interface -->
+  <path class="data" marker-end="url(#ar)" marker-start="url(#arS)" d="M805 443 H820"/>
+
+  <!-- ============ REGISTER FILE ============ -->
+  <rect class="blk" x="285" y="490" width="520" height="112" fill="#f0fdf4" stroke="#22c55e"/>
+  <text x="545" y="520" class="lbl">z80_register_file  ·  architectural state</text>
+  <text x="545" y="544" class="sub">A  F  B  C  D  E  H  L      ·      I   R      ·      SP   PC      ·      IFF1  IFF2  IM</text>
+  <text x="545" y="566" class="sub">IX / IY index registers  ·  (IX+d) / (IY+d) addressing</text>
+  <text x="545" y="586" class="sub">all state resets to $0000  ·  reset / boot vector = $0000</text>
+
+  <!-- register file <-> spine -->
+  <path class="data" marker-end="url(#ar)" marker-start="url(#arS)" d="M545 490 V456"/>
+  <!-- register file supplies address to bus interface -->
+  <path class="busln" marker-end="url(#arB)" d="M805 512 H820" />
+  <text x="812" y="504" font-size="9.5" fill="#64748b" text-anchor="middle">adr</text>
+
+  <!-- ============ z80_pkg shared package strip ============ -->
+  <rect class="blk" x="285" y="626" width="735" height="44" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="6 4"/>
+  <text x="652" y="646" class="lbl" font-size="13.5">z80_pkg  —  shared package (compile-time)</text>
+  <text x="652" y="663" class="sub">opcode / field / type definitions  ·  parameters  A = address width (16),  D = data width (8)</text>
+
+  <!-- ============ legend ============ -->
+  <g font-size="12" fill="#334155">
+    <rect x="290" y="690" width="15" height="12" rx="2" fill="#fff7ed" stroke="#f97316"/>
+    <text x="312" y="700">Control / decode</text>
+    <rect x="435" y="690" width="15" height="12" rx="2" fill="#eff6ff" stroke="#3b82f6"/>
+    <text x="457" y="700">Datapath / execute</text>
+    <rect x="600" y="690" width="15" height="12" rx="2" fill="#f0fdf4" stroke="#22c55e"/>
+    <text x="622" y="700">Architectural state</text>
+    <rect x="765" y="690" width="15" height="12" rx="2" fill="#faf5ff" stroke="#a855f7"/>
+    <text x="787" y="700">External bus</text>
+
+    <line x1="290" y1="716" x2="320" y2="716" class="data"/>
+    <text x="326" y="720">data / operand</text>
+    <line x1="435" y1="716" x2="465" y2="716" class="ctrl"/>
+    <text x="471" y="720">control / enable</text>
+    <rect x="600" y="710" width="30" height="11" rx="3" fill="#475569"/>
+    <text x="636" y="720">shared internal path</text>
+  </g>
+
+  <text x="650" y="762" text-anchor="middle" font-size="11.5" fill="#94a3b8">Multi-cycle FSM: one external bus transaction per state (fetch → operand fetch → execute → memory / writeback). Bus/register widths parameterized by A / D.</text>
+</svg>

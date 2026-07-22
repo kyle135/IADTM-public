@@ -1,0 +1,228 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="760" viewBox="0 0 1440 760" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <marker id="ar" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L9,5 L0,9.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arS" markerWidth="10" markerHeight="10" refX="1.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M9,0.5 L0,5 L9,9.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arC" markerWidth="9" markerHeight="9" refX="6.5" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L8,4.5 L0,8.5 z" fill="#f59e0b"/>
+    </marker>
+    <filter id="shadow" x="-12%" y="-12%" width="124%" height="135%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <style>
+      .blk   { rx:10; stroke-width:1.7; filter:url(#shadow); }
+      .t1    { font-size:12.5px; font-weight:700; fill:#0f172a; text-anchor:middle; }
+      .sub   { font-size:9.5px; fill:#475569; text-anchor:middle; }
+      .port  { font-size:11.5px; font-family:'Consolas','Courier New',monospace; fill:#1e293b; }
+      .grp   { font-size:11px; font-weight:700; letter-spacing:1.1px; fill:#334155; text-anchor:middle; }
+      .data  { stroke:#334155; stroke-width:1.7; fill:none; }
+      .ctrl  { stroke:#f59e0b; stroke-width:1.5; fill:none; stroke-dasharray:5 3; }
+      .elbl  { font-size:9px; fill:#64748b; font-style:italic; text-anchor:middle; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1440" height="760" fill="#f8fafc"/>
+
+  <text x="720" y="46" text-anchor="middle" font-size="27" font-weight="800" fill="#0f172a">MOS 6502 8-bit CPU — Top-Level Block Diagram</text>
+  <text x="720" y="72" text-anchor="middle" font-size="13.5" fill="#64748b">iadtm_ip/units/cpu/mos_6502 · multi-cycle microcoded FSM · module mos_6502 (mos_6502.sv)</text>
+
+  <!-- chip boundary -->
+  <rect x="265" y="110" width="880" height="565" rx="16" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
+  <text x="705" y="134" text-anchor="middle" font-size="12" font-weight="700" letter-spacing="1.5" fill="#0f172a">mos_6502  ·  TOP-LEVEL INTEGRATION + COMBINATIONAL GLUE</text>
+
+  <!-- ================= LEFT external inputs ================= -->
+  <text x="120" y="152" class="grp">CLOCK / PHASE / CTRL</text>
+  <g class="port" text-anchor="start">
+    <text x="30" y="172">i_clk</text>
+    <text x="30" y="188">i_rstn</text>
+    <text x="30" y="204">i_phi1</text>
+    <text x="30" y="220">i_m2_ext</text>
+    <text x="30" y="236">i_ready_n</text>
+    <text x="30" y="252">i_so_n</text>
+  </g>
+  <text x="120" y="292" class="grp">INTERRUPTS</text>
+  <g class="port" text-anchor="start">
+    <text x="30" y="310">i_irq_n</text>
+    <text x="30" y="335">i_nmi_n</text>
+  </g>
+  <!-- into control_unit -->
+  <g class="data" marker-end="url(#ar)">
+    <path d="M112 168 H285"/>
+    <path d="M112 184 H285"/>
+    <path d="M112 200 H285"/>
+    <path d="M112 216 H285"/>
+    <path d="M112 232 H285"/>
+    <path d="M112 248 H285"/>
+  </g>
+  <!-- into interrupt_unit -->
+  <g class="data" marker-end="url(#ar)">
+    <path d="M112 306 H285"/>
+    <path d="M112 331 H285"/>
+  </g>
+
+  <!-- ================= CONTROL UNIT (top plane) ================= -->
+  <rect class="blk" x="285" y="150" width="825" height="96" fill="#fff7ed" stroke="#f97316"/>
+  <text x="697" y="182" class="t1" font-size="15">mos_6502_control_unit  —  Moore FSM (23 states)</text>
+  <text x="697" y="205" class="sub" font-size="11">one bus transaction per cycle · S_FETCH → S_DECODE → S_OP_LO/HI → S_EXECUTE_0 → S_WRITEBACK · JSR / RTS / BRK / RTI sequences</text>
+  <text x="697" y="224" class="sub" font-size="11">drives register write-enables · PC load / increment · bus R/W &amp; SYNC · WAIT hold (i_ready_n → o_phi2_stopped)</text>
+
+  <!-- ================= ROW 2 : fetch / decode front-end ================= -->
+  <rect class="blk" x="285" y="282" width="105" height="72" fill="#fff7ed" stroke="#f97316"/>
+  <text x="337" y="314" class="t1">interrupt_unit</text>
+  <text x="337" y="333" class="sub">IRQ level · NMI edge</text>
+
+  <rect class="blk" x="405" y="282" width="105" height="72" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="457" y="314" class="t1" font-size="12">program_counter</text>
+  <text x="457" y="333" class="sub">16-bit PC · rst $FFFC</text>
+
+  <rect class="blk" x="525" y="282" width="105" height="72" fill="#fff7ed" stroke="#f97316"/>
+  <text x="577" y="308" class="t1" font-size="11.5">instruction_</text>
+  <text x="577" y="324" class="t1" font-size="11.5">register</text>
+  <text x="577" y="342" class="sub">opcode · ir_valid</text>
+
+  <rect class="blk" x="645" y="282" width="105" height="72" fill="#fff7ed" stroke="#f97316"/>
+  <text x="697" y="314" class="t1">decoder</text>
+  <text x="697" y="333" class="sub">256-entry ISA map</text>
+
+  <rect class="blk" x="765" y="282" width="105" height="72" fill="#fff7ed" stroke="#f97316"/>
+  <text x="817" y="308" class="t1" font-size="11.5">vector_</text>
+  <text x="817" y="324" class="t1" font-size="11.5">sequencer</text>
+  <text x="817" y="342" class="sub">RST/IRQ/NMI/BRK</text>
+
+  <!-- ================= INTERNAL DATA / OPERAND PATH (spine) ================= -->
+  <rect x="285" y="384" width="585" height="24" rx="6" fill="#475569"/>
+  <text x="577" y="401" text-anchor="middle" font-size="12" font-weight="700" letter-spacing="0.6" fill="#ffffff">INTERNAL DATA / OPERAND PATH  (top-level glue)</text>
+
+  <!-- ================= ROW 3 : execute datapath ================= -->
+  <rect class="blk" x="285" y="440" width="105" height="74" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="337" y="472" class="t1" font-size="12">operand_latch</text>
+  <text x="337" y="491" class="sub">op_lo · op_hi</text>
+
+  <rect class="blk" x="405" y="440" width="105" height="74" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="457" y="470" class="t1">alu</text>
+  <text x="457" y="488" class="sub">8-bit · carry-in</text>
+  <text x="457" y="501" class="sub">flags N Z C V</text>
+
+  <rect class="blk" x="525" y="440" width="105" height="74" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="577" y="466" class="t1" font-size="11.5">address_</text>
+  <text x="577" y="482" class="t1" font-size="11.5">unit</text>
+  <text x="577" y="500" class="sub">eff. addr gen</text>
+
+  <rect class="blk" x="645" y="440" width="105" height="74" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="697" y="466" class="t1" font-size="11.5">branch_</text>
+  <text x="697" y="482" class="t1" font-size="11.5">resolver</text>
+  <text x="697" y="500" class="sub">target + cond</text>
+
+  <rect class="blk" x="765" y="440" width="105" height="74" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="817" y="466" class="t1" font-size="11.5">status_</text>
+  <text x="817" y="482" class="t1" font-size="11.5">register</text>
+  <text x="817" y="500" class="sub">P next-value</text>
+
+  <!-- ================= ROW 4 : register file ================= -->
+  <rect class="blk" x="285" y="540" width="585" height="80" fill="#f0fdf4" stroke="#22c55e"/>
+  <text x="577" y="570" class="t1" font-size="14">mos_6502_register_file  ·  architectural state</text>
+  <text x="577" y="593" class="sub" font-size="11">A = $00   ·   X = $00   ·   Y = $00   ·   SP = $FD   ·   P = $24  (status, I = 1)</text>
+  <text x="577" y="611" class="sub" font-size="11">PC held in program_counter (rst $FFFC) · independent write-enable per register</text>
+
+  <!-- ================= BUS BLOCK (right column) ================= -->
+  <rect class="blk" x="890" y="270" width="220" height="350" fill="#faf5ff" stroke="#a855f7"/>
+  <text x="1000" y="304" class="t1" font-size="13.5">bus_interface</text>
+  <text x="1000" y="324" class="sub">read / write + control-pin mux</text>
+  <line x1="910" y1="338" x2="1090" y2="338" stroke="#e9d5ff" stroke-width="1.2"/>
+  <text x="1000" y="362" class="t1" font-size="13.5">bus_controller</text>
+  <text x="1000" y="382" class="sub">bus-transaction sequencing</text>
+  <line x1="910" y1="396" x2="1090" y2="396" stroke="#e9d5ff" stroke-width="1.2"/>
+  <text x="1000" y="422" class="sub">drives o_dat / o_adr</text>
+  <text x="1000" y="440" class="sub">latches i_dat (1-cycle read latency)</text>
+  <text x="1000" y="458" class="sub">o_rd_wr_n · o_sync (opcode fetch)</text>
+  <text x="1000" y="482" class="sub">wait-state: i_ready_n</text>
+  <text x="1000" y="500" class="sub">→ o_phi2_stopped</text>
+
+  <!-- ================= WIRES ================= -->
+
+  <!-- control fan-out (dashed) to datapath front-end -->
+  <g class="ctrl" marker-end="url(#arC)">
+    <path d="M457 246 V282"/>
+    <path d="M577 246 V282"/>
+    <path d="M817 246 V282"/>
+  </g>
+  <!-- control -> register file (write-enables), routed in the corridor -->
+  <path class="ctrl" marker-end="url(#arC)" d="M880 246 V580 H872"/>
+  <text x="905" y="560" class="elbl" text-anchor="start">write-enables</text>
+  <!-- control -> bus block (R/W, SYNC) -->
+  <path class="ctrl" marker-end="url(#arC)" d="M1000 246 V270"/>
+  <text x="1000" y="262" class="elbl">R/W · SYNC</text>
+
+  <!-- status / data UP into control (solid) -->
+  <path class="data" marker-end="url(#ar)" d="M337 282 V246"/>
+  <text x="337" y="270" class="elbl">pending</text>
+  <path class="data" marker-end="url(#ar)" d="M697 282 V246"/>
+  <text x="697" y="270" class="elbl">decoded fields</text>
+
+  <!-- fetch / decode left-to-right -->
+  <g class="data" marker-end="url(#ar)">
+    <path d="M510 318 H525"/>
+    <path d="M630 318 H645"/>
+  </g>
+
+  <!-- PC <-> spine -->
+  <path class="data" marker-end="url(#ar)" marker-start="url(#arS)" d="M457 354 V384"/>
+
+  <!-- row3 <-> spine (bidirectional) -->
+  <g class="data" marker-end="url(#ar)" marker-start="url(#arS)">
+    <path d="M337 440 V408"/>
+    <path d="M457 440 V408"/>
+    <path d="M577 440 V408"/>
+    <path d="M697 440 V408"/>
+    <path d="M817 440 V408"/>
+  </g>
+
+  <!-- register file <-> spine (via gap column) -->
+  <path class="data" marker-end="url(#ar)" marker-start="url(#arS)" d="M517 540 V408"/>
+
+  <!-- spine <-> bus block -->
+  <path class="data" marker-end="url(#ar)" marker-start="url(#arS)" d="M870 396 H890"/>
+
+  <!-- ================= RIGHT external bus (owned by bus block) ================= -->
+  <path class="data" marker-end="url(#ar)" d="M1155 322 H1110"/>
+  <g class="data" marker-end="url(#ar)">
+    <path d="M1110 344 H1155"/>
+    <path d="M1110 366 H1155"/>
+    <path d="M1110 430 H1155"/>
+    <path d="M1110 452 H1155"/>
+    <path d="M1110 474 H1155"/>
+  </g>
+  <text x="1220" y="304" class="grp">DATA / ADDRESS</text>
+  <g class="port" text-anchor="start">
+    <text x="1163" y="326">i_dat[D-1:0]</text>
+    <text x="1163" y="348">o_dat[D-1:0]</text>
+    <text x="1163" y="370">o_adr[A-1:0]</text>
+  </g>
+  <text x="1220" y="412" class="grp">CPU STATUS OUT</text>
+  <g class="port" text-anchor="start">
+    <text x="1163" y="434">o_rd_wr_n</text>
+    <text x="1163" y="456">o_sync</text>
+    <text x="1163" y="478">o_phi2_stopped</text>
+  </g>
+
+  <!-- ================= legend ================= -->
+  <g font-size="12" fill="#334155">
+    <rect x="290" y="640" width="15" height="12" rx="2" fill="#fff7ed" stroke="#f97316"/>
+    <text x="312" y="650">Control / decode</text>
+    <rect x="452" y="640" width="15" height="12" rx="2" fill="#eff6ff" stroke="#3b82f6"/>
+    <text x="474" y="650">Datapath / execute</text>
+    <rect x="620" y="640" width="15" height="12" rx="2" fill="#f0fdf4" stroke="#22c55e"/>
+    <text x="642" y="650">Architectural state</text>
+    <rect x="788" y="640" width="15" height="12" rx="2" fill="#faf5ff" stroke="#a855f7"/>
+    <text x="810" y="650">External bus</text>
+    <line x1="922" y1="646" x2="952" y2="646" class="data"/>
+    <text x="958" y="650">data / operand</text>
+    <line x1="1078" y1="646" x2="1108" y2="646" class="ctrl"/>
+    <text x="1114" y="650">control / enable</text>
+  </g>
+
+  <text x="720" y="708" text-anchor="middle" font-size="11.5" fill="#94a3b8">Behavioural, synthesisable core: each sub-module is a separate SystemVerilog file wired by named nets in mos_6502.sv. One bus transaction per clock; 2–7 cycles per instruction. Widths fixed at A = 16, D = 8.</text>
+</svg>

@@ -91,4 +91,4 @@ make -C iadtm_ip orfs_archive
 
 | Unit | Platform | Cells | Fmax |
 |------|----------|-------|------|
-| `iadtm_ip/units/cpu/z80` | sky130hd | 7,723 | ~292 MHz |
+| `iadtm_ip/units/cpu/zil_z80` | sky130hd | 7,723 | ~292 MHz |

@@ -15,9 +15,37 @@ Primary intent:
 
 **Simulator policy:** Only QuestaSim Pro or ModelSim Pro from Microchip Libero SoC 2025.1 are supported (`C:\Microchip\Libero_SoC_2025.1\`). Verilator, iVerilog, and Xsim are not used.
 
+
+## TO-BUILD
+
+- basic combinational logic
+  - parallel in/serial out
+  - serial in/parallel out
+  - encoder
+  - decode
+
+- basic synchronous logic
+  - even counter
+  - odd counter
+  - clock divider
+  - ring counter
+
+- cordic
+  - rotation
+  - vectoring
+
+- dsp
+  - phase generator
+
+- fixed point
+  - square root
+  - sin wave
+  - cos wave
+
+
 ## Objective Snapshot
 
-The structural counts below are current against the filesystem. The **ORFS-synth and VCS-sweep numbers are the last measured survey results and predate the mid-2026 expansion** — the new `peripheral` cores, the six new `apb` wrappers, `axim_vga`, `crypto/common`, and the `huc6280` / `mips32_1x4` / `mos_6502` / `z80` CPU cores have not yet been run through either survey. See the [Unit Maturity Summary](#unit-maturity-summary) for the canonical unit list.
+The structural counts below are current against the filesystem. The **ORFS-synth and VCS-sweep numbers are the last measured survey results and predate the mid-2026 expansion** — the new `peripheral` cores, the six new `apb` wrappers, `axim_vga`, `crypto/common`, and the `huc_6280` / `mips32_1x4` / `mos_6502` / `z80` CPU cores have not yet been run through either survey. See the [Unit Maturity Summary](#unit-maturity-summary) for the canonical unit list.
 
 | Metric | Count |
 | --- | ---: |
@@ -34,7 +62,7 @@ The structural counts below are current against the filesystem. The **ORFS-synth
 
 The VCS sweep figure (67 / 79) is the last recorded scoreboard (2026-05-28, `vcs X-2025.06-SP2-1`, `JOBS=4`): 67 PASS / 6 FAIL / 1 TIMEOUT / 5 SKIP, counted over the 79 `Makefile`s present at that time. The inventory has since grown to ~97 `Makefile`s, so the sweep needs a re-run to cover the new units. FAILs at the last run were `SFCOR` on `avalon_memory_mapped_traffic_generator` (missing `rtl_common.vh` — **this header has since been added under the unit's `inc/`, so the blocker is expected to clear on re-run**), `DPI-DIFNF` on `cpu/mips32_1/alu` (C model needs snake_case rename + headers moved to declarations), `SV-LCM-PND` on `display/hdmi` (package-order in filelist — hdmi now has a Makefile and elaborates its UVM smoke TB, so re-check), `ICPD_INIT` on `wishbone/wishbone_generic_master` (multi-driver TB bug; the RTL itself is now a full B4 master, not a stub), and watchdog-bounded hangs on `cpu/mips32_1/data_memory` + `fifo/fifo_synchronous` (driver/DUT protocol issues that elaborate clean but never reach item_done — capped at 100 µs sim-time by `$fatal` in the TB final block). SKIPs were leaf-only directories with no `_tb.sv` (`ahb_direct_mapped_cache`, `cache`, `cache/direct_mapped_cache_controller`, `memory`) plus `display/seven_segment` (TB targeted the removed `seg_display` module).
 
-The three units without a Makefile are all intentional gaps: `axim/axim_master_bfm` (HVL-only BFM, no synth top), `crypto/ecc_math_engine` (design docs only — no HDL yet), and `display/display_port` (real link-training HDL now present, but no build flow yet — the serializer/AUX stubs and link training are still deferred). The five real-RTL cores that previously shipped placeholder Makefiles — `peripheral/{i2c,sdram,spi,uart}` and `apb/apb_sdram` — now have synthesis-ready Makefiles (correct `TOP_NAME`/`ORFS_TOP` and filelists; each top verified to elaborate + synthesize under yosys), so they are ready for the ORFS/VCS surveys. One unit still ships a **placeholder Makefile** (only `help` / `clean`, no `TOP_NAME`): `cpu/huc6280`, whose HDL is itself a port-only stub.
+The three units without a Makefile are all intentional gaps: `axim/axim_master_bfm` (HVL-only BFM, no synth top), `crypto/ecc_math_engine` (design docs only — no HDL yet), and `display/display_port` (real link-training HDL now present, but no build flow yet — the serializer/AUX stubs and link training are still deferred). The five real-RTL cores that previously shipped placeholder Makefiles — `peripheral/{i2c,sdram,spi,uart}` and `apb/apb_sdram` — now have synthesis-ready Makefiles (correct `TOP_NAME`/`ORFS_TOP` and filelists; each top verified to elaborate + synthesize under yosys), so they are ready for the ORFS/VCS surveys. One unit still ships a **placeholder Makefile** (only `help` / `clean`, no `TOP_NAME`): `cpu/huc_6280`, whose HDL is itself a port-only stub.
 
 ## Category Maturity
 
@@ -50,7 +78,7 @@ Counts in this table are derived from the [Unit Maturity Summary](#unit-maturity
 | basic_combinational_logic | 4 | 4/4 | 4/4 | skip | `bit_wise/logical/unary` are leaf-gate libraries (no single top) — skipped in survey; `code/gray_code` rolls into consumers |
 | basic_synchronous_logic | 7 | 7/7 | 7/7 | 5/5 | Five units have synth tops (`counter`, `dff`, `edge_detect`, `shift_register`, `toggle_dff`); the two synchronizer entries are integrated by upstream consumers (CDC primitives) |
 | cache | 1 | 1/1 | 1/1 | 1/1 | `direct_mapped_cache_controller` synthesizes |
-| cpu | 6 | 6/6 | 6/6 | 0/2\*† | `mips32_1` + `mips32_1x2` are slow long-runners (bump `ORFS_SURVEY_TIMEOUT`); new `mos_6502` and `z80` cores are functional with passing directed regressions; `mips32_1x4` is RTL-complete with a stub TB; `huc6280` is a port-only stub |
+| cpu | 6 | 6/6 | 6/6 | 0/2\*† | `mips32_1` + `mips32_1x2` are slow long-runners (bump `ORFS_SURVEY_TIMEOUT`); new `mos_6502` and `z80` cores are functional with passing directed regressions; `mips32_1x4` is RTL-complete with a stub TB; `huc_6280` is a port-only stub |
 | crypto | 4 | 3/4 | 3/4 | 2/2 | `crc` (slang) + `sha256_hmac` synth pass; `common` is the shared SHA-256 primitive leaf library (ch/maj/ror/shl/shr); `ecc_math_engine` is design-docs only |
 | display | 4 | 3/4 | 4/4 | 3/3 | `seven_segment`, `vga`, and `hdmi` synth pass; `display_port` now has real link-training HDL but no Makefile yet |
 | dsp | 1 | 1/1 | 1/1 | 1/1 | `dds` synthesizes after swapping legacy `AsynchronousFIFO` and `axis_register` for in-tree `fifo_asynchronous` + `axis_buffer` |
@@ -70,7 +98,7 @@ Per-unit area numbers come from `tools/orfs_survey.sh`, which runs `make orfs_sy
 
 For context: a sky130hd NAND2 is `5.0 µm²` and the smallest D-FF is `~20 µm²`.
 
-> **Not yet surveyed** (added since the last survey run, so no area row below): all six new `apb` wrappers (`apb_i2c`, `apb_ps2_controller`, `apb_sdram`, `apb_spi`, `apb_uart`, `apb_vga`), the four `peripheral/*` cores, `axim_vga`, `crypto/common`, `display/display_port`, and the `huc6280` / `mips32_1x4` / `mos_6502` / `z80` CPU cores. Re-run `tools/orfs_survey.sh` to populate their rows.
+> **Not yet surveyed** (added since the last survey run, so no area row below): all six new `apb` wrappers (`apb_i2c`, `apb_ps2_controller`, `apb_sdram`, `apb_spi`, `apb_uart`, `apb_vga`), the four `peripheral/*` cores, `axim_vga`, `crypto/common`, `display/display_port`, and the `huc_6280` / `mips32_1x4` / `mos_6502` / `z80` CPU cores. Re-run `tools/orfs_survey.sh` to populate their rows.
 
 ### ahb
 
@@ -266,12 +294,12 @@ Status key: ✅ Functional, TB complete &nbsp;|&nbsp; 🔧 Functional, TB presen
 | ✅ | [basic_synchronous_logic/synchronizer/two_stage_synchronizer](units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/README.md) | Directed | `two_stage_synchronizer_tb.sv` | 4 checks, SIMULATION PASS | Parameterized 2-FF CDC synchronizer; standalone copy — `i_drst_n` async reset fix pending |
 | ✅ | [basic_synchronous_logic/toggle_dff](units/basic_synchronous_logic/toggle_dff/README.md) | Directed | `toggle_dff_tb.sv` | T1–T5, SIMULATION PASS | Toggle (T) flip-flop; behavioural and structural variants |
 | ✅ | [cache/direct_mapped_cache_controller](units/cache/direct_mapped_cache_controller/README.md) | UVM | `tb_top.sv` | SIMULATION PASS | Direct-mapped cache controller with tag/data arrays; hit/miss FSM; UVM env with directed and random sequences |
-| ❌ | [cpu/huc6280](units/cpu/huc6280/README.md) | None | — (`NO_HVL.md`) | — | Placeholder HuC6280 CPU (PC-Engine/Genesis-style bus, chip selects, IRQ1/IRQ2/NMI); port-only stub, placeholder Makefile |
+| ❌ | [cpu/huc_6280](units/cpu/huc_6280/README.md) | None | — (`NO_HVL.md`) | — | Placeholder HuC6280 CPU (PC-Engine/Genesis-style bus, chip selects, IRQ1/IRQ2/NMI); port-only stub, placeholder Makefile |
 | ✅ | [cpu/mips32_1](units/cpu/mips32_1/README.md) | UVM + directed | `mips32_1_tb.sv` (+ assert / os_smoke) | UVM regression 1151/1151 PASS | MIPS32r2 single core; 5-stage pipeline, dual AHB-Lite masters (I+D), CP0 exceptions, CP1 control (FP exec WIP), 16-entry TLB MMU; reference core for the x2/x4 clusters |
 | 🔧 | [cpu/mips32_1x2](units/cpu/mips32_1x2/README.md) | Directed | `mips32_1x2_tb.sv` | cores UVM-verified; complex TB (T1–T4) not yet run | Quad-core MIPS32 cluster on shared AHB-Lite bus (arbiters + boot ROM); `cpu_clk` independent of DDR `mig_ui_clk` |
 | 🚧 | [cpu/mips32_1x4](units/cpu/mips32_1x4/README.md) | Stub | `mips32_1x4_tb.sv` (stub) | — | Quad-core MIPS32 with per-core 4 KB 4-way I-caches + dual 4-to-1 AHB arbiters; RTL complete, TB is an 11-line placeholder |
 | ✅ | [cpu/mos_6502](units/cpu/mos_6502/README.md) | Directed | `mos_6502_tb.sv` + 8 more (integration/regression/Klaus/per-block) | 74/74 directed PASS (2026-07-02) | MOS 6502 core (multi-cycle microcoded FSM, 16-bit addr / 8-bit data, 64 KB flat space); Klaus functional-ROM harness operational |
-| ✅ | [cpu/z80](units/cpu/z80/README.md) | Directed | `z80_tb.sv` | iverilog 20/20 PASS, SW CI 3/3 (2026-07-02) | Zilog Z80 core (multi-cycle FSM, classic M1/MREQ/IORQ/RD/WR bus); phase-2; new DD/FD/ED instructions implemented but lack dedicated tests |
+| ✅ | [cpu/zil_z80](units/cpu/zil_z80/README.md) | Directed | `z80_tb.sv` | iverilog 20/20 PASS, SW CI 3/3 (2026-07-02) | Zilog Z80 core (multi-cycle FSM, classic M1/MREQ/IORQ/RD/WR bus); phase-2; new DD/FD/ED instructions implemented but lack dedicated tests |
 | 🔧 | [crypto/common](units/crypto/common/README.md) | Directed | `common_tb.sv` | TB present | Shared combinational SHA-256 primitive leaf library (ch, maj, ror, shl, shr) consumed by `sha256_hmac` |
 | ✅ | [crypto/crc](units/crypto/crc/README.md) | Directed | `crc_tb.sv` | T1–T5, SIMULATION PASS | CRC-32 computation engine; parallel combinational implementation |
 | ❌ | crypto/ecc_math_engine | None | — | — | Elliptic-curve (NIST P-256) math engine; design documentation only — no HDL yet |
@@ -327,7 +355,7 @@ These are the units whose RTL is present but whose verification is behind the re
 | Family | Unit(s) | HDL state | HVL state | Current level | Target |
 | --- | --- | --- | --- | --- | --- |
 | apb | `apb_i2c`, `apb_sdram` | real RTL wrappers; both now have real Makefiles | `NO_HVL.md` — no TB yet | L0 | wrapper L1 TBs |
-| cpu | `huc6280` | port-only stub | `NO_HVL.md` | L0 | implement RTL, then TB |
+| cpu | `huc_6280` | port-only stub | `NO_HVL.md` | L0 | implement RTL, then TB |
 | cpu | `mips32_1x4` | RTL complete (per-core I-caches + arbiters) | 11-line placeholder TB | L0 | real complex-level TB + synth/PR scripts |
 | cpu | `mips32_1x2` | RTL complete; cores individually UVM-verified | directed complex TB present but not yet run at complex level | L1 (partial) | run the complex-level TB to completion |
 | display | `display_port` | real link-training HDL (serializer/AUX stubbed) | UVM skeleton TB (elaboration only); **no Makefile** | L0 | add Makefile + real UVM stimulus/scoreboard |

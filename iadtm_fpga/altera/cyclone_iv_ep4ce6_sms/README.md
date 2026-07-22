@@ -1,12 +1,68 @@
 
 # EP4CE6 Sega Master System Top-Level Spec
 
+![Sega Master System on FPGA — Top-Level Block Diagram](doc/sms_fpga_top.png)
+
+*Top-level block diagram of `sms_fpga_top` on the Cyclone IV EP4CE6: the Z80 core and
+`sms_cpu_map` (Sega mapper + 8 KB WRAM) run in the ~3.58 MHz CPU clock domain alongside
+`sms_vdp_regs` and the `sms_psg` SN76489; the `sms_vdp_render` Mode-4 renderer (VRAM/CRAM)
+and `vga_syn_counters` run in the 50 MHz pixel domain, with the register/VRAM/CRAM writes and
+vsync/sprite status crossing between domains. Board I/O is annotated with its actual EP4CE6
+pin assignments (see `syn/fpga_top.qsf`). Source: [`doc/sms_fpga_top.svg`](doc/sms_fpga_top.svg).*
+
 This document defines a practical, staged top-level architecture for a Sega Master System (SMS) target using existing IADTM IP first, then adding SMS-specific glue and cores.
 
 Target board and style match the existing Cyclone IV EP4CE6 flows used in:
+|             |            |
+| ----------- | ---------- |
+| GND (2)     | 3.3 (1)    |
+| VGA_R0 (4)  | GND (3)    | 
+| VGA_R2 (6)  | VGA_R1 (5) |
+| VGA_G1 (8)  | VGA_G2 (7) |
+| VGA_B0 (10) | VGA_B1 (11)|
+| VGA_VS (12) | VGA_HS (13)|
+| SD_CLK (14) | SD_MISO (15|
+| SD_MOSI (16)| SD_CS (17) |
 
-- `iadtm_fpga/altera/cyclone_iv_ep4ce6`
-- `iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`
+Pin 16 SD_MOSI (Data In)──>PIN_133o_sd_mosi
+Pin 17 SD_CS (Chip Select)──>PIN_132o_sd_cs
+Pin 18 NC (No Connect)──>SkipUnused
+Pin 19 NC (No Connect)──>SkipUnused
+Pin 20 NC (No Connect)──>SkipUnused
+
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| VC  | VC  | VC  | VC  | 144 | 142 | 138 | 136 | 133 | 129 | 127 | 125 | 121 | 119 | 113 | 111 |  5V |  5V | 3.3 | 3.3 | 2.5 | 2.5 | GND |
+| 3.3 | 2.5 | 1.8 | 1.2 | 143 | 141 | 137 | 135 | 132 | 128 | 126 | 124 | 120 | 115 | 112 | 110 |  5V |  5V | 3.3 | 3.3 | 2.5 | 2.5 | GND |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     | 105 | 106 |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     | 103 | 104 |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     | 100 | 101 |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |  98 |  99 |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |  85 |  86 |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |  77 |  83 |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |  76 |  28 |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |  30 |  31 |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |  32 |  33 |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |  34 |  NC |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     | GND | GND |
+|     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     |     | GND | GND |
+| 1.2 | 1.8 | 2.5 | 3.3 |  38 |  42 |  44 |  49 |  51 |  53 |  55 |  59 |  64 |  66 |  68 |  70 |  72 | 1.8 | 1.8 | 1.2 | 1.2 | GND | GND |
+|  VB |  VB |  VB |  VB |  39 |  43 |  46 |  50 |  52 |  54 |  58 |  60 |  65 |  67 |  69 |  71 |  NC | 1.8 | 1.8 | 1.2 | 1.2 | GND | GND |
+
+
+
+- 16 Bit True Color with 65536 Colors This VGA Module delivers vibrant visuals with 16 Bit True Color support, enabling up to 65536 colors for high-quality image capture and display in camera applications.
+- SD Card Interface for Easy Storage Equipped with an SD Card Interface, the module allows seamless video and image data storage, making it ideal for standalone camera systems requiring reliable on-board memory.
+- 5V Supply Voltage for Stable Operation Designed to operate at a stable 5V Supply Voltage, this Drive IC ensures consistent performance and compatibility with common power sources in embedded systems.
+- Wide Operating Temperature Range Functioning reliably within a temperature range of -10 to 40°C, the module is suitable for diverse environments, from indoor setups to industrial or outdoor applications.
+- Compact and Lightweight Design Measuring 15 x 15 x 5 cm and weighing only 0.100 kg, the module offers a compact, lightweight solution ideal for space-constrained projects and portable camera systems.
+
+OMDAZZ Card PinOMDAZZ Signal LabelConnect with Wire to...
+
+
+
+
+
 
 ## Goals
 
@@ -68,7 +124,7 @@ make QUARTUS=/path/to/quartus/bin bit
 ### Existing IP we can use now
 
 - CPU:
-	- `iadtm_ip/units/cpu/z80/hdl/z80.sv`
+	- `iadtm_ip/units/cpu/zil_z80/hdl/z80.sv`
 - Memory primitives:
 	- `iadtm_ip/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv`
 	- `iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv`

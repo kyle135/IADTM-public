@@ -114,7 +114,7 @@ export QUARTUS=/NAS/tools/altera/18.0/quartus/bin
 
 ### Full Build (Synthesis → Fit → Asm → STA)
 ```bash
-cd /NAS/users/kgilsdorf/IADTM/iadtm_fpga/altera/cyclone_iv_ep4cgx150
+cd /mnt/c/NAS/users/Kyle.Gilsdorf/IADTM/iadtm_fpga/altera/cyclone_iv_ep4cgx150
 make clean
 make bit
 ```

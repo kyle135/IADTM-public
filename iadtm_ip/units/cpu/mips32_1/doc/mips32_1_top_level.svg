@@ -1,0 +1,270 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="900" viewBox="0 0 1700 900" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <marker id="ar" markerWidth="10" markerHeight="10" refX="7.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L9,5 L0,9.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arS" markerWidth="10" markerHeight="10" refX="1.5" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M9,0.5 L0,5 L9,9.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arC" markerWidth="9" markerHeight="9" refX="6.5" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L8,4.5 L0,8.5 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arB" markerWidth="11" markerHeight="11" refX="8" refY="5.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0.5 L10,5.5 L0,10.5 z" fill="#a855f7"/>
+    </marker>
+    <marker id="arBs" markerWidth="11" markerHeight="11" refX="2" refY="5.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M10,0.5 L0,5.5 L10,10.5 z" fill="#a855f7"/>
+    </marker>
+    <filter id="shadow" x="-12%" y="-12%" width="124%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.10"/>
+    </filter>
+    <style>
+      .blk  { rx:10; stroke-width:1.7; filter:url(#shadow); }
+      .chip { rx:7; stroke-width:1.4; }
+      .t1   { font-size:13px; font-weight:700; fill:#0f172a; text-anchor:middle; }
+      .sub  { font-size:10px; fill:#475569; text-anchor:middle; }
+      .port { font-size:12px; font-family:'Consolas','Courier New',monospace; fill:#1e293b; }
+      .grp  { font-size:11px; font-weight:700; letter-spacing:1px; fill:#334155; text-anchor:middle; }
+      .stg  { font-size:22px; font-weight:800; fill:#94a3b8; text-anchor:middle; letter-spacing:1px; }
+      .stgn { font-size:11px; font-weight:600; fill:#94a3b8; text-anchor:middle; letter-spacing:0.5px; }
+      .data { stroke:#334155; stroke-width:1.8; fill:none; }
+      .ctrl { stroke:#f59e0b; stroke-width:1.6; fill:none; stroke-dasharray:5 3; }
+      .bus  { stroke:#a855f7; stroke-width:4; fill:none; }
+      .elbl { font-size:9.5px; fill:#475569; font-style:italic; text-anchor:middle; }
+      .elblo{ font-size:9.5px; fill:#b45309; font-style:italic; text-anchor:middle; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1700" height="900" fill="#f8fafc"/>
+
+  <text x="850" y="48" text-anchor="middle" font-size="27" font-weight="800" fill="#0f172a">MIPS32 5-Stage Pipelined CPU — Top-Level Block Diagram</text>
+  <text x="850" y="74" text-anchor="middle" font-size="13.5" fill="#64748b">iadtm_ip/units/cpu/mips32_1 · classic IF/ID/RD/EX/WB pipeline · forwarding · delay slot · CP0/CP1 · 16-entry TLB · module mips32_1 (mips32_1.sv)</text>
+
+  <!-- chip boundary -->
+  <rect x="150" y="108" width="1500" height="742" rx="16" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
+  <text x="900" y="132" text-anchor="middle" font-size="12" font-weight="700" letter-spacing="1.5" fill="#0f172a">mips32_1  ·  TOP-LEVEL INTEGRATION (pipeline · forwarding · exception encoder)</text>
+
+  <!-- stage lane tints -->
+  <g opacity="0.55">
+    <rect x="175" y="238" width="262" height="424" rx="8" fill="#eef2f7"/>
+    <rect x="452" y="238" width="210" height="424" rx="8" fill="#eef2f7"/>
+    <rect x="680" y="238" width="262" height="424" rx="8" fill="#eef2f7"/>
+    <rect x="958" y="238" width="474" height="424" rx="8" fill="#eef2f7"/>
+    <rect x="1448" y="238" width="200" height="424" rx="8" fill="#eaf7ef"/>
+  </g>
+  <!-- stage headers -->
+  <g>
+    <text x="306" y="220" class="stg">IF</text><text x="306" y="235" class="stgn">Fetch</text>
+    <text x="557" y="220" class="stg">ID</text><text x="557" y="235" class="stgn">Decode</text>
+    <text x="811" y="220" class="stg">RD</text><text x="811" y="235" class="stgn">Register Read</text>
+    <text x="1195" y="220" class="stg">EX / MEM</text><text x="1195" y="235" class="stgn">Execute · Load / Store</text>
+    <text x="1548" y="220" class="stg">WB</text><text x="1548" y="235" class="stgn">Write-back (combinational)</text>
+  </g>
+
+  <!-- pipeline register bars -->
+  <g>
+    <rect x="440" y="300" width="11" height="130" rx="3" fill="#cbd5e1" stroke="#64748b" stroke-width="1"/>
+    <rect x="665" y="300" width="11" height="130" rx="3" fill="#cbd5e1" stroke="#64748b" stroke-width="1"/>
+    <rect x="944" y="300" width="11" height="130" rx="3" fill="#cbd5e1" stroke="#64748b" stroke-width="1"/>
+    <rect x="1434" y="300" width="11" height="130" rx="3" fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="4 3"/>
+    <text x="445" y="446" class="sub" font-size="8.5">IF/ID</text>
+    <text x="670" y="446" class="sub" font-size="8.5">ID/RD</text>
+    <text x="949" y="446" class="sub" font-size="8.5">RD/EX</text>
+    <text x="1439" y="446" class="sub" font-size="8.5">no reg</text>
+  </g>
+
+  <!-- ===================== BLOCKS ===================== -->
+
+  <!-- program counter -->
+  <rect class="blk" x="185" y="150" width="240" height="52" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="305" y="171" class="t1" font-size="12.5">program_counter</text>
+  <text x="305" y="188" class="sub">next-PC mux + PC register</text>
+
+  <!-- instruction memory (IF) -->
+  <rect class="blk" x="185" y="256" width="240" height="88" fill="#faf5ff" stroke="#a855f7"/>
+  <text x="305" y="292" class="t1">instruction_memory</text>
+  <text x="305" y="311" class="sub">AHB-Lite instruction-fetch FSM</text>
+  <text x="305" y="327" class="sub">→ if_instruction / if_valid</text>
+
+  <!-- IMMU -->
+  <rect class="blk" x="185" y="362" width="240" height="54" fill="#ecfeff" stroke="#06b6d4"/>
+  <text x="305" y="385" class="t1" font-size="12.5">u_immu — instruction MMU</text>
+  <text x="305" y="402" class="sub">16-entry TLB · PC → physical</text>
+
+  <!-- instruction decoder (ID) -->
+  <rect class="blk" x="456" y="256" width="202" height="88" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="557" y="290" class="t1" font-size="12">instruction_</text>
+  <text x="557" y="307" class="t1" font-size="12">decoder</text>
+  <text x="557" y="326" class="sub">opcode decode · IF/ID reg</text>
+
+  <!-- registers (RD) -->
+  <rect class="blk" x="686" y="256" width="250" height="88" fill="#f0fdf4" stroke="#22c55e"/>
+  <text x="811" y="290" class="t1">registers</text>
+  <text x="811" y="309" class="sub">32×32 GPR + Hi/Lo</text>
+  <text x="811" y="325" class="sub">ID/RD pipeline reg · WB→RD bypass</text>
+
+  <!-- forwarding -->
+  <rect class="blk" x="686" y="362" width="250" height="54" fill="#fff7ed" stroke="#f97316"/>
+  <text x="811" y="385" class="t1" font-size="12.5">forwarding muxes</text>
+  <text x="811" y="402" class="sub">EX→RD (1-cyc) · WB→RD (2-cyc)</text>
+
+  <!-- ALU container (EX) -->
+  <rect class="blk" x="962" y="240" width="468" height="200" fill="#eff6ff" stroke="#3b82f6"/>
+  <text x="1196" y="262" class="t1" font-size="13">u_alu — ALU selector  (mux over 6 functional units)</text>
+  <!-- 6 subunit chips -->
+  <g>
+    <rect class="chip" x="972" y="292" width="146" height="64" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="1045" y="318" class="t1" font-size="11">add_subtract</text>
+    <text x="1045" y="335" class="sub" font-size="9">ADD SUB ADDI</text>
+
+    <rect class="chip" x="1122" y="292" width="146" height="64" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="1195" y="314" class="t1" font-size="11">multiply_divide</text>
+    <text x="1195" y="330" class="sub" font-size="9">MULT DIV MUL</text>
+    <text x="1195" y="343" class="sub" font-size="9">MFHI/MFLO MADD</text>
+
+    <rect class="chip" x="1272" y="292" width="146" height="64" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="1345" y="318" class="t1" font-size="11">shift</text>
+    <text x="1345" y="335" class="sub" font-size="9">SLL SRL SRA (+V)</text>
+
+    <rect class="chip" x="972" y="364" width="146" height="64" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="1045" y="390" class="t1" font-size="11">logical</text>
+    <text x="1045" y="407" class="sub" font-size="9">AND OR XOR NOR</text>
+
+    <rect class="chip" x="1122" y="364" width="146" height="64" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="1195" y="390" class="t1" font-size="11">count</text>
+    <text x="1195" y="407" class="sub" font-size="9">CLO CLZ</text>
+
+    <rect class="chip" x="1272" y="364" width="146" height="64" fill="#dbeafe" stroke="#60a5fa"/>
+    <text x="1345" y="390" class="t1" font-size="11">compare</text>
+    <text x="1345" y="407" class="sub" font-size="9">SLT SLTU (I)</text>
+  </g>
+
+  <!-- data memory (EX/MEM) -->
+  <rect class="blk" x="962" y="470" width="212" height="66" fill="#faf5ff" stroke="#a855f7"/>
+  <text x="1068" y="500" class="t1" font-size="12.5">data_memory</text>
+  <text x="1068" y="519" class="sub">AHB-Lite load / store FSM</text>
+
+  <!-- DMMU -->
+  <rect class="blk" x="1200" y="470" width="230" height="66" fill="#ecfeff" stroke="#06b6d4"/>
+  <text x="1315" y="500" class="t1" font-size="12.5">u_dmmu — data MMU</text>
+  <text x="1315" y="519" class="sub">16-entry TLB · EA → physical</text>
+
+  <!-- CP0 -->
+  <rect class="blk" x="962" y="564" width="215" height="80" fill="#fef2f2" stroke="#ef4444"/>
+  <text x="1069" y="592" class="t1" font-size="12.5">coprocessor_0</text>
+  <text x="1069" y="610" class="sub">CP0 System Control</text>
+  <text x="1069" y="625" class="sub">exceptions · Status/Cause/EPC · TLB</text>
+
+  <!-- CP1 -->
+  <rect class="blk" x="1200" y="564" width="230" height="80" fill="#fef2f2" stroke="#ef4444"/>
+  <text x="1315" y="592" class="t1" font-size="12.5">coprocessor_1</text>
+  <text x="1315" y="610" class="sub">CP1 FPU — 32 FPRs</text>
+  <text x="1315" y="625" class="sub">FCSR · FIR (no execute units)</text>
+
+  <!-- WB mux -->
+  <rect class="blk" x="1454" y="256" width="190" height="88" fill="#f0fdf4" stroke="#22c55e"/>
+  <text x="1549" y="288" class="t1" font-size="12.5">write-back mux</text>
+  <text x="1549" y="306" class="sub">MemToReg select:</text>
+  <text x="1549" y="320" class="sub">ALU · load data · MFC0/1</text>
+  <text x="1549" y="335" class="sub">→ GPR (combinational)</text>
+
+  <!-- AHB masters -->
+  <rect class="blk" x="185" y="696" width="340" height="96" fill="#faf5ff" stroke="#a855f7"/>
+  <text x="355" y="722" class="t1" font-size="12.5">AHB-Lite Instruction Master (i_H*)</text>
+  <text x="355" y="742" class="sub">i_HADDR · i_HWDATA · i_HRDATA · i_HREADY</text>
+  <text x="355" y="758" class="sub">i_HTRANS · i_HSIZE · i_HPROT · i_HSEL · i_HWRITE</text>
+  <text x="355" y="778" class="sub">A = 32 address · D = 32 data</text>
+
+  <rect class="blk" x="962" y="696" width="468" height="96" fill="#faf5ff" stroke="#a855f7"/>
+  <text x="1196" y="722" class="t1" font-size="12.5">AHB-Lite Data Master (d_H*)</text>
+  <text x="1196" y="742" class="sub">d_HADDR · d_HWDATA · d_HRDATA · d_HREADY</text>
+  <text x="1196" y="758" class="sub">d_HTRANS · d_HSIZE · d_HPROT · d_HSEL · d_HWRITE</text>
+  <text x="1196" y="778" class="sub">independent 32-bit address / data bus master</text>
+
+  <!-- ===================== WIRES ===================== -->
+
+  <!-- forward datapath -->
+  <g class="data" marker-end="url(#ar)">
+    <path d="M305 202 V256"/>
+    <path d="M425 300 H456"/>
+    <path d="M658 300 H686"/>
+    <path d="M936 300 H962"/>
+    <path d="M1430 300 H1454"/>
+    <path d="M1068 440 V470"/>
+  </g>
+  <text x="440" y="294" class="elbl">if_instr</text>
+  <text x="672" y="294" class="elbl">id_*</text>
+  <text x="949" y="294" class="elbl">rd_a/b</text>
+  <text x="1442" y="294" class="elbl">ex_c_dat</text>
+  <text x="1102" y="458" class="elbl" text-anchor="start">ex_c_adr</text>
+
+  <!-- IM <-> IMMU -->
+  <path class="data" marker-end="url(#ar)" marker-start="url(#arS)" d="M305 344 V362"/>
+  <text x="345" y="356" class="elbl" text-anchor="start">PC→phys</text>
+  <!-- DMEM <-> DMMU -->
+  <path class="data" marker-end="url(#ar)" marker-start="url(#arS)" d="M1174 503 H1200"/>
+
+  <!-- WB mux collector (load data + MFC0/1) -->
+  <g class="data" marker-end="url(#ar)">
+    <path d="M1068 470 V452 H1438 V308 H1454"/>
+  </g>
+  <path class="data" d="M1430 604 H1438 V308"/>
+  <text x="1444" y="404" class="elbl" text-anchor="start" transform="rotate(90 1444 404)">load data · MFC0/1</text>
+
+  <!-- feedback / redirect (dashed orange) -->
+  <path class="ctrl" marker-end="url(#arC)" d="M1549 256 V210 H870 V256"/>
+  <text x="1210" y="204" class="elblo">wb_c_* write-back (WB→RD)</text>
+  <path class="ctrl" marker-end="url(#arC)" d="M962 400 H938"/>
+  <text x="812" y="437" class="elblo">ex_c_dat forward (EX→RD)</text>
+  <path class="ctrl" marker-end="url(#arC)" d="M811 256 V184 H429"/>
+  <text x="600" y="178" class="elblo">rd_branch / rd_jump / branch_zero → PC</text>
+  <path class="ctrl" marker-end="url(#arC)" d="M962 608 H164 V182 H185"/>
+  <text x="470" y="602" class="elblo" text-anchor="start">exception vector / taken (CP0 → PC)</text>
+
+  <!-- hw_irq -> CP0 -->
+  <path class="data" marker-end="url(#ar)" d="M150 672 H940 V620 H962"/>
+
+  <!-- AHB buses (thick, bidirectional) -->
+  <path class="bus" marker-end="url(#arB)" marker-start="url(#arBs)" d="M185 312 H166 V730 H185"/>
+  <path class="bus" marker-end="url(#arB)" marker-start="url(#arBs)" d="M1174 520 H1187 V696"/>
+
+  <!-- clk / rst -->
+  <g class="data" marker-end="url(#ar)">
+    <path d="M112 160 H185"/>
+    <path d="M112 182 H185"/>
+  </g>
+
+  <!-- ===================== EXTERNAL LABELS ===================== -->
+  <g class="port" text-anchor="start">
+    <text x="30" y="164">i_clk</text>
+    <text x="30" y="186">i_rstn</text>
+    <text x="30" y="668">hw_irq[5:0]</text>
+  </g>
+  <text x="66" y="146" class="grp" text-anchor="start" font-size="9.5" fill="#94a3b8">global clock / reset</text>
+  <text x="118" y="660" class="elbl" text-anchor="start" fill="#64748b">→ CP0.Cause.IP[7:2]</text>
+
+  <!-- ===================== legend ===================== -->
+  <g font-size="12" fill="#334155">
+    <rect x="185" y="808" width="15" height="12" rx="2" fill="#eff6ff" stroke="#3b82f6"/>
+    <text x="207" y="818">Pipeline datapath</text>
+    <rect x="340" y="808" width="15" height="12" rx="2" fill="#f0fdf4" stroke="#22c55e"/>
+    <text x="362" y="818">Register / write-back</text>
+    <rect x="512" y="808" width="15" height="12" rx="2" fill="#faf5ff" stroke="#a855f7"/>
+    <text x="534" y="818">AHB-Lite bus</text>
+    <rect x="640" y="808" width="15" height="12" rx="2" fill="#ecfeff" stroke="#06b6d4"/>
+    <text x="662" y="818">MMU / TLB</text>
+    <rect x="748" y="808" width="15" height="12" rx="2" fill="#fef2f2" stroke="#ef4444"/>
+    <text x="770" y="818">Coprocessor</text>
+    <rect x="872" y="808" width="15" height="12" rx="2" fill="#fff7ed" stroke="#f97316"/>
+    <text x="894" y="818">Hazard control</text>
+
+    <line x1="1010" y1="814" x2="1040" y2="814" class="data"/>
+    <text x="1046" y="818">forward data</text>
+    <line x1="1150" y1="814" x2="1180" y2="814" class="ctrl"/>
+    <text x="1186" y="818">forward / redirect ctrl</text>
+    <line x1="1340" y1="814" x2="1370" y2="814" class="bus"/>
+    <text x="1376" y="818">AHB bus (32-bit)</text>
+  </g>
+
+  <text x="850" y="874" text-anchor="middle" font-size="11.5" fill="#94a3b8">RAW hazards resolved by EX→RD / WB→RD forwarding (loads still take a 1-cycle stall); one software-managed branch/jump delay slot; WB is combinational (no EX/WB register). Widths A = 32, D = 32.</text>
+</svg>
