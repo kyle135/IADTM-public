@@ -4,10 +4,10 @@ PROJECT_DIR := syn
 # ----------------------------------------------------------------------
 # EP4CE6 OpenOCD programming
 # ----------------------------------------------------------------------
-EP4CE6_USB_PATH := 5-2.3
+EP4CE6_USB_PATH := 3-2.3
 EP4CE6_ID        := 0x020f10dd
 OPENOCD_PATH     := ../../inc/openocd-usb-path
-SVF              ?= output_files/cyclone_iv_ep4ce6_sms.svf
+SVF              ?= syn/output_files/$(PROJECT).svf
 
 
 #---------------------------------------------------------------------
@@ -57,10 +57,11 @@ QUARTUS_MAP := $(QUARTUS)/quartus_map
 QUARTUS_FIT := $(QUARTUS)/quartus_fit
 QUARTUS_ASM := $(QUARTUS)/quartus_asm
 QUARTUS_STA := $(QUARTUS)/quartus_sta
+QUARTUS_STP := $(QUARTUS)/quartus_stp
 QUARTUS_PGM := $(QUARTUS)/quartus_pgm
 
-CABLE       ?= USB-Blaster [5-2]
-SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
+CABLE       ?= USB-Blaster [$(EP4CE6_USB_PATH)]
+SOF_FILE    ?= $(PROJECT_DIR)/output_files/$(PROJECT).sof
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 
 .PHONY: all synth fit asm sta bit program clean help \
@@ -70,7 +71,7 @@ PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 	verilator_sim_top_frames verilator_sim_top_sms_frames \
 	ball_bounce_bg_hex ball_bounce_sprite_hex ball_bounce_sprite_slot67_hex ball_bounce_sprite_slot1213_hex ball_bounce_sprite_ovr_hex ball_bounce_sprite_col_hex ball_bounce_sprite_ovr_read_hex \
 	verilator_check_bg verilator_check_sprite verilator_check_sprite_slot67 verilator_check_sprite_slot1213 verilator_check_sprite_ovr verilator_check_sprite_col verilator_check_sprite_ovr_read verilator_check_all \
-	ocd_check_ep4ce6
+	ocd_check_ep4ce6 debug_jtag_ep4ce6 quartus_check_ep4ce6 program_openocd
 all: bit
 
 synth: $(PROJECT_FILE)
@@ -94,7 +95,7 @@ ocd_check_ep4ce6:
 	rc=0; \
 	$(OPENOCD_PATH) $(EP4CE6_USB_PATH) \
 		-f interface/altera-usb-blaster.cfg \
-		-c "jtag newtap ep4ce6 tap -irlen 10 -expected-id $(EP4CE6_ID) -ignore-version" \
+		-c "jtag newtap ep4ce6 tap -irlen 10 -ircapture 0x155 -irmask 0x3ff -expected-id $(EP4CE6_ID) -ignore-version" \
 		-c "init" \
 		-c "scan_chain" \
 		-c "shutdown" >"$$log" 2>&1 || rc=$$?; \
@@ -107,7 +108,8 @@ ocd_check_ep4ce6:
 	if [ "$$rc" -ne 0 ] || \
 	   grep -Eq '^Error:|TAP auto[0-9]+\.tap|Unexpected idcode after end of chain|UNEXPECTED' "$$log"; then \
 		echo "ERROR: EP4CE6 IDCODE was detected, but JTAG chain integrity failed."; \
-		echo "Check the TDI path before programming."; \
+		echo "OpenOCD is still auto-discovering phantom downstream TAPs."; \
+		echo "Run 'make quartus_check_ep4ce6' to confirm whether Quartus still sees a clean single-device chain."; \
 		rm -f "$$log"; \
 		exit 1; \
 	fi; \
@@ -115,17 +117,65 @@ ocd_check_ep4ce6:
 	echo "EP4CE6 JTAG chain is ready."
 
 
-program: ocd_check_ep4ce6
+debug_jtag_ep4ce6:
+	$(QUARTUS_STP) -t debug_ep4ce6_chain.tcl $(EP4CE6_USB_PATH)
+
+
+quartus_check_ep4ce6:
+	@log=$$(mktemp); \
+	if ! command -v jtagconfig >/dev/null 2>&1; then \
+		echo "ERROR: jtagconfig not found in PATH."; \
+		rm -f "$$log"; \
+		exit 1; \
+	fi; \
+	jtagconfig --debug >"$$log" 2>&1 || { \
+		cat "$$log"; \
+		echo "ERROR: jtagconfig --debug failed."; \
+		rm -f "$$log"; \
+		exit 1; \
+	}; \
+	cat "$$log"; \
+	if ! grep -Fq "USB-Blaster [$(EP4CE6_USB_PATH)]" "$$log"; then \
+		echo "ERROR: USB-Blaster [$(EP4CE6_USB_PATH)] was not enumerated by jtagconfig."; \
+		rm -f "$$log"; \
+		exit 1; \
+	fi; \
+	if ! grep -Fq "020F10DD" "$$log"; then \
+		echo "ERROR: EP4CE6 IDCODE 020F10DD was not reported by jtagconfig."; \
+		rm -f "$$log"; \
+		exit 1; \
+	fi; \
+	if ! grep -Fq "Captured Bypass chain = (0) [1]" "$$log"; then \
+		echo "ERROR: Quartus reports a non-single-bit JTAG bypass chain on $(EP4CE6_USB_PATH)."; \
+		rm -f "$$log"; \
+		exit 1; \
+	fi; \
+	rm -f "$$log"; \
+	echo "Quartus reports a clean single-device JTAG chain on $(EP4CE6_USB_PATH)."
+
+
+program: quartus_check_ep4ce6
+	@test -s "$(SOF_FILE)" || { \
+		echo "ERROR: SOF file not found or empty: $(SOF_FILE)"; \
+		echo "Build it first with: make bit"; \
+		echo "Or override it with: make program SOF_FILE=/path/to/design.sof"; \
+		exit 1; \
+	}
+	$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG \
+	    --operation="p;$(SOF_FILE)"
+
+
+program_openocd: ocd_check_ep4ce6
 	@test -s "$(SVF)" || { \
 		echo "ERROR: SVF file not found or empty: $(SVF)"; \
-		echo "Specify it with: make program SVF=/path/to/design.svf"; \
+		echo "Specify it with: make program_openocd SVF=/path/to/design.svf"; \
 		exit 1; \
 	}
 	@log=$$(mktemp); \
 	rc=0; \
 	$(OPENOCD_PATH) $(EP4CE6_USB_PATH) \
 		-f interface/altera-usb-blaster.cfg \
-		-c "jtag newtap ep4ce6 tap -irlen 10 -expected-id $(EP4CE6_ID) -ignore-version" \
+		-c "jtag newtap ep4ce6 tap -irlen 10 -ircapture 0x155 -irmask 0x3ff -expected-id $(EP4CE6_ID) -ignore-version" \
 		-c "init" \
 		-c "svf {$(abspath $(SVF))} -quiet -progress" \
 		-c "shutdown" >"$$log" 2>&1 || rc=$$?; \
@@ -363,7 +413,9 @@ help:
 	@printf '%s\n' \
 	  'Targets:' \
 	  '  make bit                - full Quartus compile (synth/fit/asm/sta)' \
-	  '  make program            - program .sof over JTAG cable' \
+	  '  make quartus_check_ep4ce6 - verify Quartus sees a clean single-device JTAG chain' \
+	  '  make program            - program .sof over Quartus JTAG' \
+	  '  make program_openocd    - program .svf over OpenOCD (debug/fallback path)' \
 	  '  make verilator_lint_map - lint sms_cpu_map_tb' \
 	  '  make verilator_sim_map  - build and run sms_cpu_map_tb' \
 	  '  make verilator_sim_top_rom ROM_HEX=sw/smoke_white.hex - run sms_fpga_top_tb with ROM preload' \

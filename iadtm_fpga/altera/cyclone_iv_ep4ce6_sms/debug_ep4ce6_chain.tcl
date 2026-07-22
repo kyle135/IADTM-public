@@ -1,19 +1,25 @@
 package require ::quartus::jtag 1.0
 
-# Find the programmer attached at physical USB path 5-2.3.
+# Find the programmer attached at the requested physical USB path.
+set usb_path "3-2.3"
+
+if {$argc >= 1} {
+    set usb_path [lindex $argv 0]
+}
+
 set hardware_name ""
 
 foreach hardware [get_hardware_names] {
     puts "Hardware: $hardware"
 
-    if {[string first {[5-2.3]} $hardware] >= 0} {
+    if {[string first "\[$usb_path\]" $hardware] >= 0} {
         set hardware_name $hardware
         break
     }
 }
 
 if {$hardware_name eq ""} {
-    error {USB-Blaster [5-2.3] was not found}
+    error "USB-Blaster [$usb_path] was not found"
 }
 
 # Find the EP4CE6-class device by its IDCODE.
@@ -29,7 +35,7 @@ foreach device [get_device_names -hardware_name $hardware_name] {
 }
 
 if {$device_name eq ""} {
-    error {Device ID 020F10DD was not found on USB-Blaster [5-2.3]}
+    error "Device ID 020F10DD was not found on USB-Blaster [$usb_path]"
 }
 
 puts "Testing hardware: $hardware_name"

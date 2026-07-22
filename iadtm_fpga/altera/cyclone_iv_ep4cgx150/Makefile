@@ -22,7 +22,7 @@ QUARTUS_EDA := $(QUARTUS)/quartus_eda
 # ----------------------------------------------------------------------
 # EP4CGX150 OpenOCD programming
 # ----------------------------------------------------------------------
-EP4CGX150_USB_PATH := 5-2.4
+EP4CGX150_USB_PATH := 3-4
 EP4CGX150_ID       := 0x028040dd
 OPENOCD_PATH       := ../../inc/openocd-usb-path
 EP4CGX150_SVF      ?= output_files/ep4cgx150.svf
