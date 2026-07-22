@@ -13,17 +13,14 @@ run_tag=${1:-z80_native}
 
 export _LLN_OVERRIDE_YOSYS="$librelane_yosys_wrapper"
 export LD_LIBRARY_PATH="$openroad_lib64:$openroad_lib:$openroad_runtime_lib:${LD_LIBRARY_PATH:-}"
-if ! "$librelane_python" -m librelane \
+"$librelane_python" -m librelane \
   --design-dir "$script_dir" \
   "$script_dir/config.json" \
   --flow optimizing \
   --pdk-root "$librelane_pdk_root" \
   --run-tag "$run_tag" \
   --overwrite \
-  --full; then
-  echo "[run_librelane] Native LibreLane failed; falling back to local ORFS/OpenROAD flow for DEF generation." >&2
-  (cd "$script_dir" && make orfs_synth && make orfs_pnr)
-fi
+  --full
 
 "$render_python" "$script_dir/tools/render_layout_from_def.py" \
   --design-dir "$script_dir" \

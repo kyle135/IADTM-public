@@ -24,13 +24,7 @@ def parse_args() -> argparse.Namespace:
 def find_def_path(run_dir: Path, design_dir: Path) -> Path:
     candidates = sorted(run_dir.glob("2-*/z80.def"))
     if not candidates:
-        # Fallback to ORFS/OpenROAD local outputs when native LibreLane artifacts
-        # are unavailable in this environment.
-        for local_name in ["z80_placed.def", "z80_pnr.def"]:
-            local = design_dir / local_name
-            if local.exists():
-                return local
-        raise FileNotFoundError(f"No placement DEF found under {run_dir} and no local fallback DEF in {design_dir}")
+        raise FileNotFoundError(f"No placement DEF found under {run_dir}")
 
     preferred = [p for p in candidates if "gpl-lowutl" in str(p.parent.name)]
     return preferred[0] if preferred else candidates[0]
