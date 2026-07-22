@@ -91,7 +91,7 @@ export LD_LIBRARY_PATH="$openroad_lib64:$openroad_lib:$openroad_runtime_lib:${LD
 "$librelane_python" -m librelane \
   --design-dir "$script_dir" \
   "$normalized_config" \
-  --flow optimizing \
+  --flow classic \
   --pdk-root "$librelane_pdk_root" \
   --run-tag "$run_tag" \
   --overwrite \
