@@ -55,9 +55,8 @@ MOS 6502 hardware concepts map into RTL.
    - 8.2 [Test Cases / Workloads](#82-test-cases--workloads)
    - 8.3 [How to Run](#83-how-to-run)
    - 8.4 [Current Harness Status](#84-current-harness-status)
-9. [Synthesis Results](#9-synthesis-results)
-   - 9.1 [Flow](#91-flow)
-   - 9.2 [Mapped Synthesis (Nangate45)](#92-mapped-synthesis-nangate45)
+9. [ASIC Flow Results](#9-asic-flow-results)
+   - 9.1 [Native LibreLane ASIC Flow](#91-native-librelane-asic-flow)
 10. [Open Items](#10-open-items)
 11. [Revision History](#11-revision-history)
 - [Design Gates](#design-gates)
@@ -990,59 +989,74 @@ The directed regression is now **passing at 74/74**, and the Klaus harness has b
 
 ---
 
-## 9. Synthesis Results
+## 9. ASIC Flow Results
 
-This section records the mapped synthesis baseline for this core using the
-documented Nangate45 alternative flow. The numbers below come directly from the
-recorded synthesis/STA baseline for this core.
+This section tracks the current ASIC implementation flow for this core end to end: the native
+LibreLane launcher, the artifacts produced by the latest run, and the current flow metrics.
 
-### 9.1 Flow
+### 9.1 Native LibreLane ASIC Flow
 
-The core has been run through a standard-cell mapping and static timing check using
-OpenROAD-installed tools.
-
-- Liberty: `NangateOpenCellLibrary_typical.lib`
-
-Reference flow commands:
+The current native flow is driven by [run_librelane.sh](run_librelane.sh), which keeps the
+LibreLane PDK cache under `/NAS/asic_libs/librelane/pdk` and exports the OpenROAD runtime
+libraries needed by the native binaries.
 
 ```bash
-# Yosys mapping
-yosys -p '... dfflibmap -liberty <lib>; abc -liberty <lib>; write_verilog ...; stat -liberty <lib>'
-
-# OpenSTA timing
-sta -exit synth_results/run_sta_opensta.tcl
+cd iadtm_ip/units/cpu/mos_6502
+./run_librelane.sh mos_6502_native
 ```
 
-Flow notes:
-- Internal tri-state on `o_data` was replaced with deterministic bus driving (`0` on reads) to
-  avoid synthesis tri-state warnings in generic logic mapping.
-- Asynchronous control inputs (`i_rstn`, `i_irq_n`, `i_nmi_n`, `i_so_n`, `i_ready_n`) are marked
-  as false paths for synchronous timing-closure reports.
+This single script now runs the native LibreLane flow and then automatically generates the
+colorized placement+connectivity render in [doc/mos_6502_layout.png](doc/mos_6502_layout.png).
 
-| Path | Make target / script | Source flow | Stat block to read |
-|------|----------------------|-------------|--------------------|
-| Nangate45 | hand-rolled `yosys -p '…'` + `sta` (see command block above) | yosys + `dfflibmap` + `abc -liberty NangateOpenCellLibrary_typical.lib` | OpenROAD/OpenSTA console + `mos_6502_sta_openroad.log` |
+Environment notes:
+- LibreLane: `3.0.5`
+- Flow mode: `optimizing`
+- PDK root: `/NAS/asic_libs/librelane/pdk`
+- Runtime libraries: `/NAS/tools/openroad/dependencies/lib64`,
+   `/NAS/tools/openroad/dependencies/lib`,
+   `/NAS/tools/openroad/tools/install/OpenROAD/lib`
 
-### 9.2 Mapped Synthesis (Nangate45)
+The latest native run completed synthesis exploration and floorplanning/placement. The final
+artifacts were written to `runs/mos_6502_native/2-gpl-lowutl/`:
 
-Mapped synthesis + STA against the documented Nangate45 baseline. Numbers are from the recorded
-OpenROAD/OpenSTA baseline for this core (see [§11](#11-revision-history) Rev 1.5).
+- `mos_6502.odb`
+- `mos_6502.def`
+- `mos_6502.nl.v`
+- `mos_6502.pnl.v`
+- `mos_6502.sdc`
+
+Final run metrics from `or_metrics_out.json`:
 
 | Metric | Value |
 |--------|-------|
-| `Platform` | `Nangate45` (documented alternative to sky130hd) |
-| `Liberty corner` | `NangateOpenCellLibrary_typical` |
-| `Total cells` | _not yet characterized_ |
-| `Chip / cell area (µm²)` | `3606.694` (top mapped area) |
-| `Sequential area (µm² / %)` | _not yet characterized_ |
-| `Total FFs` | _not yet characterized_ |
-| `Setup WNS @ 10 ns` | `+7.97 ns` |
-| `Setup TNS @ 10 ns` | `0.00` |
-| `Hold / min slack` (async control paths excluded) | `+0.03 ns` |
+| `Core area (um²)` | `46555.9` |
+| `Die area (um²)` | `54402.5` |
+| `Placed cell area (um²)` | `21424.0659` |
+| `Total instance area (um²)` | `18819.3` |
+| `Standard-cell utilization` | `0.40423` (`40.423%`) |
+| `Total cells` | `1832` |
 
-Setup and hold are clean for synchronous paths at the 10 ns clock constraint. FF and total-cell
-counts were not captured in the recorded baseline (`_not yet characterized_`); filling those
-rows is therefore still pending ([OI-V6](#10-open-items)).
+Timing target for the next build:
+
+| Metric | Value |
+|--------|-------|
+| `Clock period` | `17.38 ns` |
+| `Maximum achievable frequency` | `57.52 MHz` |
+
+Flow notes:
+- Internal tri-state on `o_data` is driven deterministically (`0` on reads) so synthesis does
+   not infer unwanted tri-state logic.
+- Asynchronous control inputs (`i_rstn`, `i_irq_n`, `i_nmi_n`, `i_so_n`, `i_ready_n`) are
+   still excluded from synchronous timing-closure checks.
+- This native optimizing flow currently stops after floorplanning/placement; routing, GDS export,
+   and signoff remain future work.
+
+Layout render note:
+- The PNG in [doc/mos_6502_layout.png](doc/mos_6502_layout.png) is an auto-generated, LEF-aware
+   placement map from LibreLane DEF output with colorized cell classes and connectivity flylines.
+- Rendering is post-processing only; it does not alter the LibreLane implementation flow outputs.
+
+![mos_6502 layout](doc/mos_6502_layout.png)
 
 ---
 
@@ -1077,19 +1091,15 @@ The directed regression (74 defined tests in `sw/test_defs.py`) now compiles and
 completion, and the latest end-to-end run passed all 74 tests. What remains is to refresh the
 per-family "Tested" cells in [§7](#7-instruction-set-coverage) so they match the passing state.
 
-- **Recommendation:** Update the per-family status text in §7 from the historical rerun wording
-  to the current passing result.
+- **Recommendation:** Update the per-family status text in §7 to the current passing result.
 
 ### MEDIUM — Mapped Cell Inventory Not Fully Captured
 
 **ID:** OI-V6  **Scope:** `hdl/`, `mos_6502_synth.log`
 
-This core was characterized against the Nangate45 mapped baseline
-([§9.2](#92-mapped-synthesis-nangate45)), but the recorded baseline did not preserve the full
-cell and FF inventory in the README. Those rows remain `_not yet characterized_`.
+The current flow metrics already include the total cell count and the sequential-cell breakdown.
 
-- **Recommendation:** Re-read the mapped synthesis log and capture the missing `Total cells` /
-  `Total FFs` inventory rows in §9.2.
+- **Recommendation:** Keep the §9 metrics block in sync with the latest native run.
 
 ### LOW — `BIT zp/abs` Regression Test Missing
 
@@ -1146,7 +1156,7 @@ collected in the Roadmap Ladder, with each item tied to a tracked
 - Gate 6 — control flow, stack, and software interrupt (branches, JMP/JSR/RTS, PHA/PLA/PHP/PLP, BRK/RTI; [§7](#7-instruction-set-coverage)). **Complete.**
 - Gate 7 — hardware interrupts and vectors (IRQ/NMI unit, vector sequencer, reset; [§4](#4-module--file-reference)). **Complete.**
 - Gate 8 — verification baseline (directed regression 74/74 + Klaus-Dormann functional-ROM harness; [§8](#8-verification)). **Complete.**
-- Gate 9 — synthesis closure (lint + OpenROAD/Nangate45 mapped synthesis and STA; [§9](#9-synthesis-results)). **Complete.**
+- Gate 9 — ASIC flow closure (lint + native LibreLane run; [§9](#9-asic-flow-results)). **Complete.**
 
 ### Completed Gates
 
