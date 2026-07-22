@@ -191,3 +191,14 @@ iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/smoke.hex
 iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/ehbasic_map.txt
 iadtm_fpga/altera/cyclone_iv_ep4ce6/sw/ehbasic/map.txt
 
+# Local native-ASIC scratch/output artifacts
+iadtm_asic/inc/
+iadtm_ip/units/cpu/mos_6502/config.json
+iadtm_ip/units/cpu/mos_6502/runs/
+iadtm_ip/units/cpu/mos_6502/tools/__pycache__/
+iadtm_ip/units/cpu/mips32_1/config.json
+iadtm_ip/units/cpu/mips32_1/runs/
+iadtm_ip/units/cpu/mips32_1/.librelane_prep/
+iadtm_ip/units/cpu/mips32_1/mips32_1_pnr.tcl
+iadtm_ip/units/cpu/zil_z80/runs/
+
