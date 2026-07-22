@@ -737,7 +737,7 @@ def main() -> int:
         draw.text((76, y_text), f"{label}: {count} ({pct:.1f}%)", fill=(35, 45, 60, 255))
         y_text += 30
 
-    # Build additional classic die-style views.
+    # Build retained layout views.
     density = draw_density_heatmap(
         mapper=mapper,
         die=die,
@@ -747,6 +747,9 @@ def main() -> int:
         w_px=w_px,
         h_px=h_px,
     )
+
+    # Fused map includes former top-left, top-right, bottom-right,
+    # and bottom-left (density) information.
     congestion = draw_congestion_proxy(
         mapper=mapper,
         nets=nets,
@@ -764,22 +767,23 @@ def main() -> int:
         w_px=w_px,
         h_px=h_px,
     )
-    panel = compose_panel(
-        [
-            ("Congestion Proxy", congestion),
-            ("Connectivity + Congestion", conn_cong),
-            ("Connectivity (Clock Emphasis)", connectivity),
-            ("Density Heatmap", density),
-        ]
-    )
+
+    combined = Image.blend(density.convert("RGBA"), congestion.convert("RGBA"), 0.35)
+    combined = Image.blend(combined, conn_cong.convert("RGBA"), 0.52)
+    combined = Image.blend(combined, connectivity.convert("RGBA"), 0.24)
+
+    panel_draw = ImageDraw.Draw(combined)
+    panel_draw.rectangle([18, 18, 1180, 98], fill=(255, 255, 255, 215), outline=(155, 165, 180, 255), width=2)
+    panel_draw.text((30, 34), "Combined Layout View: Connectivity + Congestion + Density", fill=(30, 40, 55, 255))
+    panel_draw.text((30, 64), "Blend of prior top-left, top-right, bottom-left, and bottom-right", fill=(55, 65, 80, 255))
 
     panel_out = design_dir / "doc" / "mos_6502_layout_panel.png"
     output = args.output.resolve() if args.output else panel_out
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    panel.convert("RGB").save(output)
+    combined.convert("RGB").save(output)
     if output != panel_out:
-        panel.convert("RGB").save(panel_out)
+        combined.convert("RGB").save(panel_out)
 
     print(f"Wrote {output}")
     if output != panel_out:
