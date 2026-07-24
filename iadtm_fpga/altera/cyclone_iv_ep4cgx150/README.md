@@ -249,6 +249,12 @@ tables below are the authoritative map) and only intercepts power/GND.
 | CN7 | 2×6 female | **iCESugar Pmod-VGA J2** (R/B) | CONN B 27–38 |
 | CN8 | 2×6 female | **iCESugar Pmod-VGA J3** (G/HS/VS) | CONN B 39–50 |
 
+**Layout (top view, to scale):**
+
+![EP4CGX150 passive power carrier — to-scale top view showing CN1/CN2 mating J4/J5, each module socket at its true pin range, and the VIN→3V3 buck + power bus](doc/carrier_board_layout.svg)
+
+> Sockets sit over their header pin regions (direct-plug); the interior holds the buck + decoupling. Power traces are **indicative, not routed copper**; mounting holes and module-body depths are placeholders. Confirm the J4↔J5 spacing and the core-board DC input against the QMTECH manual before this becomes a fab drawing.
+
 **Power distribution:** regulate **3V3 locally on the carrier from VIN** (header pins 63–64) —
 the core board's own 3V3 end-rail (pins 1–4) is sized for the FPGA and should not carry module
 load. Fan the carrier 3V3 + GND (pins 59–62) out to each module's VCC/GND (Tang VIN = P1.11 /
@@ -644,6 +650,66 @@ pin-compatible with MiSTer SDRAM V3.0 — pins 29–32 differ; this map is for t
 
 ---
 
+# Module Wiring & Power Map
+
+An at-a-glance view of what plugs onto J4/J5 and where the power comes from. The
+authoritative pin-by-pin map is the **J4/J5 Expansion Header Pinout** tables above; the
+connector / gender / BOM detail is in the **Carrier Board** section.
+
+## Connector map — what docks where
+
+J4/J5 are 2×32 **female** headers: pins 1–4 = 3V3, 59–62 = GND, 63–64 = VIN; pins 5–58 are
+FPGA I/O. Bracket width is illustrative, not to scale.
+
+```
+CONN A (J4) · banks 7 & 8
+  [1–4 3V3] [ 5–44  Tang SDRAM V1.1  (~38 sig) ] [45–46 —] [47–58 microSD 4-bit] [59–62 GND] [63–64 VIN]
+
+CONN B (J5) · banks 3 & 4
+  [1–4 3V3] [5–16 SF3 NOR] [17–25 CP2102 UART*] [27–38 VGA J2] [39–50 VGA J3] [51–58 —] [59–62 GND] [63–64 VIN]
+  * CP2102 is a 1×5 module on the ODD row only (pins 17/19/21/23/25)
+```
+
+## Power — where you provide it, and from what
+
+**You energize exactly one thing: the core board's own DC input.** Everything else derives
+from it — nothing draws power through an FPGA I/O pin.
+
+| Domain | Powered from | What you do |
+|---|---|---|
+| FPGA + on-board SDRAM #1 | the core board's own regulators | power the board normally |
+| Tang SDRAM, SF3, microSD, VGA | a **3V3 buck on the carrier**, fed from **VIN (J4/J5 pins 63–64)** | provide the carrier buck |
+| CP2102 UART | **USB (self-powered)** | wire only TXD / RXD / GND |
+
+```
+Rail A — board & FPGA   (the core board handles this)
+   DC input ──▶ core-board buck (→3V3) ──▶ FPGA + SDRAM #1
+
+Rail B — plug-on modules   (the carrier's job)
+   VIN (J4/J5 p63–64) ──▶ carrier 3V3 buck ──▶ Tang · SF3 · microSD · VGA   (module VCC/GND)
+
+Rail C — CP2102 UART   (self-powered, isolated)
+   USB ──▶ CP2102 ──▶ TXD / RXD / GND only          (+5V pin NOT connected)
+```
+
+**Hard rules**
+- **Never power a module from an FPGA I/O pin** — an output sources only ~8–24 mA with a droopy V<sub>OH</sub>; that is the whole reason the carrier exists.
+- **Don't pull module load through the 3V3 end-rail (pins 1–4)** — it is the core board's FPGA regulator. Regulate fresh 3V3 on the carrier from VIN.
+- **CP2102 +5V: do not insert** — 5 V on a 3.3 V ball is damage. Bend the pin out / leave it unseated.
+- **Verify before fab:** the core-board DC input voltage/connector and the J4↔J5 spacing (QMTECH manual); size the carrier buck to whatever VIN actually is.
+
+## Module wiring summary
+
+| Module | Connector | FPGA signals | Power | Mating |
+|---|---|---|---|---|
+| Sipeed Tang SDRAM V1.1 | CONN A 5–44 | ~38 — D[15:0], A[12:0], BA[1:0], CLK/CS#/RAS#/CAS#/WE#, LDQM/UDQM | VIN=`P1.11`, GND=`P1.12` → carrier | module **female** (carrier male-up) |
+| iCESugar Pmod-SDCARD | CONN A 47–58 | 6 — SD_CLK, SD_CMD, SD_D0–3 | `J1.5–8` → carrier | module male |
+| Pmod SF3 (NOR) | CONN B 5–16 | 6 — CS#, CLK, DQ0–3 | `J1.5/6/11/12` → carrier | module male |
+| CP2102 UART | CONN B 17–25 (odd) | TXD→`I_UART_RXD` (AC19), RXD←`O_UART_TXD` (AE18) | **self (USB)**; GND=`O_UART_GND` driven (AC18) | module male; **+5V do-not-insert** |
+| iCESugar Pmod-VGA | CONN B 27–50 | 14 — R/G/B[3:0], HSYNC, VSYNC | J2/J3 pins 5–8 → carrier | module male |
+
+---
+
 ## Revision History
 
 Closed/completed items live here (not in the main content). Each row cites the commit it went
@@ -670,3 +736,5 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 | 2026-07-23 | `8701749f` | Reviewed Quartus Warning 10850 (boot-ROM init file shorter than memory) — confirmed benign/intentional: the stage-0 program is 114 words in a 16,384-word (16 KB) ROM sized with headroom; unused words initialize to zero and are never executed (`0x0` = MIPS NOP); no action taken (padding the init file to full depth or suppressing the message ID would add bloat / hide a message class for no functional gain) | Kyle D. Gilsdorf |
 | 2026-07-24 | `8701749f` | Finalized the direct-plug module set and mapped the two iCESugar Pmods. **microSD** is now the **iCESugar Pmod-SDCARD v1.0** (4-bit SD, no card-detect) on CONN A pins **47–58** — re-mapped the QSF microSD block + CONN A pinout to its J1 pinout (DAT3/CLK/DAT1/DAT0/CMD/DAT2) and removed `I_SD_CARD_CD` (tied present in `fpga_top`/`apb_peripherals`, `apb_sdcard` slot 7). **VGA** is now the **iCESugar Pmod-VGA v1.1** (74HCT245-buffered 12-bit R-2R ladders → DE-15) on CONN B pins **27–50** (J2 = R/B on 27–38, J3 = G/HS/VS on 39–50) — added the 14 `O_VGA_*` QSF locations + CONN B pinout rows. Verilator lint clean; checker suite 11/11 PASS | Kyle D. Gilsdorf |
 | 2026-07-24 | `8701749f` | Reframed the board model from "custom I/O daughterboard" → **bare QMTECH core board + direct-plug modules + passive power carrier**. Removed the CONN A hard power-drive balls (`O_CA_VIN`/`O_CA_GND`/`O_SD_VCC`/`O_SD_GND`) from `fpga_top`, the QSF, and the smoke TB — module VCC/GND now come from the carrier (3V3 regulated locally from VIN), not FPGA I/O; dropped the stale lowercase QSF aliases. Added a **Carrier Board** section (CN1–CN8 connector map, gender adaptation — J4/J5 female ↔ male Pmods + female Tang, power distribution), reframed the title / planning-spec heading / status note / §1 / §4, and rebuilt the pin budget (**93/108 header positions placed → 15 spare**). Title + narrative no longer reference a daughterboard PCB | Kyle D. Gilsdorf |
+| 2026-07-24 | (pending) | Added a **Module Wiring & Power Map** section (before Revision History): an ASCII connector map of what docks on which J4/J5 pins, a power-routing table + Rail A/B/C flow diagram answering where power comes from (core-board DC input → on-board regulators for FPGA/SDRAM #1; VIN pins 63–64 → carrier 3V3 buck for the modules; CP2102 self-powered over USB), the hard-rules callouts (no module power from FPGA pins, don't load the 3V3 end-rail, CP2102 +5V do-not-insert), and a per-module wiring summary table | Kyle D. Gilsdorf |
+| 2026-07-24 | (pending) | Added a to-scale carrier-board layout drawing (`doc/carrier_board_layout.svg`, SVG) — top view with CN1/CN2 mating J4/J5, every module socket placed at its true header pin range, power rails, and the VIN→3V3 buck + distribution bus — and embedded it in the **Carrier Board** section. Geometry is to scale (67.1 × 84.1 mm, 2.54 mm pitch); power routing, mounting holes, and module-body depths are indicative pending fab | Kyle D. Gilsdorf |
