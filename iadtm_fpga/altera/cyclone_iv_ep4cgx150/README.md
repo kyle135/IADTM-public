@@ -4,6 +4,10 @@
 **SoC:** MIPS32 Release 1 (mips32_1) with floating-point coprocessor (CP1) and TLB  
 **Toolchain:** Quartus Prime 18.0 Standard Edition (TimeQuest STA)
 
+![fpga_top top-level block diagram — quad-core mips32_1x4 over an AHB-Lite fabric to APB peripherals, dual SDR SDRAM, clocks from one ALTPLL](doc/fpga_top_diagram.png)
+
+*Top-level block diagram of `fpga_top` (vector source: [`doc/fpga_top_diagram.svg`](doc/fpga_top_diagram.svg)).*
+
 ---
 
 ## Board Specifications
@@ -738,3 +742,4 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 | 2026-07-24 | `8701749f` | Reframed the board model from "custom I/O daughterboard" → **bare QMTECH core board + direct-plug modules + passive power carrier**. Removed the CONN A hard power-drive balls (`O_CA_VIN`/`O_CA_GND`/`O_SD_VCC`/`O_SD_GND`) from `fpga_top`, the QSF, and the smoke TB — module VCC/GND now come from the carrier (3V3 regulated locally from VIN), not FPGA I/O; dropped the stale lowercase QSF aliases. Added a **Carrier Board** section (CN1–CN8 connector map, gender adaptation — J4/J5 female ↔ male Pmods + female Tang, power distribution), reframed the title / planning-spec heading / status note / §1 / §4, and rebuilt the pin budget (**93/108 header positions placed → 15 spare**). Title + narrative no longer reference a daughterboard PCB | Kyle D. Gilsdorf |
 | 2026-07-24 | (pending) | Added a **Module Wiring & Power Map** section (before Revision History): an ASCII connector map of what docks on which J4/J5 pins, a power-routing table + Rail A/B/C flow diagram answering where power comes from (core-board DC input → on-board regulators for FPGA/SDRAM #1; VIN pins 63–64 → carrier 3V3 buck for the modules; CP2102 self-powered over USB), the hard-rules callouts (no module power from FPGA pins, don't load the 3V3 end-rail, CP2102 +5V do-not-insert), and a per-module wiring summary table | Kyle D. Gilsdorf |
 | 2026-07-24 | (pending) | Added a to-scale carrier-board layout drawing (`doc/carrier_board_layout.svg`, SVG) — top view with CN1/CN2 mating J4/J5, every module socket placed at its true header pin range, power rails, and the VIN→3V3 buck + distribution bus — and embedded it in the **Carrier Board** section. Geometry is to scale (67.1 × 84.1 mm, 2.54 mm pitch); power routing, mounting holes, and module-body depths are indicative pending fab | Kyle D. Gilsdorf |
+| 2026-07-24 | (pending) | Added a top-level **`fpga_top` block diagram** (`doc/fpga_top_diagram.svg` + rasterized `.png`) generated from the RTL — quad-core `mips32_1x4` (i_/d_ AHB-Lite), boot ROM, SDRAM #1 sequencer + `sdram_256m16_controller`, AHB→APB bridge, and the `apb_peripherals` cluster (slots 0/2/3/6/7) fanning out to the external devices, with `sys_pll` clock domains (20 MHz / 50 MHz CDC) color-coded — and embedded the PNG at the top of the README | Kyle D. Gilsdorf |
