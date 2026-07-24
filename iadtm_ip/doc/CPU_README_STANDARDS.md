@@ -14,7 +14,7 @@ Special rule for software toolchain documentation:
 	- `iadtm_ip/units/cpu/mips32_1/README.md`
 	- `iadtm_ip/units/cpu/mips32_1x2/README.md`
 	- `iadtm_ip/units/cpu/mos_6502/README.md`
-	- `iadtm_ip/units/cpu/z80/README.md`
+	- `iadtm_ip/units/cpu/zil_z80/README.md`
 
 - Submodule CPU README files (for example `.../instruction_memory/README.md`, `.../coprocessor_0/README.md`, `.../sw/README.md`) must not duplicate install/availability sections.
 

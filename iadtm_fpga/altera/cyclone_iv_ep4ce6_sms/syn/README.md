@@ -14,7 +14,7 @@ System bring-up target.
   - `../hdl/sms_fpga_top.sv`
   - `../hdl/sms_cpu_map.sv`
 - Reused IP:
-  - Z80 core blocks from `iadtm_ip/units/cpu/z80/hdl`
+  - Z80 core blocks from `iadtm_ip/units/cpu/zil_z80/hdl`
   - VGA timing counters from `iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv`
 
 ## Build Entry

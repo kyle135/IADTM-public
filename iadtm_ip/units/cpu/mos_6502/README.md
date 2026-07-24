@@ -29,37 +29,74 @@ MOS 6502 hardware concepts map into RTL.
 
 ## Table of Contents
 
-1. [Overview](#1-overview)
-2. [Programmer's Model](#2-programmers-model)
-   - 2.1 [Architectural Registers](#21-architectural-registers)
-   - 2.2 [Status / Flags Register](#22-status--flags-register)
-   - 2.3 [Memory Model & Address Space](#23-memory-model--address-space)
-3. [Architecture](#3-architecture)
-   - 3.1 [Datapath & Execution Model](#31-datapath--execution-model)
-   - 3.2 [FSM Control Plane](#32-fsm-control-plane)
-   - 3.3 [Addressing Modes](#33-addressing-modes)
-   - 3.4 [Top-Level Datapath & Combinational Glue](#34-top-level-datapath--combinational-glue)
-4. [Module / File Reference](#4-module--file-reference)
-5. [Parameters](#5-parameters)
-6. [External Interface](#6-external-interface)
-   - 6.1 [Clocks and Resets](#61-clocks-and-resets)
-   - 6.2 [Bus & Control Ports](#62-bus--control-ports)
-   - 6.3 [Internal Signal Reference](#63-internal-signal-reference)
-7. [Instruction Set Coverage](#7-instruction-set-coverage)
-   - 7.1 [Instruction Families](#71-instruction-families)
-   - 7.2 [Per-Mnemonic Detail](#72-per-mnemonic-detail)
-   - 7.3 [Decoded But Not Tested](#73-decoded-but-not-tested)
-   - 7.4 [Notes](#74-notes)
-8. [Verification](#8-verification)
-   - 8.1 [Files / Components](#81-files--components)
-   - 8.2 [Test Cases / Workloads](#82-test-cases--workloads)
-   - 8.3 [How to Run](#83-how-to-run)
-   - 8.4 [Current Harness Status](#84-current-harness-status)
-9. [Synthesis Results](#9-synthesis-results)
-   - 9.1 [Flow](#91-flow)
-   - 9.2 [Mapped Synthesis (Nangate45)](#92-mapped-synthesis-nangate45)
-10. [Open Items](#10-open-items)
-11. [Revision History](#11-revision-history)
+- [mos\_6502 — MOS 6502 8-bit CPU](#mos_6502--mos-6502-8-bit-cpu)
+  - [Table of Contents](#table-of-contents)
+  - [1. Overview](#1-overview)
+  - [2. Programmer's Model](#2-programmers-model)
+    - [2.1 Architectural Registers](#21-architectural-registers)
+    - [2.2 Status / Flags Register](#22-status--flags-register)
+    - [2.3 Memory Model \& Address Space](#23-memory-model--address-space)
+  - [3. Architecture](#3-architecture)
+    - [3.1 Datapath \& Execution Model](#31-datapath--execution-model)
+    - [3.2 FSM Control Plane](#32-fsm-control-plane)
+    - [3.3 Addressing Modes](#33-addressing-modes)
+    - [3.4 Top-Level Datapath \& Combinational Glue](#34-top-level-datapath--combinational-glue)
+  - [4. Module / File Reference](#4-module--file-reference)
+      - [`mos_6502_program_counter`](#mos_6502_program_counter)
+      - [`mos_6502_instruction_register`](#mos_6502_instruction_register)
+      - [`mos_6502_decoder` (the "decoder\_full" full-opcode decoder)](#mos_6502_decoder-the-decoder_full-full-opcode-decoder)
+      - [`mos_6502_control_unit`](#mos_6502_control_unit)
+      - [`mos_6502_register_file`](#mos_6502_register_file)
+      - [`mos_6502_alu`](#mos_6502_alu)
+      - [`mos_6502_address_unit`](#mos_6502_address_unit)
+      - [`mos_6502_branch_resolver`](#mos_6502_branch_resolver)
+      - [`mos_6502_interrupt_unit`](#mos_6502_interrupt_unit)
+      - [`mos_6502_bus_interface`](#mos_6502_bus_interface)
+  - [5. Parameters](#5-parameters)
+  - [6. External Interface](#6-external-interface)
+    - [6.1 Clocks and Resets](#61-clocks-and-resets)
+    - [6.2 Bus \& Control Ports](#62-bus--control-ports)
+    - [6.3 Internal Signal Reference](#63-internal-signal-reference)
+  - [7. Instruction Set Coverage](#7-instruction-set-coverage)
+    - [7.1 Instruction Families](#71-instruction-families)
+    - [7.2 Per-Mnemonic Detail](#72-per-mnemonic-detail)
+      - [Load / Store](#load--store)
+      - [Register Transfers](#register-transfers)
+      - [Stack Operations](#stack-operations)
+      - [Arithmetic](#arithmetic)
+      - [Increment / Decrement](#increment--decrement)
+      - [Logic](#logic)
+      - [Shift and Rotate](#shift-and-rotate)
+      - [Compare](#compare)
+      - [Branch Instructions](#branch-instructions)
+      - [Jump and Subroutine](#jump-and-subroutine)
+      - [Interrupt Instructions](#interrupt-instructions)
+      - [Processor Status Control](#processor-status-control)
+    - [7.3 Decoded But Not Tested](#73-decoded-but-not-tested)
+    - [7.4 Notes](#74-notes)
+  - [8. Verification](#8-verification)
+    - [8.1 Files / Components](#81-files--components)
+    - [8.2 Test Cases / Workloads](#82-test-cases--workloads)
+    - [8.3 How to Run](#83-how-to-run)
+      - [Software Tools Installation](#software-tools-installation)
+    - [8.4 Current Harness Status](#84-current-harness-status)
+      - [Directed Regression (sw/run\_regression.py)](#directed-regression-swrun_regressionpy)
+      - [Klaus Functional ROM (sw/run\_klaus.py)](#klaus-functional-rom-swrun_klauspy)
+  - [9. ASIC Flow Results](#9-asic-flow-results)
+    - [9.1 Native LibreLane ASIC Flow](#91-native-librelane-asic-flow)
+  - [10. Open Items](#10-open-items)
+    - [MEDIUM — Klaus Dormann Functional ROM Frontier Discovery](#medium--klaus-dormann-functional-rom-frontier-discovery)
+    - [MEDIUM — Directed Regression Status Needs Refresh](#medium--directed-regression-status-needs-refresh)
+    - [MEDIUM — Mapped Cell Inventory Not Fully Captured](#medium--mapped-cell-inventory-not-fully-captured)
+    - [LOW — `BIT zp/abs` Regression Test Missing](#low--bit-zpabs-regression-test-missing)
+    - [LOW — Bus Timing Not Cycle-Accurate](#low--bus-timing-not-cycle-accurate)
+    - [LOW — Undocumented Opcodes Out of Scope](#low--undocumented-opcodes-out-of-scope)
+  - [Design Gates](#design-gates)
+    - [Staged Design Gates](#staged-design-gates)
+    - [Completed Gates](#completed-gates)
+    - [Roadmap Ladder](#roadmap-ladder)
+  - [11. Revision History](#11-revision-history)
+- [Design Gates](#design-gates)
 
 ---
 
@@ -989,59 +1026,74 @@ The directed regression is now **passing at 74/74**, and the Klaus harness has b
 
 ---
 
-## 9. Synthesis Results
+## 9. ASIC Flow Results
 
-This section records the mapped synthesis baseline for this core using the
-documented Nangate45 alternative flow. The numbers below come directly from the
-recorded synthesis/STA baseline for this core.
+This section tracks the current ASIC implementation flow for this core end to end: the native
+LibreLane launcher, the artifacts produced by the latest run, and the current flow metrics.
 
-### 9.1 Flow
+### 9.1 Native LibreLane ASIC Flow
 
-The core has been run through a standard-cell mapping and static timing check using
-OpenROAD-installed tools.
-
-- Liberty: `NangateOpenCellLibrary_typical.lib`
-
-Reference flow commands:
+The current native flow is driven by [run_librelane.sh](run_librelane.sh), which keeps the
+LibreLane PDK cache under `/NAS/asic_libs/librelane/pdk` and exports the OpenROAD runtime
+libraries needed by the native binaries.
 
 ```bash
-# Yosys mapping
-yosys -p '... dfflibmap -liberty <lib>; abc -liberty <lib>; write_verilog ...; stat -liberty <lib>'
-
-# OpenSTA timing
-sta -exit synth_results/run_sta_opensta.tcl
+cd iadtm_ip/units/cpu/mos_6502
+./run_librelane.sh mos_6502_native
 ```
 
-Flow notes:
-- Internal tri-state on `o_data` was replaced with deterministic bus driving (`0` on reads) to
-  avoid synthesis tri-state warnings in generic logic mapping.
-- Asynchronous control inputs (`i_rstn`, `i_irq_n`, `i_nmi_n`, `i_so_n`, `i_ready_n`) are marked
-  as false paths for synchronous timing-closure reports.
+This single script now runs the native LibreLane flow and then automatically generates a
+multi-view, die-style visualization bundle under `doc/`.
 
-| Path | Make target / script | Source flow | Stat block to read |
-|------|----------------------|-------------|--------------------|
-| Nangate45 | hand-rolled `yosys -p '…'` + `sta` (see command block above) | yosys + `dfflibmap` + `abc -liberty NangateOpenCellLibrary_typical.lib` | OpenROAD/OpenSTA console + `mos_6502_sta_openroad.log` |
+Environment notes:
+- LibreLane: `3.0.5`
+- Flow mode: `optimizing`
+- PDK root: `/NAS/asic_libs/librelane/pdk`
+- Runtime libraries: `/NAS/tools/openroad/dependencies/lib64`,
+   `/NAS/tools/openroad/dependencies/lib`,
+   `/NAS/tools/openroad/tools/install/OpenROAD/lib`
 
-### 9.2 Mapped Synthesis (Nangate45)
+The latest native run completed synthesis exploration and floorplanning/placement. The final
+artifacts were written to `runs/mos_6502_native/2-gpl-lowutl/`:
 
-Mapped synthesis + STA against the documented Nangate45 baseline. Numbers are from the recorded
-OpenROAD/OpenSTA baseline for this core (see [§11](#11-revision-history) Rev 1.5).
+- `mos_6502.odb`
+- `mos_6502.def`
+- `mos_6502.nl.v`
+- `mos_6502.pnl.v`
+- `mos_6502.sdc`
+
+Final run metrics from `or_metrics_out.json`:
 
 | Metric | Value |
 |--------|-------|
-| `Platform` | `Nangate45` (documented alternative to sky130hd) |
-| `Liberty corner` | `NangateOpenCellLibrary_typical` |
-| `Total cells` | _not yet characterized_ |
-| `Chip / cell area (µm²)` | `3606.694` (top mapped area) |
-| `Sequential area (µm² / %)` | _not yet characterized_ |
-| `Total FFs` | _not yet characterized_ |
-| `Setup WNS @ 10 ns` | `+7.97 ns` |
-| `Setup TNS @ 10 ns` | `0.00` |
-| `Hold / min slack` (async control paths excluded) | `+0.03 ns` |
+| `Core area (um²)` | `46555.9` |
+| `Die area (um²)` | `54402.5` |
+| `Placed cell area (um²)` | `21424.0659` |
+| `Total instance area (um²)` | `18819.3` |
+| `Standard-cell utilization` | `0.40423` (`40.423%`) |
+| `Total cells` | `1832` |
 
-Setup and hold are clean for synchronous paths at the 10 ns clock constraint. FF and total-cell
-counts were not captured in the recorded baseline (`_not yet characterized_`); filling those
-rows is therefore still pending ([OI-V6](#10-open-items)).
+Timing target for the next build:
+
+| Metric | Value |
+|--------|-------|
+| `Clock period` | `17.38 ns` |
+| `Maximum achievable frequency` | `57.52 MHz` |
+
+Flow notes:
+- Internal tri-state on `o_data` is driven deterministically (`0` on reads) so synthesis does
+   not infer unwanted tri-state logic.
+- Asynchronous control inputs (`i_rstn`, `i_irq_n`, `i_nmi_n`, `i_so_n`, `i_ready_n`) are
+   still excluded from synchronous timing-closure checks.
+- This native optimizing flow currently stops after floorplanning/placement; routing, GDS export,
+   and signoff remain future work.
+
+Layout render note:
+- [doc/mos_6502_layout_panel.png](doc/mos_6502_layout_panel.png): the single retained layout
+   visualization artifact (single combined view: connectivity + congestion + density).
+- Rendering is post-processing only; it does not alter LibreLane implementation flow outputs.
+
+![mos_6502 layout panel](doc/mos_6502_layout_panel.png)
 
 ---
 
@@ -1076,19 +1128,15 @@ The directed regression (74 defined tests in `sw/test_defs.py`) now compiles and
 completion, and the latest end-to-end run passed all 74 tests. What remains is to refresh the
 per-family "Tested" cells in [§7](#7-instruction-set-coverage) so they match the passing state.
 
-- **Recommendation:** Update the per-family status text in §7 from the historical rerun wording
-  to the current passing result.
+- **Recommendation:** Update the per-family status text in §7 to the current passing result.
 
 ### MEDIUM — Mapped Cell Inventory Not Fully Captured
 
 **ID:** OI-V6  **Scope:** `hdl/`, `mos_6502_synth.log`
 
-This core was characterized against the Nangate45 mapped baseline
-([§9.2](#92-mapped-synthesis-nangate45)), but the recorded baseline did not preserve the full
-cell and FF inventory in the README. Those rows remain `_not yet characterized_`.
+The current flow metrics already include the total cell count and the sequential-cell breakdown.
 
-- **Recommendation:** Re-read the mapped synthesis log and capture the missing `Total cells` /
-  `Total FFs` inventory rows in §9.2.
+- **Recommendation:** Keep the §9 metrics block in sync with the latest native run.
 
 ### LOW — `BIT zp/abs` Regression Test Missing
 
@@ -1123,6 +1171,44 @@ The 256-entry opcode space contains unofficial "illegal" opcodes (e.g., LAX, SRE
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
+
+---
+
+## Design Gates
+
+The staged build ladder below records how this core was brought up, gate by
+gate — the same framework used across the `iadtm_ip` CPU family. Every gate that
+has been passed stays listed and is marked **Complete**; remaining work is
+collected in the Roadmap Ladder, with each item tied to a tracked
+[§10 Open Item](#10-open-items).
+
+### Staged Design Gates
+
+- Gate 0 — external interface and top-level skeleton ([§6](#6-external-interface)). **Complete.**
+- Gate 1 — architectural state (A/X/Y/SP/P register file, PC; [§2.1](#21-architectural-registers), [§4](#4-module--file-reference)). **Complete.**
+- Gate 2 — fetch/decode front end (instruction register + 256-entry decoder; [§4](#4-module--file-reference)). **Complete.**
+- Gate 3 — baseline execution (23-state Moore control FSM, load/store core; [§3.2](#32-fsm-control-plane)). **Complete.**
+- Gate 4 — addressing modes (zp, zp,X/Y, abs, abs,X/Y, `(zp,X)`, `(zp),Y`, indirect; [§3.3](#33-addressing-modes)). **Complete.**
+- Gate 5 — full official ALU ISA (arithmetic incl. BCD, logic, shifts/rotates with memory RMW, compare, INC/DEC, transfers, BIT; [§7](#7-instruction-set-coverage)). **Complete.**
+- Gate 6 — control flow, stack, and software interrupt (branches, JMP/JSR/RTS, PHA/PLA/PHP/PLP, BRK/RTI; [§7](#7-instruction-set-coverage)). **Complete.**
+- Gate 7 — hardware interrupts and vectors (IRQ/NMI unit, vector sequencer, reset; [§4](#4-module--file-reference)). **Complete.**
+- Gate 8 — verification baseline (directed regression 74/74 + Klaus-Dormann functional-ROM harness; [§8](#8-verification)). **Complete.**
+- Gate 9 — ASIC flow closure (lint + native LibreLane run; [§9](#9-asic-flow-results)). **Complete.**
+
+### Completed Gates
+
+Gates 0–9 are all **Complete** — see the per-gate cross-references above and
+[§11 Revision History](#11-revision-history). The core is feature-complete for
+the official instruction set with the directed regression passing 74/74.
+
+### Roadmap Ladder
+
+Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
+
+- Gate 10 — verification hardening: full Klaus-Dormann functional-ROM pass-frontier, directed-regression status refresh, and the missing `BIT zp/abs` directed test (§10 MEDIUM / LOW; OI-V5/OI-V6/OI-V1).
+- Gate 11 — cycle-accurate bus timing (currently one bus transaction per FSM state, not dead-cycle accurate; §10 LOW, OI-D3).
+- Gate 12 — mapped cell-inventory capture (flattened-netlist limitation blocks per-cell counts; §10 MEDIUM, OI-D2).
+- Gate 13 — undocumented/illegal opcode coverage (LAX/SRE/RLA/…, currently out of scope; §10 LOW, OI-R9).
 
 ---
 

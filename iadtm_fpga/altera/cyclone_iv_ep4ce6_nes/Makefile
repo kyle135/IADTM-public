@@ -17,7 +17,7 @@ QUARTUS     ?= $(QUARTUS_BIN)
 verilator_pkg_first = $(filter %_pkg.sv,$(1)) $(filter-out %_pkg.sv,$(1))
 
 FPGA_VERILATOR_SRCS := $(shell find \
-	$(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6/hdl \
+	$(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6_nes/hdl \
 	$(IADTM_IP_DIRECTORY)/units/ahb \
 	$(IADTM_IP_DIRECTORY)/units/apb \
 	$(IADTM_IP_DIRECTORY)/units/axim \
@@ -27,7 +27,7 @@ FPGA_VERILATOR_SRCS := $(shell find \
 	$(IADTM_IP_DIRECTORY)/units/math \
 	$(IADTM_IP_DIRECTORY)/units/peripheral \
 	-type f -path '*/hdl/*.sv' | sort; \
-	echo $(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6/hvl/fpga_top_tb.sv)
+	echo $(IADTM_FPGA_DIRECTORY)/altera/cyclone_iv_ep4ce6_nes/hvl/fpga_top_tb.sv)
 FPGA_VERILATOR_HDL_SRCS := $(filter-out %/hvl/%,$(FPGA_VERILATOR_SRCS))
 FPGA_VERILATOR_HVL_SRCS := $(filter %/hvl/%,$(FPGA_VERILATOR_SRCS))
 

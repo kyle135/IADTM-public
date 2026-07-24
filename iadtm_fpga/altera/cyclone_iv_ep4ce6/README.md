@@ -128,7 +128,7 @@ The local flow forces Verilator-generated C++ compilation through clang/C++20 fo
 From this directory:
 
 ```bash
-cd /NAS/users/kgilsdorf/IADTM/iadtm_fpga/altera/cyclone_iv_ep4ce6
+cd /mnt/c/NAS/users/Kyle.Gilsdorf/IADTM/iadtm_fpga/altera/cyclone_iv_ep4ce6
 ```
 
 ### 1) Run simulation smoke test (recommended first)

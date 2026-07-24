@@ -91,6 +91,7 @@ tracked as open items.
   - 9.2 [Mapped Synthesis (sky130hd)](#92-mapped-synthesis-sky130hd)
 10. [Open Items](#10-open-items)
 11. [Revision History](#11-revision-history)
+- [Design Gates](#design-gates)
 
 ---
 
@@ -1270,6 +1271,44 @@ pre-route estimates only.
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
+
+---
+
+## Design Gates
+
+The staged build ladder below records how this core was brought up, gate by
+gate — the same framework used across the `iadtm_ip` CPU family. Every gate that
+has been passed stays listed and is marked **Complete**; remaining work is
+collected in the Roadmap Ladder, with each item tied to a tracked
+[§10 Open Item](#10-open-items).
+
+### Staged Design Gates
+
+- Gate 0 — external interface (dual AHB-Lite instruction/data masters) and top-level skeleton ([§6](#6-external-interface)). **Complete.**
+- Gate 1 — architectural state (32× GPR register file, PC, HI/LO; [§2.1](#21-architectural-registers)). **Complete.**
+- Gate 2 — 5-stage pipeline datapath (IF/ID/RD/EX/WB; [§3.1](#31-pipeline--datapath)). **Complete.**
+- Gate 3 — hazards, forwarding, and delay-slot control (EX→RD forwarding, load-use interlock; [§3.2](#32-hazards--control), [§3.3](#33-branch-and-jump-delay-slot)). **Complete.**
+- Gate 4 — integer ALU ISA (arith/logic/shift/compare, MUL/DIV, MADD/MADDU/MSUB/MSUBU; [§7.1](#71-instruction-families)). **Complete.**
+- Gate 5 — control transfer (jumps + all conditional branches incl. REGIMM; [§7.1](#71-instruction-families)). **Complete.**
+- Gate 6 — load/store memory operations ([§7.1](#71-instruction-families)). **Complete.**
+- Gate 7 — CP0 system control (MIPS32r2 `{rd,sel}` addressing, EBase[CPUNum] for SMP; [§3.4](#34-coprocessor-interface)). **Complete.**
+- Gate 8 — CP1 floating-point unit (SP arithmetic, FCSR/FIR, CFC1/CTC1, MFHC1/MTHC1; [§3.4](#34-coprocessor-interface)). **Complete.**
+- Gate 9 — MMU (16-entry fully-associative TLB, kseg0/kseg1, TLBWI/TLBWR/TLBR/TLBP; [§3.5](#35-memory-management-unit)). **Complete.**
+- Gate 10 — exception/interrupt model (sync exceptions, MIPS32r2 vector dispatch, ERET, external INT, TLB miss/invalid/mod, OV, trap class, FPE, RI; [§1](#1-overview)). **Complete.**
+- Gate 11 — verification baseline (UVM regression 1151/1151, opcode sweep 277/277, directed exceptions 12/12; [§8](#8-verification)). **Complete.**
+- Gate 12 — synthesis closure (ORFS sky130hd mapped synthesis + STA; [§9](#9-synthesis-results)). **Complete.**
+
+### Completed Gates
+
+Gates 0–12 are all **Complete** — see the per-gate cross-references above and
+[§11 Revision History](#11-revision-history). No high-severity open items remain.
+
+### Roadmap Ladder
+
+Remaining work, each item mapped to a tracked [§10 Open Item](#10-open-items):
+
+- Gate 13 — retire-accurate writeback scoreboard alignment (replace the content-match + startup-fallback heuristic; OI-V5).
+- Gate 14 — vendor place-and-route timing characterization (FPGA/ASIC post-route; the current numbers are pre-route estimates; OI-D4).
 
 ---
 

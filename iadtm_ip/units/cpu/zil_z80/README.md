@@ -60,6 +60,7 @@ timing (per-state timing, WAIT insertion, RFSH strobes), and bus arbitration pro
    - 9.3 [Die Layout Visualization (Place & Route)](#93-die-layout-visualization-place--route)
 10. [Open Items](#10-open-items)
 11. [Revision History](#11-revision-history)
+- [Design Gates](#design-gates)
 
 ---
 
@@ -697,7 +698,7 @@ sudo apt-get install -y make python3 iverilog sdcc
 Software build scripts for this CPU are in `sw/`:
 
 ```bash
-cd iadtm_ip/units/cpu/z80/sw
+cd iadtm_ip/units/cpu/zil_z80/sw
 make toolcheck
 make all
 ```
@@ -714,7 +715,7 @@ makebin --help
 ```
 
 ```bash
-cd iadtm_ip/units/cpu/z80
+cd iadtm_ip/units/cpu/zil_z80
 make iverilog_all     # Icarus Verilog directed HVL regression
 make sw_all           # build C software images
 make sw_ci_gate       # software CI gate (cb_rotates_shifts, alu_16bit, ld_nn_hl_roundtrip)
@@ -727,7 +728,7 @@ the testbench against all configured software programs: `main`, `branch_load_sto
 `branch_flags`, `branch_corner_cases`, `alu_16bit`, `stack_ops`, `cb_rotates_shifts`,
 `cb_bit_ops`, `subroutines`.
 
-Build targets in detail (from `iadtm_ip/units/cpu/z80`):
+Build targets in detail (from `iadtm_ip/units/cpu/zil_z80`):
 
 ```bash
 make sw_all           # build software images (or: make -C sw all)
@@ -767,7 +768,7 @@ plus OpenSTA ideal-clock static timing analysis, using the ORFS sky130hd platfor
 on **2026-06-15** with ORFS tools rooted at `/NAS/tools/openroad`; liberty file
 `sky130_fd_sc_hd__tt_025C_1v80.lib` (corner `tt_025C_1v80`).
 
-From `iadtm_ip/units/cpu/z80`:
+From `iadtm_ip/units/cpu/zil_z80`:
 
 ```bash
 ORFS_ROOT=/NAS/tools/openroad
@@ -843,106 +844,17 @@ multi-register architectural state.
 
 ### 9.3 Die Layout Visualization (Place & Route)
 
-**Z80 Die Layout (sky130hd, 150µm × 150µm core view at ~1000x magnification):**
+This section now uses a generated image from the physical DEF rather than an ASCII diagram.
 
-```
-   0µm                           75µm                          150µm
-    │                              │                              │
-  0 ├──────────────────────────────────────────────────────────┬──┤
-    │ ╔════════════════════════════════════════════════════════╗  │
-    │ ║  V D D   V D D   V D D   V D D   V D D   V D D   V D D  ║  │
-    │ ╠════════════════════════════════════════════════════════╣  │
- 50 │ ║ ▓▓▓  REGISTER FILE & FLIP-FLOP ARRAYS (3,480 µm²)  ▓▓▓ ║  │
-    │ ║ ▓▓▓  - 8 × 8-bit general-purpose registers        ▓▓▓ ║  │
-    │ ║ ▓▓▓  - 2 × 16-bit index registers (IX, IY)       ▓▓▓ ║  │
-    │ ║ ▓▓▓  - Special-purpose registers (PC, SP, I, R) ▓▓▓ ║  │
-    │ ║ ▓▓▓  - FSM state storage (12 states)            ▓▓▓ ║  │
-    │ ║ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓ ║  │
-100 │ ║ ▄▄▄  CONTROL UNIT & FSM LOGIC (3,200 µm²)  ▄▄▄  ║  │
-    │ ║ ▄▄▄  - Instruction decoder circuits        ▄▄▄  ║  │
-    │ ║ ▄▄▄  - 12-state FSM combinational logic    ▄▄▄  ║  │
-    │ ║ ▄▄▄  - Bus control signal generation      ▄▄▄  ║  │
-    │ ║ ▄▄▄  - Interrupt priority logic           ▄▄▄  ║  │
-    │ ║ ╭───────────┬──────────────────────────────╮  ║  │
-    │ ║ │ ░░░ ALU  │  Data Multiplexers ░░░      │  ║  │
-    │ ║ │ ░░░ (1.4 µm²)              ░░░      │  ║  │
-    │ ║ │ ░░░ 8-bit Shifter         ░░░      │  ║  │
-    │ ║ │ ░░░ Rotate/Bit Logic      ░░░      │  ║  │
-    │ ║ ╰───────────┴──────────────────────────────╯  ║  │
-150 │ ║ ╭─────────────────────────────────────────────╮  ║  │
-    │ ║ │ ███ BUS INTERFACE & I/O (1,000 µm²) ███    │  ║  │
-    │ ║ │ ███ - 46 I/O Pad Ring (perimeter)   ███    │  ║  │
-    │ ║ │ ███ - Address/Data multiplexers    ███    │  ║  │
-    │ ║ │ ███ - Control strobe drivers       ███    │  ║  │
-    │ ║ │ ███ - Signal conditioning          ███    │  ║  │
-    │ ║ ╰─────────────────────────────────────────────╯  ║  │
-    │ ║  Routing channels (green lines - metal layers)   ║  │
-    │ ╠════════════════════════════════════════════════════╣  │
-    │ ║  G N D   G N D   G N D   G N D   G N D   G N D    ║  │
-    │ ╚════════════════════════════════════════════════════╝  │
-    └──────────────────────────────────────────────────────┬──┘
-      └─────────────────────────────────────────────────────┘
-        Pad Ring: 5µm margins + Power distribution mesh
-```
+- Launcher: [run_librelane.sh](run_librelane.sh)
+- Renderer: [tools/render_layout_from_def.py](tools/render_layout_from_def.py)
+- Output image: [doc/z80_layout_panel.png](doc/z80_layout_panel.png)
 
-**Color Legend & Component Functions:**
-- **▓▓▓ REGISTER FILE** (Blue) — Storage elements; 608 bits of flip-flops forming CPU architectural state
-- **▄▄▄ CONTROL UNIT** (Yellow) — Combinational logic; FSM decoder and bus control generation
-- **░░░ ALU & DATA PATH** (Cyan) — Arithmetic/logic operations, shifter, multiplexers
-- **███ BUS INTERFACE** (Pink) — I/O pad drivers, signal conditioning, arbitration
-- **═══ POWER RAILS** (Red/Black) — VDD/GND distribution around die perimeter
-- **─── ROUTING** (Green) — Metal interconnect layers (M1–M5 in sky130hd)
+The launcher attempts native LibreLane first and falls back to the existing local ORFS/OpenROAD
+P&R flow if the local LibreLane build cannot parse this RTL in the current environment; in both
+cases, the renderer consumes DEF output and generates the same final PNG.
 
-**Area Breakdown (9,096 µm² total):**
-
-| Component | Area (µm²) | % | Visual | Category |
-|-----------|-----------|-----|--------|----------|
-| Sequential Storage | 3,479.59 | 38.25% | ▓▓▓ | Flip-flops |
-| Control Unit & FSM | 3,200 | 35.2% | ▄▄▄ | Combinational |
-| ALU & Data Path | 1,416 | 15.6% | ░░░ | Combinational |
-| Bus Interface | 1,000 | 11.0% | ███ | Combinational |
-
-**Physical Metrics:**
-- **Die size**: 150µm × 150µm (22,500 µm²)
-- **Core area**: 140µm × 140µm (19,600 µm²)
-- **Utilization**: 46.4% (9,096 µm² / 19,600 µm² core)
-- **Pin count**: 46 I/O (routed around perimeter pad ring)
-- **Metal layers**: 5 (M1–M5)
-- **Via density**: High (dense routing in combinational regions)
-
-**Performance Characteristics:**
-- **Fmax**: 292.41 MHz (sky130hd, ideal clock)
-- **Setup WNS**: +6.58 ns @ 10 ns period
-- **Hold WNS**: +0.44 ns
-- **Critical path**: 3.42 ns (control logic → register file write path)
-
-**Key Observations:**
-1. Register file dominates vertical center (storage-heavy architecture)
-2. Control unit & FSM spread horizontally below registers (large decoder)
-3. ALU/data path compact in corners (limited arithmetic per instruction)
-4. I/O pads frame entire die (classic periphery pad ring layout)
-5. Routing mostly in horizontal/vertical channels between logic blocks
-
----
-
-**Area Breakdown (9,096.224 µm² total):**
-
-| Component | Area (µm²) | % | Category |
-|-----------|-----------|-----|----------|
-| Sequential (Registers + FSM state) | 3,479.59 | 38.25% | Flip-flops |
-| Combinational (Logic + routing) | 5,616.64 | 61.75% | Gates + wiring |
-| Control Unit (FSM, decoder) | 3,200 | 35.2% | Combinational |
-| Register File | 3,480 | 38.3% | Sequential |
-| ALU & Data Path | 1,416 | 15.6% | Combinational |
-| Bus Interface | 1,000 | 11.0% | Combinational |
-
-**Performance Summary:**
-- **Die dimensions**: 150µm × 150µm (22,500 µm²); Core 140µm × 140µm (19,600 µm²)
-- **Cell area**: 9,096 µm² (46.4% of core utilization)
-- **Pin count**: 46 I/O (16-bit address, 8-bit data, control signals)
-- **Max frequency**: 292.41 MHz (sky130hd, ideal clock)
-- **Setup slack**: +6.58 ns @ 10 ns clock period
-- **Hold slack**: +0.44 ns
+![z80 layout panel](doc/z80_layout_panel.png)
 
 ---
 
@@ -952,6 +864,53 @@ All known gaps are tracked here. Items are removed when closed and recorded in
 [§11 Revision History](#11-revision-history).
 
 _Currently all tracked issues are resolved. See [§11 Revision History](#11-revision-history) for details._
+
+
+References:
+- https://goliath32.com/blog/z80.html
+- https://github.com/sbelectronics/nostos?tab=readme-ov-file
+- 
+
+---
+
+## Design Gates
+
+The staged build ladder below records how this core was brought up, gate by
+gate — the same framework used across the `iadtm_ip` CPU family. Every gate that
+has been passed stays listed and is marked **Complete**; remaining refinements
+are collected in the Roadmap Ladder and cross-referenced to
+[§10 Open Items](#10-open-items).
+
+### Staged Design Gates
+
+- Gate 0 — external interface and top-level skeleton ([§6](#6-external-interface)). **Complete.**
+- Gate 1 — architectural state (register file + interrupt state; [§2.1](#21-architectural-registers)). **Complete.**
+- Gate 2 — fetch/decode front end (base + CB/DD/FD/ED prefix decode; [§4](#4-module--file-reference)). **Complete.**
+- Gate 3 — baseline execution (multi-cycle control FSM, base 8-bit load/store/ALU; [§3](#3-architecture)). **Complete.**
+- Gate 4 — 16-bit arithmetic, stack/subroutine, and jumps/branches ([§7.1](#71-instruction-families)). **Complete.**
+- Gate 5 — CB-prefix rotate/shift/bit family ([§7.1](#71-instruction-families)). **Complete.**
+- Gate 6 — DD/FD-prefix IX/IY register and `(IX+d)`/`(IY+d)` indexed families ([§7.1](#71-instruction-families)). **Complete.**
+- Gate 7 — ED-prefix extended family (NEG, special loads, 16-bit ADC/SBC, block moves, I/O, IM) ([§7.1](#71-instruction-families)). **Complete.**
+- Gate 8 — interrupt/exception model (EI/DI/RETI/RETN, INT/NMI dispatch, IFF1/IFF2; [§3.3](#33-t-state-bus-timing)). **Complete.**
+- Gate 9 — cycle-accurate T-state bus timing (per-state T-counts, WAIT insertion, RFSH; [§3.3](#33-t-state-bus-timing)). **Complete.**
+- Gate 10 — bus arbitration (BUSRQ/BUSAK DMA hand-off; rev 0.6). **Complete.**
+- Gate 11 — verification baseline (20/20 directed HVL + software-image regression; [§8](#8-verification)). **Complete.**
+- Gate 12 — synthesis closure (sky130hd mapped synthesis + OpenSTA + die layout; [§9](#9-synthesis-results)). **Complete.**
+
+### Completed Gates
+
+Gates 0–12 are all **Complete** — see the per-gate cross-references above and
+[§11 Revision History](#11-revision-history). §10 Open Items currently tracks no
+outstanding defects.
+
+### Roadmap Ladder
+
+Remaining refinements (enhancements beyond the passing baseline, not tracked
+defects):
+
+- Gate 13 — shadow-register set (`EXX` and `EX AF,AF'` currently decode but do not swap; [§7.4](#74-notes)).
+- Gate 14 — full IM2 vector-table dispatch and cycle-accurate IORQ+M1 interrupt-acknowledge (IM0/IM2 currently simplified to `$0038`; [§7.2](#72-per-mnemonic-detail)).
+- Gate 15 — RFSH driving `{8'h00, R}` during T3–T4 (the `i_r` port infrastructure already exists; [§3.3](#33-t-state-bus-timing)).
 
 ---
 

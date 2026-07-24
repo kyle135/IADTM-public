@@ -252,6 +252,41 @@ make help
 
 ---
 
+## Design Gates
+
+The staged build ladder below records how this quad-core complex is brought up,
+gate by gate — the same framework used across the `iadtm_ip` CPU family. The
+per-core ISA is inherited from the fully-verified [`mips32_1`](../mips32_1/README.md)
+core; the gates here track *integration* work. Every passed gate stays listed and
+is marked **Complete**; pending gates and the enhancements from
+[Future Work](#future-enhancements) form the Roadmap Ladder.
+
+### Staged Design Gates
+
+- Gate 0 — complex top-level and external interface (per-core AHB masters, EP4CGX150 integration ports; [Integration & Usage](#integration--usage)). **Complete.**
+- Gate 1 — multi-core aggregation (4× `mips32_1` cores + 4→1 AHB arbiter; [Architecture](#architecture)). **Complete.**
+- Gate 2 — per-core instruction-cache subsystem (4 KB I-cache, 8-cycle line fill; [Performance Characteristics](#performance-characteristics)). **Complete.**
+- Gate 3 — reset / boot sequence bring-up ([Boot Sequence](#boot-sequence)). **Complete** (structural).
+- Gate 4 — verification baseline (`make sim` is currently a placeholder; [Build & Simulation](#build--simulation)). **Pending**.
+- Gate 5 — synthesis and place-and-route closure (`make orfs_synth` / `make orfs_layout` are placeholders). **Pending**.
+- Gate 6 — FPGA bring-up on EP4CGX150 (in progress). **Pending**.
+
+### Completed Gates
+
+- Gate 0 — complex top-level and external interface. **Complete.**
+- Gate 1 — multi-core aggregation (4→1 arbiter). **Complete.**
+- Gate 2 — per-core 4 KB instruction caches. **Complete.**
+- Gate 3 — reset / boot sequence (structural). **Complete.**
+
+### Roadmap Ladder
+
+- Gate 4 — verification baseline (replace the placeholder `make sim` with a real regression).
+- Gate 5 — synthesis + P&R closure (mapped stat, area, timing).
+- Gate 6 — EP4CGX150 FPGA bring-up.
+- Enhancement gates (see [Future Work](#future-enhancements)): round-robin/weighted arbiter, per-core L1 D-cache, shared L2, cache coherency, async-reset support, per-core interrupt controller, performance counters, and a JTAG debug interface.
+
+---
+
 ## Revision History
 
 | Date | Change | Engineer |

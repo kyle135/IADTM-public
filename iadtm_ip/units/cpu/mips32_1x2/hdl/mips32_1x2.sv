@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 //============================================================================
 // Module:  mips32_1x2
-// Description: N-core MIPS32 CPU Complex (parameterized by NUM_CORES; default=4).
+// Description: N-core MIPS32 CPU Complex (parameterized by NUM_CORES; default=2).
 //
 // Architecture:
 //   - NUM_CORES × mips32_1 cores, each with an AHB instruction port and data port

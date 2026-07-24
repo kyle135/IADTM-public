@@ -124,7 +124,7 @@ make QUARTUS=/path/to/quartus/bin bit
 ### Existing IP we can use now
 
 - CPU:
-	- `iadtm_ip/units/cpu/z80/hdl/z80.sv`
+	- `iadtm_ip/units/cpu/zil_z80/hdl/z80.sv`
 - Memory primitives:
 	- `iadtm_ip/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv`
 	- `iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv`
