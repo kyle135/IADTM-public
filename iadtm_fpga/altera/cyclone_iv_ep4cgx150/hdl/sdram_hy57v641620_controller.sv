@@ -40,7 +40,7 @@
 //          so they land on the same edge as the registered address).
 //        - o_sd_clk is the inverted controller clock (180 deg), giving the SDRAM
 //          half a period of command/data setup relative to the FPGA launch edge.
-//          Fine for the board's 25 MHz controller clock; for a faster clock,
+//          Fine for the board's 20 MHz controller clock; for a faster clock,
 //          forward a PLL phase-shifted clock or a DDIO primitive instead and
 //          constrain it in the .sdc.
 //
@@ -48,7 +48,7 @@
 //        - Init, periodic refresh, single-halfword R/W with auto-precharge and
 //          byte masking: complete. Drops into fpga_top's SDRAM arbiter directly.
 //        - RD_CAP_CYC (extra read-capture delay over CAS latency) is set for the
-//          25 MHz / inverted-clock case; re-tune on the bench / in sim if the
+//          20 MHz / inverted-clock case; re-tune on the bench / in sim if the
 //          controller clock or the clock-forwarding scheme changes.
 //
 //      Still TODO:
@@ -62,7 +62,7 @@ module sdram_hy57v641620_controller #(
     //---------------------------------//------------------------------------------------
     // Parameter                       // Description
     //---------------------------------//------------------------------------------------
-    parameter int unsigned CLK_HZ     = 25_000_000, // controller clock [Hz], integer MHz
+    parameter int unsigned CLK_HZ     = 20_000_000, // controller clock [Hz], integer MHz
     parameter int unsigned BANK_BITS  = 2,          // BS width        (4 banks)
     parameter int unsigned ROW_BITS   = 12,         // row address     (A0-A11)
     parameter int unsigned COL_BITS   = 8,          // column address  (A0-A7)

@@ -258,6 +258,7 @@ module apb_peripherals
     ) u_apb_sdram (
         .i_pclk             ( i_clk           ),
         .i_presetn          ( i_rstn          ),
+        .i_sdclk            ( i_clk           ), // SD_ASYNC=0: controller shares i_clk (single-clock)
         .i_paddr            ( i_apb_paddr[7:0] ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),

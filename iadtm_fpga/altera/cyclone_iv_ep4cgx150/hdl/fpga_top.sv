@@ -11,28 +11,55 @@
 //  Description:
 //      Top-level wrapper for the quad-core MIPS32 (4× mips32_1x4) SoC on the EP4CGX150 GX
 //      core board with the custom I/O daughterboard. Multi-core variant with per-core
-//      4KB I-caches and shared AHB arbiters. All cores share 256 Mbit SDRAM, 12-bit VGA,
-//      dual PS/2 (keyboard + mouse), and SPI-NOR (BIOS) + microSD (disk) memory tier.
+//      4KB I-caches and shared AHB arbiters. All cores share dual SDR SDRAM (core board
+//      + J4 daughterboard), 12-bit VGA, a UART (CP2102 USB-TTL module), and SPI-NOR (BIOS)
+//      + microSD (disk) memory tier.
 //
-//      Memory hierarchy:
-//        Block RAM (M9K) - boot ROM @ 0x1FC0_0000, caches/scratch (fastest).
-//        SDR SDRAM       - 256 Mbit (16M x 16) on the CORE board, main memory.
-//        SPI-NOR flash   - BIOS, on the I/O board (QSPI-capable).
-//        microSD         - "disk", on the I/O board (4-bit SD mode).
+//      Physical memory map (MIPS: kseg0 cached @ 0x8000_0000, kseg1 uncached @ 0xA000_0000):
+//          0x0000_0000 .. 0x01FF_FFFF   SDRAM #1  (32 MB, core board bank 6)  main memory
+//          0x1000_0000 .. 0x1000_01FF   APB peripheral window (8 x 64 B slots; see below)
+//          0x1FC0_0000 .. 0x1FC0_3FFF   boot ROM  (16 KB, M9K)  reset vector; stage-0 loader
 //
-//      Peripheral window map (64-byte slots, on the d_ port, HADDR[31:16]==0x1000):
+//      Memory / storage tiers:
+//        Block RAM (M9K) - boot ROM @ 0x1FC0_0000 + per-core 4KB I-caches (fastest).
+//        SDR SDRAM #1    - 256 Mbit (16M x 16), core board bank 6; CPU main memory (arbiter).
+//        SDR SDRAM #2    - Sipeed Tang PMOD 64 MB dual-particle (2x 256Mbit x16, 143 MHz),
+//                          J4; APB register window at slot 6. TANG SDRAM V1.1 = dual 256Mbit x16 dies,
+//                          single CS0, no CKE (tied on-module); 13 row/9 col/2 bank + a
+//                          die-select bit = 64 MB. sdram_512m16_controller (COL=10, A9=die-select)
+//                          drives the full 64 MB (ported from LicheeTang25k_SDRAM). The
+//                          controller runs on the 50 MHz PLL tap (sys_pll c1) via a CDC in
+//                          apb_sdram; the APB register file stays at 20 MHz.
+//        microSD "disk"  - Digilent Pmod MicroSD (J4); apb_sdcard 4-bit SDIO at slot 7.
+//        SPI-NOR flash   - Digilent Pmod SF3 (32 MB / 256 Mbit QSPI), J5/CONN B; firmware
+//                          store (stage-1 loader + Linux kernel/DTB), read via apb_spi_nor
+//                          = apb_spi master at slot 3 (single-bit SPI mode; SC=8/SA=32/SD=32).
+//
+//      Boot flow (first-stage bootloader model):
+//        1. Reset -> 0xBFC0_0000 (kseg1). Fetch from the boot ROM (stage-0, in block RAM,
+//           loaded from EPCS with the FPGA bitstream).
+//        2. Stage-0 (first-stage bootloader): bring up console, then copy the Linux kernel
+//           (+ optional stage-1 loader) from SPI-NOR (SF3) via apb_spi_nor into SDRAM #1.
+//        3. Jump to the image in SDRAM #1 (kseg0 @ 0x8000_0000, cached).
+//        4. Linux enables MMU/TLB and mounts the ext4 rootfs on the microSD (apb_sdcard).
+//        NOTE: apb_spi_nor is implemented at slot 3 (apb_peripherals) -- an APB SPI master
+//        (apb_spi) driving the Pmod SF3 NOR in single-bit SPI mode.
+//
+//      APB peripheral window (64-byte slots, d_ port, HADDR[31:16]==0x1000, PADDR[8:6]=slot):
 //          0x1000_0000 .. 0x1000_003F   apb_vga (12-bit RGB)   (slot 0)
-//          0x1000_0040 .. 0x1000_007F   apb_ps2 keyboard       (slot 1)
-//          0x1000_0080 .. 0x1000_00BF   apb_uart               (slot 2)
-//          0x1000_00C0 .. 0x1000_00FF   apb_i2c bus 0          (slot 3)
-//          0x1000_0100 .. 0x1000_013F   apb_i2c bus 1          (slot 4)
-//          0x1000_0140 .. 0x1000_017F   apb_ps2 mouse          (slot 5)  >>NEW<<
-//          0x1000_0180 .. 0x1000_01BF   apb_spi_nor (BIOS)     (slot 6)  >>NEW<<
-//          0x1000_01C0 .. 0x1000_01FF   apb_sdcard (disk)      (slot 7)  >>NEW<<
+//          0x1000_0040 .. 0x1000_007F   -- reserved --         (slot 1)
+//          0x1000_0080 .. 0x1000_00BF   apb_uart (CP2102 USB-TTL) (slot 2)
+//          0x1000_00C0 .. 0x1000_00FF   apb_spi_nor (SF3 NOR)  (slot 3)
+//          0x1000_0100 .. 0x1000_013F   -- reserved --         (slot 4)
+//          0x1000_0140 .. 0x1000_017F   -- reserved --         (slot 5)
+//          0x1000_0180 .. 0x1000_01BF   apb_sdram (SDRAM #2)   (slot 6)
+//          0x1000_01C0 .. 0x1000_01FF   apb_sdcard (disk)      (slot 7)
+//        (Slots 1/4/5 are reserved -- they return PSLVERR. apb_spi_nor (SF3 NOR flash)
+//         occupies slot 3.)
 //
 //      Current state:
 //        - Port list and structure FINAL for the board hardware + I/O-board decisions
-//          (12-bit VGA, dual PS/2, SPI-NOR + microSD).
+//          (12-bit VGA, UART via CP2102 USB-TTL module, SPI-NOR + microSD).
 //        - Reset synchronizer + LED[0] heartbeat real. All CPUs run from the PLL-derived 20 MHz
 //          clock (50 MHz input × 2 ÷ 5).
 //        - Multi-core (4×) architecture with per-core 4KB I-caches and shared AHB arbiters
@@ -40,15 +67,18 @@
 //        - SDRAM arbiter updated to handle 4-core contention (still i_ priority over d_).
 //        - >>PORT-MAP RECONCILIATION<<: the apb_peripherals / sdram / new-IP instances
 //          below assume the updated module interfaces for this board (12-bit VGA buses,
-//          dual PS/2, SPI-NOR + microSD slots, 256 Mbit controller). Reconcile every
+//          UART, SPI-NOR + microSD slots, 256 Mbit controller). Reconcile every
 //          line tagged >>VERIFY<< against your actual module port lists.
 //
 //      Still TODO:
 //        - CPU core wake-up register @ 0x1FFE_0000 (CPU0 releases CPU1-3 after boot)
 //        - 256 Mbit SDRAM controller = sdram_256m16_controller (re-param of the
 //          controller engine: ROW_BITS=13, COL_BITS=9, T_REFI_NS=7800).
-//        - New IP: 2nd PS/2 (mouse), 12-bit VGA, apb_spi_nor, apb_sdcard.
-//        - Provisioned-but-unpopulated footprints (7-seg, buzzer, IR, LCD) tied off.
+//        - New IP: 12-bit VGA. apb_sdcard (disk, 4-bit SDIO) at slot 7
+//          and apb_sdram (SDRAM #2, 64 MB dual-particle) at slot 6 are both implemented and wired.
+//          apb_spi_nor (BIOS) drives the Pmod SF3 flash pins (assigned on J5/CONN B) via
+//          an apb_spi master at slot 3 (single-bit SPI mode).
+//        - Provisioned-but-unpopulated footprints (7-seg, buzzer, IR) tied off.
 //        - fpga_top.qsf I/O-board pin locations (blocked on the J4/J5 map).
 //        - top_tb.sv (multi-core variant).
 //
@@ -73,7 +103,7 @@ module fpga_top
     output wire [ 3:0] O_LEDS,              // user LEDs, active-low (low = lit)
     input  wire [ 3:0] I_CKEY,              // push-buttons, active-low (low=press)
     //--------------------------------------//-------------------------------------------
-    // 256 Mbit SDR SDRAM (16M x 16)        // Descriptions
+    // SDR SDRAM #1  (core board, bank 6)   // 256 Mbit (16M x 16)
     //--------------------------------------//-------------------------------------------
     output wire        O_SD_CLK,            // SDRAM clock
     output wire        O_SD_CKE,            // Clock enable
@@ -95,26 +125,13 @@ module fpga_top
     output wire [ 3:0] O_VGA_G,             // Green
     output wire [ 3:0] O_VGA_B,             // Blue
     //--------------------------------------//-------------------------------------------
-    // PS/2 keyboard + mouse (5 V)          // Descriptions
-    //--------------------------------------//-------------------------------------------
-    input  wire        I_PS2_KBD_CLK,       // Keyboard clock
-    input  wire        I_PS2_KBD_DATA,      // Keyboard data
-    input  wire        I_PS2_MOUSE_CLK,     // Mouse clock
-    input  wire        I_PS2_MOUSE_DATA,    // Mouse data
-    //--------------------------------------//-------------------------------------------
     // UART                                 // Descriptions
     //--------------------------------------//-------------------------------------------
-    output wire        O_UART_TXD,          // FPGA TX
-    input  wire        I_UART_RXD,          // FPGA RX
+    output wire        O_UART_TXD,          // FPGA TX -> CP2102 RXD (CONN B pin 21 / AE18)
+    input  wire        I_UART_RXD,          // FPGA RX <- CP2102 TXD (CONN B pin 19 / AC19)
+    output wire        O_UART_GND,          // CP2102 GND ref - FPGA drives low (CONN B pin 23 / AC18)
     //--------------------------------------//-------------------------------------------
-    // I2C bus 0 / bus 1                    // Descriptions
-    //--------------------------------------//-------------------------------------------
-    inout  wire        T_I2C0_SCL,          // Bus 0 clock
-    inout  wire        T_I2C0_SDA,          // Bus 0 data
-    inout  wire        T_I2C1_SCL,          // Bus 1 clock
-    inout  wire        T_I2C1_SDA,          // Bus 1 data
-    //--------------------------------------//-------------------------------------------
-    // SPI-NOR flash  (BIOS)                // Descriptions
+    // SPI-NOR flash - Pmod SF3 (J5/CONN B) // Digilent 410-341, 32 MB / 256 Mbit QSPI
     //--------------------------------------//-------------------------------------------
     output wire        O_FLASH_CS_N,        // Chip select (active-low)
     output wire        O_FLASH_CLK,         // Serial clock
@@ -122,30 +139,35 @@ module fpga_top
     //--------------------------------------//-------------------------------------------
     // microSD  (disk, 4-bit SD mode)       // Descriptions
     //--------------------------------------//-------------------------------------------
-    output wire        O_SD_CARD_CLK,       // SD clock
-    inout  wire        T_SD_CARD_CMD,       // SD command line
-    inout  wire [ 3:0] T_SD_CARD_DAT,       // SD data DAT0..DAT3
-    input  wire        I_SD_CARD_CD,        // Card detect
+    output wire        O_SD_CARD_CLK,       // SD clock  (iCESugar SDCARD: SD_CLK)
+    inout  wire        T_SD_CARD_CMD,       // SD command (SD_CMD)
+    inout  wire [ 3:0] T_SD_CARD_DAT,       // SD data DAT0..DAT3 (SD_D0..D3)
+    // NOTE: the iCESugar Pmod-SDCARD has no card-detect pin, so I_SD_CARD_CD is removed;
+    //       apb_sdcard's CD input is tied "present" below.
     //--------------------------------------//-------------------------------------------
-    // HyperRAM 4-wide (fast RAM)           // Descriptions
+    // SDR SDRAM #2 (Sipeed Tang PMOD, J4)  // 64 MB dual-particle (2x 256Mbit x16, 143 MHz), 16-bit bus
     //--------------------------------------//-------------------------------------------
-    output wire        O_HR_CLK,            // HyperBus clock (single-ended, 3.0V)
-    output wire        O_HR_CS_N,           // chip select (active-low)
-    output wire        O_HR_RSTN,           // reset (active-low)
-    inout  wire [31:0] T_HR_DQ,             // 4 lanes x8 DDR data (lockstep)
-    inout  wire [ 3:0] T_HR_RWDS,           // per-lane read strobe / write mask
+    output wire        O_SD2_CLK,           // SDRAM #2 clock
+    output wire        O_SD2_CS_N,          // Chip select (active-low)
+    output wire        O_SD2_RAS_N,         // Row address strobe (active-low)
+    output wire        O_SD2_CAS_N,         // Column address strobe (active-low)
+    output wire        O_SD2_WE_N,          // Write enable (active-low)
+    output wire        O_SD2_LDQM,          // DQ0..7  mask
+    output wire        O_SD2_UDQM,          // DQ8..15 mask
+    output wire [ 1:0] O_SD2_BS,            // Bank select
+    output wire [12:0] O_SD2_A,             // Row/column address (A0-A12)
+    inout  wire [15:0] T_SD2_DQ,            // 16-bit data bus
+    // NOTE: J4/CONN A carries no SDRAM CKE pin; the Tang module ties CKE high.
+    // The Tang VIN/GND and SD-card VCC/GND balls are NOT driven by the FPGA -- power comes
+    // from the power carrier's 3V3/GND rails, so those balls are left unused (see the QSF).
+    //--------------------------------------//-------------------------------------------
+    // Provisioned footprint                // Descriptions
+    //--------------------------------------//-------------------------------------------
     output wire        O_BEEP,              // Piezo buzzer
     //--------------------------------------//-------------------------------------------
     // Infrared receiver                    // Descriptions
     //--------------------------------------//-------------------------------------------
-    input  wire        I_IR,                // IR receiver output
-    //--------------------------------------//-------------------------------------------
-    // LCD (HD44780 8-bit mode)             // Descriptions
-    //--------------------------------------//-------------------------------------------
-    output wire        O_LCD_RW,            // HD44780 R/W
-    output wire        O_LCD_RS,            // HD44780 register select
-    output wire        O_LCD_EN,            // HD44780 enable
-    output wire [ 7:0] O_LCD_D              // HD44780 8-bit data
+    input  wire        I_IR                 // IR receiver output
 );
 
     //-----------------------------------------------------------------------------------
@@ -166,13 +188,13 @@ module fpga_top
     wire        w_pll_locked;                       // PLL Locked
     wire        w_clk_100mhz;                       // 100MHz PLL output
     wire        w_clk_50mhz;                        // 50MHz PLL output
-    wire        w_clk_25mhz;                        // 25MHz CPU clock
+    wire        w_clk_25mhz;                        // 20 MHz CPU clock (legacy "25mhz" signal name)
     reg  [31:0] r_rst_n_sr_100mhz;                  // Reset shift register for 100 MHz
     reg  [31:0] r_rst_n_sr_50mhz;                   // Reset shift register for 50 MHz
-    reg  [31:0] r_rst_n_sr_25mhz;                   // Reset shift register for 25 MHz
+    reg  [31:0] r_rst_n_sr_25mhz;                   // Reset shift register, 20 MHz domain (legacy "25mhz" name)
     wire        w_rst_n_100mhz;                     // Synchronized reset for 100 MHz
     wire        w_rst_n_50mhz;                      // Synchronized reset for 50 MHz
-    wire        w_rst_n_25mhz;                      // Synchronized reset for 25 MHz
+    wire        w_rst_n_25mhz;                      // Synchronized reset, 20 MHz domain (legacy "25mhz" name)
     reg  [24:0] r_heartbeat   = 25'd0;              // Heartbeat counter for LED blinky
     // CPU / bus control signals.                   //-----------------------------------
     wire        w_cpu_clk;                          // CPU clock (SYS_CLK/2)
@@ -248,7 +270,11 @@ module fpga_top
     reg         r_sdram_done_d     = 1'b0;          // Done signal for the CPU d_ port
     sdram_arb_state_t r_sdram_state = ST_SDRAM_IDLE;// State register for the shared i_/d_ to SDRAM arbiter/sequencer.
     wire [ 7:0] w_cpu_irq;                          // CPU interrupt request lines
-    wire [ 2:0] w_periph_irq;                       // {i2c1, i2c0, ps2}
+    wire        w_periph_irq;                       // microSD (apb_sdcard) IRQ
+    wire        w_flash_cs_n;                       // SPI-NOR (apb_spi_nor) chip select
+    wire        w_flash_sclk;                       // SPI-NOR serial clock
+    wire        w_flash_mosi;                       // SPI-NOR DQ0 (MOSI)
+    wire        w_flash_miso;                       // SPI-NOR DQ1 (MISO)
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -256,7 +282,7 @@ module fpga_top
     // Clock/reset generation and peripheral window select.
     assign w_rst_n_100mhz = r_rst_n_sr_100mhz[31];  // Synchronized reset for the 100MHz
     assign w_rst_n_50mhz = r_rst_n_sr_50mhz[31];    // Synchronized reset for 50MHz
-    assign w_rst_n_25mhz = r_rst_n_sr_25mhz[31];    // Synchronized reset for 25MHz
+    assign w_rst_n_25mhz = r_rst_n_sr_25mhz[31];    // Synchronized reset, 20 MHz domain
     //
     assign w_periph_hsel   = w_cpu_d_HSEL & (w_cpu_d_HADDR[31:16] == 16'h1000);
     assign w_i_bootrom_sel = w_cpu_i_HSEL & (w_cpu_i_HADDR[31:12] == 20'h1FC00);
@@ -289,8 +315,8 @@ module fpga_top
     assign w_d_HRDATA = w_d_HRDATA_mux;
     assign w_d_HREADY = w_periph_hsel ? w_bridge_HREADY : (~w_d_sdram_req ? 1'b1 : r_sdram_done_d);
     assign w_i_HREADY = w_i_bootrom_sel ? 1'b1 : (~w_i_sdram_req ? 1'b1 : r_sdram_done_i);
-    // CPU interrupt assembly from available APB peripheral IRQ sources.
-    assign w_cpu_irq = {5'd0, w_periph_irq};
+    // CPU interrupt assembly from available APB peripheral IRQ sources (only microSD now).
+    assign w_cpu_irq = {7'd0, w_periph_irq};
     // LEDs (active-low): heartbeat + activity.
     assign O_LEDS[0] = ~r_heartbeat[24];
     assign O_LEDS[1] = ~w_cpu_i_HADDR[2];
@@ -298,18 +324,19 @@ module fpga_top
     assign O_LEDS[3] = ~w_periph_hsel;
     // Provisioned footprints: safe tie-offs until their IP exists (see TODO).
     assign O_BEEP = 1'b0;
-    assign O_LCD_RW = 1'b1;
-    assign O_LCD_RS = 1'b0;
-    assign O_LCD_EN = 1'b0;
-    assign O_LCD_D = 8'h00;
-    // HyperRAM held inert until hyperram_x4_ctrl + L1 cache are instantiated.
-    // (Replace with the controller; see io_board_plan.md fast-RAM block. Mapped
-    //  cacheable at phys 0x0200_0000, contiguous after the 32 MB SDRAM.)
-    assign O_HR_CLK   = 1'b0;             // static clock off (controller not instantiated, so no clock generated)
-    assign O_HR_CS_N  = 1'b1;             // deselected
-    assign O_HR_RSTN  = 1'b0;             // held in reset (no controller yet)
-    assign T_HR_DQ    = 32'bz;            // tri-stated
-    assign T_HR_RWDS  = 4'bz;             // tri-stated
+    // SPI-NOR flash (Pmod SF3, J5/CONN B): driven by apb_spi_nor (apb_peripherals slot 3)
+    // in single-bit SPI mode. DQ0 = MOSI (driven), DQ1 = MISO (input); DQ2/DQ3 = WP#/HOLD#
+    // held deasserted (high) so those functions never trigger.
+    assign O_FLASH_CS_N  = w_flash_cs_n;  // active-low chip select
+    assign O_FLASH_CLK   = w_flash_sclk;  // serial clock
+    assign T_FLASH_IO[0] = w_flash_mosi;  // DQ0 = MOSI (driven)
+    assign T_FLASH_IO[1] = 1'bz;          // DQ1 = MISO (input)
+    assign T_FLASH_IO[2] = 1'b1;          // DQ2 = WP#   (deasserted)
+    assign T_FLASH_IO[3] = 1'b1;          // DQ3 = HOLD# (deasserted)
+    assign w_flash_miso  = T_FLASH_IO[1]; // capture MISO
+    // CONN A power/ground balls (Tang VIN/GND, SD-card VCC/GND) are no longer driven --
+    // the power carrier supplies them from its 3V3/GND rails; the balls are left unused.
+    assign O_UART_GND = 1'b0;             // CP2102 module GND reference (CONN B pin 23) -> drive low
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -608,15 +635,16 @@ module fpga_top
         .PREADY          ( w_apb_pready     ), // [ 1] APB ready signal (from APB bridge)
         .PSLVERR         ( w_apb_pslverr    ));// [ 1] APB slave error signal (from APB bridge)
 
-    // APB peripheral cluster. >>VERIFY<< this matches your UPDATED apb_peripherals for
-    // this board: 12-bit VGA buses, DUAL PS/2 (kbd + mouse), and the SPI-NOR + microSD
-    // slots. (The rzrd version had 3-bit VGA, single PS/2, and no flash/SD slots.)
+    // APB peripheral cluster for this board: 12-bit VGA (slot 0), UART (slot 2, CP2102
+    // USB-TTL), apb_spi_nor (slot 3, SF3 NOR), apb_sdram (slot 6, SDRAM #2), apb_sdcard
+    // (slot 7, microSD). Slots 1/4/5 are reserved (return PSLVERR).
     apb_peripherals u_apb_peripherals          //----------------------------------------
     (   //-------------------------------------//----------------------------------------
         // Global signals                      // Size & Description(s)
         //-------------------------------------//----------------------------------------
-        .i_clk           ( w_clk_25mhz      ), // [ 1] APB clock
+        .i_clk           ( w_clk_25mhz      ), // [ 1] APB clock (20 MHz)
         .i_rstn          ( w_rst_n_25mhz    ), // [ 1] Active-high reset
+        .i_clk_sdram     ( w_clk_50mhz      ), // [ 1] SDRAM #2 controller clock (50 MHz, sys_pll c1)
         //-------------------------------------//---------------------------------------
         // APB slave interface                 // Size & Descriptions
         //-------------------------------------//---------------------------------------
@@ -629,24 +657,17 @@ module fpga_top
         .o_apb_pready    ( w_apb_pready     ), // [ 1] APB ready signal
         .o_apb_pslverr   ( w_apb_pslverr    ), // [ 1] APB slave error signal
         //-------------------------------------//---------------------------------------
-        // PS/2 keyboard + mouse               // Size & Descriptions
-        //-------------------------------------//---------------------------------------
-        .i_ps2_kbd_clk   ( I_PS2_KBD_CLK    ), // [ 1] Keyboard clock (bidir, BSS138 to 5V)
-        .i_ps2_kbd_dat   ( I_PS2_KBD_DATA   ), // [ 1] Keyboard data
-        .i_ps2_mse_clk   ( I_PS2_MOUSE_CLK  ), // [ 1] Mouse clock
-        .i_ps2_mse_dat   ( I_PS2_MOUSE_DATA ), // [ 1] Mouse data
-        //-------------------------------------//---------------------------------------
         // UART                                // Size & Descriptions
         //-------------------------------------//---------------------------------------
         .i_uart_rxd      ( I_UART_RXD       ), // [ 1] FPGA RX
         .o_uart_txd      ( O_UART_TXD       ), // [ 1] FPGA TX
         //-------------------------------------//---------------------------------------
-        // I2C bus 0 / bus 1                   // Size & Descriptions
+        // SPI-NOR flash (slot 3, Pmod SF3)    // Size & Descriptions
         //-------------------------------------//---------------------------------------
-        .t_i2c0_scl      ( T_I2C0_SCL       ), // [ 1] Bus 0 clock (open-drain)
-        .t_i2c0_sda      ( T_I2C0_SDA       ), // [ 1] Bus 0 data
-        .t_i2c1_scl      ( T_I2C1_SCL       ), // [ 1] Bus 1 clock
-        .t_i2c1_sda      ( T_I2C1_SDA       ), // [ 1] Bus 1 data
+        .o_flash_cs_n    ( w_flash_cs_n     ), // [ 1] chip select (active-low)
+        .o_flash_sclk    ( w_flash_sclk     ), // [ 1] serial clock
+        .o_flash_mosi    ( w_flash_mosi     ), // [ 1] DQ0 (MOSI)
+        .i_flash_miso    ( w_flash_miso     ), // [ 1] DQ1 (MISO)
         //-------------------------------------//---------------------------------------
         // 12-bit VGA                          // Size & Descriptions
         //-------------------------------------//---------------------------------------
@@ -656,23 +677,29 @@ module fpga_top
         .o_vga_g         ( O_VGA_G          ), // [ 4] Green (MSB..LSB into the ladder)
         .o_vga_b         ( O_VGA_B          ), // [ 4] Blue  (MSB..LSB into the ladder)
         //-------------------------------------//---------------------------------------
-        // SDRAM/APB bridge pins (unused here; dedicated SDRAM controller drives board pins)
+        // microSD "disk" (slot 7, 4-bit SD)   // Size & Descriptions
         //-------------------------------------//---------------------------------------
-        .o_sd_clk        (                  ), // [ 1]
-        .o_sd_cke        (                  ), // [ 1]
-        .o_sd_cs_n       (                  ), // [ 1]
-        .o_sd_ras_n      (                  ), // [ 1]
-        .o_sd_cas_n      (                  ), // [ 1]
-        .o_sd_we_n       (                  ), // [ 1]
-        .o_sd_ldqm       (                  ), // [ 1]
-        .o_sd_udqm       (                  ), // [ 1]
-        .o_sd_bs         (                  ), // [ 2]
-        .o_sd_a          (                  ), // [12]
-        .io_sd_dq        (                  ), // [16]
+        .o_sd_card_clk   ( O_SD_CARD_CLK    ), // [ 1] SD clock
+        .t_sd_card_cmd   ( T_SD_CARD_CMD    ), // [ 1] SD command (bidir)
+        .t_sd_card_dat   ( T_SD_CARD_DAT    ), // [ 4] SD data DAT[3:0] (bidir)
+        .i_sd_card_cd    ( 1'b0             ), // [ 1] no CD on iCESugar SDCARD -> tie present (>>VERIFY<< polarity)
+        //-------------------------------------//---------------------------------------
+        // SDRAM #2 (slot 6, J4 Tang PMOD)     // Size & Descriptions
+        //-------------------------------------//---------------------------------------
+        .o_sd2_clk       ( O_SD2_CLK        ), // [ 1] clock
+        .o_sd2_cs_n      ( O_SD2_CS_N       ), // [ 1] chip select
+        .o_sd2_ras_n     ( O_SD2_RAS_N      ), // [ 1] RAS#
+        .o_sd2_cas_n     ( O_SD2_CAS_N      ), // [ 1] CAS#
+        .o_sd2_we_n      ( O_SD2_WE_N       ), // [ 1] WE#
+        .o_sd2_ldqm      ( O_SD2_LDQM       ), // [ 1] LDQM
+        .o_sd2_udqm      ( O_SD2_UDQM       ), // [ 1] UDQM
+        .o_sd2_bs        ( O_SD2_BS         ), // [ 2] BA[1:0]
+        .o_sd2_a         ( O_SD2_A          ), // [13] A[12:0]
+        .io_sd2_dq       ( T_SD2_DQ         ), // [16] DQ[15:0]
         //-------------------------------------//---------------------------------------
         // Interrupts                          // Size & Descriptions
         //-------------------------------------//---------------------------------------
-        .o_irq           ( w_periph_irq     ));// [ 3] Peripheral interrupt requests
+        .o_irq           ( w_periph_irq     ));// [ 1] microSD (apb_sdcard) IRQ
 
     // 256 Mbit SDR SDRAM controller. >>VERIFY<< this is the 256Mb re-param of the
     // controller engine (ROW_BITS=13, COL_BITS=9, T_REFI_NS=7800); same cmd/rsp
@@ -681,12 +708,12 @@ module fpga_top
     #(  //-------------------------------------//----------------------------------------
         // Parameters                          // Descriptions
         //-------------------------------------//----------------------------------------
-        .CLK_HZ          ( 25_000_000       )) // Controller clock frequency in Hz (for timing calculations; the actual clock signal is provided by the u_sdram_controller port mapping below, and should be a clean 25 MHz clock from a PLL ideally)
+        .CLK_HZ          ( 20_000_000       )) // Controller clock frequency in Hz (for timing calculations; the actual clock signal is provided by the u_sdram_controller port mapping below, and should be a clean 20 MHz clock from a PLL ideally)
     u_sdram_controller                         //---------------------------------------
     (   //-------------------------------------//---------------------------------------
         // Global signals                      // Size & Descriptions
         //-------------------------------------//---------------------------------------
-        .i_clk           ( w_clk_25mhz      ), // [ 1] Controller clock (25 MHz)
+        .i_clk           ( w_clk_25mhz      ), // [ 1] Controller clock (20 MHz)
         .i_rstn          ( w_rst_n_25mhz    ), // [ 1] Active-high reset
         //-------------------------------------//---------------------------------------
         // Command interface                   // Size & Descriptions
@@ -715,6 +742,10 @@ module fpga_top
         .o_sd_bs         ( O_SD_BS          ), // [ 2] SDRAM bank select
         .o_sd_a          ( O_SD_A           ), // [13] SDRAM address bus (A0-A12)
         .t_sd_dq         ( T_SD_DQ          ));// [16] SDRAM data bus (DQ0-DQ15, bidirectional)
+
+    // SDRAM #2 (Sipeed Tang PMOD on J4/CONN A) is APB-mapped: apb_peripherals slot 6
+    // (u_apb_sdram -> sdram_512m16_controller, 64 MB) drives the O_SD2_*/T_SD2_DQ pins, so no dedicated
+    // controller is instantiated here. CKE is tied high on the Pmod (no FPGA pin).
 
 endmodule : fpga_top
 `default_nettype wire

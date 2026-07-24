@@ -28,7 +28,7 @@
 //        - i_cmd_addr is a 16-bit-word (halfword) address {bank,row,col} =
 //          addr[23:22], addr[21:9], addr[8:0]. (Full 24-bit = 16M halfwords.)
 //        - o_sd_clk is the inverted controller clock (180 deg); fine at the
-//          board's 25 MHz, see header note in the HY57V file for faster clocks.
+//          board's 20 MHz, see header note in the HY57V file for faster clocks.
 //
 //      NOTE on maintenance: this shares an identical FSM with the HY57V controller.
 //      If you would rather not maintain two copies, both can be reduced to thin
@@ -41,7 +41,7 @@ module sdram_256m16_controller #(
     //---------------------------------//------------------------------------------------
     // Parameter                       // Description
     //---------------------------------//------------------------------------------------
-    parameter int unsigned CLK_HZ     = 25_000_000, // controller clock [Hz], integer MHz
+    parameter int unsigned CLK_HZ     = 20_000_000, // controller clock [Hz], integer MHz
     parameter int unsigned BANK_BITS  = 2,          // BS width        (4 banks)
     parameter int unsigned ROW_BITS   = 13,         // row address     (A0-A12)
     parameter int unsigned COL_BITS   = 9,          // column address  (A0-A8)

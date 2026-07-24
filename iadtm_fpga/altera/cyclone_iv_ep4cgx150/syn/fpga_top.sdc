@@ -43,7 +43,7 @@ set_false_path -from [get_ports {I_RST_N}]
 
 # The 100 MHz and 50 MHz clock domains drive only reset shift registers whose
 # outputs (w_rst_n_100mhz / w_rst_n_50mhz) are currently unused downstream.
-# Cut cross-domain paths from those domains into the 25 MHz logic domain so
+# Cut cross-domain paths from those domains into the 20 MHz logic domain so
 # TimeQuest does not flag the unrelated reset-propagation wires as violations.
 set_false_path -from [get_clocks {*|pll1|clk\[0\]}] \
                -to   [get_clocks {*|pll1|clk\[2\]}]

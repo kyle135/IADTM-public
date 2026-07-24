@@ -2,7 +2,7 @@
 
 KiCad 9 schematic for the rigid stacked I/O daughterboard that sits on the
 QMTECH EP4CGX150 core board's **J4 / J5** headers. It implements the board
-described in [`../../doc/io_board_plan.md`](../../doc/io_board_plan.md).
+described in [the board README](../../README.md#io-daughterboard-planning-spec-consolidated) (consolidated from the former `doc/io_board_plan.md`).
 
 **Scope of this pass:** full *schematic* (connectivity capture) + a PCB
 **mechanical foundation** (board outline + the two stacking sockets). Routing is
@@ -41,7 +41,7 @@ The schematic is **generated**, not hand-drawn. `build_io_board.py` parses the
 two authoritative sources and emits the `.kicad_sch` files:
 
 - [`../../syn/fpga_top.qsf`](../../syn/fpga_top.qsf) → signal → FPGA ball
-- [`../../doc/j4j5_pinout.md`](../../doc/j4j5_pinout.md) → header pin → FPGA ball
+- [board README — J4/J5 pinout](../../README.md#j4j5-expansion-header-pinout-consolidated) (formerly `doc/j4j5_pinout.md`) → header pin → FPGA ball
 
 So **the J4/J5 pin↔net mapping is derived directly from the QSF you already
 assigned** — no hand transcription, and re-running the generator picks up any
