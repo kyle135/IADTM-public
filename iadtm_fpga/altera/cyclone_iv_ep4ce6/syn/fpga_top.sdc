@@ -2,7 +2,6 @@
 # Board oscillator entering the FPGA. -period is in ns; 20.000 ns = 50 MHz.
 # Target the top-level input port with get_ports.
 create_clock -name clk_50 -period 20.000 [get_ports i_clk]
-create_generated_clock -name cpu_clk -source [get_ports {i_clk}] -divide_by 2 [get_keepers {r_cpu_clk_div}]
 
 # --- Derived clocks ---------------------------------------------------------
 # Auto-generate constrained clocks for every PLL output in the design. Call

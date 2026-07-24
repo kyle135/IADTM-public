@@ -37,19 +37,36 @@ module apb_peripherals
     //------------------------------------------//---------------------------------------
     // External peripheral pins                 // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire            i_ps2_clock,         // PS/2 clock pin
-    input  wire            i_ps2_data,          // PS/2 data pin
-    input  wire            i_uart_rxd,          // UART RX pin
-    output wire            o_uart_txd,          // UART TX pin
-    inout  wire            t_i2c0_scl,          // I2C0 SCL pin
-    inout  wire            t_i2c0_sda,          // I2C0 SDA pin
-    inout  wire            t_i2c1_scl,          // I2C1 SCL pin
-    inout  wire            t_i2c1_sda,          // I2C1 SDA pin
+    // $1000  slot 0 apb_vga                    //---------------------------------------
     output wire            o_vga_hsync,         // VGA HSync pin
     output wire            o_vga_vsync,         // VGA VSync pin
     output wire            o_vga_r,             // VGA red pin
     output wire            o_vga_g,             // VGA green pin
     output wire            o_vga_b,             // VGA blue pin
+    // $1040 slot 1 appb_ps2_controller         //---------------------------------------
+    input  wire            i_ps2_clock,         // PS/2 clock pin
+    input  wire            i_ps2_data,          // PS/2 data pin
+    // $1080  slot 2 apb_uart                   //---------------------------------------
+    input  wire            i_uart_rxd,          // UART RX pin
+    output wire            o_uart_txd,          // UART TX pin
+    // $10C0  slot 3 apb_i2c bus 0              //---------------------------------------
+    inout  wire            t_i2c0_scl,          // I2C0 SCL pin
+    inout  wire            t_i2c0_sda,          // I2C0 SDA pin
+    // $1100  slot 3 apb_i2c bus 0              //---------------------------------------
+    inout  wire            t_i2c1_scl,          // I2C1 SCL pin
+    inout  wire            t_i2c1_sda,          // I2C1 SDA pin
+    // $1180  slot 6 16x2 character LCD         //---------------------------------------
+    output wire            o_lcd_rs,            //
+    output wire            o_lcd_e,             //
+    output wire [  7:0]    o_lcd_d,             //
+    // $11C0  slot 7  IR (InfraRed              //---------------------------------------
+    input  wire         i_ir,               // IR (Infrared)
+    // $1200 GPIO - Switch/4 Buttons            //---------------------------------------
+    input  wire [  7:0] gpio_in,                // 4-Buttons/4-Switches on board
+    output wire [  7:0] gpio_out                // 
+    //------------------------------------------//---------------------------------------
+    // Interrupts                               // Descriptions
+    //------------------------------------------//---------------------------------------
     output wire [2:0]      o_irq                // {i2c1, i2c0, ps2} IRQ outputs
 );
     // NOTE: The on-board SDRAM is no longer an APB peripheral. It now backs the
@@ -82,9 +99,9 @@ module apb_peripherals
     wire         w_unused_vga_blank;            // VGA blank output (not used, tied to 0)
     wire         w_unused_vga_clock;            // VGA clock output (not used, tied to 0)
     // Internal IRQs from peripherals           //---------------------------------------
-    wire                   w_ps2_irq;           // PS/2 controller IRQ
-    wire                   w_i2c0_irq;          // I2C0 controller IRQ
-    wire                   w_i2c1_irq;          // I2C1 controller IRQ
+    wire         w_ps2_irq;           // PS/2 controller IRQ
+    wire         w_i2c0_irq;          // I2C0 controller IRQ
+    wire         w_i2c1_irq;          // I2C1 controller IRQ
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -106,10 +123,10 @@ module apb_peripherals
     assign w_s_pslverr[5] = w_apb_pselx[5] & i_apb_penable;
     assign w_s_pslverr[6] = w_apb_pselx[6] & i_apb_penable;
     assign w_s_pslverr[7] = w_apb_pselx[7] & i_apb_penable;
-
-    assign o_vga_r = w_vga_r10[9];
-    assign o_vga_g = w_vga_g10[9];
-    assign o_vga_b = w_vga_b10[9];
+    //  We got one pin per color man .... man ... lame
+    assign o_vga_r = w_vga_r10[9];          // Select MSB of the pixel's 10-bit red Color VGA output
+    assign o_vga_g = w_vga_g10[9];          // Select MSB of the pixel's 10-bit green color VGA output
+    assign o_vga_b = w_vga_b10[9];          // Select MSB of the pixel's 10-bit blue color VGA output
     assign o_irq   = {w_i2c1_irq, w_i2c0_irq, w_ps2_irq};
 
     // Unused signal bits: only paddr[8:0] is decoded (slot + per-slave offset),
@@ -304,5 +321,24 @@ module apb_peripherals
     // APB slot 5 (formerly apb_sdram) is intentionally absent: the SDRAM is now a
     // flat 6502 RAM window owned by fpga_top. The slot is tied off above.
 
-endmodule : apb_peripherals
+
+    apb_lcd_1602  
+    #(  //---------------------------------//--------------------------------------------
+        // Parameters                      // Descriptions
+        //---------------------------------//--------------------------------------------
+        .P_IN_10NS  ( 2                 )) // 10ns increment Counter 
+    u_apb_lcd_1602                         //--------------------------------------------
+    (   //---------------------------------//--------------------------------------------
+        // Global Signals                  // Size & Descriptions
+        //---------------------------------//-------------------------------------------
+        .i_clk      ( i_clk             ), // [ 1] Core Clock
+        //---------------------------------//-------------------------------------------
+        // LCD Interface                   // Size & Descriptions
+        //---------------------------------//-------------------------------------------
+        .o_rs       ( o_rs              ), // [ 1] Register Seleect
+        .o_e        ( o_e               ), // [ 1] Enable
+        .o_d        ( o_d               ), // [ 8] Data
+        .o_a        ( o_a               ), // [ 1] The anode connects to positive voltage (usually 5V)
+        .o_k        ( o_k               ));// [ 1] The cathode to ground.
+    
 `default_nettype wire
