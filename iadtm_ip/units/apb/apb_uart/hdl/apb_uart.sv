@@ -31,35 +31,35 @@ module apb_uart
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer CLK_FREQ       = 100_000_000,
-    parameter integer D              = 32,
-    parameter integer A              = 8,
-    parameter integer O              = 1,
-    parameter integer I              = 0,
-    parameter bit     TX_HEARTBEAT   = 1'b0      // 1: legacy free-running TX ping (debug)
+    parameter integer CLK_FREQ     = 100_000_000, // [32] APB clock frequency (Hz)
+    parameter integer D            = 32,          // [32] APB data bus width (bits)
+    parameter integer A            = 8,           // [32] APB address bus width (bits)
+    parameter integer O            = 1,           // [32] APB slave select width (number of slaves)
+    parameter integer I            = 0,           // [32] APB slave index (0..O-1)
+    parameter bit     TX_HEARTBEAT = 1'b0         // [ 1] legacy free-running TX ping (debug)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire            i_pclk,
-    input  wire            i_presetn,
+    input  wire            i_pclk,              // [  1] APB clock
+    input  wire            i_presetn,           // [  1] APB active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // APB interface                            // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire [A-1:0]    i_paddr,
-    input  wire [2:0]      i_pprot,
-    input  wire [O-1:0]    i_pselx,
-    input  wire            i_penable,
-    input  wire            i_pwrite,
-    input  wire [D-1:0]    i_pwdata,
-    input  wire [(D/8)-1:0] i_pstrb,
-    output logic           o_pready,
-    output logic [D-1:0]   o_prdata,
-    output logic           o_pslverr,
+    input  wire [A-1:0]    i_paddr,             // [  8] APB address bus
+    input  wire [2:0]      i_pprot,             // [  3] APB protection type (ignored)
+    input  wire [O-1:0]    i_pselx,             // [  1] APB slave select (one-hot)
+    input  wire            i_penable,           // [  1] APB enable
+    input  wire            i_pwrite,            // [  1] APB write enable
+    input  wire [D-1:0]    i_pwdata,            // [ 32] APB write data bus
+    input  wire [(D/8)-1:0] i_pstrb,            // [  4] APB write strobes (byte enables)
+    output logic           o_pready,            // [  1] APB ready
+    output logic [D-1:0]   o_prdata,            // [ 32] APB read data bus
+    output logic           o_pslverr,           // [  1] APB slave error
     //------------------------------------------//---------------------------------------
     // UART interface                           // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire            o_txd,
-    input  wire            i_rxd
+    output wire            o_txd,               // [  1] UART transmit data
+    input  wire            i_rxd                // [  1] UART receive data
 );
     //-----------------------------------------------------------------------------------
     //  Local parameters
@@ -73,32 +73,30 @@ module apb_uart
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic        r_oversampling_mode;
-    logic [15:0] r_baud_rate;
-    logic        r_stop_count;
-    logic [1:0]  r_data_count;
-    logic [7:0]  r_tx_data;
-    logic        r_tx_go;          // single-cycle transmit trigger to the FSM
-    logic        r_tx_pending;     // stage: data registered, fire trigger next cycle
-    logic        r_tx_busy;        // wrapper in-flight latch (set on write, clear on done)
-    logic        r_tx_seen_active; // observed the transmitter actually start the frame
-    logic [7:0]  r_rx_data;
-    logic        r_rx_valid;
-    logic        r_rx_overrun;
-    logic [23:0] r_tx_heartbeat;
-
-    logic [5:0]  w_reg_addr;
-    logic        w_selected;
-    logic        w_access_phase;
-    logic        w_apb_write_en;
-    logic        w_apb_read_en;
-    logic        w_addr_valid;
-
-    logic        w_tx_clk;
-    logic        w_rx_clk;
-    logic        w_clk_en;
-    logic        w_tx_busy;        // transmitter FSM busy (state != IDLE)
-
+    logic        r_oversampling_mode;   // 0=16x oversampling, 1=8x oversampling
+    logic [15:0] r_baud_rate;           // baud rate divisor (UART clock = pclk/(baud+1))
+    logic        r_stop_count;          // 0=1 stop bit, 1=2 stop bits
+    logic [1:0]  r_data_count;          // 00=5 bits, 01=6 bits, 10=7 bits, 11=8 bits
+    logic [7:0]  r_tx_data;             // stage: data registered, fire trigger next cycle
+    logic        r_tx_go;               // single-cycle transmit trigger to the FSM
+    logic        r_tx_pending;          // stage: data registered, fire trigger next cycle
+    logic        r_tx_busy;             // wrapper in-flight latch (set on write, clear on done)
+    logic        r_tx_seen_active;      // observed the transmitter actually start the frame
+    logic [7:0]  r_rx_data;             // received byte (from the RX FSM)
+    logic        r_rx_valid;            // RX data valid (set by RX FSM, cleared on RXDATA read)
+    logic        r_rx_overrun;          // RX overrun (set by RX FSM, cleared via CTRL[9])
+    logic [23:0] r_tx_heartbeat;        // legacy free-running TX ping (debug only, gated by TX_HEARTBEAT)
+    logic [5:0]  w_reg_addr;            // APB register address (6 bits for 64-byte space)
+    logic        w_selected;            // APB slave selected (i_pselx[I])
+    logic        w_access_phase;        // APB access phase (selected + penable)
+    logic        w_apb_write_en;        // APB write enable (access phase + pwrite)
+    logic        w_apb_read_en;         // APB read enable (access phase + ~pwrite)
+    logic        w_addr_valid;          // APB address is valid (matches one of the defined registers)
+    logic        w_tx_clk;              // transmitter clock (from timing generator)
+    logic        w_rx_clk;              // receiver clock (from timing generator)
+    logic        w_clk_en;              // UART timing generator clock enable (from timing generator)
+    logic        w_tx_busy;             // transmitter FSM busy (state != IDLE)
+    // Sink unused APB input bits (upper address, upper write-data, upper byte strobes).
     logic        w_unused_pprot;
     logic        w_unused_inputs;
     logic        w_uart_capture;

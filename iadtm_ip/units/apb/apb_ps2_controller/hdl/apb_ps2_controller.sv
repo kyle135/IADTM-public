@@ -48,46 +48,46 @@ module apb_ps2_controller
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam integer      B            = D / 8;
-    localparam logic [A-1:0] ADDR_DATA    = 'h00;
-    localparam logic [A-1:0] ADDR_STATUS  = 'h04;
-    localparam logic [A-1:0] ADDR_CONTROL = 'h08;
+    localparam integer       B            = D / 8;  // Number of bytes in APB data bus
+    localparam logic [A-1:0] ADDR_DATA    = 'h00;   // Data register address
+    localparam logic [A-1:0] ADDR_STATUS  = 'h04;   // Status register address
+    localparam logic [A-1:0] ADDR_CONTROL = 'h08;   // Control register address
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic         w_selected;
-    logic         w_access_phase;
-    logic         w_apb_write_en;
-    logic         w_apb_read_en;
-    logic         w_ps2_fall;
+    logic         w_selected;                   // APB slave selected
+    logic         w_access_phase;               // APB access phase (selected + penable)
+    logic         w_apb_write_en;               // APB write enable (access phase + pwrite)
+    logic         w_apb_read_en;                // APB read enable (access phase + ~pwrite)
+    logic         w_ps2_fall;                   // PS/2 clock falling edge detected
 
-    logic [10:0]  c_frame_shift;
-    logic [7:0]   c_frame_data;
-    logic         c_frame_start_ok;
-    logic         c_frame_stop_ok;
-    logic         c_frame_parity_ok;
-    logic [5:0]   w_reg_addr;
-
-    logic         r_irq_enable;
-    logic         r_irq_pending;
-    logic [7:0]   r_rx_data;
-    logic         r_rx_valid;
-    logic         r_rx_overflow;
-    logic         r_rx_parity_error;
-    logic         r_rx_framing_error;
-    logic [10:0]  r_ps2_shift;
-    logic [3:0]   r_ps2_bit_count;
-    logic         r_ps2_clk_meta;
-    logic         r_ps2_clk_sync;
-    logic         r_ps2_clk_sync_d;
-    logic         r_ps2_data_meta;
-    logic         r_ps2_data_sync;
-
-    logic         w_unused_pprot;
-    logic         w_unused_pstrb;
-    logic         w_unused_paddr;
-    logic         w_unused_pwdata;
+    logic [10:0]  c_frame_shift;                // Shift register for PS/2 frame bits
+    logic [7:0]   c_frame_data;                 // Data bits extracted from PS/2 frame
+    logic         c_frame_start_ok;             // Start bit is valid (0)
+    logic         c_frame_stop_ok;              // Stop bit is valid (1)
+    logic         c_frame_parity_ok;            // Parity bit is valid (odd parity)
+    logic [5:0]   w_reg_addr;                   // Register address (6 bits for 64 registers)
+    //
+    logic         r_irq_enable;                 // Interrupt enable register
+    logic         r_irq_pending;                // Interrupt pending flag
+    logic [7:0]   r_rx_data;                    // Received data byte
+    logic         r_rx_valid;                   // Received data valid flag
+    logic         r_rx_overflow;                // Received data overflow flag
+    logic         r_rx_parity_error;            // Received data parity error flag
+    logic         r_rx_framing_error;           // Received data framing error flag
+    logic [10:0]  r_ps2_shift;                  // Shift register for PS/2 frame bits
+    logic [3:0]   r_ps2_bit_count;              // Bit counter for PS/2 frame (0-10)
+    logic         r_ps2_clk_meta;               // Metastability register for PS/2 clock
+    logic         r_ps2_clk_sync;               // Synchronized PS/2 clock
+    logic         r_ps2_clk_sync_d;             // Delayed synchronized PS/2 clock
+    logic         r_ps2_data_meta;              // Metastability register for PS/2 data
+    logic         r_ps2_data_sync;              // Synchronized PS/2 data
+    // Unused signals to avoid synthesis warnings
+    logic         w_unused_pprot;               // Unused APB protection bits
+    logic         w_unused_pstrb;               // Unused APB write strobes
+    logic         w_unused_paddr;               // Unused APB address bits
+    logic         w_unused_pwdata;              // Unused APB write data bits
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic

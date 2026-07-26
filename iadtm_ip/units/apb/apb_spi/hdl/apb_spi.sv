@@ -14,88 +14,89 @@ module apb_spi
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter integer PCLK_IN_MHZ     = 300,
-    parameter integer SPI_CLK_IN_MHZ  = 10,
-    parameter integer SC              = 8,
-    parameter integer SA              = 8,
-    parameter integer SD              = 32,
-    parameter integer D               = 32,
-    parameter integer A               = 8,
-    parameter integer O               = 1,
-    parameter integer I               = 0,
-    parameter integer CPOL            = 0,
-    parameter integer CPHA            = 0,
-    parameter integer NUM_CS          = 1,
-    parameter integer CSW             = (NUM_CS > 1) ? $clog2(NUM_CS) : 1
+    parameter integer PCLK_IN_MHZ     = 300,    // [ 32] APB clock frequency in MHz
+    parameter integer SPI_CLK_IN_MHZ  = 10,     // [ 32] SPI clock frequency in MHz
+    parameter integer SC              = 8,      // [  8] SPI command width in bits
+    parameter integer SA              = 8,      // [  8] SPI address width in bits
+    parameter integer SD              = 32,     // [ 32] SPI data width in bits
+    parameter integer D               = 32,     // [ 32] APB data width in bits
+    parameter integer A               = 8,      // [  8] APB address width in bits
+    parameter integer O               = 1,      // [  1] Number of APB slaves (1 for single slave, >1 for multiple slaves)
+    parameter integer I               = 0,      // [  8] APB slave index (0 for single slave, 0..O-1 for multiple slaves)
+    parameter integer CPOL            = 0,      // [  1] SPI clock polarity (0=idle low, 1=idle high)
+    parameter integer CPHA            = 0,      // [  1] SPI clock phase (0=sample on leading edge, 1=sample on trailing edge)
+    parameter integer NUM_CS          = 1,      // [  8] Number of SPI chip selects (1 for single slave, >1 for multiple slaves)
+    parameter integer CSW             = (NUM_CS > 1) ? $clog2(NUM_CS) : 1      // [  8] Chip select width in bits
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire                  i_pclk,
-    input  wire                  i_presetn,
+    input  wire                  i_pclk,        // APB clock
+    input  wire                  i_presetn,     // APB active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // APB interface                            // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire [A-1:0]          i_paddr,
-    input  wire [2:0]            i_pprot,
-    input  wire [O-1:0]          i_pselx,
-    input  wire                  i_penable,
-    input  wire                  i_pwrite,
-    input  wire [D-1:0]          i_pwdata,
-    input  wire [(D/8)-1:0]      i_pstrb,
-    output logic                 o_pready,
-    output logic [D-1:0]         o_prdata,
-    output logic                 o_pslverr,
+    input  wire [A-1:0]          i_paddr,       // APB address
+    input  wire [2:0]            i_pprot,       // APB protection type
+    input  wire [O-1:0]          i_pselx,       // APB slave select
+    input  wire                  i_penable,     // APB enable
+    input  wire                  i_pwrite,      // APB write enable
+    input  wire [D-1:0]          i_pwdata,      // APB write data
+    input  wire [(D/8)-1:0]      i_pstrb,       // APB write strobe
+    output logic                 o_pready,      // APB ready
+    output logic [D-1:0]         o_prdata,      // APB read data
+    output logic                 o_pslverr,     // APB slave error
     //------------------------------------------//---------------------------------------
     // SPI Bus                                  // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire [NUM_CS-1:0]     o_spi_cs,
-    output wire                  o_spi_sclk,
-    output wire                  o_spi_mosi,
-    input  wire                  i_spi_miso,
-    output wire                  o_spi_dir,
+    output wire [NUM_CS-1:0]     o_spi_cs,      // SPI chip select
+    output wire                  o_spi_sclk,    // SPI clock
+    output wire                  o_spi_mosi,    // SPI master out slave in
+    input  wire                  i_spi_miso,    // SPI master in slave out
+    output wire                  o_spi_dir,     // SPI direction (1=master out, 0=master in)
     //------------------------------------------//---------------------------------------
     // Interrupt                                // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire                  o_irq
+    output wire                  o_irq          // APB interrupt request
 );
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam logic [A-1:0] ADDR_CMD      = 'h00;
-    localparam logic [A-1:0] ADDR_ADR      = 'h04;
-    localparam logic [A-1:0] ADDR_WDATA    = 'h08;
-    localparam logic [A-1:0] ADDR_RDATA    = 'h0C;
-    localparam logic [A-1:0] ADDR_CTRL     = 'h10;
-    localparam logic [A-1:0] ADDR_STATUS   = 'h14;
-    localparam logic [A-1:0] ADDR_CS_SEL   = 'h18;
-    localparam logic [A-1:0] ADDR_PHASE_EN = 'h1C;
-    localparam logic [A-1:0] ADDR_IRQ      = 'h20;
+    localparam logic [A-1:0] ADDR_CMD      = 'h00;  // SPI command register address
+    localparam logic [A-1:0] ADDR_ADR      = 'h04;  // SPI address register address
+    localparam logic [A-1:0] ADDR_WDATA    = 'h08;  // SPI write data register address
+    localparam logic [A-1:0] ADDR_RDATA    = 'h0C;  // SPI read data register address
+    localparam logic [A-1:0] ADDR_CTRL     = 'h10;  // SPI control register address
+    localparam logic [A-1:0] ADDR_STATUS   = 'h14;  // SPI status register address
+    localparam logic [A-1:0] ADDR_CS_SEL   = 'h18;  // SPI chip select register address
+    localparam logic [A-1:0] ADDR_PHASE_EN = 'h1C;  // SPI address/data phase enable register address
+    localparam logic [A-1:0] ADDR_IRQ      = 'h20;  // SPI interrupt register address
 
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic [SC-1:0]      r_cmd;
-    logic [SA-1:0]      r_adr;
-    logic [SD-1:0]      r_wdata;
-    logic [CSW-1:0]     r_cs_sel;
-    logic               r_adr_en;
-    logic               r_dat_en;
-    logic               r_irq_enable;
-    logic               r_irq_pending;
-    logic               r_busy_prev;
-    logic               r_start_request;
-
-    logic               w_selected;
-    logic               w_access_phase;
-    logic               w_apb_write_en;
-    logic               w_apb_read_en;
-    logic               w_addr_valid;
-
-    logic               w_spi_done;
-    logic [SD-1:0]      w_spi_dati;
-    logic               w_spi_start;
-
-    logic               w_unused_pprot;
+    // SPI registers                            //---------------------------------------
+    logic [ SC-1:0] r_cmd;                      // SPI command register
+    logic [ SA-1:0] r_adr;                      // SPI address register
+    logic [ SD-1:0] r_wdata;                    // SPI write data register
+    logic [CSW-1:0] r_cs_sel;                   // SPI chip select register
+    logic           r_adr_en;                   // SPI address phase enable register
+    logic           r_dat_en;                   // SPI data phase enable register
+    logic           r_irq_enable;               // SPI interrupt enable register
+    logic           r_irq_pending;              // SPI interrupt pending register
+    logic           r_busy_prev;                // SPI busy previous state register
+    logic           r_start_request;            // SPI start request register
+    // APB interface signals                    //---------------------------------------
+    logic           w_selected;                 // APB slave selected
+    logic           w_access_phase;             // APB access phase
+    logic           w_apb_write_en;             // APB write enable
+    logic           w_apb_read_en;              // APB read enable
+    logic           w_addr_valid;               // APB address valid
+    // SPI interface signals                    //---------------------------------------
+    logic           w_spi_done;                 // SPI done signal
+    logic [ SD-1:0] w_spi_dati;                 // SPI data input
+    logic           w_spi_start;                // SPI start signal
+    // Miscellaneous signals                    //---------------------------------------
+    logic           w_unused_pprot;             // Unused APB protection signals
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -245,32 +246,44 @@ module apb_spi
     // Module instance
     //-----------------------------------------------------------------------------------
     spi_master
-    #(  .AXI_CLK_IN_MHZ ( PCLK_IN_MHZ    ),
-        .SPI_CLK_IN_MHZ ( SPI_CLK_IN_MHZ ),
-        .SC             ( SC             ),
-        .SA             ( SA             ),
-        .SD             ( SD             ),
-        .CPOL           ( CPOL           ),
-        .CPHA           ( CPHA           ),
-        .NUM_CS         ( NUM_CS         ),
-        .CSW            ( CSW            ))
+    #(  //----------------------------------//-------------------------------------------
+        // Parameters                       // Descriptions
+        //----------------------------------//-------------------------------------------
+        .AXI_CLK_IN_MHZ ( PCLK_IN_MHZ    ), // [ 32] AXI clock frequency in MHz
+        .SPI_CLK_IN_MHZ ( SPI_CLK_IN_MHZ ), // [ 32] SPI clock frequency in MHz
+        .SC             ( SC             ), // [  8] SPI command width in bits
+        .SA             ( SA             ), // [  8] SPI address width in bits
+        .SD             ( SD             ), // [ 32] SPI data width in bits
+        .CPOL           ( CPOL           ), // [  1] SPI clock polarity (0=idle low, 1=idle high)
+        .CPHA           ( CPHA           ), // [  1] SPI clock phase (0=sample on leading edge, 1=sample on trailing edge)
+        .NUM_CS         ( NUM_CS         ), // [  8] Number of SPI chip selects (1 for single slave, >1 for multiple slaves)
+        .CSW            ( CSW            )) // [  8] Chip select width in bits
     u_spi_master
-    (   .o_spi_cs       ( o_spi_cs       ),
-        .o_spi_sclk     ( o_spi_sclk     ),
-        .o_spi_mosi     ( o_spi_mosi     ),
-        .i_spi_miso     ( i_spi_miso     ),
-        .o_spi_dir      ( o_spi_dir      ),
-        .i_clk          ( i_pclk         ),
-        .i_rstn         ( i_presetn      ),
-        .i_spi_start    ( w_spi_start    ),
-        .o_spi_done     ( w_spi_done     ),
-        .i_spi_dato     ( r_wdata        ),
-        .o_spi_dati     ( w_spi_dati     ),
-        .i_spi_cmd      ( r_cmd          ),
-        .i_spi_adr      ( r_adr          ),
-        .i_spi_cs_sel   ( r_cs_sel       ),
-        .i_spi_adr_en   ( r_adr_en       ),
-        .i_spi_dat_en   ( r_dat_en       ));
+    (   //----------------------------------//-------------------------------------------
+        // Global Signals                   // Size & Descriptions
+        //----------------------------------//-------------------------------------------        
+        .i_clk          ( i_pclk         ), // [  1] APB clock
+        .i_rstn         ( i_presetn      ), // [  1] APB active-low asynchronous reset
+        //----------------------------------//-------------------------------------------
+        // SPI Signals                      // Size & Descriptions
+        //----------------------------------//-------------------------------------------
+        .o_spi_cs       ( o_spi_cs       ), // [NUM_CS] SPI chip select
+        .o_spi_sclk     ( o_spi_sclk     ), // [  1] SPI clock
+        .o_spi_mosi     ( o_spi_mosi     ), // [  1] SPI master out slave in
+        .i_spi_miso     ( i_spi_miso     ), // [  1] SPI master in slave out
+        //----------------------------------//-------------------------------------------
+        //                                  // Size & Descriptions
+        //----------------------------------//-------------------------------------------
+        .o_spi_dir      ( o_spi_dir      ), // [  1] SPI direction (1=master out, 0=master in)
+        .i_spi_start    ( w_spi_start    ), // [  1] SPI start signal
+        .o_spi_done     ( w_spi_done     ), // [  1] SPI done signal
+        .i_spi_dato     ( r_wdata        ), // [ SD] SPI data output
+        .o_spi_dati     ( w_spi_dati     ), // [ SD] SPI data input
+        .i_spi_cmd      ( r_cmd          ), // [ SC] SPI command
+        .i_spi_adr      ( r_adr          ), // [ SA] SPI address
+        .i_spi_cs_sel   ( r_cs_sel       ), // [CSW] SPI chip select
+        .i_spi_adr_en   ( r_adr_en       ), // [  1] SPI address phase enable
+        .i_spi_dat_en   ( r_dat_en       ));// [  1] SPI data phase enable
 
 endmodule : apb_spi
 `default_nettype wire

@@ -1,39 +1,50 @@
 `default_nettype none
 module apb_vga
-#(
-    parameter integer D = 32,
-    parameter integer A = 24,
-    parameter integer O = 1,
-    parameter integer I = 0,
-    parameter integer H_ACTIVE = 640,
-    parameter integer V_ACTIVE = 480,
-    parameter integer MAX_W = 640,
-    parameter integer MAX_H = 480
-) (
-    input  wire                     i_pclk,
-    input  wire                     i_presetn,
-    input  wire [A-1:0]             i_paddr,
-    input  wire [2:0]               i_pprot,
-    input  wire [O-1:0]             i_pselx,
-    input  wire                     i_penable,
-    input  wire                     i_pwrite,
-    input  wire [D-1:0]             i_pwdata,
-    input  wire [(D/8)-1:0]         i_pstrb,
-    output reg                      o_pready,
-    output reg  [D-1:0]             o_prdata,
-    output reg                      o_pslverr,
-    input  wire [9:0]               i_red,
-    input  wire [9:0]               i_green,
-    input  wire [9:0]               i_blue,
-    output wire [9:0]               o_vga_r,
-    output wire [9:0]               o_vga_g,
-    output wire [9:0]               o_vga_b,
+#(  //----------------------------------//-----------------------------------------------
+    // Parameters                       // Descriptions
+    //----------------------------------//-----------------------------------------------
+    parameter integer D = 32,           // [32] APB data bus width (bits)
+    parameter integer A = 24,           // [32] APB address bus width (bits)
+    parameter integer O = 1,            // [32] APB slave select width (number of slaves)
+    parameter integer I = 0,            // [32] APB slave index
+    parameter integer H_ACTIVE = 640,   // [32] VGA horizontal active pixels
+    parameter integer V_ACTIVE = 480,   // [32] VGA vertical active pixels
+    parameter integer MAX_W = 640,      // [32] maximum horizontal pixels
+    parameter integer MAX_H = 480       // [32] maximum vertical pixels
+)  (//----------------------------------//-----------------------------------------------
+    // Global Signals                   // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire             i_pclk,     // APB clock
+    input  wire             i_presetn,  // APB reset (active low)
+    //----------------------------------//-----------------------------------------------
+    // APB interface                    // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire [    A-1:0] i_paddr,    // APB address bus
+    input  wire [      2:0] i_pprot,    // APB protection type (ignored)
+    input  wire [    O-1:0] i_pselx,    // APB slave select (one-hot)
+    input  wire             i_penable,  // APB enable
+    input  wire             i_pwrite,   // APB write enable 
+    input  wire [    D-1:0] i_pwdata,   // APB write data bus
+    input  wire [(D/8)-1:0] i_pstrb,    // APB write strobes (byte enables)
+    output reg              o_pready,   // APB ready
+    output reg  [    D-1:0] o_prdata,   // APB read data bus
+    output reg              o_pslverr,  // APB slave error
+    input  wire [      9:0] i_red,      // VGA red input
+    input  wire [      9:0] i_green,    // VGA green input
+    input  wire [      9:0] i_blue,     // VGA blue input
+    output wire [9:0] o_vga_r,
+    output wire [9:0] o_vga_g,
+    output wire [9:0] o_vga_b,
     output wire                     o_hsync,
     output wire                     o_vsync,
     output wire                     o_vga_sync,
     output wire                     o_vga_blank,
     output wire                     o_vga_clock
 );
+
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
     localparam integer FB_WORDS = MAX_W * MAX_H;
     localparam integer FB_ADDR_W = $clog2(FB_WORDS);
     localparam logic [A-1:0] ADDR_ID      = 'h0000;
@@ -42,20 +53,22 @@ module apb_vga
     localparam logic [A-1:0] ADDR_BGCOLOR = 'h000C;
     localparam logic [A-1:0] ADDR_FB_BASE = 'h1000;
 
-    reg                      r_fb_wr_en;
-    reg [FB_ADDR_W-1:0]      r_fb_wr_addr;
-    reg [29:0]               r_fb_wr_data;
-    reg                      r_ctl_fb_wr_en;
-    reg                      r_ctl_bg_force;
-    reg [29:0]               r_bg_color;
-    reg [FB_ADDR_W-1:0]      r_last_fb_wr_addr;
-    reg [29:0]               r_vga_beat;
 
-    reg [29:0]               r_fb_shadow [0:FB_WORDS-1];
-
-    wire [9:0]               w_core_vga_r;
-    wire [9:0]               w_core_vga_g;
-    wire [9:0]               w_core_vga_b;
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    reg                  r_fb_wr_en;                // 
+    reg  [FB_ADDR_W-1:0] r_fb_wr_addr;              // 
+    reg  [         29:0] r_fb_wr_data;              // 
+    reg                  r_ctl_fb_wr_en;            //
+    reg                  r_ctl_bg_force;            //
+    reg  [         29:0] r_bg_color;                //
+    reg  [FB_ADDR_W-1:0] r_last_fb_wr_addr;         //
+    reg  [         29:0] r_vga_beat;                // 
+    reg  [         29:0] r_fb_shadow [0:FB_WORDS-1];//
+    wire [          9:0] w_core_vga_r;              //
+    wire [          9:0] w_core_vga_g;              //
+    wire [          9:0] w_core_vga_b;
 
     wire w_selected = i_pselx[I];
     wire w_access = w_selected && i_penable;
@@ -136,35 +149,41 @@ module apb_vga
     assign o_vga_b = r_ctl_bg_force ? r_bg_color[ 9: 0] : w_core_vga_b;
 
     vga_controller
-    #(  //-------------------------------
-        // Parameters
-        //---------------------------
-        .H_ACTIVE        (H_ACTIVE),
-        .V_ACTIVE        (V_ACTIVE),
-        .MAX_W          ( MAX_W),
-        .MAX_H          ( MAX_H),
-        .USE_FRAMEBUFFER (1'b0)
-    ) u_vga_controller (
-        .i_clk       (i_pclk),
-        .i_rstn      (i_presetn),
-        .i_red       (r_vga_beat[ 9: 0]),
-        .i_green     (r_vga_beat[19:10]),
-        .i_blue      (r_vga_beat[29:20]),
+    #(  //-------------------------------------//----------------------------------------
+        // Parameters                          // Descriptions
+        //-------------------------------------//----------------------------------------
+        .H_ACTIVE       ( H_ACTIVE          ), // [32] VGA horizontal active pixels
+        .V_ACTIVE       ( V_ACTIVE          ), // [32] VGA vertical active pixels
+        .MAX_W          ( MAX_W             ), // [32] maximum horizontal pixels
+        .MAX_H          ( MAX_H             ), // [32] maximum vertical pixels
+        .USE_FRAMEBUFFER( 1'b0              )) // [ 1] use framebuffer (1) or direct RGB input (0)
+    u_vga_controller                           //----------------------------------------
+    (   //-------------------------------------//----------------------------------------
+        // Global Signals                      // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .i_clk          ( i_pclk            ), // [ 1] APB clock
+        .i_rstn         ( i_presetn         ), // [ 1] APB reset (active low)
+        .i_red          ( r_vga_beat[ 9: 0] ), // [10] VGA red input
+        .i_green        ( r_vga_beat[19:10] ), // [10] VGA green input
+        .i_blue         ( r_vga_beat[29:20] ), // [10] VGA blue input
         /* verilator lint_off PINCONNECTEMPTY */
-        .o_coord_x   (),
-        .o_coord_y   (),
+        .o_coord_x      (                   ), // [32] VGA horizontal pixel coordinate
+        .o_coord_y      (                   ), // [32] VGA vertical pixel coordinate
         /* verilator lint_on PINCONNECTEMPTY */
-        .i_fb_wr_en  (r_fb_wr_en),
-        .i_fb_wr_addr(r_fb_wr_addr),
-        .i_fb_wr_data(r_fb_wr_data),
-        .o_vga_r     (w_core_vga_r),
-        .o_vga_g     (w_core_vga_g),
-        .o_vga_b     (w_core_vga_b),
-        .o_hsync     (o_hsync),
-        .o_vsync     (o_vsync),
-        .o_vga_sync  (o_vga_sync),
-        .o_vga_blank (o_vga_blank),
-        .o_vga_clock (o_vga_clock)
-    );
-endmodule
+        .i_fb_wr_en     ( r_fb_wr_en        ), // [ 1] framebuffer write enable
+        .i_fb_wr_addr   ( r_fb_wr_addr      ), // [FB_ADDR_W] framebuffer write address
+        .i_fb_wr_data   ( r_fb_wr_data      ), // [30] framebuffer write data
+        //-------------------------------------//----------------------------------------
+        // VGA Signals                         // Size & Descriptions
+        //-------------------------------------//----------------------------------------
+        .o_vga_r        ( w_core_vga_r      ), // [10] VGA red output
+        .o_vga_g        ( w_core_vga_g      ), // [10] VGA green output
+        .o_vga_b        ( w_core_vga_b      ), // [10] VGA blue output
+        .o_hsync        ( o_hsync           ), // [ 1] VGA horizontal sync output
+        .o_vsync        ( o_vsync           ), // [ 1] VGA vertical sync output
+        .o_vga_sync     ( o_vga_sync        ), // [ 1] VGA sync output
+        .o_vga_blank    ( o_vga_blank       ), // [ 1] VGA blank output
+        .o_vga_clock    ( o_vga_clock       )); // [ 1] VGA clock output
+
+endmodule : apb_vga
 `default_nettype wire
