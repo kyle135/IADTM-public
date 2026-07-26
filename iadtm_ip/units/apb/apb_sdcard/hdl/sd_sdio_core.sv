@@ -167,6 +167,8 @@ module sd_sdio_core
     // Block buffer (async-read reg array; firmware + engine, mutually exclusive in time)
     logic [31:0]  r_buf [0:BUF_WORDS-1];
 
+    logic [6:0] v_c7;                   //
+
     integer li;
 
     //-----------------------------------------------------------------------------------
@@ -190,6 +192,22 @@ module sd_sdio_core
     assign w_fall =  w_tick &  r_sd_clk;   // SD_CLK about to fall (host drives here)
     assign w_rise =  w_tick & ~r_sd_clk;   // SD_CLK about to rise (host samples here)
     assign w_elem_last = i_bus_width4 ? 13'(N_ELEM_4 - 1) : 13'(N_ELEM_1 - 1);
+
+    
+    always @*
+        if (r_resp_type_l == 2'd2) begin
+            for (li = 47; li >= 8; li = li - 1) begin
+                if (li == 47) v_c7 = crc7_step(6'd0, r_resp_sh[li[7:0]]);
+                else          v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
+            end
+        end
+        else begin
+            for (li = 127; li >= 8; li = li - 1) begin
+                if (li == 127) v_c7 = crc7_step(6'd0, r_resp_sh[li[7:0]]);
+                else           v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
+            end
+        end
+
 
     //-----------------------------------------------------------------------------------
     // SD clock divider
@@ -319,10 +337,7 @@ module sd_sdio_core
                     // Recompute CRC7 over the assembled response content and compare to the
                     // CRC field [7:1]. Content = [47:8] (48-bit) or [127:8] (R2). Firmware
                     // should ignore this flag for R3/OCR (CMD41/58), which carries no CRC.
-                    logic [6:0] v_c7;
-                    v_c7 = 7'd0;
-                    for (li = (r_resp_type_l == 2'd2) ? 127 : 47; li >= 8; li = li - 1)
-                        v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
+
                     r_cmd_crc_err <= (v_c7 != r_resp_sh[7:1]);
                     r_timeout     <= RESP_TO;
                     if (r_data_present_l)
