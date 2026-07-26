@@ -89,22 +89,34 @@ module sd_sdio_core
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int BLOCK_BITS  = BLOCK_BYTES*8;          // 4096 payload bits per block
-    localparam int N_ELEM_4    = BLOCK_BITS/4;           // 1024 nibbles in 4-bit mode
-    localparam int N_ELEM_1    = BLOCK_BITS;             // 4096 bits  in 1-bit mode
-    localparam [31:0] RESP_TO  = 32'd200_000;            // Response/data start-bit timeout (SD ticks)
+    localparam int BLOCK_BITS  = BLOCK_BYTES*8; // 4096 payload bits per block
+    localparam int N_ELEM_4    = BLOCK_BITS/4;  // 1024 nibbles in 4-bit mode
+    localparam int N_ELEM_1    = BLOCK_BITS;    // 4096 bits  in 1-bit mode
+    localparam [31:0] RESP_TO  = 32'd200_000;   // Response/data start-bit timeout (SD ticks)
 
+    //-----------------------------------------------------------------------------------
+    // Type definitions
+    //-----------------------------------------------------------------------------------
     typedef enum logic [3:0] {
-        ST_IDLE, ST_CMD_TX, ST_RESP_WAIT, ST_RESP_RX, ST_RESP_CHK,
-        ST_DAT_RWAIT, ST_DAT_READ, ST_DAT_RCRC,
-        ST_DAT_WSETUP, ST_DAT_WRITE, ST_DAT_WCRC, ST_DAT_WACK,
-        ST_DONE
+        ST_IDLE,                                // Waiting for i_start
+        ST_CMD_TX,                              // Command bits shifted out
+        ST_RESP_WAIT,                           // Wait for response start bit from card
+        ST_RESP_RX,                             // Response bits shifted in
+        ST_RESP_CHK,                            // Response CRC7 check
+        ST_DAT_RWAIT,                           // Wait for data start bit from card
+        ST_DAT_READ,                            // Data read from card 
+        ST_DAT_RCRC,                            // Data CRC16 check  
+        ST_DAT_WSETUP,                          // Drive start bit, prefetch first word
+        ST_DAT_WRITE,                           // Data write to card
+        ST_DAT_WCRC,                            // Drive CRC16 to card
+        ST_DAT_WACK,                            // Wait for card to release DAT0 (busy)
+        ST_DONE                                 // Transaction complete, return to idle
     } state_t;
 
     //-----------------------------------------------------------------------------------
-    // Bit-serial CRC step functions
+    //  Tasks & Functions
     //-----------------------------------------------------------------------------------
-    // CRC7: x^7 + x^3 + 1 (command/response), MSB-first.
+    // Bit-serial CRC step functions - CRC7: x^7 + x^3 + 1 (command/response), MSB-first.
     function automatic logic [6:0] crc7_step(input logic [6:0] c, input logic d);
         logic inv;
         begin
@@ -129,47 +141,54 @@ module sd_sdio_core
     //-----------------------------------------------------------------------------------
     // Local nets / registers
     //-----------------------------------------------------------------------------------
-    // Clock generation
-    logic [15:0]  r_clk_cnt;
-    logic         r_sd_clk;
-    logic         w_tick, w_fall, w_rise;
-
-    // FSM + status
-    state_t       r_state;
-    logic         r_done;
-    logic         r_cmd_crc_err, r_cmd_timeout, r_dat_crc_err;
-    logic [31:0]  r_timeout;
-
-    // Command / response
-    logic [47:0]  r_cmd_sh;
-    logic [7:0]   r_bit;
-    logic [135:0] r_resp_sh;
-    logic [7:0]   r_resp_len;
-    logic [1:0]   r_resp_type_l;
-    logic         r_data_present_l, r_data_write_l;
-
-    // Data engine
-    logic [12:0]  r_delem;              // payload element counter
-    logic [12:0]  w_elem_last;          // terminal element index
-    logic [4:0]   r_wcnt;               // bits/nibbles accumulated toward current word
+    // Clock generation                 //-----------------------------------------------
+    logic [  15:0] r_clk_cnt;           // CLKDIV counter (half-period) 
+    logic          r_sd_clk;            // 
+    logic          w_tick;              //
+    logic          w_fall;              //
+    logic          w_rise;              // 
+    // FSM + status                     //-----------------------------------------------
+    state_t        r_state;             // current state
+    logic          r_done;              // 1-cycle pulse when transaction completes
+    logic          r_cmd_crc_err;       // response CRC7 mismatch (until next start)
+    logic          r_cmd_timeout;       // no response start bit before timeout
+    logic          r_dat_crc_err;       // data-block CRC16 mismatch / timeout
+    logic [  31:0] r_timeout;           // response/data start-bit timeout counter
+    // Command / response               //-----------------------------------------------
+    logic [  47:0] r_cmd_sh;            // command shift register (48 bits)
+    logic [   7:0] r_bit;               // 
+    logic [ 135:0] r_resp_sh;           // 
+    logic [   7:0] r_resp_len;          //
+    logic [   1:0] r_resp_type_l;       //
+    logic          r_data_present_l;    //
+    logic          r_data_write_l;      // 
+    // Data engine                      //---------------------------------------------------
+    logic [  12:0] r_delem;             // payload element counter
+    logic [  12:0] w_elem_last;         // terminal element index
+    logic [   4:0] r_wcnt;              // bits/nibbles accumulated toward current word
     logic [AW-1:0] r_waddr;             // engine buffer word address
-    logic [31:0]  r_acc;                // read accumulator
-    logic [31:0]  r_wsh;                // write shift register (current word)
-    logic [3:0]   r_dcrc_cnt;
-    logic [15:0]  r_crc16    [3:0];     // per-lane CRC16 gen/check
-    logic [15:0]  r_crc16_rx [3:0];     // per-lane received CRC16
-    logic [2:0]   r_wack;
-
-    // Pad drives
-    logic         r_cmd_out, r_cmd_oe, r_dat_oe;
-    logic [3:0]   r_dat_out;
-
+    logic [  31:0] r_acc;               // read accumulator
+    logic [  31:0] r_wsh;               // write shift register (current word)
+    logic [   3:0] r_dcrc_cnt;          // CRC16 shift counter (4-bit lanes)
+    logic [  15:0] r_crc16    [3:0];    // per-lane CRC16 gen/check
+    logic [  15:0] r_crc16_rx [3:0];    // per-lane received CRC16
+    logic [   2:0] r_wack;              // wait for card to release DAT0 (busy) after write
+    // Pad drives                       //---------------------------------------
+    logic          r_cmd_out;           // 
+    logic          r_cmd_oe;            //
+    logic          r_dat_oe;            //
+    logic [   3:0] r_dat_out;           //
     // Block buffer (async-read reg array; firmware + engine, mutually exclusive in time)
-    logic [31:0]  r_buf [0:BUF_WORDS-1];
-
-    logic [6:0] v_c7;                   //
+    logic [  31:0] r_buf [0:BUF_WORDS-1];
+    // CRC7 recomputation for response check
+    logic [   6:0] v_c7;                   //
 
     integer li;
+    // Block buffer writes (firmware write when idle; engine write during read-from-card)
+    logic          w_eng_buf_we;
+    logic [AW-1:0] w_eng_buf_addr;
+    logic [  31:0] w_eng_buf_wdata;
+
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments
@@ -227,9 +246,6 @@ module sd_sdio_core
     //-----------------------------------------------------------------------------------
     // Block buffer writes (firmware write when idle; engine write during read-from-card)
     //-----------------------------------------------------------------------------------
-    logic        w_eng_buf_we;
-    logic [AW-1:0] w_eng_buf_addr;
-    logic [31:0] w_eng_buf_wdata;
 
     always_ff @(posedge i_clk) begin : BUFWR
         if (i_buf_we && !o_busy)      r_buf[i_buf_addr]     <= i_buf_wdata;
@@ -295,8 +311,9 @@ module sd_sdio_core
                                 r_cmd_oe <= 1'b0;
                                 r_timeout <= RESP_TO;
                                 if (r_data_present_l)
-                                    r_state <= r_data_write_l ? ST_DAT_WSETUP : ST_DAT_RWAIT;
-                                else r_state <= ST_DONE;
+                                    r_state <= state_t'(r_data_write_l ? ST_DAT_WSETUP : ST_DAT_RWAIT);
+                                else
+                                    r_state <= ST_DONE;
                             end
                             else begin
                                 r_cmd_oe  <= 1'b0;
@@ -341,8 +358,9 @@ module sd_sdio_core
                     r_cmd_crc_err <= (v_c7 != r_resp_sh[7:1]);
                     r_timeout     <= RESP_TO;
                     if (r_data_present_l)
-                        r_state <= r_data_write_l ? ST_DAT_WSETUP : ST_DAT_RWAIT;
-                    else r_state <= ST_DONE;
+                        r_state <= state_t'(r_data_write_l ? ST_DAT_WSETUP : ST_DAT_RWAIT);
+                    else
+                        r_state <= ST_DONE;
                 end
                 //-----------------------------------------------------------------------
                 // DATA READ

@@ -88,14 +88,15 @@ module apb_sdcard
     //-----------------------------------------------------------------------------------
     // Local nets / registers
     //-----------------------------------------------------------------------------------
-    // Config registers
-    logic [31:0]  r_arg;
-    logic [5:0]   r_cmd_index;
-    logic [1:0]   r_resp_type;
-    logic         r_data_present, r_data_write;
-    logic         r_bus_width4, r_clk_en;
-    logic [15:0]  r_clk_div;
-    logic [6:0]   r_buf_ptr;
+    // Config registers                             //-----------------------------------
+    logic [31:0]  r_arg;                            // command argument
+    logic [5:0]   r_cmd_index;                      // command index (0..63)
+    logic [1:0]   r_resp_type;                      // response type (0 none,1 R48,2 R136,3 R48+busy)
+    logic         r_data_present;                   // 1=command has data transfer, 0=no data transfer
+    logic         r_data_write;                     // 1=to card, 0=from card
+    logic         r_bus_width4, r_clk_en;           // 1=4-bit DAT bus, 0=1-bit DAT bus; 1=enable SD_CLK, 0=hold SD_CLK low
+    logic [15:0]  r_clk_div;                        // SD_CLK half-period-1 (SD_CLK = pclk/(2*(div+1)))
+    logic [6:0]   r_buf_ptr;                        // buffer word pointer (0..127)
     logic         r_irq_enable, r_irq_pending;
     logic         r_start;               // 1-cycle start pulse to the core
 
@@ -112,6 +113,7 @@ module apb_sdcard
     logic         w_cmd_out, w_cmd_oe, w_cmd_in;
     logic [3:0]   w_dat_out, w_dat_in;
     logic         w_dat_oe;
+    logic         w_buf_we;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and tri-state pads
@@ -137,6 +139,8 @@ module apb_sdcard
     assign t_sd_dat = w_dat_oe ? w_dat_out : 4'bzzzz;
     assign w_dat_in = t_sd_dat;
 
+    assign w_buf_we = w_wr && (i_paddr == ADDR_DATA);
+
     //-----------------------------------------------------------------------------------
     // APB read mux (single-cycle; pready always high)
     //-----------------------------------------------------------------------------------
@@ -155,9 +159,9 @@ module apb_sdcard
                     ADDR_CLKDIV: o_prdata = {16'd0, r_clk_div};
                     ADDR_STATUS: o_prdata = {26'd0, i_sd_cd, w_dat0_busy, w_dat_crc_err,
                                              w_cmd_timeout, w_cmd_crc_err, w_busy};
-                    ADDR_RESP0:  o_prdata = w_resp[31:0];
-                    ADDR_RESP1:  o_prdata = w_resp[63:32];
-                    ADDR_RESP2:  o_prdata = w_resp[95:64];
+                    ADDR_RESP0:  o_prdata = w_resp[ 31: 0];
+                    ADDR_RESP1:  o_prdata = w_resp[ 63:32];
+                    ADDR_RESP2:  o_prdata = w_resp[ 95:64];
                     ADDR_RESP3:  o_prdata = w_resp[127:96];
                     ADDR_DATA:   o_prdata = w_buf_rdata;
                     ADDR_BUFPTR: o_prdata = {25'd0, r_buf_ptr};
@@ -236,35 +240,38 @@ module apb_sdcard
         .BUF_WORDS   ( 128            ),
         .AW          ( 7              ))
     u_core
-    (   .i_clk         ( i_pclk        ),
-        .i_rstn        ( i_presetn     ),
-        .i_clk_div     ( r_clk_div     ),
-        .i_bus_width4  ( r_bus_width4  ),
-        .i_clk_en      ( r_clk_en      ),
-        .i_start       ( r_start       ),
-        .i_cmd_index   ( r_cmd_index   ),
-        .i_cmd_arg     ( r_arg         ),
-        .i_resp_type   ( r_resp_type   ),
-        .i_data_present( r_data_present),
-        .i_data_write  ( r_data_write  ),
-        .i_buf_we      ( w_wr && (i_paddr == ADDR_DATA) ),
-        .i_buf_addr    ( r_buf_ptr     ),
-        .i_buf_wdata   ( i_pwdata      ),
-        .o_buf_rdata   ( w_buf_rdata   ),
-        .o_busy        ( w_busy        ),
-        .o_done        ( w_done        ),
-        .o_resp        ( w_resp        ),
-        .o_cmd_crc_err ( w_cmd_crc_err ),
-        .o_cmd_timeout ( w_cmd_timeout ),
-        .o_dat_crc_err ( w_dat_crc_err ),
-        .o_dat0_busy   ( w_dat0_busy   ),
-        .o_sd_clk      ( o_sd_clk      ),
-        .o_cmd_out     ( w_cmd_out     ),
-        .o_cmd_oe      ( w_cmd_oe      ),
-        .i_cmd_in      ( w_cmd_in      ),
-        .o_dat_out     ( w_dat_out     ),
-        .o_dat_oe      ( w_dat_oe      ),
-        .i_dat_in      ( w_dat_in      ));
+    (   //---------------------------------//---------------------------------------
+        // Global Signals                  // Size & Descriptions
+        //---------------------------------//---------------------------------------
+        .i_clk         ( i_pclk         ), // [  1] Peripheral clock
+        .i_rstn        ( i_presetn      ), // [  1] Active-low asynchronous reset
+        .i_clk_div     ( r_clk_div      ), // [ 16] SD_CLK half-period-1 (SD_CLK = pclk/(2*(div+1)))
+        .i_bus_width4  ( r_bus_width4   ), // [  1] 1=4-bit DAT bus, 0=1-bit DAT bus
+        .i_clk_en      ( r_clk_en       ), // [  1] 1=enable SD_CLK, 0=hold SD_CLK low
+        .i_start       ( r_start        ), // [  1] 1-cycle start pulse to initiate a transaction
+        .i_cmd_index   ( r_cmd_index    ), // [  6] Command index (0..63)
+        .i_cmd_arg     ( r_arg          ), // [ 32] Command argument
+        .i_resp_type   ( r_resp_type    ), // [  2] Response type (0 none,1 R48,2 R136,3 R48+busy)
+        .i_data_present( r_data_present ), // [  1] 1=command has data transfer, 0=no data transfer
+        .i_data_write  ( r_data_write   ), // [  1] 1=write to card, 0=read from card
+        .i_buf_we      ( w_buf_we       ), // [  1] 1=write to buffer (from APB), 0=read from buffer (to APB)
+        .i_buf_addr    ( r_buf_ptr      ), // [  7] Buffer word pointer (0..127)
+        .i_buf_wdata   ( i_pwdata       ), // [ 32] Buffer write data (from APB)
+        .o_buf_rdata   ( w_buf_rdata    ), // [ 32] Buffer read data (to APB)
+        .o_busy        ( w_busy         ), // [  1] Core is busy (command in progress)
+        .o_done        ( w_done         ), // [  1] Core has completed the transaction
+        .o_resp        ( w_resp         ), // [128] Response bits (R1/R3/R7=32, R2=136)
+        .o_cmd_crc_err ( w_cmd_crc_err  ), // [  1] Command CRC error
+        .o_cmd_timeout ( w_cmd_timeout  ), // [  1] Command timeout error
+        .o_dat_crc_err ( w_dat_crc_err  ), // [  1] Data CRC error
+        .o_dat0_busy   ( w_dat0_busy    ), // [  1] DAT0 is busy (card is busy)
+        .o_sd_clk      ( o_sd_clk       ), // [  1] SD clock
+        .o_cmd_out     ( w_cmd_out      ), // [  1] Command output (to SD card)
+        .o_cmd_oe      ( w_cmd_oe       ), // [  1] Command output enable (1=drive cmd_out, 0=tri-state)
+        .i_cmd_in      ( w_cmd_in       ), // [  1] Command input (from SD card)
+        .o_dat_out     ( w_dat_out      ), // [  4] Data output (to SD card)
+        .o_dat_oe      ( w_dat_oe       ), // [  4] Data output enable (1=drive dat_out, 0=tri-state)
+        .i_dat_in      ( w_dat_in       ));// [  4] Data input (from SD card)
 
 endmodule : apb_sdcard
 `default_nettype wire
