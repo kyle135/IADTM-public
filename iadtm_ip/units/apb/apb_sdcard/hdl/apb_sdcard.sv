@@ -72,57 +72,67 @@ module apb_sdcard
     //-----------------------------------------------------------------------------------
     //  Local parameters (register byte offsets)
     //-----------------------------------------------------------------------------------
-    localparam logic [A-1:0] ADDR_ARG    = 'h00;
-    localparam logic [A-1:0] ADDR_CMD    = 'h04;
-    localparam logic [A-1:0] ADDR_CTRL   = 'h08;
-    localparam logic [A-1:0] ADDR_CLKDIV = 'h0C;
-    localparam logic [A-1:0] ADDR_STATUS = 'h10;
-    localparam logic [A-1:0] ADDR_RESP0  = 'h14;
-    localparam logic [A-1:0] ADDR_RESP1  = 'h18;
-    localparam logic [A-1:0] ADDR_RESP2  = 'h1C;
-    localparam logic [A-1:0] ADDR_RESP3  = 'h20;
-    localparam logic [A-1:0] ADDR_DATA   = 'h24;
-    localparam logic [A-1:0] ADDR_BUFPTR = 'h28;
-    localparam logic [A-1:0] ADDR_IRQ    = 'h2C;
+    localparam logic [A-1:0] ADDR_ARG    = 'h00;    // command argument
+    localparam logic [A-1:0] ADDR_CMD    = 'h04;    // command index, response type, data present/write
+    localparam logic [A-1:0] ADDR_CTRL   = 'h08;    // start, bus width, clock enable, buffer pointer reset
+    localparam logic [A-1:0] ADDR_CLKDIV = 'h0C;    // SD_CLK half-period-1 (SD_CLK = pclk/(2*(div+1)))
+    localparam logic [A-1:0] ADDR_STATUS = 'h10;    // busy, cmd/dat CRC error, cmd timeout, DAT0 busy, card detect
+    localparam logic [A-1:0] ADDR_RESP0  = 'h14;    // response bits [31:0]
+    localparam logic [A-1:0] ADDR_RESP1  = 'h18;    // response bits [63:32]
+    localparam logic [A-1:0] ADDR_RESP2  = 'h1C;    // response bits [95:64]
+    localparam logic [A-1:0] ADDR_RESP3  = 'h20;    // response bits [127:96]
+    localparam logic [A-1:0] ADDR_DATA   = 'h24;    // buffer window (128x32) for block data transfer
+    localparam logic [A-1:0] ADDR_BUFPTR = 'h28;    // buffer word pointer (0..127)
+    localparam logic [A-1:0] ADDR_IRQ    = 'h2C;    // interrupt pending (W1C), enable
 
     //-----------------------------------------------------------------------------------
     // Local nets / registers
     //-----------------------------------------------------------------------------------
     // Config registers                             //-----------------------------------
-    logic [31:0]  r_arg;                            // command argument
-    logic [5:0]   r_cmd_index;                      // command index (0..63)
-    logic [1:0]   r_resp_type;                      // response type (0 none,1 R48,2 R136,3 R48+busy)
+    logic [ 31:0] r_arg;                            // command argument
+    logic [  5:0] r_cmd_index;                      // command index (0..63)
+    logic [  1:0] r_resp_type;                      // response type (0 none,1 R48,2 R136,3 R48+busy)
     logic         r_data_present;                   // 1=command has data transfer, 0=no data transfer
     logic         r_data_write;                     // 1=to card, 0=from card
     logic         r_bus_width4, r_clk_en;           // 1=4-bit DAT bus, 0=1-bit DAT bus; 1=enable SD_CLK, 0=hold SD_CLK low
-    logic [15:0]  r_clk_div;                        // SD_CLK half-period-1 (SD_CLK = pclk/(2*(div+1)))
-    logic [6:0]   r_buf_ptr;                        // buffer word pointer (0..127)
-    logic         r_irq_enable, r_irq_pending;
-    logic         r_start;               // 1-cycle start pulse to the core
-
-    // APB access decode
-    logic         w_selected, w_access, w_wr, w_rd, w_addr_valid;
-    logic         w_unused;
-
-    // Core interface
-    logic         w_busy, w_done;
-    logic [127:0] w_resp;
-    logic         w_cmd_crc_err, w_cmd_timeout, w_dat_crc_err, w_dat0_busy;
-    logic [31:0]  w_buf_rdata;
-    // Tri-state split
-    logic         w_cmd_out, w_cmd_oe, w_cmd_in;
-    logic [3:0]   w_dat_out, w_dat_in;
-    logic         w_dat_oe;
-    logic         w_buf_we;
+    logic  [15:0] r_clk_div;                        // SD_CLK half-period-1 (SD_CLK = pclk/(2*(div+1)))
+    logic [  6:0] r_buf_ptr;                        // buffer word pointer (0..127)
+    logic         r_irq_enable;                     // 1=enable interrupt, 0=disable interrupt
+    logic         r_irq_pending;                    // 1=transaction complete, 0=no interrupt pending
+    logic         r_start;                          // 1-cycle start pulse to the core
+    // APB access decode                            //-----------------------------------
+    logic         w_selected;                       // This slave is selected (i_pselx[I])
+    logic         w_access;                         // APB access (selected & penable)
+    logic         w_wr;                             // APB write access (access & pwrite)  
+    logic         w_rd;                             // APB read access (access & ~pwrite)   
+    logic         w_addr_valid;                     // APB address is valid (matches one of the defined offsets)
+    logic         w_unused;                         // APB protection bits are unused (XOR of all bits is 0)
+    // Core interface                               //-----------------------------------
+    logic         w_busy;                           // Core is busy (command in progress)
+    logic         w_done;                           // Core has completed the transaction
+    logic [127:0] w_resp;                           // Response bits (R1/R3/R7=32, R2=136)
+    logic         w_cmd_crc_err;                    // Command CRC error
+    logic         w_cmd_timeout;                    // Command timeout error
+    logic         w_dat_crc_err;                    // Data CRC error
+    logic         w_dat0_busy;                      // DAT0 line busy  
+    logic [ 31:0] w_buf_rdata;                      // Buffer read data (to APB)
+    // Tri-state split                              //-----------------------------------
+    logic         w_cmd_out;                        // Command output (to SD card)
+    logic         w_cmd_oe;                         // Command output enable (1=drive cmd_out, 0=tri-state)
+    logic         w_cmd_in;                         // Command input (from SD card)
+    logic [  3:0] w_dat_out;                        // Data output (to SD card)
+    logic [  3:0] w_dat_in;                         // Data input (from SD card)
+    logic         w_dat_oe;                         // Data output enable (1=drive dat_out, 0=tri-state)
+    logic         w_buf_we;                         // Buffer write enable (1=write to buffer, 0=read from buffer)
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and tri-state pads
     //-----------------------------------------------------------------------------------
-    assign w_selected = i_pselx[I];
-    assign w_access   = w_selected & i_penable;
-    assign w_wr       = w_access &  i_pwrite;
-    assign w_rd       = w_access & ~i_pwrite;
-    assign w_unused   = ^i_pprot;
+    assign w_selected = i_pselx[I];                 // This slave is selected (one-hot)
+    assign w_access   = w_selected & i_penable;     // APB access (selected & penable)
+    assign w_wr       = w_access &  i_pwrite;       // APB write access (access & pwrite)
+    assign w_rd       = w_access & ~i_pwrite;       // APB read access (access & ~pwrite)
+    assign w_unused   = ^i_pprot;                   // APB protection bits are unused (XOR of all bits is 0)
 
     assign w_addr_valid = (i_paddr == ADDR_ARG)    || (i_paddr == ADDR_CMD)    ||
                           (i_paddr == ADDR_CTRL)   || (i_paddr == ADDR_CLKDIV) ||
@@ -131,15 +141,14 @@ module apb_sdcard
                           (i_paddr == ADDR_RESP3)  || (i_paddr == ADDR_DATA)   ||
                           (i_paddr == ADDR_BUFPTR) || (i_paddr == ADDR_IRQ);
 
-    assign o_irq = r_irq_pending & r_irq_enable;
-
+    assign o_irq = r_irq_pending & r_irq_enable;        // Transaction-complete interrupt is pending and enabled
     // Bidirectional pads (wrapper owns the inouts; core drives out/oe, samples in).
-    assign t_sd_cmd = w_cmd_oe ? w_cmd_out : 1'bz;
-    assign w_cmd_in = t_sd_cmd;
-    assign t_sd_dat = w_dat_oe ? w_dat_out : 4'bzzzz;
-    assign w_dat_in = t_sd_dat;
-
-    assign w_buf_we = w_wr && (i_paddr == ADDR_DATA);
+    assign t_sd_cmd = w_cmd_oe ? w_cmd_out : 1'bz;      // Tri-state command line (1=drive, 0=tri-state)
+    assign w_cmd_in = t_sd_cmd;                         // Command input (from SD card)
+    assign t_sd_dat = w_dat_oe ? w_dat_out : 4'bzzzz;   // Tri-state data lines (1=drive, 0=tri-state)
+    assign w_dat_in = t_sd_dat;                         // Data input (from SD card)
+    
+    assign w_buf_we = w_wr && (i_paddr == ADDR_DATA);   // Buffer write enable is true when APB writes to the DATA register.
 
     //-----------------------------------------------------------------------------------
     // APB read mux (single-cycle; pready always high)

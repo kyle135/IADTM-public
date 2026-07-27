@@ -17,7 +17,7 @@ package apb_hdl_pkg;
     // Type Definition(s)
     //-------------------------------------------------------------------------
     typedef enum logic {            //
-        APB_NOT_SELECTED= 1'b0,     //
+        APB_NOT_SELECTED= 1'b0,     // 
         APB_SELECTED    = 1'b1      //
     } apb_select_t;
 

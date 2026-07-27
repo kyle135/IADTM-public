@@ -25,55 +25,51 @@
 //============================================================================
 
 module ahb_arbiter
-#(
-    parameter int N = 4,
-    parameter int A = 32,
-    parameter int D = 32
-)(
-    input  wire             clk,
-    input  wire             rstn,
-
-    // ---- Master ports (active-high HSEL acts as request) ----
-    input  wire [N-1:0]     m_HSEL,
-    input  wire [N-1:0]     m_HWRITE,
-    input  wire [N*2-1:0]   m_HTRANS,       // 2 bits per master, packed [master*2 +: 2]
-    input  wire [N*3-1:0]   m_HSIZE,        // 3 bits per master
-    input  wire [N*4-1:0]   m_HPROT,        // 4 bits per master
-    input  wire [N*A-1:0]   m_HADDR,        // A bits per master
-    input  wire [N*D-1:0]   m_HWDATA,       // D bits per master
-    output wire [N*D-1:0]   m_HRDATA,       // Broadcast slave read data to all masters
-    output wire [N-1:0]     m_HREADY,       // Per-master ready (only granted master sees slave HREADY)
-
-    // ---- Slave port (single downstream AHB-Lite slave) ----
-    output wire             s_HSEL,
-    output wire             s_HWRITE,
-    output wire [  1:0]     s_HTRANS,
-    output wire [  2:0]     s_HSIZE,
-    output wire [  3:0]     s_HPROT,
-    output wire [A-1:0]     s_HADDR,
-    output wire [D-1:0]     s_HWDATA,
-    input  wire [D-1:0]     s_HRDATA,
-    input  wire             s_HREADY
+#(  //--------------------------------------//-------------------------------------------
+    // Parameter(s)                         // Descriptions
+    //--------------------------------------//-------------------------------------------
+    parameter int           N = 4,          // Number of masters
+    parameter int           A = 32,         // Address width
+    parameter int           D = 32          // Data width
+)  (//--------------------------------------//-------------------------------------------
+    // Global Signals                       // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire             i_clk,          // Clock
+    input  wire             i_rstn,         // Asynchronous reset, active-low
+    //--------------------------------------//-------------------------------------------
+    // Master ports                         // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire [N  -1:0] i_m_HSEL,         // Per-master select
+    input  wire [N  -1:0] i_m_HWRITE,       // Per-master write (1=write, 0=read)
+    input  wire [N*2-1:0] i_m_HTRANS,       // 2 bits per master, packed [master*2 +: 2]
+    input  wire [N*3-1:0] i_m_HSIZE,        // 3 bits per master
+    input  wire [N*4-1:0] i_m_HPROT,        // 4 bits per master
+    input  wire [N*A-1:0] i_m_HADDR,        // A bits per master
+    input  wire [N*D-1:0] i_m_HWDATA,       // D bits per master
+    output wire [N*D-1:0] o_m_HRDATA,       // Broadcast slave read data to all masters
+    output wire [N  -1:0] o_m_HREADY,       // Per-master ready (only granted master sees slave HREADY)
+    //--------------------------------------//-------------------------------------------
+    // Slave port                           // Descriptions    
+    //--------------------------------------//-------------------------------------------
+    output wire           o_s_HSEL,         // Slave select
+    output wire           o_s_HWRITE,       // Slave write (1=write, 0=read)
+    output wire [    1:0] o_s_HTRANS,       // Slave transfer type
+    output wire [    2:0] o_s_HSIZE,        // Slave transfer size
+    output wire [    3:0] o_s_HPROT,        // Slave protection
+    output wire [A  -1:0] o_s_HADDR,        // Slave address
+    output wire [D  -1:0] o_s_HWDATA,       // Slave write data
+    input  wire [D  -1:0] i_s_HRDATA,       // Slave read data
+    input  wire           i_s_HREADY        // Slave ready
 );
 
-    // ================================================================
-    // Grant logic
-    // ================================================================
+    //-----------------------------------------------------------------------------------
+    // Local Parameters
+    //-----------------------------------------------------------------------------------
     localparam int NB = $clog2(N) > 0 ? $clog2(N) : 1;
 
-    reg  [NB-1:0] grant_r;          // Index of currently-granted master
-    reg  [NB-1:0] last_grant_r;     // Last granted master (round-robin start point)
-    reg            active_r;         // A transfer is in-progress (data phase pending)
-
-    // Request vector: master asserts HSEL and HTRANS is non-IDLE
-    wire [N-1:0] request;
-    genvar gi;
-    generate
-        for (gi = 0; gi < N; gi = gi + 1) begin : gen_req
-            assign request[gi] = m_HSEL[gi] && (m_HTRANS[gi*2 +: 2] != 2'b00);
-        end
-    endgenerate
-
+    //-----------------------------------------------------------------------------------
+    // Tasks and Options
+    //-----------------------------------------------------------------------------------
     // Round-robin next-grant function: starting from (last+1) mod N,
     // return the index of the first master with a pending request.
     // Returns `last` when no request is pending (caller checks |request).
@@ -99,16 +95,66 @@ module ahb_arbiter
             end
         end
     end
-    endfunction
+    endfunction    
 
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    reg  [NB-1:0] grant_r;                  // Index of currently-granted master
+    reg  [NB-1:0] last_grant_r;             // Last granted master (round-robin start point)
+    reg           active_r;                 // A transfer is in-progress (data phase pending)
+
+    // Request vector: master asserts HSEL and HTRANS is non-IDLE
+    wire [N-1:0] request;
+    // Grant vector: one-hot encoding of granted master
+    wire [NB-1:0] g = grant_r;
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+    genvar gi;
+    generate
+        for (gi = 0; gi < N; gi = gi + 1) begin : gen_req
+            assign request[gi] = i_m_HSEL[gi] && (i_m_HTRANS[gi*2 +: 2] != 2'b00);
+        end
+    endgenerate
+
+    // Address-phase mux: route granted master signals to slave
+    assign o_s_HSEL   = active_r && request[g];
+    assign o_s_HWRITE = i_m_HWRITE[g];
+    assign o_s_HTRANS = i_m_HTRANS[g*2 +: 2];
+    assign o_s_HSIZE  = i_m_HSIZE [g*3 +: 3];
+    assign o_s_HPROT  = i_m_HPROT [g*4 +: 4];
+    assign o_s_HADDR  = i_m_HADDR [g*A +: A];
+    // Data-phase mux: write data from granted master
+    // Grant is held until HREADY, so the same master owns both phases.
+    assign o_s_HWDATA = i_m_HWDATA[g*D +: D];
+
+    // Read data broadcast + per-master HREADY
+    generate
+        for (gi = 0; gi < N; gi = gi + 1) begin : gen_resp
+            // Broadcast: all masters receive the same slave read data
+            assign o_m_HRDATA[gi*D +: D] = i_s_HRDATA;
+
+            // HREADY:
+            //   - Granted active master → sees the real slave HREADY
+            //   - Non-requesting master  → HREADY=1 (do not stall its pipeline)
+            //   - Requesting but not granted → HREADY=0 (stalled, waiting)
+            assign o_m_HREADY[gi] = (active_r && (gi[NB-1:0] == g)) ? i_s_HREADY :
+                                     (!request[gi])                   ? 1'b1     : 1'b0;
+        end
+    endgenerate
+
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
     // Grant state machine
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge i_clk or negedge i_rstn) begin
+        if (!i_rstn) begin
             grant_r      <= '0;
             last_grant_r <= '0;
             active_r     <= 1'b0;
         end
-        else if (s_HREADY || !active_r) begin
+        else if (i_s_HREADY || !active_r) begin
             // Slave acknowledged current transfer, or bus is idle → re-arbitrate
             if (|request) begin
                 grant_r      <= next_grant(request, active_r ? grant_r : last_grant_r);
@@ -123,39 +169,6 @@ module ahb_arbiter
         end
     end
 
-    // ================================================================
-    // Address-phase mux: route granted master signals to slave
-    // ================================================================
-    wire [NB-1:0] g = grant_r;
 
-    assign s_HSEL   = active_r && request[g];
-    assign s_HWRITE = m_HWRITE[g];
-    assign s_HTRANS = m_HTRANS[g*2 +: 2];
-    assign s_HSIZE  = m_HSIZE [g*3 +: 3];
-    assign s_HPROT  = m_HPROT [g*4 +: 4];
-    assign s_HADDR  = m_HADDR [g*A +: A];
-
-    // ================================================================
-    // Data-phase mux: write data from granted master
-    // ================================================================
-    // Grant is held until HREADY, so the same master owns both phases.
-    assign s_HWDATA = m_HWDATA[g*D +: D];
-
-    // ================================================================
-    // Read data broadcast + per-master HREADY
-    // ================================================================
-    generate
-        for (gi = 0; gi < N; gi = gi + 1) begin : gen_resp
-            // Broadcast: all masters receive the same slave read data
-            assign m_HRDATA[gi*D +: D] = s_HRDATA;
-
-            // HREADY:
-            //   - Granted active master → sees the real slave HREADY
-            //   - Non-requesting master  → HREADY=1 (do not stall its pipeline)
-            //   - Requesting but not granted → HREADY=0 (stalled, waiting)
-            assign m_HREADY[gi] = (active_r && (gi[NB-1:0] == g)) ? s_HREADY :
-                                  (!request[gi])                   ? 1'b1     : 1'b0;
-        end
-    endgenerate
 
 endmodule : ahb_arbiter

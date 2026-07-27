@@ -59,23 +59,23 @@ module apb_memory
     // Parameters and typedefs
     //-------------------------------------------------------------------------
     typedef enum reg [1:0] {
-        APB_IDLE  = 'd0,
-        APB_READ  = 'd1,
-        APB_WRITE = 'd2,
-        APB_ERROR = 'd3
+        APB_IDLE  = 'd0,                        // Idle state: no transfer in progresS
+        APB_READ  = 'd1,                        // Read state: read transfer in progress
+        APB_WRITE = 'd2,                        // Write state: write transfer in progress
+        APB_ERROR = 'd3                         // Error state: transfer failed 
     } apb_slave_state_t;
 
     //-------------------------------------------------------------------------
     // Local net declaration
     //-------------------------------------------------------------------------
-    wire pwren;
-    wire prden;
-    wire [D/B-1:0] pwdata_strb_byte_0;
-    wire [D/B-1:0] pwdata_strb_byte_1;
-    wire [D/B-1:0] pwdata_strb_byte_2;
-    wire [D/B-1:0] pwdata_strb_byte_3;
-    wire [D  -1:0] pwdata_strb;
-    apb_slave_state_t apb_slave_state;
+    wire           pwren;                       // Write enable for memory (active during write transfer)
+    wire           prden;                       // Read enable for memory (active during read transfer)
+    wire [D/B-1:0] pwdata_strb_byte_0;          // Byte 0 of write data after applying write strobe
+    wire [D/B-1:0] pwdata_strb_byte_1;          // Byte 1 of write data after applying write strobe
+    wire [D/B-1:0] pwdata_strb_byte_2;          // Byte 2 of write data after applying write strobe
+    wire [D/B-1:0] pwdata_strb_byte_3;          // Byte 3 of write data after applying write strobe
+    wire [D  -1:0] pwdata_strb;                 // Write data after applying write strobes (byte-merged)
+    apb_slave_state_t apb_slave_state;          // Current state of the APB slave FSM
 
     //-------------------------------------------------------------------------
     // Combinational and Continuous Logic

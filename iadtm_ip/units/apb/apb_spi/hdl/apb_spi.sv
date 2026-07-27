@@ -101,10 +101,10 @@ module apb_spi
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_selected     = i_pselx[I];
-    assign w_access_phase = w_selected & i_penable;
-    assign w_apb_write_en = w_access_phase & i_pwrite;
-    assign w_apb_read_en  = w_access_phase & ~i_pwrite;
+    assign w_selected     = i_pselx[I];                 // APB slave selected
+    assign w_access_phase = w_selected & i_penable;     // APB access phase
+    assign w_apb_write_en = w_access_phase & i_pwrite;  // APB write enable
+    assign w_apb_read_en  = w_access_phase & ~i_pwrite; // APB read enable
 
     assign w_addr_valid = (i_paddr == ADDR_CMD)      ||
                           (i_paddr == ADDR_ADR)      ||

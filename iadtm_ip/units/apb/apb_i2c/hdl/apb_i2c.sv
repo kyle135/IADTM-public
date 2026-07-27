@@ -70,60 +70,62 @@ module apb_i2c
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic              r_start_request;
-    logic              r_recover_request;
-    logic              r_irq_pending;
-    logic              r_irq_enable;
-    logic              r_busy_prev;
-    logic              r_addr10;
-    logic [9:0]        r_dev_addr;
-    logic [7:0]        r_tx_len;
-    logic [7:0]        r_rx_len;
-    logic [7:0]        r_tx_last;
-
-    logic [7:0]        r_tx_buf [0:FIFO_DEPTH-1];
-    logic [7:0]        r_rx_buf [0:FIFO_DEPTH-1];
-    logic [FIFO_W-1:0] r_tx_wptr;
-    logic [FIFO_W-1:0] r_tx_rptr;
-    logic [FIFO_W-1:0] r_rx_wptr;
-    logic [FIFO_W-1:0] r_rx_rptr;
-    logic [FIFO_C-1:0] r_tx_count;
-    logic [FIFO_C-1:0] r_rx_count;
-
-    logic              w_selected;
-    logic              w_access_phase;
-    logic              w_apb_write_en;
-    logic              w_apb_read_en;
-    logic              w_addr_valid;
-    logic              w_addr_oor;
-
-    logic              w_i2c_start;
-    logic              w_i2c_recover;
-    logic              w_i2c_done;
-    logic              w_i2c_bus_err;
-    logic              w_i2c_arb_lost;
-    logic              w_i2c_addr_ack;
-    logic              w_i2c_data_ack;
-    logic              w_tx_pop;
-    logic              w_rx_push;
-    logic [7:0]        w_rx_data;
-    logic              w_scl_oen;
-    logic              w_sda_oen;
-    logic              w_scl_in;
-    logic              w_sda_in;
-
-    logic              w_busy;
-    logic              w_tx_full;
-    logic              w_tx_empty;
-    logic              w_rx_full;
-    logic              w_rx_empty;
-    logic [7:0]        w_tx_head;
-
-    logic              w_tx_apb_push;
-    logic              w_tx_core_pop;
-    logic              w_rx_core_push;
-    logic              w_rx_apb_pop;
-
+    // Registers                                    //-----------------------------------
+    logic              r_start_request;             // Request to start I2C transaction
+    logic              r_recover_request;           // Request to recover from bus error or arbitration loss
+    logic              r_irq_pending;               // IRQ pending flag
+    logic              r_irq_enable;                // IRQ enable flag
+    logic              r_busy_prev;                 // Previous value of busy flag for edge detection
+    logic              r_addr10;                    // 10-bit addressing mode flag
+    logic [9:0]        r_dev_addr;                  // 10-bit I2C device address
+    logic [7:0]        r_tx_len;                    // Number of bytes to transmit
+    logic [7:0]        r_rx_len;                    // Number of bytes to receive
+    logic [7:0]        r_tx_last;                   // Last byte written to TX FIFO (for APB readback)
+    // TX/RX FIFOs                                  //-----------------------------------
+    logic [7:0]        r_tx_buf [0:FIFO_DEPTH-1];   // TX FIFO buffer
+    logic [7:0]        r_rx_buf [0:FIFO_DEPTH-1];   // RX FIFO buffer
+    logic [FIFO_W-1:0] r_tx_wptr;                   // TX FIFO write pointer
+    logic [FIFO_W-1:0] r_tx_rptr;                   // TX FIFO read pointer
+    logic [FIFO_W-1:0] r_rx_wptr;                   // RX FIFO write pointer
+    logic [FIFO_W-1:0] r_rx_rptr;                   // RX FIFO read pointer
+    logic [FIFO_C-1:0] r_tx_count;                  // TX FIFO count
+    logic [FIFO_C-1:0] r_rx_count;                  // RX FIFO count
+    // APB interface signals                        //-----------------------------------
+    logic              w_selected;                  // APB slave selected
+    logic              w_access_phase;              // APB access phase
+    logic              w_apb_write_en;              // APB write enable
+    logic              w_apb_read_en;               // APB read enable
+    logic              w_addr_valid;                // APB address valid
+    logic              w_addr_oor;                  // APB address out of range
+    // I2C interface signals                        //-----------------------------------
+    logic              w_i2c_start;                 // Start I2C transaction
+    logic              w_i2c_recover;               // Recover from bus error or arbitration loss
+    logic              w_i2c_done;                  // I2C transaction done
+    logic              w_i2c_bus_err;               // I2C bus error detected
+    logic              w_i2c_arb_lost;              // I2C arbitration lost detected
+    logic              w_i2c_addr_ack;              // I2C address ACK received
+    logic              w_i2c_data_ack;              // I2C data ACK received
+    // TX/RX FIFO interface signals                 //-----------------------------------   
+    logic              w_tx_pop;                    // Pop from TX FIFO
+    logic              w_rx_push;                   // Push to RX FIFO
+    logic [7:0]        w_rx_data;                   // Data to push to RX FIFO 
+    logic              w_scl_oen;                   // SCL open-drain output enable
+    logic              w_sda_oen;                   // SDA open-drain output enable
+    logic              w_scl_in;                    // SCL input
+    logic              w_sda_in;                    // SDA input
+    // Miscellaneous signals                        //-----------------------------------
+    logic              w_busy;                      // Busy flag from I2C master
+    logic              w_tx_full;                   // TX FIFO full flag
+    logic              w_tx_empty;                  // TX FIFO empty flag
+    logic              w_rx_full;                   // RX FIFO full flag    
+    logic              w_rx_empty;                  // RX FIFO empty flag
+    logic [7:0]        w_tx_head;                   // Head of TX FIFO (for I2C master)
+    // FIFO push/pop control signals                //-----------------------------------
+    logic              w_tx_apb_push;               // Push to TX FIFO from APB write
+    logic              w_tx_core_pop;               // Pop from TX FIFO for I2C master
+    logic              w_rx_core_push;              // Push to RX FIFO from I2C master
+    logic              w_rx_apb_pop;                // Pop from RX FIFO for APB read
+    // Unused signals (to avoid synthesis warnings) //-----------------------------------
     logic              w_unused_pprot;
     logic              w_unused_pstrb;
 

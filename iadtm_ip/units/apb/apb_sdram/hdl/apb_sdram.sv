@@ -28,102 +28,123 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module apb_sdram
-#(
-    parameter integer CLK_HZ       = 25_000_000,
-    parameter integer D            = 32,
-    parameter integer A            = 8,
-    parameter integer O            = 8,
-    parameter integer I            = 5,
-    parameter bit     SD_256M16    = 1'b0,               // 1 = 256 Mbit 16x16 (32 MB, A[12:0], 24-bit addr)
-    parameter bit     SD_512M16    = 1'b0,               // 1 = 512 Mbit 16x16 dual-die (64 MB, 25-bit addr; TANG SDRAM V1.1)
-    parameter bit     SD_ASYNC     = 1'b0,               // 1 = run the SDRAM controller on i_sdclk (own clock domain) via a CDC
-    parameter integer SD_ADDR_BITS = (SD_256M16 || SD_512M16) ? 13 : 12 // sd_a width (HY57V641620 default = 12)
-) (
-    input  wire            i_pclk,       // APB clock (register-file domain)
-    input  wire            i_presetn,    // APB active-low reset
-    input  wire            i_sdclk,      // SDRAM controller clock; used only when SD_ASYNC=1 (tie to i_pclk otherwise)
-
-    input  wire [A-1:0]    i_paddr,
-    input  wire [2:0]      i_pprot,
-    input  wire [O-1:0]    i_pselx,
-    input  wire            i_penable,
-    input  wire            i_pwrite,
-    input  wire [D-1:0]    i_pwdata,
-    input  wire [(D/8)-1:0] i_pstrb,
-    output logic           o_pready,
-    output logic [D-1:0]   o_prdata,
-    output logic           o_pslverr,
-
-    output wire            o_sd_clk,
-    output wire            o_sd_cke,
-    output wire            o_sd_cs_n,
-    output wire            o_sd_ras_n,
-    output wire            o_sd_cas_n,
-    output wire            o_sd_we_n,
-    output wire            o_sd_ldqm,
-    output wire            o_sd_udqm,
-    output wire [1:0]           o_sd_bs,
-    output wire [SD_ADDR_BITS-1:0] o_sd_a,
-    inout  wire [15:0]          io_sd_dq
+#(  //----------------------------------------------//-----------------------------------
+    // Parameters                                   // Descriptions
+    //----------------------------------------------//-----------------------------------
+    parameter integer CLK_HZ       = 25_000_000,    // SDRAM controller clock frequency (for timing calculations)
+    parameter integer D            = 32,            // APB data width (must be 32)
+    parameter integer A            = 8,             // APB address width (must be 8)
+    parameter integer O            = 8,             // APB select width (must be 8)
+    parameter integer I            = 5,             // APB select index for this slave (0..O-1)
+    parameter bit     SD_256M16    = 1'b0,          // 1 = 256 Mbit 16x16 (32 MB, A[12:0], 24-bit addr)
+    parameter bit     SD_512M16    = 1'b0,          // 1 = 512 Mbit 16x16 dual-die (64 MB, 25-bit addr; TANG SDRAM V1.1)
+    parameter bit     SD_ASYNC     = 1'b0,          // 1 = run the SDRAM controller on i_sdclk (own clock domain) via a CDC
+    parameter integer SD_ADR_B = (SD_256M16 || SD_512M16)
+                                        ? 13 :      // HY57V641620 
+                                          12        // sd_a width (default = 12)
+) (//-----------------------------------------------//-----------------------------------
+    // Global Signals                               // Descriptons
+    //----------------------------------------------//-----------------------------------
+    input  wire                i_pclk,              // APB clock (register-file domain)
+    input  wire                i_presetn,           // APB active-low reset
+    //----------------------------------------------//-----------------------------------
+    // APB Interface                                //  Descriptons
+    //----------------------------------------------//-----------------------------------
+    input  wire [       A-1:0] i_paddr,             // APB address
+    input  wire [         2:0] i_pprot,             // APB protection (unused)
+    input  wire [       O-1:0] i_pselx,             // APB select for this slave (one-hot)
+    input  wire                i_penable,           // APB enable
+    input  wire                i_pwrite,            // APB write (1) / read (0)
+    input  wire [       D-1:0] i_pwdata,            // APB write data
+    input  wire [   (D/8)-1:0] i_pstrb,             // APB write strobes (byte enables)
+    output logic               o_pready,            // APB ready (always 1)
+    output logic [      D-1:0] o_prdata,            // APB read data
+    output logic               o_pslverr,           // APB slave error (1 = invalid address)
+    //----------------------------------------------//-----------------------------------
+    // SDRAM Controller Interface                   // Descriptons
+    //----------------------------------------------//-----------------------------------
+    input  wire                i_sdclk,             // SDRAM controller clock; used only when SD_ASYNC=1 (tie to i_pclk otherwise)
+    output wire                o_sd_clk,            // SDRAM clock output (to SDRAM chip)
+    output wire                o_sd_cke,            // SDRAM clock enable
+    output wire                o_sd_cs_n,           // SDRAM chip select (active low)
+    output wire                o_sd_ras_n,          // SDRAM row address strobe (active low)
+    output wire                o_sd_cas_n,          // SDRAM column address strobe (active low)
+    output wire                o_sd_we_n,           // SDRAM write enable (active low)
+    output wire                o_sd_ldqm,           // SDRAM lower byte data mask (active high)
+    output wire                o_sd_udqm,           // SDRAM upper byte data mask (active high)
+    output wire [         1:0] o_sd_bs,             // SDRAM bank select
+    output wire [SD_ADR_B-1:0] o_sd_a,              // SDRAM address bus
+    inout  wire [        15:0] io_sd_dq             // SDRAM data bus (bidirectional, 16-bit)
 );
 
-    localparam logic [A-1:0] ADDR_ID     = 'h00;
-    localparam logic [A-1:0] ADDR_STATUS = 'h04;
-    localparam logic [A-1:0] ADDR_CTRL   = 'h08;
-    localparam logic [A-1:0] ADDR_ADDR   = 'h0C;
-    localparam logic [A-1:0] ADDR_WDATA  = 'h10;
-    localparam logic [A-1:0] ADDR_WSTRB  = 'h14;
-    localparam logic [A-1:0] ADDR_RDATA  = 'h18;
+    //-----------------------------------------------------------------------------------
+    // Local parameters
+    //-----------------------------------------------------------------------------------
+    localparam logic [A-1:0] ADDR_ID     = 'h00;    // 0x5344_524D ("SDRM")
+    localparam logic [A-1:0] ADDR_STATUS = 'h04;    // bit0=init_done, bit1=busy, bit2=rsp_valid, bit3=cmd_pending
+    localparam logic [A-1:0] ADDR_CTRL   = 'h08;    // bit0=start pulse, bit1=write(1)/read(0)
+    localparam logic [A-1:0] ADDR_ADDR   = 'h0C;    // bits[24:0] SDRAM halfword address (24-bit used by 32 MB parts)
+    localparam logic [A-1:0] ADDR_WDATA  = 'h10;    // bits[15:0] write data
+    localparam logic [A-1:0] ADDR_WSTRB  = 'h14;    // bits[1:0] byte enables
+    localparam logic [A-1:0] ADDR_RDATA  = 'h18;    // last read data
 
     localparam logic [31:0] REG_ID       = 32'h5344_524D;
 
-    logic        r_cmd_write;
-    logic [24:0] r_cmd_addr;   // halfword address; 25-bit for 64 MB, low 24 used for 32 MB
-    logic [15:0] r_cmd_wdata;
-    logic [1:0]  r_cmd_wstrb;
-    logic        r_cmd_pending;
-
-    logic [15:0] r_last_rdata;
-    logic        r_rsp_valid;
-
-    logic        w_selected;
-    logic        w_access;
-    logic        w_write_en;
-    logic        w_read_en;
-    logic        w_addr_valid;
-
-    logic        w_sdram_cmd_ready;
-    logic        w_sdram_rsp_valid;
-    logic [15:0] w_sdram_rsp_rdata;
-    logic        w_sdram_init_done;
-    logic        w_sdram_busy;
-
-    logic        w_unused_pprot;
-
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    // Command/response registers (APB domain)      //-----------------------------------
+    logic        r_cmd_write;                       // 1=write, 0=read
+    logic [24:0] r_cmd_addr;                        // halfword address; 25-bit for 64 MB, low 24 used for 32 MB
+    logic [15:0] r_cmd_wdata;                       // write data
+    logic [1:0]  r_cmd_wstrb;                       // write strobes (byte enables)
+    logic        r_cmd_pending;                     // 1=command pending (start accepted, not yet completed); cleared on completion
+    // Response registers (APB domain)              //-----------------------------------
+    logic [15:0] r_last_rdata;                      // last read data (valid at r_rsp_valid)
+    logic        r_rsp_valid;                       // 1=read response valid (cleared on next read of STATUS or RDATA)
+    // APB access decoding (APB domain)             //-----------------------------------
+    logic        w_selected;                        // 1=APB slave selected (i_pselx[I])
+    logic        w_access;                          // 1=APB access (selected + i_penable)
+    logic        w_write_en;                        // 1=APB write access (selected + i_penable + i_pwrite)
+    logic        w_read_en;                         // 1=APB read access (selected + i_penable + ~i_pwrite)
+    logic        w_addr_valid;                      // 1=APB address is valid (one of the defined register offsets)
+    // SDRAM controller interface                   //-----------------------------------
+    logic        w_sdram_cmd_ready;                 // 1=controller ready to accept a command (start pulse)
+    logic        w_sdram_rsp_valid;                 // 1=controller has a valid response (read data)
+    logic [15:0] w_sdram_rsp_rdata;                 // read data from controller (valid at w_sdram_rsp_valid)
+    logic        w_sdram_init_done;                 // 1=controller has completed initialization (in i_pclk domain)
+    logic        w_sdram_busy;                      // 1=controller is busy (in i_pclk domain)
+    // Unused APB signals (APB domain)              //-----------------------------------
+    logic        w_unused_pprot;                    // 1=unused i_pprot is non-zero (error)
     // Controller clock/reset + cmd-valid (domain depends on SD_ASYNC) and completion/status
     // brought back into the i_pclk (APB) domain -- all driven by the CDC generate below.
-    wire         w_ctrl_clk;
-    wire         w_ctrl_rstn;
-    wire         w_ctrl_cmd_valid;
-    wire         w_cmd_done;      // 1-cycle in the i_pclk domain: transaction complete
-    wire [15:0]  w_done_rdata;    // read data, valid at w_cmd_done (i_pclk domain)
-    wire         w_init_done_p;   // controller o_init_done, in the i_pclk domain
-    wire         w_busy_p;        // controller o_busy,      in the i_pclk domain
-    wire         w_start_ok;      // accepted CTRL.start pulse (i_pclk)
+    wire         w_ctrl_clk;                        // controller clock (i_pclk or i_sdclk)
+    wire         w_ctrl_rstn;                       // controller reset (i_presetn or i_sdclk-synced)
+    wire         w_ctrl_cmd_valid;                  // 1=controller command valid (start pulse accepted, in controller domain)
+    wire         w_cmd_done;                        // 1-cycle in the i_pclk domain: transaction complete
+    wire [15:0]  w_done_rdata;                      // read data, valid at w_cmd_done (i_pclk domain)
+    wire         w_init_done_p;                     // controller o_init_done, in the i_pclk domain
+    wire         w_busy_p;                          // controller o_busy,      in the i_pclk domain
+    wire         w_start_ok;                        // accepted CTRL.start pulse (i_pclk)
 
-    assign w_selected  = i_pselx[I];
-    assign w_access    = w_selected & i_penable;
-    assign w_write_en  = w_access & i_pwrite;
-    assign w_read_en   = w_access & ~i_pwrite;
-    assign w_start_ok  = w_write_en && (i_paddr == ADDR_CTRL) && i_pstrb[0]
-                         && i_pwdata[0] && ~r_cmd_pending;
-
-    assign w_addr_valid = (i_paddr == ADDR_ID)     ||
-                          (i_paddr == ADDR_STATUS) ||
-                          (i_paddr == ADDR_CTRL)   ||
-                          (i_paddr == ADDR_ADDR)   ||
-                          (i_paddr == ADDR_WDATA)  ||
-                          (i_paddr == ADDR_WSTRB)  ||
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+    assign w_selected  = i_pselx[I];                // 1=APB slave selected (one-hot)
+    assign w_access    = w_selected & i_penable;    // 1=APB access (selected + i_penable)
+    assign w_write_en  = w_access & i_pwrite;       // 1=APB write access (selected + i_penable + i_pwrite)
+    assign w_read_en   = w_access & ~i_pwrite;      // 1=APB read access (selected + i_penable + ~i_pwrite)
+    assign w_start_ok  = w_write_en &&              // accepted CTRL.start pulse
+                        (i_paddr == ADDR_CTRL) &&   // CTRL.start
+                         i_pstrb[0] &&              // byte 0 strobe
+                         i_pwdata[0] &&             // start pulse
+                         ~r_cmd_pending;            // not already pending (start pulse is ignored if a command is already pending)
+    assign w_addr_valid = (i_paddr == ADDR_ID)    ||
+                          (i_paddr == ADDR_STATUS)||
+                          (i_paddr == ADDR_CTRL)  ||
+                          (i_paddr == ADDR_ADDR)  ||
+                          (i_paddr == ADDR_WDATA) ||
+                          (i_paddr == ADDR_WSTRB) ||
                           (i_paddr == ADDR_RDATA);
 
     assign w_unused_pprot = ^i_pprot;
@@ -286,88 +307,130 @@ module apb_sdram
     // reset, and cmd-valid come from the CDC generate above (i_pclk or i_sdclk domain).
     generate
     if (SD_512M16) begin : g_ctrl
-        sdram_512m16_controller #(
-            .CLK_HZ    ( CLK_HZ            )
-        ) u_sdram_ctrl (
-            .i_clk     ( w_ctrl_clk        ),
-            .i_rstn    ( w_ctrl_rstn       ),
-            .i_cmd_valid ( w_ctrl_cmd_valid ),
-            .i_cmd_write ( r_cmd_write     ),
-            .i_cmd_addr  ( r_cmd_addr[24:0]),
-            .i_cmd_wdata ( r_cmd_wdata     ),
-            .i_cmd_wstrb ( r_cmd_wstrb     ),
-            .o_cmd_ready ( w_sdram_cmd_ready ),
-            .o_rsp_valid ( w_sdram_rsp_valid ),
-            .o_rsp_rdata ( w_sdram_rsp_rdata ),
-            .o_init_done ( w_sdram_init_done ),
-            .o_busy    ( w_sdram_busy      ),
-            .o_sd_clk  ( o_sd_clk          ),
-            .o_sd_cke  ( o_sd_cke          ),
-            .o_sd_cs_n ( o_sd_cs_n         ),
-            .o_sd_ras_n( o_sd_ras_n        ),
-            .o_sd_cas_n( o_sd_cas_n        ),
-            .o_sd_we_n ( o_sd_we_n         ),
-            .o_sd_ldqm ( o_sd_ldqm         ),
-            .o_sd_udqm ( o_sd_udqm         ),
-            .o_sd_bs   ( o_sd_bs           ),
-            .o_sd_a    ( o_sd_a            ),
-            .t_sd_dq   ( io_sd_dq          ));
+        sdram_512m16_controller
+        #(  //---------------------------------//----------------------------------------
+            // Parameters                      // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .CLK_HZ     ( CLK_HZ            )) // Frequency of i_sdclk (for timing calculations)
+        u_sdram_ctrl                           //----------------------------------------
+        (   //---------------------------------//----------------------------------------
+            // Global Signals                  // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .i_clk      ( w_ctrl_clk        ), // [ 1] Controller clock (i_pclk or i_sdclk domain)
+            .i_rstn     ( w_ctrl_rstn       ), // [ 1] Controller reset (i_presetn or i_sdclk-synced)
+            //---------------------------------//----------------------------------------
+            // Command/Response Interface      // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .i_cmd_valid( w_ctrl_cmd_valid  ), // [ 1] Command valid (start pulse accepted, in controller domain)
+            .i_cmd_write( r_cmd_write       ), // [ 1] Command write (1) / read (0)
+            .i_cmd_addr ( r_cmd_addr[24:0]  ), // [25] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
+            .i_cmd_wdata( r_cmd_wdata       ), // [16] Command write data
+            .i_cmd_wstrb( r_cmd_wstrb       ), // [ 2] Command write strobes (byte enables)
+            .o_cmd_ready( w_sdram_cmd_ready ), // [ 1] Command ready (controller ready to accept a command)
+            .o_rsp_valid( w_sdram_rsp_valid ), // [ 1] Response valid (controller has a valid response)
+            .o_rsp_rdata( w_sdram_rsp_rdata ), // [16] Response read data (valid at o_rsp_valid)
+            //---------------------------------//----------------------------------------
+            // Status Interface                // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .o_init_done( w_sdram_init_done ), // [ 1] Initialization done (controller has completed initialization)
+            .o_busy     ( w_sdram_busy      ), // [ 1] Busy (controller is busy)
+            //---------------------------------//----------------------------------------            
+            // SDRAM Chip Interface            // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .o_sd_clk   ( o_sd_clk          ), // [ 1] SDRAM clock output (to SDRAM chip)
+            .o_sd_cke   ( o_sd_cke          ), // [ 1] SDRAM clock enable
+            .o_sd_cs_n  ( o_sd_cs_n         ), // [ 1] SDRAM chip select (active low)
+            .o_sd_ras_n ( o_sd_ras_n        ), // [ 1] SDRAM row address strobe (active low)
+            .o_sd_cas_n ( o_sd_cas_n        ), // [ 1] SDRAM column address strobe (active low)
+            .o_sd_we_n  ( o_sd_we_n         ), // [ 1] SDRAM write enable (active low)
+            .o_sd_ldqm  ( o_sd_ldqm         ), // [ 1] SDRAM lower byte data mask (active high)
+            .o_sd_udqm  ( o_sd_udqm         ), // [ 1] SDRAM upper byte data mask (active high) 
+            .o_sd_bs    ( o_sd_bs           ), // [ 2] SDRAM bank select
+            .o_sd_a     ( o_sd_a            ), // [13] SDRAM address bus
+            .t_sd_dq    ( io_sd_dq          ));// [16] SDRAM data bus (bidirectional, 16-bit)
     end
     else if (SD_256M16) begin : g_ctrl
-        sdram_256m16_controller #(
-            .CLK_HZ    ( CLK_HZ            )
-        ) u_sdram_ctrl (
-            .i_clk     ( w_ctrl_clk        ),
-            .i_rstn    ( w_ctrl_rstn       ),
-            .i_cmd_valid ( w_ctrl_cmd_valid ),
-            .i_cmd_write ( r_cmd_write     ),
-            .i_cmd_addr  ( r_cmd_addr[23:0]),
-            .i_cmd_wdata ( r_cmd_wdata     ),
-            .i_cmd_wstrb ( r_cmd_wstrb     ),
-            .o_cmd_ready ( w_sdram_cmd_ready ),
-            .o_rsp_valid ( w_sdram_rsp_valid ),
-            .o_rsp_rdata ( w_sdram_rsp_rdata ),
-            .o_init_done ( w_sdram_init_done ),
-            .o_busy    ( w_sdram_busy      ),
-            .o_sd_clk  ( o_sd_clk          ),
-            .o_sd_cke  ( o_sd_cke          ),
-            .o_sd_cs_n ( o_sd_cs_n         ),
-            .o_sd_ras_n( o_sd_ras_n        ),
-            .o_sd_cas_n( o_sd_cas_n        ),
-            .o_sd_we_n ( o_sd_we_n         ),
-            .o_sd_ldqm ( o_sd_ldqm         ),
-            .o_sd_udqm ( o_sd_udqm         ),
-            .o_sd_bs   ( o_sd_bs           ),
-            .o_sd_a    ( o_sd_a            ),
-            .t_sd_dq   ( io_sd_dq          ));
+        sdram_256m16_controller
+        #(  //---------------------------------//----------------------------------------
+            // Parameters                      // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .CLK_HZ     ( CLK_HZ            )) // Frequency of i_sdclk (for timing calculations)
+        u_sdram_ctrl                           //----------------------------------------
+        (   //---------------------------------//----------------------------------------
+            // Global Signals                  // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .i_clk      ( w_ctrl_clk        ), // [ 1] Controller clock (i_pclk or i_sdclk domain)
+            .i_rstn     ( w_ctrl_rstn       ), // [ 1] Controller reset (i_presetn or i_sdclk-synced)
+            //---------------------------------//----------------------------------------
+            // Command/Response Interface      // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .i_cmd_valid( w_ctrl_cmd_valid  ), // [ 1] Command valid (start pulse accepted, in controller domain)
+            .i_cmd_write( r_cmd_write       ), // [ 1] Command write (1) / read (0)
+            .i_cmd_addr ( r_cmd_addr[23:0]  ), // [24] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
+            .i_cmd_wdata( r_cmd_wdata       ), // [16] Command write data
+            .i_cmd_wstrb( r_cmd_wstrb       ), // [ 2] Command write strobes (byte enables)
+            .o_cmd_ready( w_sdram_cmd_ready ), // [ 1] Command ready (controller ready to accept a command)
+            .o_rsp_valid( w_sdram_rsp_valid ), // [ 1] Response valid (controller has a valid response)
+            .o_rsp_rdata( w_sdram_rsp_rdata ), // [16] Response read data (valid at o_rsp_valid)
+            //---------------------------------//----------------------------------------
+            // Status Interface                // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .o_init_done( w_sdram_init_done ), // [ 1] Initialization done (controller has completed initialization)
+            .o_busy     ( w_sdram_busy      ), // [ 1] Busy (controller is busy)
+            //---------------------------------//----------------------------------------
+            // SDRAM Chip Interface            // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .o_sd_clk  ( o_sd_clk           ), // [ 1] SDRAM clock output (to SDRAM chip)
+            .o_sd_cke  ( o_sd_cke           ), // [ 1] SDRAM clock enable
+            .o_sd_cs_n ( o_sd_cs_n          ), // [ 1] SDRAM chip select (active low)
+            .o_sd_ras_n( o_sd_ras_n         ), // [ 1] SDRAM row address strobe (active low)
+            .o_sd_cas_n( o_sd_cas_n         ), // [ 1] SDRAM column address strobe (active low)
+            .o_sd_we_n ( o_sd_we_n          ), // [ 1] SDRAM write enable (active low)
+            .o_sd_ldqm ( o_sd_ldqm          ), // [ 1] SDRAM lower byte data mask (active high)
+            .o_sd_udqm ( o_sd_udqm          ), // [ 1] SDRAM upper byte data mask (active high)
+            .o_sd_bs   ( o_sd_bs            ), // [ 2] SDRAM bank select
+            .o_sd_a    ( o_sd_a             ), // [13] SDRAM address bus
+            .t_sd_dq   ( io_sd_dq           ));// [16] SDRAM data bus (bidirectional, 16-bit)
     end
     else begin : g_ctrl
-        sdram_hy57v641620_controller #(
-            .CLK_HZ    ( CLK_HZ            )
-        ) u_sdram_ctrl (
-            .i_clk     ( w_ctrl_clk        ),
-            .i_rstn    ( w_ctrl_rstn       ),
-            .i_cmd_valid ( w_ctrl_cmd_valid ),
-            .i_cmd_write ( r_cmd_write     ),
-            .i_cmd_addr  ( r_cmd_addr[23:0]),
-            .i_cmd_wdata ( r_cmd_wdata     ),
-            .i_cmd_wstrb ( r_cmd_wstrb     ),
-            .o_cmd_ready ( w_sdram_cmd_ready ),
-            .o_rsp_valid ( w_sdram_rsp_valid ),
-            .o_rsp_rdata ( w_sdram_rsp_rdata ),
-            .o_init_done ( w_sdram_init_done ),
-            .o_busy    ( w_sdram_busy      ),
-            .o_sd_clk  ( o_sd_clk          ),
-            .o_sd_cke  ( o_sd_cke          ),
-            .o_sd_cs_n ( o_sd_cs_n         ),
-            .o_sd_ras_n( o_sd_ras_n        ),
-            .o_sd_cas_n( o_sd_cas_n        ),
-            .o_sd_we_n ( o_sd_we_n         ),
-            .o_sd_ldqm ( o_sd_ldqm         ),
-            .o_sd_udqm ( o_sd_udqm         ),
-            .o_sd_bs   ( o_sd_bs           ),
-            .o_sd_a    ( o_sd_a            ),
-            .io_sd_dq  ( io_sd_dq          ));
+        sdram_hy57v641620_controller
+        #(  //---------------------------------//----------------------------------------
+            // Parameters                      // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .CLK_HZ     ( CLK_HZ            )) // Frequency of i_sdclk (for timing calculations)
+        u_sdram_ctrl                           //----------------------------------------
+        (   //---------------------------------//----------------------------------------
+            // Global Signals                  // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .i_clk      ( w_ctrl_clk        ), // [ 1] Controller clock (i_pclk or i_sdclk domain)
+            .i_rstn     ( w_ctrl_rstn       ), // [ 1] Controller reset (i_presetn or i_sdclk-synced)
+            //---------------------------------//----------------------------------------
+            // Command/Response Interface      // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .i_cmd_valid( w_ctrl_cmd_valid  ), // [ 1] Command valid (start pulse accepted, in controller domain)
+            .i_cmd_write( r_cmd_write       ), // [ 1] Command write (1) / read (0)
+            .i_cmd_addr ( r_cmd_addr[23:0]  ), // [24] Command address (halfword address; 25-bit for 64 MB, low 24 used for 32 MB)
+            .i_cmd_wdata( r_cmd_wdata       ), // [16] Command write data
+            .i_cmd_wstrb( r_cmd_wstrb       ), // [ 2] Command write strobes (byte enables)
+            .o_cmd_ready( w_sdram_cmd_ready ), // [ 1] Command ready (controller ready to accept a command)
+            .o_rsp_valid( w_sdram_rsp_valid ), // [ 1] Response valid (controller has a valid response)
+            .o_rsp_rdata( w_sdram_rsp_rdata ), // [16] Response read data (valid at o_rsp_valid)
+            //---------------------------------//----------------------------------------
+            // Status                          // Size & Descriptions
+            //---------------------------------//----------------------------------------
+            .o_init_done( w_sdram_init_done ), // [ 1] Initialization done (controller has completed initialization)
+            .o_busy     ( w_sdram_busy      ), // [ 1] Busy (controller is busy)
+            .o_sd_clk   ( o_sd_clk          ), // [ 1] SDRAM clock output (to SDRAM chip)
+            .o_sd_cke   ( o_sd_cke          ), // [ 1] SDRAM clock enable
+            .o_sd_cs_n  ( o_sd_cs_n         ), // [ 1] SDRAM chip select (active low)
+            .o_sd_ras_n ( o_sd_ras_n        ), // [ 1] SDRAM row address strobe (active low)
+            .o_sd_cas_n ( o_sd_cas_n        ), // [ 1] SDRAM column address strobe (active low)
+            .o_sd_we_n  ( o_sd_we_n         ), // [ 1] SDRAM write enable (active low)
+            .o_sd_ldqm  ( o_sd_ldqm         ), // [ 1] SDRAM lower byte data mask (active high)
+            .o_sd_udqm  ( o_sd_udqm         ), // [ 1] SDRAM upper byte data mask (active high)
+            .o_sd_bs    ( o_sd_bs           ), // [ 2] SDRAM bank select
+            .o_sd_a     ( o_sd_a            ), // [12] SDRAM address bus
+            .io_sd_dq   ( io_sd_dq          ));// [16] SDRAM data bus (bidirectional, 16-bit)
     end
     endgenerate
 

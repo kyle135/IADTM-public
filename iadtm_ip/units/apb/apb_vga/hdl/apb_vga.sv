@@ -32,53 +32,72 @@ module apb_vga
     input  wire [      9:0] i_red,      // VGA red input
     input  wire [      9:0] i_green,    // VGA green input
     input  wire [      9:0] i_blue,     // VGA blue input
-    output wire [9:0] o_vga_r,
-    output wire [9:0] o_vga_g,
-    output wire [9:0] o_vga_b,
-    output wire                     o_hsync,
-    output wire                     o_vsync,
-    output wire                     o_vga_sync,
-    output wire                     o_vga_blank,
-    output wire                     o_vga_clock
+    //----------------------------------//-----------------------------------------------
+    // VGA interface                    // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire [      9:0] o_vga_r,    // VGA red output
+    output wire [      9:0] o_vga_g,    // VGA green output
+    output wire [      9:0] o_vga_b,    // VGA blue output
+    output wire             o_hsync,    // VGA horizontal sync output
+    output wire             o_vsync,    // VGA vertical sync output
+    output wire             o_vga_sync, // VGA sync output
+    output wire             o_vga_blank,// VGA blank output
+    output wire             o_vga_clock // VGA clock output
 );
 
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam integer FB_WORDS = MAX_W * MAX_H;
-    localparam integer FB_ADDR_W = $clog2(FB_WORDS);
-    localparam logic [A-1:0] ADDR_ID      = 'h0000;
-    localparam logic [A-1:0] ADDR_STATUS  = 'h0004;
-    localparam logic [A-1:0] ADDR_CONTROL = 'h0008;
-    localparam logic [A-1:0] ADDR_BGCOLOR = 'h000C;
-    localparam logic [A-1:0] ADDR_FB_BASE = 'h1000;
+    localparam integer FB_WORDS = MAX_W * MAX_H;    // Number of words in the framebuffer
+    localparam integer FB_ADDR_W = $clog2(FB_WORDS);// Address width of the framebuffer
+    localparam logic [A-1:0] ADDR_ID      = 'h0000; // APB slave ID register
+    localparam logic [A-1:0] ADDR_STATUS  = 'h0004; // APB slave status register
+    localparam logic [A-1:0] ADDR_CONTROL = 'h0008; // APB slave control register
+    localparam logic [A-1:0] ADDR_BGCOLOR = 'h000C; // APB slave background color register 
+    localparam logic [A-1:0] ADDR_FB_BASE = 'h1000; // APB slave framebuffer base address
 
 
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
-    reg                  r_fb_wr_en;                // 
-    reg  [FB_ADDR_W-1:0] r_fb_wr_addr;              // 
-    reg  [         29:0] r_fb_wr_data;              // 
-    reg                  r_ctl_fb_wr_en;            //
-    reg                  r_ctl_bg_force;            //
-    reg  [         29:0] r_bg_color;                //
-    reg  [FB_ADDR_W-1:0] r_last_fb_wr_addr;         //
-    reg  [         29:0] r_vga_beat;                // 
-    reg  [         29:0] r_fb_shadow [0:FB_WORDS-1];//
-    wire [          9:0] w_core_vga_r;              //
-    wire [          9:0] w_core_vga_g;              //
-    wire [          9:0] w_core_vga_b;
+    // APB interface                                //-----------------------------------
+    reg                  r_fb_wr_en;                // Framebuffer write enable
+    reg  [FB_ADDR_W-1:0] r_fb_wr_addr;              // Framebuffer write address
+    reg  [         29:0] r_fb_wr_data;              // Framebuffer write data
+    // Control registers                            //-----------------------------------
+    reg                  r_ctl_fb_wr_en;            // Control: framebuffer write enable
+    reg                  r_ctl_bg_force;            // Control: background color force
+    reg  [         29:0] r_bg_color;                // Background color
+    reg  [FB_ADDR_W-1:0] r_last_fb_wr_addr;         // Last framebuffer write address
+    reg  [         29:0] r_vga_beat;                // VGA beat counter
+    reg  [         29:0] r_fb_shadow [0:FB_WORDS-1];// Shadow framebuffer
+    // Core VGA outputs                             //-----------------------------------
+    wire [          9:0] w_core_vga_r;              // Core VGA red output
+    wire [          9:0] w_core_vga_g;              // Core VGA green output
+    wire [          9:0] w_core_vga_b;              // Core VGA blue output
+    // APB slave access signals                     //-----------------------------------
+    wire w_selected = i_pselx[I];                   // APB slave selected
+    wire w_access = w_selected && i_penable;        // APB slave access
+    wire [A-1:0] w_fb_off = i_paddr - ADDR_FB_BASE; // Framebuffer offset
+    wire w_fb_hit;                                  // Framebuffer hit
+    wire w_reg_hit;                                 // Register hit
+    // Unused APB signals                           //-----------------------------------
+    wire w_unused_pprot = ^i_pprot;                 // Unused APB protection type
+    wire w_unused_misc  = &{1'b0,                   // 
+                            i_pwdata[31:30],        // Unused APB write data 
+                            i_red,                  // Unused VGA red input
+                            i_green,                // Unused VGA green input
+                            i_blue,                 // Unused VGA blue input
+                            w_fb_off[1:0]};         // Unused framebuffer offset bits
 
-    wire w_selected = i_pselx[I];
-    wire w_access = w_selected && i_penable;
-    wire [A-1:0] w_fb_off = i_paddr - ADDR_FB_BASE;
-    wire w_fb_hit = (i_paddr >= ADDR_FB_BASE) && (w_fb_off[A-1:2] < (A-2)'(FB_WORDS));
-    wire w_reg_hit = (i_paddr == ADDR_CONTROL) || (i_paddr == ADDR_BGCOLOR);
 
-    wire w_unused_pprot = ^i_pprot;
-    wire w_unused_misc  = &{1'b0, i_pwdata[31:30], i_red, i_green, i_blue,
-                            w_fb_off[1:0]};
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and Combinational logic
+    //-----------------------------------------------------------------------------------
+    assign w_fb_hit = (i_paddr >= ADDR_FB_BASE) &&  // Framebuffer hit
+                      (w_fb_off[A-1:2] < FB_WORDS); // Framebuffer hit
+    assign w_reg_hit = (i_paddr == ADDR_CONTROL) || // Register hit
+                       (i_paddr == ADDR_BGCOLOR);   // Register hit         
 
     always @(*) begin
         o_pready  = 1'b1;
@@ -88,16 +107,22 @@ module apb_vga
         if (w_access) begin
             if (!i_pwrite) begin
                 if (i_paddr == ADDR_ID)
-                    o_prdata = 32'h5647_4150; // VGAP
-                else if (i_paddr == ADDR_STATUS)
-                    o_prdata = {{(30-FB_ADDR_W){1'b0}}, r_last_fb_wr_addr,
-                                r_ctl_bg_force, r_ctl_fb_wr_en};
-                else if (i_paddr == ADDR_CONTROL)
-                    o_prdata = {30'd0, r_ctl_bg_force, r_ctl_fb_wr_en};
-                else if (i_paddr == ADDR_BGCOLOR)
-                    o_prdata = {2'b00, r_bg_color};
-                else if (w_fb_hit)
-                    o_prdata = {2'b00, r_fb_shadow[w_fb_off[FB_ADDR_W+1:2]]};
+                    o_prdata = 32'h5647_4150;           // VGAP
+                else if (i_paddr == ADDR_STATUS)        // If the status register is read
+                    o_prdata = {{(30-FB_ADDR_W){1'b0}}, // [31:..] status: unused
+                                r_last_fb_wr_addr,      // [..:..] status: last framebuffer write address
+                                r_ctl_bg_force,         // [  :  ] control: background color force
+                                r_ctl_fb_wr_en};        // [ 0: 0] control: framebuffer write enable
+                else if (i_paddr == ADDR_CONTROL)       // If the control register is read
+                    o_prdata = {30'd0,                  // [31: 2] status register
+                                r_ctl_bg_force,         // [  : 1] control: background color force
+                                r_ctl_fb_wr_en};        // [  ; 0] control: framebuffer write enable
+                else if (i_paddr == ADDR_BGCOLOR)       // If the background color register is read
+                    o_prdata = {2'b00,                  // [31:30] unused
+                                r_bg_color};            // [29: 0] background color register
+                else if (w_fb_hit)                      // If the framebuffer is read
+                    o_prdata = {2'b00, 
+                                r_fb_shadow[w_fb_off[FB_ADDR_W+1:2]]};
                 else
                     o_pslverr = 1'b1;
             end else if (!(w_fb_hit || w_reg_hit || i_paddr == ADDR_STATUS)) begin

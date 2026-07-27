@@ -19,21 +19,23 @@
 //   MB_BUBBLE — one-cycle gap after each word so the cache increments
 //               word_cnt and presents the updated mem_addr/mem_wdata
 //               before we latch them for the next NONSEQ transfer.
-
-`default_nettype wire
-
-module ahb_direct_mapped_cache #(
-    parameter A = 32,
-    parameter D = 32
-)(
-    input  logic         clk,
-    input  logic         rstn,
-
+`default_nettype none
+module ahb_direct_mapped_cache
+#(  //--------------------------------------//-------------------------------------------
+    // Parameters                           // Descriptions
+    //--------------------------------------//-------------------------------------------
+    parameter int        A = 32,            // Address width (bits)
+    parameter int        D = 32             // Data width (bits)
+)  (//--------------------------------------//-------------------------------------------
+    // Globals Signals                      // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  logic         i_clk,
+    input  logic         i_rstn,
     //----------------------------------------------------------------------
     // AHB-Lite slave port  (upstream master → cache)
     //----------------------------------------------------------------------
-    input  logic         s_HSEL,
-    input  logic [  1:0] s_HTRANS,
+    input  logic         i_s_HSEL,
+    input  logic [  1:0] i_s_HTRANS,
     input  logic         s_HWRITE,
     input  logic [  2:0] s_HSIZE,
     input  logic [A-1:0] s_HADDR,
@@ -53,11 +55,20 @@ module ahb_direct_mapped_cache #(
     input  logic [D-1:0] m_HRDATA,
     input  logic         m_HREADY
 );
+    //-----------------------------------------------------------------------------------
+    // Type Definitions
+    //-----------------------------------------------------------------------------------
+    typedef enum logic [1:0] {SB_IDLE, SB_DATA_PHASE, SB_WAIT_ACK} sb_state_t;
+    
 
     //----------------------------------------------------------------------
-    // Internal cache handshake signals
+    // Internal Signals
     //----------------------------------------------------------------------
-    logic         cpu_req, cpu_we, cpu_ack;
+    sb_state_t    sb_state;     
+    
+    logic         cpu_req;
+    logic         cpu_we;
+    logic         cpu_ack;
     logic [A-1:0] cpu_addr;
     logic [D-1:0] cpu_wdata, cpu_rdata;
 
@@ -65,21 +76,22 @@ module ahb_direct_mapped_cache #(
     logic [A-1:0] mem_addr;
     logic [D-1:0] mem_wdata, mem_rdata;
 
-    //======================================================================
-    // AHB slave bridge  (s_* → cpu_req/ack)
-    //======================================================================
-    typedef enum logic [1:0] {SB_IDLE, SB_DATA_PHASE, SB_WAIT_ACK} sb_state_t;
-    sb_state_t sb_state;
-
     logic [A-1:0] sb_addr_r;
     logic         sb_we_r;
     logic [D-1:0] sb_wdata_r;
 
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) sb_state <= SB_IDLE;
+    //======================================================================
+    // AHB slave bridge  (s_* → cpu_req/ack)
+    //======================================================================
+
+
+
+
+    always_ff @(posedge i_clk or negedge i_rstn) begin
+        if (!i_rstn) sb_state <= SB_IDLE;
         else unique case (sb_state)
             SB_IDLE:
-                if (s_HSEL && s_HTRANS[1]) begin
+                if (i_s_HSEL && i_s_HTRANS[1]) begin
                     sb_addr_r <= s_HADDR;
                     sb_we_r   <= s_HWRITE;
                     sb_state  <= SB_DATA_PHASE;
@@ -108,8 +120,8 @@ module ahb_direct_mapped_cache #(
     // Cache controller
     //======================================================================
     direct_mapped_cache_controller u_cache (
-        .clk      ( clk       ),
-        .rstn     ( rstn      ),
+        .i_clk      ( i_clk       ),
+        .i_rstn     ( i_rstn      ),
         .cpu_req  ( cpu_req   ),
         .cpu_addr ( cpu_addr  ),
         .cpu_we   ( cpu_we    ),
@@ -139,8 +151,8 @@ module ahb_direct_mapped_cache #(
     logic         mb_we_r;
     logic [D-1:0] mb_wdata_r;
 
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) mb_state <= MB_IDLE;
+    always_ff @(posedge i_clk or negedge i_rstn) begin
+        if (!i_rstn) mb_state <= MB_IDLE;
         else unique case (mb_state)
             MB_IDLE:
                 if (mem_req) begin
