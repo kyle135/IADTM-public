@@ -1,0 +1,323 @@
+# Common CORDIC Operations
+
+CORDIC—**COordinate Rotation DIgital Computer**—computes many mathematical functions using only shifts, additions/subtractions, and a small lookup table. This makes it particularly attractive for fixed-point FPGA designs because it does not require general-purpose multipliers.
+
+## Fundamental CORDIC Operations
+
+| Mode | Input | Result | Common Uses |
+|---|---|---|---|
+| **Rotation** | Vector `(x, y)` and angle `z` | Vector rotated by `z` | Sine/cosine, complex mixing, and phase correction |
+| **Vectoring** | Vector `(x, y)` | Magnitude on the x-axis and angle in `z` | Magnitude, phase, `atan2`, and Cartesian-to-polar conversion |
+
+## Rotation Mode
+
+Rotation mode starts with a vector and drives the residual angle toward zero:
+
+\[
+(x,y,z)\rightarrow(x',y',0)
+\]
+
+For sine and cosine generation, initialize the CORDIC inputs as:
+
+\[
+x_0=\frac{1}{K},\qquad y_0=0,\qquad z_0=\theta
+\]
+
+The final result is approximately:
+
+\[
+x_N=\cos(\theta),\qquad y_N=\sin(\theta)
+\]
+
+Common rotation-mode operations include:
+
+- Sine and cosine generation
+- Complex-vector rotation
+- Numerically controlled oscillators
+- I/Q mixing and frequency translation
+- Carrier and phase correction
+- Two-dimensional graphics rotation
+
+## Vectoring Mode
+
+Vectoring mode drives the y-coordinate toward zero:
+
+\[
+(x,y,0)\rightarrow(Kr,0,\theta)
+\]
+
+where:
+
+\[
+r=\sqrt{x^2+y^2}
+\]
+
+and:
+
+\[
+\theta=\operatorname{atan2}(y,x)
+\]
+
+Common vectoring-mode operations include:
+
+- Vector magnitude
+- Phase or angle measurement
+- Cartesian-to-polar conversion
+- `atan2(y, x)`
+- Complex-signal amplitude and phase
+- QR decomposition and Givens rotations
+
+## CORDIC Coordinate Systems
+
+CORDIC supports three closely related calculation systems:
+
+| System | Typical Operations |
+|---|---|
+| **Circular** | Sine, cosine, tangent, vector rotation, magnitude, `atan`, and `atan2` |
+| **Hyperbolic** | `sinh`, `cosh`, `tanh`, exponential, and natural logarithm |
+| **Linear** | Multiplication, division, and linear interpolation |
+
+## Circular CORDIC
+
+Circular CORDIC is the most common form used in FPGA designs.
+
+Each iteration performs:
+
+\[
+x_{i+1}=x_i-d_i(y_i2^{-i})
+\]
+
+\[
+y_{i+1}=y_i+d_i(x_i2^{-i})
+\]
+
+\[
+z_{i+1}=z_i-d_i\arctan(2^{-i})
+\]
+
+The rotation direction, \(d_i\), is selected using:
+
+- The sign of the residual angle in rotation mode
+- The sign of \(y_i\) in vectoring mode
+
+Circular CORDIC commonly implements:
+
+- Sine
+- Cosine
+- Tangent
+- Arctangent
+- `atan2`
+- Vector magnitude
+- Vector rotation
+- Cartesian-to-polar conversion
+- Polar-to-Cartesian conversion
+
+## Hyperbolic CORDIC
+
+Hyperbolic CORDIC uses similar shift-add iterations to calculate:
+
+- Hyperbolic sine
+- Hyperbolic cosine
+- Hyperbolic tangent
+- Exponential functions
+- Natural logarithms
+- Inverse hyperbolic functions
+
+Some iteration indices must be repeated to guarantee convergence. Therefore, hyperbolic CORDIC requires slightly different control logic than circular CORDIC.
+
+## Linear CORDIC
+
+Linear CORDIC can perform:
+
+- Multiplication
+- Division
+- Multiply-accumulate-style coordinate operations
+- Linear interpolation
+
+Linear CORDIC is mathematically elegant, although an FPGA DSP multiplier is usually faster and smaller when dedicated multiplier blocks are available.
+
+## CORDIC Gain
+
+Circular CORDIC introduces an amplitude gain:
+
+\[
+K_N=\prod_{i=0}^{N-1}\sqrt{1+2^{-2i}}
+\]
+
+As the number of iterations increases:
+
+\[
+K\approx1.646760258
+\]
+
+The corresponding inverse gain is:
+
+\[
+\frac{1}{K}\approx0.607252935
+\]
+
+The gain can be handled by:
+
+- Pre-scaling the input by \(1/K\)
+- Post-scaling the result by \(1/K\)
+- Absorbing the scale factor into another system coefficient
+- Leaving the output scaled when absolute magnitude is unimportant
+
+## Angle Range and Range Reduction
+
+A basic circular CORDIC implementation has a limited convergence range. Input angles outside that range must be reduced before entering the iterative core.
+
+A common approach maps the input angle into:
+
+\[
+[-\pi,\pi]
+\]
+
+The angle can then be mapped into a smaller CORDIC convergence interval while recording the original quadrant.
+
+Quadrant information is used afterward to:
+
+- Swap sine and cosine outputs
+- Negate the x-coordinate
+- Negate the y-coordinate
+- Correct the final `atan2` result
+
+## Precision and Iteration Count
+
+CORDIC generally produces approximately one additional binary bit of precision per iteration.
+
+For example:
+
+| Desired Precision | Typical Iteration Count |
+|---|---:|
+| 8 bits | 8–10 iterations |
+| 12 bits | 12–14 iterations |
+| 16 bits | 16–18 iterations |
+| 24 bits | 24–26 iterations |
+| 32 bits | 32–34 iterations |
+
+Additional iterations eventually stop improving the result when the internal fixed-point width becomes the limiting factor.
+
+## FPGA Architectures
+
+### Fully Pipelined Architecture
+
+A fully pipelined CORDIC implements one iteration per pipeline stage.
+
+Advantages:
+
+- Accepts one input per clock
+- Produces one result per clock after pipeline fill
+- Supports high clock frequencies
+- Has deterministic latency
+
+Disadvantages:
+
+- Uses more registers and logic
+- Has a latency approximately equal to the iteration count
+
+### Iterative Architecture
+
+An iterative CORDIC reuses a single arithmetic stage for every iteration.
+
+Advantages:
+
+- Uses less logic
+- Requires only one shift-add datapath
+- Allows configurable iteration counts
+
+Disadvantages:
+
+- Requires multiple clocks per operation
+- Has lower throughput
+- Requires control logic to sequence the iterations
+
+### Partially Unrolled Architecture
+
+A partially unrolled CORDIC implements several iterations in hardware and reuses them over multiple clocks.
+
+This architecture provides a compromise between:
+
+- Logic utilization
+- Maximum clock frequency
+- Latency
+- Throughput
+
+## Fixed-Point Implementation Considerations
+
+### Guard Bits
+
+Extra internal bits should be used to prevent intermediate truncation from degrading the result.
+
+Typical guard-bit usage includes:
+
+- One or two integer guard bits for CORDIC gain
+- Additional fractional bits for iteration accuracy
+- Explicit output rounding before resizing
+
+### Rounding
+
+The internal result should generally be rounded before reducing it to the output width.
+
+Common rounding modes include:
+
+- Truncation
+- Round half up
+- Round to nearest
+- Convergent or round-to-even
+
+### Saturation
+
+CORDIC outputs should use explicit saturation when narrowing the result width.
+
+Saturation prevents an out-of-range result from wrapping around and changing sign.
+
+### Signed Arithmetic
+
+All CORDIC coordinates, angles, shifts, and intermediate values should use explicitly signed arithmetic.
+
+Special care is required for:
+
+- Arithmetic right shifts
+- Sign extension
+- Width casting
+- Comparisons against positive and negative limits
+- Intermediate expression sizing
+
+## Recommended Initial CORDIC Designs
+
+A reusable hardware library should begin with two fundamental cores:
+
+### Rotation Core
+
+The rotation core performs:
+
+\[
+(x,y,\theta)\rightarrow(x',y')
+\]
+
+It can support:
+
+- Sine and cosine generation
+- Complex rotation
+- Carrier correction
+- I/Q mixing
+- Polar-to-Cartesian conversion
+
+### Vectoring Core
+
+The vectoring core performs:
+
+\[
+(x,y)\rightarrow(r,\operatorname{atan2}(y,x))
+\]
+
+It can support:
+
+- Magnitude calculation
+- Phase detection
+- Cartesian-to-polar conversion
+- Complex amplitude and phase measurement
+- Vector normalization
+
+These two cores provide the foundation for most circular CORDIC operations used in DSP and communications systems.

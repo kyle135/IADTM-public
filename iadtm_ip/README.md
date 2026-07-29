@@ -18,29 +18,59 @@ Primary intent:
 
 ## TO-BUILD
 
-- basic combinational logic
-  - parallel in/serial out
-  - serial in/parallel out
-  - encoder
-  - decode
+# Hardware IP Library
 
-- basic synchronous logic
-  - even counter
-  - odd counter
-  - clock divider
-  - ring counter
+## Status Legend
 
-- cordic
-  - rotation
-  - vectoring
+- ✅ **Complete**
+- 🚧 **In Progress**
+- ❌ **Not Done**
 
-- dsp
-  - phase generator
-
-- fixed point
-  - square root
-  - sin wave
-  - cos wave
+- **Math** — Contains reusable fixed-point and floating-point arithmetic designs.
+  - **Fixed Point** — Contains arithmetic designs operating on fixed-width integer and fixed-point values.
+    - **Add** — Adds fixed-point operands with defined width and overflow behavior.
+    - **Compare** — Compares fixed-point operands and reports their numerical relationship.
+    - **Count Leading** — Counts leading zeros or leading sign bits in a binary value.
+    - **Divide** — Divides fixed-point or integer operands.
+    - **Multiply** — Multiplies fixed-point or integer operands.
+    - **Fused Multiply-Add ❌** — Will multiply two operands and add a third using one combined arithmetic operation.
+    - **Exponentiate ❌** — Will raise a fixed-point base value to a specified power.
+    - **Shift and Rotate** — Shifts or rotates a binary value by a selected number of positions.
+    - **Square Root** — Calculates the square root of a fixed-point or integer value.
+    - **CORDIC Algorithms ❌** — Will provide multiplierless mathematical operations using iterative shift-add calculations.
+      - **Circular CORDIC ❌** — Will implement circular-coordinate rotations for trigonometric and vector operations.
+        - **Vector Rotation ❌** — Will rotate an input vector through a specified angle.
+        - **Vectoring ❌** — Will determine vector magnitude and phase from Cartesian coordinates.
+      - **Hyperbolic CORDIC ❌** — Will implement hyperbolic-coordinate operations using repeated shift-add iterations.
+        - **Hyperbolic Rotation ❌** — Will rotate a vector in the hyperbolic coordinate system.
+        - **Hyperbolic Vectoring ❌** — Will determine the hyperbolic angle represented by an input vector.
+      - **Linear CORDIC ❌** — Will implement linear-coordinate arithmetic using shift-add iterations.
+        - **Linear Rotation ❌** — Will accumulate a scaled coordinate product.
+        - **Linear Vectoring ❌** — Will reduce a coordinate while determining the associated ratio.
+      - **CORDIC Support Units ❌** — Will provide preprocessing, scaling, and control functions shared by CORDIC cores.
+        - **Angle Range Reduction ❌** — Will map input angles into the convergence range supported by the CORDIC core.
+        - **Quadrant Correction ❌** — Will adjust coordinate signs and angles to preserve the original quadrant.
+        - **Angle Lookup Table ❌** — Will store the elementary rotation angles used by each iteration.
+        - **Gain Compensation ❌** — Will remove or absorb the amplitude gain introduced by CORDIC iterations.
+        - **Iteration Controller ❌** — Will select rotation directions and sequence iterative operations.
+        - **Rounding and Saturation ❌** — Will safely resize CORDIC results without unintended wraparound.
+      - **CORDIC Architectures ❌** — Will provide implementations for different area and throughput requirements.
+        - **Iterative CORDIC ❌** — Will reuse one shift-add stage over multiple clock cycles.
+        - **Fully Pipelined CORDIC ❌** — Will implement one iteration per stage for one result per clock.
+        - **Partially Unrolled CORDIC ❌** — Will balance area and throughput using several reusable iteration stages.
+    - **Trigonometric ❌** — Will contain fixed-point implementations of trigonometric functions.
+      - **Sine and Cosine ❌** — Will calculate sine and cosine using CORDIC vector rotations.
+      - **Tangent ❌** — Will calculate tangent using reduced-range approximations or sine/cosine division.
+      - **Reciprocal Functions ❌** — Will calculate cosecant, secant, and cotangent using reciprocal units.
+    - **Approximation ❌** — Will contain numerical methods for approximating complex mathematical functions.
+      - **CORDIC Algorithm ❌** — Will approximate applicable functions using shift-add coordinate rotations.
+      - **Taylor Series ❌** — Will approximate functions using a finite sum of polynomial terms.
+      - **Range Reduction ❌** — Will map large input angles into a manageable `[-π, π]` interval.
+  - **Floating Point** — Contains arithmetic designs operating on floating-point values.
+    - **Add and Subtract** — Adds or subtracts floating-point operands.
+    - **Compare** — Compares floating-point operands while accounting for their encoded format.
+    - **Divide** — Divides one floating-point operand by another.
+    - **Multiply** — Multiplies two floating-point operands.
 
 
 ## Objective Snapshot

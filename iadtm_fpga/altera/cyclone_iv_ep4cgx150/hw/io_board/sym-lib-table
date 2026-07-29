@@ -1,4 +1,0 @@
-(sym_lib_table
-	(version 7)
-	(lib (name "iolib")(type "KiCad")(uri "${KIPRJMOD}/iolib.kicad_sym")(options "")(descr "Generic boxes for the IADTM I/O daughterboard"))
-)

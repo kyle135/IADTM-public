@@ -7,7 +7,7 @@ Run with KiCad's bundled python:
   "C:\\Program Files\\KiCad\\9.0\\bin\\python.exe" build_io_board.py
 """
 import os, json
-from gen_io_board import (HERE, PROJECT, ROOT_UUID, U, SymDef, Sheet, RootSheet,
+from IADTM.iadtm_fpga.altera.boards.io_board.gen_io_board import (HERE, PROJECT, ROOT_UUID, U, SymDef, Sheet, RootSheet,
                           CONN, conn_pin_net, two_pin, P,
                           write_symbol_lib, write_sym_lib_table)
 
