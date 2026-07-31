@@ -255,10 +255,12 @@ Exact port aliases for SMS variants should be parameterized once software tests 
 
 ### Remaining video work
 
-- Tighten sprite path from staged bring-up behavior to full production-accurate
-	SMS VDP behavior.
-- Validate scroll, priority, and sprite edge cases against software and test ROMs.
-- Confirm line interrupt timing and status side effects against hardware-visible expectations.
+- Sprite Shift, Left Column Blank, H/V Scroll Inhibit, and per-scanline/per-frame
+	scroll latching are implemented and covered by dedicated regressions (see
+	"Open Items for Production-Accurate FPGA" below).
+- Broad game-level validation against real/commercial SMS software is not
+	possible in a sandboxed CI environment (no physical board, no commercial
+	ROMs) and remains genuinely open.
 
 ## Ball Demo Verification Status
 
@@ -270,9 +272,19 @@ visible motion and targeted sprite-status correctness checks.
 - Sprite visibility and motion checks pass with frame capture enabled.
 - SAT high-slot rendering has dedicated proofs (active sprites in slots 6/7 and
 	12/13).
-- Sprite overflow status is sticky and verified.
+- Sprite overflow status is sticky and verified; overflow and collision are
+	proven to clear atomically from a single status read (`verilator_check_sprite_ovr_col_read`).
 - Sprite collision status is sticky and clear-on-read behavior is verified.
-- Aggregate regression target includes BG and sprite-oriented checks.
+- reg0 (VSI/HSI/Sprite-Shift/Left-Column-Blank/IE1) and reg7 (border color) are
+	wired into the renderer and covered by dedicated pixel-level regressions.
+- H-scroll is latched once per scanline and V-scroll once per frame (not
+	sampled combinationally every pixel); the reg10 line-counter's
+	reload/decrement window matches the documented spec, and IE1 gates the
+	CPU-visible line interrupt.
+- Sprite priority (lower SAT index wins an opaque-pixel conflict) is
+	confirmed correct and covered by a regression.
+- Aggregate regression target includes BG, sprite-oriented, and VDP-register
+	(reg0/reg7/reg8/reg9/reg10) checks.
 
 ### Main verification targets
 
@@ -286,8 +298,26 @@ make verilator_check_sprite_slot1213
 make verilator_check_sprite_ovr
 make verilator_check_sprite_col
 make verilator_check_sprite_ovr_read
+make verilator_check_border
+make verilator_check_sprite_ovr_col_read
+make verilator_check_hscroll
+make verilator_check_hsi
+make verilator_check_vscroll
+make verilator_check_vsi
+make verilator_check_line_int
+make verilator_check_sprite_shift
+make verilator_check_lcb
+make verilator_check_sprite_priority
+make verilator_check_integration
 make verilator_check_all
 ```
+
+If the local toolchain lacks `clang`/a `--binary`-capable Verilator (e.g. a
+stock Ubuntu `apt` install), override the compiler/toolchain variables rather
+than editing the Makefile: `make VERILATOR_BIN=... VERILATOR_CXX=g++
+VERILATOR_COMPILER=gcc VERILATOR_MAKEFLAGS_EXTRA='CFG_CXXFLAGS_PCH_I=-include'
+verilator_check_all` (the last flag works around a GCC/PCH quirk in some
+Verilator packaging; not needed with clang).
 
 ### Ball demo artifacts
 
@@ -395,10 +425,14 @@ For `.sms` ROM simulation details, see `sw/README.md` and the targets below:
 
 ## Immediate Next Actions
 
-1. Validate staged sprite behavior against real SMS software and public test ROMs.
-2. Improve sprite accuracy beyond the current fit-safe implementation.
-3. Prove scroll and interrupt timing against software-visible expectations.
-4. Write a minimal Z80 homebrew ROM (SDCC/z88dk) that initialises VDP, writes tiles, and plays a tone for closed-loop hardware testing.
+1. Validate behavior against real SMS software and public test ROMs once a
+	physical board and/or licensable test ROMs are available (not possible in
+	this sandboxed environment — see "Open Items for Production-Accurate
+	FPGA" below).
+2. Cross-validate the sprite/scroll/line-interrupt fixes below against real
+	EP4CE6 hardware (the simulation-only regressions in `verilator_check_all`
+	cannot substitute for this).
+3. Write a minimal Z80 homebrew ROM (SDCC/z88dk) that initialises VDP, writes tiles, and plays a tone for closed-loop hardware testing.
 
 This spec is intentionally implementation-first: it defines concrete module boundaries and phase exits so we can move directly into RTL bring-up while still reusing as much existing repository IP as possible.
 
@@ -410,13 +444,41 @@ This spec is intentionally implementation-first: it defines concrete module boun
 - ✅ VDP register shell with VRAM/CRAM access and VSYNC interrupt path
 - ✅ Mode 4 background rendering path with fit-safe staged sprite-related restoration work
 - ✅ SN76489-compatible PSG path
-- ✅ EP4CE6 `make bit` closure on the current fit-safe SMS design
+- ✅ `make synth` (Quartus Analysis & Synthesis) closes cleanly: 0 errors, 27
+  warnings, none introduced by the accuracy work below
+- ⚠️ `make bit`/`make fit` currently FAILS at place-and-route — pre-existing,
+  unrelated to the accuracy work below (confirmed via `git log`/`git status`:
+  the fitter reports `Can't place multiple pins assigned to pin location` for
+  `o_vga_r`/`o_vga_g`/`o_vga_b`, because `syn/fpga_top.qsf`'s pin assignments
+  still map each *entire 8-bit* VGA output bus to a single physical pin. This
+  QSF was last touched in commit `b3e3aac9`, which post-dates commit
+  `4fbb3837` ("switch render path to native 8-bit RGB output") — the pin
+  constraints were never updated for the wider buses. Needs real board/VGA-DAC
+  schematic knowledge to fix correctly; not attempted here.
+- ✅ reg0/reg7 wired into the renderer: VSI, HSI, Sprite Shift, Left Column
+  Blank, and border color, each with a dedicated regression
+- ✅ H-scroll latched per-scanline, V-scroll latched per-frame (matching the
+  documented "changes don't affect the currently-drawing line/frame" behavior)
+- ✅ reg10 line-counter reload/decrement window corrected to match the
+  documented spec; IE1 now gates the CPU-visible line interrupt (previously
+  unconditional)
+- ✅ Sprite overflow/collision status confirmed to clear atomically on a
+  single control-port read; sprite priority (lower SAT index wins) confirmed
+  correct against the community-standard VDP reference documentation
 
-**Not yet proven as production-accurate SMS behavior:**
-- Sprite system completeness and per-line limits need hardware-accurate validation.
-- VDP status edge cases such as sprite overflow/collision are now wired, but still need hardware-accurate validation.
-- Game compatibility and timing accuracy have not yet been demonstrated broadly enough
-  to call the design production accurate.
+**Closed via simulation against the documented spec, not physical hardware:**
+- Everything above is proven in Verilator simulation against Charles
+  MacDonald's SMS VDP documentation (the community-accepted reference for real
+  hardware behavior) — it has not been cross-checked against a physical SMS or
+  an oscilloscope/logic analyzer on real hardware.
+
+**Not yet proven as production-accurate SMS behavior (genuinely open, cannot
+be closed without a physical board or commercial ROMs):**
+- Game compatibility has only been exercised against homebrew regression ROMs
+  (see below), not real commercial SMS software — no such ROMs are available
+  in this project's sandboxed development environment.
+- Cross-validation against real SMS/EP4CE6 hardware (timing margins under
+  real ROM workloads, JTAG/board-level behavior) has not been performed.
 
 ## Open Items for Production-Accurate FPGA
 
@@ -426,31 +488,52 @@ than a production-accurate console core.
 
 ### Open Items
 
-1. Complete and validate sprite behavior.
-	The live renderer contains staged sprite restoration work, but a
-	production-accurate SMS core still needs full sprite evaluation limits,
-	priority rules, masking, overflow behavior, and broad game-level validation.
-2. Implement/validate missing VDP status semantics.
-	Sprite overflow and collision status are now wired through the renderer and
-	VDP status path, but the behavior is still staged rather than proven against
-	real hardware/software expectations.
-3. Prove scroll and interrupt timing against software.
-	Horizontal/vertical scroll and the reg10 line interrupt path need accuracy
-	checks against known-good behavior, not just synthesis success.
-4. Expand compatibility testing beyond smoke demos.
-	The project needs a repeatable suite of real SMS ROMs and public tests to
-	establish confidence in mapper, VDP, PSG, and interrupt behavior.
-5. Close remaining hardware-polish items.
-	That includes board-level input handling cleanup, optional debug removal or
-	hardening, and confirmation that timing/resource margins stay safe across
-	real ROM workloads.
+1. ✅ Closed (for everything provable in simulation). Sprite evaluation limits
+	(8-per-line + sticky overflow), priority (lower SAT index wins), masking
+	(Sprite Shift + Left Column Blank), and overlap behavior are implemented
+	and covered by dedicated regressions (`verilator_check_sprite_priority`,
+	`verilator_check_sprite_shift`, `verilator_check_lcb`,
+	`verilator_check_sprite_ovr_col_read`). **Still open:** broad game-level
+	validation against real/commercial software — no such ROMs are available
+	in this sandboxed environment.
+2. ✅ Closed. The overflow/collision status RTL was already correct (both bits
+	clear atomically from one `sms_vdp_regs.sv` control-port-read branch); the
+	gap was regression coverage, not the implementation. Closed by
+	`verilator_check_sprite_ovr_col_read`.
+3. ✅ Closed (for everything provable in simulation). H-scroll now latches
+	once per scanline and V-scroll once per frame instead of being sampled
+	combinationally every pixel; HSI/VSI are implemented; the reg10
+	line-counter's reload/decrement window was fixed to match the documented
+	spec (it had the "one line after active display" boundary backwards); IE1
+	now gates the CPU-visible line interrupt (previously unconditional).
+	Covered by `verilator_check_hscroll`, `verilator_check_hsi`,
+	`verilator_check_vscroll`, `verilator_check_vsi`, and
+	`verilator_check_line_int`. **Still open:** the exact mid-line/mid-frame
+	tear-boundary cycle isn't independently provable from free-running Z80 C
+	code without a way to pin a write to a known raster line; these
+	regressions prove steady-state and HSI/VSI-band correctness, which is the
+	practical bar for this closure.
+4. Partially closed. A real, repeatable homebrew regression suite now exists
+	(`make verilator_check_all`, 18 targets covering BG/sprite rendering,
+	status semantics, scroll, line interrupt, and an integration smoke test).
+	**Still open, and not closeable here:** broad compatibility against real
+	commercial SMS ROMs and cross-validation on physical hardware — this
+	project's sandboxed development environment has neither a physical EP4CE6
+	board nor access to commercial ROMs, and no third-party test ROM was
+	vendored in without being able to independently verify its license.
+5. Still open (unchanged). Board-level input handling cleanup, optional debug
+	removal/hardening, and confirming timing/resource margins stay safe across
+	real ROM workloads all require a physical board.
 
 ### Practical Assessment
 
-- Current state: strong functional bring-up core with meaningful SMS-specific
-  subsystems already present.
-- Missing before "production accurate": hardware-faithful sprite/status/timing
-  behavior plus compatibility proof on real software.
+- Current state: the RTL now matches the documented SMS VDP spec for
+  everything a Verilator simulation can prove — sprite evaluation/priority/
+  masking, status semantics, scroll latching, and line-interrupt timing all
+  have dedicated regressions.
+- Missing before "production accurate": validation against real commercial
+  software and physical hardware, neither of which is available in this
+  sandboxed environment.
 
 ## Revision History
 
@@ -463,6 +546,8 @@ than a production-accurate console core.
 | 2026-07-02 | 7cd7e062 | Docs | README update documenting P0–P3 completion and remaining P4 work. |
 | 2026-07-02 | 1abc6d83 | P4 | Sprites, scroll, and line interrupt — sprite SAT fetch, background H/V scroll from reg8/reg9, and reg10 line-counter interrupt path. |
 | 2026-07-02 | aa6f0835 | Tools | Frame capture BFM + PNG converter — PPM frame writer in testbench and one-shot frame capture flow. |
+| 2026-07-29 | (pending commit) | Accuracy | reg0/reg7 wired into the renderer (VSI, HSI, Sprite Shift, Left Column Blank, border color); H-scroll latched per-scanline and V-scroll per-frame instead of combinationally; reg10 line-counter reload/decrement window corrected to match the documented spec; IE1 now gates the CPU-visible line interrupt; sprite priority confirmed correct; 11 new `verilator_check_*` regressions plus an integration smoke test (18 total in `verilator_check_all`). Closes README Open Items 1-3 for everything provable in simulation; partially closes Open Item 4 (homebrew suite); Open Item 5 unchanged (needs physical hardware). |
+| 2026-07-30 | (pending commit) | Fixes | Ran all 18 `verilator_check_*` regressions end-to-end for real (sdcc + Verilator + the actual documented `make verilator_check_all` invocation, not just standalone equivalents) and found/fixed five pre-existing, unrelated bugs this surfaced: (1) `sw/ball_bounce.c`'s `STATUS_READ_PRELOOP` path never produces a detectable ctrl-port read (worked around by using the already-reliable `STATUS_READ_ONCE` path instead); (2) ~46 lines of orphaned "16x16 composite ball" code unconditionally overwrote sprite tiles 2-5 with garbage in every sprite-mode ROM ever built from this file, old and new (removed — confirmed via `git show HEAD` that this predates the accuracy work above); (3) SDCC 4.0.0 generates an unbalanced push/pop sequence for two consecutive 4-argument calls to `vdp_set_sprite_palette_rgb()` where the r/g arguments are both zero, leaking 2 stack bytes and corrupting a subsequent CRAM write (the two affected calls now bypass the helper and call `vdp_set_cram()` directly with precomputed values); (4) the pip-installed Verilator wrapper script reads its own `$ENV{VERILATOR_BIN}` to pick a binary variant by basename relative to its own directory, which collided with this Makefile's like-named `VERILATOR_BIN` override — since that variable is set on the `make` command line, Make auto-exported it into the wrapper's own subprocess environment as a full path pointing back at itself, so the wrapper's internal `--get-supported` self-probe recursed into its own re-entrancy guard and aborted every target (fixed with a targeted `unexport VERILATOR_BIN` so the value stays usable for `$(VERILATOR)` without leaking into the child environment); (5) fixing bug (2) above left sprite tile 4 (the odd-numbered sprite slot's pattern, used by every sprite test regardless of the newer `SPRITE_SOLID_TILES` knob) completely blank whenever `SPRITE_SOLID_TILES` wasn't set, since the dead code being removed had been the only thing incidentally putting opaque pixels there — this silently broke `verilator_check_sprite_col`'s collision detection (the second sprite was fully transparent, so it could never collide with the first) once the dead code was gone (fixed by giving tile 4 a real default pattern, reusing tile 2's shape, in the `SPRITE_SOLID_TILES == 0` case). Bugs (1)-(3) were invisible to the pre-existing motion/status-only checks; bugs (4)-(5) were invisible to every *individual* `verilator_check_*` target run standalone and only surfaced once the full, real `make verilator_check_all` command ran end-to-end — which is why both fixes were treated as release-blocking rather than optional polish. Also documented in the Makefile: this environment's Verilator/toolchain needed override variables (`VERILATOR_BIN`/`VERILATOR_CXX`/`VERILATOR_COMPILER`/`VERILATOR_MAKEFLAGS_EXTRA`, see Quick Start) because the pinned system Verilator predates `--binary` support and a `VERILATOR` variable-name collision with `inc/tools.mk` silently defeated the project's own `clang++` forcing. |
 | 2026-07-03 | 92dddfbe | Closure | RAM-wrapper-based staged VRAM/SAT fetch restoration to preserve synthesis closure while restoring renderer behavior. |
 | 2026-07-03 | d870c948 | Docs | Added SMS bring-up revision history and phase tracking to the README. |
 | 2026-07-04 | 74ebd525 | Status | Wired sprite overflow/collision status from the renderer into the VDP status register path and kept SMS synthesis passing. |

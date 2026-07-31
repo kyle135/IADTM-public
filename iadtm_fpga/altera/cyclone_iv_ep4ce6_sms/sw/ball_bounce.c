@@ -4,6 +4,7 @@
 
 #define BALL_MODE_BG 0
 #define BALL_MODE_SPRITE 1
+#define BALL_MODE_STATIC_BG 2
 
 #ifndef BALL_MODE
 #define BALL_MODE BALL_MODE_SPRITE
@@ -43,6 +44,46 @@
 
 #ifndef FRAME_HOLD_TICKS
 #define FRAME_HOLD_TICKS 5000u
+#endif
+
+#ifndef VDP_REG0_VALUE
+#define VDP_REG0_VALUE 0x04u
+#endif
+
+#ifndef BORDER_TEST
+#define BORDER_TEST 0
+#endif
+
+#ifndef TILE_ROW
+#define TILE_ROW 12u
+#endif
+
+#ifndef TILE_COL
+#define TILE_COL 15u
+#endif
+
+#ifndef HSCROLL_TEST_VALUE
+#define HSCROLL_TEST_VALUE 0x00u
+#endif
+
+#ifndef VSCROLL_TEST_VALUE
+#define VSCROLL_TEST_VALUE 0x00u
+#endif
+
+#ifndef LINE_INT_REG10_VALUE
+#define LINE_INT_REG10_VALUE 0xFFu
+#endif
+
+#ifndef SPRITE_STATIC
+#define SPRITE_STATIC 0
+#endif
+
+#ifndef SPRITE_INIT_X
+#define SPRITE_INIT_X 120u
+#endif
+
+#ifndef SPRITE_SOLID_TILES
+#define SPRITE_SOLID_TILES 0
 #endif
 
 /*
@@ -232,7 +273,7 @@ void main(void)
 {
     // Step 1: Declare loop/work counter used by multiple setup loops.
     uint16_t i;
-#if (BALL_MODE == BALL_MODE_BG)
+#if (BALL_MODE == BALL_MODE_BG) || (BALL_MODE == BALL_MODE_STATIC_BG)
     uint8_t prev_col;
     uint8_t prev_row;
     uint8_t curr_col;
@@ -247,7 +288,7 @@ void main(void)
 #endif
 
     // No CRT startup is used, so initialize globals explicitly.
-    g_x  = 120u;
+    g_x  = (uint8_t)SPRITE_INIT_X;
     g_y  = 96u;
     g_dx = 1u;
     g_dy = 1u;
@@ -263,9 +304,9 @@ void main(void)
     // 1) Use vdp_ctrl_out() to set VDP register or target address.
     // 2) Use vdp_data_out() to stream data bytes to that target.
 
-    // R0: basic mode control (pair 0x04,0x80 => R0=0x04)
-    // Step 2.1: First control byte carries register value 0x04.
-    vdp_ctrl_out(0x04u);    // First control byte: register value to store.
+    // R0: basic mode control (pair VDP_REG0_VALUE,0x80 => R0=VDP_REG0_VALUE)
+    // Step 2.1: First control byte carries the register value.
+    vdp_ctrl_out((uint8_t)VDP_REG0_VALUE);    // First control byte: register value to store.
     // Step 2.2: Second control byte selects register-write target R0.
     vdp_ctrl_out(0x80u);    // Second control byte: register-write command for R0.
     // R1: display enable, IRQ disabled, 8x16 sprites (pair 0x42,0x81 => R1=0x42)
@@ -290,21 +331,62 @@ void main(void)
     vdp_ctrl_out(0x00u);    // First control byte: register value to store.
     // Step 6.2: Second control byte selects register-write target R6.
     vdp_ctrl_out(0x86u);    // Second control byte: register-write command for R6.
-    // R7: backdrop/color register (pair 0x00,0x87 => R7=0x00)
+    // R7: backdrop/color register. Normally 0x00 (CRAM[16]); BORDER_TEST points it at
+    // CRAM[17] instead and fills that entry with a distinctive non-black color, so a
+    // regression can prove the reg7->border-CRAM-index path actually reaches the output.
+#if (BORDER_TEST != 0)
+    // Step 7.1: First control byte carries register value 0x01.
+    vdp_ctrl_out(0x01u);    // First control byte: register value to store.
+#else
     // Step 7.1: First control byte carries register value 0x00.
     vdp_ctrl_out(0x00u);    // First control byte: register value to store.
+#endif
     // Step 7.2: Second control byte selects register-write target R7.
     vdp_ctrl_out(0x87u);    // Second control byte: register-write command for R7.
+    // R10: line-counter interrupt reload value (pair LINE_INT_REG10_VALUE,0x8Au => R10=value).
+    // Default 0xFF matches the VDP power-on default (line interrupt disabled).
+    vdp_ctrl_out((uint8_t)LINE_INT_REG10_VALUE);
+    vdp_ctrl_out(0x8Au);
+#if (BALL_MODE == BALL_MODE_STATIC_BG)
+    // R8/R9 are written here (immediately after a plain register write, not after a
+    // multi-argument helper call like vdp_set_bg_palette_rgb below) deliberately: SDCC
+    // 4.0.0 was found, while developing this test, to sometimes push a __naked-function
+    // byte argument via `ld h,#imm / ex (sp),hl` instead of `ld a,#imm` when the call
+    // immediately follows a call that leaves a pending `pop af` (e.g. a 4-argument
+    // vdp_set_bg_palette_rgb() call) -- vdp_ctrl_out()/vdp_data_out() are __naked and
+    // read the argument from A directly, so that alternate codegen silently sends
+    // whatever A last held instead of the intended byte. Confirmed via generated .asm:
+    // this position (after a simple 2-byte register write) reliably compiles to
+    // `ld a,#imm`, matching every other register write in this function.
+    //
+    // R8: horizontal scroll test value (pair HSCROLL_TEST_VALUE,0x88 => R8=value).
+    vdp_ctrl_out((uint8_t)HSCROLL_TEST_VALUE);
+    vdp_ctrl_out(0x88u);
+    // R9: vertical scroll test value (pair VSCROLL_TEST_VALUE,0x89 => R9=value).
+    vdp_ctrl_out((uint8_t)VSCROLL_TEST_VALUE);
+    vdp_ctrl_out(0x89u);
+#endif
     // Step 8: Program palette colors.
     vdp_set_cram(0x00u, sms_rgb2(0u, 0u, 0u));        // CRAM[0]  = black background.
-#if (BALL_MODE == BALL_MODE_BG)
+#if (BORDER_TEST != 0)
+    vdp_set_sprite_palette_rgb(1u, 2u, 1u, 0u);       // CRAM[17] = distinctive border color.
+#endif
+#if (BALL_MODE == BALL_MODE_BG) || (BALL_MODE == BALL_MODE_STATIC_BG)
     vdp_set_bg_palette_rgb(1u, 0u, 0u, 1u);           // CRAM[1]  = dark blue (shadow).
     vdp_set_bg_palette_rgb(2u, 0u, 1u, 2u);           // CRAM[2]  = mid blue.
     vdp_set_bg_palette_rgb(3u, 1u, 3u, 3u);           // CRAM[3]  = bright cyan-blue (highlight).
 #endif
 #if (BALL_MODE == BALL_MODE_SPRITE)
-    vdp_set_sprite_palette_rgb(1u, 0u, 0u, 1u);       // CRAM[17] = dark blue (shadow).
-    vdp_set_sprite_palette_rgb(2u, 0u, 0u, 2u);       // CRAM[18] = medium blue (base fill).
+    // NOTE: the first two entries call vdp_set_cram() directly with precomputed
+    // sms_rgb2() values instead of going through vdp_set_sprite_palette_rgb(), because
+    // that call chain was found (via direct RTL signal tracing) to send 0x00 instead of
+    // the intended color for these two specific calls: SDCC 4.0.0 generates an
+    // unbalanced push/pop sequence for this exact pattern of two consecutive 4-argument
+    // calls where the 2nd and 3rd arguments are both zero, leaking 2 stack bytes and
+    // corrupting the next call's parameter reads. Confirmed via disassembly (unbalanced
+    // push/pop count) and confirmed this bypass produces the correct CRAM byte.
+    vdp_set_cram(0x11u, 0x10u);                       // CRAM[17] = dark blue (shadow); sms_rgb2(0,0,1).
+    vdp_set_cram(0x12u, 0x20u);                       // CRAM[18] = medium blue (base fill); sms_rgb2(0,0,2).
     vdp_set_sprite_palette_rgb(3u, 1u, 2u, 3u);       // CRAM[19] = bright white-cyan highlight.
 #endif
     // Keep tile 0 empty so cleared name table renders black background.
@@ -329,6 +411,19 @@ void main(void)
     //
     // Each row is [plane0][plane1][plane2][plane3].
     // Use only plane1 so pixels map to color index 2 (mid blue).
+#if (SPRITE_SOLID_TILES != 0)
+    // Fully opaque tile (every pixel = color index 2): so any overlap pixel between two
+    // sprites sharing this tile deterministically reveals which slot's color won, instead
+    // of needing to hunt a specific pixel in the ball-shaped pattern below.
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+#else
     vdp_data_out(0x00u); vdp_data_out(0x07u); vdp_data_out(0x00u); vdp_data_out(0x00u);
     vdp_data_out(0x00u); vdp_data_out(0x1Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
     vdp_data_out(0x00u); vdp_data_out(0x3Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
@@ -337,6 +432,7 @@ void main(void)
     vdp_data_out(0x00u); vdp_data_out(0x3Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
     vdp_data_out(0x00u); vdp_data_out(0x1Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
     vdp_data_out(0x00u); vdp_data_out(0x07u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+#endif
 
     // Sprite pattern in tile 2 (VRAM 0x0040): right half of the same 16x8 ball.
     vdp_ctrl_out(0x40u);   // First control byte: VRAM address low byte.
@@ -350,52 +446,56 @@ void main(void)
     vdp_data_out(0x00u); vdp_data_out(0xFCu); vdp_data_out(0x00u); vdp_data_out(0x00u);
     vdp_data_out(0x00u); vdp_data_out(0xF0u); vdp_data_out(0x00u); vdp_data_out(0x00u);
 
-    // 16x16 composite ball (8x16 mode): two sprites wide, each uses two stacked tiles.
-    // Left sprite uses tiles 2(top)/3(bottom), right sprite uses tiles 4(top)/5(bottom).
-    // Use index 3 (highlight) on upper-left interior and index 2 (mid) elsewhere.
-    // Top-left tile 2 at 0x0040.
-    vdp_ctrl_out(0x40u); vdp_ctrl_out(0x40u);
-    vdp_data_out(0x07u); vdp_data_out(0x07u); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x1Fu); vdp_data_out(0x1Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x1Fu); vdp_data_out(0x3Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x3Fu); vdp_data_out(0x7Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x3Fu); vdp_data_out(0x7Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x1Fu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x1Fu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x1Fu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+#if (SPRITE_SOLID_TILES != 0)
+    // Solid tiles 4 and 6 (VRAM 0x0080/0x00C0) for the two priority-test slots. Both are
+    // EVEN tile numbers deliberately: R1 hardcodes 8x16 sprites (0x42, bit1 set) below, and
+    // 8x16 addressing even-aligns the base tile (f_spr_pat0_addr in sms_vdp_render.sv), so
+    // an odd tile number's *top* half would silently resolve to the preceding even tile
+    // instead -- tile 0 (deliberately left blank above) for tile 1, in particular. Tile 4
+    // uses plane1 (color index 2, CRAM[18]) same as tiles 1/2; tile 6 uses plane0 (color
+    // index 1, CRAM[17]) instead, so a priority-mux regression can tell which slot's
+    // opaque pixel actually won an overlap by color alone.
+    vdp_ctrl_out(0x80u);   // First control byte: VRAM address low byte (tile 4 = 0x0080).
+    vdp_ctrl_out(0x40u);   // Second control byte: VRAM write command.
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
 
-    // Bottom-left tile 3 at 0x0060.
-    vdp_ctrl_out(0x60u); vdp_ctrl_out(0x40u);
-    vdp_data_out(0x0Fu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x0Fu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x07u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x03u); vdp_data_out(0x7Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x03u); vdp_data_out(0x7Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x01u); vdp_data_out(0x3Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x01u); vdp_data_out(0x1Fu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0x00u); vdp_data_out(0x07u); vdp_data_out(0x00u); vdp_data_out(0x00u);
-
-    // Top-right tile 4 at 0x0080.
-    vdp_ctrl_out(0x80u); vdp_ctrl_out(0x40u);
-    vdp_data_out(0xF0u); vdp_data_out(0xF0u); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFCu); vdp_data_out(0xFCu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFEu); vdp_data_out(0xFEu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-
-    // Bottom-right tile 5 at 0x00A0.
-    vdp_ctrl_out(0xA0u); vdp_ctrl_out(0x40u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFFu); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFEu); vdp_data_out(0xFEu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xFCu); vdp_data_out(0xFCu); vdp_data_out(0x00u); vdp_data_out(0x00u);
-    vdp_data_out(0xF0u); vdp_data_out(0xF0u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_ctrl_out(0xC0u);   // First control byte: VRAM address low byte (tile 6 = 0x00C0).
+    vdp_ctrl_out(0x40u);   // Second control byte: VRAM write command.
+    vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+#else
+    // Tile 4 (VRAM 0x0080): default pattern for the odd-numbered sprite slot. Reuses tile 2's
+    // exact shape (not tile 3/5, which stay blank -- 8x16 mode only ever samples the even base
+    // tile for slots that don't reach into their +1 neighbor here) so that any scenario placing
+    // an odd slot at the same X/Y as an even slot (e.g. verilator_check_sprite_col's
+    // SPRITE_OVERLAP_MODE) gets a guaranteed pixel-for-pixel opaque overlap instead of
+    // colliding with a blank tile. Before this, the now-removed "16x16 composite ball" dead
+    // code happened to leave stray opaque data here as a side effect; removing it silently
+    // blanked tile 4 for every non-SPRITE_SOLID_TILES sprite test.
+    vdp_ctrl_out(0x80u);   // First control byte: VRAM address low byte (tile 4 = 0x0080).
+    vdp_ctrl_out(0x40u);   // Second control byte: VRAM write command.
+    vdp_data_out(0x00u); vdp_data_out(0xF0u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFCu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFEu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFFu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFEu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xFCu); vdp_data_out(0x00u); vdp_data_out(0x00u);
+    vdp_data_out(0x00u); vdp_data_out(0xF0u); vdp_data_out(0x00u); vdp_data_out(0x00u);
+#endif
 
     // Clear name table (0x0800..0x0EFF) so background is fully black.
     // Pair 0x00,0x48 => VRAM write address 0x0800.
@@ -413,6 +513,14 @@ void main(void)
     // Place tile 1 at initial position in the BG name table.
     prev_col = (uint8_t)(g_x >> 3);
     prev_row = (uint8_t)(g_y >> 3);
+    vdp_write_name_entry(prev_row, prev_col, 0x01u);
+#endif
+
+#if (BALL_MODE == BALL_MODE_STATIC_BG)
+    // Place tile 1 at a fixed, caller-chosen cell and never move it (scroll/HSI/VSI
+    // regressions need a deterministic tile position, not the bouncing-ball motion).
+    prev_col = (uint8_t)TILE_COL;
+    prev_row = (uint8_t)TILE_ROW;
     vdp_write_name_entry(prev_row, prev_col, 0x01u);
 #endif
 
@@ -448,7 +556,7 @@ void main(void)
     // Step 15.4: Write active sprite X/tile entries.
     for (sprite_slot = 0u; sprite_slot < sprite_active_count; sprite_slot++) {
         vdp_data_out((SPRITE_OVERLAP_MODE != 0) ? g_x : (uint8_t)(g_x + (uint8_t)(sprite_slot << 3)));
-        vdp_data_out((sprite_slot & 1u) ? 0x04u : 0x02u);
+        vdp_data_out((SPRITE_SOLID_TILES != 0) ? ((sprite_slot == 0u) ? 0x04u : 0x06u) : ((sprite_slot & 1u) ? 0x04u : 0x02u));
     }
 
 #if (STATUS_READ_PRELOOP != 0)
@@ -477,6 +585,7 @@ void main(void)
         }
 #endif
 
+#if (SPRITE_STATIC == 0)
         // Step 16.2: Horizontal motion update and edge bounce.
         if (g_dx == 1u) {
             // Step 16.2.1: Moving right; check right boundary.
@@ -510,6 +619,7 @@ void main(void)
                 g_y--;   // Move one pixel up.
             }
         }
+#endif
 
     #if (BALL_MODE == BALL_MODE_BG)
         curr_col = (uint8_t)(g_x >> 3);
@@ -549,7 +659,7 @@ void main(void)
         }
         for (sprite_slot = 0u; sprite_slot < sprite_active_count; sprite_slot++) {
             vdp_data_out((SPRITE_OVERLAP_MODE != 0) ? g_x : (uint8_t)(g_x + (uint8_t)(sprite_slot << 3)));
-            vdp_data_out((sprite_slot & 1u) ? 0x04u : 0x02u);
+            vdp_data_out((SPRITE_SOLID_TILES != 0) ? ((sprite_slot == 0u) ? 0x04u : 0x06u) : ((sprite_slot & 1u) ? 0x04u : 0x02u));
         }
 
 #if (STATUS_READ_ONCE != 0)

@@ -84,10 +84,12 @@ module sms_vdp_render
     //------------------------------------------//---------------------------------------
     // VDP register inputs                      // Descriptions
     //------------------------------------------//---------------------------------------
+    input  wire [7:0]  i_reg0,                 // Reg 0  (mode ctrl 1: VSI/HSI/LCB/SS/IE1)
     input  wire [7:0]  i_reg1,                 // Reg 1  (mode ctrl 2: bit1=8x16 spr)
     input  wire [7:0]  i_reg2,                 // Reg 2  (name table base)
     input  wire [7:0]  i_reg5,                 // Reg 5  (sprite attr table base)
     input  wire [7:0]  i_reg6,                 // Reg 6  (sprite pattern page sel)
+    input  wire [7:0]  i_reg7,                 // Reg 7  (border/backdrop color)
     input  wire [7:0]  i_reg8,                 // Reg 8  (horizontal fine scroll)
     input  wire [7:0]  i_reg9,                 // Reg 9  (vertical scroll)
     input  wire [7:0]  i_reg10,                // Reg 10 (line counter initial value)
@@ -229,11 +231,17 @@ module sms_vdp_render
     logic [ 7:0] r_prev_sms_y;               // Previous SMS Y used for new-line detect
     // Sprite pixel computation                 //---------------------------------------
     logic [ 7:0] c_in_x;                     // Per-slot in-range mask for current X
+    logic [ 8:0] c_sms_x_spr9;                // c_sms_x with Sprite-Shift (reg0[3]) applied
+    logic        c_lcb_active;                // Left-Column-Blank (reg0[5]): leftmost 8px
 
     // Derived combinational nets
     logic [ 7:0] c_scr_x;                    // Horizontally scrolled BG X coordinate
     logic [ 8:0] c_raw_y;                    // Pre-wrap vertical scroll sum
     logic [ 7:0] c_scr_y;                    // 224-line wrapped BG Y
+    logic [ 7:0] r_hscroll_latched;          // reg8 sampled once per SMS scanline
+    logic        c_hsi_active;               // HSI (reg0[6]): top 2 rows never H-scroll
+    logic [ 7:0] r_vscroll_latched;          // reg9 sampled once per frame (at vblank)
+    logic        c_vsi_active;               // VSI (reg0[7]): right 8 columns never V-scroll
     logic        c_bg_patbit;                // BG plane-0 bit at current pixel
     logic        c_bg_patbit1;               // BG plane-1 bit at current pixel
     logic        c_bg_patbit2;               // BG plane-2 bit at current pixel
@@ -266,12 +274,17 @@ module sms_vdp_render
     logic [ 3:0] c_spr_cidx7;                // Slot-7 sprite color index
     logic [ 3:0] c_spr_cover_count;          // Opaque sprite count at pixel
     logic [ 4:0] c_spr_cram;                 // Sprite CRAM index (upper palette bank)
+    logic [ 4:0] c_border_cram;              // Border/backdrop CRAM index (upper bank, reg7)
     logic [ 4:0] c_final_cram;               // Final palette index for current pixel
     logic [ 7:0] c_r_px;                     // Expanded red channel
     logic [ 7:0] c_g_px;                     // Expanded green channel
     logic [ 7:0] c_b_px;                     // Expanded blue channel
     logic        c_line_tick;                // Per-SMS-line decrement event
     logic        c_vblank;                   // VBlank region entry detect
+    logic        c_line_after_active;        // The one SMS line immediately after active display
+    logic        c_decrement_window;         // Active display, incl. the line right after it
+    logic        c_reload_window;            // Rest of border/vblank (excl. that one line)
+    logic        c_reload_tick;              // Per-SMS-line reload event within c_reload_window
 
     // Line counter state (see 'Line counter interrupt' below)
     logic [ 7:0] r_line_cnt;                 // Line interrupt down-counter state
@@ -512,11 +525,24 @@ module sms_vdp_render
 
     // Register 9 is latched in vertical blanking.
 
-    // Horizontal: (sms_x + reg8) mod 256
-    assign c_scr_x = c_sms_x + i_reg8;
+    // Real hardware samples reg8 once per scanline (a mid-line write only affects later
+    // lines, not the one currently being drawn) rather than combinationally every pixel;
+    // r_hscroll_latched (captured on c_new_sms_line, below) provides that. HSI (reg0[6])
+    // additionally pins the top 2 character rows (16 raw SMS lines) to zero scroll.
+    assign c_hsi_active = i_reg0[6] && (c_sms_y < 8'd16);
 
-    // Vertical: (sms_y + reg9) mod 224 (192-line mode wraps at 224 pixels)
-    assign c_raw_y = {1'b0, c_sms_y} + {1'b0, i_reg9};
+    // Horizontal: (sms_x + latched reg8) mod 256, or +0 within the HSI band.
+    assign c_scr_x = c_sms_x + (c_hsi_active ? 8'h00 : r_hscroll_latched);
+
+    // The manual note above ("Register 9 is latched in vertical blanking") is enforced by
+    // r_vscroll_latched (captured on c_vblank, below) instead of sampling i_reg9 live every
+    // pixel -- a mid-frame reg9 write must not affect the frame already being drawn. VSI
+    // (reg0[7]) additionally pins the rightmost 8 character columns to zero V-scroll.
+    assign c_vsi_active = i_reg0[7] && (c_sms_x >= 8'd192);
+
+    // Vertical: (sms_y + latched reg9) mod 224 (192-line mode wraps at 224 pixels), or
+    // +0 within the VSI band.
+    assign c_raw_y = {1'b0, c_sms_y} + {1'b0, (c_vsi_active ? 8'h00 : r_vscroll_latched)};
     assign c_scr_y = (c_raw_y >= 9'd224) ? c_raw_y[7:0] - 8'd224 : c_raw_y[7:0];
 
     // BACKGROUND SYSTEM
@@ -846,10 +872,10 @@ module sms_vdp_render
 
     // Sega Mk3 Hardware Reference Manual (Rev1) Page 19
     //
-    // SCOPE NOTE: this renderer receives only reg1,2,5,6,8,9,10 (no reg0, no reg7).
-    // So Sprite-Shift, Left-Column-Blank, and H/V Scroll-Inhibit (all reg0) and the
-    // reg7 border color are NOT implemented; pixels outside the SMS window are forced
-    // to black rather than to a border color.
+    // reg0 and reg7 now reach this module (see i_reg0/i_reg7 above): H/V Scroll-Inhibit
+    // and the reg7 border color are implemented where reg0/reg7 are consumed below;
+    // Sprite-Shift and Left-Column-Blank are implemented in the sprite section further
+    // down (search c_sms_x_spr9 / c_lcb_active).
 
     // The two bit interrupt control field is defined as follows:
 
@@ -933,9 +959,16 @@ module sms_vdp_render
     // tell the sprite hardware to stop searching the list for sprites. 
     // All sprites which occur after the $D0 entry are disabled.
 
-    // When two sprites overlap, the higher numbered sprite will be 
-    // displayed on top.  The overlap priority is thus set by the 
+    // When two sprites overlap, the higher numbered sprite will be
+    // displayed on top.  The overlap priority is thus set by the
     // positions of the sprites in the table.
+    //
+    // NOTE: this is the Sega Mk3 manual's wording, but real SMS/GG VDP hardware -- and
+    // every widely-used community reference (e.g. Charles MacDonald's VDP documentation)
+    // -- documents the opposite: the LOWER-numbered/earlier sprite in the table wins an
+    // opaque-pixel conflict. c_spr_sel below (lowest-index-wins priority encoder) and
+    // SPRITE_CACHE's ascending-index SAT scan already implement that real-hardware
+    // behavior; the manual excerpt above is kept only as historical context, not guidance.
 
     // The horizontal position bytes locate the upper left corner of 
     // the sprite at one of 255 horizontal coordinates on the screen. 
@@ -1053,15 +1086,29 @@ module sms_vdp_render
     // left border, so each slot's color index is decoded in parallel (below); VRAM read
     // pressure is reduced by spreading those reads across idle border cycles.
     // c_in_x is declared in Local nets; assignments below drive per-slot in-range bits.
+    //
+    // Sprite Shift (reg0[3]): shifts all sprites 8px left so they can scroll smoothly off
+    // the left edge. Comparing c_sms_x_spr9 (= c_sms_x, +8 when SS is set) against each
+    // slot's stored hpos is equivalent to comparing raw c_sms_x against (hpos-8) -- i.e.
+    // the sprite's effective on-screen footprint shifts left by 8 without needing to
+    // subtract 8 from every slot's cached X. Both bounds are computed in 9-bit space (not
+    // 8-bit) so a slot near the right edge (hpos+8 > 255) clips at the screen edge instead
+    // of wrapping around to falsely light up columns near x=0 -- true with or without SS.
+    assign c_sms_x_spr9 = {1'b0, c_sms_x} + (i_reg0[3] ? 9'd8 : 9'd0);
 
-    assign c_in_x = {r_spr_valid[7] && (c_sms_x >= r_spr_x[7]) && (c_sms_x < r_spr_x[7] + 8'h08),
-                     r_spr_valid[6] && (c_sms_x >= r_spr_x[6]) && (c_sms_x < r_spr_x[6] + 8'h08),
-                     r_spr_valid[5] && (c_sms_x >= r_spr_x[5]) && (c_sms_x < r_spr_x[5] + 8'h08),
-                     r_spr_valid[4] && (c_sms_x >= r_spr_x[4]) && (c_sms_x < r_spr_x[4] + 8'h08),
-                     r_spr_valid[3] && (c_sms_x >= r_spr_x[3]) && (c_sms_x < r_spr_x[3] + 8'h08),
-                     r_spr_valid[2] && (c_sms_x >= r_spr_x[2]) && (c_sms_x < r_spr_x[2] + 8'h08),
-                     r_spr_valid[1] && (c_sms_x >= r_spr_x[1]) && (c_sms_x < r_spr_x[1] + 8'h08),
-                     r_spr_valid[0] && (c_sms_x >= r_spr_x[0]) && (c_sms_x < r_spr_x[0] + 8'h08)};
+    // Left Column Blank (reg0[5]): blanks the leftmost 8-pixel column to the backdrop
+    // color, normally paired with Sprite Shift so sprites enter/exit both edges smoothly
+    // (hpos=0 would otherwise put a sprite in that same now-blanked column).
+    assign c_lcb_active = i_reg0[5] && (c_sms_x < 8'd8);
+
+    assign c_in_x = {r_spr_valid[7] && (c_sms_x_spr9 >= {1'b0, r_spr_x[7]}) && (c_sms_x_spr9 < {1'b0, r_spr_x[7]} + 9'd8),
+                     r_spr_valid[6] && (c_sms_x_spr9 >= {1'b0, r_spr_x[6]}) && (c_sms_x_spr9 < {1'b0, r_spr_x[6]} + 9'd8),
+                     r_spr_valid[5] && (c_sms_x_spr9 >= {1'b0, r_spr_x[5]}) && (c_sms_x_spr9 < {1'b0, r_spr_x[5]} + 9'd8),
+                     r_spr_valid[4] && (c_sms_x_spr9 >= {1'b0, r_spr_x[4]}) && (c_sms_x_spr9 < {1'b0, r_spr_x[4]} + 9'd8),
+                     r_spr_valid[3] && (c_sms_x_spr9 >= {1'b0, r_spr_x[3]}) && (c_sms_x_spr9 < {1'b0, r_spr_x[3]} + 9'd8),
+                     r_spr_valid[2] && (c_sms_x_spr9 >= {1'b0, r_spr_x[2]}) && (c_sms_x_spr9 < {1'b0, r_spr_x[2]} + 9'd8),
+                     r_spr_valid[1] && (c_sms_x_spr9 >= {1'b0, r_spr_x[1]}) && (c_sms_x_spr9 < {1'b0, r_spr_x[1]} + 9'd8),
+                     r_spr_valid[0] && (c_sms_x_spr9 >= {1'b0, r_spr_x[0]}) && (c_sms_x_spr9 < {1'b0, r_spr_x[0]} + 9'd8)};
 
     // Priority mux: the lowest-index visible slot wins. Per-slot color indices
     // (c_spr_cidx0..7) are already computed from the pre-cached pattern bytes.
@@ -1074,14 +1121,18 @@ module sms_vdp_render
                          (c_spr_sel == 3'd4) ? r_spr_x[4] :
                          (c_spr_sel == 3'd5) ? r_spr_x[5] :
                          (c_spr_sel == 3'd6) ? r_spr_x[6] : r_spr_x[7];
-    assign c_spr_dx0 = c_sms_x - r_spr_x[0];
-    assign c_spr_dx1 = c_sms_x - r_spr_x[1];
-    assign c_spr_dx2 = c_sms_x - r_spr_x[2];
-    assign c_spr_dx3 = c_sms_x - r_spr_x[3];
-    assign c_spr_dx4 = c_sms_x - r_spr_x[4];
-    assign c_spr_dx5 = c_sms_x - r_spr_x[5];
-    assign c_spr_dx6 = c_sms_x - r_spr_x[6];
-    assign c_spr_dx7 = c_sms_x - r_spr_x[7];
+    // Truncating the 9-bit c_sms_x_spr9 to 8 bits before subtracting is safe: modular
+    // (wraparound) subtraction gives the same 0..7 result whether or not you truncate
+    // first, as long as c_in_x above has already confirmed the true 9-bit difference is
+    // in that range.
+    assign c_spr_dx0 = c_sms_x_spr9[7:0] - r_spr_x[0];
+    assign c_spr_dx1 = c_sms_x_spr9[7:0] - r_spr_x[1];
+    assign c_spr_dx2 = c_sms_x_spr9[7:0] - r_spr_x[2];
+    assign c_spr_dx3 = c_sms_x_spr9[7:0] - r_spr_x[3];
+    assign c_spr_dx4 = c_sms_x_spr9[7:0] - r_spr_x[4];
+    assign c_spr_dx5 = c_sms_x_spr9[7:0] - r_spr_x[5];
+    assign c_spr_dx6 = c_sms_x_spr9[7:0] - r_spr_x[6];
+    assign c_spr_dx7 = c_sms_x_spr9[7:0] - r_spr_x[7];
     assign c_spr_hit = c_spr_cand && (c_spr_cidx != 4'h0);
 
     // Slot-0 sprite color index
@@ -1143,6 +1194,10 @@ module sms_vdp_render
 
     // Sprites use upper 16 CRAM entries (cram[16..31])
     assign c_spr_cram = {1'b1, c_spr_cidx};
+
+    // Border/backdrop color: reg7[3:0] indexes the same upper 16 CRAM entries
+    // sprites use (cram[16..31]); painted outside the SMS active window.
+    assign c_border_cram = {1'b1, i_reg7[3:0]};
 
     // SPRITE/BACKGROUND DISPLAY PRIORITY
 
@@ -1221,9 +1276,12 @@ module sms_vdp_render
     assign c_g_px = f_sms_ch2_to_u8(w_cram_pix_rdata[3:2]);
     assign c_b_px = f_sms_ch2_to_u8(w_cram_pix_rdata[5:4]);
 
-    assign o_r = c_in_sms ? c_r_px : 8'h00;
-    assign o_g = c_in_sms ? c_g_px : 8'h00;
-    assign o_b = c_in_sms ? c_b_px : 8'h00;
+    // Gate on i_active_video (not just c_in_sms) so the reg7 border color painted by
+    // CRAM_RD_ADDR below reaches the whole active area outside the centered SMS window,
+    // not just black.
+    assign o_r = i_active_video ? c_r_px : 8'h00;
+    assign o_g = i_active_video ? c_g_px : 8'h00;
+    assign o_b = i_active_video ? c_b_px : 8'h00;
 
     //-----------------------------------------------------------------------------------
     // Line counter interrupt
@@ -1302,12 +1360,20 @@ module sms_vdp_render
     // Counts each active SMS scanline (one per two VGA lines).
     // Fires o_line_int_n for one pixel clock when counter underflows from 0.
     //
+    // Per the documented VDP behavior, the counter is DECREMENTED on every line within
+    // active display PLUS the one line immediately after active display ends, and
+    // RELOADED (from reg10) on every other border/vblank line -- i.e. reload does not
+    // fire just once at the top of vblank, it repeats every line until active display
+    // resumes. Getting the one-line-after-active boundary backwards (decrement there
+    // instead of reload, or vice versa) shifts exactly when a small reg10 value first
+    // underflows, which is the "one interrupt delay" quirk described above.
+    //
     // State sketch:
     //
-    //   VBlank edge:
+    //   Each c_reload_tick (every border/vblank line except the one right after active):
     //       r_line_cnt <= reg10
     //
-    //   Each c_line_tick:
+    //   Each c_line_tick (active display + the one line right after it):
     //       if r_line_cnt == 0:
     //           r_line_cnt <= reg10
     //           r_line_int <= 1 for this cycle
@@ -1319,12 +1385,25 @@ module sms_vdp_render
     //   counter:   03 -> 02 -> 01 -> 00 -> reload(reg10)
     //   line_int:  0     0     0     1      0
 
+    // The one SMS line immediately after active display ends (still within c_line_tick's
+    // decrement window, per spec, even though it's outside c_in_sms_v).
+    assign c_line_after_active = (i_v_count >= 11'(SMS_YOFF + SMS_YH)) &&
+                                  (i_v_count <  11'(SMS_YOFF + SMS_YH + 2));
+    assign c_decrement_window  = c_in_sms_v || c_line_after_active;
+    assign c_reload_window     = !c_in_sms_v && !c_line_after_active;
+
     // Trigger once per SMS scanline at h_count==1 (second VGA pixel) on even VGA lines
-    assign c_line_tick = (i_h_count == 11'd1) && c_in_sms_v && (i_v_count[0] == 1'b0);
-    // VBlank reload: just after SMS active area ends
+    assign c_line_tick   = (i_h_count == 11'd1) && c_decrement_window && (i_v_count[0] == 1'b0);
+    assign c_reload_tick = (i_h_count == 11'd1) && c_reload_window && (i_v_count[0] == 1'b0);
+    // c_vblank: unchanged -- still just the single line right after active display ends;
+    // VSCROLL_LATCH keys off this exact instant (frame-boundary V-scroll sample), it is
+    // no longer used by LINE_COUNTER's reload path (see c_reload_tick above).
     assign c_vblank = (i_v_count >= 11'(SMS_YOFF + SMS_YH)) && (i_h_count == 11'd0);
 
-    assign o_line_int_n = ~r_line_int;
+    // IE1 (reg0 bit 4) gates the line interrupt reaching the CPU; the counter itself
+    // keeps running/reloading regardless (matches real hardware -- only the CPU-visible
+    // pulse is gated, not the underlying countdown).
+    assign o_line_int_n = ~(r_line_int && i_reg0[4]);
     assign o_sprite_ovr = r_sprite_ovr;
     assign o_sprite_col = r_sprite_col;
 
@@ -1514,16 +1593,38 @@ module sms_vdp_render
         end
     end : SPRITE_STATUS
 
+    // Samples reg8 once per SMS scanline on c_new_sms_line (the same pulse SPRITE_CACHE
+    // uses), which lands during the sprite-preload window well before that line's first
+    // visible pixel -- so a CPU write mid-line only ever affects the *next* line's scroll,
+    // matching real hardware instead of tearing the line currently being drawn.
+    always_ff @(posedge i_clk) begin : HSCROLL_LATCH
+        if (!i_rstn)
+            r_hscroll_latched <= 8'h00;
+        else if (c_new_sms_line)
+            r_hscroll_latched <= i_reg8;
+    end : HSCROLL_LATCH
+
+    // Samples reg9 once per frame on c_vblank (the same signal LINE_COUNTER's reload path
+    // keys off), so a mid-frame reg9 write only ever takes effect starting next frame.
+    always_ff @(posedge i_clk) begin : VSCROLL_LATCH
+        if (!i_rstn)
+            r_vscroll_latched <= 8'h00;
+        else if (c_vblank)
+            r_vscroll_latched <= i_reg9;
+    end : VSCROLL_LATCH
+
     always_ff @(posedge i_clk) begin : CRAM_RD_ADDR
         if (!i_rstn)
             r_cram_rd_addr <= 5'd0;
         else
-            r_cram_rd_addr <= c_final_cram;
+            r_cram_rd_addr <= (c_in_sms && !c_lcb_active) ? c_final_cram : c_border_cram;
     end : CRAM_RD_ADDR
 
     //      Line counter interrupt (P4):
-    //        - Counter loaded from reg10 at VBlank
-    //        - Decrements each active SMS scanline; fires o_line_int_n on underflow    
+    //        - Counter reloaded from reg10 every border/vblank line except the one right
+    //          after active display (c_reload_tick)
+    //        - Decrements each active SMS scanline plus that one line right after
+    //          (c_line_tick); fires o_line_int_n on underflow
     always_ff @(posedge i_clk) begin : LINE_COUNTER
         if (!i_rstn) begin
             r_line_cnt <= 8'hFF;
@@ -1531,7 +1632,7 @@ module sms_vdp_render
         end
         else begin
             r_line_int <= 1'b0;
-            if (c_vblank) begin
+            if (c_reload_tick) begin
                 r_line_cnt <= i_reg10;
             end
             else if (c_line_tick) begin

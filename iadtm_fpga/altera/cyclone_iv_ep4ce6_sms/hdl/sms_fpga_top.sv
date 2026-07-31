@@ -378,10 +378,12 @@ module sms_fpga_top
         //-----------------------------------------//------------------------------------
         // VDP register inputs                     // Size & Descriptions
         //-----------------------------------------//------------------------------------
+        .i_reg0             ( w_vdp_reg0        ), // [ 8] VDP register 0
         .i_reg1             ( w_vdp_reg1        ), // [ 8] VDP register 1
         .i_reg2             ( w_vdp_reg2        ), // [ 8] VDP register 2
         .i_reg5             ( w_vdp_reg5        ), // [ 8] VDP register 5
         .i_reg6             ( w_vdp_reg6        ), // [ 8] VDP register 6
+        .i_reg7             ( w_vdp_reg7        ), // [ 8] VDP register 7
         .i_reg8             ( w_vdp_reg8        ), // [ 8] VDP register 8
         .i_reg9             ( w_vdp_reg9        ), // [ 8] VDP register 9
         .i_reg10            ( w_vdp_reg10       ), // [ 8] VDP register 10

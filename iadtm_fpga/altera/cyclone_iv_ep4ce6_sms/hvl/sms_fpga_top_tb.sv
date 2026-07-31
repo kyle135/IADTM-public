@@ -198,6 +198,7 @@ module sms_fpga_top_tb;
         bit expect_status_ovr;
         bit expect_status_col;
         bit expect_status_col_clear;
+        bit expect_status_ovr_clear;
         bit expect_status_read;
         bit expect_status_read_value;
         bit expect_status_bus_value;
@@ -206,6 +207,7 @@ module sms_fpga_top_tb;
         bit seen_status_col;
         bit seen_status_col_read;
         bit seen_status_col_cleared;
+        bit seen_status_ovr_cleared;
         bit seen_any_status_read;
         bit seen_status_read_value_match;
         bit seen_status_bus_value_match;
@@ -218,6 +220,25 @@ module sms_fpga_top_tb;
         bit prev_vsync;
         int hsync_edges;
         int vsync_edges;
+        bit expect_pixel;
+        int expect_pixel_h;
+        int expect_pixel_v;
+        int expect_pixel_r;
+        int expect_pixel_g;
+        int expect_pixel_b;
+        bit seen_pixel_sample;
+        int last_pixel_r;
+        int last_pixel_g;
+        int last_pixel_b;
+        bit expect_line_int_check;
+        int expect_line_int_frames;
+        int expect_line_int_total;
+        bit line_int_active;
+        int line_int_frames_seen;
+        int line_int_pulse_count;
+        bit prev_vsync_li;
+        bit expect_no_cpu_line_int;
+        bit seen_cpu_line_int;
 
         clk      = 1'b0;
         rstn     = 1'b0;
@@ -228,6 +249,7 @@ module sms_fpga_top_tb;
         expect_status_ovr = 1'b0;
         expect_status_col = 1'b0;
         expect_status_col_clear = 1'b0;
+        expect_status_ovr_clear = 1'b0;
         expect_status_read = 1'b0;
         expect_status_read_value = 1'b0;
         expect_status_bus_value = 1'b0;
@@ -236,6 +258,7 @@ module sms_fpga_top_tb;
         seen_status_col = 1'b0;
         seen_status_col_read = 1'b0;
         seen_status_col_cleared = 1'b0;
+        seen_status_ovr_cleared = 1'b0;
         seen_any_status_read = 1'b0;
         seen_status_read_value_match = 1'b0;
         seen_status_bus_value_match = 1'b0;
@@ -248,6 +271,25 @@ module sms_fpga_top_tb;
         prev_vsync = 1'b0;
         hsync_edges = 0;
         vsync_edges = 0;
+        expect_pixel = 1'b0;
+        expect_pixel_h = 0;
+        expect_pixel_v = 0;
+        expect_pixel_r = 0;
+        expect_pixel_g = 0;
+        expect_pixel_b = 0;
+        seen_pixel_sample = 1'b0;
+        last_pixel_r = -1;
+        last_pixel_g = -1;
+        last_pixel_b = -1;
+        expect_line_int_check = 1'b0;
+        expect_line_int_frames = 0;
+        expect_line_int_total = 0;
+        line_int_active = 1'b0;
+        line_int_frames_seen = 0;
+        line_int_pulse_count = 0;
+        prev_vsync_li = 1'b0;
+        expect_no_cpu_line_int = 1'b0;
+        seen_cpu_line_int = 1'b0;
 
         // Opt-in check plusargs (a default run needs none):
         //   +sim_cycles=N              board clocks to run (default 600000)
@@ -256,15 +298,25 @@ module sms_fpga_top_tb;
         //   +expect_status_ovr         require VDP r_status_ovr set
         //   +expect_status_col         require VDP r_status_col set
         //   +expect_status_col_clear   require a ctrl read AND r_status_col clearing after it
+        //   +expect_status_ovr_clear   require a ctrl read AND r_status_ovr clearing after it
         //   +expect_status_read        require any ctrl-port status read
         //   +expect_status_read_mask=M +expect_status_read_value=V : (last status & M)==V
         //   +expect_status_bus_mask=M  +expect_status_bus_value=V  : (live ctrl rdata & M)==V
+        //   +expect_pixel +expect_pixel_h=H +expect_pixel_v=V
+        //   +expect_pixel_r=R +expect_pixel_g=G +expect_pixel_b=B : require the pixel at VGA
+        //       (h_count,v_count)=(H,V) to equal (R,G,B) at least once during the run
+        //   +expect_line_int_frames=N +expect_line_int_total=T : count renderer-internal
+        //       line-interrupt pulses (dut.u_sms_vdp_render.r_line_int) across N frames
+        //       starting at the first vsync falling edge; require the total to equal T
+        //   +expect_no_cpu_line_int    require the CPU-visible w_line_int_n never asserts
+        //       (e.g. to prove IE1=0 suppresses it even though the counter keeps running)
         sim_cycles = 600000;  // default watchdog length, in 50 MHz board clocks
         void'($value$plusargs("sim_cycles=%d", sim_cycles));
         expect_render_ovr = $test$plusargs("expect_render_ovr");
         expect_status_ovr = $test$plusargs("expect_status_ovr");
         expect_status_col = $test$plusargs("expect_status_col");
         expect_status_col_clear = $test$plusargs("expect_status_col_clear");
+        expect_status_ovr_clear = $test$plusargs("expect_status_ovr_clear");
         expect_status_read = $test$plusargs("expect_status_read");
         // Masked status-read/bus checks enable only when BOTH the mask and value plusargs
         // are given (seed from the mask, then clear unless the value plusarg is present).
@@ -274,11 +326,22 @@ module sms_fpga_top_tb;
         expect_status_bus_value = $value$plusargs("expect_status_bus_mask=%d", expect_status_bus_mask);
         if (!$value$plusargs("expect_status_bus_value=%d", expect_status_bus_value_bits))
             expect_status_bus_value = 1'b0;
+        expect_pixel = $test$plusargs("expect_pixel");
+        void'($value$plusargs("expect_pixel_h=%d", expect_pixel_h));
+        void'($value$plusargs("expect_pixel_v=%d", expect_pixel_v));
+        void'($value$plusargs("expect_pixel_r=%d", expect_pixel_r));
+        void'($value$plusargs("expect_pixel_g=%d", expect_pixel_g));
+        void'($value$plusargs("expect_pixel_b=%d", expect_pixel_b));
+        expect_line_int_check = $value$plusargs("expect_line_int_frames=%d", expect_line_int_frames);
+        if (!$value$plusargs("expect_line_int_total=%d", expect_line_int_total))
+            expect_line_int_check = 1'b0;
+        expect_no_cpu_line_int = $test$plusargs("expect_no_cpu_line_int");
 
         repeat (20) @(posedge clk);
         rstn = 1'b1;
         prev_hsync = vga_hsync;
         prev_vsync = vga_vsync;
+        prev_vsync_li = vga_vsync;
 
         for (cyc = 0; cyc < sim_cycles; cyc = cyc + 1) begin
             @(posedge clk);
@@ -323,6 +386,32 @@ module sms_fpga_top_tb;
                 last_status_read_value = dut.u_sms_vdp_regs.r_last_ctrl_status_read;
             if (seen_status_col_read && (dut.u_sms_vdp_regs.r_status_col == 1'b0))
                 seen_status_col_cleared = 1'b1;
+            if (seen_any_status_read && (dut.u_sms_vdp_regs.r_status_ovr == 1'b0))
+                seen_status_ovr_cleared = 1'b1;
+
+            if (expect_pixel && (dut.w_h_count == expect_pixel_h[10:0]) && (dut.w_v_count == expect_pixel_v[10:0])) begin
+                seen_pixel_sample = 1'b1;
+                last_pixel_r = int'(vga_r);
+                last_pixel_g = int'(vga_g);
+                last_pixel_b = int'(vga_b);
+            end
+
+            if (expect_line_int_check) begin
+                if ((vga_vsync == 1'b0) && (prev_vsync_li == 1'b1)) begin
+                    if (!line_int_active)
+                        line_int_active = 1'b1;
+                    else
+                        line_int_frames_seen = line_int_frames_seen + 1;
+                end
+                if (line_int_active && (line_int_frames_seen < expect_line_int_frames) &&
+                    (dut.u_sms_vdp_render.r_line_int == 1'b1)) begin
+                    line_int_pulse_count = line_int_pulse_count + 1;
+                end
+                prev_vsync_li = vga_vsync;
+            end
+
+            if (dut.w_line_int_n == 1'b0)
+                seen_cpu_line_int = 1'b1;
 
         end
 
@@ -344,10 +433,18 @@ module sms_fpga_top_tb;
             $fatal(1, "FAIL: Expected sprite collision status bit was never observed.");
         end
         if (expect_status_col_clear && !seen_status_col_read) begin
+            $fatal(1,
                    "FAIL: Expected a ctrl-port status read (needed to clear collision) was never observed.");
         end
         if (expect_status_col_clear && !seen_status_col_cleared) begin
             $fatal(1, "FAIL: Expected sprite collision status bit to clear after ctrl-port read.");
+        end
+        if (expect_status_ovr_clear && !seen_any_status_read) begin
+            $fatal(1,
+                   "FAIL: Expected a ctrl-port status read (needed to clear overflow) was never observed.");
+        end
+        if (expect_status_ovr_clear && !seen_status_ovr_cleared) begin
+            $fatal(1, "FAIL: Expected sprite overflow status bit to clear after ctrl-port read.");
         end
         if (expect_status_read && !seen_any_status_read) begin
             $fatal(1, "FAIL: Expected ctrl-port status read was never observed.");
@@ -364,6 +461,34 @@ module sms_fpga_top_tb;
                    "FAIL: Expected live ctrl-port status byte masked by 0x%02x to equal 0x%02x.",
                    expect_status_bus_mask[7:0],
                    expect_status_bus_value_bits[7:0]);
+        end
+        if (expect_pixel && !seen_pixel_sample) begin
+            $fatal(1, "FAIL: Expected pixel sample at h=%0d v=%0d was never observed.",
+                   expect_pixel_h, expect_pixel_v);
+        end
+        if (expect_pixel && seen_pixel_sample &&
+            ((last_pixel_r != expect_pixel_r) || (last_pixel_g != expect_pixel_g) || (last_pixel_b != expect_pixel_b))) begin
+            $fatal(1,
+                   "FAIL: Pixel at h=%0d v=%0d = (%0d,%0d,%0d), expected (%0d,%0d,%0d).",
+                   expect_pixel_h, expect_pixel_v,
+                   last_pixel_r, last_pixel_g, last_pixel_b,
+                   expect_pixel_r, expect_pixel_g, expect_pixel_b);
+        end
+
+        if (expect_line_int_check && !line_int_active) begin
+            $fatal(1, "FAIL: Line-interrupt counting window never started (no vsync edge observed).");
+        end
+        if (expect_line_int_check && (line_int_frames_seen < expect_line_int_frames)) begin
+            $fatal(1, "FAIL: Line-interrupt counting window incomplete (%0d/%0d frames).",
+                   line_int_frames_seen, expect_line_int_frames);
+        end
+        if (expect_line_int_check && (line_int_pulse_count != expect_line_int_total)) begin
+            $fatal(1,
+                   "FAIL: Line interrupt pulse count = %0d, expected %0d over %0d frames.",
+                   line_int_pulse_count, expect_line_int_total, expect_line_int_frames);
+        end
+        if (expect_no_cpu_line_int && seen_cpu_line_int) begin
+            $fatal(1, "FAIL: CPU-visible line interrupt (w_line_int_n) asserted despite IE1=0.");
         end
 
         $display("PASS: ROM fetch observed and video outputs toggled.");
