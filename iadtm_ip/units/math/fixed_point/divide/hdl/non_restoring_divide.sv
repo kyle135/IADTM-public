@@ -58,6 +58,10 @@ module non_restoring_divide
     wire          dividend_sign;                // Sign of the dividend
     wire          divisor_sign;                 // Sign of the divisor
     wire          quotient_sign;                // Sign of the quotient
+    logic signed [D:0] temp_remainder;
+    logic [D-1:0]      temp_quotient;
+    logic signed [D:0] divisor_signed;
+    integer            j;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -70,14 +74,10 @@ module non_restoring_divide
     assign abs_divisor  = divisor_sign  ? (~i_divisor  + 1'b1) : i_divisor;
 
     always_comb begin
-        logic signed [D:0] temp_remainder;
-        logic [D-1:0]      temp_quotient;
-        logic signed [D:0] divisor_signed;
-        integer            j;
-
         temp_remainder = '0;
         temp_quotient  = '0;
         divisor_signed = {1'b0, abs_divisor};
+        j = 0;
 
         if (abs_divisor == {D{1'b0}}) begin
             u_quotient  = {D{1'b1}};

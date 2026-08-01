@@ -4,8 +4,8 @@
 
 The **fixed_point** library is a collection of parameterized, purely
 combinational fixed-point arithmetic modules. Each operation is implemented
-as a standalone sub-module (add, compare, count_leading, divide, multiply,
-shift_rotate) and exposed through a thin **integration wrapper** at the
+as a standalone sub-module (add, compare, count_leading, divide, exponentiate,
+fused_multiply_add, multiply, shift_rotate, trigonometric) and exposed through a thin **integration wrapper** at the
 fixed_point level (`fixed_point*.sv`). The wrappers provide a consistent
 namespace and parameter interface for SoC integration.
 
@@ -19,8 +19,10 @@ graph TB
         FPCLO["fixed_point_count_leading_ones"]
         FPCLZ["fixed_point_count_leading_zeros"]
         FPD["fixed_point_divide"]
+        FPE["fixed_point_exponentiate"]
         FPM["fixed_point_multiply"]
         FPSR["fixed_point_shift_rotate"]
+        FPT["fixed_point_trigonometric"]
     end
 
     subgraph Sub-Module IPs
@@ -29,8 +31,10 @@ graph TB
         CLO["count_leading_ones"]
         CLZ["count_leading_zeros"]
         DIV["divide"]
+        EXP["exponentiate"]
         MUL["multiply"]
         SR["shift_rotate"]
+        TRIG["trigonometric"]
     end
 
     FPAS --> ADD
@@ -38,8 +42,10 @@ graph TB
     FPCLO --> CLO
     FPCLZ --> CLZ
     FPD --> DIV
+    FPE --> EXP
     FPM --> MUL
     FPSR --> SR
+    FPT --> TRIG
 ```
 
 ## Wrapper Modules
@@ -51,8 +57,10 @@ graph TB
 | `fixed_point_count_leading_ones` | `count_leading_ones` | Pass-through | `D`, `C` |
 | `fixed_point_count_leading_zeros` | `count_leading_zeros` | Pass-through | `D`, `C` |
 | `fixed_point_divide` | `divide` | Pass-through | `D`, `R`, `TOP` |
+| `fixed_point_exponentiate` | `exponentiate` | Pass-through | `D`, `E`, `R`, `MULTIPLY_TOP` |
 | `fixed_point_multiply` | `multiply` | Pass-through | `D`, `R`, `TOP` |
 | `fixed_point_shift_rotate` | `shift_rotate` | Pass-through | `D`, `S`, `TOP` |
+| `fixed_point_trigonometric` | `trigonometric` | Pass-through | `D`, `F`, arithmetic architecture selectors |
 
 ## ORFS Synthesis Snapshot (fixed_point_alu, D=32)
 
@@ -138,6 +146,19 @@ ci_to_Add = subtract ^ ci
 | `signed_unsigned` | In | 1 | 0 = unsigned, 1 = signed division |
 | `c` | Out | `R` | Quotient |
 
+## fixed_point_exponentiate
+
+Raises an unsigned or two's-complement base to an unsigned integer exponent using combinational exponentiation by squaring. Each stage reuses two instances of the existing `multiply` unit. Results wrap modulo $2^R$.
+
+### Ports
+
+| Port | Dir | Width | Description |
+|------|-----|-------|-------------|
+| `base` | In | `D` | Base value |
+| `exponent` | In | `E` | Unsigned exponent |
+| `signed_unsigned` | In | 1 | 0 = unsigned, 1 = signed base |
+| `result` | Out | `R` | Truncated power |
+
 ## fixed_point_multiply
 
 ### Ports
@@ -148,6 +169,12 @@ ci_to_Add = subtract ^ ci
 | `b` | In | `D` | Multiplier |
 | `signed_unsigned` | In | 1 | 0 = unsigned, 1 = signed multiplication |
 | `c` | Out | `R` | Full-width product |
+
+## fused_multiply_add
+
+The standalone fused multiply-add accepts two `D`-bit multiplicands and a `2*D`-bit
+product-scale addend. It returns the low `2*D` sum bits plus unsigned carry or signed
+overflow, without truncating the product before addition.
 
 ## fixed_point_shift_rotate
 
@@ -169,8 +196,11 @@ ci_to_Add = subtract ^ ci
 | **compare** | Signed/unsigned comparator producing gt/eq/lt | Yes | Yes |
 | **count_leading** | Hierarchical leading-zero and leading-one counters | Yes (dual-DUT) | Yes |
 | **divide** | Signed/unsigned integer divider | Yes | Yes |
+| **exponentiate** | Signed/unsigned-base integer exponentiation | Directed | Yes |
+| **fused_multiply_add** | Signed/unsigned full-product multiply-add | Directed + random | Yes |
 | **multiply** | Signed/unsigned integer multiplier | Yes | Yes |
 | **shift_rotate** | Barrel shifter with logical/arithmetic/circular modes | Yes | Yes |
+| **trigonometric** | Q-format sine, cosine, tangent, cosecant, secant, and cotangent | Directed | Yes |
 
 ## Verification Environment
 

@@ -15,8 +15,11 @@ include $(abspath $(FIXEDPOINT_DIRECTORY)/add/inc/add_filelist.mk)
 include $(abspath $(FIXEDPOINT_DIRECTORY)/compare/inc/compare_filelist.mk)
 include $(abspath $(FIXEDPOINT_DIRECTORY)/count_leading/inc/count_leading_filelist.mk)
 include $(abspath $(FIXEDPOINT_DIRECTORY)/divide/inc/divide_filelist.mk)
+include $(abspath $(FIXEDPOINT_DIRECTORY)/exponentiate/inc/exponentiate_filelist.mk)
+include $(abspath $(FIXEDPOINT_DIRECTORY)/fused_multiply_add/inc/fused_multiply_add_filelist.mk)
 include $(abspath $(FIXEDPOINT_DIRECTORY)/multiply/inc/multiply_filelist.mk)
 include $(abspath $(FIXEDPOINT_DIRECTORY)/shift_rotate/inc/shift_rotate_filelist.mk)
+include $(abspath $(FIXEDPOINT_DIRECTORY)/trigonometric/inc/trigonometric_filelist.mk)
 
 #----------------------------------------------------------------------------------------
 # Localism
@@ -42,9 +45,11 @@ ALL_VERILOG_HDL_FILES += \
 	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_compare.sv \
 	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_count_leading_ones.sv \
 	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_count_leading_zeros.sv \
+	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_exponentiate.sv \
 	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_multiply.sv \
     $(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_divide.sv \
-	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_shift_rotate.sv
+	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_shift_rotate.sv \
+	$(FIXEDPOINT_HDL_DIRECTORY)/fixed_point_trigonometric.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog Simulation Files
 #

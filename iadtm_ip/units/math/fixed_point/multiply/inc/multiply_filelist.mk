@@ -9,6 +9,8 @@ MULTIPLY_HDL_DIRECTORY := $(abspath $(MULTIPLY_DIRECTORY)/hdl)
 MULTIPLY_HVL_DIRECTORY := $(abspath $(MULTIPLY_DIRECTORY)/hvl)
 MULTIPLY_INC_DIRECTORY := $(abspath $(MULTIPLY_DIRECTORY)/inc)
 
+include $(MULTIPLY_INC_DIRECTORY)/multiply_hdl_filelist.mk
+
 MULTIPLY_MODELS := \
     Behavioral \
     DataFlow \
@@ -28,17 +30,6 @@ ALL_C_FILES += $(MULTIPLY_HVL_DIRECTORY)/c_model/multiply.c
 ALL_VERILOG_INCLUDE += \
     $(MULTIPLY_INC_DIRECTORY) \
     $(MULTIPLY_DIRECTORY)
-#----------------------------------------------------------------------------------------
-# Specify Verilog RTL Files
-ALL_VERILOG_HDL_FILES += \
-    $(MULTIPLY_HDL_DIRECTORY)/behavioral_multiply.sv \
-    $(MULTIPLY_HDL_DIRECTORY)/array_multiplier.sv \
-    $(MULTIPLY_HDL_DIRECTORY)/shift_add_multiplier.sv \
-    $(MULTIPLY_HDL_DIRECTORY)/booth_multiplier.sv \
-    $(MULTIPLY_HDL_DIRECTORY)/wallace_multiplier.sv \
-    $(MULTIPLY_HDL_DIRECTORY)/dadda_multiplier.sv \
-    $(MULTIPLY_HDL_DIRECTORY)/karatsuba_multiplier.sv \
-    $(MULTIPLY_HDL_DIRECTORY)/multiply.sv
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files (compile order matters: interface -> package -> testbench)
 ALL_VERILOG_HVL_FILES += \

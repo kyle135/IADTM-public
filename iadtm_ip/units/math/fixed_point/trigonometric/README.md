@@ -1,0 +1,61 @@
+# Fixed-Point Trigonometric Functions
+
+## Overview
+
+`trigonometric` computes sine, cosine, tangent, cosecant, secant, and cotangent from a signed fixed-point radian angle. It structurally composes the existing fixed-point `add`, `multiply`, and `divide` units; the trigonometric datapath contains no native runtime addition, multiplication, or division operators.
+
+## Numeric Format
+
+Inputs and outputs are signed two's-complement Q`D-F`.`F` values. The defaults are `D=32` and `F=14`, so `1.0` is represented as 16384. Input angles must be in $[-\pi,\pi]$. The implementation reflects outer quadrants into $[-\pi/2,\pi/2]$ before polynomial evaluation.
+
+Constraints: `D > F`, `1 <= F <= 30`, and the selected adder must support width `D`.
+
+## Approximation
+
+Sine uses a seventh-order and cosine a sixth-order Taylor polynomial in Horner form:
+
+$$
+\sin(x) \approx x\left(1+x^2\left(-\frac{1}{6}+x^2\left(\frac{1}{120}-\frac{x^2}{5040}\right)\right)\right)
+$$
+
+$$
+\cos(x) \approx 1+x^2\left(-\frac{1}{2}+x^2\left(\frac{1}{24}-\frac{x^2}{720}\right)\right)
+$$
+
+Tangent and the reciprocal functions are fixed-point ratios:
+
+$$
+\mathrm{tan}(x)=\frac{\sin(x)}{\cos(x)},\quad
+\csc(x)=\frac{1}{\sin(x)},\quad
+\sec(x)=\frac{1}{\cos(x)},\quad
+\cot(x)=\frac{\cos(x)}{\sin(x)}
+$$
+
+Each ratio has an `undefined` output. It is asserted when the denominator magnitude is within 32 Q14 LSBs of zero; the corresponding result is then zero.
+
+## Interface
+
+| Name | Direction | Width | Description |
+|---|---|---:|---|
+| `angle` | Input | `D` | Signed Q-format radians in $[-\pi,\pi]$ |
+| `sine` | Output | `D` | Signed Q-format sine |
+| `cosine` | Output | `D` | Signed Q-format cosine |
+| `tangent` | Output | `D` | Signed Q-format tangent, or zero at a pole |
+| `tangent_undefined` | Output | 1 | Tangent pole indicator |
+| `cosecant` | Output | `D` | Signed Q-format cosecant, or zero at a pole |
+| `cosecant_undefined` | Output | 1 | Cosecant pole indicator |
+| `secant` | Output | `D` | Signed Q-format secant, or zero at a pole |
+| `secant_undefined` | Output | 1 | Secant pole indicator |
+| `cotangent` | Output | `D` | Signed Q-format cotangent, or zero at a pole |
+| `cotangent_undefined` | Output | 1 | Cotangent pole indicator |
+
+Architecture parameters `ADD_TOP`, `MULTIPLY_TOP`, and `DIVIDE_TOP` pass directly to the existing arithmetic wrappers.
+
+## Verification
+
+The directed regression checks all six functions at $0$, $\pi/6$, $\pm\pi/4$, $\pi/2$, and $\pi$ with bounded Q14 error and explicit pole behavior.
+
+```bash
+cd iadtm_ip/units/math/fixed_point/trigonometric
+make iverilog_all
+```

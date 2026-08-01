@@ -33,8 +33,8 @@ Primary intent:
     - **Count Leading** — Counts leading zeros or leading sign bits in a binary value.
     - **Divide** — Divides fixed-point or integer operands.
     - **Multiply** — Multiplies fixed-point or integer operands.
-    - **Fused Multiply-Add ❌** — Will multiply two operands and add a third using one combined arithmetic operation.
-    - **Exponentiate ❌** — Will raise a fixed-point base value to a specified power.
+    - **Fused Multiply-Add** — Multiplies two operands and adds a product-scale third operand without intermediate truncation.
+    - **Exponentiate** — Raises a fixed-width base value to an unsigned integer power.
     - **Shift and Rotate** — Shifts or rotates a binary value by a selected number of positions.
     - **Square Root** — Calculates the square root of a fixed-point or integer value.
     - **CORDIC Algorithms ❌** — Will provide multiplierless mathematical operations using iterative shift-add calculations.
@@ -58,10 +58,10 @@ Primary intent:
         - **Iterative CORDIC ❌** — Will reuse one shift-add stage over multiple clock cycles.
         - **Fully Pipelined CORDIC ❌** — Will implement one iteration per stage for one result per clock.
         - **Partially Unrolled CORDIC ❌** — Will balance area and throughput using several reusable iteration stages.
-    - **Trigonometric ❌** — Will contain fixed-point implementations of trigonometric functions.
-      - **Sine and Cosine ❌** — Will calculate sine and cosine using CORDIC vector rotations.
-      - **Tangent ❌** — Will calculate tangent using reduced-range approximations or sine/cosine division.
-      - **Reciprocal Functions ❌** — Will calculate cosecant, secant, and cotangent using reciprocal units.
+    - **Trigonometric** — Contains fixed-point implementations of trigonometric functions.
+      - **Sine and Cosine** — Calculate sine and cosine using reduced-range Horner polynomials.
+      - **Tangent** — Calculates tangent using sine/cosine division.
+      - **Reciprocal Functions** — Calculate cosecant, secant, and cotangent using fixed-point division.
     - **Approximation ❌** — Will contain numerical methods for approximating complex mathematical functions.
       - **CORDIC Algorithm ❌** — Will approximate applicable functions using shift-add coordinate rotations.
       - **Taylor Series ❌** — Will approximate functions using a finite sum of polynomial terms.
@@ -351,8 +351,11 @@ Status key: ✅ Functional, TB complete &nbsp;|&nbsp; 🔧 Functional, TB presen
 | ✅ | [math/fixed_point/compare](units/math/fixed_point/compare/readme.md) | UVM | `compare_tb.sv` | UVM (constrained random), SIMULATION PASS | Parameterized D-bit comparator; signed and unsigned modes; EQ/LT/GT flags |
 | ✅ | [math/fixed_point/count_leading](units/math/fixed_point/count_leading/readme.md) | Directed + UVM | `count_leading_ones_tb.sv` + `count_leading_zeros_tb.sv` | 2 × TBs, SIMULATION PASS | Count-leading-ones and count-leading-zeros; two separate TBs |
 | ✅ | [math/fixed_point/divide](units/math/fixed_point/divide/readme.md) | UVM | `divide_tb.sv` | UVM (constrained random), SIMULATION PASS | Parameterized D-bit combinational divider with remainder output |
+| ✅ | [math/fixed_point/exponentiate](units/math/fixed_point/exponentiate/readme.md) | Directed | `exponentiate_tb.sv` | SIMULATION PASS | Parameterized combinational exponentiation by squaring; signed/unsigned base modes |
+| ✅ | [math/fixed_point/fused_multiply_add](units/math/fixed_point/fused_multiply_add/README.md) | Directed + random | `fused_multiply_add_tb.sv` | 2,008 cases, SIMULATION PASS | Signed/unsigned full-product fused multiply-add with overflow reporting |
 | ✅ | [math/fixed_point/multiply](units/math/fixed_point/multiply/readme.md) | Directed | `multiply_tb.sv` | SIMULATION PASS | Parameterized D-bit combinational multiplier; signed/unsigned modes |
 | ✅ | [math/fixed_point/shift_rotate](units/math/fixed_point/shift_rotate/readme.md) | Directed | `shift_rotate_tb.sv` | SIMULATION PASS | Parameterized D-bit shift and rotate; logical / arithmetic / rotate modes |
+| ✅ | [math/fixed_point/trigonometric](units/math/fixed_point/trigonometric/README.md) | Directed | `trigonometric_tb.sv` | SIMULATION PASS | Signed Q-format sine, cosine, tangent, cosecant, secant, and cotangent composed from existing arithmetic units |
 | ✅ | [math/floating_point](units/math/floating_point/README.md) | Directed | `floating_point_tb.sv` | SIMULATION PASS | IEEE 754 single-precision FP top-level wrapper; instantiates add/subtract, multiply, divide, compare |
 | ✅ | [math/floating_point/add_subtract](units/math/floating_point/add_subtract/README.md) | Directed | `floating_point_add_subtract_tb.sv` | T1–T8, SIMULATION PASS | IEEE 754 single-precision add and subtract with guard/round/sticky bits |
 | ✅ | [math/floating_point/compare](units/math/floating_point/compare/README.md) | Directed | `floating_point_compare_tb.sv` | T1–T8, SIMULATION PASS | IEEE 754 single-precision comparator; handles NaN, ±Inf, ±0 |
