@@ -1,6 +1,64 @@
-# Common CORDIC Operations
+# CORDIC
 
 CORDIC—**COordinate Rotation DIgital Computer**—computes many mathematical functions using only shifts, additions/subtractions, and a small lookup table. This makes it particularly attractive for fixed-point FPGA designs because it does not require general-purpose multipliers.
+
+## Implemented RTL
+
+| File | Module | Status |
+|---|---|---|
+| `hdl/cordic_rotation.sv` | `cordic_rotation` | Iterative circular rotation complete |
+
+The rotation core reuses the existing fixed-point `add` and `shift_rotate` units. It
+performs one circular CORDIC iteration per clock and accepts a new request while idle.
+The core supports the full phase circle through input quadrant reduction.
+
+### Parameters
+
+| Parameter | Default | Description |
+|---|---:|---|
+| `D` | 18 | Signed x/y coordinate width |
+| `ITERATIONS` | 16 | Number of circular CORDIC iterations |
+
+Current constraints are `1 <= ITERATIONS <= 16` and `D > ITERATIONS`. The default
+coordinate format is suitable for signed Q2.16 values, including CORDIC gain headroom.
+
+### Interface
+
+| Port | Direction | Width | Description |
+|---|---|---:|---|
+| `i_clk` | Input | 1 | System clock |
+| `i_rstn` | Input | 1 | Active-low synchronous reset |
+| `i_start` | Input | 1 | One-cycle request pulse, accepted while idle |
+| `o_busy` | Output | 1 | Core is processing a request |
+| `o_valid` | Output | 1 | One-cycle result-valid pulse |
+| `i_x`, `i_y` | Input | `D` | Signed input vector |
+| `i_angle` | Input | 32 | Signed binary angle |
+| `o_x`, `o_y` | Output | `D` | Signed rotated vector, scaled by CORDIC gain |
+
+### Binary-Angle Encoding
+
+The phase uses a 32-bit binary-angle measurement where one full turn is $2^{32}$:
+
+| Angle | Encoding |
+|---|---:|
+| $0$ | `0x00000000` |
+| $+\pi/4$ | `0x20000000` |
+| $+\pi/2$ | `0x40000000` |
+| $-\pi/2$ | `0xC0000000` |
+| $-\pi$ / $+\pi$ | `0x80000000` |
+
+For unit-amplitude sine/cosine, initialize `i_x` to $1/K$. With the default Q2.16
+coordinate format, use `i_x = 39797`, `i_y = 0`; `o_x` is cosine and `o_y` is sine.
+
+### Verification
+
+The directed regression checks $0$, $\pm\pi/4$, $\pm\pi/2$, and $\pi$, including
+gain compensation and both outer-quadrant corrections.
+
+```bash
+cd iadtm_ip/units/math/fixed_point/cordic
+make iverilog_all
+```
 
 ## Fundamental CORDIC Operations
 

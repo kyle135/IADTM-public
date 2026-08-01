@@ -4,8 +4,9 @@
 
 The **fixed_point** library is a collection of parameterized, purely
 combinational fixed-point arithmetic modules. Each operation is implemented
-as a standalone sub-module (add, compare, count_leading, divide, exponentiate,
-fused_multiply_add, multiply, shift_rotate, trigonometric) and exposed through a thin **integration wrapper** at the
+as a standalone sub-module (add, compare, cordic, count_leading, divide,
+exponentiate, fused_multiply_add, multiply, shift_rotate, trigonometric) and
+exposed through a thin **integration wrapper** at the
 fixed_point level (`fixed_point*.sv`). The wrappers provide a consistent
 namespace and parameter interface for SoC integration.
 
@@ -194,6 +195,7 @@ overflow, without truncating the product before addition.
 |------------|-------------|--------|--------|
 | **add** | 7 adder architectures (RippleCarry, CarryLookAhead, BlockCLA, CarrySkip, CarrySave, CarrySelect, CLAGenerator) | Yes | Yes |
 | **compare** | Signed/unsigned comparator producing gt/eq/lt | Yes | Yes |
+| **cordic** | Iterative circular vector rotation using binary angles | Directed | Yes |
 | **count_leading** | Hierarchical leading-zero and leading-one counters | Yes (dual-DUT) | Yes |
 | **divide** | Signed/unsigned integer divider | Yes | Yes |
 | **exponentiate** | Signed/unsigned-base integer exponentiation | Directed | Yes |

@@ -1,0 +1,29 @@
+SHELL                   := /bin/bash
+THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
+IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
+IP_NAME                 := math
+UNIT_NAME               := fixed_point
+SUB_NAME                := cordic
+TOP_NAME                := cordic_rotation
+ORFS_TOP                := $(TOP_NAME)
+
+include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/add/inc/add_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/shift_rotate/inc/shift_rotate_filelist.mk)
+include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(SUB_NAME)/inc/$(SUB_NAME)_filelist.mk)
+
+TOPS              := $(TOP_NAME)
+VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES := $(CORDIC_HVL_DIRECTORY)/cordic_rotation_tb.sv
+
+clean:
+	-rm -f $(TOP_NAME)_tb *.vcd *.vvp *.vcd.fst *.jou *.log *.pb *.wdb *.timestamp
+	-rm -rf xsim.dir work
+
+iverilog_all: .iverilog.simulate.timestamp
+xilinx_all:   .xilinx.simulate.timestamp
+questa_all:   .questa.simulate.timestamp
+
+.PHONY: clean iverilog_all xilinx_all questa_all

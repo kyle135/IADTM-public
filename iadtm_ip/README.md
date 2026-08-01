@@ -37,9 +37,9 @@ Primary intent:
     - **Exponentiate** — Raises a fixed-width base value to an unsigned integer power.
     - **Shift and Rotate** — Shifts or rotates a binary value by a selected number of positions.
     - **Square Root** — Calculates the square root of a fixed-point or integer value.
-    - **CORDIC Algorithms ❌** — Will provide multiplierless mathematical operations using iterative shift-add calculations.
-      - **Circular CORDIC ❌** — Will implement circular-coordinate rotations for trigonometric and vector operations.
-        - **Vector Rotation ❌** — Will rotate an input vector through a specified angle.
+    - **CORDIC Algorithms 🚧** — Provides multiplierless mathematical operations using iterative shift-add calculations.
+      - **Circular CORDIC 🚧** — Implements circular-coordinate rotation; vectoring remains pending.
+        - **Vector Rotation** — Rotates an input vector through a 32-bit binary angle in 16 cycles.
         - **Vectoring ❌** — Will determine vector magnitude and phase from Cartesian coordinates.
       - **Hyperbolic CORDIC ❌** — Will implement hyperbolic-coordinate operations using repeated shift-add iterations.
         - **Hyperbolic Rotation ❌** — Will rotate a vector in the hyperbolic coordinate system.
