@@ -540,4 +540,4 @@ This section replaces the separate open-items and next-work lists with one order
 | 2026-07-10 | 888054ba | Audio/Docs | Added the Level H APU bring-up gate, CPU-visible audio path, and updated the NES ladder documentation. |
 | 2026-08-01 | 5822073c | PPU/Verification | Completed Level J with loopy-style scroll state, scanline vertical increments, fine-X cross-tile selection, and a directed timing gate. |
 | 2026-08-01 | de1dd654 | Sprite/Verification | Completed Level K with CHR-backed 8x8/8x16 sprites, flips, OAM/background priority, sprite-0 hit, overflow behavior, and directed parity checks. |
-| 2026-08-01 | _pending_ | APU/Verification | Completed Level L with frame-sequenced envelopes, sweeps, length and linear counters, noise modes, DMC output behavior, IRQ semantics, and directed checks. |
+| 2026-08-01 | 126fee28 | APU/Verification | Completed Level L with frame-sequenced envelopes, sweeps, length and linear counters, noise modes, DMC output behavior, IRQ semantics, and directed checks. |
