@@ -25,7 +25,6 @@ module nes_sprite_tb;
     logic ppu_vblank;
     logic sprite0_hit;
     logic sprite_overflow;
-    bit seen_hit;
 
     nes_vga_bg_test dut (
         .i_pix_clk(pix_clk),
@@ -77,8 +76,8 @@ module nes_sprite_tb;
 
     task automatic seed_background;
         begin
-            ppu_ctrl = 8'h10;
-            ppu_mask = 8'h18;
+            ppu_ctrl = 8'h00;
+            ppu_mask = 8'h1E;
 
             // Make the top-left background pixel opaque and bright so sprite priority can be tested.
             ppu_addr_hi = 8'h20;
@@ -99,24 +98,24 @@ module nes_sprite_tb;
         end
     endtask
 
-    task automatic wait_visible_pixel(input int cycles);
+    task automatic wait_for_raster(input int v_line, input int h_pixel);
         begin
-            repeat (cycles) @(posedge pix_clk);
-            #1;
+            while ((dut.r_v != v_line) || (dut.r_h != h_pixel)) begin
+                @(posedge pix_clk);
+                #1;
+            end
         end
     endtask
 
-    task automatic wait_for_hit(input int max_cycles, output bit seen_hit);
+    task automatic ppu_write(input logic [13:0] addr, input logic [7:0] data);
         begin
-            seen_hit = 1'b0;
-            for (int step = 0; step < max_cycles; step = step + 1) begin
-                @(posedge pix_clk);
-                #1;
-                if (sprite0_hit) begin
-                    seen_hit = 1'b1;
-                    break;
-                end
-            end
+            ppu_addr_hi  = {2'b00, addr[13:8]};
+            ppu_addr_lo  = addr[7:0];
+            ppu_data_out = data;
+            ppu_data_wr  = 1'b1;
+            @(posedge pix_clk);
+            #1;
+            ppu_data_wr = 1'b0;
         end
     endtask
 
@@ -141,33 +140,74 @@ module nes_sprite_tb;
 
         seed_background();
 
-        // Sprite 0 at NES pixel coordinates (0,0), forced behind the opaque background.
+        // Background tile 1 is opaque. Sprite tile 2 has pixel 1 at its left
+        // edge and pixel 2 at its right edge, with transparent pixels between.
+        ppu_write(14'h0010, 8'hFF);
+        ppu_write(14'h0018, 8'h00);
+        ppu_write(14'h0020, 8'b10000000);
+        ppu_write(14'h0028, 8'b00000001);
+
+        // OAM Y is one less than the first rendered scanline.
         oam_write(8'h00, 8'h00); // Y
-        oam_write(8'h01, 8'h01); // Tile index non-zero enables the staged sprite
-        oam_write(8'h02, 8'h20); // Behind background, still visible only on transparent BG
+        oam_write(8'h01, 8'h02); // Tile index
+        oam_write(8'h02, 8'h20); // Behind background
         oam_write(8'h03, 8'h00); // X
 
-        // Let the raster reach the visible NES window, then sweep the sprite box.
-        wait_visible_pixel(70);
-        wait_for_hit(16, seen_hit);
+        wait_for_raster(2, 64);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h01, "sprite fetch uses CHR pattern pixel");
+        check_eq8({7'b0, dut.w_sprite_behind_bg}, 8'h01, "sprite priority attribute is retained");
+        check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h01, "opaque sprite 0 pixel overlaps opaque background");
 
-        check_eq8(seen_hit ? 8'h01 : 8'h00, 8'h01, "sprite 0 hit asserted while sprite 0 overlaps the background");
-        check_eq8(r, 8'hFF, "sprite pixel red channel at a visible sprite position");
-        check_eq8(g, 8'h40, "sprite pixel green channel at a visible sprite position");
-        check_eq8(b, 8'h40, "sprite pixel blue channel at a visible sprite position");
+        wait_for_raster(2, 66);
+        check_eq8(sprite0_hit ? 8'h01 : 8'h00, 8'h00, "transparent sprite pixel does not assert sprite 0 hit");
+        check_eq8({7'b0, dut.w_sprite_visible}, 8'h00, "transparent sprite pixel is not rendered");
+
+        // Horizontal flip makes the right-edge pixel become the first pixel.
+        oam_write(8'h00, 8'h01);
+        oam_write(8'h02, 8'h40);
+        wait_for_raster(4, 64);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "horizontal flip reverses sprite pattern selection");
+
+        // Lower OAM index wins when opaque sprite pixels overlap.
+        oam_write(8'h00, 8'h02);
+        oam_write(8'h02, 8'h00);
+        oam_write(8'h04, 8'h02);
+        oam_write(8'h05, 8'h02);
+        oam_write(8'h06, 8'h40);
+        oam_write(8'h07, 8'h00);
+        wait_for_raster(6, 64);
+        check_eq8({2'b0, dut.w_sprite_index}, 8'h00, "lower OAM index has sprite priority");
 
         // Put nine sprites on the same scanline to force an overflow indication.
         for (int idx = 0; idx < 9; idx = idx + 1) begin
-            oam_write(idx * 4 + 0, 8'h00);
-            oam_write(idx * 4 + 1, 8'h01);
+            oam_write(idx * 4 + 0, 8'h03);
+            oam_write(idx * 4 + 1, 8'h02);
             oam_write(idx * 4 + 2, 8'h00);
-            oam_write(idx * 4 + 3, idx[7:0]);
+            oam_write(idx * 4 + 3, (idx == 8) ? 8'd20 : 8'd0);
         end
 
-        wait_visible_pixel(1);
+        wait_for_raster(8, 64);
         check_eq8(sprite_overflow, 8'h01, "sprite overflow asserted with more than eight sprites on a scanline");
+        wait_for_raster(8, 104);
+        check_eq8({7'b0, dut.w_sprite_visible}, 8'h00, "ninth sprite is excluded from rendering");
 
-        $display("PASS: nes_sprite level g checks");
+        // In 8x16 mode tile bit 0 selects the pattern table, and vertical flip
+        // selects row 15 at the sprite's top edge.
+        for (int idx = 1; idx < 9; idx = idx + 1)
+            oam_write(idx * 4 + 0, 8'hFF);
+        ppu_ctrl = 8'h20;
+        ppu_write(14'h1030, 8'h80);
+        ppu_write(14'h1038, 8'h00);
+        ppu_write(14'h1037, 8'h00);
+        ppu_write(14'h103F, 8'h80);
+        oam_write(8'h00, 8'h04);
+        oam_write(8'h01, 8'h03);
+        oam_write(8'h02, 8'h80);
+        oam_write(8'h03, 8'h00);
+        wait_for_raster(10, 64);
+        check_eq8({6'b0, dut.w_sprite_pixel_bits}, 8'h02, "8x16 vertical flip selects banked row 15");
+
+        $display("PASS: nes_sprite Level K checks");
         $finish;
     end
 

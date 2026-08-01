@@ -113,10 +113,6 @@ module nes_vga_bg_test (
     wire [7:0]  w_r8;
     wire [7:0]  w_g8;
     wire [7:0]  w_b8;
-    wire [7:0]  w_sprite_y;
-    wire [7:0]  w_sprite_tile;
-    wire [7:0]  w_sprite_attr;
-    wire [7:0]  w_sprite_x;
     wire [8:0]  w_nes_x9;
     wire [8:0]  w_nes_y9;
     wire [2:0]  w_bg_fine_y;
@@ -142,6 +138,8 @@ module nes_vga_bg_test (
     logic       w_sprite_visible;
     logic       w_sprite_behind_bg;
     logic [23:0] w_sprite_rgb;
+    logic [1:0] w_sprite_pixel_bits;
+    logic [5:0] w_sprite_index;
 
     function automatic [4:0] f_pal_addr;
         input [4:0] i_raw;
@@ -309,10 +307,6 @@ module nes_vga_bg_test (
     assign w_r8 = w_bg_r8;
     assign w_g8 = w_bg_g8;
     assign w_b8 = w_bg_b8;
-    assign w_sprite_y = r_oam[0];
-    assign w_sprite_tile = r_oam[1];
-    assign w_sprite_attr = r_oam[2];
-    assign w_sprite_x = r_oam[3];
     assign w_nes_x9 = {1'b0, w_nes_x};
     assign w_nes_y9 = {1'b0, w_nes_y};
     always_comb begin
@@ -322,6 +316,8 @@ module nes_vga_bg_test (
         w_sprite_visible    = 1'b0;
         w_sprite_behind_bg  = 1'b0;
         w_sprite_rgb        = 24'h000000;
+        w_sprite_pixel_bits = 2'b00;
+        w_sprite_index      = 6'd0;
         o_sprite0_hit       = 1'b0;
         o_sprite_overflow   = 1'b0;
 
@@ -330,38 +326,69 @@ module nes_vga_bg_test (
             logic [7:0] sprite_tile;
             logic [7:0] sprite_attr;
             logic [7:0] sprite_x;
+            logic [8:0] sprite_top;
+            logic [8:0] sprite_bottom;
             logic [8:0] sprite_x_end;
-            logic [8:0] sprite_y_end;
-            logic       sprite_visible;
+            logic [3:0] sprite_row;
+            logic [2:0] sprite_col;
+            logic [13:0] sprite_pattern_addr;
+            logic [7:0] sprite_pattern_low;
+            logic [7:0] sprite_pattern_high;
+            logic [1:0] sprite_pixel;
+            logic [4:0] sprite_palette_addr;
+            logic       sprite_on_scanline;
+            logic       sprite_pixel_visible;
 
             sprite_y    = r_oam[(sprite_idx * 4) + 0];
             sprite_tile = r_oam[(sprite_idx * 4) + 1];
             sprite_attr = r_oam[(sprite_idx * 4) + 2];
             sprite_x    = r_oam[(sprite_idx * 4) + 3];
+            sprite_top = {1'b0, sprite_y} + 9'd1;
+            sprite_bottom = sprite_top + (i_ppu_ctrl[5] ? 9'd16 : 9'd8);
             sprite_x_end = {1'b0, sprite_x} + 9'd8;
-            sprite_y_end = {1'b0, sprite_y} + 9'd8;
-            sprite_visible = (sprite_tile != 8'h00) &&
-                             (w_nes_x9 >= {1'b0, sprite_x}) && (w_nes_x9 < sprite_x_end) &&
-                             (w_nes_y9 >= {1'b0, sprite_y}) && (w_nes_y9 < sprite_y_end);
+            sprite_on_scanline = (w_nes_y9 >= sprite_top) && (w_nes_y9 < sprite_bottom);
+            sprite_row = w_nes_y9 - sprite_top;
+            if (sprite_attr[7])
+                sprite_row = (i_ppu_ctrl[5] ? 4'd15 : 4'd7) - sprite_row;
+            sprite_col = w_nes_x9 - {1'b0, sprite_x};
+            if (!sprite_attr[6])
+                sprite_col = 3'd7 - sprite_col;
 
-            if ((w_nes_y9 >= {1'b0, sprite_y}) && (w_nes_y9 < sprite_y_end) && (sprite_tile != 8'h00)) begin
-                sprite_count = sprite_count + 1;
+            if (i_ppu_ctrl[5]) begin
+                sprite_pattern_addr = {1'b0, sprite_tile[0], sprite_tile[7:1], sprite_row[3], 4'b0000}
+                                      + {11'b0, sprite_row[2:0]};
+            end else begin
+                sprite_pattern_addr = {1'b0, i_ppu_ctrl[3], sprite_tile, 4'b0000}
+                                      + {11'b0, sprite_row[2:0]};
             end
+            sprite_pattern_low  = r_chr[sprite_pattern_addr[12:0]];
+            sprite_pattern_high = r_chr[(sprite_pattern_addr + 14'd8) & 14'h1FFF];
+            sprite_pixel = {sprite_pattern_high[sprite_col], sprite_pattern_low[sprite_col]};
+            sprite_palette_addr = 5'h10 + {sprite_attr[1:0], sprite_pixel};
+            sprite_pixel_visible = sprite_on_scanline &&
+                                   (w_nes_x9 >= {1'b0, sprite_x}) && (w_nes_x9 < sprite_x_end) &&
+                                   (sprite_pixel != 2'b00) && i_ppu_mask[4] &&
+                                   ((w_nes_x >= 8'd8) || i_ppu_mask[2]);
 
-            if (sprite_visible) begin
-                if (sprite_idx == 0)
-                    o_sprite0_hit = 1'b1;
+            if (sprite_on_scanline) begin
+                sprite_count = sprite_count + 1;
 
-                if (!w_sprite_visible) begin
+                if ((sprite_count <= 8) && sprite_pixel_visible && !w_sprite_visible) begin
                     w_sprite_visible   = 1'b1;
                     w_sprite_behind_bg = sprite_attr[5];
-                    w_sprite_rgb       = sprite_attr[0] ? 24'h00FF80 : 24'hFF4040;
+                    w_sprite_pixel_bits = sprite_pixel;
+                    w_sprite_index      = sprite_idx[5:0];
+                    w_sprite_rgb        = f_nes_rgb(r_pal[f_pal_addr(sprite_palette_addr)][5:0]);
                 end
             end
         end
 
         if (sprite_count > 8)
             o_sprite_overflow = 1'b1;
+
+        o_sprite0_hit = w_sprite_visible && (w_sprite_index == 6'd0) && w_bg_opaque &&
+                        i_ppu_mask[3] && ((w_nes_x >= 8'd8) || i_ppu_mask[1]) &&
+                        (w_nes_x != 8'd255);
     end
 
     assign o_hsync = w_sync_h;
@@ -399,7 +426,9 @@ module nes_vga_bg_test (
                 r_pal[idx] <= idx[7:0];
             for (int idx = 0; idx < 4096; idx = idx + 1)
                 r_nametable[idx] = 8'h00;
-            for (int idx = 0; idx < 8192; idx = idx + 1)
+            for (int idx = 0; idx < 4096; idx = idx + 1)
+                r_chr[idx] = 8'h00;
+            for (int idx = 4096; idx < 8192; idx = idx + 1)
                 r_chr[idx] = 8'h00;
 
             if (`NES_CHR_ROM_HAS_DATA) begin
@@ -436,7 +465,7 @@ module nes_vga_bg_test (
                 end
             end
             for (int idx = 0; idx < 256; idx = idx + 1)
-                r_oam[idx] = 8'h00;
+                r_oam[idx] = 8'hFF;
         end else begin
             if (i_ppu_data_wr && (w_ppu_addr >= 14'h0000) && (w_ppu_addr <= 14'h1FFF)) begin
                 r_chr[w_ppu_addr[12:0]] <= i_ppu_data_out;
