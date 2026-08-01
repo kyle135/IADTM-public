@@ -25,6 +25,7 @@ module nes_cpu_map
     input  wire        i_cpu_rd_wr_n,               //
     input  wire [7:0]  i_cpu_wdata,                 //
     output logic [7:0] o_cpu_rdata,                 //
+    output logic       o_cpu_ready_n,               // Active low while OAM DMA owns the bus
     //----------------------------------------------//-----------------------------------
     // Joy Pad                                      // Descriptions
     //----------------------------------------------//-----------------------------------
@@ -70,9 +71,13 @@ module nes_cpu_map
 
     (* ramstyle = "M9K" *) logic [7:0] r_ram [0:2047];
     logic [7:0] r_ram_rdata;
+    logic [7:0] r_open_bus;
     logic [7:0] r_prg_rdata;
     logic [10:0] r_ram_addr_q;
+    logic [15:0] w_bus_addr;
+    logic [7:0]  w_bus_rdata;
 
+    logic       w_cpu_raw_wr;
     logic       w_cpu_rd;
     logic       w_cpu_wr;
 
@@ -93,10 +98,36 @@ module nes_cpu_map
     logic       w_joy1_data;
     logic       w_joy2_data;
 
+    logic       r_dma_write_held;
+    logic       w_dma_start;
+    logic       w_dma_active;
+    logic [15:0] w_dma_source_addr;
+    logic       w_dma_oam_wr;
+    logic [7:0] w_dma_oam_addr;
+    logic [7:0] w_dma_oam_data;
+    logic       w_dmc_dma_request;
+    logic [15:0] w_dmc_dma_addr;
+    logic       w_dmc_dma_active;
+    logic [15:0] w_dmc_dma_bus_addr;
+    logic       w_dmc_dma_valid;
+    logic [7:0] w_dmc_dma_data;
+    logic       w_ppu_oam_wr;
+    logic [7:0] w_ppu_oam_addr;
+    logic [7:0] w_ppu_oam_data;
+
     // Read/write split from R/W# pin convention used by this 6502 core:
     //   1 -> read cycle, 0 -> write cycle.
-    assign w_cpu_rd = i_cpu_rd_wr_n;
-    assign w_cpu_wr = ~i_cpu_rd_wr_n;
+    assign w_cpu_raw_wr = ~i_cpu_rd_wr_n;
+    assign w_cpu_rd = i_cpu_rd_wr_n & ~w_dma_active & ~w_dmc_dma_active;
+    assign w_cpu_wr = w_cpu_raw_wr & ~w_dma_active & ~w_dmc_dma_active;
+    assign w_bus_addr = w_dma_active ? w_dma_source_addr :
+                        w_dmc_dma_active ? w_dmc_dma_bus_addr : i_cpu_addr;
+    assign w_dma_start = w_cpu_raw_wr && (i_cpu_addr == 16'h4014) &&
+                         !r_dma_write_held && !w_dma_active && !w_dmc_dma_active;
+    assign o_cpu_ready_n = ~(w_dma_active || w_dmc_dma_active);
+    assign o_ppu_oam_wr = w_dma_active ? w_dma_oam_wr : w_ppu_oam_wr;
+    assign o_ppu_oam_addr = w_dma_active ? w_dma_oam_addr : w_ppu_oam_addr;
+    assign o_ppu_oam_data = w_dma_active ? w_dma_oam_data : w_ppu_oam_data;
 
     // PPU register space selection and mirrored sub-register index extraction.
     // i_cpu_addr[2:0] maps to $2000..$2007 regardless of upper mirrored bits.
@@ -107,7 +138,8 @@ module nes_cpu_map
 
     assign w_apu_reg = i_cpu_addr[4:0];
     assign w_apu_rd  = w_cpu_rd & (i_cpu_addr == 16'h4015);
-    assign w_apu_wr  = w_cpu_wr & (((i_cpu_addr >= 16'h4000) && (i_cpu_addr <= 16'h4015)) || (i_cpu_addr == 16'h4017));
+    assign w_apu_wr  = w_cpu_wr & (((i_cpu_addr >= 16'h4000) && (i_cpu_addr <= 16'h4013)) ||
+                                   (i_cpu_addr == 16'h4015) || (i_cpu_addr == 16'h4017));
 
     // Joypad ports are read-driven shift interfaces.
     assign w_joy1_read_pulse = w_cpu_rd & (i_cpu_addr == 16'h4016);
@@ -116,12 +148,16 @@ module nes_cpu_map
     always_ff @(posedge i_clk or negedge i_rstn) begin
         if (!i_rstn) begin
             w_joy_strobe <= 1'b0;
+            r_dma_write_held <= 1'b0;
             r_ram_addr_q <= 11'h000;
             r_ram_rdata  <= 8'h00;
+            r_open_bus   <= 8'h00;
         end else begin
+            r_dma_write_held <= w_cpu_raw_wr && (i_cpu_addr == 16'h4014);
+
             // Use registered addresses and registered data to keep read access
             // strictly synchronous for Quartus RAM inference.
-            r_ram_addr_q <= i_cpu_addr[10:0];
+            r_ram_addr_q <= w_bus_addr[10:0];
             r_ram_rdata <= r_ram[r_ram_addr_q];
 
             // CPU writes to internal RAM. Using [10:0] intentionally applies
@@ -129,6 +165,11 @@ module nes_cpu_map
             if (w_cpu_wr && (i_cpu_addr <= 16'h1FFF)) begin
                 r_ram[i_cpu_addr[10:0]] <= i_cpu_wdata;
             end
+
+            if (w_cpu_wr)
+                r_open_bus <= i_cpu_wdata;
+            else if (w_cpu_rd)
+                r_open_bus <= w_bus_rdata;
 
             // Joypad strobe control at $4016 bit0.
             // When software toggles this bit, nes_joypad modules handle load/shift.
@@ -141,31 +182,30 @@ module nes_cpu_map
     // Dedicated PRG ROM module keeps ROM storage and read path structurally
     // simple for Quartus block-memory inference.
     nes_prg_rom u_nes_prg_rom (
-        .i_addr  (i_cpu_addr[13:0]),
+        .i_addr  (w_bus_addr[13:0]),
         .o_rdata (r_prg_rdata)
     );
 
     always_comb begin
-        // Open-bus-like default for unmapped reads in this simplified stage.
-        o_cpu_rdata = 8'h00;
+        w_bus_rdata = r_open_bus;
 
         // Priority-ordered read mux. This deterministic order is part of the
         // software-visible contract and should be changed only intentionally.
-        if (i_cpu_addr <= 16'h1FFF) begin
-            o_cpu_rdata = r_ram_rdata;
-        end else if (w_ppu_sel) begin
-            o_cpu_rdata = w_ppu_rdata;
-        end else if (i_cpu_addr == 16'h4016) begin
-            o_cpu_rdata = {7'b0000000, w_joy1_data};
-        end else if (i_cpu_addr == 16'h4017) begin
-            o_cpu_rdata = {7'b0000000, w_joy2_data};
-        end else if (w_apu_rd) begin
-            o_cpu_rdata = w_apu_rdata;
-        end else if (i_cpu_addr >= 16'h8000) begin
-            o_cpu_rdata = r_prg_rdata;
-        end else begin
-            o_cpu_rdata = 8'h00;
+        if (w_bus_addr <= 16'h1FFF) begin
+            w_bus_rdata = r_ram_rdata;
+        end else if ((w_bus_addr >= 16'h2000) && (w_bus_addr <= 16'h3FFF)) begin
+            w_bus_rdata = w_ppu_rdata;
+        end else if (w_bus_addr == 16'h4015) begin
+            w_bus_rdata = w_apu_rdata;
+        end else if (w_bus_addr == 16'h4016) begin
+            w_bus_rdata = {7'b0000000, w_joy1_data};
+        end else if (w_bus_addr == 16'h4017) begin
+            w_bus_rdata = {7'b0000000, w_joy2_data};
+        end else if (w_bus_addr >= 16'h8000) begin
+            w_bus_rdata = r_prg_rdata;
         end
+
+        o_cpu_rdata = w_bus_rdata;
     end
 
 
@@ -189,15 +229,41 @@ module nes_cpu_map
         .o_nmi_n            ( o_cpu_nmi_n        ),
         .o_ppu_ctrl         ( o_ppu_ctrl         ),
         .o_ppu_mask         ( o_ppu_mask         ),
-        .o_oam_addr         ( o_ppu_oam_addr     ),
-        .o_oam_data         ( o_ppu_oam_data     ),
+        .o_oam_addr         ( w_ppu_oam_addr     ),
+        .o_oam_data         ( w_ppu_oam_data     ),
         .o_ppu_scroll_x     ( o_ppu_scroll_x     ),
         .o_ppu_scroll_y     ( o_ppu_scroll_y     ),
         .o_ppu_addr_hi      ( o_ppu_addr_hi      ),
         .o_ppu_addr_lo      ( o_ppu_addr_lo      ),
         .o_ppu_data_out     ( o_ppu_data_out     ),
         .o_ppu_data_wr      ( o_ppu_data_wr      ), //
-        .o_oam_wr           ( o_ppu_oam_wr       ));//
+        .o_oam_wr           ( w_ppu_oam_wr       ));//
+
+    nes_oam_dma u_nes_oam_dma (
+        .i_clk            (i_clk),
+        .i_rstn           (i_rstn),
+        .i_start          (w_dma_start),
+        .i_page           (i_cpu_wdata),
+        .i_oam_start_addr (w_ppu_oam_addr),
+        .i_source_data    (w_bus_rdata),
+        .o_active         (w_dma_active),
+        .o_source_addr    (w_dma_source_addr),
+        .o_oam_wr         (w_dma_oam_wr),
+        .o_oam_addr       (w_dma_oam_addr),
+        .o_oam_data       (w_dma_oam_data)
+    );
+
+    nes_dmc_dma u_nes_dmc_dma (
+        .i_clk         (i_clk),
+        .i_rstn        (i_rstn),
+        .i_request     (w_dmc_dma_request && !w_dma_active && !w_dma_start),
+        .i_source_addr (w_dmc_dma_addr),
+        .i_source_data (w_bus_rdata),
+        .o_active      (w_dmc_dma_active),
+        .o_bus_addr    (w_dmc_dma_bus_addr),
+        .o_data_valid  (w_dmc_dma_valid),
+        .o_data        (w_dmc_dma_data)
+    );
 
     // Joypad modules implement serial button read protocol.
     nes_joypad u_nes_joypad_p1
@@ -239,6 +305,10 @@ module nes_cpu_map
         .i_cpu_reg_addr     ( w_apu_reg),
         .i_cpu_wdata        ( i_cpu_wdata),
         .o_cpu_rdata        ( w_apu_rdata       ),
+        .o_dmc_dma_request  ( w_dmc_dma_request ),
+        .o_dmc_dma_addr     ( w_dmc_dma_addr    ),
+        .i_dmc_dma_valid    ( w_dmc_dma_valid   ),
+        .i_dmc_dma_data     ( w_dmc_dma_data    ),
         //------------------------------------------//-----------------------------------
         //------------------------------------------//-----------------------------------
         .o_audio_beep       ( o_apu_beep            ),

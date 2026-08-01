@@ -82,7 +82,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 .PHONY: all build synth synth_check fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_p_plus nes_joypad_check nes_oam_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_p_plus nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check
 
 all: quartus_all
 
@@ -284,6 +284,45 @@ nes_level_l:
 	$(MAKE) nes_level_k
 	$(MAKE) nes_audio_check
 
+nes_level_m:
+	$(MAKE) nes_level_l
+	$(MAKE) nes_oam_dma_check
+	$(MAKE) nes_dmc_dma_check
+
+nes_oam_dma_check:
+	@mkdir -p "$(NES_SIM_WORKDIR)"
+	python3 "$(NES_PREPARE_SIM_SRCS)" \
+		--src-root "$(CURDIR)" \
+		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_oam_dma_tb -Ihdl --binary \
+		hdl/nes_apu.sv \
+		hdl/nes_joypad.sv \
+		hdl/nes_oam_dma.sv \
+		hdl/nes_dmc_dma.sv \
+		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
+		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
+		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
+		hvl/nes_oam_dma_tb.sv
+	./obj_dir/Vnes_oam_dma_tb
+
+nes_dmc_dma_check:
+	@mkdir -p "$(NES_SIM_WORKDIR)"
+	python3 "$(NES_PREPARE_SIM_SRCS)" \
+		--src-root "$(CURDIR)" \
+		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_dmc_dma_tb -Ihdl --binary \
+		hdl/nes_apu.sv \
+		hdl/nes_joypad.sv \
+		hdl/nes_oam_dma.sv \
+		hdl/nes_dmc_dma.sv \
+		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
+		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
+		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
+		hvl/nes_dmc_dma_tb.sv
+	./obj_dir/Vnes_dmc_dma_tb
+
 nes_audio_check:
 	@mkdir -p "$(NES_SIM_WORKDIR)"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
@@ -293,6 +332,8 @@ nes_audio_check:
 	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_apu_tb -Ihdl --binary \
 		hdl/nes_apu.sv \
 		hdl/nes_joypad.sv \
+		hdl/nes_oam_dma.sv \
+		hdl/nes_dmc_dma.sv \
 		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
@@ -484,6 +525,9 @@ help:
 	  '  make nes_level_j      - run Level I plus directed PPU timing checks' \
 	  '  make nes_level_k      - run Level J plus pattern-backed sprite parity checks' \
 	  '  make nes_level_l      - run Level K plus frame-sequenced APU behavior checks' \
+	  '  make nes_level_m      - run Level L plus OAM and DMC DMA checks' \
+	  '  make nes_oam_dma_check- run directed OAM DMA transfer and stall checks' \
+	  '  make nes_dmc_dma_check- run directed DMC fetch, stall, and open-bus checks' \
 	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM/Quartus validation' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \

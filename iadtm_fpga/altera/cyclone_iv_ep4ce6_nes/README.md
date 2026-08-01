@@ -70,9 +70,9 @@ boundaries in the order they should be tackled.
 | PPU register path | `$2000-$2007` semantics are modeled with scroll/address latches, PPUDATA buffering, vblank clear, and NMI policy. | Preserve the CPU-visible register contract while the renderer logic becomes closer to NES hardware. | Directed register tests continue to pass unchanged. |
 | Background rendering | The VGA bridge now uses CHR-backed nametable, attribute, pattern, and palette fetch for tile output. | Extend the renderer toward fuller NES PPU behavior, including broader sprite integration and tighter timing. | color_tiles and bounce-style demos render through the real background path. |
 | Sprite rendering | CHR-backed 8x8/8x16 sprites, transparency, flips, OAM priority, background priority, sprite-0 hit, and the eight-sprite scanline limit are implemented. | Continue toward cycle-level secondary-OAM evaluation quirks. | Directed Level K checks cover pattern selection, priority, hit, and overflow behavior. |
-| Audio | Frame-sequenced length counters, pulse/noise envelopes, pulse sweeps, triangle linear counter, noise modes, and DMC output-unit behavior are implemented. | Add DMC memory fetch and bus stealing with the Level M DMA work. | Directed Level L checks cover channel clocks, status, IRQ, and audible output. |
+| Audio | Frame-sequenced channels and DMC sample-memory fetch with CPU bus stealing are implemented. | Continue toward exact APU edge timing and DMC IRQ behavior. | Directed Level L and M checks cover channel clocks, fetched DMC bytes, CPU stalls, status, IRQ, and audible output. |
 | Cartridge support | Current support is mapper-0 style PRG handling. | Extend support to additional mappers, CHR handling, mirroring control, and save RAM. | More than NROM-style ROMs can be represented and validated. |
-| Timing / quirks | Loopy-style PPU scroll state, per-scanline horizontal reload, vertical increment behavior, and fine-X cross-tile selection are implemented. | Continue with exact sprite, DMA, open-bus, and CPU/PPU/APU edge timing. | Directed Level J timing checks and earlier register/rendering gates pass. |
+| Timing / quirks | Loopy-style PPU scrolling, OAM and DMC DMA arbitration, CPU stalls, and a minimal CPU open-bus latch are implemented. | Continue with exact sprite and CPU/PPU/APU edge timing. | Directed Level J and M timing checks pass, including 256-byte OAM transfer and three-clock DMC fetch behavior. |
 | Compatibility | Validation exists for staged smoke/video/demo flows and directed register gates. | Add broader CPU/PPU/APU ROM validation and known-game bring-up. | A growing set of public test ROMs and games runs reproducibly. |
 
 ### Completed Gates
@@ -92,17 +92,17 @@ boundaries in the order they should be tackled.
 - Level J: PPU scroll timing, vertical increment behavior, and fine-X cross-tile selection.
 - Level K: CHR-backed sprite rendering, flips, priority, sprite-0 hit, and overflow behavior.
 - Level L: frame-sequenced APU envelopes, sweeps, length/linear counters, noise modes, and DMC output behavior.
+- Level M: OAM DMA, DMC sample-memory fetch and bus stealing, DMA arbitration, and CPU open-bus retention.
 - Level P+: compatibility-focused regression validation plus ROM/Quartus checks when available.
 
 ### Roadmap Ladder
 
-- Level M: DMA, OAM DMA, bus conflicts, and open-bus behavior.
+- Level N: CPU/PPU/APU edge timing, interrupt behavior, and cycle-level parity.
 
 ### Toward Perfect Emulation
 
 The ladder below describes the remaining accuracy steps after the current bring-up gates. These are the gaps between the staged EP4CE6 implementation and a near-reference NES model.
 
-- Level M: DMA, OAM DMA, bus conflicts, and open-bus behavior.
 - Level N: CPU/PPU/APU edge timing, interrupt behavior, and cycle-level parity.
 - Level O: broader compatibility ROMs and known-game bring-up.
 - Level P: hardware/software parity checks against reference traces and long-run regressions.
@@ -471,6 +471,9 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_level_j` | Run Level J gate: Level I + directed PPU timing checks |
 | `make nes_level_k` | Run Level K gate: Level J + pattern-backed sprite parity checks |
 | `make nes_level_l` | Run Level L gate: Level K + frame-sequenced APU behavior checks |
+| `make nes_oam_dma_check` | Run directed 256-byte OAM DMA, wrap, stall, and held-write checks |
+| `make nes_dmc_dma_check` | Run directed DMC fetch, CPU stall, address advance, and open-bus checks |
+| `make nes_level_m` | Run Level M gate: Level L + OAM and DMC DMA checks |
 | `make synth_check` | Run bounded Quartus analysis/elaboration over the complete FPGA hierarchy |
 | `make nes_level_p_plus` | Run Level P+ gate: compatibility-focused regression checks plus ROM/Quartus validation when available |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
@@ -497,8 +500,9 @@ full optimization and resource reporting.
 - `hdl/nes_vga_bg_test.sv` now models Level J scroll timing and fine-X tile
   selection, but remains a bring-up-oriented renderer rather than a fully
   cycle-accurate PPU background/sprite pipeline.
-- Sprite and frame-sequenced audio paths now exist, but exact secondary-OAM
-  timing, DMC memory DMA, mapper breadth, and bus-side quirks still need work.
+- Sprite, frame-sequenced audio, OAM DMA, DMC memory fetch, and minimal open-bus
+  paths now exist, but exact secondary-OAM timing, mapper breadth, and
+  cycle-level bus quirks still need work.
 - Compatibility has not yet been demonstrated broadly enough to treat the core
   as a production-accurate NES implementation.
 
@@ -517,7 +521,6 @@ This section replaces the separate open-items and next-work lists with one order
 
 | Ladder Level | Backlog Item | Notes |
 |---|---|---|
-| Level M | Improve DMA and bus-side effects | DMA, OAM DMA, bus conflicts, and open-bus behavior. |
 | Level N | Close CPU/PPU/APU cycle-level gaps | Edge timing, interrupt behavior, and cycle-level parity. |
 | Level O | Expand compatibility verification | Public ROMs and known-game bring-up. |
 | Level P | Add long-run parity checks | Reference-trace comparison and regression coverage. |
@@ -541,3 +544,4 @@ This section replaces the separate open-items and next-work lists with one order
 | 2026-08-01 | 5822073c | PPU/Verification | Completed Level J with loopy-style scroll state, scanline vertical increments, fine-X cross-tile selection, and a directed timing gate. |
 | 2026-08-01 | de1dd654 | Sprite/Verification | Completed Level K with CHR-backed 8x8/8x16 sprites, flips, OAM/background priority, sprite-0 hit, overflow behavior, and directed parity checks. |
 | 2026-08-01 | 126fee28 | APU/Verification | Completed Level L with frame-sequenced envelopes, sweeps, length and linear counters, noise modes, DMC output behavior, IRQ semantics, and directed checks. |
+| 2026-08-01 | pending | DMA/Verification | Completed Level M with OAM DMA, DMC memory fetch and CPU bus stealing, DMA arbitration, open-bus retention, directed checks, and bounded Quartus elaboration. |

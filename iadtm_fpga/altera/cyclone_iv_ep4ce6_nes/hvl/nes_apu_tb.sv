@@ -8,6 +8,7 @@ module nes_apu_tb;
     logic cpu_rd_wr_n;
     logic [7:0] cpu_wdata;
     logic [7:0] cpu_rdata;
+    logic cpu_ready_n;
     logic [7:0] joypad1;
     logic [7:0] joypad2;
     logic ppu_vblank;
@@ -35,6 +36,7 @@ module nes_apu_tb;
         .i_cpu_rd_wr_n(cpu_rd_wr_n),
         .i_cpu_wdata(cpu_wdata),
         .o_cpu_rdata(cpu_rdata),
+        .o_cpu_ready_n(cpu_ready_n),
         .i_joypad1_buttons(joypad1),
         .i_joypad2_buttons(joypad2),
         .i_ppu_vblank(ppu_vblank),
@@ -66,6 +68,10 @@ module nes_apu_tb;
             cpu_rd_wr_n = 1'b0;
             @(posedge clk);
             #1;
+            while (!cpu_ready_n) begin
+                @(posedge clk);
+                #1;
+            end
             cpu_rd_wr_n = 1'b1;
         end
     endtask
@@ -75,6 +81,10 @@ module nes_apu_tb;
             cpu_addr = addr;
             cpu_rd_wr_n = 1'b1;
             #1;
+            while (!cpu_ready_n) begin
+                @(posedge clk);
+                #1;
+            end
             data = cpu_rdata;
         end
     endtask
@@ -106,6 +116,7 @@ module nes_apu_tb;
     initial begin
         logic [7:0] status;
         bit seen_toggle;
+        bit dmc_aligned;
 
         rstn = 1'b0;
         cpu_addr = 16'h0000;
@@ -179,9 +190,15 @@ module nes_apu_tb;
         check_eq8({1'b0, dut.u_nes_apu.r_dmc_level}, 8'h20, "DMC direct load sets output level");
         if (dut.u_nes_apu.r_dmc_length !== 12'd1)
             $fatal(1, "FAIL: DMC sample length got=%0d exp=1", dut.u_nes_apu.r_dmc_length);
-        repeat (56) @(posedge clk);
-        #1;
-        check_eq8({1'b0, dut.u_nes_apu.r_dmc_level}, 8'h22, "DMC output unit applies sample bit");
+        repeat (128) begin
+            @(posedge clk);
+            #1;
+            if (dut.u_nes_apu.r_dmc_level != 7'h20)
+                break;
+        end
+        if ((dut.u_nes_apu.r_dmc_level !== 7'h1E) &&
+            (dut.u_nes_apu.r_dmc_level !== 7'h22))
+            $fatal(1, "FAIL: DMC output unit did not apply fetched sample bit");
 
         while (dut.u_nes_apu.r_dmc_counter != 11'd0) begin
             @(posedge clk);
@@ -191,14 +208,18 @@ module nes_apu_tb;
         check_eq8({1'b0, dut.u_nes_apu.r_dmc_level}, 8'h20, "DMC direct load wins over same-cycle timer step");
 
         cpu_write(16'h4010, 8'h4F);
-        while (dut.u_nes_apu.r_dmc_bits_remaining != 3'd0) begin
+        dmc_aligned = 1'b0;
+        repeat (1000) begin
             @(posedge clk);
             #1;
+            if ((dut.u_nes_apu.r_dmc_bits_remaining == 4'd1) &&
+                (dut.u_nes_apu.r_dmc_counter == 11'd0)) begin
+                dmc_aligned = 1'b1;
+                break;
+            end
         end
-        while (dut.u_nes_apu.r_dmc_counter != 11'd0) begin
-            @(posedge clk);
-            #1;
-        end
+        if (!dmc_aligned)
+            $fatal(1, "FAIL: DMC timer did not reach final-bit alignment");
         cpu_write(16'h4015, 8'h00);
         if (dut.u_nes_apu.r_dmc_length !== 12'd0)
             $fatal(1, "FAIL: DMC disable lost same-cycle timer priority");
