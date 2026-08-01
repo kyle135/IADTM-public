@@ -75,6 +75,8 @@ NES_VIDEO_CYCLES ?= 6000000
 NES_SMOKE_CYCLES ?= 1200000
 NES_COMPAT_CYCLES ?= 1200000
 NES_EXTRA_COMPAT_ROMS ?=
+NES_PARITY_CYCLES ?= 6000000
+NES_PARITY_TRACE := hvl/reference/smoke_progress_fetch.trace
 NES_PPM_TO_PNG := sw/nes_tools/ppm_to_png.py
 NES_SIM_TB := hvl/nes_fpga_rom_tb.sv
 NES_SIM_WORKDIR := .nes_sim_tmp
@@ -85,7 +87,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 .PHONY: all build synth synth_check fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p_plus nes_compat_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p nes_level_p_plus nes_compat_check nes_trace_parity_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check
 
 all: quartus_all
 
@@ -334,6 +336,18 @@ nes_compat_check: nes_hello nes_color nes_bounce
 			NES_SIM_ARGS="+sim_cycles=$(NES_COMPAT_CYCLES) +min_unique_fetches=6 +require_pc_progress=1"; \
 	done
 
+nes_level_p:
+	$(MAKE) nes_level_o
+	$(MAKE) nes_trace_parity_check
+
+nes_trace_parity_check:
+	@mkdir -p sw/out
+	cl65 -t nes -O -o "$(NES_SMOKE_ROM)" "$(NES_SMOKE_SRC)"
+	@set -e; \
+	trap '$(MAKE) nes_rom NES_ROM="$(abspath $(NES_BOUNCE_ROM))" >/dev/null' EXIT; \
+	$(MAKE) nes_sim NES_ROM="$(abspath $(NES_SMOKE_ROM))" \
+		NES_SIM_ARGS="+sim_cycles=$(NES_PARITY_CYCLES) +min_unique_fetches=6 +require_pc_progress=1 +require_ram_write_check=1 +expected_write_addr=0002 +expected_write_data=5A +min_fetches=500000 +min_bus_writes=100000 +reference_trace=$(abspath $(NES_PARITY_TRACE)) +reference_trace_entries=64"
+
 nes_oam_dma_check:
 	@mkdir -p "$(NES_SIM_WORKDIR)"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
@@ -575,6 +589,8 @@ help:
 	  '  make nes_interrupt_check - run directed frame IRQ, DMC IRQ, and PPU NMI checks' \
 	  '  make nes_level_o      - run Level N plus the mapper-0 compatibility ROM suite' \
 	  '  make nes_compat_check - test local and optional external NROMs for boot progress and VGA activity' \
+	  '  make nes_level_p      - run Level O plus golden fetch-trace and long-run parity checks' \
+	  '  make nes_trace_parity_check - compare smoke ROM fetches to the golden trace during a long run' \
 	  '  make nes_oam_dma_check- run directed OAM DMA transfer and stall checks' \
 	  '  make nes_dmc_dma_check- run directed DMC fetch, stall, and open-bus checks' \
 	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM/Quartus validation' \

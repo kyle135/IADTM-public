@@ -56,7 +56,7 @@ cycle-accurate NES core.
 - Cycle-exact secondary-OAM evaluation and remaining PPU edge quirks.
 - Cycle-exact APU behavior beyond the implemented frame and DMC IRQ paths.
 - Broader mapper support, CHR handling, mirroring control, and save RAM.
-- Broader compatibility and reference-trace validation.
+- Broader compatibility across public tests and known games.
 
 ## NES Work Spec
 
@@ -65,7 +65,7 @@ boundaries in the order they should be tackled.
 
 | Area | Current State | Next Work | Success Criteria |
 |---|---|---|---|
-| CPU / memory map | CPU integration, internal RAM mirroring, PRG ROM, and joypad reads are in place. | Keep the CPU-facing contract stable while the PPU and renderer become more accurate. | Existing smoke ROMs still boot and progress, and the memory map stays compile-clean. |
+| CPU / memory map | CPU integration, internal RAM mirroring, PRG ROM, joypad reads, and source-derived fetch-trace parity are in place. | Keep the CPU-facing contract stable while the PPU and renderer become more accurate. | Existing smoke ROMs boot and progress, and the Level P long-run trace gate passes. |
 | PPU register path | `$2000-$2007` semantics are modeled with scroll/address latches, PPUDATA buffering, vblank clear, and NMI policy. | Preserve the CPU-visible register contract while the renderer logic becomes closer to NES hardware. | Directed register tests continue to pass unchanged. |
 | Background rendering | The VGA bridge now uses CHR-backed nametable, attribute, pattern, and palette fetch for tile output. | Extend the renderer toward fuller NES PPU behavior, including broader sprite integration and tighter timing. | color_tiles and bounce-style demos render through the real background path. |
 | Sprite rendering | CHR-backed 8x8/8x16 sprites, transparency, flips, OAM priority, background priority, sprite-0 hit, and the eight-sprite scanline limit are implemented. | Continue toward cycle-level secondary-OAM evaluation quirks. | Directed Level K checks cover pattern selection, priority, hit, and overflow behavior. |
@@ -94,17 +94,19 @@ boundaries in the order they should be tackled.
 - Level M: OAM DMA, DMC sample-memory fetch and bus stealing, DMA arbitration, and CPU open-bus retention.
 - Level N: independent PPU NMI/APU IRQ routing, frame/DMC IRQ status and clear semantics, and vblank NMI edge timing.
 - Level O: repeatable mapper-0 compatibility checks across four repository ROMs plus optional external NROMs.
+- Level P: source-derived PC/opcode trace parity plus long-run CPU fetch, write, RAM-side-effect, and VGA-liveness checks.
 - Level P+: compatibility-focused regression validation plus ROM/Quartus checks when available.
 
 ### Roadmap Ladder
 
-- Level P: hardware/software parity checks against reference traces and long-run regressions.
+Levels A through P are complete. Remaining production-accuracy gaps are tracked
+by subsystem above rather than as additional ladder levels.
 
 ### Toward Perfect Emulation
 
-The ladder below describes the remaining accuracy steps after the current bring-up gates. These are the gaps between the staged EP4CE6 implementation and a near-reference NES model.
-
-- Level P: hardware/software parity checks against reference traces and long-run regressions.
+The completed ladder establishes reproducible bring-up, directed timing and
+interrupt behavior, compatibility boot checks, and long-run trace parity. It
+does not by itself establish cycle-perfect emulation or broad game compatibility.
 
 ## Quick Start
 
@@ -308,6 +310,21 @@ make nes_compat_check \
 
 External images must satisfy the converter's mapper-0 and 16/32 KB PRG limits.
 Commercial ROM images are not included in the repository.
+
+## Trace Parity Gate
+
+Run the focused Level P check:
+
+```bash
+make nes_trace_parity_check
+```
+
+The gate rebuilds `smoke_progress.s`, compares the first 64 top-level CPU
+instruction fetches against `hvl/reference/smoke_progress_fetch.trace`, and
+continues for six million board clocks. It requires at least 500,000 instruction
+fetches, 100,000 CPU writes, the expected `$0002 = $5A` write, and active VGA
+vertical sync. The golden PC/opcode sequence is derived from the checked-in
+assembly source and its cc65 assembler listing, not captured from the RTL.
 
 ## FPGA Simulation & Video Capture
 
@@ -523,6 +540,8 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_level_n` | Run Level N gate: Level M + directed interrupt checks |
 | `make nes_compat_check` | Run reset-vector, PC-progress, and VGA-liveness checks across local and optional external NROMs |
 | `make nes_level_o` | Run Level O gate: Level N + mapper-0 compatibility suite |
+| `make nes_trace_parity_check` | Run source-derived fetch-trace comparison and long-run activity checks |
+| `make nes_level_p` | Run Level P gate: Level O + trace parity and long-run checks |
 | `make synth_check` | Run bounded Quartus analysis/elaboration over the complete FPGA hierarchy |
 | `make nes_level_p_plus` | Run Level P+ gate: compatibility-focused regression checks plus ROM/Quartus validation when available |
 | `make clean` | Remove build artifacts, Verilator, and temp files |
@@ -565,14 +584,6 @@ full optimization and resource reporting.
 - Missing before "production accurate": exact PPU timing, full sprite fidelity,
   hardware-accurate APU behavior, broader cartridge behavior, and compatibility
   validation on public NES software tests.
-
-### Ladder-Driven Backlog
-
-This section replaces the separate open-items and next-work lists with one ordered backlog mapped directly to ladder levels.
-
-| Ladder Level | Backlog Item | Notes |
-|---|---|---|
-| Level P | Add long-run parity checks | Reference-trace comparison and regression coverage. |
 
 ## Revision History
 

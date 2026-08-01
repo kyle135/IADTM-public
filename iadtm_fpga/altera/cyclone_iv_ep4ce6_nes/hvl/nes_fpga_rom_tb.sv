@@ -13,6 +13,8 @@
 //   +sim_cycles=N                 number of board clock cycles to run
 //   +bmp_file=path/to/out.ppm     PPM output path (default sw/out/nes_frame.ppm)
 //   +capture_frame=N              1-based vsync frame to capture (default 1)
+//   +reference_trace=path         expected 24-bit PC/opcode words for fetch parity
+//   +reference_trace_entries=N    number of reference entries to compare
 // ============================================================================
 
 module nes_fpga_rom_tb;
@@ -192,10 +194,25 @@ module nes_fpga_rom_tb;
     reg [15:0] expected_write_addr;
     reg [7:0]  expected_write_data;
     int        expected_write_hits;
+    int        bus_write_count;
+    int        min_fetches;
+    int        min_bus_writes;
+    reg [23:0] reference_trace [0:255];
+    string     reference_trace_path;
+    int        reference_trace_entries;
+    int        reference_trace_count;
     int        sim_cycles;
 
     always @(posedge dut.w_cpu_clk) begin
         if (dut.w_cpu_sync) begin
+            if (reference_trace_count < reference_trace_entries) begin
+                if ({dut.w_cpu_adr, dut.w_cpu_dat_i} !== reference_trace[reference_trace_count])
+                    $fatal(1, "FAIL: reference trace[%0d] expected PC/opcode %06h, got %04h/%02h",
+                           reference_trace_count, reference_trace[reference_trace_count],
+                           dut.w_cpu_adr, dut.w_cpu_dat_i);
+                reference_trace_count = reference_trace_count + 1;
+            end
+
             fetch_count = fetch_count + 1;
             if (first_fetch_addr_i < 0)
                 first_fetch_addr_i = int'(dut.w_cpu_adr);
@@ -218,6 +235,7 @@ module nes_fpga_rom_tb;
         end
 
         if (!dut.w_cpu_rd_wr_n) begin
+            bus_write_count = bus_write_count + 1;
             if ((dut.w_cpu_adr == expected_write_addr) && (dut.w_cpu_dat_o == expected_write_data))
                 expected_write_hits = expected_write_hits + 1;
         end
@@ -240,6 +258,12 @@ module nes_fpga_rom_tb;
         expected_write_addr   = 16'h0002;
         expected_write_data   = 8'h5A;
         expected_write_hits   = 0;
+        bus_write_count       = 0;
+        min_fetches           = 0;
+        min_bus_writes        = 0;
+        reference_trace_path  = "";
+        reference_trace_entries = 0;
+        reference_trace_count = 0;
         sim_cycles            = DEFAULT_CYCLES;
         bmp_path              = "sw/out/nes_frame.ppm";
         capture_frame         = 1;
@@ -263,6 +287,17 @@ module nes_fpga_rom_tb;
         void'($value$plusargs("require_ram_write_check=%d", require_ram_write_check));
         void'($value$plusargs("expected_write_addr=%h", expected_write_addr));
         void'($value$plusargs("expected_write_data=%h", expected_write_data));
+        void'($value$plusargs("min_fetches=%d", min_fetches));
+        void'($value$plusargs("min_bus_writes=%d", min_bus_writes));
+        void'($value$plusargs("reference_trace_entries=%d", reference_trace_entries));
+
+        if ($value$plusargs("reference_trace=%s", reference_trace_path)) begin
+            if ((reference_trace_entries <= 0) || (reference_trace_entries > 256))
+                $fatal(1, "FAIL: reference_trace_entries must be between 1 and 256");
+            $readmemh(reference_trace_path, reference_trace);
+        end else if (reference_trace_entries != 0) begin
+            $fatal(1, "FAIL: reference_trace_entries requires reference_trace");
+        end
 
         rom_reset_lo_byte = dut.u_nes_cpu_map.u_nes_prg_rom.f_prg_rom_byte(15'h7FFC);
         rom_reset_hi_byte = dut.u_nes_cpu_map.u_nes_prg_rom.f_prg_rom_byte(15'h7FFD);
@@ -274,9 +309,10 @@ module nes_fpga_rom_tb;
 
         write_ppm(bmp_path);
 
-        $display("NES ROM sim: fetch=%0d unique=%0d first=%04h hit=%0d vec=%04h vsync=%0d write_hits=%0d",
+        $display("NES ROM sim: fetch=%0d unique=%0d first=%04h hit=%0d vec=%04h vsync=%0d write_hits=%0d bus_writes=%0d trace=%0d/%0d",
                  fetch_count, unique_fetch_count, first_fetch_addr_i[15:0], hit_entry_count,
-                 {rom_reset_hi_byte, rom_reset_lo_byte}, vsync_count, expected_write_hits);
+                 {rom_reset_hi_byte, rom_reset_lo_byte}, vsync_count, expected_write_hits,
+                 bus_write_count, reference_trace_count, reference_trace_entries);
 
         if (fetch_count == 0 || first_fetch_addr_i < 0)
             $fatal(1, "FAIL: no CPU instruction fetches observed");
@@ -296,6 +332,18 @@ module nes_fpga_rom_tb;
         if (require_ram_write_check && (expected_write_hits == 0))
             $fatal(1, "FAIL: expected write not observed (addr=%04h data=%02h)",
                    expected_write_addr, expected_write_data);
+
+        if (fetch_count < min_fetches)
+            $fatal(1, "FAIL: instruction fetch count too small (%0d < %0d)",
+                   fetch_count, min_fetches);
+
+        if (bus_write_count < min_bus_writes)
+            $fatal(1, "FAIL: CPU write count too small (%0d < %0d)",
+                   bus_write_count, min_bus_writes);
+
+        if (reference_trace_count != reference_trace_entries)
+            $fatal(1, "FAIL: reference trace incomplete (%0d/%0d)",
+                   reference_trace_count, reference_trace_entries);
 
         if (vsync_count == 0)
             $fatal(1, "FAIL: no vsync pulses — VGA output not toggling");
