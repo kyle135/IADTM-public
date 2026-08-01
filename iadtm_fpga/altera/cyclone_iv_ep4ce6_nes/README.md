@@ -594,3 +594,4 @@ This section replaces the separate open-items and next-work lists with one order
 | 2026-08-01 | de1dd654 | Sprite/Verification | Completed Level K with CHR-backed 8x8/8x16 sprites, flips, OAM/background priority, sprite-0 hit, overflow behavior, and directed parity checks. |
 | 2026-08-01 | 126fee28 | APU/Verification | Completed Level L with frame-sequenced envelopes, sweeps, length and linear counters, noise modes, DMC output behavior, IRQ semantics, and directed checks. |
 | 2026-08-01 | ba444bed | DMA/Verification | Completed Level M with OAM DMA, DMC memory fetch and CPU bus stealing, DMA arbitration, open-bus retention, directed checks, and bounded Quartus elaboration. |
+| 2026-08-01 | 752fc05f | Interrupts/Compatibility | Completed Levels N and O with independent NMI/IRQ behavior, directed interrupt checks, and a four-ROM mapper-0 compatibility gate. |
