@@ -533,4 +533,4 @@ This section replaces the separate open-items and next-work lists with one order
 | 2026-07-04 | 74ebd525 | Docs | Restructured the NES README to match the SMS README layout more closely, while keeping all completed items consolidated in revision history. |
 | 2026-07-10 | 888054ba | Audio/Docs | Added the Level H APU bring-up gate, CPU-visible audio path, and updated the NES ladder documentation. |
 | 2026-08-01 | 5822073c | PPU/Verification | Completed Level J with loopy-style scroll state, scanline vertical increments, fine-X cross-tile selection, and a directed timing gate. |
-| 2026-08-01 | _pending_ | Sprite/Verification | Completed Level K with CHR-backed 8x8/8x16 sprites, flips, OAM/background priority, sprite-0 hit, overflow behavior, and directed parity checks. |
+| 2026-08-01 | de1dd654 | Sprite/Verification | Completed Level K with CHR-backed 8x8/8x16 sprites, flips, OAM/background priority, sprite-0 hit, overflow behavior, and directed parity checks. |
