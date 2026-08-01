@@ -66,12 +66,15 @@ NES_COLOR_SRC := sw/nes_examples/color_tiles.s
 NES_COLOR_ROM := sw/out/color_tiles.nes
 NES_BOUNCE_SRC := sw/nes_examples/bounce_ball.s
 NES_BOUNCE_ROM := sw/out/bounce_ball.nes
+NES_PUBLIC_DOMAIN_ROM := syn/public_domain_smoke.nes
 NES_SMOKE_SRC := sw/nes_examples/smoke_progress.s
 NES_SMOKE_ROM := sw/out/smoke_progress.nes
 NES_SIM_PPM := sw/out/nes_frame.ppm
 NES_SIM_PNG := sw/out/nes_frame.png
 NES_VIDEO_CYCLES ?= 6000000
 NES_SMOKE_CYCLES ?= 1200000
+NES_COMPAT_CYCLES ?= 1200000
+NES_EXTRA_COMPAT_ROMS ?=
 NES_PPM_TO_PNG := sw/nes_tools/ppm_to_png.py
 NES_SIM_TB := hvl/nes_fpga_rom_tb.sv
 NES_SIM_WORKDIR := .nes_sim_tmp
@@ -82,7 +85,7 @@ NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -
 .PHONY: all build synth synth_check fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_p_plus nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_m nes_level_n nes_level_o nes_level_p_plus nes_compat_check nes_joypad_check nes_oam_check nes_oam_dma_check nes_dmc_dma_check nes_interrupt_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check
 
 all: quartus_all
 
@@ -289,6 +292,48 @@ nes_level_m:
 	$(MAKE) nes_oam_dma_check
 	$(MAKE) nes_dmc_dma_check
 
+nes_level_n:
+	$(MAKE) nes_level_m
+	$(MAKE) nes_interrupt_check
+
+nes_interrupt_check:
+	@mkdir -p "$(NES_SIM_WORKDIR)"
+	python3 "$(NES_PREPARE_SIM_SRCS)" \
+		--src-root "$(CURDIR)" \
+		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_interrupt_tb -Ihdl --binary \
+		hdl/nes_apu.sv \
+		hdl/nes_joypad.sv \
+		hdl/nes_oam_dma.sv \
+		hdl/nes_dmc_dma.sv \
+		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
+		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
+		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
+		hvl/nes_interrupt_tb.sv
+	./obj_dir/Vnes_interrupt_tb
+
+nes_level_o:
+	$(MAKE) nes_level_n
+	$(MAKE) nes_compat_check
+
+nes_compat_check: nes_hello nes_color nes_bounce
+	@set -e; \
+	trap '$(MAKE) nes_rom NES_ROM="$(abspath $(NES_BOUNCE_ROM))" >/dev/null' EXIT; \
+	for rom in "$(abspath $(NES_HELLO_ROM))" \
+	           "$(abspath $(NES_COLOR_ROM))" \
+	           "$(abspath $(NES_PUBLIC_DOMAIN_ROM))" \
+	           "$(abspath $(NES_BOUNCE_ROM))" \
+	           $(NES_EXTRA_COMPAT_ROMS); do \
+		if [[ ! -f "$$rom" ]]; then \
+			echo "ERROR: compatibility ROM not found: $$rom"; \
+			exit 2; \
+		fi; \
+		echo "INFO: Level O compatibility check: $$rom"; \
+		$(MAKE) nes_sim NES_ROM="$$rom" \
+			NES_SIM_ARGS="+sim_cycles=$(NES_COMPAT_CYCLES) +min_unique_fetches=6 +require_pc_progress=1"; \
+	done
+
 nes_oam_dma_check:
 	@mkdir -p "$(NES_SIM_WORKDIR)"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
@@ -398,7 +443,7 @@ nes_sim:
 		exit 2; \
 	fi; \
 	echo "INFO: expected reset vector 0x$$NES_RESET_VEC"; \
-	./obj_dir/Vnes_fpga_rom_tb +expected_reset_vector=$$NES_RESET_VEC
+	./obj_dir/Vnes_fpga_rom_tb +expected_reset_vector=$$NES_RESET_VEC $(NES_SIM_ARGS)
 
 # nes_sim_smoke: compile deterministic smoke ROM and assert
 # reset-vector fetch, PC progress, and known RAM write behavior.
@@ -526,6 +571,10 @@ help:
 	  '  make nes_level_k      - run Level J plus pattern-backed sprite parity checks' \
 	  '  make nes_level_l      - run Level K plus frame-sequenced APU behavior checks' \
 	  '  make nes_level_m      - run Level L plus OAM and DMC DMA checks' \
+	  '  make nes_level_n      - run Level M plus CPU/PPU/APU interrupt checks' \
+	  '  make nes_interrupt_check - run directed frame IRQ, DMC IRQ, and PPU NMI checks' \
+	  '  make nes_level_o      - run Level N plus the mapper-0 compatibility ROM suite' \
+	  '  make nes_compat_check - test local and optional external NROMs for boot progress and VGA activity' \
 	  '  make nes_oam_dma_check- run directed OAM DMA transfer and stall checks' \
 	  '  make nes_dmc_dma_check- run directed DMC fetch, stall, and open-bus checks' \
 	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM/Quartus validation' \

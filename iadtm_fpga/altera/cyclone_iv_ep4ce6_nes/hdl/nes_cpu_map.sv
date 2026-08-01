@@ -35,6 +35,7 @@ module nes_cpu_map
     input  wire [7:0]  i_ppu_data_in,
     input  wire [7:0]  i_ppu_data_underlay,
     output wire        o_cpu_nmi_n,
+    output wire        o_cpu_irq_n,
     //----------------------------------------------//-----------------------------------
     //
     //----------------------------------------------//-----------------------------------
@@ -91,6 +92,7 @@ module nes_cpu_map
     logic       w_apu_wr;
     logic [4:0] w_apu_reg;
     logic [7:0] w_apu_rdata;
+    logic       w_apu_irq_n;
 
     logic       w_joy_strobe;
     logic       w_joy1_read_pulse;
@@ -125,6 +127,7 @@ module nes_cpu_map
     assign w_dma_start = w_cpu_raw_wr && (i_cpu_addr == 16'h4014) &&
                          !r_dma_write_held && !w_dma_active && !w_dmc_dma_active;
     assign o_cpu_ready_n = ~(w_dma_active || w_dmc_dma_active);
+    assign o_cpu_irq_n = w_apu_irq_n;
     assign o_ppu_oam_wr = w_dma_active ? w_dma_oam_wr : w_ppu_oam_wr;
     assign o_ppu_oam_addr = w_dma_active ? w_dma_oam_addr : w_ppu_oam_addr;
     assign o_ppu_oam_data = w_dma_active ? w_dma_oam_data : w_ppu_oam_data;
@@ -309,6 +312,7 @@ module nes_cpu_map
         .o_dmc_dma_addr     ( w_dmc_dma_addr    ),
         .i_dmc_dma_valid    ( w_dmc_dma_valid   ),
         .i_dmc_dma_data     ( w_dmc_dma_data    ),
+        .o_irq_n            ( w_apu_irq_n       ),
         //------------------------------------------//-----------------------------------
         //------------------------------------------//-----------------------------------
         .o_audio_beep       ( o_apu_beep            ),

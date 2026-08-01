@@ -97,6 +97,7 @@ module nes_ppu_regs (
     endfunction
 
     assign w_ppu_addr_next = f_ppu_addr_next(r_ppu_addr, o_ppu_ctrl[2]);
+    assign o_nmi_n = ~(o_ppu_ctrl[7] & r_status_vblank);
 
     always_ff @(posedge i_clk or negedge i_rstn) begin
         if (!i_rstn) begin
@@ -119,7 +120,6 @@ module nes_ppu_regs (
             r_addr_latch  <= 1'b0;
             r_prev_ppu_vblank <= 1'b0;
             r_status7_clear_pend <= 1'b0;
-            o_nmi_n       <= 1'b1;
             o_ppu_data_wr <= 1'b0;
         end else begin
             // PPUDATA write strobe is a one-cycle pulse when CPU writes $2007.
@@ -222,9 +222,6 @@ module nes_ppu_regs (
                 r_ppu_inc_pending <= 1'b1;
             end
 
-            // NMI is active-low to match CPU pin convention in this design.
-            // Assert (drive low) when both NMI enable and vblank status are high.
-            o_nmi_n <= ~(o_ppu_ctrl[7] & r_status_vblank);
         end
     end
 

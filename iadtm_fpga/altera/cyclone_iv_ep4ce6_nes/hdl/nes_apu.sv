@@ -19,6 +19,7 @@ module nes_apu (
     output logic [15:0] o_dmc_dma_addr,
     input  wire        i_dmc_dma_valid,
     input  wire [7:0]  i_dmc_dma_data,
+    output logic       o_irq_n,
     output logic       o_audio_beep,
     output logic [7:0] o_audio_level
 );
@@ -91,10 +92,12 @@ module nes_apu (
     logic [12:0] r_frame_counter;
     logic [2:0]  r_frame_step;
     logic        r_frame_irq;
+    logic        r_dmc_irq;
 
     assign o_dmc_dma_request = r_status_enable[4] && (r_dmc_length != 12'd0) &&
                                (r_dmc_bits_remaining == 4'd0);
     assign o_dmc_dma_addr = r_dmc_current_addr;
+    assign o_irq_n = ~(r_frame_irq || r_dmc_irq);
 
     function automatic [10:0] f_period_from_bytes(input logic [7:0] i_hi, input logic [7:0] i_lo);
         begin
@@ -191,7 +194,7 @@ module nes_apu (
         unique case (i_cpu_reg_addr)
             5'h15: begin
                 o_cpu_rdata = {
-                    1'b0,
+                    r_dmc_irq,
                     r_frame_irq,
                     1'b0,
                     (r_dmc_length != 12'd0) && r_status_enable[4],
@@ -269,6 +272,7 @@ module nes_apu (
             r_frame_counter     <= 13'd0;
             r_frame_step        <= 3'd0;
             r_frame_irq         <= 1'b0;
+            r_dmc_irq           <= 1'b0;
             o_audio_beep        <= 1'b0;
             o_audio_level       <= 8'h00;
         end else begin
@@ -356,16 +360,11 @@ module nes_apu (
                         r_frame_ctrl    <= i_cpu_wdata;
                         r_frame_counter <= 13'd0;
                         r_frame_step    <= 3'd0;
-                        if (i_cpu_wdata[6])
-                            r_frame_irq <= 1'b0;
                     end
                     default: begin
                     end
                 endcase
             end
-
-            if (i_cpu_rd && (i_cpu_reg_addr == 5'h15))
-                r_frame_irq <= 1'b0;
 
             if (i_dmc_dma_valid) begin
                 r_dmc_shift <= i_dmc_dma_data;
@@ -379,6 +378,8 @@ module nes_apu (
                     r_dmc_current_addr <= {2'b11, r_dmc_sample_addr, 6'b000000};
                 end else begin
                     r_dmc_length <= 12'd0;
+                    if (r_dmc_ctrl[7])
+                        r_dmc_irq <= 1'b1;
                 end
             end
 
@@ -487,6 +488,14 @@ module nes_apu (
             end else begin
                 r_frame_counter <= r_frame_counter + 13'd1;
             end
+
+            if (i_cpu_rd && (i_cpu_reg_addr == 5'h15))
+                r_frame_irq <= 1'b0;
+            if (i_cpu_wr && (i_cpu_reg_addr == 5'h17) && i_cpu_wdata[6])
+                r_frame_irq <= 1'b0;
+            if ((i_cpu_wr && (i_cpu_reg_addr == 5'h15)) ||
+                (i_cpu_wr && (i_cpu_reg_addr == 5'h10) && !i_cpu_wdata[7]))
+                r_dmc_irq <= 1'b0;
 
             if (!i_dmc_dma_valid &&
                 !(i_cpu_wr && ((i_cpu_reg_addr == 5'h10) ||

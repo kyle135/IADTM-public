@@ -43,6 +43,7 @@ module nes_apu_tb;
         .i_ppu_data_in(ppu_data_in),
         .i_ppu_data_underlay(ppu_data_underlay),
         .o_cpu_nmi_n(cpu_nmi_n),
+        .o_cpu_irq_n(),
         .o_ppu_ctrl(ppu_ctrl),
         .o_ppu_mask(ppu_mask),
         .o_ppu_scroll_x(ppu_scroll_x),

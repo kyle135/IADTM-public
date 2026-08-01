@@ -38,6 +38,7 @@ module nes_oam_dma_tb;
         .i_ppu_data_in(8'h00),
         .i_ppu_data_underlay(8'h00),
         .o_cpu_nmi_n(cpu_nmi_n),
+        .o_cpu_irq_n(),
         .o_ppu_ctrl(ppu_ctrl),
         .o_ppu_mask(ppu_mask),
         .o_ppu_scroll_x(ppu_scroll_x),

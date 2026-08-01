@@ -92,6 +92,7 @@ module fpga_top
     wire        w_cpu_phi2_stopped;     // Indicates when the CPU is stoppe
     wire        w_cpu_ready_n;          // Active-low OAM DMA wait-state request
     wire        w_cpu_nmi_n;            //  CPU NMI signal (active low)
+    wire        w_cpu_irq_n;            // CPU IRQ signal from the APU (active low)
     // Joypad register interface        //----------------------------- ------------------
     wire [7:0]  w_joypad1_buttons;      // Joypad 1 button states (active high for pressed)
     wire [7:0]  w_joypad2_buttons;      // Joypad 2 button states (active high for pressed)
@@ -299,7 +300,7 @@ module fpga_top
         .i_rstn             ( w_cpu_rstn        ), // [ 1] CPU reset signal (active low)
         .i_phi1             ( 1'b0              ), // [ 1] CPU phase 1 clock
         .i_m2_ext           ( 1'b1              ), // [ 1] CPU M2 external signal
-        .i_irq_n            ( 1'b1              ), // [ 1] CPU IRQ signal 
+        .i_irq_n            ( w_cpu_irq_n       ), // [ 1] CPU IRQ signal
         .i_nmi_n            ( w_cpu_nmi_n       ), // [ 1] CPU NMI signal 
         .i_ready_n          ( w_cpu_ready_n     ), // [ 1] CPU ready_n deasserted: run core (low stalls for DMA)
         .i_so_n             ( 1'b1              ), // [ 1] CPU Set Overflow signal
@@ -325,6 +326,7 @@ module fpga_top
         .o_cpu_rdata        ( w_cpu_dat_i       ), // [ 8] CPU read data
         .o_cpu_ready_n      ( w_cpu_ready_n     ), // [ 1] CPU wait-state request from OAM DMA
         .o_cpu_nmi_n        ( w_cpu_nmi_n       ), // [ 1] CPU NMI signal        
+        .o_cpu_irq_n        ( w_cpu_irq_n       ), // [ 1] APU frame/DMC IRQ signal
         //-----------------------------------------//------------------------------------
         // Joypad register interface               // Size & Descriptions
         //-----------------------------------------//------------------------------------
