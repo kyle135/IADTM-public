@@ -79,10 +79,10 @@ NES_PREPARE_SIM_SRCS := sw/nes_tools/prepare_nes_verilator_sources.py
 NES_CPU_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502 -type f -path '*/hdl/*.sv' | sort)
 NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -type f -path '*/hdl/*.sv' | sort)
 
-.PHONY: all build synth fit asm sta bit program sim quartus_sim clean help \
+.PHONY: all build synth synth_check fit asm sta bit program sim quartus_sim clean help \
 	quartus_all quartus_smoke \
 	verilator_lint verilator_compile verilator_sim verilator_vcd verilator_all verilator_smoke \
-	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_p_plus nes_joypad_check nes_oam_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check
+	nes_build nes_from_src nes_hello nes_color nes_color_video nes_bounce nes_bounce_video nes_level_a nes_level_a_plus nes_level_b nes_level_c nes_level_c_plus nes_level_d nes_level_d_plus nes_level_e nes_level_f nes_level_g nes_level_h nes_level_i nes_level_j nes_level_k nes_level_l nes_level_p_plus nes_joypad_check nes_oam_check nes_ppu_regs_check nes_ppu_timing_check nes_rom nes_ci nes_sim nes_sim_smoke nes_sim_video nes_sprite_check nes_audio_check
 
 all: quartus_all
 
@@ -94,6 +94,11 @@ quartus_smoke: synth fit asm sta
 
 synth: $(PROJECT_FILE)
 	$(QUARTUS_MAP) --read_settings_files=on --write_settings_files=off \
+	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
+
+synth_check: $(PROJECT_FILE)
+	$(QUARTUS_MAP) --analysis_and_elaboration \
+	    --read_settings_files=on --write_settings_files=off \
 	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 
 fit: $(PROJECT_FILE)
@@ -275,6 +280,10 @@ nes_level_k:
 	$(MAKE) nes_level_j
 	$(MAKE) nes_sprite_check
 
+nes_level_l:
+	$(MAKE) nes_level_k
+	$(MAKE) nes_audio_check
+
 nes_audio_check:
 	@mkdir -p "$(NES_SIM_WORKDIR)"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
@@ -438,6 +447,7 @@ help:
 	  '  make quartus_all      - run the full Quartus compile pipeline' \
 	  '  make quartus_smoke    - run Quartus synth -> fit -> asm -> sta' \
 	  '  make synth            - run Analysis & Synthesis (quartus_map)' \
+	  '  make synth_check      - run bounded Quartus analysis and elaboration' \
 	  '  make fit              - run Fitter / place-and-route (quartus_fit)' \
 	  '  make asm              - run Assembler / generate .sof (quartus_asm)' \
 	  '  make sta              - run Static Timing Analysis (quartus_sta)' \
@@ -473,6 +483,7 @@ help:
 	  '  make nes_ppu_timing_check - run directed loopy-scroll and fine-X timing checks' \
 	  '  make nes_level_j      - run Level I plus directed PPU timing checks' \
 	  '  make nes_level_k      - run Level J plus pattern-backed sprite parity checks' \
+	  '  make nes_level_l      - run Level K plus frame-sequenced APU behavior checks' \
 	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM/Quartus validation' \
 	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \

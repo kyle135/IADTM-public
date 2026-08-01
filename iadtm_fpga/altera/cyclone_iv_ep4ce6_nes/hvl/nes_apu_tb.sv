@@ -122,6 +122,96 @@ module nes_apu_tb;
         @(posedge clk);
         #1;
 
+        cpu_write(16'h4015, 8'h01);
+        cpu_write(16'h4000, 8'h00);
+        cpu_write(16'h4003, 8'h18);
+        check_eq8(dut.u_nes_apu.r_pulse0_length, 8'd2, "pulse length loads NES lookup-table value");
+        repeat (16000) @(posedge clk);
+        #1;
+        check_eq8(dut.u_nes_apu.r_pulse0_length, 8'd1, "half-frame clocks pulse length counter");
+
+        cpu_write(16'h4000, 8'h20);
+        repeat (16000) @(posedge clk);
+        #1;
+        check_eq8(dut.u_nes_apu.r_pulse0_length, 8'd1, "length halt prevents frame-sequencer decrement");
+
+        cpu_write(16'h4017, 8'h40);
+        cpu_write(16'h4000, 8'h02);
+        cpu_write(16'h4003, 8'h18);
+        repeat (7500) @(posedge clk);
+        #1;
+        check_eq8({4'b0, dut.u_nes_apu.r_pulse0_env_decay}, 8'd15, "quarter-frame starts pulse envelope");
+        repeat (22500) @(posedge clk);
+        #1;
+        check_eq8({4'b0, dut.u_nes_apu.r_pulse0_env_decay}, 8'd14, "pulse envelope divider clocks decay");
+
+        cpu_write(16'h4017, 8'h40);
+        cpu_write(16'h4000, 8'h10);
+        cpu_write(16'h4002, 8'h63);
+        cpu_write(16'h4003, 8'h18);
+        cpu_write(16'h4001, 8'h81);
+        repeat (30000) @(posedge clk);
+        #1;
+        check_eq8(dut.u_nes_apu.r_pulse0_period[7:0], 8'd150, "half-frame sweep raises pulse period");
+
+        cpu_write(16'h4017, 8'h40);
+        cpu_write(16'h4008, 8'h03);
+        cpu_write(16'h400A, 8'h01);
+        cpu_write(16'h400B, 8'h18);
+        cpu_write(16'h4015, 8'h04);
+        repeat (7500) @(posedge clk);
+        #1;
+        check_eq8({1'b0, dut.u_nes_apu.r_triangle_linear}, 8'd3, "triangle linear counter reloads on quarter-frame");
+        repeat (7500) @(posedge clk);
+        #1;
+        check_eq8({1'b0, dut.u_nes_apu.r_triangle_linear}, 8'd2, "triangle linear counter decrements on quarter-frame");
+
+        cpu_write(16'h400E, 8'h8F);
+        check_eq8({7'b0, dut.u_nes_apu.r_noise_mode}, 8'h01, "noise mode selects short LFSR tap");
+        if (dut.u_nes_apu.r_noise_period !== 12'd4068)
+            $fatal(1, "FAIL: noise period table got=%0d exp=4068", dut.u_nes_apu.r_noise_period);
+
+        cpu_write(16'h4010, 8'h0F);
+        cpu_write(16'h4011, 8'h20);
+        cpu_write(16'h4012, 8'h01);
+        cpu_write(16'h4013, 8'h00);
+        cpu_write(16'h4015, 8'h10);
+        check_eq8({1'b0, dut.u_nes_apu.r_dmc_level}, 8'h20, "DMC direct load sets output level");
+        if (dut.u_nes_apu.r_dmc_length !== 12'd1)
+            $fatal(1, "FAIL: DMC sample length got=%0d exp=1", dut.u_nes_apu.r_dmc_length);
+        repeat (56) @(posedge clk);
+        #1;
+        check_eq8({1'b0, dut.u_nes_apu.r_dmc_level}, 8'h22, "DMC output unit applies sample bit");
+
+        while (dut.u_nes_apu.r_dmc_counter != 11'd0) begin
+            @(posedge clk);
+            #1;
+        end
+        cpu_write(16'h4011, 8'h20);
+        check_eq8({1'b0, dut.u_nes_apu.r_dmc_level}, 8'h20, "DMC direct load wins over same-cycle timer step");
+
+        cpu_write(16'h4010, 8'h4F);
+        while (dut.u_nes_apu.r_dmc_bits_remaining != 3'd0) begin
+            @(posedge clk);
+            #1;
+        end
+        while (dut.u_nes_apu.r_dmc_counter != 11'd0) begin
+            @(posedge clk);
+            #1;
+        end
+        cpu_write(16'h4015, 8'h00);
+        if (dut.u_nes_apu.r_dmc_length !== 12'd0)
+            $fatal(1, "FAIL: DMC disable lost same-cycle timer priority");
+
+        cpu_write(16'h4017, 8'h00);
+        repeat (30000) @(posedge clk);
+        #1;
+        check_eq8({7'b0, dut.u_nes_apu.r_frame_irq}, 8'h01, "four-step sequencer raises frame IRQ");
+        cpu_write(16'h4017, 8'hC0);
+        repeat (38000) @(posedge clk);
+        #1;
+        check_eq8({7'b0, dut.u_nes_apu.r_frame_irq}, 8'h00, "five-step sequencer suppresses frame IRQ");
+
         cpu_write(16'h4000, 8'h30);
         cpu_write(16'h4002, 8'h01);
         cpu_write(16'h4003, 8'h00);
@@ -153,7 +243,7 @@ module nes_apu_tb;
             $fatal(1, "FAIL: audio mix stayed at zero after enabling channels");
         end
 
-        $display("PASS: nes_apu cpu-visible register and audio bring-up checks");
+        $display("PASS: nes_apu Level L checks");
         $finish;
     end
 
