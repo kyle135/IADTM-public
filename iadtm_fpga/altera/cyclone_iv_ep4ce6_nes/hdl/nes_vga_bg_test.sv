@@ -58,6 +58,10 @@ module nes_vga_bg_test (
     reg [9:0] r_h = 10'd0;
     reg [9:0] r_v = 10'd0;
 
+    reg [14:0] r_v_frame    = 15'd0;
+    reg [14:0] r_v_scanline = 15'd0;
+    reg [2:0]  r_fine_x     = 3'd0;
+
     // Minimal PPU-visible storage for staged demos.
     reg [7:0] r_pal [0:31];
     reg [7:0] r_nametable [0:4095];
@@ -75,8 +79,27 @@ module nes_vga_bg_test (
     wire [9:0] w_src_y;
     wire [7:0] w_nes_x;
     wire [7:0] w_nes_y;
-    wire [8:0] w_scroll_x;
-    wire [8:0] w_scroll_y;
+    wire [5:0]  w_v_cx_sum;
+    wire [4:0]  w_v_coarse_x;
+    wire [1:0]  w_v_nt_raw;
+    wire [2:0]  w_v_fine_y;
+    wire [4:0]  w_v_coarse_y;
+    wire [5:0]  w_v_cx_next_sum;
+    wire [4:0]  w_v_coarse_x_next;
+    wire [1:0]  w_v_nt_raw_next;
+    wire [1:0]  w_v_nt_page_next;
+    wire [11:0] w_v_nt_idx_next;
+    wire [7:0]  w_nt_tile_next;
+    wire [13:0] w_pat_addr0_next;
+    wire [13:0] w_pat_addr1_next;
+    wire [7:0]  w_pat_lo_next;
+    wire [7:0]  w_pat_hi_next;
+    wire [3:0]  w_fine_x_sel;
+    wire        w_use_next_tile;
+    wire [2:0]  w_bit_sel;
+    wire [7:0]  w_sel_lo;
+    wire [7:0]  w_sel_hi;
+    wire [14:0] w_t_reg;
 
     wire [4:0] w_tile_col;
     wire [5:0] w_tile_row_raw;
@@ -96,9 +119,6 @@ module nes_vga_bg_test (
     wire [7:0]  w_sprite_x;
     wire [8:0]  w_nes_x9;
     wire [8:0]  w_nes_y9;
-    wire [7:0]  w_bg_tile_x;
-    wire [7:0]  w_bg_tile_y;
-    wire [2:0]  w_bg_fine_x;
     wire [2:0]  w_bg_fine_y;
     wire [11:0]  w_bg_nt_index;
     wire [11:0]  w_bg_attr_index;
@@ -222,23 +242,41 @@ module nes_vga_bg_test (
     assign w_nes_x = w_src_x[8:1];
     assign w_nes_y = w_src_y[8:1];
 
-    assign w_scroll_x = {1'b0, w_nes_x} + {1'b0, i_ppu_scroll_x};
-    assign w_scroll_y = {1'b0, w_nes_y} + {1'b0, i_ppu_scroll_y};
     assign w_ppu_nt_addr = w_ppu_addr[11:0];
 
-    // Background tile-space lookup from the staged nametable + attribute bytes.
-    assign w_bg_tile_x = w_scroll_x[7:3];
-    assign w_bg_tile_y = (w_scroll_y[8:3] < 6'd30) ? w_scroll_y[7:3] : (w_scroll_y[7:3] - 8'd30);
-    assign w_bg_fine_x = w_scroll_x[2:0];
-    assign w_bg_fine_y = w_scroll_y[2:0];
-    assign w_bg_nt_page = `NES_CART_FOUR_SCREEN ? {w_bg_tile_y[5], w_bg_tile_x[5]} : (`NES_CART_MIRROR_VERTICAL ? {1'b0, w_bg_tile_x[5]} : {w_bg_tile_y[5], 1'b0});
-    assign w_bg_nt_index = {w_bg_nt_page, w_bg_tile_y[4:0], 5'b00000} + {2'b00, 5'b00000, w_bg_tile_x[4:0]};
-    assign w_bg_attr_index = {w_bg_nt_page, 10'd960} + {2'b00, {w_bg_tile_y[4:2], w_bg_tile_x[4:2]}};
-    assign w_bg_attr_byte = r_nametable[w_bg_attr_index];
+    assign w_t_reg      = {i_ppu_scroll_y[2:0], i_ppu_ctrl[1:0], i_ppu_scroll_y[7:3], i_ppu_scroll_x[7:3]};
+    assign w_v_fine_y   = r_v_scanline[14:12];
+    assign w_v_coarse_y = r_v_scanline[9:5];
+    assign w_v_cx_sum   = {1'b0, r_v_scanline[4:0]} + {1'b0, w_nes_x[7:3]};
+    assign w_v_coarse_x = w_v_cx_sum[4:0];
+    assign w_v_nt_raw   = {r_v_scanline[11], r_v_scanline[10] ^ w_v_cx_sum[5]};
+
+    assign w_bg_fine_y     = w_v_fine_y;
+    assign w_bg_nt_page    = `NES_CART_FOUR_SCREEN ? w_v_nt_raw : (`NES_CART_MIRROR_VERTICAL ? {1'b0, w_v_nt_raw[0]} : {w_v_nt_raw[1], 1'b0});
+    assign w_bg_nt_index   = {w_bg_nt_page, w_v_coarse_y, w_v_coarse_x};
+    assign w_bg_attr_index = {w_bg_nt_page, 4'b1111, w_v_coarse_y[4:2], w_v_coarse_x[4:2]};
+    assign w_bg_attr_byte  = r_nametable[w_bg_attr_index];
+
+    assign w_v_cx_next_sum   = w_v_cx_sum + 6'd1;
+    assign w_v_coarse_x_next = w_v_cx_next_sum[4:0];
+    assign w_v_nt_raw_next   = {r_v_scanline[11], r_v_scanline[10] ^ w_v_cx_next_sum[5]};
+    assign w_v_nt_page_next  = `NES_CART_FOUR_SCREEN ? w_v_nt_raw_next : (`NES_CART_MIRROR_VERTICAL ? {1'b0, w_v_nt_raw_next[0]} : {w_v_nt_raw_next[1], 1'b0});
+    assign w_v_nt_idx_next   = {w_v_nt_page_next, w_v_coarse_y, w_v_coarse_x_next};
+    assign w_nt_tile_next    = r_nametable[w_v_nt_idx_next];
+    assign w_pat_addr0_next  = w_bg_pattern_base + {w_nt_tile_next, 4'b0000} + {11'b0, w_v_fine_y};
+    assign w_pat_addr1_next  = w_pat_addr0_next + 14'd8;
+    assign w_pat_lo_next     = r_chr[w_pat_addr0_next[12:0]];
+    assign w_pat_hi_next     = r_chr[w_pat_addr1_next[12:0]];
+
+    assign w_fine_x_sel    = {1'b0, w_nes_x[2:0]} + {1'b0, r_fine_x};
+    assign w_use_next_tile = w_fine_x_sel[3];
+    assign w_bit_sel       = w_fine_x_sel[2:0];
+    assign w_sel_lo        = w_use_next_tile ? w_pat_lo_next : w_bg_pattern_low;
+    assign w_sel_hi        = w_use_next_tile ? w_pat_hi_next : w_bg_pattern_high;
 
     // NES attribute bytes encode a 2-bit palette selector for each 2x2 tile quadrant.
     always_comb begin
-        unique case ({w_bg_tile_y[1], w_bg_tile_x[1]})
+        unique case ({w_v_coarse_y[1], w_v_coarse_x[1]})
             2'b00: w_bg_attr_bits = w_bg_attr_byte[1:0];
             2'b01: w_bg_attr_bits = w_bg_attr_byte[3:2];
             2'b10: w_bg_attr_bits = w_bg_attr_byte[5:4];
@@ -252,7 +290,7 @@ module nes_vga_bg_test (
     assign w_bg_pattern_low   = r_chr[w_bg_pattern_addr0[12:0]];
     assign w_bg_pattern_high  = r_chr[w_bg_pattern_addr1[12:0]];
 
-    assign w_bg_pixel_bits = {w_bg_pattern_high[7 - w_bg_fine_x], w_bg_pattern_low[7 - w_bg_fine_x]};
+    assign w_bg_pixel_bits = {w_sel_hi[7 - w_bit_sel], w_sel_lo[7 - w_bit_sel]};
     assign w_bg_opaque = (w_bg_pixel_bits != 2'b00);
     assign w_bg_palette_index = (w_bg_pixel_bits == 2'b00) ? 4'h00 : {w_bg_attr_bits, w_bg_pixel_bits};
     assign w_bg_palette_addr  = f_pal_addr({1'b0, w_bg_palette_index});
@@ -352,8 +390,11 @@ module nes_vga_bg_test (
 
     always_ff @(posedge i_pix_clk or negedge i_rstn) begin
         if (!i_rstn) begin
-            r_h <= 10'd0;
-            r_v <= 10'd0;
+            r_h          <= 10'd0;
+            r_v          <= 10'd0;
+            r_v_frame    <= 15'd0;
+            r_v_scanline <= 15'd0;
+            r_fine_x     <= 3'd0;
             for (int idx = 0; idx < 32; idx = idx + 1)
                 r_pal[idx] <= idx[7:0];
             for (int idx = 0; idx < 4096; idx = idx + 1)
@@ -421,6 +462,32 @@ module nes_vga_bg_test (
                     r_v <= r_v + 10'd1;
             end else begin
                 r_h <= r_h + 10'd1;
+            end
+
+            if (r_v == 10'd522 && r_h == 10'd0)
+                r_v_frame <= w_t_reg;
+
+            if (r_v < NES_WIN_H && r_v[0] == 1'b0) begin
+                if (r_h == NES_X_OFF) begin
+                    r_v_scanline <= {r_v_frame[14:11], w_t_reg[10], r_v_frame[9:5], w_t_reg[4:0]};
+                    r_fine_x     <= i_ppu_scroll_x[2:0];
+                end
+
+                if (r_h == NES_X_END) begin
+                    if (r_v_frame[14:12] < 3'd7) begin
+                        r_v_frame[14:12] <= r_v_frame[14:12] + 3'd1;
+                    end else begin
+                        r_v_frame[14:12] <= 3'd0;
+                        if (r_v_frame[9:5] == 5'd29) begin
+                            r_v_frame[9:5] <= 5'd0;
+                            r_v_frame[11]  <= ~r_v_frame[11];
+                        end else if (r_v_frame[9:5] == 5'd31) begin
+                            r_v_frame[9:5] <= 5'd0;
+                        end else begin
+                            r_v_frame[9:5] <= r_v_frame[9:5] + 5'd1;
+                        end
+                    end
+                end
             end
         end
     end

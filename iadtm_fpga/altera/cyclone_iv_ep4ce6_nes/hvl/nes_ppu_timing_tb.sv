@@ -116,14 +116,11 @@ module nes_ppu_timing_tb;
             $fatal(1, "FAIL [%0s]  got=%0d  exp=%0d", msg, got, exp);
     endtask
 
-    // Advance to a specific (v_line, h_pixel) position in the VGA counter.
-    // Accounts for the 6 reset-overhead clocks baked in below.
-    // After this task, the clock edge has just passed (v_line, h_pixel),
-    // so any registered assignment triggered at that position has taken effect.
-    task automatic run_to(input integer v_line, input integer h_pixel);
-        // Current VGA position is tracked externally: we just bulk-advance.
-        // The task is used in sequence, so callers pass the DELTA from where
-        // they currently are.  We expose a simpler "run_delta" form.
+    task automatic wait_for_raster(input integer v_line, input integer h_pixel);
+        while ((dut.r_v != v_line) || (dut.r_h != h_pixel)) begin
+            @(posedge pix_clk);
+            #1;
+        end
     endtask
 
     // Advance N clock edges (post #1 hold so observers see updated values).
@@ -159,8 +156,6 @@ module nes_ppu_timing_tb;
     //----------------------------------------------------------------------
     // Main test
     //----------------------------------------------------------------------
-    integer cyc;    // running cycle cursor (from counter-start, not sim time)
-
     initial begin
         // Initialise inputs
         rstn        = 1'b0;
@@ -178,7 +173,6 @@ module nes_ppu_timing_tb;
         repeat(4) @(posedge pix_clk);
         rstn = 1'b1;
         adv(2);  // settle
-        cyc = 0; // mark counter-start
 
         // ----------------------------------------------------------------
         // Test 1: Pre-render scan (r_v==522, r_h==0) copies t to v_frame
@@ -188,7 +182,6 @@ module nes_ppu_timing_tb;
         // We advance to that edge + 1 so the register has settled.
         // ----------------------------------------------------------------
         adv(PRE_RENDER * H_TOTAL + 1);
-        cyc = PRE_RENDER * H_TOTAL + 1;
         check15(dut.r_v_frame, t_of(ppu_scroll_x, ppu_scroll_y, ppu_ctrl),
                 "T1: pre-render copies t to v_frame");
 
@@ -276,17 +269,9 @@ module nes_ppu_timing_tb;
         ppu_scroll_x = 8'h00;  // coarse_x=0, fine_x=0
         ppu_scroll_y = 8'h00;
 
-        // Run to next pre-render to load t, then to start of first visible scanline
-        // where r_v_scanline is captured. We only need the render to be at the right
-        // coarse position; verify via combinational wire w_sel_lo at NES x=0.
-        // (fine_y=0 means CHR row 0 is used)
-        begin
-            integer frames_remaining;
-            // Advance past current line into a new pre-render and first scanline
-            // Rough: skip to next pre-render
-            frames_remaining = (PRE_RENDER + V_TOTAL - (((cyc + 6) / H_TOTAL) % V_TOTAL)) % V_TOTAL;
-            adv(frames_remaining * H_TOTAL + NES_X_OFF + 1);
-        end
+        // Wait until pre-render has copied t and scanline 0 has captured it.
+        wait_for_raster(PRE_RENDER, 1);
+        wait_for_raster(0, NES_X_OFF + 1);
         // At NES x=0, fine_x=0: pixel should use bit 7 of pattern = 1 (SET → opaque)
         begin
             logic w_lo_bit, w_hi_bit;
@@ -299,7 +284,7 @@ module nes_ppu_timing_tb;
 
         // Now set fine_x=3 and advance one scanline to reload r_fine_x
         ppu_scroll_x = 8'h03;  // coarse_x=0, fine_x=3
-        adv(2 * H_TOTAL + NES_X_OFF - NES_X_OFF + 1);
+        wait_for_raster(2, NES_X_OFF + 1);
         // At NES x=0, fine_x=3: bit_sel = (0+3) % 8 = 3; bit 7-3 = bit 4 = 0 (CLEAR)
         begin
             logic w_lo_bit;
@@ -312,26 +297,15 @@ module nes_ppu_timing_tb;
         // Test 7: Fine X cross-tile: at NES x=5, fine_x=3, bit_sel = (5+3)%8 = 0
         // w_use_next_tile = ((5+3) >= 8) = 1 → use next tile's pattern
         // ----------------------------------------------------------------
-        adv(5);   // advance 5 NES pixels (10 VGA clocks, but just 5 clock edges here)
-        // x position within line: we need to be at NES x=5 within the tile
-        // Let's just check the combinational signals given current r_h
+        wait_for_raster(2, NES_X_OFF + 10);
         begin
             logic use_next;
             logic [2:0] bit_s;
             use_next = dut.w_use_next_tile;
             bit_s    = dut.w_bit_sel;
-            // With fine_x=3 and w_nes_x[2:0]=5: w_fine_x_sel = 5+3 = 8 → overflow
-            // w_use_next_tile=1, w_bit_sel=0
-            // We can't guarantee r_h is at the exact x=5 position here without
-            // more precise advancement, so we verify the logic combinationally
-            // after positioning r_h via run_to equivalent.
-            // Accept: if w_bit_sel == 0 and w_use_next_tile == 1, that's correct.
-            // If they're something else the position isn't right; skip assertion.
-            if ((dut.w_nes_x[2:0] == 3'd5) && (dut.r_fine_x == 3'd3)) begin
-                if (use_next !== 1'b1 || bit_s !== 3'd0)
-                    $fatal(1, "FAIL [T7: cross-tile fine_x]  use_next=%0b bit_sel=%0d exp use_next=1 bit_sel=0",
-                               use_next, bit_s);
-            end
+            if (use_next !== 1'b1 || bit_s !== 3'd0)
+                $fatal(1, "FAIL [T7: cross-tile fine_x]  use_next=%0b bit_sel=%0d exp use_next=1 bit_sel=0",
+                           use_next, bit_s);
         end
 
         $display("PASS: nes_ppu_timing Level J checks");
