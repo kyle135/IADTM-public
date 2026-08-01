@@ -606,3 +606,4 @@ full optimization and resource reporting.
 | 2026-08-01 | 126fee28 | APU/Verification | Completed Level L with frame-sequenced envelopes, sweeps, length and linear counters, noise modes, DMC output behavior, IRQ semantics, and directed checks. |
 | 2026-08-01 | ba444bed | DMA/Verification | Completed Level M with OAM DMA, DMC memory fetch and CPU bus stealing, DMA arbitration, open-bus retention, directed checks, and bounded Quartus elaboration. |
 | 2026-08-01 | 752fc05f | Interrupts/Compatibility | Completed Levels N and O with independent NMI/IRQ behavior, directed interrupt checks, and a four-ROM mapper-0 compatibility gate. |
+| 2026-08-01 | 1bddaea7 | Parity/Verification | Completed Level P with a source-derived golden fetch trace and six-million-clock CPU activity, RAM side-effect, and VGA-liveness checks. |
