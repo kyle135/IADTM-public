@@ -1,15 +1,13 @@
 # EP4CE6 Core Board — Expansion Header Pinout
 
-Physical pin-header layout for the two 2.54 mm expansion headers running down
-the middle of the EP4CE6 (TQFP-144) core board, silkscreened directly on the
-board. This is the source-of-truth file `build_io_board.py` parses to map
-header pin → FPGA ball.
+Physical pin-header layout for the three populated 2.54 mm breakout groups on
+the EP4CE6E22C8N (TQFP-144) development board. Two 2x23 groups run through the
+middle of the board; a 2x12 group is beside the push buttons. This is the
+source-of-truth file `build_io_board.py` parses to map header pin → FPGA ball.
 
-Confirmed against a real schematic of this exact core board
-(`schematic_part-3.jpg`, connectors J5/J6, both `HDR2.54-2X23P`) —
-see [`../../cyclone_iv_ep4ce6/doc/`](../../cyclone_iv_ep4ce6/doc/) for the
-board photo. Numbers below are FPGA pin numbers (`PIN_N` in `fpga_top.qsf`
-terms), not header pin positions.
+The three populated groups and their silkscreen labels are visible in the
+[EP4CE6E22C8N user-manual image](https://manuals.plus/ae/1005009825630078).
+Numbers below are FPGA package pin numbers, not header pin positions.
 
 ## Top header (J6) — "VC group", voltage-selectable via jumper
 
@@ -22,12 +20,10 @@ fixed rails.
 |----|----|----|----|-----|-----|-----|-----|-----|-----|-----|-----|-----|-----|-----|-----|----|----|-----|-----|-----|-----|-----|
 | 3.3 | 2.5 | 1.8 | 1.2 | 143 | 141 | 137 | 135 | 132 | 128 | 126 | 124 | 120 | 115 | 112 | 110 | 5V | 5V | 3.3 | 3.3 | 2.5 | 2.5 | GND |
 
-## Right-edge pin labels (silkscreened alongside the button column)
+## Right-side 2x12 header (beside the button column)
 
-Not a populated connector in the reference schematic reviewed for this
-project — these appear on the board's silkscreen next to the push-button
-column. Treat as available test points/spare pins, not a confirmed header;
-verify before use.
+This is a populated third header group on the user's compact EP4CE6E22C8N
+module. The carrier assigns its first seven rows to the 14-signal Pmod-VGA.
 
 | | |
 |---|---|
@@ -54,6 +50,12 @@ I/O columns, fixed rails at the right edge.
 | VB | VB | VB | VB | 39 | 43 | 46 | 50 | 52 | 54 | 58 | 60 | 65 | 67 | 69 | 71 | NC | 1.8 | 1.8 | 1.2 | 1.2 | GND | GND |
 
 ## Notes
+
+- The `cyclone_iv_ep4ce6/syn/fpga_top.qsf` assignments describe a larger
+  development baseboard and must not be used to infer what is soldered onto
+  this compact core module.
+- Verify all three connector center positions and pin-1 orientation against
+  the physical module before fabrication.
 
 - This is the same data originally captured in `cyclone_iv_ep4ce6_sms/README.md`
   (added in commit `a913da2f`), which also had an unrelated 20-pin VGA/SD-card

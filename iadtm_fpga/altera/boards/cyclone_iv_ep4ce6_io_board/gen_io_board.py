@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """
-Generator core for the EP4CE6 core board's I/O daughterboard KiCad 9 project.
+Generator core for the EP4CE6 core board's passive module carrier KiCad 9 project.
 
 This emits a *connectivity-complete* hierarchical schematic (no PCB layout
-yet): the J5/J6 expansion-header pins plus the peripherals this daughterboard
-adds (VGA, SD card) are captured. Connectivity is expressed with **global
+yet): the J5/J6 breakout-header pins plus external module sockets are
+captured. Connectivity is expressed with **global
 labels** (one net = one label name across all sheets) rather than drawn
 wires, so the netlist is exact and the files are guaranteed to open in
 eeschema 9.
 
 Authoritative sources (parsed at run time, never transcribed by hand):
-  - ../../cyclone_iv_ep4ce6/syn/fpga_top.qsf : signal -> FPGA pin (existing
-    onboard peripherals; none of them share a pin with J5/J6 -- confirmed by
-    cross-checking every qsf pin against header_pinout.md)
-  - header_pinout.md                         : header pin -> FPGA pin, for
-    the two 2x23 expansion headers (J5, J6) silkscreened on the core board
+    - header_pinout.md : header pin -> FPGA package pin for the compact module
+
+The nearby cyclone_iv_ep4ce6 QSF targets a larger development baseboard. It is
+parsed only for comparison and is not authoritative for compact-module loads.
 
 Symbols are generic rectangular boxes with correctly named/numbered pins --
 real, valid KiCad symbols (openable, ERC-able); swap for vendor symbols in
@@ -84,9 +83,11 @@ PIN2SIG = parse_qsf(QSF)
 HEADERS = parse_header_pinout(HEADER_PINOUT)
 
 def spare(conn, n):
-    """First n FPGA pins on the given header ('J5'/'J6') -- all of them are
-    spare (no qsf signal uses any J5/J6 pin; verified when this project was
-    authored -- see header_pinout.md)."""
+    """First n FPGA pins on the given header ('J5'/'J6').
+
+    These pins are physically exposed on the compact core module. Verify the
+    exact board revision and voltage selection before driving them.
+    """
     pins = HEADERS[conn]
     if n > len(pins):
         raise ValueError(f"{conn} only has {len(pins)} I/O pins, {n} requested")

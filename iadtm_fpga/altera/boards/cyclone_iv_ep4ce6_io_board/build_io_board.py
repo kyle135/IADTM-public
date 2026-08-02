@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """
-Build the EP4CE6 core board's I/O daughterboard KiCad 9 project: root sheet
-(J5 + J6 expansion-header connectors, all 46 pins each, exactly as
-silkscreened) + peripheral sub-sheets for what this daughterboard adds: VGA
-output and an SD card slot -- the two peripherals originally sketched (with
-wrong pin claims) in cyclone_iv_ep4ce6_sms/README.md before that content was
-split out into header_pinout.md (the accurate part) and this design (the new
-part).
+Build the EP4CE6 core board's passive module carrier KiCad 9 project: root
+sheet (J4 2x12 plus J5/J6 2x23 breakout connectors, exactly as silkscreened)
+plus sockets for external Sipeed Tang 32 MB SDRAM, iCESugar SD-card, VGA, and
+UART modules.
 
 Run with KiCad's bundled python:
   "C:\\Program Files\\KiCad\\9.0\\bin\\python.exe" build_io_board.py
@@ -14,14 +11,14 @@ Also runs fine under any system python3 -- nothing below touches pcbnew.
 """
 import os
 from gen_io_board import (HERE, PROJECT, ROOT_UUID, U, SymDef, Sheet, RootSheet,
-                           HEADERS, PIN2SIG, spare, two_pin,
+                           HEADERS,
                            write_symbol_lib, write_sym_lib_table)
 
 # --------------------------------------------------------------------------- #
 #  Reference designators (unique across the whole project)
 # --------------------------------------------------------------------------- #
 _RP = {}
-_RESERVED = {"J": {5, 6}}   # J5/J6 are the fixed core-board header connectors
+_RESERVED = {"J": {4, 5, 6}}   # Fixed core-board breakout connectors
 def ref(prefix):
     n = _RP.get(prefix, 0) + 1
     while n in _RESERVED.get(prefix, ()):
@@ -38,16 +35,16 @@ def kind(name, factory):
         _KIND[name] = factory()
     return _KIND[name]
 
-R = lambda: kind("R", lambda: two_pin("R", "R", width=6.0))
-
 def box(name, ref_prefix, left, right, width=25.4):
     return kind(name, lambda: SymDef(name, ref_prefix, left, right, width=width))
 
-FP_R0805 = "Resistor_SMD:R_0805_2012Metric"
-FP_DE15 = "Connector_Dsub:DSUB-15-HD_Socket_Horizontal_P2.29x2.54mm_EdgePinOffset8.35mm_Housed_MountingHolesOffset10.89mm"
-FP_MICROSD = "Connector_Card:microSD_HC_Hirose_DM3AT-SF-PEJM5"
-FP_HDR2X23 = "Connector_PinHeader_2.54mm:PinHeader_2x23_P2.54mm_Vertical"
-FP_JOYSTICK = "Connector_PinSocket_2.54mm:PinSocket_1x06_P2.54mm_Vertical"
+FP_HDR2X23 = "Connector_PinSocket_2.54mm:PinSocket_2x23_P2.54mm_Vertical"
+FP_HDR2X12 = "Connector_PinSocket_2.54mm:PinSocket_2x12_P2.54mm_Vertical"
+FP_SDRAM_2X20 = "Connector_PinHeader_2.54mm:PinHeader_2x20_P2.54mm_Vertical"
+FP_PMOD_2X6 = "Connector_PinSocket_2.54mm:PinSocket_2x06_P2.54mm_Vertical"
+FP_PMOD_VGA = "Connector_PinSocket_2.54mm:PinSocket_2x06_P2.54mm_Horizontal"
+FP_PMOD_1X6 = "Connector_PinSocket_2.54mm:PinSocket_1x06_P2.54mm_Vertical"
+FP_PMOD_1X6_HORIZONTAL = "Connector_PinSocket_2.54mm:PinSocket_1x06_P2.54mm_Horizontal"
 
 # --------------------------------------------------------------------------- #
 #  Grid placer (placement is for readability only; connectivity is by label)
@@ -71,34 +68,47 @@ class Placer:
         self.s.text(txt, (self.x0 - 25.0, self.ymax + 8.0), size=2.0)
 
 # --------------------------------------------------------------------------- #
-#  Peripherals this daughterboard adds -- pin budget, chosen fresh from the
-#  confirmed-spare J5/J6 lists (none of these pins are used by any onboard
-#  peripheral; see header_pinout.md). Not a recovery of the old, wrong
-#  VGA_R0-2/SD_CLK pin claims -- those never matched any real signal.
+#  Passive module signal allocation. SDRAM uses all 24 J6 FPGA I/O and 14 J5
+#  FPGA I/O. SD-card uses six J5 I/O and UART uses two. Module power comes
+#  from J6's fixed +3V3/GND pins.
 # --------------------------------------------------------------------------- #
 J6 = HEADERS["J6"]     # 24 spare FPGA pins (12 top row + 12 bottom row)
 J5 = HEADERS["J5"]     # 25 spare FPGA pins (13 top row + 12 bottom row)
 
-VGA_PINS = {
-    "R2": J6[0], "R1": J6[1], "R0": J6[2],
-    "G2": J6[3], "G1": J6[4], "G0": J6[5],
-    "B1": J6[6], "B0": J6[7],
-    "HSYNC": J6[12], "VSYNC": J6[13],   # first two of J6's bottom row
+SD_PINS = dict(zip(("DAT3", "CLK", "DAT1", "DAT0", "CMD", "DAT2"), J5[:6]))
+UART_PINS = {"RXD": J5[8], "TXD": J5[9]}
+
+# Right-side 2x12 header, top to bottom as printed on the core module. The
+# first seven rows provide the 14 signals needed by the iCESugar VGA module.
+J4_PAIRS = [
+    (105, 106), (103, 104), (100, 101), (98, 99), (85, 86), (77, 83),
+    (76, 28), (30, 31), (32, 33), (34, None), ("GND", "GND"),
+    ("GND", "GND"),
+]
+VGA_PINS = dict(zip(
+    ("R0", "R1", "R2", "R3", "B3", "B2", "B1", "B0",
+     "G0", "G1", "G2", "G3", "VSYNC", "HSYNC"),
+    [pin for pair in J4_PAIRS[:7] for pin in pair],
+))
+
+# Tang SDRAM 2x20 P1 pinout. The 32 MB module is assumed pin-compatible with
+# the repository's verified Tang SDRAM V1.1 map; verify the module revision
+# before fabrication. P1.11 is VIN and P1.12 is GND, leaving 38 FPGA signals.
+SDRAM_MODULE_SIGNALS = {
+    1: "DQ0", 2: "DQ1", 3: "DQ2", 4: "DQ3",
+    5: "DQ4", 6: "DQ5", 7: "DQ6", 8: "DQ7",
+    9: "DQ15", 10: "DQ14", 13: "DQ13", 14: "DQ12",
+    15: "DQ11", 16: "DQ10", 17: "DQ9", 18: "DQ8",
+    19: "A12", 20: "CLK", 21: "A9", 22: "A11",
+    23: "A7", 24: "A8", 25: "A5", 26: "A6",
+    27: "WE_N", 28: "A4", 29: "LDM", 30: "UDM",
+    31: "CAS_N", 32: "RAS_N", 33: "CS_N", 34: "BA0",
+    35: "BA1", 36: "A10", 37: "A0", 38: "A1",
+    39: "A2", 40: "A3",
 }
-SD_PINS = {
-    "CS": J5[0], "MOSI": J5[1], "MISO": J5[2], "SCK": J5[3], "CD": J5[4],
-}
-# Sipeed Tang PMOD Joystick (Digilent Pmod JSTK2-compatible, "Interface
-# Specification Type 2" pinout: SS/MOSI/MISO/SCK/GND/VCC). Pins chosen fresh
-# from J5's confirmed-spare list, cross-checked two ways before use: (1)
-# against this file's own SD_PINS above (J5 pins 38/42/44/49/51 -- no overlap
-# with 39/43/46/50), and (2) against the real physical board's actual
-# schematic (onboard LEDs/buttons/config-flash/JTAG/UART/SPI-flash/oscillator
-# pins -- none of those touch J5 either). J5[13..16] == FPGA pins 39/43/46/50,
-# the four columns of J5's bottom row immediately following SD_PINS' top-row
-# columns.
-JOYSTICK_PINS = {"SS": J5[13], "MOSI": J5[14], "MISO": J5[15], "SCK": J5[16]}
-assert JOYSTICK_PINS == {"SS": 39, "MOSI": 43, "MISO": 46, "SCK": 50}
+SDRAM_FPGA_POOL = J6 + J5[10:24]
+assert len(SDRAM_MODULE_SIGNALS) == len(SDRAM_FPGA_POOL) == 38
+SDRAM_PINS = dict(zip(SDRAM_MODULE_SIGNALS.values(), SDRAM_FPGA_POOL))
 # Fixed-rail labels this daughterboard actually taps for its own power -- every
 # physical pin sharing one of these labels is the same electrical net on the
 # real board (multiple pins broken out per rail for current capacity), so
@@ -129,7 +139,7 @@ def place_header(sheet, conn_name, top_row, bot_row, used_pins, at):
         elif pin in used_pins:
             netmap[num] = used_pins[pin]
     sheet.place(sd, conn_name, "HDR2.54-2X23P (core board silkscreen: J5/J6)", at,
-                footprint="Connector_PinHeader_2.54mm:PinHeader_2x23_P2.54mm_Vertical",
+                footprint=FP_HDR2X23,
                 netmap=netmap)
 
 def build_root_headers(root):
@@ -147,106 +157,93 @@ def build_root_headers(root):
     j5_bot += [(str(p), p) for p in [39, 43, 46, 50, 52, 54, 58, 60, 65, 67, 69, 71]]
     j5_bot += [("NC", None), ("+1V8", None), ("+1V8", None), ("+1V2", None), ("+1V2", None), ("GND", None), ("GND", None)]
 
-    used_j6 = {pin: net_for(pin) for pin in list(VGA_PINS.values())}
+    used_j6 = {pin: net_for(pin) for pin in SDRAM_PINS.values()}
     place_header(root, "J6", j6_top, j6_bot, used_j6, (100.0, 130.0))
 
-    used_j5 = {pin: net_for(pin) for pin in list(SD_PINS.values()) + list(JOYSTICK_PINS.values())}
+    used_j5 = {pin: net_for(pin) for pin in
+               (list(SD_PINS.values()) + list(UART_PINS.values()) +
+                list(SDRAM_PINS.values()))}
     place_header(root, "J5", j5_top, j5_bot, used_j5, (260.0, 130.0))
 
+    j4_left = [(str(2 * row + 1), str(pair[0]))
+               for row, pair in enumerate(J4_PAIRS)]
+    j4_right = [(str(2 * row + 2), str(pair[1]))
+                for row, pair in enumerate(J4_PAIRS)]
+    j4 = box("HDR2.54_2X12_J4", "J", j4_left, j4_right, width=25.4)
+    j4_netmap = {}
+    for row, pair in enumerate(J4_PAIRS):
+        for column, pin in enumerate(pair):
+            pad = str(2 * row + column + 1)
+            if pin == "GND":
+                j4_netmap[pad] = "GND"
+            elif pin in VGA_PINS.values():
+                j4_netmap[pad] = net_for(pin)
+    root.place(j4, "J4", "HDR2.54-2X12P (right-side core header)",
+               (390.0, 130.0), footprint=FP_HDR2X12, netmap=j4_netmap)
+
 # --------------------------------------------------------------------------- #
-#  VGA sub-sheet: R3G3B2 resistor-ladder DAC + DE-15
+#  Passive Pmod sockets
 # --------------------------------------------------------------------------- #
-def sheet_vga(uid):
-    sh = Sheet("vga", "vga.kicad_sch", uid)
+def sheet_pmods(uid):
+    sh = Sheet("pmods", "pmods.kicad_sch", uid)
     p = Placer(sh, colw=110.0)
-    p.note("R3G3B2 resistor-ladder VGA. Resistor values are standard 75-ohm-load VGA")
-    p.note("DAC ladder ratios (R,2R,4R per bit), NOT independently confirmed against")
-    p.note("real hardware -- see README before trusting exact values.")
+    p.note("Passive carrier only: SDRAM, SD-card, VGA, and UART circuitry stays on")
+    p.note("the external Pmod modules. All sockets use J6 fixed +3V3/GND power.")
 
-    de15 = box("DE15_VGA", "J",
-                [("1", "RED"), ("2", "GREEN"), ("3", "BLUE"), ("13", "HSYNC"), ("14", "VSYNC")],
-                [("5", "GND"), ("6", "GND"), ("7", "GND"), ("8", "GND"), ("10", "GND")],
-                width=25.4)
-    p.add(de15, "DE-15 VGA connector", {"1": "RED", "2": "GREEN", "3": "BLUE",
-                                         "13": "HSYNC", "14": "VSYNC",
-                                         "5": "GND", "6": "GND", "7": "GND", "8": "GND", "10": "GND"},
-          fp=FP_DE15)
+    sdram_2x20 = box("TANG_SDRAM_2X20", "J",
+                      [(str(pin), f"P1.{pin}") for pin in range(1, 21)],
+                      [(str(pin), f"P1.{pin}") for pin in range(21, 41)],
+                      width=30.0)
+    pmod_2x6 = box("PMOD_2X6", "J",
+                    [(str(pin), f"P{pin}") for pin in range(1, 7)],
+                    [(str(pin), f"P{pin}") for pin in range(7, 13)])
+    pmod_1x6 = box("PMOD_1X6", "J",
+                    [("1", "P1"), ("2", "P2"), ("3", "P3")],
+                    [("4", "P4"), ("5", "GND"), ("6", "VCC")])
 
-    # 3-bit ladder (R2:1k, R1:2k, R0:4k) summed into RED; same pattern for GREEN.
-    # 2-bit ladder (B1:1k, B0:2k) summed into BLUE.
-    for bit, (sig, val) in enumerate([("R2", "1k"), ("R1", "2k"), ("R0", "4k")]):
-        p.add(R(), val, {"1": net_for(VGA_PINS[sig]), "2": "RED"}, prefix="R", fp=FP_R0805)
-    for bit, (sig, val) in enumerate([("G2", "1k"), ("G1", "2k"), ("G0", "4k")]):
-        p.add(R(), val, {"1": net_for(VGA_PINS[sig]), "2": "GREEN"}, prefix="R", fp=FP_R0805)
-    for bit, (sig, val) in enumerate([("B1", "1k"), ("B0", "2k")]):
-        p.add(R(), val, {"1": net_for(VGA_PINS[sig]), "2": "BLUE"}, prefix="R", fp=FP_R0805)
-    p.add(R(), "series R, sync", {"1": net_for(VGA_PINS["HSYNC"]), "2": "HSYNC"}, prefix="R", fp=FP_R0805)
-    p.add(R(), "series R, sync", {"1": net_for(VGA_PINS["VSYNC"]), "2": "VSYNC"}, prefix="R", fp=FP_R0805)
-    return sh
-
-# --------------------------------------------------------------------------- #
-#  SD card sub-sheet: microSD over SPI
-# --------------------------------------------------------------------------- #
-def sheet_sd_card(uid):
-    sh = Sheet("sd_card", "sd_card.kicad_sch", uid)
-    p = Placer(sh, colw=110.0)
-    p.note("microSD over SPI (CS/MOSI/MISO/SCK) + card-detect switch. 3.3V card --")
-    p.note("this daughterboard's rail (tapped from J6's +3V3 fixed-rail pins) matches directly,")
-    p.note("no level shifting needed. Series resistors on the data lines are the")
-    p.note("common microSD-breakout convention, values not independently confirmed.")
-    sd = box("MICROSD_SLOT", "J",
-              [("1", "CS"), ("2", "MOSI"), ("4", "VCC"), ("5", "SCK")],
-              [("3", "GND"), ("7", "MISO"), ("9", "CD")],
-              width=25.4)
-    p.add(sd, "microSD slot (push-push, SPI mode)",
-          {"1": "SD_CS_R", "2": "SD_MOSI_R", "4": "+3V3", "5": "SD_SCK_R",
-           "3": "GND", "7": "SD_MISO_R", "9": net_for(SD_PINS["CD"])},
-          fp=FP_MICROSD)
-    p.add(R(), "33R series", {"1": net_for(SD_PINS["CS"]), "2": "SD_CS_R"}, prefix="R", fp=FP_R0805)
-    p.add(R(), "33R series", {"1": net_for(SD_PINS["MOSI"]), "2": "SD_MOSI_R"}, prefix="R", fp=FP_R0805)
-    p.add(R(), "33R series", {"1": net_for(SD_PINS["SCK"]), "2": "SD_SCK_R"}, prefix="R", fp=FP_R0805)
-    p.add(R(), "33R series", {"1": net_for(SD_PINS["MISO"]), "2": "SD_MISO_R"}, prefix="R", fp=FP_R0805)
-    return sh
-
-# --------------------------------------------------------------------------- #
-#  Joystick sub-sheet: Sipeed Tang PMOD Joystick (Pmod JSTK2-compatible) over SPI
-# --------------------------------------------------------------------------- #
-def sheet_joystick(uid):
-    sh = Sheet("joystick", "joystick.kicad_sch", uid)
-    p = Placer(sh, colw=110.0)
-    p.note("Sipeed Tang PMOD Joystick -- Digilent Pmod JSTK2-compatible module:")
-    p.note("2-axis resistive joystick + center push-button, PIC16F1618 onboard reads")
-    p.note("the ADC and serves it over SPI. 6-pin single-row Pmod header, 'Interface")
-    p.note("Specification Type 2' pinout (SS/MOSI/MISO/SCK/GND/VCC). No RTL/qsf port")
-    p.note("assigned yet -- SS/MOSI/MISO/SCK dangle beyond this sheet until firmware")
-    p.note("claims them (same as this project's other unclaimed peripheral signals).")
-
-    joy = box("PMOD_JSTK2", "J",
-              [("1", "SS"), ("2", "MOSI"), ("3", "MISO")],
-              [("4", "SCK"), ("5", "GND"), ("6", "VCC")],
-              width=25.4)
-    p.add(joy, "Pmod JSTK2-compatible joystick (SPI)",
-          {"1": net_for(JOYSTICK_PINS["SS"]), "2": net_for(JOYSTICK_PINS["MOSI"]),
-           "3": net_for(JOYSTICK_PINS["MISO"]), "4": net_for(JOYSTICK_PINS["SCK"]),
-           "5": "GND", "6": "+3V3"},
-          fp=FP_JOYSTICK)
+    sdram_netmap = {
+        str(module_pin): net_for(SDRAM_PINS[signal])
+        for module_pin, signal in SDRAM_MODULE_SIGNALS.items()
+    }
+    sdram_netmap.update({"11": "+3V3", "12": "GND"})
+    p.add(sdram_2x20, "Sipeed Tang SDRAM 32 MB", sdram_netmap,
+          fp=FP_SDRAM_2X20)
+    p.add(pmod_2x6, "iCESugar Pmod-SDCARD v1.0", {
+        "1": net_for(SD_PINS["DAT3"]), "2": net_for(SD_PINS["CLK"]),
+        "3": net_for(SD_PINS["DAT1"]), "5": "GND", "6": "+3V3",
+        "7": "+3V3", "8": "GND", "10": net_for(SD_PINS["DAT0"]),
+        "11": net_for(SD_PINS["CMD"]), "12": net_for(SD_PINS["DAT2"]),
+    }, fp=FP_PMOD_VGA)
+    p.add(pmod_1x6, "Pmod UART (two-wire)", {
+        "1": net_for(UART_PINS["RXD"]), "2": net_for(UART_PINS["TXD"]),
+        "5": "GND", "6": "+3V3",
+    }, fp=FP_PMOD_1X6_HORIZONTAL)
+    p.add(pmod_2x6, "iCESugar Pmod-VGA v1.1 J2 (red/blue)", {
+        "1": net_for(VGA_PINS["R0"]), "2": net_for(VGA_PINS["R1"]),
+        "3": net_for(VGA_PINS["R2"]), "4": net_for(VGA_PINS["R3"]),
+        "5": "GND", "6": "+3V3", "7": net_for(VGA_PINS["B3"]),
+        "8": net_for(VGA_PINS["B2"]), "9": net_for(VGA_PINS["B1"]),
+        "10": net_for(VGA_PINS["B0"]), "11": "GND", "12": "+3V3",
+    }, fp=FP_PMOD_VGA)
+    p.add(pmod_2x6, "iCESugar Pmod-VGA v1.1 J3 (green/sync)", {
+        "1": net_for(VGA_PINS["G0"]), "2": net_for(VGA_PINS["G1"]),
+        "3": net_for(VGA_PINS["G2"]), "4": net_for(VGA_PINS["G3"]),
+        "5": "GND", "6": "+3V3", "7": net_for(VGA_PINS["VSYNC"]),
+        "8": net_for(VGA_PINS["HSYNC"]), "11": "GND", "12": "+3V3",
+    }, fp=FP_PMOD_VGA)
     return sh
 
 # --------------------------------------------------------------------------- #
 #  Main
 # --------------------------------------------------------------------------- #
 def main():
-    sheets_meta = [
-        ("vga", sheet_vga, "VGA Output (R3G3B2, DE-15)"),
-        ("sd_card", sheet_sd_card, "SD Card (SPI, microSD)"),
-        ("joystick", sheet_joystick, "Joystick (Pmod JSTK2-compatible, SPI)"),
-    ]
+    sheets_meta = [("pmods", sheet_pmods, "External Pmod sockets")]
 
     root = RootSheet()
     build_root_headers(root)
-    root.text("EP4CE6 core board I/O daughterboard -- adds VGA output + SD card + Pmod",
+    root.text("EP4CE6 core board passive module carrier",
               (20.0, 15.0), size=3.0)
-    root.text("JSTK2-compatible joystick via the spare J5/J6 expansion-header pins. See",
+    root.text("External Tang SDRAM + SD-card, VGA, and UART modules. See",
               (20.0, 22.0), size=2.5)
     root.text("README.md before fabricating.",
               (20.0, 27.0), size=2.5)
@@ -274,13 +271,22 @@ def main():
 
 def write_pro(subs):
     import json
+    path = os.path.join(HERE, f"{PROJECT}.kicad_pro")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["sheets"] = [[ROOT_UUID, ""]]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+        return
     data = {
         "board": {"design_settings": {}},
         "meta": {"filename": f"{PROJECT}.kicad_pro", "version": 1},
         "sheets": [[ROOT_UUID, ""]],
         "text_variables": {},
     }
-    with open(os.path.join(HERE, f"{PROJECT}.kicad_pro"), "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
         f.write("\n")
 
