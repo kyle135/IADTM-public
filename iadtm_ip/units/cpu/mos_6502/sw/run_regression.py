@@ -139,6 +139,8 @@ def main() -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("tests", nargs="*",
                         help="Test names to run (default: all)")
+    parser.add_argument("--exclude", action="append", default=[], metavar="NAME",
+                        help="Test name to exclude (may be repeated)")
     parser.add_argument("--sim-bin", type=Path, default=SIM_BIN,
                         metavar="PATH", help="Pre-compiled simulation binary")
     parser.add_argument("--verbose", "-v", action="store_true",
@@ -159,7 +161,8 @@ def main() -> int:
         return 1
 
     selected = [t for t in TESTS
-                if not args.tests or t.name in args.tests]
+                if (not args.tests or t.name in args.tests)
+                and t.name not in args.exclude]
     if not selected:
         print(f"ERROR: no tests matched {args.tests}")
         return 1

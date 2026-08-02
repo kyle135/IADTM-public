@@ -70,6 +70,7 @@ module huc6280
     logic [D-1:0] w_cpu_wdata;                  // CPU write data
     logic         w_cpu_write;                  // High during CPU write cycles
     logic         w_cpu_sync;                   // Baseline opcode-fetch indicator
+    logic         w_cpu_hsm;                    // HuC6280 high-speed mode
     logic         w_unused;                     // Sink for deferred peripheral inputs
 
     //-----------------------------------------------------------------------------------
@@ -84,7 +85,7 @@ module huc6280
     assign o_ce7_n   = 1'b1;                    // VDC chip enable deasserted
     assign o_cek_n   = 1'b1;                    // VCE chip enable deasserted
     assign o_gpo     = '0;                      // I/O port output idle
-    assign o_hsm     = 1'b0;                    // Low-speed (1.79 MHz) after reset
+    assign o_hsm     = w_cpu_hsm;
     assign o_sync    = w_cpu_sync;
 
     // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
@@ -116,7 +117,8 @@ module huc6280
         .o_addr             ( w_cpu_adr              ),
         .o_data             ( w_cpu_wdata            ),
         .o_write            ( w_cpu_write            ),
-        .o_sync             ( w_cpu_sync             )
+        .o_sync             ( w_cpu_sync             ),
+        .o_hsm              ( w_cpu_hsm              )
     );
 
 endmodule : huc6280

@@ -27,9 +27,11 @@ transfer instructions, and a software-selectable CPU speed (1.79 MHz low /
 
 ## Current State
 
-The HuC6280 path now owns its architectural state, decode metadata, and classic
-6502 execution engine. Gates 0-3 are complete: the baseline passes the 74-case
-directed regression and the Klaus functional ROM.
+The HuC6280 path now owns its architectural state, decode metadata, classic
+6502 execution engine, CMOS extensions, and HuC6280 miscellaneous operations.
+Gates 0-5 are complete: the baseline passes all 73 applicable classic directed
+tests and the Klaus functional ROM, with the NMOS indirect-JMP wrap case
+replaced by a directed CMOS-correct expectation.
 
 ### Implemented and build-proven
 
@@ -45,8 +47,7 @@ directed regression and the Klaus functional ROM.
 
 ### Still missing
 
-- All 65C02 CMOS extensions and the HuC6280-only instructions (block transfers,
-  `T`-flag memory mode, `CSH`/`CSL` speed control, `TAM`/`TMA`).
+- HuC6280 block transfers and `TAM`/`TMA` memory-management operations.
 - The memory management unit (eight MPRs, logical-to-physical translation, and
   chip-select decode) and the integrated peripherals (interval timer, 6-channel
   PSG, parallel I/O port, interrupt controller).
@@ -100,6 +101,14 @@ order they should be tackled.
 - Gate 3: HuC6280-owned classic-6502 FSM and datapath, with no MOS execution-core
   dependency. The smoke test, all 74 directed tests, and the Klaus functional
   ROM pass; Klaus reached the `$3469` pass loop after 127,283,467 core cycles.
+  **Complete.**
+
+- Gate 4: 65C02 CMOS extensions, including all bit-operation encodings,
+  accumulator increment/decrement, stack extensions, CMOS decimal flags, and
+  corrected indirect jumps. **Complete.**
+
+- Gate 5: HuC6280 `SET` redirected ALU mode, register swaps and clears,
+  `CSH`/`CSL`, `ST0`/`ST1`/`ST2`, `BSR`, and all four `TST` addressing forms.
   **Complete.**
 
 ### Roadmap Ladder
@@ -202,9 +211,10 @@ the entry point for a future PC Engine board-level ladder.
 
 ## Verification
 
-Run `make gates` for Gates 1 and 2 plus the Gate 3 compile and smoke checks.
-The target also runs `make gate3_regression`, the 74-case directed classic-6502
-suite. The Klaus harness is built with `make gate3_klaus_compile`; the ROM
+Run `make gates` for Gates 1-5, including the 73 applicable directed
+classic-6502 cases and the Gate 4/5 extension suites. The inherited NMOS-only
+`JMP ($xxFF)` page-wrap case is excluded; Gate 4 directly checks the corrected
+CMOS behavior instead. The Klaus harness is built with `make gate3_klaus_compile`; the ROM
 runner is shared with `mos_6502/sw/run_klaus.py`. Allow at least 130 million core
 cycles for the exhaustive functional ROM on this multi-cycle implementation.
 
