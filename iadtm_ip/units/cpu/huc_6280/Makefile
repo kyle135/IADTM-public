@@ -27,7 +27,7 @@ VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
 MOS_HDL  := ../mos_6502/hdl
 
 help:
-	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10"
+	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12"
 	@echo "         gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
 
 gate1:
@@ -44,7 +44,8 @@ gate2:
 gate3_check:
 	iverilog -g2012 -s huc6280 -o /tmp/huc6280_gate3.vvp \
 		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hdl/huc_6280_mmu.sv hdl/huc6280.sv
+		hdl/huc_6280_mmu.sv hdl/huc_6280_timer.sv hdl/huc_6280_psg.sv \
+		hdl/huc_6280_gpio.sv hdl/huc6280.sv
 
 gate3_smoke:
 	iverilog -g2012 -s huc6280_baseline_tb -o /tmp/huc6280_baseline_tb.vvp \
@@ -134,7 +135,34 @@ gate10_sta: gate10_synth
 
 gate10: gate10_lint gate10_sta
 
-gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10
+gate11_timer:
+	iverilog -g2012 -s huc_6280_timer_tb -o /tmp/huc6280_timer_tb.out \
+		hdl/huc_6280_timer.sv hvl/huc_6280_timer_tb.sv
+	vvp /tmp/huc6280_timer_tb.out
+
+gate11_peripherals:
+	iverilog -g2012 -s huc_6280_peripherals_tb -o /tmp/huc6280_peripherals_tb.out \
+		hdl/huc_6280_gpio.sv hdl/huc_6280_psg.sv \
+		hvl/huc_6280_peripherals_tb.sv
+	vvp /tmp/huc6280_peripherals_tb.out
+
+gate11_integration:
+	iverilog -g2012 -s huc_6280_gate11_tb -o /tmp/huc6280_gate11_tb.out \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hdl/huc_6280_mmu.sv hdl/huc_6280_timer.sv hdl/huc_6280_psg.sv \
+		hdl/huc_6280_gpio.sv hvl/huc_6280_gate11_tb.sv
+	vvp /tmp/huc6280_gate11_tb.out
+
+gate11: gate11_timer gate11_peripherals gate11_integration
+
+gate12:
+	iverilog -g2012 -s huc_6280_gate12_tb -o /tmp/huc6280_gate12_tb.out \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hdl/huc_6280_mmu.sv hdl/huc_6280_timer.sv hdl/huc_6280_psg.sv \
+		hdl/huc_6280_gpio.sv hdl/huc6280.sv hvl/huc_6280_gate12_tb.sv
+	vvp /tmp/huc6280_gate12_tb.out
+
+gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12
 
 clean:
 	-rm -f *.vvp
@@ -142,7 +170,8 @@ clean:
 	-rm -f $(TOP_NAME)_sta_netlist.v $(TOP_NAME)_gate10_sta.log
 	-rm -f $(TOP_NAME)_gate10_sta.tcl .history_sta .orfs.synth.timestamp
 
-.PHONY: help clean gates gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 \
+.PHONY: help clean gates gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12 \
 	gate3_check gate3_smoke gate3_regression_compile gate3_regression \
 	gate3_klaus_compile gate7_mmu gate7_integration gate9_functional \
-	gate10_lint gate10_synth gate10_sta
+	gate10_lint gate10_synth gate10_sta gate11_timer gate11_peripherals \
+	gate11_integration

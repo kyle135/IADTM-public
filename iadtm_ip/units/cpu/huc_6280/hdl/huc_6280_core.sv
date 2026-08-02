@@ -16,7 +16,8 @@ module huc_6280_core (
     output logic       o_hsm,
     output logic       o_mpr_write,
     output logic [7:0] o_mpr_mask,
-    output logic [7:0] o_mpr_wdata
+    output logic [7:0]  o_mpr_wdata,
+    output logic        o_tiq_ack
 );
     typedef enum logic [5:0] {
         S_RESET_LO,
@@ -124,6 +125,8 @@ module huc_6280_core (
     logic        w_internal_irq_write;
     logic [15:0] w_jsr_return_addr;
     logic [15:0] w_brk_return_addr;
+
+    assign o_tiq_ack = w_internal_irq_write && (w_effective_addr == 16'h1403);
 
     localparam logic [3:0] AM_NONE = 4'd0;
     localparam logic [3:0] AM_IMM  = 4'd1;

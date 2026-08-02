@@ -22,7 +22,8 @@ module huc6280
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter integer A = 21,                   // Physical address bus width in bits
-    parameter integer D = 8                     // Data bus width in bits
+    parameter integer D = 8,                    // Data bus width in bits
+    parameter integer TIMER_PRESCALE_CYCLES = 3072
 )  (//------------------------------------------//---------------------------------------
     // Global signals                           // Descriptions
     //------------------------------------------//---------------------------------------
@@ -76,36 +77,47 @@ module huc6280
     logic [7:0]   w_mpr_mask;                   // TAM/TMA register-select mask
     logic [7:0]   w_mpr_wdata;                  // TAM accumulator value
     logic [7:0]   w_mpr_rdata;                  // TMA selected register value
-    logic         w_unused;                     // Sink for deferred peripheral inputs
+    logic         w_psg_cs;                     // PSG physical-address window select
+    logic         w_timer_cs;                   // Timer physical-address window select
+    logic         w_gpio_cs;                    // GPIO physical-address window select
+    logic         w_internal_cs;                // Any integrated peripheral selected
+    logic [7:0]   w_psg_rdata;                  // PSG CPU read value
+    logic [7:0]   w_timer_rdata;                // Timer counter read value
+    logic [7:0]   w_gpio_rdata;                 // Parallel-input read value
+    logic [9:0]   w_psg_audio;                  // Internal PSG digital mix
+    logic         w_timer_tiq_n;                // Active-low timer interrupt request
+    logic         w_timer_irq_ack;              // Timer IRQ acknowledge strobe
+    logic         w_external_write;             // External-bus write enable
+    logic         w_unused;                     // Sink for deferred interface signals
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign o_clk_n   = ~i_clk;                  // Inverted system-clock output
     assign o_adr     = w_physical_adr;
-    assign w_cpu_rdata = t_dat;
-    assign o_rd_n    =  w_cpu_write;
-    assign o_wr_n    = ~w_cpu_write;
-    assign o_gpo     = '0;                      // I/O port output idle
+    assign w_psg_cs = (w_physical_adr[20:10] == 11'h7FA);
+    assign w_timer_cs = (w_physical_adr[20:10] == 11'h7FB);
+    assign w_gpio_cs = (w_physical_adr[20:10] == 11'h7FC);
+    assign w_internal_cs = w_psg_cs || w_timer_cs || w_gpio_cs;
+    assign w_cpu_rdata = w_psg_cs ? w_psg_rdata :
+                            w_timer_cs ? w_timer_rdata :
+                            w_gpio_cs ? w_gpio_rdata : t_dat;
+    assign w_external_write = w_cpu_write && !w_internal_cs;
+    assign o_rd_n    = w_cpu_write || w_internal_cs;
+    assign o_wr_n    = ~w_external_write;
     assign o_hsm     = w_cpu_hsm;
     assign o_sync    = w_cpu_sync;
 
     // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
     // removed as the datapath consumes each signal).
-    assign w_unused  = &{1'b0, i_eat, i_gpi};
+    assign w_unused  = &{1'b0, i_eat, w_psg_audio};
 
     genvar data_bit;
     generate
         for (data_bit = 0; data_bit < D; data_bit = data_bit + 1) begin : DATA_BUS_DRIVERS
-            bufif1 u_write_driver(t_dat[data_bit], w_cpu_wdata[data_bit], w_cpu_write);
+            bufif1 u_write_driver(t_dat[data_bit], w_cpu_wdata[data_bit], w_external_write);
         end
     endgenerate
-
-    //-----------------------------------------------------------------------------------
-    // Sequential logic
-    //-----------------------------------------------------------------------------------
-    // TODO: timer/PSG state implemented as always_ff-based sub-modules, with a
-    //       synchronous active-low reset per CODING_STANDARDS.md sections 6 and 11.
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -132,7 +144,7 @@ module huc6280
         .i_irq1_n           ( i_irq1_n               ),
         .i_irq2_n           ( i_irq2_n               ),
         .i_nmi_n            ( i_nmi_n                ),
-        .i_tiq_n            ( 1'b1                   ),
+        .i_tiq_n            ( w_timer_tiq_n          ),
         .i_mpr_rdata        ( w_mpr_rdata            ),
         .o_addr             ( w_cpu_adr              ),
         .o_data             ( w_cpu_wdata            ),
@@ -141,7 +153,44 @@ module huc6280
         .o_hsm              ( w_cpu_hsm              ),
         .o_mpr_write        ( w_mpr_write            ),
         .o_mpr_mask         ( w_mpr_mask             ),
-        .o_mpr_wdata        ( w_mpr_wdata            )
+        .o_mpr_wdata        ( w_mpr_wdata            ),
+        .o_tiq_ack          ( w_timer_irq_ack        )
+    );
+
+    huc_6280_timer #(
+        .PRESCALE_CYCLES    ( TIMER_PRESCALE_CYCLES  )
+    ) u_timer (
+        .i_clk              ( i_clk                  ),
+        .i_rstn             ( i_rstn                 ),
+        .i_cs               ( w_timer_cs             ),
+        .i_write            ( w_cpu_write            ),
+        .i_addr             ( w_physical_adr[0]      ),
+        .i_wdata            ( w_cpu_wdata            ),
+        .i_irq_ack          ( w_timer_irq_ack        ),
+        .o_rdata            ( w_timer_rdata          ),
+        .o_tiq_n            ( w_timer_tiq_n          )
+    );
+
+    huc_6280_psg u_psg (
+        .i_clk              ( i_clk                  ),
+        .i_rstn             ( i_rstn                 ),
+        .i_cs               ( w_psg_cs               ),
+        .i_write            ( w_cpu_write            ),
+        .i_addr             ( w_physical_adr[3:0]    ),
+        .i_wdata            ( w_cpu_wdata            ),
+        .o_rdata            ( w_psg_rdata            ),
+        .o_audio            ( w_psg_audio            )
+    );
+
+    huc_6280_gpio u_gpio (
+        .i_clk              ( i_clk                  ),
+        .i_rstn             ( i_rstn                 ),
+        .i_cs               ( w_gpio_cs              ),
+        .i_write            ( w_cpu_write            ),
+        .i_wdata            ( w_cpu_wdata            ),
+        .i_gpi              ( i_gpi                  ),
+        .o_rdata            ( w_gpio_rdata           ),
+        .o_gpo              ( o_gpo                  )
     );
 
 endmodule : huc6280

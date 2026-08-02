@@ -29,11 +29,12 @@ transfer instructions, and a software-selectable CPU speed (1.79 MHz low /
 
 The HuC6280 path now owns its architectural state, decode metadata, classic
 6502 execution engine, CMOS extensions, HuC6280 miscellaneous operations,
-block transfers, memory management, and interrupt control. Gates 0-10 are
+block transfers, memory management, and interrupt control. Gates 0-12 are
 complete: one aggregate target passes all 73 applicable classic directed tests,
 the Gate 4-8 directed suites, a HuC6280 functional ROM boot-to-pass run, and
-mapped synthesis/timing closure. The NMOS indirect-JMP wrap case is replaced by
-a directed CMOS-correct expectation.
+mapped synthesis/timing closure. Gates 11-12 add the integrated timer, PSG and
+parallel I/O blocks plus a wrapper-level PC Engine-style system smoke ROM. The
+NMOS indirect-JMP wrap case is replaced by a directed CMOS-correct expectation.
 
 ### Implemented and build-proven
 
@@ -47,6 +48,9 @@ a directed CMOS-correct expectation.
   vector/controller behavior.
 - `hdl/huc_6280_mmu.sv` — eight MPRs, logical-to-physical translation, and
   work-RAM/VDC/VCE chip-select decode.
+- `hdl/huc_6280_timer.sv`, `hdl/huc_6280_psg.sv`, and
+  `hdl/huc_6280_gpio.sv` — integrated timer/TIQ, six-channel wavetable/DDA PSG,
+  and parallel I/O port.
 - `hvl/` and `sw/` — register, decode, smoke, 73-case classic regression,
   extension-gate suites, Klaus harness, and HuC functional-ROM flow.
 - `inc/` — synthesis filelist plus the 7.16 MHz timing constraint and OpenSTA
@@ -54,9 +58,9 @@ a directed CMOS-correct expectation.
 
 ### Still missing
 
-- The integrated peripherals (interval timer, 6-channel PSG, parallel I/O
-  port). The core interrupt controller is present, while the wrapper's timer
-  input remains inactive pending timer integration.
+- Board-specific PC Engine video, cartridge, controller, and audio-output
+  integration. Gate 12 provides the executable system-map entry point for that
+  future board-level ladder.
 
 ## Design Work Spec
 
@@ -74,7 +78,7 @@ order they should be tackled.
 | Interrupts / bus fidelity | None. | HuC6280 vector table (`$FFF6`-`$FFFF`), TIQ/IRQ1/IRQ2/NMI priority, interrupt-controller registers, `SYNC`/`RDY` behaviour. | Interrupt-entry/exit directed tests per source; SYNC asserts only on opcode fetch; RDY stalls the core. |
 | Verification | None. | Directed regression harness patterned on `mos_6502/sw/` plus a HuC6280 functional ROM flow. | Regression suite green in a CI-style `make` target; functional ROM reaches its pass PC. |
 | Synthesis | Verilator lint, OSU018 mapped synthesis, and pre-layout OpenSTA closure at 7.16 MHz. | Retarget the flow when a production PDK is selected. | Zero lint warnings; mapped netlist meets timing at the 7.16 MHz high-speed CPU clock. |
-| Integrated peripherals | None. | Interval timer (`$0C00`-`$0C01`), 6-channel PSG (`$0800`-`$0809`), parallel I/O (`$1000`). | Register-level directed tests pass against documented behaviour; timer generates TIQ at the programmed period. |
+| Integrated peripherals | Timer/TIQ, 6-channel wavetable/DDA PSG, and parallel I/O are integrated through the physical bank-`$FF` windows. | Add board-specific analog/audio output and controller wiring. | Register-level and instruction-level translated-access tests pass; timer generates and acknowledges TIQ. |
 
 ### Staged Design Gates
 
@@ -134,9 +138,20 @@ order they should be tackled.
 
 - Gate 10: zero-warning Verilator lint, a synthesis filelist, OSU018 mapped
   synthesis, and pre-layout OpenSTA closure at 7.16 MHz. The mapped result is
-  6,976 cells, including 265 flip-flops, with 212,654 um2 cell area. At a
-  139.665 ns clock period, worst setup slack is 123.7122 ns and TNS is zero.
+  7,380 cells, including 302 flip-flops, with 225,837 um2 cell area. At a
+  139.665 ns clock period, worst setup slack is 123.6213 ns and TNS is zero.
   **Complete.**
+
+- Gate 11: the 7-bit `/3072` interval timer, six-channel PSG register/wavetable
+  engine, and parallel I/O port are integrated through translated physical
+  decode. Unit and instruction-level tests cover timer reload/start/borrow,
+  TIQ acknowledge, PSG channel isolation/DDA mixing, and GPIO reset/read/write.
+  **Complete.**
+
+- Gate 12: a sparse HuCard smoke ROM boots through the external `huc6280`
+  wrapper, maps bank `$F8` work RAM and bank `$FF` peripherals, services TIQ,
+  and reaches a stable pass PC. The harness checks reset-vector reads, PC
+  progress, physical bus writes, and memory/GPIO side effects. **Complete.**
 
 ### Roadmap Ladder
 
@@ -247,15 +262,18 @@ HuC6280 functional ROM, lint, mapped synthesis, and pre-layout timing.
 | File / Target | Purpose |
 |---|---|
 | `hvl/huc_6280_*_tb.sv` | Register, decode, extension, MMU, interrupt, and functional-ROM testbenches. |
-| `sw/` | Directed ROM generation and HuC6280 functional-ROM artifacts. |
-| `make gates` | Aggregate Gates 1-10 behavioral and synthesis-closure regression. |
+| `sw/` | Directed ROM generation, functional ROM, and system smoke-ROM artifacts. |
+| `make gates` | Aggregate Gates 1-12 behavioral and synthesis-closure regression. |
 | `make gate10` | Zero-warning lint, OSU018 mapped synthesis, and 7.16 MHz OpenSTA timing. |
+| `make gate11` | Timer, PSG/GPIO, and instruction-level peripheral/TIQ integration tests. |
+| `make gate12` | Wrapper-level PC Engine-style ROM, work-RAM, and physical-bus bring-up. |
 
 ### 8.2 Test Cases / Workloads
 
 The aggregate covers 73 applicable classic-6502 directed cases, Gates 4-8
 extension suites, all 2,048 MPR page/bank mappings, interrupt and bus checks,
-and the HuC6280 functional ROM. The inherited NMOS-only `JMP ($xxFF)` page-wrap
+the HuC6280 functional ROM, integrated peripherals, and the system smoke ROM.
+The inherited NMOS-only `JMP ($xxFF)` page-wrap
 case is excluded; Gate 4 directly checks the corrected CMOS behavior instead.
 The shared regression writer selects the HuC reset and BRK vectors without
 changing its MOS defaults.
@@ -313,8 +331,10 @@ directory:
 
 ```bash
 cd iadtm_ip/units/cpu/huc_6280
-make gates          # Gates 1-10
+make gates          # Gates 1-12
 make gate10         # Lint, mapped synthesis, and timing only
+make gate11         # Integrated peripheral and TIQ tests
+make gate12         # System-map smoke ROM
 make gate10_lint    # Verilator lint only
 make gate10_synth   # Mapped synthesis only
 make gate10_sta     # Mapped synthesis plus OpenSTA
@@ -322,8 +342,8 @@ make clean
 ```
 
 Gate 10 uses OSU018 pre-layout estimates rather than placed-and-routed signoff.
-The latest result is 6,976 cells, 265 flip-flops, 212,654 um2 cell area,
-123.7122 ns worst setup slack at a 139.665 ns period, and zero TNS.
+The latest result is 7,380 cells, 302 flip-flops, 225,837 um2 cell area,
+123.6213 ns worst setup slack at a 139.665 ns period, and zero TNS.
 
 ## Revision History
 
@@ -335,3 +355,5 @@ The latest result is 6,976 cells, 265 flip-flops, 212,654 um2 cell area,
 | 2026-08-02 | `30f7abf8` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |
 | 2026-08-02 | `e50bb247` | Gate 7 | Added eight MPRs, `TAM`/`TMA`, 21-bit physical translation, chip-select decode, and exhaustive mapping/integration coverage. |
 | 2026-08-02 | `56848feb` | Gate 10 | Added lint, mapped synthesis, and 7.16 MHz timing closure. |
+| 2026-08-02 | `_pending_` | Gate 11 | Added the interval timer, PSG, GPIO, translated wrapper decode, and unit/instruction-level peripheral coverage. |
+| 2026-08-02 | `_pending_` | Gate 12 | Added wrapper-level PC Engine-style ROM/work-RAM bring-up with reset-vector, PC-progress, and bus-side-effect checks. |
