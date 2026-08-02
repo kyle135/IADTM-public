@@ -1,5 +1,4 @@
-
-
+/*
 2.1 Register Set
 The HuC6280 has a total of ten 8-bit registers:
 1 Accumulator (general-purpose) (ACC)
@@ -104,3 +103,57 @@ adjustment.
 (5) Break Command (B)
 The Break Command (B) is a status which is valid only when an interrupt occurs by IRQ2
 or a BRK instruction is executed.
+*/
+
+`default_nettype none
+module huc_6280_regs
+#(
+	parameter integer A = 16,
+	parameter integer D = 8
+) (
+	input  wire          i_clk,
+	input  wire          i_rstn,
+	input  wire          i_we_a,
+	input  wire          i_we_x,
+	input  wire          i_we_y,
+	input  wire          i_we_s,
+	input  wire          i_we_p,
+	input  wire          i_pc_load,
+	input  wire          i_pc_inc,
+	input  wire  [D-1:0] i_a,
+	input  wire  [D-1:0] i_x,
+	input  wire  [D-1:0] i_y,
+	input  wire  [D-1:0] i_s,
+	input  wire  [D-1:0] i_p,
+	input  wire  [A-1:0] i_pc,
+	output logic [D-1:0] o_a,
+	output logic [D-1:0] o_x,
+	output logic [D-1:0] o_y,
+	output logic [D-1:0] o_s,
+	output logic [D-1:0] o_p,
+	output logic [A-1:0] o_pc
+);
+
+	always_ff @(posedge i_clk) begin : ARCHITECTURAL_STATE
+		if (!i_rstn) begin
+			o_a  <= '0;
+			o_x  <= '0;
+			o_y  <= '0;
+			o_s  <= 8'hFD;
+			o_p  <= 8'h04;
+			o_pc <= '0;
+		end
+		else begin
+			if (i_we_a) o_a <= i_a;
+			if (i_we_x) o_x <= i_x;
+			if (i_we_y) o_y <= i_y;
+			if (i_we_s) o_s <= i_s;
+			if (i_we_p) o_p <= i_p;
+
+			if      (i_pc_load) o_pc <= i_pc;
+			else if (i_pc_inc)  o_pc <= o_pc + A'(1);
+		end
+	end : ARCHITECTURAL_STATE
+
+endmodule : huc_6280_regs
+`default_nettype wire

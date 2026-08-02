@@ -1,9 +1,51 @@
 SHELL := /bin/bash
 
+MOS_HDL  := ../mos_6502/hdl
+
 help:
-	@echo "huc6280 is a placeholder unit; no build targets are defined yet."
+	@echo "Targets: gate1 gate2 gate3 gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
+
+gate1:
+	iverilog -g2012 -s huc_6280_regs_tb -o /tmp/huc_6280_regs_tb.vvp \
+		hdl/huc_6280_regs.sv hvl/huc_6280_regs_tb.sv
+	vvp /tmp/huc_6280_regs_tb.vvp
+
+gate2:
+	iverilog -g2012 -s huc_6280_decode_tb -o /tmp/huc_6280_decode_tb.vvp \
+		$(MOS_HDL)/mos_6502_decoder.sv hdl/huc_6280_decoder.sv \
+		hvl/huc_6280_decode_tb.sv
+	vvp /tmp/huc_6280_decode_tb.vvp
+
+gate3_check:
+	iverilog -g2012 -s huc6280 -o /tmp/huc6280_gate3.vvp \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hdl/huc6280.sv
+
+gate3_smoke:
+	iverilog -g2012 -s huc6280_baseline_tb -o /tmp/huc6280_baseline_tb.vvp \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hvl/huc6280_baseline_tb.sv
+	vvp /tmp/huc6280_baseline_tb.vvp
+
+gate3_regression_compile:
+	iverilog -g2012 -s huc_6280_regression_tb -o /tmp/huc6280_regression_tb.out \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hvl/huc_6280_regression_tb.sv
+
+gate3_regression: gate3_regression_compile
+	python3 ../mos_6502/sw/run_regression.py --no-compile \
+		--sim-bin /tmp/huc6280_regression_tb.out
+
+gate3: gate3_check gate3_smoke gate3_regression
+
+gate3_klaus_compile:
+	iverilog -g2012 -s huc_6280_klaus_tb -o /tmp/huc6280_klaus_tb.out \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hvl/huc_6280_klaus_tb.sv
+
+gates: gate1 gate2 gate3
 
 clean:
-	@true
+	-rm -f *.vvp
 
-.PHONY: help clean
+.PHONY: help gate1 gate2 gate3 gate3_check gate3_smoke gate3_regression_compile gate3_regression gate3_klaus_compile gates clean

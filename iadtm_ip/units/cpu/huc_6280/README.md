@@ -27,28 +27,30 @@ transfer instructions, and a software-selectable CPU speed (1.79 MHz low /
 
 ## Current State
 
-The HuC6280 path is at the very start of its ladder: the top-level external
-interface exists as a lint-clean skeleton; no datapath sub-modules are
-implemented yet.
+The HuC6280 path now owns its architectural state, decode metadata, and classic
+6502 execution engine. Gates 0-3 are complete: the baseline passes the 74-case
+directed regression and the Klaus functional ROM.
 
 ### Implemented and build-proven
 
-- `hdl/huc6280.sv` — top-level with the full external interface (21-bit physical
-  address bus, 8-bit bidirectional data bus, `/RD` / `/WR` strobes, `/CER` /
-  `/CE7` / `/CEK` chip enables, parallel I/O port, `/IRQ1` / `/IRQ2` / `/NMI`
-  interrupts, `RDY`, `SYNC`, `HSM`, and the `/EAT` test pins), outputs held in
-  the correct post-reset idle state (low-speed mode, chip selects deasserted,
-  data bus released). Lints clean under `verilator -Wall`.
+- `hdl/huc6280.sv` — stable external interface integrated with the owned
+  baseline core; the 16-bit logical bus is zero-extended pending the MPR/MMU
+  gate.
+- `hdl/huc_6280_regs.sv` — A/X/Y/S/P (including `T`) and PC architectural state.
+- `hdl/huc_6280_inst.sv` and `hdl/huc_6280_decoder.sv` — synchronous instruction
+  capture and deterministic classic/CMOS/HuC opcode metadata.
+- `hdl/huc_6280_core.sv` — owned classic-6502 datapath and Moore execution FSM.
+- `hvl/` — register, decode, smoke, 74-case regression, and Klaus functional-ROM
+  harnesses.
 
 ### Still missing
 
-- All architectural state, fetch/decode, control FSM, ALU, and bus sequencing.
 - All 65C02 CMOS extensions and the HuC6280-only instructions (block transfers,
   `T`-flag memory mode, `CSH`/`CSL` speed control, `TAM`/`TMA`).
 - The memory management unit (eight MPRs, logical-to-physical translation, and
   chip-select decode) and the integrated peripherals (interval timer, 6-channel
   PSG, parallel I/O port, interrupt controller).
-- Verification harness, regression suite, and synthesis results.
+- HuC6280-specific functional ROM coverage and synthesis results.
 
 ## Design Work Spec
 
@@ -88,6 +90,16 @@ order they should be tackled.
 
 - Gate 0: external interface and top-level skeleton (`hdl/huc6280.sv`,
   lint-clean under `verilator -Wall`, outputs in post-reset idle state).
+  **Complete.**
+- Gate 1: architectural state (`hdl/huc_6280_regs.sv`) with directed reset,
+  write/hold, PC, and status `T`-flag round-trip checks. **Complete.**
+- Gate 2: instruction register plus deterministic 256-opcode decode front end,
+  including CMOS and HuC6280 extension metadata checked against the hardware
+  manual matrix. **Complete.**
+
+- Gate 3: HuC6280-owned classic-6502 FSM and datapath, with no MOS execution-core
+  dependency. The smoke test, all 74 directed tests, and the Klaus functional
+  ROM pass; Klaus reached the `$3469` pass loop after 127,283,467 core cycles.
   **Complete.**
 
 ### Roadmap Ladder
@@ -190,8 +202,11 @@ the entry point for a future PC Engine board-level ladder.
 
 ## Verification
 
-No HVL testbench directory is present yet; the verification baseline lands at
-Gate 9. See [`NO_HVL.md`](NO_HVL.md).
+Run `make gates` for Gates 1 and 2 plus the Gate 3 compile and smoke checks.
+The target also runs `make gate3_regression`, the 74-case directed classic-6502
+suite. The Klaus harness is built with `make gate3_klaus_compile`; the ROM
+runner is shared with `mos_6502/sw/run_klaus.py`. Allow at least 130 million core
+cycles for the exhaustive functional ROM on this multi-cycle implementation.
 
 ## Revision History
 

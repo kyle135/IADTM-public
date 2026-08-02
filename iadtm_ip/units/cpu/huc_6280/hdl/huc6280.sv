@@ -65,30 +65,38 @@ module huc6280
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic w_unused;                             // Sink for not-yet-consumed inputs (skeleton)
+    logic [15:0] w_cpu_adr;                     // Gate-3 logical CPU address
+    logic [D-1:0] w_cpu_rdata;                  // CPU read data
+    logic [D-1:0] w_cpu_wdata;                  // CPU write data
+    logic         w_cpu_write;                  // High during CPU write cycles
+    logic         w_cpu_sync;                   // Baseline opcode-fetch indicator
+    logic         w_unused;                     // Sink for deferred peripheral inputs
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    // TODO: replace these skeleton tie-offs once the 65C02 core, MMU, and integrated
-    //       peripherals drive the external bus. The values below hold the interface in
-    //       its safe post-reset idle state (low-speed mode, chip selects deasserted).
     assign o_clk_n   = ~i_clk;                  // Inverted system-clock output
-    assign o_adr     = '0;                      // Address bus idle
-    assign t_dat     = {D{1'bz}};               // Data bus released (CPU not driving)
-    assign o_rd_n    = 1'b1;                    // Read strobe deasserted
-    assign o_wr_n    = 1'b1;                    // Write strobe deasserted
+    assign o_adr     = {{(A-16){1'b0}}, w_cpu_adr};
+    assign w_cpu_rdata = t_dat;
+    assign o_rd_n    =  w_cpu_write;
+    assign o_wr_n    = ~w_cpu_write;
     assign o_cer_n   = 1'b1;                    // Work-RAM chip enable deasserted
     assign o_ce7_n   = 1'b1;                    // VDC chip enable deasserted
     assign o_cek_n   = 1'b1;                    // VCE chip enable deasserted
     assign o_gpo     = '0;                      // I/O port output idle
     assign o_hsm     = 1'b0;                    // Low-speed (1.79 MHz) after reset
-    assign o_sync    = 1'b0;                    // Not in an opcode fetch
+    assign o_sync    = w_cpu_sync;
 
     // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
     // removed as the datapath consumes each signal).
-    assign w_unused  = &{1'b0, i_rstn, i_rdy, i_irq1_n, i_irq2_n, i_nmi_n,
-                         i_eat, i_gpi, t_dat};
+    assign w_unused  = &{1'b0, i_irq2_n, i_eat, i_gpi};
+
+    genvar data_bit;
+    generate
+        for (data_bit = 0; data_bit < D; data_bit = data_bit + 1) begin : DATA_BUS_DRIVERS
+            bufif1 u_write_driver(t_dat[data_bit], w_cpu_wdata[data_bit], w_cpu_write);
+        end
+    endgenerate
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -100,11 +108,16 @@ module huc6280
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    // TODO: instantiate the 65C02-derived core datapath (fetch/decode, ALU, register
-    //       file, address generator, bus interface), the memory management unit
-    //       (logical-to-physical MPR translation and chip-select decode), and the
-    //       integrated peripherals (interval timer, 6-channel PSG, parallel I/O port)
-    //       as they are implemented.
+    huc_6280_core u_baseline_core (
+        .i_clk              ( i_clk                  ),
+        .i_rstn             ( i_rstn                 ),
+        .i_rdy              ( i_rdy                  ),
+        .i_data             ( w_cpu_rdata            ),
+        .o_addr             ( w_cpu_adr              ),
+        .o_data             ( w_cpu_wdata            ),
+        .o_write            ( w_cpu_write            ),
+        .o_sync             ( w_cpu_sync             )
+    );
 
 endmodule : huc6280
 `default_nettype wire
