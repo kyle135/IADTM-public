@@ -29,10 +29,11 @@ transfer instructions, and a software-selectable CPU speed (1.79 MHz low /
 
 The HuC6280 path now owns its architectural state, decode metadata, classic
 6502 execution engine, CMOS extensions, HuC6280 miscellaneous operations,
-block transfers, memory management, and interrupt control. Gates 0-9 are
+block transfers, memory management, and interrupt control. Gates 0-10 are
 complete: one aggregate target passes all 73 applicable classic directed tests,
-the Gate 4-8 directed suites, and a HuC6280 functional ROM boot-to-pass run. The
-NMOS indirect-JMP wrap case is replaced by a directed CMOS-correct expectation.
+the Gate 4-8 directed suites, a HuC6280 functional ROM boot-to-pass run, and
+mapped synthesis/timing closure. The NMOS indirect-JMP wrap case is replaced by
+a directed CMOS-correct expectation.
 
 ### Implemented and build-proven
 
@@ -48,13 +49,14 @@ NMOS indirect-JMP wrap case is replaced by a directed CMOS-correct expectation.
   work-RAM/VDC/VCE chip-select decode.
 - `hvl/` and `sw/` — register, decode, smoke, 73-case classic regression,
   extension-gate suites, Klaus harness, and HuC functional-ROM flow.
+- `inc/` — synthesis filelist plus the 7.16 MHz timing constraint and OpenSTA
+  reporting flow.
 
 ### Still missing
 
 - The integrated peripherals (interval timer, 6-channel PSG, parallel I/O
   port). The core interrupt controller is present, while the wrapper's timer
   input remains inactive pending timer integration.
-- Synthesis results.
 
 ## Design Work Spec
 
@@ -71,7 +73,7 @@ order they should be tackled.
 | Memory management | None. | Eight MPRs, logical-to-physical translation, and `/CER` / `/CE7` / `/CEK` decode from the physical bank. | Directed tests map each 8 KB page through every MPR value; chip-enable decode matches the documented physical map. |
 | Interrupts / bus fidelity | None. | HuC6280 vector table (`$FFF6`-`$FFFF`), TIQ/IRQ1/IRQ2/NMI priority, interrupt-controller registers, `SYNC`/`RDY` behaviour. | Interrupt-entry/exit directed tests per source; SYNC asserts only on opcode fetch; RDY stalls the core. |
 | Verification | None. | Directed regression harness patterned on `mos_6502/sw/` plus a HuC6280 functional ROM flow. | Regression suite green in a CI-style `make` target; functional ROM reaches its pass PC. |
-| Synthesis | None. | Lint + synthesis flow matching the repo standard (Verilator lint, then mapped synthesis). | Zero lint warnings; mapped netlist meets timing at the 7.16 MHz high-speed CPU clock. |
+| Synthesis | Verilator lint, OSU018 mapped synthesis, and pre-layout OpenSTA closure at 7.16 MHz. | Retarget the flow when a production PDK is selected. | Zero lint warnings; mapped netlist meets timing at the 7.16 MHz high-speed CPU clock. |
 | Integrated peripherals | None. | Interval timer (`$0C00`-`$0C01`), 6-channel PSG (`$0800`-`$0809`), parallel I/O (`$1000`). | Register-level directed tests pass against documented behaviour; timer generates TIQ at the programmed period. |
 
 ### Staged Design Gates
@@ -128,6 +130,12 @@ order they should be tackled.
 
 - Gate 9: architecture-selectable shared regression ROM generation, a HuC6280
   functional ROM, and one aggregate target covering every completed gate.
+  **Complete.**
+
+- Gate 10: zero-warning Verilator lint, a synthesis filelist, OSU018 mapped
+  synthesis, and pre-layout OpenSTA closure at 7.16 MHz. The mapped result is
+  6,976 cells, including 265 flip-flops, with 212,654 um2 cell area. At a
+  139.665 ns clock period, worst setup slack is 123.7122 ns and TNS is zero.
   **Complete.**
 
 ### Roadmap Ladder
@@ -230,13 +238,15 @@ the entry point for a future PC Engine board-level ladder.
 
 ## Verification
 
-Run `make gates` for Gates 1-9, including the 73 applicable directed
+Run `make gates` for Gates 1-10, including the 73 applicable directed
 classic-6502 cases, extension suites, exhaustive MPR mapping, interrupt/bus
-checks, and the HuC6280 functional ROM. The inherited NMOS-only `JMP ($xxFF)`
-page-wrap case is excluded; Gate 4 directly checks the corrected CMOS behavior
-instead. The shared regression writer selects the HuC reset and BRK vectors
-without changing
-its MOS defaults. The Klaus harness remains available through
+checks, the HuC6280 functional ROM, zero-warning lint, mapped synthesis, and
+pre-layout timing. Gate 10 uses the installed OSU018 standard-cell library; its
+figures are synthesis estimates rather than placed-and-routed signoff. The
+inherited NMOS-only `JMP ($xxFF)` page-wrap case is excluded; Gate 4 directly
+checks the corrected CMOS behavior instead. The shared regression writer
+selects the HuC reset and BRK vectors without changing its MOS defaults. The
+Klaus harness remains available through
 `make gate3_klaus_compile`; its prior run reached the `$3469` pass loop after
 127,283,467 core cycles.
 
@@ -249,3 +259,4 @@ its MOS defaults. The Klaus harness remains available through
 | 2026-08-02 | `4114ebbc` | Gates 4-5 | Added CMOS and HuC6280 core extensions, directed Gate 4/5 suites, speed-mode output, and aggregate verification. |
 | 2026-08-02 | `30f7abf8` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |
 | 2026-08-02 | `e50bb247` | Gate 7 | Added eight MPRs, `TAM`/`TMA`, 21-bit physical translation, chip-select decode, and exhaustive mapping/integration coverage. |
+| 2026-08-02 | `_pending_` | Gate 10 | Added lint, mapped synthesis, and 7.16 MHz timing closure. |

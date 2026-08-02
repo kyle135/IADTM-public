@@ -1,9 +1,34 @@
 SHELL := /bin/bash
 
+CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
+
+IP_NAME       := cpu
+UNIT_NAME     := huc_6280
+TOP_NAME      := huc6280
+ORFS_TOP      := huc6280
+ORFS_FRONTEND := verilog
+ORFS_PLATFORM := osu018
+STA_CLOCK_PORT := i_clk
+
+include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
+include $(abspath $(MAKEFILE_DIRECTORY)/inc/huc_6280_filelist.mk)
+
+GATE10_LIBERTY ?= /usr/share/qflow/tech/osu018/osu018_stdcells.lib
+ORFS_LIBERTY   := $(GATE10_LIBERTY)
+STA_SDC        := $(abspath $(MAKEFILE_DIRECTORY)/inc/huc_6280_sta.sdc)
+
+TOPS              := $(sort $(HUC_6280_TOPS))
+VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
+VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
+VERILOG_HVL_FILES := $(call uniq,$(ALL_VERILOG_HVL_FILES))
+
 MOS_HDL  := ../mos_6502/hdl
 
 help:
-	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
+	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10"
+	@echo "         gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
 
 gate1:
 	iverilog -g2012 -s huc_6280_regs_tb -o /tmp/huc_6280_regs_tb.vvp \
@@ -91,9 +116,33 @@ gate9_functional:
 
 gate9: gate3_regression gate9_functional
 
-gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9
+gate10_lint:
+	$(VERILATOR) --lint-only --Wall --Wno-DECLFILENAME --Wno-UNOPTFLAT \
+		--Wno-UNUSEDSIGNAL --top-module $(TOP_NAME) \
+		$(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)
+
+gate10_synth: orfs_synth
+	$(YOSYS) -q -p "read_verilog $(TOP_NAME)_orfs_netlist.v; \
+		write_verilog -noattr -simple-lhs $(TOP_NAME)_sta_netlist.v"
+
+gate10_sta: gate10_synth
+	@set -o pipefail; \
+		GATE10_LIBERTY=$(GATE10_LIBERTY) $(OPENSTA) -exit inc/huc_6280_sta.tcl \
+		| tee $(TOP_NAME)_gate10_sta.log
+	@! grep -q '^Error:' $(TOP_NAME)_gate10_sta.log
+	@! grep -Eq 'worst slack[[:space:]]+-' $(TOP_NAME)_gate10_sta.log
+
+gate10: gate10_lint gate10_sta
+
+gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10
 
 clean:
 	-rm -f *.vvp
+	-rm -f $(TOP_NAME)_orfs_netlist.v $(TOP_NAME)_orfs.json $(TOP_NAME)_orfs_synth.log
+	-rm -f $(TOP_NAME)_sta_netlist.v $(TOP_NAME)_gate10_sta.log
+	-rm -f $(TOP_NAME)_gate10_sta.tcl .history_sta .orfs.synth.timestamp
 
-.PHONY: help gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate7_mmu gate7_integration gate8 gate9 gate9_functional gate3_check gate3_smoke gate3_regression_compile gate3_regression gate3_klaus_compile gates clean
+.PHONY: help clean gates gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 \
+	gate3_check gate3_smoke gate3_regression_compile gate3_regression \
+	gate3_klaus_compile gate7_mmu gate7_integration gate9_functional \
+	gate10_lint gate10_synth gate10_sta

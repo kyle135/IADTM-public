@@ -115,13 +115,15 @@ module huc_6280_core (
     logic [7:0]  w_rmw_result;
     logic [7:0]  w_t_result;
     logic [8:0]  w_t_adc;
-    logic [8:0]  w_binary_sum;
-    logic [8:0]  w_binary_diff;
-    logic [8:0]  w_t_binary_sum;
+    logic [7:0]  w_binary_sum;
+    logic [7:0]  w_binary_diff;
+    logic [7:0]  w_t_binary_sum;
     logic        w_interrupt_pending;
     logic [15:0] w_interrupt_vector;
-    logic [7:0]  w_store_data;
+    logic [2:0]  w_store_data;
     logic        w_internal_irq_write;
+    logic [15:0] w_jsr_return_addr;
+    logic [15:0] w_brk_return_addr;
 
     localparam logic [3:0] AM_NONE = 4'd0;
     localparam logic [3:0] AM_IMM  = 4'd1;
@@ -255,10 +257,12 @@ module huc_6280_core (
         integer high_digit;
         integer binary_sum;
         begin
-            binary_sum = lhs + rhs + carry_in;
+            binary_sum = {24'd0, lhs} + {24'd0, rhs} +
+                         (carry_in ? 32'd1 : 32'd0);
             if (decimal_mode) begin
-                low_digit = (lhs & 8'h0F) + (rhs & 8'h0F) + carry_in;
-                high_digit = (lhs >> 4) + (rhs >> 4);
+                low_digit = {28'd0, lhs[3:0]} + {28'd0, rhs[3:0]} +
+                            (carry_in ? 32'd1 : 32'd0);
+                high_digit = {28'd0, lhs[7:4]} + {28'd0, rhs[7:4]};
                 if (low_digit > 9) begin
                     low_digit = low_digit + 6;
                     high_digit = high_digit + 1;
@@ -279,10 +283,14 @@ module huc_6280_core (
         integer high_digit;
         integer binary_diff;
         begin
-            binary_diff = lhs - rhs - (carry_in ? 0 : 1);
+            binary_diff = $signed({24'd0, lhs}) - $signed({24'd0, rhs}) -
+                          (carry_in ? 32'sd0 : 32'sd1);
             if (decimal_mode) begin
-                low_digit = (lhs & 8'h0F) - (rhs & 8'h0F) - (carry_in ? 0 : 1);
-                high_digit = (lhs >> 4) - (rhs >> 4);
+                low_digit = $signed({28'd0, lhs[3:0]}) -
+                            $signed({28'd0, rhs[3:0]}) -
+                            (carry_in ? 32'sd0 : 32'sd1);
+                high_digit = $signed({28'd0, lhs[7:4]}) -
+                             $signed({28'd0, rhs[7:4]});
                 if (low_digit < 0) begin
                     low_digit = low_digit - 6;
                     high_digit = high_digit - 1;
@@ -328,17 +336,18 @@ module huc_6280_core (
             AM_ZP:   w_effective_addr = {8'h00, r_operand_lo};
             AM_ZPX:  w_effective_addr = {8'h00, r_operand_lo + w_x};
             AM_ZPY:  w_effective_addr = {8'h00, r_operand_lo + w_y};
-            AM_ABSX: w_effective_addr = {r_operand_hi, r_operand_lo} + w_x;
-            AM_ABSY: w_effective_addr = {r_operand_hi, r_operand_lo} + w_y;
+            AM_ABSX: w_effective_addr = {r_operand_hi, r_operand_lo} + {8'h00, w_x};
+            AM_ABSY: w_effective_addr = {r_operand_hi, r_operand_lo} + {8'h00, w_y};
             AM_IZX:  w_effective_addr = {r_pointer_hi, r_pointer_lo};
-            AM_IZY:  w_effective_addr = {r_pointer_hi, r_pointer_lo} + w_y;
+            AM_IZY:  w_effective_addr = {r_pointer_hi, r_pointer_lo} + {8'h00, w_y};
             default: begin end
         endcase
         if (is_tst(w_opcode)) begin
             if (w_opcode == 8'h83 || w_opcode == 8'hA3)
                 w_effective_addr = {8'h00, r_operand_hi + ((w_opcode == 8'hA3) ? w_x : 8'd0)};
             else
-                w_effective_addr = {r_pointer_lo, r_operand_hi} + ((w_opcode == 8'hB3) ? w_x : 8'd0);
+                w_effective_addr = {r_pointer_lo, r_operand_hi} +
+                                   ((w_opcode == 8'hB3) ? {8'h00, w_x} : 16'd0);
         end
         case (w_opcode)
             8'h06,8'h0E,8'h16,8'h1E: w_rmw_result = r_memory_data << 1;
@@ -359,15 +368,17 @@ module huc_6280_core (
             end
         endcase
         w_t_adc = adc_value(r_t_data, w_operand, w_p[0], w_p[3]);
-        w_binary_sum = {1'b0, w_a} + {1'b0, w_operand} + w_p[0];
-        w_binary_diff = {1'b0, w_a} - {1'b0, w_operand} - (w_p[0] ? 9'd0 : 9'd1);
-        w_t_binary_sum = {1'b0, r_t_data} + {1'b0, w_operand} + w_p[0];
+        w_binary_sum = w_a + w_operand + {7'd0, w_p[0]};
+        w_binary_diff = w_a - w_operand - (w_p[0] ? 8'd0 : 8'd1);
+        w_t_binary_sum = r_t_data + w_operand + {7'd0, w_p[0]};
         case (w_opcode)
-            8'h84,8'h8C,8'h94: w_store_data = w_y;
-            8'h86,8'h8E,8'h96: w_store_data = w_x;
-            8'h64,8'h74,8'h9C,8'h9E: w_store_data = 8'h00;
-            default: w_store_data = w_a;
+            8'h84,8'h8C,8'h94: w_store_data = w_y[2:0];
+            8'h86,8'h8E,8'h96: w_store_data = w_x[2:0];
+            8'h64,8'h74,8'h9C,8'h9E: w_store_data = 3'b000;
+            default: w_store_data = w_a[2:0];
         endcase
+        w_jsr_return_addr = w_pc - 16'd1;
+        w_brk_return_addr = w_pc + 16'd1;
         w_internal_irq_write = (r_state == S_EXECUTE) && is_store(w_opcode) &&
                                ((w_effective_addr == 16'h1402) ||
                                 (w_effective_addr == 16'h1403));
@@ -451,8 +462,14 @@ module huc_6280_core (
                 o_data  = r_rmw_result;
                 o_write = i_rdy;
             end
-            S_JUMP_PTR_LO: o_addr = {r_operand_hi, r_operand_lo} + ((w_opcode == 8'h7C) ? w_x : 8'd0);
-            S_JUMP_PTR_HI: o_addr = {r_operand_hi, r_operand_lo} + ((w_opcode == 8'h7C) ? w_x : 8'd0) + 16'd1;
+            S_JUMP_PTR_LO: begin
+                o_addr = {r_operand_hi, r_operand_lo} +
+                         ((w_opcode == 8'h7C) ? {8'h00, w_x} : 16'd0);
+            end
+            S_JUMP_PTR_HI: begin
+                o_addr = {r_operand_hi, r_operand_lo} +
+                         ((w_opcode == 8'h7C) ? {8'h00, w_x} : 16'd0) + 16'd1;
+            end
             S_STACK_PUSH: begin
                 o_addr  = {8'h01, w_s};
                 case (w_opcode)
@@ -494,8 +511,8 @@ module huc_6280_core (
             end
             S_JSR_PUSH_HI, S_JSR_PUSH_LO: begin
                 o_addr = {8'h01, w_s};
-                o_data = (r_state == S_JSR_PUSH_HI) ? (w_pc - 16'd1) >> 8
-                                                    : (w_pc - 16'd1);
+                o_data = (r_state == S_JSR_PUSH_HI) ? w_jsr_return_addr[15:8]
+                                                    : w_jsr_return_addr[7:0];
                 o_write = i_rdy;
                 w_s_next = w_s - 8'd1;
                 w_we_s = i_rdy;
@@ -513,8 +530,8 @@ module huc_6280_core (
             S_BRK_PUSH_HI, S_BRK_PUSH_LO, S_BRK_PUSH_P: begin
                 o_addr = {8'h01, w_s};
                 case (r_state)
-                    S_BRK_PUSH_HI: o_data = (w_pc + 16'd1) >> 8;
-                    S_BRK_PUSH_LO: o_data =  w_pc + 16'd1;
+                    S_BRK_PUSH_HI: o_data = w_brk_return_addr[15:8];
+                    S_BRK_PUSH_LO: o_data = w_brk_return_addr[7:0];
                     default:       o_data =  w_p | 8'h30;
                 endcase
                 o_write = i_rdy;
