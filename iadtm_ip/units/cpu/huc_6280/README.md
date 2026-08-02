@@ -355,5 +355,5 @@ The latest result is 7,380 cells, 302 flip-flops, 225,837 um2 cell area,
 | 2026-08-02 | `30f7abf8` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |
 | 2026-08-02 | `e50bb247` | Gate 7 | Added eight MPRs, `TAM`/`TMA`, 21-bit physical translation, chip-select decode, and exhaustive mapping/integration coverage. |
 | 2026-08-02 | `56848feb` | Gate 10 | Added lint, mapped synthesis, and 7.16 MHz timing closure. |
-| 2026-08-02 | `_pending_` | Gate 11 | Added the interval timer, PSG, GPIO, translated wrapper decode, and unit/instruction-level peripheral coverage. |
-| 2026-08-02 | `_pending_` | Gate 12 | Added wrapper-level PC Engine-style ROM/work-RAM bring-up with reset-vector, PC-progress, and bus-side-effect checks. |
+| 2026-08-02 | `87cd4299` | Gate 11 | Added the interval timer, PSG, GPIO, translated wrapper decode, and unit/instruction-level peripheral coverage. |
+| 2026-08-02 | `87cd4299` | Gate 12 | Added wrapper-level PC Engine-style ROM/work-RAM bring-up with reset-vector, PC-progress, and bus-side-effect checks. |
