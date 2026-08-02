@@ -3,7 +3,7 @@ SHELL := /bin/bash
 MOS_HDL  := ../mos_6502/hdl
 
 help:
-	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
+	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate8 gate9 gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
 
 gate1:
 	iverilog -g2012 -s huc_6280_regs_tb -o /tmp/huc_6280_regs_tb.vvp \
@@ -35,6 +35,8 @@ gate3_regression_compile:
 gate3_regression: gate3_regression_compile
 	python3 ../mos_6502/sw/run_regression.py --no-compile \
 		--sim-bin /tmp/huc6280_regression_tb.out \
+		--reset-vector 0xFFFE \
+		--brk-vector 0xFFF6 \
 		--exclude jmp_ind_page_wrap
 
 gate3: gate3_check gate3_smoke gate3_regression
@@ -56,9 +58,29 @@ gate5:
 		hvl/huc_6280_gate5_tb.sv
 	vvp /tmp/huc6280_gate5_tb.out
 
-gates: gate1 gate2 gate3 gate4 gate5
+gate6:
+	iverilog -g2012 -s huc_6280_gate6_tb -o /tmp/huc6280_gate6_tb.out \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hvl/huc_6280_gate6_tb.sv
+	vvp /tmp/huc6280_gate6_tb.out
+
+gate8:
+	iverilog -g2012 -s huc_6280_gate8_tb -o /tmp/huc6280_gate8_tb.out \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hvl/huc_6280_gate8_tb.sv
+	vvp /tmp/huc6280_gate8_tb.out
+
+gate9_functional:
+	iverilog -g2012 -s huc_6280_functional_tb -o /tmp/huc6280_functional_tb.out \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hvl/huc_6280_functional_tb.sv
+	vvp /tmp/huc6280_functional_tb.out
+
+gate9: gate3_regression gate9_functional
+
+gates: gate1 gate2 gate3 gate4 gate5 gate6 gate8 gate9
 
 clean:
 	-rm -f *.vvp
 
-.PHONY: help gate1 gate2 gate3 gate4 gate5 gate3_check gate3_smoke gate3_regression_compile gate3_regression gate3_klaus_compile gates clean
+.PHONY: help gate1 gate2 gate3 gate4 gate5 gate6 gate8 gate9 gate9_functional gate3_check gate3_smoke gate3_regression_compile gate3_regression gate3_klaus_compile gates clean

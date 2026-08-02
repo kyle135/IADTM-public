@@ -19,6 +19,7 @@ module huc_6280_regression_tb;
 
     huc_6280_core dut (
         .i_clk(clk), .i_rstn(rstn), .i_rdy(1'b1), .i_data(read_data),
+        .i_irq1_n(1'b1), .i_irq2_n(1'b1), .i_nmi_n(1'b1), .i_tiq_n(1'b1),
         .o_addr(address), .o_data(write_data), .o_write(write_enable), .o_sync()
     );
 

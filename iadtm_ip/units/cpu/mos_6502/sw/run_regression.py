@@ -35,7 +35,8 @@ SW_DIR = Path(__file__).resolve().parent
 # Helpers
 # ---------------------------------------------------------------------------
 
-def write_hex(path: Path, blocks: list[MemBlock]) -> None:
+def write_hex(path: Path, blocks: list[MemBlock], reset_vector: int = 0xFFFC,
+              brk_vector: int = 0xFFFE) -> None:
     """Write a sparse $readmemh-compatible hex file from a list of MemBlocks.
 
     Each block is written as an @ADDR header followed by one byte per line.
@@ -49,15 +50,21 @@ def write_hex(path: Path, blocks: list[MemBlock]) -> None:
     """
     LEGACY_ENTRY   = 0xFFFC
     RELOCATED_ENTRY = 0x8000
-    RESET_VEC_LO   = 0xFFFC
-    RESET_VEC_HI   = 0xFFFD
+    RESET_VEC_LO   = reset_vector & 0xFFFF
+    RESET_VEC_HI   = (reset_vector + 1) & 0xFFFF
+    LEGACY_BRK_VEC = 0xFFFE
 
     assignments: dict[int, int] = {}
     entry_addr = RELOCATED_ENTRY  # default relocation
 
     for block in blocks:
         base = block.start & 0xFFFF
-        dest = RELOCATED_ENTRY if base == LEGACY_ENTRY else base
+        if base == LEGACY_ENTRY:
+            dest = RELOCATED_ENTRY
+        elif base == LEGACY_BRK_VEC:
+            dest = brk_vector & 0xFFFF
+        else:
+            dest = base
         if base == LEGACY_ENTRY:
             entry_addr = RELOCATED_ENTRY
         for offset, byte in enumerate(block.data):
@@ -79,10 +86,11 @@ def write_hex(path: Path, blocks: list[MemBlock]) -> None:
 
 
 def run_test(test, sim_bin: Path, hex_path: Path,
-             verbose: bool, dump: bool) -> bool:
+             verbose: bool, dump: bool, reset_vector: int,
+             brk_vector: int) -> bool:
     """Build the ROM, invoke the simulation, return True on PASS."""
     hex_path.parent.mkdir(parents=True, exist_ok=True)
-    write_hex(hex_path, test.blocks)
+    write_hex(hex_path, test.blocks, reset_vector, brk_vector)
 
     cmd = [
         "vvp", str(sim_bin),
@@ -141,6 +149,12 @@ def main() -> int:
                         help="Test names to run (default: all)")
     parser.add_argument("--exclude", action="append", default=[], metavar="NAME",
                         help="Test name to exclude (may be repeated)")
+    parser.add_argument("--reset-vector", type=lambda value: int(value, 0),
+                        default=0xFFFC, metavar="ADDR",
+                        help="Little-endian reset-vector address (default: 0xFFFC)")
+    parser.add_argument("--brk-vector", type=lambda value: int(value, 0),
+                        default=0xFFFE, metavar="ADDR",
+                        help="Little-endian BRK-vector address (default: 0xFFFE)")
     parser.add_argument("--sim-bin", type=Path, default=SIM_BIN,
                         metavar="PATH", help="Pre-compiled simulation binary")
     parser.add_argument("--verbose", "-v", action="store_true",
@@ -174,7 +188,8 @@ def main() -> int:
         for test in selected:
             hex_path = Path(tmpdir) / f"{test.name}.hex"
             passed = run_test(test, args.sim_bin, hex_path,
-                              args.verbose, args.dump)
+                              args.verbose, args.dump, args.reset_vector,
+                              args.brk_vector)
             results[test.name] = passed
             label = "PASS" if passed else "FAIL"
             print(f"  [{label:4s}]  {test.name:<22s}  {test.description}")

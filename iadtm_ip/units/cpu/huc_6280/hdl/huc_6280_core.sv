@@ -4,6 +4,10 @@ module huc_6280_core (
     input  wire        i_rstn,
     input  wire        i_rdy,
     input  wire  [7:0] i_data,
+    input  wire        i_irq1_n,
+    input  wire        i_irq2_n,
+    input  wire        i_nmi_n,
+    input  wire        i_tiq_n,
     output logic [15:0] o_addr,
     output logic [7:0] o_data,
     output logic       o_write,
@@ -45,7 +49,18 @@ module huc_6280_core (
         S_T_READ,
         S_T_WRITE,
         S_TST_ADDR_LO,
-        S_TST_ADDR_HI
+        S_TST_ADDR_HI,
+        S_BMT_SRC_LO,
+        S_BMT_SRC_HI,
+        S_BMT_DST_LO,
+        S_BMT_DST_HI,
+        S_BMT_LEN_LO,
+        S_BMT_LEN_HI,
+        S_BMT_READ,
+        S_BMT_WRITE,
+        S_INT_PUSH_HI,
+        S_INT_PUSH_LO,
+        S_INT_PUSH_P
     } state_t;
 
     state_t r_state;
@@ -57,6 +72,18 @@ module huc_6280_core (
     logic [7:0] r_rmw_result;
     logic [7:0] r_t_data;
     logic       r_hsm;
+    logic [15:0] r_bmt_src;
+    logic [15:0] r_bmt_dst;
+    logic [15:0] r_bmt_length;
+    logic [7:0]  r_bmt_data;
+    logic        r_bmt_alternate;
+    logic [7:0]  r_bmt_opcode;
+    logic [15:0] r_vector_addr;
+    logic [2:0]  r_irq_disable;
+    logic        r_nmi_previous;
+    logic        r_nmi_pending;
+    logic        r_tiq_pending;
+    logic        r_resume_bmt;
     logic [7:0] w_opcode;
     logic       w_ir_valid;
     logic       w_ir_load;
@@ -87,6 +114,10 @@ module huc_6280_core (
     logic [8:0]  w_binary_sum;
     logic [8:0]  w_binary_diff;
     logic [8:0]  w_t_binary_sum;
+    logic        w_interrupt_pending;
+    logic [15:0] w_interrupt_vector;
+    logic [7:0]  w_store_data;
+    logic        w_internal_irq_write;
 
     localparam logic [3:0] AM_NONE = 4'd0;
     localparam logic [3:0] AM_IMM  = 4'd1;
@@ -172,6 +203,12 @@ module huc_6280_core (
     function automatic is_tst(input [7:0] opcode);
         is_tst = (opcode == 8'h83) || (opcode == 8'hA3) ||
                  (opcode == 8'h93) || (opcode == 8'hB3);
+    endfunction
+
+    function automatic is_block_transfer(input [7:0] opcode);
+        is_block_transfer = (opcode == 8'h73) || (opcode == 8'hC3) ||
+                            (opcode == 8'hD3) || (opcode == 8'hE3) ||
+                            (opcode == 8'hF3);
     endfunction
 
     function automatic is_izx(input [7:0] opcode);
@@ -317,6 +354,27 @@ module huc_6280_core (
         w_binary_sum = {1'b0, w_a} + {1'b0, w_operand} + w_p[0];
         w_binary_diff = {1'b0, w_a} - {1'b0, w_operand} - (w_p[0] ? 9'd0 : 9'd1);
         w_t_binary_sum = {1'b0, r_t_data} + {1'b0, w_operand} + w_p[0];
+        case (w_opcode)
+            8'h84,8'h8C,8'h94: w_store_data = w_y;
+            8'h86,8'h8E,8'h96: w_store_data = w_x;
+            8'h64,8'h74,8'h9C,8'h9E: w_store_data = 8'h00;
+            default: w_store_data = w_a;
+        endcase
+        w_internal_irq_write = (r_state == S_EXECUTE) && is_store(w_opcode) &&
+                               ((w_effective_addr == 16'h1402) ||
+                                (w_effective_addr == 16'h1403));
+        w_interrupt_pending = r_nmi_pending ||
+                              (!w_p[2] && ((r_tiq_pending && !r_irq_disable[2]) ||
+                                           (!i_irq1_n && !r_irq_disable[1]) ||
+                                           (!i_irq2_n && !r_irq_disable[0])));
+        if (r_nmi_pending)
+            w_interrupt_vector = 16'hFFFC;
+        else if (r_tiq_pending && !r_irq_disable[2])
+            w_interrupt_vector = 16'hFFFA;
+        else if (!i_irq1_n && !r_irq_disable[1])
+            w_interrupt_vector = 16'hFFF8;
+        else
+            w_interrupt_vector = 16'hFFF6;
         case (w_opcode[7:5])
             3'b000: w_t_result = r_t_data | w_operand;
             3'b001: w_t_result = r_t_data & w_operand;
@@ -325,14 +383,16 @@ module huc_6280_core (
         endcase
 
         case (r_state)
-            S_RESET_LO:   o_addr = 16'hFFFC;
-            S_RESET_HI:   o_addr = 16'hFFFD;
+            S_RESET_LO:   o_addr = 16'hFFFE;
+            S_RESET_HI:   o_addr = 16'hFFFF;
             S_RESET_LOAD: w_pc_load = i_rdy;
             S_FETCH: begin
-                o_addr    = w_pc;
-                o_sync    = 1'b1;
-                w_ir_load = i_rdy;
-                w_pc_inc  = i_rdy;
+                if (!w_interrupt_pending || !i_rdy) begin
+                    o_addr    = w_pc;
+                    o_sync    = 1'b1;
+                    w_ir_load = i_rdy;
+                    w_pc_inc  = i_rdy;
+                end
             end
             S_DECODE: begin
                 if (w_p[5] && !is_t_alu(w_opcode)) begin
@@ -342,7 +402,9 @@ module huc_6280_core (
                 end
             end
             S_OPERAND_LO, S_OPERAND_HI, S_BIT_BRANCH_REL,
-            S_TST_ADDR_LO, S_TST_ADDR_HI: begin
+            S_TST_ADDR_LO, S_TST_ADDR_HI,
+            S_BMT_SRC_LO, S_BMT_SRC_HI, S_BMT_DST_LO, S_BMT_DST_HI,
+            S_BMT_LEN_LO, S_BMT_LEN_HI: begin
                 o_addr   = w_pc;
                 w_pc_inc = i_rdy;
             end
@@ -355,6 +417,14 @@ module huc_6280_core (
             end
             S_MEMORY_READ: o_addr = w_effective_addr;
             S_T_READ: o_addr = {8'h00, w_x};
+            S_BMT_READ: begin
+                o_addr = r_bmt_src + ((r_bmt_opcode == 8'hF3 && r_bmt_alternate) ? 16'd1 : 16'd0);
+            end
+            S_BMT_WRITE: begin
+                o_addr = r_bmt_dst + ((r_bmt_opcode == 8'hE3 && r_bmt_alternate) ? 16'd1 : 16'd0);
+                o_data = r_bmt_data;
+                o_write = i_rdy;
+            end
             S_T_WRITE: begin
                 o_addr  = {8'h00, w_x};
                 o_data  = w_t_result;
@@ -448,8 +518,26 @@ module huc_6280_core (
                     w_we_p = i_rdy;
                 end
             end
-            S_VECTOR_LO: o_addr = 16'hFFFE;
-            S_VECTOR_HI: o_addr = 16'hFFFF;
+            S_INT_PUSH_HI, S_INT_PUSH_LO, S_INT_PUSH_P: begin
+                o_addr = {8'h01, w_s};
+                case (r_state)
+                    S_INT_PUSH_HI: o_data = w_pc[15:8];
+                    S_INT_PUSH_LO: o_data = w_pc[7:0];
+                    default:       o_data = w_p & 8'hEF;
+                endcase
+                o_write = i_rdy;
+                w_s_next = w_s - 8'd1;
+                w_we_s = i_rdy;
+                if (r_state == S_INT_PUSH_P) begin
+                    w_p_next = w_p;
+                    w_p_next[5] = 1'b0;
+                    w_p_next[3] = 1'b0;
+                    w_p_next[2] = 1'b1;
+                    w_we_p = i_rdy;
+                end
+            end
+            S_VECTOR_LO: o_addr = r_vector_addr;
+            S_VECTOR_HI: o_addr = r_vector_addr + 16'd1;
             S_VECTOR_LOAD: begin
                 w_pc_next = {r_pointer_hi, r_pointer_lo};
                 w_pc_load = i_rdy;
@@ -685,6 +773,8 @@ module huc_6280_core (
             end
             default: begin end
         endcase
+        if (w_internal_irq_write)
+            o_write = 1'b0;
     end : BUS_OUTPUTS
 
     always_ff @(posedge i_clk) begin : CONTROL_STATE
@@ -698,9 +788,27 @@ module huc_6280_core (
             r_rmw_result <= 8'h00;
             r_t_data     <= 8'h00;
             r_hsm        <= 1'b0;
+            r_bmt_src    <= 16'h0000;
+            r_bmt_dst    <= 16'h0000;
+            r_bmt_length <= 16'h0000;
+            r_bmt_data   <= 8'h00;
+            r_bmt_alternate <= 1'b0;
+            r_bmt_opcode <= 8'h73;
+            r_vector_addr <= 16'hFFF6;
+            r_irq_disable <= 3'b000;
+            r_nmi_previous <= 1'b1;
+            r_nmi_pending <= 1'b0;
+            r_tiq_pending <= 1'b0;
+            r_resume_bmt <= 1'b0;
         end
-        else if (i_rdy) begin
-            case (r_state)
+        else begin
+            r_nmi_previous <= i_nmi_n;
+            if (r_nmi_previous && !i_nmi_n)
+                r_nmi_pending <= 1'b1;
+            if (!i_tiq_n)
+                r_tiq_pending <= 1'b1;
+            if (i_rdy) begin
+                case (r_state)
                 S_RESET_LO: begin
                     r_operand_lo <= i_data;
                     r_state      <= S_RESET_HI;
@@ -710,9 +818,23 @@ module huc_6280_core (
                     r_state      <= S_RESET_LOAD;
                 end
                 S_RESET_LOAD: r_state <= S_FETCH;
-                S_FETCH:      r_state <= S_DECODE;
+                S_FETCH: begin
+                    if (w_interrupt_pending) begin
+                        r_vector_addr <= w_interrupt_vector;
+                        if (w_interrupt_vector == 16'hFFFC)
+                            r_nmi_pending <= 1'b0;
+                        r_state <= S_INT_PUSH_HI;
+                    end
+                    else begin
+                        r_state <= S_DECODE;
+                    end
+                end
                 S_DECODE: begin
                     case (w_opcode)
+                        8'h73,8'hC3,8'hD3,8'hE3,8'hF3: begin
+                            r_bmt_opcode <= w_opcode;
+                            r_state <= S_BMT_SRC_LO;
+                        end
                         8'h10,8'h30,8'h50,8'h70,8'h80,8'h90,8'hB0,8'hD0,8'hF0:
                             r_state <= S_OPERAND_LO;
                         8'h18, 8'h38, 8'h58, 8'h78, 8'hB8, 8'hD8, 8'hF8,
@@ -725,7 +847,10 @@ module huc_6280_core (
                         8'h68,8'h28,8'h7A,8'hFA: r_state <= S_STACK_PULL;
                         8'h60: r_state <= S_RTS_PULL_LO;
                         8'h40: r_state <= S_RTI_PULL_P;
-                        8'h00: r_state <= S_BRK_PUSH_HI;
+                        8'h00: begin
+                            r_vector_addr <= 16'hFFF6;
+                            r_state <= S_BRK_PUSH_HI;
+                        end
                         8'h44,8'h83,8'h93,8'hA3,8'hB3: r_state <= S_OPERAND_LO;
                         default: r_state <= (address_mode(w_opcode) != AM_NONE)
                                                  ? S_OPERAND_LO : S_FETCH;
@@ -765,7 +890,12 @@ module huc_6280_core (
                     r_state <= is_store(w_opcode) ? S_EXECUTE : S_MEMORY_READ;
                 end
                 S_MEMORY_READ: begin
-                    r_memory_data <= i_data;
+                    if (w_effective_addr == 16'h1402)
+                        r_memory_data <= {5'b00000, r_irq_disable};
+                    else if (w_effective_addr == 16'h1403)
+                        r_memory_data <= {5'b00000, r_tiq_pending, !i_irq1_n, !i_irq2_n};
+                    else
+                        r_memory_data <= i_data;
                     r_state       <= is_bit_branch(w_opcode) ? S_BIT_BRANCH_REL : S_EXECUTE;
                 end
                 S_TST_ADDR_LO: begin
@@ -776,6 +906,68 @@ module huc_6280_core (
                 S_TST_ADDR_HI: begin
                     r_pointer_lo <= i_data;
                     r_state <= S_MEMORY_READ;
+                end
+                S_BMT_SRC_LO: begin
+                    r_bmt_src[7:0] <= i_data;
+                    r_state <= S_BMT_SRC_HI;
+                end
+                S_BMT_SRC_HI: begin
+                    r_bmt_src[15:8] <= i_data;
+                    r_state <= S_BMT_DST_LO;
+                end
+                S_BMT_DST_LO: begin
+                    r_bmt_dst[7:0] <= i_data;
+                    r_state <= S_BMT_DST_HI;
+                end
+                S_BMT_DST_HI: begin
+                    r_bmt_dst[15:8] <= i_data;
+                    r_state <= S_BMT_LEN_LO;
+                end
+                S_BMT_LEN_LO: begin
+                    r_bmt_length[7:0] <= i_data;
+                    r_state <= S_BMT_LEN_HI;
+                end
+                S_BMT_LEN_HI: begin
+                    r_bmt_length[15:8] <= i_data;
+                    r_bmt_alternate <= 1'b0;
+                    r_state <= S_BMT_READ;
+                end
+                S_BMT_READ: begin
+                    r_bmt_data <= i_data;
+                    r_state <= S_BMT_WRITE;
+                end
+                S_BMT_WRITE: begin
+                    case (r_bmt_opcode)
+                        8'h73: begin
+                            r_bmt_src <= r_bmt_src + 16'd1;
+                            r_bmt_dst <= r_bmt_dst + 16'd1;
+                        end
+                        8'hC3: begin
+                            r_bmt_src <= r_bmt_src - 16'd1;
+                            r_bmt_dst <= r_bmt_dst - 16'd1;
+                        end
+                        8'hD3: r_bmt_src <= r_bmt_src + 16'd1;
+                        8'hE3: begin
+                            r_bmt_src <= r_bmt_src + 16'd1;
+                            r_bmt_alternate <= ~r_bmt_alternate;
+                        end
+                        8'hF3: begin
+                            r_bmt_dst <= r_bmt_dst + 16'd1;
+                            r_bmt_alternate <= ~r_bmt_alternate;
+                        end
+                        default: begin end
+                    endcase
+                    r_bmt_length <= r_bmt_length - 16'd1;
+                    if (w_interrupt_pending && (r_bmt_length != 16'd1)) begin
+                        r_vector_addr <= w_interrupt_vector;
+                        r_resume_bmt <= 1'b1;
+                        if (w_interrupt_vector == 16'hFFFC)
+                            r_nmi_pending <= 1'b0;
+                        r_state <= S_INT_PUSH_HI;
+                    end
+                    else begin
+                        r_state <= (r_bmt_length == 16'd1) ? S_FETCH : S_BMT_READ;
+                    end
                 end
                 S_BIT_BRANCH_REL: begin
                     r_operand_hi <= i_data;
@@ -797,6 +989,12 @@ module huc_6280_core (
                         8'hD4: r_hsm <= 1'b1;
                         default: begin end
                     endcase
+                    if (w_internal_irq_write) begin
+                        if (w_effective_addr == 16'h1402)
+                            r_irq_disable <= w_store_data[2:0];
+                        else
+                            r_tiq_pending <= 1'b0;
+                    end
                 end
                 S_T_READ: begin
                     r_t_data <= i_data;
@@ -826,6 +1024,9 @@ module huc_6280_core (
                 S_BRK_PUSH_HI: r_state <= S_BRK_PUSH_LO;
                 S_BRK_PUSH_LO: r_state <= S_BRK_PUSH_P;
                 S_BRK_PUSH_P: r_state <= S_VECTOR_LO;
+                S_INT_PUSH_HI: r_state <= S_INT_PUSH_LO;
+                S_INT_PUSH_LO: r_state <= S_INT_PUSH_P;
+                S_INT_PUSH_P: r_state <= S_VECTOR_LO;
                 S_VECTOR_LO: begin
                     r_pointer_lo <= i_data;
                     r_state <= S_VECTOR_HI;
@@ -844,9 +1045,18 @@ module huc_6280_core (
                     r_pointer_hi <= i_data;
                     r_state <= S_RTI_LOAD;
                 end
-                S_RTI_LOAD: r_state <= S_FETCH;
+                S_RTI_LOAD: begin
+                    if (r_resume_bmt) begin
+                        r_resume_bmt <= 1'b0;
+                        r_state <= S_BMT_READ;
+                    end
+                    else begin
+                        r_state <= S_FETCH;
+                    end
+                end
                 default:   r_state <= S_RESET_LO;
-            endcase
+                endcase
+            end
         end
     end : CONTROL_STATE
 

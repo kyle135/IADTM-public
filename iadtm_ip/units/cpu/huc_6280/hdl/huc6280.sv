@@ -90,7 +90,7 @@ module huc6280
 
     // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
     // removed as the datapath consumes each signal).
-    assign w_unused  = &{1'b0, i_irq2_n, i_eat, i_gpi};
+    assign w_unused  = &{1'b0, i_eat, i_gpi};
 
     genvar data_bit;
     generate
@@ -114,6 +114,10 @@ module huc6280
         .i_rstn             ( i_rstn                 ),
         .i_rdy              ( i_rdy                  ),
         .i_data             ( w_cpu_rdata            ),
+        .i_irq1_n           ( i_irq1_n               ),
+        .i_irq2_n           ( i_irq2_n               ),
+        .i_nmi_n            ( i_nmi_n                ),
+        .i_tiq_n            ( 1'b1                   ),
         .o_addr             ( w_cpu_adr              ),
         .o_data             ( w_cpu_wdata            ),
         .o_write            ( w_cpu_write            ),

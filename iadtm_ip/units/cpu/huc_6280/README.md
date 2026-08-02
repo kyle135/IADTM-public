@@ -28,10 +28,11 @@ transfer instructions, and a software-selectable CPU speed (1.79 MHz low /
 ## Current State
 
 The HuC6280 path now owns its architectural state, decode metadata, classic
-6502 execution engine, CMOS extensions, and HuC6280 miscellaneous operations.
-Gates 0-5 are complete: the baseline passes all 73 applicable classic directed
-tests and the Klaus functional ROM, with the NMOS indirect-JMP wrap case
-replaced by a directed CMOS-correct expectation.
+6502 execution engine, CMOS extensions, HuC6280 miscellaneous operations,
+block transfers, and interrupt control. Gates 0-6, 8, and 9 are complete: one
+aggregate target passes all 73 applicable classic directed tests, the Gate 4-6
+and Gate 8 directed suites, and a HuC6280 functional ROM boot-to-pass run. The
+NMOS indirect-JMP wrap case is replaced by a directed CMOS-correct expectation.
 
 ### Implemented and build-proven
 
@@ -41,17 +42,20 @@ replaced by a directed CMOS-correct expectation.
 - `hdl/huc_6280_regs.sv` — A/X/Y/S/P (including `T`) and PC architectural state.
 - `hdl/huc_6280_inst.sv` and `hdl/huc_6280_decoder.sv` — synchronous instruction
   capture and deterministic classic/CMOS/HuC opcode metadata.
-- `hdl/huc_6280_core.sv` — owned classic-6502 datapath and Moore execution FSM.
-- `hvl/` — register, decode, smoke, 74-case regression, and Klaus functional-ROM
-  harnesses.
+- `hdl/huc_6280_core.sv` — owned classic-6502 datapath and Moore execution FSM,
+  including interrupt-resumable block transfers and the HuC vector/controller
+  behavior.
+- `hvl/` and `sw/` — register, decode, smoke, 73-case classic regression,
+  extension-gate suites, Klaus harness, and HuC functional-ROM flow.
 
 ### Still missing
 
-- HuC6280 block transfers and `TAM`/`TMA` memory-management operations.
+- `TAM`/`TMA` memory-management operations.
 - The memory management unit (eight MPRs, logical-to-physical translation, and
   chip-select decode) and the integrated peripherals (interval timer, 6-channel
-  PSG, parallel I/O port, interrupt controller).
-- HuC6280-specific functional ROM coverage and synthesis results.
+  PSG, parallel I/O port). The core interrupt controller is present, while the
+  wrapper's timer input remains inactive pending timer integration.
+- Synthesis results.
 
 ## Design Work Spec
 
@@ -109,6 +113,18 @@ order they should be tackled.
 
 - Gate 5: HuC6280 `SET` redirected ALU mode, register swaps and clears,
   `CSH`/`CSL`, `ST0`/`ST1`/`ST2`, `BSR`, and all four `TST` addressing forms.
+  **Complete.**
+
+- Gate 6: all five block-transfer modes, 16-bit and zero-length behavior,
+  architectural-register preservation, and persistent state for interrupt
+  resumption. **Complete.**
+
+- Gate 8: HuC vectors and priority, interrupt entry/RTI, `$1402` mask and
+  `$1403` status/acknowledge behavior, transfer resumption, and stable
+  `SYNC`/address under `RDY` stalls. **Complete.**
+
+- Gate 9: architecture-selectable shared regression ROM generation, a HuC6280
+  functional ROM, and one aggregate target covering every completed gate.
   **Complete.**
 
 ### Roadmap Ladder
@@ -179,11 +195,11 @@ criteria: directed tests map each page through every MPR value and confirm the
 chip-select decode matches the documented physical memory map.
 
 Define Gate 8 as the interrupt/bus-fidelity gate: the HuC6280 vector table
-(`$FFF6` RESET, `$FFF8` NMI, `$FFFA` TIQ timer, `$FFFC` IRQ1, `$FFFE` IRQ2/BRK),
-the source priority order, the interrupt-controller registers (`$1400`-`$1403`
-disable/status), `SYNC` asserted only during opcode fetch, and `RDY` wait-state
-behaviour. Success criteria: interrupt-entry/exit directed tests per source; the
-disable/status registers mask and report correctly.
+(`$FFF6` IRQ2/BRK, `$FFF8` IRQ1, `$FFFA` TIQ timer, `$FFFC` NMI, `$FFFE` RESET),
+the NMI/TIQ/IRQ1/IRQ2 source priority order, the interrupt-controller mask and
+status registers (`$1402`/`$1403`), `SYNC` asserted only during opcode fetch,
+and `RDY` wait-state behaviour. Success criteria: interrupt-entry/exit directed
+tests per source; the disable/status registers mask and report correctly.
 
 Define Gate 9 as the verification-baseline gate: the harness becomes the
 project's regression floor — a `sw/` directed-test flow patterned on
@@ -211,15 +227,20 @@ the entry point for a future PC Engine board-level ladder.
 
 ## Verification
 
-Run `make gates` for Gates 1-5, including the 73 applicable directed
-classic-6502 cases and the Gate 4/5 extension suites. The inherited NMOS-only
-`JMP ($xxFF)` page-wrap case is excluded; Gate 4 directly checks the corrected
-CMOS behavior instead. The Klaus harness is built with `make gate3_klaus_compile`; the ROM
-runner is shared with `mos_6502/sw/run_klaus.py`. Allow at least 130 million core
-cycles for the exhaustive functional ROM on this multi-cycle implementation.
+Run `make gates` for Gates 1-6, 8, and 9, including the 73 applicable directed
+classic-6502 cases, extension suites, interrupt/bus checks, and the HuC6280
+functional ROM. The inherited NMOS-only `JMP ($xxFF)` page-wrap case is
+excluded; Gate 4 directly checks the corrected CMOS behavior instead. The
+shared regression writer selects the HuC reset and BRK vectors without changing
+its MOS defaults. The Klaus harness remains available through
+`make gate3_klaus_compile`; its prior run reached the `$3469` pass loop after
+127,283,467 core cycles.
 
 ## Revision History
 
 | Date | Commit | Area | Summary |
 |------|--------|------|---------|
-| 2026-07-21 | — | Scaffold | Built out the top-level external-interface skeleton (`hdl/huc6280.sv`) and this gate-ladder design plan. |
+| 2026-07-21 | `6cd8d8e7` | Gates 0-2 | Added the external-interface skeleton, architectural-state and decode contracts, and staged gate ladder. |
+| 2026-08-02 | `a198447e` | Gate 3 | Completed the HuC6280-owned classic execution core; passed 74 directed cases and the Klaus functional ROM. |
+| 2026-08-02 | `4114ebbc` | Gates 4-5 | Added CMOS and HuC6280 core extensions, directed Gate 4/5 suites, speed-mode output, and aggregate verification. |
+| 2026-08-02 | `_pending_` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |

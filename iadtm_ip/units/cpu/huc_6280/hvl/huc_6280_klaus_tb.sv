@@ -25,6 +25,7 @@ module huc_6280_klaus_tb;
 
     huc_6280_core dut (
         .i_clk(clk), .i_rstn(rstn), .i_rdy(1'b1), .i_data(read_data),
+        .i_irq1_n(1'b1), .i_irq2_n(1'b1), .i_nmi_n(1'b1), .i_tiq_n(1'b1),
         .o_addr(address), .o_data(write_data), .o_write(write_enable), .o_sync(sync)
     );
 
@@ -46,6 +47,8 @@ module huc_6280_klaus_tb;
         for (index = 0; index < 65536; index = index + 1)
             memory[index] = 8'hEA;
         $readmemh(rom_hex_path, memory);
+        memory[16'hFFFE] = memory[16'hFFFC];
+        memory[16'hFFFF] = memory[16'hFFFD];
 
         repeat (4) @(posedge clk);
         rstn = 1'b1;

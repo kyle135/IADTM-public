@@ -1,0 +1,69 @@
+`timescale 1ns/1ps
+`default_nettype none
+module huc_6280_functional_tb;
+    logic clk;
+    logic rstn;
+    logic irq1_n;
+    logic [7:0] memory [0:65535];
+    wire [7:0] read_data;
+    logic [7:0] write_data;
+    logic [15:0] address;
+    logic write_enable;
+    logic sync;
+    logic hsm;
+    logic high_speed_seen;
+    integer index;
+    integer pass_hits;
+
+    assign read_data = memory[address];
+
+    huc_6280_core dut (
+        .i_clk(clk), .i_rstn(rstn), .i_rdy(1'b1), .i_data(read_data),
+        .i_irq1_n(irq1_n), .i_irq2_n(1'b1), .i_nmi_n(1'b1), .i_tiq_n(1'b1),
+        .o_addr(address), .o_data(write_data), .o_write(write_enable),
+        .o_sync(sync), .o_hsm(hsm)
+    );
+
+    always #5 clk = ~clk;
+    always @(posedge clk) begin
+        if (write_enable) begin
+            memory[address] <= write_data;
+            if (address == 16'h0204)
+                irq1_n <= 1'b1;
+        end
+        if (sync && address == 16'h8023)
+            irq1_n <= 1'b0;
+        if (hsm)
+            high_speed_seen <= 1'b1;
+    end
+
+    initial begin
+        clk = 1'b0;
+        rstn = 1'b0;
+        irq1_n = 1'b1;
+        high_speed_seen = 1'b0;
+        pass_hits = 0;
+        for (index = 0; index < 65536; index = index + 1)
+            memory[index] = 8'hEA;
+        $readmemh("sw/huc6280_functional.hex", memory);
+
+        repeat (4) @(posedge clk);
+        rstn = 1'b1;
+        repeat (600) begin
+            @(posedge clk);
+            if (sync && address == 16'h8040)
+                pass_hits = pass_hits + 1;
+            else if (sync)
+                pass_hits = 0;
+            if (pass_hits == 8) begin
+                if (!high_speed_seen || hsm || memory[16'h02FF] !== 8'hEA)
+                    $fatal(1, "functional side-effect check failed");
+                $display("[PASS] huc_6280_functional_tb");
+                $finish;
+            end
+        end
+
+        $fatal(1, "functional ROM timeout: pc=%04h fail=%02h", address, memory[16'h02FF]);
+    end
+endmodule : huc_6280_functional_tb
+`default_nettype wire
