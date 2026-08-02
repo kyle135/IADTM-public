@@ -14,10 +14,10 @@ module apb_lcd_1602
     output reg        o_e,                  // Enable
     output reg  [7:0] o_d,                  // Data
     output reg        o_a,                  // The anode connects to positive voltage (usually 5V)
-    output reg        o_k,                  // The cathode to ground.
+    output reg        o_k                   // The cathode to ground.
 );
 
-  Sometimes a resistor is added to limit the current and protect the backlight LED, unless your LCD already has a built-in resistor.
+    // A series resistor may be required when the LCD lacks one internally.
     //-----------------------------------------------------------------------------------
     // Local Parameters
     //-----------------------------------------------------------------------------------
@@ -46,8 +46,8 @@ module apb_lcd_1602
         case (state)
             STATE00: begin                        
       if (count == 24'h000000) begin      // if this is the first cycle of STATE00
-        rs <= 1'b1;                       // pull RS high to indicate data
-        d  <= 8'h48;                      // load the databus with ASCII "H"
+        o_rs <= 1'b1;                     // pull RS high to indicate data
+        o_d  <= 8'h48;                    // load the databus with ASCII "H"
         count <= count + 24'h000001;      // increment the counter
       end  
       else if (count == P_IN_10NS) begin // if x0 ns have passed
@@ -60,7 +60,7 @@ module apb_lcd_1602
     end
     STATE01: begin                        
       if (count == 24'h000000) begin      // if this is the first cycle of STATE01
-        e <= 1'b1;                        // bring E high to initiate data read
+        o_e <= 1'b1;                      // bring E high to initiate data read
         count <= count + 24'h000001;      // increment the counter
       end
       else if (count == 24'h000019) begin // if 250ns have passed
@@ -73,7 +73,7 @@ module apb_lcd_1602
       end
     STATE02: begin
       if (count == 24'h000000) begin      // if this is the first cycle of STATE02
-        e <= 1'b0;                        // bring E low
+        o_e <= 1'b0;                      // bring E low
         count <= count + 24'h000001;      // increment the counter
       end
       else if (count == 24'h000FA0) begin // if 40us have passed
@@ -88,3 +88,5 @@ module apb_lcd_1602
     default: ;
   endcase 
 end
+
+endmodule : apb_lcd_1602

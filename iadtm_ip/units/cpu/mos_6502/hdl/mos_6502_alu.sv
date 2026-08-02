@@ -163,7 +163,7 @@ module mos_6502_alu
         l_sub = $signed({1'b0, i_a[3:0]}) - $signed({1'b0, i_b[3:0]}) -
                 $signed({5'd0, ~i_carry});
         if (l_sub < 0) begin
-            l_sub = l_sub - 6;
+            l_sub = l_sub - 6'sd6;
             l_sub_borrow = 1'b1;
         end else begin
             l_sub_borrow = 1'b0;
@@ -172,7 +172,7 @@ module mos_6502_alu
         h_sub = $signed({1'b0, i_a[7:4]}) - $signed({1'b0, i_b[7:4]}) -
                 $signed({5'd0, l_sub_borrow});
         if (h_sub < 0) begin
-            h_sub = h_sub - 6;
+            h_sub = h_sub - 6'sd6;
             h_sub_borrow = 1'b1;
         end else begin
             h_sub_borrow = 1'b0;

@@ -67,7 +67,7 @@ module apb_peripherals
     //------------------------------------------//---------------------------------------
     // Interrupts                               // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire [2:0]      o_irq                // {i2c1, i2c0, ps2} IRQ outputs
+    ,output wire [2:0]     o_irq                // {i2c1, i2c0, ps2} IRQ outputs
 );
     // NOTE: The on-board SDRAM is no longer an APB peripheral. It now backs the
     // flat 6502 user-RAM window ($0300..$BFFF) and is driven directly from
@@ -335,10 +335,11 @@ module apb_peripherals
         //---------------------------------//-------------------------------------------
         // LCD Interface                   // Size & Descriptions
         //---------------------------------//-------------------------------------------
-        .o_rs       ( o_rs              ), // [ 1] Register Seleect
-        .o_e        ( o_e               ), // [ 1] Enable
-        .o_d        ( o_d               ), // [ 8] Data
-        .o_a        ( o_a               ), // [ 1] The anode connects to positive voltage (usually 5V)
-        .o_k        ( o_k               ));// [ 1] The cathode to ground.
-    
+        .o_rs       ( o_lcd_rs          ), // [ 1] Register Select
+        .o_e        ( o_lcd_e           ), // [ 1] Enable
+        .o_d        ( o_lcd_d           ), // [ 8] Data
+        .o_a        (                   ), // [ 1] Backlight anode (unused)
+        .o_k        (                   )); // [ 1] Backlight cathode (unused)
+
+    endmodule : apb_peripherals
 `default_nettype wire

@@ -20,8 +20,10 @@ MOS_6502_HDL_DIRECTORY := $(abspath $(MOS_6502_DIRECTORY)/hdl)
 MOS_6502_HVL_DIRECTORY := $(abspath $(MOS_6502_DIRECTORY)/hvl)
 MOS_6502_INCLUDE       := $(abspath $(MOS_6502_DIRECTORY)/inc)
 #------------------------------------------------------------------------------
-# Include fixed-point math IP (used by ALU for BCD arithmetic)
-include $(IADTM_IP_DIRECTORY)/units/math/fixed_point/inc/fixed_point_filelist.mk
+# Include only the fixed-point blocks instantiated by the ALU.
+FIXEDPOINT_DIRECTORY := $(IADTM_IP_DIRECTORY)/units/math/fixed_point
+include $(FIXEDPOINT_DIRECTORY)/add/inc/add_filelist.mk
+include $(FIXEDPOINT_DIRECTORY)/shift_rotate/inc/shift_rotate_filelist.mk
 #------------------------------------------------------------------------------
 # No DPI C-model for mos_6502
 ALL_C_INCLUDE  =
@@ -33,6 +35,8 @@ ALL_VERILOG_INCLUDE += $(MOS_6502_INCLUDE)
 #------------------------------------------------------------------------------
 # Specify Verilog HDL Files (dependency order: leaf blocks first, top last)
 ALL_VERILOG_HDL_FILES += \
+	$(FIXEDPOINT_DIRECTORY)/hdl/fixed_point_add_subtract.sv \
+	$(FIXEDPOINT_DIRECTORY)/hdl/fixed_point_shift_rotate.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_alu.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_register_file.sv \
 	$(MOS_6502_HDL_DIRECTORY)/mos_6502_program_counter.sv \
