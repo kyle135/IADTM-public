@@ -243,4 +243,4 @@ its MOS defaults. The Klaus harness remains available through
 | 2026-07-21 | `6cd8d8e7` | Gates 0-2 | Added the external-interface skeleton, architectural-state and decode contracts, and staged gate ladder. |
 | 2026-08-02 | `a198447e` | Gate 3 | Completed the HuC6280-owned classic execution core; passed 74 directed cases and the Klaus functional ROM. |
 | 2026-08-02 | `4114ebbc` | Gates 4-5 | Added CMOS and HuC6280 core extensions, directed Gate 4/5 suites, speed-mode output, and aggregate verification. |
-| 2026-08-02 | `_pending_` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |
+| 2026-08-02 | `30f7abf8` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |
