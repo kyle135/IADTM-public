@@ -236,19 +236,94 @@ bring-up pattern used elsewhere in the repo. Success criteria: a smoke ROM
 reaches its pass PC with reset-vector, PC-progress, and bus-side-effect checks —
 the entry point for a future PC Engine board-level ladder.
 
-## Verification
+## 8. Verification
 
-Run `make gates` for Gates 1-10, including the 73 applicable directed
-classic-6502 cases, extension suites, exhaustive MPR mapping, interrupt/bus
-checks, the HuC6280 functional ROM, zero-warning lint, mapped synthesis, and
-pre-layout timing. Gate 10 uses the installed OSU018 standard-cell library; its
-figures are synthesis estimates rather than placed-and-routed signoff. The
-inherited NMOS-only `JMP ($xxFF)` page-wrap case is excluded; Gate 4 directly
-checks the corrected CMOS behavior instead. The shared regression writer
-selects the HuC reset and BRK vectors without changing its MOS defaults. The
-Klaus harness remains available through
-`make gate3_klaus_compile`; its prior run reached the `$3469` pass loop after
-127,283,467 core cycles.
+The verification floor combines register/decode unit tests, directed
+instruction suites, instruction-level MMU and interrupt integration tests, a
+HuC6280 functional ROM, lint, mapped synthesis, and pre-layout timing.
+
+### 8.1 Files / Components
+
+| File / Target | Purpose |
+|---|---|
+| `hvl/huc_6280_*_tb.sv` | Register, decode, extension, MMU, interrupt, and functional-ROM testbenches. |
+| `sw/` | Directed ROM generation and HuC6280 functional-ROM artifacts. |
+| `make gates` | Aggregate Gates 1-10 behavioral and synthesis-closure regression. |
+| `make gate10` | Zero-warning lint, OSU018 mapped synthesis, and 7.16 MHz OpenSTA timing. |
+
+### 8.2 Test Cases / Workloads
+
+The aggregate covers 73 applicable classic-6502 directed cases, Gates 4-8
+extension suites, all 2,048 MPR page/bank mappings, interrupt and bus checks,
+and the HuC6280 functional ROM. The inherited NMOS-only `JMP ($xxFF)` page-wrap
+case is excluded; Gate 4 directly checks the corrected CMOS behavior instead.
+The shared regression writer selects the HuC reset and BRK vectors without
+changing its MOS defaults.
+
+The Klaus harness remains available through `make gate3_klaus_compile`; its
+prior run reached the `$3469` pass loop after 127,283,467 core cycles.
+
+### 8.3 How to Run
+
+#### Software Tools Installation
+
+The current flow requires GNU Make, Python 3, Icarus Verilog (`iverilog` and
+`vvp`), Verilator, Yosys, OpenSTA (`sta`), and the OSU018 standard-cell library
+provided by Qflow. No target cross compiler is required; the directed software
+flow emits ROM images with Python.
+
+```bash
+# Ubuntu / Debian
+sudo apt-get update
+sudo apt-get install -y make python3 iverilog verilator yosys opensta qflow
+```
+
+The shared build prefers Verilator 5.048 from `/NAS/tools` when available. If a
+vendor or locally built tool is outside the default shell `PATH`, export its
+location before running Make:
+
+```bash
+export VERILATOR_HOME=/NAS/tools/verilator/5.048
+export PATH="${VERILATOR_HOME}/bin:${PATH}"
+```
+
+Gate 10 defaults to
+`/usr/share/qflow/tech/osu018/osu018_stdcells.lib`. Override it for another
+installation without editing the Makefile:
+
+```bash
+make gate10 GATE10_LIBERTY=/path/to/osu018_stdcells.lib
+```
+
+Check tool and library availability:
+
+```bash
+make --version
+python3 --version
+iverilog -V
+vvp -V
+verilator --version
+yosys -V
+sta -version
+test -r /usr/share/qflow/tech/osu018/osu018_stdcells.lib
+```
+
+Run the complete regression or an individual closure stage from the unit
+directory:
+
+```bash
+cd iadtm_ip/units/cpu/huc_6280
+make gates          # Gates 1-10
+make gate10         # Lint, mapped synthesis, and timing only
+make gate10_lint    # Verilator lint only
+make gate10_synth   # Mapped synthesis only
+make gate10_sta     # Mapped synthesis plus OpenSTA
+make clean
+```
+
+Gate 10 uses OSU018 pre-layout estimates rather than placed-and-routed signoff.
+The latest result is 6,976 cells, 265 flip-flops, 212,654 um2 cell area,
+123.7122 ns worst setup slack at a 139.665 ns period, and zero TNS.
 
 ## Revision History
 
@@ -259,4 +334,4 @@ Klaus harness remains available through
 | 2026-08-02 | `4114ebbc` | Gates 4-5 | Added CMOS and HuC6280 core extensions, directed Gate 4/5 suites, speed-mode output, and aggregate verification. |
 | 2026-08-02 | `30f7abf8` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |
 | 2026-08-02 | `e50bb247` | Gate 7 | Added eight MPRs, `TAM`/`TMA`, 21-bit physical translation, chip-select decode, and exhaustive mapping/integration coverage. |
-| 2026-08-02 | `_pending_` | Gate 10 | Added lint, mapped synthesis, and 7.16 MHz timing closure. |
+| 2026-08-02 | `56848feb` | Gate 10 | Added lint, mapped synthesis, and 7.16 MHz timing closure. |
