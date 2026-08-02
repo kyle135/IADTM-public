@@ -3,7 +3,7 @@ SHELL := /bin/bash
 MOS_HDL  := ../mos_6502/hdl
 
 help:
-	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate8 gate9 gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
+	@echo "Targets: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate3_check gate3_smoke gate3_regression gate3_klaus_compile gates"
 
 gate1:
 	iverilog -g2012 -s huc_6280_regs_tb -o /tmp/huc_6280_regs_tb.vvp \
@@ -19,7 +19,7 @@ gate2:
 gate3_check:
 	iverilog -g2012 -s huc6280 -o /tmp/huc6280_gate3.vvp \
 		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
-		hdl/huc6280.sv
+		hdl/huc_6280_mmu.sv hdl/huc6280.sv
 
 gate3_smoke:
 	iverilog -g2012 -s huc6280_baseline_tb -o /tmp/huc6280_baseline_tb.vvp \
@@ -64,6 +64,19 @@ gate6:
 		hvl/huc_6280_gate6_tb.sv
 	vvp /tmp/huc6280_gate6_tb.out
 
+gate7_mmu:
+	iverilog -g2012 -s huc_6280_mmu_tb -o /tmp/huc6280_mmu_tb.out \
+		hdl/huc_6280_mmu.sv hvl/huc_6280_mmu_tb.sv
+	vvp /tmp/huc6280_mmu_tb.out
+
+gate7_integration:
+	iverilog -g2012 -s huc_6280_gate7_tb -o /tmp/huc6280_gate7_tb.out \
+		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
+		hdl/huc_6280_mmu.sv hvl/huc_6280_gate7_tb.sv
+	vvp /tmp/huc6280_gate7_tb.out
+
+gate7: gate7_mmu gate7_integration
+
 gate8:
 	iverilog -g2012 -s huc_6280_gate8_tb -o /tmp/huc6280_gate8_tb.out \
 		hdl/huc_6280_regs.sv hdl/huc_6280_inst.sv hdl/huc_6280_core.sv \
@@ -78,9 +91,9 @@ gate9_functional:
 
 gate9: gate3_regression gate9_functional
 
-gates: gate1 gate2 gate3 gate4 gate5 gate6 gate8 gate9
+gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9
 
 clean:
 	-rm -f *.vvp
 
-.PHONY: help gate1 gate2 gate3 gate4 gate5 gate6 gate8 gate9 gate9_functional gate3_check gate3_smoke gate3_regression_compile gate3_regression gate3_klaus_compile gates clean
+.PHONY: help gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate7_mmu gate7_integration gate8 gate9 gate9_functional gate3_check gate3_smoke gate3_regression_compile gate3_regression gate3_klaus_compile gates clean

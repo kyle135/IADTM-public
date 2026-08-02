@@ -66,24 +66,26 @@ module huc6280
     // Local nets
     //-----------------------------------------------------------------------------------
     logic [15:0] w_cpu_adr;                     // Gate-3 logical CPU address
+    logic [A-1:0] w_physical_adr;               // MMU-translated physical address
     logic [D-1:0] w_cpu_rdata;                  // CPU read data
     logic [D-1:0] w_cpu_wdata;                  // CPU write data
     logic         w_cpu_write;                  // High during CPU write cycles
     logic         w_cpu_sync;                   // Baseline opcode-fetch indicator
     logic         w_cpu_hsm;                    // HuC6280 high-speed mode
+    logic         w_mpr_write;                  // TAM register-write strobe
+    logic [7:0]   w_mpr_mask;                   // TAM/TMA register-select mask
+    logic [7:0]   w_mpr_wdata;                  // TAM accumulator value
+    logic [7:0]   w_mpr_rdata;                  // TMA selected register value
     logic         w_unused;                     // Sink for deferred peripheral inputs
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign o_clk_n   = ~i_clk;                  // Inverted system-clock output
-    assign o_adr     = {{(A-16){1'b0}}, w_cpu_adr};
+    assign o_adr     = w_physical_adr;
     assign w_cpu_rdata = t_dat;
     assign o_rd_n    =  w_cpu_write;
     assign o_wr_n    = ~w_cpu_write;
-    assign o_cer_n   = 1'b1;                    // Work-RAM chip enable deasserted
-    assign o_ce7_n   = 1'b1;                    // VDC chip enable deasserted
-    assign o_cek_n   = 1'b1;                    // VCE chip enable deasserted
     assign o_gpo     = '0;                      // I/O port output idle
     assign o_hsm     = w_cpu_hsm;
     assign o_sync    = w_cpu_sync;
@@ -102,13 +104,26 @@ module huc6280
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    // TODO: architectural state (PC, A/X/Y, S, P), the eight MMU MPR registers, and the
-    //       timer/PSG state implemented as always_ff-based sub-modules, with a
+    // TODO: timer/PSG state implemented as always_ff-based sub-modules, with a
     //       synchronous active-low reset per CODING_STANDARDS.md sections 6 and 11.
 
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
+    huc_6280_mmu u_mmu (
+        .i_clk              ( i_clk                  ),
+        .i_rstn             ( i_rstn                 ),
+        .i_logical_addr     ( w_cpu_adr              ),
+        .i_mpr_write        ( w_mpr_write            ),
+        .i_mpr_mask         ( w_mpr_mask             ),
+        .i_mpr_wdata        ( w_mpr_wdata            ),
+        .o_mpr_rdata        ( w_mpr_rdata            ),
+        .o_physical_addr    ( w_physical_adr         ),
+        .o_cer_n            ( o_cer_n                ),
+        .o_ce7_n            ( o_ce7_n                ),
+        .o_cek_n            ( o_cek_n                )
+    );
+
     huc_6280_core u_baseline_core (
         .i_clk              ( i_clk                  ),
         .i_rstn             ( i_rstn                 ),
@@ -118,11 +133,15 @@ module huc6280
         .i_irq2_n           ( i_irq2_n               ),
         .i_nmi_n            ( i_nmi_n                ),
         .i_tiq_n            ( 1'b1                   ),
+        .i_mpr_rdata        ( w_mpr_rdata            ),
         .o_addr             ( w_cpu_adr              ),
         .o_data             ( w_cpu_wdata            ),
         .o_write            ( w_cpu_write            ),
         .o_sync             ( w_cpu_sync             ),
-        .o_hsm              ( w_cpu_hsm              )
+        .o_hsm              ( w_cpu_hsm              ),
+        .o_mpr_write        ( w_mpr_write            ),
+        .o_mpr_mask         ( w_mpr_mask             ),
+        .o_mpr_wdata        ( w_mpr_wdata            )
     );
 
 endmodule : huc6280

@@ -8,11 +8,15 @@ module huc_6280_core (
     input  wire        i_irq2_n,
     input  wire        i_nmi_n,
     input  wire        i_tiq_n,
+    input  wire  [7:0] i_mpr_rdata,
     output logic [15:0] o_addr,
     output logic [7:0] o_data,
     output logic       o_write,
     output logic       o_sync,
-    output logic       o_hsm
+    output logic       o_hsm,
+    output logic       o_mpr_write,
+    output logic [7:0] o_mpr_mask,
+    output logic [7:0] o_mpr_wdata
 );
     typedef enum logic [5:0] {
         S_RESET_LO,
@@ -132,7 +136,8 @@ module huc_6280_core (
 
     function automatic [3:0] address_mode(input [7:0] opcode);
         case (opcode)
-            8'h03,8'h09,8'h13,8'h23,8'h29,8'h49,8'h69,8'h89,8'hA0,8'hA2,8'hA9,
+            8'h03,8'h09,8'h13,8'h23,8'h29,8'h43,8'h49,8'h53,8'h69,8'h89,
+            8'hA0,8'hA2,8'hA9,
             8'hC0,8'hC9,8'hE0,8'hE9:
                 address_mode = AM_IMM;
             8'h04,8'h05,8'h06,8'h07,8'h14,8'h17,8'h24,8'h25,8'h26,8'h27,
@@ -298,6 +303,9 @@ module huc_6280_core (
         o_write   = 1'b0;
         o_sync    = 1'b0;
         o_hsm     = r_hsm;
+        o_mpr_write = 1'b0;
+        o_mpr_mask = r_operand_lo;
+        o_mpr_wdata = w_a;
         w_ir_load = 1'b0;
         w_we_a    = 1'b0;
         w_we_x    = 1'b0;
@@ -548,6 +556,11 @@ module huc_6280_core (
             end
             S_EXECUTE: begin
                 case (w_opcode)
+                    8'h43: begin
+                        w_a_next = i_mpr_rdata;
+                        w_we_a = i_rdy;
+                    end
+                    8'h53: o_mpr_write = i_rdy;
                     8'hA9,8'hA5,8'hB5,8'hAD,8'hBD,8'hB9,8'hA1,8'hB1: begin
                         w_a_next = w_operand;
                         w_we_a   = i_rdy;

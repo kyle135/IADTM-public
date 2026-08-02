@@ -29,32 +29,31 @@ transfer instructions, and a software-selectable CPU speed (1.79 MHz low /
 
 The HuC6280 path now owns its architectural state, decode metadata, classic
 6502 execution engine, CMOS extensions, HuC6280 miscellaneous operations,
-block transfers, and interrupt control. Gates 0-6, 8, and 9 are complete: one
-aggregate target passes all 73 applicable classic directed tests, the Gate 4-6
-and Gate 8 directed suites, and a HuC6280 functional ROM boot-to-pass run. The
+block transfers, memory management, and interrupt control. Gates 0-9 are
+complete: one aggregate target passes all 73 applicable classic directed tests,
+the Gate 4-8 directed suites, and a HuC6280 functional ROM boot-to-pass run. The
 NMOS indirect-JMP wrap case is replaced by a directed CMOS-correct expectation.
 
 ### Implemented and build-proven
 
-- `hdl/huc6280.sv` — stable external interface integrated with the owned
-  baseline core; the 16-bit logical bus is zero-extended pending the MPR/MMU
-  gate.
+- `hdl/huc6280.sv` — stable external interface integrating the owned core and
+  translating its 16-bit logical bus to the 21-bit physical address bus.
 - `hdl/huc_6280_regs.sv` — A/X/Y/S/P (including `T`) and PC architectural state.
 - `hdl/huc_6280_inst.sv` and `hdl/huc_6280_decoder.sv` — synchronous instruction
   capture and deterministic classic/CMOS/HuC opcode metadata.
 - `hdl/huc_6280_core.sv` — owned classic-6502 datapath and Moore execution FSM,
-  including interrupt-resumable block transfers and the HuC vector/controller
-  behavior.
+  including `TAM`/`TMA`, interrupt-resumable block transfers, and the HuC
+  vector/controller behavior.
+- `hdl/huc_6280_mmu.sv` — eight MPRs, logical-to-physical translation, and
+  work-RAM/VDC/VCE chip-select decode.
 - `hvl/` and `sw/` — register, decode, smoke, 73-case classic regression,
   extension-gate suites, Klaus harness, and HuC functional-ROM flow.
 
 ### Still missing
 
-- `TAM`/`TMA` memory-management operations.
-- The memory management unit (eight MPRs, logical-to-physical translation, and
-  chip-select decode) and the integrated peripherals (interval timer, 6-channel
-  PSG, parallel I/O port). The core interrupt controller is present, while the
-  wrapper's timer input remains inactive pending timer integration.
+- The integrated peripherals (interval timer, 6-channel PSG, parallel I/O
+  port). The core interrupt controller is present, while the wrapper's timer
+  input remains inactive pending timer integration.
 - Synthesis results.
 
 ## Design Work Spec
@@ -118,6 +117,10 @@ order they should be tackled.
 - Gate 6: all five block-transfer modes, 16-bit and zero-length behavior,
   architectural-register preservation, and persistent state for interrupt
   resumption. **Complete.**
+
+- Gate 7: eight MPRs, `TAM`/`TMA`, 16-to-21-bit address translation, and
+  `/CER`/`/CE7`/`/CEK` decode. Directed coverage checks every MPR against all
+  256 bank values and an instruction-level live-remapping flow. **Complete.**
 
 - Gate 8: HuC vectors and priority, interrupt entry/RTI, `$1402` mask and
   `$1403` status/acknowledge behavior, transfer resumption, and stable
@@ -227,11 +230,12 @@ the entry point for a future PC Engine board-level ladder.
 
 ## Verification
 
-Run `make gates` for Gates 1-6, 8, and 9, including the 73 applicable directed
-classic-6502 cases, extension suites, interrupt/bus checks, and the HuC6280
-functional ROM. The inherited NMOS-only `JMP ($xxFF)` page-wrap case is
-excluded; Gate 4 directly checks the corrected CMOS behavior instead. The
-shared regression writer selects the HuC reset and BRK vectors without changing
+Run `make gates` for Gates 1-9, including the 73 applicable directed
+classic-6502 cases, extension suites, exhaustive MPR mapping, interrupt/bus
+checks, and the HuC6280 functional ROM. The inherited NMOS-only `JMP ($xxFF)`
+page-wrap case is excluded; Gate 4 directly checks the corrected CMOS behavior
+instead. The shared regression writer selects the HuC reset and BRK vectors
+without changing
 its MOS defaults. The Klaus harness remains available through
 `make gate3_klaus_compile`; its prior run reached the `$3469` pass loop after
 127,283,467 core cycles.
@@ -244,3 +248,4 @@ its MOS defaults. The Klaus harness remains available through
 | 2026-08-02 | `a198447e` | Gate 3 | Completed the HuC6280-owned classic execution core; passed 74 directed cases and the Klaus functional ROM. |
 | 2026-08-02 | `4114ebbc` | Gates 4-5 | Added CMOS and HuC6280 core extensions, directed Gate 4/5 suites, speed-mode output, and aggregate verification. |
 | 2026-08-02 | `30f7abf8` | Gates 6, 8-9 | Added interrupt-resumable block transfers, HuC interrupts and bus controls, architecture-aware regression vectors, and the HuC functional-ROM gate. |
+| 2026-08-02 | `_pending_` | Gate 7 | Added eight MPRs, `TAM`/`TMA`, 21-bit physical translation, chip-select decode, and exhaustive mapping/integration coverage. |
