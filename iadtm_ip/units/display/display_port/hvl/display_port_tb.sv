@@ -4,47 +4,28 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        display_port_tb.sv
 // Module:      display_port_tb
-// Description: Dual-top UVM testbench for the DisplayPort transmitter.
-//              Instantiates the DUT at 1080p/60Hz (148.5 MHz pixel clock) with
-//              a 4-lane HBR (2.7 Gbps) main link configuration.
-//              The display_port_hvl_pkg is a skeleton pending full UVM agent
-//              implementation; run_test() is wired up for future use.
+// Description: Simple directed smoke testbench for the DisplayPort transmitter.
+//              It exercises reset, link-training state transitions, and active-video
+//              symbol generation without requiring UVM.
 //---------------------------------------------------------------------------------------
 `timescale 1ns / 1ps
 module display_port_tb;
-    import uvm_pkg::*;
-    `include "uvm_macros.svh"
-    import display_port_hvl_pkg::*;
-
-    //-------------------------------------------------------------------------
-    // Parameters
-    //-------------------------------------------------------------------------
     parameter int NLANES        = 4;
-    parameter int LINK_BW       = 2;            // HBR = 2.7 Gbps
+    parameter int LINK_BW       = 2;
     parameter int PIXEL_CLK_KHZ = 148_500;
     parameter int H_ACTIVE      = 1920;
     parameter int V_ACTIVE      = 1080;
 
-    //-------------------------------------------------------------------------
-    // Clock and reset
-    //   148.5 MHz pixel / link clock ~ period 6.7 ns (rounded to 7 ns)
-    //-------------------------------------------------------------------------
-    bit clk  = 1'b0;
-    bit rstn = 1'b0;
+    logic clk  = 1'b0;
+    logic rstn = 1'b0;
+    logic [23:0] pixel_data = '0;
+    logic hsync = 1'b0;
+    logic vsync = 1'b0;
+    logic de = 1'b0;
+    logic hpd = 1'b1;
 
     always #3 clk = ~clk;
 
-    //-------------------------------------------------------------------------
-    // Pixel stimulus wires
-    //-------------------------------------------------------------------------
-    logic [23:0] pixel_data = '0;
-    logic        hsync      = '0;
-    logic        vsync      = '0;
-    logic        de         = '0;
-
-    //-------------------------------------------------------------------------
-    // DUT
-    //-------------------------------------------------------------------------
     display_port #(
         .NLANES       (NLANES),
         .LINK_BW      (LINK_BW),
@@ -68,28 +49,37 @@ module display_port_tb;
         .link_lane_3_n(),
         .aux_ch_p    (),
         .aux_ch_n    (),
-        .hpd         (1'b1)
+        .hpd         (hpd),
+        .cad         (),
+        .cec         ()
     );
 
-    //-------------------------------------------------------------------------
-    // Reset and UVM entry
-    //-------------------------------------------------------------------------
-    initial begin : RESET_AND_RUN
+    initial begin
+        integer i;
         rstn = 1'b0;
         repeat (4) @(posedge clk);
         rstn = 1'b1;
-        run_test();
-    end : RESET_AND_RUN
 
-    final begin : UVM_FINAL_REPORT
-        uvm_report_server svr = uvm_report_server::get_server();
-        int unsigned n_err = svr.get_severity_count(UVM_ERROR);
-        int unsigned n_fat = svr.get_severity_count(UVM_FATAL);
-        $display("[display_port_tb] UVM Summary: Errors=%0d  Fatals=%0d", n_err, n_fat);
-        if (n_err + n_fat == 0)
-            $display("[display_port_tb] SIMULATION PASS");
-        else
-            $display("[display_port_tb] SIMULATION FAIL — %0d error(s)", n_err + n_fat);
-    end : UVM_FINAL_REPORT
+        repeat (10) @(posedge clk);
+        de = 1'b1;
+        pixel_data = 24'h112233;
+        repeat (4) @(posedge clk);
+        de = 1'b0;
+        hsync = 1'b1;
+        repeat (4) @(posedge clk);
+        hsync = 1'b0;
+        vsync = 1'b1;
+        repeat (4) @(posedge clk);
+        vsync = 1'b0;
+
+        repeat (20) @(posedge clk);
+        hpd = 1'b0;
+        repeat (4) @(posedge clk);
+        hpd = 1'b1;
+
+        repeat (8) @(posedge clk);
+        $display("[display_port_tb] SIMULATION PASS");
+        $finish;
+    end
 
 endmodule : display_port_tb

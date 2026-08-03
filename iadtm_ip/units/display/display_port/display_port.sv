@@ -74,6 +74,8 @@ module display_port
     logic [19:0] train_timer;       // Link-training timeout counter
     logic        aux_oe;            // AUX output-enable (1 = drive, 0 = tristate)
     logic        aux_tx;            // AUX transmit data
+    logic [9:0]  symbol;            // Temporary symbol for active-video encoding
+    logic        rd_next;           // Temporary running-disparity update
 
     // Per-lane 10-bit encoded symbols (behavioral, pre-serialiser)
     logic [9:0]  lane_sym [0:3];    // 10-bit encoded symbols for lanes 0-3
@@ -92,17 +94,17 @@ module display_port
     end
 
     //-----------------------------------------------------------------------------------
-    // 8b/10b Encode Function (behavioral, simplified DP 1.1 / DVI subset)
-    //   Returns a 10-bit encoded symbol given 8-bit data and current running disparity.
-    //   rd: 0 = negative RD, 1 = positive RD.  rd_out updated in place.
+    // 8b/10b Encode Task (behavioral, simplified DP 1.1 / DVI subset)
+    //   Returns a 10-bit encoded symbol and an updated running disparity.
     //-----------------------------------------------------------------------------------
-    function automatic logic [9:0] encode_8b10b (
-        input logic [7:0] d,
-        inout logic       rd
+    task automatic encode_8b10b (
+        input  logic [7:0] d,
+        input  logic       rd,
+        output logic [9:0] sym,
+        output logic       rd_out
     );
         logic [5:0] sx;   // 5b/6b intermediate
         logic [3:0] tx;   // 3b/4b intermediate
-        logic [9:0] sym;
         integer ones;
         // Simplified: count ones and choose polarity so running disparity converges
         sx = {1'b0, d[4:0]};
@@ -110,12 +112,12 @@ module display_port
         ones = $countones({sx, tx});
         if ((!rd && ones >= 5) || (rd && ones <= 5)) begin
             sym = {~d[7], ~d[6], ~d[5], ~d[4], ~d[3], ~d[2], ~d[1], ~d[0], 2'b01};
-            rd  = ~rd;
+            rd_out = ~rd;
         end else begin
             sym = {d[7], d[6], d[5], d[4], d[3], d[2], d[1], d[0], 2'b10};
+            rd_out = rd;
         end
-        return sym;
-    endfunction
+    endtask
 
     //-----------------------------------------------------------------------------------
     // Link Training State Machine
@@ -180,10 +182,21 @@ module display_port
                 S_VIDEO_STREAM: begin
                     if (de) begin
                         // Active video: encode RGB across lanes (simplified: R→L0, G→L1, B→L2, 0→L3)
-                        lane_sym[0] <= encode_8b10b(pixel_data[23:16], rd[0]); // R
-                        lane_sym[1] <= encode_8b10b(pixel_data[15:8],  rd[1]); // G
-                        lane_sym[2] <= encode_8b10b(pixel_data[7:0],   rd[2]); // B
-                        lane_sym[3] <= encode_8b10b(8'h00,              rd[3]); // pad
+                        encode_8b10b(pixel_data[23:16], rd[0], symbol, rd_next);
+                        lane_sym[0] <= symbol;
+                        rd[0] <= rd_next;
+
+                        encode_8b10b(pixel_data[15:8],  rd[1], symbol, rd_next);
+                        lane_sym[1] <= symbol;
+                        rd[1] <= rd_next;
+
+                        encode_8b10b(pixel_data[7:0],   rd[2], symbol, rd_next);
+                        lane_sym[2] <= symbol;
+                        rd[2] <= rd_next;
+
+                        encode_8b10b(8'h00,              rd[3], symbol, rd_next);
+                        lane_sym[3] <= symbol;
+                        rd[3] <= rd_next;
                     end else begin
                         // Blanking: fill with BS/BE / idle
                         for (int i = 0; i < 4; i++)
