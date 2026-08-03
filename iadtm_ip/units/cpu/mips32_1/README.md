@@ -1230,35 +1230,30 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 No high-severity open items are currently tracked for `mips32_1`.
 
-### LOW — Predictor WB Alignment Still Uses Content-Match Heuristic
+### LOW — Predictor WB Retire-ID Alignment Needs Full Regression Signoff
 
 **ID:** OI-V5  **Scope:** `hvl/predictor/src/mips32_1_predictor.svh`
 
-OI-V4 is now closed at the scoreboard layer: WB compare is strict pairwise (`strict=1`) with
-no warm-up/resync path, and both full and opcode-sweep regressions pass with `queue_empty=0`.
+OI-V4 is closed at the scoreboard layer: WB compare is strict pairwise (`strict=1`) with
+no warm-up/resync path.
 
-Predictor WB alignment still uses a content-match queue (`wb_c_adr` + `wb_c_dat`) and bounded
-startup fallback to emit WB-expected events in retire-aligned order. This is currently stable and
-keeps strict scoreboard checks green, but it remains a modeling heuristic.
+OI-V5 implementation has now advanced in the predictor (`1a5ee8db`):
 
-Progress update:
+- Replaced content-match + startup-fallback WB alignment with retire-ID keyed matching.
+- Added explicit pending-ID handling for startup skew (actual-retire before expected-intent).
+- Removed drop/fallback heuristic behavior and replaced it with ID-based publish/resolve.
 
-- Added explicit WB retire provenance fields (`wb_retire_id`, `wb_retire_valid`) to top-level
-  sequence items and monitor-captured WB events.
-- A direct predictor binding attempt using retire IDs for expected-WB publication was tested,
-  but produced regressions in both full and opcode-sweep runs and was reverted.
-- Current baseline keeps provenance tagging as instrumentation while retaining the proven
-  content-match + bounded-startup fallback alignment path.
+Remaining work in this item is signoff, not implementation design:
 
-Current measured alignment telemetry (latest clean runs):
+- Re-run `make vcs_all` and `make vcs_opcode_sweep` on a host with VCS available.
+- Confirm clean `WRITEBACK` scoreboard results under retire-ID alignment.
+- Record final telemetry from the new ID-based path and then close OI-V5.
 
-- Full regression (`make vcs_all`): predictor `matched=9`, `dropped=7`,
-  `startup_fallback=2`, `pending=1`; scoreboard `WRITEBACK: Total=11 Fail=0 Pending=0`.
-- Standalone opcode sweep (`make vcs_opcode_sweep`): predictor `matched=87`, `dropped=89`,
-  `startup_fallback=0`, `pending=3`; scoreboard `WRITEBACK: Total=87 Fail=0 Pending=0`.
+Current local status:
 
-- **Recommendation:** Replace content-match + startup fallback with retire-accurate WB intent
-  tagging/tracking so predictor alignment no longer needs drop/fallback behavior.
+- Predictor file compiles clean under editor diagnostics.
+- Full VCS regression could not be executed in this environment because the configured
+  VCS binary path was unavailable.
 
 ### LOW — No Vendor P&R Characterization Yet
 
