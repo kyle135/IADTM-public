@@ -3,5 +3,4 @@ units/axim
 units/axim/axim_master_bfm
 units/basic_combinational_logic
 units/cpu
-units/display/display_port
 units/wishbone
