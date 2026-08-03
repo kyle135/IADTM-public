@@ -21,8 +21,10 @@ independent AHB-Lite buses (one for instruction fetch, one for data) so several 
 aggregated behind an AHB arbiter. It carries a MIPS32r2 programmer's model (32 × 32-bit GPR
 file, Hi/Lo, CP0 system-control, CP1 control registers) and a 16-entry TLB MMU, and is
 verified by a UVM regression that currently runs clean. The integer datapath plus Phase-1
-synchronous-exception infrastructure is implemented; the remaining exception phases are
-tracked as open items.
+synchronous-exception infrastructure is implemented, and the Phase 2+ exception classes
+(interrupts, TLB exceptions, overflow, traps, FPE, RI, TLBR/TLBP) are also implemented and
+validated in directed flow. Remaining tracked work is low-severity verification-modeling and
+implementation-characterization debt; see [§10 Open Items](#10-open-items).
 
 ---
 
