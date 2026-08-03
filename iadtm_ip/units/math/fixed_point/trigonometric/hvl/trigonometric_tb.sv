@@ -4,6 +4,11 @@
 module trigonometric_tb;
     localparam integer D = 32;
     localparam integer F = 14;
+    localparam integer SCALE = (1 << F);
+    localparam integer HALF_PI_Q = 32'sd25736;
+    localparam integer PI_Q = 32'sd51472;
+    localparam integer DIVIDE_EPSILON = 32;
+    localparam integer TANGENT_RELIABLE_COS_MIN = 512;
 
     reg  [D-1:0] angle;
     wire [D-1:0] sine;
@@ -17,6 +22,13 @@ module trigonometric_tb;
     wire [D-1:0] cotangent;
     wire         cotangent_undefined;
     integer failures;
+    integer sweep_cases;
+    integer max_sine_error;
+    integer max_cosine_error;
+    integer max_tangent_error;
+    integer worst_sine_angle;
+    integer worst_cosine_angle;
+    integer worst_tangent_angle;
 
     trigonometric #(.D(D), .F(F)) dut (
         .angle(angle),
@@ -39,6 +51,13 @@ module trigonometric_tb;
         begin
             difference = actual - expected;
             absolute_difference = difference < 0 ? -difference : difference;
+        end
+    endfunction
+
+    function integer absolute_integer;
+        input integer value;
+        begin
+            absolute_integer = value < 0 ? -value : value;
         end
     endfunction
 
@@ -92,8 +111,96 @@ module trigonometric_tb;
         end
     endtask
 
+    task check_against_reference;
+        input signed [D-1:0] test_angle;
+        input integer tolerance_sine;
+        input integer tolerance_cosine;
+        input integer tolerance_tangent;
+        real angle_radians;
+        real expected_sine_real;
+        real expected_cosine_real;
+        real expected_tangent_real;
+        integer expected_sine;
+        integer expected_cosine;
+        integer expected_tangent;
+        integer actual_sine;
+        integer actual_cosine;
+        integer actual_tangent;
+        integer sine_error;
+        integer cosine_error;
+        integer tangent_error;
+        reg expected_tangent_undefined;
+        reg expected_tangent_reliable;
+        begin
+            angle = test_angle;
+            #1;
+
+            angle_radians = $itor(test_angle) / $itor(SCALE);
+            expected_sine_real = $sin(angle_radians);
+            expected_cosine_real = $cos(angle_radians);
+            expected_tangent_real = $tan(angle_radians);
+
+            expected_sine = $rtoi(expected_sine_real * $itor(SCALE));
+            expected_cosine = $rtoi(expected_cosine_real * $itor(SCALE));
+            expected_tangent = $rtoi(expected_tangent_real * $itor(SCALE));
+            expected_tangent_undefined = absolute_integer(expected_cosine)
+                                       <= DIVIDE_EPSILON;
+            expected_tangent_reliable = absolute_integer(expected_cosine)
+                                     > TANGENT_RELIABLE_COS_MIN;
+
+            actual_sine = $signed(sine);
+            actual_cosine = $signed(cosine);
+            actual_tangent = $signed(tangent);
+
+            sine_error = absolute_integer(actual_sine - expected_sine);
+            cosine_error = absolute_integer(actual_cosine - expected_cosine);
+            tangent_error = absolute_integer(actual_tangent - expected_tangent);
+
+            if (sine_error > max_sine_error) begin
+                max_sine_error = sine_error;
+                worst_sine_angle = test_angle;
+            end
+            if (cosine_error > max_cosine_error) begin
+                max_cosine_error = cosine_error;
+                worst_cosine_angle = test_angle;
+            end
+            if (!expected_tangent_undefined && expected_tangent_reliable &&
+                (tangent_error > max_tangent_error)) begin
+                max_tangent_error = tangent_error;
+                worst_tangent_angle = test_angle;
+            end
+
+            if ((sine_error > tolerance_sine) ||
+                (cosine_error > tolerance_cosine) ||
+                ((tangent_undefined !== expected_tangent_undefined)) ||
+                (!expected_tangent_undefined && expected_tangent_reliable &&
+                 (tangent_error > tolerance_tangent))) begin
+                $display("FAIL sweep angle=%0d sin=%0d/%0d cos=%0d/%0d tan=%0d/%0d undef=%0b/%0b",
+                         test_angle,
+                         actual_sine, expected_sine,
+                         actual_cosine, expected_cosine,
+                         actual_tangent, expected_tangent,
+                         tangent_undefined, expected_tangent_undefined);
+                failures = failures + 1;
+            end
+
+            sweep_cases = sweep_cases + 1;
+        end
+    endtask
+
     initial begin
+        integer q_angle;
+        integer offset;
+
         failures = 0;
+        sweep_cases = 0;
+        max_sine_error = 0;
+        max_cosine_error = 0;
+        max_tangent_error = 0;
+        worst_sine_angle = 0;
+        worst_cosine_angle = 0;
+        worst_tangent_angle = 0;
+
         check(32'sd0,      32'sd0,       32'sd16384,   32'sd0,       1'b0, 8);
         check_reciprocals(32'sd0, 1'b1, 32'sd16384, 1'b0, 32'sd0, 1'b1, 8);
         check(32'sd8579,   32'sd8192,    32'sd14189,   32'sd9459,    1'b0, 32);
@@ -106,6 +213,22 @@ module trigonometric_tb;
         check_reciprocals(32'sd16384, 1'b0, 32'sd0, 1'b1, 32'sd0, 1'b0, 48);
         check(32'sd51472,  32'sd0,      -32'sd16384,   32'sd0,       1'b0, 32);
         check_reciprocals(32'sd0, 1'b1, -32'sd16384, 1'b0, 32'sd0, 1'b1, 48);
+
+        // Broad sweep over [-pi, pi] in Q14 steps of 1/32 rad.
+        for (q_angle = -PI_Q; q_angle <= PI_Q; q_angle = q_angle + 512)
+            check_against_reference(q_angle, 160, 160, 7000);
+
+        // Dense checks around the tangent poles at +/-pi/2.
+        for (offset = -256; offset <= 256; offset = offset + 16) begin
+            check_against_reference(HALF_PI_Q + offset, 192, 192, 10000);
+            check_against_reference(-HALF_PI_Q + offset, 192, 192, 10000);
+        end
+
+        $display("SWEEP SUMMARY: cases=%0d max|sin_err|=%0d @angle=%0d max|cos_err|=%0d @angle=%0d max|tan_err|=%0d @angle=%0d",
+                 sweep_cases,
+                 max_sine_error, worst_sine_angle,
+                 max_cosine_error, worst_cosine_angle,
+                 max_tangent_error, worst_tangent_angle);
 
         if (failures == 0)
             $display("SIMULATION PASS");
