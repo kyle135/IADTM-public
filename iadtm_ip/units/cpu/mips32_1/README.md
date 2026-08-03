@@ -1248,12 +1248,15 @@ Remaining work in this item is signoff, not implementation design:
 - Re-run `make vcs_all` and `make vcs_opcode_sweep` on a host with VCS available.
 - Confirm clean `WRITEBACK` scoreboard results under retire-ID alignment.
 - Record final telemetry from the new ID-based path and then close OI-V5.
+- Use `scripts/oi_v5_signoff.sh` to run both regressions and print WB telemetry in one step.
 
 Current local status:
 
 - Predictor file compiles clean under editor diagnostics.
 - Full VCS regression could not be executed in this environment because the configured
   VCS binary path was unavailable.
+- Questa UVM regression could not be used as fallback here due a missing `svverification`
+  license feature in this session.
 
 ### LOW — No Vendor P&R Characterization Yet
 
