@@ -47,12 +47,14 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     logic        pred_wb_c_val;
     logic [4:0]  pred_wb_c_adr;
     logic [D-1:0] pred_wb_c_dat;
-    mips32_1_sequence_item wb_pred_queue[$];
-    int unsigned wb_align_drop_count;
+    mips32_1_sequence_item wb_pred_by_id[int unsigned];
+    mips32_1_sequence_item wb_actual_pending_by_id[int unsigned];
+    int unsigned wb_pred_next_id;
     int unsigned wb_align_match_count;
-    int unsigned wb_align_startup_fallback_count;
+    int unsigned wb_align_pending_store_count;
+    int unsigned wb_align_pending_resolved_count;
+    int unsigned wb_align_miss_count;
     int unsigned wb_actual_seen_count;
-    localparam int unsigned WB_STARTUP_FALLBACK_WINDOW = 8;
 
     //-------------------------------------------------------------------------
     // Class Methods
@@ -94,10 +96,13 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         pred_wb_c_val = 1'b0;
         pred_wb_c_adr = 5'd0;
         pred_wb_c_dat = '0;
-        wb_pred_queue.delete();
-        wb_align_drop_count = 0;
+        wb_pred_by_id.delete();
+        wb_actual_pending_by_id.delete();
+        wb_pred_next_id = 0;
         wb_align_match_count = 0;
-        wb_align_startup_fallback_count = 0;
+        wb_align_pending_store_count = 0;
+        wb_align_pending_resolved_count = 0;
+        wb_align_miss_count = 0;
         wb_actual_seen_count = 0;
     end
     endfunction : reset_state
@@ -111,6 +116,7 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
     virtual function void write(mips32_1_sequence_item t);
     mips32_1_sequence_item expected;
     mips32_1_sequence_item expected_wb;
+    int unsigned expected_wb_id;
     logic [D-1:0] instruction;
     logic [5:0]   opcode;
     logic [5:0]   funct;
@@ -461,69 +467,74 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         expected_port.write(expected);
 
         // Queue expected WB intents. Emission is aligned to actual WB retire
-        // events in write_wb_actual() to reduce WB stream skew.
+        // events in write_wb_actual() using retire IDs.
         if (pred_wb_c_val && (pred_wb_c_adr != 5'd0)) begin
             expected_wb = mips32_1_sequence_item::type_id::create("expected_wb");
+            expected_wb_id = wb_pred_next_id + 1;
+            wb_pred_next_id = expected_wb_id;
             expected_wb.wb_c_val = 1'b1;
             expected_wb.wb_c_adr = pred_wb_c_adr;
             expected_wb.wb_c_dat = pred_wb_c_dat;
             expected_wb.i_HADDR  = this_pc;
             expected_wb.i_HRDATA = instruction;
-            expected_wb.wb_retire_id    = '0;
-            expected_wb.wb_retire_valid = 1'b0;
-            wb_pred_queue.push_front(expected_wb);
+            expected_wb.wb_retire_id    = expected_wb_id;
+            expected_wb.wb_retire_valid = 1'b1;
+            wb_pred_by_id[expected_wb_id] = expected_wb;
+
+            // If the actual WB retire was seen before this expected intent,
+            // publish now and clear both pending entries.
+            if (wb_actual_pending_by_id.exists(expected_wb_id)) begin
+                wb_expected_port.write(expected_wb);
+                wb_align_match_count++;
+                wb_align_pending_resolved_count++;
+                wb_pred_by_id.delete(expected_wb_id);
+                wb_actual_pending_by_id.delete(expected_wb_id);
+            end
         end
     end
     endfunction : write
 
     virtual function void write_wb_actual(input mips32_1_sequence_item t);
     mips32_1_sequence_item expected_wb;
-    int match_idx;
+    int unsigned actual_id;
     begin
         if (!(t.wb_c_val && (t.wb_c_adr != 5'd0)))
             return;
 
         wb_actual_seen_count++;
-
-        match_idx = -1;
-        // Oldest queued expected WB is at the back.
-        for (int i = wb_pred_queue.size()-1; i >= 0; i--) begin
-            if ((wb_pred_queue[i].wb_c_adr == t.wb_c_adr) &&
-                (wb_pred_queue[i].wb_c_dat == t.wb_c_dat)) begin
-                match_idx = i;
-                break;
-            end
-        end
-
-        if (match_idx < 0) begin
-            if (wb_actual_seen_count <= WB_STARTUP_FALLBACK_WINDOW) begin
-                expected_wb = mips32_1_sequence_item::type_id::create("expected_wb_startup_fallback");
-                expected_wb.wb_c_val = 1'b1;
-                expected_wb.wb_c_adr = t.wb_c_adr;
-                expected_wb.wb_c_dat = t.wb_c_dat;
-                expected_wb.i_HADDR  = t.i_HADDR;
-                expected_wb.i_HRDATA = t.i_HRDATA;
-                wb_expected_port.write(expected_wb);
-                wb_align_startup_fallback_count++;
-                `uvm_info("mips32_1_predictor",
-                    $sformatf("WB startup fallback used for retired WB adr=%0d dat=%08X",
-                        t.wb_c_adr, t.wb_c_dat), UVM_HIGH)
-            end else begin
-                `uvm_warning("mips32_1_predictor",
-                    $sformatf("No predicted WB intent matches retired WB adr=%0d dat=%08X",
-                        t.wb_c_adr, t.wb_c_dat))
-            end
+        if (!t.wb_retire_valid) begin
+            wb_align_miss_count++;
+            `uvm_warning("mips32_1_predictor",
+                $sformatf("Retired WB missing retire ID: adr=%0d dat=%08X",
+                    t.wb_c_adr, t.wb_c_dat))
             return;
         end
 
-        while (wb_pred_queue.size()-1 > match_idx) begin
-            void'(wb_pred_queue.pop_back());
-            wb_align_drop_count++;
+        actual_id = t.wb_retire_id;
+
+        if (wb_pred_by_id.exists(actual_id)) begin
+            expected_wb = wb_pred_by_id[actual_id];
+            wb_expected_port.write(expected_wb);
+            wb_align_match_count++;
+            wb_pred_by_id.delete(actual_id);
+            return;
         end
 
-        expected_wb = wb_pred_queue.pop_back();
-        wb_align_match_count++;
-        wb_expected_port.write(expected_wb);
+        if (wb_actual_pending_by_id.exists(actual_id)) begin
+            wb_align_miss_count++;
+            `uvm_warning("mips32_1_predictor",
+                $sformatf("Duplicate retired WB ID observed: id=%0d adr=%0d dat=%08X",
+                    actual_id, t.wb_c_adr, t.wb_c_dat))
+            return;
+        end
+
+        // Actual retire arrived before the expected intent was produced.
+        // Store and resolve when write() creates the matching expected ID.
+        wb_actual_pending_by_id[actual_id] = t;
+        wb_align_pending_store_count++;
+        `uvm_info("mips32_1_predictor",
+            $sformatf("WB retire pending expected ID: id=%0d adr=%0d dat=%08X",
+                actual_id, t.wb_c_adr, t.wb_c_dat), UVM_HIGH)
     end
     endfunction : write_wb_actual
 
@@ -548,10 +559,10 @@ class mips32_1_predictor extends uvm_subscriber #(mips32_1_sequence_item);
         `uvm_info("mips32_1_predictor",
             $sformatf("instructions predicted: %0d", instr_count), UVM_LOW)
         `uvm_info("mips32_1_predictor",
-            $sformatf("WB alignment: matched=%0d dropped=%0d startup_fallback=%0d actual_seen=%0d pending=%0d",
-                wb_align_match_count, wb_align_drop_count,
-                wb_align_startup_fallback_count, wb_actual_seen_count,
-                wb_pred_queue.size()), UVM_LOW)
+            $sformatf("WB alignment: matched=%0d pending_stored=%0d pending_resolved=%0d misses=%0d actual_seen=%0d expected_pending=%0d actual_pending=%0d",
+                wb_align_match_count, wb_align_pending_store_count,
+                wb_align_pending_resolved_count, wb_align_miss_count,
+                wb_actual_seen_count, wb_pred_by_id.num(), wb_actual_pending_by_id.num()), UVM_LOW)
     endfunction : report_phase
 
 endclass : mips32_1_predictor
