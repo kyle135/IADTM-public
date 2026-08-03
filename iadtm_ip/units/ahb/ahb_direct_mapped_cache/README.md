@@ -4,14 +4,31 @@
 
 ## Overview
 
-Placeholder directory for an AHB-facing direct-mapped cache controller. HDL and
-build scaffolding exist, but the unit README had not yet been written.
+This unit provides a first-pass AHB-Lite wrapper around the protocol-agnostic direct-mapped cache controller. The implementation is intentionally simple: it supports a single outstanding request per AHB transaction, routes requests into the cache controller, and bridges memory responses back to the AHB master side.
+
+## Current Status
+
+- AHB-Lite slave-side request capture is implemented.
+- AHB-Lite master-side memory bridge is implemented.
+- The direct-mapped write-back cache controller is instantiated and exercised by a smoke testbench.
 
 ## Verification
 
-No HVL testbench directory is present yet.
+A simple directed smoke testbench is available at `hvl/ahb_direct_mapped_cache_tb.sv`.
 
-## Known Issues / TODO
+Run with Icarus Verilog:
 
-- Define cache line format, replacement behavior, and AHB timing contract.
-- Add HVL coverage once the implementation contract is stable.
+```bash
+cd iadtm_ip/units/ahb/ahb_direct_mapped_cache
+iverilog -g2012 -o /tmp/ahb_direct_mapped_cache_tb.vvp \
+  hvl/ahb_direct_mapped_cache_tb.sv \
+  hdl/ahb_direct_mapped_cache.sv \
+  ../../cache/direct_mapped_cache_controller/packages/direct_mapped_cache_controller_pkg.sv \
+  ../../cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv
+vvp /tmp/ahb_direct_mapped_cache_tb.vvp
+```
+
+## Known Limitations
+
+- Only a minimal write-then-read path is covered by the smoke testbench.
+- The cache controller still uses a simple direct-mapped write-back policy without a full AHB timing contract refinement.

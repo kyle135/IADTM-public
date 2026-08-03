@@ -120,20 +120,20 @@ module ahb_direct_mapped_cache
     // Cache controller
     //======================================================================
     direct_mapped_cache_controller u_cache (
-        .i_clk      ( i_clk       ),
-        .i_rstn     ( i_rstn      ),
-        .cpu_req  ( cpu_req   ),
-        .cpu_addr ( cpu_addr  ),
-        .cpu_we   ( cpu_we    ),
-        .cpu_wdata( cpu_wdata ),
-        .cpu_ack  ( cpu_ack   ),
-        .cpu_rdata( cpu_rdata ),
-        .mem_req  ( mem_req   ),
-        .mem_addr ( mem_addr  ),
-        .mem_we   ( mem_we    ),
-        .mem_wdata( mem_wdata ),
-        .mem_ack  ( mem_ack   ),
-        .mem_rdata( mem_rdata )
+        .clk       ( i_clk       ),
+        .rstn      ( i_rstn      ),
+        .cpu_req   ( cpu_req     ),
+        .cpu_addr  ( cpu_addr    ),
+        .cpu_we    ( cpu_we      ),
+        .cpu_wdata ( cpu_wdata   ),
+        .cpu_ack   ( cpu_ack     ),
+        .cpu_rdata ( cpu_rdata   ),
+        .mem_req   ( mem_req     ),
+        .mem_addr  ( mem_addr    ),
+        .mem_we    ( mem_we      ),
+        .mem_wdata ( mem_wdata   ),
+        .mem_ack   ( mem_ack     ),
+        .mem_rdata ( mem_rdata   )
     );
 
     //======================================================================

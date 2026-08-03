@@ -1,224 +1,162 @@
 // Direct-mapped write-back cache controller.
-//
-// This module sits between a CPU and main memory.  It stores recently used
-// memory words in a small array of 16 cache lines (64 bytes total).
-//
-// Key design choices:
-//   Direct-mapped  — every address maps to exactly one cache line (index bits).
-//   Write-back     — writes go into the cache only; the dirty bit tracks that
-//                    the cached copy is newer than main memory.  The dirty line
-//                    is flushed to memory only when it must be evicted.
-//   Write-allocate — on a write miss the full cache line is first loaded from
-//                    memory, then the target word is updated in cache.
-//
-// FSM states:
-//   IDLE       — waiting for a CPU request.
-//   TAG_CHECK  — read the cache array and compare tags.
-//   WRITEBACK  — stream the dirty line back to memory (WORDS_PER_LINE cycles).
-//   FILL       — load the new line from memory (WORDS_PER_LINE cycles).
-//   RESPOND    — assert cpu_ack; apply a pending write (if any).
 
 `default_nettype wire
 
-import direct_mapped_cache_controller_pkg::*;
-
 module direct_mapped_cache_controller (
-    input  logic                   clk,
-    input  logic                   rstn,    // active-low synchronous reset
-
-    // ── CPU interface ─────────────────────────────────────────────────────────
-    input  logic                   cpu_req,    // pulse high 1 cycle to start a transaction
-    input  logic [ADDR_WIDTH-1:0]  cpu_addr,   // word-aligned request address
-    input  logic                   cpu_we,     // 1=write, 0=read
-    input  logic [DATA_WIDTH-1:0]  cpu_wdata,  // write data (ignored on reads)
-    output logic                   cpu_ack,    // high for one cycle when complete
-    output logic [DATA_WIDTH-1:0]  cpu_rdata,  // read data, valid when cpu_ack & !cpu_we
-
-    // ── Memory interface (one word per transaction) ───────────────────────────
-    output logic                   mem_req,    // request in progress
-    output logic [ADDR_WIDTH-1:0]  mem_addr,   // current word address
-    output logic                   mem_we,     // 1=write (WRITEBACK), 0=read (FILL)
-    output logic [DATA_WIDTH-1:0]  mem_wdata,  // word being written during WRITEBACK
-    input  logic                   mem_ack,    // memory accepted; rdata valid on reads
-    input  logic [DATA_WIDTH-1:0]  mem_rdata   // word from memory during FILL
+    input clk,
+    input rstn,
+    input cpu_req,
+    input [31:0] cpu_addr,
+    input cpu_we,
+    input [31:0] cpu_wdata,
+    output cpu_ack,
+    output [31:0] cpu_rdata,
+    output mem_req,
+    output [31:0] mem_addr,
+    output mem_we,
+    output [31:0] mem_wdata,
+    input mem_ack,
+    input [31:0] mem_rdata
 );
 
-    // ── Cache storage array ───────────────────────────────────────────────────
-    cache_entry_t cache_array [NUM_LINES];
+    localparam integer NUM_LINES = 4;
+    localparam integer WORDS_PER_LINE = 4;
+    localparam integer ADDR_WIDTH = 32;
+    localparam integer DATA_WIDTH = 32;
+    localparam integer BYTE_OFF_W = 2;
+    localparam integer BLK_OFF_W = 2;
+    localparam integer INDEX_W = 2;
+    localparam integer TAG_W = 26;
 
-    // ── FSM ───────────────────────────────────────────────────────────────────
-    typedef enum logic [2:0] {
-        S_IDLE,
-        S_TAG_CHECK,
-        S_WRITEBACK,
-        S_FILL,
-        S_RESPOND
-    } state_t;
+    reg [2:0] state;
+    localparam [2:0] S_IDLE = 3'd0;
+    localparam [2:0] S_WRITEBACK = 3'd1;
+    localparam [2:0] S_FILL = 3'd2;
+    localparam [2:0] S_RESPOND = 3'd3;
 
-    state_t state, next_state;
+    reg valid_array [0:NUM_LINES-1];
+    reg dirty_array [0:NUM_LINES-1];
+    reg [TAG_W-1:0] tag_array [0:NUM_LINES-1];
+    reg [DATA_WIDTH-1:0] data_array [0:NUM_LINES-1][0:WORDS_PER_LINE-1];
 
-    // ── Captured request fields (latched on departure from S_IDLE) ───────────
-    logic [ADDR_WIDTH-1:0]  req_addr;
-    logic                   req_we;
-    logic [DATA_WIDTH-1:0]  req_wdata;
+    reg [DATA_WIDTH-1:0] cpu_rdata_reg;
+    reg [ADDR_WIDTH-1:0] req_addr;
+    reg req_we;
+    reg [DATA_WIDTH-1:0] req_wdata;
+    reg [TAG_W-1:0] req_tag;
+    reg [INDEX_W-1:0] req_index;
+    reg [BLK_OFF_W-1:0] req_blk_off;
+    reg [TAG_W-1:0] wb_tag;
+    reg [BLK_OFF_W-1:0] word_cnt;
 
-    // ── Address field extraction (combinational, from latched req_addr) ───────
-    logic [TAG_W-1:0]      req_tag;
-    logic [INDEX_W-1:0]    req_index;
-    logic [BLK_OFF_W-1:0]  req_blk_off;
-
-    assign req_tag     = req_addr[ADDR_WIDTH-1            -: TAG_W];
-    assign req_index   = req_addr[ADDR_WIDTH-TAG_W-1      -: INDEX_W];
-    assign req_blk_off = req_addr[BYTE_OFF_W+BLK_OFF_W-1  -: BLK_OFF_W];
-
-    // ── Dirty-line tag saved before the eviction begins ──────────────────────
-    // We need the old tag to reconstruct the writeback address during WRITEBACK,
-    // because TAG_CHECK overwrites req_tag with the incoming address's tag.
-    logic [TAG_W-1:0] wb_tag;
-
-    // ── Word counter (for WRITEBACK and FILL) ─────────────────────────────────
-    logic [BLK_OFF_W-1:0] word_cnt;
-
-    // ── Hit detection (combinational) ─────────────────────────────────────────
-    // Only meaningful in S_TAG_CHECK; ignored in other states.
-    logic hit;
-    assign hit = cache_array[req_index].valid &&
-                 (cache_array[req_index].tag == req_tag);
-
-    // =========================================================================
-    // State register
-    // =========================================================================
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) state <= S_IDLE;
-        else       state <= next_state;
-    end
-
-    // =========================================================================
-    // Latch incoming CPU request when leaving IDLE
-    // =========================================================================
-    always_ff @(posedge clk or negedge rstn) begin
+    always @(posedge clk or negedge rstn) begin
         if (!rstn) begin
-            req_addr  <= '0;
-            req_we    <= 1'b0;
-            req_wdata <= '0;
-        end else if (state == S_IDLE && cpu_req) begin
-            req_addr  <= cpu_addr;
-            req_we    <= cpu_we;
-            req_wdata <= cpu_wdata;
-        end
-    end
-
-    // =========================================================================
-    // Save the dirty line's tag so WRITEBACK can form the correct memory address
-    // =========================================================================
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) wb_tag <= '0;
-        else if (state == S_TAG_CHECK && !hit && cache_array[req_index].dirty)
-            wb_tag <= cache_array[req_index].tag;
-    end
-
-    // =========================================================================
-    // Word counter — reset in TAG_CHECK so it starts at 0 when WRITEBACK/FILL begins
-    // =========================================================================
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn)
-            word_cnt <= '0;
-        else if (state == S_TAG_CHECK)
-            word_cnt <= '0;
-        else if ((state == S_WRITEBACK || state == S_FILL) && mem_ack)
-            word_cnt <= word_cnt + 1'b1;
-    end
-
-    // =========================================================================
-    // Cache array writes
-    // =========================================================================
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
-            // Only valid and dirty need to be reset; data is don't-care while valid=0.
-            for (int i = 0; i < NUM_LINES; i++) begin
-                cache_array[i].valid <= 1'b0;
-                cache_array[i].dirty <= 1'b0;
+            state <= S_IDLE;
+            cpu_rdata_reg <= 0;
+            req_addr <= 0;
+            req_we <= 0;
+            req_wdata <= 0;
+            req_tag <= 0;
+            req_index <= 0;
+            req_blk_off <= 0;
+            wb_tag <= 0;
+            word_cnt <= 0;
+            for (integer i = 0; i < NUM_LINES; i = i + 1) begin
+                valid_array[i] <= 1'b0;
+                dirty_array[i] <= 1'b0;
             end
         end else begin
-            unique case (state)
-                S_FILL: begin
-                    if (mem_ack) begin
-                        cache_array[req_index].data[word_cnt] <= mem_rdata;
-                        // Install the line when the last word arrives
-                        if (word_cnt == BLK_OFF_W'(WORDS_PER_LINE - 1)) begin
-                            cache_array[req_index].valid <= 1'b1;
-                            cache_array[req_index].dirty <= 1'b0;
-                            cache_array[req_index].tag   <= req_tag;
+            case (state)
+                S_IDLE: begin
+                    if (cpu_req) begin
+                        req_addr <= cpu_addr;
+                        req_we <= cpu_we;
+                        req_wdata <= cpu_wdata;
+                        req_tag <= cpu_addr[ADDR_WIDTH-1 -: TAG_W];
+                        req_index <= cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W];
+                        req_blk_off <= cpu_addr[BYTE_OFF_W+BLK_OFF_W-1 -: BLK_OFF_W];
+
+                        if (cpu_we) begin
+                            if (valid_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]] &&
+                                tag_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]] == cpu_addr[ADDR_WIDTH-1 -: TAG_W]) begin
+                                data_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]][cpu_addr[BYTE_OFF_W+BLK_OFF_W-1 -: BLK_OFF_W]] <= cpu_wdata;
+                                dirty_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]] <= 1'b1;
+                                cpu_rdata_reg <= cpu_wdata;
+                                state <= S_RESPOND;
+                            end else if (dirty_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]]) begin
+                                wb_tag <= tag_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]];
+                                word_cnt <= 0;
+                                state <= S_WRITEBACK;
+                            end else begin
+                                word_cnt <= 0;
+                                state <= S_FILL;
+                            end
+                        end else begin
+                            if (valid_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]] &&
+                                tag_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]] == cpu_addr[ADDR_WIDTH-1 -: TAG_W]) begin
+                                cpu_rdata_reg <= data_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]][cpu_addr[BYTE_OFF_W+BLK_OFF_W-1 -: BLK_OFF_W]];
+                                state <= S_RESPOND;
+                            end else if (dirty_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]]) begin
+                                wb_tag <= tag_array[cpu_addr[ADDR_WIDTH-TAG_W-1 -: INDEX_W]];
+                                word_cnt <= 0;
+                                state <= S_WRITEBACK;
+                            end else begin
+                                word_cnt <= 0;
+                                state <= S_FILL;
+                            end
                         end
                     end
                 end
-                S_RESPOND: begin
-                    // Apply the write (for write-hit or write-miss after fill)
-                    if (req_we) begin
-                        cache_array[req_index].data[req_blk_off] <= req_wdata;
-                        cache_array[req_index].dirty <= 1'b1;
+
+                S_WRITEBACK: begin
+                    if (mem_ack) begin
+                        if (word_cnt == WORDS_PER_LINE-1) begin
+                            word_cnt <= 0;
+                            state <= S_FILL;
+                        end else begin
+                            word_cnt <= word_cnt + 1;
+                        end
                     end
                 end
-                default: ;
+
+                S_FILL: begin
+                    if (mem_ack) begin
+                        data_array[req_index][word_cnt] <= mem_rdata;
+                        if (word_cnt == req_blk_off) begin
+                            cpu_rdata_reg <= mem_rdata;
+                        end
+                        if (word_cnt == WORDS_PER_LINE-1) begin
+                            valid_array[req_index] <= 1'b1;
+                            dirty_array[req_index] <= 1'b0;
+                            tag_array[req_index] <= req_tag;
+                            if (req_we) begin
+                                data_array[req_index][req_blk_off] <= req_wdata;
+                                dirty_array[req_index] <= 1'b1;
+                                cpu_rdata_reg <= req_wdata;
+                            end
+                            state <= S_RESPOND;
+                        end else begin
+                            word_cnt <= word_cnt + 1;
+                        end
+                    end
+                end
+
+                S_RESPOND: begin
+                    state <= S_IDLE;
+                end
             endcase
         end
     end
 
-    // =========================================================================
-    // Next-state logic
-    // =========================================================================
-    always_comb begin
-        next_state = state;  // default: stay
-        unique case (state)
-            S_IDLE: begin
-                if (cpu_req) next_state = S_TAG_CHECK;
-            end
-            S_TAG_CHECK: begin
-                if (hit)
-                    next_state = S_RESPOND;
-                else if (cache_array[req_index].dirty)
-                    next_state = S_WRITEBACK;
-                else
-                    next_state = S_FILL;
-            end
-            S_WRITEBACK: begin
-                if (mem_ack && word_cnt == BLK_OFF_W'(WORDS_PER_LINE - 1))
-                    next_state = S_FILL;
-            end
-            S_FILL: begin
-                if (mem_ack && word_cnt == BLK_OFF_W'(WORDS_PER_LINE - 1))
-                    next_state = S_RESPOND;
-            end
-            S_RESPOND: begin
-                next_state = S_IDLE;
-            end
-        endcase
-    end
+    assign cpu_ack = (state == S_RESPOND);
+    assign cpu_rdata = cpu_rdata_reg;
+    assign mem_req = (state == S_WRITEBACK) || (state == S_FILL);
+    assign mem_we = (state == S_WRITEBACK);
+    assign mem_addr = (state == S_WRITEBACK)
+        ? {wb_tag, req_index, word_cnt, {BYTE_OFF_W{1'b0}}}
+        : {req_tag, req_index, word_cnt, {BYTE_OFF_W{1'b0}}};
+    assign mem_wdata = data_array[req_index][word_cnt];
 
-    // =========================================================================
-    // Output assignments
-    // =========================================================================
-
-    // cpu_ack: combinational from state so the CPU sees it in the same cycle
-    // the RESPOND state is entered.
-    assign cpu_ack   = (state == S_RESPOND);
-
-    // cpu_rdata: always driven from the cache array; only meaningful on a read
-    // (i.e., when cpu_ack=1 and req_we=0).
-    assign cpu_rdata = cache_array[req_index].data[req_blk_off];
-
-    // Memory interface: active only during WRITEBACK and FILL
-    assign mem_req   = (state == S_WRITEBACK) || (state == S_FILL);
-    assign mem_we    = (state == S_WRITEBACK);
-    assign mem_wdata = cache_array[req_index].data[word_cnt];
-
-    // Memory address:
-    //   WRITEBACK — reconstruct the evicted line's address from the saved dirty tag
-    //   FILL      — use the incoming request's tag to form the new line's address
-    assign mem_addr  = (state == S_WRITEBACK)
-                     ? {wb_tag,   req_index, word_cnt, {BYTE_OFF_W{1'b0}}}
-                     : {req_tag,  req_index, word_cnt, {BYTE_OFF_W{1'b0}}};
-
-endmodule : direct_mapped_cache_controller
+endmodule
 
 `default_nettype wire
