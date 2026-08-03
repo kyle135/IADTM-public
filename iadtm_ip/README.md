@@ -100,7 +100,7 @@ This repository contains reusable RTL and verification components for the IADTM 
   - ✅ [zil_z80](units/cpu/zil_z80/README.md)
   - ❌ [mot_68000](units/cpu/mot_68000/README.md)
   - ❌ [ricoh_5a22](units/cpu/ricoh_5a22/README.md)
-  - ❌ [huc_6280](units/cpu/huc_6280/README.md)
+  - ✅ [huc_6280](units/cpu/huc_6280/README.md) (core complete; board-level PC Engine integration pending)
 - ✅ crypto
   - ✅ [crc](units/crypto/crc/README.md)
   - ✅ [sha256_hmac](units/crypto/sha256_hmac/README.md)
