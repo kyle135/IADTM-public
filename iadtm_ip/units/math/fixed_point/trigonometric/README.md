@@ -53,7 +53,22 @@ Architecture parameters `ADD_TOP`, `MULTIPLY_TOP`, and `DIVIDE_TOP` pass directl
 
 ## Verification
 
-The directed regression checks all six functions at $0$, $\pi/6$, $\pm\pi/4$, $\pi/2$, and $\pi$ with bounded Q14 error and explicit pole behavior.
+The regression now has two layers:
+
+- Directed checks at $0$, $\pi/6$, $\pm\pi/4$, $\pi/2$, and $\pi$ for all six functions.
+- Dense sweep checks against real-valued `$sin/$cos/$tan` references.
+
+The dense sweep includes:
+
+- A broad sweep over $[-\pi,\pi]$ in Q14 steps of $1/32$ rad.
+- Additional dense samples around $\pm\pi/2$ to stress tangent pole behavior.
+
+The testbench prints a `SWEEP SUMMARY` line with max absolute error for sine, cosine, and tangent.
+
+Tangent checks use reliability gating near poles:
+
+- `tangent_undefined` is still checked using the design denominator threshold.
+- Absolute tangent error is only enforced when the reference cosine magnitude is large enough to avoid unstable near-pole ratio amplification.
 
 ```bash
 cd iadtm_ip/units/math/fixed_point/trigonometric
