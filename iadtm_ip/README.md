@@ -47,7 +47,7 @@ This repository contains reusable RTL and verification components for the IADTM 
     - ✅ [axim_sram](units/axim/axim_sram/README.md)
     - ✅ [axim_uart](units/axim/axim_uart/README.md)
     - ✅ [axim_vga](units/axim/axim_vga/README.md)
-    - ❌ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
+    - 🔧 [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 - ✅ axis
   - ✅ [axis_buffer](units/axis/axis_buffer/README.md)
   - ✅ [axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md)
@@ -104,8 +104,8 @@ This repository contains reusable RTL and verification components for the IADTM 
 - ✅ crypto
   - ✅ [crc](units/crypto/crc/README.md)
   - ✅ [sha256_hmac](units/crypto/sha256_hmac/README.md)
-    - 🚧 [common](units/crypto/common/README.md)
-    - ❌ ecc_math_engine
+  - 🚧 [common](units/crypto/common/README.md)
+  - ❌ ecc_math_engine
 
 ### Display / DSP / Ethernet
 - ✅ display

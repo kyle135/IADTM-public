@@ -146,6 +146,18 @@ module apb_sdram_tb;
         apb_write(ADDR_WSTRB, 32'h0000_0001);
         apb_read (ADDR_WSTRB, rd);   check_eq("WSTRB write/read", rd[1:0], 2'b01);
 
+        // WSTRB update is gated by pstrb[0]; byte-1-only write must not update.
+        apb_write(ADDR_WSTRB, 32'h0000_0002, 4'b0010);
+        apb_read (ADDR_WSTRB, rd);   check_eq("WSTRB pstrb gating", rd[1:0], 2'b01);
+
+        // ADDR update requires any byte strobe; zero strobe must not update.
+        apb_write(ADDR_ADDR, 32'h0012_00AA, 4'b0000);
+        apb_read (ADDR_ADDR, rd);    check_eq("ADDR pstrb zero no-op", rd[24:0], 25'h0123456);
+
+        // Start pulse should set cmd_pending in STATUS.
+        apb_write(ADDR_CTRL, 32'h0000_0001, 4'b0001);
+        apb_read (ADDR_STATUS, rd);  check_bit("STATUS cmd_pending set", rd[3], 1'b1);
+
         // Invalid register offset should raise APB slave error in access phase.
         apb_write(8'h2C, 32'h0);
         check_bit("PSLVERR invalid addr", pslverr, 1'b1);

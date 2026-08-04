@@ -19,6 +19,7 @@ module apb_sdcard_tb;
     localparam logic [A-1:0] ADDR_STATUS = 'h10;
     localparam logic [A-1:0] ADDR_DATA   = 'h24;
     localparam logic [A-1:0] ADDR_BUFPTR = 'h28;
+    localparam logic [A-1:0] ADDR_IRQ    = 'h2C;
 
     logic               pclk, presetn;
     logic [A-1:0]       paddr;
@@ -110,9 +111,21 @@ module apb_sdcard_tb;
         apb_write(ADDR_CTRL, 32'h0000_0004);          // clk_en=1
         apb_write(ADDR_CMD,  32'h0000_0000);          // index 0, resp none
         apb_write(ADDR_CTRL, 32'h0000_0005);          // clk_en + start
+
+        // Start resets BUFPTR to zero.
+        apb_read(ADDR_BUFPTR, rd);
+        check("BUFPTR reset on start", rd, 32'h0000_0000);
+
         repeat (2000) @(posedge pclk);
         apb_read(ADDR_STATUS, rd);
         check("STATUS.busy cleared", rd[0], 1'b0);
+
+        // Transaction completion latches IRQ pending; W1C clears it.
+        apb_read(ADDR_IRQ, rd);
+        check("IRQ pending set", rd[0], 1'b1);
+        apb_write(ADDR_IRQ, 32'h0000_0001);
+        apb_read(ADDR_IRQ, rd);
+        check("IRQ pending clear", rd[0], 1'b0);
 
         $display("[apb_sdcard_tb] pass=%0d fail=%0d", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "apb_sdcard_tb FAILED");

@@ -19,6 +19,7 @@ module apb_i2c_tb;
     localparam logic [A-1:0] ADDR_IRQ      = 'h14;
     localparam logic [A-1:0] ADDR_LEN      = 'h18;
     localparam logic [A-1:0] ADDR_ADDR_CFG = 'h1C;
+    localparam logic [A-1:0] ADDR_INVALID  = 'h20;
 
     logic               pclk, presetn;
     logic [A-1:0]       paddr;
@@ -139,6 +140,11 @@ module apb_i2c_tb;
         apb_read (ADDR_WDATA, rd);    check_eq("WDATA mirror", rd[7:0], 8'hA5);
         apb_read (ADDR_STATUS, rd);   check_eq("STATUS tx_count", rd[20:16], 5'd1);
 
+        // CTRL[1] resets both TX and RX FIFOs/counters.
+        apb_write(ADDR_CTRL, 32'h0000_0002);
+        apb_read (ADDR_STATUS, rd);   check_eq("STATUS tx_count reset", rd[20:16], 5'd0);
+        apb_read (ADDR_STATUS, rd);   check_eq("STATUS rx_count reset", rd[28:24], 5'd0);
+
         // RX path should be empty after reset and no transfer.
         apb_read (ADDR_STATUS, rd);   check_bit("STATUS rx_empty", rd[7], 1'b1);
 
@@ -154,6 +160,11 @@ module apb_i2c_tb;
         // Out-of-range DEV_ADDR should assert APB slave error.
         apb_write(ADDR_DEV_ADDR, 32'h0000_0400);
         check_bit("PSLVERR on DEV_ADDR OOR", pslverr, 1'b1);
+        apb_read (ADDR_DEV_ADDR, rd); check_eq("DEV_ADDR unchanged on OOR", rd[9:0], 10'h055);
+
+        // Invalid address access should assert APB slave error.
+        apb_read (ADDR_INVALID, rd);
+        check_bit("PSLVERR on invalid read", pslverr, 1'b1);
 
         $display("[apb_i2c_tb] pass=%0d fail=%0d", pass_count, fail_count);
         if (fail_count != 0) $fatal(1, "apb_i2c_tb FAILED");
