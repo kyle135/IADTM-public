@@ -33,7 +33,8 @@ HUC6280_SOURCES := \
 
 .PHONY: all verilator_lint verilator_lint_top verilator_sim \
 	verilator_sim_wram_mirror verilator_sim_cart verilator_sim_cart_rom \
-	tg16_gate_a tg16_gate_b \
+	verilator_sim_controller \
+	tg16_gate_a tg16_gate_b tg16_gate_e \
 	tg16_rom_hex \
 	synth fit asm sta bit clean
 
@@ -80,6 +81,12 @@ verilator_sim_cart_rom:
 		hdl/tg16_system.sv hvl/tg16_cart_tb.sv
 	./obj_dir_tg16_cart_smoke/Vtg16_cart_tb
 
+verilator_sim_controller:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		--Mdir obj_dir_tg16_ctrl --top-module tg16_controller_port_tb \
+		hdl/tg16_controller_port.sv hvl/tg16_controller_port_tb.sv
+	./obj_dir_tg16_ctrl/Vtg16_controller_port_tb
+
 tg16_rom_hex:
 	@if [ -z "$(TG16_ROM)" ]; then \
 		echo "ERROR: set TG16_ROM=/path/to/hucard.pce to generate TG16_ROM_HEX"; \
@@ -90,6 +97,8 @@ tg16_rom_hex:
 tg16_gate_a: verilator_sim verilator_lint_top
 
 tg16_gate_b: tg16_gate_a verilator_sim_wram_mirror synth
+
+tg16_gate_e: tg16_gate_b verilator_sim_controller
 
 synth:
 	$(QUARTUS)/quartus_map $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
@@ -106,6 +115,6 @@ sta:
 bit: synth fit asm sta
 
 clean:
-	rm -rf obj_dir_tg16 obj_dir_tg16_wram $(PROJECT_DIR)/db \
+	rm -rf obj_dir_tg16 obj_dir_tg16_wram obj_dir_tg16_ctrl $(PROJECT_DIR)/db \
 		$(PROJECT_DIR)/incremental_db \
 		$(PROJECT_DIR)/output_files
