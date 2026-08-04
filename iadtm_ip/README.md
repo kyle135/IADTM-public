@@ -132,8 +132,8 @@ This repository contains reusable RTL and verification components for the IADTM 
     - ✅ [add](units/math/fixed_point/add/readme.md)
     - ✅ [compare](units/math/fixed_point/compare/readme.md)
     - ✅ [cordic](units/math/fixed_point/cordic/README.md)
-      - ❌ `cordic_stage`
-      - ❌ `cordic_rotate`
+      - ✅ `cordic_stage`
+      - ✅ `cordic_rotate`
     - ✅ [count_leading](units/math/fixed_point/count_leading/readme.md)
     - ✅ [divide](units/math/fixed_point/divide/readme.md)
     - ✅ [exponentiate](units/math/fixed_point/exponentiate/readme.md)
@@ -142,14 +142,14 @@ This repository contains reusable RTL and verification components for the IADTM 
     - ✅ [shift_rotate](units/math/fixed_point/shift_rotate/readme.md)
     - ✅ [square_root](units/math/fixed_point/square_root/README.md)
     - ✅ [trigonometric](units/math/fixed_point/trigonometric/README.md)
-      - ❌ `sine`
-      - ❌ `cosine`
-      - ❌ `tangent`
-      - ❌ `cosecant`
-      - ❌ `secant`
-      - ❌ `cotangent`
-      - ❌ `angle_reduction`
-      - ❌ `undefined_detector`
+      - ✅ `sine`
+      - ✅ `cosine`
+      - ✅ `tangent`
+      - ✅ `cosecant`
+      - ✅ `secant`
+      - ✅ `cotangent`
+      - ✅ `angle_reduction`
+      - ✅ `undefined_detector`
       - ✅ [cos_wave](units/math/fixed_point/cos_wave/README.md)
       - ✅ [sin_wave](units/math/fixed_point/trigoometric/sin_wave/README.md)
   - ✅ [floating_point](units/math/floating_point/README.md)

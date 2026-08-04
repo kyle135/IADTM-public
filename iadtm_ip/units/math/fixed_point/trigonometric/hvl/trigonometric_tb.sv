@@ -21,6 +21,19 @@ module trigonometric_tb;
     wire         secant_undefined;
     wire [D-1:0] cotangent;
     wire         cotangent_undefined;
+    wire [D-1:0] reduced_angle;
+    wire         reflect_cosine;
+    wire [D-1:0] sine_only;
+    wire [D-1:0] cosine_only;
+    wire [D-1:0] tangent_only;
+    wire [D-1:0] cosecant_only;
+    wire [D-1:0] secant_only;
+    wire [D-1:0] cotangent_only;
+    wire tangent_only_undefined;
+    wire cosecant_only_undefined;
+    wire secant_only_undefined;
+    wire cotangent_only_undefined;
+    wire tangent_undefined_by_block;
     integer failures;
     integer sweep_cases;
     integer max_sine_error;
@@ -42,6 +55,51 @@ module trigonometric_tb;
         .secant_undefined(secant_undefined),
         .cotangent(cotangent),
         .cotangent_undefined(cotangent_undefined)
+    );
+
+    angle_reduction #(.D(D), .F(F)) u_angle_reduction (
+        .angle(angle),
+        .reduced_angle(reduced_angle),
+        .reflect_cosine(reflect_cosine)
+    );
+
+    sine #(.D(D), .F(F)) u_sine (
+        .angle(angle),
+        .value(sine_only)
+    );
+
+    cosine #(.D(D), .F(F)) u_cosine (
+        .angle(angle),
+        .value(cosine_only)
+    );
+
+    tangent #(.D(D), .F(F)) u_tangent (
+        .angle(angle),
+        .value(tangent_only),
+        .undefined(tangent_only_undefined)
+    );
+
+    cosecant #(.D(D), .F(F)) u_cosecant (
+        .angle(angle),
+        .value(cosecant_only),
+        .undefined(cosecant_only_undefined)
+    );
+
+    secant #(.D(D), .F(F)) u_secant (
+        .angle(angle),
+        .value(secant_only),
+        .undefined(secant_only_undefined)
+    );
+
+    cotangent #(.D(D), .F(F)) u_cotangent (
+        .angle(angle),
+        .value(cotangent_only),
+        .undefined(cotangent_only_undefined)
+    );
+
+    undefined_detector #(.D(D), .EPSILON(DIVIDE_EPSILON)) u_undefined_detector (
+        .value(cosine),
+        .undefined(tangent_undefined_by_block)
     );
 
     function integer absolute_difference;
@@ -188,6 +246,45 @@ module trigonometric_tb;
         end
     endtask
 
+    task check_blocks_match_top;
+        input signed [D-1:0] test_angle;
+        begin
+            angle = test_angle;
+            #1;
+            if ((sine_only !== sine) ||
+                (cosine_only !== cosine) ||
+                (tangent_only !== tangent) ||
+                (tangent_only_undefined !== tangent_undefined) ||
+                (cosecant_only !== cosecant) ||
+                (cosecant_only_undefined !== cosecant_undefined) ||
+                (secant_only !== secant) ||
+                (secant_only_undefined !== secant_undefined) ||
+                (cotangent_only !== cotangent) ||
+                (cotangent_only_undefined !== cotangent_undefined) ||
+                (tangent_undefined_by_block !== tangent_undefined)) begin
+                $display("FAIL wrappers angle=%0d", test_angle);
+                failures = failures + 1;
+            end
+        end
+    endtask
+
+    task check_angle_reduction;
+        input signed [D-1:0] test_angle;
+        input signed [D-1:0] expected_reduced;
+        input expected_reflect;
+        begin
+            angle = test_angle;
+            #1;
+            if (($signed(reduced_angle) !== expected_reduced) ||
+                (reflect_cosine !== expected_reflect)) begin
+                $display("FAIL reduction angle=%0d reduced=%0d/%0d reflect=%0b/%0b",
+                         test_angle, $signed(reduced_angle), expected_reduced,
+                         reflect_cosine, expected_reflect);
+                failures = failures + 1;
+            end
+        end
+    endtask
+
     initial begin
         integer q_angle;
         integer offset;
@@ -213,6 +310,17 @@ module trigonometric_tb;
         check_reciprocals(32'sd16384, 1'b0, 32'sd0, 1'b1, 32'sd0, 1'b0, 48);
         check(32'sd51472,  32'sd0,      -32'sd16384,   32'sd0,       1'b0, 32);
         check_reciprocals(32'sd0, 1'b1, -32'sd16384, 1'b0, 32'sd0, 1'b1, 48);
+
+        check_angle_reduction(32'sd0, 32'sd0, 1'b0);
+        check_angle_reduction(32'sd25736, 32'sd25735, 1'b1);
+        check_angle_reduction(32'sd30000, 32'sd21471, 1'b1);
+        check_angle_reduction(-32'sd30000, -32'sd21471, 1'b1);
+
+        check_blocks_match_top(32'sd0);
+        check_blocks_match_top(32'sd8579);
+        check_blocks_match_top(32'sd12868);
+        check_blocks_match_top(32'sd25736);
+        check_blocks_match_top(-32'sd25736);
 
         // Broad sweep over [-pi, pi] in Q14 steps of 1/32 rad.
         for (q_angle = -PI_Q; q_angle <= PI_Q; q_angle = q_angle + 512)

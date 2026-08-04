@@ -4,6 +4,17 @@
 
 `trigonometric` computes sine, cosine, tangent, cosecant, secant, and cotangent from a signed fixed-point radian angle. It structurally composes the existing fixed-point `add`, `multiply`, and `divide` units; the trigonometric datapath contains no native runtime addition, multiplication, or division operators.
 
+Companion helper/function blocks are also provided in `hdl/trigonometric_blocks.sv`:
+
+- `angle_reduction`
+- `undefined_detector`
+- `sine`
+- `cosine`
+- `tangent`
+- `cosecant`
+- `secant`
+- `cotangent`
+
 ## Numeric Format
 
 Inputs and outputs are signed two's-complement Q`D-F`.`F` values. The defaults are `D=32` and `F=14`, so `1.0` is represented as 16384. Input angles must be in $[-\pi,\pi]$. The implementation reflects outer quadrants into $[-\pi/2,\pi/2]$ before polynomial evaluation.

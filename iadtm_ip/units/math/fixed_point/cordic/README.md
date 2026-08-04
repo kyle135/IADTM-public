@@ -6,6 +6,8 @@ CORDIC—**COordinate Rotation DIgital Computer**—computes many mathematical f
 
 | File | Module | Status |
 |---|---|---|
+| `hdl/cordic_stage.sv` | `cordic_stage` | Single circular CORDIC iteration primitive |
+| `hdl/cordic_rotate.sv` | `cordic_rotate` | Compatibility wrapper for rotation engine |
 | `hdl/cordic_rotation.sv` | `cordic_rotation` | Iterative circular rotation complete |
 
 The rotation core reuses the existing fixed-point `add` and `shift_rotate` units. It
