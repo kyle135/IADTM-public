@@ -1,5 +1,7 @@
 `default_nettype none
-module tg16_fpga_top (
+module tg16_fpga_top #(
+    parameter ROM_HEX = "../sw/huc6280_system_smoke.hex"
+) (
     input  wire       i_clk,
     input  wire       i_rstn,
     output wire [3:0] o_leds,
@@ -38,7 +40,7 @@ module tg16_fpga_top (
     end
 
     tg16_system #(
-        .ROM_HEX("../sw/huc6280_system_smoke.hex")
+        .ROM_HEX(ROM_HEX)
     ) u_system (
         .i_clk(r_cpu_clk),
         .i_rstn(r_cpu_reset_sync[1]),

@@ -12,6 +12,14 @@ MEMORY_HDL := $(IADTM_ROOT)/iadtm_ip/units/memory/simple_dual_port_memory/hdl
 include $(IADTM_FPGA)/inc/tools.mk
 
 QUARTUS ?= $(QUARTUS_BIN)
+ROM_HEX ?= $(abspath sw/huc6280_system_smoke.hex)
+STRICT_CHECKS ?= 1
+SIM_PLUSARGS ?=
+TG16_CART_HEX ?= $(abspath sw/huc6280_system_smoke.hex)
+TG16_ROM ?=
+TG16_ROM_HEX ?= $(abspath sw/out/tg16_rom.hex)
+TG16_ROM_MANIFEST ?= $(abspath sw/out/tg16_rom_manifest.txt)
+TG16_ROM_CONVERTER := sw/tg16_tools/tg16_rom_to_hex.py
 
 HUC6280_SOURCES := \
 	$(HUC6280_HDL)/huc_6280_regs.sv \
@@ -24,37 +32,60 @@ HUC6280_SOURCES := \
 	$(HUC6280_HDL)/huc6280.sv
 
 .PHONY: all verilator_lint verilator_lint_top verilator_sim \
-	verilator_sim_wram_mirror tg16_gate_a tg16_gate_b \
+	verilator_sim_wram_mirror verilator_sim_cart verilator_sim_cart_rom \
+	tg16_gate_a tg16_gate_b \
+	tg16_rom_hex \
 	synth fit asm sta bit clean
 
 all: verilator_sim
 
 verilator_lint:
-	$(VERILATOR) --lint-only --Wall -Wno-fatal -sv \
+	$(VERILATOR) --lint-only --Wall -Wno-fatal -sv --timing \
 		--top-module tg16_system_tb \
 		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
 		hdl/tg16_system.sv hvl/tg16_system_tb.sv
 
 verilator_lint_top:
-	$(VERILATOR) --lint-only --Wall -Wno-fatal -sv \
+	$(VERILATOR) --lint-only --Wall -Wno-fatal -sv --timing \
 		--top-module tg16_fpga_top \
 		$(HUC6280_SOURCES) $(VGA_HDL)/vga_syn_counters.sv \
 		$(MEMORY_HDL)/simple_dual_port_memory.sv hdl/tg16_system.sv \
 		hdl/tg16_fpga_top.sv
 
 verilator_sim:
-	$(VERILATOR) --binary --Wall -Wno-fatal -sv \
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
 		--Mdir obj_dir_tg16 --top-module tg16_system_tb \
 		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
 		hdl/tg16_system.sv hvl/tg16_system_tb.sv
-	./obj_dir_tg16/Vtg16_system_tb
+	./obj_dir_tg16/Vtg16_system_tb +STRICT_CHECKS=$(STRICT_CHECKS) $(SIM_PLUSARGS)
 
 verilator_sim_wram_mirror:
-	$(VERILATOR) --binary --Wall -Wno-fatal -sv \
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
 		--Mdir obj_dir_tg16_wram --top-module tg16_wram_mirror_tb \
 		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
 		hdl/tg16_system.sv hvl/tg16_wram_mirror_tb.sv
 	./obj_dir_tg16_wram/Vtg16_wram_mirror_tb
+
+verilator_sim_cart:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing -GCARTRIDGE_HEX=\"$(TG16_CART_HEX)\" \
+		--Mdir obj_dir_tg16_cart --top-module tg16_cart_tb \
+		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
+		hdl/tg16_system.sv hvl/tg16_cart_tb.sv
+	./obj_dir_tg16_cart/Vtg16_cart_tb
+
+verilator_sim_cart_rom:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing -GCARTRIDGE_HEX=\"$(TG16_ROM_HEX)\" \
+		--Mdir obj_dir_tg16_cart_smoke --top-module tg16_cart_tb \
+		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
+		hdl/tg16_system.sv hvl/tg16_cart_tb.sv
+	./obj_dir_tg16_cart_smoke/Vtg16_cart_tb
+
+tg16_rom_hex:
+	@if [ -z "$(TG16_ROM)" ]; then \
+		echo "ERROR: set TG16_ROM=/path/to/hucard.pce to generate TG16_ROM_HEX"; \
+		exit 1; \
+	fi
+	python3 $(TG16_ROM_CONVERTER) "$(TG16_ROM)" --output "$(TG16_ROM_HEX)" --manifest "$(TG16_ROM_MANIFEST)"
 
 tg16_gate_a: verilator_sim verilator_lint_top
 

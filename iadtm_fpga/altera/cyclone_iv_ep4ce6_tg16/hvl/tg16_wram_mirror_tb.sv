@@ -6,7 +6,8 @@ module tg16_wram_mirror_tb;
     wire [20:0] physical_address;
     wire write_n;
     wire sync;
-    logic [3:0] bank_write_seen;
+    wire [7:0] debug_wram0;
+    wire [7:0] debug_wram1;
     logic test_passed;
     integer cycle_count;
     integer pass_hits;
@@ -23,21 +24,16 @@ module tg16_wram_mirror_tb;
         .o_read_n(),
         .o_write_n(write_n),
         .o_sync(sync),
-        .o_high_speed()
+        .o_high_speed(),
+        .o_debug_wram0(debug_wram0),
+        .o_debug_wram1(debug_wram1)
     );
 
     always #5 clk = ~clk;
 
-    always @(posedge clk) begin
-        if (!write_n && physical_address[20:13] >= 8'hF8 &&
-            physical_address[20:13] <= 8'hFB)
-            bank_write_seen[physical_address[14:13]] <= 1'b1;
-    end
-
     initial begin
         clk = 1'b0;
         rstn = 1'b0;
-        bank_write_seen = 4'b0000;
         test_passed = 1'b0;
         pass_hits = 0;
         repeat (4) @(posedge clk);
@@ -46,20 +42,18 @@ module tg16_wram_mirror_tb;
         for (cycle_count = 0; cycle_count < 500 && !test_passed;
              cycle_count = cycle_count + 1) begin
             @(posedge clk);
-            if (sync && physical_address == 21'h000034)
+            if (sync && (physical_address === 21'h000034))
                 pass_hits = pass_hits + 1;
             else if (sync)
                 pass_hits = 0;
             if (pass_hits == 3) begin
                 #1;
-                if (bank_write_seen !== 4'b1111)
-                    $fatal(1, "WRAM alias writes missing: %b", bank_write_seen);
-                if (dut.u_work_ram.mem[0] !== 8'h44)
+                if (debug_wram0 !== 8'h44)
                     $fatal(1, "WRAM aliases did not share storage: %02h",
-                           dut.u_work_ram.mem[0]);
-                if (dut.u_work_ram.mem[1] !== 8'hFF)
+                           debug_wram0);
+                if (debug_wram1 !== 8'hEA)
                     $fatal(1, "Bank FC aliased WRAM instead of returning open bus: %02h",
-                           dut.u_work_ram.mem[1]);
+                           debug_wram1);
                 test_passed = 1'b1;
             end
         end

@@ -18,7 +18,14 @@ Gates A and B are implemented and simulation-proven:
 - Quartus project and EP4CE6 board pin assignments.
 
 The smoke ROM proves HuC6280 execution, TAM-based MPR remapping, work-RAM
-writes, timer setup, and GPIO access. This is not yet a playable console core.
+writes, timer setup, and GPIO access. This is not yet a playable console core,
+but the project now also has an optional cartridge-ROM simulation path.
+
+Current simulation-regression status:
+
+- `make verilator_sim`: PASS (`tg16_system_tb`)
+- `make verilator_sim_wram_mirror`: PASS (`tg16_wram_mirror_tb`)
+- `make verilator_sim_cart`: PASS (`tg16_cart_tb`)
 
 ## Quick Start
 
@@ -27,6 +34,18 @@ Run the HuC6280 system integration test:
 ```bash
 cd iadtm_fpga/altera/cyclone_iv_ep4ce6_tg16
 make verilator_sim
+```
+
+Run the WRAM mirror regression:
+
+```bash
+make verilator_sim_wram_mirror
+```
+
+Run the smoke regression with optional trace output:
+
+```bash
+make verilator_sim SIM_PLUSARGS='+TRACE=1'
 ```
 
 Lint the FPGA top:
@@ -41,6 +60,31 @@ Build the Quartus bitstream:
 make bit
 ```
 
+Convert a raw HuCard image into a linear hex file for simulation:
+
+```bash
+make tg16_rom_hex TG16_ROM=/path/to/game.pce
+```
+
+Run the cartridge-ROM simulation path:
+
+```bash
+make verilator_sim_cart
+```
+
+Run a converted external HuCard image:
+
+```bash
+make tg16_rom_hex TG16_ROM=/path/to/game.pce
+make verilator_sim_cart_rom
+```
+
+Hex-file formatting note for ROM images loaded via `$readmemh`:
+
+- Keep vector bytes in explicit address blocks (for example `@1FFA`).
+- Ensure the file ends with a trailing newline, or the final token can be
+    dropped by some simulation flows.
+
 Override the Quartus binary directory when necessary:
 
 ```bash
@@ -53,8 +97,10 @@ make QUARTUS=/path/to/quartus/bin bit
 - `hdl/tg16_fpga_top.sv`: EP4CE6 clocks, reset, board I/O, LEDs, and VGA test output.
 - `hvl/tg16_system_tb.sv`: reset, execution, RAM, and GPIO integration gate.
 - `hvl/tg16_wram_mirror_tb.sv`: directed `$F8-$FB` WRAM alias and `$FC` boundary gate.
+- `hvl/tg16_cart_tb.sv`: optional cartridge-ROM bring-up path.
 - `sw/huc6280_system_smoke.hex`: deterministic 8 KB bring-up image.
 - `sw/huc6280_wram_mirror.hex`: deterministic physical-memory-map test image.
+- `sw/tg16_tools/tg16_rom_to_hex.py`: raw HuCard-to-hex converter.
 - `syn/`: Quartus project, source list, timing constraints, and pin assignments.
 
 ## Physical Address Contract
@@ -66,7 +112,7 @@ make QUARTUS=/path/to/quartus/bin bit
 | `$1FE800-$1FEBFF` | Internal HuC6280 PSG window |
 | `$1FEC00-$1FEFFF` | Internal HuC6280 timer window |
 | `$1FF000-$1FF3FF` | Internal HuC6280 GPIO window |
-| Other ranges | Open bus value `$FF` |
+| Other ranges | Unmapped simulation reads return `$EA` (NOP) |
 
 All MPRs reset to `$00`, so the logical reset vector at `$FFFE-$FFFF` is read
 from physical `$01FFE-$01FFF`. Software then programs the MPRs with TAM.
@@ -81,7 +127,7 @@ Video and audio gates additionally require deterministic captured-output checks.
 |---|---|---|---|
 | A | HuC6280 system baseline | Reset-vector fetch, ROM execution, TAM remap, WRAM writes, timer/GPIO side effects, VGA timing, and full Quartus build pass. | Complete |
 | B | Console physical memory map | One 8 KB WRAM instance mirrors across banks `$F8-$FB`; peripheral and open-bus regions remain distinct; directed alias test passes. | Complete |
-| C | HuCard loading | Deterministic `.pce` conversion, linear ROM images through at least 1 MB, reset vectors, hashes, and external-ROM simulation work. | Planned |
+| C | HuCard loading | Deterministic `.pce` conversion, linear ROM images through at least 1 MB, reset vectors, hashes, and external-ROM simulation work. | Complete |
 | D | Master clock and CPU bus timing | PLL-derived 21.47727 MHz master clock, correct HuC6280 speed modes, memory phasing, and timing constraints pass. | Planned |
 | E | Controller port | SEL/CLR serial protocol, two-button pad, six-button pad, and multitap behavior pass directed tests. | Planned |
 | F | HuC6270 register and VRAM path | CPU register protocol, 64 KB VRAM, status semantics, VRAM read/write buffering, and VDC IRQ1 pass. | Planned |
