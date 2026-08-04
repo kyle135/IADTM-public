@@ -7,6 +7,7 @@ module tg16_vdc_tb;
     logic wr;
     logic addr;
     logic [7:0] wdata;
+    logic hsync_stb;
     logic vblank_stb;
     wire [7:0] rdata;
     wire irq1_n;
@@ -18,6 +19,7 @@ module tg16_vdc_tb;
         .i_write(wr),
         .i_addr(addr),
         .i_wdata(wdata),
+        .i_hsync_stb(hsync_stb),
         .i_vblank_stb(vblank_stb),
         .o_rdata(rdata),
         .o_irq1_n(irq1_n)
@@ -63,6 +65,7 @@ module tg16_vdc_tb;
         wr = 1'b0;
         addr = 1'b0;
         wdata = 8'h00;
+        hsync_stb = 1'b0;
         vblank_stb = 1'b0;
 
         repeat (4) @(posedge clk);

@@ -28,6 +28,7 @@ Current simulation-regression status:
 - `make verilator_sim_cart`: PASS (`tg16_cart_tb`)
 - `make verilator_sim_controller`: PASS (`tg16_controller_port_tb`)
 - `make verilator_sim_vdc`: PASS (`tg16_vdc_tb`)
+- `make verilator_sim_vdc_timing_dma`: PASS (`tg16_vdc_timing_dma_tb`)
 
 ## Quick Start
 
@@ -60,6 +61,12 @@ Run the VDC register/VRAM directed regression:
 
 ```bash
 make verilator_sim_vdc
+```
+
+Run the VDC timing/DMA directed regression:
+
+```bash
+make verilator_sim_vdc_timing_dma
 ```
 
 Lint the FPGA top:
@@ -120,6 +127,8 @@ make QUARTUS=/path/to/quartus/bin bit
     VWR/VRR buffering, status, and IRQ1 pending/clear behavior).
 - `hvl/tg16_vdc_tb.sv`: directed VDC register and VRAM access checks plus IRQ1
     status/clear sequencing.
+- `hvl/tg16_vdc_timing_dma_tb.sv`: directed VDC raster, vblank IRQ edge,
+    SATB DMA, and VRAM DMA status/timing checks.
 - `sw/huc6280_system_smoke.hex`: deterministic 8 KB bring-up image.
 - `sw/huc6280_wram_mirror.hex`: deterministic physical-memory-map test image.
 - `sw/tg16_tools/tg16_rom_to_hex.py`: raw HuCard-to-hex converter.
@@ -153,7 +162,7 @@ Video and audio gates additionally require deterministic captured-output checks.
 | D | Master clock and CPU bus timing | PLL-derived 21.47727 MHz master clock, correct HuC6280 speed modes, memory phasing, and timing constraints pass. | Planned |
 | E | Controller port | SEL/CLR serial protocol, two-button pad, six-button pad, and multitap behavior pass directed tests. | Complete |
 | F | HuC6270 register and VRAM path | CPU register protocol, 64 KB VRAM, status semantics, VRAM read/write buffering, and VDC IRQ1 pass. | Complete |
-| G | HuC6270 timing and DMA | Raster counter, vblank, SATB DMA, VRAM DMA, busy/status timing, and interrupt edges pass. | Planned |
+| G | HuC6270 timing and DMA | Raster counter, vblank, SATB DMA, VRAM DMA, busy/status timing, and interrupt edges pass. | Complete |
 | H | Background renderer | BAT/pattern fetch, scroll, dimensions, transparency, and deterministic frame checks pass. | Planned |
 | I | Sprite renderer | SAT parsing, sizes, flips, priority, collision, overflow, and per-line limits pass. | Planned |
 | J | HuC6260 VCE and video output | 512-color palette, dot-clock modes, VDC/VCE protocol, sync timing, and VGA conversion pass frame checks. | Planned |
@@ -176,6 +185,9 @@ Video and audio gates additionally require deterministic captured-output checks.
 - Gate F: directed HuC6270 register-path verification (address registers,
   VRAM read/write buffering, status semantics, and IRQ1 pending/clear behavior)
   via `tg16_vdc_tb`.
+- Gate G: directed HuC6270 timing/DMA verification for raster and vblank IRQ
+    edges plus SATB/VRAM DMA busy and completion semantics via
+    `tg16_vdc_timing_dma_tb`.
 
 ### Gate Commands
 
@@ -184,6 +196,7 @@ make tg16_gate_a
 make tg16_gate_b
 make tg16_gate_e
 make tg16_gate_f
+make tg16_gate_g
 ```
 
 The current 25 MHz divided board clock is intentionally a bring-up clock. Gate
