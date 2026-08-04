@@ -80,7 +80,7 @@ Performs a single-beat AXI4-Lite register write (address phase → data phase �
 
 **Protocol sequence:**
 1. **Address phase** — drives `awvalid=1`, `awaddr`, `awprot`; polls `awready`.
-2. **Data phase** — deasserts `awvalid`; drives `wvalid=1`, `wdata`, `wstrb=all-1s`; polls `awready` again (re-checks for registered slaves).
+2. **Data phase** — deasserts `awvalid`; drives `wvalid=1`, `wdata`, `wstrb=all-1s`; polls `wready`.
 3. **Response phase** — drives `bready=1`; polls `bvalid`.
 
 ---
@@ -140,5 +140,5 @@ Performs a multi-beat AXI4 incremental burst write.
 
 - [x] All 5 AXI4 channels present and verified.
 - [x] All task methods documented.
-- [ ] `axi4_lite_single_register_write`: double `awready` poll in data phase is a copy-paste artefact — should poll `wready` instead. Track as a P1 bug.
+- [x] `axi4_lite_single_register_write`: data-phase handshake corrected to poll `wready`.
 - [ ] Add `$display` / UVM `uvm_info` calls to each task for pass/fail reporting.

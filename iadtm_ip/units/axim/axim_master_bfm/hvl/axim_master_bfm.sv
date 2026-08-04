@@ -213,7 +213,7 @@ interface axi4_lite_memory_mapped_if(input axim_clk, input axim_rst);
         axim_wstrb   <= {AXB{1'b1}};        // AXI write data strobe (all byte lanes enabled)
         // Write Response Phase             //-----------------------------------------------------
         axim_bready  <= NOT_READY;          //
-        while (axim_awready !== 1'b1) @(posedge axim_clk);
+        while (axim_wready !== 1'b1) @(posedge axim_clk);
         @(posedge axim_clk);
         // RESPONSE PHASE RESPONSE PHASE RESPONSE PHASE RESPONSE PHASE RESPONSE PHASE RESPONSE PHAS
         // Write Address Interface          //-----------------------------------------------------
