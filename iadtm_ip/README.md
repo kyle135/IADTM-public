@@ -16,7 +16,7 @@ This repository contains reusable RTL and verification components for the IADTM 
   - ✅ [ahb_arbiter](units/ahb/ahb_arbiter/README.md)
   - ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md)
   - ✅ [periph_top](units/ahb/periph_top/README.md)
-    - � [ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md)
+  - � [ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md)
 
 ### APB
 - ✅ [apb](units/apb/README.md)
@@ -26,9 +26,9 @@ This repository contains reusable RTL and verification components for the IADTM 
   - ✅ [apb_spi](units/apb/apb_spi/README.md)
   - ✅ [apb_uart](units/apb/apb_uart/README.md)
   - ✅ [apb_vga](units/apb/apb_vga/README.md)
-    - 🚧 [apb_i2c](units/apb/apb_i2c/README.md)
-    - 🚧 [apb_sdram](units/apb/apb_sdram/README.md)
-    - ❌ [apb_sdcard](units/apb/apb_sdcard/README.md)
+  - 🔧 [apb_i2c](units/apb/apb_i2c/README.md)
+  - 🔧 [apb_sdram](units/apb/apb_sdram/README.md)
+  - 🔧 [apb_sdcard](units/apb/apb_sdcard/README.md)
 
 ### Avalon
 - ✅ avalon
@@ -47,7 +47,7 @@ This repository contains reusable RTL and verification components for the IADTM 
     - ✅ [axim_sram](units/axim/axim_sram/README.md)
     - ✅ [axim_uart](units/axim/axim_uart/README.md)
     - ✅ [axim_vga](units/axim/axim_vga/README.md)
-  - ❌ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
+    - ❌ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 - ✅ axis
   - ✅ [axis_buffer](units/axis/axis_buffer/README.md)
   - ✅ [axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md)
