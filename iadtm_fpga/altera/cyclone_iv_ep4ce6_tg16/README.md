@@ -27,6 +27,7 @@ Current simulation-regression status:
 - `make verilator_sim_wram_mirror`: PASS (`tg16_wram_mirror_tb`)
 - `make verilator_sim_cart`: PASS (`tg16_cart_tb`)
 - `make verilator_sim_controller`: PASS (`tg16_controller_port_tb`)
+- `make verilator_sim_vdc`: PASS (`tg16_vdc_tb`)
 
 ## Quick Start
 
@@ -53,6 +54,12 @@ Run the controller-port directed protocol regression:
 
 ```bash
 make verilator_sim_controller
+```
+
+Run the VDC register/VRAM directed regression:
+
+```bash
+make verilator_sim_vdc
 ```
 
 Lint the FPGA top:
@@ -109,6 +116,10 @@ make QUARTUS=/path/to/quartus/bin bit
     (2-button, 6-button, and multitap modes).
 - `hvl/tg16_controller_port_tb.sv`: directed controller protocol checks for
     SEL/CLR sequencing, six-button extra phase, and multitap scan order.
+- `hdl/tg16_vdc.sv`: HuC6270-style register/VRAM model for Gate F (MAWR/MARR,
+    VWR/VRR buffering, status, and IRQ1 pending/clear behavior).
+- `hvl/tg16_vdc_tb.sv`: directed VDC register and VRAM access checks plus IRQ1
+    status/clear sequencing.
 - `sw/huc6280_system_smoke.hex`: deterministic 8 KB bring-up image.
 - `sw/huc6280_wram_mirror.hex`: deterministic physical-memory-map test image.
 - `sw/tg16_tools/tg16_rom_to_hex.py`: raw HuCard-to-hex converter.
@@ -141,7 +152,7 @@ Video and audio gates additionally require deterministic captured-output checks.
 | C | HuCard loading | Deterministic `.pce` conversion, linear ROM images through at least 1 MB, reset vectors, hashes, and external-ROM simulation work. | Complete |
 | D | Master clock and CPU bus timing | PLL-derived 21.47727 MHz master clock, correct HuC6280 speed modes, memory phasing, and timing constraints pass. | Planned |
 | E | Controller port | SEL/CLR serial protocol, two-button pad, six-button pad, and multitap behavior pass directed tests. | Complete |
-| F | HuC6270 register and VRAM path | CPU register protocol, 64 KB VRAM, status semantics, VRAM read/write buffering, and VDC IRQ1 pass. | Planned |
+| F | HuC6270 register and VRAM path | CPU register protocol, 64 KB VRAM, status semantics, VRAM read/write buffering, and VDC IRQ1 pass. | Complete |
 | G | HuC6270 timing and DMA | Raster counter, vblank, SATB DMA, VRAM DMA, busy/status timing, and interrupt edges pass. | Planned |
 | H | Background renderer | BAT/pattern fetch, scroll, dimensions, transparency, and deterministic frame checks pass. | Planned |
 | I | Sprite renderer | SAT parsing, sizes, flips, priority, collision, overflow, and per-line limits pass. | Planned |
@@ -162,6 +173,9 @@ Video and audio gates additionally require deterministic captured-output checks.
     remains open bus.
 - Gate E: directed SEL/CLR controller protocol coverage for two-button,
   six-button, and multitap scan behavior via `tg16_controller_port_tb`.
+- Gate F: directed HuC6270 register-path verification (address registers,
+  VRAM read/write buffering, status semantics, and IRQ1 pending/clear behavior)
+  via `tg16_vdc_tb`.
 
 ### Gate Commands
 
@@ -169,6 +183,7 @@ Video and audio gates additionally require deterministic captured-output checks.
 make tg16_gate_a
 make tg16_gate_b
 make tg16_gate_e
+make tg16_gate_f
 ```
 
 The current 25 MHz divided board clock is intentionally a bring-up clock. Gate
