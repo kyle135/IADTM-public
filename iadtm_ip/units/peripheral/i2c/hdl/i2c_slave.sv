@@ -107,6 +107,7 @@ module i2c_slave
     wire w_scl_fall =   r_scl_d && !i_scl;
     wire w_start    =   r_sda_d && !i_sda && i_scl;  // SDA falling while SCL=1
     wire w_stop     =  !r_sda_d &&  i_sda && i_scl;  // SDA rising  while SCL=1
+    wire w_unused   = &{1'b0, r_data_byte[7], r_stalling};
 
     //-----------------------------------------------------------------------------------
     // FSM

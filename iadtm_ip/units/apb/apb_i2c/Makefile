@@ -49,7 +49,8 @@ clean:
 	-rm -rf xsim.dir
 	-rm -f *.timestamp
 
-# This unit currently has no HVL testbench (see NO_HVL.md).
-# Keep synthesis entry points and omit simulation shortcuts until apb_i2c_tb exists.
+iverilog_all: .iverilog.simulate.timestamp
+xilinx_all: .xilinx.simulate.timestamp
+questa_all: .questa.simulate.timestamp
 
-.PHONY: clean synthesize_design orfs_synth
+.PHONY: clean iverilog_all xilinx_all questa_all

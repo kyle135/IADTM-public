@@ -20,6 +20,18 @@ verilator --lint-only -Wall -Wno-DECLFILENAME \
     iadtm_ip/units/peripheral/i2c/hdl/i2c_master.sv \
     iadtm_ip/units/apb/apb_i2c/hdl/apb_i2c.sv
 
+echo "[apb-lint] Linting peripheral i2c_master"
+verilator --lint-only -Wall -Wno-DECLFILENAME \
+    --top-module i2c_master \
+    -Iiadtm_ip/units/peripheral/i2c/inc \
+    iadtm_ip/units/peripheral/i2c/hdl/i2c_master.sv
+
+echo "[apb-lint] Linting peripheral i2c_slave"
+verilator --lint-only -Wall -Wno-DECLFILENAME \
+    --top-module i2c_slave \
+    -Iiadtm_ip/units/peripheral/i2c/inc \
+    iadtm_ip/units/peripheral/i2c/hdl/i2c_slave.sv
+
 echo "[apb-lint] Linting apb_sdram"
 verilator --lint-only -Wall -Wno-DECLFILENAME \
     --top-module apb_sdram \

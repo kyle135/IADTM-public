@@ -34,7 +34,7 @@ This repository contains reusable RTL and verification components for the IADTM 
 - ✅ avalon
   - ✅ [avalon_memory_mapped](units/avalon/avalon_memory_mapped/README.md)
   - ✅ [avalon_stream](units/avalon/avalon_stream/README.md)
-    - ✅ [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md)
+  - ✅ [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md)
 
 ### AXI / AXI-Stream
 - ✅ axim

@@ -49,8 +49,17 @@ ACMD6[4-bit] → CMD16[512] → CMD17/CMD24 …).
 
 ## Verification status
 
-**Lint-clean (verilator) only.** Not yet simulated against an SD-card model or brought up
-on hardware. Known first-cut limitations to validate before relying on it:
+**Smoke-test + lint clean.** APB register smoke test exists (`hvl/apb_sdcard_tb.sv`) and
+the wrapper/core lint is included in the APB Verilator gate.
+
+## Lint
+
+- Included in the APB Verilator gate:
+  `cd iadtm_ip && make apb-lint`
+- Wrapper-focused command used by the gate:
+  `verilator --lint-only -Wall -Wno-DECLFILENAME --top-module apb_sdcard ...`
+
+Known first-cut limitations to validate before relying on it:
 - R2 (CMD2/9/10) content-CRC boundary and R3/OCR (no CRC) — firmware should ignore
   `cmd_crc_err` for those responses.
 - Single 512-byte block per command (multi-block CMD18/25 = firmware loop for now).

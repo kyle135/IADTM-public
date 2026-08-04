@@ -13,7 +13,14 @@ pulling in the `peripheral/sdram` filelist); a testbench is still pending (`NO_H
 
 No HVL testbench directory is present yet.
 
+## Lint
+
+- Included in the APB Verilator gate:
+	`cd iadtm_ip && make apb-lint`
+- Wrapper-focused command used by the gate:
+	`verilator --lint-only -Wall -Wno-DECLFILENAME --top-module apb_sdram ...`
+
 ## Known Issues / TODO
 
 - Define the APB-visible register map and SDRAM-facing control contract.
-- Add include fragments and a real build flow when the implementation is active.
+- Add unit-level HVL coverage for APB transactions and CDC mode combinations.
