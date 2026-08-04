@@ -116,6 +116,8 @@ module apb_sdram
     logic        w_sdram_busy;                      // 1=controller is busy (in i_pclk domain)
     // Unused APB signals (APB domain)              //-----------------------------------
     logic        w_unused_pprot;                    // 1=unused i_pprot is non-zero (error)
+    logic        w_unused_pwdata;                   // Upper APB write-data bits are unused by this register map
+    logic        w_unused_sdclk;                    // i_sdclk is intentionally unused when SD_ASYNC=0
     // Controller clock/reset + cmd-valid (domain depends on SD_ASYNC) and completion/status
     // brought back into the i_pclk (APB) domain -- all driven by the CDC generate below.
     wire         w_ctrl_clk;                        // controller clock (i_pclk or i_sdclk)
@@ -147,7 +149,8 @@ module apb_sdram
                           (i_paddr == ADDR_WSTRB) ||
                           (i_paddr == ADDR_RDATA);
 
-    assign w_unused_pprot = ^i_pprot;
+    assign w_unused_pprot  = ^i_pprot;
+    assign w_unused_pwdata = ^i_pwdata[D-1:25];
 
     always_comb begin : APB_READ_MUX
         o_pready  = 1'b1;
@@ -250,6 +253,7 @@ module apb_sdram
         assign w_done_rdata     = w_sdram_rsp_rdata;
         assign w_init_done_p    = w_sdram_init_done;
         assign w_busy_p         = w_sdram_busy;
+        assign w_unused_sdclk   = i_sdclk;
     end
     else begin : g_cdc_async
         // Reset synchronizer into the i_sdclk domain.
@@ -299,6 +303,7 @@ module apb_sdram
         assign w_done_rdata     = r_sd_rdata;                     // stable at ack (MCP, qualified)
         assign w_init_done_p    = r_init_sync[1];
         assign w_busy_p         = r_busy_sync[1];
+        assign w_unused_sdclk   = 1'b0;
     end
     endgenerate
 

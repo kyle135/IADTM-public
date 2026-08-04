@@ -216,13 +216,13 @@ module sd_sdio_core
     always @*
         if (r_resp_type_l == 2'd2) begin
             for (li = 47; li >= 8; li = li - 1) begin
-                if (li == 47) v_c7 = crc7_step(6'd0, r_resp_sh[li[7:0]]);
+                if (li == 47) v_c7 = crc7_step(7'd0, r_resp_sh[li[7:0]]);
                 else          v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
             end
         end
         else begin
             for (li = 127; li >= 8; li = li - 1) begin
-                if (li == 127) v_c7 = crc7_step(6'd0, r_resp_sh[li[7:0]]);
+                if (li == 127) v_c7 = crc7_step(7'd0, r_resp_sh[li[7:0]]);
                 else           v_c7 = crc7_step(v_c7, r_resp_sh[li[7:0]]);
             end
         end

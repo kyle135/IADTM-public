@@ -107,6 +107,7 @@ module apb_sdcard
     logic         w_rd;                             // APB read access (access & ~pwrite)   
     logic         w_addr_valid;                     // APB address is valid (matches one of the defined offsets)
     logic         w_unused;                         // APB protection bits are unused (XOR of all bits is 0)
+    logic         w_unused_pstrb;                   // Upper APB write strobes are unused in this register map
     // Core interface                               //-----------------------------------
     logic         w_busy;                           // Core is busy (command in progress)
     logic         w_done;                           // Core has completed the transaction
@@ -133,6 +134,7 @@ module apb_sdcard
     assign w_wr       = w_access &  i_pwrite;       // APB write access (access & pwrite)
     assign w_rd       = w_access & ~i_pwrite;       // APB read access (access & ~pwrite)
     assign w_unused   = ^i_pprot;                   // APB protection bits are unused (XOR of all bits is 0)
+    assign w_unused_pstrb = ^i_pstrb[(D/8)-1:2];    // Only pstrb[1:0] are consumed by this 32-bit APB map
 
     assign w_addr_valid = (i_paddr == ADDR_ARG)    || (i_paddr == ADDR_CMD)    ||
                           (i_paddr == ADDR_CTRL)   || (i_paddr == ADDR_CLKDIV) ||
