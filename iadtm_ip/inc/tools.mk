@@ -574,6 +574,7 @@ vcs_gui: .vcs.gui_simulate.timestamp
 #----------------------------------------------------------------------------------------
 .iverilog.compile.timestamp: display_design_information
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
 		$(IVERILOG) \
 			-g2012 \
 			-Wall \
@@ -594,6 +595,7 @@ vcs_gui: .vcs.gui_simulate.timestamp
 
 .iverilog.simulate.timestamp: .iverilog.compile.timestamp
 	$(foreach top, $(TOPS), \
+		set -o pipefail; \
 		$(VVP) \
 			-n \
 			$(top)_tb.vvp \

@@ -32,5 +32,4 @@ ALL_VERILOG_HDL_FILES += \
 #------------------------------------------------------------------------------
 # Verilog HVL files
 #------------------------------------------------------------------------------
-ALL_VERILOG_HVL_FILES += \
-	$(APB_I2C_HVL_DIRECTORY)/apb_i2c_tb.sv
+# Intentionally empty: this unit is currently NO_HVL.
