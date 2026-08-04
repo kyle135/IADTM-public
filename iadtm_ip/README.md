@@ -104,7 +104,7 @@ This repository contains reusable RTL and verification components for the IADTM 
 - ✅ crypto
   - ✅ [crc](units/crypto/crc/README.md)
   - ✅ [sha256_hmac](units/crypto/sha256_hmac/README.md)
-  - 🚧 [common](units/crypto/common/README.md)
+  - ✅ [common](units/crypto/common/README.md)
   - ❌ ecc_math_engine
 
 ### Display / DSP / Ethernet

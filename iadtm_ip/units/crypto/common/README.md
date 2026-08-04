@@ -37,12 +37,20 @@ All modules are purely combinational (no clocks, no state). These include the `c
 
 | File | Style | Description |
 |------|-------|-------------|
-| `hvl/common_tb.sv` | Directed, self-checking | Instantiates all five primitives (`ch`, `maj`, `ror`, `shl`, `shr`) and compares each actual output against a golden reference, raising `$error` on any mismatch |
+| `hvl/common_tb.sv` | Directed + randomized, self-checking | Verifies `ch`, `maj`, `ror`, `shl`, and `shr` using SHA-style known vectors, rotation/shift sweeps, parameterization checks (`N=32` and `N=16` rotate), and randomized golden-model comparisons |
 
 ---
 
 ## Known Issues / TODO
 
 - [x] Combined testbench for `ch`, `maj`, `ror`, `shl`, `shr` — `hvl/common_tb.sv` checks each against a golden reference.
-- [ ] Extend the testbench to use known SHA-256 test vectors (in addition to the golden-model self-check).
-- [ ] Verify `ror` rotation amount is parameterised correctly (static or dynamic shift?).
+- [x] Extend the testbench to use known SHA-256 test vectors (in addition to the golden-model self-check).
+- [x] Verify `ror` rotation amount is parameterised correctly (dynamic sweep and cross-width check).
+
+## Run
+
+```bash
+cd iadtm_ip/units/crypto/common
+make clean
+make iverilog_all
+```

@@ -43,8 +43,8 @@ module ror
     //                              00000001001000110100010101100111b
     //  ror(X, 5) = 9C04_8D15 (00111000000010010001101000101011b)
 
-    shr #(N) u_SHR(x,  y, z_r);
-    shl #(N) u_SHL(x,N-y, z_l);
+    shr #(N) u_SHR(x, y, z_r);
+    shl #(N) u_SHL(x, Ns'(N - y), z_l);
 
 endmodule : ror
 `default_nettype wire
