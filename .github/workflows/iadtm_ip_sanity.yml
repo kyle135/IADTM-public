@@ -18,5 +18,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install Verilator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator
+
       - name: Run iadtm_ip sanity checks
         run: bash iadtm_ip/tools/check_sanity.sh

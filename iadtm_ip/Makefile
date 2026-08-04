@@ -6,7 +6,7 @@
 # To build or simulate a specific unit, run make from its directory.
 #------------------------------------------------------------------------------
 
-.PHONY: help list-units contract sanity orfs-survey synth-check
+.PHONY: help list-units contract sanity apb-lint orfs-survey synth-check
 
 help:
 	@echo "IADTM IP Build System"
@@ -25,6 +25,7 @@ help:
 	@echo "Targets (top-level):"
 	@echo "  orfs-survey        - Run orfs_synth on every unit, write CSV rollup"
 	@echo "  synth-check        - Verify README §9.3 tables match live ORFS logs"
+	@echo "  apb-lint           - Verilator lint gate for APB wrappers"
 	@echo "  contract           - Verify per-unit directory shape"
 	@echo "  sanity             - General sanity checks"
 	@echo ""
@@ -40,6 +41,9 @@ sanity:
 
 contract:
 	@bash tools/check_unit_contract.sh
+
+apb-lint:
+	@bash tools/check_apb_verilator_lint.sh
 
 # Layer-1 OpenROAD-flow sweep. Source /NAS/tools/openroad/env.sh first
 # (or rely on the script to source it). Override platform with ORFS_PLATFORM.

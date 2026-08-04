@@ -56,6 +56,9 @@ fi
 echo "[sanity] Checking unit contract policy"
 bash iadtm_ip/tools/check_unit_contract.sh || fail=1
 
+echo "[sanity] Checking APB Verilator lint gate"
+bash iadtm_ip/tools/check_apb_verilator_lint.sh || fail=1
+
 if [[ "$fail" -ne 0 ]]; then
     echo "[sanity] FAILED"
     exit 1
