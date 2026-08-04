@@ -32,10 +32,7 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 # Recipes
 #
 # APB register front-end wrapping the peripheral/sdram HY57V641620 controller.
-# Real RTL, no testbench of its own yet (NO_HVL.md). The synthesis flow
-# (`make synthesize_design` / `make orfs_synth`, defined in inc/tools.mk) is the
-# meaningful entry point here; the simulate flows need a <top>_tb and are wired
-# up once this unit grows its own HVL.
+# Includes a unit-level APB smoke testbench.
 #------------------------------------------------------------------------------
 clean:
 	-rm -f .*.timestamp
@@ -48,4 +45,8 @@ clean:
 	-rm -rf xsim.dir
 	-rm -f *.so
 
-.PHONY: clean synthesize_design orfs_synth
+iverilog_all: .iverilog.simulate.timestamp
+xilinx_all: .xilinx.simulate.timestamp
+questa_all: .questa.simulate.timestamp
+
+.PHONY: clean iverilog_all xilinx_all questa_all synthesize_design orfs_synth

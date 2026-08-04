@@ -10,6 +10,7 @@ IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
 #------------------------------------------------------------------------------
 APB_SDRAM_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
 APB_SDRAM_HDL_DIRECTORY := $(abspath $(APB_SDRAM_DIRECTORY)/hdl)
+APB_SDRAM_HVL_DIRECTORY := $(abspath $(APB_SDRAM_DIRECTORY)/hvl)
 APB_SDRAM_INCLUDE := $(abspath $(APB_SDRAM_DIRECTORY)/inc)
 APB_DIRECTORY := $(abspath $(APB_SDRAM_DIRECTORY)/..)
 
@@ -27,3 +28,9 @@ ALL_VERILOG_INCLUDE += \
 ALL_VERILOG_HDL_FILES += \
 	$(APB_DIRECTORY)/hdl/apb_hdl_pkg.sv \
 	$(APB_SDRAM_HDL_DIRECTORY)/apb_sdram.sv
+
+#------------------------------------------------------------------------------
+# Verilog HVL files
+#------------------------------------------------------------------------------
+ALL_VERILOG_HVL_FILES += \
+	$(APB_SDRAM_HVL_DIRECTORY)/apb_sdram_tb.sv
