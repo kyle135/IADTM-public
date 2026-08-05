@@ -15,6 +15,10 @@ module tg16_cart_tb #(
     ) dut (
         .i_clk(clk),
         .i_rstn(rstn),
+        .i_ready(1'b1),
+        .i_irq1_n(1'b1),
+        .i_irq2_n(1'b1),
+        .i_nmi_n(1'b1),
         .i_controller(8'h3C),
         .o_gpio(),
         .o_physical_address(),

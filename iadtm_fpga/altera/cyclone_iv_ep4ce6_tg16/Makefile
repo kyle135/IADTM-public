@@ -1,5 +1,6 @@
 PROJECT := fpga_top
 PROJECT_DIR := syn
+export CCACHE_DISABLE ?= 1
 
 THIS_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_DIRECTORY := $(dir $(abspath $(THIS_MAKEFILE)))
@@ -32,10 +33,11 @@ HUC6280_SOURCES := \
 	$(HUC6280_HDL)/huc6280.sv
 
 .PHONY: all verilator_lint verilator_lint_top verilator_sim \
-	verilator_sim_wram_mirror verilator_sim_cart verilator_sim_cart_rom \
+	verilator_sim_clocking verilator_sim_wram_mirror verilator_sim_cart verilator_sim_cart_rom \
 	verilator_sim_controller \
-	verilator_sim_vdc verilator_sim_vdc_timing_dma verilator_sim_bg_renderer verilator_sim_sprite_renderer \
-	tg16_gate_a tg16_gate_b tg16_gate_e tg16_gate_f tg16_gate_g tg16_gate_h tg16_gate_i \
+	verilator_sim_vdc verilator_sim_vdc_timing_dma verilator_sim_bg_renderer verilator_sim_sprite_renderer verilator_sim_vce verilator_sim_psg \
+	verilator_sim_bus_control verilator_sim_cpu_interrupts verilator_sim_integrated_demo \
+	tg16_gate_a tg16_gate_b tg16_gate_d tg16_gate_e tg16_gate_f tg16_gate_g tg16_gate_h tg16_gate_i tg16_gate_j tg16_gate_k tg16_gate_l tg16_gate_m \
 	tg16_rom_hex \
 	synth fit asm sta bit clean
 
@@ -60,6 +62,13 @@ verilator_sim:
 		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
 		hdl/tg16_system.sv hvl/tg16_system_tb.sv
 	./obj_dir_tg16/Vtg16_system_tb +STRICT_CHECKS=$(STRICT_CHECKS) $(SIM_PLUSARGS)
+
+verilator_sim_clocking:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		--Mdir obj_dir_tg16_clocking --top-module tg16_clocking_tb \
+		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
+		hdl/tg16_system.sv hvl/tg16_clocking_tb.sv
+	./obj_dir_tg16_clocking/Vtg16_clocking_tb
 
 verilator_sim_wram_mirror:
 	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
@@ -112,6 +121,41 @@ verilator_sim_sprite_renderer:
 		hdl/tg16_sprite_renderer.sv hvl/tg16_sprite_renderer_tb.sv
 	./obj_dir_tg16_sprite/Vtg16_sprite_renderer_tb
 
+verilator_sim_vce:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		--Mdir obj_dir_tg16_vce --top-module tg16_vce_tb \
+		hdl/tg16_vce.sv hvl/tg16_vce_tb.sv
+	./obj_dir_tg16_vce/Vtg16_vce_tb
+
+verilator_sim_psg:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		--Mdir obj_dir_tg16_psg --top-module tg16_psg_tb \
+		$(HUC6280_HDL)/huc_6280_psg.sv hvl/tg16_psg_tb.sv
+	./obj_dir_tg16_psg/Vtg16_psg_tb
+
+verilator_sim_bus_control:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		--Mdir obj_dir_tg16_bus --top-module tg16_bus_control_tb \
+		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
+		hdl/tg16_system.sv hvl/tg16_bus_control_tb.sv
+	./obj_dir_tg16_bus/Vtg16_bus_control_tb
+
+verilator_sim_cpu_interrupts:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		--Mdir obj_dir_tg16_irq --top-module huc_6280_gate8_tb \
+		$(HUC6280_HDL)/huc_6280_regs.sv $(HUC6280_HDL)/huc_6280_inst.sv \
+		$(HUC6280_HDL)/huc_6280_core.sv $(HUC6280_HDL)/../hvl/huc_6280_gate8_tb.sv
+	./obj_dir_tg16_irq/Vhuc_6280_gate8_tb
+
+verilator_sim_integrated_demo:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		--Mdir obj_dir_tg16_demo --top-module tg16_integrated_demo_tb \
+		$(HUC6280_HDL)/huc_6280_psg.sv \
+		hdl/tg16_controller_port.sv hdl/tg16_vdc.sv \
+		hdl/tg16_bg_renderer.sv hdl/tg16_sprite_renderer.sv hdl/tg16_vce.sv \
+		hvl/tg16_integrated_demo_tb.sv
+	./obj_dir_tg16_demo/Vtg16_integrated_demo_tb
+
 tg16_rom_hex:
 	@if [ -z "$(TG16_ROM)" ]; then \
 		echo "ERROR: set TG16_ROM=/path/to/hucard.pce to generate TG16_ROM_HEX"; \
@@ -123,7 +167,9 @@ tg16_gate_a: verilator_sim verilator_lint_top
 
 tg16_gate_b: tg16_gate_a verilator_sim_wram_mirror synth
 
-tg16_gate_e: tg16_gate_b verilator_sim_controller
+tg16_gate_d: tg16_gate_b verilator_sim_clocking
+
+tg16_gate_e: tg16_gate_d verilator_sim_controller
 
 tg16_gate_f: tg16_gate_e verilator_sim_vdc
 
@@ -132,6 +178,14 @@ tg16_gate_g: tg16_gate_f verilator_sim_vdc_timing_dma
 tg16_gate_h: tg16_gate_g verilator_sim_bg_renderer
 
 tg16_gate_i: tg16_gate_h verilator_sim_sprite_renderer
+
+tg16_gate_j: tg16_gate_i verilator_sim_vce
+
+tg16_gate_k: tg16_gate_j verilator_sim_psg
+
+tg16_gate_l: tg16_gate_k verilator_sim_cpu_interrupts verilator_sim_bus_control synth
+
+tg16_gate_m: tg16_gate_l verilator_sim_integrated_demo
 
 synth:
 	$(QUARTUS)/quartus_map $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
@@ -148,6 +202,6 @@ sta:
 bit: synth fit asm sta
 
 clean:
-	rm -rf obj_dir_tg16 obj_dir_tg16_wram obj_dir_tg16_ctrl obj_dir_tg16_vdc obj_dir_tg16_vdc_g obj_dir_tg16_bg obj_dir_tg16_sprite $(PROJECT_DIR)/db \
+	rm -rf obj_dir_tg16 obj_dir_tg16_clocking obj_dir_tg16_wram obj_dir_tg16_ctrl obj_dir_tg16_vdc obj_dir_tg16_vdc_g obj_dir_tg16_bg obj_dir_tg16_sprite obj_dir_tg16_vce obj_dir_tg16_psg obj_dir_tg16_bus obj_dir_tg16_irq obj_dir_tg16_demo $(PROJECT_DIR)/db \
 		$(PROJECT_DIR)/incremental_db \
 		$(PROJECT_DIR)/output_files

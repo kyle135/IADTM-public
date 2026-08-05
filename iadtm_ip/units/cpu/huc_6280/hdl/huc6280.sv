@@ -85,6 +85,8 @@ module huc6280
     logic [7:0]   w_timer_rdata;                // Timer counter read value
     logic [7:0]   w_gpio_rdata;                 // Parallel-input read value
     logic [9:0]   w_psg_audio;                  // Internal PSG digital mix
+    logic signed [15:0] w_psg_audio_left;       // Internal left PSG mix
+    logic signed [15:0] w_psg_audio_right;      // Internal right PSG mix
     logic         w_timer_tiq_n;                // Active-low timer interrupt request
     logic         w_timer_irq_ack;              // Timer IRQ acknowledge strobe
     logic         w_external_write;             // External-bus write enable
@@ -110,7 +112,8 @@ module huc6280
 
     // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
     // removed as the datapath consumes each signal).
-    assign w_unused  = &{1'b0, i_eat, w_psg_audio};
+    assign w_unused  = &{1'b0, i_eat, w_psg_audio,
+                         w_psg_audio_left, w_psg_audio_right};
 
     genvar data_bit;
     generate
@@ -179,7 +182,9 @@ module huc6280
         .i_addr             ( w_physical_adr[3:0]    ),
         .i_wdata            ( w_cpu_wdata            ),
         .o_rdata            ( w_psg_rdata            ),
-        .o_audio            ( w_psg_audio            )
+        .o_audio            ( w_psg_audio            ),
+        .o_audio_left       ( w_psg_audio_left       ),
+        .o_audio_right      ( w_psg_audio_right      )
     );
 
     huc_6280_gpio u_gpio (
