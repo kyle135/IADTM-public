@@ -5,7 +5,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := basic_combinational_logic
 UNIT_NAME := encoder
 TOP_NAME := encoder
-ORFS_TOP := $(TOP_NAME)
+LIBRELANE_TOP := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/encoder/inc/encoder_filelist.mk)
 TOPS := $(TOP_NAME)

@@ -26,7 +26,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := apb
 UNIT_NAME := apb_ps2_controller
 TOP_NAME := apb_ps2_controller
-ORFS_TOP := apb_ps2_controller
+LIBRELANE_TOP := apb_ps2_controller
 
 #------------------------------------------------------------------------------
 # Include dependencies

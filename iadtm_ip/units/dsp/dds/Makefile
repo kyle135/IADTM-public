@@ -19,8 +19,7 @@ TOP_NAME                       := non_commensurate_sample_mapper
 TOPS                           := $(TOP_NAME)
 # phase_accumulator.sv uses unpacked-array ports (output reg [A_LAW-1:0]
 # axis_fc_phase[J_S-1:0]), which Yosys's native read_verilog -sv frontend
-# can't parse. Slang accepts them, so route orfs_synth through the plugin.
-ORFS_FRONTEND                  := slang
+# cannot parse. The shared LibreLane preparation step uses slang.
 # Global directives
 GLS_ENABLE                     := 0
 ENABLE_C_MODEL                 := 0

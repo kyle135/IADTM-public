@@ -14,10 +14,8 @@ IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := memory
 UNIT_NAME               := true_dual_port_memory
 TOP_NAME                := true_dual_port_memory
-# Memory unit: preserve inferred storage as a memory primitive in ORFS §9.3 instead of
-# letting OpenROAD expand every bit to a discrete flop.
-ORFS_PRESERVE_MEMORIES  := 1
-ORFS_FRONTEND           := slang
+# Memory unit: preserve inferred storage as a memory primitive in the legacy synthesis report instead of
+# expanding every bit to a discrete flop.
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)

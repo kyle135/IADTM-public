@@ -16,10 +16,9 @@ IP_NAME := cpu
 UNIT_NAME := mips32_1
 TOP_NAME := mips32_1
 # Heavy SV use (packages, typed/string params) — use the slang frontend
-# for ORFS Yosys synthesis instead of the native read_verilog -sv reader.
-ORFS_FRONTEND := slang
+# for LibreLane synthesisesis instead of the native read_verilog -sv reader.
 
-STA_CLOCK_PORT := i_clk
+LIBRELANE_CLOCK_PORT := i_clk
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

@@ -54,56 +54,78 @@ module simple_dual_port_memory
     //-------------------------------------------------------------------------------------
     reg [D-1:0] mem [0:N-1];
 
-    //-------------------------------------------------------------------------------------
-    // Memory initialisation
-    //   - MEM_INIT_FILE != "" => $readmemh runs at elaboration (synth + sim).
-    //   - MEM_INIT_FILE == "" => zero-init only in simulation (synthesis sees nothing).
-    //-------------------------------------------------------------------------------------
-    initial begin
-        if (MEM_INIT_FILE != "") begin
-            $readmemh(MEM_INIT_FILE, mem);
-        end
-        // synthesis translate_off
-        else begin
-            for (int i = 0; i < N; i++)
-                mem[i] = {D{1'b0}};
-        end
-        // synthesis translate_on
-    end
-
-    //-------------------------------------------------------------------------------------
-    // Write port (per-byte enabled)
-    //-------------------------------------------------------------------------------------
-    always @(posedge i_clk) begin
-        if (i_wena) begin
-            for (int b = 0; b < B; b = b + 1) begin
-                if (i_wstrb[b])
-                    mem[i_wadr][b*8 +: 8] <= i_wdat[b*8 +: 8];
-            end
-        end
-    end
-
-    //-------------------------------------------------------------------------------------
-    // Read port
-    //
-    // NOTE: REGISTERED and RESET_RDAT are compile-time parameters; synthesis
-    // constant-folds the if-branches and eliminates dead paths. Keeping the
-    // registered path as a flat always block (no nested generate) allows
-    // OpenROAD's synthesis frontend to infer a memory primitive
-    // (ORFS_PRESERVE_MEMORIES=1) rather than expanding every bit to a
-    // flip-flop.
-    //-------------------------------------------------------------------------------------
     generate
-        if (REGISTERED) begin : gen_registered_read
+`ifdef SKY130_SRAM
+        if (D == 32 && N == 1024 && REGISTERED && !RESET_RDAT && MEM_INIT_FILE == "") begin : gen_sky130_sram
+            wire [31:0] bank_rdat [0:3];
+            wire [3:0]  read_bank_select  = 4'b0001 << i_radr[9:8];
+            wire [3:0]  write_bank_select = 4'b0001 << i_wadr[9:8];
+            reg  [1:0]  read_bank;
+            reg  [7:0]  read_addr;
+
             always @(posedge i_clk) begin
-                if (RESET_RDAT && !i_rstn)
-                    o_rdat <= {D{1'b0}};
-                else if (i_rena)
-                    o_rdat <= mem[i_radr];
+                if (i_rena) begin
+                    read_bank <= i_radr[9:8];
+                    read_addr <= i_radr[7:0];
+                end
             end
-        end else begin : gen_combinational_read
-            always_comb begin
-                o_rdat = mem[i_radr];
+
+            always @* begin
+                o_rdat = bank_rdat[read_bank];
+            end
+
+            for (genvar bank = 0; bank < 4; bank = bank + 1) begin : gen_bank
+                sky130_sram_1kbyte_1rw1r_32x256_8 ram (
+                    .clk0   (i_clk),
+                    .csb0   (!(i_wena && write_bank_select[bank])),
+                    .web0   (1'b0),
+                    .wmask0 (i_wstrb),
+                    .addr0  (i_wadr[7:0]),
+                    .din0   (i_wdat),
+                    .dout0  (),
+                    .clk1   (i_clk),
+                    .csb1   (i_rena ? !read_bank_select[bank] : read_bank != bank),
+                    .addr1  (i_rena ? i_radr[7:0] : read_addr),
+                    .dout1  (bank_rdat[bank])
+                );
+            end
+        end else begin : gen_inferred_memory
+`else
+        if (1) begin : gen_inferred_memory
+`endif
+            // MEM_INIT_FILE == "" initializes only simulation, not synthesized storage.
+            initial begin
+                if (MEM_INIT_FILE != "") begin
+                    $readmemh(MEM_INIT_FILE, mem);
+                end
+                // synthesis translate_off
+                else begin
+                    for (int i = 0; i < N; i++)
+                        mem[i] = {D{1'b0}};
+                end
+                // synthesis translate_on
+            end
+
+            always @(posedge i_clk) begin
+                if (i_wena) begin
+                    for (int b = 0; b < B; b = b + 1) begin
+                        if (i_wstrb[b])
+                            mem[i_wadr][b*8 +: 8] <= i_wdat[b*8 +: 8];
+                    end
+                end
+            end
+
+            if (REGISTERED) begin : gen_registered_read
+                always @(posedge i_clk) begin
+                    if (RESET_RDAT && !i_rstn)
+                        o_rdat <= {D{1'b0}};
+                    else if (i_rena)
+                        o_rdat <= mem[i_radr];
+                end
+            end else begin : gen_combinational_read
+                always_comb begin
+                    o_rdat = mem[i_radr];
+                end
             end
         end
     endgenerate

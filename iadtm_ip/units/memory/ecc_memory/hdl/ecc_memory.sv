@@ -169,13 +169,6 @@ module ecc_memory
     //=================================================================================
     reg [C-1:0] read_cw;
 
-    always @(posedge rclk) begin
-        if (rrst)
-            read_cw <= {C{1'b0}};
-        else if (effective_rena)
-            read_cw <= mem[effective_radr];
-    end
-
     //=================================================================================
     // OPTIONAL INJECT — XOR the i_inject_mask into the codeword before the decoder.
     // When INJECT_PORT = 0, i_inject_mask is ignored and the decoder sees read_cw unmodified.
@@ -333,12 +326,51 @@ module ecc_memory
     assign o_scrub_correct = scrub_writeback;
 
     //=================================================================================
-    // WRITE PORT — store encoded codeword (user or scrubbed)
+    // STORAGE — use hard Sky130 SRAMs for the default ASIC geometry.
+    // Other parameterizations and simulation retain the inferred array.
     //=================================================================================
-    always @(posedge wclk) begin
-        if (effective_wena)
-            mem[effective_wadr] <= effective_wdat;
-    end
+    generate
+`ifdef SKY130_SRAM
+        if (N == 8 && D == 1024) begin : gen_sky130_sram
+            wire [15:0] macro_wdat = effective_wdat;
+            wire [15:0] macro_rdat;
+
+            always @* begin
+                read_cw = rrst ? {C{1'b0}} : macro_rdat[C-1:0];
+            end
+
+            for (genvar slice = 0; slice < 2; slice = slice + 1) begin : gen_slice
+                sky130_sram_1kbyte_1rw1r_8x1024_8 ram (
+                    .clk0   (wclk),
+                    .csb0   (!effective_wena),
+                    .web0   (1'b0),
+                    .wmask0 (1'b1),
+                    .addr0  (effective_wadr),
+                    .din0   (macro_wdat[slice*8 +: 8]),
+                    .dout0  (),
+                    .clk1   (rclk),
+                    .csb1   (!effective_rena),
+                    .addr1  (effective_radr),
+                    .dout1  (macro_rdat[slice*8 +: 8])
+                );
+            end
+        end else begin : gen_inferred_memory
+`else
+        if (1) begin : gen_inferred_memory
+`endif
+            always @(posedge rclk) begin
+                if (rrst)
+                    read_cw <= {C{1'b0}};
+                else if (effective_rena)
+                    read_cw <= mem[effective_radr];
+            end
+
+            always @(posedge wclk) begin
+                if (effective_wena)
+                    mem[effective_wadr] <= effective_wdat;
+            end
+        end
+    endgenerate
 
 endmodule : ecc_memory
 `default_nettype wire

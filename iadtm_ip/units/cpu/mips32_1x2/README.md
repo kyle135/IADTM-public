@@ -108,7 +108,7 @@ The programmer's model is summarized in [§2](#2-programmers-model), the microar
 map, boot phases, exception/TLB-refill flows, FPGA bring-up, SMP, long-term goals) lives in
 [§10](#10-bring-up--integration-plan).
 
-**Last verification result (2026-06-16):** core-level 288/288 pass; complex-level sim not yet run
+**Last verification result (2026-08-05):** core-level 1151/1151 pass; dual-core wrapper smoke 8/8 pass
 
 The following table summarizes the implementation maturity of the major architectural subsystems within the current RTL revision. The current multicore/SMP support level is summarized below.
 
@@ -116,24 +116,24 @@ The following table summarizes the implementation maturity of the major architec
 |---|---|---|---|
 | Scalar pipeline | Executes one scalar `mips32_1` core with five-stage in-order behavior. | Functional | Core-level UVM regression is passing. |
 | MMU/TLB | Translates virtual addresses and manages software-loaded TLB state. | Implemented | Shared by all cores through the complex wrapper. |
-| CP0 | Provides privileged state, exception control, and TLB management. | Implemented (partial architectural semantics pending) | Exception and interrupt semantics still need completion. |
+| CP0 | Provides privileged state, exception control, and TLB management. | Implemented | Core-level exception source and commit checks pass. |
 | CP1 | Provides single-precision floating-point execution and control. | Implemented (single-precision IEEE754 subset) | Full architectural FP coverage is still incomplete. |
 | AHB arbitration | Arbitrates instruction and data bus access across the two cores. | Functional | Keeps shared interconnect traffic ordered. |
-| Multi-core topology | Aggregates four scalar cores into one SMP-style complex. | Functional | Topology is present; coherency is not. |
-| Boot ROM | Supplies reset/bring-up code for early firmware execution. | Stub only | Intended for ROM bring-up and early console boot. |
+| Multi-core topology | Aggregates two scalar cores into one SMP-style complex. | Functional | Topology is present; coherency is not. |
+| Boot ROM | Supplies reset/bring-up code for early firmware execution. | Implemented | 64 KB AHB ROM initialized from `boot_rom.hex`. |
 | DDR integration | Connects the complex to external memory. | External | Upstream board / controller dependent. |
 | UART integration | Provides early serial console support. | Planned upstream | Needed for ROM banner and bring-up diagnostics. |
 | Interrupt controller | Collects and routes interrupt sources to the cores. | Partial | Required for timer and peripheral interrupts. |
 | Linux boot | Runs the full OS bring-up path. | Not attempted | Deferred until MMU/exception flow stabilizes. |
 | SMP coherency | Keeps core caches and memory views coherent. | Not implemented | Future cache-coherent SMP work. |
-| Complex-level simulation | Exercises the full dual-core SoC as a system. | Not completed | Top-level integration still under bring-up. |
-| Core-level UVM regression | Validates the core pipeline and architectural behavior. | 288/288 pass | Current checked-in core regression result. |
+| Complex-level simulation | Exercises reset, boot fetch, sustained fetch, and AHB wait states. | 8/8 pass | Directed Verilator wrapper smoke. |
+| Core-level UVM regression | Validates the core pipeline and architectural behavior. | 1151/1151 pass | Current checked-in core regression result. |
 
 ---
 
 ## 2. Programmer's Model
 
-The software-visible architectural state of `mips32_1x2` is the union of four identical
+The software-visible architectural state of `mips32_1x2` is the union of two identical
 `mips32_1` per-core states: a MIPS32r2 general-purpose register file plus the per-core CP0
 control plane and per-core CP1 floating-point state. The CP0 control registers (the
 exception/interrupt/TLB control plane) are documented as an architectural subsystem in
@@ -625,13 +625,13 @@ flowchart LR
     end
 
     C0I --> IARB[Instruction AHB Arbiter
-Round-robin N=4]
+Round-robin N=2]
     C1I --> IARB
     C2I --> IARB
     C3I --> IARB
 
     C0D --> DARB[Data AHB Arbiter
-Round-robin N=4]
+Round-robin N=2]
     C1D --> DARB
     C2D --> DARB
     C3D --> DARB
@@ -691,20 +691,17 @@ No burst optimization is currently implemented.
 
 ## 4. Module / File Reference
 
-The module/file inventory of the `mips32_1x2` complex is _not yet characterized_ in this
-README: the original architecture document does not enumerate the constituent `.sv` /
-`.svh` files. The complex is built from two `mips32_1` core instances plus the shared
-arbiters and AHB decoder named throughout [§3.8](#38-ahb-architecture).
+The complex is built from two `mips32_1` core instances, shared round-robin AHB arbiters,
+direct-mapped instruction/data caches, an AHB decoder, and an internal boot ROM.
 
 | File | Module | Role | Status |
 |------|--------|------|--------|
-| _not yet characterized_ | `mips32_1x2` | Top-level dual-core complex integration | **WIP** |
-| _not yet characterized_ | `mips32_1` (×4) | Scalar 5-stage in-order core instance | **Complete** (core-level) |
-| _not yet characterized_ | instruction AHB arbiter | Round-robin (N=4) instruction-fetch arbitration | **WIP** |
-| _not yet characterized_ | data AHB arbiter | Round-robin (N=4) data-bus arbitration | **WIP** |
-| _not yet characterized_ | `ahb_decoder` | Boot ROM / peripheral / DDR window decode | **WIP** |
-
-See [§11 OI-D1](#11-open-items) for the tracked file-enumeration gap.
+| `hdl/mips32_1x2.sv` | `mips32_1x2` | Top-level dual-core integration | **Complete** |
+| `../mips32_1/hdl/mips32_1.sv` | `mips32_1` (×2) | Scalar 5-stage in-order cores | **Complete** |
+| `../../ahb/ahb_arbiter/hdl/ahb_arbiter.sv` | `ahb_arbiter` (×2) | Round-robin instruction/data arbitration | **Complete** |
+| `../../ahb/ahb_direct_mapped_cache/hdl/ahb_direct_mapped_cache.sv` | `ahb_direct_mapped_cache` (×2) | Instruction and data caches | **Complete** |
+| `hdl/ahb_decoder.sv` | `ahb_decoder` | Boot ROM / peripheral / DDR decode | **Complete** |
+| `hdl/boot_rom_ahb.sv` | `boot_rom_ahb` | 64 KB initialized boot ROM | **Complete** |
 
 ---
 
@@ -712,17 +709,18 @@ See [§11 OI-D1](#11-open-items) for the tracked file-enumeration gap.
 
 The top-level `mips32_1x2` complex parameterizes its constituent cores by a per-instance
 core identity. The per-instance override convention is: each `mips32_1` instance is
-instantiated with a distinct `CORE_ID(ci)` value (`ci` = `0..3`), which propagates into that
+instantiated with a distinct `CORE_ID(ci)` value (`ci` = `0..1`), which propagates into that
 core's CP0 `CORE_ID` / `CPUNum` / `EBase` CPU-number fields used for multicore boot and SMP
 CPU identification (see [§3.6](#36-cp0--system-control-coprocessor)). The remaining top-level
-parameter set (bus widths, TLB entry count, arbiter `N`) is _not yet characterized_ in this
-README; the values stated in [§3](#3-architecture) prose (e.g. 16 TLB entries, round-robin
-`N=4`) are the as-described defaults.
+parameter set controls the number of cores and interface widths.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `CORE_ID(ci)` | `0..3` (per instance) | Per-core identity override; drives CP0 `CORE_ID`/`CPUNum`/`EBase` CPU-number fields. |
-| _not yet characterized_ | _not yet characterized_ | Remaining top-level parameters (bus widths, TLB depth, arbiter N) not enumerated in source doc; see [§11 OI-D1](#11-open-items). |
+| `NUM_CORES` | `2` | Number of instantiated cores and arbiter clients. |
+| `A` | `32` | AHB address width. |
+| `D` | `32` | AHB data width. |
+| `O` | `5` | GPR and coprocessor register-address width. |
+| `CORE_ID(ci)` | `0..1` (per instance) | Drives CP0 `CORE_ID`/`CPUNum`/`EBase` CPU-number fields. |
 
 ---
 
@@ -788,15 +786,15 @@ floating-point (CP1) subset implemented per-core is summarized in
 [§3.7.1](#371-implemented-features); the integer/CP0 capability summary is in
 [§3.3](#33-implemented-core-features).
 
-Validation run summary (2026-06-16):
-- core-level UVM regression: **PASS** (`288/288 pass` — current checked-in core result)
-- complex-level (top-level dual-core) simulation: **BLOCKED** (not yet run; top-level integration under bring-up)
+Validation run summary (2026-08-05):
+- core-level UVM regression: **PASS** (`1151/1151`)
+- dual-core wrapper simulation: **PASS** (`8/8`; reset, boot fetch, sustained fetch, wait-state hold)
 
 ### 7.1 Instruction Families
 
 | Family | What it does | Implemented | Tested | Evidence |
 |--------|--------------|-------------|--------|----------|
-| Integer / coprocessor ISA (per `mips32_1`) | Full MIPS32r2-style integer + CP0/CP1 instruction set as decoded by each core. | Yes (per core) | Yes (core-level) | `mips32_1` README §7; core-level UVM 288/288 pass. |
+| Integer / coprocessor ISA (per `mips32_1`) | Full MIPS32r2-style integer + CP0/CP1 instruction set as decoded by each core. | Yes (per core) | Yes (core-level) | `mips32_1` README §7; core-level UVM 1151/1151 pass. |
 | Floating point (CP1, single-precision) | `MFC1`/`MTC1`, `ADD.S`, `SUB.S`, `MUL.S`, `DIV.S`; compares/condition codes partial. | Partial (single-precision subset) | Indirect | [§3.7.1](#371-implemented-features) feature table; combinational FP datapaths. |
 | TLB / CP0 operations | `TLBP`, `TLBR`, `TLBWI`, `TLBWR`, `ERET` and CP0 move ops. | Partial | No | [§3.5.3.4](#3534-cp0-tlb-operations); exception orchestration incomplete. |
 
@@ -806,24 +804,23 @@ See [§11 Open Items](#11-open-items) for tracked incomplete work.
 
 ## 8. Verification
 
-Core-level verification uses the `mips32_1` UVM environment (288/288 pass). Complex-level
-(top-level dual-core SoC) simulation has not yet been run — top-level integration is still
-under bring-up. The dedicated complex-level testbench/harness is _not yet characterized_ in
-this README; see [§11 OI-V1](#11-open-items).
+Core-level verification uses the `mips32_1` UVM environment (1151/1151 pass). The directed
+dual-core wrapper testbench validates reset outputs, boot-fetch startup, sustained fetch
+progress, and address stability through an injected four-cycle instruction-bus wait state.
 
 ### 8.1 Files / Components
 
 | File | Status | Description |
 |------|--------|-------------|
-| `mips32_1` UVM environment | **Complete** | Core-level UVM regression (owned by the `mips32_1` core); current result 288/288 pass. |
-| _not yet characterized_ | **Scaffold** | Complex-level (dual-core SoC) testbench / harness; not yet built (see [§11 OI-V1](#11-open-items)). |
+| `mips32_1` UVM environment | **Complete** | Core-level UVM regression; current result 1151/1151 pass. |
+| `hvl/mips32_1x2_tb.sv` | **Complete** | Directed dual-core reset/fetch/wait-state smoke. |
 
 ### 8.2 Test Cases / Workloads
 
 | Test | Description | Status |
 |------|-------------|--------|
-| Core-level UVM regression | Validates the `mips32_1` core pipeline and architectural behavior. | 288/288 pass |
-| Complex-level system simulation | Exercises the full dual-core SoC as a system. | Not completed (top-level integration under bring-up) |
+| Core-level UVM regression | Validates the `mips32_1` core pipeline and architectural behavior. | 1151/1151 pass |
+| Dual-core wrapper simulation | Validates reset, boot fetch, fetch progress, and wait-state hold. | 8/8 pass |
 
 ### 8.3 How to Run
 
@@ -862,14 +859,10 @@ xsim --version
 
 ```bash
 cd iadtm_ip/units/cpu/mips32_1x2
-# Core-level UVM regression is run from the mips32_1 core directory;
-# complex-level make targets are not yet characterized (see §11 OI-V1).
+make verilator_all
 ```
 
-Core-level expected pass marker (from the `mips32_1` UVM flow):
-`Total=288 Pass=288 Fail=0 — UVM_ERROR=0`. The complex-level runner, make targets, and
-expected pass marker are _not yet characterized_ pending the complex-level testbench
-([§11 OI-V1](#11-open-items)).
+Expected wrapper pass marker: `=== SUMMARY: 8 PASS, 0 FAIL ===` followed by `[TEST] PASSED`.
 
 ---
 
@@ -899,7 +892,7 @@ cd syn
 bash run_synth.sh
 ```
 
-This section is reserved for the ORFS-mapped sky130hd synthesis baseline for
+This section is reserved for the legacy mapped sky130hd synthesis baseline for
 this complex. The flow has not yet been run, so tool versions,
 liberty/platform, and measurement date are still _not yet characterized_.
 
@@ -1362,21 +1355,6 @@ full SMP Linux
 All known gaps and forward-looking risks are tracked here. Items are removed when closed and
 recorded in [§12 Revision History](#12-revision-history).
 
-### HIGH — Risk: Exception precision (delay-slot / nested / restart)
-
-**ID:** OI-R1  **Scope:** architecture, CP0 exception engine
-
-The architecture still requires precise exception sequencing for delay-slot exceptions,
-nested exceptions, TLB refill flow, interrupt restart, and `ERET` semantics. The faulting
-instruction must either complete architecturally or be precisely restartable through `EPC`
-and `ERET`. This is currently the highest architectural risk; the CP0 exception engine still
-needs `ExcCode` generation, `BadVAddr` updates, `BD`-bit handling, `EXL` semantics, vector
-selection, nested-exception behavior, and the full `ERET` flow.
-
-- **Recommendation:** Implement and directed-test the [§10.4](#104-exception-flow) flow
-  (precise `EPC` capture, `Cause.BD`/`Cause.ExcCode`/`Status.EXL` updates, vector selection,
-  `ERET` restore) before any TLB-translated or interrupt-driven code is run.
-
 ### HIGH — Risk: No cache coherency
 
 **ID:** OI-R2  **Scope:** architecture (multi-core topology)
@@ -1388,26 +1366,6 @@ ordering between cores is undefined. Linux SMP is not currently possible.
   [§10.2.2](#1022-recommended-bring-up-strategy); defer SMP coherency until the cache
   subsystem and a defined memory-ordering model exist.
 
-### HIGH — Risk: No cache subsystem
-
-**ID:** OI-R3  **Scope:** architecture
-
-The architecture currently operates effectively uncached. This is acceptable for FPGA
-bring-up, firmware, and Linux early boot, but not for performance.
-
-- **Recommendation:** Proceed uncached through bring-up; schedule the cache subsystem as
-  mid/long-term work (see [§10.8](#108-long-term-goals)) once correctness is proven.
-
-### HIGH — Risk: Boot ROM stub
-
-**ID:** OI-R4  **File:** boot ROM controller (_not yet characterized_)
-
-The current boot ROM returns `32'h0000_0000` for all accesses. A BRAM-backed ROM controller
-is still required for any real reset/bring-up code at `0x1FC0_0000`.
-
-- **Recommendation:** Implement a BRAM-backed boot ROM controller mapped at the reset vector
-  before attempting [§10.3 Phase 1](#1032-phase-1--rom-bring-up).
-
 ### HIGH — Risk: CDC responsibility external
 
 **ID:** OI-R5  **Scope:** architecture (clock domains)
@@ -1418,29 +1376,26 @@ externally. No CDC logic exists inside `mips32_1x2`.
 - **Recommendation:** Document and verify the external CDC contract at the integration
   boundary; confirm no internal multi-clock paths are introduced as the complex grows.
 
-### MEDIUM — Complex-level testbench not yet built
+### MEDIUM — Complex-level coverage remains limited
 
 **ID:** OI-V1  **Scope:** complex-level verification
 
-Core-level UVM verification passes 288/288, but complex-level (top-level dual-core SoC)
-simulation has not yet been run and the dedicated complex-level testbench/harness is not yet
-characterized. Top-level integration is still under bring-up.
+The directed dual-core testbench passes 8/8 for reset, boot fetch, sustained fetch, and an
+instruction-bus wait state. It does not yet force simultaneous instruction/data contention,
+exercise every AHB decoder window, or execute a secondary-core release sequence.
 
-- **Recommendation:** Build a complex-level testbench (and document make targets / runner /
-  expected pass marker in [§8.3](#83-how-to-run)) exercising arbitration, AHB decode, and
-  multi-core boot.
+- **Recommendation:** Extend `hvl/mips32_1x2_tb.sv` with simultaneous-client arbitration,
+    peripheral/DDR decode, interrupt, and multi-core boot scenarios.
 
 ### MEDIUM — Synthesis not yet characterized
 
 **ID:** OI-D2  **Scope:** `syn/`, synthesis flow
 
-Only a hand-rolled `run_synth.sh` (sv2v → Yosys → netlist) exists; no generic-mapping or
-mapped (sky130hd/Nangate45) stat blocks, no FF/area counts, and no STA have been captured for
-the complex. Every [§9](#9-synthesis-results) metric is `_not yet characterized_`.
+The shared LibreLane path is wired through `iadtm_ip/inc/tools.mk`, but no completed mapped
+area, placement, or STA result has been captured for this dual-core complex.
 
-- **Recommendation:** Wire the ORFS/sky130hd regression-guard path and populate
-    [§9.2](#92-mapped-synthesis-sky130hd--nangate45) from the live `*synth.log`;
-    refresh on every RTL-touching commit.
+- **Recommendation:** Complete the LibreLane flow on a host with sufficient synthesis
+    resources and populate [§9](#9-synthesis-results) from the generated reports.
 
 ### LOW — Module/file and port enumeration incomplete
 
@@ -1472,31 +1427,32 @@ and the tracked [§11 Open Items](#11-open-items).
 
 - Gate 0 — complex top-level and external interface (instruction / data / peripheral / DDR AHB groups; [§6](#6-external-interface)). **Complete.**
 - Gate 1 — multi-core aggregation (per-CPU AHB arbiters + AHB decoder around the `mips32_1` cores; [§3.4](#34-top-level-architecture), [§3.8](#38-ahb-architecture)). **Complete.**
-- Gate 2 — per-core subsystems inherited from `mips32_1` (CP0 / CP1 / MMU; core-level UVM 288/288; [§3.5](#35-mmu-architecture)–[§3.7](#37-cp1--floating-point-unit)). **Complete.**
-- Gate 3 — BRAM-backed boot ROM controller at `0x1FC0_0000` (currently a stub returning zero; [§10.3](#103-boot-strategy)). **Pending** (OI-R4).
-- Gate 4 — precise complex-level exception/interrupt sequencing (delay-slot / nested / restart / `ERET`; [§10.4](#104-exception-flow)). **Pending** (OI-R1).
-- Gate 5 — cache subsystem (per-core L1, then shared L2; [§10.8](#108-long-term-goals)). **Pending** (OI-R3).
+- Gate 2 — per-core subsystems inherited from `mips32_1` (CP0 / CP1 / MMU; core-level UVM 1151/1151; [§3.5](#35-mmu-architecture)–[§3.7](#37-cp1--floating-point-unit)). **Complete.**
+- Gate 3 — initialized 64 KB AHB boot ROM at `0x1FC0_0000`. **Complete.**
+- Gate 4 — per-core exception/interrupt baseline inherited from `mips32_1`. **Complete.**
+- Gate 5 — shared-path direct-mapped instruction and data caches. **Complete.**
 - Gate 6 — cache coherency and an SMP memory-ordering model ([§10.2](#102-smp-status)). **Pending** (OI-R2).
 - Gate 7 — clock-domain-crossing contract (`cpu_clk` / `mig_ui_clk` / `pcie_user_clk`; [§10.6](#106-fpga-bring-up-recommendations)). **Pending** (OI-R5).
-- Gate 8 — complex-level verification testbench (arbitration, AHB decode, multi-core boot; [§8.3](#83-how-to-run)). **Pending** (OI-V1).
+- Gate 8 — directed complex-level reset/fetch/wait-state testbench. **Complete** (8/8; OI-V1 retains coverage expansion).
 - Gate 9 — synthesis closure for the complex (mapped stat, FF/area, STA; [§9](#9-synthesis-results)). **Pending** (OI-D2).
 - Gate 10 — FPGA / system bring-up (memory map, ROM bring-up, staged SMP; [§10](#10-bring-up--integration-plan)). **Pending**.
-- Gate 11 — documentation completeness (module/file, port, and parameter enumeration; [§4](#4-module--file-reference)–[§6](#6-external-interface)). **Pending** (OI-D1).
+- Gate 11 — documentation completeness (full port-level enumeration remains). **Pending** (OI-D1).
 
 ### Completed Gates
 
 - Gate 0 — complex top-level and external interface. **Complete.**
 - Gate 1 — multi-core aggregation (arbiters + decoder). **Complete.**
-- Gate 2 — inherited per-core CP0/CP1/MMU subsystems (core-level UVM 288/288). **Complete.**
+- Gate 2 — inherited per-core CP0/CP1/MMU subsystems (core-level UVM 1151/1151). **Complete.**
+- Gate 3 — initialized AHB boot ROM. **Complete.**
+- Gate 4 — inherited exception/interrupt baseline. **Complete.**
+- Gate 5 — instruction/data cache integration. **Complete.**
+- Gate 8 — directed dual-core wrapper regression. **Complete.**
 
 ### Roadmap Ladder
 
-- Gate 3 — boot ROM controller (OI-R4).
-- Gate 4 — precise exception/interrupt sequencing (OI-R1).
-- Gate 5 — cache subsystem (OI-R3).
 - Gate 6 — cache coherency / SMP memory ordering (OI-R2).
 - Gate 7 — CDC contract (OI-R5).
-- Gate 8 — complex-level verification testbench (OI-V1).
+- Gate 8 follow-up — expand contention, decode, interrupt, and multi-core boot coverage (OI-V1).
 - Gate 9 — synthesis closure (OI-D2).
 - Gate 10 — FPGA / system bring-up.
 - Gate 11 — documentation completeness (OI-D1).

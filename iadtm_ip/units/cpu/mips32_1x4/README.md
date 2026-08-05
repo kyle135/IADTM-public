@@ -2,7 +2,7 @@
 
 **Version:** 1.0 (Initial RTL)  
 **Date:** 2026-07-03  
-**Status:** RTL Complete, Integration In Progress  
+**Status:** RTL, wrapper integration simulation, and EP4CGX150 implementation complete; hardware bring-up pending
 
 ---
 
@@ -11,7 +11,7 @@
 `mips32_1x4` is a quad-core (4×) MIPS32 Release 1 CPU complex designed for FPGA SoCs. It aggregates four independent `mips32_1` 5-stage in-order scalar pipelines behind:
 
 - **Per-core private 4KB I-caches** (4-way set-associative, 32-byte lines) — reduces SDRAM contention
-- **Shared AHB instruction and data arbiters** (priority: CPU0 > CPU1 > CPU2 > CPU3)
+- **Shared AHB instruction and data arbiters** (held round-robin grants)
 - **Unified clock domain** with flexible reset
 - **Broadcast interrupt delivery** (6 interrupt lines to all cores)
 
@@ -44,7 +44,7 @@ mips32_1x4 (top)
 | **Cores** | 4× mips32_1 (MIPS32 Release 1) |
 | **Pipeline** | 5-stage (IF/ID/EX/MEM/WB) per core |
 | **I-Cache** | 4KB per core (128 lines × 32 bytes) |
-| **Bus Arbitration** | Static priority (CPU0 > CPU1 > CPU2 > CPU3) |
+| **Bus Arbitration** | Round-robin; grant held through AHB wait states |
 | **Instruction Bus** | Unified 32-bit AHB master port |
 | **Data Bus** | Unified 32-bit AHB master port |
 | **Interrupts** | 6 hardware lines (broadcast) |
@@ -76,7 +76,7 @@ mips32_1x4 (top)
 | File | Purpose | Lines |
 |------|---------|-------|
 | **mips32_1x4.sv** | Top-level quad-core wrapper with generate loops for core instantiation | ~200 |
-| **ahb_4_to_1_arbiter.sv** | Simple 4-to-1 AHB priority arbiter (priority encoding + mux) | ~150 |
+| **ahb_4_to_1_arbiter.sv** | Held round-robin 4-to-1 AHB arbiter | ~150 |
 | **icache_4kb.sv** | 4KB private I-cache per core (4-way LRU, 32-byte lines) | ~250 |
 
 ### Build (`inc/`)
@@ -89,14 +89,9 @@ mips32_1x4 (top)
 
 | File | Status |
 |------|--------|
-| **mips32_1x4_tb.sv** | Placeholder (individual mips32_1 cores are UVM-verified; complex-level tests TBD) |
+| **mips32_1x4_tb.sv** | Directed four-client fairness, reset, and AHB wait-state regression |
 
-### Synthesis/P&R (`syn/`)
-
-| File | Purpose |
-|------|---------|
-| **run_synth.sh** | Placeholder (to be populated with Yosys/OpenROAD commands) |
-| **run_pr.sh** | Placeholder (to be populated with place-and-route commands) |
+Synthesis and P&R use the shared LibreLane targets from `iadtm_ip/inc/tools.mk`; FPGA implementation uses the EP4CGX150 board project's Quartus flow.
 
 ---
 
@@ -160,16 +155,20 @@ In `fpga_top_multicore.sv`:
 
 ## Performance Characteristics
 
-### Estimated Resource Utilization (Altera Cyclone IV GX EP4CGX150)
+### Measured EP4CGX150 Resource Utilization
 
-| Resource | Single Core | 4-Core Complex | % of EP4CGX150 |
-|---|---|---|---|
-| **Logic Elements** | 5,800 | 23,200 | 15.5% |
-| **Registers** | 1,800 | 7,200 | 1.2% |
-| **BRAM (M9K)** | 32 KB | 128 KB | 2.3% |
-| **Multipliers (18×18)** | 1 | 4 | 0.6% |
+Quartus Prime 18.0 fit completed on 2026-08-05 as part of the full EP4CGX150 board design.
 
-*(Estimates based on single-core synthesis results × 4, plus overhead for arbiters and I-caches)*
+| Resource | Current Design | EP4CGX150 Utilization |
+| --- | --- | --- |
+| **Logic Elements** | 83,311 | 56% |
+| **Registers** | 29,391 | 19% |
+| **Block Memory Bits** | 0 | 0% |
+| **9-bit Multiplier Elements** | 76 | 11% |
+
+The current cache and ROM structures are implemented in logic rather than inferred M9K
+memory. Converting those structures to explicit FPGA RAM wrappers is an optimization
+opportunity, not a current fit or timing blocker.
 
 ### Instruction Cache Hit Rate
 
@@ -183,23 +182,15 @@ In `fpga_top_multicore.sv`:
 
 ### Current Limitations
 
-1. **Static Priority Arbiter** — CPU0 always has highest priority; no round-robin or weighted fair queuing
-   - *Workaround:* All-core synchronization in software to reduce contention
-   - *Future:* Implement weighted round-robin or LRU arbiter
-
-2. **Synchronous Reset** — No async reset support (can add if needed)
-   - *Workaround:* Tie reset asynchronously to sys_rstn input
-   - *Future:* Add async reset generator for each clock domain
-
-3. **Single Interrupt Line** — Broadcast interrupts only; no per-core interrupt controller
+1. **Single Interrupt Line** — Broadcast interrupts only; no per-core interrupt controller
    - *Workaround:* Poll status register in each core's ISR
    - *Future:* Add per-core interrupt mask/pending registers
 
-4. **Cache Coherency** — No cache coherency protocol; software responsible for cache invalidation
+2. **Cache Coherency** — No cache coherency protocol; software responsible for cache invalidation
    - *Workaround:* Declare shared data as non-cacheable (HPROT[2]=0)
    - *Future:* Implement snoop-based or directory-based coherency
 
-5. **I-Cache Fill Latency** — Line fill takes 8 cycles; no prefetching
+3. **I-Cache Fill Latency** — Line fill takes 8 cycles; no prefetching
    - *Workaround:* Use warm-up code or software prefetch intrinsics (when implemented)
    - *Future:* Add hardware prefetcher
 
@@ -208,8 +199,6 @@ In `fpga_top_multicore.sv`:
 - [ ] Per-core L1 D-cache (currently writes bypass to SDRAM)
 - [ ] Shared L2 cache (reduces SDRAM bandwidth pressure)
 - [ ] Hardware coherency for multi-threaded workloads
-- [ ] Round-robin bus arbitration (fairness improvement)
-- [ ] Async reset support
 - [ ] Per-core interrupt controller (IPC register block)
 - [ ] Performance counters per core
 - [ ] JTAG debug interface
@@ -225,17 +214,17 @@ cd iadtm_ip/units/cpu/mips32_1x4
 # Clean build artifacts
 make clean
 
-# Run simulation (placeholder)
-make sim
+# Run wrapper-level integration simulation
+make verilator_all
 
 # Lint with Verilator
 make verilator_lint
 
-# Synthesize with OpenROAD/Yosys (placeholder)
-make orfs_synth
+# Synthesize with LibreLane
+make librelane_synth
 
-# Place and route (placeholder)
-make orfs_layout
+# Place and route with LibreLane
+make librelane
 
 # Show help
 make help
@@ -267,8 +256,8 @@ is marked **Complete**; pending gates and the enhancements from
 - Gate 1 — multi-core aggregation (4× `mips32_1` cores + 4→1 AHB arbiter; [Architecture](#architecture)). **Complete.**
 - Gate 2 — per-core instruction-cache subsystem (4 KB I-cache, 8-cycle line fill; [Performance Characteristics](#performance-characteristics)). **Complete.**
 - Gate 3 — reset / boot sequence bring-up ([Boot Sequence](#boot-sequence)). **Complete** (structural).
-- Gate 4 — verification baseline (`make sim` is currently a placeholder; [Build & Simulation](#build--simulation)). **Pending**.
-- Gate 5 — synthesis and place-and-route closure (`make orfs_synth` / `make orfs_layout` are placeholders). **Pending**.
+- Gate 4 — verification baseline (all four instruction clients serviced; grant/address held through wait states). **Complete** (`make verilator_all`, 2026-08-05).
+- Gate 5 — EP4CGX150 synthesis, fit, assembly, and STA closure. **Complete** (83,311 LEs; worst setup +4.248 ns, worst hold +0.166 ns; 2026-08-05).
 - Gate 6 — FPGA bring-up on EP4CGX150 (in progress). **Pending**.
 
 ### Completed Gates
@@ -277,20 +266,21 @@ is marked **Complete**; pending gates and the enhancements from
 - Gate 1 — multi-core aggregation (4→1 arbiter). **Complete.**
 - Gate 2 — per-core 4 KB instruction caches. **Complete.**
 - Gate 3 — reset / boot sequence (structural). **Complete.**
+- Gate 4 — wrapper-level four-client fairness and wait-state regression. **Complete.**
+- Gate 5 — EP4CGX150 Quartus implementation and timing closure. **Complete.**
 
 ### Roadmap Ladder
 
-- Gate 4 — verification baseline (replace the placeholder `make sim` with a real regression).
-- Gate 5 — synthesis + P&R closure (mapped stat, area, timing).
 - Gate 6 — EP4CGX150 FPGA bring-up.
-- Enhancement gates (see [Future Work](#future-enhancements)): round-robin/weighted arbiter, per-core L1 D-cache, shared L2, cache coherency, async-reset support, per-core interrupt controller, performance counters, and a JTAG debug interface.
+- Enhancement gates (see [Future Work](#future-enhancements)): per-core L1 D-cache, shared L2, cache coherency, per-core interrupt controller, performance counters, and a JTAG debug interface.
 
 ---
 
 ## Revision History
 
 | Date | Change | Engineer |
-|------|--------|----------|
+| --- | --- | --- |
+| 2026-08-05 | Added held round-robin arbitration and four-client regression; completed EP4CGX150 fit and timing closure. | Kyle D. Gilsdorf |
 | 2026-07-03 | Initial RTL version; quad-core top, arbiters, I-caches | Kyle D. Gilsdorf |
 | | Created mips32_1x4 unit in IADTM IP library | |
 | | Integrated with EP4CGX150 FPGA (in progress) | |

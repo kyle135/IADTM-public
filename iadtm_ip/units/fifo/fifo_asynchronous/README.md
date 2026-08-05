@@ -37,7 +37,7 @@ so the FIFO doesn't flop-explode the entire array.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -349,20 +349,20 @@ not wired up — §10 TODO). Run the ORFS flow directly:
 
 ```bash
 cd iadtm_ip/units/fifo/fifo_asynchronous
-source /NAS/tools/openroad/env.sh && make orfs_synth
+source /NAS/tools/openroad/env.sh && make librelane_synth
                       # log → fifo_asynchronous_orfs_synth.log
                       # json → fifo_asynchronous_orfs.json
 ```
 
 Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
 
-This section records the ORFS-mapped sky130hd synthesis baseline for this
+This section records the legacy mapped sky130hd synthesis baseline for this
 unit.
 
 Tool versions used: ORFS-bundled yosys 0.64 + sky130hd `tt_025C_1v80`
 corner. Default parameters: `D=32`, `N=1024`.
 
-### 9.2 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 Legacy Mapped Synthesis (sky130hd)
 
 Numbers come from the final `=== fifo_asynchronous ===` stat block of
 [`fifo_asynchronous_orfs_synth.log`](fifo_asynchronous_orfs_synth.log);
@@ -416,6 +416,6 @@ contributes the rest of the 215-cell footprint.
 | 2025-07-24 | Kyle Gilsdorf  | Initial design — Cummings-style async FIFO composed of `counter` + `gray_code_*` + `two_stage_synchronizer` + `simple_dual_port_memory`. UVM TB scaffolding (write / read agents, scoreboard, environment). | — |
 | 2026-05-18 | Kyle Gilsdorf  | Cascading port-prefix sweep across the standard-library leaves: `gray_code_decode` / `gray_code_encode` (`gptr` → `i_gptr`, `dptr` → `i_dptr`/`o_dptr`), `two_stage_synchronizer` (`sdat`/`dclk`/`drst_n`/`ddat` → `i_*`/`o_*`), `counter` (`clk`/`rstn`/`inc`/`cnt` → `i_clk`/`i_rst_n`/`i_inc`/`o_cnt`). Updated the corresponding TBs. Also fixed a pre-existing `counter` bug: `i_inc=1` actually *decremented* (`cnt <= C'(cnt - 1)`); the module now genuinely increments and dropped the `C'()` size cast that yosys's Verilog frontend rejected. Deleted two stale duplicate copies of `gray_code_{decode,encode}.sv` from `fifo_asynchronous/hdl/`. | • Port-name mismatch between fifo_asynchronous instantiations and the leaf modules (block had been failing yosys elaboration with `port o_dptr does not exist` / `port o_ddat does not exist` / `port o_cnt does not exist` errors)<br>• Counter polarity bug (`inc` actually decremented)<br>• Stale duplicate gray-code files |
 | 2026-05-18 | Kyle Gilsdorf  | **Storage upgrade to `true_dual_port_memory`.** Now wires the FIFO's write side onto Port A (`i_aena = i_wena & ~o_full`, `i_awena = 1`, `i_awstrb = all-ones`) and the read side onto Port B (`i_bena = i_rena & ~o_empty`, `i_bwena = 0`). The TDPRAM's READ_FIRST semantics aren't visible at the FIFO boundary because the pointer logic guarantees the read and write addresses are different in steady state. Dropped the previously-forwarded `SYNC_READ` parameter (true dual-port is always registered). Updated the smoke TB to match. | • Stale `SYNC_READ` parameter forwarded to a memory that no longer exposes it |
-| 2026-05-18 | Kyle Gilsdorf  | Fixed a pre-existing filelist bug: `inc/asynchronous_fifo_filelist.mk` included `simple_dual_port_memory_filelist.mk` even though the HDL has always instantiated `true_dual_port_memory`. The mismatch meant the wrong module ever made it into yosys's design list, so any `make orfs_synth` invocation that reached the elaborate step would have failed with `Module \true_dual_port_memory ... is not part of the design`. Now correctly includes `true_dual_port_memory_filelist.mk`. | • Wrong memory unit pulled into the synth flow |
-| 2026-05-18 | Kyle Gilsdorf  | Set `ORFS_PRESERVE_MEMORIES := 1` in the unit's Makefile so the wrapped TDPRAM stays as a single `$mem_v2` cell in §9.2 instead of expanding to ~33,000 discrete flops. Confirmed `make orfs_synth` now reports **215 cells, 66 FFs, 1 `$mem_v2` (32,768 bits)**. | • §9.2 reported a flop-exploded synth result instead of the actual BRAM footprint |
+| 2026-05-18 | Kyle Gilsdorf  | Fixed a pre-existing filelist bug: `inc/asynchronous_fifo_filelist.mk` included `simple_dual_port_memory_filelist.mk` even though the HDL has always instantiated `true_dual_port_memory`. The mismatch meant the wrong module ever made it into yosys's design list, so any `make librelane_synth` invocation that reached the elaborate step would have failed with `Module \true_dual_port_memory ... is not part of the design`. Now correctly includes `true_dual_port_memory_filelist.mk`. | • Wrong memory unit pulled into the synth flow |
+| 2026-05-18 | Kyle Gilsdorf  | Set `ORFS_PRESERVE_MEMORIES := 1` in the unit's Makefile so the wrapped TDPRAM stays as a single `$mem_v2` cell in §9.2 instead of expanding to ~33,000 discrete flops. Confirmed `make librelane_synth` now reports **215 cells, 66 FFs, 1 `$mem_v2` (32,768 bits)**. | • §9.2 reported a flop-exploded synth result instead of the actual BRAM footprint |
 | 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form with this Revision History. Added §6.3 (Pointer Synchronisation), §6.4 (Full/Empty), §9.2 placeholder, and explicit §10 follow-ups (generic synth flow, internal full/empty gates, synchroniser reset gap). Trimmed the duplicated Design Note about counter direction (the counter now increments after the 2026-05-18 fix above). | • README didn't conform to README_STANDARD §1–§11<br>• Missing Revision History<br>• Stale `SYNC_READ` line in §3<br>• Outdated "counter decrements" note |

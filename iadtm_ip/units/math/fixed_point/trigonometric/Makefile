@@ -5,7 +5,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IP_NAME := fixed_point
 UNIT_NAME := trigonometric
 TOP_NAME := trigonometric
-ORFS_TOP := $(TOP_NAME)
+LIBRELANE_TOP := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/math/fixed_point/trigonometric/inc/trigonometric_filelist.mk)
 TOPS := $(TOP_NAME)

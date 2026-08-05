@@ -14,7 +14,6 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME   := cache
 UNIT_NAME := direct_mapped_cache_controller
 TOP_NAME  := direct_mapped_cache_controller
-ORFS_FRONTEND := slang
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

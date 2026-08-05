@@ -5,7 +5,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := dsp
 UNIT_NAME := phase_generator
 TOP_NAME := phase_generator
-ORFS_TOP := $(TOP_NAME)
+LIBRELANE_TOP := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/dsp/phase_generator/inc/phase_generator_filelist.mk)
 TOPS := $(TOP_NAME)

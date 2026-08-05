@@ -7,8 +7,7 @@ UNIT_NAME  := crc
 TOP_NAME   := crc
 # crc.sv uses width-parameterized parameters (`parameter [CW-1:0] POLY`),
 # a function automatic for bit reflection, and other SV constructs that
-# crash the native read_verilog frontend; route orfs_synth through slang.
-ORFS_FRONTEND := slang
+# crash the native read_verilog frontend; use the shared slang preprocessing step.
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

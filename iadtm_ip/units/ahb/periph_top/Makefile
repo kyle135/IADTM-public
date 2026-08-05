@@ -14,10 +14,9 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME   := ahb
 UNIT_NAME := periph_top
 TOP_NAME  := periph_top
-ORFS_FRONTEND   := slang
 # uart0_irq references rx_valid_r ~16 lines before its decl; permit it for
 # slang here rather than reordering the file.
-ORFS_SLANG_OPTS := --allow-use-before-declare
+LIBRELANE_SLANG_OPTS := --allow-use-before-declare
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

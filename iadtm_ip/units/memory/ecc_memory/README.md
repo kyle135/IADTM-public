@@ -55,7 +55,7 @@ smallest integer satisfying `2^P >= N + P + 1`.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -71,6 +71,12 @@ and read clocks. The encoder runs combinationally on `wdata` and stores
 the resulting `C`-bit codeword in `mem[]` on the rising edge of `wclk`.
 The read path registers the codeword on `rclk`, then a combinational
 decoder produces `rdata` and the `sec` / `ded` status outputs.
+
+For Sky130 LibreLane builds, the default `N=8`, `D=1024` geometry stores
+each 13-bit SECDED codeword across two
+`sky130_sram_1kbyte_1rw1r_8x1024_8` hard macros; the upper three physical
+bits are padding. The build requires both macro cells to survive synthesis
+and fails otherwise. Other geometries retain the inferred-memory path.
 
 ```mermaid
 flowchart LR
@@ -360,7 +366,7 @@ FSM.
 
 ### 9.1 Flow
 
-This section records the ORFS-mapped sky130hd synthesis baseline for this
+This section records the legacy mapped sky130hd synthesis baseline for this
 unit. This unit sets
 `ORFS_PRESERVE_MEMORIES := 1` so both flows preserve the codeword
 storage as a `$mem_v2` cell.
@@ -370,7 +376,7 @@ storage as a `$mem_v2` cell.
 the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-source /NAS/tools/openroad/env.sh && make orfs_synth
+source /NAS/tools/openroad/env.sh && make librelane_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → ecc_memory_orfs_synth.log
 ```
@@ -382,7 +388,7 @@ Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
 Default parameters: `N=8`, `D=1024`, `SYNC_STATUS=0`, `INJECT_PORT=0`,
 `SCRUB_ENABLE=0`.
 
-### 9.2 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 Legacy Mapped Synthesis (sky130hd)
 
 Numbers come from the final `=== ecc_memory ===` stat block of
 [`ecc_memory_orfs_synth.log`](ecc_memory_orfs_synth.log); RAM-block

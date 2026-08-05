@@ -78,28 +78,26 @@ module uart_receiver
     assign clk_positive_edge_detect = rx_clk & ~rx_clk_r; // Rising edge detect
     assign clk_negative_edge_detect = ~rx_clk & rx_clk_r; // Falling edge detect
 
-    // The serial-to-parallel back end is not consumed by this receiver: its
-    // parallel_out_ready handshake input was always left undriven (the S2P's
-    // PARALLEL_OUT branch is unreachable, so this does not affect behavior), and
-    // its parallel_out / parallel_out_valid outputs are not read. Tie the ready
-    // input low and sink the unused config inputs + back-end outputs so that the
-    // observable behavior is unchanged.
+    // This receiver does not expose the assembled byte, so keep the back end
+    // holding completed data and sink its outputs here.
     assign parallel_out_ready = 1'b0;
     assign w_unused_inputs    = &{1'b0, oversampling_mode, baud_rate,
                                   parallel_out_valid, parallel_out};
     assign enable_rx = clk_positive_edge_detect & capture & RTS & serial_in_ready;
     assign enable_sipo = clk_negative_edge_detect & capture & RTS & serial_in_ready & (state_r == DATA);
 
-    always @*
-        case(state_r)
+    always @* begin
+        CTS = 1'b0;
+        state_c = state_r;
+
+        case (state_r)
             IDLE: begin
                 if (enable_rx) begin
                     CTS = 1'b1;
                     state_c = START;
                 end
                 else begin
-                    CTS = 1'b0;
-                    state_c = START;
+                    state_c = IDLE;
                 end
             end
             // The uart data transmission line is normally held at a high voltage level 
@@ -134,7 +132,7 @@ module uart_receiver
             // transmission. Bits can be changed by electromagnetic radiation, mismatched
             // baud rates, or long-distance data transfers.
             PARITY: begin
-
+                state_c = STOP;
             end
             // To signal the end of the data packet, the sending uart drives the data 
             // transmission line from a low voltage to a high voltage for one (1) to two
@@ -147,7 +145,9 @@ module uart_receiver
                     state_c = STOP;
                 end
             end
+            default: state_c = IDLE;
         endcase
+    end
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic

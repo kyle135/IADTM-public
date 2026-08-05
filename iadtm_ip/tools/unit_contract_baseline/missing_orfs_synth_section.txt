@@ -1,4 +1,0 @@
-# Units with an ORFS synth log but no README §9.3 section yet.
-# README_STANDARD.md §4.9 requires §9.3 — remove an entry below as soon as
-# the unit's README is backfilled. Stale entries are flagged by
-# tools/check_synth_freshness.sh.

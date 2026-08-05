@@ -6,7 +6,7 @@
 //   its own clock, sync reset, address, chip-enable, write-enable, byte-strobes,
 //   write-data, and read-data. Either port can read OR write any address on its
 //   own clock edge. Maps cleanly onto Xilinx RAMB18E1/RAMB36E1 and Intel M20K/M10K
-//   in true-dual-port mode; in the OpenROAD Flow Scripts (ORFS) synthesis path
+//   in true-dual-port mode; in the legacy ASIC flow synthesis path
 //   the array is preserved as a memory primitive whose two ports attach to i_aclk
 //   and i_bclk (ORFS_PRESERVE_MEMORIES=1 prevents flip-flop expansion).
 //

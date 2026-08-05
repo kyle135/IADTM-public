@@ -5,7 +5,8 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := basic_synchronous_logic
 UNIT_NAME  := edge_detect
 TOP_NAME   := edge_detect
-ORFS_TOP   := behavioural_positive_edge_detect
+LIBRELANE_TOP   := behavioural_positive_edge_detect
+LIBRELANE_DIE_AREA := 0 0 100 100
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

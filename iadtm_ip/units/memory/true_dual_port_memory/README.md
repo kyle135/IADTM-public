@@ -14,9 +14,12 @@ and the resulting stored value is undefined — the integrator must
 prevent this.
 
 The coding style infers Xilinx BRAM (`RAMB18E1`/`RAMB36E1`) and Intel
-M20K/M10K primitives in true-dual-port mode; in the open-source flows
-(§9) the array is preserved as a single `$mem_v2` cell whose two
-ports attach to `i_aclk` and `i_bclk`.
+M20K/M10K primitives in true-dual-port mode. The installed Sky130 OpenRAM
+macros provide one read/write port plus one read-only port, so they cannot
+preserve this unit's two-write-port contract. LibreLane therefore leaves this
+unit on the inferred-memory path until a compatible `2rw` hard macro is
+available; mapping it to the installed `1rw1r` macros would be functionally
+incorrect.
 
 ---
 
@@ -40,7 +43,7 @@ ports attach to `i_aclk` and `i_bclk`.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -295,7 +298,7 @@ synth keeps them since none of those inputs are constant.
 
 ### 9.1 Flow
 
-This section records the ORFS-mapped sky130hd synthesis baseline for this
+This section records the legacy mapped sky130hd synthesis baseline for this
 unit. This unit sets
 `ORFS_PRESERVE_MEMORIES := 1` and uses a `synth -run :fine` pipeline in
 [`syn/synth.ys`](syn/synth.ys) so both flows preserve the storage as a
@@ -306,7 +309,7 @@ unit. This unit sets
 the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-source /NAS/tools/openroad/env.sh && make orfs_synth
+source /NAS/tools/openroad/env.sh && make librelane_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → true_dual_port_memory_orfs_synth.log
 ```
@@ -317,7 +320,7 @@ Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
 `tt_025C_1v80` corner.
 Default parameters: `D=32`, `N=1024`, `RESET_RDAT=0`, `MEM_INIT_FILE=""`.
 
-### 9.2 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 Legacy Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty
 mapping. Numbers come from the final `=== true_dual_port_memory ===`

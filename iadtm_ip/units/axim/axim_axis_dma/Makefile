@@ -14,10 +14,8 @@ IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := axim
 UNIT_NAME               := axim_axis_dma
 TOP_NAME                := axim_axis_dma
-ORFS_FRONTEND          := slang
 # Async FIFO storage is 8192 x 64 bits — keep it as a $mem_v2 cell so
 # synth -flatten's memory_map doesn't expand every bit to a discrete flop.
-ORFS_PRESERVE_MEMORIES := 1
 # Include dependencies
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

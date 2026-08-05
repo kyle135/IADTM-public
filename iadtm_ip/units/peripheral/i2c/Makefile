@@ -17,7 +17,7 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME   := peripheral
 UNIT_NAME := i2c
 TOP_NAME  := i2c_master
-ORFS_TOP  := i2c_master
+LIBRELANE_TOP  := i2c_master
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
@@ -40,7 +40,7 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 #
 # Protocol core: real RTL plus a directed self-checking testbench
 # (hvl/i2c_master_tb.sv, with a behavioral I2C-slave model). `make iverilog_all`
-# runs the TB; `make synthesize_design` / `make orfs_synth` (inc/tools.mk) run
+# runs the TB; `make synthesize_design` / `make librelane_synth` (inc/tools.mk) run
 # synthesis. The core is also exercised through the apb_i2c / axim_i2c wrappers.
 #------------------------------------------------------------------------------
 clean:
@@ -57,4 +57,4 @@ clean:
 
 iverilog_all: .iverilog.simulate.timestamp
 
-.PHONY: clean iverilog_all synthesize_design orfs_synth
+.PHONY: clean iverilog_all synthesize_design

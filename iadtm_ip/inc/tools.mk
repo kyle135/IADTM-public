@@ -201,13 +201,28 @@ SV2V_HOME      ?= /NAS/tools/sv2v-linux
 SURFER_HOME    ?= /NAS/tools/surfer
 
 #----------------------------------------------------------------------------------------
-# LibreLane compatibility
+# LibreLane ASIC implementation
 #----------------------------------------------------------------------------------------
-# LibreLane is the preferred ASIC implementation flow going forward.
-# Keep the local install path explicit so users can migrate off ORFS without Docker.
 LIBRELANE_HOME   ?= /NAS/tools/librelane
 LIBRELANE_PYTHON ?= $(LIBRELANE_HOME)/venv/bin/python
 LIBRELANE_CMD    ?= $(LIBRELANE_PYTHON) -m librelane
+LIBRELANE_PDK_ROOT ?= /NAS/asic_libs/librelane/pdk
+LIBRELANE_YOSYS_WRAPPER ?= /NAS/asic_libs/librelane/bin/pyosys-wrapper
+# LibreLane's bundled Yosys does not include the slang plugin. This standalone
+# Yosys build is retained only to normalize SystemVerilog before LibreLane.
+LIBRELANE_PREPROCESS_YOSYS ?= /NAS/tools/openroad/tools/install/yosys/bin/yosys
+LIBRELANE_OPENROAD ?= /NAS/tools/openroad/tools/install/OpenROAD/bin/openroad
+LIBRELANE_RUNTIME_LIB_DIR ?= /NAS/tools/openroad/dependencies/lib64
+LIBRELANE_OPENROAD_WRAPPER ?= $(IADTM_IP_DIRECTORY)/tools/run_librelane_openroad.sh
+LIBRELANE_RUNNER ?= $(IADTM_IP_DIRECTORY)/tools/run_librelane_unit.py
+LIBRELANE_FLOW ?= classic
+LIBRELANE_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
+LIBRELANE_DIE_AREA ?=
+LIBRELANE_EXTRA_LEFS ?=
+LIBRELANE_EXTRA_GDS ?=
+LIBRELANE_EXTRA_LIBS ?=
+LIBRELANE_EXTRA_VERILOG_MODELS ?=
+LIBRELANE_REQUIRED_CELLS ?=
 
 export VERILATOR := $(firstword $(wildcard $(VERILATOR_HOME)/bin/verilator) $(shell which verilator 2>/dev/null))
 export SV2V      := $(firstword $(wildcard $(SV2V_HOME)/sv2v) $(shell which sv2v 2>/dev/null))
@@ -257,37 +272,6 @@ VERILATOR_UVM_SMOKE_USE_GDB ?= 0
 VERILATOR_UVM_QUESTA_FALLBACK_UNITS ?= logical unary
 
 #----------------------------------------------------------------------------------------
-# OpenROAD Synthesis Tools
-# Primary synthesis flow: OpenROAD Flow Scripts (ORFS)
-#   https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts
-#   Installed at: /NAS/tools/openroad
-#   Invoke via:   make orfs_synth   (or make synthesize_design in unit Makefiles)
-#
-# The ORFS installation bundles its own Yosys build with the slang plugin
-# (share/yosys/plugins/slang.so).  We always prefer that binary so units
-# that set ORFS_FRONTEND := slang get the right plugin automatically.
-# ORFS's env.sh also prepends dependencies/bin/yosys (for python3.11), and
-# that one wins `which yosys` but lacks slang — so we probe the install path
-# explicitly rather than relying on PATH ordering.
-OPENSOURCE_HOME ?= /NAS/tools/opensource
-OPENROAD_HOME   ?= /NAS/tools/openroad
-ORFS_ROOT       ?= $(OPENROAD_HOME)
-export OPENROAD := $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad)
-OPENSTA := $(firstword $(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/bin/sta) $(shell which sta 2>/dev/null))
-_ORFS_YOSYS := $(wildcard $(ORFS_ROOT)/tools/install/yosys/bin/yosys)
-ORFS_RUNTIME_LIB_DIRS := $(strip \
-	$(wildcard $(ORFS_ROOT)/dependencies/lib64) \
-	$(wildcard $(ORFS_ROOT)/dependencies/lib) \
-	$(wildcard $(ORFS_ROOT)/tools/install/OpenROAD/lib))
-ORFS_RUNTIME_ENV = LD_LIBRARY_PATH=$(subst $(space),:,$(strip $(ORFS_RUNTIME_LIB_DIRS))):$$LD_LIBRARY_PATH
-ifneq ($(_ORFS_YOSYS),)
-export YOSYS := $(_ORFS_YOSYS)
-else
-export YOSYS := $(shell which yosys 2>/dev/null)
-endif
-export KLAYOUT := $(shell which klayout 2>/dev/null)
-
-#----------------------------------------------------------------------------------------
 # Source Files
 # Consumers append to these via +=.  ALL_VERILOG_* are the canonical names
 # used by every simulator flow below.
@@ -319,8 +303,8 @@ C_FILES           ?= $(ALL_C_FILES)
         display_design_information open_waveforms \
         iverilog_compile_for_simulation iverilog_command_line_simulation \
 	iverilog_all questa_all xilinx_all vcs_all vcs_gui synthesize_design \
-		verilator_uvm_smoke \
-		orfs_synth orfs_pnr orfs_sta orfs_sta_fresh orfs_gds orfs_layout \
+		librelane_inputs librelane_prepare librelane_synth librelane clean_librelane \
+		verilator_uvm_smoke layout \
         rdl-regblock rdl-header rdl-html rdl-ipxact rdl-all rdl-clean
 
 #----------------------------------------------------------------------------------------
@@ -331,18 +315,15 @@ clean_global : clean
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
 	@rm -rf obj_dir*
 	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles modelsim.ini .sv_lib_dpi.flag dpi.so
-	@rm -f .orfs.synth.timestamp *_orfs.json *_orfs_netlist.v *_orfs_synth.log
-	@rm -f *_sta.sdc *_sta_openroad.tcl *_sta_opensta.tcl *_sta_openroad.log *_sta_opensta.log
+	@rm -rf .librelane_prep
 
 display_tools : clean_global
 	@echo "[iVerilog]            $(IVERILOG)"
 	@echo "[VVP]                 $(VVP)"
 	@echo "[Verilator]           $(VERILATOR)"
 	@echo "[LibreLane]           $(LIBRELANE_CMD)"
-	@echo "[OpenROAD Root]       $(ORFS_ROOT)"
-	@echo "[OpenROAD Binary]     $(OPENROAD)"
-	@echo "[OpenROAD Yosys]      $(YOSYS)"
-	@echo "[ORFS]                deprecated compatibility flow; prefer LibreLane"
+	@echo "[LibreLane PDK Root]  $(LIBRELANE_PDK_ROOT)"
+	@echo "[Slang Yosys]         $(LIBRELANE_PREPROCESS_YOSYS)"
 	@echo "[GTKWave]             $(shell which gtkwave  2>/dev/null)"
 	@echo "[Vivado]              $(shell which vivado   2>/dev/null)"
 	@echo "[QuestaSim Home]      $(QUESTA_HOME)"
@@ -364,6 +345,62 @@ display_design_information: display_files
 	@echo "[UNIT_NAME]           $(UNIT_NAME)"
 	@echo "[TOPS]                $(TOPS)"
 	@echo "[TOP_NAME]            $(TOP_NAME)"
+
+#----------------------------------------------------------------------------------------
+# LibreLane ASIC flow
+#----------------------------------------------------------------------------------------
+LIBRELANE_TOP ?= $(UNIT_NAME)
+LIBRELANE_CLOCK_PORT ?= clk
+LIBRELANE_CLOCK_PERIOD ?= 10
+LIBRELANE_HDL_FILES = $(strip $(foreach f,$(VERILOG_HDL_FILES),$(if $(findstring /hvl/,$(f)),,$(if $(filter %_hvl_pkg.sv %_tb.sv,$(f)),,$(f)))))
+LIBRELANE_INCLUDE_DIRS = $(strip $(foreach inc,$(VERILOG_INCLUDE),$(if $(findstring /hvl/,$(inc)),,$(if $(filter %/hvl,$(inc)),,$(inc)))))
+LIBRELANE_PREP_DIR ?= .librelane_prep
+LIBRELANE_SOURCE_LIST := $(LIBRELANE_PREP_DIR)/sources.f
+LIBRELANE_INCLUDE_LIST := $(LIBRELANE_PREP_DIR)/includes.f
+
+define run_librelane
+	@$(LIBRELANE_PYTHON) $(LIBRELANE_RUNNER) \
+		--design-dir "$(CURDIR)" \
+		--top "$(1)" \
+		--source-list "$(LIBRELANE_SOURCE_LIST)" \
+		--include-list "$(LIBRELANE_INCLUDE_LIST)" \
+		--clock-port "$(LIBRELANE_CLOCK_PORT)" \
+		--clock-period "$(LIBRELANE_CLOCK_PERIOD)" \
+		--run-tag "$(1)_native" \
+		--flow "$(LIBRELANE_FLOW)" \
+		--jobs "$(LIBRELANE_JOBS)" \
+		--pdk-root "$(LIBRELANE_PDK_ROOT)" \
+		--librelane-python "$(LIBRELANE_PYTHON)" \
+		--yosys "$(LIBRELANE_PREPROCESS_YOSYS)" \
+		--yosys-wrapper "$(LIBRELANE_YOSYS_WRAPPER)" \
+		--openroad "$(LIBRELANE_OPENROAD)" \
+		--openroad-wrapper "$(LIBRELANE_OPENROAD_WRAPPER)" \
+		--runtime-lib-dir "$(LIBRELANE_RUNTIME_LIB_DIR)" \
+		--die-area "$(LIBRELANE_DIE_AREA)" \
+		$(addprefix --extra-lef ,$(LIBRELANE_EXTRA_LEFS)) \
+		$(addprefix --extra-gds ,$(LIBRELANE_EXTRA_GDS)) \
+		$(addprefix --extra-lib ,$(LIBRELANE_EXTRA_LIBS)) \
+		$(addprefix --extra-verilog-model ,$(LIBRELANE_EXTRA_VERILOG_MODELS)) \
+		$(addprefix --require-cell ,$(LIBRELANE_REQUIRED_CELLS)) \
+		--slang-options "$(LIBRELANE_SLANG_OPTS)" $(2)
+endef
+
+librelane_inputs:
+	@mkdir -p $(LIBRELANE_PREP_DIR)
+	@printf '%s\n' $(LIBRELANE_HDL_FILES) > $(LIBRELANE_SOURCE_LIST)
+	@printf '%s\n' $(LIBRELANE_INCLUDE_DIRS) > $(LIBRELANE_INCLUDE_LIST)
+
+librelane_prepare: librelane_inputs
+	$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--prepare-only))
+
+librelane_synth: librelane_inputs
+	$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),--to Yosys.Synthesis))
+
+librelane: librelane_inputs
+	$(foreach top,$(LIBRELANE_TOP),$(call run_librelane,$(top),))
+
+clean_librelane:
+	@rm -rf $(LIBRELANE_PREP_DIR) runs
 
 #----------------------------------------------------------------------------------------
 # Xilinx Vivado Simulator (https://www.xilinx.com/products/design-tools/vivado.html)
@@ -754,335 +791,11 @@ verilator_uvm_smoke_stable:
 	fi
 
 #----------------------------------------------------------------------------------------
-# Deprecated OpenROAD-flow-scripts compatibility layer
-# (https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts)
+# ASIC flow aliases
 #----------------------------------------------------------------------------------------
-# LibreLane is now the preferred ASIC implementation flow; keep ORFS as a
-# compatibility path for existing unit Makefiles until they are migrated.
-# This layer still drives the ORFS-bundled Yosys/OpenROAD binaries so existing
-# `make synthesize_design` / `make orfs_*` call sites continue to work.
-#
-# Override ORFS_PLATFORM to retarget the compatibility flow:
-#   sky130hd, nangate45, asap7, gf180, ihp-sg13g2
-ORFS_ROOT         ?= $(OPENROAD_HOME)/OpenROAD-flow-scripts
-# Support both common ORFS layouts:
-# 1) /NAS/tools/openroad/OpenROAD-flow-scripts/flow/platforms
-# 2) /NAS/tools/openroad/flow/platforms
-ifeq ($(wildcard $(ORFS_ROOT)/flow/platforms),)
-ifneq ($(wildcard $(OPENROAD_HOME)/flow/platforms),)
-ORFS_ROOT := $(OPENROAD_HOME)
-endif
-endif
-ORFS_PLATFORM     ?= sky130hd
-ORFS_PLATFORM_DIR := $(ORFS_ROOT)/flow/platforms/$(ORFS_PLATFORM)
-# Pick the typical-corner .lib by convention (tt_* for sky130, *typical* for nangate45).
-ORFS_LIBERTY      := $(firstword \
-                       $(wildcard $(ORFS_PLATFORM_DIR)/lib/*tt_*.lib) \
-                       $(wildcard $(ORFS_PLATFORM_DIR)/lib/*typical*.lib) \
-                       $(wildcard $(ORFS_PLATFORM_DIR)/lib/*.lib))
+synthesize_design: librelane_synth
 
-# Set ORFS_PRESERVE_MEMORIES := 1 in the unit Makefile (before the include)
-# to keep inferred memories as memory primitives instead of letting
-# `synth -flatten`'s memory_map step explode every bit into a discrete FF.
-# Memory-bearing units (true/simple dual-port memories, caches, FIFOs) set
-# this so §9.3 reports a real RAM block count instead of bogus flip-flop counts.
-# The "preserve" path runs `synth -run :fine` (stops after `memory -nomap`)
-# then completes fine-grained passes manually, skipping memory_map.
-ORFS_PRESERVE_MEMORIES ?= 0
-
-# ORFS_ABC_FAST: switch Yosys's abc tech-mapping pass into "fast" mode.
-# Default ON because the iadtm_ip survey only cares about cell counts /
-# area / FF totals, not silicon-grade quality of results. Fast mode skips
-# the iterative re-synthesis loops inside abc; for large designs (mips32_1,
-# sha256_hmac, coprocessor_1) this drops synth from hours to minutes with
-# ~10-15% area inflation. Set ORFS_ABC_FAST := 0 in a unit Makefile or on
-# the command line when chasing optimal mapping for that unit.
-ORFS_ABC_FAST     ?= 1
-ORFS_ABC_FLAGS    := $(if $(filter 1,$(ORFS_ABC_FAST)),-fast,)
-
-# ORFS_FRONTEND: which Yosys SV reader to use.
-#   verilog  - native `read_verilog -sv` (default; fastest, but rejects
-#              `parameter string`, advanced packages, and other SV-2017
-#              constructs).
-#   slang    - the slang plugin shipped with ORFS Yosys
-#              (share/yosys/plugins/slang.so). Modern SV frontend; the
-#              right choice for units that lean on packages, structs,
-#              typed parameters, or interfaces. Set in the unit Makefile
-#              before including tools.mk.
-ORFS_FRONTEND ?= verilog
-
-# Synthesis top: default to the DUT (UNIT_NAME), not the UVM testbench (TOP_NAME).
-# Override with ORFS_TOP := <module_name> in a unit Makefile when UNIT_NAME does
-# not match the synthesisable top (e.g., IP-level Makefiles, legacy module names).
-ORFS_TOP      ?= $(UNIT_NAME)
-# Source files for synthesis: strip UVM/HVL packages and testbench tops that
-# Yosys cannot elaborate (they import uvm_pkg and have relative .svh includes).
-ORFS_HDL_FILES = $(strip $(foreach f,$(VERILOG_HDL_FILES),$(if $(findstring /hvl/,$(f)),,$(if $(filter %_hvl_pkg.sv %_tb.sv,$(f)),,$(f)))))
-# Also keep synthesis include dirs HDL-only. Some unit filelists append HVL/UVM
-# include paths to VERILOG_INCLUDE; passing those into read_slang can pull in
-# verification-only headers and break synthesis parsing.
-ORFS_VERILOG_INCLUDE = $(strip $(foreach inc,$(VERILOG_INCLUDE),$(if $(findstring /hvl/,$(inc)),,$(if $(filter %/hvl,$(inc)),,$(inc)))))
-ORFS_INCLUDE_FLAGS   = $(addprefix -I,$(ORFS_VERILOG_INCLUDE))
-
-# Generic STA defaults. Override STA_SDC with a custom constraints file when
-# the unit needs more than the auto-generated clock or virtual-clock setup.
-STA_CLOCK_PORT        ?= clk
-STA_CLOCK_PERIOD      ?= 10
-STA_REPORT_PATH_COUNT ?= 3
-STA_REPORT_FIELDS     ?= slew cap input_pins fanout
-STA_SDC               ?=
-
-synthesize_design:
-	@$(MAKE) clean_global
-	@$(MAKE) orfs_synth
-
-.orfs.synth.timestamp: display_design_information
-	@echo "[orfs_synth] DEPRECATED: use LibreLane via $(LIBRELANE_CMD) for new ASIC work."
-	@if [ -z "$(ORFS_LIBERTY)" ]; then \
-		echo "[orfs_synth] ERROR: no .lib found under $(ORFS_PLATFORM_DIR)/lib" 1>&2; \
-		echo "[orfs_synth] Source /NAS/tools/openroad/env.sh or set ORFS_PLATFORM." 1>&2; \
-		exit 1; \
-	fi
-	@echo "[orfs_synth] PLATFORM = $(ORFS_PLATFORM)"
-	@echo "[orfs_synth] LIBERTY  = $(ORFS_LIBERTY)"
-	@echo "[orfs_synth] YOSYS    = $(YOSYS)"
-	@echo "[orfs_synth] FRONTEND = $(ORFS_FRONTEND)"
-	@echo "[orfs_synth] PRESERVE_MEMORIES = $(ORFS_PRESERVE_MEMORIES)"
-	@echo "[orfs_synth] ORFS_TOP = $(ORFS_TOP)"
-	$(foreach top, $(ORFS_TOP), \
-		$(YOSYS) \
-			-q \
-			$(if $(filter slang,$(ORFS_FRONTEND)),\
-			-p "plugin -i slang" \
-			-p "read_slang --top $(top) --single-unit -j $(shell nproc) $(ORFS_SLANG_OPTS) $(ORFS_INCLUDE_FLAGS) $(ORFS_HDL_FILES)",\
-			-p "read_verilog -sv $(ORFS_INCLUDE_FLAGS) $(ORFS_HDL_FILES)") \
-			-p "hierarchy -check -top $(top)" \
-			$(if $(filter 1,$(ORFS_PRESERVE_MEMORIES)),\
-			-p "synth -top $(top) -flatten -run :fine" \
-			-p "opt -fast -full" \
-			-p "opt -full" \
-			-p "techmap" \
-			-p "opt -fast",\
-			-p "synth -top $(top) -flatten") \
-			-p "dfflibmap -liberty $(ORFS_LIBERTY)" \
-			-p "opt" \
-			-p "abc $(ORFS_ABC_FLAGS) -liberty $(ORFS_LIBERTY)" \
-			-p "opt_clean" \
-			-p "stat -liberty $(ORFS_LIBERTY)" \
-			-p "write_verilog $(top)_orfs_netlist.v" \
-			-p "write_json $(top)_orfs.json" \
-			-l $(top)_orfs_synth.log; \
-	)
-	touch $@
-
-orfs_synth: .orfs.synth.timestamp
-
-# ORFS timing behavior:
-# - orfs_sta reuses an existing <top>_orfs_netlist.v after PNR.
-# - orfs_sta_fresh forces a fresh ORFS synthesis first.
-
-orfs_sta_fresh: orfs_synth
-	@$(MAKE) orfs_sta
-
-orfs_sta: orfs_pnr
-	@$(MAKE) .sta.run STA_MODE=orfs_sta
-
-.sta.run:
-	@if [ -z "$(OPENSTA)" ]; then \
-		echo "[$(STA_MODE)] ERROR: sta binary not found under $(ORFS_ROOT) or in PATH" 1>&2; \
-		exit 1; \
-	fi
-	@set -e; \
-	for top in $(ORFS_TOP); do \
-		netlist="$${top}_orfs_netlist.v"; \
-		sdc_file="$${top}_sta.sdc"; \
-		tcl_file="$${top}_$(STA_MODE).tcl"; \
-		log_file="$${top}_$(STA_MODE).log"; \
-		if [ ! -f "$$netlist" ]; then \
-			echo "[$(STA_MODE)] ERROR: synth netlist $$netlist not found. Run make orfs_synth first." 1>&2; \
-			exit 1; \
-		fi; \
-		if [ -n "$(STA_SDC)" ]; then \
-			sta_sdc="$(STA_SDC)"; \
-		else \
-			printf '%s\n' \
-				'set clk_port [get_ports -quiet $(STA_CLOCK_PORT)]' \
-				'if {[llength $$clk_port] > 0} {' \
-				'  create_clock -name core_clk -period $(STA_CLOCK_PERIOD) $$clk_port' \
-				'} else {' \
-				'  create_clock -name virtual_clk -period $(STA_CLOCK_PERIOD)' \
-				'  set_input_delay 0 -clock virtual_clk [all_inputs]' \
-				'  set_output_delay 0 -clock virtual_clk [all_outputs]' \
-				'}' > "$$sdc_file"; \
-			sta_sdc="$$sdc_file"; \
-		fi; \
-		printf '%s\n' \
-			'read_liberty $(ORFS_LIBERTY)' \
-			"read_verilog $$netlist" \
-			"link_design $$top" \
-			"read_sdc $$sta_sdc" \
-			'report_worst_slack -max' \
-			'report_worst_slack -min' \
-			'report_tns' \
-			'report_checks -path_delay max -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
-			'report_checks -path_delay min -group_path_count $(STA_REPORT_PATH_COUNT) -fields {$(STA_REPORT_FIELDS)} -digits 4' \
-			'exit' > "$$tcl_file"; \
-		echo "[$(STA_MODE)] TOP = $$top"; \
-		echo "[$(STA_MODE)] SDC = $$sta_sdc"; \
-		echo "[$(STA_MODE)] ENGINE = $(OPENSTA)"; \
-		$(ORFS_RUNTIME_ENV) $(OPENSTA) -exit "$$tcl_file" | tee "$$log_file"; \
-	done
-
-#----------------------------------------------------------------------------------------
-# OpenROAD place-and-route (layout)
-#----------------------------------------------------------------------------------------
-# Optional unit-specific TCL hook:
-# - If <top>_pnr.tcl exists in the unit directory, run it directly.
-# - Otherwise use the generic flow below and emit <top>_placed.def.
-
-ORFS_TLEF      ?= $(firstword $(wildcard $(ORFS_PLATFORM_DIR)/lef/*.tlef))
-ORFS_LEF       ?= $(firstword $(wildcard $(ORFS_PLATFORM_DIR)/lef/*merged*.lef) $(wildcard $(ORFS_PLATFORM_DIR)/lef/*.lef))
-ORFS_GDS_MERGE ?= $(firstword $(wildcard $(ORFS_PLATFORM_DIR)/gds/*.gds))
-ORFS_PNR_SITE  ?= unithd
-ORFS_PNR_DIE_LX  ?= 0.0
-ORFS_PNR_DIE_LY  ?= 0.0
-ORFS_PNR_DIE_UX  ?= 200.0
-ORFS_PNR_DIE_UY  ?= 200.0
-ORFS_PNR_CORE_LX ?= 10.0
-ORFS_PNR_CORE_LY ?= 10.0
-ORFS_PNR_CORE_UX ?= 190.0
-ORFS_PNR_CORE_UY ?= 190.0
-ORFS_PNR_DENSITY ?= 0.60
-ORFS_PNR_SIGNAL_LAYERS ?= met1 met2 met3 met4
-ORFS_PNR_CLOCK_LAYERS  ?= met3 met4
-
-.orfs.pnr.timestamp: orfs_synth
-	@if [ -z "$(OPENROAD)" ] || [ ! -x "$(OPENROAD)" ]; then \
-		echo "[orfs_pnr] ERROR: openroad binary not found at $(OPENROAD)" 1>&2; \
-		exit 1; \
-	fi
-	@if [ -z "$(ORFS_TLEF)" ] || [ -z "$(ORFS_LEF)" ]; then \
-		echo "[orfs_pnr] ERROR: missing LEF files under $(ORFS_PLATFORM_DIR)/lef" 1>&2; \
-		exit 1; \
-	fi
-	@set -e; \
-	for top in $(ORFS_TOP); do \
-		netlist="$${top}_orfs_netlist.v"; \
-		pnr_tcl="$${top}_orfs_pnr.tcl"; \
-		custom_tcl="$${top}_pnr.tcl"; \
-		if [ ! -f "$$netlist" ]; then \
-			echo "[orfs_pnr] ERROR: missing $$netlist (run make orfs_synth)" 1>&2; \
-			exit 1; \
-		fi; \
-		if [ -f "$$custom_tcl" ]; then \
-			echo "[orfs_pnr] TOP=$$top using custom $$custom_tcl"; \
-			$(ORFS_RUNTIME_ENV) $(OPENROAD) < "$$custom_tcl" > "$${top}_pnr.log" 2>&1; \
-		else \
-			echo "[orfs_pnr] TOP=$$top using generic PNR flow"; \
-			printf '%s\n' \
-				"read_lef $(ORFS_TLEF)" \
-				"read_lef $(ORFS_LEF)" \
-				"read_liberty $(ORFS_LIBERTY)" \
-				"read_verilog $$netlist" \
-				"link_design $$top" \
-				"set clk_port [get_ports -quiet $(STA_CLOCK_PORT)]" \
-				"if {[llength \$$clk_port] > 0} { create_clock -name core_clk -period $(STA_CLOCK_PERIOD) \$$clk_port }" \
-				"initialize_floorplan -site $(ORFS_PNR_SITE) -die_area \"$(ORFS_PNR_DIE_LX) $(ORFS_PNR_DIE_LY) $(ORFS_PNR_DIE_UX) $(ORFS_PNR_DIE_UY)\" -core_area \"$(ORFS_PNR_CORE_LX) $(ORFS_PNR_CORE_LY) $(ORFS_PNR_CORE_UX) $(ORFS_PNR_CORE_UY)\"" \
-				"make_tracks" \
-				"place_pins -hor_layers met3 -ver_layers met2" \
-				"global_placement -density $(ORFS_PNR_DENSITY)" \
-				"detailed_placement" \
-				"set_routing_layers -signal met1-met4 -clock met3-met4" \
-				"global_route -guide_file $${top}_route.guide" \
-				"detailed_route -output_drc $${top}_drc.rpt -verbose 0" \
-				"write_def $${top}_placed.def" \
-				"exit" > "$$pnr_tcl"; \
-			$(ORFS_RUNTIME_ENV) $(OPENROAD) < "$$pnr_tcl" > "$${top}_pnr.log" 2>&1; \
-		fi; \
-		if [ -f "$${top}_pnr.def" ] && [ ! -f "$${top}_placed.def" ]; then \
-			cp -f "$${top}_pnr.def" "$${top}_placed.def"; \
-		fi; \
-		if [ -f "$${top}_pnr.gds" ] && [ ! -f "$${top}_placed.gds" ]; then \
-			cp -f "$${top}_pnr.gds" "$${top}_placed.gds"; \
-		fi; \
-		if [ ! -f "$${top}_placed.def" ]; then \
-			echo "[orfs_pnr] ERROR: expected $${top}_placed.def was not generated" 1>&2; \
-			exit 1; \
-		fi; \
-		echo "[orfs_pnr] TOP=$$top done: $${top}_placed.def"; \
-	done
-	@touch $@
-
-orfs_pnr: .orfs.pnr.timestamp
-orfs_layout:
-	@$(MAKE) orfs_sta_fresh
-	@$(MAKE) orfs_gds
-
-# ──────────────────────────────────────────────────────────────────────────────
-# GDS generation + KLayout viewer
-# Produces <top>_placed.gds from <top>_placed.def using the ORFS def2stream.py
-# script and the platform standard-cell GDS (merged in automatically).
-#
-# Targets:
-#   orfs_gds        - convert placed DEF → GDS  (requires placed DEF to exist)
-#   klayout_view    - open latest GDS in KLayout with platform layer properties
-# ──────────────────────────────────────────────────────────────────────────────
-ORFS_DEF2STREAM   ?= $(ORFS_ROOT)/flow/util/def2stream.py
-ORFS_STD_GDS      ?= $(ORFS_PLATFORM_DIR)/gds/$(notdir $(ORFS_PLATFORM_DIR))_fd_sc_hd.gds
-ORFS_LYP          ?= $(ORFS_PLATFORM_DIR)/$(ORFS_PLATFORM).lyp
-
-orfs_gds: orfs_sta
-	$(foreach top,$(or $(ORFS_TOP),$(TOP_NAME)),\
-	  $(if $(wildcard $(top)_placed.def),,\
-	    $(error [orfs_gds] $(top)_placed.def not found - run make orfs_pnr first))\
-	  $(if $(KLAYOUT),,$(error [orfs_gds] klayout not found in PATH))\
-	  $(if $(wildcard $(ORFS_DEF2STREAM)),,$(error [orfs_gds] def2stream.py not found at $(ORFS_DEF2STREAM)))\
-	  @echo "[orfs_gds] Converting $(top)_placed.def → $(top)_placed.gds ..."; \
-	  $(KLAYOUT) -zz \
-	    -rd design_name=$(top) \
-	    -rd in_def=$(top)_placed.def \
-	    -rd in_files="$(firstword $(wildcard $(ORFS_PLATFORM_DIR)/gds/*.gds))" \
-	    -rd layer_map="" \
-	    -rd config_file="" \
-	    -rd seal_file="" \
-	    -rd out_file=$(top)_placed.gds \
-	    -rd tech_file=$(ORFS_PLATFORM_DIR)/$(ORFS_PLATFORM).lyt \
-	    -rm $(ORFS_DEF2STREAM) 2>&1 | grep -v "^$$"; \
-	  echo "[orfs_gds] Written: $(top)_placed.gds"; \
-	)
-
-klayout_view:
-	$(foreach top,$(or $(ORFS_TOP),$(TOP_NAME)),\
-	  $(if $(KLAYOUT),,$(error [klayout_view] klayout not found in PATH))\
-	  $(if $(wildcard $(top)_placed.gds),,$(error [klayout_view] $(top)_placed.gds not found - run make orfs_gds first))\
-	  @echo "[klayout_view] Opening $(top)_placed.gds ..."; \
-	  $(KLAYOUT) -l $(ORFS_LYP) $(top)_placed.gds & \
-	)
-
-# orfs_archive ─────────────────────────────────────────────────────────────────
-# Snapshot the full ORFS install as a compressed tar on the NAS.
-# Uses zstd multi-threaded compression (~5 min for a 13 GB install).
-# Archive is written to ORFS_ARCHIVE_DIR (default /NAS/tools/archives).
-ORFS_ARCHIVE_DIR  ?= /NAS/tools/archives
-ORFS_ARCHIVE_FILE  = $(ORFS_ARCHIVE_DIR)/openroad_$(shell \
-                       LD_LIBRARY_PATH=$(ORFS_ROOT)/dependencies/lib:$(ORFS_ROOT)/tools/install/OpenROAD/lib \
-                       $(ORFS_ROOT)/tools/install/OpenROAD/bin/openroad -exit \
-                       < /dev/null 2>/dev/null \
-                       | grep "^OpenROAD" | awk '{print $$2}' | tr -d ' \\n' \
-                     )_$(shell date +%Y%m%d).tar.gz
-
-orfs_archive:
-	@echo "[orfs_archive] Using gzip compression..."
-	@mkdir -p $(ORFS_ARCHIVE_DIR)
-	@echo "[orfs_archive] Archiving $(ORFS_ROOT) ..."
-	@echo "[orfs_archive] Output:   $(ORFS_ARCHIVE_FILE)"
-	@echo "[orfs_archive] Size:     ~13 GB uncompressed; expect ~5 min"
-	@tar -C $(dir $(ORFS_ROOT)) \
-	     -z \
-	     -cf $(ORFS_ARCHIVE_FILE) \
-	     $(notdir $(ORFS_ROOT))
-	@ls -lh $(ORFS_ARCHIVE_FILE)
-	@echo "[orfs_archive] Done."
+layout: librelane
 
 #----------------------------------------------------------------------------------------
 # Register-map / memory-map generation (PeakRDL)

@@ -6,7 +6,7 @@
 # To build or simulate a specific unit, run make from its directory.
 #------------------------------------------------------------------------------
 
-.PHONY: help list-units contract sanity apb-lint orfs-survey synth-check
+.PHONY: help list-units contract sanity apb-lint librelane-list librelane-prepare
 
 help:
 	@echo "IADTM IP Build System"
@@ -19,12 +19,15 @@ help:
 	@echo "  xilinx_all         - Xilinx Vivado simulation"
 	@echo "  questa_all         - QuestaSim simulation"
 	@echo "  iverilog_all       - iVerilog simulation"
-	@echo "  synthesize_design  - Yosys synthesis (generic / FPGA)"
-	@echo "  orfs_synth         - Yosys synth against an ORFS PDK liberty"
+	@echo "  librelane_prepare  - Elaborate HDL and generate LibreLane config"
+	@echo "  librelane_synth    - Run through LibreLane synthesis"
+	@echo "  librelane          - Run the full LibreLane ASIC flow"
+	@echo "  synthesize_design  - Alias for librelane_synth"
+	@echo "  layout             - Alias for librelane"
 	@echo ""
 	@echo "Targets (top-level):"
-	@echo "  orfs-survey        - Run orfs_synth on every unit, write CSV rollup"
-	@echo "  synth-check        - Verify README §9.3 tables match live ORFS logs"
+	@echo "  librelane-list     - List units exposing the shared LibreLane flow"
+	@echo "  librelane-prepare  - Prepare every unit for LibreLane"
 	@echo "  apb-lint           - Verilator lint gate for APB wrappers"
 	@echo "  contract           - Verify per-unit directory shape"
 	@echo "  sanity             - General sanity checks"
@@ -45,13 +48,8 @@ contract:
 apb-lint:
 	@bash tools/check_apb_verilator_lint.sh
 
-# Layer-1 OpenROAD-flow sweep. Source /NAS/tools/openroad/env.sh first
-# (or rely on the script to source it). Override platform with ORFS_PLATFORM.
-orfs-survey:
-	@bash tools/orfs_survey.sh
+librelane-list:
+	@bash run_librelane_units.sh --list-only
 
-# Verify every unit's README §9.3 (Total cells / Total FFs) tracks its
-# live <top>_orfs_synth.log. Known-violator allowlist:
-#   tools/unit_contract_baseline/missing_orfs_synth_section.txt
-synth-check:
-	@bash tools/check_synth_freshness.sh
+librelane-prepare:
+	@bash run_librelane_units.sh --target librelane_prepare

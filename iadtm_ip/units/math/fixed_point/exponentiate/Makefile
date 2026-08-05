@@ -5,7 +5,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IP_NAME := fixed_point
 UNIT_NAME := exponentiate
 TOP_NAME := exponentiate
-ORFS_TOP := $(TOP_NAME)
+LIBRELANE_TOP := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/math/fixed_point/exponentiate/inc/exponentiate_filelist.mk)
 TOPS := $(TOP_NAME)

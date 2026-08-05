@@ -348,7 +348,7 @@ resource estimate.
 
 ### 9.1 Flow
 
-This section records the ORFS-mapped sky130hd synthesis baseline for this
+This section records the legacy mapped sky130hd synthesis baseline for this
 unit.
 
 `hdl/axim_gpio.sv` is converted to plain Verilog with
@@ -356,7 +356,7 @@ unit.
 script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-source /NAS/tools/openroad/env.sh && make orfs_synth
+source /NAS/tools/openroad/env.sh && make librelane_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → axim_gpio_orfs_synth.log
 ```
@@ -367,12 +367,12 @@ Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
 `tt_025C_1v80` corner. Default
 parameters: `N=8`, `A=32`, `D=32`.
 
-### 9.2 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 Legacy Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 (post-`abc -liberty`). Numbers come from the final `=== axim_gpio ===` stat
 block of [`axim_gpio_orfs_synth.log`](axim_gpio_orfs_synth.log). Refresh
-with `make orfs_synth` after any HDL change.
+with `make librelane_synth` after any HDL change.
 
 | Metric                                                  | Value |
 |---------------------------------------------------------|-------|

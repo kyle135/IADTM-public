@@ -24,7 +24,6 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := apb
 UNIT_NAME := apb_memory_interface
 TOP_NAME := apb_memory_interface
-ORFS_FRONTEND := slang
 #------------------------------------------------------------------------------
 # Include necessary files
 #------------------------------------------------------------------------------
@@ -46,8 +45,8 @@ TOPS := $(sort \
 #==============================================================================
 # Yosys Generic Synthesis
 #==============================================================================
-# YOSYS is set by inc/tools.mk (prefers the ORFS-built binary that ships the
-# slang plugin). Do not reassign here or the orfs_synth flow will fall back
+# YOSYS is set by inc/tools.mk (prefers the slang-enabled binary that ships the
+# slang plugin). Do not reassign here or the LibreLane preparation flow will fall back
 # to the PATH yosys, which lacks slang.so.
 
 # Output directories

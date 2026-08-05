@@ -18,7 +18,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := apb
 UNIT_NAME := apb_vga
 TOP_NAME := apb_vga
-ORFS_TOP := apb_vga
+LIBRELANE_TOP := apb_vga
 
 #------------------------------------------------------------------------------
 # Include dependencies

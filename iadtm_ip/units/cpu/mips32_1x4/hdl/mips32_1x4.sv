@@ -68,6 +68,7 @@ module mips32_1x4 #(
     //-----------------------------------------------------------------------------------
 
     // Instruction ports (cores → I-caches)
+    wire                   w_cpu_i_HSEL  [NUM_CORES-1:0];
     wire [ADDR_BITS-1:0]   w_cpu_i_HADDR [NUM_CORES-1:0];
     wire                   w_cpu_i_HWRITE[NUM_CORES-1:0];
     wire [2:0]             w_cpu_i_HSIZE [NUM_CORES-1:0];
@@ -78,6 +79,7 @@ module mips32_1x4 #(
     wire                   w_cpu_i_HREADY[NUM_CORES-1:0];
 
     // Data ports (cores → arbiter)
+    wire                   w_cpu_d_HSEL  [NUM_CORES-1:0];
     wire [ADDR_BITS-1:0]   w_cpu_d_HADDR [NUM_CORES-1:0];
     wire                   w_cpu_d_HWRITE[NUM_CORES-1:0];
     wire [2:0]             w_cpu_d_HSIZE [NUM_CORES-1:0];
@@ -116,7 +118,7 @@ module mips32_1x4 #(
                 .i_rstn         (rstn),
                 
                 // Instruction port (to I-cache)
-                .i_HSEL         (1'b1),
+                .i_HSEL         (w_cpu_i_HSEL[core_id]),
                 .i_HWRITE       (w_cpu_i_HWRITE[core_id]),
                 .i_HTRANS       (w_cpu_i_HTRANS[core_id]),
                 .i_HSIZE        (w_cpu_i_HSIZE[core_id]),
@@ -127,7 +129,7 @@ module mips32_1x4 #(
                 .i_HREADY       (w_cpu_i_HREADY[core_id]),
                 
                 // Data port (to arbiter/bus)
-                .d_HSEL         (1'b1),
+                .d_HSEL         (w_cpu_d_HSEL[core_id]),
                 .d_HWRITE       (w_cpu_d_HWRITE[core_id]),
                 .d_HTRANS       (w_cpu_d_HTRANS[core_id]),
                 .d_HSIZE        (w_cpu_d_HSIZE[core_id]),

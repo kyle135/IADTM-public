@@ -10,8 +10,7 @@ IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
 IP_NAME      := cpu
 UNIT_NAME    := mos_6502
 TOP_NAME     := mos_6502
-ORFS_FRONTEND := slang
-STA_CLOCK_PORT := i_clk
+LIBRELANE_CLOCK_PORT := i_clk
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(MAKEFILE_DIRECTORY)/inc/mos_6502_filelist.mk)
@@ -32,9 +31,8 @@ help:
 	@echo "  iverilog_all                      - Compile + run mos_6502_tb (shared tools.mk recipe)"
 	@echo "  verilator_compile_for_simulation  - Compile mos_6502_tb with Verilator (shared tools.mk recipe)"
 	@echo "  verilator_all                     - Compile + run mos_6502_tb with Verilator (shared tools.mk recipe)"
-	@echo "  orfs_synth                        - ORFS-backed Yosys synthesis (shared tools.mk recipe)"
-	@echo "  orfs_sta                          - OpenSTA timing on synthesized netlist (shared tools.mk recipe)"
-	@echo "  orfs_layout                       - Full ordered ORFS flow: synth -> pnr -> sta -> gds"
+	@echo "  librelane_synth                   - LibreLane synthesis (shared tools.mk recipe)"
+	@echo "  librelane                         - Full LibreLane ASIC flow"
 	@echo "  clean                             - Remove generated build artifacts"
 
 compile_sw:
@@ -64,6 +62,4 @@ clean:
 	-rm -f transcript
 	-rm -f *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog
 	-rm -rf obj_dir obj_dir_*
-	-rm -f $(TOP_NAME)_orfs_netlist.v $(TOP_NAME)_orfs.json $(TOP_NAME)_orfs_synth.log
-	-rm -f $(TOP_NAME)_sta.sdc $(TOP_NAME)_orfs_sta.tcl $(TOP_NAME)_orfs_sta.log
 	$(MAKE) -C sw clean

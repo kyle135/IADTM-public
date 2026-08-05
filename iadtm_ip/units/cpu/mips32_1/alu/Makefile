@@ -15,8 +15,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IP_NAME := cpu
 UNIT_NAME := mips32_1
 TOP_NAME := alu
-# Heavy SV use — use slang frontend for ORFS Yosys synth.
-ORFS_FRONTEND := slang
+# Heavy SV use — use slang frontend for LibreLane synthesis.
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

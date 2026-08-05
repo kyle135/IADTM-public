@@ -26,7 +26,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := apb
 UNIT_NAME := apb_sdcard
 TOP_NAME := apb_sdcard
-ORFS_TOP := apb_sdcard
+LIBRELANE_TOP := apb_sdcard
 
 #------------------------------------------------------------------------------
 # Include dependencies

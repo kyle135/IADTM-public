@@ -14,7 +14,7 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME   := apb
 UNIT_NAME := apb_sdram
 TOP_NAME  := apb_sdram
-ORFS_TOP  := apb_sdram
+LIBRELANE_TOP  := apb_sdram
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
@@ -49,4 +49,4 @@ iverilog_all: .iverilog.simulate.timestamp
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
-.PHONY: clean iverilog_all xilinx_all questa_all synthesize_design orfs_synth
+.PHONY: clean iverilog_all xilinx_all questa_all synthesize_design

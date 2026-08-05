@@ -18,7 +18,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := apb
 UNIT_NAME := apb_i2c
 TOP_NAME := apb_i2c
-ORFS_TOP := apb_i2c
+LIBRELANE_TOP := apb_i2c
 
 #------------------------------------------------------------------------------
 # Include dependencies

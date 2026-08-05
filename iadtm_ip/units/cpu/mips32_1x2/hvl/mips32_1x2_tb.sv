@@ -48,6 +48,7 @@ module mips32_1x2_tb;
     //-----------------------------------------------------------------------------------
     bit  cpu_clk  = 1'b0;
     bit  cpu_rstn = 1'b0;
+    bit  [5:0] hw_irq = '0;
 
     // Instruction-bus AHB slave model. HRDATA is driven by the always_ff
     // below; decl-time `= '0` would race with it (ICPD_INIT under VCS).
@@ -142,7 +143,8 @@ module mips32_1x2_tb;
         .p_HADDR   ( p_HADDR  ),
         .p_HWDATA  ( p_HWDATA ),
         .p_HRDATA  ( p_HRDATA ),
-        .p_HREADY  ( p_HREADY ));
+        .p_HREADY  ( p_HREADY ),
+        .hw_irq    ( hw_irq   ));
 
     //-----------------------------------------------------------------------------------
     // Simple AHB slave – return NOP on every read, ACK in 1 cycle

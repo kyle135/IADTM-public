@@ -110,7 +110,7 @@ Standalone (not selectable via add wrapper):
 | `kogge_stone_add`   | Kogge-Stone parallel-prefix adder. 6 unrolled `generate` stages (dist=1,2,4,8,16,32). O(log₂ D) depth, O(D log₂ D) area. |
 | `brent_kung_add`    | Brent-Kung parallel-prefix adder. Up-sweep + down-sweep in `generate` blocks. O(2 log₂ D) depth, O(D) area. |
 
-## OpenROAD / Yosys Synthesis Results
+## Historical Yosys Synthesis Results
 
 All modules synthesised with **Yosys 0.64** targeting the **Nangate45 45 nm**
 open-source standard-cell library (`NangateOpenCellLibrary_typical.lib`).
@@ -118,7 +118,8 @@ Technology mapping performed by ABC (`strash → dc2 → map → topo → stime`
 D = 32 bits.  No clock constraint applied — delay is the combinational
 arrival time at the worst output pin reported by ABC `stime`.
 
-> Run `bash synth_all_adders.sh` to reproduce.
+These legacy Nangate45 measurements predate the shared LibreLane flow and are
+retained for historical comparison only.
 
 ### Primitives
 
@@ -172,7 +173,7 @@ arrival time at the worst output pin reported by ABC `stime`.
 | ABC     | UC Berkeley ABC 1.01 |
 | Library | Nangate45 `NangateOpenCellLibrary_typical.lib` (45 nm) |
 | D       | 32 bits |
-| Script  | `synth_all_adders.sh` |
+| Flow    | Legacy standalone Yosys benchmark (removed) |
 | Date    | 2026-06-10 |
 
 ## UVM Verification Environment

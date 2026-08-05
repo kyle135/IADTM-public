@@ -53,27 +53,11 @@ iverilog -g2012 -Wall -s fixed_point_multiply \
   -o /tmp/fixed_point_multiply.vvp
 ```
 
-## Synthesis Flow
+## Historical Synthesis Status
 
-Two scripts are available:
-- `synth_all_multipliers.sh` (main sweep script)
-- `run_mul_synth_once.sh` (bounded one-shot runner)
-
-Run:
-
-```bash
-cd iadtm_ip/units/math/fixed_point/multiply
-bash synth_all_multipliers.sh 32
-```
-
-or
-
-```bash
-cd iadtm_ip/units/math/fixed_point/multiply
-./run_mul_synth_once.sh 32
-```
-
-## Current Synthesis Status
+These legacy Nangate45 measurements predate the shared LibreLane flow and are
+retained for historical comparison only. The standalone benchmark scripts
+were removed with the old OpenROAD-flow dependencies.
 
 Verified full sweep at D=16 (Nangate45):
 

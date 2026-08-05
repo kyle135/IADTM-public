@@ -6,7 +6,7 @@
 
 APB-connected SDRAM controller: an APB register front-end wrapping the
 `peripheral/sdram` HY57V641620 SDR SDRAM controller core. The RTL is complete with a
-full register map and now has a synthesis-ready Makefile (`ORFS_TOP := apb_sdram`,
+full register map and now has a synthesis-ready Makefile (`LIBRELANE_TOP := apb_sdram`,
 pulling in the `peripheral/sdram` filelist) plus a unit-level APB smoke testbench.
 
 ## Verification
