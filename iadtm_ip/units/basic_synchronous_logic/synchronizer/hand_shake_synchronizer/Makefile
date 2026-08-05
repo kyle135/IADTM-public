@@ -14,6 +14,9 @@ IADTM_VIP_DIRECTORY           := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := basic_synchronous_logic
 UNIT_NAME               := hand_shake_synchronizer
 TOP_NAME                := hand_shake_synchronizer
+LIBRELANE_DIE_AREA      := 0 0 100 100
+LIBRELANE_CLOCK_PORT    := src_clk dst_clk
+LIBRELANE_SDC_FILE      := $(THIS_MAKEFILE_DIRECTORY)/inc/hand_shake_synchronizer.sdc
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/synchronizer/hand_shake_synchronizer/inc/hand_shake_synchronizer_filelist.mk)

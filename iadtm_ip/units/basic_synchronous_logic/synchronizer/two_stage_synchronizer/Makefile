@@ -14,6 +14,8 @@ IADTM_VIP_DIRECTORY           := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := basic_synchronous_logic
 UNIT_NAME               := two_stage_synchronizer
 TOP_NAME                := two_stage_synchronizer
+LIBRELANE_DIE_AREA      := 0 0 100 100
+LIBRELANE_CLOCK_PORT    := i_dclk
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer/inc/two_stage_synchronizer_filelist.mk)

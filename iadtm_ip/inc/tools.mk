@@ -213,6 +213,7 @@ LIBRELANE_YOSYS_WRAPPER ?= /NAS/asic_libs/librelane/bin/pyosys-wrapper
 LIBRELANE_PREPROCESS_YOSYS ?= /NAS/tools/openroad/tools/install/yosys/bin/yosys
 LIBRELANE_OPENROAD ?= /NAS/tools/openroad/tools/install/OpenROAD/bin/openroad
 LIBRELANE_RUNTIME_LIB_DIR ?= /NAS/tools/openroad/dependencies/lib64
+LIBRELANE_SIGNOFF_TOOL_BIN ?= /NAS/tools/eda/bin
 LIBRELANE_OPENROAD_WRAPPER ?= $(IADTM_IP_DIRECTORY)/tools/run_librelane_openroad.sh
 LIBRELANE_RUNNER ?= $(IADTM_IP_DIRECTORY)/tools/run_librelane_unit.py
 LIBRELANE_FLOW ?= classic
@@ -352,6 +353,7 @@ display_design_information: display_files
 LIBRELANE_TOP ?= $(UNIT_NAME)
 LIBRELANE_CLOCK_PORT ?= clk
 LIBRELANE_CLOCK_PERIOD ?= 10
+LIBRELANE_SDC_FILE ?=
 LIBRELANE_HDL_FILES = $(strip $(foreach f,$(VERILOG_HDL_FILES),$(if $(findstring /hvl/,$(f)),,$(if $(filter %_hvl_pkg.sv %_tb.sv,$(f)),,$(f)))))
 LIBRELANE_INCLUDE_DIRS = $(strip $(foreach inc,$(VERILOG_INCLUDE),$(if $(findstring /hvl/,$(inc)),,$(if $(filter %/hvl,$(inc)),,$(inc)))))
 LIBRELANE_PREP_DIR ?= .librelane_prep
@@ -366,6 +368,7 @@ define run_librelane
 		--include-list "$(LIBRELANE_INCLUDE_LIST)" \
 		--clock-port "$(LIBRELANE_CLOCK_PORT)" \
 		--clock-period "$(LIBRELANE_CLOCK_PERIOD)" \
+		$(if $(LIBRELANE_SDC_FILE),--sdc-file "$(LIBRELANE_SDC_FILE)") \
 		--run-tag "$(1)_native" \
 		--flow "$(LIBRELANE_FLOW)" \
 		--jobs "$(LIBRELANE_JOBS)" \
@@ -376,6 +379,7 @@ define run_librelane
 		--openroad "$(LIBRELANE_OPENROAD)" \
 		--openroad-wrapper "$(LIBRELANE_OPENROAD_WRAPPER)" \
 		--runtime-lib-dir "$(LIBRELANE_RUNTIME_LIB_DIR)" \
+		--signoff-tool-bin "$(LIBRELANE_SIGNOFF_TOOL_BIN)" \
 		--die-area "$(LIBRELANE_DIE_AREA)" \
 		$(addprefix --extra-lef ,$(LIBRELANE_EXTRA_LEFS)) \
 		$(addprefix --extra-gds ,$(LIBRELANE_EXTRA_GDS)) \

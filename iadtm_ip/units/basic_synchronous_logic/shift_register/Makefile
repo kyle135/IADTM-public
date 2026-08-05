@@ -6,6 +6,7 @@ IP_NAME    := basic_synchronous_logic
 UNIT_NAME  := shift_register
 TOP_NAME   := left_shift_register
 LIBRELANE_TOP   := $(TOP_NAME)
+LIBRELANE_DIE_AREA := 0 0 100 100
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/left_shift_register_filelist.mk)
 TOPS              := $(TOP_NAME)

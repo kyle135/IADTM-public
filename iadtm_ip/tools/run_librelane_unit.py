@@ -20,6 +20,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--include-list", type=Path, required=True)
     parser.add_argument("--clock-port", default="clk")
     parser.add_argument("--clock-period", type=float, default=10.0)
+    parser.add_argument("--sdc-file", type=Path)
     parser.add_argument("--run-tag", required=True)
     parser.add_argument("--flow", default="classic")
     parser.add_argument("--to")
@@ -31,6 +32,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--openroad", type=Path, required=True)
     parser.add_argument("--openroad-wrapper", type=Path, required=True)
     parser.add_argument("--runtime-lib-dir", type=Path)
+    parser.add_argument("--signoff-tool-bin", type=Path)
     parser.add_argument("--die-area", default="")
     parser.add_argument("--slang-options", default="")
     parser.add_argument("--extra-lef", type=Path, action="append", default=[])
@@ -50,9 +52,15 @@ def yosys_quote(value: Path | str) -> str:
     return json.dumps(str(value))
 
 
-def find_clock_port(ports: dict[str, dict[str, object]], requested: str) -> str | None:
-    if requested in ports and ports[requested].get("direction") == "input":
-        return requested
+def find_clock_ports(
+    ports: dict[str, dict[str, object]], requested: str
+) -> str | list[str] | None:
+    requested_ports = requested.split()
+    if requested_ports and all(
+        name in ports and ports[name].get("direction") == "input"
+        for name in requested_ports
+    ):
+        return requested_ports[0] if len(requested_ports) == 1 else requested_ports
 
     input_ports = {
         name.lower(): name
@@ -142,7 +150,7 @@ def main() -> int:
 
     elaborated = json.loads(design_json.read_text())
     ports = elaborated.get("modules", {}).get(args.top, {}).get("ports", {})
-    clock_port = find_clock_port(ports, args.clock_port)
+    clock_port = find_clock_ports(ports, args.clock_port)
     relative_verilog = normalized_verilog.relative_to(design_dir).as_posix()
     config = {
         "DESIGN_NAME": args.top,
@@ -155,11 +163,17 @@ def main() -> int:
         "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
         "RUN_MAGIC_STREAMOUT": False,
         "RUN_MAGIC_WRITE_LEF": False,
-        "RUN_MAGIC_DRC": False,
+        "RUN_MAGIC_DRC": True,
         "RUN_KLAYOUT_XOR": False,
-        "RUN_LVS": False,
+        "RUN_LVS": True,
         "pdk::sky130A": {"STD_CELL_LIBRARY": "sky130_fd_sc_hd"},
     }
+    if args.sdc_file:
+        sdc_file = args.sdc_file.resolve()
+        if not sdc_file.is_file():
+            raise SystemExit(f"missing SDC file: {sdc_file}")
+        config["PNR_SDC_FILE"] = str(sdc_file)
+        config["SIGNOFF_SDC_FILE"] = str(sdc_file)
     macro_views = {
         "EXTRA_LEFS": args.extra_lef,
         "EXTRA_GDS": args.extra_gds,
@@ -198,13 +212,16 @@ def main() -> int:
         "--hide-progress-bar",
         "--full",
         "--skip", "Odb.CheckDesignAntennaProperties",
-        "--skip", "Magic.SpiceExtraction",
     ]
     if args.to:
         command.extend(["--to", args.to])
 
     env = os.environ.copy()
-    env["PATH"] = str(args.librelane_python.parent) + os.pathsep + env.get("PATH", "")
+    tool_paths = [str(args.librelane_python.parent)]
+    if args.signoff_tool_bin and args.signoff_tool_bin.is_dir():
+        tool_paths.append(str(args.signoff_tool_bin))
+    tool_paths.append(env.get("PATH", ""))
+    env["PATH"] = os.pathsep.join(tool_paths)
     if args.yosys_wrapper and args.yosys_wrapper.is_file():
         env["_LLN_OVERRIDE_YOSYS"] = str(args.yosys_wrapper)
     env["_LLN_OVERRIDE_OPENROAD"] = str(args.openroad_wrapper)
