@@ -7,10 +7,10 @@ Gate P is complete only after every required observation below is recorded on th
 - Date: 2026-08-05
 - Device: `EP4CE6E22C8`
 - SOF: `syn/fpga_top.sof`
-- SOF SHA-256: `7cbd5ce5be5e62e80f685197e89fc60696a7e0f87e64dfa4fbfaabfce5fc4d94`
-- Fit: 4,955 / 6,272 logic elements (79%)
+- SOF SHA-256: record immediately before programming
+- Fit: 4,931 / 6,272 logic elements (79%)
 - RAM: 65,536 / 276,480 bits (24%)
-- Worst-corner setup slack: 3.766 ns
+- Worst-corner setup slack: 4.010 ns
 - Worst-corner hold slack: 0.186 ns
 - TNS: 0.000 ns
 
@@ -33,6 +33,7 @@ Gate P is complete only after every required observation below is recorded on th
 
 - JTAG cable:
 - Board identifier:
+- Programmed SOF SHA-256:
 - Supply voltage:
 - Ambient temperature:
 - Display/analyzer:

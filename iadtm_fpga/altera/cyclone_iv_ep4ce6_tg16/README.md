@@ -212,12 +212,12 @@ make tg16_gate_o
 make tg16_gate_p_preflight
 ```
 
-The August 5, 2026 validation run passed the focused and cumulative regressions through Gate O plus Gate P automated preflight. Quartus reports 4,955 / 6,272 logic elements (79%), 65,536 / 276,480 memory bits (24%), 3.766 ns worst-corner setup slack, 0.186 ns worst-corner hold slack, zero TNS, and fully constrained setup/hold analysis.
+The August 5, 2026 clean validation run passed the focused and cumulative regressions through Gate O plus Gate P automated preflight. Quartus reports 4,931 / 6,272 logic elements (79%), 65,536 / 276,480 memory bits (24%), 4.010 ns worst-corner setup slack, 0.186 ns worst-corner hold slack, zero TNS, and fully constrained setup/hold analysis.
 
 ### Verification artifacts
 
 - SOF: `syn/fpga_top.sof`
-- SOF SHA-256: `7cbd5ce5be5e62e80f685197e89fc60696a7e0f87e64dfa4fbfaabfce5fc4d94`
+- SOF identity: record `sha256sum syn/fpga_top.sof` immediately before hardware programming; Quartus embeds build metadata, so clean-build hashes differ.
 - Reports: `syn/fpga_top.{map,fit,asm,sta}.rpt`
 - Frozen trace: `hvl/reference/huc6280_system_smoke.trace`
 - Trace SHA-256: `7526b72df07a72987e653d9e31a7ac7139d17dba251c5c6fa2947c2d9e4536b9`

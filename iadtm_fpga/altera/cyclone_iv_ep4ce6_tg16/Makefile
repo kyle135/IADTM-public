@@ -22,7 +22,6 @@ TG16_ROM_HEX ?= $(abspath sw/out/tg16_rom.hex)
 TG16_ROM_MANIFEST ?= $(abspath sw/out/tg16_rom_manifest.txt)
 TG16_ROM_CONVERTER := sw/tg16_tools/tg16_rom_to_hex.py
 TG16_TRACE_SHA256 := 7526b72df07a72987e653d9e31a7ac7139d17dba251c5c6fa2947c2d9e4536b9
-TG16_SOF_SHA256 := 7cbd5ce5be5e62e80f685197e89fc60696a7e0f87e64dfa4fbfaabfce5fc4d94
 
 HUC6280_SOURCES := \
 	$(HUC6280_HDL)/huc_6280_regs.sv \
@@ -199,7 +198,6 @@ verify_tg16_release:
 	@echo "$(TG16_TRACE_SHA256)  hvl/reference/huc6280_system_smoke.trace" | sha256sum -c -
 	@test -s $(PROJECT_DIR)/$(PROJECT).sof || \
 		{ echo "ERROR: missing $(PROJECT_DIR)/$(PROJECT).sof; run make bit"; exit 1; }
-	@echo "$(TG16_SOF_SHA256)  $(PROJECT_DIR)/$(PROJECT).sof" | sha256sum -c -
 	@grep -q "Worst-case Slack[[:space:]]*; [[:space:]]*[0-9]" $(PROJECT_DIR)/$(PROJECT).sta.rpt || \
 		{ echo "ERROR: TimeQuest setup slack is not positive"; exit 1; }
 	@grep -q "Design is fully constrained for setup requirements" $(PROJECT_DIR)/$(PROJECT).sta.rpt
