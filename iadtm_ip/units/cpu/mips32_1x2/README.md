@@ -661,7 +661,7 @@ Round-robin N=2]
 #### 3.8.3 Instruction Bus
 
 ```text
-4 instruction masters
+`NUM_CORES` instruction masters
  → round-robin arbiter
  → upstream DDR path
 ```
@@ -669,7 +669,7 @@ Round-robin N=2]
 #### 3.8.4 Data Bus
 
 ```text
-4 data masters
+`NUM_CORES` data masters
  → round-robin arbiter
  → ahb_decoder
      ├── boot ROM
@@ -691,8 +691,11 @@ No burst optimization is currently implemented.
 
 ## 4. Module / File Reference
 
-The complex is built from two `mips32_1` core instances, shared round-robin AHB arbiters,
-direct-mapped instruction/data caches, an AHB decoder, and an internal boot ROM.
+The complex is built from `NUM_CORES` `mips32_1` core instances, shared round-robin AHB
+arbiters, direct-mapped instruction/data caches, an AHB decoder, and an internal boot ROM.
+`inc/mips32_1x2_filelist.mk` is the build manifest: it includes the transitive `mips32_1`,
+`ahb_arbiter`, and `ahb_direct_mapped_cache` manifests before adding the three local RTL
+files listed below.
 
 | File | Module | Role | Status |
 |------|--------|------|--------|
@@ -703,16 +706,20 @@ direct-mapped instruction/data caches, an AHB decoder, and an internal boot ROM.
 | `hdl/ahb_decoder.sv` | `ahb_decoder` | Boot ROM / peripheral / DDR decode | **Complete** |
 | `hdl/boot_rom_ahb.sv` | `boot_rom_ahb` | 64 KB initialized boot ROM | **Complete** |
 
+The transitive core manifest owns the scalar pipeline's package, headers, CP0, CP1, MMU,
+memory, and execution-unit sources. Those files remain documented by `mips32_1`; they are
+not duplicated in this complex-level inventory.
+
 ---
 
 ## 5. Parameters
 
-The top-level `mips32_1x2` complex parameterizes its constituent cores by a per-instance
-core identity. The per-instance override convention is: each `mips32_1` instance is
-instantiated with a distinct `CORE_ID(ci)` value (`ci` = `0..1`), which propagates into that
-core's CP0 `CORE_ID` / `CPUNum` / `EBase` CPU-number fields used for multicore boot and SMP
-CPU identification (see [§3.6](#36-cp0--system-control-coprocessor)). The remaining top-level
-parameter set controls the number of cores and interface widths.
+The top-level parameter set controls the number of cores and interface widths. Each
+generated `mips32_1` instance also receives the generate index `ci` as its `CORE_ID`
+override (`ci = 0..NUM_CORES-1`), which propagates into that core's CP0 `CPUNum` / `EBase`
+CPU-number fields used for multicore boot and SMP CPU identification (see
+[§3.6](#36-cp0--system-control-coprocessor)). `CORE_ID` is a derived child-instance
+override, not a `mips32_1x2` top-level parameter.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
@@ -720,19 +727,15 @@ parameter set controls the number of cores and interface widths.
 | `A` | `32` | AHB address width. |
 | `D` | `32` | AHB data width. |
 | `O` | `5` | GPR and coprocessor register-address width. |
-| `CORE_ID(ci)` | `0..1` (per instance) | Drives CP0 `CORE_ID`/`CPUNum`/`EBase` CPU-number fields. |
 
 ---
 
 ## 6. External Interface
 
-The `mips32_1x2` top-level interface masters dual AHB-Lite buses upstream (an arbitrated
-instruction port and an arbitrated data port that fans out through the AHB decoder to boot
-ROM, peripheral, and DDR windows). Port-direction prefixes follow
-[`CODING_STANDARDS.md` §3.2](../../../doc/CODING_STANDARDS.md): inputs `i_`, outputs `o_`,
-bidirectional `t_`. The exact port-level signal table is _not yet characterized_ in the
-source architecture document; the signal *groups* below are reconstructed from
-[§3.8](#38-ahb-architecture) and tracked in [§11 OI-D1](#11-open-items).
+The `mips32_1x2` top-level exposes three external AHB-Lite master groups: one arbitrated
+instruction path (`i_*`), one decoded DDR data path (`d_*`), and one decoded peripheral
+path (`p_*`). The tables below are transcribed from `hdl/mips32_1x2.sv`; widths `A`, `D`,
+and `NUM_CORES` refer to the parameters in [§5](#5-parameters).
 
 ### 6.1 Clocks and Resets
 
@@ -741,6 +744,7 @@ source architecture document; the signal *groups* below are reconstructed from
 | `cpu_clk` | in | 1 | Clock for both cores, arbiters, decoder, boot ROM, and shared caches. |
 | `cpu_rstn` | in | 1 | Active-low asynchronous global reset. |
 | `core_enable` | in | `NUM_CORES` | Per-core run mask; a low bit holds that core in reset. |
+| `hw_irq` | in | 6 | Hardware interrupt lines broadcast to every core. |
 
 Every `mips32_1x2` port is synchronous to `cpu_clk`; no internal multi-clock path exists.
 An integration must either clock the attached AHB slave with `cpu_clk` or place a complete
@@ -756,7 +760,15 @@ exits the complex and is expected to reach DDR or boot memory upstream (see
 
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
-| _not yet characterized_ | out | _not yet characterized_ | Upstream `i_*` AHB-Lite instruction master (arbitrated). |
+| `i_HSEL` | out | 1 | Instruction transfer select. |
+| `i_HWRITE` | out | 1 | Instruction transfer write qualifier; instruction traffic is normally read-only. |
+| `i_HTRANS` | out | 2 | AHB transfer type. |
+| `i_HSIZE` | out | 3 | AHB transfer size. |
+| `i_HPROT` | out | 4 | Fixed to privileged instruction access (`4'b0110`) for cache fills. |
+| `i_HADDR` | out | `A` | Instruction address. |
+| `i_HWDATA` | out | `D` | Instruction-port write data; normally unused. |
+| `i_HRDATA` | in | `D` | Instruction read data from the attached slave. |
+| `i_HREADY` | in | 1 | Instruction transfer completion/backpressure input. |
 
 ### 6.3 Data AHB / Peripheral / DDR Group
 
@@ -765,14 +777,29 @@ window, the peripheral port (`p_*`), and the DDR port (`d_*`).
 
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
-| _not yet characterized_ | out | _not yet characterized_ | `p_*` AHB-Lite peripheral port (UART, timer, interrupt controller, mailbox, spinlock). |
-| _not yet characterized_ | out | _not yet characterized_ | `d_*` AHB-Lite DDR port (RAM, kernel/userspace memory). |
+| `d_HSEL` | out | 1 | DDR data transfer select. |
+| `d_HWRITE` | out | 1 | DDR data transfer write qualifier. |
+| `d_HTRANS` | out | 2 | DDR AHB transfer type. |
+| `d_HSIZE` | out | 3 | DDR AHB transfer size. |
+| `d_HADDR` | out | `A` | DDR data address after decode and shared D-cache handling. |
+| `d_HWDATA` | out | `D` | DDR write data. |
+| `d_HRDATA` | in | `D` | DDR read data from the attached slave. |
+| `d_HREADY` | in | 1 | DDR transfer completion/backpressure input. |
+| `p_HSEL` | out | 1 | Peripheral transfer select. |
+| `p_HWRITE` | out | 1 | Peripheral transfer write qualifier. |
+| `p_HTRANS` | out | 2 | Peripheral AHB transfer type. |
+| `p_HSIZE` | out | 3 | Peripheral AHB transfer size. |
+| `p_HADDR` | out | `A` | Peripheral address from the data-bus decoder. |
+| `p_HWDATA` | out | `D` | Peripheral write data. |
+| `p_HRDATA` | in | `D` | Peripheral read data from the attached slave. |
+| `p_HREADY` | in | 1 | Peripheral transfer completion/backpressure input. |
 
 **Reset Behaviour.** Reset is active-low and asynchronous, sampled per the coding standard
 (`@(posedge i_clk, negedge i_rstn)`). On reset, each core's program counter is set to the
 MIPS reset vector `0xBFC0_0000` (boot ROM at physical `0x1FC0_0000`, fetched uncached through
-`kseg1`). Exact reset polarity/sensitivity at the top-level port boundary is _not yet
-characterized_ pending the port-table enumeration in [§11 OI-D1](#11-open-items).
+`kseg1`). `cpu_rstn` resets the shared logic and every core; `core_enable[ci]` is ANDed with
+`cpu_rstn` at core `ci`, allowing software or integration logic to hold secondary cores in
+reset after the shared complex has started.
 
 ---
 
@@ -1384,18 +1411,6 @@ area, placement, or STA result has been captured for this dual-core complex.
 - **Recommendation:** Complete the LibreLane flow on a host with sufficient synthesis
     resources and populate [§9](#9-synthesis-results) from the generated reports.
 
-### LOW — Module/file and port enumeration incomplete
-
-**ID:** OI-D1  **Scope:** `hdl/` (file list), top-level port list
-
-The constituent `.sv` / `.svh` files of the complex are not enumerated ([§4](#4-module--file-reference)),
-and the top-level port table ([§6](#6-external-interface)) and remaining parameter set
-([§5](#5-parameters)) are not fully characterized in this README.
-
-- **Recommendation:** Populate [§4](#4-module--file-reference), [§5](#5-parameters), and
-  [§6](#6-external-interface) directly from the SV source, matching signal/module names per
-  [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
-
 Closed items and the changes that resolved them are recorded in
 [§12 Revision History](#12-revision-history).
 
@@ -1423,7 +1438,7 @@ and the tracked [§11 Open Items](#11-open-items).
 - Gate 8 — directed reset/fetch/wait-state/contention/secondary-release testbench. **Complete** (12/12); interrupt delivery is 7/7 and LL/SC invalidation is 5/5.
 - Gate 9 — synthesis closure for the complex (mapped stat, FF/area, STA; [§9](#9-synthesis-results)). **Pending** (OI-D2).
 - Gate 10 — FPGA / system bring-up (memory map, ROM bring-up, staged SMP; [§10](#10-bring-up--integration-plan)). **Pending**.
-- Gate 11 — documentation completeness (full port-level enumeration remains). **Pending** (OI-D1).
+- Gate 11 — documentation completeness (module/file inventory, parameters, and full top-level port contract). **Complete.**
 
 ### Completed Gates
 
@@ -1436,12 +1451,12 @@ and the tracked [§11 Open Items](#11-open-items).
 - Gate 6 — shared-D-cache coherency and SMP ordering baseline. **Complete.**
 - Gate 7 — external CDC contract and EP4CGX150 CDC regression. **Complete.**
 - Gate 8 — directed dual-core wrapper regression. **Complete.**
+- Gate 11 — module/file inventory, parameter set, and top-level port enumeration. **Complete.**
 
 ### Roadmap Ladder
 
 - Gate 9 — synthesis closure (OI-D2).
 - Gate 10 — FPGA / system bring-up.
-- Gate 11 — documentation completeness (OI-D1).
 
 ---
 
@@ -1452,7 +1467,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
-| 0.2 | 2026-08-05 | _pending_ | Added controlled secondary release, dual-core interrupt coverage, architectural SC result writeback, cross-core LL reservation invalidation, `SYNC` ordering, and the verified EP4CGX150 CDC contract. | OI-R2, OI-R5, OI-V1 |
+| 0.2 | 2026-08-05 | `60dc5087` | Added controlled secondary release, dual-core interrupt coverage, architectural SC result writeback, cross-core LL reservation invalidation, `SYNC` ordering, and the verified EP4CGX150 CDC contract. | OI-R2, OI-R5, OI-V1 |
 | 0.1 | 2026-06-16 | `6d463fa3` | **Documentation update for the mips32_1x2 CPU complex README.** Reformatted to the CPU README standard; folded the flat §1–§18 layout into the canonical §1–§13 scheme (planning content moved to §10, risks to §11 OI-R items), added the mandatory §1 status line, §9 synthesis skeleton, and identity/footer frame. | _n/a_ |
 
 ---
