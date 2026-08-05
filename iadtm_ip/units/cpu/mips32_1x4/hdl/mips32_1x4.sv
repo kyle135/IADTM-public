@@ -116,6 +116,7 @@ module mips32_1x4 #(
             ) u_cpu (
                 .i_clk          (clk),
                 .i_rstn         (rstn),
+                .ll_invalidate  (d_HSEL && d_HWRITE && d_HTRANS[1] && d_HREADY),
                 
                 // Instruction port (to I-cache)
                 .i_HSEL         (w_cpu_i_HSEL[core_id]),

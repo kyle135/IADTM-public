@@ -171,6 +171,7 @@ module mips32_1
     //---------------------------------//------------------------------------------------
     input  wire         i_clk,           // Core Clock
     input  wire         i_rstn,          // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire         ll_invalidate,   // Shared-path store completion invalidates LL reservation
     // --------------------------------//------------------------------------------------
     // AHB-Lite instruction Interface  // Descriptions(s)
     // --------------------------------//------------------------------------------------
@@ -601,6 +602,7 @@ module mips32_1
                         || (rd_instruction[5:0] == MTLO_FUNC)
                         || (rd_instruction[5:0] == SYSCALL_FUNC)
                         || (rd_instruction[5:0] == BREAK_FUNC)
+                        || (rd_instruction[5:0] == SYNC)
                         || (rd_instruction[5:0] == MULT_FUNC)
                         || (rd_instruction[5:0] == MULTU_FUNC)
                         || (rd_instruction[5:0] == DIV_FUNC)
@@ -839,23 +841,25 @@ module mips32_1
     assign memory_reg_data   = ex_mem_reg_data;
     assign memory_read       = ex_mem_read;
     assign memory_write      = ex_mem_write;
+    wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
 
     // ── WriteBack: MemToReg mux ─────────────────────────────────────────────────────────
     // Loads: write memory_read_data to the destination register (rt).
     // All other instructions: write the ALU result directly.
     assign wb_c_adr = (wb_from_cp0 || wb_from_cp1) ? ex_cp_gpr_adr :
                       (wb_from_lui ? ex_lui_adr :
-                      (ex_mem_read ? ex_mem_c_adr : ex_c_adr));
+                      ((ex_mem_read || ex_mem_sc) ? ex_mem_c_adr : ex_c_adr));
     wire [D-1:0] cp1_wb_dat = ex_cp1_ctrl_mfc ? cp1_ctrl_rdata : cp1_rdata;
     assign wb_c_dat = wb_from_cp0 ? cp0_rdata :
                       (wb_from_cp1 ? cp1_wb_dat :
                       (wb_from_lui ? ex_lui_dat :
-                      (ex_mem_read ? memory_read_data : ex_c_dat)));
+                      (ex_mem_read ? memory_read_data :
+                      (ex_mem_sc ? {{(D-1){1'b0}}, ~memory_sc_fail} : ex_c_dat))));
     // The exception/ERET path squashes the EX-stage instruction.  ex_flush will clear
     // the pipeline regs on the NEXT edge, but this cycle's writeback decision is made
     // combinationally from the values they still hold — so we explicitly gate them
     // here to prevent (e.g.) an AdEL on a load from latching garbage into the GPR.
-    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | wb_from_lui | (ex_mem_read && !ex_cp1_lwc1) | ex_c_val) && !exception_taken;
+    assign wb_c_val = (wb_from_cp0 | wb_from_cp1 | wb_from_lui | (ex_mem_read && !ex_cp1_lwc1) | ex_mem_sc | ex_c_val) && !exception_taken;
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
     //   LH/LHU  → {{16{sign/0}}, half}  in [15:0] regardless of halfword address
@@ -1240,6 +1244,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         .i_clk                 ( i_clk                 ), // [I][1] Core Clock
         .i_rstn                ( i_rstn                ), // [I][1] Asynchronous Reset, Synchronous Set (Active-Low)
+        .ll_invalidate         ( ll_invalidate         ), // [I][1] External LL reservation invalidation
         //--------------------------------------------//---------------------------------
         // CPU Pipeline Interface                     // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------

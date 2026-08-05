@@ -3,10 +3,10 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // File:        mips32_1x2_tb.sv
 // Module:      mips32_1x2_tb
-// Description: Directed testbench for the `mips32_1x2` quad-core MIPS32 complex.
+// Description: Directed testbench for the `mips32_1x2` dual-core MIPS32 complex.
 //
 // Architecture under test:
-//   4x mips32_1 cores, AHB instruction/data arbiters, AHB address decoder.
+//   2x mips32_1 cores, AHB instruction/data arbiters, AHB address decoder.
 //   External AHB ports:
 //     i_*  — instruction bus (→ DDR)
 //     d_*  — data DDR window  (→ DDR)
@@ -25,6 +25,8 @@
 //                instruction bus address advances (cores are fetching sequentially).
 //   T4: Wait-state – de-assert i_HREADY for 4 cycles; verify i_HADDR stays
 //                stable (bus stalls correctly).
+//   T5: Contention – observe both cores requesting instruction service
+//                simultaneously and prove both complete a transfer.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -48,6 +50,7 @@ module mips32_1x2_tb;
     //-----------------------------------------------------------------------------------
     bit  cpu_clk  = 1'b0;
     bit  cpu_rstn = 1'b0;
+    bit  [1:0] core_enable = 2'b01;
     bit  [5:0] hw_irq = '0;
 
     // Instruction-bus AHB slave model. HRDATA is driven by the always_ff
@@ -116,6 +119,7 @@ module mips32_1x2_tb;
     u_dut
     (   .cpu_clk   ( cpu_clk  ),
         .cpu_rstn  ( cpu_rstn ),
+        .core_enable ( core_enable ),
         // Instruction bus
         .i_HSEL    ( i_HSEL   ),
         .i_HWRITE  ( i_HWRITE ),
@@ -211,7 +215,7 @@ module mips32_1x2_tb;
         // ------------------------------------------------------------------
         // T2: Release reset; instruction bus should become active
         // ------------------------------------------------------------------
-        $display("--- T2: Boot – instruction fetch begins ---");
+        $display("--- T2: Primary boot and controlled secondary release ---");
         cpu_rstn = 1'b1;
         begin
             automatic int timeout = 200;
@@ -226,6 +230,32 @@ module mips32_1x2_tb;
                 fail_count++;
             end else begin
                 $display("[PASS] T2_boot : i_HSEL asserted @%t", $realtime);
+                pass_count++;
+            end
+        end
+
+        repeat(10) @(posedge cpu_clk);
+        if (u_dut.w_ci_HSEL[1] !== 1'b0) begin
+            $display("[FAIL] T2_secondary_held : core 1 requested while disabled @%t", $realtime);
+            fail_count++;
+        end else begin
+            $display("[PASS] T2_secondary_held : core 1 remained in reset @%t", $realtime);
+            pass_count++;
+        end
+
+        core_enable[1] = 1'b1;
+        begin
+            automatic bit secondary_fetching = 1'b0;
+            for (int cycle = 0; cycle < 200 && !secondary_fetching; cycle++) begin
+                @(posedge cpu_clk);
+                if (u_dut.w_ci_HSEL[1] && u_dut.w_ci_HTRANS[3])
+                    secondary_fetching = 1'b1;
+            end
+            if (!secondary_fetching) begin
+                $display("[FAIL] T2_secondary_release : core 1 did not fetch after release @%t", $realtime);
+                fail_count++;
+            end else begin
+                $display("[PASS] T2_secondary_release : core 1 began fetching @%t", $realtime);
                 pass_count++;
             end
         end
@@ -271,6 +301,47 @@ module mips32_1x2_tb;
                 pass_count++;
             end
             i_HREADY = 1'b1;   // release wait
+        end
+
+        // ------------------------------------------------------------------
+        // T5: Both cores contend naturally and both receive service
+        // ------------------------------------------------------------------
+        $display("--- T5: Dual-core instruction arbitration ---");
+        begin
+            automatic bit [1:0] serviced = 2'b00;
+            automatic bit simultaneous_request = 1'b0;
+            for (int cycle = 0; cycle < 500 && serviced != 2'b11; cycle++) begin
+                @(posedge cpu_clk);
+                if (&u_dut.w_ci_HSEL &&
+                    u_dut.w_ci_HTRANS[1] && u_dut.w_ci_HTRANS[3]) begin
+                    simultaneous_request = 1'b1;
+                end
+                for (int core = 0; core < 2; core++) begin
+                    if (u_dut.w_ci_HSEL[core] &&
+                        u_dut.w_ci_HTRANS[core*2 + 1] &&
+                        u_dut.w_ci_HREADY[core]) begin
+                        serviced[core] = 1'b1;
+                    end
+                end
+            end
+
+            if (!simultaneous_request) begin
+                $display("[FAIL] T5_contention : no simultaneous requests observed @%t",
+                         $realtime);
+                fail_count++;
+            end else begin
+                $display("[PASS] T5_contention : simultaneous requests observed @%t",
+                         $realtime);
+                pass_count++;
+            end
+
+            if (serviced != 2'b11) begin
+                $display("[FAIL] T5_fairness : serviced bitmap=%02b @%t", serviced, $realtime);
+                fail_count++;
+            end else begin
+                $display("[PASS] T5_fairness : both cores serviced @%t", $realtime);
+                pass_count++;
+            end
         end
 
         // ------------------------------------------------------------------

@@ -40,8 +40,11 @@ clean:
 	-rm -rf obj_dir obj_dir_*
 
 verilator_compile_for_simulation: .verilator.compile.timestamp
-verilator_all: .verilator.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp verilator_decoder_all verilator_data_arbiter_repro verilator_ll_sc_invalidation
+verilator_decoder_all: ; $(VERILATOR) --binary --timing --top-module ahb_decoder_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM hdl/ahb_decoder.sv hvl/ahb_decoder_tb.sv -Mdir obj_dir_decoder && ./obj_dir_decoder/Vahb_decoder_tb
+verilator_data_arbiter_repro: ; $(VERILATOR) --binary --timing --top-module data_arbiter_repro_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM ../mips32_1/hdl/mips32_1_hdl_pkg.sv ../mips32_1/data_memory/hdl/data_memory.sv ../../ahb/ahb_arbiter/hdl/ahb_arbiter.sv hvl/data_arbiter_repro_tb.sv -Mdir obj_dir_data_arbiter_repro && ./obj_dir_data_arbiter_repro/Vdata_arbiter_repro_tb
+verilator_ll_sc_invalidation: ; $(VERILATOR) --binary --timing --top-module ll_sc_invalidation_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM ../mips32_1/hdl/mips32_1_hdl_pkg.sv ../mips32_1/data_memory/hdl/data_memory.sv hvl/ll_sc_invalidation_tb.sv -Mdir obj_dir_ll_sc_invalidation && ./obj_dir_ll_sc_invalidation/Vll_sc_invalidation_tb
 iverilog_all: .iverilog.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
-.PHONY: clean iverilog_all xilinx_all questa_all verilator_compile_for_simulation verilator_all
+.PHONY: clean iverilog_all xilinx_all questa_all verilator_compile_for_simulation verilator_all verilator_decoder_all verilator_data_arbiter_repro verilator_ll_sc_invalidation

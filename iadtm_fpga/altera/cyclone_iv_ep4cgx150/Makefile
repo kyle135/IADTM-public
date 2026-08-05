@@ -22,7 +22,8 @@ QUARTUS_EDA := $(QUARTUS)/quartus_eda
 # ----------------------------------------------------------------------
 # EP4CGX150 OpenOCD programming
 # ----------------------------------------------------------------------
-EP4CGX150_USB_PATH := 3-4
+# USB topology changes across reconnects; callers may still override this value.
+EP4CGX150_USB_PATH ?= $(shell jtagconfig 2>/dev/null | awk '/USB-Blaster/ { sub(/^.*\[/, ""); sub(/\].*$$/, ""); print; exit }')
 EP4CGX150_ID       := 0x028040dd
 OPENOCD_PATH       := ../../inc/openocd-usb-path
 EP4CGX150_SVF      ?= $(PROJECT_DIR)/output_files/$(PROJECT).svf
@@ -201,4 +202,5 @@ help:
 	  '' \
 	  'Variables:' \
 	  '  QUARTUS=/path/to/quartus/bin' \
-	  '  CABLE="USB-Blaster [x-y]"   # optional override; default is USB-Blaster [3-4]'
+	  '  EP4CGX150_USB_PATH=x-y       # optional override; default is auto-detected' \
+	  '  CABLE="USB-Blaster [x-y]"   # optional full Quartus cable override'

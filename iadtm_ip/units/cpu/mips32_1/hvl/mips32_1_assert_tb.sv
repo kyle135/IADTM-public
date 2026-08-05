@@ -913,6 +913,33 @@ module mips32_1_assert_tb;
     end
     endtask
 
+    task automatic check_sync_barrier_decode;
+        int case_fail_start;
+    begin
+        case_fail_start = fail_count;
+        clear_exl();
+
+        force u_dut.rd_instruction       = 32'h0000_000F;
+        force u_dut.rd_instruction_valid = 1'b1;
+        #1step;
+
+        if (u_dut.rd_is_reserved_instr !== 1'b0) begin
+            $display("[mips32_1_assert_tb] FAIL: SYNC decoded as reserved instruction");
+            fail_count++;
+        end
+        if (u_dut.rd_mem_read !== 1'b0 || u_dut.rd_mem_write !== 1'b0) begin
+            $display("[mips32_1_assert_tb] FAIL: SYNC issued an unexpected memory request");
+            fail_count++;
+        end
+
+        release u_dut.rd_instruction_valid;
+        release u_dut.rd_instruction;
+
+        if (fail_count == case_fail_start)
+            $display("[mips32_1_assert_tb] PASS: SYNC barrier decode");
+    end
+    endtask
+
     // Directed, deterministic stimulus only.
     initial begin
         fail_count = 0;
@@ -932,6 +959,19 @@ module mips32_1_assert_tb;
         force u_dut.eret_req      = 1'b0;
         repeat (2) @(posedge i_clk);
 
+        if ($test$plusargs("SYNC_ONLY")) begin
+            check_sync_barrier_decode();
+            release u_dut.eret_req;
+            release u_dut.exception_req;
+            if (fail_count == 0) begin
+                $display("[mips32_1_assert_tb] PASS: SYNC-only directed check completed");
+                $finish;
+            end
+            else begin
+                $fatal(1, "[mips32_1_assert_tb] FAIL: SYNC-only directed check failed");
+            end
+        end
+
         // Directed CP1 upper-half move checks (MFHC1/MTHC1).
         check_lui();
         check_jal_link();
@@ -944,6 +984,7 @@ module mips32_1_assert_tb;
         check_trap_exception_source();
         check_fpe_exception_source();
         check_ri_exception_source();
+        check_sync_barrier_decode();
 
         // Directed per-exception checks (no randomization/constraints).
         inject_exception_check("INT",  CP0_EXC_INT,  1'b0, 32'h0000_0000, 1'b0);
@@ -995,6 +1036,7 @@ module mips32_1_assert_tb;
     ) u_dut (
         .i_clk    ( i_clk ),
         .i_rstn   ( i_rstn ),
+        .ll_invalidate ( 1'b0 ),
 
         .i_HSEL   ( i_HSEL ),
         .i_HWRITE ( i_HWRITE ),

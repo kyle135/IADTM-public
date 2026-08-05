@@ -448,6 +448,7 @@ module fpga_top (
     mips32_1x2 #(.NUM_CORES(4), .A(32), .D(32), .O(5)) u_cpu (
         .cpu_clk  ( w_cpu_clk      ),
         .cpu_rstn ( w_cpu_rstn     ),
+        .core_enable ( 4'b1111     ),
         .i_HSEL   ( w_cpu_i_HSEL   ),
         .i_HWRITE ( w_cpu_i_HWRITE ),
         .i_HTRANS ( w_cpu_i_HTRANS ),

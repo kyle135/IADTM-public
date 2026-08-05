@@ -459,6 +459,7 @@ module asic_top
         //-----------------------------------//------------------------------------------
         .cpu_clk                ( w_ui_clk                   ), // [I][1]    CPU clock (= ui_clk)
         .cpu_rstn               ( w_cpu_rstn                 ), // [I][1]    CPU reset (2-FF sync)
+        .core_enable            ( 2'b11                      ), // [I][2]    Start both cores
         //-----------------------------------//------------------------------------------
         // Instruction bus → ddr_arb port 0 // Direction, width, description
         //-----------------------------------//------------------------------------------

@@ -358,12 +358,16 @@ make sta            # Static Timing Analysis (quartus_sta)
 # List available JTAG cables
 jtagconfig
 
-# Program via USB-Blaster (adjust cable name as needed)
-make program CABLE="USB-Blaster [3-4]"
-# OR
-quartus_pgm --cable="USB-Blaster [3-4]" --mode=JTAG \
-    --operation="p;syn/fpga_top.sof"
+# Auto-detect the current USB-Blaster path, validate the chain, and program
+make quartus_check_ep4cgx150
+make program
 ```
+
+**Hardware status (2026-08-05):** Quartus detects one EP4CGX150 at USB-Blaster
+`4-2.4` with IDCODE `0x028040DD` and a clean one-bit bypass chain. SOF transfer starts,
+but configuration fails with Quartus error 209014 because `CONF_DONE` remains low.
+Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state before repeating
+`make program`; JTAG transport itself is verified.
 
 ---
 

@@ -25,7 +25,7 @@ module apb_sdram_cdc_tb (output logic o_done = 1'b0, output logic o_fail = 1'b0)
     assign io_sd_dq = o_sd_we_n ? 16'hBEEF : 16'bz;   // behavioral SDRAM: drive DQ on reads
 
     apb_sdram #(.CLK_HZ(2_000_000), .D(32), .A(8), .O(8), .I(7),
-                .SD_512M16(1'b1), .SD_ASYNC(1'b1), .SD_ADDR_BITS(13)) dut (
+                .SD_512M16(1'b1), .SD_ASYNC(1'b1)) dut (
         .i_pclk(pclk), .i_presetn(presetn), .i_sdclk(sdclk),
         .i_paddr(paddr), .i_pprot(pprot), .i_pselx(pselx), .i_penable(penable),
         .i_pwrite(pwrite), .i_pwdata(pwdata), .i_pstrb(pstrb),

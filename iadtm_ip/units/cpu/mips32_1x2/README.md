@@ -108,7 +108,7 @@ The programmer's model is summarized in [§2](#2-programmers-model), the microar
 map, boot phases, exception/TLB-refill flows, FPGA bring-up, SMP, long-term goals) lives in
 [§10](#10-bring-up--integration-plan).
 
-**Last verification result (2026-08-05):** core-level 1151/1151 pass; dual-core wrapper smoke 8/8 pass
+**Last verification result (2026-08-05):** core-level 1151/1151 pass; dual-core wrapper smoke 12/12 pass; AHB decoder 10/10 pass; interrupt delivery 7/7 pass; LL/SC invalidation 5/5 pass
 
 The following table summarizes the implementation maturity of the major architectural subsystems within the current RTL revision. The current multicore/SMP support level is summarized below.
 
@@ -119,14 +119,14 @@ The following table summarizes the implementation maturity of the major architec
 | CP0 | Provides privileged state, exception control, and TLB management. | Implemented | Core-level exception source and commit checks pass. |
 | CP1 | Provides single-precision floating-point execution and control. | Implemented (single-precision IEEE754 subset) | Full architectural FP coverage is still incomplete. |
 | AHB arbitration | Arbitrates instruction and data bus access across the two cores. | Functional | Keeps shared interconnect traffic ordered. |
-| Multi-core topology | Aggregates two scalar cores into one SMP-style complex. | Functional | Topology is present; coherency is not. |
+| Multi-core topology | Aggregates two scalar cores into one SMP-style complex. | Functional | Controlled per-core release and shared-path atomic ordering are verified. |
 | Boot ROM | Supplies reset/bring-up code for early firmware execution. | Implemented | 64 KB AHB ROM initialized from `boot_rom.hex`. |
 | DDR integration | Connects the complex to external memory. | External | Upstream board / controller dependent. |
 | UART integration | Provides early serial console support. | Planned upstream | Needed for ROM banner and bring-up diagnostics. |
 | Interrupt controller | Collects and routes interrupt sources to the cores. | Partial | Required for timer and peripheral interrupts. |
 | Linux boot | Runs the full OS bring-up path. | Not attempted | Deferred until MMU/exception flow stabilizes. |
-| SMP coherency | Keeps core caches and memory views coherent. | Not implemented | Future cache-coherent SMP work. |
-| Complex-level simulation | Exercises reset, boot fetch, sustained fetch, and AHB wait states. | 8/8 pass | Directed Verilator wrapper smoke. |
+| SMP coherency | Keeps core data views coherent and provides atomic synchronization. | Shared-cache baseline | One shared D-cache serializes data visibility; remote stores invalidate LL reservations; `SYNC` drains older memory operations. Private-cache scalability is not implemented. |
+| Complex-level simulation | Exercises reset, controlled secondary release, boot fetch, AHB wait states, interrupts, arbitration, and LL/SC invalidation. | Pass | Wrapper 12/12; decoder 10/10; interrupt 7/7; LL/SC 5/5. |
 | Core-level UVM regression | Validates the core pipeline and architectural behavior. | 1151/1151 pass | Current checked-in core regression result. |
 
 ---
@@ -255,7 +255,7 @@ The table below summarizes the major architectural capabilities currently implem
 
     ┌──────────────────────────────────────────────┐
     │                                              │
-    │   4× mips32_1 scalar pipelines               │
+    │   2× mips32_1 scalar pipelines               │
     │                                              │
     │   Shared instruction AHB arbiter             │
     │   Shared data AHB arbiter                    │
@@ -738,11 +738,15 @@ source architecture document; the signal *groups* below are reconstructed from
 
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
-| _not yet characterized_ | in | 1 | System clock (`cpu_clk` domain). |
-| _not yet characterized_ | in | 1 | Active-low asynchronous reset. |
+| `cpu_clk` | in | 1 | Clock for both cores, arbiters, decoder, boot ROM, and shared caches. |
+| `cpu_rstn` | in | 1 | Active-low asynchronous global reset. |
+| `core_enable` | in | `NUM_CORES` | Per-core run mask; a low bit holds that core in reset. |
 
-Clock-domain crossing between `cpu_clk`, `mig_ui_clk`, and `pcie_user_clk` is handled
-externally; no CDC logic exists inside `mips32_1x2` (see [§11 OI-R5](#11-open-items)).
+Every `mips32_1x2` port is synchronous to `cpu_clk`; no internal multi-clock path exists.
+An integration must either clock the attached AHB slave with `cpu_clk` or place a complete
+request/response CDC bridge outside the wrapper. On EP4CGX150, CPU/APB/SDRAM1 share 20 MHz;
+`apb_sdram` uses a toggle-handshake bridge for the independent 50 MHz SDRAM2 domain. The
+20-to-50 MHz command path and 50-to-20 MHz response/status path pass the board CDC suite.
 
 ### 6.2 Instruction AHB Master Group
 
@@ -788,7 +792,7 @@ floating-point (CP1) subset implemented per-core is summarized in
 
 Validation run summary (2026-08-05):
 - core-level UVM regression: **PASS** (`1151/1151`)
-- dual-core wrapper simulation: **PASS** (`8/8`; reset, boot fetch, sustained fetch, wait-state hold)
+- dual-core wrapper simulation: **PASS** (`12/12`; reset, primary boot, controlled secondary release, sustained fetch, wait-state hold, simultaneous contention, and two-core service)
 
 ### 7.1 Instruction Families
 
@@ -805,8 +809,10 @@ See [§11 Open Items](#11-open-items) for tracked incomplete work.
 ## 8. Verification
 
 Core-level verification uses the `mips32_1` UVM environment (1151/1151 pass). The directed
-dual-core wrapper testbench validates reset outputs, boot-fetch startup, sustained fetch
-progress, and address stability through an injected four-cycle instruction-bus wait state.
+dual-core wrapper testbench validates reset outputs, boot-fetch startup, sustained fetch,
+instruction arbitration, and address stability through an injected four-cycle wait state.
+The standalone decoder test covers every address window, the unmapped default response, and
+data-phase response ownership while DDR inserts a wait state.
 
 ### 8.1 Files / Components
 
@@ -814,13 +820,17 @@ progress, and address stability through an injected four-cycle instruction-bus w
 |------|--------|-------------|
 | `mips32_1` UVM environment | **Complete** | Core-level UVM regression; current result 1151/1151 pass. |
 | `hvl/mips32_1x2_tb.sv` | **Complete** | Directed dual-core reset/fetch/wait-state smoke. |
+| `hvl/ahb_decoder_tb.sv` | **Complete** | Directed boot-ROM/peripheral/DDR/unmapped decode and wait-state response test. |
+| `hvl/data_arbiter_repro_tb.sv` | **Complete** | Two real `data_memory` masters contending through the shared registered arbiter. |
 
 ### 8.2 Test Cases / Workloads
 
 | Test | Description | Status |
 |------|-------------|--------|
 | Core-level UVM regression | Validates the `mips32_1` core pipeline and architectural behavior. | 1151/1151 pass |
-| Dual-core wrapper simulation | Validates reset, boot fetch, fetch progress, and wait-state hold. | 8/8 pass |
+| Dual-core wrapper simulation | Validates reset, primary boot, controlled secondary release, fetch progress, wait-state hold, simultaneous contention, and service to both cores. | 12/12 pass |
+| AHB decoder simulation | Validates all mapped windows, the unmapped response, and held DDR data-phase ownership. | 10/10 pass |
+| Data arbiter simulation | Validates that both simultaneous data masters hold requests through grant and reach the shared slave. | Pass; both addresses serviced |
 
 ### 8.3 How to Run
 
@@ -862,7 +872,9 @@ cd iadtm_ip/units/cpu/mips32_1x2
 make verilator_all
 ```
 
-Expected wrapper pass marker: `=== SUMMARY: 8 PASS, 0 FAIL ===` followed by `[TEST] PASSED`.
+Expected wrapper pass marker: `=== SUMMARY: 10 PASS, 0 FAIL ===` followed by `[TEST] PASSED`.
+The same target also reports `=== SUMMARY: 10 PASS, 0 FAIL ===` for the AHB decoder.
+It then reports `[PASS] Both data masters serviced` for the data-arbitration regression.
 
 ---
 
@@ -956,12 +968,12 @@ The architecture is physically multicore but not yet architecturally coherent.
 | Area | Status |
 |---|---|
 | Shared memory | yes |
-| Cache coherency | no |
-| LL/SC snooping | no |
+| Cache coherency | shared D-cache; coherent by construction for data |
+| LL/SC snooping | conservative global invalidation on every completed store |
 | Inter-core interrupts | no |
 | Mailboxes | no |
 | Spinlock hardware | no |
-| Memory ordering model | incomplete |
+| Memory ordering model | in-order AHB completion; `SYNC` drains older memory operations |
 
 #### 10.2.2 Recommended Bring-Up Strategy
 
@@ -1355,37 +1367,12 @@ full SMP Linux
 All known gaps and forward-looking risks are tracked here. Items are removed when closed and
 recorded in [§12 Revision History](#12-revision-history).
 
-### HIGH — Risk: No cache coherency
-
-**ID:** OI-R2  **Scope:** architecture (multi-core topology)
-
-The multicore design currently shares memory without coherency support. Software-visible
-ordering between cores is undefined. Linux SMP is not currently possible.
-
-- **Recommendation:** Keep bring-up single-core (secondary cores in a park loop) per
-  [§10.2.2](#1022-recommended-bring-up-strategy); defer SMP coherency until the cache
-  subsystem and a defined memory-ordering model exist.
-
-### HIGH — Risk: CDC responsibility external
-
-**ID:** OI-R5  **Scope:** architecture (clock domains)
-
-Clock-domain crossing between `cpu_clk`, `mig_ui_clk`, and `pcie_user_clk` is handled
-externally. No CDC logic exists inside `mips32_1x2`.
-
-- **Recommendation:** Document and verify the external CDC contract at the integration
-  boundary; confirm no internal multi-clock paths are introduced as the complex grows.
-
-### MEDIUM — Complex-level coverage remains limited
-
-**ID:** OI-V1  **Scope:** complex-level verification
-
-The directed dual-core testbench passes 8/8 for reset, boot fetch, sustained fetch, and an
-instruction-bus wait state. It does not yet force simultaneous instruction/data contention,
-exercise every AHB decoder window, or execute a secondary-core release sequence.
-
-- **Recommendation:** Extend `hvl/mips32_1x2_tb.sv` with simultaneous-client arbitration,
-    peripheral/DDR decode, interrupt, and multi-core boot scenarios.
+The shared-D-cache coherency/ordering item OI-R2, external CDC-contract item OI-R5, and
+interrupt/secondary-release coverage item OI-V1 were closed on 2026-08-05. The current
+ordering model is intentionally conservative: all data traffic reaches one shared D-cache
+through one arbiter, every completed store clears every core's LL reservation, and `SYNC`
+cannot pass an older memory operation. A future move to private D-caches must reopen OI-R2
+and add line snooping or another coherence protocol.
 
 ### MEDIUM — Synthesis not yet characterized
 
@@ -1431,9 +1418,9 @@ and the tracked [§11 Open Items](#11-open-items).
 - Gate 3 — initialized 64 KB AHB boot ROM at `0x1FC0_0000`. **Complete.**
 - Gate 4 — per-core exception/interrupt baseline inherited from `mips32_1`. **Complete.**
 - Gate 5 — shared-path direct-mapped instruction and data caches. **Complete.**
-- Gate 6 — cache coherency and an SMP memory-ordering model ([§10.2](#102-smp-status)). **Pending** (OI-R2).
-- Gate 7 — clock-domain-crossing contract (`cpu_clk` / `mig_ui_clk` / `pcie_user_clk`; [§10.6](#106-fpga-bring-up-recommendations)). **Pending** (OI-R5).
-- Gate 8 — directed complex-level reset/fetch/wait-state testbench. **Complete** (8/8; OI-V1 retains coverage expansion).
+- Gate 6 — shared-D-cache coherency, cross-core LL/SC invalidation, and `SYNC` ordering ([§10.2](#102-smp-status)). **Complete.**
+- Gate 7 — single-clock wrapper contract plus verified EP4CGX150 20/50 MHz external CDC ([§10.6](#106-fpga-bring-up-recommendations)). **Complete.**
+- Gate 8 — directed reset/fetch/wait-state/contention/secondary-release testbench. **Complete** (12/12); interrupt delivery is 7/7 and LL/SC invalidation is 5/5.
 - Gate 9 — synthesis closure for the complex (mapped stat, FF/area, STA; [§9](#9-synthesis-results)). **Pending** (OI-D2).
 - Gate 10 — FPGA / system bring-up (memory map, ROM bring-up, staged SMP; [§10](#10-bring-up--integration-plan)). **Pending**.
 - Gate 11 — documentation completeness (full port-level enumeration remains). **Pending** (OI-D1).
@@ -1446,13 +1433,12 @@ and the tracked [§11 Open Items](#11-open-items).
 - Gate 3 — initialized AHB boot ROM. **Complete.**
 - Gate 4 — inherited exception/interrupt baseline. **Complete.**
 - Gate 5 — instruction/data cache integration. **Complete.**
+- Gate 6 — shared-D-cache coherency and SMP ordering baseline. **Complete.**
+- Gate 7 — external CDC contract and EP4CGX150 CDC regression. **Complete.**
 - Gate 8 — directed dual-core wrapper regression. **Complete.**
 
 ### Roadmap Ladder
 
-- Gate 6 — cache coherency / SMP memory ordering (OI-R2).
-- Gate 7 — CDC contract (OI-R5).
-- Gate 8 follow-up — expand contention, decode, interrupt, and multi-core boot coverage (OI-V1).
 - Gate 9 — synthesis closure (OI-D2).
 - Gate 10 — FPGA / system bring-up.
 - Gate 11 — documentation completeness (OI-D1).
@@ -1466,6 +1452,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
+| 0.2 | 2026-08-05 | _pending_ | Added controlled secondary release, dual-core interrupt coverage, architectural SC result writeback, cross-core LL reservation invalidation, `SYNC` ordering, and the verified EP4CGX150 CDC contract. | OI-R2, OI-R5, OI-V1 |
 | 0.1 | 2026-06-16 | `6d463fa3` | **Documentation update for the mips32_1x2 CPU complex README.** Reformatted to the CPU README standard; folded the flat §1–§18 layout into the canonical §1–§13 scheme (planning content moved to §10, risks to §11 OI-R items), added the mandatory §1 status line, §9 synthesis skeleton, and identity/footer frame. | _n/a_ |
 
 ---
@@ -1481,8 +1468,9 @@ The primary remaining challenges are:
 - architectural exception correctness
 - privilege semantics
 - MMU/TLB correctness
-- interrupt behavior
-- SMP coherency
+- complete 1x2 synthesis and physical characterization
+- physical FPGA configuration (`CONF_DONE` remains low)
+- full software SMP/Linux validation of the shared-cache ordering model
 
 These are the same classes of problems encountered in real operating-system-capable processors.
 

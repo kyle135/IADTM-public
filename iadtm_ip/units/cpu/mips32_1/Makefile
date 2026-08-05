@@ -74,6 +74,10 @@ verilator_os_smoke:
 	$(VERILATOR) --binary --sv --timing --top-module $(OS_SMOKE_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(OS_SMOKE_TB_NAME) -o V$(OS_SMOKE_TB_NAME) $(VERILOG_HDL_FILES) $(OS_SMOKE_TB_FILE)
 	./obj_dir_$(OS_SMOKE_TB_NAME)/V$(OS_SMOKE_TB_NAME) +HEX_FILE=$(OS_SMOKE_ROM)
 
+verilator_assert_smoke:
+	$(VERILATOR) --binary --sv --timing --top-module $(ASSERT_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(ASSERT_TB_NAME) -o V$(ASSERT_TB_NAME) $(VERILOG_HDL_FILES) $(ASSERT_TB_FILE)
+	./obj_dir_$(ASSERT_TB_NAME)/V$(ASSERT_TB_NAME) +SYNC_ONLY
+
 # Focused lint target for CPU RTL only; avoids unrelated HVL package parsing.
 verilator_core_lint:
 	@if [ -z "$(VERILATOR)" ]; then \
@@ -152,4 +156,4 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex iverilog_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_all verilator_os_smoke verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex iverilog_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_all verilator_os_smoke verilator_assert_smoke verilator_core_lint synthesize_design

@@ -41,6 +41,7 @@ module mips32_1x2
     //-------------------------------//------------------------------------------------
     input  wire         cpu_clk,     // CPU complex clock (independent of DDR/PCIe)
     input  wire         cpu_rstn,    // Active-low asynchronous reset
+    input  wire [NUM_CORES-1:0] core_enable, // Per-core run enable; low holds that core in reset
     //-------------------------------//------------------------------------------------
     // Instruction-bus AHB master    // → upstream system arbiter → DDR
     //-------------------------------//------------------------------------------------
@@ -119,6 +120,10 @@ module mips32_1x2
     wire [D-1:0] w_darb_HWDATA;
     wire [D-1:0] w_darb_HRDATA;
     wire         w_darb_HREADY;
+    wire         w_ll_invalidate;
+
+    assign w_ll_invalidate = w_darb_HSEL && w_darb_HWRITE &&
+                             w_darb_HTRANS[1] && w_darb_HREADY;
 
     //-----------------------------------------------------------------------------------
     // I-cache bridge wires  (I-bus arbiter output → I-cache → i_* port)
@@ -177,7 +182,8 @@ module mips32_1x2
 				//--------------------------------------//-------------------------------
                 
                 .i_clk    ( cpu_clk                  ), // [  1] CPU clock
-                .i_rstn   ( cpu_rstn                 ), // [  1] Active-low reset
+                .i_rstn   ( cpu_rstn & core_enable[ci] ), // [  1] Global reset plus per-core release
+                .ll_invalidate ( w_ll_invalidate      ), // [  1] Any completed shared-path store
                 //-------------------------------// Instruction AHB port (→ I-bus arbiter)
                 .i_HSEL   ( w_ci_HSEL  [ci]          ),  // [  1]
                 .i_HWRITE ( w_ci_HWRITE[ci]          ),  // [  1]
@@ -394,7 +400,7 @@ module mips32_1x2
     boot_rom_ahb #(
         .A        ( A              ),
         .D        ( D              ),
-        .HEX_FILE ( "boot_rom.hex" )
+        .HEX_FILE ( "hdl/boot_rom.hex" )
     ) u_boot_rom (
         .clk    ( cpu_clk       ),
         .rstn   ( cpu_rstn      ),

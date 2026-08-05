@@ -61,6 +61,7 @@ module mips32_1x1 #(
     ) u_cpu (
         .i_clk      ( clk         ),
         .i_rstn     ( rstn        ),
+        .ll_invalidate ( 1'b0     ),
         
         // Instruction bus
         .i_HSEL     ( i_HSEL      ),

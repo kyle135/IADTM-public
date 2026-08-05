@@ -34,6 +34,7 @@ module data_memory
     //-------------------------------------//--------------------------------------------
     input  wire         i_clk,               // Core Clock
     input  wire         i_rstn,              // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire         ll_invalidate,        // External store completed; clear LL reservation
     //-------------------------------------//--------------------------------------------
     // CPU Pipeline Interface              // Description(s)
     //-------------------------------------//--------------------------------------------
@@ -231,11 +232,10 @@ module data_memory
 
         case (state_r)
             S_IDLE: begin
-                if (is_active_c & ~suppress_store_c & ~holdoff_accept_r)
+                if (is_active_c & ~suppress_store_c & ~holdoff_accept_r & HREADY)
                     state_next = S_ADDR;
             end
             S_ADDR: begin
-                // Address phase latched by slave; advance to data phase
                 state_next = S_DATA;
             end
             S_DATA: begin
@@ -315,7 +315,7 @@ module data_memory
                     HADDR  = memory_address;
                 end
             end
-            // Address phase was latched; hold bus quiet for data phase
+            // Address phase was accepted; hold bus quiet for the pipeline cycle.
             S_ADDR: begin
                 HSEL   = 1'b1;
                 HTRANS = HTRANS_IDLE;
@@ -435,8 +435,11 @@ module data_memory
             ll_addr_r  <= {(A-2){1'b0}};
         end
         else begin
+            if (ll_invalidate) begin
+                ll_valid_r <= 1'b0;
+            end
             // LL completes — set the link
-            if (state_r == S_DATA && HREADY && ~is_write_r && op_r == LL_OP) begin
+            else if (state_r == S_DATA && HREADY && ~is_write_r && op_r == LL_OP) begin
                 ll_valid_r <= 1'b1;
                 ll_addr_r  <= addr_r[A-1:2];
             end
