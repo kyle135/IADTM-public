@@ -21,6 +21,8 @@ TG16_ROM ?=
 TG16_ROM_HEX ?= $(abspath sw/out/tg16_rom.hex)
 TG16_ROM_MANIFEST ?= $(abspath sw/out/tg16_rom_manifest.txt)
 TG16_ROM_CONVERTER := sw/tg16_tools/tg16_rom_to_hex.py
+TG16_TRACE_SHA256 := 7526b72df07a72987e653d9e31a7ac7139d17dba251c5c6fa2947c2d9e4536b9
+TG16_SOF_SHA256 := 7cbd5ce5be5e62e80f685197e89fc60696a7e0f87e64dfa4fbfaabfce5fc4d94
 
 HUC6280_SOURCES := \
 	$(HUC6280_HDL)/huc_6280_regs.sv \
@@ -37,7 +39,9 @@ HUC6280_SOURCES := \
 	verilator_sim_controller \
 	verilator_sim_vdc verilator_sim_vdc_timing_dma verilator_sim_bg_renderer verilator_sim_sprite_renderer verilator_sim_vce verilator_sim_psg \
 	verilator_sim_bus_control verilator_sim_cpu_interrupts verilator_sim_integrated_demo \
-	tg16_gate_a tg16_gate_b tg16_gate_d tg16_gate_e tg16_gate_f tg16_gate_g tg16_gate_h tg16_gate_i tg16_gate_j tg16_gate_k tg16_gate_l tg16_gate_m \
+	verilator_sim_hucard_compat test_tg16_rom_converter verilator_sim_trace_parity generate_tg16_trace \
+	verilator_sim_board_top verify_tg16_release tg16_gate_p_preflight \
+	tg16_gate_a tg16_gate_b tg16_gate_d tg16_gate_e tg16_gate_f tg16_gate_g tg16_gate_h tg16_gate_i tg16_gate_j tg16_gate_k tg16_gate_l tg16_gate_m tg16_gate_n tg16_gate_o \
 	tg16_rom_hex \
 	synth fit asm sta bit clean
 
@@ -54,7 +58,8 @@ verilator_lint_top:
 		--top-module tg16_fpga_top \
 		$(HUC6280_SOURCES) $(VGA_HDL)/vga_syn_counters.sv \
 		$(MEMORY_HDL)/simple_dual_port_memory.sv hdl/tg16_system.sv \
-		hdl/tg16_fpga_top.sv
+		hdl/tg16_controller_port.sv hdl/tg16_vdc.sv hdl/tg16_vce.sv \
+		hdl/tg16_board_io.sv hdl/tg16_fpga_top.sv
 
 verilator_sim:
 	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
@@ -156,6 +161,50 @@ verilator_sim_integrated_demo:
 		hvl/tg16_integrated_demo_tb.sv
 	./obj_dir_tg16_demo/Vtg16_integrated_demo_tb
 
+verilator_sim_hucard_compat:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		-GCARTRIDGE_HEX=\"$(abspath sw/huc6280_hucard_compat.hex)\" \
+		--Mdir obj_dir_tg16_compat --top-module tg16_hucard_compat_tb \
+		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
+		hdl/tg16_system.sv hvl/tg16_hucard_compat_tb.sv
+	./obj_dir_tg16_compat/Vtg16_hucard_compat_tb
+
+test_tg16_rom_converter:
+	python3 -m unittest sw/tg16_tools/test_tg16_rom_to_hex.py
+
+obj_dir_tg16_trace/Vtg16_trace_parity_tb:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		--Mdir obj_dir_tg16_trace --top-module tg16_trace_parity_tb \
+		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
+		hdl/tg16_system.sv hvl/tg16_trace_parity_tb.sv
+
+generate_tg16_trace: obj_dir_tg16_trace/Vtg16_trace_parity_tb
+	./obj_dir_tg16_trace/Vtg16_trace_parity_tb +GENERATE_TRACE=1 \
+		+TRACE_FILE=hvl/reference/huc6280_system_smoke.trace
+
+verilator_sim_trace_parity: obj_dir_tg16_trace/Vtg16_trace_parity_tb
+	./obj_dir_tg16_trace/Vtg16_trace_parity_tb \
+		+TRACE_FILE=hvl/reference/huc6280_system_smoke.trace
+
+verilator_sim_board_top:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing -GROM_HEX=\"$(ROM_HEX)\" \
+		--Mdir obj_dir_tg16_board --top-module tg16_fpga_top_tb \
+		$(HUC6280_SOURCES) $(VGA_HDL)/vga_syn_counters.sv \
+		$(MEMORY_HDL)/simple_dual_port_memory.sv hdl/tg16_system.sv \
+		hdl/tg16_controller_port.sv hdl/tg16_vdc.sv hdl/tg16_vce.sv \
+		hdl/tg16_board_io.sv hdl/tg16_fpga_top.sv hvl/tg16_fpga_top_tb.sv
+	./obj_dir_tg16_board/Vtg16_fpga_top_tb
+
+verify_tg16_release:
+	@echo "$(TG16_TRACE_SHA256)  hvl/reference/huc6280_system_smoke.trace" | sha256sum -c -
+	@test -s $(PROJECT_DIR)/$(PROJECT).sof || \
+		{ echo "ERROR: missing $(PROJECT_DIR)/$(PROJECT).sof; run make bit"; exit 1; }
+	@echo "$(TG16_SOF_SHA256)  $(PROJECT_DIR)/$(PROJECT).sof" | sha256sum -c -
+	@grep -q "Worst-case Slack[[:space:]]*; [[:space:]]*[0-9]" $(PROJECT_DIR)/$(PROJECT).sta.rpt || \
+		{ echo "ERROR: TimeQuest setup slack is not positive"; exit 1; }
+	@grep -q "Design is fully constrained for setup requirements" $(PROJECT_DIR)/$(PROJECT).sta.rpt
+	@grep -q "Design is fully constrained for hold requirements" $(PROJECT_DIR)/$(PROJECT).sta.rpt
+
 tg16_rom_hex:
 	@if [ -z "$(TG16_ROM)" ]; then \
 		echo "ERROR: set TG16_ROM=/path/to/hucard.pce to generate TG16_ROM_HEX"; \
@@ -187,6 +236,12 @@ tg16_gate_l: tg16_gate_k verilator_sim_cpu_interrupts verilator_sim_bus_control 
 
 tg16_gate_m: tg16_gate_l verilator_sim_integrated_demo
 
+tg16_gate_n: tg16_gate_m verilator_sim_hucard_compat test_tg16_rom_converter
+
+tg16_gate_o: tg16_gate_n verilator_sim_trace_parity
+
+tg16_gate_p_preflight: tg16_gate_o verilator_sim_board_top bit verify_tg16_release
+
 synth:
 	$(QUARTUS)/quartus_map $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 
@@ -202,6 +257,6 @@ sta:
 bit: synth fit asm sta
 
 clean:
-	rm -rf obj_dir_tg16 obj_dir_tg16_clocking obj_dir_tg16_wram obj_dir_tg16_ctrl obj_dir_tg16_vdc obj_dir_tg16_vdc_g obj_dir_tg16_bg obj_dir_tg16_sprite obj_dir_tg16_vce obj_dir_tg16_psg obj_dir_tg16_bus obj_dir_tg16_irq obj_dir_tg16_demo $(PROJECT_DIR)/db \
+	rm -rf obj_dir_tg16 obj_dir_tg16_clocking obj_dir_tg16_wram obj_dir_tg16_ctrl obj_dir_tg16_vdc obj_dir_tg16_vdc_g obj_dir_tg16_bg obj_dir_tg16_sprite obj_dir_tg16_vce obj_dir_tg16_psg obj_dir_tg16_bus obj_dir_tg16_irq obj_dir_tg16_demo obj_dir_tg16_compat obj_dir_tg16_trace obj_dir_tg16_board $(PROJECT_DIR)/db \
 		$(PROJECT_DIR)/incremental_db \
 		$(PROJECT_DIR)/output_files

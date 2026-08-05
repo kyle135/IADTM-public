@@ -18,6 +18,7 @@ module tg16_system #(
     output wire        o_write_n,
     output wire        o_sync,
     output wire        o_high_speed,
+    output wire [9:0]  o_audio,
     output wire [7:0]  o_debug_wram0,
     output wire [7:0]  o_debug_wram1
 );
@@ -145,6 +146,7 @@ module tg16_system #(
         .i_eat(4'hF),
         .o_hsm(o_high_speed),
         .o_sync(o_sync),
+        .o_audio(o_audio),
         .i_rdy(w_cpu_enable && i_ready)
     );
 endmodule : tg16_system

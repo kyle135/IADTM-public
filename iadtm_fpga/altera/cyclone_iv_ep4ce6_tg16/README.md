@@ -2,7 +2,7 @@
 
 ![TurboGrafx-16 on FPGA - Top-Level Block Diagram](doc/tg16_fpga_top.png)
 
-*Top-level block diagram of `tg16_fpga_top` on the Cyclone IV EP4CE6. The current board-integrated path contains the HuC6280 baseline system, M9K-backed boot ROM and mirrored WRAM, debug outputs, and a temporary VGA diagnostic pattern. Gate M composes controller, VDC, background, sprite, VCE, and PSG behavior in deterministic simulation; these paths still await board-top integration. Board I/O is annotated with its actual pin assignments from `syn/fpga_top.qsf`. Source: [`doc/tg16_fpga_top.svg`](doc/tg16_fpga_top.svg).*
+*Top-level block diagram of `tg16_fpga_top` on the Cyclone IV EP4CE6. The fitted board path contains the HuC6280 system, M9K-backed boot ROM and mirrored WRAM, controller protocol, VDC raster IRQ, VCE-driven diagnostic RGB, and PSG PWM audio. The full renderer and CPU-visible VDC/VCE bus remain future production-accuracy work. Board I/O is annotated with its pin assignments from `syn/fpga_top.qsf`. Source: [`doc/tg16_fpga_top.svg`](doc/tg16_fpga_top.svg).*
 
 This document defines a staged top-level architecture for a PC Engine / TurboGrafx-16 target using existing IADTM IP first, then adding TG16-specific control, video, audio, and cartridge behavior.
 
@@ -28,9 +28,9 @@ source /opt/rh/gcc-toolset-15/enable
 unset VERILATOR_ROOT
 cd iadtm_fpga/altera/cyclone_iv_ep4ce6_tg16
 make verilator_sim
-make tg16_gate_m
+make tg16_gate_o
+make tg16_gate_p_preflight
 make verilator_sim_cart
-make bit
 ```
 
 Convert and run an external HuCard image with:
@@ -63,17 +63,17 @@ make QUARTUS=/path/to/quartus/bin bit
 - `tg16_bg_renderer.sv`: BAT/pattern background rendering with scroll, dimensions, and transparency.
 - `tg16_sprite_renderer.sv`: SAT parsing, size/flip selection, palette/priority, collision, and per-line overflow.
 - `tg16_vce.sv`: 512x9-bit GRB palette, CTA/data-port semantics, dot-clock enables, blanking, and VGA-ready RGB expansion.
-- `tg16_fpga_top.sv`: EP4CE6 clock/reset, baseline system, debug outputs, and temporary VGA diagnostic pattern.
+- `tg16_board_io.sv`: fitted controller, raster IRQ, VCE diagnostic scene, and board-domain integration.
+- `tg16_fpga_top.sv`: EP4CE6 clock/reset, synchronized board/master crossings, VGA output, and PSG PWM audio.
 - `sw/tg16_tools/tg16_rom_to_hex.py`: raw `.pce` to linear `$readmemh` conversion with manifest and SHA-256.
 
 ### Remaining TG16-specific modules
 
-- Board-integrated VDC/VCE video pipeline.
-- Board-integrated PSG output and external audio conversion.
-- Board-level controller electrical interface and connector mapping.
+- CPU-visible VDC/VCE register bus and full renderer-driven board video.
+- Hardware-qualified PSG analog output and controller connector behavior.
 - Hardware-qualified HuCard interface or external storage loader.
 
-## Proposed Top Module
+## Top Module
 
 - Module: `tg16_fpga_top`
 - File: `hdl/tg16_fpga_top.sv`
@@ -81,7 +81,7 @@ make QUARTUS=/path/to/quartus/bin bit
 - Device: Cyclone IV E `EP4CE6E22C8`
 - Board interface: the same pin-list style used by the EP4CE6 NES and SMS tops.
 
-The module already exists as the baseline board wrapper. Its proposed final form extends that wrapper with the directed-test-proven controller and VDC subsystems, then adds VCE and audio integration.
+The fitted wrapper integrates the board-facing controller, VDC raster IRQ, VCE diagnostic RGB, and PSG PWM paths. Full renderer output and CPU-visible VDC/VCE registers remain outside the current board image.
 
 ```mermaid
 flowchart LR
@@ -91,13 +91,14 @@ flowchart LR
     SYS --> ROM[8 KB boot ROM]
     SYS --> WRAM[8 KB mirrored WRAM]
     SYS -. simulation .-> CART[HuCard image]
-    PAD[tg16_controller_port] -. pending .-> CPU
-    CPU -. pending .-> VDC[tg16_vdc]
-    VDC -. pending .-> BG[tg16_bg_renderer]
-    VDC -. pending .-> SPR[tg16_sprite_renderer]
-    BG -. pending .-> VCE[HuC6260 VCE]
-    SPR -. pending .-> VCE
-    VCE -. planned RGB .-> VGA[VGA pins]
+    KEYS[Board keys] --> PAD[tg16_controller_port]
+    PAD --> CPU
+    VDC[tg16_vdc raster/IRQ] --> CPU
+    TIMING[VGA timing / diagnostic scene] --> VCE[HuC6260 VCE]
+    VCE --> VGA[VGA pins]
+    CPU --> PWM[PSG PWM audio]
+    BG[tg16_bg_renderer] -. Gate M only .-> VCE
+    SPR[tg16_sprite_renderer] -. Gate M only .-> VCE
     CPU --> DBG[LEDs / seven-segment]
 ```
 
@@ -105,7 +106,7 @@ flowchart LR
 
 The baseline uses two clock domains:
 
-- `i_clk`: 50 MHz board clock and temporary VGA timing domain.
+- `i_clk`: 50 MHz board and VGA timing domain.
 - `w_master_clk`: 21.4772727 MHz from an exact 189/440 Cyclone IV PLL ratio.
 - HuC6280 logic runs from `w_master_clk`.
 - CPU state advances at master/12 in CSL mode and master/3 in CSH mode.
@@ -163,7 +164,7 @@ All MPRs reset to `$00`, so the logical reset vector at `$FFFE-$FFFF` resolves t
 
 ## TG16 Verification Status
 
-Gates A-M are implemented. Gates N-P remain open. A gate is complete only when its directed simulation passes and the relevant FPGA path still passes Quartus analysis and synthesis.
+Gates A-O are implemented. Gate P automated preflight is complete; physical sign-off is blocked until a board is attached and the observations in `doc/GATE_P_HARDWARE_SIGNOFF.md` are recorded. A gate is complete only when its required evidence exists.
 
 ### Coverage summary
 
@@ -182,9 +183,9 @@ Gates A-M are implemented. Gates N-P remain open. A gate is complete only when i
 | K | Six-channel PSG wavetable, DDA, stereo balance, noise, and LFO | Complete |
 | L | Interrupt priority, open bus, wait states, bus quirks | Complete |
 | M | Deterministic tile, sprite, scroll, VCE, controller, raster IRQ, and PSG demo | Complete |
-| N | Repeatable HuCard compatibility suite | Planned |
-| O | Long-run CPU/system trace parity | Planned |
-| P | Physical-board sign-off | Planned |
+| N | Repeatable HuCard compatibility suite | Complete |
+| O | 512-fetch CPU/system architectural trace parity | Complete |
+| P | Physical-board sign-off | Preflight complete; hardware pending |
 
 ### Main verification targets
 
@@ -203,16 +204,23 @@ make verilator_sim_psg
 make verilator_sim_cpu_interrupts
 make verilator_sim_bus_control
 make verilator_sim_integrated_demo
-make tg16_gate_m
-make bit
+make verilator_sim_hucard_compat
+make test_tg16_rom_converter
+make verilator_sim_trace_parity
+make verilator_sim_board_top
+make tg16_gate_o
+make tg16_gate_p_preflight
 ```
 
-The August 5, 2026 validation run passed the focused and cumulative regressions through Gate M. Quartus reports 2,561 / 6,272 logic elements (41%), 65,536 / 276,480 memory bits (24%), 3.859 ns worst-corner setup slack, 0.186 ns worst-corner hold slack, and zero TNS.
+The August 5, 2026 validation run passed the focused and cumulative regressions through Gate O plus Gate P automated preflight. Quartus reports 4,955 / 6,272 logic elements (79%), 65,536 / 276,480 memory bits (24%), 3.766 ns worst-corner setup slack, 0.186 ns worst-corner hold slack, zero TNS, and fully constrained setup/hold analysis.
 
 ### Verification artifacts
 
 - SOF: `syn/fpga_top.sof`
+- SOF SHA-256: `7cbd5ce5be5e62e80f685197e89fc60696a7e0f87e64dfa4fbfaabfce5fc4d94`
 - Reports: `syn/fpga_top.{map,fit,asm,sta}.rpt`
+- Frozen trace: `hvl/reference/huc6280_system_smoke.trace`
+- Trace SHA-256: `7526b72df07a72987e653d9e31a7ac7139d17dba251c5c6fa2947c2d9e4536b9`
 - Converted HuCard: `sw/out/tg16_rom.hex`
 - HuCard manifest: `sw/out/tg16_rom_manifest.txt`
 - Simulators: generated under `obj_dir_tg16*`
@@ -220,9 +228,9 @@ The August 5, 2026 validation run passed the focused and cumulative regressions 
 ### Notes on simulation scope
 
 - Gate M proves deterministic composition across controller, VDC, renderers, VCE, and PSG interfaces, not CPU-bus or board-top integration.
-- VCE RGB conversion and PSG stereo output are simulation results; physical VGA/audio output remains an integration task.
-- Cartridge simulation proves deterministic conversion and reads, not broad game compatibility.
-- Internal timing is positive, but external output delays are not yet constrained.
+- Board-top simulation proves VCE RGB, PSG PWM, controller, and VDC IRQ paths; electrical quality still requires Gate P hardware evidence.
+- Gate N covers source-built low/high bank access, internal aperture priority, deterministic conversion, padding, truncation, and size rejection; it is not a commercial-ROM claim.
+- VGA and PWM audio are asynchronous observed outputs, consistent with the neighboring console SDCs; both internal clock domains and synchronized crossings are constrained.
 
 ## Bring-Up Phases and Deliverables
 
@@ -247,11 +255,12 @@ The August 5, 2026 validation run passed the focused and cumulative regressions 
 - Raster/vblank, SATB DMA, VRAM DMA, BAT/pattern backgrounds, and SAT sprites.
 - Collision, priority, flip, size, transparency, and overflow coverage.
 
-### P4: Integrated console video and audio - simulation complete
+### P4: Integrated console video and audio - preflight complete
 
 - VCE palette/dot-clock/RGB and complete PSG sample generation are directed-test complete.
 - Gate M proves a deterministic sprite-over-background scene, horizontal scroll, VCE RGB lookup, six-button sampling, raster IRQ/clear, and nonzero stereo PSG output.
-- Board-top controller, VDC/VCE, and PSG routing remains open.
+- The fitted top routes controller protocol, VDC raster IRQ, VCE RGB, and PSG PWM through board pins.
+- Full renderer-driven board video and physical observation remain open.
 
 ## Directory Layout
 
@@ -276,7 +285,7 @@ This writes `sw/out/tg16_rom.hex` and `sw/out/tg16_rom_manifest.txt`. Keep spars
 1. Unit: controller, VDC, renderers, VCE palette/timing, and PSG audio checks.
 2. Top simulation: reset vector, clock modes, bus stalls, interrupts, ROM, WRAM, timer, GPIO, and cartridge selection.
 3. FPGA smoke: PLL/reset, activity, VGA, M9K inference, fit, SOF, and TimeQuest.
-4. Hardware sign-off: controller electrical behavior, integrated video/audio, external timing, JTAG, voltage, and temperature.
+4. Hardware sign-off: program the recorded SOF and complete `doc/GATE_P_HARDWARE_SIGNOFF.md`.
 
 ## Risks and Mitigations
 
@@ -284,13 +293,13 @@ This writes `sw/out/tg16_rom.hex` and `sw/out/tg16_rom_manifest.txt`. Keep spars
 - Clock/bus phase: close Gate D before relying on cycle-level VDC or IRQ behavior.
 - Simulation versus board integration: Gate M closes deterministic subsystem composition, not physical routing.
 - Compatibility: use source-built demos and licensed/public tests; never commit commercial ROMs.
-- External timing: add board I/O delays before claiming complete timing closure.
+- Physical evidence: Gate P remains blocked when `jtagconfig` reports no attached hardware.
 
 ## Immediate Next Actions
 
-1. Establish the licensed/public HuCard compatibility suite for Gate N.
-2. Establish long-run CPU/system reference traces for Gate O.
-3. Route the proven controller, VDC/VCE, and PSG paths through the board top for Gate P.
+1. Attach the EP4CE6 board and program the recorded SOF.
+2. Complete VGA, audio, key/controller, reset, and long-run observations in `doc/GATE_P_HARDWARE_SIGNOFF.md`.
+3. Record the cable/device identity and sign-off result, then change Gate P to Complete.
 
 This spec is implementation-first: it defines concrete module boundaries and phase exits without treating isolated module regressions as a finished console core.
 
@@ -307,6 +316,9 @@ This spec is implementation-first: it defines concrete module boundaries and pha
 - Six-channel PSG wavetable/DDA, signed stereo balance, channel 4/5 noise, and channel 0/1 LFO behavior.
 - Interrupt priority/masks plus external RDY and NMI retention through the TG16 wrapper.
 - Gate M deterministic integration of sprite/background composition, scroll, VCE color, controller input, raster IRQ, and stereo PSG output.
+- Gate N source-built HuCard bank/decode matrix and deterministic converter regression.
+- Gate O frozen 512-fetch architectural trace parity.
+- Fitted Gate P board path with VCE RGB, PSG PWM, controller input, VDC raster IRQ, CDC synchronizers, SOF, and positive TimeQuest closure.
 - Full Quartus map/fit/asm/sta and SOF on `EP4CE6E22C8`.
 - Positive internal timing: 3.859 ns setup, 0.186 ns hold, zero TNS.
 
@@ -318,30 +330,30 @@ This spec is implementation-first: it defines concrete module boundaries and pha
 - Cross-subsystem video, input, raster IRQ, and audio demo behavior.
 - Linear HuCard access.
 
-**Not yet production-accurate:**
+**Not yet production-accurate or physically signed off:**
 
-- Integrated VDC/VCE output and complete PSG audio.
-- Broad HuCard compatibility and long-run trace parity.
+- Full renderer-driven VDC/VCE board output and CPU-visible VDC/VCE bus.
+- Broad commercial HuCard compatibility beyond the source-built Gate N matrix.
 - Physical EP4CE6 behavior under real workloads.
 
 ## Open Items for Production-Accurate FPGA
 
-The TG16 path is a validated subsystem bring-up implementation, not yet a production-accurate console core. The FPGA image still displays a diagnostic pattern rather than VDC/VCE-rendered console video.
+The TG16 path is a validated subsystem bring-up implementation, not yet a production-accurate console core. The FPGA image displays a VCE-rendered deterministic diagnostic scene rather than full VDC background/sprite output.
 
 ### Open Items
 
-1. Integrate controller and VDC register paths and prove CPU-visible behavior.
+1. Integrate the VDC/VCE register paths and prove CPU-visible behavior.
 2. Connect VCE palette/dot-clock/RGB output to the integrated VDC pipeline.
-3. Connect the completed PSG digital mix to board audio conversion/output.
+3. Qualify the connected PSG PWM output electrically on hardware.
 4. Close remaining timer/VDC interaction and bus quirks during board integration.
 5. Add deterministic full-frame/audio artifact capture to the integrated demo.
-6. Establish licensed/public compatibility and reference-trace suites.
+6. Expand the source-built compatibility and reference-trace suites.
 7. Add external I/O constraints and complete physical-board sign-off.
 
 ### Practical Assessment
 
-- Current: CPU system, memory, cartridge conversion, controller, VDC, and renderers are reproducibly tested; the fitted baseline has EP4CE6 headroom.
-- Missing: exact bus timing, board-top integration, VCE/video, complete audio, broad compatibility, trace parity, external constraints, and hardware validation.
+- Current: Gates A-O and Gate P automated preflight are reproducibly closed; the integrated image fits at 79% with positive timing.
+- Missing: attached-board evidence, full renderer/CPU VDC integration, broad compatibility, and production electrical qualification.
 
 ## Revision History
 
@@ -349,4 +361,5 @@ The TG16 path is a validated subsystem bring-up implementation, not yet a produc
 | --- | --- | --- | --- |
 | 2026-08-02 | `3005ccc3` | P0 | Initial HuC6280 EP4CE6 baseline, smoke test, VGA diagnostics, fit, SOF, and timing. |
 | 2026-08-04 | `e3f2e4ae` | P1 | HuCard conversion, cartridge simulation, WRAM/debug regressions, and gate stabilization. |
-| 2026-08-05 | Working tree | Gates D-M | Added exact master/CPU clocking, VCE palette and dot clocks, complete PSG audio behavior, external wait/interrupt controls, and deterministic integrated regression through Gate M. |
+| 2026-08-05 | `e7552514` | Gates D-M | Added exact master/CPU clocking, VCE palette and dot clocks, complete PSG audio behavior, external wait/interrupt controls, and deterministic integrated regression through Gate M. |
+| 2026-08-05 | Working tree | Gates N-O / P preflight | Added HuCard compatibility, frozen trace parity, fitted board video/audio/input/IRQ paths, CDC constraints, SOF, and positive TimeQuest closure. |

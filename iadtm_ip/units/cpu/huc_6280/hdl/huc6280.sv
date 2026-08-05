@@ -60,6 +60,7 @@ module huc6280
     input  wire  [  3:0] i_eat,                 // [/EAT,/EA3..1] CPU test inputs (U-bus)
     output logic         o_hsm,                 // [HSM] High-speed mode active (7.16 MHz)
     output logic         o_sync,                // [SYNC] Asserted during opcode fetch
+    output wire  [  9:0] o_audio,               // Unsigned PSG mix for board conversion
     input  wire          i_rdy                  // [RDY] Ready; low halts the CPU
 );
 
@@ -109,11 +110,11 @@ module huc6280
     assign o_wr_n    = ~w_external_write;
     assign o_hsm     = w_cpu_hsm;
     assign o_sync    = w_cpu_sync;
+    assign o_audio   = w_psg_audio;
 
     // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
     // removed as the datapath consumes each signal).
-    assign w_unused  = &{1'b0, i_eat, w_psg_audio,
-                         w_psg_audio_left, w_psg_audio_right};
+    assign w_unused  = &{1'b0, i_eat, w_psg_audio_left, w_psg_audio_right};
 
     genvar data_bit;
     generate

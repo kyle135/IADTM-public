@@ -1,6 +1,8 @@
 `timescale 1ns/1ps
 `default_nettype none
-module tg16_vdc (
+module tg16_vdc #(
+    parameter integer VRAM_ADDR_WIDTH = 15
+) (
     input  wire        i_clk,
     input  wire        i_rstn,
     input  wire        i_cs,
@@ -29,7 +31,9 @@ module tg16_vdc (
     localparam [7:0] DCR_VRAM_START = 8'h02;
     localparam [5:0] SATB_DMA_CYCLES = 6'd32;
 
-    logic [15:0] vram [0:32767];
+    localparam integer VRAM_WORDS = 1 << VRAM_ADDR_WIDTH;
+
+    logic [15:0] vram [0:VRAM_WORDS-1];
     logic [4:0]  r_reg_sel;
     logic [15:0] r_mawr;
     logic [15:0] r_marr;
@@ -54,11 +58,19 @@ module tg16_vdc (
     logic [5:0]  r_satb_dma_count;
     logic        r_vram_dma_busy;
 
+    function automatic [VRAM_ADDR_WIDTH-1:0] vram_index(
+        input logic [14:0] address
+    );
+        vram_index = address[VRAM_ADDR_WIDTH-1:0];
+    endfunction
+
     integer index;
+`ifdef VERILATOR
     initial begin
-        for (index = 0; index < 32768; index = index + 1)
+        for (index = 0; index < VRAM_WORDS; index = index + 1)
             vram[index] = 16'h0000;
     end
+`endif
 
     always_comb begin
         o_rdata = 8'h00;
@@ -122,7 +134,8 @@ module tg16_vdc (
 
             if (r_vram_dma_busy) begin
                 if (r_dma_len != 16'd0) begin
-                    vram[r_dma_dst[14:0]] <= vram[r_dma_src[14:0]];
+                    vram[r_dma_dst[VRAM_ADDR_WIDTH-1:0]] <=
+                        vram[r_dma_src[VRAM_ADDR_WIDTH-1:0]];
                     r_dma_src <= r_dma_src + 16'd1;
                     r_dma_dst <= r_dma_dst + 16'd1;
                     r_dma_len <= r_dma_len - 16'd1;
@@ -173,7 +186,8 @@ module tg16_vdc (
                                 r_marr[7:0] <= i_wdata;
                             else begin
                                 r_marr[15:8] <= i_wdata;
-                                r_vrr_prefetch <= vram[{i_wdata, r_marr[7:0]}[14:0]];
+                                r_vrr_prefetch <=
+                                    vram[vram_index({i_wdata[6:0], r_marr[7:0]})];
                                 r_vrr_first_read <= 1'b1;
                                 r_vrr_phase <= 1'b0;
                             end
@@ -184,7 +198,8 @@ module tg16_vdc (
                             if (!r_byte_phase)
                                 r_vwr_low_latch <= i_wdata;
                             else begin
-                                vram[r_mawr[14:0]] <= {i_wdata, r_vwr_low_latch};
+                                vram[r_mawr[VRAM_ADDR_WIDTH-1:0]] <=
+                                    {i_wdata, r_vwr_low_latch};
                                 r_mawr <= r_mawr + 16'd1;
                             end
                             r_byte_phase <= ~r_byte_phase;
@@ -264,7 +279,8 @@ module tg16_vdc (
                 else if (r_vrr_phase) begin
                     r_vrr_rdata <= r_vrr_prefetch[15:8];
                     r_marr <= r_marr + 16'd1;
-                    r_vrr_prefetch <= vram[r_marr[14:0] + 15'd1];
+                    r_vrr_prefetch <=
+                        vram[r_marr[VRAM_ADDR_WIDTH-1:0] + 1'b1];
                     r_vrr_phase <= 1'b0;
                 end
                 else begin
