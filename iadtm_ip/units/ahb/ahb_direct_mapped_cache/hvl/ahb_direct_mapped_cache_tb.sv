@@ -48,6 +48,19 @@ module ahb_direct_mapped_cache_tb;
         end
     end
 
+    always_ff @(posedge clk) begin
+        if (!rstn) begin
+            // No active transaction should be observed while reset is asserted.
+        end else begin
+            if (s_hsel && s_htrans[1] && s_hready !== 1'b0) begin
+                if (s_hwrite && s_hsize !== 3'b010) begin
+                    $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: unsupported transfer size");
+                    $fatal(1);
+                end
+            end
+        end
+    end
+
     assign m_hrdata = mem_read_word(m_haddr);
 
     always #5 clk = ~clk;
