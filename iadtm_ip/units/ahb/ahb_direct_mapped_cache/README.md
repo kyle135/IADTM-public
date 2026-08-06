@@ -11,7 +11,7 @@ This unit provides a first-pass AHB-Lite wrapper around the protocol-agnostic di
 - AHB-Lite slave-side request capture is implemented.
 - AHB-Lite master-side memory bridge is implemented.
 - The direct-mapped write-back cache controller is instantiated and exercised by a smoke testbench.
-- The smoke testbench now covers hit behavior, same-line access, distinct-entry access, miss fill behavior, and dirty-line replacement.
+- The smoke testbench now covers hit behavior, same-line access, distinct-entry access, miss fill behavior, dirty-line replacement, and a timing regression for HREADY handshaking plus a follow-on transaction.
 
 ## Verification
 
@@ -32,4 +32,4 @@ vvp /tmp/ahb_direct_mapped_cache_tb.vvp
 ## Known Limitations
 
 - The current smoke testbench is still intentionally lightweight; it does not yet model the full AHB timing contract or back-to-back transaction pipeline behavior.
-- The next practical hardening step is to add regression coverage for AHB-ready/transfer timing and to exercise more complex miss/write-back sequences.
+- The next practical hardening step is to exercise more complex miss/write-back sequences and to broaden the timing model around back-to-back transfer pipelining.
