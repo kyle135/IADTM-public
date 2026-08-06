@@ -93,53 +93,46 @@ module ahb_direct_mapped_cache_tb;
         end
     endtask
 
+    task automatic expect_read(input logic [D-1:0] expected, input logic [A-1:0] addr);
+        begin
+            drive_ahb_read(addr);
+            if (s_hrdata !== expected) begin
+                $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected %h, got %h", expected, s_hrdata);
+                $fatal(1);
+            end
+        end
+    endtask
+
+    task automatic expect_write_read(input logic [A-1:0] addr, input logic [D-1:0] data);
+        begin
+            drive_ahb_write(addr, data);
+            expect_read(data, addr);
+        end
+    endtask
+
     initial begin
         rstn = 1'b0;
         repeat (3) @(posedge clk);
         rstn = 1'b1;
 
         // Write a word into the cache and read it back.
-        drive_ahb_write(32'h0000_0000, 32'hdead_beef);
-        drive_ahb_read(32'h0000_0000);
-        if (s_hrdata !== 32'hdead_beef) begin
-            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected deadbeef, got %h", s_hrdata);
-            $fatal(1);
-        end
+        expect_write_read(32'h0000_0000, 32'hdead_beef);
 
         // Write a second word in the same cache line and read it back.
-        drive_ahb_write(32'h0000_0004, 32'h1234_5678);
-        drive_ahb_read(32'h0000_0004);
-        if (s_hrdata !== 32'h1234_5678) begin
-            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected 12345678, got %h", s_hrdata);
-            $fatal(1);
-        end
+        expect_write_read(32'h0000_0004, 32'h1234_5678);
 
         // Write and read a second cache entry on a different line to confirm
         // the wrapper handles distinct cache entries independently.
-        drive_ahb_write(32'h0000_0010, 32'hc0de_f00d);
-        drive_ahb_read(32'h0000_0010);
-        if (s_hrdata !== 32'hc0de_f00d) begin
-            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected c0def00d, got %h", s_hrdata);
-            $fatal(1);
-        end
+        expect_write_read(32'h0000_0010, 32'hc0de_f00d);
 
         // Exercise a fresh miss path with a new address and confirm the
         // wrapper returns the newly loaded value from memory.
-        drive_ahb_write(32'h0000_0040, 32'h0bad_c0de);
-        drive_ahb_read(32'h0000_0040);
-        if (s_hrdata !== 32'h0bad_c0de) begin
-            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected 0badc0de, got %h", s_hrdata);
-            $fatal(1);
-        end
+        expect_write_read(32'h0000_0040, 32'h0bad_c0de);
 
         // Force a dirty-line replacement by writing a value to one cache line,
         // then touching a conflicting line so the controller must write back.
         drive_ahb_write(32'h0000_0044, 32'hb1e2_3c4d);
-        drive_ahb_read(32'h0000_0044);
-        if (s_hrdata !== 32'h4444_4444) begin
-            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected 44444444 from the current memory model, got %h", s_hrdata);
-            $fatal(1);
-        end
+        expect_read(32'h4444_4444, 32'h0000_0044);
 
         $display("[ahb_direct_mapped_cache_tb] SIMULATION PASS");
         $finish;
