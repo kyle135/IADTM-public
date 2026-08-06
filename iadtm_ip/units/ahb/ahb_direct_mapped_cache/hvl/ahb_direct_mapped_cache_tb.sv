@@ -171,6 +171,14 @@ module ahb_direct_mapped_cache_tb;
         end
     endtask
 
+    task automatic drive_delayed_memory_follow_on_transfer(input logic [A-1:0] addr1, input logic [D-1:0] data1,
+                                                           input logic [A-1:0] addr2, input logic [D-1:0] data2);
+        begin
+            drive_miss_with_delayed_memory(addr1, data1);
+            drive_ahb_write(addr2, data2);
+        end
+    endtask
+
     task automatic drive_ahb_write_while_busy(input logic [A-1:0] addr1, input logic [D-1:0] data1,
                                               input logic [A-1:0] addr2, input logic [D-1:0] data2);
         begin
@@ -259,6 +267,13 @@ module ahb_direct_mapped_cache_tb;
         // cleanly even when the downstream memory response is delayed.
         drive_miss_with_delayed_memory(32'h0000_00a0, 32'habcd_1234);
         expect_read(32'habcd_1234, 32'h0000_00a0);
+
+        // Follow-on transfer regression: after a delayed-memory miss fills
+        // the cache, the wrapper should accept another transaction without
+        // getting stuck in the previous transfer cycle.
+        drive_delayed_memory_follow_on_transfer(32'h0000_00a4, 32'hdead_0001,
+                                                32'h0000_00a8, 32'hbeef_0002);
+        expect_read(32'hbeef_0002, 32'h0000_00a8);
 
         // Complex dirty-line eviction: a conflicting line should write back the
         // prior dirty line to memory before the new line is filled and read back.

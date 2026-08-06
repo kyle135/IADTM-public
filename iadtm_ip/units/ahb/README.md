@@ -45,7 +45,7 @@ ahb/
 | Sub-unit | README | Description |
 |----------|--------|-------------|
 | `ahb_arbiter/` | Present | Full AHB multi-master arbiter |
-| `ahb_direct_mapped_cache/` | Present | AHB-Lite wrapper around a direct-mapped write-back cache; smoke TB now covers hit/miss/dirty-line and follow-on transaction behavior |
+| `ahb_direct_mapped_cache/` | Present | AHB-Lite wrapper around a direct-mapped write-back cache; smoke TB now covers hit/miss/dirty-line, delayed-memory timing, protocol checks, reset recovery, and follow-on transaction behavior |
 | `ahb_to_axim/` | Present | AHB-Lite slave to AXI4-Lite master 1-to-1 protocol bridge (directed TB) |
 | `periph_top/` | Present | Address decoder for GPIO, UART, Timer peripherals |
 
