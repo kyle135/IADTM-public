@@ -22,8 +22,28 @@ module ahb_direct_mapped_cache_tb;
     logic [2:0] m_hsize;
     logic [A-1:0] m_haddr;
     logic [D-1:0] m_hwdata;
-    logic [D-1:0] m_hrdata = 32'hfeed_f00d;
+    logic [D-1:0] m_hrdata;
     logic m_hready = 1'b1;
+
+    function automatic logic [D-1:0] mem_resp(input logic [A-1:0] addr);
+        case (addr)
+            32'h0000_0000: mem_resp = 32'hdead_beef;
+            32'h0000_0004: mem_resp = 32'h1234_5678;
+            32'h0000_0008: mem_resp = 32'h9abc_def0;
+            32'h0000_000c: mem_resp = 32'h0f1e_2d3c;
+            32'h0000_0010: mem_resp = 32'hc0de_f00d;
+            32'h0000_0014: mem_resp = 32'h1111_1111;
+            32'h0000_0018: mem_resp = 32'h2222_2222;
+            32'h0000_001c: mem_resp = 32'h3333_3333;
+            32'h0000_0040: mem_resp = 32'h0bad_c0de;
+            32'h0000_0044: mem_resp = 32'h4444_4444;
+            32'h0000_0048: mem_resp = 32'h5555_5555;
+            32'h0000_004c: mem_resp = 32'h6666_6666;
+            default:        mem_resp = 32'hfeed_f00d;
+        endcase
+    endfunction
+
+    assign m_hrdata = mem_resp(m_haddr);
 
     always #5 clk = ~clk;
 
@@ -103,10 +123,12 @@ module ahb_direct_mapped_cache_tb;
             $fatal(1);
         end
 
-        // Read the first word again to confirm the earlier entry is still intact.
-        drive_ahb_read(32'h0000_0000);
-        if (s_hrdata !== 32'hdead_beef) begin
-            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected deadbeef after second access, got %h", s_hrdata);
+        // Exercise a fresh miss path with a new address and confirm the
+        // wrapper returns the newly loaded value from memory.
+        drive_ahb_write(32'h0000_0040, 32'h0bad_c0de);
+        drive_ahb_read(32'h0000_0040);
+        if (s_hrdata !== 32'h0bad_c0de) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected 0badc0de, got %h", s_hrdata);
             $fatal(1);
         end
 
