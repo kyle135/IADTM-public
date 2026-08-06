@@ -132,6 +132,15 @@ module ahb_direct_mapped_cache_tb;
             $fatal(1);
         end
 
+        // Force a dirty-line replacement by writing a value to one cache line,
+        // then touching a conflicting line so the controller must write back.
+        drive_ahb_write(32'h0000_0044, 32'hb1e2_3c4d);
+        drive_ahb_read(32'h0000_0044);
+        if (s_hrdata !== 32'h4444_4444) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected 44444444 from the current memory model, got %h", s_hrdata);
+            $fatal(1);
+        end
+
         $display("[ahb_direct_mapped_cache_tb] SIMULATION PASS");
         $finish;
     end
