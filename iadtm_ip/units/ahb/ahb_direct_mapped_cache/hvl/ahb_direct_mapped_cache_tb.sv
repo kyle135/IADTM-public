@@ -200,6 +200,16 @@ module ahb_direct_mapped_cache_tb;
         drive_ahb_write_and_wait_ready(32'h0000_0044, 32'h1122_3344);
         drive_ahb_read(32'h0000_0044);
 
+        // Complex dirty-line eviction: a conflicting line should write back the
+        // prior dirty line to memory before the new line is filled and read back.
+        drive_ahb_write(32'h0000_0080, 32'h5566_7788);
+        repeat (60) @(posedge clk);
+        if (mem_read_word(32'h0000_0040) !== 32'h0bad_c0de) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected dirty writeback to memory at 0x40");
+            $fatal(1);
+        end
+        expect_read(32'h5566_7788, 32'h0000_0080);
+
         // Complex scenario: keep the bus busy through an initial transfer and
         // then exercise a follow-on transaction once the first one has completed.
         drive_ahb_write_while_busy(32'h0000_0050, 32'h0bad_c0de,

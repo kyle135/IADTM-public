@@ -16,6 +16,7 @@ The design is intentionally focused on correctness of the basic control flow rat
 - A directed smoke testbench that exercises hit, miss, same-line, distinct-line, and dirty-line behavior.
 - A simple regression for follow-on transaction acceptance after an earlier transfer completes.
 - A protocol-focused busy-cycle regression that exercises follow-on traffic during a sustained transfer window.
+- A deeper dirty-line eviction regression that verifies writeback to downstream memory before a conflicting line is filled.
 
 ## Files
 
