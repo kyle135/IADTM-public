@@ -8,7 +8,7 @@ port share the same clock (`i_clk`). Supports per-byte write strobes
 optional synchronous reset of the read register (`RESET_RDAT` + `i_rstn`),
 and `$readmemh`-based memory pre-loading (`MEM_INIT_FILE`). The memory
 array is inferred as Block RAM (BRAM) on Xilinx / Intel FPGAs and as a
-single `$mem_v2` cell in both the generic Yosys and ORFS-mapped synthesis
+single `$mem_v2` cell in both the generic Yosys and legacy mapped synthesis
 flows (see §9). This is **not** a true dual-port RAM — each port serves a
 single function so there is no read-during-write hazard to manage.
 
@@ -34,7 +34,7 @@ single function so there is no read-during-write hazard to manage.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -51,6 +51,13 @@ sharing a single clock. The internal array is declared as
 `reg [D-1:0] mem [0:N-1]` and is expected to map onto a vendor BRAM
 primitive — Xilinx `RAMB18E1`/`RAMB36E1` in simple-dual-port mode,
 Intel M20K/M10K, or an OpenRAM-generated macro for ASIC flows.
+
+For Sky130 LibreLane builds, the default `D=32`, `N=1024`,
+`REGISTERED=1`, `RESET_RDAT=0`, `MEM_INIT_FILE=""` geometry is implemented with four
+`sky130_sram_1kbyte_1rw1r_32x256_8` hard macros. The build requires all
+four cells to survive synthesis and fails otherwise. Other parameterizations
+retain the portable inferred-memory implementation and are not guaranteed to
+use a hard ASIC RAM macro.
 
 Key features:
 
@@ -291,7 +298,7 @@ are the per-byte write-enable AND gates that gate `i_wena` with each
 
 ### 9.1 Flow
 
-This section records the ORFS-mapped sky130hd synthesis baseline for this
+This section records the legacy mapped sky130hd synthesis baseline for this
 unit. This unit sets
 `ORFS_PRESERVE_MEMORIES := 1` and uses a `synth -run :fine` pipeline in
 [`syn/synth.ys`](syn/synth.ys) so both flows preserve the SDPRAM as a
@@ -303,7 +310,7 @@ the array into `N × D = 1024 × 32 = 32,768` discrete flip-flops.
 the script in [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-source /NAS/tools/openroad/env.sh && make orfs_synth
+source /NAS/tools/openroad/env.sh && make librelane_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → simple_dual_port_memory_orfs_synth.log
 ```
@@ -315,7 +322,7 @@ Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
 Default parameters: `D=32`, `N=1024`, `SYNC_READ=1`, `RESET_RDAT=0`,
 `MEM_INIT_FILE=""`.
 
-### 9.2 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 Legacy Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping.
 Numbers come from the final `=== simple_dual_port_memory ===` stat block

@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Prepare and run one iadtm_ip design through the native LibreLane CLI."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--design-dir", type=Path, required=True)
+    parser.add_argument("--top", required=True)
+    parser.add_argument("--source-list", type=Path, required=True)
+    parser.add_argument("--include-list", type=Path, required=True)
+    parser.add_argument("--clock-port", default="clk")
+    parser.add_argument("--clock-period", type=float, default=10.0)
+    parser.add_argument("--sdc-file", type=Path)
+    parser.add_argument("--run-tag", required=True)
+    parser.add_argument("--flow", default="classic")
+    parser.add_argument("--to")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    parser.add_argument("--pdk-root", type=Path, required=True)
+    parser.add_argument("--librelane-python", type=Path, required=True)
+    parser.add_argument("--yosys", type=Path, required=True)
+    parser.add_argument("--yosys-wrapper", type=Path)
+    parser.add_argument("--openroad", type=Path, required=True)
+    parser.add_argument("--openroad-wrapper", type=Path, required=True)
+    parser.add_argument("--runtime-lib-dir", type=Path)
+    parser.add_argument("--signoff-tool-bin", type=Path)
+    parser.add_argument("--die-area", default="")
+    parser.add_argument("--slang-options", default="")
+    parser.add_argument("--extra-lef", type=Path, action="append", default=[])
+    parser.add_argument("--extra-gds", type=Path, action="append", default=[])
+    parser.add_argument("--extra-lib", type=Path, action="append", default=[])
+    parser.add_argument("--extra-verilog-model", type=Path, action="append", default=[])
+    parser.add_argument("--require-cell", action="append", default=[])
+    parser.add_argument("--prepare-only", action="store_true")
+    return parser.parse_args()
+
+
+def read_path_list(path: Path) -> list[Path]:
+    return [Path(line.strip()).resolve() for line in path.read_text().splitlines() if line.strip()]
+
+
+def yosys_quote(value: Path | str) -> str:
+    return json.dumps(str(value))
+
+
+def find_clock_ports(
+    ports: dict[str, dict[str, object]], requested: str
+) -> str | list[str] | None:
+    requested_ports = requested.split()
+    if requested_ports and all(
+        name in ports and ports[name].get("direction") == "input"
+        for name in requested_ports
+    ):
+        return requested_ports[0] if len(requested_ports) == 1 else requested_ports
+
+    input_ports = {
+        name.lower(): name
+        for name, attributes in ports.items()
+        if attributes.get("direction") == "input"
+    }
+    for candidate in ("clk", "i_clk", "clk_i", "clock", "i_clock", "clock_i", "hclk", "pclk", "aclk"):
+        if candidate in input_ports:
+            return input_ports[candidate]
+    return None
+
+
+def parse_required_cells(requirements: list[str]) -> dict[str, int]:
+    parsed = {}
+    for requirement in requirements:
+        cell, separator, count = requirement.partition("=")
+        if not separator or not cell or not count.isdigit():
+            raise SystemExit(f"--require-cell expects CELL=COUNT, got: {requirement}")
+        parsed[cell] = int(count)
+    return parsed
+
+
+def check_required_cells(design_dir: Path, run_tag: str, top: str, requirements: dict[str, int]) -> None:
+    if not requirements:
+        return
+    netlists = sorted((design_dir / "runs" / run_tag).glob("**/*.nl.v"))
+    if not netlists:
+        raise SystemExit(f"no synthesized netlist found for required-cell check: {run_tag}")
+    netlist = next((path for path in reversed(netlists) if path.name == f"{top}.nl.v"), netlists[-1])
+    text = netlist.read_text(errors="replace")
+    for cell, expected in requirements.items():
+        actual = text.count(f"{cell} ")
+        if actual != expected:
+            raise SystemExit(
+                f"required-cell check failed in {netlist}: {cell} expected {expected}, found {actual}"
+            )
+        print(f"[LibreLane] Required cell: {cell} x{actual}", flush=True)
+
+
+def main() -> int:
+    args = parse_args()
+    design_dir = args.design_dir.resolve()
+    prep_dir = design_dir / ".librelane_prep" / args.run_tag
+    prep_dir.mkdir(parents=True, exist_ok=True)
+
+    sources = read_path_list(args.source_list)
+    includes = read_path_list(args.include_list)
+    missing = [str(path) for path in sources if not path.is_file()]
+    if missing:
+        raise SystemExit(f"missing HDL source(s): {', '.join(missing)}")
+    if not sources:
+        raise SystemExit("HDL source list is empty")
+    whitespace_paths = [str(path) for path in [*sources, *includes] if any(char.isspace() for char in str(path))]
+    if whitespace_paths:
+        raise SystemExit(f"HDL paths containing whitespace are unsupported: {', '.join(whitespace_paths)}")
+
+    normalized_verilog = prep_dir / f"{args.top}_slang_normalized.v"
+    design_json = prep_dir / f"{args.top}_elaborated.json"
+    yosys_script = prep_dir / f"{args.top}_slang_convert.ys"
+    config_path = prep_dir / "config.json"
+
+    slang_options = " ".join(shlex.quote(token) for token in shlex.split(args.slang_options))
+    read_slang = f"read_slang --std 1800-2017 --single-unit --top {args.top} -D SYNTHESIS"
+    if slang_options:
+        read_slang += f" {slang_options}"
+    read_slang += "".join(
+        f" -I {path}" for path in includes if path.is_dir()
+    )
+    read_slang += "".join(f" {path}" for path in sources)
+    yosys_script.write_text(
+        "\n".join(
+            [
+                "plugin -i slang",
+                read_slang,
+                f"hierarchy -check -top {args.top}",
+                "bwmuxmap",
+                "bmuxmap",
+                f"write_verilog -noattr {yosys_quote(normalized_verilog)}",
+                f"write_json {yosys_quote(design_json)}",
+                "",
+            ]
+        )
+    )
+
+    print(f"[LibreLane] Preparing {args.top} with slang", flush=True)
+    subprocess.run([args.yosys, "-Q", "-q", "-s", yosys_script], cwd=design_dir, check=True)
+
+    elaborated = json.loads(design_json.read_text())
+    ports = elaborated.get("modules", {}).get(args.top, {}).get("ports", {})
+    clock_port = find_clock_ports(ports, args.clock_port)
+    relative_verilog = normalized_verilog.relative_to(design_dir).as_posix()
+    config = {
+        "DESIGN_NAME": args.top,
+        "VERILOG_FILES": [f"dir::{relative_verilog}"],
+        "CLOCK_PORT": clock_port,
+        "CLOCK_PERIOD": args.clock_period,
+        "FP_CORE_UTIL": 35,
+        "PL_TARGET_DENSITY_PCT": 55,
+        "GRT_ADJUSTMENT": 0.25,
+        "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
+        "RUN_MAGIC_STREAMOUT": False,
+        "RUN_MAGIC_WRITE_LEF": False,
+        "RUN_MAGIC_DRC": True,
+        "RUN_KLAYOUT_XOR": False,
+        "RUN_LVS": True,
+        "pdk::sky130A": {"STD_CELL_LIBRARY": "sky130_fd_sc_hd"},
+    }
+    if args.sdc_file:
+        sdc_file = args.sdc_file.resolve()
+        if not sdc_file.is_file():
+            raise SystemExit(f"missing SDC file: {sdc_file}")
+        config["PNR_SDC_FILE"] = str(sdc_file)
+        config["SIGNOFF_SDC_FILE"] = str(sdc_file)
+    macro_views = {
+        "EXTRA_LEFS": args.extra_lef,
+        "EXTRA_GDS": args.extra_gds,
+        "EXTRA_LIBS": args.extra_lib,
+        "EXTRA_VERILOG_MODELS": args.extra_verilog_model,
+    }
+    for key, paths in macro_views.items():
+        if paths:
+            missing_views = [str(path) for path in paths if not path.is_file()]
+            if missing_views:
+                raise SystemExit(f"missing {key} file(s): {', '.join(missing_views)}")
+            config[key] = [str(path.resolve()) for path in paths]
+    if args.die_area:
+        die_area = [float(value) for value in args.die_area.replace(",", " ").split()]
+        if len(die_area) != 4:
+            raise SystemExit("--die-area requires four coordinates: x_min y_min x_max y_max")
+        config["FP_SIZING"] = "absolute"
+        config["DIE_AREA"] = die_area
+    config_path.write_text(json.dumps(config, indent=2) + "\n")
+    print(f"[LibreLane] Config: {config_path}", flush=True)
+    print(f"[LibreLane] Clock: {clock_port or 'none'}", flush=True)
+
+    if args.prepare_only:
+        return 0
+
+    command = [
+        str(args.librelane_python),
+        "-m", "librelane",
+        "--design-dir", str(design_dir),
+        str(config_path),
+        "--flow", args.flow,
+        "--pdk-root", str(args.pdk_root),
+        "--run-tag", args.run_tag,
+        "--jobs", str(args.jobs),
+        "--overwrite",
+        "--hide-progress-bar",
+        "--full",
+        "--skip", "Odb.CheckDesignAntennaProperties",
+    ]
+    if args.to:
+        command.extend(["--to", args.to])
+
+    env = os.environ.copy()
+    tool_paths = [str(args.librelane_python.parent)]
+    if args.signoff_tool_bin and args.signoff_tool_bin.is_dir():
+        tool_paths.append(str(args.signoff_tool_bin))
+    tool_paths.append(env.get("PATH", ""))
+    env["PATH"] = os.pathsep.join(tool_paths)
+    if args.yosys_wrapper and args.yosys_wrapper.is_file():
+        env["_LLN_OVERRIDE_YOSYS"] = str(args.yosys_wrapper)
+    env["_LLN_OVERRIDE_OPENROAD"] = str(args.openroad_wrapper)
+    env["LIBRELANE_OPENROAD_BINARY"] = str(args.openroad)
+    if args.runtime_lib_dir and args.runtime_lib_dir.is_dir():
+        env["LIBRELANE_OPENROAD_RUNTIME_LIB_DIR"] = str(args.runtime_lib_dir)
+    env["LIBRELANE_OPENROAD_PYTHONPATH"] = os.pathsep.join(
+        path for path in sys.path if path.endswith("site-packages")
+    )
+    print(f"[LibreLane] Running: {shlex.join(command)}", flush=True)
+    subprocess.run(command, cwd=design_dir, env=env, check=True)
+    check_required_cells(design_dir, args.run_tag, args.top, parse_required_cells(args.require_cell))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)

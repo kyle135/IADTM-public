@@ -5,7 +5,8 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := basic_synchronous_logic
 UNIT_NAME := ring_counter
 TOP_NAME := ring_counter
-ORFS_TOP := $(TOP_NAME)
+LIBRELANE_TOP := $(TOP_NAME)
+LIBRELANE_DIE_AREA := 0 0 100 100
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_synchronous_logic/ring_counter/inc/ring_counter_filelist.mk)
 TOPS := $(TOP_NAME)

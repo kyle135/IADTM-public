@@ -13,17 +13,17 @@
 ## Board Specifications
 
 | Parameter | Value |
-|-----------|-------|
+| --- | --- |
 | **Device** | Cyclone IV GX EP4CGX150DF27I7 (672-FBGA) |
-| **Logic Elements** | 149,760 (13% utilized: 23,277 LEs) |
-| **Registers** | 598,080 (4% utilized) |
-| **Embedded Multipliers** | 720 (2% utilized: 13 DSPs) |
+| **Logic Elements** | 149,760 (56% utilized: 83,311 LEs) |
+| **Registers** | 151,755 (19% utilized: 29,391 registers) |
+| **Embedded Multipliers** | 720 9-bit elements (11% utilized: 76 elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
-| **M9K RAM** | 5,570 KB (boot ROM: 16 KB @ 0x1FC0_0000) |
+| **Block Memory** | 6,635,520 bits (0 inferred in the current fit) |
 | **Package** | FBGA 672 |
 
-> **Stale-figures note:** the utilization above (and the Timing Closure section below) are
-> from an earlier fit and predate the 2nd SDRAM controller and `apb_sdcard`; re-fit to refresh.
+The figures above are from the 2026-08-05 full fit after the second SDRAM controller and
+`apb_sdcard` integration.
 
 ---
 
@@ -320,10 +320,10 @@ multiplier once the per-command CDC/APB overhead is amortized over 8 words inste
 **Timing Analysis (post-fit):**
 
 | Corner | Setup Slack | Hold Slack | TNS | Status |
-|--------|-------------|-----------|-----|--------|
-| **Slow 1200mV 100C** (worst) | +8.427 ns | ✓ | 0.000 | ✅ PASS |
-| Slow 1200mV -40C | +12.945 ns | ✓ | 0.000 | ✅ PASS |
-| Fast 1200mV -40C | +30.439 ns | ✓ | 0.000 | ✅ PASS |
+| --- | --- | --- | --- | --- |
+| **Slow 1200mV 100C** (worst setup) | +4.248 ns | +0.395 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +9.018 ns | +0.325 ns | 0.000 | PASS |
+| Fast 1200mV -40C | +17.845 ns | +0.166 ns | 0.000 | PASS |
 
 **All timing constraints met with positive margin at worst corner.**
 
@@ -358,12 +358,16 @@ make sta            # Static Timing Analysis (quartus_sta)
 # List available JTAG cables
 jtagconfig
 
-# Program via USB-Blaster (adjust cable name as needed)
-make program CABLE="USB-Blaster [3-4]"
-# OR
-quartus_pgm --cable="USB-Blaster [3-4]" --mode=JTAG \
-    --operation="p;syn/fpga_top.sof"
+# Auto-detect the current USB-Blaster path, validate the chain, and program
+make quartus_check_ep4cgx150
+make program
 ```
+
+**Hardware status (2026-08-05):** Quartus detects one EP4CGX150 at USB-Blaster
+`4-2.4` with IDCODE `0x028040DD` and a clean one-bit bypass chain. SOF transfer starts,
+but configuration fails with Quartus error 209014 because `CONF_DONE` remains low.
+Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state before repeating
+`make program`; JTAG transport itself is verified.
 
 ---
 
@@ -409,8 +413,8 @@ None currently open. Resolved and benign-by-design items (with rationale) are re
    - [ ] Burst SDRAM support — Gates 1–5 in the **SDRAM Burst Support** section above
 
 3. **Timing Optimization (optional):**
-   - [ ] Re-fit after the recent changes (2nd SDRAM, apb_sdcard) and refresh the STA table
    - [ ] Restore 25 MHz if the CP0 read path is pipelined in RTL
+  - [ ] Infer M9K RAMs for cache and ROM structures currently implemented in logic
 
 4. **Debug Features:**
    - [ ] JTAG UART (`altera_avalon_jtag_uart` / virtual-JTAG) — serial console over the USB-Blaster

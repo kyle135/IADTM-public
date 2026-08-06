@@ -63,12 +63,12 @@ graph TB
 | `fixed_point_shift_rotate` | `shift_rotate` | Pass-through | `D`, `S`, `TOP` |
 | `fixed_point_trigonometric` | `trigonometric` | Pass-through | `D`, `F`, arithmetic architecture selectors |
 
-## ORFS Synthesis Snapshot (fixed_point_alu, D=32)
+## Legacy Synthesis Snapshot (fixed_point_alu, D=32)
 
 Measured from the generated ALU netlist with:
 
 ```bash
-make orfs_synth ORFS_TOP=fixed_point_alu
+make librelane_synth LIBRELANE_TOP=fixed_point_alu
 /NAS/tools/openroad/tools/install/yosys/bin/yosys -p 'read_verilog fixed_point_alu_orfs_netlist.v; hierarchy -top fixed_point_alu; stat -liberty /NAS/tools/openroad/flow/platforms/sky130hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib'
 ```
 

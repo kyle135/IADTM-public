@@ -16,10 +16,9 @@ IP_NAME := cpu
 UNIT_NAME := mips32_1
 TOP_NAME := mips32_1
 # Heavy SV use (packages, typed/string params) — use the slang frontend
-# for ORFS Yosys synthesis instead of the native read_verilog -sv reader.
-ORFS_FRONTEND := slang
+# for LibreLane synthesisesis instead of the native read_verilog -sv reader.
 
-STA_CLOCK_PORT := i_clk
+LIBRELANE_CLOCK_PORT := i_clk
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
@@ -74,6 +73,10 @@ verilator_os_smoke:
 	fi
 	$(VERILATOR) --binary --sv --timing --top-module $(OS_SMOKE_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(OS_SMOKE_TB_NAME) -o V$(OS_SMOKE_TB_NAME) $(VERILOG_HDL_FILES) $(OS_SMOKE_TB_FILE)
 	./obj_dir_$(OS_SMOKE_TB_NAME)/V$(OS_SMOKE_TB_NAME) +HEX_FILE=$(OS_SMOKE_ROM)
+
+verilator_assert_smoke:
+	$(VERILATOR) --binary --sv --timing --top-module $(ASSERT_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(ASSERT_TB_NAME) -o V$(ASSERT_TB_NAME) $(VERILOG_HDL_FILES) $(ASSERT_TB_FILE)
+	./obj_dir_$(ASSERT_TB_NAME)/V$(ASSERT_TB_NAME) +SYNC_ONLY
 
 # Focused lint target for CPU RTL only; avoids unrelated HVL package parsing.
 verilator_core_lint:
@@ -153,4 +156,4 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex iverilog_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_all verilator_os_smoke verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex iverilog_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_all verilator_os_smoke verilator_assert_smoke verilator_core_lint synthesize_design

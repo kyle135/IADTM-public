@@ -235,7 +235,6 @@ divide/
 ├── inc/
 │   └── divide_filelist.mk           # Build configuration
 ├── Makefile                         # Simulation & synthesis targets
-├── synth_all_divides.sh             # Yosys synthesis script
 ├── synth_results/
 │   ├── divide_behavioral.log        # Synthesis log (behavioral ref)
 │   └── synth_summary.txt            # Human-readable results table

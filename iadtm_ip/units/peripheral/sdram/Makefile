@@ -11,12 +11,12 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 #------------------------------------------------------------------------------
 # Design variables
-# Reusable protocol core: UNIT_NAME (sdram) is the directory, TOP_NAME/ORFS_TOP
+# Reusable protocol core: UNIT_NAME (sdram) is the directory, TOP_NAME/LIBRELANE_TOP
 # is the synthesisable module (sdram_hy57v641620_controller).
 IP_NAME   := peripheral
 UNIT_NAME := sdram
 TOP_NAME  := sdram_hy57v641620_controller
-ORFS_TOP  := sdram_hy57v641620_controller
+LIBRELANE_TOP  := sdram_hy57v641620_controller
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
@@ -40,7 +40,7 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 # HY57V641620 SDR SDRAM controller core: real RTL plus a directed self-checking
 # testbench (hvl/sdram_hy57v641620_controller_tb.sv, with a functional SDRAM
 # model). `make iverilog_all` runs the TB; `make synthesize_design` /
-# `make orfs_synth` (inc/tools.mk) run synthesis. The core is also exercised
+# `make librelane_synth` (inc/tools.mk) run synthesis. The core is also exercised
 # through the apb_sdram wrapper.
 #------------------------------------------------------------------------------
 clean:
@@ -57,4 +57,4 @@ clean:
 
 iverilog_all: .iverilog.simulate.timestamp
 
-.PHONY: clean iverilog_all synthesize_design orfs_synth
+.PHONY: clean iverilog_all synthesize_design

@@ -1176,13 +1176,13 @@ in §9.2 are current from the checked-in synthesis and STA artifacts.
 
 ### 9.1 Flow
 
-This section records the ORFS-mapped sky130hd synthesis baseline for this
+This section records the legacy mapped sky130hd synthesis baseline for this
 core. The mapped results come from the current artifacts in this unit
 directory.
 
 | Path | Make target / script | Source flow | Stat block to read |
 |------|----------------------|-------------|--------------------|
-| ORFS | `make orfs_synth` | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib` | `mips32_1_orfs_synth.log` |
+| ORFS | `make librelane_synth` | yosys + `dfflibmap` + `abc -liberty …/sky130hd/lib/*tt_*.lib` | `mips32_1_orfs_synth.log` |
 
 Current measured mapped flow:
 

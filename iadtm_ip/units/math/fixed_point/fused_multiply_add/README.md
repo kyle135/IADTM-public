@@ -94,7 +94,7 @@ make iverilog_all
 ## 7. Synthesis Results (Yosys)
 
 The unit is synthesizable combinational RTL. Technology-specific area and timing results
-have not yet been recorded; run `make orfs_synth` to generate mapped results.
+have not yet been recorded; run `make librelane_synth` to generate mapped results.
 
 ---
 

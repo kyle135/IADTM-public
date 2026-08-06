@@ -14,7 +14,6 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME   := ahb
 UNIT_NAME := ahb_direct_mapped_cache
 TOP_NAME  := ahb_direct_mapped_cache
-ORFS_FRONTEND := slang
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

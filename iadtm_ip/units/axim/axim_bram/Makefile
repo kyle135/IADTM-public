@@ -25,11 +25,9 @@ SYN_SRC_SV_DEPS := $(abspath $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port
 # Memory window unit: peakrdl-regblock has nothing to generate, so drop it
 # from rdl-all (and don't invoke rdl-regblock directly).
 RDL_REGBLOCK_ENABLE := 0
-# Keep the SDPRAM as a $mem_v2 cell during ORFS synth instead of letting
+# Keep the SDPRAM as a $mem_v2 cell during legacy synthesis instead of letting
 # `synth -flatten` explode every bit into a discrete FF. Without this, the
 # §9.3 table reports ~131k flip-flops that are really the storage array.
-ORFS_PRESERVE_MEMORIES := 1
-ORFS_FRONTEND          := slang
 #----------------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)

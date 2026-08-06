@@ -152,6 +152,7 @@ module mips32_1_os_smoke_tb;
     mips32_1 #(.A(A), .D(D), .O(O)) u_dut (
         .i_clk(i_clk),
         .i_rstn(i_rstn),
+        .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL),
         .i_HWRITE(i_HWRITE),
         .i_HTRANS(i_HTRANS),

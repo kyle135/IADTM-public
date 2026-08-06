@@ -14,7 +14,6 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := axim
 UNIT_NAME := axim_uart
 TOP_NAME := axim_uart
-ORFS_FRONTEND          := slang
 
 #------------------------------------------------------------------------------
 # Include necessary files

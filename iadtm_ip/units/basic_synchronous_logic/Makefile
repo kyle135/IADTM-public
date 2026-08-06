@@ -20,10 +20,10 @@ IADTM_IP_DIRECTORY	    := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../..)
 IP_NAME                 := basic_synchronous_logic
 UNIT_NAME               := basic_synchronous_logic
 TOP_NAME                := basic_synchronous_logic
-# ORFS: synthesize `dff` as the representative sub-module (no BSL top-level
+# LibreLane: synthesize `dff` as the representative sub-module (no BSL top-level
 # wrapper exists). Also correct the HDL filelist variable name (the BSL filelist
 # exports basic_synchronous_logic_verilog_hdl_files, not BASICSYNCHRONOUSLOGIC_*).
-ORFS_TOP                := dff
+LIBRELANE_TOP                := dff
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk
 

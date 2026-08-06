@@ -6,7 +6,7 @@ IP_NAME                 := math
 UNIT_NAME               := fixed_point
 SUB_NAME                := cordic
 TOP_NAME                := cordic_rotation
-ORFS_TOP                := $(TOP_NAME)
+LIBRELANE_TOP                := $(TOP_NAME)
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/add/inc/add_filelist.mk)

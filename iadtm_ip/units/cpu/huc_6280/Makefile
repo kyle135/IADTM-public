@@ -7,17 +7,15 @@ IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
 IP_NAME       := cpu
 UNIT_NAME     := huc_6280
 TOP_NAME      := huc6280
-ORFS_TOP      := huc6280
-ORFS_FRONTEND := verilog
-ORFS_PLATFORM := osu018
-STA_CLOCK_PORT := i_clk
+LIBRELANE_TOP      := huc6280
+LIBRELANE_CLOCK_PORT := i_clk
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(MAKEFILE_DIRECTORY)/inc/huc_6280_filelist.mk)
 
 GATE10_LIBERTY ?= /usr/share/qflow/tech/osu018/osu018_stdcells.lib
-ORFS_LIBERTY   := $(GATE10_LIBERTY)
-STA_SDC        := $(abspath $(MAKEFILE_DIRECTORY)/inc/huc_6280_sta.sdc)
+GATE10_YOSYS   ?= $(shell which yosys 2>/dev/null)
+GATE10_OPENSTA ?= $(shell which sta 2>/dev/null)
 
 TOPS              := $(sort $(HUC_6280_TOPS))
 VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
@@ -122,13 +120,18 @@ gate10_lint:
 		--Wno-UNUSEDSIGNAL --top-module $(TOP_NAME) \
 		$(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)
 
-gate10_synth: orfs_synth
-	$(YOSYS) -q -p "read_verilog $(TOP_NAME)_orfs_netlist.v; \
-		write_verilog -noattr -simple-lhs $(TOP_NAME)_sta_netlist.v"
+gate10_synth:
+	$(GATE10_YOSYS) -q \
+		-p "read_verilog -sv $(VERILOG_HDL_FILES)" \
+		-p "hierarchy -check -top $(TOP_NAME)" \
+		-p "synth -top $(TOP_NAME) -flatten" \
+		-p "dfflibmap -liberty $(GATE10_LIBERTY)" \
+		-p "abc -liberty $(GATE10_LIBERTY)" \
+		-p "write_verilog -noattr -simple-lhs $(TOP_NAME)_sta_netlist.v"
 
 gate10_sta: gate10_synth
 	@set -o pipefail; \
-		GATE10_LIBERTY=$(GATE10_LIBERTY) $(OPENSTA) -exit inc/huc_6280_sta.tcl \
+		GATE10_LIBERTY=$(GATE10_LIBERTY) $(GATE10_OPENSTA) -exit inc/huc_6280_sta.tcl \
 		| tee $(TOP_NAME)_gate10_sta.log
 	@! grep -q '^Error:' $(TOP_NAME)_gate10_sta.log
 	@! grep -Eq 'worst slack[[:space:]]+-' $(TOP_NAME)_gate10_sta.log
@@ -166,9 +169,8 @@ gates: gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate1
 
 clean:
 	-rm -f *.vvp
-	-rm -f $(TOP_NAME)_orfs_netlist.v $(TOP_NAME)_orfs.json $(TOP_NAME)_orfs_synth.log
 	-rm -f $(TOP_NAME)_sta_netlist.v $(TOP_NAME)_gate10_sta.log
-	-rm -f $(TOP_NAME)_gate10_sta.tcl .history_sta .orfs.synth.timestamp
+	-rm -f $(TOP_NAME)_gate10_sta.tcl .history_sta
 
 .PHONY: help clean gates gate1 gate2 gate3 gate4 gate5 gate6 gate7 gate8 gate9 gate10 gate11 gate12 \
 	gate3_check gate3_smoke gate3_regression_compile gate3_regression \

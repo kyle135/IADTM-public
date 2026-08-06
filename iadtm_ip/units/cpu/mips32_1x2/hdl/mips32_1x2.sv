@@ -41,6 +41,7 @@ module mips32_1x2
     //-------------------------------//------------------------------------------------
     input  wire         cpu_clk,     // CPU complex clock (independent of DDR/PCIe)
     input  wire         cpu_rstn,    // Active-low asynchronous reset
+    input  wire [NUM_CORES-1:0] core_enable, // Per-core run enable; low holds that core in reset
     //-------------------------------//------------------------------------------------
     // Instruction-bus AHB master    // → upstream system arbiter → DDR
     //-------------------------------//------------------------------------------------
@@ -119,6 +120,10 @@ module mips32_1x2
     wire [D-1:0] w_darb_HWDATA;
     wire [D-1:0] w_darb_HRDATA;
     wire         w_darb_HREADY;
+    wire         w_ll_invalidate;
+
+    assign w_ll_invalidate = w_darb_HSEL && w_darb_HWRITE &&
+                             w_darb_HTRANS[1] && w_darb_HREADY;
 
     //-----------------------------------------------------------------------------------
     // I-cache bridge wires  (I-bus arbiter output → I-cache → i_* port)
@@ -177,7 +182,8 @@ module mips32_1x2
 				//--------------------------------------//-------------------------------
                 
                 .i_clk    ( cpu_clk                  ), // [  1] CPU clock
-                .i_rstn   ( cpu_rstn                 ), // [  1] Active-low reset
+                .i_rstn   ( cpu_rstn & core_enable[ci] ), // [  1] Global reset plus per-core release
+                .ll_invalidate ( w_ll_invalidate      ), // [  1] Any completed shared-path store
                 //-------------------------------// Instruction AHB port (→ I-bus arbiter)
                 .i_HSEL   ( w_ci_HSEL  [ci]          ),  // [  1]
                 .i_HWRITE ( w_ci_HWRITE[ci]          ),  // [  1]
@@ -212,28 +218,28 @@ module mips32_1x2
         .D  ( D )
     ) u_i_arb (
         //-------------------------------// Global
-        .clk      ( cpu_clk        ),   // [  1] CPU clock
-        .rstn     ( cpu_rstn       ),   // [  1] Active-low reset
+        .i_clk    ( cpu_clk        ),   // [  1] CPU clock
+        .i_rstn   ( cpu_rstn       ),   // [  1] Active-low reset
         //-------------------------------// Masters (4 core instruction ports)
-        .m_HSEL   ( w_ci_HSEL      ),   // [  4]
-        .m_HWRITE ( w_ci_HWRITE    ),   // [  4]
-        .m_HTRANS ( w_ci_HTRANS    ),   // [  8]
-        .m_HSIZE  ( w_ci_HSIZE     ),   // [ 12]
-        .m_HPROT  ( w_ci_HPROT     ),   // [ 16]
-        .m_HADDR  ( w_ci_HADDR     ),   // [4*A]
-        .m_HWDATA ( w_ci_HWDATA    ),   // [4*D]
-        .m_HRDATA ( w_ci_HRDATA    ),   // [4*D]
-        .m_HREADY ( w_ci_HREADY    ),   // [  4]
+        .i_m_HSEL   ( w_ci_HSEL      ),   // [  4]
+        .i_m_HWRITE ( w_ci_HWRITE    ),   // [  4]
+        .i_m_HTRANS ( w_ci_HTRANS    ),   // [  8]
+        .i_m_HSIZE  ( w_ci_HSIZE     ),   // [ 12]
+        .i_m_HPROT  ( w_ci_HPROT     ),   // [ 16]
+        .i_m_HADDR  ( w_ci_HADDR     ),   // [4*A]
+        .i_m_HWDATA ( w_ci_HWDATA    ),   // [4*D]
+        .o_m_HRDATA ( w_ci_HRDATA    ),   // [4*D]
+        .o_m_HREADY ( w_ci_HREADY    ),   // [  4]
         //-------------------------------// Slave (→ I-cache)
-        .s_HSEL   ( w_iarb_HSEL    ),   // [  1]
-        .s_HWRITE ( w_iarb_HWRITE  ),   // [  1]
-        .s_HTRANS ( w_iarb_HTRANS  ),   // [  2]
-        .s_HSIZE  ( w_iarb_HSIZE   ),   // [  3]
-        .s_HPROT  ( w_iarb_HPROT   ),   // [  4]
-        .s_HADDR  ( w_iarb_HADDR   ),   // [  A]
-        .s_HWDATA ( w_iarb_HWDATA  ),   // [  D]
-        .s_HRDATA ( w_iarb_HRDATA  ),   // [  D]
-        .s_HREADY ( w_iarb_HREADY  )    // [  1]
+        .o_s_HSEL   ( w_iarb_HSEL    ),   // [  1]
+        .o_s_HWRITE ( w_iarb_HWRITE  ),   // [  1]
+        .o_s_HTRANS ( w_iarb_HTRANS  ),   // [  2]
+        .o_s_HSIZE  ( w_iarb_HSIZE   ),   // [  3]
+        .o_s_HPROT  ( w_iarb_HPROT   ),   // [  4]
+        .o_s_HADDR  ( w_iarb_HADDR   ),   // [  A]
+        .o_s_HWDATA ( w_iarb_HWDATA  ),   // [  D]
+        .i_s_HRDATA ( w_iarb_HRDATA  ),   // [  D]
+        .i_s_HREADY ( w_iarb_HREADY  )    // [  1]
     );
 
     //-----------------------------------------------------------------------------------
@@ -245,28 +251,28 @@ module mips32_1x2
         .D  ( D )
     ) u_d_arb (
         //-------------------------------// Global
-        .clk      ( cpu_clk        ),   // [  1] CPU clock
-        .rstn     ( cpu_rstn       ),   // [  1] Active-low reset
+        .i_clk    ( cpu_clk        ),   // [  1] CPU clock
+        .i_rstn   ( cpu_rstn       ),   // [  1] Active-low reset
         //-------------------------------// Masters (4 core data ports)
-        .m_HSEL   ( w_cd_HSEL      ),   // [  4]
-        .m_HWRITE ( w_cd_HWRITE    ),   // [  4]
-        .m_HTRANS ( w_cd_HTRANS    ),   // [  8]
-        .m_HSIZE  ( w_cd_HSIZE     ),   // [ 12]
-        .m_HPROT  ( w_cd_HPROT     ),   // [ 16]
-        .m_HADDR  ( w_cd_HADDR     ),   // [4*A]
-        .m_HWDATA ( w_cd_HWDATA    ),   // [4*D]
-        .m_HRDATA ( w_cd_HRDATA    ),   // [4*D]
-        .m_HREADY ( w_cd_HREADY    ),   // [  4]
+        .i_m_HSEL   ( w_cd_HSEL      ),   // [  4]
+        .i_m_HWRITE ( w_cd_HWRITE    ),   // [  4]
+        .i_m_HTRANS ( w_cd_HTRANS    ),   // [  8]
+        .i_m_HSIZE  ( w_cd_HSIZE     ),   // [ 12]
+        .i_m_HPROT  ( w_cd_HPROT     ),   // [ 16]
+        .i_m_HADDR  ( w_cd_HADDR     ),   // [4*A]
+        .i_m_HWDATA ( w_cd_HWDATA    ),   // [4*D]
+        .o_m_HRDATA ( w_cd_HRDATA    ),   // [4*D]
+        .o_m_HREADY ( w_cd_HREADY    ),   // [  4]
         //-------------------------------// Slave (to AHB decoder)
-        .s_HSEL   ( w_darb_HSEL    ),   // [  1]
-        .s_HWRITE ( w_darb_HWRITE  ),   // [  1]
-        .s_HTRANS ( w_darb_HTRANS  ),   // [  2]
-        .s_HSIZE  ( w_darb_HSIZE   ),   // [  3]
-        .s_HPROT  ( w_darb_HPROT   ),   // [  4]
-        .s_HADDR  ( w_darb_HADDR   ),   // [  A]
-        .s_HWDATA ( w_darb_HWDATA  ),   // [  D]
-        .s_HRDATA ( w_darb_HRDATA  ),   // [  D]
-        .s_HREADY ( w_darb_HREADY  )    // [  1]
+        .o_s_HSEL   ( w_darb_HSEL    ),   // [  1]
+        .o_s_HWRITE ( w_darb_HWRITE  ),   // [  1]
+        .o_s_HTRANS ( w_darb_HTRANS  ),   // [  2]
+        .o_s_HSIZE  ( w_darb_HSIZE   ),   // [  3]
+        .o_s_HPROT  ( w_darb_HPROT   ),   // [  4]
+        .o_s_HADDR  ( w_darb_HADDR   ),   // [  A]
+        .o_s_HWDATA ( w_darb_HWDATA  ),   // [  D]
+        .i_s_HRDATA ( w_darb_HRDATA  ),   // [  D]
+        .i_s_HREADY ( w_darb_HREADY  )    // [  1]
     );
 
     //-----------------------------------------------------------------------------------
@@ -330,11 +336,11 @@ module mips32_1x2
         .A  ( A ),
         .D  ( D )
     ) u_i_cache (
-        .clk      ( cpu_clk        ),   // [  1]
-        .rstn     ( cpu_rstn       ),   // [  1]
+        .i_clk    ( cpu_clk        ),   // [  1]
+        .i_rstn   ( cpu_rstn       ),   // [  1]
         //-------------------------------// Slave (from I-bus arbiter)
-        .s_HSEL   ( w_iarb_HSEL   ),   // [  1]
-        .s_HTRANS ( w_iarb_HTRANS ),   // [  2]
+        .i_s_HSEL   ( w_iarb_HSEL   ),   // [  1]
+        .i_s_HTRANS ( w_iarb_HTRANS ),   // [  2]
         .s_HWRITE ( w_iarb_HWRITE ),   // [  1]
         .s_HSIZE  ( w_iarb_HSIZE  ),   // [  3]
         .s_HADDR  ( w_iarb_HADDR  ),   // [  A]
@@ -363,11 +369,11 @@ module mips32_1x2
         .A  ( A ),
         .D  ( D )
     ) u_d_cache (
-        .clk      ( cpu_clk        ),   // [  1]
-        .rstn     ( cpu_rstn       ),   // [  1]
+        .i_clk    ( cpu_clk        ),   // [  1]
+        .i_rstn   ( cpu_rstn       ),   // [  1]
         //-------------------------------// Slave (from AHB decoder DDR slave)
-        .s_HSEL   ( w_ddec_HSEL   ),   // [  1]
-        .s_HTRANS ( w_ddec_HTRANS ),   // [  2]
+        .i_s_HSEL   ( w_ddec_HSEL   ),   // [  1]
+        .i_s_HTRANS ( w_ddec_HTRANS ),   // [  2]
         .s_HWRITE ( w_ddec_HWRITE ),   // [  1]
         .s_HSIZE  ( w_ddec_HSIZE  ),   // [  3]
         .s_HADDR  ( w_ddec_HADDR  ),   // [  A]
@@ -394,7 +400,7 @@ module mips32_1x2
     boot_rom_ahb #(
         .A        ( A              ),
         .D        ( D              ),
-        .HEX_FILE ( "boot_rom.hex" )
+        .HEX_FILE ( "hdl/boot_rom.hex" )
     ) u_boot_rom (
         .clk    ( cpu_clk       ),
         .rstn   ( cpu_rstn      ),

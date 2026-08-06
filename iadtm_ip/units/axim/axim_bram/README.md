@@ -346,7 +346,7 @@ regression baseline. Not a sign-off resource estimate.
 
 ### 9.1 Flow
 
-This section records the ORFS-mapped sky130hd synthesis baseline for this
+This section records the legacy mapped sky130hd synthesis baseline for this
 unit. This unit sets
 `ORFS_PRESERVE_MEMORIES := 1` so the SDPRAM stays as `$mem_v2` cells in
 §9.2 rather than exploding into 131,072 discrete flops.
@@ -358,7 +358,7 @@ then driven through Yosys with the script in
 [`syn/synth.ys`](syn/synth.ys). Reproduce locally:
 
 ```bash
-source /NAS/tools/openroad/env.sh && make orfs_synth
+source /NAS/tools/openroad/env.sh && make librelane_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → axim_bram_orfs_synth.log
 ```
@@ -369,7 +369,7 @@ Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
 `tt_025C_1v80` corner.
 Default parameters: `A=32`, `D=32`, `DEPTH=4096`.
 
-### 9.2 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 Legacy Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 (post-`abc -liberty`). Because the unit sets
@@ -382,7 +382,7 @@ real flow would replace them with OpenRAM-generated SRAM macros.
 
 Numbers come from the final `=== axim_bram ===` stat block of
 [`axim_bram_orfs_synth.log`](axim_bram_orfs_synth.log); RAM-block
-parameters come from `axim_bram_orfs.json`. Refresh with `make orfs_synth`
+parameters come from `axim_bram_orfs.json`. Refresh with `make librelane_synth`
 after any HDL change.
 
 | Metric                                                  | Value |

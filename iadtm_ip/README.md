@@ -39,15 +39,15 @@ This repository contains reusable RTL and verification components for the IADTM 
 ### AXI / AXI-Stream
 - ✅ axim
   - ✅ [axim_axis_dma](units/axim/axim_axis_dma/README.md)
-    - ✅ [axim_bram](units/axim/axim_bram/README.md)
-    - ✅ [axim_fifo](units/axim/axim_fifo/README.md)
-    - ✅ [axim_gpio](units/axim/axim_gpio/README.md)
-    - ✅ [axim_i2c](units/axim/axim_i2c/README.md)
-    - ✅ [axim_spi](units/axim/axim_spi/README.md)
-    - ✅ [axim_sram](units/axim/axim_sram/README.md)
-    - ✅ [axim_uart](units/axim/axim_uart/README.md)
-    - ✅ [axim_vga](units/axim/axim_vga/README.md)
-    - 🔧 [axim_master_bfm](units/axim/axim_master_bfm/README.md)
+  - ✅ [axim_bram](units/axim/axim_bram/README.md)
+  - ✅ [axim_fifo](units/axim/axim_fifo/README.md)
+  - ✅ [axim_gpio](units/axim/axim_gpio/README.md)
+  - ✅ [axim_i2c](units/axim/axim_i2c/README.md)
+  - ✅ [axim_spi](units/axim/axim_spi/README.md)
+  - ✅ [axim_sram](units/axim/axim_sram/README.md)
+  - ✅ [axim_uart](units/axim/axim_uart/README.md)
+  - ✅ [axim_vga](units/axim/axim_vga/README.md)
+  - ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 - ✅ axis
   - ✅ [axis_buffer](units/axis/axis_buffer/README.md)
   - ✅ [axis_to_axim_dma](units/axis/axis_to_axim_dma/README.md)
@@ -91,8 +91,8 @@ This repository contains reusable RTL and verification components for the IADTM 
     - ✅ [memory_management_unit](units/cpu/mips32_1/memory_management_unit/README.md)
     - ✅ [program_counter](units/cpu/mips32_1/program_counter/README.md)
     - ✅ [registers](units/cpu/mips32_1/registers/README.md)
-    - ✅ [sw](units/cpu/mos_6502/sw/README.md)
-  - ❌ [mips32_1x1](units/cpu/mips32_1x1/README.md)
+    - ✅ [sw](units/cpu/mips32_1/sw/README.md)
+  - 🔧 [mips32_1x1](units/cpu/mips32_1x1/README.md)
   - 🚧 [mips32_1x2](units/cpu/mips32_1x2/README.md)
   - 🚧 [mips32_1x4](units/cpu/mips32_1x4/README.md)
   - ✅ [mos_6502](units/cpu/mos_6502/README.md)
@@ -112,7 +112,7 @@ This repository contains reusable RTL and verification components for the IADTM 
   - ✅ [seven_segment](units/display/seven_segment/README.md)
   - ✅ [vga](units/display/vga/README.md)
   - ✅ [hdmi](units/display/hdmi/README.md)
-    - 🚧 [display_port](units/display/display_port/README.md)
+  - ❌ [display_port](units/display/display_port/README.md)
 - ✅ dsp
   - ✅ [dds](units/dsp/dds/README.md)
   - ✅ [phase_generator](units/dsp/phase_generator/README.md)
@@ -128,7 +128,7 @@ This repository contains reusable RTL and verification components for the IADTM 
 - ❌ graphics
   - ❌ [sprite_engine](units/graphics/sprite_engine/README.md)
 - ✅ math
-  - ✅ [fixed_point](units/math/fixed_point/README.md)
+  - ✅ [fixed_point](units/math/fixed_point/readme.md)
     - ✅ [add](units/math/fixed_point/add/readme.md)
     - ✅ [compare](units/math/fixed_point/compare/readme.md)
     - ✅ [cordic](units/math/fixed_point/cordic/README.md)

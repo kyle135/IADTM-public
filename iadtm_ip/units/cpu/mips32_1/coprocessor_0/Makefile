@@ -49,6 +49,7 @@ clean:
 # Simulate
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
+verilator_interrupt_all: ; $(VERILATOR) --binary --timing --top-module coprocessor_0_interrupt_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM hdl/coprocessor_0_hdl_pkg.sv hdl/coprocessor_0.sv hvl/coprocessor_0_interrupt_tb.sv -Mdir obj_dir_interrupt && ./obj_dir_interrupt/Vcoprocessor_0_interrupt_tb
 
 # Synthesize
-.PHONY: clean xilinx_all synthesize_design
+.PHONY: clean xilinx_all verilator_interrupt_all synthesize_design

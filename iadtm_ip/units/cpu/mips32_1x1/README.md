@@ -43,7 +43,7 @@ and is marked **Complete**.
 - Gate 1 — single-core aggregation (one `mips32_1` core with the passthrough I-cache AHB bridge). **Complete.**
 - Gate 2 — per-core subsystems inherited from `mips32_1` (CP0 / CP1 / MMU; core-level UVM). **Complete.**
 - Gate 3 — boot from `0x1FC0_0000` against the shared boot ROM. **Complete** (structural).
-- Gate 4 — verification baseline (a wrapper-level directed/UVM run distinct from the core's). **Pending**.
+- Gate 4 — verification baseline (reset, fetch, and four-cycle AHB wait-state smoke). **Complete** (`make verilator_all`, 2026-08-05).
 - Gate 5 — synthesis + place-and-route closure on EP4CGX150. **Pending**.
 - Gate 6 — FPGA bring-up on EP4CGX150. **Pending**.
 
@@ -53,10 +53,10 @@ and is marked **Complete**.
 - Gate 1 — single-core aggregation. **Complete.**
 - Gate 2 — inherited per-core CP0/CP1/MMU subsystems. **Complete.**
 - Gate 3 — boot-ROM reset vector (structural). **Complete.**
+- Gate 4 — wrapper-level Verilator integration smoke. **Complete.**
 
 ### Roadmap Ladder
 
-- Gate 4 — wrapper-level verification baseline.
 - Gate 5 — synthesis + P&R closure.
 - Gate 6 — EP4CGX150 FPGA bring-up.
 

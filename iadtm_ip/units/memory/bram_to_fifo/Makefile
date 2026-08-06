@@ -15,9 +15,7 @@ IP_NAME                 := memory
 UNIT_NAME               := bram_to_fifo
 TOP_NAME                := bram_to_fifo
 # Memory unit: keep the inferred storage as $mem_v2 in §9.3 instead of
-# letting ORFS expand every bit to a discrete flop.
-ORFS_PRESERVE_MEMORIES  := 1
-ORFS_FRONTEND           := slang
+# expanding every bit to a discrete flop.
 # Include shared tool definitions and flows
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 # Include HDL + HVL file lists from this unit

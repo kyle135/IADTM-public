@@ -54,9 +54,14 @@ module mips32_1x1 #(
 );
 
     // Instantiate single MIPS32 core
-    mips32_1 u_cpu (
-        .clk        ( clk         ),
-        .rstn       ( rstn        ),
+    mips32_1 #(
+        .A          ( ADDR_BITS   ),
+        .D          ( DATA_BITS   ),
+        .CORE_ID    ( 0           )
+    ) u_cpu (
+        .i_clk      ( clk         ),
+        .i_rstn     ( rstn        ),
+        .ll_invalidate ( 1'b0     ),
         
         // Instruction bus
         .i_HSEL     ( i_HSEL      ),
@@ -68,7 +73,6 @@ module mips32_1x1 #(
         .i_HWDATA   ( i_HWDATA    ),
         .i_HRDATA   ( i_HRDATA    ),
         .i_HREADY   ( i_HREADY    ),
-        .i_HRESP    ( i_HRESP     ),
         
         // Data bus
         .d_HSEL     ( d_HSEL      ),
@@ -80,7 +84,7 @@ module mips32_1x1 #(
         .d_HWDATA   ( d_HWDATA    ),
         .d_HRDATA   ( d_HRDATA    ),
         .d_HREADY   ( d_HREADY    ),
-        .d_HRESP    ( d_HRESP     )
+        .hw_irq     ( 6'b0        )
     );
 
 endmodule : mips32_1x1

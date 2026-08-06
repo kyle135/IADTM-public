@@ -7,7 +7,8 @@ UNIT_NAME  := toggle_dff
 # TB module is toggle_dff_tb in hvl/toggle_dff_tb.sv; DUT is toggle_flip_flop
 # (a wrapper around the behavioural variant).
 TOP_NAME   := toggle_dff
-ORFS_TOP   := toggle_flip_flop
+LIBRELANE_TOP   := toggle_flip_flop
+LIBRELANE_DIE_AREA := 0 0 100 100
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/toggle_dff_filelist.mk)
 TOPS              := $(TOP_NAME)

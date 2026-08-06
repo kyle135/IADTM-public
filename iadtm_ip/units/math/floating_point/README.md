@@ -232,7 +232,7 @@ make questa_all
 
 ---
 
-## ORFS Synthesis / STA Snapshot
+## Legacy Synthesis / STA Snapshot
 
 The following numbers were captured from the current ORFS-generated netlist and
 the corresponding `make sta_openroad` timing run against the `sky130hd`

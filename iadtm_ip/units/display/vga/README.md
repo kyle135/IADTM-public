@@ -220,7 +220,7 @@ A PLL wrapper for each board target is to be instantiated at the top level, not 
 
 **Technology:** `sky130_fd_sc_hd` (StandardCell Library, High Density)  
 **Corner:** Typical (`tt_025C_1v80`)  
-**Tool:** OpenROAD-flow-scripts (ORFS) with Yosys 0.64 + ABC
+**Tool:** legacy ASIC flow with Yosys 0.64 + ABC
 
 ### Synthesis Utilization (Post-ABC)
 

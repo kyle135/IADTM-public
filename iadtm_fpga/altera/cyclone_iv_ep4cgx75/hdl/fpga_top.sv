@@ -765,6 +765,7 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         .cpu_clk      ( w_cpu_clk           ), // [I][ 1] CPU clock (DDR half-rate clock)
         .cpu_rstn     ( w_cpu_rstn          ), // [I][ 1] Active-low reset
+        .core_enable  ( 2'b11               ), // [I][ 2] Start both cores
         //----------------------------------------------//-------------------------------
         // Instruction-Bus AHB Master (→ stub)          // Direction, Size and Description
         //----------------------------------------------//-------------------------------

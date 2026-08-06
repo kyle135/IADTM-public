@@ -885,6 +885,7 @@ module fpga_top
         //----------------------------------------------//-------------------------------
         .cpu_clk    ( cpu_clk           ), // [I][ 1] CPU clock (mig_ui_clk)
         .cpu_rstn   ( cpu_rstn          ), // [I][ 1] Active-low reset
+        .core_enable( 2'b11             ), // [I][ 2] Start both cores
         //----------------------------------------------//-------------------------------
         // Instruction-Bus AHB Master (→ stub)          // Direction, Size and Description
         //----------------------------------------------//-------------------------------

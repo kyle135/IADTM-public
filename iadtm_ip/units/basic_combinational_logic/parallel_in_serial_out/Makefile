@@ -5,7 +5,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := basic_combinational_logic
 UNIT_NAME := parallel_in_serial_out
 TOP_NAME := parallel_in_serial_out
-ORFS_TOP := $(TOP_NAME)
+LIBRELANE_TOP := $(TOP_NAME)
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/parallel_in_serial_out/inc/parallel_in_serial_out_filelist.mk)
 TOPS := $(TOP_NAME)

@@ -51,6 +51,7 @@ module data_memory_tb;
         // Global Signals
         .i_clk              ( intf.i_clk              ),
         .i_rstn             ( intf.i_rstn             ),
+        .ll_invalidate      ( 1'b0                    ),
         // CPU Pipeline Interface
         .memory_op_code     ( intf.memory_op_code     ),
         .memory_address    ( intf.memory_address    ),

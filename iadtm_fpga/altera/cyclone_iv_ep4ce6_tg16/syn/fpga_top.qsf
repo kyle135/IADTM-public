@@ -10,6 +10,10 @@ set_global_assignment -name SDC_FILE fpga_top.sdc
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 2
 
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_system.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_controller_port.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_vdc.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_vce.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_board_io.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_fpga_top.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_inst.sv

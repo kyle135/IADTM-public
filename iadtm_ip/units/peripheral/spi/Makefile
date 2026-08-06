@@ -11,12 +11,12 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 #------------------------------------------------------------------------------
 # Design variables
-# Reusable protocol core: UNIT_NAME (spi) is the directory, TOP_NAME/ORFS_TOP
+# Reusable protocol core: UNIT_NAME (spi) is the directory, TOP_NAME/LIBRELANE_TOP
 # is the synthesisable module (spi_master).
 IP_NAME   := peripheral
 UNIT_NAME := spi
 TOP_NAME  := spi_master
-ORFS_TOP  := spi_master
+LIBRELANE_TOP  := spi_master
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
@@ -39,7 +39,7 @@ VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
 #
 # Protocol core: real RTL plus a directed self-checking testbench
 # (hvl/spi_master_tb.sv). `make iverilog_all` runs the TB; `make synthesize_design`
-# / `make orfs_synth` (inc/tools.mk) run synthesis. The core is also exercised
+# / `make librelane_synth` (inc/tools.mk) run synthesis. The core is also exercised
 # through the apb_spi / axim_spi wrappers.
 #------------------------------------------------------------------------------
 clean:
@@ -56,4 +56,4 @@ clean:
 
 iverilog_all: .iverilog.simulate.timestamp
 
-.PHONY: clean iverilog_all synthesize_design orfs_synth
+.PHONY: clean iverilog_all synthesize_design

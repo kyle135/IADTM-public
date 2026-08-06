@@ -31,9 +31,7 @@ absorbed by stalling the BRAM read pipeline without dropping data.
    - 7.1 [Files](#71-files)
    - 7.2 [Test Cases](#72-test-cases)
    - 7.3 [How to Run](#73-how-to-run)
-9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
-   - 9.1 [Flow](#91-flow)
-   - 9.2 [ORFS-Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
+9. [Synthesis Flow](#9-synthesis-flow)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -289,53 +287,22 @@ make questa_all        # vlib + vlog + vsim
 
 ---
 
-## 9. Synthesis Results (Yosys)
+## 9. Synthesis Flow
 
 `bram_to_fifo` is an FSM bridge, not a memory unit — both the BRAM and
-the FIFO are external. So the synth result is pure register-and-glue
-logic with **zero** inferred memories. Both flows ran with
-`ORFS_PRESERVE_MEMORIES := 1` for consistency with the other
-`units/memory` Makefiles; that flag is a no-op here since there is no
-internal storage to preserve.
+the FIFO are external. Synthesis therefore produces register-and-glue
+logic with no inferred or instantiated memory macros.
 
-### 9.1 Flow
-
-This section records the ORFS-mapped sky130hd synthesis baseline for this
-unit. Reproduce locally:
+Run the current LibreLane flow from the unit directory:
 
 ```bash
-source /NAS/tools/openroad/env.sh && make orfs_synth
-                      # ORFS: yosys + abc -liberty (sky130hd),
-                      # log → bram_to_fifo_orfs_synth.log
+cd iadtm_ip/units/memory/bram_to_fifo
+make librelane_synth   # Synthesize and emit the final gate-level netlist
+make librelane         # Run synthesis, placement, routing, and GDS stream-out
 ```
 
-Whole-tree ORFS sweep: `make -C iadtm_ip orfs-survey` → `orfs_survey.csv`.
-
-Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
-`tt_025C_1v80` corner.
-Default parameters: `D=32`, `A=32`, `B=4`, `N=4096`.
-
-### 9.2 ORFS-Mapped Synthesis (sky130hd)
-
-Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
-(post-`abc -liberty`). Numbers come from the final
-`=== bram_to_fifo ===` stat block of
-[`bram_to_fifo_orfs_synth.log`](bram_to_fifo_orfs_synth.log).
-
-| Metric                                                  | Value |
-|---------------------------------------------------------|-------|
-| Platform                                                | `sky130hd` |
-| Liberty corner                                          | `tt_025C_1v80` |
-| Total cells                                             | 212 |
-| Chip area (µm²)                                         | 1,879.30 |
-| Sequential area (µm² / %)                               | 875.84 (46.60%) |
-| `sky130_fd_sc_hd__dfrtp_1` (posedge, async reset-low)   | 35 |
-| **Total FFs**                                           | **35** |
-
-The **35** FFs are the FSM, address counter, pipeline-valid bit, and the data
-staging register. ORFS collapses mux-heavy control logic into denser
-combinational chains, which is why the total cell count is modest. Refresh the
-table with `make orfs_synth` after any HDL change.
+LibreLane writes run data beneath `runs/bram_to_fifo_native/`. Final
+deliverables are saved under that run's `final/` directory.
 
 ---
 
@@ -361,4 +328,5 @@ No known functional issues. Optional enhancements parked for later:
 | Date       | Author         | Summary | Resolved Issues |
 |------------|----------------|---------|-----------------|
 | 2026-02-25 | GitHub Copilot | Initial cleanup pass on a draft FSM bridge: 6 bugs cleared. | • Wrong data source on the FIFO write port<br>• Incorrect pipeline latency<br>• Backpressure data loss on `fifo_full`<br>• Latch inferred in the state register<br>• Undriven `bram_wdata` port<br>• Width mismatch on the address counter |
-| 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.2 with the ORFS-mapped 35-FF / 212-cell results and confirmed both flows agree (no internal `$mem_v2`). | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
+| 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form and synthesis behavior documented. | • Non-conforming doc layout<br>• Missing synthesis documentation |
+| 2026-08-05 | GitHub Copilot | Synthesis documentation updated to describe the current LibreLane flow and outputs. | • Obsolete synthesis-flow instructions |

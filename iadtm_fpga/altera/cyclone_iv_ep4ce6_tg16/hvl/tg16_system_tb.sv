@@ -26,6 +26,10 @@ module tg16_system_tb;
     ) dut (
         .i_clk(clk),
         .i_rstn(rstn),
+        .i_ready(1'b1),
+        .i_irq1_n(1'b1),
+        .i_irq2_n(1'b1),
+        .i_nmi_n(1'b1),
         .i_controller(8'h3C),
         .o_gpio(gpio),
         .o_physical_address(physical_address),
@@ -87,7 +91,7 @@ module tg16_system_tb;
         repeat (4) @(posedge clk);
         rstn = 1'b1;
 
-           for (cycle_count = 0; cycle_count < 800 && !test_passed;
+           for (cycle_count = 0; cycle_count < 10000 && !test_passed;
                cycle_count = cycle_count + 1) begin
             @(posedge clk);
             if (sync && reset_vector_low_seen && reset_vector_high_seen)

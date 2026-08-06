@@ -1,7 +1,7 @@
 //---------------------------------------------------------------------------------------
-//  AHB 4-to-1 Arbiter (Simple Priority Encoder)
+//  AHB 4-to-1 Arbiter
 //  Purpose: Arbitrate between 4 AHB masters for shared slave access
-//           Priority: Master 0 > Master 1 > Master 2 > Master 3
+//           using held round-robin grants.
 //---------------------------------------------------------------------------------------
 
 `timescale 1 ps / 1 ps
@@ -16,12 +16,12 @@ module ahb_4_to_1_arbiter #(
 
     // Slave (shared resource)
     output wire                 s_HSEL,
-    output wire [ADDR_BITS-1:0] s_HADDR,
-    output wire                 s_HWRITE,
-    output wire [2:0]           s_HSIZE,
-    output wire [1:0]           s_HTRANS,
-    output wire [3:0]           s_HPROT,
-    output wire [DATA_BITS-1:0] s_HWDATA,
+    output logic [ADDR_BITS-1:0] s_HADDR,
+    output logic                 s_HWRITE,
+    output logic [2:0]           s_HSIZE,
+    output logic [1:0]           s_HTRANS,
+    output logic [3:0]           s_HPROT,
+    output logic [DATA_BITS-1:0] s_HWDATA,
     input  wire [DATA_BITS-1:0] s_HRDATA,
     input  wire                 s_HREADY,
 
@@ -32,8 +32,8 @@ module ahb_4_to_1_arbiter #(
     input  wire [1:0]           m0_HTRANS,
     input  wire [3:0]           m0_HPROT,
     input  wire [DATA_BITS-1:0] m0_HWDATA,
-    output wire [DATA_BITS-1:0] m0_HRDATA,
-    output wire                 m0_HREADY,
+    output logic [DATA_BITS-1:0] m0_HRDATA,
+    output logic                 m0_HREADY,
 
     // Master 1
     input  wire [ADDR_BITS-1:0] m1_HADDR,
@@ -42,8 +42,8 @@ module ahb_4_to_1_arbiter #(
     input  wire [1:0]           m1_HTRANS,
     input  wire [3:0]           m1_HPROT,
     input  wire [DATA_BITS-1:0] m1_HWDATA,
-    output wire [DATA_BITS-1:0] m1_HRDATA,
-    output wire                 m1_HREADY,
+    output logic [DATA_BITS-1:0] m1_HRDATA,
+    output logic                 m1_HREADY,
 
     // Master 2
     input  wire [ADDR_BITS-1:0] m2_HADDR,
@@ -52,8 +52,8 @@ module ahb_4_to_1_arbiter #(
     input  wire [1:0]           m2_HTRANS,
     input  wire [3:0]           m2_HPROT,
     input  wire [DATA_BITS-1:0] m2_HWDATA,
-    output wire [DATA_BITS-1:0] m2_HRDATA,
-    output wire                 m2_HREADY,
+    output logic [DATA_BITS-1:0] m2_HRDATA,
+    output logic                 m2_HREADY,
 
     // Master 3
     input  wire [ADDR_BITS-1:0] m3_HADDR,
@@ -62,29 +62,60 @@ module ahb_4_to_1_arbiter #(
     input  wire [1:0]           m3_HTRANS,
     input  wire [3:0]           m3_HPROT,
     input  wire [DATA_BITS-1:0] m3_HWDATA,
-    output wire [DATA_BITS-1:0] m3_HRDATA,
-    output wire                 m3_HREADY
+    output logic [DATA_BITS-1:0] m3_HRDATA,
+    output logic                 m3_HREADY
 );
 
     //-----------------------------------------------------------------------------------
     // Request and grant signals
     //-----------------------------------------------------------------------------------
     wire [3:0] request;  // m0_HTRANS[1] indicates valid request
-    wire [1:0] grant;    // 2-bit grant signal (00=m0, 01=m1, 10=m2, 11=m3)
+    logic [1:0] grant;
+    logic [1:0] last_grant;
+    logic       active;
 
     assign request[0] = m0_HTRANS[1];
     assign request[1] = m1_HTRANS[1];
     assign request[2] = m2_HTRANS[1];
     assign request[3] = m3_HTRANS[1];
 
-    //-----------------------------------------------------------------------------------
-    // Priority Encoder (highest priority first)
-    //-----------------------------------------------------------------------------------
-    always_comb begin
-        if      (request[0]) grant = 2'd0;  // m0 highest priority
-        else if (request[1]) grant = 2'd1;  // m1 second
-        else if (request[2]) grant = 2'd2;  // m2 third
-        else                 grant = 2'd3;  // m3 lowest
+    function automatic logic [1:0] next_grant(
+        input logic [3:0] req,
+        input logic [1:0] last
+    );
+        logic [1:0] candidate;
+        logic found;
+        integer offset;
+    begin
+        next_grant = last;
+        found = 1'b0;
+        for (offset = 1; offset <= 4; offset++) begin
+            candidate = last + offset[1:0];
+            if (!found && req[candidate]) begin
+                next_grant = candidate;
+                found = 1'b1;
+            end
+        end
+    end
+    endfunction
+
+    always_ff @(posedge clk or negedge rstn) begin
+        if (!rstn) begin
+            grant      <= 2'd0;
+            last_grant <= 2'd3;
+            active     <= 1'b0;
+        end else if (!active || s_HREADY) begin
+            if (|request) begin
+                if (active)
+                    last_grant <= grant;
+                grant  <= next_grant(request, active ? grant : last_grant);
+                active <= 1'b1;
+            end else begin
+                if (active)
+                    last_grant <= grant;
+                active <= 1'b0;
+            end
+        end
     end
 
     //-----------------------------------------------------------------------------------
@@ -128,40 +159,35 @@ module ahb_4_to_1_arbiter #(
     end
 
     // Slave select: assert when any master requests access
-    assign s_HSEL = |request;
+    assign s_HSEL = active && request[grant];
 
     //-----------------------------------------------------------------------------------
     // Read Data and Ready Multiplexer (Master side)
     //-----------------------------------------------------------------------------------
     always_comb begin
-        // Default: all masters see HREADY=0 (stalled)
-        m0_HREADY = 1'b0;
-        m1_HREADY = 1'b0;
-        m2_HREADY = 1'b0;
-        m3_HREADY = 1'b0;
-        
-        m0_HRDATA = {DATA_BITS{1'bx}};
-        m1_HRDATA = {DATA_BITS{1'bx}};
-        m2_HRDATA = {DATA_BITS{1'bx}};
-        m3_HRDATA = {DATA_BITS{1'bx}};
+        m0_HREADY = !request[0];
+        m1_HREADY = !request[1];
+        m2_HREADY = !request[2];
+        m3_HREADY = !request[3];
+
+        m0_HRDATA = s_HRDATA;
+        m1_HRDATA = s_HRDATA;
+        m2_HRDATA = s_HRDATA;
+        m3_HRDATA = s_HRDATA;
 
         // Only the granted master gets ready and data
-        case (grant)
+        if (active) case (grant)
             2'd0: begin
                 m0_HREADY = s_HREADY;
-                m0_HRDATA = s_HRDATA;
             end
             2'd1: begin
                 m1_HREADY = s_HREADY;
-                m1_HRDATA = s_HRDATA;
             end
             2'd2: begin
                 m2_HREADY = s_HREADY;
-                m2_HRDATA = s_HRDATA;
             end
             default: begin  // 2'd3
                 m3_HREADY = s_HREADY;
-                m3_HRDATA = s_HRDATA;
             end
         endcase
     end

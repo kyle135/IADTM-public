@@ -88,7 +88,7 @@ graph TB
 2. **Mutual exclusivity** — Verifies exactly one of the three flags is asserted per stimulus.
 3. **Functional coverage** — Cross-coverage of `signed_unsigned` mode × comparison result, plus boundary bins for operand values.
 
-## OpenROAD / Yosys Synthesis Results
+## Historical Yosys Synthesis Results
 
 All modules synthesised with **Yosys 0.64** targeting the **Nangate45 45 nm**
 open-source standard-cell library (`NangateOpenCellLibrary_typical.lib`).
@@ -96,7 +96,8 @@ Technology mapping performed by ABC (`strash → dc2 → map → topo → stime`
 D = 32 bits. No clock constraint applied — delay is the combinational
 arrival time at the worst output pin.
 
-> Run `bash synth_all_comparators.sh` to reproduce.
+These legacy Nangate45 measurements predate the shared LibreLane flow and are
+retained for historical comparison only.
 
 | Architecture           | Cells | Area (µm²) | Delay (ps) | Key Feature |
 |------------------------|------:|-----------:|-----------:|-------------|
@@ -119,7 +120,7 @@ arrival time at the worst output pin.
 | ABC     | UC Berkeley ABC 1.01 |
 | Library | Nangate45 `NangateOpenCellLibrary_typical.lib` (45 nm) |
 | D       | 32 bits |
-| Script  | `synth_all_comparators.sh` |
+| Flow    | Legacy standalone Yosys benchmark (removed) |
 | Date    | 2026-06-10 |
 
 ## Directory Structure
@@ -181,7 +182,7 @@ make simulate TOP=compare
 - ✅ `compare.sv` wrapper — TOP parameter selector (default: "parallel_prefix")
 - ✅ `fixed_point_compare.sv` — Integration wrapper with TOP propagation
 - ✅ `compare_sim_tb.sv` — Comprehensive testbench: 27 directed + 2000 random vectors, all 3 architectures passing
-- ✅ OpenROAD synthesis — `synth_all_comparators.sh` script targeting Nangate45, results captured
+- Legacy Nangate45 synthesis results retained for historical comparison
 
 ## License
 

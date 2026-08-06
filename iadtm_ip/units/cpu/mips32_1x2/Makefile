@@ -9,10 +9,10 @@ TOP_NAME   := mips32_1x2
 # ahb_arbiter / ahb_decoder / boot_rom_ahb. mips32_1 itself synthesizes on
 # the slang frontend (the native verilog frontend chokes on its newer SV
 # constructs); reuse that here too.
-ORFS_FRONTEND := slang
 # Define SYNTHESIS so the `ifndef SYNTHESIS guard in boot_rom_ahb.sv suppresses
 # $readmemh (unsupported by Yosys) during synthesis while simulation still works.
-ORFS_SLANG_OPTS := -D SYNTHESIS
+LIBRELANE_SLANG_OPTS := -D SYNTHESIS
+LIBRELANE_CLOCK_PORT := cpu_clk
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
@@ -23,7 +23,8 @@ TOPS              := $(TOP_NAME)
 # the dependency order built up by the included filelists.
 VERILOG_INCLUDE   := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES := $(call uniq, $(ALL_VERILOG_HVL_FILES))
+VERILOG_HVL_FILES := $(THIS_MAKEFILE_DIRECTORY)/hvl/mips32_1x2_tb.sv
+C_FILES :=
 TB_NAME := mips32_1x2_tb
 clean:
 	-rm -f $(TOP_NAME)_tb
@@ -39,8 +40,11 @@ clean:
 	-rm -rf obj_dir obj_dir_*
 
 verilator_compile_for_simulation: .verilator.compile.timestamp
-verilator_all: .verilator.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp verilator_decoder_all verilator_data_arbiter_repro verilator_ll_sc_invalidation
+verilator_decoder_all: ; $(VERILATOR) --binary --timing --top-module ahb_decoder_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM hdl/ahb_decoder.sv hvl/ahb_decoder_tb.sv -Mdir obj_dir_decoder && ./obj_dir_decoder/Vahb_decoder_tb
+verilator_data_arbiter_repro: ; $(VERILATOR) --binary --timing --top-module data_arbiter_repro_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM ../mips32_1/hdl/mips32_1_hdl_pkg.sv ../mips32_1/data_memory/hdl/data_memory.sv ../../ahb/ahb_arbiter/hdl/ahb_arbiter.sv hvl/data_arbiter_repro_tb.sv -Mdir obj_dir_data_arbiter_repro && ./obj_dir_data_arbiter_repro/Vdata_arbiter_repro_tb
+verilator_ll_sc_invalidation: ; $(VERILATOR) --binary --timing --top-module ll_sc_invalidation_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM ../mips32_1/hdl/mips32_1_hdl_pkg.sv ../mips32_1/data_memory/hdl/data_memory.sv hvl/ll_sc_invalidation_tb.sv -Mdir obj_dir_ll_sc_invalidation && ./obj_dir_ll_sc_invalidation/Vll_sc_invalidation_tb
 iverilog_all: .iverilog.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
-.PHONY: clean iverilog_all xilinx_all questa_all verilator_compile_for_simulation verilator_all
+.PHONY: clean iverilog_all xilinx_all questa_all verilator_compile_for_simulation verilator_all verilator_decoder_all verilator_data_arbiter_repro verilator_ll_sc_invalidation

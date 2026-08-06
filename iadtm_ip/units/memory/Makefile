@@ -14,7 +14,7 @@ IADTM_VIP_DIRECTORY       := $(abspath $(IADTM_IP_DIRECTORY)/../iadtm_vip)
 IP_NAME                 := memory
 UNIT_NAME               := memory
 TOP_NAME                := memory
-ORFS_TOP                := simple_dual_port_memory
+LIBRELANE_TOP                := simple_dual_port_memory
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk)

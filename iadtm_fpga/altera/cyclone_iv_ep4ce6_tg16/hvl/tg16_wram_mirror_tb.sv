@@ -18,6 +18,10 @@ module tg16_wram_mirror_tb;
     ) dut (
         .i_clk(clk),
         .i_rstn(rstn),
+        .i_ready(1'b1),
+        .i_irq1_n(1'b1),
+        .i_irq2_n(1'b1),
+        .i_nmi_n(1'b1),
         .i_controller(8'hFF),
         .o_gpio(),
         .o_physical_address(physical_address),
@@ -39,12 +43,13 @@ module tg16_wram_mirror_tb;
         repeat (4) @(posedge clk);
         rstn = 1'b1;
 
-        for (cycle_count = 0; cycle_count < 500 && !test_passed;
+        for (cycle_count = 0; cycle_count < 6000 && !test_passed;
              cycle_count = cycle_count + 1) begin
             @(posedge clk);
-            if (sync && (physical_address === 21'h000034))
+            if (dut.w_cpu_enable && sync &&
+                (physical_address === 21'h000034))
                 pass_hits = pass_hits + 1;
-            else if (sync)
+            else if (dut.w_cpu_enable && sync)
                 pass_hits = 0;
             if (pass_hits == 3) begin
                 #1;

@@ -591,7 +591,7 @@ as a regression baseline. Not a sign-off resource estimate.
 
 ### 9.1 Flow
 
-This section records the ORFS-mapped sky130hd synthesis baseline for this
+This section records the legacy mapped sky130hd synthesis baseline for this
 unit.
 
 `hdl/i2c_master.sv` and `hdl/axim_i2c.sv` are converted to plain
@@ -600,7 +600,7 @@ through Yosys with the script in [`syn/synth.ys`](syn/synth.ys).
 Reproduce locally:
 
 ```bash
-source /NAS/tools/openroad/env.sh && make orfs_synth
+source /NAS/tools/openroad/env.sh && make librelane_synth
                       # ORFS: yosys + abc -liberty (sky130hd),
                       # log → axim_i2c_orfs_synth.log
 ```
@@ -612,12 +612,12 @@ Tool versions used for the numbers below: ORFS-bundled yosys 0.64 + sky130hd
 Default parameters: `A=32`, `D=32`, `SCL_DIV=4`, `STRETCH_TO=1024`,
 `FIFO_DEPTH=16`.
 
-### 9.2 ORFS-Mapped Synthesis (sky130hd)
+### 9.2 Legacy Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 (post-`abc -liberty`). Numbers come from the final `=== axim_i2c ===` stat
 block of [`axim_i2c_orfs_synth.log`](axim_i2c_orfs_synth.log). Refresh with
-`make orfs_synth` after any HDL change.
+`make librelane_synth` after any HDL change.
 
 | Metric                                                  | Value |
 |---------------------------------------------------------|-------|

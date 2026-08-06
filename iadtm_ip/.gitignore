@@ -1,5 +1,5 @@
 .uvm-run-logs/
-.orfs-run-logs/
+.librelane-run-logs/
 
 # Recipe timestamps from inc/tools.mk (.questa.simulate.timestamp,
 # .vcs.compile.timestamp, .verilator.lint.timestamp, etc.). All flows
@@ -68,16 +68,9 @@ obj_dir_*/
 **/syn/*.v
 **/syn/synth.log
 
-# ORFS (OpenROAD Flow Scripts) survey artifacts (regenerable via `make orfs-survey`)
-**/*_orfs.json
-**/*_orfs_netlist.v
-**/*_orfs_synth.log
-**/.orfs.synth.timestamp
-orfs_survey.csv
-
-# Generated STA helper scripts emitted by shared tools.mk STA targets
-**/*_sta_opensta.tcl
-**/*_sta_openroad.tcl
+# LibreLane preparation and implementation artifacts
+**/.librelane_prep/
+**/runs/
 
 # PeakRDL generated artifacts (regenerable via `make rdl-*`)
 **/rdl/gen/

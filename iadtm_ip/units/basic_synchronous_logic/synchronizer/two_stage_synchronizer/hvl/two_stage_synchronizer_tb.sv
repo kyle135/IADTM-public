@@ -11,6 +11,7 @@
 //   - Latency: exactly 2 dclk rising edges for data to appear on ddat
 //   - Internal: din_r2 <- sdat, din_r1 <- din_r2; ddat = din_r1
 
+`timescale 1ns/1ps
 `default_nettype none
 
 module two_stage_synchronizer_tb;
@@ -27,6 +28,7 @@ module two_stage_synchronizer_tb;
     reg          dclk   = 1'b0;
     reg          drst_n = 1'b0;
     wire [N-1:0] ddat;
+    logic [N-1:0] stable;
 
     //=========================================================================
     // DUT
@@ -110,11 +112,7 @@ module two_stage_synchronizer_tb;
         repeat (2) @(posedge dclk);
         #1ns;
         begin
-            // `automatic` so the initializer captures ddat at block entry
-            // (after the two settling cycles above), not pre-T0. The
-            // implicit-static default would snapshot ddat==0 at sim time 0,
-            // which then always compares unequal to the post-settle value.
-            automatic logic [N-1:0] stable = ddat;
+            stable = ddat;
             repeat (10) @(posedge dclk);
             #1ns;
             if (ddat !== stable) begin
