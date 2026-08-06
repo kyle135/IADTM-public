@@ -4,20 +4,62 @@
 
 ## Overview
 
-This unit provides a first-pass AHB-Lite wrapper around the protocol-agnostic direct-mapped cache controller. The implementation is intentionally simple: it supports a single outstanding request per AHB transaction, routes requests into the cache controller, and bridges memory responses back to the AHB master side.
+This unit packages a small AHB-Lite wrapper around the protocol-agnostic direct-mapped write-back cache controller. The wrapper translates between the upstream AHB-Lite transaction interface and the controller's simpler request/acknowledge handshake, while also acting as a lightweight memory bridge for downstream word accesses.
 
-## Current Status
+The design is intentionally focused on correctness of the basic control flow rather than a full-featured cache subsystem. It is a useful stepping stone for validating cache behavior in a system-style environment before additional protocol hardening is added.
 
-- AHB-Lite slave-side request capture is implemented.
-- AHB-Lite master-side memory bridge is implemented.
-- The direct-mapped write-back cache controller is instantiated and exercised by a smoke testbench.
-- The smoke testbench now covers hit behavior, same-line access, distinct-entry access, miss fill behavior, dirty-line replacement, and a timing regression for HREADY handshaking plus a follow-on transaction.
+## What is implemented
+
+- AHB-Lite slave-side request capture for incoming single-word transactions.
+- AHB-Lite master-side memory bridge that issues downstream word-at-a-time transfers.
+- Integration with the direct-mapped write-back cache controller.
+- A directed smoke testbench that exercises hit, miss, same-line, distinct-line, and dirty-line behavior.
+- A simple regression for follow-on transaction acceptance after an earlier transfer completes.
+
+## Files
+
+- `hdl/ahb_direct_mapped_cache.sv` — top-level AHB wrapper and bridge logic.
+- `hvl/ahb_direct_mapped_cache_tb.sv` — directed verification bench.
+- `inc/` — local support artifacts if present.
+- `NO_HVL.md` — notes about the HVL/testbench status when applicable.
+
+## Architectural intent
+
+The wrapper has two main responsibilities:
+
+1. Slave-side bridging
+   - Latches an incoming AHB transaction request.
+   - Presents the request to the cache controller as a simple CPU-style request.
+   - Returns the resulting read data over the AHB slave interface.
+
+2. Master-side bridging
+   - Accepts memory requests from the cache controller.
+   - Issues downstream AHB-Lite memory transactions one word at a time.
+   - Returns the memory response back to the cache controller.
+
+The cache controller remains the core policy engine for:
+
+- line lookup and tag comparison,
+- write-through vs. write-back handling,
+- dirty-line writeback,
+- miss fill and response generation.
+
+## Current verification coverage
+
+The smoke testbench in `hvl/ahb_direct_mapped_cache_tb.sv` currently covers:
+
+- basic write-then-read hit behavior,
+- same-line access behavior,
+- distinct-entry access behavior,
+- miss fill behavior,
+- dirty-line replacement behavior,
+- a follow-on transaction acceptance regression.
+
+These cases are enough to validate the main state transitions in the wrapper and controller without introducing a heavier UVM-style environment.
 
 ## Verification
 
-A simple directed smoke testbench is available at `hvl/ahb_direct_mapped_cache_tb.sv`.
-
-Run with Icarus Verilog:
+Run the smoke testbench with Icarus Verilog:
 
 ```bash
 cd iadtm_ip/units/ahb/ahb_direct_mapped_cache
@@ -29,7 +71,21 @@ iverilog -g2012 -o /tmp/ahb_direct_mapped_cache_tb.vvp \
 vvp /tmp/ahb_direct_mapped_cache_tb.vvp
 ```
 
-## Known Limitations
+Expected result: the testbench should print `SIMULATION PASS` and exit successfully.
 
-- The current smoke testbench is still intentionally lightweight; it does not yet model the full AHB timing contract or back-to-back transaction pipeline behavior.
-- The next practical hardening step is to exercise more complex miss/write-back sequences and to broaden the timing model around back-to-back transfer pipelining.
+## Current limitations
+
+This unit is still intentionally lightweight. The main remaining gaps are:
+
+- no full AHB timing-contract model for back-to-back pipelined transfers,
+- no exhaustive protocol-level stress testing,
+- no formal modeling of corner cases around repeated miss/write-back sequences,
+- no broader integration testing with surrounding AHB infrastructure.
+
+## Suggested next steps
+
+The next practical hardening steps are:
+
+- add more complex miss/write-back regression sequences,
+- model more realistic AHB transfer timing around ready/valid behavior,
+- extend the smoke bench to cover repeated back-to-back transactions in a more pipeline-like pattern.
