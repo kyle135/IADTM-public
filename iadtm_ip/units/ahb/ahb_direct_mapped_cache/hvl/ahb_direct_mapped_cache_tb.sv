@@ -170,6 +170,28 @@ module ahb_direct_mapped_cache_tb;
         end
     endtask
 
+    task automatic drive_back_to_back_transactions(input logic [A-1:0] addr1, input logic [D-1:0] data1,
+                                                  input logic [A-1:0] addr2, input logic [D-1:0] data2);
+        begin
+            s_hsel = 1'b1;
+            s_htrans = 2'b10;
+            s_hwrite = 1'b1;
+            s_haddr = addr1;
+            s_hwdata = data1;
+            @(posedge clk);
+            s_htrans = 2'b00;
+            @(posedge clk);
+            s_hsel = 1'b1;
+            s_htrans = 2'b10;
+            s_hwrite = 1'b1;
+            s_haddr = addr2;
+            s_hwdata = data2;
+            @(posedge clk);
+            s_htrans = 2'b00;
+            repeat (8) @(posedge clk);
+        end
+    endtask
+
     initial begin
         integer i;
         for (i = 0; i < MEM_DEPTH; i = i + 1) begin
@@ -219,10 +241,15 @@ module ahb_direct_mapped_cache_tb;
         repeat (60) @(posedge clk);
         expect_read(32'h3333_4444, 32'h0000_00c4);
 
+        // Back-to-back AHB transactions: the wrapper should accept the second
+        // request without getting stuck after the first one is issued.
+        drive_back_to_back_transactions(32'h0000_0050, 32'h0bad_c0de,
+                                         32'h0000_0054, 32'h5566_7788);
+
         // Complex scenario: keep the bus busy through an initial transfer and
         // then exercise a follow-on transaction once the first one has completed.
-        drive_ahb_write_while_busy(32'h0000_0050, 32'h0bad_c0de,
-                                    32'h0000_0054, 32'h5566_7788);
+        drive_ahb_write_while_busy(32'h0000_0058, 32'h9999_aaaa,
+                                    32'h0000_005c, 32'hbbbb_cccc);
 
         $display("[ahb_direct_mapped_cache_tb] SIMULATION PASS");
         $finish;
