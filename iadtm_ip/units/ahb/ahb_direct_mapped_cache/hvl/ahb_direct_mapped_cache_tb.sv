@@ -94,6 +94,15 @@ module ahb_direct_mapped_cache_tb;
             $fatal(1);
         end
 
+        // Write and read a second cache entry on a different line to confirm
+        // the wrapper handles distinct cache entries independently.
+        drive_ahb_write(32'h0000_0010, 32'hc0de_f00d);
+        drive_ahb_read(32'h0000_0010);
+        if (s_hrdata !== 32'hc0de_f00d) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected c0def00d, got %h", s_hrdata);
+            $fatal(1);
+        end
+
         // Read the first word again to confirm the earlier entry is still intact.
         drive_ahb_read(32'h0000_0000);
         if (s_hrdata !== 32'hdead_beef) begin
