@@ -48,7 +48,7 @@ module ahb_direct_mapped_cache_tb;
         end
     end
 
-    always_ff @(posedge clk) begin
+    always @(posedge clk) begin
         if (!rstn) begin
             // No active transaction should be observed while reset is asserted.
         end else begin
@@ -151,6 +151,26 @@ module ahb_direct_mapped_cache_tb;
         end
     endtask
 
+    task automatic drive_miss_with_delayed_memory(input logic [A-1:0] addr, input logic [D-1:0] data);
+        begin
+            s_hsel = 1'b1;
+            s_htrans = 2'b10;
+            s_hwrite = 1'b1;
+            s_haddr = addr;
+            s_hwdata = data;
+            @(posedge clk);
+
+            // Model a slower downstream memory response so the bridge must
+            // hold the transfer pending until the memory subsystem is ready.
+            m_hready = 1'b0;
+            repeat (2) @(posedge clk);
+
+            m_hready = 1'b1;
+            s_htrans = 2'b00;
+            repeat (6) @(posedge clk);
+        end
+    endtask
+
     task automatic drive_ahb_write_while_busy(input logic [A-1:0] addr1, input logic [D-1:0] data1,
                                               input logic [A-1:0] addr2, input logic [D-1:0] data2);
         begin
@@ -234,6 +254,11 @@ module ahb_direct_mapped_cache_tb;
         // completed transfer and can accept a follow-on transaction.
         drive_ahb_write_and_wait_ready(32'h0000_0044, 32'h1122_3344);
         drive_ahb_read(32'h0000_0044);
+
+        // Slow-memory timing regression: the miss-fill path should complete
+        // cleanly even when the downstream memory response is delayed.
+        drive_miss_with_delayed_memory(32'h0000_00a0, 32'habcd_1234);
+        expect_read(32'habcd_1234, 32'h0000_00a0);
 
         // Complex dirty-line eviction: a conflicting line should write back the
         // prior dirty line to memory before the new line is filled and read back.

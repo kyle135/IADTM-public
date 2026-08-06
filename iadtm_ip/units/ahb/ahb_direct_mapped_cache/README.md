@@ -19,6 +19,7 @@ The design is intentionally focused on correctness of the basic control flow rat
 - A back-to-back transaction regression that verifies the wrapper accepts consecutive AHB writes without stalling indefinitely.
 - A reset/restart regression that checks the wrapper recovers cleanly after a prior traffic burst and accepts a fresh transaction after reset release.
 - Lightweight assertion-style protocol checks that monitor the visible AHB transfer behavior during the regression sequence.
+- A delayed-downstream-memory regression that exercises the miss-fill path while the memory response is held off for a few cycles.
 - A deeper dirty-line eviction regression that verifies writeback to downstream memory before a conflicting line is filled.
 - A repeated miss/writeback regression that revisits the eviction/fill path across consecutive conflicting accesses.
 
@@ -87,6 +88,8 @@ This unit is still intentionally lightweight. The main remaining gaps are:
 - no exhaustive protocol-level stress testing,
 - no formal modeling of corner cases around repeated miss/write-back sequences,
 - no broader integration testing with surrounding AHB infrastructure.
+
+The new delayed-memory regression narrows the gap for one important timing path by explicitly exercising a slower downstream response during a miss-fill.
 
 ## Suggested next steps
 
