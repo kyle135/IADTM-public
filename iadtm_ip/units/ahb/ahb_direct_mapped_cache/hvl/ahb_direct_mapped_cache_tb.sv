@@ -138,6 +138,38 @@ module ahb_direct_mapped_cache_tb;
         end
     endtask
 
+    task automatic drive_ahb_write_while_busy(input logic [A-1:0] addr1, input logic [D-1:0] data1,
+                                              input logic [A-1:0] addr2, input logic [D-1:0] data2);
+        begin
+            s_hsel = 1'b1;
+            s_htrans = 2'b10;
+            s_hwrite = 1'b1;
+            s_haddr = addr1;
+            s_hwdata = data1;
+            @(posedge clk);
+
+            repeat (2) begin
+                if (s_hready !== 1'b0) begin
+                    $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected HREADY low while the first transfer is still pending");
+                    $fatal(1);
+                end
+                @(posedge clk);
+            end
+
+            s_htrans = 2'b00;
+            repeat (2) @(posedge clk);
+
+            s_hsel = 1'b1;
+            s_htrans = 2'b10;
+            s_hwrite = 1'b1;
+            s_haddr = addr2;
+            s_hwdata = data2;
+            @(posedge clk);
+            s_htrans = 2'b00;
+            repeat (8) @(posedge clk);
+        end
+    endtask
+
     initial begin
         integer i;
         for (i = 0; i < MEM_DEPTH; i = i + 1) begin
@@ -167,6 +199,11 @@ module ahb_direct_mapped_cache_tb;
         // completed transfer and can accept a follow-on transaction.
         drive_ahb_write_and_wait_ready(32'h0000_0044, 32'h1122_3344);
         drive_ahb_read(32'h0000_0044);
+
+        // Complex scenario: keep the bus busy through an initial transfer and
+        // then exercise a follow-on transaction once the first one has completed.
+        drive_ahb_write_while_busy(32'h0000_0050, 32'h0bad_c0de,
+                                    32'h0000_0054, 32'h5566_7788);
 
         $display("[ahb_direct_mapped_cache_tb] SIMULATION PASS");
         $finish;
