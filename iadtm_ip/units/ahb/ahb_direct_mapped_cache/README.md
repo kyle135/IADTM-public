@@ -17,6 +17,7 @@ The design is intentionally focused on correctness of the basic control flow rat
 - A simple regression for follow-on transaction acceptance after an earlier transfer completes.
 - A protocol-focused busy-cycle regression that exercises follow-on traffic during a sustained transfer window.
 - A deeper dirty-line eviction regression that verifies writeback to downstream memory before a conflicting line is filled.
+- A repeated miss/writeback regression that revisits the eviction/fill path across consecutive conflicting accesses.
 
 ## Files
 

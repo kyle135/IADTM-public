@@ -210,6 +210,15 @@ module ahb_direct_mapped_cache_tb;
         end
         expect_read(32'h5566_7788, 32'h0000_0080);
 
+        // Repeated miss/writeback sequence: after one dirty line has been
+        // written back, hit a new conflicting line twice so the controller must
+        // revisit the miss/fill path and retain the correct downstream state.
+        drive_ahb_write(32'h0000_00c0, 32'h1111_2222);
+        repeat (60) @(posedge clk);
+        drive_ahb_write(32'h0000_00c4, 32'h3333_4444);
+        repeat (60) @(posedge clk);
+        expect_read(32'h3333_4444, 32'h0000_00c4);
+
         // Complex scenario: keep the bus busy through an initial transfer and
         // then exercise a follow-on transaction once the first one has completed.
         drive_ahb_write_while_busy(32'h0000_0050, 32'h0bad_c0de,
