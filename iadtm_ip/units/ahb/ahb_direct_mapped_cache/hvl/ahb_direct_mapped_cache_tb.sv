@@ -246,6 +246,14 @@ module ahb_direct_mapped_cache_tb;
         drive_back_to_back_transactions(32'h0000_0050, 32'h0bad_c0de,
                                          32'h0000_0054, 32'h5566_7788);
 
+        // Reset/restart regression: after a burst of prior traffic, assert reset,
+        // release it, and verify the wrapper can accept a fresh transaction.
+        rstn = 1'b0;
+        repeat (4) @(posedge clk);
+        rstn = 1'b1;
+        repeat (2) @(posedge clk);
+        expect_write_read(32'h0000_0060, 32'h1234_5678);
+
         // Complex scenario: keep the bus busy through an initial transfer and
         // then exercise a follow-on transaction once the first one has completed.
         drive_ahb_write_while_busy(32'h0000_0058, 32'h9999_aaaa,

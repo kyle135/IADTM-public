@@ -17,6 +17,7 @@ The design is intentionally focused on correctness of the basic control flow rat
 - A simple regression for follow-on transaction acceptance after an earlier transfer completes.
 - A protocol-focused busy-cycle regression that exercises follow-on traffic during a sustained transfer window.
 - A back-to-back transaction regression that verifies the wrapper accepts consecutive AHB writes without stalling indefinitely.
+- A reset/restart regression that checks the wrapper recovers cleanly after a prior traffic burst and accepts a fresh transaction after reset release.
 - A deeper dirty-line eviction regression that verifies writeback to downstream memory before a conflicting line is filled.
 - A repeated miss/writeback regression that revisits the eviction/fill path across consecutive conflicting accesses.
 
