@@ -113,6 +113,9 @@ iadtm_fpga/altera/cyclone_iv_ep4ce6/db/
 iadtm_fpga/altera/cyclone_iv_ep4ce6/incremental_db/
 iadtm_fpga/altera/cyclone_iv_ep4ce6/output_files/
 
+# Quartus generated build artifacts (Cyclone IV EP4CE6 TG16)
+iadtm_fpga/altera/cyclone_iv_ep4ce6_tg16/sw/out/
+
 # Quartus generated build artifacts (Cyclone IV EP4CGX150)
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/db/
 iadtm_fpga/altera/cyclone_iv_ep4cgx150/syn/incremental_db/

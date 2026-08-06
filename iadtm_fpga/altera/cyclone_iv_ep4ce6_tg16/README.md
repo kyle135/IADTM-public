@@ -182,7 +182,7 @@ Video and audio gates additionally require deterministic captured-output checks.
 | A | HuC6280 system baseline | Reset-vector fetch, ROM execution, TAM remap, WRAM writes, timer/GPIO side effects, VGA timing, and full Quartus build pass. | Complete |
 | B | Console physical memory map | One 8 KB WRAM instance mirrors across banks `$F8-$FB`; peripheral and open-bus regions remain distinct; directed alias test passes. | Complete |
 | C | HuCard loading | Deterministic `.pce` conversion, linear ROM images through at least 1 MB, reset vectors, hashes, and external-ROM simulation work. | Complete |
-| D | Master clock and CPU bus timing | PLL-derived 21.47727 MHz master clock, correct HuC6280 speed modes, memory phasing, and timing constraints pass. | Planned |
+| D | Master clock and CPU bus timing | PLL-derived 21.47727 MHz master clock, correct HuC6280 speed modes, memory phasing, and timing constraints pass. | Complete |
 | E | Controller port | SEL/CLR serial protocol, two-button pad, six-button pad, and multitap behavior pass directed tests. | Complete |
 | F | HuC6270 register and VRAM path | CPU register protocol, 64 KB VRAM, status semantics, VRAM read/write buffering, and VDC IRQ1 pass. | Complete |
 | G | HuC6270 timing and DMA | Raster counter, vblank, SATB DMA, VRAM DMA, busy/status timing, and interrupt edges pass. | Complete |
@@ -203,6 +203,8 @@ Video and audio gates additionally require deterministic captured-output checks.
 - Gate B: exact `$F8-$FB` WRAM aliases backed by one 8 KB memory, with a
     directed HuC6280 test proving all four writes share storage and bank `$FC`
     remains open bus.
+- Gate D: PLL-based console master clock integration and CPU bus timing
+    qualification in the FPGA top with updated timing constraints.
 - Gate E: directed SEL/CLR controller protocol coverage for two-button,
   six-button, and multitap scan behavior via `tg16_controller_port_tb`.
 - Gate F: directed HuC6270 register-path verification (address registers,
@@ -230,9 +232,8 @@ make tg16_gate_h
 make tg16_gate_i
 ```
 
-The current 25 MHz divided board clock is intentionally a bring-up clock. Gate
-D replaces it with the console master clock and qualifies the resulting bus
-timing; passing Gate A or B does not imply cycle-accurate console timing.
+Gate D is now integrated: the FPGA top uses the PLL-derived console master
+clock, and CPU-bus timing is qualified under that clock domain.
 
 ## Verified FPGA Build
 
