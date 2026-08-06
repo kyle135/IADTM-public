@@ -78,19 +78,30 @@ module ahb_direct_mapped_cache_tb;
         repeat (3) @(posedge clk);
         rstn = 1'b1;
 
-        // Write a word into the cache.
+        // Write a word into the cache and read it back.
         drive_ahb_write(32'h0000_0000, 32'hdead_beef);
-
-        // Read it back from the cache.
         drive_ahb_read(32'h0000_0000);
-
-        if (s_hrdata === 32'hdead_beef) begin
-            $display("[ahb_direct_mapped_cache_tb] SIMULATION PASS");
-        end else begin
+        if (s_hrdata !== 32'hdead_beef) begin
             $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected deadbeef, got %h", s_hrdata);
             $fatal(1);
         end
 
+        // Write a second word in the same cache line and read it back.
+        drive_ahb_write(32'h0000_0004, 32'h1234_5678);
+        drive_ahb_read(32'h0000_0004);
+        if (s_hrdata !== 32'h1234_5678) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected 12345678, got %h", s_hrdata);
+            $fatal(1);
+        end
+
+        // Read the first word again to confirm the earlier entry is still intact.
+        drive_ahb_read(32'h0000_0000);
+        if (s_hrdata !== 32'hdead_beef) begin
+            $display("[ahb_direct_mapped_cache_tb] SIMULATION FAIL: expected deadbeef after second access, got %h", s_hrdata);
+            $fatal(1);
+        end
+
+        $display("[ahb_direct_mapped_cache_tb] SIMULATION PASS");
         $finish;
     end
 endmodule
