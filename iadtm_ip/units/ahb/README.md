@@ -23,7 +23,7 @@ ahb/
 │   └── interface/src/
 │       └── ahb_interface.sv     — AHB-Lite SystemVerilog clocking-block interface
 ├── ahb_arbiter/                 — AHB multi-master arbiter (has README)
-├── ahb_direct_mapped_cache/     — Direct-mapped cache controller (RTL + build scaffolding, no TB yet)
+├── ahb_direct_mapped_cache/     — Direct-mapped cache controller (RTL + smoke TB present; protocol hardening remains)
 ├── ahb_to_axim/                 — AHB-Lite slave to AXI4-Lite master bridge (has README + TB)
 └── periph_top/                  — Peripheral subsystem AHB slave decoder (has README)
 ```
@@ -45,7 +45,7 @@ ahb/
 | Sub-unit | README | Description |
 |----------|--------|-------------|
 | `ahb_arbiter/` | Present | Full AHB multi-master arbiter |
-| `ahb_direct_mapped_cache/` | Present | Direct-mapped cache controller; real RTL + build scaffolding, no TB yet |
+| `ahb_direct_mapped_cache/` | Present | Direct-mapped cache controller; real RTL + smoke TB present, with remaining protocol hardening |
 | `ahb_to_axim/` | Present | AHB-Lite slave to AXI4-Lite master 1-to-1 protocol bridge (directed TB) |
 | `periph_top/` | Present | Address decoder for GPIO, UART, Timer peripherals |
 

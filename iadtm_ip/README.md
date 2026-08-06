@@ -16,7 +16,7 @@ This repository contains reusable RTL and verification components for the IADTM 
   - ✅ [ahb_arbiter](units/ahb/ahb_arbiter/README.md)
   - ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md)
   - ✅ [periph_top](units/ahb/periph_top/README.md)
-  - � [ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md)
+  - 🔧 [ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md) (RTL + smoke TB present; protocol hardening remains)
 
 ### APB
 - ✅ [apb](units/apb/README.md)
