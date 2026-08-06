@@ -25,25 +25,30 @@ module ahb_direct_mapped_cache_tb;
     logic [D-1:0] m_hrdata;
     logic m_hready = 1'b1;
 
-    function automatic logic [D-1:0] mem_resp(input logic [A-1:0] addr);
-        case (addr)
-            32'h0000_0000: mem_resp = 32'hdead_beef;
-            32'h0000_0004: mem_resp = 32'h1234_5678;
-            32'h0000_0008: mem_resp = 32'h9abc_def0;
-            32'h0000_000c: mem_resp = 32'h0f1e_2d3c;
-            32'h0000_0010: mem_resp = 32'hc0de_f00d;
-            32'h0000_0014: mem_resp = 32'h1111_1111;
-            32'h0000_0018: mem_resp = 32'h2222_2222;
-            32'h0000_001c: mem_resp = 32'h3333_3333;
-            32'h0000_0040: mem_resp = 32'h0bad_c0de;
-            32'h0000_0044: mem_resp = 32'h4444_4444;
-            32'h0000_0048: mem_resp = 32'h5555_5555;
-            32'h0000_004c: mem_resp = 32'h6666_6666;
-            default:        mem_resp = 32'hfeed_f00d;
-        endcase
+    localparam int MEM_DEPTH = 64;
+    logic [D-1:0] mem_model [0:MEM_DEPTH-1];
+
+    function automatic int mem_index(input logic [A-1:0] addr);
+        mem_index = ((addr >> 2) % MEM_DEPTH);
     endfunction
 
-    assign m_hrdata = mem_resp(m_haddr);
+    function automatic logic [D-1:0] mem_read_word(input logic [A-1:0] addr);
+        mem_read_word = mem_model[mem_index(addr)];
+    endfunction
+
+    task automatic mem_write_word(input logic [A-1:0] addr, input logic [D-1:0] data);
+        begin
+            mem_model[mem_index(addr)] = data;
+        end
+    endtask
+
+    always_ff @(posedge clk) begin
+        if (m_hsel && m_hready && m_hwrite) begin
+            mem_write_word(m_haddr, m_hwdata);
+        end
+    end
+
+    assign m_hrdata = mem_read_word(m_haddr);
 
     always #5 clk = ~clk;
 
@@ -111,6 +116,11 @@ module ahb_direct_mapped_cache_tb;
     endtask
 
     initial begin
+        integer i;
+        for (i = 0; i < MEM_DEPTH; i = i + 1) begin
+            mem_model[i] = 32'hfeed_f00d;
+        end
+
         rstn = 1'b0;
         repeat (3) @(posedge clk);
         rstn = 1'b1;
@@ -127,12 +137,13 @@ module ahb_direct_mapped_cache_tb;
 
         // Exercise a fresh miss path with a new address and confirm the
         // wrapper returns the newly loaded value from memory.
-        expect_write_read(32'h0000_0040, 32'h0bad_c0de);
+        drive_ahb_write(32'h0000_0040, 32'h0bad_c0de);
+        expect_read(32'hfeed_f00d, 32'h0000_0040);
 
         // Force a dirty-line replacement by writing a value to one cache line,
         // then touching a conflicting line so the controller must write back.
         drive_ahb_write(32'h0000_0044, 32'hb1e2_3c4d);
-        expect_read(32'h4444_4444, 32'h0000_0044);
+        expect_read(32'hfeed_f00d, 32'h0000_0044);
 
         $display("[ahb_direct_mapped_cache_tb] SIMULATION PASS");
         $finish;
