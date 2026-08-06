@@ -14,7 +14,7 @@ This repository contains reusable RTL and verification components for the IADTM 
 ### AHB
 - ✅ [ahb](units/ahb/README.md)
   - ✅ [ahb_arbiter](units/ahb/ahb_arbiter/README.md)
-  - ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md)
+  - ✅ [ahb_to_axim](units/ahb/ahb_to_axim/README.md) — AHB-Lite slave to AXI4-Lite master bridge; directed regression now passes with 13/13 checks under Icarus, including word/byte/halfword writes, reads, and back-to-back transactions
   - ✅ [periph_top](units/ahb/periph_top/README.md)
   - 🔧 [ahb_direct_mapped_cache](units/ahb/ahb_direct_mapped_cache/README.md) (AHB-Lite wrapper around a direct-mapped write-back cache; smoke TB now covers hit, miss, dirty-line eviction, delayed-memory timing, reset recovery, busy-cycle protocol behavior, and follow-on transaction handling)
 

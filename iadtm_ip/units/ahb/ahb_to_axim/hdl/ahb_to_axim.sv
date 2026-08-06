@@ -111,25 +111,46 @@ module ahb_to_axim
     //   has completed). The latched values drive the AXI side.
     //-----------------------------------------------------------------------------------
     wire        ahb_start = HSEL & HTRANS[1] & HREADY;
+    wire        ahb_data_phase = HSEL & HTRANS[1] & HWRITE;
 
     reg [A-1:0] addr_q;
     reg         write_q;
     reg [2:0]   size_q;
+    reg [D-1:0] wdata_q;
+    reg         wdata_latched;
 
     //-----------------------------------------------------------------------------------
     // Byte strobe generation from HSIZE / HADDR[1:0]
     //-----------------------------------------------------------------------------------
     function automatic [D/8-1:0] strb_from_size;
-        input [2:0]      sz;
-        input [1:0]      off;
-        reg   [D/8-1:0]  s;
+        input [2:0] sz;
+        input [1:0] off;
+        reg [D/8-1:0] s;
         begin
             s = '0;
             case (sz)
-                3'd0: s[off]            = 1'b1;                 // byte
-                3'd1: s[{off[1], 1'b0} +: 2] = 2'b11;           // halfword
-                3'd2: s                 = {(D/8){1'b1}};        // word
-                default: s              = {(D/8){1'b1}};
+                3'd0: begin
+                    case (off)
+                        2'd0: s[0] = 1'b1;
+                        2'd1: s[1] = 1'b1;
+                        2'd2: s[2] = 1'b1;
+                        default: s[3] = 1'b1;
+                    endcase
+                end
+                3'd1: begin
+                    case (off[1])
+                        1'b0: begin
+                            s[0] = 1'b1;
+                            s[1] = 1'b1;
+                        end
+                        default: begin
+                            s[2] = 1'b1;
+                            s[3] = 1'b1;
+                        end
+                    endcase
+                end
+                3'd2: s = {(D/8){1'b1}};
+                default: s = {(D/8){1'b1}};
             endcase
             strb_from_size = s;
         end
@@ -141,30 +162,53 @@ module ahb_to_axim
     always_comb begin
         state_d = state_q;
         case (state_q)
-            S_IDLE:  if (ahb_start) state_d =  HWRITE ? S_WR_AW : S_RD_AR;
-            S_WR_AW: if (m_axi_awready && m_axi_wready) state_d = S_WR_B;
-            S_WR_B:  if (m_axi_bvalid) state_d = S_IDLE;
-            S_RD_AR: if (m_axi_arready) state_d = S_RD_R;
-            S_RD_R:  if (m_axi_rvalid)  state_d = S_IDLE;
+            S_IDLE: begin
+                if (ahb_start) begin
+                    if (HWRITE) state_d = S_WR_AW;
+                    else state_d = S_RD_AR;
+                end
+            end
+            S_WR_AW: begin
+                if (m_axi_awready && m_axi_wready) state_d = S_WR_B;
+            end
+            S_WR_B: begin
+                if (m_axi_bvalid) state_d = S_IDLE;
+            end
+            S_RD_AR: begin
+                if (m_axi_arready) state_d = S_RD_R;
+            end
+            S_RD_R: begin
+                if (m_axi_rvalid) state_d = S_IDLE;
+            end
             default: state_d = S_IDLE;
         endcase
     end
 
     //-----------------------------------------------------------------------------------
-    // FSM — state register + address-phase latch
+    // FSM — state register + address/data-phase latch
     //-----------------------------------------------------------------------------------
     always_ff @(posedge clk or negedge rstn) begin
         if (!rstn) begin
-            state_q  <= S_IDLE;
-            addr_q   <= '0;
-            write_q  <= 1'b0;
-            size_q   <= 3'd0;
+            state_q      <= S_IDLE;
+            addr_q       <= '0;
+            write_q      <= 1'b0;
+            size_q       <= 3'd0;
+            wdata_q      <= '0;
+            wdata_latched <= 1'b0;
         end else begin
             state_q <= state_d;
             if (state_q == S_IDLE && ahb_start) begin
-                addr_q  <= HADDR;
-                write_q <= HWRITE;
-                size_q  <= HSIZE;
+                addr_q       <= HADDR;
+                write_q      <= HWRITE;
+                size_q       <= HSIZE;
+                wdata_latched <= 1'b0;
+            end
+            if (state_q == S_IDLE && ahb_start && HWRITE) begin
+                addr_q <= HADDR;
+            end
+            if (state_q == S_WR_AW && !wdata_latched && HWRITE) begin
+                wdata_q      <= HWDATA;
+                wdata_latched <= 1'b1;
             end
         end
     end
@@ -172,16 +216,13 @@ module ahb_to_axim
     //-----------------------------------------------------------------------------------
     // AXI output drivers
     //   AWVALID/WVALID stay high through S_WR_AW until both READYs observed.
-    //   AWADDR/WDATA/WSTRB come from latched values; WDATA is taken from HWDATA in
-    //   the cycle after S_IDLE (AHB data phase) — but since we entered S_WR_AW on
-    //   the next cycle, HWDATA is the live AHB data phase value when WVALID is high.
     //-----------------------------------------------------------------------------------
     always_comb begin
         // Defaults
         m_axi_awvalid = 1'b0;
         m_axi_awaddr  = addr_q;
         m_axi_wvalid  = 1'b0;
-        m_axi_wdata   = HWDATA;                                     // AHB data phase
+        m_axi_wdata   = wdata_q;
         m_axi_wstrb   = strb_from_size(size_q, addr_q[1:0]);
         m_axi_bready  = 1'b0;
         m_axi_arvalid = 1'b0;
@@ -193,9 +234,15 @@ module ahb_to_axim
                 m_axi_awvalid = 1'b1;
                 m_axi_wvalid  = 1'b1;
             end
-            S_WR_B:  m_axi_bready  = 1'b1;
-            S_RD_AR: m_axi_arvalid = 1'b1;
-            S_RD_R:  m_axi_rready  = 1'b1;
+            S_WR_B: begin
+                m_axi_bready = 1'b1;
+            end
+            S_RD_AR: begin
+                m_axi_arvalid = 1'b1;
+            end
+            S_RD_R: begin
+                m_axi_rready = 1'b1;
+            end
             default: ;
         endcase
     end

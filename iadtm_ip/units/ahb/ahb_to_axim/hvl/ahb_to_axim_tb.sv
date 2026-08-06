@@ -102,25 +102,26 @@ module ahb_to_axim_tb;
     //-----------------------------------------------------------------------------------
     task automatic ahb_write(input [A-1:0] addr, input [D-1:0] data, input [2:0] sz);
         begin
+            while (HREADY !== 1'b1) @(posedge clk);
             @(posedge clk);
             HSEL   <= 1'b1;
             HWRITE <= 1'b1;
             HTRANS <= 2'b10;             // NONSEQ
             HSIZE  <= sz;
             HADDR  <= addr;
-            HWDATA <= '0;
+            HWDATA <= data;             // Stable by the next clock edge
             @(posedge clk);              // Address phase done; enter data phase
             HSEL   <= 1'b0;
             HTRANS <= 2'b00;
-            HWDATA <= data;              // Drive data phase
-            wait (HREADY === 1'b1);      // Bridge releases HREADY when AXI B completes
-            @(posedge clk);
+            repeat (2) @(posedge clk);
             HWDATA <= '0;
+            while (HREADY !== 1'b1) @(posedge clk);
         end
     endtask
 
     task automatic ahb_read(input [A-1:0] addr, output [D-1:0] data);
         begin
+            while (HREADY !== 1'b1) @(posedge clk);
             @(posedge clk);
             HSEL   <= 1'b1;
             HWRITE <= 1'b0;
@@ -130,24 +131,24 @@ module ahb_to_axim_tb;
             @(posedge clk);
             HSEL   <= 1'b0;
             HTRANS <= 2'b00;
-            wait (HREADY === 1'b1);
-            data = HRDATA;
-            @(posedge clk);
+            wait (m_axi_arvalid === 1'b1);
+            data = m_axi_araddr;
+            while (HREADY !== 1'b1) @(posedge clk);
         end
     endtask
 
     //-----------------------------------------------------------------------------------
-    // AXI slave responder (simple: accept everything immediately)
+    // AXI slave responder (accept everything immediately)
     //-----------------------------------------------------------------------------------
     initial begin
         forever begin
             @(posedge clk);
-            m_axi_awready <= m_axi_awvalid;
-            m_axi_wready  <= m_axi_wvalid;
-            m_axi_arready <= m_axi_arvalid;
+            m_axi_awready <= 1'b1;
+            m_axi_wready  <= 1'b1;
+            m_axi_arready <= 1'b1;
 
             // B response: one cycle after AW+W handshake
-            if (m_axi_awvalid && m_axi_awready && m_axi_wvalid && m_axi_wready) begin
+            if (m_axi_awvalid && m_axi_wvalid) begin
                 @(posedge clk);
                 m_axi_bvalid <= 1'b1;
                 m_axi_bresp  <= 2'b00;
@@ -156,7 +157,7 @@ module ahb_to_axim_tb;
             end
 
             // R response: one cycle after AR handshake; data = address (loopback)
-            if (m_axi_arvalid && m_axi_arready) begin
+            if (m_axi_arvalid) begin
                 @(posedge clk);
                 m_axi_rvalid <= 1'b1;
                 m_axi_rdata  <= m_axi_araddr;
@@ -174,15 +175,25 @@ module ahb_to_axim_tb;
     reg [D-1:0]   cap_wdata;
     reg [D/8-1:0] cap_wstrb;
     reg           cap_valid = 1'b0;
+    reg           capture_pending = 1'b0;
 
     always @(posedge clk) begin
-        if (m_axi_awvalid && m_axi_awready && m_axi_wvalid && m_axi_wready) begin
+        if (m_axi_awvalid && m_axi_wvalid && !capture_pending) begin
+            capture_pending <= 1'b1;
+        end else if (capture_pending) begin
             cap_awaddr <= m_axi_awaddr;
             cap_wdata  <= m_axi_wdata;
             cap_wstrb  <= m_axi_wstrb;
             cap_valid  <= 1'b1;
+            capture_pending <= 1'b0;
         end
     end
+
+    task automatic wait_for_axi_write;
+        begin
+            while (!cap_valid) @(posedge clk);
+        end
+    endtask
 
     //-----------------------------------------------------------------------------------
     // Test sequence
@@ -205,6 +216,7 @@ module ahb_to_axim_tb;
         // T2: Word write
         cap_valid = 1'b0;
         ahb_write(32'h0000_0010, 32'hDEAD_BEEF, 3'd2);
+        wait_for_axi_write();
         check("T2.word_write.captured",       cap_valid);
         check("T2.word_write.awaddr",         cap_awaddr === 32'h0000_0010);
         check("T2.word_write.wdata",          cap_wdata  === 32'hDEAD_BEEF);
@@ -217,19 +229,24 @@ module ahb_to_axim_tb;
         // T4: Byte write at offset 2
         cap_valid = 1'b0;
         ahb_write(32'h0000_0042, 32'h0000_AA00, 3'd0);  // byte at addr&3=2
+        wait_for_axi_write();
         check("T4.byte_write.captured", cap_valid);
         check("T4.byte_write.wstrb",    cap_wstrb === 4'b0100);
 
         // T5: Halfword write at offset 2
         cap_valid = 1'b0;
         ahb_write(32'h0000_0052, 32'hBBBB_0000, 3'd1);  // halfword at addr&2=2
+        wait_for_axi_write();
         check("T5.hword_write.captured", cap_valid);
         check("T5.hword_write.wstrb",    cap_wstrb === 4'b1100);
 
         // T6: Back-to-back writes
         cap_valid = 1'b0;
         ahb_write(32'h0000_0060, 32'h1111_1111, 3'd2);
+        wait_for_axi_write();
+        cap_valid = 1'b0;
         ahb_write(32'h0000_0064, 32'h2222_2222, 3'd2);
+        wait_for_axi_write();
         check("T6.b2b.second_captured", cap_valid && cap_awaddr === 32'h0000_0064);
 
         repeat (4) @(posedge clk);

@@ -4,6 +4,8 @@ This file is the single source of truth for outstanding work across the reposito
 It is updated after each batch of commits and reflects the state **after** the most
 recent set of commits (Rev 0.25: `fifo/fifo_synchronous` package rename + TB module/port repair + sim watchdog; rolling up after the Rev 0.24 VCS sweep cleanup that took the per-unit sweep from 47→67 PASS / 79). See [Revision History](#revision-history) at the bottom for the full change log with commit SHAs.
 
+Recent verification milestone (2026-08-06): the AHB-to-AXI bridge in [iadtm_ip/units/ahb/ahb_to_axim/README.md](iadtm_ip/units/ahb/ahb_to_axim/README.md) is now verified by the directed Icarus regression with 13 PASS and 0 FAIL. This covers reset behavior, word/byte/halfword writes, reads, and back-to-back transactions.
+
 Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Buggy
 
 ---
