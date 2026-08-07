@@ -1,0 +1,80 @@
+<svg width="680" height="560" viewBox="0 0 680 560" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif">
+<rect x="0" y="0" width="680" height="560" fill="#ffffff"/>
+
+<style>
+.th { font-size:14px; font-weight:600; fill:#1a1a1a; }
+.ts { font-size:12px; font-weight:400; fill:#5f5e5a; }
+.title { font-size:15px; font-weight:600; fill:#1a1a1a; }
+</style>
+
+<text class="title" x="40" y="30">P2 header — VGA &amp; micro SD module (24-pin, dual row)</text>
+
+<!-- Row 1: Power (gray) -->
+<rect x="60" y="50" width="270" height="30" rx="4" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text class="th" x="76" y="70">1  GND</text>
+<rect x="350" y="50" width="270" height="30" rx="4" fill="#F1EFE8" stroke="#5F5E5A" stroke-width="0.5"/>
+<text class="th" x="366" y="70">2  3V3</text>
+
+<!-- Row 2-3: SD/SPI (teal) -->
+<rect x="60" y="88" width="270" height="30" rx="4" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text class="th" x="76" y="108">3  SD_MOSI (86)</text>
+<rect x="350" y="88" width="270" height="30" rx="4" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text class="th" x="366" y="108">4  SD_CS (85)</text>
+
+<rect x="60" y="126" width="270" height="30" rx="4" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text class="th" x="76" y="146">5  SD_MISO (84)</text>
+<rect x="350" y="126" width="270" height="30" rx="4" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text class="th" x="366" y="146">6  SD_CLK (83)</text>
+
+<!-- Rows 4-6: Red channel (coral) -->
+<rect x="60" y="164" width="270" height="30" rx="4" fill="#FAECE7" stroke="#993C1D" stroke-width="0.5"/>
+<text class="th" x="76" y="184">7  RED (80)</text>
+<rect x="350" y="164" width="270" height="30" rx="4" fill="#FAECE7" stroke="#993C1D" stroke-width="0.5"/>
+<text class="th" x="366" y="184">8  RED (77)</text>
+
+<rect x="60" y="202" width="270" height="30" rx="4" fill="#FAECE7" stroke="#993C1D" stroke-width="0.5"/>
+<text class="th" x="76" y="222">9  RED (76)</text>
+<rect x="350" y="202" width="270" height="30" rx="4" fill="#FAECE7" stroke="#993C1D" stroke-width="0.5"/>
+<text class="th" x="366" y="222">10  RED (75)</text>
+
+<rect x="60" y="240" width="270" height="30" rx="4" fill="#FAECE7" stroke="#993C1D" stroke-width="0.5"/>
+<text class="th" x="76" y="260">11  RED (74)</text>
+<rect x="350" y="240" width="270" height="30" rx="4" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+<text class="th" x="366" y="260">12  GREEN (73)</text>
+
+<!-- Rows 7-9: Green channel (green) -->
+<rect x="60" y="278" width="270" height="30" rx="4" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+<text class="th" x="76" y="298">13  GREEN (72)</text>
+<rect x="350" y="278" width="270" height="30" rx="4" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+<text class="th" x="366" y="298">14  GREEN (71)</text>
+
+<rect x="60" y="316" width="270" height="30" rx="4" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+<text class="th" x="76" y="336">15  GREEN (70)</text>
+<rect x="350" y="316" width="270" height="30" rx="4" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+<text class="th" x="366" y="336">16  GREEN (69)</text>
+
+<rect x="60" y="354" width="270" height="30" rx="4" fill="#EAF3DE" stroke="#3B6D11" stroke-width="0.5"/>
+<text class="th" x="76" y="374">17  GREEN (68)</text>
+<rect x="350" y="354" width="270" height="30" rx="4" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text class="th" x="366" y="374">18  BLUE (67)</text>
+
+<!-- Rows 10-11: Blue channel (blue) -->
+<rect x="60" y="392" width="270" height="30" rx="4" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text class="th" x="76" y="412">19  BLUE (66)</text>
+<rect x="350" y="392" width="270" height="30" rx="4" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text class="th" x="366" y="412">20  BLUE (65)</text>
+
+<rect x="60" y="430" width="270" height="30" rx="4" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text class="th" x="76" y="450">21  BLUE (64)</text>
+<rect x="350" y="430" width="270" height="30" rx="4" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+<text class="th" x="366" y="450">22  BLUE (60)</text>
+
+<!-- Row 12: Sync (purple) -->
+<rect x="60" y="468" width="270" height="30" rx="4" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+<text class="th" x="76" y="488">23  VSYNC (59)</text>
+<rect x="350" y="468" width="270" height="30" rx="4" fill="#EEEDFE" stroke="#534AB7" stroke-width="0.5"/>
+<text class="th" x="366" y="488">24  HSYNC (58)</text>
+
+<text class="ts" x="40" y="520">Format: header pin — signal (FPGA package pin). Gray = power/gnd, teal = SPI SD, coral/green/blue = R/G/B ladder, purple = sync.</text>
+<text class="ts" x="40" y="540">Source: community-verified pinout (github.com/trozodejamon/ep4ce6CoreBoard) — Rev A, unverified against this specific unit.</text>
+</svg>

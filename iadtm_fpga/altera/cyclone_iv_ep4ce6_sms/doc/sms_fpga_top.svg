@@ -205,26 +205,26 @@
 
   <!-- ===================== RIGHT external ===================== -->
   <g class="port" text-anchor="start">
-    <text x="1450" y="182">o_leds[3:0]</text>
+    <text x="1450" y="182">o_leds[1:0]</text>
     <text x="1450" y="216">o_dig[3:0]</text>
     <text x="1450" y="250">o_seg[7:0]</text>
     <text x="1450" y="405">o_beep</text>
-    <text x="1450" y="551">o_vga_r[7:0]</text>
-    <text x="1450" y="574">o_vga_g[7:0]</text>
-    <text x="1450" y="597">o_vga_b[7:0]</text>
+    <text x="1450" y="551">o_vga_r[4:0]</text>
+    <text x="1450" y="574">o_vga_g[5:0]</text>
+    <text x="1450" y="597">o_vga_b[4:0]</text>
     <text x="1450" y="749">o_vga_hsync</text>
     <text x="1450" y="771">o_vga_vsync</text>
   </g>
   <g font-size="9" font-family="'Consolas','Courier New',monospace" fill="#94a3b8" text-anchor="start">
-    <text x="1450" y="195">PIN_84–87 (active-low)</text>
-    <text x="1450" y="229">PIN_133/135/136/137</text>
-    <text x="1450" y="263">PIN_121–132</text>
-    <text x="1450" y="418">PIN_110</text>
-    <text x="1562" y="551">PIN_106</text>
-    <text x="1562" y="574">PIN_105</text>
-    <text x="1562" y="597">PIN_104</text>
-    <text x="1562" y="749">PIN_101</text>
-    <text x="1562" y="771">PIN_103</text>
+    <text x="1450" y="195">PIN_98/87 (active-low)</text>
+    <text x="1450" y="229">virtual debug</text>
+    <text x="1450" y="263">virtual debug</text>
+    <text x="1450" y="418">virtual debug</text>
+    <text x="1562" y="551">P2: 80/77/76/75/74</text>
+    <text x="1562" y="574">P2: 73/72/71/70/69/68</text>
+    <text x="1562" y="597">P2: 67/66/65/64/60</text>
+    <text x="1562" y="749">P2: PIN_58</text>
+    <text x="1562" y="771">P2: PIN_59</text>
   </g>
 
   <!-- ===================== legend ===================== -->

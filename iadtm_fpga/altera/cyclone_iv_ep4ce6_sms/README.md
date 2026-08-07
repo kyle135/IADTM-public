@@ -1,7 +1,7 @@
 
 # EP4CE6 Sega Master System Top-Level Spec
 
-![Sega Master System on FPGA — Top-Level Block Diagram](doc/sms_fpga_top.png)
+![Sega Master System on FPGA — Top-Level Block Diagram](doc/sms_fpga_top.svg)
 
 *Top-level block diagram of `sms_fpga_top` on the Cyclone IV EP4CE6: the Z80 core and
 `sms_cpu_map` (Sega mapper + 8 KB WRAM) run in the ~3.58 MHz CPU clock domain alongside
@@ -12,7 +12,15 @@ pin assignments (see `syn/fpga_top.qsf`). Source: [`doc/sms_fpga_top.svg`](doc/s
 
 This document defines a practical, staged top-level architecture for a Sega Master System (SMS) target using existing IADTM IP first, then adding SMS-specific glue and cores.
 
-Target board and style match the existing Cyclone IV EP4CE6 flows used in:
+The hardware target is the RZRD Altera Cyclone IV board (EP4CE6E22C8N FPGA)
+with the VGA 2.0 / microSD module installed on P2. The
+`trozodejamon/ep4ce6CoreBoard` repository is the third-party pinout source, not
+the board's product name.
+The P2 mapping is Rev A and remains unverified against this specific unit; see
+[`P2_VGA_SD_Module_Pinout.md`](../../discrete/P2_VGA_SD_Module_Pinout.md) before
+first power-up.
+
+Project style matches the existing Cyclone IV EP4CE6 flows used in:
 - `iadtm_fpga/altera/cyclone_iv_ep4ce6`
 - `iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`
 
@@ -403,15 +411,10 @@ This spec is intentionally implementation-first: it defines concrete module boun
 - ✅ SN76489-compatible PSG path
 - ✅ `make synth` (Quartus Analysis & Synthesis) closes cleanly: 0 errors, 27
   warnings, none introduced by the accuracy work below
-- ⚠️ `make bit`/`make fit` currently FAILS at place-and-route — pre-existing,
-  unrelated to the accuracy work below (confirmed via `git log`/`git status`:
-  the fitter reports `Can't place multiple pins assigned to pin location` for
-  `o_vga_r`/`o_vga_g`/`o_vga_b`, because `syn/fpga_top.qsf`'s pin assignments
-  still map each *entire 8-bit* VGA output bus to a single physical pin. This
-  QSF was last touched in commit `b3e3aac9`, which post-dates commit
-  `4fbb3837` ("switch render path to native 8-bit RGB output") — the pin
-  constraints were never updated for the wider buses. Needs real board/VGA-DAC
-  schematic knowledge to fix correctly; not attempted here.
+- ✅ The board boundary converts internal 8-bit RGB to the P2 module's RGB565
+	resistor ladder and constrains all 16 color pins plus HSYNC/VSYNC.
+- ⚠️ The P2 microSD SPI pins are constrained, but the card is held deselected
+	until a cartridge-loader/storage controller is integrated.
 - ✅ reg0/reg7 wired into the renderer: VSI, HSI, Sprite Shift, Left Column
   Blank, and border color, each with a dedicated regression
 - ✅ H-scroll latched per-scanline, V-scroll latched per-frame (matching the

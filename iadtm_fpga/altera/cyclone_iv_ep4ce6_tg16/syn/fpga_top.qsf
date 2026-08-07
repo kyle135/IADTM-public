@@ -1,3 +1,4 @@
+# RZRD Altera Cyclone IV board (EP4CE6E22C8, TQFP-144)
 set_global_assignment -name FAMILY "Cyclone IV E"
 set_global_assignment -name DEVICE EP4CE6E22C8
 set_global_assignment -name DEVICE_FILTER_PIN_COUNT 144
@@ -28,50 +29,51 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/memory
 
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
 set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
-set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "2.5 V"
+set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "3.3-V LVTTL"
 
 set_location_assignment PIN_23 -to i_clk
-set_location_assignment PIN_25 -to i_rstn
-set_instance_assignment -name IO_STANDARD "2.5 V" -to i_clk
-set_instance_assignment -name IO_STANDARD "2.5 V" -to i_rstn
+set_location_assignment PIN_88 -to i_rstn
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_rstn
 
-set_location_assignment PIN_87 -to o_leds[0]
-set_location_assignment PIN_86 -to o_leds[1]
-set_location_assignment PIN_85 -to o_leds[2]
-set_location_assignment PIN_84 -to o_leds[3]
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_leds[*]
+set_location_assignment PIN_98 -to o_leds[0]
+set_location_assignment PIN_87 -to o_leds[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to o_leds[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to o_leds[1]
 
-set_location_assignment PIN_88 -to i_ckey[0]
-set_location_assignment PIN_89 -to i_ckey[1]
-set_location_assignment PIN_90 -to i_ckey[2]
-set_location_assignment PIN_91 -to i_ckey[3]
-set_instance_assignment -name IO_STANDARD "2.5 V" -to i_ckey[*]
+set_location_assignment PIN_24 -to i_ckey[0]
+set_location_assignment PIN_25 -to i_ckey[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_ckey[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_ckey[1]
 
-set_location_assignment PIN_133 -to o_dig[0]
-set_location_assignment PIN_135 -to o_dig[1]
-set_location_assignment PIN_136 -to o_dig[2]
-set_location_assignment PIN_137 -to o_dig[3]
-set_location_assignment PIN_128 -to o_seg[0]
-set_location_assignment PIN_121 -to o_seg[1]
-set_location_assignment PIN_125 -to o_seg[2]
-set_location_assignment PIN_129 -to o_seg[3]
-set_location_assignment PIN_132 -to o_seg[4]
-set_location_assignment PIN_126 -to o_seg[5]
-set_location_assignment PIN_124 -to o_seg[6]
-set_location_assignment PIN_127 -to o_seg[7]
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_dig[*]
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_seg[*]
+set_instance_assignment -name VIRTUAL_PIN ON -to o_dig[*]
+set_instance_assignment -name VIRTUAL_PIN ON -to o_seg[*]
 
-set_location_assignment PIN_110 -to o_beep
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_beep
+set_instance_assignment -name VIRTUAL_PIN ON -to o_beep
 
-set_location_assignment PIN_101 -to o_vga_hsync
-set_location_assignment PIN_103 -to o_vga_vsync
-set_location_assignment PIN_104 -to o_vga_b
-set_location_assignment PIN_105 -to o_vga_g
-set_location_assignment PIN_106 -to o_vga_r
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_hsync
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_vsync
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_r
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_g
-set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_b
+set_location_assignment PIN_80 -to o_vga_r[0]
+set_location_assignment PIN_77 -to o_vga_r[1]
+set_location_assignment PIN_76 -to o_vga_r[2]
+set_location_assignment PIN_75 -to o_vga_r[3]
+set_location_assignment PIN_74 -to o_vga_r[4]
+set_location_assignment PIN_73 -to o_vga_g[0]
+set_location_assignment PIN_72 -to o_vga_g[1]
+set_location_assignment PIN_71 -to o_vga_g[2]
+set_location_assignment PIN_70 -to o_vga_g[3]
+set_location_assignment PIN_69 -to o_vga_g[4]
+set_location_assignment PIN_68 -to o_vga_g[5]
+set_location_assignment PIN_67 -to o_vga_b[0]
+set_location_assignment PIN_66 -to o_vga_b[1]
+set_location_assignment PIN_65 -to o_vga_b[2]
+set_location_assignment PIN_64 -to o_vga_b[3]
+set_location_assignment PIN_60 -to o_vga_b[4]
+set_location_assignment PIN_59 -to o_vga_vsync
+set_location_assignment PIN_58 -to o_vga_hsync
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to o_vga_*
+
+set_location_assignment PIN_86 -to o_sd_mosi
+set_location_assignment PIN_85 -to o_sd_cs_n
+set_location_assignment PIN_84 -to i_sd_miso
+set_location_assignment PIN_83 -to o_sd_clk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to o_sd_*
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_sd_miso

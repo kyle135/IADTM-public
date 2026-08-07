@@ -59,8 +59,8 @@ module sms_fpga_top
     //------------------------------------------//---------------------------------------
     // Board user I/O                           // Descriptions
     //------------------------------------------//---------------------------------------
-    output wire [3:0]   o_leds,                 // User LEDs (active-low)
-    input  wire [3:0]   i_ckey,                 // User keys (active-low)
+    output wire [1:0]   o_leds,                 // User LEDs (active-low)
+    input  wire [1:0]   i_ckey,                 // User keys (active-low)
     output wire [3:0]   o_dig,                  // Seven-segment digit enables
     output wire [7:0]   o_seg,                  // Seven-segment segment outputs
     output wire         o_beep,                 // Buzzer output
@@ -69,9 +69,16 @@ module sms_fpga_top
     //------------------------------------------//---------------------------------------
     output wire         o_vga_hsync,            // VGA horizontal sync
     output wire         o_vga_vsync,            // VGA vertical sync
-    output wire [7:0]   o_vga_r,                // VGA red (8-bit)
-    output wire [7:0]   o_vga_g,                // VGA green (8-bit)
-    output wire [7:0]   o_vga_b                 // VGA blue (8-bit)
+    output wire [4:0]   o_vga_r,                // VGA red resistor ladder (5-bit)
+    output wire [5:0]   o_vga_g,                // VGA green resistor ladder (6-bit)
+    output wire [4:0]   o_vga_b,                // VGA blue resistor ladder (5-bit)
+    //------------------------------------------//---------------------------------------
+    // MicroSD SPI interface                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire         o_sd_mosi,              // SD SPI controller-out/card-in
+    output wire         o_sd_cs_n,              // SD SPI chip select (active-low)
+    input  wire         i_sd_miso,              // SD SPI card-out/controller-in
+    output wire         o_sd_clk                // SD SPI clock
 );
 
     //-----------------------------------------------------------------------------------
@@ -158,13 +165,11 @@ module sms_fpga_top
     // Board keys are active-low (0 = pressed) -- the same convention as real SMS
     // $DC/$DD -- so pass them straight through. Low nibble = P1 up/down/left/right;
     // upper nibble (P1 buttons, P2 up/down) tied to 1 = released.
-    assign w_joypad1_state = {4'b1111, i_ckey[3], i_ckey[2], i_ckey[1], i_ckey[0]};
+    assign w_joypad1_state = {6'b111111, i_ckey[1], i_ckey[0]};
     assign w_joypad2_state = 8'hFF;
     // Board LEDs are active-low.                       //-------------------------------
     assign o_leds[0] = ~r_heartbeat[24];                // LED0: heartbeat blink (~0.1 Hz)
     assign o_leds[1] = w_cpu_mreq_n;                    // LED1: lit during MREQ (memory access)
-    assign o_leds[2] = w_cpu_iorq_n;                    // LED2: lit during IORQ (I/O access)
-    assign o_leds[3] = w_cpu_halt_n;                    // LED3: lit while CPU halted
     // 7-seg debug: o_seg low nibble = inverted low nibble of the CPU address (raw
     // segment lines, not hex-decoded); o_dig ties all four digit-enables to $F.
     assign o_dig = 4'hF;
@@ -172,9 +177,14 @@ module sms_fpga_top
 
     assign o_beep = w_psg_audio;
 
-    assign o_vga_r = w_pixel_r;
-    assign o_vga_g = w_pixel_g;
-    assign o_vga_b = w_pixel_b;
+    assign o_vga_r = w_pixel_r[7:3];
+    assign o_vga_g = w_pixel_g[7:2];
+    assign o_vga_b = w_pixel_b[7:3];
+
+    // Park the card in SPI idle until the cartridge loader owns this interface.
+    assign o_sd_mosi = 1'b1;
+    assign o_sd_cs_n = 1'b1;
+    assign o_sd_clk  = 1'b0;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic

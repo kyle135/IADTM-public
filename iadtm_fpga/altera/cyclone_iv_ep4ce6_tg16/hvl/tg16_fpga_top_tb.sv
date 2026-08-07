@@ -5,16 +5,20 @@ module tg16_fpga_top_tb #(
 );
     logic clk;
     logic rstn;
-    logic [3:0] keys_n;
-    wire [3:0] leds;
+    logic [1:0] keys_n;
+    wire [1:0] leds;
     wire [3:0] dig;
     wire [7:0] seg;
     wire beep;
     wire hsync;
     wire vsync;
-    wire red;
-    wire green;
-    wire blue;
+    wire [4:0] red;
+    wire [5:0] green;
+    wire [4:0] blue;
+    wire sd_mosi;
+    wire sd_cs_n;
+    logic sd_miso;
+    wire sd_clk;
     logic seen_red;
     logic seen_green;
     logic seen_blue;
@@ -37,7 +41,11 @@ module tg16_fpga_top_tb #(
         .o_vga_vsync(vsync),
         .o_vga_r(red),
         .o_vga_g(green),
-        .o_vga_b(blue)
+        .o_vga_b(blue),
+        .o_sd_mosi(sd_mosi),
+        .o_sd_cs_n(sd_cs_n),
+        .i_sd_miso(sd_miso),
+        .o_sd_clk(sd_clk)
     );
 
     always #10 clk = ~clk;
@@ -45,7 +53,8 @@ module tg16_fpga_top_tb #(
     initial begin
         clk = 1'b0;
         rstn = 1'b0;
-        keys_n = 4'hF;
+        keys_n = 2'b11;
+        sd_miso = 1'b1;
         seen_red = 1'b0;
         seen_green = 1'b0;
         seen_blue = 1'b0;
@@ -64,7 +73,7 @@ module tg16_fpga_top_tb #(
             seen_beep_low |= !beep;
             seen_irq |= !dut.w_vdc_irq1_n;
             if (cycles == 1000)
-                keys_n = 4'hE;
+                keys_n = 2'b10;
         end
 
         if (!(seen_red && seen_green && seen_blue))
@@ -77,6 +86,8 @@ module tg16_fpga_top_tb #(
             $fatal(1, "board VDC raster IRQ activity missing");
         if (dut.w_controller_data_n === 4'hF)
             $fatal(1, "board controller path did not reflect key input");
+        if ({sd_cs_n, sd_clk, sd_mosi} !== 3'b101)
+            $fatal(1, "SD interface not parked in SPI idle");
 
         $display("[PASS] tg16_fpga_top_tb VCE+PSG+controller+VDC board paths");
         $finish;

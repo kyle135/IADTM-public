@@ -18,8 +18,8 @@ module sms_fpga_top_tb;
 
     logic        clk;
     logic        rstn;
-    wire [3:0]   leds;
-    logic [3:0]  ckey;
+    wire [1:0]   leds;
+    logic [1:0]  ckey;
     wire [3:0]   dig;
     wire [7:0]   seg;
     wire         beep;
@@ -28,8 +28,17 @@ module sms_fpga_top_tb;
     wire [7:0]   vga_r;
     wire [7:0]   vga_g;
     wire [7:0]   vga_b;
+    wire [4:0]   vga_r_pins;
+    wire [5:0]   vga_g_pins;
+    wire [4:0]   vga_b_pins;
+    wire         sd_mosi;
+    wire         sd_cs_n;
+    logic        sd_miso;
+    wire         sd_clk;
 
-
+    assign vga_r = dut.w_pixel_r;
+    assign vga_g = dut.w_pixel_g;
+    assign vga_b = dut.w_pixel_b;
 
     always #10 clk = ~clk;   // 20 ns period = 50 MHz board clock
 
@@ -242,7 +251,8 @@ module sms_fpga_top_tb;
 
         clk      = 1'b0;
         rstn     = 1'b0;
-        ckey     = 4'hF;
+        ckey     = 2'b11;
+        sd_miso  = 1'b1;
         seen_fetch_0000 = 1'b0;
         seen_fetch_0001 = 1'b0;
         expect_render_ovr = 1'b0;
@@ -490,6 +500,9 @@ module sms_fpga_top_tb;
         if (expect_no_cpu_line_int && seen_cpu_line_int) begin
             $fatal(1, "FAIL: CPU-visible line interrupt (w_line_int_n) asserted despite IE1=0.");
         end
+        if ({sd_cs_n, sd_clk, sd_mosi} !== 3'b101) begin
+            $fatal(1, "FAIL: SD interface not parked in SPI idle.");
+        end
 
         $display("PASS: ROM fetch observed and video outputs toggled.");
 
@@ -518,9 +531,13 @@ module sms_fpga_top_tb;
         //-----------------------------//------------------------------------------------
         .o_vga_hsync ( vga_hsync    ), // [ 1] VGA horizontal sync (active-low)
         .o_vga_vsync ( vga_vsync    ), // [ 1] VGA vertical sync (active-low)
-        .o_vga_r     ( vga_r        ), // [ 8] VGA red (active-high)
-        .o_vga_g     ( vga_g        ), // [ 8] VGA green (active-high)
-        .o_vga_b     ( vga_b        )); // [ 8] VGA blue (active-high)
+        .o_vga_r     ( vga_r_pins   ), // [ 5] VGA red resistor ladder
+        .o_vga_g     ( vga_g_pins   ), // [ 6] VGA green resistor ladder
+        .o_vga_b     ( vga_b_pins   ), // [ 5] VGA blue resistor ladder
+        .o_sd_mosi   ( sd_mosi      ), // [ 1] SD SPI MOSI
+        .o_sd_cs_n   ( sd_cs_n      ), // [ 1] SD SPI chip select
+        .i_sd_miso   ( sd_miso      ), // [ 1] SD SPI MISO
+        .o_sd_clk    ( sd_clk       )); // [ 1] SD SPI clock
 
 endmodule : sms_fpga_top_tb
 

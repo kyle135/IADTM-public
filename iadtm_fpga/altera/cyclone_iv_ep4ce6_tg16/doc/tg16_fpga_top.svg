@@ -144,22 +144,22 @@
   <path class="data" marker-end="url(#arrow)" d="M1195 442 H1400 V410 H1442"/>
 
   <g class="port" text-anchor="start">
-    <text x="1450" y="182">o_leds[3:0]</text>
+    <text x="1450" y="182">o_leds[1:0]</text>
     <text x="1450" y="216">o_dig[3:0]</text>
     <text x="1450" y="250">o_seg[7:0]</text>
     <text x="1450" y="407">o_beep</text>
-    <text x="1450" y="545">o_vga_{r,g,b}</text>
+    <text x="1450" y="545">o_vga_r[4:0],g[5:0],b[4:0]</text>
     <text x="1450" y="749">o_vga_hsync</text>
     <text x="1450" y="771">o_vga_vsync</text>
   </g>
   <g font-size="9" font-family="'Consolas','Courier New',monospace" fill="#94a3b8" text-anchor="start">
-    <text x="1450" y="195">PIN_84-87 (active-low)</text>
-    <text x="1450" y="229">PIN_133/135/136/137</text>
-    <text x="1450" y="263">PIN_121-132</text>
-    <text x="1450" y="420">PIN_110</text>
-    <text x="1450" y="558">PIN_104/105/106</text>
-    <text x="1450" y="762">PIN_101</text>
-    <text x="1450" y="784">PIN_103</text>
+    <text x="1450" y="195">PIN_98/87 (active-low)</text>
+    <text x="1450" y="229">virtual debug</text>
+    <text x="1450" y="263">virtual debug</text>
+    <text x="1450" y="420">virtual debug</text>
+    <text x="1450" y="558">P2 RGB565: PIN_60-80</text>
+    <text x="1450" y="762">P2: PIN_58</text>
+    <text x="1450" y="784">P2: PIN_59</text>
   </g>
 
   <g transform="translate(245 790)">

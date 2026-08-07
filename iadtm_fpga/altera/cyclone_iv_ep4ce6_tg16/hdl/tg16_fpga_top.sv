@@ -4,16 +4,20 @@ module tg16_fpga_top #(
 ) (
     input  wire       i_clk,
     input  wire       i_rstn,
-    output wire [3:0] o_leds,
-    input  wire [3:0] i_ckey,
+    output wire [1:0] o_leds,
+    input  wire [1:0] i_ckey,
     output wire [3:0] o_dig,
     output wire [7:0] o_seg,
     output wire       o_beep,
     output wire       o_vga_hsync,
     output wire       o_vga_vsync,
-    output wire       o_vga_r,
-    output wire       o_vga_g,
-    output wire       o_vga_b
+    output wire [4:0] o_vga_r,
+    output wire [5:0] o_vga_g,
+    output wire [4:0] o_vga_b,
+    output wire       o_sd_mosi,
+    output wire       o_sd_cs_n,
+    input  wire       i_sd_miso,
+    output wire       o_sd_clk
 );
     logic [1:0]  r_cpu_reset_sync;
     logic        r_irq1_meta;
@@ -167,7 +171,7 @@ module tg16_fpga_top #(
         .i_h_count(w_h_count),
         .i_v_count(w_v_count),
         .i_active_video(w_active_video),
-        .i_keys_n(i_ckey),
+        .i_keys_n({2'b11, i_ckey}),
         .i_gpio(r_gpio_sync),
         .o_controller_data_n(w_controller_data_n),
         .o_irq1_n(w_vdc_irq1_n),
@@ -176,13 +180,17 @@ module tg16_fpga_top #(
         .o_blue(w_video_blue)
     );
 
-    assign o_leds = ~{r_heartbeat[24], w_pll_locked, w_cpu_sync,
-                      w_physical_address[0]};
+    assign o_leds = ~{w_pll_locked, r_heartbeat[24]};
     assign o_dig = 4'hF;
     assign o_seg = ~w_gpio;
     assign o_beep = (r_audio_pwm < w_psg_audio);
-    assign o_vga_r = |w_video_red;
-    assign o_vga_g = |w_video_green;
-    assign o_vga_b = |w_video_blue;
+    assign o_vga_r = w_video_red[7:3];
+    assign o_vga_g = w_video_green[7:2];
+    assign o_vga_b = w_video_blue[7:3];
+
+    // Park the card in SPI idle until the HuCard loader owns this interface.
+    assign o_sd_mosi = 1'b1;
+    assign o_sd_cs_n = 1'b1;
+    assign o_sd_clk  = 1'b0;
 endmodule : tg16_fpga_top
 `default_nettype wire
