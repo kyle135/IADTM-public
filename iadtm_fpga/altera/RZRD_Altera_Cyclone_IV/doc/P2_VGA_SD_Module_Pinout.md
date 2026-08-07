@@ -78,8 +78,8 @@ resistor ladder, and purple denotes VGA sync.
 - **This mainboard also has its own onboard VGA D-sub connector** (silkscreened "VGA," located near the UART/PS2 ports, separate from this P2 module). Confirm you're wiring/constraining against the **P2 module's** FPGA pins above, not the onboard VGA port's pins — they are two independent signal paths on this kit.
 - The little pass-through board with "全能扩展小板" (universal expansion board) silkscreen, labeled E2/E4/P3/P4, appears to be a simple interposer/FPC adapter in this stack and is not expected to alter pin numbering — but this has not been independently confirmed either.
 - SD card is SPI-mode only on this module (4 signal lines: CS/MOSI/MISO/CLK). If you need full SDIO 4-bit bus, this module won't support it.
-- SMS constraints: [`cyclone_iv_ep4ce6_sms/syn/fpga_top.qsf`](../altera/cyclone_iv_ep4ce6_sms/syn/fpga_top.qsf)
-- TG16 constraints: [`cyclone_iv_ep4ce6_tg16/syn/fpga_top.qsf`](../altera/cyclone_iv_ep4ce6_tg16/syn/fpga_top.qsf)
+- SMS constraints: [`cyclone_iv_ep4ce6_sms/syn/fpga_top.qsf`](../cyclone_iv_ep4ce6_sms/syn/fpga_top.qsf)
+- TG16 constraints: [`cyclone_iv_ep4ce6_tg16/syn/fpga_top.qsf`](../cyclone_iv_ep4ce6_tg16/syn/fpga_top.qsf)
 
 ---
 

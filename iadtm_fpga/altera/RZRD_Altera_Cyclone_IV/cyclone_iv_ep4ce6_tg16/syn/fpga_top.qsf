@@ -16,16 +16,16 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_vdc.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_vce.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_board_io.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_fpga_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_regs.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_inst.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_core.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_mmu.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_timer.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_psg.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_gpio.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc6280.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_inst.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_core.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_mmu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_timer.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_psg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_gpio.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc6280.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv
 
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
 set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"

@@ -22,21 +22,21 @@ set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_ram_dp.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_render.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_fpga_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
 
 # Z80 core sources
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_pkg.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_instruction_decode.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_register_file.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_control_unit.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_bus_interface.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_alu.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_pc_control.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_writeback_unit.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_pkg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_instruction_decode.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_register_file.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_control_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_bus_interface.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_alu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_pc_control.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80_writeback_unit.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/zil_z80/hdl/z80.sv
 
 # Reused video timing utility
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv
 
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS "AS INPUT TRI-STATED"
 # nCEO (PIN_101) is used as user I/O in this board pinout (o_vga_hsync).

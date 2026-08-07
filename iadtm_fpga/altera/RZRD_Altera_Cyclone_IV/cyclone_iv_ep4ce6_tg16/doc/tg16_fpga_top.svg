@@ -25,7 +25,7 @@
 
   <rect x="0" y="0" width="1620" height="900" fill="#f8fafc"/>
   <text x="810" y="46" text-anchor="middle" font-size="26" font-weight="800" fill="#0f172a">TurboGrafx-16 / PC Engine on FPGA - Top-Level Block Diagram</text>
-  <text x="810" y="72" text-anchor="middle" font-size="13.5" fill="#64748b">iadtm_fpga/altera/cyclone_iv_ep4ce6_tg16 - module tg16_fpga_top (tg16_fpga_top.sv) - Cyclone IV EP4CE6 - HuC6280 baseline - VGA</text>
+  <text x="810" y="72" text-anchor="middle" font-size="13.5" fill="#64748b">RZRD Altera Cyclone IV - module tg16_fpga_top (tg16_fpga_top.sv) - EP4CE6 - HuC6280 baseline - VGA</text>
 
   <rect x="220" y="112" width="1250" height="695" rx="16" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>
   <text x="845" y="138" text-anchor="middle" font-size="12" font-weight="700" letter-spacing="1.5" fill="#0f172a">tg16_fpga_top  -  CYCLONE IV EP4CE6 FPGA</text>

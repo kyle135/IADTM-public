@@ -20,14 +20,14 @@ sudo apt-get update && sudo apt-get install -y \
 2. Run map-level simulation smoke test:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
 make verilator_sim_map
 ```
 
 3. Run full Quartus build:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
 make bit
 ```
 
@@ -106,7 +106,7 @@ Then add z88dk binaries to PATH in your shell init.
 
 ## Quick Validation
 
-From `iadtm_fpga/altera/cyclone_iv_ep4ce6_sms`:
+From `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`:
 
 ```bash
 make verilator_sim_map
@@ -116,7 +116,7 @@ This should pass the directed `sms_cpu_map_tb` checks.
 
 ## Simulate With .sms ROM
 
-From `iadtm_fpga/altera/cyclone_iv_ep4ce6_sms`:
+From `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`:
 
 ```bash
 make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms

@@ -32,7 +32,7 @@
   <rect x="0" y="0" width="1620" height="900" fill="#f8fafc"/>
 
   <text x="810" y="46" text-anchor="middle" font-size="26" font-weight="800" fill="#0f172a">Sega Master System on FPGA — Top-Level Block Diagram</text>
-  <text x="810" y="72" text-anchor="middle" font-size="13.5" fill="#64748b">iadtm_fpga/altera/cyclone_iv_ep4ce6_sms · module sms_fpga_top (sms_fpga_top.sv) · Cyclone IV EP4CE6 · Z80 + Mode-4 VDP + SN76489 PSG → VGA</text>
+  <text x="810" y="72" text-anchor="middle" font-size="13.5" fill="#64748b">RZRD Altera Cyclone IV · module sms_fpga_top (sms_fpga_top.sv) · EP4CE6 · Z80 + Mode-4 VDP + SN76489 PSG → VGA</text>
 
   <!-- FPGA chip -->
   <rect x="220" y="112" width="1250" height="695" rx="16" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>

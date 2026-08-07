@@ -11,14 +11,14 @@ with the VGA 2.0 / microSD module installed on P2. The
 `trozodejamon/ep4ce6CoreBoard` repository is the third-party pinout source, not
 the board's product name.
 The P2 mapping is Rev A and remains unverified against this specific unit; see
-[`P2_VGA_SD_Module_Pinout.md`](../../discrete/P2_VGA_SD_Module_Pinout.md) before
+[`P2_VGA_SD_Module_Pinout.md`](../doc/P2_VGA_SD_Module_Pinout.md) before
 first power-up. The top drives the module's RGB565 ladder; the microSD pins are
 wired for SPI and parked idle until a HuCard loader is integrated.
 
 Project style matches the existing Cyclone IV EP4CE6 console flows:
 
 - `iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`
-- `iadtm_fpga/altera/cyclone_iv_ep4ce6_sms`
+- `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`
 
 ## Goals
 
@@ -35,7 +35,7 @@ Activate the host compiler toolset used by Verilator, then run from this directo
 ```bash
 source /opt/rh/gcc-toolset-15/enable
 unset VERILATOR_ROOT
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_tg16
+cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_tg16
 make verilator_sim
 make tg16_gate_o
 make tg16_gate_p_preflight

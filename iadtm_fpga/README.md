@@ -16,8 +16,8 @@ projects, and archived experiments for the Intel/Altera and Xilinx targets.
 |------|-----------------|-----------|-------|
 | `altera/cyclone_iv_ep4ce6/` | EP4CE6 FPGA platform | Quartus Prime 18.0 | Main Cyclone IV EP4CE6 bring-up target; includes Verilator smoke flow and NES support |
 | `altera/cyclone_iv_ep4ce6_nes/` | EP4CE6 NES bring-up | Quartus Prime 18.0 | NES-oriented wrapper around the EP4CE6 platform |
-| `altera/cyclone_iv_ep4ce6_sms/` | EP4CE6 Sega Master System bring-up | Quartus Prime 18.0 | SMS-oriented wrapper around the EP4CE6 platform |
-| `altera/cyclone_iv_ep4ce6_tg16/` | EP4CE6 TurboGrafx-16 / PC Engine bring-up | Quartus Prime 18.0 | HuC6280-based console path on EP4CE6 |
+| `altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms/` | RZRD EP4CE6 Sega Master System bring-up | Quartus Prime 18.0 | SMS-oriented wrapper for the RZRD board |
+| `altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_tg16/` | RZRD EP4CE6 TurboGrafx-16 / PC Engine bring-up | Quartus Prime 18.0 | HuC6280-based console path for the RZRD board |
 | `altera/cyclone_iv_ep4cgx150/` | Cyclone IV GX EP4CGX150 MIPS32 SoC | Quartus Prime 18.0 | QMTECH core-board SoC target |
 | `altera/cyclone_iv_ep4cgx75/` | Cyclone IV GX EP4CGX75 PCIe x4 board | Quartus Prime 18.0 | A-E4GX V3.0 PCIe development board |
 | `altera/boards/cyclone_iv_ep4ce6_io_board/` | EP4CE6 passive module carrier | KiCad 9 / board CAD | Passive adapter for SDRAM, SD card, UART, and VGA modules |
@@ -69,7 +69,7 @@ make bit
 ```
 
 ```bash
-cd altera/cyclone_iv_ep4ce6_tg16
+cd altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_tg16
 make tg16_gate_a
 make tg16_gate_b
 make bit
@@ -92,8 +92,8 @@ build flow defined in the local `build.tcl`.
 
 - [EP4CE6 platform README](altera/cyclone_iv_ep4ce6/README.md)
 - [EP4CE6 NES bring-up notes](altera/cyclone_iv_ep4ce6_nes/README.md)
-- [EP4CE6 SMS bring-up notes](altera/cyclone_iv_ep4ce6_sms/README.md)
-- [EP4CE6 TG16 bring-up notes](altera/cyclone_iv_ep4ce6_tg16/README.md)
+- [RZRD EP4CE6 SMS bring-up notes](altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms/README.md)
+- [RZRD EP4CE6 TG16 bring-up notes](altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_tg16/README.md)
 - [EP4CGX150 SoC README](altera/cyclone_iv_ep4cgx150/README.md)
 - [EP4CGX75 board README](altera/cyclone_iv_ep4cgx75/README.md)
 - [XCK70T board README](xilinx/XCK70T/README.md)

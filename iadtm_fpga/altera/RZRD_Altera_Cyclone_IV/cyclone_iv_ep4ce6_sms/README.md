@@ -17,7 +17,7 @@ with the VGA 2.0 / microSD module installed on P2. The
 `trozodejamon/ep4ce6CoreBoard` repository is the third-party pinout source, not
 the board's product name.
 The P2 mapping is Rev A and remains unverified against this specific unit; see
-[`P2_VGA_SD_Module_Pinout.md`](../../discrete/P2_VGA_SD_Module_Pinout.md) before
+[`P2_VGA_SD_Module_Pinout.md`](../doc/P2_VGA_SD_Module_Pinout.md) before
 first power-up.
 
 Project style matches the existing Cyclone IV EP4CE6 flows used in:
@@ -25,7 +25,7 @@ Project style matches the existing Cyclone IV EP4CE6 flows used in:
 - `iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`
 
 The board's expansion-header pinout (previously kept here) now lives in
-[`boards/cyclone_iv_ep4ce6_io_board/header_pinout.md`](../boards/cyclone_iv_ep4ce6_io_board/header_pinout.md),
+[`boards/cyclone_iv_ep4ce6_io_board/header_pinout.md`](../../boards/cyclone_iv_ep4ce6_io_board/header_pinout.md),
 which also has a KiCad daughterboard design (VGA + SD card) built from it.
 
 
@@ -49,14 +49,14 @@ sudo apt-get update && sudo apt-get install -y \
 2. Run map-level simulation smoke test:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
 make verilator_sim_map
 ```
 
 3. Run top-level simulation with a Sega Master System ROM:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
 make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
 ```
 
@@ -66,7 +66,7 @@ This converts `.sms` to `sw/out/sms_rom.hex` and runs `sms_fpga_top_tb` with
 4. Run top-level simulation with VCD waveform capture:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
 make verilator_sim_top_sms_vcd SMS_ROM=/path/to/rom.sms
 gtkwave sms_fpga_top_tb.vcd
 ```
@@ -74,7 +74,7 @@ gtkwave sms_fpga_top_tb.vcd
 5. Run full Quartus build:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
 make bit
 ```
 
@@ -253,7 +253,7 @@ visible motion and targeted sprite-status correctness checks.
 
 ### Main verification targets
 
-Run from `iadtm_fpga/altera/cyclone_iv_ep4ce6_sms`:
+Run from `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`:
 
 ```bash
 make verilator_check_bg

@@ -4,7 +4,7 @@ export CCACHE_DISABLE ?= 1
 
 THIS_MAKEFILE := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_DIRECTORY := $(dir $(abspath $(THIS_MAKEFILE)))
-IADTM_ROOT := $(abspath $(THIS_DIRECTORY)/../../..)
+IADTM_ROOT := $(abspath $(THIS_DIRECTORY)/../../../..)
 IADTM_FPGA := $(IADTM_ROOT)/iadtm_fpga
 HUC6280_HDL := $(IADTM_ROOT)/iadtm_ip/units/cpu/huc_6280/hdl
 VGA_HDL := $(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl
