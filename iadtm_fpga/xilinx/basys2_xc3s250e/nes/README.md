@@ -14,6 +14,23 @@ It combines a repository 6502 CPU, a staged NES-oriented CPU/PPU register map,
 embedded mapper-0-style PRG ROM support, and a fit-safe VGA bridge for FPGA
 bring-up on the Cyclone IV EP4CE6 board.
 
+## Basys 2 Implementation Results
+
+Native Xilinx ISE 14.7 implementation for `XC3S250E-4CPG132`:
+
+| Resource | Used | Available | Utilization |
+| --- | ---: | ---: | ---: |
+| Slice flip-flops | 424 | 4,896 | 8% |
+| 4-input LUTs used as logic | 2,138 | 4,896 | 43% |
+| Total 4-input LUTs | 2,227 | 4,896 | 45% |
+| Occupied slices | 1,225 | 2,448 | 50% |
+| RAMB16 blocks | 1 | 12 | 8% |
+| Bonded I/Os | 31 | 92 | 33% |
+
+The 50 MHz clock constraint passes with no timing errors. The minimum period is
+3.192 ns, corresponding to a maximum reported frequency of 313.283 MHz. All
+timing constraints were met.
+
 ## Goals
 
 1. Keep a compile-clean NES-oriented top-level on EP4CE6.

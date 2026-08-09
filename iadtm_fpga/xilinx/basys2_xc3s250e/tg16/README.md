@@ -20,6 +20,26 @@ Project style matches the existing Cyclone IV EP4CE6 console flows:
 - `iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`
 - `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`
 
+## Basys 2 Implementation Results
+
+Native Xilinx ISE 14.7 implementation for `XC3S250E-4CPG132`:
+
+| Resource | Used | Available | Utilization |
+| --- | ---: | ---: | ---: |
+| Slice flip-flops | 821 | 4,896 | 16% |
+| 4-input LUTs used as logic | 3,623 | 4,896 | 73% |
+| Total 4-input LUTs | 3,802 | 4,896 | 77% |
+| Occupied slices | 2,083 | 2,448 | 85% |
+| RAMB16 blocks | 6 | 12 | 50% |
+| Bonded I/Os | 31 | 92 | 33% |
+
+| Clock domain | Constraint | Minimum period | Maximum frequency | Result |
+| --- | ---: | ---: | ---: | --- |
+| Board/VGA clock | 20.000 ns | 11.423 ns | 87.542 MHz | Met |
+| TG16 master clock | 46.667 ns | 46.504 ns | 21.504 MHz | Met |
+
+TRCE reports zero timing errors and all timing constraints met.
+
 ## Goals
 
 1. Build a compile-clean HuC6280 top-level wrapper for EP4CE6.

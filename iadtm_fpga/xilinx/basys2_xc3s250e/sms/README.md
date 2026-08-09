@@ -28,6 +28,23 @@ The board's expansion-header pinout (previously kept here) now lives in
 [`boards/cyclone_iv_ep4ce6_io_board/header_pinout.md`](../../boards/cyclone_iv_ep4ce6_io_board/header_pinout.md),
 which also has a KiCad daughterboard design (VGA + SD card) built from it.
 
+## Basys 2 Implementation Results
+
+Native Xilinx ISE 14.7 implementation for `XC3S250E-4CPG132`:
+
+| Resource | Used | Available | Utilization |
+| --- | ---: | ---: | ---: |
+| Slice flip-flops | 431 | 4,896 | 8% |
+| 4-input LUTs used as logic | 3,548 | 4,896 | 72% |
+| Total 4-input LUTs | 3,711 | 4,896 | 75% |
+| Occupied slices | 2,031 | 2,448 | 82% |
+| RAMB16 blocks | 12 | 12 | 100% |
+| Bonded I/Os | 31 | 92 | 33% |
+
+The 50 MHz clock constraint passes with no timing errors. The minimum period is
+7.455 ns, corresponding to a maximum reported frequency of 134.138 MHz. All
+timing constraints were met.
+
 
 ## Goals
 
