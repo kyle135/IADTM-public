@@ -37,7 +37,7 @@ module true_dual_port_memory
     //----------------------------------//--------------------------------------------------
     parameter int       D             = 32,    // Data bus width in bits (multiple of 8 when byte strobes are used)
     parameter int       N             = 1024,  // Number of elements in the RAM
-    parameter int       A             = $clog2(N), // Address bus width in bits
+    parameter int       A             = 10,    // Address width; 10 matches the default N=1024
     parameter bit       REGISTERED    = 1,     // 1: registered (1-cycle) read; 0: combinational read
     parameter bit       RESET_RDAT    = 0,     // 1: i_{a,b}rstn synchronously clears o_{a,b}rdat (REGISTERED=1 only)
     parameter           MEM_INIT_FILE = ""     // non-empty => $readmemh path; empty => zero-init in sim only
@@ -126,7 +126,36 @@ module true_dual_port_memory
         .rden_b         ( i_bena            ));// [I][1] Port B read enable
 
 `elsif XILINX_DUAL_PORT_RAM
-    // Instantiate Xilinx RAMB18E1 or similar here
+    wire [7:0] w_xilinx_ardat;
+    wire [7:0] w_xilinx_brdat;
+    wire       w_xilinx_aparity;
+    wire       w_xilinx_bparity;
+
+    assign o_ardat = {w_xilinx_aparity, w_xilinx_ardat};
+    assign o_brdat = {w_xilinx_bparity, w_xilinx_brdat};
+
+    RAMB16_S9_S9
+    #(  .WRITE_MODE_A ( "READ_FIRST" ),
+        .WRITE_MODE_B ( "READ_FIRST" ))
+    ram_inst
+    (   .CLKA         ( i_aclk                    ),
+        .ENA          ( i_aena                    ),
+        .SSRA         ( RESET_RDAT && !i_arstn    ),
+        .WEA          ( i_awena && i_awstrb[0]    ),
+        .ADDRA        ( {{(11-A){1'b0}}, i_aadr}  ),
+        .DIA          ( i_awdat[7:0]              ),
+        .DIPA         ( i_awdat[8]                ),
+        .DOA          ( w_xilinx_ardat            ),
+        .DOPA         ( w_xilinx_aparity          ),
+        .CLKB         ( i_bclk                    ),
+        .ENB          ( i_bena                    ),
+        .SSRB         ( RESET_RDAT && !i_brstn    ),
+        .WEB          ( i_bwena && i_bwstrb[0]    ),
+        .ADDRB        ( {{(11-A){1'b0}}, i_badr}  ),
+        .DIB          ( i_bwdat[7:0]              ),
+        .DIPB         ( i_bwdat[8]                ),
+        .DOB          ( w_xilinx_brdat            ),
+        .DOPB         ( w_xilinx_bparity          ));
 `else
     // Default behavioral model (for simulation)
 

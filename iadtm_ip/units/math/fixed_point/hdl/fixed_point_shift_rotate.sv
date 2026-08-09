@@ -36,7 +36,11 @@ module fixed_point_shift_rotate
     // Parameter(s)                     // Descriptions
     //----------------------------------//-------------------------------------
     parameter int       D = 32,         // Data path width in bits.
+`ifdef XILINX_ISE
+    parameter int       S = 3,          // NES uses an 8-bit datapath
+`else
     parameter int       S = $clog2(D),  // Shift amount width in bits
+`endif
     parameter TOP = "RTL"     // Top-level module type (RTL or HVL))  
 )  (//----------------------------------//-------------------------------------
     // Inputs                           // Description(s)
@@ -62,6 +66,24 @@ module fixed_point_shift_rotate
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
+
+`ifdef XILINX_ISE
+    wire [D-1:0] shift_left;
+    wire [D-1:0] shift_right;
+    wire [D-1:0] arithmetic_right;
+    wire [D-1:0] rotate_left;
+    wire [D-1:0] rotate_right;
+
+    assign shift_left = a << shift_amount;
+    assign shift_right = a >> shift_amount;
+    assign arithmetic_right = $signed(a) >>> shift_amount;
+    assign rotate_left = (a << shift_amount) | (a >> (D - shift_amount));
+    assign rotate_right = (a >> shift_amount) | (a << (D - shift_amount));
+    assign c = (shift_type == 2'b10) ?
+               (shift_direction ? rotate_right : rotate_left) :
+               ((shift_type == 2'b01) && shift_direction) ? arithmetic_right :
+               (shift_direction ? shift_right : shift_left);
+`else
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
@@ -89,6 +111,7 @@ module fixed_point_shift_rotate
         // Outputs                          // Direction, Size & Description(s)
         //----------------------------------//-------------------------------------------
         .c               ( c             ));// [O][N] Result output
+    `endif
 
 endmodule : fixed_point_shift_rotate
 `default_nettype wire

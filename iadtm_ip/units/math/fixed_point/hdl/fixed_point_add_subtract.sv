@@ -64,6 +64,16 @@ module fixed_point_add_subtract
     //-----------------------------------------------------------------------------------
     assign b_add_sub = subtract ? ~b : b;
 
+`ifdef XILINX_ISE
+    wire [D:0] add_result;
+    wire       signed_overflow;
+
+    assign add_result = {1'b0, a} + {1'b0, b_add_sub} + (subtract ^ ci);
+    assign c = add_result[D-1:0];
+    assign signed_overflow = (a[D-1] == b_add_sub[D-1]) && (a[D-1] != c[D-1]);
+    assign co = signed_unsigned ? signed_overflow : add_result[D];
+`else
+
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
@@ -90,6 +100,7 @@ module fixed_point_add_subtract
         //-------------------------------------//----------------------------------------
         .c              ( c                 ), // [O][N] Result C
         .co             ( co                ));// [O][1] Carry out
+    `endif
     
 endmodule : fixed_point_add_subtract
 `default_nettype wire

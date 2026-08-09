@@ -1,0 +1,21 @@
+*.timestamp
+*.json
+*.qws
+
+# Build artifacts
+obj_dir/
+*.o
+*.a
+
+# Generated simulation files
+.nes_sim_tmp/
+V*_tb
+V*_tb.exe
+
+# Generated ROM and image outputs
+sw/out/*.nes
+sw/out/*.ppm
+sw/out/*.png
+sw/out/nes_rom_manifest.txt
+
+# The checked-in public-domain bootstrap ROM generates HDL used by board builds.

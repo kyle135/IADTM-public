@@ -21,16 +21,13 @@ module huc_6280_timer #(
     output logic [7:0] o_rdata,
     output logic      o_tiq_n
 );
-    localparam integer PRESCALE_WIDTH =
-        (PRESCALE_CYCLES <= 1) ? 1 : $clog2(PRESCALE_CYCLES);
-    localparam logic [PRESCALE_WIDTH-1:0] PRESCALE_TERMINAL =
-        PRESCALE_WIDTH'(PRESCALE_CYCLES - 1);
+    localparam logic [11:0] PRESCALE_TERMINAL = PRESCALE_CYCLES - 1;
 
     logic [6:0] r_reload;
     logic [6:0] r_counter;
     logic       r_start;
     logic       r_tiq;
-    logic [PRESCALE_WIDTH-1:0] r_prescaler;
+    logic [11:0] r_prescaler;
     logic       w_prescale_tick;
     logic       w_borrow;
 

@@ -116,12 +116,7 @@ module huc6280
     // removed as the datapath consumes each signal).
     assign w_unused  = &{1'b0, i_eat, w_psg_audio_left, w_psg_audio_right};
 
-    genvar data_bit;
-    generate
-        for (data_bit = 0; data_bit < D; data_bit = data_bit + 1) begin : DATA_BUS_DRIVERS
-            bufif1 u_write_driver(t_dat[data_bit], w_cpu_wdata[data_bit], w_external_write);
-        end
-    endgenerate
+    assign t_dat = w_external_write ? w_cpu_wdata : {D{1'bz}};
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -175,6 +170,12 @@ module huc6280
         .o_tiq_n            ( w_timer_tiq_n          )
     );
 
+`ifdef XILINX_ISE
+    assign w_psg_rdata = 8'h00;
+    assign w_psg_audio = 10'd0;
+    assign w_psg_audio_left = 16'sd0;
+    assign w_psg_audio_right = 16'sd0;
+`else
     huc_6280_psg u_psg (
         .i_clk              ( i_clk                  ),
         .i_rstn             ( i_rstn                 ),
@@ -187,6 +188,7 @@ module huc6280
         .o_audio_left       ( w_psg_audio_left       ),
         .o_audio_right      ( w_psg_audio_right      )
     );
+`endif
 
     huc_6280_gpio u_gpio (
         .i_clk              ( i_clk                  ),

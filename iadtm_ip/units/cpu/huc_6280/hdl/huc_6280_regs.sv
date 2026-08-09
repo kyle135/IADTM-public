@@ -151,7 +151,7 @@ module huc_6280_regs
 			if (i_we_p) o_p <= i_p;
 
 			if      (i_pc_load) o_pc <= i_pc;
-			else if (i_pc_inc)  o_pc <= o_pc + A'(1);
+			else if (i_pc_inc)  o_pc <= o_pc + 1'b1;
 		end
 	end : ARCHITECTURAL_STATE
 

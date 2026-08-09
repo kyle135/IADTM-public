@@ -43,6 +43,13 @@ module huc_6280_psg (
     integer noise_index;
     integer period_index;
     integer wave_index;
+    integer lfo_sample;
+    integer lfo_delta;
+    integer effective_frequency;
+    logic [4:0] sample_code;
+    integer sample_value;
+    integer left_accum;
+    integer right_accum;
 
     function automatic integer level_scale(input logic [3:0] level);
         case (level)
@@ -116,10 +123,6 @@ module huc_6280_psg (
     endfunction
 
     always_comb begin
-        integer signed lfo_sample;
-        integer signed lfo_delta;
-        integer signed effective_frequency;
-
         for (period_index = 0; period_index < 6; period_index = period_index + 1)
             w_period[period_index] = (r_frequency[period_index] == 12'd0) ?
                                      20'd4096 : {8'd0, r_frequency[period_index]};
@@ -142,11 +145,6 @@ module huc_6280_psg (
     end
 
     always_comb begin
-        logic [4:0] sample_code;
-        integer signed sample_value;
-        integer signed left_accum;
-        integer signed right_accum;
-
         o_rdata = i_cs ? 8'hFF : 8'h00;
         o_audio = 10'd0;
         sample_code = 5'd0;

@@ -56,6 +56,8 @@ module mos_6502_program_counter
     // PC next-value computation
     //-----------------------------------------------------------------------------------
     logic [A-1:0] w_pc_next;                    // Computed next PC value
+    localparam [A-1:0] PC_ONE = 1;
+    localparam [A-1:0] RESET_VECTOR = 16'hFFFC;
     logic         w_unused;                     // Sink for unused input ports
 
     // Sink unused input ports to silence UNUSED lint (no functional effect)
@@ -63,7 +65,7 @@ module mos_6502_program_counter
 
     always_comb begin : PC_NEXT_COMPUTE
         // Default: increment PC by 1
-        w_pc_next = o_pc + A'(16'd1);
+        w_pc_next = o_pc + PC_ONE;
 
         case (i_ctrl_state)
             5'd5:  begin
@@ -74,10 +76,10 @@ module mos_6502_program_counter
                 if (i_is_branch) w_pc_next = i_branch_taken ? i_branch_target : o_pc;
             end
             5'd9:  w_pc_next = i_eff_addr_final;  // JSR target
-            5'd12: w_pc_next = i_is_rts ? (i_pc_return + A'(16'd1)) : i_pc_return;  // RTS adds 1; RTI uses exact return
+            5'd12: w_pc_next = i_is_rts ? (i_pc_return + PC_ONE) : i_pc_return;  // RTS adds 1; RTI uses exact return
             5'd18, 5'd22: w_pc_next = {i_op_hi, i_op_lo};  // Vector/indirect read
             5'd27: w_pc_next = {i_ind_hi, i_ind_lo};       // Indirect jump pointer
-            default: w_pc_next = o_pc + A'(16'd1);
+            default: w_pc_next = o_pc + PC_ONE;
         endcase
     end : PC_NEXT_COMPUTE
 
@@ -85,9 +87,9 @@ module mos_6502_program_counter
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : PC_REG
-        if      (!i_rstn) o_pc <= A'(16'hFFFC);     // Initialize PC to 0xFFFC (6502 reset vector address)
+        if      (!i_rstn) o_pc <= RESET_VECTOR;     // Initialize PC to 0xFFFC (6502 reset vector address)
         else if (i_load ) o_pc <= w_pc_next;        // Load computed next PC
-        else if (i_inc  ) o_pc <= o_pc + A'(16'd1); // If increment is enabled, increment PC by 1
+        else if (i_inc  ) o_pc <= o_pc + PC_ONE;    // If increment is enabled, increment PC by 1
     end : PC_REG
 
 endmodule : mos_6502_program_counter

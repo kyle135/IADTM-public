@@ -24,6 +24,7 @@ module simple_dual_port_memory
     //----------------------------------//--------------------------------------------------
     parameter int       D             = 32,    // Data bus width in bits (multiple of 8 when using i_wstrb < all-ones)
     parameter int       N             = 1024,  // Number of elements in the RAM
+    parameter int       A             = 10,    // Address width; 10 matches the default N=1024
     parameter bit       REGISTERED    = 1,     // 1: registered (1-cycle) read; 0: combinational read
     parameter bit       RESET_RDAT    = 0,     // 1: i_rstn synchronously clears o_rdat (REGISTERED=1 only)
     parameter           MEM_INIT_FILE = ""     // non-empty string => $readmemh path; empty (default) => zero-init in sim only (untyped to keep OpenROAD's slang/sv2v frontend happy)
@@ -35,14 +36,14 @@ module simple_dual_port_memory
     //----------------------------------//--------------------------------------------------
     // Write Interface                  // Descriptions
     //----------------------------------//--------------------------------------------------
-    input  wire [$clog2(N)-1:0]     i_wadr,     // Write address
+    input  wire [A-1:0]             i_wadr,     // Write address
     input  wire                     i_wena,     // Write enable
     input  wire [(D+7)/8-1:0]       i_wstrb,    // Per-byte write strobes (assert all-ones for whole-word write)
     input  wire [D-1:0]             i_wdat,     // Write data bus
     //----------------------------------//--------------------------------------------------
     // Read Interface                   // Descriptions
     //----------------------------------//--------------------------------------------------
-    input  wire [$clog2(N)-1:0]     i_radr,     // Read address
+    input  wire [A-1:0]             i_radr,     // Read address
     input  wire                     i_rena,     // Read enable (gates output register when SYNC_READ=1)
     output reg  [D-1:0]             o_rdat      // Read data bus
 );
@@ -52,7 +53,7 @@ module simple_dual_port_memory
     //-------------------------------------------------------------------------------------
     // Memory array
     //-------------------------------------------------------------------------------------
-    reg [D-1:0] mem [0:N-1];
+    (* ram_style = "block" *) reg [D-1:0] mem [0:N-1];
 
     generate
 `ifdef SKY130_SRAM
@@ -106,11 +107,18 @@ module simple_dual_port_memory
                 // synthesis translate_on
             end
 
-            always @(posedge i_clk) begin
-                if (i_wena) begin
+            if (B == 1) begin : gen_whole_word_write
+                always @(posedge i_clk) begin
+                    if (i_wena && i_wstrb[0])
+                        mem[i_wadr] <= i_wdat;
+                end
+            end else begin : gen_byte_write
+                always @(posedge i_clk) begin
+                    if (i_wena) begin
                     for (int b = 0; b < B; b = b + 1) begin
                         if (i_wstrb[b])
                             mem[i_wadr][b*8 +: 8] <= i_wdat[b*8 +: 8];
+                    end
                     end
                 end
             end
