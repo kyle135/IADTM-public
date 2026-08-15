@@ -141,8 +141,11 @@ program: quartus_check_ep4cgx150
 		echo "Or override it with: make program SOF_FILE=/path/to/design.sof"; \
 		exit 1; \
 	}
-	$(QUARTUS_PGM) --cable="$(CABLE)" --mode=JTAG \
-	    --operation="p;$(SOF_FILE)"
+	sed -i \
+	    -e 's|Path("[^"]*")|Path("")|' \
+	    -e 's|File("[^"]*")|File("$(abspath $(SOF_FILE))")|' \
+	    syn/jtag_chain.cdf
+	$(QUARTUS_PGM) -c "$(CABLE)" syn/jtag_chain.cdf
 
 
 program_openocd: ocd_check_ep4cgx150
@@ -194,7 +197,7 @@ help:
 	  '  make sta    - run Static Timing Analysis (quartus_sta)' \
 	  '  make bit    - full compile: synth -> fit -> asm -> sta' \
 	  '  make quartus_check_ep4cgx150 - verify Quartus sees a clean single-device JTAG chain' \
-	  '  make program - program .sof over Quartus JTAG' \
+	  '  make program - program .sof over Quartus JTAG via Chain1.cdf' \
 	  '  make program_openocd - program .svf over OpenOCD (debug/fallback path)' \
 		  '  make sim    - generate Quartus simulation files for Questa/ModelSim' \
 		  '  make quartus_sim - alias of sim' \
