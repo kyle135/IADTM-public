@@ -1,0 +1,21 @@
+name: SystemVerilog Lint
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: SystemVerilog Linter
+        uses: dalance/svlint-action@v1.0.2
+        with:
+          ruleset: style
+          files: |
+            **/*.sv
+            **/*.svh
