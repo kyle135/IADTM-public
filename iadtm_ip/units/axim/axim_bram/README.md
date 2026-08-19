@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_bram`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 AXI4-Lite slave bridge to a linearly-addressed block-RAM window. Exposes a
 `DEPTH × D`-bit memory region (default 4096 × 32 = 16 KiB) behind a standard
 AXI4-Lite slave port with full per-byte-strobe support and SLVERR responses
@@ -380,9 +383,9 @@ only standard cells — no native BRAM — so the four `$mem_v2` cells stay
 unmapped and the chip-area total below does *not* include the array. A
 real flow would replace them with OpenRAM-generated SRAM macros.
 
-Numbers come from the final `=== axim_bram ===` stat block of
-[`axim_bram_orfs_synth.log`](axim_bram_orfs_synth.log); RAM-block
-parameters come from `axim_bram_orfs.json`. Refresh with `make librelane_synth`
+Numbers come from the final `=== axim_bram ===` stat block of the generated
+`axim_bram_orfs_synth.log`; RAM-block parameters come from the generated
+`axim_bram_orfs.json`. Refresh with `make librelane_synth`
 after any HDL change.
 
 | Metric                                                  | Value |
@@ -410,14 +413,14 @@ discrete flops.
 
 No known functional issues. Optional enhancements parked for later:
 
-- [ ] **Vendor BRAM mapping.** Add a vendor-specific synth path that infers
+- **Vendor BRAM mapping.** Add a vendor-specific synth path that infers
   `RAMB36E1` (Xilinx) or `SB_RAM40_4K` (iCE40) so implementation-time area
   and timing reports reflect realistic device usage.
-- [ ] **Place-and-route timing in the flow.** Add a `make pnr-ice40`
+- **Place-and-route timing in the flow.** Add a `make pnr-ice40`
       target that runs `nextpnr-ice40` + `icetime` after `yosys-synth`,
       and a `make pnr-xilinx` target that drives Vivado for an `xc7` STA
       report.
-- [ ] **Read-while-write hazard documentation.** A read to the same word
+- **Read-while-write hazard documentation.** A read to the same word
       mid-write returns the *old* value (the BRAM is configured for
       "read-first" semantics by virtue of the read register being clocked
       from the cycle-before write address). Document the expected behavior

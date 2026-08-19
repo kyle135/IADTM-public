@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/ahb/ahb_direct_mapped_cache`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 This unit packages a small AHB-Lite wrapper around the protocol-agnostic direct-mapped write-back cache controller. The wrapper translates between the upstream AHB-Lite transaction interface and the controller's simpler request/acknowledge handshake, while also acting as a lightweight memory bridge for downstream word accesses.

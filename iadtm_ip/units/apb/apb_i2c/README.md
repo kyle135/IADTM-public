@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/apb/apb_i2c`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 APB-attached I²C master peripheral: an APB register front-end wrapping the shared

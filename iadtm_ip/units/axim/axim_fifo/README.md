@@ -2,10 +2,14 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_fifo`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
-AXI4 Memory-Mapped to FIFO interface. Bridges an AXI4 master to a generic FIFO,
-translating AXI4 write and read transactions into FIFO push/pop operations.
+Read-only AXI4 Memory-Mapped master that moves a requested memory burst into a generic
+FIFO. Control inputs provide the start address and burst length; the module drives the
+AXI AR/R channels and writes each accepted read beat to the FIFO.
 
 ---
 
@@ -13,7 +17,7 @@ translating AXI4 write and read transactions into FIFO push/pop operations.
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/axim_fifo.sv` | `axim_fifo` | **Present** (completeness uncertain) |
+| `hdl/axim_fifo.sv` | `axim_fifo` | **Implemented** |
 
 ---
 
@@ -36,19 +40,21 @@ translating AXI4 write and read transactions into FIFO push/pop operations.
 
 ### Interface
 
-- AXI4 master-facing channels: AW, W, B (write path), AR, R (read path)
-- FIFO-facing signals: write enable, read enable, data in/out, full/empty status
+- Control: `m_axim_read_addr`, `m_axim_read_length`, `m_axim_read_start`, `busy`, and `done`
+- AXI4 master-facing channels: AR and R only
+- FIFO-facing signals: `fifo_wena`, `fifo_wdata`, and `fifo_full`
 
 ---
 
 ## Verification
 
-No testbench found.
+`hvl/axim_fifo_tb.sv` is a directed, self-checking regression. It connects an AXI BRAM
+slave and behavioral FIFO, verifies reset behavior, issues an incrementing read burst,
+and compares all FIFO data against the initialized memory image.
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] Audit module body for completeness — verify both write and read paths are implemented.
-- [ ] Write testbench with a FIFO model: verify AXI writes push to FIFO; AXI reads pop from FIFO; full/empty back-pressure is handled.
-- [ ] Verify burst handling (INCR burst type vs. single transfers).
+No unit-specific open item is recorded. The module is intentionally a read-to-FIFO data
+mover; it does not implement AXI write channels.

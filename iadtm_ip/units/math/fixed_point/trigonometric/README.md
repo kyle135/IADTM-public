@@ -1,5 +1,8 @@
 # Fixed-Point Trigonometric Functions
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 `trigonometric` computes sine, cosine, tangent, cosecant, secant, and cotangent from a signed fixed-point radian angle. It structurally composes the existing fixed-point `add`, `multiply`, and `divide` units; the trigonometric datapath contains no native runtime addition, multiplication, or division operators.

@@ -1,5 +1,8 @@
 # compare — IEEE 754 SP Floating-Point Comparator
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **compare** module implements IEEE 754 single-precision floating-point

@@ -1,5 +1,8 @@
 # compare — Fixed-Point Comparator IP
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **compare** module is a parameterized, purely combinational D-bit comparator with selectable micro-architecture. It supports both **unsigned** and **signed** (two's-complement) comparison modes, producing three mutually-exclusive output flags: `gt` (greater-than), `eq` (equal), and `lt` (less-than).

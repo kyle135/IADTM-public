@@ -1,5 +1,8 @@
 # alu — MIPS32 Release 1 Arithmetic Logic Unit
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The alu implements the integer execution pipeline for a MIPS32 Release 1 processor. It accepts a decoded instruction word together with register-file read data, executes the operation in a single clock cycle, and produces write-back data plus overflow and zero flags.
@@ -192,4 +195,3 @@ The Makefile sources file lists from `inc/alu_filelist.mk` and tool recipes from
 ## License
 
 It's All Digital To Me © 2018 by Kyle D. Gilsdorf — Licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
-

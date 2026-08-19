@@ -1,6 +1,10 @@
-﻿# Sprite Engine
+# Sprite Engine
 
 Real-time sprite rendering and scaling engine for FPGA, targeting vga display output over a Wishbone bus.
+
+**Maturity:** **Stub**. The document describes the intended architecture; the
+current verification collateral uses a placeholder DUT rather than a complete
+sprite-engine implementation.
 
 > Items marked **`[PLACEHOLDER]`** require verification or completion.
 
@@ -756,6 +760,9 @@ C:\sprite_engine\
 
 # ModelSim SE 6.1 (Linux)
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 vsim -do "do RTL/sprite_engine.mpf"
 
 ```
@@ -815,4 +822,3 @@ gcc -Wall -Wextra -o bmp_scaler bmp_scaler.c
 > Confirm whether these are loaded from `VGA_HTIM` / `VGA_VTIM` registers at runtime
 
 > or hard-coded in the RTL.
-

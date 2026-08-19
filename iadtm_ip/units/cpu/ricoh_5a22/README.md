@@ -1,5 +1,8 @@
 # ricoh_5a22 — Ricoh 5A22 (SNES S-CPU)
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 The Ricoh 5A22 is the CPU of the Super Nintendo Entertainment System: a custom
 processor built around the Western Design Center (WDC) 65C816 16-bit core. While
 it features a 16-bit instruction set, the 5A22 utilizes an 8-bit external data

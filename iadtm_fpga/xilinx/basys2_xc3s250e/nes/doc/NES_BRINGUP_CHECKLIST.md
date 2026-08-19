@@ -1,32 +1,34 @@
-# NES Bring-Up Checklist (EP4CE6)
+# NES Bring-Up Procedure (EP4CE6 Target-Local Flow)
 
-Use this checklist for repeatable hardware bring-up runs.
+Use these steps for repeatable hardware bring-up runs. They are reset for each run and
+are not open repository issues; persistent failures belong in the
+[central issue index](../../../../../ISSUES.md).
 
 ## Pre-Run
 
-- [ ] Active top-level is `nes_fpga_top` in `fpga_top.qsf`.
-- [ ] ROM is mapper 0 (NROM) and passes converter checks.
-- [ ] `sw/out/nes_rom_manifest.txt` has expected vectors.
+1. Confirm the active top-level is `nes_fpga_top` in `fpga_top.qsf`.
+2. Confirm the ROM is mapper 0 (NROM) and passes converter checks.
+3. Confirm `sw/out/nes_rom_manifest.txt` has the expected vectors.
 
 ## Build
 
-- [ ] `make nes_ci NES_ROM=/absolute/path/to/rom.nes` completes successfully.
-- [ ] Quartus map/fit/asm/sta complete with 0 errors.
-- [ ] Manifest summary captured in log.
+1. Run `make nes_ci NES_ROM=/absolute/path/to/rom.nes` successfully.
+2. Confirm Quartus map, fit, assembly, and timing analysis complete with zero errors.
+3. Capture the manifest summary in the run log.
 
 ## Functional Observations
 
-- [ ] `leds[0]` heartbeat is toggling.
-- [ ] `leds[1]` shows CPU activity (`SYNC`).
-- [ ] `seg[0..3]` track A/B/Select/Start button state.
-- [ ] No unexpected reset looping.
+1. Observe `leds[0]` toggling as the heartbeat.
+2. Observe CPU activity (`SYNC`) on `leds[1]`.
+3. Confirm `seg[0..3]` track A/B/Select/Start button state.
+4. Confirm there is no unexpected reset loop.
 
 ## Record
 
-- [ ] Save ROM path and SHA (`prg_sha256`) from manifest.
-- [ ] Save vector values: NMI/RESET/IRQ.
-- [ ] Save build timestamp and git commit.
-- [ ] Note pass/fail and visible behavior.
+1. Save the ROM path and `prg_sha256` value from the manifest.
+2. Save the NMI, RESET, and IRQ vectors.
+3. Save the build timestamp and Git commit.
+4. Record pass/fail status and visible behavior.
 
 ## Golden Baseline Entry #1
 

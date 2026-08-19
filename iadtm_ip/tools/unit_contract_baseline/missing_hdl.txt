@@ -1,9 +1,1 @@
-units/axim
-units/axim/axim_master_bfm
-units/basic_combinational_logic
-units/basic_synchronous_logic
-units/cache
-units/cpu
-units/display/display_port
-units/memory
-units/wishbone
+# No accepted contract debt. Use NO_HDL.md only for verification-only units.

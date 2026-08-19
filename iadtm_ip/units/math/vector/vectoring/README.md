@@ -1,5 +1,8 @@
 # vectoring
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 Small packed-vector accumulator used as a vectoring primitive.
 
 ## Overview

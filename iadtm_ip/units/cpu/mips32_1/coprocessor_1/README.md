@@ -1,5 +1,8 @@
 # Coprocessor 1 (CP1) Design Guide for mips32_1
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## 1. Purpose
 
 CP1 is the floating-point coprocessor subsystem in MIPS32. In a full implementation it provides:
@@ -13,7 +16,7 @@ In the current project, CP1 is intentionally implemented as a register-file stub
 
 ## 2. Current RTL Status
 
-Implemented in [iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv](iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1.sv):
+Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
 
 1. 32x32 FPR array (`fpr[0:31]`)
 2. synchronous writes via `cp1_en && cp1_we`
@@ -67,7 +70,7 @@ A complete CP1 implementation should add an FCSR control register containing:
 4. cause bits
 5. condition-code bits (FCC)
 
-The package [iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv](iadtm_ip/units/cpu/mips32_1/coprocessor_1/hdl/coprocessor_1_hdl_pkg.sv) now includes starter constants for FCSR field regions.
+The package [`hdl/coprocessor_1_hdl_pkg.sv`](hdl/coprocessor_1_hdl_pkg.sv) now includes starter constants for FCSR field regions.
 
 ## 5. Instruction Taxonomy and Staged Enablement
 
@@ -198,4 +201,3 @@ CP1 is not just a storage block; it is a three-layer subsystem:
 3. architecture layer (instruction semantics, traps, exception contract)
 
 Current work has completed the state-layer skeleton. The next milestone is to close the architecture layer before expanding arithmetic coverage.
-

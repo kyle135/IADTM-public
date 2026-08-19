@@ -1,5 +1,8 @@
 # Direct-Mapped Cache Controller
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Why Caches Exist
 
 A modern CPU core executes an instruction in roughly 1–3 ns.  

@@ -2,12 +2,17 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_sram`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
-AXI4 to SRAM memory interface. The HDL file `axim_sram.sv` bridges an AXI4
-master to an external SRAM device. The file contains mixed VHDL/SystemVerilog syntax
-(a `library IEEE; use IEEE.STD_LOGIC_1164.ALL;` preamble in a `.sv` file), indicating
-it requires cleanup.
+External SRAM pin-interface prototype. The former mixed-language body has been
+replaced with valid SystemVerilog that drives safe controls and passes a
+single-cycle strobe interface through to the SRAM pins. Despite the historical
+unit name, the current module does not implement AXI channels.
+
+**Maturity:** **Behavioral**
 
 ---
 
@@ -15,7 +20,7 @@ it requires cleanup.
 
 | File | Module | Status | Notes |
 |------|--------|--------|-------|
-| `hdl/axim_sram.sv` | `axim_sram` | **Buggy** | VHDL library imports in a SystemVerilog file; may not compile |
+| `hdl/axim_sram.sv` | `axim_sram` | Behavioral safe-output/pass-through implementation | Controller state machine remains TODO |
 
 ---
 
@@ -28,28 +33,30 @@ it requires cleanup.
 | `ADDR_WIDTH` | 26 | SRAM address bus width |
 | `DATA_WIDTH` | 16 | SRAM data bus width (16-bit SRAM typical) |
 
-### Ports (partial)
+### Ports
 
 | Port | Direction | Description |
 |------|-----------|-------------|
 | `clk_o` | output | Clock output to SRAM |
-| AXI4 slave channels | — | AW, W, B, AR, R |
-| `sram_addr[ADDR_WIDTH-1:0]` | output | SRAM address |
-| `sram_data[DATA_WIDTH-1:0]` | inout | SRAM data bus (bidirectional) |
-| `sram_oen` | output | Output enable (active-low) |
-| `sram_wen` | output | Write enable (active-low) |
-| `sram_cen` | output | Chip enable (active-low) |
+| `addr_i`, `data_i`, `data_o` | mixed | Fabric-side address and data |
+| `we_i`, `go_i`, `wait_i` | input | Fabric-side write, request, and wait controls |
+| `addr_o`, `data_io` | output/inout | External SRAM address and bidirectional data |
+| `output_enable_o`, `write_en_o`, `chip_enable_o` | output | External SRAM controls |
+| `lower_byte_en_o`, `upper_byte_en_o` | output | Byte enables |
 
 ---
 
 ## Verification
 
-No testbench found.
+`hvl/axim_sram_tb.sv` is a directed, self-checking regression for the current
+pass-through contract. It covers idle controls, read and write pin direction,
+address/clock propagation, and a simple external SRAM data model.
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] **`axim_sram.sv`**: Remove `library IEEE; use IEEE.STD_LOGIC_1164.ALL;` lines — these are VHDL and are invalid in a SystemVerilog file.
-- [ ] Audit full module body for completeness after syntax cleanup.
-- [ ] Write testbench with an SRAM model: verify write/read round-trips, bus-turnaround cycles for reads, and burst support.
+- Decide whether this unit should be renamed to match its strobe interface or expanded into a real AXI slave.
+- Implement wait-state handling and a registered read/write state machine.
+- Extend the SRAM-model regression for wait states, bus-turnaround cycles, and the
+  final registered controller contract.

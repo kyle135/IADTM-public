@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/wishbone`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../ISSUES.md).
+
 ## Overview
 
 Top-level Wishbone library. Provides a shared SystemVerilog interface (`WishBone_if`)
@@ -15,6 +18,9 @@ pipelined master with an AXI4-Lite slave request interface — real RTL, not a s
 
 ```
 wishbone/
+├── Makefile                         — Shared-source inspection entry point
+├── NO_HDL.md                        — Verification-only root marker
+├── inc/wishbone_filelist.mk         — Shared interface source manifest
 ├── hvl/
 │   └── interfaces/
 │       └── wish_bone_interface.sv   — Shared WishBone_if interface definition
@@ -33,14 +39,16 @@ wishbone/
 | `B` | `D/8` | Byte select width |
 
 Ports: `clk_i` (system clock), `rst_i` (active-high reset).
-Signals: `clk_i`, `rst_i`, `adr_o`, `dat_i`, `dat_o`, `we_o`, `stb_o`, `cyc_o`, `ack_i`, `sel_o`.
+Signals include `addr_o`, `dat_i`, `dat_o`, `we_o`, `stb_o`, `cyc_o`, `ack_i`, and `sel_o`.
 
-> **Note:** `wish_bone_interface.sv` has a structural issue — signals are declared both
-> inside and outside the port list. Cleanup needed.
+Verify the shared source manifest without invoking a simulator:
+
+```bash
+make -C iadtm_ip/units/wishbone check-sources
+```
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] Fix `wish_bone_interface.sv`: signals `clk_i` and `rst_i` are declared twice (in port list and body).
-- [ ] Add Wishbone B3 protocol checker assertions to the interface.
+- Add Wishbone B4 protocol-checker assertions to the interface.

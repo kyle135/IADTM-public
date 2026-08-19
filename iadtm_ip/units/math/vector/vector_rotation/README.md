@@ -1,5 +1,8 @@
 # vector_rotation
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 Rotate a packed vector left or right.
 
 ## Overview

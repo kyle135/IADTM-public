@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/ahb/periph_top`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 `periph_top` is an AHB-Lite slave that acts as a peripheral subsystem top-level.
@@ -82,11 +85,10 @@ graph TD
 
 | File | Status |
 |------|--------|
-| `hvl/` | **No testbench** — no HVL directory found |
+| `hvl/periph_top_tb.sv` | **Directed, self-checking** — reset, GPIO, UART, timer, and IDLE/NONSEQ transfer coverage |
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] Add a directed AHB testbench: write/read each peripheral register; verify address decode boundaries; check reserved address behaviour.
-- [ ] Verify `HTRANS` decode handles IDLE and BUSY correctly (no spurious writes).
+- Extend the directed regression with `HTRANS=BUSY` and reserved/boundary-address cases.

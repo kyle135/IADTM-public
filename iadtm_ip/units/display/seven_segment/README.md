@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/display/seven_segment`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Generic 4-digit common-anode 7-segment LED display driver. Time-multiplexes
 four hex nibbles onto a shared segment-cathode bus at a configurable
 per-digit refresh rate.

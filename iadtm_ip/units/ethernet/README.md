@@ -1,36 +1,34 @@
-# Ethernet
+# Ethernet MAC
 
 **Unit path:** `iadtm_ip/units/ethernet`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../ISSUES.md).
+
 ## Overview
 
-Ethernet MAC/PHY verification unit. Based on prior audit, this directory contains HVL
-(testbench) files only — no synthesisable RTL was found. This unit is a verification
-environment placeholder for an Ethernet DUT that has not yet been implemented.
+Synthesisable Ethernet MAC datapath with an 8-bit GMII-side interface and AXI-Stream
+payload interfaces. The transmitter emits preamble, SFD, payload, and optional FCS; the
+receiver recognizes preamble/SFD, forwards payload data, and drops frames marked with a
+GMII receive error. A basic MDC clock output is also provided.
 
----
+## HDL Files
 
-## Directory Structure
+| File | Module | Status |
+|------|--------|--------|
+| `hdl/ethernet_mac.sv` | `ethernet_mac` | Implemented behavioral MAC |
 
-```
-ethernet/
-└── hvl/        — Testbench / UVM components (no hdl/ directory)
-```
+The `GMII` and `CRC_EN` parameters select the interface mode flag and FCS generation.
+No external PHY implementation is included.
 
----
+## Verification
 
-## Design State
-
-| Layer | Status |
-|-------|--------|
-| RTL / HDL | **Not present** — no `hdl/` directory |
-| HVL (UVM components) | Files present (completeness unknown) |
-
----
+`hvl/ethernet_mac_tb.sv` is a directed, self-checking regression covering idle reset,
+TX preamble/SFD/payload, RX frame recognition, receive-error dropping, and TX ready
+behavior. The current regression sets `CRC_EN=0`.
 
 ## Known Issues / TODO
 
-- [ ] Create `hdl/` directory and implement an Ethernet MAC (IEEE 802.3 / GMII or MII interface).
-- [ ] Audit HVL files to determine what protocol layer is targeted (100BASE-TX, Gigabit, etc.).
-- [ ] Decide on target: Ethernet MAC only, MAC+PHY, or just a BFM for an external MAC IP.
-- [ ] Once RTL exists, wire up the existing HVL components and run directed tests.
+- Expand the regression with FCS enabled, CRC/error checking, minimum/maximum frame
+  sizes, inter-packet gap, and sustained AXI-Stream backpressure before claiming IEEE
+  802.3 MAC compliance.

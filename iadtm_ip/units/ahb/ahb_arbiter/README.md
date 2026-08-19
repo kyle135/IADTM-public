@@ -1,5 +1,8 @@
 # AHB Arbiter (AHB-Lite, N-Master to 1-Slave)
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## 1. Scope and Purpose
 
 This unit implements a parameterized, synthesizable AHB-Lite arbiter (`ahb_arbiter`) that multiplexes `N` master request channels into one downstream slave channel.

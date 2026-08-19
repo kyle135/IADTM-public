@@ -1,5 +1,8 @@
 # encoder
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Simple priority encoder.
 
 ## Overview

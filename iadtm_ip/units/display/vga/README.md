@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/display/vga`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 VGA display controller. Contains a VGA sync counter module and a pixel RAM, plus a UVM

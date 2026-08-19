@@ -1,5 +1,8 @@
 # square_root
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 Small iterative square-root primitive.
 
 ## Overview

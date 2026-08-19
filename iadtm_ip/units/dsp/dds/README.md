@@ -1,5 +1,8 @@
 # non_commensurate_sample_mapper (dds)
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 The **non_commensurate_sample_mapper** is a Direct Digital Synthesis (dds) engine that generates GPS L1 C/A and P-code carrier waveforms at a non-commensurate sample rate for transmission over a JESD204B SerDes interface. It accepts baseband I/Q symbol streams (spread-spectrum chip data), maps them to the appropriate waveform (sine, cosine, or their combinations), and produces 16 time-interleaved 16-bit samples per 375 MHz frame clock — yielding an effective output rate of **6 GS/s**.
@@ -71,7 +74,7 @@ block-beta
 | `symbol_interface` | [hdl/symbol_interface.sv](hdl/symbol_interface.sv) | Cross-clock-domain symbol interface; maps I/Q chips to 3-bit waveform codes via async FIFO and AXI-Stream skid buffer |
 | `phase_accumulator` | [hdl/phase_accumulator.sv](hdl/phase_accumulator.sv) | 16 parallel 48-bit phase accumulators producing 12-bit LUT indices each clock |
 | `wave_mux` | [hdl/wave_mux.sv](hdl/wave_mux.sv) | 8-waveform ROM LUT lookup, wave-counting chip-transition detection, and final JESD sample muxing |
-| `NonCommensurateSampleMapperHDL_pkg` | [hdl/ddshdl_pkg.sv](hdl/ddshdl_pkg.sv) | Auto-generated package with computed JESD/GPS/DSP constants |
+| `NonCommensurateSampleMapperHDL_pkg` | [hdl/dds_hdl_pkg.sv](hdl/dds_hdl_pkg.sv) | Auto-generated package with computed JESD/GPS/DSP constants |
 
 ### External Dependencies
 

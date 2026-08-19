@@ -1,5 +1,8 @@
 # decoder
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Binary decoder with one-hot output.
 
 ## Overview

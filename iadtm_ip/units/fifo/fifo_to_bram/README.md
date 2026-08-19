@@ -1,5 +1,8 @@
 # fifo_to_bram
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 A bridge module that reads data from a FIFO and writes it to a Block RAM (BRAM) interface at sequentially incrementing addresses. Transfer begins when the `arm` input is asserted and completes after `N` elements have been written, at which point the `done` output is raised. Deasserting `arm` resets the address counter and done flag, preparing for a new transfer.
 
 ## Parameters

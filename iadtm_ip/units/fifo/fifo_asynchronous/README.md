@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/fifo/fifo_asynchronous`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 A parameterisable dual-clock asynchronous FIFO using Gray-coded pointer
 synchronisation for safe clock-domain crossing (CDC). Implements the
 classic Cummings-style architecture with independent write and read
@@ -37,7 +40,7 @@ so the FIFO doesn't flop-explode the entire array.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-legacy-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -364,10 +367,9 @@ corner. Default parameters: `D=32`, `N=1024`.
 
 ### 9.2 Legacy Mapped Synthesis (sky130hd)
 
-Numbers come from the final `=== fifo_asynchronous ===` stat block of
-[`fifo_asynchronous_orfs_synth.log`](fifo_asynchronous_orfs_synth.log);
-RAM-block parameters come from
-[`fifo_asynchronous_orfs.json`](fifo_asynchronous_orfs.json).
+Numbers come from the final `=== fifo_asynchronous ===` stat block of the generated
+`fifo_asynchronous_orfs_synth.log`; RAM-block parameters come from the generated
+`fifo_asynchronous_orfs.json`.
 
 | Metric                                                  | Value |
 |---------------------------------------------------------|-------|
@@ -394,18 +396,13 @@ contributes the rest of the 215-cell footprint.
 
 ## 10. Known Issues / TODO
 
-- [ ] **No vendor place-and-route timing yet.** The documented §9.2 numbers
+- **No vendor place-and-route timing yet.** The documented §9.2 numbers
   are ORFS netlist-level results only; a device-specific implementation
   report would still be useful.
-- [ ] **No full / empty protection inside the DUT.** The integrator
-      must check `o_full` before driving `i_wena=1` and `o_empty`
-      before `i_rena=1`. Wiring an internal gate would simplify the
-      caller at the cost of slightly more logic.
-- [ ] **Synchroniser reset gap.** After reset, synchronised pointers
-      are indeterminate for up to 2 destination clock cycles. The
-      caller must wait both clock domains out before the first access.
-      A self-clearing handshake at the DUT boundary would remove that
-      burden.
+
+Writes and reads are already gated internally with `~o_full` and `~o_empty`,
+respectively. Both pointer synchronizers use their destination-domain reset,
+so synchronized pointers return deterministically to zero.
 
 ---
 

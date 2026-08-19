@@ -1,5 +1,8 @@
 # apb_memory_interface
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 APB slave memory interface with proper APB FSM (IDLE → SETUP → ACCESS) per the

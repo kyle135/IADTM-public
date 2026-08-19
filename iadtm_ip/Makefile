@@ -6,7 +6,7 @@
 # To build or simulate a specific unit, run make from its directory.
 #------------------------------------------------------------------------------
 
-.PHONY: help list-units contract sanity apb-lint librelane-list librelane-prepare
+.PHONY: help list-units contract markdown-links sanity apb-lint librelane-list librelane-prepare
 
 help:
 	@echo "IADTM IP Build System"
@@ -30,6 +30,7 @@ help:
 	@echo "  librelane-prepare  - Prepare every unit for LibreLane"
 	@echo "  apb-lint           - Verilator lint gate for APB wrappers"
 	@echo "  contract           - Verify per-unit directory shape"
+	@echo "  markdown-links     - Verify repository-local Markdown paths and anchors"
 	@echo "  sanity             - General sanity checks"
 	@echo ""
 	@echo "Run 'make list-units' to see all available units."
@@ -44,6 +45,9 @@ sanity:
 
 contract:
 	@bash tools/check_unit_contract.sh
+
+markdown-links:
+	@python3 tools/check_markdown_links.py
 
 apb-lint:
 	@bash tools/check_apb_verilator_lint.sh

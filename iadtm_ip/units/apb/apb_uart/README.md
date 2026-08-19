@@ -1,5 +1,8 @@
 # apb_uart
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 APB wrapper for the generic UART protocol engine.
 
 - Wrapper: `hdl/apb_uart.sv`

@@ -1,5 +1,8 @@
 # divide — IEEE 754 SP Floating-Point Divider
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **divide** module implements IEEE 754 single-precision floating-point

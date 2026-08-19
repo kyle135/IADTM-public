@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_uart`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 AXI4 Memory-Mapped to UART bridge. A full UART implementation broken into sub-modules:
@@ -15,7 +18,7 @@ converters, and a baud-rate timing generator.
 | File | Module | Status | Notes |
 |------|--------|--------|-------|
 | `hdl/axim_uart.sv` | `axim_uart` | **Present** | Top-level; includes AXI4 slave + UART subsystem |
-| `hdl/axim_uart_registers.sv` | `axim_uart_registers` | **Buggy** | Missing `module` keyword — starts with just the module name `axim_uart_registers`, causing a parse error |
+| `hdl/axim_uart_registers.sv` | `axim_uart_registers` | **Present** | AXI register bank and UART control/status registers |
 | `hdl/axim_uart_transmitter.sv` | `axim_uart_transmitter` | **Present** | Implements UART TX state machine |
 | `hdl/axim_uart_receiver.sv` | `axim_uart_receiver` | **Present** | Implements UART RX with oversampling |
 | `hdl/axim_uart_parallel_to_serial.sv` | `axim_uart_parallel_to_serial` | **Present** | Converts parallel data to serial bitstream |
@@ -68,13 +71,13 @@ Ready/valid handshake on the parallel side; serial output bit.
 
 ## Verification
 
-No testbench found.
+`hvl/axim_uart_tb.sv` is a directed, self-checking transmitter regression. It programs
+the AXI register bank and checks an 8-N-1 serial frame. Receiver and alternate framing
+configurations still require coverage.
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] **`axim_uart_registers.sv`**: Missing `module` keyword. First line should be `module axim_uart_registers`. Also missing commas between parameter declarations.
-- [ ] Audit `axim_uart.sv` top-level instantiation connections for correctness.
-- [ ] Write testbench: verify UART TX produces correct start/data/parity/stop bits at configured baud rate; verify RX correctly decodes the same sequence.
-- [ ] Test configurable data widths (5, 6, 7, 8 bits) and stop bit counts.
+- Audit `axim_uart.sv` top-level instantiation connections for correctness.
+- Extend the regression to cover RX, data widths 5–8, parity modes, and stop-bit configuration.

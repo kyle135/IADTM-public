@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/axis/axis_buffer`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 A single-entry AXI-Stream buffer (1-deep register slice) that provides a registered
@@ -14,7 +17,7 @@ closure and pipeline staging.
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/axis_buffer.sv` | `axis_buffer` | **Present** (completeness uncertain) |
+| `hdl/axis_buffer.sv` | `axis_buffer` | **Implemented** |
 
 ---
 
@@ -39,11 +42,11 @@ closure and pipeline staging.
 
 ## Verification
 
-No testbench found in the directory.
+`hvl/axis_buffer_tb.sv` is a directed, self-checking regression covering a single beat,
+continuous traffic, alternating stalls, downstream backpressure, and reset behavior.
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] Audit module body for completeness — verify the registered skid buffer handles all backpressure scenarios correctly.
-- [ ] Write testbench: verify full-throughput path, backpressure from sink (ready de-asserted), bubble insertion, reset behaviour.
+No unit-specific open item is recorded. See the repository issue index for shared work.

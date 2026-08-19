@@ -1,5 +1,8 @@
 # parallel_in_serial_out
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Parameterizable parallel-in serial-out shift register.
 
 ## Overview

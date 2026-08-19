@@ -2,7 +2,10 @@
 
 KiCad 9 schematic for the rigid stacked I/O daughterboard that sits on the
 QMTECH EP4CGX150 core board's **J4 / J5** headers. It implements the board
-described in [the board README](../../README.md#io-daughterboard-planning-spec-consolidated) (consolidated from the former `doc/io_board_plan.md`).
+described in the FPGA project's
+[detailed bring-up reference](../../cyclone_iv_ep4cgx150/README.md#detailed-board-bring-up-and-pinout-reference)
+(consolidated from the former `doc/io_board_plan.md`). This KiCad project is
+experimental and is not the passive carrier used by the current FPGA image.
 
 **Scope of this pass:** full *schematic* (connectivity capture) + a PCB
 **mechanical foundation** (board outline + the two stacking sockets). Routing is
@@ -40,8 +43,10 @@ in eeschema. Stats: **120 components, 193 nets, ERC clean (0 violations).**
 The schematic is **generated**, not hand-drawn. `build_io_board.py` parses the
 two authoritative sources and emits the `.kicad_sch` files:
 
-- [`../../syn/fpga_top.qsf`](../../syn/fpga_top.qsf) → signal → FPGA ball
-- [board README — J4/J5 pinout](../../README.md#j4j5-expansion-header-pinout-consolidated) (formerly `doc/j4j5_pinout.md`) → header pin → FPGA ball
+- [`../../cyclone_iv_ep4cgx150/syn/fpga_top.qsf`](../../cyclone_iv_ep4cgx150/syn/fpga_top.qsf)
+  → signal → FPGA ball
+- [FPGA project README — J4/J5 pinout](../../cyclone_iv_ep4cgx150/README.md#j4j5-expansion-header-pinout)
+  (formerly `doc/j4j5_pinout.md`) → header pin → FPGA ball
 
 So **the J4/J5 pin↔net mapping is derived directly from the QSF you already
 assigned** — no hand transcription, and re-running the generator picks up any

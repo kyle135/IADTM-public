@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/axis/axis_to_fifo`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 AXI-Stream to FIFO interface adapter. Accepts AXI-Stream input (`tvalid`/`tready`/`tdata`) and drives the corresponding FIFO write-side signals. Uses an internal `axis_buffer` for pipeline buffering and handles back-pressure from the FIFO `fifo_full` flag.
@@ -84,4 +87,4 @@ Back-pressure flows: `fifo_full` → `axis_buffer.axis_out_ready` → `axis_buff
 
 ## Known Issues / TODO
 
-- [ ] No `tlast` / `tkeep` / `tid` support — single-beat data words only.
+- No `tlast` / `tkeep` / `tid` support — single-beat data words only.

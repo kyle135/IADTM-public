@@ -19,7 +19,7 @@ System bring-up target.
 
 ## Build Entry
 
-From `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`:
+From `iadtm_fpga/xilinx/basys2_xc3s250e/sms`:
 
 ```bash
 make bit

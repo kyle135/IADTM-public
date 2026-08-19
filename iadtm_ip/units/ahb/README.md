@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/ahb`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../ISSUES.md).
+
 ## Overview
 
 Top-level AHB-Lite (Advanced High-performance Bus Lite) library. Provides shared HDL and
@@ -16,6 +19,8 @@ decoder). Each sub-unit has its own README.
 
 ```
 ahb/
+├── Makefile                     — Shared-source inspection entry point
+├── inc/ahb_filelist.mk          — Shared HDL/HVL source manifest
 ├── hdl/
 │   └── ahb_hdl_pkg.sv           — Shared AHB-Lite type definitions and constants
 ├── hvl/
@@ -38,6 +43,12 @@ ahb/
 | `hvl/ahb_hvl_pkg.sv` | UVM agent/environment/sequence imports for AHB verification |
 | `hvl/interface/src/ahb_interface.sv` | SystemVerilog interface with clocking blocks for AHB master and slave |
 
+Verify the shared source manifest without invoking a simulator:
+
+```bash
+make -C iadtm_ip/units/ahb check-sources
+```
+
 ---
 
 ## Sub-Units
@@ -53,5 +64,5 @@ ahb/
 
 ## Known Issues / TODO
 
-- [ ] Verify `ahb_hdl_pkg.sv` includes all AHB4 signal types (HNONSEC, HEXCL for AHB5 extensions).
-- [ ] Consider adding an AHB-to-APB bridge module to connect the AHB backbone to APB peripherals.
+- Add a standalone package/interface lint target when a simulator with UVM support is
+  available in CI. Functional regressions remain owned by the child units.

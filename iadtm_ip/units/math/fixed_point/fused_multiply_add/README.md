@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/math/fixed_point/fused_multiply_add`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 This unit computes a combinational fixed-point fused multiply-add in signed or unsigned
 mode. Operand width is parameterized, while the addend and result retain the full product
 width so no intermediate product truncation occurs.

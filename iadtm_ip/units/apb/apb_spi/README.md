@@ -1,5 +1,8 @@
 # apb_spi
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 APB slave SPI controller wrapper for the shared generic SPI protocol core.
 
 Shared core architecture:

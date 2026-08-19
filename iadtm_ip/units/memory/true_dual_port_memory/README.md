@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/memory/true_dual_port_memory`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Symmetric true dual-port memory. Two independent ports — A and B — each
 with its own clock, sync reset, address, chip-enable, write-enable,
 byte-strobes, write-data, and read-data. **Either port can read OR
@@ -43,7 +46,7 @@ incorrect.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-legacy-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -322,12 +325,10 @@ Default parameters: `D=32`, `N=1024`, `RESET_RDAT=0`, `MEM_INIT_FILE=""`.
 
 ### 9.2 Legacy Mapped Synthesis (sky130hd)
 
-Same RTL driven through ORFS-bundled Yosys with sky130hd liberty
-mapping. Numbers come from the final `=== true_dual_port_memory ===`
-stat block of
-[`true_dual_port_memory_orfs_synth.log`](true_dual_port_memory_orfs_synth.log);
-RAM-block parameters come from
-[`true_dual_port_memory_orfs.json`](true_dual_port_memory_orfs.json).
+Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping.
+Numbers come from the final `=== true_dual_port_memory ===` stat block of the
+generated `true_dual_port_memory_orfs_synth.log`; RAM-block parameters come
+from the generated `true_dual_port_memory_orfs.json`.
 
 | Metric                                   | Value |
 |------------------------------------------|-------|
@@ -352,16 +353,16 @@ A + Port B byte-write path. Sky130hd has no native SRAM macro, so the
 
 No known functional issues. Optional enhancements parked for later:
 
-- [ ] **CDC FIFO companion module.** `fifo_asynchronous` already uses
+- **CDC FIFO companion module.** `fifo_asynchronous` already uses
       this RAM as write-A / read-B; a thinner standalone wrapper
       (gray-coded pointers + two-flop synchronisers) for callers that
       want the FIFO behaviour without the rest of the
       `fifo_asynchronous` plumbing is a natural follow-up.
-- [ ] **Asymmetric port widths.** Xilinx BRAMs support narrow-write /
+- **Asymmetric port widths.** Xilinx BRAMs support narrow-write /
       wide-read or vice versa per port (`WRITE_WIDTH_A` /
       `READ_WIDTH_B` etc.). A pair of parameters per port would let the
       synthesiser pick that mode.
-- [ ] **WRITE_FIRST / NO_CHANGE alternative read modes.** READ_FIRST is
+- **WRITE_FIRST / NO_CHANGE alternative read modes.** READ_FIRST is
       a single deterministic choice today. A `READ_MODE_A` /
       `READ_MODE_B` parameter per port could expose the other two
       Xilinx-style modes for callers that want them.

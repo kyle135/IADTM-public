@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/wishbone/wishbone_generic_master/`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 A parameterised **Wishbone B4 pipelined** master bridged from an
@@ -149,13 +152,13 @@ Test summary:
 
 ## Known Issues / TODO
 
-- [ ] Multi-outstanding pipelined mode (issue STB while WAIT pending) —
+- Multi-outstanding pipelined mode (issue STB while WAIT pending) —
       requires a small transaction-ID FIFO between REQ and RSP.
-- [ ] Optional retry limit (`MAX_RETRIES` parameter) to bound liveness
+- Optional retry limit (`MAX_RETRIES` parameter) to bound liveness
       in the face of a stuck slave.
-- [ ] Coverage: drive AW/W in different orders (W-first, AW-first) in
+- Coverage: drive AW/W in different orders (W-first, AW-first) in
       the TB.
-- [ ] Wire `lock_o`/`tga_o`/`tgc_o` out through optional parameters
+- Wire `lock_o`/`tga_o`/`tgc_o` out through optional parameters
       once a peer that consumes them lands.
 
 ---

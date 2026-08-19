@@ -8,12 +8,12 @@
 //  Description:
 //      Top-level ASIC integration for the IADTM_1000 SoC targeting SkyWater sky130A.
 //      Instantiates the full SoC IP set matching both FPGA reference designs:
-//        - 4-core MIPS32 CPU complex (mips32_1x2)
+//        - 2-core MIPS32 CPU complex (mips32_1x2)
 //        - DDR2 256 MB controller (ddr2_controller — black-boxed; liteDRAM Phase 3)
 //        - DDR2 arbiter, CPU I-bus + D-bus + PCIe DMA (ddr_arb)
 //        - PCIe Gen1/2 x4 endpoint (pcie_endpoint — permanently black-boxed)
 //        - Peripheral subsystem: GPIO + UART0 + Timer0 (periph_top)
-//        - Off-chip SRAM controller (sram_memory_interface)
+//        - Off-chip SRAM controller (axim_sram)
 //        - UART1 AXI4-MM UART (axim_uart — fabric stub, Phase 3)
 //      2-FF reset synchronizer bridges board async reset into the DDR2 ui_clk domain.
 //
@@ -219,7 +219,9 @@ module asic_top
     wire [31:0] w_gpio_out;
     wire [31:0] w_gpio_oe;
     wire        w_uart0_txd;
-    wire        w_timer0_irq;  // TODO Phase 3: route to interrupt controller
+    wire        w_uart0_irq;
+    wire        w_timer0_irq;
+    wire [ 5:0] w_cpu_irq;
 
     assign o_gpio      = w_gpio_out;
     assign o_gpio_oe   = w_gpio_oe;
@@ -388,8 +390,8 @@ module asic_top
 
     //-----------------------------------------------------------------------------------
     // DDR2 Arbiter — CPU I-bus + CPU D-bus + PCIe DMA → MIG native app interface
-    // Source: iadtm_fpga/Xilinx/XCK70T/hdl/ddr_arb.sv
-    // Phase 3: migrate module to iadtm_ip/units/ and adapt for liteDRAM.
+    // Source: iadtm_ip/units/memory/ddr_arb/hdl/ddr_arb.sv
+    // Phase 3 adapts the memory-side interface for liteDRAM.
     //-----------------------------------------------------------------------------------
     ddr_arb u_ddr_arb (
         //-----------------------------------//------------------------------------------
@@ -451,7 +453,7 @@ module asic_top
     );
 
     //-----------------------------------------------------------------------------------
-    // 4-core MIPS32 CPU complex
+    // 2-core MIPS32 CPU complex
     //-----------------------------------------------------------------------------------
     mips32_1x2 u_cpu (
         //-----------------------------------//------------------------------------------
@@ -493,7 +495,8 @@ module asic_top
         .p_HADDR                ( w_cpu_p_HADDR              ), // [O][32]   P-bus address
         .p_HWDATA               ( w_cpu_p_HWDATA             ), // [O][32]   P-bus write data
         .p_HRDATA               ( w_cpu_p_HRDATA             ), // [I][32]   P-bus read data
-        .p_HREADY               ( w_cpu_p_HREADY             )  // [I][1]    P-bus ready
+        .p_HREADY               ( w_cpu_p_HREADY             ), // [I][1]    P-bus ready
+        .hw_irq                 ( w_cpu_irq                  )  // [I][6]    Peripheral interrupts
     );
 
     //-----------------------------------------------------------------------------------
@@ -527,22 +530,24 @@ module asic_top
         //-----------------------------------//------------------------------------------
         .uart0_txd              ( w_uart0_txd                ), // [O][1]    UART0 TX
         .uart0_rxd              ( i_uart0_rxd                ), // [I][1]    UART0 RX
+        .uart0_irq              ( w_uart0_irq                ), // [O][1]    UART0 RX interrupt
         //-----------------------------------//------------------------------------------
         // Timer0                           // Direction, width, description
         //-----------------------------------//------------------------------------------
-        .timer0_irq             ( w_timer0_irq               )  // [O][1]    Timer interrupt
+        .timer0_irq             ( w_timer0_irq               ), // [O][1]    Timer interrupt
+        .cpu_irq                ( w_cpu_irq                  )  // [O][6]    CPU hardware interrupts
     );
 
     //-----------------------------------------------------------------------------------
     // Off-chip SRAM interface controller
     //-----------------------------------------------------------------------------------
-    sram_memory_interface
+    axim_sram
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
         .ADDR_WIDTH             ( SRAM_ADDRESS_WIDTH         ), // SRAM address bus width
         .DATA_WIDTH             ( SRAM_DATA_WIDTH            )) // SRAM data bus width
-    u_sram_memory_interface_0
+    u_axim_sram_0
     (   //-----------------------------------------//------------------------------------
         // Clock                                   // Direction, width, description
         //-----------------------------------------//------------------------------------

@@ -1,5 +1,8 @@
 # CORDIC
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 CORDIC—**COordinate Rotation DIgital Computer**—computes many mathematical functions using only shifts, additions/subtractions, and a small lookup table. This makes it particularly attractive for fixed-point FPGA designs because it does not require general-purpose multipliers.
 
 ## Implemented RTL

@@ -1,5 +1,8 @@
 # instruction_memory — MIPS32 AHB-Lite instruction Fetch Unit
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The `instruction_memory` module is the instruction-side memory controller for the mips32_1 CPU. It translates instruction fetch requests from the program counter into AHB-Lite bus transactions, handles pipeline stall/flush interactions, and provides a registered instruction hold register so fetched instructions survive downstream stalls.
@@ -403,4 +406,3 @@ The module is instantiated in `mips32_1.sv` as `u_instruction_memory` with:
 **Rev 1**: Full rewrite with AHB-Lite 2-phase FSM, HSEL gating, instruction hold register, flush suppression with `flush_pending_r`, word-alignment enforcement, qualified `instructionValid`.
 
 **Rev 2** (Current): Added complete UVM verification environment with dual-agent architecture (active CPU pipeline agent + reactive AHB slave), reference instruction memory scoreboard, functional coverage, and five directed/random test sequences covering sequential fetch, stall hold, flush suppression, AHB wait states, and random stress.
-

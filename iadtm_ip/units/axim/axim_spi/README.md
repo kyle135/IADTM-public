@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_spi`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 AXI4-Lite slave SPI master controller. Wraps an embedded SPI-master FSM
 (`spi_master`) behind a small register file: software programs
 command/address/data, optionally selects a chip-select and phase mask,
@@ -600,7 +603,7 @@ Default parameters: `AXI_CLK_IN_MHZ=300`, `SPI_CLK_IN_MHZ=10`, `SC=8`,
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 (post-`abc -liberty`). Numbers come from the final `=== axim_spi ===` stat
-block of [`axim_spi_orfs_synth.log`](axim_spi_orfs_synth.log). Refresh with
+block of the generated `axim_spi_orfs_synth.log`. Refresh with
 `make librelane_synth` after any HDL change.
 
 | Metric                                                  | Value |
@@ -624,16 +627,16 @@ outputs called out in the mapped netlist.
 
 No known functional issues. Optional enhancements parked for later:
 
-- [ ] **Place-and-route timing in the flow.** Add a `make pnr-ice40`
+- **Place-and-route timing in the flow.** Add a `make pnr-ice40`
       target that runs `nextpnr-ice40` + `icetime` after `yosys-synth`,
       and a `make pnr-xilinx` target that drives Vivado for an `xc7` STA
       report.
-- [ ] **Strict SPI-mode-0 timing.** The current `CPHA=0` master shifts
+- **Strict SPI-mode-0 timing.** The current `CPHA=0` master shifts
       MOSI and samples MISO on the same edge of internal SCLK. A
       strict-mode-0 master would shift on the trailing edge and sample
       on the leading edge (half a period apart). Split the trigger if
       full-duplex strict-mode-0 interop becomes a requirement.
-- [ ] **`CS_SEL` range check.** Out-of-range `CS_SEL` values
+- **`CS_SEL` range check.** Out-of-range `CS_SEL` values
       (`>= NUM_CS`) silently fold via the SystemVerilog index wrap; an
       explicit decoder + SLVERR on out-of-range writes would be safer.
 

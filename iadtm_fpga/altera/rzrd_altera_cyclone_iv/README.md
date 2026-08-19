@@ -1,276 +1,268 @@
-# EP4CE6 FPGA Platform (iadtm_fpga)
+# RZRD Cyclone IV EP4CE6 Platform
 
-This directory contains the Cyclone IV EP4CE6 top-level platform used in IADTM.
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../ISSUES.md).
 
-Primary goals in this target are:
+Board support and current MOS 6502/EhBASIC system image for the RZRD Cyclone IV
+starter board. The directory contains the board top level, Quartus constraints,
+Verilator smoke test, SDRAM adapter, APB peripherals, and boot-ROM software.
 
-1. Keep RTL integration compile-clean.
-2. Provide a deterministic Verilator smoke flow for SDRAM path checks.
-3. Preserve Quartus build/program targets for board bring-up.
+![RZRD Cyclone IV EP4CE6 board](doc/board.jpg)
 
-## Current Status
+## Platform Summary
 
-- Top-level design: [hdl/fpga_top.sv](hdl/fpga_top.sv)
-- Top-level testbench: [hvl/fpga_top_tb.sv](hvl/fpga_top_tb.sv)
-- Build entrypoint: [Makefile](Makefile)
-- Boot ROM source generation flow: [sw/README.md](sw/README.md)
+| Field | Value |
+| --- | --- |
+| **Status** | Active RTL and simulation target; physical-board verification remains incomplete |
+| **Maturity** | **Simulation Verified**; current-board timing and peripheral validation remain open |
+| **Project path** | `iadtm_fpga/altera/rzrd_altera_cyclone_iv/` |
+| **Board** | RZRD Cyclone IV starter board V3.0 |
+| **FPGA** | Intel/Altera Cyclone IV E `EP4CE6E22C8N`; Quartus device `EP4CE6E22C8` |
+| **Package / speed** | 144-pin EQFP (`E22`), speed grade -8 |
+| **Toolchain** | Quartus Prime; Makefile default points to 18.0, project was last saved by 20.1.1 Lite |
+| **Clock source** | 50 MHz on-board oscillator on `PIN_23` |
+| **On-board memory** | 64 Mbit / 8 MB, 16-bit SDR SDRAM (`HY57V641620` class) |
+| **Configuration storage** | `EPCS16N`, 16 Mbit serial configuration device |
+| **Power** | 5 V DC input or USB power connector |
+| **User I/O** | Reset, four keys/shared DIP inputs, four LEDs, four-digit seven-segment display, buzzer, and IR receiver |
+| **Interfaces** | 3-bit RGB VGA, RS-232/UART, PS/2, two I2C buses, LCD header, JTAG, and Active Serial |
+| **Expansion** | General-purpose headers; optional P2 RGB565 VGA/microSD module |
+| **Programming** | JTAG `.sof` for volatile configuration; Active Serial `.pof` for nonvolatile configuration |
+| **Current image** | MOS 6502 system with EhBASIC/monitor ROM, SDRAM-backed user RAM, and APB peripherals |
 
-The EP4CE6 device is resource-constrained for a full MIPS32 complex (CP0/CP1/MMU/TLB). Front-end compile/simulation flow is the primary objective; full place-and-route closure is expected on larger parts.
+## FPGA Resources
 
-## FPGA Design Architecture
+These are device capacities, not utilization results for the current image.
 
-The design is a single-core MIPS32 platform with split instruction/data AHB ports, a boot ROM path for instruction fetch, an SDRAM arbitration path, and an APB peripheral window on the data side.
+| Resource | Capacity |
+| --- | ---: |
+| Logic elements | 6,272 |
+| M9K memory blocks | 30 |
+| Embedded memory | 276,480 bits (270 Kbit) |
+| 18×18 multipliers | 15 |
+| PLLs | 2 |
+| High-speed serial transceivers | None |
+
+## Board Hardware
+
+| Category | Hardware |
+| --- | --- |
+| Clock and reset | 50 MHz oscillator; active-low reset push-button |
+| Main memory | `HY57V641620`-class SDR SDRAM, 64 Mbit / 8 MB, 16-bit data bus |
+| Configuration | EPCS16 serial flash; JTAG and Active Serial headers |
+| Indicators | Four active-low LEDs; four-digit multiplexed seven-segment display |
+| Inputs | Four active-low keys; four-position DIP switch sharing the same FPGA inputs |
+| Video | On-board 1-bit-per-channel VGA with HSync/VSync |
+| Serial | MAX3232-level-shifted RS-232/UART |
+| Human interface | PS/2 port, IR receiver, and buzzer |
+| I2C | Two buses for board devices such as the temperature sensor and serial EEPROM |
+| Display expansion | Parallel HD44780-compatible LCD header |
+| Optional P2 module | RGB565 VGA resistor ladder plus SPI-mode microSD; see [P2 module notes](doc/P2_VGA_SD_Module_Pinout.md) |
+
+## Project Status
+
+### Implemented in the current top level
+
+- MOS 6502-compatible CPU using the shared `iadtm_ip` core
+- 768-byte low RAM for zero page, stack, and page-2 data
+- 16 KB EhBASIC/monitor boot ROM at `$C000-$FFFF`
+- On-board SDRAM as wait-stated user RAM
+- AHB-Lite shim and AHB-to-APB bridge
+- APB VGA, PS/2, UART, and two I2C controllers
+- Seven-segment display showing the live 6502 address bus
+- Four debug LEDs for heartbeat, opcode fetch, wait-state, and peripheral access
+- Directed Verilator checks for SDRAM arbitration and byte-lane behavior
+
+### Present but not active in the current image
+
+- The buzzer and LCD outputs are held inactive.
+- User keys and the IR input are constrained but not consumed by the design.
+- APB slots 5–7 return an error response.
+- The optional P2 VGA/microSD module is used by the shared console targets, not
+  by this EhBASIC image.
+
+### Verification items
+
+- The SDC constrains the board input at 50 MHz and `fpga_top` drives the CPU and
+  SDRAM directly from that input. Several RTL comments and module parameters
+  still say 25 MHz. Reconcile those values before claiming hardware timing.
+- The P2 Rev A mapping is not verified against the specific physical unit.
+- The Makefile still exposes `nes_rom` and `nes_ci`, but its local
+  `sw/nes_tools/nes_nrom_to_svh.py` generator is absent. Use the maintained
+  [shared NES target](../../xilinx/basys2_xc3s250e/nes/README.md) until that
+  helper is restored or the targets are removed.
+- Quartus and Verilator results described here were not re-run during the
+  documentation normalization.
+
+## Current Architecture
 
 ```mermaid
 flowchart LR
-	CLK[Board clock/reset]
-	CPU[MIPS32 core\nAHB i_ + d_ ports]
-	ROM[boot_rom_ahb\n0x1FC0_0000 window]
-	ARB[SDRAM command arbiter\ni_ priority over d_]
-	SDRAMC[sdram_hy57v641620_controller]
-	BR[ahb_to_apb_bridge]
-	APB[apb_peripherals wrapper\n8 slot decode]
-
-	VGA[apb_vga]
-	PS2[apb_ps2_controller]
-	UART[apb_uart]
-	I2C0[apb_i2c bus 0]
-	I2C1[apb_i2c bus 1]
-	APSDRAM[apb_sdram]
-	UNK[slots 6/7\nerror response]
-
-	SDRAMPINS[External SDRAM pins]
-	VGAPINS[VGA pins]
-	UARTPINS[UART pins]
-	I2CPINS[I2C0/I2C1 pins]
-	PS2PINS[PS/2 pins]
-
-	CLK --> CPU
-	CLK --> SDRAMC
-	CLK --> APB
-
-	CPU -->|i_ fetch| ROM
-	CPU -->|i_/d_ memory req| ARB
-	ARB --> SDRAMC
-	SDRAMC --> SDRAMPINS
-
-	CPU -->|d_ peripheral window| BR
-	BR --> APB
-
-	APB --> VGA --> VGAPINS
-	APB --> PS2 --> PS2PINS
-	APB --> UART --> UARTPINS
-	APB --> I2C0 --> I2CPINS
-	APB --> I2C1 --> I2CPINS
-	APB --> APSDRAM --> SDRAMPINS
-	APB --> UNK
+    CLK[50 MHz clock and reset] --> CPU[MOS 6502]
+    CPU --> DECODE[16-bit address decode]
+    DECODE --> LRAM[Low block RAM<br/>$0000-$02FF]
+    DECODE --> SDRAM[SDRAM adapter and controller<br/>$0300-$BFFF except APB window]
+    DECODE --> APB[AHB-to-APB bridge<br/>$1000-$11FF]
+    DECODE --> ROM[EhBASIC boot ROM<br/>$C000-$FFFF]
+    APB --> VGA[VGA]
+    APB --> PS2[PS/2]
+    APB --> UART[UART]
+    APB --> I2C0[I2C bus 0]
+    APB --> I2C1[I2C bus 1]
 ```
 
-### Data/Instruction Routing
+The peripheral window overlays the SDRAM address range and takes priority.
+Low RAM and boot ROM are local FPGA memories. SDRAM and APB transactions insert
+wait states until the selected target completes.
 
-1. Instruction port reads select boot ROM when address hits the boot window; otherwise reads are serviced from the SDRAM readback path.
-2. Data port accesses route to APB when the peripheral window is selected; all other d_ accesses route through the SDRAM path.
-3. SDRAM requests from i_ and d_ share a single command path; current policy prioritizes i_ over d_ under contention.
+## Address Map
 
-### APB Peripheral Slot Map
+### 6502 memory map
 
-The APB wrapper decodes slot index from `PADDR[8:6]` and maps 64-byte windows:
+| Address range | Function | Implementation |
+| --- | --- | --- |
+| `$0000-$02FF` | Low RAM | FPGA block RAM |
+| `$0300-$0FFF` | User RAM | On-board SDRAM |
+| `$1000-$11FF` | APB peripheral window | Eight 64-byte slots |
+| `$1200-$BFFF` | User RAM | On-board SDRAM |
+| `$C000-$FFFF` | Boot ROM | EhBASIC and monitor image |
 
-| Slot | Address Range | Peripheral |
-|---|---|---|
-| 0 | `0x1000_0000..0x1000_003F` | `apb_vga` |
-| 1 | `0x1000_0040..0x1000_007F` | `apb_ps2_controller` |
-| 2 | `0x1000_0080..0x1000_00BF` | `apb_uart` |
-| 3 | `0x1000_00C0..0x1000_00FF` | `apb_i2c` bus 0 |
-| 4 | `0x1000_0100..0x1000_013F` | `apb_i2c` bus 1 |
-| 5 | `0x1000_0140..0x1000_017F` | `apb_sdram` |
-| 6 | `0x1000_0180..0x1000_01BF` | reserved/error |
-| 7 | `0x1000_01C0..0x1000_01FF` | reserved/error |
+### APB peripheral slots
 
-### Top-Level RTL Composition
+| Slot | Address range | Peripheral | Current status |
+| ---: | --- | --- | --- |
+| 0 | `$1000-$103F` | `apb_vga` | Implemented |
+| 1 | `$1040-$107F` | `apb_ps2_controller` | Implemented |
+| 2 | `$1080-$10BF` | `apb_uart` | Implemented |
+| 3 | `$10C0-$10FF` | `apb_i2c` bus 0 | Implemented |
+| 4 | `$1100-$113F` | `apb_i2c` bus 1 | Implemented |
+| 5 | `$1140-$117F` | Reserved | Returns `PSLVERR` |
+| 6 | `$1180-$11BF` | Reserved | Returns `PSLVERR` |
+| 7 | `$11C0-$11FF` | Reserved | Returns `PSLVERR` |
 
-- Board/platform wrapper: [hdl/fpga_top.sv](hdl/fpga_top.sv)
-- APB cluster and peripheral integration: [hdl/apb_peripherals.sv](hdl/apb_peripherals.sv)
-- Boot ROM image module: [hdl/boot_rom_ahb.sv](hdl/boot_rom_ahb.sv)
-- Directed TB with SDRAM BFM: [hvl/fpga_top_tb.sv](hvl/fpga_top_tb.sv)
+The SDRAM is not an APB peripheral. It is the flat user-RAM window driven by
+[`sdram_ram_adapter`](hdl/sdram_ram_adapter.sv) and the shared
+`sdram_hy57v641620_controller`.
 
-## Directory Layout
+## Repository Layout
 
-- [hdl](hdl): board top and wrappers
-- [hvl](hvl): directed simulation testbench + SDRAM BFM
-- [sw](sw): SDRAM monitor/boot ROM source generator
-- [syn](syn): Quartus project collateral
-- [doc](doc): platform-specific notes
+| Path | Purpose |
+| --- | --- |
+| [`hdl/fpga_top.sv`](hdl/fpga_top.sv) | Board top level and 6502 memory map |
+| [`hdl/apb_peripherals.sv`](hdl/apb_peripherals.sv) | APB slot decode and peripheral integration |
+| [`hdl/boot_rom.sv`](hdl/boot_rom.sv) | EhBASIC/monitor boot ROM |
+| [`hdl/sdram_ram_adapter.sv`](hdl/sdram_ram_adapter.sv) | 6502 byte-access to 16-bit SDRAM command adapter |
+| [`hvl/fpga_top_tb.sv`](hvl/fpga_top_tb.sv) | Directed Verilator testbench and SDRAM model |
+| [`sw/`](sw/README.md) | EhBASIC/monitor ROM generation and SDRAM monitor tools |
+| [`syn/`](syn/README.md) | Quartus project, constraints, and synthesis notes |
+| [`doc/`](doc/) | Board manual, device data, component data sheets, photos, and P2 notes |
 
-## Prerequisites
+## Build and Programming
 
-### Quartus flow
-
-- Intel/Altera Quartus installed (default path used by Makefile):
-	- `/NAS/tools/altera/18.0/quartus/bin`
-
-Override with:
+Run commands from this directory:
 
 ```bash
-make QUARTUS=/path/to/quartus/bin <target>
+cd iadtm_fpga/altera/rzrd_altera_cyclone_iv
 ```
 
-### Verilator flow
-
-- Verilator available in `PATH`
-- `clang++` available in `PATH`
-- GNU Make
-
-The local flow forces Verilator-generated C++ compilation through clang/C++20 for host compatibility.
-
-## Quick Start
-
-From this directory:
-
-```bash
-cd /mnt/c/NAS/users/Kyle.Gilsdorf/IADTM/iadtm_fpga/altera/cyclone_iv_ep4ce6
-```
-
-### 1) Run simulation smoke test (recommended first)
+### Simulation smoke test
 
 ```bash
 make verilator_smoke
 ```
 
-This runs:
+This runs lint, compiles the Verilator model, and executes the directed SDRAM
+tests. The expected tail includes byte- and halfword-lane checks followed by:
 
-1. `verilator_lint`
-2. `verilator_sim` (compile + execute)
+```text
+All directed SDRAM arbitration/HSIZE tests passed.
+```
 
-Expected terminal tail includes lines like:
-
-- `PASS: byte_read_lane2_mask = 0x00cd0000`
-- `PASS: half_read_upper_mask = 0xbeef0000`
-- `All directed SDRAM arbitration/HSIZE tests passed.`
-
-### 2) Quartus build
+### Quartus build
 
 ```bash
 make bit
 ```
 
-Equivalent stages:
+`make bit` runs analysis and synthesis, fitter, assembler, and TimeQuest timing
+analysis. Individual stages are also available:
 
-1. `make synth`
-2. `make fit`
-3. `make asm`
-4. `make sta`
+| Target | Purpose |
+| --- | --- |
+| `make synth` | Quartus Analysis & Synthesis |
+| `make fit` | Fitter/place-and-route |
+| `make asm` | Generate the `.sof` image |
+| `make sta` | Static timing analysis |
+| `make bit` | Complete Quartus flow |
+| `make program` | Program the `.sof` through JTAG |
+| `make verilator_lint` | Lint the current top and testbench |
+| `make verilator_sim` | Compile and run the directed simulation |
+| `make verilator_smoke` | Lint plus directed simulation |
+| `make clean` | Remove generated build artifacts |
 
-### 3) Program board via JTAG
+Override the Quartus executable directory when necessary:
+
+```bash
+make QUARTUS=/path/to/quartus/bin bit
+```
+
+Program the volatile SRAM image through JTAG:
 
 ```bash
 make program
 ```
 
-Optional cable override:
+Select a particular cable when more than one USB-Blaster is connected:
 
 ```bash
 make CABLE="USB-Blaster [X-Y]" program
 ```
 
-## Make Targets
+## Boot ROM Software
 
-| Target | Description |
-|---|---|
-| `make synth` | Quartus Analysis & Synthesis |
-| `make fit` | Quartus fitter/place-and-route |
-| `make asm` | Quartus assembler (`.sof`) |
-| `make sta` | Quartus static timing analysis |
-| `make bit` | Full Quartus compile pipeline |
-| `make program` | Program `.sof` over JTAG |
-| `make verilator_lint` | Verilator lint (`top_tb`) |
-| `make verilator_compile` | Build Verilator executable |
-| `make verilator_sim` | Compile + run directed simulation |
-| `make verilator_smoke` | Lint + simulation convenience target |
-| `make clean` | Remove Quartus/Verilator generated artifacts |
-
-## Software / Boot ROM Regeneration
-
-The boot ROM image used by [hdl/boot_rom_ahb.sv](hdl/boot_rom_ahb.sv) is source-managed through the software tree.
-
-Use:
+The default ROM is [`sw/ehbasic/ehbasic_rom.hex`](sw/ehbasic/ehbasic_rom.hex).
+Regenerate the source-managed image from the software directory:
 
 ```bash
 cd sw
 make gen
 ```
 
-Reference details are documented in [sw/README.md](sw/README.md).
+See [`sw/README.md`](sw/README.md) for the EhBASIC/monitor flow and
+[`sw/sdram_os/README.md`](sw/sdram_os/README.md) for the SDRAM monitor tools.
 
-## NES Mapper-0 ROM Workflow
+## Hardware Documentation
 
-For the NES bring-up path (`nes_fpga_top` + `nes_cpu_map`), a mapper-0 iNES ROM
-can be embedded directly into RTL PRG storage via generated include data.
-
-Generate ROM artifacts:
-
-```bash
-make nes_rom NES_ROM=/absolute/path/to/rom.nes
-```
-
-Generated outputs:
-
-- `hdl/nes_prg_rom_data.svh`
-  - Macro-expanded PRG case items consumed by `nes_cpu_map.sv`.
-- `sw/out/nes_rom_manifest.txt`
-  - Manifest with ROM metadata, SHA-256, and NMI/RESET/IRQ vectors.
-
-After generating ROM data, rebuild as usual:
-
-```bash
-make bit
-```
-
-Current NES visual test path:
-
-- `hdl/nes_vga_bg_test.sv` generates a deterministic 640x480 color-bar pattern
-  on VGA to validate raster output plumbing before full PPU rendering.
-
-Reference details for tool usage live in [sw/nes_tools/README.md](sw/nes_tools/README.md).
-
-## Simulation Notes
-
-- Testbench module remains `top_tb` in [hvl/fpga_top_tb.sv](hvl/fpga_top_tb.sv) to match existing flow conventions.
-- The testbench includes a pin-level SDRAM BFM and directed checks for:
-	- instruction vs data arbitration behavior
-	- byte/halfword write strobe/lane mapping
-	- byte/halfword read masking/alignment
+- [Development-board manual](doc/dev_board_manual.pdf)
+- [EP4CE6 package information](doc/ep4ce6_package_information.pdf)
+- [EP4CE6 pin information](doc/ep4ce6_pin_information.pdf)
+- [SDRAM data sheet](doc/hy57v641620.pdf)
+- [MAX3232 data sheet](doc/max3232.pdf)
+- [EPCS4/EPCS16 configuration-device data](doc/serial_configuration_devices_epcs4_epcs16.pdf)
+- [P2 VGA/microSD module notes](doc/P2_VGA_SD_Module_Pinout.md)
+- [Quartus pin assignments](syn/fpga_top.qsf)
 
 ## Troubleshooting
 
-### Verilator compile fails with `g++` coroutine/C++20 errors
+### Verilator host compiler errors
 
-This Makefile already forces clang for generated build steps. If environment overrides interfere, ensure `clang++` is visible and rerun:
+The Makefile selects clang and C++20 for generated-model compilation. Verify
+that `clang++` and Verilator are available, then rebuild cleanly:
 
 ```bash
 make clean
 make verilator_smoke
 ```
 
-### Quartus JTAG cable not detected on Linux
+### USB-Blaster not detected
 
-Check USB-Blaster permissions/udev setup and verify cable name used in `CABLE`.
+Check cable power, orientation, Linux USB permissions, and the cable name
+reported by `jtagconfig`. Pass the detected name through `CABLE` when needed.
 
-### Stale generated artifacts causing confusion
-
-Run:
+### Stale generated artifacts
 
 ```bash
 make clean
 ```
 
-and regenerate as needed.
-
-## External References
-
-- Intel FPGA software downloads:
-	- https://www.intel.com/content/www/us/en/collections/products/fpga/software/downloads.html
-- USB-Blaster Linux permissions discussion:
-	- https://community.intel.com/t5/Intel-Quartus-Prime-Software/Quartus-II-JTAG-Server-Error-Code-89/td-p/162221
-
-
+Then regenerate the boot ROM or rebuild the FPGA image as appropriate.

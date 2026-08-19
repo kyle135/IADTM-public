@@ -1,5 +1,8 @@
 # i2c
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Unit path: `iadtm_ip/units/peripheral/i2c`
 
 Reusable I2C protocol RTL extracted from `axim_i2c`:

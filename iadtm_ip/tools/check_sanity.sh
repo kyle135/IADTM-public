@@ -39,11 +39,14 @@ if [[ ! -f "$allowlist" ]]; then
 else
     mapfile -t empty_sources < <(
         find iadtm_ip/units -type f \
-            \( -name '*.sv' -o -name '*.svh' -o -name '*.c' -o -name '*.h' -o -name '*.py' \) \
+            \( -name '*.sv' -o -name '*.svh' -o -name '*.v' -o -name '*.vh' \
+               -o -name '*.c' -o -name '*.h' -o -name '*.py' \) \
             -size 0 | sed 's#^iadtm_ip/##' | sort
     )
 
-    mapfile -t allowed_empty < <(sed '/^\s*$/d' "$allowlist" | sort)
+    mapfile -t allowed_empty < <(
+        sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$allowlist" | sort
+    )
 
     for f in "${empty_sources[@]}"; do
         if ! printf '%s\n' "${allowed_empty[@]}" | grep -Fxq "$f"; then
@@ -51,10 +54,20 @@ else
             fail=1
         fi
     done
+
+    for f in "${allowed_empty[@]}"; do
+        if ! printf '%s\n' "${empty_sources[@]}" | grep -Fxq "$f"; then
+            echo "[FAIL] Stale empty-source allowlist entry: iadtm_ip/$f"
+            fail=1
+        fi
+    done
 fi
 
 echo "[sanity] Checking unit contract policy"
 bash iadtm_ip/tools/check_unit_contract.sh || fail=1
+
+echo "[sanity] Checking repository-local Markdown links"
+python3 iadtm_ip/tools/check_markdown_links.py || fail=1
 
 echo "[sanity] Checking APB Verilator lint gate"
 bash iadtm_ip/tools/check_apb_verilator_lint.sh || fail=1

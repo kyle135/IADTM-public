@@ -1,5 +1,8 @@
 # mips32_1 Software Build Flow
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 This directory owns the CPU software compilation chain for `mips32_1`.
 
 ## What It Builds

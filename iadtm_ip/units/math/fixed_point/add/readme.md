@@ -1,5 +1,8 @@
 # Fixed-Point Adder IP
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 > **Unit:** `Math / fixed_point / add`
 > **License:** Creative Commons Attribution 4.0 International
 > **Author:** Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
@@ -12,7 +15,7 @@ which implementation is elaborated at compile time.
 
 The **default architecture is `block_carry_look_ahead_add`** — the fastest
 design in Nangate45 synthesis at D=32 (593 ps, 1.8× faster than ripple
-carry). See the [Synthesis Results](#openroad--yosys-synthesis-results)
+carry). See the [Synthesis Results](#historical-yosys-synthesis-results)
 section for the full comparison.
 
 ## Module Hierarchy
@@ -352,4 +355,3 @@ ci ─────────────────────────�
  Level 1 (intra-block CLA, each block):
    block_carry[k] ──▶ carry[j+1] = g[j] | (p[j] & carry[j]) ──▶ c[j] = p[j] ^ carry[j]
 ```
-

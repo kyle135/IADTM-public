@@ -1,4 +1,10 @@
-# EP4CE6 TurboGrafx-16 / PC Engine Top-Level Spec
+# TurboGrafx-16 / PC Engine FPGA Target
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
+**Platforms:** RZRD Cyclone IV EP4CE6 through the target-local Quartus flow,
+and Digilent Basys 2 XC3S250E through the parent ISE flow.
 
 ![TurboGrafx-16 on FPGA - Top-Level Block Diagram](doc/tg16_fpga_top.svg)
 
@@ -6,19 +12,18 @@
 
 This document defines a staged top-level architecture for a PC Engine / TurboGrafx-16 target using existing IADTM IP first, then adding TG16-specific control, video, audio, and cartridge behavior.
 
-The hardware target is the RZRD Altera Cyclone IV board (EP4CE6E22C8N FPGA)
-with the VGA 2.0 / microSD module installed on P2. The
+The Quartus hardware target is the RZRD Altera Cyclone IV board
+(`EP4CE6E22C8N`) with the VGA 2.0 / microSD module installed on P2. The
 `trozodejamon/ep4ce6CoreBoard` repository is the third-party pinout source, not
 the board's product name.
 The P2 mapping is Rev A and remains unverified against this specific unit; see
-[`P2_VGA_SD_Module_Pinout.md`](../doc/P2_VGA_SD_Module_Pinout.md) before
+[`P2_VGA_SD_Module_Pinout.md`](../../../altera/rzrd_altera_cyclone_iv/doc/P2_VGA_SD_Module_Pinout.md) before
 first power-up. The top drives the module's RGB565 ladder; the microSD pins are
 wired for SPI and parked idle until a HuCard loader is integrated.
 
-Project style matches the existing Cyclone IV EP4CE6 console flows:
-
-- `iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`
-- `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`
+The Basys 2 wrapper is built from the parent directory with
+`make TARGET=tg16 bit`. The target-local Makefile retains the EP4CE6 Quartus
+and Verilator flows.
 
 ## Basys 2 Implementation Results
 
@@ -55,7 +60,7 @@ Activate the host compiler toolset used by Verilator, then run from this directo
 ```bash
 source /opt/rh/gcc-toolset-15/enable
 unset VERILATOR_ROOT
-cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_tg16
+cd iadtm_fpga/xilinx/basys2_xc3s250e/tg16
 make verilator_sim
 make tg16_gate_o
 make tg16_gate_p_preflight

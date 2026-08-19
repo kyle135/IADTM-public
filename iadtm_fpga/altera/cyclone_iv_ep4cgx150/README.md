@@ -1,8 +1,12 @@
-# EP4CGX150 FPGA Design - MIPS32 SoC
+# QMTECH Cyclone IV GX EP4CGX150 Platform
 
-**Target Board:** Altera Cyclone IV GX EP4CGX150DF27I7 (bare QMTECH core board + direct-plug Pmod/SDRAM modules on J4/J5 via a passive power carrier)  
-**SoC:** MIPS32 Release 1 (mips32_1) with floating-point coprocessor (CP1) and TLB  
-**Toolchain:** Quartus Prime 18.0 Standard Edition (TimeQuest STA)
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../ISSUES.md).
+
+This directory targets the QMTECH Cyclone IV GX core board fitted with an
+`EP4CGX150DF27I7`. The current image is a quad-core MIPS32 Release 1 SoC with
+CP1, a TLB, two SDR SDRAM tiers and APB peripherals. Stock modules connect to
+J4/J5 through the passive power carrier documented below.
 
 ![fpga_top top-level block diagram — quad-core mips32_1x4 over an AHB-Lite fabric to APB peripherals, dual SDR SDRAM, clocks from one ALTPLL](doc/fpga_top_diagram.png)
 
@@ -10,20 +14,68 @@
 
 ---
 
-## Board Specifications
+## Platform Summary
 
-| Parameter | Value |
+| Field | Value |
+| --- | --- |
+| Status | Build-proven; physical-board configuration and peripheral bring-up remain incomplete |
+| Maturity | **Timing Closed**; the latest configuration attempt failed with `CONF_DONE` low |
+| Board | QMTECH EP4CGX150 core board with direct-plug modules and a passive power carrier |
+| FPGA | Cyclone IV GX `EP4CGX150DF27I7` |
+| Package / speed | 672-ball FBGA (`F27`), industrial grade, speed grade -7 |
+| Toolchain | Quartus Prime 18.0 Standard Edition |
+| Top level | [`hdl/fpga_top.sv`](hdl/fpga_top.sv) |
+| Quartus project | [`syn/fpga_top.qpf`](syn/fpga_top.qpf) |
+| Current image | Quad-core MIPS32 Release 1 SoC with dual SDRAM and APB peripherals |
+
+## FPGA Resources
+
+| Resource | Capacity and current fit |
 | --- | --- |
 | **Device** | Cyclone IV GX EP4CGX150DF27I7 (672-FBGA) |
 | **Logic Elements** | 149,760 (56% utilized: 83,311 LEs) |
 | **Registers** | 151,755 (19% utilized: 29,391 registers) |
-| **Embedded Multipliers** | 720 9-bit elements (11% utilized: 76 elements) |
+| **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (11% utilized: 76 9-bit elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
-| **Block Memory** | 6,635,520 bits (0 inferred in the current fit) |
+| **M9K memory blocks** | 720; 6,635,520 bits total (0 inferred in the current fit) |
 | **Package** | FBGA 672 |
 
 The figures above are from the 2026-08-05 full fit after the second SDRAM controller and
 `apb_sdcard` integration.
+
+---
+
+## Board Hardware
+
+| Category | Board resource |
+| --- | --- |
+| Clock source | 50 MHz oscillator; the current PLL generates 100, 50 and 20 MHz domains |
+| On-board memory | 32 MB, 16-bit SDR SDRAM |
+| Configuration | EPCS-compatible Active Serial device; density still needs physical verification |
+| User I/O | Two on-board LEDs and reset key; additional LEDs and buttons are planned on the expansion interface |
+| Expansion | J4 and J5 2 x 32 headers with 108 usable 3.3 V single-ended I/O positions in the verified map |
+| Programming | USB-Blaster/JTAG; Active Serial support for nonvolatile configuration |
+| Plug-in modules | 64 MB Tang SDRAM, Pmod SF3 32 MB NOR, iCESugar microSD and VGA, and CP2102 UART |
+| Module power | Carrier-local 3.3 V regulator fed from header VIN; CP2102 is USB-powered |
+
+The active hardware model is the bare core board plus stock modules connected
+through a passive power carrier. The separate KiCad project under
+[`../boards/cyclone_iv_ep4cgx150_io_board/`](../boards/cyclone_iv_ep4cgx150_io_board/README.md)
+is experimental and is not the carrier described by this FPGA image.
+
+## Project Status
+
+- **Build:** The documented 2026-08-05 full fit completes and all reported
+  TimeQuest corners meet setup and hold timing.
+- **CPU and memory:** The RTL contains four MIPS32 cores, 32 MB of on-board
+  SDRAM, a 16 KiB boot ROM and a 64 MB Tang SDRAM APB path.
+- **Peripherals:** VGA, CP2102 UART, Pmod SF3 SPI NOR, Tang SDRAM and microSD
+  controllers are implemented in the current source.
+- **Board configuration:** JTAG detects the EP4CGX150 and transfers the SOF,
+  but the latest recorded attempt ends with `CONF_DONE` low.
+- **Unverified hardware:** microSD card operation, header VIN capacity,
+  J4/J5 mechanical spacing and the configuration-flash density still require
+  measurement or board testing.
 
 ---
 
@@ -332,13 +384,15 @@ multiplier once the per-command CDC/APB overhead is amortized over 8 words inste
 ## Build Instructions
 
 ### Prerequisites
-```bash
-export QUARTUS=/NAS/tools/altera/18.0/quartus/bin
-```
+
+Tool discovery is shared through [`../../inc/tools.mk`](../../inc/tools.mk).
+Set `ALTERA_HOME`, `QUARTUS_BIN`, or `QUARTUS` for the local Quartus 18.0
+installation when it is not found automatically.
 
 ### Full Build (Synthesis → Fit → Asm → STA)
+
 ```bash
-cd /mnt/c/NAS/users/Kyle.Gilsdorf/IADTM/iadtm_fpga/altera/cyclone_iv_ep4cgx150
+cd altera/cyclone_iv_ep4cgx150
 make clean
 make bit
 ```
@@ -392,33 +446,43 @@ Resolve board power, `nCONFIG`/`nSTATUS`/`CONF_DONE`, `nCE`, and MSEL state befo
 
 ## Known Issues & Limitations
 
-None currently open. Resolved and benign-by-design items (with rationale) are recorded in the
-**Revision History** at the bottom of this document; active follow-ups live in **Future Work**.
+- The latest physical-board programming attempt leaves `CONF_DONE` low even
+  though JTAG detects the device and starts the SOF transfer.
+- The microSD controller is implemented but has not been validated with a
+  physical card.
+- The 64 MB expansion SDRAM is currently accessed through APB slot 6; mapping
+  it into the contiguous CPU main-memory range remains future work.
+- Header VIN capacity, J4/J5 mechanical spacing and the fitted EPCS density
+  require physical verification before carrier fabrication or Active Serial
+  deployment.
+
+Resolved and benign-by-design items, with rationale, remain in the
+**Revision History** at the bottom of this document.
 
 ---
 
 ## Future Work
 
 1. **Peripheral Implementations:**
-   - [ ] apb_spi_nor quad (QSPI) mode — currently single-bit SPI (slot 3); drive IO0–3 for
+   - apb_spi_nor quad (QSPI) mode — currently single-bit SPI (slot 3); drive IO0–3 for
      ~4× faster kernel reads if boot time matters
-   - [ ] Provisioned footprints (beep, IR) — `fpga_top` ports exist but the pins are
+   - Provisioned footprints (beep, IR) — `fpga_top` ports exist but the pins are
      unassigned; assign/wire them when those peripherals are added (held safe meanwhile by
      `RESERVE_ALL_UNUSED_PINS`)
 
 2. **Memory:**
-   - [ ] Optional: also map SDRAM #2 into the CPU memory arbiter as contiguous main RAM
-   - [ ] Verify SDRAM refresh timing at 20 MHz (T_REFI = 7800 ns)
-   - [ ] Validate `apb_sdcard` against a physical microSD (CRC/timing, R2/R3 cases, multi-block)
-   - [ ] Burst SDRAM support — Gates 1–5 in the **SDRAM Burst Support** section above
+   - Optional: also map SDRAM #2 into the CPU memory arbiter as contiguous main RAM
+   - Verify SDRAM refresh timing at 20 MHz (T_REFI = 7800 ns)
+   - Validate `apb_sdcard` against a physical microSD (CRC/timing, R2/R3 cases, multi-block)
+   - Burst SDRAM support — Gates 1–5 in the **SDRAM Burst Support** section above
 
 3. **Timing Optimization (optional):**
-   - [ ] Restore 25 MHz if the CP0 read path is pipelined in RTL
-  - [ ] Infer M9K RAMs for cache and ROM structures currently implemented in logic
+   - Restore 25 MHz if the CP0 read path is pipelined in RTL
+  - Infer M9K RAMs for cache and ROM structures currently implemented in logic
 
 4. **Debug Features:**
-   - [ ] JTAG UART (`altera_avalon_jtag_uart` / virtual-JTAG) — serial console over the USB-Blaster
-   - [ ] Signal Tap real-time analyzer (logic analyzer via JTAG)
+   - JTAG UART (`altera_avalon_jtag_uart` / virtual-JTAG) — serial console over the USB-Blaster
+   - Signal Tap real-time analyzer (logic analyzer via JTAG)
 
 ---
 
@@ -432,9 +496,14 @@ None currently open. Resolved and benign-by-design items (with rationale) are re
 
 ---
 
-# Board Bring-Up Planning Spec (consolidated)
+## Detailed Board Bring-Up and Pinout Reference
 
-## Bare Core Board + Direct-Plug Modules — Planning Spec
+The following consolidated planning material is retained as the detailed
+electrical, mechanical and pin-assignment reference. It describes the passive
+power carrier used by this image, not the separate experimental KiCad
+daughterboard project.
+
+### Bare Core Board + Direct-Plug Modules — Planning Spec
 
 > **Status note (updated 2026-07-24):** the design targets the **bare QMTECH core board**; every
 > peripheral is a **stock module that plugs directly onto the J4/J5 headers** through a passive
@@ -454,7 +523,7 @@ None currently open. Resolved and benign-by-design items (with rationale) are re
 
 ---
 
-### 1. System context
+#### 1. System context
 
 | Element | Where | Notes |
 |---|---|---|
@@ -472,7 +541,7 @@ those two headers.
 
 ---
 
-### 2. Pin budget vs J4/J5
+#### 2. Pin budget vs J4/J5
 
 J4/J5 = two HDR_32×2 (128 pins). Per the verified map, each carries **54 user I/O** (pins 1–4 = 3V3, 59–62 = GND, 63–64 = VIN) → **108 usable single-ended I/O total**, all 3.3 V. Each module footprint below counts *header positions consumed* — a module's power/GND/NC pins land on balls too, but those route to the carrier rather than to FPGA I/O, so the FPGA-I/O count is lower.
 
@@ -492,7 +561,7 @@ J4/J5 = two HDR_32×2 (128 pins). Per the verified map, each carries **54 user I
 
 ---
 
-### 3. Bank / VCCIO grouping — RESOLVED
+#### 3. Bank / VCCIO grouping — RESOLVED
 
 **All FPGA VCCIO banks on this core board are 3.3 V** (QMTECH user manual: *"all the FPGA banks IO power level is 3.3V because bank power supply is 3.3V"*). The earlier "2.5/3.3 V mix" worry is **gone** — every header pin is 3.3 V, so there are no voltage-grouping constraints and no level-shifting between FPGA and any 3.3 V part.
 
@@ -507,7 +576,7 @@ SDRAM #2 lands entirely on **CONN A (banks 7 & 8)** — the contiguous single-co
 
 ---
 
-### 4. Power
+#### 4. Power
 
 Local regulators from **VIN** (raw); treat the header's 3V3 as reference/pull-up only — don't pull board load through header pins from the core board's FPGA-sized 3.3 V.
 
@@ -523,7 +592,7 @@ Local regulators from **VIN** (raw); treat the header's 3V3 as reference/pull-up
 
 ---
 
-### 5. Mechanical (rigid stacked)
+#### 5. Mechanical (rigid stacked)
 
 - Geometry locked by J4/J5: **>>VERIFY<< pitch (likely 2.54 mm)**, opposite gender, and the **exact spacing + orientation** between J4 and J5 — measure off the board or it won't seat.
 - One rigid connector + one with slight compliance to absorb tolerance; **standoffs** to take strain off pins; **pin-1 keying**.
@@ -531,7 +600,7 @@ Local regulators from **VIN** (raw); treat the header's 3V3 as reference/pull-up
 
 ---
 
-### 6. Signal integrity
+#### 6. Signal integrity
 
 - **SDRAM #2** is the highest-bandwidth net class, but SDR at 20 MHz is undemanding: **length-match `CLK`** to the data/address group and add light series R on `CLK`; the header crossing is well within margin. **Return-path caveat:** CONN A grounds only pins 59–62, so carry a solid ground plane right up to the J4 crossing and keep the carrier traces short/controlled. The connector crossing is the one discontinuity to manage.
 - **microSD** (4-bit, ≤50 MHz), **SPI-NOR** (≤50–100 MHz): moderate, header-fine.
@@ -540,7 +609,7 @@ Local regulators from **VIN** (raw); treat the header's 3V3 as reference/pull-up
 
 ---
 
-### 7. Downstream RTL / QSF implications
+#### 7. Downstream RTL / QSF implications
 
 New / changed vs the rzrd bring-up SoC:
 - `sdram_512m16_controller` (ported from [LicheeTang25k_SDRAM](https://github.com/ZiyangYE/LicheeTang25k_SDRAM)) drives the full 64 MB. Memory-map decode `0x0200_0000–0x05FF_FFFF` when promoted to contiguous main RAM (currently an APB register window).
@@ -553,7 +622,7 @@ New / changed vs the rzrd bring-up SoC:
 
 ---
 
-### 8. Open / blocking items
+#### 8. Open / blocking items
 
 | # | Item | Blocks |
 |---|---|---|
@@ -565,9 +634,9 @@ New / changed vs the rzrd bring-up SoC:
 
 ---
 
-# J4/J5 Expansion Header Pinout (consolidated)
+## J4/J5 Expansion Header Pinout
 
-## QMTECH EP4CGX150 Core Board - J4/J5 Expansion Header Pinout
+### QMTECH EP4CGX150 Core Board - J4/J5 Expansion Header Pinout
 
 Extracted from QMTECH-EP4CGX150GX-CORE-BOARD-V01-20220207.pdf (schematic, page 2),
 cross-checked against high-DPI renders. Net naming convention: schematic net `IO_<ball>` = FPGA ball.
@@ -583,7 +652,7 @@ blank = header rail / unconnected. **SDRAM #2** is the Sipeed **Tang SDRAM V1.1*
 (`P1.11`/`P1.12`) land on CONN A pins 15/16 (balls A19/A18) — those FPGA balls are **unused**; power comes from the carrier. *The Tang module is **not**
 pin-compatible with MiSTer SDRAM V3.0 — pins 29–32 differ; this map is for the V1.1 module.*
 
-### CONN A - low-column balls, FPGA banks 7 & 8  (board silk: J4)
+#### CONN A - low-column balls, FPGA banks 7 & 8  (board silk: J4)
 
 | CONN Pin | PMOD Pin | Ball | Bank | Signal | Description | CONN Pin | PMOD Pin | Ball | Bank | Signal | Description |
 |--:|:--|:--|:--:|:--|:--|--:|:--|:--|:--:|:--|:--|
@@ -620,7 +689,7 @@ pin-compatible with MiSTer SDRAM V3.0 — pins 29–32 differ; this map is for t
 | 61 |  | GND |  | GND | ground | 62 |  | GND |  | GND | ground |
 | 63 |  | VIN |  | VIN | VIN (raw input supply) | 64 |  | VIN |  | VIN | VIN (raw input supply) |
 
-### CONN B - high-column balls, FPGA banks 3 & 4  (board silk: J5 / schematic U5)
+#### CONN B - high-column balls, FPGA banks 3 & 4  (board silk: J5 / schematic U5)
 | CONN Pin | PMOD Pin | Ball | Bank | Signal | Description | CONN Pin | PMOD Pin | Ball | Bank | Signal | Description |
 |--:|:--|:--|:--:|:--|:--|--:|:--|:--|:--:|:--|:--|
 | 1 |  | 3V3 |  | 3V3 | 3.3 V supply | 2 |  | 3V3 |  | 3V3 | 3.3 V supply |
@@ -658,13 +727,13 @@ pin-compatible with MiSTer SDRAM V3.0 — pins 29–32 differ; this map is for t
 
 ---
 
-# Module Wiring & Power Map
+## Module Wiring & Power Map
 
 An at-a-glance view of what plugs onto J4/J5 and where the power comes from. The
 authoritative pin-by-pin map is the **J4/J5 Expansion Header Pinout** tables above; the
 connector / gender / BOM detail is in the **Carrier Board** section.
 
-## Connector map — what docks where
+### Connector map — what docks where
 
 J4/J5 are 2×32 **female** headers: pins 1–4 = 3V3, 59–62 = GND, 63–64 = VIN; pins 5–58 are
 FPGA I/O. Bracket width is illustrative, not to scale.
@@ -678,7 +747,7 @@ CONN B (J5) · banks 3 & 4
   * CP2102 is a 1×5 module on the ODD row only (pins 17/19/21/23/25)
 ```
 
-## Power — where you provide it, and from what
+### Power — where you provide it, and from what
 
 **You energize exactly one thing: the core board's own DC input.** Everything else derives
 from it — nothing draws power through an FPGA I/O pin.
@@ -706,7 +775,7 @@ Rail C — CP2102 UART   (self-powered, isolated)
 - **CP2102 +5V: do not insert** — 5 V on a 3.3 V ball is damage. Bend the pin out / leave it unseated.
 - **Verify before fab:** the core-board DC input voltage/connector and the J4↔J5 spacing (QMTECH manual); size the carrier buck to whatever VIN actually is.
 
-## Module wiring summary
+### Module wiring summary
 
 | Module | Connector | FPGA signals | Power | Mating |
 |---|---|---|---|---|

@@ -1,5 +1,8 @@
 # odd_counter
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Counter that stays on odd values.
 
 ## Overview

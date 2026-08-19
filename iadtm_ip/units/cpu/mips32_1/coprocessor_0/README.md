@@ -1,5 +1,8 @@
 # Coprocessor 0 (CP0) Design Guide for `mips32_1`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## 1. Why CP0 Exists
 
 In MIPS32, CP0 is the **privileged control plane** of the processor.
@@ -224,4 +227,3 @@ It is the **architectural contract** between:
 - and asynchronous machine events.
 
 Once CP0 is complete, your core transitions from demo-grade execution engine to a processor that can support structured control flow under real fault and interrupt conditions.
-

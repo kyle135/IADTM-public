@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/memory/ecc_memory`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Dual-clock, dual-port memory with **SECDED** (Single Error Correction,
 Double Error Detection) ECC using a parameterised Hamming code. Stores
 `N`-bit data words protected by `P` Hamming parity bits plus one overall
@@ -55,7 +58,7 @@ smallest integer satisfying `2^P >= N + P + 1`.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-legacy-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -390,9 +393,9 @@ Default parameters: `N=8`, `D=1024`, `SYNC_STATUS=0`, `INJECT_PORT=0`,
 
 ### 9.2 Legacy Mapped Synthesis (sky130hd)
 
-Numbers come from the final `=== ecc_memory ===` stat block of
-[`ecc_memory_orfs_synth.log`](ecc_memory_orfs_synth.log); RAM-block
-parameters from [`ecc_memory_orfs.json`](ecc_memory_orfs.json).
+Numbers come from the final `=== ecc_memory ===` stat block of the generated
+`ecc_memory_orfs_synth.log`; RAM-block parameters come from the generated
+`ecc_memory_orfs.json`.
 
 | Metric                                   | Value |
 |------------------------------------------|-------|
@@ -428,17 +431,17 @@ an OpenRAM macro would supply the µm² area.
 
 No known functional issues. Optional enhancements parked for later:
 
-- [ ] **Multi-symbol codes.** SECDED is single-bit correct, double-bit
+- **Multi-symbol codes.** SECDED is single-bit correct, double-bit
       detect — fine for soft errors, weak against burst errors. A
       future variant could use a Reed-Solomon symbol code that
       corrects up to `t`-symbol errors at the cost of a much larger
       decoder.
-- [ ] **Asymmetric data / codeword storage.** Today the entire
+- **Asymmetric data / codeword storage.** Today the entire
       codeword (data + parity) is stored side-by-side in one wide
       `$mem_v2`. Splitting data and parity into two narrower memories
       lets each map onto separate vendor BRAM primitives — sometimes
       cheaper depending on the target PDK.
-- [ ] **Scrubber CDC.** Today `SCRUB_ENABLE=1` requires `wclk == rclk`.
+- **Scrubber CDC.** Today `SCRUB_ENABLE=1` requires `wclk == rclk`.
       A dual-clock variant with proper write-back synchronisers
       (gray-coded scrub_addr, full-handshake commit) is a natural
       follow-up.

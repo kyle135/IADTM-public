@@ -1,5 +1,8 @@
 # Unary Reduction Operators
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 This directory contains parameterized SystemVerilog modules and UVM testbenches for unary reduction operations. These modules reduce a vector input to a single-bit output using various logic operations.
 
 ## Supported Operators

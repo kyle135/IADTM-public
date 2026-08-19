@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/axis/axis_to_axim_dma`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 An AXI-Stream to AXI4 Memory-Mapped DMA bridge. Accepts streaming data on an AXI-Stream
@@ -13,11 +16,11 @@ slave interface and writes it in bursts to memory via an AXI4 master interface.
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/axis_to_axim_dma.sv` | `AXISToAXIM` | **Present** (alias `axis_to_axim_dma` also used in testbench) |
+| `hdl/axis_to_axim_dma.sv` | `axis_to_axim_dma` | **Implemented** |
 
 ---
 
-## Module: `AXISToAXIM` / `axis_to_axim_dma`
+## Module: `axis_to_axim_dma`
 
 ### Parameters
 
@@ -36,8 +39,8 @@ slave interface and writes it in bursts to memory via an AXI4 master interface.
 
 ### Interface
 
-- **AXI-Stream slave** (`s_axis_*`): clk, rstn, tdata, tvalid, tready, tlast
-- **AXI4 master** (`m_axim_*`): full AW/W/B/AR/R channel signals
+- **AXI-Stream slave** (`s_axis_*`): clock, reset, `tdata`, `tvalid`, and `tready`
+- **AXI4 master** (`m_axim_*`): write-only AW/W/B channels
 
 ---
 
@@ -57,6 +60,5 @@ Testbench covers:
 
 ## Known Issues / TODO
 
-- [ ] Add directed test for `tlast` handling — verify DMA completes when stream ends.
-- [ ] Verify module name consistency: file vs. module declaration uses `AXISToAXIM` while testbench comments reference `axis_to_axim_dma`.
-- [ ] Add `AR`/`R` channel test if the DUT supports read-back.
+- Add optional `TLAST`-aware completion and early-termination handling.
+- Add an optional memory-to-stream/read-back mode if bidirectional DMA is required.

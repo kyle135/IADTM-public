@@ -1,6 +1,1 @@
-# Deferred C model stubs — contain #error directives, not empty, but not yet implemented.
-# Remove each line when the corresponding model is implemented.
-units/apb/apb_memory/hvl/c_model/apb_slave_memory_c_model.c
-units/apb/apb_memory_interface/hvl/c_model/apb_slave_memory_c_model.c
-units/axim/axim_uart/hvl/c_model/uart.c
-units/cpu/mips32_1/hvl/c_model/mips32_1_c_model.c
+# No accepted empty-source debt. Implement or remove any new empty source file.

@@ -13,8 +13,7 @@
 #    iverilog (optional) for quick elaboration check.
 #
 #  Paths:
-#    IADTM_IP    — relative path to iadtm_ip   (RTL sub-units)
-#    IADTM_FPGA  — relative path to iadtm_fpga (ddr_arb.sv source until Phase 3)
+#    IADTM_IP    — relative path to iadtm_ip (RTL sub-units)
 #=======================================================================================
 
 #---------------------------------------------------------------------------------------
@@ -31,72 +30,18 @@ TOP        := asic_top
 #---------------------------------------------------------------------------------------
 # Repository paths (relative to this Makefile)
 #---------------------------------------------------------------------------------------
-IADTM_IP   := ../../iadtm_ip
-IADTM_FPGA := ../../iadtm_fpga
+IADTM_IP := ../../iadtm_ip
 
 #---------------------------------------------------------------------------------------
-# Source collection
+# Source manifest
 #
-# Include paths for `include directives inside submodules
-#   axim_uart needs its inc/ directory (axim_uart_registers.vh)
+# The manifest is intentionally explicit. Recursive find-based discovery pulled
+# unrelated CPUs, both boot_rom_ahb implementations, and the real cache module
+# alongside its synthesis black box.
 #---------------------------------------------------------------------------------------
-VERILOG_INCLUDE := \
-    $(IADTM_IP)/units/axim/axim_uart/inc
+VERILOG_INCLUDE :=
 
-# Package files — must be read FIRST; scoped to the same three unit directories
-# used by the SoC hierarchy (cpu / ahb / axim) to avoid pulling in unrelated
-# packages (floating_point, dsp, etc.) that have their own compile issues.
-PKG_FILES   := $(shell find $(IADTM_IP)/units/cpu  -path "*/hdl/*_pkg.sv" ! -name "*_tb.sv") \
-               $(shell find $(IADTM_IP)/units/ahb  -path "*/hdl/*_pkg.sv" ! -name "*_tb.sv") \
-               $(shell find $(IADTM_IP)/units/axim -path "*/hdl/*_pkg.sv" ! -name "*_tb.sv")
-
-# All HDL files from iadtm_ip RTL sub-units (exclude hvl/, tb files, pkgs already listed)
-# tlb.sv is a raw code fragment (no module/package declaration) — exclude from synthesis
-IP_CPU_HDL  := $(shell find $(IADTM_IP)/units/cpu  -path "*/hdl/*.sv" ! -name "*_tb.sv" \
-                  ! -name "*_pkg.sv" \
-                  ! -name "tlb.sv")
-IP_AHB_HDL  := $(shell find $(IADTM_IP)/units/ahb  -path "*/hdl/*.sv" ! -name "*_tb.sv" \
-                  ! -name "*_pkg.sv")
-# Only axim_sram and axim_uart are instantiated in the SoC hierarchy under asic_top.
-# The remaining axim IPs (i2c, spi, bram, axis_dma, fifo, gpio) are excluded since
-# they are not instantiated and contain source-level issues (C-style 0x literals, etc.)
-IP_AXIM_HDL := $(shell find $(IADTM_IP)/units/axim/axim_sram -path "*/hdl/*.sv" ! -name "*_tb.sv" \
-                  ! -name "*_pkg.sv") \
-               $(shell find $(IADTM_IP)/units/axim/axim_uart -path "*/hdl/*.sv" ! -name "*_tb.sv" \
-                  ! -name "*_pkg.sv" ! -name "axim_uart_registers.sv")
-
-# Fixed-point math modules — instantiated by ALU (add_subtract, compare, count, multiply, divide, shift)
-IP_MATH_HDL := $(shell find $(IADTM_IP)/units/math/fixed_point -path "*/hdl/*.sv" ! -name "*_tb.sv" \
-                  ! -name "*_pkg.sv")
-
-# Basic combinational logic — behavioral bit-wise ops instantiated by alu_logical
-IP_BCL_HDL  := $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_and.sv \
-               $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_nor.sv \
-               $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_or.sv \
-               $(IADTM_IP)/units/basic_combinational_logic/bit_wise/hdl/behavioral_bit_wise_xor.sv
-
-# Cache — direct-mapped I$/D$ caches instantiated by mips32_1x2.
-# Blackboxed in syn/blackbox_stubs.sv because direct_mapped_cache_controller uses
-# packed structs (cache_entry_t) unsupported by Yosys 0.63.
-
-# ddr_arb — lives in FPGA tree until Phase 3 migration
-DDR_ARB_SV  := $(IADTM_FPGA)/Xilinx/XCK70T/hdl/ddr_arb.sv
-
-# Black-box stubs + ASIC top
-BB_STUBS    := syn/blackbox_stubs.sv
-ASIC_TOP    := hdl/asic_top.sv
-
-# Final ordered source list: pkg → RTL units → ddr_arb → stubs → top
-ALL_HDL := \
-    $(PKG_FILES) \
-    $(IP_CPU_HDL) \
-    $(IP_AHB_HDL) \
-    $(IP_AXIM_HDL) \
-    $(IP_MATH_HDL) \
-    $(IP_BCL_HDL) \
-    $(DDR_ARB_SV) \
-    $(BB_STUBS) \
-    $(ASIC_TOP)
+include syn/sources.mk
 
 #---------------------------------------------------------------------------------------
 # Date/time macros passed to Yosys (used by axim_uart_registers.sv include)
@@ -126,7 +71,7 @@ YOSYS_INCLUDE_FLAGS := $(addprefix -I,$(VERILOG_INCLUDE))
 #   Log written to syn/out/asic_top_yosys_synth.log
 #---------------------------------------------------------------------------------------
 .PHONY: synthesize_design
-synthesize_design: syn/out
+synthesize_design: check-sources syn/out
 	@echo "[YOSYS] Synthesizing $(TOP) ..."
 	$(YOSYS) -q \
 	    $(addprefix -D,$(YOSYS_DEFINES)) \
@@ -144,7 +89,7 @@ synthesize_design: syn/out
 # check — quick Iverilog elaboration (no simulation; faster than full Yosys pass)
 #---------------------------------------------------------------------------------------
 .PHONY: check
-check:
+check: check-sources
 	@echo "[IVERILOG] Elaboration check ..."
 	$(IVERILOG) -g2012 \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) \
@@ -152,6 +97,21 @@ check:
 	    -tnull \
 	    $(ALL_HDL)
 	@echo "[IVERILOG] OK"
+
+#---------------------------------------------------------------------------------------
+# check-sources — fail before invoking a tool if the committed manifest is stale
+#---------------------------------------------------------------------------------------
+.PHONY: check-sources
+check-sources:
+	@missing=0; \
+	for source in $(ALL_HDL); do \
+	    if [ ! -f "$$source" ]; then \
+	        echo "[MISSING] $$source" >&2; \
+	        missing=1; \
+	    fi; \
+	done; \
+	test $$missing -eq 0
+	@echo "[SOURCES] Explicit manifest OK ($(words $(ALL_HDL)) files)"
 
 #---------------------------------------------------------------------------------------
 # clean — remove all generated outputs

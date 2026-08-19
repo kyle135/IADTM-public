@@ -2,10 +2,16 @@
 
 **Unit path:** `iadtm_ip/units/display/display_port`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
-DisplayPort output controller. The HDL and HVL files exist but are nearly empty skeletons —
-this unit is at the very start of implementation.
+Behavioral DisplayPort link prototype with HPD synchronization, a simplified
+training-state sequence, approximate 8b/10b symbol generation, lane mapping,
+and an AUX-channel idle stub. It is not a compliant DisplayPort transmitter.
+
+**Maturity:** **Behavioral**
 
 ---
 
@@ -13,7 +19,7 @@ this unit is at the very start of implementation.
 
 | File | Module | Status | Notes |
 |------|--------|--------|-------|
-| `hdl/display_port.sv` | `display_port` | **Empty skeleton** | Module header with empty parameter and port sections; no body |
+| `hdl/display_port.sv` | `display_port` | Behavioral prototype | Simplified link-training and symbol-generation model |
 
 ---
 
@@ -21,12 +27,12 @@ this unit is at the very start of implementation.
 
 | File | Status |
 |------|--------|
-| `hvl/display_port_hvl_pkg.sv` | **Empty package** — `package display_port_hvl_pkg; endpackage` only |
-| `hvl/display_port_tb.sv` | **Empty** |
+| `hvl/display_port_hvl_pkg.sv` | Skeleton package |
+| `hvl/display_port_tb.sv` | Skeleton testbench |
 
 ---
 
-## Intended Design
+## Current Interface
 
 A DisplayPort (DP) link-layer or physical-layer controller producing the differential
 signal pairs required by the DisplayPort standard. Expected interface:
@@ -45,6 +51,8 @@ signal pairs required by the DisplayPort standard. Expected interface:
 
 ## Known Issues / TODO
 
-- [ ] **`display_port.sv`**: Implement port list and module body.
-- [ ] **`display_port_tb.sv`** and **`display_port_hvl_pkg.sv`**: Implement after HDL is ready.
-- [ ] Scope: decide whether to target DP 1.1/1.2/2.0 and whether to implement the link training state machine.
+- Replace the approximate encoder with compliant DisplayPort 8b/10b coding.
+- Implement AUX transactions, DPCD capability exchange, and sink-driven training feedback.
+- Replace pseudo-serial lane outputs with a physical transceiver interface.
+- Implement `display_port_tb.sv` and `display_port_hvl_pkg.sv`.
+- Scope: decide whether to target DP 1.1/1.2/2.0 and whether to implement the link training state machine.

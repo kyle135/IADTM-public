@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/apb`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../ISSUES.md).
+
 ## Overview
 
 Top-level APB (Advanced Peripheral Bus) library. Provides shared HDL and HVL packages plus
@@ -65,5 +68,4 @@ apb/
 
 ## Known Issues / TODO
 
-- [ ] Verify `apb_hdl_pkg.sv` covers all standard APB4 signal types (PPROT, PSTRB, PSLVERR).
-- [ ] Consider adding a top-level APB decoder/crossbar module to route to multiple slaves.
+- Consider adding a top-level APB decoder/crossbar module to route to multiple slaves.

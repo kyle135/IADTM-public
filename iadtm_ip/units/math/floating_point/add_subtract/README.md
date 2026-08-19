@@ -1,5 +1,8 @@
 # add_subtract — IEEE 754 SP Floating-Point Adder/Subtractor
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **add_subtract** module implements IEEE 754 single-precision floating-point

@@ -257,8 +257,6 @@ set_global_assignment -name QIP_FILE ../ip/sys_pll.qip
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_encode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/basic_combinational_logic/code/gray_code/hdl/gray_code_decode.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/fpga_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/ddr_arb.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/ddr_local_async_bridge.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/fifo_asynchronous.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/counter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/fifo/fifo_asynchronous/hdl/two_stage_synchronizer.sv
@@ -313,7 +311,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mi
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/instruction_memory/hdl/instruction_memory.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/pcie_bar0_loopback_avst.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/boot_rom_ahb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/cpu/mips32_1/memory_management_unit/hdl/memory_management_unit.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../iadtm_ip/units/math/floating_point/add_subtract/hdl/floating_point_add_subtract.sv

@@ -1,71 +1,37 @@
 # Two-Stage Synchronizer
 
-**Unit path:** `iadtm_ip/units/basic_synchronous_logic/Synchronizer/two_stage_synchronizer`
+**Unit path:** `iadtm_ip/units/basic_synchronous_logic/synchronizer/two_stage_synchronizer`
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
 
 ## Overview
 
-A parameterised two-stage synchronizer for safely crossing combinational data signals from an
-asynchronous or different-clock-domain source into a destination clock domain. Uses two back-to-back
-flip-flops clocked by the destination clock to suppress metastability.
+Parameterizable two-stage destination-domain synchronizer with an active-low asynchronous
+reset. Vendor attributes identify and preserve the CDC stages for Intel and Xilinx tools.
 
-**Note:** The module has no source clock input — the input data `sdat` is treated as a
-combinational (asynchronous) signal captured directly by the destination clock domain.
+## Interface
 
----
-
-## HDL Files
-
-| File | Module | Status |
-|------|--------|--------|
-| `hdl/two_stage_synchronizer.sv` | `two_stage_synchronizer` | **Complete** |
-
----
-
-## Module: `two_stage_synchronizer`
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `N` | 32 | Data bus width in bits |
-
-| Port | Direction | Width | Description |
-|------|-----------|-------|-------------|
-| `sdat` | input | `N` | Asynchronous source data |
-| `dclk` | input | 1 | Destination domain clock (rising-edge triggered) |
-| `ddat` | output | `N` | Synchronised destination data |
-
-### Internal Structure
-
-```
-sdat ──┬──> din_r2 ──[posedge dclk]──> din_r1 ──[posedge dclk]──> ddat
-       │                                               ↑
-       │                                        (2-cycle latency)
-```
-
-Both `din_r2` and `din_r1` update on every rising edge of `dclk`.
-The output `ddat` is combinationally assigned from `din_r1`, so it updates immediately after the
-second rising edge.
-
-**Latency:** 2 destination clock cycles.
-
----
+| Port | Direction | Description |
+|------|-----------|-------------|
+| `i_sdat[N-1:0]` | input | Asynchronous source data |
+| `i_dclk` | input | Destination clock |
+| `i_drst_n` | input | Destination reset, active low |
+| `o_ddat[N-1:0]` | output | Synchronized output with two-cycle latency |
 
 ## Verification
 
-| File | Status | Notes |
-|------|--------|-------|
-| `hvl/two_stage_synchronizer_tb.sv` | **Complete** | Directed testbench; tests all-zeros, all-ones, walking bits, alternating patterns, rapid toggle, and stability |
+`hvl/two_stage_synchronizer_tb.sv` is a directed, self-checking regression covering reset,
+all-zero/all-one values, walking bits, alternating patterns, rapid changes, two-cycle
+latency, and stable output. `inc/two_stage_synchronizer_filelist.mk` provides the reusable
+source list.
 
-Testbench covers:
-- All-zero and all-one patterns
-- Walking-one (LSB and MSB)
-- Alternating `0xAAAA_AAAA` / `0x5555_5555` patterns
-- Rapid consecutive inputs (verifies 2-cycle latency holds)
-- Stability check (output holds after sdat remains constant)
+## CDC Limitation
 
----
+For `N > 1`, independent bit synchronization does not guarantee a coherent bus value when
+multiple bits change together. Use Gray encoding for counters or a handshake/FIFO for
+coherent multi-bit transfers.
 
 ## Known Issues / TODO
 
-- [ ] No synchronous or asynchronous reset — flip-flops initialise to X in simulation. Consider adding an optional reset parameter. *(Note: the private copy bundled inside `fifo_asynchronous/hdl/` has been updated with an `i_drst_n` active-low async reset; this standalone module remains open.)*
-- [ ] For multi-bit data, this synchronizer only suppresses metastability on individual bits independently; it does **not** guarantee bus coherency across bits when multiple bits transition simultaneously. For multi-bit CDC, consider grey-coding or a handshake synchronizer.
-- [ ] Add an include filelist (`inc/two_stage_synchronizer.f`).
+No unit-specific open item is recorded. See the repository issue index for shared work.

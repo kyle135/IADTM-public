@@ -1,5 +1,8 @@
 # apb_ps2_controller
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 APB slave PS/2 receive controller.
 
 ## Overview

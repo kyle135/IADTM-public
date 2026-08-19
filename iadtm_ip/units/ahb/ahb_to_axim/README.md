@@ -1,5 +1,8 @@
 # ahb_to_axim
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 AHB-Lite slave to AXI4-Lite master protocol bridge. Sits between an AHB-Lite
 master (typically a CPU's peripheral port) and one or more AXI4-Lite slaves
 (typically the `axim_*` peripheral family — `axim_gpio`, `axim_uart`,

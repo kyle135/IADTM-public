@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_master_bfm`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 AXI4-Lite Master Bus Functional Model (BFM). Provides a SystemVerilog interface with
@@ -15,6 +18,14 @@ This is a verification component, not synthesisable RTL.
 | File | Type | Status |
 |------|------|--------|
 | `hvl/axim_master_bfm.sv` | SystemVerilog interface | **Present** |
+
+The `NO_HDL.md` marker records that this is intentionally a verification-only
+unit. `inc/axim_master_bfm_filelist.mk` is the reusable source manifest, and the
+unit `Makefile` provides a tool-independent manifest check:
+
+```bash
+make -C iadtm_ip/units/axim/axim_master_bfm check-sources
+```
 
 ---
 
@@ -138,7 +149,4 @@ Performs a multi-beat AXI4 incremental burst write.
 
 ## Known Issues / TODO
 
-- [x] All 5 AXI4 channels present and verified.
-- [x] All task methods documented.
-- [x] `axi4_lite_single_register_write`: data-phase handshake corrected to poll `wready`.
-- [ ] Add `$display` / UVM `uvm_info` calls to each task for pass/fail reporting.
+- Add `$display` / UVM `uvm_info` calls to each task for pass/fail reporting.

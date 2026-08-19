@@ -1,12 +1,15 @@
 # Avalon Memory-Mapped
 
-**Unit path:** `iadtm_ip/units/avalon/units/avalon_memory_mapped`
+**Unit path:** `iadtm_ip/units/avalon/avalon_memory_mapped`
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
 
 ## Overview
 
-Avalon Memory-Mapped (Avalon-MM) interface unit. The directory structure for this unit
-exists but no HDL source files were found — this appears to be a placeholder for a future
-Avalon-MM master or slave implementation.
+Parameterizable Avalon Memory-Mapped (Avalon-MM) slave backed by a small register file.
+Writes honor per-byte enables, reads return after a fixed one- or two-cycle latency, and
+`waitrequest` remains deasserted because the slave is always ready.
 
 ---
 
@@ -14,37 +17,34 @@ Avalon-MM master or slave implementation.
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/` | — | **No HDL files found** |
+| `hdl/avalon_memory_mapped.sv` | `avalon_memory_mapped` | **Implemented** |
 
 ---
 
-## Intended Design
-
-An Avalon Memory-Mapped interface module (master or slave) for use with Intel/Altera
-Avalon-based SoC components. Expected interface signals:
+## Interface
 
 | Signal | Direction | Description |
 |--------|-----------|-------------|
 | `clk` | input | Clock |
 | `reset` | input | Reset |
-| `address[A-1:0]` | master→slave | Address |
+| `address[AW-1:0]` | master→slave | Register address |
 | `read` | master→slave | Read request |
 | `write` | master→slave | Write request |
 | `writedata[D-1:0]` | master→slave | Write data |
 | `readdata[D-1:0]` | slave→master | Read data |
 | `readdatavalid` | slave→master | Read data valid |
-| `waitrequest` | slave→master | Back-pressure |
+| `waitrequest` | slave→master | Back-pressure; tied low |
+| `byteenable[DW/8-1:0]` | master→slave | Per-byte write enables |
 
 ---
 
 ## Verification
 
-No testbench exists.
+`hvl/avalon_memory_mapped_tb.sv` is a directed, self-checking regression covering reset,
+read/write behavior, byte enables, back-to-back writes, and the always-ready contract.
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] Create HDL source file(s) for the Avalon-MM module.
-- [ ] Clarify whether this should be a master, slave, or both.
-- [ ] Write testbench after HDL is implemented.
+No unit-specific open item is recorded. See the repository issue index for shared work.

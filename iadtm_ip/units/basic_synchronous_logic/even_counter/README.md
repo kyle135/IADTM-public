@@ -1,5 +1,8 @@
 # even_counter
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Simple counter that advances by two on every clock.
 
 ## Overview

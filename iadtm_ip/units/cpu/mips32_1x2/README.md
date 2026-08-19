@@ -1,5 +1,8 @@
 # mips32_1x2 — Dual-Core MIPS32r2 CPU Complex
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
 **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)

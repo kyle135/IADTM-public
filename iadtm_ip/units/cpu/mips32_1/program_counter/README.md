@@ -1,5 +1,8 @@
 # program_counter
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **program_counter** module is a synchronous register that holds the current PC value and computes the next program counter each cycle. It is instantiated as a sub-module within the **registers** module (see [../registers/README.md](../registers/README.md)), which forms the ID/RD pipeline stage of the mips32_1 CPU.
@@ -231,4 +234,3 @@ program_counter/
 ## License
 
 It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed under Creative Commons Attribution 4.0 International.
-

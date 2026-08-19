@@ -1,6 +1,1 @@
-units/ahb
-units/axim
-units/axim/axim_master_bfm
-units/basic_combinational_logic
-units/cpu
-units/wishbone
+# No accepted contract debt. Fix new violations in the affected unit.

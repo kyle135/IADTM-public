@@ -1,5 +1,8 @@
 # Logical and Relational Operators
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 This directory contains parameterized SystemVerilog modules and UVM testbenches for logical and relational operations. These modules perform true/false tests and comparisons on vector inputs.
 
 ## Supported Operators

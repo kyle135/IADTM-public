@@ -1,5 +1,8 @@
 # mips32_1 — 5-stage pipelined MIPS32 integer CPU
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
 **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
@@ -778,7 +781,7 @@ Validation run summary (2026-06-16):
 Unlike the 6502 `P` register, **MIPS32 has no architectural condition-code / flags register**:
 integer overflow on `ADD`/`ADDI`/`SUB` is an exception condition (the non-trapping
 `ADDU`/`ADDIU`/`SUBU` never signal it), and comparisons (`SLT`/`SLTI`/`SLTU`/`SLTIU`) write a
-`0`/`1` result into a GPR rather than setting flags. Per [`CPU_README_STANDARD.md` §5.B](../../../doc/CPU_README_STANDARD.md),
+`0`/`1` result into a GPR rather than setting flags. Per [`CPU_README_STANDARDS.md` §5.B](../../../doc/CPU_README_STANDARDS.md),
 the per-mnemonic tables below therefore **omit the `Flags` column entirely** (columns are
 `Mnemonic | Operation | What it does | Impl | Tested | Evidence`). These tables refine the
 [§7.1 family summary](#71-instruction-families) to mnemonic granularity and reconcile with it;

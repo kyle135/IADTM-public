@@ -1,4 +1,7 @@
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../ISSUES.md).
+
 // ─ │┌ ┐└ ┘├ ┤ ┬ ┴ ┼
 
 
@@ -125,6 +128,5 @@ replacement     = S × replacement_bits    = 128 × 3       =     384 bits
 overhead        ≈ 12,160 / 262,144        ≈ 4.6 %
 That ~4–5% is the number you actually care about when you're fitting the arrays into block RAM — the data goes in wide LSRAM/BRAM, and the narrow tag+status array is a separate, much smaller memory you size from S × N × (tag+V+D+state). Bump the associativity and the tag array grows on two fronts at once: one more tag bit per line and the wider way-mux feeding the data path.
 Happy to turn this into a small parameterized sizing calculator (plug in A, C, B, N, state bits → bit-fields, array depths/widths, overhead), or to show the way-mux + tag-compare as actual RTL for whichever target you're building on.
-
 
 

@@ -1,4 +1,10 @@
-# EP4CE6 NES Top-Level Spec
+# Nintendo Entertainment System FPGA Target
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
+**Platforms:** RZRD Cyclone IV EP4CE6 through the target-local Quartus flow,
+and Digilent Basys 2 XC3S250E through the parent ISE flow.
 
 ![NES on FPGA — Top-Level Block Diagram](doc/nes_fpga_top.png)
 
@@ -9,10 +15,10 @@ full PPU pixel pipeline lands. Everything runs in a single 25 MHz clock domain (
 bring-up simplification vs. the ~1.79 MHz real NES CPU). Board I/O is annotated with its
 actual EP4CE6 pin assignments (see `syn/*.qsf`). Source: [`doc/nes_fpga_top.svg`](doc/nes_fpga_top.svg).*
 
-This document defines the current EP4CE6 NES bring-up path in the repository.
-It combines a repository 6502 CPU, a staged NES-oriented CPU/PPU register map,
-embedded mapper-0-style PRG ROM support, and a fit-safe VGA bridge for FPGA
-bring-up on the Cyclone IV EP4CE6 board.
+This document defines the shared NES implementation. It combines a repository
+6502 CPU, a staged NES-oriented CPU/PPU register map, embedded mapper-0-style
+PRG ROM support, and board wrappers for the RZRD EP4CE6 and Basys 2. Use the
+parent Makefile for Basys 2; the target-local Makefile retains the EP4CE6 flow.
 
 ## Basys 2 Implementation Results
 
@@ -138,35 +144,35 @@ sudo apt-get update && sudo apt-get install -y \
 2. Build the bundled hello-world NES example:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
 make nes_hello
 ```
 
 3. Run NES ROM simulation:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
 make nes_sim NES_ROM=/path/to/rom.nes
 ```
 
 4. Run VGA frame-capture simulation:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
 make nes_sim_video NES_ROM=/path/to/rom.nes
 ```
 
 5. Run ROM validation plus Quartus compile:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
 make nes_ci NES_ROM=/path/to/rom.nes
 ```
 
 6. Run a full Quartus build directly:
 
 ```bash
-cd iadtm_fpga/altera/cyclone_iv_ep4ce6_nes
+cd iadtm_fpga/xilinx/basys2_xc3s250e/nes
 make bit
 ```
 

@@ -1,5 +1,8 @@
 # FIFO\_To\_AXIS
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 A parameterizable bridge that reads data from a standard FIFO interface and outputs it on an AXI-Stream (AXIS) interface with proper `tvalid`/`tready` handshaking. Uses an internal `axis_buffer` for single-word pipeline buffering, ensuring zero-bubble throughput when the downstream slave is always ready.
 
 ## Parameters

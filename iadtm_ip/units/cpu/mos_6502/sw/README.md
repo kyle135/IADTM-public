@@ -1,5 +1,8 @@
 # mos_6502 Software Tree
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 This directory contains the small ROM build flow for the `mos_6502` smoke test.
 
 ## Contents
@@ -71,4 +74,3 @@ Notes:
 ## Notes
 
 The current CPU skeleton does not yet use a real 6502 reset-vector fetch flow, so the ROM image is shaped to the current smoke-test expectations rather than a fully compliant 6502 cartridge layout.
-

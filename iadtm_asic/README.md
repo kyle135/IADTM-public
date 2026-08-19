@@ -4,7 +4,11 @@ This file is the single source of truth for ASIC-specific development across the
 `iadtm_asic/` subtree. It is updated after each milestone and reflects the current
 implementation state of the **IADTM_1000** ASIC target.
 
-Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Blocked
+Planning state: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &nbsp;|&nbsp; ⚠️ Blocked
+
+Maturity uses the repository-wide evidence ladder: **Stub**, **Behavioral**,
+**Simulation Verified**, **Synthesized**, **Timing Closed**, and **Hardware
+Verified**.
 
 ---
 
@@ -13,6 +17,7 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 | Rev | Date | Author | Summary | Scope |
 |-----|------|--------|---------|-------|
 | 0.1 | 2026-05-01 | — | Initial ASIC tracking baseline; Phase 1 (`Top.sv` bugs fixed, compile-verified) | `IADTM_1000/` |
+| 0.2 | 2026-08-19 | — | Removed the deleted XCK70T dependency; migrated `ddr_arb` and its regression to reusable IP; replaced recursive source discovery with an explicit 88-file manifest; corrected the SRAM module name and CPU interrupt wiring | `IADTM_1000/`, `iadtm_ip/units/memory/ddr_arb/` |
 
 ---
 
@@ -27,6 +32,7 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 | Place & Route | **OpenROAD / OpenLane** |
 | SerDes (PCIe, SFP) | Black-boxed — sky130 has no SerDes IP |
 | DDR controller | **liteDRAM** DDR2 (Phase 3 replacement for MIG) |
+| Current maturity | **Synthesized** — historical Yosys result; the repaired manifest has passed structural validation but was not re-synthesized in the current environment |
 
 ---
 
@@ -36,19 +42,19 @@ Legend: ✅ Done &nbsp;|&nbsp; 🔧 In Progress &nbsp;|&nbsp; ❌ Not Started &n
 
 | Block | Module | Location |
 |-------|--------|----------|
-| 4× MIPS32 5-stage core + AHB arbiter | `mips32_1x2` | `iadtm_ip/units/cpu/mips32_1x2/` |
+| 2× MIPS32 5-stage core + AHB arbiters | `mips32_1x2` | `iadtm_ip/units/cpu/mips32_1x2/` |
 | Peripheral subsystem (GPIO, UART0, Timer0) | `periph_top` | `iadtm_ip/units/ahb/periph_top/` |
 | UART1 (AXI4-MM slave) | `axim_uart` | `iadtm_ip/units/axim/axim_uart/` |
-| SRAM interface controller | `sram_memory_interface` | `iadtm_ip/units/axim/axim_sram/` |
-| DDR2 arbiter (I-bus + D-bus + PCIe DMA) | `ddr_arb` | `iadtm_fpga/Xilinx/XCK70T/hdl/` *(Phase 3: migrate to iadtm_ip)* |
+| SRAM interface controller | `axim_sram` | `iadtm_ip/units/axim/axim_sram/` |
+| DDR2 arbiter (I-bus + D-bus + PCIe DMA) | `ddr_arb` | `iadtm_ip/units/memory/ddr_arb/` |
 
 ### Memory Map
 
 | Region | Base Address | Size | Notes |
 |--------|-------------|------|-------|
-| Boot ROM | `0x0000_0000` | 64 KB | Internal |
-| Peripherals | `0x1000_0000` | 64 KB | periph_top |
-| DDR2 | `0x8000_0000` | 256 MB | liteDRAM (Phase 3) |
+| Boot ROM | `0x1FC0_0000` | 64 KiB | Internal reset-vector window |
+| Peripherals | `0x1000_0000` | 64 KiB | `periph_top` |
+| DDR2 | `0x8000_0000` | 256 MiB | CPU-visible window; controller remains black-boxed |
 
 ### Bus Topology
 
@@ -61,7 +67,7 @@ mips32_1x2
 ddr_arb ◄──── pcie_endpoint (AXI-Stream TLP — black-boxed)
 
 axim_uart (UART1) ◄──── AXI4-MM stub (fabric TBD)
-sram_memory_interface ◄── strobe-based stub (fabric TBD)
+axim_sram ◄──────────── strobe-based safe-output implementation (fabric TBD)
 ```
 
 ### Deferred / Black-boxed IPs
@@ -104,9 +110,13 @@ coverage; add Yosys synthesis infrastructure.
 | `IADTM_1000/hdl/asic_top.sv` | ✅ | Full SoC top — all 7 sub-modules instantiated |
 | `IADTM_1000/syn/blackbox_stubs.sv` | ✅ | Yosys black-box declarations for DDR2 controller, PCIe endpoint, AHB cache |
 | `IADTM_1000/syn/asic_top.ys` | ✅ | Yosys synthesis script (read sources, hierarchy check, synth, stat, write_json) |
-| `IADTM_1000/Makefile` | ✅ | `synthesize_design` / `clean` / `help` targets using Yosys pattern from `iadtm_ip/inc/tools.mk` |
+| `IADTM_1000/Makefile` | ✅ | `check-sources`, `check`, `synthesize_design`, `clean`, and `help` targets |
+| `IADTM_1000/syn/sources.mk` | ✅ | Explicit 88-file hierarchy manifest; no recursive source discovery |
 
-**Synthesis Results (Yosys 0.63):**
+**Historical Synthesis Results (Yosys 0.63):**
+
+These numbers predate the 2026-08-19 manifest repair. They remain useful as a
+baseline but must be regenerated before being treated as current results.
 
 ```
 make synthesize_design  →  [YOSYS] Done.
@@ -159,7 +169,7 @@ Hierarchy cell count (including submodules):
 | `periph_top` | 1,380 | |
 | `ddr_arb` | 999 | DDR2 arbitration |
 | `axim_uart_timing_generator` | 4,556 | Baud rate gen (dominant) |
-| `sram_memory_interface` | 19 | |
+| `axim_sram` | 19 | Safe-output/pass-through implementation |
 | `ahb_direct_mapped_cache` | 2 | **Blackboxed** |
 | `ddr2_controller` | 1 | **Blackboxed** |
 | `pcie_endpoint` | 1 | **Blackboxed** |
@@ -215,14 +225,14 @@ Hierarchy cell count (including submodules):
 
 ---
 
-### Phase 3 — RTL Hardening (FPGA IP Replacement) ❌
+### Phase 3 — RTL Hardening (FPGA IP Replacement) 🔧
 
 **Goal:** Remove all FPGA vendor IP dependencies; replace with synthesizable RTL.
 
 | Item | Action |
 |------|--------|
 | MIG DDR2 controller | Replace with **liteDRAM** DDR2 RTL; adapt `ddr_arb` to liteDRAM native interface |
-| `ddr_arb.sv` | Migrate from `iadtm_fpga/Xilinx/XCK70T/hdl/` → `iadtm_ip/units/` |
+| `ddr_arb.sv` | ✅ Migrated to `iadtm_ip/units/memory/ddr_arb/` with its 21-test directed regression |
 | SRAM | Replace stub with **OpenRAM**-generated sky130 SRAM macro wrapper |
 | Clock generation | Replace PLL with sky130 ring oscillator or external clock input |
 
@@ -266,6 +276,7 @@ iadtm_asic/
     │   └── asic_top.sv              ← SoC top-level (Phase 2)
     ├── syn/                         ← Yosys synthesis scripts (Phase 2)
     │   ├── blackbox_stubs.sv
+    │   ├── sources.mk               ← explicit hierarchy source manifest
     │   └── asic_top.ys
     ├── pnr/                         ← OpenLane P&R config (Phase 4)
     ├── hvl/                         ← ASIC-specific HVL testbenches (Phase 5)

@@ -1,5 +1,8 @@
 # Divider IP Module Suite
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The `divide` module is a 32-bit divider supporting six architectural implementations plus behavioral reference. Each architecture trades off latency, area, and implementation complexity.

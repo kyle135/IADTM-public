@@ -1,5 +1,8 @@
 # ring_counter
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Simple shift register ring counter.
 
 ## Overview

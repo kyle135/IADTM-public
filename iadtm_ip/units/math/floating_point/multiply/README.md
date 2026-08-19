@@ -1,5 +1,8 @@
 # multiply — IEEE 754 SP Floating-Point Multiplier
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **multiply** module implements IEEE 754 single-precision floating-point

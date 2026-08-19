@@ -1,5 +1,11 @@
 
-# EP4CE6 Sega Master System Top-Level Spec
+# Sega Master System FPGA Target
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
+**Platforms:** RZRD Cyclone IV EP4CE6 through the target-local Quartus flow,
+and Digilent Basys 2 XC3S250E through the parent ISE flow.
 
 ![Sega Master System on FPGA — Top-Level Block Diagram](doc/sms_fpga_top.svg)
 
@@ -12,20 +18,20 @@ pin assignments (see `syn/fpga_top.qsf`). Source: [`doc/sms_fpga_top.svg`](doc/s
 
 This document defines a practical, staged top-level architecture for a Sega Master System (SMS) target using existing IADTM IP first, then adding SMS-specific glue and cores.
 
-The hardware target is the RZRD Altera Cyclone IV board (EP4CE6E22C8N FPGA)
-with the VGA 2.0 / microSD module installed on P2. The
+The Quartus hardware target is the RZRD Altera Cyclone IV board
+(`EP4CE6E22C8N`) with the VGA 2.0 / microSD module installed on P2. The
 `trozodejamon/ep4ce6CoreBoard` repository is the third-party pinout source, not
 the board's product name.
 The P2 mapping is Rev A and remains unverified against this specific unit; see
-[`P2_VGA_SD_Module_Pinout.md`](../doc/P2_VGA_SD_Module_Pinout.md) before
+[`P2_VGA_SD_Module_Pinout.md`](../../../altera/rzrd_altera_cyclone_iv/doc/P2_VGA_SD_Module_Pinout.md) before
 first power-up.
 
-Project style matches the existing Cyclone IV EP4CE6 flows used in:
-- `iadtm_fpga/altera/cyclone_iv_ep4ce6`
-- `iadtm_fpga/altera/cyclone_iv_ep4ce6_nes`
+The Basys 2 wrapper is built from the parent directory with
+`make TARGET=sms bit`. The target-local Makefile retains the EP4CE6 Quartus and
+Verilator flows.
 
 The board's expansion-header pinout (previously kept here) now lives in
-[`boards/cyclone_iv_ep4ce6_io_board/header_pinout.md`](../../boards/cyclone_iv_ep4ce6_io_board/header_pinout.md),
+[`cyclone_iv_ep4ce6_io_board/header_pinout.md`](../../../altera/boards/cyclone_iv_ep4ce6_io_board/header_pinout.md),
 which also has a KiCad daughterboard design (VGA + SD card) built from it.
 
 ## Basys 2 Implementation Results
@@ -66,14 +72,14 @@ sudo apt-get update && sudo apt-get install -y \
 2. Run map-level simulation smoke test:
 
 ```bash
-cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
 make verilator_sim_map
 ```
 
 3. Run top-level simulation with a Sega Master System ROM:
 
 ```bash
-cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
 make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms
 ```
 
@@ -83,7 +89,7 @@ This converts `.sms` to `sw/out/sms_rom.hex` and runs `sms_fpga_top_tb` with
 4. Run top-level simulation with VCD waveform capture:
 
 ```bash
-cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
 make verilator_sim_top_sms_vcd SMS_ROM=/path/to/rom.sms
 gtkwave sms_fpga_top_tb.vcd
 ```
@@ -91,7 +97,7 @@ gtkwave sms_fpga_top_tb.vcd
 5. Run full Quartus build:
 
 ```bash
-cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
 make bit
 ```
 
@@ -270,7 +276,7 @@ visible motion and targeted sprite-status correctness checks.
 
 ### Main verification targets
 
-Run from `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`:
+Run from `iadtm_fpga/xilinx/basys2_xc3s250e/sms`:
 
 ```bash
 make verilator_check_bg
@@ -530,4 +536,3 @@ than a production-accurate console core.
 | 2026-07-04 | 74ebd525 | Status | Wired sprite overflow/collision status from the renderer into the VDP status register path and kept SMS synthesis passing. |
 | 2026-07-04 | 74ebd525 | Sprite Accuracy | Expanded sprite fetch/collision logic from slot0-only behavior toward multi-sprite, non-zero-pixel-based collision detection while preserving `make synth` closure. |
 | 2026-07-04 | 7494fa8d | Fit Closure | Reworked SMS VRAM implementation and trimmed sprite-path complexity so `make bit` succeeds on EP4CE6 with Quartus fit and assembler passing. |
-

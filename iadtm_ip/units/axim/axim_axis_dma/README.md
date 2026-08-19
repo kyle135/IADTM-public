@@ -1,5 +1,8 @@
 # axim_axis_dma
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 > AXI4 Memory-Mapped to AXI-Stream DMA Bridge
 
 ## Overview

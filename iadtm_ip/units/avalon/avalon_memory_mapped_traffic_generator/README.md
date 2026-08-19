@@ -1,6 +1,9 @@
 # Avalon Memory-Mapped Traffic Generator
 
-**Unit path:** `iadtm_ip/units/avalon/units/avalon_memory_mapped_traffic_generator`
+**Unit path:** `iadtm_ip/units/avalon/avalon_memory_mapped_traffic_generator`
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
 
 ## Overview
 
@@ -8,13 +11,18 @@ A configurable traffic generator for the Avalon Memory-Mapped (Avalon-MM) protoc
 intended for stress-testing Avalon-MM slaves and memory controllers (particularly DDR
 controllers with a burst limit of 128).
 
+**Maturity:** **Behavioral**. Transaction-generation RTL and a directed
+testbench are present, but the performance counter currently ties its count and
+average outputs to zero.
+
 ---
 
 ## HDL Files
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/avalon_memory_mapped_traffic_generator.sv` | `avalon_memory_mapped_traffic_generator` | **Present** (completeness uncertain) |
+| `hdl/avalon_memory_mapped_traffic_generator.sv` | `avalon_memory_mapped_traffic_generator` | Behavioral transaction generator |
+| `hdl/performance_counter.sv` | `performance_counter` | Stubbed outputs |
 
 ---
 
@@ -36,12 +44,15 @@ controllers with a burst limit of 128).
 
 ## Verification
 
-No testbench found in the directory.
+A directed testbench is present at
+`hvl/avalon_memory_mapped_traffic_generator_tb.sv`. Its current result was
+not re-run during the repository repair.
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] Audit `hdl/avalon_memory_mapped_traffic_generator.sv` for completeness — verify the full port list and all state machine states are implemented.
-- [ ] Write a testbench with a simple Avalon-MM slave model to verify generated transactions.
-- [ ] Document supported `cfg_transaction` encoding values.
+- Implement the performance counter instead of tying both outputs to zero.
+- Re-run and document the directed testbench result.
+- Audit all transaction modes and back-pressure behavior.
+- Document supported `cfg_transaction` encoding values.

@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/peripheral/sdram`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 Placeholder directory for a peripheral-facing SDRAM block. The unit currently

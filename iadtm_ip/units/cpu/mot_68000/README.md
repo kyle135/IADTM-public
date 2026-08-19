@@ -1,5 +1,8 @@
 # mot_68000 — Motorola 68000 (16/32-bit CISC CPU)
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 The Motorola 68000 is a 16/32-bit CISC microprocessor. It implements a 32-bit
 instruction set with eight 32-bit data registers and eight 32-bit address
 registers, but presents a 16-bit external data bus and a 24-bit (16 MB)

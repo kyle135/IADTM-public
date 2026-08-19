@@ -1,12 +1,15 @@
 # Avalon Stream
 
-**Unit path:** `iadtm_ip/units/avalon/units/avalon_stream`
+**Unit path:** `iadtm_ip/units/avalon/avalon_stream`
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
 
 ## Overview
 
-Avalon Streaming (Avalon-ST) interface unit. The directory structure exists but no HDL
-source files were found — this is a placeholder for a future Avalon-ST source, sink, or
-pipe implementation.
+Parameterizable Avalon Streaming (Avalon-ST) source/sink adapter. The source side drains
+a FIFO-style interface; the sink side writes accepted stream data into a FIFO-style
+interface and propagates backpressure through `ready`.
 
 ---
 
@@ -14,13 +17,11 @@ pipe implementation.
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/` | — | **No HDL files found** |
+| `hdl/avalon_stream.sv` | `avalon_stream` | **Implemented** |
 
 ---
 
-## Intended Design
-
-An Avalon Streaming interface component. Expected interface signals:
+## Interface
 
 | Signal | Direction | Description |
 |--------|-----------|-------------|
@@ -38,11 +39,11 @@ An Avalon Streaming interface component. Expected interface signals:
 
 ## Verification
 
-No testbench exists.
+`hvl/avalon_stream_tb.sv` is a directed, self-checking regression for source transfers,
+sink transfers, FIFO empty/full handling, and backpressure.
 
 ---
 
 ## Known Issues / TODO
 
-- [ ] Create HDL source file(s) for the Avalon-ST module (source, sink, or both).
-- [ ] Write testbench after HDL is implemented.
+No unit-specific open item is recorded. See the repository issue index for shared work.

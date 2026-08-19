@@ -1,7 +1,7 @@
 # IADTM — Unit `README.md` Standard
 
 **Reference file:** `iadtm_ip/units/axim/axim_gpio/README.md`
-**Last updated:** 2026-05-15
+**Last updated:** 2026-08-19
 **Status:** Active — all new and modified unit READMEs must conform.
 
 This document defines the structure and conventions for the `README.md` that
@@ -21,8 +21,9 @@ any unit README and find the same information in the same place.
 | **Line width** | Soft-wrap at **90 columns** in source. Tables and code blocks may exceed; never wrap them mid-cell. |
 | **Numbered sections** | Top-level sections **1–11** are numbered. Sub-sections use dotted numbers (`§4.2`, `§9.1`). The Appendix is unnumbered. |
 | **Section dividers** | Between every top-level section, insert a `---` horizontal rule on its own line, blank line above and below. |
-| **Anchor format** | GitHub auto-anchors. References use `[§5.1](#51-address-decode)` style — leading zero in the section number is stripped (`5.1` → `51`), spaces become `-`, punctuation drops. |
+| **Anchor format** | GitHub auto-anchors. A heading such as `### 5.1 Address Decode` uses the fragment `#51-address-decode` — punctuation drops and spaces become `-`. |
 | **Cross-refs to other docs** | Relative paths only. E.g. [`iadtm_ip/doc/CODING_STANDARDS.md`](CODING_STANDARDS.md). |
+| **Issue tracking** | Category, priority, and open/closed status live only in the repository [`ISSUES.md`](../../ISSUES.md). |
 
 ---
 
@@ -34,6 +35,9 @@ Every unit README starts with the same opening four blocks, in this order:
 # <unit_name>
 
 **Unit path:** `iadtm_ip/units/<group>/<unit>`
+
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
 
 <One short paragraph (2–4 sentences). What the unit *is*, the bus / protocol
 it speaks, and what is parameterizable. No marketing language. No diagrams
@@ -49,6 +53,8 @@ Rules:
 - The H1 title is **only** the unit name (matches the top-level module name and
   the directory name). No tagline, no version.
 - The unit path block uses inline code (backticks) around the path.
+- The repository tracker block is required. Adjust the relative path for units nested
+  more deeply than `units/<group>/<unit>`.
 - The lead paragraph is a précis, not an overview — keep it to a few lines.
   The deeper "Overview" goes in §1.
 - A `---` divider sits between the lead paragraph and the TOC.
@@ -347,46 +353,48 @@ follow-up sections or other documents.
 
 ### 4.10 §10 Known Issues / TODO
 
+This section holds unit-local technical context only. Open/closed status, category, and
+priority are maintained centrally in `ISSUES.md`; do not create a second task list here.
 If there are no functional issues, state so explicitly:
 
 ```markdown
-No known functional issues. Optional enhancements parked for later:
+No known functional issues. See the [central issue index](<relative-path>/ISSUES.md) for
+repository-wide work.
+```
 
-- [ ] **<short title>.** <description, including cost and benefit>.
+If the central tracker links here for detailed design context, use ordinary bullets rather
+than GFM task-list syntax:
+
+```markdown
+- **<short title>.** <description, including cost and benefit>.
 ```
 
 Conventions:
 
-- Use GFM task-list syntax (`- [ ]`) so checkboxes render in GitHub previews.
+- Do not use GFM task-list syntax in unit READMEs. A checkbox outside `ISSUES.md` creates
+  a second, unprioritized status source.
 - Bold the title of each item; follow with one or two sentences of detail.
-- Distinguish bugs from enhancements: bugs go in this section as `- [ ] **Bug:**
-  …`; enhancements as `- [ ] **<title>.**`.
-- Resolved items do **not** belong here. They live in §11 paired with the
-  commit that resolved them. End §10 with a one-liner pointing to §11:
+- The linked central row supplies the Bug, Feature, Verification, or Hardware category
+  and its P0–P3 priority.
+- Resolved items do **not** belong here. They live in §11 paired with the commit that
+  resolved them. End §10 with a one-liner pointing to §11:
 
   ```markdown
   Closed items and the changes that resolved them are recorded in
   [§11 Revision History](#11-revision-history).
   ```
 
-  **Closing-the-loop procedure** — required whenever a commit resolves a
-  §10 item:
+  **Closing-the-loop procedure** — required whenever a commit resolves a tracked item:
 
-  1. **Delete** the bullet from §10. Do **not** flip it to `- [x]`. The
-     §10 list is *open items only*; a checked bullet that lingers is a
-     documentation bug.
-  2. Add (or extend, if `_pending_`) a row in §11 whose **Resolved
-     Issues** column names every §10 bullet just deleted. The Summary
-     column captures the *what* and *why* of the change; the Resolved
-     Issues column captures the *which §10 item(s)*. If the commit
-     introduced new caveats or future-work items, add them as fresh
-     `- [ ]` bullets in §10.
-  3. After `git commit`, replace the row's `_pending_` / `_TBD_` cells
+  1. **Delete** its row from `ISSUES.md`; do not leave a closed row in the open index.
+  2. Delete or rewrite any corresponding context bullet in §10.
+  3. Add (or extend, if `_pending_`) a row in §11 whose **Resolved Issues** column names
+     the central issue ID. The Summary column captures the *what* and *why* of the change.
+  4. After `git commit`, replace the row's `_pending_` / `_TBD_` cells
      with the real date and short hash.
 
-  A §10 entry must be in exactly one of two states: present as `- [ ]`
-  (open), or absent (closed → described in §11). There is no third
-  state.
+  An issue must be in exactly one status source: present in `ISSUES.md` (open), or absent
+  there and recorded in revision history (closed).
 
 ### 4.11 §11 Revision History
 
@@ -448,8 +456,8 @@ README — both extensions, marketplace IDs, and the
 | Italic | Use for `_placeholder_` values in templates (e.g. `_pending_`, `_TBD_`, `_none_`, `_n/a_`). |
 | Em-dash | Use `—` (Unicode U+2014) for parenthetical asides. Do not use `--`. |
 | Section dividers | `---` on a line by itself, with a blank line above and below, between every top-level section. |
-| Links to repo files | Relative paths from the README's location, in `[text](path)` form. |
-| External links | Auto-link form `<https://…>` for bare URLs; markdown link form `[text](url)` when wrapping prose. |
+| Links to repo files | Relative paths from the README's location, in `[text](relative/path.md)` form. |
+| External links | Auto-link form `<https://…>` for bare URLs; markdown link form `[text](https://example.com)` when wrapping prose. |
 
 ---
 
@@ -461,7 +469,8 @@ README — both extensions, marketplace IDs, and the
 | Embedding the port map or register map inside §1 Overview | Link to §4 / §5 from §1. |
 | ASCII-art timing diagrams under WaveDrom blocks | WaveDrom only; link to the online editor in §6 banner and Appendix. |
 | `## 9.3` / `## 9.4` sub-sections in Synthesis | §9 is two sub-sections (Flow + Legacy Mapped Synthesis) only. |
-| Recording resolved issues inside §10 (either as prose, or as a `- [x]` checked bullet) | Delete the §10 bullet entirely; describe the resolution in §11's *Summary* + *Resolved Issues* columns, paired with the commit. See [§4.10](#410-§10-known-issues--todo) closing-the-loop procedure. |
+| GFM issue checkboxes in unit READMEs | Track open status, category, and priority in `ISSUES.md`; keep only ordinary explanatory bullets in §10. |
+| Recording resolved issues inside §10 | Delete or rewrite the context bullet; describe the resolution in §11's *Summary* + *Resolved Issues* columns, paired with the commit. See [§4.10](#410-10-known-issues--todo). |
 | Restructuring §11 as nested H3 headings per revision | §11 is a flat four-column table. |
 | Mixing bullet-list and table forms inside §11 cells | Cells use plain prose for *Summary*; bullets with `<br>` separators for *Resolved Issues*. |
 | Coverage metrics, FF reconciliation tables, ltp output in §9 | §9 is a mapped yosys/ORFS summary table only. Coverage / vendor P&R results belong elsewhere. |

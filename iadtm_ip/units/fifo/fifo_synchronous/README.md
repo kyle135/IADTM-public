@@ -1,5 +1,8 @@
 # SynchronousFIFO
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 A parameterizable single-clock-domain FIFO (First In, First Out) memory buffer. Uses Cummings-style pointer comparison with an extra MSB bit for full/empty detection. Internally composed of two `counter` modules (write pointer, read pointer) and a `simple_dual_port_memory` for data storage.
 
 ## Parameters

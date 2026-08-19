@@ -1,5 +1,8 @@
 # fixed_point — Fixed-Point Arithmetic IP Library
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 The **fixed_point** library is a collection of parameterized, purely

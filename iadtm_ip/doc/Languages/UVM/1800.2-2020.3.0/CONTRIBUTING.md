@@ -74,7 +74,7 @@ Patch submission
 The following **sign-off procedure** is established to ensure that
 patches submitted for inclusion into this Accellera reference
 implementation are properly licensed under the
-[Apache License Version 2.0](LICENSE).
+[Apache License Version 2.0](LICENSE.txt).
 
 The sign-off is a simple line at the end of the explanation for the
 patch (or commit message), which certifies that you wrote it yourself

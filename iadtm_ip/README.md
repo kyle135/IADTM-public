@@ -1,13 +1,30 @@
 # IADTM IP Library
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../ISSUES.md).
+
 This repository contains reusable RTL and verification components for the IADTM IP library.
 
-## Status Legend
+## Unit Maturity Summary
 
-- ✅ Complete
-- 🚧 In Progress
-- 🔧 Partially Complete
-- ❌ Not Started
+Maturity records the highest evidence demonstrated for a unit:
+
+| Level | Required evidence |
+|---|---|
+| **Stub** | Interface or safe-output placeholder only |
+| **Behavioral** | Intended behavior exists, but no passing directed regression is recorded |
+| **Simulation Verified** | A repeatable directed or constrained-random regression passes |
+| **Synthesized** | The maintained sources complete synthesis for a named target/tool |
+| **Timing Closed** | Place-and-route and static timing pass documented constraints |
+| **Hardware Verified** | Successful operation is recorded on the named physical target |
+| **Unassessed** | Repository evidence has not yet been classified |
+
+Catalog entries with an explicit maturity label use this evidence ladder.
+Entries without one are **Unassessed**; the legacy symbols below describe
+development planning only and must not be interpreted as verification evidence.
+
+Development markers: ✅ implementation tracked as complete; 🚧 in progress;
+🔧 partial; ❌ not started.
 
 ## Units
 
@@ -34,7 +51,7 @@ This repository contains reusable RTL and verification components for the IADTM 
 - ✅ avalon
   - ✅ [avalon_memory_mapped](units/avalon/avalon_memory_mapped/README.md)
   - ✅ [avalon_stream](units/avalon/avalon_stream/README.md)
-  - ✅ [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md)
+  - 🔧 [avalon_memory_mapped_traffic_generator](units/avalon/avalon_memory_mapped_traffic_generator/README.md) — **Behavioral**; performance-counter outputs are currently tied off
 
 ### AXI / AXI-Stream
 - ✅ axim
@@ -44,8 +61,8 @@ This repository contains reusable RTL and verification components for the IADTM 
   - ✅ [axim_gpio](units/axim/axim_gpio/README.md)
   - ✅ [axim_i2c](units/axim/axim_i2c/README.md)
   - ✅ [axim_spi](units/axim/axim_spi/README.md)
-  - ✅ [axim_sram](units/axim/axim_sram/README.md)
-  - ✅ [axim_uart](units/axim/axim_uart/README.md)
+  - 🔧 [axim_sram](units/axim/axim_sram/README.md) — **Behavioral** safe-output/pass-through implementation; controller state machine remains TODO
+  - 🔧 [axim_uart](units/axim/axim_uart/README.md) — **Behavioral** UART composition; AXI register/control behavior remains incomplete
   - ✅ [axim_vga](units/axim/axim_vga/README.md)
   - ✅ [axim_master_bfm](units/axim/axim_master_bfm/README.md)
 - ✅ axis
@@ -111,8 +128,8 @@ This repository contains reusable RTL and verification components for the IADTM 
 - ✅ display
   - ✅ [seven_segment](units/display/seven_segment/README.md)
   - ✅ [vga](units/display/vga/README.md)
-  - ✅ [hdmi](units/display/hdmi/README.md)
-  - ❌ [display_port](units/display/display_port/README.md)
+  - 🔧 [hdmi](units/display/hdmi/README.md) — **Behavioral** video/TMDS prototype; no compliant serializer or DC-balance implementation
+  - 🔧 [display_port](units/display/display_port/README.md) — **Behavioral** link prototype; AUX and physical link training remain incomplete
 - ✅ dsp
   - ✅ [dds](units/dsp/dds/README.md)
   - ✅ [phase_generator](units/dsp/phase_generator/README.md)
@@ -126,7 +143,7 @@ This repository contains reusable RTL and verification components for the IADTM 
   - ✅ [fifo_to_axis](units/fifo/fifo_to_axis/README.md)
   - ✅ [fifo_to_bram](units/fifo/fifo_to_bram/README.md)
 - ❌ graphics
-  - ❌ [sprite_engine](units/graphics/sprite_engine/README.md)
+  - ❌ [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub**
 - ✅ math
   - ✅ [fixed_point](units/math/fixed_point/readme.md)
     - ✅ [add](units/math/fixed_point/add/readme.md)
@@ -161,6 +178,7 @@ This repository contains reusable RTL and verification components for the IADTM 
     - ✅ [vector_rotation](units/math/vector/vector_rotation/README.md)
     - ✅ [vectoring](units/math/vector/vectoring/README.md)
 - ✅ memory
+  - 🧪 [ddr_arb](units/memory/ddr_arb/README.md) — **Simulation Verified** by a 21-test directed regression
   - ✅ [bram_to_fifo](units/memory/bram_to_fifo/README.md)
   - ✅ [ecc_memory](units/memory/ecc_memory/README.md)
   - ✅ [simple_dual_port_memory](units/memory/simple_dual_port_memory/README.md)

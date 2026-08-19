@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/axim/axim_gpio`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 AXI4-Lite slave GPIO controller. Provides memory-mapped register access over an
 AXI4-Lite slave port to a set of general-purpose I/O pins. The pin count and the
 AXI address/data widths are parameterizable.
@@ -371,7 +374,7 @@ parameters: `N=8`, `A=32`, `D=32`.
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping
 (post-`abc -liberty`). Numbers come from the final `=== axim_gpio ===` stat
-block of [`axim_gpio_orfs_synth.log`](axim_gpio_orfs_synth.log). Refresh
+block of the generated `axim_gpio_orfs_synth.log`. Refresh
 with `make librelane_synth` after any HDL change.
 
 | Metric                                                  | Value |

@@ -1,5 +1,8 @@
 # Fixed-Point Exponentiate
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 `exponentiate` raises a fixed-width integer base to an unsigned integer power. The purely combinational implementation uses exponentiation by squaring, requiring `E` fixed stages instead of a linear number of stages. Each stage structurally instantiates the existing `multiply` unit for its accumulator product and power square; the exponentiation RTL contains no native multiplication operator.

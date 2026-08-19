@@ -1,5 +1,8 @@
 # z80 — Z80-Compatible CPU
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
 **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
@@ -123,8 +126,8 @@ resets to `$0000` (the top-level FSM and PC reset to `'0`; see
 
 The 8-bit registers `A F B C D E H L` form the four register pairs `AF`, `BC`, `DE`, `HL`;
 `I` and `R` are the interrupt-vector and refresh registers. The interrupt state (`IFF1`,
-`IFF2`, `IM`) is storage-present but the interrupt model behind it is not yet implemented —
-see [OI-R2](#high--interrupt-and-exception-model-not-implemented).
+`IFF2`, `IM`) is implemented together with the interrupt timing described under
+[Interrupt Interception and Timing](#interrupt-interception-and-timing).
 
 ### 2.2 Status / Flags Register
 
@@ -835,8 +838,8 @@ output: `"num_cells": 0`, `"num_cells_by_type": {}`). All register-file and FSM 
 reduced to continuous assignments during `opt` → `abc` → `opt_clean` phases. The area figures
 (`9096.224 µm²` and `3479.5872 µm²`) were captured from an earlier characterization run; they
 reflect the pre-flattening design structure. Individual FF cell-type counts cannot be extracted
-from the current flow. See [OI-D2](#low--mapped-cell-inventory-not-fully-captured) for
-resolution options (remove `-flatten`, add `(* keep *)` constraints, or accept flattened form).
+from the current flow; the investigation and accepted limitation are recorded in
+[§11 Revision History](#11-revision-history).
 
 The sequential-area figure (`3479.5872 µm²`, 38.25% of the `9096.224 µm²` total) would indicate
 that registers and FSM state dominated pre-flattening; this aligns with an 8-bit CPU with a
@@ -846,13 +849,12 @@ multi-register architectural state.
 
 This section now uses a generated image from the physical DEF rather than an ASCII diagram.
 
-- Launcher: [run_librelane.sh](run_librelane.sh)
+- Flow entry point: [Makefile](Makefile) (`make librelane`)
 - Renderer: [tools/render_layout_from_def.py](tools/render_layout_from_def.py)
 - Output image: [doc/z80_layout_panel.png](doc/z80_layout_panel.png)
 
-The launcher attempts native LibreLane first and falls back to the existing local ORFS/OpenROAD
-P&R flow if the local LibreLane build cannot parse this RTL in the current environment; in both
-cases, the renderer consumes DEF output and generates the same final PNG.
+The shared Make target runs LibreLane. The renderer consumes a generated DEF and produces the
+checked-in PNG independently of the implementation flow that created the DEF.
 
 ![z80 layout panel](doc/z80_layout_panel.png)
 

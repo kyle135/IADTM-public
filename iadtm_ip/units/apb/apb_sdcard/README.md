@@ -1,5 +1,8 @@
 # apb_sdcard
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 APB slave-mapped SD / microSD ("disk") controller — native SD mode, 1- or 4-bit DAT bus,
 one 512-byte block per data command. Targets the Digilent Pmod MicroSD on the EP4CGX150
 I/O board (J4/CONN A), APB peripheral **slot 7** (`0x1000_01C0`).

@@ -1,5 +1,8 @@
 # shift_rotate — Barrel Shifter / Rotator IP
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **shift_rotate** module is a parameterized, purely combinational D-bit

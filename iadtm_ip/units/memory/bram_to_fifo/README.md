@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/memory/bram_to_fifo`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Reads all **N** entries from a synchronous BRAM (1-cycle read latency)
 and writes them sequentially into a FIFO. The transfer is initiated by
 holding `arm` high and runs autonomously until all N words have been
@@ -310,14 +313,14 @@ deliverables are saved under that run's `final/` directory.
 
 No known functional issues. Optional enhancements parked for later:
 
-- [ ] **Configurable start address.** Today the FSM always reads from
+- **Configurable start address.** Today the FSM always reads from
       BRAM address `0` to `N-1`. A `START_ADDR` parameter (or an input
       port for runtime control) would let the integrator stream
       arbitrary windows of a larger BRAM.
-- [ ] **Streaming length register.** Replace the compile-time `N`
+- **Streaming length register.** Replace the compile-time `N`
       parameter with a runtime input so a single instance can serve
       transfers of varying length.
-- [ ] **Byte-enable passthrough.** `bram_wena` is held at zero today
+- **Byte-enable passthrough.** `bram_wena` is held at zero today
       (the bridge is read-only). If a future use case wants to write
       into the BRAM from the FIFO side, this is the port to wire up.
 

@@ -1,5 +1,8 @@
 # Multiplier IP Module Suite
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The `multiply` unit now supports multiple architecture selections through the `TOP` parameter in `multiply.sv`, following the same pattern as add/compare/divide.

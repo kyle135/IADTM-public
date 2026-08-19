@@ -1,5 +1,8 @@
 # apb_vga
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 APB memory-mapped VGA wrapper that reuses the shared display core in
 `units/display/vga`.
 

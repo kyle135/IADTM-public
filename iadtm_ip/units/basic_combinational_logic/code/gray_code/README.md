@@ -2,64 +2,34 @@
 
 **Unit path:** `iadtm_ip/units/basic_combinational_logic/code/gray_code`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
-Parameterised combinational Gray-code encoder and decoder. Both modules implement bitwise
-Gray-code conversion as pure combinational logic with no registers.
-
----
+Parameterizable combinational Gray-code encoder and decoder. Both modules use pure
+combinational logic and share the pointer-width parameter `P` (default: 11 bits).
 
 ## HDL Files
 
 | File | Module | Status |
 |------|--------|--------|
-| `hdl/gray_code_encode.sv` | `gray_code_encode` | **Complete** |
-| `hdl/gray_code_decode.sv` | `gray_code_decode` | **Complete** |
+| `hdl/gray_code_encode.sv` | `gray_code_encode` | Implemented |
+| `hdl/gray_code_decode.sv` | `gray_code_decode` | Implemented |
 
----
-
-## Module: `gray_code_encode`
-
-Converts a binary pointer to Gray code.
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `N` | — | Pointer width in bits |
-
-| Port | Direction | Width | Description |
-|------|-----------|-------|-------------|
-| `binary_in[N-1:0]` | input | N | Binary input |
-| `gray_out[N-1:0]` | output | N | Gray-coded output |
-
-**Encoding:** `gray_out[i] = binary_in[i] ^ binary_in[i+1]` (MSB passthrough).
-
----
-
-## Module: `gray_code_decode`
-
-Converts a Gray-coded pointer back to binary.
-
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `N` | — | Pointer width in bits |
-
-| Port | Direction | Width | Description |
-|------|-----------|-------|-------------|
-| `gray_in[N-1:0]` | input | N | Gray-coded input |
-| `binary_out[N-1:0]` | output | N | Binary output |
-
-**Decoding:** `binary_out[i] = XOR(gray_in[N-1:i])` (prefix XOR from MSB).
-
----
+The encoder computes `gray = binary ^ (binary >> 1)`. The decoder reconstructs each
+binary bit with a prefix XOR from the Gray-code MSB.
 
 ## Verification
 
-No testbench found.
+`hvl/gray_code_tb.sv` is a directed, self-checking round-trip regression for the encoder
+and decoder. The reusable source list is `inc/gray_code_filelist.mk`.
 
----
+## Integration Notes
+
+Gray-coded pointers are used by [`fifo_asynchronous`](../../../fifo/fifo_asynchronous/README.md)
+to transfer read and write positions safely between clock domains.
 
 ## Known Issues / TODO
 
-- [ ] Write a directed testbench: verify `encode(decode(x)) == x` and `decode(encode(x)) == x` for all N-bit values.
-- [ ] Confirm parameter name and default value are defined in the HDL source.
-- [ ] These modules are used in `fifo_asynchronous` for CDC pointer comparison — link the cross-reference.
+No unit-specific open item is recorded. See the repository issue index for shared work.

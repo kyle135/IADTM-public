@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/math/floating_point`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ---
 
 ## Overview

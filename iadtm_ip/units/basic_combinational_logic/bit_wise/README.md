@@ -1,5 +1,8 @@
 # Bitwise Combinational Logic
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 This directory contains parameterized SystemVerilog modules and UVM testbenches for bitwise combinational logic operations. All files use snake_case naming for consistency.
 
 ## Supported Bitwise Operators

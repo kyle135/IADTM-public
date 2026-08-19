@@ -1,5 +1,8 @@
 # count_leading — Leading Zeros / Ones counter IP
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **count_leading** unit provides two parameterized D-bit combinational

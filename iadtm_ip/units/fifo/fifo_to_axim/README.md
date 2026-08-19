@@ -1,5 +1,8 @@
 # fifo_to_axim
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 A DMA bridge module that transfers data from a FIFO to an AXI4 Memory-Mapped write interface. Implements full AXI4 write-channel protocol compliance with configurable burst lengths, data widths, and address widths. A four-state FSM manages the address, data, and response phases of each burst transaction.
 
 ## Parameters

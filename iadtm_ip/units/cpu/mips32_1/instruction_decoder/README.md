@@ -1,5 +1,8 @@
 # instruction_decoder
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **instruction_decoder** is a synchronous pipeline register with instruction decode logic in the mips32_1 CPU pipeline. It sits between the instruction Fetch (IF) stage and the instruction Decode / Register Read (ID/RD) stage. On each clock cycle it latches the fetched instruction and program counter, extracts register address fields, the immediate value, and the jump target, and computes control flags for jump and branch instructions.
@@ -315,4 +318,3 @@ make xilinx_all
 ## License
 
 It's All Digital To Me © 2018 by Kyle D. Gilsdorf is licensed under Creative Commons Attribution 4.0 International.
-

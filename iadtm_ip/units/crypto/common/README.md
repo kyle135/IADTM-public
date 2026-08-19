@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/crypto/common`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 Shared combinational building blocks used by the SHA-256/HMAC implementation.
@@ -43,9 +46,7 @@ All modules are purely combinational (no clocks, no state). These include the `c
 
 ## Known Issues / TODO
 
-- [x] Combined testbench for `ch`, `maj`, `ror`, `shl`, `shr` — `hvl/common_tb.sv` checks each against a golden reference.
-- [x] Extend the testbench to use known SHA-256 test vectors (in addition to the golden-model self-check).
-- [x] Verify `ror` rotation amount is parameterised correctly (dynamic sweep and cross-width check).
+No unit-specific open item is recorded. See the repository issue index for shared work.
 
 ## Run
 

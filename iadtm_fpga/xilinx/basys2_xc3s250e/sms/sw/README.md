@@ -20,14 +20,14 @@ sudo apt-get update && sudo apt-get install -y \
 2. Run map-level simulation smoke test:
 
 ```bash
-cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
 make verilator_sim_map
 ```
 
 3. Run full Quartus build:
 
 ```bash
-cd iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms
+cd iadtm_fpga/xilinx/basys2_xc3s250e/sms
 make bit
 ```
 
@@ -67,9 +67,8 @@ Notes:
 
 ### Quartus (Intel FPGA)
 
-Install Quartus externally (project default path):
-
-- `/NAS/tools/altera/18.0/quartus/bin`
+Install Quartus externally. The project uses the shared tool discovery in
+`iadtm_fpga/inc/tools.mk`.
 
 If Quartus is elsewhere, override at invocation time:
 
@@ -106,7 +105,7 @@ Then add z88dk binaries to PATH in your shell init.
 
 ## Quick Validation
 
-From `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`:
+From `iadtm_fpga/xilinx/basys2_xc3s250e/sms`:
 
 ```bash
 make verilator_sim_map
@@ -116,7 +115,7 @@ This should pass the directed `sms_cpu_map_tb` checks.
 
 ## Simulate With .sms ROM
 
-From `iadtm_fpga/altera/RZRD_Altera_Cyclone_IV/cyclone_iv_ep4ce6_sms`:
+From `iadtm_fpga/xilinx/basys2_xc3s250e/sms`:
 
 ```bash
 make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms

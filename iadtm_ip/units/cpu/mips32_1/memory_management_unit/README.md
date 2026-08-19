@@ -1,5 +1,8 @@
 # Memory Management Unit (MMU) for `mips32_1`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
 **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
@@ -188,4 +191,3 @@ On `tlb_miss`, the hardware asserts the exception signal but has no exception in
 ---
 
 *It's All Digital To Me © 2018 Kyle D. Gilsdorf — CC BY 4.0*
-

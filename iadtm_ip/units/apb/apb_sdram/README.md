@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/apb/apb_sdram`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 ## Overview
 
 APB-connected SDRAM controller: an APB register front-end wrapping the

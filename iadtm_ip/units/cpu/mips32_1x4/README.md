@@ -1,5 +1,8 @@
 # mips32_1x4 — Quad-Core MIPS32 CPU Complex
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 **Version:** 1.0 (Initial RTL)  
 **Date:** 2026-07-03  
 **Status:** RTL, wrapper integration simulation, and EP4CGX150 implementation complete; hardware bring-up pending
@@ -196,12 +199,12 @@ opportunity, not a current fit or timing blocker.
 
 ### Future Enhancements
 
-- [ ] Per-core L1 D-cache (currently writes bypass to SDRAM)
-- [ ] Shared L2 cache (reduces SDRAM bandwidth pressure)
-- [ ] Hardware coherency for multi-threaded workloads
-- [ ] Per-core interrupt controller (IPC register block)
-- [ ] Performance counters per core
-- [ ] JTAG debug interface
+- Per-core L1 D-cache (currently writes bypass to SDRAM)
+- Shared L2 cache (reduces SDRAM bandwidth pressure)
+- Hardware coherency for multi-threaded workloads
+- Per-core interrupt controller (IPC register block)
+- Performance counters per core
+- JTAG debug interface
 
 ---
 
@@ -284,4 +287,3 @@ is marked **Complete**; pending gates and the enhancements from
 | 2026-07-03 | Initial RTL version; quad-core top, arbiters, I-caches | Kyle D. Gilsdorf |
 | | Created mips32_1x4 unit in IADTM IP library | |
 | | Integrated with EP4CGX150 FPGA (in progress) | |
-

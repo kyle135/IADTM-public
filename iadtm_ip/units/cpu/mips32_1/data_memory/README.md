@@ -1,5 +1,8 @@
 # data_memory — MIPS32 AHB-Lite Data Memory Interface
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The `data_memory` module is the data-side memory controller for the mips32_1 CPU. It bridges the CPU's execute/memory pipeline stage to an external AHB-Lite bus, translating MIPS load/store operations into proper AHB-Lite protocol transactions with byte-lane management, sign/zero extension, and atomic operation support.
@@ -517,4 +520,3 @@ data_memory/
 **Rev 1**: Full rewrite with AHB-Lite FSM, sub-word access, byte steering, sign extension, LWL/LWR/SWL/SWR, LL/SC atomics, alignment fault detection, and HSEL gating.
 
 **Rev 2** (Current): Added complete UVM verification environment with dual-agent architecture (active CPU agent + reactive AHB slave), reference memory model scoreboard, functional coverage, and six directed/random test sequences.
-

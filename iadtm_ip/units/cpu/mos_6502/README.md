@@ -1,5 +1,8 @@
 # mos_6502 — MOS 6502 8-bit CPU
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 **Company:** It's All Digital To Me
 **Engineer:** Kyle D. Gilsdorf
 **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
@@ -1033,17 +1036,16 @@ LibreLane launcher, the artifacts produced by the latest run, and the current fl
 
 ### 9.1 Native LibreLane ASIC Flow
 
-The current native flow is driven by [run_librelane.sh](run_librelane.sh), which keeps the
-LibreLane PDK cache under `/NAS/asic_libs/librelane/pdk` and exports the OpenROAD runtime
-libraries needed by the native binaries.
+The current native flow is exposed by the shared targets in the unit
+[Makefile](Makefile). Tool paths, the LibreLane PDK cache, and the OpenROAD runtime
+libraries are configured by `iadtm_ip/inc/tools.mk`.
 
 ```bash
-cd iadtm_ip/units/cpu/mos_6502
-./run_librelane.sh mos_6502_native
+make -C iadtm_ip/units/cpu/mos_6502 librelane
 ```
 
-This single script now runs the native LibreLane flow and then automatically generates a
-multi-view, die-style visualization bundle under `doc/`.
+The shared target runs the native LibreLane flow. The checked-in renderer under `tools/`
+can regenerate the die-style visualization bundle from a resulting DEF file.
 
 Environment notes:
 - LibreLane: `3.0.5`

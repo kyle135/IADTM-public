@@ -1,5 +1,8 @@
 # registers — MIPS32 General Purpose Register File
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../../ISSUES.md).
+
 ## Overview
 
 The **registers** module implements the MIPS32 General Purpose Register (GPR) file with an integrated ID→RD pipeline register stage. It provides the core register-read and register-write infrastructure for the MIPS32\_1 processor pipeline.
@@ -385,4 +388,3 @@ registers/
 └── inc/
     └── registers_filelist.mk                   # Build file list (HDL + HVL)
 ```
-

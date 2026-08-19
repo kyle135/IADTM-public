@@ -1,5 +1,8 @@
 # huc_6280 — HuC6280 (PC Engine / TurboGrafx-16 CPU)
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 The HuC6280 is the CMOS 8-bit CPU of the PC Engine / TurboGrafx-16, designed by
 Hudson Soft. It couples a Western Design Center (WDC) 65C02-derived core with
 on-chip integration that the bare 65C02 never had: a memory management unit

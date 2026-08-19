@@ -1,5 +1,8 @@
 # apb_memory
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 A parameterizable AMBA APB slave memory module with full UVM verification environment.
 
 ## Overview

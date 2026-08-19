@@ -2,6 +2,9 @@
 
 **Unit path:** `iadtm_ip/units/memory/simple_dual_port_memory`
 
+> **Repository tracker:** Task status, category, and priority are maintained in the
+> [central issue index](../../../../ISSUES.md).
+
 Single-clock simple dual-port RAM. One write-only port and one read-only
 port share the same clock (`i_clk`). Supports per-byte write strobes
 (`i_wstrb`), registered or combinational read output (`SYNC_READ`),
@@ -34,7 +37,7 @@ single function so there is no read-during-write hazard to manage.
    - 7.3 [How to Run](#73-how-to-run)
 9. [Synthesis Results (Yosys)](#9-synthesis-results-yosys)
    - 9.1 [Flow](#91-flow)
-   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-orfs-mapped-synthesis-sky130hd)
+   - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-legacy-mapped-synthesis-sky130hd)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -325,11 +328,9 @@ Default parameters: `D=32`, `N=1024`, `SYNC_READ=1`, `RESET_RDAT=0`,
 ### 9.2 Legacy Mapped Synthesis (sky130hd)
 
 Same RTL driven through ORFS-bundled Yosys with sky130hd liberty mapping.
-Numbers come from the final `=== simple_dual_port_memory ===` stat block
-of
-[`simple_dual_port_memory_orfs_synth.log`](simple_dual_port_memory_orfs_synth.log);
-RAM-block parameters come from
-[`simple_dual_port_memory_orfs.json`](simple_dual_port_memory_orfs.json).
+Numbers come from the final `=== simple_dual_port_memory ===` stat block of the
+generated `simple_dual_port_memory_orfs_synth.log`; RAM-block parameters come
+from the generated `simple_dual_port_memory_orfs.json`.
 
 | Metric                                   | Value |
 |------------------------------------------|-------|
@@ -354,16 +355,16 @@ replaced by an OpenRAM-generated macro of the requested geometry.
 
 No known functional issues. Optional enhancements parked for later:
 
-- [ ] **Read-port byte enables.** Mirror `i_wstrb` on the read side as
+- **Read-port byte enables.** Mirror `i_wstrb` on the read side as
       `i_rstrb` so a caller can pull only the bytes it needs (saves
       switching power on wide read ports). Today the read port always
       drives the full `D`-bit `o_rdat`.
-- [ ] **Asymmetric port widths.** Today both ports are `D` bits wide;
+- **Asymmetric port widths.** Today both ports are `D` bits wide;
       Xilinx BRAMs (and many ASIC SRAMs) support narrow-write / wide-read
       or vice-versa via the primitive's `WRITE_MODE`. A
       `WRITE_WIDTH` / `READ_WIDTH` pair of parameters would let the
       synthesiser pick that mode.
-- [ ] **Error-injection port for production diagnostics.** Add a
+- **Error-injection port for production diagnostics.** Add a
       compile-time `INJECT_PORT` gate that XORs a one-hot mask into
       `o_rdat` between the memory and the output register — useful for
       self-test sequences without a wclk-side wrapper. Mirrors the
