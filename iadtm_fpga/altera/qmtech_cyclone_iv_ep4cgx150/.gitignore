@@ -1,0 +1,6 @@
+sw/out/
+syn/db/
+syn/incremental_db/
+syn/*.rpt
+syn/*.summary
+syn/*.smsg
