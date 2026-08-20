@@ -10,7 +10,7 @@ Run with KiCad's bundled python:
 Also runs fine under any system python3 -- nothing below touches pcbnew.
 """
 import os
-from gen_io_board import (HERE, PROJECT, ROOT_UUID, U, SymDef, Sheet, RootSheet,
+from IADTM.iadtm_fpga.altera.rzrd_cyclone_iv_ep4ce6.cyclone_iv_ep4ce6_io_board.gen_io_board import (HERE, PROJECT, ROOT_UUID, U, SymDef, Sheet, RootSheet,
                            HEADERS,
                            write_symbol_lib, write_sym_lib_table)
 
