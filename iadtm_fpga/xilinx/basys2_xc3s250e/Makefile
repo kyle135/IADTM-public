@@ -7,11 +7,12 @@ IP_ROOT := $(IADTM_ROOT)/iadtm_ip
 TARGET_ROOT := $(BOARD_ROOT)/$(TARGET)
 BUILD_DIR := $(TARGET_ROOT)/build
 
-SV2V ?= /NAS/tools/sv2v/0.0.13/bin/sv2v
-ISE_ROOT ?= /NAS/tools/xilinx/14.7/ISE_DS/ISE
-ISE_BIN := $(ISE_ROOT)/bin/lin64
-ISE_ENV := env -u LD_LIBRARY_PATH XILINX=$(ISE_ROOT)
-PART := xc3s250e-4-cp132
+include ../../inc/tools.mk
+
+SV2V    := $(SV2V_HOME)/bin/sv2v
+ISE_BIN := $(XILINX_ISE_HOME)/bin/lin64
+ISE_ENV := env -u LD_LIBRARY_PATH XILINX=$(XILINX_ISE_HOME)
+PART    := xc3s250e-4-cp132
 
 MEMORY_TDP := $(IP_ROOT)/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
 VGA_COUNTERS := $(IP_ROOT)/units/display/vga/hdl/vga_syn_counters.sv
@@ -59,13 +60,9 @@ endif
 
 .PHONY: all verilog synth bit timing clean tool-check $(addsuffix -verilog,$(TARGETS)) $(addsuffix -bit,$(TARGETS))
 
-all: bit
 
-verilog: $(BUILD_V)
 
-synth: $(BUILD_NGC)
 
-bit: $(BIT)
 
 timing: $(PAR_NCD)
 	cd $(TARGET_ROOT) && $(ISE_ENV) $(ISE_BIN)/trce -v 10 -o build/basys2.twr build/basys2.ncd build/basys2.pcf
@@ -74,6 +71,18 @@ tool-check:
 	@test -x $(SV2V) || { echo "Missing sv2v: $(SV2V)" >&2; exit 1; }
 	@test "$$($(SV2V) --numeric-version)" = "0.0.13" || { echo "sv2v v0.0.13 is required" >&2; exit 1; }
 	@test -x $(ISE_BIN)/xst || { echo "Missing Xilinx ISE: $(ISE_BIN)/xst" >&2; exit 1; }
+
+display: tool-check
+	@echo "ISE_BIN: $(ISE_BIN)"
+	@echo "PART: $(PART)"
+
+all: bit
+
+verilog: $(BUILD_V)
+
+synth: $(BUILD_NGC)
+
+bit: $(BIT)
 
 $(BUILD_V): $(SOURCES) Makefile | tool-check
 	mkdir -p $(BUILD_DIR)

@@ -76,31 +76,6 @@ bit: $(PROJECT_FILE) bootrom_sync
 	    $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 	$(QUARTUS_STA) $(PROJECT_DIR)/$(PROJECT) -c $(PROJECT)
 
-
-
-
-
-ocd_check_ep4cgx150:
-	@log=$$(mktemp); \
-	rc=0; \
-	$(OPENOCD_PATH) $(EP4CGX150_USB_PATH) \
-		-f interface/altera-usb-blaster.cfg \
-		-c "jtag newtap ep4cgx150 tap -irlen 10 -expected-id $(EP4CGX150_ID) -ignore-version" \
-		-c "init" \
-		-c "scan_chain" \
-		-c "shutdown" >"$$log" 2>&1 || rc=$$?; \
-	cat "$$log"; \
-	if [ "$$rc" -ne 0 ] || \
-	   ! grep -Fqi "tap/device found: $(EP4CGX150_ID)" "$$log" || \
-	   grep -Eqi "UNEXPECTED|Unexpected idcode after end of chain|TAP auto[0-9]+\.tap|^Error:" "$$log"; then \
-		echo "ERROR: EP4CGX150 JTAG check failed at $(EP4CGX150_USB_PATH)."; \
-		rm -f "$$log"; \
-		exit 1; \
-	fi; \
-	rm -f "$$log"; \
-	echo "EP4CGX150 detected successfully at $(EP4CGX150_USB_PATH)."
-
-
 quartus_check_ep4cgx150:
 	@log=$$(mktemp); \
 	if ! command -v jtagconfig >/dev/null 2>&1; then \
@@ -148,31 +123,6 @@ program: quartus_check_ep4cgx150
 	$(QUARTUS_PGM) -c "$(CABLE)" syn/jtag_chain.cdf
 
 
-program_openocd: ocd_check_ep4cgx150
-	@test -s "$(EP4CGX150_SVF)" || { \
-		echo "ERROR: SVF file not found or empty: $(EP4CGX150_SVF)"; \
-		echo "Specify it with:"; \
-		echo "  make program_openocd EP4CGX150_SVF=/path/to/design.svf"; \
-		exit 1; \
-	}
-	@log=$$(mktemp); \
-	rc=0; \
-	$(OPENOCD_PATH) $(EP4CGX150_USB_PATH) \
-		-f interface/altera-usb-blaster.cfg \
-		-c "jtag newtap ep4cgx150 tap -irlen 10 -expected-id $(EP4CGX150_ID) -ignore-version" \
-		-c "init" \
-		-c "svf {$(abspath $(EP4CGX150_SVF))} -tap ep4cgx150.tap -quiet -progress" \
-		-c "shutdown" >"$$log" 2>&1 || rc=$$?; \
-	cat "$$log"; \
-	if [ "$$rc" -ne 0 ] || \
-	   grep -Eqi "UNEXPECTED|^Error:" "$$log" || \
-	   ! grep -Fqi "svf file programmed successfully" "$$log"; then \
-		echo "ERROR: EP4CGX150 programming failed."; \
-		rm -f "$$log"; \
-		exit 1; \
-	fi; \
-	rm -f "$$log"; \
-	echo "EP4CGX150 programmed successfully from $(EP4CGX150_SVF)."
 
 sim: quartus_sim
 
