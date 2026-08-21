@@ -1,45 +1,66 @@
-`timescale 1ns/1ps
+//---------------------------------------------------------------------------------------
+// File Name: tg16_bg_renderer.sv
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   TurboGrafx-16 FPGA
+// Description: Background Renderer
+// 
+//---------------------------------------------------------------------------------------
 `default_nettype none
-module tg16_bg_renderer (
-    input  wire         i_clk,
-    input  wire         i_rstn,
-    input  wire         i_enable,
-    input  wire [9:0]   i_x,
-    input  wire [9:0]   i_y,
-    input  wire [9:0]   i_scroll_x,
-    input  wire [9:0]   i_scroll_y,
-    input  wire [1:0]   i_bat_size,
-    input  wire         i_cfg_we,
-    input  wire [1:0]   i_cfg_type,
-    input  wire [15:0]  i_cfg_addr,
-    input  wire [15:0]  i_cfg_wdata,
-    output logic [3:0]  o_palette,
-    output logic [3:0]  o_pixel,
+module tg16_bg_renderer
+(   //--------------------------------------//-------------------------------------------
+    // Global Signals                       // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire         i_clk,              // Clock
+    input  wire         i_rstn,             // Asynchronous Reset (Active Low)
+    //--------------------------------------//-------------------------------------------
+    // Background Renderer Signals          // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire         i_enable,           // Background Renderer Enable
+    input  wire [9:0]   i_x,                // Horizontal Pixel Position
+    input  wire [9:0]   i_y,                // Vertical Pixel Position
+    input  wire [9:0]   i_scroll_x,         // Horizontal Scroll Offset
+    input  wire [9:0]   i_scroll_y,         // Vertical Scroll Offset
+    input  wire [1:0]   i_bat_size,         // Background Tilemap Size (0=32x32, 1=64x32, 2=32x64, 3=64x64)
+    input  wire         i_cfg_we,           // Configuration Write Enable
+    input  wire [1:0]   i_cfg_type,         // Configuration Type (0=BAT, 1=Pattern)
+    input  wire [15:0]  i_cfg_addr,         // Configuration Address
+    input  wire [15:0]  i_cfg_wdata,        // Configuration Write Data
+    output logic [3:0]  o_palette,          // Palette Index
+    output logic [3:0]  o_pixel,            // Pixel Index
     output logic        o_opaque
 );
-    localparam [1:0] CFG_BAT = 2'd0;
-    localparam [1:0] CFG_PAT = 2'd1;
 
-    logic [15:0] bat [0:4095];
-    logic [15:0] pattern [0:32767];
+    //-----------------------------------------------------------------------------------
+    // Local Parameters
+    //-----------------------------------------------------------------------------------
+    localparam [1:0] CFG_BAT = 2'd0;        // Configuration Type: Background Attribute Table (BAT)
+    localparam [1:0] CFG_PAT = 2'd1;        // Configuration Type: Pattern Table (PAT)
 
-    logic [6:0] map_w_tiles;
-    logic [6:0] map_h_tiles;
-
-    logic [9:0] world_x;
-    logic [9:0] world_y;
-    logic [6:0] tile_x;
-    logic [6:0] tile_y;
-    logic [11:0] bat_addr;
-    logic [15:0] bat_entry;
-    logic [10:0] pat_base;
-    logic [2:0] sub_x;
-    logic [2:0] sub_y;
-    logic [5:0] row_base;
-    logic [6:0] map_w_mask;
-    logic [6:0] map_h_mask;
-    logic [14:0] pat_addr;
-    logic [15:0] row_word;
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    // Background Logic                     //---------------------------------------
+    logic [15:0] bat [0:4095];              // Background Attribute Table (BAT)
+    logic [15:0] pattern [0:32767];         // Background Pattern Table (PAT)
+    logic [11:0] bat_addr;                  // Background Attribute Table Address
+    logic [15:0] bat_entry;                 // Background Attribute Table Entry
+    logic [10:0] pat_base;                  // Background Pattern Base Address
+    // Map Logic                            //---------------------------------------
+    logic [6:0] map_w_tiles;                // Background Tilemap Width in Tiles
+    logic [6:0] map_h_tiles;                // Background Tilemap Height in Tiles
+    // Tile Logic                           //---------------------------------------
+    logic [9:0] world_x;                    // World X Coordinate
+    logic [9:0] world_y;                    // World Y Coordinate
+    logic [6:0] tile_x;                     // Tile X Coordinate
+    logic [6:0] tile_y;                     // Tile Y Coordinate
+    logic [2:0] sub_x;                      // Sub-Tile X Coordinate
+    logic [2:0] sub_y;                      // Sub-Tile Y Coordinate   
+    logic [5:0] row_base;                   // Row Base Address within the Pattern Table
+    logic [6:0] map_w_mask;                 // Background Tilemap Width Mask
+    logic [6:0] map_h_mask;                 // Background Tilemap Height Mask
+    logic [14:0] pat_addr;                  // Background Pattern Address
+    logic [15:0] row_word;                  // Background Pattern Row Word
 
     integer i;
     initial begin
@@ -49,20 +70,9 @@ module tg16_bg_renderer (
             pattern[i] = 16'h0000;
     end
 
-    always_ff @(posedge i_clk or negedge i_rstn) begin
-        if (!i_rstn) begin
-            // No runtime state to reset yet.
-        end
-        else if (i_cfg_we) begin
-            case (i_cfg_type)
-                CFG_BAT: bat[i_cfg_addr[11:0]] <= i_cfg_wdata;
-                CFG_PAT: pattern[i_cfg_addr[14:0]] <= i_cfg_wdata;
-                default: begin
-                end
-            endcase
-        end
-    end
-
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
     always_comb begin
         case (i_bat_size)
             2'd0: begin
@@ -115,5 +125,24 @@ module tg16_bg_renderer (
             o_opaque = (o_pixel != 4'h0);
         end
     end
+
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
+    // Configuration Write Logic
+    always_ff @(posedge i_clk or negedge i_rstn) begin
+        if (!i_rstn) begin
+            // No runtime state to reset yet.
+        end
+        else if (i_cfg_we) begin
+            case (i_cfg_type)
+                CFG_BAT: bat[i_cfg_addr[11:0]] <= i_cfg_wdata;
+                CFG_PAT: pattern[i_cfg_addr[14:0]] <= i_cfg_wdata;
+                default: begin
+                end
+            endcase
+        end
+    end
+
 endmodule : tg16_bg_renderer
 `default_nettype wire

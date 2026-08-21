@@ -1,34 +1,74 @@
-`timescale 1ns/1ps
+//---------------------------------------------------------------------------------------
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   TurboGrafx-16 FPGA
+// Description: Sprite Renderer Module
+//
+//---------------------------------------------------------------------------------------
 `default_nettype none
-module tg16_sprite_renderer (
-    input  wire         i_clk,
-    input  wire         i_rstn,
-    input  wire         i_enable,
-    input  wire [9:0]   i_x,
-    input  wire [9:0]   i_y,
-    input  wire [9:0]   i_eval_line,
-    input  wire         i_cfg_we,
-    input  wire [1:0]   i_cfg_type,
-    input  wire [15:0]  i_cfg_addr,
-    input  wire [15:0]  i_cfg_wdata,
-    output logic [3:0]  o_palette,
-    output logic [3:0]  o_pixel,
-    output logic        o_opaque,
-    output logic        o_priority,
-    output logic        o_collision,
-    output logic        o_overflow
+module tg16_sprite_renderer
+(   //--------------------------------------//-------------------------------------------
+    // Global Signals                       // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire         i_clk,              // Clock
+    input  wire         i_rstn,             // Asynchronous Reset (Active Low)
+    //--------------------------------------//-------------------------------------------
+    // Sprite Renderer Signals              // Descriptions
+    //--------------------------------------//-------------------------------------------
+    input  wire         i_enable,           // Sprite Renderer Enable
+    input  wire [9:0]   i_x,                // Horizontal Pixel Position
+    input  wire [9:0]   i_y,                // Vertical Pixel Position
+    input  wire [9:0]   i_eval_line,        // Vertical Line to Evaluate for Sprite Hits
+    input  wire         i_cfg_we,           // Configuration Write Enable
+    input  wire [1:0]   i_cfg_type,         // Configuration Type (0=SAT, 1=Pattern)
+    input  wire [15:0]  i_cfg_adr,         // Configuration Address
+    input  wire [15:0]  i_cfg_wdat,        // Configuration Write Data
+    //--------------------------------------//-------------------------------------------
+    // Sprite Renderer Outputs              // Descriptions
+    //--------------------------------------//-------------------------------------------
+    output logic [3:0]  o_palette,          // Palette Index
+    output logic [3:0]  o_pixel,            // Pixel Index
+    output logic        o_opaque,           // Opaque Pixel Indicator
+    output logic        o_priority,         // Sprite Priority (0=Front, 1=Back)
+    output logic        o_collision,        // Sprite Collision Indicator
+    output logic        o_overflow          // Sprite Overflow Indicator
 );
+
+    //-----------------------------------------------------------------------------------
+    // Local Parameters
+    //-----------------------------------------------------------------------------------
     localparam [1:0] CFG_SAT = 2'd0;
     localparam [1:0] CFG_PAT = 2'd1;
     localparam integer SPRITE_COUNT = 64;
     localparam integer SPRITES_PER_LINE_LIMIT = 16;
 
-    logic [9:0]  sat_y [0:SPRITE_COUNT-1];
-    logic [9:0]  sat_x [0:SPRITE_COUNT-1];
-    logic [10:0] sat_tile [0:SPRITE_COUNT-1];
-    logic [15:0] sat_attr [0:SPRITE_COUNT-1];
-    logic [15:0] pattern [0:32767];
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    logic [9:0]  sat_y [0:SPRITE_COUNT-1];      // Sprite Y Coordinates
+    logic [9:0]  sat_x [0:SPRITE_COUNT-1];      // Sprite X Coordinates
+    logic [10:0] sat_tile [0:SPRITE_COUNT-1];   // Sprite Tile Indices
+    logic [15:0] sat_attr [0:SPRITE_COUNT-1];   // Sprite Attributes
+    logic [15:0] pattern [0:32767];             // Sprite Patterns
+    // Sprite Logic                             //---------------------------------------
+    integer s;                                  // Sprite Index
+    integer line_hits;                          // Number of Sprites Hit on the Current Line
+    integer opaque_hits;                        // Number of Opaque Sprites Hit
+    integer spr_w;                              // Sprite Width
+    integer spr_h;                              // Sprite Height
+    integer rel_x;                              // Relative X Position within the Sprite
+    integer rel_y;                              // Relative Y Position within the Sprite
+    integer px;                                 // Pixel X Coordinate
+    integer py;                                 // Pixel Y Coordinate
+    integer tile_idx;                           // Tile Index
+    integer pat_adr;                           // Pattern Address
+    logic [15:0] row_word;                      // Pattern Row Word
+    logic [3:0] sample;                         // 
+    logic chosen;                               // Indicates if a Sprite has been Chosen for the Current Pixel
 
+    //-----------------------------------------------------------------------------------
+    // Why is this here? 
+    //-----------------------------------------------------------------------------------
     integer i;
     initial begin
         for (i = 0; i < SPRITE_COUNT; i = i + 1) begin
@@ -42,42 +82,10 @@ module tg16_sprite_renderer (
             pattern[i] = 16'h0000;
     end
 
-    always_ff @(posedge i_clk or negedge i_rstn) begin
-        if (!i_rstn) begin
-            // Config RAMs are modeled as persistent storage.
-        end
-        else if (i_cfg_we) begin
-            if (i_cfg_type == CFG_SAT) begin
-                case (i_cfg_addr[1:0])
-                    2'd0: sat_y[i_cfg_addr[7:2]] <= i_cfg_wdata[9:0];
-                    2'd1: sat_x[i_cfg_addr[7:2]] <= i_cfg_wdata[9:0];
-                    2'd2: sat_tile[i_cfg_addr[7:2]] <= i_cfg_wdata[10:0];
-                    2'd3: sat_attr[i_cfg_addr[7:2]] <= i_cfg_wdata;
-                    default: begin
-                    end
-                endcase
-            end
-            else if (i_cfg_type == CFG_PAT)
-                pattern[i_cfg_addr[14:0]] <= i_cfg_wdata;
-        end
-    end
-
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments & Combinational Logic
+    //-----------------------------------------------------------------------------------
     always_comb begin
-        integer s;
-        integer line_hits;
-        integer opaque_hits;
-        integer spr_w;
-        integer spr_h;
-        integer rel_x;
-        integer rel_y;
-        integer px;
-        integer py;
-        integer tile_idx;
-        integer pat_addr;
-        logic [15:0] row_word;
-        logic [3:0] sample;
-        logic chosen;
-
         o_palette = 4'h0;
         o_pixel = 4'h0;
         o_opaque = 1'b0;
@@ -119,8 +127,8 @@ module tg16_sprite_renderer (
                         py = rel_y[2:0];
                     end
 
-                    pat_addr = (tile_idx << 4) + (py << 1) + (px[2] ? 1 : 0);
-                    row_word = pattern[pat_addr[14:0]];
+                    pat_adr = (tile_idx << 4) + (py << 1) + (px[2] ? 1 : 0);
+                    row_word = pattern[pat_adr[14:0]];
                     sample = px[2] ? row_word[3:0] : row_word[11:8];
 
                     if (sample != 4'h0) begin
@@ -140,5 +148,29 @@ module tg16_sprite_renderer (
             o_overflow = (line_hits > SPRITES_PER_LINE_LIMIT);
         end
     end
+
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk or negedge i_rstn) begin
+        if (!i_rstn) begin
+            // Config RAMs are modeled as persistent storage.
+        end
+        else if (i_cfg_we) begin
+            if (i_cfg_type == CFG_SAT) begin
+                case (i_cfg_adr[1:0])
+                    2'd0: sat_y[i_cfg_adr[7:2]] <= i_cfg_wdat[9:0];
+                    2'd1: sat_x[i_cfg_adr[7:2]] <= i_cfg_wdat[9:0];
+                    2'd2: sat_tile[i_cfg_adr[7:2]] <= i_cfg_wdat[10:0];
+                    2'd3: sat_attr[i_cfg_adr[7:2]] <= i_cfg_wdat;
+                    default: begin
+                    end
+                endcase
+            end
+            else if (i_cfg_type == CFG_PAT)
+                pattern[i_cfg_adr[14:0]] <= i_cfg_wdat;
+        end
+    end
+
 endmodule : tg16_sprite_renderer
 `default_nettype wire

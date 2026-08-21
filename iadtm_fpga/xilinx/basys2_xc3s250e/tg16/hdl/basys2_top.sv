@@ -1,14 +1,16 @@
 //---------------------------------------------------------------------------------------
-//
-//
-//
+// File Name: basys2_top.sv
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   TurboGrafx-16 FPGA
+// Description: Top-Level Module for the Basys2 Board
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module basys2_top 
 (   //----------------------------------//-----------------------------------------------
     // Global Signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
-    input  wire       clk_50mhz,        //
+    input  wire       clk_50mhz,        // 50 MHz Clock Input
     //----------------------------------//-----------------------------------------------
     // User I/O Signals                 // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -28,10 +30,10 @@ module basys2_top
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
-    wire [1:0] core_leds_n;
-    wire [4:0] core_vga_r;
-    wire [5:0] core_vga_g;
-    wire [4:0] core_vga_b;
+    wire [1:0] core_leds_n;             // Core LED Output (Active Low)
+    wire [4:0] core_vga_r;              // Core VGA Red Output
+    wire [5:0] core_vga_g;              // Core VGA Green Output
+    wire [4:0] core_vga_b;              // Core VGA Blue Output
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
