@@ -44,11 +44,11 @@ class fifo_to_bram_write_monitor extends uvm_monitor;
         fifo_to_bram_write_sequence_item item;
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
+        @(posedge intf.rst_n);
 
         forever begin
             @(posedge intf.clk);
-            if (intf.rstn && intf.fifo_rena && !intf.fifo_empty) begin
+            if (intf.rst_n && intf.fifo_rena && !intf.fifo_empty) begin
                 item = fifo_to_bram_write_sequence_item::type_id::create("item");
                 item.rdata = intf.fifo_rdata;
                 `uvm_info("fifo_to_bram_write_monitor",

@@ -167,7 +167,7 @@ All ports follow the IADTM coding standard direction prefix convention
 | Port     | Dir | Width | Description |
 |----------|-----|-------|-------------|
 | `i_clk`  | in  | 1     | System clock |
-| `i_rstn` | in  | 1     | Active-low asynchronous reset |
+| `i_rst_n` | in  | 1     | Active-low asynchronous reset |
 
 ### 4.2 AXI4-Lite Write Address Channel
 
@@ -482,7 +482,7 @@ the master / SoC reset; it also clears `STATUS.bus_err`.
 
 ### 6.4 Reset
 
-`i_rstn` is **active-low asynchronous**. All register state, AXI
+`i_rst_n` is **active-low asynchronous**. All register state, AXI
 handshake outputs, the start-request and recover-request latches, the
 TX/RX FIFO pointers, and the master's FSM / SCL divider / stretch
 counter reset. `o_scl_oen` and `o_sda_oen` reset to 1 (both lines

@@ -17,7 +17,7 @@ module counter_tb;
     localparam int C = 8;
 
     reg          clk     = 1'b0;
-    reg          rstn    = 1'b0;   // active-low asynchronous reset
+    reg          rst_n    = 1'b0;   // active-low asynchronous reset
     reg          inc     = 1'b0;
     wire [C-1:0] cnt;
 
@@ -37,7 +37,7 @@ module counter_tb;
     //=========================================================================
     counter #(.C(C)) u_counter (
         .i_clk   (clk),
-        .i_rst_n (rstn),
+        .i_rst_n (rst_n),
         .i_inc   (inc),
         .o_cnt   (cnt)
     );
@@ -74,7 +74,7 @@ module counter_tb;
     //=========================================================================
     initial begin : COUNTER_TESTS
         // --- reset: cnt must be 0 ---
-        rstn = 1'b0; inc = 1'b0;
+        rst_n = 1'b0; inc = 1'b0;
         cnt_cycles(3);
         if (cnt !== '0) begin
             $display("FAIL counter: cnt=%0d expected 0 after reset", cnt);
@@ -83,7 +83,7 @@ module counter_tb;
             $display("PASS counter: cnt=0 after reset");
 
         // --- release reset, hold inc=0: cnt must stay 0 ---
-        @(posedge clk); rstn = 1'b1;
+        @(posedge clk); rst_n = 1'b1;
         cnt_cycles(4);
         if (cnt !== '0) begin
             $display("FAIL counter: cnt=%0d expected 0 when inc=0", cnt);
@@ -105,8 +105,8 @@ module counter_tb;
         // --- mid-run async reset ---
         inc = 1'b1;
         cnt_cycles(3);
-        rstn = 1'b0;
-        @(posedge clk); rstn = 1'b1; inc = 1'b0;
+        rst_n = 1'b0;
+        @(posedge clk); rst_n = 1'b1; inc = 1'b0;
         @(posedge clk);
         if (cnt !== '0) begin
             $display("FAIL counter: cnt=%0d expected 0 after mid-run reset", cnt);

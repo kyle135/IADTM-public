@@ -27,7 +27,7 @@ module rico_5a22
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // CPU bus clock (PHI2-equivalent)
-    input  wire          i_rstn,                // [/RES] Active-low synchronous reset
+    input  wire          i_rst_n,                // [/RES] Active-low synchronous reset
     //------------------------------------------//---------------------------------------
     // Bus arbitration and flow control         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -89,7 +89,7 @@ module rico_5a22
 
     // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
     // removed as the datapath consumes each signal).
-    assign w_unused  = &{1'b0, i_clk, i_rstn, i_be, i_rdy, i_irq_n, i_nmi_n,
+    assign w_unused  = &{1'b0, i_clk, i_rst_n, i_be, i_rdy, i_irq_n, i_nmi_n,
                          i_abort_n, i_dat};
 
     //-----------------------------------------------------------------------------------

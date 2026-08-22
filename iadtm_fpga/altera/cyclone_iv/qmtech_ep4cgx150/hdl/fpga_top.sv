@@ -198,7 +198,7 @@ module fpga_top
     reg  [24:0] r_heartbeat   = 25'd0;              // Heartbeat counter for LED blinky
     // CPU / bus control signals.                   //-----------------------------------
     wire        w_cpu_clk;                          // CPU clock (SYS_CLK/2)
-    wire        w_cpu_rstn;                         // CPU reset (asynchronous, active-high)
+    wire        w_cpu_rst_n;                         // CPU reset (asynchronous, active-high)
     wire        w_periph_hsel;                      // Peripheral window select
     wire        w_i_bootrom_sel;                    // Instruction boot ROM select
     wire        w_i_sdram_req;                      // Instruction port SDRAM request
@@ -550,7 +550,7 @@ module fpga_top
         // Global signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
         .clk             ( w_clk_25mhz      ), // [ 1] Unified CPU clock (20 MHz)
-        .rstn            ( w_rst_n_25mhz    ), // [ 1] Active-low reset (for all 4 cores)
+        .rst_n            ( w_rst_n_25mhz    ), // [ 1] Active-low reset (for all 4 cores)
         //-------------------------------------//----------------------------------------
         // AHB instruction bus (i_* port)      // Size & Descriptions
         //-------------------------------------//----------------------------------------
@@ -590,7 +590,7 @@ module fpga_top
         // Global signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
         .clk             ( w_clk_25mhz      ), // [ 1] Clock
-        .rstn            ( w_rst_n_25mhz    ), // [ 1] Active-low reset
+        .rst_n            ( w_rst_n_25mhz    ), // [ 1] Active-low reset
         //-------------------------------------//----------------------------------------
         // AHB slave interface                 // Size & Descriptions
         //-------------------------------------//----------------------------------------
@@ -614,7 +614,7 @@ module fpga_top
         // Global signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
         .clk             ( w_clk_25mhz      ), // [ 1] Bridge clock (CPU clock domain)
-        .rstn            ( w_rst_n_25mhz    ), // [ 1] Active-high reset
+        .rst_n            ( w_rst_n_25mhz    ), // [ 1] Active-high reset
         //-------------------------------------//----------------------------------------
         // AHB master interface (CPU d_ port)  // Size & Descriptions
         //-------------------------------------//----------------------------------------
@@ -643,7 +643,7 @@ module fpga_top
         // Global signals                      // Size & Description(s)
         //-------------------------------------//----------------------------------------
         .i_clk           ( w_clk_25mhz      ), // [ 1] APB clock (20 MHz)
-        .i_rstn          ( w_rst_n_25mhz    ), // [ 1] Active-high reset
+        .i_rst_n          ( w_rst_n_25mhz    ), // [ 1] Active-high reset
         .i_clk_sdram     ( w_clk_50mhz      ), // [ 1] SDRAM #2 controller clock (50 MHz, sys_pll c1)
         //-------------------------------------//---------------------------------------
         // APB slave interface                 // Size & Descriptions
@@ -714,7 +714,7 @@ module fpga_top
         // Global signals                      // Size & Descriptions
         //-------------------------------------//---------------------------------------
         .i_clk           ( w_clk_25mhz      ), // [ 1] Controller clock (20 MHz)
-        .i_rstn          ( w_rst_n_25mhz    ), // [ 1] Active-high reset
+        .i_rst_n          ( w_rst_n_25mhz    ), // [ 1] Active-high reset
         //-------------------------------------//---------------------------------------
         // Command interface                   // Size & Descriptions
         //-------------------------------------//---------------------------------------

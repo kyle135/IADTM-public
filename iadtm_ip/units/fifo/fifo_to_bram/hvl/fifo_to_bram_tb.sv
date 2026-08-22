@@ -7,7 +7,7 @@ module fifo_to_bram_tb;
     localparam integer B = D / 8;
 
     reg              clk;
-    reg              rstn;
+    reg              rst_n;
     reg              arm;
     reg  [D-1:0]     fifo_rdata;
     reg              fifo_empty;
@@ -29,7 +29,7 @@ module fifo_to_bram_tb;
 
     fifo_to_bram #(.A(A),.D(D),.N(N)) u_dut (
         .clk        (clk       ),
-        .rstn       (rstn      ),
+        .rst_n       (rst_n      ),
         .arm        (arm       ),
         .done       (done      ),
         .fifo_rena  (fifo_rena ),
@@ -94,19 +94,19 @@ module fifo_to_bram_tb;
         fifo_rdata   = {D{1'b0}};
         fifo_empty   = 1'b1;
         bram_rdata   = {D{1'b0}};
-        rstn         = 1'b0;
+        rst_n         = 1'b0;
         bram_wr_count = 0;
         for (i = 0; i < 256; i = i + 1) bram_shadow[i] = {D{1'b0}};
 
         // T1 - Reset
-        @(negedge clk); rstn = 1'b0;
+        @(negedge clk); rst_n = 1'b0;
         repeat (4) @(posedge clk); #1;
         check_bit("T1_done_reset",   done, 1'b0);
         check_bit("T1_rena_reset",   fifo_rena, 1'b0);
         check_bit("T1_bram_ena_rst", bram_ena,  1'b0);
 
         // Release reset
-        @(negedge clk); rstn = 1'b1;
+        @(negedge clk); rst_n = 1'b1;
         repeat (2) @(posedge clk); #1;
 
         // T2 - Unarmed: no activity even with data

@@ -258,7 +258,7 @@ module apb_sdcard
         // Global Signals                  // Size & Descriptions
         //---------------------------------//--------------------------------------------
         .i_clk         ( i_pclk         ), // [  1] Peripheral clock
-        .i_rstn        ( i_presetn      ), // [  1] Active-low asynchronous reset
+        .i_rst_n        ( i_presetn      ), // [  1] Active-low asynchronous reset
         .i_clk_div     ( r_clk_div      ), // [ 16] SD_CLK half-period-1 (SD_CLK = pclk/(2*(div+1)))
         .i_bus_width4  ( r_bus_width4   ), // [  1] 1=4-bit DAT bus, 0=1-bit DAT bus
         .i_clk_en      ( r_clk_en       ), // [  1] 1=enable SD_CLK, 0=hold SD_CLK low

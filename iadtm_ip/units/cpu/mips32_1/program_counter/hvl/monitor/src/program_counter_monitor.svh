@@ -41,7 +41,7 @@ class program_counter_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(pc_intf.i_rstn === 1'b1);
+        wait(pc_intf.i_rst_n === 1'b1);
         @(posedge pc_intf.i_clk);
         fork
             monitor_inputs();

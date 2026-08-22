@@ -28,9 +28,9 @@ module basys2_top (
     assign vga_g = core_vga_g[7:5];
     assign vga_b = core_vga_b[7:6];
 
-    fpga_top core (
+    nes core (
         .i_clk(clk_50mhz),
-        .i_rstn(~btn[3]),
+        .i_rst_n(~btn[3]),
         .o_leds(core_leds_n),
         .i_ckey({~sw[0], ~btn[2], ~btn[1], ~btn[0]}),
         .o_dig(),

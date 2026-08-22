@@ -66,7 +66,7 @@ class data_memory_ahb_driver extends uvm_driver #(data_memory_ahb_sequence_item)
         intf.reset_ahb_inputs();
 
         // Wait for reset deassertion
-        @(posedge intf.i_rstn);
+        @(posedge intf.i_rst_n);
 
         forever begin
             @(posedge intf.i_clk);

@@ -10,7 +10,7 @@ module ethernet_mac
 #(  parameter integer GMII   = 1,
     parameter integer CRC_EN = 1
 )  (input  wire       clk,
-    input  wire       rstn,
+    input  wire       rst_n,
     output reg  [7:0] gmii_txd,
     output reg        gmii_tx_en,
     output reg        gmii_tx_er,
@@ -82,8 +82,8 @@ module ethernet_mac
 
     assign axis_tx_tready = (tx_state == TX_PAYLOAD);
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             tx_state     <= TX_IDLE;
             gmii_txd     <= 8'h00;
             gmii_tx_en   <= 1'b0;
@@ -152,8 +152,8 @@ module ethernet_mac
         end
     end
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             rx_state        <= RX_IDLE;
             axis_rx_tdata   <= 8'h00;
             axis_rx_tvalid  <= 1'b0;
@@ -208,8 +208,8 @@ module ethernet_mac
 
     assign mdio = mdio_oe ? mdio_out : 1'bz;
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             mdc      <= 1'b0;
             mdc_div  <= 6'd0;
             mdio_oe  <= 1'b0;

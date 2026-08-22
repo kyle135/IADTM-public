@@ -33,7 +33,7 @@ module fifo_to_axim
     // Global Signals                         // Descriptions
     //----------------------------------------//-----------------------------------------
     input  wire           clk,                // clock
-    input  wire           rstn,               // reset (active-low)
+    input  wire           rst_n,               // reset (active-low)
     //----------------------------------------//-----------------------------------------
     // FIFO Read Interface                    // Descriptions
     //----------------------------------------//-----------------------------------------
@@ -126,8 +126,8 @@ module fifo_to_axim
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always @(posedge clk, negedge rstn) begin           //
-        if (~rstn) begin                                // In reset
+    always @(posedge clk, negedge rst_n) begin           //
+        if (~rst_n) begin                                // In reset
             // Write Address Channel                    //-------------------------------
             m_axim_awaddr <= {AXA{1'b0}};               // Initialize write address
             m_axim_awlen <= {AXL{1'b0}};                // Reset write burst length

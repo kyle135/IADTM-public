@@ -9,7 +9,7 @@ module uart_rx_simple
     parameter integer BAUD     = 9_600
 ) (
     input  wire       i_clk,
-    input  wire       i_rstn,
+    input  wire       i_rst_n,
     input  wire       i_rxd,
     output reg [7:0]  o_data,
     output reg        o_valid
@@ -30,8 +30,8 @@ module uart_rx_simple
     reg [2:0]  r_bit_idx;
     reg [7:0]  r_shift;
 
-    always_ff @(posedge i_clk or negedge i_rstn) begin
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
             r_state   <= ST_IDLE;
             r_clk_cnt <= 16'd0;
             r_bit_idx <= 3'd0;

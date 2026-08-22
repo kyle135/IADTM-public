@@ -39,7 +39,7 @@ class instruction_decoder_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(id_intf.i_rstn === 1'b1);
+        wait(id_intf.i_rst_n === 1'b1);
         @(posedge id_intf.i_clk);
         fork
             monitor_inputs();

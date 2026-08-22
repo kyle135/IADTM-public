@@ -56,7 +56,7 @@ module instruction_decoder_tb
         // Global Signals                          // Direction, Size
         //-----------------------------------------//----------------------------
         .i_clk                ( idec_intf.i_clk                ), // [I][1]
-        .i_rstn               ( idec_intf.i_rstn               ), // [I][1]
+        .i_rst_n               ( idec_intf.i_rst_n               ), // [I][1]
         //-----------------------------------------//----------------------------
         // Pipeline Control                        //
         //-----------------------------------------//----------------------------
@@ -93,9 +93,9 @@ module instruction_decoder_tb
     //-------------------------------------------------------------------------
     initial forever #5ns i_clk <= ~i_clk;
     initial begin
-        idec_intf.i_rstn = 1'b0;
+        idec_intf.i_rst_n = 1'b0;
         #10ns;
-        idec_intf.i_rstn = 1'b1;
+        idec_intf.i_rst_n = 1'b1;
     end
 
     //-------------------------------------------------------------------------

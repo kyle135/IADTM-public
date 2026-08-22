@@ -50,7 +50,7 @@ module i2c_master
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire         i_clk,                  // System clock
-    input  wire         i_rstn,                 // Active-low asynchronous reset
+    input  wire         i_rst_n,                 // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Controller Interface                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -164,8 +164,8 @@ module i2c_master
     // SCL divider - free-runs while the FSM is in an active state, paused when the
     // slave is stretching SCL low.
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : SCL_DIVIDER
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : SCL_DIVIDER
+        if (!i_rst_n) begin
             r_scl_cnt <= '0;
         end
         else if ((r_state != S_IDLE) && (r_state != S_DONE)) begin
@@ -201,8 +201,8 @@ module i2c_master
     // bit_cnt=k, the bit being driven/sampled is r_sr[7-k]. After 8 bits, bit_cnt
     // wraps to 0 and r_byte_cnt advances.
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : I2C_FSM
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : I2C_FSM
+        if (!i_rst_n) begin
             r_state         <= S_IDLE;
             o_scl_oen       <= 1'b1;        // release SCL (idle high)
             o_sda_oen       <= 1'b1;        // release SDA

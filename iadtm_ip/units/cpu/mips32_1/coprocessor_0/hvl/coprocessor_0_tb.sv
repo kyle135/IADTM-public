@@ -50,7 +50,7 @@ module coprocessor_0_tb
         // Global Signals                          // Direction, Size
         //-----------------------------------------//----------------------------
         .i_clk            ( cp0_intf.i_clk         ),   // [I][1]
-        .i_rstn           ( cp0_intf.i_rstn        ),   // [I][1]
+        .i_rst_n           ( cp0_intf.i_rst_n        ),   // [I][1]
         //-----------------------------------------//----------------------------
         // Control / Data Inputs                   //
         //-----------------------------------------//----------------------------
@@ -95,9 +95,9 @@ module coprocessor_0_tb
     //-------------------------------------------------------------------------
     initial forever #5ns i_clk <= ~i_clk;
     initial begin
-        cp0_intf.i_rstn = 1'b0;
+        cp0_intf.i_rst_n = 1'b0;
         repeat(5) @(posedge i_clk);
-        cp0_intf.i_rstn = 1'b1;
+        cp0_intf.i_rst_n = 1'b1;
     end
 
     //-------------------------------------------------------------------------

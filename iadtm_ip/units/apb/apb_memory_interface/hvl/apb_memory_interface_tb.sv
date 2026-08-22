@@ -96,7 +96,7 @@ module apb_memory_interface_tb
         .MEM_INIT_FILE ( ""                      ))
     u_SimpleMemory
     (   .i_clk         ( clk                     ),
-        .i_rstn        ( apb_intf.presetn        ),
+        .i_rst_n        ( apb_intf.presetn        ),
         .i_wadr        ( mem_addr                ),
         .i_wena        ( mem_wena                ),
         .i_wstrb       ( {(D+7)/8{1'b1}}         ),

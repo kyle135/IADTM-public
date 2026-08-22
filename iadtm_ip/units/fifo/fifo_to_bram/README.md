@@ -19,7 +19,7 @@ A bridge module that reads data from a FIFO and writes it to a Block RAM (BRAM) 
 | Port         | Direction | Width      | Description |
 |--------------|-----------|------------|-------------|
 | `clk`        | input     | 1          | Core clock |
-| `rstn`       | input     | 1          | Active-low asynchronous reset |
+| `rst_n`       | input     | 1          | Active-low asynchronous reset |
 | `arm`        | input     | 1          | Enable transfers — deasserting resets state |
 | `done`       | output    | 1          | Transfer complete — asserted after `N` elements written |
 | `fifo_rena`  | output    | 1          | FIFO read enable — asserted when actively transferring |
@@ -75,7 +75,7 @@ On each active clock cycle, `bram_addr` and `xfer_count` increment. When `xfer_c
 
 ```mermaid
 stateDiagram-v2
-    [*] --> IDLE : rstn = 0
+    [*] --> IDLE : rst_n = 0
 
     IDLE --> ACTIVE : arm asserted &\nFIFO not empty
     ACTIVE --> ACTIVE : each clock:\naddr++, count++

@@ -32,7 +32,7 @@ module ddr_arb
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire         clk,               // MIG UI clock (all internal logic)
-    input  wire         rstn,              // Active-low synchronous reset
+    input  wire         rst_n,              // Active-low synchronous reset
     //--------------------------------------//-------------------------------------------
     // Port 0 — CPU AHB Instruction-Bus    // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -227,7 +227,7 @@ module ddr_arb
     //==========================================================================
 
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             //------------------------------------------------------------------
             // Reset all state
             //------------------------------------------------------------------
@@ -553,7 +553,7 @@ module ddr_arb
     //           tdata[31:0] =DW3=read data
     //==========================================================================
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             p2_tx_state        <= P2TX_IDLE;
             r_pcie_tx_tdata    <= 64'd0;
             r_pcie_tx_tkeep    <= 8'd0;

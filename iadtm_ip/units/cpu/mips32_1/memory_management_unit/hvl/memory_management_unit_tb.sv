@@ -37,7 +37,7 @@ module memory_management_unit_tb;
     always #5 i_clk = ~i_clk;   // 100 MHz, 10 ns period
 
     // ── Interface instance ────────────────────────────────────────────────────
-    // i_rstn lives inside the interface (driven via driver_cb by mmu_*_test's
+    // i_rst_n lives inside the interface (driven via driver_cb by mmu_*_test's
     // reset_phase). See interface header for rationale.
     memory_management_unit_if #(.A(32)) dut_if (.i_clk(i_clk));
 
@@ -47,7 +47,7 @@ module memory_management_unit_tb;
         .N (16)
     ) u_dut (
         .i_clk            ( i_clk                        ),
-        .i_rstn           ( dut_if.i_rstn         ),
+        .i_rst_n           ( dut_if.i_rst_n         ),
         .vaddr          ( dut_if.vaddr        ),
         .vaddr_valid    ( dut_if.vaddr_valid  ),
         .is_store       ( dut_if.is_store     ),

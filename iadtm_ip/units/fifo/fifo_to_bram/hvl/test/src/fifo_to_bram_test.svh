@@ -46,7 +46,7 @@ class fifo_to_bram_test extends uvm_test;
         phase.raise_objection(this, "fifo_to_bram_test");
 
         // ── Wait for reset to complete ────────────────────────────
-        @(posedge intf.rstn);
+        @(posedge intf.rst_n);
         repeat (5) @(posedge intf.clk);
 
         // ── Phase 1: Directed writes ─────────────────────────────

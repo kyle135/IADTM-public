@@ -20,7 +20,7 @@ interface coprocessor_1_interface
     //-------------------------------------------------------------------------
     // Local Variables
     //-------------------------------------------------------------------------
-    logic         i_rstn;
+    logic         i_rst_n;
     // FPR interface inputs
     logic         cp1_en;
     logic         cp1_we;

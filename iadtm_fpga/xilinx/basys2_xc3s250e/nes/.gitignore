@@ -12,10 +12,5 @@ obj_dir/
 V*_tb
 V*_tb.exe
 
-# Generated ROM and image outputs
-sw/out/*.nes
-sw/out/*.ppm
-sw/out/*.png
-sw/out/nes_rom_manifest.txt
-
-# The checked-in public-domain bootstrap ROM generates HDL used by board builds.
+# Shared NES core, testbenches, and ROM tooling now live in
+# iadtm_ip/units/consoles/nes (see its own .gitignore for generated outputs).

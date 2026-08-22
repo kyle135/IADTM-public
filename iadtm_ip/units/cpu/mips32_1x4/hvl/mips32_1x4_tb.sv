@@ -3,7 +3,7 @@
 
 module mips32_1x4_tb;
     logic clk = 1'b0;
-    logic rstn = 1'b0;
+    logic rst_n = 1'b0;
     logic i_HREADY = 1'b1;
     logic d_HREADY = 1'b1;
     logic [5:0] hw_irq = 6'b0;
@@ -26,7 +26,7 @@ module mips32_1x4_tb;
 
     mips32_1x4 u_dut (
         .clk(clk),
-        .rstn(rstn),
+        .rst_n(rst_n),
         .i_HSEL(i_HSEL),
         .i_HADDR(i_HADDR),
         .i_HWRITE(i_HWRITE),
@@ -57,7 +57,7 @@ module mips32_1x4_tb;
         if ($isunknown({i_HSEL, i_HWRITE, i_HTRANS, d_HSEL, d_HWRITE, d_HTRANS}))
             $fatal(1, "unknown AHB control output during reset");
 
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat (2000) begin
             @(posedge clk);
             if (i_HSEL && i_HREADY && i_HTRANS[1])

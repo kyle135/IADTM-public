@@ -23,7 +23,7 @@ module mos_6502
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock (phi2)
-    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_rst_n,                // Active-low asynchronous reset
     input  wire          i_phi1,                // Phase one clock (unused in baseline)
     input  wire          i_m2_ext,              // External M2 phase gate
     //------------------------------------------//---------------------------------------
@@ -203,7 +203,7 @@ module mos_6502
         // Clocks and resets                            // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [1] System clock
-        .i_rstn             ( i_rstn                 ), // [1] Active-low asynchronous reset
+        .i_rst_n             ( i_rst_n                 ), // [1] Active-low asynchronous reset
         //----------------------------------------------//-------------------------------
         // Control strobes                              // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -239,7 +239,7 @@ module mos_6502
         // Global Signals                               // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [1] System clock
-        .i_rstn             ( i_rstn                 ), // [1] Active-low asynchronous reset
+        .i_rst_n             ( i_rst_n                 ), // [1] Active-low asynchronous reset
         .i_inc              ( w_pc_inc               ), // [1] Increment program counter
         .i_load             ( w_pc_load              ), // [1] Load program counter
         .i_ctrl_state       ( w_ctrl_state           ), // [5] Control FSM state
@@ -267,7 +267,7 @@ module mos_6502
         // Global Signals                               // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [1] System clock
-        .i_rstn             ( i_rstn                 ), // [1] Active-low asynchronous reset
+        .i_rst_n             ( i_rst_n                 ), // [1] Active-low asynchronous reset
         .i_load             ( w_ir_load              ), // [1] Load instruction register
         .i_data             ( w_bus_rdata            ), // [D] Fetched opcode data
         .o_opcode           ( w_ir_opcode            ), // [D] Latched opcode
@@ -331,7 +331,7 @@ module mos_6502
         // Ports                                        // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [1] System clock
-        .i_rstn             ( i_rstn                 ), // [1] Active-low asynchronous reset
+        .i_rst_n             ( i_rst_n                 ), // [1] Active-low asynchronous reset
         .i_m2               ( i_m2_ext               ), // [1] External M2 phase gate
         .i_ready_n          ( i_ready_n              ), // [1] Active-low wait-state request
         .i_ir_valid         ( w_ir_valid             ), // [1] Instruction register valid
@@ -374,7 +374,7 @@ module mos_6502
         // Global Signals                               // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [1] System clock
-        .i_rstn             ( i_rstn                 ), // [1] Active-low asynchronous reset
+        .i_rst_n             ( i_rst_n                 ), // [1] Active-low asynchronous reset
         //----------------------------------------------//-------------------------------
         // Control Signals                              // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -514,7 +514,7 @@ module mos_6502
         // Global Signals                               // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [1] System clock
-        .i_rstn             ( i_rstn                 ), // [1] Active-low asynchronous reset
+        .i_rst_n             ( i_rst_n                 ), // [1] Active-low asynchronous reset
         //----------------------------------------------//-------------------------------
         // Control Signals                              // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -583,7 +583,7 @@ module mos_6502
         // Clocks and resets                            // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_clk              ( i_clk                  ), // [1] System clock
-        .i_rstn             ( i_rstn                 ), // [1] Active-low reset
+        .i_rst_n             ( i_rst_n                 ), // [1] Active-low reset
         .i_so_n             ( i_so_n                 ), // [1] SO input
         //----------------------------------------------//-------------------------------
         // Current state and ALU results               // Size & Descriptions

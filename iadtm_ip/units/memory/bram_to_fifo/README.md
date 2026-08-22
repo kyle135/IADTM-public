@@ -66,7 +66,7 @@ written and streaming resumes with zero loss. Total transfer takes
        | bram_wena    bram_wena |<-------| bram_wena              |        |
        |                        |        |            arm         |        |
   .----|> bram_clk              |    .---|> clk                   |    .---|> wclk
-  |    |        bram_rstn       |    |   |          rstn          |    |   |
+  |    |        bram_rst_n       |    |   |          rst_n          |    |   |
   |    '------------o-----------'    |   '------------o-----------'    |   '---------
   |                 |                |                |                |
 --+-----------------|----------------'----------------|----------------'
@@ -105,7 +105,7 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 | Port   | Dir | Width | Description                              |
 |--------|-----|-------|------------------------------------------|
 | `clk`  | in  | 1     | Core clock — shared with BRAM and FIFO   |
-| `rstn` | in  | 1     | Active-low asynchronous reset            |
+| `rst_n` | in  | 1     | Active-low asynchronous reset            |
 
 ### 4.2 Control
 
@@ -253,10 +253,10 @@ zero data loss.
 
 ### 6.4 Reset
 
-`rstn` is an active-low asynchronous reset. On `rstn = 0` the FSM
+`rst_n` is an active-low asynchronous reset. On `rst_n = 0` the FSM
 returns to `IDLE`, all outputs are deasserted (`bram_ena = 0`,
 `bram_wena = 0`, `fifo_wena = 0`), and the address counter is cleared.
-Once `rstn` deasserts and `arm` goes high, the next transfer starts
+Once `rst_n` deasserts and `arm` goes high, the next transfer starts
 from BRAM address `0`.
 
 ---

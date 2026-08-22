@@ -32,7 +32,7 @@ AXI-Stream to FIFO interface adapter. Accepts AXI-Stream input (`tvalid`/`tready
 | Port          | Direction | Width       | Description |
 |---------------|-----------|-------------|-------------|
 | `axis_clk`    | input     | 1           | Clock |
-| `axis_rstn`   | input     | 1           | Active-low reset |
+| `axis_rst_n`   | input     | 1           | Active-low reset |
 | `axis_tready` | output    | 1           | AXI-Stream ready (deasserted when `fifo_full`) |
 | `axis_tvalid` | input     | 1           | AXI-Stream data valid |
 | `axis_tdata`  | input     | `[AXD-1:0]` | AXI-Stream data |

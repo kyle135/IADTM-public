@@ -27,7 +27,7 @@ module mot_68000
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] System clock
-    input  wire          i_rstn,                // [/RESET] Active-low reset (bidir on chip)
+    input  wire          i_rst_n,                // [/RESET] Active-low reset (bidir on chip)
     //------------------------------------------//---------------------------------------
     // Asynchronous bus control                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -93,7 +93,7 @@ module mot_68000
 
     // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
     // removed as the datapath consumes each signal).
-    assign w_unused   = &{1'b0, i_clk, i_rstn, i_dtack_n, i_ipl_n, i_berr_n, i_br_n,
+    assign w_unused   = &{1'b0, i_clk, i_rst_n, i_dtack_n, i_ipl_n, i_berr_n, i_br_n,
                           i_bgack_n, i_vpa_n, t_dat, t_halt_n};
 
     //-----------------------------------------------------------------------------------

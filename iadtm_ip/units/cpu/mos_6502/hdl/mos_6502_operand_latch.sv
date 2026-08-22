@@ -21,7 +21,7 @@ module mos_6502_operand_latch
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
-    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_rst_n,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Control strobes                          // Descriptions
     //------------------------------------------//---------------------------------------
@@ -51,8 +51,8 @@ module mos_6502_operand_latch
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : OPERAND_LATCHES
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : OPERAND_LATCHES
+        if (!i_rst_n) begin
             o_op_lo  <= '0;
             o_op_hi  <= '0;
             o_ind_lo <= '0;

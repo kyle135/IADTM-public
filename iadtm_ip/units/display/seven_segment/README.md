@@ -28,7 +28,7 @@ per-digit refresh rate.
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
 | `clk`   | in  | 1  | System clock |
-| `rstn`  | in  | 1  | Active-low asynchronous reset |
+| `rst_n`  | in  | 1  | Active-low asynchronous reset |
 | `value` | in  | 16 | 4 hex nibbles to display: `{dig3, dig2, dig1, dig0}` |
 | `dp`    | in  | 4  | Decimal-point enable per digit (1 = lit) |
 | `dig`   | out | 4  | Digit-select, one-hot active-low |

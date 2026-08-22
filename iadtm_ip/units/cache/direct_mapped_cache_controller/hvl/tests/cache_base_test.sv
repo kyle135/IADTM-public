@@ -32,10 +32,10 @@ class cache_base_test extends uvm_test;
             `uvm_fatal("CFG", "base_test: no virtual interface found")
 
         // ── Reset sequence ────────────────────────────────────────────────────
-        vif.cpu_cb.rstn    <= 1'b0;
+        vif.cpu_cb.rst_n    <= 1'b0;
         vif.cpu_cb.cpu_req <= 1'b0;
         repeat (4) @(vif.cpu_cb);
-        vif.cpu_cb.rstn    <= 1'b1;
+        vif.cpu_cb.rst_n    <= 1'b1;
         repeat (2) @(vif.cpu_cb);
 
         // ── Sub-class test body ───────────────────────────────────────────────

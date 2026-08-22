@@ -45,11 +45,11 @@ class fifo_to_bram_read_monitor extends uvm_monitor;
         fifo_to_bram_read_sequence_item item;
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
+        @(posedge intf.rst_n);
 
         forever begin
             @(posedge intf.clk);
-            if (intf.rstn && intf.bram_ena && (intf.bram_wena != 0)) begin
+            if (intf.rst_n && intf.bram_ena && (intf.bram_wena != 0)) begin
                 item = fifo_to_bram_read_sequence_item::type_id::create("item");
                 item.bram_addr  = intf.bram_addr;
                 item.bram_wdata = intf.bram_wdata;

@@ -2,7 +2,7 @@
 `default_nettype none
 module huc_6280_timer_tb;
     logic clk;
-    logic rstn;
+    logic rst_n;
     logic cs;
     logic write_enable;
     logic addr;
@@ -12,7 +12,7 @@ module huc_6280_timer_tb;
     logic tiq_n;
 
     huc_6280_timer #(.PRESCALE_CYCLES(4)) dut (
-        .i_clk(clk), .i_rstn(rstn), .i_cs(cs), .i_write(write_enable),
+        .i_clk(clk), .i_rst_n(rst_n), .i_cs(cs), .i_write(write_enable),
         .i_addr(addr), .i_wdata(write_data), .i_irq_ack(irq_ack),
         .o_rdata(read_data), .o_tiq_n(tiq_n)
     );
@@ -35,14 +35,14 @@ module huc_6280_timer_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         cs = 1'b0;
         write_enable = 1'b0;
         addr = 1'b0;
         write_data = 8'h00;
         irq_ack = 1'b0;
         repeat (2) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         timer_write(1'b0, 8'h82);
         timer_write(1'b1, 8'h01);

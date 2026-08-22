@@ -681,7 +681,7 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 ```text
                             ┌─────────────────────────────┐
             i_clk  ────────►│                             │
-            i_rstn ────────►│         mips32_1            │
+            i_rst_n ────────►│         mips32_1            │
                             │                             │
    i_HRDATA[31:0] ─────────►│   AHB-Lite                  ├──────► i_HSEL
          i_HREADY ─────────►│   Instruction               ├──────► i_HWRITE
@@ -706,7 +706,7 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 | Port    | Dir | Width | Description |
 |---------|-----|-------|-------------|
 | `i_clk`  | in  | 1     | System clock, rising-edge. |
-| `i_rstn` | in  | 1     | Active-low asynchronous reset. |
+| `i_rst_n` | in  | 1     | Active-low asynchronous reset. |
 
 ### 6.2 AHB-Lite Instruction Master
 
@@ -736,7 +736,7 @@ signals are the instruction master; the `d_` AHB signals are the data master.
 | `d_HADDR`      | out | `[A-1:0]` | Data effective address. |
 | `d_HWDATA`     | out | `[D-1:0]` | Store write data. |
 
-**Reset Behaviour.** Reset is active-low and asynchronous (`@(posedge i_clk, negedge i_rstn)` per
+**Reset Behaviour.** Reset is active-low and asynchronous (`@(posedge i_clk, negedge i_rst_n)` per
 the coding standard). On reset, `program_counter` loads the MIPS boot vector `0x1FC00000`, the
 CP0 `Status.BEV` bit is set to 1, and `CP0.Random[13:8]` initializes to N-1; the AHB masters
 return to their `S_IDLE` FSM state. The two masters are logically independent and have no

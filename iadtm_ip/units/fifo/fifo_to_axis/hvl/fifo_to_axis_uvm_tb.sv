@@ -39,12 +39,12 @@ module fifo_to_axis_uvm_tb;
     // Reset Generation
     //-------------------------------------------------------------------------
     initial begin
-        intf.wrstn = 1'b0;
-        intf.rstn  = 1'b0;
+        intf.wrst_n = 1'b0;
+        intf.rst_n  = 1'b0;
         repeat (10) @(posedge intf.wclk);
-        intf.wrstn = 1'b1;
+        intf.wrst_n = 1'b1;
         repeat (5) @(posedge intf.clk);
-        intf.rstn  = 1'b1;
+        intf.rst_n  = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -62,12 +62,12 @@ module fifo_to_axis_uvm_tb;
         .N ( FIFO_DEPTH )
     ) u_fifo (
         .i_wclk  ( intf.wclk  ),
-        .i_wrst_n( intf.wrstn ),
+        .i_wrst_n( intf.wrst_n ),
         .i_wena  ( intf.wena  ),
         .i_wdat  ( intf.wdat  ),
         .o_full  ( intf.full  ),
         .i_rclk  ( intf.clk   ),
-        .i_rrst_n( intf.rstn  ),
+        .i_rrst_n( intf.rst_n  ),
         .i_rena  ( fifo_rena  ),
         .o_rdat  ( fifo_rdata ),
         .o_empty ( fifo_empty )
@@ -80,7 +80,7 @@ module fifo_to_axis_uvm_tb;
         .AXD ( AXD )
     ) u_dut (
         .clk         ( intf.clk         ),
-        .rstn        ( intf.rstn        ),
+        .rst_n        ( intf.rst_n        ),
         .fifo_rena   ( fifo_rena        ),
         .fifo_rdata  ( fifo_rdata       ),
         .fifo_empty  ( fifo_empty       ),

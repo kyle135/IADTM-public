@@ -112,7 +112,7 @@ module huc_6280_regs
 	parameter integer D = 8
 ) (
 	input  wire          i_clk,
-	input  wire          i_rstn,
+	input  wire          i_rst_n,
 	input  wire          i_we_a,
 	input  wire          i_we_x,
 	input  wire          i_we_y,
@@ -135,7 +135,7 @@ module huc_6280_regs
 );
 
 	always_ff @(posedge i_clk) begin : ARCHITECTURAL_STATE
-		if (!i_rstn) begin
+		if (!i_rst_n) begin
 			o_a  <= '0;
 			o_x  <= '0;
 			o_y  <= '0;

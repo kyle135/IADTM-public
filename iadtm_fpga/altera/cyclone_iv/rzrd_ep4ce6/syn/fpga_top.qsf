@@ -81,9 +81,9 @@ set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS R
 set_global_assignment -name VERILOG_MACRO "ALTERA_DUAL_PORT_RAM"
 # ----- Clocks and reset ------------------------------------------------------
 set_location_assignment PIN_23  -to i_clk         # 50 MHz on-board oscillator
-set_location_assignment PIN_25  -to i_rstn       # Active-low push-button reset
+set_location_assignment PIN_25  -to i_rst_n       # Active-low push-button reset
 set_instance_assignment -name IO_STANDARD "2.5 V" -to i_clk
-set_instance_assignment -name IO_STANDARD "2.5 V" -to i_rstn
+set_instance_assignment -name IO_STANDARD "2.5 V" -to i_rst_n
 
 # ----- 4x user LEDs (active-low on rzrd V3.0; verify polarity in RTL) --------
 set_location_assignment PIN_87  -to o_leds[0]

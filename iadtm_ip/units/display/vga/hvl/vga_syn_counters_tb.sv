@@ -21,7 +21,7 @@
 //   T4: v_count — after H_TOTAL cycles, v_count increments by 1.
 //   T5: v_sync — v_sync low when v_count in [490,492).
 //   T6: active_video — high only when both h and v are in active regions.
-//   T7: Reset — asserting rstn mid-run clears both counters to 0.
+//   T7: Reset — asserting rst_n mid-run clears both counters to 0.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 `timescale 1ns/1ps
@@ -55,7 +55,7 @@ module vga_syn_counters_tb;
     // DUT signals
     //-----------------------------------------------------------------------------------
     reg         clk  = 1'b0;
-    reg         rstn = 1'b0;   // active-low reset; start asserted
+    reg         rst_n = 1'b0;   // active-low reset; start asserted
 
     wire [10:0] h_count;
     wire [10:0] v_count;
@@ -86,7 +86,7 @@ module vga_syn_counters_tb;
         .V_POL    (V_POL   )
     ) u_dut (
         .clk         (clk        ),
-        .rstn        (rstn       ),
+        .rst_n        (rst_n       ),
         .h_count     (h_count    ),
         .v_count     (v_count    ),
         .h_sync      (h_sync     ),
@@ -151,7 +151,7 @@ module vga_syn_counters_tb;
         // Release reset
         //----------------------------------------------------------------------
         pclk(4);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         @(posedge clk); #1ps;
 
         // After reset release, counters must be 0
@@ -285,11 +285,11 @@ module vga_syn_counters_tb;
         // Advance a few lines
         pclk(3 * H_TOTAL + 123);
         // Assert reset
-        rstn = 1'b0;
+        rst_n = 1'b0;
         @(posedge clk); #1ps;
         check11("T7_h_count_cleared", 11'd0, h_count);
         check11("T7_v_count_cleared", 11'd0, v_count);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         //----------------------------------------------------------------------
         // Summary

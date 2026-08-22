@@ -19,7 +19,7 @@ interface program_counter_interface
     //-------------------------------------------------------------------------
     // Local Variables
     //-------------------------------------------------------------------------
-    logic         i_rstn;                 // Active-Low Reset
+    logic         i_rst_n;                 // Active-Low Reset
     // Control Inputs                   //-------------------------------------
     logic [A-1:0] instruction;          // Current instruction Word
     logic         zero;                 // alu zero Flag

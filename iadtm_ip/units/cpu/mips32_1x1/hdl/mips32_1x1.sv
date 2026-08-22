@@ -26,7 +26,7 @@ module mips32_1x1 #(
 ) (
     // Global signals
     input  wire                   clk,
-    input  wire                   rstn,
+    input  wire                   rst_n,
 
     // Instruction AHB master (to shared instruction bus)
     output wire                   i_HSEL,
@@ -60,7 +60,7 @@ module mips32_1x1 #(
         .CORE_ID    ( 0           )
     ) u_cpu (
         .i_clk      ( clk         ),
-        .i_rstn     ( rstn        ),
+        .i_rst_n     ( rst_n        ),
         .ll_invalidate ( 1'b0     ),
         
         // Instruction bus

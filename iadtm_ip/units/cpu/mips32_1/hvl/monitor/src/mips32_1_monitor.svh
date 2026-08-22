@@ -77,7 +77,7 @@ class mips32_1_monitor extends uvm_monitor;
         forever begin
             @(posedge mips_intf.i_clk);
 
-            if (mips_intf.i_rstn !== 1'b1) begin
+            if (mips_intf.i_rst_n !== 1'b1) begin
                 pending_valid = 1'b0;
                 prev_wb_valid = 1'b0;
                 continue;
@@ -159,7 +159,7 @@ class mips32_1_monitor extends uvm_monitor;
         forever begin
             @(posedge mips_intf.i_clk);
 
-            if (mips_intf.i_rstn !== 1'b1)
+            if (mips_intf.i_rst_n !== 1'b1)
                 continue;
 
             #2ns;

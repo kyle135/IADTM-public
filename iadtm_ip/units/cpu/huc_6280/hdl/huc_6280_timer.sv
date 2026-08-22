@@ -12,7 +12,7 @@ module huc_6280_timer #(
     parameter integer PRESCALE_CYCLES = 3072
 ) (
     input  wire       i_clk,
-    input  wire       i_rstn,
+    input  wire       i_rst_n,
     input  wire       i_cs,
     input  wire       i_write,
     input  wire       i_addr,
@@ -43,7 +43,7 @@ module huc_6280_timer #(
     end
 
     always_ff @(posedge i_clk) begin
-        if (!i_rstn) begin
+        if (!i_rst_n) begin
             r_reload <= 7'd0;
             r_counter <= 7'd0;
             r_start <= 1'b0;
@@ -73,7 +73,7 @@ module huc_6280_timer #(
     end
 
     always_ff @(posedge i_clk) begin
-        if (!i_rstn)
+        if (!i_rst_n)
             r_tiq <= 1'b0;
         else if (w_borrow)
             r_tiq <= 1'b1;

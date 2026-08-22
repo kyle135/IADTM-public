@@ -10,7 +10,7 @@
 `default_nettype none
 module huc_6280_psg (
     input  wire        i_clk,
-    input  wire        i_rstn,
+    input  wire        i_rst_n,
     input  wire        i_cs,
     input  wire        i_write,
     input  wire [3:0]  i_addr,
@@ -181,7 +181,7 @@ module huc_6280_psg (
     end
 
     always_ff @(posedge i_clk) begin
-        if (!i_rstn) begin
+        if (!i_rst_n) begin
             r_channel <= 3'd0;
             r_main_balance <= 8'd0;
             r_lfo_frequency <= 8'd0;

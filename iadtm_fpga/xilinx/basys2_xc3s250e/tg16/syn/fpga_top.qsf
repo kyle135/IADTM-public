@@ -4,19 +4,19 @@ set_global_assignment -name DEVICE EP4CE6E22C8
 set_global_assignment -name DEVICE_FILTER_PIN_COUNT 144
 set_global_assignment -name DEVICE_FILTER_PACKAGE "ANY QFP"
 set_global_assignment -name DEVICE_FILTER_SPEED_GRADE 8
-set_global_assignment -name TOP_LEVEL_ENTITY tg16_fpga_top
+set_global_assignment -name TOP_LEVEL_ENTITY tg16
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION "18.0"
 set_global_assignment -name LAST_QUARTUS_VERSION "18.0"
 set_global_assignment -name SDC_FILE fpga_top.sdc
 set_global_assignment -name NUM_PARALLEL_PROCESSORS 2
 set_global_assignment -name VERILOG_MACRO "ALTERA_DUAL_PORT_RAM=1"
 
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_system.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_controller_port.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_vdc.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_vce.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_board_io.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/tg16_fpga_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/consoles/tg16/hdl/tg16_system.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/consoles/tg16/hdl/tg16_controller_port.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/consoles/tg16/hdl/tg16_vdc.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/consoles/tg16/hdl/tg16_vce.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/consoles/tg16/hdl/tg16_board_io.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/consoles/tg16/hdl/tg16.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_inst.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/huc_6280/hdl/huc_6280_core.sv
@@ -34,9 +34,9 @@ set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS R
 set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "3.3-V LVTTL"
 
 set_location_assignment PIN_23 -to i_clk
-set_location_assignment PIN_88 -to i_rstn
+set_location_assignment PIN_88 -to i_rst_n
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_clk
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_rstn
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_rst_n
 
 set_location_assignment PIN_98 -to o_leds[0]
 set_location_assignment PIN_87 -to o_leds[1]

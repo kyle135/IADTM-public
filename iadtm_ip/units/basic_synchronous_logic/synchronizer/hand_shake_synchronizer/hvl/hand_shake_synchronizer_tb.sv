@@ -7,12 +7,12 @@
 // Description: Directed testbench for hand_shake_synchronizer.
 //
 // DUT summary:
-//   Source domain (src_clk / src_rstn active-low):
+//   Source domain (src_clk / src_rst_n active-low):
 //     - Assert src_req with src_dat for one cycle.
 //     - src_val_r latches; cleared automatically after ack returns.
 //     - src_rdy = ~src_val_r & ~src_dst_val_r2 & ~src_dst_val_r1 (handshake done).
 //
-//   Destination domain (dst_clk / dst_rstn active-low):
+//   Destination domain (dst_clk / dst_rst_n active-low):
 //     - dst_ack pulses high (= dst_val_r) 3 dst_clk cycles after src_val_r
 //       has been set.
 //     - dst_dat follows the same 3-stage pipeline from src_dat_r.
@@ -22,7 +22,7 @@
 //       dst_dat matches in dest domain.
 //   T2: Data integrity — send 0xDEAD_BEEF, check dst_dat exactly.
 //   T3: Second transfer — after src_rdy re-asserts, send a new packet.
-//   T4: Reset during transfer — assert dst_rstn mid-flight, verify dst_ack
+//   T4: Reset during transfer — assert dst_rst_n mid-flight, verify dst_ack
 //       stays low and dst_dat clears.
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -47,8 +47,8 @@ module hand_shake_synchronizer_tb;
     //-----------------------------------------------------------------------------------
     reg src_clk  = 1'b0;
     reg dst_clk  = 1'b0;
-    reg src_rstn = 1'b0;   // active-low; start asserted (in reset)
-    reg dst_rstn = 1'b0;
+    reg src_rst_n = 1'b0;   // active-low; start asserted (in reset)
+    reg dst_rst_n = 1'b0;
 
     always #(SRC_PERIOD/2) src_clk = ~src_clk;
     always #(DST_PERIOD/2) dst_clk = ~dst_clk;
@@ -66,11 +66,11 @@ module hand_shake_synchronizer_tb;
     //-----------------------------------------------------------------------------------
     hand_shake_synchronizer #(.N(N)) u_dut (
         .src_clk  (src_clk ),
-        .src_rstn (src_rstn),
+        .src_rst_n (src_rst_n),
         .src_req  (src_req ),
         .src_dat  (src_dat ),
         .dst_clk  (dst_clk ),
-        .dst_rstn (dst_rstn),
+        .dst_rst_n (dst_rst_n),
         .dst_ack  (dst_ack ),
         .dst_dat  (dst_dat )
     );
@@ -167,9 +167,9 @@ module hand_shake_synchronizer_tb;
         // Release resets after a few cycles in each domain
         //----------------------------------------------------------------------
         src_cycles(4);
-        src_rstn = 1'b1;
+        src_rst_n = 1'b1;
         dst_cycles(4);
-        dst_rstn = 1'b1;
+        dst_rst_n = 1'b1;
 
         // Confirm no spurious ack after reset
         dst_cycles(2);
@@ -258,13 +258,13 @@ module hand_shake_synchronizer_tb;
         src_req = 1'b0;
         src_dat = '0;
 
-        // Assert dst_rstn after 1 dst_clk (interrupt the synchronizer pipeline)
+        // Assert dst_rst_n after 1 dst_clk (interrupt the synchronizer pipeline)
         @(posedge dst_clk); #1ps;
-        dst_rstn = 1'b0;
+        dst_rst_n = 1'b0;
         @(posedge dst_clk); #1ps;
         check("T4_ack_cleared_by_reset", 1'b0, dst_ack);
         // Release reset
-        dst_rstn = 1'b1;
+        dst_rst_n = 1'b1;
 
         //----------------------------------------------------------------------
         // Summary

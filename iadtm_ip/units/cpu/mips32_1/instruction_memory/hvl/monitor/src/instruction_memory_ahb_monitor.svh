@@ -46,7 +46,7 @@ class instruction_memory_ahb_monitor extends uvm_monitor;
         int unsigned wait_count;
 
         // Wait for reset deassertion
-        @(posedge intf.i_rstn);
+        @(posedge intf.i_rst_n);
         @(posedge intf.i_clk);
 
         forever begin

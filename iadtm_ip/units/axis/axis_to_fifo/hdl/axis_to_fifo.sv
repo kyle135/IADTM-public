@@ -18,7 +18,7 @@ module axis_to_fifo
     // Global Signals                        // Descriptions
     //---------------------------------------//------------------------------------------
     input  wire           axis_clk,          // AXI Stream clock
-    input  wire           axis_rstn,         // AXI Stream reset (active low)    
+    input  wire           axis_rst_n,         // AXI Stream reset (active low)    
     //---------------------------------------//------------------------------------------
     // AXI-Stream data                       // Direction, size and descriptions
     //---------------------------------------//------------------------------------------
@@ -71,7 +71,7 @@ module axis_to_fifo
         // AXI-Stream Global Signals               // Direction, size and descriptions
         //-----------------------------------------//------------------------------------
         .axis_clk       ( axis_clk              ), // [I][1] AXI Stream clock
-        .axis_rstn      ( axis_rstn             ), // [I][1] AXI Stream reset (active low)
+        .axis_rst_n      ( axis_rst_n             ), // [I][1] AXI Stream reset (active low)
         //-----------------------------------------//------------------------------------
         // Ubuffered AXI-Stream data               // Direction, size and descriptions
         //-----------------------------------------//------------------------------------

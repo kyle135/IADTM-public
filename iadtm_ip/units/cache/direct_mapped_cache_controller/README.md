@@ -154,7 +154,7 @@ stateDiagram-v2
 | Port        | Dir | Width | Description                                            |
 |-------------|-----|-------|--------------------------------------------------------|
 | `clk`       | in  | 1     | System clock                                           |
-| `rstn`      | in  | 1     | Active-low synchronous reset                           |
+| `rst_n`      | in  | 1     | Active-low synchronous reset                           |
 | `cpu_req`   | in  | 1     | Pulse high for one cycle to start a transaction        |
 | `cpu_addr`  | in  | 32    | Request address (must be word-aligned, bits [1:0]=0)   |
 | `cpu_we`    | in  | 1     | 1 = write, 0 = read                                    |

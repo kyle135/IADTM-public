@@ -79,7 +79,7 @@ module fpga_top
     // Clocks and reset                // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
     input  wire        i_clk,          // 50 MHz on-board oscillator           | PIN_23
-    input  wire        i_rstn,         // Active-low reset push-button         | PIN_25
+    input  wire        i_rst_n,         // Active-low reset push-button         | PIN_25
     //---------------------------------//------------------------------------------------
     // User LEDs (active-low)          // Description(s)                       | Pin
     //---------------------------------//------------------------------------------------
@@ -278,8 +278,8 @@ module fpga_top
     //-----------------------------------------------------------------------------------
 
     // Reset synchroniser in the CPU clock domain.
-    always_ff @(posedge i_clk or negedge i_rstn) begin : RESET_SYNCHRONIZER
-        if (!i_rstn) r_rst_n_sync <= 2'b00;
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : RESET_SYNCHRONIZER
+        if (!i_rst_n) r_rst_n_sync <= 2'b00;
         else         r_rst_n_sync <= {r_rst_n_sync[0], 1'b1};
     end : RESET_SYNCHRONIZER
 
@@ -303,7 +303,7 @@ module fpga_top
         // Global Signals                          // Size & Descriptions  
         //-----------------------------------------//------------------------------------
         .i_clk           ( i_clk            ), // [ 1] Clock signal (25 MHz)
-        .i_rstn          ( w_rst_n           ), // [ 1] Active-low reset
+        .i_rst_n          ( w_rst_n           ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // CPU bus interface                       // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -350,7 +350,7 @@ module fpga_top
         // Port A - read                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_aclk          ( i_clk                ), // [ 1] Clock signal (2x CPU clock)
-        .i_arstn         ( 1'b1                 ), // [ 1] Active-low reset (unused)
+        .i_arst_n         ( 1'b1                 ), // [ 1] Active-low reset (unused)
         .i_aadr          ( w_cpu_adr[RAM_AW-1:0]), // [13] Address bus (CPU address)
         .i_aena          ( 1'b1                 ), // [ 1] Always enable on port A
         .i_awena         ( 1'b0                 ), // [ 1] Always write-disable on port A
@@ -361,7 +361,7 @@ module fpga_top
         // Port B - write (CPU clock)              // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_bclk          ( i_clk            ), // [ 1] Clock signal (same as CPU clock)
-        .i_brstn         ( 1'b1                 ), // [ 1] Active-low reset (unused)
+        .i_brst_n         ( 1'b1                 ), // [ 1] Active-low reset (unused)
         .i_badr          ( w_cpu_adr[RAM_AW-1:0]), // [13] Address bus (CPU address)
         .i_bena          ( w_ram_sel &             // [ 1] Enable on port B when CPU accesses RAM
                           ~w_cpu_rd_wr_n        ), // 
@@ -380,7 +380,7 @@ module fpga_top
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_clk           ( i_clk            ), // [ 1] CPU/controller clock (25 MHz)
-        .i_rstn          ( w_rst_n           ), // [ 1] Active-low reset
+        .i_rst_n          ( w_rst_n           ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // 6502 bus side                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -411,7 +411,7 @@ module fpga_top
         // Global signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_clk           ( i_clk            ), // [ 1] Controller clock (25 MHz)
-        .i_rstn          ( w_rst_n           ), // [ 1] Active-low reset
+        .i_rst_n          ( w_rst_n           ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // Command / response interface            // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -452,7 +452,7 @@ module fpga_top
         // Global Signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .clk            ( i_clk             ), // [ 1] Clock signal (same as CPU clock)
-        .rstn           ( w_rst_n            ), // [ 1] Active-low reset (same as CPU reset)
+        .rst_n           ( w_rst_n            ), // [ 1] Active-low reset (same as CPU reset)
         //-----------------------------------------//------------------------------------
         // AHB interface                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -482,7 +482,7 @@ module fpga_top
         //Global Signals                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .i_clk          ( i_clk             ), // [ 1] Clock signal
-        .i_rstn         ( w_rst_n            ), // [ 1] Active-low reset
+        .i_rst_n         ( w_rst_n            ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // APB interface                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -537,7 +537,7 @@ module fpga_top
         //Global Signals                           // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .clk            ( i_clk             ), // [ 1] Input clock
-        .rstn           ( w_rst_n            ), // [ 1] Active-low reset
+        .rst_n           ( w_rst_n            ), // [ 1] Active-low reset
         //-----------------------------------------//------------------------------------
         // User I/O                                // Size & Descriptions
         //-----------------------------------------//------------------------------------

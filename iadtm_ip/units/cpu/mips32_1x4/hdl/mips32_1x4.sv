@@ -35,7 +35,7 @@ module mips32_1x4 #(
 ) (
     // Global signals
     input  wire                   clk,
-    input  wire                   rstn,
+    input  wire                   rst_n,
 
     // Instruction AHB master (to shared instruction bus)
     output wire                   i_HSEL,
@@ -115,7 +115,7 @@ module mips32_1x4 #(
                 .CORE_ID(core_id)
             ) u_cpu (
                 .i_clk          (clk),
-                .i_rstn         (rstn),
+                .i_rst_n         (rst_n),
                 .ll_invalidate  (d_HSEL && d_HWRITE && d_HTRANS[1] && d_HREADY),
                 
                 // Instruction port (to I-cache)
@@ -153,7 +153,7 @@ module mips32_1x4 #(
                 .NUM_WAYS(4)
             ) u_icache (
                 .clk            (clk),
-                .rstn           (rstn),
+                .rst_n           (rst_n),
                 
                 // From CPU
                 .i_HADDR        (w_cpu_i_HADDR[core_id]),
@@ -188,7 +188,7 @@ module mips32_1x4 #(
         .DATA_BITS(DATA_BITS)
     ) u_i_arbiter (
         .clk        (clk),
-        .rstn       (rstn),
+        .rst_n       (rst_n),
         
         // Slave port (to external instruction bus)
         .s_HSEL     (i_HSEL),
@@ -248,7 +248,7 @@ module mips32_1x4 #(
         .DATA_BITS(DATA_BITS)
     ) u_d_arbiter (
         .clk        (clk),
-        .rstn       (rstn),
+        .rst_n       (rst_n),
         
         // Slave port (to external data bus)
         .s_HSEL     (d_HSEL),

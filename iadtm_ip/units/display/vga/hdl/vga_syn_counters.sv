@@ -31,7 +31,7 @@ module vga_syn_counters
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire              i_clk,             // Pixel clock
-    input  wire              i_rstn,            // Active-low asynchronous reset
+    input  wire              i_rst_n,            // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Outputs                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -70,13 +70,13 @@ module vga_syn_counters
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : STARTUP_HOLD
-        if (!i_rstn) r_startup_hold <= 1'b1;
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : STARTUP_HOLD
+        if (!i_rst_n) r_startup_hold <= 1'b1;
         else         r_startup_hold <= 1'b0;
     end : STARTUP_HOLD
 
-    always_ff @(posedge i_clk, negedge i_rstn) begin : H_COUNT
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : H_COUNT
+        if (!i_rst_n) begin
             r_h_count <= '0;
         end
         else if (r_startup_hold) begin
@@ -90,8 +90,8 @@ module vga_syn_counters
         end
     end : H_COUNT
 
-    always_ff @(posedge i_clk, negedge i_rstn) begin : V_COUNT
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : V_COUNT
+        if (!i_rst_n) begin
             r_v_count <= '0;
         end
         else if (r_startup_hold) begin

@@ -49,7 +49,7 @@ module mips32_1x2_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     bit  cpu_clk  = 1'b0;
-    bit  cpu_rstn = 1'b0;
+    bit  cpu_rst_n = 1'b0;
     bit  [1:0] core_enable = 2'b01;
     bit  [5:0] hw_irq = '0;
 
@@ -118,7 +118,7 @@ module mips32_1x2_tb;
         .O ( O ))
     u_dut
     (   .cpu_clk   ( cpu_clk  ),
-        .cpu_rstn  ( cpu_rstn ),
+        .cpu_rst_n  ( cpu_rst_n ),
         .core_enable ( core_enable ),
         // Instruction bus
         .i_HSEL    ( i_HSEL   ),
@@ -153,8 +153,8 @@ module mips32_1x2_tb;
     //-----------------------------------------------------------------------------------
     // Simple AHB slave – return NOP on every read, ACK in 1 cycle
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge cpu_clk or negedge cpu_rstn) begin
-        if (!cpu_rstn) begin
+    always_ff @(posedge cpu_clk or negedge cpu_rst_n) begin
+        if (!cpu_rst_n) begin
             i_HRDATA <= '0;
             d_HRDATA <= '0;
             p_HRDATA <= '0;
@@ -201,7 +201,7 @@ module mips32_1x2_tb;
         // T1: Hold reset; all AHB outputs must be defined
         // ------------------------------------------------------------------
         $display("--- T1: In-reset AHB output stability ---");
-        cpu_rstn  = 1'b0;
+        cpu_rst_n  = 1'b0;
         i_HREADY  = 1'b1;
         d_HREADY  = 1'b1;
         p_HREADY  = 1'b1;
@@ -216,7 +216,7 @@ module mips32_1x2_tb;
         // T2: Release reset; instruction bus should become active
         // ------------------------------------------------------------------
         $display("--- T2: Primary boot and controlled secondary release ---");
-        cpu_rstn = 1'b1;
+        cpu_rst_n = 1'b1;
         begin
             automatic int timeout = 200;
             automatic bit fetching = 1'b0;

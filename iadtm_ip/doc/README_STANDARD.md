@@ -268,7 +268,7 @@ clock first, then valids, then readys, then payloads. `head.text` is the
 caption — a short imperative sentence describing the scenario.
 
 §6.3 Reset describes reset polarity, sensitivity (`@(posedge i_clk, negedge
-i_rstn)` per the coding standard), and what state clears to which value.
+i_rst_n)` per the coding standard), and what state clears to which value.
 Reference §5 if the reset row of the register table already documents the
 register reset values.
 

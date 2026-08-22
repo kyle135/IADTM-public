@@ -27,7 +27,7 @@ module axim_bram
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_clk,                // System clock
-    input  wire           i_rstn,               // Active-low asynchronous reset
+    input  wire           i_rst_n,               // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // AXI4-Lite Write Address Channel          // Descriptions
     //------------------------------------------//---------------------------------------
@@ -117,8 +117,8 @@ module axim_bram
     // Sequential logic
     //-----------------------------------------------------------------------------------
     // Write path - latch AW and W independently, commit when both received
-    always_ff @(posedge i_clk, negedge i_rstn) begin : WRITE_PATH
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : WRITE_PATH
+        if (!i_rst_n) begin
             o_s_axi_awready <= 1'b1;
             o_s_axi_wready  <= 1'b1;
             o_s_axi_bvalid  <= 1'b0;
@@ -159,8 +159,8 @@ module axim_bram
     end : WRITE_PATH
 
     // Read path - register the address, wait one cycle for BRAM latency, present R
-    always_ff @(posedge i_clk, negedge i_rstn) begin : READ_PATH
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : READ_PATH
+        if (!i_rst_n) begin
             o_s_axi_arready <= 1'b1;
             o_s_axi_rvalid  <= 1'b0;
             o_s_axi_rdata   <= '0;
@@ -221,7 +221,7 @@ module axim_bram
                 // Global signals                          // Direction, width, description
                 //-----------------------------------------//------------------------------
                 .i_clk              ( i_clk              ), // [I][1]   Clock
-                .i_rstn             ( 1'b1               ), // [I][1]   Reset tied off (RESET_RDAT=0)
+                .i_rst_n             ( 1'b1               ), // [I][1]   Reset tied off (RESET_RDAT=0)
                 //-----------------------------------------//------------------------------
                 // Write port                              // Direction, width, description
                 //-----------------------------------------//------------------------------

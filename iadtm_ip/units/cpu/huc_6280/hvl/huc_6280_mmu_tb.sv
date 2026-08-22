@@ -2,7 +2,7 @@
 `default_nettype none
 module huc_6280_mmu_tb;
     logic clk;
-    logic rstn;
+    logic rst_n;
     logic [15:0] logical_addr;
     logic mpr_write;
     logic [7:0] mpr_mask;
@@ -16,7 +16,7 @@ module huc_6280_mmu_tb;
     integer bank_index;
 
     huc_6280_mmu dut (
-        .i_clk(clk), .i_rstn(rstn), .i_logical_addr(logical_addr),
+        .i_clk(clk), .i_rst_n(rst_n), .i_logical_addr(logical_addr),
         .i_mpr_write(mpr_write), .i_mpr_mask(mpr_mask), .i_mpr_wdata(mpr_wdata),
         .o_mpr_rdata(mpr_rdata), .o_physical_addr(physical_addr),
         .o_cer_n(cer_n), .o_ce7_n(ce7_n), .o_cek_n(cek_n)
@@ -38,13 +38,13 @@ module huc_6280_mmu_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         logical_addr = 16'h0000;
         mpr_write = 1'b0;
         mpr_mask = 8'h00;
         mpr_wdata = 8'h00;
         repeat (2) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         for (page_index = 0; page_index < 8; page_index = page_index + 1) begin
             for (bank_index = 0; bank_index < 256; bank_index = bank_index + 1) begin

@@ -77,7 +77,7 @@ module axim_spi_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     reg          clk  = 1'b0;
-    reg          rstn = 1'b0;
+    reg          rst_n = 1'b0;
 
     // AW channel
     reg          s_axi_awvalid = 1'b0;
@@ -144,7 +144,7 @@ module axim_spi_tb;
     // Same reasoning: the test sequence below resets cs_observed to '1
     // between sub-tests, so this can't be always_ff.
     always @(posedge clk) begin
-        if (!rstn)               cs_observed <= '1;
+        if (!rst_n)               cs_observed <= '1;
         else if (spi_cs != '1)   cs_observed <= spi_cs; // grab the active pattern
     end
 
@@ -182,7 +182,7 @@ module axim_spi_tb;
         .NUM_CS         ( NUM_CS         ))
     u_dut
     (   .i_clk             ( clk           ),
-        .i_rstn            ( rstn          ),
+        .i_rst_n            ( rst_n          ),
         .i_s_axi_awvalid   ( s_axi_awvalid ),
         .o_s_axi_awready   ( s_axi_awready ),
         .i_s_axi_awaddr    ( s_axi_awaddr  ),
@@ -305,9 +305,9 @@ module axim_spi_tb;
         // T1: Reset
         // ------------------------------------------------------------------
         $display("--- T1: Reset ---");
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat(20) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         @(posedge clk);
         $display("[INFO] Out of reset @%0t", $realtime);
         axi_read(ADDR_STATUS);

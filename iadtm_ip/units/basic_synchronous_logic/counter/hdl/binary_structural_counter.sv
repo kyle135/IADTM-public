@@ -13,7 +13,7 @@ module structural_counter
     // Global Signals                   // Descriptions
     //------------------------------------------------------------------------------------
     input  wire             clk,        // Core clock
-    input  wire             rstn,       // Asynchronous reset (Active-Low)
+    input  wire             rst_n,       // Asynchronous reset (Active-Low)
     input  wire             enable,     // Count enable
     output wire [WIDTH-1:0] count       // Counter value
 );
@@ -25,10 +25,10 @@ module structural_counter
     //   Each stage instantiates a behavioural_toggle_flip_flop with active-low
     //   async reset converted to the active-high reset the T-FF expects.
     //-----------------------------------------------------------------------------------
-    wire             rstn_b;        // Active-high version of reset
+    wire             rst_n_b;        // Active-high version of reset
     wire [WIDTH-1:0] toggle_in;     // Toggle enable per stage
 
-    assign rstn_b = ~rstn;
+    assign rst_n_b = ~rst_n;
 
     // Stage 0: toggles directly on enable
     assign toggle_in[0] = enable;
@@ -46,7 +46,7 @@ module structural_counter
         for (genvar j = 0; j < WIDTH; j = j + 1) begin : TFF_STAGE
             behavioural_toggle_flip_flop u_tff (
                 .clock  (clk          ),
-                .reset  (rstn_b       ),  // T-FF uses active-high reset
+                .reset  (rst_n_b       ),  // T-FF uses active-high reset
                 .toggle (toggle_in[j] ),
                 .dataOut(count[j]     )
             );

@@ -26,7 +26,7 @@ module fifo_to_bram
     // Global Signals                           // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire         clk,                    // Core clock
-    input  wire         rstn,                   // Core reset (Active-Low)
+    input  wire         rst_n,                   // Core reset (Active-Low)
     //------------------------------------------//---------------------------------------
     // Configuration Interface                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -72,8 +72,8 @@ module fifo_to_bram
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always @(posedge clk or negedge rstn) begin
-        if (~rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (~rst_n) begin
             bram_addr  <= {A{1'b0}};
             xfer_count <= {CNT_W{1'b0}};
             done       <= 1'b0;

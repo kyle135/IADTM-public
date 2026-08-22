@@ -5,7 +5,7 @@ module cordic_rotate #(
     parameter integer ITERATIONS = 16
 ) (
     input  wire         i_clk,
-    input  wire         i_rstn,
+    input  wire         i_rst_n,
     input  wire         i_start,
     output wire         o_busy,
     output wire         o_valid,
@@ -21,7 +21,7 @@ module cordic_rotate #(
         .ITERATIONS(ITERATIONS)
     ) u_cordic_rotation (
         .i_clk(i_clk),
-        .i_rstn(i_rstn),
+        .i_rst_n(i_rst_n),
         .i_start(i_start),
         .o_busy(o_busy),
         .o_valid(o_valid),

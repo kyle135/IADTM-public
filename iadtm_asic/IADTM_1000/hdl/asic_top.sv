@@ -31,7 +31,7 @@ module asic_top
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire                          i_clk,              // Board oscillator (feeds DDR2 ctrl)
-    input  wire                          i_rstn,             // Active-low asynchronous reset
+    input  wire                          i_rst_n,             // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // DDR2 physical interface (x32, 256 MB)    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -111,24 +111,24 @@ module asic_top
     //-----------------------------------------------------------------------------------
     // 2-FF reset synchronizer — board async reset → w_ui_clk domain
     //-----------------------------------------------------------------------------------
-    reg [1:0] r_cpu_rstn_sync;
+    reg [1:0] r_cpu_rst_n_sync;
 
-    always_ff @(posedge w_ui_clk or negedge i_rstn) begin
-        if (!i_rstn)
-            r_cpu_rstn_sync <= 2'b00;
+    always_ff @(posedge w_ui_clk or negedge i_rst_n) begin
+        if (!i_rst_n)
+            r_cpu_rst_n_sync <= 2'b00;
         else
-            r_cpu_rstn_sync <= {r_cpu_rstn_sync[0], ~w_ui_clk_sync_rst};
+            r_cpu_rst_n_sync <= {r_cpu_rst_n_sync[0], ~w_ui_clk_sync_rst};
     end
 
-    wire w_cpu_rstn = r_cpu_rstn_sync[1];
+    wire w_cpu_rst_n = r_cpu_rst_n_sync[1];
 
     //-----------------------------------------------------------------------------------
     // Heartbeat counter — ~0.75 Hz at 100 MHz ui_clk (bit[26] of 27-bit counter)
     //-----------------------------------------------------------------------------------
     reg [26:0] r_heartbeat_cnt;
 
-    always_ff @(posedge w_ui_clk or negedge i_rstn) begin
-        if (!i_rstn)
+    always_ff @(posedge w_ui_clk or negedge i_rst_n) begin
+        if (!i_rst_n)
             r_heartbeat_cnt <= 27'd0;
         else
             r_heartbeat_cnt <= r_heartbeat_cnt + 27'd1;
@@ -305,7 +305,7 @@ module asic_top
         // System clock / reset             // Direction, width, description
         //-----------------------------------//------------------------------------------
         .i_sys_clk              ( i_clk                      ), // [I][1]     Board oscillator
-        .i_sys_rst_n            ( i_rstn                     ), // [I][1]     Active-low reset
+        .i_sys_rst_n            ( i_rst_n                     ), // [I][1]     Active-low reset
         //-----------------------------------//------------------------------------------
         // DDR2 physical interface          // Direction, width, description
         //-----------------------------------//------------------------------------------
@@ -398,7 +398,7 @@ module asic_top
         // Global                           // Direction, width, description
         //-----------------------------------//------------------------------------------
         .clk                    ( w_ui_clk                   ), // [I][1]    MIG UI clock
-        .rstn                   ( w_cpu_rstn                 ), // [I][1]    Sync reset (2-FF)
+        .rst_n                   ( w_cpu_rst_n                 ), // [I][1]    Sync reset (2-FF)
         //-----------------------------------//------------------------------------------
         // Port 0 — CPU instruction bus     // Direction, width, description
         //-----------------------------------//------------------------------------------
@@ -460,7 +460,7 @@ module asic_top
         // Global                           // Direction, width, description
         //-----------------------------------//------------------------------------------
         .cpu_clk                ( w_ui_clk                   ), // [I][1]    CPU clock (= ui_clk)
-        .cpu_rstn               ( w_cpu_rstn                 ), // [I][1]    CPU reset (2-FF sync)
+        .cpu_rst_n               ( w_cpu_rst_n                 ), // [I][1]    CPU reset (2-FF sync)
         .core_enable            ( 2'b11                      ), // [I][2]    Start both cores
         //-----------------------------------//------------------------------------------
         // Instruction bus → ddr_arb port 0 // Direction, width, description
@@ -507,7 +507,7 @@ module asic_top
         // Global                           // Direction, width, description
         //-----------------------------------//------------------------------------------
         .clk                    ( w_ui_clk                   ), // [I][1]    SoC clock
-        .rstn                   ( w_cpu_rstn                 ), // [I][1]    Active-low reset
+        .rst_n                   ( w_cpu_rst_n                 ), // [I][1]    Active-low reset
         //-----------------------------------//------------------------------------------
         // AHB slave (from CPU p-bus)       // Direction, width, description
         //-----------------------------------//------------------------------------------
@@ -588,7 +588,7 @@ module asic_top
         // AXI global                              // Direction, width, description
         //-----------------------------------------//------------------------------------
         .s_axim_clk             ( w_ui_clk                   ), // [I][1]   SoC clock
-        .s_axim_rstn            ( w_cpu_rstn                 ), // [I][1]   Active-low reset
+        .s_axim_rst_n            ( w_cpu_rst_n                 ), // [I][1]   Active-low reset
         //-----------------------------------------//------------------------------------
         // AXI write address channel               // Direction, width, description
         //-----------------------------------------//------------------------------------

@@ -24,7 +24,7 @@ module sha256_hmac
     // Global                               // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire          clk,               // Clock
-    input  wire          rstn,              // Active-low synchronous reset
+    input  wire          rst_n,              // Active-low synchronous reset
     //--------------------------------------//-------------------------------------------
     // Control                              // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -129,8 +129,8 @@ module sha256_hmac
     // -------------------------------------------------------------------------
     // Register final hash = H_init + compression outputs
     // -------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             hash <= 256'd0;
             done <= 1'b0;
         end else begin

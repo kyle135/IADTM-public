@@ -35,7 +35,7 @@ module axis_to_axim_dma
     // AXI Stream Interface                     // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           s_axis_clk,           // AXI Stream clock
-    input  wire           s_axis_rstn,          // AXI Stream reset (active-low)
+    input  wire           s_axis_rst_n,          // AXI Stream reset (active-low)
     input  wire [AXD-1:0] s_axis_tdata,         // AXI Stream data
     input  wire           s_axis_tvalid,        // AXI Stream valid signal
     output wire           s_axis_tready,        // AXI Stream ready signal
@@ -44,7 +44,7 @@ module axis_to_axim_dma
     //------------------------------------------//-----------------------------------------
     // AXI Global Signals                       //-----------------------------------------
     input  wire           m_axim_clk,           // AXI Memory-Mapped clock
-    input  wire           m_axim_rstn,          // AXI Memory-Mapped reset (active-low)
+    input  wire           m_axim_rst_n,          // AXI Memory-Mapped reset (active-low)
     // Control (AXI-MM domain)                  //-----------------------------------------
     input  wire [   31:0] m_axim_write_addr,    // DMA Base address for write operations
     input  wire           m_axim_write_start,   // DMA Start write operation signal
@@ -117,7 +117,7 @@ module axis_to_axim_dma
         // AXI Stream Interface                    // Direction, size and descriptions
         //-----------------------------------------//------------------------------------
         .axis_clk           ( s_axis_clk        ), // [I][1] AXI Stream clock
-        .axis_rstn          ( s_axis_rstn       ), // [I][1] AXI Stream reset (active low)
+        .axis_rst_n          ( s_axis_rst_n       ), // [I][1] AXI Stream reset (active low)
         .axis_tready        ( s_axis_tready     ), // [O][1] AXI Stream ready),
         .axis_tvalid        ( s_axis_tvalid     ), // [I][1] AXI Stream valid
         .axis_tdata         ( s_axis_tdata      ), // [I][D] AXI Stream data
@@ -149,7 +149,7 @@ module axis_to_axim_dma
         // FIFO Write Interface                    // Direction, size and descriptions
         //-----------------------------------------//------------------------------------
         .i_wclk             ( s_axis_clk        ),
-        .i_wrst_n           ( s_axis_rstn       ),
+        .i_wrst_n           ( s_axis_rst_n       ),
         .i_wena             ( out_fifo_wena     ),
         .i_wdat             ( out_fifo_wdata    ),
         .o_full             ( out_fifo_full     ),
@@ -157,7 +157,7 @@ module axis_to_axim_dma
         // FIFO Read Interface                     // Direction, size and descriptions
         //-----------------------------------------//------------------------------------
         .i_rclk             ( m_axim_clk        ),
-        .i_rrst_n           ( m_axim_rstn       ),
+        .i_rrst_n           ( m_axim_rst_n       ),
         .i_rena             ( in_fifo_rena      ),
         .o_rdat             ( in_fifo_rdata     ),
         .o_empty            ( in_fifo_empty     ));
@@ -186,7 +186,7 @@ module axis_to_axim_dma
         // Global Signals                           // Direction, size and descriptions
         //------------------------------------------//-----------------------------------
         .clk                ( m_axim_clk         ), // [I][1] AXI Memory Mapped clock
-        .rstn               ( m_axim_rstn        ), // [
+        .rst_n               ( m_axim_rst_n        ), // [
         //------------------------------------------//-----------------------------------
         // FIFO Read Interface                      // Direction, size and descriptions
         //------------------------------------------//-----------------------------------

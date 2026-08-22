@@ -28,7 +28,7 @@ A DMA bridge module that transfers data from a FIFO to an AXI4 Memory-Mapped wri
 | Port   | Direction | Width | Description |
 |--------|-----------|-------|-------------|
 | `clk`  | input     | 1     | Core clock |
-| `rstn` | input     | 1     | Active-low asynchronous reset |
+| `rst_n` | input     | 1     | Active-low asynchronous reset |
 
 ### FIFO Read Interface
 
@@ -110,7 +110,7 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-    [*] --> RESET : rstn = 0
+    [*] --> RESET : rst_n = 0
 
     RESET --> RESET : wr_rst_cnt < 8\n(AXI protocol hold)
     RESET --> IDLE : wr_rst_cnt == 8

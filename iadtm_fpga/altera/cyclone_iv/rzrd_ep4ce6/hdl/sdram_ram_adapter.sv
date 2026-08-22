@@ -41,7 +41,7 @@ module sdram_ram_adapter
     // Clocks and reset                         // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire        i_clk,                   // CPU / SDRAM controller clock (same domain)
-    input  wire        i_rstn,                  // Active-low reset
+    input  wire        i_rst_n,                  // Active-low reset
     //------------------------------------------//---------------------------------------
     // 6502 bus side                            // Descriptions
     //------------------------------------------//---------------------------------------
@@ -96,8 +96,8 @@ module sdram_ram_adapter
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin : ADAPTER_FSM
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : ADAPTER_FSM
+        if (!i_rst_n) begin
             r_state <= S_IDLE;
             r_adr   <= 16'd0;
             r_write <= 1'b0;

@@ -30,7 +30,7 @@ closure and pipeline staging.
 | Port | Direction | Description |
 |------|-----------|-------------|
 | `axis_clk` | input | AXI-Stream clock |
-| `axis_rstn` | input | AXI-Stream reset (active-low) |
+| `axis_rst_n` | input | AXI-Stream reset (active-low) |
 | `axis_in_ready` | output | Ready to accept data from upstream |
 | `axis_in_valid` | input | Upstream data valid |
 | `axis_in_data[D-1:0]` | input | Upstream data |

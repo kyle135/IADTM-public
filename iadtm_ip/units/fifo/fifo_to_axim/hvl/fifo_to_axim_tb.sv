@@ -26,7 +26,7 @@ module fifo_to_axim_tb;
     localparam integer BEH_DEPTH = 128;
 
     reg             clk  = 1'b0;
-    reg             rstn = 1'b0;
+    reg             rst_n = 1'b0;
 
     // Behavioral FIFO (look-ahead: fifo_rdata advances combinatorially on rena)
     reg  [AXD-1:0]  fifo_mem [0:BEH_DEPTH-1];
@@ -98,8 +98,8 @@ module fifo_to_axim_tb;
             fifo_rd_cnt <= fifo_rd_cnt + 1;
     end
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn)
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
             m_axim_bvalid <= 1'b0;
         else begin
             if (m_axim_wvalid && m_axim_wlast)
@@ -127,7 +127,7 @@ module fifo_to_axim_tb;
         .AXSAMPLE(AXSAMPLE)
     ) u_dut (
         .clk                ( clk                ),
-        .rstn               ( rstn               ),
+        .rst_n               ( rst_n               ),
         .fifo_rena          ( fifo_rena          ),
         .fifo_rdata         ( fifo_rdata         ),
         .fifo_empty         ( fifo_empty         ),
@@ -217,11 +217,11 @@ module fifo_to_axim_tb;
     reg [AXD-1:0] exp_data [0:31];
 
     initial begin : STIMULUS
-        rstn = 1'b0;
+        rst_n = 1'b0;
         m_axim_write_start  = 1'b0;
         m_axim_write_length = 0;
         repeat(12) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat(10) @(posedge clk);  // wait for RESET state to clear
 
         // T1: write_done=1 in IDLE

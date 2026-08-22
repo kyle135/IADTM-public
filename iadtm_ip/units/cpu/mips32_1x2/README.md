@@ -745,7 +745,7 @@ and `NUM_CORES` refer to the parameters in [§5](#5-parameters).
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
 | `cpu_clk` | in | 1 | Clock for both cores, arbiters, decoder, boot ROM, and shared caches. |
-| `cpu_rstn` | in | 1 | Active-low asynchronous global reset. |
+| `cpu_rst_n` | in | 1 | Active-low asynchronous global reset. |
 | `core_enable` | in | `NUM_CORES` | Per-core run mask; a low bit holds that core in reset. |
 | `hw_irq` | in | 6 | Hardware interrupt lines broadcast to every core. |
 
@@ -798,10 +798,10 @@ window, the peripheral port (`p_*`), and the DDR port (`d_*`).
 | `p_HREADY` | in | 1 | Peripheral transfer completion/backpressure input. |
 
 **Reset Behaviour.** Reset is active-low and asynchronous, sampled per the coding standard
-(`@(posedge i_clk, negedge i_rstn)`). On reset, each core's program counter is set to the
+(`@(posedge i_clk, negedge i_rst_n)`). On reset, each core's program counter is set to the
 MIPS reset vector `0xBFC0_0000` (boot ROM at physical `0x1FC0_0000`, fetched uncached through
-`kseg1`). `cpu_rstn` resets the shared logic and every core; `core_enable[ci]` is ANDed with
-`cpu_rstn` at core `ci`, allowing software or integration logic to hold secondary cores in
+`kseg1`). `cpu_rst_n` resets the shared logic and every core; `core_enable[ci]` is ANDed with
+`cpu_rst_n` at core `ci`, allowing software or integration logic to hold secondary cores in
 reset after the shared complex has started.
 
 ---

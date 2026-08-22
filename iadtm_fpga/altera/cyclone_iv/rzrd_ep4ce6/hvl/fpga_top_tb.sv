@@ -3,7 +3,7 @@
 
 module sdram_bfm (
     input  wire        i_clk,
-    input  wire        i_rstn,
+    input  wire        i_rst_n,
     input  wire        i_cke,
     input  wire        i_cs_n,
     input  wire        i_ras_n,
@@ -33,8 +33,8 @@ module sdram_bfm (
         end
     endtask
 
-    always_ff @(posedge i_clk or negedge i_rstn) begin
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
             r_open_bank    <= 2'd0;
             r_open_row     <= 12'd0;
             r_read_addr    <= 22'd0;
@@ -139,7 +139,7 @@ module top_tb;
 
     sdram_bfm u_sdram_bfm (
         .i_clk   ( sd_clk   ),
-        .i_rstn  ( rst_n    ),
+        .i_rst_n  ( rst_n    ),
         .i_cke   ( sd_cke   ),
         .i_cs_n  ( sd_cs_n  ),
         .i_ras_n ( sd_ras_n ),
@@ -159,7 +159,7 @@ module top_tb;
         .ROM_INIT_FILE ( "sw/ehbasic/ehbasic_rom.hex" )
     ) dut (
         .i_clk      ( clk       ),
-        .i_rstn     ( rst_n     ),
+        .i_rst_n     ( rst_n     ),
         .o_leds     ( leds      ),
         .i_ckey     ( ckey      ),
         .o_dig      ( dig       ),

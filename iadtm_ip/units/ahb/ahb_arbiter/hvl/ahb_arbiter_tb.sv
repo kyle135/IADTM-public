@@ -41,7 +41,7 @@ module ahb_arbiter_tb;
         .D ( D )
     ) u_dut (
         .clk      ( ahb_if.clk      ),
-        .rstn     ( ahb_if.rstn     ),
+        .rst_n     ( ahb_if.rst_n     ),
         .m_HSEL   ( ahb_if.m_HSEL   ),
         .m_HWRITE ( ahb_if.m_HWRITE ),
         .m_HTRANS ( ahb_if.m_HTRANS ),
@@ -66,7 +66,7 @@ module ahb_arbiter_tb;
     initial begin
         ahb_if.initialize();
         repeat (5) @(posedge clk);
-        ahb_if.rstn = 1'b1;
+        ahb_if.rst_n = 1'b1;
     end
 
     // Launch UVM

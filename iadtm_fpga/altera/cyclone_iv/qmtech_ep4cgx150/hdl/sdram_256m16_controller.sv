@@ -61,7 +61,7 @@ module sdram_256m16_controller #(
     // Clock and reset                 // Description
     //---------------------------------//------------------------------------------------
     input  wire                       i_clk,        // controller clock
-    input  wire                       i_rstn,       // synchronous reset, active-low
+    input  wire                       i_rst_n,       // synchronous reset, active-low
 
     //---------------------------------//------------------------------------------------
     // Command interface (in)          // Description
@@ -181,7 +181,7 @@ module sdram_256m16_controller #(
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : REFRESH_TIMER
-        if (!i_rstn || !o_init_done) begin
+        if (!i_rst_n || !o_init_done) begin
             r_refi_cnt <= '0;
             r_ref_req  <= 1'b0;
         end
@@ -198,7 +198,7 @@ module sdram_256m16_controller #(
     end : REFRESH_TIMER
 
     always_ff @(posedge i_clk) begin : CMD_ACCEPT
-        if (!i_rstn) begin
+        if (!i_rst_n) begin
             r_cmd_pending <= 1'b0;
             r_hold_write  <= 1'b0;
             r_hold_bank   <= '0;
@@ -222,7 +222,7 @@ module sdram_256m16_controller #(
     end : CMD_ACCEPT
 
     always_ff @(posedge i_clk) begin : SDRAM_FSM
-        if (!i_rstn) begin
+        if (!i_rst_n) begin
             r_state     <= ST_PU;
             r_wait      <= WAIT_W'(C_PU - 1);
             r_init_ref  <= '0;

@@ -23,12 +23,12 @@ module basys2_top (
     assign vga_g = core_vga_g[5:3];
     assign vga_b = core_vga_b[4:3];
 
-    sms_fpga_top #(
+    sms #(
         .ROM_DEPTH(1024),
         .ROM_ADDR_BITS(10)
     ) core (
         .i_clk(clk_50mhz),
-        .i_rstn(~btn[3]),
+        .i_rst_n(~btn[3]),
         .o_leds(core_leds_n),
         .i_ckey(~btn[1:0]),
         .o_dig(),

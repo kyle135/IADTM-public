@@ -51,7 +51,7 @@ module alu_tb
         // Global Signals                          // Direction, Size & Description(s) 
         //-----------------------------------------//------------------------------------
         .i_clk                ( alu_intf.i_clk             ), // [I][1]   Core Clock
-        .i_rstn               ( alu_intf.i_rstn            ), // [I][1]   Active-Low Reset
+        .i_rst_n               ( alu_intf.i_rst_n            ), // [I][1]   Active-Low Reset
         //-----------------------------------------//------------------------------------
         // instruction Decode                      // Direction, Size & Description(s)
         //-----------------------------------------//------------------------------------
@@ -93,9 +93,9 @@ module alu_tb
     initial forever  #5ns i_clk <= ~i_clk;
     initial begin
         // Reset the alu
-        alu_intf.i_rstn = 1'b0;
+        alu_intf.i_rst_n = 1'b0;
         #10ns;
-        alu_intf.i_rstn = 1'b1;
+        alu_intf.i_rst_n = 1'b1;
     end
 
     initial begin

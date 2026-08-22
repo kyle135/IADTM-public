@@ -9,7 +9,7 @@ module cordic_rotation_tb;
     localparam integer TOLERANCE = 12;
 
     reg              i_clk;
-    reg              i_rstn;
+    reg              i_rst_n;
     reg              i_start;
     reg  [D-1:0]     i_x;
     reg  [D-1:0]     i_y;
@@ -25,7 +25,7 @@ module cordic_rotation_tb;
     always #5 i_clk = ~i_clk;
 
     cordic_rotation #(.D(D), .ITERATIONS(16)) u_dut (
-        .i_clk(i_clk), .i_rstn(i_rstn), .i_start(i_start),
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_start(i_start),
         .o_busy(o_busy), .o_valid(o_valid),
         .i_x(i_x), .i_y(i_y), .i_angle(i_angle),
         .o_x(o_x), .o_y(o_y)
@@ -73,7 +73,7 @@ module cordic_rotation_tb;
 
     initial begin : TEST_SEQUENCE
         i_clk = 1'b0;
-        i_rstn = 1'b0;
+        i_rst_n = 1'b0;
         i_start = 1'b0;
         i_x = '0;
         i_y = '0;
@@ -82,7 +82,7 @@ module cordic_rotation_tb;
         r_error_count = 0;
 
         repeat (2) @(posedge i_clk);
-        i_rstn = 1'b1;
+        i_rst_n = 1'b1;
 
         check_rotation(32'h0000_0000,  ONE, 0);
         check_rotation(32'h2000_0000,  46341, 46341);

@@ -16,7 +16,7 @@ block-beta
     block:inputs:1
         columns 1
         clk["clk"]
-        rstn["rstn"]
+        rst_n["rst_n"]
         if_instruction["if_instruction[D-1:0]"]
         if_instruction_valid["if_instruction_valid"]
         if_program_counter["if_program_counter[A-1:0]"]
@@ -66,7 +66,7 @@ block-beta
 | Port   | Direction | Width | Description                              |
 |--------|-----------|-------|------------------------------------------|
 | `clk`  | Input     | 1     | Core clock                               |
-| `rstn` | Input     | 1     | Active-low asynchronous reset            |
+| `rst_n` | Input     | 1     | Active-low asynchronous reset            |
 
 ### Pipeline Control
 
@@ -108,7 +108,7 @@ block-beta
 ```mermaid
 stateDiagram-v2
     [*] --> Reset
-    Reset --> Normal : rstn rises
+    Reset --> Normal : rst_n rises
     Normal --> Flush : rd_flush = 1
     Normal --> Stall : rd_stall = 1
     Normal --> Normal : rd_stall = 0, rd_flush = 0

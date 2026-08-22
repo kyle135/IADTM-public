@@ -21,7 +21,7 @@ module axim_fifo
     // AXI Memory Mapped Interface           // Descriptions
     //---------------------------------------//------------------------------------------
     input  wire           m_axim_clk,        // AXI Memory Mapped Clock
-    input  wire           m_axim_rstn,       // AXI Memory Mapped reset, active low
+    input  wire           m_axim_rst_n,       // AXI Memory Mapped reset, active low
     // Control (AXI-MM domain)               //------------------------------------------
     input  wire [AXA-1:0] m_axim_read_addr,  // AXI Read address
     input  wire [AXL-1:0] m_axim_read_length,// AXI Read length
@@ -108,8 +108,8 @@ module axim_fifo
     // dropped the final beat). Pulling the FIFO-write into its own
     // dedicated register stage tied to the actual handshake eliminates
     // that off-by-one.
-    always @(posedge m_axim_clk, negedge m_axim_rstn) begin
-        if (~m_axim_rstn) begin
+    always @(posedge m_axim_clk, negedge m_axim_rst_n) begin
+        if (~m_axim_rst_n) begin
             fifo_wena  <= 1'b0;
             fifo_wdata <= {AXD{1'b0}};
         end else begin
@@ -121,8 +121,8 @@ module axim_fifo
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always @(posedge m_axim_clk, negedge m_axim_rstn)   // AXI Read State Machine
-        if (~m_axim_rstn) begin                         // In reset    
+    always @(posedge m_axim_clk, negedge m_axim_rst_n)   // AXI Read State Machine
+        if (~m_axim_rst_n) begin                         // In reset    
             // AXI Read Address Channel                 //-------------------------------
             m_axim_araddr <= {AXA{1'b0}};               // Reset read address
             m_axim_arlen <= {AXL{1'b0}};                // Reset read length

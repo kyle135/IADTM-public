@@ -11,7 +11,7 @@ module uart_timing_generator
     // Global Signals                       //
     //--------------------------------------//---------------------------------
     input wire        clk,                  // Clock signal
-    input wire        rstn,                 // Active-low reset signal
+    input wire        rst_n,                 // Active-low reset signal
     //--------------------------------------//---------------------------------
     // Configuration Signals                // Descriptions
     //--------------------------------------//---------------------------------
@@ -49,8 +49,8 @@ module uart_timing_generator
         baud_duty    <= baud_period / 2;
     end
 
-    always@(posedge clk, negedge rstn)
-        if (~rstn) begin
+    always@(posedge clk, negedge rst_n)
+        if (~rst_n) begin
             tx_clk  <= 1'b0;
             rx_clk  <= 1'b0;
             clk_en  <= 1'b0;

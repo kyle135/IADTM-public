@@ -30,7 +30,7 @@ module tb_top;
     // ── DUT ───────────────────────────────────────────────────────────────────
     cache_controller u_dut (
         .clk       ( clk               ),
-        .rstn      ( dut_if.rstn       ),
+        .rst_n      ( dut_if.rst_n       ),
         .cpu_req   ( dut_if.cpu_req    ),
         .cpu_addr  ( dut_if.cpu_addr   ),
         .cpu_we    ( dut_if.cpu_we     ),

@@ -5,7 +5,7 @@ module axim_vga_tb;
     localparam int AXD = 32;
 
     reg                   clk;
-    reg                   rstn;
+    reg                   rst_n;
     reg  [AXA-1:0]        awaddr;
     reg  [7:0]            awlen;
     reg  [2:0]            awsize;
@@ -102,7 +102,7 @@ module axim_vga_tb;
         .V_ACTIVE(16)
     ) dut (
         .s_axim_clk   (clk),
-        .s_axim_rstn  (rstn),
+        .s_axim_rst_n  (rst_n),
         .s_axim_awaddr(awaddr),
         .s_axim_awlen (awlen),
         .s_axim_awsize(awsize),
@@ -143,7 +143,7 @@ module axim_vga_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         awaddr = '0;
         awlen = '0;
         awsize = '0;
@@ -164,7 +164,7 @@ module axim_vga_tb;
         fail_count = 0;
 
         repeat (5) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat (2) @(posedge clk);
 
         axi_write_single(32'h0000_1000, 32'h00AA_5511);

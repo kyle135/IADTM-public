@@ -97,7 +97,7 @@ All ports follow the IADTM coding standard direction prefix convention
 | Port     | Dir | Width | Description |
 |----------|-----|-------|-------------|
 | `i_clk`  | in  | 1     | System clock |
-| `i_rstn` | in  | 1     | Active-low asynchronous reset |
+| `i_rst_n` | in  | 1     | Active-low asynchronous reset |
 
 ### 4.2 AXI4-Lite Write Address Channel
 
@@ -271,8 +271,8 @@ master accepts the read data.
 
 ### 6.3 Reset
 
-`i_rstn` is **active-low asynchronous**. Sensitivity is
-`@(posedge i_clk, negedge i_rstn)` per
+`i_rst_n` is **active-low asynchronous**. Sensitivity is
+`@(posedge i_clk, negedge i_rst_n)` per
 [§6 / §11 of the coding standard](../../../doc/CODING_STANDARDS.md). All
 register state, all AXI handshake outputs, and the AW/W capture flags clear to
 the values shown in [§5](#5-register-map). When `SYNC_INPUT = 1` the two-stage
@@ -409,7 +409,7 @@ after `git commit`.
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
 | 2026-05-18 | `087845e` | **Synchronizer parameterization + TODO trim.** Added `SYNC_INPUT` parameter (default `1` — current behavior). When `SYNC_INPUT = 0` a generate block elides the `r_gpio_in_meta` / `r_gpio_in_sync` flops and the `INPUT_STATUS` read mux is driven directly from `i_gpio_in`, saving 2N flops and the 2-cycle read latency for callers whose `i_gpio_in` is already in the `i_clk` domain. Testbench instances a second DUT with `SYNC_INPUT = 0` and adds **T12** (drive `i_gpio_in`, read `INPUT_STATUS`, verify same-cycle read-back) — 15 PASS / 0 FAIL. README §3 (parameter table), §5.4 (`INPUT_STATUS` latency note), §6.3 (reset behavior), and §7.2 (test list) updated; the FPGA place-and-route TODO and the now-closed synchronizer-parameterization TODO removed from §10. | • Wasted 2-cycle `INPUT_STATUS` read latency / 2N synchronizer flops when `i_gpio_in` is already in the `i_clk` domain |
-| 2026-05-15 | `a143ee6` | **Coding-standards conformance + functional hardening.** Renamed `gpio_controller` → `axim_gpio` (file, module, RDL, TB, filelist). Added `i_`/`o_` port prefixes per [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md) §3.2. Renamed internal signals to `r_*` per §12. Switched to async-reset sensitivity `@(posedge i_clk, negedge i_rstn)`. Named `WRITE_PATH` / `READ_PATH` blocks. Replaced magic offsets with `ADDR_*` localparams. Added §2 file header. **Hardening:** two-FF synchronizer on `i_gpio_in`; full `A`-bit address decode with `AXI_RESP_SLVERR` on unmapped reads/writes; explicit `ADDR_INPUT_STATUS` write branch (mapped RO → OKAY). **Testbench:** `T5` waits for sync latency; new `T7`/`T8` (unmapped → SLVERR + state-unchanged), `T9` (`OUTPUT_ENABLE` read-back), `T10` (RO write → OKAY), `T11` (OE partial-strobe) — 14 PASS / 0 FAIL. Added `syn/synth.ys` + `make yosys-synth` flow; populated §5 register docs, §6 WaveDrom timing diagrams, §9 generic-synth results (691 cells, 191 FFs) in this README. | • `INPUT_STATUS` was unsynchronized (CDC hazard on async `i_gpio_in`) <br>• No `SLVERR` on unmapped offsets — silent OKAY masked software bugs <br>• Address decode aliased on every 16-byte stride <br>• Verilator UNUSED lint on `i_s_axi_araddr[31:4]` and `r_waddr[31:4]` |
+| 2026-05-15 | `a143ee6` | **Coding-standards conformance + functional hardening.** Renamed `gpio_controller` → `axim_gpio` (file, module, RDL, TB, filelist). Added `i_`/`o_` port prefixes per [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md) §3.2. Renamed internal signals to `r_*` per §12. Switched to async-reset sensitivity `@(posedge i_clk, negedge i_rst_n)`. Named `WRITE_PATH` / `READ_PATH` blocks. Replaced magic offsets with `ADDR_*` localparams. Added §2 file header. **Hardening:** two-FF synchronizer on `i_gpio_in`; full `A`-bit address decode with `AXI_RESP_SLVERR` on unmapped reads/writes; explicit `ADDR_INPUT_STATUS` write branch (mapped RO → OKAY). **Testbench:** `T5` waits for sync latency; new `T7`/`T8` (unmapped → SLVERR + state-unchanged), `T9` (`OUTPUT_ENABLE` read-back), `T10` (RO write → OKAY), `T11` (OE partial-strobe) — 14 PASS / 0 FAIL. Added `syn/synth.ys` + `make yosys-synth` flow; populated §5 register docs, §6 WaveDrom timing diagrams, §9 generic-synth results (691 cells, 191 FFs) in this README. | • `INPUT_STATUS` was unsynchronized (CDC hazard on async `i_gpio_in`) <br>• No `SLVERR` on unmapped offsets — silent OKAY masked software bugs <br>• Address decode aliased on every 16-byte stride <br>• Verilator UNUSED lint on `i_s_axi_araddr[31:4]` and `r_waddr[31:4]` |
 | 2026-04-30 | `21a5708` | Initial AXI4-Lite GPIO implementation (`gpio_controller.sv`); directed self-checking TB; PeakRDL register map; Makefile + filelist scaffolding. | _n/a_ |
 | 2026-04-03 | `20cc6e9` | Repo-wide snake_case migration: `units/AXIM/AXIM_GPIO/` → `units/axim/axim_gpio/`. | _n/a_ |
 

@@ -35,7 +35,7 @@ module axim_axis_dma
     // AXI Memory Mapped Interface           // Descriptions
     //---------------------------------------//------------------------------------------
     input  wire           m_axim_clk,        // AXI Memory Mapped Clock
-    input  wire           m_axim_rstn,       // AXI Memory Mapped reset, active low
+    input  wire           m_axim_rst_n,       // AXI Memory Mapped reset, active low
     // Control (AXI-MM domain)               //------------------------------------------
     input  wire [AXA-1:0] m_axim_read_addr,  // AXI Read address
     input  wire [AXL-1:0] m_axim_read_length,// AXI Read length
@@ -60,7 +60,7 @@ module axim_axis_dma
     //---------------------------------------//------------------------------------------
     // AXIS Clock Domain                     //------------------------------------------
     input  wire           m_axis_clk,        // AXI Stream Clock
-    input  wire           m_axis_rstn,       // AXI Stream reset, active low
+    input  wire           m_axis_rst_n,       // AXI Stream reset, active low
     // AXI-Stream Output                     //------------------------------------------
     output wire [AXD-1:0] m_axis_tdata,      // AXI Stream data
     output wire           m_axis_tvalid,     // AXI Stream data valid
@@ -143,7 +143,7 @@ module axim_axis_dma
         //-----------------------------------------//------------------------------------
         // Global Signals                          //------------------------------------
         .m_axim_clk         ( m_axim_clk        ), // [I][1] AXI Memory Mapped Clock
-        .m_axim_rstn        ( m_axim_rstn       ), // [I][1] AXI Memory Mapped reset, active low
+        .m_axim_rst_n        ( m_axim_rst_n       ), // [I][1] AXI Memory Mapped reset, active low
         // AXI Read Control/Status Signals         //------------------------------------
         .m_axim_read_addr   ( m_axim_read_addr  ), // [I][D] AXI Read address
         .m_axim_read_length ( m_axim_read_length), // [I][L] AXI Read length
@@ -191,7 +191,7 @@ module axim_axis_dma
         // FIFO Write Interface                // Direction, size and descriptions
         //-------------------------------------//----------------------------------------
         .i_wclk         ( m_axim_clk        ), // [I][1] AXI Stream clock
-        .i_wrst_n       ( m_axim_rstn       ), // [I][1] AXI Stream reset (active low)
+        .i_wrst_n       ( m_axim_rst_n       ), // [I][1] AXI Stream reset (active low)
         .i_wena         ( out_fifo_wena     ), // [I][1] FIFO write enable signal
         .i_wdat         ( out_fifo_wdata    ), // [I][D] FIFO write data
         .o_full         ( out_fifo_full     ), // [O][1] FIFO full signal
@@ -199,7 +199,7 @@ module axim_axis_dma
         // FIFO Read Interface                 // Direction, size and descriptions
         //-------------------------------------//----------------------------------------
         .i_rclk         ( m_axis_clk        ), // [I][1] AXI Memory Mapped clock
-        .i_rrst_n       ( m_axis_rstn       ), // [I][1] AXI Memory Mapped reset (active low)
+        .i_rrst_n       ( m_axis_rst_n       ), // [I][1] AXI Memory Mapped reset (active low)
         .i_rena         ( in_fifo_rena      ), // [I][1] FIFO read enable signal
         .o_rdat         ( in_fifo_rdata     ), // [O][D] FIFO read data
         .o_empty        ( in_fifo_empty     ));// [O][1] FIFO empty signal
@@ -220,7 +220,7 @@ module axim_axis_dma
         // Global Signals                      // Direction, size and descriptions
         //-------------------------------------//----------------------------------------
         .clk             ( m_axis_clk       ), // [I][1] AXI Stream clock
-        .rstn            ( m_axis_rstn      ), // [I][1] AXI Stream reset (active low)    
+        .rst_n            ( m_axis_rst_n      ), // [I][1] AXI Stream reset (active low)    
         //-------------------------------------//----------------------------------------
         // FIFO Interface                      // Direction, size and descriptions
         //-------------------------------------//----------------------------------------

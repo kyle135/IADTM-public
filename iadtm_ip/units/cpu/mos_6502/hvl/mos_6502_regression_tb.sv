@@ -57,7 +57,7 @@ module mos_6502_regression_tb;
         .D (D)
     ) dut (
         .i_clk         (clk),
-        .i_rstn        (rst_n),
+        .i_rst_n        (rst_n),
         .i_phi1        (1'b0),
         .i_m2_ext      (m2),
         .i_ready_n     (1'b1),

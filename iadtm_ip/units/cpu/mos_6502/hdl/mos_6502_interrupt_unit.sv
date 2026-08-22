@@ -16,7 +16,7 @@ module mos_6502_interrupt_unit
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  i_clk,                         // System clock
-    input  wire  i_rstn,                        // Active-low asynchronous reset
+    input  wire  i_rst_n,                        // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Interrupt inputs                         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -39,8 +39,8 @@ module mos_6502_interrupt_unit
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : IRQ_NMI_TRACK
-        if (!i_rstn) begin                              // On reset
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : IRQ_NMI_TRACK
+        if (!i_rst_n) begin                              // On reset
             o_irq_pending <= 1'b0;                      // Clear IRQ pending flag on reset
             o_nmi_pending <= 1'b0;                      // Clear NMI pending flag on reset
             r_nmi_q       <= 1'b1;                      // Initialize NMI tracking flip-flop 

@@ -87,7 +87,7 @@
     </ipxact:parameter>
     <ipxact:parameter parameterId="RESET_RDAT" type="bit">
       <ipxact:name>RESET_RDAT</ipxact:name>
-      <ipxact:displayName>1 = i_arstn/i_brstn synchronously clear o_ardat/o_brdat</ipxact:displayName>
+      <ipxact:displayName>1 = i_arst_n/i_brst_n synchronously clear o_ardat/o_brdat</ipxact:displayName>
       <ipxact:value>0</ipxact:value>
     </ipxact:parameter>
   </ipxact:parameters>

@@ -10,7 +10,7 @@ module uart_serial_to_parallel
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire         clk,                // Clock signal
-    input  wire         rstn,               // Active low reset
+    input  wire         rst_n,               // Active low reset
     //--------------------------------------//-------------------------------------------
     // Data to be serialized                // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -92,8 +92,8 @@ module uart_serial_to_parallel
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always@ (posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always@ (posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             state_r <= IDLE;
             serial_count <= {C{1'b0}};
             serial_in_r <= {D{1'b0}};

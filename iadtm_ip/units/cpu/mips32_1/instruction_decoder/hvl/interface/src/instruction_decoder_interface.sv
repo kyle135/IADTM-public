@@ -23,7 +23,7 @@ interface instruction_decoder_interface
     //-------------------------------------------------------------------------
     // Local Variables
     //-------------------------------------------------------------------------
-    logic         i_rstn;                 // Active-Low Reset
+    logic         i_rst_n;                 // Active-Low Reset
     // Pipeline Control                 //-------------------------------------
     logic         if_stall;             // Stall IF/ID Pipeline (DUT output)
     logic         if_flush;             // Flush IF/ID Pipeline (DUT output)

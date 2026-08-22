@@ -1,0 +1,8 @@
+# Generated ROM hex/manifest outputs
+sw/out/
+
+# Verilator build artifacts (if the unit is compiled standalone)
+obj_dir_tg16*/
+*.vcd
+*.fst
+*.log

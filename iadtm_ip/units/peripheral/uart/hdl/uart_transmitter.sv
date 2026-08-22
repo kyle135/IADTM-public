@@ -28,7 +28,7 @@ module uart_transmitter
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire        clk,                 // Core Clock Signal
-    input  wire        rstn,                // Core Reset (Active-Low)
+    input  wire        rst_n,                // Core Reset (Active-Low)
     //--------------------------------------//-------------------------------------------
     // Configuration and Status Signals     // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -153,8 +153,8 @@ module uart_transmitter
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always@(posedge clk, negedge rstn)
-        if (~rstn) begin
+    always@(posedge clk, negedge rst_n)
+        if (~rst_n) begin
             tx_clk_r <= 1'b0;
             data_count_r <= 3'b0;
             stop_count_r <= 1'b0;
@@ -203,7 +203,7 @@ module uart_transmitter
         // Global Signals                          // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------
         .clk                ( clk               ), // [I][1] Clock signal
-        .rstn               ( rstn              ), // [I][1] Active low reset
+        .rst_n               ( rst_n              ), // [I][1] Active low reset
         //-----------------------------------------//------------------------------------
         // Data to be serialized                   // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------

@@ -56,7 +56,7 @@ module coprocessor_0
     // Global Signals                           //
     //------------------------------------------//------------------------------------
     input  wire          i_clk,                    // Clock signal
-    input  wire          i_rstn,                   // Active-low reset
+    input  wire          i_rst_n,                   // Active-low reset
     //------------------------------------------//------------------------------------
     // Coprocessor 0 Register Interface         // Descriptions
     //------------------------------------------//------------------------------------
@@ -180,8 +180,8 @@ module coprocessor_0
     //-----------------------------------------------------------------------------------
     // Register Write and Random Counter
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
             // Zero all architectural state, then apply reset-value overrides
             r_cp0           <= '0;
             // Random initialises to N-1 so TLBWR starts at the top of the wired range
@@ -398,21 +398,21 @@ module coprocessor_0
     // SVA — Exception and TLB-operation hardening checks
     //-----------------------------------------------------------------------------------
     property p_exception_sets_exl;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         exception_req |=> r_cp0.r_status[CP0_STATUS_EXL_BIT];
     endproperty
     a_exception_sets_exl: assert property (p_exception_sets_exl)
         else $error("coprocessor_0: exception_req did not set Status.EXL");
 
     property p_exception_latches_exc_code;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         exception_req |=> (r_cp0.r_cause[CP0_CAUSE_EXCCODE_MSB:CP0_CAUSE_EXCCODE_LSB] == $past(exc_code));
     endproperty
     a_exception_latches_exc_code: assert property (p_exception_latches_exc_code)
         else $error("coprocessor_0: Cause.ExcCode mismatch after exception_req");
 
     property p_exception_latches_epc_when_exl_clear;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         (exception_req && !$past(r_cp0.r_status[CP0_STATUS_EXL_BIT]))
             |=> (r_cp0.r_epc == $past(exc_epc));
     endproperty
@@ -420,14 +420,14 @@ module coprocessor_0
         else $error("coprocessor_0: EPC not updated on first-level exception");
 
     property p_exception_latches_badvaddr_when_enabled;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         (exception_req && exc_bad_vaddr_we) |=> (r_cp0.r_badvaddr == $past(exc_bad_vaddr));
     endproperty
     a_exception_latches_badvaddr_when_enabled: assert property (p_exception_latches_badvaddr_when_enabled)
         else $error("coprocessor_0: BadVAddr mismatch after exception capture");
 
     property p_eret_clears_erl;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         (eret_req && !exception_req && $past(r_cp0.r_status[CP0_STATUS_ERL_BIT]))
             |=> !r_cp0.r_status[CP0_STATUS_ERL_BIT];
     endproperty
@@ -435,7 +435,7 @@ module coprocessor_0
         else $error("coprocessor_0: ERET did not clear Status.ERL");
 
     property p_eret_clears_exl;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         (eret_req && !exception_req && !$past(r_cp0.r_status[CP0_STATUS_ERL_BIT]))
             |=> !r_cp0.r_status[CP0_STATUS_EXL_BIT];
     endproperty
@@ -443,7 +443,7 @@ module coprocessor_0
         else $error("coprocessor_0: ERET did not clear Status.EXL");
 
     property p_tlbr_updates_entry_regs;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         (cp0_en && !cp0_we && (cp0_tlbop == TLBOP_R))
             |=> ((r_cp0.r_entryhi == $past(tlb_read_entry_hi))
                  && (r_cp0.r_entrylo0 == $past(tlb_read_entry_lo)));
@@ -452,7 +452,7 @@ module coprocessor_0
         else $error("coprocessor_0: TLBR did not latch MMU readback entry");
 
     property p_tlbp_updates_index;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         (cp0_en && !cp0_we && (cp0_tlbop == TLBOP_P))
             |=> ((r_cp0.r_index[31] == !$past(tlb_probe_hit))
                  && (r_cp0.r_index[13:8] == $past(tlb_probe_index)));
@@ -461,7 +461,7 @@ module coprocessor_0
         else $error("coprocessor_0: TLBP did not update Index.P/index field correctly");
 
     property p_interrupt_pending_formula;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         (interrupt_pending
             == (r_cp0.r_status[CP0_STATUS_IE_BIT]
                 && !r_cp0.r_status[CP0_STATUS_EXL_BIT]
@@ -473,7 +473,7 @@ module coprocessor_0
         else $error("coprocessor_0: interrupt_pending formula mismatch");
 
     property p_cp0_ready_always_high;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         cp0_ready;
     endproperty
     a_cp0_ready_always_high: assert property (p_cp0_ready_always_high)
@@ -489,7 +489,7 @@ module coprocessor_0
     // wrapper will trip immediately on the first read.
     //-----------------------------------------------------------------------------------
     property p_ebase_cpunum_readonly;
-        @(posedge i_clk) disable iff (!i_rstn)
+        @(posedge i_clk) disable iff (!i_rst_n)
         (cp0_en && !cp0_we && cp0_addr == CP0_EBASE)
             |-> (cp0_rdata[9:0] == CORE_ID[9:0]);
     endproperty

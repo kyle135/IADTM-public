@@ -20,7 +20,7 @@ module mos_6502_instruction_register
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
-    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_rst_n,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -36,8 +36,8 @@ module mos_6502_instruction_register
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : IR_REG
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : IR_REG
+        if (!i_rst_n) begin
             o_opcode   <= '0;
             o_ir_valid <= 1'b0;
         end

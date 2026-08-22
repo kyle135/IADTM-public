@@ -8,7 +8,7 @@ module axis_buffer
     // AXI stream globals                       // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire         axis_clk,               // AXI-Stream core clock
-    input  wire         axis_rstn,              // AXI-Stream core reset (active-low)
+    input  wire         axis_rst_n,              // AXI-Stream core reset (active-low)
     //------------------------------------------//---------------------------------------
     // AXI stream to be buffered                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -57,8 +57,8 @@ module axis_buffer
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always @(posedge axis_clk or negedge axis_rstn)
-        if (~axis_rstn) begin
+    always @(posedge axis_clk or negedge axis_rst_n)
+        if (~axis_rst_n) begin
             // AXI Stream Store logic               //-----------------------
             axis_store_valid <= 1'b0;
             axis_store_data <= {D{1'b0}};

@@ -45,12 +45,12 @@ class fifo_synchronous_write_monitor extends uvm_monitor;
         fifo_synchronous_write_sequence_item item;
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
+        @(posedge intf.rst_n);
 
         forever begin
             @(posedge intf.clk);
             // Sample at posedge — wena and wdat were set up before this edge
-            if (intf.rstn && intf.wena && !intf.full) begin
+            if (intf.rst_n && intf.wena && !intf.full) begin
                 item = fifo_synchronous_write_sequence_item::type_id::create("item");
                 item.wdat = intf.wdat;
                 item.full = intf.full;

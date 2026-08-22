@@ -44,8 +44,8 @@ class axim_axis_dma_driver extends uvm_driver #(axim_axis_dma_sequence_item);
         dma_intf.drive_dma_idle();
         dma_intf.tready = 1'b0;
         // Wait for both resets to deassert
-        wait(dma_intf.axim_rstn === 1'b1);
-        wait(dma_intf.axis_rstn === 1'b1);
+        wait(dma_intf.axim_rst_n === 1'b1);
+        wait(dma_intf.axis_rst_n === 1'b1);
         @(posedge dma_intf.axim_clk);
         drive();
     endtask : run_phase

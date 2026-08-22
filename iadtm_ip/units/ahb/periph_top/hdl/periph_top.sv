@@ -45,7 +45,7 @@ module periph_top
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
     input  wire         clk,         // System clock (same domain as CPU complex)
-    input  wire         rstn,        // Active-low asynchronous reset
+    input  wire         rst_n,        // Active-low asynchronous reset
     //-------------------------------//------------------------------------------------
     // AHB Slave Port (from CPU p_*) // Descriptions
     //-------------------------------//------------------------------------------------
@@ -102,8 +102,8 @@ module periph_top
     // de-asserted the following cycle (= data phase, HRDATA now valid).
     reg         hready_r;             // registered HREADY output
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             ahb_sel_r   <= 1'b0;
             ahb_write_r <= 1'b0;
             ahb_addr_r  <= '0;
@@ -170,8 +170,8 @@ module periph_top
     reg [31:0] gpio_data_out_r;
     reg [31:0] gpio_dir_r;
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             gpio_data_out_r <= 32'h0;
             gpio_dir_r      <= 32'h0;
         end else begin
@@ -207,8 +207,8 @@ module periph_top
     reg        tx_out_r;
     wire       tx_idle = (tx_state_r == TX_IDLE);
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             tx_state_r    <= TX_IDLE;
             tx_shift_r    <= 10'h3FF;
             tx_bit_cnt_r  <= 3'd0;
@@ -296,8 +296,8 @@ module periph_top
     // 2-FF synchroniser for uart0_rxd
     reg rxd_s0, rxd_s1, rxd_prev;
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             rxd_s0        <= 1'b1;
             rxd_s1        <= 1'b1;
             rxd_prev      <= 1'b1;
@@ -380,8 +380,8 @@ module periph_top
     wire timer_auto_rld  = timer_ctrl_r[2];
     wire timer_match     = (timer_cnt_r == timer_cmp_r);
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             timer_cnt_r  <= 32'h0;
             timer_cmp_r  <= 32'h0;
             timer_ctrl_r <= 3'h0;

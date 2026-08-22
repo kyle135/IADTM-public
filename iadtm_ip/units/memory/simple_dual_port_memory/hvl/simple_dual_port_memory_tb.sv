@@ -16,7 +16,7 @@
 //   T5: Write then read combinationally (SYNC_READ=0).
 //   T6: SYNC_READ=0 address change reflected immediately.
 //   T7: Byte-enable write merges only the strobed lanes (i_wstrb < all-ones).
-//   T8: RESET_RDAT=1, i_rstn=0 clears o_rdat to zero synchronously.
+//   T8: RESET_RDAT=1, i_rst_n=0 clears o_rdat to zero synchronously.
 //   T9: MEM_INIT_FILE preloads memory contents at elaboration.
 //-----------------------------------------------------------------------------
 module simple_dual_port_memory_tb;
@@ -27,7 +27,7 @@ module simple_dual_port_memory_tb;
     localparam integer B  = (D + 7) / 8;
 
     reg             clk     = 1'b0;
-    reg             rstn    = 1'b1;
+    reg             rst_n    = 1'b1;
     reg  [AW-1:0]   i_wadr  = {AW{1'b0}};
     reg             i_wena  = 1'b0;
     reg  [B-1:0]    i_wstrb = {B{1'b1}};
@@ -45,7 +45,7 @@ module simple_dual_port_memory_tb;
     wire [D-1:0]    o_rdat_c;
 
     // ---- DUT 3: RESET_RDAT=1 (registered read with sync reset) ----
-    reg             rstn_r    = 1'b1;
+    reg             rst_n_r    = 1'b1;
     reg  [AW-1:0]   i_wadr_r  = {AW{1'b0}};
     reg             i_wena_r  = 1'b0;
     reg  [B-1:0]    i_wstrb_r = {B{1'b1}};
@@ -63,7 +63,7 @@ module simple_dual_port_memory_tb;
         .D(D), .N(N), .REGISTERED(0)
     ) u_dut_comb (
         .i_clk   ( clk      ),
-        .i_rstn  ( 1'b1     ),     // unused (SYNC_READ=0 ignores it)
+        .i_rst_n  ( 1'b1     ),     // unused (SYNC_READ=0 ignores it)
         .i_wadr  ( i_wadr_c ),
         .i_wena  ( i_wena_c ),
         .i_wstrb ( i_wstrb_c),
@@ -77,7 +77,7 @@ module simple_dual_port_memory_tb;
         .D(D), .N(N), .REGISTERED(1)
     ) u_dut (
         .i_clk   ( clk    ),
-        .i_rstn  ( 1'b1   ),       // unused (RESET_RDAT=0 default)
+        .i_rst_n  ( 1'b1   ),       // unused (RESET_RDAT=0 default)
         .i_wadr  ( i_wadr ),
         .i_wena  ( i_wena ),
         .i_wstrb ( i_wstrb),
@@ -91,7 +91,7 @@ module simple_dual_port_memory_tb;
         .D(D), .N(N), .REGISTERED(1), .RESET_RDAT(1)
     ) u_dut_rst (
         .i_clk   ( clk      ),
-        .i_rstn  ( rstn_r   ),
+        .i_rst_n  ( rst_n_r   ),
         .i_wadr  ( i_wadr_r ),
         .i_wena  ( i_wena_r ),
         .i_wstrb ( i_wstrb_r),
@@ -106,7 +106,7 @@ module simple_dual_port_memory_tb;
         .MEM_INIT_FILE("hvl/simple_dual_port_memory_init.hex")
     ) u_dut_init (
         .i_clk   ( clk      ),
-        .i_rstn  ( 1'b1     ),
+        .i_rst_n  ( 1'b1     ),
         .i_wadr  ( {AW{1'b0}}),
         .i_wena  ( 1'b0     ),     // no writes — read-only verification of init
         .i_wstrb ( {B{1'b0}}),
@@ -269,11 +269,11 @@ module simple_dual_port_memory_tb;
         // expect: AA     11     CC     33
         check_eq(7, o_rdat, 32'hAA11_CC33);
 
-        // --- T8: RESET_RDAT=1 — i_rstn=0 clears o_rdat ---
+        // --- T8: RESET_RDAT=1 — i_rst_n=0 clears o_rdat ---
         $display("--- T8: RESET_RDAT clears o_rdat ---");
         // Load a value through the reset-capable DUT
         @(negedge clk);
-        rstn_r    = 1'b1;
+        rst_n_r    = 1'b1;
         i_wadr_r  = 10'h050;
         i_wdat_r  = 32'hCAFE_F00D;
         i_wstrb_r = {B{1'b1}};
@@ -290,10 +290,10 @@ module simple_dual_port_memory_tb;
         check_eq(8, o_rdat_r, 32'hCAFE_F00D);   // pre-reset: loaded value
         // Pulse reset low for one cycle
         @(negedge clk);
-        rstn_r = 1'b0;
+        rst_n_r = 1'b0;
         @(posedge clk);
         @(negedge clk);
-        rstn_r = 1'b1;
+        rst_n_r = 1'b1;
         @(posedge clk);
         check_eq(8, o_rdat_r, 32'h0000_0000);   // post-reset: zero
 

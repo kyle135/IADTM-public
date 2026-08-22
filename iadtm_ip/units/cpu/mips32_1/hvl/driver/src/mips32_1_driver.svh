@@ -62,7 +62,7 @@ class mips32_1_driver extends uvm_driver #(mips32_1_sequence_item);
         mips_intf.d_HREADY = 1'b1;
         mips_intf.hw_irq   = 6'b000000;
 
-        wait(mips_intf.i_rstn === 1'b1);
+        wait(mips_intf.i_rst_n === 1'b1);
         @(posedge mips_intf.i_clk);
 
         fork

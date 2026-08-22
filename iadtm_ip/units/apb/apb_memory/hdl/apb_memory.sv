@@ -168,7 +168,7 @@ module apb_memory
         // Port                         // Direction, Size & Description(s)
         //------------------------------//-------------------------------------
         .i_clk        ( pclk         ), // [I][1] Core Clock
-        .i_rstn       ( presetn      ), // [I][1] Active-Low Reset
+        .i_rst_n       ( presetn      ), // [I][1] Active-Low Reset
         // Write port: byte-merging is already done upstream into pwdata_strb,
         // so present a whole-word write with i_wstrb tied to all-ones.
         .i_wadr       ( paddr        ), // [I][$clog2(N)] Write Address

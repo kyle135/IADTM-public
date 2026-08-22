@@ -11,7 +11,7 @@ module mips32_1_os_smoke_tb;
     localparam logic [31:0] UART_STAT_PADDR = 32'h0000_0044;
 
     logic i_clk = 1'b0;
-    logic i_rstn = 1'b0;
+    logic i_rst_n = 1'b0;
 
     logic         i_HSEL;
     logic         i_HWRITE;
@@ -73,7 +73,7 @@ module mips32_1_os_smoke_tb;
         d_write_phase_ctr = 2'b00;
 
         repeat (10) @(posedge i_clk);
-        i_rstn = 1'b1;
+        i_rst_n = 1'b1;
 
         repeat (30000) @(posedge i_clk);
 
@@ -151,7 +151,7 @@ module mips32_1_os_smoke_tb;
 
     mips32_1 #(.A(A), .D(D), .O(O)) u_dut (
         .i_clk(i_clk),
-        .i_rstn(i_rstn),
+        .i_rst_n(i_rst_n),
         .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL),
         .i_HWRITE(i_HWRITE),

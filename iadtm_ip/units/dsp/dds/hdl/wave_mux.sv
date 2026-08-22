@@ -536,7 +536,7 @@ module wave_mux
 
     // Legacy external `axis_register` (REG_TYPE=2 skid) replaced with in-tree
     // `axis_buffer`. DATA_WIDTH → D, reset polarity inverted (active-HIGH in
-    // dds → active-LOW `axis_rstn` for axis_buffer), and s_axis_t*/m_axis_t*
+    // dds → active-LOW `axis_rst_n` for axis_buffer), and s_axis_t*/m_axis_t*
     // ports remapped to axis_in_*/axis_out_*.
     axis_buffer
     #(  //---------------------------------------//------------------------------------------------
@@ -548,7 +548,7 @@ module wave_mux
         // Global Inputs                         // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
         .axis_clk      ( axis_fc_clk          ), // [I][1] AXI-Stream Clock
-        .axis_rstn     ( ~axis_fc_rst         ), // [I][1] Inverted: dds drives active-HIGH
+        .axis_rst_n     ( ~axis_fc_rst         ), // [I][1] Inverted: dds drives active-HIGH
         //---------------------------------------//------------------------------------------------
         // AXI Stream input                      // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------

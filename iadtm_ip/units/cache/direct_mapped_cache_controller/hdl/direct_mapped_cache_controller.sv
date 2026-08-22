@@ -4,7 +4,7 @@
 
 module direct_mapped_cache_controller (
     input clk,
-    input rstn,
+    input rst_n,
     input cpu_req,
     input [31:0] cpu_addr,
     input cpu_we,
@@ -49,8 +49,8 @@ module direct_mapped_cache_controller (
     reg [TAG_W-1:0] wb_tag;
     reg [BLK_OFF_W-1:0] word_cnt;
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             state <= S_IDLE;
             cpu_rdata_reg <= 0;
             req_addr <= 0;

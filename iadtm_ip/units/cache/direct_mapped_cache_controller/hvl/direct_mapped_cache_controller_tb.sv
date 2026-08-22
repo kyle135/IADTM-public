@@ -5,7 +5,7 @@ module direct_mapped_cache_controller_tb;
     localparam integer DATA_WIDTH = 32;
 
     reg clk = 1'b0;
-    reg rstn = 1'b0;
+    reg rst_n = 1'b0;
     reg cpu_req = 1'b0;
     reg [ADDR_WIDTH-1:0] cpu_addr = 32'h0;
     reg cpu_we = 1'b0;
@@ -38,7 +38,7 @@ module direct_mapped_cache_controller_tb;
 
     direct_mapped_cache_controller dut (
         .clk      (clk),
-        .rstn     (rstn),
+        .rst_n     (rst_n),
         .cpu_req  (cpu_req),
         .cpu_addr (cpu_addr),
         .cpu_we   (cpu_we),
@@ -90,9 +90,9 @@ module direct_mapped_cache_controller_tb;
         mem_model[66] = 32'hcccc_cccc;
         mem_model[67] = 32'hdddd_dddd;
 
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat (3) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         // 1) Read miss fills a line from memory.
         drive_cpu(1'b0, 32'h0000_0000, 32'h0);

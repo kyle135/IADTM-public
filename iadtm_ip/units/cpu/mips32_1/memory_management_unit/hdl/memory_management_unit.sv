@@ -330,7 +330,7 @@ module memory_management_unit
     // Global Signals                    // Descriptions
     //-----------------------------------//----------------------------------------------
     input  wire          i_clk,            // Core clock
-    input  wire          i_rstn,           // Active-low asynchronous reset
+    input  wire          i_rst_n,           // Active-low asynchronous reset
     //-----------------------------------//----------------------------------------------
     // Translation Request               // Descriptions
     //-----------------------------------//----------------------------------------------
@@ -613,8 +613,8 @@ module memory_management_unit
     //
     //   Reset:  all tlb_valid[i] = 0, all fields = 0.
     //   Write:  fields for entry tlb_index are updated from tlb_entry_hi/lo.
-    always_ff @(posedge i_clk or negedge i_rstn) begin
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
             for (int i = 0; i < N; i++) begin
                 tlb_vpn  [i] <= '0;
                 tlb_pid  [i] <= '0;

@@ -70,7 +70,7 @@ class instruction_memory_ahb_driver extends uvm_driver;
         intf.reset_ahb_inputs();
 
         // Wait for reset deassertion
-        @(posedge intf.i_rstn);
+        @(posedge intf.i_rst_n);
         @(posedge intf.i_clk);
 
         forever begin

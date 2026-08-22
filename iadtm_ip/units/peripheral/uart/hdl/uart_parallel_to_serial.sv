@@ -12,7 +12,7 @@ module uart_parallel_to_serial
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire         clk,                // Clock signal
-    input  wire         rstn,               // Active low reset
+    input  wire         rst_n,               // Active low reset
     //--------------------------------------//-------------------------------------------
     // Data to be serialized                // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -36,8 +36,8 @@ module uart_parallel_to_serial
 
     reg [D-1:0] parallel_in_r;
 
-    always@(posedge clk, negedge rstn) begin
-        if (~rstn) begin
+    always@(posedge clk, negedge rst_n) begin
+        if (~rst_n) begin
             serial_out_valid  <= 1'b0;
             serial_out        <= 1'b0;
             parallel_in_ready <= 1'b1;  // FIX: reset HIGH so transmitter can start

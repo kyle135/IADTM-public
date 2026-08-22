@@ -8,7 +8,7 @@
 `default_nettype none
 module huc_6280_gpio (
     input  wire       i_clk,
-    input  wire       i_rstn,
+    input  wire       i_rst_n,
     input  wire       i_cs,
     input  wire       i_write,
     input  wire [7:0] i_wdata,
@@ -23,7 +23,7 @@ module huc_6280_gpio (
     end
 
     always_ff @(posedge i_clk) begin
-        if (!i_rstn)
+        if (!i_rst_n)
             o_gpo <= 8'hFF;
         else if (i_cs && i_write)
             o_gpo <= i_wdata;

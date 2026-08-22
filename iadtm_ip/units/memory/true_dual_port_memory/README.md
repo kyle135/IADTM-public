@@ -84,7 +84,7 @@ flowchart LR
         AAD["i_aadr"] --> PA
         AEN["i_aena"] --> PA
         AWE["i_awena"] --> PA
-        ARST["i_arstn"] -.-> PA
+        ARST["i_arst_n"] -.-> PA
         ACLK["i_aclk"] -.-> PA
         PA --> ARD["o_ardat[D-1:0]"]
     end
@@ -98,7 +98,7 @@ flowchart LR
         BAD["i_badr"] --> PB
         BEN["i_bena"] --> PB
         BWE["i_bwena"] --> PB
-        BRST["i_brstn"] -.-> PB
+        BRST["i_brst_n"] -.-> PB
         BCLK["i_bclk"] -.-> PB
         PB --> BRD["o_brdat[D-1:0]"]
     end
@@ -113,7 +113,7 @@ flowchart LR
   | i_awena           |     |                     |   |          i_bwena  |
   | i_awstrb[B]       |---->'---------------------'<--| i_bwstrb[B]       |
   | i_awdat[D]        |                               |          i_bwdat[D]|
-  | i_arstn           |                               |          i_brstn  |
+  | i_arst_n           |                               |          i_brst_n  |
   '-------------------'                               '-------------------'
 ```
 
@@ -133,7 +133,7 @@ flowchart LR
 |-------------------|-----------|---------|-------------|
 | `D`               | `int`     | 32      | Data bus width in bits. Must be a multiple of 8 when any bit of `i_awstrb` / `i_bwstrb` is ever de-asserted. |
 | `N`               | `int`     | 1024    | Number of words in the RAM |
-| `RESET_RDAT`      | `bit`     | `0`     | `1` = `i_arstn` / `i_brstn` synchronously clear `o_ardat` / `o_brdat`. `0` = no reset-port effect; both `i_arstn` and `i_brstn` ignored |
+| `RESET_RDAT`      | `bit`     | `0`     | `1` = `i_arst_n` / `i_brst_n` synchronously clear `o_ardat` / `o_brdat`. `0` = no reset-port effect; both `i_arst_n` and `i_brst_n` ignored |
 | `MEM_INIT_FILE`   | untyped   | `""`    | Non-empty string ⇒ `$readmemh(MEM_INIT_FILE, mem)` runs at elaboration. Empty ⇒ zero-init in simulation only |
 
 Derived constants:
@@ -154,7 +154,7 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 | Port       | Dir | Width             | Description    |
 |------------|-----|-------------------|----------------|
 | `i_aclk`   | in  | 1                 | Port A clock   |
-| `i_arstn`  | in  | 1                 | Port A active-low synchronous reset of `o_ardat`. Only effective when `RESET_RDAT = 1`; tie high if unused. Memory contents are *not* cleared. |
+| `i_arst_n`  | in  | 1                 | Port A active-low synchronous reset of `o_ardat`. Only effective when `RESET_RDAT = 1`; tie high if unused. Memory contents are *not* cleared. |
 | `i_aadr`   | in  | `[$clog2(N)-1:0]` | Port A address |
 | `i_aena`   | in  | 1                 | Port A chip-enable. Gates both read and write — when low, `o_ardat` holds and no write commits. |
 | `i_awena`  | in  | 1                 | Port A write-enable (effective only when `i_aena = 1`). |
@@ -167,7 +167,7 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 | Port       | Dir | Width             | Description    |
 |------------|-----|-------------------|----------------|
 | `i_bclk`   | in  | 1                 | Port B clock   |
-| `i_brstn`  | in  | 1                 | Port B active-low synchronous reset of `o_brdat`. Only effective when `RESET_RDAT = 1`; tie high if unused. |
+| `i_brst_n`  | in  | 1                 | Port B active-low synchronous reset of `o_brdat`. Only effective when `RESET_RDAT = 1`; tie high if unused. |
 | `i_badr`   | in  | `[$clog2(N)-1:0]` | Port B address |
 | `i_bena`   | in  | 1                 | Port B chip-enable. Gates both read and write. |
 | `i_bwena`  | in  | 1                 | Port B write-enable (effective only when `i_bena = 1`). |
@@ -184,7 +184,7 @@ See [`iadtm_ip/doc/CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md).
 The two ports have identical behaviour; the table below uses Port A
 (read Port B by substituting `b` for `a`).
 
-| `i_arstn` | `i_aena` | `i_awena` | `i_awstrb` | Action (one `i_aclk` posedge) |
+| `i_arst_n` | `i_aena` | `i_awena` | `i_awstrb` | Action (one `i_aclk` posedge) |
 |-----------|----------|-----------|------------|-------------------------------|
 | 0         | x        | x         | x          | If `RESET_RDAT = 1`: `o_ardat ← 0`. Memory untouched. Otherwise: ignored. |
 | 1         | 0        | x         | x          | Idle. `o_ardat` holds. Memory untouched. |
@@ -234,11 +234,11 @@ ports.
 ### 6.4 Reset
 
 With `RESET_RDAT = 0` (default), the unit has no effective reset.
-`i_arstn` and `i_brstn` are ignored; tie them high. Memory contents and
+`i_arst_n` and `i_brst_n` are ignored; tie them high. Memory contents and
 both read registers are uninitialised at power-up, matching vendor BRAM
 behaviour.
 
-With `RESET_RDAT = 1`, asserting `i_arstn = 0` (resp. `i_brstn = 0`)
+With `RESET_RDAT = 1`, asserting `i_arst_n = 0` (resp. `i_brst_n = 0`)
 synchronously clears `o_ardat` (resp. `o_brdat`) on the next rising
 edge of the corresponding clock. Memory contents are **not** reset by
 either signal. Setting `RESET_RDAT = 1` adds a 2-to-1 mux ahead of each
@@ -275,7 +275,7 @@ portability.
 | T5    | READ_FIRST proof on Port A: same-cycle write + read of one address returns the OLD `mem[]` value                                     |
 | T6    | Port A byte-strobe write: `i_awstrb = 4'b0101` merges only bytes 0 and 2                                                             |
 | T7    | Port B byte-strobe write: `i_bwstrb = 4'b1010` merges only bytes 1 and 3 (symmetric)                                                 |
-| T8    | `RESET_RDAT = 1` — pulse `i_arstn = 0` then `i_brstn = 0`; verify both read registers clear to zero while memory contents are intact |
+| T8    | `RESET_RDAT = 1` — pulse `i_arst_n = 0` then `i_brst_n = 0`; verify both read registers clear to zero while memory contents are intact |
 | T9    | `MEM_INIT_FILE` — read addresses 0..3 on Port A and Port B; verify both see `0xAAAAAAAA` / `0xBBBBBBBB` / `0xCCCCCCCC` / `0xDDDDDDDD` |
 
 Test summary on the last run: **33 PASS, 0 FAIL**.
@@ -378,5 +378,5 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-05-08 | GitHub Copilot | README aligned to actual HDL (write-only write port + read-only read port, dual-clock); fixed port names, added `SYNC_READ`. | • Stale dual-R/W prose<br>• Wrong port names<br>• Missing `SYNC_READ` |
 | 2026-05-08 | GitHub Copilot | Testbench extended with `u_dut_comb` (`SYNC_READ=0`) instance and tests T5/T6. | • Coverage gap on `SYNC_READ=0` |
 | 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.2 ORFS-preserve-memories synthesis flow. | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
-| 2026-05-18 | Kyle Gilsdorf  | First feature pass: added `i_wstrb`, `RESET_RDAT` + `i_rrstn`, `MEM_INIT_FILE`. Trimmed Port A/B prose to match the then-dual-clock simple-dual-port HDL. | • [closed] Byte-enable write port<br>• [closed] Initial-contents support<br>• [closed] Reconcile architectural prose vs HDL (partial — see next entry) |
+| 2026-05-18 | Kyle Gilsdorf  | First feature pass: added `i_wstrb`, `RESET_RDAT` + `i_rrst_n`, `MEM_INIT_FILE`. Trimmed Port A/B prose to match the then-dual-clock simple-dual-port HDL. | • [closed] Byte-enable write port<br>• [closed] Initial-contents support<br>• [closed] Reconcile architectural prose vs HDL (partial — see next entry) |
 | 2026-05-18 | Kyle Gilsdorf  | **Upgrade to a real symmetric true dual-port.** Port A and Port B are now independent R/W ports — each with its own clock, sync reset, address, chip-enable, write-enable, byte-strobes, write-data, and read-data. READ_FIRST read-during-write semantics. Dropped `SYNC_READ` (true dual-port is always registered). Updated [`fifo_asynchronous`](../../fifo/fifo_asynchronous/hdl/fifo_asynchronous.sv) to wire its write-side onto Port A and its read-side onto Port B (`o_ardat` left unused, `i_bwena` tied 0); the FIFO TB was updated to drop the now-removed `SYNC_READ` parameter. TB rewritten end-to-end (33 PASS) — every test exercises both ports concurrently, including a direct READ_FIRST proof on Port A and symmetric byte-strobe coverage on both ports. | • [closed] **True symmetric dual-port upgrade** — the module name now matches the behaviour |

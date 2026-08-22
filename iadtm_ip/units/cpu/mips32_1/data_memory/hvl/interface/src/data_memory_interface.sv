@@ -15,7 +15,7 @@ interface data_memory_interface;
     // Clock and Reset
     //-------------------------------------------------------------------------
     logic             i_clk;
-    logic             i_rstn;
+    logic             i_rst_n;
 
     //-------------------------------------------------------------------------
     // CPU Pipeline Interface

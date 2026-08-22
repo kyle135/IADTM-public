@@ -42,7 +42,7 @@ module program_counter_tb
         // Global Signals                          // Direction, Size
         //-----------------------------------------//----------------------------
         .i_clk            ( pc_intf.i_clk              ), // [I][1]
-        .i_rstn           ( pc_intf.i_rstn             ), // [I][1]
+        .i_rst_n           ( pc_intf.i_rst_n             ), // [I][1]
         //-----------------------------------------//----------------------------
         // Control Signals                         //
         //-----------------------------------------//----------------------------
@@ -61,9 +61,9 @@ module program_counter_tb
     //-------------------------------------------------------------------------
     initial forever #5ns i_clk <= ~i_clk;
     initial begin
-        pc_intf.i_rstn = 1'b0;
+        pc_intf.i_rst_n = 1'b0;
         #10ns;
-        pc_intf.i_rstn = 1'b1;
+        pc_intf.i_rst_n = 1'b1;
     end
 
     //-------------------------------------------------------------------------

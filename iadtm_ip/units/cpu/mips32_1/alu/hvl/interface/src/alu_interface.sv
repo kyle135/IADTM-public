@@ -26,7 +26,7 @@ interface  alu_interface
     //-----------------------------------------------------------------------------------
     // Local Variables
     //-----------------------------------------------------------------------------------
-    logic         i_rstn;                 // Active-Low Reset
+    logic         i_rst_n;                 // Active-Low Reset
     // instruction Decode Inputs        //-----------------------------------------------
     logic [D-1:0] rd_instruction;       // The instruction being decoded
     logic         rd_instruction_valid;  // Indicates that the instruction is valid

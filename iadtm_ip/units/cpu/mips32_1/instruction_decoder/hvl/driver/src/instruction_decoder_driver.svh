@@ -35,7 +35,7 @@ class instruction_decoder_driver extends uvm_driver #(instruction_decoder_sequen
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(id_intf.i_rstn === 1'b1);
+        wait(id_intf.i_rst_n === 1'b1);
         @(posedge id_intf.i_clk);
         drive();
     endtask : run_phase

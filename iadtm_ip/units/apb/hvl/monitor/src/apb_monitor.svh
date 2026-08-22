@@ -40,7 +40,7 @@ class  apb_monitor extends uvm_monitor;
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(apb_intf.rstn === 1'b1);
+        wait(apb_intf.rst_n === 1'b1);
         @(posedge apb_intf.clk);
         fork
             monitor_inputs();

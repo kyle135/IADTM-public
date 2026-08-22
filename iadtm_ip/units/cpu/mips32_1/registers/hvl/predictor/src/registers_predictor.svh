@@ -103,10 +103,10 @@ class registers_predictor extends uvm_subscriber #(registers_sequence_item);
 
             //-------------------------------------------------------------
             // 2. Pipeline Register Outputs
-            //    RTL: if (~i_rstn || rd_flush) clear
+            //    RTL: if (~i_rst_n || rd_flush) clear
             //         else if (~rd_stall) latch
             //         else hold
-            //    (predictor runs after reset, so i_rstn is always 1)
+            //    (predictor runs after reset, so i_rst_n is always 1)
             //-------------------------------------------------------------
             if (t.rd_flush) begin
                 pipe_instruction      = {D{1'b0}};

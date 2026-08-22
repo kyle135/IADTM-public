@@ -23,7 +23,7 @@ module z80
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
-    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_rst_n,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // External control inputs                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -288,7 +288,7 @@ module z80
 
     z80_register_file u_register_file (
         .i_clk       ( i_clk          ),
-        .i_rstn      ( i_rstn         ),
+        .i_rst_n      ( i_rst_n         ),
         .i_read_sel_a( r_src_sel_q    ),
         .i_read_sel_b( r_dst_sel_q    ),
         .o_read_a    ( w_src_val      ),
@@ -543,8 +543,8 @@ module z80
 
     end
 
-    always_ff @(posedge i_clk, negedge i_rstn) begin : Z80_TOP_LEVEL
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : Z80_TOP_LEVEL
+        if (!i_rst_n) begin
             r_state_q <= S_FETCH;
             r_pc_q <= '0;
             r_ir_q <= '0;

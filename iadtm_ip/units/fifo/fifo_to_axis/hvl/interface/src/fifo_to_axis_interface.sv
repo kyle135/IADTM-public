@@ -5,7 +5,7 @@
 // Engineer:    Kyle D. Gilsdorf (Kyle.Gilsdorf@asu.edu)
 // Description: Shared interface for the fifo_to_axis DUT. Carries write-domain
 //              FIFO signals and the AXI-Stream output signals. The FIFO read
-//              domain and AXI-Stream share the same clock (clk/rstn).
+//              domain and AXI-Stream share the same clock (clk/rst_n).
 //-----------------------------------------------------------------------------
 interface fifo_to_axis_interface;
 
@@ -15,7 +15,7 @@ interface fifo_to_axis_interface;
     // Write Domain (FIFO ingress)
     //-------------------------------------------------------------------------
     logic             wclk;
-    logic             wrstn;
+    logic             wrst_n;
     logic             wena;
     logic [AXD-1:0]   wdat;
     logic             full;
@@ -24,7 +24,7 @@ interface fifo_to_axis_interface;
     // Read / AXI-Stream Domain
     //-------------------------------------------------------------------------
     logic             clk;
-    logic             rstn;
+    logic             rst_n;
     logic             axis_tready;
     logic             axis_tvalid;
     logic [AXD-1:0]   axis_tdata;

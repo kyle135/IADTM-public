@@ -34,7 +34,7 @@ module hdmi_tb;
     //-------------------------------------------------------------------------
     bit clk_pixel = 1'b0;
     bit clk_5x    = 1'b0;
-    bit rstn      = 1'b0;
+    bit rst_n      = 1'b0;
 
     always #20 clk_pixel = ~clk_pixel;
     always #4  clk_5x    = ~clk_5x;
@@ -55,7 +55,7 @@ module hdmi_tb;
     ) u_hdmi (
         .clk_pixel  (clk_pixel),
         .clk_5x     (clk_5x),
-        .rstn       (rstn),
+        .rst_n       (rst_n),
         .red_i      (red_i),
         .green_i    (green_i),
         .blue_i     (blue_i),
@@ -69,9 +69,9 @@ module hdmi_tb;
     // Reset and UVM entry
     //-------------------------------------------------------------------------
     initial begin : RESET_AND_RUN
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat (4) @(posedge clk_pixel);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         run_test();
     end : RESET_AND_RUN
 

@@ -42,7 +42,7 @@ module sd_sdio_core
     // Clock / reset                            // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_clk,               // Peripheral/system clock
-    input  wire            i_rstn,              // Active-low asynchronous reset
+    input  wire            i_rst_n,              // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Static configuration                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -231,8 +231,8 @@ module sd_sdio_core
     //-----------------------------------------------------------------------------------
     // SD clock divider
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin : CLKGEN
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : CLKGEN
+        if (!i_rst_n) begin
             r_clk_cnt <= 16'd0;
             r_sd_clk  <= 1'b0;
         end
@@ -255,8 +255,8 @@ module sd_sdio_core
     //-----------------------------------------------------------------------------------
     // Main transaction FSM
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin : FSM
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : FSM
+        if (!i_rst_n) begin
             r_state       <= ST_IDLE;
             r_done        <= 1'b0;
             r_cmd_crc_err <= 1'b0;

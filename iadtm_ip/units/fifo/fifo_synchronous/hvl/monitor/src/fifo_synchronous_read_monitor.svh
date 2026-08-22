@@ -46,7 +46,7 @@ class fifo_synchronous_read_monitor extends uvm_monitor;
         bit read_pending;
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
+        @(posedge intf.rst_n);
 
         read_pending = 1'b0;
 
@@ -64,7 +64,7 @@ class fifo_synchronous_read_monitor extends uvm_monitor;
             end
 
             // Check for a new valid read request this cycle
-            read_pending = intf.rstn && intf.rena && !intf.empty;
+            read_pending = intf.rst_n && intf.rena && !intf.empty;
         end
     endtask : monitor
 

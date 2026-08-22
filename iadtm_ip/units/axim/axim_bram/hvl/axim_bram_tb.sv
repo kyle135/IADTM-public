@@ -44,7 +44,7 @@ module axim_bram_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     reg          clk  = 1'b0;
-    reg          rstn = 1'b0;
+    reg          rst_n = 1'b0;
 
     // AW channel
     reg          s_axi_awvalid = 1'b0;
@@ -116,7 +116,7 @@ module axim_bram_tb;
         .DEPTH ( DEPTH ))
     u_dut
     (   .i_clk             ( clk           ),
-        .i_rstn            ( rstn          ),
+        .i_rst_n            ( rst_n          ),
         .i_s_axi_awvalid   ( s_axi_awvalid ),
         .o_s_axi_awready   ( s_axi_awready ),
         .i_s_axi_awaddr    ( s_axi_awaddr  ),
@@ -208,9 +208,9 @@ module axim_bram_tb;
         // T1: Reset
         // ------------------------------------------------------------------
         $display("--- T1: Reset ---");
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat(5) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         @(posedge clk);
         $display("[INFO] Out of reset @%0t", $realtime);
 

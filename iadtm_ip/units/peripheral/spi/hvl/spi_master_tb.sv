@@ -29,7 +29,7 @@ module spi_master_tb;
 
     // DUT controller-side signals
     logic          clk = 1'b0;
-    logic          rstn;
+    logic          rst_n;
     logic          spi_start;
     logic          spi_done;
     logic [SD-1:0] spi_dato, spi_dati;
@@ -60,7 +60,7 @@ module spi_master_tb;
     ) dut (
         .o_spi_cs   (spi_cs),   .o_spi_sclk (spi_sclk), .o_spi_mosi (spi_mosi),
         .i_spi_miso (spi_miso), .o_spi_dir  (spi_dir),
-        .i_clk      (clk),      .i_rstn     (rstn),     .i_spi_start(spi_start),
+        .i_clk      (clk),      .i_rst_n     (rst_n),     .i_spi_start(spi_start),
         .o_spi_done (spi_done), .i_spi_dato (spi_dato), .o_spi_dati (spi_dati),
         .i_spi_cmd  (spi_cmd),  .i_spi_adr  (spi_adr),  .i_spi_cs_sel(spi_cs_sel),
         .i_spi_adr_en(spi_adr_en), .i_spi_dat_en(spi_dat_en)
@@ -117,7 +117,7 @@ module spi_master_tb;
     // Test sequence
     //-----------------------------------------------------------------------------------
     initial begin
-        rstn = 1'b0; spi_start = 1'b0; spi_dato = '0; spi_cmd = '0; spi_adr = '0;
+        rst_n = 1'b0; spi_start = 1'b0; spi_dato = '0; spi_cmd = '0; spi_adr = '0;
         spi_adr_en = 1'b0; spi_dat_en = 1'b0; rd_pattern = 8'hA5;
         mosi_cap = '0; mosi_bits = 0;
         repeat (4) @(negedge clk);
@@ -125,7 +125,7 @@ module spi_master_tb;
         // T1 - reset / idle
         check("T1 idle: o_spi_done high after reset", spi_done === 1'b1);
         check("T1 idle: o_spi_cs deasserted (high)",  spi_cs   === 1'b1);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat (2) @(negedge clk);
 
         // T2 - full write: command + address + data

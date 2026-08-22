@@ -14,7 +14,7 @@ interface synchronous_fifo_interface;
     // Clock and Reset
     //-------------------------------------------------------------------------
     logic             clk;
-    logic             rstn;
+    logic             rst_n;
 
     //-------------------------------------------------------------------------
     // FIFO Write Interface

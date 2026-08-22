@@ -37,7 +37,7 @@ class program_counter_driver extends uvm_driver #(program_counter_sequence_item)
     endfunction : build_phase
 
     task run_phase(uvm_phase phase);
-        wait(pc_intf.i_rstn === 1'b1);
+        wait(pc_intf.i_rst_n === 1'b1);
         @(posedge pc_intf.i_clk);
         drive();
     endtask : run_phase

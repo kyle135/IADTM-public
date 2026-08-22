@@ -12,13 +12,13 @@ module fifo_asynchronous_tb;
     //-----------------------------------------------------------------------------------
     // FIFO read interface                      //---------------------------------------
     bit          rclk;                          // FIFO read clock
-    bit          rrstn;                         // FIFO read reset (active-low)
+    bit          rrst_n;                         // FIFO read reset (active-low)
     bit          rena;                          // FIFO read enable
     wire [D-1:0] rdata;                         // FIFO read data
     wire         empty;                         // FIFO is empty
     // FIFO write interface                     //---------------------------------------
     bit          wclk;                          // FIFO write clock
-    bit          wrstn;                         // FIFO write reset (active-low)
+    bit          wrst_n;                         // FIFO write reset (active-low)
     bit          wena;                          // FIFO write enable
     wire         full;                          // FIFO is full
     // Test bench                               //---------------------------------------
@@ -40,7 +40,7 @@ module fifo_asynchronous_tb;
         //
         //----------------------------------//-------------------------------------------
         .wclk       ( wclk               ), // [I][1] Write clock
-        .wrstn      ( wrstn              ), // [I][1] Write reset (Active-Low)
+        .wrst_n      ( wrst_n              ), // [I][1] Write reset (Active-Low)
         .wena       ( wena               ), // [I][1] Write enable
         .wdat       ( wdata_drv          ), // [I][N] Write data
         .full       ( full               ), // [O][1] FIFO is full
@@ -48,7 +48,7 @@ module fifo_asynchronous_tb;
         // Read Interface                   // Direction, Size and Descriptions
         //----------------------------------//-------------------------------------------
         .rclk       ( rclk               ), // [I][1] Read clock
-        .rrstn      ( rrstn              ), // [I][1] Read reset (Active-Low)
+        .rrst_n      ( rrst_n              ), // [I][1] Read reset (Active-Low)
         .rena       ( rena               ), // [I][1] Read enable
         .rdat       ( rdata              ), // [O][N] Read data
         .empty      ( empty              ));// [O][1] FIFO is emtpy
@@ -66,15 +66,15 @@ module fifo_asynchronous_tb;
         $dumpon;
         // Initialize Signals
         wclk        = 1'b0; 
-        wrstn       = 1'b0;
+        wrst_n       = 1'b0;
         wena        = 1'b0;
         wdata_drv   = {32{1'b0}}; // QuestaSim: repetition multiplier must be constant
         // Bring write interface out of reset
         repeat(10) @(posedge wclk);
-        wrstn       <= 1'b1;
+        wrst_n       <= 1'b1;
         @(posedge wclk);
         // Wait for read interface get come out of reset
-        while (rrstn !== 1'b1) @(posedge rclk);
+        while (rrst_n !== 1'b1) @(posedge rclk);
         @(posedge wclk);
         // Start writing
         for (int i = 0; i < T; i++) begin
@@ -91,14 +91,14 @@ module fifo_asynchronous_tb;
     initial begin
         // Initialize Signals
         rclk = 1'b0; 
-        rrstn = 1'b0;
+        rrst_n = 1'b0;
         rena = 1'b0;
         // Bring write interface out of reset
         repeat(20) @(posedge rclk);
-        rrstn = 1'b1;
+        rrst_n = 1'b1;
         @(posedge rclk);
         // Wait for read interface get come out of reset
-        while (wrstn !== 1'b1) @(posedge wclk);
+        while (wrst_n !== 1'b1) @(posedge wclk);
         @(posedge rclk);
         // Start reading
         for (int i = 0; i < T; i++) begin

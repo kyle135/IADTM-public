@@ -25,7 +25,7 @@
 //     - i_{a,b}wstrb     : per-byte write strobes ((D+7)/8 bits wide).
 //     - REGISTERED       : 1 = registered (1-cycle) read output (default; maps to vendor BRAM
 //                          output register); 0 = combinational read output (behavioural model only).
-//     - RESET_RDAT       : 1 = i_{a,b}rstn synchronously clears o_{a,b}rdat to 0
+//     - RESET_RDAT       : 1 = i_{a,b}rst_n synchronously clears o_{a,b}rdat to 0
 //                          (only effective when REGISTERED=1);
 //                          0 = no reset port effect (BRAM-style read port).
 //     - MEM_INIT_FILE    : non-empty string => `$readmemh` loads memory contents
@@ -39,13 +39,13 @@ module true_dual_port_memory
     parameter int       N             = 1024,  // Number of elements in the RAM
     parameter int       A             = 10,    // Address width; 10 matches the default N=1024
     parameter bit       REGISTERED    = 1,     // 1: registered (1-cycle) read; 0: combinational read
-    parameter bit       RESET_RDAT    = 0,     // 1: i_{a,b}rstn synchronously clears o_{a,b}rdat (REGISTERED=1 only)
+    parameter bit       RESET_RDAT    = 0,     // 1: i_{a,b}rst_n synchronously clears o_{a,b}rdat (REGISTERED=1 only)
     parameter           MEM_INIT_FILE = ""     // non-empty => $readmemh path; empty => zero-init in sim only
 )  (//----------------------------------//--------------------------------------------------
     // Port A                           // Descriptions
     //----------------------------------//--------------------------------------------------
     input  wire                     i_aclk,     // Port A clock
-    input  wire                     i_arstn,    // Port A active-low synchronous reset (read register; only effective when REGISTERED=1 && RESET_RDAT=1)
+    input  wire                     i_arst_n,    // Port A active-low synchronous reset (read register; only effective when REGISTERED=1 && RESET_RDAT=1)
     input  wire [A-1:0]             i_aadr,     // Port A address
     input  wire                     i_aena,     // Port A clock enable (gates both read and write)
     input  wire                     i_awena,    // Port A write enable (when i_aena=1)
@@ -56,7 +56,7 @@ module true_dual_port_memory
     // Port B                           // Descriptions
     //----------------------------------//--------------------------------------------------
     input  wire                     i_bclk,     // Port B clock
-    input  wire                     i_brstn,    // Port B active-low synchronous reset (read register; only effective when REGISTERED=1 && RESET_RDAT=1)
+    input  wire                     i_brst_n,    // Port B active-low synchronous reset (read register; only effective when REGISTERED=1 && RESET_RDAT=1)
     input  wire [A-1:0]             i_badr,     // Port B address
     input  wire                     i_bena,     // Port B clock enable (gates both read and write)
     input  wire                     i_bwena,    // Port B write enable (when i_bena=1)
@@ -140,7 +140,7 @@ module true_dual_port_memory
     ram_inst
     (   .CLKA         ( i_aclk                    ),
         .ENA          ( i_aena                    ),
-        .SSRA         ( RESET_RDAT && !i_arstn    ),
+        .SSRA         ( RESET_RDAT && !i_arst_n    ),
         .WEA          ( i_awena && i_awstrb[0]    ),
         .ADDRA        ( {{(11-A){1'b0}}, i_aadr}  ),
         .DIA          ( i_awdat[7:0]              ),
@@ -149,7 +149,7 @@ module true_dual_port_memory
         .DOPA         ( w_xilinx_aparity          ),
         .CLKB         ( i_bclk                    ),
         .ENB          ( i_bena                    ),
-        .SSRB         ( RESET_RDAT && !i_brstn    ),
+        .SSRB         ( RESET_RDAT && !i_brst_n    ),
         .WEB          ( i_bwena && i_bwstrb[0]    ),
         .ADDRB        ( {{(11-A){1'b0}}, i_badr}  ),
         .DIB          ( i_bwdat[7:0]              ),
@@ -193,7 +193,7 @@ module true_dual_port_memory
         if (REGISTERED) begin : gen_registered_read
             // Port A — registered READ_FIRST
             always @(posedge i_aclk) begin
-                if (RESET_RDAT && !i_arstn)
+                if (RESET_RDAT && !i_arst_n)
                     o_ardat <= {D{1'b0}};
                 else if (i_aena) begin
                     o_ardat <= mem[i_aadr];
@@ -207,7 +207,7 @@ module true_dual_port_memory
             end
             // Port B — registered READ_FIRST
             always @(posedge i_bclk) begin
-                if (RESET_RDAT && !i_brstn)
+                if (RESET_RDAT && !i_brst_n)
                     o_brdat <= {D{1'b0}};
                 else if (i_bena) begin
                     o_brdat <= mem[i_badr];

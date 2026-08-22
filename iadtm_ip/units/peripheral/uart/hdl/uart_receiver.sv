@@ -10,7 +10,7 @@ module uart_receiver
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire       clk,                  // Clock Signal
-    input  wire       rstn,                 // Reset (Active-Low)
+    input  wire       rst_n,                 // Reset (Active-Low)
     //--------------------------------------//-------------------------------------------
     // Configuration and Status Signals     // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -152,8 +152,8 @@ module uart_receiver
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always@(posedge rx_clk, negedge rstn)
-        if (~rstn) begin
+    always@(posedge rx_clk, negedge rst_n)
+        if (~rst_n) begin
             rx_clk_r <= 1'b0;
             data_count_r <= 1'b0;
             stop_count_r <= 1'b0;
@@ -196,7 +196,7 @@ module uart_receiver
         // Global Signals                          // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------
         .clk                ( clk               ), // [I][1] Clock signal
-        .rstn               ( rstn              ), // [I][1] Active low reset
+        .rst_n               ( rst_n              ), // [I][1] Active low reset
         //-----------------------------------------//------------------------------------
         // Data to be serialized                   // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------

@@ -43,7 +43,7 @@ module i2c_slave
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire         i_clk,                  // System clock
-    input  wire         i_rstn,                 // Active-low asynchronous reset
+    input  wire         i_rst_n,                 // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Runtime configuration
     //------------------------------------------//---------------------------------------
@@ -112,8 +112,8 @@ module i2c_slave
     //-----------------------------------------------------------------------------------
     // FSM
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : SLAVE_FSM
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : SLAVE_FSM
+        if (!i_rst_n) begin
             r_state      <= S_IDLE;
             r_bit_cnt    <= 3'd0;
             r_addr_byte  <= 8'd0;

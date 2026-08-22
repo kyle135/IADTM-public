@@ -7,7 +7,7 @@ module ahb_decoder_tb;
     localparam int D = 32;
 
     logic clk = 1'b0;
-    logic rstn = 1'b0;
+    logic rst_n = 1'b0;
 
     logic         m_HSEL = 1'b0;
     logic         m_HWRITE = 1'b0;
@@ -56,7 +56,7 @@ module ahb_decoder_tb;
         .D (D)
     ) u_dut (
         .clk       (clk),
-        .rstn      (rstn),
+        .rst_n      (rst_n),
         .m_HSEL    (m_HSEL),
         .m_HWRITE  (m_HWRITE),
         .m_HTRANS  (m_HTRANS),
@@ -111,7 +111,7 @@ module ahb_decoder_tb;
 
     initial begin
         repeat (2) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         @(negedge clk);
 
         drive_address(32'h1FC0_0040);

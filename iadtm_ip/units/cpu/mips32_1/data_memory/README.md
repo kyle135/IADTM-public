@@ -35,7 +35,7 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 | Port | Direction | Width | Description |
 |------|-----------|-------|-------------|
 | `clk` | Input | 1 | Core clock |
-| `rstn` | Input | 1 | Asynchronous reset, active-low |
+| `rst_n` | Input | 1 | Asynchronous reset, active-low |
 | `memory_op_code` | Input | 6 | Instruction opcode (from `mips32_1_hdl_pkg`) |
 | `memory_address` | Input | A | Effective address (base + offset from alu) |
 | `memory_write_data` | Input | D | Store data from register file (GPR[rt]) |

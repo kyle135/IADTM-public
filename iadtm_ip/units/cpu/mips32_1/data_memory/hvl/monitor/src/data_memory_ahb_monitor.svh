@@ -45,7 +45,7 @@ class data_memory_ahb_monitor extends uvm_monitor;
         data_memory_ahb_sequence_item item;
 
         // Wait for reset deassertion
-        @(posedge intf.i_rstn);
+        @(posedge intf.i_rst_n);
 
         forever begin
             @(posedge intf.i_clk);

@@ -49,7 +49,7 @@ module spi_master
     // Controller Interface             // Description(s)
     //----------------------------------//---------------------------------------------
     input  wire           i_clk,         // System clock
-    input  wire           i_rstn,        // Async reset, active-low
+    input  wire           i_rst_n,        // Async reset, active-low
     input  wire           i_spi_start,   // Pulse high 1 cycle to begin transaction
     output logic          o_spi_done,    // High=idle/ready; low=transaction in progress
     input  wire [SD-1:0]  i_spi_dato,    // Write data to SPI slave
@@ -190,8 +190,8 @@ module spi_master
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : SEQ_LOGIC
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : SEQ_LOGIC
+        if (!i_rst_n) begin
             r_sclk_int <= 1'b0;
             o_spi_dati <= '0;
             r_state    <= S_IDLE;

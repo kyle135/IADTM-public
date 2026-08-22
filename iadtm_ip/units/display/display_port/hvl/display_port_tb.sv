@@ -17,7 +17,7 @@ module display_port_tb;
     parameter int V_ACTIVE      = 1080;
 
     logic clk  = 1'b0;
-    logic rstn = 1'b0;
+    logic rst_n = 1'b0;
     logic [23:0] pixel_data = '0;
     logic hsync = 1'b0;
     logic vsync = 1'b0;
@@ -34,7 +34,7 @@ module display_port_tb;
         .V_ACTIVE     (V_ACTIVE)
     ) u_display_port (
         .clk         (clk),
-        .rstn        (rstn),
+        .rst_n        (rst_n),
         .pixel_data  (pixel_data),
         .hsync       (hsync),
         .vsync       (vsync),
@@ -56,9 +56,9 @@ module display_port_tb;
 
     initial begin
         integer i;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat (4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         repeat (10) @(posedge clk);
         de = 1'b1;

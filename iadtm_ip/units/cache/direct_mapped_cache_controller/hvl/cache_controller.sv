@@ -7,7 +7,7 @@ module cache_controller
     // Global Signals
     //-------------------------------------------------------------------------
     input  wire                         clk,
-    input  wire                         rstn,
+    input  wire                         rst_n,
     //-------------------------------------------------------------------------
     // L1 Cache Interface
     //-------------------------------------------------------------------------
@@ -30,8 +30,8 @@ module cache_controller
 
     generate
         if  (FLOP_OUTPUTS) begin
-            always @(posedge clk, negedge rstn) begin
-                if (~rstn) begin
+            always @(posedge clk, negedge rst_n) begin
+                if (~rst_n) begin
                     for (i = 0; i < CACHE_LINE_SIZE_IN_BITS/CPU_WIDTH_IN_BITS; i = i + 1) begin
                         l1_cache_line[i] <= {CPU_WIDTH_IN_BITS{1'b0}};
                     end
@@ -57,7 +57,7 @@ module cache_controller
             u_CacheBuffer
             (   // Global Signals
                 .clk        ( ), //
-                .rstn       ( ), //
+                .rst_n       ( ), //
                 //
                 .rddata
                 .rden

@@ -22,7 +22,7 @@ module uart_transmitter_tb;
     localparam int OVERSAMPLE = 16;   // ticks per bit in mode 0
 
     logic         clk = 1'b0;
-    logic         rstn;
+    logic         rst_n;
     logic         oversampling_mode;
     logic [15:0]  baud_rate;
     logic         stop_count;
@@ -47,7 +47,7 @@ module uart_transmitter_tb;
     // DUT
     //-----------------------------------------------------------------------------------
     uart_transmitter #(.D(D)) dut (
-        .clk(clk), .rstn(rstn),
+        .clk(clk), .rst_n(rst_n),
         .oversampling_mode(oversampling_mode), .baud_rate(baud_rate),
         .stop_count(stop_count), .data_count(data_count),
         .transmit(transmit), .parallel_in(parallel_in),
@@ -91,7 +91,7 @@ module uart_transmitter_tb;
     int           i;
 
     initial begin
-        rstn = 1'b0; transmit = 1'b0; parallel_in = '0; parallel_in_valid = 1'b0;
+        rst_n = 1'b0; transmit = 1'b0; parallel_in = '0; parallel_in_valid = 1'b0;
         oversampling_mode = 1'b0;          // 16x
         baud_rate = 16'd1; stop_count = 1'b0; data_count = 2'd3;  // 8 data, 1 stop
         repeat (6) @(negedge clk);
@@ -99,7 +99,7 @@ module uart_transmitter_tb;
         // T1 - idle line + not busy
         check("T1 idle: TxD marks high", TxD === 1'b1);
         check("T1 idle: o_busy low",     o_busy === 1'b0);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat (4) @(negedge clk);
 
         // T2 - transmit 0x5A

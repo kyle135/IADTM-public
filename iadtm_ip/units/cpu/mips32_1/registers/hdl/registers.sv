@@ -22,7 +22,7 @@ module registers
     // Global Signals                        // Description(s) 
     //---------------------------------------//------------------------------------------
     input  wire         i_clk,                 // Core Clock
-    input  wire         i_rstn,                // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire         i_rst_n,                // Asynchronous Reset, Synchronous Set (Active-Low)
     //---------------------------------------//--------------------------------------
     // Pipeline Control                      // Direction, Size & Description(s)
     //---------------------------------------//----------------------------------------
@@ -95,7 +95,7 @@ module registers
     // Synchronous Logic
     //-----------------------------------------------------------------------------------    
     always@(posedge i_clk)
-        if (~i_rstn || rd_flush) begin
+        if (~i_rst_n || rd_flush) begin
             rd_instruction <= {D{1'b0}};
             rd_instruction_valid <= 1'b0;
             rd_a_adr <= {O{1'b0}};
@@ -122,8 +122,8 @@ module registers
             rd_branch <= id_branch;
         end
 
-    always@(posedge i_clk, negedge i_rstn) begin : READ_BLOCK
-        if (~i_rstn) begin
+    always@(posedge i_clk, negedge i_rst_n) begin : READ_BLOCK
+        if (~i_rst_n) begin
             rd_a_dat <= {D{1'b0}};
             rd_b_dat <= {D{1'b0}};
             rd_c_dat <= {D{1'b0}};
@@ -148,8 +148,8 @@ module registers
         end
     end : READ_BLOCK
    
-    always@(posedge i_clk, negedge i_rstn) begin : WRITE_BLOCK
-        if (~i_rstn) begin
+    always@(posedge i_clk, negedge i_rst_n) begin : WRITE_BLOCK
+        if (~i_rst_n) begin
             for (int i = 0; i < R; i = i + 1)
                 gpr[i] <= {D{1'b0}};
             h <= {D{1'b0}};

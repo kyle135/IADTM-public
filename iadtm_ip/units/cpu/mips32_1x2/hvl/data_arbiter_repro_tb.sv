@@ -8,7 +8,7 @@ module data_arbiter_repro_tb;
     localparam int D = 32;
 
     bit clk = 1'b0;
-    bit rstn = 1'b0;
+    bit rst_n = 1'b0;
     bit [1:0] memory_read = 2'b00;
 
     wire [1:0] m_HSEL;
@@ -48,7 +48,7 @@ module data_arbiter_repro_tb;
                 .D (D)
             ) u_data_memory (
                 .i_clk               (clk),
-                .i_rstn              (rstn),
+                .i_rst_n              (rst_n),
                 .ll_invalidate       (s_HSEL && s_HWRITE && s_HTRANS[1]),
                 .memory_op_code      (LW_OP),
                 .memory_address      (32'h1000_0000 + core * 4),
@@ -79,7 +79,7 @@ module data_arbiter_repro_tb;
         .D (D)
     ) u_arbiter (
         .i_clk      (clk),
-        .i_rstn     (rstn),
+        .i_rst_n     (rst_n),
         .i_m_HSEL   (m_HSEL),
         .i_m_HWRITE (m_HWRITE),
         .i_m_HTRANS (m_HTRANS),
@@ -101,7 +101,7 @@ module data_arbiter_repro_tb;
     );
 
     always @(posedge clk) begin
-        if (rstn) begin
+        if (rst_n) begin
             if (|(m_HSEL & {m_HTRANS[3], m_HTRANS[1]}))
                 master_request_count++;
             if (s_HSEL && s_HTRANS[1]) begin
@@ -114,7 +114,7 @@ module data_arbiter_repro_tb;
 
     initial begin
         repeat (4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         @(posedge clk);
         memory_read = 2'b11;
         wait (slave_transfer_count == 2);

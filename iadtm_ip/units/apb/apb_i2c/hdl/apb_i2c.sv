@@ -362,7 +362,7 @@ module apb_i2c
         .STRETCH_TO   ( STRETCH_TO   ))
     u_i2c_master
     (   .i_clk          ( i_pclk         ),
-        .i_rstn         ( i_presetn      ),
+        .i_rst_n         ( i_presetn      ),
         .i_i2c_start    ( w_i2c_start    ),
         .i_i2c_recover  ( w_i2c_recover  ),
         .o_i2c_done     ( w_i2c_done     ),

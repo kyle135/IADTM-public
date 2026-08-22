@@ -29,7 +29,7 @@ module huc6280
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [OSC] 21.47727 MHz master clock input
     output logic         o_clk_n,               // [SX] Inverted system-clock out (unconn.)
-    input  wire          i_rstn,                // [/RST] Active-low synchronous reset
+    input  wire          i_rst_n,                // [/RST] Active-low synchronous reset
     //------------------------------------------//---------------------------------------
     // Chip selects                             // Descriptions
     //------------------------------------------//---------------------------------------
@@ -123,7 +123,7 @@ module huc6280
     //-----------------------------------------------------------------------------------
     huc_6280_mmu u_mmu (
         .i_clk              ( i_clk                  ),
-        .i_rstn             ( i_rstn                 ),
+        .i_rst_n             ( i_rst_n                 ),
         .i_logical_addr     ( w_cpu_adr              ),
         .i_mpr_write        ( w_mpr_write            ),
         .i_mpr_mask         ( w_mpr_mask             ),
@@ -137,7 +137,7 @@ module huc6280
 
     huc_6280_core u_baseline_core (
         .i_clk              ( i_clk                  ),
-        .i_rstn             ( i_rstn                 ),
+        .i_rst_n             ( i_rst_n                 ),
         .i_rdy              ( i_rdy                  ),
         .i_data             ( w_cpu_rdata            ),
         .i_irq1_n           ( i_irq1_n               ),
@@ -160,7 +160,7 @@ module huc6280
         .PRESCALE_CYCLES    ( TIMER_PRESCALE_CYCLES  )
     ) u_timer (
         .i_clk              ( i_clk                  ),
-        .i_rstn             ( i_rstn                 ),
+        .i_rst_n             ( i_rst_n                 ),
         .i_cs               ( w_timer_cs             ),
         .i_write            ( w_cpu_write            ),
         .i_addr             ( w_physical_adr[0]      ),
@@ -178,7 +178,7 @@ module huc6280
 `else
     huc_6280_psg u_psg (
         .i_clk              ( i_clk                  ),
-        .i_rstn             ( i_rstn                 ),
+        .i_rst_n             ( i_rst_n                 ),
         .i_cs               ( w_psg_cs               ),
         .i_write            ( w_cpu_write            ),
         .i_addr             ( w_physical_adr[3:0]    ),
@@ -192,7 +192,7 @@ module huc6280
 
     huc_6280_gpio u_gpio (
         .i_clk              ( i_clk                  ),
-        .i_rstn             ( i_rstn                 ),
+        .i_rst_n             ( i_rst_n                 ),
         .i_cs               ( w_gpio_cs              ),
         .i_write            ( w_cpu_write            ),
         .i_wdata            ( w_cpu_wdata            ),

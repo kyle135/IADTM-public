@@ -263,7 +263,7 @@ module apb_spi
         // Global Signals                   // Size & Descriptions
         //----------------------------------//-------------------------------------------        
         .i_clk          ( i_pclk         ), // [  1] APB clock
-        .i_rstn         ( i_presetn      ), // [  1] APB active-low asynchronous reset
+        .i_rst_n         ( i_presetn      ), // [  1] APB active-low asynchronous reset
         //----------------------------------//-------------------------------------------
         // SPI Signals                      // Size & Descriptions
         //----------------------------------//-------------------------------------------

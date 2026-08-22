@@ -71,7 +71,7 @@ module memory_simple
     // Port                                       // Desscription(s)
     //--------------------------------------------//-----------------------------
     input  wire              clk,                 // Core Clock
-    input  wire              rstn,                // Active-Low Reset
+    input  wire              rst_n,                // Active-Low Reset
     input  wire              wren,                // Write Enable
     input  wire              rden,                // Read Enable
     input  wire [AWIDTH-1:0] addr,                // Address
@@ -93,12 +93,12 @@ module memory_simple
         //---------------------------------------------------------------------
         if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS == 1'b1) begin : SYNCHRONOUS_RESET
             always @(posedge clk)
-                if (~rstn) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                if (~rst_n) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
                 else if (wren) memory[addr] <= wdata;
         end : SYNCHRONOUS_RESET
         else if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS != 1'b1) begin : ASYNCHRONOUS_RESET
-            always @(posedge clk, negedge rstn)
-                if (~rstn) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+            always @(posedge clk, negedge rst_n)
+                if (~rst_n) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
                 else if (wren) memory[addr] <= wdata;
         end : ASYNCHRONOUS_RESET
         else begin : NO_RESET
@@ -130,7 +130,7 @@ module memory_simple_dual_port
     // Port A (Write)                             // Description(s)
     //--------------------------------------------//---------------------------
     input  wire              clka,                // Write Core Clock
-    input  wire              rstna,               // Active-Low Reset
+    input  wire              rst_na,               // Active-Low Reset
     input  wire              wrena,               // Write Enable
     input  wire [AWIDTH-1:0] addra,               // Write Address
     input  wire [DWIDTH-1:0] wdata,               // Write Data
@@ -138,7 +138,7 @@ module memory_simple_dual_port
     // Port B (Read)                              // Description(s)
     //--------------------------------------------//----------------------------
     input  wire              clkb,                // Read Core Clock
-    input  wire              rstnb,               // Active-Low Reset
+    input  wire              rst_nb,               // Active-Low Reset
     input  wire              rdenb,               // Read Enable
     input  wire [AWIDTH-1:0] addrb,               // Read Address
     output wire [DWIDTH-1:0] rdatb                // Read Data
@@ -158,12 +158,12 @@ module memory_simple_dual_port
         //---------------------------------------------------------------------
         if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS == 1'b1) begin : SYNCHRONOUS_RESET
             always @(posedge clka)
-                if (~rstna) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                if (~rst_na) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
                 else if (wrena) memory[addra] <= wdata;
         end : SYNCHRONOUS_RESET
         else if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS != 1'b1) begin : ASYNCHRONOUS_RESET
-            always @(posedge clka, negedge rstna)
-                if (~rstna) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+            always @(posedge clka, negedge rst_na)
+                if (~rst_na) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
                 else if (wrena) memory[addra] <= wdata;
         end : ASYNCHRONOUS_RESET
         else begin : NO_RESET
@@ -195,7 +195,7 @@ module memory_true_dual_port
     // Port A                                     // Description(s)
     //--------------------------------------------//---------------------------
     input  wire              clka,                // Write Core Clock
-    input  wire              rstna,               // Active-Low Reset
+    input  wire              rst_na,               // Active-Low Reset
     input  wire              wrena,               // Write Enable
     input  wire              rdena,               // Read Enable
     input  wire [AWIDTH-1:0] addra,               // Write Address
@@ -205,7 +205,7 @@ module memory_true_dual_port
     // Port B (Read)                              // Description(s)
     //--------------------------------------------//----------------------------
     input  wire              clkb,                // Read Core Clock
-    input  wire              rstnb,               // Active-Low Reset
+    input  wire              rst_nb,               // Active-Low Reset
     input  wire              wrenb,               // Write Enable
     input  wire              rdenb,               // Read Enable
     input  wire [AWIDTH-1:0] addrb,               // Address
@@ -224,20 +224,20 @@ module memory_true_dual_port
         //---------------------------------------------------------------------
         if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS == 1'b1) begin : SYNCHRONOUS_RESET
             always @(posedge clka)
-                if (~rstna) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                if (~rst_na) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
                 else if (wrena) memory[addra] <= wdata;
 
             always @(posedge clkb)
-                if (~rstnb) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+                if (~rst_nb) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
                 else if (wrenb) memory[addrb] <= wdatb;
         end : SYNCHRONOUS_RESET
         else if (RESET_MEMORY == 1'b1 && RESET_SYNCHRONOUS != 1'b1) begin : ASYNCHRONOUS_RESET
-            always @(posedge clka, negedge rstna)
-                if (~rstna) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+            always @(posedge clka, negedge rst_na)
+                if (~rst_na) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
                 else if (wrena) memory[addra] <= wdata;
 
-            always @(posedge clkb, negedge rstnb)
-                if (~rstnb) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
+            always @(posedge clkb, negedge rst_nb)
+                if (~rst_nb) for (i = 0; i < DCOUNT; i = i + 1) memory[i] <= {DWIDTH{RESET_VALUE}};
                 else if (wrenb) memory[addrb] <= wdatb;
         end : ASYNCHRONOUS_RESET
         else begin : NO_RESET

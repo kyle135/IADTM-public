@@ -37,7 +37,7 @@
   <text x="120" y="152" class="grp">CLOCK / PHASE / CTRL</text>
   <g class="port" text-anchor="start">
     <text x="30" y="172">i_clk</text>
-    <text x="30" y="188">i_rstn</text>
+    <text x="30" y="188">i_rst_n</text>
     <text x="30" y="204">i_phi1</text>
     <text x="30" y="220">i_m2_ext</text>
     <text x="30" y="236">i_ready_n</text>

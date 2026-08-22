@@ -1,0 +1,20 @@
+# Generated ROM hex/build outputs
+sw/out/
+sw/out*/
+sw/*.asm
+sw/*.hex
+sw/*.ihx
+sw/*.lk
+sw/*.lst
+sw/*.map
+sw/*.noi
+sw/*.rel
+sw/*.sms
+sw/*.sym
+
+# Verilator build artifacts (if the unit is compiled standalone)
+obj_dir/
+*.timestamp
+*.log
+*.vcd
+*.fst

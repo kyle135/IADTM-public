@@ -16,7 +16,7 @@ set_global_assignment -name DEVICE              EP4CE6E22C8
 set_global_assignment -name DEVICE_FILTER_PIN_COUNT 144
 set_global_assignment -name DEVICE_FILTER_PACKAGE "ANY QFP"
 set_global_assignment -name DEVICE_FILTER_SPEED_GRADE 8
-set_global_assignment -name TOP_LEVEL_ENTITY    fpga_top
+set_global_assignment -name TOP_LEVEL_ENTITY    nes
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION   "20.1.1"
 set_global_assignment -name LAST_QUARTUS_VERSION "18.0.0 Standard Edition"
 set_global_assignment -name SDC_FILE            fpga_top.sdc
@@ -25,15 +25,15 @@ set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS R
 set_global_assignment -name RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
 
 # ----- Source files (relative to project dir = syn/) -------------------------
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/fpga_top.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_cpu_map.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_oam_dma.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_dmc_dma.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_apu.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_prg_rom.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_ppu_regs.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_joypad.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/nes_vga_bg_test.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_cpu_map.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_oam_dma.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_dmc_dma.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_apu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_prg_rom.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_ppu_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_joypad.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_vga_bg_test.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_program_counter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_instruction_register.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/cpu/mos_6502/hdl/mos_6502_decoder.sv
@@ -93,9 +93,9 @@ set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "2.5 V"
 
 # ----- Clocks and reset ------------------------------------------------------
 set_location_assignment PIN_23  -to i_clk         # 50 MHz on-board oscillator
-set_location_assignment PIN_25  -to i_rstn       # Active-low push-button reset
+set_location_assignment PIN_25  -to i_rst_n       # Active-low push-button reset
 set_instance_assignment -name IO_STANDARD "2.5 V" -to i_clk
-set_instance_assignment -name IO_STANDARD "2.5 V" -to i_rstn
+set_instance_assignment -name IO_STANDARD "2.5 V" -to i_rst_n
 
 # ----- 4x user LEDs (active-low on rzrd V3.0; verify polarity in RTL) --------
 set_location_assignment PIN_87  -to o_leds[0]

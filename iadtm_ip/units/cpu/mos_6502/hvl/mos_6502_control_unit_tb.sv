@@ -3,7 +3,7 @@
 
 module mos_6502_control_unit_tb;
     logic       clk;
-    logic       rstn;
+    logic       rst_n;
     logic       m2;
     logic       ir_valid;
     logic       irq_pending;
@@ -38,7 +38,7 @@ module mos_6502_control_unit_tb;
 
     mos_6502_control_unit dut (
         .i_clk(clk),
-        .i_rstn(rstn),
+        .i_rst_n(rst_n),
         .i_m2(m2),
         .i_ir_valid(ir_valid),
         .i_irq_pending(irq_pending),
@@ -78,7 +78,7 @@ module mos_6502_control_unit_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         m2 = 1'b1;
         ir_valid = 1'b1;
         irq_pending = 1'b0;
@@ -92,7 +92,7 @@ module mos_6502_control_unit_tb;
 
         // Release reset and check FETCH behavior.
         #12;
-        rstn = 1'b1;
+        rst_n = 1'b1;
         @(posedge clk);
         #1;
         check_ok(mem_read == 1'b1, 1);
@@ -125,9 +125,9 @@ module mos_6502_control_unit_tb;
         irq_pending = 1'b0;
 
         // Reset and test STA absolute path: OP_LO -> OP_HI -> EXECUTE mem_write.
-        rstn = 1'b0;
+        rst_n = 1'b0;
         #2;
-        rstn = 1'b1;
+        rst_n = 1'b1;
         is_store = 1'b1;
         addr_mode = AM_ABSOLUTE;
         dec_alu_op = 4'hF;

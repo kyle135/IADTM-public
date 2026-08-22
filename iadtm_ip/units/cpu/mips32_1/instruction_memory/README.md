@@ -34,7 +34,7 @@ The `instruction_memory` module is the instruction-side memory controller for th
 | Port | Direction | Width | Description |
 |------|-----------|-------|-------------|
 | `clk` | Input | 1 | Core clock |
-| `rstn` | Input | 1 | Asynchronous reset, active-low |
+| `rst_n` | Input | 1 | Asynchronous reset, active-low |
 | `Stall` | Input | 1 | Hold current instruction, suppress new fetch |
 | `Flush` | Input | 1 | Discard in-flight fetch, invalidate output |
 | `program_counter` | Input | A | instruction address from PC unit |

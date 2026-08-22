@@ -29,7 +29,7 @@ module ahb_to_apb_bridge #(
     parameter DATA_BITS = 32
 ) (
     input  wire                  clk,
-    input  wire                  rstn,      // active-low synchronous reset
+    input  wire                  rst_n,      // active-low synchronous reset
 
     // ------- AHB-Lite slave interface ----------------------------------------
     input  wire                  HSEL,      // bus select
@@ -75,7 +75,7 @@ module ahb_to_apb_bridge #(
     // FSM
     //==========================================================================
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             state     <= ST_IDLE;
             r_psel    <= 1'b0;
             r_penable <= 1'b0;

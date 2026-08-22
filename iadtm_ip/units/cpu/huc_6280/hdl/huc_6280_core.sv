@@ -1,7 +1,7 @@
 `default_nettype none
 module huc_6280_core (
     input  wire        i_clk,
-    input  wire        i_rstn,
+    input  wire        i_rst_n,
     input  wire        i_rdy,
     input  wire  [7:0] i_data,
     input  wire        i_irq1_n,
@@ -811,7 +811,7 @@ module huc_6280_core (
     end : BUS_OUTPUTS
 
     always_ff @(posedge i_clk) begin : CONTROL_STATE
-        if (!i_rstn) begin
+        if (!i_rst_n) begin
             r_state      <= S_RESET_LO;
             r_operand_lo <= 8'h00;
             r_operand_hi <= 8'h00;
@@ -1094,12 +1094,12 @@ module huc_6280_core (
     end : CONTROL_STATE
 
     huc_6280_inst u_instruction_register (
-        .i_clk(i_clk), .i_rstn(i_rstn), .i_load(w_ir_load), .i_data(i_data),
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_load(w_ir_load), .i_data(i_data),
         .o_opcode(w_opcode), .o_valid(w_ir_valid)
     );
 
     huc_6280_regs u_registers (
-        .i_clk(i_clk), .i_rstn(i_rstn),
+        .i_clk(i_clk), .i_rst_n(i_rst_n),
         .i_we_a(w_we_a), .i_we_x(w_we_x), .i_we_y(w_we_y),
         .i_we_s(w_we_s), .i_we_p(w_we_p),
         .i_pc_load(w_pc_load), .i_pc_inc(w_pc_inc),

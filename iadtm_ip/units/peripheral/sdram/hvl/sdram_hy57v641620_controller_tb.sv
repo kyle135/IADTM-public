@@ -21,7 +21,7 @@ module sdram_hy57v641620_controller_tb;
     localparam int CLK_HZ = 1_000_000;   // shrink init (INIT_WAIT = CLK_HZ/5000 = 200)
 
     logic         clk = 1'b0;
-    logic         rstn;
+    logic         rst_n;
     logic         cmd_valid, cmd_write;
     logic [23:0]  cmd_addr;
     logic [15:0]  cmd_wdata;
@@ -44,7 +44,7 @@ module sdram_hy57v641620_controller_tb;
     // DUT
     //-----------------------------------------------------------------------------------
     sdram_hy57v641620_controller #(.CLK_HZ(CLK_HZ)) dut (
-        .i_clk(clk), .i_rstn(rstn),
+        .i_clk(clk), .i_rst_n(rst_n),
         .i_cmd_valid(cmd_valid), .i_cmd_write(cmd_write), .i_cmd_addr(cmd_addr),
         .i_cmd_wdata(cmd_wdata), .i_cmd_wstrb(cmd_wstrb), .o_cmd_ready(cmd_ready),
         .o_rsp_valid(rsp_valid), .o_rsp_rdata(rsp_rdata),
@@ -79,8 +79,8 @@ module sdram_hy57v641620_controller_tb;
         idx_of = {row[1:0], bank, col};
     endfunction
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             m_dq_oe <= 1'b0; m_rd_active <= 1'b0; m_rd_cnt <= 3'd0;
             m_row <= '0; m_bank <= '0;
         end else begin
@@ -145,10 +145,10 @@ module sdram_hy57v641620_controller_tb;
     logic [15:0] rd;
 
     initial begin
-        rstn = 1'b0; cmd_valid = 1'b0; cmd_write = 1'b0;
+        rst_n = 1'b0; cmd_valid = 1'b0; cmd_write = 1'b0;
         cmd_addr = '0; cmd_wdata = '0; cmd_wstrb = 2'b11;
         repeat (4) @(negedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         // T0 - init completes
         wait (init_done == 1'b1);

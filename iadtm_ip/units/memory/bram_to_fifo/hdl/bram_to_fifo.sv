@@ -34,7 +34,7 @@
 //   │              │    │             o_fifo_wdat ╞════╡ i_wdat    │
 //   │              │    │             i_fifo_full ├────┤ o_full    │
 //   └──────────────┘    │ i_clk                   │    └───────────┘
-//                       │ i_rstn                  │
+//                       │ i_rst_n                  │
 //                       │ i_arm                   │
 //                       └─────────────────────────┘
 //
@@ -53,7 +53,7 @@ module bram_to_fifo
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_clk,               // Core clock
-    input  wire            i_rstn,              // Active-low asynchronous reset
+    input  wire            i_rst_n,              // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Control                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -192,8 +192,8 @@ module bram_to_fifo
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : STATE_REG
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : STATE_REG
+        if (!i_rst_n) begin
             r_state     <= S_IDLE;
             r_bram_addr <= '0;
         end

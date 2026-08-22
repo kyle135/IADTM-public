@@ -30,7 +30,7 @@ module ahb_direct_mapped_cache
     // Globals Signals                      // Descriptions
     //--------------------------------------//-------------------------------------------
     input  logic         i_clk,
-    input  logic         i_rstn,
+    input  logic         i_rst_n,
     //----------------------------------------------------------------------
     // AHB-Lite slave port  (upstream master → cache)
     //----------------------------------------------------------------------
@@ -87,8 +87,8 @@ module ahb_direct_mapped_cache
 
 
 
-    always_ff @(posedge i_clk or negedge i_rstn) begin
-        if (!i_rstn) sb_state <= SB_IDLE;
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) sb_state <= SB_IDLE;
         else unique case (sb_state)
             SB_IDLE:
                 if (i_s_HSEL && i_s_HTRANS[1]) begin
@@ -121,7 +121,7 @@ module ahb_direct_mapped_cache
     //======================================================================
     direct_mapped_cache_controller u_cache (
         .clk       ( i_clk       ),
-        .rstn      ( i_rstn      ),
+        .rst_n      ( i_rst_n      ),
         .cpu_req   ( cpu_req     ),
         .cpu_addr  ( cpu_addr    ),
         .cpu_we    ( cpu_we      ),
@@ -151,8 +151,8 @@ module ahb_direct_mapped_cache
     logic         mb_we_r;
     logic [D-1:0] mb_wdata_r;
 
-    always_ff @(posedge i_clk or negedge i_rstn) begin
-        if (!i_rstn) mb_state <= MB_IDLE;
+    always_ff @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) mb_state <= MB_IDLE;
         else unique case (mb_state)
             MB_IDLE:
                 if (mem_req) begin

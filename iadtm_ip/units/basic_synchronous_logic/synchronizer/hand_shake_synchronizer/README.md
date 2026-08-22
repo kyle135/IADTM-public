@@ -17,7 +17,7 @@ acknowledgement through a source-domain synchronizer.
 |------|--------|--------|
 | `hdl/hand_shake_synchronizer.sv` | `hand_shake_synchronizer` | Implemented |
 
-The `N` parameter selects the data width. `src_rstn` and `dst_rstn` are independent,
+The `N` parameter selects the data width. `src_rst_n` and `dst_rst_n` are independent,
 active-low asynchronous resets for their respective domains.
 
 ## Verification

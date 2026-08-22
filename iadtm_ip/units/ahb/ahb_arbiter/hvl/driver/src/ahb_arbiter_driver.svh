@@ -67,7 +67,7 @@ class ahb_arbiter_driver extends uvm_driver #(ahb_arbiter_seq_item);
 
         // Hold all masters idle and present a ready slave until reset releases
         vif.initialize();
-        @(posedge vif.rstn);
+        @(posedge vif.rst_n);
         @(posedge vif.clk);
 
         forever begin

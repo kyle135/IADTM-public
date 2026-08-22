@@ -16,7 +16,7 @@ module mos_6502_control_unit
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire        i_clk,                   // System clock
-    input  wire        i_rstn,                  // Active-low asynchronous reset
+    input  wire        i_rst_n,                  // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -462,15 +462,15 @@ module mos_6502_control_unit
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : STATE_REG
-        if (!i_rstn)
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : STATE_REG
+        if (!i_rst_n)
             r_state <= S_RESET;
         else
             r_state <= c_state_nxt;
     end : STATE_REG
 
-    always_ff @(posedge i_clk, negedge i_rstn) begin : RESET_VECTOR_MODE_REG
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : RESET_VECTOR_MODE_REG
+        if (!i_rst_n) begin
             // Enable reset-vector address override (FFFC/FFFD) at startup.
             r_reset_vector_active <= 1'b1;
         end else if (r_reset_vector_active && (r_state == S_BRK_LOAD)) begin

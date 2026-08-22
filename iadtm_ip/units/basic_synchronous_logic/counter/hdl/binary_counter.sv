@@ -18,7 +18,7 @@ module binary_counter
     // Global Signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
     input  wire             clk,        // Core clock
-    input  wire             rstn,       // Asynchronous reset (Active-Low)
+    input  wire             rst_n,       // Asynchronous reset (Active-Low)
     //----------------------------------//-----------------------------------------------
     // Control                          // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -34,8 +34,8 @@ module binary_counter
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk, negedge rstn) begin : COUNTER_BLOCK
-        if      (!rstn ) count <= {WIDTH{1'b0}};
+    always_ff @(posedge clk, negedge rst_n) begin : COUNTER_BLOCK
+        if      (!rst_n ) count <= {WIDTH{1'b0}};
         else if (load  ) count <= load_val;
         else if (enable) count <= count + 1'b1;
     end : COUNTER_BLOCK

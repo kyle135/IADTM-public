@@ -109,7 +109,7 @@ All ports follow the IADTM coding standard direction prefix convention
 | Port     | Dir | Width | Description |
 |----------|-----|-------|-------------|
 | `i_clk`  | in  | 1     | System clock |
-| `i_rstn` | in  | 1     | Active-low asynchronous reset |
+| `i_rst_n` | in  | 1     | Active-low asynchronous reset |
 
 ### 4.2 AXI4-Lite Write Address Channel
 
@@ -269,8 +269,8 @@ Semantics:
 
 ### 6.3 Reset
 
-`i_rstn` is **active-low asynchronous**. Sensitivity is
-`@(posedge i_clk, negedge i_rstn)` per
+`i_rst_n` is **active-low asynchronous**. Sensitivity is
+`@(posedge i_clk, negedge i_rst_n)` per
 [§6 / §11 of the coding standard](../../../doc/CODING_STANDARDS.md). All
 AXI handshake outputs, the AW/W capture flags, the AR pipeline stages, and
 the captured read-address register clear to the values shown in
@@ -438,7 +438,7 @@ after `git commit`.
 
 | Date       | Commit    | Summary | Resolved Issues |
 |------------|-----------|---------|-----------------|
-| _pending_  | _TBD_     | **Full axim_gpio/axim_spi parity rewrite.** Rewrote `hdl/axim_bram.sv` as an AXI4-Lite slave (dropped AXI4 burst signals — `awlen`/`awsize`/`awburst`/`wlast`/`rlast`) with coding-standard conformance per [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md): `i_`/`o_` port prefixes, `r_`/`c_`/`w_` internal-signal prefixes, named `WRITE_PATH`/`READ_PATH`/`BRAM_WRITE_DECODE`/`GEN_BYTE_LANE` blocks, async-reset sensitivity, `always_ff`/`always_comb`. Byte-strobe support gained by replacing the single `simple_dual_port_memory` instance with `D/8` per-byte-lane instances. Full `A`-bit address decode with `AXI_RESP_SLVERR` on out-of-range reads/writes. Rewrote `hvl/axim_bram_tb.sv` as a directed self-checking AXI4-Lite TB (16 checks / 8 tests). Added `rdl/axim_bram.rdl` (SystemRDL `mem`), `syn/synth.ys` + `make yosys-synth` flow, `ipxact/component.xml` sketch with `usage="memory"`. Updated `Makefile` with `rdl-header`/`rdl-html`/`rdl-ipxact`/`yosys-synth` targets. Rewrote README to follow the axim_gpio template. | • Unit was AXI4-burst nominally but README claimed AXI4-Lite — interface contract was inconsistent <br>• Reset state machine used an 8-cycle hold counter that didn't actually gate handshake outputs per UG1037 <br>• Single-BRAM-instance design ignored partial byte strobes (any non-zero `wstrb` wrote the entire word) <br>• No SLVERR on out-of-range offsets — accesses past the window aliased silently <br>• Internal signal naming used `_r`/`_c` suffixes instead of `r_`/`c_` prefixes <br>• Port names lacked direction prefixes; clocks/resets named `s_axim_clk`/`s_axim_rstn` instead of `i_clk`/`i_rstn` <br>• No `rdl/`, `syn/`, `ipxact/` infrastructure; Makefile lacked PeakRDL / Yosys targets <br>• Testbench used AXI4-burst tasks (`awlen`, `wlast`) that no longer match the AXI4-Lite slave interface |
+| _pending_  | _TBD_     | **Full axim_gpio/axim_spi parity rewrite.** Rewrote `hdl/axim_bram.sv` as an AXI4-Lite slave (dropped AXI4 burst signals — `awlen`/`awsize`/`awburst`/`wlast`/`rlast`) with coding-standard conformance per [`CODING_STANDARDS.md`](../../../doc/CODING_STANDARDS.md): `i_`/`o_` port prefixes, `r_`/`c_`/`w_` internal-signal prefixes, named `WRITE_PATH`/`READ_PATH`/`BRAM_WRITE_DECODE`/`GEN_BYTE_LANE` blocks, async-reset sensitivity, `always_ff`/`always_comb`. Byte-strobe support gained by replacing the single `simple_dual_port_memory` instance with `D/8` per-byte-lane instances. Full `A`-bit address decode with `AXI_RESP_SLVERR` on out-of-range reads/writes. Rewrote `hvl/axim_bram_tb.sv` as a directed self-checking AXI4-Lite TB (16 checks / 8 tests). Added `rdl/axim_bram.rdl` (SystemRDL `mem`), `syn/synth.ys` + `make yosys-synth` flow, `ipxact/component.xml` sketch with `usage="memory"`. Updated `Makefile` with `rdl-header`/`rdl-html`/`rdl-ipxact`/`yosys-synth` targets. Rewrote README to follow the axim_gpio template. | • Unit was AXI4-burst nominally but README claimed AXI4-Lite — interface contract was inconsistent <br>• Reset state machine used an 8-cycle hold counter that didn't actually gate handshake outputs per UG1037 <br>• Single-BRAM-instance design ignored partial byte strobes (any non-zero `wstrb` wrote the entire word) <br>• No SLVERR on out-of-range offsets — accesses past the window aliased silently <br>• Internal signal naming used `_r`/`_c` suffixes instead of `r_`/`c_` prefixes <br>• Port names lacked direction prefixes; clocks/resets named `s_axim_clk`/`s_axim_rst_n` instead of `i_clk`/`i_rst_n` <br>• No `rdl/`, `syn/`, `ipxact/` infrastructure; Makefile lacked PeakRDL / Yosys targets <br>• Testbench used AXI4-burst tasks (`awlen`, `wlast`) that no longer match the AXI4-Lite slave interface |
 | 2025-07-15 | _initial_ | Initial `axim_bram.sv` AXI4-burst-to-BRAM bridge with a directed `axim_bram_tb.sv` testbench. | _n/a_ |
 
 ---

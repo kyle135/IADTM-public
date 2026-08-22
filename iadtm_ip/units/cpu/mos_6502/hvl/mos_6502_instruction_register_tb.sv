@@ -5,7 +5,7 @@ module mos_6502_instruction_register_tb;
     localparam int D = 8;
 
     logic clk;
-    logic rstn;
+    logic rst_n;
     logic load;
     logic [D-1:0] data;
     logic [D-1:0] opcode;
@@ -15,7 +15,7 @@ module mos_6502_instruction_register_tb;
 
     mos_6502_instruction_register #(.D(D)) dut (
         .i_clk(clk),
-        .i_rstn(rstn),
+        .i_rst_n(rst_n),
         .i_load(load),
         .i_data(data),
         .o_opcode(opcode),
@@ -35,7 +35,7 @@ module mos_6502_instruction_register_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         load = 1'b0;
         data = 8'h00;
         fails = 0;
@@ -45,7 +45,7 @@ module mos_6502_instruction_register_tb;
         check_ok(ir_valid == 1'b0, 2);
 
         #8;
-        rstn = 1'b1;
+        rst_n = 1'b1;
         @(posedge clk);
 
         // No load should hold defaults.
@@ -77,7 +77,7 @@ module mos_6502_instruction_register_tb;
         check_ok(ir_valid == 1'b1, 10);
 
         // Async reset should clear immediately.
-        rstn = 1'b0;
+        rst_n = 1'b0;
         #1;
         check_ok(opcode == 8'h00, 11);
         check_ok(ir_valid == 1'b0, 12);

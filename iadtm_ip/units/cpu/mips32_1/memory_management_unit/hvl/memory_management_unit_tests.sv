@@ -55,11 +55,11 @@ class mmu_base_test extends uvm_test;
             `uvm_fatal("CFG", "mmu_base_test: no virtual interface found in config_db")
 
         // ── Reset sequence ────────────────────────────────────────────────────
-        vif.i_rstn        <= 1'b0;
+        vif.i_rst_n        <= 1'b0;
         vif.vaddr_valid   <= 1'b0;
         vif.tlb_we        <= 1'b0;
         repeat (4) @(posedge vif.i_clk);
-        vif.i_rstn <= 1'b1;
+        vif.i_rst_n <= 1'b1;
         repeat (2) @(posedge vif.i_clk);
 
         // ── Sub-class test body ───────────────────────────────────────────────

@@ -21,7 +21,7 @@ module mos_6502_bus_controller
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock (φ2)
-    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_rst_n,                // Active-low asynchronous reset
     input  wire          i_phi1,                // Phase one clock (φ1)
     input  wire          i_m2_ext,              // External M2 phase gate
     input  wire          i_ir_load,             // Instruction register load (opcode fetch)
@@ -108,16 +108,16 @@ module mos_6502_bus_controller
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : WAIT_STATE_REG
-        if (!i_rstn)
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : WAIT_STATE_REG
+        if (!i_rst_n)
             r_wait_state <= S_NORMAL;
         else
             r_wait_state <= c_wait_state_nxt;
     end : WAIT_STATE_REG
 
     // Synchronize external async signals
-    always_ff @(posedge i_clk, negedge i_rstn) begin : READY_SYNC
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : READY_SYNC
+        if (!i_rst_n) begin
             r_ready_sync <= 1'b1;  // Ready by default
             r_so_sync    <= 1'b1;  // SO inactive
         end

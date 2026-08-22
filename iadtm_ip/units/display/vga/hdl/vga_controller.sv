@@ -36,7 +36,7 @@ module vga_controller
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire                 i_clk,          // Pixel clock
-    input  wire                 i_rstn,         // Active-low asynchronous reset
+    input  wire                 i_rst_n,         // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // RGB passthrough input                    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -136,8 +136,8 @@ module vga_controller
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : VGA_ALIGN
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : VGA_ALIGN
+        if (!i_rst_n) begin
             r_h_sync_d       <= ~H_POL;
             r_v_sync_d       <= ~V_POL;
             r_active_video_d <= 1'b0;
@@ -175,7 +175,7 @@ module vga_controller
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk               ( i_clk            ), // [ 1] Pixel clock
-        .i_rstn              ( i_rstn           ), // [ 1] Active-low reset
+        .i_rst_n              ( i_rst_n           ), // [ 1] Active-low reset
         .o_h_count           ( w_h_count        ), // [11] Horizontal count
         .o_v_count           ( w_v_count        ), // [11] Vertical count
         .o_h_sync            ( w_h_sync_raw     ), // [ 1] Raw HSync
@@ -195,7 +195,7 @@ module vga_controller
         // Ports                                   // Direction, width, description
         //-----------------------------------------//------------------------------------
         .i_clk               ( i_clk            ), // [ 1] RAM clock
-        .i_rstn              ( i_rstn           ), // [ 1] Reset
+        .i_rst_n              ( i_rst_n           ), // [ 1] Reset
         .i_wr_en             ( i_fb_wr_en       ), // [ 1] Write enable
         .i_wr_addr           ( i_fb_wr_addr     ), // [ A] Write address
         .i_wr_data           ( i_fb_wr_data     ), // [30] Write RGB data

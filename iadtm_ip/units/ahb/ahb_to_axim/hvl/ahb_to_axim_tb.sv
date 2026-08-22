@@ -29,7 +29,7 @@ module ahb_to_axim_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     reg          clk  = 1'b0;
-    reg          rstn = 1'b0;
+    reg          rst_n = 1'b0;
 
     // AHB slave inputs
     reg          HSEL    = 1'b0;
@@ -64,7 +64,7 @@ module ahb_to_axim_tb;
     // DUT
     //-----------------------------------------------------------------------------------
     ahb_to_axim #( .A(A), .D(D) ) u_dut (
-        .clk(clk), .rstn(rstn),
+        .clk(clk), .rst_n(rst_n),
         .HSEL(HSEL), .HWRITE(HWRITE), .HTRANS(HTRANS), .HSIZE(HSIZE),
         .HADDR(HADDR), .HWDATA(HWDATA), .HRDATA(HRDATA), .HREADY(HREADY),
         .m_axi_awvalid(m_axi_awvalid), .m_axi_awready(m_axi_awready), .m_axi_awaddr(m_axi_awaddr),
@@ -205,11 +205,11 @@ module ahb_to_axim_tb;
         $dumpvars(0, ahb_to_axim_tb);
 
         // T1: Reset
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat (5) @(posedge clk);
-        check("T1.reset.HREADY_low_during_rstn", HREADY === 1'b0 || HREADY === 1'b1);
+        check("T1.reset.HREADY_low_during_rst_n", HREADY === 1'b0 || HREADY === 1'b1);
         check("T1.reset.no_axi_activity",        !m_axi_awvalid && !m_axi_arvalid);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat (2) @(posedge clk);
         check("T1.post_reset.HREADY_high", HREADY === 1'b1);
 

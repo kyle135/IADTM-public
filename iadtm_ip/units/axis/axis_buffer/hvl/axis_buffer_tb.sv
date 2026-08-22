@@ -23,7 +23,7 @@ module axis_buffer_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     reg           axis_clk  = 1'b0;
-    reg           axis_rstn = 1'b0;
+    reg           axis_rst_n = 1'b0;
 
     reg           axis_in_valid = 1'b0;
     reg  [D-1:0]  axis_in_data  = {D{1'b0}};
@@ -59,7 +59,7 @@ module axis_buffer_tb;
     //-----------------------------------------------------------------------------------
     axis_buffer #(.D(D)) u_dut (
         .axis_clk       ( axis_clk       ),
-        .axis_rstn      ( axis_rstn      ),
+        .axis_rst_n      ( axis_rst_n      ),
         .axis_in_ready  ( axis_in_ready  ),
         .axis_in_valid  ( axis_in_valid  ),
         .axis_in_data   ( axis_in_data   ),
@@ -120,11 +120,11 @@ module axis_buffer_tb;
         $dumpvars(0, axis_buffer_tb);
 
         // Reset
-        axis_rstn      = 1'b0;
+        axis_rst_n      = 1'b0;
         axis_in_valid  = 1'b0;
         axis_out_ready = 1'b1;
         repeat(10) @(posedge axis_clk);
-        axis_rstn = 1'b1;
+        axis_rst_n = 1'b1;
         repeat(2) @(posedge axis_clk);
 
         // ------------------------------------------------------------------

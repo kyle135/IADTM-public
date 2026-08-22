@@ -21,7 +21,7 @@ module i2c_master_tb;
     localparam [6:0]    SADDR   = 7'h50;   // slave address the model responds to
 
     logic        clk = 1'b0;
-    logic        rstn;
+    logic        rst_n;
     logic        i2c_start, i2c_recover;
     wire         i2c_done;
     wire         i2c_bus_err, i2c_arb_lost, i2c_addr_ack, i2c_data_ack;
@@ -49,7 +49,7 @@ module i2c_master_tb;
     // DUT
     //-----------------------------------------------------------------------------------
     i2c_master #(.SCL_DIV(SCL_DIV)) dut (
-        .i_clk(clk), .i_rstn(rstn),
+        .i_clk(clk), .i_rst_n(rst_n),
         .i_i2c_start(i2c_start), .i_i2c_recover(i2c_recover),
         .o_i2c_done(i2c_done), .o_i2c_bus_err(i2c_bus_err),
         .o_i2c_arb_lost(i2c_arb_lost), .o_i2c_addr_ack(i2c_addr_ack),
@@ -96,8 +96,8 @@ module i2c_master_tb;
     wire sda_fall = ~sda_bus &  sda_r & scl_bus;   // START
     wire sda_rise =  sda_bus & ~sda_r & scl_bus;   // STOP
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             sl <= SL_IDLE; slv_sda_oen <= 1'b1; sl_bit <= 0; sl_sr <= 0;
             scl_r <= 1'b1; sda_r <= 1'b1; slv_wr_n <= 0; slv_rd_idx <= 0;
         end else begin
@@ -190,13 +190,13 @@ module i2c_master_tb;
     endtask
 
     initial begin
-        rstn = 1'b0; i2c_start = 1'b0; i2c_recover = 1'b0;
+        rst_n = 1'b0; i2c_start = 1'b0; i2c_recover = 1'b0;
         i2c_dev_addr = '0; i2c_tx_len = '0; i2c_rx_len = '0; i2c_addr10 = 1'b0;
         tx_mem[0]=8'hDE; tx_mem[1]=8'hAD; tx_mem[2]=8'h00;
         slv_rd_mem[0]=8'hBE; slv_rd_mem[1]=8'hEF;
         repeat (6) @(negedge clk);
         check("T0 idle: o_i2c_done high", i2c_done === 1'b1);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat (4) @(negedge clk);
 
         // T1 - write 2 bytes to 0x50

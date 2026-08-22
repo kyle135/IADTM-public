@@ -31,7 +31,7 @@ module pcie_bar0_loopback_avst #(
     parameter        BAR0_BITS = 12                // BAR0 window = 2^BAR0_BITS bytes
 ) (
     input  wire        clk,            // w_core_clk (125 MHz, PCIe Hard IP)
-    input  wire        rstn,           // w_pcie_rstn (active-low synchronous)
+    input  wire        rst_n,           // w_pcie_rst_n (active-low synchronous)
 
     // ------- From PCIe IP RX (Avalon-ST) ---------------------------------------
     input  wire [63:0] rx_data,
@@ -111,7 +111,7 @@ module pcie_bar0_loopback_avst #(
     // Sequential Logic — FSM + scratchpad
     //==========================================================================
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             state        <= S_IDLE;
             r_b0_data    <= 64'd0;
             r_b1_data    <= 64'd0;

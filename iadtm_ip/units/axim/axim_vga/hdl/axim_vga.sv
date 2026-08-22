@@ -19,7 +19,7 @@ module axim_vga
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           s_axim_clk,           // AXI clock (should be pixel clock or integer divisor thereof)
-    input  wire           s_axim_rstn,          // AXI active-low asynchronous reset
+    input  wire           s_axim_rst_n,          // AXI active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // AXI4-Lite slave interface                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -196,8 +196,8 @@ module axim_vga
     //-----------------------------------------------------------------------------------
     // Synchronous logic
     //-----------------------------------------------------------------------------------
-    always @(posedge s_axim_clk or negedge s_axim_rstn) begin
-        if (!s_axim_rstn) begin
+    always @(posedge s_axim_clk or negedge s_axim_rst_n) begin
+        if (!s_axim_rst_n) begin
             r_wr_active      <= 1'b0;
             r_wr_addr        <= '0;
             r_wr_beats_left  <= '0;
@@ -310,7 +310,7 @@ module axim_vga
         // GLobal signals                  // Size & Descriptions
         //---------------------------------//--------------------------------------------
         .i_clk          ( s_axim_clk    ), // [ 1] Pixel clock (must be same frequency as AXI clock or an integer divisor thereof)
-        .i_rstn         ( s_axim_rstn   ), // [ 1] Active-low asynchronous reset
+        .i_rst_n         ( s_axim_rst_n   ), // [ 1] Active-low asynchronous reset
         .i_red          ( i_red         ), // [10] Red color input (from framebuffer data or test pattern generator; 10 bits for up to 1024 intensity levels, but can be used as 8 bits with 2 unused LSBs)
         .i_green        ( i_green       ), // [10] Green color input (from framebuffer data or test pattern generator; 10 bits for up to 1024 intensity levels, but can be used as 8 bits with 2 unused LSBs)
         .i_blue         ( i_blue        ), // [10] Blue color input (from framebuffer data or test pattern generator; 10 bits for up to 1024 intensity levels, but can be used as 8 bits with 2 unused LSBs)

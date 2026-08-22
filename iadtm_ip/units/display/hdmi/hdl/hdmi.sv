@@ -32,7 +32,7 @@ module hdmi
     //----------------------------------//-----------------------------------------------
     input  wire        clk_pixel,       // Pixel clock (e.g. 25.175 MHz for 640x480)
     input  wire        clk_5x,          // 5x pixel clock for TMDS serialisation
-    input  wire        rstn,            // Reset (active-low)
+    input  wire        rst_n,            // Reset (active-low)
     //----------------------------------//-----------------------------------------------
     // Pixel input                      // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -59,7 +59,7 @@ module hdmi
         .V_ACTIVE(V_ACTIVE), .V_FP(V_FP), .V_SYNC(V_SYNC), .V_BP(V_BP),
         .H_POL(1'b0), .V_POL(1'b0)
     ) u_counters (
-        .clk(clk_pixel), .rstn(rstn),
+        .clk(clk_pixel), .rst_n(rst_n),
         .h_count(h_count), .v_count(v_count),
         .h_sync(h_sync),   .v_sync(v_sync),
         .h_blank(h_blank), .v_blank(v_blank),

@@ -12,7 +12,7 @@ module ahb_4_to_1_arbiter #(
     parameter DATA_BITS = 32
 ) (
     input  wire clk,
-    input  wire rstn,
+    input  wire rst_n,
 
     // Slave (shared resource)
     output wire                 s_HSEL,
@@ -99,8 +99,8 @@ module ahb_4_to_1_arbiter #(
     end
     endfunction
 
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             grant      <= 2'd0;
             last_grant <= 2'd3;
             active     <= 1'b0;

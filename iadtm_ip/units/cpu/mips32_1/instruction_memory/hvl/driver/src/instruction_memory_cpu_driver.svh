@@ -44,7 +44,7 @@ class instruction_memory_cpu_driver extends uvm_driver #(instruction_memory_cpu_
         intf.reset_cpu_inputs();
 
         // Wait for reset deassertion
-        @(posedge intf.i_rstn);
+        @(posedge intf.i_rst_n);
         @(posedge intf.i_clk);
 
         forever begin

@@ -159,7 +159,7 @@ module fifo_asynchronous
     u_true_dual_port_memory
     (   //-------- Port A: write side --------
         .i_aclk         ( i_wclk             ),
-        .i_arstn        ( 1'b1               ),
+        .i_arst_n        ( 1'b1               ),
         .i_aadr         ( dwptr[A-1:0]       ),
         .i_aena         ( i_wena & ~o_full   ),
         .i_awena        ( 1'b1               ),
@@ -168,7 +168,7 @@ module fifo_asynchronous
         .o_ardat        ( /* unused */       ),
         //-------- Port B: read side ---------
         .i_bclk         ( i_rclk             ),
-        .i_brstn        ( 1'b1               ),
+        .i_brst_n        ( 1'b1               ),
         .i_badr         ( drptr[A-1:0]       ),
         .i_bena         ( i_rena & ~o_empty  ),
         .i_bwena        ( 1'b0               ),

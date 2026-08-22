@@ -134,6 +134,6 @@ ALU_tb.alu_intf.GPR_c_dat[31:0]
 -group_end
 @28
 ALU_tb.alu_intf.clk
-ALU_tb.alu_intf.rstn
+ALU_tb.alu_intf.rst_n
 [pattern_trace] 1
 [pattern_trace] 0

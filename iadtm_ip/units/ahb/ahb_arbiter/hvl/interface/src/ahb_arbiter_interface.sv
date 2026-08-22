@@ -30,7 +30,7 @@ interface ahb_arbiter_interface
     //-------------------------------------------------------------------------
     // Global
     //-------------------------------------------------------------------------
-    logic                rstn;          // Active-low reset (TB controls)
+    logic                rst_n;          // Active-low reset (TB controls)
 
     //-------------------------------------------------------------------------
     // Master ports — driven by TB Driver, observed by Monitor
@@ -117,7 +117,7 @@ interface ahb_arbiter_interface
     task initialize;
         integer i;
     begin
-        rstn     = 1'b0;
+        rst_n     = 1'b0;
         s_HRDATA = '0;
         s_HREADY = 1'b1;
         for (i = 0; i < N; i++) begin

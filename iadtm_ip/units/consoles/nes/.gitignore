@@ -1,0 +1,13 @@
+# Generated ROM and image outputs
+sw/out/*.nes
+sw/out/*.ppm
+sw/out/*.png
+sw/out/nes_rom_manifest.txt
+sw/out/compiled.nes
+
+# Verilator build artifacts (if the unit is compiled standalone)
+obj_dir/
+obj_dir_*/
+*.o
+*.a
+*.timestamp

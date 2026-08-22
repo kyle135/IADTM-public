@@ -46,7 +46,7 @@ module crc_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     bit          clk        = 1'b0;
-    bit          rstn       = 1'b0;
+    bit          rst_n       = 1'b0;
     bit          init       = 1'b0;
     bit [DW-1:0] data_in    = '0;
     bit          data_valid = 1'b0;
@@ -87,7 +87,7 @@ module crc_tb;
         .XOROUT  ( XOROUT  ))
     u_dut
     (   .clk        ( clk        ),
-        .rstn       ( rstn       ),
+        .rst_n       ( rst_n       ),
         .init       ( init       ),
         .data_in    ( data_in    ),
         .data_valid ( data_valid ),
@@ -142,9 +142,9 @@ module crc_tb;
         $dumpvars(0, crc_tb);
 
         // Release reset
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat(4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         $display("[INFO] Out of reset @%t", $realtime);
 
         // ------------------------------------------------------------------

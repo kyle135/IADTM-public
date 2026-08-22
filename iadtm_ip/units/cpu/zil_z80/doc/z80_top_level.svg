@@ -41,7 +41,7 @@
   <text x="150" y="150" class="grp">CLOCK / RESET</text>
   <g class="port" text-anchor="start">
     <text x="40" y="177">i_clk</text>
-    <text x="40" y="199">i_rstn</text>
+    <text x="40" y="199">i_rst_n</text>
   </g>
   <text x="150" y="240" class="grp">CPU CONTROL IN</text>
   <g class="port" text-anchor="start">

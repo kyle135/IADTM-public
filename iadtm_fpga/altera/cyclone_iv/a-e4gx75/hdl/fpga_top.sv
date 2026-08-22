@@ -182,8 +182,8 @@ module fpga_top
     // Internal Signals — CPU Complex (mips32_1x2, 2 cores)
     //-----------------------------------------------------------------------------------
     wire        w_cpu_clk;                    // CPU clock (25 MHz from ALTPLL, independent of ALTMEMPHY)
-    wire        w_cpu_rstn;                   // CPU reset, active low (deassert synchronized to CPU clock)
-    reg  [ 1:0] r_cpu_rstn_sync = 2'b00;     // Deassertion synchronizer for CPU/reset domain crossing
+    wire        w_cpu_rst_n;                   // CPU reset, active low (deassert synchronized to CPU clock)
+    reg  [ 1:0] r_cpu_rst_n_sync = 2'b00;     // Deassertion synchronizer for CPU/reset domain crossing
     // Instruction-bus AHB master           //-------------------------------------------
     wire        w_cpu_i_HSEL;
     wire        w_cpu_i_HWRITE;
@@ -233,8 +233,8 @@ module fpga_top
     wire        w_i_boot_live;                    // Address phase: boot ROM selected
     reg         w_i_boot_dp = 1'b0;              // Data phase:   boot ROM was selected
     assign w_i_boot_live = w_cpu_i_HSEL && w_cpu_i_HTRANS[1] && (w_cpu_i_HADDR[31:16] == 16'h1FC0);
-    always @(posedge w_cpu_clk or negedge w_cpu_rstn) begin
-        if (!w_cpu_rstn)              w_i_boot_dp <= 1'b0;
+    always @(posedge w_cpu_clk or negedge w_cpu_rst_n) begin
+        if (!w_cpu_rst_n)              w_i_boot_dp <= 1'b0;
         else if (w_cpu_i_HREADY)      w_i_boot_dp <= w_i_boot_live;
     end
     assign w_cpu_i_HRDATA = w_i_boot_dp ? w_boot_instr_HRDATA : w_ddr_instr_HRDATA;
@@ -243,14 +243,14 @@ module fpga_top
     //-----------------------------------------------------------------------------------
     // PCIe clock-domain reset synchronizer (2-FF, synchronised to w_core_clk)
     // CDC: I_PCIE_RST (async active-low PERST# from edge connector)
-    //      → pcie_rstn_sync → w_pcie_rstn (synchronous deassert in w_core_clk domain)
+    //      → pcie_rst_n_sync → w_pcie_rst_n (synchronous deassert in w_core_clk domain)
     //-----------------------------------------------------------------------------------
-    reg  [1:0] pcie_rstn_sync = 2'b00;
+    reg  [1:0] pcie_rst_n_sync = 2'b00;
     always @(posedge w_core_clk or negedge I_PCIE_RST) begin
-        if (!I_PCIE_RST) pcie_rstn_sync <= 2'b00;
-        else             pcie_rstn_sync <= {pcie_rstn_sync[0], 1'b1};
+        if (!I_PCIE_RST) pcie_rst_n_sync <= 2'b00;
+        else             pcie_rst_n_sync <= {pcie_rst_n_sync[0], 1'b1};
     end
-    wire w_pcie_rstn = pcie_rstn_sync[1];         // Synchronised active-low PCIe reset
+    wire w_pcie_rst_n = pcie_rst_n_sync[1];         // Synchronised active-low PCIe reset
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
@@ -268,7 +268,7 @@ module fpga_top
     assign w_pcie_reconfig_togxb          = 4'd0;     // GXB reconfig bus idle
     // CPU clock / reset (CPU in slower refclk domain; DDR crossing via async bridge) //-
     assign w_cpu_clk  = w_cpu_pll_clkout;              // CPU/arbiter at 25 MHz (ALTPLL from 27 MHz ref)
-    assign w_cpu_rstn = r_cpu_rstn_sync[1];            // Synchronized reset release in CPU domain
+    assign w_cpu_rst_n = r_cpu_rst_n_sync[1];            // Synchronized reset release in CPU domain
     // CPU instruction-bus — driven by ddr_arb Port 0 (u_ddr_arb below)
     // CPU peripheral-bus — driven by periph_top instance below
 
@@ -289,9 +289,9 @@ module fpga_top
     // deassert synchronously after PLL re-locks AND DDR initialisation is complete.
     always @(posedge w_cpu_clk or negedge w_cpu_pll_locked) begin
         if (!w_cpu_pll_locked)
-            r_cpu_rstn_sync <= 2'b00;
+            r_cpu_rst_n_sync <= 2'b00;
         else
-            r_cpu_rstn_sync <= {r_cpu_rstn_sync[0], w_ddr2_init_done};
+            r_cpu_rst_n_sync <= {r_cpu_rst_n_sync[0], w_ddr2_init_done};
     end
 
     // DDR calibration watchdog — w_cpu_clk domain (25 MHz)
@@ -552,7 +552,7 @@ module fpga_top
     ddr_local_async_bridge u_ddr_local_async_bridge
     (
         .i_src_clk          ( w_cpu_clk                  ),
-        .i_src_rst_n        ( w_cpu_rstn                 ),
+        .i_src_rst_n        ( w_cpu_rst_n                 ),
         .i_src_address      ( w_avalon_mm_address        ),
         .i_src_read         ( w_avalon_mm_read           ),
         .i_src_write        ( w_avalon_mm_write          ),
@@ -591,7 +591,7 @@ module fpga_top
         // Global Signals                               // Direction, Size and Description
         //----------------------------------------------//-------------------------------
         .clk            ( w_core_clk                    ), // [I][ 1] PCIe core clock (125 MHz)
-        .rstn           ( w_pcie_rstn                   ), // [I][ 1] PCIe domain reset (active-low)
+        .rst_n           ( w_pcie_rst_n                   ), // [I][ 1] PCIe domain reset (active-low)
         //----------------------------------------------//-------------------------------
         // PCIe IP RX (from pcie Hard IP)              // Direction, Size and Description
         //----------------------------------------------//-------------------------------
@@ -636,7 +636,7 @@ module fpga_top
         // Global Signals                               // Direction, Size and Description
         //----------------------------------------------//-------------------------------
         .clk                ( w_cpu_clk                       ), // [I][ 1] CPU/arbiter clock
-        .rstn               ( w_ddr2_reset_phy_clk_n          ), // [I][ 1] Active-low reset
+        .rst_n               ( w_ddr2_reset_phy_clk_n          ), // [I][ 1] Active-low reset
         //----------------------------------------------//-------------------------------
         // Port 0 — CPU AHB Instruction-Bus            // Direction, Size and Description
         //----------------------------------------------//-------------------------------
@@ -703,7 +703,7 @@ module fpga_top
         // Global Signals                               // Direction, Size and Description
         //----------------------------------------------//-------------------------------
         .clk        ( w_cpu_clk           ), // [I][ 1] System clock (DDR half-rate clock)
-        .rstn       ( w_cpu_rstn          ), // [I][ 1] Active-low reset
+        .rst_n       ( w_cpu_rst_n          ), // [I][ 1] Active-low reset
         //----------------------------------------------//-------------------------------
         // AHB Slave Port (from CPU p_*)                // Direction, Size and Description
         //----------------------------------------------//-------------------------------
@@ -736,7 +736,7 @@ module fpga_top
         .HEX_FILE ( "boot_rom.hex" )
     ) u_boot_rom_instr (
         .clk    ( w_cpu_clk             ),
-        .rstn   ( w_cpu_rstn            ),
+        .rst_n   ( w_cpu_rst_n            ),
         .HSEL   ( w_i_boot_live         ),   // Active only when boot ROM range is addressed
         .HWRITE ( w_cpu_i_HWRITE        ),
         .HTRANS ( w_cpu_i_HTRANS        ),
@@ -764,7 +764,7 @@ module fpga_top
         // Global Signals                               // Direction, Size and Description
         //----------------------------------------------//-------------------------------
         .cpu_clk      ( w_cpu_clk           ), // [I][ 1] CPU clock (DDR half-rate clock)
-        .cpu_rstn     ( w_cpu_rstn          ), // [I][ 1] Active-low reset
+        .cpu_rst_n     ( w_cpu_rst_n          ), // [I][ 1] Active-low reset
         .core_enable  ( 2'b11               ), // [I][ 2] Start both cores
         //----------------------------------------------//-------------------------------
         // Instruction-Bus AHB Master (→ stub)          // Direction, Size and Description

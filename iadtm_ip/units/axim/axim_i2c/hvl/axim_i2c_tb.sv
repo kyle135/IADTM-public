@@ -96,7 +96,7 @@ module axim_i2c_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     reg          clk  = 1'b0;
-    reg          rstn = 1'b0;
+    reg          rst_n = 1'b0;
 
     reg          s_axi_awvalid = 1'b0;
     wire         s_axi_awready;
@@ -233,7 +233,7 @@ module axim_i2c_tb;
         .SCL_DIV ( SCL_DIV ))
     u_dut
     (   .i_clk           ( clk           ),
-        .i_rstn          ( rstn          ),
+        .i_rst_n          ( rst_n          ),
         .i_s_axi_awvalid ( s_axi_awvalid ),
         .o_s_axi_awready ( s_axi_awready ),
         .i_s_axi_awaddr  ( s_axi_awaddr  ),
@@ -299,7 +299,7 @@ module axim_i2c_tb;
         .STRETCH_TO   ( 1024        ))
     u_master_fm
     (   .i_clk          ( clk         ),
-        .i_rstn         ( rstn        ),
+        .i_rst_n         ( rst_n        ),
         .i_i2c_start    ( fm_start    ),
         .i_i2c_recover  ( 1'b0        ),
         .o_i2c_done     ( fm_done     ),
@@ -343,14 +343,14 @@ module axim_i2c_tb;
     integer     slv_tx_rd_idx = 0;
     wire [7:0]  slv_tx_head   = slv_tx_buf[slv_tx_rd_idx];
     always @(posedge clk) begin
-        if (!rstn)            slv_tx_rd_idx <= 0;
+        if (!rst_n)            slv_tx_rd_idx <= 0;
         else if (slv_tx_pop)  slv_tx_rd_idx <= slv_tx_rd_idx + 1;
     end
 
     i2c_slave
     u_slave
     (   .i_clk         ( clk             ),
-        .i_rstn        ( rstn            ),
+        .i_rst_n        ( rst_n            ),
         .i_dev_addr    ( 7'h55           ),
         .i_gen_call_en ( 1'b0            ),
         .i_scl         ( fm_scl          ),
@@ -381,7 +381,7 @@ module axim_i2c_tb;
     i2c_slave
     u_slave_gc
     (   .i_clk         ( clk             ),
-        .i_rstn        ( rstn            ),
+        .i_rst_n        ( rst_n            ),
         .i_dev_addr    ( 7'h66           ),
         .i_gen_call_en ( 1'b1            ),
         .i_scl         ( fm_scl          ),
@@ -401,7 +401,7 @@ module axim_i2c_tb;
     integer     gc_capture_cnt    = 0;
     reg         gc_gen_call_sticky = 1'b0;
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             gc_capture_cnt     <= 0;
             gc_gen_call_sticky <= 1'b0;
         end
@@ -419,7 +419,7 @@ module axim_i2c_tb;
     integer     slv_capture_cnt    = 0;
     reg         slv_addr_match_sticky = 1'b0;
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             slv_capture_cnt       <= 0;
             slv_addr_match_sticky <= 1'b0;
         end
@@ -436,7 +436,7 @@ module axim_i2c_tb;
     reg  [7:0]  fm_rx_capture [0:7];
     integer     fm_rx_capture_cnt = 0;
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             fm_rx_capture_cnt <= 0;
         end
         else if (fm_rx_push) begin
@@ -761,9 +761,9 @@ module axim_i2c_tb;
         // T1: Reset
         // ------------------------------------------------------------------
         $display("--- T1: Reset ---");
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat(8) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         @(posedge clk);
         axi_read(ADDR_STATUS);
         check_eq("T1_status",    read_data, 32'h0000_0000);
@@ -1393,11 +1393,11 @@ module axim_i2c_tb;
         slv_tx_buf[2] = 8'hC0;
         slv_tx_buf[3] = 8'hDE;       // would-be 4th byte; should NOT be sent
         // Reset the slave's TX index between tests so the head reflects [0].
-        // (slv_tx_rd_idx clears only on rstn, so force via a brief reset of
-        // just the index path: easier just to drive a quick rstn pulse.)
-        rstn = 1'b0;
+        // (slv_tx_rd_idx clears only on rst_n, so force via a brief reset of
+        // just the index path: easier just to drive a quick rst_n pulse.)
+        rst_n = 1'b0;
         repeat(2) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat(4) @(posedge clk);
         fm_addr10   = 1'b0;
         fm_dev_addr = 10'h055;

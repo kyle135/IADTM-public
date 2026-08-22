@@ -31,7 +31,7 @@ class mem_monitor extends uvm_monitor;
     task run_phase(uvm_phase phase);
         cache_seq_item item;
 
-        @(posedge vif.clk iff vif.rstn === 1'b1);
+        @(posedge vif.clk iff vif.rst_n === 1'b1);
 
         forever begin
             @(posedge vif.clk iff vif.mem_req === 1'b1 && vif.mem_ack === 1'b1);

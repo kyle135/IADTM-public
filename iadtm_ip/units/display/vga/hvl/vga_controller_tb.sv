@@ -22,7 +22,7 @@
 //   T3: RGB passthrough — When FB_EN=0, verify RGB input directly routes to output.
 //   T4: Sync pulse generation — Verify h_sync/v_sync match expected polarity.
 //   T5: Blanking region — Verify active_video = 0 outside display window.
-//   T6: Reset — Asserting i_rstn clears framebuffer read state and counters.
+//   T6: Reset — Asserting i_rst_n clears framebuffer read state and counters.
 //
 // Key interfaces:
 //   - CPU framebuffer write: i_wr_en, i_wr_addr[*], i_wr_data[23:0]
@@ -70,7 +70,7 @@ module vga_controller_tb;
     // Signals
     //-----------------------------------------------------------------------------------
     logic i_clk;
-    logic i_rstn;
+    logic i_rst_n;
 
     // CPU framebuffer write interface
     logic                   i_wr_en;
@@ -120,7 +120,7 @@ module vga_controller_tb;
         .FB_EN(FB_EN)
     ) u_dut (
         .i_clk(i_clk),
-        .i_rstn(i_rstn),
+        .i_rst_n(i_rst_n),
         .i_wr_en(i_wr_en),
         .i_wr_addr(i_wr_addr),
         .i_wr_data(i_wr_data),
@@ -151,8 +151,8 @@ module vga_controller_tb;
     // Reset generation
     //-----------------------------------------------------------------------------------
     initial begin
-        i_rstn = 1'b0;
-        #(5 * CLK_PERIOD) i_rstn = 1'b1;
+        i_rst_n = 1'b0;
+        #(5 * CLK_PERIOD) i_rst_n = 1'b1;
     end
 
     //-----------------------------------------------------------------------------------
@@ -280,7 +280,7 @@ module vga_controller_tb;
             // Run for 100 cycles
             repeat (100) @(posedge i_clk);
             // Assert reset
-            i_rstn = 1'b0;
+            i_rst_n = 1'b0;
             @(posedge i_clk);
             @(posedge i_clk);
             // Verify counters are zero
@@ -290,7 +290,7 @@ module vga_controller_tb;
                 error_count++;
             end
             // Release reset
-            i_rstn = 1'b1;
+            i_rst_n = 1'b1;
             @(posedge i_clk);
             $display("T6: Reset test complete.");
         end
@@ -301,7 +301,7 @@ module vga_controller_tb;
     //-----------------------------------------------------------------------------------
     initial begin
         $display("\n========== VGA Controller Testbench START ==========");
-        wait(i_rstn);  // Wait for reset release
+        wait(i_rst_n);  // Wait for reset release
         repeat (5) @(posedge i_clk);
 
         // T1: Write framebuffer

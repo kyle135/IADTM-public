@@ -40,7 +40,7 @@ signal pairs required by the DisplayPort standard. Expected interface:
 | Port | Direction | Description |
 |------|-----------|-------------|
 | `clk` | input | System/pixel clock |
-| `rstn` | input | Active-low reset |
+| `rst_n` | input | Active-low reset |
 | `pixel_data[23:0]` | input | RGB pixel data |
 | `hsync`, `vsync` | input | Sync signals |
 | `dp_lane_p/n[3:0]` | output | DisplayPort differential lanes |

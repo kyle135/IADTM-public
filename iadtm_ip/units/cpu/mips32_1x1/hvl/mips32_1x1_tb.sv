@@ -3,7 +3,7 @@
 
 module mips32_1x1_tb;
     logic clk = 1'b0;
-    logic rstn = 1'b0;
+    logic rst_n = 1'b0;
     logic i_HREADY = 1'b1;
     logic d_HREADY = 1'b1;
     wire i_HSEL;
@@ -25,7 +25,7 @@ module mips32_1x1_tb;
 
     mips32_1x1 u_dut (
         .clk(clk),
-        .rstn(rstn),
+        .rst_n(rst_n),
         .i_HSEL(i_HSEL),
         .i_HADDR(i_HADDR),
         .i_HWRITE(i_HWRITE),
@@ -52,7 +52,7 @@ module mips32_1x1_tb;
         logic [31:0] stalled_addr;
         bit fetch_seen = 1'b0;
         repeat (5) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         repeat (100) begin
             @(posedge clk);

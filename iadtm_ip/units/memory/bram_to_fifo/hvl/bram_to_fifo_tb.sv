@@ -46,7 +46,7 @@ module bram_to_fifo_tb;
     //-----------------------------------------------------------------------------------
     // Clocks / resets / control
     bit              clk;
-    bit              rstn;
+    bit              rst_n;
     bit              arm;
     wire             busy;
     wire             done;
@@ -87,7 +87,7 @@ module bram_to_fifo_tb;
         // Clocks and resets                       // Direction, size and description
         //-----------------------------------------//------------------------------------
         .i_clk              ( clk               ), // [I][1]   Core clock
-        .i_rstn             ( rstn              ), // [I][1]   Core reset (active-low)
+        .i_rst_n             ( rst_n              ), // [I][1]   Core reset (active-low)
         //-----------------------------------------//------------------------------------
         // Control                                 // Direction, size and description
         //-----------------------------------------//------------------------------------
@@ -140,7 +140,7 @@ module bram_to_fifo_tb;
     // LRM forbids multi-drive of an always_ff'd variable and vopt-7061
     // trips on it.
     always @(posedge clk) begin : FIFO_MODEL
-        if (!rstn) begin
+        if (!rst_n) begin
             fifo_full <= 1'b0;
         end
         else begin
@@ -165,9 +165,9 @@ module bram_to_fifo_tb;
 
     // Assert async reset for 5 cycles, then release
     task automatic t_apply_reset();
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat (5) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         @(posedge clk);
     endtask : t_apply_reset
 

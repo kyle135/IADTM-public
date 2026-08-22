@@ -45,8 +45,8 @@ class axim_axis_dma_monitor extends uvm_monitor;
 
     task run_phase(uvm_phase phase);
         // Wait for both resets to deassert
-        wait(dma_intf.axim_rstn === 1'b1);
-        wait(dma_intf.axis_rstn === 1'b1);
+        wait(dma_intf.axim_rst_n === 1'b1);
+        wait(dma_intf.axis_rst_n === 1'b1);
         fork
             monitor_dma_control();
             monitor_axis_output();

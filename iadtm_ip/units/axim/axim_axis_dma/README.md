@@ -149,7 +149,7 @@ graph TD
 | Port | Direction | Width | Description |
 |---|---|---|---|
 | `m_axim_clk` | Input | 1 | AXI-MM clock |
-| `m_axim_rstn` | Input | 1 | AXI-MM reset (active-low) |
+| `m_axim_rst_n` | Input | 1 | AXI-MM reset (active-low) |
 
 #### DMA Control Signals
 
@@ -187,7 +187,7 @@ graph TD
 | Port | Direction | Width | Description |
 |---|---|---|---|
 | `m_axis_clk` | Input | 1 | AXI-Stream clock |
-| `m_axis_rstn` | Input | 1 | AXI-Stream reset (active-low) |
+| `m_axis_rst_n` | Input | 1 | AXI-Stream reset (active-low) |
 | `m_axis_tdata` | Output | `AXD` | Stream data |
 | `m_axis_tvalid` | Output | 1 | Stream data valid |
 | `m_axis_tready` | Input | 1 | Stream data ready (backpressure) |

@@ -3,7 +3,7 @@
 
 module huc_6280_regs_tb;
     logic        clk;
-    logic        rstn;
+    logic        rst_n;
     logic [4:0]  reg_we;
     logic        pc_load;
     logic        pc_inc;
@@ -22,7 +22,7 @@ module huc_6280_regs_tb;
     integer      fails;
 
     huc_6280_regs dut (
-        .i_clk(clk), .i_rstn(rstn),
+        .i_clk(clk), .i_rst_n(rst_n),
         .i_we_a(reg_we[0]), .i_we_x(reg_we[1]), .i_we_y(reg_we[2]),
         .i_we_s(reg_we[3]), .i_we_p(reg_we[4]),
         .i_pc_load(pc_load), .i_pc_inc(pc_inc),
@@ -41,7 +41,7 @@ module huc_6280_regs_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         reg_we = '0;
         pc_load = 1'b0;
         pc_inc = 1'b0;
@@ -59,7 +59,7 @@ module huc_6280_regs_tb;
         check(p_q == 8'h04, "status reset has I set and T/D clear");
         check(pc_q == 16'h0000, "PC reset value");
 
-        rstn = 1'b1;
+        rst_n = 1'b1;
         reg_we = 5'b11111;
         a_d = 8'h12;
         x_d = 8'h34;
@@ -88,7 +88,7 @@ module huc_6280_regs_tb;
         #1;
         check(p_q == 8'hFF, "PHP/PLP status round-trip preserves NVTBDIZC");
 
-        rstn = 1'b0;
+        rst_n = 1'b0;
         @(posedge clk);
         #1;
         check(p_q == 8'h04 && pc_q == 16'h0000, "synchronous reset");

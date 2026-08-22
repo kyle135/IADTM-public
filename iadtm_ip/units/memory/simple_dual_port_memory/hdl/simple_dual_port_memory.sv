@@ -11,7 +11,7 @@
 //                        for a whole-word write; assert a subset to merge a byte-level
 //                        update without a read-modify-write at the caller. Requires
 //                        D to be a multiple of 8.
-//     - RESET_RDAT     : 1 = i_rstn synchronously clears o_rdat to 0 (SYNC_READ=1 only).
+//     - RESET_RDAT     : 1 = i_rst_n synchronously clears o_rdat to 0 (SYNC_READ=1 only).
 //                        0 = no reset port effect; matches vendor BRAM read-port primitive.
 //     - MEM_INIT_FILE  : non-empty string => `$readmemh` loads memory contents at
 //                        elaboration. Empty (default) => mem is zero-initialised in
@@ -26,13 +26,13 @@ module simple_dual_port_memory
     parameter int       N             = 1024,  // Number of elements in the RAM
     parameter int       A             = 10,    // Address width; 10 matches the default N=1024
     parameter bit       REGISTERED    = 1,     // 1: registered (1-cycle) read; 0: combinational read
-    parameter bit       RESET_RDAT    = 0,     // 1: i_rstn synchronously clears o_rdat (REGISTERED=1 only)
+    parameter bit       RESET_RDAT    = 0,     // 1: i_rst_n synchronously clears o_rdat (REGISTERED=1 only)
     parameter           MEM_INIT_FILE = ""     // non-empty string => $readmemh path; empty (default) => zero-init in sim only (untyped to keep OpenROAD's slang/sv2v frontend happy)
 )  (//----------------------------------//--------------------------------------------------
     // Global Signals                   // Descriptions
     //----------------------------------//--------------------------------------------------
     input  wire                     i_clk,      // Clock
-    input  wire                     i_rstn,     // Active-low synchronous reset; only effective when RESET_RDAT=1 && REGISTERED=1
+    input  wire                     i_rst_n,     // Active-low synchronous reset; only effective when RESET_RDAT=1 && REGISTERED=1
     //----------------------------------//--------------------------------------------------
     // Write Interface                  // Descriptions
     //----------------------------------//--------------------------------------------------
@@ -125,7 +125,7 @@ module simple_dual_port_memory
 
             if (REGISTERED) begin : gen_registered_read
                 always @(posedge i_clk) begin
-                    if (RESET_RDAT && !i_rstn)
+                    if (RESET_RDAT && !i_rst_n)
                         o_rdat <= {D{1'b0}};
                     else if (i_rena)
                         o_rdat <= mem[i_radr];

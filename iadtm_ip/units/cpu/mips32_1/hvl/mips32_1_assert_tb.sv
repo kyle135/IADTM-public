@@ -17,7 +17,7 @@ module mips32_1_assert_tb;
     localparam int D = 32;
 
     logic         i_clk;
-    logic         i_rstn;
+    logic         i_rst_n;
 
     logic         i_HSEL;
     logic         i_HWRITE;
@@ -943,7 +943,7 @@ module mips32_1_assert_tb;
     // Directed, deterministic stimulus only.
     initial begin
         fail_count = 0;
-        i_rstn   = 1'b0;
+        i_rst_n   = 1'b0;
         i_HRDATA = 32'h0000_0000; // NOP stream on instruction bus
         i_HREADY = 1'b1;
         d_HRDATA = 32'h0000_0000;
@@ -952,7 +952,7 @@ module mips32_1_assert_tb;
 
         repeat (20) @(posedge i_clk);
         @(negedge i_clk);
-        i_rstn = 1'b1;
+        i_rst_n = 1'b1;
 
         // Quiesce background control so only directed exception pulses drive CP0.
         force u_dut.exception_req = 1'b0;
@@ -1014,7 +1014,7 @@ module mips32_1_assert_tb;
 
     // Simple protocol sanity checks for driven AHB outputs.
     always_ff @(posedge i_clk) begin
-        if (i_rstn) begin
+        if (i_rst_n) begin
             if (i_HSEL) begin
                 assert (^i_HADDR !== 1'bx)
                     else $fatal(1, "i_HADDR contains X while i_HSEL=1");
@@ -1035,7 +1035,7 @@ module mips32_1_assert_tb;
         .D ( D )
     ) u_dut (
         .i_clk    ( i_clk ),
-        .i_rstn   ( i_rstn ),
+        .i_rst_n   ( i_rst_n ),
         .ll_invalidate ( 1'b0 ),
 
         .i_HSEL   ( i_HSEL ),

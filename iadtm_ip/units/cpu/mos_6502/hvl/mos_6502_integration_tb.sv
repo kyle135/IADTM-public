@@ -7,7 +7,7 @@ module mos_6502_integration_tb;
     localparam int MAX_CYCLES = 128;
 
     reg clk;
-    reg rstn;
+    reg rst_n;
     reg m2;
     reg irq_n;
     reg nmi_n;
@@ -27,7 +27,7 @@ module mos_6502_integration_tb;
 
     mos_6502 #(.A(A), .D(D)) dut (
         .i_clk(clk),
-        .i_rstn(rstn),
+        .i_rst_n(rst_n),
         .i_phi1(1'b0),
         .i_m2_ext(m2),
         .i_irq_n(irq_n),
@@ -69,7 +69,7 @@ module mos_6502_integration_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         m2 = 1'b1;
         irq_n = 1'b1;
         nmi_n = 1'b1;
@@ -93,7 +93,7 @@ module mos_6502_integration_tb;
         mem[16'h0000] = 8'h00;
 
         #20;
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         while (cycle_count < MAX_CYCLES) begin
             @(posedge clk);

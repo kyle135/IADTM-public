@@ -275,7 +275,7 @@ module apb_uart
         // Global Signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .clk               ( i_pclk             ), // [ 1] APB clock
-        .rstn              ( i_presetn          ), // [ 1] APB active-low asynchronous reset
+        .rst_n              ( i_presetn          ), // [ 1] APB active-low asynchronous reset
         //-----------------------------------------//------------------------------------
         // UART Timing Generator Signals           // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -299,7 +299,7 @@ module apb_uart
         // Global Signals                          // Size & Descriptions
         //-----------------------------------------//------------------------------------
         .clk               ( i_pclk             ), // [ 1] APB clock
-        .rstn              ( i_presetn          ), // [ 1] APB active-low asynchronous reset
+        .rst_n              ( i_presetn          ), // [ 1] APB active-low asynchronous reset
         //-----------------------------------------//------------------------------------
         // UART Configuratio Signals               // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -328,7 +328,7 @@ module apb_uart
         // Globals Signals                         // Size & Descriptions      
         //-----------------------------------------//------------------------------------
         .clk               ( i_pclk             ), // [ 1] APB clock
-        .rstn              ( i_presetn          ), // [ 1] APB active-low asynchronous reset
+        .rst_n              ( i_presetn          ), // [ 1] APB active-low asynchronous reset
         //-----------------------------------------//------------------------------------
         // UART Configuration Signals              // Size & Descriptions
         //-----------------------------------------//------------------------------------
@@ -356,7 +356,7 @@ module apb_uart
         // Globals Signals                         // Size & Descriptions      
         //-----------------------------------------//------------------------------------
         .i_clk             ( i_pclk             ), // [ 1] APB clock
-        .i_rstn            ( i_presetn          ), // [ 1] APB active-low asynchronous reset
+        .i_rst_n            ( i_presetn          ), // [ 1] APB active-low asynchronous reset
         //-----------------------------------------//------------------------------------
         // UART Receiver Signals                   // Size & Descriptions
         //-----------------------------------------//------------------------------------

@@ -5,7 +5,7 @@ import mips32_1_hdl_pkg::*;
 
 module ll_sc_invalidation_tb;
     bit clk = 1'b0;
-    bit rstn = 1'b0;
+    bit rst_n = 1'b0;
     bit ll_invalidate = 1'b0;
     bit [5:0] memory_op_code = LW_OP;
     bit [31:0] memory_address = 32'h8000_0100;
@@ -26,7 +26,7 @@ module ll_sc_invalidation_tb;
 
     data_memory u_dut (
         .i_clk(clk),
-        .i_rstn(rstn),
+        .i_rst_n(rst_n),
         .ll_invalidate(ll_invalidate),
         .memory_op_code(memory_op_code),
         .memory_address(memory_address),
@@ -50,7 +50,7 @@ module ll_sc_invalidation_tb;
     );
 
     always @(posedge clk) begin
-        if (rstn && HSEL && HWRITE && HTRANS[1])
+        if (rst_n && HSEL && HWRITE && HTRANS[1])
             store_transfer_count++;
     end
 
@@ -106,7 +106,7 @@ module ll_sc_invalidation_tb;
 
     initial begin
         repeat (4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat (2) @(posedge clk);
 
         issue_ll();

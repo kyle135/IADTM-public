@@ -30,7 +30,7 @@ module ddr_arb
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire         clk,               // DDR PHY clock (all internal logic)
-    input  wire         rstn,              // Active-low synchronous reset
+    input  wire         rst_n,              // Active-low synchronous reset
     //--------------------------------------//-------------------------------------------
     // Port 0 — CPU AHB Instruction-Bus    // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -194,7 +194,7 @@ module ddr_arb
     // Port 0 address-phase capture & HREADY control
     //=========================================================================
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             p0_pending    <= 1'b0;
             p0_write      <= 1'b0;
             p0_addr       <= 24'd0;
@@ -242,7 +242,7 @@ module ddr_arb
     // Port 1 address-phase capture & HREADY control
     //=========================================================================
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             p1_pending    <= 1'b0;
             p1_write      <= 1'b0;
             p1_addr       <= 24'd0;
@@ -299,7 +299,7 @@ module ddr_arb
                       | (p2_rx_state == P2RX_DISCARD);
 
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             state           <= ST_IDLE;
             last_grant      <= 1'b0;
             cur_port        <= 1'b0;
@@ -502,7 +502,7 @@ module ddr_arb
     //   DW2[2]    → p2_half (half-word selector)
     //=========================================================================
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             p2_rx_state  <= P2RX_IDLE;
             p2_pending   <= 1'b0;
             p2_write     <= 1'b0;
@@ -561,7 +561,7 @@ module ddr_arb
     //                   data[31:0] =DW3=read data
     //=========================================================================
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             p2_tx_state        <= P2TX_IDLE;
             r_pcie_tx_data     <= 64'd0;
             r_pcie_tx_valid    <= 1'b0;

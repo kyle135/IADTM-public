@@ -19,7 +19,7 @@ testbench package with a BMP sequence item. Core RTL is now implemented for
 graph TB
     CPU["CPU/DMA<br/>(Framebuffer Write)"] -->|i_fb_wr_en<br/>i_fb_wr_addr<br/>i_fb_wr_data| VGA["vga_controller<br/>(Top-level)"]
     RGB["RGB Input<br/>(Passthrough)"] -->|i_red, i_green<br/>i_blue| VGA
-    CLK["i_clk<br/>i_rstn"] -->|Clock & Reset| VGA
+    CLK["i_clk<br/>i_rst_n"] -->|Clock & Reset| VGA
     
     VGA --> HC["vga_syn_counters<br/>(Sync Generator)"]
     HC -->|h_count, v_count| MUXLOG["Mux Logic<br/>& Registering"]
@@ -170,7 +170,7 @@ flowchart LR
 | `MAX_WIDTH` | 640 | Frame width in pixels |
 | `MAX_HEIGHT` | 480 | Frame height in pixels |
 
-Ports: `clk`, `rstn`, `wr_en`, `wr_addr`, `wr_data`, `rd_addr`, `rd_data`.
+Ports: `clk`, `rst_n`, `wr_en`, `wr_addr`, `wr_data`, `rd_addr`, `rd_data`.
 
 ---
 

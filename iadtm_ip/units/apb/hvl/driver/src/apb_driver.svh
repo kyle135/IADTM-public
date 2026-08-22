@@ -43,14 +43,14 @@ class  apb_driver extends uvm_driver #( apb_sequence_item);
     // /// Reset Phase Task, reset is Active LOW
     // task reset_phase(uvm_phase phase);
     //     phase.raise_objection(this);
-    //     apb_intf.rstn = 1'b0;
+    //     apb_intf.rst_n = 1'b0;
     //     #13;
-    //     apb_intf.rstn = 1'b1;
+    //     apb_intf.rst_n = 1'b1;
     //     phase.drop_objection(this);
     //   endtask: reset_phase 
 
     task run_phase ( uvm_phase phase );
-        wait(apb_intf.rstn === 1'b1);
+        wait(apb_intf.rst_n === 1'b1);
         @(posedge apb_intf.clk);
         drive( );
     endtask : run_phase

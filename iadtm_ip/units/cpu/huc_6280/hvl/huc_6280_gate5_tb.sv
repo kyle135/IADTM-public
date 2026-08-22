@@ -2,7 +2,7 @@
 `default_nettype none
 module huc_6280_gate5_tb;
     logic clk;
-    logic rstn;
+    logic rst_n;
     logic [7:0] memory [0:65535];
     wire [7:0] read_data;
     logic [7:0] write_data;
@@ -15,7 +15,7 @@ module huc_6280_gate5_tb;
     assign read_data = memory[address];
 
     huc_6280_core dut (
-        .i_clk(clk), .i_rstn(rstn), .i_rdy(1'b1), .i_data(read_data),
+        .i_clk(clk), .i_rst_n(rst_n), .i_rdy(1'b1), .i_data(read_data),
         .i_irq1_n(1'b1), .i_irq2_n(1'b1), .i_nmi_n(1'b1), .i_tiq_n(1'b1),
         .o_addr(address), .o_data(write_data), .o_write(write_enable),
         .o_sync(), .o_hsm(hsm)
@@ -31,7 +31,7 @@ module huc_6280_gate5_tb;
 
     task automatic initialize_memory;
         begin
-            rstn = 1'b0;
+            rst_n = 1'b0;
             high_speed_seen = 1'b0;
             for (index = 0; index < 65536; index = index + 1)
                 memory[index] = 8'hEA;
@@ -43,7 +43,7 @@ module huc_6280_gate5_tb;
     task automatic run_cycles(input integer cycles);
         begin
             repeat (4) @(posedge clk);
-            rstn = 1'b1;
+            rst_n = 1'b1;
             repeat (cycles) @(posedge clk);
             #1;
         end

@@ -26,7 +26,7 @@ module apb_peripherals
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_clk,               // Peripheral / APB clock (20 MHz)
-    input  wire            i_rstn,              // Active-low asynchronous reset
+    input  wire            i_rst_n,              // Active-low asynchronous reset
     input  wire            i_clk_sdram,         // SDRAM #2 controller clock (50 MHz, async to i_clk)
     //------------------------------------------//---------------------------------------
     // APB slave-facing interface               // Descriptions
@@ -154,7 +154,7 @@ module apb_peripherals
         // Global signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
         .i_pclk         ( i_clk             ), // [ 1] Peripheral clock
-        .i_presetn      ( i_rstn            ), // [ 1] Active-low asynchronous reset
+        .i_presetn      ( i_rst_n            ), // [ 1] Active-low asynchronous reset
         .i_paddr        ( i_apb_paddr[23:0] ), // [24] Byte address (16 MB address space)
         .i_pprot        ( 3'b000            ), // [ 3] APB protection (not used, tied to 0)
         .i_pselx        ( w_apb_pselx       ), // [ 8] APB slave select (one-hot from decoder)
@@ -192,7 +192,7 @@ module apb_peripherals
         // Global Signals                      //
         //-------------------------------------//----------------------------------------
         .i_pclk         ( i_clk             ), //
-        .i_presetn      ( i_rstn            ), //
+        .i_presetn      ( i_rst_n            ), //
         //-------------------------------------//----------------------------------------
         // APB slave interface                 // Size & Descriptions
         //-------------------------------------//----------------------------------------
@@ -234,7 +234,7 @@ module apb_peripherals
         // Global Signals                      // Size & Descriptions
         //-------------------------------------//---------------------------------------
         .i_pclk         ( i_clk             ), //
-        .i_presetn      ( i_rstn            ), //
+        .i_presetn      ( i_rst_n            ), //
         .i_paddr        ( i_apb_paddr[7:0]  ), //
         .i_pprot        ( 3'b000            ), // [3]
         .i_pselx        ( w_apb_pselx       ), //
@@ -271,7 +271,7 @@ module apb_peripherals
         // Global signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
         .i_pclk         ( i_clk             ), // [ 1] APB register-file clock (20 MHz)
-        .i_presetn      ( i_rstn            ), // [ 1] Active-low reset
+        .i_presetn      ( i_rst_n            ), // [ 1] Active-low reset
         .i_sdclk        ( i_clk_sdram       ), // [ 1] SDRAM controller clock (50 MHz)
         //-------------------------------------//----------------------------------------
         // APB slave interface                 // Size & Descriptions
@@ -314,7 +314,7 @@ module apb_peripherals
         // Global signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
         .i_pclk         ( i_clk             ), // [ 1] Peripheral clock
-        .i_presetn      ( i_rstn            ), // [ 1] Active-low reset
+        .i_presetn      ( i_rst_n            ), // [ 1] Active-low reset
         //-------------------------------------//----------------------------------------
         // APB slave interface                 // Size & Descriptions
         //-------------------------------------//----------------------------------------

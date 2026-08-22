@@ -2,7 +2,7 @@
 `default_nettype none
 module huc_6280_gate7_tb;
     logic clk;
-    logic rstn;
+    logic rst_n;
     logic [7:0] base_rom [0:8191];
     logic [7:0] remapped_rom [0:8191];
     logic [7:0] result_memory [0:31];
@@ -43,7 +43,7 @@ module huc_6280_gate7_tb;
     end
 
     huc_6280_core u_core (
-        .i_clk(clk), .i_rstn(rstn), .i_rdy(1'b1), .i_data(read_data),
+        .i_clk(clk), .i_rst_n(rst_n), .i_rdy(1'b1), .i_data(read_data),
         .i_irq1_n(1'b1), .i_irq2_n(1'b1), .i_nmi_n(1'b1), .i_tiq_n(1'b1),
         .i_mpr_rdata(mpr_rdata), .o_addr(logical_address), .o_data(write_data),
         .o_write(write_enable), .o_sync(), .o_hsm(), .o_mpr_write(mpr_write),
@@ -51,7 +51,7 @@ module huc_6280_gate7_tb;
     );
 
     huc_6280_mmu u_mmu (
-        .i_clk(clk), .i_rstn(rstn), .i_logical_addr(logical_address),
+        .i_clk(clk), .i_rst_n(rst_n), .i_logical_addr(logical_address),
         .i_mpr_write(mpr_write), .i_mpr_mask(mpr_mask), .i_mpr_wdata(mpr_wdata),
         .o_mpr_rdata(mpr_rdata), .o_physical_addr(physical_address),
         .o_cer_n(cer_n), .o_ce7_n(ce7_n), .o_cek_n(cek_n)
@@ -81,7 +81,7 @@ module huc_6280_gate7_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         cer_seen = 1'b0;
         ce7_seen = 1'b0;
         cek_seen = 1'b0;
@@ -115,7 +115,7 @@ module huc_6280_gate7_tb;
         emit(8'h4C); emit(logical_pc[7:0]); emit(logical_pc[15:8]);
 
         repeat (4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         for (cycle_count = 0; cycle_count < 1200; cycle_count = cycle_count + 1) begin
             @(posedge clk);
             if (result_memory[16] === 8'h5A) begin

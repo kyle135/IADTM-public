@@ -16,7 +16,7 @@ module ethernet_mac_tb;
     localparam integer CRC_EN = 0;  // No CRC for simplicity
 
     reg        clk;
-    reg        rstn;
+    reg        rst_n;
 
     wire [7:0] gmii_txd;
     wire       gmii_tx_en;
@@ -46,7 +46,7 @@ module ethernet_mac_tb;
 
     ethernet_mac #(.GMII(GMII), .CRC_EN(CRC_EN)) u_dut (
         .clk           (clk           ),
-        .rstn          (rstn          ),
+        .rst_n          (rst_n          ),
         .gmii_txd      (gmii_txd      ),
         .gmii_tx_en    (gmii_tx_en    ),
         .gmii_tx_er    (gmii_tx_er    ),
@@ -98,7 +98,7 @@ module ethernet_mac_tb;
     initial begin
         pass_count      = 0;
         fail_count      = 0;
-        rstn            = 1'b0;
+        rst_n            = 1'b0;
         gmii_rxd        = 8'h00;
         gmii_rx_dv      = 1'b0;
         gmii_rx_er      = 1'b0;
@@ -111,7 +111,7 @@ module ethernet_mac_tb;
         repeat (4) @(posedge clk); #1;
         check_bit("T1_gmii_tx_en_lo", gmii_tx_en, 1'b0);
         check_bit("T1_axis_rx_valid_lo", axis_rx_tvalid, 1'b0);
-        @(negedge clk); rstn = 1'b1;
+        @(negedge clk); rst_n = 1'b1;
 
         // T2 - TX: send 4 byte frame [0xDE, 0xAD, 0xBE, 0xEF]
         // Wait for TX_IDLE then start driving

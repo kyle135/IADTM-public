@@ -7,8 +7,8 @@ set_clock_groups -asynchronous \
     -group [get_clocks src_clk] \
     -group [get_clocks dst_clk]
 
-set_input_delay $io_delay -clock src_clk [get_ports {src_rstn src_req src_dat}]
-set_input_delay $io_delay -clock dst_clk [get_ports dst_rstn]
+set_input_delay $io_delay -clock src_clk [get_ports {src_rst_n src_req src_dat}]
+set_input_delay $io_delay -clock dst_clk [get_ports dst_rst_n]
 set_output_delay $io_delay -clock dst_clk [get_ports {dst_ack dst_dat}]
 
 set_max_fanout $::env(MAX_FANOUT_CONSTRAINT) [current_design]
@@ -19,7 +19,7 @@ if { [info exists ::env(MAX_CAPACITANCE_CONSTRAINT)] } {
     set_max_capacitance $::env(MAX_CAPACITANCE_CONSTRAINT) [current_design]
 }
 
-set data_inputs [get_ports {src_rstn src_req src_dat dst_rstn}]
+set data_inputs [get_ports {src_rst_n src_req src_dat dst_rst_n}]
 set driving_cell [lindex [split $::env(SYNTH_DRIVING_CELL) "/"] 0]
 set driving_pin [lindex [split $::env(SYNTH_DRIVING_CELL) "/"] 1]
 set_driving_cell -lib_cell $driving_cell -pin $driving_pin $data_inputs

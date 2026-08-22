@@ -34,8 +34,8 @@ interface axim_axis_dma_interface
     //-------------------------------------------------------------------------
     // Resets
     //-------------------------------------------------------------------------
-    logic         axim_rstn;            // AXI-MM Active-Low Reset
-    logic         axis_rstn;            // AXI-Stream Active-Low Reset
+    logic         axim_rst_n;            // AXI-MM Active-Low Reset
+    logic         axis_rst_n;            // AXI-Stream Active-Low Reset
 
     //-------------------------------------------------------------------------
     // DMA Control Signals (driven by UVM Driver)

@@ -44,7 +44,7 @@ class fifo_asynchronous_write_driver extends uvm_driver #(fifo_asynchronous_writ
         intf.reset_write_inputs();
 
         // Wait for reset deassertion
-        @(posedge intf.wrstn);
+        @(posedge intf.wrst_n);
         @(posedge intf.wclk);
 
         forever begin

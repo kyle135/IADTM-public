@@ -9,7 +9,7 @@ module coprocessor_0_interrupt_tb;
                                            | (32'd1 << (CP0_STATUS_IM_LSB + 2));
 
     bit clk = 1'b0;
-    bit rstn = 1'b0;
+    bit rst_n = 1'b0;
     bit [1:0] cp0_en = '0;
     bit [1:0] cp0_we = '0;
     bit [7:0] cp0_addr [2] = '{default: '0};
@@ -32,7 +32,7 @@ module coprocessor_0_interrupt_tb;
             .CORE_ID(core)
         ) u_dut (
             .i_clk(clk),
-            .i_rstn(rstn),
+            .i_rst_n(rst_n),
             .cp0_en(cp0_en[core]),
             .cp0_we(cp0_we[core]),
             .cp0_addr(cp0_addr[core]),
@@ -89,7 +89,7 @@ module coprocessor_0_interrupt_tb;
 
     initial begin
         repeat (4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat (2) @(posedge clk);
 
         hw_irq[0] = 1'b1;

@@ -48,7 +48,7 @@ module periph_top_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     bit          clk       = 1'b0;
-    bit          rstn      = 1'b0;
+    bit          rst_n      = 1'b0;
 
     // AHB master drives
     bit          HSEL      = 1'b0;
@@ -96,7 +96,7 @@ module periph_top_tb;
         .D ( D ))
     u_dut
     (   .clk        ( clk        ),
-        .rstn       ( rstn       ),
+        .rst_n       ( rst_n       ),
         .HSEL       ( HSEL       ),
         .HWRITE     ( HWRITE     ),
         .HTRANS     ( HTRANS     ),
@@ -188,12 +188,12 @@ module periph_top_tb;
         // T1: Reset
         // ------------------------------------------------------------------
         $display("--- T1: Reset ---");
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat(6) @(posedge clk);
         check_eq ("T1_gpio_out",   gpio_out,   32'h0);
         check_eq ("T1_gpio_oe",    gpio_oe,    32'h0);
         check_bit("T1_timer0_irq", timer0_irq, 1'b0);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat(2) @(posedge clk);
 
         // ------------------------------------------------------------------

@@ -31,7 +31,7 @@ module ahb_decoder
     parameter [A-1:0] DDR_MASK  = 32'hF000_0000
 )(
     input  wire             clk,
-    input  wire             rstn,
+    input  wire             rst_n,
 
     // ---- AHB master side (from arbiter) ----
     input  wire             m_HSEL,
@@ -117,8 +117,8 @@ module ahb_decoder
     // ================================================================
     reg [2:0] dp_sel;   // {sel_ddr, sel_peri, sel_boot} captured at data-phase boundary
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn)
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
             dp_sel <= 3'b000;
         else if (m_HREADY)
             dp_sel <= {sel_ddr, sel_peri, sel_boot};

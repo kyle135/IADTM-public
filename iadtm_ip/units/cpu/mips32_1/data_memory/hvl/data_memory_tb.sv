@@ -36,9 +36,9 @@ module data_memory_tb;
     // Reset Generation
     //-------------------------------------------------------------------------
     initial begin
-        intf.i_rstn = 1'b0;
+        intf.i_rst_n = 1'b0;
         repeat (10) @(posedge intf.i_clk);
-        intf.i_rstn = 1'b1;
+        intf.i_rst_n = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -50,7 +50,7 @@ module data_memory_tb;
     ) u_dut (
         // Global Signals
         .i_clk              ( intf.i_clk              ),
-        .i_rstn             ( intf.i_rstn             ),
+        .i_rst_n             ( intf.i_rst_n             ),
         .ll_invalidate      ( 1'b0                    ),
         // CPU Pipeline Interface
         .memory_op_code     ( intf.memory_op_code     ),

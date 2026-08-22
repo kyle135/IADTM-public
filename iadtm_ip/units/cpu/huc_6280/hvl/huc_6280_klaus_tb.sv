@@ -2,7 +2,7 @@
 `default_nettype none
 module huc_6280_klaus_tb;
     logic clk;
-    logic rstn;
+    logic rst_n;
     logic [7:0] memory [0:65535];
     wire [7:0] read_data;
     logic [7:0] write_data;
@@ -24,7 +24,7 @@ module huc_6280_klaus_tb;
     assign read_data = memory[address];
 
     huc_6280_core dut (
-        .i_clk(clk), .i_rstn(rstn), .i_rdy(1'b1), .i_data(read_data),
+        .i_clk(clk), .i_rst_n(rst_n), .i_rdy(1'b1), .i_data(read_data),
         .i_irq1_n(1'b1), .i_irq2_n(1'b1), .i_nmi_n(1'b1), .i_tiq_n(1'b1),
         .o_addr(address), .o_data(write_data), .o_write(write_enable), .o_sync(sync)
     );
@@ -34,7 +34,7 @@ module huc_6280_klaus_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         pass_hits = 0;
         cycle_count = 0;
         trace_index = 0;
@@ -51,7 +51,7 @@ module huc_6280_klaus_tb;
         memory[16'hFFFF] = memory[16'hFFFD];
 
         repeat (4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         repeat (max_cycles) begin
             @(posedge clk);

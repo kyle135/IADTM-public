@@ -11,7 +11,7 @@ module cordic_rotation
     // Clocks and control                       // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire             i_clk,              // System clock
-    input  wire             i_rstn,             // Active-low synchronous reset
+    input  wire             i_rst_n,             // Active-low synchronous reset
     input  wire             i_start,            // Start pulse, accepted while idle
     output wire             o_busy,             // Iteration in progress
     output reg              o_valid,            // Result valid pulse
@@ -114,7 +114,7 @@ module cordic_rotation
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : ROTATION_SEQUENCE
-        if (!i_rstn) begin
+        if (!i_rst_n) begin
             r_busy      <= 1'b0;
             r_iteration <= '0;
             r_x         <= '0;

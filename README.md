@@ -73,7 +73,7 @@ graph TD
         CLK["27 MHz board clock"] --> PLL["System PLL\nCPU/control clock"]
         RST["CPU reset"] --> RSTSYNC["2-FF reset sync"]
         PLL -->|"w_cpu_clk 100 MHz"| RSTSYNC
-        RSTSYNC -->|"cpu_rstn"| CPU
+        RSTSYNC -->|"cpu_rst_n"| CPU
 
         subgraph SoC["MIPS32 SoC"]
             CPU["mips32_1x2\n2-core MIPS32\nNUM_CORES=2"]
@@ -197,7 +197,7 @@ programming.
 
 | # | Item | File | Status | Notes |
 |---|------|------|--------|-------|
-| 1 | CPU clock independent of ALTMEMPHY output | `fpga_top.sv` | ✅ | `altpll` 27 MHz→100 MHz (N=3, M=100, C=9, VCO=900 MHz); `cpu_rstn` asserts on PLL loss-of-lock, deasserts after DDR init done; `ddr_local_async_bridge` handles CDC |
+| 1 | CPU clock independent of ALTMEMPHY output | `fpga_top.sv` | ✅ | `altpll` 27 MHz→100 MHz (N=3, M=100, C=9, VCO=900 MHz); `cpu_rst_n` asserts on PLL loss-of-lock, deasserts after DDR init done; `ddr_local_async_bridge` handles CDC |
 | 2 | `ddr_local_async_bridge` CDC correctness | `ddr_local_async_bridge.sv` | ✅ | `SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS` + `PRESERVE_REGISTER` on stage-1 FF; SDC false paths added for CPU PLL → DDR ALTMEMPHY clocks |
 | 3 | Boot ROM mapped at `0x1FC0_0000` | `ahb_decoder.sv` | ✅ | Shared `ahb_decoder` / `boot_rom_ahb` architecture |
 | 4 | UART TX/RX top-level ports + QSF pin assignment | `fpga_top.sv`, `syn/*.qsf` | ❌ | |

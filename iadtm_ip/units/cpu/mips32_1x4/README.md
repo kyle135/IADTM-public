@@ -117,7 +117,7 @@ mips32_1x4 #(
     .NUM_CORES(4)
 ) u_cpu_complex (
     .clk        (cpu_clk),
-    .rstn       (cpu_rstn),
+    .rst_n       (cpu_rst_n),
     
     // Instruction bus (to SDRAM or L2 cache)
     .i_HSEL     (i_HSEL),

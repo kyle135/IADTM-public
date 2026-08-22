@@ -121,7 +121,7 @@ module apb_sdram
     // Controller clock/reset + cmd-valid (domain depends on SD_ASYNC) and completion/status
     // brought back into the i_pclk (APB) domain -- all driven by the CDC generate below.
     wire         w_ctrl_clk;                        // controller clock (i_pclk or i_sdclk)
-    wire         w_ctrl_rstn;                       // controller reset (i_presetn or i_sdclk-synced)
+    wire         w_ctrl_rst_n;                       // controller reset (i_presetn or i_sdclk-synced)
     wire         w_ctrl_cmd_valid;                  // 1=controller command valid (start pulse accepted, in controller domain)
     wire         w_cmd_done;                        // 1-cycle in the i_pclk domain: transaction complete
     wire [15:0]  w_done_rdata;                      // read data, valid at w_cmd_done (i_pclk domain)
@@ -247,7 +247,7 @@ module apb_sdram
     generate
     if (!SD_ASYNC) begin : g_cdc_sync
         assign w_ctrl_clk       = i_pclk;
-        assign w_ctrl_rstn      = i_presetn;
+        assign w_ctrl_rst_n      = i_presetn;
         assign w_ctrl_cmd_valid = r_cmd_pending & w_sdram_cmd_ready; // issue while pending
         assign w_cmd_done       = w_sdram_rsp_valid;
         assign w_done_rdata     = w_sdram_rsp_rdata;
@@ -260,7 +260,7 @@ module apb_sdram
         logic [1:0] r_srst;
         always_ff @(posedge i_sdclk or negedge i_presetn)
             if (!i_presetn) r_srst <= 2'b00; else r_srst <= {r_srst[0], 1'b1};
-        wire w_sdrstn = r_srst[1];
+        wire w_sdrst_n = r_srst[1];
 
         // APB -> SD: toggle a request bit on each accepted start.
         logic r_req_tgl;
@@ -268,22 +268,22 @@ module apb_sdram
             if (!i_presetn)      r_req_tgl <= 1'b0;
             else if (w_start_ok) r_req_tgl <= ~r_req_tgl;
         logic [2:0] r_req_sync;
-        always_ff @(posedge i_sdclk or negedge w_sdrstn)
-            if (!w_sdrstn) r_req_sync <= 3'b000; else r_req_sync <= {r_req_sync[1:0], r_req_tgl};
+        always_ff @(posedge i_sdclk or negedge w_sdrst_n)
+            if (!w_sdrst_n) r_req_sync <= 3'b000; else r_req_sync <= {r_req_sync[1:0], r_req_tgl};
         wire w_sd_req_edge = r_req_sync[2] ^ r_req_sync[1];
 
         // SD-domain: hold "go" until the controller accepts the command.
         logic r_sd_go;
-        always_ff @(posedge i_sdclk or negedge w_sdrstn)
-            if (!w_sdrstn)                        r_sd_go <= 1'b0;
+        always_ff @(posedge i_sdclk or negedge w_sdrst_n)
+            if (!w_sdrst_n)                        r_sd_go <= 1'b0;
             else if (w_sd_req_edge)               r_sd_go <= 1'b1;
             else if (r_sd_go & w_sdram_cmd_ready) r_sd_go <= 1'b0;
 
         // SD -> APB: latch read data and toggle an ack on each completion.
         logic [15:0] r_sd_rdata;
         logic        r_ack_tgl;
-        always_ff @(posedge i_sdclk or negedge w_sdrstn)
-            if (!w_sdrstn) begin r_sd_rdata <= 16'd0; r_ack_tgl <= 1'b0; end
+        always_ff @(posedge i_sdclk or negedge w_sdrst_n)
+            if (!w_sdrst_n) begin r_sd_rdata <= 16'd0; r_ack_tgl <= 1'b0; end
             else if (w_sdram_rsp_valid) begin r_sd_rdata <= w_sdram_rsp_rdata; r_ack_tgl <= ~r_ack_tgl; end
         logic [2:0] r_ack_sync;
         always_ff @(posedge i_pclk or negedge i_presetn)
@@ -297,7 +297,7 @@ module apb_sdram
                        r_busy_sync <= {r_busy_sync[0], w_sdram_busy}; end
 
         assign w_ctrl_clk       = i_sdclk;
-        assign w_ctrl_rstn      = w_sdrstn;
+        assign w_ctrl_rst_n      = w_sdrst_n;
         assign w_ctrl_cmd_valid = r_sd_go & w_sdram_cmd_ready;
         assign w_cmd_done       = r_ack_sync[2] ^ r_ack_sync[1];  // i_pclk pulse per completion
         assign w_done_rdata     = r_sd_rdata;                     // stable at ack (MCP, qualified)
@@ -322,7 +322,7 @@ module apb_sdram
             // Global Signals                  // Size & Descriptions
             //---------------------------------//----------------------------------------
             .i_clk      ( w_ctrl_clk        ), // [ 1] Controller clock (i_pclk or i_sdclk domain)
-            .i_rstn     ( w_ctrl_rstn       ), // [ 1] Controller reset (i_presetn or i_sdclk-synced)
+            .i_rst_n     ( w_ctrl_rst_n       ), // [ 1] Controller reset (i_presetn or i_sdclk-synced)
             //---------------------------------//----------------------------------------
             // Command/Response Interface      // Size & Descriptions
             //---------------------------------//----------------------------------------
@@ -365,7 +365,7 @@ module apb_sdram
             // Global Signals                  // Size & Descriptions
             //---------------------------------//----------------------------------------
             .i_clk      ( w_ctrl_clk        ), // [ 1] Controller clock (i_pclk or i_sdclk domain)
-            .i_rstn     ( w_ctrl_rstn       ), // [ 1] Controller reset (i_presetn or i_sdclk-synced)
+            .i_rst_n     ( w_ctrl_rst_n       ), // [ 1] Controller reset (i_presetn or i_sdclk-synced)
             //---------------------------------//----------------------------------------
             // Command/Response Interface      // Size & Descriptions
             //---------------------------------//----------------------------------------
@@ -408,7 +408,7 @@ module apb_sdram
             // Global Signals                  // Size & Descriptions
             //---------------------------------//----------------------------------------
             .i_clk      ( w_ctrl_clk        ), // [ 1] Controller clock (i_pclk or i_sdclk domain)
-            .i_rstn     ( w_ctrl_rstn       ), // [ 1] Controller reset (i_presetn or i_sdclk-synced)
+            .i_rst_n     ( w_ctrl_rst_n       ), // [ 1] Controller reset (i_presetn or i_sdclk-synced)
             //---------------------------------//----------------------------------------
             // Command/Response Interface      // Size & Descriptions
             //---------------------------------//----------------------------------------

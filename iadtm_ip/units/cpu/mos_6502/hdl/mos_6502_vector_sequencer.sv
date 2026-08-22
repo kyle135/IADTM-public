@@ -23,7 +23,7 @@ module mos_6502_vector_sequencer
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
-    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_rst_n,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Inputs                                   // Descriptions
     //------------------------------------------//---------------------------------------
@@ -124,8 +124,8 @@ module mos_6502_vector_sequencer
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : VECTOR_STATE_REG
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : VECTOR_STATE_REG
+        if (!i_rst_n) begin
             r_vec_state   <= S_NORMAL;         // Start executing directly after reset
             r_vector_base <= VECTOR_RESET;     // Preserve reset base for debug/compat
         end

@@ -21,7 +21,7 @@ module mos_6502_program_counter
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
-    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_rst_n,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // Control signals                          // Descriptions
     //------------------------------------------//---------------------------------------
@@ -87,7 +87,7 @@ module mos_6502_program_counter
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : PC_REG
-        if      (!i_rstn) o_pc <= RESET_VECTOR;     // Initialize PC to 0xFFFC (6502 reset vector address)
+        if      (!i_rst_n) o_pc <= RESET_VECTOR;     // Initialize PC to 0xFFFC (6502 reset vector address)
         else if (i_load ) o_pc <= w_pc_next;        // Load computed next PC
         else if (i_inc  ) o_pc <= o_pc + PC_ONE;    // If increment is enabled, increment PC by 1
     end : PC_REG

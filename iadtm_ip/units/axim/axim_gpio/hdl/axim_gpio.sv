@@ -26,7 +26,7 @@ module axim_gpio
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_clk,                // System clock
-    input  wire           i_rstn,               // Active-low asynchronous reset
+    input  wire           i_rst_n,               // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // AXI4-Lite Write Address Channel          // Descriptions
     //------------------------------------------//---------------------------------------
@@ -106,8 +106,8 @@ module axim_gpio
     // Sequential logic
     //-----------------------------------------------------------------------------------
     // Write path — latch AW and W independently, commit when both received
-    always_ff @(posedge i_clk, negedge i_rstn) begin : WRITE_PATH
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : WRITE_PATH
+        if (!i_rst_n) begin
             o_s_axi_awready <= 1'b1;
             o_s_axi_wready  <= 1'b1;
             o_s_axi_bvalid  <= 1'b0;
@@ -166,8 +166,8 @@ module axim_gpio
     end : WRITE_PATH
 
     // Read path — single-cycle response
-    always_ff @(posedge i_clk, negedge i_rstn) begin : READ_PATH
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : READ_PATH
+        if (!i_rst_n) begin
             o_s_axi_arready <= 1'b1;
             o_s_axi_rvalid  <= 1'b0;
             o_s_axi_rdata   <= '0;
@@ -210,8 +210,8 @@ module axim_gpio
         if (SYNC_INPUT) begin : g_sync
             reg [N-1:0] r_gpio_in_meta;     // First flop — metastability staging
             reg [N-1:0] r_gpio_in_sync;     // Second flop — clock-domain-safe sample
-            always_ff @(posedge i_clk, negedge i_rstn) begin : GPIO_SYNC
-                if (!i_rstn) begin
+            always_ff @(posedge i_clk, negedge i_rst_n) begin : GPIO_SYNC
+                if (!i_rst_n) begin
                     r_gpio_in_meta <= '0;
                     r_gpio_in_sync <= '0;
                 end

@@ -74,7 +74,7 @@ Each sub-block independently decodes the instruction and asserts its result vali
 | Port                | Width | Description |
 |---------------------|-------|-------------|
 | `clk`               | 1     | Core clock |
-| `rstn`              | 1     | Active-low asynchronous reset |
+| `rst_n`              | 1     | Active-low asynchronous reset |
 | `rd_instruction`    | D     | instruction word |
 | `rd_instruction_valid` | 1   | instruction valid |
 | `rd_a_adr`          | O     | GPR source A address |

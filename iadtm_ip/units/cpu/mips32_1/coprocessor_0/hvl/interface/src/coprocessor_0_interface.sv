@@ -13,7 +13,7 @@ interface coprocessor_0_interface
     parameter integer O = 8  )
 (   input  wire       i_clk     );
 
-    logic          i_rstn;
+    logic          i_rst_n;
 
     // Inputs (driven to DUT)
     logic          cp0_en;

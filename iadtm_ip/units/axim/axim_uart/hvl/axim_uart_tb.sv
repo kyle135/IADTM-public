@@ -44,7 +44,7 @@ module axim_uart_tb;
     // DUT ports
     // -------------------------------------------------------------------------
     logic        clk;
-    logic        rstn;
+    logic        rst_n;
     logic        oversampling_mode = 1'b0;
     logic [15:0] baud_rate         = 16'd115200;   // informational only
     logic        stop_count        = 1'b0;          // 1 stop bit
@@ -68,7 +68,7 @@ module axim_uart_tb;
        .D        ( D           ))
     u_DUT (
         .clk               ( clk               ),
-        .rstn              ( rstn              ),
+        .rst_n              ( rst_n              ),
         .oversampling_mode ( oversampling_mode ),
         .baud_rate         ( baud_rate         ),
         .stop_count        ( stop_count        ),
@@ -168,10 +168,10 @@ module axim_uart_tb;
         $dumpvars(0, axim_uart_tb);
         $dumpon;
 
-        rstn    = 1'b0;
+        rst_n    = 1'b0;
         transmit = 1'b0;
         repeat(10) @(posedge clk);
-        rstn    = 1'b1;
+        rst_n    = 1'b1;
         repeat(5)  @(posedge clk);
 
         // T00 – idle-high check

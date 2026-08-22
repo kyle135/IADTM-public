@@ -27,7 +27,7 @@ block-beta
     block:inputs:1
         columns 1
         clk2["clk"]
-        rstn2["rstn"]
+        rst_n2["rst_n"]
         instruction["instruction[A-1:0]"]
         zero["zero"]
         jump["jump"]
@@ -55,7 +55,7 @@ block-beta
 | Port             | Direction | Width | Description                                   |
 |------------------|-----------|-------|-----------------------------------------------|
 | `clk`            | Input     | 1     | Core clock                                    |
-| `rstn`           | Input     | 1     | Active-low asynchronous reset                 |
+| `rst_n`           | Input     | 1     | Active-low asynchronous reset                 |
 | `instruction`    | Input     | A     | Current instruction word                      |
 | `zero`           | Input     | 1     | alu zero flag (branch taken condition)        |
 | `jump`           | Input     | 1     | jump instruction flag                         |
@@ -69,7 +69,7 @@ block-beta
 ```mermaid
 stateDiagram-v2
     [*] --> Reset
-    Reset --> Sequential : rstn rises
+    Reset --> Sequential : rst_n rises
 
     state Reset {
         [*] --> BootVector

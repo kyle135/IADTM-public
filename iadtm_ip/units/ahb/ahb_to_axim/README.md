@@ -61,7 +61,7 @@ No sub-modules; the bridge is small enough to be a single file.
 | Port  | Dir | Width | Description |
 |-------|-----|-------|-------------|
 | `clk`  | in  | 1 | System clock |
-| `rstn` | in  | 1 | Active-low asynchronous reset |
+| `rst_n` | in  | 1 | Active-low asynchronous reset |
 
 ### 4.2 AHB-Lite Slave Port
 
@@ -106,7 +106,7 @@ HRDATA:      --      --      --     RDATA
 
 ### 5.3 Reset
 
-`rstn=0` returns the FSM to `S_IDLE` and clears the latched
+`rst_n=0` returns the FSM to `S_IDLE` and clears the latched
 address/write/size registers and `HRDATA` latch. All AXI VALIDs go low,
 all READYs default to low.
 

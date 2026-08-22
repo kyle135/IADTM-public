@@ -18,7 +18,7 @@ A parameterizable single-clock-domain FIFO (First In, First Out) memory buffer. 
 | Port          | Direction | Width      | Description |
 |---------------|-----------|------------|-------------|
 | `clk`         | input     | 1          | Core clock |
-| `rstn`        | input     | 1          | Active-low asynchronous reset |
+| `rst_n`        | input     | 1          | Active-low asynchronous reset |
 | `fifo_wdata`  | input     | `[D-1:0]`  | Write data |
 | `fifo_wena`   | input     | 1          | Write enable |
 | `fifo_full`   | output    | 1          | FIFO full flag — asserted when no more writes can be accepted |
@@ -69,7 +69,7 @@ fifo_empty = (wptr[P-1:0] == rptr[P-1:0])
 
 ```mermaid
 stateDiagram-v2
-    [*] --> EMPTY : rstn = 0
+    [*] --> EMPTY : rst_n = 0
 
     EMPTY --> PARTIAL : fifo_wena\n(first write)
     PARTIAL --> PARTIAL : fifo_wena | fifo_rena\n(not at boundary)
@@ -126,12 +126,12 @@ graph TD
 
 ### counter Module
 
-The `counter` module is a simple registered counter (width `C` bits). On each clock edge where `inc` is asserted, the counter advances. The counter resets to zero on active-low `rstn`.
+The `counter` module is a simple registered counter (width `C` bits). On each clock edge where `inc` is asserted, the counter advances. The counter resets to zero on active-low `rst_n`.
 
 | Port   | Direction | Width      | Description |
 |--------|-----------|------------|-------------|
 | `clk`  | input     | 1          | Clock |
-| `rstn` | input     | 1          | Active-low reset |
+| `rst_n` | input     | 1          | Active-low reset |
 | `inc`  | input     | 1          | Advance counter |
 | `cnt`  | output    | `[C-1:0]`  | counter value |
 

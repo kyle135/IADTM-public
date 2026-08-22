@@ -152,10 +152,10 @@ module mips32_1_tb;
     //-------------------------------------------------------------------------
     // Instruction MMU Passive Interface (u_immu — IF stage address translation)
     //-------------------------------------------------------------------------
-    // memory_management_unit_if's i_rstn lives internally (driven via driver_cb
+    // memory_management_unit_if's i_rst_n lives internally (driven via driver_cb
     // in standalone mode). Here it's only a passive observer of u_immu/u_dmmu,
-    // so we mirror the parent CPU's i_rstn onto dut_if.i_rstn via an always_comb
-    // below; no `.i_rstn` port connection at instance time.
+    // so we mirror the parent CPU's i_rst_n onto dut_if.i_rst_n via an always_comb
+    // below; no `.i_rst_n` port connection at instance time.
     memory_management_unit_if #(
         .A ( A )
     ) immu_intf (
@@ -171,11 +171,11 @@ module mips32_1_tb;
         .i_clk  ( i_clk            )
     );
 
-    // Mirror the parent CPU's reset into the (now internally-declared) i_rstn
+    // Mirror the parent CPU's reset into the (now internally-declared) i_rst_n
     // of each MMU interface so passive monitors / assertions see the same
     // reset event the DUT sees.
-    assign immu_intf.i_rstn = mips_intf.i_rstn;
-    assign dmmu_intf.i_rstn = mips_intf.i_rstn;
+    assign immu_intf.i_rst_n = mips_intf.i_rst_n;
+    assign dmmu_intf.i_rst_n = mips_intf.i_rst_n;
 
     // Interface variants without ports keep i_clk as an internal signal.
     always_comb begin
@@ -225,7 +225,7 @@ module mips32_1_tb;
         // Global Signals
         //---------------------------------------------------------------------
         .i_clk                ( i_clk                   ),
-        .i_rstn               ( mips_intf.i_rstn        ),
+        .i_rst_n               ( mips_intf.i_rst_n        ),
         //---------------------------------------------------------------------
         // AHB-Lite instruction Interface
         //---------------------------------------------------------------------
@@ -258,7 +258,7 @@ module mips32_1_tb;
     // Observes the EX-stage CP0 pipeline registers and the CP0 output signals.
     //=========================================================================
     always_comb begin
-        cp0_intf.i_rstn         = mips_intf.i_rstn;
+        cp0_intf.i_rst_n         = mips_intf.i_rst_n;
         cp0_intf.cp0_en         = u_dut.ex_cp0_en;
         cp0_intf.cp0_we         = u_dut.ex_cp0_we;
         cp0_intf.cp0_addr       = u_dut.ex_cp0_adr;
@@ -280,7 +280,7 @@ module mips32_1_tb;
     // control-register interface (CFC1/CTC1 path).
     //=========================================================================
     always_comb begin
-        cp1_intf.i_rstn           = mips_intf.i_rstn;
+        cp1_intf.i_rst_n           = mips_intf.i_rst_n;
         cp1_intf.cp1_en           = u_dut.ex_cp1_en;
         cp1_intf.cp1_we           = u_dut.ex_cp1_we;
         cp1_intf.cp1_addr         = u_dut.ex_cp1_adr;
@@ -333,7 +333,7 @@ module mips32_1_tb;
 
     //=========================================================================
     always_comb begin
-        alu_intf.i_rstn                 = mips_intf.i_rstn;
+        alu_intf.i_rst_n                 = mips_intf.i_rst_n;
         // alu Inputs (from RD stage → alu)
         alu_intf.rd_instruction         = u_dut.rd_instruction;
         alu_intf.rd_instruction_valid   = u_dut.rd_instruction_valid;
@@ -359,7 +359,7 @@ module mips32_1_tb;
     // Connects program_counter_interface signals to DUT internal PC signals.
     //=========================================================================
     always_comb begin
-        pc_intf.i_rstn                 = mips_intf.i_rstn;
+        pc_intf.i_rst_n                 = mips_intf.i_rst_n;
         // PC Inputs (control signals from RD stage)
         pc_intf.instruction            = u_dut.rd_instruction;
         pc_intf.zero                   = u_dut.rd_zero;  // Branch comparator output from DUT
@@ -367,7 +367,7 @@ module mips32_1_tb;
         pc_intf.branch                 = u_dut.rd_branch;
         pc_intf.jump_target            = u_dut.rd_a_dat;
 
-        idec_intf.i_rstn              = mips_intf.i_rstn;
+        idec_intf.i_rst_n              = mips_intf.i_rst_n;
         // Pipeline Control
         idec_intf.if_stall            = u_dut.if_stall;
         idec_intf.if_flush            = u_dut.if_flush;
@@ -396,7 +396,7 @@ module mips32_1_tb;
     // Connects registers_interface to DUT internal register file signals.
     //=========================================================================
     always_comb begin
-        reg_intf.i_rstn                 = mips_intf.i_rstn;
+        reg_intf.i_rst_n                 = mips_intf.i_rst_n;
         // Pipeline Control (registers outputs: id_stall/id_flush → DUT: rd_stall/rd_flush)
         reg_intf.id_stall               = u_dut.rd_stall;
         reg_intf.id_flush               = u_dut.rd_flush;
@@ -448,9 +448,9 @@ module mips32_1_tb;
     // Reset Generation
     //=========================================================================
     initial begin
-        mips_intf.i_rstn = 1'b0;
+        mips_intf.i_rst_n = 1'b0;
         repeat(20) @(posedge i_clk);
-        mips_intf.i_rstn = 1'b1;
+        mips_intf.i_rst_n = 1'b1;
     end
 
     //=========================================================================

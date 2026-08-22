@@ -35,9 +35,9 @@ module fifo_synchronous_uvm_tb;
     // Reset Generation
     //-------------------------------------------------------------------------
     initial begin
-        intf.rstn = 1'b0;
+        intf.rst_n = 1'b0;
         repeat (10) @(posedge intf.clk);
-        intf.rstn = 1'b1;
+        intf.rst_n = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -50,7 +50,7 @@ module fifo_synchronous_uvm_tb;
         .N ( FIFO_DEPTH )
     ) u_dut (
         .i_clk      ( intf.clk   ),
-        .i_rst_n    ( intf.rstn  ),
+        .i_rst_n    ( intf.rst_n  ),
         .i_wena     ( intf.wena  ),
         .i_wdat     ( intf.wdat  ),
         .o_full     ( intf.full  ),

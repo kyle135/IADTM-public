@@ -214,7 +214,7 @@ $FFFC–$FFFD   RESET vector (low, high)
 $FFFE–$FFFF   IRQ/BRK vector (low, high)
 ```
 
-**Reset / boot vector.** On power-up or reset (`i_rstn` low), the `PC` register initialises
+**Reset / boot vector.** On power-up or reset (`i_rst_n` low), the `PC` register initialises
 directly to `$FFFC` — the location of the **reset vector**. Program bytes are expected to
 start at `$FFFC` in test ROMs (wrapping through `$0000` as needed). In real hardware the CPU
 reads the two bytes at `$FFFC`/`$FFFD` as a vector address and then jumps there; that
@@ -571,7 +571,7 @@ Port names carry the `i_`/`o_`/`t_` prefix exactly as declared, per
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
 | `i_clk`    | in | 1 | System clock (phi2), rising-edge active. |
-| `i_rstn`   | in | 1 | Active-low asynchronous reset. |
+| `i_rst_n`   | in | 1 | Active-low asynchronous reset. |
 | `i_phi1`   | in | 1 | Phase-1 clock input (unused in baseline; tie low). |
 | `i_m2_ext` | in | 1 | External M2 phase gate — equivalent to original phi2; tie high for normal single-cycle operation. |
 
@@ -590,8 +590,8 @@ Port names carry the `i_`/`o_`/`t_` prefix exactly as declared, per
 | `o_sync`         | out | 1         | High during opcode fetch cycle (= `ir_load`). |
 | `o_phi2_stopped` | out | 1         | Clock-stopped (wait-state) signal asserted while `i_ready_n` is low. |
 
-**Reset Behaviour.** Reset is active-low and asynchronous (`@(posedge i_clk, negedge i_rstn)`
-per the coding standard). On `i_rstn` low the `PC` register initialises directly to the reset
+**Reset Behaviour.** Reset is active-low and asynchronous (`@(posedge i_clk, negedge i_rst_n)`
+per the coding standard). On `i_rst_n` low the `PC` register initialises directly to the reset
 vector `$FFFC`; the register file resets to A/X/Y = `$00`, SP = `$FD`, P = `$24`. The
 real-hardware vector-read fetch at `$FFFC`/`$FFFD` is skipped — execution begins directly at
 `$FFFC` (see [§2.3](#23-memory-model--address-space)).
@@ -1085,7 +1085,7 @@ Timing target for the next build:
 Flow notes:
 - Internal tri-state on `o_data` is driven deterministically (`0` on reads) so synthesis does
    not infer unwanted tri-state logic.
-- Asynchronous control inputs (`i_rstn`, `i_irq_n`, `i_nmi_n`, `i_so_n`, `i_ready_n`) are
+- Asynchronous control inputs (`i_rst_n`, `i_irq_n`, `i_nmi_n`, `i_so_n`, `i_ready_n`) are
    still excluded from synchronous timing-closure checks.
 - This native optimizing flow currently stops after floorplanning/placement; routing, GDS export,
    and signoff remain future work.

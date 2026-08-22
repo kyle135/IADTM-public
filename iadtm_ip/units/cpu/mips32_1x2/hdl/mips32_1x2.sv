@@ -40,7 +40,7 @@ module mips32_1x2
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
     input  wire         cpu_clk,     // CPU complex clock (independent of DDR/PCIe)
-    input  wire         cpu_rstn,    // Active-low asynchronous reset
+    input  wire         cpu_rst_n,    // Active-low asynchronous reset
     input  wire [NUM_CORES-1:0] core_enable, // Per-core run enable; low holds that core in reset
     //-------------------------------//------------------------------------------------
     // Instruction-bus AHB master    // → upstream system arbiter → DDR
@@ -182,7 +182,7 @@ module mips32_1x2
 				//--------------------------------------//-------------------------------
                 
                 .i_clk    ( cpu_clk                  ), // [  1] CPU clock
-                .i_rstn   ( cpu_rstn & core_enable[ci] ), // [  1] Global reset plus per-core release
+                .i_rst_n   ( cpu_rst_n & core_enable[ci] ), // [  1] Global reset plus per-core release
                 .ll_invalidate ( w_ll_invalidate      ), // [  1] Any completed shared-path store
                 //-------------------------------// Instruction AHB port (→ I-bus arbiter)
                 .i_HSEL   ( w_ci_HSEL  [ci]          ),  // [  1]
@@ -219,7 +219,7 @@ module mips32_1x2
     ) u_i_arb (
         //-------------------------------// Global
         .i_clk    ( cpu_clk        ),   // [  1] CPU clock
-        .i_rstn   ( cpu_rstn       ),   // [  1] Active-low reset
+        .i_rst_n   ( cpu_rst_n       ),   // [  1] Active-low reset
         //-------------------------------// Masters (4 core instruction ports)
         .i_m_HSEL   ( w_ci_HSEL      ),   // [  4]
         .i_m_HWRITE ( w_ci_HWRITE    ),   // [  4]
@@ -252,7 +252,7 @@ module mips32_1x2
     ) u_d_arb (
         //-------------------------------// Global
         .i_clk    ( cpu_clk        ),   // [  1] CPU clock
-        .i_rstn   ( cpu_rstn       ),   // [  1] Active-low reset
+        .i_rst_n   ( cpu_rst_n       ),   // [  1] Active-low reset
         //-------------------------------// Masters (4 core data ports)
         .i_m_HSEL   ( w_cd_HSEL      ),   // [  4]
         .i_m_HWRITE ( w_cd_HWRITE    ),   // [  4]
@@ -287,7 +287,7 @@ module mips32_1x2
     ) u_decoder (
         //-------------------------------// Global
         .clk      ( cpu_clk        ),   // [  1] CPU clock
-        .rstn     ( cpu_rstn       ),   // [  1] Active-low reset
+        .rst_n     ( cpu_rst_n       ),   // [  1] Active-low reset
         //-------------------------------// Master (from D-bus arbiter)
         .m_HSEL   ( w_darb_HSEL    ),   // [  1]
         .m_HWRITE ( w_darb_HWRITE  ),   // [  1]
@@ -337,7 +337,7 @@ module mips32_1x2
         .D  ( D )
     ) u_i_cache (
         .i_clk    ( cpu_clk        ),   // [  1]
-        .i_rstn   ( cpu_rstn       ),   // [  1]
+        .i_rst_n   ( cpu_rst_n       ),   // [  1]
         //-------------------------------// Slave (from I-bus arbiter)
         .i_s_HSEL   ( w_iarb_HSEL   ),   // [  1]
         .i_s_HTRANS ( w_iarb_HTRANS ),   // [  2]
@@ -370,7 +370,7 @@ module mips32_1x2
         .D  ( D )
     ) u_d_cache (
         .i_clk    ( cpu_clk        ),   // [  1]
-        .i_rstn   ( cpu_rstn       ),   // [  1]
+        .i_rst_n   ( cpu_rst_n       ),   // [  1]
         //-------------------------------// Slave (from AHB decoder DDR slave)
         .i_s_HSEL   ( w_ddec_HSEL   ),   // [  1]
         .i_s_HTRANS ( w_ddec_HTRANS ),   // [  2]
@@ -403,7 +403,7 @@ module mips32_1x2
         .HEX_FILE ( "hdl/boot_rom.hex" )
     ) u_boot_rom (
         .clk    ( cpu_clk       ),
-        .rstn   ( cpu_rstn      ),
+        .rst_n   ( cpu_rst_n      ),
         .HSEL   ( w_boot_HSEL   ),
         .HWRITE ( w_boot_HWRITE ),
         .HTRANS ( w_boot_HTRANS ),

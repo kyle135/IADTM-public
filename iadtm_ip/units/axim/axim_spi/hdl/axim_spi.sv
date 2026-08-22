@@ -49,7 +49,7 @@ module axim_spi
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_clk,                // System clock
-    input  wire           i_rstn,               // Active-low asynchronous reset
+    input  wire           i_rst_n,               // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // AXI4-Lite Write Address Channel          // Descriptions
     //------------------------------------------//---------------------------------------
@@ -160,8 +160,8 @@ module axim_spi
     // Write path — latch AW and W independently, commit when both received.
     // Also handles: start-request consumption, IRQ rising-edge set (busy→idle),
     // and the per-cycle r_busy_prev shadow used for that edge detect.
-    always_ff @(posedge i_clk, negedge i_rstn) begin : WRITE_PATH
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : WRITE_PATH
+        if (!i_rst_n) begin
             o_s_axi_awready <= 1'b1;
             o_s_axi_wready  <= 1'b1;
             o_s_axi_bvalid  <= 1'b0;
@@ -266,8 +266,8 @@ module axim_spi
     end : WRITE_PATH
 
     // Read path — single-cycle response
-    always_ff @(posedge i_clk, negedge i_rstn) begin : READ_PATH
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : READ_PATH
+        if (!i_rst_n) begin
             o_s_axi_arready <= 1'b1;
             o_s_axi_rvalid  <= 1'b0;
             o_s_axi_rdata   <= '0;
@@ -348,7 +348,7 @@ module axim_spi
         .i_spi_miso     ( i_spi_miso     ),
         .o_spi_dir      ( o_spi_dir      ),
         .i_clk          ( i_clk          ),
-        .i_rstn         ( i_rstn         ),
+        .i_rst_n         ( i_rst_n         ),
         .i_spi_start    ( w_spi_start    ),
         .o_spi_done     ( w_spi_done     ),
         .i_spi_dato     ( r_wdata        ),

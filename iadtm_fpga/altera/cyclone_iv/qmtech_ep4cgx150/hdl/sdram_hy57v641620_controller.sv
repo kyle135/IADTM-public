@@ -82,7 +82,7 @@ module sdram_hy57v641620_controller #(
     // Clock and reset                 // Description
     //---------------------------------//------------------------------------------------
     input  wire                       i_clk,        // controller clock
-    input  wire                       i_rstn,       // synchronous reset, active-low
+    input  wire                       i_rst_n,       // synchronous reset, active-low
 
     //---------------------------------//------------------------------------------------
     // Command interface (in)          // Description
@@ -224,7 +224,7 @@ module sdram_hy57v641620_controller #(
     // the FSM clears it when it issues the AUTO REFRESH. One pending request is
     // sufficient (serviced within one transaction time, << tREFI).
     always_ff @(posedge i_clk) begin : REFRESH_TIMER
-        if (!i_rstn || !o_init_done) begin
+        if (!i_rst_n || !o_init_done) begin
             r_refi_cnt <= '0;
             r_ref_req  <= 1'b0;
         end
@@ -242,7 +242,7 @@ module sdram_hy57v641620_controller #(
 
     // Command-acceptance / holding register: independent of FSM state.
     always_ff @(posedge i_clk) begin : CMD_ACCEPT
-        if (!i_rstn) begin
+        if (!i_rst_n) begin
             r_cmd_pending <= 1'b0;
             r_hold_write  <= 1'b0;
             r_hold_bank   <= '0;
@@ -268,7 +268,7 @@ module sdram_hy57v641620_controller #(
 
     // Main control FSM.
     always_ff @(posedge i_clk) begin : SDRAM_FSM
-        if (!i_rstn) begin
+        if (!i_rst_n) begin
             r_state     <= ST_PU;
             r_wait      <= WAIT_W'(C_PU - 1);
             r_init_ref  <= '0;

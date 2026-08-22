@@ -46,11 +46,11 @@ module fifo_to_bram_uvm_tb;
     // Reset Generation
     //-------------------------------------------------------------------------
     initial begin
-        intf.rstn = 1'b0;
+        intf.rst_n = 1'b0;
         intf.reset_fifo_inputs();
         intf.reset_control_inputs();
         repeat (20) @(posedge clk);
-        intf.rstn = 1'b1;
+        intf.rst_n = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -63,7 +63,7 @@ module fifo_to_bram_uvm_tb;
         .B ( B )
     ) u_dut (
         .clk        ( intf.clk        ),
-        .rstn       ( intf.rstn       ),
+        .rst_n       ( intf.rst_n       ),
         .arm        ( intf.arm        ),
         .done       ( intf.done       ),
         .fifo_rena  ( intf.fifo_rena  ),

@@ -37,7 +37,7 @@ class mem_responder extends uvm_driver #(uvm_sequence_item);
         vif.mem_cb.mem_ack   <= 1'b0;
         vif.mem_cb.mem_rdata <= '0;
 
-        @(posedge vif.clk iff vif.rstn === 1'b1);
+        @(posedge vif.clk iff vif.rst_n === 1'b1);
 
         forever begin
             // Wait for the DUT to issue a memory request

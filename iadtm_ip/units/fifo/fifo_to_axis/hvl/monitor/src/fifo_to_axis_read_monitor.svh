@@ -44,14 +44,14 @@ class fifo_to_axis_read_monitor extends uvm_monitor;
         fifo_to_axis_read_sequence_item item;
 
         // Wait for reset deassertion
-        @(posedge intf.rstn);
+        @(posedge intf.rst_n);
 
         forever begin
             @(posedge intf.clk);
             #1; // Allow NBA to settle
 
             // AXI-Stream handshake: tvalid & tready both high
-            if (intf.rstn && intf.axis_tvalid && intf.axis_tready) begin
+            if (intf.rst_n && intf.axis_tvalid && intf.axis_tready) begin
                 item = fifo_to_axis_read_sequence_item::type_id::create("item");
                 item.tdata = intf.axis_tdata;
                 `uvm_info("fifo_to_axis_read_monitor",

@@ -21,7 +21,7 @@ module apb_peripherals
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_clk,               // Peripheral clock
-    input  wire            i_rstn,              // Active-low asynchronous reset
+    input  wire            i_rst_n,              // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // APB slave-facing interface               // Descriptions
     //------------------------------------------//---------------------------------------
@@ -127,7 +127,7 @@ module apb_peripherals
         .MAX_HEIGHT         ( 240             )
     ) u_apb_vga (
         .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
+        .i_presetn          ( i_rst_n          ),
         .i_paddr            ( i_apb_paddr[23:0] ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
@@ -158,7 +158,7 @@ module apb_peripherals
         .I                  ( 1               )
     ) u_apb_ps2 (
         .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
+        .i_presetn          ( i_rst_n          ),
         .i_paddr            ( i_apb_paddr[7:0] ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
@@ -182,7 +182,7 @@ module apb_peripherals
         .I                  ( 2               )
     ) u_apb_uart (
         .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
+        .i_presetn          ( i_rst_n          ),
         .i_paddr            ( i_apb_paddr[7:0] ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
@@ -207,7 +207,7 @@ module apb_peripherals
         .FIFO_DEPTH         ( 16              )
     ) u_apb_i2c0 (
         .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
+        .i_presetn          ( i_rst_n          ),
         .i_paddr            ( i_apb_paddr[7:0] ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
@@ -233,7 +233,7 @@ module apb_peripherals
         .FIFO_DEPTH         ( 16              )
     ) u_apb_i2c1 (
         .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
+        .i_presetn          ( i_rst_n          ),
         .i_paddr            ( i_apb_paddr[7:0] ),
         .i_pprot            ( 3'b000          ),
         .i_pselx            ( w_apb_pselx     ),
@@ -257,7 +257,7 @@ module apb_peripherals
         .I                  ( 5               )
     ) u_apb_sdram (
         .i_pclk             ( i_clk           ),
-        .i_presetn          ( i_rstn          ),
+        .i_presetn          ( i_rst_n          ),
         .i_sdclk            ( i_clk           ), // SD_ASYNC=0: controller shares i_clk (single-clock)
         .i_paddr            ( i_apb_paddr[7:0] ),
         .i_pprot            ( 3'b000          ),

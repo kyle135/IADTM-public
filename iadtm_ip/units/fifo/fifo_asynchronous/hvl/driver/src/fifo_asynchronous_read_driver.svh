@@ -44,7 +44,7 @@ class fifo_asynchronous_read_driver extends uvm_driver #(fifo_asynchronous_read_
         intf.reset_read_inputs();
 
         // Wait for reset deassertion
-        @(posedge intf.rrstn);
+        @(posedge intf.rrst_n);
         @(posedge intf.rclk);
 
         forever begin

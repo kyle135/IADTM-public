@@ -20,7 +20,7 @@
 //   T5: A read with i_awena=1 same cycle => o_ardat == OLD mem (READ_FIRST proof).
 //   T6: Byte-strobe write on Port A — only strobed lanes update.
 //   T7: Byte-strobe write on Port B — only strobed lanes update (symmetry).
-//   T8: RESET_RDAT=1 — pulse i_arstn=0, i_brstn=0 and verify o_*rdat → 0.
+//   T8: RESET_RDAT=1 — pulse i_arst_n=0, i_brst_n=0 and verify o_*rdat → 0.
 //   T9: MEM_INIT_FILE — read addresses 0..3 on both ports, verify preload.
 //-----------------------------------------------------------------------------
 module true_dual_port_memory_tb;
@@ -33,8 +33,8 @@ module true_dual_port_memory_tb;
     // ---- DUT 1: RESET_RDAT=0 (default), no reset on read registers ----
     reg              aclk = 1'b0;
     reg              bclk = 1'b0;
-    reg              arstn = 1'b1;
-    reg              brstn = 1'b1;
+    reg              arst_n = 1'b1;
+    reg              brst_n = 1'b1;
 
     reg  [AW-1:0]    i_aadr  = {AW{1'b0}};
     reg              i_aena  = 1'b0;
@@ -51,8 +51,8 @@ module true_dual_port_memory_tb;
     wire [D-1:0]     o_brdat;
 
     // ---- DUT 2: RESET_RDAT=1 ----
-    reg              arstn_r = 1'b1;
-    reg              brstn_r = 1'b1;
+    reg              arst_n_r = 1'b1;
+    reg              brst_n_r = 1'b1;
     reg  [AW-1:0]    i_aadr_r  = {AW{1'b0}};
     reg              i_aena_r  = 1'b0;
     reg              i_awena_r = 1'b0;
@@ -75,7 +75,7 @@ module true_dual_port_memory_tb;
         .D(D), .N(N)
     ) u_dut (
         .i_aclk   ( aclk     ),
-        .i_arstn  ( 1'b1     ),
+        .i_arst_n  ( 1'b1     ),
         .i_aadr   ( i_aadr   ),
         .i_aena   ( i_aena   ),
         .i_awena  ( i_awena  ),
@@ -83,7 +83,7 @@ module true_dual_port_memory_tb;
         .i_awdat  ( i_awdat  ),
         .o_ardat  ( o_ardat  ),
         .i_bclk   ( bclk     ),
-        .i_brstn  ( 1'b1     ),
+        .i_brst_n  ( 1'b1     ),
         .i_badr   ( i_badr   ),
         .i_bena   ( i_bena   ),
         .i_bwena  ( i_bwena  ),
@@ -96,7 +96,7 @@ module true_dual_port_memory_tb;
         .D(D), .N(N), .RESET_RDAT(1)
     ) u_dut_rst (
         .i_aclk   ( aclk      ),
-        .i_arstn  ( arstn_r   ),
+        .i_arst_n  ( arst_n_r   ),
         .i_aadr   ( i_aadr_r  ),
         .i_aena   ( i_aena_r  ),
         .i_awena  ( i_awena_r ),
@@ -104,7 +104,7 @@ module true_dual_port_memory_tb;
         .i_awdat  ( i_awdat_r ),
         .o_ardat  ( o_ardat_r ),
         .i_bclk   ( bclk      ),
-        .i_brstn  ( brstn_r   ),
+        .i_brst_n  ( brst_n_r   ),
         .i_badr   ( i_badr_r  ),
         .i_bena   ( i_bena_r  ),
         .i_bwena  ( 1'b0      ),
@@ -118,7 +118,7 @@ module true_dual_port_memory_tb;
         .MEM_INIT_FILE("hvl/true_dual_port_memory_init.hex")
     ) u_dut_init (
         .i_aclk   ( aclk      ),
-        .i_arstn  ( 1'b1      ),
+        .i_arst_n  ( 1'b1      ),
         .i_aadr   ( i_aadr_i  ),
         .i_aena   ( i_aena_i  ),
         .i_awena  ( 1'b0      ),
@@ -126,7 +126,7 @@ module true_dual_port_memory_tb;
         .i_awdat  ( {D{1'b0}} ),
         .o_ardat  ( o_ardat_i ),
         .i_bclk   ( bclk      ),
-        .i_brstn  ( 1'b1      ),
+        .i_brst_n  ( 1'b1      ),
         .i_badr   ( i_badr_i  ),
         .i_bena   ( i_bena_i  ),
         .i_bwena  ( 1'b0      ),
@@ -313,7 +313,7 @@ module true_dual_port_memory_tb;
         b_read ('h500, tmp);
         check_eq(7, tmp, 32'h0022_0044);
 
-        // T8: RESET_RDAT — pulse i_arstn / i_brstn low
+        // T8: RESET_RDAT — pulse i_arst_n / i_brst_n low
         $display("--- T8: RESET_RDAT clears o_ardat / o_brdat ---");
         // Load both read registers via the reset-capable DUT
         @(negedge aclk);
@@ -337,17 +337,17 @@ module true_dual_port_memory_tb;
         check_eq(8, o_brdat_r, 32'hCAFE_F00D);
         // Pulse resets low
         @(negedge aclk);
-        arstn_r = 1'b0;
+        arst_n_r = 1'b0;
         @(posedge aclk);
         @(negedge aclk);
-        arstn_r = 1'b1;
+        arst_n_r = 1'b1;
         @(posedge aclk);
         check_eq(8, o_ardat_r, 32'h0000_0000);
         @(negedge bclk);
-        brstn_r = 1'b0;
+        brst_n_r = 1'b0;
         @(posedge bclk);
         @(negedge bclk);
-        brstn_r = 1'b1;
+        brst_n_r = 1'b1;
         @(posedge bclk);
         check_eq(8, o_brdat_r, 32'h0000_0000);
 

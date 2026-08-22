@@ -15,7 +15,7 @@ module display_port
     // Global Signals                           // Descriptions
     //------------------------------------------//-----------------------------
     input  wire        clk,                     // System / link clock
-    input  wire        rstn,                    // Reset (active low)
+    input  wire        rst_n,                    // Reset (active low)
     //------------------------------------------//-----------------------------
     // Pixel Interface                          // Descriptions
     //------------------------------------------//-----------------------------
@@ -84,12 +84,12 @@ module display_port
     //-----------------------------------------------------------------------------------
     // HPD Synchroniser (2-stage)
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) hpd_sync <= 8'h00;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) hpd_sync <= 8'h00;
         else       hpd_sync <= {hpd_sync[6:0], hpd};
     end
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) hpd_r <= 1'b0;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) hpd_r <= 1'b0;
         else       hpd_r <= &hpd_sync; // assert only when all 8 stages agree
     end
 
@@ -122,8 +122,8 @@ module display_port
     //-----------------------------------------------------------------------------------
     // Link Training State Machine
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             link_state  <= S_IDLE;
             train_timer <= '0;
         end else begin
@@ -161,8 +161,8 @@ module display_port
     //   During blanking:     send BS/BE + fill words
     //-----------------------------------------------------------------------------------
     logic rd [0:3]; // Running disparity per lane
-    always_ff @(posedge clk or negedge rstn) begin : SYMBOL_GEN
-        if (!rstn) begin
+    always_ff @(posedge clk or negedge rst_n) begin : SYMBOL_GEN
+        if (!rst_n) begin
             for (int i = 0; i < 4; i++) begin
                 lane_sym[i] <= K28_5_POS;
                 rd[i]       <= 1'b0;
@@ -235,8 +235,8 @@ module display_port
     //-----------------------------------------------------------------------------------
     // AUX Channel (Manchester-II encoded, behavioral tristate stub)
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             aux_oe <= 1'b0;
             aux_tx <= 1'b1;
         end else begin

@@ -32,7 +32,7 @@ An HDMI 1.x transmitter producing TMDS-encoded differential signal pairs. Expect
 |------|-----------|-------------|
 | `clk_pixel` | input | Pixel clock |
 | `clk_5x` | input | 5× serial clock (for TMDS serialisation) |
-| `rstn` | input | Active-low reset |
+| `rst_n` | input | Active-low reset |
 | `red_i`, `green_i`, `blue_i` | input | RGB pixel data (8 bits per channel) |
 | `tmds_clk_p/n` | output | Differential-style TMDS clock pair |
 | `tmds_data_p/n[2:0]` | output | Three differential-style data pairs |

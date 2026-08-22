@@ -33,7 +33,7 @@ module data_memory
     // Global Signals                      // Description(s)
     //-------------------------------------//--------------------------------------------
     input  wire         i_clk,               // Core Clock
-    input  wire         i_rstn,              // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire         i_rst_n,              // Asynchronous Reset, Synchronous Set (Active-Low)
     input  wire         ll_invalidate,        // External store completed; clear LL reservation
     //-------------------------------------//--------------------------------------------
     // CPU Pipeline Interface              // Description(s)
@@ -248,8 +248,8 @@ module data_memory
         endcase
     end : p_fsm_next
 
-    always_ff @(posedge i_clk or negedge i_rstn) begin : p_fsm_state
-        if (~i_rstn)
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_fsm_state
+        if (~i_rst_n)
             state_r <= S_IDLE;
         else
             state_r <= state_next;
@@ -257,8 +257,8 @@ module data_memory
 
     // After a completed beat, ignore one IDLE-cycle request sample so EX can advance
     // off the held memory op while stall is dropped.
-    always_ff @(posedge i_clk or negedge i_rstn) begin : p_accept_holdoff
-        if (~i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_accept_holdoff
+        if (~i_rst_n) begin
             holdoff_accept_r <= 1'b0;
         end
         else if (state_r == S_DATA && HREADY) begin
@@ -272,8 +272,8 @@ module data_memory
     //-----------------------------------------------------------------------------------
     // Capture request parameters at IDLE -> ADDR transition
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin : p_capture
-        if (~i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_capture
+        if (~i_rst_n) begin
             op_r          <= 6'b0;
             byte_offset_r <= 2'b0;
             addr_r        <= {A{1'b0}};
@@ -404,8 +404,8 @@ module data_memory
     // A completed aligned full-word LW/SW/LWC1/SWC1 advertises the next address as
     // a potential continuation beat. The subsequent matching transfer is emitted as SEQ.
     // Any non-participating access, suppressed request, or idle cycle terminates the burst.
-    always_ff @(posedge i_clk or negedge i_rstn) begin : p_burst_track
-        if (~i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_burst_track
+        if (~i_rst_n) begin
             burst_active_r    <= 1'b0;
             burst_next_addr_r <= {(A-2){1'b0}};
             burst_is_write_r  <= 1'b0;
@@ -429,8 +429,8 @@ module data_memory
     //-----------------------------------------------------------------------------------
     // LL/SC linked-address tracking
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin : p_ll_sc
-        if (~i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_ll_sc
+        if (~i_rst_n) begin
             ll_valid_r <= 1'b0;
             ll_addr_r  <= {(A-2){1'b0}};
         end

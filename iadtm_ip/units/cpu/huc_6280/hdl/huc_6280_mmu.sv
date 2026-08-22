@@ -13,7 +13,7 @@
 `default_nettype none
 module huc_6280_mmu (
     input  wire        i_clk,
-    input  wire        i_rstn,
+    input  wire        i_rst_n,
     input  wire [15:0] i_logical_addr,
     input  wire        i_mpr_write,
     input  wire [7:0]  i_mpr_mask,
@@ -68,7 +68,7 @@ module huc_6280_mmu (
                        (o_physical_addr[12:0] <= 13'h07FF));
 
     always_ff @(posedge i_clk) begin
-        if (!i_rstn) begin
+        if (!i_rst_n) begin
             r_mpr0 <= 8'h00;
             r_mpr1 <= 8'h00;
             r_mpr2 <= 8'h00;

@@ -33,7 +33,7 @@ module ddr_arb_tb;
     localparam CLK_P = 10;          // 10 ns → 100 MHz
 
     logic clk  = 1'b0;
-    logic rstn = 1'b0;
+    logic rst_n = 1'b0;
 
     always #(CLK_P/2) clk = ~clk;
 
@@ -92,7 +92,7 @@ module ddr_arb_tb;
     //--------------------------------------------------------------------------
     ddr_arb u_dut (
         .clk               (clk             ),
-        .rstn              (rstn            ),
+        .rst_n              (rst_n            ),
         .instr_HSEL        (instr_HSEL      ),
         .instr_HWRITE      (instr_HWRITE    ),
         .instr_HTRANS      (instr_HTRANS    ),
@@ -143,8 +143,8 @@ module ddr_arb_tb;
     logic         rd_pending      = 1'b0;
     logic [ 3:0]  rd_delay_cnt    = 4'd0;
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             rd_pending        <= 1'b0;
             rd_delay_cnt      <= 4'd0;
             app_rd_data_valid <= 1'b0;
@@ -285,9 +285,9 @@ module ddr_arb_tb;
         $display("=== ddr_arb_tb — reusable 256-bit DDR arbitration regression ===");
 
         // Reset
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat(4) @(posedge clk);
-        @(posedge clk); #1; rstn = 1'b1;
+        @(posedge clk); #1; rst_n = 1'b1;
         repeat(2) @(posedge clk);
 
         // ==================================================================

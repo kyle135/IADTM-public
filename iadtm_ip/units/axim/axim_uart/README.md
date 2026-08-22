@@ -38,7 +38,7 @@ converters, and a baud-rate timing generator.
 | Port | Direction | Description |
 |------|-----------|-------------|
 | `clk` | input | System clock |
-| `rstn` | input | Active-low reset |
+| `rst_n` | input | Active-low reset |
 | `baud_rate[15:0]` | input | Baud rate selection |
 | `oversampling_mode` | input | `0`=16× oversampling, `1`=13× oversampling |
 | Baud tick outputs | output | Clocking pulses for TX and RX |

@@ -20,7 +20,7 @@ interface ahb_interface
     parameter integer D = 32            // Data width in bits
 )  (//----------------------------------//------------------------------------------
     input wire        clk,              // Bus clock
-    input wire        rstn              // Active-low synchronous reset
+    input wire        rst_n              // Active-low synchronous reset
 );
 
     //-------------------------------------------------------------------------
@@ -46,12 +46,12 @@ interface ahb_interface
     // Modports
     //-------------------------------------------------------------------------
     modport master (
-        input  clk, rstn, HRDATA, HREADY, HRESP,
+        input  clk, rst_n, HRDATA, HREADY, HRESP,
         output HSEL, HWRITE, HTRANS, HSIZE, HBURST, HPROT, HADDR, HWDATA
     );
 
     modport slave (
-        input  clk, rstn, HSEL, HWRITE, HTRANS, HSIZE, HBURST, HPROT, HADDR, HWDATA,
+        input  clk, rst_n, HSEL, HWRITE, HTRANS, HSIZE, HBURST, HPROT, HADDR, HWDATA,
         output HRDATA, HREADY, HRESP
     );
 

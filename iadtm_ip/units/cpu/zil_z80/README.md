@@ -377,7 +377,7 @@ expressions from the SV source.
 | Port      | Dir | Width | Description |
 |-----------|-----|-------|-------------|
 | `i_clk`   | in  | 1     | System clock, rising-edge. |
-| `i_rstn`  | in  | 1     | Active-low asynchronous reset. |
+| `i_rst_n`  | in  | 1     | Active-low asynchronous reset. |
 
 ### 6.2 Z80 Bus and Control
 
@@ -399,9 +399,9 @@ expressions from the SV source.
 | `o_halt_n`  | out | 1         | HALT status (active-low). |
 | `o_busak_n` | out | 1         | Bus acknowledge (active-low). |
 
-**Reset Behaviour.** Reset is active-low and asynchronous (`i_rstn`). The top-level state
-register is clocked `always_ff @(posedge i_clk, negedge i_rstn)`, matching the coding
-standard's reset sensitivity. On the falling edge of `i_rstn`, the FSM enters its fetch
+**Reset Behaviour.** Reset is active-low and asynchronous (`i_rst_n`). The top-level state
+register is clocked `always_ff @(posedge i_clk, negedge i_rst_n)`, matching the coding
+standard's reset sensitivity. On the falling edge of `i_rst_n`, the FSM enters its fetch
 state and the program counter `r_pc_q` loads `'0`, so execution begins from the reset/boot
 vector `$0000` (see [§2.3](#23-memory-model--address-space)).
 

@@ -24,7 +24,7 @@ module axis_to_fifo_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     reg              axis_clk   = 1'b0;
-    reg              axis_rstn  = 1'b0;
+    reg              axis_rst_n  = 1'b0;
     reg  [AXD-1:0]   axis_tdata = {AXD{1'b0}};
     reg              axis_tvalid = 1'b0;
     wire             axis_tready;
@@ -61,7 +61,7 @@ module axis_to_fifo_tb;
     //-----------------------------------------------------------------------------------
     axis_to_fifo #(.AXD(AXD)) u_dut (
         .axis_clk    ( axis_clk    ),
-        .axis_rstn   ( axis_rstn   ),
+        .axis_rst_n   ( axis_rst_n   ),
         .axis_tready ( axis_tready ),
         .axis_tvalid ( axis_tvalid ),
         .axis_tdata  ( axis_tdata  ),
@@ -122,11 +122,11 @@ module axis_to_fifo_tb;
         $dumpvars(0, axis_to_fifo_tb);
 
         // Reset
-        axis_rstn   = 1'b0;
+        axis_rst_n   = 1'b0;
         axis_tvalid = 1'b0;
         fifo_full   = 1'b0;
         repeat(10) @(posedge axis_clk);
-        axis_rstn = 1'b1;
+        axis_rst_n = 1'b1;
         repeat(2) @(posedge axis_clk);
 
         // ------------------------------------------------------------------

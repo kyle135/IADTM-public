@@ -13,7 +13,7 @@
 module sdram_512m16_controller_tb (output logic o_done = 1'b0, output logic o_fail = 1'b0);
 
     logic clk = 1'b0;  always #5 clk = ~clk;   // 100 MHz sim clock
-    logic rstn = 1'b0;
+    logic rst_n = 1'b0;
 
     logic        i_cmd_valid = 1'b0, i_cmd_write = 1'b0;
     logic [24:0] i_cmd_addr  = 25'd0;
@@ -27,7 +27,7 @@ module sdram_512m16_controller_tb (output logic o_done = 1'b0, output logic o_fa
     assign t_sd_dq = o_sd_we_n ? 16'hA5A5 : 16'bz;   // behavioral SDRAM: drive DQ on reads
 
     sdram_512m16_controller #(.CLK_HZ(2_000_000)) dut (
-        .i_clk(clk), .i_rstn(rstn), .i_cmd_valid(i_cmd_valid), .i_cmd_write(i_cmd_write),
+        .i_clk(clk), .i_rst_n(rst_n), .i_cmd_valid(i_cmd_valid), .i_cmd_write(i_cmd_write),
         .i_cmd_addr(i_cmd_addr), .i_cmd_wdata(i_cmd_wdata), .i_cmd_wstrb(i_cmd_wstrb),
         .o_cmd_ready(o_cmd_ready), .o_rsp_valid(o_rsp_valid), .o_rsp_rdata(o_rsp_rdata),
         .o_init_done(o_init_done), .o_busy(o_busy),
@@ -54,7 +54,7 @@ module sdram_512m16_controller_tb (output logic o_done = 1'b0, output logic o_fa
 
     int t;
     initial begin
-        repeat(4) @(posedge clk); rstn <= 1'b1;
+        repeat(4) @(posedge clk); rst_n <= 1'b1;
         t=0; while(!o_init_done && t<20000) begin @(posedge clk); t++; end
         chk("JEDEC init completes", o_init_done);
         // READ at a top-half address (col all-ones -> A9=die-select=1, A10=auto-precharge=1)

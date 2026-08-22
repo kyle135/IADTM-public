@@ -70,7 +70,7 @@ module sha256_hmac_tb;
     // DUT I/O
     //-----------------------------------------------------------------------------------
     bit          clk   = 1'b0;
-    bit          rstn  = 1'b0;
+    bit          rst_n  = 1'b0;
     bit          start = 1'b0;
     bit [511:0]  msg   = '0;
     wire [255:0] hash;
@@ -105,7 +105,7 @@ module sha256_hmac_tb;
         .Rs ( Rs ))
     u_dut
     (   .clk   ( clk   ),
-        .rstn  ( rstn  ),
+        .rst_n  ( rst_n  ),
         .start ( start ),
         .msg   ( msg   ),
         .hash  ( hash  ),
@@ -146,9 +146,9 @@ module sha256_hmac_tb;
         $dumpvars(0, sha256_hmac_tb);
 
         // Release reset
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat(4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         $display("[INFO] Out of reset @%t", $realtime);
         repeat(2) @(posedge clk);
 

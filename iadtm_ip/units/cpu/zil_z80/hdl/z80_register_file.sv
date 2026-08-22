@@ -10,7 +10,7 @@
 `default_nettype none
 module z80_register_file (
     input  wire        i_clk,
-    input  wire        i_rstn,
+    input  wire        i_rst_n,
     input  wire [2:0]  i_read_sel_a,
     input  wire [2:0]  i_read_sel_b,
     output logic [7:0] o_read_a,
@@ -102,8 +102,8 @@ module z80_register_file (
         endcase
     end
 
-    always_ff @(posedge i_clk, negedge i_rstn) begin
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin
+        if (!i_rst_n) begin
             r_a_q <= 8'h00;
             r_f_q <= 8'h00;
             r_b_q <= 8'h00;

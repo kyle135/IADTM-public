@@ -2,7 +2,7 @@
 `default_nettype none
 module huc_6280_gate11_tb;
     logic clk;
-    logic rstn;
+    logic rst_n;
     logic [7:0] rom [0:8191];
     logic [7:0] result_memory [0:8191];
     logic [7:0] read_data;
@@ -51,7 +51,7 @@ module huc_6280_gate11_tb;
     end
 
     huc_6280_core u_core (
-        .i_clk(clk), .i_rstn(rstn), .i_rdy(1'b1), .i_data(read_data),
+        .i_clk(clk), .i_rst_n(rst_n), .i_rdy(1'b1), .i_data(read_data),
         .i_irq1_n(1'b1), .i_irq2_n(1'b1), .i_nmi_n(1'b1), .i_tiq_n(tiq_n),
         .i_mpr_rdata(mpr_rdata), .o_addr(logical_address), .o_data(write_data),
         .o_write(write_enable), .o_sync(sync), .o_hsm(), .o_mpr_write(mpr_write),
@@ -59,26 +59,26 @@ module huc_6280_gate11_tb;
     );
 
     huc_6280_mmu u_mmu (
-        .i_clk(clk), .i_rstn(rstn), .i_logical_addr(logical_address),
+        .i_clk(clk), .i_rst_n(rst_n), .i_logical_addr(logical_address),
         .i_mpr_write(mpr_write), .i_mpr_mask(mpr_mask), .i_mpr_wdata(mpr_wdata),
         .o_mpr_rdata(mpr_rdata), .o_physical_addr(physical_address),
         .o_cer_n(), .o_ce7_n(), .o_cek_n()
     );
 
     huc_6280_timer #(.PRESCALE_CYCLES(4)) u_timer (
-        .i_clk(clk), .i_rstn(rstn), .i_cs(timer_cs), .i_write(write_enable),
+        .i_clk(clk), .i_rst_n(rst_n), .i_cs(timer_cs), .i_write(write_enable),
         .i_addr(physical_address[0]), .i_wdata(write_data),
         .i_irq_ack(timer_irq_ack), .o_rdata(timer_read_data), .o_tiq_n(tiq_n)
     );
 
     huc_6280_psg u_psg (
-        .i_clk(clk), .i_rstn(rstn), .i_cs(psg_cs), .i_write(write_enable),
+        .i_clk(clk), .i_rst_n(rst_n), .i_cs(psg_cs), .i_write(write_enable),
         .i_addr(physical_address[3:0]), .i_wdata(write_data),
         .o_rdata(psg_read_data), .o_audio(audio)
     );
 
     huc_6280_gpio u_gpio (
-        .i_clk(clk), .i_rstn(rstn), .i_cs(gpio_cs), .i_write(write_enable),
+        .i_clk(clk), .i_rst_n(rst_n), .i_cs(gpio_cs), .i_write(write_enable),
         .i_wdata(write_data), .i_gpi(8'h3C), .o_rdata(gpio_read_data), .o_gpo(gpo)
     );
 
@@ -98,7 +98,7 @@ module huc_6280_gate11_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         for (index = 0; index < 8192; index = index + 1) begin
             rom[index] = 8'hEA;
             result_memory[index] = 8'h00;
@@ -139,7 +139,7 @@ module huc_6280_gate11_tb;
         emit(8'h40);                                      // RTI
 
         repeat (4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         for (cycle_count = 0; cycle_count < 500; cycle_count = cycle_count + 1) begin
             @(posedge clk);
             if (result_memory[1] === 8'h77) begin

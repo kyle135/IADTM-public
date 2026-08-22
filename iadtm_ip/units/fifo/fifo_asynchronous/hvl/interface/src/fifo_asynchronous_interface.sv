@@ -16,8 +16,8 @@ interface fifo_asynchronous_interface;
     //-------------------------------------------------------------------------
     logic         wclk;
     logic         rclk;
-    logic         wrstn;
-    logic         rrstn;
+    logic         wrst_n;
+    logic         rrst_n;
 
     //-------------------------------------------------------------------------
     // Write Interface

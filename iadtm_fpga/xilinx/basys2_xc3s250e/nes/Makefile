@@ -7,6 +7,7 @@ THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IADTM_IP_DIRECTORY      := $(abspath $(IADTM_ROOT)/iadtm_ip)
 IADTM_FPGA_DIRECTORY    := $(abspath $(IADTM_ROOT)/iadtm_fpga)
+IADTM_CONSOLE_DIR       := $(abspath $(IADTM_IP_DIRECTORY)/units/consoles/nes)
 
 VERILATOR_USE_UVM       := 0
 
@@ -18,6 +19,8 @@ verilator_pkg_first = $(filter %_pkg.sv,$(1)) $(filter-out %_pkg.sv,$(1))
 
 FPGA_VERILATOR_SRCS := $(shell find \
 	$(THIS_MAKEFILE_DIRECTORY)/hdl \
+	$(IADTM_CONSOLE_DIR)/hdl \
+	$(IADTM_CONSOLE_DIR)/hvl \
 	$(IADTM_IP_DIRECTORY)/units/ahb \
 	$(IADTM_IP_DIRECTORY)/units/apb \
 	$(IADTM_IP_DIRECTORY)/units/axim \
@@ -55,32 +58,32 @@ SOF_FILE    := $(PROJECT_DIR)/output_files/$(PROJECT).sof
 
 PROJECT_FILE := $(PROJECT_DIR)/$(PROJECT).qpf
 NES_ROM ?=
-NES_ROM_GEN := sw/nes_tools/nes_nrom_to_svh.py
-NES_ROM_OUT := hdl/nes_prg_rom_data.svh
-NES_ROM_MANIFEST := sw/out/nes_rom_manifest.txt
+NES_ROM_GEN := $(IADTM_CONSOLE_DIR)/sw/nes_tools/nes_nrom_to_svh.py
+NES_ROM_OUT := $(IADTM_CONSOLE_DIR)/hdl/nes_prg_rom_data.svh
+NES_ROM_MANIFEST := $(IADTM_CONSOLE_DIR)/sw/out/nes_rom_manifest.txt
 NES_SRC ?=
-NES_SRC_OUT ?= sw/out/compiled.nes
-NES_HELLO_SRC := sw/nes_examples/hello_nes.c
-NES_HELLO_ROM := sw/out/hello_nes.nes
-NES_COLOR_SRC := sw/nes_examples/color_tiles.s
-NES_COLOR_ROM := sw/out/color_tiles.nes
-NES_BOUNCE_SRC := sw/nes_examples/bounce_ball.s
-NES_BOUNCE_ROM := sw/out/bounce_ball.nes
+NES_SRC_OUT ?= $(IADTM_CONSOLE_DIR)/sw/out/compiled.nes
+NES_HELLO_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/hello_nes.c
+NES_HELLO_ROM := $(IADTM_CONSOLE_DIR)/sw/out/hello_nes.nes
+NES_COLOR_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/color_tiles.s
+NES_COLOR_ROM := $(IADTM_CONSOLE_DIR)/sw/out/color_tiles.nes
+NES_BOUNCE_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/bounce_ball.s
+NES_BOUNCE_ROM := $(IADTM_CONSOLE_DIR)/sw/out/bounce_ball.nes
 NES_PUBLIC_DOMAIN_ROM := syn/public_domain_smoke.nes
-NES_SMOKE_SRC := sw/nes_examples/smoke_progress.s
-NES_SMOKE_ROM := sw/out/smoke_progress.nes
-NES_SIM_PPM := sw/out/nes_frame.ppm
-NES_SIM_PNG := sw/out/nes_frame.png
+NES_SMOKE_SRC := $(IADTM_CONSOLE_DIR)/sw/nes_examples/smoke_progress.s
+NES_SMOKE_ROM := $(IADTM_CONSOLE_DIR)/sw/out/smoke_progress.nes
+NES_SIM_PPM := $(IADTM_CONSOLE_DIR)/sw/out/nes_frame.ppm
+NES_SIM_PNG := $(IADTM_CONSOLE_DIR)/sw/out/nes_frame.png
 NES_VIDEO_CYCLES ?= 6000000
 NES_SMOKE_CYCLES ?= 1200000
 NES_COMPAT_CYCLES ?= 1200000
 NES_EXTRA_COMPAT_ROMS ?=
 NES_PARITY_CYCLES ?= 6000000
-NES_PARITY_TRACE := hvl/reference/smoke_progress_fetch.trace
-NES_PPM_TO_PNG := sw/nes_tools/ppm_to_png.py
-NES_SIM_TB := hvl/nes_fpga_rom_tb.sv
+NES_PARITY_TRACE := $(IADTM_CONSOLE_DIR)/hvl/reference/smoke_progress_fetch.trace
+NES_PPM_TO_PNG := $(IADTM_CONSOLE_DIR)/sw/nes_tools/ppm_to_png.py
+NES_SIM_TB := $(IADTM_CONSOLE_DIR)/hvl/nes_fpga_rom_tb.sv
 NES_SIM_WORKDIR := .nes_sim_tmp
-NES_PREPARE_SIM_SRCS := sw/nes_tools/prepare_nes_verilator_sources.py
+NES_PREPARE_SIM_SRCS := $(IADTM_CONSOLE_DIR)/sw/nes_tools/prepare_nes_verilator_sources.py
 NES_CPU_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/cpu/mos_6502 -type f -path '*/hdl/*.sv' | sort)
 NES_MATH_HDL_SRCS := $(shell find $(IADTM_IP_DIRECTORY)/units/math/fixed_point -type f -path '*/hdl/*.sv' | sort)
 
@@ -209,9 +212,9 @@ nes_level_a_plus:
 	$(MAKE) nes_ppu_regs_check
 
 nes_ppu_regs_check:
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_ppu_regs_tb -Ihdl --binary \
-		hdl/nes_ppu_regs.sv \
-		hvl/nes_ppu_regs_tb.sv
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_ppu_regs_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_ppu_regs_tb.sv
 	./obj_dir/Vnes_ppu_regs_tb
 
 nes_level_b:
@@ -223,9 +226,9 @@ nes_level_f:
 	$(MAKE) nes_bounce_video
 
 nes_joypad_check:
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_joypad_tb -Ihdl --binary \
-		hdl/nes_joypad.sv \
-		hvl/nes_joypad_tb.sv
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_joypad_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_joypad_tb.sv
 	./obj_dir/Vnes_joypad_tb
 
 nes_level_c:
@@ -237,9 +240,9 @@ nes_level_c_plus:
 	$(MAKE) nes_oam_check
 
 nes_oam_check:
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_oam_tb -Ihdl --binary \
-		hdl/nes_ppu_regs.sv \
-		hvl/nes_oam_tb.sv
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_oam_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_ppu_regs.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_oam_tb.sv
 	./obj_dir/Vnes_oam_tb
 
 nes_level_d:
@@ -250,9 +253,9 @@ nes_level_d_plus:
 	$(MAKE) nes_sprite_check
 
 nes_sprite_check:
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_sprite_tb -Ihdl --binary \
-		hdl/nes_vga_bg_test.sv \
-		hvl/nes_sprite_tb.sv
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_sprite_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_vga_bg_test.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_sprite_tb.sv
 	./obj_dir/Vnes_sprite_tb
 
 nes_level_e:
@@ -272,9 +275,9 @@ nes_level_i:
 	$(MAKE) nes_color_video
 
 nes_ppu_timing_check:
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_ppu_timing_tb -Ihdl --binary \
-		hdl/nes_vga_bg_test.sv \
-		hvl/nes_ppu_timing_tb.sv
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_ppu_timing_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_vga_bg_test.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/nes_ppu_timing_tb.sv
 	./obj_dir/Vnes_ppu_timing_tb
 
 nes_level_j:
@@ -301,18 +304,18 @@ nes_level_n:
 nes_interrupt_check:
 	@mkdir -p "$(NES_SIM_WORKDIR)"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
-		--src-root "$(CURDIR)" \
-		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--src-root "$(IADTM_CONSOLE_DIR)" \
+		--rom-svh "$(NES_ROM_OUT)" \
 		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_interrupt_tb -Ihdl --binary \
-		hdl/nes_apu.sv \
-		hdl/nes_joypad.sv \
-		hdl/nes_oam_dma.sv \
-		hdl/nes_dmc_dma.sv \
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_interrupt_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_apu.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_oam_dma.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_dmc_dma.sv \
 		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
-		hvl/nes_interrupt_tb.sv
+		$(IADTM_CONSOLE_DIR)/hvl/nes_interrupt_tb.sv
 	./obj_dir/Vnes_interrupt_tb
 
 nes_level_o:
@@ -341,7 +344,7 @@ nes_level_p:
 	$(MAKE) nes_trace_parity_check
 
 nes_trace_parity_check:
-	@mkdir -p sw/out
+	@mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	cl65 -t nes -O -o "$(NES_SMOKE_ROM)" "$(NES_SMOKE_SRC)"
 	@set -e; \
 	trap '$(MAKE) nes_rom NES_ROM="$(abspath $(NES_BOUNCE_ROM))" >/dev/null' EXIT; \
@@ -351,52 +354,52 @@ nes_trace_parity_check:
 nes_oam_dma_check:
 	@mkdir -p "$(NES_SIM_WORKDIR)"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
-		--src-root "$(CURDIR)" \
-		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--src-root "$(IADTM_CONSOLE_DIR)" \
+		--rom-svh "$(NES_ROM_OUT)" \
 		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_oam_dma_tb -Ihdl --binary \
-		hdl/nes_apu.sv \
-		hdl/nes_joypad.sv \
-		hdl/nes_oam_dma.sv \
-		hdl/nes_dmc_dma.sv \
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_oam_dma_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_apu.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_oam_dma.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_dmc_dma.sv \
 		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
-		hvl/nes_oam_dma_tb.sv
+		$(IADTM_CONSOLE_DIR)/hvl/nes_oam_dma_tb.sv
 	./obj_dir/Vnes_oam_dma_tb
 
 nes_dmc_dma_check:
 	@mkdir -p "$(NES_SIM_WORKDIR)"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
-		--src-root "$(CURDIR)" \
-		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--src-root "$(IADTM_CONSOLE_DIR)" \
+		--rom-svh "$(NES_ROM_OUT)" \
 		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_dmc_dma_tb -Ihdl --binary \
-		hdl/nes_apu.sv \
-		hdl/nes_joypad.sv \
-		hdl/nes_oam_dma.sv \
-		hdl/nes_dmc_dma.sv \
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_dmc_dma_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_apu.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_oam_dma.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_dmc_dma.sv \
 		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
-		hvl/nes_dmc_dma_tb.sv
+		$(IADTM_CONSOLE_DIR)/hvl/nes_dmc_dma_tb.sv
 	./obj_dir/Vnes_dmc_dma_tb
 
 nes_audio_check:
 	@mkdir -p "$(NES_SIM_WORKDIR)"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
-		--src-root "$(CURDIR)" \
-		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--src-root "$(IADTM_CONSOLE_DIR)" \
+		--rom-svh "$(NES_ROM_OUT)" \
 		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_apu_tb -Ihdl --binary \
-		hdl/nes_apu.sv \
-		hdl/nes_joypad.sv \
-		hdl/nes_oam_dma.sv \
-		hdl/nes_dmc_dma.sv \
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_apu_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_apu.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_oam_dma.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_dmc_dma.sv \
 		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
-		hvl/nes_apu_tb.sv
+		$(IADTM_CONSOLE_DIR)/hvl/nes_apu_tb.sv
 	./obj_dir/Vnes_apu_tb
 
 nes_level_p_plus:
@@ -438,16 +441,16 @@ nes_sim:
 	fi
 	@mkdir -p "$(NES_SIM_WORKDIR)"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
-		--src-root "$(CURDIR)" \
-		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--src-root "$(IADTM_CONSOLE_DIR)" \
+		--rom-svh "$(NES_ROM_OUT)" \
 		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_fpga_rom_tb -Ihdl --binary \
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_fpga_rom_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
 		"$(NES_SIM_TB)" \
-		hdl/fpga_top.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes.sv \
 		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
-		hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
 		"$(NES_SIM_WORKDIR)/nes_vga_bg_test.sv" \
 		$(NES_CPU_HDL_SRCS) \
 		$(NES_MATH_HDL_SRCS)
@@ -457,25 +460,25 @@ nes_sim:
 		exit 2; \
 	fi; \
 	echo "INFO: expected reset vector 0x$$NES_RESET_VEC"; \
-	./obj_dir/Vnes_fpga_rom_tb +expected_reset_vector=$$NES_RESET_VEC $(NES_SIM_ARGS)
+	./obj_dir/Vnes_fpga_rom_tb +expected_reset_vector=$$NES_RESET_VEC +bmp_file=$(NES_SIM_PPM) $(NES_SIM_ARGS)
 
 # nes_sim_smoke: compile deterministic smoke ROM and assert
 # reset-vector fetch, PC progress, and known RAM write behavior.
 nes_sim_smoke:
-	@mkdir -p sw/out "$(NES_SIM_WORKDIR)"
+	@mkdir -p $(IADTM_CONSOLE_DIR)/sw/out "$(NES_SIM_WORKDIR)"
 	cl65 -t nes -O -o "$(NES_SMOKE_ROM)" "$(NES_SMOKE_SRC)"
 	$(MAKE) nes_rom NES_ROM="$(abspath $(NES_SMOKE_ROM))"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
-		--src-root "$(CURDIR)" \
-		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--src-root "$(IADTM_CONSOLE_DIR)" \
+		--rom-svh "$(NES_ROM_OUT)" \
 		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_fpga_rom_tb -Ihdl --binary \
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_fpga_rom_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
 		"$(NES_SIM_TB)" \
-		hdl/fpga_top.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes.sv \
 		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
-		hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
 		"$(NES_SIM_WORKDIR)/nes_vga_bg_test.sv" \
 		$(NES_CPU_HDL_SRCS) \
 		$(NES_MATH_HDL_SRCS)
@@ -488,6 +491,7 @@ nes_sim_smoke:
 	./obj_dir/Vnes_fpga_rom_tb \
 		+expected_reset_vector=$$NES_RESET_VEC \
 		+sim_cycles=$(NES_SMOKE_CYCLES) \
+		+bmp_file=$(NES_SIM_PPM) \
 		+min_unique_fetches=6 \
 		+require_pc_progress=1 \
 		+require_ram_write_check=1 \
@@ -501,22 +505,22 @@ nes_sim_video:
 	@if [[ -n "$(NES_ROM)" ]]; then \
 		$(MAKE) nes_rom NES_ROM="$(NES_ROM)"; \
 	else \
-		mkdir -p sw/out; \
+		mkdir -p $(IADTM_CONSOLE_DIR)/sw/out; \
 		cl65 -t nes -O -o "$(NES_COLOR_ROM)" "$(NES_COLOR_SRC)"; \
 		$(MAKE) nes_rom NES_ROM="$(abspath $(NES_COLOR_ROM))"; \
 	fi
 	@mkdir -p "$(NES_SIM_WORKDIR)" "$(dir $(NES_SIM_PPM))"
 	python3 "$(NES_PREPARE_SIM_SRCS)" \
-		--src-root "$(CURDIR)" \
-		--rom-svh "$(CURDIR)/$(NES_ROM_OUT)" \
+		--src-root "$(IADTM_CONSOLE_DIR)" \
+		--rom-svh "$(NES_ROM_OUT)" \
 		--workdir "$(CURDIR)/$(NES_SIM_WORKDIR)"
-	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_fpga_rom_tb -Ihdl --binary \
+	$(VERILATOR_DIRECT) -sv $(VERILATOR_TIMING) -Wno-fatal --top-module nes_fpga_rom_tb -I$(IADTM_CONSOLE_DIR)/hdl --binary \
 		"$(NES_SIM_TB)" \
-		hdl/fpga_top.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes.sv \
 		"$(NES_SIM_WORKDIR)/nes_prg_rom.sv" \
 		"$(NES_SIM_WORKDIR)/nes_cpu_map.sv" \
 		"$(NES_SIM_WORKDIR)/nes_ppu_regs.sv" \
-		hdl/nes_joypad.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/nes_joypad.sv \
 		"$(NES_SIM_WORKDIR)/nes_vga_bg_test.sv" \
 		$(NES_CPU_HDL_SRCS) \
 		$(NES_MATH_HDL_SRCS)
@@ -525,7 +529,7 @@ nes_sim_video:
 	./obj_dir/Vnes_fpga_rom_tb \
 		+expected_reset_vector=$$NES_RESET_VEC \
 		+sim_cycles=$(NES_VIDEO_CYCLES) \
-		+bmp_file=$(CURDIR)/$(NES_SIM_PPM) \
+		+bmp_file=$(NES_SIM_PPM) \
 		+capture_frame=1
 	python3 "$(NES_PPM_TO_PNG)" "$(NES_SIM_PPM)" "$(NES_SIM_PNG)"
 	@echo "INFO: frame PNG written to $(NES_SIM_PNG)"
@@ -559,10 +563,10 @@ help:
 	  '  make verilator_sim    - compile and run Verilator simulation' \
 	  '  make verilator_vcd    - run Verilator simulation and dump VCD (top_tb.vcd)' \
 	  '  make verilator_smoke  - lint then compile+run simulation' \
-	  '  make nes_build NES_SRC=/path/to/src.[c|s] [NES_SRC_OUT=sw/out/compiled.nes] - build NES ROM with cc65' \
-	  '  make nes_from_src NES_SRC=/path/to/src.[c|s] - build NES ROM then generate hdl/nes_prg_rom_data.svh' \
-	  '  make nes_hello        - build sw/nes_examples/hello_nes.c and generate hdl/nes_prg_rom_data.svh' \
-	  '  make nes_bounce       - build sw/nes_examples/bounce_ball.s and generate hdl/nes_prg_rom_data.svh' \
+	  '  make nes_build NES_SRC=/path/to/src.[c|s] [NES_SRC_OUT=$(IADTM_CONSOLE_DIR)/sw/out/compiled.nes] - build NES ROM with cc65' \
+	  '  make nes_from_src NES_SRC=/path/to/src.[c|s] - build NES ROM then generate $(IADTM_CONSOLE_DIR)/hdl/nes_prg_rom_data.svh' \
+	  '  make nes_hello        - build $(IADTM_CONSOLE_DIR)/sw/nes_examples/hello_nes.c and generate $(IADTM_CONSOLE_DIR)/hdl/nes_prg_rom_data.svh' \
+	  '  make nes_bounce       - build $(IADTM_CONSOLE_DIR)/sw/nes_examples/bounce_ball.s and generate $(IADTM_CONSOLE_DIR)/hdl/nes_prg_rom_data.svh' \
 	  '  make nes_bounce_video - run nes_sim_video using the bounce_ball demo ROM' \
 	  '  make nes_level_a      - run Level A gate: smoke + color video + bounce video' \
 	  '  make nes_level_a_plus - run Level A plus directed PPU register behavior checks' \
@@ -594,7 +598,7 @@ help:
 	  '  make nes_oam_dma_check- run directed OAM DMA transfer and stall checks' \
 	  '  make nes_dmc_dma_check- run directed DMC fetch, stall, and open-bus checks' \
 	  '  make nes_level_p_plus - run compatibility-focused regression checks plus ROM/Quartus validation' \
-	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate hdl/nes_prg_rom_data.svh and sw/out/nes_rom_manifest.txt' \
+	  '  make nes_rom NES_ROM=/path/to/rom.nes - generate $(IADTM_CONSOLE_DIR)/hdl/nes_prg_rom_data.svh and $(IADTM_CONSOLE_DIR)/sw/out/nes_rom_manifest.txt' \
 	  '  make nes_sim [NES_ROM=/path/to/rom.nes] - build/embed ROM and run NES-focused Verilator simulation' \
 	  '  make nes_sim_smoke    - deterministic smoke ROM: reset vector + PC progress + RAM write checks' \
 	  '  make nes_sim_video [NES_ROM=/path/to/rom.nes] [NES_VIDEO_CYCLES=N] - run simulation with VCD capture and render first VGA frame to PNG' \
@@ -604,4 +608,4 @@ help:
 	  'Variables:' \
 	  '  QUARTUS=/path/to/quartus/bin' \
 	  '  NES_SRC=/path/to/src.[c|s]' \
-	  '  NES_SRC_OUT=sw/out/compiled.nes'
+	  '  NES_SRC_OUT=$(IADTM_CONSOLE_DIR)/sw/out/compiled.nes'

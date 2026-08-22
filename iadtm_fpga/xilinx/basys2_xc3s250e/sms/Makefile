@@ -14,6 +14,7 @@ THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
 THIS_MAKEFILE_DIRECTORY := $(dir $(THIS_MAKEFILE))
 IADTM_ROOT              := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IADTM_FPGA_DIRECTORY    := $(abspath $(IADTM_ROOT)/iadtm_fpga)
+IADTM_CONSOLE_DIR       := $(abspath $(IADTM_ROOT)/iadtm_ip/units/consoles/sms)
 
 # NOTE: included before the Verilator block below because inc/tools.mk exports its own
 # $(VERILATOR) (resolved binary path, NAS toolchain first, else PATH). This file reuses
@@ -46,12 +47,12 @@ VERILATOR   := env CXX=$(VERILATOR_CXX) LINK=$(VERILATOR_CXX) CXXFLAGS=-std=c++2
 
 QUARTUS     ?= $(QUARTUS_BIN)
 
-ROM_HEX ?= sw/smoke_white.hex
+ROM_HEX ?= $(IADTM_CONSOLE_DIR)/sw/smoke_white.hex
 SMS_ROM ?=
-SMS_ROM_HEX ?= sw/out/sms_rom.hex
-SMS_ROM_CONVERTER := sw/sms_tools/sms_rom_to_hex.py
+SMS_ROM_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/sms_rom.hex
+SMS_ROM_CONVERTER := $(IADTM_CONSOLE_DIR)/sw/sms_tools/sms_rom_to_hex.py
 CAP_FRAMES ?= 2
-FRAME_DIR  ?= sw/out
+FRAME_DIR  ?= $(IADTM_CONSOLE_DIR)/sw/out
 FRAME_SCALE ?= 2
 SDCC ?= sdcc
 OBJCOPY ?= objcopy
@@ -60,33 +61,33 @@ CHECK_FRAMES ?= 24
 CHECK_SIM_CYCLES ?= 26000000
 CHECK_AFTER_FRAME ?= 6
 MIN_MOTION_PX ?= 2
-CHECK_BG_DIR ?= sw/out/check_bg
-CHECK_SPRITE_DIR ?= sw/out/check_sprite
-CHECK_INTEGRATION_DIR ?= sw/out/check_integration
+CHECK_BG_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/check_bg
+CHECK_SPRITE_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/check_sprite
+CHECK_INTEGRATION_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/check_integration
 CHECK_BG_FRAMES ?= 96
 CHECK_BG_SIM_CYCLES ?= 50000000
-BALL_BG_HEX ?= sw/out/ball_bounce_bg.hex
-BALL_SPRITE_HEX ?= sw/out/ball_bounce_sprite.hex
-BALL_SPRITE_SLOT67_HEX ?= sw/out/ball_bounce_sprite_slot67.hex
-BALL_SPRITE_SLOT1213_HEX ?= sw/out/ball_bounce_sprite_slot1213.hex
-BALL_SPRITE_OVR_HEX ?= sw/out/ball_bounce_sprite_ovr.hex
-BALL_SPRITE_COL_HEX ?= sw/out/ball_bounce_sprite_col.hex
-BALL_SPRITE_OVR_READ_HEX ?= sw/out/ball_bounce_sprite_ovr_read.hex
-BALL_BORDER_HEX ?= sw/out/ball_bounce_border.hex
-BALL_SPRITE_OVR_COL_READ_HEX ?= sw/out/ball_bounce_sprite_ovr_col_read.hex
-BALL_HSCROLL_HEX ?= sw/out/ball_bounce_hscroll.hex
-BALL_HSI_HEX ?= sw/out/ball_bounce_hsi.hex
-BALL_VSCROLL_HEX ?= sw/out/ball_bounce_vscroll.hex
-BALL_VSI_HEX ?= sw/out/ball_bounce_vsi.hex
-BALL_LINE_INT_HEX ?= sw/out/ball_bounce_line_int.hex
-BALL_SPRITE_SHIFT_HEX ?= sw/out/ball_bounce_sprite_shift.hex
-BALL_LCB_HEX ?= sw/out/ball_bounce_lcb.hex
-BALL_SPRITE_PRIORITY_HEX ?= sw/out/ball_bounce_sprite_priority.hex
-BALL_INTEGRATION_HEX ?= sw/out/ball_bounce_integration.hex
+BALL_BG_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_bg.hex
+BALL_SPRITE_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite.hex
+BALL_SPRITE_SLOT67_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot67.hex
+BALL_SPRITE_SLOT1213_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot1213.hex
+BALL_SPRITE_OVR_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr.hex
+BALL_SPRITE_COL_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_col.hex
+BALL_SPRITE_OVR_READ_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_read.hex
+BALL_BORDER_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_border.hex
+BALL_SPRITE_OVR_COL_READ_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_col_read.hex
+BALL_HSCROLL_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hscroll.hex
+BALL_HSI_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hsi.hex
+BALL_VSCROLL_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vscroll.hex
+BALL_VSI_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vsi.hex
+BALL_LINE_INT_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_line_int.hex
+BALL_SPRITE_SHIFT_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_shift.hex
+BALL_LCB_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_lcb.hex
+BALL_SPRITE_PRIORITY_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_priority.hex
+BALL_INTEGRATION_HEX ?= $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_integration.hex
 LINE_INT_FRAMES ?= 4
 LINE_INT_TOTAL ?= 772
-CHECK_SPRITE_SLOT67_DIR ?= sw/out/check_sprite_slot67
-CHECK_SPRITE_SLOT1213_DIR ?= sw/out/check_sprite_slot1213
+CHECK_SPRITE_SLOT67_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/check_sprite_slot67
+CHECK_SPRITE_SLOT1213_DIR ?= $(IADTM_CONSOLE_DIR)/sw/out/check_sprite_slot1213
 
 QUARTUS_MAP := $(QUARTUS)/quartus_map
 QUARTUS_FIT := $(QUARTUS)/quartus_fit
@@ -244,9 +245,9 @@ verilator_lint_map:
 		-Wno-fatal \
 		-sv \
 		--top-module sms_cpu_map_tb \
-		hdl/sms_wram.sv \
-		hdl/sms_cpu_map.sv \
-		hvl/sms_cpu_map_tb.sv
+		$(IADTM_CONSOLE_DIR)/hdl/sms_wram.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_cpu_map.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/sms_cpu_map_tb.sv
 
 verilator_sim_map:
 	$(VERILATOR) \
@@ -255,9 +256,9 @@ verilator_sim_map:
 		-Wno-fatal \
 		-sv \
 		--top-module sms_cpu_map_tb \
-		hdl/sms_wram.sv \
-		hdl/sms_cpu_map.sv \
-		hvl/sms_cpu_map_tb.sv
+		$(IADTM_CONSOLE_DIR)/hdl/sms_wram.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_cpu_map.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/sms_cpu_map_tb.sv
 	./obj_dir/Vsms_cpu_map_tb
 
 verilator_sim_top_rom:
@@ -277,16 +278,16 @@ verilator_sim_top_rom:
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_writeback_unit.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
-		hdl/sms_ram_dp.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_ram_dp.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
-		hdl/sms_cpu_map.sv \
-		hdl/sms_vdp_regs.sv \
-		hdl/sms_wram.sv \
-		hdl/sms_vram.sv \
-		hdl/sms_vdp_render.sv \
-		hdl/sms_psg.sv \
-		hdl/sms_fpga_top.sv \
-		hvl/sms_fpga_top_tb.sv
+		$(IADTM_CONSOLE_DIR)/hdl/sms_cpu_map.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_vdp_regs.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_wram.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_vram.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_vdp_render.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_psg.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/sms_fpga_top_tb.sv
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX)
 
 sms_rom_hex:
@@ -316,20 +317,20 @@ verilator_sim_top_frames:
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_writeback_unit.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
-		hdl/sms_ram_dp.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_ram_dp.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
-		hdl/sms_cpu_map.sv \
-		hdl/sms_vdp_regs.sv \
-		hdl/sms_wram.sv \
-		hdl/sms_vram.sv \
-		hdl/sms_vdp_render.sv \
-		hdl/sms_psg.sv \
-		hdl/sms_fpga_top.sv \
-		hvl/sms_fpga_top_tb.sv
+		$(IADTM_CONSOLE_DIR)/hdl/sms_cpu_map.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_vdp_regs.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_wram.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_vram.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_vdp_render.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_psg.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/sms_fpga_top_tb.sv
 	mkdir -p $(FRAME_DIR)
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX) +cap_frames=$(CAP_FRAMES) +sim_cycles=2000000 +frame_dir=$(FRAME_DIR)
 	@echo "--- converting PPM to PNG ---"
-	@python3 sw/sms_tools/sms_ppm_to_png.py \
+	@python3 $(IADTM_CONSOLE_DIR)/sw/sms_tools/sms_ppm_to_png.py \
 		$(FRAME_DIR)/sms_frame_0.ppm \
 		$(FRAME_DIR)/sms_frame_1.ppm \
 		--scale $(FRAME_SCALE) 2>/dev/null || \
@@ -339,53 +340,53 @@ verilator_sim_top_sms_frames: sms_rom_hex
 	$(MAKE) verilator_sim_top_frames ROM_HEX="$(SMS_ROM_HEX)"
 
 ball_bounce_bg_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_BG \
-		-o sw/out/ball_bounce_bg.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_bg.ihx sw/out/ball_bounce_bg.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_bg.sms --output $(BALL_BG_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_bg.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_bg.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_bg.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_bg.sms --output $(BALL_BG_HEX)
 
 ball_bounce_sprite_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DFRAME_HOLD_TICKS=1u \
-		-o sw/out/ball_bounce_sprite.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_sprite.ihx sw/out/ball_bounce_sprite.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_sprite.sms --output $(BALL_SPRITE_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite.sms --output $(BALL_SPRITE_HEX)
 
 ball_bounce_sprite_slot67_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DSPRITE_SLOT_BASE=6 -DFRAME_HOLD_TICKS=1u \
-		-o sw/out/ball_bounce_sprite_slot67.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_sprite_slot67.ihx sw/out/ball_bounce_sprite_slot67.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_sprite_slot67.sms --output $(BALL_SPRITE_SLOT67_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot67.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot67.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot67.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot67.sms --output $(BALL_SPRITE_SLOT67_HEX)
 
 ball_bounce_sprite_slot1213_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DSPRITE_SLOT_BASE=12 -DFRAME_HOLD_TICKS=1u \
-		-o sw/out/ball_bounce_sprite_slot1213.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_sprite_slot1213.ihx sw/out/ball_bounce_sprite_slot1213.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_sprite_slot1213.sms --output $(BALL_SPRITE_SLOT1213_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot1213.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot1213.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot1213.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_slot1213.sms --output $(BALL_SPRITE_SLOT1213_HEX)
 
 ball_bounce_sprite_ovr_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DSPRITE_ACTIVE_COUNT=9 \
-		-o sw/out/ball_bounce_sprite_ovr.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_sprite_ovr.ihx sw/out/ball_bounce_sprite_ovr.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_sprite_ovr.sms --output $(BALL_SPRITE_OVR_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr.sms --output $(BALL_SPRITE_OVR_HEX)
 
 ball_bounce_sprite_col_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DSPRITE_OVERLAP_MODE=1 -DSTATUS_READ_ONCE=1 \
-		-o sw/out/ball_bounce_sprite_col.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_sprite_col.ihx sw/out/ball_bounce_sprite_col.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_sprite_col.sms --output $(BALL_SPRITE_COL_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_col.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_col.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_col.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_col.sms --output $(BALL_SPRITE_COL_HEX)
 
 ball_bounce_sprite_ovr_read_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DSPRITE_ACTIVE_COUNT=9 -DSTATUS_READ_ONCE=1 -DSTATUS_READ_PRELOOP=1 -DSTATUS_READ_PRELOOP_DELAY=50000u \
-		-o sw/out/ball_bounce_sprite_ovr_read.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_sprite_ovr_read.ihx sw/out/ball_bounce_sprite_ovr_read.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_sprite_ovr_read.sms --output $(BALL_SPRITE_OVR_READ_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_read.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_read.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_read.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_read.sms --output $(BALL_SPRITE_OVR_READ_HEX)
 
 verilator_check_bg: ball_bounce_bg_hex
 	$(MAKE) verilator_sim_top_rom ROM_HEX=$(BALL_BG_HEX)
@@ -420,11 +421,11 @@ verilator_check_sprite_ovr_read: ball_bounce_sprite_ovr_read_hex
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(BALL_SPRITE_OVR_READ_HEX) +sim_cycles=$(CHECK_SIM_CYCLES) +expect_status_ovr +expect_status_bus_mask=96 +expect_status_bus_value=64
 
 ball_bounce_border_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_BG -DBORDER_TEST=1 \
-		-o sw/out/ball_bounce_border.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_border.ihx sw/out/ball_bounce_border.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_border.sms --output $(BALL_BORDER_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_border.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_border.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_border.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_border.sms --output $(BALL_BORDER_HEX)
 
 # Border color regression: reg7=0x01 selects CRAM[17], set to sms_rgb2(2,1,0)=0x06
 # -> R channel bits[1:0]=2 (0xB2), G channel bits[3:2]=1 (0x5B), B channel bits[5:4]=0 (0x00),
@@ -437,11 +438,11 @@ verilator_check_border: ball_bounce_border_hex
 		+expect_pixel_r=178 +expect_pixel_g=91 +expect_pixel_b=0
 
 ball_bounce_sprite_ovr_col_read_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DSPRITE_ACTIVE_COUNT=9 -DSPRITE_OVERLAP_MODE=1 -DSTATUS_READ_ONCE=1 \
-		-o sw/out/ball_bounce_sprite_ovr_col_read.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_sprite_ovr_col_read.ihx sw/out/ball_bounce_sprite_ovr_col_read.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_sprite_ovr_col_read.sms --output $(BALL_SPRITE_OVR_COL_READ_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_col_read.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_col_read.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_col_read.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_ovr_col_read.sms --output $(BALL_SPRITE_OVR_COL_READ_HEX)
 
 # Proves overflow AND collision are both pending simultaneously (9 overlapping sprites on
 # one line) and BOTH clear from the single status read sms_vdp_regs.sv already performs
@@ -463,11 +464,11 @@ verilator_check_sprite_ovr_col_read: ball_bounce_sprite_ovr_col_read_hex
 		+expect_status_ovr +expect_status_col +expect_status_ovr_clear +expect_status_col_clear
 
 ball_bounce_hscroll_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_STATIC_BG -DTILE_ROW=12u -DTILE_COL=15u -DHSCROLL_TEST_VALUE=8u \
-		-o sw/out/ball_bounce_hscroll.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_hscroll.ihx sw/out/ball_bounce_hscroll.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_hscroll.sms --output $(BALL_HSCROLL_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hscroll.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hscroll.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hscroll.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hscroll.sms --output $(BALL_HSCROLL_HEX)
 
 # Steady-state H-scroll regression: tile 1 stored at name-table (row=12,col=15); pattern
 # row 3 (0x7F on plane1) is opaque (color index 2, mid blue) across tile-relative columns
@@ -484,11 +485,11 @@ verilator_check_hscroll: ball_bounce_hscroll_hex
 		+expect_pixel_r=0 +expect_pixel_g=91 +expect_pixel_b=178
 
 ball_bounce_hsi_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_STATIC_BG -DTILE_ROW=1u -DTILE_COL=15u -DHSCROLL_TEST_VALUE=8u -DVDP_REG0_VALUE=0x44u \
-		-o sw/out/ball_bounce_hsi.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_hsi.ihx sw/out/ball_bounce_hsi.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_hsi.sms --output $(BALL_HSI_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hsi.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hsi.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hsi.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_hsi.sms --output $(BALL_HSI_HEX)
 
 # HSI regression: same tile pattern, placed at name-table row=1 (SMS y=8..15, inside the
 # top-2-character-row HSI band) with reg0 bit6 (HSI, value 0x44=0x04|0x40) set. Despite
@@ -502,11 +503,11 @@ verilator_check_hsi: ball_bounce_hsi_hex
 		+expect_pixel_r=0 +expect_pixel_g=91 +expect_pixel_b=178
 
 ball_bounce_vscroll_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_STATIC_BG -DTILE_ROW=12u -DTILE_COL=5u -DVSCROLL_TEST_VALUE=8u \
-		-o sw/out/ball_bounce_vscroll.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_vscroll.ihx sw/out/ball_bounce_vscroll.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_vscroll.sms --output $(BALL_VSCROLL_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vscroll.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vscroll.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vscroll.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vscroll.sms --output $(BALL_VSCROLL_HEX)
 
 # Steady-state V-scroll regression: tile 1 at name-table (row=12,col=5), well left of the
 # VSI band. Pattern row 3 (map y=99) is opaque at tile-relative column 4 (map x=44). With
@@ -519,11 +520,11 @@ verilator_check_vscroll: ball_bounce_vscroll_hex
 		+expect_pixel_r=0 +expect_pixel_g=91 +expect_pixel_b=178
 
 ball_bounce_vsi_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_STATIC_BG -DTILE_ROW=12u -DTILE_COL=24u -DVSCROLL_TEST_VALUE=8u -DVDP_REG0_VALUE=0x84u \
-		-o sw/out/ball_bounce_vsi.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_vsi.ihx sw/out/ball_bounce_vsi.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_vsi.sms --output $(BALL_VSI_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vsi.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vsi.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vsi.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_vsi.sms --output $(BALL_VSI_HEX)
 
 # VSI regression: tile at name-table col=24 (the first of the rightmost 8 VSI columns,
 # map x=196 >= 192) with reg0 bit7 (VSI, value 0x84=0x04|0x80) set. Despite reg9=8, the
@@ -536,11 +537,11 @@ verilator_check_vsi: ball_bounce_vsi_hex
 		+expect_pixel_r=0 +expect_pixel_g=91 +expect_pixel_b=178
 
 ball_bounce_line_int_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DVDP_REG0_VALUE=0x14u -DLINE_INT_REG10_VALUE=0x00u \
-		-o sw/out/ball_bounce_line_int.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_line_int.ihx sw/out/ball_bounce_line_int.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_line_int.sms --output $(BALL_LINE_INT_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_line_int.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_line_int.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_line_int.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_line_int.sms --output $(BALL_LINE_INT_HEX)
 
 # Line-counter reload/decrement-window regression: reg10=0 fires a line interrupt on every
 # line in the decrement window (active display + the one line right after it). Per the
@@ -556,11 +557,11 @@ verilator_check_line_int: ball_bounce_line_int_hex
 		+expect_line_int_frames=$(LINE_INT_FRAMES) +expect_line_int_total=$(LINE_INT_TOTAL)
 
 ball_bounce_sprite_shift_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DSPRITE_ACTIVE_COUNT=1u -DSPRITE_STATIC=1 -DSPRITE_INIT_X=8u -DVDP_REG0_VALUE=0x0Cu \
-		-o sw/out/ball_bounce_sprite_shift.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_sprite_shift.ihx sw/out/ball_bounce_sprite_shift.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_sprite_shift.sms --output $(BALL_SPRITE_SHIFT_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_shift.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_shift.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_shift.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_shift.sms --output $(BALL_SPRITE_SHIFT_HEX)
 
 # Sprite Shift (reg0 bit3, value 0x0C=0x04|0x08) regression: one static sprite (slot 0,
 # tile 2 -- an even tile number, self-consistent under 8x16 addressing) at hpos=8. Tile 2
@@ -575,11 +576,11 @@ verilator_check_sprite_shift: ball_bounce_sprite_shift_hex
 		+expect_pixel_r=0 +expect_pixel_g=0 +expect_pixel_b=178
 
 ball_bounce_lcb_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_STATIC_BG -DTILE_COL=0u -DVDP_REG0_VALUE=0x24u -DBORDER_TEST=1 \
-		-o sw/out/ball_bounce_lcb.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_lcb.ihx sw/out/ball_bounce_lcb.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_lcb.sms --output $(BALL_LCB_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_lcb.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_lcb.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_lcb.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_lcb.sms --output $(BALL_LCB_HEX)
 
 # Left Column Blank (reg0 bit5, value 0x24=0x04|0x20) regression: BG tile placed at
 # name-table column 0 (SMS x 0..7, inside the blanked band) with BORDER_TEST=1 giving a
@@ -594,11 +595,11 @@ verilator_check_lcb: ball_bounce_lcb_hex
 		+expect_pixel_r=178 +expect_pixel_g=91 +expect_pixel_b=0
 
 ball_bounce_sprite_priority_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DSPRITE_OVERLAP_MODE=1 -DSPRITE_SOLID_TILES=1 -DSPRITE_STATIC=1 \
-		-o sw/out/ball_bounce_sprite_priority.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_sprite_priority.ihx sw/out/ball_bounce_sprite_priority.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_sprite_priority.sms --output $(BALL_SPRITE_PRIORITY_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_priority.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_priority.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_priority.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_sprite_priority.sms --output $(BALL_SPRITE_PRIORITY_HEX)
 
 # Sprite priority regression: 2 sprites (default SPRITE_ACTIVE_COUNT), fully overlapped at
 # the same X (SPRITE_OVERLAP_MODE=1), each a solid tile in a DIFFERENT color (slot 0 =
@@ -613,11 +614,11 @@ verilator_check_sprite_priority: ball_bounce_sprite_priority_hex
 		+expect_pixel_r=0 +expect_pixel_g=0 +expect_pixel_b=178
 
 ball_bounce_integration_hex:
-	mkdir -p sw/out
+	mkdir -p $(IADTM_CONSOLE_DIR)/sw/out
 	$(SDCC) -mz80 --no-std-crt0 --code-loc 0x0000 --data-loc 0xC000 -DBALL_MODE=BALL_MODE_SPRITE -DSPRITE_OVERLAP_MODE=1 -DVDP_REG0_VALUE=0xFCu -DLINE_INT_REG10_VALUE=0x08u -DFRAME_HOLD_TICKS=1u \
-		-o sw/out/ball_bounce_integration.ihx sw/ball_bounce.c
-	$(OBJCOPY) -Iihex -Obinary sw/out/ball_bounce_integration.ihx sw/out/ball_bounce_integration.sms
-	python3 $(SMS_ROM_CONVERTER) sw/out/ball_bounce_integration.sms --output $(BALL_INTEGRATION_HEX)
+		-o $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_integration.ihx $(IADTM_CONSOLE_DIR)/sw/ball_bounce.c
+	$(OBJCOPY) -Iihex -Obinary $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_integration.ihx $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_integration.sms
+	python3 $(SMS_ROM_CONVERTER) $(IADTM_CONSOLE_DIR)/sw/out/ball_bounce_integration.sms --output $(BALL_INTEGRATION_HEX)
 
 # Integration smoke test (item 4): combines everything from Phases 1-6 in one run rather
 # than proving any one of them again -- reg0=0xFC (HSI+VSI+SS+LCB+IE1 all set at once),
@@ -626,7 +627,7 @@ ball_bounce_integration_hex:
 # existing frame-capture motion checker only (proves the design still renders and animates
 # coherently with every feature engaged simultaneously) -- NOT combined with
 # +expect_status_*/+expect_pixel: FRAME_CAPTURE's initial block calls $finish directly
-# once capture completes (hvl/sms_fpga_top_tb.sv ~line 172), which can end the simulation
+# once capture completes ($(IADTM_CONSOLE_DIR)/hvl/sms_fpga_top_tb.sv ~line 172), which can end the simulation
 # before STIMULUS's own post-loop checks run, so mixing the two mechanisms in one run is
 # an untested combination this target deliberately avoids. Per-feature correctness is
 # already proven by the dedicated targets above.
@@ -655,16 +656,16 @@ verilator_sim_top_vcd:
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80_writeback_unit.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/cpu/zil_z80/hdl/z80.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/display/vga/hdl/vga_syn_counters.sv \
-		hdl/sms_ram_dp.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_ram_dp.sv \
 		$(IADTM_ROOT)/iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
-		hdl/sms_cpu_map.sv \
-		hdl/sms_vdp_regs.sv \
-		hdl/sms_wram.sv \
-		hdl/sms_vram.sv \
-		hdl/sms_vdp_render.sv \
-		hdl/sms_psg.sv \
-		hdl/sms_fpga_top.sv \
-		hvl/sms_fpga_top_tb.sv
+		$(IADTM_CONSOLE_DIR)/hdl/sms_cpu_map.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_vdp_regs.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_wram.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_vram.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_vdp_render.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms_psg.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/sms.sv \
+		$(IADTM_CONSOLE_DIR)/hvl/sms_fpga_top_tb.sv
 	./obj_dir/Vsms_fpga_top_tb +rom_hex=$(ROM_HEX) +vcd +vcdfile=sms_fpga_top_tb.vcd +sim_cycles=1500000
 
 
@@ -689,8 +690,8 @@ help:
 	  '  make program_openocd    - program .svf over OpenOCD (debug/fallback path)' \
 	  '  make verilator_lint_map - lint sms_cpu_map_tb' \
 	  '  make verilator_sim_map  - build and run sms_cpu_map_tb' \
-	  '  make verilator_sim_top_rom ROM_HEX=sw/smoke_white.hex - run sms_fpga_top_tb with ROM preload' \
-	  '  make sms_rom_hex SMS_ROM=/path/to/rom.sms - convert .sms to sw/out/sms_rom.hex' \
+	  '  make verilator_sim_top_rom ROM_HEX=$(IADTM_CONSOLE_DIR)/sw/smoke_white.hex - run sms_fpga_top_tb with ROM preload' \
+	  '  make sms_rom_hex SMS_ROM=/path/to/rom.sms - convert .sms to $(IADTM_CONSOLE_DIR)/sw/out/sms_rom.hex' \
 	  '  make verilator_sim_top_sms SMS_ROM=/path/to/rom.sms - convert .sms and run sms_fpga_top_tb' \
 	  '  make verilator_sim_top_frames ROM_HEX=... CAP_FRAMES=2 - capture N PPM frames and convert to PNG' \
 	  '  make verilator_sim_top_sms_frames SMS_ROM=/path/to/rom.sms - .sms + frame capture + PNG' \

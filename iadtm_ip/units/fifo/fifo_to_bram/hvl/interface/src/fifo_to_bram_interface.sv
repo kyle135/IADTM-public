@@ -16,7 +16,7 @@ interface fifo_to_bram_interface;
     // Clock and Reset
     //-------------------------------------------------------------------------
     logic             clk;
-    logic             rstn;
+    logic             rst_n;
 
     //-------------------------------------------------------------------------
     // Configuration Interface

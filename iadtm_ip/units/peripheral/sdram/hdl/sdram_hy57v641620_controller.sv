@@ -22,7 +22,7 @@ module sdram_hy57v641620_controller
     parameter integer CLK_HZ = 25_000_000
 ) (
     input  wire         i_clk,
-    input  wire         i_rstn,
+    input  wire         i_rst_n,
 
     input  wire         i_cmd_valid,
     input  wire         i_cmd_write,
@@ -104,8 +104,8 @@ module sdram_hy57v641620_controller
     assign o_busy     = (r_state != ST_IDLE);
     assign o_cmd_ready = o_init_done && (r_state == ST_IDLE);
 
-    always_ff @(posedge i_clk or negedge i_rstn) begin : SDRAM_CTRL
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : SDRAM_CTRL
+        if (!i_rst_n) begin
             r_state           <= ST_RESET_WAIT;
             r_counter         <= 16'd0;
             r_refresh_counter <= 16'd0;

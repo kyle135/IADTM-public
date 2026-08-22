@@ -29,7 +29,7 @@ module seven_segment
     // Clocks and resets                   // Descriptions
     //-------------------------------------//------------------------------------------
     input  wire        clk,                // System clock
-    input  wire        rstn,               // Active-low asynchronous reset
+    input  wire        rst_n,               // Active-low asynchronous reset
 
     //-------------------------------------//------------------------------------------
     // Display data                        // Descriptions
@@ -53,8 +53,8 @@ module seven_segment
     reg [DIV_W-1:0] tick_cnt;
     reg [    1:0]   digit_idx;
 
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             tick_cnt  <= '0;
             digit_idx <= 2'd0;
         end else if (tick_cnt == DIV_W'(DIV - 1)) begin

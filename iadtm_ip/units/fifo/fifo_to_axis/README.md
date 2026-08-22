@@ -16,7 +16,7 @@ A parameterizable bridge that reads data from a standard FIFO interface and outp
 | Port          | Direction | Width       | Description |
 |---------------|-----------|-------------|-------------|
 | `clk`         | input     | 1           | Core clock (shared by FIFO read and AXI-Stream domains) |
-| `rstn`        | input     | 1           | Active-low asynchronous reset |
+| `rst_n`        | input     | 1           | Active-low asynchronous reset |
 | `fifo_rena`   | output    | 1           | FIFO read enable — asserted when FIFO is not empty and buffer can accept |
 | `fifo_rdata`  | input     | `[AXD-1:0]`| FIFO read data |
 | `fifo_empty`  | input     | 1           | FIFO empty flag |
@@ -61,7 +61,7 @@ The `axis_buffer` sub-module implements a 2-state FSM for single-word pipeline b
 
 ```mermaid
 stateDiagram-v2
-    [*] --> IDLE : rstn = 0
+    [*] --> IDLE : rst_n = 0
 
     IDLE --> STORE : in_valid & in_ready\n& ~store_valid
     IDLE --> IDLE : ~in_valid\n(no data)
@@ -217,7 +217,7 @@ The scoreboard maintains an internal SystemVerilog queue as a golden reference m
 
 2. **FIFO Interface Assumption**: The module assumes a **First-Word-Fall-Through (FWFT)** FIFO interface where `fifo_rdata` is valid whenever `fifo_empty = 0`, and asserting `fifo_rena` consumes the current word and advances the read pointer. If using a registered-output FIFO, an additional pipeline stage or read-ahead logic may be required.
 
-3. **Single-Clock Read Domain**: The FIFO read port and the AXI-Stream interface share the same clock (`clk`) and reset (`rstn`). Clock domain crossing, if needed, must be handled by the upstream FIFO (e.g., `AsynchronousFIFO`).
+3. **Single-Clock Read Domain**: The FIFO read port and the AXI-Stream interface share the same clock (`clk`) and reset (`rst_n`). Clock domain crossing, if needed, must be handled by the upstream FIFO (e.g., `AsynchronousFIFO`).
 
 4. **No `tlast` / `tkeep` / `tstrb`**: This minimal adapter only bridges the data channel. If packet framing is needed, `axis_tlast` support should be added via sideband signals from the FIFO or an external controller.
 

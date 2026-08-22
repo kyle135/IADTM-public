@@ -43,7 +43,7 @@ class ahb_arbiter_monitor extends uvm_monitor;
     virtual task run_phase(uvm_phase phase);
         ahb_arbiter_seq_item tx;
 
-        @(posedge vif.rstn);
+        @(posedge vif.rst_n);
         forever begin
             @(posedge vif.clk);
             #1;

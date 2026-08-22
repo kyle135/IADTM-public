@@ -101,7 +101,7 @@ module axim_fifo_tb;
     // Clocks and resets
     //-----------------------------------------------------------------------------------
     reg  axi_clk  = 1'b0;
-    reg  axi_rstn = 1'b0;
+    reg  axi_rst_n = 1'b0;
 
     initial forever #5 axi_clk = ~axi_clk;   // 100 MHz
 
@@ -176,7 +176,7 @@ module axim_fifo_tb;
         .AXR ( AXR ))
     u_dut
     (   .m_axim_clk         ( axi_clk         ),
-        .m_axim_rstn        ( axi_rstn        ),
+        .m_axim_rst_n        ( axi_rst_n        ),
         .m_axim_read_addr   ( dma_read_addr   ),
         .m_axim_read_length ( dma_read_length ),
         .m_axim_read_start  ( dma_read_start  ),
@@ -222,8 +222,8 @@ module axim_fifo_tb;
     assign m_rresp   = {AXR{1'b0}};  // OKAY
     assign m_rlast   = r_last_r;
 
-    always @(posedge axi_clk or negedge axi_rstn) begin
-        if (!axi_rstn) begin
+    always @(posedge axi_clk or negedge axi_rst_n) begin
+        if (!axi_rst_n) begin
             burst_active  <= 1'b0;
             r_valid_r     <= 1'b0;
             r_last_r      <= 1'b0;
@@ -262,7 +262,7 @@ module axim_fifo_tb;
         .DEPTH ( FIFO_DEPTH ))
     u_fifo
     (   .i_clk   ( axi_clk  ),
-        .i_rst_n ( axi_rstn ),
+        .i_rst_n ( axi_rst_n ),
         .i_wena  ( fifo_wena ),
         .i_wdat  ( fifo_wdata),
         .o_full  ( fifo_full ),
@@ -298,9 +298,9 @@ module axim_fifo_tb;
         $dumpfile("axim_fifo.vcd");
         $dumpvars(0, axim_fifo_tb);
 
-        axi_rstn = 1'b0;
+        axi_rst_n = 1'b0;
         repeat(20) @(posedge axi_clk);
-        axi_rstn = 1'b1;
+        axi_rst_n = 1'b1;
         repeat(20) @(posedge axi_clk);
         $display("[INFO] Reset deasserted @%0t ns", $realtime);
 

@@ -35,7 +35,7 @@ module ahb_arbiter
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire             i_clk,          // Clock
-    input  wire             i_rstn,         // Asynchronous reset, active-low
+    input  wire             i_rst_n,         // Asynchronous reset, active-low
     //--------------------------------------//-------------------------------------------
     // Master ports                         // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -148,8 +148,8 @@ module ahb_arbiter
     // Sequential Logic
     //-----------------------------------------------------------------------------------
     // Grant state machine
-    always @(posedge i_clk or negedge i_rstn) begin
-        if (!i_rstn) begin
+    always @(posedge i_clk or negedge i_rst_n) begin
+        if (!i_rst_n) begin
             grant_r      <= '0;
             last_grant_r <= '0;
             active_r     <= 1'b0;

@@ -17,7 +17,7 @@ module icache_4kb #(
     parameter NUM_WAYS = 4
 ) (
     input  wire                   clk,
-    input  wire                   rstn,
+    input  wire                   rst_n,
 
     // AHB slave interface (from CPU)
     input  wire [ADDR_BITS-1:0]   i_HADDR,

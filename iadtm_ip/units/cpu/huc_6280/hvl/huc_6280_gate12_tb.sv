@@ -2,7 +2,7 @@
 `default_nettype none
 module huc_6280_gate12_tb;
     logic clk;
-    logic rstn;
+    logic rst_n;
     logic [7:0] rom [0:8191];
     logic [7:0] work_ram [0:8191];
     logic [7:0] external_read_data;
@@ -31,7 +31,7 @@ module huc_6280_gate12_tb;
     assign data_bus = !rd_n ? external_read_data : 8'hZZ;
 
     huc6280 #(.TIMER_PRESCALE_CYCLES(8)) dut (
-        .i_clk(clk), .o_clk_n(), .i_rstn(rstn), .o_cer_n(), .o_ce7_n(),
+        .i_clk(clk), .o_clk_n(), .i_rst_n(rst_n), .o_cer_n(), .o_ce7_n(),
         .o_cek_n(), .o_adr(physical_address), .t_dat(data_bus),
         .o_rd_n(rd_n), .o_wr_n(wr_n), .i_gpi(8'h3C), .o_gpo(gpo),
         .i_irq1_n(1'b1), .i_irq2_n(1'b1), .i_nmi_n(1'b1), .i_eat(4'hF),
@@ -54,7 +54,7 @@ module huc_6280_gate12_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         reset_vector_low_seen = 1'b0;
         reset_vector_high_seen = 1'b0;
         work_ram_write_seen = 1'b0;
@@ -67,7 +67,7 @@ module huc_6280_gate12_tb;
         $readmemh("sw/huc6280_system_smoke.hex", rom);
 
         repeat (4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         for (cycle_count = 0; cycle_count < 800; cycle_count = cycle_count + 1) begin
             @(posedge clk);
             if (sync && physical_address == 21'h00002C)

@@ -227,9 +227,9 @@ module alu_tb
         $dumpvars(0, alu_tb);
         $dumpon;
 
-        alu_intf.rstn = 1'b0;
+        alu_intf.rst_n = 1'b0;
         repeat (5) @(posedge clk);
-        alu_intf.rstn = 1'b1;
+        alu_intf.rst_n = 1'b1;
 
         // Arithmetic / Logical funct list (excluding shifts, mult/div)
         logic [5:0] arith_log_list[] = '{6'h20,6'h21,6'h22,6'h23,6'h24,6'h25,6'h26,6'h27,6'h2A,6'h2B};

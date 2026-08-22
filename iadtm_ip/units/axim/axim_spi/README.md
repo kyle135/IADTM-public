@@ -143,7 +143,7 @@ All ports follow the IADTM coding standard direction prefix convention
 | Port     | Dir | Width | Description |
 |----------|-----|-------|-------------|
 | `i_clk`  | in  | 1     | System clock |
-| `i_rstn` | in  | 1     | Active-low asynchronous reset |
+| `i_rst_n` | in  | 1     | Active-low asynchronous reset |
 
 ### 4.2 AXI4-Lite Write Address Channel
 
@@ -484,8 +484,8 @@ opposite-edge shift/sample timing may need a different driver.
 
 ### 6.4 Reset
 
-`i_rstn` is **active-low asynchronous**. Sensitivity is
-`@(posedge i_clk, negedge i_rstn)` per
+`i_rst_n` is **active-low asynchronous**. Sensitivity is
+`@(posedge i_clk, negedge i_rst_n)` per
 [§6 / §11 of the coding standard](../../../doc/CODING_STANDARDS.md). All
 register state, all AXI handshake outputs, the AW/W capture flags, the
 start-request latch, and the master's FSM/counters/shift register clear to

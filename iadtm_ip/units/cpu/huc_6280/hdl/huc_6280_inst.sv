@@ -40,7 +40,7 @@
 `default_nettype none
 module huc_6280_inst (
 	input  wire       i_clk,
-	input  wire       i_rstn,
+	input  wire       i_rst_n,
 	input  wire       i_load,
 	input  wire [7:0] i_data,
 	output logic [7:0] o_opcode,
@@ -48,7 +48,7 @@ module huc_6280_inst (
 );
 
 	always_ff @(posedge i_clk) begin : INSTRUCTION_REGISTER
-		if (!i_rstn) begin
+		if (!i_rst_n) begin
 			o_opcode <= 8'h00;
 			o_valid  <= 1'b0;
 		end

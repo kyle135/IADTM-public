@@ -22,7 +22,7 @@ module mos_6502_status_register
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // System clock
-    input  wire          i_rstn,                // Active-low asynchronous reset
+    input  wire          i_rst_n,                // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // SO pin edge detection                    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -80,8 +80,8 @@ module mos_6502_status_register
     //-----------------------------------------------------------------------------------
     // SO edge detection
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk, negedge i_rstn) begin : SO_EDGE
-        if (!i_rstn) r_so_n_q <= 1'b1;
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : SO_EDGE
+        if (!i_rst_n) r_so_n_q <= 1'b1;
         else         r_so_n_q <= i_so_n;
     end : SO_EDGE
 

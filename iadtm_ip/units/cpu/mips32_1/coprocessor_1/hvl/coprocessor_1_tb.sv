@@ -46,7 +46,7 @@ module coprocessor_1_tb
         // Global Signals                          // Direction, Size
         //-----------------------------------------//----------------------------
         .i_clk            ( cp1_intf.i_clk             ), // [I][1]
-        .i_rstn           ( cp1_intf.i_rstn            ), // [I][1]
+        .i_rst_n           ( cp1_intf.i_rst_n            ), // [I][1]
         //-----------------------------------------//----------------------------
         // FPR interface                           //
         //-----------------------------------------//----------------------------
@@ -72,9 +72,9 @@ module coprocessor_1_tb
     //-------------------------------------------------------------------------
     initial forever #5ns i_clk = ~i_clk;
     initial begin
-        cp1_intf.i_rstn = 1'b0;
+        cp1_intf.i_rst_n = 1'b0;
         repeat(5) @(posedge i_clk);
-        cp1_intf.i_rstn = 1'b1;
+        cp1_intf.i_rst_n = 1'b1;
     end
 
     //-------------------------------------------------------------------------

@@ -48,7 +48,7 @@ class memory_management_unit_monitor extends uvm_monitor;
 
     task run_phase(uvm_phase phase);
         // Wait until out of reset.
-        @(posedge vif.i_clk iff vif.i_rstn === 1'b1);
+        @(posedge vif.i_clk iff vif.i_rst_n === 1'b1);
 
         forever begin
             @(vif.monitor_cb);

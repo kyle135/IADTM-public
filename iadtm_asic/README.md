@@ -214,7 +214,7 @@ Hierarchy cell count (including submodules):
 
 | Group | Ports | Notes |
 |-------|-------|-------|
-| Clocks / resets | `i_clk`, `i_rstn` | Board oscillator + async active-low reset |
+| Clocks / resets | `i_clk`, `i_rst_n` | Board oscillator + async active-low reset |
 | DDR2 ×32 | `o_ddr2_addr[12:0]`, `o_ddr2_ba[2:0]`, `o_ddr2_ck_p/n[1:0]`, `o_ddr2_cke/cs_n/odt[1:0]`, `o_ddr2_ras_n/cas_n/we_n`, `o_ddr2_dm[3:0]`, `t_ddr2_dq[31:0]`, `t_ddr2_dqs_p/n[3:0]` | x32 JEDEC DDR2 physical |
 | PCIe ×4 | `i_pcie_refclk`, `i_pcie_perst_n`, `i_pcie_rxp/n[3:0]`, `o_pcie_txp/n[3:0]` | Black-boxed endpoint |
 | SRAM | `o_sram_address[17:0]`, `t_sram_io[15:0]`, `o_sram_oe/we/ce` | Off-chip SRAM, 18-bit addr, 16-bit data |

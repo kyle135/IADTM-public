@@ -8,7 +8,7 @@
 Single-clock simple dual-port RAM. One write-only port and one read-only
 port share the same clock (`i_clk`). Supports per-byte write strobes
 (`i_wstrb`), registered or combinational read output (`SYNC_READ`),
-optional synchronous reset of the read register (`RESET_RDAT` + `i_rstn`),
+optional synchronous reset of the read register (`RESET_RDAT` + `i_rst_n`),
 and `$readmemh`-based memory pre-loading (`MEM_INIT_FILE`). The memory
 array is inferred as Block RAM (BRAM) on Xilinx / Intel FPGAs and as a
 single `$mem_v2` cell in both the generic Yosys and legacy mapped synthesis
@@ -69,7 +69,7 @@ Key features:
   whole-word write (no behavioural change vs. the strobe-less form).
 - **`SYNC_READ` parameter** picks between registered (1-cycle latency,
   default) and combinational read.
-- **`RESET_RDAT` + `i_rstn`** optionally clears the `o_rdat` hold
+- **`RESET_RDAT` + `i_rst_n`** optionally clears the `o_rdat` hold
   register on a synchronous reset. Default off (no extra mux, BRAM-style
   read port). Only effective when `SYNC_READ = 1`.
 - **`MEM_INIT_FILE`** runs `$readmemh` at elaboration when set,
@@ -88,10 +88,10 @@ flowchart LR
         WP -->|"mem[i_wadr][b*8+:8] ← i_wdat[b*8+:8]\n(for each strobed byte b)"| MEM["mem[0:N-1]\n(D bits wide)"]
     end
     subgraph "Read Port"
-        MEM -->|"o_rdat ← mem[i_radr]"| RP["Read\nRegister\n(optional reset via i_rstn)"]
+        MEM -->|"o_rdat ← mem[i_radr]"| RP["Read\nRegister\n(optional reset via i_rst_n)"]
         RA["i_radr[A-1:0]"] --> RP
         RE["i_rena"] --> RP
-        RST["i_rstn"] -.-> RP
+        RST["i_rst_n"] -.-> RP
         RP --> RD["o_rdat[D-1:0]"]
     end
     CLK["i_clk"] -.-> WP
@@ -115,7 +115,7 @@ flowchart LR
 | `D`               | `int`     | 32      | Data bus width in bits. Must be a multiple of 8 when any bit of `i_wstrb` is ever de-asserted (i.e. sub-word writes are used). |
 | `N`               | `int`     | 1024    | Number of words in the RAM |
 | `SYNC_READ`       | `bit`     | `1`     | `1` = registered read (1-cycle latency); `0` = combinational read |
-| `RESET_RDAT`      | `bit`     | `0`     | `1` = `i_rstn` synchronously clears `o_rdat` to 0 (`SYNC_READ = 1` only). `0` = no read-port reset (BRAM-style — `i_rstn` ignored) |
+| `RESET_RDAT`      | `bit`     | `0`     | `1` = `i_rst_n` synchronously clears `o_rdat` to 0 (`SYNC_READ = 1` only). `0` = no read-port reset (BRAM-style — `i_rst_n` ignored) |
 | `MEM_INIT_FILE`   | untyped   | `""`    | Non-empty string ⇒ `$readmemh(MEM_INIT_FILE, mem)` runs at elaboration. Empty ⇒ array is zero-initialised in simulation only (uninitialised on real silicon, matching vendor BRAM behaviour). |
 
 Derived constants:
@@ -137,7 +137,7 @@ All ports follow the IADTM coding-standard direction prefix convention
 | Port     | Dir | Width | Description |
 |----------|-----|-------|-------------|
 | `i_clk`  | in  | 1     | Clock — both write and read ports |
-| `i_rstn` | in  | 1     | Active-low synchronous reset. Only effective when `RESET_RDAT = 1` && `SYNC_READ = 1`; tie high if unused. Memory contents are *not* cleared regardless. |
+| `i_rst_n` | in  | 1     | Active-low synchronous reset. Only effective when `RESET_RDAT = 1` && `SYNC_READ = 1`; tie high if unused. Memory contents are *not* cleared regardless. |
 
 ### 4.2 Write Interface
 
@@ -179,8 +179,8 @@ sequenceDiagram
     Note over MEM: posedge i_clk: o_rdat ← mem[A]
     MEM-->>R: o_rdat = merged value (1 cycle latency)
 
-    Note over W,R: RESET_RDAT=1, i_rstn=0
-    R->>MEM: i_rstn=0
+    Note over W,R: RESET_RDAT=1, i_rst_n=0
+    R->>MEM: i_rst_n=0
     Note over MEM: posedge i_clk: o_rdat ← 0
 ```
 
@@ -200,7 +200,7 @@ captures the *old* value (read-before-write behaviour).
 
 ### 6.2 Read Protocol
 
-| `i_clk` edge | `i_rstn` | `i_rena` | `i_radr` | `o_rdat` (after edge) | Action                            |
+| `i_clk` edge | `i_rst_n` | `i_rena` | `i_radr` | `o_rdat` (after edge) | Action                            |
 |--------------|----------|----------|----------|------------------------|-----------------------------------|
 | posedge      | 1        | 1        | addr     | `mem[addr]`            | Output register updates           |
 | posedge      | 1        | 0        | —        | (held)                 | Output register retains old value |
@@ -226,9 +226,9 @@ because `i_wstrb = 4'b0101`; bytes 1 and 3 kept their original values.
 
 When `RESET_RDAT = 0` (default), the unit has *no* effective reset — the
 read register and memory contents are uninitialised at power-up, matching
-vendor BRAM primitive behaviour. `i_rstn` is ignored; tie it high.
+vendor BRAM primitive behaviour. `i_rst_n` is ignored; tie it high.
 
-When `RESET_RDAT = 1`, `i_rstn = 0` synchronously clears `o_rdat` to zero
+When `RESET_RDAT = 1`, `i_rst_n = 0` synchronously clears `o_rdat` to zero
 on the next `i_clk` rising edge. Memory contents are still not reset.
 Setting `RESET_RDAT = 1` adds a 2-to-1 mux ahead of the read-port flop —
 on most FPGAs this is the BRAM primitive's `SSR`/`SRVAL` input, so BRAM
@@ -277,7 +277,7 @@ primitive's default is.
 | T5    | `SYNC_READ=0`                                     | Write then read combinationally — `o_rdat` valid without a clock edge |
 | T6    | `SYNC_READ=0`                                     | Switch `i_radr` between two written addresses; verify output changes immediately |
 | T7    | `SYNC_READ=1`                                     | Pre-load `0xAABB_CCDD` at `0x300`; merge `0x0011_2233` with `i_wstrb=4'b0101`; verify final value `0xAA11_CC33` (bytes 1 and 3 untouched) |
-| T8    | `SYNC_READ=1, RESET_RDAT=1`                       | Load `0xCAFE_F00D`; pulse `i_rstn=0` for one cycle; verify `o_rdat` → `0x0` |
+| T8    | `SYNC_READ=1, RESET_RDAT=1`                       | Load `0xCAFE_F00D`; pulse `i_rst_n=0` for one cycle; verify `o_rdat` → `0x0` |
 | T9    | `SYNC_READ=1, MEM_INIT_FILE="hvl/...init.hex"`     | Read addresses 0..3; verify each returns the value from the hex file (`0x11111111`, `0x22222222`, `0x33333333`, `0x44444444`) |
 
 Test summary on the last run: **24 PASS, 0 FAIL**.
@@ -381,4 +381,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-05-08 | GitHub Copilot | README aligned to actual HDL: single-clock design (`i_clk`), correct port names, added `SYNC_READ` parameter; removed incorrect dual-clock/CDC description. | • Stale port names in README<br>• Missing `SYNC_READ` description<br>• Stale dual-clock prose |
 | 2026-05-08 | GitHub Copilot | Testbench extended with `u_dut_comb` (`SYNC_READ=0`) instance and tests T5/T6 (combinational read, immediate address switch). | • Coverage gap on `SYNC_READ=0` |
 | 2026-05-18 | Kyle Gilsdorf  | README restructured to README_STANDARD §1–§11 form; added §9.1/§9.2/§9.2 ORFS-preserve-memories synthesis flow and memory-block accounting. | • Non-conforming doc layout<br>• Missing ORFS / Yosys synthesis results |
-| 2026-05-18 | Kyle Gilsdorf  | Closed all three §10 enhancements: added per-byte write strobes (`i_wstrb`), optional synchronous reset of `o_rdat` (`RESET_RDAT` + `i_rstn`), and `$readmemh` preload (`MEM_INIT_FILE`). Extended testbench from 6 → 24 directed PASS cases (T7 byte-enable, T8 RESET_RDAT, T9 MEM_INIT_FILE). axim_bram lane instantiations updated to pass the new ports; foundry-realistic FF / area unchanged because byte-strobe is tied all-ones inside the per-lane wrapper. | • [closed] Byte-enable write port — `i_wstrb`<br>• [closed] Optional reset on `o_rdat` — `RESET_RDAT` + `i_rstn`<br>• [closed] Initial-contents support — `MEM_INIT_FILE` |
+| 2026-05-18 | Kyle Gilsdorf  | Closed all three §10 enhancements: added per-byte write strobes (`i_wstrb`), optional synchronous reset of `o_rdat` (`RESET_RDAT` + `i_rst_n`), and `$readmemh` preload (`MEM_INIT_FILE`). Extended testbench from 6 → 24 directed PASS cases (T7 byte-enable, T8 RESET_RDAT, T9 MEM_INIT_FILE). axim_bram lane instantiations updated to pass the new ports; foundry-realistic FF / area unchanged because byte-strobe is tied all-ones inside the per-lane wrapper. | • [closed] Byte-enable write port — `i_wstrb`<br>• [closed] Optional reset on `o_rdat` — `RESET_RDAT` + `i_rst_n`<br>• [closed] Initial-contents support — `MEM_INIT_FILE` |

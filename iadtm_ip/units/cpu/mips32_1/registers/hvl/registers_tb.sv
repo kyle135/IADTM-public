@@ -27,7 +27,7 @@ module registers_tb;
     // Clock & Reset
     //-------------------------------------------------------------------------
     logic i_clk;
-    logic i_rstn;
+    logic i_rst_n;
 
     initial begin
         i_clk = 1'b0;
@@ -35,9 +35,9 @@ module registers_tb;
     end
 
     initial begin
-        i_rstn = 1'b0;
+        i_rst_n = 1'b0;
         #20ns;
-        i_rstn = 1'b1;
+        i_rst_n = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -54,7 +54,7 @@ module registers_tb;
         .i_clk ( i_clk )
     );
 
-    assign reg_intf.i_rstn = i_rstn;
+    assign reg_intf.i_rst_n = i_rst_n;
 
     //-------------------------------------------------------------------------
     // DUT Instantiation
@@ -69,7 +69,7 @@ module registers_tb;
     ) DUT (
         // Global
         .i_clk                 ( i_clk                         ),
-        .i_rstn                ( i_rstn                        ),
+        .i_rst_n                ( i_rst_n                        ),
         // Pipeline Control
         .id_stall            ( reg_intf.id_stall            ),
         .id_flush            ( reg_intf.id_flush            ),

@@ -50,7 +50,7 @@ module ahb_to_axim
     // Clocks and resets                          // Descriptions
     //--------------------------------------------//-----------------------------------
     input  wire           clk,                    // System clock
-    input  wire           rstn,                   // Active-low asynchronous reset
+    input  wire           rst_n,                   // Active-low asynchronous reset
 
     //--------------------------------------------//-----------------------------------
     // AHB-Lite Slave Port (upstream)             // Descriptions
@@ -187,8 +187,8 @@ module ahb_to_axim
     //-----------------------------------------------------------------------------------
     // FSM — state register + address/data-phase latch
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             state_q      <= S_IDLE;
             addr_q       <= '0;
             write_q      <= 1'b0;
@@ -255,8 +255,8 @@ module ahb_to_axim
     //-----------------------------------------------------------------------------------
     reg [D-1:0] rdata_q;
 
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             rdata_q <= '0;
         end else if (state_q == S_RD_R && m_axi_rvalid) begin
             rdata_q <= m_axi_rdata;

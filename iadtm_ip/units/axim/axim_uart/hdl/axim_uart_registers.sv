@@ -20,7 +20,7 @@ module axim_uart_registers
     // AXI Memory Mapped Interface           // Descriptions
     //---------------------------------------//------------------------------------------
     input  wire           m_axim_clk,        // AXI Memory Mapped Clock
-    input  wire           m_axim_rstn,       // AXI Memory Mapped reset, active low
+    input  wire           m_axim_rst_n,       // AXI Memory Mapped reset, active low
     // Control (AXI-MM domain)               //------------------------------------------
     input  wire [AXA-1:0] m_axim_read_addr,  // AXI Read address
     input  wire [AXL-1:0] m_axim_read_length,// AXI Read length
@@ -257,8 +257,8 @@ module axim_uart_registers
         endcase
     end
 
-    always@(posedge s_axim_clk, negedge s_axim_rstn) begin
-        if (~s_axim_rstn) begin
+    always@(posedge s_axim_clk, negedge s_axim_rst_n) begin
+        if (~s_axim_rst_n) begin
             // RBR                          // 0x00 Receiver Buffer Register
             rbr_data <= {D{1'b0}};          // [ 7:0] Receiver Buffer Data
             // THR                          // 0x00 Transmitter Holding Register
@@ -343,8 +343,8 @@ module axim_uart_registers
         end
     end
 
-    always@(posedge axim_clk, negedge axim_rstn) begin
-        if (~axim_rstn) begin                        // RESET RESET RESET RESET RESET RESE
+    always@(posedge axim_clk, negedge axim_rst_n) begin
+        if (~axim_rst_n) begin                        // RESET RESET RESET RESET RESET RESE
             axim_awaddr_r <= {AXA{1'b0}};
             axim_araddr_r <= {AXA{1'b0}};
             axim_rstate_r <= AXIM_READ_IDLE;
@@ -360,7 +360,7 @@ module axim_uart_registers
     end
 
 
-    // always @(posedge axim_clk, negedge axim_rstn)
+    // always @(posedge axim_clk, negedge axim_rst_n)
 
 
 

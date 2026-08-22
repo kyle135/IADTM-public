@@ -38,12 +38,12 @@ module fifo_asynchronous_tb;
     // Reset Generation
     //-------------------------------------------------------------------------
     initial begin
-        intf.wrstn = 1'b0;
-        intf.rrstn = 1'b0;
+        intf.wrst_n = 1'b0;
+        intf.rrst_n = 1'b0;
         repeat (10) @(posedge intf.wclk);
-        intf.wrstn = 1'b1;
+        intf.wrst_n = 1'b1;
         repeat (5) @(posedge intf.rclk);
-        intf.rrstn = 1'b1;
+        intf.rrst_n = 1'b1;
     end
 
     //-------------------------------------------------------------------------
@@ -54,12 +54,12 @@ module fifo_asynchronous_tb;
         .N ( N )
     ) u_dut (
         .wclk  ( intf.wclk  ),
-        .wrstn ( intf.wrstn ),
+        .wrst_n ( intf.wrst_n ),
         .wena  ( intf.wena  ),
         .wdat  ( intf.wdat  ),
         .full  ( intf.full  ),
         .rclk  ( intf.rclk  ),
-        .rrstn ( intf.rrstn ),
+        .rrst_n ( intf.rrst_n ),
         .rena  ( intf.rena  ),
         .rdat  ( intf.rdat  ),
         .empty ( intf.empty )

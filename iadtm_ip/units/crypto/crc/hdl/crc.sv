@@ -20,7 +20,7 @@ module crc
     // Signals                              // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire          clk,                   // Clock
-    input  wire          rstn,                  // Active-low synchronous reset
+    input  wire          rst_n,                  // Active-low synchronous reset
     input  wire          init,                  // Pulse: reset accumulator to INIT
     input  wire [DW-1:0] data_in,               // Input data word
     input  wire          data_valid,            // Strobe: data_in is valid this cycle
@@ -79,8 +79,8 @@ module crc
     // -------------------------------------------------------------------------
     logic [CW-1:0] crc_reg;
 
-    always_ff @(posedge clk or negedge rstn) begin
-        if (!rstn) begin
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
             crc_reg   <= INIT;
             crc_valid <= 1'b0;
         end else begin

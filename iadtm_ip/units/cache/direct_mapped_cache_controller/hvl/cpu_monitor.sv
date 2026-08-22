@@ -30,7 +30,7 @@ class cpu_monitor extends uvm_monitor;
         cache_seq_item item;
 
         // Wait until out of reset
-        @(posedge vif.clk iff vif.rstn === 1'b1);
+        @(posedge vif.clk iff vif.rst_n === 1'b1);
 
         forever begin
             // Wait for a CPU request

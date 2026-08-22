@@ -187,7 +187,7 @@ module apb_vga
         // Global Signals                      // Size & Descriptions
         //-------------------------------------//----------------------------------------
         .i_clk          ( i_pclk            ), // [ 1] APB clock
-        .i_rstn         ( i_presetn         ), // [ 1] APB reset (active low)
+        .i_rst_n         ( i_presetn         ), // [ 1] APB reset (active low)
         .i_red          ( r_vga_beat[ 9: 0] ), // [10] VGA red input
         .i_green        ( r_vga_beat[19:10] ), // [10] VGA green input
         .i_blue         ( r_vga_beat[29:20] ), // [10] VGA blue input

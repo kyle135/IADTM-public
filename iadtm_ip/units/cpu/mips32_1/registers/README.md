@@ -42,7 +42,7 @@ The **registers** module implements the MIPS32 General Purpose Register (GPR) fi
 | Port | Direction | Width | Description |
 |------|-----------|-------|-------------|
 | `clk` | Input | 1 | System clock |
-| `rstn` | Input | 1 | Active-low asynchronous reset |
+| `rst_n` | Input | 1 | Active-low asynchronous reset |
 
 ### Pipeline Control
 
@@ -146,7 +146,7 @@ block-beta
     block:module["registers Module"]:1
         columns 1
         COMB["Combinational\nid_stall = rd_stall\nid_flush = rd_flush"]
-        PIPE["PIPELINE REGS\n(Sync Reset + Flush)\nif ~rstn||Flush → clear\nelif ~Stall → latch id→rd"]
+        PIPE["PIPELINE REGS\n(Sync Reset + Flush)\nif ~rst_n||Flush → clear\nelif ~Stall → latch id→rd"]
         GPR["GPR FILE\nregisters 32 x D\n(Async Reset)\n3-port read · byte-sel write\nR0 write-lock"]
         HILO["Hi / Lo registers\n(Async Reset)"]
     end
@@ -251,7 +251,7 @@ When a read and a write target the same register in the same clock cycle, the re
 | # | Bug Description | Fix Applied |
 |---|----------------|-------------|
 | 1 | Hi/Lo registers (`h`, `l`) were not reset in `WRITE_BLOCK` — remained undefined (`X`) until first written | Added `h <= {D{1'b0}}; l <= {D{1'b0}};` to the reset branch of `WRITE_BLOCK` |
-| 2 | Pipeline registers ignored `rd_flush` — stale/invalid instructions survived a flush signal | Changed pipeline register guard from `if (~rstn)` to `if (~rstn \|\| rd_flush)` so flush clears all pipeline outputs and overrides stall |
+| 2 | Pipeline registers ignored `rd_flush` — stale/invalid instructions survived a flush signal | Changed pipeline register guard from `if (~rst_n)` to `if (~rst_n \|\| rd_flush)` so flush clears all pipeline outputs and overrides stall |
 
 ---
 

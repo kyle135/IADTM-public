@@ -13,7 +13,7 @@
 interface cache_if (input logic clk);
 
     // ── DUT signals ───────────────────────────────────────────────────────────
-    logic        rstn;
+    logic        rst_n;
 
     // CPU side
     logic        cpu_req;
@@ -37,7 +37,7 @@ interface cache_if (input logic clk);
     // This avoids race conditions with the DUT's posedge-triggered flip-flops.
     clocking cpu_cb @(posedge clk);
         default input #1 output #1;
-        output rstn, cpu_req, cpu_addr, cpu_we, cpu_wdata;
+        output rst_n, cpu_req, cpu_addr, cpu_we, cpu_wdata;
         input  cpu_ack, cpu_rdata;
     endclocking
 
@@ -54,7 +54,7 @@ interface cache_if (input logic clk);
     // Read-only view for monitors — uses continuous (non-clocked) access so
     // monitors can sample at any delta within the time step if needed.
     modport monitor_mp (
-        input clk, rstn,
+        input clk, rst_n,
         input cpu_req, cpu_addr, cpu_we, cpu_wdata, cpu_ack, cpu_rdata,
         input mem_req, mem_addr, mem_we, mem_wdata, mem_ack, mem_rdata
     );

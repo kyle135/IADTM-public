@@ -5,7 +5,7 @@ module ahb_direct_mapped_cache_tb;
     localparam int D = 32;
 
     logic clk = 1'b0;
-    logic rstn = 1'b0;
+    logic rst_n = 1'b0;
 
     logic s_hsel = 1'b0;
     logic [1:0] s_htrans = 2'b00;
@@ -49,7 +49,7 @@ module ahb_direct_mapped_cache_tb;
     end
 
     always @(posedge clk) begin
-        if (!rstn) begin
+        if (!rst_n) begin
             // No active transaction should be observed while reset is asserted.
         end else begin
             if (s_hsel && s_htrans[1] && s_hready !== 1'b0) begin
@@ -67,7 +67,7 @@ module ahb_direct_mapped_cache_tb;
 
     ahb_direct_mapped_cache #( .A(A), .D(D) ) dut (
         .i_clk      (clk),
-        .i_rstn     (rstn),
+        .i_rst_n     (rst_n),
         .i_s_HSEL   (s_hsel),
         .i_s_HTRANS (s_htrans),
         .s_HWRITE   (s_hwrite),
@@ -239,9 +239,9 @@ module ahb_direct_mapped_cache_tb;
             mem_model[i] = 32'hfeed_f00d;
         end
 
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat (3) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         // Write a word into the cache and read it back.
         expect_write_read(32'h0000_0000, 32'hdead_beef);
@@ -301,9 +301,9 @@ module ahb_direct_mapped_cache_tb;
 
         // Reset/restart regression: after a burst of prior traffic, assert reset,
         // release it, and verify the wrapper can accept a fresh transaction.
-        rstn = 1'b0;
+        rst_n = 1'b0;
         repeat (4) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat (2) @(posedge clk);
         expect_write_read(32'h0000_0060, 32'h1234_5678);
 

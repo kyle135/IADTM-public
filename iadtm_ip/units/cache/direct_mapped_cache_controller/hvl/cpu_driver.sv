@@ -33,8 +33,8 @@ class cpu_driver extends uvm_driver #(cache_seq_item);
         vif.cpu_cb.cpu_we    <= 1'b0;
         vif.cpu_cb.cpu_wdata <= '0;
 
-        // Wait for reset de-assertion (rstn goes high via the cpu_cb output path)
-        @(posedge vif.clk iff vif.rstn === 1'b1);
+        // Wait for reset de-assertion (rst_n goes high via the cpu_cb output path)
+        @(posedge vif.clk iff vif.rst_n === 1'b1);
         @(vif.cpu_cb);  // one more cycle after reset
 
         forever begin

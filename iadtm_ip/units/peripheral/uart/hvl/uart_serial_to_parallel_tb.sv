@@ -5,7 +5,7 @@ module uart_serial_to_parallel_tb;
     localparam int D = 8;
 
     logic         clk = 1'b0;
-    logic         rstn = 1'b0;
+    logic         rst_n = 1'b0;
     logic         serial_in_valid = 1'b0;
     logic         serial_in = 1'b0;
     logic         parallel_out_ready = 1'b0;
@@ -17,7 +17,7 @@ module uart_serial_to_parallel_tb;
 
     uart_serial_to_parallel #(.D(D)) u_dut (
         .clk,
-        .rstn,
+        .rst_n,
         .serial_in_ready,
         .serial_in_valid,
         .serial_in,
@@ -40,7 +40,7 @@ module uart_serial_to_parallel_tb;
 
     initial begin
         repeat (2) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
 
         send_byte(8'hA5);
         wait (parallel_out_valid);

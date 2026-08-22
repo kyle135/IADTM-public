@@ -30,7 +30,7 @@ module boot_rom_ahb
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
     input  wire         clk,         // System clock
-    input  wire         rstn,        // Active-low asynchronous reset
+    input  wire         rst_n,        // Active-low asynchronous reset
     //-------------------------------//------------------------------------------------
     // AHB-Lite Slave Port           // Descriptions
     //-------------------------------//------------------------------------------------
@@ -65,8 +65,8 @@ module boot_rom_ahb
     //-------------------------------------------------------------------------
     reg [AWIDTH-1:0] addr_r;
 
-    always @(posedge clk or negedge rstn) begin
-        if (!rstn)
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
             addr_r <= '0;
         else if (HSEL && HTRANS[1])
             addr_r <= HADDR[AWIDTH+1:2];   // word index = byte_addr >> 2

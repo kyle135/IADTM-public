@@ -33,7 +33,7 @@ module axim_uart
     //---------------------------------------//------------------------------------------
     // AXI Global Signals                   //-------------------------------------------
     input  wire           s_axim_clk,       //
-    input  wire           s_axim_rstn,      //
+    input  wire           s_axim_rst_n,      //
     // AXI Write Address Channel            //-------------------------------------------
     input  wire [AXA-1:0] s_axim_awaddr,    // Write Address bus
     input  wire [AXL-1:0] s_axim_awlen,     // Write Burst length bus
@@ -127,7 +127,7 @@ module axim_uart
         // Global Signals                           //  Direction, Size & Descriptions
         //------------------------------------------//-----------------------------------
         .clk                ( s_axim_clk         ), // [I][1] Clock Signal
-        .rstn               ( s_axim_rstn        ), // [I][1] Reset (Active-Low)
+        .rst_n               ( s_axim_rst_n        ), // [I][1] Reset (Active-Low)
         //------------------------------------------//-----------------------------------
         // Configuration and Status Signals         // Direction, Size & Descriptions
         //------------------------------------------//-----------------------------------
@@ -153,7 +153,7 @@ module axim_uart
         // Global Signals                           //  Direction, Size & Descriptions
         //------------------------------------------//-----------------------------------
         .clk                ( s_axim_clk         ), // [I][1] Clock Signal
-        .rstn               ( s_axim_rstn        ), // [I][1] Reset (Active-Low)
+        .rst_n               ( s_axim_rst_n        ), // [I][1] Reset (Active-Low)
         //------------------------------------------//-----------------------------------
         // Configuration and Status Signals         // Direction, Size & Descriptions
         //------------------------------------------//-----------------------------------
@@ -178,7 +178,7 @@ module axim_uart
         // Global Signals                          // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------
         .clk                ( s_axim_clk        ), // [I][1] Clock signal
-        .rstn               ( s_axim_rstn       ), // [I][1] Active low reset
+        .rst_n               ( s_axim_rst_n       ), // [I][1] Active low reset
         //-----------------------------------------//------------------------------------
         // Configuration Signals                   // Direction, Size & Descriptions
         //-----------------------------------------//------------------------------------

@@ -15,7 +15,7 @@ module fifo_to_axis_tb;
     // DUT I/O
     //-----------------------------------------------------------------------
     reg             clk  = 1'b0;
-    reg             rstn = 1'b0;
+    reg             rst_n = 1'b0;
 
     // Behavioral FIFO storage (wr side managed only by push task)
     reg [AXD-1:0]  fifo_mem [0:BEH_DEPTH-1];
@@ -67,7 +67,7 @@ module fifo_to_axis_tb;
     //-----------------------------------------------------------------------
     fifo_to_axis #(.AXD(AXD)) u_dut (
         .clk         ( clk         ),
-        .rstn        ( rstn        ),
+        .rst_n        ( rst_n        ),
         .fifo_rena   ( fifo_rena   ),
         .fifo_rdata  ( fifo_rdata  ),
         .fifo_empty  ( fifo_empty  ),
@@ -142,11 +142,11 @@ module fifo_to_axis_tb;
         $dumpfile("fifo_to_axis.vcd");
         $dumpvars(0, fifo_to_axis_tb);
 
-        rstn         = 1'b0;
+        rst_n         = 1'b0;
         axis_tready  = 1'b1;
         fifo_wr_cnt  = 0;
         repeat(10) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         repeat(2) @(posedge clk);
 
         // -------------------------------------------------------------------

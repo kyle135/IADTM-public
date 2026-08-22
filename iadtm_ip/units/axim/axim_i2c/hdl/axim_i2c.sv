@@ -57,7 +57,7 @@ module axim_i2c
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_clk,                // System clock
-    input  wire           i_rstn,               // Active-low asynchronous reset
+    input  wire           i_rst_n,               // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // AXI4-Lite Write Address Channel          //
     //------------------------------------------//
@@ -256,8 +256,8 @@ module axim_i2c
     //-----------------------------------------------------------------------------------
     // Write path: captures AW/W, commits register writes, handles FIFO push, drives
     // the start/recover request latches, and edge-detects busy -> idle for the IRQ.
-    always_ff @(posedge i_clk, negedge i_rstn) begin : WRITE_PATH
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : WRITE_PATH
+        if (!i_rst_n) begin
             o_s_axi_awready    <= 1'b1;
             o_s_axi_wready     <= 1'b1;
             o_s_axi_bvalid     <= 1'b0;
@@ -439,8 +439,8 @@ module axim_i2c
     end : WRITE_PATH
 
     // Read path: single-cycle response, RDATA reads pop from RX FIFO.
-    always_ff @(posedge i_clk, negedge i_rstn) begin : READ_PATH
-        if (!i_rstn) begin
+    always_ff @(posedge i_clk, negedge i_rst_n) begin : READ_PATH
+        if (!i_rst_n) begin
             o_s_axi_arready <= 1'b1;
             o_s_axi_rvalid  <= 1'b0;
             o_s_axi_rdata   <= '0;
@@ -554,7 +554,7 @@ module axim_i2c
         .STRETCH_TO   ( STRETCH_TO   ))
     u_master
     (   .i_clk           ( i_clk          ),
-        .i_rstn          ( i_rstn         ),
+        .i_rst_n          ( i_rst_n         ),
         .i_i2c_start     ( w_i2c_start    ),
         .i_i2c_recover   ( w_i2c_recover  ),
         .o_i2c_done      ( w_i2c_done     ),
@@ -578,7 +578,7 @@ module axim_i2c
     i2c_slave
     u_slave
     (   .i_clk         ( i_clk             ),
-        .i_rstn        ( i_rstn            ),
+        .i_rst_n        ( i_rst_n            ),
         .i_dev_addr    ( r_slv_dev_addr    ),
         .i_gen_call_en ( r_slv_gen_call_en ),
         .i_scl         ( w_scl_in          ),

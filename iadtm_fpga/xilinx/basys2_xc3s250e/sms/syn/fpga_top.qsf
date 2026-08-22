@@ -8,7 +8,7 @@ set_global_assignment -name DEVICE              EP4CE6E22C8
 set_global_assignment -name DEVICE_FILTER_PIN_COUNT 144
 set_global_assignment -name DEVICE_FILTER_PACKAGE "ANY QFP"
 set_global_assignment -name DEVICE_FILTER_SPEED_GRADE 8
-set_global_assignment -name TOP_LEVEL_ENTITY    sms_fpga_top
+set_global_assignment -name TOP_LEVEL_ENTITY    sms
 set_global_assignment -name ORIGINAL_QUARTUS_VERSION   "20.1.1"
 set_global_assignment -name LAST_QUARTUS_VERSION       "20.1.1 Lite Edition"
 set_global_assignment -name SDC_FILE            fpga_top.sdc
@@ -16,12 +16,12 @@ set_global_assignment -name NUM_PARALLEL_PROCESSORS 2
 set_global_assignment -name VERILOG_MACRO       "ALTERA_DUAL_PORT_RAM=1"
 
 # SMS target sources
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_cpu_map.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_psg.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_regs.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_ram_dp.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_vdp_render.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../hdl/sms_fpga_top.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/sms/hdl/sms_cpu_map.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/sms/hdl/sms_psg.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/sms/hdl/sms_vdp_regs.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/sms/hdl/sms_ram_dp.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/sms/hdl/sms_vdp_render.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/sms/hdl/sms.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv
 
 # Z80 core sources
@@ -45,9 +45,9 @@ set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "3.3-V LVTTL"
 
 # ----- Clocks and reset ------------------------------------------------------
 set_location_assignment PIN_23  -to i_clk
-set_location_assignment PIN_88  -to i_rstn
+set_location_assignment PIN_88  -to i_rst_n
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_clk
-set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_rstn
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to i_rst_n
 
 # ----- 4x user LEDs (active-low) ---------------------------------------------
 set_location_assignment PIN_98  -to o_leds[0]

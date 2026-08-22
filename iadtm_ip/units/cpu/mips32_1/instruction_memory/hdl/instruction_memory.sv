@@ -31,7 +31,7 @@ module instruction_memory
     // Global Signals                       // Direction, Size & Description(s)
     //--------------------------------------//---------------------------------------
     input  wire         i_clk,                // Core Clock
-    input  wire         i_rstn,               // Asynchronous Reset, Synchronous Set (Active-Low)
+    input  wire         i_rst_n,               // Asynchronous Reset, Synchronous Set (Active-Low)
     //--------------------------------------//----------------------------------------
     // Pipeline Control                     // Direction, Size & Description(s)
     //--------------------------------------//----------------------------------------
@@ -142,8 +142,8 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     // FSM — state register
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin : p_fsm_state
-        if (~i_rstn)
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_fsm_state
+        if (~i_rst_n)
             state_r <= S_IDLE;
         else
             state_r <= state_next;
@@ -152,8 +152,8 @@ module instruction_memory
     //-----------------------------------------------------------------------------------
     // Track refill control and flush during in-flight transactions.
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin : p_capture
-        if (~i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_capture
+        if (~i_rst_n) begin
             flush_pending_r <= 1'b0;
             line_valid_r    <= 1'b0;
             line_base_r     <= {A{1'b0}};
@@ -244,8 +244,8 @@ module instruction_memory
     // When the pipeline is stalled, hold the previous instruction.
     // When the pipeline is flushed (or flush was pending during fetch), invalidate.
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rstn) begin : p_instr_hold
-        if (~i_rstn) begin
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : p_instr_hold
+        if (~i_rst_n) begin
             instr_r       <= {D{1'b0}};
             instr_valid_r <= 1'b0;
         end

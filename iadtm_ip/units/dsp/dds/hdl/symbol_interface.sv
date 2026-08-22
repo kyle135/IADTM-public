@@ -362,7 +362,7 @@ module symbol_interface
     // The legacy external `axis_register` IP (with REG_TYPE=2 skid buffer)
     // was replaced with the in-tree `axis_buffer`: parameter DATA_WIDTH maps
     // to D, the reset is inverted from active-HIGH (dds convention) to
-    // active-LOW (`axis_rstn`), and the s_axis_t*/m_axis_t* ports map onto
+    // active-LOW (`axis_rst_n`), and the s_axis_t*/m_axis_t* ports map onto
     // axis_buffer's axis_in_*/axis_out_* names. axis_buffer is itself a
     // 1-deep skid register slice, which matches the REG_TYPE=2 behaviour.
     axis_buffer
@@ -375,7 +375,7 @@ module symbol_interface
         // Global Inputs                         // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
         .axis_clk      ( axis_fc_clk          ), // [I][1] AXI-Stream JESD Frame Clock
-        .axis_rstn     ( ~axis_fc_rst         ), // [I][1] Inverted: dds drives active-HIGH
+        .axis_rst_n     ( ~axis_fc_rst         ), // [I][1] Inverted: dds drives active-HIGH
         //---------------------------------------//------------------------------------------------
         // AXI Stream input                      // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------

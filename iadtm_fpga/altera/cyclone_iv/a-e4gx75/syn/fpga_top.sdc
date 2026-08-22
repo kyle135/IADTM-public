@@ -155,7 +155,7 @@ set_multicycle_path -hold 1 \
 
 # reset_phy_clk_1x_n asynchronously asserts the CPU reset synchronizer; cut
 # recovery/removal into the synchronizer flops themselves.
-set_false_path -from [get_pins -hierarchical {*|reset_phy_clk_1x_n}] -to [get_registers {r_cpu_rstn_sync[*]}]
+set_false_path -from [get_pins -hierarchical {*|reset_phy_clk_1x_n}] -to [get_registers {r_cpu_rst_n_sync[*]}]
 
 # LEDs are output-only status signals - no timing requirement.
 set_false_path -to [get_ports {O_LED4}]

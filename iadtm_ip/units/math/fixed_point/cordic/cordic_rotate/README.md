@@ -17,7 +17,7 @@ It exposes the same request/response handshake as `cordic_rotation`.
 
 ## Interface
 
-- Control: `i_clk`, `i_rstn`, `i_start`, `o_busy`, `o_valid`
+- Control: `i_clk`, `i_rst_n`, `i_start`, `o_busy`, `o_valid`
 - Data: `i_x`, `i_y`, `i_angle`, `o_x`, `o_y`
 
 ## Notes

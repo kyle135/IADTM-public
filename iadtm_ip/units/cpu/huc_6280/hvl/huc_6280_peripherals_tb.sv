@@ -2,7 +2,7 @@
 `default_nettype none
 module huc_6280_peripherals_tb;
     logic clk;
-    logic rstn;
+    logic rst_n;
     logic gpio_cs;
     logic gpio_write;
     logic [7:0] write_data;
@@ -16,12 +16,12 @@ module huc_6280_peripherals_tb;
     logic [9:0] audio;
 
     huc_6280_gpio gpio_dut (
-        .i_clk(clk), .i_rstn(rstn), .i_cs(gpio_cs), .i_write(gpio_write),
+        .i_clk(clk), .i_rst_n(rst_n), .i_cs(gpio_cs), .i_write(gpio_write),
         .i_wdata(write_data), .i_gpi(gpi), .o_rdata(gpio_read_data), .o_gpo(gpo)
     );
 
     huc_6280_psg psg_dut (
-        .i_clk(clk), .i_rstn(rstn), .i_cs(psg_cs), .i_write(psg_write),
+        .i_clk(clk), .i_rst_n(rst_n), .i_cs(psg_cs), .i_write(psg_write),
         .i_addr(psg_addr), .i_wdata(write_data), .o_rdata(psg_read_data),
         .o_audio(audio)
     );
@@ -45,7 +45,7 @@ module huc_6280_peripherals_tb;
 
     initial begin
         clk = 1'b0;
-        rstn = 1'b0;
+        rst_n = 1'b0;
         gpio_cs = 1'b0;
         gpio_write = 1'b0;
         write_data = 8'h00;
@@ -54,7 +54,7 @@ module huc_6280_peripherals_tb;
         psg_write = 1'b0;
         psg_addr = 4'h0;
         repeat (2) @(posedge clk);
-        rstn = 1'b1;
+        rst_n = 1'b1;
         #1;
 
         if (gpo !== 8'hFF)

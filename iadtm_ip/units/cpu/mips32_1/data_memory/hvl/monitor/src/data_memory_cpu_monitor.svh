@@ -46,7 +46,7 @@ class data_memory_cpu_monitor extends uvm_monitor;
         data_memory_cpu_sequence_item item;
 
         // Wait for reset deassertion
-        @(posedge intf.i_rstn);
+        @(posedge intf.i_rst_n);
         @(posedge intf.i_clk);
 
         forever begin

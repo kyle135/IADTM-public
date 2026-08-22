@@ -32,7 +32,7 @@ coordinate format is suitable for signed Q2.16 values, including CORDIC gain hea
 | Port | Direction | Width | Description |
 |---|---|---:|---|
 | `i_clk` | Input | 1 | System clock |
-| `i_rstn` | Input | 1 | Active-low synchronous reset |
+| `i_rst_n` | Input | 1 | Active-low synchronous reset |
 | `i_start` | Input | 1 | One-cycle request pulse, accepted while idle |
 | `o_busy` | Output | 1 | Core is processing a request |
 | `o_valid` | Output | 1 | One-cycle result-valid pulse |

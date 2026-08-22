@@ -71,8 +71,8 @@ module axim_axis_dma_tb();
     reg [AXA-1:0]          slave_addr;
     reg [AXL-1:0]          slave_beats_remaining;
 
-    always @(posedge axim_clk or negedge intf.axim_rstn) begin
-        if (!intf.axim_rstn) begin
+    always @(posedge axim_clk or negedge intf.axim_rst_n) begin
+        if (!intf.axim_rst_n) begin
             intf.arready          <= 1'b1;
             intf.rvalid           <= 1'b0;
             intf.rdata            <= {AXD{1'b0}};
@@ -146,7 +146,7 @@ module axim_axis_dma_tb();
         // AXI Memory Mapped Interface             // Direction, size and descriptions
         //-----------------------------------------//-----------------------------------
         .m_axim_clk         ( axim_clk          ),
-        .m_axim_rstn        ( intf.axim_rstn    ),
+        .m_axim_rst_n        ( intf.axim_rst_n    ),
         // DMA Control                             //-----------------------------------
         .m_axim_read_addr   ( intf.read_addr    ),
         .m_axim_read_length ( intf.read_length  ),
@@ -168,7 +168,7 @@ module axim_axis_dma_tb();
         .m_axim_rready      ( intf.rready       ),
         // AXI-Stream Output                       //-----------------------------------
         .m_axis_clk         ( axis_clk          ),
-        .m_axis_rstn        ( intf.axis_rstn    ),
+        .m_axis_rst_n        ( intf.axis_rst_n    ),
         .m_axis_tdata       ( intf.tdata        ),
         .m_axis_tvalid      ( intf.tvalid       ),
         .m_axis_tready      ( intf.tready       ));
@@ -177,15 +177,15 @@ module axim_axis_dma_tb();
     // Reset Generation
     //-----------------------------------------------------------------------------------
     initial begin
-        intf.axim_rstn = 1'b0;
+        intf.axim_rst_n = 1'b0;
         #50ns;
-        intf.axim_rstn = 1'b1;
+        intf.axim_rst_n = 1'b1;
     end
 
     initial begin
-        intf.axis_rstn = 1'b0;
+        intf.axis_rst_n = 1'b0;
         #50ns;
-        intf.axis_rstn = 1'b1;
+        intf.axis_rst_n = 1'b1;
     end
 
     //-----------------------------------------------------------------------------------
