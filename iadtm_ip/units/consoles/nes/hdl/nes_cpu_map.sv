@@ -9,314 +9,351 @@
 //        - APU register window at $4000-$4015/$4017
 //        - Joypad I/O at $4016/$4017
 //        - NROM PRG ROM at $8000-$FFFF
+//
+// Architecture Note:
+// This module is the CPU-facing interconnect for the NES memory map.
+// The 6502 core only drives address, read/write direction, and write data.
+// Here we decode those signals and route each access to one logical region:
+//   1) $0000-$1FFF : 2KB internal RAM mirrored repeatedly
+//   2) $2000-$3FFF : PPU register window (8 registers mirrored)
+//   3) $4016/$4017 : joypad serial interfaces
+//   4) $8000-$FFFF : PRG ROM bytes (mapper-0 style in this phase)
+//
 //---------------------------------------------------------------------------------------
-`timescale 1ns/1ps
 `default_nettype none
 module nes_cpu_map
 (   //----------------------------------------------//-----------------------------------
     // Global Signals                               // Descriptions
     //----------------------------------------------//-----------------------------------
-    input  wire        i_clk,                       //
-    input  wire        i_rst_n,                      //
+    input  wire        i_clk,                       // Clock input
+    input  wire        i_rst_n,                     // Active low reset input
     //----------------------------------------------//-----------------------------------
     // CPU Interface                                // Descriptions
     //----------------------------------------------//-----------------------------------
-    input  wire [15:0] i_cpu_addr,                  //
-    input  wire        i_cpu_rd_wr_n,               //
-    input  wire [7:0]  i_cpu_wdata,                 //
-    output logic [7:0] o_cpu_rdata,                 //
-    output logic       o_cpu_ready_n,               // Active low while OAM DMA owns the bus
+    input  wire [15:0] i_cpu_adr,                   // CPU address bus
+    input  wire        i_cpu_rd_wr_n,               // CPU read/write direction (1=read, 0=write)
+    input  wire [7:0]  i_cpu_wdat,                  // CPU write data bus
+    output logic [7:0] o_cpu_rdat,                  // CPU read data bus
+    output logic       o_cpu_rdy_n,               // Active low while OAM DMA owns the bus
     //----------------------------------------------//-----------------------------------
     // Joy Pad                                      // Descriptions
     //----------------------------------------------//-----------------------------------
-    input  wire [7:0]  i_joypad1_buttons,
-    input  wire [7:0]  i_joypad2_buttons,
-    input  wire        i_ppu_vblank,
-    input  wire [7:0]  i_ppu_data_in,
-    input  wire [7:0]  i_ppu_data_underlay,
-    output wire        o_cpu_nmi_n,
-    output wire        o_cpu_irq_n,
+    input  wire [7:0]  i_joypad1_buttons,           // Joypad 1 button states
+    input  wire [7:0]  i_joypad2_buttons,           // Joypad 2 button states
+    input  wire        i_ppu_vblank,                // PPU VBlank signal
+    input  wire [7:0]  i_ppu_dat_in,                // PPU data bus
+    input  wire [7:0]  i_ppu_dat_underlay,          // PPU data underlay bus
+    output wire        o_cpu_nmi_n,                 // Active low NMI output to CPU
+    output wire        o_cpu_irq_n,                 // Active low IRQ output to CPU
     //----------------------------------------------//-----------------------------------
-    //
+    // Pixel Processing Unit (PPU) Register Bank    // Descriptions
     //----------------------------------------------//-----------------------------------
-    output logic [7:0] o_ppu_ctrl,
-    output logic [7:0] o_ppu_mask,
-    output logic [7:0] o_ppu_scroll_x,
-    output logic [7:0] o_ppu_scroll_y,
-    output logic [7:0] o_ppu_addr_hi,
-    output logic [7:0] o_ppu_addr_lo,
-    output logic [7:0] o_ppu_data_out,
-    output logic       o_ppu_data_wr,
-    output logic       o_ppu_oam_wr,
-    output logic [7:0] o_ppu_oam_addr,
-    output logic [7:0] o_ppu_oam_data,
+    output logic [7:0] o_ppu_ctrl,                  // PPU control register
+    output logic [7:0] o_ppu_mask,                  // PPU mask register
+    output logic [7:0] o_ppu_scroll_x,              // PPU scroll X register
+    output logic [7:0] o_ppu_scroll_y,              // PPU scroll Y register
+    output logic [7:0] o_ppu_adr_hi,                // PPU address high register
+    output logic [7:0] o_ppu_adr_lo,                // PPU address low register
+    output logic [7:0] o_ppu_dat_out,               // PPU data output register
+    output logic       o_ppu_dat_wr,                // PPU data write strobe
+    output logic       o_ppu_oam_wr,                // PPU OAM write strobe
+    output logic [7:0] o_ppu_oam_adr,               // PPU OAM address register
+    output logic [7:0] o_ppu_oam_dat,               // PPU OAM data register
     //----------------------------------------------//-----------------------------------
-    //
+    // Audio Processing Unit (APU) Register Bank    // Descriptions
     //----------------------------------------------//-----------------------------------
-    output logic       o_apu_beep,
-    output logic [7:0] o_apu_level
+    output logic       o_apu_beep,                  // APU beep output
+    output logic [7:0] o_apu_level                  // APU audio level output
 );
 
-    // -------------------------------------------------------------------------
-    // Architecture Note:
-    // This module is the CPU-facing interconnect for the NES memory map.
-    // The 6502 core only drives address, read/write direction, and write data.
-    // Here we decode those signals and route each access to one logical region:
-    //   1) $0000-$1FFF : 2KB internal RAM mirrored repeatedly
-    //   2) $2000-$3FFF : PPU register window (8 registers mirrored)
-    //   3) $4016/$4017 : joypad serial interfaces
-    //   4) $8000-$FFFF : PRG ROM bytes (mapper-0 style in this phase)
-    //
-    // Think of this as a hardware equivalent of an OS memory map table.
-    // -------------------------------------------------------------------------
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    // Internal RAM and PRG ROM read data buses.    //-----------------------------------
+    wire  [ 7:0] r_ram_rdat;                        // RAM read data bus
+    logic [ 7:0] r_open_bus;                        // Open bus value (last CPU write or read)
+    logic [ 7:0] r_prg_rdat;                        // PRG ROM read data bus
+    logic [10:0] r_ram_adr_q;                       // Registered RAM address for synchronous read access
+    logic [15:0] w_bus_adr;                         // CPU bus address after DMA overrides
+    logic [ 7:0] w_bus_rdat;                        // CPU bus read data after DMA overrides
+    // CPU read/write split signals                 //------------------------------------
+    logic        w_cpu_raw_wr;                      // Raw CPU write signal (1=write, 0=read)
+    logic        w_cpu_rd;                          // CPU read signal (1=read, 0=write)
+    logic        w_cpu_wr;                          // CPU write signal (1=write, 0=read)
+    // Pixel Processing Unit (PPU)                  //-----------------------------------
+    logic        w_ppu_sel;                         // PPU register space select
+    logic [ 2:0] w_ppu_reg;                         // PPU register index (mirrored)
+    logic        w_ppu_rd;                          // PPU register read strobe
+    logic        w_ppu_wr;                          // PPU register write strobe
+    logic [ 7:0] w_ppu_rdat;                        // PPU register read data bus
+    // Audio Processing Unit (APU)                  //-----------------------------------
+    logic        w_apu_rd;                          // APU register read strobe
+    logic        w_apu_wr;                          // APU register write strobe
+    logic [ 4:0] w_apu_reg;                         // APU register index
+    logic [ 7:0] w_apu_rdat;                        // APU register read data bus
+    logic        w_apu_irq_n;                       // Active low IRQ output from APU
+    // Joypad I/O                                   //-----------------------------------
+    logic        w_joy_strobe;                      // Joypad strobe signal (1=strobe, 0=shift)
+    logic        w_joy1_rd_pulse;                   // Joypad 1 read pulse (1=read, 0=idle)
+    logic        w_joy2_rd_pulse;                   // Joypad 2 read pulse (1=read, 0=idle)
+    logic        w_joy1_dat;                        // Joypad 1 serial data output (1=button pressed, 0=button released)
+    logic        w_joy2_dat;                        // Joypad 2 serial data output (1=button pressed, 0=button released)
+    // OAM DMA and DMC DMA                          //-----------------------------------
+    logic        r_dma_wr_held;                  // OAM DMA write strobe held flag
+    logic        w_dma_start;                       // OAM DMA start strobe (1=start, 0=idle)
+    logic        w_dma_act;                         // OAM DMA active flag (1=active, 0=idle)
+    logic [15:0] w_dma_src_adr;                     // OAM DMA source address (page << 8)
+    logic        w_dma_oam_wr;                      // OAM DMA write strobe (1=write, 0=idle)
+    logic [ 7:0] w_dma_oam_adr;                     // OAM DMA address (0-255)
+    logic [ 7:0] w_dma_oam_dat;                     // OAM DMA data (from source page)
+    logic        w_dmc_dma_req;                     // DMC DMA request strobe (1=request, 0=idle)
+    logic [15:0] w_dmc_dma_adr;                     // DMC DMA source address (from APU)
+    logic        w_dmc_dma_act;                     // DMC DMA active flag (1=active, 0=idle)
+    logic [15:0] w_dmc_dma_bus_adr;                 // DMC DMA bus address (from source page)
+    logic        w_dmc_dma_valid;                   // DMC DMA data valid flag (1=valid, 0=invalid)
+    logic [ 7:0] w_dmc_dma_dat;                     // DMC DMA data (from source page)
+    logic        w_ppu_oam_wr;                      // PPU OAM write strobe (1=write, 0=idle)
+    logic [ 7:0] w_ppu_oam_adr;                     // PPU OAM address (0-255)
+    logic [ 7:0] w_ppu_oam_dat;                     // PPU OAM data (from CPU or DMA)
 
-    wire  [7:0] r_ram_rdata;
-    logic [7:0] r_open_bus;
-    logic [7:0] r_prg_rdata;
-    logic [10:0] r_ram_addr_q;
-    logic [15:0] w_bus_addr;
-    logic [7:0]  w_bus_rdata;
-
-    logic       w_cpu_raw_wr;
-    logic       w_cpu_rd;
-    logic       w_cpu_wr;
-
-    logic       w_ppu_sel;
-    logic [2:0] w_ppu_reg;
-    logic       w_ppu_rd;
-    logic       w_ppu_wr;
-    logic [7:0] w_ppu_rdata;
-
-    logic       w_apu_rd;
-    logic       w_apu_wr;
-    logic [4:0] w_apu_reg;
-    logic [7:0] w_apu_rdata;
-    logic       w_apu_irq_n;
-
-    logic       w_joy_strobe;
-    logic       w_joy1_read_pulse;
-    logic       w_joy2_read_pulse;
-    logic       w_joy1_data;
-    logic       w_joy2_data;
-
-    logic       r_dma_write_held;
-    logic       w_dma_start;
-    logic       w_dma_active;
-    logic [15:0] w_dma_source_addr;
-    logic       w_dma_oam_wr;
-    logic [7:0] w_dma_oam_addr;
-    logic [7:0] w_dma_oam_data;
-    logic       w_dmc_dma_request;
-    logic [15:0] w_dmc_dma_addr;
-    logic       w_dmc_dma_active;
-    logic [15:0] w_dmc_dma_bus_addr;
-    logic       w_dmc_dma_valid;
-    logic [7:0] w_dmc_dma_data;
-    logic       w_ppu_oam_wr;
-    logic [7:0] w_ppu_oam_addr;
-    logic [7:0] w_ppu_oam_data;
-
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
     // Read/write split from R/W# pin convention used by this 6502 core:
     //   1 -> read cycle, 0 -> write cycle.
     assign w_cpu_raw_wr = ~i_cpu_rd_wr_n;
-    assign w_cpu_rd = i_cpu_rd_wr_n & ~w_dma_active & ~w_dmc_dma_active;
-    assign w_cpu_wr = w_cpu_raw_wr & ~w_dma_active & ~w_dmc_dma_active;
-    assign w_bus_addr = w_dma_active ? w_dma_source_addr :
-                        w_dmc_dma_active ? w_dmc_dma_bus_addr : i_cpu_addr;
-    assign w_dma_start = w_cpu_raw_wr && (i_cpu_addr == 16'h4014) &&
-                         !r_dma_write_held && !w_dma_active && !w_dmc_dma_active;
-    assign o_cpu_ready_n = ~(w_dma_active || w_dmc_dma_active);
+    assign w_cpu_rd = i_cpu_rd_wr_n & ~w_dma_act & ~w_dmc_dma_act;
+    assign w_cpu_wr = w_cpu_raw_wr & ~w_dma_act & ~w_dmc_dma_act;
+    assign w_bus_adr = w_dma_act ? w_dma_src_adr :
+                        w_dmc_dma_act ? w_dmc_dma_bus_adr : i_cpu_adr;
+    assign w_dma_start = w_cpu_raw_wr && (i_cpu_adr == 16'h4014) &&
+                         !r_dma_wr_held && !w_dma_act && !w_dmc_dma_act;
+    assign o_cpu_rdy_n = ~(w_dma_act || w_dmc_dma_act);
     assign o_cpu_irq_n = w_apu_irq_n;
-    assign o_ppu_oam_wr = w_dma_active ? w_dma_oam_wr : w_ppu_oam_wr;
-    assign o_ppu_oam_addr = w_dma_active ? w_dma_oam_addr : w_ppu_oam_addr;
-    assign o_ppu_oam_data = w_dma_active ? w_dma_oam_data : w_ppu_oam_data;
+    assign o_ppu_oam_wr = w_dma_act ? w_dma_oam_wr : w_ppu_oam_wr;
+    assign o_ppu_oam_adr = w_dma_act ? w_dma_oam_adr : w_ppu_oam_adr;
+    assign o_ppu_oam_dat = w_dma_act ? w_dma_oam_dat : w_ppu_oam_dat;
 
     // PPU register space selection and mirrored sub-register index extraction.
-    // i_cpu_addr[2:0] maps to $2000..$2007 regardless of upper mirrored bits.
-    assign w_ppu_sel = (i_cpu_addr >= 16'h2000) && (i_cpu_addr <= 16'h3FFF);
-    assign w_ppu_reg = i_cpu_addr[2:0];
+    // i_cpu_adr[2:0] maps to $2000..$2007 regardless of upper mirrored bits.
+    assign w_ppu_sel = (i_cpu_adr >= 16'h2000) && (i_cpu_adr <= 16'h3FFF);
+    assign w_ppu_reg = i_cpu_adr[2:0];
     assign w_ppu_rd  = w_ppu_sel & w_cpu_rd;
     assign w_ppu_wr  = w_ppu_sel & w_cpu_wr;
 
-    assign w_apu_reg = i_cpu_addr[4:0];
-    assign w_apu_rd  = w_cpu_rd & (i_cpu_addr == 16'h4015);
-    assign w_apu_wr  = w_cpu_wr & (((i_cpu_addr >= 16'h4000) && (i_cpu_addr <= 16'h4013)) ||
-                                   (i_cpu_addr == 16'h4015) || (i_cpu_addr == 16'h4017));
+    assign w_apu_reg = i_cpu_adr[4:0];
+    assign w_apu_rd  = w_cpu_rd & (i_cpu_adr == 16'h4015);
+    assign w_apu_wr  = w_cpu_wr & (((i_cpu_adr >= 16'h4000) && (i_cpu_adr <= 16'h4013)) ||
+                                   (i_cpu_adr == 16'h4015) || (i_cpu_adr == 16'h4017));
 
     // Joypad ports are read-driven shift interfaces.
-    assign w_joy1_read_pulse = w_cpu_rd & (i_cpu_addr == 16'h4016);
-    assign w_joy2_read_pulse = w_cpu_rd & (i_cpu_addr == 16'h4017);
+    assign w_joy1_rd_pulse = w_cpu_rd & (i_cpu_adr == 16'h4016);
+    assign w_joy2_rd_pulse = w_cpu_rd & (i_cpu_adr == 16'h4017);
 
-    nes_cpu_ram u_cpu_ram (
-        .i_clk(i_clk),
-        .i_rst_n(i_rst_n),
-        .i_read_addr(r_ram_addr_q),
-        .i_write_addr(i_cpu_addr[10:0]),
-        .i_write(w_cpu_wr && (i_cpu_addr <= 16'h1FFF)),
-        .i_wdata(i_cpu_wdata),
-        .o_rdata(r_ram_rdata)
-    );
+    always_comb begin
+        w_bus_rdat = r_open_bus;
 
+        // Priority-ordered read mux. This deterministic order is part of the
+        // software-visible contract and should be changed only intentionally.
+        if (w_bus_adr <= 16'h1FFF) begin
+            w_bus_rdat = r_ram_rdat;
+        end else if ((w_bus_adr >= 16'h2000) && (w_bus_adr <= 16'h3FFF)) begin
+            w_bus_rdat = w_ppu_rdat;
+        end else if (w_bus_adr == 16'h4015) begin
+            w_bus_rdat = w_apu_rdat;
+        end else if (w_bus_adr == 16'h4016) begin
+            w_bus_rdat = {7'b0000000, w_joy1_dat};
+        end else if (w_bus_adr == 16'h4017) begin
+            w_bus_rdat = {7'b0000000, w_joy2_dat};
+        end else if (w_bus_adr >= 16'h8000) begin
+            w_bus_rdat = r_prg_rdat;
+        end
+
+        o_cpu_rdat = w_bus_rdat;
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
+    // Register the RAM address for synchronous read access.
     always_ff @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             w_joy_strobe <= 1'b0;
-            r_dma_write_held <= 1'b0;
-            r_ram_addr_q <= 11'h000;
+            r_dma_wr_held <= 1'b0;
+            r_ram_adr_q <= 11'h000;
             r_open_bus   <= 8'h00;
         end else begin
-            r_dma_write_held <= w_cpu_raw_wr && (i_cpu_addr == 16'h4014);
+            r_dma_wr_held <= w_cpu_raw_wr && (i_cpu_adr == 16'h4014);
 
             // Use registered addresses and registered data to keep read access
             // strictly synchronous for Quartus RAM inference.
-            r_ram_addr_q <= w_bus_addr[10:0];
+            r_ram_adr_q <= w_bus_adr[10:0];
 
             if (w_cpu_wr)
-                r_open_bus <= i_cpu_wdata;
+                r_open_bus <= i_cpu_wdat;
             else if (w_cpu_rd)
-                r_open_bus <= w_bus_rdata;
+                r_open_bus <= w_bus_rdat;
 
             // Joypad strobe control at $4016 bit0.
             // When software toggles this bit, nes_joypad modules handle load/shift.
-            if (w_cpu_wr && (i_cpu_addr == 16'h4016)) begin
-                w_joy_strobe <= i_cpu_wdata[0];
+            if (w_cpu_wr && (i_cpu_adr == 16'h4016)) begin
+                w_joy_strobe <= i_cpu_wdat[0];
             end
         end
     end
 
-    // Dedicated PRG ROM module keeps ROM storage and read path structurally
-    // simple for Quartus block-memory inference.
-    nes_prg_rom u_nes_prg_rom (
-        .i_addr  (w_bus_addr[13:0]),
-        .o_rdata (r_prg_rdata)
-    );
-
-    always_comb begin
-        w_bus_rdata = r_open_bus;
-
-        // Priority-ordered read mux. This deterministic order is part of the
-        // software-visible contract and should be changed only intentionally.
-        if (w_bus_addr <= 16'h1FFF) begin
-            w_bus_rdata = r_ram_rdata;
-        end else if ((w_bus_addr >= 16'h2000) && (w_bus_addr <= 16'h3FFF)) begin
-            w_bus_rdata = w_ppu_rdata;
-        end else if (w_bus_addr == 16'h4015) begin
-            w_bus_rdata = w_apu_rdata;
-        end else if (w_bus_addr == 16'h4016) begin
-            w_bus_rdata = {7'b0000000, w_joy1_data};
-        end else if (w_bus_addr == 16'h4017) begin
-            w_bus_rdata = {7'b0000000, w_joy2_data};
-        end else if (w_bus_addr >= 16'h8000) begin
-            w_bus_rdata = r_prg_rdata;
-        end
-
-        o_cpu_rdata = w_bus_rdata;
-    end
-
-
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
+    // Dedicated PRG ROM module keeps ROM storage and read path structurally
+    // simple for Quartus block-memory inference.
+    nes_prg_rom u_nes_prg_rom
+    (   //-------------------------------------------//----------------------------------
+        // Address and Data Buses                    // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_adr             ( w_bus_adr[13:0]      ), // [14] PRG ROM address bus
+        .o_rdat            ( r_prg_rdat           ));// [ 8] PRG ROM read data bus
+
+    nes_cpu_ram u_cpu_ram
+    (   //-------------------------------------------//----------------------------------
+        // Global Signals                            // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_clk             ( i_clk                ), // [ 1] Clock input
+        .i_rst_n           ( i_rst_n              ), // [ 1] Active low reset input
+        //-------------------------------------------//----------------------------------
+        // CPU Interface                             // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_rd_adr        ( r_ram_adr_q          ), // [11] Read address bus (registered) 
+        .i_wr_adr       ( i_cpu_adr[10:0]      ), // [11] Write address bus (unregistered)
+        .i_wr           ( w_cpu_wr &&             // [ 1] Write strobe (1=write, 0=read)
+                           (i_cpu_adr <= 16'h1FFF)), //
+        .i_wdat            ( i_cpu_wdat           ), // [ 8] Write data bus
+        .o_rdat            ( r_ram_rdat           ));// [ 8] Read data bus
+
     // PPU register bank is a separate control-plane module.
     // It owns register semantics (latches, status side-effects, NMI policy),
     // while this module owns decode/routing.
-    nes_ppu_regs u_nes_ppu_regs (
-        .i_clk          (i_clk),
-        .i_rst_n         (i_rst_n),
-        .i_cpu_rd       (w_ppu_rd),
-        .i_cpu_wr       (w_ppu_wr),
-        .i_cpu_reg_addr (w_ppu_reg),
-        .i_cpu_wdata    (i_cpu_wdata),
-        .i_ppu_vblank       ( i_ppu_vblank),
-        .i_ppu_data_in      ( i_ppu_data_in),
-        .i_ppu_data_underlay( i_ppu_data_underlay),
-        .o_cpu_rdata        ( w_ppu_rdata        ), // [8]
-        .o_nmi_n            ( o_cpu_nmi_n        ),
-        .o_ppu_ctrl         ( o_ppu_ctrl         ),
-        .o_ppu_mask         ( o_ppu_mask         ),
-        .o_oam_addr         ( w_ppu_oam_addr     ),
-        .o_oam_data         ( w_ppu_oam_data     ),
-        .o_ppu_scroll_x     ( o_ppu_scroll_x     ),
-        .o_ppu_scroll_y     ( o_ppu_scroll_y     ),
-        .o_ppu_addr_hi      ( o_ppu_addr_hi      ),
-        .o_ppu_addr_lo      ( o_ppu_addr_lo      ),
-        .o_ppu_data_out     ( o_ppu_data_out     ),
-        .o_ppu_data_wr      ( o_ppu_data_wr      ), //
-        .o_oam_wr           ( w_ppu_oam_wr       ));//
+    nes_ppu_regs u_nes_ppu_regs
+    (   //-------------------------------------------//----------------------------------
+        // Global Signals                            // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_clk             ( i_clk                ), // [ 1] Clock input
+        .i_rst_n           ( i_rst_n              ), // [ 1] Active low reset input
+        //-------------------------------------------//----------------------------------
+        // CPU Interface                             // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_cpu_rd          ( w_ppu_rd             ), // [ 1] CPU read strobe (1=read, 0=idle)
+        .i_cpu_wr          ( w_ppu_wr             ), // [ 1] CPU write strobe (1=write, 0=idle)
+        .i_cpu_reg_adr     ( w_ppu_reg            ), // [ 3] CPU register index (mirrored)
+        .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
+        .i_ppu_vblank      ( i_ppu_vblank         ), // [ 1] PPU VBlank signal
+        .i_ppu_dat_in      ( i_ppu_dat_in         ), // [ 8] PPU data bus
+        .i_ppu_dat_underlay( i_ppu_dat_underlay   ), // [ 8] PPU data underlay bus
+        .o_cpu_rdat        ( w_ppu_rdat           ), // [ 8] CPU read data bus
+        .o_nmi_n           ( o_cpu_nmi_n          ), // [ 1] Active low NMI output to CPU
+        .o_ppu_ctrl        ( o_ppu_ctrl           ), // [ 8] PPU control register
+        .o_ppu_mask        ( o_ppu_mask           ), // [ 8] PPU mask register
+        .o_oam_adr         ( w_ppu_oam_adr        ), // [ 8] PPU OAM address register
+        .o_oam_dat         ( w_ppu_oam_dat        ), // [ 8] PPU OAM data register
+        .o_ppu_scroll_x    ( o_ppu_scroll_x       ), // [ 8] PPU scroll X register
+        .o_ppu_scroll_y    ( o_ppu_scroll_y       ), // [ 8] PPU scroll Y register
+        .o_ppu_adr_hi      ( o_ppu_adr_hi         ), // [ 8] PPU address high register
+        .o_ppu_adr_lo      ( o_ppu_adr_lo         ), // [ 8] PPU address low register
+        .o_ppu_dat_out     ( o_ppu_dat_out        ), // [ 8] PPU data output register
+        .o_ppu_dat_wr      ( o_ppu_dat_wr         ), // [ 1] PPU data write strobe
+        .o_oam_wr          ( w_ppu_oam_wr         ));// [ 1] PPU OAM write strobe
 
-    nes_oam_dma u_nes_oam_dma (
-        .i_clk            (i_clk),
-        .i_rst_n           (i_rst_n),
-        .i_start          (w_dma_start),
-        .i_page           (i_cpu_wdata),
-        .i_oam_start_addr (w_ppu_oam_addr),
-        .i_source_data    (w_bus_rdata),
-        .o_active         (w_dma_active),
-        .o_source_addr    (w_dma_source_addr),
-        .o_oam_wr         (w_dma_oam_wr),
-        .o_oam_addr       (w_dma_oam_addr),
-        .o_oam_data       (w_dma_oam_data)
-    );
+    nes_oam_dma u_nes_oam_dma
+    (   //-------------------------------------------//----------------------------------
+        // Global Signals                            // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_clk             ( i_clk                ), // [ 1] Clock input
+        .i_rst_n           ( i_rst_n              ), // [ 1] Active low reset input
+        //-------------------------------------------//----------------------------------
+        // CPU Interface                             // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_start           ( w_dma_start          ), // [ 1] OAM DMA start strobe (1=start, 0=idle)
+        .i_page            ( i_cpu_wdat           ), // [ 8] OAM DMA source page (from CPU write)
+        .i_oam_start_adr   ( w_ppu_oam_adr        ), // [ 8] OAM DMA start address (from PPU)
+        .i_src_dat         ( w_bus_rdat           ), // [ 8] OAM DMA source data (from CPU read)
+        .o_act             ( w_dma_act            ), // [ 1] OAM DMA active flag (1=active, 0=idle)
+        .o_src_adr         ( w_dma_src_adr        ), // [16] OAM DMA source address (page << 8)
+        .o_oam_wr          ( w_dma_oam_wr         ), // [ 1] OAM DMA write strobe (1=write, 0=idle)
+        .o_oam_adr         ( w_dma_oam_adr        ), // [ 8] OAM DMA address (0-255)
+        .o_oam_dat         ( w_dma_oam_dat        ));// [ 8] OAM DMA data (from source page)
 
-    nes_dmc_dma u_nes_dmc_dma (
-        .i_clk         (i_clk),
-        .i_rst_n        (i_rst_n),
-        .i_request     (w_dmc_dma_request && !w_dma_active && !w_dma_start),
-        .i_source_addr (w_dmc_dma_addr),
-        .i_source_data (w_bus_rdata),
-        .o_active      (w_dmc_dma_active),
-        .o_bus_addr    (w_dmc_dma_bus_addr),
-        .o_data_valid  (w_dmc_dma_valid),
-        .o_data        (w_dmc_dma_data)
-    );
+    nes_dmc_dma u_nes_dmc_dma
+    (   //-------------------------------------------//-----------------------------------
+        // Global Signals                            // Size & Descriptions
+        //-------------------------------------------//-----------------------------------
+        .i_clk              ( i_clk               ), // [ 1] Clock input
+        .i_rst_n            ( i_rst_n             ), // [ 1] Active low reset input
+        //-------------------------------------------//-----------------------------------
+        // CPU Interface                             // Size & Descriptions
+        //-------------------------------------------//-----------------------------------
+        .i_req              ( w_dmc_dma_req &&       // [ 1] DMC DMA request strobe (1=request, 0=idle)
+                             !w_dma_act &&           //
+                             !w_dma_start         ), //
+        .i_src_adr          ( w_dmc_dma_adr       ), // [16] DMC DMA source address (from APU)
+        .i_src_dat          ( w_bus_rdat          ), // [ 8] DMC DMA source data (from CPU read)
+        .o_act              ( w_dmc_dma_act       ), // [ 1] DMC DMA active flag (1=active, 0=idle)
+        .o_bus_adr          ( w_dmc_dma_bus_adr   ), // [16] DMC DMA bus address (from source page)
+        .o_dat_valid        ( w_dmc_dma_valid     ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
+        .o_dat              ( w_dmc_dma_dat       ));// [ 8] DMC DMA data (from source page)
 
     // Joypad modules implement serial button read protocol.
     nes_joypad u_nes_joypad_p1
-    (   //------------------------------------------//-----------------------------------
-        // Globals Signals                          // Size & Descriptions
-        //------------------------------------------//-----------------------------------
-        .i_clk              ( i_clk              ), // [1]
-        .i_rst_n             ( i_rst_n             ), //
-        .i_strobe           ( w_joy_strobe       ), //
-        .i_read_pulse       ( w_joy1_read_pulse  ), //
-        .i_buttons          ( i_joypad1_buttons  ), //
-        .o_serial_data      ( w_joy1_data        ));//
+    (   //-------------------------------------------//----------------------------------
+        // Globals Signals                           // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_clk              ( i_clk               ), // [ 1] Clock input
+        .i_rst_n            ( i_rst_n             ), // [ 1] Active low reset input
+        //-------------------------------------------//----------------------------------
+        // Joy Pad                                   // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_strobe           ( w_joy_strobe        ), // [ 1] Joypad strobe signal (1=strobe, 0=shift)
+        .i_rd_pulse       ( w_joy1_rd_pulse   ), // [ 1] Joypad 1 read pulse (1=read, 0=idle)
+        .i_buttons          ( i_joypad1_buttons   ), // [ 8] Joypad 1 button states
+        .o_serial_dat       ( w_joy1_dat          ));// [ 1] Joypad 1 serial data output (1=button pressed, 0=button released)
 
     nes_joypad u_nes_joypad_p2
-    (   //------------------------------------------//-----------------------------------
-        // Globals Signals                          // Size & Descriptions
-        //------------------------------------------//-----------------------------------
-        .i_clk              ( i_clk              ), // [1]
-        .i_rst_n             ( i_rst_n             ), // [1]
-        //------------------------------------------//-----------------------------------
-        // Joy Pad                                  // Size & Descriptions
-        //------------------------------------------//-----------------------------------
-        .i_strobe           ( w_joy_strobe       ), // [ ]
-        .i_read_pulse       ( w_joy2_read_pulse  ), //
-        .i_buttons          ( i_joypad2_buttons  ), //
-        .o_serial_data      ( w_joy2_data        ));//
+    (   //-------------------------------------------//-----------------------------------
+        // Globals Signals                           // Size & Descriptions
+        //-------------------------------------------//-----------------------------------
+        .i_clk              ( i_clk               ), // [ 1] Clock input
+        .i_rst_n            ( i_rst_n             ), // [ 1] Active low reset input
+        //-------------------------------------------//----------------------------------
+        // Joy Pad                                   // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_strobe           ( w_joy_strobe        ), // [ 1] Joypad strobe signal (1=strobe, 0=shift)
+        .i_rd_pulse       ( w_joy2_rd_pulse   ), // [ 1] Joypad 2 read pulse (1=read, 0=idle)
+        .i_buttons          ( i_joypad2_buttons   ), // [ 8] Joypad 2 button states
+        .o_serial_dat       ( w_joy2_dat          ));// [ 1] Joypad 2 serial data output (1=button pressed, 0=button released)
 
     nes_apu u_nes_apu
-    (   //------------------------------------------//-----------------------------------
-        // Global Signals                           // Size & Descriptions
-        //------------------------------------------//-----------------------------------
-        .i_clk              ( i_clk              ), // [1]
-        .i_rst_n             ( i_rst_n             ), //
-        //------------------------------------------//-----------------------------------
-        // CPU Interface
-        //------------------------------------------//-----------------------------------
-        .i_cpu_rd           ( w_apu_rd),
-        .i_cpu_wr           ( w_apu_wr),
-        .i_cpu_reg_addr     ( w_apu_reg),
-        .i_cpu_wdata        ( i_cpu_wdata),
-        .o_cpu_rdata        ( w_apu_rdata       ),
-        .o_dmc_dma_request  ( w_dmc_dma_request ),
-        .o_dmc_dma_addr     ( w_dmc_dma_addr    ),
-        .i_dmc_dma_valid    ( w_dmc_dma_valid   ),
-        .i_dmc_dma_data     ( w_dmc_dma_data    ),
-        .o_irq_n            ( w_apu_irq_n       ),
-        //------------------------------------------//-----------------------------------
-        //------------------------------------------//-----------------------------------
-        .o_audio_beep       ( o_apu_beep            ),
-        .o_audio_level      ( o_apu_level           ));
+    (   //-------------------------------------------//----------------------------------
+        // Global Signals                            // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_clk              ( i_clk               ), // [ 1] Clock input
+        .i_rst_n            ( i_rst_n             ), // [ 1] Active low reset input
+        //-------------------------------------------//-----------------------------------
+        // CPU Interface                             // Size & Descriptions
+        //-------------------------------------------//-----------------------------------
+        .i_cpu_rd           ( w_apu_rd            ), // [ 1] CPU read strobe (1=read, 0=idle)
+        .i_cpu_wr           ( w_apu_wr            ), // [ 1] CPU write strobe (1=write, 0=idle)
+        .i_cpu_reg_adr      ( w_apu_reg           ), // [ 5] CPU register index
+        .i_cpu_wdat         ( i_cpu_wdat          ), // [ 8] CPU write data bus
+        .o_cpu_rdat         ( w_apu_rdat          ), // [ 8] CPU read data bus
+        .o_dmc_dma_req      ( w_dmc_dma_req       ), // [ 1] DMC DMA request strobe (1=request, 0=idle)
+        .o_dmc_dma_adr      ( w_dmc_dma_adr       ), // [16] DMC DMA source address (from APU)
+        .i_dmc_dma_valid    ( w_dmc_dma_valid     ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
+        .i_dmc_dma_dat      ( w_dmc_dma_dat       ), // [ 8] DMC DMA data (from source page)
+        .o_irq_n            ( w_apu_irq_n         ), // [ 1] Active low IRQ output from APU
+        //-------------------------------------------//----------------------------------
+        // Audio Output                              // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .o_audio_beep       ( o_apu_beep          ), // [ 1] Audio beep output
+        .o_audio_level      ( o_apu_level         ));// [ 3] Audio level output
 
-endmodule
+endmodule : nes_cpu_map
+`default_nettype wire

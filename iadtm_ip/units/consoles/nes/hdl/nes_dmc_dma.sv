@@ -5,52 +5,69 @@
 //      CPU-bus fetch sequencer for DMC sample bytes. The source address remains stable
 //      for two clocks to match the registered CPU RAM read path.
 //---------------------------------------------------------------------------------------
-`timescale 1ns/1ps
-`default_nettype none
 
+`default_nettype none
 module nes_dmc_dma
-(
-    input  wire        i_clk,
-    input  wire        i_rst_n,
-    input  wire        i_request,
-    input  wire [15:0] i_source_addr,
-    input  wire [7:0]  i_source_data,
-    output logic       o_active,
-    output logic [15:0] o_bus_addr,
-    output logic       o_data_valid,
-    output logic [7:0] o_data
+(   //----------------------------------------------//-----------------------------------
+    // Global Signals                               // Descriptions
+    //----------------------------------------------//-----------------------------------
+    input  wire        i_clk,                       // Clock
+    input  wire        i_rst_n,                     // Reset (active low)
+    //----------------------------------------------//-----------------------------------
+    // DMA Signals                                  // Descriptions
+    //----------------------------------------------//-----------------------------------
+    input  wire         i_req,                      // DMA request
+    input  wire  [15:0] i_src_adr,                  // DMA source address
+    input  wire  [ 7:0] i_src_dat,                  // DMA source data
+    output logic        o_act,                   // DMA active
+    output logic [15:0] o_bus_adr,                  // DMA bus address
+    output logic        o_dat_val,                  // DMA data valid
+    output logic [ 7:0] o_dat                       // DMA data
 );
 
-    typedef enum logic [1:0] {
-        DMA_IDLE,
-        DMA_REQUEST,
-        DMA_WAIT,
-        DMA_CAPTURE
+    //-----------------------------------------------------------------------------------
+    // Type Definitions
+    //-----------------------------------------------------------------------------------
+    typedef enum logic [1:0] {                      // DMA state machine states
+        DMA_IDLE,                                   // Idle state
+        DMA_REQ,                                    // Request state
+        DMA_WAIT,                                    // Wait state
+        DMA_CAPTURE                                  // Capture state
     } dma_state_t;
 
-    dma_state_t r_state;
-    logic [15:0] r_source_addr;
 
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    dma_state_t r_state;
+    logic [15:0] r_src_adr;
+
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
     always_comb begin
-        o_active     = (r_state != DMA_IDLE);
-        o_bus_addr   = r_source_addr;
-        o_data_valid = (r_state == DMA_CAPTURE);
-        o_data       = i_source_data;
+        o_act = (r_state != DMA_IDLE);
+        o_bus_adr = r_src_adr;
+        o_dat_val = (r_state == DMA_CAPTURE);
+        o_dat = i_src_dat;
     end
 
+    //-----------------------------------------------------------------------------------
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk or negedge i_rst_n) begin
         if (!i_rst_n) begin
             r_state       <= DMA_IDLE;
-            r_source_addr <= 16'h0000;
+            r_src_adr <= 16'h0000;
         end else begin
             case (r_state)
                 DMA_IDLE: begin
-                    if (i_request) begin
-                        r_state       <= DMA_REQUEST;
-                        r_source_addr <= i_source_addr;
+                    if (i_req) begin
+                        r_state <= DMA_REQ;
+                        r_src_adr <= i_src_adr;
                     end
                 end
-                DMA_REQUEST: r_state <= DMA_WAIT;
+                DMA_REQ: r_state <= DMA_WAIT;
                 DMA_WAIT:    r_state <= DMA_CAPTURE;
                 DMA_CAPTURE: r_state <= DMA_IDLE;
                 default:     r_state <= DMA_IDLE;
@@ -58,6 +75,5 @@ module nes_dmc_dma
         end
     end
 
-endmodule
-
+endmodule : nes_dmc_dma
 `default_nettype wire
