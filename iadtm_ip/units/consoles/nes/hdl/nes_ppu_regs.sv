@@ -40,7 +40,7 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module nes_ppu_regs (
-(   //----------------------------------------------//-----------------------------------
+    //----------------------------------------------//-----------------------------------
     // Global Signals                               // Descriptions
     //----------------------------------------------//-----------------------------------
     input  wire         i_clk,                      // Clock
@@ -101,7 +101,7 @@ module nes_ppu_regs (
     assign w_ppu_adr_next = f_ppu_adr_next(r_ppu_adr, o_ppu_ctrl[2]);
     assign o_nmi_n = ~(o_ppu_ctrl[7] & r_sts_vblank);
 
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
+    always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             o_ppu_ctrl    <= 8'h00;
             o_ppu_mask    <= 8'h00;

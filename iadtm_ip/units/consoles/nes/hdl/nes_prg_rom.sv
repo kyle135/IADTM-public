@@ -6,7 +6,7 @@
 //      The ROM content comes from the auto-generated SVH case table.
 //---------------------------------------------------------------------------------------
 `default_nettype none
-`include "nes_prg_rom_dat.svh"
+`include "nes_prg_rom_data.svh"
 module nes_prg_rom
 (   //--------------------------------------//-------------------------------------------
     // Address and Data Signals             // Descriptions

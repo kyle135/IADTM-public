@@ -141,7 +141,7 @@ module nes
     // Platyer 1 NES Pad                                //-------------------------------
     assign w_btn1_a      = ~i_btn1_a_n;                 // Button A 
     assign w_btn1_b      = ~i_btn1_b_n;                 // Button B
-    assign w_btn1_select = ~i_btn1_select_n;            // Select button
+    assign w_btn1_select = ~i_btn1_sel_n;            // Select button
     assign w_btn1_start  = ~i_btn1_start_n;             // Start button
     assign w_btn1_up     = ~i_btn1_up_n;                // Up button
     assign w_btn1_down   = ~i_btn1_down_n;              // Down button
@@ -159,7 +159,7 @@ module nes
     // Player 2 NES Pad                                 //-------------------------------
     assign w_btn2_a      = ~i_btn2_a_n;                 // Button A
     assign w_btn2_b      = ~i_btn2_b_n;                 // Button B
-    assign w_btn2_select = ~i_btn2_select_n;            // Select button
+    assign w_btn2_select = ~i_btn2_sel_n;            // Select button
     assign w_btn2_start  = ~i_btn2_start_n;             // Start button
     assign w_btn2_up     = ~i_btn2_up_n;                // Up button
     assign w_btn2_down   = ~i_btn2_down_n;              // Down button
@@ -184,23 +184,23 @@ module nes
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
             r_cpu_clk_div <= 1'b0;
         end else begin
             r_cpu_clk_div <= ~r_cpu_clk_div;
         end
     end
 
-    always_ff @(posedge w_cpu_clk or negedge rst_n) begin
-        if (!rst_n) begin
+    always_ff @(posedge w_cpu_clk) begin
+        if (!i_rst_n) begin
             r_rst_n_sync <= 2'b00;
         end else begin
             r_rst_n_sync <= {r_rst_n_sync[0], 1'b1};
         end
     end
 
-    always_ff @(posedge w_cpu_clk or negedge w_cpu_rst_n) begin
+    always_ff @(posedge w_cpu_clk) begin
         if (!w_cpu_rst_n) begin
             r_heartbeat <= 25'd0;
         end else begin
@@ -227,7 +227,7 @@ module nes
         .i_m2_ext           ( 1'b1              ), // [ 1] CPU M2 external signal
         .i_irq_n            ( w_cpu_irq_n       ), // [ 1] CPU IRQ signal
         .i_nmi_n            ( w_cpu_nmi_n       ), // [ 1] CPU NMI signal 
-        .i_rdy_n            ( w_cpu_rdy_n       ), // [ 1] CPU ready_n deasserted: run core (low stalls for DMA)
+        .i_ready_n          ( w_cpu_rdy_n       ), // [ 1] CPU ready_n deasserted: run core (low stalls for DMA)
         .i_so_n             ( 1'b1              ), // [ 1] CPU Set Overflow signal
         .i_dat              ( w_cpu_dat_i       ), // [ 8] CPU data bus input
         .o_dat              ( w_cpu_dat_o       ), // [ 8] CPU data bus output

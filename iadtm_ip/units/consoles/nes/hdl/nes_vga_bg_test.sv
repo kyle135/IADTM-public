@@ -8,7 +8,7 @@
 // a compact test-pattern renderer to avoid fitter overflow.
 //---------------------------------------------------------------------------------------
 `default_nettype none
-`include "nes_chr_rom_dat.svh"
+`include "nes_chr_rom_data.svh"
 module nes_vga_bg_test
 (   //--------------------------------------//-------------------------------------------
     // Global signals                       // Descriptions
@@ -26,6 +26,7 @@ module nes_vga_bg_test
     input  wire [7:0]  i_ppu_scroll_y,      // PPU scroll Y register (0x2005)
     input  wire [7:0]  i_ppu_adr_hi,        // PPU address high byte (0x2006)
     input  wire [7:0]  i_ppu_adr_lo,        // PPU address low byte (0x2006)
+    input  wire [7:0]  i_ppu_dat_out,       // PPU data bus write data (0x2007)
     input  wire        i_ppu_dat_wr,        // PPU data bus write strobe (0x2007)
     input  wire        i_ppu_dat_rd,        // PPU data bus read strobe (0x2007)
     input  wire        i_oam_wr,            // OAM write strobe (0x2004)
@@ -91,6 +92,10 @@ module nes_vga_bg_test
     localparam integer NES_WIN_H  = NES_H * NES_SCALE;  // NES window height
     localparam integer NES_X_OFF  = (H_VISIBLE - NES_WIN_W) / 2;
     localparam integer NES_X_END  = NES_X_OFF + NES_WIN_W;
+    // Sprite evaluation and pattern fetch run in the horizontal blanking interval, after
+    // the visible NES window closes: 64 clocks to scan OAM, then 8 to fetch patterns.
+    localparam integer SPR_EVAL_START  = NES_X_END + 1;
+    localparam integer SPR_FETCH_START = SPR_EVAL_START + 64;
 
     //-----------------------------------------------------------------------------------
     // Internal signals
@@ -176,8 +181,27 @@ module nes_vga_bg_test
     logic        w_sprite_behind_bg;                // Sprite behind background flag for rendering (active high)
     logic [23:0] w_sprite_rgb;                      // Sprite RGB output for rendering (0x000000..0xFFFFFF)
     logic [ 1:0] w_sprite_pixel_bits;               // Sprite pixel bits for rendering (0..3)
-    logic [ 5:0] w_sprite_idx;                      // Sprite index for rendering (0..63)
-    int          sprite_count;                      // Sprite count for rendering (0..64)
+    logic        w_sprite_is_spr0;                  // Winning sprite is OAM sprite 0
+    // Secondary OAM: up to 8 sprites latched per scanline during horizontal blanking.
+    reg  [ 7:0] r_sec_tile   [0:7];                 // Tile index per slot
+    reg  [ 7:0] r_sec_attr   [0:7];                 // Attribute byte per slot
+    reg  [ 7:0] r_sec_x      [0:7];                 // X position per slot
+    reg  [ 3:0] r_sec_row    [0:7];                 // Row within sprite, vertical flip applied
+    reg         r_sec_spr0   [0:7];                 // Slot holds OAM sprite 0
+    reg  [ 7:0] r_sec_pat_lo [0:7];                 // Fetched pattern low byte per slot
+    reg  [ 7:0] r_sec_pat_hi [0:7];                 // Fetched pattern high byte per slot
+    reg  [ 3:0] r_sec_cnt;                          // Sprites latched this scanline (0..8)
+    reg         r_sec_overflow;                     // More than 8 sprites on the scanline
+    wire [ 9:0] w_spr_eval_step;                    // Clocks into the evaluation window
+    wire [ 9:0] w_spr_fetch_step;                   // Clocks into the pattern fetch window
+    wire        w_spr_eval_act;                     // Evaluation window active
+    wire        w_spr_fetch_act;                    // Pattern fetch window active
+    wire [ 5:0] w_spr_eval_idx;                     // OAM sprite index under evaluation
+    wire [ 2:0] w_spr_fetch_slot;                   // Secondary OAM slot being fetched
+    wire [ 4:0] w_spr_height;                       // Sprite height (8 or 16)
+    wire [ 9:0] w_eval_v;                           // VGA line the evaluation targets
+    wire [ 8:0] w_eval_y9;                          // NES scanline the evaluation targets
+    wire        w_eval_in_view;                     // Target line falls inside the NES window
 
     //-----------------------------------------------------------------------------------
     // Tasks and Functions
@@ -396,6 +420,18 @@ module nes_vga_bg_test
     assign w_r8 = w_bg_r8;
     assign w_g8 = w_bg_g8;
     assign w_b8 = w_bg_b8;
+    // Sprite evaluation window control.
+    assign w_spr_eval_step  = 10'(r_h - SPR_EVAL_START);
+    assign w_spr_fetch_step = 10'(r_h - SPR_FETCH_START);
+    assign w_spr_eval_act   = (r_h >= SPR_EVAL_START)  && (r_h < (SPR_EVAL_START + 64));
+    assign w_spr_fetch_act  = (r_h >= SPR_FETCH_START) && (r_h < (SPR_FETCH_START + 8));
+    assign w_spr_eval_idx   = w_spr_eval_step[5:0];
+    assign w_spr_fetch_slot = w_spr_fetch_step[2:0];
+    assign w_spr_height     = i_ppu_ctrl[5] ? 5'd16 : 5'd8;
+    // Evaluation targets the NES scanline the *next* VGA line will display.
+    assign w_eval_v         = (r_v == (V_TOTAL - 1)) ? 10'd0 : (r_v + 10'd1);
+    assign w_eval_y9        = {1'b0, w_eval_v[8:1]};
+    assign w_eval_in_view   = (w_eval_v < NES_WIN_H);
     assign w_nes_x9 = {1'b0, w_nes_x};
     assign w_nes_y9 = {1'b0, w_nes_y};
     // VGA output assignments for rendering.
@@ -407,7 +443,7 @@ module nes_vga_bg_test
     assign o_ppu_vblank = w_vblank;
 
     // NES attribute bytes encode a 2-bit palette selector for each 2x2 tile quadrant.
-    always_comb begi n
+    always_comb begin
         unique case ({w_v_coarse_y[1], w_v_coarse_x[1]})   // Select the correct 2-bit palette from the attribute byte based on the coarse X and Y tile coordinates.
             2'b00: w_bg_attr_bits = w_bg_attr_byte[1:0];   // Top-left quadrant (tiles 0,0 to 1,1)
             2'b01: w_bg_attr_bits = w_bg_attr_byte[3:2];   // Top-right quadrant (tiles 2,0 to 3,1)
@@ -416,94 +452,122 @@ module nes_vga_bg_test
         endcase
     end
 
-    // Sprite evaluation logic. This block evaluates all 64 sprites in OAM to determine 
-    // which sprites are visible on the current scanline, their attributes, and their 
-    // pixel data. It also handles sprite overflow and sprite zero hit detection.
+    // Sprite rendering on the pixel path. Evaluation and pattern fetch happen
+    // sequentially during horizontal blanking (see the sprite evaluation block below),
+    // so this reduces to an 8-way compare against latched secondary OAM.
     always_comb begin
-        sprite_count        = 0;
         w_sprite_visible    = 1'b0;
         w_sprite_behind_bg  = 1'b0;
         w_sprite_rgb        = 24'h000000;
         w_sprite_pixel_bits = 2'b00;
-        w_sprite_idx      = 6'd0;
-        o_sprite0_hit       = 1'b0;
-        o_sprite_overflow   = 1'b0;
+        w_sprite_is_spr0    = 1'b0;
 
-        // Iterate through all 64 sprites in OAM to evaluate their visibility and attributes.
-        for (int sprite_idx = 0; sprite_idx < 64; sprite_idx = sprite_idx + 1) begin
-            logic [7:0] sprite_y;
-            logic [7:0] sprite_tile;
-            logic [7:0] sprite_attr;
-            logic [7:0] sprite_x;
-            logic [8:0] sprite_top;
-            logic [8:0] sprite_bottom;
-            logic [8:0] sprite_x_end;
-            logic [3:0] sprite_row;
-            logic [2:0] sprite_col;
-            logic [13:0] sprite_pattern_adr;
-            logic [7:0] sprite_pattern_low;
-            logic [7:0] sprite_pattern_high;
-            logic [1:0] sprite_pixel;
-            logic [4:0] sprite_palette_adr;
-            logic       sprite_on_scanline;
-            logic       sprite_pixel_visible;
+        // Descending so the lowest occupied slot (lowest OAM index) assigns last and
+        // therefore wins, matching NES sprite priority.
+        for (int slot = 7; slot >= 0; slot = slot - 1) begin
+            logic [8:0] spr_col;
+            logic [2:0] spr_bit;
+            logic [1:0] spr_pix;
+            logic [4:0] spr_pal_adr;
 
-            sprite_y    = r_oam[(sprite_idx * 4) + 0];                  // Y position of the sprite (top-left corner)
-            sprite_tile = r_oam[(sprite_idx * 4) + 1];                  // Tile index of the sprite in the pattern table
-            sprite_attr = r_oam[(sprite_idx * 4) + 2];                  // Attribute byte of the sprite (palette, flipping, priority)
-            sprite_x    = r_oam[(sprite_idx * 4) + 3];                  // X position of the sprite (top-left corner)
-            sprite_top = {1'b0, sprite_y} + 9'd1;                       // The top Y coordinate of the sprite (adjusted for NES coordinate system)
-            sprite_bottom = sprite_top + (i_ppu_ctrl[5] ? 9'd16 : 9'd8);// The bottom Y coordinate of the sprite (8 or 16 pixels tall depending on PPU control)
-            sprite_x_end = {1'b0, sprite_x} + 9'd8;                     // The right X coordinate of the sprite (8 pixels wide)
-            sprite_on_scanline = (w_nes_y9 >= sprite_top) && (w_nes_y9 < sprite_bottom);    // Is the sprite on the current scanline?
-            
-            sprite_row = w_nes_y9 - sprite_top; // When the sprite is on the scanline, calculate the row and column of the sprite pixel to render.
-            if (sprite_attr[7])
-                sprite_row = (i_ppu_ctrl[5] ? 4'd15 : 4'd7) - sprite_row; // If the sprite is vertically flipped, invert the row index.
-            
-            sprite_col = w_nes_x9 - {1'b0, sprite_x};                           // Calculate the column of the sprite pixel to render, taking into account horizontal flipping.
-            if (!sprite_attr[6])                                                // If the sprite is horizontally flipped,
-                sprite_col = 3'd7 - sprite_col;                                 //   invert the column index.
-
-            if (i_ppu_ctrl[5]) begin                                            // 8x16 sprite mode
-                sprite_pattern_adr = {1'b0, sprite_tile[0], sprite_tile[7:1], sprite_row[3], 4'b0000} // Base address of the sprite pattern in 8x16 mode
-                                      + {11'b0, sprite_row[2:0]};               // Add the row offset within the sprite pattern.
-            end else begin                                                      // 8x8 sprite mode
-                sprite_pattern_adr = {1'b0, i_ppu_ctrl[3], sprite_tile, 4'b0000}// Base address of the sprite pattern in 8x8 mode, using the pattern table selected by PPU control
-                                      + {11'b0, sprite_row[2:0]};               // Add the row offset within the sprite pattern.
-            end
-            sprite_pattern_low  = r_chr[sprite_pattern_adr[12:0]];              // Fetch the low byte of the sprite pattern from CHR ROM/RAM.
-            sprite_pattern_high = r_chr[(sprite_pattern_adr + 14'd8) & 14'h1FFF]; // Fetch the high byte of the sprite pattern from CHR ROM/RAM.
-            sprite_pixel = {sprite_pattern_high[sprite_col], sprite_pattern_low[sprite_col]}; // Combine the bits from the low and high pattern bytes to get the 2-bit pixel value for the sprite.
-            sprite_palette_adr = 5'h10 + {sprite_attr[1:0], sprite_pixel}; // Calculate the palette address for the sprite pixel, using the sprite's attribute bits and the pixel value.
-            sprite_pixel_visible = sprite_on_scanline &&                                            // Is the sprite on the current scanline?
-                                   (w_nes_x9 >= {1'b0, sprite_x}) && (w_nes_x9 < sprite_x_end) &&   // Is the sprite within the horizontal bounds of the current pixel?
-                                   (sprite_pixel != 2'b00) && i_ppu_mask[4] &&                      // Is the sprite pixel non-transparent and sprite rendering is enabled in the PPU mask?
-                                   ((w_nes_x >= 8'd8) || i_ppu_mask[2]);                            // Is the sprite pixel within the visible area (taking into account the left 8-pixel clipping if enabled)?
-
-            if (sprite_on_scanline) begin                                                           // If the sprite is on the current scanline, 
-                sprite_count = sprite_count + 1;                                                    // increment the sprite count
-
-                if ((sprite_count <= 8) && sprite_pixel_visible && !w_sprite_visible) begin         // check if it is within the first 8 sprites to be rendered.
-                    w_sprite_visible   = 1'b1;                                                      // Set the sprite visible flag to true.
-                    w_sprite_behind_bg = sprite_attr[5];                                            // Set the sprite behind background flag based on the sprite's attribute.
-                    w_sprite_pixel_bits = sprite_pixel;                                             // Set the sprite pixel bits to the calculated pixel value.
-                    w_sprite_idx      = sprite_idx[5:0];                                          // Set the sprite index to the current sprite index.
-                    w_sprite_rgb        = f_nes_rgb(r_pal[f_pal_adr(sprite_palette_adr)][5:0]);     // Set the sprite RGB value based on the palette data for the sprite pixel.
+            spr_bit     = 3'd0;
+            spr_pix     = 2'b00;
+            spr_pal_adr = 5'h00;
+            spr_col     = w_nes_x9 - {1'b0, r_sec_x[slot]};
+            if ((slot < int'(r_sec_cnt)) &&
+                (w_nes_x9 >= {1'b0, r_sec_x[slot]}) &&
+                (spr_col < 9'd8)) begin
+                spr_bit = r_sec_attr[slot][6] ? spr_col[2:0] : (3'd7 - spr_col[2:0]);
+                spr_pix = {r_sec_pat_hi[slot][spr_bit], r_sec_pat_lo[slot][spr_bit]};
+                if ((spr_pix != 2'b00) && i_ppu_mask[4] &&
+                    ((w_nes_x >= 8'd8) || i_ppu_mask[2])) begin
+                    spr_pal_adr         = 5'h10 + {r_sec_attr[slot][1:0], spr_pix};
+                    w_sprite_visible    = 1'b1;
+                    w_sprite_behind_bg  = r_sec_attr[slot][5];
+                    w_sprite_pixel_bits = spr_pix;
+                    w_sprite_is_spr0    = r_sec_spr0[slot];
+                    w_sprite_rgb        = f_nes_rgb(r_pal[f_pal_adr(spr_pal_adr)][5:0]);
                 end
             end
         end
 
-        // Sprite overflow detection logic.                     //-----------------------
-        if (sprite_count > 8)                                   // If more than 8 sprites are found on the scanline, 
-            o_sprite_overflow = 1'b1;                           //    set the sprite overflow flag to true.                       
-        // Sprite zero hit detection logic (first sprite in OAM)//-----------------------
-        o_sprite0_hit = w_sprite_visible &&                     // Check if any sprite is visible on the current pixel.
-                        w_sprite_idx == 6'd0 &&                 // Check if the visible sprite is sprite zero (index 0).
-                        w_bg_opaque &&                          // Check if the background pixel is opaque (non-transparent).
-                        i_ppu_mask[3] &&                        // Check if background rendering is enabled in the PPU mask.
-                        ((w_nes_x >= 8'd8) || i_ppu_mask[1]) && // Check if the current pixel is within the visible area (taking into account the left 8-pixel clipping if enabled).
-                        (w_nes_x != 8'd255);                    // Check if the current pixel is not at the right edge of the screen (x=255), as sprite zero hit does not occur at the right edge.
+        o_sprite_overflow = r_sec_overflow;
+        // Sprite zero hit detection (first sprite in OAM).
+        o_sprite0_hit = w_sprite_visible &&                     // A sprite pixel is showing here.
+                        w_sprite_is_spr0 &&                     // It came from OAM sprite 0.
+                        w_bg_opaque &&                          // The background pixel is opaque.
+                        i_ppu_mask[3] &&                        // Background rendering is enabled.
+                        ((w_nes_x >= 8'd8) || i_ppu_mask[1]) && // Past the left-8 clip, or clipping disabled.
+                        (w_nes_x != 8'd255);                    // Sprite zero hit never fires at x=255.
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Sprite Evaluation and Pattern Fetch
+    //-----------------------------------------------------------------------------------
+    // Runs during horizontal blanking for the scanline the next VGA line will show: one
+    // OAM entry per clock for 64 clocks, then one pattern fetch per occupied slot. The
+    // buffer is single-ported in time -- evaluation starts only after the visible window
+    // closes, and the results are consumed by the pixel path on the following line.
+    always_ff @(posedge i_pix_clk) begin
+        if (!i_rst_n) begin
+            r_sec_cnt      <= 4'd0;
+            r_sec_overflow <= 1'b0;
+        end else if (r_h == NES_X_END) begin
+            r_sec_cnt      <= 4'd0;
+            r_sec_overflow <= 1'b0;
+        end else if (w_spr_eval_act && w_eval_in_view) begin
+            logic [7:0] spr_y;
+            logic [7:0] spr_tile;
+            logic [7:0] spr_attr;
+            logic [7:0] spr_x;
+            logic [8:0] spr_top;
+            logic [8:0] spr_row_raw;
+            logic [3:0] spr_row;
+
+            spr_y       = r_oam[{w_spr_eval_idx, 2'b00}];
+            spr_tile    = r_oam[{w_spr_eval_idx, 2'b01}];
+            spr_attr    = r_oam[{w_spr_eval_idx, 2'b10}];
+            spr_x       = r_oam[{w_spr_eval_idx, 2'b11}];
+            spr_top     = {1'b0, spr_y} + 9'd1;
+            spr_row_raw = w_eval_y9 - spr_top;
+
+            if ((w_eval_y9 >= spr_top) && (w_eval_y9 < (spr_top + {4'd0, w_spr_height}))) begin
+                spr_row = spr_attr[7] ? (w_spr_height[3:0] - 4'd1 - spr_row_raw[3:0])
+                                      : spr_row_raw[3:0];
+                if (r_sec_cnt < 4'd8) begin
+                    r_sec_tile[r_sec_cnt[2:0]] <= spr_tile;
+                    r_sec_attr[r_sec_cnt[2:0]] <= spr_attr;
+                    r_sec_x   [r_sec_cnt[2:0]] <= spr_x;
+                    r_sec_row [r_sec_cnt[2:0]] <= spr_row;
+                    r_sec_spr0[r_sec_cnt[2:0]] <= (w_spr_eval_idx == 6'd0);
+                    r_sec_cnt                  <= r_sec_cnt + 4'd1;
+                end else begin
+                    r_sec_overflow <= 1'b1;
+                end
+            end
+        end else if (w_spr_fetch_act) begin
+            logic [7:0]  fet_tile;
+            logic [3:0]  fet_row;
+            logic [13:0] fet_adr;
+
+            fet_tile = r_sec_tile[w_spr_fetch_slot];
+            fet_row  = r_sec_row [w_spr_fetch_slot];
+
+            if (i_ppu_ctrl[5])                                  // 8x16 sprite mode
+                fet_adr = {1'b0, fet_tile[0], fet_tile[7:1], fet_row[3], 4'b0000}
+                          + {11'b0, fet_row[2:0]};
+            else                                                // 8x8 sprite mode
+                fet_adr = {1'b0, i_ppu_ctrl[3], fet_tile, 4'b0000}
+                          + {11'b0, fet_row[2:0]};
+
+            if ({1'b0, w_spr_fetch_slot} < r_sec_cnt) begin
+                r_sec_pat_lo[w_spr_fetch_slot] <= r_chr[fet_adr[12:0]];
+                r_sec_pat_hi[w_spr_fetch_slot] <= r_chr[fet_adr[12:0] + 13'd8];
+            end else begin
+                r_sec_pat_lo[w_spr_fetch_slot] <= 8'h00;
+                r_sec_pat_hi[w_spr_fetch_slot] <= 8'h00;
+            end
+        end
     end
 
 
@@ -526,66 +590,70 @@ module nes_vga_bg_test
 
 
     //-----------------------------------------------------------------------------------
+    // Memory Initialization
+    //-----------------------------------------------------------------------------------
+    // Arrays are initialized here rather than in the reset path so they infer block RAM
+    // instead of ~98k reset-driven flip-flops. A runtime reset no longer clears them,
+    // which matches real PPU/cart memory behavior.
+    initial begin
+        for (int idx = 0; idx < 32; idx = idx + 1)
+            r_pal[idx] = idx[7:0];
+        for (int idx = 0; idx < 4096; idx = idx + 1)
+            r_nametable[idx] = 8'h00;
+        for (int idx = 0; idx < 8192; idx = idx + 1)
+            r_chr[idx] = 8'h00;
+
+        if (`NES_CHR_ROM_HAS_DATA) begin
+            `include `NES_CHR_ROM_INIT_FILE
+        end else begin
+            // Seed a small CHR pattern set so staged demos render through the
+            // tile/pattern fetch path even before a cart provides CHR data.
+            // Tile 0: blank.
+            // Tile 1: solid color-1.
+            // Tile 2: solid color-2.
+            // Tile 3: solid color-3.
+            // Tile 4-7: simple stripe/checker variants.
+            for (int row = 0; row < 8; row = row + 1) begin
+                r_chr[(1 * 16) + row]      = 8'hFF;
+                r_chr[(1 * 16) + row + 8]  = 8'h00;
+
+                r_chr[(2 * 16) + row]      = 8'h00;
+                r_chr[(2 * 16) + row + 8]  = 8'hFF;
+
+                r_chr[(3 * 16) + row]      = 8'hFF;
+                r_chr[(3 * 16) + row + 8]  = 8'hFF;
+
+                r_chr[(4 * 16) + row]      = 8'hAA;
+                r_chr[(4 * 16) + row + 8]  = 8'h00;
+
+                r_chr[(5 * 16) + row]      = 8'h55;
+                r_chr[(5 * 16) + row + 8]  = 8'h00;
+
+                r_chr[(6 * 16) + row]      = 8'hAA;
+                r_chr[(6 * 16) + row + 8]  = 8'hFF;
+
+                r_chr[(7 * 16) + row]      = 8'h55;
+                r_chr[(7 * 16) + row + 8]  = 8'hFF;
+            end
+        end
+        for (int idx = 0; idx < 256; idx = idx + 1)
+            r_oam[idx] = 8'hFF;
+    end
+
+    //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    // The sequential logic block handles the main PPU state updates on each pixel clock 
-    // cycle. It manages the horizontal and vertical counters, scanline and frame 
-    // registers, palette and nametable memory, and sprite evaluation. The logic also 
-    // handles writes to CHR ROM/RAM, palette RAM, and nametable RAM based on the PPU 
-    // address bus and control signals. Additionally, it initializes the CHR ROM/RAM 
-    // with a default pattern set if no external CHR data is provided. The reset 
-    // condition clears all relevant registers and memory to their initial states.
-    always_ff @(posedge i_pix_clk or negedge i_rst_n) begin
+    // Handles the main PPU state updates on each pixel clock: horizontal and vertical
+    // counters, scanline and frame registers, and writes to CHR ROM/RAM, palette RAM,
+    // nametable RAM, and OAM. Array contents are set up in the initial block above;
+    // reset clears only the timing counters.
+    always_ff @(posedge i_pix_clk) begin
         if (!i_rst_n) begin
             r_h          <= 10'd0;
             r_v          <= 10'd0;
             r_v_frame    <= 15'd0;
             r_v_scanline <= 15'd0;
             r_fine_x     <= 3'd0;
-            for (int idx = 0; idx < 32; idx = idx + 1)
-                r_pal[idx] <= idx[7:0];
-            for (int idx = 0; idx < 4096; idx = idx + 1)
-                r_nametable[idx] = 8'h00;
-            for (int idx = 0; idx < 4096; idx = idx + 1)
-                r_chr[idx] = 8'h00;
-            for (int idx = 4096; idx < 8192; idx = idx + 1)
-                r_chr[idx] = 8'h00;
-
-            if (`NES_CHR_ROM_HAS_dat) begin
-                `include `NES_CHR_ROM_INIT_FILE
-            end else begin
-                // Seed a small CHR pattern set so staged demos render through the
-                // tile/pattern fetch path even before a cart provides CHR data.
-                // Tile 0: blank.
-                // Tile 1: solid color-1.
-                // Tile 2: solid color-2.
-                // Tile 3: solid color-3.
-                // Tile 4-7: simple stripe/checker variants.
-                for (int row = 0; row < 8; row = row + 1) begin
-                    r_chr[(1 * 16) + row]      = 8'hFF;
-                    r_chr[(1 * 16) + row + 8]  = 8'h00;
-
-                    r_chr[(2 * 16) + row]      = 8'h00;
-                    r_chr[(2 * 16) + row + 8]  = 8'hFF;
-
-                    r_chr[(3 * 16) + row]      = 8'hFF;
-                    r_chr[(3 * 16) + row + 8]  = 8'hFF;
-
-                    r_chr[(4 * 16) + row]      = 8'hAA;
-                    r_chr[(4 * 16) + row + 8]  = 8'h00;
-
-                    r_chr[(5 * 16) + row]      = 8'h55;
-                    r_chr[(5 * 16) + row + 8]  = 8'h00;
-
-                    r_chr[(6 * 16) + row]      = 8'hAA;
-                    r_chr[(6 * 16) + row + 8]  = 8'hFF;
-
-                    r_chr[(7 * 16) + row]      = 8'h55;
-                    r_chr[(7 * 16) + row + 8]  = 8'hFF;
-                end
-            end
-            for (int idx = 0; idx < 256; idx = idx + 1)
-                r_oam[idx] = 8'hFF;
         end else begin
             if (i_ppu_dat_wr && (w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) begin // Pattern table range (0x0000 - 0x1FFF)
                 r_chr[w_ppu_adr[12:0]] <= i_ppu_dat_out;                            // Write the data to the CHR ROM/RAM based on the PPU address.

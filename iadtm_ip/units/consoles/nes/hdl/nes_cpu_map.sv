@@ -176,7 +176,7 @@ module nes_cpu_map
     // Sequential Logic
     //-----------------------------------------------------------------------------------
     // Register the RAM address for synchronous read access.
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
+    always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             w_joy_strobe <= 1'b0;
             r_dma_wr_held <= 1'b0;
@@ -298,7 +298,7 @@ module nes_cpu_map
         .i_src_dat          ( w_bus_rdat          ), // [ 8] DMC DMA source data (from CPU read)
         .o_act              ( w_dmc_dma_act       ), // [ 1] DMC DMA active flag (1=active, 0=idle)
         .o_bus_adr          ( w_dmc_dma_bus_adr   ), // [16] DMC DMA bus address (from source page)
-        .o_dat_valid        ( w_dmc_dma_valid     ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
+        .o_dat_val          ( w_dmc_dma_valid     ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
         .o_dat              ( w_dmc_dma_dat       ));// [ 8] DMC DMA data (from source page)
 
     // Joypad modules implement serial button read protocol.
@@ -346,7 +346,7 @@ module nes_cpu_map
         .o_cpu_rdat         ( w_apu_rdat          ), // [ 8] CPU read data bus
         .o_dmc_dma_req      ( w_dmc_dma_req       ), // [ 1] DMC DMA request strobe (1=request, 0=idle)
         .o_dmc_dma_adr      ( w_dmc_dma_adr       ), // [16] DMC DMA source address (from APU)
-        .i_dmc_dma_valid    ( w_dmc_dma_valid     ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
+        .i_dmc_dma_val      ( w_dmc_dma_valid     ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
         .i_dmc_dma_dat      ( w_dmc_dma_dat       ), // [ 8] DMC DMA data (from source page)
         .o_irq_n            ( w_apu_irq_n         ), // [ 1] Active low IRQ output from APU
         //-------------------------------------------//----------------------------------

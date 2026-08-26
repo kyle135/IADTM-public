@@ -33,9 +33,9 @@ module nes_oam_dma
     //-----------------------------------------------------------------------------------
     typedef enum logic [1:0] {                      // DMA state machine states
         DMA_IDLE,                                   // Idle state
-        DMA_req,                                    // Request state
+        DMA_REQ,                                    // Request state
         DMA_WAIT,                                   // Wait state
-        DMA_wr                                      // Write state
+        DMA_WR                                      // Write state
     } dma_state_t;
 
     //-----------------------------------------------------------------------------------
@@ -52,7 +52,7 @@ module nes_oam_dma
     always_comb begin
         o_act = (r_state != DMA_IDLE);
         o_src_adr = {r_page, r_offset};
-        o_oam_wr = (r_state == DMA_wr);
+        o_oam_wr = (r_state == DMA_WR);
         o_oam_adr = r_oam_start_adr + r_offset;
         o_oam_dat = i_src_dat;
     end
@@ -60,7 +60,7 @@ module nes_oam_dma
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
+    always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_state          <= DMA_IDLE;
             r_page           <= 8'h00;
@@ -70,20 +70,20 @@ module nes_oam_dma
             case (r_state)
                 DMA_IDLE: begin
                     if (i_start) begin
-                        r_state          <= DMA_req;
+                        r_state          <= DMA_REQ;
                         r_page           <= i_page;
                         r_offset         <= 8'h00;
                         r_oam_start_adr <= i_oam_start_adr;
                     end
                 end
-                DMA_req: r_state <= DMA_WAIT;
-                DMA_WAIT:    r_state <= DMA_wr;
-                DMA_wr: begin
+                DMA_REQ: r_state <= DMA_WAIT;
+                DMA_WAIT:    r_state <= DMA_WR;
+                DMA_WR: begin
                     if (r_offset == 8'hFF) begin
                         r_state <= DMA_IDLE;
                     end else begin
                         r_offset <= r_offset + 8'd1;
-                        r_state  <= DMA_req;
+                        r_state  <= DMA_REQ;
                     end
                 end
                 default: r_state <= DMA_IDLE;

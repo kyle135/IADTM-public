@@ -234,7 +234,7 @@ endfunction
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
+    always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_audio_div         <= 9'd0;
             r_pulse0_ctrl       <= 8'h00;
@@ -495,7 +495,7 @@ endfunction
                         r_pulse1_sweep_div <= r_pulse1_sweep[6:4];
                         if (r_pulse1_sweep[7] && (r_pulse1_sweep[2:0] != 3'd0) && (r_pulse1_per >= 11'd8)) begin
                             if (r_pulse1_sweep[3])
-                                r_pulse1_per <= r_pulse1_per - (r_pulse1_per >> r_pulse1_sweep[2:0]);
+                                r_pulse1_per <= r_pulse1_per - (r_pulse1_per >> r_pulse1_sweep[2:0]) - 11'd1;
                             else if (({1'b0, r_pulse1_per} + ({1'b0, r_pulse1_per} >> r_pulse1_sweep[2:0])) <= 12'h7FF)
                                 r_pulse1_per <= r_pulse1_per + (r_pulse1_per >> r_pulse1_sweep[2:0]);
                         end

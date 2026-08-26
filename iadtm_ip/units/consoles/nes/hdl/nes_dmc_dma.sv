@@ -55,7 +55,7 @@ module nes_dmc_dma
     //-----------------------------------------------------------------------------------
     // Sequential Logic
     //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
+    always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_state       <= DMA_IDLE;
             r_src_adr <= 16'h0000;
