@@ -1,11 +1,13 @@
 //---------------------------------------------------------------------------------------
-//  File:        nes_dmc_dma.sv
-//  Module:      nes_dmc_dma
+// File Name: nes_dmc_dma.sv
+// Module:      nes_dmc_dma
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   NES FPGA
 //  Description:
 //      CPU-bus fetch sequencer for DMC sample bytes. The source address remains stable
 //      for two clocks to match the registered CPU RAM read path.
 //---------------------------------------------------------------------------------------
-
 `default_nettype none
 module nes_dmc_dma
 (   //----------------------------------------------//-----------------------------------
@@ -19,7 +21,7 @@ module nes_dmc_dma
     input  wire         i_req,                      // DMA request
     input  wire  [15:0] i_src_adr,                  // DMA source address
     input  wire  [ 7:0] i_src_dat,                  // DMA source data
-    output logic        o_act,                   // DMA active
+    output logic        o_act,                      // DMA active
     output logic [15:0] o_bus_adr,                  // DMA bus address
     output logic        o_dat_val,                  // DMA data valid
     output logic [ 7:0] o_dat                       // DMA data

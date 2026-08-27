@@ -1,6 +1,10 @@
 //---------------------------------------------------------------------------------------
-//  File:        nes_prg_rom.sv
+// File Name: nes_prg_rom.sv
 //  Module:      nes_prg_rom
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   NES FPGA
+
 //  Description:
 //      PRG ROM wrapper for NES CPU map.
 //      The ROM content comes from the auto-generated SVH case table.
@@ -55,4 +59,5 @@ module nes_prg_rom
     end
 `endif
 
-endmodule
+endmodule : nes_prg_rom
+`default_nettype wire

@@ -1,5 +1,6 @@
 //---------------------------------------------------------------------------------------
 // File Name: nes_vga_bg_test.sv
+// Module:      nes_vga_bg_test
 // Company:   IADTM (Its All Digital To Me)
 // Engineer:  Kyle Gilsdorf
 // Project:   NES FPGA
@@ -206,6 +207,7 @@ module nes_vga_bg_test
     //-----------------------------------------------------------------------------------
     // Tasks and Functions
     //-----------------------------------------------------------------------------------
+    // Maps raw NES palette addresses to the correct internal palette index.
     function automatic [4:0] f_pal_adr;
         input [4:0] i_raw;
         begin

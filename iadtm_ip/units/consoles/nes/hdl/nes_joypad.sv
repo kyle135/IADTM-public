@@ -1,6 +1,9 @@
 //---------------------------------------------------------------------------------------
-//  File:        nes_joypad.sv
-//  Module:      nes_joypad
+// File Name: nes_joypad.sv
+// Module:      nes_joypad
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   NES FPGA
 //  Description:
 //      Minimal NES-compatible joypad serial interface for one controller port.
 //      Buttons are active-high in i_buttons with bit order:
@@ -25,8 +28,8 @@ module nes_joypad (
     //-----------------------------------------------------------------------------------
     // Internal Signals
     //-----------------------------------------------------------------------------------
-    logic [7:0] r_shift;
-    logic       r_strobe_q;
+    logic [7:0] r_shift;                // Shift register for serializing button states
+    logic       r_strobe_q;             // Registered strobe signal for edge detection
 
 
     //-----------------------------------------------------------------------------------

@@ -1,13 +1,15 @@
 //---------------------------------------------------------------------------------------
-//  File:        nes_oam_dma.sv
-//  Module:      nes_oam_dma
+// File Name: nes_oam_dma.sv
+// Module:      nes_oam_dma
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   NES FPGA
 //  Description:
 //      OAM DMA sequencer for CPU writes to $4014. The source address remains stable
 //      for two clocks to match the registered CPU RAM read path before each OAM write.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
-
 module nes_oam_dma
 (   //----------------------------------------------//-----------------------------------
     // Global Signals                               // Descriptions
@@ -91,6 +93,5 @@ module nes_oam_dma
         end
     end
 
-endmodule
-
+endmodule : nes_oam_dma
 `default_nettype wire

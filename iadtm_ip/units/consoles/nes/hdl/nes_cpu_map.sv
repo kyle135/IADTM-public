@@ -34,7 +34,7 @@ module nes_cpu_map
     input  wire        i_cpu_rd_wr_n,               // CPU read/write direction (1=read, 0=write)
     input  wire [7:0]  i_cpu_wdat,                  // CPU write data bus
     output logic [7:0] o_cpu_rdat,                  // CPU read data bus
-    output logic       o_cpu_rdy_n,               // Active low while OAM DMA owns the bus
+    output logic       o_cpu_rdy_n,                 // Active low while OAM DMA owns the bus
     //----------------------------------------------//-----------------------------------
     // Joy Pad                                      // Descriptions
     //----------------------------------------------//-----------------------------------
@@ -99,7 +99,7 @@ module nes_cpu_map
     logic        w_joy1_dat;                        // Joypad 1 serial data output (1=button pressed, 0=button released)
     logic        w_joy2_dat;                        // Joypad 2 serial data output (1=button pressed, 0=button released)
     // OAM DMA and DMC DMA                          //-----------------------------------
-    logic        r_dma_wr_held;                  // OAM DMA write strobe held flag
+    logic        r_dma_wr_held;                     // OAM DMA write strobe held flag
     logic        w_dma_start;                       // OAM DMA start strobe (1=start, 0=idle)
     logic        w_dma_act;                         // OAM DMA active flag (1=active, 0=idle)
     logic [15:0] w_dma_src_adr;                     // OAM DMA source address (page << 8)
@@ -214,6 +214,7 @@ module nes_cpu_map
         .i_adr             ( w_bus_adr[13:0]      ), // [14] PRG ROM address bus
         .o_rdat            ( r_prg_rdat           ));// [ 8] PRG ROM read data bus
 
+    // Dedicated CPU RAM module handles internal RAM storage and read/write operations.
     nes_cpu_ram u_cpu_ram
     (   //-------------------------------------------//----------------------------------
         // Global Signals                            // Size & Descriptions
@@ -223,9 +224,9 @@ module nes_cpu_map
         //-------------------------------------------//----------------------------------
         // CPU Interface                             // Size & Descriptions
         //-------------------------------------------//----------------------------------
-        .i_rd_adr        ( r_ram_adr_q          ), // [11] Read address bus (registered) 
-        .i_wr_adr       ( i_cpu_adr[10:0]      ), // [11] Write address bus (unregistered)
-        .i_wr           ( w_cpu_wr &&             // [ 1] Write strobe (1=write, 0=read)
+        .i_rd_adr          ( r_ram_adr_q          ), // [11] Read address bus (registered) 
+        .i_wr_adr          ( i_cpu_adr[10:0]      ), // [11] Write address bus (unregistered)
+        .i_wr              ( w_cpu_wr &&             // [ 1] Write strobe (1=write, 0=read)
                            (i_cpu_adr <= 16'h1FFF)), //
         .i_wdat            ( i_cpu_wdat           ), // [ 8] Write data bus
         .o_rdat            ( r_ram_rdat           ));// [ 8] Read data bus
@@ -286,74 +287,74 @@ module nes_cpu_map
     (   //-------------------------------------------//-----------------------------------
         // Global Signals                            // Size & Descriptions
         //-------------------------------------------//-----------------------------------
-        .i_clk              ( i_clk               ), // [ 1] Clock input
-        .i_rst_n            ( i_rst_n             ), // [ 1] Active low reset input
+        .i_clk             ( i_clk                ), // [ 1] Clock input
+        .i_rst_n           ( i_rst_n              ), // [ 1] Active low reset input
         //-------------------------------------------//-----------------------------------
         // CPU Interface                             // Size & Descriptions
         //-------------------------------------------//-----------------------------------
-        .i_req              ( w_dmc_dma_req &&       // [ 1] DMC DMA request strobe (1=request, 0=idle)
-                             !w_dma_act &&           //
-                             !w_dma_start         ), //
-        .i_src_adr          ( w_dmc_dma_adr       ), // [16] DMC DMA source address (from APU)
-        .i_src_dat          ( w_bus_rdat          ), // [ 8] DMC DMA source data (from CPU read)
-        .o_act              ( w_dmc_dma_act       ), // [ 1] DMC DMA active flag (1=active, 0=idle)
-        .o_bus_adr          ( w_dmc_dma_bus_adr   ), // [16] DMC DMA bus address (from source page)
-        .o_dat_val          ( w_dmc_dma_valid     ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
-        .o_dat              ( w_dmc_dma_dat       ));// [ 8] DMC DMA data (from source page)
+        .i_req             ( w_dmc_dma_req &&        // [ 1] DMC DMA request strobe (1=request, 0=idle)
+                            !w_dma_act &&            //      DMA is not currently active
+                            !w_dma_start          ), //      DMA is not starting
+        .i_src_adr         ( w_dmc_dma_adr        ), // [16] DMC DMA source address (from APU)
+        .i_src_dat         ( w_bus_rdat           ), // [ 8] DMC DMA source data (from CPU read)
+        .o_act             ( w_dmc_dma_act        ), // [ 1] DMC DMA active flag (1=active, 0=idle)
+        .o_bus_adr         ( w_dmc_dma_bus_adr    ), // [16] DMC DMA bus address (from source page)
+        .o_dat_val         ( w_dmc_dma_valid      ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
+        .o_dat             ( w_dmc_dma_dat        ));// [ 8] DMC DMA data (from source page)
 
     // Joypad modules implement serial button read protocol.
     nes_joypad u_nes_joypad_p1
     (   //-------------------------------------------//----------------------------------
         // Globals Signals                           // Size & Descriptions
         //-------------------------------------------//----------------------------------
-        .i_clk              ( i_clk               ), // [ 1] Clock input
-        .i_rst_n            ( i_rst_n             ), // [ 1] Active low reset input
+        .i_clk             ( i_clk                ), // [ 1] Clock input
+        .i_rst_n           ( i_rst_n              ), // [ 1] Active low reset input
         //-------------------------------------------//----------------------------------
         // Joy Pad                                   // Size & Descriptions
         //-------------------------------------------//----------------------------------
-        .i_strobe           ( w_joy_strobe        ), // [ 1] Joypad strobe signal (1=strobe, 0=shift)
-        .i_rd_pulse       ( w_joy1_rd_pulse   ), // [ 1] Joypad 1 read pulse (1=read, 0=idle)
-        .i_buttons          ( i_joypad1_buttons   ), // [ 8] Joypad 1 button states
-        .o_serial_dat       ( w_joy1_dat          ));// [ 1] Joypad 1 serial data output (1=button pressed, 0=button released)
+        .i_strobe          ( w_joy_strobe         ), // [ 1] Joypad strobe signal (1=strobe, 0=shift)
+        .i_rd_pulse        ( w_joy1_rd_pulse      ), // [ 1] Joypad 1 read pulse (1=read, 0=idle)
+        .i_buttons         ( i_joypad1_buttons    ), // [ 8] Joypad 1 button states
+        .o_serial_dat      ( w_joy1_dat           ));// [ 1] Joypad 1 serial data output (1=button pressed, 0=button released)
 
     nes_joypad u_nes_joypad_p2
     (   //-------------------------------------------//-----------------------------------
         // Globals Signals                           // Size & Descriptions
         //-------------------------------------------//-----------------------------------
-        .i_clk              ( i_clk               ), // [ 1] Clock input
-        .i_rst_n            ( i_rst_n             ), // [ 1] Active low reset input
+        .i_clk             ( i_clk                ), // [ 1] Clock input
+        .i_rst_n           ( i_rst_n              ), // [ 1] Active low reset input
         //-------------------------------------------//----------------------------------
         // Joy Pad                                   // Size & Descriptions
         //-------------------------------------------//----------------------------------
-        .i_strobe           ( w_joy_strobe        ), // [ 1] Joypad strobe signal (1=strobe, 0=shift)
-        .i_rd_pulse       ( w_joy2_rd_pulse   ), // [ 1] Joypad 2 read pulse (1=read, 0=idle)
-        .i_buttons          ( i_joypad2_buttons   ), // [ 8] Joypad 2 button states
-        .o_serial_dat       ( w_joy2_dat          ));// [ 1] Joypad 2 serial data output (1=button pressed, 0=button released)
+        .i_strobe          ( w_joy_strobe         ), // [ 1] Joypad strobe signal (1=strobe, 0=shift)
+        .i_rd_pulse        ( w_joy2_rd_pulse      ), // [ 1] Joypad 2 read pulse (1=read, 0=idle)
+        .i_buttons         ( i_joypad2_buttons    ), // [ 8] Joypad 2 button states
+        .o_serial_dat      ( w_joy2_dat           ));// [ 1] Joypad 2 serial data output (1=button pressed, 0=button released)
 
     nes_apu u_nes_apu
     (   //-------------------------------------------//----------------------------------
         // Global Signals                            // Size & Descriptions
         //-------------------------------------------//----------------------------------
-        .i_clk              ( i_clk               ), // [ 1] Clock input
-        .i_rst_n            ( i_rst_n             ), // [ 1] Active low reset input
+        .i_clk             ( i_clk                ), // [ 1] Clock input
+        .i_rst_n           ( i_rst_n              ), // [ 1] Active low reset input
         //-------------------------------------------//-----------------------------------
         // CPU Interface                             // Size & Descriptions
         //-------------------------------------------//-----------------------------------
-        .i_cpu_rd           ( w_apu_rd            ), // [ 1] CPU read strobe (1=read, 0=idle)
-        .i_cpu_wr           ( w_apu_wr            ), // [ 1] CPU write strobe (1=write, 0=idle)
-        .i_cpu_reg_adr      ( w_apu_reg           ), // [ 5] CPU register index
-        .i_cpu_wdat         ( i_cpu_wdat          ), // [ 8] CPU write data bus
-        .o_cpu_rdat         ( w_apu_rdat          ), // [ 8] CPU read data bus
-        .o_dmc_dma_req      ( w_dmc_dma_req       ), // [ 1] DMC DMA request strobe (1=request, 0=idle)
-        .o_dmc_dma_adr      ( w_dmc_dma_adr       ), // [16] DMC DMA source address (from APU)
-        .i_dmc_dma_val      ( w_dmc_dma_valid     ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
-        .i_dmc_dma_dat      ( w_dmc_dma_dat       ), // [ 8] DMC DMA data (from source page)
-        .o_irq_n            ( w_apu_irq_n         ), // [ 1] Active low IRQ output from APU
+        .i_cpu_rd          ( w_apu_rd             ), // [ 1] CPU read strobe (1=read, 0=idle)
+        .i_cpu_wr          ( w_apu_wr             ), // [ 1] CPU write strobe (1=write, 0=idle)
+        .i_cpu_reg_adr     ( w_apu_reg            ), // [ 5] CPU register index
+        .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
+        .o_cpu_rdat        ( w_apu_rdat           ), // [ 8] CPU read data bus
+        .o_dmc_dma_req     ( w_dmc_dma_req        ), // [ 1] DMC DMA request strobe (1=request, 0=idle)
+        .o_dmc_dma_adr     ( w_dmc_dma_adr        ), // [16] DMC DMA source address (from APU)
+        .i_dmc_dma_val     ( w_dmc_dma_valid      ), // [ 1] DMC DMA data valid flag (1=valid, 0=invalid)
+        .i_dmc_dma_dat     ( w_dmc_dma_dat        ), // [ 8] DMC DMA data (from source page)
+        .o_irq_n           ( w_apu_irq_n          ), // [ 1] Active low IRQ output from APU
         //-------------------------------------------//----------------------------------
         // Audio Output                              // Size & Descriptions
         //-------------------------------------------//----------------------------------
-        .o_audio_beep       ( o_apu_beep          ), // [ 1] Audio beep output
-        .o_audio_level      ( o_apu_level         ));// [ 3] Audio level output
+        .o_audio_beep      ( o_apu_beep           ), // [ 1] Audio beep output
+        .o_audio_level     ( o_apu_level          ));// [ 3] Audio level output
 
 endmodule : nes_cpu_map
 `default_nettype wire

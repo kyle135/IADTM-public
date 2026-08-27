@@ -48,7 +48,7 @@ module nes_apu
     logic [7:0]  r_pulse0_timer_lo;             // Pulse 0 timer low register
     logic [7:0]  r_pulse0_timer_hi;             // Pulse 0 timer high register
     logic [10:0] r_pulse0_per;                  // Pulse 0 period counter
-    logic [10:0] r_pulse0_counter;              // Pulse 0 counter
+    logic [10:0] r_pulse0_cnt;              // Pulse 0 counter
     logic        r_pulse0_phase;                // Pulse 0 phase
     logic [7:0]  r_pulse0_len;                  // Pulse 0 length counter
     logic        r_pulse0_env_start;            // Pulse 0 envelope start
@@ -62,7 +62,7 @@ module nes_apu
     logic [7:0]  r_pulse1_timer_lo;             // Pulse 1 timer low register
     logic [7:0]  r_pulse1_timer_hi;             // Pulse 1 timer high register
     logic [10:0] r_pulse1_per;                  // Pulse 1 period counter
-    logic [10:0] r_pulse1_counter;              // Pulse 1 counter
+    logic [10:0] r_pulse1_cnt;              // Pulse 1 counter
     logic        r_pulse1_phase;                // Pulse 1 phase
     logic [7:0]  r_pulse1_len;                  // Pulse 1 length counter
     logic        r_pulse1_env_start;            // Pulse 1 envelope start
@@ -75,7 +75,7 @@ module nes_apu
     logic [7:0]  r_triangle_timer_lo;           // Triangle timer low register
     logic [7:0]  r_triangle_timer_hi;           // Triangle timer high register
     logic [10:0] r_triangle_per;                // Triangle period counter
-    logic [10:0] r_triangle_counter;            // Triangle counter
+    logic [10:0] r_triangle_cnt;            // Triangle counter
     logic [3:0]  r_triangle_step;               // Triangle step counter
     logic        r_triangle_up;                 // Triangle up/down flag
     logic [7:0]  r_triangle_len;                // Triangle length counter
@@ -84,7 +84,7 @@ module nes_apu
     // Noise                                    //---------------------------------------
     logic [7:0]  r_noise_ctrl;                  // Noise control register
     logic [11:0] r_noise_per;                   // Noise period counter
-    logic [11:0] r_noise_counter;               // Noise counter
+    logic [11:0] r_noise_cnt;               // Noise counter
     logic [14:0] r_noise_lfsr;                  // Noise LFSR
     logic [7:0]  r_noise_len;                   // Noise length counter
     logic        r_noise_mode;                  // Noise mode flag
@@ -94,7 +94,7 @@ module nes_apu
     // DMC                                      //---------------------------------------
     logic [7:0]  r_dmc_ctrl;                    // DMC control register
     logic [10:0] r_dmc_per;                     // DMC period counter
-    logic [10:0] r_dmc_counter;                 // DMC counter
+    logic [10:0] r_dmc_cnt;                 // DMC counter
     logic [6:0]  r_dmc_level;                   // DMC level counter
     logic [11:0] r_dmc_len;                     // DMC length counter
     logic [7:0]  r_dmc_sample_adr;              // DMC sample address
@@ -103,9 +103,9 @@ module nes_apu
     logic [7:0]  r_dmc_shift;                   // DMC shift register
     logic [3:0]  r_dmc_bits_remaining;          // DMC bits remaining
     // Frame Counter                            //---------------------------------------
-    logic [7:0]  r_sts_ena;               // Status enable register
+    logic [7:0]  r_sts_ena;                     // Status enable register
     logic [7:0]  r_frame_ctrl;                  // Frame counter control register
-    logic [12:0] r_frame_counter;               // Frame counter
+    logic [12:0] r_frame_cnt;               // Frame counter
     logic [2:0]  r_frame_step;                  // Frame counter step
     logic        r_frame_irq;                   // Frame counter IRQ flag
     logic        r_dmc_irq;                     // DMC IRQ flag
@@ -113,12 +113,20 @@ module nes_apu
     //----------------------------------------------------------------------------------
     // Tasks and Functions
     //-----------------------------------------------------------------------------------
+    // Function to calculate period 
+    // Input: High and low bytes representing the period
+    // Output: Corresponding 11-bit period value
+    // Example: i_hi = 8'b000_00111, i_lo = 8'b1111_1111 -> f_per_from_bytes = 11'b111_1111_1111
     function [10:0] f_per_from_bytes(input logic [7:0] i_hi, input logic [7:0] i_lo);
         begin
             f_per_from_bytes = {i_hi[2:0], i_lo} + 11'd1;
         end
-endfunction
+    endfunction
 
+    // Function to calculate length from byte.
+    // Input: 8-bit value representing length
+    // Output: Corresponding length in bytes
+    // Example: i_value = 8'b000_00000 -> f_len_from_byte = 10
     function [7:0] f_len_from_byte(input logic [7:0] i_value);
         begin
             case (i_value[7:3])
@@ -158,6 +166,10 @@ endfunction
         end
     endfunction
 
+    // Function to calculate noise period from index.
+    // Input: 4-bit index
+    // Output: Corresponding 12-bit noise period value
+    // Example: i_index = 4'b0000 -> f_noise_per = 12'd4
     function [11:0] f_noise_per(input logic [3:0] i_index);
         begin
             case (i_index)
@@ -181,6 +193,10 @@ endfunction
         end
     endfunction
 
+    // Function to calculate DMC period from index.
+    // Input: 4-bit index
+    // Output: Corresponding 11-bit DMC period value
+    // Example: i_index = 4'b0000 -> f_dmc_per = 11'd428
     function [10:0] f_dmc_per(input logic [3:0] i_index);
         begin
             case (i_index)
@@ -207,26 +223,28 @@ endfunction
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------    
-    assign o_dmc_dma_req = r_sts_ena[4] && (r_dmc_len != 12'd0) &&
-                               (r_dmc_bits_remaining == 4'd0);
-    assign o_dmc_dma_adr = r_dmc_cur_adr;
-    assign o_irq_n = ~(r_frame_irq || r_dmc_irq);
+    // DMA request and address assignments for DMC channel. //---------------------------
+    assign o_dmc_dma_req = r_sts_ena[4] &&                  // DMC channel enabled
+                          (r_dmc_len != 12'd0) &&           // DMC has data to transfer
+                          (r_dmc_bits_remaining == 4'd0);   // No bits remaining in the current byte
+    assign o_dmc_dma_adr = r_dmc_cur_adr;                   // Current address for DMC DMA transfer
+    assign o_irq_n = ~(r_frame_irq || r_dmc_irq);           // Active-low IRQ output, asserted when either frame or DMC IRQ is active
     
     always_comb begin
-        unique case (i_cpu_reg_adr)
-            5'h15: begin
-                o_cpu_rdat = {
-                    r_dmc_irq,
-                    r_frame_irq,
-                    1'b0,
-                    (r_dmc_len != 12'd0) && r_sts_ena[4],
-                    (r_noise_len != 8'd0) && r_sts_ena[3],
-                    (r_triangle_len != 8'd0) && r_sts_ena[2],
-                    (r_pulse1_len != 8'd0) && r_sts_ena[1],
-                    (r_pulse0_len != 8'd0) && r_sts_ena[0]
+        unique case (i_cpu_reg_adr)                            // CPU register address decoding
+            5'h15: begin                                       // CPU register 0x15 (status)
+                o_cpu_rdat = {                                 // CPU register 0x15 (status) read data
+                    r_dmc_irq,                                 // DMC IRQ status bit
+                    r_frame_irq,                               // Frame IRQ status bit
+                    1'b0,                                      // Unused bit
+                    (r_dmc_len      != 12'd0) && r_sts_ena[4], // DMC channel active
+                    (r_noise_len    !=  8'd0) && r_sts_ena[3], // Noise channel active
+                    (r_triangle_len !=  8'd0) && r_sts_ena[2], // Triangle channel active
+                    (r_pulse1_len   !=  8'd0) && r_sts_ena[1], // Pulse 1 channel active
+                    (r_pulse0_len   !=  8'd0) && r_sts_ena[0]  // Pulse 0 channel active
                 };
             end
-            5'h17: o_cpu_rdat = r_frame_ctrl;
+            5'h17: o_cpu_rdat = r_frame_ctrl;                   // CPU register 0x17 (frame control)
             default: o_cpu_rdat = 8'h00;
         endcase
     end
@@ -242,7 +260,7 @@ endfunction
             r_pulse0_timer_lo   <= 8'h00;
             r_pulse0_timer_hi   <= 8'h00;
             r_pulse0_per     <= 11'd1;
-            r_pulse0_counter    <= 11'd1;
+            r_pulse0_cnt    <= 11'd1;
             r_pulse0_phase      <= 1'b0;
             r_pulse0_len     <= 8'd0;
             r_pulse0_env_start  <= 1'b0;
@@ -255,7 +273,7 @@ endfunction
             r_pulse1_timer_lo   <= 8'h00;
             r_pulse1_timer_hi   <= 8'h00;
             r_pulse1_per     <= 11'd1;
-            r_pulse1_counter    <= 11'd1;
+            r_pulse1_cnt    <= 11'd1;
             r_pulse1_phase      <= 1'b0;
             r_pulse1_len     <= 8'd0;
             r_pulse1_env_start  <= 1'b0;
@@ -267,7 +285,7 @@ endfunction
             r_triangle_timer_lo <= 8'h00;
             r_triangle_timer_hi <= 8'h00;
             r_triangle_per   <= 11'd1;
-            r_triangle_counter  <= 11'd1;
+            r_triangle_cnt  <= 11'd1;
             r_triangle_step     <= 4'd0;
             r_triangle_up       <= 1'b1;
             r_triangle_len   <= 8'd0;
@@ -275,7 +293,7 @@ endfunction
             r_triangle_reload   <= 1'b0;
             r_noise_ctrl        <= 8'h00;
             r_noise_per      <= 12'd1;
-            r_noise_counter     <= 12'd1;
+            r_noise_cnt     <= 12'd1;
             r_noise_lfsr        <= 15'h4000;
             r_noise_len      <= 8'd0;
             r_noise_mode        <= 1'b0;
@@ -284,7 +302,7 @@ endfunction
             r_noise_env_decay   <= 4'd0;
             r_dmc_ctrl          <= 8'h00;
             r_dmc_per        <= 11'd1;
-            r_dmc_counter       <= 11'd1;
+            r_dmc_cnt       <= 11'd1;
             r_dmc_level         <= 7'd0;
             r_dmc_len        <= 12'd0;
             r_dmc_sample_adr   <= 8'd0;
@@ -294,7 +312,7 @@ endfunction
             r_dmc_bits_remaining <= 4'd0;
             r_sts_ena     <= 8'h00;
             r_frame_ctrl        <= 8'h00;
-            r_frame_counter     <= 13'd0;
+            r_frame_cnt     <= 13'd0;
             r_frame_step        <= 3'd0;
             r_frame_irq         <= 1'b0;
             r_dmc_irq           <= 1'b0;
@@ -302,88 +320,191 @@ endfunction
             o_audio_level       <= 8'h00;
         end else begin
             if (i_cpu_wr) begin
-                unique case (i_cpu_reg_adr)
-                    5'h00: r_pulse0_ctrl     <= i_cpu_wdat;
-                    5'h01: begin
-                        r_pulse0_sweep <= i_cpu_wdat;
-                        r_pulse0_sweep_reload <= 1'b1;
+                unique case (i_cpu_reg_adr)                         // CPU register address decoding                    
+                    5'h00: r_pulse0_ctrl     <= i_cpu_wdat;         // CPU register 0x00 (pulse 0 control)
+                                                                    // [7:4] volume/envelope
+                                                                    // [3  ] unused
+                                                                    // [2  ] duty cycle
+                                                                    // [1  ] constant volume                    
+                                                                    // [0  ] length counter halt                    
+                    5'h01: begin                                    // CPU register 0x01 (pulse 0 sweep) 
+                        // Register Values                          //---------------------------
+                        r_pulse0_sweep <= i_cpu_wdat;               // [7:0] pulse 0 sweep
+                                                                    // [7  ] sweep enable
+                                                                    // [6:4] sweep period
+                                                                    // [3  ] sweep negate
+                                                                    // [2:0] sweep shift
+                        // Control Signals                          //---------------------------
+                        r_pulse0_sweep_reload <= 1'b1;              // pulse 0 sweep reload
+                    end                                             //
+                    5'h02: begin                                    // CPU register 0x02 (pulse 0 timer low)
+                        // Register Values                          //---------------------------  
+                        r_pulse0_timer_lo <= i_cpu_wdat;            // [7:0] pulse 0 timer low
+                        // Control Signals                          //-----------------------
+                        r_pulse0_per   <= f_per_from_bytes(r_pulse0_timer_hi, i_cpu_wdat); // pulse 0 period
+                    end                                             //
+                    5'h03: begin                                    // CPU register 0x03 (pulse 0 timer high)
+                        // Register Values                          //---------------------------
+                        r_pulse0_timer_hi <= i_cpu_wdat;            // [7:0] pulse 0 timer high
+                        // Control Signals                          //---------------------------
+                        r_pulse0_per <= f_per_from_bytes(i_cpu_wdat, r_pulse0_timer_lo);  // pulse 0 period
+                        r_pulse0_cnt <= f_per_from_bytes(i_cpu_wdat, r_pulse0_timer_lo); // pulse 0 counter
+                        r_pulse0_len <= f_len_from_byte(i_cpu_wdat);// pulse 0 length
+                        r_pulse0_env_start <= 1'b1;                 // pulse 0 envelope start
+                    end                                             //
+                    5'h04: r_pulse1_ctrl     <= i_cpu_wdat;         // CPU register 0x04 (pulse 1 control) 
+                                                                    // [7:4] volume/envelope
+                                                                    // [3  ] unused
+                                                                    // [2  ] duty cycle
+                                                                    // [1  ] constant volume                    
+                                                                    // [0  ] length counter halt                    
+                    5'h05: begin                                    // CPU register 0x05 (pulse 1 sweep)
+                        // Register Values                          //---------------------------
+                        r_pulse1_sweep <= i_cpu_wdat;               // [7:0] pulse 1 sweep
+                                                                    // [7  ] sweep enable
+                                                                    // [6:4] sweep period
+                                                                    // [3  ] sweep negate
+                                                                    // [2:0] sweep shift
+                        // Control Signals                          //---------------------------
+                        r_pulse1_sweep_reload <= 1'b1;              // pulse 1 sweep reload  
+                    end                                             // 5'h05: pulse 1 sweep          
+                    5'h06: begin                                    // CPU register 0x06 (pulse 1 timer low)
+                        // Register Values                          //---------------------------
+                        r_pulse1_timer_lo <= i_cpu_wdat;            // [7:0] pulse 1 timer low
+                        // Control Signals                          //---------------------------
+                        r_pulse1_per   <= f_per_from_bytes(r_pulse1_timer_hi, i_cpu_wdat); // pulse 1 period
+                    end                                             //
+                    5'h07: begin                                    // CPU register 0x07 (pulse 1 timer high)
+                        // Register Values                          //---------------------------
+                        r_pulse1_timer_hi <= i_cpu_wdat;            // [7:0] pulse 1 timer high
+                        // Control Signals                          //---------------------------
+                        r_pulse1_per <= f_per_from_bytes(i_cpu_wdat, r_pulse1_timer_lo); // pulse 1 period
+                        r_pulse1_cnt <= f_per_from_bytes(i_cpu_wdat, r_pulse1_timer_lo); // pulse 1 counter
+                        r_pulse1_len <= f_len_from_byte(i_cpu_wdat); // pulse 1 length
+                        r_pulse1_env_start <= 1'b1; // pulse 1 envelope start
+                    end                                             
+                    5'h08: r_triangle_ctrl   <= i_cpu_wdat;         // CPU register 0x08 (triangle control)
+                    5'h0A: begin                                    // CPU register 0x0A (triangle timer low)
+                        // Register Values                          //---------------------------
+                        r_triangle_timer_lo <= i_cpu_wdat;          // timer low register
+                        // Control Signals                          //---------------------------
+                        r_triangle_per   <= f_per_from_bytes(r_triangle_timer_hi, i_cpu_wdat); // triangle period
                     end
-                    5'h02: begin
-                        r_pulse0_timer_lo <= i_cpu_wdat;
-                        r_pulse0_per   <= f_per_from_bytes(r_pulse0_timer_hi, i_cpu_wdat);
+                    5'h0B: begin                                    // CPU register 0x0B (triangle timer high)
+                        // Register Values                          //---------------------------
+                        r_triangle_timer_hi <= i_cpu_wdat;          // [7:0] Length Counter Load / Timer High
+                        // [7:3] (LLLLL): Length counter index to look up duration table.
+                        // [2:0] (TTT): Upper 3 bits of the 11-bit timer frequency value. Also reloads linear counter.                        
+                        // Control Signals                          //---------------------------
+                        r_triangle_per   <= f_per_from_bytes(i_cpu_wdat, r_triangle_timer_lo); // triangle period
+                        r_triangle_cnt  <= f_per_from_bytes(i_cpu_wdat, r_triangle_timer_lo); // triangle counter
+                        r_triangle_len   <= f_len_from_byte(i_cpu_wdat); // triangle length
+                        r_triangle_reload   <= 1'b1; // triangle reload 
+                    end                                             //
+                    5'h0C: begin                                    // CPU register 0x0C (noise control)
+                        // Register Values                          //---------------------------
+                        r_noise_ctrl      <= i_cpu_wdat;            // Length Counter Halt / Constant Volume / Volume
+                        // [7:6] (R) Unused / Control bits 
+                        // [5  ] (L) Loop envelope / disable length counter: 
+                        // - When set (1), the length counter is halted from decrementing, and the volume envelope loops continuously. 
+                        // - When clear (0), the length counter is active (controlled by $400F), and the volume envelope operates as a one-shot.
+                        // [4  ] (C) Constant volume / envelope flag:
+                        // - When set (1), the envelope generator is disabled, and the lower 4 bits (VVVV) specify a direct constant volume level.
+                        // - When clear (0), the lower 4 bits (VVVV) act as the rate/period for the internal volume decay envelope.
+                        // [3:0] (VVVV) – Volume / Envelope period:
+                        // - If C = 1, sets the static volume from 0 (silence) to 15 (maximum volume).
+                        // - If C = 0, sets the speed/divider period of the volume decay envelope.
+                    end                                             //
+                    5'h0E: begin                                    // CPU register 0x0E (noise period/mode)
+                        // Register Values                          //---------------------------
+                        r_noise_mode     <= i_cpu_wdat[7];          // set noise mode
+                                                                    // [7  ] noise mode
+                                                                    // [6:4] unused
+                                                                    // [3:0] noise period
+                        // ### `$400E` — Loop Noise / Period Index
+                        // * **Bit Format:** `L--- PPPP`
+                        // * **Bit 7 (`L`):** Loop noise mode toggle (`1` = short periodic noise sequence, metallic sound; `0` = long pseudo-random noise sequence).
+                        // * **Bits 6–4:** Unused.
+                        // * **Bits 3–0 (`PPPP`):** Period index mapping to noise frequency table.                        
+                        // Control Signals                          //---------------------------
+                        r_noise_per   <= f_noise_per(i_cpu_wdat[3:0]);  // set noise period
+                        r_noise_cnt  <= f_noise_per(i_cpu_wdat[3:0]);  // initialize noise counter
                     end
-                    5'h03: begin
-                        r_pulse0_timer_hi <= i_cpu_wdat;
-                        r_pulse0_per   <= f_per_from_bytes(i_cpu_wdat, r_pulse0_timer_lo);
-                        r_pulse0_counter  <= f_per_from_bytes(i_cpu_wdat, r_pulse0_timer_lo);
-                        r_pulse0_len   <= f_len_from_byte(i_cpu_wdat);
-                        r_pulse0_env_start <= 1'b1;
+                    5'h0F: begin                                    // CPU register 0x0F (noise length/envelope)
+                        // Register Values                          //---------------------------
+                        r_noise_len <= f_len_from_byte(i_cpu_wdat); // noise length
+
+                        // ### `$400F` — Length Counter Load
+                        // * **Bit Format:** `LLLL L---`
+                        // * **Bits 7–3 (`LLLLL`):** Length counter index to look up duration table.
+                        // * **Bits 2–0:** Unused.
+
+                                                                    // [7:3] unused
+                                                                    // [2:0] noise length index
+                        // Control Signals                          //---------------------------
+                        r_noise_env_start <= 1'b1;                  // start noise envelope
                     end
-                    5'h04: r_pulse1_ctrl     <= i_cpu_wdat;
-                    5'h05: begin
-                        r_pulse1_sweep <= i_cpu_wdat;
-                        r_pulse1_sweep_reload <= 1'b1;
+                    5'h10: begin                                    // CPU register 0x10 (DMC control)
+                        // Register Values                          //---------------------------
+                        r_dmc_ctrl    <= i_cpu_wdat;                // IRQ Enable / Loop / Frequency Index
+                        //
+                        // [7  ] (I): IRQ enable flag (1 = trigger CPU interrupt on sample finish).
+                        // [6  ] (L): Loop sample flag (1 = continuously loop sample data).
+                        // [5:4] (R): Unused.
+                        // [3:0] (R): Rate/frequency index mapping to DMC pitch speed table.
+                        // Control Signals                          //---------------------------
+                        r_dmc_per  <= f_dmc_per(i_cpu_wdat[3:0]);   // DMC period based on frequency index
+                        r_dmc_cnt <= f_dmc_per(i_cpu_wdat[3:0]);    // DMC counter initialized based on frequency index
                     end
-                    5'h06: begin
-                        r_pulse1_timer_lo <= i_cpu_wdat;
-                        r_pulse1_per   <= f_per_from_bytes(r_pulse1_timer_hi, i_cpu_wdat);
+                    5'h11: begin                                    // CPU register 0x11 (DMC level)
+                        // Register Values                          //---------------------------
+                        r_dmc_level         <= i_cpu_wdat[6:0];     // DMC level (7-bit)
+                        // [7  ] (R): Unused.
+                        // [6:0] (D): DMC level (7-bit).
                     end
-                    5'h07: begin
-                        r_pulse1_timer_hi <= i_cpu_wdat;
-                        r_pulse1_per   <= f_per_from_bytes(i_cpu_wdat, r_pulse1_timer_lo);
-                        r_pulse1_counter  <= f_per_from_bytes(i_cpu_wdat, r_pulse1_timer_lo);
-                        r_pulse1_len   <= f_len_from_byte(i_cpu_wdat);
-                        r_pulse1_env_start <= 1'b1;
+
+                    5'h12: begin                                    // CPU register 0x12 (DMC sample address)
+                        // Register Values                          //-----------------------
+                        r_dmc_sample_adr   <= i_cpu_wdat;           // CPU register 0x12 (DMC sample address)
+                        // [7:0] (A): Specifies start memory address of sample: Address = `$C000 + (A * 64)`).
                     end
-                    5'h08: r_triangle_ctrl   <= i_cpu_wdat;
-                    5'h0A: begin
-                        r_triangle_timer_lo <= i_cpu_wdat;
-                        r_triangle_per   <= f_per_from_bytes(r_triangle_timer_hi, i_cpu_wdat);
-                    end
-                    5'h0B: begin
-                        r_triangle_timer_hi <= i_cpu_wdat;
-                        r_triangle_per   <= f_per_from_bytes(i_cpu_wdat, r_triangle_timer_lo);
-                        r_triangle_counter  <= f_per_from_bytes(i_cpu_wdat, r_triangle_timer_lo);
-                        r_triangle_len   <= f_len_from_byte(i_cpu_wdat);
-                        r_triangle_reload   <= 1'b1;
-                    end
-                    5'h0C: r_noise_ctrl      <= i_cpu_wdat;
-                    5'h0E: begin
-                        r_noise_mode     <= i_cpu_wdat[7];
-                        r_noise_per   <= f_noise_per(i_cpu_wdat[3:0]);
-                        r_noise_counter  <= f_noise_per(i_cpu_wdat[3:0]);
-                    end
-                    5'h0F: begin
-                        r_noise_len <= f_len_from_byte(i_cpu_wdat);
-                        r_noise_env_start <= 1'b1;
-                    end
-                    5'h10: begin
-                        r_dmc_ctrl    <= i_cpu_wdat;
-                        r_dmc_per  <= f_dmc_per(i_cpu_wdat[3:0]);
-                        r_dmc_counter <= f_dmc_per(i_cpu_wdat[3:0]);
-                    end
-                    5'h11: r_dmc_level         <= i_cpu_wdat[6:0];
-                    5'h12: r_dmc_sample_adr   <= i_cpu_wdat;
-                    5'h13: r_dmc_sample_len <= i_cpu_wdat;
-                    5'h15: begin
-                        r_sts_ena <= i_cpu_wdat;
+                    5'h13: begin                                    // CPU register 0x13 (DMC sample length) 
+                        // Register Values                          //---------------------------
+                        r_dmc_sample_len <= i_cpu_wdat;             // Sample Length in bytes 
+                        // [7:0] (L: Specifies bytes in sample: Length = L*16+1
+                    end                                             //
+                    5'h15: begin                                    // CPU register 0x15 Status Control
+                        // Register Values                          //--------------------
+                        r_sts_ena <= i_cpu_wdat;                    // Status enable register
+                        // [7:5] (R) Unused.
+                        // [4  ] (D) DMC channel enable flag status.
+                        // [3  ] (N) Noise channel enable flag status.
+                        // [2  ] (T) Triangle channel enable flag status.
+                        // [1  ] (2) Pulse 2 channel enable flag status.
+                        // [0  ] (1) Pulse 1 channel enable flag status.            
+                        // Control Signals                      //---------------------------
                         if (!i_cpu_wdat[0]) r_pulse0_len   <= 8'd0;
                         if (!i_cpu_wdat[1]) r_pulse1_len   <= 8'd0;
                         if (!i_cpu_wdat[2]) r_triangle_len <= 8'd0;
                         if (!i_cpu_wdat[3]) r_noise_len    <= 8'd0;
-                        if (!i_cpu_wdat[4]) begin
+                        if (!i_cpu_wdat[4]) begin               // DMC channel disabled
+                            // Clear DMC length and bits remaining when channel is disabled.
                             r_dmc_len <= 12'd0;
                             r_dmc_bits_remaining <= 4'd0;
                         end
-                        if (i_cpu_wdat[4] && (r_dmc_len == 12'd0)) begin
-                            r_dmc_len <= {r_dmc_sample_len, 4'b0000} + 12'd1;
-                            r_dmc_cur_adr <= {2'b11, r_dmc_sample_adr, 6'b000000};
-                            r_dmc_bits_remaining <= 4'd0;
+                        if ( i_cpu_wdat[4] &&                   // DMC channel enabled
+                            (r_dmc_len == 12'd0)) begin         //  and length is zero
+                            r_dmc_len <= {r_dmc_sample_len, 4'b0000} + 12'd1;   // Set DMC length based on sample length
+                            r_dmc_cur_adr <= {2'b11, r_dmc_sample_adr, 6'b000000}; // Set DMC current address based on sample address
+                            r_dmc_bits_remaining <= 4'd0; // Clear DMC bits remaining
                         end
                     end
-                    5'h17: begin
-                        r_frame_ctrl    <= i_cpu_wdat;
-                        r_frame_counter <= 13'd0;
+                    5'h17: begin                                    // CPU register 0x17 (frame counter)
+                        // Register Values                          //----------------------------
+                        r_frame_ctrl    <= i_cpu_wdat;              // Set frame counter control register
+                        // 
+                        // Control Signals                      //---------------------------
+                        r_frame_cnt <= 13'd0;
                         r_frame_step    <= 3'd0;
                     end
                     default: begin
@@ -408,8 +529,8 @@ endfunction
                 end
             end
 
-            if (r_frame_counter == 13'd7456) begin
-                r_frame_counter <= 13'd0;
+            if (r_frame_cnt == 13'd7456) begin
+                r_frame_cnt <= 13'd0;
 
                 if (r_pulse0_env_start) begin
                     r_pulse0_env_start <= 1'b0;
@@ -511,7 +632,7 @@ endfunction
                 else
                     r_frame_step <= r_frame_step + 3'd1;
             end else begin
-                r_frame_counter <= r_frame_counter + 13'd1;
+                r_frame_cnt <= r_frame_cnt + 13'd1;
             end
 
             if (i_cpu_rd && (i_cpu_reg_adr == 5'h15))
@@ -527,8 +648,8 @@ endfunction
                                (i_cpu_reg_adr == 5'h11) ||
                                (i_cpu_reg_adr == 5'h15))) &&
                 r_sts_ena[4] && (r_dmc_bits_remaining != 4'd0)) begin
-                if (r_dmc_counter == 11'd0) begin
-                    r_dmc_counter <= r_dmc_per;
+                if (r_dmc_cnt == 11'd0) begin
+                    r_dmc_cnt <= r_dmc_per;
                     if (r_dmc_shift[0] && (r_dmc_level <= 7'd125))
                         r_dmc_level <= r_dmc_level + 7'd2;
                     else if (!r_dmc_shift[0] && (r_dmc_level >= 7'd2))
@@ -537,7 +658,7 @@ endfunction
 
                     r_dmc_bits_remaining <= r_dmc_bits_remaining - 4'd1;
                 end else begin
-                    r_dmc_counter <= r_dmc_counter - 11'd1;
+                    r_dmc_cnt <= r_dmc_cnt - 11'd1;
                 end
             end
 
@@ -553,30 +674,30 @@ endfunction
                 r_audio_div <= 9'd0;
 
                 if (r_sts_ena[0] && (r_pulse0_len != 8'd0)) begin
-                    if (r_pulse0_counter == 11'd0) begin
-                        r_pulse0_counter <= (r_pulse0_per == 11'd0) ? 11'd1 : r_pulse0_per;
+                    if (r_pulse0_cnt == 11'd0) begin
+                        r_pulse0_cnt <= (r_pulse0_per == 11'd0) ? 11'd1 : r_pulse0_per;
                         r_pulse0_phase <= ~r_pulse0_phase;
                     end else begin
-                        r_pulse0_counter <= r_pulse0_counter - 11'd1;
+                        r_pulse0_cnt <= r_pulse0_cnt - 11'd1;
                     end
                 end else begin
                     r_pulse0_phase <= 1'b0;
                 end
 
                 if (r_sts_ena[1] && (r_pulse1_len != 8'd0)) begin
-                    if (r_pulse1_counter == 11'd0) begin
-                        r_pulse1_counter <= (r_pulse1_per == 11'd0) ? 11'd1 : r_pulse1_per;
+                    if (r_pulse1_cnt == 11'd0) begin
+                        r_pulse1_cnt <= (r_pulse1_per == 11'd0) ? 11'd1 : r_pulse1_per;
                         r_pulse1_phase <= ~r_pulse1_phase;
                     end else begin
-                        r_pulse1_counter <= r_pulse1_counter - 11'd1;
+                        r_pulse1_cnt <= r_pulse1_cnt - 11'd1;
                     end
                 end else begin
                     r_pulse1_phase <= 1'b0;
                 end
 
                 if (r_sts_ena[2] && (r_triangle_len != 8'd0) && (r_triangle_linear != 7'd0)) begin
-                    if (r_triangle_counter == 11'd0) begin
-                        r_triangle_counter <= (r_triangle_per == 11'd0) ? 11'd1 : r_triangle_per;
+                    if (r_triangle_cnt == 11'd0) begin
+                        r_triangle_cnt <= (r_triangle_per == 11'd0) ? 11'd1 : r_triangle_per;
                         if (r_triangle_up) begin
                             if (r_triangle_step == 4'd15) begin
                                 r_triangle_up <= 1'b0;
@@ -593,7 +714,7 @@ endfunction
                             end
                         end
                     end else begin
-                        r_triangle_counter <= r_triangle_counter - 11'd1;
+                        r_triangle_cnt <= r_triangle_cnt - 11'd1;
                     end
                 end else begin
                     r_triangle_step <= 4'd0;
@@ -601,12 +722,12 @@ endfunction
                 end
 
                 if (r_sts_ena[3] && (r_noise_len != 8'd0)) begin
-                    if (r_noise_counter == 12'd0) begin
+                    if (r_noise_cnt == 12'd0) begin
                         feedback = r_noise_lfsr[0] ^ (r_noise_mode ? r_noise_lfsr[6] : r_noise_lfsr[1]);
-                        r_noise_counter <= (r_noise_per == 12'd0) ? 12'd1 : r_noise_per;
+                        r_noise_cnt <= (r_noise_per == 12'd0) ? 12'd1 : r_noise_per;
                         r_noise_lfsr    <= {feedback, r_noise_lfsr[14:1]};
                     end else begin
-                        r_noise_counter <= r_noise_counter - 12'd1;
+                        r_noise_cnt <= r_noise_cnt - 12'd1;
                     end
                 end else begin
                     r_noise_lfsr <= 15'h4000;

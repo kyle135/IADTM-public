@@ -69,7 +69,7 @@ module nes
     wire        w_cpu_sync;             // CPU sync signal (indicates opcode fetch cycles)
     wire        w_cpu_phi2_stopped;     // Indicates when the CPU is stoppe
     wire        w_cpu_rdy_n;            // Active-low OAM DMA wait-state request
-    wire        w_cpu_nmi_n;            //  CPU NMI signal (active low)
+    wire        w_cpu_nmi_n;            // CPU NMI signal (active low)
     wire        w_cpu_irq_n;            // CPU IRQ signal from the APU (active low)
     // Joypad register interface        //----------------------------- ------------------
     wire [7:0]  w_joypad1_buttons;      // Joypad 1 button states (active high for pressed)
@@ -90,12 +90,6 @@ module nes
     wire        w_btn2_down;            // Joypad Down button state (active high for pressed)
     wire        w_btn2_left;            // Joypad Left button state (active high for pressed)
     wire        w_btn2_right;           // Joypad Right button state (active high for pressed)
-    // VGA output signals               //-----------------------------------------------
-    wire        w_vga_hsync;            // VGA horizontal sync signal (active high)
-    wire        w_vga_vsync;            // VGA vertical sync signal (active high)
-    wire [7:0]  w_vga_r;                // VGA red signal (8-bit)
-    wire [7:0]  w_vga_g;                // VGA green signal (8-bit)
-    wire [7:0]  w_vga_b;                // VGA blue signal (8-bit)
     // PPU register interface           //-----------------------------------------------
     wire        w_ppu_vblank;           // PPU vertical blank signal (active high)
     wire [7:0]  w_ppu_ctrl;             // PPU control register (latched on writes to $2000)
@@ -111,28 +105,17 @@ module nes
     wire [7:0]  w_ppu_oam_dat;          // OAM data register (latched on writes to $2004)
     wire [7:0]  w_ppu_dat_in;           // PPU data read bus (to CPU reads from $2007)
     wire [7:0]  w_ppu_dat_underlay;     // PPU underlay read bus (palette-read buffer source)
-    wire        w_apu_beep;
-    wire [7:0]  w_apu_level;
-    wire        w_sprite0_hit;
-    wire        w_sprite_overflow;
-    // Video output signals (to VGA connector)  //-----------------------------------------------
-    wire         vga_hsync;
-    wire         vga_vsync;
-    wire [7:0]   vga_r;
-    wire [7:0]   vga_g;
-    wire [7:0]   vga_b;
+    // Audio output signals (from APU)  //-----------------------------------------------
+    wire        w_apu_beep;             // APU beep output signal (active high)
+    wire [7:0]  w_apu_level;            // APU output level (8-bit)
+    wire        w_sprite0_hit;          // Sprite 0 hit flag (active high)
+    wire        w_sprite_overflow;      // Sprite overflow flag (active high)
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     // Audio output signal (from APU test module)        //-------------------------------
     assign o_beep      = w_apu_beep;                    // Audio beep output (active high)
-    // VGA output signals (from PPU test module)        //-------------------------------
-    assign o_vga_hsync = vga_hsync;
-    assign o_vga_vsync = vga_vsync;
-    assign o_vga_r     = vga_r;
-    assign o_vga_g     = vga_g;
-    assign o_vga_b     = vga_b;
     // CPU clock and reset signals                      //-------------------------------
     assign w_cpu_clk  = r_cpu_clk_div;                  // CPU clock signal (derived from board clock)
     assign w_cpu_rst_n = r_rst_n_sync[1];               // CPU reset signal (synchronized to CPU clock, active low)
@@ -174,12 +157,6 @@ module nes
         w_btn2_select,
         w_btn2_b,
         w_btn2_a};
-    // VGA output signals (from PPU test module)        //-------------------------------
-    assign vga_hsync = w_vga_hsync;                     // Horizontal sync signal
-    assign vga_vsync = w_vga_vsync;                     // Vertical sync signal
-    assign vga_r     = w_vga_r;                         // Red color signal
-    assign vga_g     = w_vga_g;                         // Green color signal
-    assign vga_b     = w_vga_b;                         // Blue color signal
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -302,11 +279,11 @@ module nes
         //-----------------------------------------//------------------------------------
         // VGA output signals                      // Size & Descriptions
         //-----------------------------------------//------------------------------------
-        .o_hsync            ( w_vga_hsync       ), // [ 1] VGA horizontal sync (active high)
-        .o_vsync            ( w_vga_vsync       ), // [ 1] VGA vertical sync (active high)
-        .o_r                ( w_vga_r           ), // [ 1] VGA red signal (active high)
-        .o_g                ( w_vga_g           ), // [ 1] VGA green signal (active high)
-        .o_b                ( w_vga_b           ), // [ 1] VGA blue signal (active high)
+        .o_hsync            ( o_vga_hsync       ), // [ 1] VGA horizontal sync (active high)
+        .o_vsync            ( o_vga_vsync       ), // [ 1] VGA vertical sync (active high)
+        .o_r                ( o_vga_r           ), // [ 1] VGA red signal (active high)
+        .o_g                ( o_vga_g           ), // [ 1] VGA green signal (active high)
+        .o_b                ( o_vga_b           ), // [ 1] VGA blue signal (active high)
         .o_ppu_vblank       ( w_ppu_vblank      ), // [ 1] PPU vertical blank signal (active high)
         .o_sprite0_hit      ( w_sprite0_hit     ), // [ 1] Sprite 0 hit indicator
         .o_sprite_overflow  ( w_sprite_overflow  ));// [ 1] Sprite overflow indicator

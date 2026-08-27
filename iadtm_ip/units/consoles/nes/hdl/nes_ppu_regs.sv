@@ -1,11 +1,13 @@
 //---------------------------------------------------------------------------------------
-//  File:        nes_ppu_regs.sv
-//  Module:      nes_ppu_regs
-//  Description:
+// File Name: nes_ppu_regs.sv
+// Module:      nes_ppu_regs
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   NES FPGA
+// Description:
 //      Basic CPU-visible PPU register bank skeleton for NES integration.
 //      Implements register decode and latch behavior for CPU addresses
 //      $2000-$2007 (mirrored externally by CPU map).
-
 //
 // PPU Memory Map
 // --------------------------------------- $4000
@@ -37,59 +39,74 @@
 // --------------------------------------- $1000
 //  Pattern Table 0 (256x2x8, may be VROM)
 // --------------------------------------- $0000
+//
+// Architecture Note:
+// This block models CPU-visible PPU registers ($2000-$2007) and key
+// side-effects that software depends on, including:
+//   - PPUSCROLL two-write latch behavior
+//   - PPUADDR two-write latch behavior
+//   - PPUSTATUS vblank clear on read
+//   - NMI generation policy from PPUCTRL[7] and status vblank bit
+//
+// It is intentionally a register-semantic model, not a full PPU datapath.
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module nes_ppu_regs (
-    //----------------------------------------------//-----------------------------------
-    // Global Signals                               // Descriptions
-    //----------------------------------------------//-----------------------------------
-    input  wire         i_clk,                      // Clock
-    input  wire         i_rst_n,                    // Reset (active low)
-    input  wire       i_cpu_rd,
-    input  wire       i_cpu_wr,
-    input  wire [2:0] i_cpu_reg_adr,
-    input  wire [7:0] i_cpu_wdat,
-    input  wire       i_ppu_vblank,
-    input  wire [7:0] i_ppu_dat_in,
-    input  wire [7:0] i_ppu_dat_underlay,
-    output logic [7:0] o_cpu_rdat,
-    output logic      o_nmi_n,
-    output logic [7:0] o_ppu_ctrl,
-    output logic [7:0] o_ppu_mask,
-    output logic [7:0] o_oam_adr,
-    output logic [7:0] o_oam_dat,
-    output logic [7:0] o_ppu_scroll_x,
-    output logic [7:0] o_ppu_scroll_y,
-    output logic [7:0] o_ppu_adr_hi,
-    output logic [7:0] o_ppu_adr_lo,
-    output logic [7:0] o_ppu_dat_out,
-    output logic      o_ppu_dat_wr,
-    output logic      o_oam_wr
+module nes_ppu_regs
+(   //-------------------------------------------------//--------------------------------
+    // Global Signals                                  // Descriptions
+    //-------------------------------------------------//--------------------------------
+    input  wire        i_clk,                          // Clock
+    input  wire        i_rst_n,                        // Reset (active low)
+    //-------------------------------------------------//--------------------------------
+    // CPU Interface Signals                           // Descriptions
+    //-------------------------------------------------//--------------------------------
+    input  wire        i_cpu_rd,                       // CPU read enable
+    input  wire        i_cpu_wr,                       // CPU write enable
+    input  wire  [2:0] i_cpu_reg_adr,                  // CPU register address
+    input  wire  [7:0] i_cpu_wdat,                     // CPU write data
+    output logic [7:0] o_cpu_rdat,                     // CPU read data
+    output logic       o_nmi_n,                        // NMI output (active low)
+    //-------------------------------------------------//--------------------------------
+    // PPU Interface Signals                           // Descriptions
+    //-------------------------------------------------//--------------------------------
+    input  wire        i_ppu_vblank,                   // PPU vblank signal
+    input  wire  [7:0] i_ppu_dat_in,                   // PPU data input
+    input  wire  [7:0] i_ppu_dat_underlay,             // PPU data underlay
+    output logic [7:0] o_ppu_ctrl,                     // PPU control register
+    output logic [7:0] o_ppu_mask,                     // PPU mask register
+    output logic [7:0] o_ppu_scroll_x,                 // PPU scroll X
+    output logic [7:0] o_ppu_scroll_y,                 // PPU scroll Y
+    output logic [7:0] o_ppu_adr_hi,                   // PPU address high byte
+    output logic [7:0] o_ppu_adr_lo,                   // PPU address low byte
+    output logic [7:0] o_ppu_dat_out,                  // PPU data output
+    output logic       o_ppu_dat_wr,                   // PPU data write enable
+    //-------------------------------------------------//--------------------------------
+    // OAM (Object Attribute Memory) Interface Signals // Descriptions
+    //-------------------------------------------------//--------------------------------
+    output logic [7:0] o_oam_adr,                      // OAM address
+    output logic [7:0] o_oam_dat,                      // OAM data
+    output logic       o_oam_wr                        // OAM write enable
 );
 
-    // -------------------------------------------------------------------------
-    // Architecture Note:
-    // This block models CPU-visible PPU registers ($2000-$2007) and key
-    // side-effects that software depends on, including:
-    //   - PPUSCROLL two-write latch behavior
-    //   - PPUADDR two-write latch behavior
-    //   - PPUSTATUS vblank clear on read
-    //   - NMI generation policy from PPUCTRL[7] and status vblank bit
-    //
-    // It is intentionally a register-semantic model, not a full PPU datapath.
-    // -------------------------------------------------------------------------
+    //-----------------------------------------------------------------------------------
+    // Internal Signals
+    //-----------------------------------------------------------------------------------
+    logic        r_sts_vblank;              // Vblank status flag
+    logic        r_scroll_latch;            // Scroll latch flag
+    logic        r_adr_latch;               // Address latch flag
+    logic [13:0] r_ppu_adr;                 // PPU address register
+    logic        r_ppu_inc_pending;         // Pending increment flag
+    logic [ 7:0] r_ppu_dat_rd_buf;          // PPU data read buffer
+    logic [ 7:0] r_ppu_rd_dat;              // PPU read data
+    logic        r_prev_ppu_vblank;         // Previous vblank level for rising-edge detect
+    logic        r_sts7_clear_pend;         // Deferred clear: r_sts[7] clears one cycle after read
+    wire  [13:0] w_ppu_adr_next;
 
-    logic       r_sts_vblank;
-    logic       r_scroll_latch;
-    logic       r_adr_latch;
-    logic [13:0] r_ppu_adr;
-    logic       r_ppu_inc_pending;
-    logic [7:0] r_ppu_dat_rd_buf;
-    logic [7:0] r_ppu_rd_dat;
-    logic       r_prev_ppu_vblank;      // Previous vblank level for rising-edge detect
-    logic       r_sts7_clear_pend;   // Deferred clear: r_sts[7] clears one cycle after read
-    wire [13:0] w_ppu_adr_next;
 
+    //-----------------------------------------------------------------------------------
+    // Tasks and Functions
+    //-----------------------------------------------------------------------------------
+    // Compute the next PPU address function
     function automatic [13:0] f_ppu_adr_next;
         input [13:0] i_adr;
         input        i_inc32;
@@ -98,31 +115,56 @@ module nes_ppu_regs (
         end
     endfunction
 
+    //-----------------------------------------------------------------------------------
+    // Continuous Assignments and Combinational Logic
+    //-----------------------------------------------------------------------------------
+    // Compute the next PPU address based on the current address and increment setting
     assign w_ppu_adr_next = f_ppu_adr_next(r_ppu_adr, o_ppu_ctrl[2]);
+    // Compute the NMI signal based on PPU control and vblank status
     assign o_nmi_n = ~(o_ppu_ctrl[7] & r_sts_vblank);
 
+
+    always_comb begin
+        // Read-data mux for CPU reads into mirrored $2000-$3FFF region.
+        o_cpu_rdat = 8'h00;
+        unique case (i_cpu_reg_adr)                     // CPU register address decoding
+            3'd2: o_cpu_rdat = {r_sts_vblank, 7'h00};   // PPUSTATUS
+            3'd4: o_cpu_rdat = o_oam_dat;               // OAMDATA (stub)
+            3'd7: o_cpu_rdat = r_ppu_rd_dat;            // PPUDATA read with internal buffering
+            default: begin                              // Default case for unmapped CPU register addresses
+                o_cpu_rdat = 8'h00;                     // Return zero for unmapped CPU register addresses
+            end
+        endcase
+    end
+
+
+    //-----------------------------------------------------------------------------------    
+    // Sequential Logic
+    //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
+            // Reset all PPU and OAM registers to their default states on reset.
             o_ppu_ctrl    <= 8'h00;
             o_ppu_mask    <= 8'h00;
-            o_oam_adr    <= 8'h00;
-            o_oam_dat    <= 8'h00;
             o_ppu_scroll_x <= 8'h00;
             o_ppu_scroll_y <= 8'h00;
             o_ppu_adr_hi <= 8'h00;
             o_ppu_adr_lo <= 8'h00;
             o_ppu_dat_out <= 8'h00;
-            o_oam_wr      <= 1'b0;
+            o_ppu_dat_wr <= 1'b0;
             r_ppu_adr     <= 14'h0000;
             r_ppu_inc_pending <= 1'b0;
             r_ppu_dat_rd_buf <= 8'h00;
             r_ppu_rd_dat <= 8'h00;
+            r_prev_ppu_vblank <= 1'b0;
+            // OAM (Object Attribute Memory) registers
+            o_oam_adr    <= 8'h00;
+            o_oam_dat    <= 8'h00;
+            o_oam_wr      <= 1'b0;
             r_sts_vblank <= 1'b0;
             r_scroll_latch <= 1'b0;
             r_adr_latch  <= 1'b0;
-            r_prev_ppu_vblank <= 1'b0;
             r_sts7_clear_pend <= 1'b0;
-            o_ppu_dat_wr <= 1'b0;
         end else begin
             // PPUDATA write strobe is a one-cycle pulse when CPU writes $2007.
             o_ppu_dat_wr <= 1'b0;
@@ -227,18 +269,6 @@ module nes_ppu_regs (
         end
     end
 
-    always_comb begin
-        // Read-data mux for CPU reads into mirrored $2000-$3FFF region.
-        o_cpu_rdat = 8'h00;
-        unique case (i_cpu_reg_adr)
-            3'd2: o_cpu_rdat = {r_sts_vblank, 7'h00}; // PPUSTATUS
-            3'd4: o_cpu_rdat = o_oam_dat;    // OAMDATA (stub)
-            3'd7: o_cpu_rdat = r_ppu_rd_dat; // PPUDATA read with internal buffering
-            default: begin
-                o_cpu_rdat = 8'h00;
-            end
-        endcase
-    end
 
 endmodule : nes_ppu_regs
 `default_nettype wire
