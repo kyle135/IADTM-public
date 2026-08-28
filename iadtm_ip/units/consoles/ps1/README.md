@@ -29,3 +29,6 @@ Follows the same shape as the other consoles in this category (see
 No RTL exists yet. When work starts, follow the `nes`/`sms`/`tg16` pattern:
 shared core here, board-specific top wrappers and synthesis projects under
 `iadtm_fpga/xilinx/<board>/ps1/`.
+
+This has everything
+https://psx.arthus.net/sdk/Psy-Q/DOCS/

@@ -43,5 +43,13 @@ module ps1
 
 
 
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
+    // CPU: The PS1 is powered by a MIPS R3000A-compatible 32-bit RISC CPU, running at 
+    // 33.8688 MHz. This CPU was manufactured by LSI Logic Corp. and included a 5 KB L1 cache 
+    // 
+.
+
 endmodule : ps1
 `default_nettype wire
