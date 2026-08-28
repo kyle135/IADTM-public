@@ -33,6 +33,7 @@ module nes_vga_bg_test
     input  wire        i_oam_wr,            // OAM write strobe (0x2004)
     output logic [7:0] o_ppu_dat_in,        // PPU data bus input (0x2007)
     output logic [7:0] o_ppu_dat_underlay,  // PPU data bus input for underlay (0x2007)
+    output wire        o_ppu_vblank,        // PPU vblank status (active high)
     //--------------------------------------//-------------------------------------------
     // VGA output signals                   // Descriptions
     //--------------------------------------//-------------------------------------------
@@ -41,7 +42,7 @@ module nes_vga_bg_test
     output wire [7:0]  o_r,                 // VGA red channel
     output wire [7:0]  o_g,                 // VGA green channel
     output wire [7:0]  o_b,                 // VGA blue channel
-    output wire        o_ppu_vblank,        // PPU vblank status (active high)
+
     output logic       o_sprite0_hit,       // PPU sprite 0 hit status (active high)
     output logic       o_sprite_overflow    // PPU sprite overflow status (active high)
 );

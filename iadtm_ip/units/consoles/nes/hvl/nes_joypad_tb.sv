@@ -5,7 +5,7 @@ module nes_joypad_tb;
     logic clk;
     logic rst_n;
     logic strobe;
-    logic read_pulse;
+    logic rd_pulse;
     logic [7:0] buttons;
     logic serial_data;
 
@@ -13,7 +13,7 @@ module nes_joypad_tb;
         .i_clk(clk),
         .i_rst_n(rst_n),
         .i_strobe(strobe),
-        .i_read_pulse(read_pulse),
+        .i_rd_pulse(rd_pulse),
         .i_buttons(buttons),
         .o_serial_data(serial_data)
     );
@@ -29,13 +29,13 @@ module nes_joypad_tb;
         end
     endtask
 
-    task automatic pulse_read_and_check(input logic exp, input [255:0] msg);
+    task automatic pulse_rd_and_check(input logic exp, input [255:0] msg);
         begin
-            read_pulse = 1'b1;
+            rd_pulse = 1'b1;
             @(posedge clk);
             #1;
             check_eq1(serial_data, exp, msg);
-            read_pulse = 1'b0;
+            rd_pulse = 1'b0;
             @(posedge clk);
             #1;
         end
@@ -44,7 +44,7 @@ module nes_joypad_tb;
     initial begin
         rst_n = 1'b0;
         strobe = 1'b0;
-        read_pulse = 1'b0;
+        rd_pulse = 1'b0;
         buttons = 8'h00;
 
         repeat (3) @(posedge clk);
@@ -78,18 +78,18 @@ module nes_joypad_tb;
         #1;
 
         // Verify serial bit order A, B, Select, Start, Up, Down, Left, Right.
-        pulse_read_and_check(1'b1, "bit0 A");
-        pulse_read_and_check(1'b0, "bit1 B");
-        pulse_read_and_check(1'b1, "bit2 Select");
-        pulse_read_and_check(1'b0, "bit3 Start");
-        pulse_read_and_check(1'b1, "bit4 Up");
-        pulse_read_and_check(1'b0, "bit5 Down");
-        pulse_read_and_check(1'b1, "bit6 Left");
-        pulse_read_and_check(1'b0, "bit7 Right");
+        pulse_rd_and_check(1'b1, "bit0 A");
+        pulse_rd_and_check(1'b0, "bit1 B");
+        pulse_rd_and_check(1'b1, "bit2 Select");
+        pulse_rd_and_check(1'b0, "bit3 Start");
+        pulse_rd_and_check(1'b1, "bit4 Up");
+        pulse_rd_and_check(1'b0, "bit5 Down");
+        pulse_rd_and_check(1'b1, "bit6 Left");
+        pulse_rd_and_check(1'b0, "bit7 Right");
 
         // After 8 shifts, controller should return 1s on subsequent reads.
-        pulse_read_and_check(1'b1, "post-shift read #1 returns 1");
-        pulse_read_and_check(1'b1, "post-shift read #2 returns 1");
+        pulse_rd_and_check(1'b1, "post-shift read #1 returns 1");
+        pulse_rd_and_check(1'b1, "post-shift read #2 returns 1");
 
         // Rising strobe should immediately force output back to current A.
         buttons = 8'b0000_0000;

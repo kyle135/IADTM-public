@@ -1,60 +1,93 @@
+//---------------------------------------------------------------------------------------
+// Testbench for NES sprite module
+//
+//---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
-
 module nes_sprite_tb;
-    logic pix_clk;
-    logic rst_n;
-    logic [7:0] ppu_ctrl;
-    logic [7:0] ppu_mask;
-    logic [7:0] ppu_scroll_x;
-    logic [7:0] ppu_scroll_y;
-    logic [7:0] ppu_addr_hi;
-    logic [7:0] ppu_addr_lo;
-    logic [7:0] ppu_data_out;
-    logic ppu_data_wr;
-    logic [7:0] oam_addr;
-    logic [7:0] oam_data;
-    logic oam_wr;
-    logic [7:0] ppu_data_in;
-    logic [7:0] ppu_data_underlay;
-    logic hsync;
-    logic vsync;
-    logic [7:0] r;
-    logic [7:0] g;
-    logic [7:0] b;
-    logic ppu_vblank;
-    logic sprite0_hit;
-    logic sprite_overflow;
 
-    nes_vga_bg_test dut (
-        .i_pix_clk(pix_clk),
-        .i_rst_n(rst_n),
-        .i_ppu_ctrl(ppu_ctrl),
-        .i_ppu_mask(ppu_mask),
-        .i_ppu_scroll_x(ppu_scroll_x),
-        .i_ppu_scroll_y(ppu_scroll_y),
-        .i_ppu_addr_hi(ppu_addr_hi),
-        .i_ppu_addr_lo(ppu_addr_lo),
-        .i_ppu_data_out(ppu_data_out),
-        .i_ppu_data_wr(ppu_data_wr),
-        .i_oam_addr(oam_addr),
-        .i_oam_data(oam_data),
-        .i_oam_wr(oam_wr),
-        .o_ppu_data_in(ppu_data_in),
-        .o_ppu_data_underlay(ppu_data_underlay),
-        .o_hsync(hsync),
-        .o_vsync(vsync),
-        .o_r(r),
-        .o_g(g),
-        .o_b(b),
-        .o_ppu_vblank(ppu_vblank),
-        .o_sprite0_hit(sprite0_hit),
-        .o_sprite_overflow(sprite_overflow)
-    );
+    //-----------------------------------------------------------------------------------
+    // Internal signals
+    //-----------------------------------------------------------------------------------
+    logic       pix_clk;                        // Pixel clock
+    logic       rst_n;                          // Active low reset
+    // PPU signals                              //---------------------------------------
+    logic [7:0] ppu_ctrl;                       // PPU Control Register
+    logic [7:0] ppu_mask;                       // PPU Mask Register
+    logic [7:0] ppu_scroll_x;                   // PPU Scroll X
+    logic [7:0] ppu_scroll_y;                   // PPU Scroll Y
+    logic [7:0] ppu_adr_hi;                     // PPU Address High
+    logic [7:0] ppu_adr_lo;                     // PPU Address Low
+    logic [7:0] ppu_dat_out;                    // PPU Data Out
+    logic       ppu_dat_wr;                     // PPU Data Write Enable
+    logic [7:0] ppu_dat_in;                     // PPU Data In
+    logic [7:0] ppu_dat_underlay;               // PPU Data Underlay
+    logic       ppu_vblank;                     // PPU vertical blank
+    // Object A                                 //---------------------------------------
+    logic [7:0] oam_adr;                        // OAM Address
+    logic [7:0] oam_dat;                        // OAM Data
+    logic       oam_wr;                         // OAM Write Enable
+    // VGA                                      //----------------------------------------
+    logic       hsync;                          // Horizontal sync
+    logic       vsync;                          // Vertical sync
+    logic [7:0] r;                              // Red color component
+    logic [7:0] g;                              // Green color component
+    logic [7:0] b;                              // Blue color component
+    // Sprite                                   //---------------------------------------
+    logic       sprite0_hit;                    // Sprite 0 Hit
+    logic       sprite_overflow;                // Sprite Overflow
 
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
+    nes_vga_bg_test dut
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_pix_clk          ( pix_clk           ), // [ 1] 
+        .i_rst_n            ( rst_n             ), // [ 1] Active low reset
+        //-----------------------------------------//------------------------------------
+        // PPU control and data signals            // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_ppu_ctrl         ( ppu_ctrl          ), // [ 8] PPU Control Register
+        .i_ppu_mask         ( ppu_mask          ), // [ 8] PPU Mask Register
+        .i_ppu_scroll_x     ( ppu_scroll_x      ), // [ 8] PPU Scroll X
+        .i_ppu_scroll_y     ( ppu_scroll_y      ), // [ 8] PPU Scroll Y
+        .i_ppu_adr_hi       ( ppu_adr_hi        ), // [ 8] PPU Address High
+        .i_ppu_adr_lo       ( ppu_adr_lo        ), // [ 8] PPU Address Low
+        .i_ppu_dat_out      ( ppu_dat_out       ), // [ 8] PPU Data Out
+        .i_ppu_dat_wr       ( ppu_dat_wr        ), // [ 1] PPU Data Write Enable
+        .o_ppu_dat_in       ( ppu_dat_in        ), // [ 8] PPU Data In
+        .o_ppu_dat_underlay ( ppu_dat_underlay  ), // [ 8] PPU Data Underlay
+        .o_ppu_vblank       ( ppu_vblank        ), // [ 1] PPU vertical blank
+        //-----------------------------------------//-------------------------------------------
+        // Object Attribute Memory (OAM) signals   // Size & Descriptions
+        //-----------------------------------------//-------------------------------------------
+        .i_oam_adr          ( oam_adr           ), // [ 8] OAM Address
+        .i_oam_dat          ( oam_dat           ), // [ 8] OAM Data
+        .i_oam_wr           ( oam_wr            ), // [ 1] OAM Write Enable        
+        //-----------------------------------------//-------------------------------------------
+        // VGA output signals                      // Size & Descriptions
+        //-----------------------------------------//-------------------------------------------        
+        .o_hsync            ( hsync             ), // [ 1] VGA horizontal sync
+        .o_vsync            ( vsync             ), // [ 1] VGA vertical sync
+        .o_r                ( r                 ), // VGA red channel
+        .o_g                ( g                 ), // VGA green channel
+        .o_b                ( b                 ), // VGA blue channel
+        //-----------------------------------------//-------------------------------------------
+        // Sprite status signals                   // Size & Descriptions
+        //-----------------------------------------//-------------------------------------------
+        .o_sprite0_hit      ( sprite0_hit       ), // Sprite 0 hit flag
+        .o_sprite_overflow  ( sprite_overflow   ));// Sprite overflow flag
+
+
+    //-----------------------------------------------------------------------------------
+    // Stimulus
+    //-----------------------------------------------------------------------------------
     initial pix_clk = 1'b0;
     always #5 pix_clk = ~pix_clk;
 
+    // Check equality for 8-bit values task
     task automatic check_eq8(input logic [7:0] got, input logic [7:0] exp, input [511:0] msg);
         begin
             if (got !== exp) begin
@@ -63,10 +96,11 @@ module nes_sprite_tb;
         end
     endtask
 
+    // OAM write task
     task automatic oam_write(input logic [7:0] addr, input logic [7:0] data);
         begin
-            oam_addr = addr;
-            oam_data = data;
+            oam_adr = addr;
+            oam_dat = data;
             oam_wr   = 1'b1;
             @(posedge pix_clk);
             #1;
@@ -74,30 +108,32 @@ module nes_sprite_tb;
         end
     endtask
 
+    // Seed the background with initial values task
     task automatic seed_background;
         begin
             ppu_ctrl = 8'h00;
             ppu_mask = 8'h1E;
 
             // Make the top-left background pixel opaque and bright so sprite priority can be tested.
-            ppu_addr_hi = 8'h20;
-            ppu_addr_lo = 8'h00;
-            ppu_data_out = 8'h01;
-            ppu_data_wr = 1'b1;
+            ppu_adr_hi = 8'h20;
+            ppu_adr_lo = 8'h00;
+            ppu_dat_out = 8'h01;
+            ppu_dat_wr = 1'b1;
             @(posedge pix_clk);
             #1;
-            ppu_data_wr = 1'b0;
+            ppu_dat_wr = 1'b0;
 
-            ppu_addr_hi = 8'h20;
-            ppu_addr_lo = 8'h3C;
-            ppu_data_out = 8'h00;
-            ppu_data_wr = 1'b1;
+            ppu_adr_hi = 8'h20;
+            ppu_adr_lo = 8'h3C;
+            ppu_dat_out = 8'h00;
+            ppu_dat_wr = 1'b1;
             @(posedge pix_clk);
             #1;
-            ppu_data_wr = 1'b0;
+            ppu_dat_wr = 1'b0;
         end
     endtask
 
+    // Wait for raster task
     task automatic wait_for_raster(input int v_line, input int h_pixel);
         begin
             while ((dut.r_v != v_line) || (dut.r_h != h_pixel)) begin
@@ -107,30 +143,32 @@ module nes_sprite_tb;
         end
     endtask
 
+    // PPU write task
     task automatic ppu_write(input logic [13:0] addr, input logic [7:0] data);
         begin
-            ppu_addr_hi  = {2'b00, addr[13:8]};
-            ppu_addr_lo  = addr[7:0];
-            ppu_data_out = data;
-            ppu_data_wr  = 1'b1;
+            ppu_adr_hi  = {2'b00, addr[13:8]};
+            ppu_adr_lo  = addr[7:0];
+            ppu_dat_out = data;
+            ppu_dat_wr  = 1'b1;
             @(posedge pix_clk);
             #1;
-            ppu_data_wr = 1'b0;
+            ppu_dat_wr = 1'b0;
         end
     endtask
 
+    // Initial block for testbench stimulus
     initial begin
         rst_n = 1'b0;
         ppu_ctrl = 8'h00;
         ppu_mask = 8'h10;
         ppu_scroll_x = 8'h00;
         ppu_scroll_y = 8'h00;
-        ppu_addr_hi = 8'h00;
-        ppu_addr_lo = 8'h00;
-        ppu_data_out = 8'h00;
-        ppu_data_wr = 1'b0;
-        oam_addr = 8'h00;
-        oam_data = 8'h00;
+        ppu_adr_hi = 8'h00;
+        ppu_adr_lo = 8'h00;
+        ppu_dat_out = 8'h00;
+        ppu_dat_wr = 1'b0;
+        oam_adr = 8'h00;
+        oam_dat = 8'h00;
         oam_wr = 1'b0;
 
         repeat (3) @(posedge pix_clk);
@@ -176,7 +214,7 @@ module nes_sprite_tb;
         oam_write(8'h06, 8'h40);
         oam_write(8'h07, 8'h00);
         wait_for_raster(6, 64);
-        check_eq8({2'b0, dut.w_sprite_index}, 8'h00, "lower OAM index has sprite priority");
+        check_eq8({2'b0, dut.w_sprite_idx}, 8'h00, "lower OAM index has sprite priority");
 
         // Put nine sprites on the same scanline to force an overflow indication.
         for (int idx = 0; idx < 9; idx = idx + 1) begin
