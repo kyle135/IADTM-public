@@ -14,8 +14,10 @@
 //      and the M6800 synchronous peripheral bus (E, /VMA, /VPA); it stays tied off in
 //      its post-reset idle state until the bus sequencer (Gate 9) drives it. Gate 1
 //      adds the architectural state: the D0-D7/A0-A6 register file with banked
-//      USP/SSP, the 32-bit PC, and the SR/CCR. Fetch/decode and the microsequencer
-//      that will drive these registers' write ports are added as later sub-modules.
+//      USP/SSP, the 32-bit PC, and the SR/CCR. Gate 2 adds the instruction register
+//      and decode front end (MOVE/MOVEA/MOVEQ resolved; the rest of the opcode map
+//      grows in with later gates). The microsequencer that will drive the fetch and
+//      register write strobes is added as a later sub-module.
 //
 //  Date:        2026-07-21
 //---------------------------------------------------------------------------------------
@@ -89,6 +91,21 @@ module mot_68000
     logic [ 2:0] w_sr_ipl_mask;                 // Interrupt priority mask I2-I0
     logic        w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c; // CCR flags
     logic [ 7:0] w_sr_ccr;                      // CCR byte
+    // Fetch/decode outputs (Gate 2) -- not yet consumed by any control/datapath
+    // sub-module, so they are sunk below alongside the skeleton's other unused nets.
+    logic [15:0] w_ir_opcode;                   // Latched operation word
+    logic [ 3:0] w_dec_line;                    // Instruction line: opcode[15:12]
+    logic [ 2:0] w_dec_ea_mode;                 // Single-EA mode field
+    logic [ 2:0] w_dec_ea_reg;                  // Single-EA register field
+    logic [ 2:0] w_dec_reg9;                    // Register/opmode field: opcode[11:9]
+    logic [ 2:0] w_dec_opmode;                  // Opmode/dest-mode field: opcode[8:6]
+    logic [ 3:0] w_dec_cond;                    // Condition-code field: opcode[11:8]
+    logic        w_dec_is_move;                 // MOVE
+    logic        w_dec_is_movea;                // MOVEA
+    logic [ 1:0] w_dec_move_size;                // MOVE size
+    logic        w_dec_is_moveq;                // MOVEQ
+    logic [ 7:0] w_dec_moveq_data;               // MOVEQ immediate data
+    logic        w_dec_illegal;                  // Architecturally undefined opcode
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -115,7 +132,10 @@ module mot_68000
                           w_reg_d[4], w_reg_d[5], w_reg_d[6], w_reg_d[7], w_reg_a[0],
                           w_reg_a[1], w_reg_a[2], w_reg_a[3], w_reg_a[4], w_reg_a[5],
                           w_reg_a[6], w_reg_usp, w_reg_ssp, w_reg_a7, w_pc, w_sr, w_sr_t,
-                          w_sr_ipl_mask, w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c, w_sr_ccr};
+                          w_sr_ipl_mask, w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c, w_sr_ccr,
+                          w_ir_opcode, w_dec_line, w_dec_ea_mode, w_dec_ea_reg, w_dec_reg9,
+                          w_dec_opmode, w_dec_cond, w_dec_is_move, w_dec_is_movea,
+                          w_dec_move_size, w_dec_is_moveq, w_dec_moveq_data, w_dec_illegal};
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -210,6 +230,54 @@ module mot_68000
         .o_v                ( w_sr_v                 ), // [O][1]  Overflow flag
         .o_c                ( w_sr_c                 ), // [O][1]  Carry flag
         .o_ccr              ( w_sr_ccr               ));// [O][8]  CCR byte
+
+    mot_68000_instruction_register
+    u_instruction_register                              //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Clocks and resets                            // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_clk              ( i_clk                  ), // [I][1]  System clock
+        .i_rst_n             ( i_rst_n                 ), // [I][1]  Active-low sync reset
+        //----------------------------------------------//-------------------------------
+        // Load port (tied off: no fetch sequencer yet) // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_wr               ( 1'b0                   ), // [I][1]  Load enable
+        .i_data             ( 16'h0000               ), // [I][16] Fetched operation word
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_opcode           ( w_ir_opcode            ));// [O][16] Latched operation word
+
+    mot_68000_decoder
+    u_decoder                                           //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Inputs                                       // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_opcode           ( w_ir_opcode            ), // [I][16] Operation word to decode
+        //----------------------------------------------//-------------------------------
+        // Generic field positions                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_line             ( w_dec_line             ), // [O][4]  Instruction line
+        .o_ea_mode          ( w_dec_ea_mode          ), // [O][3]  Single-EA mode field
+        .o_ea_reg           ( w_dec_ea_reg           ), // [O][3]  Single-EA register field
+        .o_reg9             ( w_dec_reg9             ), // [O][3]  Register/opmode field
+        .o_opmode           ( w_dec_opmode           ), // [O][3]  Opmode/dest-mode field
+        .o_cond             ( w_dec_cond             ), // [O][4]  Condition-code field
+        //----------------------------------------------//-------------------------------
+        // MOVE / MOVEA (lines 1-3)                     // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_move          ( w_dec_is_move          ), // [O][1]  MOVE
+        .o_is_movea         ( w_dec_is_movea         ), // [O][1]  MOVEA
+        .o_move_size        ( w_dec_move_size        ), // [O][2]  MOVE size
+        //----------------------------------------------//-------------------------------
+        // MOVEQ (line 7)                                // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_moveq         ( w_dec_is_moveq         ), // [O][1]  MOVEQ
+        .o_moveq_data       ( w_dec_moveq_data       ), // [O][8]  MOVEQ immediate data
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_illegal          ( w_dec_illegal          ));// [O][1]  Architecturally undefined
 
 endmodule : mot_68000
 `default_nettype wire
