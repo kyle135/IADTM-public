@@ -30,9 +30,9 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Current State
 
-The 68000 path is at the very start of its ladder: the top-level external
-interface exists as a lint-clean skeleton; no datapath sub-modules are
-implemented yet.
+The 68000 path has cleared Gate 1: the top-level external interface is a
+lint-clean skeleton, and the architectural-state registers now exist as
+real, reset-correct storage sub-modules instantiated underneath it.
 
 ### Implemented and build-proven
 
@@ -41,13 +41,29 @@ implemented yet.
   `/AS` / `R/W` / `/UDS` / `/LDS` / `/DTACK` handshake, `FC0-FC2`, `/IPL0-2`,
   `/BERR`, `/HALT`, `/BR` / `/BG` / `/BGACK`, and the M6800 `E` / `/VMA` /
   `/VPA` bus), outputs held in the correct post-reset idle state (all strobes
-  deasserted, data bus and `/HALT` released). Lints clean under `verilator
-  -Wall`.
+  deasserted, data bus and `/HALT` released), with the Gate 1 register file,
+  PC, and status register instantiated underneath (write ports tied off
+  pending the control unit). Lints clean under `verilator -Wall`.
+- `hdl/mot_68000_register_file.sv` — D0-D7 (32-bit) and A0-A6 (32-bit)
+  general registers plus the user/supervisor-banked USP/SSP standing in for
+  A7, on a single shared write port with per-register one-hot enables. A7
+  writes route to USP or SSP by the current `i_s` (SR[S]); dedicated
+  USP/SSP strobes reach the inactive stack pointer directly for MOVE USP
+  and exception-entry stacking. Resets all registers to 0 (USP/SSP's
+  datasheet reset value comes from the vector-0 fetch added in Gate 2/9).
+- `hdl/mot_68000_program_counter.sv` — 32-bit PC with a single load port;
+  increment-on-fetch is added with the Gate 2 fetch front end. Resets to 0
+  pending the vector-1 fetch.
+- `hdl/mot_68000_status_register.sv` — SR (system byte T/S/I2-I0) and CCR
+  (X/N/Z/V/C), with a privileged whole-SR write and an unprivileged
+  CCR-only write; reserved bits always read 0. Resets to `16'h2700`
+  (T=0, S=1, I2-I0=7, CCR=0) per the datasheet.
 
 ### Still missing
 
-- All architectural state, fetch/decode, control microsequencer, ALU, and bus
-  sequencing.
+- Fetch/decode, the control microsequencer, the ALU, effective-address
+  datapath, and bus sequencing that will drive the Gate 1 registers' write
+  ports (currently tied off).
 - The full CISC instruction set (data movement, integer arithmetic including
   MUL/DIV, logic/shift/bit, program control), all 14 addressing modes, and the
   supervisor/user privilege model.
@@ -63,7 +79,7 @@ order they should be tackled.
 | Area | Current State | Next Work | Success Criteria |
 |---|---|---|---|
 | External interface | Top-level skeleton with the full 68000 pin set; outputs tied to post-reset idle. | Keep the port contract stable while sub-modules replace the tie-offs. | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
-| Architectural state | None. | Register file (D0-D7, A0-A7 with banked USP/SSP), 32-bit PC, and the SR/CCR (T, S, I0-I2, XNZVC). | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
+| Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; write ports tied off. | Wire real write strobes in from the control unit as later gates land; load SSP/PC from the vector table on reset once fetch/bus exist. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
 | Fetch/decode | None. | Instruction register plus a decode front end for the variable-length 68000 encoding (opcode word + extension words). | Decoder resolves operation, size, and addressing fields for the implemented opcode map; spot-checked against the programmer's reference. |
 | Addressing modes | None. | The 14 effective-address modes and the EA-calculation datapath. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
 | ISA coverage | None. | Data movement, integer arithmetic (incl. MULU/MULS, DIVU/DIVS), logic/shift/bit, and program control. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
@@ -88,15 +104,36 @@ order they should be tackled.
 - Gate 11: synthesis closure (lint-clean, mapped, timing met).
 - Gate 12: system bring-up (68000-style memory map, real test programs).
 
+Gates 0-12 get a functionally correct 68000 — right results, right exceptions,
+right pins. Gates 13-18 are the "perfect" tier: cycle-exact timing, documented
+silicon-quirk fidelity, and golden-reference/real-software verification, the
+gap between "passes directed tests" and "indistinguishable from real silicon."
+
+- Gate 13: cycle-accurate instruction timing (datasheet bus-cycle counts per
+  instruction/addressing-mode combination).
+- Gate 14: prefetch-queue fidelity (two-word pipeline, branch/jump flush
+  behaviour, self-modifying-code timing).
+- Gate 15: full exception priority and stack-frame fidelity (3-group priority
+  scheme, long-format bus/address-error frames, double-bus-fault halt).
+- Gate 16: documented silicon-quirk reproduction (known MC68000 corner-case
+  behaviour beyond the idealized datasheet model).
+- Gate 17: golden-reference verification (instruction-level test vectors
+  cross-checked against a trusted cycle-exact model, 100% opcode coverage).
+- Gate 18: real-software regression (booting real 68000 ROMs/binaries) and
+  FPGA timing closure / board bring-up at historical or better clock rates.
+
 ### Completed Gates
 
 - Gate 0: external interface and top-level skeleton (`hdl/mot_68000.sv`,
   lint-clean under `verilator -Wall`, outputs in post-reset idle state).
   **Complete.**
+- Gate 1: architectural state (`hdl/mot_68000_register_file.sv`,
+  `hdl/mot_68000_program_counter.sv`, `hdl/mot_68000_status_register.sv`,
+  instantiated from `hdl/mot_68000.sv` with write ports tied off pending the
+  control unit; lint-clean under `verilator -Wall`). **Complete.**
 
 ### Roadmap Ladder
 
-- Gate 1: architectural state.
 - Gate 2: fetch/decode front end.
 - Gate 3: effective-address unit.
 - Gate 4: data-movement instructions.
@@ -108,6 +145,12 @@ order they should be tackled.
 - Gate 10: verification baseline.
 - Gate 11: synthesis closure.
 - Gate 12: system bring-up.
+- Gate 13: cycle-accurate timing.
+- Gate 14: prefetch-queue fidelity.
+- Gate 15: exception priority and stack-frame fidelity.
+- Gate 16: documented silicon-quirk reproduction.
+- Gate 17: golden-reference verification.
+- Gate 18: real-software regression and board bring-up.
 
 ## Gate Definitions
 
@@ -193,6 +236,62 @@ bring-up pattern used elsewhere in the repo. Success criteria: a smoke program
 reaches its pass point with reset-vector, PC-progress, and bus-side-effect
 checks — the entry point for a future board-level ladder.
 
+Define Gate 13 as the cycle-accurate-timing gate: replace "eventually
+finishes and asserts /DTACK-terminated" execution with the exact bus-cycle
+counts the datasheet specifies for every instruction/addressing-mode/size
+combination (e.g. `MOVE.W Dn,Dn` = 4 cycles, `MOVE.L (An)+,Dn` = 12 cycles,
+`DIVU.W` = 76-136 cycles depending on the quotient). Includes correct
+insertion of `/DTACK` wait states and the read-modify-write cycle's internal
+hold time. Success criteria: a per-instruction cycle-count table, checked
+against the datasheet, matches simulation for every implemented opcode across
+every addressing mode it supports.
+
+Define Gate 14 as the prefetch-queue-fidelity gate: model the 68000's
+two-word instruction prefetch pipeline and its visible effects — the
+extra fetch that continues in parallel with execution, the queue flush on
+taken branches/jumps/exceptions, and the classic self-modifying-code hazard
+where a write to the next instruction's memory location does not affect the
+copy already sitting in the queue. Success criteria: directed tests reproduce
+documented prefetch-visible timing and the self-modifying-code hazard on a
+real opcode sequence.
+
+Define Gate 15 as the exception-priority-and-stack-frame-fidelity gate: the
+full three-group exception priority scheme (Group 0 — reset/bus error/address
+error, highest, aborts the current cycle; Group 1 — trace/interrupt/illegal
+instruction/privilege violation; Group 2 — TRAP/TRAPV/CHK/zero-divide), the
+long-format stack frame that bus and address errors push (captured access
+address, function code, read/write direction, and the faulting instruction
+register), and the double-bus-fault path where a bus error during Group-0
+exception processing halts the processor. Success criteria: directed tests
+verify frame contents and priority ordering when multiple exception causes
+are pending simultaneously.
+
+Define Gate 16 as the documented-silicon-quirk gate: reproduce the
+well-known MC68000 corner-case behaviours that distinguish real chips from
+the idealized datasheet model (e.g. flag behaviour on ABCD/SBCD/NBCD
+overflow, `MOVE to CCR` operating as a word-wide bus cycle despite an
+effectively byte-wide result, MOVEM register-order and post-increment
+corner cases, and other deviations already catalogued by mature open-source
+cores such as Musashi and WinUAE). Success criteria: a documented quirk list
+in this README, each entry backed by a directed regression test.
+
+Define Gate 17 as the golden-reference-verification gate: cross-check every
+implemented opcode against a trusted cycle-exact model using instruction-level
+test vectors (initial state, expected result, expected flags, expected cycle
+count), driving toward 100% opcode/addressing-mode coverage rather than
+directed spot checks. Success criteria: the full vector set passes in a
+`make`-driven regression, with a coverage report showing the opcode map fully
+exercised.
+
+Define Gate 18 as the real-software-and-board-bring-up gate: boot real-world
+68000 binaries (e.g. a classic Mac Toolbox ROM, Sega Genesis/Mega Drive boot
+code, or an Atari ST TOS image) as an end-to-end check beyond synthetic
+vectors, then close synthesis timing on the target FPGA at or beyond the
+historical 8/10/12.5/16 MHz speed bins and demonstrate the core driving real
+SRAM/ROM/peripheral hardware on a board. Success criteria: at least one
+real-world ROM reaches a recognizable pass point (boot chime, splash screen,
+or diagnostic pass code) running on hardware, not just in simulation.
+
 ## Verification
 
 No HVL testbench directory is present yet; the verification baseline lands at
@@ -203,3 +302,5 @@ Gate 10.
 | Date | Commit | Area | Summary |
 |------|--------|------|---------|
 | 2026-07-21 | — | Scaffold | Created the top-level external-interface skeleton (`hdl/mot_68000.sv`) and this gate-ladder design plan. |
+| 2026-08-29 | — | Gate 1 | Added the register file, PC, and status-register sub-modules and instantiated them from the top level, closing Gate 1 (architectural state). |
+| 2026-08-29 | — | Roadmap | Extended the gate ladder with Gates 13-18 (cycle-accurate timing, prefetch-queue fidelity, exception/stack-frame fidelity, documented silicon quirks, golden-reference verification, and real-software/board bring-up) marking the path from a functionally correct core to a reference-quality one. |

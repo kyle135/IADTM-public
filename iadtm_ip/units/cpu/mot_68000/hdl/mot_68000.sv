@@ -5,14 +5,17 @@
 //  File:        mot_68000.sv
 //  Module:      mot_68000
 //  Description:
-//      Top-level structural skeleton for the Motorola 68000, a 16/32-bit CISC
-//      microprocessor: 32-bit data and address registers with a 16-bit external data
-//      bus and a 24-bit (16 MB) address space exposed as word-address lines A1-A23 plus
-//      the /UDS and /LDS byte strobes. This baseline defines the external interface: the
-//      asynchronous bus handshake (/AS, R/W, /UDS, /LDS, /DTACK), the FC0-FC2 function
-//      codes, the /IPL0-2 interrupt inputs, the /BR/BG/BGACK arbitration group, the
-//      /BERR + /HALT exception pins, and the M6800 synchronous peripheral bus
-//      (E, /VMA, /VPA). The internal datapath and control are added as sub-modules.
+//      Top-level for the Motorola 68000, a 16/32-bit CISC microprocessor: 32-bit data
+//      and address registers with a 16-bit external data bus and a 24-bit (16 MB)
+//      address space exposed as word-address lines A1-A23 plus the /UDS and /LDS byte
+//      strobes. The external interface defines the asynchronous bus handshake (/AS,
+//      R/W, /UDS, /LDS, /DTACK), the FC0-FC2 function codes, the /IPL0-2 interrupt
+//      inputs, the /BR/BG/BGACK arbitration group, the /BERR + /HALT exception pins,
+//      and the M6800 synchronous peripheral bus (E, /VMA, /VPA); it stays tied off in
+//      its post-reset idle state until the bus sequencer (Gate 9) drives it. Gate 1
+//      adds the architectural state: the D0-D7/A0-A6 register file with banked
+//      USP/SSP, the 32-bit PC, and the SR/CCR. Fetch/decode and the microsequencer
+//      that will drive these registers' write ports are added as later sub-modules.
 //
 //  Date:        2026-07-21
 //---------------------------------------------------------------------------------------
@@ -72,6 +75,20 @@ module mot_68000
     // Local nets
     //-----------------------------------------------------------------------------------
     logic w_unused;                             // Sink for not-yet-consumed inputs (skeleton)
+    // Architectural-state outputs (Gate 1) -- not yet consumed by any control/datapath
+    // sub-module, so they are sunk below alongside the skeleton's other unused nets.
+    logic [31:0] w_reg_d  [0:7];                // D0-D7
+    logic [31:0] w_reg_a  [0:6];                // A0-A6
+    logic [31:0] w_reg_usp;                     // User stack pointer
+    logic [31:0] w_reg_ssp;                     // Supervisor stack pointer
+    logic [31:0] w_reg_a7;                      // Banked A7
+    logic [31:0] w_pc;                          // Program counter
+    logic [15:0] w_sr;                          // Full status register
+    logic        w_sr_t;                        // Trace bit
+    logic        w_sr_s;                        // Supervisor bit
+    logic [ 2:0] w_sr_ipl_mask;                 // Interrupt priority mask I2-I0
+    logic        w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c; // CCR flags
+    logic [ 7:0] w_sr_ccr;                      // CCR byte
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -91,25 +108,108 @@ module mot_68000
     assign o_vma_n    = 1'b1;                   // Valid-memory-address deasserted
     assign t_halt_n   = 1'bz;                   // Open-drain /HALT released (not halting)
 
-    // Sink driven-but-unread inputs to silence UNUSED lint (no functional effect;
-    // removed as the datapath consumes each signal).
-    assign w_unused   = &{1'b0, i_clk, i_rst_n, i_dtack_n, i_ipl_n, i_berr_n, i_br_n,
-                          i_bgack_n, i_vpa_n, t_dat, t_halt_n};
-
-    //-----------------------------------------------------------------------------------
-    // Sequential logic
-    //-----------------------------------------------------------------------------------
-    // TODO: architectural state (D0-D7, A0-A7 with USP/SSP, 32-bit PC, and the SR/CCR)
-    //       implemented as always_ff-based sub-modules, with a synchronous active-low
-    //       reset per CODING_STANDARDS.md sections 6 and 11.
+    // Sink driven-but-unread inputs and not-yet-consumed architectural-state outputs to
+    // silence UNUSED lint (no functional effect; removed as later gates wire them up).
+    assign w_unused   = &{1'b0, i_dtack_n, i_ipl_n, i_berr_n, i_br_n, i_bgack_n, i_vpa_n,
+                          t_dat, t_halt_n, w_reg_d[0], w_reg_d[1], w_reg_d[2], w_reg_d[3],
+                          w_reg_d[4], w_reg_d[5], w_reg_d[6], w_reg_d[7], w_reg_a[0],
+                          w_reg_a[1], w_reg_a[2], w_reg_a[3], w_reg_a[4], w_reg_a[5],
+                          w_reg_a[6], w_reg_usp, w_reg_ssp, w_reg_a7, w_pc, w_sr, w_sr_t,
+                          w_sr_ipl_mask, w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c, w_sr_ccr};
 
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
     // TODO: instantiate the microcoded control unit, the instruction fetch/decode front
-    //       end, the effective-address generator, the 16-bit ALU datapath and register
-    //       file, the exception/interrupt sequencer, and the asynchronous bus interface
-    //       (including the M6800 synchronous-bus path) as they are implemented.
+    //       end, the effective-address generator, the 16-bit ALU datapath, the
+    //       exception/interrupt sequencer, and the asynchronous bus interface (including
+    //       the M6800 synchronous-bus path) as they are implemented. Their write strobes
+    //       will replace the tie-offs below on the register file, PC, and SR.
+    mot_68000_register_file
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .D                  ( 32                     )) // Register width in bits
+    u_register_file                                     //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Clocks and resets                            // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_clk              ( i_clk                  ), // [I][1]  System clock
+        .i_rst_n             ( i_rst_n                 ), // [I][1]  Active-low sync reset
+        //----------------------------------------------//-------------------------------
+        // Mode                                         // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_s                ( w_sr_s                 ), // [I][1]  Supervisor mode (SR[S])
+        //----------------------------------------------//-------------------------------
+        // Write port (tied off: no control unit yet)   // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_wr_d             ( 8'h00                  ), // [I][8]  D0-D7 write-enable
+        .i_wr_a             ( 7'h00                  ), // [I][7]  A0-A6 write-enable
+        .i_wr_a7            ( 1'b0                   ), // [I][1]  Banked A7 write-enable
+        .i_wr_usp           ( 1'b0                   ), // [I][1]  Direct USP write-enable
+        .i_wr_ssp           ( 1'b0                   ), // [I][1]  Direct SSP write-enable
+        .i_wdata            ( 32'h0000_0000          ), // [I][32] Write data
+        //----------------------------------------------//-------------------------------
+        // Read ports                                   // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_d                ( w_reg_d                ), // [O][32] D0-D7
+        .o_a                ( w_reg_a                ), // [O][32] A0-A6
+        .o_usp              ( w_reg_usp              ), // [O][32] User stack pointer
+        .o_ssp              ( w_reg_ssp              ), // [O][32] Supervisor stack pointer
+        .o_a7               ( w_reg_a7               ));// [O][32] Banked A7
+
+    mot_68000_program_counter
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .D                  ( 32                     )) // Program-counter width in bits
+    u_program_counter                                   //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Clocks and resets                            // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_clk              ( i_clk                  ), // [I][1]  System clock
+        .i_rst_n             ( i_rst_n                 ), // [I][1]  Active-low sync reset
+        //----------------------------------------------//-------------------------------
+        // Load port (tied off: no fetch front end yet) // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_wr               ( 1'b0                   ), // [I][1]  Load enable
+        .i_wdata            ( 32'h0000_0000          ), // [I][32] Load value
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_pc               ( w_pc                   ));// [O][32] Current program counter
+
+    mot_68000_status_register
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .D                  ( 16                     )) // Status-register width in bits
+    u_status_register                                   //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Clocks and resets                            // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_clk              ( i_clk                  ), // [I][1]  System clock
+        .i_rst_n             ( i_rst_n                 ), // [I][1]  Active-low sync reset
+        //----------------------------------------------//-------------------------------
+        // Write ports (tied off: no control unit yet)  // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_wr_sr            ( 1'b0                   ), // [I][1]  Load whole SR
+        .i_sr_wdata         ( 16'h0000               ), // [I][16] Whole-SR load value
+        .i_wr_ccr           ( 1'b0                   ), // [I][1]  Load CCR byte only
+        .i_ccr_wdata        ( 8'h00                  ), // [I][8]  CCR-byte load value
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_sr               ( w_sr                   ), // [O][16] Full SR
+        .o_t                ( w_sr_t                 ), // [O][1]  Trace bit
+        .o_s                ( w_sr_s                 ), // [O][1]  Supervisor bit
+        .o_ipl_mask         ( w_sr_ipl_mask          ), // [O][3]  Interrupt priority mask
+        .o_x                ( w_sr_x                 ), // [O][1]  Extend flag
+        .o_n                ( w_sr_n                 ), // [O][1]  Negative flag
+        .o_z                ( w_sr_z                 ), // [O][1]  Zero flag
+        .o_v                ( w_sr_v                 ), // [O][1]  Overflow flag
+        .o_c                ( w_sr_c                 ), // [O][1]  Carry flag
+        .o_ccr              ( w_sr_ccr               ));// [O][8]  CCR byte
 
 endmodule : mot_68000
 `default_nettype wire
