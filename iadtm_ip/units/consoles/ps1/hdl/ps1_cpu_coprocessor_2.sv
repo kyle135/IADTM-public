@@ -1,24 +1,42 @@
+//---------------------------------------------------------------------------------------
+// File Name: ps1_cpu_coprocessor_2.sv
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   PS1 FPGA
+// Description: PS1 Geometry Transformation Engine (GTE / COP2)
+//      Fixed-point vector/matrix math coprocessor used to accelerate 3D
+//      rotation/translation/projection, lighting, and colour calculations
+//      (matrix/vector multiply-add, perspective transform, outer product,
+//      interpolation, depth cueing, Z averaging for the ordering table).
+//      Exposes the same 32-entry data and control register files that
+//      MFC2/MTC2/CFC2/CTC2/LWC2/SWC2 address, plus a command port for COP2
+//      opcodes (the GTE's own fixed-point instruction set, e.g. RTPS,
+//      NCLIP, AVSZ3...). Intended to be instantiated alongside ps1_cpu and
+//      wired to its COP2 port at the ps1 top level (see ps1.sv).
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module ps1_cpu_coprocessor_2
+(   //----------------------------------//-----------------------------------------------
+    // Global signals                   // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire         i_clk,          // CPU clock
+    input  wire         i_rst_n,        // Active-low reset
+    //----------------------------------//-----------------------------------------------
+    // COP2 register interface (from ps1_cpu)         //-----------------------------------
+    //----------------------------------//-----------------------------------------------
+    input  wire  [ 4:0] i_reg_adr,      // Register index (0-31)
+    input  wire         i_cn,           // 0 = data register file, 1 = control register file
+    input  wire         i_wr,           // Register write strobe (MTC2/CTC2/LWC2 write)
+    input  wire         i_rd,           // Register read strobe (MFC2/CFC2/SWC2 read)
+    input  wire  [31:0] i_wdat,         // Write data
+    output logic [31:0] o_rdat,         // Read data
+    //----------------------------------//-----------------------------------------------
+    // COP2 command interface           // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire  [24:0] i_cmd,          // GTE command opcode field (COP2 imm25)
+    input  wire         i_cmd_valid,    // Command issue strobe
+    output wire          o_busy         // GTE executing a command
+);
 
-
-
-
-// The Geometry Transformation Engine (GTE) is a co-processor attached to the main processor, specifically designed to do fast maths operations.Since it is the second co-processor of the PS1 it is also called Cop2.
-
-// It is ideal for the mathematics required to do calculations in 3D space, as it is much faster than the main cpu for these sort of calculations.
-// Some of the main uses for the GTE are:
-// - 3D Rotation/Translation/Projection calculations
-// - Fogging calculations
-// - Lighting calculations
-// - Colour calculations
-
-The ‘CP2’, or Geometry Transformation Engine (GTE), is a specialised math processor that accelerates vector and matrix calculations.
-
-While only operating fixed-point types, it still provides useful operations for 3D graphics, such as:
-
-Matrix or vector multiplication, addition, and vector square.
-Perspective transformation (used for 3D projections).
-Outer product of two or three vectors (the latter is used for clipping).
-Many interpolation functions that use different parameters.
-Depth cueing and colour value derived from a light source (used for lighting and colour operations).
-Z/depth averaging. I suspect this is used for the ‘ordering table’ (I explain more details in the ‘Graphics’ section).
-You don’t need to memorise all of this to follow the rest of the article! Just keep in mind that the GTE takes care of the initial stages of the graphics pipeline, including 3D projection, lighting, and clipping. This will help to generate the required data to send to the GPU for rendering.
+endmodule : ps1_cpu_coprocessor_2
+`default_nettype wire

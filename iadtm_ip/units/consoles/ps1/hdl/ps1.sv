@@ -4,10 +4,8 @@
 // Engineer:  Kyle Gilsdorf
 // Project:   PS1 FPGA
 // Description: PS1 Top-Level Wrapper
-// Description: This module represents the top-level hardware description of the 
+// This module represents the top-level hardware description of the
 // PlayStation 1 (PS1) console.
-//
-//
 //
 // ┌──────────┬─────────────────────────────────────────────────────────────┐
 // │ CPU      │ MIPS R3000A-compatible (LSI CoreWare CW33300) @ 33.8688 MHz │
@@ -15,41 +13,457 @@
 // │ SPU      │ 24-channel ADPCM, 512 KB sound RAM                          │
 // │ Main RAM │ 2 MB                                                        │
 // │ BIOS     │ 512 KB mask ROM                                             │
-// │ CD-ROM   │ Sony custom controller, ~2x (300 KB/s)                      │
+// │ CD-ROM   │ SD card disc image (SPI), in place of the Sony mechanism    │
 // │ I/O      │ 2x controller/memory-card ports, serial I/O                 │
 // └──────────┴─────────────────────────────────────────────────────────────┘
 //
+// NOTE: ps1_cdrom does not drive a physical CD-ROM mechanism - it streams a
+// raw BIN/ISO disc image from an SD card over SPI, behind the same
+// register/DMA/IRQ/CD-audio interfaces the real controller exposes. See
+// ps1_cdrom.sv for details.
 //
+// System bus: ps1_cpu is the sole bus master. Address decode below routes
+// each access to exactly one slave; slaves drive o_rdat/o_ack only while
+// selected (top level muxes/ORs them onto the CPU's read/ack inputs). This
+// mirrors the nes/nes_cpu_map split, just flattened into the top level
+// since no dedicated ps1_bus/ps1_cpu_map unit exists yet.
+//
+//   0x0000_0000 - 0x001F_FFFF : ps1_ram   (2 MB main RAM)
+//   0x1F80_1040 - 0x1F80_105F : ps1_io    (JOY_*/SIO1 registers)
+//   0x1F80_1800 - 0x1F80_1803 : ps1_cdrom (index/command/parameter/response/data)
+//   0x1F80_1810, 0x1F80_1814  : ps1_gpu   (GP0, GP1)
+//   0x1F80_1C00 - 0x1F80_1FFF : ps1_spu   (voice/ADSR/reverb registers)
+//   0x1FC0_0000 - 0x1FC7_FFFF : ps1_bios  (512 KB BIOS ROM)
+//
+// (Scratchpad at 0x1F80_0000 and the instruction cache are private to
+// ps1_cpu and never reach this bus. DMA/timers/interrupt-controller
+// register blocks are not modeled yet; IRQ sources are simply OR'd
+// together below.)
+//
+// NOTE: real hardware derives the CPU (33.8688 MHz), GPU dot clock, and
+// SPU sample clock (44.1 kHz) from a shared master clock through separate
+// dividers/PLLs. This sketch runs every block from i_clk directly; real
+// clock-domain crossings are deferred to board integration.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1
-(   //-------------------------
-    //
-    //-----------------------------------
-    input  wire     i_clk,
-    input  wire     i_rst_n,
-
-
-
+(   //----------------------------------//-----------------------------------------------
+    // Global signals                   // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire        i_clk,           // Board clock
+    input  wire        i_rst_n,         // Active-low reset
+    //----------------------------------//-----------------------------------------------
+    // Video (from GPU)                 // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire        o_vga_hsync,     // VGA horizontal sync (active high)
+    output wire        o_vga_vsync,     // VGA vertical sync (active high)
+    output wire [ 7:0] o_vga_r,         // VGA red signal (8-bit)
+    output wire [ 7:0] o_vga_g,         // VGA green signal (8-bit)
+    output wire [ 7:0] o_vga_b,         // VGA blue signal (8-bit)
+    //----------------------------------//-----------------------------------------------
+    // Audio (from SPU)                 // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire [15:0] o_aud_l,         // Left channel PCM sample (signed)
+    output wire [15:0] o_aud_r,         // Right channel PCM sample (signed)
+    output wire        o_aud_valid,     // Sample-rate strobe (~44.1 kHz)
+    //----------------------------------//-----------------------------------------------
+    // Controller / memory card port 1  // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire        o_ctl1_cmd,      // Serial command data to peripheral
+    input  wire        i_ctl1_dat,      // Serial data from peripheral
+    output wire        o_ctl1_att_n,    // Attention/select (active low)
+    output wire        o_ctl1_clk,      // Serial shift clock
+    input  wire        i_ctl1_ack_n,    // Acknowledge from peripheral (active low)
+    //----------------------------------//-----------------------------------------------
+    // Controller / memory card port 2  // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire        o_ctl2_cmd,      // Serial command data to peripheral
+    input  wire        i_ctl2_dat,      // Serial data from peripheral
+    output wire        o_ctl2_att_n,    // Attention/select (active low)
+    output wire        o_ctl2_clk,      // Serial shift clock
+    input  wire        i_ctl2_ack_n,    // Acknowledge from peripheral (active low)
+    //----------------------------------//-----------------------------------------------
+    // SIO1 (auxiliary serial port)     // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire        o_sio1_tx,       // Serial transmit
+    input  wire        i_sio1_rx,       // Serial receive
+    //----------------------------------//-----------------------------------------------
+    // SD card (disc image source)      // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire        o_sd_sclk,       // SPI clock
+    output wire        o_sd_mosi,       // SPI data out to card
+    input  wire        i_sd_miso,       // SPI data in from card
+    output wire        o_sd_cs_n,       // SPI chip select (active low)
+    input  wire        i_sd_cd_n        // Card-detect switch (active low, card present)
 );
 
-
-
-//    A2  ●────────●─┤ ■ ■ ├─●────────●  A3
-//    D3  ●────────●─┤ ■ ■ ├─●─────  C4
-//    C3  ●────────●─┤ ■ ■ ├─●────────●  D4
-//                   └─────┘
-// // ─ │┌ ┐└ ┘├ ┤ ┬ ┴ ┼
-
-
+    //-----------------------------------------------------------------------------------
+    // Internal signals
+    //-----------------------------------------------------------------------------------
+    // Reset synchronizer                //-----------------------------------------------
+    reg  [1:0]  r_rst_n_sync = 2'b00;    // Reset synchronizer shift register (active low)
+    wire        w_rst_n;                 // Synchronized system reset (active low)
+    // CPU system bus (master)           //-----------------------------------------------
+    wire [31:0] w_cpu_adr;               // CPU physical address
+    wire [31:0] w_cpu_wdat;              // CPU write data
+    wire [31:0] w_cpu_rdat;              // CPU read data (muxed from selected slave)
+    wire [ 3:0] w_cpu_byte_en;           // CPU byte-lane enables
+    wire        w_cpu_we;                // CPU write enable
+    wire        w_cpu_re;                // CPU read enable
+    wire        w_cpu_ack;               // CPU access-complete strobe (OR'd from slaves)
+    wire        w_cpu_irq;               // CPU aggregate interrupt request
+    // COP2 (GTE) interface              //-----------------------------------------------
+    wire [ 4:0] w_cop2_reg_adr;          // GTE register index
+    wire        w_cop2_cn;               // GTE data/control register file select
+    wire        w_cop2_wr;               // GTE register write strobe
+    wire        w_cop2_rd;               // GTE register read strobe
+    wire [31:0] w_cop2_wdat;             // GTE register write data
+    wire [31:0] w_cop2_rdat;             // GTE register read data
+    wire [24:0] w_cop2_cmd;              // GTE command opcode field
+    wire        w_cop2_cmd_valid;        // GTE command issue strobe
+    wire        w_cop2_busy;             // GTE busy flag
+    // Address decode (slave selects)    //-----------------------------------------------
+    wire        w_ram_sel;               // ps1_ram selected
+    wire        w_bios_sel;              // ps1_bios selected
+    wire        w_gpu_sel;               // ps1_gpu selected
+    wire        w_gpu_gp1;               // 0 = GP0 access, 1 = GP1 access
+    wire        w_spu_sel;               // ps1_spu selected
+    wire        w_io_sel;                // ps1_io selected
+    wire        w_cdrom_sel;             // ps1_cdrom selected
+    // Slave read data / ack             //-----------------------------------------------
+    wire [31:0] w_ram_rdat;              // ps1_ram read data
+    wire        w_ram_ack;               // ps1_ram access-complete strobe
+    wire [31:0] w_bios_rdat;             // ps1_bios read data
+    wire        w_bios_ack;              // ps1_bios access-complete strobe
+    wire [31:0] w_gpu_rdat;              // ps1_gpu read data
+    wire        w_gpu_ack;               // ps1_gpu access-complete strobe
+    wire        w_gpu_irq;               // ps1_gpu interrupt request
+    wire [15:0] w_spu_rdat;              // ps1_spu read data
+    wire        w_spu_ack;               // ps1_spu access-complete strobe
+    wire        w_spu_irq;               // ps1_spu interrupt request
+    wire [31:0] w_io_rdat;               // ps1_io read data
+    wire        w_io_ack;                // ps1_io access-complete strobe
+    wire        w_io_irq_pad;            // ps1_io controller/memory-card interrupt
+    wire        w_io_irq_sio1;           // ps1_io SIO1 interrupt
+    wire [ 7:0] w_cdrom_rdat;            // ps1_cdrom read data
+    wire        w_cdrom_ack;             // ps1_cdrom access-complete strobe
+    wire        w_cdrom_irq;             // ps1_cdrom interrupt request
+    wire [15:0] w_cdda_l;                // CD-DA left channel sample (cdrom -> spu)
+    wire [15:0] w_cdda_r;                // CD-DA right channel sample (cdrom -> spu)
+    wire        w_cdda_valid;            // CD-DA sample-rate strobe (cdrom -> spu)
 
     //-----------------------------------------------------------------------------------
-    // Module Instances
+    // Address decode constants
     //-----------------------------------------------------------------------------------
-    // CPU: The PS1 is powered by a MIPS R3000A-compatible 32-bit RISC CPU, running at 
-    // 33.8688 MHz. This CPU was manufactured by LSI Logic Corp. and included a 5 KB L1 cache 
-    // 
-.
+    localparam ADR_RAM_TOP   = 32'h001F_FFFF;
+    localparam ADR_IO_BASE   = 32'h1F80_1040;
+    localparam ADR_IO_TOP    = 32'h1F80_105F;
+    localparam ADR_CDROM_BASE= 32'h1F80_1800;
+    localparam ADR_CDROM_TOP = 32'h1F80_1803;
+    localparam ADR_GPU_GP0   = 32'h1F80_1810;
+    localparam ADR_GPU_GP1   = 32'h1F80_1814;
+    localparam ADR_SPU_BASE  = 32'h1F80_1C00;
+    localparam ADR_SPU_TOP   = 32'h1F80_1FFF;
+    localparam ADR_BIOS_BASE = 32'h1FC0_0000;
+    localparam ADR_BIOS_TOP  = 32'h1FC7_FFFF;
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
+    assign w_ram_sel   = (w_cpu_adr <= ADR_RAM_TOP);
+    assign w_io_sel    = (w_cpu_adr >= ADR_IO_BASE)  && (w_cpu_adr <= ADR_IO_TOP);
+    assign w_cdrom_sel = (w_cpu_adr >= ADR_CDROM_BASE) && (w_cpu_adr <= ADR_CDROM_TOP);
+    assign w_gpu_gp1   = (w_cpu_adr == ADR_GPU_GP1);
+    assign w_gpu_sel   = (w_cpu_adr == ADR_GPU_GP0) || w_gpu_gp1;
+    assign w_spu_sel   = (w_cpu_adr >= ADR_SPU_BASE) && (w_cpu_adr <= ADR_SPU_TOP);
+    assign w_bios_sel  = (w_cpu_adr >= ADR_BIOS_BASE) && (w_cpu_adr <= ADR_BIOS_TOP);
+
+    assign w_cpu_rdat  = w_ram_sel   ? w_ram_rdat  :
+                         w_bios_sel  ? w_bios_rdat :
+                         w_gpu_sel   ? w_gpu_rdat  :
+                         w_spu_sel   ? {16'h0000, w_spu_rdat} :
+                         w_cdrom_sel ? {24'h00_0000, w_cdrom_rdat} :
+                         w_io_sel    ? w_io_rdat   : 32'hFFFF_FFFF;
+
+    assign w_cpu_ack   = w_ram_sel   ? w_ram_ack  :
+                         w_bios_sel  ? w_bios_ack :
+                         w_gpu_sel   ? w_gpu_ack  :
+                         w_spu_sel   ? w_spu_ack  :
+                         w_cdrom_sel ? w_cdrom_ack :
+                         w_io_sel    ? w_io_ack   : 1'b0;
+
+    assign w_cpu_irq   = w_gpu_irq | w_spu_irq | w_io_irq_pad | w_io_irq_sio1 | w_cdrom_irq;
+    assign w_rst_n     = r_rst_n_sync[1];
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk) begin
+        if (!i_rst_n) begin
+            r_rst_n_sync <= 2'b00;
+        end else begin
+            r_rst_n_sync <= {r_rst_n_sync[0], 1'b1};
+        end
+    end
+
+    //-----------------------------------------------------------------------------------
+    // Module instantiations
+    //-----------------------------------------------------------------------------------
+    // CPU: The PS1 is powered by a MIPS R3000A-compatible 32-bit RISC CPU, running at
+    // 33.8688 MHz. This CPU was manufactured by LSI Logic Corp. and included a 5 KB L1
+    // cache (4 KB instruction cache + 1 KB scratchpad), both private to ps1_cpu.
+    ps1_cpu u_ps1_cpu
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] CPU clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] CPU reset (active low)
+        //-----------------------------------------//------------------------------------
+        // System bus (master)                     // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_bus_adr          ( w_cpu_adr         ), // [32] Physical address
+        .o_bus_wdat         ( w_cpu_wdat        ), // [32] Write data
+        .i_bus_rdat         ( w_cpu_rdat        ), // [32] Read data
+        .o_bus_byte_en      ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
+        .o_bus_we           ( w_cpu_we          ), // [ 1] Write enable
+        .o_bus_re           ( w_cpu_re          ), // [ 1] Read enable
+        .i_bus_ack          ( w_cpu_ack         ), // [ 1] Access-complete strobe
+        //-----------------------------------------//------------------------------------
+        // Interrupts                              // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_irq              ( w_cpu_irq         ), // [ 1] Aggregate interrupt request
+        //-----------------------------------------//------------------------------------
+        // COP2 (GTE) interface                    // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_cop2_reg_adr     ( w_cop2_reg_adr    ), // [ 5] GTE register index
+        .o_cop2_cn          ( w_cop2_cn         ), // [ 1] GTE data/control register select
+        .o_cop2_wr          ( w_cop2_wr         ), // [ 1] GTE register write strobe
+        .o_cop2_rd          ( w_cop2_rd         ), // [ 1] GTE register read strobe
+        .o_cop2_wdat        ( w_cop2_wdat       ), // [32] GTE register write data
+        .i_cop2_rdat        ( w_cop2_rdat       ), // [32] GTE register read data
+        .o_cop2_cmd         ( w_cop2_cmd        ), // [25] GTE command opcode field
+        .o_cop2_cmd_valid   ( w_cop2_cmd_valid  ), // [ 1] GTE command issue strobe
+        .i_cop2_busy        ( w_cop2_busy       ));// [ 1] GTE busy flag
+
+    // COP2: Geometry Transformation Engine (GTE), accelerates the 3D pipeline's
+    // matrix/vector math (rotation, projection, lighting, clipping).
+    ps1_cpu_coprocessor_2 u_ps1_gte
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] CPU clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] CPU reset (active low)
+        //-----------------------------------------//------------------------------------
+        // COP2 register interface                 // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_reg_adr          ( w_cop2_reg_adr    ), // [ 5] Register index
+        .i_cn               ( w_cop2_cn         ), // [ 1] Data/control register select
+        .i_wr               ( w_cop2_wr         ), // [ 1] Register write strobe
+        .i_rd               ( w_cop2_rd         ), // [ 1] Register read strobe
+        .i_wdat             ( w_cop2_wdat       ), // [32] Write data
+        .o_rdat             ( w_cop2_rdat       ), // [32] Read data
+        //-----------------------------------------//------------------------------------
+        // COP2 command interface                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_cmd              ( w_cop2_cmd        ), // [25] GTE command opcode field
+        .i_cmd_valid        ( w_cop2_cmd_valid  ), // [ 1] Command issue strobe
+        .o_busy             ( w_cop2_busy       ));// [ 1] GTE executing a command
+
+    // Main RAM: 2 MB, mapped at 0x00000000.
+    ps1_ram u_ps1_ram
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System bus clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave)                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_ram_sel         ), // [ 1] Chip select
+        .i_adr              ( w_cpu_adr[20:0]   ), // [21] Byte address within RAM
+        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
+        .i_byte_en          ( w_cpu_byte_en     ), // [ 4] Byte-lane enables
+        .i_we               ( w_cpu_we          ), // [ 1] Write enable
+        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .o_rdat             ( w_ram_rdat        ), // [32] Read data
+        .o_ack              ( w_ram_ack         ));// [ 1] Access-complete strobe
+
+    // BIOS: 512 KB mask ROM, mapped at 0x1FC00000.
+    ps1_bios u_ps1_bios
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System bus clock
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave, read-only)       // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_bios_sel        ), // [ 1] Chip select
+        .i_adr              ( w_cpu_adr[18:0]   ), // [19] Byte address within ROM
+        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .o_rdat             ( w_bios_rdat       ), // [32] Read data
+        .o_ack              ( w_bios_ack        ));// [ 1] Access-complete strobe
+
+    // GPU: 2D/3D rasterizer, 1 MB VRAM, GP0/GP1 register interface.
+    ps1_gpu u_ps1_gpu
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System bus clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave)                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_gpu_sel         ), // [ 1] Chip select
+        .i_gp1              ( w_gpu_gp1         ), // [ 1] GP0 (data) vs GP1 (control) access
+        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
+        .i_we               ( w_cpu_we          ), // [ 1] Write enable
+        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .o_rdat             ( w_gpu_rdat        ), // [32] Read data
+        .o_ack              ( w_gpu_ack         ), // [ 1] Access-complete strobe
+        //-----------------------------------------//------------------------------------
+        // DMA2 (GPU) FIFO feed                    // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_dma_wr           ( 1'b0              ), // [ 1] TODO: DMA controller not yet implemented
+        .i_dma_wdat         ( 32'h0000_0000     ), // [32] TODO: DMA controller not yet implemented
+        .o_dma_req          (                   ), // [ 1] Unused until a DMA controller exists
+        //-----------------------------------------//------------------------------------
+        // Video timing / pixel output              // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_vga_hsync        ( o_vga_hsync       ), // [ 1] VGA horizontal sync
+        .o_vga_vsync        ( o_vga_vsync       ), // [ 1] VGA vertical sync
+        .o_vga_r            ( o_vga_r           ), // [ 8] VGA red signal
+        .o_vga_g            ( o_vga_g           ), // [ 8] VGA green signal
+        .o_vga_b            ( o_vga_b           ), // [ 8] VGA blue signal
+        //-----------------------------------------//------------------------------------
+        // Interrupt                               // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_irq              ( w_gpu_irq         ));// [ 1] GPU interrupt request (IRQ1)
+
+    // SPU: 24-channel ADPCM, 512 KB dedicated sound RAM.
+    ps1_spu u_ps1_spu
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System bus clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave)                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_spu_sel         ), // [ 1] Chip select
+        .i_adr              ( w_cpu_adr[9:0]    ), // [10] Byte offset from 0x1F801C00
+        .i_wdat             ( w_cpu_wdat[15:0]  ), // [16] Write data
+        .i_we               ( w_cpu_we          ), // [ 1] Write enable
+        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .o_rdat             ( w_spu_rdat        ), // [16] Read data
+        .o_ack              ( w_spu_ack         ), // [ 1] Access-complete strobe
+        //-----------------------------------------//------------------------------------
+        // DMA4 (SPU) transfer FIFO                // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_dma_wr           ( 1'b0              ), // [ 1] TODO: DMA controller not yet implemented
+        .i_dma_wdat         ( 16'h0000          ), // [16] TODO: DMA controller not yet implemented
+        .o_dma_req          (                   ), // [ 1] Unused until a DMA controller exists
+        //-----------------------------------------//------------------------------------
+        // CD digital audio (from ps1_cdrom)       // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_cdda_l           ( w_cdda_l          ), // [16] Left channel CD-DA sample
+        .i_cdda_r           ( w_cdda_r          ), // [16] Right channel CD-DA sample
+        .i_cdda_valid       ( w_cdda_valid      ), // [ 1] CD-DA sample-rate strobe
+        //-----------------------------------------//------------------------------------
+        // Audio output                            // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_aud_l            ( o_aud_l           ), // [16] Left channel PCM sample
+        .o_aud_r            ( o_aud_r           ), // [16] Right channel PCM sample
+        .o_aud_valid        ( o_aud_valid       ), // [ 1] Sample-rate strobe
+        //-----------------------------------------//------------------------------------
+        // Interrupt                               // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_irq              ( w_spu_irq         ));// [ 1] SPU interrupt request (IRQ9)
+
+    // CD-ROM: disc image streamed from an SD card over SPI in place of a physical drive.
+    ps1_cdrom u_ps1_cdrom
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System bus clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave)                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_cdrom_sel       ), // [ 1] Chip select
+        .i_adr              ( w_cpu_adr[1:0]    ), // [ 2] Byte offset from 0x1F801800
+        .i_wdat             ( w_cpu_wdat[7:0]   ), // [ 8] Write data
+        .i_we               ( w_cpu_we          ), // [ 1] Write enable
+        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .o_rdat             ( w_cdrom_rdat      ), // [ 8] Read data
+        .o_ack              ( w_cdrom_ack       ), // [ 1] Access-complete strobe
+        //-----------------------------------------//------------------------------------
+        // DMA3 (CDROM) sector readout             // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_dma_rd           ( 1'b0              ), // [ 1] TODO: DMA controller not yet implemented
+        .o_dma_rdat         (                   ), // [32] Unused until a DMA controller exists
+        .o_dma_req          (                   ), // [ 1] Unused until a DMA controller exists
+        //-----------------------------------------//------------------------------------
+        // CD digital audio (to SPU mixer)         // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_cdda_l           ( w_cdda_l          ), // [16] Left channel CD-DA sample
+        .o_cdda_r           ( w_cdda_r          ), // [16] Right channel CD-DA sample
+        .o_cdda_valid       ( w_cdda_valid      ), // [ 1] Sample-rate strobe
+        //-----------------------------------------//------------------------------------
+        // SD card (SPI mode)                      // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_sd_sclk          ( o_sd_sclk         ), // [ 1] SPI clock
+        .o_sd_mosi          ( o_sd_mosi         ), // [ 1] SPI data out to card
+        .i_sd_miso          ( i_sd_miso         ), // [ 1] SPI data in from card
+        .o_sd_cs_n          ( o_sd_cs_n         ), // [ 1] SPI chip select (active low)
+        .i_sd_cd_n          ( i_sd_cd_n         ), // [ 1] Card-detect switch (active low)
+        //-----------------------------------------//------------------------------------
+        // Interrupt                               // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_irq              ( w_cdrom_irq       ));// [ 1] CD-ROM interrupt request (IRQ2)
+
+    // I/O: 2x controller/memory-card ports, SIO1 auxiliary serial port.
+    ps1_io u_ps1_io
+    (   //-----------------------------------------//------------------------------------
+        // Global signals                          // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [ 1] System bus clock
+        .i_rst_n            ( w_rst_n           ), // [ 1] Active-low reset
+        //-----------------------------------------//------------------------------------
+        // CPU system bus (slave)                  // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .i_sel              ( w_io_sel          ), // [ 1] Chip select
+        .i_adr              ( w_cpu_adr[4:0]    ), // [ 5] Byte offset from 0x1F801040
+        .i_wdat             ( w_cpu_wdat        ), // [32] Write data
+        .i_we               ( w_cpu_we          ), // [ 1] Write enable
+        .i_re               ( w_cpu_re          ), // [ 1] Read enable
+        .o_rdat             ( w_io_rdat         ), // [32] Read data
+        .o_ack              ( w_io_ack          ), // [ 1] Access-complete strobe
+        //-----------------------------------------//------------------------------------
+        // Controller / memory card port 1         // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_ctl1_cmd         ( o_ctl1_cmd        ), // [ 1] Serial command data to peripheral
+        .i_ctl1_dat         ( i_ctl1_dat        ), // [ 1] Serial data from peripheral
+        .o_ctl1_att_n       ( o_ctl1_att_n      ), // [ 1] Attention/select (active low)
+        .o_ctl1_clk         ( o_ctl1_clk        ), // [ 1] Serial shift clock
+        .i_ctl1_ack_n       ( i_ctl1_ack_n      ), // [ 1] Acknowledge (active low)
+        //-----------------------------------------//------------------------------------
+        // Controller / memory card port 2         // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_ctl2_cmd         ( o_ctl2_cmd        ), // [ 1] Serial command data to peripheral
+        .i_ctl2_dat         ( i_ctl2_dat        ), // [ 1] Serial data from peripheral
+        .o_ctl2_att_n       ( o_ctl2_att_n      ), // [ 1] Attention/select (active low)
+        .o_ctl2_clk         ( o_ctl2_clk        ), // [ 1] Serial shift clock
+        .i_ctl2_ack_n       ( i_ctl2_ack_n      ), // [ 1] Acknowledge (active low)
+        //-----------------------------------------//------------------------------------
+        // SIO1 (auxiliary serial port)            // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_sio1_tx          ( o_sio1_tx         ), // [ 1] Serial transmit
+        .i_sio1_rx          ( i_sio1_rx         ), // [ 1] Serial receive
+        //-----------------------------------------//------------------------------------
+        // Interrupts                              // Size & Descriptions
+        //-----------------------------------------//------------------------------------
+        .o_irq_pad          ( w_io_irq_pad      ), // [ 1] Controller/memory-card interrupt (IRQ7)
+        .o_irq_sio1         ( w_io_irq_sio1     ));// [ 1] SIO1 interrupt (IRQ8)
 
 endmodule : ps1
 `default_nettype wire

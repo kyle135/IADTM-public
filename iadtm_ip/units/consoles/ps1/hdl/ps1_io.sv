@@ -1,10 +1,58 @@
-
-
-
+//---------------------------------------------------------------------------------------
+// File Name: ps1_io.sv
+// Company:   IADTM (Its All Digital To Me)
+// Engineer:  Kyle Gilsdorf
+// Project:   PS1 FPGA
+// Description: PS1 Controller / Memory Card / Serial I/O
+//      Two SIO0 ports, each shared electrically between a controller and a
+//      memory card (the attached peripheral is selected by command byte,
+//      not by separate select lines). Registers live at 0x1F801040-
+//      0x1F80105F (JOY_*) plus a secondary serial port, SIO1, for link-cable
+//      style communication.
+//---------------------------------------------------------------------------------------
 `default_nettype none
 module ps1_io
-(
-
+(   //----------------------------------//-----------------------------------------------
+    // Global signals                   // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire         i_clk,          // System bus clock
+    input  wire         i_rst_n,        // Active-low reset
+    //----------------------------------//-----------------------------------------------
+    // CPU system bus (slave)           // Descriptions
+    //----------------------------------//-----------------------------------------------
+    input  wire         i_sel,          // Chip select (address decoded to this device)
+    input  wire  [ 4:0] i_adr,          // Byte offset from 0x1F801040
+    input  wire  [31:0] i_wdat,         // Write data
+    input  wire         i_we,           // Write enable
+    input  wire         i_re,           // Read enable
+    output logic [31:0] o_rdat,         // Read data
+    output logic        o_ack,          // Access-complete strobe
+    //----------------------------------//-----------------------------------------------
+    // Controller / memory card port 1  // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire         o_ctl1_cmd,     // Serial command data to peripheral
+    input  wire         i_ctl1_dat,     // Serial data from peripheral
+    output wire         o_ctl1_att_n,   // Attention/select (active low)
+    output wire         o_ctl1_clk,     // Serial shift clock
+    input  wire         i_ctl1_ack_n,   // Acknowledge from peripheral (active low)
+    //----------------------------------//-----------------------------------------------
+    // Controller / memory card port 2  // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire         o_ctl2_cmd,     // Serial command data to peripheral
+    input  wire         i_ctl2_dat,     // Serial data from peripheral
+    output wire         o_ctl2_att_n,   // Attention/select (active low)
+    output wire         o_ctl2_clk,     // Serial shift clock
+    input  wire         i_ctl2_ack_n,   // Acknowledge from peripheral (active low)
+    //----------------------------------//-----------------------------------------------
+    // SIO1 (auxiliary serial port)     // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire         o_sio1_tx,      // Serial transmit
+    input  wire         i_sio1_rx,      // Serial receive
+    //----------------------------------//-----------------------------------------------
+    // Interrupts                       // Descriptions
+    //----------------------------------//-----------------------------------------------
+    output wire         o_irq_pad,      // Controller/memory-card interrupt (IRQ7)
+    output wire         o_irq_sio1      // SIO1 interrupt (IRQ8)
 );
 
 endmodule : ps1_io

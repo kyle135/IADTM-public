@@ -1,14 +1,18 @@
-# PlayStation (PS1) — Placeholder
+# PlayStation (PS1)
 
-**Status:** not started. This is a placeholder directory reserving the unit's
-location and naming so board targets can be scaffolded against it later.
+**Status:** interface sketch. Every sub-module (`ps1_cpu`, `ps1_cpu_coprocessor_2`
+/ GTE, `ps1_gpu`, `ps1_spu`, `ps1_ram`, `ps1_bios`, `ps1_io`, `ps1_cdrom`) has a
+real, lint-clean top-level port list and is wired together on a shared system
+bus in `ps1.sv`. No internal datapath/control logic exists yet — see
+[Emulation Gates](#emulation-gates) below for the staged path from here to a
+working console.
 
 ## Planned layout
 
 Follows the same shape as the other consoles in this category (see
 [`../CATEGORY.md`](../CATEGORY.md)):
 
-- `hdl/` — board-independent core RTL; top-level module will be `ps1`
+- `hdl/` — board-independent core RTL; top-level module is `ps1`
   (`hdl/ps1.sv`)
 - `hvl/` — testbenches
 - `sw/` — ROM/BIOS tooling, test images
@@ -23,12 +27,215 @@ Follows the same shape as the other consoles in this category (see
 | SPU | 24-channel ADPCM, 512 KB sound RAM |
 | Main RAM | 2 MB |
 | BIOS | 512 KB mask ROM |
-| CD-ROM | Sony custom controller, ~2x (300 KB/s) |
+| CD-ROM | SD card disc image (SPI), in place of the Sony mechanism |
 | I/O | 2x controller/memory-card ports, serial I/O |
 
-No RTL exists yet. When work starts, follow the `nes`/`sms`/`tg16` pattern:
-shared core here, board-specific top wrappers and synthesis projects under
+Interface-level RTL exists for every sub-module under `hdl/`; behavior
+(datapath, control FSMs, cache/pipeline logic) has not been implemented yet.
+Follow the `nes`/`sms`/`tg16` pattern for board integration: shared core
+here, board-specific top wrappers and synthesis projects under
 `iadtm_fpga/xilinx/<board>/ps1/`.
 
 This has everything
 https://psx.arthus.net/sdk/Psy-Q/DOCS/
+
+## Emulation Gates
+
+Perfection isn't reached in one jump. These are the sequential, checkable
+gates from "the RTL compiles" to "plays commercial discs indistinguishably
+from real hardware." Each gate lists its goal, exit criteria, and the
+modules it exercises — don't skip ahead, since a gate that appears to pass
+by luck (a game boots but audio is silently wrong, say) will resurface as a
+regression at a later gate anyway.
+
+### Gate 0 — Structural sketch (done)
+
+Goal: every module in the system has a real port list, and the top level
+wires them into one coherent, lint-clean design.
+
+- [x] `ps1_cpu`, `ps1_cpu_coprocessor_2`, `ps1_gpu`, `ps1_spu`, `ps1_ram`,
+      `ps1_bios`, `ps1_io`, `ps1_cdrom` each compile as standalone modules.
+- [x] `ps1.sv` decodes the real PS1 address map and instantiates every
+      sub-module.
+- [x] `verilator --lint-only` reports zero errors (UNUSED/UNDRIVEN warnings
+      are expected — module bodies are still empty).
+
+Modules: all.
+
+### Gate 1 — CPU instruction correctness (no bus, no cache)
+
+Goal: `ps1_cpu`'s ALU/pipeline executes the MIPS I integer instruction set
+correctly in isolation.
+
+- [ ] A directed testbench drives `ps1_cpu` through arithmetic, logic,
+      shift, branch, and jump instructions from an `hvl/` instruction ROM
+      model.
+- [ ] The register file (32 GPRs, R0 hardwired to zero) and HI/LO behave
+      per spec.
+- [ ] Branch/jump delay-slot semantics are correct (MIPS I has no branch
+      prediction — the instruction after a branch always executes).
+- [ ] The instruction trace matches a reference MIPS interpreter (e.g.
+      DuckStation's interpreter core in trace-dump mode) instruction-for-
+      instruction.
+
+Modules: `ps1_cpu`.
+
+### Gate 2 — System bus + memory-mapped boot
+
+Goal: the CPU can fetch and execute real code out of `ps1_ram`/`ps1_bios`
+over the shared system bus.
+
+- [ ] `ps1_bios` holds a real BIOS image; the CPU fetches from the KSEG1
+      reset vector (`0xBFC00000`) out of reset.
+- [ ] Load/store byte-enables (`LB`/`LH`/`LW`/`SB`/`SH`/`SW`) round-trip
+      correctly through `ps1_ram`.
+- [ ] Scratchpad reads/writes (internal to `ps1_cpu`) never appear on the
+      external bus.
+- [ ] `o_bus_ack` wait-stating is honored — a slave holding ack low stalls
+      the CPU correctly.
+
+Modules: `ps1_cpu`, `ps1_ram`, `ps1_bios`.
+
+### Gate 3 — COP0 exceptions & interrupts
+
+Goal: the exception/interrupt pipeline the BIOS relies on for nearly
+everything (syscalls, IRQs, address errors) works.
+
+- [ ] COP0 register set (SR, CAUSE, EPC, BadVAddr) implemented with correct
+      field semantics.
+- [ ] Hardware interrupts (the top-level `i_irq` OR) trap through the
+      general exception vector and return correctly via `RFE`.
+- [ ] `SYSCALL`/`BREAK`/reserved-instruction traps work — the BIOS uses
+      `SYSCALL` for its A/B/C function tables.
+
+Modules: `ps1_cpu`.
+
+### Gate 4 — GTE (COP2) bit-exact
+
+Goal: every GTE instruction produces bit-identical results to real
+hardware, including its documented overflow/saturation quirks.
+
+- [ ] All data/control registers (32 + 32) implemented per the COP2
+      register map.
+- [ ] RTPS/RTPT, NCLIP, AVSZ3/4, and the rest of the GTE opcode set
+      implemented.
+- [ ] Passes a GTE conformance test ROM (e.g. Amidog's PSX GTE test)
+      bit-exact.
+
+Modules: `ps1_cpu_coprocessor_2`.
+
+### Gate 5 — First pixel out
+
+Goal: `ps1_gpu` accepts GP0/GP1 commands and produces a stable video
+signal.
+
+- [ ] GP0 command decode for at least flat-shaded polygons/rectangles and
+      VRAM fill.
+- [ ] GPUSTAT reflects real timing (ready-for-command, ready-for-DMA,
+      display-enable bits).
+- [ ] `o_vga_hsync`/`vsync`/`r`/`g`/`b` produce a locked, correctly-timed
+      picture on real VGA hardware.
+- [ ] The BIOS boot logo renders correctly — the traditional first visual
+      milestone for any PS1 reimplementation.
+
+Modules: `ps1_gpu`.
+
+### Gate 6 — First sound out
+
+Goal: `ps1_spu` generates audio the BIOS itself exercises before any game
+does.
+
+- [ ] Voice ADSR envelope and ADPCM decode implemented for at least one
+      channel.
+- [ ] The private 512 KB sound RAM read/write path is correct.
+- [ ] The BIOS startup chime plays correctly on `o_aud_l`/`o_aud_r`.
+
+Modules: `ps1_spu`.
+
+### Gate 7 — Controller I/O
+
+Goal: a real or emulated digital pad enumerates through `ps1_io`.
+
+- [ ] The SIO0 transfer protocol (attention, 8-bit shift, ack handshake)
+      matches spec timing.
+- [ ] The BIOS controller-scan routine reports the expected digital-pad ID.
+- [ ] Memory-card presence/absence is reported correctly (card emulation
+      itself can land in a later gate).
+
+Modules: `ps1_io`.
+
+### Gate 8 — CD-ROM via SD card
+
+Goal: `ps1_cdrom` makes an SD-hosted disc image indistinguishable from a
+real disc to BIOS/game code.
+
+- [ ] The SD card SPI init sequence (CMD0/CMD8/ACMD41/CMD58) brings the
+      card into data-transfer mode.
+- [ ] Raw sector reads (2352-byte or 2048-byte, matching the image's sector
+      size) are exposed through the INDEX-multiplexed register set exactly
+      as real CD-ROM firmware expects.
+- [ ] `GetTD`/`GetTN`/`SeekL`/`ReadN` behave correctly against a BIN/CUE
+      image's table of contents.
+- [ ] CD-DA sectors decode to PCM and reach `ps1_spu` via
+      `o_cdda_l`/`o_cdda_r`.
+- [ ] BIOS disc-detection screens ("no disc" / license check) behave
+      correctly.
+
+Modules: `ps1_cdrom`, `ps1_spu`.
+
+### Gate 9 — DMA controller
+
+Goal: the DMA channels real games depend on for performance exist. There is
+no `ps1_dma` unit yet — every peripheral's DMA port is currently tied off
+in `ps1.sv`.
+
+- [ ] DMA2 (GPU), DMA3 (CDROM), DMA4 (SPU), and DMA6 (GPU ordering-table
+      clear) implemented at minimum.
+- [ ] Chopping, GPU linked-list mode, and IRQ-on-complete match spec.
+- [ ] A game relying on DMA-fed VRAM uploads (nearly all of them) renders
+      correctly.
+
+Modules: new `ps1_dma` (does not exist yet), `ps1_gpu`, `ps1_spu`,
+`ps1_cdrom`.
+
+### Gate 10 — Boots to the BIOS shell / a real disc's title screen
+
+Goal: everything above composes into a machine that boots like a real PS1.
+
+- [ ] From cold reset, the BIOS reaches the memory-card/shell screen with
+      no disc inserted.
+- [ ] With a disc image on the SD card, boot reaches the publisher logo →
+      title screen sequence.
+- [ ] No manual intervention (register pokes, testbench forcing) is
+      required after reset.
+
+Modules: all.
+
+### Gate 11 — Conformance test suites, bit-exact
+
+Goal: pass the same automated test ROMs the wider PS1-reimplementation
+community uses to catch subtle bugs.
+
+- [ ] CPU, GTE, GPU, and SPU conformance test ROMs all report a 100% pass.
+- [ ] A frame-by-frame trace comparison against a reference emulator (e.g.
+      DuckStation) matches for a representative sample of homebrew test
+      programs.
+
+Modules: all.
+
+### Gate 12 — Commercial compatibility & cycle accuracy ("perfection")
+
+Goal: indistinguishable from real hardware across the commercial library.
+
+- [ ] Correct NTSC (60 Hz) / PAL (50 Hz) video timing, including odd/even
+      field interlace where used.
+- [ ] GPU/GTE/CD-ROM busy-flag stall timing matches real hardware closely
+      enough that timing-sensitive games (FMV sync, rhythm games) behave
+      correctly.
+- [ ] A broad sample of commercial titles boots and plays correctly, audio
+      and video in sync, with no visible glitches attributable to the RTL
+      rather than the disc image.
+- [ ] A documented, closed list of any remaining known deviations from real
+      hardware.
+
+Modules: all.
