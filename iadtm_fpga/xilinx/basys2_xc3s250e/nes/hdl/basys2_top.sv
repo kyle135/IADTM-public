@@ -12,59 +12,45 @@ module basys2_top (
     output wire       vga_hsync,
     output wire       vga_vsync
 );
-    wire [3:0] core_leds_n;
     wire [7:0] core_vga_r;
     wire [7:0] core_vga_g;
     wire [7:0] core_vga_b;
-    wire       unused_i2c_scl;
-    wire       unused_i2c_sda;
-    wire       unused_scl;
-    wire       unused_sda;
-    wire [15:0] unused_sd_dq;
 
-    assign led[3:0] = ~core_leds_n;
-    assign led[7:4] = sw[3:0];
+    assign led = sw;
     assign vga_r = core_vga_r[7:5];
     assign vga_g = core_vga_g[7:5];
     assign vga_b = core_vga_b[7:6];
 
+    // Board has only 4 buttons + 8 switches for 2 joypads x 8 buttons each.
+    // Player 1's 8 buttons are wired to the 8 switches (toggled/held, which
+    // suits NES buttons better than momentary press for bring-up testing);
+    // btn[3] is reset (matches the board's existing reset convention), btn[2:0]
+    // are spare. Player 2 is tied idle (no physical control surface for it).
     nes core (
-        .i_clk(clk_50mhz),
-        .i_rst_n(~btn[3]),
-        .o_leds(core_leds_n),
-        .i_ckey({~sw[0], ~btn[2], ~btn[1], ~btn[0]}),
-        .o_dig(),
-        .o_seg(),
-        .o_beep(),
-        .i_ir(~sw[3]),
-        .t_i2c_scl(unused_i2c_scl),
-        .t_i2c_sda(unused_i2c_sda),
-        .t_scl(unused_scl),
-        .t_sda(unused_sda),
-        .o_uart_txd(),
-        .i_uart_rxd(~sw[4]),
-        .i_ps_clock(~sw[1]),
-        .i_ps_data(~sw[2]),
-        .o_vga_hsync(vga_hsync),
-        .o_vga_vsync(vga_vsync),
-        .o_vga_r(core_vga_r),
-        .o_vga_g(core_vga_g),
-        .o_vga_b(core_vga_b),
-        .o_lcd_rw(),
-        .o_lcd_rs(),
-        .o_lcd_en(),
-        .o_lcd_d(),
-        .o_sd_clk(),
-        .o_sd_cke(),
-        .o_sd_cs_n(),
-        .o_sd_ras_n(),
-        .o_sd_cas_n(),
-        .o_sd_we_n(),
-        .o_sd_ldqm(),
-        .o_sd_udqm(),
-        .o_sd_bs(),
-        .o_sd_a(),
-        .t_sd_dq(unused_sd_dq)
+        .i_clk         (clk_50mhz),
+        .i_rst_n       (~btn[3]),
+        .i_btn1_a_n    (~sw[0]),
+        .i_btn1_b_n    (~sw[1]),
+        .i_btn1_sel_n  (~sw[2]),
+        .i_btn1_start_n(~sw[3]),
+        .i_btn1_up_n   (~sw[4]),
+        .i_btn1_down_n (~sw[5]),
+        .i_btn1_left_n (~sw[6]),
+        .i_btn1_right_n(~sw[7]),
+        .i_btn2_a_n    (1'b1),
+        .i_btn2_b_n    (1'b1),
+        .i_btn2_sel_n  (1'b1),
+        .i_btn2_start_n(1'b1),
+        .i_btn2_up_n   (1'b1),
+        .i_btn2_down_n (1'b1),
+        .i_btn2_left_n (1'b1),
+        .i_btn2_right_n(1'b1),
+        .o_beep        (),
+        .o_vga_hsync   (vga_hsync),
+        .o_vga_vsync   (vga_vsync),
+        .o_vga_r       (core_vga_r),
+        .o_vga_g       (core_vga_g),
+        .o_vga_b       (core_vga_b)
     );
 endmodule
 

@@ -13,10 +13,9 @@ NES_DIRECTORY       := $(abspath $(MAKEFILE_DIRECTORY)/..)
 # One TOPS entry per hvl/*_tb.sv testbench that compiles directly against raw
 # hdl/*.sv (base name, tools.mk appends _tb). nes_apu/nes_dmc_dma/nes_interrupt/
 # nes_oam_dma/nes_fpga_rom are NOT included here: their DUT pulls in
-# nes_cpu_map.sv -> nes_prg_rom.sv, whose `include`d nes_prg_rom_data.svh has a
-# large NES_PRG_ROM_CASE_ITEMS macro that overflows Verilator's preprocessor
-# token limit unless first flattened by sw/nes_tools/prepare_nes_verilator_sources.py
-# (see the Makefile's nes_sim/nes_rom/nes_*_check targets, which do that step).
+# nes_cpu_map.sv -> nes_cart.sv, which needs a generated hdl/nes_cart_data.svh
+# and hdl/nes_prg_data.hex (produced by `make nes_rom` from a board target's
+# Makefile, e.g. iadtm_fpga/xilinx/basys2_xc3s250e/nes) before it will elaborate.
 NES_TOPS := \
 	nes_joypad \
 	nes_oam \

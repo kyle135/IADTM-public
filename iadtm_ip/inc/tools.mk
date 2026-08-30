@@ -311,14 +311,14 @@ C_FILES           ?= $(ALL_C_FILES)
 #----------------------------------------------------------------------------------------
 # Recipes
 #----------------------------------------------------------------------------------------
-clean_global : clean
+ip_clean_global : clean
 	@rm -rf .questa* .xilinx* .vivado* .vitis* .xvlog* .xelab* .xsim* .iverilog* .verilator* .vcs* .yosys* *.log *.timestamp
 	@rm -rf $(IP_NAME)_$(UNIT_NAME)_work
 	@rm -rf obj_dir*
 	@rm -rf csrc *.daidir *.simv *.simv.daidir ucli.key vc_hdrs.h novas.* verdiLog DVEfiles modelsim.ini .sv_lib_dpi.flag dpi.so
 	@rm -rf .librelane_prep
 
-display_tools : clean_global
+ip_display_tools : ip_clean_global
 	@echo "[iVerilog]            $(IVERILOG)"
 	@echo "[VVP]                 $(VVP)"
 	@echo "[Verilator]           $(VERILATOR)"
@@ -332,17 +332,17 @@ display_tools : clean_global
 	@echo "[QuestaSim VLOG]      $(VLOG)"
 	@echo "[VCS]                 $(VCS)"
 
-display_directories: display_tools
+ip_display_directories: ip_display_tools
 	@echo "[IADTM_IP_DIRECTORY]  $(IADTM_IP_DIRECTORY)"
 
-display_files: display_directories
+ip_display_files: ip_display_directories
 	@echo "[C_INCLUDE]           $(C_INCLUDE)"
 	@echo "[C_FILES]             $(C_FILES)"
 	@echo "[VERILOG_INCLUDE]     $(VERILOG_INCLUDE)"
 	@echo "[VERILOG_HDL_FILES]   $(VERILOG_HDL_FILES)"
 	@echo "[VERILOG_HVL_FILES]   $(VERILOG_HVL_FILES)"
 
-display_design_information: display_files
+ip_display_design_information: ip_display_files
 	@echo "[UNIT_NAME]           $(UNIT_NAME)"
 	@echo "[TOPS]                $(TOPS)"
 	@echo "[TOP_NAME]            $(TOP_NAME)"
@@ -406,79 +406,6 @@ librelane: librelane_inputs
 clean_librelane:
 	@rm -rf $(LIBRELANE_PREP_DIR) runs
 
-#----------------------------------------------------------------------------------------
-# Xilinx Vivado Simulator (https://www.xilinx.com/products/design-tools/vivado.html)
-#----------------------------------------------------------------------------------------
-.xilinx.comp_sv.timestamp: display_design_information
-	set -o pipefail; \
-	$(XVLOG) \
-		-sv \
-		-uvm_version 1.2 \
-		-log xvlog_$(TOP_NAME)_tb.log \
-		$(addprefix +incdir+,$(filter $(wildcard %),$(VERILOG_INCLUDE))) \
-		$(XILINX_VIVADO_HOME)/ids_lite/ISE/verilog/src/glbl.v \
-		$(VERILOG_HDL_FILES) \
-		$(VERILOG_HVL_FILES) \
-		| tee $(TOP_NAME)_xvlog.log;
-	touch $@
-
-## https://docs.amd.com/r/en-US/ug900-vivado-logic-simulation/xsc-Compiler
-.xilinx.comp_c.timestamp: .xilinx.comp_sv.timestamp
-	@if echo "$(ALL_C_FILES)" | grep -q '[^[:space:]]'; then \
-		echo "-sv_lib dpi.so" > .sv_lib_dpi.flag; \
-		xsc \
-		-work $(UNIT_NAME) \
-		$(addprefix --gcc_compile_options -I,$(C_INCLUDE)) \
-		$(C_FILES); \
-		mv ./xsim.dir/$(UNIT_NAME)/xsc/dpi.so dpi.so; \
-	else \
-		echo "[INFO] No C files to compile (ALL_C_FILES is empty or whitespace). Skipping C compilation."; \
-		echo "" > .sv_lib_dpi.flag; \
-	fi
-	touch $@
-
-.xilinx.elab.timestamp: .xilinx.comp_c.timestamp
-	$(foreach top, $(TOPS), \
-		set -o pipefail; \
-		SV_LIB_DPI=$$(cat .sv_lib_dpi.flag); \
-		$(XELAB) \
-			$$SV_LIB_DPI \
-			-uvm_version 1.2 \
-			-mt 4 \
-			-timescale "1ns/1ps" \
-			-O0 \
-			-L xil_defaultlib \
-			-L uvm \
-			-L xilinx_vip \
-			-L unisims_ver \
-			-L unimacro_ver \
-			-L secureip \
-			-L xpm \
-			-snapshot $(top)_tb_snapshot \
-			-top $(top)_tb glbl \
-			| tee $(top)_xelab.log; \
-	)
-	touch $@
-
-.xilinx.simulate.timestamp: .xilinx.elab.timestamp
-	$(foreach top, $(TOPS), \
-		set -o pipefail; \
-		$(XSIM) \
-			-R \
-			$(top)_tb_snapshot \
-			| tee $(top)_xsim.log; \
-	)
-	touch $@
-
-.xilinx.gui_simulate.timestamp: .xilinx.elab.timestamp
-	$(foreach top, $(TOPS), \
-		set -o pipefail; \
-		$(XSIM) \
-			--gui \
-			$(top)_tb_snapshot \
-			| tee $(top)_xsim_gui.log; \
-	)
-	touch $@
 
 #----------------------------------------------------------------------------------------
 # Questa Simulator (https://www.questasim.com/)

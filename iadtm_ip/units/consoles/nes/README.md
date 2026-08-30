@@ -195,7 +195,7 @@ This unit (`iadtm_ip/units/consoles/nes`):
 
 - `hdl/`
   - RTL sources: `fpga_top.sv`, `nes_cpu_map.sv`, `nes_ppu_regs.sv`,
-    `nes_vga_bg_test.sv`, `nes_joypad.sv`, `nes_prg_rom.sv`
+    `nes_vga_bg_test.sv`, `nes_joypad.sv`, `nes_cart.sv`, `nes_mapper0.sv`, `nes_prg_banks.sv`
 - `hvl/`
   - `nes_fpga_rom_tb.sv` — simulation testbench with direct pixel-capture BFM
 - `sw/`
@@ -220,9 +220,12 @@ Per board target (e.g. `iadtm_fpga/xilinx/basys2_xc3s250e/nes`):
     latches, buffered PPUDATA reads, and vblank/NMI behavior.
 - `nes_joypad.sv`
   - NES serial joypad latch/shift behavior.
-- `nes_prg_rom.sv`
-  - PRG ROM wrapper using generated ROM contents with fixed upper-bank mapping
-    for correct reset-vector visibility.
+- `nes_cart.sv` / `nes_mapper0.sv` / `nes_prg_banks.sv`
+  - Cartridge/mapper abstraction. `nes_cart` selects a mapper implementation at
+    elaboration time (`` `NES_CART_MAPPER_NUM``, generated from the ROM's iNES
+    header); only mapper 0 (NROM) is wired up today. `nes_mapper0` reproduces
+    NROM-128 hardware-mirrored PRG addressing; `nes_prg_banks` is the shared
+    `$readmemh`-loaded, registered-read PRG storage primitive.
 - `nes_vga_bg_test.sv`
   - Resource-light VGA bridge used for EP4CE6 bring-up while a full PPU pixel
     pipeline is still pending.
@@ -292,7 +295,8 @@ make nes_rom NES_ROM=/path/to/rom.nes
 ```
 
 Outputs:
-- `hdl/nes_prg_rom_data.svh` — RTL-embedded PRG bank data
+- `hdl/nes_cart_data.svh` — mapper number and PRG init-file `` `define``s for `nes_cart`
+- `hdl/nes_prg_data.hex` — `$readmemh`-format PRG bank data
 - `sw/out/nes_rom_manifest.txt` — ROM metadata (mapper, banks, SHA256, vectors)
 
 ### Full CI pipeline
@@ -564,7 +568,7 @@ python3 sw/sdram_os/monitor_generator.py \
 | `make nes_level_d_plus` | Run Level D+ gate: Level D + staged sprite visibility checks |
 | `make nes_sprite_check` | Run staged sprite visibility checks |
 | `make nes_level_e` | Run Level E gate: Level D + staged sprite visibility checks |
-| `make nes_color` | Build the color_tiles demo ROM and generate `hdl/nes_prg_rom_data.svh` |
+| `make nes_color` | Build the color_tiles demo ROM and generate `hdl/nes_cart_data.svh` |
 | `make nes_color_video` | Run `nes_sim_video` using the color_tiles demo ROM |
 | `make nes_level_f` | Run Level F gate: Level E + real background pipeline checks |
 | `make nes_ppu_timing_check` | Run directed loopy-scroll, vertical increment, and fine-X timing checks |

@@ -27,10 +27,13 @@ set_global_assignment -name RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
 # ----- Source files (relative to project dir = syn/) -------------------------
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_cpu_map.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_cpu_ram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_oam_dma.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_dmc_dma.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_apu.sv
-set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_prg_rom.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_cart.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_mapper0.sv
+set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_prg_banks.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_ppu_regs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_joypad.sv
 set_global_assignment -name SYSTEMVERILOG_FILE  ../../../../../iadtm_ip/units/consoles/nes/hdl/nes_vga_bg_test.sv
@@ -162,9 +165,15 @@ set_instance_assignment -name IO_STANDARD "2.5 V" -to i_ps_data
 # ----- VGA (3-bit RGB, 8 colors) — pins per board allocation table -----------
 set_location_assignment PIN_101 -to o_vga_hsync
 set_location_assignment PIN_103 -to o_vga_vsync
-set_location_assignment PIN_104 -to o_vga_b
-set_location_assignment PIN_105 -to o_vga_g
-set_location_assignment PIN_106 -to o_vga_r
+# The previous single-pin-per-bus assignments (one PIN_ for all 8 bits of each
+# bus) collided every bit onto one physical pin and made the design unfittable.
+# A hand-picked replacement hit several pins that are illegal for user I/O on
+# this package (not all numbers 1-144 are usable I/O -- some are power/ground/
+# config/dedicated pins), and there's no verified per-bit VGA DAC pinout for
+# this board available here. Leaving o_vga_r/g/b unconstrained lets the Fitter
+# auto-assign legal pins so `make fit`/`nes_ci` can run to completion during
+# development; replace with the real board pinout before this is ever loaded
+# onto actual hardware.
 set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_hsync
 set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_vsync
 set_instance_assignment -name IO_STANDARD "2.5 V" -to o_vga_r

@@ -29,8 +29,8 @@ help:
 	@echo "  clean                - Remove generated build artifacts"
 	@echo ""
 	@echo "NOT covered here: nes_apu/nes_dmc_dma/nes_interrupt/nes_oam_dma/nes_fpga_rom."
-	@echo "Their DUT reaches nes_prg_rom.sv, whose embedded ROM macro needs the"
-	@echo "flattening step in sw/nes_tools/prepare_nes_verilator_sources.py first."
+	@echo "Their DUT reaches nes_cart.sv, which needs a generated hdl/nes_cart_data.svh"
+	@echo "+ nes_prg_data.hex (make nes_rom from a board target first produces these)."
 	@echo "Run those (and any Quartus/ISE board build) from a board target, e.g.:"
 	@echo "  cd ../../../../iadtm_fpga/xilinx/basys2_xc3s250e/nes && make help"
 

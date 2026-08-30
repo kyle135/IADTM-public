@@ -34,13 +34,7 @@ NES_SOURCES := \
 	$(wildcard $(IP_ROOT)/units/math/fixed_point/hdl/*.sv) \
 	$(wildcard $(IP_ROOT)/units/math/fixed_point/add/hdl/*.sv) \
 	$(wildcard $(IP_ROOT)/units/math/fixed_point/shift_rotate/hdl/*.sv) \
-	$(wildcard $(IP_ROOT)/units/apb/hdl/*.sv) \
-	$(wildcard $(IP_ROOT)/units/apb/*/hdl/*.sv) \
-	$(wildcard $(IP_ROOT)/units/peripheral/sdram/hdl/*.sv) \
-	$(wildcard $(IP_ROOT)/units/peripheral/uart/hdl/*.sv) \
-	$(wildcard $(IP_ROOT)/units/peripheral/i2c/hdl/*.sv) \
-	$(wildcard $(IP_ROOT)/units/display/vga/hdl/*.sv) \
-	$(wildcard $(IP_ROOT)/units/display/seven_segment/hdl/*.sv) \
+	$(wildcard $(IP_ROOT)/units/consoles/nes/hdl/*.sv) \
 	$(wildcard $(BOARD_ROOT)/nes/hdl/*.sv)
 
 SOURCES := $($(shell printf '%s' $(TARGET) | tr '[:lower:]' '[:upper:]')_SOURCES)

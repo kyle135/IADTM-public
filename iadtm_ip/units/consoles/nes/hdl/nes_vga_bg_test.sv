@@ -110,7 +110,9 @@ module nes_vga_bg_test
     reg  [ 2:0] r_fine_x     = 3'd0;                // Fine X scroll (0..7)
     // Minimal PPU-visible storage for staged demos.//-----------------------------------
     reg  [ 7:0] r_pal [0:31];                       // Palette RAM (32 bytes)
-    reg  [ 7:0] r_nametable [0:4095];               // Nametable RAM (4KB)
+    reg  [ 7:0] r_nametable [0:2047];               // Nametable RAM (2KB, matches real PPU VRAM;
+                                                     // mirroring is resolved on every access path
+                                                     // via f_nt_page, not by over-allocating storage)
     reg  [ 7:0] r_chr [0:8191];                     // Character ROM (8KB)
     reg  [ 7:0] r_oam [0:255];                      // OAM RAM (256 bytes)
     // Video timing signals                         //-----------------------------------
@@ -132,8 +134,8 @@ module nes_vga_bg_test
     wire  [ 5:0] w_v_cx_nxt_sum;                    // Next coarse X sum for scrolling (0..63)
     wire  [ 4:0] w_v_coarse_x_nxt;                  // Next coarse X scroll (0..31)
     wire  [ 1:0] w_v_nt_raw_nxt;                    // Next raw nametable select (0..3)
-    wire  [ 1:0] w_v_nt_page_nxt;                   // Next nametable page select (0..3)
-    wire  [11:0] w_v_nt_idx_nxt;                    // Next nametable index (0..1023)
+    wire         w_v_nt_page_nxt;                   // Next resolved physical nametable page (0..1)
+    wire  [10:0] w_v_nt_idx_nxt;                    // Next nametable index (0..2047)
     wire  [ 7:0] w_nt_tile_nxt;                     // Next nametable tile value (0..255)
     wire  [13:0] w_pat_adr0_nxt;                    // Next pattern table address for low byte (0..16383)
     wire  [13:0] w_pat_adr1_nxt;                    // Next pattern table address for high byte (0..16383)
@@ -148,8 +150,8 @@ module nes_vga_bg_test
     wire  [ 4:0] w_tile_col;                        // Tile column within nametable (0..31)
     wire  [ 5:0] w_tile_row_raw;                    // Tile row within nametable (0..29)
     wire  [ 5:0] w_tile_row;                        // Tile row within nametable (0..29)
-    wire  [11:0] w_nt_idx;                          // Nametable index (0..1023)
-    wire  [11:0] w_ppu_nt_adr;                      // PPU nametable address (0x2000..0x2FFF)
+    wire  [10:0] w_nt_idx;                          // Nametable index (0..2047)
+    wire  [10:0] w_ppu_nt_adr;                      // Resolved physical nametable address (0..2047)
     wire  [ 7:0] w_nt_tile;                         // Nametable tile value (0..255)    
     wire  [ 4:0] w_pal_adr;                         // Palette address (0..31)
     wire  [7:0]  w_pal_dat;                         // Palette data (0..255)
@@ -160,9 +162,9 @@ module nes_vga_bg_test
     wire  [ 8:0] w_nes_x9;                          // NES X coordinates extended to 9 bits for scaling (0..511) 
     wire  [ 8:0] w_nes_y9;                          // NES Y coordinates extended to 9 bits for scaling (0..511)
     wire  [ 2:0] w_bg_fine_y;                       // Fine Y scroll for background rendering (0..7)
-    wire  [11:0] w_bg_nt_idx;                       // Nametable index for background rendering (0..1023)
-    wire  [11:0] w_bg_attr_idx;                     // Attribute table index for background rendering (0..63)
-    wire  [ 1:0] w_bg_nt_page;                      // Nametable page select for background rendering (0..3)
+    wire  [10:0] w_bg_nt_idx;                       // Nametable index for background rendering (0..2047)
+    wire  [10:0] w_bg_attr_idx;                     // Attribute table index for background rendering (0..2047)
+    wire         w_bg_nt_page;                      // Resolved physical nametable page for background rendering (0..1)
     wire  [ 7:0] w_bg_attr_byte;                    // Attribute table byte for background rendering (0..255)
     logic [1:0]  w_bg_attr_bits;                    // Attribute bits for background rendering (0..3)
     wire  [13:0] w_bg_pattern_base;                 // Pattern table base address for background rendering (0..16383)
@@ -184,6 +186,7 @@ module nes_vga_bg_test
     logic [23:0] w_sprite_rgb;                      // Sprite RGB output for rendering (0x000000..0xFFFFFF)
     logic [ 1:0] w_sprite_pixel_bits;               // Sprite pixel bits for rendering (0..3)
     logic        w_sprite_is_spr0;                  // Winning sprite is OAM sprite 0
+    logic [ 2:0] w_sprite_idx;                      // Winning secondary OAM slot index
     // Secondary OAM: up to 8 sprites latched per scanline during horizontal blanking.
     reg  [ 7:0] r_sec_tile   [0:7];                 // Tile index per slot
     reg  [ 7:0] r_sec_attr   [0:7];                 // Attribute byte per slot
@@ -219,6 +222,24 @@ module nes_vga_bg_test
                 5'h1C: f_pal_adr = 5'h0C;
                 default: f_pal_adr = i_raw;
             endcase
+        end
+    endfunction
+
+    // Resolves a raw 2-bit logical nametable select (from PPUCTRL/scroll-derived
+    // state, or from a CPU $2007 address's top two nametable-relative bits) to the
+    // single physical page bit that indexes r_nametable's real 2KB of storage.
+    // Applied identically on every access path (current-tile fetch, next-tile
+    // prefetch, and the CPU PPUDATA path) so a write through any raw page reaches
+    // the same physical byte its mirror partner reads, matching real hardware's
+    // single 2KB VRAM behind the cartridge's mirroring wire. Four-screen carts
+    // need independent on-cart VRAM per quadrant, which isn't modeled yet (see the
+    // NES README's production-accuracy gaps); they fall back to the same resolution
+    // horizontal mirroring uses so behavior stays deterministic.
+    function automatic f_nt_page;
+        input [1:0] i_raw;
+        input       i_mirror_vertical;
+        begin
+            f_nt_page = i_mirror_vertical ? i_raw[0] : i_raw[1];
         end
     endfunction
 
@@ -339,7 +360,7 @@ module nes_vga_bg_test
     // The nametable index is used to access the nametable data for rendering the 
     // background tiles, while the PPU nametable address is used by the PPU to fetch the
     // data.
-    assign w_ppu_nt_adr = w_ppu_adr[11:0];
+    assign w_ppu_nt_adr = {f_nt_page(w_ppu_adr[11:10], `NES_CART_MIRROR_VERTICAL), w_ppu_adr[9:0]};
     // The coarse X scroll is derived from the lower 5 bits of the temporary register, 
     // while the coarse Y scroll is derived from the upper 5 bits of the temporary 
     // register.
@@ -366,10 +387,8 @@ module nes_vga_bg_test
     // (upper 3 bits), and coarse X scroll (upper 3 bits). The attribute byte is fetched 
     // from the nametable using the attribute index.
     assign w_bg_fine_y = w_v_fine_y;
-    assign w_bg_nt_page = `NES_CART_FOUR_SCREEN ? w_v_nt_raw : // If four-screen mirroring is enabled, use the raw nametable select directly.
-                                (`NES_CART_MIRROR_VERTICAL ? {1'b0, w_v_nt_raw[0]} :  // If vertical mirroring is enabled, use the lower bit of the raw nametable select for the page.
-                                    {w_v_nt_raw[1], 1'b0}); // If horizontal mirroring is enabled, use the upper bit of the raw nametable select for the page and set the lower bit to 0.
-    assign w_bg_nt_idx   = {w_bg_nt_page,  // Nametable page (2 bits)
+    assign w_bg_nt_page = f_nt_page(w_v_nt_raw, `NES_CART_MIRROR_VERTICAL);
+    assign w_bg_nt_idx   = {w_bg_nt_page,  // Resolved physical nametable page (1 bit)
                             w_v_coarse_y,  // Coarse Y scroll (5 bits)
                             w_v_coarse_x}; // Coarse X scroll (5 bits)
     assign w_bg_attr_idx = {w_bg_nt_page, 4'b1111, w_v_coarse_y[4:2], w_v_coarse_x[4:2]};
@@ -384,7 +403,7 @@ module nes_vga_bg_test
     // (four-screen or vertical mirroring). The next nametable index is formed by
     // combining the next nametable page, coarse Y scroll, and next coarse X scroll.
     assign w_v_nt_raw_nxt   = {r_v_scanline[11], r_v_scanline[10] ^ w_v_cx_nxt_sum[5]};
-    assign w_v_nt_page_nxt  = `NES_CART_FOUR_SCREEN ? w_v_nt_raw_nxt : (`NES_CART_MIRROR_VERTICAL ? {1'b0, w_v_nt_raw_nxt[0]} : {w_v_nt_raw_nxt[1], 1'b0});
+    assign w_v_nt_page_nxt  = f_nt_page(w_v_nt_raw_nxt, `NES_CART_MIRROR_VERTICAL);
     assign w_v_nt_idx_nxt   = {w_v_nt_page_nxt, w_v_coarse_y, w_v_coarse_x_nxt};
     assign w_nt_tile_nxt    = r_nametable[w_v_nt_idx_nxt];
     // Pattern table address calculations for the next tile. 
@@ -458,51 +477,266 @@ module nes_vga_bg_test
     // Sprite rendering on the pixel path. Evaluation and pattern fetch happen
     // sequentially during horizontal blanking (see the sprite evaluation block below),
     // so this reduces to an 8-way compare against latched secondary OAM.
-    always_comb begin
-        w_sprite_visible    = 1'b0;
-        w_sprite_behind_bg  = 1'b0;
-        w_sprite_rgb        = 24'h000000;
-        w_sprite_pixel_bits = 2'b00;
-        w_sprite_is_spr0    = 1'b0;
+    //
+    // Expressed as continuous assigns (per-slot terms plus a priority fold), not a
+    // procedural always_comb loop, because XST's HDL compiler rejects a memory array
+    // (r_pal here) appearing in an always block's sensitivity list; continuous
+    // assignments never construct one, so array reads are safe there regardless of
+    // index width. Also fully unrolled rather than generate/genvar, since XST
+    // mishandles sv2v's genvar-to-localparam translation when the genvar is
+    // bit-selected (the old g_slot[2:0] usage).
+    wire [8:0] w_spr_col      [0:7];
+    wire       w_spr_in_range [0:7];
+    wire [2:0] w_spr_bit      [0:7];
+    wire [1:0] w_spr_pix      [0:7];
+    wire       w_spr_opaque   [0:7];
+    wire [4:0] w_spr_pal_adr  [0:7];
+    wire [7:0] w_spr_pal_byte [0:7];
 
-        // Descending so the lowest occupied slot (lowest OAM index) assigns last and
-        // therefore wins, matching NES sprite priority.
-        for (int slot = 7; slot >= 0; slot = slot - 1) begin
-            logic [8:0] spr_col;
-            logic [2:0] spr_bit;
-            logic [1:0] spr_pix;
-            logic [4:0] spr_pal_adr;
+    // Per-slot combinational terms, fully unrolled (not a generate/genvar loop):
+    // XST's HDL compiler mishandles sv2v's genvar-to-localparam translation when the
+    // genvar is bit-selected (g_slot[2:0] below), so slots are spelled out explicitly.
+    assign w_spr_col[0]      = w_nes_x9 - {1'b0, r_sec_x[0]};
+    assign w_spr_in_range[0] = (0 < int'(r_sec_cnt)) &&
+                                 (w_nes_x9 >= {1'b0, r_sec_x[0]}) &&
+                                 (w_spr_col[0] < 9'd8);
+    assign w_spr_bit[0]      = r_sec_attr[0][6] ? w_spr_col[0][2:0]
+                                                   : (3'd7 - w_spr_col[0][2:0]);
+    assign w_spr_pix[0]      = {r_sec_pat_hi[0][w_spr_bit[0]],
+                                  r_sec_pat_lo[0][w_spr_bit[0]]};
+    assign w_spr_opaque[0]   = w_spr_in_range[0] && (w_spr_pix[0] != 2'b00) &&
+                                 i_ppu_mask[4] && ((w_nes_x >= 8'd8) || i_ppu_mask[2]);
+    assign w_spr_pal_adr[0]  = 5'h10 + {r_sec_attr[0][1:0], w_spr_pix[0]};
+    assign w_spr_pal_byte[0] = r_pal[f_pal_adr(w_spr_pal_adr[0])];
 
-            spr_bit     = 3'd0;
-            spr_pix     = 2'b00;
-            spr_pal_adr = 5'h00;
-            spr_col     = w_nes_x9 - {1'b0, r_sec_x[slot]};
-            if ((slot < int'(r_sec_cnt)) &&
-                (w_nes_x9 >= {1'b0, r_sec_x[slot]}) &&
-                (spr_col < 9'd8)) begin
-                spr_bit = r_sec_attr[slot][6] ? spr_col[2:0] : (3'd7 - spr_col[2:0]);
-                spr_pix = {r_sec_pat_hi[slot][spr_bit], r_sec_pat_lo[slot][spr_bit]};
-                if ((spr_pix != 2'b00) && i_ppu_mask[4] &&
-                    ((w_nes_x >= 8'd8) || i_ppu_mask[2])) begin
-                    spr_pal_adr         = 5'h10 + {r_sec_attr[slot][1:0], spr_pix};
-                    w_sprite_visible    = 1'b1;
-                    w_sprite_behind_bg  = r_sec_attr[slot][5];
-                    w_sprite_pixel_bits = spr_pix;
-                    w_sprite_is_spr0    = r_sec_spr0[slot];
-                    w_sprite_rgb        = f_nes_rgb(r_pal[f_pal_adr(spr_pal_adr)][5:0]);
-                end
-            end
-        end
+    assign w_spr_col[1]      = w_nes_x9 - {1'b0, r_sec_x[1]};
+    assign w_spr_in_range[1] = (1 < int'(r_sec_cnt)) &&
+                                 (w_nes_x9 >= {1'b0, r_sec_x[1]}) &&
+                                 (w_spr_col[1] < 9'd8);
+    assign w_spr_bit[1]      = r_sec_attr[1][6] ? w_spr_col[1][2:0]
+                                                   : (3'd7 - w_spr_col[1][2:0]);
+    assign w_spr_pix[1]      = {r_sec_pat_hi[1][w_spr_bit[1]],
+                                  r_sec_pat_lo[1][w_spr_bit[1]]};
+    assign w_spr_opaque[1]   = w_spr_in_range[1] && (w_spr_pix[1] != 2'b00) &&
+                                 i_ppu_mask[4] && ((w_nes_x >= 8'd8) || i_ppu_mask[2]);
+    assign w_spr_pal_adr[1]  = 5'h10 + {r_sec_attr[1][1:0], w_spr_pix[1]};
+    assign w_spr_pal_byte[1] = r_pal[f_pal_adr(w_spr_pal_adr[1])];
 
-        o_sprite_overflow = r_sec_overflow;
-        // Sprite zero hit detection (first sprite in OAM).
-        o_sprite0_hit = w_sprite_visible &&                     // A sprite pixel is showing here.
-                        w_sprite_is_spr0 &&                     // It came from OAM sprite 0.
-                        w_bg_opaque &&                          // The background pixel is opaque.
-                        i_ppu_mask[3] &&                        // Background rendering is enabled.
-                        ((w_nes_x >= 8'd8) || i_ppu_mask[1]) && // Past the left-8 clip, or clipping disabled.
-                        (w_nes_x != 8'd255);                    // Sprite zero hit never fires at x=255.
-    end
+    assign w_spr_col[2]      = w_nes_x9 - {1'b0, r_sec_x[2]};
+    assign w_spr_in_range[2] = (2 < int'(r_sec_cnt)) &&
+                                 (w_nes_x9 >= {1'b0, r_sec_x[2]}) &&
+                                 (w_spr_col[2] < 9'd8);
+    assign w_spr_bit[2]      = r_sec_attr[2][6] ? w_spr_col[2][2:0]
+                                                   : (3'd7 - w_spr_col[2][2:0]);
+    assign w_spr_pix[2]      = {r_sec_pat_hi[2][w_spr_bit[2]],
+                                  r_sec_pat_lo[2][w_spr_bit[2]]};
+    assign w_spr_opaque[2]   = w_spr_in_range[2] && (w_spr_pix[2] != 2'b00) &&
+                                 i_ppu_mask[4] && ((w_nes_x >= 8'd8) || i_ppu_mask[2]);
+    assign w_spr_pal_adr[2]  = 5'h10 + {r_sec_attr[2][1:0], w_spr_pix[2]};
+    assign w_spr_pal_byte[2] = r_pal[f_pal_adr(w_spr_pal_adr[2])];
+
+    assign w_spr_col[3]      = w_nes_x9 - {1'b0, r_sec_x[3]};
+    assign w_spr_in_range[3] = (3 < int'(r_sec_cnt)) &&
+                                 (w_nes_x9 >= {1'b0, r_sec_x[3]}) &&
+                                 (w_spr_col[3] < 9'd8);
+    assign w_spr_bit[3]      = r_sec_attr[3][6] ? w_spr_col[3][2:0]
+                                                   : (3'd7 - w_spr_col[3][2:0]);
+    assign w_spr_pix[3]      = {r_sec_pat_hi[3][w_spr_bit[3]],
+                                  r_sec_pat_lo[3][w_spr_bit[3]]};
+    assign w_spr_opaque[3]   = w_spr_in_range[3] && (w_spr_pix[3] != 2'b00) &&
+                                 i_ppu_mask[4] && ((w_nes_x >= 8'd8) || i_ppu_mask[2]);
+    assign w_spr_pal_adr[3]  = 5'h10 + {r_sec_attr[3][1:0], w_spr_pix[3]};
+    assign w_spr_pal_byte[3] = r_pal[f_pal_adr(w_spr_pal_adr[3])];
+
+    assign w_spr_col[4]      = w_nes_x9 - {1'b0, r_sec_x[4]};
+    assign w_spr_in_range[4] = (4 < int'(r_sec_cnt)) &&
+                                 (w_nes_x9 >= {1'b0, r_sec_x[4]}) &&
+                                 (w_spr_col[4] < 9'd8);
+    assign w_spr_bit[4]      = r_sec_attr[4][6] ? w_spr_col[4][2:0]
+                                                   : (3'd7 - w_spr_col[4][2:0]);
+    assign w_spr_pix[4]      = {r_sec_pat_hi[4][w_spr_bit[4]],
+                                  r_sec_pat_lo[4][w_spr_bit[4]]};
+    assign w_spr_opaque[4]   = w_spr_in_range[4] && (w_spr_pix[4] != 2'b00) &&
+                                 i_ppu_mask[4] && ((w_nes_x >= 8'd8) || i_ppu_mask[2]);
+    assign w_spr_pal_adr[4]  = 5'h10 + {r_sec_attr[4][1:0], w_spr_pix[4]};
+    assign w_spr_pal_byte[4] = r_pal[f_pal_adr(w_spr_pal_adr[4])];
+
+    assign w_spr_col[5]      = w_nes_x9 - {1'b0, r_sec_x[5]};
+    assign w_spr_in_range[5] = (5 < int'(r_sec_cnt)) &&
+                                 (w_nes_x9 >= {1'b0, r_sec_x[5]}) &&
+                                 (w_spr_col[5] < 9'd8);
+    assign w_spr_bit[5]      = r_sec_attr[5][6] ? w_spr_col[5][2:0]
+                                                   : (3'd7 - w_spr_col[5][2:0]);
+    assign w_spr_pix[5]      = {r_sec_pat_hi[5][w_spr_bit[5]],
+                                  r_sec_pat_lo[5][w_spr_bit[5]]};
+    assign w_spr_opaque[5]   = w_spr_in_range[5] && (w_spr_pix[5] != 2'b00) &&
+                                 i_ppu_mask[4] && ((w_nes_x >= 8'd8) || i_ppu_mask[2]);
+    assign w_spr_pal_adr[5]  = 5'h10 + {r_sec_attr[5][1:0], w_spr_pix[5]};
+    assign w_spr_pal_byte[5] = r_pal[f_pal_adr(w_spr_pal_adr[5])];
+
+    assign w_spr_col[6]      = w_nes_x9 - {1'b0, r_sec_x[6]};
+    assign w_spr_in_range[6] = (6 < int'(r_sec_cnt)) &&
+                                 (w_nes_x9 >= {1'b0, r_sec_x[6]}) &&
+                                 (w_spr_col[6] < 9'd8);
+    assign w_spr_bit[6]      = r_sec_attr[6][6] ? w_spr_col[6][2:0]
+                                                   : (3'd7 - w_spr_col[6][2:0]);
+    assign w_spr_pix[6]      = {r_sec_pat_hi[6][w_spr_bit[6]],
+                                  r_sec_pat_lo[6][w_spr_bit[6]]};
+    assign w_spr_opaque[6]   = w_spr_in_range[6] && (w_spr_pix[6] != 2'b00) &&
+                                 i_ppu_mask[4] && ((w_nes_x >= 8'd8) || i_ppu_mask[2]);
+    assign w_spr_pal_adr[6]  = 5'h10 + {r_sec_attr[6][1:0], w_spr_pix[6]};
+    assign w_spr_pal_byte[6] = r_pal[f_pal_adr(w_spr_pal_adr[6])];
+
+    assign w_spr_col[7]      = w_nes_x9 - {1'b0, r_sec_x[7]};
+    assign w_spr_in_range[7] = (7 < int'(r_sec_cnt)) &&
+                                 (w_nes_x9 >= {1'b0, r_sec_x[7]}) &&
+                                 (w_spr_col[7] < 9'd8);
+    assign w_spr_bit[7]      = r_sec_attr[7][6] ? w_spr_col[7][2:0]
+                                                   : (3'd7 - w_spr_col[7][2:0]);
+    assign w_spr_pix[7]      = {r_sec_pat_hi[7][w_spr_bit[7]],
+                                  r_sec_pat_lo[7][w_spr_bit[7]]};
+    assign w_spr_opaque[7]   = w_spr_in_range[7] && (w_spr_pix[7] != 2'b00) &&
+                                 i_ppu_mask[4] && ((w_nes_x >= 8'd8) || i_ppu_mask[2]);
+    assign w_spr_pal_adr[7]  = 5'h10 + {r_sec_attr[7][1:0], w_spr_pix[7]};
+    assign w_spr_pal_byte[7] = r_pal[f_pal_adr(w_spr_pal_adr[7])];
+
+    // Priority fold: chain[8] is the "nothing opaque" base case; chain[i] takes slot i
+    // if it's opaque, otherwise falls through to chain[i+1]. chain[0] is therefore the
+    // lowest-index (highest-priority) opaque slot, matching NES sprite priority.
+    wire        w_sprite_visible_chain    [0:8];
+    wire        w_sprite_behind_bg_chain  [0:8];
+    wire [1:0]  w_sprite_pixel_bits_chain [0:8];
+    wire        w_sprite_is_spr0_chain    [0:8];
+    wire [2:0]  w_sprite_idx_chain        [0:8];
+    wire [23:0] w_sprite_rgb_chain        [0:8];
+
+    assign w_sprite_visible_chain[8]    = 1'b0;
+    assign w_sprite_behind_bg_chain[8]  = 1'b0;
+    assign w_sprite_pixel_bits_chain[8] = 2'b00;
+    assign w_sprite_is_spr0_chain[8]    = 1'b0;
+    assign w_sprite_idx_chain[8]        = 3'd0;
+    assign w_sprite_rgb_chain[8]        = 24'h000000;
+
+    assign w_sprite_visible_chain[7]    = w_spr_opaque[7] ? 1'b1
+                                             : w_sprite_visible_chain[8];
+    assign w_sprite_behind_bg_chain[7]  = w_spr_opaque[7] ? r_sec_attr[7][5]
+                                             : w_sprite_behind_bg_chain[8];
+    assign w_sprite_pixel_bits_chain[7] = w_spr_opaque[7] ? w_spr_pix[7]
+                                             : w_sprite_pixel_bits_chain[8];
+    assign w_sprite_is_spr0_chain[7]    = w_spr_opaque[7] ? r_sec_spr0[7]
+                                             : w_sprite_is_spr0_chain[8];
+    assign w_sprite_idx_chain[7]        = w_spr_opaque[7] ? 3'd7
+                                             : w_sprite_idx_chain[8];
+    assign w_sprite_rgb_chain[7]        = w_spr_opaque[7] ? f_nes_rgb(w_spr_pal_byte[7][5:0])
+                                             : w_sprite_rgb_chain[8];
+
+    assign w_sprite_visible_chain[6]    = w_spr_opaque[6] ? 1'b1
+                                             : w_sprite_visible_chain[7];
+    assign w_sprite_behind_bg_chain[6]  = w_spr_opaque[6] ? r_sec_attr[6][5]
+                                             : w_sprite_behind_bg_chain[7];
+    assign w_sprite_pixel_bits_chain[6] = w_spr_opaque[6] ? w_spr_pix[6]
+                                             : w_sprite_pixel_bits_chain[7];
+    assign w_sprite_is_spr0_chain[6]    = w_spr_opaque[6] ? r_sec_spr0[6]
+                                             : w_sprite_is_spr0_chain[7];
+    assign w_sprite_idx_chain[6]        = w_spr_opaque[6] ? 3'd6
+                                             : w_sprite_idx_chain[7];
+    assign w_sprite_rgb_chain[6]        = w_spr_opaque[6] ? f_nes_rgb(w_spr_pal_byte[6][5:0])
+                                             : w_sprite_rgb_chain[7];
+
+    assign w_sprite_visible_chain[5]    = w_spr_opaque[5] ? 1'b1
+                                             : w_sprite_visible_chain[6];
+    assign w_sprite_behind_bg_chain[5]  = w_spr_opaque[5] ? r_sec_attr[5][5]
+                                             : w_sprite_behind_bg_chain[6];
+    assign w_sprite_pixel_bits_chain[5] = w_spr_opaque[5] ? w_spr_pix[5]
+                                             : w_sprite_pixel_bits_chain[6];
+    assign w_sprite_is_spr0_chain[5]    = w_spr_opaque[5] ? r_sec_spr0[5]
+                                             : w_sprite_is_spr0_chain[6];
+    assign w_sprite_idx_chain[5]        = w_spr_opaque[5] ? 3'd5
+                                             : w_sprite_idx_chain[6];
+    assign w_sprite_rgb_chain[5]        = w_spr_opaque[5] ? f_nes_rgb(w_spr_pal_byte[5][5:0])
+                                             : w_sprite_rgb_chain[6];
+
+    assign w_sprite_visible_chain[4]    = w_spr_opaque[4] ? 1'b1
+                                             : w_sprite_visible_chain[5];
+    assign w_sprite_behind_bg_chain[4]  = w_spr_opaque[4] ? r_sec_attr[4][5]
+                                             : w_sprite_behind_bg_chain[5];
+    assign w_sprite_pixel_bits_chain[4] = w_spr_opaque[4] ? w_spr_pix[4]
+                                             : w_sprite_pixel_bits_chain[5];
+    assign w_sprite_is_spr0_chain[4]    = w_spr_opaque[4] ? r_sec_spr0[4]
+                                             : w_sprite_is_spr0_chain[5];
+    assign w_sprite_idx_chain[4]        = w_spr_opaque[4] ? 3'd4
+                                             : w_sprite_idx_chain[5];
+    assign w_sprite_rgb_chain[4]        = w_spr_opaque[4] ? f_nes_rgb(w_spr_pal_byte[4][5:0])
+                                             : w_sprite_rgb_chain[5];
+
+    assign w_sprite_visible_chain[3]    = w_spr_opaque[3] ? 1'b1
+                                             : w_sprite_visible_chain[4];
+    assign w_sprite_behind_bg_chain[3]  = w_spr_opaque[3] ? r_sec_attr[3][5]
+                                             : w_sprite_behind_bg_chain[4];
+    assign w_sprite_pixel_bits_chain[3] = w_spr_opaque[3] ? w_spr_pix[3]
+                                             : w_sprite_pixel_bits_chain[4];
+    assign w_sprite_is_spr0_chain[3]    = w_spr_opaque[3] ? r_sec_spr0[3]
+                                             : w_sprite_is_spr0_chain[4];
+    assign w_sprite_idx_chain[3]        = w_spr_opaque[3] ? 3'd3
+                                             : w_sprite_idx_chain[4];
+    assign w_sprite_rgb_chain[3]        = w_spr_opaque[3] ? f_nes_rgb(w_spr_pal_byte[3][5:0])
+                                             : w_sprite_rgb_chain[4];
+
+    assign w_sprite_visible_chain[2]    = w_spr_opaque[2] ? 1'b1
+                                             : w_sprite_visible_chain[3];
+    assign w_sprite_behind_bg_chain[2]  = w_spr_opaque[2] ? r_sec_attr[2][5]
+                                             : w_sprite_behind_bg_chain[3];
+    assign w_sprite_pixel_bits_chain[2] = w_spr_opaque[2] ? w_spr_pix[2]
+                                             : w_sprite_pixel_bits_chain[3];
+    assign w_sprite_is_spr0_chain[2]    = w_spr_opaque[2] ? r_sec_spr0[2]
+                                             : w_sprite_is_spr0_chain[3];
+    assign w_sprite_idx_chain[2]        = w_spr_opaque[2] ? 3'd2
+                                             : w_sprite_idx_chain[3];
+    assign w_sprite_rgb_chain[2]        = w_spr_opaque[2] ? f_nes_rgb(w_spr_pal_byte[2][5:0])
+                                             : w_sprite_rgb_chain[3];
+
+    assign w_sprite_visible_chain[1]    = w_spr_opaque[1] ? 1'b1
+                                             : w_sprite_visible_chain[2];
+    assign w_sprite_behind_bg_chain[1]  = w_spr_opaque[1] ? r_sec_attr[1][5]
+                                             : w_sprite_behind_bg_chain[2];
+    assign w_sprite_pixel_bits_chain[1] = w_spr_opaque[1] ? w_spr_pix[1]
+                                             : w_sprite_pixel_bits_chain[2];
+    assign w_sprite_is_spr0_chain[1]    = w_spr_opaque[1] ? r_sec_spr0[1]
+                                             : w_sprite_is_spr0_chain[2];
+    assign w_sprite_idx_chain[1]        = w_spr_opaque[1] ? 3'd1
+                                             : w_sprite_idx_chain[2];
+    assign w_sprite_rgb_chain[1]        = w_spr_opaque[1] ? f_nes_rgb(w_spr_pal_byte[1][5:0])
+                                             : w_sprite_rgb_chain[2];
+
+    assign w_sprite_visible_chain[0]    = w_spr_opaque[0] ? 1'b1
+                                             : w_sprite_visible_chain[1];
+    assign w_sprite_behind_bg_chain[0]  = w_spr_opaque[0] ? r_sec_attr[0][5]
+                                             : w_sprite_behind_bg_chain[1];
+    assign w_sprite_pixel_bits_chain[0] = w_spr_opaque[0] ? w_spr_pix[0]
+                                             : w_sprite_pixel_bits_chain[1];
+    assign w_sprite_is_spr0_chain[0]    = w_spr_opaque[0] ? r_sec_spr0[0]
+                                             : w_sprite_is_spr0_chain[1];
+    assign w_sprite_idx_chain[0]        = w_spr_opaque[0] ? 3'd0
+                                             : w_sprite_idx_chain[1];
+    assign w_sprite_rgb_chain[0]        = w_spr_opaque[0] ? f_nes_rgb(w_spr_pal_byte[0][5:0])
+                                             : w_sprite_rgb_chain[1];
+
+
+    assign w_sprite_visible    = w_sprite_visible_chain[0];
+    assign w_sprite_behind_bg  = w_sprite_behind_bg_chain[0];
+    assign w_sprite_pixel_bits = w_sprite_pixel_bits_chain[0];
+    assign w_sprite_is_spr0    = w_sprite_is_spr0_chain[0];
+    assign w_sprite_idx        = w_sprite_idx_chain[0];
+    assign w_sprite_rgb        = w_sprite_rgb_chain[0];
+
+    assign o_sprite_overflow = r_sec_overflow;
+    // Sprite zero hit detection (first sprite in OAM).
+    assign o_sprite0_hit = w_sprite_visible &&                     // A sprite pixel is showing here.
+                    w_sprite_is_spr0 &&                     // It came from OAM sprite 0.
+                    w_bg_opaque &&                          // The background pixel is opaque.
+                    i_ppu_mask[3] &&                        // Background rendering is enabled.
+                    ((w_nes_x >= 8'd8) || i_ppu_mask[1]) && // Past the left-8 clip, or clipping disabled.
+                    (w_nes_x != 8'd255);                    // Sprite zero hit never fires at x=255.
 
     //-----------------------------------------------------------------------------------
     // Sprite Evaluation and Pattern Fetch
@@ -574,22 +808,14 @@ module nes_vga_bg_test
     end
 
 
-    always_comb begin
-        // Maintain minimal PPUDATA read contract for palette + nametable data.
-        if ((w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) begin           // Pattern table range (0x0000 - 0x1FFF)
-            o_ppu_dat_in = r_chr[w_ppu_adr[12:0]];                              // Read the pattern table data from CHR ROM/RAM based on the PPU address.
-            o_ppu_dat_underlay = r_chr[w_ppu_adr[12:0]];                        // Provide the same data for underlay rendering.
-        end else if ((w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) begin  // Palette range (0x3F00 - 0x3FFF)
-            o_ppu_dat_in = r_pal[f_pal_adr(w_ppu_adr[4:0])];                    // Read the palette data from the palette RAM based on the PPU address, using the palette address function to handle mirroring.
-            o_ppu_dat_underlay = r_pal[f_pal_adr(w_ppu_adr[4:0])];              // Provide the same data for underlay rendering.
-        end else if ((w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) begin  // Nametable range (0x2000 - 0x2FFF)
-            o_ppu_dat_in = r_nametable[w_ppu_nt_adr];                           // Read the nametable data from the nametable RAM based on the PPU address.
-            o_ppu_dat_underlay = r_nametable[w_ppu_nt_adr];                     // Provide the same data for underlay rendering.
-        end else begin                                                          // For addresses outside the defined ranges, return 0x00 for both data outputs.
-            o_ppu_dat_in = 8'h00;                                               // Return 0x00 for PPUDATA read.
-            o_ppu_dat_underlay = 8'h00;                                         // Return 0x00 for underlay rendering.
-        end                                                                     //
-    end
+    // Maintain minimal PPUDATA read contract for palette + nametable data. Continuous
+    // assigns (not always_comb) for the same XST memory-array-in-sensitivity-list
+    // reason as the sprite priority mux above.
+    assign o_ppu_dat_in = ((w_ppu_adr >= 14'h0000) && (w_ppu_adr <= 14'h1FFF)) ? r_chr[w_ppu_adr[12:0]] :          // Pattern table range
+                           ((w_ppu_adr >= 14'h3F00) && (w_ppu_adr <= 14'h3FFF)) ? r_pal[f_pal_adr(w_ppu_adr[4:0])] : // Palette range
+                           ((w_ppu_adr >= 14'h2000) && (w_ppu_adr <= 14'h2FFF)) ? r_nametable[w_ppu_nt_adr] :      // Nametable range
+                           8'h00;
+    assign o_ppu_dat_underlay = o_ppu_dat_in;
 
 
     //-----------------------------------------------------------------------------------
@@ -601,9 +827,13 @@ module nes_vga_bg_test
     initial begin
         for (int idx = 0; idx < 32; idx = idx + 1)
             r_pal[idx] = idx[7:0];
-        for (int idx = 0; idx < 4096; idx = idx + 1)
+        for (int idx = 0; idx < 2048; idx = idx + 1)
             r_nametable[idx] = 8'h00;
-        for (int idx = 0; idx < 8192; idx = idx + 1)
+        // Quartus requires compile-time loop termination under 5000 iterations,
+        // so this 8192-entry clear is split like the PRG ROM init loops.
+        for (int idx = 0; idx < 4096; idx = idx + 1)
+            r_chr[idx] = 8'h00;
+        for (int idx = 4096; idx < 8192; idx = idx + 1)
             r_chr[idx] = 8'h00;
 
         if (`NES_CHR_ROM_HAS_DATA) begin

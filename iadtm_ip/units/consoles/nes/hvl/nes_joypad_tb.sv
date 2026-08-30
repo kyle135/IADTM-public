@@ -15,7 +15,7 @@ module nes_joypad_tb;
         .i_strobe(strobe),
         .i_rd_pulse(rd_pulse),
         .i_buttons(buttons),
-        .o_serial_data(serial_data)
+        .o_serial_dat(serial_data)
     );
 
     initial clk = 1'b0;

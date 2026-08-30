@@ -72,7 +72,7 @@ module nes_cpu_map
     // Internal RAM and PRG ROM read data buses.    //-----------------------------------
     wire  [ 7:0] r_ram_rdat;                        // RAM read data bus
     logic [ 7:0] r_open_bus;                        // Open bus value (last CPU write or read)
-    logic [ 7:0] r_prg_rdat;                        // PRG ROM read data bus
+    logic [ 7:0] r_prg_rdat;                        // Cartridge PRG read data bus
     logic [10:0] r_ram_adr_q;                       // Registered RAM address for synchronous read access
     logic [15:0] w_bus_adr;                         // CPU bus address after DMA overrides
     logic [ 7:0] w_bus_rdat;                        // CPU bus read data after DMA overrides
@@ -205,14 +205,22 @@ module nes_cpu_map
     //-----------------------------------------------------------------------------------
     // Module Instances
     //-----------------------------------------------------------------------------------
-    // Dedicated PRG ROM module keeps ROM storage and read path structurally
-    // simple for Quartus block-memory inference.
-    nes_prg_rom u_nes_prg_rom
+    // Cartridge/mapper module owns PRG ROM storage and (in later phases) WRAM and
+    // mapper bank-select registers. Only mapper 0 (NROM) exists today.
+    nes_cart u_nes_cart
     (   //-------------------------------------------//----------------------------------
-        // Address and Data Buses                    // Size & Descriptions
+        // Global Signals                            // Size & Descriptions
         //-------------------------------------------//----------------------------------
-        .i_adr             ( w_bus_adr[13:0]      ), // [14] PRG ROM address bus
-        .o_rdat            ( r_prg_rdat           ));// [ 8] PRG ROM read data bus
+        .i_clk             ( i_clk                ), // [ 1] Clock input
+        .i_rst_n           ( i_rst_n              ), // [ 1] Active low reset input
+        //-------------------------------------------//----------------------------------
+        // CPU Interface                             // Size & Descriptions
+        //-------------------------------------------//----------------------------------
+        .i_cpu_adr         ( w_bus_adr            ), // [16] CPU address bus
+        .i_cpu_wr          ( w_cpu_wr             ), // [ 1] CPU write strobe
+        .i_cpu_wdat        ( i_cpu_wdat           ), // [ 8] CPU write data bus
+        .o_cpu_rdat        ( r_prg_rdat           ), // [ 8] Cartridge read data bus
+        .o_cpu_sel         (                      ));// [ 1] Unused until WRAM lands
 
     // Dedicated CPU RAM module handles internal RAM storage and read/write operations.
     nes_cpu_ram u_cpu_ram

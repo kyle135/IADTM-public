@@ -26,60 +26,31 @@ module nes_fpga_rom_tb;
     // DUT ports
     reg         clk;
     reg         rst_n;
-    wire [3:0]  leds;
-    reg  [3:0]  ckey;
-    wire [3:0]  dig;
-    wire [7:0]  seg;
+    reg         btn1_a_n, btn1_b_n, btn1_sel_n, btn1_start_n;
+    reg         btn1_up_n, btn1_down_n, btn1_left_n, btn1_right_n;
+    reg         btn2_a_n, btn2_b_n, btn2_sel_n, btn2_start_n;
+    reg         btn2_up_n, btn2_down_n, btn2_left_n, btn2_right_n;
     wire        beep;
-    reg         ir;
-    tri         i2c_scl;
-    tri         i2c_sda;
-    tri         scl;
-    tri         sda;
-    wire        uart_txd;
-    reg         uart_rxd;
-    reg         ps_clock;
-    reg         ps_data;
     wire        vga_hsync;
     wire        vga_vsync;
     wire [7:0]  vga_r;
     wire [7:0]  vga_g;
     wire [7:0]  vga_b;
-    wire        lcd_rw;
-    wire        lcd_rs;
-    wire        lcd_en;
-    wire [7:0]  lcd_d;
-    wire        sd_clk;
-    wire        sd_cke;
-    wire        sd_cs_n;
-    wire        sd_ras_n;
-    wire        sd_cas_n;
-    wire        sd_we_n;
-    wire        sd_ldqm;
-    wire        sd_udqm;
-    wire [1:0]  sd_bs;
-    wire [11:0] sd_a;
-    tri  [15:0] sd_dq;
 
     nes dut (
-        .i_clk      (clk),      .i_rst_n     (rst_n),
-        .o_leds     (leds),     .i_ckey     (ckey),
-        .o_dig      (dig),      .o_seg      (seg),
-        .o_beep     (beep),     .i_ir       (ir),
-        .t_i2c_scl  (i2c_scl),  .t_i2c_sda  (i2c_sda),
-        .t_scl      (scl),      .t_sda      (sda),
-        .o_uart_txd (uart_txd), .i_uart_rxd (uart_rxd),
-        .i_ps_clock (ps_clock), .i_ps_data  (ps_data),
-        .o_vga_hsync(vga_hsync),.o_vga_vsync(vga_vsync),
-        .o_vga_r    (vga_r),    .o_vga_g    (vga_g),    .o_vga_b    (vga_b),
-        .o_lcd_rw   (lcd_rw),   .o_lcd_rs   (lcd_rs),
-        .o_lcd_en   (lcd_en),   .o_lcd_d    (lcd_d),
-        .o_sd_clk   (sd_clk),   .o_sd_cke   (sd_cke),
-        .o_sd_cs_n  (sd_cs_n),  .o_sd_ras_n (sd_ras_n),
-        .o_sd_cas_n (sd_cas_n), .o_sd_we_n  (sd_we_n),
-        .o_sd_ldqm  (sd_ldqm),  .o_sd_udqm  (sd_udqm),
-        .o_sd_bs    (sd_bs),    .o_sd_a     (sd_a),
-        .t_sd_dq    (sd_dq)
+        .i_clk           (clk),           .i_rst_n         (rst_n),
+        .i_btn1_a_n      (btn1_a_n),      .i_btn1_b_n      (btn1_b_n),
+        .i_btn1_sel_n    (btn1_sel_n),    .i_btn1_start_n  (btn1_start_n),
+        .i_btn1_up_n     (btn1_up_n),     .i_btn1_down_n   (btn1_down_n),
+        .i_btn1_left_n   (btn1_left_n),   .i_btn1_right_n  (btn1_right_n),
+        .i_btn2_a_n      (btn2_a_n),      .i_btn2_b_n      (btn2_b_n),
+        .i_btn2_sel_n    (btn2_sel_n),    .i_btn2_start_n  (btn2_start_n),
+        .i_btn2_up_n     (btn2_up_n),     .i_btn2_down_n   (btn2_down_n),
+        .i_btn2_left_n   (btn2_left_n),   .i_btn2_right_n  (btn2_right_n),
+        .o_beep          (beep),
+        .o_vga_hsync     (vga_hsync),     .o_vga_vsync     (vga_vsync),
+        .o_vga_r         (vga_r),         .o_vga_g         (vga_g),
+        .o_vga_b         (vga_b)
     );
 
     initial begin
@@ -268,12 +239,15 @@ module nes_fpga_rom_tb;
         bmp_path              = "sw/out/nes_frame.ppm";
         capture_frame         = 1;
 
-        rst_n    = 1'b0;
-        ckey     = 4'hF;
-        ir       = 1'b1;
-        uart_rxd = 1'b1;
-        ps_clock = 1'b1;
-        ps_data  = 1'b1;
+        rst_n        = 1'b0;
+        btn1_a_n     = 1'b1; btn1_b_n     = 1'b1;
+        btn1_sel_n   = 1'b1; btn1_start_n = 1'b1;
+        btn1_up_n    = 1'b1; btn1_down_n  = 1'b1;
+        btn1_left_n  = 1'b1; btn1_right_n = 1'b1;
+        btn2_a_n     = 1'b1; btn2_b_n     = 1'b1;
+        btn2_sel_n   = 1'b1; btn2_start_n = 1'b1;
+        btn2_up_n    = 1'b1; btn2_down_n  = 1'b1;
+        btn2_left_n  = 1'b1; btn2_right_n = 1'b1;
 
         for (fetch_idx = 0; fetch_idx < 64; fetch_idx = fetch_idx + 1)
             unique_fetch_addrs[fetch_idx] = 16'h0000;
@@ -299,8 +273,8 @@ module nes_fpga_rom_tb;
             $fatal(1, "FAIL: reference_trace_entries requires reference_trace");
         end
 
-        rom_reset_lo_byte = dut.u_nes_cpu_map.u_nes_prg_rom.f_prg_rom_byte(15'h7FFC);
-        rom_reset_hi_byte = dut.u_nes_cpu_map.u_nes_prg_rom.f_prg_rom_byte(15'h7FFD);
+        rom_reset_lo_byte = dut.u_nes_cpu_map.u_nes_cart.g_mapper0.u_mapper.u_prg_banks.r_mem[14'h3FFC];
+        rom_reset_hi_byte = dut.u_nes_cpu_map.u_nes_cart.g_mapper0.u_mapper.u_prg_banks.r_mem[14'h3FFD];
 
         repeat (20) @(posedge clk);
         rst_n = 1'b1;
