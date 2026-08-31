@@ -100,6 +100,10 @@ module mot_68000
     logic [ 2:0] w_dec_reg9;                    // Register/opmode field: opcode[11:9]
     logic [ 2:0] w_dec_opmode;                  // Opmode/dest-mode field: opcode[8:6]
     logic [ 3:0] w_dec_cond;                    // Condition-code field: opcode[11:8]
+    logic [ 7:0] w_dec_disp8;                   // Low byte: opcode[7:0]
+    logic        w_dec_is_bra;                  // BRA
+    logic        w_dec_is_bsr;                  // BSR
+    logic        w_dec_is_bcc;                  // Bcc
     logic        w_dec_is_move;                 // MOVE
     logic        w_dec_is_movea;                // MOVEA
     logic [ 1:0] w_dec_move_size;                // MOVE size
@@ -134,7 +138,8 @@ module mot_68000
                           w_reg_a[6], w_reg_usp, w_reg_ssp, w_reg_a7, w_pc, w_sr, w_sr_t,
                           w_sr_ipl_mask, w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c, w_sr_ccr,
                           w_ir_opcode, w_dec_line, w_dec_ea_mode, w_dec_ea_reg, w_dec_reg9,
-                          w_dec_opmode, w_dec_cond, w_dec_is_move, w_dec_is_movea,
+                          w_dec_opmode, w_dec_cond, w_dec_disp8, w_dec_is_bra, w_dec_is_bsr,
+                          w_dec_is_bcc, w_dec_is_move, w_dec_is_movea,
                           w_dec_move_size, w_dec_is_moveq, w_dec_moveq_data, w_dec_illegal};
 
     //-----------------------------------------------------------------------------------
@@ -263,6 +268,13 @@ module mot_68000
         .o_reg9             ( w_dec_reg9             ), // [O][3]  Register/opmode field
         .o_opmode           ( w_dec_opmode           ), // [O][3]  Opmode/dest-mode field
         .o_cond             ( w_dec_cond             ), // [O][4]  Condition-code field
+        .o_disp8            ( w_dec_disp8            ), // [O][8]  Low byte: opcode[7:0]
+        //----------------------------------------------//-------------------------------
+        // Bcc / BSR / BRA (line 6)                     // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_bra           ( w_dec_is_bra           ), // [O][1]  BRA
+        .o_is_bsr           ( w_dec_is_bsr           ), // [O][1]  BSR
+        .o_is_bcc           ( w_dec_is_bcc           ), // [O][1]  Bcc
         //----------------------------------------------//-------------------------------
         // MOVE / MOVEA (lines 1-3)                     // Size & Descriptions
         //----------------------------------------------//-------------------------------

@@ -33,9 +33,9 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 The 68000 path has cleared Gate 1 and made a first pass at Gate 2: the
 top-level external interface is a lint-clean skeleton, the architectural
 state exists as real, reset-correct storage sub-modules, and the fetch/decode
-front end now resolves the MOVE/MOVEA/MOVEQ families plus the two
-permanently-unassigned opcode lines. The rest of the opcode map is decoded
-incrementally as Gates 4-7 land.
+front end now resolves the MOVE/MOVEA/MOVEQ families, the entire Bcc/BSR/BRA
+line, and the two permanently-unassigned opcode lines. The rest of the opcode
+map is decoded incrementally as Gates 4-7 land.
 
 ### Implemented and build-proven
 
@@ -68,17 +68,20 @@ incrementally as Gates 4-7 land.
 - `hdl/mot_68000_decoder.sv` — combinational decode of the operation word:
   the generic field positions shared by most of the opcode map (instruction
   line, the single-EA mode/register pair, the `[11:9]` register/opmode
-  field, the `[11:8]` condition-code field), full resolution of MOVE/MOVEA
-  (lines 1-3, including the MOVE.B-to-`An` illegal encoding) and MOVEQ
-  (line 7), and the two permanently-unassigned lines (Line A, Line F)
-  flagged illegal. Verified against hand-computed opcodes for each of these
-  cases with an Icarus Verilog testbench (not yet checked in — no `hvl/`
-  baseline lands until Gate 10). Every other line is left unclassified,
-  picked up as Gates 4-7 implement the instructions that live there.
+  field, the `[11:8]` condition-code field, the `[7:0]` low byte), full
+  resolution of MOVE/MOVEA (lines 1-3, including the MOVE.B-to-`An` illegal
+  encoding), MOVEQ (line 7), Bcc/BSR/BRA (line 6 in full — condition 0000 is
+  BRA, 0001 is BSR, 0010-1111 are the 14 true conditional branches, with no
+  illegal encoding anywhere in this line), and the two permanently-unassigned
+  lines (Line A, Line F) flagged illegal. Verified against hand-computed
+  opcodes for each of these cases with an Icarus Verilog testbench (not yet
+  checked in — no `hvl/` baseline lands until Gate 10). Every other line is
+  left unclassified, picked up as Gates 4-7 implement the instructions that
+  live there.
 
 ### Still missing
 
-- Full opcode-map decode (lines 0, 4, 5, 6, 8, 9, B, C, D, E), the control
+- Full opcode-map decode (lines 0, 4, 5, 8, 9, B, C, D, E), the control
   microsequencer, the ALU, effective-address datapath, and bus sequencing
   that will drive the Gate 1 registers' write ports and the Gate 2
   instruction register's load port (all currently tied off).
@@ -98,7 +101,7 @@ order they should be tackled.
 |---|---|---|---|
 | External interface | Top-level skeleton with the full 68000 pin set; outputs tied to post-reset idle. | Keep the port contract stable while sub-modules replace the tie-offs. | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; write ports tied off. | Wire real write strobes in from the control unit as later gates land; load SSP/PC from the vector table on reset once fetch/bus exist. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
-| Fetch/decode | Instruction register plus a decoder resolving MOVE/MOVEA/MOVEQ and the generic field positions; Lines A/F flagged illegal; lines 0/4/5/6/8/9/B/C/D/E undecoded. | Extend the decoder line-by-line as each ISA gate (4-7) lands; add extension-word decode once addressing modes (Gate 3) need it. | Decoder resolves operation, size, and addressing fields for the implemented opcode map; spot-checked against the programmer's reference. |
+| Fetch/decode | Instruction register plus a decoder resolving MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full), and the generic field positions; Lines A/F flagged illegal; lines 0/4/5/8/9/B/C/D/E undecoded. | Extend the decoder line-by-line as each ISA gate (4-7) lands; add extension-word decode once addressing modes (Gate 3) need it. | Decoder resolves operation, size, and addressing fields for the implemented opcode map; spot-checked against the programmer's reference. |
 | Addressing modes | None. | The 14 effective-address modes and the EA-calculation datapath. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
 | ISA coverage | None. | Data movement, integer arithmetic (incl. MULU/MULS, DIVU/DIVS), logic/shift/bit, and program control. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | None. | The 256-entry vector table, reset/bus-error/address-error/trap handling, and 7-level auto/vectored interrupts. | Exception-entry stack frames match the datasheet; autovector and vectored IACK cycles both work. |
@@ -153,9 +156,10 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 ### In-Progress Gates
 
 - Gate 2: fetch/decode front end (`hdl/mot_68000_instruction_register.sv`,
-  `hdl/mot_68000_decoder.sv`). MOVE/MOVEA/MOVEQ and Lines A/F resolved;
-  lines 0/4/5/6/8/9/B/C/D/E still undecoded. **In progress** — closes out
-  as Gates 4-7 add the instructions those lines encode.
+  `hdl/mot_68000_decoder.sv`). MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full),
+  and Lines A/F resolved; lines 0/4/5/8/9/B/C/D/E still undecoded.
+  **In progress** — closes out as Gates 4-7 add the instructions those
+  lines encode.
 
 ### Roadmap Ladder
 
@@ -194,11 +198,13 @@ size (byte/word/long), addressing-mode, and register fields extracted for the
 implemented opcode map, with no execution behind them. Success criteria:
 table-driven checks of the decoder outputs against the programmer's reference.
 **In progress:** `mot_68000_instruction_register.sv` and `mot_68000_decoder.sv`
-resolve the generic field positions, MOVE/MOVEA/MOVEQ (lines 1-3, 7), and the
-two permanently-unassigned lines (A, F); extension-word decode and the
-remaining lines (0, 4, 5, 6, 8, 9, B, C, D, E) are added incrementally as
-Gate 3's addressing modes and Gates 4-7's instruction families need them —
-this gate closes when the opcode map they cover is fully decoded.
+resolve the generic field positions, MOVE/MOVEA/MOVEQ (lines 1-3, 7),
+Bcc/BSR/BRA (line 6, in full — this line needed no other gate in place since
+none of its 16 condition encodings are illegal), and the two
+permanently-unassigned lines (A, F); extension-word decode and the remaining
+lines (0, 4, 5, 8, 9, B, C, D, E) are added incrementally as Gate 3's
+addressing modes and Gates 4-7's instruction families need them — this gate
+closes when the opcode map they cover is fully decoded.
 
 Define Gate 3 as the addressing-mode gate: the effective-address datapath for
 all 14 modes — data/address register direct; address register indirect with
@@ -335,3 +341,4 @@ Gate 10.
 | 2026-08-29 | — | Gate 1 | Added the register file, PC, and status-register sub-modules and instantiated them from the top level, closing Gate 1 (architectural state). |
 | 2026-08-29 | — | Roadmap | Extended the gate ladder with Gates 13-18 (cycle-accurate timing, prefetch-queue fidelity, exception/stack-frame fidelity, documented silicon quirks, golden-reference verification, and real-software/board bring-up) marking the path from a functionally correct core to a reference-quality one. |
 | 2026-08-29 | — | Gate 2 | Added the instruction register and decoder, resolving MOVE/MOVEA/MOVEQ and the two unassigned opcode lines; verified against hand-computed opcodes. Gate 2 stays in progress until the remaining lines are decoded alongside Gates 4-7. |
+| 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line 6 (Bcc/BSR/BRA) and added the generic `o_disp8` field; verified against hand-computed opcodes with an Icarus Verilog testbench. Line 6 needed no other gate in place first since all 16 condition encodings are legal. Gate 2 remains in progress for lines 0, 4, 5, 8, 9, B, C, D, E. |

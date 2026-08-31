@@ -8,12 +8,14 @@
 //      Combinational decode front end for the 68000's 16-bit operation word. Extracts
 //      the generic field positions shared by most of the opcode map (instruction line,
 //      the single-effective-address mode/register pair, the [11:9] register/opmode
-//      field, and the [11:8] condition-code field), and fully resolves the two
-//      instruction families whose bit patterns are unambiguous without any other gate
-//      in place: MOVE/MOVEA (lines 1-3) and MOVEQ (line 7). The two permanently
-//      unassigned lines (Line A, Line F) are flagged illegal. Every other line is left
-//      undecoded here and picked up incrementally as Gates 4-7 implement the
-//      instructions that live there.
+//      field, and the [11:8] condition-code field), and fully resolves the instruction
+//      families whose bit patterns are unambiguous without any other gate in place:
+//      MOVE/MOVEA (lines 1-3), MOVEQ (line 7), and Bcc/BSR/BRA (line 6, the entire
+//      line -- condition 0000 is BRA and 0001 is BSR, with 0010-1111 covering the
+//      remaining 14 true conditional branches; there is no illegal encoding in this
+//      line). The two permanently unassigned lines (Line A, Line F) are flagged
+//      illegal. Every other line is left undecoded here and picked up incrementally as
+//      Gates 4-7 implement the instructions that live there.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -32,6 +34,13 @@ module mot_68000_decoder
     output logic [  2:0] o_reg9,                 // Register/opmode field: opcode[11:9]
     output logic [  2:0] o_opmode,               // Opmode/dest-mode field: opcode[8:6]
     output logic [  3:0] o_cond,                 // Condition-code field: opcode[11:8]
+    output logic [  7:0] o_disp8,                // Low byte: opcode[7:0]
+    //------------------------------------------//---------------------------------------
+    // Bcc / BSR / BRA (line 6)                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_bra,               // BRA (o_cond == 4'h0)
+    output logic         o_is_bsr,               // BSR (o_cond == 4'h1)
+    output logic         o_is_bcc,               // Bcc, true condition (o_cond >= 4'h2)
     //------------------------------------------//---------------------------------------
     // MOVE / MOVEA (lines 1-3)                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -65,6 +74,7 @@ module mot_68000_decoder
     assign o_reg9     = i_opcode[11:9];
     assign o_opmode   = i_opcode[ 8:6];
     assign o_cond     = i_opcode[11:8];
+    assign o_disp8    = i_opcode[ 7:0];
 
     assign c_move_group = (o_line == 4'b0001) || (o_line == 4'b0010) || (o_line == 4'b0011);
     assign o_move_size  = (o_line == 4'b0001) ? 2'b00                // byte
@@ -79,6 +89,15 @@ module mot_68000_decoder
 
     assign o_is_moveq    = (o_line == 4'b0111) && (i_opcode[8] == 1'b0);
     assign o_moveq_data  = i_opcode[7:0];
+
+    // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
+    // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
+    // true 2-way conditional branch. The 8-bit displacement in the operation word
+    // (o_disp8) is $00 when a 16-bit extension-word displacement follows -- fetching
+    // that word is the control unit's job (Gate 9), not this decoder's.
+    assign o_is_bra      = (o_line == 4'b0110) && (o_cond == 4'h0);
+    assign o_is_bsr      = (o_line == 4'b0110) && (o_cond == 4'h1);
+    assign o_is_bcc      = (o_line == 4'b0110) && (o_cond >= 4'h2);
 
     // Illegal: the two permanently-unassigned lines, plus the two undefined encodings
     // already resolvable at this gate (MOVE.B with an address-register destination has
