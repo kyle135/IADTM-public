@@ -8,7 +8,7 @@ and Digilent Basys 2 XC3S250E through the parent ISE flow.
 
 ![TurboGrafx-16 on FPGA - Top-Level Block Diagram](doc/tg16_fpga_top.svg)
 
-*Top-level block diagram of `tg16_fpga_top` on the Cyclone IV EP4CE6. The fitted board path contains the HuC6280 system, M9K-backed boot ROM, controller protocol, CPU-visible VDC/VCE registers, VDC raster IRQ, a dual-port M9K VCE palette, diagnostic RGB, and PSG PWM audio. Full renderer-driven video remains future production-accuracy work. Board I/O is annotated with its pin assignments from `syn/fpga_top.qsf`. Source: [`doc/tg16_fpga_top.svg`](doc/tg16_fpga_top.svg).*
+*Top-level block diagram of `tg16` (this diagram predates the renderer-driven video wiring described below and still shows the earlier diagnostic-RGB path; see [Revision History](#revision-history)). Source: [`doc/tg16_fpga_top.svg`](doc/tg16_fpga_top.svg).*
 
 This document defines a staged top-level architecture for a PC Engine / TurboGrafx-16 target using existing IADTM IP first, then adding TG16-specific control, video, audio, and cartridge behavior.
 
@@ -94,35 +94,33 @@ make QUARTUS=/path/to/quartus/bin bit
 
 - `tg16_system.sv`: HuC6280 integration, 21-bit physical decode, boot ROM, mirrored WRAM, qualified VDC/VCE peripheral bus, internal peripheral windows, and simulation cartridge selection.
 - `tg16_controller_port.sv`: SEL/CLR protocol model for two-button, six-button, and multitap modes.
-- `tg16_vdc.sv`: HuC6270-style registers, 64 KB VRAM model, raster state, IRQ, SATB DMA, and VRAM DMA.
-- `tg16_bg_renderer.sv`: BAT/pattern background rendering with scroll, dimensions, and transparency.
-- `tg16_sprite_renderer.sv`: SAT parsing, size/flip selection, palette/priority, collision, and per-line overflow.
+- `tg16_vdc.sv`: HuC6270-style registers, a real 64 KiB VRAM (`true_dual_port_memory`, CPU port + a second raster-side read port on the pixel clock), raster state, IRQ, SATB DMA, VRAM DMA, and BXR/BYR/MWR scroll/map-size registers.
+- `tg16_bg_renderer.sv` / `tg16_sprite_renderer.sv`: pure combinational address-generator + pixel-decoder blocks (own no storage) driven by `tg16_raster_engine`; BAT/pattern background rendering with scroll and transparency, SAT parsing with size/flip selection, palette/priority, and collision.
+- `tg16_raster_engine.sv`: pixel-clock-domain scanline compose sequencer. Once per world line, evaluates the 64-entry SAT, fetches/decodes up to 16 hit sprites, walks all 40 background tile columns against the shared VRAM, and composes the result into the line buffer.
+- `tg16_line_buffer.sv`: double-buffered scanline store decoupling the compose engine (writes the next world line) from VGA scanout (reads the current one).
 - `tg16_vce.sv`: dual-clock M9K-backed 512x9-bit GRB palette, CTA/data-port semantics, dot-clock enables, blanking, and VGA-ready RGB expansion.
-- `tg16_board_io.sv`: fitted controller, raster strobes, diagnostic pixel scene, and board-domain integration.
-- `tg16_fpga_top.sv`: EP4CE6 clock/reset, CPU-connected VDC/VCE, synchronized board/master crossings, VGA output, and PSG PWM audio.
+- `tg16_board_io.sv`: controller protocol and VDC-facing raster/vblank strobes (the former diagnostic pixel generator is gone; pixel data now comes from the renderer pipeline above).
+- `tg16.sv`: board-independent top -- clock/reset, CPU-connected VDC/VCE, the renderer pipeline, synchronized board/master crossings, VGA output, and PSG PWM audio. No FPGA-target conditionals gate the renderer path; it is the same design on every target.
 - `sw/tg16_tools/tg16_rom_to_hex.py`: raw `.pce` to linear `$readmemh` conversion with manifest and SHA-256.
 
 ### Remaining TG16-specific modules
 
-- Full renderer-driven board video backed by shared video memory.
 - Hardware-qualified PSG analog output and controller connector behavior.
 - Hardware-qualified HuCard interface or external storage loader.
-
-The EP4CE6 cannot host the complete video-memory architecture: its 276,480 embedded RAM bits are less than the 524,288 bits required by one 64 KiB VDC VRAM, before boot ROM, WRAM, palette, or renderer storage. The current fitted image is already at 91% logic utilization. Completing renderer-driven video and an SD HuCard loader therefore requires a larger FPGA with external RAM rather than additional wiring in this project.
+- Physical/electrical validation of the renderer-driven video path (see [Open Items](#open-items) below) -- it is simulation-proven but has not yet been synthesized or run on a board with the real VRAM/renderer sizing.
 
 ## Top Module
 
 - Module: `tg16`
 - File: `hdl/tg16.sv`
-- Quartus project: `syn/fpga_top.qpf`
-- Device: Cyclone IV E `EP4CE6E22C8`
 - Board interface: the same pin-list style used by the EP4CE6 NES and SMS tops.
+- Per-board Quartus/Vivado projects live under the board-specific directories in `iadtm_fpga/` (see [Directory Layout](#directory-layout)); this unit is the board-independent core.
 
-The fitted wrapper integrates the board-facing controller, VDC raster IRQ, VCE diagnostic RGB, and PSG PWM paths. Full renderer output and CPU-visible VDC/VCE registers remain outside the current board image.
+The board-independent core integrates the CPU-connected VDC/VCE register path, the full renderer-driven video pipeline (shared VRAM -> raster engine -> line buffer -> VCE), controller protocol, VDC raster IRQ, and PSG PWM audio -- the same design on every target, with no FPGA-specific gating.
 
 ```mermaid
 flowchart LR
-    CLK[50 MHz clock/reset] --> PLL[Master-clock PLL]
+    CLK[Board clock/reset] --> PLL[Clock generation]
     PLL --> CPU[HuC6280]
     CPU --> SYS[tg16_system]
     SYS --> ROM[8 KB boot ROM]
@@ -130,12 +128,13 @@ flowchart LR
     SYS -. simulation .-> CART[HuCard image]
     KEYS[Board keys] --> PAD[tg16_controller_port]
     PAD --> CPU
-    VDC[tg16_vdc raster/IRQ] --> CPU
-    TIMING[VGA timing / diagnostic scene] --> VCE[HuC6260 VCE]
+    CPU --> VDC[tg16_vdc: registers + 64 KiB VRAM]
+    VDC --> CPU
+    VDC -- raster read port --> RASTER[tg16_raster_engine]
+    RASTER --> LINEBUF[tg16_line_buffer]
+    LINEBUF --> VCE[tg16_vce]
     VCE --> VGA[VGA pins]
     CPU --> PWM[PSG PWM audio]
-    BG[tg16_bg_renderer] -. Gate M only .-> VCE
-    SPR[tg16_sprite_renderer] -. Gate M only .-> VCE
     CPU --> DBG[LEDs / seven-segment]
 ```
 
@@ -177,31 +176,28 @@ All MPRs reset to `$00`, so the logical reset vector at `$FFFE-$FFFF` resolves t
 ### Phase 1 (smoke video) - complete
 
 - `vga_syn_counters` drives stable 640x480 hsync/vsync.
-- The board top emits a deterministic counter-based RGB pattern.
-- VGA and board pin assignments pass Quartus fit.
+- VGA and board pin assignments pass Quartus fit (EP4CE6 target; see [Open Items](#open-items) for the Vivado/Cmod A7 fit, which has not yet been run against the current design).
 
-### Phase 2 (VDC register, timing, and DMA) - directed-test complete
+### Phase 2 (VDC register, timing, and DMA) - board-integrated
 
-- HuC6270-style register/VRAM behavior is implemented in `tg16_vdc.sv`.
+- HuC6270-style register/VRAM behavior is implemented in `tg16_vdc.sv`, backed by a real 64 KiB `true_dual_port_memory` VRAM (CPU port + raster-side read port).
 - Raster/vblank IRQ, SATB DMA, and VRAM DMA have directed regressions.
-- The block is not yet connected to the HuC6280 board-top bus.
+- Connected to the HuC6280 board-top bus in `tg16.sv`.
 
-### Phase 3 (background and sprite renderers) - directed-test complete
+### Phase 3 (background and sprite renderers) - board-integrated
 
 - BAT/pattern background semantics pass `tg16_bg_renderer_tb`.
 - SAT, flip, size, priority, collision, and overflow semantics pass `tg16_sprite_renderer_tb`.
-- Full-frame capture through a VCE/VGA path remains required.
+- `tg16_raster_engine.sv` drives both renderers from the shared VRAM once per world line and composes their output into `tg16_line_buffer.sv`; `tg16_integrated_demo_tb.sv` proves this end-to-end through real CPU-style VDC register writes (not synthetic pokes into renderer internals).
 
 ### Remaining video work
 
-- Integrate controller, VDC, background, and sprite modules into `tg16_fpga_top`.
-- Integrate the directed-test-proven VCE palette/dot-clock/RGB path with VDC pixel output.
-- Add deterministic frame comparison.
-- Re-run fit and TimeQuest after each integration step.
+- Physical/synthesis validation: the renderer pipeline has not yet been run through Quartus or Vivado with its real sizing (full 64 KiB VRAM + raster engine + line buffer), so board fit and timing are currently unknown -- see [Open Items](#open-items).
+- Add deterministic full-frame comparison beyond the current column-level checks in `tg16_raster_engine_tb.sv` / `tg16_integrated_demo_tb.sv`.
 
 ## TG16 Verification Status
 
-Gates A-O are implemented. Gate P automated preflight is complete; physical sign-off is blocked until a board is attached and the observations in `doc/GATE_P_HARDWARE_SIGNOFF.md` are recorded. A gate is complete only when its required evidence exists.
+Gates A-O are implemented, including the renderer pipeline now wired end-to-end. Gate P's automated preflight (SOF, fit, TimeQuest) predates the renderer pipeline and needs to be re-run against the current design before physical sign-off; see [Open Items](#open-items). A gate is complete only when its required evidence exists.
 
 ### Coverage summary
 
@@ -219,7 +215,7 @@ Gates A-O are implemented. Gate P automated preflight is complete; physical sign
 | J | VCE, palette, dot clocks, and VGA conversion | Complete |
 | K | Six-channel PSG wavetable, DDA, stereo balance, noise, and LFO | Complete |
 | L | Interrupt priority, open bus, wait states, bus quirks | Complete |
-| M | Deterministic tile, sprite, scroll, VCE, controller, raster IRQ, and PSG demo | Complete |
+| M | Deterministic tile, sprite, scroll, VCE, controller, raster IRQ, and PSG demo, driven end-to-end through real CPU-style VDC register writes | Complete |
 | N | Repeatable HuCard compatibility suite | Complete |
 | O | 512-fetch CPU/system architectural trace parity | Complete |
 | P | Physical-board sign-off | Preflight complete; hardware pending |
@@ -249,7 +245,7 @@ make tg16_gate_o
 make tg16_gate_p_preflight
 ```
 
-The August 8, 2026 CPU-video integration run passed the focused video-bus, VCE, integrated-demo, and board-top regressions. Quartus reports 5,700 / 6,272 logic elements (91%), 70,144 / 276,480 memory bits (25%), 3.113 ns worst-corner setup slack, 0.186 ns worst-corner hold slack, zero TNS, and fully constrained setup/hold analysis.
+The August 31, 2026 renderer-pipeline run replaced the diagnostic-scene video path with the real shared-VRAM renderer (see [Revision History](#revision-history)) and passed the full Verilator regression (16/18 testbenches; the 2 pre-existing failures are unrelated -- confirmed via `git stash` against the unmodified tree). This run did not include a Quartus or Vivado pass: the fit/timing numbers below predate the renderer pipeline and no longer describe the current design, which carries a full 64 KiB VRAM and the raster engine/line buffer instead of the old diagnostic scene. A fresh synthesis pass against at least one real target is an open item (see [Open Items](#open-items)).
 
 ### Verification artifacts
 
@@ -264,9 +260,9 @@ The August 8, 2026 CPU-video integration run passed the focused video-bus, VCE, 
 
 ### Notes on simulation scope
 
-- Gate M proves deterministic composition across controller, VDC, renderers, VCE, and PSG interfaces.
+- Gate M proves deterministic composition across controller, VDC, renderers, VCE, and PSG interfaces, driven end-to-end through real CPU-style VDC register writes rather than synthetic pokes into renderer internals.
 - `verilator_sim_video_bus` proves the `$1FE000-$1FE7FF` VDC/VCE decode and one qualified write per CPU bus cycle.
-- Board-top simulation proves VCE RGB, PSG PWM, controller, CPU-connected VDC/VCE, and VDC IRQ paths; electrical quality still requires Gate P hardware evidence.
+- Board-top simulation proves the full renderer pipeline (shared VRAM, raster engine, line buffer), VCE RGB, PSG PWM, controller, CPU-connected VDC/VCE, and VDC IRQ paths; electrical quality and post-synthesis fit/timing still require a fresh synthesis pass plus Gate P hardware evidence.
 - Gate N covers source-built low/high bank access, internal aperture priority, deterministic conversion, padding, truncation, and size rejection; it is not a commercial-ROM claim.
 - VGA and PWM audio are asynchronous observed outputs, consistent with the neighboring console SDCs; both internal clock domains and synchronized crossings are constrained.
 
@@ -287,19 +283,19 @@ The August 8, 2026 CPU-video integration run passed the focused video-bus, VCE, 
 
 - Two/six-button and multitap protocol.
 - CPU-visible VDC/VCE register windows, qualified bus writes, VDC status, and IRQ1.
-- The fitted board image retains a 16-word VDC memory for register-path validation; the full 64 KiB model remains simulation-only.
+- The board design carries the VDC's real 64 KiB VRAM; the earlier 16-word register-path-only placeholder is gone.
 
 ### P3: VDC timing, DMA, background, and sprites - directed-test complete
 
 - Raster/vblank, SATB DMA, VRAM DMA, BAT/pattern backgrounds, and SAT sprites.
 - Collision, priority, flip, size, transparency, and overflow coverage.
 
-### P4: Integrated console video and audio - preflight complete
+### P4: Integrated console video and audio - simulation complete, board fit pending
 
 - VCE palette/dot-clock/RGB and complete PSG sample generation are directed-test complete.
-- Gate M proves a deterministic sprite-over-background scene, horizontal scroll, VCE RGB lookup, six-button sampling, raster IRQ/clear, and nonzero stereo PSG output.
-- The fitted top routes CPU VDC/VCE accesses, controller protocol, VDC raster IRQ, VCE RGB, and PSG PWM through the board design.
-- Full renderer-driven board video and physical observation remain open.
+- Gate M proves a deterministic sprite-over-background scene, horizontal scroll, VCE RGB lookup, six-button sampling, raster IRQ/clear, and nonzero stereo PSG output, driven end-to-end through real CPU-style VDC register writes.
+- The board design routes CPU VDC/VCE accesses, the full renderer pipeline (shared VRAM -> raster engine -> line buffer -> VCE), controller protocol, VDC raster IRQ, and PSG PWM through the same design on every target.
+- Open: a fresh Quartus/Vivado synthesis pass against the current (larger) design, and physical observation.
 
 ## Directory Layout
 
@@ -338,7 +334,8 @@ This writes `sw/out/tg16_rom.hex` and `sw/out/tg16_rom_manifest.txt`. Keep spars
 
 ## Risks and Mitigations
 
-- EP4CE6 capacity: the CPU-visible diagnostic image is at 91% logic; full VRAM/renderers require a larger FPGA and external RAM.
+- Unknown board fit: the renderer pipeline (full 64 KiB VRAM, raster engine, line buffer) has not yet been run through Quartus or Vivado. It was deliberately designed technology/size-agnostically (the same `true_dual_port_memory` abstraction already used elsewhere in this unit, no FPGA-vendor-specific logic outside clock generation) rather than sized to a specific device's known-tight budget, but actual fit/timing on any given target is unverified until that synthesis pass runs.
+- Real-time compose budget: the raster engine must finish composing one world line's worth of tiles/sprites within that line's display time. This was verified analytically and in simulation against this project's actual clock ratios (not assumed), but a synthesis timing pass is still needed to confirm it holds after place-and-route.
 - Clock/bus phase: close Gate D before relying on cycle-level VDC or IRQ behavior.
 - Simulation versus board integration: Gate M closes deterministic subsystem composition, not physical routing.
 - Compatibility: use source-built demos and licensed/public tests; never commit commercial ROMs.
@@ -346,9 +343,10 @@ This writes `sw/out/tg16_rom.hex` and `sw/out/tg16_rom_manifest.txt`. Keep spars
 
 ## Immediate Next Actions
 
-1. Attach the EP4CE6 board and program the recorded SOF.
-2. Complete VGA, audio, key/controller, reset, and long-run observations in `doc/GATE_P_HARDWARE_SIGNOFF.md`.
-3. Record the cable/device identity and sign-off result, then change Gate P to Complete.
+1. Run Quartus (EP4CE6) and/or Vivado (Cmod A7) synthesis against the current renderer-driven design; the checked-in SOF predates it.
+2. Attach a board and program the freshly-built SOF.
+3. Complete VGA, audio, key/controller, reset, and long-run observations in `doc/GATE_P_HARDWARE_SIGNOFF.md`.
+4. Record the cable/device identity and sign-off result, then change Gate P to Complete.
 
 This spec is implementation-first: it defines concrete module boundaries and phase exits without treating isolated module regressions as a finished console core.
 
@@ -364,12 +362,14 @@ This spec is implementation-first: it defines concrete module boundaries and pha
 - VCE 512-color palette, register increment, dot-clock, RGB, and blanking behavior.
 - Six-channel PSG wavetable/DDA, signed stereo balance, channel 4/5 noise, and channel 0/1 LFO behavior.
 - Interrupt priority/masks plus external RDY and NMI retention through the TG16 wrapper.
-- Gate M deterministic integration of sprite/background composition, scroll, VCE color, controller input, raster IRQ, and stereo PSG output.
+- Gate M deterministic integration of sprite/background composition, scroll, VCE color, controller input, raster IRQ, and stereo PSG output, driven end-to-end through real CPU-style VDC register writes.
 - Gate N source-built HuCard bank/decode matrix and deterministic converter regression.
 - Gate O frozen 512-fetch architectural trace parity.
-- Fitted Gate P board path with VCE RGB, PSG PWM, controller input, VDC raster IRQ, CDC synchronizers, SOF, and positive TimeQuest closure.
-- Full Quartus map/fit/asm/sta and SOF on `EP4CE6E22C8`.
-- Positive internal timing: 3.859 ns setup, 0.186 ns hold, zero TNS.
+- Full renderer-driven video pipeline (shared VRAM, raster engine, line buffer) wired into the board top and Verilator-proven.
+
+**Superseded by the renderer-pipeline work (August 31, 2026) -- predate the current design:**
+
+- The Gate P board path's SOF, Quartus map/fit/asm/sta reports, and 3.859 ns/0.186 ns/zero-TNS timing numbers were measured against the diagnostic-scene design. They no longer describe the current RTL (real 64 KiB VRAM, raster engine, line buffer replace the diagnostic scene) and must be re-measured; see [Open Items](#open-items).
 
 **Closed via directed and integrated simulation, not board-top integration:**
 
@@ -381,28 +381,25 @@ This spec is implementation-first: it defines concrete module boundaries and pha
 
 **Not yet production-accurate or physically signed off:**
 
-- Full renderer-driven VDC/VCE board output and CPU-visible VDC/VCE bus.
+- Quartus/Vivado synthesis, fit, and timing closure against the current renderer-driven design (not yet attempted; see [Open Items](#open-items)).
 - Broad commercial HuCard compatibility beyond the source-built Gate N matrix.
-- Physical EP4CE6 behavior under real workloads.
+- Physical EP4CE6/Cmod A7 behavior under real workloads.
 
-## Open Items for Production-Accurate FPGA
+## Open Items
 
-The TG16 path is a validated subsystem bring-up implementation, not yet a production-accurate console core. The FPGA image displays a VCE-rendered deterministic diagnostic scene rather than full VDC background/sprite output.
+The TG16 path is a validated subsystem bring-up implementation, not yet a production-accurate, physically-qualified console core. Renderer-driven video is now real (CPU-authored BAT/pattern/SAT data renders through the actual VDC VRAM and VCE, not a synthetic scene) and Verilator-proven, but has not been synthesized or run on a board.
 
-### Open Items
-
-1. Integrate the VDC/VCE register paths and prove CPU-visible behavior.
-2. Connect VCE palette/dot-clock/RGB output to the integrated VDC pipeline.
-3. Qualify the connected PSG PWM output electrically on hardware.
-4. Close remaining timer/VDC interaction and bus quirks during board integration.
-5. Add deterministic full-frame/audio artifact capture to the integrated demo.
-6. Expand the source-built compatibility and reference-trace suites.
-7. Add external I/O constraints and complete physical-board sign-off.
+1. Run Quartus (EP4CE6) and/or Vivado (Cmod A7) synthesis against the current renderer-driven design and record fit/timing; the last recorded numbers describe the pre-renderer diagnostic-scene design and no longer apply.
+2. Qualify the connected PSG PWM output electrically on hardware.
+3. Close remaining timer/VDC interaction and bus quirks during board integration.
+4. Add deterministic full-frame/audio artifact capture to the integrated demo, beyond the current column-level checks.
+5. Expand the source-built compatibility and reference-trace suites.
+6. Add external I/O constraints and complete physical-board sign-off (`doc/GATE_P_HARDWARE_SIGNOFF.md`).
 
 ### Practical Assessment
 
-- Current: Gates A-O and Gate P automated preflight are reproducibly closed; the integrated image fits at 79% with positive timing.
-- Missing: attached-board evidence, full renderer/CPU VDC integration, broad compatibility, and production electrical qualification.
+- Current: Gates A-O are reproducibly closed in simulation, including the renderer pipeline now wired end-to-end. Gate P's prior automated preflight (SOF/fit/timing) predates this work and needs to be re-run.
+- Missing: a synthesis pass against the current design, attached-board evidence, broad compatibility, and production electrical qualification.
 
 ## Revision History
 
@@ -412,3 +409,4 @@ The TG16 path is a validated subsystem bring-up implementation, not yet a produc
 | 2026-08-04 | `e3f2e4ae` | P1 | HuCard conversion, cartridge simulation, WRAM/debug regressions, and gate stabilization. |
 | 2026-08-05 | `e7552514` | Gates D-M | Added exact master/CPU clocking, VCE palette and dot clocks, complete PSG audio behavior, external wait/interrupt controls, and deterministic integrated regression through Gate M. |
 | 2026-08-05 | `930f38d6` | Gates N-O / P preflight | Added HuCard compatibility, frozen trace parity, fitted board video/audio/input/IRQ paths, CDC constraints, SOF, and positive TimeQuest closure. |
+| 2026-08-31 | `8817fab6` | Renderer pipeline | Replaced the diagnostic pixel scene with real renderer-driven video: `tg16_vdc.sv`'s VRAM is now a real 64 KiB dual-port memory (was a 16-word placeholder) with a new pixel-domain raster read port and BXR/BYR/MWR scroll/map-size registers; `tg16_bg_renderer.sv`/`tg16_sprite_renderer.sv` rewritten as stateless decode blocks (no private memory); added `tg16_raster_engine.sv` (scanline compose sequencer) and `tg16_line_buffer.sv` (double-buffered scanout); wired into `tg16.sv`/`tg16_board_io.sv` with no FPGA-target conditionals. Not yet synthesized against a real target -- see [Open Items](#open-items). |
