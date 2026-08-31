@@ -125,6 +125,10 @@ module mot_68000
     logic        w_dec_is_exg_dd;               // EXG Dx,Dy
     logic        w_dec_is_exg_aa;               // EXG Ax,Ay
     logic        w_dec_is_exg_da;               // EXG Dx,Ay
+    logic        w_dec_is_cmp;                  // CMP
+    logic        w_dec_is_cmpa;                 // CMPA
+    logic        w_dec_is_eor;                  // EOR
+    logic        w_dec_is_cmpm;                 // CMPM
     logic        w_dec_is_ori;                  // ORI
     logic        w_dec_is_ori_ccr;              // ORI to CCR
     logic        w_dec_is_ori_sr;               // ORI to SR
@@ -184,6 +188,7 @@ module mot_68000
                           w_dec_is_add, w_dec_is_adda, w_dec_is_addx,
                           w_dec_is_and, w_dec_is_mulu, w_dec_is_muls, w_dec_is_abcd,
                           w_dec_is_exg_dd, w_dec_is_exg_aa, w_dec_is_exg_da,
+                          w_dec_is_cmp, w_dec_is_cmpa, w_dec_is_eor, w_dec_is_cmpm,
                           w_dec_is_ori, w_dec_is_ori_ccr, w_dec_is_ori_sr,
                           w_dec_is_andi, w_dec_is_andi_ccr, w_dec_is_andi_sr, w_dec_is_subi,
                           w_dec_is_addi, w_dec_is_eori, w_dec_is_eori_ccr, w_dec_is_eori_sr,
@@ -361,6 +366,13 @@ module mot_68000
         .o_is_exg_dd        ( w_dec_is_exg_dd        ), // [O][1]  EXG Dx,Dy
         .o_is_exg_aa        ( w_dec_is_exg_aa        ), // [O][1]  EXG Ax,Ay
         .o_is_exg_da        ( w_dec_is_exg_da        ), // [O][1]  EXG Dx,Ay
+        //----------------------------------------------//-------------------------------
+        // CMP / CMPA / EOR / CMPM (line B)             // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_cmp           ( w_dec_is_cmp           ), // [O][1]  CMP
+        .o_is_cmpa          ( w_dec_is_cmpa          ), // [O][1]  CMPA
+        .o_is_eor           ( w_dec_is_eor           ), // [O][1]  EOR
+        .o_is_cmpm          ( w_dec_is_cmpm          ), // [O][1]  CMPM
         //----------------------------------------------//-------------------------------
         // Bit Manipulation / MOVEP / Immediate (line 0) // Size & Descriptions
         //----------------------------------------------//-------------------------------

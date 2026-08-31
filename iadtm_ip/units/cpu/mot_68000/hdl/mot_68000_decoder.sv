@@ -28,7 +28,10 @@
 //      ABCD/EXG: AND's write-back opmodes carry the same redundant Dn/An-direct
 //      slot as OR/SUB/ADD, but here it is split between ABCD (byte) and three
 //      distinct EXG register-pair forms spread across the word and long opmodes,
-//      leaving exactly one encoding genuinely unclaimed and illegal). The two
+//      leaving exactly one encoding genuinely unclaimed and illegal), and line B
+//      (CMP/CMPA/EOR/CMPM: EOR has no ea->Dn form, so a Dn-direct destination is
+//      never redundant for it -- only the An-direct slot is unavailable to EOR,
+//      and CMPM claims exactly that one, leaving no illegal gap). The two
 //      permanently unassigned lines (Line A, Line F) are flagged illegal. Every
 //      other line is left undecoded here and picked up incrementally as Gates 4-7
 //      implement the instructions that live there.
@@ -93,6 +96,13 @@ module mot_68000_decoder
     output logic         o_is_exg_dd,            // EXG Dx,Dy (o_reg9=Dx, o_ea_reg=Dy)
     output logic         o_is_exg_aa,            // EXG Ax,Ay (o_reg9=Ax, o_ea_reg=Ay)
     output logic         o_is_exg_da,            // EXG Dx,Ay (o_reg9=Dx, o_ea_reg=Ay)
+    //------------------------------------------//---------------------------------------
+    // CMP / CMPA / EOR / CMPM (line B)          // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_cmp,               // CMP <ea>,Dn (size: o_opmode[1:0])
+    output logic         o_is_cmpa,              // CMPA <ea>,An (size: o_opmode[2], 0=word 1=long)
+    output logic         o_is_eor,               // EOR Dn,<ea> (size: o_opmode[1:0])
+    output logic         o_is_cmpm,              // CMPM (Ay)+,(Ax)+ (size: o_opmode[1:0])
     //------------------------------------------//---------------------------------------
     // Bit Manipulation / MOVEP / Immediate (line 0) // Descriptions
     //------------------------------------------//---------------------------------------
@@ -168,6 +178,12 @@ module mot_68000_decoder
                                                   // two of EXG's three forms (word/long
                                                   // opmodes), with one combination left
                                                   // genuinely unclaimed and illegal
+
+    logic       c_lineB;                        // Line is B (CMP/CMPA/EOR/CMPM)
+    logic       c_cmpm_ea;                       // EA reads An-direct: the one EOR
+                                                  // write-back destination that's never
+                                                  // legal (An can't be an EOR target),
+                                                  // claimed by CMPM at every size
 
     logic       c_line0;                        // Line is 0 (Bit Manip/MOVEP/Immediate)
     logic       c_bit8;                          // opcode[8]: 0=immediate op, 1=bit/MOVEP
@@ -320,6 +336,19 @@ module mot_68000_decoder
     assign o_is_exg_da = c_lineC && (o_opmode == 3'b110) && (o_ea_mode == 3'b001);
     assign o_is_and    = c_lineC && (o_opmode != 3'b011) && (o_opmode != 3'b111)
                          && !(o_opmode[2] && c_and_carveout_ea);
+
+    // CMP/CMPA/EOR/CMPM (line B). Same opmode shape as lines 8/9/C/D, but EOR (unlike
+    // OR/SUB/ADD/AND) has no ea->Dn form at all, so a Dn-direct write-back destination
+    // ("EOR Dn,Dn") is never redundant -- only the An-direct destination is
+    // structurally unavailable (An can't be an EOR target), and CMPM claims exactly
+    // that one slot at every size, leaving no illegal gap in this line.
+    assign c_lineB   = (o_line == 4'b1011);
+    assign c_cmpm_ea = (o_ea_mode == 3'b001);
+
+    assign o_is_cmpa = c_lineB && (o_opmode[1:0] == 2'b11);
+    assign o_is_cmpm = c_lineB && o_opmode[2] && (o_opmode[1:0] != 2'b11) && c_cmpm_ea;
+    assign o_is_eor  = c_lineB && o_opmode[2] && (o_opmode[1:0] != 2'b11) && !c_cmpm_ea;
+    assign o_is_cmp  = c_lineB && !o_opmode[2] && (o_opmode[1:0] != 2'b11);
 
     // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
     // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
