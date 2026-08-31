@@ -36,9 +36,10 @@ state exists as real, reset-correct storage sub-modules, and the fetch/decode
 front end now resolves the MOVE/MOVEA/MOVEQ families, the entire Bcc/BSR/BRA
 line, the entire Bit Manipulation/MOVEP/Immediate line, the entire
 ADDQ/SUBQ/Scc/DBcc line, the entire OR/DIVU/DIVS/SBCD line, the entire
-SUB/SUBA/SUBX line, the entire ADD/ADDA/ADDX line, and the two
-permanently-unassigned opcode lines. The rest of the opcode map is decoded
-incrementally as Gates 4-7 land.
+SUB/SUBA/SUBX line, the entire ADD/ADDA/ADDX line, the entire
+AND/MULU/MULS/ABCD/EXG line, and the two permanently-unassigned opcode
+lines. The rest of the opcode map is decoded incrementally as Gates 4-7
+land.
 
 ### Implemented and build-proven
 
@@ -91,16 +92,21 @@ incrementally as Gates 4-7 land.
   so unlike line 8 there is no illegal gap; confirmed by an exhaustive
   4096-opcode sweep), ADD/ADDA/ADDX (line D in full — structurally
   identical to line 9's SUB/SUBA/SUBX; confirmed by an exhaustive
-  4096-opcode sweep), and the two permanently-unassigned lines (Line A,
-  Line F) flagged illegal. Verified against hand-computed opcodes for each
-  of these cases with an Icarus Verilog testbench (not yet checked in — no
-  `hvl/` baseline lands until Gate 10). Every other line is left
-  unclassified, picked up as Gates 4-7 implement the instructions that
-  live there.
+  4096-opcode sweep), AND/MULU/MULS/ABCD/EXG (line C in full — AND's
+  write-back opmodes carry the same redundant Dn/An-direct slot as
+  OR/SUB/ADD, split between ABCD at the byte opmode and three distinct EXG
+  register-pair forms across the word and long opmodes, leaving exactly
+  one genuinely unclaimed illegal encoding — long opmode, Dn-direct EA;
+  confirmed by an exhaustive 4096-opcode sweep), and the two
+  permanently-unassigned lines (Line A, Line F) flagged illegal. Verified
+  against hand-computed opcodes for each of these cases with an Icarus
+  Verilog testbench (not yet checked in — no `hvl/` baseline lands until
+  Gate 10). Every other line is left unclassified, picked up as Gates 4-7
+  implement the instructions that live there.
 
 ### Still missing
 
-- Full opcode-map decode (lines 4, B, C, E), the control
+- Full opcode-map decode (lines 4, B, E), the control
   microsequencer, the ALU, effective-address datapath, and bus sequencing
   that will drive the Gate 1 registers' write ports and the Gate 2
   instruction register's load port (all currently tied off).
@@ -120,7 +126,7 @@ order they should be tackled.
 |---|---|---|---|
 | External interface | Top-level skeleton with the full 68000 pin set; outputs tied to post-reset idle. | Keep the port contract stable while sub-modules replace the tie-offs. | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; write ports tied off. | Wire real write strobes in from the control unit as later gates land; load SSP/PC from the vector table on reset once fetch/bus exist. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
-| Fetch/decode | Instruction register plus a decoder resolving MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full), line 0 (Bit Manip/MOVEP/Immediate, full), line 5 (ADDQ/SUBQ/Scc/DBcc, full), line 8 (OR/DIVU/DIVS/SBCD, full), line 9 (SUB/SUBA/SUBX, full), line D (ADD/ADDA/ADDX, full), and the generic field positions; Lines A/F flagged illegal; lines 4/B/C/E undecoded. | Extend the decoder line-by-line as each ISA gate (4-7) lands; add extension-word decode once addressing modes (Gate 3) need it. | Decoder resolves operation, size, and addressing fields for the implemented opcode map; spot-checked against the programmer's reference. |
+| Fetch/decode | Instruction register plus a decoder resolving MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full), line 0 (Bit Manip/MOVEP/Immediate, full), line 5 (ADDQ/SUBQ/Scc/DBcc, full), line 8 (OR/DIVU/DIVS/SBCD, full), line 9 (SUB/SUBA/SUBX, full), line D (ADD/ADDA/ADDX, full), line C (AND/MULU/MULS/ABCD/EXG, full), and the generic field positions; Lines A/F flagged illegal; lines 4/B/E undecoded. | Extend the decoder line-by-line as each ISA gate (4-7) lands; add extension-word decode once addressing modes (Gate 3) need it. | Decoder resolves operation, size, and addressing fields for the implemented opcode map; spot-checked against the programmer's reference. |
 | Addressing modes | None. | The 14 effective-address modes and the EA-calculation datapath. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
 | ISA coverage | None. | Data movement, integer arithmetic (incl. MULU/MULS, DIVU/DIVS), logic/shift/bit, and program control. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | None. | The 256-entry vector table, reset/bus-error/address-error/trap handling, and 7-level auto/vectored interrupts. | Exception-entry stack frames match the datasheet; autovector and vectored IACK cycles both work. |
@@ -178,9 +184,9 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
   `hdl/mot_68000_decoder.sv`). MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full),
   line 0 (Bit Manip/MOVEP/Immediate, full), line 5 (ADDQ/SUBQ/Scc/DBcc,
   full), line 8 (OR/DIVU/DIVS/SBCD, full), line 9 (SUB/SUBA/SUBX, full),
-  line D (ADD/ADDA/ADDX, full), and Lines A/F resolved; lines 4/B/C/E still
-  undecoded. **In progress** — closes out as Gates 4-7 add the
-  instructions those lines encode.
+  line D (ADD/ADDA/ADDX, full), line C (AND/MULU/MULS/ABCD/EXG, full), and
+  Lines A/F resolved; lines 4/B/E still undecoded. **In progress** —
+  closes out as Gates 4-7 add the instructions those lines encode.
 
 ### Roadmap Ladder
 
@@ -237,8 +243,13 @@ Dn/An-direct write-back slot exists for SUB at every size, but SUBX claims
 all three, so unlike line 8 there is no illegal gap, confirmed by an
 exhaustive 4096-opcode sweep), line D (ADD/ADDA/ADDX, in full —
 structurally identical to line 9, confirmed by an exhaustive 4096-opcode
+sweep), line C (AND/MULU/MULS/ABCD/EXG, in full — AND's write-back
+opmodes carry the same redundant Dn/An-direct slot as OR/SUB/ADD, split
+between ABCD at the byte opmode and three distinct EXG register-pair
+forms across the word and long opmodes, leaving exactly one genuinely
+unclaimed illegal encoding, confirmed by an exhaustive 4096-opcode
 sweep), and the two permanently-unassigned lines (A, F); extension-word
-decode and the remaining lines (4, B, C, E) are
+decode and the remaining lines (4, B, E) are
 added incrementally as Gate 3's addressing modes and Gates 4-7's instruction
 families need them — this gate closes when the opcode map they cover is
 fully decoded.
@@ -384,3 +395,4 @@ Gate 10.
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line 8 (OR/DIVU/DIVS/SBCD): OR's write-back opmodes redundantly permit a Dn/An-direct destination that duplicates the ea->Dn form or can never be legal, so SBCD claims that slot at the byte opmode and it is flagged illegal at word/long (68020-only PACK/UNPK). Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep. Gate 2 remains in progress for lines 4, 9, B, C, D, E. |
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line 9 (SUB/SUBA/SUBX): the same redundant Dn/An-direct write-back slot exists for SUB at every size (as it did for OR in line 8), but here SUBX claims all three sizes, so the line has no illegal gap. Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep confirming full, non-overlapping coverage. Gate 2 remains in progress for lines 4, B, C, D, E. |
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line D (ADD/ADDA/ADDX), structurally identical to line 9's SUB/SUBA/SUBX split. Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep confirming the same split (2688/1024/384, zero illegal). Gate 2 remains in progress for lines 4, B, C, E. |
+| 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line C (AND/MULU/MULS/ABCD/EXG): AND's write-back opmodes carry the same redundant Dn/An-direct slot as OR/SUB/ADD, but here it is split between ABCD (byte opmode) and three distinct EXG register-pair forms (Dx,Dy and Ax,Ay at the word opmode; Dx,Ay at the long opmode), leaving exactly one genuinely unclaimed encoding (long opmode, Dn-direct EA) flagged illegal. Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep (AND=2688, MULU=512, MULS=512, ABCD=128, EXG=192, illegal=64, zero unclassified). Gate 2 remains in progress for lines 4, B, E. |

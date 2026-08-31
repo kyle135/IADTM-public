@@ -23,11 +23,15 @@
 //      SBCD at the byte opmode and left illegal at word/long -- the 68020-only
 //      PACK/UNPK that would otherwise live there), line 9 (SUB/SUBA/SUBX: the
 //      same redundant Dn/An-direct write-back slot exists for SUB at every size, but
-//      here SUBX claims all three, so the line has no illegal gap), and line D
-//      (ADD/ADDA/ADDX, structurally identical to line 9). The two permanently
-//      unassigned lines (Line A, Line F) are flagged illegal. Every other line is
-//      left undecoded here and picked up incrementally as Gates 4-7 implement the
-//      instructions that live there.
+//      here SUBX claims all three, so the line has no illegal gap), line D
+//      (ADD/ADDA/ADDX, structurally identical to line 9), and line C (AND/MUL/
+//      ABCD/EXG: AND's write-back opmodes carry the same redundant Dn/An-direct
+//      slot as OR/SUB/ADD, but here it is split between ABCD (byte) and three
+//      distinct EXG register-pair forms spread across the word and long opmodes,
+//      leaving exactly one encoding genuinely unclaimed and illegal). The two
+//      permanently unassigned lines (Line A, Line F) are flagged illegal. Every
+//      other line is left undecoded here and picked up incrementally as Gates 4-7
+//      implement the instructions that live there.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -79,6 +83,16 @@ module mot_68000_decoder
     output logic         o_is_add,               // ADD (direction: o_opmode[2], size: o_opmode[1:0])
     output logic         o_is_adda,              // ADDA <ea>,An (size: o_opmode[2], 0=word 1=long)
     output logic         o_is_addx,              // ADDX Dy,Dx / -(Ay),-(Ax) (size: o_opmode[1:0], R/M: o_ea_mode[0])
+    //------------------------------------------//---------------------------------------
+    // AND / MULU / MULS / ABCD / EXG (line C)   // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_and,               // AND (direction: o_opmode[2], size: o_opmode[1:0])
+    output logic         o_is_mulu,              // MULU.W <ea>,Dn
+    output logic         o_is_muls,              // MULS.W <ea>,Dn
+    output logic         o_is_abcd,              // ABCD Dy,Dx / -(Ay),-(Ax) (R/M: o_ea_mode[0])
+    output logic         o_is_exg_dd,            // EXG Dx,Dy (o_reg9=Dx, o_ea_reg=Dy)
+    output logic         o_is_exg_aa,            // EXG Ax,Ay (o_reg9=Ax, o_ea_reg=Ay)
+    output logic         o_is_exg_da,            // EXG Dx,Ay (o_reg9=Dx, o_ea_reg=Ay)
     //------------------------------------------//---------------------------------------
     // Bit Manipulation / MOVEP / Immediate (line 0) // Descriptions
     //------------------------------------------//---------------------------------------
@@ -145,6 +159,15 @@ module mot_68000_decoder
                                                   // write-back destination that's always
                                                   // redundant/illegal for ADD itself,
                                                   // fully claimed by ADDX at every size
+
+    logic       c_lineC;                        // Line is C (AND/MULU/MULS/ABCD/EXG)
+    logic       c_and_carveout_ea;               // EA reads Dn-direct or An-direct: the
+                                                  // write-back destination that's always
+                                                  // redundant/illegal for AND itself,
+                                                  // split between ABCD (byte opmode) and
+                                                  // two of EXG's three forms (word/long
+                                                  // opmodes), with one combination left
+                                                  // genuinely unclaimed and illegal
 
     logic       c_line0;                        // Line is 0 (Bit Manip/MOVEP/Immediate)
     logic       c_bit8;                          // opcode[8]: 0=immediate op, 1=bit/MOVEP
@@ -276,6 +299,28 @@ module mot_68000_decoder
     assign o_is_add  = c_lineD && (o_opmode[1:0] != 2'b11)
                        && !(o_opmode[2] && c_add_carveout_ea);
 
+    // AND/MULU/MULS/ABCD/EXG (line C). Shares line 8/9/D's write-back-opmode
+    // structure (byte/word/long at opmode 100/101/110, a Dn/An-direct EA always being
+    // redundant or illegal for AND itself), and MULU/MULS claim the same opmode=011/
+    // 111 slots that OR spent on DIVU/DIVS. Unlike line 8, though, all three
+    // write-back opmodes have a claimant: ABCD takes the byte opmode (100) exactly as
+    // SBCD does on line 8; EXG takes two of the three forms at the word opmode (101,
+    // Dx,Dy at ea_mode=000 and Ax,Ay at ea_mode=001) and one at the long opmode (110,
+    // Dx,Ay at ea_mode=001) -- leaving opmode=110 with ea_mode=000 ("AND.L Dn,Dn",
+    // already redundant with the ea->Dn form and not claimed by any EXG form) as the
+    // one genuinely illegal encoding in this line.
+    assign c_lineC          = (o_line == 4'b1100);
+    assign c_and_carveout_ea = (o_ea_mode == 3'b000) || (o_ea_mode == 3'b001);
+
+    assign o_is_mulu   = c_lineC && (o_opmode == 3'b011);
+    assign o_is_muls   = c_lineC && (o_opmode == 3'b111);
+    assign o_is_abcd   = c_lineC && (o_opmode == 3'b100) && c_and_carveout_ea;
+    assign o_is_exg_dd = c_lineC && (o_opmode == 3'b101) && (o_ea_mode == 3'b000);
+    assign o_is_exg_aa = c_lineC && (o_opmode == 3'b101) && (o_ea_mode == 3'b001);
+    assign o_is_exg_da = c_lineC && (o_opmode == 3'b110) && (o_ea_mode == 3'b001);
+    assign o_is_and    = c_lineC && (o_opmode != 3'b011) && (o_opmode != 3'b111)
+                         && !(o_opmode[2] && c_and_carveout_ea);
+
     // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
     // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
     // true 2-way conditional branch. The 8-bit displacement in the operation word
@@ -289,18 +334,21 @@ module mot_68000_decoder
     // already resolvable at this gate: MOVE.B with an address-register destination has
     // no byte-sized An target; MOVEQ's line 7 requires opcode[8]=0; line 0's reg9=111
     // is unassigned on the 68000 (68020 MOVES/CAS2 live there); every immediate op
-    // other than the static bit ops reserves size=11 (68020 CAS); and line 8's
-    // word/long write-back opmodes (101/110) with a Dn- or An-direct EA are unassigned
-    // on the 68000 (68020 PACK/UNPK live there; the analogous byte opmode is SBCD, not
-    // illegal). Every other still-undecoded line is left unclassified here rather than
-    // folded into "illegal"; it grows to cover more of the map as later gates decode
-    // those instructions.
+    // other than the static bit ops reserves size=11 (68020 CAS); line 8's word/long
+    // write-back opmodes (101/110) with a Dn- or An-direct EA are unassigned on the
+    // 68000 (68020 PACK/UNPK live there; the analogous byte opmode is SBCD, not
+    // illegal); and line C's long write-back opmode (110) with a Dn-direct EA is
+    // unclaimed by AND (redundant with the ea->Dn form) and by EXG (which only takes
+    // ea_mode=001 there, for Dx,Ay). Every other still-undecoded line is left
+    // unclassified here rather than folded into "illegal"; it grows to cover more of
+    // the map as later gates decode those instructions.
     assign o_illegal = (o_line == 4'hA) || (o_line == 4'hF)
                       || (c_move_group && c_movea_dst && c_move_byte)
                       || (o_line == 4'b0111 && i_opcode[8] == 1'b1)
                       || (c_line0 && !c_bit8 && (o_reg9 == 3'b111))
                       || (c_line0 && !c_bit8 && (o_reg9 != 3'b100) && (c_size == 2'b11))
-                      || (c_line8 && (o_opmode == 3'b101 || o_opmode == 3'b110) && c_or_carveout_ea);
+                      || (c_line8 && (o_opmode == 3'b101 || o_opmode == 3'b110) && c_or_carveout_ea)
+                      || (c_lineC && (o_opmode == 3'b110) && (o_ea_mode == 3'b000));
 
 endmodule : mot_68000_decoder
 `default_nettype wire

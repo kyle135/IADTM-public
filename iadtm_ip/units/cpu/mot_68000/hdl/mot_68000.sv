@@ -118,6 +118,13 @@ module mot_68000
     logic        w_dec_is_add;                  // ADD
     logic        w_dec_is_adda;                 // ADDA
     logic        w_dec_is_addx;                 // ADDX
+    logic        w_dec_is_and;                  // AND
+    logic        w_dec_is_mulu;                 // MULU
+    logic        w_dec_is_muls;                 // MULS
+    logic        w_dec_is_abcd;                 // ABCD
+    logic        w_dec_is_exg_dd;               // EXG Dx,Dy
+    logic        w_dec_is_exg_aa;               // EXG Ax,Ay
+    logic        w_dec_is_exg_da;               // EXG Dx,Ay
     logic        w_dec_is_ori;                  // ORI
     logic        w_dec_is_ori_ccr;              // ORI to CCR
     logic        w_dec_is_ori_sr;               // ORI to SR
@@ -175,6 +182,8 @@ module mot_68000
                           w_dec_is_dbcc, w_dec_is_or, w_dec_is_divu, w_dec_is_divs,
                           w_dec_is_sbcd, w_dec_is_sub, w_dec_is_suba, w_dec_is_subx,
                           w_dec_is_add, w_dec_is_adda, w_dec_is_addx,
+                          w_dec_is_and, w_dec_is_mulu, w_dec_is_muls, w_dec_is_abcd,
+                          w_dec_is_exg_dd, w_dec_is_exg_aa, w_dec_is_exg_da,
                           w_dec_is_ori, w_dec_is_ori_ccr, w_dec_is_ori_sr,
                           w_dec_is_andi, w_dec_is_andi_ccr, w_dec_is_andi_sr, w_dec_is_subi,
                           w_dec_is_addi, w_dec_is_eori, w_dec_is_eori_ccr, w_dec_is_eori_sr,
@@ -342,6 +351,16 @@ module mot_68000
         .o_is_add           ( w_dec_is_add           ), // [O][1]  ADD
         .o_is_adda          ( w_dec_is_adda          ), // [O][1]  ADDA
         .o_is_addx          ( w_dec_is_addx          ), // [O][1]  ADDX
+        //----------------------------------------------//-------------------------------
+        // AND / MULU / MULS / ABCD / EXG (line C)      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_and           ( w_dec_is_and           ), // [O][1]  AND
+        .o_is_mulu          ( w_dec_is_mulu          ), // [O][1]  MULU
+        .o_is_muls          ( w_dec_is_muls          ), // [O][1]  MULS
+        .o_is_abcd          ( w_dec_is_abcd          ), // [O][1]  ABCD
+        .o_is_exg_dd        ( w_dec_is_exg_dd        ), // [O][1]  EXG Dx,Dy
+        .o_is_exg_aa        ( w_dec_is_exg_aa        ), // [O][1]  EXG Ax,Ay
+        .o_is_exg_da        ( w_dec_is_exg_da        ), // [O][1]  EXG Dx,Ay
         //----------------------------------------------//-------------------------------
         // Bit Manipulation / MOVEP / Immediate (line 0) // Size & Descriptions
         //----------------------------------------------//-------------------------------
