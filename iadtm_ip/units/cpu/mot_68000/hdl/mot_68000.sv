@@ -15,9 +15,10 @@
 //      its post-reset idle state until the bus sequencer (Gate 9) drives it. Gate 1
 //      adds the architectural state: the D0-D7/A0-A6 register file with banked
 //      USP/SSP, the 32-bit PC, and the SR/CCR. Gate 2 adds the instruction register
-//      and decode front end (MOVE/MOVEA/MOVEQ resolved; the rest of the opcode map
-//      grows in with later gates). The microsequencer that will drive the fetch and
-//      register write strobes is added as a later sub-module.
+//      and decode front end (the full opcode map is now decoded or flagged illegal;
+//      extension-word decode is added as Gate 3's addressing modes and Gates 4-7's
+//      instruction families need it). The microsequencer that will drive the fetch
+//      and register write strobes is added as a later sub-module.
 //
 //  Date:        2026-07-21
 //---------------------------------------------------------------------------------------
@@ -135,6 +136,37 @@ module mot_68000
     logic        w_dec_is_ro;                   // ROL/ROR
     logic        w_dec_shift_mem;               // Shift/rotate memory vs register form
     logic        w_dec_shift_ir;                // Shift/rotate immediate vs register count
+    logic        w_dec_is_negx;                 // NEGX
+    logic        w_dec_is_clr;                  // CLR
+    logic        w_dec_is_neg;                  // NEG
+    logic        w_dec_is_not;                  // NOT
+    logic        w_dec_is_move_from_sr;         // MOVE from SR
+    logic        w_dec_is_move_to_ccr;          // MOVE to CCR
+    logic        w_dec_is_move_to_sr;           // MOVE to SR
+    logic        w_dec_is_tst;                  // TST
+    logic        w_dec_is_tas;                  // TAS
+    logic        w_dec_is_illegal_instr;        // ILLEGAL ($4AFC)
+    logic        w_dec_is_nbcd;                 // NBCD
+    logic        w_dec_is_swap;                 // SWAP
+    logic        w_dec_is_pea;                  // PEA
+    logic        w_dec_is_ext;                  // EXT
+    logic        w_dec_is_extb;                 // EXTB
+    logic        w_dec_is_movem;                // MOVEM
+    logic        w_dec_is_chk;                  // CHK
+    logic        w_dec_is_lea;                  // LEA
+    logic        w_dec_is_trap;                 // TRAP
+    logic        w_dec_is_link;                 // LINK
+    logic        w_dec_is_unlk;                 // UNLK
+    logic        w_dec_is_move_usp;             // MOVE USP
+    logic        w_dec_is_reset;                // RESET
+    logic        w_dec_is_nop;                  // NOP
+    logic        w_dec_is_stop;                 // STOP
+    logic        w_dec_is_rte;                  // RTE
+    logic        w_dec_is_rts;                  // RTS
+    logic        w_dec_is_trapv;                // TRAPV
+    logic        w_dec_is_rtr;                  // RTR
+    logic        w_dec_is_jsr;                  // JSR
+    logic        w_dec_is_jmp;                  // JMP
     logic        w_dec_is_ori;                  // ORI
     logic        w_dec_is_ori_ccr;              // ORI to CCR
     logic        w_dec_is_ori_sr;               // ORI to SR
@@ -197,6 +229,15 @@ module mot_68000
                           w_dec_is_cmp, w_dec_is_cmpa, w_dec_is_eor, w_dec_is_cmpm,
                           w_dec_is_as, w_dec_is_ls, w_dec_is_rox, w_dec_is_ro,
                           w_dec_shift_mem, w_dec_shift_ir,
+                          w_dec_is_negx, w_dec_is_clr, w_dec_is_neg, w_dec_is_not,
+                          w_dec_is_move_from_sr, w_dec_is_move_to_ccr, w_dec_is_move_to_sr,
+                          w_dec_is_tst, w_dec_is_tas, w_dec_is_illegal_instr,
+                          w_dec_is_nbcd, w_dec_is_swap, w_dec_is_pea, w_dec_is_ext,
+                          w_dec_is_extb, w_dec_is_movem, w_dec_is_chk, w_dec_is_lea,
+                          w_dec_is_trap, w_dec_is_link, w_dec_is_unlk, w_dec_is_move_usp,
+                          w_dec_is_reset, w_dec_is_nop, w_dec_is_stop, w_dec_is_rte,
+                          w_dec_is_rts, w_dec_is_trapv, w_dec_is_rtr, w_dec_is_jsr,
+                          w_dec_is_jmp,
                           w_dec_is_ori, w_dec_is_ori_ccr, w_dec_is_ori_sr,
                           w_dec_is_andi, w_dec_is_andi_ccr, w_dec_is_andi_sr, w_dec_is_subi,
                           w_dec_is_addi, w_dec_is_eori, w_dec_is_eori_ccr, w_dec_is_eori_sr,
@@ -390,6 +431,40 @@ module mot_68000
         .o_is_ro            ( w_dec_is_ro            ), // [O][1]  ROL/ROR
         .o_shift_mem        ( w_dec_shift_mem        ), // [O][1]  Memory vs register form
         .o_shift_ir         ( w_dec_shift_ir         ), // [O][1]  Immediate vs register count
+        //----------------------------------------------//-------------------------------
+        // Miscellaneous (line 4)                       // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_negx          ( w_dec_is_negx          ), // [O][1]  NEGX
+        .o_is_clr           ( w_dec_is_clr           ), // [O][1]  CLR
+        .o_is_neg           ( w_dec_is_neg           ), // [O][1]  NEG
+        .o_is_not           ( w_dec_is_not           ), // [O][1]  NOT
+        .o_is_move_from_sr  ( w_dec_is_move_from_sr  ), // [O][1]  MOVE from SR
+        .o_is_move_to_ccr   ( w_dec_is_move_to_ccr   ), // [O][1]  MOVE to CCR
+        .o_is_move_to_sr    ( w_dec_is_move_to_sr    ), // [O][1]  MOVE to SR
+        .o_is_tst           ( w_dec_is_tst           ), // [O][1]  TST
+        .o_is_tas           ( w_dec_is_tas           ), // [O][1]  TAS
+        .o_is_illegal_instr ( w_dec_is_illegal_instr ), // [O][1]  ILLEGAL ($4AFC)
+        .o_is_nbcd          ( w_dec_is_nbcd          ), // [O][1]  NBCD
+        .o_is_swap          ( w_dec_is_swap          ), // [O][1]  SWAP
+        .o_is_pea           ( w_dec_is_pea           ), // [O][1]  PEA
+        .o_is_ext           ( w_dec_is_ext           ), // [O][1]  EXT
+        .o_is_extb          ( w_dec_is_extb          ), // [O][1]  EXTB
+        .o_is_movem         ( w_dec_is_movem         ), // [O][1]  MOVEM
+        .o_is_chk           ( w_dec_is_chk           ), // [O][1]  CHK
+        .o_is_lea           ( w_dec_is_lea           ), // [O][1]  LEA
+        .o_is_trap          ( w_dec_is_trap          ), // [O][1]  TRAP
+        .o_is_link          ( w_dec_is_link          ), // [O][1]  LINK
+        .o_is_unlk          ( w_dec_is_unlk          ), // [O][1]  UNLK
+        .o_is_move_usp      ( w_dec_is_move_usp      ), // [O][1]  MOVE USP
+        .o_is_reset         ( w_dec_is_reset         ), // [O][1]  RESET
+        .o_is_nop           ( w_dec_is_nop           ), // [O][1]  NOP
+        .o_is_stop          ( w_dec_is_stop          ), // [O][1]  STOP
+        .o_is_rte           ( w_dec_is_rte           ), // [O][1]  RTE
+        .o_is_rts           ( w_dec_is_rts           ), // [O][1]  RTS
+        .o_is_trapv         ( w_dec_is_trapv         ), // [O][1]  TRAPV
+        .o_is_rtr           ( w_dec_is_rtr           ), // [O][1]  RTR
+        .o_is_jsr           ( w_dec_is_jsr           ), // [O][1]  JSR
+        .o_is_jmp           ( w_dec_is_jmp           ), // [O][1]  JMP
         //----------------------------------------------//-------------------------------
         // Bit Manipulation / MOVEP / Immediate (line 0) // Size & Descriptions
         //----------------------------------------------//-------------------------------

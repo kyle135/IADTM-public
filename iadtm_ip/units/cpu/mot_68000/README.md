@@ -30,17 +30,15 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Current State
 
-The 68000 path has cleared Gate 1 and is one opcode line short of closing
-Gate 2: the top-level external interface is a lint-clean skeleton, the
-architectural state exists as real, reset-correct storage sub-modules, and
-the fetch/decode front end now resolves the MOVE/MOVEA/MOVEQ families, the
-entire Bcc/BSR/BRA line, the entire Bit Manipulation/MOVEP/Immediate line,
-the entire ADDQ/SUBQ/Scc/DBcc line, the entire OR/DIVU/DIVS/SBCD line, the
-entire SUB/SUBA/SUBX line, the entire ADD/ADDA/ADDX line, the entire
-AND/MULU/MULS/ABCD/EXG line, the entire CMP/CMPA/EOR/CMPM line, the entire
-ASx/LSx/ROXx/ROx line, and the two permanently-unassigned opcode lines.
-Line 4 (Miscellaneous) is the only line left undecoded, and closes out
-Gate 2 once resolved.
+The 68000 path has cleared Gate 1 and Gate 2: the top-level external
+interface is a lint-clean skeleton, the architectural state exists as
+real, reset-correct storage sub-modules, and the fetch/decode front end
+now decodes every opcode line — the full CISC opcode map is either
+resolved to a named instruction or flagged illegal, confirmed by an
+exhaustive 65,536-opcode sweep with zero unclassified encodings and zero
+overlaps. Extension-word decode (displacements, immediate data, and the
+MOVEM register-list mask) is deferred to Gate 3 and Gates 4-7 as their
+addressing modes and instruction families need it.
 
 ### Implemented and build-proven
 
@@ -70,59 +68,41 @@ Gate 2 once resolved.
 - `hdl/mot_68000_instruction_register.sv` — latches the 16-bit operation
   word for the decoder; load strobe tied off pending the fetch sequencer
   (Gate 9).
-- `hdl/mot_68000_decoder.sv` — combinational decode of the operation word:
-  the generic field positions shared by most of the opcode map (instruction
-  line, the single-EA mode/register pair, the `[11:9]` register/opmode
-  field, the `[11:8]` condition-code field, the `[7:0]` low byte), full
-  resolution of MOVE/MOVEA (lines 1-3, including the MOVE.B-to-`An` illegal
-  encoding), MOVEQ (line 7), Bcc/BSR/BRA (line 6 in full — condition 0000 is
-  BRA, 0001 is BSR, 0010-1111 are the 14 true conditional branches, with no
-  illegal encoding anywhere in this line), Bit Manipulation/MOVEP/Immediate
-  (line 0 in full — ORI/ANDI/EORI with their CCR/SR forms, SUBI/ADDI/CMPI,
-  the static and dynamic BTST/BCHG/BCLR/BSET forms, and MOVEP, with the
-  68020-only reg9=111 slot and every reserved size=11 encoding flagged
-  illegal), ADDQ/SUBQ/Scc/DBcc (line 5 in full — the size=11 encoding that
-  would otherwise be ADDQ/SUBQ's reserved fourth size is entirely reused for
-  Scc/DBcc, so the line has no illegal gap; confirmed by an exhaustive
-  4096-opcode sweep), OR/DIVU/DIVS/SBCD (line 8 in full — OR's write-back
-  opmodes redundantly permit a Dn/An-direct destination, so those slots are
-  claimed by SBCD at the byte opmode and flagged illegal at word/long, the
-  68020-only PACK/UNPK; confirmed by an exhaustive 4096-opcode sweep),
-  SUB/SUBA/SUBX (line 9 in full — the same redundant Dn/An-direct
-  write-back slot exists for SUB at every size, but SUBX claims all three,
-  so unlike line 8 there is no illegal gap; confirmed by an exhaustive
-  4096-opcode sweep), ADD/ADDA/ADDX (line D in full — structurally
-  identical to line 9's SUB/SUBA/SUBX; confirmed by an exhaustive
-  4096-opcode sweep), AND/MULU/MULS/ABCD/EXG (line C in full — AND's
-  write-back opmodes carry the same redundant Dn/An-direct slot as
-  OR/SUB/ADD, split between ABCD at the byte opmode and three distinct EXG
-  register-pair forms across the word and long opmodes, leaving exactly
-  one genuinely unclaimed illegal encoding — long opmode, Dn-direct EA;
-  confirmed by an exhaustive 4096-opcode sweep), CMP/CMPA/EOR/CMPM (line B
-  in full — EOR has no ea->Dn form, so a Dn-direct write-back destination
-  is never redundant for it, unlike OR/SUB/ADD/AND; only the An-direct
-  slot is structurally unavailable, and CMPM claims exactly that one at
-  every size, leaving no illegal gap; confirmed by an exhaustive
-  4096-opcode sweep), ASx/LSx/ROXx/ROx (line E in full — the size=11
-  encoding is entirely reused for a separate single-bit memory-shift form
-  rather than being a fourth register-shift size, exactly as line 5's
-  size=11 is reused for Scc/DBcc; within that form, the 68020-only
-  bit-field instructions occupy the one remaining bit and are flagged
-  illegal; confirmed by an exhaustive 4096-opcode sweep), and the two
-  permanently-unassigned lines (Line A, Line F) flagged illegal. Verified
-  against hand-computed opcodes for each of these cases with an Icarus
-  Verilog testbench (not yet checked in — no `hvl/` baseline lands until
-  Gate 10). Line 4 (Miscellaneous) is the only line left unclassified.
+- `hdl/mot_68000_decoder.sv` — combinational decode of the operation word.
+  Extracts the generic field positions shared by most of the opcode map
+  (instruction line, the single-EA mode/register pair, the `[11:9]`
+  register/opmode field, the `[11:8]` condition-code field, the `[7:0]`
+  low byte), and fully resolves every opcode line: MOVE/MOVEA/MOVEQ (lines
+  1-3, 7); Bcc/BSR/BRA (line 6); Bit Manipulation/MOVEP/Immediate — ORI/
+  ANDI/EORI/SUBI/ADDI/CMPI, BTST/BCHG/BCLR/BSET, MOVEP (line 0);
+  ADDQ/SUBQ/Scc/DBcc (line 5); OR/DIVU/DIVS/SBCD (line 8); SUB/SUBA/SUBX
+  (line 9); AND/MULU/MULS/ABCD/EXG (line C); ADD/ADDA/ADDX (line D);
+  CMP/CMPA/EOR/CMPM (line B); ASx/LSx/ROXx/ROx (line E); and the
+  Miscellaneous line — NEGX/CLR/NEG/NOT/TST, MOVE-from/to-SR/CCR, NBCD/
+  SWAP/PEA/EXT/EXTB/MOVEM, CHK/LEA, and the TRAP/LINK/UNLK/MOVE-USP/RESET/
+  NOP/STOP/RTE/RTS/TRAPV/RTR/JSR/JMP cluster (line 4). The two permanently
+  unassigned lines (A, F) and every 68010+/68020+-only encoding this
+  68000-only core doesn't implement (MOVE-from-CCR, BKPT, RTD, MOVEC,
+  PACK/UNPK, CAS/CAS2/MOVES, CHK.L, and the bit-field instructions) are
+  flagged illegal, along with a handful of genuinely unclaimed reserved
+  slots. Verified against hand-computed opcodes with an Icarus Verilog
+  testbench (not yet checked in — no `hvl/` baseline lands until Gate 10),
+  and confirmed by an exhaustive sweep of all 65,536 possible opcodes:
+  every one decodes to exactly one recognized instruction or is flagged
+  illegal, with zero unclassified encodings and zero overlaps.
+  Extension-word decode (displacements, immediate data, the MOVEM
+  register-list mask) is added as Gate 3's addressing modes and Gates
+  4-7's instruction families need it.
 
 ### Still missing
 
-- Line 4 (Miscellaneous) opcode decode, the control microsequencer, the
-  ALU, effective-address datapath, and bus sequencing that will drive the
-  Gate 1 registers' write ports and the Gate 2 instruction register's load
-  port (all currently tied off).
-- The full CISC instruction set (data movement, integer arithmetic including
-  MUL/DIV, logic/shift/bit, program control), all 14 addressing modes, and the
-  supervisor/user privilege model.
+- The control microsequencer, the ALU, effective-address datapath, and bus
+  sequencing that will drive the Gate 1 registers' write ports and the
+  Gate 2 instruction register's load port (all currently tied off).
+- Extension-word decode (displacements, immediate data, the MOVEM
+  register-list mask), all 14 addressing modes, and the actual execution
+  behind every decoded instruction, plus the supervisor/user privilege
+  model.
 - The exception model (reset, bus/address error, traps, interrupts) and the
   256-entry vector table, plus full asynchronous- and M6800-bus fidelity.
 - Verification harness, regression suite, and synthesis results.
@@ -136,7 +116,7 @@ order they should be tackled.
 |---|---|---|---|
 | External interface | Top-level skeleton with the full 68000 pin set; outputs tied to post-reset idle. | Keep the port contract stable while sub-modules replace the tie-offs. | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; write ports tied off. | Wire real write strobes in from the control unit as later gates land; load SSP/PC from the vector table on reset once fetch/bus exist. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
-| Fetch/decode | Instruction register plus a decoder resolving MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full), line 0 (Bit Manip/MOVEP/Immediate, full), line 5 (ADDQ/SUBQ/Scc/DBcc, full), line 8 (OR/DIVU/DIVS/SBCD, full), line 9 (SUB/SUBA/SUBX, full), line D (ADD/ADDA/ADDX, full), line C (AND/MULU/MULS/ABCD/EXG, full), line B (CMP/CMPA/EOR/CMPM, full), line E (ASx/LSx/ROXx/ROx, full), and the generic field positions; Lines A/F flagged illegal; line 4 undecoded. | Decode line 4 (Miscellaneous) to close Gate 2; add extension-word decode once addressing modes (Gate 3) need it. | Decoder resolves operation, size, and addressing fields for the implemented opcode map; spot-checked against the programmer's reference. |
+| Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). Gate 2 complete. | Add extension-word decode (displacements, immediate data, MOVEM register-list mask) once addressing modes (Gate 3) and instruction families (Gates 4-7) need it. | Decoder resolves operation, size, and addressing fields for the full opcode map; spot-checked against the programmer's reference. |
 | Addressing modes | None. | The 14 effective-address modes and the EA-calculation datapath. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
 | ISA coverage | None. | Data movement, integer arithmetic (incl. MULU/MULS, DIVU/DIVS), logic/shift/bit, and program control. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | None. | The 256-entry vector table, reset/bus-error/address-error/trap handling, and 7-level auto/vectored interrupts. | Exception-entry stack frames match the datasheet; autovector and vectored IACK cycles both work. |
@@ -187,17 +167,20 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
   `hdl/mot_68000_program_counter.sv`, `hdl/mot_68000_status_register.sv`,
   instantiated from `hdl/mot_68000.sv` with write ports tied off pending the
   control unit; lint-clean under `verilator -Wall`). **Complete.**
+- Gate 2: fetch/decode front end (`hdl/mot_68000_instruction_register.sv`,
+  `hdl/mot_68000_decoder.sv`). The full opcode map is decoded: MOVE/MOVEA/
+  MOVEQ (lines 1-3, 7); Bcc/BSR/BRA (line 6); Bit Manipulation/MOVEP/
+  Immediate (line 0); ADDQ/SUBQ/Scc/DBcc (line 5); OR/DIVU/DIVS/SBCD
+  (line 8); SUB/SUBA/SUBX (line 9); AND/MULU/MULS/ABCD/EXG (line C);
+  ADD/ADDA/ADDX (line D); CMP/CMPA/EOR/CMPM (line B); ASx/LSx/ROXx/ROx
+  (line E); Miscellaneous (line 4); and Lines A/F flagged illegal.
+  Confirmed by an exhaustive sweep of all 65,536 opcodes: every one
+  decodes to exactly one recognized instruction or is flagged illegal,
+  zero unclassified, zero overlaps. **Complete.**
 
 ### In-Progress Gates
 
-- Gate 2: fetch/decode front end (`hdl/mot_68000_instruction_register.sv`,
-  `hdl/mot_68000_decoder.sv`). MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full),
-  line 0 (Bit Manip/MOVEP/Immediate, full), line 5 (ADDQ/SUBQ/Scc/DBcc,
-  full), line 8 (OR/DIVU/DIVS/SBCD, full), line 9 (SUB/SUBA/SUBX, full),
-  line D (ADD/ADDA/ADDX, full), line C (AND/MULU/MULS/ABCD/EXG, full),
-  line B (CMP/CMPA/EOR/CMPM, full), line E (ASx/LSx/ROXx/ROx, full), and
-  Lines A/F resolved; line 4 (Miscellaneous) is the only line still
-  undecoded. **In progress** — closes out once line 4 is resolved.
+None — Gate 3 has not yet started.
 
 ### Roadmap Ladder
 
@@ -235,41 +218,26 @@ plus zero or more extension words. The boundary is decode only: operation, data
 size (byte/word/long), addressing-mode, and register fields extracted for the
 implemented opcode map, with no execution behind them. Success criteria:
 table-driven checks of the decoder outputs against the programmer's reference.
-**In progress:** `mot_68000_instruction_register.sv` and `mot_68000_decoder.sv`
-resolve the generic field positions, MOVE/MOVEA/MOVEQ (lines 1-3, 7),
-Bcc/BSR/BRA (line 6, in full — this line needed no other gate in place since
-none of its 16 condition encodings are illegal), line 0 (Bit
-Manipulation/MOVEP/Immediate, in full — ORI/ANDI/EORI with their CCR/SR
-forms, SUBI/ADDI/CMPI, the static and dynamic BTST/BCHG/BCLR/BSET forms, and
-MOVEP; the 68020-only reg9=111 slot and the reserved size=11 encoding are
-flagged illegal), line 5 (ADDQ/SUBQ/Scc/DBcc, in full — the size=11
-encoding that would otherwise be ADDQ/SUBQ's reserved fourth size is
-entirely reused for Scc/DBcc instead, so the line has no illegal gap,
-confirmed by an exhaustive 4096-opcode sweep), line 8 (OR/DIVU/DIVS/SBCD,
-in full — OR's write-back opmodes redundantly permit a Dn/An-direct
-destination, so those slots are claimed by SBCD at the byte opmode and
-flagged illegal at word/long (68020 PACK/UNPK), confirmed by an exhaustive
-4096-opcode sweep), line 9 (SUB/SUBA/SUBX, in full — the same redundant
-Dn/An-direct write-back slot exists for SUB at every size, but SUBX claims
-all three, so unlike line 8 there is no illegal gap, confirmed by an
-exhaustive 4096-opcode sweep), line D (ADD/ADDA/ADDX, in full —
-structurally identical to line 9, confirmed by an exhaustive 4096-opcode
-sweep), line C (AND/MULU/MULS/ABCD/EXG, in full — AND's write-back
-opmodes carry the same redundant Dn/An-direct slot as OR/SUB/ADD, split
-between ABCD at the byte opmode and three distinct EXG register-pair
-forms across the word and long opmodes, leaving exactly one genuinely
-unclaimed illegal encoding, confirmed by an exhaustive 4096-opcode
-sweep), line B (CMP/CMPA/EOR/CMPM, in full — EOR has no ea->Dn form, so
-a Dn-direct destination is never redundant for it; only the An-direct
-slot is unavailable, and CMPM claims exactly that one at every size,
-leaving no illegal gap, confirmed by an exhaustive 4096-opcode sweep),
-ASx/LSx/ROXx/ROx (line E, in full — the size=11 encoding is entirely
-reused for a separate single-bit memory-shift form rather than being a
-fourth register-shift size, exactly as line 5's size=11 is reused for
-Scc/DBcc; the 68020-only bit-field instructions occupy the remaining bit
-within that form and are flagged illegal, confirmed by an exhaustive
-4096-opcode sweep), and the two permanently-unassigned lines (A, F); only
-line 4 (Miscellaneous) remains, and this gate closes once it is decoded.
+**Complete:** `mot_68000_instruction_register.sv` and `mot_68000_decoder.sv`
+resolve the generic field positions and every opcode line — MOVE/MOVEA/
+MOVEQ (lines 1-3, 7), Bcc/BSR/BRA (line 6), Bit Manipulation/MOVEP/
+Immediate (line 0), ADDQ/SUBQ/Scc/DBcc (line 5), OR/DIVU/DIVS/SBCD
+(line 8), SUB/SUBA/SUBX (line 9), AND/MULU/MULS/ABCD/EXG (line C),
+ADD/ADDA/ADDX (line D), CMP/CMPA/EOR/CMPM (line B), ASx/LSx/ROXx/ROx
+(line E), and Miscellaneous (line 4) — with the two permanently
+unassigned lines (A, F) and every 68010+/68020+-only encoding this core
+doesn't implement flagged illegal. Line by line the map is full of the
+same shape of overlap: an instruction family's write-back or size-11 slot
+is redundant or architecturally unreachable for that family itself, so a
+smaller, unrelated instruction is carved out of exactly that gap instead
+(MOVEP/dynamic-bit-ops sharing line 0 with the immediate ops, Scc/DBcc
+reusing line 5's reserved size, SBCD/ABCD/EXG/CMPM/ADDX/SUBX reusing
+lines 8/9/C/D/B's write-back slots, and NBCD/SWAP/PEA/EXT/MOVEM/CHK/LEA/
+EXTB layered through line 4). Each line's reasoning and the exhaustive
+per-line opcode sweeps that confirm it are recorded in the Revision
+History below. A final sweep of all 65,536 possible opcodes confirms the
+whole map: every one decodes to exactly one recognized instruction or is
+flagged illegal, with zero unclassified encodings and zero overlaps.
 
 Define Gate 3 as the addressing-mode gate: the effective-address datapath for
 all 14 modes — data/address register direct; address register indirect with
@@ -415,3 +383,4 @@ Gate 10.
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line C (AND/MULU/MULS/ABCD/EXG): AND's write-back opmodes carry the same redundant Dn/An-direct slot as OR/SUB/ADD, but here it is split between ABCD (byte opmode) and three distinct EXG register-pair forms (Dx,Dy and Ax,Ay at the word opmode; Dx,Ay at the long opmode), leaving exactly one genuinely unclaimed encoding (long opmode, Dn-direct EA) flagged illegal. Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep (AND=2688, MULU=512, MULS=512, ABCD=128, EXG=192, illegal=64, zero unclassified). Gate 2 remains in progress for lines 4, B, E. |
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line B (CMP/CMPA/EOR/CMPM): unlike OR/SUB/ADD/AND, EOR has no ea->Dn form, so a Dn-direct write-back destination is never redundant for it -- only the An-direct destination is structurally unavailable, and CMPM claims exactly that one at every size, leaving no illegal gap. Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep (CMP=1536, CMPA=1024, EOR=1344, CMPM=192, illegal=0). Gate 2 remains in progress for lines 4, E. |
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line E (ASx/LSx/ROXx/ROx): the size=11 encoding is entirely reused for a separate single-bit memory-shift form rather than being a fourth register-shift size, mirroring line 5's Scc/DBcc reuse; the 68020-only bit-field instructions occupy the remaining bit within that form and are flagged illegal. Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep (896 each of AS/LS/ROX/RO, illegal=512, zero unclassified). Line 4 (Miscellaneous) is now the only opcode line left to decode before Gate 2 closes. |
+| 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line 4 (Miscellaneous), the last opcode line: NEGX/CLR/NEG/NOT/TST with their reserved-size-11 MOVE-from/to-SR/CCR and TAS companions (plus the explicit ILLEGAL opcode $4AFC carved out of TAS's one unreachable EA); NBCD/SWAP/PEA/BKPT/EXT/EXTB/MOVEM sharing the reg9=4/6 opmode space through the same EA-based carve-out pattern as line C's ABCD/EXG; CHK.W and LEA sharing the opcode[8]=1 opmode=110/111 space across every reg9 value, with EXTB carved out of what would otherwise be "LEA A4,A4"; and the reg9=7 TRAP/LINK/UNLK/MOVE-USP/RESET/NOP/STOP/RTE/RTS/TRAPV/RTR/JSR/JMP cluster, decoded from the low byte. The 68020+-only CHK.L, MOVE-from-CCR, BKPT, RTD, MOVEC encodings, an entirely unclaimed low-byte range ($00-$3F) within the reg9=7 cluster, and a few other genuinely unclaimed slots are flagged illegal. Verified against 40+ hand-computed opcodes with an Icarus Verilog testbench, and by an exhaustive sweep of all 65,536 possible opcodes across the whole decoder: every one decodes to exactly one recognized instruction or is flagged illegal, with zero unclassified encodings and zero overlaps. **Gate 2 (fetch/decode) is now complete.** |

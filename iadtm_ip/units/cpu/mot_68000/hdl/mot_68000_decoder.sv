@@ -36,10 +36,17 @@
 //      reserved register-shift size, is instead a completely separate single-bit
 //      memory-shift form; within that form, the one bit that would otherwise select
 //      a fifth/sixth shift-count encoding scheme is a 68020-only bit-field-instruction
-//      flag, illegal on the 68000). The two permanently unassigned lines (Line A,
-//      Line F) are flagged illegal. Every other line is left undecoded here and
-//      picked up incrementally as Gates 4-7 implement the instructions that live
-//      there.
+//      flag, illegal on the 68000), and line 4 (Miscellaneous), which closes out this
+//      gate entirely -- the single-operand NEGX/CLR/NEG/NOT/TST family and its
+//      reserved-size-11 MOVE-from/to-SR/CCR companions; NBCD/SWAP/PEA/EXT/EXTB and
+//      MOVEM sharing the reg9=4/6 opmode space with an EA-based split exactly like
+//      line C's ABCD/EXG; CHK.W and LEA sharing the opcode[8]=1 opmode=110/111 space
+//      across every reg9 value, with EXTB carving one EA value out of what would
+//      otherwise be "LEA A4,A4"; and the reg9=7 TRAP/LINK/UNLK/MOVE-USP/RESET/NOP/
+//      STOP/RTE/RTS/TRAPV/RTR/JSR/JMP cluster, decoded by the low byte. The 68020+-
+//      only CHK.L, MOVE-from-CCR, BKPT, RTD, and MOVEC encodings are flagged
+//      illegal, since none of them exist on the base MC68000 this core targets.
+//      The two permanently unassigned lines (Line A, Line F) are flagged illegal.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -148,6 +155,48 @@ module mot_68000_decoder
     output logic         o_is_movep,             // MOVEP Dx,(d16,Ay) / MOVEP (d16,Ay),Dx
                                                   // (direction/size: o_opmode[1:0])
     //------------------------------------------//---------------------------------------
+    // Miscellaneous (line 4)                   // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_negx,              // NEGX <ea> (size: o_opmode[1:0])
+    output logic         o_is_clr,               // CLR <ea> (size: o_opmode[1:0])
+    output logic         o_is_neg,               // NEG <ea> (size: o_opmode[1:0])
+    output logic         o_is_not,               // NOT <ea> (size: o_opmode[1:0])
+    output logic         o_is_move_from_sr,      // MOVE SR,<ea>
+    output logic         o_is_move_to_ccr,       // MOVE <ea>,CCR
+    output logic         o_is_move_to_sr,        // MOVE <ea>,SR (privileged)
+    output logic         o_is_tst,               // TST <ea> (size: o_opmode[1:0])
+    output logic         o_is_tas,               // TAS <ea>
+    output logic         o_is_illegal_instr,     // ILLEGAL ($4AFC): the defined trap
+                                                  // opcode, distinct from o_illegal
+    output logic         o_is_nbcd,              // NBCD <ea>
+    output logic         o_is_swap,              // SWAP Dn (o_ea_reg=Dn)
+    output logic         o_is_pea,               // PEA <ea>
+    output logic         o_is_ext,               // EXT.W/EXT.L Dn (size: o_opmode[0],
+                                                  // 0=W 1=L; o_ea_reg=Dn)
+    output logic         o_is_extb,              // EXTB.L Dn (o_ea_reg=Dn)
+    output logic         o_is_movem,             // MOVEM <list>,<ea> / MOVEM <ea>,<list>
+                                                  // (direction: o_reg9[1], 0=reg-to-mem
+                                                  // 1=mem-to-reg; size: o_opmode[0],
+                                                  // 0=word 1=long; register-list mask is
+                                                  // an extension word, not decoded here)
+    output logic         o_is_chk,               // CHK <ea>,Dn (word; o_reg9=Dn)
+    output logic         o_is_lea,               // LEA <ea>,An (o_reg9=An)
+    output logic         o_is_trap,              // TRAP #vector (vector: o_disp8[3:0])
+    output logic         o_is_link,              // LINK An,#disp (o_ea_reg=An; word
+                                                  // displacement is an extension word)
+    output logic         o_is_unlk,              // UNLK An (o_ea_reg=An)
+    output logic         o_is_move_usp,          // MOVE An,USP / MOVE USP,An (direction:
+                                                  // o_ea_mode[0]; o_ea_reg=An)
+    output logic         o_is_reset,             // RESET
+    output logic         o_is_nop,               // NOP
+    output logic         o_is_stop,              // STOP #data
+    output logic         o_is_rte,               // RTE (privileged)
+    output logic         o_is_rts,               // RTS
+    output logic         o_is_trapv,             // TRAPV
+    output logic         o_is_rtr,               // RTR
+    output logic         o_is_jsr,               // JSR <ea>
+    output logic         o_is_jmp,               // JMP <ea>
+    //------------------------------------------//---------------------------------------
     // MOVE / MOVEA (lines 1-3)                 // Descriptions
     //------------------------------------------//---------------------------------------
     output logic         o_is_move,              // MOVE (destination is Dn or memory)
@@ -217,6 +266,27 @@ module mot_68000_decoder
                                                   // 11=RO -- lives at opcode[10:9] in the
                                                   // memory form, opcode[4:3] in the
                                                   // register form
+
+    logic       c_line4;                        // Line is 4 (Miscellaneous)
+    logic       c_reg9_100;                      // reg9=100: NBCD/SWAP/PEA/BKPT/EXT/
+                                                  // EXTB/MOVEM(reg->mem)/CHK/LEA family
+    logic       c_reg9_110;                      // reg9=110: MOVEM(mem->reg)/CHK/LEA
+                                                  // family (plus a fully unclaimed
+                                                  // 68020-only sub-slot)
+    logic       c_reg9_111;                      // reg9=111: the TRAP..JMP cluster when
+                                                  // opcode[8]=0, else the generic CHK/LEA
+                                                  // family like every other reg9 value
+    logic       c_misc_size11;                   // opcode[7:6]=11 within the single-op
+                                                  // family: the reserved fourth size,
+                                                  // reused for the MOVE-from/to-SR/CCR
+                                                  // companions (and TAS, for reg9=101)
+    logic       c_tas_illegal_ea;                // The one EA value TAS can never target
+                                                  // (mode=111,reg=100, the literal
+                                                  // immediate-mode encoding), repurposed
+                                                  // as the explicit ILLEGAL opcode $4AFC
+    logic       c_ext_ea;                        // EA mode field forced to Dn-direct: EXT
+                                                  // and EXTB always operate on a data
+                                                  // register, never a memory operand
 
     logic       c_line0;                        // Line is 0 (Bit Manip/MOVEP/Immediate)
     logic       c_bit8;                          // opcode[8]: 0=immediate op, 1=bit/MOVEP
@@ -407,6 +477,83 @@ module mot_68000_decoder
     assign o_is_rox = c_lineE && !c_bitfield && (c_shift_op == 2'b10);
     assign o_is_ro  = c_lineE && !c_bitfield && (c_shift_op == 2'b11);
 
+    // Miscellaneous (line 4). opcode[8] (o_opmode[2]) is the primary split.
+    //
+    // opcode[8]=0: reg9 selects among four sub-families.
+    //   reg9 in {000,001,010,011,101}: NEGX/CLR/NEG/NOT/TST (size 00/01/10), each with
+    //     a companion at the reserved size=11: NEGX->MOVE-from-SR, CLR->MOVE-from-CCR
+    //     (68010+, illegal here), NEG->MOVE-to-CCR, NOT->MOVE-to-SR, TST->TAS (with the
+    //     one EA value TAS can never target -- mode=111,reg=100 -- repurposed as the
+    //     explicit ILLEGAL instruction, $4AFC).
+    //   reg9=100: NBCD (opmode=000), SWAP/PEA (opmode=001, split by EA exactly like
+    //     line C's ABCD/EXG carve-outs: ea=Dn-direct is SWAP, ea=An-direct is the
+    //     68010+ BKPT (illegal here), anything else is PEA), and EXT/MOVEM (opmode=010
+    //     word / 011 long, split by EA: Dn-direct is EXT, anything else is MOVEM
+    //     register-to-memory).
+    //   reg9=110: EXT/MOVEM's opmode values (010/011) are MOVEM memory-to-register
+    //     unconditionally (there is no EXT form here); opmode 000/001 are unclaimed
+    //     68020-only encodings, illegal on this 68000-only core.
+    //   reg9=111: the TRAP/LINK/UNLK/MOVE-USP/RESET/NOP/STOP/RTE/RTS/TRAPV/RTR/JSR/JMP
+    //     cluster, decoded entirely from the low byte (o_disp8).
+    //
+    // opcode[8]=1: for every reg9 value (0-7), opmode=110 is CHK.W (Dn=reg9) and
+    //   opmode=111 is LEA (An=reg9) -- except reg9=100 with a Dn-direct EA, which would
+    //   otherwise be the nonsensical "LEA A4,A4" and is EXTB.L instead (mirroring how
+    //   line C's EXG carves register-pair forms out of AND's otherwise-redundant
+    //   Dn/An-direct write-back slots). opmode=100 is CHK.L (68020+, illegal) and
+    //   opmode=101 is unclaimed, illegal.
+    assign c_line4    = (o_line == 4'b0100);
+    assign c_reg9_100 = (o_reg9 == 3'b100);
+    assign c_reg9_110 = (o_reg9 == 3'b110);
+    assign c_reg9_111 = (o_reg9 == 3'b111);
+    assign c_misc_size11    = (o_opmode[1:0] == 2'b11);
+    assign c_tas_illegal_ea = (o_ea_mode == 3'b111) && (o_ea_reg == 3'b100);
+    assign c_ext_ea         = (o_ea_mode == 3'b000);
+
+    assign o_is_negx          = c_line4 && !o_opmode[2] && (o_reg9 == 3'b000) && !c_misc_size11;
+    assign o_is_move_from_sr  = c_line4 && !o_opmode[2] && (o_reg9 == 3'b000) &&  c_misc_size11;
+    assign o_is_clr           = c_line4 && !o_opmode[2] && (o_reg9 == 3'b001) && !c_misc_size11;
+    assign o_is_neg           = c_line4 && !o_opmode[2] && (o_reg9 == 3'b010) && !c_misc_size11;
+    assign o_is_move_to_ccr   = c_line4 && !o_opmode[2] && (o_reg9 == 3'b010) &&  c_misc_size11;
+    assign o_is_not           = c_line4 && !o_opmode[2] && (o_reg9 == 3'b011) && !c_misc_size11;
+    assign o_is_move_to_sr    = c_line4 && !o_opmode[2] && (o_reg9 == 3'b011) &&  c_misc_size11;
+    assign o_is_tst           = c_line4 && !o_opmode[2] && (o_reg9 == 3'b101) && !c_misc_size11;
+    assign o_is_tas           = c_line4 && !o_opmode[2] && (o_reg9 == 3'b101) &&  c_misc_size11
+                               && !c_tas_illegal_ea;
+    assign o_is_illegal_instr = c_line4 && !o_opmode[2] && (o_reg9 == 3'b101) &&  c_misc_size11
+                               && c_tas_illegal_ea;
+
+    assign o_is_nbcd = c_line4 && !o_opmode[2] && c_reg9_100 && (o_opmode == 3'b000);
+    assign o_is_swap = c_line4 && !o_opmode[2] && c_reg9_100 && (o_opmode == 3'b001)
+                      && (o_ea_mode == 3'b000);
+    assign o_is_pea  = c_line4 && !o_opmode[2] && c_reg9_100 && (o_opmode == 3'b001)
+                      && (o_ea_mode != 3'b000) && (o_ea_mode != 3'b001);
+
+    assign o_is_ext   = c_line4 && !o_opmode[2] && c_reg9_100
+                       && (o_opmode == 3'b010 || o_opmode == 3'b011) && c_ext_ea;
+    assign o_is_movem = c_line4 && !o_opmode[2] && (c_reg9_100 || c_reg9_110)
+                       && (o_opmode == 3'b010 || o_opmode == 3'b011)
+                       && !(c_reg9_100 && c_ext_ea);
+
+    assign o_is_trap      = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8[7:4] == 4'h4);
+    assign o_is_link      = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8[7:3] == 5'b01010);
+    assign o_is_unlk      = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8[7:3] == 5'b01011);
+    assign o_is_move_usp  = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8[7:4] == 4'h6);
+    assign o_is_reset     = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8 == 8'h70);
+    assign o_is_nop       = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8 == 8'h71);
+    assign o_is_stop      = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8 == 8'h72);
+    assign o_is_rte       = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8 == 8'h73);
+    assign o_is_rts       = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8 == 8'h75);
+    assign o_is_trapv     = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8 == 8'h76);
+    assign o_is_rtr       = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8 == 8'h77);
+    assign o_is_jsr       = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8[7:6] == 2'b10);
+    assign o_is_jmp       = c_line4 && !o_opmode[2] && c_reg9_111 && (o_disp8[7:6] == 2'b11);
+
+    assign o_is_extb = c_line4 && o_opmode[2] && (o_opmode == 3'b111) && c_reg9_100 && c_ext_ea;
+    assign o_is_lea  = c_line4 && o_opmode[2] && (o_opmode == 3'b111)
+                      && !(c_reg9_100 && c_ext_ea);
+    assign o_is_chk  = c_line4 && o_opmode[2] && (o_opmode == 3'b110);
+
     // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
     // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
     // true 2-way conditional branch. The 8-bit displacement in the operation word
@@ -425,11 +572,16 @@ module mot_68000_decoder
     // 68000 (68020 PACK/UNPK live there; the analogous byte opmode is SBCD, not
     // illegal); line C's long write-back opmode (110) with a Dn-direct EA is
     // unclaimed by AND (redundant with the ea->Dn form) and by EXG (which only takes
-    // ea_mode=001 there, for Dx,Ay); and line E's bit-field-instruction encoding
+    // ea_mode=001 there, for Dx,Ay); line E's bit-field-instruction encoding
     // (opcode[7:6]=11 with opcode[11]=1) is a 68020-only extension, illegal on this
-    // 68000-only core. Every other still-undecoded line is left unclassified here
-    // rather than folded into "illegal"; it grows to cover more of the map as later
-    // gates decode those instructions.
+    // 68000-only core; and line 4's several 68010+/68020+-only or genuinely unclaimed
+    // slots: MOVE-from-CCR (reg9=001, size=11), BKPT (reg9=100, opmode=001,
+    // ea_mode=001), the unclaimed reg9=110 opmode=000/001 pair, the entirely unclaimed
+    // low byte $00-$3F plus RTD ($74) and MOVEC ($7A-$7B) and the remaining unclaimed
+    // low-byte values within the reg9=111 cluster, and CHK.L plus the unclaimed
+    // opmode=101 (opcode[8]=1, for every reg9 value). Every other still-undecoded
+    // line is left unclassified here rather than folded into "illegal"; it grows to
+    // cover more of the map as later gates decode those instructions.
     assign o_illegal = (o_line == 4'hA) || (o_line == 4'hF)
                       || (c_move_group && c_movea_dst && c_move_byte)
                       || (o_line == 4'b0111 && i_opcode[8] == 1'b1)
@@ -437,7 +589,15 @@ module mot_68000_decoder
                       || (c_line0 && !c_bit8 && (o_reg9 != 3'b100) && (c_size == 2'b11))
                       || (c_line8 && (o_opmode == 3'b101 || o_opmode == 3'b110) && c_or_carveout_ea)
                       || (c_lineC && (o_opmode == 3'b110) && (o_ea_mode == 3'b000))
-                      || (c_lineE && c_bitfield);
+                      || (c_lineE && c_bitfield)
+                      || (c_line4 && !o_opmode[2] && (o_reg9 == 3'b001) && c_misc_size11)
+                      || (c_line4 && !o_opmode[2] && c_reg9_100 && (o_opmode == 3'b001)
+                          && (o_ea_mode == 3'b001))
+                      || (c_line4 && !o_opmode[2] && c_reg9_110 && (o_opmode == 3'b000 || o_opmode == 3'b001))
+                      || (c_line4 && !o_opmode[2] && c_reg9_111
+                          && ((o_disp8[7:6] == 2'b00) || o_disp8 == 8'h74
+                              || (o_disp8 >= 8'h78 && o_disp8 <= 8'h7F)))
+                      || (c_line4 && o_opmode[2] && (o_opmode == 3'b100 || o_opmode == 3'b101));
 
 endmodule : mot_68000_decoder
 `default_nettype wire
