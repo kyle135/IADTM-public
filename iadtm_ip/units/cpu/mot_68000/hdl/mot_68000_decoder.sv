@@ -17,10 +17,14 @@
 //      SUBI/ADDI/CMPI, the static and dynamic BTST/BCHG/BCLR/BSET forms, and MOVEP),
 //      and line 5 (ADDQ/SUBQ/Scc/DBcc: the size=11 encoding that would otherwise be
 //      ADDQ/SUBQ's reserved fourth size is entirely reused for Scc/DBcc instead, so
-//      the line has no illegal gap). The two permanently unassigned lines (Line A,
-//      Line F) are flagged illegal. Every other line is left undecoded here and
-//      picked up incrementally as Gates 4-7 implement the instructions that live
-//      there.
+//      the line has no illegal gap), and line 8 (OR/DIVU/DIVS/SBCD: OR's write-back
+//      opmodes redundantly permit a Dn or An destination that duplicates the ea->Dn
+//      form or can never be legal, so those two register-direct slots are claimed by
+//      SBCD at the byte opmode and left illegal at word/long -- the 68020-only
+//      PACK/UNPK that would otherwise live there). The two permanently unassigned
+//      lines (Line A, Line F) are flagged illegal. Every other line is left undecoded
+//      here and picked up incrementally as Gates 4-7 implement the instructions that
+//      live there.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -53,6 +57,13 @@ module mot_68000_decoder
     output logic         o_is_subq,              // SUBQ #data,<ea> (data: o_reg9, size: o_opmode[1:0])
     output logic         o_is_scc,               // Scc <ea> (condition: o_cond)
     output logic         o_is_dbcc,              // DBcc Dn,<disp> (condition: o_cond, Dn: o_ea_reg)
+    //------------------------------------------//---------------------------------------
+    // OR / DIVU / DIVS / SBCD (line 8)          // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_or,                // OR (direction: o_opmode[2], size: o_opmode[1:0])
+    output logic         o_is_divu,              // DIVU.W <ea>,Dn
+    output logic         o_is_divs,              // DIVS.W <ea>,Dn
+    output logic         o_is_sbcd,              // SBCD Dy,Dx / SBCD -(Ay),-(Ax) (R/M: o_ea_mode[0])
     //------------------------------------------//---------------------------------------
     // Bit Manipulation / MOVEP / Immediate (line 0) // Descriptions
     //------------------------------------------//---------------------------------------
@@ -99,6 +110,14 @@ module mot_68000_decoder
     logic       c_move_group;                   // Line is 1, 2, or 3 (a MOVE size)
     logic       c_movea_dst;                     // Destination-mode field selects An
     logic       c_move_byte;                     // MOVE size is byte (An dest is illegal)
+
+    logic       c_line8;                        // Line is 8 (OR/DIVU/DIVS/SBCD)
+    logic       c_or_carveout_ea;                // EA reads Dn-direct or An-direct: the
+                                                  // two OR write-back destinations that
+                                                  // are always redundant/illegal for OR
+                                                  // itself, claimed by SBCD (byte) or
+                                                  // left illegal (word/long, 68020 PACK/
+                                                  // UNPK)
 
     logic       c_line0;                        // Line is 0 (Bit Manip/MOVEP/Immediate)
     logic       c_bit8;                          // opcode[8]: 0=immediate op, 1=bit/MOVEP
@@ -190,6 +209,24 @@ module mot_68000_decoder
     assign o_is_dbcc = (o_line == 4'b0101) && (o_opmode[1:0] == 2'b11) && (o_ea_mode == 3'b001);
     assign o_is_scc  = (o_line == 4'b0101) && (o_opmode[1:0] == 2'b11) && (o_ea_mode != 3'b001);
 
+    // OR/DIVU/DIVS/SBCD (line 8). o_opmode's MSB (opcode[8]) is the OR direction
+    // (0=<ea>+Dn->Dn, 1=Dn+<ea>-><ea>); the low two bits are the OR size (00/01/10)
+    // except at opmode=011 (DIVU.W) and opmode=111 (DIVS.W), which use that opmode
+    // space instead since OR has no address-register form to put there. Within the
+    // write-back opmodes (100/101/110), a Dn- or An-direct EA is always redundant or
+    // illegal for OR itself (the ea->Dn form already covers Dn,Dn; An can never be a
+    // byte/word/long OR destination) -- SBCD claims that slot at the byte opmode
+    // (100), and it is simply illegal at word/long (101/110), where the 68020 puts
+    // PACK/UNPK instead.
+    assign c_line8          = (o_line == 4'b1000);
+    assign c_or_carveout_ea = (o_ea_mode == 3'b000) || (o_ea_mode == 3'b001);
+
+    assign o_is_divu = c_line8 && (o_opmode == 3'b011);
+    assign o_is_divs = c_line8 && (o_opmode == 3'b111);
+    assign o_is_sbcd = c_line8 && (o_opmode == 3'b100) && c_or_carveout_ea;
+    assign o_is_or   = c_line8 && (o_opmode != 3'b011) && (o_opmode != 3'b111)
+                       && !(o_opmode[2] && c_or_carveout_ea);
+
     // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
     // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
     // true 2-way conditional branch. The 8-bit displacement in the operation word
@@ -202,15 +239,19 @@ module mot_68000_decoder
     // Illegal: the two permanently-unassigned lines, plus the undefined encodings
     // already resolvable at this gate: MOVE.B with an address-register destination has
     // no byte-sized An target; MOVEQ's line 7 requires opcode[8]=0; line 0's reg9=111
-    // is unassigned on the 68000 (68020 MOVES/CAS2 live there); and every immediate op
-    // other than the static bit ops reserves size=11 (68020 CAS). Every other
-    // still-undecoded line is left unclassified here rather than folded into "illegal";
-    // it grows to cover more of the map as later gates decode those instructions.
+    // is unassigned on the 68000 (68020 MOVES/CAS2 live there); every immediate op
+    // other than the static bit ops reserves size=11 (68020 CAS); and line 8's
+    // word/long write-back opmodes (101/110) with a Dn- or An-direct EA are unassigned
+    // on the 68000 (68020 PACK/UNPK live there; the analogous byte opmode is SBCD, not
+    // illegal). Every other still-undecoded line is left unclassified here rather than
+    // folded into "illegal"; it grows to cover more of the map as later gates decode
+    // those instructions.
     assign o_illegal = (o_line == 4'hA) || (o_line == 4'hF)
                       || (c_move_group && c_movea_dst && c_move_byte)
                       || (o_line == 4'b0111 && i_opcode[8] == 1'b1)
                       || (c_line0 && !c_bit8 && (o_reg9 == 3'b111))
-                      || (c_line0 && !c_bit8 && (o_reg9 != 3'b100) && (c_size == 2'b11));
+                      || (c_line0 && !c_bit8 && (o_reg9 != 3'b100) && (c_size == 2'b11))
+                      || (c_line8 && (o_opmode == 3'b101 || o_opmode == 3'b110) && c_or_carveout_ea);
 
 endmodule : mot_68000_decoder
 `default_nettype wire

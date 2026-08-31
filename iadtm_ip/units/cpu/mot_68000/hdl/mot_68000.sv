@@ -108,6 +108,10 @@ module mot_68000
     logic        w_dec_is_subq;                 // SUBQ
     logic        w_dec_is_scc;                  // Scc
     logic        w_dec_is_dbcc;                 // DBcc
+    logic        w_dec_is_or;                   // OR
+    logic        w_dec_is_divu;                 // DIVU
+    logic        w_dec_is_divs;                 // DIVS
+    logic        w_dec_is_sbcd;                 // SBCD
     logic        w_dec_is_ori;                  // ORI
     logic        w_dec_is_ori_ccr;              // ORI to CCR
     logic        w_dec_is_ori_sr;               // ORI to SR
@@ -162,7 +166,8 @@ module mot_68000
                           w_ir_opcode, w_dec_line, w_dec_ea_mode, w_dec_ea_reg, w_dec_reg9,
                           w_dec_opmode, w_dec_cond, w_dec_disp8, w_dec_is_bra, w_dec_is_bsr,
                           w_dec_is_bcc, w_dec_is_addq, w_dec_is_subq, w_dec_is_scc,
-                          w_dec_is_dbcc, w_dec_is_ori, w_dec_is_ori_ccr, w_dec_is_ori_sr,
+                          w_dec_is_dbcc, w_dec_is_or, w_dec_is_divu, w_dec_is_divs,
+                          w_dec_is_sbcd, w_dec_is_ori, w_dec_is_ori_ccr, w_dec_is_ori_sr,
                           w_dec_is_andi, w_dec_is_andi_ccr, w_dec_is_andi_sr, w_dec_is_subi,
                           w_dec_is_addi, w_dec_is_eori, w_dec_is_eori_ccr, w_dec_is_eori_sr,
                           w_dec_is_cmpi, w_dec_is_btst, w_dec_is_bchg, w_dec_is_bclr,
@@ -310,6 +315,13 @@ module mot_68000
         .o_is_subq          ( w_dec_is_subq          ), // [O][1]  SUBQ
         .o_is_scc           ( w_dec_is_scc           ), // [O][1]  Scc
         .o_is_dbcc          ( w_dec_is_dbcc          ), // [O][1]  DBcc
+        //----------------------------------------------//-------------------------------
+        // OR / DIVU / DIVS / SBCD (line 8)             // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_or            ( w_dec_is_or            ), // [O][1]  OR
+        .o_is_divu          ( w_dec_is_divu          ), // [O][1]  DIVU
+        .o_is_divs          ( w_dec_is_divs          ), // [O][1]  DIVS
+        .o_is_sbcd          ( w_dec_is_sbcd          ), // [O][1]  SBCD
         //----------------------------------------------//-------------------------------
         // Bit Manipulation / MOVEP / Immediate (line 0) // Size & Descriptions
         //----------------------------------------------//-------------------------------
