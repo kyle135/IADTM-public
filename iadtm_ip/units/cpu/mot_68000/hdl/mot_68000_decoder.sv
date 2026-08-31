@@ -17,14 +17,16 @@
 //      SUBI/ADDI/CMPI, the static and dynamic BTST/BCHG/BCLR/BSET forms, and MOVEP),
 //      and line 5 (ADDQ/SUBQ/Scc/DBcc: the size=11 encoding that would otherwise be
 //      ADDQ/SUBQ's reserved fourth size is entirely reused for Scc/DBcc instead, so
-//      the line has no illegal gap), and line 8 (OR/DIVU/DIVS/SBCD: OR's write-back
+//      the line has no illegal gap), line 8 (OR/DIVU/DIVS/SBCD: OR's write-back
 //      opmodes redundantly permit a Dn or An destination that duplicates the ea->Dn
 //      form or can never be legal, so those two register-direct slots are claimed by
 //      SBCD at the byte opmode and left illegal at word/long -- the 68020-only
-//      PACK/UNPK that would otherwise live there). The two permanently unassigned
-//      lines (Line A, Line F) are flagged illegal. Every other line is left undecoded
-//      here and picked up incrementally as Gates 4-7 implement the instructions that
-//      live there.
+//      PACK/UNPK that would otherwise live there), and line 9 (SUB/SUBA/SUBX: the
+//      same redundant Dn/An-direct write-back slot exists for SUB at every size, but
+//      here SUBX claims all three, so the line has no illegal gap). The two
+//      permanently unassigned lines (Line A, Line F) are flagged illegal. Every
+//      other line is left undecoded here and picked up incrementally as Gates 4-7
+//      implement the instructions that live there.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -64,6 +66,12 @@ module mot_68000_decoder
     output logic         o_is_divu,              // DIVU.W <ea>,Dn
     output logic         o_is_divs,              // DIVS.W <ea>,Dn
     output logic         o_is_sbcd,              // SBCD Dy,Dx / SBCD -(Ay),-(Ax) (R/M: o_ea_mode[0])
+    //------------------------------------------//---------------------------------------
+    // SUB / SUBA / SUBX (line 9)                // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_sub,               // SUB (direction: o_opmode[2], size: o_opmode[1:0])
+    output logic         o_is_suba,              // SUBA <ea>,An (size: o_opmode[2], 0=word 1=long)
+    output logic         o_is_subx,              // SUBX Dy,Dx / -(Ay),-(Ax) (size: o_opmode[1:0], R/M: o_ea_mode[0])
     //------------------------------------------//---------------------------------------
     // Bit Manipulation / MOVEP / Immediate (line 0) // Descriptions
     //------------------------------------------//---------------------------------------
@@ -118,6 +126,12 @@ module mot_68000_decoder
                                                   // itself, claimed by SBCD (byte) or
                                                   // left illegal (word/long, 68020 PACK/
                                                   // UNPK)
+
+    logic       c_line9;                        // Line is 9 (SUB/SUBA/SUBX)
+    logic       c_sub_carveout_ea;               // EA reads Dn-direct or An-direct: the
+                                                  // write-back destination that's always
+                                                  // redundant/illegal for SUB itself,
+                                                  // fully claimed by SUBX at every size
 
     logic       c_line0;                        // Line is 0 (Bit Manip/MOVEP/Immediate)
     logic       c_bit8;                          // opcode[8]: 0=immediate op, 1=bit/MOVEP
@@ -226,6 +240,19 @@ module mot_68000_decoder
     assign o_is_sbcd = c_line8 && (o_opmode == 3'b100) && c_or_carveout_ea;
     assign o_is_or   = c_line8 && (o_opmode != 3'b011) && (o_opmode != 3'b111)
                        && !(o_opmode[2] && c_or_carveout_ea);
+
+    // SUB/SUBA/SUBX (line 9). Structurally identical to line 8's OR/DIVU/DIVS/SBCD
+    // split, except SUB has an address-register form (SUBA, opmode 011/word and
+    // 111/long -- the same two opmode values OR spent on DIVU/DIVS) and SUBX claims
+    // the Dn/An-direct write-back slot at all three sizes (byte/word/long), so unlike
+    // line 8 there is no leftover illegal encoding here.
+    assign c_line9           = (o_line == 4'b1001);
+    assign c_sub_carveout_ea = (o_ea_mode == 3'b000) || (o_ea_mode == 3'b001);
+
+    assign o_is_suba = c_line9 && (o_opmode[1:0] == 2'b11);
+    assign o_is_subx = c_line9 && o_opmode[2] && (o_opmode[1:0] != 2'b11) && c_sub_carveout_ea;
+    assign o_is_sub  = c_line9 && (o_opmode[1:0] != 2'b11)
+                       && !(o_opmode[2] && c_sub_carveout_ea);
 
     // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
     // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
