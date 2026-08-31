@@ -1,74 +1,62 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tg16_sprite_renderer_tb;
-    logic clk;
-    logic rst_n;
+    localparam integer SLOT_COUNT = 16;
+
     logic enable;
     logic [9:0] x;
-    logic [9:0] y;
-    logic [9:0] eval_line;
-    logic cfg_we;
-    logic [1:0] cfg_type;
-    logic [15:0] cfg_addr;
-    logic [15:0] cfg_wdata;
+    logic [SLOT_COUNT-1:0] slot_valid;
+    logic [9:0] slot_x [0:SLOT_COUNT-1];
+    logic slot_wide [0:SLOT_COUNT-1];
+    logic [3:0] slot_palette [0:SLOT_COUNT-1];
+    logic slot_priority [0:SLOT_COUNT-1];
+    logic [3:0] slot_pixel [0:SLOT_COUNT-1][0:3];
     wire [3:0] palette;
     wire [3:0] pixel;
     wire opaque;
     wire pri_out;
     wire collision;
-    wire overflow;
 
-    tg16_sprite_renderer dut (
-        .i_clk(clk),
-        .i_rst_n(rst_n),
+    tg16_sprite_renderer #(.SLOT_COUNT(SLOT_COUNT)) dut (
         .i_enable(enable),
         .i_x(x),
-        .i_y(y),
-        .i_eval_line(eval_line),
-        .i_cfg_we(cfg_we),
-        .i_cfg_type(cfg_type),
-        .i_cfg_adr(cfg_addr),
-        .i_cfg_wdat(cfg_wdata),
+        .i_slot_valid(slot_valid),
+        .i_slot_x(slot_x),
+        .i_slot_wide(slot_wide),
+        .i_slot_palette(slot_palette),
+        .i_slot_priority(slot_priority),
+        .i_slot_pixel(slot_pixel),
         .o_palette(palette),
         .o_pixel(pixel),
         .o_opaque(opaque),
         .o_priority(pri_out),
-        .o_collision(collision),
-        .o_overflow(overflow)
+        .o_collision(collision)
     );
 
-    always #5 clk = ~clk;
-
-    task automatic cfg_write(input logic [1:0] t, input logic [15:0] a, input logic [15:0] d);
+    // Loads one slot's pre-resolved per-scanline cache -- this is the data a
+    // real raster sequencer would have already fetched from VRAM (SAT entry
+    // + this line's pattern words) and flip-resolved before the pixel sweep
+    // begins. groups[0..3] are screen-left-to-right 4-column pixel values;
+    // for hflip the caller (here, the test) must present them already
+    // mirrored, exactly as the raster sequencer will.
+    task automatic load_slot(
+        input integer idx,
+        input [9:0] sx,
+        input logic wide,
+        input [3:0] pal,
+        input logic pri,
+        input [3:0] g0, input [3:0] g1, input [3:0] g2, input [3:0] g3
+    );
         begin
-            cfg_type = t;
-            cfg_addr = a;
-            cfg_wdata = d;
-            cfg_we = 1'b1;
-            @(posedge clk);
-            cfg_we = 1'b0;
-            cfg_type = 2'd0;
-            cfg_addr = 16'h0000;
-            cfg_wdata = 16'h0000;
-            @(posedge clk);
-        end
-    endtask
-
-    task automatic sat_write(input integer idx, input [9:0] sy, input [9:0] sx, input [10:0] tile, input [15:0] attr);
-        begin
-            cfg_write(2'd0, {8'd0, idx[5:0], 2'd0}, {6'd0, sy});
-            cfg_write(2'd0, {8'd0, idx[5:0], 2'd1}, {6'd0, sx});
-            cfg_write(2'd0, {8'd0, idx[5:0], 2'd2}, {5'd0, tile});
-            cfg_write(2'd0, {8'd0, idx[5:0], 2'd3}, attr);
-        end
-    endtask
-
-    task automatic pat_write(input [10:0] tile, input [2:0] row, input [3:0] left_px, input [3:0] right_px);
-        integer base;
-        begin
-            base = tile << 4;
-            cfg_write(2'd1, base + (row << 1), {left_px, 8'h00});
-            cfg_write(2'd1, base + (row << 1) + 1, {12'h000, right_px});
+            slot_valid[idx] = 1'b1;
+            slot_x[idx] = sx;
+            slot_wide[idx] = wide;
+            slot_palette[idx] = pal;
+            slot_priority[idx] = pri;
+            slot_pixel[idx][0] = g0;
+            slot_pixel[idx][1] = g1;
+            slot_pixel[idx][2] = g2;
+            slot_pixel[idx][3] = g3;
         end
     endtask
 
@@ -78,123 +66,77 @@ module tg16_sprite_renderer_tb;
         input logic exp_op,
         input logic exp_pri,
         input logic exp_col,
-        input logic exp_ov,
         input string tag
     );
         begin
             #1;
             if (palette !== exp_pal || pixel !== exp_pix || opaque !== exp_op ||
-                pri_out !== exp_pri || collision !== exp_col || overflow !== exp_ov)
+                pri_out !== exp_pri || collision !== exp_col)
                 $fatal(1,
-                    "%s exp(pal=%1h pix=%1h op=%0d pri=%0d col=%0d ov=%0d) got(pal=%1h pix=%1h op=%0d pri=%0d col=%0d ov=%0d)",
-                    tag, exp_pal, exp_pix, exp_op, exp_pri, exp_col, exp_ov,
-                    palette, pixel, opaque, pri_out, collision, overflow);
+                    "%s exp(pal=%1h pix=%1h op=%0d pri=%0d col=%0d) got(pal=%1h pix=%1h op=%0d pri=%0d col=%0d)",
+                    tag, exp_pal, exp_pix, exp_op, exp_pri, exp_col,
+                    palette, pixel, opaque, pri_out, collision);
         end
     endtask
 
     integer i;
 
     initial begin
-        clk = 1'b0;
-        rst_n = 1'b0;
         enable = 1'b0;
         x = 10'd0;
-        y = 10'd0;
-        eval_line = 10'd0;
-        cfg_we = 1'b0;
-        cfg_type = 2'd0;
-        cfg_addr = 16'h0000;
-        cfg_wdata = 16'h0000;
+        slot_valid = '0;
+        for (i = 0; i < SLOT_COUNT; i = i + 1) begin
+            slot_x[i] = 10'd0;
+            slot_wide[i] = 1'b0;
+            slot_palette[i] = 4'h0;
+            slot_priority[i] = 1'b0;
+            slot_pixel[i][0] = 4'h0;
+            slot_pixel[i][1] = 4'h0;
+            slot_pixel[i][2] = 4'h0;
+            slot_pixel[i][3] = 4'h0;
+        end
 
-        repeat (3) @(posedge clk);
-        rst_n = 1'b1;
-        @(posedge clk);
+        // Sprite 0: basic 8x8 at x=10, palette 0xA, row groups {left=3,right=4}.
+        load_slot(0, 10'd10, 1'b0, 4'hA, 1'b0, 4'h3, 4'h4, 4'h0, 4'h0);
 
-        // Pattern seeds.
-        pat_write(11'd1, 3'd0, 4'h3, 4'h4);
-        pat_write(11'd3, 3'd7, 4'h6, 4'h0);
-        pat_write(11'd4, 3'd0, 4'h1, 4'h0);
-        pat_write(11'd5, 3'd0, 4'h2, 4'h0);
-        pat_write(11'd6, 3'd0, 4'h5, 4'h0);
-        pat_write(11'd7, 3'd0, 4'h7, 4'h0);
+        // Sprite 1: hflip 8x8 at x=30, palette 0x2. Source row was
+        // {left=3,right=4}; hflip mirrors it so the screen-left group is the
+        // source's right half.
+        load_slot(1, 10'd30, 1'b0, 4'h2, 1'b0, 4'h4, 4'h3, 4'h0, 4'h0);
 
-        // Sprite 0: basic 8x8.
-        sat_write(0, 10'd20, 10'd10, 11'd1, 16'h0A00);
+        // Sprite 2: vflip 8x8 at x=20, palette 0x3. Row selection (vflip)
+        // already resolved upstream; this slot's groups are row 7's data.
+        load_slot(2, 10'd20, 1'b0, 4'h3, 1'b0, 4'h6, 4'h0, 4'h0, 4'h0);
 
-        // Sprite 1: hflip test.
-        sat_write(1, 10'd20, 10'd30, 11'd1, 16'h1200);
+        // Sprite 3: 16x16 at x=50, palette 0x4, spanning tiles 4 (left) and
+        // 5 (right), 4 groups covering columns 0-3,4-7,8-11,12-15.
+        load_slot(3, 10'd50, 1'b1, 4'h4, 1'b0, 4'h1, 4'h0, 4'h2, 4'h0);
 
-        // Sprite 2: vflip test.
-        sat_write(2, 10'd40, 10'd20, 11'd3, 16'h2300);
-
-        // Sprite 3: 16x16 test using tile 4 top-left and tile 5 top-right.
-        sat_write(3, 10'd20, 10'd50, 11'd4, 16'h3400);
-        sat_write(3, 10'd20, 10'd50, 11'd4, 16'h4400);
-
-        // Overlap/collision pair at same pixel.
-        sat_write(4, 10'd20, 10'd70, 11'd6, 16'h0100);
-        sat_write(5, 10'd20, 10'd70, 11'd7, 16'h8E00);
-
-        // Keep these key entries deterministic for the 16x16 subtile check.
-        dut.sat_tile[3] = 11'd4;
-        dut.sat_attr[3] = 16'h4400;
-        dut.pattern[15'h040] = 16'h0100;
-        dut.pattern[15'h041] = 16'h0000;
-        dut.pattern[15'h050] = 16'h0200;
-        dut.pattern[15'h051] = 16'h0000;
+        // Sprites 4 & 5 overlap at x=70: sprite 4 (lower slot index, matching
+        // lower SAT index / higher priority) must win the collision.
+        load_slot(4, 10'd70, 1'b0, 4'h1, 1'b0, 4'h5, 4'h0, 4'h0, 4'h0);
+        load_slot(5, 10'd70, 1'b0, 4'hE, 1'b1, 4'h7, 4'h0, 4'h0, 4'h0);
 
         enable = 1'b1;
 
-        // Basic sample.
         x = 10'd10;
-        y = 10'd20;
-        eval_line = 10'd20;
-        @(posedge clk);
-        expect_sample(4'hA, 4'h3, 1'b1, 1'b0, 1'b0, 1'b0, "base_sprite");
+        expect_sample(4'hA, 4'h3, 1'b1, 1'b0, 1'b0, "base_sprite");
 
-        // Horizontal flip should select right nibble at local x=0.
         x = 10'd30;
-        y = 10'd20;
-        @(posedge clk);
-        expect_sample(4'h2, 4'h4, 1'b1, 1'b0, 1'b0, 1'b0, "hflip_sprite");
+        expect_sample(4'h2, 4'h4, 1'b1, 1'b0, 1'b0, "hflip_sprite");
 
-        // Vertical flip should select row 7 for local y=0.
         x = 10'd20;
-        y = 10'd40;
-        @(posedge clk);
-        expect_sample(4'h3, 4'h6, 1'b1, 1'b0, 1'b0, 1'b0, "vflip_sprite");
+        expect_sample(4'h3, 4'h6, 1'b1, 1'b0, 1'b0, "vflip_sprite");
 
-        // 16x16 sprite visibility at origin pixel.
         x = 10'd50;
-        y = 10'd20;
-        @(posedge clk);
-        expect_sample(4'h4, 4'h1, 1'b1, 1'b0, 1'b0, 1'b0, "size16_visible");
+        expect_sample(4'h4, 4'h1, 1'b1, 1'b0, 1'b0, "size16_visible");
 
-        // Collision and index-order priority selection.
         x = 10'd70;
-        y = 10'd20;
-        @(posedge clk);
-        expect_sample(4'h1, 4'h5, 1'b1, 1'b0, 1'b1, 1'b0, "collision_select_first_sprite");
-
-        // Force overflow: 17 sprites on eval line 100.
-        for (i = 10; i < 27; i = i + 1)
-            sat_write(i, 10'd100, 10'd100 + i, 11'd1, 16'h0100);
-        for (i = 10; i < 27; i = i + 1) begin
-            dut.sat_y[i] = 10'd100;
-            dut.sat_attr[i] = 16'h0100;
-        end
-
-        x = 10'd0;
-        y = 10'd0;
-        eval_line = 10'd100;
-        @(posedge clk);
-        if (overflow !== 1'b1)
-            $fatal(1, "Overflow flag did not assert with >16 sprites on line");
+        expect_sample(4'h1, 4'h5, 1'b1, 1'b0, 1'b1, "collision_select_first_sprite");
 
         // Disable renderer should clear all outputs.
         enable = 1'b0;
-        @(posedge clk);
-        expect_sample(4'h0, 4'h0, 1'b0, 1'b0, 1'b0, 1'b0, "disabled_outputs");
+        expect_sample(4'h0, 4'h0, 1'b0, 1'b0, 1'b0, "disabled_outputs");
 
         $display("[PASS] tg16_sprite_renderer_tb");
         $finish;

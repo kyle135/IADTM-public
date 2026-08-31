@@ -78,10 +78,22 @@ module tg16
     wire [7:0]  w_video_rdat;          // Video Read Data Bus
     wire [7:0]  w_vdc_rdat;            // VDC Read Data Bus
     wire [7:0]  w_vce_rdat;            // VCE Read Data Bus
-    wire [8:0]  w_pixel_index;          // Pixel Index Bus
+    wire [8:0]  w_pixel_index;          // Composed Pixel Index Bus (Line Buffer Read Side)
     wire [7:0]  w_video_red;            // Video Red Bus
     wire [7:0]  w_video_green;          // Video Green Bus
     wire [7:0]  w_video_blue;           // Video Blue Bus
+    wire [14:0] w_raster_vram_adr;      // Raster Engine VRAM Read Address
+    wire        w_raster_vram_ena;      // Raster Engine VRAM Read Enable
+    wire [15:0] w_raster_vram_rdat;     // Raster Engine VRAM Read Data
+    wire [9:0]  w_scroll_x;             // Background Scroll X (BXR)
+    wire [9:0]  w_scroll_y;             // Background Scroll Y (BYR)
+    wire [1:0]  w_bat_size;             // Background Tilemap Size (MWR)
+    wire [15:0] w_sat_base;             // SAT Base Address (DVSSR)
+    wire        w_sprite_overflow;      // Sprite Overflow (>SLOT_COUNT hits/line)
+    wire        w_new_line;             // Line Buffer Write-Bank Swap Strobe
+    wire [8:0]  w_col_adr;              // Composed Column Address (Write Side)
+    wire [8:0]  w_col_pixel;            // Composed Column Pixel (Write Side)
+    wire        w_col_we;               // Composed Column Write Enable
 
 
     //-----------------------------------------------------------------------------------
@@ -319,17 +331,14 @@ module tg16
         .o_debug_wram0         (                     ), // [ 1] Debug WRAM0 Signal
         .o_debug_wram1         (                     ));// [ 1] Debug WRAM1 Signal
 
-    tg16_vdc
-    #(  //----------------------------------------------//-------------------------------
-        // Parameters                                   // Descriptions
-        //----------------------------------------------//-------------------------------
-        .VRAM_ADR_W            ( 4                   )) // VRAM Address Width
-    u_vdc                                               //-------------------------------
+    tg16_vdc u_vdc                                      //-------------------------------
     (   //----------------------------------------------//-------------------------------
         // Global Signals                               // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_clk                 ( w_mst_clk           ), // [ 1] mst Clock
         .i_rst_n                ( r_cpu_rst_sync[1]   ), // [ 1] Asynchronous Reset (Active Low)
+        .i_pixel_clk            ( w_pixel_clk         ), // [ 1] Pixel Clock (Raster Engine Domain)
+        .i_pixel_rst_n          ( i_rst_n             ), // [ 1] Asynchronous Reset (Active Low)
         .i_cs                  ( w_video_acc &&         // [ 1] Chip Select (Active High)
                                  w_video_vdc_sel     ), //
         .i_write                ( w_video_wr          ), // [ 1] Write Signal (Active High)
@@ -338,7 +347,50 @@ module tg16
         .i_hsync_stb           ( w_hsync_mst_stb     ), // [ 1] HSync Strobe
         .i_vblank_stb          ( w_vblank_mst_stb    ), // [ 1] VBlank Strobe
         .o_rdat                ( w_vdc_rdat          ), // [ 8] Read Data Bus
-        .o_irq1_n              ( w_vdc_irq1_n        ));// [ 1] IRQ1 (Active Low)
+        .o_irq1_n              ( w_vdc_irq1_n        ), // [ 1] IRQ1 (Active Low)
+        .i_raster_adr          ( w_raster_vram_adr   ), // [15] Raster-Side VRAM Read Address
+        .i_raster_ena          ( w_raster_vram_ena   ), // [ 1] Raster-Side VRAM Read Enable
+        .o_raster_rdat         ( w_raster_vram_rdat  ), // [16] Raster-Side VRAM Read Data
+        .o_scroll_x            ( w_scroll_x          ), // [10] Background Scroll X
+        .o_scroll_y            ( w_scroll_y          ), // [10] Background Scroll Y
+        .o_bat_size            ( w_bat_size          ), // [ 2] Background Tilemap Size
+        .o_sat_base            ( w_sat_base          ));// [16] SAT Base Address
+
+    tg16_raster_engine u_raster_engine                  //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Global Signals                               // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_clk                 ( w_pixel_clk         ), // [ 1] Pixel Clock
+        .i_rst_n                ( i_rst_n             ), // [ 1] Asynchronous Reset (Active Low)
+        .i_h_count              ( w_h_count           ), // [11] Horizontal Pixel Counter
+        .i_v_count              ( w_v_count           ), // [11] Vertical Line Counter
+        .o_vram_adr             ( w_raster_vram_adr   ), // [15] VRAM Read Address
+        .o_vram_ena             ( w_raster_vram_ena   ), // [ 1] VRAM Read Enable
+        .i_vram_rdat            ( w_raster_vram_rdat  ), // [16] VRAM Read Data
+        .i_scroll_x             ( w_scroll_x          ), // [10] Background Scroll X
+        .i_scroll_y             ( w_scroll_y          ), // [10] Background Scroll Y
+        .i_bat_size             ( w_bat_size          ), // [ 2] Background Tilemap Size
+        .i_sat_base             ( w_sat_base          ), // [16] SAT Base Address
+        .i_bg_enable            ( 1'b1                ), // [ 1] Background Renderer Enable
+        .i_sprite_enable        ( 1'b1                ), // [ 1] Sprite Renderer Enable
+        .o_sprite_overflow      ( w_sprite_overflow   ), // [ 1] Sprite Overflow Flag
+        .o_new_line             ( w_new_line          ), // [ 1] Line Buffer Write-Bank Swap Strobe
+        .o_col_adr              ( w_col_adr           ), // [ 9] Composed Column Address
+        .o_col_pixel            ( w_col_pixel         ), // [ 9] Composed Column Pixel
+        .o_col_we               ( w_col_we            ));// [ 1] Composed Column Write Enable
+
+    tg16_line_buffer u_line_buffer                      //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Global Signals                               // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_clk                 ( w_pixel_clk         ), // [ 1] Pixel Clock
+        .i_rst_n                ( i_rst_n             ), // [ 1] Asynchronous Reset (Active Low)
+        .i_new_line             ( w_new_line          ), // [ 1] Write-Bank Swap Strobe
+        .i_wadr                 ( w_col_adr           ), // [ 9] Column Being Written
+        .i_wdat                 ( w_col_pixel         ), // [ 9] Composed Pixel Value
+        .i_we                   ( w_col_we            ), // [ 1] Write Enable
+        .i_radr                 ( w_h_count[9:1]      ), // [ 9] Column Being Scanned Out
+        .o_rdat                 ( w_pixel_index       ));// [ 9] Composed Pixel Value
 
     tg16_vce u_vce
     (   //----------------------------------------------//-------------------------------
@@ -388,13 +440,11 @@ module tg16
         //----------------------------------------------//---------------------------------------
         .i_h_count              ( w_h_count          ), // [11] Horizontal Pixel Counter
         .i_v_count              ( w_v_count          ), // [11] Vertical Line Counter
-        .i_active_video         ( w_active_video     ), // [ 1] Active Display Area Indicator
         .i_keys_n               ( {2'b11, i_ckey}    ), // [ 4] Board Keys (Active Low)
         .i_gpio                 ( r_gpio_sync        ), // [ 8] GPIO Bus
         .o_controller_data_n    ( w_controller_dat_n ), // [ 4] Controller Port Data (Active Low)
         .o_hsync_stb            ( w_hsync_stb        ), // [ 1] HSync Strobe
-        .o_vblank_stb           ( w_vblank_stb       ), // [ 1] VBlank Strobe
-        .o_pixel                ( w_pixel_index      ));// [ 9] Pixel Index Bus
+        .o_vblank_stb           ( w_vblank_stb       ));// [ 1] VBlank Strobe
 
 endmodule : tg16
 `default_nettype wire

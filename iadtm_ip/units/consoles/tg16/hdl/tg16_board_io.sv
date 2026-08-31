@@ -4,7 +4,10 @@
 // Engineer:  Kyle Gilsdorf
 // Project:   TurboGrafx-16 FPGA
 // Description: Board I/O Module
-// 
+//
+// Controller protocol and VDC-facing raster/vblank strobes. Pixel data now
+// comes from tg16_raster_engine + tg16_line_buffer instead of this module's
+// former diagnostic counter-pattern generator.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module tg16_board_io
@@ -18,55 +21,18 @@ module tg16_board_io
     //--------------------------------------//-------------------------------------------
     input  wire [10:0] i_h_count,           // Horizontal Pixel Count
     input  wire [10:0] i_v_count,           // Vertical Pixel Count
-    input  wire        i_active_video,      // Active Video Signal
     input  wire [3:0]  i_keys_n,            // Board Keys (Active Low)
     input  wire [7:0]  i_gpio,              // GPIO Bus
     output wire [3:0]  o_controller_data_n, // Controller Port Data (Active Low)
     output wire        o_hsync_stb,         // HSync Strobe (Active High)
-    output wire        o_vblank_stb,        // VBlank Strobe (Active High)
-    output logic [8:0] o_pixel              // Pixel Index Bus
+    output wire        o_vblank_stb         // VBlank Strobe (Active High)
 );
-
-    //-----------------------------------------------------------------------------------
-    // Internal Signals
-    //-----------------------------------------------------------------------------------
-    logic [9:0] r_scroll;
-    logic r_vblank_q;
-    wire [9:0] scene_x;
-    wire [9:0] scene_y;
 
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
     assign o_hsync_stb = (i_h_count == 11'd0);
     assign o_vblank_stb = (i_h_count == 11'd0) && (i_v_count == 11'd480);
-    assign scene_x = i_h_count[10:1] + r_scroll;
-    assign scene_y = i_v_count[10:1];
-
-    always_comb begin
-        if ((scene_x >= 10'd120) && (scene_x < 10'd160) &&
-            (scene_y >= 10'd80) && (scene_y < 10'd120))
-            o_pixel = 9'h1B3;
-        else if (scene_x[5] ^ scene_y[5])
-            o_pixel = 9'h0A2;
-        else
-            o_pixel = 9'h035;
-    end
-
-    //-----------------------------------------------------------------------------------
-    // Sequential Logic
-    //-----------------------------------------------------------------------------------
-    always_ff @(posedge i_clk or negedge i_rst_n) begin
-        if (!i_rst_n) begin
-            r_scroll <= 10'd0;
-            r_vblank_q <= 1'b0;
-        end
-        else begin
-            r_vblank_q <= o_vblank_stb;
-            if (o_vblank_stb && !r_vblank_q)
-                r_scroll <= r_scroll + 1'b1;
-        end
-    end
 
     //-----------------------------------------------------------------------------------
     // Module Instantiations

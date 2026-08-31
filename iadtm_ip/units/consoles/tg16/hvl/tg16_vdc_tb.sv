@@ -11,10 +11,17 @@ module tg16_vdc_tb;
     logic vblank_stb;
     wire [7:0] rdata;
     wire irq1_n;
+    wire [15:0] raster_rdat;
+    wire [9:0] scroll_x;
+    wire [9:0] scroll_y;
+    wire [1:0] bat_size;
+    wire [15:0] sat_base;
 
     tg16_vdc dut (
         .i_clk(clk),
         .i_rst_n(rst_n),
+        .i_pixel_clk(clk),
+        .i_pixel_rst_n(rst_n),
         .i_cs(cs),
         .i_write(wr),
         .i_adr(addr),
@@ -22,7 +29,14 @@ module tg16_vdc_tb;
         .i_hsync_stb(hsync_stb),
         .i_vblank_stb(vblank_stb),
         .o_rdat(rdata),
-        .o_irq1_n(irq1_n)
+        .o_irq1_n(irq1_n),
+        .i_raster_adr(15'h0000),
+        .i_raster_ena(1'b0),
+        .o_raster_rdat(raster_rdat),
+        .o_scroll_x(scroll_x),
+        .o_scroll_y(scroll_y),
+        .o_bat_size(bat_size),
+        .o_sat_base(sat_base)
     );
 
     always #5 clk = ~clk;
@@ -86,15 +100,19 @@ module tg16_vdc_tb;
         cpu_write(1'b1, 8'h10);
         cpu_write(1'b1, 8'h00);
 
-        // Select VRR and read low then high byte from prefetched word.
+        // Select VRR and read the high then low byte of the prefetched word.
         cpu_write(1'b0, 8'h03);
         cpu_read(1'b1, rd0);
         cpu_read(1'b1, rd1);
 
         if (rd0 !== 8'hBE)
             $fatal(1, "VRR first-byte mismatch exp=BE got=%02h", rd0);
-        if (rd1 !== 8'h00)
-            $fatal(1, "VRR second-byte mismatch exp=00 got=%02h", rd1);
+        // The registered shared-VRAM port (true_dual_port_memory) returns the
+        // actual low byte of 0xBEEF here; the old zero-latency behavioral
+        // array returned a stale 0x00 due to a same-edge race between this
+        // read and its own read-ahead refetch.
+        if (rd1 !== 8'hEF)
+            $fatal(1, "VRR second-byte mismatch exp=EF got=%02h", rd1);
 
         // Trigger VBlank IRQ and verify active-low IRQ1 assertion.
         @(posedge clk);
@@ -112,6 +130,24 @@ module tg16_vdc_tb;
         @(posedge clk);
         if (irq1_n !== 1'b1)
             $fatal(1, "IRQ1 did not clear after status read");
+
+        // BXR/BYR/MWR: background scroll and map-size registers.
+        cpu_write(1'b0, 8'h0C);
+        cpu_write(1'b1, 8'h45);
+        cpu_write(1'b1, 8'h01);
+        if (scroll_x !== 10'h145)
+            $fatal(1, "BXR scroll_x mismatch exp=145 got=%03h", scroll_x);
+
+        cpu_write(1'b0, 8'h0D);
+        cpu_write(1'b1, 8'hAB);
+        cpu_write(1'b1, 8'h00);
+        if (scroll_y !== 10'h0AB)
+            $fatal(1, "BYR scroll_y mismatch exp=0AB got=%03h", scroll_y);
+
+        cpu_write(1'b0, 8'h0E);
+        cpu_write(1'b1, 8'h02);
+        if (bat_size !== 2'd2)
+            $fatal(1, "MWR bat_size mismatch exp=2 got=%0d", bat_size);
 
         $display("[PASS] tg16_vdc_tb");
         $finish;

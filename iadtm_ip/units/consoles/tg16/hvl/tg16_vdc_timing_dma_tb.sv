@@ -11,10 +11,17 @@ module tg16_vdc_timing_dma_tb;
     logic vblank_stb;
     wire [7:0] rdata;
     wire irq1_n;
+    wire [15:0] raster_rdat;
+    wire [9:0] scroll_x;
+    wire [9:0] scroll_y;
+    wire [1:0] bat_size;
+    wire [15:0] sat_base;
 
     tg16_vdc dut (
         .i_clk(clk),
         .i_rst_n(rst_n),
+        .i_pixel_clk(clk),
+        .i_pixel_rst_n(rst_n),
         .i_cs(cs),
         .i_write(wr),
         .i_adr(addr),
@@ -22,7 +29,14 @@ module tg16_vdc_timing_dma_tb;
         .i_hsync_stb(hsync_stb),
         .i_vblank_stb(vblank_stb),
         .o_rdat(rdata),
-        .o_irq1_n(irq1_n)
+        .o_irq1_n(irq1_n),
+        .i_raster_adr(15'h0000),
+        .i_raster_ena(1'b0),
+        .o_raster_rdat(raster_rdat),
+        .o_scroll_x(scroll_x),
+        .o_scroll_y(scroll_y),
+        .o_bat_size(bat_size),
+        .o_sat_base(sat_base)
     );
 
     always #5 clk = ~clk;
@@ -153,10 +167,10 @@ module tg16_vdc_timing_dma_tb;
             $fatal(1, "SATB DMA busy/status mismatch after completion: %02h", status);
 
         // Program and run a short VRAM DMA copy.
-        dut.vram[15'h020] = 16'h1234;
-        dut.vram[15'h021] = 16'hABCD;
-        dut.vram[15'h100] = 16'h0000;
-        dut.vram[15'h101] = 16'h0000;
+        dut.u_vram.mem[15'h020] = 16'h1234;
+        dut.u_vram.mem[15'h021] = 16'hABCD;
+        dut.u_vram.mem[15'h100] = 16'h0000;
+        dut.u_vram.mem[15'h101] = 16'h0000;
 
         write_reg16(5'd9, 16'h0020);
         write_reg16(5'd10, 16'h0100);
@@ -178,10 +192,10 @@ module tg16_vdc_timing_dma_tb;
         if (status[4] !== 1'b0 || status[1] !== 1'b1)
             $fatal(1, "VRAM DMA busy/status mismatch after completion: %02h", status);
 
-        if (dut.vram[15'h100] !== 16'h1234)
-            $fatal(1, "VRAM DMA word0 mismatch exp=1234 got=%04h", dut.vram[15'h100]);
-        if (dut.vram[15'h101] !== 16'hABCD)
-            $fatal(1, "VRAM DMA word1 mismatch exp=ABCD got=%04h", dut.vram[15'h101]);
+        if (dut.u_vram.mem[15'h100] !== 16'h1234)
+            $fatal(1, "VRAM DMA word0 mismatch exp=1234 got=%04h", dut.u_vram.mem[15'h100]);
+        if (dut.u_vram.mem[15'h101] !== 16'hABCD)
+            $fatal(1, "VRAM DMA word1 mismatch exp=ABCD got=%04h", dut.u_vram.mem[15'h101]);
 
         $display("[PASS] tg16_vdc_timing_dma_tb");
         $finish;

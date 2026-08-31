@@ -20,7 +20,9 @@ TG16_TOPS := \
 	tg16_fpga_top \
 	tg16_hucard_compat \
 	tg16_integrated_demo \
+	tg16_line_buffer \
 	tg16_psg \
+	tg16_raster_engine \
 	tg16_sprite_renderer \
 	tg16_system \
 	tg16_trace_parity \
@@ -64,6 +66,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(TG16_HDL_DIRECTORY)/tg16_vce.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_bg_renderer.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_sprite_renderer.sv \
+	$(TG16_HDL_DIRECTORY)/tg16_line_buffer.sv \
+	$(TG16_HDL_DIRECTORY)/tg16_raster_engine.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_board_io.sv \
 	$(TG16_HDL_DIRECTORY)/tg16_system.sv \
 	$(TG16_HDL_DIRECTORY)/tg16.sv
@@ -78,7 +82,9 @@ ALL_VERILOG_HVL_FILES += \
 	$(TG16_HVL_DIRECTORY)/tg16_fpga_top_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_hucard_compat_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_integrated_demo_tb.sv \
+	$(TG16_HVL_DIRECTORY)/tg16_line_buffer_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_psg_tb.sv \
+	$(TG16_HVL_DIRECTORY)/tg16_raster_engine_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_sprite_renderer_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_system_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_trace_parity_tb.sv \
