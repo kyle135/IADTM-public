@@ -10,12 +10,14 @@
 //      the single-effective-address mode/register pair, the [11:9] register/opmode
 //      field, and the [11:8] condition-code field), and fully resolves the instruction
 //      families whose bit patterns are unambiguous without any other gate in place:
-//      MOVE/MOVEA (lines 1-3), MOVEQ (line 7), and Bcc/BSR/BRA (line 6, the entire
-//      line -- condition 0000 is BRA and 0001 is BSR, with 0010-1111 covering the
-//      remaining 14 true conditional branches; there is no illegal encoding in this
-//      line). The two permanently unassigned lines (Line A, Line F) are flagged
-//      illegal. Every other line is left undecoded here and picked up incrementally as
-//      Gates 4-7 implement the instructions that live there.
+//      MOVE/MOVEA (lines 1-3), MOVEQ (line 7), Bcc/BSR/BRA (line 6, the entire line --
+//      condition 0000 is BRA and 0001 is BSR, with 0010-1111 covering the remaining 14
+//      true conditional branches; there is no illegal encoding in this line), and line 0
+//      (Bit Manipulation/MOVEP/Immediate: ORI/ANDI/EORI with their CCR/SR forms,
+//      SUBI/ADDI/CMPI, the static and dynamic BTST/BCHG/BCLR/BSET forms, and MOVEP).
+//      The two permanently unassigned lines (Line A, Line F) are flagged illegal. Every
+//      other line is left undecoded here and picked up incrementally as Gates 4-7
+//      implement the instructions that live there.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -42,6 +44,29 @@ module mot_68000_decoder
     output logic         o_is_bsr,               // BSR (o_cond == 4'h1)
     output logic         o_is_bcc,               // Bcc, true condition (o_cond >= 4'h2)
     //------------------------------------------//---------------------------------------
+    // Bit Manipulation / MOVEP / Immediate (line 0) // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_ori,               // ORI #data,<ea> (size: o_opmode[1:0])
+    output logic         o_is_ori_ccr,           // ORI #data,CCR
+    output logic         o_is_ori_sr,            // ORI #data,SR
+    output logic         o_is_andi,              // ANDI #data,<ea> (size: o_opmode[1:0])
+    output logic         o_is_andi_ccr,          // ANDI #data,CCR
+    output logic         o_is_andi_sr,           // ANDI #data,SR
+    output logic         o_is_subi,              // SUBI #data,<ea> (size: o_opmode[1:0])
+    output logic         o_is_addi,              // ADDI #data,<ea> (size: o_opmode[1:0])
+    output logic         o_is_eori,              // EORI #data,<ea> (size: o_opmode[1:0])
+    output logic         o_is_eori_ccr,          // EORI #data,CCR
+    output logic         o_is_eori_sr,           // EORI #data,SR
+    output logic         o_is_cmpi,              // CMPI #data,<ea> (size: o_opmode[1:0])
+    output logic         o_is_btst,              // BTST {Dn|#data},<ea>
+    output logic         o_is_bchg,              // BCHG {Dn|#data},<ea>
+    output logic         o_is_bclr,              // BCLR {Dn|#data},<ea>
+    output logic         o_is_bset,              // BSET {Dn|#data},<ea>
+    output logic         o_bit_dynamic,          // 1=bit# in o_reg9 (Dn); 0=bit# is an
+                                                  // extension word (not yet fetched)
+    output logic         o_is_movep,             // MOVEP Dx,(d16,Ay) / MOVEP (d16,Ay),Dx
+                                                  // (direction/size: o_opmode[1:0])
+    //------------------------------------------//---------------------------------------
     // MOVE / MOVEA (lines 1-3)                 // Descriptions
     //------------------------------------------//---------------------------------------
     output logic         o_is_move,              // MOVE (destination is Dn or memory)
@@ -64,6 +89,14 @@ module mot_68000_decoder
     logic       c_move_group;                   // Line is 1, 2, or 3 (a MOVE size)
     logic       c_movea_dst;                     // Destination-mode field selects An
     logic       c_move_byte;                     // MOVE size is byte (An dest is illegal)
+
+    logic       c_line0;                        // Line is 0 (Bit Manip/MOVEP/Immediate)
+    logic       c_bit8;                          // opcode[8]: 0=immediate op, 1=bit/MOVEP
+    logic [1:0] c_size;                          // opcode[7:6]: generic byte/word/long size
+    logic       c_ccrsr_ea;                      // EA field reads as the CCR/SR literal
+                                                  // destination (mode=111, reg=100)
+    logic       c_movep_ea;                      // EA mode field forced to An-indirect
+                                                  // plus displacement (mode=001): MOVEP
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -90,6 +123,52 @@ module mot_68000_decoder
     assign o_is_moveq    = (o_line == 4'b0111) && (i_opcode[8] == 1'b0);
     assign o_moveq_data  = i_opcode[7:0];
 
+    // Bit Manipulation/MOVEP/Immediate (line 0). opcode[8] splits the line in two:
+    // 0 = an immediate operation selected by o_reg9 (000=ORI,001=ANDI,010=SUBI,
+    //     011=ADDI,100=static BTST/BCHG/BCLR/BSET,101=EORI,110=CMPI,111=unassigned on
+    //     the 68000 -- reserved for 68020 MOVES/CAS2, illegal here); size=11 is
+    //     likewise reserved on the 68000 (68020 CAS) for every immediate op except the
+    //     static bit ops, which use the same two bits to select BTST/BCHG/BCLR/BSET
+    //     instead of a size. ORI/ANDI/EORI additionally special-case the literal
+    //     EA encoding (mode=111,reg=100): byte-size there is the CCR form, word-size
+    //     is the SR form.
+    // 1 = MOVEP when the EA mode field reads as An-indirect-plus-displacement
+    //     (mode=001, the one EA mode never legal as a bit-op destination), else a
+    //     dynamic BTST/BCHG/BCLR/BSET with the bit number in the o_reg9 data register.
+    assign c_line0    = (o_line == 4'b0000);
+    assign c_bit8     = i_opcode[8];
+    assign c_size     = i_opcode[7:6];
+    assign c_ccrsr_ea = (o_ea_mode == 3'b111) && (o_ea_reg == 3'b100);
+    assign c_movep_ea = (o_ea_mode == 3'b001);
+
+    assign o_is_ori_ccr = c_line0 && !c_bit8 && (o_reg9 == 3'b000) && (c_size == 2'b00) && c_ccrsr_ea;
+    assign o_is_ori_sr  = c_line0 && !c_bit8 && (o_reg9 == 3'b000) && (c_size == 2'b01) && c_ccrsr_ea;
+    assign o_is_ori     = c_line0 && !c_bit8 && (o_reg9 == 3'b000) && (c_size != 2'b11)
+                          && !o_is_ori_ccr && !o_is_ori_sr;
+
+    assign o_is_andi_ccr = c_line0 && !c_bit8 && (o_reg9 == 3'b001) && (c_size == 2'b00) && c_ccrsr_ea;
+    assign o_is_andi_sr  = c_line0 && !c_bit8 && (o_reg9 == 3'b001) && (c_size == 2'b01) && c_ccrsr_ea;
+    assign o_is_andi     = c_line0 && !c_bit8 && (o_reg9 == 3'b001) && (c_size != 2'b11)
+                           && !o_is_andi_ccr && !o_is_andi_sr;
+
+    assign o_is_subi = c_line0 && !c_bit8 && (o_reg9 == 3'b010) && (c_size != 2'b11);
+    assign o_is_addi = c_line0 && !c_bit8 && (o_reg9 == 3'b011) && (c_size != 2'b11);
+
+    assign o_is_eori_ccr = c_line0 && !c_bit8 && (o_reg9 == 3'b101) && (c_size == 2'b00) && c_ccrsr_ea;
+    assign o_is_eori_sr  = c_line0 && !c_bit8 && (o_reg9 == 3'b101) && (c_size == 2'b01) && c_ccrsr_ea;
+    assign o_is_eori     = c_line0 && !c_bit8 && (o_reg9 == 3'b101) && (c_size != 2'b11)
+                           && !o_is_eori_ccr && !o_is_eori_sr;
+
+    assign o_is_cmpi = c_line0 && !c_bit8 && (o_reg9 == 3'b110) && (c_size != 2'b11);
+
+    assign o_bit_dynamic = c_bit8 && !c_movep_ea;
+    assign o_is_btst = c_line0 && ((!c_bit8 && (o_reg9 == 3'b100)) || o_bit_dynamic) && (c_size == 2'b00);
+    assign o_is_bchg = c_line0 && ((!c_bit8 && (o_reg9 == 3'b100)) || o_bit_dynamic) && (c_size == 2'b01);
+    assign o_is_bclr = c_line0 && ((!c_bit8 && (o_reg9 == 3'b100)) || o_bit_dynamic) && (c_size == 2'b10);
+    assign o_is_bset = c_line0 && ((!c_bit8 && (o_reg9 == 3'b100)) || o_bit_dynamic) && (c_size == 2'b11);
+
+    assign o_is_movep = c_line0 && c_bit8 && c_movep_ea;
+
     // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
     // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
     // true 2-way conditional branch. The 8-bit displacement in the operation word
@@ -99,14 +178,18 @@ module mot_68000_decoder
     assign o_is_bsr      = (o_line == 4'b0110) && (o_cond == 4'h1);
     assign o_is_bcc      = (o_line == 4'b0110) && (o_cond >= 4'h2);
 
-    // Illegal: the two permanently-unassigned lines, plus the two undefined encodings
-    // already resolvable at this gate (MOVE.B with an address-register destination has
-    // no byte-sized An target, and MOVEQ's line 7 requires opcode[8]=0). Every other
+    // Illegal: the two permanently-unassigned lines, plus the undefined encodings
+    // already resolvable at this gate: MOVE.B with an address-register destination has
+    // no byte-sized An target; MOVEQ's line 7 requires opcode[8]=0; line 0's reg9=111
+    // is unassigned on the 68000 (68020 MOVES/CAS2 live there); and every immediate op
+    // other than the static bit ops reserves size=11 (68020 CAS). Every other
     // still-undecoded line is left unclassified here rather than folded into "illegal";
     // it grows to cover more of the map as later gates decode those instructions.
     assign o_illegal = (o_line == 4'hA) || (o_line == 4'hF)
                       || (c_move_group && c_movea_dst && c_move_byte)
-                      || (o_line == 4'b0111 && i_opcode[8] == 1'b1);
+                      || (o_line == 4'b0111 && i_opcode[8] == 1'b1)
+                      || (c_line0 && !c_bit8 && (o_reg9 == 3'b111))
+                      || (c_line0 && !c_bit8 && (o_reg9 != 3'b100) && (c_size == 2'b11));
 
 endmodule : mot_68000_decoder
 `default_nettype wire

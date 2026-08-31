@@ -104,6 +104,24 @@ module mot_68000
     logic        w_dec_is_bra;                  // BRA
     logic        w_dec_is_bsr;                  // BSR
     logic        w_dec_is_bcc;                  // Bcc
+    logic        w_dec_is_ori;                  // ORI
+    logic        w_dec_is_ori_ccr;              // ORI to CCR
+    logic        w_dec_is_ori_sr;               // ORI to SR
+    logic        w_dec_is_andi;                 // ANDI
+    logic        w_dec_is_andi_ccr;             // ANDI to CCR
+    logic        w_dec_is_andi_sr;              // ANDI to SR
+    logic        w_dec_is_subi;                 // SUBI
+    logic        w_dec_is_addi;                 // ADDI
+    logic        w_dec_is_eori;                 // EORI
+    logic        w_dec_is_eori_ccr;             // EORI to CCR
+    logic        w_dec_is_eori_sr;              // EORI to SR
+    logic        w_dec_is_cmpi;                 // CMPI
+    logic        w_dec_is_btst;                 // BTST
+    logic        w_dec_is_bchg;                 // BCHG
+    logic        w_dec_is_bclr;                 // BCLR
+    logic        w_dec_is_bset;                 // BSET
+    logic        w_dec_bit_dynamic;             // Bit-op bit# source: Dn vs extension
+    logic        w_dec_is_movep;                // MOVEP
     logic        w_dec_is_move;                 // MOVE
     logic        w_dec_is_movea;                // MOVEA
     logic [ 1:0] w_dec_move_size;                // MOVE size
@@ -139,7 +157,12 @@ module mot_68000
                           w_sr_ipl_mask, w_sr_x, w_sr_n, w_sr_z, w_sr_v, w_sr_c, w_sr_ccr,
                           w_ir_opcode, w_dec_line, w_dec_ea_mode, w_dec_ea_reg, w_dec_reg9,
                           w_dec_opmode, w_dec_cond, w_dec_disp8, w_dec_is_bra, w_dec_is_bsr,
-                          w_dec_is_bcc, w_dec_is_move, w_dec_is_movea,
+                          w_dec_is_bcc, w_dec_is_ori, w_dec_is_ori_ccr, w_dec_is_ori_sr,
+                          w_dec_is_andi, w_dec_is_andi_ccr, w_dec_is_andi_sr, w_dec_is_subi,
+                          w_dec_is_addi, w_dec_is_eori, w_dec_is_eori_ccr, w_dec_is_eori_sr,
+                          w_dec_is_cmpi, w_dec_is_btst, w_dec_is_bchg, w_dec_is_bclr,
+                          w_dec_is_bset, w_dec_bit_dynamic, w_dec_is_movep,
+                          w_dec_is_move, w_dec_is_movea,
                           w_dec_move_size, w_dec_is_moveq, w_dec_moveq_data, w_dec_illegal};
 
     //-----------------------------------------------------------------------------------
@@ -275,6 +298,27 @@ module mot_68000
         .o_is_bra           ( w_dec_is_bra           ), // [O][1]  BRA
         .o_is_bsr           ( w_dec_is_bsr           ), // [O][1]  BSR
         .o_is_bcc           ( w_dec_is_bcc           ), // [O][1]  Bcc
+        //----------------------------------------------//-------------------------------
+        // Bit Manipulation / MOVEP / Immediate (line 0) // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_ori           ( w_dec_is_ori           ), // [O][1]  ORI
+        .o_is_ori_ccr       ( w_dec_is_ori_ccr       ), // [O][1]  ORI to CCR
+        .o_is_ori_sr        ( w_dec_is_ori_sr        ), // [O][1]  ORI to SR
+        .o_is_andi          ( w_dec_is_andi          ), // [O][1]  ANDI
+        .o_is_andi_ccr      ( w_dec_is_andi_ccr      ), // [O][1]  ANDI to CCR
+        .o_is_andi_sr       ( w_dec_is_andi_sr       ), // [O][1]  ANDI to SR
+        .o_is_subi          ( w_dec_is_subi          ), // [O][1]  SUBI
+        .o_is_addi          ( w_dec_is_addi          ), // [O][1]  ADDI
+        .o_is_eori          ( w_dec_is_eori          ), // [O][1]  EORI
+        .o_is_eori_ccr      ( w_dec_is_eori_ccr      ), // [O][1]  EORI to CCR
+        .o_is_eori_sr       ( w_dec_is_eori_sr       ), // [O][1]  EORI to SR
+        .o_is_cmpi          ( w_dec_is_cmpi          ), // [O][1]  CMPI
+        .o_is_btst          ( w_dec_is_btst          ), // [O][1]  BTST
+        .o_is_bchg          ( w_dec_is_bchg          ), // [O][1]  BCHG
+        .o_is_bclr          ( w_dec_is_bclr          ), // [O][1]  BCLR
+        .o_is_bset          ( w_dec_is_bset          ), // [O][1]  BSET
+        .o_bit_dynamic      ( w_dec_bit_dynamic      ), // [O][1]  Bit# source: Dn/ext word
+        .o_is_movep         ( w_dec_is_movep         ), // [O][1]  MOVEP
         //----------------------------------------------//-------------------------------
         // MOVE / MOVEA (lines 1-3)                     // Size & Descriptions
         //----------------------------------------------//-------------------------------
