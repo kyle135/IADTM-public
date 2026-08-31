@@ -53,45 +53,46 @@ module tg16_vce
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
     always_comb begin
-        w_ram_adr = r_palette_adr;
-        w_ram_wdat = {i_cpu_wdat[0], r_palette_low};
-        w_ram_wr = i_cpu_acc && i_cpu_wr && (i_cpu_adr == 3'd5);
+        w_ram_adr = r_palette_adr;                      // Default RAM address from palette address register
+        w_ram_wdat = {i_cpu_wdat[0], r_palette_low};    // Default RAM write data from CPU write data and palette low register
+        w_ram_wr = i_cpu_acc && i_cpu_wr && (i_cpu_adr == 3'd5); // RAM write enable when CPU accesses palette data register
 
         case (r_init_state)
-            2'd0: begin
-                w_ram_adr = 9'h035;
-                w_ram_wdat = 9'b0_001_110_00;
-                w_ram_wr = 1'b1;
+            2'd0: begin                         // Initialization state 0
+                w_ram_adr = 9'h035;             // Initialization RAM address for state 0
+                w_ram_wdat = 9'b0_001_110_00;   // Initialization data for state 0
+                w_ram_wr = 1'b1;                // Force write for initialization
             end
-            2'd1: begin
-                w_ram_adr = 9'h0A2;
-                w_ram_wdat = 9'b1_000_001_11;
-                w_ram_wr = 1'b1;
+            2'd1: begin                         // Initialization state 1
+                w_ram_adr = 9'h0A2;             // Initialization RAM address for state 1
+                w_ram_wdat = 9'b1_000_001_11;   // Initialization data for state 1
+                w_ram_wr = 1'b1;                // Force write for initialization
             end
-            2'd2: begin
-                w_ram_adr = 9'h1B3;
-                w_ram_wdat = 9'b0_110_000_01;
-                w_ram_wr = 1'b1;
+            2'd2: begin                         // Initialization state 2
+                w_ram_adr = 9'h1B3;             // Initialization RAM address for state 2
+                w_ram_wdat = 9'b0_110_000_01;   // Initialization data for state 2
+                w_ram_wr = 1'b1;                // Force write for initialization
             end
             default: begin
+
             end
         endcase
     end
 
     always_comb begin
-        case (r_control[1:0])
-            2'b00: w_dot_terminal = 2'd3;
-            2'b01: w_dot_terminal = 2'd2;
-            default: w_dot_terminal = 2'd1;
+        case (r_control[1:0])                   // Dot terminal selection based on control register bits
+            2'b00: w_dot_terminal = 2'd3;       // Select dot terminal 3
+            2'b01: w_dot_terminal = 2'd2;       // Select dot terminal 2
+            default: w_dot_terminal = 2'd1;     // Select dot terminal 1 by default
         endcase
 
-        case (i_cpu_adr)
-            3'd0: o_cpu_rdat = r_control;
-            3'd2: o_cpu_rdat = r_palette_adr[7:0];
-            3'd3: o_cpu_rdat = {7'h7F, r_palette_adr[8]};
-            3'd4: o_cpu_rdat = w_cpu_palette_dat[7:0];
-            3'd5: o_cpu_rdat = {7'h7F, w_cpu_palette_dat[8]};
-            default: o_cpu_rdat = 8'hFF;
+        case (i_cpu_adr)                                // CPU address decoding for read operations
+            3'd0: o_cpu_rdat = r_control;               // Read control register
+            3'd2: o_cpu_rdat = r_palette_adr[7:0];      // Read lower 8 bits of palette address
+            3'd3: o_cpu_rdat = {7'h7F, r_palette_adr[8]}; // Read the 9th bit of palette address
+            3'd4: o_cpu_rdat = w_cpu_palette_dat[7:0];   // Read lower 8 bits of CPU palette data
+            3'd5: o_cpu_rdat = {7'h7F, w_cpu_palette_dat[8]}; // Read the 9th bit of CPU palette data
+            default: o_cpu_rdat = 8'hFF; // Return all ones for undefined addresses
         endcase
 
         if (i_active) begin
@@ -117,25 +118,25 @@ module tg16_vce
             r_init_state <= 2'd0;
         end
         else begin
-            if (r_init_state != 2'd3)
-                r_init_state <= r_init_state + 1'b1;
+            if (r_init_state != 2'd3)                   // Increment initialization state until it reaches 3
+                r_init_state <= r_init_state + 1'b1;    // Increment the initialization state by 1
 
-            if (i_cpu_acc) begin
-                if (i_cpu_wr) begin
-                    case (i_cpu_adr)
-                        3'd0: r_control <= i_cpu_wdat;
-                        3'd2: r_palette_adr[7:0] <= i_cpu_wdat;
-                        3'd3: r_palette_adr[8] <= i_cpu_wdat[0];
-                        3'd4: r_palette_low <= i_cpu_wdat;
-                        3'd5: begin
-                            r_palette_adr <= r_palette_adr + 1'b1;
+            if (i_cpu_acc) begin                        // CPU access detected
+                if (i_cpu_wr) begin                     // CPU write detected
+                    case (i_cpu_adr)                    // CPU address decoding for write operations
+                        3'd0: r_control <= i_cpu_wdat;          // Write to control register
+                        3'd2: r_palette_adr[7:0] <= i_cpu_wdat; // Write lower 8 bits of palette address
+                        3'd3: r_palette_adr[8] <= i_cpu_wdat[0]; // Write the 9th bit of palette address
+                        3'd4: r_palette_low <= i_cpu_wdat;       // Write lower 8 bits of CPU palette data
+                        3'd5: begin                             // Write the 9th bit of CPU palette data
+                            r_palette_adr <= r_palette_adr + 1'b1;  // Increment palette address after writing the 9th bit
                         end
-                        default: begin
+                        default: begin                       // Default case for undefined CPU write addresses         
                         end
                     endcase
                 end
-                else if (i_cpu_adr == 3'd5)
-                    r_palette_adr <= r_palette_adr + 1'b1;
+                else if (i_cpu_adr == 3'd5)                 // Increment palette address after CPU read of the 9th bit
+                    r_palette_adr <= r_palette_adr + 1'b1;  // Increment palette address after CPU read of the 9th bit
             end
         end
     end
@@ -144,15 +145,13 @@ module tg16_vce
         if (!i_rst_n) begin
             r_dot_phase <= 2'd0;
             o_pixel_ce <= 1'b0;
-        end
-        else begin
-            o_pixel_ce <= 1'b0;
-            if (r_dot_phase == w_dot_terminal) begin
-                r_dot_phase <= 2'd0;
-                o_pixel_ce <= 1'b1;
-            end
-            else begin
-                r_dot_phase <= r_dot_phase + 1'b1;
+        end else begin                                  // Normal operation: update dot phase and pixel clock enable
+            if (r_dot_phase == w_dot_terminal) begin    // Check if the dot phase has reached the terminal value
+                r_dot_phase <= 2'd0;                    // Reset dot phase to 0 at the terminal value
+                o_pixel_ce <= 1'b1;                     // Set pixel clock enable when dot phase reaches terminal value
+            end else begin                              // Dot phase has not reached the terminal value
+                r_dot_phase <= r_dot_phase + 1'b1;      // Increment dot phase for the next cycle
+                o_pixel_ce <= 1'b0;                     // Clear pixel clock enable at the start of each cycle
             end
         end
     end
@@ -173,18 +172,18 @@ module tg16_vce
         // Port A: CPU Access              // Size & Descriptions
         //---------------------------------//-------------------------------------------
         .i_aclk     ( i_clk             ), // [ 1] Clock
-        .i_arst_n    ( i_rst_n            ), // [ 1] Asynchronous Reset (Active Low)
-        .i_aadr     ( w_ram_adr     ), // [ 9] Address
+        .i_arst_n   ( i_rst_n           ), // [ 1] Asynchronous Reset (Active Low)
+        .i_aadr     ( w_ram_adr         ), // [ 9] Address
         .i_aena     ( 1'b1              ), // [ 1] Enable
-        .i_awena    ( w_ram_wr       ), // [ 1] Write Enable
+        .i_awena    ( w_ram_wr          ), // [ 1] Write Enable
         .i_awstrb   ( 2'b01             ), // [ 2] Write Strobe
-        .i_awdat    ( w_ram_wdat       ), // [ 9] Write Data
-        .o_ardat    ( w_cpu_palette_dat), // [ 9] Read Data
+        .i_awdat    ( w_ram_wdat        ), // [ 9] Write Data
+        .o_ardat    ( w_cpu_palette_dat ), // [ 9] Read Data
         //---------------------------------//--------------------------------------------
         // Port B: Pixel Access            // Size & Descriptions
         //---------------------------------//--------------------------------------------
         .i_bclk     ( i_pixel_clk       ), // [ 1] Clock
-        .i_brst_n    ( i_rst_n            ), // [ 1] Asynchronous Reset (Active Low)
+        .i_brst_n   ( i_rst_n           ), // [ 1] Asynchronous Reset (Active Low)
         .i_badr     ( i_pixel           ), // [ 9] Address
         .i_bena     ( 1'b1              ), // [ 1] Enable
         .i_bwena    ( 1'b0              ), // [ 1] Write Enable

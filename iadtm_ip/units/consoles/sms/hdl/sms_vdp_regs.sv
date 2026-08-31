@@ -189,13 +189,13 @@ module sms_vdp_regs
     //   o_vdp_data_rdata       o_vdp_data_rdata
     //   = i_vram_cpu_rdata     = 8'hFF
     // VSYNC rising edge: vblank active this cycle and inactive last cycle.
-    assign w_vsync_rise = (~i_vsync_n) & ~r_vsync_prev;
-    assign w_ie         = r_vdp_reg[1][5];
-    assign w_ctrl_wr_pulse = i_vdp_ctrl_wr & ~r_ctrl_wr_prev;
+    assign w_vsync_rise = (~i_vsync_n) & ~r_vsync_prev;     // VSYNC rising edge detected this cycle
+    assign w_ie         = r_vdp_reg[1][5];                  // Interrupt enable (reg1 bit5)
+    assign w_ctrl_wr_pulse = i_vdp_ctrl_wr & ~r_ctrl_wr_prev;// Ctrl write edge-qualified to one pulse per command byte
 
-    assign o_vdp_int_n      = ~(r_int_pending & w_ie);
-    assign o_vdp_ctrl_rdata = {r_status_vblank, r_status_ovr, r_status_col, 5'b0};
-    assign o_vram_cpu_rd_addr = r_vdp_addr;
+    assign o_vdp_int_n      = ~(r_int_pending & w_ie);  // Active-low VDP interrupt output
+    assign o_vdp_ctrl_rdata = {r_status_vblank, r_status_ovr, r_status_col, 5'b0}; // Status register output for ctrl-port read
+    assign o_vram_cpu_rd_addr = r_vdp_addr; // Read address for CPU access to VRAM
 
     // Status register bit map (returned on ctrl-port read):
     //
@@ -213,7 +213,6 @@ module sms_vdp_regs
         else
             o_vdp_data_rdata = 8'hFF;
     end
-
 
     // VDP Registers
     //     +-------+-------+-------+-------+-------+-------+-------+-------+

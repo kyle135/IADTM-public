@@ -56,7 +56,7 @@ module sms_ram_dp
         // Port A                          // Size & Descriptions
         //---------------------------------//-------------------------------------------
         .i_aclk     ( i_clk             ), // [1] Clock input
-        .i_arst_n    ( 1'b1              ), // [1] Active-low asynchronous reset
+        .i_arst_n   ( 1'b1              ), // [1] Active-low asynchronous reset
         .i_aadr     ( i_addr_a          ), // [ADDR_W] Address input
         .i_aena     ( 1'b1              ), // [1] Port enable
         .i_awena    ( i_we_a            ), // [1] Write enable
@@ -67,7 +67,7 @@ module sms_ram_dp
         // Port B                          // Size & Descriptions
         //---------------------------------//-------------------------------------------
         .i_bclk     ( i_clk             ), // [1] Clock input
-        .i_brst_n    ( 1'b1              ), // [1] Active-low asynchronous reset
+        .i_brst_n   ( 1'b1              ), // [1] Active-low asynchronous reset
         .i_badr     ( i_addr_b          ), // [ADDR_W] Address input
         .i_bena     ( 1'b1              ), // [1] Port enable
         .i_bwena    ( i_we_b            ), // [1] Write enable

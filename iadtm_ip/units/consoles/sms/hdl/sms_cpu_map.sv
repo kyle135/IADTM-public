@@ -90,11 +90,10 @@ module sms_cpu_map
     //------------------------------------------//---------------------------------------
     parameter int ROM_DEPTH = 524288,           // Cart ROM depth in bytes (default 512 KB)
     parameter int ROM_ADDR_BITS = 19            // Address width for the default 512 KB ROM
-)
-(//------------------------------------------//---------------------------------------
+)  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire        i_clk,                  // System clock
+    input  wire        i_clk,                   // System clock
     input  wire        i_rst_n,                 // Active-low asynchronous reset
     //------------------------------------------//---------------------------------------
     // CPU memory and I/O bus                   // Descriptions
@@ -135,36 +134,42 @@ module sms_cpu_map
     //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
-    logic [ 7:0] r_cart_rom [0:ROM_DEPTH-1];            // Cartridge ROM image
-    wire  [ 7:0] r_wram_rdata;                          // Registered WRAM read data
-
-    logic [ 7:0] r_mapper_ram_ctrl;
-    logic [ 7:0] r_mapper_slot0;
-    logic [ 7:0] r_mapper_slot1;
-    logic [ 7:0] r_mapper_slot2;
-    logic        r_vdp_data_wr;
-    logic        r_vdp_data_rd;
-    logic        r_vdp_ctrl_wr;
-    logic        r_vdp_ctrl_rd;
-    logic [ 7:0] r_vdp_wdata;
-    logic        r_psg_wr;
-    logic [ 7:0] r_psg_wdata;
-    logic        r_io_wr_prev;
-    logic        r_io_rd_prev;
+    logic [ 7:0] r_cart_rom [0:ROM_DEPTH-1];    // Cartridge ROM image
+    wire  [ 7:0] r_wram_rdata;                  // Registered WRAM read data
+    // Mapper and I/O registers                 //---------------------------------------
+    logic [ 7:0] r_mapper_ram_ctrl;             // Mapper RAM control register
+    logic [ 7:0] r_mapper_slot0;                // Mapper slot 0 register
+    logic [ 7:0] r_mapper_slot1;                // Mapper slot 1 register
+    logic [ 7:0] r_mapper_slot2;                // Mapper slot 2 register
+    // VDP control registers                    //---------------------------------------
+    logic        r_vdp_data_wr;                 // VDP data port write pulse
+    logic        r_vdp_data_rd;                 // VDP data port read pulse
+    logic        r_vdp_ctrl_wr;                 // VDP control port write pulse
+    logic        r_vdp_ctrl_rd;                 // VDP control port read pulse
+    logic [ 7:0] r_vdp_wdata;                   // VDP write data
+    // PSG control registers                    //---------------------------------------
+    logic        r_psg_wr;                      // PSG write pulse
+    logic [ 7:0] r_psg_wdata;                   // PSG write data
+    // I/O read/write previous state registers  //---------------------------------------
+    logic        r_io_wr_prev;                  // Previous state of I/O write pulse
+    logic        r_io_rd_prev;                  // Previous state of I/O read pulse
+    // ROM hex file path for simulation purposes//---------------------------------------
 `ifndef SYNTHESIS
-    reg [8191:0] r_rom_hex_path;
-`endif
-    integer     r_rom_idx;
-
-    wire        w_mem_rd;
-    wire        w_mem_wr;
-    wire        w_io_rd;
-    wire        w_io_wr;
-    wire [ 7:0] w_io_port;
-    wire        w_wram_sel;
-    wire [12:0] w_wram_addr;
-    wire        w_io_wr_pulse;
-    wire        w_io_rd_pulse;
+    reg [8191:0] r_rom_hex_path;                // Path to the ROM hex file for simulation purposes
+`endif     
+    integer     r_rom_idx;                      // Index for iterating through the ROM hex file during simulation
+    // Memory control signals                   //---------------------------------------
+    wire        w_mem_rd;                       // Memory read enable
+    wire        w_mem_wr;                       // Memory write enable
+    // I/O control signals                      //---------------------------------------
+    wire        w_io_rd;                        // I/O read enable
+    wire        w_io_wr;                        // I/O write enable
+    wire [ 7:0] w_io_port;                      // I/O port number
+    wire        w_io_wr_pulse;                  // I/O write pulse
+    wire        w_io_rd_pulse;                  // I/O read pulse    
+    // WRAM control signals                     //---------------------------------------
+    wire        w_wram_sel;                     // WRAM select signal
+    wire [12:0] w_wram_addr;                    // WRAM address
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -177,30 +182,23 @@ module sms_cpu_map
     //    w_mem_wr = MREQ & WR
     //    w_io_rd  = IORQ & RD
     //    w_io_wr  = IORQ & WR
-    assign w_mem_rd = (~i_cpu_mreq_n) & (~i_cpu_rd_n);
-    assign w_mem_wr = (~i_cpu_mreq_n) & (~i_cpu_wr_n);
-    assign w_io_rd  = (~i_cpu_iorq_n) & (~i_cpu_rd_n);
-    assign w_io_wr  = (~i_cpu_iorq_n) & (~i_cpu_wr_n);
+    assign w_mem_rd = (~i_cpu_mreq_n) & (~i_cpu_rd_n); // Memory read enable
+    assign w_mem_wr = (~i_cpu_mreq_n) & (~i_cpu_wr_n); // Memory write enable
+    assign w_io_rd  = (~i_cpu_iorq_n) & (~i_cpu_rd_n); // I/O read enable
+    assign w_io_wr  = (~i_cpu_iorq_n) & (~i_cpu_wr_n); // I/O write enable
 
     // Z80 I/O port number is carried in the low byte of the address.
-    assign w_io_port   = i_cpu_addr[7:0];
+    assign w_io_port   = i_cpu_addr[7:0]; // I/O port number
     // 8 KB WRAM at C000-DFFF, mirrored at E000-FFxx: addr[12:0] drops bit 13 so
     // E000 aliases C000. Select stops at FFF7 so the mapper regs FFFC-FFFF (and the
     // FFF8-FFFB gap, which falls through to slot2 ROM) are not shadowed by the mirror.
-    assign w_wram_sel  = (i_cpu_addr >= 16'hC000) && (i_cpu_addr <= 16'hFFF7);
-    assign w_wram_addr = i_cpu_addr[12:0];
+    assign w_wram_sel  = (i_cpu_addr >= 16'hC000) && (i_cpu_addr <= 16'hFFF7); // WRAM select
+    assign w_wram_addr = i_cpu_addr[12:0]; // WRAM address
 
-    sms_wram u_wram (
-        .i_clk(i_clk),
-        .i_addr(w_wram_addr),
-        .i_write(w_mem_wr && w_wram_sel),
-        .i_wdata(i_cpu_wdata),
-        .o_rdata(r_wram_rdata)
-    );
     // Edge-detect the I/O strobes: one clock-wide pulse per Z80 I/O cycle, so a
     // level-held IORQ writes the VDP/PSG once rather than on every cycle it is high.
-    assign w_io_wr_pulse = w_io_wr & ~r_io_wr_prev;
-    assign w_io_rd_pulse = w_io_rd & ~r_io_rd_prev;
+    assign w_io_wr_pulse = w_io_wr & ~r_io_wr_prev; // I/O write pulse (one clock-wide)
+    assign w_io_rd_pulse = w_io_rd & ~r_io_rd_prev; // I/O read pulse (one clock-wide)
 
     // I/O port decode summary
     // =======================
@@ -210,14 +208,14 @@ module sms_cpu_map
     //   $DC : joypad 1     -- read
     //   $DD : joypad 2     -- read
 
-    assign o_vdp_data_wr = r_vdp_data_wr;
-    assign o_vdp_data_rd = r_vdp_data_rd;
-    assign o_vdp_ctrl_wr = r_vdp_ctrl_wr;
-    assign o_vdp_ctrl_rd = r_vdp_ctrl_rd;
-    assign o_vdp_wdata   = r_vdp_wdata;
+    assign o_vdp_data_wr = r_vdp_data_wr;   // VDP data write enable
+    assign o_vdp_data_rd = r_vdp_data_rd;   // VDP data read enable
+    assign o_vdp_ctrl_wr = r_vdp_ctrl_wr;   // VDP control write enable
+    assign o_vdp_ctrl_rd = r_vdp_ctrl_rd;   // VDP control read enable
+    assign o_vdp_wdata   = r_vdp_wdata;     // VDP write data
 
-    assign o_psg_wr    = r_psg_wr;
-    assign o_psg_wdata = r_psg_wdata;
+    assign o_psg_wr    = r_psg_wr;          // PSG write enable
+    assign o_psg_wdata = r_psg_wdata;       // PSG write data
 
     // Interrupts
     // ==========
@@ -232,9 +230,7 @@ module sms_cpu_map
     // Accepting an INT disables further interrupts (as if a DI executed), so
     // an interrupt handler must restore registers, execute EI, and return.
     // This module only forwards the VDP interrupt line to the CPU.
-
     assign o_cpu_int_n = i_vdp_int_n;
-
 
 
     // Mapper translation helper
@@ -249,8 +245,6 @@ module sms_cpu_map
     // 4000-7FFF    | slot1                         | {slot1[4:0], addr[13:0]}
     // 8000-BFFF    | slot2                         | {slot2[4:0], addr[13:0]}
     //
-
-    
     // Physical byte = (page << 14) | (addr & 0x3FFF): the slot register's low 5
     // bits are the 16 KB page number and addr[13:0] is the offset within the page.
     // The first 1 KB bypasses paging (always page 0) so the reset/IRQ vectors can
@@ -263,14 +257,10 @@ module sms_cpu_map
         reg [ROM_ADDR_BITS-1:0] phys;
         integer unsigned phys_u;
         begin
-            if (i_addr < 16'h0400)
-                phys = {9'b0, i_addr[9:0]};
-            else if (i_addr < 16'h4000)
-                phys = {r_mapper_slot0[4:0], i_addr[13:0]};
-            else if (i_addr < 16'h8000)
-                phys = {r_mapper_slot1[4:0], i_addr[13:0]};
-            else
-                phys = {r_mapper_slot2[4:0], i_addr[13:0]};
+            if (i_addr < 16'h0400)      phys = {9'b0, i_addr[9:0]};         // 
+            else if (i_addr < 16'h4000) phys = {r_mapper_slot0[4:0], i_addr[13:0]};
+            else if (i_addr < 16'h8000) phys = {r_mapper_slot1[4:0], i_addr[13:0]};
+            else                        phys = {r_mapper_slot2[4:0], i_addr[13:0]};
             phys_u = phys;
             f_cart_rom_byte = (phys_u < ROM_DEPTH) ? r_cart_rom[phys] : 8'hFF;
         end
@@ -284,9 +274,9 @@ module sms_cpu_map
 `endif
 
         // Default staged bring-up stub: JP 0x0000.
-        r_cart_rom[ROM_ADDR_BITS'(16'h0000)] = 8'hC3;
-        r_cart_rom[ROM_ADDR_BITS'(16'h0001)] = 8'h00;
-        r_cart_rom[ROM_ADDR_BITS'(16'h0002)] = 8'h00;
+        r_cart_rom[ROM_ADDR_BITS'(16'h0000)] = 8'hC3; // JP instruction opcode
+        r_cart_rom[ROM_ADDR_BITS'(16'h0001)] = 8'h00; // JP target address low byte
+        r_cart_rom[ROM_ADDR_BITS'(16'h0002)] = 8'h00; // JP target address high byte
 
 `ifndef SYNTHESIS
         if ($value$plusargs("rom_hex=%s", r_rom_hex_path)) begin
@@ -483,6 +473,18 @@ module sms_cpu_map
             end
         end
     end : CPU_WRITE_PATH
+
+    //-----------------------------------------------------------------------------------
+    // Module Instances
+    //-----------------------------------------------------------------------------------
+    sms_wram u_wram
+    (   //
+        .i_clk(i_clk),
+        .i_addr(w_wram_addr),
+        .i_write(w_mem_wr && w_wram_sel),
+        .i_wdata(i_cpu_wdata),
+        .o_rdata(r_wram_rdata)
+    );
 
 endmodule : sms_cpu_map
 `default_nettype wire

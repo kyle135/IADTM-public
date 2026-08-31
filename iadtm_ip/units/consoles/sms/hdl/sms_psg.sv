@@ -80,22 +80,22 @@ module sms_psg
         else if (i_wr) begin
             if (i_data[7]) begin
                 // LATCH byte: captures channel, type, and low nibble
-                r_latch_ch   <= i_data[6:5];
-                r_latch_type <= i_data[4];
-                if (i_data[6:5] == 2'b11) begin
-                    // Noise channel
-                    if (i_data[4]) r_noise_att  <= i_data[3:0];
-                    else begin
-                        r_noise_rate <= i_data[1:0];
-                        r_noise_type <= i_data[2];
+                r_latch_ch   <= i_data[6:5];            // Capture the latched channel from the LATCH byte
+                r_latch_type <= i_data[4];              // Capture the latched type from the LATCH byte
+                if (i_data[6:5] == 2'b11) begin         // Noise channel selected
+                    if (i_data[4]) begin                // Noise attenuation selected
+                        r_noise_att  <= i_data[3:0];    // Capture the noise attenuation value from the LATCH byte
+                    end else begin                      // Noise rate/type selected
+                        r_noise_rate <= i_data[1:0];    // Capture the noise rate value from the LATCH byte
+                        r_noise_type <= i_data[2];      // Capture the noise type from the LATCH byte
                     end
                 end
-                else begin
-                    if (i_data[4]) r_att[i_data[6:5]]      <= i_data[3:0];
-                    else           r_freq[i_data[6:5]][3:0] <= i_data[3:0];
+                else begin                              // Tone channel selected
+                    if (i_data[4]) r_att[i_data[6:5]]       <= i_data[3:0]; // Capture the attenuation value for the selected tone channel
+                    else           r_freq[i_data[6:5]][3:0] <= i_data[3:0]; // Capture the lower 4 bits of the frequency for the selected tone channel
                 end
             end
-            else begin
+            else begin                                  // DATA byte for the last-latched tone channel
                 // DATA byte: upper 6 bits of frequency for last-latched tone channel
                 if ((r_latch_ch != 2'b11) && !r_latch_type)
                     r_freq[r_latch_ch][9:4] <= i_data[5:0];
@@ -140,13 +140,13 @@ module sms_psg
                 r_cnt[tone_idx] <= 10'd0;
                 r_out[tone_idx] <= 1'b0;
             end
-            else if (r_cnt[tone_idx] == 10'd0) begin
-                r_cnt[tone_idx] <= r_freq[tone_idx];
-                if (r_freq[tone_idx] != 10'd0)
-                    r_out[tone_idx] <= ~r_out[tone_idx];
+            else if (r_cnt[tone_idx] == 10'd0) begin    // Counter has reached zero, reload and toggle output if frequency is non-zero
+                r_cnt[tone_idx] <= r_freq[tone_idx];    // Reload the counter with the current frequency value
+                if (r_freq[tone_idx] != 10'd0)          // Toggle the output only if the frequency is non-zero
+                    r_out[tone_idx] <= ~r_out[tone_idx];// Toggle the output to generate the square wave for the tone channel
             end
             else begin
-                r_cnt[tone_idx] <= r_cnt[tone_idx] - 10'd1;
+                r_cnt[tone_idx] <= r_cnt[tone_idx] - 10'd1;// Decrement the counter for the tone channel
             end
         end
     end
@@ -266,13 +266,13 @@ module sms_psg
     // Each channel contributes (15 - att) when its output is high (0 when muted)
     // NOTE: the real chip attenuates logarithmically (the 2 dB/step table above);
     // this shell approximates volume as a LINEAR level, (15 - att) per channel.
-    wire [3:0] w_v0 = r_out[0]     ? (4'hF - r_att[0])   : 4'h0;
-    wire [3:0] w_v1 = r_out[1]     ? (4'hF - r_att[1])   : 4'h0;
-    wire [3:0] w_v2 = r_out[2]     ? (4'hF - r_att[2])   : 4'h0;
-    wire [3:0] w_vn = r_noise_out  ? (4'hF - r_noise_att): 4'h0;
+    wire [3:0] w_v0 = r_out[0]     ? (4'hF - r_att[0])   : 4'h0; // Volume for tone channel 0
+    wire [3:0] w_v1 = r_out[1]     ? (4'hF - r_att[1])   : 4'h0; // Volume for tone channel 1
+    wire [3:0] w_v2 = r_out[2]     ? (4'hF - r_att[2])   : 4'h0; // Volume for tone channel 2
+    wire [3:0] w_vn = r_noise_out  ? (4'hF - r_noise_att): 4'h0; // Volume for the noise channel
 
     // 6-bit sum: max = 4 × 15 = 60
-    wire [5:0] w_mix = {2'b0, w_v0} + {2'b0, w_v1} + {2'b0, w_v2} + {2'b0, w_vn};
+    wire [5:0] w_mix = {2'b0, w_v0} + {2'b0, w_v1} + {2'b0, w_v2} + {2'b0, w_vn};plea
 
     always_ff @(posedge i_clk, negedge i_rst_n) begin : PWM_CTR
         if (!i_rst_n) r_pwm_cnt <= 6'd0;
