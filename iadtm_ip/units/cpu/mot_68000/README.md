@@ -34,9 +34,9 @@ The 68000 path has cleared Gate 1 and made a first pass at Gate 2: the
 top-level external interface is a lint-clean skeleton, the architectural
 state exists as real, reset-correct storage sub-modules, and the fetch/decode
 front end now resolves the MOVE/MOVEA/MOVEQ families, the entire Bcc/BSR/BRA
-line, the entire Bit Manipulation/MOVEP/Immediate line, and the two
-permanently-unassigned opcode lines. The rest of the opcode map is decoded
-incrementally as Gates 4-7 land.
+line, the entire Bit Manipulation/MOVEP/Immediate line, the entire
+ADDQ/SUBQ/Scc/DBcc line, and the two permanently-unassigned opcode lines.
+The rest of the opcode map is decoded incrementally as Gates 4-7 land.
 
 ### Implemented and build-proven
 
@@ -77,15 +77,19 @@ incrementally as Gates 4-7 land.
   (line 0 in full — ORI/ANDI/EORI with their CCR/SR forms, SUBI/ADDI/CMPI,
   the static and dynamic BTST/BCHG/BCLR/BSET forms, and MOVEP, with the
   68020-only reg9=111 slot and every reserved size=11 encoding flagged
-  illegal), and the two permanently-unassigned lines (Line A, Line F)
-  flagged illegal. Verified against hand-computed opcodes for each of these
-  cases with an Icarus Verilog testbench (not yet checked in — no `hvl/`
-  baseline lands until Gate 10). Every other line is left unclassified,
-  picked up as Gates 4-7 implement the instructions that live there.
+  illegal), ADDQ/SUBQ/Scc/DBcc (line 5 in full — the size=11 encoding that
+  would otherwise be ADDQ/SUBQ's reserved fourth size is entirely reused for
+  Scc/DBcc, so the line has no illegal gap; confirmed by an exhaustive
+  4096-opcode sweep), and the two permanently-unassigned lines (Line A,
+  Line F) flagged illegal. Verified against hand-computed opcodes for each
+  of these cases with an Icarus Verilog testbench (not yet checked in — no
+  `hvl/` baseline lands until Gate 10). Every other line is left
+  unclassified, picked up as Gates 4-7 implement the instructions that live
+  there.
 
 ### Still missing
 
-- Full opcode-map decode (lines 4, 5, 8, 9, B, C, D, E), the control
+- Full opcode-map decode (lines 4, 8, 9, B, C, D, E), the control
   microsequencer, the ALU, effective-address datapath, and bus sequencing
   that will drive the Gate 1 registers' write ports and the Gate 2
   instruction register's load port (all currently tied off).
@@ -105,7 +109,7 @@ order they should be tackled.
 |---|---|---|---|
 | External interface | Top-level skeleton with the full 68000 pin set; outputs tied to post-reset idle. | Keep the port contract stable while sub-modules replace the tie-offs. | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; write ports tied off. | Wire real write strobes in from the control unit as later gates land; load SSP/PC from the vector table on reset once fetch/bus exist. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
-| Fetch/decode | Instruction register plus a decoder resolving MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full), line 0 (Bit Manip/MOVEP/Immediate, full), and the generic field positions; Lines A/F flagged illegal; lines 4/5/8/9/B/C/D/E undecoded. | Extend the decoder line-by-line as each ISA gate (4-7) lands; add extension-word decode once addressing modes (Gate 3) need it. | Decoder resolves operation, size, and addressing fields for the implemented opcode map; spot-checked against the programmer's reference. |
+| Fetch/decode | Instruction register plus a decoder resolving MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full), line 0 (Bit Manip/MOVEP/Immediate, full), line 5 (ADDQ/SUBQ/Scc/DBcc, full), and the generic field positions; Lines A/F flagged illegal; lines 4/8/9/B/C/D/E undecoded. | Extend the decoder line-by-line as each ISA gate (4-7) lands; add extension-word decode once addressing modes (Gate 3) need it. | Decoder resolves operation, size, and addressing fields for the implemented opcode map; spot-checked against the programmer's reference. |
 | Addressing modes | None. | The 14 effective-address modes and the EA-calculation datapath. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
 | ISA coverage | None. | Data movement, integer arithmetic (incl. MULU/MULS, DIVU/DIVS), logic/shift/bit, and program control. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | None. | The 256-entry vector table, reset/bus-error/address-error/trap handling, and 7-level auto/vectored interrupts. | Exception-entry stack frames match the datasheet; autovector and vectored IACK cycles both work. |
@@ -161,9 +165,10 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 - Gate 2: fetch/decode front end (`hdl/mot_68000_instruction_register.sv`,
   `hdl/mot_68000_decoder.sv`). MOVE/MOVEA/MOVEQ, Bcc/BSR/BRA (line 6, full),
-  line 0 (Bit Manip/MOVEP/Immediate, full), and Lines A/F resolved; lines
-  4/5/8/9/B/C/D/E still undecoded. **In progress** — closes out as Gates
-  4-7 add the instructions those lines encode.
+  line 0 (Bit Manip/MOVEP/Immediate, full), line 5 (ADDQ/SUBQ/Scc/DBcc,
+  full), and Lines A/F resolved; lines 4/8/9/B/C/D/E still undecoded.
+  **In progress** — closes out as Gates 4-7 add the instructions those
+  lines encode.
 
 ### Roadmap Ladder
 
@@ -208,9 +213,13 @@ none of its 16 condition encodings are illegal), line 0 (Bit
 Manipulation/MOVEP/Immediate, in full — ORI/ANDI/EORI with their CCR/SR
 forms, SUBI/ADDI/CMPI, the static and dynamic BTST/BCHG/BCLR/BSET forms, and
 MOVEP; the 68020-only reg9=111 slot and the reserved size=11 encoding are
-flagged illegal), and the two permanently-unassigned lines (A, F);
-extension-word decode and the remaining lines (4, 5, 8, 9, B, C, D, E) are
-added incrementally as Gate 3's addressing modes and Gates 4-7's instruction
+flagged illegal), line 5 (ADDQ/SUBQ/Scc/DBcc, in full — the size=11
+encoding that would otherwise be ADDQ/SUBQ's reserved fourth size is
+entirely reused for Scc/DBcc instead, so the line has no illegal gap,
+confirmed by an exhaustive 4096-opcode sweep), and the two
+permanently-unassigned lines (A, F); extension-word decode and the
+remaining lines (4, 8, 9, B, C, D, E) are added incrementally as Gate 3's
+addressing modes and Gates 4-7's instruction
 families need them — this gate closes when the opcode map they cover is
 fully decoded.
 
@@ -351,3 +360,4 @@ Gate 10.
 | 2026-08-29 | — | Gate 2 | Added the instruction register and decoder, resolving MOVE/MOVEA/MOVEQ and the two unassigned opcode lines; verified against hand-computed opcodes. Gate 2 stays in progress until the remaining lines are decoded alongside Gates 4-7. |
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line 6 (Bcc/BSR/BRA) and added the generic `o_disp8` field; verified against hand-computed opcodes with an Icarus Verilog testbench. Line 6 needed no other gate in place first since all 16 condition encodings are legal. Gate 2 remains in progress for lines 0, 4, 5, 8, 9, B, C, D, E. |
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line 0 (Bit Manipulation/MOVEP/Immediate): ORI/ANDI/EORI with their CCR/SR forms, SUBI/ADDI/CMPI, the static and dynamic BTST/BCHG/BCLR/BSET forms, and MOVEP, with the 68020-only reg9=111 slot and the reserved size=11 encoding flagged illegal. Verified against hand-computed opcodes with an Icarus Verilog testbench. Gate 2 remains in progress for lines 4, 5, 8, 9, B, C, D, E. |
+| 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line 5 (ADDQ/SUBQ/Scc/DBcc): the size=11 encoding that would otherwise be ADDQ/SUBQ's reserved fourth size is entirely reused for Scc/DBcc, so the line has no illegal gap. Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep confirming full, non-overlapping coverage. Gate 2 remains in progress for lines 4, 8, 9, B, C, D, E. |

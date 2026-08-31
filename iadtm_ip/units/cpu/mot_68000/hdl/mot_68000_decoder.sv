@@ -14,10 +14,13 @@
 //      condition 0000 is BRA and 0001 is BSR, with 0010-1111 covering the remaining 14
 //      true conditional branches; there is no illegal encoding in this line), and line 0
 //      (Bit Manipulation/MOVEP/Immediate: ORI/ANDI/EORI with their CCR/SR forms,
-//      SUBI/ADDI/CMPI, the static and dynamic BTST/BCHG/BCLR/BSET forms, and MOVEP).
-//      The two permanently unassigned lines (Line A, Line F) are flagged illegal. Every
-//      other line is left undecoded here and picked up incrementally as Gates 4-7
-//      implement the instructions that live there.
+//      SUBI/ADDI/CMPI, the static and dynamic BTST/BCHG/BCLR/BSET forms, and MOVEP),
+//      and line 5 (ADDQ/SUBQ/Scc/DBcc: the size=11 encoding that would otherwise be
+//      ADDQ/SUBQ's reserved fourth size is entirely reused for Scc/DBcc instead, so
+//      the line has no illegal gap). The two permanently unassigned lines (Line A,
+//      Line F) are flagged illegal. Every other line is left undecoded here and
+//      picked up incrementally as Gates 4-7 implement the instructions that live
+//      there.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -43,6 +46,13 @@ module mot_68000_decoder
     output logic         o_is_bra,               // BRA (o_cond == 4'h0)
     output logic         o_is_bsr,               // BSR (o_cond == 4'h1)
     output logic         o_is_bcc,               // Bcc, true condition (o_cond >= 4'h2)
+    //------------------------------------------//---------------------------------------
+    // ADDQ / SUBQ / Scc / DBcc (line 5)         // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_addq,              // ADDQ #data,<ea> (data: o_reg9, size: o_opmode[1:0])
+    output logic         o_is_subq,              // SUBQ #data,<ea> (data: o_reg9, size: o_opmode[1:0])
+    output logic         o_is_scc,               // Scc <ea> (condition: o_cond)
+    output logic         o_is_dbcc,              // DBcc Dn,<disp> (condition: o_cond, Dn: o_ea_reg)
     //------------------------------------------//---------------------------------------
     // Bit Manipulation / MOVEP / Immediate (line 0) // Descriptions
     //------------------------------------------//---------------------------------------
@@ -168,6 +178,17 @@ module mot_68000_decoder
     assign o_is_bset = c_line0 && ((!c_bit8 && (o_reg9 == 3'b100)) || o_bit_dynamic) && (c_size == 2'b11);
 
     assign o_is_movep = c_line0 && c_bit8 && c_movep_ea;
+
+    // ADDQ/SUBQ/Scc/DBcc (line 5). o_opmode[1:0] (opcode[7:6]) splits the line: the
+    // reserved value 11 is entirely claimed by Scc/DBcc (condition-coded, via o_cond),
+    // never by ADDQ/SUBQ (whose own size field can only be byte/word/long), so there
+    // is no illegal gap. Within the size=11 branch, the one EA mode that can never be
+    // a legal Scc destination (mode=001, address-register direct) is repurposed as
+    // DBcc, with o_ea_reg giving the loop-counter Dn.
+    assign o_is_addq = (o_line == 4'b0101) && (o_opmode[1:0] != 2'b11) && !o_opmode[2];
+    assign o_is_subq = (o_line == 4'b0101) && (o_opmode[1:0] != 2'b11) &&  o_opmode[2];
+    assign o_is_dbcc = (o_line == 4'b0101) && (o_opmode[1:0] == 2'b11) && (o_ea_mode == 3'b001);
+    assign o_is_scc  = (o_line == 4'b0101) && (o_opmode[1:0] == 2'b11) && (o_ea_mode != 3'b001);
 
     // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
     // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
