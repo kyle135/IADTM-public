@@ -129,6 +129,12 @@ module mot_68000
     logic        w_dec_is_cmpa;                 // CMPA
     logic        w_dec_is_eor;                  // EOR
     logic        w_dec_is_cmpm;                 // CMPM
+    logic        w_dec_is_as;                   // ASL/ASR
+    logic        w_dec_is_ls;                   // LSL/LSR
+    logic        w_dec_is_rox;                  // ROXL/ROXR
+    logic        w_dec_is_ro;                   // ROL/ROR
+    logic        w_dec_shift_mem;               // Shift/rotate memory vs register form
+    logic        w_dec_shift_ir;                // Shift/rotate immediate vs register count
     logic        w_dec_is_ori;                  // ORI
     logic        w_dec_is_ori_ccr;              // ORI to CCR
     logic        w_dec_is_ori_sr;               // ORI to SR
@@ -189,6 +195,8 @@ module mot_68000
                           w_dec_is_and, w_dec_is_mulu, w_dec_is_muls, w_dec_is_abcd,
                           w_dec_is_exg_dd, w_dec_is_exg_aa, w_dec_is_exg_da,
                           w_dec_is_cmp, w_dec_is_cmpa, w_dec_is_eor, w_dec_is_cmpm,
+                          w_dec_is_as, w_dec_is_ls, w_dec_is_rox, w_dec_is_ro,
+                          w_dec_shift_mem, w_dec_shift_ir,
                           w_dec_is_ori, w_dec_is_ori_ccr, w_dec_is_ori_sr,
                           w_dec_is_andi, w_dec_is_andi_ccr, w_dec_is_andi_sr, w_dec_is_subi,
                           w_dec_is_addi, w_dec_is_eori, w_dec_is_eori_ccr, w_dec_is_eori_sr,
@@ -373,6 +381,15 @@ module mot_68000
         .o_is_cmpa          ( w_dec_is_cmpa          ), // [O][1]  CMPA
         .o_is_eor           ( w_dec_is_eor           ), // [O][1]  EOR
         .o_is_cmpm          ( w_dec_is_cmpm          ), // [O][1]  CMPM
+        //----------------------------------------------//-------------------------------
+        // ASx / LSx / ROXx / ROx (line E)              // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_as            ( w_dec_is_as            ), // [O][1]  ASL/ASR
+        .o_is_ls            ( w_dec_is_ls            ), // [O][1]  LSL/LSR
+        .o_is_rox           ( w_dec_is_rox           ), // [O][1]  ROXL/ROXR
+        .o_is_ro            ( w_dec_is_ro            ), // [O][1]  ROL/ROR
+        .o_shift_mem        ( w_dec_shift_mem        ), // [O][1]  Memory vs register form
+        .o_shift_ir         ( w_dec_shift_ir         ), // [O][1]  Immediate vs register count
         //----------------------------------------------//-------------------------------
         // Bit Manipulation / MOVEP / Immediate (line 0) // Size & Descriptions
         //----------------------------------------------//-------------------------------

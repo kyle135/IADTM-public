@@ -31,10 +31,15 @@
 //      leaving exactly one encoding genuinely unclaimed and illegal), and line B
 //      (CMP/CMPA/EOR/CMPM: EOR has no ea->Dn form, so a Dn-direct destination is
 //      never redundant for it -- only the An-direct slot is unavailable to EOR,
-//      and CMPM claims exactly that one, leaving no illegal gap). The two
-//      permanently unassigned lines (Line A, Line F) are flagged illegal. Every
-//      other line is left undecoded here and picked up incrementally as Gates 4-7
-//      implement the instructions that live there.
+//      and CMPM claims exactly that one, leaving no illegal gap), and line E
+//      (ASx/LSx/ROXx/ROx: the size=11 encoding, which would otherwise be a fourth,
+//      reserved register-shift size, is instead a completely separate single-bit
+//      memory-shift form; within that form, the one bit that would otherwise select
+//      a fifth/sixth shift-count encoding scheme is a 68020-only bit-field-instruction
+//      flag, illegal on the 68000). The two permanently unassigned lines (Line A,
+//      Line F) are flagged illegal. Every other line is left undecoded here and
+//      picked up incrementally as Gates 4-7 implement the instructions that live
+//      there.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -103,6 +108,22 @@ module mot_68000_decoder
     output logic         o_is_cmpa,              // CMPA <ea>,An (size: o_opmode[2], 0=word 1=long)
     output logic         o_is_eor,               // EOR Dn,<ea> (size: o_opmode[1:0])
     output logic         o_is_cmpm,              // CMPM (Ay)+,(Ax)+ (size: o_opmode[1:0])
+    //------------------------------------------//---------------------------------------
+    // ASx / LSx / ROXx / ROx (line E)           // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_as,                // ASL/ASR (direction: o_opmode[2], 0=R 1=L)
+    output logic         o_is_ls,                // LSL/LSR (direction: o_opmode[2], 0=R 1=L)
+    output logic         o_is_rox,               // ROXL/ROXR (direction: o_opmode[2], 0=R 1=L)
+    output logic         o_is_ro,                // ROL/ROR (direction: o_opmode[2], 0=R 1=L)
+    output logic         o_shift_mem,            // 1=memory form (operand: o_ea_mode/
+                                                  // o_ea_reg, always word, shift by 1)
+                                                  // 0=register form (register: o_ea_reg,
+                                                  // size: o_opmode[1:0], count/register
+                                                  // select: o_shift_ir, count-or-Dn:
+                                                  // o_reg9)
+    output logic         o_shift_ir,             // Register form only: 0=immediate count
+                                                  // (o_reg9, 1-8, 0 means 8), 1=count in
+                                                  // data register o_reg9
     //------------------------------------------//---------------------------------------
     // Bit Manipulation / MOVEP / Immediate (line 0) // Descriptions
     //------------------------------------------//---------------------------------------
@@ -184,6 +205,18 @@ module mot_68000_decoder
                                                   // write-back destination that's never
                                                   // legal (An can't be an EOR target),
                                                   // claimed by CMPM at every size
+
+    logic       c_lineE;                        // Line is E (ASx/LSx/ROXx/ROx)
+    logic       c_shift_mem_form;                // opcode[7:6]=11 and opcode[11]=0: the
+                                                  // single-bit memory-operand form
+    logic       c_bitfield;                      // opcode[7:6]=11 and opcode[11]=1: the
+                                                  // 68020-only bit-field instructions
+                                                  // (BFTST/BFEXTU/BFCHG/BFEXTS/BFCLR/
+                                                  // BFFFO/BFSET/BFINS), illegal here
+    logic [1:0] c_shift_op;                       // Which operation: 00=AS,01=LS,10=ROX,
+                                                  // 11=RO -- lives at opcode[10:9] in the
+                                                  // memory form, opcode[4:3] in the
+                                                  // register form
 
     logic       c_line0;                        // Line is 0 (Bit Manip/MOVEP/Immediate)
     logic       c_bit8;                          // opcode[8]: 0=immediate op, 1=bit/MOVEP
@@ -350,6 +383,30 @@ module mot_68000_decoder
     assign o_is_eor  = c_lineB && o_opmode[2] && (o_opmode[1:0] != 2'b11) && !c_cmpm_ea;
     assign o_is_cmp  = c_lineB && !o_opmode[2] && (o_opmode[1:0] != 2'b11);
 
+    // ASx/LSx/ROXx/ROx (line E). opcode[7:6] (o_opmode[1:0]) splits the line exactly
+    // as it does on line 5: value 11 is entirely claimed by an unrelated alternate
+    // form (there, Scc/DBcc; here, the single-bit memory-shift form) rather than
+    // being a fourth register-shift size, so there is no size-11 gap. Within that
+    // memory-shift space, opcode[11] (o_reg9[2]) further splits it: 0 is the real
+    // 68000 memory-shift/rotate instructions (word-only, always by one bit, operating
+    // on any memory-alterable EA), and 1 is the 68020-only bit-field instruction
+    // family, illegal on this 68000-only core. The four operations (AS/LS/ROX/RO)
+    // share the same two-bit selector value in both forms, just at different bit
+    // positions, since the memory form has no size field to make room for it at the
+    // register form's location.
+    assign c_lineE          = (o_line == 4'b1110);
+    assign c_shift_mem_form = (o_opmode[1:0] == 2'b11) && !o_reg9[2];
+    assign c_bitfield       = (o_opmode[1:0] == 2'b11) &&  o_reg9[2];
+    assign c_shift_op       = c_shift_mem_form ? o_reg9[1:0] : o_ea_mode[1:0];
+
+    assign o_shift_mem = c_shift_mem_form;
+    assign o_shift_ir  = i_opcode[5];
+
+    assign o_is_as  = c_lineE && !c_bitfield && (c_shift_op == 2'b00);
+    assign o_is_ls  = c_lineE && !c_bitfield && (c_shift_op == 2'b01);
+    assign o_is_rox = c_lineE && !c_bitfield && (c_shift_op == 2'b10);
+    assign o_is_ro  = c_lineE && !c_bitfield && (c_shift_op == 2'b11);
+
     // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
     // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
     // true 2-way conditional branch. The 8-bit displacement in the operation word
@@ -366,18 +423,21 @@ module mot_68000_decoder
     // other than the static bit ops reserves size=11 (68020 CAS); line 8's word/long
     // write-back opmodes (101/110) with a Dn- or An-direct EA are unassigned on the
     // 68000 (68020 PACK/UNPK live there; the analogous byte opmode is SBCD, not
-    // illegal); and line C's long write-back opmode (110) with a Dn-direct EA is
+    // illegal); line C's long write-back opmode (110) with a Dn-direct EA is
     // unclaimed by AND (redundant with the ea->Dn form) and by EXG (which only takes
-    // ea_mode=001 there, for Dx,Ay). Every other still-undecoded line is left
-    // unclassified here rather than folded into "illegal"; it grows to cover more of
-    // the map as later gates decode those instructions.
+    // ea_mode=001 there, for Dx,Ay); and line E's bit-field-instruction encoding
+    // (opcode[7:6]=11 with opcode[11]=1) is a 68020-only extension, illegal on this
+    // 68000-only core. Every other still-undecoded line is left unclassified here
+    // rather than folded into "illegal"; it grows to cover more of the map as later
+    // gates decode those instructions.
     assign o_illegal = (o_line == 4'hA) || (o_line == 4'hF)
                       || (c_move_group && c_movea_dst && c_move_byte)
                       || (o_line == 4'b0111 && i_opcode[8] == 1'b1)
                       || (c_line0 && !c_bit8 && (o_reg9 == 3'b111))
                       || (c_line0 && !c_bit8 && (o_reg9 != 3'b100) && (c_size == 2'b11))
                       || (c_line8 && (o_opmode == 3'b101 || o_opmode == 3'b110) && c_or_carveout_ea)
-                      || (c_lineC && (o_opmode == 3'b110) && (o_ea_mode == 3'b000));
+                      || (c_lineC && (o_opmode == 3'b110) && (o_ea_mode == 3'b000))
+                      || (c_lineE && c_bitfield);
 
 endmodule : mot_68000_decoder
 `default_nettype wire
