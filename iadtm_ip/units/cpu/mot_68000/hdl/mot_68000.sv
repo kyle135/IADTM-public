@@ -115,6 +115,9 @@ module mot_68000
     logic        w_dec_is_sub;                  // SUB
     logic        w_dec_is_suba;                 // SUBA
     logic        w_dec_is_subx;                 // SUBX
+    logic        w_dec_is_add;                  // ADD
+    logic        w_dec_is_adda;                 // ADDA
+    logic        w_dec_is_addx;                 // ADDX
     logic        w_dec_is_ori;                  // ORI
     logic        w_dec_is_ori_ccr;              // ORI to CCR
     logic        w_dec_is_ori_sr;               // ORI to SR
@@ -171,6 +174,7 @@ module mot_68000
                           w_dec_is_bcc, w_dec_is_addq, w_dec_is_subq, w_dec_is_scc,
                           w_dec_is_dbcc, w_dec_is_or, w_dec_is_divu, w_dec_is_divs,
                           w_dec_is_sbcd, w_dec_is_sub, w_dec_is_suba, w_dec_is_subx,
+                          w_dec_is_add, w_dec_is_adda, w_dec_is_addx,
                           w_dec_is_ori, w_dec_is_ori_ccr, w_dec_is_ori_sr,
                           w_dec_is_andi, w_dec_is_andi_ccr, w_dec_is_andi_sr, w_dec_is_subi,
                           w_dec_is_addi, w_dec_is_eori, w_dec_is_eori_ccr, w_dec_is_eori_sr,
@@ -332,6 +336,12 @@ module mot_68000
         .o_is_sub           ( w_dec_is_sub           ), // [O][1]  SUB
         .o_is_suba          ( w_dec_is_suba          ), // [O][1]  SUBA
         .o_is_subx          ( w_dec_is_subx          ), // [O][1]  SUBX
+        //----------------------------------------------//-------------------------------
+        // ADD / ADDA / ADDX (line D)                   // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_add           ( w_dec_is_add           ), // [O][1]  ADD
+        .o_is_adda          ( w_dec_is_adda          ), // [O][1]  ADDA
+        .o_is_addx          ( w_dec_is_addx          ), // [O][1]  ADDX
         //----------------------------------------------//-------------------------------
         // Bit Manipulation / MOVEP / Immediate (line 0) // Size & Descriptions
         //----------------------------------------------//-------------------------------

@@ -21,12 +21,13 @@
 //      opmodes redundantly permit a Dn or An destination that duplicates the ea->Dn
 //      form or can never be legal, so those two register-direct slots are claimed by
 //      SBCD at the byte opmode and left illegal at word/long -- the 68020-only
-//      PACK/UNPK that would otherwise live there), and line 9 (SUB/SUBA/SUBX: the
+//      PACK/UNPK that would otherwise live there), line 9 (SUB/SUBA/SUBX: the
 //      same redundant Dn/An-direct write-back slot exists for SUB at every size, but
-//      here SUBX claims all three, so the line has no illegal gap). The two
-//      permanently unassigned lines (Line A, Line F) are flagged illegal. Every
-//      other line is left undecoded here and picked up incrementally as Gates 4-7
-//      implement the instructions that live there.
+//      here SUBX claims all three, so the line has no illegal gap), and line D
+//      (ADD/ADDA/ADDX, structurally identical to line 9). The two permanently
+//      unassigned lines (Line A, Line F) are flagged illegal. Every other line is
+//      left undecoded here and picked up incrementally as Gates 4-7 implement the
+//      instructions that live there.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -72,6 +73,12 @@ module mot_68000_decoder
     output logic         o_is_sub,               // SUB (direction: o_opmode[2], size: o_opmode[1:0])
     output logic         o_is_suba,              // SUBA <ea>,An (size: o_opmode[2], 0=word 1=long)
     output logic         o_is_subx,              // SUBX Dy,Dx / -(Ay),-(Ax) (size: o_opmode[1:0], R/M: o_ea_mode[0])
+    //------------------------------------------//---------------------------------------
+    // ADD / ADDA / ADDX (line D)                // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic         o_is_add,               // ADD (direction: o_opmode[2], size: o_opmode[1:0])
+    output logic         o_is_adda,              // ADDA <ea>,An (size: o_opmode[2], 0=word 1=long)
+    output logic         o_is_addx,              // ADDX Dy,Dx / -(Ay),-(Ax) (size: o_opmode[1:0], R/M: o_ea_mode[0])
     //------------------------------------------//---------------------------------------
     // Bit Manipulation / MOVEP / Immediate (line 0) // Descriptions
     //------------------------------------------//---------------------------------------
@@ -132,6 +139,12 @@ module mot_68000_decoder
                                                   // write-back destination that's always
                                                   // redundant/illegal for SUB itself,
                                                   // fully claimed by SUBX at every size
+
+    logic       c_lineD;                        // Line is D (ADD/ADDA/ADDX)
+    logic       c_add_carveout_ea;               // EA reads Dn-direct or An-direct: the
+                                                  // write-back destination that's always
+                                                  // redundant/illegal for ADD itself,
+                                                  // fully claimed by ADDX at every size
 
     logic       c_line0;                        // Line is 0 (Bit Manip/MOVEP/Immediate)
     logic       c_bit8;                          // opcode[8]: 0=immediate op, 1=bit/MOVEP
@@ -253,6 +266,15 @@ module mot_68000_decoder
     assign o_is_subx = c_line9 && o_opmode[2] && (o_opmode[1:0] != 2'b11) && c_sub_carveout_ea;
     assign o_is_sub  = c_line9 && (o_opmode[1:0] != 2'b11)
                        && !(o_opmode[2] && c_sub_carveout_ea);
+
+    // ADD/ADDA/ADDX (line D). Structurally identical to line 9's SUB/SUBA/SUBX split.
+    assign c_lineD           = (o_line == 4'b1101);
+    assign c_add_carveout_ea = (o_ea_mode == 3'b000) || (o_ea_mode == 3'b001);
+
+    assign o_is_adda = c_lineD && (o_opmode[1:0] == 2'b11);
+    assign o_is_addx = c_lineD && o_opmode[2] && (o_opmode[1:0] != 2'b11) && c_add_carveout_ea;
+    assign o_is_add  = c_lineD && (o_opmode[1:0] != 2'b11)
+                       && !(o_opmode[2] && c_add_carveout_ea);
 
     // Bcc/BSR/BRA (line 6): the full line, condition-code-selected. Condition 0000 is
     // the unconditional BRA and 0001 is BSR; every other condition (0010-1111) is a
