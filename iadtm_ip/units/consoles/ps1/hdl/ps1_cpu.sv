@@ -51,87 +51,90 @@ module ps1_cpu
 );
 
     //-----------------------------------------------------------------------------------
-    // Internal AHB-Lite master signals for the existing MIPS32 core.
-    // The PS1 wrapper exposes the legacy simple bus interface but forwards to the
-    // real CPU core with AHB-Lite wires, which gives us a working PS1 integration
-    // point without re-implementing a second MIPS core in this console directory.
+    // aoR3000 is a BSD-licensed, verified, little-endian R3000A implementation.
+    // Its combined Avalon-MM master is adapted to the PS1 simple bus below.
     //-----------------------------------------------------------------------------------
-    logic        i_hsel;
-    logic        i_hwrite;
-    logic [ 1:0] i_htrans;
-    logic [ 2:0] i_hsize;
-    logic [ 3:0] i_hprot;
-    logic [31:0] i_haddr;
-    logic [31:0] i_hwdata;
-    logic [31:0] i_hrdata;
-    logic        i_hready;
+    logic [31:0] w_avm_adr;
+    logic [31:0] w_avm_wdat;
+    logic [ 3:0] w_avm_byte_en;
+    logic [ 2:0] w_avm_burst_count;
+    logic        w_avm_we;
+    logic        w_avm_re;
+    logic [31:0] r_bus_adr;
+    logic [31:0] r_bus_wdat;
+    logic [ 3:0] r_bus_byte_en;
+    logic [ 2:0] r_words_remaining;
+    logic        r_bus_we;
+    logic        r_bus_re;
+    logic [ 1:0] r_bus_state;
+    logic        r_read_response_valid;
+    logic [31:0] r_read_response_data;
 
-    logic        d_hsel;
-    logic        d_hwrite;
-    logic [ 1:0] d_htrans;
-    logic [ 2:0] d_hsize;
-    logic [ 3:0] d_hprot;
-    logic [31:0] d_haddr;
-    logic [31:0] d_hwdata;
-    logic [31:0] d_hrdata;
-    logic        d_hready;
+    localparam logic [1:0] S_IDLE     = 2'd0;
+    localparam logic [1:0] S_ISSUE    = 2'd1;
+    localparam logic [1:0] S_WAIT_ACK = 2'd2;
+    localparam logic [1:0] S_RESPONSE = 2'd3;
 
-    logic [31:0] r_write_adr;
-    logic [31:0] r_write_dat;
-    logic [ 1:0] r_write_delay;
-    logic        r_write_pending;
+    assign o_bus_adr     = r_bus_adr;
+    assign o_bus_wdat    = r_bus_wdat;
+    assign o_bus_byte_en = r_bus_byte_en;
+    assign o_bus_we      = r_bus_we && ((r_bus_state == S_ISSUE) || (r_bus_state == S_WAIT_ACK));
+    assign o_bus_re      = r_bus_re && ((r_bus_state == S_ISSUE) || (r_bus_state == S_WAIT_ACK));
 
+    // Avalon commands may request up to four words. The PS1 fabric is a one-word,
+    // acknowledgement-based bus, so serialize each burst and return each read datum
+    // on a separate Avalon response cycle.
     always_ff @(posedge i_clk, negedge i_rst_n) begin
         if (!i_rst_n) begin
-            r_write_adr     <= 32'd0;
-            r_write_dat     <= 32'd0;
-            r_write_delay   <= 2'd0;
-            r_write_pending <= 1'b0;
+            r_bus_adr             <= 32'd0;
+            r_bus_wdat            <= 32'd0;
+            r_bus_byte_en         <= 4'd0;
+            r_words_remaining     <= 3'd0;
+            r_bus_we              <= 1'b0;
+            r_bus_re              <= 1'b0;
+            r_bus_state           <= S_IDLE;
+            r_read_response_valid <= 1'b0;
+            r_read_response_data  <= 32'd0;
         end else begin
-            if (d_hsel && d_htrans[1] && d_hwrite) begin
-                r_write_adr     <= d_haddr;
-                r_write_delay   <= 2'd2;
-                r_write_pending <= 1'b1;
-            end else if (r_write_pending && (r_write_delay != 2'd0)) begin
-                r_write_delay <= r_write_delay - 2'd1;
-                if (r_write_delay == 2'd1) begin
-                    r_write_dat <= d_hwdata;
+            r_read_response_valid <= 1'b0;
+
+            case (r_bus_state)
+                S_IDLE: begin
+                    if (w_avm_we || w_avm_re) begin
+                        r_bus_adr         <= w_avm_adr;
+                        r_bus_wdat        <= w_avm_wdat;
+                        r_bus_byte_en     <= w_avm_byte_en;
+                        r_words_remaining <= w_avm_burst_count;
+                        r_bus_we          <= w_avm_we;
+                        r_bus_re          <= w_avm_re;
+                        r_bus_state       <= S_ISSUE;
+                    end
                 end
-            end else if (r_write_pending && i_bus_ack) begin
-                r_write_pending <= 1'b0;
-            end
+                S_ISSUE: r_bus_state <= S_WAIT_ACK;
+                S_WAIT_ACK: begin
+                    if (i_bus_ack) begin
+                        if (r_bus_re) begin
+                            r_read_response_data  <= i_bus_rdat;
+                            r_read_response_valid <= 1'b1;
+                        end
+                        r_bus_state <= S_RESPONSE;
+                    end
+                end
+                S_RESPONSE: begin
+                    if (r_words_remaining == 3'd1) begin
+                        r_bus_we        <= 1'b0;
+                        r_bus_re        <= 1'b0;
+                        r_bus_state     <= S_IDLE;
+                    end else begin
+                        r_bus_adr         <= r_bus_adr + 32'd4;
+                        r_words_remaining <= r_words_remaining - 3'd1;
+                        r_bus_state       <= S_ISSUE;
+                    end
+                end
+                default: r_bus_state <= S_IDLE;
+            endcase
         end
     end
-
-    // PS1 bus is intentionally minimal: a single word-oriented master interface.
-    // We map the current selected AHB request into the legacy PS1 bus signals for
-    // the console-level testbench and the eventual full PS1 slave interconnect.
-    always_comb begin
-        if (r_write_pending && (r_write_delay == 2'd0)) begin
-            o_bus_adr    = r_write_adr;
-            o_bus_wdat   = r_write_dat;
-            o_bus_byte_en = 4'hF;
-            o_bus_we     = 1'b1;
-            o_bus_re     = 1'b0;
-        end else if (i_hsel && i_htrans[1] && !i_hwrite) begin
-            o_bus_adr    = i_haddr;
-            o_bus_wdat   = 32'd0;
-            o_bus_byte_en = 4'hF;
-            o_bus_we     = 1'b0;
-            o_bus_re     = 1'b1;
-        end else begin
-            o_bus_adr    = d_hsel ? d_haddr : i_haddr;
-            o_bus_wdat   = 32'd0;
-            o_bus_byte_en = 4'hF;
-            o_bus_we     = 1'b0;
-            o_bus_re     = 1'b0;
-        end
-    end
-
-    assign i_hrdata  = i_bus_rdat;
-    assign d_hrdata  = i_bus_rdat;
-    assign i_hready  = i_bus_ack;
-    assign d_hready  = i_bus_ack;
 
     assign o_cop2_reg_adr = 5'd0;
     assign o_cop2_cn      = 1'b0;
@@ -141,37 +144,19 @@ module ps1_cpu
     assign o_cop2_cmd     = 25'd0;
     assign o_cop2_cmd_valid = 1'b0;
 
-    // Existing MIPS32 integer core: the real CPU that already exists in the repo.
-    mips32_1 #(
-        .A       ( 32 ),
-        .D       ( 32 ),
-        .I       ( 16 ),
-        .T       ( 26 ),
-        .R       ( 32 ),
-        .CORE_ID ( 0  )
-    ) u_mips32_1 (
-        .i_clk          ( i_clk      ),
-        .i_rst_n        ( i_rst_n    ),
-        .ll_invalidate  ( 1'b0       ),
-        .i_HSEL         ( i_hsel     ),
-        .i_HWRITE       ( i_hwrite   ),
-        .i_HTRANS       ( i_htrans   ),
-        .i_HSIZE        ( i_hsize    ),
-        .i_HPROT        ( i_hprot    ),
-        .i_HADDR        ( i_haddr    ),
-        .i_HWDATA       ( i_hwdata   ),
-        .i_HRDATA       ( i_hrdata   ),
-        .i_HREADY       ( i_hready   ),
-        .d_HSEL         ( d_hsel     ),
-        .d_HWRITE       ( d_hwrite   ),
-        .d_HTRANS       ( d_htrans   ),
-        .d_HSIZE        ( d_hsize    ),
-        .d_HPROT        ( d_hprot    ),
-        .d_HADDR        ( d_haddr    ),
-        .d_HWDATA       ( d_hwdata   ),
-        .d_HRDATA       ( d_hrdata   ),
-        .d_HREADY       ( d_hready   ),
-        .hw_irq         ( {5'b00000, i_irq} )
+    aoR3000 u_aor3000 (
+        .clk                 ( i_clk                  ),
+        .rst_n               ( i_rst_n                ),
+        .interrupt_vector    ( {5'b00000, i_irq}      ),
+        .avm_address         ( w_avm_adr               ),
+        .avm_writedata       ( w_avm_wdat              ),
+        .avm_byteenable      ( w_avm_byte_en           ),
+        .avm_burstcount      ( w_avm_burst_count       ),
+        .avm_write           ( w_avm_we                ),
+        .avm_read            ( w_avm_re                ),
+        .avm_waitrequest     ( r_bus_state != S_IDLE   ),
+        .avm_readdatavalid   ( r_read_response_valid   ),
+        .avm_readdata        ( r_read_response_data    )
     );
 
 endmodule : ps1_cpu

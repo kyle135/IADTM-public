@@ -4,9 +4,11 @@
 `ps1_cpu_coprocessor_2` / GTE, `ps1_gpu`, `ps1_spu`, `ps1_ram`, `ps1_bios`,
 `ps1_io`, `ps1_cdrom`) has a real, lint-clean top-level port list and is wired
 together on a shared system bus in `ps1.sv`. `ps1_cpu` now wraps the repository's
-existing `mips32_1` core; `make cpu_smoke` verifies a BIOS fetch and RAM store.
-The remaining peripherals still have no internal datapath/control logic — see
-[Emulation Gates](#emulation-gates) below for the staged path forward.
+vendored [`aoR3000`](../../cpu/aor3000/README.md) core, a BSD-licensed,
+little-endian R3000A implementation. `make cpu_smoke` verifies BIOS fetch,
+integer arithmetic, a taken branch's delay slot, and RAM stores. The remaining
+peripherals still have no internal datapath/control logic — see [Emulation
+Gates](#emulation-gates) below for the staged path forward.
 
 `make memory_smoke` verifies the synchronous RAM and BIOS slave behavior:
 RAM full-word and byte-lane writes round-trip with a one-cycle acknowledgement,
@@ -37,10 +39,11 @@ Follows the same shape as the other consoles in this category (see
 | I/O | 2x controller/memory-card ports, serial I/O |
 
 Interface-level RTL exists for every sub-module under `hdl/`. CPU integer
-execution currently comes from `mips32_1`; peripheral behavior (datapath and
-control FSMs) has not been implemented yet. The CPU resets at virtual
-`0xBFC00000`, which its MMU maps to the PS1 BIOS physical address
-`0x1FC00000`.
+execution currently comes from `aoR3000`, whose upstream project reports
+instruction-by-instruction comparison against VMIPS. Its Avalon-MM master is
+serialized onto the PS1 simple bus by `ps1_cpu`. Peripheral behavior (datapath
+and control FSMs) has not been implemented yet. The CPU resets at virtual
+`0xBFC00000`, which its MMU maps to the PS1 BIOS physical address `0x1FC00000`.
 Follow the `nes`/`sms`/`tg16` pattern for board integration: shared core
 here, board-specific top wrappers and synthesis projects under
 `iadtm_fpga/xilinx/<board>/ps1/`.
@@ -71,32 +74,30 @@ wires them into one coherent, lint-clean design.
 
 Modules: all.
 
-### Gate 1 — CPU instruction correctness (no bus, no cache)
+### Gate 1 — CPU instruction correctness
 
-Goal: `ps1_cpu`'s ALU/pipeline executes the MIPS I integer instruction set
-correctly in isolation.
+Goal: `ps1_cpu` executes the MIPS I integer instruction set correctly through
+its cache and memory interface.
 
-- [ ] A directed testbench drives `ps1_cpu` through arithmetic, logic,
-      shift, branch, and jump instructions from an `hvl/` instruction ROM
-      model.
+- [x] A directed `hvl/` ROM smoke verifies arithmetic, a taken `BNE`, its
+      delay-slot instruction, branch target selection, and sequential RAM
+      stores through the PS1 adapter.
+- [ ] Extend directed coverage to logic, shifts, all branch forms, `J`/`JAL`/
+      `JR`/`JALR`, and load-use hazards.
 - [ ] The register file (32 GPRs, R0 hardwired to zero) and HI/LO behave
       per spec.
-- [ ] Branch/jump delay-slot semantics are correct (MIPS I has no branch
-      prediction — the instruction after a branch always executes).
+- [x] Taken-branch delay-slot semantics are verified by `make cpu_smoke`.
+- [ ] Extend delay-slot coverage to not-taken branches and all jump forms.
 - [ ] The instruction trace matches a reference MIPS interpreter (e.g.
       DuckStation's interpreter core in trace-dump mode) instruction-for-
       instruction.
 
 Modules: `ps1_cpu`.
 
-Current blocker: a directed `BNE` program exposed shared `mips32_1` control
-issues that must be fixed before this gate can be closed. Branch target
-calculation currently uses the ahead-of-pipeline fetch PC rather than the
-decoded branch PC, and the branch-delay flush propagates upstream as
-`rd_flush`, erasing the target instruction. The PS1 AHB-to-simple-bus adapter
-also needs a queued write path before it can preserve address/data association
-for closely spaced stores. The existing `make cpu_smoke` covers the stable BIOS
-reset fetch and one-store integration slice only.
+The prior `mips32_1` branch/flush blocker is retired by the aoR3000 pivot.
+`ps1_cpu` serializes its Avalon-MM bursts into PS1 one-word bus accesses; the
+current directed smoke validates the critical reset, branch-delay, and store
+path but does not replace upstream instruction-level conformance testing.
 
 ### Gate 2 — System bus + memory-mapped boot
 

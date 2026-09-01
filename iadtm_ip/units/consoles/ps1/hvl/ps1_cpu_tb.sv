@@ -84,22 +84,35 @@ module ps1_cpu_tb;
         failures = 0;
 
         // PS1 BIOS reset vector: virtual 0xBFC00000 -> physical 0x1FC00000.
-        mem_write_word(32'hBFC00000, 32'h24090005);  // addiu $9,$0,5
-        mem_write_word(32'hBFC00004, 32'hAC090000);  // sw $9,0($0)
+        mem_write_word(32'hBFC00000, 32'h3C0C8000);  // lui   $12,0x8000
+        mem_write_word(32'hBFC00004, 32'h24080002);  // addiu $8,$0,2
+        mem_write_word(32'hBFC00008, 32'h24090003);  // addiu $9,$0,3
+        mem_write_word(32'hBFC0000C, 32'h01095021);  // addu  $10,$8,$9
+        mem_write_word(32'hBFC00010, 32'h240B0007);  // addiu $11,$0,7
+        mem_write_word(32'hBFC00014, 32'h15490002);  // bne   $10,$9,2
+        mem_write_word(32'hBFC00018, 32'hAD8B0004);  // sw    $11,4($12), delay slot
+        mem_write_word(32'hBFC0001C, 32'hAD800004);  // skipped if branch is taken
+        mem_write_word(32'hBFC00020, 32'hAD8A0000);  // sw    $10,0($12), branch target
         mem_write_word(32'h00000000, 32'h00000000);  // keep data RAM quiet otherwise
+        mem_write_word(32'h00000004, 32'h00000000);
 
         #20;
         rst_n = 1'b1;
 
-        repeat (80) @(posedge clk);
+        repeat (500) @(posedge clk);
 
         if (mem[(32'h00000000 & 32'h00000FFF) >> 2] !== 32'd5) begin
-            $error("RAM mismatch: expected store-to-RAM value 5, got %0d", mem[(32'h00000000 & 32'h00000FFF) >> 2]);
+            $error("Arithmetic mismatch: expected $10 store value 5, got %0d", mem[(32'h00000000 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000004 & 32'h00000FFF) >> 2] !== 32'd7) begin
+            $error("Branch-delay mismatch: expected delay-slot store value 7, got %0d", mem[(32'h00000004 & 32'h00000FFF) >> 2]);
             failures++;
         end
 
         if (failures == 0) begin
-            $display("PASS: ps1 CPU fetched BIOS code and executed a RAM store via mips32_1");
+            $display("PASS: aoR3000 executed arithmetic, branch delay slot, and RAM stores");
         end else begin
             $display("FAIL: %0d mismatches", failures);
         end

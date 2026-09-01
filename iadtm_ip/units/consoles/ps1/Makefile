@@ -9,7 +9,7 @@ PS1_DIRECTORY      := $(abspath $(MAKEFILE_DIRECTORY))
 IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../..)
 
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
-include $(IADTM_IP_DIRECTORY)/units/cpu/mips32_1/inc/mips32_1_filelist.mk
+include $(IADTM_IP_DIRECTORY)/units/cpu/aor3000/inc/aor3000_filelist.mk
 
 VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
