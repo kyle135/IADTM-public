@@ -36,10 +36,11 @@ exist for `hvl/mot_68000_tb.sv` (fetch sequencing and reset state) and
 modes), both passing with Icarus Verilog. The top-level external interface is
 a lint-clean skeleton with the one-shot fetch-pulse mechanism and extension-word
 inputs wired to the EA unit. The architectural state (D0-D7, A0-A6, A7 banked,
-PC, SR/CCR) exists as real, reset-correct storage sub-modules. Gate 4 has begun
-with executable `MOVEQ #<data>,Dn` and `SWAP Dn`: MOVEQ sign-extends its byte
-into Dn, while SWAP exchanges the selected Dn's 16-bit halves; both update
-N/Z/V/C and preserve X when they retire at the following fetch boundary.
+PC, SR/CCR) exists as real, reset-correct storage sub-modules. Gate 4 now
+executes its register-only data-movement subset plus `LEA <ea>,An` for valid
+memory effective-address forms that need no data bus cycle. Gate 5 has begun
+with executable data-register-direct `ADDQ`/`SUBQ`, including size-qualified
+byte/word/long writeback and X/N/Z/V/C updates.
 The fetch/decode front end decodes every opcode line — the full CISC opcode map is either
 resolved to a named instruction or flagged illegal, confirmed by an exhaustive
 65,536-opcode sweep with zero unclassified encodings and zero overlaps. The
@@ -486,7 +487,10 @@ register-list mask's datasheet-defined ordering (including the
 predecrement bit-to-register and transfer-order reversal), verified
 against the full D0-A7 mask in both orderings plus a sparse-mask case
 with an Icarus Verilog testbench (not yet checked in). No instruction in
-this gate executes yet -- that needs the control unit/sequencer.
+the top-level smoke now executes the register-only data-movement subset plus
+`LEA <ea>,An` for EA forms that need no data bus cycle. Memory-referencing
+MOVE/MOVEA, MOVEP, PEA, LINK/UNLK, and MOVEM execution still need the control
+unit/sequencer.
 
 Define Gate 5 as the integer-arithmetic gate: ADD/ADDA/ADDI/ADDQ and the SUB
 family, the extended ADDX/SUBX, the CMP/CMPA/CMPI/CMPM comparisons, MULU/MULS
@@ -499,9 +503,11 @@ size-qualified N/Z/V/C/X (AND/OR/EOR/EXT are logic/data-movement adjacent
 operations this ALU also covers or will be driven through by later
 gates), verified against 21 hand-computed directed cases with an Icarus
 Verilog testbench (not yet checked in -- no `hvl/` baseline lands until
-Gate 10). MULU/MULS/DIVU/DIVS are multi-cycle and remain unimplemented;
-CMPA/ADDA/SUBA (address-register-wide comparisons/arithmetic that never
-affect CCR) and EXT are unimplemented pending the control unit.
+Gate 10). The top-level smoke now executes data-register-direct `ADDQ`/`SUBQ`
+for byte/word/long sizes, preserving untouched Dn lanes and updating X/N/Z/V/C.
+MULU/MULS/DIVU/DIVS are multi-cycle and remain unimplemented; CMPA/ADDA/SUBA
+(address-register-wide comparisons/arithmetic that never affect CCR), EXT, and
+memory-referencing arithmetic are unimplemented pending the control unit.
 
 Define Gate 6 as the logic/shift/bit gate: AND/OR/EOR/NOT (and the CCR/SR
 immediate forms), the full shift/rotate set (ASL/ASR, LSL/LSR, ROL/ROR,

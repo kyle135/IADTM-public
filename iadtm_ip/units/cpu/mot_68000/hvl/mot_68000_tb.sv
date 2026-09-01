@@ -363,6 +363,28 @@ module mot_68000_tb;
         ext2 = 16'h0000;
 
         //-------------------------------------------------------------------------------
+        // ADDQ/SUBQ register-direct Dn forms use the ALU and preserve the untouched
+        // upper lanes for byte/word-sized writes.
+        //-------------------------------------------------------------------------------
+        fetch_word_pulse(16'h5201); // ADDQ.B #1,D1: 0x7f -> 0x80, V set, upper lanes preserved
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[1] !== 32'h0000_0080) $fatal(1, "ADDQ.B #1,D1 result mismatch. Got %08h", dut.u_register_file.o_d[1]);
+        if (dut.u_status_register.o_ccr !== 8'h0A) $fatal(1, "ADDQ.B #1,D1 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h5141); // SUBQ.W #8,D1: 0x0080 -> 0x0078
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[1] !== 32'h0000_0078) $fatal(1, "SUBQ.W #8,D1 result mismatch. Got %08h", dut.u_register_file.o_d[1]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "SUBQ.W #8,D1 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h5282); // ADDQ.L #1,D2: 0xffff_ffff -> 0, C/X/Z set
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[2] !== 32'h0000_0000) $fatal(1, "ADDQ.L #1,D2 result mismatch. Got %08h", dut.u_register_file.o_d[2]);
+        if (dut.u_status_register.o_ccr !== 8'h15) $fatal(1, "ADDQ.L #1,D2 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        //-------------------------------------------------------------------------------
         // MOVE Dn,SR is privileged and loads the whole SR. D5 holds 0x0000_001F, so this
         // also drops the CPU out of supervisor state.
         //-------------------------------------------------------------------------------
@@ -381,7 +403,7 @@ module mot_68000_tb;
         if (dut.u_register_file.o_a[5] !== 32'h0000_0000) $fatal(1, "MOVE USP,A5 executed in user state. Got %08h", dut.u_register_file.o_a[5]);
 
         fetch_en = 1'b0;
-        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP and LEA execution checks passed");
+        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA and ADDQ/SUBQ execution checks passed");
         $finish;
     end
 

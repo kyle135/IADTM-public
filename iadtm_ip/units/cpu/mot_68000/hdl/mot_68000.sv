@@ -88,6 +88,8 @@ module mot_68000
     logic        w_fetch_latched;               // Tracks a held fetch-enable input
     logic        w_exec_moveq;                  // Retire decoded MOVEQ at a fetch boundary
     logic        w_exec_swap;                   // Retire decoded SWAP at a fetch boundary
+    logic        w_exec_addq_d;                 // Retire ADDQ #n,Dn at a fetch boundary
+    logic        w_exec_subq_d;                 // Retire SUBQ #n,Dn at a fetch boundary
     logic        w_exec_move_reg;               // Retire register-direct MOVE at a fetch boundary
     logic        w_exec_movea_reg;              // Retire register-direct MOVEA at a fetch boundary
     logic        w_exec_exg;                    // Retire EXG at a fetch boundary
@@ -102,6 +104,7 @@ module mot_68000
     logic [31:0] w_sel_a_ea;                    // An selected by the source-EA register field
     logic [31:0] w_sel_d_reg9;                  // Dn selected by opcode bits 11-9
     logic [31:0] w_sel_a_reg9;                  // An selected by opcode bits 11-9
+    logic [31:0] w_quick_data;                  // ADDQ/SUBQ immediate value (1-8)
     logic [31:0] w_exg_rx;                      // EXG operand named by opcode bits 11-9
     logic [31:0] w_exg_ry;                      // EXG operand named by opcode bits 2-0
     logic [31:0] w_rf_wdata;                    // Register-file port-A writeback value
@@ -259,6 +262,11 @@ module mot_68000
     // ALU outputs (Gate 5) -- not yet consumed by any control/datapath sub-module, so
     // they are sunk below alongside the skeleton's other unused nets.
     logic [31:0] w_alu_result;                  // ALU result
+    logic [31:0] w_alu_wdata;                   // Size-merged ALU writeback value for Dn
+    logic [31:0] w_alu_a;                       // ALU destination operand
+    logic [31:0] w_alu_b;                       // ALU source operand
+    logic [ 3:0] w_alu_op;                      // ALU operation select
+    logic [ 1:0] w_alu_size;                    // ALU operand size
     logic        w_alu_n;                       // N flag
     logic        w_alu_z;                       // Z flag
     logic        w_alu_v;                       // V flag
@@ -290,6 +298,9 @@ module mot_68000
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
+    localparam logic [3:0] ALU_OP_ADD = 4'h0;
+    localparam logic [3:0] ALU_OP_SUB = 4'h1;
+
     logic [31:0] w_pc_inc;                      // PC after a 16-bit fetch
     assign w_pc_inc = w_pc + 32'd2;             // 68000 fetch advances by one word
 
@@ -311,6 +322,10 @@ module mot_68000
     // input's rising edge. w_fetch_latched makes this a one-shot for held inputs.
     assign w_exec_moveq  = i_fetch_en && !w_fetch_latched && w_dec_is_moveq;
     assign w_exec_swap   = i_fetch_en && !w_fetch_latched && w_dec_is_swap;
+    assign w_exec_addq_d = i_fetch_en && !w_fetch_latched && w_dec_is_addq &&
+                           (w_dec_ea_mode == 3'b000);
+    assign w_exec_subq_d = i_fetch_en && !w_fetch_latched && w_dec_is_subq &&
+                           (w_dec_ea_mode == 3'b000);
 
     // Register-direct MOVE/MOVEA: both source and destination EA modes are register-direct.
     // Source EA: i_ea_mode must be 000 (Dn) or 001 (An)
@@ -340,6 +355,7 @@ module mot_68000
                                w_ea_is_memory && !w_ea_predec && !w_ea_postinc && !w_ea_illegal;
 
     assign w_moveq_value = {{24{w_dec_moveq_data[7]}}, w_dec_moveq_data};
+    assign w_quick_data  = (w_dec_reg9 == 3'b000) ? 32'd8 : {29'd0, w_dec_reg9};
 
     // Register reads named by the two opcode register fields. A7 reads the banked stack
     // pointer, so index 7 of the address file is taken from the register file's o_a7.
@@ -364,6 +380,14 @@ module mot_68000
         end
     end : MOVE_DATA_MUX
 
+    assign w_alu_op   = w_exec_subq_d ? ALU_OP_SUB : ALU_OP_ADD;
+    assign w_alu_size = w_dec_opmode[1:0];
+    assign w_alu_a    = w_sel_d_ea;
+    assign w_alu_b    = w_quick_data;
+    assign w_alu_wdata = (w_alu_size == 2'b00) ? {w_sel_d_ea[31:8], w_alu_result[7:0]}
+                       : (w_alu_size == 2'b01) ? {w_sel_d_ea[31:16], w_alu_result[15:0]}
+                                                 : w_alu_result;
+
     always_comb begin : RF_WRITE_PORT_A
         w_rf_wr_d   = 8'h00;
         w_rf_wr_a   = 7'h00;
@@ -377,6 +401,10 @@ module mot_68000
         else if (w_exec_swap) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
             w_rf_wdata = w_move_swap_result;
+        end
+        else if (w_exec_addq_d || w_exec_subq_d) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
+            w_rf_wdata = w_alu_wdata;
         end
         else if (w_exec_move_reg || w_exec_movea_reg) begin
             if      (w_dec_move_dest_mode == 3'b000) w_rf_wr_d  = 8'b0000_0001 << w_dec_move_dest_reg;
@@ -428,11 +456,14 @@ module mot_68000
 
     // MOVE (not MOVEA), MOVEQ and SWAP post size-qualified flags; MOVE <ea>,CCR loads the
     // CCR byte verbatim. EXG, MOVEA, MOVE SR,Dn and MOVE USP leave the flags alone.
-    assign w_ccr_load = w_exec_moveq || w_exec_swap || w_exec_move_reg || w_exec_move_to_ccr;
+    assign w_ccr_load = w_exec_moveq || w_exec_swap || w_exec_addq_d || w_exec_subq_d ||
+                        w_exec_move_reg || w_exec_move_to_ccr;
 
     always_comb begin : CCR_WDATA_MUX
         if (w_exec_move_to_ccr)
             w_ccr_wdata = w_sel_d_ea[7:0];
+        else if (w_exec_addq_d || w_exec_subq_d)
+            w_ccr_wdata = {3'b000, w_alu_x, w_alu_n, w_alu_z, w_alu_v, w_alu_c};
         else if (w_exec_swap)
             w_ccr_wdata = {3'b000, w_sr_x, w_move_swap_result[31],
                            (w_move_swap_result == '0), w_move_v, w_move_c};
@@ -861,10 +892,10 @@ module mot_68000
     (   //----------------------------------------------//-------------------------------
         // Inputs (tied off: no control unit yet)       // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_op               ( 4'h0                   ), // [4] TODO: control-unit op select
-        .i_size             ( 2'b01                  ), // [2] TODO: per-instruction size
-        .i_a                ( 32'h0000_0000          ), // [32] Destination operand
-        .i_b                ( 32'h0000_0000          ), // [32] Source / sole operand
+        .i_op               ( w_alu_op               ), // [4] Operation select
+        .i_size             ( w_alu_size             ), // [2] Operand size
+        .i_a                ( w_alu_a                ), // [32] Destination operand
+        .i_b                ( w_alu_b                ), // [32] Source / sole operand
         .i_x_in             ( 1'b0                   ), // [1]  Extend flag in
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
