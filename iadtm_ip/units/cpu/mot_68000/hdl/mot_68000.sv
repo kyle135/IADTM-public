@@ -15,10 +15,12 @@
 //      its post-reset idle state until the bus sequencer (Gate 9) drives it. Gate 1
 //      adds the architectural state: the D0-D7/A0-A6 register file with banked
 //      USP/SSP, the 32-bit PC, and the SR/CCR. Gate 2 adds the instruction register
-//      and decode front end (the full opcode map is now decoded or flagged illegal;
-//      extension-word decode is added as Gate 3's addressing modes and Gates 4-7's
-//      instruction families need it). The microsequencer that will drive the fetch
-//      and register write strobes is added as a later sub-module.
+//      and decode front end (the full opcode map is now decoded or flagged illegal).
+//      Gate 3 adds the effective-address unit, computing the memory address (or
+//      classifying the operand as register-direct/immediate) for all 14 addressing
+//      modes; its extension-word inputs are tied off pending the fetch sequencer
+//      that will supply them. The microsequencer that will drive the fetch and
+//      register write strobes is added as a later sub-module.
 //
 //  Date:        2026-07-21
 //---------------------------------------------------------------------------------------
@@ -191,6 +193,60 @@ module mot_68000
     logic        w_dec_is_moveq;                // MOVEQ
     logic [ 7:0] w_dec_moveq_data;               // MOVEQ immediate data
     logic        w_dec_illegal;                  // Architecturally undefined opcode
+    // Effective-address outputs (Gate 3) -- not yet consumed by any control/datapath
+    // sub-module, so they are sunk below alongside the skeleton's other unused nets.
+    logic        w_ea_is_dn_direct;             // Operand is Dn
+    logic        w_ea_is_an_direct;             // Operand is An
+    logic        w_ea_is_memory;                // Operand lives at w_ea_addr
+    logic        w_ea_is_immediate;             // Operand is the extension-word literal
+    logic [31:0] w_ea_addr;                     // Computed effective address
+    logic        w_ea_predec;                   // -(An): decrement An before the access
+    logic        w_ea_postinc;                  // (An)+: increment An after the access
+    logic [31:0] w_ea_adjust;                   // Signed byte count to add/subtract at An
+    logic [ 1:0] w_ea_num_ext_words;            // Extension words this mode consumes
+    logic        w_ea_illegal;                  // EA mode/register is not a valid EA
+    // MOVEM register-list outputs (Gate 4) -- not yet consumed by any control/datapath
+    // sub-module, so they are sunk below alongside the skeleton's other unused nets.
+    logic        w_movem_active;               // Current mask bit is set
+    logic        w_movem_is_a;                 // Selected register is An
+    logic [ 2:0] w_movem_reg_num;               // Selected register number
+    // MOVE/SWAP outputs (Gate 4) -- not yet consumed by any control/datapath
+    // sub-module, so they are sunk below alongside the skeleton's other unused nets.
+    logic        w_move_n;                     // MOVE/MOVEQ N flag
+    logic        w_move_z;                     // MOVE/MOVEQ Z flag
+    logic        w_move_v;                     // MOVE/MOVEQ V flag (always 0)
+    logic        w_move_c;                     // MOVE/MOVEQ C flag (always 0)
+    logic [31:0] w_move_swap_result;           // SWAP result
+    // ALU outputs (Gate 5) -- not yet consumed by any control/datapath sub-module, so
+    // they are sunk below alongside the skeleton's other unused nets.
+    logic [31:0] w_alu_result;                  // ALU result
+    logic        w_alu_n;                       // N flag
+    logic        w_alu_z;                       // Z flag
+    logic        w_alu_v;                       // V flag
+    logic        w_alu_c;                       // C flag
+    logic        w_alu_x;                       // X flag
+    // Shift/rotate outputs (Gate 6) -- not yet consumed by any control/datapath
+    // sub-module, so they are sunk below alongside the skeleton's other unused nets.
+    logic [31:0] w_shift_result;                // Result
+    logic        w_shift_n;                     // N flag
+    logic        w_shift_z;                     // Z flag
+    logic        w_shift_v;                     // V flag
+    logic        w_shift_c;                     // C flag
+    logic        w_shift_x;                     // X flag
+    // Bit-unit outputs (Gate 6) -- not yet consumed by any control/datapath sub-module,
+    // so they are sunk below alongside the skeleton's other unused nets.
+    logic [31:0] w_bit_result;                  // Result
+    logic        w_bit_n;                       // N flag (TAS only)
+    logic        w_bit_z;                       // Z flag
+    logic        w_bit_v;                       // V flag (always 0)
+    logic        w_bit_c;                       // C flag (always 0)
+    // Condition-unit output (Gate 7) -- not yet consumed by any control/datapath
+    // sub-module, so it is sunk below alongside the skeleton's other unused nets.
+    logic        w_cond_true;                  // Selected condition's truth value
+    // Branch-unit outputs (Gate 7) -- not yet consumed by any control/datapath
+    // sub-module, so they are sunk below alongside the skeleton's other unused nets.
+    logic [31:0] w_branch_target;                // Computed branch target
+    logic        w_branch_uses_ext_word;         // 1 if the word displacement was used
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
@@ -244,7 +300,16 @@ module mot_68000
                           w_dec_is_cmpi, w_dec_is_btst, w_dec_is_bchg, w_dec_is_bclr,
                           w_dec_is_bset, w_dec_bit_dynamic, w_dec_is_movep,
                           w_dec_is_move, w_dec_is_movea,
-                          w_dec_move_size, w_dec_is_moveq, w_dec_moveq_data, w_dec_illegal};
+                          w_dec_move_size, w_dec_is_moveq, w_dec_moveq_data, w_dec_illegal,
+                          w_ea_is_dn_direct, w_ea_is_an_direct, w_ea_is_memory,
+                          w_ea_is_immediate, w_ea_addr, w_ea_predec, w_ea_postinc,
+                          w_ea_adjust, w_ea_num_ext_words, w_ea_illegal,
+                          w_movem_active, w_movem_is_a, w_movem_reg_num,
+                          w_move_n, w_move_z, w_move_v, w_move_c, w_move_swap_result,
+                          w_alu_result, w_alu_n, w_alu_z, w_alu_v, w_alu_c, w_alu_x,
+                          w_shift_result, w_shift_n, w_shift_z, w_shift_v, w_shift_c,
+                          w_shift_x, w_bit_result, w_bit_n, w_bit_z, w_bit_v, w_bit_c,
+                          w_cond_true, w_branch_target, w_branch_uses_ext_word};
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -258,13 +323,13 @@ module mot_68000
     #(  //----------------------------------------------//-------------------------------
         // Parameters                                   // Descriptions
         //----------------------------------------------//-------------------------------
-        .D                  ( 32                     )) // Register width in bits
+        .D                   ( 32                    )) // Register width in bits
     u_register_file                                     //-------------------------------
     (   //----------------------------------------------//-------------------------------
         // Clocks and resets                            // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_clk              ( i_clk                  ), // [I][1]  System clock
-        .i_rst_n             ( i_rst_n                 ), // [I][1]  Active-low sync reset
+        .i_clk               ( i_clk                 ), // [I][1]  System clock
+        .i_rst_n             ( i_rst_n               ), // [I][1]  Active-low sync reset
         //----------------------------------------------//-------------------------------
         // Mode                                         // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -281,11 +346,11 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         // Read ports                                   // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_d                ( w_reg_d                ), // [O][32] D0-D7
-        .o_a                ( w_reg_a                ), // [O][32] A0-A6
-        .o_usp              ( w_reg_usp              ), // [O][32] User stack pointer
-        .o_ssp              ( w_reg_ssp              ), // [O][32] Supervisor stack pointer
-        .o_a7               ( w_reg_a7               ));// [O][32] Banked A7
+        .o_d                ( w_reg_d                ), // [32] D0-D7
+        .o_a                ( w_reg_a                ), // [32] A0-A6
+        .o_usp              ( w_reg_usp              ), // [32] User stack pointer
+        .o_ssp              ( w_reg_ssp              ), // [32] Supervisor stack pointer
+        .o_a7               ( w_reg_a7               ));// [32] Banked A7
 
     mot_68000_program_counter
     #(  //----------------------------------------------//-------------------------------
@@ -306,7 +371,7 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_pc               ( w_pc                   ));// [O][32] Current program counter
+        .o_pc               ( w_pc                   ));// [32] Current program counter
 
     mot_68000_status_register
     #(  //----------------------------------------------//-------------------------------
@@ -317,190 +382,379 @@ module mot_68000
     (   //----------------------------------------------//-------------------------------
         // Clocks and resets                            // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_clk              ( i_clk                  ), // [I][1]  System clock
-        .i_rst_n             ( i_rst_n                 ), // [I][1]  Active-low sync reset
+        .i_clk              ( i_clk                  ), // [ 1] System clock
+        .i_rst_n            ( i_rst_n                ), // [ 1] Active-low sync reset
         //----------------------------------------------//-------------------------------
         // Write ports (tied off: no control unit yet)  // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_wr_sr            ( 1'b0                   ), // [I][1]  Load whole SR
-        .i_sr_wdata         ( 16'h0000               ), // [I][16] Whole-SR load value
-        .i_wr_ccr           ( 1'b0                   ), // [I][1]  Load CCR byte only
-        .i_ccr_wdata        ( 8'h00                  ), // [I][8]  CCR-byte load value
+        .i_wr_sr            ( 1'b0                   ), // [ 1] Load whole SR
+        .i_sr_wdata         ( 16'h0000               ), // [16] Whole-SR load value
+        .i_wr_ccr           ( 1'b0                   ), // [ 1] Load CCR byte only
+        .i_ccr_wdata        ( 8'h00                  ), // [ 8] CCR-byte load value
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_sr               ( w_sr                   ), // [O][16] Full SR
-        .o_t                ( w_sr_t                 ), // [O][1]  Trace bit
-        .o_s                ( w_sr_s                 ), // [O][1]  Supervisor bit
-        .o_ipl_mask         ( w_sr_ipl_mask          ), // [O][3]  Interrupt priority mask
-        .o_x                ( w_sr_x                 ), // [O][1]  Extend flag
-        .o_n                ( w_sr_n                 ), // [O][1]  Negative flag
-        .o_z                ( w_sr_z                 ), // [O][1]  Zero flag
-        .o_v                ( w_sr_v                 ), // [O][1]  Overflow flag
-        .o_c                ( w_sr_c                 ), // [O][1]  Carry flag
-        .o_ccr              ( w_sr_ccr               ));// [O][8]  CCR byte
+        .o_sr               ( w_sr                   ), // [16] Full SR
+        .o_t                ( w_sr_t                 ), // [ 1] Trace bit
+        .o_s                ( w_sr_s                 ), // [ 1] Supervisor bit
+        .o_ipl_mask         ( w_sr_ipl_mask          ), // [ 3] Interrupt priority mask
+        .o_x                ( w_sr_x                 ), // [ 1] Extend flag
+        .o_n                ( w_sr_n                 ), // [ 1] Negative flag
+        .o_z                ( w_sr_z                 ), // [ 1] Zero flag
+        .o_v                ( w_sr_v                 ), // [ 1] Overflow flag
+        .o_c                ( w_sr_c                 ), // [ 1] Carry flag
+        .o_ccr              ( w_sr_ccr               ));// [ 8] CCR byte
 
     mot_68000_instruction_register
     u_instruction_register                              //-------------------------------
     (   //----------------------------------------------//-------------------------------
         // Clocks and resets                            // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_clk              ( i_clk                  ), // [I][1]  System clock
-        .i_rst_n             ( i_rst_n                 ), // [I][1]  Active-low sync reset
+        .i_clk              ( i_clk                  ), // [ 1] System clock
+        .i_rst_n            ( i_rst_n                ), // [ 1] Active-low sync reset
         //----------------------------------------------//-------------------------------
         // Load port (tied off: no fetch sequencer yet) // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_wr               ( 1'b0                   ), // [I][1]  Load enable
-        .i_data             ( 16'h0000               ), // [I][16] Fetched operation word
+        .i_wr               ( 1'b0                   ), // [ 1] Load enable
+        .i_data             ( 16'h0000               ), // [16] Fetched operation word
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_opcode           ( w_ir_opcode            ));// [O][16] Latched operation word
+        .o_opcode           ( w_ir_opcode            ));// [16] Latched operation word
 
     mot_68000_decoder
     u_decoder                                           //-------------------------------
     (   //----------------------------------------------//-------------------------------
         // Inputs                                       // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_opcode           ( w_ir_opcode            ), // [I][16] Operation word to decode
+        .i_opcode           ( w_ir_opcode            ), // [16] Operation word to decode
         //----------------------------------------------//-------------------------------
         // Generic field positions                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_line             ( w_dec_line             ), // [O][4]  Instruction line
-        .o_ea_mode          ( w_dec_ea_mode          ), // [O][3]  Single-EA mode field
-        .o_ea_reg           ( w_dec_ea_reg           ), // [O][3]  Single-EA register field
-        .o_reg9             ( w_dec_reg9             ), // [O][3]  Register/opmode field
-        .o_opmode           ( w_dec_opmode           ), // [O][3]  Opmode/dest-mode field
-        .o_cond             ( w_dec_cond             ), // [O][4]  Condition-code field
-        .o_disp8            ( w_dec_disp8            ), // [O][8]  Low byte: opcode[7:0]
+        .o_line             ( w_dec_line             ), // [4] Instruction line
+        .o_ea_mode          ( w_dec_ea_mode          ), // [3] Single-EA mode field
+        .o_ea_reg           ( w_dec_ea_reg           ), // [3] Single-EA register field
+        .o_reg9             ( w_dec_reg9             ), // [3] Register/opmode field
+        .o_opmode           ( w_dec_opmode           ), // [3] Opmode/dest-mode field
+        .o_cond             ( w_dec_cond             ), // [4] Condition-code field
+        .o_disp8            ( w_dec_disp8            ), // [8] Low byte: opcode[7:0]
         //----------------------------------------------//-------------------------------
         // Bcc / BSR / BRA (line 6)                     // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_bra           ( w_dec_is_bra           ), // [O][1]  BRA
-        .o_is_bsr           ( w_dec_is_bsr           ), // [O][1]  BSR
-        .o_is_bcc           ( w_dec_is_bcc           ), // [O][1]  Bcc
+        .o_is_bra           ( w_dec_is_bra           ), // [1] BRA
+        .o_is_bsr           ( w_dec_is_bsr           ), // [1] BSR
+        .o_is_bcc           ( w_dec_is_bcc           ), // [1] Bcc
         //----------------------------------------------//-------------------------------
         // ADDQ / SUBQ / Scc / DBcc (line 5)             // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_addq          ( w_dec_is_addq          ), // [O][1]  ADDQ
-        .o_is_subq          ( w_dec_is_subq          ), // [O][1]  SUBQ
-        .o_is_scc           ( w_dec_is_scc           ), // [O][1]  Scc
-        .o_is_dbcc          ( w_dec_is_dbcc          ), // [O][1]  DBcc
+        .o_is_addq          ( w_dec_is_addq          ), // [1] ADDQ
+        .o_is_subq          ( w_dec_is_subq          ), // [1] SUBQ
+        .o_is_scc           ( w_dec_is_scc           ), // [1] Scc
+        .o_is_dbcc          ( w_dec_is_dbcc          ), // [1] DBcc
         //----------------------------------------------//-------------------------------
         // OR / DIVU / DIVS / SBCD (line 8)             // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_or            ( w_dec_is_or            ), // [O][1]  OR
-        .o_is_divu          ( w_dec_is_divu          ), // [O][1]  DIVU
-        .o_is_divs          ( w_dec_is_divs          ), // [O][1]  DIVS
-        .o_is_sbcd          ( w_dec_is_sbcd          ), // [O][1]  SBCD
+        .o_is_or            ( w_dec_is_or            ), // [1] OR
+        .o_is_divu          ( w_dec_is_divu          ), // [1] DIVU
+        .o_is_divs          ( w_dec_is_divs          ), // [1] DIVS
+        .o_is_sbcd          ( w_dec_is_sbcd          ), // [1] SBCD
         //----------------------------------------------//-------------------------------
         // SUB / SUBA / SUBX (line 9)                   // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_sub           ( w_dec_is_sub           ), // [O][1]  SUB
-        .o_is_suba          ( w_dec_is_suba          ), // [O][1]  SUBA
-        .o_is_subx          ( w_dec_is_subx          ), // [O][1]  SUBX
+        .o_is_sub           ( w_dec_is_sub           ), // [1] SUB
+        .o_is_suba          ( w_dec_is_suba          ), // [1] SUBA
+        .o_is_subx          ( w_dec_is_subx          ), // [1] SUBX
         //----------------------------------------------//-------------------------------
         // ADD / ADDA / ADDX (line D)                   // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_add           ( w_dec_is_add           ), // [O][1]  ADD
-        .o_is_adda          ( w_dec_is_adda          ), // [O][1]  ADDA
-        .o_is_addx          ( w_dec_is_addx          ), // [O][1]  ADDX
+        .o_is_add           ( w_dec_is_add           ), // [1] ADD
+        .o_is_adda          ( w_dec_is_adda          ), // [1] ADDA
+        .o_is_addx          ( w_dec_is_addx          ), // [1] ADDX
         //----------------------------------------------//-------------------------------
         // AND / MULU / MULS / ABCD / EXG (line C)      // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_and           ( w_dec_is_and           ), // [O][1]  AND
-        .o_is_mulu          ( w_dec_is_mulu          ), // [O][1]  MULU
-        .o_is_muls          ( w_dec_is_muls          ), // [O][1]  MULS
-        .o_is_abcd          ( w_dec_is_abcd          ), // [O][1]  ABCD
-        .o_is_exg_dd        ( w_dec_is_exg_dd        ), // [O][1]  EXG Dx,Dy
-        .o_is_exg_aa        ( w_dec_is_exg_aa        ), // [O][1]  EXG Ax,Ay
-        .o_is_exg_da        ( w_dec_is_exg_da        ), // [O][1]  EXG Dx,Ay
+        .o_is_and           ( w_dec_is_and           ), // [1] AND
+        .o_is_mulu          ( w_dec_is_mulu          ), // [1] MULU
+        .o_is_muls          ( w_dec_is_muls          ), // [1] MULS
+        .o_is_abcd          ( w_dec_is_abcd          ), // [1] ABCD
+        .o_is_exg_dd        ( w_dec_is_exg_dd        ), // [1] EXG Dx,Dy
+        .o_is_exg_aa        ( w_dec_is_exg_aa        ), // [1] EXG Ax,Ay
+        .o_is_exg_da        ( w_dec_is_exg_da        ), // [1] EXG Dx,Ay
         //----------------------------------------------//-------------------------------
         // CMP / CMPA / EOR / CMPM (line B)             // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_cmp           ( w_dec_is_cmp           ), // [O][1]  CMP
-        .o_is_cmpa          ( w_dec_is_cmpa          ), // [O][1]  CMPA
-        .o_is_eor           ( w_dec_is_eor           ), // [O][1]  EOR
-        .o_is_cmpm          ( w_dec_is_cmpm          ), // [O][1]  CMPM
+        .o_is_cmp           ( w_dec_is_cmp           ), // [1] CMP
+        .o_is_cmpa          ( w_dec_is_cmpa          ), // [1] CMPA
+        .o_is_eor           ( w_dec_is_eor           ), // [1] EOR
+        .o_is_cmpm          ( w_dec_is_cmpm          ), // [1] CMPM
         //----------------------------------------------//-------------------------------
         // ASx / LSx / ROXx / ROx (line E)              // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_as            ( w_dec_is_as            ), // [O][1]  ASL/ASR
-        .o_is_ls            ( w_dec_is_ls            ), // [O][1]  LSL/LSR
-        .o_is_rox           ( w_dec_is_rox           ), // [O][1]  ROXL/ROXR
-        .o_is_ro            ( w_dec_is_ro            ), // [O][1]  ROL/ROR
-        .o_shift_mem        ( w_dec_shift_mem        ), // [O][1]  Memory vs register form
-        .o_shift_ir         ( w_dec_shift_ir         ), // [O][1]  Immediate vs register count
+        .o_is_as            ( w_dec_is_as            ), // [1] ASL/ASR
+        .o_is_ls            ( w_dec_is_ls            ), // [1] LSL/LSR
+        .o_is_rox           ( w_dec_is_rox           ), // [1] ROXL/ROXR
+        .o_is_ro            ( w_dec_is_ro            ), // [1] ROL/ROR
+        .o_shift_mem        ( w_dec_shift_mem        ), // [1] Memory vs register form
+        .o_shift_ir         ( w_dec_shift_ir         ), // [1] Immediate vs register count
         //----------------------------------------------//-------------------------------
         // Miscellaneous (line 4)                       // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_negx          ( w_dec_is_negx          ), // [O][1]  NEGX
-        .o_is_clr           ( w_dec_is_clr           ), // [O][1]  CLR
-        .o_is_neg           ( w_dec_is_neg           ), // [O][1]  NEG
-        .o_is_not           ( w_dec_is_not           ), // [O][1]  NOT
-        .o_is_move_from_sr  ( w_dec_is_move_from_sr  ), // [O][1]  MOVE from SR
-        .o_is_move_to_ccr   ( w_dec_is_move_to_ccr   ), // [O][1]  MOVE to CCR
-        .o_is_move_to_sr    ( w_dec_is_move_to_sr    ), // [O][1]  MOVE to SR
-        .o_is_tst           ( w_dec_is_tst           ), // [O][1]  TST
-        .o_is_tas           ( w_dec_is_tas           ), // [O][1]  TAS
-        .o_is_illegal_instr ( w_dec_is_illegal_instr ), // [O][1]  ILLEGAL ($4AFC)
-        .o_is_nbcd          ( w_dec_is_nbcd          ), // [O][1]  NBCD
-        .o_is_swap          ( w_dec_is_swap          ), // [O][1]  SWAP
-        .o_is_pea           ( w_dec_is_pea           ), // [O][1]  PEA
-        .o_is_ext           ( w_dec_is_ext           ), // [O][1]  EXT
-        .o_is_extb          ( w_dec_is_extb          ), // [O][1]  EXTB
-        .o_is_movem         ( w_dec_is_movem         ), // [O][1]  MOVEM
-        .o_is_chk           ( w_dec_is_chk           ), // [O][1]  CHK
-        .o_is_lea           ( w_dec_is_lea           ), // [O][1]  LEA
-        .o_is_trap          ( w_dec_is_trap          ), // [O][1]  TRAP
-        .o_is_link          ( w_dec_is_link          ), // [O][1]  LINK
-        .o_is_unlk          ( w_dec_is_unlk          ), // [O][1]  UNLK
-        .o_is_move_usp      ( w_dec_is_move_usp      ), // [O][1]  MOVE USP
-        .o_is_reset         ( w_dec_is_reset         ), // [O][1]  RESET
-        .o_is_nop           ( w_dec_is_nop           ), // [O][1]  NOP
-        .o_is_stop          ( w_dec_is_stop          ), // [O][1]  STOP
-        .o_is_rte           ( w_dec_is_rte           ), // [O][1]  RTE
-        .o_is_rts           ( w_dec_is_rts           ), // [O][1]  RTS
-        .o_is_trapv         ( w_dec_is_trapv         ), // [O][1]  TRAPV
-        .o_is_rtr           ( w_dec_is_rtr           ), // [O][1]  RTR
-        .o_is_jsr           ( w_dec_is_jsr           ), // [O][1]  JSR
-        .o_is_jmp           ( w_dec_is_jmp           ), // [O][1]  JMP
+        .o_is_negx          ( w_dec_is_negx          ), // [1] NEGX
+        .o_is_clr           ( w_dec_is_clr           ), // [1] CLR
+        .o_is_neg           ( w_dec_is_neg           ), // [1] NEG
+        .o_is_not           ( w_dec_is_not           ), // [1] NOT
+        .o_is_move_from_sr  ( w_dec_is_move_from_sr  ), // [1] MOVE from SR
+        .o_is_move_to_ccr   ( w_dec_is_move_to_ccr   ), // [1] MOVE to CCR
+        .o_is_move_to_sr    ( w_dec_is_move_to_sr    ), // [1] MOVE to SR
+        .o_is_tst           ( w_dec_is_tst           ), // [1] TST
+        .o_is_tas           ( w_dec_is_tas           ), // [1] TAS
+        .o_is_illegal_instr ( w_dec_is_illegal_instr ), // [1] ILLEGAL ($4AFC)
+        .o_is_nbcd          ( w_dec_is_nbcd          ), // [1] NBCD
+        .o_is_swap          ( w_dec_is_swap          ), // [1] SWAP
+        .o_is_pea           ( w_dec_is_pea           ), // [1] PEA
+        .o_is_ext           ( w_dec_is_ext           ), // [1] EXT
+        .o_is_extb          ( w_dec_is_extb          ), // [1] EXTB
+        .o_is_movem         ( w_dec_is_movem         ), // [1] MOVEM
+        .o_is_chk           ( w_dec_is_chk           ), // [1] CHK
+        .o_is_lea           ( w_dec_is_lea           ), // [1] LEA
+        .o_is_trap          ( w_dec_is_trap          ), // [1] TRAP
+        .o_is_link          ( w_dec_is_link          ), // [1] LINK
+        .o_is_unlk          ( w_dec_is_unlk          ), // [1] UNLK
+        .o_is_move_usp      ( w_dec_is_move_usp      ), // [1] MOVE USP
+        .o_is_reset         ( w_dec_is_reset         ), // [1] RESET
+        .o_is_nop           ( w_dec_is_nop           ), // [1] NOP
+        .o_is_stop          ( w_dec_is_stop          ), // [1] STOP
+        .o_is_rte           ( w_dec_is_rte           ), // [1] RTE
+        .o_is_rts           ( w_dec_is_rts           ), // [1] RTS
+        .o_is_trapv         ( w_dec_is_trapv         ), // [1] TRAPV
+        .o_is_rtr           ( w_dec_is_rtr           ), // [1] RTR
+        .o_is_jsr           ( w_dec_is_jsr           ), // [1] JSR
+        .o_is_jmp           ( w_dec_is_jmp           ), // [1] JMP
         //----------------------------------------------//-------------------------------
         // Bit Manipulation / MOVEP / Immediate (line 0) // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_ori           ( w_dec_is_ori           ), // [O][1]  ORI
-        .o_is_ori_ccr       ( w_dec_is_ori_ccr       ), // [O][1]  ORI to CCR
-        .o_is_ori_sr        ( w_dec_is_ori_sr        ), // [O][1]  ORI to SR
-        .o_is_andi          ( w_dec_is_andi          ), // [O][1]  ANDI
-        .o_is_andi_ccr      ( w_dec_is_andi_ccr      ), // [O][1]  ANDI to CCR
-        .o_is_andi_sr       ( w_dec_is_andi_sr       ), // [O][1]  ANDI to SR
-        .o_is_subi          ( w_dec_is_subi          ), // [O][1]  SUBI
-        .o_is_addi          ( w_dec_is_addi          ), // [O][1]  ADDI
-        .o_is_eori          ( w_dec_is_eori          ), // [O][1]  EORI
-        .o_is_eori_ccr      ( w_dec_is_eori_ccr      ), // [O][1]  EORI to CCR
-        .o_is_eori_sr       ( w_dec_is_eori_sr       ), // [O][1]  EORI to SR
-        .o_is_cmpi          ( w_dec_is_cmpi          ), // [O][1]  CMPI
-        .o_is_btst          ( w_dec_is_btst          ), // [O][1]  BTST
-        .o_is_bchg          ( w_dec_is_bchg          ), // [O][1]  BCHG
-        .o_is_bclr          ( w_dec_is_bclr          ), // [O][1]  BCLR
-        .o_is_bset          ( w_dec_is_bset          ), // [O][1]  BSET
-        .o_bit_dynamic      ( w_dec_bit_dynamic      ), // [O][1]  Bit# source: Dn/ext word
-        .o_is_movep         ( w_dec_is_movep         ), // [O][1]  MOVEP
+        .o_is_ori           ( w_dec_is_ori           ), // [1] ORI
+        .o_is_ori_ccr       ( w_dec_is_ori_ccr       ), // [1] ORI to CCR
+        .o_is_ori_sr        ( w_dec_is_ori_sr        ), // [1] ORI to SR
+        .o_is_andi          ( w_dec_is_andi          ), // [1] ANDI
+        .o_is_andi_ccr      ( w_dec_is_andi_ccr      ), // [1] ANDI to CCR
+        .o_is_andi_sr       ( w_dec_is_andi_sr       ), // [1] ANDI to SR
+        .o_is_subi          ( w_dec_is_subi          ), // [1] SUBI
+        .o_is_addi          ( w_dec_is_addi          ), // [1] ADDI
+        .o_is_eori          ( w_dec_is_eori          ), // [1] EORI
+        .o_is_eori_ccr      ( w_dec_is_eori_ccr      ), // [1] EORI to CCR
+        .o_is_eori_sr       ( w_dec_is_eori_sr       ), // [1] EORI to SR
+        .o_is_cmpi          ( w_dec_is_cmpi          ), // [1] CMPI
+        .o_is_btst          ( w_dec_is_btst          ), // [1] BTST
+        .o_is_bchg          ( w_dec_is_bchg          ), // [1] BCHG
+        .o_is_bclr          ( w_dec_is_bclr          ), // [1] BCLR
+        .o_is_bset          ( w_dec_is_bset          ), // [1] BSET
+        .o_bit_dynamic      ( w_dec_bit_dynamic      ), // [1] Bit# source: Dn/ext word
+        .o_is_movep         ( w_dec_is_movep         ), // [1] MOVEP
         //----------------------------------------------//-------------------------------
         // MOVE / MOVEA (lines 1-3)                     // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_move          ( w_dec_is_move          ), // [O][1]  MOVE
-        .o_is_movea         ( w_dec_is_movea         ), // [O][1]  MOVEA
-        .o_move_size        ( w_dec_move_size        ), // [O][2]  MOVE size
+        .o_is_move          ( w_dec_is_move          ), // [1] MOVE
+        .o_is_movea         ( w_dec_is_movea         ), // [1] MOVEA
+        .o_move_size        ( w_dec_move_size        ), // [2] MOVE size
         //----------------------------------------------//-------------------------------
         // MOVEQ (line 7)                                // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_is_moveq         ( w_dec_is_moveq         ), // [O][1]  MOVEQ
-        .o_moveq_data       ( w_dec_moveq_data       ), // [O][8]  MOVEQ immediate data
+        .o_is_moveq         ( w_dec_is_moveq         ), // [1] MOVEQ
+        .o_moveq_data       ( w_dec_moveq_data       ), // [8] MOVEQ immediate data
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .o_illegal          ( w_dec_illegal          ));// [O][1]  Architecturally undefined
+        .o_illegal          ( w_dec_illegal          ));// [1] Architecturally undefined
+
+    mot_68000_ea_unit
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .D                  ( 32                     )) // Register / address width in bits
+    u_ea_unit                                           //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Decoded fields                               // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_ea_mode          ( w_dec_ea_mode          ), // [3] Single-EA mode field
+        .i_ea_reg           ( w_dec_ea_reg           ), // [3] Single-EA register field
+        .i_size             ( 2'b01                  ), // [2] TODO: per-instruction size
+                                                         //     pending the control unit;
+                                                         //     tied to word.
+        //----------------------------------------------//-------------------------------
+        // Register file / PC                           // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_reg_d            ( w_reg_d                ), // [32] D0-D7
+        .i_reg_a            ( w_reg_a                ), // [32] A0-A6
+        .i_a7               ( w_reg_a7               ), // [32] Banked A7
+        .i_pc               ( w_pc                   ), // [32] PC of first extension word
+        //----------------------------------------------//-------------------------------
+        // Extension words (tied off: no fetch seq. yet)// Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_ext1             ( 16'h0000               ), // [16] First extension word
+        .i_ext2             ( 16'h0000               ), // [16] Second extension word
+        //----------------------------------------------//-------------------------------
+        // Operand location                             // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_is_dn_direct     ( w_ea_is_dn_direct      ), // [1] Operand is Dn
+        .o_is_an_direct     ( w_ea_is_an_direct      ), // [1] Operand is An
+        .o_is_memory        ( w_ea_is_memory         ), // [1] Operand lives at o_ea
+        .o_is_immediate     ( w_ea_is_immediate      ), // [1] Operand is ext-word literal
+        //----------------------------------------------//-------------------------------
+        // Memory effective address                     // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_ea               ( w_ea_addr              ), // [32] Computed effective address
+        //----------------------------------------------//-------------------------------
+        // Autoincrement/decrement                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_predec           ( w_ea_predec            ), // [1] -(An)
+        .o_postinc          ( w_ea_postinc           ), // [1] (An)+
+        .o_adjust           ( w_ea_adjust            ), // [32] Signed byte count
+        //----------------------------------------------//-------------------------------
+        // Sequencing hints                             // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_num_ext_words    ( w_ea_num_ext_words     ), // [2] Extension words consumed
+        .o_illegal          ( w_ea_illegal           ));// [1] Not a valid EA
+
+    mot_68000_movem_unit
+    u_movem_unit                                         //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Inputs (tied off: no fetch seq. yet)         // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_mask             ( 16'h0000               ), // [16] Register-list mask ext word
+        .i_predec           ( w_ea_predec            ), // [1] EA mode is -(An)
+        .i_step             ( 4'h0                   ), // [4] TODO: sequencer-driven step
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_active           ( w_movem_active         ), // [1] Current mask bit is set
+        .o_is_a             ( w_movem_is_a           ), // [1] Selected register is An
+        .o_reg_num          ( w_movem_reg_num        ));// [3] Selected register number
+
+    mot_68000_move_unit
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .D                  ( 32                     )) // Register width in bits
+    u_move_unit                                         //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Inputs (tied off: no ALU-side source yet)    // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_data             ( 32'h0000_0000          ), // [32] Source value
+        .i_size             ( 2'b01                  ), // [2]  TODO: per-instruction size
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_n                ( w_move_n               ), // [1] N flag
+        .o_z                ( w_move_z               ), // [1] Z flag
+        .o_v                ( w_move_v               ), // [1] V flag (always 0)
+        .o_c                ( w_move_c               ), // [1] C flag (always 0)
+        .o_swap_result      ( w_move_swap_result     ));// [32] SWAP result
+
+    mot_68000_alu
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .D                  ( 32                     )) // Operand width in bits
+    u_alu                                               //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Inputs (tied off: no control unit yet)       // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_op               ( 4'h0                   ), // [4] TODO: control-unit op select
+        .i_size             ( 2'b01                  ), // [2] TODO: per-instruction size
+        .i_a                ( 32'h0000_0000          ), // [32] Destination operand
+        .i_b                ( 32'h0000_0000          ), // [32] Source / sole operand
+        .i_x_in             ( 1'b0                   ), // [1]  Extend flag in
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_result           ( w_alu_result           ), // [32] ALU result
+        .o_n                ( w_alu_n                ), // [1] N flag
+        .o_z                ( w_alu_z                ), // [1] Z flag
+        .o_v                ( w_alu_v                ), // [1] V flag
+        .o_c                ( w_alu_c                ), // [1] C flag
+        .o_x                ( w_alu_x                ));// [1] X flag
+
+    mot_68000_shift_unit
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .D                  ( 32                     )) // Operand width in bits
+    u_shift_unit                                         //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Inputs (tied off: no control unit yet)       // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_op               ( 2'b00                  ), // [2] TODO: control-unit op select
+        .i_dir              ( 1'b1                   ), // [1] TODO: control-unit direction
+        .i_size             ( 2'b01                  ), // [2] TODO: per-instruction size
+        .i_data             ( 32'h0000_0000          ), // [32] Source value
+        .i_count            ( 6'h00                  ), // [6] Shift/rotate count
+        .i_x_in             ( 1'b0                   ), // [1] Extend flag in
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_result           ( w_shift_result         ), // [32] Result
+        .o_n                ( w_shift_n              ), // [1] N flag
+        .o_z                ( w_shift_z              ), // [1] Z flag
+        .o_v                ( w_shift_v              ), // [1] V flag
+        .o_c                ( w_shift_c              ), // [1] C flag
+        .o_x                ( w_shift_x              ));// [1] X flag
+
+    mot_68000_bit_unit
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .D                  ( 32                     )) // Operand width in bits
+    u_bit_unit                                          //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Inputs (tied off: no control unit yet)       // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_op               ( 3'b000                 ), // [3] TODO: control-unit op select
+        .i_data             ( 32'h0000_0000          ), // [32] Destination operand
+        .i_bitnum           ( 5'h00                  ), // [5] TODO: bit number source
+        .i_is_long          ( 1'b0                   ), // [1] TODO: Dn-dest vs. byte-mem
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_result           ( w_bit_result           ), // [32] Result
+        .o_n                ( w_bit_n                ), // [1] N flag (TAS only)
+        .o_z                ( w_bit_z                ), // [1] Z flag
+        .o_v                ( w_bit_v                ), // [1] V flag (always 0)
+        .o_c                ( w_bit_c                ));// [1] C flag (always 0)
+
+    mot_68000_condition_unit
+    u_condition_unit                                    //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Inputs                                       // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_cond             ( w_dec_cond             ), // [4] Condition-code field
+        .i_n                ( w_sr_n                 ), // [1] Negative flag
+        .i_z                ( w_sr_z                 ), // [1] Zero flag
+        .i_v                ( w_sr_v                 ), // [1] Overflow flag
+        .i_c                ( w_sr_c                 ), // [1] Carry flag
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_true             ( w_cond_true            ));// [1] Selected condition's truth
+
+    mot_68000_branch_unit
+    #(  //----------------------------------------------//-------------------------------
+        // Parameters                                   // Descriptions
+        //----------------------------------------------//-------------------------------
+        .D                  ( 32                     )) // Address width in bits
+    u_branch_unit                                       //-------------------------------
+    (   //----------------------------------------------//-------------------------------
+        // Inputs                                       // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_base_pc          ( w_pc                   ), // [32] Address after the opcode
+        .i_disp8            ( w_dec_disp8            ), // [8]  Bcc/BRA/BSR displacement
+        .i_ext_disp16       ( 16'h0000               ), // [16] TODO: fetch sequencer
+        .i_is_dbcc          ( w_dec_is_dbcc          ), // [1]  DBcc selects word-only form
+        //----------------------------------------------//-------------------------------
+        // Outputs                                      // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .o_target           ( w_branch_target        ), // [32] Computed branch target
+        .o_uses_ext_word    ( w_branch_uses_ext_word ));// [1]  Word displacement used
 
 endmodule : mot_68000
 `default_nettype wire

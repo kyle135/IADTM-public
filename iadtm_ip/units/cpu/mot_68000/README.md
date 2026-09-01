@@ -30,15 +30,29 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Current State
 
-The 68000 path has cleared Gate 1 and Gate 2: the top-level external
-interface is a lint-clean skeleton, the architectural state exists as
-real, reset-correct storage sub-modules, and the fetch/decode front end
-now decodes every opcode line — the full CISC opcode map is either
-resolved to a named instruction or flagged illegal, confirmed by an
-exhaustive 65,536-opcode sweep with zero unclassified encodings and zero
-overlaps. Extension-word decode (displacements, immediate data, and the
-MOVEM register-list mask) is deferred to Gate 3 and Gates 4-7 as their
-addressing modes and instruction families need it.
+The 68000 path has cleared Gate 1 and Gate 2, and Gates 3-7 are in
+progress: the top-level external interface is a lint-clean skeleton, the
+architectural state exists as real, reset-correct storage sub-modules,
+and the fetch/decode front end decodes every opcode line — the full
+CISC opcode map is either resolved to a named instruction or flagged
+illegal, confirmed by an exhaustive 65,536-opcode sweep with zero
+unclassified encodings and zero overlaps. The effective-address unit now
+computes the memory address or register-direct/immediate classification
+for all 14 addressing modes from already-fetched extension words, the
+MOVEM register-list mask decoder resolves the datasheet's mode-dependent
+bit-to-register ordering, the MOVE/SWAP unit computes MOVE/MOVEA/MOVEQ
+CCR flags and the swap transform, a size-qualified integer ALU
+implements ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST with
+full N/Z/V/C/X, a size-qualified shift/rotate unit implements
+ASL/ASR/LSL/LSR/ROL/ROR/ROXL/ROXR with the same full flag set, a bit
+unit implements BTST/BCHG/BCLR/BSET/TAS, a condition-code unit evaluates
+all 16 conditions (already wired live to the status register, not tied
+off), and a branch-target unit computes Bcc/BRA/BSR/DBcc targets from
+the live PC (also not tied off); the fetch sequencer that supplies real
+extension words and applies the pre-decrement/post-increment adjustment
+lands with Gate 9. No
+instruction actually executes yet — that needs the control
+unit driving these leaf units and the register file's write ports.
 
 ### Implemented and build-proven
 
@@ -93,16 +107,116 @@ addressing modes and instruction families need it.
   Extension-word decode (displacements, immediate data, the MOVEM
   register-list mask) is added as Gate 3's addressing modes and Gates
   4-7's instruction families need it.
+- `hdl/mot_68000_ea_unit.sv` — combinational effective-address generator
+  for all 14 addressing modes. Classifies the decoded EA mode/register as
+  register-direct (Dn/An), memory-referencing, or immediate; computes the
+  memory effective address from the register file/PC and up to two
+  extension words (brief index format only -- the 68020-only full-format
+  extension word and scaled index are flagged illegal, as are the three
+  reserved mode-111 sub-registers); and reports the pre-decrement/
+  post-increment byte-count adjustment and the extension-word count the
+  fetch sequencer must supply, without performing the bus cycles or
+  applying the register adjustment itself (Gate 9's job). Instantiated
+  from `hdl/mot_68000.sv` with its extension-word inputs tied off and its
+  per-instruction size tied to word, both pending the control unit and
+  fetch sequencer. Verified against 17 hand-computed directed cases (one
+  per addressing mode plus the illegal/reserved encodings) with an Icarus
+  Verilog testbench, which caught and fixed a bug where the indexed
+  modes' index register ignored the brief extension word's word/long bit
+  and always used the full 32-bit register value instead of sign-
+  extending the low word.
+- `hdl/mot_68000_movem_unit.sv` — combinational MOVEM register-list mask
+  decoder. Given a 16-bit mask extension word and a step index (0-15,
+  driven one per cycle by a future sequencer), reports whether that mask
+  bit is set and which architectural register it names. Implements the
+  datasheet's mode-dependent bit-to-register mapping: bit 0-7/8-15 name
+  D0-D7/A0-A7 for every mode except predecrement, where the mapping and
+  transfer order both reverse (bit 0-7 name A7-A0, bit 8-15 name D7-D0).
+  Instantiated from `hdl/mot_68000.sv` with the mask and step tied off
+  pending the fetch sequencer, `i_predec` wired from the EA unit's
+  `o_predec`. Verified against the full D0-A7 mask in both orderings plus
+  a sparse-mask case with an Icarus Verilog testbench.
+- `hdl/mot_68000_move_unit.sv` — combinational MOVE/MOVEA/MOVEQ CCR
+  computation and the SWAP transform. Produces size-qualified N/Z from a
+  source value with V/C always cleared (X unaffected -- the control unit
+  simply does not apply the CCR write for MOVEA, which touches no
+  flags), and the 16-bit-half-swapped SWAP result. Instantiated from
+  `hdl/mot_68000.sv` with tied-off inputs pending the ALU-side source
+  mux. Verified against byte/word/long sign/zero edge cases and the SWAP
+  transform with an Icarus Verilog testbench.
+- `hdl/mot_68000_alu.sv` — size-qualified (byte/word/long) integer ALU
+  for Gate 5: ADD, SUB, CMP, ADDX, SUBX, AND, OR, EOR, NOT, NEG, NEGX,
+  CLR, and TST, with full N/Z/V/C/X computation. Widens size-masked
+  operands by one bit so the carry/borrow-out and size-masked result are
+  read from the size-correct bit position (not a fixed 32-bit position),
+  which avoids a subtraction borrow sign-extending into the unused upper
+  bits. ADDX/SUBX/NEGX report their own zero result rather than the
+  datasheet's "cleared if nonzero, unchanged if zero" Z rule, which the
+  caller must apply by ANDing with the previously latched Z. Instantiated
+  from `hdl/mot_68000.sv` with tied-off inputs pending the control unit's
+  operand mux. Verified against 21 hand-computed directed cases spanning
+  every operation, all three sizes, and the byte/word/long overflow and
+  carry/borrow boundary conditions with an Icarus Verilog testbench.
+- `hdl/mot_68000_shift_unit.sv` — size-qualified (byte/word/long)
+  shift/rotate datapath for Gate 6: ASL/ASR, LSL/LSR, ROL/ROR, and
+  ROXL/ROXR for any register-form count (0-63) or the memory form's fixed
+  count of 1. Built from Verilog's native variable-amount shift operators
+  rather than a bit-serial loop -- ASL overflow is detected by re-shifting
+  the signed operand and comparing against an all-sign-bit value rather
+  than inspecting every intermediate step, and ROXL/ROXR are modeled as a
+  circular rotate of `{X, data}` one bit wider than the operand, which
+  naturally reproduces the datasheet's zero-count behavior (X unaffected,
+  C=X, data unchanged) without a special case. Instantiated from
+  `hdl/mot_68000.sv` with tied-off inputs pending the control unit's
+  operand/count mux. Verified against 17 hand-computed directed cases
+  covering all eight operations, overflow, zero-count, and count-at/past-
+  operand-width edge cases with an Icarus Verilog testbench, which caught
+  and fixed a bug where ASR's result was sign-extended into the unused
+  upper bits instead of zero-extended like every other operation's
+  result.
+- `hdl/mot_68000_bit_unit.sv` — combinational bit-manipulation datapath
+  for BTST/BCHG/BCLR/BSET and the read-modify-write TAS. Bit number is
+  taken modulo 32 against a data-register-direct destination or modulo 8
+  against a byte memory destination, per the datasheet; Z is set from the
+  tested bit's original value for BTST/BCHG/BCLR/BSET, while TAS instead
+  evaluates N/Z from the whole original byte before unconditionally
+  setting bit 7. Instantiated from `hdl/mot_68000.sv` with tied-off
+  inputs pending the control unit's bit-number/destination-kind mux.
+  Verified against 8 hand-computed directed cases (including the
+  modulo-8 reduction and both TAS branches) with an Icarus Verilog
+  testbench.
+- `hdl/mot_68000_condition_unit.sv` — combinational evaluator for all 16
+  condition codes (T, F, HI, LS, CC, CS, NE, EQ, VC, VS, PL, MI, GE, LT,
+  GT, LE) shared by Bcc, DBcc, and Scc, closing out the shared
+  condition-code-evaluation piece of Gate 7 ahead of the branch/jump
+  control flow itself. Instantiated from `hdl/mot_68000.sv` wired
+  directly to the decoder's `o_cond` and the live status register's
+  N/Z/V/C outputs (a real connection, not tied off -- the CCR bits just
+  stay at their reset value until a real instruction writes them).
+  Verified against all 16 conditions across five representative flag
+  combinations (36 cases) with an Icarus Verilog testbench.
+- `hdl/mot_68000_branch_unit.sv` — combinational branch-target generator
+  for Bcc/BRA/BSR (byte displacement from the operation word's low byte,
+  or a 16-bit extension-word displacement when that byte is exactly 0 --
+  the 68020-only 32-bit form, selected there by 0xFF, is not implemented)
+  and DBcc (always a 16-bit extension-word displacement, no byte form).
+  Instantiated from `hdl/mot_68000.sv` with `i_base_pc` wired to the live
+  PC (a real connection, not tied off) and the extension-word input tied
+  off pending the fetch sequencer. Verified against forward/backward byte
+  displacements, both signs of the word-form displacement, and DBcc's
+  always-word behavior (5 cases) with an Icarus Verilog testbench.
 
 ### Still missing
 
-- The control microsequencer, the ALU, effective-address datapath, and bus
-  sequencing that will drive the Gate 1 registers' write ports and the
-  Gate 2 instruction register's load port (all currently tied off).
-- Extension-word decode (displacements, immediate data, the MOVEM
-  register-list mask), all 14 addressing modes, and the actual execution
-  behind every decoded instruction, plus the supervisor/user privilege
-  model.
+- The control microsequencer and bus sequencing that will drive the
+  Gate 1 registers' write ports, the Gate 2 instruction register's load
+  port, the Gate 3/4 EA and MOVEM units' extension-word/step inputs, the
+  Gate 4/5/6 MOVE, ALU, shift, and bit units' operand muxes, and the
+  Gate 7 branch unit's extension-word input (all currently tied off).
+- Extension-word decode for the instructions that still need it beyond EA
+  calculation and MOVEM ordering (dynamic bit-op bit numbers, etc.), and
+  the actual execution behind every decoded instruction, plus the
+  supervisor/user privilege model.
 - The exception model (reset, bus/address error, traps, interrupts) and the
   256-entry vector table, plus full asynchronous- and M6800-bus fidelity.
 - Verification harness, regression suite, and synthesis results.
@@ -117,8 +231,8 @@ order they should be tackled.
 | External interface | Top-level skeleton with the full 68000 pin set; outputs tied to post-reset idle. | Keep the port contract stable while sub-modules replace the tie-offs. | Interface unchanged through Gate 9; every tie-off replaced by a driven signal. |
 | Architectural state | Register file (D0-D7, A0-A6 + banked USP/SSP), 32-bit PC, and SR/CCR implemented as reset-correct sub-modules; write ports tied off. | Wire real write strobes in from the control unit as later gates land; load SSP/PC from the vector table on reset once fetch/bus exist. | Registers reset per the datasheet (SSP and PC loaded from the vector table; S=1, T=0, I=7); user/supervisor A7 banking works. |
 | Fetch/decode | Instruction register plus a decoder resolving the entire opcode map (every line decoded to a named instruction or flagged illegal, confirmed by an exhaustive 65,536-opcode sweep). Gate 2 complete. | Add extension-word decode (displacements, immediate data, MOVEM register-list mask) once addressing modes (Gate 3) and instruction families (Gates 4-7) need it. | Decoder resolves operation, size, and addressing fields for the full opcode map; spot-checked against the programmer's reference. |
-| Addressing modes | None. | The 14 effective-address modes and the EA-calculation datapath. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
-| ISA coverage | None. | Data movement, integer arithmetic (incl. MULU/MULS, DIVU/DIVS), logic/shift/bit, and program control. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
+| Addressing modes | `mot_68000_ea_unit.sv` computes the effective address (or register-direct/immediate classification) for all 14 modes from already-fetched extension words; the fetch sequencer that supplies those words and applies the pre-dec/post-inc adjustment is not yet built. | Wire real extension words and register-write strobes in from the control unit/fetch sequencer once they exist. | Directed tests cover each mode's effective address, size behaviour, and extension-word handling. |
+| ISA coverage | `mot_68000_movem_unit.sv`/`mot_68000_move_unit.sv` (Gate 4), `mot_68000_alu.sv` (Gate 5), `mot_68000_shift_unit.sv`/`mot_68000_bit_unit.sv` (Gate 6), and `mot_68000_condition_unit.sv` (Gate 7) implement leaf datapaths for MOVEM ordering, MOVE/SWAP flags, ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST, ASx/LSx/ROx/ROXx, BTST/BCHG/BCLR/BSET/TAS, and all 16 condition codes; no instruction actually executes yet -- that needs the control unit. | MULU/MULS/DIVU/DIVS and program control (Bcc/BRA/BSR/JMP/JSR/RTS/RTR/DBcc) still need a datapath/sequencer. | Per-gate directed tests pass; a 68000 functional test program runs clean. |
 | Exceptions / interrupts | None. | The 256-entry vector table, reset/bus-error/address-error/trap handling, and 7-level auto/vectored interrupts. | Exception-entry stack frames match the datasheet; autovector and vectored IACK cycles both work. |
 | Bus fidelity | None. | Asynchronous bus handshake, function codes, bus arbitration, and the M6800 synchronous bus. | `/DTACK`-terminated cycles, `/VPA` autovector / M6800 `E`-synchronised cycles, and `/BR`/`/BG`/`/BGACK` hand-off all match datasheet timing. |
 | Verification | None. | Directed regression harness patterned on `mos_6502/sw/` plus a 68000 functional-test flow. | Regression suite green in a CI-style `make` target; functional test reaches its pass point. |
@@ -158,6 +272,60 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 - Gate 18: real-software regression (booting real 68000 ROMs/binaries) and
   FPGA timing closure / board bring-up at historical or better clock rates.
 
+### In-Progress Gates
+
+- Gate 3: effective-address unit. `hdl/mot_68000_ea_unit.sv` computes the
+  effective address / operand classification for all 14 addressing modes
+  from already-fetched extension words, verified against 17 hand-computed
+  directed cases with an Icarus Verilog testbench (not yet checked in --
+  no `hvl/` baseline lands until Gate 10). Still needed: a checked-in
+  regression harness and the fetch-sequencer wiring that will supply real
+  extension words and apply the pre-decrement/post-increment adjustment
+  (Gate 9).
+- Gate 4: data-movement instructions. `hdl/mot_68000_movem_unit.sv`
+  decodes the MOVEM register-list mask's datasheet-defined,
+  mode-dependent bit-to-register ordering (including the predecrement
+  reversal); `hdl/mot_68000_move_unit.sv` computes MOVE/MOVEA/MOVEQ CCR
+  flags and the SWAP transform. Both verified with Icarus Verilog
+  testbenches (not yet checked in). Still needed:
+  MOVE/MOVEA/MOVEQ/MOVEP/LEA/PEA/EXG/LINK/UNLK execution and the control
+  unit/sequencer to drive the EA, MOVEM, and MOVE units and the register
+  file's write ports.
+- Gate 5: integer arithmetic. `hdl/mot_68000_alu.sv` implements
+  ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST with full
+  size-qualified N/Z/V/C/X, verified against 21 hand-computed directed
+  cases with an Icarus Verilog testbench (not yet checked in). Still
+  needed: MULU/MULS/DIVU/DIVS (which need a multi-cycle sequencer, not a
+  single-cycle combinational datapath), the control unit to drive the
+  ALU's operand mux and apply flags per instruction, and directed tests
+  for the ADDX/SUBX/NEGX conditional-Z rule once a caller exists to
+  exercise it.
+- Gate 6: logic, shift/rotate, and bit instructions. `hdl/mot_68000_shift_unit.sv`
+  implements ASL/ASR/LSL/LSR/ROL/ROR/ROXL/ROXR with full size-qualified
+  N/Z/V/C/X, verified against 17 hand-computed directed cases (including
+  the ASL overflow, zero-count, and count-at/past-operand-width edge
+  cases) with an Icarus Verilog testbench (not yet checked in). AND/OR/EOR/
+  NOT already exist in `mot_68000_alu.sv` from Gate 5.
+  `hdl/mot_68000_bit_unit.sv` implements BTST/BCHG/BCLR/BSET (with the
+  datasheet's modulo-32-vs-modulo-8 bit-number reduction) and TAS,
+  verified against 8 hand-computed directed cases. Every leaf datapath
+  this gate needs now exists; Scc uses the Gate 7 condition unit below.
+  Still needed: the control unit to drive the shift and bit units'
+  operand/count/bit-number muxes and actually sequence Scc's read-
+  test-write.
+- Gate 7: program control. `hdl/mot_68000_condition_unit.sv` evaluates
+  all 16 condition codes, wired directly to the decoder's `o_cond` and
+  the live status register outputs (a real connection, not tied off).
+  Verified against all 16 conditions across five flag combinations (36
+  cases) with an Icarus Verilog testbench. `hdl/mot_68000_branch_unit.sv`
+  computes Bcc/BRA/BSR/DBcc branch targets (byte or word-extension
+  displacement) from the live PC, verified against 5 hand-computed
+  directed cases. Still needed: JMP/JSR/RTS/RTR (JMP/JSR reuse the
+  Gate 3 EA unit directly; RTS/RTR need the stack pop, which needs the
+  bus) and the control unit to sequence every Gate 7 instruction (DBcc
+  additionally needs the ALU's decrement and the condition unit's NE
+  evaluation of its own loop-continuation test).
+
 ### Completed Gates
 
 - Gate 0: external interface and top-level skeleton (`hdl/mot_68000.sv`,
@@ -178,17 +346,8 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
   decodes to exactly one recognized instruction or is flagged illegal,
   zero unclassified, zero overlaps. **Complete.**
 
-### In-Progress Gates
-
-None — Gate 3 has not yet started.
-
 ### Roadmap Ladder
 
-- Gate 3: effective-address unit.
-- Gate 4: data-movement instructions.
-- Gate 5: integer arithmetic.
-- Gate 6: logic, shift/rotate, and bit instructions.
-- Gate 7: program control.
 - Gate 8: exception and interrupt model.
 - Gate 9: bus fidelity.
 - Gate 10: verification baseline.
@@ -244,32 +403,81 @@ all 14 modes — data/address register direct; address register indirect with
 postincrement, predecrement, and 16-bit displacement; indexed with 8-bit
 displacement; absolute short/long; PC-relative with displacement and index; and
 immediate. Success criteria: directed tests cover each mode's effective address,
-size behaviour, and extension-word decoding.
+size behaviour, and extension-word decoding. **In progress:**
+`hdl/mot_68000_ea_unit.sv` computes the effective address (or register-
+direct/immediate classification), the pre-decrement/post-increment byte-
+count adjustment, and the extension-word count for all 14 modes, taking
+already-fetched extension words as input; it does not perform bus cycles or
+apply the register adjustment itself. Verified against 17 hand-computed
+directed cases with an Icarus Verilog testbench (not yet checked in -- no
+`hvl/` baseline lands until Gate 10).
 
 Define Gate 4 as the data-movement gate: MOVE/MOVEA/MOVEQ, the MOVEM
 multiple-register transfer, MOVEP, LEA/PEA, EXG/SWAP, and LINK/UNLK. These
 exercise the EA unit from Gate 3 across sources and destinations and establish
 the stack discipline used by later gates. Success criteria: directed
 per-instruction tests pass, including MOVEM register-list ordering.
+**In progress:** `hdl/mot_68000_movem_unit.sv` decodes the MOVEM
+register-list mask's datasheet-defined ordering (including the
+predecrement bit-to-register and transfer-order reversal), verified
+against the full D0-A7 mask in both orderings plus a sparse-mask case
+with an Icarus Verilog testbench (not yet checked in). No instruction in
+this gate executes yet -- that needs the control unit/sequencer.
 
 Define Gate 5 as the integer-arithmetic gate: ADD/ADDA/ADDI/ADDQ and the SUB
 family, the extended ADDX/SUBX, the CMP/CMPA/CMPI/CMPM comparisons, MULU/MULS
 and DIVU/DIVS (with overflow and divide-by-zero trap hooks), and
 NEG/NEGX/EXT/CLR/TST. Success criteria: directed tests verify results and
 CCR (X/N/Z/V/C) across byte/word/long sizes, including DIV overflow.
+**In progress:** `hdl/mot_68000_alu.sv` implements
+ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST with full
+size-qualified N/Z/V/C/X (AND/OR/EOR/EXT are logic/data-movement adjacent
+operations this ALU also covers or will be driven through by later
+gates), verified against 21 hand-computed directed cases with an Icarus
+Verilog testbench (not yet checked in -- no `hvl/` baseline lands until
+Gate 10). MULU/MULS/DIVU/DIVS are multi-cycle and remain unimplemented;
+CMPA/ADDA/SUBA (address-register-wide comparisons/arithmetic that never
+affect CCR) and EXT are unimplemented pending the control unit.
 
 Define Gate 6 as the logic/shift/bit gate: AND/OR/EOR/NOT (and the CCR/SR
 immediate forms), the full shift/rotate set (ASL/ASR, LSL/LSR, ROL/ROR,
 ROXL/ROXR) in register and memory forms, the bit instructions
 (BTST/BSET/BCLR/BCHG), the Scc conditional set, and the read-modify-write TAS.
 Success criteria: directed per-instruction tests pass, including shift-count
-and carry/extend behaviour.
+and carry/extend behaviour. **In progress:** `hdl/mot_68000_shift_unit.sv`
+implements the full shift/rotate set (AND/OR/EOR/NOT already exist in
+`mot_68000_alu.sv` from Gate 5), built on Verilog's native variable-amount
+shift operators rather than a bit-serial loop, with ASL overflow detected
+via a single re-shift-and-compare rather than per-step inspection and
+ROXL/ROXR modeled as a circular rotate one bit wider than the operand
+(naturally reproducing the zero-count X/C/data behaviour). Verified
+against 17 hand-computed directed cases with an Icarus Verilog testbench
+(not yet checked in). `hdl/mot_68000_bit_unit.sv` implements
+BTST/BCHG/BCLR/BSET (with the modulo-32-vs-modulo-8 bit-number
+reduction) and TAS, verified against 8 hand-computed directed cases with
+an Icarus Verilog testbench (not yet checked in). Every leaf datapath
+this gate needs now exists (Scc reuses Gate 7's condition unit); still
+needed is the control unit to sequence the instructions themselves.
 
 Define Gate 7 as the program-control gate: conditional and unconditional
 branches (Bcc/BRA/BSR with byte and word displacements), JMP/JSR, RTS/RTR, the
 DBcc loop primitive, and the shared condition-code evaluator for all 16
 conditions. Success criteria: directed tests cover taken/not-taken paths,
-branch ranges, subroutine call/return, and DBcc termination.
+branch ranges, subroutine call/return, and DBcc termination. **In
+progress:** `hdl/mot_68000_condition_unit.sv` implements the shared
+16-condition evaluator, wired directly to the decoder's `o_cond` and the
+live status register outputs (a real, non-tied-off connection -- the
+CCR bits simply stay at their reset value until a real instruction
+writes them). Verified against all 16 conditions across five
+representative flag combinations (36 cases) with an Icarus Verilog
+testbench (not yet checked in). `hdl/mot_68000_branch_unit.sv` computes
+the Bcc/BRA/BSR/DBcc target address from the live PC and either the
+operation word's low byte or a 16-bit extension-word displacement (DBcc
+always uses the word form), verified against 5 hand-computed directed
+cases with an Icarus Verilog testbench (not yet checked in). JMP/JSR
+(which reuse the Gate 3 EA unit directly), RTS/RTR (which need the stack
+pop and therefore the bus), and the control unit to sequence every Gate 7
+instruction remain unimplemented.
 
 Define Gate 8 as the exception/interrupt gate: the 256-entry exception vector
 table at address 0, reset, bus error and address error (with their extended
@@ -384,3 +592,11 @@ Gate 10.
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line B (CMP/CMPA/EOR/CMPM): unlike OR/SUB/ADD/AND, EOR has no ea->Dn form, so a Dn-direct write-back destination is never redundant for it -- only the An-direct destination is structurally unavailable, and CMPM claims exactly that one at every size, leaving no illegal gap. Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep (CMP=1536, CMPA=1024, EOR=1344, CMPM=192, illegal=0). Gate 2 remains in progress for lines 4, E. |
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line E (ASx/LSx/ROXx/ROx): the size=11 encoding is entirely reused for a separate single-bit memory-shift form rather than being a fourth register-shift size, mirroring line 5's Scc/DBcc reuse; the 68020-only bit-field instructions occupy the remaining bit within that form and are flagged illegal. Verified against hand-computed opcodes plus an exhaustive 4096-opcode sweep (896 each of AS/LS/ROX/RO, illegal=512, zero unclassified). Line 4 (Miscellaneous) is now the only opcode line left to decode before Gate 2 closes. |
 | 2026-08-31 | — | Gate 2 | Extended the decoder to fully resolve line 4 (Miscellaneous), the last opcode line: NEGX/CLR/NEG/NOT/TST with their reserved-size-11 MOVE-from/to-SR/CCR and TAS companions (plus the explicit ILLEGAL opcode $4AFC carved out of TAS's one unreachable EA); NBCD/SWAP/PEA/BKPT/EXT/EXTB/MOVEM sharing the reg9=4/6 opmode space through the same EA-based carve-out pattern as line C's ABCD/EXG; CHK.W and LEA sharing the opcode[8]=1 opmode=110/111 space across every reg9 value, with EXTB carved out of what would otherwise be "LEA A4,A4"; and the reg9=7 TRAP/LINK/UNLK/MOVE-USP/RESET/NOP/STOP/RTE/RTS/TRAPV/RTR/JSR/JMP cluster, decoded from the low byte. The 68020+-only CHK.L, MOVE-from-CCR, BKPT, RTD, MOVEC encodings, an entirely unclaimed low-byte range ($00-$3F) within the reg9=7 cluster, and a few other genuinely unclaimed slots are flagged illegal. Verified against 40+ hand-computed opcodes with an Icarus Verilog testbench, and by an exhaustive sweep of all 65,536 possible opcodes across the whole decoder: every one decodes to exactly one recognized instruction or is flagged illegal, with zero unclassified encodings and zero overlaps. **Gate 2 (fetch/decode) is now complete.** |
+| 2026-09-01 | — | Gate 3 | Added `hdl/mot_68000_ea_unit.sv`, a combinational effective-address generator covering all 14 addressing modes: register-direct/immediate classification, memory effective-address computation (indirect, pre-dec/post-inc, displacement, brief-format indexed, absolute short/long, PC-relative displacement/indexed, immediate), the pre-decrement/post-increment byte-count adjustment, and the extension-word count each mode consumes. The 68020-only full-format extension word and scaled index are flagged illegal, as are the three reserved mode-111 sub-registers. Instantiated from `hdl/mot_68000.sv` with its extension-word inputs tied off and per-instruction size tied to word, both pending the control unit and fetch sequencer. Verilator `--lint-only -Wall` clean on both the module and the full top-level. Verified against 17 hand-computed directed cases with an Icarus Verilog testbench (not yet checked in), which caught and fixed a bug where the indexed modes' index register ignored the brief extension word's word/long bit and always used the full 32-bit register value instead of sign-extending the low word. Gate 3 remains in progress until a checked-in regression harness lands with Gate 10.
+| 2026-09-01 | — | Gate 4 | Added `hdl/mot_68000_movem_unit.sv`, a combinational MOVEM register-list mask decoder: given the 16-bit mask extension word and a sequencer-driven step index (0-15), reports whether that mask bit is set and which architectural register it names, implementing the datasheet's mode-dependent bit-to-register mapping (D0-D7/A0-A7 in ascending order for every mode except predecrement, where both the mapping and transfer order reverse to A7-A0/D7-D0). Instantiated from `hdl/mot_68000.sv` with the mask and step tied off pending the fetch sequencer and `i_predec` wired from the EA unit's `o_predec`. Verilator `--lint-only -Wall` clean. Verified against the full D0-A7 mask in both orderings plus a sparse-mask case with an Icarus Verilog testbench (not yet checked in). Gate 4 (data movement) is now in progress; MOVE/MOVEA/MOVEQ/MOVEP/LEA/PEA/EXG/SWAP/LINK/UNLK execution still needs the control unit/sequencer.
+| 2026-09-01 | — | Gate 4 | Added `hdl/mot_68000_move_unit.sv`, a combinational MOVE/MOVEA/MOVEQ CCR generator and SWAP transform: size-qualified N/Z with V/C always cleared (X unaffected). Instantiated from `hdl/mot_68000.sv` with tied-off inputs pending the ALU-side source mux. Verilator `--lint-only -Wall` clean. Verified against byte/word/long sign/zero boundary cases and the SWAP halves-exchange with an Icarus Verilog testbench (not yet checked in).
+| 2026-09-01 | — | Gate 5 | Added `hdl/mot_68000_alu.sv`, a size-qualified (byte/word/long) integer ALU: ADD, SUB, CMP, ADDX, SUBX, AND, OR, EOR, NOT, NEG, NEGX, CLR, and TST with full N/Z/V/C/X computation. Widens size-masked operands by one bit and extracts the carry/borrow-out and result at the size-correct bit position (not a fixed 32-bit position) so a subtraction's borrow does not sign-extend into the unused upper bits -- an early version of this module got that wrong and was caught by the directed testbench. ADDX/SUBX/NEGX report their own zero result rather than the datasheet's "cleared if nonzero, unchanged if zero" rule, which callers must apply by ANDing with the previously latched Z. Instantiated from `hdl/mot_68000.sv` with tied-off inputs pending the control unit's operand mux. Verilator `--lint-only -Wall` clean on the module and the full top-level. Verified against 21 hand-computed directed cases spanning every operation, all three sizes, and byte/word/long overflow and carry/borrow boundary conditions with an Icarus Verilog testbench (not yet checked in). Gate 5 (integer arithmetic) is now in progress; MULU/MULS/DIVU/DIVS remain unimplemented (multi-cycle, need the control unit/sequencer), as does the control unit itself.
+| 2026-09-01 | — | Gate 6 | Added `hdl/mot_68000_shift_unit.sv`, a size-qualified (byte/word/long) shift/rotate datapath: ASL/ASR, LSL/LSR, ROL/ROR, and ROXL/ROXR for any register-form count (0-63) or the memory form's fixed count of 1, with full N/Z/V/C/X. Built from Verilog's native variable-amount shift operators rather than a bit-serial loop: ASL overflow is detected by re-shifting the signed operand right by a computed amount and comparing against an all-sign-bit value (true iff any bit shifted through the sign position differed from the original sign) rather than inspecting every intermediate shift step, and ROXL/ROXR are modeled as a circular rotate of `{X, data}` one bit wider than the operand, which reproduces the datasheet's zero-count behaviour (X unaffected, C=X, data unchanged) without a special case. Instantiated from `hdl/mot_68000.sv` with tied-off inputs pending the control unit's operand/count mux. Verilator `--lint-only -Wall` clean on the module and the full top-level. Verified against 17 hand-computed directed cases covering all eight operations plus overflow, zero-count, and count-at/past-operand-width edge cases with an Icarus Verilog testbench (not yet checked in), which caught and fixed a bug where ASR's result was sign-extended into the unused upper bits instead of zero-extended like every other operation. Gate 6 (logic/shift/bit) is now in progress; AND/OR/EOR/NOT already existed from Gate 5's ALU. BTST/BSET/BCLR/BCHG, Scc, and TAS remain unimplemented.
+| 2026-09-01 | — | Gate 6 | Added `hdl/mot_68000_bit_unit.sv`, a combinational bit-manipulation datapath for BTST/BCHG/BCLR/BSET and TAS: bit number is reduced modulo 32 against a data-register-direct destination or modulo 8 against a byte memory destination per the datasheet, Z is set from the tested bit's original value for the four bit-test/modify ops, and TAS evaluates N/Z from the whole original byte before unconditionally setting bit 7. Instantiated from `hdl/mot_68000.sv` with tied-off inputs pending the control unit's bit-number/destination-kind mux. Verilator `--lint-only -Wall` clean on the module and the full top-level. Verified against 8 hand-computed directed cases (including the modulo-8 reduction and both TAS branches) with an Icarus Verilog testbench (not yet checked in). Every leaf datapath Gate 6 needs now exists (Scc reuses the condition unit added alongside this); only the control unit to sequence the instructions remains.
+| 2026-09-01 | — | Gate 7 | Added `hdl/mot_68000_condition_unit.sv`, a combinational evaluator for all 16 condition codes (T, F, HI, LS, CC, CS, NE, EQ, VC, VS, PL, MI, GE, LT, GT, LE) shared by Bcc, DBcc, and Scc. Instantiated from `hdl/mot_68000.sv` wired directly to the decoder's `o_cond` and the live status register's N/Z/V/C outputs -- a real connection rather than a tie-off, since the condition logic is genuinely correct today even though the CCR bits it reads stay at their reset value until a real instruction writes them. Verilator `--lint-only -Wall` clean on the module and the full top-level. Verified against all 16 conditions across five representative flag combinations (36 cases) with an Icarus Verilog testbench (not yet checked in). Gate 7 (program control) is now in progress; Bcc/BRA/BSR/JMP/JSR/RTS/RTR/DBcc branch-target computation and the control unit to sequence them remain unimplemented.
+| 2026-09-01 | — | Gate 7 | Added `hdl/mot_68000_branch_unit.sv`, a combinational branch-target generator for Bcc/BRA/BSR (the operation word's low-byte displacement, or a 16-bit extension-word displacement when that byte is exactly 0 -- the 68020-only 32-bit form, selected there by 0xFF, is not implemented) and DBcc (always a 16-bit extension-word displacement). Instantiated from `hdl/mot_68000.sv` with `i_base_pc` wired to the live PC (a real connection, not tied off) and the extension-word input tied off pending the fetch sequencer. Verilator `--lint-only -Wall` clean on the module and the full top-level. Verified against forward/backward byte displacements, both signs of the word-form displacement, and DBcc's always-word behavior (5 cases) with an Icarus Verilog testbench (not yet checked in). JMP/JSR (which reuse the Gate 3 EA unit), RTS/RTR (which need the bus), and the control unit to sequence every Gate 7 instruction remain unimplemented.
