@@ -16,6 +16,7 @@ Memory-Mapped master interface:
 
 ## Verification
 
-Run `make verilator_lint` to lint the complete upstream RTL hierarchy. This
-initial import intentionally does not alter the upstream core or add a bus
-model; a directed Avalon memory smoke test is the next integration step.
+Run `make verilator_lint` to lint the complete upstream RTL hierarchy. Run
+`make verilator_avalon_smoke` to verify that reset causes a four-word Avalon
+read burst from physical address `32'h1FC0_0000`; the testbench responds with
+MIPS NOPs through an always-ready memory model.

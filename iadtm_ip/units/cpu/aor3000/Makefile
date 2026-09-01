@@ -18,16 +18,23 @@ include $(abspath $(MAKEFILE_DIRECTORY)/inc/aor3000_filelist.mk)
 TOPS := $(sort $(AOR3000_TOPS))
 VERILOG_INCLUDE   := $(call uniq,$(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq,$(ALL_VERILOG_HDL_FILES))
+AVALON_SMOKE_TB_NAME := aor3000_avalon_smoke_tb
+AVALON_SMOKE_TB_FILE := $(AOR3000_DIRECTORY)/hvl/$(AVALON_SMOKE_TB_NAME).sv
 
-.PHONY: help clean verilator_lint
+.PHONY: help clean verilator_lint verilator_avalon_smoke
 
 help:
 	@echo "Targets:"
 	@echo "  verilator_lint - Lint imported aoR3000 RTL"
+	@echo "  verilator_avalon_smoke - Run reset-vector Avalon fetch smoke test"
 	@echo "  clean          - Remove generated build artifacts"
 
 verilator_lint:
 	$(VERILATOR) --lint-only --top-module $(TOP_NAME) -Wno-fatal $(addprefix -I,$(VERILOG_INCLUDE)) $(VERILOG_HDL_FILES)
+
+verilator_avalon_smoke:
+	$(VERILATOR) --binary --sv --timing --top-module $(AVALON_SMOKE_TB_NAME) -Wno-fatal -Wno-TIMESCALEMOD $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_$(AVALON_SMOKE_TB_NAME) -o V$(AVALON_SMOKE_TB_NAME) $(VERILOG_HDL_FILES) $(AVALON_SMOKE_TB_FILE)
+	./obj_dir_$(AVALON_SMOKE_TB_NAME)/V$(AVALON_SMOKE_TB_NAME)
 
 clean:
 	-rm -f .*.timestamp *.log *.vvp
