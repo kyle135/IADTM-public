@@ -87,8 +87,6 @@ module mot_68000_tb;
     endtask
 
     initial begin
-        integer i;
-
         // Bus and interrupt inputs are inactive by default.
         dtack_n    = 1'b1;
         ipl_n      = 3'b111;
@@ -185,8 +183,185 @@ module mot_68000_tb;
         if (dut.u_register_file.o_d[3] !== 32'h0000_0000) $fatal(1, "SWAP D3 zero result mismatch. Got %08h", dut.u_register_file.o_d[3]);
         if (dut.u_status_register.o_ccr !== 8'h04) $fatal(1, "SWAP D3 zero CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
 
+        // Register-direct MOVE/MOVEA tests (Gate 4 extension)
+        // Set up test values: D1=0x0000_007F, D2=0xFFFF_FFFF
+        fetch_word_pulse(16'h727F); // MOVEQ #127,D1
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h75FF); // MOVEQ #-1,D2
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+
+        // MOVE.L D1,D0: copy D1 to D0 and update CCR
+        // Line 2 (long MOVE): 0010
+        // bits[11:9]=000 (dest reg D0), bits[8:6]=000 (dest mode Dn),
+        // bits[5:3]=000 (source mode Dn), bits[2:0]=001 (source reg D1)
+        // 0010_000_000_000_001 = 0x2001
+        fetch_word_pulse(16'h2001); // MOVE.L D1,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_007F) $fatal(1, "MOVE.L D1,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "MOVE.L D1,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        // MOVE.L D0,D7: copy D0 to D7 and update CCR
+        // 0010_111_000_000_000 = 0x2E00
+        fetch_word_pulse(16'h2E00); // MOVE.L D0,D7
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[7] !== 32'h0000_007F) $fatal(1, "MOVE.L D0,D7 result mismatch. Got %08h", dut.u_register_file.o_d[7]);
+
+        // MOVE.L D2,D3: copy D2 (0xFFFFFFFF) to D3 and update CCR (should be negative)
+        // 0010_011_000_000_010 = 0x2602
+        fetch_word_pulse(16'h2602); // MOVE.L D2,D3
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[3] !== 32'hFFFF_FFFF) $fatal(1, "MOVE.L D2,D3 result mismatch. Got %08h", dut.u_register_file.o_d[3]);
+        if (dut.u_status_register.o_ccr !== 8'h08) $fatal(1, "MOVE.L D2,D3 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        // MOVEA.L D0,A1: copy D0 to A1 and do NOT update CCR (CCR should stay at 0x08 from MOVE D2,D3)
+        // MOVEA destination mode is always An (bits[8:6]=001)
+        // Line 2 (long MOVEA is the same encoding as MOVE but with dest mode=001)
+        // 0010_001_001_000_000 = 0x2240
+        fetch_word_pulse(16'h2240); // MOVEA.L D0,A1
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[1] !== 32'h0000_007F) $fatal(1, "MOVEA.L D0,A1 result mismatch. Got %08h", dut.u_register_file.o_a[1]);
+        if (dut.u_status_register.o_ccr !== 8'h08) $fatal(1, "MOVEA.L D0,A1 CCR changed (should not). Got %02h", dut.u_status_register.o_ccr);
+
+        // MOVEA.L A1,A0: copy A1 to A0 and do NOT update CCR
+        // 0010_000_001_001_001 = 0x2049
+        fetch_word_pulse(16'h2049); // MOVEA.L A1,A0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[0] !== 32'h0000_007F) $fatal(1, "MOVEA.L A1,A0 result mismatch. Got %08h", dut.u_register_file.o_a[0]);
+        if (dut.u_status_register.o_ccr !== 8'h08) $fatal(1, "MOVEA.L A1,A0 CCR changed (should not). Got %02h", dut.u_status_register.o_ccr);
+
+        // MOVE.L A0,D4: copy A0 to D4 and update CCR
+        // Line 2 (long): 0010
+        // Dest D4: bits[11:9]=100, Dest mode Dn: bits[8:6]=000
+        // Source mode An: bits[5:3]=001, Source A0: bits[2:0]=000
+        // 0010_100_000_001_000 = 0x2808
+        fetch_word_pulse(16'h2808); // MOVE.L A0,D4
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[4] !== 32'h0000_007F) $fatal(1, "MOVE.L A0,D4 result mismatch. Got %08h", dut.u_register_file.o_d[4]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "MOVE.L A0,D4 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        //-------------------------------------------------------------------------------
+        // EXG: exchanges a register pair in one cycle and never touches the CCR.
+        // Encoding: 1100 xxx 1mm ryy, opmode 101 = Dx/Dy or Ax/Ay, opmode 110 = Dx/Ay.
+        //-------------------------------------------------------------------------------
+        // D2=0xFFFF_FFFF, D3=0xFFFF_FFFF from the MOVE checks; reload D3 so the exchange
+        // is observable, then swap the pair.
+        fetch_word_pulse(16'h7605); // MOVEQ #5,D3
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[3] !== 32'h0000_0005) $fatal(1, "EXG setup MOVEQ #5,D3 mismatch. Got %08h", dut.u_register_file.o_d[3]);
+
+        // EXG D2,D3: reg9=010, opmode=101, ea_mode=000, ea_reg=011 -> 0xC543
+        fetch_word_pulse(16'hC543); // EXG D2,D3
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[2] !== 32'h0000_0005) $fatal(1, "EXG D2,D3 Dx result mismatch. Got %08h", dut.u_register_file.o_d[2]);
+        if (dut.u_register_file.o_d[3] !== 32'hFFFF_FFFF) $fatal(1, "EXG D2,D3 Dy result mismatch. Got %08h", dut.u_register_file.o_d[3]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "EXG D2,D3 CCR changed (should not). Got %02h", dut.u_status_register.o_ccr);
+
+        // A0=A1=0x0000_007F; give A2 a distinct value through MOVEA so the swap shows.
+        // MOVEA.L D3,A2: dest A2 bits[11:9]=010, dest mode 001, source D3 -> 0x2443
+        fetch_word_pulse(16'h2443); // MOVEA.L D3,A2
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[2] !== 32'hFFFF_FFFF) $fatal(1, "EXG setup MOVEA.L D3,A2 mismatch. Got %08h", dut.u_register_file.o_a[2]);
+
+        // EXG A2,A1: reg9=010, opmode=101, ea_mode=001, ea_reg=001 -> 0xC549
+        fetch_word_pulse(16'hC549); // EXG A2,A1
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[2] !== 32'h0000_007F) $fatal(1, "EXG A2,A1 Ax result mismatch. Got %08h", dut.u_register_file.o_a[2]);
+        if (dut.u_register_file.o_a[1] !== 32'hFFFF_FFFF) $fatal(1, "EXG A2,A1 Ay result mismatch. Got %08h", dut.u_register_file.o_a[1]);
+
+        // EXG D2,A1: reg9=010, opmode=110, ea_mode=001, ea_reg=001 -> 0xC589
+        // D2=0x0000_0005 and A1=0xFFFF_FFFF going in.
+        fetch_word_pulse(16'hC589); // EXG D2,A1
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[2] !== 32'hFFFF_FFFF) $fatal(1, "EXG D2,A1 Dx result mismatch. Got %08h", dut.u_register_file.o_d[2]);
+        if (dut.u_register_file.o_a[1] !== 32'h0000_0005) $fatal(1, "EXG D2,A1 Ay result mismatch. Got %08h", dut.u_register_file.o_a[1]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "EXG D2,A1 CCR changed (should not). Got %02h", dut.u_status_register.o_ccr);
+
+        //-------------------------------------------------------------------------------
+        // MOVE SR,Dn writes the 16-bit SR into the low half of Dn and leaves the CCR and
+        // the upper half of Dn untouched. D0 holds 0x0000_007F at this point.
+        //-------------------------------------------------------------------------------
+        fetch_word_pulse(16'h4840); // SWAP D0 -> 0x007F_0000, marks the upper half
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h007F_0000) $fatal(1, "MOVE SR setup SWAP D0 mismatch. Got %08h", dut.u_register_file.o_d[0]);
+
+        // MOVE SR,D0: line 4, reg9=000, opmode=011, ea_mode=000, ea_reg=000 -> 0x40C0
+        fetch_word_pulse(16'h40C0); // MOVE SR,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h007F_2700) $fatal(1, "MOVE SR,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "MOVE SR,D0 CCR changed (should not). Got %02h", dut.u_status_register.o_ccr);
+
+        //-------------------------------------------------------------------------------
+        // MOVE Dn,CCR loads the CCR byte verbatim (masked to X/N/Z/V/C) without
+        // disturbing the system half of the SR.
+        //-------------------------------------------------------------------------------
+        fetch_word_pulse(16'h7A1F); // MOVEQ #31,D5
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        // MOVE D5,CCR: line 4, reg9=010, opmode=011, ea_mode=000, ea_reg=101 -> 0x44C5
+        fetch_word_pulse(16'h44C5); // MOVE D5,CCR
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_status_register.o_ccr !== 8'h1F) $fatal(1, "MOVE D5,CCR result mismatch. Got %02h", dut.u_status_register.o_ccr);
+        if (dut.u_status_register.o_sr[15:8] !== 8'h27) $fatal(1, "MOVE D5,CCR disturbed the SR system byte. Got %02h", dut.u_status_register.o_sr[15:8]);
+
+        //-------------------------------------------------------------------------------
+        // MOVE USP is privileged and runs here while the reset SR still has S set.
+        // A1 holds 0x0000_0005 from the EXG checks.
+        //-------------------------------------------------------------------------------
+        // MOVEA.L A1,A3: dest A3 bits[11:9]=011, dest mode 001, source mode 001 -> 0x2649
+        fetch_word_pulse(16'h2649); // MOVEA.L A1,A3
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[3] !== 32'h0000_0005) $fatal(1, "MOVE USP setup MOVEA.L A1,A3 mismatch. Got %08h", dut.u_register_file.o_a[3]);
+
+        // MOVE A3,USP: 0100 1110 0110 0011 -> 0x4E63 (opcode[3]=0 selects An -> USP)
+        fetch_word_pulse(16'h4E63); // MOVE A3,USP
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_usp !== 32'h0000_0005) $fatal(1, "MOVE A3,USP result mismatch. Got %08h", dut.u_register_file.o_usp);
+        if (dut.u_register_file.o_ssp !== 32'h0000_0000) $fatal(1, "MOVE A3,USP disturbed the SSP. Got %08h", dut.u_register_file.o_ssp);
+
+        // MOVE USP,A4: 0100 1110 0110 1100 -> 0x4E6C (opcode[3]=1 selects USP -> An)
+        fetch_word_pulse(16'h4E6C); // MOVE USP,A4
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[4] !== 32'h0000_0005) $fatal(1, "MOVE USP,A4 result mismatch. Got %08h", dut.u_register_file.o_a[4]);
+
+        //-------------------------------------------------------------------------------
+        // MOVE Dn,SR is privileged and loads the whole SR. D5 holds 0x0000_001F, so this
+        // also drops the CPU out of supervisor state.
+        //-------------------------------------------------------------------------------
+        // MOVE D5,SR: line 4, reg9=011, opmode=011, ea_mode=000, ea_reg=101 -> 0x46C5
+        fetch_word_pulse(16'h46C5); // MOVE D5,SR
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_status_register.o_sr !== 16'h001F) $fatal(1, "MOVE D5,SR result mismatch. Got %04h", dut.u_status_register.o_sr);
+        if (dut.u_status_register.o_s !== 1'b0) $fatal(1, "MOVE D5,SR did not clear the supervisor bit");
+
+        // With S clear the privileged forms must not retire. A5 is still zero, so a
+        // MOVE USP,A5 that wrongly executed would make it 0x0000_0005.
+        fetch_word_pulse(16'h4E6D); // MOVE USP,A5 (privileged)
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[5] !== 32'h0000_0000) $fatal(1, "MOVE USP,A5 executed in user state. Got %08h", dut.u_register_file.o_a[5]);
+
         fetch_en = 1'b0;
-        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, and SWAP execution checks passed");
+        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR and MOVE USP execution checks passed");
         $finish;
     end
 

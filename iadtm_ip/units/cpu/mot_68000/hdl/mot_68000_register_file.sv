@@ -7,10 +7,11 @@
 //  Description:
 //      Motorola 68000 general-register file: eight 32-bit data registers (D0-D7) and
 //      seven 32-bit address registers (A0-A6), plus the user/supervisor-banked stack
-//      pointer (USP/SSP) that stands in for A7. A single shared write port serves the
-//      microcoded datapath (one register written per cycle); A7 writes route to USP or
-//      SSP based on the current SR[S] bit, while dedicated USP/SSP write strobes reach
-//      the inactive stack pointer directly for MOVE USP and exception-entry stacking.
+//      pointer (USP/SSP) that stands in for A7. Two write ports serve the microcoded
+//      datapath: port A is the general writeback path, and port B exists so EXG can
+//      exchange a register pair in a single cycle. A7 writes route to USP or SSP based
+//      on the current SR[S] bit, while dedicated USP/SSP write strobes reach the
+//      inactive stack pointer directly for MOVE USP and exception-entry stacking.
 //
 //  Date:        2026-08-29
 //---------------------------------------------------------------------------------------
@@ -30,14 +31,21 @@ module mot_68000_register_file
     //------------------------------------------//---------------------------------------
     input  wire          i_s,                   // SR[S]: 1=supervisor (A7->SSP), 0=user (A7->USP)
     //------------------------------------------//---------------------------------------
-    // Write port                               // Descriptions
+    // Write port A                             // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [  7:0] i_wr_d,                 // One-hot write-enable, D0-D7
     input  wire  [  6:0] i_wr_a,                 // One-hot write-enable, A0-A6
     input  wire          i_wr_a7,                // Write banked A7 (routed to USP or SSP by i_s)
     input  wire          i_wr_usp,               // Direct USP write (bypasses S banking)
     input  wire          i_wr_ssp,               // Direct SSP write (bypasses S banking)
-    input  wire  [D-1:0] i_wdata,                // Shared write data (one target per cycle)
+    input  wire  [D-1:0] i_wdata,                // Port-A write data (one target per cycle)
+    //------------------------------------------//---------------------------------------
+    // Write port B (EXG register exchange)     // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [  7:0] i_wr_d_b,               // One-hot write-enable, D0-D7
+    input  wire  [  6:0] i_wr_a_b,               // One-hot write-enable, A0-A6
+    input  wire          i_wr_a7_b,              // Write banked A7 (routed to USP or SSP by i_s)
+    input  wire  [D-1:0] i_wdata_b,              // Port-B write data (one target per cycle)
     //------------------------------------------//---------------------------------------
     // Read ports (continuous)                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -61,7 +69,10 @@ module mot_68000_register_file
             for (int i = 0; i < 8; i++) o_d[i] <= '0;
         end
         else begin
-            for (int i = 0; i < 8; i++) if (i_wr_d[i]) o_d[i] <= i_wdata;
+            for (int i = 0; i < 8; i++) begin
+                if      (i_wr_d_b[i]) o_d[i] <= i_wdata_b;
+                else if (i_wr_d  [i]) o_d[i] <= i_wdata;
+            end
         end
     end : D_REGS
 
@@ -70,7 +81,10 @@ module mot_68000_register_file
             for (int i = 0; i < 7; i++) o_a[i] <= '0;
         end
         else begin
-            for (int i = 0; i < 7; i++) if (i_wr_a[i]) o_a[i] <= i_wdata;
+            for (int i = 0; i < 7; i++) begin
+                if      (i_wr_a_b[i]) o_a[i] <= i_wdata_b;
+                else if (i_wr_a  [i]) o_a[i] <= i_wdata;
+            end
         end
     end : A_REGS
 
@@ -83,11 +97,13 @@ module mot_68000_register_file
             o_ssp <= '0;
         end
         else begin
-            if      (i_wr_usp)         o_usp <= i_wdata;
-            else if (i_wr_a7 && !i_s) o_usp <= i_wdata;
+            if      (i_wr_a7_b && !i_s) o_usp <= i_wdata_b;
+            else if (i_wr_usp)          o_usp <= i_wdata;
+            else if (i_wr_a7   && !i_s) o_usp <= i_wdata;
 
-            if      (i_wr_ssp)         o_ssp <= i_wdata;
-            else if (i_wr_a7 && i_s)  o_ssp <= i_wdata;
+            if      (i_wr_a7_b && i_s)  o_ssp <= i_wdata_b;
+            else if (i_wr_ssp)          o_ssp <= i_wdata;
+            else if (i_wr_a7   && i_s)  o_ssp <= i_wdata;
         end
     end : SP_BANK
 

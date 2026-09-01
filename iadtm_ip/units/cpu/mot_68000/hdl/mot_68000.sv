@@ -88,11 +88,34 @@ module mot_68000
     logic        w_fetch_latched;               // Tracks a held fetch-enable input
     logic        w_exec_moveq;                  // Retire decoded MOVEQ at a fetch boundary
     logic        w_exec_swap;                   // Retire decoded SWAP at a fetch boundary
+    logic        w_exec_move_reg;               // Retire register-direct MOVE at a fetch boundary
+    logic        w_exec_movea_reg;              // Retire register-direct MOVEA at a fetch boundary
+    logic        w_exec_exg;                    // Retire EXG at a fetch boundary
+    logic        w_exec_move_from_sr;           // Retire MOVE SR,Dn at a fetch boundary
+    logic        w_exec_move_to_ccr;            // Retire MOVE Dn,CCR at a fetch boundary
+    logic        w_exec_move_to_sr;             // Retire MOVE Dn,SR at a fetch boundary
+    logic        w_exec_move_usp;               // Retire MOVE An,USP / MOVE USP,An
     logic [31:0] w_moveq_value;                 // Sign-extended MOVEQ immediate value
-    logic [31:0] w_move_data;                   // MOVEQ or SWAP input value
-    logic [31:0] w_rf_wdata;                    // Register-file writeback value
-    logic [ 7:0] w_rf_wr_d;                     // Register-file Dn write strobes
-    logic [ 7:0] w_ccr_wdata;                   // MOVEQ CCR update (X preserved)
+    logic [31:0] w_move_data;                   // MOVEQ, SWAP, or MOVE source operand
+    logic [31:0] w_sel_d_ea;                    // Dn selected by the source-EA register field
+    logic [31:0] w_sel_a_ea;                    // An selected by the source-EA register field
+    logic [31:0] w_sel_d_reg9;                  // Dn selected by opcode bits 11-9
+    logic [31:0] w_sel_a_reg9;                  // An selected by opcode bits 11-9
+    logic [31:0] w_exg_rx;                      // EXG operand named by opcode bits 11-9
+    logic [31:0] w_exg_ry;                      // EXG operand named by opcode bits 2-0
+    logic [31:0] w_rf_wdata;                    // Register-file port-A writeback value
+    logic [ 7:0] w_rf_wr_d;                     // Register-file port-A Dn write strobes
+    logic [ 6:0] w_rf_wr_a;                     // Register-file port-A An write strobes (A0-A6)
+    logic        w_rf_wr_a7;                    // Register-file port-A A7 write strobe
+    logic        w_rf_wr_usp;                   // Register-file direct USP write strobe
+    logic [31:0] w_rf_wdata_b;                  // Register-file port-B writeback value (EXG)
+    logic [ 7:0] w_rf_wr_d_b;                   // Register-file port-B Dn write strobes (EXG)
+    logic [ 6:0] w_rf_wr_a_b;                   // Register-file port-B An write strobes (EXG)
+    logic        w_rf_wr_a7_b;                  // Register-file port-B A7 write strobe (EXG)
+    logic        w_ccr_load;                    // CCR-byte write strobe
+    logic [ 7:0] w_ccr_wdata;                   // CCR-byte write value
+    logic        w_sr_load;                     // Whole-SR write strobe (privileged)
+    logic [15:0] w_sr_wdata;                    // Whole-SR write value
     // Architectural-state outputs (Gate 1) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     wire  [31:0] w_reg_d  [0:7];                // D0-D7
@@ -203,6 +226,8 @@ module mot_68000
     logic        w_dec_is_move;                 // MOVE
     logic        w_dec_is_movea;                // MOVEA
     logic [ 1:0] w_dec_move_size;                // MOVE size
+    logic [ 2:0] w_dec_move_dest_mode;           // MOVE destination EA mode
+    logic [ 2:0] w_dec_move_dest_reg;            // MOVE destination EA register
     logic        w_dec_is_moveq;                // MOVEQ
     logic [ 7:0] w_dec_moveq_data;               // MOVEQ immediate data
     logic        w_dec_illegal;                  // Architecturally undefined opcode
@@ -285,32 +310,130 @@ module mot_68000
     // input's rising edge. w_fetch_latched makes this a one-shot for held inputs.
     assign w_exec_moveq  = i_fetch_en && !w_fetch_latched && w_dec_is_moveq;
     assign w_exec_swap   = i_fetch_en && !w_fetch_latched && w_dec_is_swap;
+
+    // Register-direct MOVE/MOVEA: both source and destination EA modes are register-direct.
+    // Source EA: i_ea_mode must be 000 (Dn) or 001 (An)
+    // Destination EA: i_move_dest_mode must be 000 (Dn) or 001 (An)
+    assign w_exec_move_reg   = i_fetch_en && !w_fetch_latched && w_dec_is_move &&
+                                (w_dec_ea_mode <= 3'b001) && (w_dec_move_dest_mode <= 3'b001);
+    assign w_exec_movea_reg  = i_fetch_en && !w_fetch_latched && w_dec_is_movea &&
+                                (w_dec_ea_mode <= 3'b001) && (w_dec_move_dest_mode <= 3'b001);
+
+    // EXG is always register-direct, so every form retires at the fetch boundary.
+    assign w_exec_exg = i_fetch_en && !w_fetch_latched &&
+                        (w_dec_is_exg_dd || w_dec_is_exg_aa || w_dec_is_exg_da);
+
+    // MOVE SR,<ea> / MOVE <ea>,CCR / MOVE <ea>,SR only retire here for the Dn-direct EA;
+    // the memory-referencing forms wait on the sequencer and bus (Gate 9).
+    assign w_exec_move_from_sr = i_fetch_en && !w_fetch_latched && w_dec_is_move_from_sr &&
+                                 (w_dec_ea_mode == 3'b000);
+    assign w_exec_move_to_ccr  = i_fetch_en && !w_fetch_latched && w_dec_is_move_to_ccr &&
+                                 (w_dec_ea_mode == 3'b000);
+
+    // Privileged forms are suppressed outside supervisor state; the privilege-violation
+    // trap that a real 68000 raises instead arrives with the exception unit (Gate 11).
+    assign w_exec_move_to_sr = i_fetch_en && !w_fetch_latched && w_dec_is_move_to_sr &&
+                               (w_dec_ea_mode == 3'b000) && w_sr_s;
+    assign w_exec_move_usp   = i_fetch_en && !w_fetch_latched && w_dec_is_move_usp && w_sr_s;
+
     assign w_moveq_value = {{24{w_dec_moveq_data[7]}}, w_dec_moveq_data};
+
+    // Register reads named by the two opcode register fields. A7 reads the banked stack
+    // pointer, so index 7 of the address file is taken from the register file's o_a7.
+    always_comb begin : REG_SELECT
+        w_sel_d_ea   = w_reg_d[w_dec_ea_reg];
+        w_sel_d_reg9 = w_reg_d[w_dec_reg9];
+        w_sel_a_ea   = (w_dec_ea_reg == 3'b111) ? w_reg_a7 : w_reg_a[w_dec_ea_reg];
+        w_sel_a_reg9 = (w_dec_reg9   == 3'b111) ? w_reg_a7 : w_reg_a[w_dec_reg9];
+    end : REG_SELECT
+
+    // EXG Dx,Dy exchanges two data registers, EXG Ax,Ay two address registers, and
+    // EXG Dx,Ay a data register with an address register.
+    assign w_exg_rx = w_dec_is_exg_aa ? w_sel_a_reg9 : w_sel_d_reg9;
+    assign w_exg_ry = w_dec_is_exg_dd ? w_sel_d_ea   : w_sel_a_ea;
 
     always_comb begin : MOVE_DATA_MUX
         w_move_data = w_moveq_value;
         if (w_dec_is_swap) begin
-            case (w_dec_ea_reg)
-                3'b000: w_move_data = w_reg_d[0];
-                3'b001: w_move_data = w_reg_d[1];
-                3'b010: w_move_data = w_reg_d[2];
-                3'b011: w_move_data = w_reg_d[3];
-                3'b100: w_move_data = w_reg_d[4];
-                3'b101: w_move_data = w_reg_d[5];
-                3'b110: w_move_data = w_reg_d[6];
-                3'b111: w_move_data = w_reg_d[7];
-            endcase
+            w_move_data = w_sel_d_ea;
+        end else if (w_exec_move_reg || w_exec_movea_reg) begin
+            w_move_data = (w_dec_ea_mode == 3'b000) ? w_sel_d_ea : w_sel_a_ea;
         end
     end : MOVE_DATA_MUX
 
-    assign w_rf_wr_d     = w_exec_moveq ? (8'b0000_0001 << w_dec_reg9)
-                       : w_exec_swap  ? (8'b0000_0001 << w_dec_ea_reg)
-                                      : 8'h00;
-    assign w_rf_wdata    = w_exec_swap ? w_move_swap_result : w_moveq_value;
-    assign w_ccr_wdata   = {3'b000, w_sr_x,
-                            w_exec_swap ? w_move_swap_result[31] : w_move_n,
-                            w_exec_swap ? (w_move_swap_result == '0) : w_move_z,
-                            w_move_v, w_move_c};
+    always_comb begin : RF_WRITE_PORT_A
+        w_rf_wr_d   = 8'h00;
+        w_rf_wr_a   = 7'h00;
+        w_rf_wr_a7  = 1'b0;
+        w_rf_wr_usp = 1'b0;
+        w_rf_wdata  = w_move_data;
+
+        if (w_exec_moveq) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
+        end
+        else if (w_exec_swap) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
+            w_rf_wdata = w_move_swap_result;
+        end
+        else if (w_exec_move_reg || w_exec_movea_reg) begin
+            if      (w_dec_move_dest_mode == 3'b000) w_rf_wr_d  = 8'b0000_0001 << w_dec_move_dest_reg;
+            else if (w_dec_move_dest_reg  == 3'b111) w_rf_wr_a7 = 1'b1;
+            else                                     w_rf_wr_a  = 7'b000_0001 << w_dec_move_dest_reg;
+        end
+        else if (w_exec_exg) begin
+            // Rx (opcode bits 11-9) receives Ry; port B handles the opposite direction.
+            w_rf_wdata = w_exg_ry;
+            if (!w_dec_is_exg_aa)             w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
+            else if (w_dec_reg9 == 3'b111)    w_rf_wr_a7 = 1'b1;
+            else                              w_rf_wr_a  = 7'b000_0001 << w_dec_reg9;
+        end
+        else if (w_exec_move_from_sr) begin
+            // MOVE SR,Dn is a word operation: the upper half of Dn is left alone.
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
+            w_rf_wdata = {w_sel_d_ea[31:16], w_sr};
+        end
+        else if (w_exec_move_usp) begin
+            if (w_dec_ea_mode[0]) begin                 // opcode[3]=1: MOVE USP,An
+                w_rf_wdata = w_reg_usp;
+                if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
+                else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
+            end
+            else begin                                  // opcode[3]=0: MOVE An,USP
+                w_rf_wdata  = w_sel_a_ea;
+                w_rf_wr_usp = 1'b1;
+            end
+        end
+    end : RF_WRITE_PORT_A
+
+    always_comb begin : RF_WRITE_PORT_B
+        w_rf_wr_d_b  = 8'h00;
+        w_rf_wr_a_b  = 7'h00;
+        w_rf_wr_a7_b = 1'b0;
+        w_rf_wdata_b = w_exg_rx;                        // Ry (opcode bits 2-0) receives Rx
+
+        if (w_exec_exg) begin
+            if      (w_dec_is_exg_dd)        w_rf_wr_d_b  = 8'b0000_0001 << w_dec_ea_reg;
+            else if (w_dec_ea_reg == 3'b111) w_rf_wr_a7_b = 1'b1;
+            else                             w_rf_wr_a_b  = 7'b000_0001 << w_dec_ea_reg;
+        end
+    end : RF_WRITE_PORT_B
+
+    // MOVE (not MOVEA), MOVEQ and SWAP post size-qualified flags; MOVE <ea>,CCR loads the
+    // CCR byte verbatim. EXG, MOVEA, MOVE SR,Dn and MOVE USP leave the flags alone.
+    assign w_ccr_load = w_exec_moveq || w_exec_swap || w_exec_move_reg || w_exec_move_to_ccr;
+
+    always_comb begin : CCR_WDATA_MUX
+        if (w_exec_move_to_ccr)
+            w_ccr_wdata = w_sel_d_ea[7:0];
+        else if (w_exec_swap)
+            w_ccr_wdata = {3'b000, w_sr_x, w_move_swap_result[31],
+                           (w_move_swap_result == '0), w_move_v, w_move_c};
+        else
+            w_ccr_wdata = {3'b000, w_sr_x, w_move_n, w_move_z, w_move_v, w_move_c};
+    end : CCR_WDATA_MUX
+
+    assign w_sr_load  = w_exec_move_to_sr;
+    assign w_sr_wdata = w_sel_d_ea[15:0];
 
     // TODO: replace these skeleton tie-offs once the datapath and control sub-modules
     //       drive the external bus. The values below hold the interface in its safe
@@ -396,14 +519,21 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_s                ( w_sr_s                 ), // [I][1]  Supervisor mode (SR[S])
         //----------------------------------------------//-------------------------------
-        // Write port (MOVEQ/SWAP only; control pending)// Size & Descriptions
+        // Write port A (MOVEQ/SWAP/MOVE/EXG/MOVE USP)  // Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_wr_d             ( w_rf_wr_d              ), // [I][8]  D0-D7 write-enable
-        .i_wr_a             ( 7'h00                  ), // [I][7]  A0-A6 write-enable
-        .i_wr_a7            ( 1'b0                   ), // [I][1]  Banked A7 write-enable
-        .i_wr_usp           ( 1'b0                   ), // [I][1]  Direct USP write-enable
+        .i_wr_a             ( w_rf_wr_a              ), // [I][7]  A0-A6 write-enable
+        .i_wr_a7            ( w_rf_wr_a7            ), // [I][1]  Banked A7 write-enable
+        .i_wr_usp           ( w_rf_wr_usp            ), // [I][1]  Direct USP write-enable
         .i_wr_ssp           ( 1'b0                   ), // [I][1]  Direct SSP write-enable
-        .i_wdata            ( w_rf_wdata              ), // [I][32] MOVEQ/SWAP writeback
+        .i_wdata            ( w_rf_wdata              ), // [I][32] Port-A writeback
+        //----------------------------------------------//-------------------------------
+        // Write port B (EXG register exchange)         // Size & Descriptions
+        //----------------------------------------------//-------------------------------
+        .i_wr_d_b           ( w_rf_wr_d_b            ), // [I][8]  D0-D7 write-enable
+        .i_wr_a_b           ( w_rf_wr_a_b            ), // [I][7]  A0-A6 write-enable
+        .i_wr_a7_b          ( w_rf_wr_a7_b           ), // [I][1]  Banked A7 write-enable
+        .i_wdata_b          ( w_rf_wdata_b           ), // [I][32] Port-B writeback
         //----------------------------------------------//-------------------------------
         // Read ports                                   // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -446,11 +576,11 @@ module mot_68000
         .i_clk              ( i_clk                  ), // [ 1] System clock
         .i_rst_n            ( i_rst_n                ), // [ 1] Active-low sync reset
         //----------------------------------------------//-------------------------------
-        // Write ports (MOVEQ/SWAP CCR; control pending)// Size & Descriptions
+        // Write ports (Gate 4 data movement)           // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_wr_sr            ( 1'b0                   ), // [ 1] Load whole SR
-        .i_sr_wdata         ( 16'h0000               ), // [16] Whole-SR load value
-        .i_wr_ccr           ( w_exec_moveq || w_exec_swap ), // [ 1] Load CCR byte only
+        .i_wr_sr            ( w_sr_load              ), // [ 1] Load whole SR
+        .i_sr_wdata         ( w_sr_wdata             ), // [16] Whole-SR load value
+        .i_wr_ccr           ( w_ccr_load             ), // [ 1] Load CCR byte only
         .i_ccr_wdata        ( w_ccr_wdata             ), // [ 8] CCR-byte load value
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
@@ -618,6 +748,8 @@ module mot_68000
         .o_is_move          ( w_dec_is_move          ), // [1] MOVE
         .o_is_movea         ( w_dec_is_movea         ), // [1] MOVEA
         .o_move_size        ( w_dec_move_size        ), // [2] MOVE size
+        .o_move_dest_mode   ( w_dec_move_dest_mode   ), // [3] MOVE destination EA mode
+        .o_move_dest_reg    ( w_dec_move_dest_reg    ), // [3] MOVE destination EA register
         //----------------------------------------------//-------------------------------
         // MOVEQ (line 7)                                // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -699,10 +831,10 @@ module mot_68000
         .D                  ( 32                     )) // Register width in bits
     u_move_unit                                         //-------------------------------
     (   //----------------------------------------------//-------------------------------
-        // Inputs (MOVEQ/SWAP only; source mux pending) // Size & Descriptions
+        // Inputs (MOVEQ/SWAP/MOVE source operand)      // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_data             ( w_move_data            ), // [32] MOVEQ/SWAP source value
-        .i_size             ( 2'b10                  ), // [2] MOVEQ/SWAP longword flags
+        .i_data             ( w_move_data            ), // [32] MOVEQ/SWAP/MOVE source value
+        .i_size             ( (w_exec_moveq || w_exec_swap) ? 2'b10 : w_dec_move_size ), // [2] Size: MOVEQ/SWAP=long, MOVE=per-inst
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------

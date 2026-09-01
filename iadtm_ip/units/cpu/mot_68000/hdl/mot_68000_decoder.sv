@@ -202,6 +202,8 @@ module mot_68000_decoder
     output logic         o_is_move,              // MOVE (destination is Dn or memory)
     output logic         o_is_movea,             // MOVEA (destination is An; no CCR update)
     output logic [  1:0] o_move_size,            // 00=byte, 01=word, 10=long
+    output logic [  2:0] o_move_dest_mode,       // MOVE destination EA mode (bits[8:6])
+    output logic [  2:0] o_move_dest_reg,        // MOVE destination EA register (bits[11:9])
     //------------------------------------------//---------------------------------------
     // MOVEQ (line 7)                           // Descriptions
     //------------------------------------------//---------------------------------------
@@ -314,6 +316,11 @@ module mot_68000_decoder
                          : 2'b11;                                     // n/a (not a MOVE line)
     assign c_movea_dst  = (o_opmode == 3'b001);                       // dest field selects An
     assign c_move_byte  = (o_move_size == 2'b00);
+
+    // For MOVE/MOVEA, the destination EA mode and register are encoded in the upper half
+    // of the opcode: bits[8:6] = destination mode, bits[11:9] = destination register.
+    assign o_move_dest_mode = o_opmode;                               // bits[8:6]
+    assign o_move_dest_reg  = o_reg9;                                 // bits[11:9]
 
     assign o_is_movea   = c_move_group && c_movea_dst && !c_move_byte;
     assign o_is_move    = c_move_group && !c_movea_dst;
