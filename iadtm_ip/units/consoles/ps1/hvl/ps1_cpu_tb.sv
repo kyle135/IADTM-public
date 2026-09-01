@@ -115,6 +115,17 @@ module ps1_cpu_tb;
         mem_write_word(32'hBFC00070, 32'h00000000);  // nop
         mem_write_word(32'hBFC00074, 32'hAD9F0024);  // sw    $31,36($12), target
         mem_write_word(32'hBFC00078, 32'hAD890028);  // sw    $9,40($12), target
+        mem_write_word(32'hBFC0007C, 32'h341100FF);  // ori   $17,$0,0x00ff
+        mem_write_word(32'hBFC00080, 32'hA1910002);  // sb    $17,2($12)
+        mem_write_word(32'hBFC00084, 32'h91920002);  // lbu   $18,2($12)
+        mem_write_word(32'hBFC00088, 32'hAD92002C);  // sw    $18,44($12)
+        mem_write_word(32'hBFC0008C, 32'h81950002);  // lb    $21,2($12)
+        mem_write_word(32'hBFC00090, 32'hAD950038);  // sw    $21,56($12)
+        mem_write_word(32'hBFC00094, 32'h3C138001);  // lui   $19,0x8001
+        mem_write_word(32'hBFC00098, 32'h367380FF);  // ori   $19,$19,0x80ff
+        mem_write_word(32'hBFC0009C, 32'hA5930032);  // sh    $19,50($12)
+        mem_write_word(32'hBFC000A0, 32'h95940032);  // lhu   $20,50($12)
+        mem_write_word(32'hBFC000A4, 32'hAD940034);  // sw    $20,52($12)
         mem_write_word(32'h00000000, 32'h00000000);  // keep data RAM quiet otherwise
         mem_write_word(32'h00000004, 32'h00000000);
         mem_write_word(32'h00000008, 32'h00000000);
@@ -126,14 +137,18 @@ module ps1_cpu_tb;
         mem_write_word(32'h00000020, 32'h00000000);
         mem_write_word(32'h00000024, 32'h00000000);
         mem_write_word(32'h00000028, 32'h00000000);
+        mem_write_word(32'h0000002C, 32'h00000000);
+        mem_write_word(32'h00000030, 32'h00000000);
+        mem_write_word(32'h00000034, 32'h00000000);
+        mem_write_word(32'h00000038, 32'h00000000);
 
         #20;
         rst_n = 1'b1;
 
         repeat (1000) @(posedge clk);
 
-        if (mem[(32'h00000000 & 32'h00000FFF) >> 2] !== 32'd5) begin
-            $error("Arithmetic mismatch: expected $10 store value 5, got %0d", mem[(32'h00000000 & 32'h00000FFF) >> 2]);
+        if (mem[(32'h00000000 & 32'h00000FFF) >> 2] !== 32'h00FF_0005) begin
+            $error("Arithmetic/SB mismatch: expected 00ff0005, got %08h", mem[(32'h00000000 & 32'h00000FFF) >> 2]);
             failures++;
         end
 
@@ -185,8 +200,28 @@ module ps1_cpu_tb;
             failures++;
         end
 
+        if (mem[(32'h0000002C & 32'h00000FFF) >> 2] !== 32'h0000_00FF) begin
+            $error("LBU load-use mismatch: expected 000000ff, got %08h", mem[(32'h0000002C & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000038 & 32'h00000FFF) >> 2] !== 32'hFFFF_FFFF) begin
+            $error("LB sign-extension mismatch: expected ffffffff, got %08h", mem[(32'h00000038 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000030 & 32'h00000FFF) >> 2] !== 32'h80FF_0000) begin
+            $error("SH high-lane mismatch: expected 80ff0000, got %08h", mem[(32'h00000030 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
+        if (mem[(32'h00000034 & 32'h00000FFF) >> 2] !== 32'h0000_80FF) begin
+            $error("LHU load-use mismatch: expected 000080ff, got %08h", mem[(32'h00000034 & 32'h00000FFF) >> 2]);
+            failures++;
+        end
+
         if (failures == 0) begin
-            $display("PASS: aoR3000 executed MIPS I arithmetic, logic, shift, HI/LO, R0, branch, jump, and JAL checks");
+            $display("PASS: aoR3000 executed MIPS I ALU, control flow, and sub-word load/store checks");
         end else begin
             $display("FAIL: %0d mismatches", failures);
         end

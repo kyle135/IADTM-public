@@ -7,9 +7,10 @@ together on a shared system bus in `ps1.sv`. `ps1_cpu` now wraps the repository'
 vendored [`aoR3000`](../../cpu/aor3000/README.md) core, a BSD-licensed,
 little-endian R3000A implementation. `make cpu_smoke` verifies BIOS fetch,
 integer arithmetic and logic, fixed shifts, HI/LO multiply, R0 immutability,
-taken and not-taken branches, `J`/`JAL` delay slots, and RAM stores. The
-remaining peripherals still have no internal datapath/control logic — see
-[Emulation Gates](#emulation-gates) below for the staged path forward.
+taken and not-taken branches, `J`/`JAL` delay slots, and signed/unsigned
+sub-word RAM accesses. The remaining peripherals still have no internal
+datapath/control logic — see [Emulation Gates](#emulation-gates) below for the
+staged path forward.
 
 `make memory_smoke` verifies the synchronous RAM and BIOS slave behavior:
 RAM full-word and byte-lane writes round-trip with a one-cycle acknowledgement,
@@ -82,9 +83,11 @@ its cache and memory interface.
 
 - [x] A directed `hvl/` ROM smoke verifies arithmetic, logic, fixed shifts,
       HI/LO multiply, R0 immutability, taken and not-taken branches, and
-      `J`/`JAL` control flow through the PS1 adapter.
+      `J`/`JAL` control flow through the PS1 adapter. It also verifies `SB`,
+      `LB`, `LBU`, `SH`, and `LHU` byte-lane, sign-extension, and load-use
+      behavior.
 - [ ] Extend directed coverage to variable shifts, divide, all branch forms,
-      `JR`/`JALR`, and load-use hazards.
+      `JR`/`JALR`, remaining sub-word forms, and cache/load hazards.
 - [x] R0 immutability and the `MULT`/`MFLO` HI/LO path are verified by
       `make cpu_smoke`; remaining HI/LO operations need directed coverage.
 - [x] Taken and not-taken branch delay slots plus `J`/`JAL` control flow are
