@@ -530,6 +530,58 @@ module mot_68000_tb;
         if (dut.u_register_file.o_a[2] !== 32'h0000_0005) $fatal(1, "SUBQ.L #3,A2 result mismatch. Got %08h", dut.u_register_file.o_a[2]);
         if (dut.u_status_register.o_ccr !== 8'h10) $fatal(1, "SUBQ.L #3,A2 changed the CCR. Got %02h", dut.u_status_register.o_ccr);
 
+        //-------------------------------------------------------------------------------
+        // ADDA/SUBA/CMPA take a register-direct source, always update the whole An, and
+        // sign-extend the source in their word forms. Only CMPA posts flags.
+        //-------------------------------------------------------------------------------
+        fetch_word_pulse(16'h700A); // MOVEQ #10,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h2640); // MOVEA.L D0,A3 -> A3 = 10
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h7205); // MOVEQ #5,D1
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h7A10); // MOVEQ #16,D5
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'h44C5); // MOVE D5,CCR -> CCR = 0x10
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+
+        // ADDA.L D1,A3: line D, reg9=011 (A3), opmode=111 (long)
+        fetch_word_pulse(16'hD7C1); // ADDA.L D1,A3 -> 15
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[3] !== 32'h0000_000F) $fatal(1, "ADDA.L D1,A3 result mismatch. Got %08h", dut.u_register_file.o_a[3]);
+        if (dut.u_status_register.o_ccr !== 8'h10) $fatal(1, "ADDA.L D1,A3 changed the CCR. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h97C1); // SUBA.L D1,A3 -> 10
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[3] !== 32'h0000_000A) $fatal(1, "SUBA.L D1,A3 result mismatch. Got %08h", dut.u_register_file.o_a[3]);
+        if (dut.u_status_register.o_ccr !== 8'h10) $fatal(1, "SUBA.L D1,A3 changed the CCR. Got %02h", dut.u_status_register.o_ccr);
+
+        // ADDA.W sign-extends the source word, so -1 must subtract rather than add 65535.
+        fetch_word_pulse(16'h72FF); // MOVEQ #-1,D1
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'hD6C1); // ADDA.W D1,A3 -> 10 + (-1) = 9
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[3] !== 32'h0000_0009) $fatal(1, "ADDA.W D1,A3 sign-extension mismatch. Got %08h", dut.u_register_file.o_a[3]);
+
+        // CMPA posts flags without writing An and leaves X alone.
+        fetch_word_pulse(16'h7209); // MOVEQ #9,D1
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        fetch_word_pulse(16'hB7C1); // CMPA.L D1,A3 -> equal, Z set
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_a[3] !== 32'h0000_0009) $fatal(1, "CMPA.L D1,A3 wrote back unexpectedly. Got %08h", dut.u_register_file.o_a[3]);
+        if (dut.u_status_register.o_ccr !== 8'h14) $fatal(1, "CMPA.L D1,A3 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
         // Restore the 0x1F that the MOVE D5,SR check below loads into the SR.
         fetch_word_pulse(16'h7A1F); // MOVEQ #31,D5
         fetch_word_pulse(16'h4E71); // NOP
@@ -554,7 +606,7 @@ module mot_68000_tb;
         if (dut.u_register_file.o_a[5] !== 32'h0000_007F) $fatal(1, "MOVE USP,A5 executed in user state. Got %08h", dut.u_register_file.o_a[5]);
 
         fetch_en = 1'b0;
-    $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ and register-direct ALU execution checks passed");
+    $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ, register-direct ALU and ADDA/SUBA/CMPA execution checks passed");
         $finish;
     end
 
