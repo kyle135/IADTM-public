@@ -24,7 +24,11 @@ module ps1_cpu_tb;
 
     logic [31:0] bios [0:1023];
     logic [31:0] mem  [0:4095];
+    logic [1:0]  bus_wait_count;
     int          failures;
+    int          wait_state_cycles;
+
+    localparam logic [1:0] BUS_WAIT_CYCLES = 2'd2;
 
     ps1_cpu uut (
         .i_clk(clk),
@@ -64,7 +68,21 @@ module ps1_cpu_tb;
         end else begin
             bus_rdat = mem[(bus_adr & 32'h0000_0FFF) >> 2];
         end
-        bus_ack  = 1'b1;
+        bus_ack = (bus_we || bus_re) && (bus_wait_count == BUS_WAIT_CYCLES);
+    end
+
+    always_ff @(posedge clk, negedge rst_n) begin
+        if (!rst_n) begin
+            bus_wait_count   <= 2'd0;
+            wait_state_cycles <= 0;
+        end else if (!(bus_we || bus_re)) begin
+            bus_wait_count <= 2'd0;
+        end else if (!bus_ack) begin
+            wait_state_cycles <= wait_state_cycles + 1;
+            if (bus_wait_count != BUS_WAIT_CYCLES) begin
+                bus_wait_count <= bus_wait_count + 2'd1;
+            end
+        end
     end
 
     always_ff @(posedge clk) begin
@@ -82,6 +100,7 @@ module ps1_cpu_tb;
         cop2_rdat = 32'h0;
         cop2_busy = 1'b0;
         failures = 0;
+        wait_state_cycles = 0;
 
         // PS1 BIOS reset vector: virtual 0xBFC00000 -> physical 0x1FC00000.
         mem_write_word(32'hBFC00000, 32'h3C0C8000);  // lui   $12,0x8000
@@ -265,8 +284,13 @@ module ps1_cpu_tb;
             failures++;
         end
 
+        if (wait_state_cycles == 0) begin
+            $error("CPU smoke did not exercise bus wait states");
+            failures++;
+        end
+
         if (failures == 0) begin
-            $display("PASS: aoR3000 executed MIPS I ALU, sub-word memory, and control-flow checks");
+            $display("PASS: aoR3000 executed MIPS I ALU, sub-word memory, control-flow, and wait-state checks");
         end else begin
             $display("FAIL: %0d mismatches", failures);
         end

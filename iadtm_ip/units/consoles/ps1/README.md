@@ -8,9 +8,9 @@ vendored [`aoR3000`](../../cpu/aor3000/README.md) core, a BSD-licensed,
 little-endian R3000A implementation. `make cpu_smoke` verifies BIOS fetch,
 integer arithmetic and logic, fixed and variable shifts, HI/LO multiply, R0
 immutability, taken and not-taken branches, direct and register jump delay
-slots, and signed/unsigned sub-word RAM accesses. The remaining peripherals
-still have no internal datapath/control logic — see [Emulation Gates](#emulation-gates)
-below for the staged path forward.
+slots, signed/unsigned sub-word RAM accesses, and CPU bus wait-state handling.
+The remaining peripherals still have no internal datapath/control logic — see
+[Emulation Gates](#emulation-gates) below for the staged path forward.
 
 `make memory_smoke` verifies the synchronous RAM and BIOS slave behavior:
 RAM full-word and byte-lane writes round-trip with a one-cycle acknowledgement,
@@ -119,7 +119,7 @@ over the shared system bus.
       correctly through `ps1_ram`.
 - [ ] Scratchpad reads/writes (internal to `ps1_cpu`) never appear on the
       external bus.
-- [ ] `o_bus_ack` wait-stating is honored — a slave holding ack low stalls
+- [x] `o_bus_ack` wait-stating is honored — a slave holding ack low stalls
       the CPU correctly.
 
 Modules: `ps1_cpu`, `ps1_ram`, `ps1_bios`.
@@ -129,8 +129,9 @@ byte-lane writes, and `ps1_bios` provides a 512 KB read-only image with optional
 `$readmemh` preload. The top-level `BIOS_FILE` parameter forwards a board image
 to the BIOS block. `ps1.sv` explicitly ties BIOS decode to the canonical MIPS
 reset-vector physical address, and `make cpu_smoke` exercises that boot path
-with a directed ROM. A real BIOS image, full CPU load path, scratchpad isolation,
-and wait-state tests remain required to close this gate.
+with a directed ROM. The CPU smoke now holds `o_bus_ack` low on each transfer
+before completing it, covering the wrapper's wait-state path. A real BIOS image,
+full CPU load path, and scratchpad isolation remain required to close this gate.
 
 ### Gate 3 — COP0 exceptions & interrupts
 
