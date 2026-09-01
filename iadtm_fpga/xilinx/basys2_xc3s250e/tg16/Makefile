@@ -36,7 +36,7 @@ HUC6280_SOURCES := \
 	$(HUC6280_HDL)/huc6280.sv
 
 .PHONY: all verilator_lint verilator_lint_top verilator_sim \
-	verilator_sim_clocking verilator_sim_wram_mirror verilator_sim_cart verilator_sim_cart_rom \
+	verilator_sim_clocking verilator_sim_wram_mirror verilator_sim_cart verilator_sim_cart_rom verilator_sim_external_cart \
 	verilator_sim_controller \
 	verilator_sim_vdc verilator_sim_vdc_timing_dma verilator_sim_bg_renderer verilator_sim_sprite_renderer verilator_sim_vce verilator_sim_psg \
 	verilator_sim_bus_control verilator_sim_video_bus verilator_sim_cpu_interrupts verilator_sim_integrated_demo \
@@ -96,6 +96,13 @@ verilator_sim_cart_rom:
 		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
 		$(IADTM_CONSOLE_DIR)/hdl/tg16_system.sv $(IADTM_CONSOLE_DIR)/hvl/tg16_cart_tb.sv
 	./obj_dir_tg16_cart_smoke/Vtg16_cart_tb
+
+verilator_sim_external_cart:
+	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
+		--Mdir obj_dir_tg16_external_cart --top-module tg16_external_cart_tb \
+		$(HUC6280_SOURCES) $(MEMORY_HDL)/simple_dual_port_memory.sv \
+		$(IADTM_CONSOLE_DIR)/hdl/tg16_system.sv $(IADTM_CONSOLE_DIR)/hvl/tg16_external_cart_tb.sv
+	./obj_dir_tg16_external_cart/Vtg16_external_cart_tb +CARTRIDGE_HEX=$(abspath $(IADTM_CONSOLE_DIR)/sw/huc6280_hucard_compat.hex)
 
 verilator_sim_controller:
 	$(VERILATOR) --binary --Wall -Wno-fatal -sv --timing \
@@ -244,7 +251,7 @@ tg16_gate_l: tg16_gate_k verilator_sim_cpu_interrupts verilator_sim_bus_control 
 
 tg16_gate_m: tg16_gate_l verilator_sim_integrated_demo
 
-tg16_gate_n: tg16_gate_m verilator_sim_hucard_compat test_tg16_rom_converter
+tg16_gate_n: tg16_gate_m verilator_sim_hucard_compat verilator_sim_external_cart test_tg16_rom_converter
 
 tg16_gate_o: tg16_gate_n verilator_sim_trace_parity
 
@@ -265,6 +272,6 @@ sta:
 bit: synth fit asm sta
 
 clean:
-	rm -rf obj_dir_tg16 obj_dir_tg16_clocking obj_dir_tg16_wram obj_dir_tg16_ctrl obj_dir_tg16_vdc obj_dir_tg16_vdc_g obj_dir_tg16_bg obj_dir_tg16_sprite obj_dir_tg16_vce obj_dir_tg16_psg obj_dir_tg16_bus obj_dir_tg16_video_bus obj_dir_tg16_irq obj_dir_tg16_demo obj_dir_tg16_compat obj_dir_tg16_trace obj_dir_tg16_board $(PROJECT_DIR)/db \
+	rm -rf obj_dir_tg16 obj_dir_tg16_clocking obj_dir_tg16_wram obj_dir_tg16_ctrl obj_dir_tg16_vdc obj_dir_tg16_vdc_g obj_dir_tg16_bg obj_dir_tg16_sprite obj_dir_tg16_vce obj_dir_tg16_psg obj_dir_tg16_bus obj_dir_tg16_video_bus obj_dir_tg16_irq obj_dir_tg16_demo obj_dir_tg16_compat obj_dir_tg16_external_cart obj_dir_tg16_trace obj_dir_tg16_board $(PROJECT_DIR)/db \
 		$(PROJECT_DIR)/incremental_db \
 		$(PROJECT_DIR)/output_files

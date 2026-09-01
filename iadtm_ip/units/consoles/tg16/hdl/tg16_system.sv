@@ -12,6 +12,7 @@ module tg16_system
     //--------------------------------------//-------------------------------------------
     parameter ROM_HEX = "../../../../iadtm_ip/units/consoles/tg16/sw/huc6280_system_smoke.hex",
     parameter bit CARTRIDGE_ENA = 1'b0,
+    parameter bit EXTERNAL_CART_ENA = 1'b0,
     parameter CARTRIDGE_HEX = "",
     parameter integer TIMER_PRESCALE_CYCLES = 3072
 )  (//--------------------------------------//-------------------------------------------
@@ -43,6 +44,13 @@ module tg16_system
     output wire        o_video_wr,          // Video Write Signal
     output wire [2:0]  o_video_adr,         // Video Address Bus
     output wire [7:0]  o_video_wdat,        // Video Write Data Bus
+    output wire [20:0] o_cart_adr,          // External Cartridge Address Bus
+    output wire        o_cart_cs_n,         // External Cartridge Chip Select (Active Low)
+    output wire        o_cart_rd_n,         // External Cartridge Read (Active Low)
+    output wire        o_cart_wr_n,         // External Cartridge Write (Active Low)
+    output wire [7:0]  o_cart_wdat,         // External Cartridge Write Data Bus
+    input  wire [7:0]  i_cart_rdat,         // External Cartridge Read Data Bus
+    input  wire        i_cart_ready,        // External Cartridge Ready Signal
     output wire        o_sync,              // CPU Sync Signal
     output wire        o_high_speed,        // CPU High Speed Signal
     output wire [9:0]  o_audio,             // Audio Bus
@@ -54,7 +62,8 @@ module tg16_system
     // Internal Signals
     //-----------------------------------------------------------------------------------
     wire  [7:0] w_boot_rom_rdat;            // Boot ROM Read Data
-    wire  [7:0] w_cart_rdat;                // Cartridge Read Data
+    wire  [7:0] w_cart_rom_rdat;            // Internal Cartridge ROM Read Data
+    wire  [7:0] w_cart_rdat;                // Selected Cartridge Read Data
     wire  [7:0] w_work_ram_rdat;            // Work RAM Read Data
     tri   [7:0] w_dat_bus;                 // CPU Data Bus
     wire        w_memory_clk;               // Memory Clock
@@ -64,6 +73,7 @@ module tg16_system
     wire        w_work_ram_sel;             // Work RAM Selected Signal
     wire        w_vdc_sel;                  // VDC Selected Signal
     wire        w_vce_sel;                  // VCE Selected Signal
+    wire        w_external_cart_cycle;       // External Cartridge Cycle Active
     logic [3:0] r_cpu_phase;                // CPU Phase Register
 
     //-----------------------------------------------------------------------------------
@@ -78,6 +88,7 @@ module tg16_system
                                  (o_phy_adr[20:13] <= 8'hFB);
     assign w_vdc_sel = (o_phy_adr[20:10] == 11'h7F8);
     assign w_vce_sel = (o_phy_adr[20:10] == 11'h7F9);
+    assign w_external_cart_cycle = CARTRIDGE_ENA && EXTERNAL_CART_ENA && w_cart_sel;
     assign w_memory_clk = ~i_clk;
     assign w_cpu_ena = (r_cpu_phase == 4'd0) ||
                           (o_high_speed && ((r_cpu_phase == 4'd3) ||
@@ -90,6 +101,7 @@ module tg16_system
                          w_work_ram_sel ? w_work_ram_rdat :
                          (w_vdc_sel || w_vce_sel) ? i_video_rdat :
                          8'hEA) : 8'hZZ;
+    assign w_cart_rdat = EXTERNAL_CART_ENA ? i_cart_rdat : w_cart_rom_rdat;
     assign o_video_acc = w_cpu_ena &&
                             (w_vdc_sel || w_vce_sel) &&
                             (!o_rd_n || !o_wr_n);
@@ -97,6 +109,11 @@ module tg16_system
     assign o_video_wr = !o_wr_n;
     assign o_video_adr = o_phy_adr[2:0];
     assign o_video_wdat = w_dat_bus;
+    assign o_cart_adr = o_phy_adr;
+    assign o_cart_cs_n = ~w_external_cart_cycle;
+    assign o_cart_rd_n = ~(w_external_cart_cycle && o_wr_n);
+    assign o_cart_wr_n = ~(w_external_cart_cycle && !o_wr_n);
+    assign o_cart_wdat = !o_wr_n ? w_dat_bus : 8'h00;
 
     `ifdef VERILATOR
     assign o_debug_wram0 = u_work_ram.mem[0];
@@ -178,7 +195,7 @@ module tg16_system
         .o_rdat               ( w_work_ram_rdat ));// [ 8] Read Data
 
     generate
-        if (CARTRIDGE_ENA) begin : GEN_CART_ROM
+        if (CARTRIDGE_ENA && !EXTERNAL_CART_ENA) begin : GEN_CART_ROM
             simple_dual_port_memory
             #(  //---------------------------------//------------------------------------
                 // Parameters                      // Descriptions
@@ -206,10 +223,10 @@ module tg16_system
                 //  -------------------------------//------------------------------------
                 .i_radr       ( o_phy_adr       ), // [21] Read Address
                 .i_rena       ( 1'b1            ), // [ 1] Read Enable (Active High)
-                .o_rdat       ( w_cart_rdat     ));// [ 8] Read Data
+                .o_rdat       ( w_cart_rom_rdat ));// [ 8] Read Data
         end
         else begin : GEN_CART_ROM_UNUSED
-            assign w_cart_rdat = 8'hEA;
+            assign w_cart_rom_rdat = 8'hEA;
         end
     endgenerate
 
@@ -245,7 +262,8 @@ module tg16_system
         .o_sync               ( o_sync          ), // [ 1] CPU Sync Signal
         .o_audio              ( o_audio         ), // [10] CPU Audio Bus
         .i_rdy                ( w_cpu_ena          // [ 1] CPU Ready Signal (Active High)
-                                && i_ready      ));//
+                    && i_ready
+                    && (!w_external_cart_cycle || i_cart_ready) ));//
 
 endmodule : tg16_system
 `default_nettype wire

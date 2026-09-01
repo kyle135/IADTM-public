@@ -11,7 +11,10 @@ module tg16
 #(  //------------------------------//---------------------------------------------------
     // Parameters                   // Descriptions
     //------------------------------//---------------------------------------------------
-    parameter ROM_HEX = "../sw/huc6280_system_smoke.hex"
+    parameter ROM_HEX = "../sw/huc6280_system_smoke.hex",
+    parameter bit CARTRIDGE_ENA = 1'b0,
+    parameter bit EXTERNAL_CART_ENA = 1'b0,
+    parameter CARTRIDGE_HEX = ""
 ) (//-------------------------------//---------------------------------------------------
     // Global Signals               // Descriptions
     //------------------------------//---------------------------------------------------
@@ -33,7 +36,17 @@ module tg16
     output wire       o_sd_mosi,    // SD Card MOSI
     output wire       o_sd_cs_n,    // SD Card Chip Select (Active Low)
     input  wire       i_sd_miso,    // SD Card MISO
-    output wire       o_sd_clk      // SD Card Clock
+    output wire       o_sd_clk,     // SD Card Clock
+    //------------------------------//---------------------------------------------------
+    // External Cartridge Signals    // Descriptions
+    //------------------------------//---------------------------------------------------
+    output wire [20:0] o_cart_adr,   // External Cartridge Address Bus
+    output wire        o_cart_cs_n,  // External Cartridge Chip Select (Active Low)
+    output wire        o_cart_rd_n,  // External Cartridge Read (Active Low)
+    output wire        o_cart_wr_n,  // External Cartridge Write (Active Low)
+    output wire [7:0]  o_cart_wdat,  // External Cartridge Write Data Bus
+    input  wire [7:0]  i_cart_rdat,  // External Cartridge Read Data Bus
+    input  wire        i_cart_ready  // External Cartridge Ready Signal
 );
 
     //-----------------------------------------------------------------------------------
@@ -302,7 +315,10 @@ module tg16
     #(  //----------------------------------------------//-------------------------------
         // Parameters                                   // Descriptions
         //----------------------------------------------//-------------------------------
-        .ROM_HEX               ( ROM_HEX             )) // ROM HEX File
+        .ROM_HEX               ( ROM_HEX             ), // ROM HEX File
+        .CARTRIDGE_ENA         ( CARTRIDGE_ENA       ), // Cartridge Enable
+        .EXTERNAL_CART_ENA     ( EXTERNAL_CART_ENA   ), // External Cartridge Bus Enable
+        .CARTRIDGE_HEX         ( CARTRIDGE_HEX       )) // Cartridge HEX File
     u_system                                            //-------------------------------
     (   //----------------------------------------------//-------------------------------
         // Global Signals                               // Size & Descriptions
@@ -325,6 +341,13 @@ module tg16
         .o_video_wr            ( w_video_wr          ), // [ 1] Video Write Signal
         .o_video_adr           ( w_video_adr         ), // [ 3] Video Address Bus
         .o_video_wdat          ( w_video_wdat        ), // [ 8] Video Write Data Bus
+        .o_cart_adr            ( o_cart_adr          ), // [21] External Cartridge Address
+        .o_cart_cs_n           ( o_cart_cs_n         ), // [ 1] External Cartridge Chip Select
+        .o_cart_rd_n           ( o_cart_rd_n         ), // [ 1] External Cartridge Read
+        .o_cart_wr_n           ( o_cart_wr_n         ), // [ 1] External Cartridge Write
+        .o_cart_wdat           ( o_cart_wdat         ), // [ 8] External Cartridge Write Data
+        .i_cart_rdat           ( i_cart_rdat         ), // [ 8] External Cartridge Read Data
+        .i_cart_ready          ( i_cart_ready        ), // [ 1] External Cartridge Ready
         .o_sync                ( w_cpu_sync          ), // [ 1] CPU Sync Signal
         .o_high_speed          ( w_cpu_high_speed    ), // [ 1] CPU High-Speed Signal
         .o_audio               ( w_psg_audio         ), // [10] PSG Audio Bus

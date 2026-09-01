@@ -100,13 +100,13 @@ make QUARTUS=/path/to/quartus/bin bit
 - `tg16_line_buffer.sv`: double-buffered scanline store decoupling the compose engine (writes the next world line) from VGA scanout (reads the current one).
 - `tg16_vce.sv`: dual-clock M9K-backed 512x9-bit GRB palette, CTA/data-port semantics, dot-clock enables, blanking, and VGA-ready RGB expansion.
 - `tg16_board_io.sv`: controller protocol and VDC-facing raster/vblank strobes (the former diagnostic pixel generator is gone; pixel data now comes from the renderer pipeline above).
-- `tg16.sv`: board-independent top -- clock/reset, CPU-connected VDC/VCE, the renderer pipeline, synchronized board/master crossings, VGA output, and PSG PWM audio. No FPGA-target conditionals gate the renderer path; it is the same design on every target.
+- `tg16.sv`: board-independent top -- clock/reset, CPU-connected VDC/VCE, the renderer pipeline, synchronized board/master crossings, VGA output, PSG PWM audio, and an optional technology-neutral external cartridge bus. No FPGA-target conditionals gate the renderer path; it is the same design on every target.
 - `sw/tg16_tools/tg16_rom_to_hex.py`: raw `.pce` to linear `$readmemh` conversion with manifest and SHA-256.
 
 ### Remaining TG16-specific modules
 
 - Hardware-qualified PSG analog output and controller connector behavior.
-- Hardware-qualified HuCard interface or external storage loader.
+- Hardware-qualified HuCard physical adapter or external storage loader; the core now exposes an optional external cartridge address/data/control/ready bus, but no SD-card loader owns it yet.
 - Physical/electrical validation of the renderer-driven video path (see [Open Items](#open-items) below) -- it is simulation-proven but has not yet been synthesized or run on a board with the real VRAM/renderer sizing.
 
 ## Top Module
@@ -238,6 +238,7 @@ make verilator_sim_cpu_interrupts
 make verilator_sim_bus_control
 make verilator_sim_integrated_demo
 make verilator_sim_hucard_compat
+make verilator_sim_external_cart
 make test_tg16_rom_converter
 make verilator_sim_trace_parity
 make verilator_sim_board_top
@@ -364,6 +365,7 @@ This spec is implementation-first: it defines concrete module boundaries and pha
 - Interrupt priority/masks plus external RDY and NMI retention through the TG16 wrapper.
 - Gate M deterministic integration of sprite/background composition, scroll, VCE color, controller input, raster IRQ, and stereo PSG output, driven end-to-end through real CPU-style VDC register writes.
 - Gate N source-built HuCard bank/decode matrix and deterministic converter regression.
+- Optional technology-neutral external cartridge bus on `tg16_system.sv` / `tg16.sv`, including address, chip-select, read/write strobes, write data, read data, and ready handshake. `tg16_external_cart_tb.sv` exercises the existing HuCard compatibility image through that bus.
 - Gate O frozen 512-fetch architectural trace parity.
 - Full renderer-driven video pipeline (shared VRAM, raster engine, line buffer) wired into the board top and Verilator-proven.
 
@@ -377,11 +379,12 @@ This spec is implementation-first: it defines concrete module boundaries and pha
 - VDC register, VRAM, raster, interrupt, and DMA behavior.
 - Background and sprite semantics.
 - Cross-subsystem video, input, raster IRQ, and audio demo behavior.
-- Linear HuCard access.
+- Linear HuCard access, including the internal simulation-ROM path and the optional external cartridge bus hook.
 
 **Not yet production-accurate or physically signed off:**
 
 - Quartus/Vivado synthesis, fit, and timing closure against the current renderer-driven design (not yet attempted; see [Open Items](#open-items)).
+- SD-card/external-storage loader or physical HuCard adapter that drives the external cartridge bus in a deployed system.
 - Broad commercial HuCard compatibility beyond the source-built Gate N matrix.
 - Physical EP4CE6/Cmod A7 behavior under real workloads.
 
@@ -394,12 +397,14 @@ The TG16 path is a validated subsystem bring-up implementation, not yet a produc
 3. Close remaining timer/VDC interaction and bus quirks during board integration.
 4. Add deterministic full-frame/audio artifact capture to the integrated demo, beyond the current column-level checks.
 5. Expand the source-built compatibility and reference-trace suites.
-6. Add external I/O constraints and complete physical-board sign-off (`doc/GATE_P_HARDWARE_SIGNOFF.md`).
+6. Add an SD-card loader or physical HuCard adapter around the external cartridge bus.
+7. Add external I/O constraints and complete physical-board sign-off (`doc/GATE_P_HARDWARE_SIGNOFF.md`).
 
 ### Practical Assessment
 
-- Current: Gates A-O are reproducibly closed in simulation, including the renderer pipeline now wired end-to-end. Gate P's prior automated preflight (SOF/fit/timing) predates this work and needs to be re-run.
-- Missing: a synthesis pass against the current design, attached-board evidence, broad compatibility, and production electrical qualification.
+- Current: Gates A-O are reproducibly closed in simulation, including the renderer pipeline now wired end-to-end. The core also exposes an optional external cartridge bus, so the main HuCard RTL hook no longer requires targeting a specific FPGA or storage technology.
+- Validation note: `tg16_external_cart_tb.sv` was added for the external bus path, but the local Windows/WSL Makefile flow currently fails before that target runs because the shared `tools.mk` path parsing reports `target pattern contains no '%'`. Direct Verilator runs were used during bring-up; keep the target in Gate N and rerun it from a clean Linux/toolchain environment before treating it as release evidence.
+- Missing: a synthesis pass against the current design, attached-board evidence, an SD/physical HuCard loader around the external bus, broad compatibility, and production electrical qualification.
 
 ## Revision History
 

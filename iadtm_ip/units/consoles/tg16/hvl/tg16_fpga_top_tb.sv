@@ -19,6 +19,11 @@ module tg16_fpga_top_tb #(
     wire sd_cs_n;
     logic sd_miso;
     wire sd_clk;
+    wire [20:0] cart_address;
+    wire cart_cs_n;
+    wire cart_rd_n;
+    wire cart_wr_n;
+    wire [7:0] cart_write_data;
     logic seen_red;
     logic seen_green;
     logic seen_blue;
@@ -45,7 +50,14 @@ module tg16_fpga_top_tb #(
         .o_sd_mosi(sd_mosi),
         .o_sd_cs_n(sd_cs_n),
         .i_sd_miso(sd_miso),
-        .o_sd_clk(sd_clk)
+        .o_sd_clk(sd_clk),
+        .o_cart_adr(cart_address),
+        .o_cart_cs_n(cart_cs_n),
+        .o_cart_rd_n(cart_rd_n),
+        .o_cart_wr_n(cart_wr_n),
+        .o_cart_wdat(cart_write_data),
+        .i_cart_rdat(8'hEA),
+        .i_cart_ready(1'b1)
     );
 
     always #10 clk = ~clk;
@@ -90,6 +102,8 @@ module tg16_fpga_top_tb #(
             $fatal(1, "board controller path did not reflect key input");
         if ({sd_cs_n, sd_clk, sd_mosi} !== 3'b101)
             $fatal(1, "SD interface not parked in SPI idle");
+        if ({cart_cs_n, cart_rd_n, cart_wr_n} !== 3'b111)
+            $fatal(1, "external cartridge interface not idle by default");
 
         $display("[PASS] tg16_fpga_top_tb VCE+PSG+controller+VDC board paths");
         $finish;

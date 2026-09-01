@@ -17,6 +17,7 @@ TG16_TOPS := \
 	tg16_cart \
 	tg16_clocking \
 	tg16_controller_port \
+	 tg16_external_cart \
 	tg16_fpga_top \
 	tg16_hucard_compat \
 	tg16_integrated_demo \
@@ -79,6 +80,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(TG16_HVL_DIRECTORY)/tg16_cart_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_clocking_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_controller_port_tb.sv \
+	$(TG16_HVL_DIRECTORY)/tg16_external_cart_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_fpga_top_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_hucard_compat_tb.sv \
 	$(TG16_HVL_DIRECTORY)/tg16_integrated_demo_tb.sv \

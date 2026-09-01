@@ -78,7 +78,17 @@ module basys2_top
         .o_sd_mosi  (               ), // [ 1] Master Out Slave In
         .o_sd_cs_n  (               ), // [ 1] Chip Select (Active Low)
         .i_sd_miso  (1'b1           ), // [ 1] Master In Slave Out
-        .o_sd_clk   (               ));// [ 1] Serial Clock
+        .o_sd_clk   (               ), // [ 1] Serial Clock
+        //-----------------------------//------------------------------------------------
+        // External Cartridge Interface // Size & Descriptions
+        //-----------------------------//------------------------------------------------
+        .o_cart_adr (               ), // [21] External Cartridge Address
+        .o_cart_cs_n(               ), // [ 1] External Cartridge Chip Select
+        .o_cart_rd_n(               ), // [ 1] External Cartridge Read
+        .o_cart_wr_n(               ), // [ 1] External Cartridge Write
+        .o_cart_wdat(               ), // [ 8] External Cartridge Write Data
+        .i_cart_rdat(8'hEA          ), // [ 8] External Cartridge Read Data
+        .i_cart_ready(1'b1          ));// [ 1] External Cartridge Ready
 
 endmodule : basys2_top
 
