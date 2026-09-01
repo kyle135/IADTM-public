@@ -94,9 +94,8 @@ module mot_68000
     logic        w_exec_subq_a;                 // Retire SUBQ #n,An at a fetch boundary
     logic        w_exec_alu_dn;                 // Retire ADD/SUB/AND/OR/CMP <Dn>,Dn
     logic        w_exec_eor_dn;                 // Retire EOR Dn,Dn at a fetch boundary
-    logic        w_exec_unop_dn;                // Retire NOT/NEG/NEGX/CLR/TST Dn
     logic        w_alu_writes_reg;              // ALU op has a register destination
-    logic        w_alu_affects_x;               // ALU op latches X (ADD/SUB/NEG/NEGX)
+    logic        w_alu_affects_x;               // ALU op latches X (ADD/SUB/NEG)
     logic        w_exec_clr_d;                  // Retire CLR Dn at a fetch boundary
     logic        w_exec_neg_d;                  // Retire NEG Dn at a fetch boundary
     logic        w_exec_not_d;                  // Retire NOT Dn at a fetch boundary
@@ -313,6 +312,10 @@ module mot_68000
     //-----------------------------------------------------------------------------------
     localparam logic [3:0] ALU_OP_ADD  = 4'h0;
     localparam logic [3:0] ALU_OP_SUB  = 4'h1;
+    localparam logic [3:0] ALU_OP_CMP  = 4'h2;
+    localparam logic [3:0] ALU_OP_AND  = 4'h5;
+    localparam logic [3:0] ALU_OP_OR   = 4'h6;
+    localparam logic [3:0] ALU_OP_EOR  = 4'h7;
     localparam logic [3:0] ALU_OP_NOT  = 4'h8;
     localparam logic [3:0] ALU_OP_NEG  = 4'h9;
     localparam logic [3:0] ALU_OP_CLR  = 4'hB;
@@ -362,11 +365,6 @@ module mot_68000
     // EOR only exists as Dn,<ea>, so its register-direct form writes the EA register.
     assign w_exec_eor_dn = i_fetch_en && !w_fetch_latched && w_dec_is_eor &&
                            (w_dec_ea_mode == 3'b000);
-
-    // Single-operand NOT/NEG/NEGX/CLR/TST on a data register.
-    assign w_exec_unop_dn = i_fetch_en && !w_fetch_latched && (w_dec_ea_mode == 3'b000) &&
-                            (w_dec_is_not || w_dec_is_neg || w_dec_is_negx ||
-                             w_dec_is_clr || w_dec_is_tst);
     assign w_exec_clr_d  = i_fetch_en && !w_fetch_latched && w_dec_is_clr &&
                            (w_dec_ea_mode == 3'b000);
     assign w_exec_neg_d  = i_fetch_en && !w_fetch_latched && w_dec_is_neg &&
@@ -435,18 +433,57 @@ module mot_68000
     assign w_movea_wdata    = (w_dec_move_size == 2'b01) ? {{16{w_move_data[15]}}, w_move_data[15:0]}
                                                           : w_move_data;
 
-    assign w_alu_op   = w_exec_subq_d ? ALU_OP_SUB
-                      : w_exec_clr_d  ? ALU_OP_CLR
-                      : w_exec_neg_d  ? ALU_OP_NEG
-                      : w_exec_not_d  ? ALU_OP_NOT
-                      : w_exec_tst_d  ? ALU_OP_TST
-                                      : ALU_OP_ADD;
-    assign w_alu_size = w_dec_opmode[1:0];
-    assign w_alu_a    = w_sel_d_ea;
-    assign w_alu_b    = (w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d)
-                      ? w_sel_d_ea : w_quick_data;
-    assign w_alu_wdata = (w_alu_size == 2'b00) ? {w_sel_d_ea[31:8], w_alu_result[7:0]}
-                       : (w_alu_size == 2'b01) ? {w_sel_d_ea[31:16], w_alu_result[15:0]}
+    // ALU operand routing. Two-operand ops present the destination on i_a and the source
+    // on i_b; the single-operand ops read i_b only. The An quick forms use the whole
+    // address register regardless of the encoded size and never post flags.
+    always_comb begin : ALU_CONTROL
+        w_alu_op         = ALU_OP_ADD;
+        w_alu_size       = w_dec_opmode[1:0];
+        w_alu_a          = w_sel_d_ea;
+        w_alu_b          = w_quick_data;
+        w_alu_writes_reg = 1'b0;
+        w_alu_affects_x  = 1'b0;
+
+        if (w_exec_addq_d || w_exec_subq_d) begin
+            w_alu_op         = w_exec_subq_d ? ALU_OP_SUB : ALU_OP_ADD;
+            w_alu_writes_reg = 1'b1;
+            w_alu_affects_x  = 1'b1;
+        end
+        else if (w_exec_addq_a || w_exec_subq_a) begin
+            w_alu_op         = w_exec_subq_a ? ALU_OP_SUB : ALU_OP_ADD;
+            w_alu_size       = 2'b10;
+            w_alu_a          = w_sel_a_ea;
+            w_alu_writes_reg = 1'b1;
+        end
+        else if (w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d) begin
+            w_alu_b          = w_sel_d_ea;
+            w_alu_writes_reg = !w_exec_tst_d;
+            w_alu_affects_x  = w_exec_neg_d;
+            if      (w_exec_clr_d) w_alu_op = ALU_OP_CLR;
+            else if (w_exec_neg_d) w_alu_op = ALU_OP_NEG;
+            else if (w_exec_not_d) w_alu_op = ALU_OP_NOT;
+            else                   w_alu_op = ALU_OP_TST;
+        end
+        else if (w_exec_alu_dn) begin
+            w_alu_a          = w_sel_d_reg9;
+            w_alu_b          = w_sel_d_ea;
+            w_alu_writes_reg = !w_dec_is_cmp;
+            w_alu_affects_x  = w_dec_is_add || w_dec_is_sub;
+            if      (w_dec_is_add) w_alu_op = ALU_OP_ADD;
+            else if (w_dec_is_sub) w_alu_op = ALU_OP_SUB;
+            else if (w_dec_is_and) w_alu_op = ALU_OP_AND;
+            else if (w_dec_is_or ) w_alu_op = ALU_OP_OR;
+            else                   w_alu_op = ALU_OP_CMP;
+        end
+        else if (w_exec_eor_dn) begin
+            w_alu_op         = ALU_OP_EOR;
+            w_alu_b          = w_sel_d_reg9;
+            w_alu_writes_reg = 1'b1;
+        end
+    end : ALU_CONTROL
+
+    assign w_alu_wdata = (w_alu_size == 2'b00) ? {w_alu_a[31:8], w_alu_result[7:0]}
+                       : (w_alu_size == 2'b01) ? {w_alu_a[31:16], w_alu_result[15:0]}
                                                  : w_alu_result;
 
     always_comb begin : RF_WRITE_PORT_A
@@ -468,6 +505,19 @@ module mot_68000
             w_rf_wdata = w_alu_wdata;
         end
         else if (w_exec_clr_d || w_exec_neg_d || w_exec_not_d) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
+            w_rf_wdata = w_alu_wdata;
+        end
+        else if (w_exec_addq_a || w_exec_subq_a) begin
+            w_rf_wdata = w_alu_wdata;
+            if (w_dec_ea_reg == 3'b111) w_rf_wr_a7 = 1'b1;
+            else                        w_rf_wr_a  = 7'b000_0001 << w_dec_ea_reg;
+        end
+        else if (w_exec_alu_dn && w_alu_writes_reg) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_reg9;
+            w_rf_wdata = w_alu_wdata;
+        end
+        else if (w_exec_eor_dn) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
             w_rf_wdata = w_alu_wdata;
         end
@@ -520,19 +570,20 @@ module mot_68000
         end
     end : RF_WRITE_PORT_B
 
-    // MOVE (not MOVEA), MOVEQ and SWAP post size-qualified flags; MOVE <ea>,CCR loads the
-    // CCR byte verbatim. EXG, MOVEA, MOVE SR,Dn and MOVE USP leave the flags alone.
+    // MOVE (not MOVEA), MOVEQ, SWAP and the flag-setting ALU ops post size-qualified
+    // flags; MOVE <ea>,CCR loads the CCR byte verbatim. EXG, MOVEA, MOVE SR,Dn, MOVE USP
+    // and the ADDQ/SUBQ An forms leave the flags alone.
     assign w_ccr_load = w_exec_moveq || w_exec_swap || w_exec_addq_d || w_exec_subq_d ||
                         w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d ||
+                        w_exec_alu_dn || w_exec_eor_dn ||
                         w_exec_move_reg || w_exec_move_to_ccr;
 
     always_comb begin : CCR_WDATA_MUX
         if (w_exec_move_to_ccr)
             w_ccr_wdata = w_sel_d_ea[7:0];
-        else if (w_exec_addq_d || w_exec_subq_d)
-            w_ccr_wdata = {3'b000, w_alu_x, w_alu_n, w_alu_z, w_alu_v, w_alu_c};
-        else if (w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d)
-            w_ccr_wdata = {3'b000, w_exec_neg_d ? w_alu_x : w_sr_x,
+        else if (w_exec_addq_d || w_exec_subq_d || w_exec_clr_d || w_exec_neg_d ||
+                 w_exec_not_d  || w_exec_tst_d  || w_exec_alu_dn || w_exec_eor_dn)
+            w_ccr_wdata = {3'b000, w_alu_affects_x ? w_alu_x : w_sr_x,
                            w_alu_n, w_alu_z, w_alu_v, w_alu_c};
         else if (w_exec_swap)
             w_ccr_wdata = {3'b000, w_sr_x, w_move_swap_result[31],
