@@ -45,7 +45,9 @@ execution currently comes from `aoR3000`, whose upstream project reports
 instruction-by-instruction comparison against VMIPS. Its Avalon-MM master is
 serialized onto the PS1 simple bus by `ps1_cpu`. Peripheral behavior (datapath
 and control FSMs) has not been implemented yet. The CPU resets at virtual
-`0xBFC00000`, which its MMU maps to the PS1 BIOS physical address `0x1FC00000`.
+`0xBFC00000`, which its MMU maps to the PS1 BIOS physical address `0x1FC00000`;
+`ps1.sv` now names that MIPS reset-vector contract explicitly and binds BIOS
+decode to the physical reset window.
 Follow the `nes`/`sms`/`tg16` pattern for board integration: shared core
 here, board-specific top wrappers and synthesis projects under
 `iadtm_fpga/xilinx/<board>/ps1/`.
@@ -109,8 +111,10 @@ path but does not replace upstream instruction-level conformance testing.
 Goal: the CPU can fetch and execute real code out of `ps1_ram`/`ps1_bios`
 over the shared system bus.
 
-- [ ] `ps1_bios` holds a real BIOS image; the CPU fetches from the KSEG1
-      reset vector (`0xBFC00000`) out of reset.
+- [x] The wrapper explicitly adopts the MIPS reset-vector contract: the CPU
+      fetches from virtual `0xBFC00000`, mapped to physical `0x1FC00000`, and
+      BIOS decode is anchored at that physical reset window.
+- [ ] `ps1_bios` holds a real BIOS image at the physical reset window.
 - [ ] Load/store byte-enables (`LB`/`LH`/`LW`/`SB`/`SH`/`SW`) round-trip
       correctly through `ps1_ram`.
 - [ ] Scratchpad reads/writes (internal to `ps1_cpu`) never appear on the
@@ -123,8 +127,10 @@ Modules: `ps1_cpu`, `ps1_ram`, `ps1_bios`.
 Implemented slice: `ps1_ram` now provides 2 MB word-addressed storage with
 byte-lane writes, and `ps1_bios` provides a 512 KB read-only image with optional
 `$readmemh` preload. The top-level `BIOS_FILE` parameter forwards a board image
-to the BIOS block. A real BIOS image, CPU load path, scratchpad isolation, and
-wait-state tests remain required to close this gate.
+to the BIOS block. `ps1.sv` explicitly ties BIOS decode to the canonical MIPS
+reset-vector physical address, and `make cpu_smoke` exercises that boot path
+with a directed ROM. A real BIOS image, full CPU load path, scratchpad isolation,
+and wait-state tests remain required to close this gate.
 
 ### Gate 3 — COP0 exceptions & interrupts
 

@@ -158,6 +158,13 @@ module ps1
     //-----------------------------------------------------------------------------------
     // Address decode constants
     //-----------------------------------------------------------------------------------
+    // Canonical MIPS boot contract: the CPU resets at KSEG1 0xBFC00000, which the
+    // MMU maps to the physical window 0x1FC00000. Keep that link explicit in the PS1
+    // wrapper so the BIOS decode matches the CPU reset entry rather than a bench-local
+    // convention.
+    localparam logic [31:0] MIPS_RESET_VECTOR_VIRTUAL = 32'hBFC0_0000;
+    localparam logic [31:0] MIPS_RESET_VECTOR_PHYSICAL = 32'h1FC0_0000;
+
     localparam ADR_RAM_TOP   = 32'h001F_FFFF;
     localparam ADR_IO_BASE   = 32'h1F80_1040;
     localparam ADR_IO_TOP    = 32'h1F80_105F;
@@ -167,7 +174,7 @@ module ps1
     localparam ADR_GPU_GP1   = 32'h1F80_1814;
     localparam ADR_SPU_BASE  = 32'h1F80_1C00;
     localparam ADR_SPU_TOP   = 32'h1F80_1FFF;
-    localparam ADR_BIOS_BASE = 32'h1FC0_0000;
+    localparam ADR_BIOS_BASE = MIPS_RESET_VECTOR_PHYSICAL;
     localparam ADR_BIOS_TOP  = 32'h1FC7_FFFF;
 
     //-----------------------------------------------------------------------------------
