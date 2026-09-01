@@ -87,16 +87,19 @@ module mot_68000
     logic        w_fetch_pulse;                 // One-shot fetch pulse from a level input
     logic        w_fetch_latched;               // Tracks a held fetch-enable input
     logic        w_exec_moveq;                  // Retire decoded MOVEQ at a fetch boundary
+    logic        w_exec_swap;                   // Retire decoded SWAP at a fetch boundary
     logic [31:0] w_moveq_value;                 // Sign-extended MOVEQ immediate value
+    logic [31:0] w_move_data;                   // MOVEQ or SWAP input value
+    logic [31:0] w_rf_wdata;                    // Register-file writeback value
     logic [ 7:0] w_rf_wr_d;                     // Register-file Dn write strobes
     logic [ 7:0] w_ccr_wdata;                   // MOVEQ CCR update (X preserved)
     // Architectural-state outputs (Gate 1) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
-    logic [31:0] w_reg_d  [0:7];                // D0-D7
-    logic [31:0] w_reg_a  [0:6];                // A0-A6
-    logic [31:0] w_reg_usp;                     // User stack pointer
-    logic [31:0] w_reg_ssp;                     // Supervisor stack pointer
-    logic [31:0] w_reg_a7;                      // Banked A7
+    wire  [31:0] w_reg_d  [0:7];                // D0-D7
+    wire  [31:0] w_reg_a  [0:6];                // A0-A6
+    wire  [31:0] w_reg_usp;                     // User stack pointer
+    wire  [31:0] w_reg_ssp;                     // Supervisor stack pointer
+    wire  [31:0] w_reg_a7;                      // Banked A7
     logic [31:0] w_pc;                          // Program counter
     logic [15:0] w_sr;                          // Full status register
     logic        w_sr_t;                        // Trace bit
@@ -281,9 +284,33 @@ module mot_68000
     // the opcode captured by the preceding fetch, so retire it on the next fetch
     // input's rising edge. w_fetch_latched makes this a one-shot for held inputs.
     assign w_exec_moveq  = i_fetch_en && !w_fetch_latched && w_dec_is_moveq;
+    assign w_exec_swap   = i_fetch_en && !w_fetch_latched && w_dec_is_swap;
     assign w_moveq_value = {{24{w_dec_moveq_data[7]}}, w_dec_moveq_data};
-    assign w_rf_wr_d     = w_exec_moveq ? (8'b0000_0001 << w_dec_reg9) : 8'h00;
-    assign w_ccr_wdata   = {3'b000, w_sr_x, w_move_n, w_move_z, w_move_v, w_move_c};
+
+    always_comb begin : MOVE_DATA_MUX
+        w_move_data = w_moveq_value;
+        if (w_dec_is_swap) begin
+            case (w_dec_ea_reg)
+                3'b000: w_move_data = w_reg_d[0];
+                3'b001: w_move_data = w_reg_d[1];
+                3'b010: w_move_data = w_reg_d[2];
+                3'b011: w_move_data = w_reg_d[3];
+                3'b100: w_move_data = w_reg_d[4];
+                3'b101: w_move_data = w_reg_d[5];
+                3'b110: w_move_data = w_reg_d[6];
+                3'b111: w_move_data = w_reg_d[7];
+            endcase
+        end
+    end : MOVE_DATA_MUX
+
+    assign w_rf_wr_d     = w_exec_moveq ? (8'b0000_0001 << w_dec_reg9)
+                       : w_exec_swap  ? (8'b0000_0001 << w_dec_ea_reg)
+                                      : 8'h00;
+    assign w_rf_wdata    = w_exec_swap ? w_move_swap_result : w_moveq_value;
+    assign w_ccr_wdata   = {3'b000, w_sr_x,
+                            w_exec_swap ? w_move_swap_result[31] : w_move_n,
+                            w_exec_swap ? (w_move_swap_result == '0) : w_move_z,
+                            w_move_v, w_move_c};
 
     // TODO: replace these skeleton tie-offs once the datapath and control sub-modules
     //       drive the external bus. The values below hold the interface in its safe
@@ -369,14 +396,14 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         .i_s                ( w_sr_s                 ), // [I][1]  Supervisor mode (SR[S])
         //----------------------------------------------//-------------------------------
-        // Write port (MOVEQ only; control unit pending)// Size & Descriptions
+        // Write port (MOVEQ/SWAP only; control pending)// Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_wr_d             ( w_rf_wr_d              ), // [I][8]  D0-D7 write-enable
         .i_wr_a             ( 7'h00                  ), // [I][7]  A0-A6 write-enable
         .i_wr_a7            ( 1'b0                   ), // [I][1]  Banked A7 write-enable
         .i_wr_usp           ( 1'b0                   ), // [I][1]  Direct USP write-enable
         .i_wr_ssp           ( 1'b0                   ), // [I][1]  Direct SSP write-enable
-        .i_wdata            ( w_moveq_value          ), // [I][32] MOVEQ sign-extended data
+        .i_wdata            ( w_rf_wdata              ), // [I][32] MOVEQ/SWAP writeback
         //----------------------------------------------//-------------------------------
         // Read ports                                   // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -419,11 +446,11 @@ module mot_68000
         .i_clk              ( i_clk                  ), // [ 1] System clock
         .i_rst_n            ( i_rst_n                ), // [ 1] Active-low sync reset
         //----------------------------------------------//-------------------------------
-        // Write ports (MOVEQ CCR only; control pending)// Size & Descriptions
+        // Write ports (MOVEQ/SWAP CCR; control pending)// Size & Descriptions
         //----------------------------------------------//-------------------------------
         .i_wr_sr            ( 1'b0                   ), // [ 1] Load whole SR
         .i_sr_wdata         ( 16'h0000               ), // [16] Whole-SR load value
-        .i_wr_ccr           ( w_exec_moveq           ), // [ 1] Load CCR byte only
+        .i_wr_ccr           ( w_exec_moveq || w_exec_swap ), // [ 1] Load CCR byte only
         .i_ccr_wdata        ( w_ccr_wdata             ), // [ 8] CCR-byte load value
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
@@ -672,10 +699,10 @@ module mot_68000
         .D                  ( 32                     )) // Register width in bits
     u_move_unit                                         //-------------------------------
     (   //----------------------------------------------//-------------------------------
-        // Inputs (MOVEQ only; source mux pending)      // Size & Descriptions
+        // Inputs (MOVEQ/SWAP only; source mux pending) // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_data             ( w_moveq_value          ), // [32] MOVEQ source value
-        .i_size             ( 2'b10                  ), // [2] MOVEQ always writes a longword
+        .i_data             ( w_move_data            ), // [32] MOVEQ/SWAP source value
+        .i_size             ( 2'b10                  ), // [2] MOVEQ/SWAP longword flags
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------

@@ -163,8 +163,30 @@ module mot_68000_tb;
         if (dut.u_register_file.o_d[0] !== 32'h0000_007F) $fatal(1, "MOVEQ #127,D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
         if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "MOVEQ #127,D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
 
+        // SWAP exchanges Dn's upper and lower words and updates N/Z/V/C as a longword.
+        fetch_word_pulse(16'h7001); // MOVEQ #1,D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0001) $fatal(1, "MOVEQ #1,D0 setup mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        fetch_word_pulse(16'h4840); // SWAP D0
+        #1;
+        if (dut.w_dec_is_swap !== 1'b1) $fatal(1, "SWAP D0 did not decode as SWAP");
+        if (dut.w_dec_ea_reg !== 3'b000) $fatal(1, "SWAP D0 selected wrong register");
+        if (dut.w_move_data !== 32'h0000_0001) $fatal(1, "SWAP D0 source mismatch. Got %08h", dut.w_move_data);
+        if (dut.w_move_swap_result !== 32'h0001_0000) $fatal(1, "SWAP D0 datapath mismatch. Got %08h", dut.w_move_swap_result);
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0001_0000) $fatal(1, "SWAP D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h00) $fatal(1, "SWAP D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h4843); // SWAP D3 (D3 is zero from MOVEQ #0,D3)
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[3] !== 32'h0000_0000) $fatal(1, "SWAP D3 zero result mismatch. Got %08h", dut.u_register_file.o_d[3]);
+        if (dut.u_status_register.o_ccr !== 8'h04) $fatal(1, "SWAP D3 zero CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
         fetch_en = 1'b0;
-        $display("[mot_68000_tb] PASS: fetch sequencing and MOVEQ execution checks passed");
+        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, and SWAP execution checks passed");
         $finish;
     end
 
