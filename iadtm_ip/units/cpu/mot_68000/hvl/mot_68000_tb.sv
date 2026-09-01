@@ -403,6 +403,33 @@ module mot_68000_tb;
         if (dut.u_status_register.o_ccr !== 8'h15) $fatal(1, "ADDQ.L #1,D2 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
 
         //-------------------------------------------------------------------------------
+        // Dn-direct single-operand ALU forms. CLR/NOT/TST preserve X; NEG updates it.
+        //-------------------------------------------------------------------------------
+        fetch_word_pulse(16'h4280); // CLR.L D0
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_0000) $fatal(1, "CLR.L D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h14) $fatal(1, "CLR.L D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h4640); // NOT.W D0 -> low word ffff, X preserved
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_FFFF) $fatal(1, "NOT.W D0 result mismatch. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h18) $fatal(1, "NOT.W D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h4401); // NEG.B D1: 0x78 -> 0x88, C/X set
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[1] !== 32'h0000_0088) $fatal(1, "NEG.B D1 result mismatch. Got %08h", dut.u_register_file.o_d[1]);
+        if (dut.u_status_register.o_ccr !== 8'h19) $fatal(1, "NEG.B D1 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        fetch_word_pulse(16'h4A80); // TST.L D0 leaves D0 untouched and preserves X
+        fetch_word_pulse(16'h4E71); // NOP
+        #1;
+        if (dut.u_register_file.o_d[0] !== 32'h0000_FFFF) $fatal(1, "TST.L D0 wrote back unexpectedly. Got %08h", dut.u_register_file.o_d[0]);
+        if (dut.u_status_register.o_ccr !== 8'h10) $fatal(1, "TST.L D0 CCR mismatch. Got %02h", dut.u_status_register.o_ccr);
+
+        //-------------------------------------------------------------------------------
         // MOVE Dn,SR is privileged and loads the whole SR. D5 holds 0x0000_001F, so this
         // also drops the CPU out of supervisor state.
         //-------------------------------------------------------------------------------
@@ -421,7 +448,7 @@ module mot_68000_tb;
         if (dut.u_register_file.o_a[5] !== 32'h0000_007F) $fatal(1, "MOVE USP,A5 executed in user state. Got %08h", dut.u_register_file.o_a[5]);
 
         fetch_en = 1'b0;
-        $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA and ADDQ/SUBQ execution checks passed");
+    $display("[mot_68000_tb] PASS: fetch sequencing, MOVEQ, SWAP, register-direct MOVE/MOVEA, EXG, MOVE SR/CCR, MOVE USP, LEA, ADDQ/SUBQ and single-operand ALU execution checks passed");
         $finish;
     end
 

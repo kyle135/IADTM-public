@@ -39,8 +39,9 @@ inputs wired to the EA unit. The architectural state (D0-D7, A0-A6, A7 banked,
 PC, SR/CCR) exists as real, reset-correct storage sub-modules. Gate 4 now
 executes its register-only data-movement subset plus `LEA <ea>,An` for valid
 memory effective-address forms that need no data bus cycle. Gate 5 has begun
-with executable data-register-direct `ADDQ`/`SUBQ`, including size-qualified
-byte/word/long writeback and X/N/Z/V/C updates.
+with executable data-register-direct `ADDQ`/`SUBQ` plus Dn-direct
+`CLR`/`NOT`/`NEG`/`TST`, including size-qualified byte/word/long writeback and
+X/N/Z/V/C updates.
 The fetch/decode front end decodes every opcode line — the full CISC opcode map is either
 resolved to a named instruction or flagged illegal, confirmed by an exhaustive
 65,536-opcode sweep with zero unclassified encodings and zero overlaps. The
@@ -72,8 +73,9 @@ the control unit, source/destination multiplexers, and bus sequencer.
   task to generate one-shot fetch pulses, matching the intended hardware
   semantics and preventing double-advance timing bugs. It also executes
   `MOVEQ #-1,D2`, `MOVEQ #0,D3`, `MOVEQ #127,D0`, and `SWAP D0/D3`, verifying
-  longword sign extension, Dn selection, word-half exchange, and N/Z/V/C CCR
-  updates (with X preserved).
+  longword sign extension, Dn selection, word-half exchange, byte/word lane
+  preservation for Dn writes, MOVEA.W sign-extension, and N/Z/V/C CCR updates
+  (with X preserved where required).
   Passes under `make iverilog_all` with Icarus Verilog and `vvp`.
 - `hvl/mot_68000_ea_tb.sv` — Gate 3 regression for the effective-address unit.
   Verifies combinational EA computation for all 14 addressing modes:
@@ -504,10 +506,12 @@ operations this ALU also covers or will be driven through by later
 gates), verified against 21 hand-computed directed cases with an Icarus
 Verilog testbench (not yet checked in -- no `hvl/` baseline lands until
 Gate 10). The top-level smoke now executes data-register-direct `ADDQ`/`SUBQ`
-for byte/word/long sizes, preserving untouched Dn lanes and updating X/N/Z/V/C.
-MULU/MULS/DIVU/DIVS are multi-cycle and remain unimplemented; CMPA/ADDA/SUBA
-(address-register-wide comparisons/arithmetic that never affect CCR), EXT, and
-memory-referencing arithmetic are unimplemented pending the control unit.
+for byte/word/long sizes plus Dn-direct `CLR`/`NOT`/`NEG`/`TST`, preserving
+untouched Dn lanes, suppressing TST writeback, preserving X for CLR/NOT/TST, and
+updating X for arithmetic forms. MULU/MULS/DIVU/DIVS are multi-cycle and remain
+unimplemented; CMPA/ADDA/SUBA (address-register-wide comparisons/arithmetic
+that never affect CCR), EXT, and memory-referencing arithmetic are unimplemented
+pending the control unit.
 
 Define Gate 6 as the logic/shift/bit gate: AND/OR/EOR/NOT (and the CCR/SR
 immediate forms), the full shift/rotate set (ASL/ASR, LSL/LSR, ROL/ROR,

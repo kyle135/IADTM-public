@@ -90,6 +90,17 @@ module mot_68000
     logic        w_exec_swap;                   // Retire decoded SWAP at a fetch boundary
     logic        w_exec_addq_d;                 // Retire ADDQ #n,Dn at a fetch boundary
     logic        w_exec_subq_d;                 // Retire SUBQ #n,Dn at a fetch boundary
+    logic        w_exec_addq_a;                 // Retire ADDQ #n,An at a fetch boundary
+    logic        w_exec_subq_a;                 // Retire SUBQ #n,An at a fetch boundary
+    logic        w_exec_alu_dn;                 // Retire ADD/SUB/AND/OR/CMP <Dn>,Dn
+    logic        w_exec_eor_dn;                 // Retire EOR Dn,Dn at a fetch boundary
+    logic        w_exec_unop_dn;                // Retire NOT/NEG/NEGX/CLR/TST Dn
+    logic        w_alu_writes_reg;              // ALU op has a register destination
+    logic        w_alu_affects_x;               // ALU op latches X (ADD/SUB/NEG/NEGX)
+    logic        w_exec_clr_d;                  // Retire CLR Dn at a fetch boundary
+    logic        w_exec_neg_d;                  // Retire NEG Dn at a fetch boundary
+    logic        w_exec_not_d;                  // Retire NOT Dn at a fetch boundary
+    logic        w_exec_tst_d;                  // Retire TST Dn at a fetch boundary
     logic        w_exec_move_reg;               // Retire register-direct MOVE at a fetch boundary
     logic        w_exec_movea_reg;              // Retire register-direct MOVEA at a fetch boundary
     logic        w_exec_exg;                    // Retire EXG at a fetch boundary
@@ -300,8 +311,12 @@ module mot_68000
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    localparam logic [3:0] ALU_OP_ADD = 4'h0;
-    localparam logic [3:0] ALU_OP_SUB = 4'h1;
+    localparam logic [3:0] ALU_OP_ADD  = 4'h0;
+    localparam logic [3:0] ALU_OP_SUB  = 4'h1;
+    localparam logic [3:0] ALU_OP_NOT  = 4'h8;
+    localparam logic [3:0] ALU_OP_NEG  = 4'h9;
+    localparam logic [3:0] ALU_OP_CLR  = 4'hB;
+    localparam logic [3:0] ALU_OP_TST  = 4'hC;
 
     logic [31:0] w_pc_inc;                      // PC after a 16-bit fetch
     assign w_pc_inc = w_pc + 32'd2;             // 68000 fetch advances by one word
@@ -327,6 +342,38 @@ module mot_68000
     assign w_exec_addq_d = i_fetch_en && !w_fetch_latched && w_dec_is_addq &&
                            (w_dec_ea_mode == 3'b000);
     assign w_exec_subq_d = i_fetch_en && !w_fetch_latched && w_dec_is_subq &&
+                           (w_dec_ea_mode == 3'b000);
+
+    // ADDQ/SUBQ on an address register ignore the size field, update the whole An, and
+    // leave the CCR alone. Byte is not a legal size for the An form.
+    assign w_exec_addq_a = i_fetch_en && !w_fetch_latched && w_dec_is_addq &&
+                           (w_dec_ea_mode == 3'b001) && (w_dec_opmode[1:0] != 2'b00);
+    assign w_exec_subq_a = i_fetch_en && !w_fetch_latched && w_dec_is_subq &&
+                           (w_dec_ea_mode == 3'b001) && (w_dec_opmode[1:0] != 2'b00);
+
+    // ADD/SUB/AND/OR/CMP in their <ea>,Dn direction with a Dn source. The decoder has
+    // already carved the opmode[2]=1 Dn/An-direct slots out of these (they are
+    // ADDX/SUBX/ABCD/SBCD/EXG), so direction 0 is the only register-direct form.
+    assign w_exec_alu_dn = i_fetch_en && !w_fetch_latched && (w_dec_ea_mode == 3'b000) &&
+                           !w_dec_opmode[2] &&
+                           (w_dec_is_add || w_dec_is_sub || w_dec_is_and ||
+                            w_dec_is_or  || w_dec_is_cmp);
+
+    // EOR only exists as Dn,<ea>, so its register-direct form writes the EA register.
+    assign w_exec_eor_dn = i_fetch_en && !w_fetch_latched && w_dec_is_eor &&
+                           (w_dec_ea_mode == 3'b000);
+
+    // Single-operand NOT/NEG/NEGX/CLR/TST on a data register.
+    assign w_exec_unop_dn = i_fetch_en && !w_fetch_latched && (w_dec_ea_mode == 3'b000) &&
+                            (w_dec_is_not || w_dec_is_neg || w_dec_is_negx ||
+                             w_dec_is_clr || w_dec_is_tst);
+    assign w_exec_clr_d  = i_fetch_en && !w_fetch_latched && w_dec_is_clr &&
+                           (w_dec_ea_mode == 3'b000);
+    assign w_exec_neg_d  = i_fetch_en && !w_fetch_latched && w_dec_is_neg &&
+                           (w_dec_ea_mode == 3'b000);
+    assign w_exec_not_d  = i_fetch_en && !w_fetch_latched && w_dec_is_not &&
+                           (w_dec_ea_mode == 3'b000);
+    assign w_exec_tst_d  = i_fetch_en && !w_fetch_latched && w_dec_is_tst &&
                            (w_dec_ea_mode == 3'b000);
 
     // Register-direct MOVE/MOVEA: both source and destination EA modes are register-direct.
@@ -388,10 +435,16 @@ module mot_68000
     assign w_movea_wdata    = (w_dec_move_size == 2'b01) ? {{16{w_move_data[15]}}, w_move_data[15:0]}
                                                           : w_move_data;
 
-    assign w_alu_op   = w_exec_subq_d ? ALU_OP_SUB : ALU_OP_ADD;
+    assign w_alu_op   = w_exec_subq_d ? ALU_OP_SUB
+                      : w_exec_clr_d  ? ALU_OP_CLR
+                      : w_exec_neg_d  ? ALU_OP_NEG
+                      : w_exec_not_d  ? ALU_OP_NOT
+                      : w_exec_tst_d  ? ALU_OP_TST
+                                      : ALU_OP_ADD;
     assign w_alu_size = w_dec_opmode[1:0];
     assign w_alu_a    = w_sel_d_ea;
-    assign w_alu_b    = w_quick_data;
+    assign w_alu_b    = (w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d)
+                      ? w_sel_d_ea : w_quick_data;
     assign w_alu_wdata = (w_alu_size == 2'b00) ? {w_sel_d_ea[31:8], w_alu_result[7:0]}
                        : (w_alu_size == 2'b01) ? {w_sel_d_ea[31:16], w_alu_result[15:0]}
                                                  : w_alu_result;
@@ -411,6 +464,10 @@ module mot_68000
             w_rf_wdata = w_move_swap_result;
         end
         else if (w_exec_addq_d || w_exec_subq_d) begin
+            w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
+            w_rf_wdata = w_alu_wdata;
+        end
+        else if (w_exec_clr_d || w_exec_neg_d || w_exec_not_d) begin
             w_rf_wr_d  = 8'b0000_0001 << w_dec_ea_reg;
             w_rf_wdata = w_alu_wdata;
         end
@@ -466,6 +523,7 @@ module mot_68000
     // MOVE (not MOVEA), MOVEQ and SWAP post size-qualified flags; MOVE <ea>,CCR loads the
     // CCR byte verbatim. EXG, MOVEA, MOVE SR,Dn and MOVE USP leave the flags alone.
     assign w_ccr_load = w_exec_moveq || w_exec_swap || w_exec_addq_d || w_exec_subq_d ||
+                        w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d ||
                         w_exec_move_reg || w_exec_move_to_ccr;
 
     always_comb begin : CCR_WDATA_MUX
@@ -473,6 +531,9 @@ module mot_68000
             w_ccr_wdata = w_sel_d_ea[7:0];
         else if (w_exec_addq_d || w_exec_subq_d)
             w_ccr_wdata = {3'b000, w_alu_x, w_alu_n, w_alu_z, w_alu_v, w_alu_c};
+        else if (w_exec_clr_d || w_exec_neg_d || w_exec_not_d || w_exec_tst_d)
+            w_ccr_wdata = {3'b000, w_exec_neg_d ? w_alu_x : w_sr_x,
+                           w_alu_n, w_alu_z, w_alu_v, w_alu_c};
         else if (w_exec_swap)
             w_ccr_wdata = {3'b000, w_sr_x, w_move_swap_result[31],
                            (w_move_swap_result == '0), w_move_v, w_move_c};
