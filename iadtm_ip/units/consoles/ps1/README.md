@@ -1,11 +1,12 @@
 # PlayStation (PS1)
 
-**Status:** interface sketch. Every sub-module (`ps1_cpu`, `ps1_cpu_coprocessor_2`
-/ GTE, `ps1_gpu`, `ps1_spu`, `ps1_ram`, `ps1_bios`, `ps1_io`, `ps1_cdrom`) has a
-real, lint-clean top-level port list and is wired together on a shared system
-bus in `ps1.sv`. No internal datapath/control logic exists yet — see
-[Emulation Gates](#emulation-gates) below for the staged path from here to a
-working console.
+**Status:** CPU integration bring-up. Every sub-module (`ps1_cpu`,
+`ps1_cpu_coprocessor_2` / GTE, `ps1_gpu`, `ps1_spu`, `ps1_ram`, `ps1_bios`,
+`ps1_io`, `ps1_cdrom`) has a real, lint-clean top-level port list and is wired
+together on a shared system bus in `ps1.sv`. `ps1_cpu` now wraps the repository's
+existing `mips32_1` core; `make cpu_smoke` verifies a BIOS fetch and RAM store.
+The remaining peripherals still have no internal datapath/control logic — see
+[Emulation Gates](#emulation-gates) below for the staged path forward.
 
 ## Planned layout
 
@@ -30,8 +31,11 @@ Follows the same shape as the other consoles in this category (see
 | CD-ROM | SD card disc image (SPI), in place of the Sony mechanism |
 | I/O | 2x controller/memory-card ports, serial I/O |
 
-Interface-level RTL exists for every sub-module under `hdl/`; behavior
-(datapath, control FSMs, cache/pipeline logic) has not been implemented yet.
+Interface-level RTL exists for every sub-module under `hdl/`. CPU integer
+execution currently comes from `mips32_1`; peripheral behavior (datapath and
+control FSMs) has not been implemented yet. The CPU resets at virtual
+`0xBFC00000`, which its MMU maps to the PS1 BIOS physical address
+`0x1FC00000`.
 Follow the `nes`/`sms`/`tg16` pattern for board integration: shared core
 here, board-specific top wrappers and synthesis projects under
 `iadtm_fpga/xilinx/<board>/ps1/`.
@@ -79,6 +83,15 @@ correctly in isolation.
       instruction.
 
 Modules: `ps1_cpu`.
+
+Current blocker: a directed `BNE` program exposed shared `mips32_1` control
+issues that must be fixed before this gate can be closed. Branch target
+calculation currently uses the ahead-of-pipeline fetch PC rather than the
+decoded branch PC, and the branch-delay flush propagates upstream as
+`rd_flush`, erasing the target instruction. The PS1 AHB-to-simple-bus adapter
+also needs a queued write path before it can preserve address/data association
+for closely spaced stores. The existing `make cpu_smoke` covers the stable BIOS
+reset fetch and one-store integration slice only.
 
 ### Gate 2 — System bus + memory-mapped boot
 

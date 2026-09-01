@@ -36,6 +36,8 @@ module mot_68000
     //------------------------------------------//---------------------------------------
     input  wire          i_clk,                 // [CLK] System clock
     input  wire          i_rst_n,                // [/RESET] Active-low reset (bidir on chip)
+    input  wire          i_fetch_en,             // [1] Fetch word valid; IR load + PC increment
+    input  wire  [ 15:0] i_fetch_word,           // [16] Fetched opcode/extension word
     //------------------------------------------//---------------------------------------
     // Asynchronous bus control                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -80,6 +82,8 @@ module mot_68000
     // Local nets
     //-----------------------------------------------------------------------------------
     logic w_unused;                             // Sink for not-yet-consumed inputs (skeleton)
+    logic        w_fetch_pulse;                 // One-shot fetch pulse from a level input
+    logic        w_fetch_latched;               // Tracks a held fetch-enable input
     // Architectural-state outputs (Gate 1) -- not yet consumed by any control/datapath
     // sub-module, so they are sunk below alongside the skeleton's other unused nets.
     logic [31:0] w_reg_d  [0:7];                // D0-D7
@@ -251,6 +255,22 @@ module mot_68000
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
+    logic [31:0] w_pc_inc;                      // PC after a 16-bit fetch
+    assign w_pc_inc = w_pc + 32'd2;             // 68000 fetch advances by one word
+
+    always_ff @(posedge i_clk or negedge i_rst_n) begin : FETCH_PULSE
+        if (!i_rst_n) begin
+            w_fetch_latched <= 1'b0;
+            w_fetch_pulse   <= 1'b0;
+        end else if (i_fetch_en) begin
+            w_fetch_pulse   <= !w_fetch_latched;
+            w_fetch_latched <= 1'b1;
+        end else begin
+            w_fetch_pulse   <= 1'b0;
+            w_fetch_latched <= 1'b0;
+        end
+    end : FETCH_PULSE
+
     // TODO: replace these skeleton tie-offs once the datapath and control sub-modules
     //       drive the external bus. The values below hold the interface in its safe
     //       post-reset idle state (all strobes deasserted, data bus and /HALT released).
@@ -366,8 +386,8 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         // Load port (tied off: no fetch front end yet) // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_wr               ( 1'b0                   ), // [I][1]  Load enable
-        .i_wdata            ( 32'h0000_0000          ), // [I][32] Load value
+        .i_wr               ( w_fetch_pulse          ), // [I][1]  One-shot fetch advances PC by 2 bytes
+        .i_wdata            ( w_pc_inc               ), // [I][32] PC after fetch
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------
@@ -415,8 +435,8 @@ module mot_68000
         //----------------------------------------------//-------------------------------
         // Load port (tied off: no fetch sequencer yet) // Size & Descriptions
         //----------------------------------------------//-------------------------------
-        .i_wr               ( 1'b0                   ), // [ 1] Load enable
-        .i_data             ( 16'h0000               ), // [16] Fetched operation word
+        .i_wr               ( w_fetch_pulse          ), // [ 1] Load on one-shot fetch pulse
+        .i_data             ( i_fetch_word           ), // [16] Fetched operation word
         //----------------------------------------------//-------------------------------
         // Outputs                                      // Size & Descriptions
         //----------------------------------------------//-------------------------------

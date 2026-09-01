@@ -31,40 +31,54 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 ## Current State
 
 The 68000 path has cleared Gate 1 and Gate 2, and Gates 3-7 are in
-progress: the top-level external interface is a lint-clean skeleton, the
-architectural state exists as real, reset-correct storage sub-modules,
-and the fetch/decode front end decodes every opcode line — the full
-CISC opcode map is either resolved to a named instruction or flagged
-illegal, confirmed by an exhaustive 65,536-opcode sweep with zero
-unclassified encodings and zero overlaps. The effective-address unit now
-computes the memory address or register-direct/immediate classification
-for all 14 addressing modes from already-fetched extension words, the
-MOVEM register-list mask decoder resolves the datasheet's mode-dependent
-bit-to-register ordering, the MOVE/SWAP unit computes MOVE/MOVEA/MOVEQ
-CCR flags and the swap transform, a size-qualified integer ALU
-implements ADD/SUB/CMP/ADDX/SUBX/AND/OR/EOR/NOT/NEG/NEGX/CLR/TST with
-full N/Z/V/C/X, a size-qualified shift/rotate unit implements
-ASL/ASR/LSL/LSR/ROL/ROR/ROXL/ROXR with the same full flag set, a bit
-unit implements BTST/BCHG/BCLR/BSET/TAS, a condition-code unit evaluates
-all 16 conditions (already wired live to the status register, not tied
-off), and a branch-target unit computes Bcc/BRA/BSR/DBcc targets from
-the live PC (also not tied off); the fetch sequencer that supplies real
-extension words and applies the pre-decrement/post-increment adjustment
-lands with Gate 9. No
-instruction actually executes yet — that needs the control
-unit driving these leaf units and the register file's write ports.
+progress. A smoke regression baseline now exists (`hvl/mot_68000_tb.sv`)
+that verifies reset state, idle bus, and sequential fetch progression
+using a one-shot fetch-pulse mechanism in the top level. The top-level
+external interface is a lint-clean skeleton, the architectural state
+exists as real, reset-correct storage sub-modules, and the fetch/decode
+front end decodes every opcode line — the full CISC opcode map is either
+resolved to a named instruction or flagged illegal, confirmed by an
+exhaustive 65,536-opcode sweep with zero unclassified encodings and zero
+overlaps. The effective-address unit now computes the memory address or
+register-direct/immediate classification for all 14 addressing modes from
+already-fetched extension words, the MOVEM register-list mask decoder
+resolves the datasheet's mode-dependent bit-to-register ordering, the
+MOVE/SWAP unit computes MOVE/MOVEA/MOVEQ CCR flags and the swap
+transform, a size-qualified integer ALU implements ADD/SUB/CMP/ADDX/SUBX/
+AND/OR/EOR/NOT/NEG/NEGX/CLR/TST with full N/Z/V/C/X, a size-qualified
+shift/rotate unit implements ASL/ASR/LSL/LSR/ROL/ROR/ROXL/ROXR with the
+same full flag set, a bit unit implements BTST/BCHG/BCLR/BSET/TAS, a
+condition-code unit evaluates all 16 conditions (already wired live to
+the status register, not tied off), and a branch-target unit computes
+Bcc/BRA/BSR/DBcc targets from the live PC (also not tied off); the fetch
+sequencer that supplies real extension words and applies the
+pre-decrement/post-increment adjustment lands with Gate 9. No instruction
+actually executes yet — that needs the control unit driving these leaf
+units and the register file's write ports.
 
 ### Implemented and build-proven
 
+- `hvl/mot_68000_tb.sv` — smoke regression baseline for the MOT_68000
+  top level. Verifies reset state (all registers zero, SR reset value
+  2700h, bus strobes deasserted), idle bus state, and sequential fetch
+  progression: each fetch-enable pulse loads the instruction register
+  with the fetched word and advances the PC by 2 bytes, tested across
+  multiple back-to-back fetch cycles. The testbench uses a `fetch_word_pulse`
+  task to generate one-shot fetch pulses, matching the intended hardware
+  semantics and preventing double-advance timing bugs. Passes under
+  `make iverilog_all` with Icarus Verilog and `vvp`.
 - `hdl/mot_68000.sv` — top-level with the full 68000 external interface
   (word address `A1-A23`, 16-bit bidirectional data bus, the asynchronous
   `/AS` / `R/W` / `/UDS` / `/LDS` / `/DTACK` handshake, `FC0-FC2`, `/IPL0-2`,
   `/BERR`, `/HALT`, `/BR` / `/BG` / `/BGACK`, and the M6800 `E` / `/VMA` /
   `/VPA` bus), outputs held in the correct post-reset idle state (all strobes
-  deasserted, data bus and `/HALT` released), with the Gate 1 register file,
-  PC, and status register plus the Gate 2 instruction register and decoder
-  instantiated underneath (write/load ports tied off pending the control
-  unit). Lints clean under `verilator -Wall`.
+  deasserted, data bus and `/HALT` released). Includes a one-shot fetch-pulse
+  generator that converts a level-driven `i_fetch_en` input into a
+  synchronous pulse (`w_fetch_pulse`), so the instruction register and PC
+  increment exactly once per valid fetch even if `i_fetch_en` remains held.
+  The Gate 1 register file, PC, and status register plus the Gate 2 instruction
+  register and decoder are instantiated underneath (write/load ports tied off
+  pending the control unit). Lints clean under `verilator -Wall`.
 - `hdl/mot_68000_register_file.sv` — D0-D7 (32-bit) and A0-A6 (32-bit)
   general registers plus the user/supervisor-banked USP/SSP standing in for
   A7, on a single shared write port with per-register one-hot enables. A7
@@ -73,15 +87,16 @@ unit driving these leaf units and the register file's write ports.
   and exception-entry stacking. Resets all registers to 0 (USP/SSP's
   datasheet reset value comes from the vector-0 fetch added in Gate 9).
 - `hdl/mot_68000_program_counter.sv` — 32-bit PC with a single load port;
-  increment-on-fetch is added once the fetch sequencer drives it. Resets to
-  0 pending the vector-1 fetch.
+  wired to the top-level one-shot fetch pulse so each fetch advances the
+  PC by 2 bytes (the 68000's word increment). Resets to 0 pending the
+  vector-1 fetch.
 - `hdl/mot_68000_status_register.sv` — SR (system byte T/S/I2-I0) and CCR
   (X/N/Z/V/C), with a privileged whole-SR write and an unprivileged
   CCR-only write; reserved bits always read 0. Resets to `16'h2700`
   (T=0, S=1, I2-I0=7, CCR=0) per the datasheet.
 - `hdl/mot_68000_instruction_register.sv` — latches the 16-bit operation
-  word for the decoder; load strobe tied off pending the fetch sequencer
-  (Gate 9).
+  word for the decoder; load strobe wired to the top-level one-shot fetch
+  pulse (`w_fetch_pulse`), so each fetch pulse captures exactly one word.
 - `hdl/mot_68000_decoder.sv` — combinational decode of the operation word.
   Extracts the generic field positions shared by most of the opcode map
   (instruction line, the single-EA mode/register pair, the `[11:9]`

@@ -464,13 +464,18 @@ This spec is intentionally implementation-first: it defines concrete module boun
   hardware behavior) — it has not been cross-checked against a physical SMS or
   an oscilloscope/logic analyzer on real hardware.
 
-**Not yet proven as production-accurate SMS behavior (genuinely open, cannot
-be closed without a physical board or commercial ROMs):**
-- Game compatibility has only been exercised against homebrew regression ROMs
-  (see below), not real commercial SMS software — no such ROMs are available
-  in this project's sandboxed development environment.
-- Cross-validation against real SMS/EP4CE6 hardware (timing margins under
-  real ROM workloads, JTAG/board-level behavior) has not been performed.
+**Remaining for full production accuracy (genuinely open, cannot be closed
+without a physical board or commercial ROMs):**
+1. Real commercial ROM validation — current coverage is against homebrew
+   regression ROMs only; no commercial SMS software is available in this
+   sandboxed environment.
+2. Physical hardware validation — cross-check against an actual SMS/EP4CE6
+   board has not been performed.
+3. Board-level hardware confirmation — real timing margins under actual ROM
+   workloads, input handling, and board-level behavior still need to be proven.
+4. Final production-accuracy proof — the RTL is now simulation-accurate for
+   the behaviors it can test, but the final “100% accurate” claim still
+   requires real hardware and real software validation.
 
 ## Open Items for Production-Accurate FPGA
 
@@ -523,9 +528,13 @@ than a production-accurate console core.
   everything a Verilator simulation can prove — sprite evaluation/priority/
   masking, status semantics, scroll latching, and line-interrupt timing all
   have dedicated regressions.
-- Missing before "production accurate": validation against real commercial
-  software and physical hardware, neither of which is available in this
-  sandboxed environment.
+- Current status label: simulation-accurate, not yet production-accurate.
+- Missing before "perfect 100% accurate": real hardware bring-up on an EP4CE6
+  board, validation against real commercial SMS software, and board-level
+  confirmation of timing/resource behavior under real ROM workloads.
+- This is not a major functional gap in the RTL so much as an external
+  validation gap: the project has strong evidence in simulation, but not yet
+  the final proof from actual hardware and real software.
 
 ## Revision History
 

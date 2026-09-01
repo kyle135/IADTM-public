@@ -1,0 +1,54 @@
+#------------------------------------------------------------------------------
+# MOT_68000 local build/synthesis flow
+#------------------------------------------------------------------------------
+SHELL := /bin/bash
+
+CURRENT_MAKEFILE   := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+MAKEFILE_DIRECTORY := $(dir $(CURRENT_MAKEFILE))
+IADTM_IP_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/../../../..)
+MOT_68000_DIRECTORY := $(abspath $(MAKEFILE_DIRECTORY)/..)
+
+MOT_68000_TOPS := mot_68000
+
+#------------------------------------------------------------------------------
+# Local directories
+#------------------------------------------------------------------------------
+MOT_68000_HDL_DIRECTORY := $(abspath $(MOT_68000_DIRECTORY)/hdl)
+MOT_68000_HVL_DIRECTORY := $(abspath $(MOT_68000_DIRECTORY)/hvl)
+MOT_68000_INCLUDE       := $(abspath $(MOT_68000_DIRECTORY)/inc)
+
+#------------------------------------------------------------------------------
+# No DPI C-model for mot_68000
+#------------------------------------------------------------------------------
+ALL_C_INCLUDE  :=
+ALL_C_FILES    :=
+
+#------------------------------------------------------------------------------
+# Verilog include directories
+#------------------------------------------------------------------------------
+ALL_VERILOG_INCLUDE += $(MOT_68000_INCLUDE)
+
+#------------------------------------------------------------------------------
+# Verilog HDL files (dependency order: leaf blocks first, top last)
+#------------------------------------------------------------------------------
+ALL_VERILOG_HDL_FILES += \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_register_file.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_program_counter.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_status_register.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_instruction_register.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_decoder.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_ea_unit.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_movem_unit.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_move_unit.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_alu.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_shift_unit.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_bit_unit.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_condition_unit.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000_branch_unit.sv \
+	$(MOT_68000_HDL_DIRECTORY)/mot_68000.sv
+
+#------------------------------------------------------------------------------
+# Verilog HVL files
+#------------------------------------------------------------------------------
+ALL_VERILOG_HVL_FILES += \
+	$(MOT_68000_HVL_DIRECTORY)/mot_68000_tb.sv

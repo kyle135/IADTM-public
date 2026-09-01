@@ -7,7 +7,7 @@
 // Description:  Program counter for MIPS 32-bit CPU. Computes the next PC
 //               based on sequential increment (+4), branch offsets, or jump
 //               targets. Supports J and JAL jump instructions. Resets to the
-//               MIPS boot vector (0x1FC00000).
+//               MIPS KSEG1 boot vector (0xBFC00000).
 //-----------------------------------------------------------------------------
 `default_nettype wire
 module program_counter
@@ -45,7 +45,7 @@ module program_counter
     // Local Parameters
     //-----------------------------------------------------------------------------------
     localparam [A-1:0] PC_INCREMENT = {{(A-3){1'b0}}, 3'b100}; // +4 bytes per instr
-    localparam [A-1:0] RESET_VECTOR = 'h1FC00000;              // MIPS boot vector
+    localparam [A-1:0] RESET_VECTOR = 'hBFC00000;              // MIPS KSEG1 boot vector
 
     //-----------------------------------------------------------------------------------
     // Signal Declarations
@@ -96,7 +96,7 @@ module program_counter
     // fetch is being discarded anyway by the accompanying full-pipeline flush.
     always @(posedge i_clk, negedge i_rst_n)
         if (~i_rst_n)
-            // MIPS boot vector at physical address 0x1FC00000
+            // MIPS KSEG1 boot vector; the MMU maps it to physical 0x1FC00000.
             program_counter <= RESET_VECTOR;
         else if (exception_taken || !stall)
             program_counter <= next_pc;
